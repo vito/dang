@@ -4,6 +4,8 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+
+	"github.com/vito/dang/v2/pkg/dang"
 )
 
 // nearest ranks members by how close their names are to name, a name that
@@ -32,7 +34,7 @@ func nearest(name string, members []Member, limit int) []Member {
 			continue
 		}
 		cand := strings.ToLower(m.Name)
-		dist := levenshtein(lower, cand)
+		dist := dang.EditDistance(lower, cand)
 		switch {
 		case cand == lower:
 			strong = append(strong, candidate{m, 0, dist})
@@ -161,38 +163,4 @@ func camelWords(name string) []string {
 	}
 	flush()
 	return words
-}
-
-// levenshtein is the edit distance between a and b, counting an adjacent
-// transposition as one edit (`lenght` is one edit from length).
-func levenshtein(a, b string) int {
-	ra, rb := []rune(a), []rune(b)
-	if len(ra) == 0 {
-		return len(rb)
-	}
-	if len(rb) == 0 {
-		return len(ra)
-	}
-	// Three rows: two back for transpositions.
-	prev2 := make([]int, len(rb)+1)
-	prev := make([]int, len(rb)+1)
-	cur := make([]int, len(rb)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(ra); i++ {
-		cur[0] = i
-		for j := 1; j <= len(rb); j++ {
-			cost := 1
-			if ra[i-1] == rb[j-1] {
-				cost = 0
-			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
-			if i > 1 && j > 1 && ra[i-1] == rb[j-2] && ra[i-2] == rb[j-1] {
-				cur[j] = min(cur[j], prev2[j-2]+1)
-			}
-		}
-		prev2, prev, cur = prev, cur, prev2
-	}
-	return prev[len(rb)]
 }
