@@ -422,7 +422,7 @@ func NewRecordType(name string, fields ...Keyed[*hm.Scheme]) *RecordType {
 func defaultedParams(args []*FieldDecl) map[string]bool {
 	var out map[string]bool
 	for _, a := range args {
-		if a.Value != nil {
+		if a.Value != nil && !a.IsBlockParam {
 			if out == nil {
 				out = map[string]bool{}
 			}
@@ -772,9 +772,11 @@ func (t FunTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	var directives []Keyed[[]*DirectiveApplication]
 	var docStrings = make(map[string]string)
 	var blockType *hm.FunctionType
+	blockOptional := false
 
 	for _, a := range t.Args {
 		if a.IsBlockParam {
+			blockOptional = a.Value != nil
 			// This is a block parameter - infer it as a function type
 			blockFnType, err := a.Type_.Infer(ctx, env, fresh)
 			if err != nil {
@@ -834,6 +836,7 @@ func (t FunTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	fnType := hm.NewFnType(argsRec, ret)
 	if blockType != nil {
 		fnType.SetBlock(blockType)
+		fnType.SetBlockOptional(blockOptional)
 	}
 	return fnType, nil
 }

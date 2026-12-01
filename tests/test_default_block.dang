@@ -1,0 +1,123 @@
+# A block parameter may declare a default block, which runs when the caller
+# passes none.
+
+interface Node {
+  render: String!
+}
+
+type Text implements Node {
+  text: String!
+
+  render: String! { text }
+}
+
+type Div implements Node {
+  class: String
+  children: [Node!]!
+
+  render: String! {
+    let inner = children.map { c => c.render }.join("")
+    "<div class=\"${class ?? ""}\">${inner}</div>"
+  }
+}
+
+div(class: String = null, &children: [Node!]! = { [] }): Div! {
+  Div(class, children)
+}
+
+# Omitted block: the default runs.
+assert { div(class: "empty").render == "<div class=\"empty\"></div>" }
+
+# Given block: it runs instead.
+assert { div { [Text("hi")] }.render == "<div class=\"\">hi</div>" }
+assert { div(class: "x") { [Text("a"), Text("b")] }.render == "<div class=\"x\">ab</div>" }
+
+# Every argument and the block optional: a bare reference auto-calls.
+assert { div.render == "<div class=\"\"></div>" }
+assert { div.children.length == 0 }
+
+# A block taking arguments, with a default taking them too.
+twice(n: Int!, &f(x: Int!): Int! = { x => x * 2 }): Int! { f(n) }
+
+assert { twice(3) == 6 }
+assert { twice(3) { x => x + 1 } == 4 }
+
+# The default reads earlier parameters.
+bump(n: Int!, &next: Int! = { n + 1 }): Int! { next }
+
+assert { bump(1) == 2 }
+assert { bump(1) { 10 } == 10 }
+
+# A generic default.
+pick(x: a, &f(v: a): a = { v => v }): a { f(x) }
+
+assert { pick(5) == 5 }
+assert { pick("s") { v => v + "!" } == "s!" }
+
+# A reference keeps the default: call it with and without a block.
+let ref = &twice
+assert { ref(4) == 8 }
+assert { ref(4) { x => x - 1 } == 3 }
+let divRef = &div
+assert { divRef(class: "r").render == "<div class=\"r\"></div>" }
+assert { divRef { [Text("z")] }.render == "<div class=\"\">z</div>" }
+
+# A call without a block inside a function called with one gets the default,
+# not the enclosing call's block.
+withBlock(&b: Int!): Int! { inner + b }
+
+inner(&k: Int! = { 100 }): Int! { k }
+
+assert { withBlock { 1 } == 101 }
+assert { [1, 2].map { x => inner } == [100, 100] }
+
+# Methods and constructors.
+type Box {
+  n: Int!
+
+  apply(&f(x: Int!): Int! = { x => x }): Int! { f(n) }
+}
+
+assert { Box(3).apply == 3 }
+assert { Box(3).apply { x => x * 10 } == 30 }
+
+type Made {
+  v: Int!
+
+  new(base: Int! = 1, &mk(b: Int!): Int! = { b => b + 6 }) {
+    self.v = mk(base)
+    self
+  }
+}
+
+assert { Made.v == 7 }
+assert { Made(2).v == 8 }
+assert { Made(2) { b => b * 100 }.v == 200 }
+
+# An optional block satisfies an interface whose block is required, or which
+# takes none.
+interface Wraps {
+  wrap(&body: Int!): Int!
+}
+
+interface WrapsOptional {
+  wrap(&body: Int! = { 0 }): Int!
+}
+
+interface Plain {
+  wrap: Int!
+}
+
+type Wrapper implements Wraps & WrapsOptional & Plain {
+  wrap(&body: Int! = { 0 }): Int! { body + 1 }
+}
+
+let required: Wraps! = Wrapper
+assert { required.wrap { 41 } == 42 }
+let optional: WrapsOptional! = Wrapper
+assert { optional.wrap == 1 }
+assert { optional.wrap { 1 } == 2 }
+let plain: Plain! = Wrapper
+assert { plain.wrap == 1 }
+
+print("Default block tests passed!")

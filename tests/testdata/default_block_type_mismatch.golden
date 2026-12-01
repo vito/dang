@@ -1,0 +1,11 @@
+[1m[31mError:[0m block argument body has type String! but expected type Int!
+  [2m[34m--> errors/default_block_type_mismatch.dang:3:36[0m
+ [2m    |[0m
+ [2m  1 | # A default block is checked against its block parameter's type.[0m
+ [2m  2 | [0m
+ [2m[34m[1m  3 | [0mtwice(n: Int!, &f(x: Int!): Int! = { x => "twice" }): Int! {
+[2m                                          [31m^^^^^^^^^^^^^^^^[0m
+ [2m  4 |   f(n)[0m
+ [2m  5 | }[0m
+ [2m    |[0m
+

@@ -2996,6 +2996,35 @@
             "type": "SYMBOL",
             "name": "type"
           }
+        },
+        {
+          "type": "FIELD",
+          "name": "def",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "equal_token"
+                  },
+                  {
+                    "type": "FIELD",
+                    "name": "b",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "block_arg"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
         }
       ]
     },

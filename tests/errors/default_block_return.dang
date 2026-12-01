@@ -1,0 +1,8 @@
+# A default block runs as part of the call, outside the body: it has no
+# function to return from.
+
+first(xs: [Int!]!, &pick: Int! = { return 0 }): Int! {
+  pick
+}
+
+print(first([1]))

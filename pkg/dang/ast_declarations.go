@@ -219,11 +219,74 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 	f.Inferred = hm.NewFnType(argsRec, retType)
 	if blockType != nil {
 		f.Inferred.SetBlock(blockType)
+		f.Inferred.SetBlockOptional(f.blockDefault() != nil)
 	}
 	f.generic = isGenericSignature(f.Inferred)
 	f.attachEffects(f.Inferred)
 	f.SetInferredType(f.Inferred)
 	return f.Inferred, nil
+}
+
+// blockDefault returns the default block of the function's block parameter,
+// if it declares one (`&body: T = { ... }`): what the body gets when a
+// caller passes no block.
+func (f *FunctionBase) blockDefault() *BlockArg {
+	if f.BlockParam == nil {
+		return nil
+	}
+	b, _ := f.BlockParam.Value.(*BlockArg)
+	return b
+}
+
+// inferBlockDefault checks the block parameter's default block, if any,
+// against want, the parameter's type as the body sees it. It is inferred
+// like a block passed to the function, in the function's own effect frame
+// (it runs as part of the call, as argument defaults do), with the other
+// parameters in scope but not the block parameter itself. There is no
+// return or break target, so a default can't leave itself. It may not write
+// anything declared outside it, and its effect is bound to the parameter's
+// like a caller's block (so what the body requires of its block, e.g. not
+// using `return` when the body stores it, holds for the default too).
+func (f *FunctionBase) inferBlockDefault(ctx context.Context, env hm.Env, fresh hm.Fresher, want *hm.FunctionType) error {
+	def := f.blockDefault()
+	if def == nil {
+		return nil
+	}
+	expectedArgs, ok := want.Arg().(*RecordType)
+	if !ok {
+		return fmt.Errorf("expected record type for block parameters, got %T", want.Arg())
+	}
+	def.ExpectedParamTypes = make([]hm.Type, len(expectedArgs.Fields))
+	def.ExpectedParamNames = make([]string, len(expectedArgs.Fields))
+	for i, field := range expectedArgs.Fields {
+		t, _ := field.Value.Type()
+		def.ExpectedParamTypes[i] = t
+		def.ExpectedParamNames[i] = field.Key
+	}
+	def.ExpectedReturnType = want.Ret(false)
+	def.toDang = true
+	have, err := def.Infer(ctx, env, fresh)
+	if err != nil {
+		return err
+	}
+	if _, err := hm.Assignable(have, want); err != nil {
+		return NewInferError(
+			boundErrorOr(err, fmt.Errorf("default block has type %s but block parameter %q expects %s", have, f.BlockParam.Name.Name, want)),
+			def,
+		)
+	}
+	// What the body may do around a call of its block parameter (keep a
+	// narrowing, say) holds for any block a caller passes, which can't
+	// write the function's locals: neither may the default.
+	if def.effect.impure() {
+		return NewInferError(
+			fmt.Errorf("the default block of &%s %s, which is declared outside it; a default block can't write outer state",
+				f.BlockParam.Name.Name, def.effect.describeWrites(def.effect.name)),
+			def,
+		)
+	}
+	effectArg(ctx, f.EffectName, want, have, def)
+	return nil
 }
 
 // createFunctionValue creates a FunctionValue from processed arguments
@@ -260,6 +323,7 @@ func (f *FunctionBase) createFunctionValue(scope ValueScope, fnType *hm.Function
 		ArgDecls:       f.Args, // Preserve original argument declarations with directives
 		Directives:     f.Directives,
 		BlockParamName: blockParamName,
+		DefaultBlock:   f.blockDefault(),
 		IsDynamic:      hasDynamicScope,
 		Nested:         hasDynamicScope && inMethodBody(scope),
 		Generic:        f.generic && fnType == f.Inferred,
@@ -379,10 +443,8 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 			return nil, fmt.Errorf("%s.Infer: block parameter must be a function type, got %T", contextName, blockParamType)
 		}
 		blockType = bt
-
-		// Add block parameter to environment as a callable value
-		blockParamName := f.BlockParam.Name.Name
-		newEnv.Add(blockParamName, hm.NewScheme(nil, blockType))
+		// The block parameter is bound once the signature is skolemized
+		// (below), after its default block, which doesn't see it.
 	}
 
 	// Handle explicit return type if provided
@@ -402,6 +464,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		f.declared = hm.NewFnType(argsRec, definedRet)
 		if blockType != nil {
 			f.declared.SetBlock(blockType)
+			f.declared.SetBlockOptional(f.blockDefault() != nil)
 		}
 		f.declared.SetEffect(f.fnEffects().latent)
 	}
@@ -424,6 +487,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		return nil, err
 	}
 	skolem, unskolem := skolemSubs(sigTypes...)
+	bodyBlockType := blockType
 	if len(skolem) > 0 {
 		// Rebind each argument from its body binding, not its signature type:
 		// a defaulted `x: T! = d` is nullable in the signature (callers may
@@ -442,7 +506,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 			}
 		}
 		if blockType != nil {
-			newEnv.Add(f.BlockParam.Name.Name, hm.NewScheme(nil, blockType.Apply(skolem).(hm.Type)))
+			bodyBlockType = blockType.Apply(skolem).(*hm.FunctionType)
 		}
 		if definedRet != nil {
 			definedRet = definedRet.Apply(skolem).(hm.Type)
@@ -453,6 +517,12 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 			rigidSig[i] = t.Apply(skolem).(hm.Type)
 		}
 		effCtx = withNullableOnlyVars(effCtx, rigidSig)
+	}
+	if bodyBlockType != nil {
+		if err := f.inferBlockDefault(effCtx, newEnv, fresh, bodyBlockType); err != nil {
+			return nil, err
+		}
+		newEnv.Add(f.BlockParam.Name.Name, hm.NewScheme(nil, bodyBlockType))
 	}
 
 	// Infer return type from function body. A fresh return target lets
@@ -496,6 +566,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	f.Inferred = hm.NewFnType(argsRec, inferredRet)
 	if blockType != nil {
 		f.Inferred.SetBlock(blockType)
+		f.Inferred.SetBlockOptional(f.blockDefault() != nil)
 	}
 	f.generic = isGenericSignature(f.Inferred)
 	f.Inferred.SetEffect(f.fnEffects().latent)
@@ -615,6 +686,9 @@ func (f *FunDecl) Walk(fn func(Node) bool) {
 		if arg.Value != nil {
 			arg.Value.Walk(fn)
 		}
+	}
+	if def := f.blockDefault(); def != nil {
+		def.Walk(fn)
 	}
 	// TypeNode doesn't have Walk method - no action needed
 	f.FunctionBase.Body.Walk(fn)

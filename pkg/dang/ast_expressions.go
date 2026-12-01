@@ -291,8 +291,9 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 		return nil, err
 	}
 
-	// Check that a block arg is provided if the function requires one
-	if ft.Block() != nil && c.BlockArg == nil {
+	// Check that a block arg is provided if the function requires one (has
+	// no default block)
+	if ft.RequiresBlock() && c.BlockArg == nil {
 		return nil, NewInferError(fmt.Errorf("function requires a block argument"), c)
 	}
 
@@ -629,6 +630,12 @@ func (c *FunCall) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			}
 			// Store block in the frame for the callee (builtin or not) to access
 			frame.blockArg = blockVal
+			ctx = withFrame(ctx, frame)
+		} else if currentBlockArg(ctx) != nil {
+			// A block handed to whatever is running (a builtin calling a
+			// function argument, say) is not this call's.
+			frame := deriveFrame(ctx)
+			frame.blockArg = nil
 			ctx = withFrame(ctx, frame)
 		}
 
@@ -4236,6 +4243,7 @@ func substituteTypeVar(t hm.Type, tv hm.TypeVariable, replacement hm.Type) hm.Ty
 		if typ.Block() != nil {
 			newBlockType := substituteTypeVar(typ.Block(), tv, replacement).(*hm.FunctionType)
 			newFnType.SetBlock(newBlockType)
+			newFnType.SetBlockOptional(typ.BlockOptional())
 		}
 		return newFnType
 	case *RecordType:

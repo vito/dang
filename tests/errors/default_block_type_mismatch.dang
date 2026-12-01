@@ -1,0 +1,7 @@
+# A default block is checked against its block parameter's type.
+
+twice(n: Int!, &f(x: Int!): Int! = { x => "twice" }): Int! {
+  f(n)
+}
+
+print(twice(2))

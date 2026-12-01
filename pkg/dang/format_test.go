@@ -1384,6 +1384,40 @@ func (FormatSuite) TestConstructorBlockParamFormatting(ctx context.Context, t *t
 	require.Equal(t, expected, result)
 }
 
+func (FormatSuite) TestDefaultBlockFormatting(ctx context.Context, t *testctx.T) {
+	input := `div(class: String = null, &children(): [Int!]! ={[]}): Int! { 1 }
+
+twice(n: Int!, &f(x: Int!): Int! = {x=>x*2}): Int! { f(n) }
+
+interface Wraps {
+  wrap(&body(): Int!   =   { 0 }): Int!
+}
+
+type Loop {
+  new(&condition(x: Int!): Boolean! = { x => true }) {
+    self
+  }
+}`
+	expected := `div(class: String = null, &children: [Int!]! = { [] }): Int! { 1 }
+
+twice(n: Int!, &f(x: Int!): Int! = { x => x * 2 }): Int! { f(n) }
+
+interface Wraps {
+  wrap(&body: Int! = { 0 }): Int!
+}
+
+type Loop {
+  new(&condition(x: Int!): Boolean! = { x => true }) {
+    self
+  }
+}
+`
+
+	result, err := FormatFile([]byte(input))
+	require.NoError(t, err)
+	require.Equal(t, expected, result)
+}
+
 func (FormatSuite) TestTypeParamFormatting(ctx context.Context, t *testctx.T) {
 	input := `sortBy[a,k:Ordered](xs: [a!]!, &key(item: a!): k!): [a!]! { xs }
 

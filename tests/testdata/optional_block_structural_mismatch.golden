@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot use Strict! as Wraps!: field "wrap": type (&block: (): Int!): Int! doesn't fit (&block: (): Int! = …): Int!
+  [2m[34m--> errors/optional_block_structural_mismatch.dang:12:17[0m
+ [2m    |[0m
+ [2m 10 | }[0m
+ [2m 11 | [0m
+ [2m[34m[1m 12 | [0mlet w: Wraps! = Strict
+[2m                       [31m^^^^^^[0m
+ [2m 13 | print(w.wrap)[0m
+ [2m 14 | [0m
+ [2m    |[0m
+

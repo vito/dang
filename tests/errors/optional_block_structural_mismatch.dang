@@ -1,0 +1,13 @@
+# Structurally, too, a method requiring a block doesn't satisfy an interface
+# whose callers may leave the block out.
+
+interface Wraps {
+  wrap(&body: Int! = { 0 }): Int!
+}
+
+type Strict {
+  wrap(&body: Int!): Int! { body }
+}
+
+let w: Wraps! = Strict
+print(w.wrap)

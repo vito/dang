@@ -267,9 +267,13 @@ func assignableFunction(have, want *FunctionType, assumed *assumptions) (Subs, e
 		{want.arg, have.arg},
 		{have.ret, want.ret},
 	}
+	// A block have defaults may be omitted by want's callers, and a block
+	// want's callers may omit must have a default in have.
 	switch {
 	case have.block == nil && want.block == nil:
-	case have.block != nil && want.block != nil:
+	case have.block != nil && want.block == nil && have.blockOptional:
+		// want's callers never pass one: have runs its default.
+	case have.block != nil && want.block != nil && (have.blockOptional || !want.blockOptional):
 		pairs = append(pairs, pair{want.block, have.block})
 	default:
 		return nil, UnificationError{have, want}

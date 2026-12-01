@@ -701,15 +701,22 @@ ArgWithType <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, nil 
     Loc: c.Loc(),
   }, nil
 }
-BlockParamDecl <- AmpersandToken name:Symbol _ args:ArgTypes? _ ColonToken _ ret:Type {
+// A block parameter with a default block (`&body: T = { ... }`) may be
+// omitted by callers; the default is a block literal, like a caller's.
+BlockParamDecl <- AmpersandToken name:Symbol _ args:ArgTypes? _ ColonToken _ ret:Type def:(_ EqualToken _ b:BlockArg { return b, nil })? {
   var argTypes []*FieldDecl
   if args != nil {
     argTypes = args.([]*FieldDecl)
   }
   c.rejectSecondBlockParam(argTypes, "block")
+  var value Node
+  if def != nil {
+    value = def.(*BlockArg)
+  }
   return &FieldDecl{
     Name: name.(*Symbol),
     Type_: FunTypeNode{argTypes, ret.(TypeNode)},
+    Value: value,
     IsBlockParam: true,
     Loc: c.Loc(),
   }, nil
