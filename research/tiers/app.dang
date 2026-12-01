@@ -30,6 +30,17 @@ type App implements Loader {
     self
   }
 
+  adopt(fresh: Component!): App! {
+    case (fresh) {
+      f: App! => {
+        users = f.users
+        loaded = f.loaded
+      }
+      else => raise "${key} can't adopt the data of ${fresh.key}"
+    }
+    self
+  }
+
   showing(id: String!): App! {
     owner = id
     self
@@ -118,6 +129,17 @@ type TodoList implements Loader {
     self
   }
 
+  adopt(fresh: Component!): TodoList! {
+    case (fresh) {
+      f: TodoList! => {
+        data = f.data
+        loaded = f.loaded
+      }
+      else => raise "${key} can't adopt the data of ${fresh.key}"
+    }
+    self
+  }
+
   only(f: Filter!): TodoList! {
     filter = f
     self
@@ -133,20 +155,13 @@ type TodoList implements Loader {
   }
 
   """
-  A handler whose effect needs the server: it changes no local state and
-  builds an Action, which the client sends as a signed token.
+  A handler whose effect needs the server: it changes no local state, and
+  its Action is built here, from what the view captures. The server signs it
+  into a token when it renders this view; the client can send that token but
+  not mint one.
   """
-  let remote(
-    name: String!,
-    event: String! = "click",
-    &f(s: TodoList!, e: Event!): Action!,
-  ): Handler! {
-    Handler(key, name, event: event).calling { s, e =>
-      case (s) {
-        c: TodoList! => f(c, e)
-        else => raise "${key}.${name} got the state of ${s.key}"
-      }
-    }
+  let remote(name: String!, action: Action!, event: String! = "click"): Handler! {
+    Handler(key, name, event: event, action: action)
   }
 
   view: Node! {
@@ -168,7 +183,7 @@ type TodoList implements Loader {
           li(class: if (t.done) { "done" } else { null }) {[
             live(
               input(type: CHECKBOX, checked: t.done),
-              [remote("toggle-${t.id}") { s, e => ToggleTodo(s.owner, t.id) }],
+              [remote("toggle-${t.id}", ToggleTodo(owner, t.id))],
             ),
             text(t.title),
           ]}
@@ -184,7 +199,7 @@ type TodoList implements Loader {
       },
       live(
         input(placeholder: "New todo"),
-        [remote("add", event: "change") { s, e => AddTodo(s.owner, e.value) }],
+        [remote("add", AddTodo(owner), event: "change")],
       ),
     ]}
   }
@@ -228,18 +243,22 @@ type Viewport implements Component {
   }
 }
 
-# Actions: the server halves of handlers, as data.
+# Actions: the server halves of handlers, as data. Fields are captures,
+# signed; the event is input, not.
 
 type ToggleTodo implements Action {
   owner: String!
   id: Int!
 
-  apply(db: Db.Query!): Db.Query! @server { db.toggleTodo(owner, id) }
+  apply(db: Db.Query!, e: Event!): Db.Query! @server { db.toggleTodo(owner, id) }
 }
 
 type AddTodo implements Action {
   owner: String!
-  title: String!
 
-  apply(db: Db.Query!): Db.Query! @server { db.addTodo(owner, title) }
+  apply(db: Db.Query!, e: Event!): Db.Query! @server {
+    if (e.value.trimSpace == "") { db } else {
+      db.addTodo(owner, e.value.trimSpace)
+    }
+  }
 }

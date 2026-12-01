@@ -58,8 +58,11 @@ type Verdict {
 let capabilities = ["Db", "Browser"]
 
 """
-The capability imports `name` reaches through direct calls. Server calls
-(`remote`) don't propagate: crossing the network is what they're for.
+What `name` reaches through direct calls: capability imports, and the pins
+of the functions it calls (`@server` for a callee pinned to the server, which
+is how server-only code that touches no import, like the signing key, stays
+on the server). Server calls (`remote`) don't propagate: crossing the network
+is what they're for.
 """
 reach(fns: [Fn!]!, name: String!, seen: [String!]! = []): [String!]! {
   if (capabilities.contains(name)) {
@@ -72,14 +75,19 @@ reach(fns: [Fn!]!, name: String!, seen: [String!]! = []): [String!]! {
   if (f == null) {
     return []
   }
-  f.calls.flatMap { c => reach(fns, c, seen + [name]) }.uniq
+  let pin = if (seen.isEmpty or f.declared == Tier.ANY) {
+    []
+  } else {
+    ["@" + toString(f.declared).toLower]
+  }
+  (pin + f.calls.flatMap { c => reach(fns, c, seen + [name]) }).uniq
 }
 
 check(fns: [Fn!]!): [Verdict!]! {
   fns.map { f =>
     let caps = reach(fns, f.name)
-    let db = caps.contains("Db")
-    let browser = caps.contains("Browser")
+    let db = caps.contains("Db") or caps.contains("@server")
+    let browser = caps.contains("Browser") or caps.contains("@client")
     let inferred = case {
       db and browser => Tier.ANY
       db => Tier.SERVER
@@ -88,7 +96,7 @@ check(fns: [Fn!]!): [Verdict!]! {
     }
     let errors: [String!]! = []
     if (db and browser) {
-      errors += ["reaches Db and Browser: no tier can run it; split it at a server call"]
+      errors += ["reaches server-only and client-only code: no tier can run it; split it at a server call"]
     }
     if (f.declared != Tier.ANY and inferred != Tier.ANY and f.declared != inferred) {
       errors += [
@@ -96,11 +104,12 @@ check(fns: [Fn!]!): [Verdict!]! {
       ]
     }
     if (f.handler and db) {
-      errors += ["an event handler reaching Db: make the Db part an Action (a server call)"]
+      errors += ["an event handler reaching server-only code: make that part an Action (a server call)"]
     }
     f.remote.each { r =>
-      if (reach(fns, r).contains("Browser")) {
-        errors += ["server call ${r} reaches Browser"]
+      let rc = reach(fns, r)
+      if (rc.contains("Browser") or rc.contains("@client")) {
+        errors += ["server call ${r} reaches client-only code"]
       }
     }
     let tier = if (f.declared != Tier.ANY) { f.declared } else { inferred }
@@ -109,8 +118,10 @@ check(fns: [Fn!]!): [Verdict!]! {
 }
 
 """
-This program's functions, as the compiler would see them. Html and the
-framework are pure and left out.
+This program's functions, as the compiler would see them. Html is pure and
+left out, and so is Session (session.dang), which branches on its tier at
+runtime: that's a split a capability analysis can't see, so a real build
+would need a Session per tier.
 """
 program: [Fn!]! {
   [
@@ -131,6 +142,11 @@ program: [Fn!]! {
     Fn("Viewport.measure", calls: ["Browser"], declared: Tier.CLIENT),
     Fn("Viewport.fit", calls: ["Viewport.measure"], handler: true),
     Fn("Viewport.view", calls: ["Viewport.onClient"]),
+    # The signing key touches no import, so it is pinned.
+    Fn("mac", declared: Tier.SERVER),
+    Fn("tokenOf", calls: ["actionKey", "mac"]),
+    Fn("actionKey"),
+    Fn("Server.mint", calls: ["tokenOf"]),
   ]
 }
 
@@ -145,5 +161,7 @@ mistakes: [Fn!]! {
     Fn("Viewport.save", calls: ["Viewport.measure", "TodoList.load"]),
     # A client-pinned view that loads its own data.
     Fn("Report.view", calls: ["TodoList.load"], declared: Tier.CLIENT),
+    # A handler minting its own token: it would need the server's key.
+    Fn("TodoList.signHere", calls: ["tokenOf"], handler: true),
   ]
 }

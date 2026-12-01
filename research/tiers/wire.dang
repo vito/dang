@@ -2,9 +2,14 @@
 #
 # Components and actions cross as "Kind:json". Decoding needs the concrete
 # type (`JSON.decode(s) :: TodoList!`), so each app lists its kinds once
-# here: the registry a compiler would generate. Actions also carry a MAC, as
-# research/continuations/defun.dang's tokens do: a handler's server half is a
-# value the client can hold but not forge.
+# here: the registry a compiler would generate.
+#
+# Actions also carry a MAC, as research/continuations/defun.dang's tokens do.
+# The server mints one for each action in a view it renders (Server.mint) and
+# ships it with the page or reply; the client looks it up by the action's
+# encoding (actionKey, which it can compute) and sends it back with the
+# event. So a handler's server half is a value the client can hold but not
+# forge: only `tokenOf` needs the key, and only the server calls it.
 import Html
 
 encodeComponent(c: Component!): String! {
@@ -36,22 +41,30 @@ decodeComponent(s: String!): Component! {
 kindOfAction(a: Action!): String! {
   case (a) {
     x: ToggleTodo! => "ToggleTodo(${x.id})"
-    x: AddTodo! => "AddTodo(${x.title})"
+    x: AddTodo! => "AddTodo(${x.owner})"
     else => raise "unregistered action"
   }
 }
 
 """
-An action as a signed token: base64("Kind:json") "." mac. The kind and its
-fields are a wire format: they must keep decoding across deploys.
+An action's encoding, "Kind:json": what its token signs, and what the client
+finds its token by.
 """
-tokenOf(a: Action!): String! {
-  let payload = case (a) {
+actionKey(a: Action!): String! {
+  case (a) {
     x: ToggleTodo! => "ToggleTodo:" + JSON.encode(x)
     x: AddTodo! => "AddTodo:" + JSON.encode(x)
     else => raise "unregistered action"
   }
-  let body = urlSafe(payload.toBase64)
+}
+
+"""
+An action as a signed token: base64(actionKey) "." mac. The kind and its
+fields are a wire format: they must keep decoding across deploys. Server-only:
+it needs the key.
+"""
+tokenOf(a: Action!): String! {
+  let body = urlSafe(actionKey(a).toBase64)
   "${body}.${mac(body)}"
 }
 

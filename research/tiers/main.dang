@@ -17,6 +17,9 @@
 #   component: an `on` taking a block typed by that component, wrapping it in
 #   the one downcast (p7, app.dang). No app-wide Msg union, and handlers are
 #   checked against their own component, but every component repeats it.
+#   Loaders repeat a second one, `adopt`, to take fresh data without losing
+#   state changed while a call was in flight (`Loader[d] { data: d }` would
+#   let the runtime copy it).
 # - A method-shaped field typed `(s: a!): a!` looks like `Handler[s]` and
 #   type-checks with handlers of different types (p3), but the variable is
 #   chosen per call: a Counter handler can be applied to a Toggle, and fails
@@ -44,7 +47,9 @@ print("")
 print("mistakes the checker rejects:")
 let bad = check(mistakes).filter { v => !v.errors.isEmpty }
 bad.each { v => print(v.describe) }
-assert { bad.map { v => v.name } == ["TodoList.toggleNow", "Viewport.save", "Report.view"] }
+assert {
+  bad.map { v => v.name } == ["TodoList.toggleNow", "Viewport.save", "Report.view", "TodoList.signHere"]
+}
 
 print("")
 print("== server render of /todos/u1 ==")
@@ -53,7 +58,7 @@ let ssr = server.session("/todos/u1")
 ssr.log.each { l => print(l) }
 let page = server.page("/todos/u1")
 print(page.html)
-print("payload: ${page.payload.length} components, ${page.payload.map { s => s.length }.sum} bytes")
+print("payload: ${page.payload.length} components, ${page.payload.map { s => s.length }.sum} bytes, ${page.tokens.length} action tokens")
 
 # The runtime's handler tags (set by each component's adapter: `on`,
 # `onClient`, `remote`) must agree with what the checker infers from the code:
@@ -64,7 +69,7 @@ let handlerNames = ssr.tree.memo.keys.flatMap { k =>
     {{
       fn: "${kind}.${h.name.split("-")[0]!}",
       tier: h.tier,
-      remote: h.call(ssr.tree.store[k]!, Event) != null
+      remote: h.action != null
     }}
   }
 }
@@ -139,13 +144,28 @@ assert { server.db == noJs.db! }
 print("client and server-only sessions agree on every component but the viewport")
 
 print("")
+print("== a local change while a call is in flight ==")
+let racing = hydrate(page).fire("todos-u1", "toggle-1")
+let inflight = racing.outbox!
+racing = racing.fire("todos-u1", "filter-done")
+racing = racing.receive(Server(Db.seed).handle(inflight).reply)
+show(racing.log, 1)
+
+# The reply brought the toggle; the filter chosen meanwhile survived it.
+let todosOf(s: Session!): String! { encodeComponent(s.tree.store["todos-u1"]!) }
+
+assert { todosOf(racing).contains(`"filter":"DONE"`) }
+assert { todosOf(racing).contains(`"id":1,"title":"sketch tiers","done":true`) }
+
+print("")
 print("== typed edges ==")
 let token = tokenOf(ToggleTodo("u1", 2))
 print("token for ToggleTodo(u1, 2): ${token}")
 assert { decodeAction(token) != null }
-let forged = Server(Db.seed)
-forged = server.handle(Call(token.split(".")[0]! + ".forged"))
-print("forged token: ${forged.log[forged.log.length - 1]!}")
-assert { forged.db == server.db }
+
+let lastLog(s: Server!): String! { s.log[s.log.length - 1]! }
+
+print("forged token: ${lastLog(server.handle(Call(token.split(".")[0]! + ".forged")))}")
+assert { server.handle(Call(token.split(".")[0]! + ".forged")).db == server.db }
 [TodosRoute("u1"), TodosRoute("u2")].each { r => assert { parseRoute(r.url) == r } }
 print("routes round-trip: ${TodosRoute("u2").url} -> ${parseRoute(TodosRoute("u2").url)!.owner}")

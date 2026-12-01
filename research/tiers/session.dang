@@ -2,24 +2,42 @@
 # server it holds the database and loads data directly; on the client it holds
 # none, so whatever needs Db becomes an explicit Call to the server. The
 # Server itself keeps nothing but the database between requests.
+#
+# Session branches on its tier at runtime, so it is the one place a capability
+# analysis can't place (placement.dang leaves it out): a split build would
+# compile a client Session without `db` and the server branches, and a server
+# Session without the Call plumbing.
 import Db
 import Html
 
 """
-A request from client to server: a signed action (empty for a plain data
-load), and the encoded states of the loaders whose data the client holds or
-needs. The server reloads those and answers with the ones that changed.
+A request from client to server: a token for an action the server signed
+when it rendered the handler (empty for a plain data load), the event that
+fired it (the user's input, unsigned), and the encoded states of the loaders
+whose data the client holds or needs. The server reloads those and answers
+with the ones whose data changed.
 """
 type Call {
   token: String! = ""
+  event: Event! = Event
   states: [String!]! = []
+
+  """
+  This call, also asking for `more` loaders' data.
+  """
+  needing(more: [String!]!): Call! {
+    states = (states + more).uniq
+    self
+  }
 }
 
 """
-The server's answer to a Call: encoded components whose data changed.
+The server's answer to a Call: encoded components whose data changed, and
+tokens for the actions in their views.
 """
 type Reply {
   updates: [String!]! = []
+  tokens: Map[String!]! = [:]
 }
 
 type Session {
@@ -27,10 +45,15 @@ type Session {
   tree: Tree!
 
   """
-  Only a server session has the database. In a split build the client's
-  Session type wouldn't have this field at all.
+  Only a server session has the database.
   """
   db: Db.Query = null
+
+  """
+  The client's tokens, by the action they sign (`actionKey`): minted by the
+  server for every action in a view it rendered.
+  """
+  tokens: Map[String!]! = [:]
 
   """
   Set when the client needs the server; the host sends it and feeds the
@@ -62,7 +85,7 @@ type Session {
       }
       let keys = need.map { l => l.key }.join(", ")
       if (tier == Tier.CLIENT) {
-        outbox = Call(states: need.map { l => encodeComponent(l) })
+        outbox = (outbox ?? Call).needing(need.map { l => encodeComponent(l) })
         log += ["  needs data for ${keys}: call the server"]
         break
       }
@@ -91,28 +114,46 @@ type Session {
       log += ["${key}.${name}: client-only (reaches Browser), no server fallback"]
       return self
     }
-    let s = tree.store[key]!
-    tree = tree.put(h.run(s, e))
-    let action = h.call(s, e)
+    tree = tree.put(h.run(tree.store[key]!, e))
+    let action = h.action
     if (action == null) {
       log += ["${key}.${name}: handled on the ${tierName}"]
     } else if (tier == Tier.SERVER) {
-      db = action.apply(db!)
+      db = action.apply(db!, e)
       tree.loaders.each { l => tree = tree.put(l.load(db!)) }
       log += ["${key}.${name}: applied ${kindOfAction(action)} in-process, reloaded loaders"]
     } else {
-      outbox = Call(tokenOf(action), tree.loaders.map { l => encodeComponent(l) })
+      let token = tokens[actionKey(action)]
+      if (token == null) {
+        # The server never rendered this action, so never signed it: the
+        # client can't make one up. A real runtime would ask for it.
+        log += ["${key}.${name}: no token for ${kindOfAction(action)}"]
+        return self
+      }
+      let states = tree.loaders.map { l => encodeComponent(l) }
+      outbox = Call(token, event: e, states: states)
       log += ["${key}.${name}: needs Db: call the server with ${kindOfAction(action)}"]
     }
     settled
   }
 
   """
-  Applies the server's reply: replaced data, then a render like any other.
+  Applies the server's reply: each loader takes the fresh data and keeps its
+  own state, which may have moved on while the call was in flight. Then a
+  render like any other.
   """
   receive(reply: Reply!): Session! {
     outbox = null
-    reply.updates.each { u => tree = tree.put(decodeComponent(u)) }
+    tokens = tokens.merge(reply.tokens)
+    reply.updates.each { u =>
+      let fresh = decodeComponent(u)
+      let now = tree.store[fresh.key]
+      let next = case (now) {
+        l: Loader! => l.adopt(fresh)
+        else => fresh
+      }
+      tree = tree.put(next)
+    }
     log += ["  reply: ${reply.updates.length} component(s) updated"]
     settled
   }
@@ -135,12 +176,14 @@ type Session {
 }
 
 """
-What the server sends for a page: the HTML, and the component states the
-client hydrates from (Relay's store, LiveView's assigns).
+What the server sends for a page: the HTML, the component states the client
+hydrates from (Relay's store, LiveView's assigns), and tokens for the actions
+in the page.
 """
 type Page {
   html: String!
   payload: [String!]!
+  tokens: Map[String!]!
 }
 
 type Server {
@@ -166,12 +209,17 @@ type Server {
 
   page(url: String!): Page! {
     let s = session(url)
-    Page(s.tree.html, s.tree.store.values.map { c => encodeComponent(c) })
+    Page(
+      s.tree.html,
+      s.tree.store.values.map { c => encodeComponent(c) },
+      mint(s.tree.memo.values.map { m => m.view }),
+    )
   }
 
   """
   Answers a Call: verify and apply its action, reload the loaders the client
-  sent, and return the ones whose data changed. Keeps only the database.
+  sent, and return the ones whose data changed, with tokens for their views.
+  Keeps only the database.
   """
   handle(call: Call!): Server! {
     reply = Reply
@@ -181,22 +229,35 @@ type Server {
         log += ["rejected: bad token"]
         return self
       }
-      db = action.apply(db)
+      db = action.apply(db, call.event)
       log += ["applied ${kindOfAction(action)} (db v${db.version})"]
     }
     let q = db
-    let updates = call.states.flatMap { s =>
+    let changed = call.states.flatMap { s =>
       case (decodeComponent(s)) {
         l: Loader! => {
-          let next = encodeComponent(l.load(q))
-          if (next == s) { [] } else { [next] }
+          let next = l.load(q)
+          if (encodeComponent(next) == s) { [] } else { [next] }
         }
         else => []
       }
     }
-    log += ["reloaded ${call.states.length} loader(s), ${updates.length} changed"]
-    reply = Reply(updates)
+    log += ["reloaded ${call.states.length} loader(s), ${changed.length} changed"]
+    reply = Reply(
+      changed.map { c => encodeComponent(c) },
+      tokens: mint(changed.map { c => c.view }),
+    )
     self
+  }
+
+  """
+  Signs every action in these views. Only the server holds the key.
+  """
+  let mint(views: [Node!]!): Map[String!]! {
+    views.flatMap { v => handlersOf(v) }.reduce([:] :: Map[String!]!) { m, h =>
+      let a = h.action
+      if (a == null) { m } else { m.with(actionKey(a), tokenOf(a)) }
+    }
   }
 }
 
@@ -209,7 +270,7 @@ hydrate(page: Page!): Session! {
     let c = decodeComponent(s)
     m.with(c.key, c)
   }
-  let s = Session(Tier.CLIENT, Tree("app", store: store)).settle
+  let s = Session(Tier.CLIENT, Tree("app", store: store), tokens: page.tokens).settle
   if (s.tree.html != page.html) {
     raise "hydration mismatch:\n${s.tree.html}\n${page.html}"
   }

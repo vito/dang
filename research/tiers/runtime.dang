@@ -35,6 +35,14 @@ interface Loader implements Component {
   view: Node!
   loaded: Boolean!
   load(q: Db.Query!): Component!
+
+  """
+  This component with the data of `fresh` (a copy the server loaded) and its
+  own state otherwise, so local changes made while a call was in flight
+  survive the reply. Another per-component downcast: with generic types,
+  `Loader[d]` would hold `data: d` and the runtime would copy it.
+  """
+  adopt(fresh: Component!): Component!
 }
 
 """
@@ -46,19 +54,20 @@ type Event {
 }
 
 """
-The server half of a handler that needs the server: plain data (so it can
-travel as a signed token) with an `apply` that reaches Db.
+The server half of a handler: a defunctionalized closure. Its fields are what
+it captured when the view was rendered (signed into a token by the server);
+the event is the user's input (unsigned). `apply` reaches Db.
 """
 interface Action {
-  apply(db: Db.Query!): Db.Query!
+  apply(db: Db.Query!, e: Event!): Db.Query!
 }
 
 """
 An event listener owned by one component. `run` is a pure function from the
-owner's state to its next state: it runs wherever the event is handled. `call`
-is the part that needs the server, if any.
+owner's state to its next state: it runs wherever the event is handled.
+`action`, if set, is the part that needs the server.
 
-Both are typed `Component!` here because a Handler can't be `Handler[Counter]`:
+`run` is typed `Component!` because a Handler can't be `Handler[Counter]`:
 each component's `on` adapter (see app.dang) takes a block typed to its own
 state and wraps it in the one downcast this needs.
 """
@@ -75,20 +84,16 @@ type Handler {
   Where `run` may execute, as placement.dang infers it; set by the adapter.
   """
   tier: Tier! = Tier.ANY
+  action: Action = null
 
   run(s: Component!, e: Event!): Component! { s }
-
-  call(s: Component!, e: Event!): Action { null }
 
   running(&f(s: Component!, e: Event!): Component!): Handler! {
     self.run = f
     self
   }
 
-  calling(&f(s: Component!, e: Event!): Action): Handler! {
-    self.call = f
-    self
-  }
+  address: String! { "${owner}.${name}" }
 }
 
 """
@@ -99,10 +104,15 @@ type Live implements Node {
   el: Element!
   handlers: [Handler!]! = []
 
-  render: String! {
-    let names = handlers.map { h => "${h.event}:${h.owner}.${h.name}" }.join(" ")
-    el.withAttr("data-on", names).render
+  """
+  The element as the DOM has it: listeners included, so rebinding one is a
+  change the diff sees.
+  """
+  bound: Element! {
+    el.withAttr("data-on", handlers.map { h => "${h.event}:${h.address}" }.join(" "))
   }
+
+  render: String! { bound.render }
 }
 
 live(el: Element!, handlers: [Handler!]!): Live! { Live(el, handlers) }
@@ -298,7 +308,7 @@ let expandEl(e: Element!, memo: Map[Memo!]!): Element! {
 let elemOf(n: Node!): Element {
   case (n) {
     e: Element! => e
-    l: Live! => l.el
+    l: Live! => l.bound
     else => null
   }
 }
