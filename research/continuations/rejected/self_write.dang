@@ -1,0 +1,35 @@
+# Seaside's component callbacks mutate the component:
+#
+#   html anchor callback: [ count := count + 1 ]; with: '++'
+#
+# In Dang a handler that writes `self` (bare `n += 1` forks self into the
+# method's cell) can't be stored:
+#
+#   Error: `Handler` stores, returns, or collects `body`, so this block must
+#   not write outer state, but it writes `n`
+#
+# The accepted form returns an updated copy: `{ a => incr.show }`.
+
+type Handler {
+  run(arg: String!): String! { arg }
+
+  new(&body(arg: String!): String!) {
+    self.run = body
+    self
+  }
+}
+
+type Counter {
+  n: Int! = 0
+
+  show: String! { "count: ${n}" }
+
+  link: Handler! {
+    Handler { a =>
+      n += 1
+      show
+    }
+  }
+}
+
+print(Counter.link.run(""))

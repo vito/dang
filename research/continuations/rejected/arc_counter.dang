@@ -1,0 +1,27 @@
+# Arc keeps per-link state in a mutable capture:
+#
+#   (let n 0 (onlink "inc" (++ n) ...))
+#
+# Dang rejects storing a closure that writes a variable it doesn't declare:
+#
+#   Error: `Handler` stores, returns, or collects `body`, so this block must
+#   not write outer state, but it writes `clicks`
+
+type Handler {
+  run(arg: String!): String! { arg }
+
+  new(&body(arg: String!): String!) {
+    self.run = body
+    self
+  }
+}
+
+page: Handler! {
+  let clicks = 0
+  Handler { a =>
+    clicks += 1
+    "clicked ${clicks} times"
+  }
+}
+
+print(page.run(""))

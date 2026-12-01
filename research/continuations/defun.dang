@@ -1,0 +1,128 @@
+# The same flows, defunctionalized: each closure of flows.dang becomes a type
+# holding exactly what it captured, and one `apply` runs them. An action is
+# plain data, so it travels in the link itself (signed), and the server keeps
+# nothing: links survive restarts and deploys, and never expire.
+#
+# This is the translation a compiler could do for the closures of flows.dang:
+# a stored closure is pure, so its captures are values, and the variant's
+# fields are its free variables. `Add` is `{ counter(n + 1) }` with n and the
+# step; `SaidShow` is `{ p("you said: ${req.arg("foo")}") }` with the one
+# string it reads from `req`.
+
+import Html
+
+type Add {
+  n: Int!
+  by: Int!
+}
+
+# A closure capturing nothing is a variant without fields.
+type SaidSubmit {
+}
+
+type SaidShow {
+  foo: String!
+}
+
+union Action = Add | SaidSubmit | SaidShow
+
+"""
+Runs an action: the bodies of the closures, in one place.
+"""
+apply(action: Action!, req: Request!): Node! {
+  case (action) {
+    a: Add! => counterD(a.n + a.by)
+    s: SaidSubmit! => actLink("click here", SaidShow(req.arg("foo")))
+    s: SaidShow! => p("you said: ${s.foo}")
+  }
+}
+
+counterD(n: Int!): Node! {
+  div {[
+    p("count: ${n}"),
+    actLink("+1", Add(n, 1)),
+    actLink("-1", Add(n, -1)),
+  ]}
+}
+
+saidD: Node! {
+  actForm([input(name: "foo"), button("submit", type: SUBMIT)], SaidSubmit)
+}
+
+actLink(label: String!, action: Action!): Element! {
+  a(label, href: "/a?k=${tokenOf(action)}")
+}
+
+actForm(fields: [Node!]!, action: Action!): Element! {
+  form(action: "/a", method: POST) {
+    [input(type: HIDDEN, name: "k", value: tokenOf(action)) :: Node!] + fields
+  }
+}
+
+# Wire format: base64(kind ":" json) "." mac. The kind is the code identity: it
+# must stay stable across deploys, and its fields must decode in the new
+# version, the way a database schema must.
+let tokenOf(action: Action!): String! {
+  let payload = case (action) {
+    a: Add! => "Add:" + JSON.encode(a)
+    s: SaidSubmit! => "SaidSubmit:" + JSON.encode(s)
+    s: SaidShow! => "SaidShow:" + JSON.encode(s)
+  }
+  let body = urlSafe(payload.toBase64)
+  "${body}.${mac(body)}"
+}
+
+let decodeToken(token: String!): Action {
+  let parts = token.split(".")
+  if (parts.length != 2 or mac(parts[0]!) != parts[1]!) {
+    null
+  } else {
+    let payload = parts[0]!.replace("-", "+").replace("_", "/").replace("~", "=").fromBase64
+    let kv = payload.split(":", limit: 2)
+    let data = kv[1] ?? "{}"
+    case (kv[0]) {
+      "Add" => JSON.decode(data) :: Add!
+      "SaidSubmit" => JSON.decode(data) :: SaidSubmit!
+      "SaidShow" => JSON.decode(data) :: SaidShow!
+      else => null
+    }
+  }
+}
+
+let urlSafe(b64: String!): String! {
+  b64.replace("+", "-").replace("/", "_").replace("=", "~")
+}
+
+# A stand-in for HMAC-SHA256(secret, body): Dang has no hash builtin, so this
+# only shows where the check goes. It is trivially forgeable.
+let secret = "s3cret"
+
+let mac(body: String!): String! { urlSafe("${secret}|${body}".toBase64) }
+
+"""
+A server that keeps nothing between requests.
+"""
+type StatelessServer {
+  html: String! = ""
+
+  serve(node: Node!): StatelessServer! {
+    html = node.render
+    self
+  }
+
+  follow(token: String!, args: Map[String!]! = [:]): StatelessServer! {
+    let action = decodeToken(token)
+    if (action == null) {
+      serve(p("Bad signature or unknown action."))
+    } else {
+      serve(apply(action, Request(args)))
+    }
+  }
+
+  """
+  The action tokens of the last response's links and forms.
+  """
+  tokens: [String!]! {
+    html.matchAll(`k(?:=|" value=")([\w.~-]+)`).map { m => m.captures[0]! }
+  }
+}

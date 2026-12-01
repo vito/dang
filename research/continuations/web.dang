@@ -1,0 +1,190 @@
+# An Arc-style "link that does something" framework (srv.arc's fnids), with
+# the closures kept on the server.
+#
+# Arc registers each closure in a global table as a side effect of rendering
+# (`(fnid f)` writes `fns*`). Dang can't do that: functions can't write
+# top-level bindings, and a closure may be stored only if it writes nothing
+# outside itself (see rejected/). So here a handler lives *in the page value*:
+# `link` and `aform` return nodes carrying their closure, and the server
+# harvests them from the tree when it serves the page, numbering them as it
+# goes. Rendering stays a pure function; the table is the server's state.
+
+import Html
+
+"""
+An HTTP request as a handler sees it: the submitted fields.
+"""
+type Request {
+  args: Map[String!]! = [:]
+
+  arg(name: String!): String! { args[name] ?? "" }
+}
+
+"""
+A closure the server keeps: an entry of Arc's `fns*`. Dang stores a block here
+only if it writes nothing outside itself, so every handler is a pure function
+of what it captured and the request.
+"""
+type Handler {
+  run(req: Request!): Node! { text("") }
+
+  new(&body(req: Request!): Node!) {
+    self.run = body
+    self
+  }
+}
+
+"""
+A link whose click runs a closure: Arc's `onlink`/`linkf`.
+"""
+type Link implements Node {
+  label: String!
+  handler: Handler!
+
+  """
+  Set by the server when it serves the page.
+  """
+  fnid: String! = ""
+
+  render: String! { a(label, href: "/x?fnid=${fnid}").render }
+}
+
+"""
+A form whose submission runs a closure on the submitted fields: Arc's `aform`.
+"""
+type Form implements Node {
+  handler: Handler!
+  fields: [Node!]! = []
+  fnid: String! = ""
+
+  render: String! {
+    let el = form(action: "/x", method: POST) {
+      [input(type: HIDDEN, name: "fnid", value: fnid) :: Node!] + fields
+    }
+    el.render
+  }
+}
+
+link(label: String!, &onClick(req: Request!): Node!): Link! {
+  Link(label, Handler { req => onClick(req) })
+}
+
+aform(fields: [Node!]!, &onSubmit(req: Request!): Node!): Form! {
+  Form(Handler { req => onSubmit(req) }, fields)
+}
+
+"""
+A page with its handlers numbered and collected.
+"""
+type Harvest {
+  node: Node!
+  handlers: Map[Handler!]! = [:]
+}
+
+"""
+Numbers the handlers of a page's tree, `prefix` + a counter, returning the
+tree with each link and form's fnid set and the handlers by fnid. A pure fold:
+the table Arc fills as a side effect of printing is a result here.
+"""
+harvest(node: Node!, prefix: String!, found: Map[Handler!]! = [:]): Harvest! {
+  case (node) {
+    l: Link! => {
+      let id = "${prefix}${found.length}"
+      let out = l
+      out.fnid = id
+      Harvest(out, found.with(id, l.handler))
+    }
+    f: Form! => {
+      let inner = harvestAll(f.fields, prefix, found)
+      let id = "${prefix}${inner.handlers.length}"
+      let out = f
+      out.fnid = id
+      out.fields = inner.nodes
+      Harvest(out, inner.handlers.with(id, f.handler))
+    }
+    e: Element! => {
+      let inner = harvestAll(e.children, prefix, found)
+      let out = e
+      out.children = inner.nodes
+      Harvest(out, inner.handlers)
+    }
+    else => Harvest(node, found)
+  }
+}
+
+type Harvests {
+  nodes: [Node!]! = []
+  handlers: Map[Handler!]! = [:]
+}
+
+let harvestAll(nodes: [Node!]!, prefix: String!, found: Map[Handler!]!): Harvests! {
+  nodes.reduce(Harvests(handlers: found)) { acc, n =>
+    let r = harvest(n, prefix, acc.handlers)
+    Harvests(acc.nodes + [r.node], r.handlers)
+  }
+}
+
+"""
+The handlers of one served page.
+"""
+type Generation {
+  page: Int!
+  handlers: Map[Handler!]!
+}
+
+"""
+A simulated server for one user. It keeps the handlers of the last `keep`
+pages it served, like Arc's harvest-fnids or Seaside's page cache: memory
+grows with pages x handlers per user, and a link older than that is dead.
+"""
+type Server {
+  keep: Int! = 3
+  served: Int! = 0
+  generations: [Generation!]! = []
+
+  """
+  The body of the last response.
+  """
+  html: String! = ""
+
+  serve(node: Node!): Server! {
+    let h = harvest(node, "p${served}k")
+    generations = (generations + [Generation(served, h.handlers)]).filter { g =>
+      g.page > served - keep
+    }
+    served += 1
+    html = h.node.render
+    self
+  }
+
+  """
+  Follows a link or submits a form by fnid, as the browser would.
+  """
+  click(fnid: String!, args: Map[String!]! = [:]): Server! {
+    let page = fnid.match(`^p(\d+)k`)
+    let gen = if (page == null) {
+      null
+    } else {
+      let n = page.captures[0]!.toInt
+      generations.find { g => g.page == n }
+    }
+    let h = if (gen == null) { null } else { gen.handlers[fnid] }
+    if (h == null) {
+      serve(p("Unknown or expired link."))
+    } else {
+      serve(h.run(Request(args)))
+    }
+  }
+
+  """
+  The fnids of the last response's links and forms, in document order.
+  """
+  fnids: [String!]! {
+    html.matchAll(`fnid(?:=|" value=")(\w+)`).map { m => m.captures[0]! }
+  }
+
+  """
+  Handler closures held in memory for this user.
+  """
+  live: Int! { generations.map { g => g.handlers.length }.sum }
+}

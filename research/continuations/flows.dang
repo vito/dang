@@ -1,0 +1,75 @@
+# Pages written with closure handlers. Every handler captures only immutable
+# values, so it is a pure function: re-running one (back button, double
+# submit, an old tab) recomputes the same next page, with no snapshot or
+# backtracking machinery (Seaside's WASnapshot, `updateStates:`).
+
+import Html
+
+"""
+Arc's canonical example (`defop said`): a form whose handler returns a page
+with a link whose handler shows what was typed. The inner closure captures
+`req` from the outer one.
+"""
+said: Node! {
+  aform([input(name: "foo"), button("submit", type: SUBMIT)]) { req =>
+    link("click here") { p("you said: ${req.arg("foo")}") }
+  }
+}
+
+"""
+A counter whose state lives in the closures' captures, not in a session.
+"""
+counter(n: Int!): Node! {
+  div {[
+    p("count: ${n}"),
+    link("+1") { counter(n + 1) },
+    link("-1") { counter(n - 1) },
+  ]}
+}
+
+"""
+Seaside's `call:`/`answer:` without continuations: ask a question and hand
+the answer to `then`. The rest of the flow is a closure (continuation-passing
+style); Seaside suspends the calling method instead. `then` is stored in the
+form's handler, so the compiler requires every caller's block to be pure.
+"""
+ask(question: String!, &then(answer: String!): Node!): Node! {
+  aform([label(question, for: "a"), input(id: "a", name: "a")]) { req =>
+    then(req.arg("a"))
+  }
+}
+
+"""
+A three-step wizard, each step closing over the answers before it.
+"""
+wizard: Node! {
+  ask("Your name?") { name =>
+    ask("Favorite color, ${name}?") { color =>
+      div {[
+        p("${name} likes ${color}."),
+        link("change color") { ask("Favorite color, ${name}?") { c => p("${name} likes ${c}.") } },
+        link("start over") { wizard },
+      ]}
+    }
+  }
+}
+
+"""
+A component as an object: the handlers capture `self` and return the page
+of an updated copy. Allowed because `incr` returns a fork rather than writing
+this one; `{ n += 1; view }` is rejected (rejected/self_write.dang).
+"""
+type Clicker {
+  n: Int! = 0
+  label: String! = "clicks"
+
+  incr: Clicker! { n += 1; self }
+
+  view: Node! {
+    div {[
+      p("${label}: ${n}"),
+      link("click") { incr.view },
+      link("reset") { Clicker(label: label).view },
+    ]}
+  }
+}

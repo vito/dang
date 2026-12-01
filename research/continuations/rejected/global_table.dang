@@ -1,0 +1,29 @@
+# Arc registers a closure as a side effect of rendering its link:
+#
+#   (def fnid (f) (atlet key (new-fnid) (= (fns* key) f) (push key fnids*) key))
+#
+# A Dang function can't write a top-level binding:
+#
+#   Error: cannot assign to `fns`: top-level bindings are immutable once
+#   initialized; use a local `let`, a field, or return the new value
+#
+# So the table has to be a value threaded through rendering, or (web.dang)
+# harvested from the page tree after rendering.
+
+type Handler {
+  run(arg: String!): String! { arg }
+
+  new(&body(arg: String!): String!) {
+    self.run = body
+    self
+  }
+}
+
+let fns: [Handler!]! = []
+
+fnid(h: Handler!): Int! {
+  fns += [h]
+  fns.length - 1
+}
+
+print(fnid(Handler { a => a }))

@@ -1,0 +1,37 @@
+# Two facts that matter for serializing closures.
+#
+# 1. A stored (pure) closure captures variables, not values: writes the
+#    creating method makes *after* creating it are visible to it. Its
+#    environment is frozen only once the creating call returns (nothing else
+#    can write those cells: closures that write them can't escape). So a
+#    serializer must snapshot at return/response time, not at creation.
+#
+# 2. JSON.encode of an object holding a closure silently drops the closure:
+#    functions are not data today.
+
+type Handler {
+  id: String! = "h"
+
+  run(arg: String!): String! { arg }
+
+  new(&body(arg: String!): String!) {
+    self.run = body
+    self
+  }
+}
+
+type C {
+  n: Int! = 0
+
+  mk: Handler! {
+    let local = 1
+    let h = Handler { a => "n=${n} local=${local}" }
+    n += 10
+    local += 100
+    h
+  }
+}
+
+assert { C.mk.run("") == "n=10 local=101" }
+assert { JSON.encode(C.mk) == `{"id":"h"}` }
+print("ok")

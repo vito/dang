@@ -1,0 +1,79 @@
+# Simulated sessions: serve a page, pull the fnids out of the HTML, "click"
+# them, repeat. Top-level statements play the browser; everything they call
+# is pure.
+
+import Html
+
+print("== said (closure table) ==")
+let s = Server.serve(said)
+print(s.html)
+s = s.click(s.fnids[0]!, ["foo": "hello"])
+print(s.html)
+s = s.click(s.fnids[0]!)
+print(s.html)
+assert { s.html == "<p>you said: hello</p>" }
+
+print("== counter: state lives in captures ==")
+let c = Server.serve(counter(0))
+let firstPage = c.fnids
+c = c.click(c.fnids[0]!)
+c = c.click(c.fnids[0]!)
+c = c.click(c.fnids[0]!)
+print(c.html)
+assert { c.html.contains("count: 3") }
+# Back button: the "+1" of the first page still means 0 + 1, because its
+# closure captured n = 0. No snapshot/backtracking needed.
+c = c.click(firstPage[0]!)
+print(c.html)
+print("live closures for this user: ${c.live}")
+# ...unless the server already dropped that page's handlers (keep: 3).
+assert { c.html.contains("Unknown or expired link.") }
+
+let c2 = Server(keep: 10).serve(counter(0))
+let first2 = c2.fnids
+c2 = c2.click(c2.fnids[0]!).click(c2.fnids[0]!)
+c2 = c2.click(first2[1]!)
+assert { c2.html.contains("count: -1") }
+print("with keep: 10, the old -1 link still works: ${c2.html}")
+
+print("== wizard (call/answer as CPS) ==")
+let w = Server.serve(wizard)
+w = w.click(w.fnids[0]!, ["a": "Ada"])
+print(w.html)
+w = w.click(w.fnids[0]!, ["a": "green"])
+print(w.html)
+assert { w.html.contains("Ada likes green.") }
+w = w.click(w.fnids[0]!)
+w = w.click(w.fnids[0]!, ["a": "blue"])
+assert { w.html == "<p>Ada likes blue.</p>" }
+
+print("== component capturing self ==")
+let k = Server.serve(Clicker(label: "taps").view)
+k = k.click(k.fnids[0]!)
+k = k.click(k.fnids[0]!)
+assert { k.html.contains("taps: 2") }
+print(k.html)
+
+print("== defunctionalized: stateless server ==")
+let d = StatelessServer.serve(counterD(0))
+print(d.html)
+let oldPlus = d.tokens[0]!
+d = d.follow(d.tokens[0]!)
+d = d.follow(d.tokens[0]!)
+assert { d.html.contains("count: 2") }
+# A "restarted" server with no memory follows a link from long ago.
+let fresh = StatelessServer.follow(oldPlus)
+assert { fresh.html.contains("count: 1") }
+print("old link after restart: ${fresh.html}")
+
+let ds = StatelessServer.serve(saidD)
+print(ds.html)
+ds = ds.follow(ds.tokens[0]!, ["foo": "hi there"])
+print(ds.html)
+ds = ds.follow(ds.tokens[0]!)
+assert { ds.html == "<p>you said: hi there</p>" }
+# A tampered token fails the MAC check.
+let forgedBody = `Add:{"n":1000,"by":1}`.toBase64
+let forged = StatelessServer.follow("${forgedBody}.nope")
+assert { forged.html.contains("Bad signature") }
+print(forged.html)

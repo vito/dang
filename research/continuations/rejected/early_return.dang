@@ -1,0 +1,24 @@
+# A handler can't `return` from the function that built it: by the time the
+# link is clicked, that call is long over.
+#
+#   Error: ... so this block may outlive this call and cannot use `return`
+
+type Handler {
+  run(arg: String!): String! { arg }
+
+  new(&body(arg: String!): String!) {
+    self.run = body
+    self
+  }
+}
+
+page(loggedIn: Boolean!): Handler! {
+  Handler { a =>
+    if (!loggedIn) {
+      return Handler { b => "please log in" }
+    }
+    "welcome"
+  }
+}
+
+print(page(false).run(""))
