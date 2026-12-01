@@ -576,9 +576,9 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 
 	// Infer the argument type. A function value passed for a parameter that
 	// is checked (or never stored) is not escaping.
-	argCtx := ctx
+	argCtx := withExpectedEnums(ctx, value, dt)
 	if paramAcceptsFn(callee, dt) {
-		argCtx = withAllowedFn(ctx, unwrapGrouped(value))
+		argCtx = withAllowedFn(argCtx, unwrapGrouped(value))
 	}
 	it, err := value.Infer(argCtx, env, fresh)
 	if err != nil {
@@ -885,6 +885,10 @@ type Symbol struct {
 	// selectedThrough marks an auto-called symbol whose result is immediately
 	// selected from. See markSelectedThrough.
 	selectedThrough bool
+
+	// enumValue is the enum this bare name is a value of, resolved from the
+	// type expected of it (see enum_context.go), or nil for a binding.
+	enumValue *Type
 }
 
 var _ Node = (*Symbol)(nil)
@@ -892,6 +896,18 @@ var _ Evaluator = (*Symbol)(nil)
 
 func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(s, func() (hm.Type, error) {
+		// A value of the enum expected here, unless the name is bound.
+		var err error
+		s.enumValue, err = contextualEnum(ctx, env, s)
+		if err != nil {
+			return nil, err
+		}
+		if s.enumValue != nil {
+			t := hm.NonNull(s.enumValue)
+			s.SetInferredType(t)
+			return t, nil
+		}
+
 		// Check for import conflicts before resolving
 		if typeScope, ok := env.(TypeScope); ok {
 			if conflicts := typeScope.CheckValueConflict(s.Name); len(conflicts) > 0 {
@@ -958,6 +974,11 @@ func (s *Symbol) ReferencedSymbols() []string {
 
 func (s *Symbol) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 	return WithEvalErrorHandling(ctx, s, func() (Value, error) {
+		// A value of the enum inference resolved it to.
+		if s.enumValue != nil {
+			return EnumValue{Val: s.Name, EnumType: s.enumValue}, nil
+		}
+
 		// Check for import conflicts before resolving
 		if modVal, ok := scope.(*Object); ok {
 			if conflicts := modVal.Mod.CheckValueConflict(s.Name); len(conflicts) > 0 {

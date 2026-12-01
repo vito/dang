@@ -1,0 +1,10 @@
+[1m[31mError:[0m "PURPLE" not found; Color has no value PURPLE: expected one of RED, GREEN, BLUE
+  [2m[34m--> errors/enum_value_not_in_enum.dang:10:7[0m
+ [2m    |[0m
+ [2m  8 | paint(c: Color!): String! { toString(c) }[0m
+ [2m  9 | [0m
+ [2m[34m[1m 10 | [0mpaint(PURPLE)
+[2m             [31m^^^^^^[0m
+ [2m 11 | [0m
+ [2m    |[0m
+

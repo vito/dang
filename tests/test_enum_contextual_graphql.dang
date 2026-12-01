@@ -1,0 +1,16 @@
+# A schema import's enum values resolve by the type expected of them too:
+# ACTIVE is a value of both Test.Status and Other.Status, ambiguous bare,
+# but an argument of Test's usersByStatus expects Test's.
+import Other
+import Test
+
+let active = Test.usersByStatus(status: ACTIVE).{{name}}
+assert { active.length == 1 }
+assert { active[0].name == "John Doe" }
+
+let pending = Test.usersByStatus(PENDING).{{name}}
+assert { pending[0].name == "Jane Smith" }
+
+let s: Other.Status! = ARCHIVED
+assert { s == Other.Status.ARCHIVED }
+assert { Test.status == ACTIVE }

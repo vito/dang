@@ -1,0 +1,13 @@
+# A binding of the name wins over the expected enum's value of that name,
+# even when its type doesn't fit; the error says which value was meant.
+enum Color {
+  RED
+  GREEN
+  BLUE
+}
+
+paint(c: Color!): String! { toString(c) }
+
+let RED = 1
+
+paint(RED)

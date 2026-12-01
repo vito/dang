@@ -183,7 +183,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			} else if !clause.IsElse {
 				// Value match clause
 				var valueType hm.Type
-				valueType, err = clause.Value.Infer(ctx, env, fresh)
+				valueType, err = clause.Value.Infer(withExpectedEnums(ctx, clause.Value, exprType), env, fresh)
 				if err != nil {
 					return nil, err
 				}
@@ -363,6 +363,10 @@ func enumPatternValue(env hm.Env, enum *Type, v Node) (string, bool) {
 			return n.Field.Name, enumHasValue(enum, n.Field.Name)
 		}
 	case *Symbol:
+		// A bare value resolved from the operand's enum.
+		if n.enumValue != nil {
+			return n.Name, n.enumValue == enum
+		}
 		// Only the enum's own binding, not a variable that happens to be
 		// named like a value: the scheme is shared with the enum's table.
 		own, ok := enum.LocalSchemeOf(n.Name)

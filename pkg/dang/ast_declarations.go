@@ -531,8 +531,9 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	// Ordinary functions are control-flow boundaries for break/continue; only
 	// block arguments may intentionally hand those effects to an enclosing call.
 	returnTarget := NewInferControlTarget(ReturnFrame)
+	returnTarget.Declared = definedRet
 	bodyCtx := contextWithInferReturnTarget(effCtx, returnTarget)
-	inferredRet, err := f.Body.Infer(bodyCtx, newEnv, fresh)
+	inferredRet, err := f.Body.Infer(withExpectedEnums(bodyCtx, f.Body, definedRet), newEnv, fresh)
 	if err != nil {
 		return nil, fmt.Errorf("%s.Infer body: %w", contextName, err)
 	}
@@ -770,7 +771,11 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		}
 
 		// Infer the type of the value (right-hand side)
-		valueType, err := r.Value.Infer(ctx, env, fresh)
+		valueCtx := ctx
+		if r.Modifier == "=" {
+			valueCtx = withExpectedEnums(ctx, r.Value, targetType)
+		}
+		valueType, err := r.Value.Infer(valueCtx, env, fresh)
 		if err != nil {
 			return nil, fmt.Errorf("Reassignment.Infer: value: %w", err)
 		}

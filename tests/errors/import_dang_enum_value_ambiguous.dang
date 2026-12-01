@@ -1,5 +1,6 @@
 # EMAIL is a value of two enums of the import, InputType and InputMode, so a
-# bare EMAIL is ambiguous: qualify it (InputType.EMAIL).
+# bare EMAIL where no enum is expected is ambiguous: qualify it
+# (InputType.EMAIL), or put it where an InputType is expected.
 import Enums
 
-input(type: EMAIL)
+let e = EMAIL

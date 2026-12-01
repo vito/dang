@@ -31,12 +31,25 @@ enum Size { SMALL, LARGE }
 
 A value is written with its enum's name, as `Color.RED`. An enum
 value is a field on the enum (see [#modules]), not a top-level name, so a
-bare `RED` isn't in scope, even inside `case`. (Enums imported from a schema
-are the exception, below.)
+bare `RED` isn't in scope where nothing says which enum it belongs to.
+(Enums imported from a schema are the exception, below.)
 
 ```dang-failure
 RED
 ```
+
+Where a `Color` is expected, though, a bare `RED` is `Color.RED`: in an
+argument, a typed `let` or field, a declared result, a list of `Color!`, a
+comparison with a `Color`, and a `case` pattern on one:
+
+```dang
+let warm: [Color!]! = [RED]
+
+warm.contains(Color.RED) and warm[0] == RED
+```
+
+A binding named `RED` wins over the value; two enums with a `RED` are told
+apart by the type expected.
 
 `Color.values` lists every member, as a real `[Color!]!`:
 
@@ -85,11 +98,15 @@ works too, and is checked before the script runs:
 ```dang
 paint(c: Color!): String! { `painted ${c}` }
 
-[paint(Color.GREEN), paint("BLUE")]
+[paint(Color.GREEN), paint(RED), paint("BLUE")]
 ```
 
 ```dang-failure
 paint("PURPLE")
+```
+
+```dang-failure
+paint(PURPLE)
 ```
 
 Enums from a schema work the same way, including inside input objects. With
@@ -102,7 +119,8 @@ usersByStatus(status: Status.ACTIVE).{{ name }}.map { _.name }
 ```
 
 An imported enum's values are also in scope bare, as long as no other
-import uses the same name (see [#modules]):
+enum uses the same name (see [#modules]); where its enum is expected, they
+are always:
 
 ```dang
 usersByStatus(status: PENDING).{{ name }}.map { _.name }
@@ -116,7 +134,7 @@ sortedUsers(sort: byNameDesc).{{ name }}.map { _.name }
 
 ### In `case`
 
-Value patterns are the qualified members (or string literals). A `case` that
+Value patterns are the members, bare or qualified (or string literals). A `case` that
 names every member is exhaustive: it needs no `else`, and its result stays
 non-null:
 
@@ -396,4 +414,4 @@ let other: ID! = text
 
 > Meta: scalar fields are invariant across interface implementation — `id: String!` does not satisfy `id: ID!`. Cross-ref the variance rules in [#interfaces-unions].
 
-> See also: enum values and custom scalars declared in an imported schema are reachable through the module name (`Demo.Status.ACTIVE`), unqualified (`Status.ACTIVE`), or, for enum values, bare when no other import uses the name (see [#modules]); GraphQL representations are covered in [#interop].
+> See also: enum values and custom scalars declared in an imported schema are reachable through the module name (`Demo.Status.ACTIVE`), unqualified (`Status.ACTIVE`), or, for enum values, bare when no other enum uses the name or where their enum is expected (see [#modules]); GraphQL representations are covered in [#interop].

@@ -1,0 +1,121 @@
+# A bare name where an enum is expected is that enum's value: RED where a
+# Color is expected is Color.RED.
+
+enum Color {
+  RED
+  GREEN
+  BLUE
+}
+
+enum Light {
+  RED
+  AMBER
+  GREEN
+}
+
+paint(c: Color!): String! { toString(c) }
+
+paintMaybe(c: Color = null): String! { toString(c ?? Color.BLUE) }
+
+colors(cs: [Color!]!): Int! { cs.length }
+
+# Call arguments: positional, named, nullable, and list elements.
+assert { paint(RED) == "RED" }
+assert { paint(c: GREEN) == "GREEN" }
+assert { paintMaybe(c: RED) == "RED" }
+assert { paintMaybe == "BLUE" }
+assert { colors([RED, GREEN, BLUE]) == 3 }
+
+# RED and GREEN are values of both Color and Light: the expected type picks.
+signal(l: Light!): String! { toString(l) }
+
+assert { signal(RED) == "RED" }
+assert { signal(AMBER) == "AMBER" }
+
+# Typed bindings and reassignment.
+let c: Color! = BLUE
+assert { c == Color.BLUE }
+let maybe: Color = GREEN
+assert { maybe == Color.GREEN }
+let palette: [Color!]! = [RED, BLUE]
+assert { palette == [Color.RED, Color.BLUE] }
+let current: Color! = RED
+current = GREEN
+assert { current == Color.GREEN }
+
+# Field defaults, constructor and method arguments.
+type Widget {
+  color: Color! = GREEN
+
+  recolor(to: Color!): Widget! {
+    self.color = to
+    self
+  }
+
+  isRed: Boolean! { color == RED }
+}
+
+assert { Widget.color == Color.GREEN }
+assert { Widget(color: BLUE).color == Color.BLUE }
+assert { Widget.recolor(RED).color == Color.RED }
+assert { Widget.recolor(RED).isRed }
+
+# Declared results: a body's tail, its branches, and returns.
+favorite: Color! { BLUE }
+
+assert { favorite == Color.BLUE }
+
+pick(warm: Boolean!): Color! {
+  if (warm) {
+    return RED
+  }
+  BLUE
+}
+
+assert { pick(true) == Color.RED }
+assert { pick(false) == Color.BLUE }
+
+choose(n: Int!): Light! {
+  if (n == 0) { RED } else { GREEN }
+}
+
+assert { choose(0) == Light.RED }
+assert { choose(1) == Light.GREEN }
+
+# Comparisons, on either side.
+assert { c == BLUE }
+assert { BLUE == c }
+assert { c != RED }
+assert { Light.AMBER == AMBER }
+assert { Color.RED < BLUE }
+
+# case value patterns, exhaustive over the operand's enum.
+describe(l: Light!): String! {
+  case (l) {
+    RED => "stop"
+    AMBER => "slow"
+    GREEN => "go"
+  }
+}
+
+assert { describe(Light.RED) == "stop" }
+assert { describe(Light.AMBER) == "slow" }
+assert { describe(GREEN) == "go" }
+
+# A binding of the name wins over the enum's value.
+shadowed: String! {
+  let BLUE = Color.RED
+  paint(BLUE)
+}
+
+assert { shadowed == "RED" }
+
+shade(GREEN: Color!): String! { paint(GREEN) }
+
+assert { shade(Color.BLUE) == "BLUE" }
+
+# The value is the enum's own.
+same(c: Color!): Color! { c }
+
+assert { Color.values[1] == same(GREEN) }
+assert { Color.values.contains(same(BLUE)) }

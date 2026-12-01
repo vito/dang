@@ -130,7 +130,8 @@ case (animal) {
 enum Color { RED GREEN BLUE }
 ```
 - Members are bare `CAPS` identifiers separated by whitespace/newlines — **NOT commas** (`RED, GREEN` is a syntax error).
-- Accessed as `Color.RED` — always qualified by the enum name. The bare value (`RED`) is NOT in scope; `RED` alone → `"RED" not found`, including inside `case`. (Exception: an imported enum's values may be unqualified — see graphql.md.)
+- Accessed as `Color.RED`. A bare `RED` is NOT in scope on its own (`let x = RED` → `"RED" not found`; imported enums' values are the exception, see graphql.md) — but **where a `Color` is expected** it is `Color.RED`: call/constructor/method arguments (`paint(RED)`), typed `let`/fields/defaults/reassignments (`let c: Color! = RED`), a declared result (`f(): Color! { RED }`, `return RED`), elements of an expected `[Color!]`, either side of `==`/`!=`/`<` against a `Color`, and `case` value patterns on a `Color` operand (`RED => ...`, exhaustive too).
+- A binding of the same name (local, param, field, unambiguous import) wins; if its type doesn't fit, the error hints `did you mean Color.RED?`. Two enums sharing a value name are told apart by the expected type. A name the expected enum lacks → `"PURPLE" not found; Color has no value PURPLE: expected one of RED, GREEN, BLUE`.
 - `Color.values` → `[Color!]!` (a real list: `.length`, `.contains`, indexing).
 - Equality compares by value; values of different enums / different members are not equal.
 

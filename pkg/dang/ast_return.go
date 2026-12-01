@@ -41,7 +41,7 @@ func (r *Return) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		r.TargetKind = target.Kind
 		markNonLocalReturn(ctx, r)
 
-		valueType, err := r.Value.Infer(ctx, env, fresh)
+		valueType, err := r.Value.Infer(withExpectedEnums(ctx, r.Value, target.Declared), env, fresh)
 		if err != nil {
 			return nil, err
 		}

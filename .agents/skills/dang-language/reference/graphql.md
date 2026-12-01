@@ -139,7 +139,7 @@ import MyApi
 - Exposes both *qualified* (`MyApi.User`) and *unqualified* (`User`) names.
 - Covers types, root `Query`/`Mutation` functions, interfaces, unions, enums, scalars, and directives.
 - The namespace holds **only what the schema defines**, plus GraphQL's built-in scalars (`MyApi.String`, `MyApi.Int`, …). Dang's own builtins and prelude are not in it: `MyApi.Path`, `MyApi.Random`, `MyApi.print` are errors (`field "print" not found in MyApi`, `type "Regexp" not found in MyApi`) unless the schema itself defines that name.
-- Enum *values* become unqualified too: `ACTIVE` (== `Status.ACTIVE`) if no collision — a value name two enums provide (of one import or two, schema or native module) is ambiguous (`provided by enums [Other.Status Test.Status]`); qualify it.
+- Enum *values* become unqualified too: `ACTIVE` (== `Status.ACTIVE`) if no collision — a value name two enums provide (of one import or two, schema or native module) is ambiguous (`provided by enums [Other.Status Test.Status]`) unless an enum is expected there (`usersByStatus(status: ACTIVE)` picks `Status`; see types.md "Enums"); else qualify it.
 - Imported directives are usable unqualified: `@customDirective(...)`.
 
 ### Shadowing & ambiguity

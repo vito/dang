@@ -470,7 +470,11 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 
 	var inferredType hm.Type
 	if s.Value != nil {
-		inferredType, err = s.Value.Infer(ctx, env, fresh)
+		valueCtx := ctx
+		if definedType != nil {
+			valueCtx = withExpectedEnums(ctx, s.Value, definedType)
+		}
+		inferredType, err = s.Value.Infer(valueCtx, env, fresh)
 		if err != nil {
 			return nil, err
 		}
