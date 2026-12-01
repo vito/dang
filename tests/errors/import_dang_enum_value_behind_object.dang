@@ -1,0 +1,8 @@
+# Clash's object type InputType comes first, so Enums' enum InputType isn't
+# bound unqualified, nor are its values: a bare DATETIME_LOCAL is not found
+# when checked, rather than when it runs.
+
+import Clash
+import Enums
+
+let d = DATETIME_LOCAL

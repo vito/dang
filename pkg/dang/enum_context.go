@@ -119,8 +119,8 @@ func expectedEnum(t hm.Type) *Type {
 
 // contextualEnum returns the enum the bare name s resolves to in env: the
 // one its site expects, when s is not otherwise bound there or is
-// ambiguous. A name bound nowhere that the enum has no value for is an
-// error saying which values it has.
+// ambiguous. A name bound nowhere that the enum has no value for, but which
+// is spelled like one of them, is an error naming the values it may mean.
 func contextualEnum(ctx context.Context, env hm.Env, s *Symbol) (*Type, error) {
 	expected, _ := ctx.Value(expectedEnumsKey{}).(*expectedEnums)
 	enum := expected.lookup(s)
@@ -129,25 +129,82 @@ func contextualEnum(ctx context.Context, env hm.Env, s *Symbol) (*Type, error) {
 	}
 	if !enumHasValue(enum, s.Name) {
 		if _, found := env.SchemeOf(s.Name); found {
-			// Ambiguous: reported as such.
+			// Ambiguous, or a builtin: reported as such.
 			return nil, nil
 		}
-		return nil, fmt.Errorf("%w; %s has no value %s: expected one of %s",
-			&nameNotFoundError{Name: s.Name}, enum, s.Name, strings.Join(enumValueNames(enum), ", "))
+		if looksLikeEnumValue(s.Name) || len(similarNames(s.Name, enumValueNames(enum))) > 0 {
+			return nil, notEnumValueError(s.Name, enum)
+		}
+		// Most likely a misspelled variable: an ordinary not-found error.
+		return nil, nil
 	}
 	return enum, nil
 }
 
-// boundUnambiguously reports whether name has a binding in env that a bare
-// reference resolves to: one, not two imports' unqualified names.
+// looksLikeEnumValue reports whether name is spelled like an enum value
+// conventionally is, in capitals.
+func looksLikeEnumValue(name string) bool {
+	return strings.ToUpper(name) == name && strings.ToLower(name) != name
+}
+
+// boundUnambiguously reports whether name has a binding in env that wins
+// over an expected enum's value of that name: the innermost binding of it,
+// unless that is two imports' unqualified names (ambiguous), a builtin, or
+// an import's namespace (such as the builtin import JSON). So only code's
+// own bindings and unambiguous unqualified imports shadow an enum value.
 func boundUnambiguously(env hm.Env, name string) bool {
-	if ts, ok := env.(TypeScope); ok {
-		if len(ts.CheckValueConflict(name)) > 0 || len(ts.CheckTypeConflict(name)) > 0 {
-			return false
+	scope, origin, found := innermostBinding(env, name)
+	if !found || scope == Prelude {
+		return false
+	}
+	if origin.Kind == BindingOriginImport && origin.Qualified {
+		return false
+	}
+	return len(origin.ConflictingImports()) == 0
+}
+
+// shadowsImports reports whether the binding a bare name resolves to in env
+// is the code's own, not an import's, so no import ambiguity concerns it.
+// (A type's frame merges the conflicts of the scope it is declared in, which
+// its own fields shadow.)
+func shadowsImports(env hm.Env, name string) bool {
+	scope, origin, found := innermostBinding(env, name)
+	return found && scope != Prelude && origin.Kind == BindingOriginLocal
+}
+
+// innermostBinding finds the scope whose own binding of name a lookup in
+// env resolves to, and that binding's origin.
+func innermostBinding(env hm.Env, name string) (TypeScope, BindingOrigin, bool) {
+	for depth := 0; env != nil && depth < 1024; depth++ {
+		switch e := env.(type) {
+		case *OverlayTypeScope:
+			if _, found := e.primary.SchemeOf(name); found {
+				env = e.primary
+			} else {
+				env = e.lexical
+			}
+		case *Type:
+			if _, found := e.LocalSchemeOf(name); found {
+				origin, _ := e.LocalValueOrigin(name)
+				return e, origin, true
+			}
+			if e.Parent == nil {
+				return nil, BindingOrigin{}, false
+			}
+			env = e.Parent
+		case TypeScope:
+			if _, found := e.LocalSchemeOf(name); found {
+				origin, _ := e.LocalValueOrigin(name)
+				return e, origin, true
+			}
+			_, found := e.SchemeOf(name)
+			return e, BindingOrigin{}, found
+		default:
+			_, found := env.SchemeOf(name)
+			return nil, BindingOrigin{}, found
 		}
 	}
-	_, found := env.SchemeOf(name)
-	return found
+	return nil, BindingOrigin{}, false
 }
 
 // inferComparisonOperands infers a comparison's operands, each with the

@@ -114,6 +114,26 @@ shade(GREEN: Color!): String! { paint(GREEN) }
 
 assert { shade(Color.BLUE) == "BLUE" }
 
+# Builtins don't shadow an expected enum's values: JSON is still the builtin
+# import where no Format is expected.
+enum Format {
+  JSON
+  YAML
+  TEXT
+}
+
+render(f: Format!): String! {
+  case (f) {
+    JSON => "j"
+    YAML => "y"
+    TEXT => "t"
+  }
+}
+
+assert { render(JSON) == "j" }
+assert { render(YAML) == "y" }
+assert { JSON.encode([1]) == "[1]" }
+
 # The value is the enum's own.
 same(c: Color!): Color! { c }
 

@@ -20,6 +20,15 @@ assert { t == EMAIL }
 let m: InputMode! = TEXT
 assert { m == Enums.InputMode.TEXT }
 
+# A binding of the name wins, even where the name is ambiguous outside.
+type Field {
+  TEXT: InputType! = InputType.DATETIME_LOCAL
+
+  typed: String! { input(TEXT) }
+}
+
+assert { Field.typed == "DATETIME_LOCAL" }
+
 # ...or qualified.
 assert { input(type: InputType.EMAIL) == "EMAIL" }
 assert { input(type: Enums.InputType.EMAIL) == "EMAIL" }

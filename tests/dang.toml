@@ -24,3 +24,7 @@ path = "./importcalc"
 # A native Dang module whose enums share value names.
 [imports.Enums]
 path = "./importenums"
+
+# A native Dang module with an object type named like one of Enums' enums.
+[imports.Clash]
+path = "./importclash"

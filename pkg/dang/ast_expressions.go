@@ -908,8 +908,9 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			return t, nil
 		}
 
-		// Check for import conflicts before resolving
-		if typeScope, ok := env.(TypeScope); ok {
+		// Check for import conflicts before resolving, unless a binding of
+		// the code's own (a field, a local) shadows the imports' names.
+		if typeScope, ok := env.(TypeScope); ok && !shadowsImports(env, s.Name) {
 			if conflicts := typeScope.CheckValueConflict(s.Name); len(conflicts) > 0 {
 				return nil, ambiguousValueError(s.Name, conflicts)
 			}

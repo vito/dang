@@ -107,6 +107,8 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 	// value names).
 	enumsDir, err := filepath.Abs("importenums")
 	require.NoError(t, err)
+	clashDir, err := filepath.Abs("importclash")
+	require.NoError(t, err)
 
 	ctx = dang.ContextWithImportConfigs(ctx,
 		dang.ImportConfig{
@@ -132,6 +134,10 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 		dang.ImportConfig{
 			Name:          "Enums",
 			DangModuleDir: enumsDir,
+		},
+		dang.ImportConfig{
+			Name:          "Clash",
+			DangModuleDir: clashDir,
 		},
 	)
 

@@ -210,8 +210,8 @@ case (pet) { d: Dog! => d.name }
 ```
 
 Value patterns are exhaustive the same way when they name every value the
-operand can have: each member of an enum (as `Color.RED`, an imported bare
-`RED`, or a string literal `"RED"`), or both `true` and `false` for a
+operand can have: each member of an enum (as `Color.RED`, a bare `RED`, or
+a string literal `"RED"`), or both `true` and `false` for a
 `Boolean!`. A nullable operand (enum, Boolean or union) can also be `null`,
 which no type pattern matches, so it takes a `null` pattern too:
 

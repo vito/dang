@@ -103,14 +103,15 @@ func installUnqualifiedImportTypesFromModule(parentTypeScope TypeScope, mod *Typ
 		enumMod, isEnum := object.(*Type)
 		isEnum = isEnum && enumMod.Kind == EnumKind
 
-		if _, exists := parentTypeScope.NamedType(name); exists {
+		if existing, exists := parentTypeScope.NamedType(name); exists {
 			if localTypeBindingIsUnqualifiedImport(parentTypeScope, name) {
 				addTypeImportProvider(parentTypeScope, name, importName)
 				// Another import's same-named enum: its values still
 				// count, so a value both provide is ambiguous, and one
-				// only this import's has is bound (as at eval, see
+				// only this import's has is bound (as at eval, where the
+				// existing binding must be an enum's too, see
 				// installUnqualifiedImportValues).
-				if isEnum {
+				if existingEnum, ok := existing.(*Type); isEnum && ok && existingEnum.Kind == EnumKind {
 					installUnqualifiedImportEnumValuesForInference(parentTypeScope, enumMod, importName, name, shadowed)
 				}
 			}
