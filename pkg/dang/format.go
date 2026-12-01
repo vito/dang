@@ -3341,9 +3341,20 @@ func (f *Formatter) formatListMultiline(l *List) {
 			f.newline()
 			i++
 		}
+
+		// Comments after the last element (a commented-out one, say) stay
+		// inside the brackets.
+		if l.Loc != nil && l.Loc.End != nil {
+			f.emitCommentsBeforeClose(l.Loc.End.Line)
+		}
 	})
 	f.writeIndent()
 	f.write("]")
+	// The closing bracket's line is the last one written, so what follows on
+	// the next line isn't taken to follow a blank one.
+	if l.Loc != nil && l.Loc.End != nil && l.Loc.End.Line > f.lastLine {
+		f.lastLine = l.Loc.End.Line
+	}
 }
 
 // objectFieldShorthand reports whether a record-literal field can render in

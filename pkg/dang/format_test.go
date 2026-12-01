@@ -1382,7 +1382,6 @@ func (FormatSuite) TestBlockArgFormatting(ctx context.Context, t *testctx.T) {
   ul {[
     li("one"),
   ]},
-
   # before p
   p("end"),
 ]}
@@ -1411,6 +1410,26 @@ func (FormatSuite) TestBlockArgFormatting(ctx context.Context, t *testctx.T) {
     a,
   ]
 }
+`,
+		},
+		{
+			name: "comments after a hugged list's last element stay inside",
+			input: `pub x = div {[
+  ul {[
+    li(1),
+    # li(2),
+  ]},
+  p("end"),
+  # p("more"),
+]}`,
+			expected: `pub x = div {[
+  ul {[
+    li(1),
+    # li(2),
+  ]},
+  p("end"),
+  # p("more"),
+]}
 `,
 		},
 		{
@@ -1717,6 +1736,20 @@ func (FormatSuite) TestCommentsInLists(ctx context.Context, t *testctx.T) {
   "a", # trailing comment
   "b",
 ]
+`,
+		},
+		{
+			name: "comment after the last element stays inside the list",
+			input: `pub x = [
+  "a",
+  # "b",
+]
+pub y = 1`,
+			expected: `pub x = [
+  "a",
+  # "b",
+]
+pub y = 1
 `,
 		},
 		{
