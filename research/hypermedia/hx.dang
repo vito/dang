@@ -1,0 +1,144 @@
+import Html
+
+# A typed layer over htmx's attributes, added to any element after the fact
+# with Element.withAttr. Generated support would instead give every tag
+# function an `hx: Hx = null` parameter (like `dataset:` and `aria:`), built
+# from an htmx section of gen/spec.dang.
+
+"""
+How htmx puts a response into the page (hx-swap).
+"""
+enum Swap {
+  INNER_HTML
+  OUTER_HTML
+  BEFORE_BEGIN
+  AFTER_BEGIN
+  BEFORE_END
+  AFTER_END
+  DELETE
+  NONE
+}
+
+# Html's enumAttr would write OUTER_HTML as "outer-html"; htmx wants camel case.
+let swapName(s: Swap!): String! {
+  case (s) {
+    Swap.INNER_HTML => "innerHTML"
+    Swap.OUTER_HTML => "outerHTML"
+    Swap.BEFORE_BEGIN => "beforebegin"
+    Swap.AFTER_BEGIN => "afterbegin"
+    Swap.BEFORE_END => "beforeend"
+    Swap.AFTER_END => "afterend"
+    Swap.DELETE => "delete"
+    Swap.NONE => "none"
+  }
+}
+
+"""
+The parts of the page a response may replace by id. Targets name a Region,
+never a string, so a response can't aim at an id no view renders.
+"""
+enum Region {
+  TODO_LIST
+  TODO_ITEMS
+  REMAINING
+}
+
+regionId(r: Region!): String! { toString(r).toLower.replace("_", "-") }
+
+"""
+The element, as the region it renders.
+"""
+region(r: Region!, el: Element!): Element! { el.withAttr("id", regionId(r)) }
+
+"""
+Where a response goes (hx-target).
+"""
+type Target {
+  selector: String!
+}
+
+into(r: Region!): Target! { Target("#" + regionId(r)) }
+
+closest(tag: String!): Target! { Target("closest " + tag) }
+
+"""
+The element, wired to request route when triggered: hx-get for a Page,
+hx-post for an Action, at its url.
+"""
+hx(
+  el: Element!,
+  route: Route!,
+  target: Target = null,
+  swap: Swap = null,
+  trigger: String = null,
+  pushUrl: Boolean! = false,
+  confirm: String = null,
+): Element! {
+  let verb = case (route.method) {
+    Method.GET => "hx-get"
+    Method.POST => "hx-post"
+  }
+  let out = el.withAttr(verb, route.url)
+  if (target != null) { out = out.withAttr("hx-target", target.selector) }
+  if (swap != null) { out = out.withAttr("hx-swap", swapName(swap)) }
+  if (trigger != null) { out = out.withAttr("hx-trigger", trigger) }
+  if (pushUrl) { out = out.withAttr("hx-push-url", "true") }
+  if (confirm != null) { out = out.withAttr("hx-confirm", confirm) }
+  out
+}
+
+"""
+The element, swapped in out of band: htmx puts it where its id already is,
+whatever the request targeted.
+"""
+oob(el: Element!): Element! { el.withAttr("hx-swap-oob", "true") }
+
+"""
+A link to a page that works without JavaScript, and with htmx swaps its
+fragment in and pushes the url.
+"""
+link(text: String!, page: Page!, target: Target = null, swap: Swap = null): Element! {
+  hx(a(text, href: page.url), page, target: target, swap: swap, pushUrl: true)
+}
+
+"""
+A form posting to an action: a plain POST (answered with a redirect) without
+JavaScript, an htmx request swapping the action's fragments in with it.
+"""
+actionForm(
+  action: Action!,
+  target: Target = null,
+  swap: Swap = null,
+  class: String = null,
+  &children: [Node!]! = { [] },
+): Element! {
+  hx(
+    form(action: action.url, method: FormMethod.POST, class: class).append(children),
+    action,
+    target: target,
+    swap: swap,
+  )
+}
+
+"""
+A one-button form: the progressively enhanced way to trigger an action.
+"""
+actionButton(
+  label: String!,
+  action: Action!,
+  target: Target = null,
+  swap: Swap = null,
+): Element! {
+  actionForm(action, target: target, swap: swap, class: "inline") {
+    [button(label, type: ButtonType.SUBMIT)]
+  }
+}
+
+"""
+Fragments as one Datastar server-sent event: Datastar morphs each element
+into the one with its id, so no target or swap is needed.
+"""
+patchElements(nodes: [Node!]!): String! {
+  let lines = nodes.map { n => n.render }.join("\n").split("\n")
+  (["event: datastar-patch-elements"] + lines.map { l => "data: elements " + l }).join("\n") + "\n\n"
+}

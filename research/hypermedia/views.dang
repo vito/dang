@@ -1,0 +1,98 @@
+import Html
+
+# Views: pure functions from the store to elements. Each fragment a response
+# may carry is a function of its own, so a page and the response to an action
+# render the same markup from the same code.
+
+"""
+The form AddTodo and RenameTodo take, decoded from the request's form fields
+by its type: an unknown or missing field is a 400, not a null.
+"""
+type TodoInput {
+  title: String!
+}
+
+decodeTodoInput(form: Map[String!]!): TodoInput! {
+  JSON.decode(JSON.encode(form), strict: true)
+}
+
+# What a generator would emit for TodoInput: a control per field, named after
+# it, required because the field is non-null. Written by hand here, so
+# checks.dang decodes every form's control names into TodoInput at load.
+titleField(
+  value: String = null,
+  placeholder: String = null,
+  autofocus: Boolean! = false,
+): Element! {
+  input(
+    type: InputType.TEXT,
+    name: "title",
+    value: value,
+    placeholder: placeholder,
+    required: true,
+    autofocus: autofocus,
+  )
+}
+
+layout(store: Store!, content: Node!): String! {
+  document(html(lang: "en") {[
+    head {[
+      meta(charset: "utf-8"),
+      title("Todos"),
+      script(src: "https://unpkg.com/htmx.org@2.0.4"),
+    ]},
+    body {[
+      h1("Todos"),
+      addTodoForm,
+      content,
+      footer {[
+        remaining(store),
+        actionButton("Clear done", ClearDone, target: into(Region.TODO_LIST), swap: Swap.OUTER_HTML),
+      ]},
+    ]},
+  ]})
+}
+
+addTodoForm: Element! {
+  actionForm(AddTodo, target: into(Region.TODO_ITEMS), swap: Swap.BEFORE_END) {[
+    titleField(placeholder: "What needs doing?", autofocus: true),
+    button("Add", type: ButtonType.SUBMIT),
+  ]}
+}
+
+todoList(store: Store!, filter: Filter!): Element! {
+  let tab(label: String!, f: Filter!): Element! {
+    link(label, Todos(filter: f), target: into(Region.TODO_LIST), swap: Swap.OUTER_HTML)
+  }
+  region(Region.TODO_LIST, section {[
+    nav { [tab("All", Filter.ALL), tab("Active", Filter.ACTIVE), tab("Done", Filter.DONE)] },
+    region(Region.TODO_ITEMS, ul { store.shown(filter).map { t => todoItem(t) } }),
+  ]})
+}
+
+todoItem(t: Todo!): Element! {
+  let item = closest("li")
+  li(id: "todo-${t.id}", class: if (t.done) { "done" }) {[
+    actionButton(
+      if (t.done) { "[x]" } else { "[ ]" },
+      ToggleTodo(t.id),
+      target: item,
+      swap: Swap.OUTER_HTML,
+    ),
+    hx(span(t.title), EditTodo(t.id), target: item, swap: Swap.OUTER_HTML, trigger: "dblclick"),
+    actionButton("delete", DeleteTodo(t.id), target: item, swap: Swap.DELETE),
+  ]}
+}
+
+editItem(t: Todo!): Element! {
+  li(id: "todo-${t.id}") {[
+    actionForm(RenameTodo(t.id), target: closest("li"), swap: Swap.OUTER_HTML) {[
+      titleField(value: t.title, autofocus: true),
+      button("Save", type: ButtonType.SUBMIT),
+    ]},
+  ]}
+}
+
+remaining(store: Store!): Element! {
+  region(Region.REMAINING, span("${store.remaining} left"))
+}

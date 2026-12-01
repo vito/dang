@@ -1,0 +1,177 @@
+import Html
+
+# Routes are values, not strings. A link or form takes a route value, so a
+# link to a route that doesn't exist, or one missing its parameters, doesn't
+# type-check; and a Page (GET) can't be posted to, nor an Action linked to.
+
+"""
+Anything a request can address: where it lives and how it's requested.
+"""
+interface Route {
+  method: Method!
+  url: String!
+}
+
+"""
+A GET route: renders a fragment of the page from the store. With HX-Request
+the fragment is the response; without it, the fragment inside the layout.
+"""
+interface Page implements Route {
+  method: Method!
+  url: String!
+  render(store: Store!): Element!
+}
+
+"""
+A POST route: a pure transition of the store, given the submitted form, and
+the fragments that show its result to htmx.
+"""
+interface Action implements Route {
+  method: Method!
+  url: String!
+  apply(store: Store!, form: Map[String!]!): Store!
+  respond(store: Store!): [Node!]!
+}
+
+enum Filter {
+  ALL
+  ACTIVE
+  DONE
+}
+
+# Pages
+
+type Todos implements Page {
+  filter: Filter! = Filter.ALL
+
+  method: Method! { Method.GET }
+
+  url: String! {
+    if (filter == Filter.ALL) { "/" } else { "/?filter=${toString(filter).toLower}" }
+  }
+
+  render(store: Store!): Element! { todoList(store, filter) }
+}
+
+type EditTodo implements Page {
+  id: Int!
+
+  method: Method! { Method.GET }
+
+  url: String! { "/todos/${id}/edit" }
+
+  render(store: Store!): Element! { editItem(store.get(id)) }
+}
+
+# Actions
+
+type AddTodo implements Action {
+  method: Method! { Method.POST }
+
+  url: String! { "/todos" }
+
+  apply(store: Store!, form: Map[String!]!): Store! {
+    store.add(decodeTodoInput(form).title)
+  }
+
+  respond(store: Store!): [Node!]! { [todoItem(store.todos.takeLast[0]!), oob(remaining(store))] }
+}
+
+type ToggleTodo implements Action {
+  id: Int!
+
+  method: Method! { Method.POST }
+
+  url: String! { "/todos/${id}/toggle" }
+
+  apply(store: Store!, form: Map[String!]!): Store! {
+    store.update(id) { t => t.toggle }
+  }
+
+  respond(store: Store!): [Node!]! { [todoItem(store.get(id)), oob(remaining(store))] }
+}
+
+type RenameTodo implements Action {
+  id: Int!
+
+  method: Method! { Method.POST }
+
+  url: String! { "/todos/${id}" }
+
+  apply(store: Store!, form: Map[String!]!): Store! {
+    let input = decodeTodoInput(form)
+    store.update(id) { t => t.rename(input.title) }
+  }
+
+  respond(store: Store!): [Node!]! { [todoItem(store.get(id))] }
+}
+
+type DeleteTodo implements Action {
+  id: Int!
+
+  method: Method! { Method.POST }
+
+  url: String! { "/todos/${id}/delete" }
+
+  apply(store: Store!, form: Map[String!]!): Store! { store.delete(id) }
+
+  respond(store: Store!): [Node!]! { [oob(remaining(store))] }
+}
+
+type ClearDone implements Action {
+  method: Method! { Method.POST }
+
+  url: String! { "/todos/clear-done" }
+
+  apply(store: Store!, form: Map[String!]!): Store! { store.clearDone }
+
+  respond(store: Store!): [Node!]! { [todoList(store, Filter.ALL), oob(remaining(store))] }
+}
+
+# The other direction, URL to route. Written by hand, so it can disagree with
+# the url fields above; checks.dang round-trips every route to catch that. A
+# route DSL (or codegen from one) would derive both from one declaration.
+
+parsePage(req: Request!): Page {
+  let parts = segments(req.path)
+  let id = todoId(parts)
+  case {
+    parts.isEmpty => Todos(filter: parseFilter(req.query["filter"]))
+    id != null and parts[2] == "edit" => EditTodo(id)
+    else => null
+  }
+}
+
+parseAction(req: Request!): Action {
+  let parts = segments(req.path)
+  let id = todoId(parts)
+  case {
+    parts == ["todos"] => AddTodo
+    parts == ["todos", "clear-done"] => ClearDone
+    id != null and parts.length == 2 => RenameTodo(id)
+    id != null and parts[2] == "toggle" => ToggleTodo(id)
+    id != null and parts[2] == "delete" => DeleteTodo(id)
+    else => null
+  }
+}
+
+let segments(path: String!): [String!]! {
+  path.split("?")[0]!.split("/").filter { s => s != "" }
+}
+
+# The id in /todos/<id>[/<verb>], if the path has that shape.
+let todoId(parts: [String!]!): Int {
+  if (parts.length < 2 or parts.length > 3 or parts[0] != "todos") {
+    null
+  } else {
+    parts[1]!.toInt rescue null
+  }
+}
+
+let parseFilter(s: String): Filter! {
+  case (s) {
+    "active" => Filter.ACTIVE
+    "done" => Filter.DONE
+    else => Filter.ALL
+  }
+}

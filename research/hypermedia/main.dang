@@ -1,0 +1,31 @@
+import Html
+
+# A simulated session: the host's loop, feeding each request the store the
+# previous one left.
+
+let store = Store
+
+[
+  request(Method.GET, "/"),
+  request(Method.POST, "/todos", form: ["title": "Sketch hypermedia"], hx: true),
+  request(Method.POST, "/todos", form: ["title": "Review it"], hx: true),
+  request(Method.POST, "/todos/1/toggle", hx: true),
+  request(Method.GET, "/?filter=done", hx: true),
+  request(Method.GET, "/todos/2/edit", hx: true),
+  request(Method.POST, "/todos/2", form: ["title": "Review it twice"], hx: true),
+  # A form with the wrong field: the typed decode rejects it.
+  request(Method.POST, "/todos", form: ["tittle": "typo"], hx: true),
+  # No JavaScript: a plain form POST, answered with a redirect.
+  request(Method.POST, "/todos/1/delete"),
+  # The browser revalidating the page it has.
+  request(Method.GET, "/", headers: ["If-None-Match": `W/"v5"`]),
+  # The same action from Datastar: fragments as a server-sent event.
+  request(Method.POST, "/todos/2/toggle", headers: ["Datastar-Request": "true"]),
+  request(Method.GET, "/nope"),
+].each { req =>
+  let step = handle(store, req)
+  store = step.store
+  print("> ${req.method} ${req.path}${if (req.query.isEmpty) { "" } else { "?" + req.query.keys.map { k => "${k}=${req.query[k]}" }.join("&") }}")
+  print(step.response.wire)
+  print("")
+}

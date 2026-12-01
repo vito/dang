@@ -1,0 +1,29 @@
+import Html
+
+# Checks that run when the module loads, before the host serves anything:
+# the parts of the design the type checker can't see yet.
+
+# Every route parses back from its own url.
+[Todos, Todos(filter: Filter.DONE), EditTodo(7)].each { p =>
+  assert { parsePage(request(Method.GET, p.url))!.url == p.url }
+}
+[AddTodo, ToggleTodo(7), RenameTodo(7), DeleteTodo(7), ClearDone].each { a =>
+  assert { parseAction(request(Method.POST, a.url))!.url == a.url }
+}
+
+# Every form's controls are exactly the fields of the input it posts: a
+# missing control fails as a missing field, a stray one as an unknown field.
+let controlNames(n: Node!): [String!]! {
+  case (n) {
+    e: Element! => e.attrs.filter { a => a.name == "name" }.map { a => a.value ?? "" }
+      + e.children.flatMap { c => controlNames(c) }
+    else => []
+  }
+}
+
+let checkForm(el: Element!): TodoInput! {
+  decodeTodoInput(controlNames(el).reduce([:]) { m, name => m.with(name, "x") })
+}
+
+checkForm(addTodoForm)
+checkForm(editItem(Todo(1, "x")))

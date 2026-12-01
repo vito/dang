@@ -1,0 +1,74 @@
+# The application state: an immutable value. Every write returns a new Store,
+# so a handler can't change the store it was given, only return the next one.
+
+type Todo {
+  id: Int!
+  title: String!
+  done: Boolean! = false
+
+  toggle: Todo! {
+    done = !done
+    self
+  }
+
+  rename(to: String!): Todo! {
+    title = to
+    self
+  }
+}
+
+type Store {
+  todos: [Todo!]! = []
+  nextId: Int! = 1
+
+  """
+  Bumped by every write: a page rendered from the same version is the same
+  page, so it doubles as an ETag.
+  """
+  version: Int! = 0
+
+  get(id: Int!): Todo! {
+    let t = todos.find { t => t.id == id }
+    if (t == null) { raise "no todo ${id}" }
+    t
+  }
+
+  remaining: Int! { todos.filter { t => !t.done }.length }
+
+  shown(filter: Filter!): [Todo!]! {
+    todos.filter { t =>
+      case (filter) {
+        Filter.ALL => true
+        Filter.ACTIVE => !t.done
+        Filter.DONE => t.done
+      }
+    }
+  }
+
+  add(title: String!): Store! {
+    if (title.trimSpace.isEmpty) { raise "a todo needs a title" }
+    todos += [Todo(nextId, title.trimSpace)]
+    nextId += 1
+    version += 1
+    self
+  }
+
+  update(id: Int!, &change(t: Todo!): Todo!): Store! {
+    get(id)
+    todos = todos.map { t => if (t.id == id) { change(t) } else { t } }
+    version += 1
+    self
+  }
+
+  delete(id: Int!): Store! {
+    todos = todos.filter { t => t.id != id }
+    version += 1
+    self
+  }
+
+  clearDone: Store! {
+    todos = todos.filter { t => !t.done }
+    version += 1
+    self
+  }
+}

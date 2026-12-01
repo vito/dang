@@ -1,0 +1,70 @@
+import Html
+
+# The one entry point the host calls. Pure: same store and request, same step.
+
+handle(store: Store!, req: Request!): Step! {
+  case (req.method) {
+    Method.GET => Step(store, servePage(store, req))
+    Method.POST => runAction(store, req)
+  }
+}
+
+let servePage(store: Store!, req: Request!): Response! {
+  let page = parsePage(req)
+  if (page == null) {
+    return notFound(req)
+  }
+  # A page is a function of the store, so the store's version is a sound
+  # ETag: the host can answer 304 without rendering, or cache the body.
+  let etag = `W/"v${store.version}"`
+  if (req.headers["If-None-Match"] == etag) {
+    return Response(status: 304, headers: ["ETag": etag])
+  }
+  let fragment = page.render(store)
+  let body = if (req.hx) { fragment.render } else { layout(store, fragment) }
+  ok(body).withHeader("ETag", etag).withHeader("Vary", "HX-Request")
+}
+
+let runAction(store: Store!, req: Request!): Step! {
+  let action = parseAction(req)
+  if (action == null) {
+    return Step(store, notFound(req))
+  }
+  let next = action.apply(store, req.form) rescue {
+    e: Error! => return Step(store, badRequest(e.message))
+  }
+  let fragments = action.respond(next)
+  let response = case {
+    req.headers["Datastar-Request"] == "true" => Response(
+      headers: ["Content-Type": "text/event-stream"],
+      body: patchElements(fragments),
+    )
+    req.hx => ok(fragments.map { n => n.render }.join(""))
+    else => redirect(Todos)
+  }
+  Step(next, response)
+}
+
+"""
+A request as the host would decode it from the wire.
+"""
+request(
+  method: Method!,
+  url: String!,
+  form: Map[String!]! = [:],
+  headers: Map[String!]! = [:],
+  hx: Boolean! = false,
+): Request! {
+  let parts = url.split("?", limit: 2)
+  let query = (parts[1] ?? "").split("&").filter { kv => kv != "" }.reduce([:]) { m, kv =>
+    let pair = kv.split("=", limit: 2)
+    m.with(pair[0]!, pair[1] ?? "")
+  }
+  Request(
+    method,
+    parts[0]!,
+    query: query,
+    form: form,
+    headers: if (hx) { headers.with("HX-Request", "true") } else { headers },
+  )
+}

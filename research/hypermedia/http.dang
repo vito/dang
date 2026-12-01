@@ -1,0 +1,66 @@
+# The boundary with the Go host: it decodes an HTTP request into a Request,
+# calls handle(store, req), writes the Response, and keeps the returned Store.
+# Everything in between is pure Dang.
+
+enum Method {
+  GET
+  POST
+}
+
+type Request {
+  method: Method!
+  path: String!
+  query: Map[String!]! = [:]
+
+  """
+  The url-encoded form body, already split into fields by the host.
+  """
+  form: Map[String!]! = [:]
+  headers: Map[String!]! = [:]
+
+  """
+  Sent by htmx on every request it makes: answer with a fragment, not a page.
+  """
+  hx: Boolean! { headers["HX-Request"] == "true" }
+}
+
+type Response {
+  status: Int! = 200
+  headers: Map[String!]! = [:]
+  body: String! = ""
+
+  withHeader(name: String!, value: String!): Response! {
+    headers = headers.with(name, value)
+    self
+  }
+
+  """
+  The response as the host would write it to the wire.
+  """
+  wire: String! {
+    let head = headers.keys.map { k => "${k}: ${headers[k]}" }
+    (["HTTP ${status}"] + head + ["", body]).join("\n")
+  }
+}
+
+ok(body: String!): Response! {
+  Response(headers: ["Content-Type": "text/html; charset=utf-8"], body: body)
+}
+
+redirect(to: Route!): Response! {
+  Response(status: 303, headers: ["Location": to.url])
+}
+
+notFound(req: Request!): Response! {
+  Response(status: 404, body: "no route for ${req.method} ${req.path}")
+}
+
+badRequest(message: String!): Response! { Response(status: 400, body: message) }
+
+"""
+What a handler returns: the response, and the store it leaves behind.
+"""
+type Step {
+  store: Store!
+  response: Response!
+}
