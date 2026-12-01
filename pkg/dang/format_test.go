@@ -50,7 +50,6 @@ print(cases.length)
     name: "first case with a long enough name",
     expected: "an error message that pushes the record past the width"
   }},
-
   {{
     name: "second case with a long enough name",
     expected: "another error message that pushes the record past the width"
@@ -1355,6 +1354,110 @@ func (FormatSuite) TestBlockArgFormatting(ctx context.Context, t *testctx.T) {
 			input:    `pub x = foo.map { x => x }`,
 			expected: "pub x = foo.map { x => x }\n",
 		},
+		{
+			name: "list hugging the braces stays hugged",
+			input: `pub x = p {[
+  a
+  b
+]}`,
+			expected: `pub x = p {[
+  a,
+  b,
+]}
+`,
+		},
+		{
+			name: "hugged lists nest and keep comments and same-line elements",
+			input: `pub x = div(class: "x") {[
+  h1("hi"), h2("there") # same line
+  ul {[
+    li("one"),
+  ]},
+  # before p
+  p("end"),
+]}`,
+			expected: `pub x = div(class: "x") {[
+  h1("hi"), h2("there"), # same line
+  ul {[
+    li("one"),
+  ]},
+  # before p
+  p("end"),
+]}
+`,
+		},
+		{
+			name: "list with space inside the braces is a block's form",
+			input: `pub x = p { [
+  a,
+] }`,
+			expected: `pub x = p {
+  [
+    a,
+  ]
+}
+`,
+		},
+		{
+			name: "list hugging only the opening brace is a block's form",
+			input: `pub x = p {[
+  a,
+]
+}`,
+			expected: `pub x = p {
+  [
+    a,
+  ]
+}
+`,
+		},
+		{
+			name: "hugged list with its elements on one line stays hugged",
+			input: `pub x = div {[
+  h1("hi"), h2("there")
+]}`,
+			expected: `pub x = div {[
+  h1("hi"), h2("there"),
+]}
+`,
+		},
+		{
+			name: "comments after a hugged list's last element stay inside",
+			input: `pub x = div {[
+  ul {[
+    li(1),
+    # li(2),
+  ]},
+  p("end"),
+  # p("more"),
+]}`,
+			expected: `pub x = div {[
+  ul {[
+    li(1),
+    # li(2),
+  ]},
+  p("end"),
+  # p("more"),
+]}
+`,
+		},
+		{
+			name:     "one-line hugged list keeps its usual spacing",
+			input:    `pub x = p {[a, b]}`,
+			expected: "pub x = p { [a, b] }\n",
+		},
+		{
+			name: "block with params doesn't hug",
+			input: `pub x = xs.map { x => [
+  x,
+] }`,
+			expected: `pub x = xs.map { x =>
+  [
+    x,
+  ]
+}
+`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -1362,6 +1465,9 @@ func (FormatSuite) TestBlockArgFormatting(ctx context.Context, t *testctx.T) {
 			result, err := FormatFile([]byte(tt.input))
 			require.NoError(t, err)
 			require.Equal(t, tt.expected, result)
+			again, err := FormatFile([]byte(result))
+			require.NoError(t, err)
+			require.Equal(t, result, again)
 		})
 	}
 }
@@ -1638,6 +1744,48 @@ func (FormatSuite) TestCommentsInLists(ctx context.Context, t *testctx.T) {
 			expected: `pub x = [
   "a", # trailing comment
   "b",
+]
+`,
+		},
+		{
+			name: "comment after the last element stays inside the list",
+			input: `pub x = [
+  "a",
+  # "b",
+]
+pub y = 1`,
+			expected: `pub x = [
+  "a",
+  # "b",
+]
+pub y = 1
+`,
+		},
+		{
+			name: "multi-line element adds no blank line after it",
+			input: `pub x = [
+  f(
+    1,
+  ),
+  g(2),
+
+  h(
+    3,
+  ),
+  # c
+  i(4),
+]`,
+			expected: `pub x = [
+  f(
+    1,
+  ),
+  g(2),
+
+  h(
+    3,
+  ),
+  # c
+  i(4),
 ]
 `,
 		},

@@ -3338,12 +3338,28 @@ func (f *Formatter) formatListMultiline(l *List) {
 				f.emitTrailingComment(elemLoc.Line)
 			}
 			f.emitTrailingComment(nodeEndLine(l.Elements[i]))
+			// A multi-line element's last line is the last one written, so
+			// the next element isn't taken to follow a blank line.
+			if end := nodeEndLine(l.Elements[i]); end > f.lastLine {
+				f.lastLine = end
+			}
 			f.newline()
 			i++
+		}
+
+		// Comments after the last element (a commented-out one, say) stay
+		// inside the brackets.
+		if l.Loc != nil && l.Loc.End != nil {
+			f.emitCommentsBeforeClose(l.Loc.End.Line)
 		}
 	})
 	f.writeIndent()
 	f.write("]")
+	// The closing bracket's line is the last one written, so what follows on
+	// the next line isn't taken to follow a blank one.
+	if l.Loc != nil && l.Loc.End != nil && l.Loc.End.Line > f.lastLine {
+		f.lastLine = l.Loc.End.Line
+	}
 }
 
 // objectFieldShorthand reports whether a record-literal field can render in
@@ -4051,6 +4067,14 @@ func (f *Formatter) formatFieldSelection(field *FieldSelection) {
 func (f *Formatter) formatBlockArg(b *BlockArg) {
 	f.write("{")
 
+	if list := f.huggedList(b); list != nil {
+		// {[ ... ]}: the list's brackets hug the block's braces, so its
+		// elements indent once, like a block's forms.
+		f.formatListMultiline(list)
+		f.write("}")
+		return
+	}
+
 	block, isBlock := b.BodyNode.(*Block)
 	// A body written on one line stays there, unless it no longer renders on
 	// one where it goes (e.g. a case, which always spans lines): then the
@@ -4120,6 +4144,42 @@ func (f *Formatter) formatBlockArg(b *BlockArg) {
 		f.writeIndent()
 		f.write("}")
 	}
+}
+
+// huggedList returns the list a block arg holds when it was written hugging
+// the braces across lines, `{[` and `]}`:
+//
+//	p {[
+//	  x,
+//	  y,
+//	]}
+//
+// That's a block of no params and only a list, spanning lines, with nothing
+// between the brackets and the braces at either end. Otherwise it returns nil
+// and the block formats as usual.
+func (f *Formatter) huggedList(b *BlockArg) *List {
+	if len(b.Args) > 0 || b.Loc == nil || b.Loc.End == nil {
+		return nil
+	}
+	block, ok := b.BodyNode.(*Block)
+	if !ok || len(block.Forms) != 1 {
+		return nil
+	}
+	list, ok := block.Forms[0].(*List)
+	if !ok || len(list.Elements) == 0 || list.Loc == nil || list.Loc.End == nil {
+		return nil
+	}
+	// Spanning lines is enough: elements sharing a line between `{[` and
+	// `]}` stay hugged, on that line.
+	if list.Loc.End.Line == list.Loc.Line {
+		return nil
+	}
+	opens := list.Loc.Line == b.Loc.Line && list.Loc.Column == b.Loc.Column+1
+	closes := list.Loc.End.Line == b.Loc.End.Line && list.Loc.End.Column == b.Loc.End.Column-1
+	if !opens || !closes {
+		return nil
+	}
+	return list
 }
 
 func (f *Formatter) formatUnaryNegation(u *UnaryNegation) {

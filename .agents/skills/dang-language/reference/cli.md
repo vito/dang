@@ -34,7 +34,7 @@ go install github.com/vito/dang/v2/cmd/dang@latest    # or: go install ./cmd/dan
 - `-w, --write` — write result back to source (default: print to stdout)
 - `-l, --list` — list files that would be formatted (or, with `-w`, that were changed)
 
-The formatter: strips trailing commas, keeps comments attached to following/preceding code.
+The formatter: ends every line of a multi-line list with a comma (a newline alone doesn't always separate elements: `1` then `-2` on the next line is `1 - 2`), keeps a block argument's list hugging its braces when written that way (`p {[` … `]}`, elements indented once), keeps comments attached to following/preceding code.
 
 ## `dang init` / `dang migrate`
 - `dang init [dir]` — create a `dang.toml` declaring the running Dang's version (`dang = "X.Y"`).
