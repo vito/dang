@@ -1,0 +1,121 @@
+"""
+A piece of UI that holds its own state: it updates itself with each message
+its view sends, and views itself as HTML.
+
+Its state is an immutable value, so update returns the next component rather
+than changing this one; the runtime keeps whichever is current. Where that
+runtime lives (a server per visitor, or a browser) is up to the host: the
+component can't tell.
+"""
+interface Component[m] {
+  """
+  The component after msg.
+  """
+  update(msg: m): Component[m]!
+
+  """
+  The component as HTML. Its handlers come from ev, which builds them for m.
+  """
+  view(ev: Events[m]!): Node[m]!
+}
+
+"""
+A running component: the current one, and the view it last rendered, whose
+handlers the next event goes to.
+"""
+type Runtime[m] {
+  app: Component[m]!
+  tree: Node[m]!
+
+  """
+  How many messages the runtime has dispatched.
+  """
+  version: Int! = 0
+
+  """
+  The runtime after a DOM event at path, the child indexes from the view's
+  root to the element with the handler, joined with ".". An event nothing
+  handles leaves it as it is.
+  """
+  fire(
+    path: String!,
+    type: String!,
+    value: String! = "",
+    checked: Boolean! = false,
+    key: String! = "",
+  ): Runtime[m]! {
+    let e = Event(type, value: value, checked: checked, key: key)
+    let el = elementAt(tree, parsePath(path))
+    let h = if (el == null) { null } else { el.on.find { h => h.takes(e) } }
+    if (h == null) {
+      self
+    } else {
+      dispatch(h.decode(e))
+    }
+  }
+
+  """
+  The runtime after msg: the component updated, and viewed again.
+  """
+  dispatch(msg: m): Runtime[m]! {
+    app = app.update(msg)
+    tree = app.view(Events)
+    version += 1
+    self
+  }
+
+  """
+  The view as HTML for a client runtime: each element with handlers says
+  which events it takes and where it is.
+  """
+  html: String! { liveHtml(tree, []) }
+}
+
+"""
+Starts a component.
+"""
+start[m](app: Component[m]!): Runtime[m]! { Runtime(app, app.view(Events)) }
+
+let parsePath(path: String!): [Int!]! {
+  if (path == "") { [] } else { path.split(".").map { s => s.toInt } }
+}
+
+let elementAt[m](n: Node[m]!, path: [Int!]!): Element[m] {
+  case (n) {
+    e: Element[m]! => {
+      if (path.isEmpty) {
+        e
+      } else {
+        let child = e.children[path[0]!]
+        if (child == null) { null } else { elementAt(child, path.dropFirst) }
+      }
+    }
+    else => null
+  }
+}
+
+# A handler as the client matches it: its event, and for a keydown its key.
+let handlerToken[m](h: Handler[m]!): String! {
+  if (h.key == null) { h.event } else { "${h.event}:${h.key}" }
+}
+
+let liveHtml[m](n: Node[m]!, path: [Int!]!): String! {
+  case (n) {
+    e: Element[m]! => {
+      let tagged = if (e.on.isEmpty) {
+        e
+      } else {
+        e
+          .withAttr("data-on", e.on.map { h => handlerToken(h) }.join(" "))
+          .withAttr("data-path", path.map { i => toString(i) }.join("."))
+      }
+      if (!e.rawText) {
+        tagged.children = e.children.map { c, i =>
+          Raw(liveHtml(c, path + [i])) :: Node[m]!
+        }
+      }
+      tagged.render
+    }
+    else => n.render
+  }
+}
