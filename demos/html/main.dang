@@ -23,9 +23,10 @@ let posts = [
 ]
 
 """
-A post's preview. A component is a function returning an element.
+A post's preview. A component is a function returning an element: one with
+no event handlers is an Element[m] for any message type m.
 """
-card(post: Post!): Element! {
+card[m](post: Post!): Element[m]! {
   article(class: "card", dataset: ["slug": post.slug]) {[
     h2 { [a(post.title, href: "/posts/${post.slug}")] },
     p(post.summary),

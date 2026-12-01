@@ -263,7 +263,7 @@ The root of an HTML document.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/html
 """
-html(
+html[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -300,8 +300,9 @@ html(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "html",
     attrs: attrList(
@@ -343,6 +344,7 @@ html(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -352,7 +354,7 @@ Metadata about the document: its title, scripts, styles, ...
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/head
 """
-head(
+head[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -389,8 +391,9 @@ head(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "head",
     attrs: attrList(
@@ -432,6 +435,7 @@ head(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -441,7 +445,7 @@ The document's title, shown in the browser's title bar or tab.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/title
 """
-title(
+title[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -478,8 +482,9 @@ title(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "title",
     attrs: attrList(
@@ -521,6 +526,7 @@ title(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -530,7 +536,7 @@ The base URL for the document's relative URLs.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/base
 """
-base(
+base[m](
   href: String = null,
   target: String = null,
   id: String = null,
@@ -568,7 +574,8 @@ base(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element! {
+  on: [Handler[m]!]! = [],
+): Element[m]! {
   Element(
     "base",
     attrs: attrList(
@@ -612,6 +619,7 @@ base(
       aria,
       attrs,
     ),
+    on: on,
     void: true,
   )
 }
@@ -621,7 +629,7 @@ A relationship between the document and an external resource, such as a styleshe
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/link
 """
-link(
+link[m](
   href: String = null,
   rel: String = null,
   as: String = null,
@@ -673,7 +681,8 @@ link(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element! {
+  on: [Handler[m]!]! = [],
+): Element[m]! {
   Element(
     "link",
     attrs: attrList(
@@ -731,6 +740,7 @@ link(
       aria,
       attrs,
     ),
+    on: on,
     void: true,
   )
 }
@@ -740,7 +750,7 @@ Metadata that other metadata elements can't represent.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/meta
 """
-meta(
+meta[m](
   name: String = null,
   content: String = null,
   charset: String = null,
@@ -781,7 +791,8 @@ meta(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element! {
+  on: [Handler[m]!]! = [],
+): Element[m]! {
   Element(
     "meta",
     attrs: attrList(
@@ -828,6 +839,7 @@ meta(
       aria,
       attrs,
     ),
+    on: on,
     void: true,
   )
 }
@@ -837,7 +849,7 @@ CSS for the document.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/style
 """
-style(
+style[m](
   text: String = null,
   media: String = null,
   blocking: String = null,
@@ -876,8 +888,9 @@ style(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "style",
     attrs: attrList(
@@ -921,6 +934,7 @@ style(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
     rawText: true,
   )
@@ -931,7 +945,7 @@ The document's content.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/body
 """
-body(
+body[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -968,8 +982,9 @@ body(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "body",
     attrs: attrList(
@@ -1011,6 +1026,7 @@ body(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -1020,7 +1036,7 @@ A self-contained composition: a post, an article, a comment, ...
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/article
 """
-article(
+article[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -1057,8 +1073,9 @@ article(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "article",
     attrs: attrList(
@@ -1100,6 +1117,7 @@ article(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -1109,7 +1127,7 @@ A generic section of a document, usually with a heading.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/section
 """
-section(
+section[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -1146,8 +1164,9 @@ section(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "section",
     attrs: attrList(
@@ -1189,6 +1208,7 @@ section(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -1198,7 +1218,7 @@ A section of navigation links.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/nav
 """
-nav(
+nav[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -1235,8 +1255,9 @@ nav(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "nav",
     attrs: attrList(
@@ -1278,6 +1299,7 @@ nav(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -1287,7 +1309,7 @@ Content tangentially related to the content around it.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/aside
 """
-aside(
+aside[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -1324,8 +1346,9 @@ aside(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "aside",
     attrs: attrList(
@@ -1367,6 +1390,7 @@ aside(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -1376,7 +1400,7 @@ A section heading, of the highest rank.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/h1
 """
-h1(
+h1[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -1413,8 +1437,9 @@ h1(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "h1",
     attrs: attrList(
@@ -1456,6 +1481,7 @@ h1(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -1465,7 +1491,7 @@ A section heading, of the second rank.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/h2
 """
-h2(
+h2[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -1502,8 +1528,9 @@ h2(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "h2",
     attrs: attrList(
@@ -1545,6 +1572,7 @@ h2(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -1554,7 +1582,7 @@ A section heading, of the third rank.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/h3
 """
-h3(
+h3[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -1591,8 +1619,9 @@ h3(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "h3",
     attrs: attrList(
@@ -1634,6 +1663,7 @@ h3(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -1643,7 +1673,7 @@ A section heading, of the fourth rank.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/h4
 """
-h4(
+h4[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -1680,8 +1710,9 @@ h4(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "h4",
     attrs: attrList(
@@ -1723,6 +1754,7 @@ h4(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -1732,7 +1764,7 @@ A section heading, of the fifth rank.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/h5
 """
-h5(
+h5[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -1769,8 +1801,9 @@ h5(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "h5",
     attrs: attrList(
@@ -1812,6 +1845,7 @@ h5(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -1821,7 +1855,7 @@ A section heading, of the lowest rank.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/h6
 """
-h6(
+h6[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -1858,8 +1892,9 @@ h6(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "h6",
     attrs: attrList(
@@ -1901,6 +1936,7 @@ h6(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -1910,7 +1946,7 @@ A heading grouped with secondary content, like a subtitle.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/hgroup
 """
-hgroup(
+hgroup[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -1947,8 +1983,9 @@ hgroup(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "hgroup",
     attrs: attrList(
@@ -1990,6 +2027,7 @@ hgroup(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -1999,7 +2037,7 @@ Introductory content for its nearest section, or the page.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/header
 """
-header(
+header[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -2036,8 +2074,9 @@ header(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "header",
     attrs: attrList(
@@ -2079,6 +2118,7 @@ header(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -2088,7 +2128,7 @@ A footer for its nearest section, or the page.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/footer
 """
-footer(
+footer[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -2125,8 +2165,9 @@ footer(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "footer",
     attrs: attrList(
@@ -2168,6 +2209,7 @@ footer(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -2177,7 +2219,7 @@ Contact information for its nearest article, or the page.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/address
 """
-address(
+address[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -2214,8 +2256,9 @@ address(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "address",
     attrs: attrList(
@@ -2257,6 +2300,7 @@ address(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -2266,7 +2310,7 @@ The dominant content of the document.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/main
 """
-main(
+main[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -2303,8 +2347,9 @@ main(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "main",
     attrs: attrList(
@@ -2346,6 +2391,7 @@ main(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -2355,7 +2401,7 @@ A part of the document for searching or filtering.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/search
 """
-search(
+search[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -2392,8 +2438,9 @@ search(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "search",
     attrs: attrList(
@@ -2435,6 +2482,7 @@ search(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -2444,7 +2492,7 @@ A paragraph.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/p
 """
-p(
+p[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -2481,8 +2529,9 @@ p(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "p",
     attrs: attrList(
@@ -2524,6 +2573,7 @@ p(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -2533,7 +2583,7 @@ A thematic break between paragraphs.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/hr
 """
-hr(
+hr[m](
   id: String = null,
   class: String = null,
   style: String = null,
@@ -2569,7 +2619,8 @@ hr(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element! {
+  on: [Handler[m]!]! = [],
+): Element[m]! {
   Element(
     "hr",
     attrs: attrList(
@@ -2611,6 +2662,7 @@ hr(
       aria,
       attrs,
     ),
+    on: on,
     void: true,
   )
 }
@@ -2620,7 +2672,7 @@ Preformatted text, displayed as written.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/pre
 """
-pre(
+pre[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -2657,8 +2709,9 @@ pre(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "pre",
     attrs: attrList(
@@ -2700,6 +2753,7 @@ pre(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -2709,7 +2763,7 @@ A quotation from another source.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/blockquote
 """
-blockquote(
+blockquote[m](
   text: String = null,
   cite: String = null,
   id: String = null,
@@ -2747,8 +2801,9 @@ blockquote(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "blockquote",
     attrs: attrList(
@@ -2791,6 +2846,7 @@ blockquote(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -2800,7 +2856,7 @@ An ordered list.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/ol
 """
-ol(
+ol[m](
   text: String = null,
   reversed: Boolean! = false,
   start: Int = null,
@@ -2840,8 +2896,9 @@ ol(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "ol",
     attrs: attrList(
@@ -2886,6 +2943,7 @@ ol(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -2895,7 +2953,7 @@ An unordered list.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/ul
 """
-ul(
+ul[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -2932,8 +2990,9 @@ ul(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "ul",
     attrs: attrList(
@@ -2975,6 +3034,7 @@ ul(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -2984,7 +3044,7 @@ A toolbar: an unordered list of commands.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/menu
 """
-menu(
+menu[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -3021,8 +3081,9 @@ menu(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "menu",
     attrs: attrList(
@@ -3064,6 +3125,7 @@ menu(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -3073,7 +3135,7 @@ An item of a list.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/li
 """
-li(
+li[m](
   text: String = null,
   value: Int = null,
   id: String = null,
@@ -3111,8 +3173,9 @@ li(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "li",
     attrs: attrList(
@@ -3155,6 +3218,7 @@ li(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -3164,7 +3228,7 @@ A description list: terms (dt) and their descriptions (dd).
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/dl
 """
-dl(
+dl[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -3201,8 +3265,9 @@ dl(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "dl",
     attrs: attrList(
@@ -3244,6 +3309,7 @@ dl(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -3253,7 +3319,7 @@ A term of a description list.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/dt
 """
-dt(
+dt[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -3290,8 +3356,9 @@ dt(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "dt",
     attrs: attrList(
@@ -3333,6 +3400,7 @@ dt(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -3342,7 +3410,7 @@ A description of the preceding term of a description list.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/dd
 """
-dd(
+dd[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -3379,8 +3447,9 @@ dd(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "dd",
     attrs: attrList(
@@ -3422,6 +3491,7 @@ dd(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -3431,7 +3501,7 @@ Self-contained content, like an image, with an optional caption.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/figure
 """
-figure(
+figure[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -3468,8 +3538,9 @@ figure(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "figure",
     attrs: attrList(
@@ -3511,6 +3582,7 @@ figure(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -3520,7 +3592,7 @@ The caption of a figure.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/figcaption
 """
-figcaption(
+figcaption[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -3557,8 +3629,9 @@ figcaption(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "figcaption",
     attrs: attrList(
@@ -3600,6 +3673,7 @@ figcaption(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -3609,7 +3683,7 @@ A generic container, with no meaning of its own.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/div
 """
-div(
+div[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -3646,8 +3720,9 @@ div(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "div",
     attrs: attrList(
@@ -3689,6 +3764,7 @@ div(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -3698,7 +3774,7 @@ A hyperlink, or a placeholder for one.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/a
 """
-a(
+a[m](
   text: String = null,
   href: String = null,
   target: String = null,
@@ -3743,8 +3819,9 @@ a(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "a",
     attrs: attrList(
@@ -3794,6 +3871,7 @@ a(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -3803,7 +3881,7 @@ Stress emphasis.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/em
 """
-em(
+em[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -3840,8 +3918,9 @@ em(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "em",
     attrs: attrList(
@@ -3883,6 +3962,7 @@ em(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -3892,7 +3972,7 @@ Strong importance, seriousness or urgency.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/strong
 """
-strong(
+strong[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -3929,8 +4009,9 @@ strong(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "strong",
     attrs: attrList(
@@ -3972,6 +4053,7 @@ strong(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -3981,7 +4063,7 @@ Side comments, like small print.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/small
 """
-small(
+small[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -4018,8 +4100,9 @@ small(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "small",
     attrs: attrList(
@@ -4061,6 +4144,7 @@ small(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -4070,7 +4154,7 @@ Content that is no longer accurate or relevant.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/s
 """
-s(
+s[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -4107,8 +4191,9 @@ s(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "s",
     attrs: attrList(
@@ -4150,6 +4235,7 @@ s(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -4159,7 +4245,7 @@ The title of a work.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/cite
 """
-cite(
+cite[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -4196,8 +4282,9 @@ cite(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "cite",
     attrs: attrList(
@@ -4239,6 +4326,7 @@ cite(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -4248,7 +4336,7 @@ An inline quotation.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/q
 """
-q(
+q[m](
   text: String = null,
   cite: String = null,
   id: String = null,
@@ -4286,8 +4374,9 @@ q(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "q",
     attrs: attrList(
@@ -4330,6 +4419,7 @@ q(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -4339,7 +4429,7 @@ The defining instance of a term.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/dfn
 """
-dfn(
+dfn[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -4376,8 +4466,9 @@ dfn(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "dfn",
     attrs: attrList(
@@ -4419,6 +4510,7 @@ dfn(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -4428,7 +4520,7 @@ An abbreviation or acronym; its title can expand it.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/abbr
 """
-abbr(
+abbr[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -4465,8 +4557,9 @@ abbr(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "abbr",
     attrs: attrList(
@@ -4508,6 +4601,7 @@ abbr(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -4517,7 +4611,7 @@ Ruby annotations, for pronunciation of East Asian characters.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/ruby
 """
-ruby(
+ruby[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -4554,8 +4648,9 @@ ruby(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "ruby",
     attrs: attrList(
@@ -4597,6 +4692,7 @@ ruby(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -4606,7 +4702,7 @@ The text of a ruby annotation.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/rt
 """
-rt(
+rt[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -4643,8 +4739,9 @@ rt(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "rt",
     attrs: attrList(
@@ -4686,6 +4783,7 @@ rt(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -4695,7 +4793,7 @@ Fallback parentheses around a ruby annotation.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/rp
 """
-rp(
+rp[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -4732,8 +4830,9 @@ rp(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "rp",
     attrs: attrList(
@@ -4775,6 +4874,7 @@ rp(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -4784,7 +4884,7 @@ Content with a machine-readable value.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/data
 """
-data(
+data[m](
   text: String = null,
   value: String = null,
   id: String = null,
@@ -4822,8 +4922,9 @@ data(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "data",
     attrs: attrList(
@@ -4866,6 +4967,7 @@ data(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -4875,7 +4977,7 @@ A date or time, with a machine-readable form in datetime.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/time
 """
-time(
+time[m](
   text: String = null,
   datetime: String = null,
   id: String = null,
@@ -4913,8 +5015,9 @@ time(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "time",
     attrs: attrList(
@@ -4957,6 +5060,7 @@ time(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -4966,7 +5070,7 @@ A fragment of computer code.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/code
 """
-code(
+code[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -5003,8 +5107,9 @@ code(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "code",
     attrs: attrList(
@@ -5046,6 +5151,7 @@ code(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -5055,7 +5161,7 @@ A variable, in math or programming.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/var
 """
-var(
+var[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -5092,8 +5198,9 @@ var(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "var",
     attrs: attrList(
@@ -5135,6 +5242,7 @@ var(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -5144,7 +5252,7 @@ Sample output of a program.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/samp
 """
-samp(
+samp[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -5181,8 +5289,9 @@ samp(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "samp",
     attrs: attrList(
@@ -5224,6 +5333,7 @@ samp(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -5233,7 +5343,7 @@ User input, like keys to press.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/kbd
 """
-kbd(
+kbd[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -5270,8 +5380,9 @@ kbd(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "kbd",
     attrs: attrList(
@@ -5313,6 +5424,7 @@ kbd(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -5322,7 +5434,7 @@ A subscript.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/sub
 """
-sub(
+sub[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -5359,8 +5471,9 @@ sub(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "sub",
     attrs: attrList(
@@ -5402,6 +5515,7 @@ sub(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -5411,7 +5525,7 @@ A superscript.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/sup
 """
-sup(
+sup[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -5448,8 +5562,9 @@ sup(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "sup",
     attrs: attrList(
@@ -5491,6 +5606,7 @@ sup(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -5500,7 +5616,7 @@ Text in an alternate voice or mood, like a technical term.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/i
 """
-i(
+i[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -5537,8 +5653,9 @@ i(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "i",
     attrs: attrList(
@@ -5580,6 +5697,7 @@ i(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -5589,7 +5707,7 @@ Text drawn attention to, without extra importance.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/b
 """
-b(
+b[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -5626,8 +5744,9 @@ b(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "b",
     attrs: attrList(
@@ -5669,6 +5788,7 @@ b(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -5678,7 +5798,7 @@ Text with an unarticulated annotation, like a misspelling.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/u
 """
-u(
+u[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -5715,8 +5835,9 @@ u(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "u",
     attrs: attrList(
@@ -5758,6 +5879,7 @@ u(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -5767,7 +5889,7 @@ Text marked or highlighted for reference.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/mark
 """
-mark(
+mark[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -5804,8 +5926,9 @@ mark(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "mark",
     attrs: attrList(
@@ -5847,6 +5970,7 @@ mark(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -5856,7 +5980,7 @@ Text isolated from its surroundings for bidirectional formatting.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/bdi
 """
-bdi(
+bdi[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -5893,8 +6017,9 @@ bdi(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "bdi",
     attrs: attrList(
@@ -5936,6 +6061,7 @@ bdi(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -5945,7 +6071,7 @@ Text with its direction overridden by dir.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/bdo
 """
-bdo(
+bdo[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -5982,8 +6108,9 @@ bdo(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "bdo",
     attrs: attrList(
@@ -6025,6 +6152,7 @@ bdo(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -6034,7 +6162,7 @@ A generic inline container, with no meaning of its own.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/span
 """
-span(
+span[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -6071,8 +6199,9 @@ span(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "span",
     attrs: attrList(
@@ -6114,6 +6243,7 @@ span(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -6123,7 +6253,7 @@ A line break.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/br
 """
-br(
+br[m](
   id: String = null,
   class: String = null,
   style: String = null,
@@ -6159,7 +6289,8 @@ br(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element! {
+  on: [Handler[m]!]! = [],
+): Element[m]! {
   Element(
     "br",
     attrs: attrList(
@@ -6201,6 +6332,7 @@ br(
       aria,
       attrs,
     ),
+    on: on,
     void: true,
   )
 }
@@ -6210,7 +6342,7 @@ A line break opportunity.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/wbr
 """
-wbr(
+wbr[m](
   id: String = null,
   class: String = null,
   style: String = null,
@@ -6246,7 +6378,8 @@ wbr(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element! {
+  on: [Handler[m]!]! = [],
+): Element[m]! {
   Element(
     "wbr",
     attrs: attrList(
@@ -6288,6 +6421,7 @@ wbr(
       aria,
       attrs,
     ),
+    on: on,
     void: true,
   )
 }
@@ -6297,7 +6431,7 @@ An addition to the document.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/ins
 """
-ins(
+ins[m](
   text: String = null,
   cite: String = null,
   datetime: String = null,
@@ -6336,8 +6470,9 @@ ins(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "ins",
     attrs: attrList(
@@ -6381,6 +6516,7 @@ ins(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -6390,7 +6526,7 @@ A removal from the document.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/del
 """
-del(
+del[m](
   text: String = null,
   cite: String = null,
   datetime: String = null,
@@ -6429,8 +6565,9 @@ del(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "del",
     attrs: attrList(
@@ -6474,6 +6611,7 @@ del(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -6483,7 +6621,7 @@ Several image sources, for the browser to choose among.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/picture
 """
-picture(
+picture[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -6520,8 +6658,9 @@ picture(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "picture",
     attrs: attrList(
@@ -6563,6 +6702,7 @@ picture(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -6572,7 +6712,7 @@ A media resource for a picture, video or audio element.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/source
 """
-source(
+source[m](
   src: String = null,
   srcset: String = null,
   sizes: String = null,
@@ -6615,7 +6755,8 @@ source(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element! {
+  on: [Handler[m]!]! = [],
+): Element[m]! {
   Element(
     "source",
     attrs: attrList(
@@ -6664,6 +6805,7 @@ source(
       aria,
       attrs,
     ),
+    on: on,
     void: true,
   )
 }
@@ -6673,7 +6815,7 @@ An image.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/img
 """
-img(
+img[m](
   src: String!,
   alt: String!,
   srcset: String = null,
@@ -6722,7 +6864,8 @@ img(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element! {
+  on: [Handler[m]!]! = [],
+): Element[m]! {
   Element(
     "img",
     attrs: attrList(
@@ -6777,6 +6920,7 @@ img(
       aria,
       attrs,
     ),
+    on: on,
     void: true,
   )
 }
@@ -6786,7 +6930,7 @@ A nested browsing context: another document, embedded.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/iframe
 """
-iframe(
+iframe[m](
   text: String = null,
   src: String = null,
   srcdoc: String = null,
@@ -6833,8 +6977,9 @@ iframe(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "iframe",
     attrs: attrList(
@@ -6886,6 +7031,7 @@ iframe(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -6895,7 +7041,7 @@ An external application or interactive content, like a plugin.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/embed
 """
-embed(
+embed[m](
   src: String = null,
   type: String = null,
   width: Int = null,
@@ -6935,7 +7081,8 @@ embed(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element! {
+  on: [Handler[m]!]! = [],
+): Element[m]! {
   Element(
     "embed",
     attrs: attrList(
@@ -6981,6 +7128,7 @@ embed(
       aria,
       attrs,
     ),
+    on: on,
     void: true,
   )
 }
@@ -6990,7 +7138,7 @@ An external resource: an image, a nested document, or a plugin.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/object
 """
-object(
+object[m](
   text: String = null,
   data: String = null,
   type: String = null,
@@ -7033,8 +7181,9 @@ object(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "object",
     attrs: attrList(
@@ -7082,6 +7231,7 @@ object(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -7091,7 +7241,7 @@ A video player.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/video
 """
-video(
+video[m](
   text: String = null,
   src: String = null,
   crossorigin: CrossOrigin = null,
@@ -7139,8 +7289,9 @@ video(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "video",
     attrs: attrList(
@@ -7193,6 +7344,7 @@ video(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -7202,7 +7354,7 @@ A sound or audio stream player.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/audio
 """
-audio(
+audio[m](
   text: String = null,
   src: String = null,
   crossorigin: CrossOrigin = null,
@@ -7246,8 +7398,9 @@ audio(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "audio",
     attrs: attrList(
@@ -7296,6 +7449,7 @@ audio(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -7305,7 +7459,7 @@ A timed text track for a video or audio element, like subtitles.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/track
 """
-track(
+track[m](
   kind: TrackKind = null,
   src: String = null,
   srclang: String = null,
@@ -7346,7 +7500,8 @@ track(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element! {
+  on: [Handler[m]!]! = [],
+): Element[m]! {
   Element(
     "track",
     attrs: attrList(
@@ -7393,6 +7548,7 @@ track(
       aria,
       attrs,
     ),
+    on: on,
     void: true,
   )
 }
@@ -7402,7 +7558,7 @@ An image map, with area elements.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/map
 """
-map(
+map[m](
   text: String = null,
   name: String = null,
   id: String = null,
@@ -7440,8 +7596,9 @@ map(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "map",
     attrs: attrList(
@@ -7484,6 +7641,7 @@ map(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -7493,7 +7651,7 @@ A region of an image map, as a hyperlink.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/area
 """
-area(
+area[m](
   alt: String = null,
   coords: String = null,
   shape: Shape = null,
@@ -7538,7 +7696,8 @@ area(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element! {
+  on: [Handler[m]!]! = [],
+): Element[m]! {
   Element(
     "area",
     attrs: attrList(
@@ -7589,6 +7748,7 @@ area(
       aria,
       attrs,
     ),
+    on: on,
     void: true,
   )
 }
@@ -7598,7 +7758,7 @@ A table: data in rows and columns.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/table
 """
-table(
+table[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -7635,8 +7795,9 @@ table(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "table",
     attrs: attrList(
@@ -7678,6 +7839,7 @@ table(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -7687,7 +7849,7 @@ The title of a table.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/caption
 """
-caption(
+caption[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -7724,8 +7886,9 @@ caption(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "caption",
     attrs: attrList(
@@ -7767,6 +7930,7 @@ caption(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -7776,7 +7940,7 @@ A group of columns of a table.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/colgroup
 """
-colgroup(
+colgroup[m](
   text: String = null,
   span: Int = null,
   id: String = null,
@@ -7814,8 +7978,9 @@ colgroup(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "colgroup",
     attrs: attrList(
@@ -7858,6 +8023,7 @@ colgroup(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -7867,7 +8033,7 @@ A column of a table.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/col
 """
-col(
+col[m](
   span: Int = null,
   id: String = null,
   class: String = null,
@@ -7904,7 +8070,8 @@ col(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element! {
+  on: [Handler[m]!]! = [],
+): Element[m]! {
   Element(
     "col",
     attrs: attrList(
@@ -7947,6 +8114,7 @@ col(
       aria,
       attrs,
     ),
+    on: on,
     void: true,
   )
 }
@@ -7956,7 +8124,7 @@ A block of rows of a table's data.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/tbody
 """
-tbody(
+tbody[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -7993,8 +8161,9 @@ tbody(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "tbody",
     attrs: attrList(
@@ -8036,6 +8205,7 @@ tbody(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -8045,7 +8215,7 @@ The rows of a table's column headers.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/thead
 """
-thead(
+thead[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -8082,8 +8252,9 @@ thead(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "thead",
     attrs: attrList(
@@ -8125,6 +8296,7 @@ thead(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -8134,7 +8306,7 @@ The rows of a table's column summaries.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/tfoot
 """
-tfoot(
+tfoot[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -8171,8 +8343,9 @@ tfoot(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "tfoot",
     attrs: attrList(
@@ -8214,6 +8387,7 @@ tfoot(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -8223,7 +8397,7 @@ A row of table cells.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/tr
 """
-tr(
+tr[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -8260,8 +8434,9 @@ tr(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "tr",
     attrs: attrList(
@@ -8303,6 +8478,7 @@ tr(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -8312,7 +8488,7 @@ A table data cell.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/td
 """
-td(
+td[m](
   text: String = null,
   colspan: Int = null,
   rowspan: Int = null,
@@ -8352,8 +8528,9 @@ td(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "td",
     attrs: attrList(
@@ -8398,6 +8575,7 @@ td(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -8407,7 +8585,7 @@ A table header cell.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/th
 """
-th(
+th[m](
   text: String = null,
   colspan: Int = null,
   rowspan: Int = null,
@@ -8449,8 +8627,9 @@ th(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "th",
     attrs: attrList(
@@ -8497,6 +8676,7 @@ th(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -8506,7 +8686,7 @@ A form: a set of controls to submit.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/form
 """
-form(
+form[m](
   text: String = null,
   action: String = null,
   method: FormMethod = null,
@@ -8552,8 +8732,9 @@ form(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "form",
     attrs: attrList(
@@ -8604,6 +8785,7 @@ form(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -8613,7 +8795,7 @@ The caption of a form control.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/label
 """
-label(
+label[m](
   text: String = null,
   for: String = null,
   id: String = null,
@@ -8651,8 +8833,9 @@ label(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "label",
     attrs: attrList(
@@ -8695,6 +8878,7 @@ label(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -8704,7 +8888,7 @@ A form control, of the kind its type says.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/input
 """
-input(
+input[m](
   type: InputType = null,
   name: String = null,
   value: String = null,
@@ -8772,7 +8956,8 @@ input(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element! {
+  on: [Handler[m]!]! = [],
+): Element[m]! {
   Element(
     "input",
     attrs: attrList(
@@ -8846,6 +9031,7 @@ input(
       aria,
       attrs,
     ),
+    on: on,
     void: true,
   )
 }
@@ -8855,7 +9041,7 @@ A button.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/button
 """
-button(
+button[m](
   text: String = null,
   type: ButtonType = null,
   name: String = null,
@@ -8906,8 +9092,9 @@ button(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "button",
     attrs: attrList(
@@ -8963,6 +9150,7 @@ button(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -8972,7 +9160,7 @@ A control for choosing among options.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/select
 """
-select(
+select[m](
   text: String = null,
   name: String = null,
   multiple: Boolean! = false,
@@ -9016,8 +9204,9 @@ select(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "select",
     attrs: attrList(
@@ -9066,6 +9255,7 @@ select(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -9075,7 +9265,7 @@ Predefined options for other controls.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/datalist
 """
-datalist(
+datalist[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -9112,8 +9302,9 @@ datalist(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "datalist",
     attrs: attrList(
@@ -9155,6 +9346,7 @@ datalist(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -9164,7 +9356,7 @@ A group of options of a select.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/optgroup
 """
-optgroup(
+optgroup[m](
   text: String = null,
   label: String = null,
   disabled: Boolean! = false,
@@ -9203,8 +9395,9 @@ optgroup(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "optgroup",
     attrs: attrList(
@@ -9248,6 +9441,7 @@ optgroup(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -9257,7 +9451,7 @@ An option of a select or datalist.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/option
 """
-option(
+option[m](
   text: String = null,
   value: String = null,
   label: String = null,
@@ -9298,8 +9492,9 @@ option(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "option",
     attrs: attrList(
@@ -9345,6 +9540,7 @@ option(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -9354,7 +9550,7 @@ A multi-line text editing control.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/textarea
 """
-textarea(
+textarea[m](
   text: String = null,
   name: String = null,
   rows: Int = null,
@@ -9404,8 +9600,9 @@ textarea(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "textarea",
     attrs: attrList(
@@ -9460,6 +9657,7 @@ textarea(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -9469,7 +9667,7 @@ The result of a calculation or a user action.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/output
 """
-output(
+output[m](
   text: String = null,
   for: String = null,
   form: String = null,
@@ -9509,8 +9707,9 @@ output(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "output",
     attrs: attrList(
@@ -9555,6 +9754,7 @@ output(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -9564,7 +9764,7 @@ The completion progress of a task.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/progress
 """
-progress(
+progress[m](
   text: String = null,
   value: Float = null,
   max: Float = null,
@@ -9603,8 +9803,9 @@ progress(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "progress",
     attrs: attrList(
@@ -9648,6 +9849,7 @@ progress(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -9657,7 +9859,7 @@ A scalar measurement within a known range, like disk usage.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/meter
 """
-meter(
+meter[m](
   text: String = null,
   value: Float = null,
   min: Float = null,
@@ -9700,8 +9902,9 @@ meter(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "meter",
     attrs: attrList(
@@ -9749,6 +9952,7 @@ meter(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -9758,7 +9962,7 @@ A group of form controls, with a legend.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/fieldset
 """
-fieldset(
+fieldset[m](
   text: String = null,
   disabled: Boolean! = false,
   form: String = null,
@@ -9798,8 +10002,9 @@ fieldset(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "fieldset",
     attrs: attrList(
@@ -9844,6 +10049,7 @@ fieldset(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -9853,7 +10059,7 @@ The caption of a fieldset.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/legend
 """
-legend(
+legend[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -9890,8 +10096,9 @@ legend(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "legend",
     attrs: attrList(
@@ -9933,6 +10140,7 @@ legend(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -9942,7 +10150,7 @@ A disclosure widget: a summary, and details shown on demand.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/details
 """
-details(
+details[m](
   text: String = null,
   open: Boolean! = false,
   name: String = null,
@@ -9981,8 +10189,9 @@ details(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "details",
     attrs: attrList(
@@ -10026,6 +10235,7 @@ details(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -10035,7 +10245,7 @@ The summary of a details element, which toggles it.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/summary
 """
-summary(
+summary[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -10072,8 +10282,9 @@ summary(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "summary",
     attrs: attrList(
@@ -10115,6 +10326,7 @@ summary(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -10124,7 +10336,7 @@ A dialog box or other interactive component.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/dialog
 """
-dialog(
+dialog[m](
   text: String = null,
   open: Boolean! = false,
   closedby: ClosedBy = null,
@@ -10163,8 +10375,9 @@ dialog(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "dialog",
     attrs: attrList(
@@ -10208,6 +10421,7 @@ dialog(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -10217,7 +10431,7 @@ A script, or a data block.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/script
 """
-script(
+script[m](
   text: String = null,
   src: String = null,
   type: String = null,
@@ -10264,8 +10478,9 @@ script(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "script",
     attrs: attrList(
@@ -10317,6 +10532,7 @@ script(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
     rawText: true,
   )
@@ -10327,7 +10543,7 @@ Content for when scripting is disabled.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/noscript
 """
-noscript(
+noscript[m](
   text: String = null,
   id: String = null,
   class: String = null,
@@ -10364,8 +10580,9 @@ noscript(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "noscript",
     attrs: attrList(
@@ -10407,6 +10624,7 @@ noscript(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -10416,7 +10634,7 @@ A fragment of HTML for scripts to clone, or a declarative shadow root.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/template
 """
-template(
+template[m](
   text: String = null,
   shadowrootmode: ShadowRootMode = null,
   shadowrootdelegatesfocus: Boolean! = false,
@@ -10457,8 +10675,9 @@ template(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "template",
     attrs: attrList(
@@ -10504,6 +10723,7 @@ template(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -10513,7 +10733,7 @@ A slot in a shadow tree, filled by the host's children.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/slot
 """
-slot(
+slot[m](
   text: String = null,
   name: String = null,
   id: String = null,
@@ -10551,8 +10771,9 @@ slot(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "slot",
     attrs: attrList(
@@ -10595,6 +10816,7 @@ slot(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }
@@ -10604,7 +10826,7 @@ A bitmap canvas for scripts to draw on.
 
 https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/canvas
 """
-canvas(
+canvas[m](
   text: String = null,
   width: Int = null,
   height: Int = null,
@@ -10643,8 +10865,9 @@ canvas(
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node!]! = { [] },
-): Element! {
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
   Element(
     "canvas",
     attrs: attrList(
@@ -10688,6 +10911,7 @@ canvas(
       aria,
       attrs,
     ),
+    on: on,
     children: textContent(text, children),
   )
 }

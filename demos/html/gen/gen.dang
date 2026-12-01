@@ -12,7 +12,7 @@ let keywords = [
 ]
 
 # Parameters every tag function has besides its attributes'.
-let reserved = ["text", "dataset", "aria", "attrs", "children"]
+let reserved = ["text", "dataset", "aria", "attrs", "on", "children"]
 
 let docQuotes = "\"\"\""
 
@@ -90,8 +90,9 @@ let genElement(e: ElementSpec!): String! {
       "dataset: Map[String!] = null",
       "aria: Map[String!] = null",
       "attrs: Map[String!] = null",
+      "on: [Handler[m]!]! = []",
     ]
-    + (if (e.void) { [] } else { ["&children: [Node!]! = { [] }"] })
+    + (if (e.void) { [] } else { ["&children: [Node[m]!]! = { [] }"] })
 
   let tail = if (e.void) {
     ["    void: true,"]
@@ -108,11 +109,11 @@ let genElement(e: ElementSpec!): String! {
       "https://developer.mozilla.org/docs/Web/HTML/Reference/Elements/${e.tag}",
     ]),
 
-    "${declName(e.tag)}(",
+    "${declName(e.tag)}[m](",
   ]
     + params.map { p => "  ${p}," }
     + [
-      "): Element! {",
+      "): Element[m]! {",
       "  Element(",
       "    \"${e.tag}\",",
       "    attrs: attrList(",
@@ -125,6 +126,7 @@ let genElement(e: ElementSpec!): String! {
       "      aria,",
       "      attrs,",
       "    ),",
+      "    on: on,",
     ]
     + tail
     + ["  )", "}"]
