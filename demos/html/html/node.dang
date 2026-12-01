@@ -10,6 +10,12 @@ interface Node[m] {
   The node serialized as HTML.
   """
   render: String!
+
+  """
+  The node with the messages its handlers send turned into b's: how a
+  component's view becomes part of a view sending other messages.
+  """
+  map[b](&f(msg: m): b): Node[b]!
 }
 
 """
@@ -62,6 +68,17 @@ type Element[m] implements Node[m] {
     self
   }
 
+  map[b](&f(msg: m): b): Node[b]! {
+    Element(
+      tag,
+      attrs: attrs,
+      on: on.map { h => h.map { msg => f(msg) } },
+      children: children.map { c => c.map { msg => f(msg) } },
+      void: void,
+      rawText: rawText,
+    )
+  }
+
   render: String! {
     let open = "<${tag}${uniqueAttrs(attrs).map { a => " " + a.render }.join("")}>"
     if (void) {
@@ -107,6 +124,8 @@ type Text[m] implements Node[m] {
   value: String!
 
   render: String! { escapeText(value) }
+
+  map[b](&f(msg: m): b): Node[b]! { Text(value) }
 }
 
 """
@@ -116,6 +135,8 @@ type Raw[m] implements Node[m] {
   markup: String!
 
   render: String! { markup }
+
+  map[b](&f(msg: m): b): Node[b]! { Raw(markup) }
 }
 
 """

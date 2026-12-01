@@ -50,6 +50,13 @@ type Handler[m] {
   }
 
   """
+  The handler sending f of the message this one sends.
+  """
+  map[b](&f(msg: m): b): Handler[b]! {
+    Handler(event, key: key).decoding { e => f(decode(e)) }
+  }
+
+  """
   Whether this handler takes e.
   """
   takes(e: Event!): Boolean! {
@@ -101,5 +108,13 @@ type Events[m] {
   """
   keydown(key: String!, msg: m): Handler[m]! {
     Handler("keydown", key: key).decoding { e => msg }
+  }
+
+  """
+  A child component's view, its messages wrapped by f into this view's:
+  `ev.embed(counter) { msg => CounterMsg(msg) }`.
+  """
+  embed[c](child: Component[c]!, &f(msg: c): m): Node[m]! {
+    child.view(Events).map { msg => f(msg) }
   }
 }

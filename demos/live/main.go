@@ -4,6 +4,7 @@
 // page.
 //
 //	go run ./demos/live demos/live/todo
+//	go run ./demos/live demos/live/counters
 //
 // The app's directory is a Dang module defining `live`, a Runtime (see
 // demos/html/html/component.dang). Each visitor's runtime is a session of
@@ -53,18 +54,23 @@ func main() {
 	defer mod.Close()
 	log.Printf("loaded %s in %s", dir, time.Since(start).Round(time.Millisecond))
 
-	srv := &server{mod: mod, visitors: map[string]*visitor{}}
-	http.HandleFunc("GET /{$}", srv.page)
-	http.HandleFunc("POST /event", srv.event)
 	log.Printf("serving on http://%s", *addr)
-	log.Fatal(http.ListenAndServe(*addr, nil))
+	log.Fatal(http.ListenAndServe(*addr, newServer(mod)))
 }
 
 type server struct {
+	*http.ServeMux
 	mod *dang.Module
 
 	mu       sync.Mutex
 	visitors map[string]*visitor
+}
+
+func newServer(mod *dang.Module) *server {
+	srv := &server{ServeMux: http.NewServeMux(), mod: mod, visitors: map[string]*visitor{}}
+	srv.HandleFunc("GET /{$}", srv.page)
+	srv.HandleFunc("POST /event", srv.event)
+	return srv
 }
 
 // A visitor is one page load's runtime: a session of the app's module.

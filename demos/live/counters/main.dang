@@ -1,0 +1,87 @@
+import Html
+
+# A counter: a component of its own, knowing nothing of where it's used.
+type Increment {
+}
+
+type Decrement {
+}
+
+union CounterMsg = Increment | Decrement
+
+type Counter implements Component[CounterMsg!] {
+  label: String!
+  count: Int! = 0
+
+  update(msg: CounterMsg!): Counter! {
+    case (msg) {
+      i: Increment! => { count += 1 }
+      d: Decrement! => { count = count - 1 }
+    }
+    self
+  }
+
+  view(ev: Events[CounterMsg!]!): Node[CounterMsg!]! {
+    div(class: "counter") {[
+      button("−", on: [ev.click(Decrement)]),
+      span("${label}: ${count}"),
+      button("+", on: [ev.click(Increment)]),
+    ]}
+  }
+}
+
+# A list of counters, embedding each one's view and routing its messages
+# back to it.
+type At {
+  index: Int!
+  msg: CounterMsg!
+}
+
+type Name {
+  text: String!
+}
+
+type AddCounter {
+}
+
+union Msg = At | Name | AddCounter
+
+type Counters implements Component[Msg!] {
+  counters: [Counter!]! = [Counter("apples"), Counter("pears")]
+  name: String! = ""
+
+  update(msg: Msg!): Counters! {
+    case (msg) {
+      a: At! => {
+        counters = counters.map { c, i =>
+          if (i == a.index) { c.update(a.msg) } else { c }
+        }
+      }
+      n: Name! => { name = n.text }
+      a: AddCounter! => {
+        if (name.trimSpace != "") {
+          counters += [Counter(name.trimSpace)]
+          name = ""
+        }
+      }
+    }
+    self
+  }
+
+  view(ev: Events[Msg!]!): Node[Msg!]! {
+    # The parent reads its children's state directly: it holds them.
+    let total = counters.reduce(0) { sum, c => sum + c.count }
+    section(class: "counters") {[
+      h1("counters"),
+      ul {
+        counters.map { c, i => li { [ev.embed(c) { msg => At(i, msg) }] } }
+      },
+      form(on: [ev.submit(AddCounter)]) {[
+        input(value: name, placeholder: "New counter", on: [ev.input { v => Name(v) }]),
+      ]},
+      p("Total: ${total}"),
+    ]}
+  }
+}
+
+let live = start(Counters)

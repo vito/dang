@@ -6,7 +6,8 @@ body {
   padding: 3rem 1rem;
 }
 
-.todoapp {
+.todoapp,
+.counters {
   max-width: 32rem;
   margin: 0 auto;
   background: #fff;
@@ -97,4 +98,43 @@ h1 {
 
 .footer button:disabled {
   visibility: hidden;
+}
+
+.counters ul {
+  list-style: none;
+  margin: 0;
+  padding: 0.5rem 1.25rem;
+}
+
+.counter {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.25rem 0;
+}
+
+.counter button {
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.counters input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.75rem 1.25rem;
+  border: 0;
+  border-top: 1px solid #eee;
+  font: inherit;
+  outline: none;
+}
+
+.counters p {
+  margin: 0;
+  padding: 0.75rem 1.25rem;
+  color: #777;
 }
