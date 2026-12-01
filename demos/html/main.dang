@@ -57,18 +57,19 @@ let page = html(lang: "en") {
         },
 
         main { posts.map { post => card(post) } },
-        form(action: "/subscribe", method: "POST") {
+        form(action: "/subscribe", method: POST) {
           [
             label("Email", for: "email"),
             input(
-              type: "EMAIL",
+              type: EMAIL,
+              inputmode: EMAIL,
               id: "email",
               name: "email",
               placeholder: "you@example.com",
               required: true,
             ),
 
-            button("Subscribe", type: "SUBMIT"),
+            button("Subscribe", type: SUBMIT),
           ]
         },
 
