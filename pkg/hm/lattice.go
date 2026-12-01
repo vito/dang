@@ -119,8 +119,71 @@ func mergeTypes(current, next Type) (Type, Subs, error) {
 	if common := CommonSupertype(next, current); common != nil {
 		return common, NewSubs(), nil
 	}
+	if common, subs, ok := commonAppliedSupertype(next, current); ok {
+		return common, subs, nil
+	}
 
 	return nil, nil, UnificationError{Have: next, Want: current}
+}
+
+// commonAppliedSupertype finds a supertype the two types share that is an
+// instance of a generic type (see Applied), whose arguments may differ by
+// variables still to be learned: Text[a] and On[Int!] both implementing
+// Node[...] have Node[Int!] in common, with a := Int!. Pointer equality,
+// which CommonSupertype matches supertypes by, can't see that. The nearest
+// such supertype of t1 wins.
+func commonAppliedSupertype(t1, t2 Type) (Type, Subs, bool) {
+	nn1, ok1 := t1.(NonNullType)
+	nn2, ok2 := t2.(NonNullType)
+	if ok1 && ok2 {
+		common, subs, ok := commonAppliedSupertype(nn1.Type, nn2.Type)
+		if !ok {
+			return nil, nil, false
+		}
+		return NonNull(common), subs, true
+	}
+	if ok1 != ok2 {
+		if ok1 {
+			t1 = nn1.Type
+		} else {
+			t2 = nn2.Type
+		}
+	}
+	supers1 := appliedSupertypes(t1)
+	supers2 := appliedSupertypes(t2)
+	for _, s1 := range supers1 {
+		ctor1, args1 := appliedOf(s1)
+		for _, s2 := range supers2 {
+			ctor2, args2 := appliedOf(s2)
+			if ctor1 != ctor2 {
+				continue
+			}
+			subs, err := assignableInvariant(args1, args2, false, nil)
+			if err != nil {
+				continue
+			}
+			return s1.Apply(subs).(Type), subs, true
+		}
+	}
+	return nil, nil, false
+}
+
+// appliedSupertypes lists t and its supertypes, transitively and nearest
+// first, that are instances of generic types.
+func appliedSupertypes(t Type) []Type {
+	var out []Type
+	queue := []Type{t}
+	for depth := 0; len(queue) > 0 && depth < 16; depth++ {
+		var next []Type
+		for _, s := range queue {
+			if ctor, _ := appliedOf(s); ctor != nil {
+				out = append(out, s)
+			}
+			next = append(next, s.Supertypes()...)
+		}
+		queue = next
+	}
+	return out
 }
 
 // keepNullableFn keeps a merge of a function with a possibly-null function

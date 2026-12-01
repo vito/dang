@@ -171,11 +171,25 @@ func assignableAssuming(have, want Type, allowCoercion bool, assumed *assumption
 		}
 	}
 
+	// Instances of a generic type: the same type constructor applied to
+	// arguments that are each the same type, since arguments are invariant.
+	// Instances of different generic types only meet through supertypes.
+	haveCtor, haveArgs := appliedOf(have)
+	wantCtor, wantArgs := appliedOf(want)
+	sameCtor := haveCtor != nil && haveCtor == wantCtor
+	if sameCtor {
+		if subs, err := assignableInvariant(haveArgs, wantArgs, allowCoercion, assumed); err == nil {
+			return subs, nil
+		} else if _, ok := err.(ConstraintError); ok {
+			return nil, err
+		}
+	}
+
 	// Handle composite types using Types() method
 	haveTypes := have.Types()
 	wantTypes := want.Types()
 
-	if haveTypes != nil && wantTypes != nil {
+	if haveTypes != nil && wantTypes != nil && haveCtor == nil && wantCtor == nil {
 		// Both have component types - but we must ensure they're the same
 		// type constructor before unifying components.
 		// For example, NonNullType{Int} and ListType{Int} both have component
@@ -245,6 +259,54 @@ func assignableAssuming(have, want Type, allowCoercion bool, assumed *assumption
 	}
 
 	return nil, UnificationError{have, want}
+}
+
+// Applied is implemented by types that are a type constructor applied to
+// arguments: instances of a host language's generic types, `Box[Int!]`. A
+// nil constructor means the type isn't one. Two such types are the same type
+// when their constructors are and each pair of arguments is the same type:
+// arguments are invariant.
+type Applied interface {
+	TypeConstructor() (ctor any, args []Type)
+}
+
+func appliedOf(t Type) (any, []Type) {
+	if a, ok := t.(Applied); ok {
+		return a.TypeConstructor()
+	}
+	return nil, nil
+}
+
+// assignableInvariant unifies two argument lists invariantly: each pair
+// must be assignable both ways, under what the pairs before them said.
+func assignableInvariant(have, want []Type, allowCoercion bool, assumed *assumptions) (Subs, error) {
+	if len(have) != len(want) {
+		return nil, fmt.Errorf("type argument count mismatch")
+	}
+	subs := NewSubs()
+	for i := range have {
+		h := have[i].Apply(subs).(Type)
+		w := want[i].Apply(subs).(Type)
+		s1, err := assignableAssuming(h, w, false, assumed)
+		if err != nil {
+			return nil, err
+		}
+		subs, err = subs.Compose(s1)
+		if err != nil {
+			return nil, err
+		}
+		h = have[i].Apply(subs).(Type)
+		w = want[i].Apply(subs).(Type)
+		s2, err := assignableAssuming(w, h, false, assumed)
+		if err != nil {
+			return nil, err
+		}
+		subs, err = subs.Compose(s2)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return subs, nil
 }
 
 // Labelled is implemented by composite types whose components are labelled,
