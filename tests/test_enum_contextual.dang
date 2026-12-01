@@ -137,6 +137,20 @@ assert { render(JSON) == "j" }
 assert { render(YAML) == "y" }
 assert { JSON.encode([1]) == "[1]" }
 
+# Directive arguments, named and positional.
+directive @tint(color: Color!, light: Light = null) on FIELD_DEFINITION
+
+type Tinted {
+  @tint(color: RED, light: AMBER)
+  named: String! { "named" }
+
+  @tint(GREEN, AMBER)
+  positional: String! { "positional" }
+}
+
+assert { Tinted.named == "named" }
+assert { Tinted.positional == "positional" }
+
 # The value is the enum's own.
 same(c: Color!): Color! { c }
 

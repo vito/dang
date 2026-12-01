@@ -1655,7 +1655,10 @@ func (d *DirectiveApplication) validateArguments(ctx context.Context, decl *Dire
 				return fmt.Errorf("failed to infer expected type for argument %q: %w", declArg.Name.Name, err)
 			}
 
-			providedType, err := providedArg.Infer(ctx, env, fresh)
+			// A bare enum value resolves against the parameter's type, as in
+			// a call: @cache(policy: NEVER).
+			argCtx := withExpectedEnums(ctx, providedArg, expectedType)
+			providedType, err := providedArg.Infer(argCtx, env, fresh)
 			if err != nil {
 				return fmt.Errorf("failed to infer type for provided argument %q: %w", declArg.Name.Name, err)
 			}

@@ -39,8 +39,9 @@ RED
 ```
 
 Where a `Color` is expected, though, a bare `RED` is `Color.RED`: in an
-argument, a typed `let` or field, a declared result, a list of `Color!`, a
-comparison with a `Color`, and a `case` pattern on one:
+argument (of a call or a directive), a typed `let` or field, a declared
+result, a list of `Color!`, a comparison with a `Color`, and a `case` pattern
+on one:
 
 ```dang
 let warm: [Color!]! = [RED]

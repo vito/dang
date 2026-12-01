@@ -13,10 +13,10 @@ import (
 // A bare name where an enum is expected names that enum's value of the same
 // name: with `paint(c: Color!)`, `paint(RED)` is `paint(Color.RED)`. The
 // expected type comes from the sites a string literal is checked against an
-// enum (checkLiterals): a call argument, a typed binding or field (default),
-// a reassignment, a function's declared result (its body's tail and its
-// `return`s), a list or map element of those, the other operand of a
-// comparison, and a `case` value pattern against the operand.
+// enum (checkLiterals): a call or directive argument, a typed binding or
+// field (default), a reassignment, a function's declared result (its body's
+// tail and its `return`s), a list or map element of those, the other operand
+// of a comparison, and a `case` value pattern against the operand.
 //
 // The site hands the expected type down (withExpectedEnums) to the bare
 // names in the value, following groups, blocks' tails, `??` fallbacks,
