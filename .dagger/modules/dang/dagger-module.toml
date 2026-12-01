@@ -3,8 +3,8 @@ engineVersion = "v0.21.6"
 source = "../.."
 
 [runtime]
-  source = "dang"
+source = "dang"
 
 [[dependencies]]
-  name = "apko"
-  source = "../../../mod/apko"
+name = "apko"
+source = "../../../mod/apko"
