@@ -383,12 +383,64 @@ func linkGenericSuper(ctx context.Context, env hm.Env, fresh hm.Fresher, sub, su
 		}
 		args[i] = t
 	}
+	if super.Origin() == sub.Origin() {
+		return NewInferError(fmt.Errorf("%s can't implement itself", sub), sym)
+	}
+	if reachesOrigin(super, sub, map[*Type]bool{}) {
+		return NewInferError(fmt.Errorf("%s can't implement %s, which implements %s already", sub, super, sub), sym)
+	}
 	inst, err := instantiateNamed(super, args, sym)
 	if err != nil {
 		return err
 	}
 	sub.addGenericSuper(super, inst.(*Type).typeArgs)
 	return nil
+}
+
+// checkImplementsOnce rejects the idx-th interface of an implements clause
+// when an earlier one names the same generic interface: a type implements
+// one instance of it, as its supertypes keep one per generic interface.
+func checkImplementsOnce(impls []*Symbol, idx int, env TypeScope) error {
+	t, found := env.NamedType(impls[idx].Name)
+	if !found {
+		return nil
+	}
+	tt, ok := t.(*Type)
+	if !ok || !tt.IsGeneric() {
+		return nil
+	}
+	for _, prev := range impls[:idx] {
+		if p, found := env.NamedType(prev.Name); found && p == t {
+			return NewInferError(fmt.Errorf("%s is implemented twice: a type implements one instance of a generic interface", tt), impls[idx])
+		}
+	}
+	return nil
+}
+
+// reachesOrigin reports whether from is target, or has it among its
+// supertypes, by origin: a generic interface implementing an instance of
+// itself (`interface A[a] implements A[[a]!]`) would have supertypes
+// without end.
+func reachesOrigin(from, target *Type, seen map[*Type]bool) bool {
+	from = from.Origin()
+	if from == target.Origin() {
+		return true
+	}
+	if seen[from] {
+		return false
+	}
+	seen[from] = true
+	for _, gs := range from.genericSupers {
+		if reachesOrigin(gs.super, target, seen) {
+			return true
+		}
+	}
+	for _, i := range from.interfaces {
+		if it, ok := i.(*Type); ok && reachesOrigin(it, target, seen) {
+			return true
+		}
+	}
+	return false
 }
 
 // addGenericSuper records super[args] among t's supertypes, replacing what
@@ -571,31 +623,45 @@ func checkPatternArgsDetermined(pattern, operand hm.Type) error {
 		options = []hm.Type{operand}
 	}
 	for _, o := range options {
-		if !typesOverlap(pattern, o) {
+		o = hm.NonNullType{Type: unwrapNonNull(o)}
+		// What a value of the option that has the pattern's origin says
+		// of its arguments: the option is a supertype of the origin's
+		// instances (an Either[String!, Int!] of Lft[String!]), or, for an
+		// interface or union pattern, one of them is its supertype (a
+		// Box[Int!] of Container[Int!]). An option that has none of the
+		// origin's values can't match, whatever the arguments.
+		subs, err := hm.AssignableUncommitted(erased, o)
+		if err != nil {
+			subs, err = hm.AssignableUncommitted(o, erased)
+		}
+		if err != nil {
 			continue
 		}
-		subs, err := hm.AssignableUncommitted(erased, hm.NonNullType{Type: unwrapNonNull(o)})
-		determined := err == nil
-		for _, tv := range vars {
-			if !determined {
-				break
-			}
+		for i, tv := range vars {
 			bound, ok := subs[tv]
-			if !ok {
-				determined = false
-				break
-			}
+			determined := ok
 			for _, other := range vars {
-				if bound.FreeTypeVar().Contains(other) {
+				if ok && bound.FreeTypeVar().Contains(other) {
 					determined = false
 				}
 			}
-		}
-		if !determined {
-			return fmt.Errorf("pattern %s can't be told apart from other %s values: a %s doesn't say what %s's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic", pattern, origin, unwrapNonNull(o), origin)
+			if !determined {
+				return fmt.Errorf("pattern %s can't be told apart from other %s values: a %s doesn't say what %s's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic", pattern, origin, o, origin)
+			}
+			if want := pmod.typeArgs[i]; !(bound.Eq(want) && want.Eq(bound)) {
+				return fmt.Errorf("pattern %s can't tell its values from the %s values the operand may hold: values don't carry their type arguments, so a pattern on %s must name the ones the operand's type says", pattern, origin.Instantiate(applyAll(fresh, subs)), origin)
+			}
 		}
 	}
 	return nil
+}
+
+func applyAll(ts []hm.Type, subs hm.Subs) []hm.Type {
+	out := make([]hm.Type, len(ts))
+	for i, t := range ts {
+		out[i] = t.Apply(subs).(hm.Type)
+	}
+	return out
 }
 
 // typeArgsMismatch says why two instances of one generic type differ: the

@@ -1,5 +1,4 @@
-[1m[31mError:[0m cannot use IntBox! as Container[String!]!:
-  - field "item": type Int! is not compatible with String!
+[1m[31mError:[0m cannot use IntBox! as Container[String!]!: it is a Container[Int!], and its type argument a is Int!, not String!, and a generic type's arguments must match exactly
   [2m[34m--> errors/generic_interface_wrong_instance.dang:9:30[0m
  [2m    |[0m
  [2m  7 | }[0m

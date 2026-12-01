@@ -1573,18 +1573,30 @@ func (m *Type) GetImplementers() []TypeScope {
 }
 
 // ImplementsInterface checks if this type implements the given interface.
-// A generic interface is implemented by origin, whatever the arguments: the
-// question is asked of runtime values, whose arguments are erased.
+// Asked about a generic interface's origin, it says whether the type
+// implements any instance of it: runtime values, whose type arguments are
+// erased, are matched that way. Asked about an instance, it says whether the
+// type implements that very instance.
 func (m *Type) ImplementsInterface(iface TypeScope) bool {
 	base := m.Origin()
 	if slices.Contains(base.interfaces, iface) {
 		return true
 	}
-	if it, ok := iface.(*Type); ok {
-		for _, gs := range base.genericSupers {
-			if gs.super == it.Origin() {
+	it, ok := iface.(*Type)
+	if !ok {
+		return false
+	}
+	if it.origin != nil {
+		for _, s := range m.genericSupertypes() {
+			if s.Eq(it) {
 				return true
 			}
+		}
+		return false
+	}
+	for _, gs := range base.genericSupers {
+		if gs.super == it {
+			return true
 		}
 	}
 	return false

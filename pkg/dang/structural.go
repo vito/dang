@@ -26,9 +26,12 @@ import (
 var _ hm.StructuralType = (*Type)(nil)
 
 // isStructural reports whether t is an interface that other types satisfy
-// by their shape: one declared in Dang (see above).
+// by their shape: one declared in Dang (see above), unless it is generic. A
+// generic interface's parameter may be phantom (`interface Node[m] {
+// render: String! }`), so no shape says which instance a type is of: its
+// instances are nominal, implemented by declaring `implements Node[m]`.
 func (t *Type) isStructural() bool {
-	return t.Kind == InterfaceKind && t.SourceSchema == nil && t.metaOf == nil && t.Canonical == nil
+	return t.Kind == InterfaceKind && t.SourceSchema == nil && t.metaOf == nil && t.Canonical == nil && len(t.Origin().typeParams) == 0
 }
 
 // SatisfiedBy implements hm.StructuralType: have, an object or interface

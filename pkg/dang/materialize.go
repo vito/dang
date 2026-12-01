@@ -671,6 +671,16 @@ func diagnoseAssignment(have, want hm.Type) error {
 			return fmt.Errorf("cannot use %s as %s: %s", have, want, reason)
 		}
 	}
+	if wantMod.origin != nil {
+		// have is an instance of want's generic type, for other arguments.
+		for _, s := range haveMod.Supertypes() {
+			if sm, ok := s.(*Type); ok && sm.origin == wantMod.origin {
+				if reason := typeArgsMismatch(sm, wantMod); reason != "" {
+					return fmt.Errorf("cannot use %s as %s: it is a %s, and %s", have, want, sm, reason)
+				}
+			}
+		}
+	}
 	if len(issues) == 0 && wantMod.isStructural() && haveMod.Named != "" {
 		// An interface declared in Dang takes a type of its shape, which
 		// this one isn't, though no public field says why (see

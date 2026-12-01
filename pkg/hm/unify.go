@@ -176,13 +176,17 @@ func assignableAssuming(have, want Type, allowCoercion bool, assumed *assumption
 	// Instances of different generic types only meet through supertypes.
 	haveCtor, haveArgs := appliedOf(have)
 	wantCtor, wantArgs := appliedOf(want)
-	sameCtor := haveCtor != nil && haveCtor == wantCtor
-	if sameCtor {
-		if subs, err := assignableInvariant(haveArgs, wantArgs, allowCoercion, assumed); err == nil {
-			return subs, nil
-		} else if _, ok := err.(ConstraintError); ok {
-			return nil, err
+	if haveCtor != nil && haveCtor == wantCtor {
+		// Nothing else relates two instances of one type: not a
+		// supertype, nor a shape, which would ignore the arguments.
+		subs, err := assignableInvariant(haveArgs, wantArgs, allowCoercion, assumed)
+		if err != nil {
+			if _, ok := err.(ConstraintError); ok {
+				return nil, err
+			}
+			return nil, UnificationError{have, want}
 		}
+		return subs, nil
 	}
 
 	// Handle composite types using Types() method

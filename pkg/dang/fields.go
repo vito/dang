@@ -1087,6 +1087,9 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 				)
 			}
 
+			if err := checkImplementsOnce(c.Implements, idx, mod); err != nil {
+				return err
+			}
 			if err := linkGenericSuper(ctx, inferTypeScope, fresh, objectMod, ifaceMod, ifaceSym, typeRefArgs(c.ImplementsArgs, idx)); err != nil {
 				return err
 			}
@@ -2276,6 +2279,9 @@ func (i *InterfaceDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 					fmt.Errorf("%s is not an interface", parentSym.Name),
 					parentSym,
 				)
+			}
+			if err := checkImplementsOnce(i.Implements, idx, mod); err != nil {
+				return err
 			}
 			if err := linkGenericSuper(ctx, mod, fresh, iface, parentMod, parentSym, typeRefArgs(i.ImplementsArgs, idx)); err != nil {
 				return err
