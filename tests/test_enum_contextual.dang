@@ -15,7 +15,7 @@ enum Light {
 
 paint(c: Color!): String! { toString(c) }
 
-paintMaybe(c: Color = null): String! { toString(c ?? Color.BLUE) }
+paintMaybe(c: Color = null): String! { toString(c ?? BLUE) }
 
 colors(cs: [Color!]!): Int! { cs.length }
 
@@ -37,6 +37,9 @@ let c: Color! = BLUE
 assert { c == Color.BLUE }
 let maybe: Color = GREEN
 assert { maybe == Color.GREEN }
+let fallback: Color! = maybe ?? RED
+assert { fallback == Color.GREEN }
+assert { paint(maybe ?? RED) == "GREEN" }
 let palette: [Color!]! = [RED, BLUE]
 assert { palette == [Color.RED, Color.BLUE] }
 let current: Color! = RED

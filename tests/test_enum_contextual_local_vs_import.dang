@@ -1,0 +1,30 @@
+# A local enum's value resolves where it is expected even when an import
+# binds the same name unqualified as another enum's value: Test's
+# Status.ACTIVE is bare ACTIVE, but where a Mode is expected ACTIVE is
+# Mode.ACTIVE.
+import Test
+
+enum Mode {
+  ACTIVE
+  IDLE
+}
+
+setMode(m: Mode!): String! { toString(m) }
+
+assert { setMode(ACTIVE) == "ACTIVE" }
+let m: Mode! = ACTIVE
+assert { m == Mode.ACTIVE }
+assert { m == ACTIVE }
+
+describe(m: Mode!): String! {
+  case (m) {
+    ACTIVE => "on"
+    IDLE => "off"
+  }
+}
+
+assert { describe(ACTIVE) == "on" }
+
+# Where nothing else is expected, ACTIVE is still the import's.
+assert { ACTIVE == Status.ACTIVE }
+assert { usersByStatus(ACTIVE).{{name}}[0].name == "John Doe" }

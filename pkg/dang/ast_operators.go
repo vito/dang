@@ -889,7 +889,8 @@ func (d *Default) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 		if err != nil {
 			return nil, err
 		}
-		rt, err := d.Right.Infer(ctx, env, fresh)
+		// The fallback may be a bare value of the left side's enum.
+		rt, err := d.Right.Infer(withExpectedEnums(ctx, d.Right, lt), env, fresh)
 		if err != nil {
 			return nil, err
 		}

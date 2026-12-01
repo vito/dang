@@ -32,7 +32,7 @@ enum Size { SMALL, LARGE }
 A value is written with its enum's name, as `Color.RED`. An enum
 value is a field on the enum (see [#modules]), not a top-level name, so a
 bare `RED` isn't in scope where nothing says which enum it belongs to.
-(Enums imported from a schema are the exception, below.)
+(Imported enums, from a schema or a Dang module, are the exception, below.)
 
 ```dang-failure
 RED

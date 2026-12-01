@@ -75,6 +75,8 @@ func collectExpectedEnums(value Node, want hm.Type, syms map[*Symbol]*Type) {
 		if len(v.Forms) > 0 {
 			collectExpectedEnums(v.Forms[len(v.Forms)-1], want, syms)
 		}
+	case *Default:
+		collectExpectedEnums(v.Right, want, syms)
 	case *Conditional:
 		collectExpectedEnums(v.Then, want, syms)
 		if v.Else != nil {
@@ -132,10 +134,14 @@ func contextualEnum(ctx context.Context, env hm.Env, s *Symbol) (*Type, error) {
 			// Ambiguous, or a builtin: reported as such.
 			return nil, nil
 		}
-		if looksLikeEnumValue(s.Name) || len(similarNames(s.Name, enumValueNames(enum))) > 0 {
+		if len(similarNames(s.Name, enumValueNames(enum))) > 0 {
 			return nil, notEnumValueError(s.Name, enum)
 		}
-		// Most likely a misspelled variable: an ordinary not-found error.
+		if looksLikeEnumValue(s.Name) && len(similarNames(s.Name, namesInScope(ctx, env))) == 0 {
+			return nil, notEnumValueError(s.Name, enum)
+		}
+		// Most likely a misspelled variable: an ordinary not-found error,
+		// suggesting the bindings spelled like it.
 		return nil, nil
 	}
 	return enum, nil
@@ -149,18 +155,35 @@ func looksLikeEnumValue(name string) bool {
 
 // boundUnambiguously reports whether name has a binding in env that wins
 // over an expected enum's value of that name: the innermost binding of it,
-// unless that is two imports' unqualified names (ambiguous), a builtin, or
-// an import's namespace (such as the builtin import JSON). So only code's
-// own bindings and unambiguous unqualified imports shadow an enum value.
+// unless that is two imports' unqualified names (ambiguous), an imported
+// enum's value (the expected enum's own value is the same one, and another
+// enum's never wins over it), a builtin, or an import's namespace (such as
+// the builtin import JSON). So only code's own bindings and unambiguous
+// unqualified imports of other values shadow an enum value.
 func boundUnambiguously(env hm.Env, name string) bool {
 	scope, origin, found := innermostBinding(env, name)
-	if !found || scope == Prelude {
+	if !found || isPreludeScope(scope) {
 		return false
 	}
-	if origin.Kind == BindingOriginImport && origin.Qualified {
+	if origin.Kind == BindingOriginImport && (origin.Qualified || isImportedEnumValue(origin)) {
 		return false
 	}
 	return len(origin.ConflictingImports()) == 0
+}
+
+// isImportedEnumValue reports whether origin is that of an imported enum's
+// value bound unqualified: every provider is an enum (see
+// enumValueProvider).
+func isImportedEnumValue(origin BindingOrigin) bool {
+	if !origin.IsUnqualifiedImport() || len(origin.ImportNames) == 0 {
+		return false
+	}
+	for _, provider := range origin.ImportNames {
+		if !strings.Contains(provider, ".") {
+			return false
+		}
+	}
+	return true
 }
 
 // shadowsImports reports whether the binding a bare name resolves to in env
@@ -169,7 +192,16 @@ func boundUnambiguously(env hm.Env, name string) bool {
 // its own fields shadow.)
 func shadowsImports(env hm.Env, name string) bool {
 	scope, origin, found := innermostBinding(env, name)
-	return found && scope != Prelude && origin.Kind == BindingOriginLocal
+	return found && !isPreludeScope(scope) && origin.Kind == BindingOriginLocal
+}
+
+// isPreludeScope reports whether scope holds builtins: Go-native ones
+// (Prelude) or the Dang-source prelude's declarations.
+func isPreludeScope(scope TypeScope) bool {
+	if scope == nil {
+		return false
+	}
+	return scope == TypeScope(Prelude) || (preludeModule != nil && scope == TypeScope(preludeModule))
 }
 
 // innermostBinding finds the scope whose own binding of name a lookup in
