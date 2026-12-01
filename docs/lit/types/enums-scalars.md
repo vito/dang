@@ -48,8 +48,10 @@ let warm: [Color!]! = [RED]
 warm.contains(Color.RED) and warm[0] == RED
 ```
 
-A binding named `RED` wins over the value; two enums with a `RED` are told
-apart by the type expected.
+A binding named `RED` wins over the value: a local, a parameter, a field, a
+declaration, or an import's non-enum value. A builtin or another enum's
+imported `RED` never does, so two enums with a `RED` are told apart by the
+type expected.
 
 `Color.values` lists every member, as a real `[Color!]!`:
 

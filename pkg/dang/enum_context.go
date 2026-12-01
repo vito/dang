@@ -19,11 +19,12 @@ import (
 // comparison, and a `case` value pattern against the operand.
 //
 // The site hands the expected type down (withExpectedEnums) to the bare
-// names in the value that the enum has a value for, following groups,
-// blocks' tails, `if`/`case` arms and list/map elements. Symbol.Infer then
-// resolves one to the enum only when the name is not otherwise bound in its
-// own scope, or is ambiguous there (two imports' unqualified names): an
-// ordinary binding always wins. The resolution is recorded on the Symbol
+// names in the value, following groups, blocks' tails, `??` fallbacks,
+// `if`/`case` arms and list/map elements. Symbol.Infer then resolves one to
+// the enum unless a binding of the name wins (boundUnambiguously): code's
+// own bindings and an unambiguous import of a non-enum value do; builtins,
+// another enum's imported value and ambiguous names don't. The resolution
+// is recorded on the Symbol
 // (enumValue), and evaluation produces exactly that value, never looking the
 // name up, so the two can't disagree.
 
