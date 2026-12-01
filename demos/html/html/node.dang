@@ -1,0 +1,173 @@
+"""
+A node of an HTML document: an element, a run of text, or trusted markup.
+"""
+interface Node {
+  """
+  The node serialized as HTML.
+  """
+  render: String!
+}
+
+"""
+An HTML element. Build one with its tag's function (`div`, `a`, `input`, ...)
+rather than by hand: those know which attributes the tag takes and how to write
+them.
+"""
+type Element implements Node {
+  tag: String!
+  attrs: [Attr!]! = []
+  children: [Node!]! = []
+
+  """
+  Void elements (`br`, `img`, `input`, ...) have no end tag and no children.
+  """
+  void: Boolean! = false
+
+  """
+  The element with one more attribute, after the ones it has. A null value
+  writes a boolean attribute, by name alone.
+  """
+  withAttr(name: String!, value: String = null): Element! {
+    attrs += [Attr(name, value)]
+    self
+  }
+
+  """
+  The element with more children, after the ones it has.
+  """
+  append(nodes: [Node!]!): Element! {
+    children += nodes
+    self
+  }
+
+  render: String! {
+    let open = "<${tag}${attrs.map { a => " " + a.render }.join("")}>"
+    if (void) {
+      open
+    } else {
+      "${open}${children.map { c => c.render }.join("")}</${tag}>"
+    }
+  }
+}
+
+"""
+An attribute of an element.
+"""
+type Attr {
+  name: String!
+
+  """
+  The attribute's value; null for a boolean attribute, written by name alone.
+  """
+  value: String = null
+
+  render: String! {
+    if (value == null) {
+      name
+    } else {
+      `${name}="${escapeAttr(value)}"`
+    }
+  }
+}
+
+"""
+Text, escaped when rendered.
+"""
+type Text implements Node {
+  value: String!
+
+  render: String! { escapeText(value) }
+}
+
+"""
+Markup rendered as is, never escaped: only for HTML you trust.
+"""
+type Raw implements Node {
+  markup: String!
+
+  render: String! { markup }
+}
+
+"""
+A text node: `p { [text("Hello, "), strong("world")] }`.
+"""
+text(value: String!): Text! { Text(value) }
+
+"""
+Trusted markup, rendered without escaping.
+"""
+raw(markup: String!): Raw! { Raw(markup) }
+
+"""
+Serializes a whole document: the doctype, then its root element.
+"""
+document(root: Node!): String! { "<!DOCTYPE html>\n" + root.render }
+
+let escapeText(s: String!): String! {
+  s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+}
+
+let escapeAttr(s: String!): String! { escapeText(s).replace("\"", "&quot;") }
+
+# Helpers for the generated tag functions (elements.dang). Each turns one
+# parameter into the attribute it writes, or null when it writes none.
+
+let strAttr(name: String!, value: String): Attr {
+  if (value == null) { null } else { Attr(name, value) }
+}
+
+let flagAttr(name: String!, on: Boolean!): Attr {
+  if (on) { Attr(name) } else { null }
+}
+
+let boolAttr(name: String!, value: Boolean): Attr {
+  if (value == null) { null } else { Attr(name, toString(value)) }
+}
+
+let intAttr(name: String!, value: Int): Attr {
+  if (value == null) { null } else { Attr(name, toString(value)) }
+}
+
+let floatAttr(name: String!, value: Float): Attr {
+  if (value == null) { null } else { Attr(name, toString(value)) }
+}
+
+# Enum values are spelled in CAPS, with `_` for `-`: InputType.DATETIME_LOCAL
+# writes type="datetime-local".
+let enumAttr(name: String!, value: a): Attr {
+  if (value == null) {
+    null
+  } else {
+    Attr(name, toString(value).toLower.replace("_", "-"))
+  }
+}
+
+let mapAttrs(prefix: String!, values: Map[String!]): [Attr!]! {
+  if (values == null) {
+    []
+  } else {
+    values.keys.map { k => Attr(prefix + k, values[k]) }
+  }
+}
+
+let attrList(
+  attrs: [Attr]!,
+  data: Map[String!],
+  aria: Map[String!],
+  extra: Map[String!],
+): [Attr!]! {
+  attrs.flatMap { a => if (a != null) { [a] } else { [] } }
+    + mapAttrs("data-", data)
+    + mapAttrs("aria-", aria)
+    + mapAttrs("", extra)
+}
+
+let textContent(text: String, children: [Node!]!): [Node!]! {
+  if (text == null) { children } else { [Text(text) :: Node!] + children }
+}
+
+# Script and style contents are raw text: HTML entities aren't decoded in them,
+# so their text is written as is.
+let rawContent(text: String, children: [Node!]!): [Node!]! {
+  if (text == null) { children } else { [Raw(text) :: Node!] + children }
+}
