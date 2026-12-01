@@ -1,0 +1,170 @@
+import Html
+
+# Two ways to turn "the view changed" into a small wire message.
+#
+# 1. Lustre-style: diff two rendered Node trees into patch ops addressed by
+#    child-index paths. Unchanged subtrees cost one `==`, which is a pointer
+#    compare when the subtree is the very same value (see memoization in
+#    session.dang), and a structural compare otherwise.
+#
+# 2. HEEx-style: split a rendered tree into statics (tags, attribute names:
+#    the skeleton) and dynamics (text, attribute values). Two renders with the
+#    same skeleton (fingerprint) only need the dynamics that changed.
+
+enum Op {
+  REPLACE
+  TEXT
+  ATTRS
+  APPEND
+  TRIM
+}
+
+type Patch {
+  op: Op!
+  path: [Int!]!
+
+  """
+  REPLACE and APPEND: markup. TEXT: the new text. ATTRS: the new attributes.
+  """
+  payload: String! = ""
+
+  """
+  TRIM: how many children to drop from the end.
+  """
+  count: Int! = 0
+
+  describe: String! {
+    let at = "/" + path.map { i => toString(i) }.join("/")
+    case (op) {
+      TRIM => "${op} ${at} ${count}"
+      else => "${op} ${at} ${payload}"
+    }
+  }
+}
+
+diff(old: Node!, new: Node!): [Patch!]! { diffAt(old, new, []) }
+
+let diffAt(old: Node!, new: Node!, path: [Int!]!): [Patch!]! {
+  if (old == new) {
+    return []
+  }
+  case (old) {
+    o: Element! => case (new) {
+      n: Element! => if (o.tag != n.tag) {
+        [replace(path, n)]
+      } else {
+        diffElement(o, n, path)
+      }
+      else => [replace(path, new)]
+    }
+    o: Text! => case (new) {
+      n: Text! => [Patch(TEXT, path, payload: n.value)]
+      else => [replace(path, new)]
+    }
+    else => [replace(path, new)]
+  }
+}
+
+let replace(path: [Int!]!, n: Node!): Patch! { Patch(REPLACE, path, payload: n.render) }
+
+let diffElement(o: Element!, n: Element!, path: [Int!]!): [Patch!]! {
+  let attrPatch = if (o.attrs == n.attrs) {
+    []
+  } else {
+    [Patch(ATTRS, path, payload: n.attrs.map { a => a.render }.join(" "))]
+  }
+  let common = if (o.children.length < n.children.length) {
+    o.children.length
+  } else {
+    n.children.length
+  }
+  let childPatches = n.children.takeFirst(common).flatMap { c, i =>
+    diffAt(o.children[i]!, c, path + [i])
+  }
+  let tail = if (n.children.length > common) {
+    [Patch(APPEND, path, payload: n.children.dropFirst(common).map { c => c.render }.join(""))]
+  } else if (o.children.length > common) {
+    [Patch(TRIM, path, count: o.children.length - common)]
+  } else {
+    []
+  }
+  attrPatch + childPatches + tail
+}
+
+# HEEx-style split. `statics` interleave with `dynamics`:
+# statics[0] dynamics[0] statics[1] ... dynamics[n-1] statics[n].
+type Rendered {
+  statics: [String!]!
+  dynamics: [String!]!
+
+  """
+  The skeleton's identity: equal fingerprints mean the statics can stay
+  cached on the client. (A real one would be a hash.)
+  """
+  fingerprint: String! { statics.join("\x00") }
+
+  html: String! {
+    statics.flatMap { s, i =>
+      if (i < dynamics.length) { [s, dynamics[i]!] } else { [s] }
+    }.join("")
+  }
+}
+
+split(node: Node!): Rendered! {
+  let parts = splitParts(node)
+  # Merge adjacent statics so statics and dynamics alternate.
+  let statics: [String!]! = [""]
+  let dynamics: [String!]! = []
+  parts.each { p =>
+    if (p.dynamic) {
+      dynamics += [p.text]
+      statics += [""]
+    } else {
+      let last = statics.length - 1
+      statics = statics.takeFirst(last) + [statics[last]! + p.text]
+    }
+  }
+  Rendered(statics, dynamics)
+}
+
+type Part {
+  text: String!
+  dynamic: Boolean! = false
+}
+
+let splitParts(node: Node!): [Part!]! {
+  case (node) {
+    e: Element! => {
+      # A valued attribute is one dynamic, name and all: the Html module's
+      # escapers are private (`let`), so only Attr.render can escape a value.
+      let open = [Part("<${e.tag}")] + e.attrs.map { a =>
+        if (a.value == null) {
+          Part(" ${a.name}")
+        } else {
+          Part(" " + a.render, dynamic: true)
+        }
+      } + [Part(">")]
+      if (e.void) {
+        open
+      } else {
+        open + e.children.flatMap { c => splitParts(c) } + [Part("</${e.tag}>")]
+      }
+    }
+    t: Text! => [Part(t.render, dynamic: true)]
+    else => [Part(node.render)]
+  }
+}
+
+"""
+What to send for a re-render: only the changed dynamics, by index, when the
+skeleton is the same; else the whole Rendered.
+"""
+diffRendered(old: Rendered!, new: Rendered!): [String!]! {
+  if (old.fingerprint != new.fingerprint) {
+    ["FULL statics=${new.statics.length} dynamics=${new.dynamics.length}"]
+  } else {
+    new.dynamics.flatMap { d, i =>
+      if (old.dynamics[i] == d) { [] } else { ["${i}=${d}"] }
+    }
+  }
+}

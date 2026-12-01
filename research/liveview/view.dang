@@ -1,0 +1,114 @@
+import Html
+
+# A LiveView-shaped component: mount -> Model, handleEvent(Model, Event) ->
+# Model, render(Model) -> Node. The model is plain immutable data; the server
+# holds one per connection and never mutates it, it only replaces it.
+
+type Todo {
+  id: Int!
+  title: String!
+  done: Boolean! = false
+}
+
+type Model {
+  count: Int! = 0
+  draft: String! = ""
+  nextId: Int! = 1
+  todos: [Todo!]! = []
+}
+
+# What the client can send. A closed union, so handleEvent's case is checked
+# for exhaustiveness: forget an arm and its result turns nullable, which
+# doesn't fit Model!.
+type Inc {
+  by: Int! = 1
+}
+
+type Typed {
+  text: String!
+}
+
+type Add {
+  title: String!
+}
+
+type Toggle {
+  id: Int!
+}
+
+union Event = Inc | Typed | Add | Toggle
+
+mount: Model! {
+  Model(todos: [Todo(1, "diff two trees"), Todo(2, "fold a session")], nextId: 3)
+}
+
+handleEvent(model: Model!, event: Event!): Model! {
+  case (event) {
+    e: Inc! => {
+      model.count += e.by
+      model
+    }
+    e: Typed! => {
+      model.draft = e.text
+      model
+    }
+    e: Add! => {
+      model.todos += [Todo(model.nextId, e.title)]
+      model.nextId += 1
+      model.draft = ""
+      model
+    }
+    e: Toggle! => {
+      model.todos = model.todos.map { t =>
+        if (t.id == e.id) {
+          t.done = !t.done
+          t
+        } else {
+          t
+        }
+      }
+      model
+    }
+  }
+}
+
+# Decoding the wire: the browser sends an event name and a string payload, as
+# Phoenix's pushEvent does. This is the stringly-typed seam; see notes.
+decodeEvent(name: String!, value: String!): Event {
+  case (name) {
+    "inc" => Inc(by: value.toInt rescue 1)
+    "typed" => Typed(value)
+    "add" => Add(value)
+    "toggle" => Toggle(value.toInt)
+    else => null
+  }
+}
+
+# Event bindings are plain attributes: the Html module has no typed event
+# parameter, so they go through `attrs`.
+let on(event: String!, value: String! = ""): Map[String!]! {
+  ["dl-" + event: value]
+}
+
+todoItem(t: Todo!): Element! {
+  li(
+    class: if (t.done) { "done" } else { "open" },
+    attrs: on("toggle", toString(t.id)),
+  ) { [text(t.title)] }
+}
+
+# `items` lets a host pass memoized list items (see session.dang); alone,
+# render(model) renders them all.
+render(
+  model: Model!,
+  items: [Element!]! = model.todos.map { t => todoItem(t) },
+): Element! {
+  div(id: "app") {[
+    h1("Counter & todos"),
+    p { [text("Count: "), strong(toString(model.count))] },
+    button("+1", attrs: on("inc", "1")),
+    input(name: "draft", value: model.draft, attrs: on("typed")),
+    button("Add", attrs: on("add", model.draft)),
+    ul(id: "todos") { items },
+  ]}
+}

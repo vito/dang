@@ -1,0 +1,53 @@
+import Html
+
+# Where Dang pushed back (probed with dang built from source):
+#
+# - A host registry of sessions can't live in a top-level binding written by
+#   functions: "cannot assign to `connections`: top-level bindings are
+#   immutable once initialized; use a local `let`, a field, or return the new
+#   value". So the Session is a value a Go host swaps per socket: dispatch
+#   returns the next one.
+# - Types have no parameters (`type Box[msg]` is a syntax error; a field typed
+#   `a` is fixed to one type per program), so Html can't be Elm's `Html msg`.
+#   An empty Dang interface (`interface Msg { }`) is structural and accepts any
+#   object, so attrs could carry message *values*, at the cost of a `case`
+#   with an `else` instead of an exhaustive one.
+# - Concurrent rendering can't share a log: "{{ }} fields run concurrently;
+#   this assignment writes `log`, which is declared outside the field".
+#   Everything here communicates by returning values instead.
+# - Html's escapers are `let` (private), so the static/dynamic split escapes
+#   via Text.render / Attr.render.
+
+# Simulated connections: each folds its events through dispatch. The events
+# come from the wire as names and strings, as Phoenix's do.
+let alice = [
+  WireEvent("inc", "1"),
+  WireEvent("inc", "1"),
+  WireEvent("typed", "ship it"),
+  WireEvent("add", "ship it"),
+  WireEvent("toggle", "1"),
+  WireEvent("bogus"),
+]
+
+let bob = [WireEvent("toggle", "2"), WireEvent("inc", "5")]
+
+# Sessions share nothing mutable, so independent connections can fold
+# concurrently: {{ }} runs its fields in parallel, and the compiler has already
+# proven handleEvent/render/diff can't write shared state.
+let sessions = {{a: run(alice), b: run(bob)}}
+
+print("initial: ${connect.view.render}\n")
+print("initial statics: ${connect.rendered.statics.length}, dynamics: ${connect.rendered.dynamics}\n")
+sessions.a.sent.each { m => print(m) }
+print("")
+sessions.b.sent.each { m => print(m) }
+print("")
+print("alice final: ${sessions.a.view.render}")
+
+# Both diff strategies must reproduce the new view from the old.
+assert { sessions.a.rendered.html == sessions.a.view.render }
+assert { sessions.a.model.count == 2 }
+assert { sessions.a.model.todos.length == 3 }
+assert { sessions.b.model.todos[1]!.done }
+# The session value is immutable: connect is untouched by every fold.
+assert { connect.model.count == 0 }

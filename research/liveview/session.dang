@@ -1,0 +1,73 @@
+import Html
+
+# One connection's server-side state, as an immutable value: the model, the
+# last view sent, and what was sent. A real host (a Go process holding one
+# Session per socket) would swap in the Session that dispatch returns.
+
+type WireEvent {
+  name: String!
+  value: String! = ""
+}
+
+"""
+Rendered list items, keyed by the Todo value they were rendered from.
+Copy-on-write keeps an untouched Todo the same value across updates, so
+indexOf finds it by a pointer compare, and the reused Element makes diff's
+`old == new` a pointer compare too: the subtree is skipped without walking it.
+"""
+type ItemCache {
+  todos: [Todo!]! = []
+  nodes: [Element!]! = []
+
+  items(next: [Todo!]!): [Element!]! {
+    next.map { t =>
+      let i = todos.indexOf(t)
+      if (i != null) { nodes[i]! } else { todoItem(t) }
+    }
+  }
+}
+
+type Session {
+  model: Model!
+  view: Element!
+  rendered: Rendered!
+  cache: ItemCache! = ItemCache
+
+  """
+  Wire messages, newest last: VDOM patches and HEEx-style dynamics side by side.
+  """
+  sent: [String!]! = []
+
+  dispatch(ev: WireEvent!): Session! {
+    let event = decodeEvent(ev.name, ev.value)
+    if (event == null) {
+      sent += ["${ev.name}: ignored"]
+      return self
+    }
+    let next = handleEvent(model, event)
+    let items = cache.items(next.todos)
+    let v = render(next, items)
+    let r = split(v)
+    let patches = diff(view, v).map { p => p.describe }
+    let dyn = diffRendered(rendered, r)
+    sent += [
+      "${ev.name}(${ev.value}):\n  vdom: ${patches.join("\n        ")}\n  heex: ${dyn.join(", ")}",
+    ]
+    model = next
+    view = v
+    rendered = r
+    cache = ItemCache(next.todos, items)
+    self
+  }
+}
+
+connect: Session! {
+  let m = mount
+  let items = ItemCache.items(m.todos)
+  let v = render(m, items)
+  Session(m, v, split(v), cache: ItemCache(m.todos, items))
+}
+
+run(events: [WireEvent!]!): Session! {
+  events.reduce(connect) { s, e => s.dispatch(e) }
+}
