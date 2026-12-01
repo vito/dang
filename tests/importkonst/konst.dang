@@ -1,0 +1,19 @@
+# A native Dang module whose public value shares a name with one of its enum
+# values (NONE), and whose enum has values named like builtins (URL), for
+# test_import_dang_enum_names.
+
+NONE: String! = "the value"
+
+enum Mode {
+  NONE
+  ALL
+}
+
+enum Fmt {
+  URL
+  TEXT
+}
+
+setMode(m: Mode!): String! { toString(m) }
+
+format(f: Fmt!): String! { toString(f) }

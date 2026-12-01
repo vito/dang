@@ -1,0 +1,10 @@
+# A local type shadows the imported enum InputType, but EMAIL is a value of
+# it as well as of InputMode, so a bare EMAIL where no enum is expected is
+# still ambiguous rather than InputMode's.
+import Enums
+
+type InputType {
+  name: String! = "local"
+}
+
+let e = EMAIL

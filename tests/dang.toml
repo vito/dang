@@ -28,3 +28,8 @@ path = "./importenums"
 # A native Dang module with an object type named like one of Enums' enums.
 [imports.Clash]
 path = "./importclash"
+
+# A native Dang module whose enum values share names with its own value and
+# with builtins.
+[imports.Konst]
+path = "./importkonst"

@@ -1,0 +1,16 @@
+# An imported enum's values never shadow the import's own value of the same
+# name, nor a builtin: Konst has `NONE: String!` beside `enum Mode { NONE ALL }`,
+# and `enum Fmt { URL TEXT }`.
+import Konst
+
+# Konst's own NONE wins; Mode.NONE is reached through its enum.
+assert { NONE == "the value" }
+assert { setMode(Mode.NONE) == "NONE" }
+assert { setMode(ALL) == "ALL" }
+
+# URL stays the builtin, and is Fmt.URL where a Fmt is expected.
+assert { URL("https://example.com").host == "example.com" }
+assert { format(URL) == "URL" }
+assert { format(TEXT) == "TEXT" }
+let f: Fmt! = URL
+assert { f == Fmt.URL }

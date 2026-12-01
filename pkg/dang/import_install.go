@@ -89,21 +89,30 @@ func installUnqualifiedImportValuesForInference(parentTypeScope TypeScope, schem
 
 func installUnqualifiedImportTypesFromModule(parentTypeScope TypeScope, mod *Type, importName string, shadowed func(string) bool) {
 	origin := ImportedBindingOrigin(importName, false)
+	// Enums whose name isn't bound unqualified: their values aren't
+	// either, but still make a sibling's same-named value ambiguous.
+	var unbound []string
 	for _, name := range slices.Sorted(maps.Keys(mod.objects)) {
 		object := mod.objects[name]
-		if name == importName || isShadowed(shadowed, name) {
-			continue
-		}
-		// An unqualified import never shadows a builtin type; it is still
-		// reachable qualified.
-		if _, builtin := PreludeType(name); builtin {
+		if name == importName {
 			continue
 		}
 
 		enumMod, isEnum := object.(*Type)
 		isEnum = isEnum && enumMod.Kind == EnumKind
 
+		// An unqualified import never shadows a declaration beside it nor
+		// a builtin type; it is still reachable qualified.
+		if _, builtin := PreludeType(name); builtin || isShadowed(shadowed, name) {
+			if isEnum {
+				unbound = append(unbound, name)
+			}
+			continue
+		}
+
 		if existing, exists := parentTypeScope.NamedType(name); exists {
+			existingEnum, ok := existing.(*Type)
+			bothEnums := isEnum && ok && existingEnum.Kind == EnumKind
 			if localTypeBindingIsUnqualifiedImport(parentTypeScope, name) {
 				addTypeImportProvider(parentTypeScope, name, importName)
 				// Another import's same-named enum: its values still
@@ -111,9 +120,13 @@ func installUnqualifiedImportTypesFromModule(parentTypeScope TypeScope, mod *Typ
 				// only this import's has is bound (as at eval, where the
 				// existing binding must be an enum's too, see
 				// installUnqualifiedImportValues).
-				if existingEnum, ok := existing.(*Type); isEnum && ok && existingEnum.Kind == EnumKind {
-					installUnqualifiedImportEnumValuesForInference(parentTypeScope, enumMod, importName, name, shadowed)
+				if bothEnums {
+					installUnqualifiedImportEnumValuesForInference(parentTypeScope, enumMod, importName, name, shadowed, true)
+					continue
 				}
+			}
+			if isEnum {
+				unbound = append(unbound, name)
 			}
 			continue
 		}
@@ -122,8 +135,11 @@ func installUnqualifiedImportTypesFromModule(parentTypeScope TypeScope, mod *Typ
 		parentTypeScope.SetTypeOrigin(name, origin)
 
 		if isEnum {
-			installUnqualifiedImportEnumValuesForInference(parentTypeScope, enumMod, importName, name, shadowed)
+			installUnqualifiedImportEnumValuesForInference(parentTypeScope, enumMod, importName, name, shadowed, true)
 		}
+	}
+	for _, name := range unbound {
+		installUnqualifiedImportEnumValuesForInference(parentTypeScope, mod.objects[name].(*Type), importName, name, shadowed, false)
 	}
 }
 
@@ -154,17 +170,27 @@ func isUnqualifiedEnumValue(name string) bool {
 	return name != "values"
 }
 
-func installUnqualifiedImportEnumValuesForInference(parentTypeScope TypeScope, enumMod *Type, importName, enumName string, shadowed func(string) bool) {
+// installUnqualifiedImportEnumValuesForInference binds enum enumName's values
+// unqualified, or, unless bind, only makes another enum's same-named value
+// ambiguous (see installUnqualifiedImportTypesFromModule).
+func installUnqualifiedImportEnumValuesForInference(parentTypeScope TypeScope, enumMod *Type, importName, enumName string, shadowed func(string) bool, bind bool) {
 	provider := enumValueProvider(importName, enumName)
 	origin := ImportedBindingOrigin(provider, false)
 	for enumValName, enumValScheme := range enumMod.Bindings(PublicVisibility) {
-		if !isUnqualifiedEnumValue(enumValName) || isShadowed(shadowed, enumValName) || resolvesToImportNamespace(parentTypeScope, enumValName) {
+		// Like any unqualified import, an enum value never shadows a
+		// builtin, a declaration beside it, or an import's namespace.
+		if !isUnqualifiedEnumValue(enumValName) || isBuiltinValueName(enumValName) || isShadowed(shadowed, enumValName) || resolvesToImportNamespace(parentTypeScope, enumValName) {
 			continue
 		}
 		if _, exists := parentTypeScope.LocalSchemeOf(enumValName); exists {
-			if localValueBindingIsUnqualifiedImport(parentTypeScope, enumValName) {
+			// The import's own value of that name wins over its enum's
+			// (as at eval, which binds values before enum values).
+			if localValueBindingIsUnqualifiedImport(parentTypeScope, enumValName) && !providedBy(parentTypeScope, enumValName, importName) {
 				addValueImportProvider(parentTypeScope, enumValName, provider)
 			}
+			continue
+		}
+		if !bind {
 			continue
 		}
 
@@ -205,6 +231,9 @@ func installQualifiedImportValueScope(parentScope ValueScope, importName string,
 }
 
 func installUnqualifiedImportValues(parentScope ValueScope, importValueScope ValueScope, importName string, shadowed func(string) bool) {
+	// Enum values are bound after every other value, so the import's own
+	// value of a name wins over its enum's, as at inference.
+	var enums []*Object
 	for _, binding := range importValueScope.Bindings(PublicVisibility) {
 		name := binding.Key
 		value := binding.Value
@@ -228,7 +257,7 @@ func installUnqualifiedImportValues(parentScope ValueScope, importValueScope Val
 			// count, as at inference (see
 			// installUnqualifiedImportTypesFromModule).
 			if isEnum && isEnumNamespace(existing) {
-				installUnqualifiedImportEnumValues(parentScope, enumModuleVal, shadowed)
+				enums = append(enums, enumModuleVal)
 			}
 			continue
 		}
@@ -236,8 +265,11 @@ func installUnqualifiedImportValues(parentScope ValueScope, importValueScope Val
 		parentScope.Bind(name, value, importedBindingVisibility)
 
 		if isEnum {
-			installUnqualifiedImportEnumValues(parentScope, enumModuleVal, shadowed)
+			enums = append(enums, enumModuleVal)
 		}
+	}
+	for _, enumModuleVal := range enums {
+		installUnqualifiedImportEnumValues(parentScope, enumModuleVal, shadowed)
 	}
 }
 
@@ -257,7 +289,7 @@ func installUnqualifiedImportEnumValues(parentScope ValueScope, enumModuleVal *O
 		enumValName := enumBinding.Key
 		enumVal := enumBinding.Value
 
-		if !isUnqualifiedEnumValue(enumValName) {
+		if !isUnqualifiedEnumValue(enumValName) || isBuiltinValueName(enumValName) {
 			continue
 		}
 		if _, exists := parentScope.LookupLocal(enumValName); exists || isShadowed(shadowed, enumValName) || bindsImportNamespace(parentScope, enumValName) {
@@ -378,6 +410,13 @@ func localTypeBindingIsUnqualifiedImport(env TypeScope, name string) bool {
 func localValueBindingIsUnqualifiedImport(env TypeScope, name string) bool {
 	origin, found := env.LocalValueOrigin(name)
 	return found && origin.IsUnqualifiedImport()
+}
+
+// providedBy reports whether env's own binding of name is one of provider's
+// unqualified names.
+func providedBy(env TypeScope, name, provider string) bool {
+	origin, found := env.LocalValueOrigin(name)
+	return found && origin.IsUnqualifiedImport() && slices.Contains(origin.ImportNames, provider)
 }
 
 func localDirectiveBindingIsUnqualifiedImport(env TypeScope, name string) bool {
