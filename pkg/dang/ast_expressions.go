@@ -561,10 +561,11 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 		for i, f := range recordType.Fields {
 			params[i] = f.Key
 		}
-		return value, nil, nil, NewInferError(&unknownArgError{
-			Callee: calleeDisplayName(c.Fun),
-			Name:   key,
-			Params: params,
+		return value, nil, nil, c.unknownArgInferError(&unknownArgError{
+			Callee:    calleeDisplayName(c.Fun),
+			Name:      key,
+			Params:    params,
+			BlockOnly: callee.Block() != nil,
 		}, value)
 	}
 
@@ -1351,7 +1352,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 					return tv, fmt.Errorf("field %q not found in %s; %s", d.Field.Name, rec, hint)
 				}
 			}
-			return tv, fieldNotFoundError(d.Field.Name, rec, receiverStaticNames(env, d.Receiver)...)
+			return tv, fieldNotFoundError(ctx, d.Field.Name, rec, receiverStaticNames(env, d.Receiver)...)
 		}
 		if err := checkMemberAccessible(ctx, rec, d.Field.Name); err != nil {
 			return nil, err
@@ -2294,7 +2295,7 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 			var notFound *nameNotFoundError
 			if errors.As(err, &notFound) && notFound.Name == field.Name {
 				// A field of the receiver, not a name in scope.
-				return nil, NewInferError(fieldNotFoundError(field.Name, rec), field)
+				return nil, NewInferError(fieldNotFoundError(ctx, field.Name, rec), field)
 			}
 			return nil, err
 		}

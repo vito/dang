@@ -1,6 +1,7 @@
 package dang
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -244,8 +245,10 @@ func scopeTypeNames(scope TypeScope) []string {
 // suggesting one in place of a member that isn't found: its own bindings in
 // declaration order (an object's fields and methods, a namespace's
 // members), then the builtin methods of a builtin type. Members it reaches
-// through its lexical parent are not its own and are left out.
-func memberNames(rec TypeScope) []string {
+// through its lexical parent are not its own and are left out, and so are
+// its private members unless code at ctx may select them (see
+// checkMemberAccessible).
+func memberNames(ctx context.Context, rec TypeScope) []string {
 	var names []string
 	seen := map[string]bool{}
 	add := func(name string) {
@@ -260,8 +263,10 @@ func memberNames(rec TypeScope) []string {
 		// lexical scope it overlays.
 		own = overlay.primary
 	}
-	for name := range own.Bindings(PublicVisibility) {
-		add(name)
+	for name := range own.Bindings(PrivateVisibility) {
+		if checkMemberAccessible(ctx, rec, name) == nil {
+			add(name)
+		}
 	}
 	if mod, ok := rec.(*Type); ok {
 		for _, name := range builtinMethodNames(mod) {
@@ -283,18 +288,19 @@ func builtinMethodNames(mod *Type) []string {
 // fieldNotFoundError reports a selection of a member that rec doesn't have,
 // suggesting its members spelled like it, and any of more (a type name's
 // statics, say).
-func fieldNotFoundError(name string, rec TypeScope, more ...string) error {
+func fieldNotFoundError(ctx context.Context, name string, rec TypeScope, more ...string) error {
+	members := memberNames(ctx, rec)
 	what := rec.String()
 	if declared := importedModuleDeclarations(rec); declared != nil {
 		what = declared.importedAs
 	} else if mod, ok := rec.(*Type); ok && mod.Named == "" && mod.importedAs == "" {
 		// An anonymous record prints as its fields, which reads well only
 		// for a few.
-		if n := len(memberNames(rec)); n > maxListed {
-			what = fmt.Sprintf("a record of %d fields", n)
+		if len(members) > maxListed {
+			what = fmt.Sprintf("a record of %d fields", len(members))
 		}
 	}
-	return withSuggestions(fmt.Sprintf("field %q not found in %s", name, what), name, append(memberNames(rec), more...))
+	return withSuggestions(fmt.Sprintf("field %q not found in %s", name, what), name, append(members, more...))
 }
 
 // receiverTypeName returns the type a selection's receiver names, when it
@@ -337,6 +343,9 @@ func receiverStaticNames(env hm.Env, receiver Node) []string {
 // such a function, when the member selected is not one of its statics.
 func cannotSelectError(env hm.Env, receiver Node, name string, t hm.Type) error {
 	if owner, ok := receiverTypeName(env, receiver); ok {
+		if _, isMember := owner.LocalSchemeOf(name); isMember {
+			return fmt.Errorf("field %q belongs to values of %s, not to %s itself", name, owner, owner)
+		}
 		return withSuggestions(fmt.Sprintf("%s has no static %q", owner, name), name, receiverStaticNames(env, receiver))
 	}
 	return fmt.Errorf("cannot select %q from a value of type %s", name, t)
@@ -366,6 +375,9 @@ type unknownArgError struct {
 	Name string
 	// Params are the arguments the callee takes, in declaration order.
 	Params []string
+	// BlockOnly is set when the callee takes a block argument besides
+	// Params.
+	BlockOnly bool
 }
 
 func (e *unknownArgError) Error() string {
@@ -374,6 +386,9 @@ func (e *unknownArgError) Error() string {
 		callee = "the function"
 	}
 	if len(e.Params) == 0 {
+		if e.BlockOnly {
+			return fmt.Sprintf("%s takes only a block argument, but was given %q", callee, e.Name)
+		}
 		return fmt.Sprintf("%s takes no arguments, but was given %q", callee, e.Name)
 	}
 	msg := fmt.Sprintf("%s has no argument %q", callee, e.Name)
@@ -388,6 +403,18 @@ func (e *unknownArgError) Error() string {
 	default:
 		return fmt.Sprintf("%s; none of its %d arguments is close", msg, len(e.Params))
 	}
+}
+
+// unknownArgInferError locates an unknown argument's error at its value,
+// the nearest thing to the misspelled name the syntax has a location for,
+// while keeping the call as the node it is about, so diagnostics that
+// describe the node (analysis's context) describe the callee.
+func (c *FunCall) unknownArgInferError(err *unknownArgError, value Node) *InferError {
+	ie := NewInferError(err, c)
+	if loc := value.GetSourceLocation(); loc != nil {
+		ie.Location = loc
+	}
+	return ie
 }
 
 // calleeDisplayName names the function a call calls, for messages: `link()`

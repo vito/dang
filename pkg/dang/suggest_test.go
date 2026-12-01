@@ -85,6 +85,10 @@ func TestUnknownArgError(t *testing.T) {
 			`now() takes no arguments, but was given "tz"`,
 		},
 		{
+			unknownArgError{Callee: "xs.filter()", Name: "predicate", BlockOnly: true},
+			`xs.filter() takes only a block argument, but was given "predicate"`,
+		},
+		{
 			unknownArgError{Name: "x", Params: wide},
 			`the function has no argument "x"; none of its 20 arguments is close`,
 		},
