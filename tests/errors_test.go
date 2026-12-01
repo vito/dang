@@ -103,6 +103,10 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 	require.NoError(t, err)
 	calcDir, err := filepath.Abs("importcalc")
 	require.NoError(t, err)
+	// Enums backs ambiguous unqualified enum values (two of its enums share
+	// value names).
+	enumsDir, err := filepath.Abs("importenums")
+	require.NoError(t, err)
 
 	ctx = dang.ContextWithImportConfigs(ctx,
 		dang.ImportConfig{
@@ -124,6 +128,10 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 		dang.ImportConfig{
 			Name:          "Calc",
 			DangModuleDir: calcDir,
+		},
+		dang.ImportConfig{
+			Name:          "Enums",
+			DangModuleDir: enumsDir,
 		},
 	)
 

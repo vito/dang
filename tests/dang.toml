@@ -20,3 +20,7 @@ path = "./importutil"
 
 [imports.Calc]
 path = "./importcalc"
+
+# A native Dang module whose enums share value names.
+[imports.Enums]
+path = "./importenums"

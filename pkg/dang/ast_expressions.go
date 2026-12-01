@@ -895,7 +895,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		// Check for import conflicts before resolving
 		if typeScope, ok := env.(TypeScope); ok {
 			if conflicts := typeScope.CheckValueConflict(s.Name); len(conflicts) > 0 {
-				return nil, fmt.Errorf("ambiguous reference to %q: provided by imports %v", s.Name, conflicts)
+				return nil, ambiguousValueError(s.Name, conflicts)
 			}
 			if conflicts := typeScope.CheckTypeConflict(s.Name); len(conflicts) > 0 {
 				return nil, fmt.Errorf("ambiguous reference to %q: provided by imports %v", s.Name, conflicts)
@@ -961,7 +961,7 @@ func (s *Symbol) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		// Check for import conflicts before resolving
 		if modVal, ok := scope.(*Object); ok {
 			if conflicts := modVal.Mod.CheckValueConflict(s.Name); len(conflicts) > 0 {
-				return nil, fmt.Errorf("ambiguous reference to %q: provided by imports %v", s.Name, conflicts)
+				return nil, ambiguousValueError(s.Name, conflicts)
 			}
 		}
 

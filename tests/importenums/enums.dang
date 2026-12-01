@@ -1,0 +1,20 @@
+# A native Dang module whose enums share value names: TEXT and EMAIL are
+# values of both InputType and InputMode, so an importer can't use them bare
+# (see errors/import_dang_enum_value_ambiguous), while values only one enum
+# has are bound unqualified, as a GraphQL import's are.
+
+enum InputType {
+  TEXT
+  EMAIL
+  DATETIME_LOCAL
+}
+
+enum InputMode {
+  NONE
+  TEXT
+  EMAIL
+}
+
+input(type: InputType = null): String! { toString(type) }
+
+mode(mode: InputMode = null): String! { toString(mode) }

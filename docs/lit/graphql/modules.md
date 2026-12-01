@@ -118,8 +118,8 @@ unions, enums, scalars, and directives (see [#interop]):
 [Demo.primaryUser.name, primaryUser.name]
 ```
 
-Enum *values* become unqualified too, when no other import has the same
-name (see [#enums-scalars]):
+Enum *values* become unqualified too, when no other enum, of this import or
+another, has a value of the same name (see [#enums-scalars]):
 
 ```dang
 [status == ACTIVE, Demo.Status.ACTIVE == Status.ACTIVE]
@@ -170,6 +170,7 @@ let mine: User! = primaryUser
 
 - a local declaration also *resolves* an otherwise-ambiguous unqualified name (local wins)
 - without a local shadow, an unqualified name provided by two imports is an error: `ambiguous reference to "Status": provided by imports [Other Test]` — must qualify
+- likewise an enum value two enums provide: `ambiguous reference to "ACTIVE": provided by enums [Other.Status Test.Status]`
 - same for unqualified `Mutation` and directives (`ambiguous reference to directive @experimental`)
 
 ## Ordering and cycles
