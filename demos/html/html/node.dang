@@ -15,6 +15,11 @@ them.
 """
 type Element implements Node {
   tag: String!
+
+  """
+  The element's attributes. When two share a name, the last one's value is
+  written, where the first one was.
+  """
   attrs: [Attr!]! = []
   children: [Node!]! = []
 
@@ -24,8 +29,14 @@ type Element implements Node {
   void: Boolean! = false
 
   """
-  The element with one more attribute, after the ones it has. A null value
-  writes a boolean attribute, by name alone.
+  Raw text elements (`script`, `style`) hold only text, written unescaped:
+  browsers don't decode entities in them.
+  """
+  rawText: Boolean! = false
+
+  """
+  The element with an attribute set, replacing the one of that name if it has
+  one. A null value writes a boolean attribute, by name alone.
   """
   withAttr(name: String!, value: String = null): Element! {
     attrs += [Attr(name, value)]
@@ -41,9 +52,14 @@ type Element implements Node {
   }
 
   render: String! {
-    let open = "<${tag}${attrs.map { a => " " + a.render }.join("")}>"
+    let open = "<${tag}${uniqueAttrs(attrs).map { a => " " + a.render }.join("")}>"
     if (void) {
+      if (children.length > 0) {
+        raise "<${tag}> is a void element, so it can't have children"
+      }
       open
+    } else if (rawText) {
+      "${open}${rawTextOf(tag, children)}</${tag}>"
     } else {
       "${open}${children.map { c => c.render }.join("")}</${tag}>"
     }
@@ -62,6 +78,9 @@ type Attr {
   value: String = null
 
   render: String! {
+    if (!validAttrName(name)) {
+      raise "invalid attribute name \"${name}\""
+    }
     if (value == null) {
       name
     } else {
@@ -109,6 +128,41 @@ let escapeText(s: String!): String! {
 
 let escapeAttr(s: String!): String! { escapeText(s).replace("\"", "&quot;") }
 
+# What the HTML syntax allows in an attribute name: no whitespace, quotes, `>`,
+# `/`, `=` or control characters, any of which would end it early.
+let attrNamePattern: Regexp! = `^[^\s"'>/=\x00-\x1f\x7f]+$`
+
+let validAttrName(name: String!): Boolean! { name.containsMatch(attrNamePattern) }
+
+# Attributes with the first one of each name in its place, holding the last
+# one's value. Names are compared as HTML does, ignoring case.
+let uniqueAttrs(attrs: [Attr!]!): [Attr!]! {
+  attrs.reduce([] :: [Attr!]!) { acc, a =>
+    let name = a.name.toLower
+    if (acc.any { b => b.name.toLower == name }) {
+      acc.map { b => if (b.name.toLower == name) { a } else { b } }
+    } else {
+      acc + [a]
+    }
+  }
+}
+
+# The text of a raw text element. It can't end the element early, so it can't
+# hold "</" and the tag name.
+let rawTextOf(tag: String!, children: [Node!]!): String! {
+  let body = children.map { n =>
+    case (n) {
+      t: Text! => t.value
+      r: Raw! => r.markup
+      else => raise "<${tag}> holds only text, not elements"
+    }
+  }.join("")
+  if (body.toLower.contains("</" + tag)) {
+    raise "the text of <${tag}> can't contain \"</${tag}\": it would end the element"
+  }
+  body
+}
+
 # Helpers for the generated tag functions (elements.dang). Each turns one
 # parameter into the attribute it writes, or null when it writes none.
 
@@ -142,32 +196,34 @@ let enumAttr(name: String!, value: a): Attr {
   }
 }
 
-let mapAttrs(prefix: String!, values: Map[String!]): [Attr!]! {
+# A dataset key as its data-* attribute's suffix, as the DOM's dataset maps
+# them: userId is data-user-id.
+let dataName(key: String!): String! {
+  key.split("").map { c => if (c != c.toLower) { "-" + c.toLower } else { c } }.join("")
+}
+
+let mapAttrs(values: Map[String!], &name(key: String!): String!): [Attr!]! {
   if (values == null) {
     []
   } else {
-    values.keys.map { k => Attr(prefix + k, values[k]) }
+    values.keys.map { k => Attr(name(k), values[k]) }
   }
 }
 
+# The attributes of the typed parameters, then dataset, aria, and attrs, which
+# win over the typed ones they repeat.
 let attrList(
   attrs: [Attr]!,
-  data: Map[String!],
+  dataset: Map[String!],
   aria: Map[String!],
   extra: Map[String!],
 ): [Attr!]! {
   attrs.flatMap { a => if (a != null) { [a] } else { [] } }
-    + mapAttrs("data-", data)
-    + mapAttrs("aria-", aria)
-    + mapAttrs("", extra)
+    + mapAttrs(dataset) { k => "data-" + dataName(k) }
+    + mapAttrs(aria) { k => "aria-" + k }
+    + mapAttrs(extra) { k => k }
 }
 
 let textContent(text: String, children: [Node!]!): [Node!]! {
   if (text == null) { children } else { [Text(text) :: Node!] + children }
-}
-
-# Script and style contents are raw text: HTML entities aren't decoded in them,
-# so their text is written as is.
-let rawContent(text: String, children: [Node!]!): [Node!]! {
-  if (text == null) { children } else { [Raw(text) :: Node!] + children }
 }

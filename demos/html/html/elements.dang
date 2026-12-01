@@ -2,6 +2,11 @@
 #
 #   dang demos/html/gen > demos/html/html/elements.dang
 #   dang fmt -w demos/html/html/elements.dang
+#
+# Pass a tag's text, and the attributes it requires (img's src and alt), by
+# position, and every other attribute by name: the order of the rest follows
+# spec.dang and isn't part of the API. A void element takes no text, so
+# br("x") would set its first attribute.
 
 """
 How text typed into an element is capitalized.
@@ -916,7 +921,8 @@ style(
       aria,
       attrs,
     ),
-    children: rawContent(text, children),
+    children: textContent(text, children),
+    rawText: true,
   )
 }
 
@@ -10311,7 +10317,8 @@ script(
       aria,
       attrs,
     ),
-    children: rawContent(text, children),
+    children: textContent(text, children),
+    rawText: true,
   )
 }
 
