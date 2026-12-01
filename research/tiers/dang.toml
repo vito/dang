@@ -1,0 +1,12 @@
+dang = "2.5"
+
+[imports.Html]
+path = "../../demos/html/html"
+
+# Capability modules: the only I/O there is. Reaching one decides where code
+# may run (see placement.dang).
+[imports.Db]
+path = "./db"
+
+[imports.Browser]
+path = "./browser"

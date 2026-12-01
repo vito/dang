@@ -1,0 +1,39 @@
+# Result: 2 errors. A heterogeneous store of components needs nominal
+# `implements`: structural conformance alone doesn't merge to the interface,
+# and a type pattern must overlap the operand's interface.
+#
+#   Error: unify entry 1: no common value type between Counter! and Todos!
+#     let store: Map[Component!]! = ["t": Todos("t"), "c": Counter("c")]
+#
+#   Error: type Loader does not implement interface Component
+#     l: Loader! => l.loaded
+#
+# Fix (as in runtime.dang): `interface Loader implements Component` and
+# `type Todos implements Loader`.
+
+interface Component {
+  key: String!
+}
+
+interface Loader {
+  loaded: Boolean!
+}
+
+type Todos {
+  key: String!
+  loaded: Boolean! = false
+}
+
+type Counter {
+  key: String!
+}
+
+let store: Map[Component!]! = ["t": Todos("t"), "c": Counter("c")]
+print(
+  store.values.map { c =>
+    case (c) {
+      l: Loader! => l.loaded
+      else => true
+    }
+  },
+)

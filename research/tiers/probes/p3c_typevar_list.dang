@@ -1,0 +1,32 @@
+# Result: type-checks, then fails at runtime (the p3b bug, in the shape a
+# runtime would hit it: a list of handlers each applied to some state):
+#
+#   Error: module "module Counter" does not have a field "flip"
+
+type Counter {
+  n: Int! = 0
+
+  incr: Counter! { n += 1; self }
+}
+
+type Toggle {
+  on: Boolean! = false
+
+  flip: Toggle! { on = !on; self }
+}
+
+type Handler {
+  run(s: a!): a! { s }
+}
+
+let incrC(s: Counter!): Counter! { s.incr }
+
+let flipT(s: Toggle!): Toggle! { s.flip }
+
+let hc = Handler
+hc.run = &incrC
+let ht = Handler
+ht.run = &flipT
+
+# A heterogeneous list of handlers, each applied to a state it didn't ask for.
+print([hc, ht].map { h => h.run(Counter) })

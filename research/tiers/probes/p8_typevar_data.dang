@@ -1,0 +1,17 @@
+# Result: 2 errors. A data field typed by a type variable is one type per
+# program (unlike p3's method-shaped field), so it can't be `Box[a]`:
+#
+#   Error: cannot use String! as Int!
+#     let s = Box("one")
+#   Error: field "toUpper" not found in Int
+#
+# A data field typed by a type variable: the nearest thing to `type Box[a]`.
+type Box {
+  value: a!
+}
+
+let i = Box(1)
+let s = Box("one")
+print(i.value + 1)
+print(s.value.toUpper)
+print(i.value.toUpper)

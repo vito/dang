@@ -1,0 +1,359 @@
+# The framework half: components, handlers, the render loop with per-component
+# memoization, and the two tiers a session can run on. Everything here is pure
+# and location-free; only Session.settle and Server touch Db, and only the
+# client handlers an app marks reach Browser (see placement.dang).
+import Db
+import Html
+
+"""
+Where code may run. Inferred from what it reaches: Db makes code server-only,
+Browser client-only, neither leaves it free to run on either side.
+"""
+enum Tier {
+  ANY
+  SERVER
+  CLIENT
+}
+
+"""
+A component: a value holding its own state (and, if it loads any, its data),
+which knows how to view itself. `key` names the instance in the tree; handlers
+in its view are addressed to it by key.
+"""
+interface Component {
+  key: String!
+  view: Node!
+}
+
+"""
+A component that declares data needs against the Db schema. `load` selects
+them (`q.user(owner).{{ ... }}`) into the component's own copy; it reaches Db,
+so it only ever runs on the server.
+"""
+interface Loader implements Component {
+  key: String!
+  view: Node!
+  loaded: Boolean!
+  load(q: Db.Query!): Component!
+}
+
+"""
+A DOM event, reduced to what handlers read.
+"""
+type Event {
+  type: String! = "click"
+  value: String! = ""
+}
+
+"""
+The server half of a handler that needs the server: plain data (so it can
+travel as a signed token) with an `apply` that reaches Db.
+"""
+interface Action {
+  apply(db: Db.Query!): Db.Query!
+}
+
+"""
+An event listener owned by one component. `run` is a pure function from the
+owner's state to its next state: it runs wherever the event is handled. `call`
+is the part that needs the server, if any.
+
+Both are typed `Component!` here because a Handler can't be `Handler[Counter]`:
+each component's `on` adapter (see app.dang) takes a block typed to its own
+state and wraps it in the one downcast this needs.
+"""
+type Handler {
+  owner: String!
+
+  """
+  Stable within its owner: the wire addresses a handler by owner and name.
+  """
+  name: String!
+  event: String! = "click"
+
+  """
+  Where `run` may execute, as placement.dang infers it; set by the adapter.
+  """
+  tier: Tier! = Tier.ANY
+
+  run(s: Component!, e: Event!): Component! { s }
+
+  call(s: Component!, e: Event!): Action { null }
+
+  running(&f(s: Component!, e: Event!): Component!): Handler! {
+    self.run = f
+    self
+  }
+
+  calling(&f(s: Component!, e: Event!): Action): Handler! {
+    self.call = f
+    self
+  }
+}
+
+"""
+An element with listeners. Rendered with a `data-on` attribute naming them, so
+a client can hydrate server markup instead of replacing it.
+"""
+type Live implements Node {
+  el: Element!
+  handlers: [Handler!]! = []
+
+  render: String! {
+    let names = handlers.map { h => "${h.event}:${h.owner}.${h.name}" }.join(" ")
+    el.withAttr("data-on", names).render
+  }
+}
+
+live(el: Element!, handlers: [Handler!]!): Live! { Live(el, handlers) }
+
+"""
+Where a component mounts a child. `child` is the child's initial state: once
+mounted, the child's state lives in the tree's store, owned by the child.
+"""
+type Slot implements Node {
+  child: Component!
+
+  render: String! { raise "slot ${child.key} rendered before it was expanded" }
+}
+
+mount(child: Component!): Slot! { Slot(child) }
+
+"""
+A mounted child, expanded for HTML: the child's view in a keyed wrapper.
+"""
+type Mounted implements Node {
+  key: String!
+  view: Node!
+
+  render: String! { div(dataset: ["c": key]) { [view] }.render }
+}
+
+"""
+A component's view as last rendered, with the state it was rendered from.
+"""
+type Memo {
+  comp: Component!
+  view: Node!
+}
+
+"""
+The mounted components: their states by key, and their memoized views.
+"""
+type Tree {
+  rootKey: String!
+  store: Map[Component!]! = [:]
+  memo: Map[Memo!]! = [:]
+
+  """
+  Components whose view the last render reused, and the ones it called.
+  """
+  hits: [String!]! = []
+  misses: [String!]! = []
+
+  html: String! = ""
+
+  """
+  Puts a component's next state in the store.
+  """
+  put(c: Component!): Tree! {
+    store = store.with(c.key, c)
+    self
+  }
+
+  """
+  Renders from the root down. A component whose state and data are the very
+  value its memo holds keeps its view: `view` isn't called, and the old node
+  is reused, so the diff below skips it with one pointer compare. Children
+  are mounted from slots the first time they appear; ones no view mounts any
+  more are dropped with their state.
+  """
+  render: Tree! {
+    hits = []
+    misses = []
+    let next: Map[Memo!]! = [:]
+    let queue = [rootKey]
+    loop {
+      if (queue.isEmpty) {
+        break
+      }
+      let key = queue[0]!
+      queue = queue.dropFirst
+      let c = store[key]!
+      let m = memo[key]
+      let own = if (m != null and m.comp == c) {
+        hits += [key]
+        m.view
+      } else {
+        misses += [key]
+        c.view
+      }
+      next = next.with(key, Memo(c, own))
+      slotsOf(own).each { s =>
+        if (!store.has(s.child.key)) {
+          store = store.with(s.child.key, s.child)
+        }
+        queue += [s.child.key]
+      }
+    }
+    store = next.reduce([:] :: Map[Component!]!) { acc, k, m => acc.with(k, m.comp) }
+    memo = next
+    html = expand(memo[rootKey]!.view, memo).render
+    self
+  }
+
+  """
+  The handler named `name` in the view of component `key`, as last rendered.
+  """
+  handler(key: String!, name: String!): Handler {
+    let m = memo[key]
+    if (m == null) { null } else {
+      handlersOf(m.view).find { h => h.name == name }
+    }
+  }
+
+  """
+  The patches from the views in `before` to these: per component, each
+  diffed against its own previous view. A reused view is the same node, so
+  `==` answers with a pointer compare and the component costs nothing.
+  """
+  patchesSince(before: Map[Memo!]!): [String!]! {
+    let mounted = memo.keys.filter { k => !before.has(k) }.map { k => "mount ${k}" }
+    let gone = before.keys.filter { k => !memo.has(k) }.map { k => "unmount ${k}" }
+    let changed = memo.keys.flatMap { k =>
+      let old = before[k]
+      if (old == null) {
+        []
+      } else {
+        diffNode(old.view, memo[k]!.view, []).map { p => "${k}: ${p}" }
+      }
+    }
+    mounted + gone + changed
+  }
+
+  """
+  Mounted components that need data they don't have.
+  """
+  unloaded: [Loader!]! {
+    store.values.flatMap { c =>
+      case (c) {
+        l: Loader! => if (l.loaded) { [] } else { [l] }
+        else => []
+      }
+    }
+  }
+
+  loaders: [Loader!]! {
+    store.values.flatMap { c =>
+      case (c) {
+        l: Loader! => [l]
+        else => []
+      }
+    }
+  }
+}
+
+let slotsOf(n: Node!): [Slot!]! {
+  case (n) {
+    s: Slot! => [s]
+    l: Live! => l.el.children.flatMap { c => slotsOf(c) }
+    e: Element! => e.children.flatMap { c => slotsOf(c) }
+    else => []
+  }
+}
+
+let handlersOf(n: Node!): [Handler!]! {
+  case (n) {
+    l: Live! => l.handlers + l.el.children.flatMap { c => handlersOf(c) }
+    e: Element! => e.children.flatMap { c => handlersOf(c) }
+    else => []
+  }
+}
+
+"""
+A view with each slot replaced by its child's (memoized) view, for HTML.
+"""
+let expand(n: Node!, memo: Map[Memo!]!): Node! {
+  case (n) {
+    s: Slot! => Mounted(s.child.key, expand(memo[s.child.key]!.view, memo))
+    l: Live! => {
+      let out = l
+      out.el = expandEl(l.el, memo)
+      out
+    }
+    e: Element! => expandEl(e, memo)
+    else => n
+  }
+}
+
+let expandEl(e: Element!, memo: Map[Memo!]!): Element! {
+  let out = e
+  out.children = e.children.map { c => expand(c, memo) }
+  out
+}
+
+# A small tree diff (after research/liveview/diff.dang), over one component's
+# own view: a child slot is a leaf, since the child diffs its own view.
+
+let elemOf(n: Node!): Element {
+  case (n) {
+    e: Element! => e
+    l: Live! => l.el
+    else => null
+  }
+}
+
+let summary(n: Node!): String! {
+  case (n) {
+    s: Slot! => "[${s.child.key}]"
+    t: Text! => t.render
+    else => {
+      let e = elemOf(n)
+      if (e == null) { n.render } else { "<${e.tag}>…" }
+    }
+  }
+}
+
+let diffNode(old: Node!, new: Node!, path: [Int!]!): [String!]! {
+  if (old == new) {
+    return []
+  }
+  let at = "/" + path.map { i => toString(i) }.join("/")
+  let o = elemOf(old)
+  let n = elemOf(new)
+  if (o == null or n == null) {
+    let both = case (old) {
+      ot: Text! => case (new) {
+        nt: Text! => "text ${at} = ${nt.value}"
+        else => null
+      }
+      else => null
+    }
+    return [both ?? "replace ${at} with ${summary(new)}"]
+  }
+  if (o.tag != n.tag) {
+    return ["replace ${at} with ${summary(new)}"]
+  }
+  let attrs = if (o.attrs == n.attrs) {
+    []
+  } else {
+    let now = n.attrs.map { a => a.render }.join(" ")
+    ["attrs ${at} ${if (now == "") { "(none)" } else { now }}"]
+  }
+  let common = if (o.children.length < n.children.length) {
+    o.children.length
+  } else {
+    n.children.length
+  }
+  let kids = n.children.takeFirst(common).flatMap { c, i =>
+    diffNode(o.children[i]!, c, path + [i])
+  }
+  let tail = if (n.children.length > common) {
+    n.children.dropFirst(common).map { c => "append ${at} ${summary(c)}" }
+  } else if (o.children.length > common) {
+    ["trim ${at} ${o.children.length - common}"]
+  } else {
+    []
+  }
+  attrs + kids + tail
+}

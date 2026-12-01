@@ -1,0 +1,104 @@
+# Typed edges: what crosses the network, and how it stays typed.
+#
+# Components and actions cross as "Kind:json". Decoding needs the concrete
+# type (`JSON.decode(s) :: TodoList!`), so each app lists its kinds once
+# here: the registry a compiler would generate. Actions also carry a MAC, as
+# research/continuations/defun.dang's tokens do: a handler's server half is a
+# value the client can hold but not forge.
+import Html
+
+encodeComponent(c: Component!): String! {
+  "${kindOf(c)}:${JSON.encode(c)}"
+}
+
+kindOf(c: Component!): String! {
+  case (c) {
+    x: App! => "App"
+    x: Counter! => "Counter"
+    x: TodoList! => "TodoList"
+    x: Viewport! => "Viewport"
+    else => raise "unregistered component ${c.key}"
+  }
+}
+
+decodeComponent(s: String!): Component! {
+  let kv = s.split(":", limit: 2)
+  let data = kv[1] ?? "{}"
+  case (kv[0]) {
+    "App" => JSON.decode(data) :: App!
+    "Counter" => JSON.decode(data) :: Counter!
+    "TodoList" => JSON.decode(data) :: TodoList!
+    "Viewport" => JSON.decode(data) :: Viewport!
+    else => raise "unknown component kind ${kv[0]}"
+  }
+}
+
+kindOfAction(a: Action!): String! {
+  case (a) {
+    x: ToggleTodo! => "ToggleTodo(${x.id})"
+    x: AddTodo! => "AddTodo(${x.title})"
+    else => raise "unregistered action"
+  }
+}
+
+"""
+An action as a signed token: base64("Kind:json") "." mac. The kind and its
+fields are a wire format: they must keep decoding across deploys.
+"""
+tokenOf(a: Action!): String! {
+  let payload = case (a) {
+    x: ToggleTodo! => "ToggleTodo:" + JSON.encode(x)
+    x: AddTodo! => "AddTodo:" + JSON.encode(x)
+    else => raise "unregistered action"
+  }
+  let body = urlSafe(payload.toBase64)
+  "${body}.${mac(body)}"
+}
+
+decodeAction(token: String!): Action {
+  let parts = token.split(".")
+  if (parts.length != 2 or mac(parts[0]!) != parts[1]!) {
+    return null
+  }
+  let payload = parts[0]!.replace("-", "+").replace("_", "/").replace("~", "=").fromBase64
+  let kv = payload.split(":", limit: 2)
+  let data = kv[1] ?? "{}"
+  case (kv[0]) {
+    "ToggleTodo" => JSON.decode(data) :: ToggleTodo!
+    "AddTodo" => JSON.decode(data) :: AddTodo!
+    else => null
+  }
+}
+
+let urlSafe(b64: String!): String! {
+  b64.replace("+", "-").replace("/", "_").replace("=", "~")
+}
+
+# A stand-in for HMAC-SHA256(secret, body): Dang has no hash builtin, so this
+# only marks where the check goes. It is trivially forgeable.
+let secret = "s3cret"
+
+let mac(body: String!): String! { urlSafe("${secret}|${body}".toBase64) }
+
+"""
+A page address as a value: links take one, so a link to a route that doesn't
+exist, or one missing its owner, doesn't type-check.
+"""
+type TodosRoute {
+  owner: String!
+
+  url: String! { "/todos/${owner}" }
+}
+
+parseRoute(url: String!): TodosRoute {
+  let parts = url.split("?")[0]!.split("/").filter { s => s != "" }
+  case {
+    parts.isEmpty => TodosRoute("u1")
+    parts.length == 2 and parts[0] == "todos" => TodosRoute(parts[1]!)
+    else => null
+  }
+}
+
+link(label: String!, to: TodosRoute!, current: Boolean! = false): Element! {
+  a(label, href: to.url, class: if (current) { "current" } else { null })
+}

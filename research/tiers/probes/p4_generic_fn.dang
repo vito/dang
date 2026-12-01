@@ -1,0 +1,37 @@
+# Result: 2 errors. One generic adapter for every component would need a
+# bound `a: Component` (only Ordered and Numeric exist), and the caller's
+# block gets no type to select from:
+#
+#   Error: cannot use Component! as a!
+#     Handler { s => f(s) }
+#   Error: cannot select "incr" from a value whose type isn't known yet;
+#   annotate it where it starts out, ...
+#     on { s => s.incr }
+
+interface Component {
+  key: String!
+}
+
+type Handler {
+  run(s: Component!): Component! { s }
+
+  new(&f(s: Component!): Component!) {
+    self.run = f
+    self
+  }
+}
+
+type Counter {
+  key: String! = "c"
+  n: Int! = 0
+
+  incr: Counter! { n += 1; self }
+}
+
+# A generic adapter: take a handler of any state type and store it. The type
+# variable is opaque, and there is no bound saying "a is a Component".
+on(&f(s: a!): a!): Handler! {
+  Handler { s => f(s) }
+}
+
+print(on { s => s.incr }.run(Counter).key)

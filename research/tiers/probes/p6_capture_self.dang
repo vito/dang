@@ -1,0 +1,48 @@
+# Result: works, prints c, 1, 1. A handler of no arguments that closes over
+# the component it was rendered from fits `() -> Component!` (results are
+# covariant). But it computes from the state at render time: two events
+# handled before a re-render both see n = 0, and as a token it would carry
+# the whole state. app.dang uses p7's shape instead.
+
+interface Component {
+  key: String!
+}
+
+# The handler takes no state: it closes over the component it was rendered
+# from and returns that component's next state. Results are covariant, so a
+# `{ incr }` (a () -> Counter!) fits a () -> Component! slot.
+type Handler {
+  run: Component! { raise "unset" }
+
+  new(&f: Component!) {
+    self.run = &f
+    self
+  }
+}
+
+type Counter {
+  key: String! = "c"
+  n: Int! = 0
+
+  incr: Counter! { n += 1; self }
+
+  handler: Handler! { Handler { incr } }
+}
+
+let c = Counter
+let h = c.handler
+print(h.run.key)
+let next = h.run
+# A stale closure: a second event handled by the same tree sees n = 0 again.
+print(
+  case (next) {
+    x: Counter! => x.n
+    else => -1
+  },
+)
+print(
+  case (h.run) {
+    x: Counter! => x.n
+    else => -1
+  },
+)

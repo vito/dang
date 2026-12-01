@@ -1,0 +1,25 @@
+# Result: rejected. A named, typed function can't be passed for a block
+# parameter, so it can't stand in for an annotated block either:
+#
+#   Error: too many positional arguments: got 1, expected at most 0
+#     let h = Handler(&incrC)
+
+type Counter {
+  n: Int! = 0
+
+  incr: Counter! { n += 1; self }
+}
+
+type Handler {
+  run(s: Counter!): Counter! { s }
+
+  new(&f(s: Counter!): Counter!) {
+    self.run = f
+    self
+  }
+}
+
+let incrC(s: Counter!): Counter! { s.incr }
+
+let h = Handler(&incrC)
+print(h.run(Counter).n)

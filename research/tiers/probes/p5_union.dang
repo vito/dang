@@ -1,0 +1,30 @@
+# Result: rejected, like p1: a closed union of all states is still a
+# supertype, and parameters are contravariant.
+#
+#   Error: Reassignment.Infer: cannot assign (s: Counter!): Counter! to
+#   (s: AnyState!): AnyState!: ...
+
+type Counter {
+  n: Int! = 0
+
+  incr: Counter! { n += 1; self }
+}
+
+type Toggle {
+  on: Boolean! = false
+
+  flip: Toggle! { on = !on; self }
+}
+
+# The app-wide closed set we wanted to avoid, tried anyway.
+union AnyState = Counter | Toggle
+
+type Handler {
+  run(s: AnyState!): AnyState! { s }
+}
+
+let incrC(s: Counter!): Counter! { s.incr }
+
+let h = Handler
+h.run = &incrC
+print(h.run(Counter) == Counter(1))

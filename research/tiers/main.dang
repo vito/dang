@@ -1,0 +1,151 @@
+# Placement by capability: one program, split between server and client by
+# what each function reaches (placement.dang), with components that own their
+# state, handlers and data needs (app.dang), memoized per component
+# (runtime.dang), on either tier (session.dang), over typed edges (wire.dang).
+#
+# This file is a simulated session. Top-level statements play the host: the
+# network between a client Session and the Server, and the browser's events.
+# Everything they call is pure.
+#
+# Where Dang pushed back (probes/ has each, with its error):
+#
+# - A handler typed to its component, `(Counter!) -> Counter!`, can't be
+#   stored where any component's handler goes: parameters are contravariant
+#   (p1, p5), block parameters can't be annotated (p0), a typed function ref
+#   can't be passed for a block (p0b), and one generic adapter needs a bound
+#   `a: Component` that doesn't exist (p4). The workaround is a few lines per
+#   component: an `on` taking a block typed by that component, wrapping it in
+#   the one downcast (p7, app.dang). No app-wide Msg union, and handlers are
+#   checked against their own component, but every component repeats it.
+# - A method-shaped field typed `(s: a!): a!` looks like `Handler[s]` and
+#   type-checks with handlers of different types (p3), but the variable is
+#   chosen per call: a Counter handler can be applied to a Toggle, and fails
+#   at runtime (p3b, p3c). A compiler bug, not a workaround.
+# - The store of heterogeneous components needs nominal `implements`;
+#   structural conformance alone doesn't merge (p9).
+# - Selections are syntax, not values: a component's `.{{ }}` can't be
+#   spread into its parent's, so needs load per component, concurrently
+#   within a round (`{{ }}` over the loaders), not as one merged query.
+# - Component and action codecs need the concrete type at decode
+#   (`JSON.decode(s) :: TodoList!`), so wire.dang lists every kind by hand.
+import Db
+import Html
+
+let show(lines: [String!]!, from: Int!): Int! {
+  lines.dropFirst(from).each { l => print(l) }
+  lines.length
+}
+
+print("== placement ==")
+let verdicts = check(program)
+verdicts.each { v => print(v.describe) }
+assert { verdicts.all { v => v.errors.isEmpty } }
+print("")
+print("mistakes the checker rejects:")
+let bad = check(mistakes).filter { v => !v.errors.isEmpty }
+bad.each { v => print(v.describe) }
+assert { bad.map { v => v.name } == ["TodoList.toggleNow", "Viewport.save", "Report.view"] }
+
+print("")
+print("== server render of /todos/u1 ==")
+let server = Server(Db.seed)
+let ssr = server.session("/todos/u1")
+ssr.log.each { l => print(l) }
+let page = server.page("/todos/u1")
+print(page.html)
+print("payload: ${page.payload.length} components, ${page.payload.map { s => s.length }.sum} bytes")
+
+# The runtime's handler tags (set by each component's adapter: `on`,
+# `onClient`, `remote`) must agree with what the checker infers from the code:
+# the tier, and whether the handler makes a server call.
+let handlerNames = ssr.tree.memo.keys.flatMap { k =>
+  let kind = kindOf(ssr.tree.store[k]!)
+  handlersOf(ssr.tree.memo[k]!.view).map { h =>
+    {{
+      fn: "${kind}.${h.name.split("-")[0]!}",
+      tier: h.tier,
+      remote: h.call(ssr.tree.store[k]!, Event) != null
+    }}
+  }
+}
+handlerNames.uniq.each { h =>
+  let v = verdicts.find { v => v.name == h.fn }
+  assert(message: "${h.fn} is not in the program") { v != null }
+  assert(message: "${h.fn} runs on ${h.tier}, checker says ${v!.tier}") { v!.tier == h.tier }
+  let f = program.find { f => f.name == h.fn }!
+  assert(message: "${h.fn}: server call disagrees") { f.remote.isEmpty != h.remote }
+}
+print("handler tiers agree with the checker: ${handlerNames.map { h => h.fn }.uniq.join(", ")}")
+
+print("")
+print("== client: hydrate, then events ==")
+let client = hydrate(page)
+let seen = 0
+seen = show(client.log, 0)
+
+# The network: deliver the client's Call, if it made one, and the Reply.
+let events = [
+  ["counter", "inc", ""],
+  ["counter", "inc", ""],
+  ["todos-u1", "filter-open", ""],
+  ["todos-u1", "toggle-1", ""],
+  ["todos-u1", "add", "write the reply"],
+  ["viewport", "fit", ""],
+  ["app", "show-u2", ""],
+]
+let calls = 0
+events.each { ev =>
+  print("> ${ev[0]!}.${ev[1]!}")
+  client = client.fire(ev[0]!, ev[1]!, Event(
+    type: if (ev[2]! == "") { "click" } else { "change" },
+    value: ev[2]!,
+  ))
+  seen = show(client.log, seen)
+  let out = client.outbox
+  if (out != null) {
+    calls += 1
+    server = server.handle(out)
+    print("  server: ${server.log[server.log.length - 1]!}")
+    client = client.receive(server.reply)
+    seen = show(client.log, seen)
+  }
+}
+print("")
+print("${events.length} events, ${calls} server calls")
+# One local event calls one component's view; the rest are reused as is.
+assert { hydrate(page).fire("counter", "inc").called == ["counter"] }
+print(client.tree.html)
+
+print("")
+print("== the same events with no client runtime (forms, full reloads) ==")
+let noJs = Server(Db.seed).session("/todos/u1")
+let mark = noJs.log.length
+events.each { ev =>
+  noJs = noJs.fire(ev[0]!, ev[1]!, Event(
+    type: if (ev[2]! == "") { "click" } else { "change" },
+    value: ev[2]!,
+  ))
+}
+show(noJs.log, mark)
+
+# Same component code on both tiers, same states: everything but the
+# viewport, whose handler only the client can run.
+let encoded(s: Session!): [String!]! {
+  s.tree.store.values.filter { c => c.key != "viewport" }.map { c => encodeComponent(c) }
+}
+
+assert { encoded(client) == encoded(noJs) }
+assert { server.db == noJs.db! }
+print("client and server-only sessions agree on every component but the viewport")
+
+print("")
+print("== typed edges ==")
+let token = tokenOf(ToggleTodo("u1", 2))
+print("token for ToggleTodo(u1, 2): ${token}")
+assert { decodeAction(token) != null }
+let forged = Server(Db.seed)
+forged = server.handle(Call(token.split(".")[0]! + ".forged"))
+print("forged token: ${forged.log[forged.log.length - 1]!}")
+assert { forged.db == server.db }
+[TodosRoute("u1"), TodosRoute("u2")].each { r => assert { parseRoute(r.url) == r } }
+print("routes round-trip: ${TodosRoute("u2").url} -> ${parseRoute(TodosRoute("u2").url)!.owner}")

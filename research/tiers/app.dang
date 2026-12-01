@@ -1,0 +1,245 @@
+# The app: four components, each owning its state, its data needs and its
+# handlers. No app-wide message type: a handler is a pure function of its own
+# component's state.
+import Browser
+import Db
+import Html
+
+enum Filter {
+  ALL
+  OPEN
+  DONE
+}
+
+"""
+The root: the user list for navigation (data), whose todos are shown
+(state), and the children it mounts.
+"""
+type App implements Loader {
+  key: String! = "app"
+  owner: String! = "u1"
+  loaded: Boolean! = false
+  users: [{{id: String!, name: String!}}!] = null
+
+  """
+  The colocated data need: one selection against the Db schema.
+  """
+  load(q: Db.Query!): App! @server {
+    users = q.users.{{id, name}}
+    loaded = true
+    self
+  }
+
+  showing(id: String!): App! {
+    owner = id
+    self
+  }
+
+  # The adapter generic types would make unnecessary: blocks passed here are
+  # typed by App, and the one downcast lives here. Every component repeats
+  # these few lines with its own type.
+  let on(name: String!, &f(s: App!): App!): Handler! {
+    Handler(key, name).running { s, e =>
+      case (s) {
+        c: App! => f(c)
+        else => raise "${key}.${name} got the state of ${s.key}"
+      }
+    }
+  }
+
+  view: Node! {
+    div(class: "app") {[
+      nav {
+        (users ?? []).map { u =>
+          # A typed link: the href comes from a route value, and with a
+          # client runtime the click is handled locally instead.
+          live(
+            link(u.name, TodosRoute(u.id), current: u.id == owner),
+            [on("show-${u.id}") { s => s.showing(u.id) }],
+          )
+        }
+      },
+      mount(Counter("counter")),
+      mount(TodoList("todos-${owner}", owner)),
+      mount(Viewport("viewport")),
+    ]}
+  }
+}
+
+"""
+Pure state, no data: its handlers run wherever the event is.
+"""
+type Counter implements Component {
+  key: String!
+  n: Int! = 0
+
+  incr: Counter! {
+    n += 1
+    self
+  }
+
+  decr: Counter! {
+    n = n - 1
+    self
+  }
+
+  let on(name: String!, &f(s: Counter!): Counter!): Handler! {
+    Handler(key, name).running { s, e =>
+      case (s) {
+        c: Counter! => f(c)
+        else => raise "${key}.${name} got the state of ${s.key}"
+      }
+    }
+  }
+
+  view: Node! {
+    div(class: "counter") {[
+      live(button("-"), [on("dec") { s => s.decr }]),
+      span(toString(n)),
+      live(button("+"), [on("inc") { s => s.incr }]),
+    ]}
+  }
+}
+
+"""
+A user's todos: data from Db, a filter that is purely local state, and
+writes that need the server.
+"""
+type TodoList implements Loader {
+  key: String!
+  owner: String!
+  filter: Filter! = Filter.ALL
+  loaded: Boolean! = false
+  data: {{name: String!, todos: [{{id: Int!, title: String!, done: Boolean!}}!]!}} = null
+
+  load(q: Db.Query!): TodoList! @server {
+    data = q.user(owner).{{name, todos.{{id, title, done}}}}
+    loaded = true
+    self
+  }
+
+  only(f: Filter!): TodoList! {
+    filter = f
+    self
+  }
+
+  let on(name: String!, &f(s: TodoList!): TodoList!): Handler! {
+    Handler(key, name).running { s, e =>
+      case (s) {
+        c: TodoList! => f(c)
+        else => raise "${key}.${name} got the state of ${s.key}"
+      }
+    }
+  }
+
+  """
+  A handler whose effect needs the server: it changes no local state and
+  builds an Action, which the client sends as a signed token.
+  """
+  let remote(
+    name: String!,
+    event: String! = "click",
+    &f(s: TodoList!, e: Event!): Action!,
+  ): Handler! {
+    Handler(key, name, event: event).calling { s, e =>
+      case (s) {
+        c: TodoList! => f(c, e)
+        else => raise "${key}.${name} got the state of ${s.key}"
+      }
+    }
+  }
+
+  view: Node! {
+    let d = data
+    if (d == null) {
+      return p(if (loaded) { "no such user" } else { "loading…" })
+    }
+    let shown = d.todos.filter { t =>
+      case (filter) {
+        Filter.ALL => true
+        Filter.OPEN => !t.done
+        Filter.DONE => t.done
+      }
+    }
+    section(class: "todos") {[
+      h2("${d.name}'s todos"),
+      ul {
+        shown.map { t =>
+          li(class: if (t.done) { "done" } else { null }) {[
+            live(
+              input(type: CHECKBOX, checked: t.done),
+              [remote("toggle-${t.id}") { s, e => ToggleTodo(s.owner, t.id) }],
+            ),
+            text(t.title),
+          ]}
+        }
+      },
+      nav {
+        Filter.values.map { f =>
+          live(
+            button(toString(f).toLower, class: if (f == filter) { "on" } else { null }),
+            [on("filter-${toString(f).toLower}") { s => s.only(f) }],
+          )
+        }
+      },
+      live(
+        input(placeholder: "New todo"),
+        [remote("add", event: "change") { s, e => AddTodo(s.owner, e.value) }],
+      ),
+    ]}
+  }
+}
+
+"""
+Reads the browser: measuring is client-only, so its handler is too. The
+server renders it unmeasured.
+"""
+type Viewport implements Component {
+  key: String!
+  width: Int! = 0
+  theme: String! = "light"
+
+  measure: Viewport! @client {
+    width = Browser.viewportWidth
+    theme = Browser.storage("theme") ?? theme
+    self
+  }
+
+  let onClient(name: String!, &f(s: Viewport!): Viewport!): Handler! {
+    Handler(key, name, tier: Tier.CLIENT).running { s, e =>
+      case (s) {
+        c: Viewport! => f(c)
+        else => raise "${key}.${name} got the state of ${s.key}"
+      }
+    }
+  }
+
+  view: Node! {
+    footer(class: theme) {[
+      span(
+        if (width == 0) {
+          "not measured"
+        } else {
+          "${width}px, ${if (width < 600) { "compact" } else { "wide" }}"
+        },
+      ),
+      live(button("fit"), [onClient("fit") { s => s.measure }]),
+    ]}
+  }
+}
+
+# Actions: the server halves of handlers, as data.
+
+type ToggleTodo implements Action {
+  owner: String!
+  id: Int!
+
+  apply(db: Db.Query!): Db.Query! @server { db.toggleTodo(owner, id) }
+}
+
+type AddTodo implements Action {
+  owner: String!
+  title: String!
+
+  apply(db: Db.Query!): Db.Query! @server { db.addTodo(owner, title) }
+}

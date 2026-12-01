@@ -1,0 +1,28 @@
+# Result: rejected. An untyped block takes its parameter type from the
+# signature, so `s` is the interface and has none of Counter's methods:
+#
+#   Error: field "incr" not found in Component
+
+interface Component {
+  key: String!
+}
+
+type Handler {
+  run(s: Component!): Component! { s }
+
+  new(&f(s: Component!): Component!) {
+    self.run = f
+    self
+  }
+}
+
+type Counter {
+  key: String! = "c"
+  n: Int! = 0
+
+  incr: Counter! { n += 1; self }
+}
+
+# Untyped block: s is inferred from Handler's signature as Component!.
+let h = Handler { s => s.incr }
+print(h.run(Counter).key)

@@ -1,0 +1,72 @@
+# Stands in for a GraphQL schema the server connects to (`[imports.Db]
+# endpoint = ...`): object types to select from, a Query root, and mutations.
+# A native module so the prototype runs without a service; a value of Query is
+# one snapshot of the database. Root fields here would be I/O against a real
+# endpoint, which is what makes code reaching them server-only.
+
+type Todo {
+  id: Int!
+  title: String!
+  done: Boolean! = false
+}
+
+type User {
+  id: String!
+  name: String!
+  todos: [Todo!]! = []
+}
+
+type Query {
+  users: [User!]! = []
+
+  """
+  Bumped by every mutation.
+  """
+  version: Int! = 0
+
+  user(id: String!): User { users.find { u => u.id == id } }
+
+  """
+  Mutation: flips a todo's done flag. Returns the next snapshot.
+  """
+  toggleTodo(owner: String!, id: Int!): Query! {
+    users = users.map { u =>
+      if (u.id == owner) {
+        u.todos = u.todos.map { t =>
+          if (t.id == id) { t.done = !t.done }
+          t
+        }
+      }
+      u
+    }
+    version += 1
+    self
+  }
+
+  """
+  Mutation: appends a todo to a user's list.
+  """
+  addTodo(owner: String!, title: String!): Query! {
+    let next = users.flatMap { u => u.todos }.map { t => t.id }.reduce(0) { m, i =>
+      if (i > m) { i } else { m }
+    } + 1
+    users = users.map { u =>
+      if (u.id == owner) { u.todos += [Todo(next, title)] }
+      u
+    }
+    version += 1
+    self
+  }
+}
+
+"""
+The database as the server finds it at startup.
+"""
+seed: Query! {
+  Query(
+    users: [
+      User("u1", "Ada", todos: [Todo(1, "sketch tiers"), Todo(2, "check placement", done: true)]),
+      User("u2", "Bob", todos: [Todo(3, "review")]),
+    ],
+  )
+}

@@ -1,0 +1,218 @@
+# The two tiers. A Session runs the same component code on either: on the
+# server it holds the database and loads data directly; on the client it holds
+# none, so whatever needs Db becomes an explicit Call to the server. The
+# Server itself keeps nothing but the database between requests.
+import Db
+import Html
+
+"""
+A request from client to server: a signed action (empty for a plain data
+load), and the encoded states of the loaders whose data the client holds or
+needs. The server reloads those and answers with the ones that changed.
+"""
+type Call {
+  token: String! = ""
+  states: [String!]! = []
+}
+
+"""
+The server's answer to a Call: encoded components whose data changed.
+"""
+type Reply {
+  updates: [String!]! = []
+}
+
+type Session {
+  tier: Tier!
+  tree: Tree!
+
+  """
+  Only a server session has the database. In a split build the client's
+  Session type wouldn't have this field at all.
+  """
+  db: Db.Query = null
+
+  """
+  Set when the client needs the server; the host sends it and feeds the
+  Reply to `receive`.
+  """
+  outbox: Call = null
+  log: [String!]! = []
+  rounds: Int! = 0
+
+  """
+  Components whose view the renders of the last settle called.
+  """
+  called: [String!]! = []
+
+  """
+  Renders, then loads what mounted loaders need. On the server, directly, a
+  round at a time: a child is only mounted once its parent renders, so its
+  needs are found a round later (a waterfall a compiler could flatten by
+  hoisting each component's selection into its parent's). Within a round, the
+  loads run at once: `{{ }}` over a list fans out. On the client, it asks.
+  """
+  settle: Session! {
+    tree = tree.render
+    called = tree.misses
+    loop {
+      let need = tree.unloaded
+      if (need.isEmpty) {
+        break
+      }
+      let keys = need.map { l => l.key }.join(", ")
+      if (tier == Tier.CLIENT) {
+        outbox = Call(states: need.map { l => encodeComponent(l) })
+        log += ["  needs data for ${keys}: call the server"]
+        break
+      }
+      rounds += 1
+      let q = db!
+      need.{{next: load(q)}}.each { r => tree = tree.put(r.next) }
+      log += ["  round ${rounds}: loaded ${keys}"]
+      tree = tree.render
+      called = (called + tree.misses).uniq
+    }
+    self
+  }
+
+  """
+  Handles a DOM event addressed to a handler of component `key`, the way the
+  host would: find the handler in that component's last view, run its pure
+  part here, and send its server part (if any) to the server.
+  """
+  fire(key: String!, name: String!, e: Event! = Event): Session! {
+    let h = tree.handler(key, name)
+    if (h == null) {
+      log += ["${key}.${name}: no such handler"]
+      return self
+    }
+    if (h.tier == Tier.CLIENT and tier == Tier.SERVER) {
+      log += ["${key}.${name}: client-only (reaches Browser), no server fallback"]
+      return self
+    }
+    let s = tree.store[key]!
+    tree = tree.put(h.run(s, e))
+    let action = h.call(s, e)
+    if (action == null) {
+      log += ["${key}.${name}: handled on the ${tierName}"]
+    } else if (tier == Tier.SERVER) {
+      db = action.apply(db!)
+      tree.loaders.each { l => tree = tree.put(l.load(db!)) }
+      log += ["${key}.${name}: applied ${kindOfAction(action)} in-process, reloaded loaders"]
+    } else {
+      outbox = Call(tokenOf(action), tree.loaders.map { l => encodeComponent(l) })
+      log += ["${key}.${name}: needs Db: call the server with ${kindOfAction(action)}"]
+    }
+    settled
+  }
+
+  """
+  Applies the server's reply: replaced data, then a render like any other.
+  """
+  receive(reply: Reply!): Session! {
+    outbox = null
+    reply.updates.each { u => tree = tree.put(decodeComponent(u)) }
+    log += ["  reply: ${reply.updates.length} component(s) updated"]
+    settled
+  }
+
+  let settled: Session! {
+    let before = tree.memo
+    let out = settle
+    let p = out.tree.patchesSince(before)
+    let calls = if (out.called.isEmpty) {
+      "no view called"
+    } else {
+      "called view of ${out.called.join(", ")}"
+    }
+    let reused = out.tree.memo.keys.filter { k => !out.called.contains(k) }
+    out.log += ["  ${calls}; reused ${reused.join(", ")}"] + p.map { x => "    " + x }
+    out
+  }
+
+  let tierName: String! { toString(tier).toLower }
+}
+
+"""
+What the server sends for a page: the HTML, and the component states the
+client hydrates from (Relay's store, LiveView's assigns).
+"""
+type Page {
+  html: String!
+  payload: [String!]!
+}
+
+type Server {
+  db: Db.Query!
+  log: [String!]! = []
+  reply: Reply! = Reply
+
+  """
+  A server-side session for a URL, settled: every mounted loader loaded.
+  """
+  session(url: String!): Session! {
+    let route = parseRoute(url)
+    if (route == null) {
+      raise "no route for ${url}"
+    }
+    let root = App(owner: route.owner)
+    Session(
+      Tier.SERVER,
+      Tree(root.key, store: [root.key: root :: Component!]),
+      db: db,
+    ).settle
+  }
+
+  page(url: String!): Page! {
+    let s = session(url)
+    Page(s.tree.html, s.tree.store.values.map { c => encodeComponent(c) })
+  }
+
+  """
+  Answers a Call: verify and apply its action, reload the loaders the client
+  sent, and return the ones whose data changed. Keeps only the database.
+  """
+  handle(call: Call!): Server! {
+    reply = Reply
+    if (call.token != "") {
+      let action = decodeAction(call.token)
+      if (action == null) {
+        log += ["rejected: bad token"]
+        return self
+      }
+      db = action.apply(db)
+      log += ["applied ${kindOfAction(action)} (db v${db.version})"]
+    }
+    let q = db
+    let updates = call.states.flatMap { s =>
+      case (decodeComponent(s)) {
+        l: Loader! => {
+          let next = encodeComponent(l.load(q))
+          if (next == s) { [] } else { [next] }
+        }
+        else => []
+      }
+    }
+    log += ["reloaded ${call.states.length} loader(s), ${updates.length} changed"]
+    reply = Reply(updates)
+    self
+  }
+}
+
+"""
+The client's side of a page: decode the states, render them with the same
+code the server ran, and check the markup matches what the server sent.
+"""
+hydrate(page: Page!): Session! {
+  let store = page.payload.reduce([:] :: Map[Component!]!) { m, s =>
+    let c = decodeComponent(s)
+    m.with(c.key, c)
+  }
+  let s = Session(Tier.CLIENT, Tree("app", store: store)).settle
+  if (s.tree.html != page.html) {
+    raise "hydration mismatch:\n${s.tree.html}\n${page.html}"
+  }
+  s.log += ["hydrated ${store.length} components; client render == server HTML"]
+  s
+}

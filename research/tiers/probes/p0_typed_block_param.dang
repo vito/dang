@@ -1,0 +1,17 @@
+# Result: syntax error. Block parameters take no type annotation (the
+# grammar's BlockParam is a bare symbol), so a handler can only get its
+# component's type from the signature it's passed for.
+#
+#   Error: syntax error: unexpected ': Counter!'
+#
+# Nor can a named, typed function stand in for a block argument (p0b).
+
+type Counter {
+  n: Int! = 0
+  incr: Counter! { n += 1; self }
+}
+
+# The handler syntax we'd like: a block parameter annotated with its
+# component's type.
+let h = [Counter].map { s: Counter! => s.incr }
+print(h)

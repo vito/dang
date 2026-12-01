@@ -1,0 +1,45 @@
+# Result: works, prints c, 6. The workaround app.dang uses: each component
+# type has its own `on`, whose block parameter is typed by that component, and
+# the single downcast lives in the adapter. Handlers are checked against their
+# own component; the `else` can only fire if the runtime routes a handler to
+# the wrong instance.
+
+interface Component {
+  key: String!
+}
+
+type Handler {
+  run(s: Component!): Component! { s }
+
+  new(&f(s: Component!): Component!) {
+    self.run = f
+    self
+  }
+}
+
+type Counter {
+  key: String! = "c"
+  n: Int! = 0
+
+  incr: Counter! { n += 1; self }
+
+  self {
+    on(&f(s: Counter!): Counter!): Handler! {
+      Handler { s =>
+        case (s) {
+          c: Counter! => f(c)
+          else => raise "handler of Counter routed to ${s.key}"
+        }
+      }
+    }
+  }
+}
+
+let h = Counter.on { s => s.incr }
+print(h.run(Counter).key)
+print(
+  case (h.run(Counter(n: 5))) {
+    c: Counter! => c.n
+    else => -1
+  },
+)

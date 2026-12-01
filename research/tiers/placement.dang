@@ -1,0 +1,149 @@
+# Placement by capability.
+#
+# Dang code has no I/O but its imports, so where a function may run follows
+# from which capability imports it reaches: Db (the server's database schema)
+# makes it server-only, Browser client-only, neither leaves it free to run on
+# either tier, and both is an error unless an explicit server call (an
+# Action) splits it. @server and @client pin a function to a tier; the checker
+# confirms the pin agrees with what the code reaches.
+#
+# Directives are metadata Dang code can't read, and Dang can't inspect its
+# own call graph, so the checker runs over a hand-written description of this
+# program (`program` below). The compiler already computes per-closure
+# effects (what a body writes and calls); it would compute this the same way.
+
+"""
+The function may run only on the server. It may reach Db.
+"""
+directive @server on FIELD_DEFINITION
+
+"""
+The function may run only on the client. It may reach Browser.
+"""
+directive @client on FIELD_DEFINITION
+
+"""
+A function as the checker sees it: what it reaches directly (functions, or
+the capability imports themselves), the server calls it makes (edges that
+cross the network explicitly, as data), and its annotation.
+"""
+type Fn {
+  name: String!
+  calls: [String!]! = []
+  remote: [String!]! = []
+  declared: Tier! = Tier.ANY
+
+  """
+  Stored in the tree as an event handler: it runs where the event fires.
+  """
+  handler: Boolean! = false
+}
+
+"""
+What the checker decided about one function.
+"""
+type Verdict {
+  name: String!
+  tier: Tier!
+  reaches: [String!]! = []
+  errors: [String!]! = []
+
+  describe: String! {
+    let caps = if (reaches.isEmpty) { "pure" } else { reaches.join("+") }
+    let base = "${name.padRight(18)} ${toString(tier).padRight(6)} (${caps})"
+    if (errors.isEmpty) { base } else { base + "\n    ! " + errors.join("\n    ! ") }
+  }
+}
+
+let capabilities = ["Db", "Browser"]
+
+"""
+The capability imports `name` reaches through direct calls. Server calls
+(`remote`) don't propagate: crossing the network is what they're for.
+"""
+reach(fns: [Fn!]!, name: String!, seen: [String!]! = []): [String!]! {
+  if (capabilities.contains(name)) {
+    return [name]
+  }
+  if (seen.contains(name)) {
+    return []
+  }
+  let f = fns.find { f => f.name == name }
+  if (f == null) {
+    return []
+  }
+  f.calls.flatMap { c => reach(fns, c, seen + [name]) }.uniq
+}
+
+check(fns: [Fn!]!): [Verdict!]! {
+  fns.map { f =>
+    let caps = reach(fns, f.name)
+    let db = caps.contains("Db")
+    let browser = caps.contains("Browser")
+    let inferred = case {
+      db and browser => Tier.ANY
+      db => Tier.SERVER
+      browser => Tier.CLIENT
+      else => Tier.ANY
+    }
+    let errors: [String!]! = []
+    if (db and browser) {
+      errors += ["reaches Db and Browser: no tier can run it; split it at a server call"]
+    }
+    if (f.declared != Tier.ANY and inferred != Tier.ANY and f.declared != inferred) {
+      errors += [
+        "declared @${toString(f.declared).toLower} but reaches ${caps.join("+")}, which is ${toString(inferred).toLower}-only",
+      ]
+    }
+    if (f.handler and db) {
+      errors += ["an event handler reaching Db: make the Db part an Action (a server call)"]
+    }
+    f.remote.each { r =>
+      if (reach(fns, r).contains("Browser")) {
+        errors += ["server call ${r} reaches Browser"]
+      }
+    }
+    let tier = if (f.declared != Tier.ANY) { f.declared } else { inferred }
+    Verdict(f.name, tier, reaches: caps, errors: errors)
+  }
+}
+
+"""
+This program's functions, as the compiler would see them. Html and the
+framework are pure and left out.
+"""
+program: [Fn!]! {
+  [
+    Fn("App.load", calls: ["Db"], declared: Tier.SERVER),
+    Fn("App.view", calls: ["link", "App.on"]),
+    Fn("App.show", calls: ["App.showing"], handler: true),
+    Fn("App.showing"),
+    Fn("Counter.view", calls: ["Counter.on"]),
+    Fn("Counter.inc", calls: ["Counter.incr"], handler: true),
+    Fn("Counter.dec", calls: ["Counter.decr"], handler: true),
+    Fn("TodoList.load", calls: ["Db"], declared: Tier.SERVER),
+    Fn("TodoList.view", calls: ["TodoList.on", "TodoList.remote"]),
+    Fn("TodoList.filter", calls: ["TodoList.only"], handler: true),
+    Fn("TodoList.toggle", remote: ["ToggleTodo.apply"], handler: true),
+    Fn("TodoList.add", remote: ["AddTodo.apply"], handler: true),
+    Fn("ToggleTodo.apply", calls: ["Db"], declared: Tier.SERVER),
+    Fn("AddTodo.apply", calls: ["Db"], declared: Tier.SERVER),
+    Fn("Viewport.measure", calls: ["Browser"], declared: Tier.CLIENT),
+    Fn("Viewport.fit", calls: ["Viewport.measure"], handler: true),
+    Fn("Viewport.view", calls: ["Viewport.onClient"]),
+  ]
+}
+
+"""
+Mistakes the checker must catch.
+"""
+mistakes: [Fn!]! {
+  program + [
+    # Toggling by writing Db straight from the handler, no server call.
+    Fn("TodoList.toggleNow", calls: ["ToggleTodo.apply"], handler: true),
+    # Saving the measured width to the database in one function.
+    Fn("Viewport.save", calls: ["Viewport.measure", "TodoList.load"]),
+    # A client-pinned view that loads its own data.
+    Fn("Report.view", calls: ["TodoList.load"], declared: Tier.CLIENT),
+  ]
+}

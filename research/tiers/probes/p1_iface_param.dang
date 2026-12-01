@@ -1,0 +1,35 @@
+# Result: rejected, correctly. Function parameters are contravariant, so a
+# handler of Counter is not a handler of any Component:
+#
+#   Error: Reassignment.Infer: cannot assign (s: Counter!): Counter! to
+#   (s: Component!): Component!: cannot use (s: Counter!): Counter! as
+#   (s: Component!): Component!
+#
+# This is the heart of it: storing `(Counter!) -> Counter!` in a tree of
+# many component types needs `Handler[Counter]` (a generic type) or an
+# existential; Dang has neither.
+
+interface Component {
+  key: String!
+}
+
+type Handler {
+  run(s: Component!): Component! { s }
+}
+
+type Counter {
+  key: String! = "c"
+  n: Int! = 0
+
+  incr: Counter! { n += 1; self }
+}
+
+# A handler typed to its own component, stored where any component's goes.
+# Block parameters can't be annotated (p0), and a function ref can't be
+# passed for a block parameter, so the typed handler is a named function
+# assigned to the stored field.
+let incrC(s: Counter!): Counter! { s.incr }
+
+let h = Handler
+h.run = &incrC
+print(h.run(Counter).key)

@@ -1,0 +1,19 @@
+# Stands in for the browser's capabilities, which a client host (Go/WASM)
+# would provide as an import: DOM measurement, local storage. Stubbed with
+# fixed answers so the simulation is deterministic. Code reaching this module
+# can only run on the client.
+
+"""
+The viewport's width in CSS pixels.
+"""
+viewportWidth: Int! { 375 }
+
+"""
+A value from localStorage, or null.
+"""
+storage(key: String!): String {
+  case (key) {
+    "theme" => "dark"
+    else => null
+  }
+}
