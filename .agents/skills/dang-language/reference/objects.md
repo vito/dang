@@ -92,7 +92,7 @@ myFun(&block(x: Int!): String!): String! { block(42) }   # block taking args
 do(&yield: b): b { yield * 2 }                    # arg type can be a type variable
 ```
 - At most **one** block parameter per function/constructor; it must come **last**.
-- A block parameter may have a **default block**, making it optional: `div(class: String = null, &children: [Node!]! = { [] }): Node!`, `twice(n: Int!, &f(x: Int!): Int! = { x => x * 2 })`. Omitting the block runs the default (as part of the call, like an argument default: it sees earlier params, not the block param itself; no `return`/`break`; can't write outer state). Inside the body the param is always callable. Types print it as `&block: (): [Node!]! = …`.
+- A block parameter may have a **default block**, making it optional: `div(class: String = null, &children: [Node!]! = { [] }): Node!`, `twice(n: Int!, &f(x: Int!): Int! = { x => x * 2 })`. Omitting the block gives the body the default, created at call time like an argument default: it sees the args (and a method's `self`) as passed, not the body's later writes to them, nor the block param itself; no `return`/`break`; can't write outer state. It runs whenever the body calls the param (zero, one or many times). Inside the body the param is always callable. Types print it as `&block: (): [Node!]! = …`.
 - Callers pass a trailing brace block:
 ```dang
 twice { 21 }                  # ⇒ 42

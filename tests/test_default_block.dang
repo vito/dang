@@ -57,6 +57,15 @@ shadow(&base: Int! = { base + 1 }): Int! { base }
 assert { shadow == 6 }
 assert { shadow { 1 } == 1 }
 
+# Like an argument default, the default block is made at call entry: it sees
+# the arguments as passed, not the body's later writes to them.
+late(n: Int!, &k: Int! = { n }): Int! {
+  n = 10
+  k
+}
+
+assert { late(1) == 1 }
+
 # A generic default.
 pick(x: a, &f(v: a): a = { v => v }): a { f(x) }
 
@@ -87,12 +96,25 @@ type Box {
   apply(&f(x: Int!): Int! = { x => x }): Int! { f(n) }
 
   doubled(&n: Int! = { n * 2 }): Int! { n }
+
+  # A method's default sees `self` as it was when the method was called.
+  bumped(&k: Int! = { n }): Int! {
+    self.n = 50
+    k
+  }
+
+  bumpedBare(&k: Int! = { self.n }): Int! {
+    n = 60
+    k + n
+  }
 }
 
 assert { Box(3).apply == 3 }
 assert { Box(3).apply { x => x * 10 } == 30 }
 assert { Box(3).doubled == 6 }
 assert { Box(3).doubled { 1 } == 1 }
+assert { Box(3).bumped == 3 }
+assert { Box(3).bumpedBare == 63 }
 
 type Made {
   v: Int!
@@ -106,6 +128,22 @@ type Made {
 assert { Made.v == 7 }
 assert { Made(2).v == 8 }
 assert { Made(2) { b => b * 100 }.v == 200 }
+
+# So does a constructor's: the parameters and fields as they were before
+# new()'s body.
+type Late {
+  base: Int! = 1
+  v: Int!
+
+  new(n: Int! = 2, &k: Int! = { base + n }) {
+    n = 10
+    self.base = 100
+    self.v = k
+    self
+  }
+}
+
+assert { Late.v == 3 }
 
 # An optional block satisfies an interface whose block is required, or which
 # takes none.

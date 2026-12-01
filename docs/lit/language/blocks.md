@@ -103,11 +103,13 @@ tag(name: String!, &children: String! = { "" }): String! {
 [tag("br"), tag("p") { "hi" }]
 ```
 
-The default runs as part of the call, like an argument default: it sees the
-earlier parameters but not the block parameter itself, can't `return` or
-`break` (there's nothing to leave), and can't write anything declared outside
-it. A function whose arguments and block are all optional auto-calls on a bare
-reference.
+Like an argument default, the default block is created when the function is
+called, seeing the arguments (and, in a method, `self`) as passed: writes the
+body makes to them later don't reach it. It runs whenever the body calls the
+parameter — zero, one or many times. It doesn't see the block parameter
+itself, can't `return` or `break` (there's nothing to leave), and can't write
+anything declared outside it. A function whose arguments and block are all
+optional auto-calls on a bare reference.
 
 ## Optional parameters
 

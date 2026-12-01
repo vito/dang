@@ -2063,6 +2063,15 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 // in fnScope, evaluating defaults for the ones left out. It returns the scope
 // to run the body in: fnScope, or a scope derived from it.
 func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args map[string]Value, block Value) (ValueScope, error) {
+	// The arguments as bound, which a default block sees (see below).
+	var bound []Keyed[Value]
+	bind := func(local string, val Value) {
+		fnScope.Bind(local, val, PrivateVisibility)
+		if f.DefaultBlock != nil {
+			bound = append(bound, Keyed[Value]{Key: local, Value: val})
+		}
+	}
+
 	// Bind arguments to the function environment
 	for i, argName := range f.Args {
 		local := argName
@@ -2078,12 +2087,12 @@ func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args ma
 					if err != nil {
 						return nil, fmt.Errorf("evaluating default value for argument %q: %w", argName, err)
 					}
-					fnScope.Bind(local, defaultVal, PrivateVisibility)
+					bind(local, defaultVal)
 				} else {
-					fnScope.Bind(local, val, PrivateVisibility)
+					bind(local, val)
 				}
 			} else {
-				fnScope.Bind(local, val, PrivateVisibility)
+				bind(local, val)
 			}
 		} else if defaultExpr, hasDefault := f.Defaults[argName]; hasDefault {
 			// Use default value when argument not provided.
@@ -2092,20 +2101,29 @@ func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args ma
 			if err != nil {
 				return nil, fmt.Errorf("evaluating default value for argument %q: %w", argName, err)
 			}
-			fnScope.Bind(local, defaultVal, PrivateVisibility)
+			bind(local, defaultVal)
 		} else {
-			fnScope.Bind(local, NullValue{}, PrivateVisibility)
+			bind(local, NullValue{})
 		}
 	}
 
 	// Bind the block parameter, if the function has one: the caller's block,
-	// or else the default block, made in the call's scope (after the other
-	// arguments, which it may read). The default doesn't see the parameter
-	// (an outer binding of its name is what it reads), so the parameter is
-	// then bound in a scope of the body's own.
+	// or else the default block.
 	if f.BlockParamName != "" {
 		if block == nil && f.DefaultBlock != nil {
-			defaultBlock, err := EvalNode(ctx, fnScope, f.DefaultBlock)
+			// Like an argument default, the default block is made at call
+			// entry and sees the arguments and `self` as they are now: it
+			// closes over a sealed fork of the call's scope holding its own
+			// copies of them and its own `self` cell, so the body's writes
+			// (to a parameter, or to `self`) don't reach it however late it
+			// runs. It doesn't see the block parameter either (an outer
+			// binding of its name is what it reads), so that is bound in a
+			// scope of the body's own.
+			defScope := forkTaskScope(fnScope)
+			for _, arg := range bound {
+				defScope.Bind(arg.Key, arg.Value, PrivateVisibility)
+			}
+			defaultBlock, err := EvalNode(ctx, defScope, f.DefaultBlock)
 			if err != nil {
 				return nil, fmt.Errorf("evaluating default block for %q: %w", f.BlockParamName, err)
 			}
