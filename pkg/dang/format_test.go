@@ -50,7 +50,6 @@ print(cases.length)
     name: "first case with a long enough name",
     expected: "an error message that pushes the record past the width"
   }},
-
   {{
     name: "second case with a long enough name",
     expected: "another error message that pushes the record past the width"
@@ -1750,6 +1749,34 @@ pub y = 1`,
   # "b",
 ]
 pub y = 1
+`,
+		},
+		{
+			name: "multi-line element adds no blank line after it",
+			input: `pub x = [
+  f(
+    1,
+  ),
+  g(2),
+
+  h(
+    3,
+  ),
+  # c
+  i(4),
+]`,
+			expected: `pub x = [
+  f(
+    1,
+  ),
+  g(2),
+
+  h(
+    3,
+  ),
+  # c
+  i(4),
+]
 `,
 		},
 		{

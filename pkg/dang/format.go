@@ -3338,6 +3338,11 @@ func (f *Formatter) formatListMultiline(l *List) {
 				f.emitTrailingComment(elemLoc.Line)
 			}
 			f.emitTrailingComment(nodeEndLine(l.Elements[i]))
+			// A multi-line element's last line is the last one written, so
+			// the next element isn't taken to follow a blank line.
+			if end := nodeEndLine(l.Elements[i]); end > f.lastLine {
+				f.lastLine = end
+			}
 			f.newline()
 			i++
 		}
