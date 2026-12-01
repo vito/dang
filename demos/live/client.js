@@ -6,11 +6,16 @@
   const types = ["click", "dblclick", "submit", "input", "change", "keydown"];
 
   // Elements with handlers say which events they take in data-on: "click",
-  // or "keydown:Enter" for one key.
+  // or "keydown:Enter" for one key (the space bar's spelled Space).
   const takes = (el, ev) => {
     const on = (el.dataset.on || "").split(" ");
-    return on.includes(ev.type) || (ev.type === "keydown" && on.includes("keydown:" + ev.key));
+    const key = ev.key === " " ? "Space" : ev.key;
+    return on.includes(ev.type) || (ev.type === "keydown" && on.includes("keydown:" + key));
   };
+
+  // The version of the view on the page, which the server finds the event's
+  // handler in: the element at a path then may not be the one there now.
+  const version = () => Number(app.firstElementChild?.dataset.version || 0);
 
   for (const type of types) {
     app.addEventListener(type, (ev) => {
@@ -21,6 +26,7 @@
       if (!el || el === app) return;
       if (type === "submit" || type === "keydown") ev.preventDefault();
       send({
+        version: version(),
         path: el.dataset.path,
         type,
         value: typeof ev.target.value === "string" ? ev.target.value : "",
@@ -44,20 +50,24 @@
     busy = true;
     while (queue.length) {
       const ev = queue.shift();
-      const res = await fetch("/event?visitor=" + visitor, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(ev),
-      });
-      const body = await res.text();
-      if (!res.ok) {
-        console.error(body);
-        continue;
-      }
-      if (!queue.length) {
-        const next = document.createElement("template");
-        next.innerHTML = body;
-        morphChildren(app, next.content);
+      try {
+        const res = await fetch("/event?visitor=" + visitor, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(ev),
+        });
+        const body = await res.text();
+        if (!res.ok) {
+          console.error(body);
+          continue;
+        }
+        if (!queue.length) {
+          const next = document.createElement("template");
+          next.innerHTML = body;
+          morphChildren(app, next.content);
+        }
+      } catch (err) {
+        console.error(err);
       }
     }
     busy = false;
@@ -96,6 +106,10 @@
         const value = y.getAttribute("value") || "";
         if (x.value !== value) x.value = value;
       }
+    } else if (x.tagName === "TEXTAREA") {
+      if (x.value !== y.textContent) x.value = y.textContent;
+    } else if (x.tagName === "OPTION") {
+      x.selected = y.hasAttribute("selected");
     }
     morphChildren(x, y);
   };

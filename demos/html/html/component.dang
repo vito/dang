@@ -20,24 +20,34 @@ interface Component[m] {
 }
 
 """
-A running component: the current one, and the view it last rendered, whose
-handlers the next event goes to.
+A running component: the current one, and the views it rendered, whose
+handlers events go to.
 """
 type Runtime[m] {
   app: Component[m]!
   tree: Node[m]!
 
   """
-  How many messages the runtime has dispatched.
+  How many messages the runtime has dispatched: the version of tree.
   """
   version: Int! = 0
 
   """
-  The runtime after a DOM event at path, the child indexes from the view's
-  root to the element with the handler, joined with ".". An event nothing
-  handles leaves it as it is.
+  The views before tree, newest first. A client sends events from the view
+  it shows, which may be a few versions old when events come quickly: their
+  handlers are found in that view, not in whatever sits at the same place
+  now.
+  """
+  past: [Node[m]!]! = []
+
+  """
+  The runtime after a DOM event in the view of the given version, at path:
+  the child indexes from the view's root to the element with the handler,
+  joined with ".". An event nothing handles, or from a view too old to
+  remember, leaves it as it is.
   """
   fire(
+    version: Int!,
     path: String!,
     type: String!,
     value: String! = "",
@@ -45,7 +55,8 @@ type Runtime[m] {
     key: String! = "",
   ): Runtime[m]! {
     let e = Event(type, value: value, checked: checked, key: key)
-    let el = elementAt(tree, parsePath(path))
+    let seen = viewAt(version)
+    let el = if (seen == null) { null } else { elementAt(seen, parsePath(path)) }
     let h = if (el == null) { null } else { el.on.find { h => h.takes(e) } }
     if (h == null) {
       self
@@ -58,6 +69,7 @@ type Runtime[m] {
   The runtime after msg: the component updated, and viewed again.
   """
   dispatch(msg: m): Runtime[m]! {
+    past = ([tree] + past).takeFirst(remembered)
     app = app.update(msg)
     tree = app.view(Events)
     version += 1
@@ -65,11 +77,32 @@ type Runtime[m] {
   }
 
   """
-  The view as HTML for a client runtime: each element with handlers says
-  which events it takes and where it is.
+  The view as HTML for a client runtime: the root says which version it is,
+  and each element with handlers which events it takes and where it is.
   """
-  html: String! { liveHtml(tree, []) }
+  html: String! {
+    case (tree) {
+      e: Element[m]! => liveHtml(
+        e.withAttr("data-version", toString(version)),
+        [],
+      )
+      else => liveHtml(tree, [])
+    }
+  }
+
+  let viewAt(v: Int!): Node[m] {
+    if (v == version) {
+      tree
+    } else if (v < version) {
+      past[version - v - 1]
+    } else {
+      null
+    }
+  }
 }
+
+# How many views a runtime keeps besides its newest.
+let remembered = 16
 
 """
 Starts a component.
@@ -95,8 +128,15 @@ let elementAt[m](n: Node[m]!, path: [Int!]!): Element[m] {
 }
 
 # A handler as the client matches it: its event, and for a keydown its key.
+# Tokens are separated by spaces, so the space bar's key is spelled Space.
 let handlerToken[m](h: Handler[m]!): String! {
-  if (h.key == null) { h.event } else { "${h.event}:${h.key}" }
+  if (h.key == null) {
+    h.event
+  } else if (h.key == " ") {
+    "${h.event}:Space"
+  } else {
+    "${h.event}:${h.key}"
+  }
 }
 
 let liveHtml[m](n: Node[m]!, path: [Int!]!): String! {

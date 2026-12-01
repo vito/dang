@@ -7,9 +7,10 @@
 //	go run ./demos/live demos/live/counters
 //
 // The app's directory is a Dang module defining `live`, a Runtime (see
-// demos/html/html/component.dang). Each visitor's runtime is a session of
-// the module: an event rebinds the session's `live` to the runtime after it,
-// so the module, and every other visitor, keep their own.
+// demos/html/html/component.dang). The server keeps each visitor's runtime,
+// an immutable Dang value, and handles an event by binding it as `live` in a
+// fresh session of the module and evaluating `live.fire(...)` there: the
+// module, and every other visitor, keep their own.
 package main
 
 import (
@@ -73,10 +74,10 @@ func newServer(mod *dang.Module) *server {
 	return srv
 }
 
-// A visitor is one page load's runtime: a session of the app's module.
+// A visitor is one page load's runtime.
 type visitor struct {
 	mu      sync.Mutex
-	session *dang.Session
+	runtime dang.Value
 }
 
 func (srv *server) page(w http.ResponseWriter, r *http.Request) {
@@ -85,15 +86,19 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	v := &visitor{session: session}
-	view, err := v.eval(r.Context(), "live.html")
+	runtime, err := eval(r.Context(), session, "live")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	view, err := evalString(r.Context(), session, "live.html")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	id := newID()
 	srv.mu.Lock()
-	srv.visitors[id] = v
+	srv.visitors[id] = &visitor{runtime: runtime}
 	srv.mu.Unlock()
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -113,8 +118,10 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 `, styleCSS, html.EscapeString(id), view, clientJS)
 }
 
-// wireEvent is what the client sends for a DOM event.
+// wireEvent is what the client sends for a DOM event: the version of the view
+// it happened in, where, and what the handler may read.
 type wireEvent struct {
+	Version int    `json:"version"`
 	Path    string `json:"path"`
 	Type    string `json:"type"`
 	Value   string `json:"value"`
@@ -136,13 +143,14 @@ func (srv *server) event(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The event's fields go into the snippet as string literals that escape
-	// every character but letters, digits and spaces, so nothing the client
-	// sends can be anything but a string.
-	src := fmt.Sprintf("live = live.fire(%s, %s, value: %s, checked: %t, key: %s)\nlive.html",
-		dangString(ev.Path), dangString(ev.Type), dangString(ev.Value), ev.Checked, dangString(ev.Key))
+	// The event's strings go into the snippet as literals that escape every
+	// character but letters, digits and spaces, so nothing the client sends
+	// can be anything but a string.
+	src := fmt.Sprintf("live.fire(%d, %s, %s, value: %s, checked: %t, key: %s)",
+		ev.Version, dangString(ev.Path), dangString(ev.Type), dangString(ev.Value), ev.Checked, dangString(ev.Key))
+
 	start := time.Now()
-	view, err := v.eval(r.Context(), src)
+	view, err := v.handle(r.Context(), srv.mod, src)
 	if err != nil {
 		log.Printf("%s %s: %v", ev.Type, ev.Path, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -153,21 +161,52 @@ func (srv *server) event(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, view)
 }
 
-// eval runs a snippet in the visitor's session, returning its string result.
-func (v *visitor) eval(ctx context.Context, src string) (string, error) {
+// handle evaluates fire, a snippet returning the visitor's runtime after an
+// event, in a session of its own, and returns the new runtime's view.
+//
+// A session is used once: every snippet joining a session adds a frame to
+// it, so one kept for the visitor would hold every runtime it ever had.
+func (v *visitor) handle(ctx context.Context, mod *dang.Module, fire string) (string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	snippet, err := v.session.Check(ctx, "", src)
+	session, err := mod.NewSession(ctx)
 	if err != nil {
 		return "", err
 	}
-	val, err := snippet.Eval(ctx)
+	if err := session.Rebind("live", v.runtime); err != nil {
+		return "", err
+	}
+	next, err := eval(ctx, session, fire)
+	if err != nil {
+		return "", err
+	}
+	if err := session.Rebind("live", next); err != nil {
+		return "", err
+	}
+	view, err := evalString(ctx, session, "live.html")
+	if err != nil {
+		return "", err
+	}
+	v.runtime = next
+	return view, nil
+}
+
+func eval(ctx context.Context, session *dang.Session, src string) (dang.Value, error) {
+	snippet, err := session.Check(ctx, "", src)
+	if err != nil {
+		return nil, err
+	}
+	return snippet.Eval(ctx)
+}
+
+func evalString(ctx context.Context, session *dang.Session, src string) (string, error) {
+	val, err := eval(ctx, session, src)
 	if err != nil {
 		return "", err
 	}
 	s, ok := val.(dang.StringValue)
 	if !ok {
-		return "", fmt.Errorf("expected a String, got %s", val)
+		return "", fmt.Errorf("%s: expected a String, got %s", src, val)
 	}
 	return s.Val, nil
 }
