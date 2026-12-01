@@ -876,7 +876,10 @@ func matchesType(val Value, pattern *Type) bool {
 	// Resolve both sides to their canonical type so that narrowed
 	// projections compare against the same identity.
 	valCanon := canonicalModule(valMod)
-	patCanon := canonicalModule(pattern)
+	// Values don't carry their type arguments: a pattern on an instance of
+	// a generic type matches by its origin. That is sound because the
+	// pattern overlaps the operand's static type, which says the rest.
+	patCanon := canonicalModule(pattern).Origin()
 	if valCanon == patCanon {
 		return true
 	}
@@ -1324,7 +1327,7 @@ func typeNodeString(t TypeNode) string {
 		}
 		return "{{" + strings.Join(fields, ", ") + "}}"
 	case VariableTypeNode:
-		return string(rune(tn.Name))
+		return tn.Name
 	default:
 		return fmt.Sprintf("%v", t)
 	}

@@ -666,6 +666,11 @@ func diagnoseAssignment(have, want hm.Type) error {
 	if !ok {
 		return nil
 	}
+	if haveMod.origin != nil && haveMod.origin == wantMod.origin {
+		if reason := typeArgsMismatch(haveMod, wantMod); reason != "" {
+			return fmt.Errorf("cannot use %s as %s: %s", have, want, reason)
+		}
+	}
 	if len(issues) == 0 && wantMod.isStructural() && haveMod.Named != "" {
 		// An interface declared in Dang takes a type of its shape, which
 		// this one isn't, though no public field says why (see

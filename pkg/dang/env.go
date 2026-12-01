@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
 	"github.com/vito/dang/v2/pkg/introspection"
@@ -290,6 +291,19 @@ type Type struct {
 	// builtinImports marks the frame of builtin imports below a module's
 	// own frame (see builtinImportsTypeScope).
 	builtinImports bool
+
+	// Generic types (see generics.go). typeParams are a generic type's
+	// parameters; origin and typeArgs make an instance of one, whose
+	// members are its origin's read for its arguments. instances interns an
+	// origin's instances. genericSupers are the generic interfaces and
+	// unions a type belongs to, and memberArgs a generic union's members'
+	// arguments, in terms of the declaring type's parameters.
+	typeParams    []hm.TypeVariable
+	origin        *Type
+	typeArgs      []hm.Type
+	instances     *instanceTable
+	genericSupers []genericSuper
+	memberArgs    map[*Type][]hm.Type
 }
 
 func NewType(name string, kind Kind) *Type {
@@ -825,6 +839,15 @@ func introspectionTypeRefToTypeNode(ref *introspection.TypeRef) TypeNode {
 }
 
 func (e *Type) Bindings(visibility Visibility) iter.Seq2[string, *hm.Scheme] {
+	if e.origin != nil {
+		return func(yield func(string, *hm.Scheme) bool) {
+			for name, s := range e.origin.Bindings(visibility) {
+				if !yield(name, e.instScheme(s)) {
+					return
+				}
+			}
+		}
+	}
 	return func(yield func(string, *hm.Scheme) bool) {
 		seen := map[string]bool{}
 		for _, name := range e.varOrder {
@@ -863,6 +886,9 @@ func (e *Type) Bindings(visibility Visibility) iter.Seq2[string, *hm.Scheme] {
 var _ hm.Substitutable = (*Type)(nil)
 
 func (e *Type) Apply(subs hm.Subs) hm.Substitutable {
+	if e.origin != nil {
+		return e.instanceApply(subs)
+	}
 	if len(subs) == 0 || len(e.FreeTypeVar()) == 0 {
 		return e
 	}
@@ -875,6 +901,9 @@ func (e *Type) Apply(subs hm.Subs) hm.Substitutable {
 
 func (e *Type) FreeTypeVar() hm.TypeVarSet {
 	var retVal hm.TypeVarSet
+	for _, a := range e.typeArgs {
+		retVal = a.FreeTypeVar().Union(retVal)
+	}
 	// for _, v := range e.vars {
 	// 	retVal = v.FreeTypeVar().Union(retVal)
 	// }
@@ -907,6 +936,10 @@ func (e *Type) SetVisibility(name string, visibility Visibility) {
 }
 
 func (e *Type) SchemeOf(name string) (*hm.Scheme, bool) {
+	if e.origin != nil {
+		s, ok := e.origin.SchemeOf(name)
+		return e.instScheme(s), ok
+	}
 	s, ok := e.vars[name]
 	if ok {
 		return s, ok
@@ -918,6 +951,10 @@ func (e *Type) SchemeOf(name string) (*hm.Scheme, bool) {
 }
 
 func (e *Type) LocalSchemeOf(name string) (*hm.Scheme, bool) {
+	if e.origin != nil {
+		s, ok := e.origin.LocalSchemeOf(name)
+		return e.instScheme(s), ok
+	}
 	s, ok := e.vars[name]
 	return s, ok
 }
@@ -932,6 +969,9 @@ func (e *Type) Clone() hm.Env {
 }
 
 func (e *Type) GetDynamicScopeType() hm.Type {
+	if e.origin != nil {
+		return e.origin.GetDynamicScopeType()
+	}
 	if e.dynamicScopeType != nil {
 		return e.dynamicScopeType
 	}
@@ -946,6 +986,9 @@ func (e *Type) SetDynamicScopeType(t hm.Type) {
 }
 
 func (e *Type) NamedTypes() iter.Seq2[string, TypeScope] {
+	if e.origin != nil {
+		return e.origin.NamedTypes()
+	}
 	return func(yield func(string, TypeScope) bool) {
 		for name, env := range e.objects {
 			if !yield(name, env) {
@@ -1006,6 +1049,9 @@ func (e *Type) NamedType(name string) (TypeScope, bool) {
 }
 
 func (e *Type) LocalNamedType(name string) (TypeScope, bool) {
+	if e.origin != nil {
+		return e.origin.LocalNamedType(name)
+	}
 	t, ok := e.objects[name]
 	return t, ok
 }
@@ -1049,6 +1095,9 @@ func (e *Type) SetDocString(name string, docString string) {
 
 // GetDocString gets the documentation string for a symbol
 func (e *Type) GetDocString(name string) (string, bool) {
+	if e.origin != nil {
+		return e.origin.GetDocString(name)
+	}
 	if docString, ok := e.docStrings[name]; ok {
 		return docString, true
 	}
@@ -1067,6 +1116,9 @@ func (e *Type) SetDirectives(name string, directives []*DirectiveApplication) {
 
 // GetDirectives gets the documentation string for a symbol
 func (e *Type) GetDirectives(name string) []*DirectiveApplication {
+	if e.origin != nil {
+		return e.origin.GetDirectives(name)
+	}
 	if fieldDirectives, ok := e.fieldDirectives[name]; ok {
 		return fieldDirectives
 	}
@@ -1146,6 +1198,10 @@ func createFunctionTypeFromDef(def BuiltinDef) *hm.FunctionType {
 // naturally ("field x not found in Foo"); it is never entered into any type
 // namespace, so the shared name cannot collide with a real lookup.
 func (e *Type) MetaType() *Type {
+	if e.origin != nil {
+		// A generic type's name is one namespace, whatever its arguments.
+		return e.origin.MetaType()
+	}
 	if e.meta == nil {
 		m := NewType(e.Named, ObjectKind)
 		m.metaOf = e
@@ -1212,6 +1268,9 @@ func (e *Type) InstanceType() *Type { return e.metaOf }
 // binding: the two live on separate tables by construction. Returns
 // (nil, false) when e declares no statics or has no such static.
 func (e *Type) StaticScheme(name string) (*hm.Scheme, bool) {
+	if e.origin != nil {
+		return e.origin.StaticScheme(name)
+	}
 	if e.meta == nil {
 		return nil, false
 	}
@@ -1236,6 +1295,9 @@ func (e *Type) StaticVisibility(name string) Visibility {
 // an unmarked declaration is public (visOrPublic), so only an explicit `let`
 // reads back private.
 func (e *Type) Visibility(name string) Visibility {
+	if e.origin != nil {
+		return e.origin.Visibility(name)
+	}
 	if v, ok := e.visibility[name]; ok {
 		return v
 	}
@@ -1319,6 +1381,13 @@ func (e *Type) GetTypeDocString() string {
 }
 
 func (e *Type) AsRecord() *RecordType {
+	if e.origin != nil {
+		rec := e.origin.AsRecord()
+		for i, f := range rec.Fields {
+			rec.Fields[i].Value = e.instScheme(f.Value)
+		}
+		return rec
+	}
 	var rec RecordType
 	for name, scheme := range e.vars {
 		rec.Fields = append(rec.Fields, Keyed[*hm.Scheme]{
@@ -1336,9 +1405,29 @@ var _ hm.Type = (*Type)(nil)
 
 func (t *Type) Name() string                                  { return t.Named }
 func (t *Type) Normalize(k, v hm.TypeVarSet) (hm.Type, error) { return t, nil }
-func (t *Type) Types() hm.Types                               { return nil }
+
+// Types returns an instance's type arguments, so that walks over a type's
+// components (free variables, canonical renaming) reach them. Unification
+// never pairs them up by position: it handles instances itself (see
+// hm.Applied).
+func (t *Type) Types() hm.Types { return t.typeArgs }
+
+// TypeConstructor implements hm.Applied for generic instances.
+func (t *Type) TypeConstructor() (any, []hm.Type) {
+	if t.origin == nil {
+		return nil, nil
+	}
+	return t.origin, t.typeArgs
+}
 
 func (t *Type) String() string {
+	if t.origin != nil {
+		args := make([]string, len(t.typeArgs))
+		for i, a := range t.typeArgs {
+			args[i] = a.String()
+		}
+		return t.origin.String() + "[" + strings.Join(args, ", ") + "]"
+	}
 	if t.metaOf != nil {
 		// A meta-type displays as the type it describes, qualifier
 		// included (`Dagger.JSON`).
@@ -1372,6 +1461,11 @@ func (t *Type) Eq(other hm.Type) bool {
 	if !ok {
 		return false
 	}
+	if t.origin != nil || otherMod.origin != nil {
+		// Instances of one generic type with equal arguments are the same
+		// type, interned or not (a weak variable may have been bound since).
+		return t == otherMod || t.origin == otherMod.origin && typeArgsEq(t.typeArgs, otherMod.typeArgs)
+	}
 	if t.Named != "" {
 		// Named modules are only equal if they're the exact same instance (pointer equality)
 		return t == otherMod
@@ -1400,17 +1494,18 @@ func (t *Type) Supertypes() []hm.Type {
 	if t.Kind != ObjectKind && t.Kind != InterfaceKind {
 		return nil
 	}
-	if len(t.interfaces) == 0 && len(t.unions) == 0 {
+	base := t.Origin()
+	if len(base.interfaces) == 0 && len(base.unions) == 0 && len(base.genericSupers) == 0 {
 		return nil
 	}
-	result := make([]hm.Type, 0, len(t.interfaces)+len(t.unions))
-	for _, iface := range t.interfaces {
+	result := make([]hm.Type, 0, len(base.interfaces)+len(base.unions)+len(base.genericSupers))
+	for _, iface := range base.interfaces {
 		result = append(result, iface.(hm.Type))
 	}
-	for _, union := range t.unions {
+	for _, union := range base.unions {
 		result = append(result, union.(hm.Type))
 	}
-	return result
+	return append(result, t.genericSupertypes()...)
 }
 
 // AcceptsCoercionFrom implements hm.Coercible for explicit scalar/enum casts.
@@ -1474,9 +1569,22 @@ func (m *Type) GetImplementers() []TypeScope {
 	return m.implementers
 }
 
-// ImplementsInterface checks if this type implements the given interface
+// ImplementsInterface checks if this type implements the given interface.
+// A generic interface is implemented by origin, whatever the arguments: the
+// question is asked of runtime values, whose arguments are erased.
 func (m *Type) ImplementsInterface(iface TypeScope) bool {
-	return slices.Contains(m.interfaces, iface)
+	base := m.Origin()
+	if slices.Contains(base.interfaces, iface) {
+		return true
+	}
+	if it, ok := iface.(*Type); ok {
+		for _, gs := range base.genericSupers {
+			if gs.super == it.Origin() {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // AddMember adds a member type to this union (for union modules).
@@ -1501,14 +1609,18 @@ func (m *Type) LinkMember(member TypeScope) {
 	}
 }
 
-// GetMembers returns the member types of this union (for union modules)
+// GetMembers returns the member types of this union (for union modules). A
+// generic union's instance has its members' instances for its arguments.
 func (m *Type) GetMembers() []TypeScope {
+	if m.origin != nil {
+		return m.instanceMembers()
+	}
 	return m.members
 }
 
 // HasMember checks if this union contains the given type as a member
 func (m *Type) HasMember(t TypeScope) bool {
-	return slices.Contains(m.members, t)
+	return slices.Contains(m.GetMembers(), t)
 }
 
 // GetUnions returns the unions this type is a member of

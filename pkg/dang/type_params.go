@@ -20,10 +20,20 @@ type TypeParam struct {
 
 func (p *TypeParam) GetSourceLocation() *SourceLocation { return p.Loc }
 
+// validTypeParamName reports whether name may name a type parameter: a
+// single lowercase letter, like the type variables written in types. (The
+// grammar takes a word, so longer names can come; hm.NamedVar already
+// interns them. What holds them back is that a lowercase word in a type
+// position would then parse, turning the single-brace record pitfall, `{
+// name: value }`, from a syntax error into a type error.)
+func validTypeParamName(name string) bool {
+	return len(name) == 1 && name[0] >= 'a' && name[0] <= 'z'
+}
+
 // variable returns the type variable p declares: its letter, bounded as p
 // is (by the bounds checkTypeParams finds; others it reports).
 func (p *TypeParam) variable() hm.TypeVariable {
-	tv := hm.TypeVariable([]rune(p.Name)[0])
+	tv := hm.NamedVar(p.Name)
 	for _, b := range p.Bounds {
 		if c, ok := lookupConstraint(b); ok {
 			tv = hm.Bound(tv, c.Constraint)
@@ -196,7 +206,7 @@ func withTypeParams(ctx context.Context, params []*TypeParam) context.Context {
 	}
 	names := map[hm.TypeVariable]bool{}
 	for _, p := range params {
-		if r := []rune(p.Name); len(r) != 1 || r[0] < 'a' || r[0] > 'z' {
+		if !validTypeParamName(p.Name) {
 			continue // rejected by checkTypeParams
 		}
 		tv := p.variable()
@@ -234,7 +244,7 @@ func checkTypeParams(name string, params []*TypeParam, sig ...hm.Type) error {
 	}
 	declared := map[string]*TypeParam{}
 	for _, p := range params {
-		if r := []rune(p.Name); len(r) != 1 || r[0] < 'a' || r[0] > 'z' {
+		if !validTypeParamName(p.Name) {
 			return NewInferError(fmt.Errorf("type parameter %s: a type parameter is a single lowercase letter, like `a`", p.Name), p)
 		}
 		if _, dup := declared[p.Name]; dup {
