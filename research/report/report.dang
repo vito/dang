@@ -1,0 +1,310 @@
+# Renders the research report as one self-contained HTML page:
+#
+#   dang research/report > research/report/index.html
+import Html
+
+let branch = "https://github.com/vito/dang/tree/research-dynamic-web"
+
+# Dang source, highlighted in one pass over its escaped text so that no
+# replacement can touch the markup another one inserted.
+let tokenPattern: Regexp! = `(?P<r>&amp;[A-Za-z][A-Za-z.]*)|(?P<ent>&(?:lt|gt|amp);)|(?P<c>#[^\n]*)|(?P<s>"(?:[^"\\\n]|\\.)*")|(?P<d>@[A-Za-z]+)|(?P<k>\b(?:import|type|union|interface|implements|let|case|if|else|self|true|false|null)\b)|(?P<t>\b[A-Z][A-Za-z0-9]*!?)`
+
+let tokenClass(n: Map[String]!): String {
+  if (n["ent"] != null) {
+    null
+  } else if (n["c"] != null) {
+    "c"
+  } else if (n["s"] != null) {
+    "s"
+  } else if (n["d"] != null) {
+    "d"
+  } else if (n["k"] != null) {
+    "k"
+  } else if (n["t"] != null) {
+    "t"
+  } else if (n["r"] != null) {
+    "r"
+  } else {
+    null
+  }
+}
+
+let highlight(src: String!): Raw! {
+  raw(
+    Text(src).render.rewriteMatches(tokenPattern) { m =>
+      let cls = tokenClass(m.named)
+      if (cls == null) { m.string } else { `<span class="${cls}">${m.string}</span>` }
+    },
+  )
+}
+
+let codeBlock(src: String!, lang: String!): Element! {
+  let lines = src.split("\n").length
+  div(class: "code") {[
+    div(class: "code-head") {[
+      span(lang),
+      span("${lines} lines", class: "count"),
+    ]},
+    pre { [code { [highlight(src)] }] },
+  ]}
+}
+
+let dots(n: Int!): String! {
+  [1, 2, 3, 4, 5].map { i => if (i <= n) { "●" } else { "○" } }.join("")
+}
+
+let score(label: String!, n: Int!, best: Boolean!): Element! {
+  div(class: if (best) { "score best" } else { "score" }) {[
+    span(label, class: "label"),
+    span(dots(n), class: "dots"),
+  ]}
+}
+
+let bullets(items: [String!]!): Element! { ul { items.map { i => li(i) } } }
+
+let approachCard(x: Approach!): Element! {
+  article(id: x.id, class: "approach") {[
+    header {[
+      div {[
+        p(x.inspiredBy, class: "inspired"),
+        h2(x.name),
+        p(x.tagline, class: "tagline"),
+      ]},
+      div(class: "scores") {[
+        score("Today", x.today, false),
+        score("With its features", x.ideal, x.ideal == 5),
+      ]},
+    ]},
+    p(x.summary, class: "summary"),
+    div(class: "chips") {
+      [span("Assumes", class: "chips-label")]
+        + x.assumes.map { f => a(f, href: "#features", class: "chip") }
+    },
+    div(class: "body") {[
+      codeBlock(x.code, "dang"),
+      aside {[
+        dl {[
+          dt("Runs"),
+          dd(x.runs),
+          dt("State lives"),
+          dd(x.stateLives),
+          dt("Over the wire"),
+          dd(x.wire),
+          dt("Client"),
+          dd(x.client),
+        ]},
+        h3("The host"),
+        bullets(x.host),
+        h3("Good"),
+        div(class: "pros") { [bullets(x.pros)] },
+        h3("Hard"),
+        div(class: "cons") { [bullets(x.cons)] },
+        p(class: "proto") {[
+          text("Today's prototype: "),
+          a(x.prototype, href: "${branch}/${x.prototype}"),
+        ]},
+      ]},
+    ]},
+  ]}
+}
+
+let overview: Element! {
+  table(class: "overview") {[
+    thead {[
+      tr {[
+        th("Approach"),
+        th("Runs"),
+        th("State lives"),
+        th("Over the wire"),
+        th("Client"),
+        th("Today"),
+        th("With features"),
+      ]},
+    ]},
+    tbody {
+      approaches.map { x =>
+        tr {[
+          td { [a(x.name, href: "#${x.id}")] },
+          td(x.runs),
+          td(x.stateLives),
+          td(x.wire),
+          td(x.client),
+          td(dots(x.today), class: "dots"),
+          td(dots(x.ideal), class: if (x.ideal == 5) { "dots best" } else { "dots" }),
+        ]}
+      }
+    },
+  ]}
+}
+
+let matrix: Element! {
+  table(class: "matrix") {[
+    thead {[
+      tr { [th("Feature")] + approaches.map { x => th(x.short) } },
+    ]},
+    tbody {
+      features.map { f =>
+        tr {
+          [td { [strong(f.name), p(f.desc)] }]
+            + approaches.map { x =>
+              td(if (x.assumes.contains(f.name)) { "●" } else { "" }, class: "mark")
+            }
+        }
+      }
+    },
+  ]}
+}
+
+let takeaways: [String!]! = [
+  "Every approach converges on the same core: an immutable model, a pure function from model and event to the next model, a pure view, and a Go host that owns everything mutable (sockets, sessions, the DOM, the store). They differ only in where that loop runs and what crosses the wire.",
+  "Generic types are the biggest single unlock. They give the Elm architecture and LiveView their fifth point outright, and they are the prerequisite for placement by capability. A spike on today's main works; variance is the open question.",
+  "Hypermedia and closure handlers top out at 4 for reasons types don't fix: rich client interaction for hypermedia, and opaque links plus versioning old handler code for closures.",
+  "Immutability pays four ways: unchanged subtrees can be skipped by identity, pure code can run on either side of the network, ETags and caches are sound, and the back button just works.",
+  "Performance: loading the generated Html module is 94% parsing, not type checking, so a persistent parse cache matters more than a typed artifact. Rendering costs about 220 µs per element today; leaner generated tag functions are the cheapest 5–10×.",
+]
+
+let css = '''css
+  :root {
+    --bg: #f7f5f2; --fg: #1d1b19; --muted: #6b655e; --card: #ffffff;
+    --line: #e4dfd8; --accent: #b4432e; --accent-soft: #f6e3dd;
+    --good: #2f7d4f; --bad: #a14a2a;
+    --code-bg: #1f1d1b; --code-fg: #ece6de;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161514; --fg: #ece6de; --muted: #a39a90; --card: #1f1d1b;
+      --line: #34302c; --accent: #ef8a6c; --accent-soft: #3a261f;
+      --good: #7cc59a; --bad: #e59a7b; --code-bg: #111010;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1200px; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  h1 { font-size: 2.6rem; line-height: 1.1; margin: 0 0 .5rem; letter-spacing: -.02em; }
+  h2 { font-size: 1.8rem; margin: .2rem 0; letter-spacing: -.01em; }
+  h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 1.2rem 0 .3rem; }
+  .lede { font-size: 1.2rem; color: var(--muted); max-width: 46rem; }
+  .eyebrow { text-transform: uppercase; letter-spacing: .12em; font-size: .75rem; color: var(--accent); font-weight: 600; }
+  nav.toc { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1.5rem 0 2.5rem; }
+  nav.toc a { padding: .3rem .8rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); }
+  .note { background: var(--accent-soft); border-radius: 12px; padding: 1rem 1.25rem; margin: 1.5rem 0; }
+  .note p { margin: .3rem 0; }
+  section.block { margin: 3rem 0; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 12px; overflow: hidden; border: 1px solid var(--line); font-size: .92rem; }
+  th, td { padding: .6rem .8rem; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+  thead th { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  tbody tr:last-child td { border-bottom: none; }
+  td.dots, .dots { color: var(--muted); letter-spacing: .1em; white-space: nowrap; }
+  td.dots.best, .best .dots { color: var(--accent); }
+  .matrix td.mark { text-align: center; color: var(--accent); font-size: 1.1rem; }
+  .matrix th:not(:first-child) { text-align: center; }
+  .matrix td p { margin: .2rem 0 0; color: var(--muted); font-size: .85rem; }
+  article.approach { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 1.75rem; margin: 2rem 0; }
+  article.approach > header { display: flex; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap; }
+  .inspired { margin: 0; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); }
+  .tagline { margin: 0; color: var(--muted); font-size: 1.1rem; }
+  .scores { display: flex; gap: .75rem; align-items: flex-start; }
+  .score { border: 1px solid var(--line); border-radius: 10px; padding: .4rem .8rem; text-align: center; }
+  .score.best { border-color: var(--accent); background: var(--accent-soft); }
+  .score .label { display: block; font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .score .dots { font-size: 1.1rem; }
+  .summary { max-width: 52rem; }
+  .chips { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: 1rem 0 1.25rem; }
+  .chips-label { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-right: .25rem; }
+  .chip { font-size: .8rem; padding: .15rem .65rem; border-radius: 999px; background: var(--accent-soft); color: var(--fg); }
+  .body { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: 1.5rem; }
+  @media (max-width: 900px) { .body { grid-template-columns: 1fr; } }
+  aside { font-size: .92rem; }
+  aside ul { margin: 0; padding-left: 1.1rem; }
+  .pros li::marker { color: var(--good); }
+  .cons li::marker { color: var(--bad); }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem .75rem; margin: 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; }
+  .proto { margin-top: 1.25rem; font-size: .85rem; color: var(--muted); }
+  .code { background: var(--code-bg); color: var(--code-fg); border-radius: 12px; overflow: hidden; }
+  .code-head { display: flex; justify-content: space-between; padding: .5rem 1rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: #9c948a; border-bottom: 1px solid #2e2b28; }
+  pre { margin: 0; padding: 1rem; overflow-x: auto; font: 13.5px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .c { color: #8a8178; font-style: italic; }
+  .s { color: #a5d6a7; }
+  .d { color: #ffcc80; }
+  .k { color: #ef9a9a; }
+  .t { color: #90caf9; }
+  .r { color: #ce93d8; }
+  ol.takeaways { padding-left: 1.2rem; }
+  ol.takeaways li { margin: .6rem 0; }
+  footer { margin-top: 4rem; color: var(--muted); font-size: .85rem; }
+'''
+
+let page = html(lang: "en") {[
+  head {[
+    meta(charset: "utf-8"),
+    meta(name: "viewport", content: "width=device-width, initial-scale=1"),
+    title("One TODO app, five architectures"),
+    style(css),
+  ]},
+  body {[
+    main {
+      [
+        header {[
+          p("Dang dynamic-web research", class: "eyebrow"),
+          h1("One TODO app, five architectures"),
+          p(
+            "How Dang could build dynamic web pages: the simplest TODO app in each architecture, written as if Dang already had every feature that architecture needs.",
+            class: "lede",
+          ),
+        ]},
+        nav(class: "toc") {
+          approaches.map { x => a(x.name, href: "#${x.id}") }
+            + [a("Features", href: "#features"), a("Takeaways", href: "#takeaways")]
+        },
+        div(class: "note") {[
+          p {[
+            strong("How to read this. "),
+            text(
+              "The code is hypothetical: each sample assumes the features tagged under it, listed in full at the end. Every app adds a todo, toggles one, and shows how many are left. All but the first persist to the GraphQL schema below; the Elm sketch keeps its todos in memory.",
+            ),
+          ]},
+          p {[
+            text("Scores are the research workers' fit ratings, from prototypes that run against today's Dang on "),
+            a("research-dynamic-web", href: branch),
+            text("."),
+          ]},
+        ]},
+        section(class: "block") { [h2("At a glance"), overview] },
+        section(class: "block") {[
+          h2("The shared schema"),
+          p(
+            "Every sample imports the Html module and, where it persists, this schema as Db. GraphQL is Dang's only I/O, so a mutation is just a lazy value until something needs its result.",
+          ),
+          codeBlock(dbSchema, "graphql"),
+        ]},
+      ]
+        + approaches.map { x => approachCard(x) }
+        + [
+          section(id: "features", class: "block") {[
+            h2("What each approach assumes"),
+            matrix,
+          ]},
+          section(id: "takeaways", class: "block") {[
+            h2("Takeaways"),
+            ol(class: "takeaways") { takeaways.map { t => li(t) } },
+          ]},
+          footer {[
+            p {[
+              text("Generated by "),
+              code("research/report"),
+              text(", written in Dang with the generated Html module."),
+            ]},
+          ]},
+        ]
+    },
+  ]},
+]}
+
+print(document(page))

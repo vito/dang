@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>One TODO app, five architectures</title><style>:root {
+  --bg: #f7f5f2; --fg: #1d1b19; --muted: #6b655e; --card: #ffffff;
+  --line: #e4dfd8; --accent: #b4432e; --accent-soft: #f6e3dd;
+  --good: #2f7d4f; --bad: #a14a2a;
+  --code-bg: #1f1d1b; --code-fg: #ece6de;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161514; --fg: #ece6de; --muted: #a39a90; --card: #1f1d1b;
+    --line: #34302c; --accent: #ef8a6c; --accent-soft: #3a261f;
+    --good: #7cc59a; --bad: #e59a7b; --code-bg: #111010;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1200px; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1 { font-size: 2.6rem; line-height: 1.1; margin: 0 0 .5rem; letter-spacing: -.02em; }
+h2 { font-size: 1.8rem; margin: .2rem 0; letter-spacing: -.01em; }
+h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 1.2rem 0 .3rem; }
+.lede { font-size: 1.2rem; color: var(--muted); max-width: 46rem; }
+.eyebrow { text-transform: uppercase; letter-spacing: .12em; font-size: .75rem; color: var(--accent); font-weight: 600; }
+nav.toc { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1.5rem 0 2.5rem; }
+nav.toc a { padding: .3rem .8rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); }
+.note { background: var(--accent-soft); border-radius: 12px; padding: 1rem 1.25rem; margin: 1.5rem 0; }
+.note p { margin: .3rem 0; }
+section.block { margin: 3rem 0; }
+table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 12px; overflow: hidden; border: 1px solid var(--line); font-size: .92rem; }
+th, td { padding: .6rem .8rem; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+tbody tr:last-child td { border-bottom: none; }
+td.dots, .dots { color: var(--muted); letter-spacing: .1em; white-space: nowrap; }
+td.dots.best, .best .dots { color: var(--accent); }
+.matrix td.mark { text-align: center; color: var(--accent); font-size: 1.1rem; }
+.matrix th:not(:first-child) { text-align: center; }
+.matrix td p { margin: .2rem 0 0; color: var(--muted); font-size: .85rem; }
+article.approach { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 1.75rem; margin: 2rem 0; }
+article.approach > header { display: flex; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap; }
+.inspired { margin: 0; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); }
+.tagline { margin: 0; color: var(--muted); font-size: 1.1rem; }
+.scores { display: flex; gap: .75rem; align-items: flex-start; }
+.score { border: 1px solid var(--line); border-radius: 10px; padding: .4rem .8rem; text-align: center; }
+.score.best { border-color: var(--accent); background: var(--accent-soft); }
+.score .label { display: block; font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.score .dots { font-size: 1.1rem; }
+.summary { max-width: 52rem; }
+.chips { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: 1rem 0 1.25rem; }
+.chips-label { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-right: .25rem; }
+.chip { font-size: .8rem; padding: .15rem .65rem; border-radius: 999px; background: var(--accent-soft); color: var(--fg); }
+.body { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: 1.5rem; }
+@media (max-width: 900px) { .body { grid-template-columns: 1fr; } }
+aside { font-size: .92rem; }
+aside ul { margin: 0; padding-left: 1.1rem; }
+.pros li::marker { color: var(--good); }
+.cons li::marker { color: var(--bad); }
+dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem .75rem; margin: 0; }
+dt { color: var(--muted); }
+dd { margin: 0; }
+.proto { margin-top: 1.25rem; font-size: .85rem; color: var(--muted); }
+.code { background: var(--code-bg); color: var(--code-fg); border-radius: 12px; overflow: hidden; }
+.code-head { display: flex; justify-content: space-between; padding: .5rem 1rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: #9c948a; border-bottom: 1px solid #2e2b28; }
+pre { margin: 0; padding: 1rem; overflow-x: auto; font: 13.5px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.c { color: #8a8178; font-style: italic; }
+.s { color: #a5d6a7; }
+.d { color: #ffcc80; }
+.k { color: #ef9a9a; }
+.t { color: #90caf9; }
+.r { color: #ce93d8; }
+ol.takeaways { padding-left: 1.2rem; }
+ol.takeaways li { margin: .6rem 0; }
+footer { margin-top: 4rem; color: var(--muted); font-size: .85rem; }</style></head><body><main><header><p class="eyebrow">Dang dynamic-web research</p><h1>One TODO app, five architectures</h1><p class="lede">How Dang could build dynamic web pages: the simplest TODO app in each architecture, written as if Dang already had every feature that architecture needs.</p></header><nav class="toc"><a href="#tea">The Elm architecture</a><a href="#liveview">LiveView</a><a href="#hypermedia">Hypermedia</a><a href="#closures">Closure handlers</a><a href="#tiers">Placement by capability</a><a href="#features">Features</a><a href="#takeaways">Takeaways</a></nav><div class="note"><p><strong>How to read this. </strong>The code is hypothetical: each sample assumes the features tagged under it, listed in full at the end. Every app adds a todo, toggles one, and shows how many are left. All but the first persist to the GraphQL schema below; the Elm sketch keeps its todos in memory.</p><p>Scores are the research workers' fit ratings, from prototypes that run against today's Dang on <a href="https://github.com/vito/dang/tree/research-dynamic-web">research-dynamic-web</a>.</p></div><section class="block"><h2>At a glance</h2><table class="overview"><thead><tr><th>Approach</th><th>Runs</th><th>State lives</th><th>Over the wire</th><th>Client</th><th>Today</th><th>With features</th></tr></thead><tbody><tr><td><a href="#tea">The Elm architecture</a></td><td>Browser</td><td>Browser memory</td><td>GraphQL queries, as commands</td><td>Dang WebAssembly runtime</td><td class="dots">●●●●○</td><td class="dots best">●●●●●</td></tr><tr><td><a href="#liveview">LiveView</a></td><td>Server</td><td>Server, one model per connection</td><td>Events up, HTML patches down</td><td>About 10 KB of JavaScript</td><td class="dots">●●●●○</td><td class="dots best">●●●●●</td></tr><tr><td><a href="#hypermedia">Hypermedia</a></td><td>Server</td><td>Database</td><td>Requests up, HTML fragments down</td><td>htmx (about 14 KB) or Datastar (about 10 KB)</td><td class="dots">●●●●○</td><td class="dots">●●●●○</td></tr><tr><td><a href="#closures">Closure handlers</a></td><td>Server</td><td>Database, and each link's token</td><td>Signed tokens up, pages down</td><td>None</td><td class="dots">●●●●○</td><td class="dots">●●●●○</td></tr><tr><td><a href="#tiers">Placement by capability</a></td><td>Both</td><td>Browser for UI state, database for data</td><td>Server calls and merged GraphQL queries</td><td>WebAssembly runtime, loaded after first paint</td><td class="dots">●●●●○</td><td class="dots best">●●●●●</td></tr></tbody></table></section><section class="block"><h2>The shared schema</h2><p>Every sample imports the Html module and, where it persists, this schema as Db. GraphQL is Dang's only I/O, so a mutation is just a lazy value until something needs its result.</p><div class="code"><div class="code-head"><span>graphql</span><span class="count">20 lines</span></div><pre><code><span class="k">type</span> <span class="t">Query</span> {
+  user(id: <span class="t">ID!</span>): <span class="t">User!</span>
+}
+
+<span class="k">type</span> <span class="t">User</span> {
+  id: <span class="t">ID!</span>
+  todos: [<span class="t">Todo!</span>]!
+}
+
+<span class="k">type</span> <span class="t">Todo</span> {
+  id: <span class="t">ID!</span>
+  title: <span class="t">String!</span>
+  done: <span class="t">Boolean!</span>
+  owner: <span class="t">User!</span>
+}
+
+<span class="k">type</span> <span class="t">Mutation</span> {
+  addTodo(owner: <span class="t">ID!</span>, title: <span class="t">String!</span>): <span class="t">Todo!</span>
+  toggleTodo(id: <span class="t">ID!</span>): <span class="t">Todo!</span>
+}</code></pre></div></section><article id="tea" class="approach"><header><div><p class="inspired">Elm, Lustre, go-app</p><h2>The Elm architecture</h2><p class="tagline">The whole app runs in the browser.</p></div><div class="scores"><div class="score"><span class="label">Today</span><span class="dots">●●●●○</span></div><div class="score best"><span class="label">With its features</span><span class="dots">●●●●●</span></div></div></header><p class="summary">One immutable model, a union of messages, a pure update and a pure view. The browser runs a WebAssembly build of the app, diffs each view against the last, and patches the DOM. This sketch keeps its todos in memory; saving them is one more command per update, because a GraphQL mutation is already a lazy value the runtime can run for you.</p><div class="chips"><span class="chips-label">Assumes</span><a href="#features" class="chip">Generic types</a><a href="#features" class="chip">Event attributes and keys</a><a href="#features" class="chip">Function references as handlers</a><a href="#features" class="chip">WebAssembly runtime</a></div><div class="body"><div class="code"><div class="code-head"><span>dang</span><span class="count">47 lines</span></div><pre><code><span class="c"># The Elm architecture: the whole app runs in the browser.</span>
+<span class="k">import</span> <span class="t">Html</span>
+
+<span class="k">type</span> <span class="t">Todo</span> {
+  id: <span class="t">Int!</span>
+  title: <span class="t">String!</span>
+  done: <span class="t">Boolean!</span> = <span class="k">false</span>
+}
+
+<span class="k">type</span> <span class="t">Model</span> {
+  todos: [<span class="t">Todo!</span>]! = []
+  draft: <span class="t">String!</span> = <span class="s">""</span>
+}
+
+<span class="k">union</span> <span class="t">Msg</span> = <span class="t">Draft</span> | <span class="t">Add</span> | <span class="t">Toggle</span>
+
+<span class="k">type</span> <span class="t">Draft</span> { text: <span class="t">String!</span> }
+<span class="k">type</span> <span class="t">Add</span> {}
+<span class="k">type</span> <span class="t">Toggle</span> { id: <span class="t">Int!</span> }
+
+update(m: <span class="t">Model!</span>, msg: <span class="t">Msg!</span>): <span class="t">Model!</span> {
+  <span class="k">case</span> (msg) {
+    d: <span class="t">Draft!</span> =&gt; { m.draft = d.text }
+    a: <span class="t">Add!</span> =&gt; {
+      m.todos += [<span class="t">Todo</span>(m.todos.length, m.draft)]
+      m.draft = <span class="s">""</span>
+    }
+    t: <span class="t">Toggle!</span> =&gt; {
+      m.todos = m.todos.map { x =&gt; <span class="k">if</span> (x.id == t.id) { x.done = !x.done }; x }
+    }
+  }
+  m
+}
+
+view(m: <span class="t">Model!</span>): <span class="t">Node</span>[<span class="t">Msg</span>]! {
+  main {[
+    form(onSubmit: <span class="t">Add</span>) {[
+      input(value: m.draft, onInput: <span class="r">&amp;Draft</span>, placeholder: <span class="s">"What needs doing?"</span>),
+    ]},
+    ul { m.todos.map { t =&gt;
+      li(t.title, key: t.id, class: <span class="k">if</span> (t.done) { <span class="s">"done"</span> }, onClick: <span class="t">Toggle</span>(t.id))
+    } },
+    p(<span class="s">"${m.todos.filter { t =&gt; !t.done }.length} left"</span>),
+  ]}
+}
+
+app: <span class="t">App</span>[<span class="t">Model</span>, <span class="t">Msg</span>]! = <span class="t">App</span>(<span class="t">Model</span>, <span class="r">&amp;update</span>, <span class="r">&amp;view</span>)</code></pre></div><aside><dl><dt>Runs</dt><dd>Browser</dd><dt>State lives</dt><dd>Browser memory</dd><dt>Over the wire</dt><dd>GraphQL queries, as commands</dd><dt>Client</dt><dd>Dang WebAssembly runtime</dd></dl><h3>The host</h3><ul><li>Owns the update loop and the DOM</li><li>Diffs each view against the last and applies patches</li><li>Runs each update's commands and feeds their results back as messages</li></ul><h3>Good</h3><div class="pros"><ul><li>No round trip per interaction</li><li>Messages are checked exhaustively</li><li>Updates replay: time travel and tests for free</li></ul></div><h3>Hard</h3><div class="cons"><ul><li>The biggest download</li><li>Interpreter speed on the client</li><li>Data goes through a public GraphQL API</li></ul></div><p class="proto">Today's prototype: <a href="https://github.com/vito/dang/tree/research-dynamic-web/research/tea">research/tea</a></p></aside></div></article><article id="liveview" class="approach"><header><div><p class="inspired">Phoenix LiveView, Lustre server components</p><h2>LiveView</h2><p class="tagline">State on the server, patches over a socket.</p></div><div class="scores"><div class="score"><span class="label">Today</span><span class="dots">●●●●○</span></div><div class="score best"><span class="label">With its features</span><span class="dots">●●●●●</span></div></div></header><p class="summary">Each visitor gets a model on the server. Events travel up a WebSocket; the server runs them through handle, renders, and sends back only what changed. The compiler splits each view into static and dynamic parts, so the static HTML is sent once and cached by the browser.</p><div class="chips"><span class="chips-label">Assumes</span><a href="#features" class="chip">Generic types</a><a href="#features" class="chip">Event attributes and keys</a><a href="#features" class="chip">Function references as handlers</a><a href="#features" class="chip">Selections lifted into fragments</a><a href="#features" class="chip">Compile-time template split</a><a href="#features" class="chip">Go host</a></div><div class="body"><div class="code"><div class="code-head"><span>dang</span><span class="count">40 lines</span></div><pre><code><span class="c"># LiveView: one model per visitor, kept on the server. Events come up a</span>
+<span class="c"># WebSocket; the server sends back only the parts of the page that changed.</span>
+<span class="k">import</span> <span class="t">Html</span>
+<span class="k">import</span> <span class="t">Db</span>
+
+<span class="k">union</span> <span class="t">Msg</span> = <span class="t">Draft</span> | <span class="t">Add</span> | <span class="t">Toggle</span>
+
+<span class="k">type</span> <span class="t">Draft</span> { text: <span class="t">String!</span> }
+<span class="k">type</span> <span class="t">Add</span> {}
+<span class="k">type</span> <span class="t">Toggle</span> { id: <span class="t">ID!</span> }
+
+<span class="k">type</span> <span class="t">TodoLive</span> <span class="k">implements</span> <span class="t">Live</span>[<span class="t">Msg</span>] {
+  user: <span class="t">Db</span>.<span class="t">User!</span>
+  draft: <span class="t">String!</span> = <span class="s">""</span>
+
+  handle(msg: <span class="t">Msg!</span>): <span class="t">TodoLive!</span> {
+    <span class="k">case</span> (msg) {
+      d: <span class="t">Draft!</span> =&gt; { draft = d.text }
+      a: <span class="t">Add!</span> =&gt; {
+        user = <span class="t">Mutation</span>.addTodo(owner: user.id, title: draft).owner
+        draft = <span class="s">""</span>
+      }
+      t: <span class="t">Toggle!</span> =&gt; { user = <span class="t">Mutation</span>.toggleTodo(id: t.id).owner }
+    }
+    <span class="k">self</span>
+  }
+
+  view: <span class="t">Node</span>[<span class="t">Msg</span>]! {
+    main {[
+      form(onSubmit: <span class="t">Add</span>) {[ input(value: draft, onInput: <span class="r">&amp;Draft</span>) ]},
+      ul { user.todos.map { t =&gt;
+        li(t.title, key: t.id, class: <span class="k">if</span> (t.done) { <span class="s">"done"</span> }, onClick: <span class="t">Toggle</span>(t.id))
+      } },
+      p(<span class="s">"${user.todos.filter { t =&gt; !t.done }.length} left"</span>),
+    ]}
+  }
+}
+
+<span class="d">@live</span>(<span class="s">"/"</span>)
+mount(session: <span class="t">Session!</span>): <span class="t">TodoLive!</span> { <span class="t">TodoLive</span>(<span class="t">Db</span>.user(session.userId)) }</code></pre></div><aside><dl><dt>Runs</dt><dd>Server</dd><dt>State lives</dt><dd>Server, one model per connection</dd><dt>Over the wire</dt><dd>Events up, HTML patches down</dd><dt>Client</dt><dd>About 10 KB of JavaScript</dd></dl><h3>The host</h3><ul><li>Mounts a model per socket</li><li>Runs events through handle and re-renders</li><li>Sends only dynamic values; static parts are cached by fingerprint</li></ul><h3>Good</h3><div class="pros"><ul><li>Direct database access, no API layer</li><li>A tiny client</li><li>Connections render in parallel, safely</li></ul></div><h3>Hard</h3><div class="cons"><ul><li>A round trip per interaction</li><li>Server memory per connection</li><li>Focused inputs need care while patching</li></ul></div><p class="proto">Today's prototype: <a href="https://github.com/vito/dang/tree/research-dynamic-web/research/liveview">research/liveview</a></p></aside></div></article><article id="hypermedia" class="approach"><header><div><p class="inspired">htmx, Datastar, Hotwire Turbo, Remix</p><h2>Hypermedia</h2><p class="tagline">Server-rendered HTML; htmx swaps in fragments.</p></div><div class="scores"><div class="score"><span class="label">Today</span><span class="dots">●●●●○</span></div><div class="score"><span class="label">With its features</span><span class="dots">●●●●○</span></div></div></header><p class="summary">Every route is a pure function from a request to HTML. htmx attributes say which route a form or link hits and where the returned fragment goes. Routes are typed references, so a form that posts to the wrong route, or with the wrong fields, doesn't compile.</p><div class="chips"><span class="chips-label">Assumes</span><a href="#features" class="chip">Route directives and typed route references</a><a href="#features" class="chip">Field references</a><a href="#features" class="chip">Selections lifted into fragments</a><a href="#features" class="chip">Go host</a></div><div class="body"><div class="code"><div class="code-head"><span>dang</span><span class="count">37 lines</span></div><pre><code><span class="c"># Hypermedia: every route is a pure function from a request to HTML, and</span>
+<span class="c"># htmx swaps the fragments in. There is no client-side app.</span>
+<span class="k">import</span> <span class="t">Html</span>
+<span class="k">import</span> <span class="t">Db</span>
+
+<span class="k">type</span> <span class="t">NewTodo</span> { title: <span class="t">String!</span> }
+
+<span class="d">@get</span>(<span class="s">"/"</span>)
+index(req: <span class="t">Request!</span>): <span class="t">Node!</span> {
+  page {[
+    form(hx: post(<span class="r">&amp;addTodo</span>, target: <span class="s">"todos"</span>, swap: <span class="t">BEFORE</span>_END)) {[
+      input(field: <span class="r">&amp;NewTodo.title</span>, placeholder: <span class="s">"What needs doing?"</span>),
+    ]},
+    ul(id: <span class="s">"todos"</span>) { req.user.todos.map { t =&gt; item(t) } },
+    remaining(req.user),
+  ]}
+}
+
+<span class="d">@post</span>(<span class="s">"/todos"</span>)
+addTodo(req: <span class="t">Request!</span>, input: <span class="t">NewTodo!</span>): [<span class="t">Node!</span>]! {
+  <span class="k">let</span> todo = <span class="t">Mutation</span>.addTodo(owner: req.user.id, title: input.title)
+  [item(todo), remaining(todo.owner, oob: <span class="k">true</span>)]
+}
+
+<span class="d">@post</span>(<span class="s">"/todos/{id}/toggle"</span>)
+toggleTodo(req: <span class="t">Request!</span>, id: <span class="t">ID!</span>): [<span class="t">Node!</span>]! {
+  <span class="k">let</span> todo = <span class="t">Mutation</span>.toggleTodo(id: id)
+  [item(todo), remaining(todo.owner, oob: <span class="k">true</span>)]
+}
+
+item(t: <span class="t">Db</span>.<span class="t">Todo!</span>): <span class="t">Node!</span> {
+  li(t.title, class: <span class="k">if</span> (t.done) { <span class="s">"done"</span> }, hx: post(<span class="r">&amp;toggleTodo</span>, id: t.id, swap: <span class="t">OUTER</span>_HTML))
+}
+
+remaining(user: <span class="t">Db</span>.<span class="t">User!</span>, oob: <span class="t">Boolean!</span> = <span class="k">false</span>): <span class="t">Node!</span> {
+  p(<span class="s">"${user.todos.filter { t =&gt; !t.done }.length} left"</span>, id: <span class="s">"left"</span>, hxSwapOob: oob)
+}</code></pre></div><aside><dl><dt>Runs</dt><dd>Server</dd><dt>State lives</dt><dd>Database</dd><dt>Over the wire</dt><dd>Requests up, HTML fragments down</dd><dt>Client</dt><dd>htmx (about 14 KB) or Datastar (about 10 KB)</dd></dl><h3>The host</h3><ul><li>Routes requests to @get and @post functions</li><li>Decodes forms into each handler's input type</li><li>Serves a fragment to htmx, and the full page otherwise</li></ul><h3>Good</h3><div class="pros"><ul><li>Works without JavaScript</li><li>Stateless servers; caching and ETags are sound</li><li>The simplest to run</li></ul></div><h3>Hard</h3><div class="cons"><ul><li>Rich interaction is awkward</li><li>Other regions (the count) need out-of-band swaps</li><li>Client-side behaviour isn't type-checked</li></ul></div><p class="proto">Today's prototype: <a href="https://github.com/vito/dang/tree/research-dynamic-web/research/hypermedia">research/hypermedia</a></p></aside></div></article><article id="closures" class="approach"><header><div><p class="inspired">Arc (Hacker News), Seaside, Eliom</p><h2>Closure handlers</h2><p class="tagline">Arc's inline handlers, compiled into signed tokens.</p></div><div class="scores"><div class="score"><span class="label">Today</span><span class="dots">●●●●○</span></div><div class="score"><span class="label">With its features</span><span class="dots">●●●●○</span></div></div></header><p class="summary">Write the handler right where the link is. Dang only lets a stored closure capture immutable values, so the compiler can turn each one into a token (which code to run, plus what it captured), sign it, and put it in the link. No routes and no server-side state, and links never expire.</p><div class="chips"><span class="chips-label">Assumes</span><a href="#features" class="chip">Compiler-made handler tokens</a><a href="#features" class="chip">Typed block literals</a><a href="#features" class="chip">Field references</a><a href="#features" class="chip">Selections lifted into fragments</a><a href="#features" class="chip">Go host</a></div><div class="body"><div class="code"><div class="code-head"><span>dang</span><span class="count">29 lines</span></div><pre><code><span class="c"># Closure handlers, Arc-style: write the handler where the link is. Stored</span>
+<span class="c"># closures can only capture immutable values, so the compiler turns each one</span>
+<span class="c"># into a signed token (which code, plus what it captured) inside the link.</span>
+<span class="k">import</span> <span class="t">Html</span>
+<span class="k">import</span> <span class="t">Db</span>
+
+<span class="k">type</span> <span class="t">NewTodo</span> { title: <span class="t">String!</span> }
+
+todos(user: <span class="t">Db</span>.<span class="t">User!</span>): <span class="t">Node!</span> {
+  page {[
+    aform(onSubmit: { f: <span class="t">NewTodo!</span> =&gt;
+      todos(<span class="t">Mutation</span>.addTodo(owner: user.id, title: f.title).owner)
+    }) {[
+      input(field: <span class="r">&amp;NewTodo.title</span>, placeholder: <span class="s">"What needs doing?"</span>),
+    ]},
+    ul { user.todos.map { t =&gt;
+      li {[
+        text(t.title),
+        link(<span class="k">if</span> (t.done) { <span class="s">"undo"</span> } <span class="k">else</span> { <span class="s">"done"</span> }) {
+          todos(<span class="t">Mutation</span>.toggleTodo(id: t.id).owner)
+        },
+      ]}
+    } },
+    p(<span class="s">"${user.todos.filter { t =&gt; !t.done }.length} left"</span>),
+  ]}
+}
+
+<span class="d">@get</span>(<span class="s">"/"</span>)
+index(req: <span class="t">Request!</span>): <span class="t">Node!</span> { todos(req.user) }</code></pre></div><aside><dl><dt>Runs</dt><dd>Server</dd><dt>State lives</dt><dd>Database, and each link's token</dd><dt>Over the wire</dt><dd>Signed tokens up, pages down</dd><dt>Client</dt><dd>None</dd></dl><h3>The host</h3><ul><li>Verifies a token and runs the code it names with the values it captured</li><li>Renders the page the handler returns</li><li>Keeps old code versions for old links</li></ul><h3>Good</h3><div class="pros"><ul><li>The least code: no routes, no messages</li><li>The back button and old tabs just work</li><li>Any server can answer any link</li></ul></div><h3>Hard</h3><div class="cons"><ul><li>URLs are opaque and can't be bookmarked meaningfully</li><li>Deploys must keep old handler versions around</li><li>A full page per action, unless combined with htmx</li></ul></div><p class="proto">Today's prototype: <a href="https://github.com/vito/dang/tree/research-dynamic-web/research/continuations">research/continuations</a></p></aside></div></article><article id="tiers" class="approach"><header><div><p class="inspired">Links, Ur/Web, Electric Clojure, Relay, Bonsai</p><h2>Placement by capability</h2><p class="tagline">One component; the compiler decides what runs where.</p></div><div class="scores"><div class="score"><span class="label">Today</span><span class="dots">●●●●○</span></div><div class="score best"><span class="label">With its features</span><span class="dots">●●●●●</span></div></div></header><p class="summary">Components own their state and handle events with pure closures. Code that reaches Db can only run on the server; pure code can run anywhere. The page renders on the server, then runs in the browser once the runtime loads, and handlers that need the database become server calls automatically.</p><div class="chips"><span class="chips-label">Assumes</span><a href="#features" class="chip">Generic types</a><a href="#features" class="chip">Event attributes and keys</a><a href="#features" class="chip">Typed block literals</a><a href="#features" class="chip">Capability effects</a><a href="#features" class="chip">Selections lifted into fragments</a><a href="#features" class="chip">Go host</a><a href="#features" class="chip">WebAssembly runtime</a></div><div class="body"><div class="code"><div class="code-head"><span>dang</span><span class="count">38 lines</span></div><pre><code><span class="c"># Placement by capability: no tier annotations. Pure code runs wherever the</span>
+<span class="c"># event happens; code that reaches Db can only run on the server, so calls to</span>
+<span class="c"># it from the browser become requests automatically.</span>
+<span class="k">import</span> <span class="t">Html</span>
+<span class="k">import</span> <span class="t">Db</span>
+
+<span class="k">type</span> <span class="t">Todos</span> <span class="k">implements</span> <span class="t">Component</span>[<span class="t">Todos</span>] {
+  user: <span class="t">Db</span>.<span class="t">User!</span>
+  draft: <span class="t">String!</span> = <span class="s">""</span>
+
+  view: <span class="t">Node</span>[<span class="t">Todos</span>]! {
+    main {[
+      form(onSubmit: { s =&gt; s.add }) {[
+        input(value: draft, onInput: { s, text =&gt; s.setDraft(text) }),
+      ]},
+      ul { user.todos.map { t =&gt;
+        li(t.title, key: t.id, class: <span class="k">if</span> (t.done) { <span class="s">"done"</span> }, onClick: { s =&gt; s.toggle(t.id) })
+      } },
+      p(<span class="s">"${user.todos.filter { t =&gt; !t.done }.length} left"</span>),
+    ]}
+  }
+
+  <span class="c"># Pure: runs in the browser, with no round trip.</span>
+  setDraft(text: <span class="t">String!</span>): <span class="t">Todos!</span> { draft = text; <span class="k">self</span> }
+
+  <span class="c"># Reaches Db: runs on the server. The browser calls it and re-renders</span>
+  <span class="c"># from the reply.</span>
+  add: <span class="t">Todos!</span> {
+    user = <span class="t">Mutation</span>.addTodo(owner: user.id, title: draft).owner
+    draft = <span class="s">""</span>
+    <span class="k">self</span>
+  }
+
+  toggle(id: <span class="t">ID!</span>): <span class="t">Todos!</span> { user = <span class="t">Mutation</span>.toggleTodo(id: id).owner; <span class="k">self</span> }
+}
+
+<span class="d">@page</span>(<span class="s">"/"</span>)
+mount(session: <span class="t">Session!</span>): <span class="t">Todos!</span> { <span class="t">Todos</span>(<span class="t">Db</span>.user(session.userId)) }</code></pre></div><aside><dl><dt>Runs</dt><dd>Both</dd><dt>State lives</dt><dd>Browser for UI state, database for data</dd><dt>Over the wire</dt><dd>Server calls and merged GraphQL queries</dd><dt>Client</dt><dd>WebAssembly runtime, loaded after first paint</dd></dl><h3>The host</h3><ul><li>Renders on the server, then hydrates in the browser</li><li>Merges every mounted component's selections into one query</li><li>Turns handlers that reach Db into server calls</li></ul><h3>Good</h3><div class="pros"><ul><li>Local interactions skip the network; data access stays direct</li><li>No API layer and no message plumbing</li><li>Works before the WebAssembly loads</li></ul></div><h3>Hard</h3><div class="cons"><ul><li>By far the most compiler work</li><li>Network costs hide behind ordinary method calls</li><li>The newest idea, and the least proven</li></ul></div><p class="proto">Today's prototype: <a href="https://github.com/vito/dang/tree/research-dynamic-web/research/tiers">research/tiers</a></p></aside></div></article><section id="features" class="block"><h2>What each approach assumes</h2><table class="matrix"><thead><tr><th>Feature</th><th>Elm</th><th>LiveView</th><th>Hypermedia</th><th>Closures</th><th>Tiers</th></tr></thead><tbody><tr><td><strong>Generic types</strong><p>Node[m], Live[m], Component[s]: event handlers typed by what they produce. A spike on today's main works; variance is the open question.</p></td><td class="mark">●</td><td class="mark">●</td><td class="mark"></td><td class="mark"></td><td class="mark">●</td></tr><tr><td><strong>Event attributes and keys</strong><p>onClick:, onInput:, onSubmit: and key: on every generated tag function.</p></td><td class="mark">●</td><td class="mark">●</td><td class="mark"></td><td class="mark"></td><td class="mark">●</td></tr><tr><td><strong>Function references as handlers</strong><p>onInput: &amp;Draft passes a message constructor as the event's decoder.</p></td><td class="mark">●</td><td class="mark">●</td><td class="mark"></td><td class="mark"></td><td class="mark"></td></tr><tr><td><strong>Typed block literals</strong><p>Blocks as named arguments, with annotated parameters: onSubmit: { f: NewTodo! =&gt; … }.</p></td><td class="mark"></td><td class="mark"></td><td class="mark"></td><td class="mark">●</td><td class="mark">●</td></tr><tr><td><strong>Selections lifted into fragments</strong><p>Fields a view reads from GraphQL objects batch into one query per render, Relay-style.</p></td><td class="mark"></td><td class="mark">●</td><td class="mark">●</td><td class="mark">●</td><td class="mark">●</td></tr><tr><td><strong>Route directives and typed route references</strong><p>@get/@post functions are routes; post(&amp;addTodo) is checked against the route's inputs.</p></td><td class="mark"></td><td class="mark"></td><td class="mark">●</td><td class="mark"></td><td class="mark"></td></tr><tr><td><strong>Field references</strong><p>&amp;NewTodo.title names a form field, so form and decoder can't disagree.</p></td><td class="mark"></td><td class="mark"></td><td class="mark">●</td><td class="mark">●</td><td class="mark"></td></tr><tr><td><strong>Compile-time template split</strong><p>Views split into static and dynamic parts when compiled, so only dynamic values are re-sent.</p></td><td class="mark"></td><td class="mark">●</td><td class="mark"></td><td class="mark"></td><td class="mark"></td></tr><tr><td><strong>Compiler-made handler tokens</strong><p>Each stored closure becomes a signed token: which code, plus the values it captured.</p></td><td class="mark"></td><td class="mark"></td><td class="mark"></td><td class="mark">●</td><td class="mark"></td></tr><tr><td><strong>Capability effects</strong><p>The compiler tracks which imports each function reaches, and places it on the server, the browser, or either.</p></td><td class="mark"></td><td class="mark"></td><td class="mark"></td><td class="mark"></td><td class="mark">●</td></tr><tr><td><strong>Go host</strong><p>A long-running server: routing, sessions, sockets, and the mutable state Dang code can't own.</p></td><td class="mark"></td><td class="mark">●</td><td class="mark">●</td><td class="mark">●</td><td class="mark">●</td></tr><tr><td><strong>WebAssembly runtime</strong><p>A runtime-only build of Dang for the browser, about 3 MB gzipped.</p></td><td class="mark">●</td><td class="mark"></td><td class="mark"></td><td class="mark"></td><td class="mark">●</td></tr></tbody></table></section><section id="takeaways" class="block"><h2>Takeaways</h2><ol class="takeaways"><li>Every approach converges on the same core: an immutable model, a pure function from model and event to the next model, a pure view, and a Go host that owns everything mutable (sockets, sessions, the DOM, the store). They differ only in where that loop runs and what crosses the wire.</li><li>Generic types are the biggest single unlock. They give the Elm architecture and LiveView their fifth point outright, and they are the prerequisite for placement by capability. A spike on today's main works; variance is the open question.</li><li>Hypermedia and closure handlers top out at 4 for reasons types don't fix: rich client interaction for hypermedia, and opaque links plus versioning old handler code for closures.</li><li>Immutability pays four ways: unchanged subtrees can be skipped by identity, pure code can run on either side of the network, ETags and caches are sound, and the back button just works.</li><li>Performance: loading the generated Html module is 94% parsing, not type checking, so a persistent parse cache matters more than a typed artifact. Rendering costs about 220 µs per element today; leaner generated tag functions are the cheapest 5–10×.</li></ol></section><footer><p>Generated by <code>research/report</code>, written in Dang with the generated Html module.</p></footer></main></body></html>

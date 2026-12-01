@@ -1,0 +1,495 @@
+"""
+A language or runtime feature an approach assumes. None of them exist yet.
+"""
+type Feature {
+  name: String!
+  desc: String!
+}
+
+"""
+One architecture, with the simplest TODO app it allows.
+"""
+type Approach {
+  id: String!
+  name: String!
+  short: String!
+  tagline: String!
+  inspiredBy: String!
+  today: Int!
+  ideal: Int!
+  summary: String!
+  runs: String!
+  stateLives: String!
+  wire: String!
+  client: String!
+  assumes: [String!]!
+  host: [String!]!
+  pros: [String!]!
+  cons: [String!]!
+  prototype: String!
+  code: String!
+}
+
+features: [Feature!]! = [
+  Feature(
+    "Generic types",
+    "Node[m], Live[m], Component[s]: event handlers typed by what they produce. A spike on today's main works; variance is the open question.",
+  ),
+  Feature(
+    "Event attributes and keys",
+    "onClick:, onInput:, onSubmit: and key: on every generated tag function.",
+  ),
+  Feature(
+    "Function references as handlers",
+    "onInput: &Draft passes a message constructor as the event's decoder.",
+  ),
+  Feature(
+    "Typed block literals",
+    "Blocks as named arguments, with annotated parameters: onSubmit: { f: NewTodo! => … }.",
+  ),
+  Feature(
+    "Selections lifted into fragments",
+    "Fields a view reads from GraphQL objects batch into one query per render, Relay-style.",
+  ),
+  Feature(
+    "Route directives and typed route references",
+    "@get/@post functions are routes; post(&addTodo) is checked against the route's inputs.",
+  ),
+  Feature(
+    "Field references",
+    "&NewTodo.title names a form field, so form and decoder can't disagree.",
+  ),
+  Feature(
+    "Compile-time template split",
+    "Views split into static and dynamic parts when compiled, so only dynamic values are re-sent.",
+  ),
+  Feature(
+    "Compiler-made handler tokens",
+    "Each stored closure becomes a signed token: which code, plus the values it captured.",
+  ),
+  Feature(
+    "Capability effects",
+    "The compiler tracks which imports each function reaches, and places it on the server, the browser, or either.",
+  ),
+  Feature(
+    "Go host",
+    "A long-running server: routing, sessions, sockets, and the mutable state Dang code can't own.",
+  ),
+  Feature(
+    "WebAssembly runtime",
+    "A runtime-only build of Dang for the browser, about 3 MB gzipped.",
+  ),
+]
+
+dbSchema: String! = '''graphql
+  type Query {
+    user(id: ID!): User!
+  }
+
+  type User {
+    id: ID!
+    todos: [Todo!]!
+  }
+
+  type Todo {
+    id: ID!
+    title: String!
+    done: Boolean!
+    owner: User!
+  }
+
+  type Mutation {
+    addTodo(owner: ID!, title: String!): Todo!
+    toggleTodo(id: ID!): Todo!
+  }
+'''
+
+approaches: [Approach!]! = [
+  Approach(
+    id: "tea",
+    name: "The Elm architecture",
+    short: "Elm",
+    tagline: "The whole app runs in the browser.",
+    inspiredBy: "Elm, Lustre, go-app",
+    today: 4,
+    ideal: 5,
+    summary: "One immutable model, a union of messages, a pure update and a pure view. The browser runs a WebAssembly build of the app, diffs each view against the last, and patches the DOM. This sketch keeps its todos in memory; saving them is one more command per update, because a GraphQL mutation is already a lazy value the runtime can run for you.",
+    runs: "Browser",
+    stateLives: "Browser memory",
+    wire: "GraphQL queries, as commands",
+    client: "Dang WebAssembly runtime",
+    assumes: [
+      "Generic types",
+      "Event attributes and keys",
+      "Function references as handlers",
+      "WebAssembly runtime",
+    ],
+    host: [
+      "Owns the update loop and the DOM",
+      "Diffs each view against the last and applies patches",
+      "Runs each update's commands and feeds their results back as messages",
+    ],
+    pros: [
+      "No round trip per interaction",
+      "Messages are checked exhaustively",
+      "Updates replay: time travel and tests for free",
+    ],
+    cons: [
+      "The biggest download",
+      "Interpreter speed on the client",
+      "Data goes through a public GraphQL API",
+    ],
+    prototype: "research/tea",
+    code: '''dang
+      # The Elm architecture: the whole app runs in the browser.
+      import Html
+
+      type Todo {
+        id: Int!
+        title: String!
+        done: Boolean! = false
+      }
+
+      type Model {
+        todos: [Todo!]! = []
+        draft: String! = ""
+      }
+
+      union Msg = Draft | Add | Toggle
+
+      type Draft { text: String! }
+      type Add {}
+      type Toggle { id: Int! }
+
+      update(m: Model!, msg: Msg!): Model! {
+        case (msg) {
+          d: Draft! => { m.draft = d.text }
+          a: Add! => {
+            m.todos += [Todo(m.todos.length, m.draft)]
+            m.draft = ""
+          }
+          t: Toggle! => {
+            m.todos = m.todos.map { x => if (x.id == t.id) { x.done = !x.done }; x }
+          }
+        }
+        m
+      }
+
+      view(m: Model!): Node[Msg]! {
+        main {[
+          form(onSubmit: Add) {[
+            input(value: m.draft, onInput: &Draft, placeholder: "What needs doing?"),
+          ]},
+          ul { m.todos.map { t =>
+            li(t.title, key: t.id, class: if (t.done) { "done" }, onClick: Toggle(t.id))
+          } },
+          p("${m.todos.filter { t => !t.done }.length} left"),
+        ]}
+      }
+
+      app: App[Model, Msg]! = App(Model, &update, &view)
+    ''',
+  ),
+  Approach(
+    id: "liveview",
+    name: "LiveView",
+    short: "LiveView",
+    tagline: "State on the server, patches over a socket.",
+    inspiredBy: "Phoenix LiveView, Lustre server components",
+    today: 4,
+    ideal: 5,
+    summary: "Each visitor gets a model on the server. Events travel up a WebSocket; the server runs them through handle, renders, and sends back only what changed. The compiler splits each view into static and dynamic parts, so the static HTML is sent once and cached by the browser.",
+    runs: "Server",
+    stateLives: "Server, one model per connection",
+    wire: "Events up, HTML patches down",
+    client: "About 10 KB of JavaScript",
+    assumes: [
+      "Generic types",
+      "Event attributes and keys",
+      "Function references as handlers",
+      "Selections lifted into fragments",
+      "Compile-time template split",
+      "Go host",
+    ],
+    host: [
+      "Mounts a model per socket",
+      "Runs events through handle and re-renders",
+      "Sends only dynamic values; static parts are cached by fingerprint",
+    ],
+    pros: [
+      "Direct database access, no API layer",
+      "A tiny client",
+      "Connections render in parallel, safely",
+    ],
+    cons: [
+      "A round trip per interaction",
+      "Server memory per connection",
+      "Focused inputs need care while patching",
+    ],
+    prototype: "research/liveview",
+    code: '''dang
+      # LiveView: one model per visitor, kept on the server. Events come up a
+      # WebSocket; the server sends back only the parts of the page that changed.
+      import Html
+      import Db
+
+      union Msg = Draft | Add | Toggle
+
+      type Draft { text: String! }
+      type Add {}
+      type Toggle { id: ID! }
+
+      type TodoLive implements Live[Msg] {
+        user: Db.User!
+        draft: String! = ""
+
+        handle(msg: Msg!): TodoLive! {
+          case (msg) {
+            d: Draft! => { draft = d.text }
+            a: Add! => {
+              user = Mutation.addTodo(owner: user.id, title: draft).owner
+              draft = ""
+            }
+            t: Toggle! => { user = Mutation.toggleTodo(id: t.id).owner }
+          }
+          self
+        }
+
+        view: Node[Msg]! {
+          main {[
+            form(onSubmit: Add) {[ input(value: draft, onInput: &Draft) ]},
+            ul { user.todos.map { t =>
+              li(t.title, key: t.id, class: if (t.done) { "done" }, onClick: Toggle(t.id))
+            } },
+            p("${user.todos.filter { t => !t.done }.length} left"),
+          ]}
+        }
+      }
+
+      @live("/")
+      mount(session: Session!): TodoLive! { TodoLive(Db.user(session.userId)) }
+    ''',
+  ),
+  Approach(
+    id: "hypermedia",
+    name: "Hypermedia",
+    short: "Hypermedia",
+    tagline: "Server-rendered HTML; htmx swaps in fragments.",
+    inspiredBy: "htmx, Datastar, Hotwire Turbo, Remix",
+    today: 4,
+    ideal: 4,
+    summary: "Every route is a pure function from a request to HTML. htmx attributes say which route a form or link hits and where the returned fragment goes. Routes are typed references, so a form that posts to the wrong route, or with the wrong fields, doesn't compile.",
+    runs: "Server",
+    stateLives: "Database",
+    wire: "Requests up, HTML fragments down",
+    client: "htmx (about 14 KB) or Datastar (about 10 KB)",
+    assumes: [
+      "Route directives and typed route references",
+      "Field references",
+      "Selections lifted into fragments",
+      "Go host",
+    ],
+    host: [
+      "Routes requests to @get and @post functions",
+      "Decodes forms into each handler's input type",
+      "Serves a fragment to htmx, and the full page otherwise",
+    ],
+    pros: [
+      "Works without JavaScript",
+      "Stateless servers; caching and ETags are sound",
+      "The simplest to run",
+    ],
+    cons: [
+      "Rich interaction is awkward",
+      "Other regions (the count) need out-of-band swaps",
+      "Client-side behaviour isn't type-checked",
+    ],
+    prototype: "research/hypermedia",
+    code: '''dang
+      # Hypermedia: every route is a pure function from a request to HTML, and
+      # htmx swaps the fragments in. There is no client-side app.
+      import Html
+      import Db
+
+      type NewTodo { title: String! }
+
+      @get("/")
+      index(req: Request!): Node! {
+        page {[
+          form(hx: post(&addTodo, target: "todos", swap: BEFORE_END)) {[
+            input(field: &NewTodo.title, placeholder: "What needs doing?"),
+          ]},
+          ul(id: "todos") { req.user.todos.map { t => item(t) } },
+          remaining(req.user),
+        ]}
+      }
+
+      @post("/todos")
+      addTodo(req: Request!, input: NewTodo!): [Node!]! {
+        let todo = Mutation.addTodo(owner: req.user.id, title: input.title)
+        [item(todo), remaining(todo.owner, oob: true)]
+      }
+
+      @post("/todos/{id}/toggle")
+      toggleTodo(req: Request!, id: ID!): [Node!]! {
+        let todo = Mutation.toggleTodo(id: id)
+        [item(todo), remaining(todo.owner, oob: true)]
+      }
+
+      item(t: Db.Todo!): Node! {
+        li(t.title, class: if (t.done) { "done" }, hx: post(&toggleTodo, id: t.id, swap: OUTER_HTML))
+      }
+
+      remaining(user: Db.User!, oob: Boolean! = false): Node! {
+        p("${user.todos.filter { t => !t.done }.length} left", id: "left", hxSwapOob: oob)
+      }
+    ''',
+  ),
+  Approach(
+    id: "closures",
+    name: "Closure handlers",
+    short: "Closures",
+    tagline: "Arc's inline handlers, compiled into signed tokens.",
+    inspiredBy: "Arc (Hacker News), Seaside, Eliom",
+    today: 4,
+    ideal: 4,
+    summary: "Write the handler right where the link is. Dang only lets a stored closure capture immutable values, so the compiler can turn each one into a token (which code to run, plus what it captured), sign it, and put it in the link. No routes and no server-side state, and links never expire.",
+    runs: "Server",
+    stateLives: "Database, and each link's token",
+    wire: "Signed tokens up, pages down",
+    client: "None",
+    assumes: [
+      "Compiler-made handler tokens",
+      "Typed block literals",
+      "Field references",
+      "Selections lifted into fragments",
+      "Go host",
+    ],
+    host: [
+      "Verifies a token and runs the code it names with the values it captured",
+      "Renders the page the handler returns",
+      "Keeps old code versions for old links",
+    ],
+    pros: [
+      "The least code: no routes, no messages",
+      "The back button and old tabs just work",
+      "Any server can answer any link",
+    ],
+    cons: [
+      "URLs are opaque and can't be bookmarked meaningfully",
+      "Deploys must keep old handler versions around",
+      "A full page per action, unless combined with htmx",
+    ],
+    prototype: "research/continuations",
+    code: '''dang
+      # Closure handlers, Arc-style: write the handler where the link is. Stored
+      # closures can only capture immutable values, so the compiler turns each one
+      # into a signed token (which code, plus what it captured) inside the link.
+      import Html
+      import Db
+
+      type NewTodo { title: String! }
+
+      todos(user: Db.User!): Node! {
+        page {[
+          aform(onSubmit: { f: NewTodo! =>
+            todos(Mutation.addTodo(owner: user.id, title: f.title).owner)
+          }) {[
+            input(field: &NewTodo.title, placeholder: "What needs doing?"),
+          ]},
+          ul { user.todos.map { t =>
+            li {[
+              text(t.title),
+              link(if (t.done) { "undo" } else { "done" }) {
+                todos(Mutation.toggleTodo(id: t.id).owner)
+              },
+            ]}
+          } },
+          p("${user.todos.filter { t => !t.done }.length} left"),
+        ]}
+      }
+
+      @get("/")
+      index(req: Request!): Node! { todos(req.user) }
+    ''',
+  ),
+  Approach(
+    id: "tiers",
+    name: "Placement by capability",
+    short: "Tiers",
+    tagline: "One component; the compiler decides what runs where.",
+    inspiredBy: "Links, Ur/Web, Electric Clojure, Relay, Bonsai",
+    today: 4,
+    ideal: 5,
+    summary: "Components own their state and handle events with pure closures. Code that reaches Db can only run on the server; pure code can run anywhere. The page renders on the server, then runs in the browser once the runtime loads, and handlers that need the database become server calls automatically.",
+    runs: "Both",
+    stateLives: "Browser for UI state, database for data",
+    wire: "Server calls and merged GraphQL queries",
+    client: "WebAssembly runtime, loaded after first paint",
+    assumes: [
+      "Generic types",
+      "Event attributes and keys",
+      "Typed block literals",
+      "Capability effects",
+      "Selections lifted into fragments",
+      "Go host",
+      "WebAssembly runtime",
+    ],
+    host: [
+      "Renders on the server, then hydrates in the browser",
+      "Merges every mounted component's selections into one query",
+      "Turns handlers that reach Db into server calls",
+    ],
+    pros: [
+      "Local interactions skip the network; data access stays direct",
+      "No API layer and no message plumbing",
+      "Works before the WebAssembly loads",
+    ],
+    cons: [
+      "By far the most compiler work",
+      "Network costs hide behind ordinary method calls",
+      "The newest idea, and the least proven",
+    ],
+    prototype: "research/tiers",
+    code: '''dang
+      # Placement by capability: no tier annotations. Pure code runs wherever the
+      # event happens; code that reaches Db can only run on the server, so calls to
+      # it from the browser become requests automatically.
+      import Html
+      import Db
+
+      type Todos implements Component[Todos] {
+        user: Db.User!
+        draft: String! = ""
+
+        view: Node[Todos]! {
+          main {[
+            form(onSubmit: { s => s.add }) {[
+              input(value: draft, onInput: { s, text => s.setDraft(text) }),
+            ]},
+            ul { user.todos.map { t =>
+              li(t.title, key: t.id, class: if (t.done) { "done" }, onClick: { s => s.toggle(t.id) })
+            } },
+            p("${user.todos.filter { t => !t.done }.length} left"),
+          ]}
+        }
+
+        # Pure: runs in the browser, with no round trip.
+        setDraft(text: String!): Todos! { draft = text; self }
+
+        # Reaches Db: runs on the server. The browser calls it and re-renders
+        # from the reply.
+        add: Todos! {
+          user = Mutation.addTodo(owner: user.id, title: draft).owner
+          draft = ""
+          self
+        }
+
+        toggle(id: ID!): Todos! { user = Mutation.toggleTodo(id: id).owner; self }
+      }
+
+      @page("/")
+      mount(session: Session!): Todos! { Todos(Db.user(session.userId)) }
+    ''',
+  ),
+]
