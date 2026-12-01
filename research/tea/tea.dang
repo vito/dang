@@ -1,0 +1,488 @@
+# A sketch of the Elm Architecture's runtime in Dang, over the Html module.
+#
+# The view is an immutable Node tree; event handlers ride on it as pure
+# decoders from an Event to a Msg. reconcile diffs the last tree against the
+# next one into a list of DOM patches, which a real runtime (Go/WASM) would
+# apply; here Runtime simulates the loop and records them.
+import Html
+
+"""
+A message for an app's update. Empty, so every object is one: Dang has no
+generic types, so the tree can't be `Html msg` and this stands in for `msg`.
+"""
+interface Msg {
+}
+
+"""
+Anything a lazy node depends on. Empty too, so any object fits (but not an
+anonymous record: those don't stand in for interfaces).
+"""
+interface Any {
+}
+
+"""
+An app: its model, which knows how to update and view itself.
+"""
+interface App {
+  """
+  The model after a message. Returns an App so a model can return its own
+  type: return types are covariant.
+  """
+  update(msg: Msg!): App!
+
+  view: Node!
+
+  """
+  Commands the last update asked for. Each produces at most one Msg.
+  """
+  cmds: [Cmd!]!
+}
+
+"""
+A command: work outside update, described as a value. In a real app its body
+would force a lazy GraphQL query (`repo.{{stars}}`); building a Cmd runs
+nothing, so update stays pure.
+"""
+type Cmd {
+  name: String!
+
+  run: Msg { null }
+
+  running(&work: Msg): Cmd! {
+    self.run = &work
+    self
+  }
+}
+
+cmd(name: String!, &work: Msg): Cmd! { Cmd(name).running { work } }
+
+"""
+A DOM event, reduced to what decoders read.
+"""
+type Event {
+  type: String!
+  value: String! = ""
+  key: String! = ""
+}
+
+"""
+A listener: an event name and a pure decoder of that event into a Msg, or
+null to ignore it. Decoders are stored in the tree, so the compiler insists
+they write nothing outside themselves.
+"""
+type Handler {
+  event: String!
+
+  decode(e: Event!): Msg { null }
+
+  decoding(&f(e: Event!): Msg): Handler! {
+    self.decode = f
+    self
+  }
+}
+
+onClick(msg: Msg!): Handler! { Handler("click").decoding { e => msg } }
+
+onInput(&toMsg(value: String!): Msg!): Handler! {
+  Handler("input").decoding { e => toMsg(e.value) }
+}
+
+onKeydown(&toMsg(key: String!): Msg): Handler! {
+  Handler("keydown").decoding { e => toMsg(e.key) }
+}
+
+"""
+An element with listeners and an optional key, which identifies it among its
+siblings across renders so a reordered list moves nodes instead of rewriting
+them.
+"""
+type Live implements Node {
+  el: Element!
+  key: String = null
+  on: [Handler!]! = []
+
+  """
+  Server-side render: the listeners' names go in an attribute, so a client
+  runtime can hydrate the markup instead of replacing it.
+  """
+  render: String! {
+    let names = on.map { h => h.event }.join(" ")
+    if (names == "") { el.render } else { el.withAttr("data-on", names).render }
+  }
+}
+
+live(el: Element!, key: String = null, on: [Handler!]! = []): Live! {
+  Live(el, key: key, on: on)
+}
+
+"""
+A subtree built only when dep changed since the last render: Elm's Html.Lazy.
+Its view is a stored thunk; reconcile fills in built, so the next render can
+reuse it without calling view.
+"""
+type Lazy implements Node {
+  dep: Any!
+  built: Node = null
+
+  view: Node! { raise "lazy view not set" }
+
+  viewing(&v: Node!): Lazy! {
+    self.view = &v
+    self
+  }
+
+  render: String! { (built ?? view).render }
+}
+
+lazy(dep: Any!, &view: Node!): Lazy! { Lazy(dep).viewing { view } }
+
+# Patches: the DOM edits that turn the last tree into the next. Paths are child
+# indexes from the root.
+
+type Replace {
+  path: [Int!]!
+  node: Node!
+}
+
+type SetText {
+  path: [Int!]!
+  text: String!
+}
+
+type SetAttr {
+  path: [Int!]!
+  name: String!
+  value: String
+}
+
+type RemoveAttr {
+  path: [Int!]!
+  name: String!
+}
+
+type Listen {
+  path: [Int!]!
+  event: String!
+}
+
+type Unlisten {
+  path: [Int!]!
+  event: String!
+}
+
+type Insert {
+  path: [Int!]!
+  index: Int!
+  node: Node!
+}
+
+type Remove {
+  path: [Int!]!
+  index: Int!
+}
+
+type Move {
+  path: [Int!]!
+  key: String!
+  index: Int!
+}
+
+union Patch = Replace | SetText | SetAttr | RemoveAttr | Listen | Unlisten | Insert | Remove | Move
+
+describe(p: Patch!): String! {
+  case (p) {
+    x: Replace! => "replace /${x.path.join("/")} with ${x.node.render}"
+    x: SetText! => "text /${x.path.join("/")} = ${x.text}"
+    x: SetAttr! => "attr /${x.path.join("/")} ${x.name}=${x.value ?? "(flag)"}"
+    x: RemoveAttr! => "unattr /${x.path.join("/")} ${x.name}"
+    x: Listen! => "listen /${x.path.join("/")} ${x.event}"
+    x: Unlisten! => "unlisten /${x.path.join("/")} ${x.event}"
+    x: Insert! => "insert /${x.path.join("/")}[${x.index}] ${x.node.render}"
+    x: Remove! => "remove /${x.path.join("/")}[${x.index}]"
+    x: Move! => "move /${x.path.join("/")} key=${x.key} to ${x.index}"
+  }
+}
+
+"""
+A reconciled subtree: the tree to keep for the next diff (lazy views built),
+and the patches that get the DOM there.
+"""
+type Rec {
+  tree: Node!
+  patches: [Patch!]! = []
+}
+
+"""
+Diffs old against new. Pure: the same trees always make the same patches.
+"""
+reconcile(old: Node!, new: Node!, path: [Int!]! = []): Rec! {
+  case (new) {
+    nl: Lazy! => reconcileLazy(old, nl, path)
+    else => case (old) {
+      ol: Lazy! => reconcile(ol.built ?? ol.view, new, path)
+      else => reconcileNodes(old, new, path)
+    }
+  }
+}
+
+let reconcileLazy(old: Node!, new: Lazy!, path: [Int!]!): Rec! {
+  let same = case (old) {
+    ol: Lazy! => ol.dep == new.dep
+    else => false
+  }
+  if (same) {
+    # Unchanged dependency: keep the old subtree, never call new.view.
+    Rec(old)
+  } else {
+    let r = reconcile(old, new.view, path)
+    new.built = r.tree
+    Rec(new, patches: r.patches)
+  }
+}
+
+"""
+The tree with every lazy view built, for a subtree new to the DOM.
+"""
+materialize(n: Node!): Node! {
+  case (n) {
+    l: Lazy! => {
+      l.built = materialize(l.built ?? l.view)
+      l
+    }
+    else => {
+      let e = elemOf(n)
+      if (e == null) { n } else {
+        withChildren(n, e.children.map { c => materialize(c) })
+      }
+    }
+  }
+}
+
+let elemOf(n: Node!): Element {
+  case (n) {
+    e: Element! => e
+    l: Live! => l.el
+    else => null
+  }
+}
+
+let keyOf(n: Node!): String {
+  case (n) {
+    l: Live! => l.key
+    else => null
+  }
+}
+
+let eventsOf(n: Node!): [String!]! {
+  case (n) {
+    l: Live! => l.on.map { h => h.event }
+    else => []
+  }
+}
+
+let withChildren(n: Node!, children: [Node!]!): Node! {
+  case (n) {
+    e: Element! => {
+      e.children = children
+      e
+    }
+    l: Live! => {
+      l.el.children = children
+      l
+    }
+    else => n
+  }
+}
+
+let reconcileNodes(old: Node!, new: Node!, path: [Int!]!): Rec! {
+  let o = elemOf(old)
+  let n = elemOf(new)
+  if (o == null or n == null) {
+    if (old == new) {
+      Rec(new)
+    } else {
+      let ot = case (old) {
+        t: Text! => t
+        else => null
+      }
+      let nt = case (new) {
+        t: Text! => t
+        else => null
+      }
+      if (ot != null and nt != null) {
+        Rec(new, patches: [SetText(path, nt.value)])
+      } else {
+        let m = materialize(new)
+        Rec(m, patches: [Replace(path, m)])
+      }
+    }
+  } else if (o.tag != n.tag or o.void != n.void) {
+    let m = materialize(new)
+    Rec(m, patches: [Replace(path, m)])
+  } else {
+    let attrPatches = diffAttrs(o.attrs, n.attrs, path)
+    let listenPatches = diffEvents(eventsOf(old), eventsOf(new), path)
+    let kids = if (allKeyed(o.children) and allKeyed(n.children)) {
+      reconcileKeyed(o.children, n.children, path)
+    } else {
+      reconcileIndexed(o.children, n.children, path)
+    }
+    Rec(withChildren(new, kids.trees), patches: attrPatches + listenPatches + kids.patches)
+  }
+}
+
+"""
+Reconciled children: the trees to keep, and the patches for the parent's
+child list and everything under it.
+"""
+type Kids {
+  trees: [Node!]!
+  patches: [Patch!]!
+}
+
+let kidsOf(recs: [Rec!]!, before: [Patch!]! = [], after: [Patch!]! = []): Kids! {
+  Kids(recs.map { r => r.tree }, before + recs.flatMap { r => r.patches } + after)
+}
+
+let diffAttrs(old: [Attr!]!, new: [Attr!]!, path: [Int!]!): [Patch!]! {
+  let set = new.flatMap { a =>
+    if (old.contains(a)) { [] } else { [SetAttr(path, a.name, a.value) :: Patch!] }
+  }
+  let gone = old.flatMap { a =>
+    if (new.any { b => b.name == a.name }) { [] } else { [RemoveAttr(path, a.name) :: Patch!] }
+  }
+  set + gone
+}
+
+let diffEvents(old: [String!]!, new: [String!]!, path: [Int!]!): [Patch!]! {
+  new.reject { e => old.contains(e) }.map { e => Listen(path, e) :: Patch! }
+    + old.reject { e => new.contains(e) }.map { e => Unlisten(path, e) :: Patch! }
+}
+
+let allKeyed(ns: [Node!]!): Boolean! { !ns.isEmpty and ns.all { c => keyOf(c) != null } }
+
+# Children by position: diff the common prefix, insert or remove the rest.
+let reconcileIndexed(old: [Node!]!, new: [Node!]!, path: [Int!]!): Kids! {
+  let kept = new.map { c, i =>
+    let o = old[i]
+    if (o == null) {
+      let m = materialize(c)
+      Rec(m, patches: [Insert(path, i, m)])
+    } else {
+      reconcile(o, c, path + [i])
+    }
+  }
+  # Remove extra children from the end, so earlier indexes stay valid.
+  let removed = old.flatMap { c, i =>
+    if (i >= new.length) { [Remove(path, i) :: Patch!] } else { [] }
+  }.reverse
+  kidsOf(kept, after: removed)
+}
+
+# Children by key: match old and new by key, so a reorder moves nodes and an
+# insertion in the middle doesn't rewrite everything after it.
+let reconcileKeyed(old: [Node!]!, new: [Node!]!, path: [Int!]!): Kids! {
+  let oldKeys = old.map { c => keyOf(c)! }
+  let newKeys = new.map { c => keyOf(c)! }
+  let removed = old.flatMap { c, i =>
+    if (newKeys.contains(oldKeys[i]!)) { [] } else { [Remove(path, i) :: Patch!] }
+  }.reverse
+  let surviving = oldKeys.filter { k => newKeys.contains(k) }
+  let kept = new.map { c, i =>
+    let k = newKeys[i]!
+    let at = oldKeys.indexOf(k)
+    if (at == null) {
+      let m = materialize(c)
+      Rec(m, patches: [Insert(path, i, m)])
+    } else {
+      let r = reconcile(old[at]!, c, path + [i])
+      if (surviving.indexOf(k) == i) {
+        r
+      } else {
+        Rec(r.tree, patches: [Move(path, k, i) :: Patch!] + r.patches)
+      }
+    }
+  }
+  kidsOf(kept, before: removed)
+}
+
+"""
+The node at a path in a tree, looking through lazy and live wrappers.
+"""
+nodeAt(tree: Node!, path: [Int!]!): Node {
+  if (path.isEmpty) {
+    tree
+  } else {
+    case (tree) {
+      l: Lazy! => nodeAt(l.built ?? l.view, path)
+      else => {
+        let child = elemOf(tree).children[path[0]!]
+        if (child == null) { null } else { nodeAt(child, path.dropFirst) }
+      }
+    }
+  }
+}
+
+"""
+The loop: the current app, the tree last rendered, and what happened.
+"""
+type Runtime {
+  app: App!
+  tree: Node!
+  log: [String!]! = []
+  renders: Int! = 0
+
+  new(app: App!) {
+    self.app = app
+    self.tree = materialize(app.view)
+    self.log = ["mount ${tree.render}"]
+    self
+  }
+
+  """
+  Feeds a message through update, runs its commands (feeding their messages
+  back), and patches the tree.
+  """
+  dispatch(msg: Msg!): Runtime! {
+    app = app.update(msg)
+    let cmds = app.cmds
+    let r = reconcile(tree, app.view)
+    tree = r.tree
+    renders += 1
+    log += ["update #${renders}: ${r.patches.length} patches"]
+    log += r.patches.map { p => "  " + describe(p) }
+    # Commands of one update run concurrently: a {{ }} over a list fans out.
+    # GraphQL queries among them would be batched.
+    let results = cmds.{{name, run}}
+    let next = self
+    results.each { c =>
+      next = next.logged("  cmd ${c.name}")
+      if (c.run != null) { next = next.dispatch(c.run!) }
+    }
+    next
+  }
+
+  logged(line: String!): Runtime! {
+    log += [line]
+    self
+  }
+
+  """
+  A DOM event at a path: decoded by the listener in the current tree, so
+  handlers never need diffing, only the set of event names does.
+  """
+  fire(path: [Int!]!, e: Event!): Runtime! {
+    let node = nodeAt(tree, path)
+    let handler = case (node) {
+      l: Live! => l.on.find { h => h.event == e.type }
+      else => null
+    }
+    if (handler == null) {
+      log += ["${e.type} /${path.join("/")}: no listener"]
+      self
+    } else {
+      let msg = handler.decode(e)
+      if (msg == null) { self } else { dispatch(msg) }
+    }
+  }
+}

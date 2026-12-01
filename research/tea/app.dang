@@ -1,0 +1,177 @@
+# The app: a counter and a todo list, as a Model with update and view.
+import Html
+
+# Messages are plain object types. They implement Msg structurally (it's
+# empty), and AppMsg closes them into a set update can match exhaustively.
+type Increment {
+}
+
+type Decrement {
+}
+
+type SetDraft {
+  text: String!
+}
+
+type AddTodo {
+}
+
+type Toggle {
+  id: Int!
+}
+
+type Delete {
+  id: Int!
+}
+
+type ShowOnly {
+  filter: Filter!
+}
+
+type Reverse {
+}
+
+type Suggested {
+  title: String!
+}
+
+union AppMsg = Increment | Decrement | SetDraft | AddTodo | Toggle | Delete | ShowOnly | Reverse | Suggested
+
+enum Filter {
+  ALL
+  ACTIVE
+  DONE
+}
+
+type Todo {
+  id: Int!
+  title: String!
+  done: Boolean! = false
+}
+
+"""
+The part of the model the todo list's view reads: a named type, so it can be
+a lazy node's dependency.
+"""
+type TodoList {
+  items: [Todo!]! = []
+  filter: Filter! = Filter.ALL
+
+  shown: [Todo!]! {
+    case (filter) {
+      Filter.ALL => items
+      Filter.ACTIVE => items.reject { t => t.done }
+      Filter.DONE => items.filter { t => t.done }
+    }
+  }
+}
+
+type Model {
+  count: Int! = 0
+  draft: String! = ""
+  nextId: Int! = 1
+  todos: TodoList! = TodoList
+  cmds: [Cmd!]! = []
+
+  """
+  The model after msg. update works on its own copy of the model: every write
+  below forks self, and the caller's model is untouched.
+  """
+  update(msg: Msg!): Model! {
+    cmds = []
+    case (msg) {
+      m: AppMsg! => apply(m)
+      else => self
+    }
+  }
+
+  let apply(msg: AppMsg!): Model! {
+    case (msg) {
+      m: Increment! => { count += 1 }
+      m: Decrement! => { count = count - 1 }
+      m: SetDraft! => { draft = m.text }
+      # add is a sibling method: it forks its own copy of self, so its
+      # result must be returned, not dropped.
+      m: AddTodo! => {
+        let next = add(draft)
+        if (count > 0) {
+          # A command: a value describing work, run by the runtime. Its
+          # body is where a GraphQL query would be forced.
+          let n = count
+          next.cmds += [cmd("suggest") { Suggested("Do ${n} push-ups") }]
+        }
+        return next
+      }
+      m: Toggle! => {
+        todos.items = todos.items.map { t =>
+          if (t.id == m.id) { t.done = !t.done }
+          t
+        }
+      }
+      m: Delete! => { todos.items = todos.items.reject { t => t.id == m.id } }
+      m: ShowOnly! => { todos.filter = m.filter }
+      m: Reverse! => { todos.items = todos.items.reverse }
+      m: Suggested! => { return add(m.title) }
+    }
+    self
+  }
+
+  let add(title: String!): Model! {
+    if (title.trimSpace != "") {
+      todos.items += [Todo(nextId, title)]
+      nextId += 1
+      draft = ""
+    }
+    self
+  }
+
+  view: Node! {
+    div(class: "app") {[
+      counterView(count),
+      lazy(todos) { todosView(todos) },
+      live(
+        input(value: draft, placeholder: "What needs doing?"),
+        on: [
+          onInput { v => SetDraft(v) },
+          onKeydown { k => if (k == "Enter") { AddTodo } else { null } },
+        ],
+      ),
+    ]}
+  }
+}
+
+counterView(count: Int!): Element! {
+  section(class: "counter") {[
+    live(button("-"), on: [onClick(Decrement)]),
+    span(toString(count)),
+    live(button("+"), on: [onClick(Increment)]),
+  ]}
+}
+
+todosView(todos: TodoList!): Element! {
+  print("    (todosView ran)")
+  let left = todos.items.reject { t => t.done }.length
+  section(class: "todos") {[
+    ul { todos.shown.map { t => todoItem(t) } },
+    nav {
+      Filter.values.map { f =>
+        live(
+          button(toString(f).toLower, class: if (f == todos.filter) { "on" } else { null }),
+          on: [onClick(ShowOnly(f))],
+        )
+      } + [live(button("reverse"), on: [onClick(Reverse)])]
+    },
+    p("${left} left"),
+  ]}
+}
+
+todoItem(t: Todo!): Live! {
+  live(
+    li(class: if (t.done) { "done" } else { null }) {[
+      live(input(type: CHECKBOX, checked: t.done), on: [onClick(Toggle(t.id))]),
+      text(t.title),
+      live(button("x"), on: [onClick(Delete(t.id))]),
+    ]},
+    key: "todo-${t.id}",
+  )
+}

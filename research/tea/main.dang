@@ -1,0 +1,56 @@
+# Simulates a browser session: mount, then DOM events, printing the patches
+# each one produces.
+import Html
+
+# Prints the log lines after the first `from`, returning the new count.
+let flush(rt: Runtime!, from: Int!): Int! {
+  rt.log.dropFirst(from).each { l => print(l) }
+  rt.log.length
+}
+
+let ev(
+  rt: Runtime!,
+  type: String!,
+  path: [Int!]!,
+  value: String! = "",
+  key: String! = "",
+): Runtime! {
+  print("> ${type} /${path.join("/")}")
+  rt.fire(path, Event(type, value: value, key: key))
+}
+
+let rt = Runtime(Model)
+let seen = flush(rt, 0)
+
+rt = ev(rt, "click", [0, 2])
+seen = flush(rt, seen)
+rt = ev(rt, "click", [0, 2])
+seen = flush(rt, seen)
+rt = ev(rt, "input", [2], value: "Buy milk")
+seen = flush(rt, seen)
+rt = ev(rt, "keydown", [2], key: "Enter")
+seen = flush(rt, seen)
+rt = ev(rt, "click", [1, 0, 0, 0])
+seen = flush(rt, seen)
+rt = ev(rt, "click", [1, 1, 3])
+seen = flush(rt, seen)
+rt = ev(rt, "click", [1, 1, 1])
+seen = flush(rt, seen)
+rt = ev(rt, "click", [1, 1, 0])
+seen = flush(rt, seen)
+rt = ev(rt, "click", [1, 0, 0, 2])
+seen = flush(rt, seen)
+rt = ev(rt, "click", [0, 1])
+seen = flush(rt, seen)
+
+print("")
+print(document(rt.tree))
+
+# update is a pure fold: replaying the messages rebuilds the state, and the
+# starting model is untouched.
+let start = Model
+let replayed = [Increment, Increment, SetDraft("a"), AddTodo, Toggle(1)].reduce(start) { m, msg =>
+  m.update(msg)
+}
+assert { start.count == 0 and start.todos.items.isEmpty }
+assert { replayed.todos.items == [Todo(1, "a", done: true)] }
