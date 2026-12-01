@@ -1,0 +1,9 @@
+# A native Dang module whose enum shares a value name (SHARED) with
+# importkinds' enum: see importkinds.
+
+enum Level {
+  SHARED
+  LOCKED
+}
+
+levelName(l: Level!): String! { toString(l) }

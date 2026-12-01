@@ -120,8 +120,9 @@ unions, enums, scalars, and directives (see [#interop]):
 
 Enum *values* become unqualified too, when no other enum, of this import or
 another, has a value of the same name (even one whose own name is shadowed),
-and the import has no other value of that name, and wherever their enum is
-expected regardless (see [#enums-scalars]):
+the enum's own name isn't another import's type too, and the import has no
+other value of that name, in whatever order the imports come; and wherever
+their enum is expected regardless (see [#enums-scalars]):
 
 ```dang
 [status == ACTIVE, Demo.Status.ACTIVE == Status.ACTIVE]

@@ -1,0 +1,12 @@
+# A local type shadows Kinds' enum Kind, imported before Levels: SHARED, a
+# value of both Kind and Level, is ambiguous bare all the same, as with the
+# imports the other way around (import_dang_enum_value_order_shadowed_last).
+
+import Kinds
+import Levels
+
+type Kind {
+  name: String! = "local"
+}
+
+let s = SHARED

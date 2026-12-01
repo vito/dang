@@ -110,7 +110,7 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 	clashDir, err := filepath.Abs("importclash")
 	require.NoError(t, err)
 
-	ctx = dang.ContextWithImportConfigs(ctx,
+	configs := []dang.ImportConfig{
 		dang.ImportConfig{
 			Name:   "Test",
 			Client: client,
@@ -139,7 +139,20 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 			Name:          "Clash",
 			DangModuleDir: clashDir,
 		},
-	)
+	}
+	// Modules whose enums share value names, and aliases sorting after
+	// them, for imports in either order (`dang fmt` sorts imports).
+	for _, native := range []struct{ name, dir string }{
+		{"Kinds", "importkinds"},
+		{"Levels", "importlevels"},
+		{"ZKinds", "importkinds"},
+		{"ZClash", "importclash"},
+	} {
+		dir, err := filepath.Abs(native.dir)
+		require.NoError(t, err)
+		configs = append(configs, dang.ImportConfig{Name: native.name, DangModuleDir: dir})
+	}
+	ctx = dang.ContextWithImportConfigs(ctx, configs...)
 
 	// Run the Dang file
 	err = dang.RunFile(ctx, dangFile, false)

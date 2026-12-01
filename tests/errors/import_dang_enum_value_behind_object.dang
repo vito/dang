@@ -1,6 +1,7 @@
-# Clash's object type InputType comes first, so Enums' enum InputType isn't
-# bound unqualified, nor are its values: a bare DATETIME_LOCAL is not found
-# when checked, rather than when it runs.
+# Clash's object type InputType, imported first, makes Enums' enum InputType
+# ambiguous by name, and so its values: a bare DATETIME_LOCAL is ambiguous,
+# as with the imports the other way around
+# (import_dang_enum_value_before_object).
 
 import Clash
 import Enums

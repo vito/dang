@@ -81,10 +81,23 @@ func installUnqualifiedImportValuesForInference(parentTypeScope TypeScope, schem
 			continue
 		}
 
-		parentTypeScope.Add(name, scheme)
-		parentTypeScope.SetVisibility(name, importedBindingVisibility)
-		parentTypeScope.SetValueOrigin(name, origin)
+		bindImportedValue(parentTypeScope, name, scheme, origin)
 	}
+}
+
+// bindImportedValue binds name to an unqualified import's value, keeping the
+// providers an earlier import recorded for it without binding it (see
+// installUnqualifiedImportEnumValuesForInference), which make it ambiguous.
+func bindImportedValue(env TypeScope, name string, scheme *hm.Scheme, origin BindingOrigin) {
+	if pending, found := env.LocalValueOrigin(name); found && pending.IsUnqualifiedImport() {
+		for _, provider := range origin.ImportNames {
+			pending = pending.AddImportProvider(provider)
+		}
+		origin = pending
+	}
+	env.Add(name, scheme)
+	env.SetVisibility(name, importedBindingVisibility)
+	env.SetValueOrigin(name, origin)
 }
 
 func installUnqualifiedImportTypesFromModule(parentTypeScope TypeScope, mod *Type, importName string, shadowed func(string) bool) {
@@ -112,18 +125,28 @@ func installUnqualifiedImportTypesFromModule(parentTypeScope TypeScope, mod *Typ
 
 		if existing, exists := parentTypeScope.NamedType(name); exists {
 			existingEnum, ok := existing.(*Type)
-			bothEnums := isEnum && ok && existingEnum.Kind == EnumKind
-			if localTypeBindingIsUnqualifiedImport(parentTypeScope, name) {
+			existingIsEnum := ok && existingEnum.Kind == EnumKind
+			if typeOrigin, found := parentTypeScope.LocalTypeOrigin(name); found && typeOrigin.IsUnqualifiedImport() {
 				addTypeImportProvider(parentTypeScope, name, importName)
-				// Another import's same-named enum: its values still
-				// count, so a value both provide is ambiguous, and one
-				// only this import's has is bound (as at eval, where the
-				// existing binding must be an enum's too, see
-				// installUnqualifiedImportValues).
-				if bothEnums {
+				switch {
+				case isEnum && existingIsEnum:
+					// Another import's same-named enum: its values still
+					// count, so a value both provide is ambiguous, and one
+					// only this import's has is bound (as at eval, where
+					// the existing binding must be an enum's too, see
+					// installUnqualifiedImportValues).
 					installUnqualifiedImportEnumValuesForInference(parentTypeScope, enumMod, importName, name, shadowed, true)
-					continue
+				case isEnum:
+					// An enum named like another import's other type: its
+					// name is ambiguous, and so are its values, whichever
+					// import comes first (see the case below).
+					installUnqualifiedImportEnumValuesForInference(parentTypeScope, enumMod, importName, name, shadowed, true, typeOrigin.ImportNames...)
+				case existingIsEnum:
+					// Another import's enum, now ambiguous by name: so are
+					// the values it bound.
+					conflictEnumValues(parentTypeScope, existingEnum, typeOrigin, name, importName)
 				}
+				continue
 			}
 			if isEnum {
 				unbound = append(unbound, name)
@@ -140,6 +163,23 @@ func installUnqualifiedImportTypesFromModule(parentTypeScope TypeScope, mod *Typ
 	}
 	for _, name := range unbound {
 		installUnqualifiedImportEnumValuesForInference(parentTypeScope, mod.objects[name].(*Type), importName, name, shadowed, false)
+	}
+}
+
+// conflictEnumValues makes the values enum enumName bound unqualified, for
+// the imports in typeOrigin, ambiguous with import importName, whose own type
+// of that name makes the enum's name ambiguous.
+func conflictEnumValues(env TypeScope, enum *Type, typeOrigin BindingOrigin, enumName, importName string) {
+	for name := range enum.Bindings(PublicVisibility) {
+		if !isUnqualifiedEnumValue(name) {
+			continue
+		}
+		for _, imp := range typeOrigin.ImportNames {
+			if providedBy(env, name, enumValueProvider(imp, enumName)) {
+				addValueImportProvider(env, name, importName)
+				break
+			}
+		}
 	}
 }
 
@@ -160,7 +200,8 @@ func ambiguousValueError(name string, providers []string) error {
 	if !slices.ContainsFunc(providers, func(p string) bool { return !strings.Contains(p, ".") }) {
 		what = "enums"
 	}
-	return fmt.Errorf("ambiguous reference to %q: provided by %s %v", name, what, providers)
+	// Sorted, so the imports' order doesn't change the message.
+	return fmt.Errorf("ambiguous reference to %q: provided by %s %v", name, what, slices.Sorted(slices.Values(providers)))
 }
 
 // isUnqualifiedEnumValue reports whether name, a public binding of an enum,
@@ -171,11 +212,17 @@ func isUnqualifiedEnumValue(name string) bool {
 }
 
 // installUnqualifiedImportEnumValuesForInference binds enum enumName's values
-// unqualified, or, unless bind, only makes another enum's same-named value
-// ambiguous (see installUnqualifiedImportTypesFromModule).
-func installUnqualifiedImportEnumValuesForInference(parentTypeScope TypeScope, enumMod *Type, importName, enumName string, shadowed func(string) bool, bind bool) {
+// unqualified, provided by the enum and by also too, which makes them
+// ambiguous. Unless bind, it only records the enum as a provider of them:
+// a same-named value bound before or after (bindImportedValue) is then
+// ambiguous, whatever the order of the imports (see
+// installUnqualifiedImportTypesFromModule).
+func installUnqualifiedImportEnumValuesForInference(parentTypeScope TypeScope, enumMod *Type, importName, enumName string, shadowed func(string) bool, bind bool, also ...string) {
 	provider := enumValueProvider(importName, enumName)
 	origin := ImportedBindingOrigin(provider, false)
+	for _, other := range also {
+		origin = origin.AddImportProvider(other)
+	}
 	for enumValName, enumValScheme := range enumMod.Bindings(PublicVisibility) {
 		// Like any unqualified import, an enum value never shadows a
 		// builtin, a declaration beside it, or an import's namespace.
@@ -191,12 +238,15 @@ func installUnqualifiedImportEnumValuesForInference(parentTypeScope TypeScope, e
 			continue
 		}
 		if !bind {
+			pending := ImportedBindingOrigin(provider, false)
+			if prior, found := parentTypeScope.LocalValueOrigin(enumValName); found && prior.IsUnqualifiedImport() {
+				pending = prior.AddImportProvider(provider)
+			}
+			parentTypeScope.SetValueOrigin(enumValName, pending)
 			continue
 		}
 
-		parentTypeScope.Add(enumValName, enumValScheme)
-		parentTypeScope.SetVisibility(enumValName, importedBindingVisibility)
-		parentTypeScope.SetValueOrigin(enumValName, origin)
+		bindImportedValue(parentTypeScope, enumValName, enumValScheme, origin)
 	}
 }
 

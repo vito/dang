@@ -1,0 +1,10 @@
+[1m[31mError:[0m ambiguous reference to "SHARED": provided by enums [Levels.Level ZKinds.Kind]
+  [2m[34m--> errors/import_dang_enum_value_order_shadowed_last.dang:12:9[0m
+ [2m    |[0m
+ [2m 10 | }[0m
+ [2m 11 | [0m
+ [2m[34m[1m 12 | [0mlet s = SHARED
+[2m               [31m^^^^^^[0m
+ [2m 13 | [0m
+ [2m    |[0m
+
