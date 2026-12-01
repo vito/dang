@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot use IntBox! as Container[String!]!:
+  - field "item": type Int! is not compatible with String!
+  [2m[34m--> errors/generic_interface_wrong_instance.dang:9:30[0m
+ [2m    |[0m
+ [2m  7 | }[0m
+ [2m  8 | [0m
+ [2m[34m[1m  9 | [0mlet c: Container[String!]! = IntBox(1)
+[2m                                    [31m^^^^^^^^^[0m
+ [2m 10 | [0m
+ [2m    |[0m
+

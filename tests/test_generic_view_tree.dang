@@ -1,0 +1,131 @@
+# A view tree parameterized by its message type, as in the Elm
+# architecture: nodes carry the messages their events send, a child
+# component's tree is mapped into its parent's message type, and update
+# matches the messages exhaustively.
+
+interface Node[m] {
+  render: String!
+  handlers: [Handler[m]!]!
+  mapMsg[b](&f(msg: m): b): Node[b]!
+}
+
+type Handler[m] {
+  event: String!
+  msg: m
+}
+
+type Text[m] implements Node[m] {
+  text: String!
+
+  render: String! { text }
+
+  handlers: [Handler[m]!]! { [] }
+
+  mapMsg[b](&f(msg: m): b): Node[b]! { Text(text) }
+}
+
+type On[m] implements Node[m] {
+  event: String!
+  msg: m
+  label: String!
+
+  render: String! { "<button>" + label + "</button>" }
+
+  handlers: [Handler[m]!]! { [Handler(event, msg)] }
+
+  mapMsg[b](&f(msg: m): b): Node[b]! { On(event, f(msg), label) }
+}
+
+type El[m] implements Node[m] {
+  tag: String!
+  children: [Node[m]!]!
+
+  render: String! {
+    "<" + tag + ">" + children.map { c => c.render }.join("") + "</" + tag + ">"
+  }
+
+  handlers: [Handler[m]!]! {
+    children.reduce([]) { acc, c => acc + c.handlers }
+  }
+
+  mapMsg[b](&f(msg: m): b): Node[b]! {
+    El(tag, children.map { c => c.mapMsg { msg => f(msg) } })
+  }
+}
+
+# A counter component.
+type Increment {
+  by: Int!
+}
+
+type Reset {
+  why: String! = ""
+}
+
+union CounterMsg = Increment | Reset
+
+counterUpdate(model: Int!, msg: CounterMsg!): Int! {
+  case (msg) {
+    i: Increment! => model + i.by
+    r: Reset! => 0
+  }
+}
+
+# Type arguments are invariant, so a message is cast up to the union.
+counterView(model: Int!): Node[CounterMsg!]! {
+  El("div", [
+    Text(toString(model)),
+    On("click", Increment(1) :: CounterMsg!, "+"),
+    On("dblclick", Reset :: CounterMsg!, "reset"),
+  ])
+}
+
+# An app holding two counters, whose messages say which.
+type Left {
+  msg: CounterMsg!
+}
+
+type Right {
+  msg: CounterMsg!
+}
+
+union AppMsg = Left | Right
+
+type Model {
+  left: Int! = 0
+  right: Int! = 0
+}
+
+appUpdate(model: Model!, msg: AppMsg!): Model! {
+  case (msg) {
+    l: Left! => Model(counterUpdate(model.left, l.msg), model.right)
+    r: Right! => Model(model.left, counterUpdate(model.right, r.msg))
+  }
+}
+
+appView(model: Model!): Node[AppMsg!]! {
+  El("main", [
+    counterView(model.left).mapMsg { msg => Left(msg) :: AppMsg! },
+    counterView(model.right).mapMsg { msg => Right(msg) :: AppMsg! },
+  ])
+}
+
+# Sends the message of the index-th handler for event.
+dispatch(model: Model!, event: String!, index: Int!): Model! {
+  let h = appView(model).handlers.filter { h => h.event == event }[index]
+  if (h == null) { model } else { appUpdate(model, h.msg) }
+}
+
+let m1 = dispatch(Model, "click", 0)
+let m2 = dispatch(m1, "click", 1)
+let m3 = dispatch(m2, "click", 1)
+assert { m3.left == 1 }
+assert { m3.right == 2 }
+assert { dispatch(m3, "dblclick", 1).right == 0 }
+assert { dispatch(m3, "nope", 0) == m3 }
+
+assert {
+  appView(m3).render == "<main><div>1<button>+</button><button>reset</button></div><div>2<button>+</button><button>reset</button></div></main>"
+}
+
+print("generic view tree ok")

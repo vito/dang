@@ -1,0 +1,73 @@
+# Generic interfaces, implemented for a type's own parameters or for
+# concrete types.
+
+interface Container[a] {
+  item: a
+}
+
+type Box[a] implements Container[a] {
+  item: a
+}
+
+type IntBox implements Container[Int!] {
+  item: Int!
+}
+
+let viewInt: Container[Int!]! = Box(1)
+let viewStr: Container[String!]! = Box("hello")
+assert { viewInt.item == 1 }
+assert { viewStr.item == "hello" }
+
+let ib: Container[Int!]! = IntBox(99)
+assert { ib.item == 99 }
+
+# A list of different implementations of one instance.
+let xs: [Container[Int!]!]! = [Box(1), IntBox(2)]
+assert { xs.map { x => x.item } == [1, 2] }
+
+# Without an annotation, elements meet at the instance they implement.
+let ys = [Box(3), IntBox(4)]
+assert { ys.map { y => y.item } == [3, 4] }
+
+interface Mapping[k, v] {
+  key: k
+  value: v
+}
+
+type Entry[k, v] implements Mapping[k, v] {
+  key: k
+  value: v
+}
+
+let viewEntry: Mapping[String!, Int!]! = Entry("name", 5)
+assert { viewEntry.key == "name" }
+assert { viewEntry.value == 5 }
+
+# Generic interface methods with type parameters of their own.
+interface Functor[a] {
+  fmap[b](&f(x: a): b): Functor[b]!
+  get: a
+}
+
+type Just[a] implements Functor[a] {
+  get: a
+
+  fmap[b](&f(x: a): b): Functor[b]! { Just(f(get)) }
+}
+
+let j: Functor[Int!]! = Just(20)
+assert { j.fmap { x => x + 1 }.fmap { x => toString(x) }.get == "21" }
+
+# Matching an interface value against an implementation.
+describe(c: Container[Int!]!): String! {
+  case (c) {
+    b: Box[Int!]! => "box " + toString(b.item)
+    i: IntBox! => "intbox " + toString(i.item)
+    else => "other"
+  }
+}
+
+assert { describe(Box(1)) == "box 1" }
+assert { describe(IntBox(2)) == "intbox 2" }
+
+print("generic interfaces ok")

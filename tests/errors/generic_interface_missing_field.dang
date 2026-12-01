@@ -1,0 +1,7 @@
+interface Container[a] {
+  item: a
+}
+
+type Box[a] implements Container[a] {
+  value: a
+}
