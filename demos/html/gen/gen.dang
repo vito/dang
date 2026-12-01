@@ -93,11 +93,12 @@ let genElement(e: ElementSpec!): String! {
     ]
     + (if (e.void) { [] } else { ["&children: [Node!]! = { [] }"] })
 
-  let content = if (e.raw) { "rawContent" } else { "textContent" }
   let tail = if (e.void) {
-    "    void: true,"
+    ["    void: true,"]
+  } else if (e.raw) {
+    ["    children: textContent(text, children),", "    rawText: true,"]
   } else {
-    "    children: ${content}(text, children),"
+    ["    children: textContent(text, children),"]
   }
 
   let lines = [
@@ -124,10 +125,9 @@ let genElement(e: ElementSpec!): String! {
       "      aria,",
       "      attrs,",
       "    ),",
-      tail,
-      "  )",
-      "}",
     ]
+    + tail
+    + ["  )", "}"]
   lines.join("\n")
 }
 
@@ -136,6 +136,11 @@ let header = [
   "#",
   "#   dang demos/html/gen > demos/html/html/elements.dang",
   "#   dang fmt -w demos/html/html/elements.dang",
+  "#",
+  "# Pass a tag's text, and the attributes it requires (img's src and alt), by",
+  "# position, and every other attribute by name: the order of the rest follows",
+  "# spec.dang and isn't part of the API. A void element takes no text, so",
+  "# br(\"x\") would set its first attribute.",
 ].join("\n")
 
 print(

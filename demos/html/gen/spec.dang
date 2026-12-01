@@ -253,6 +253,7 @@ globalAttrs: [AttrSpec!]! = [
   str("title"),
   str("lang"),
   oneOf("dir", "Dir"),
+  # Also takes "until-found", which needs attrs: ["hidden": "until-found"].
   flag("hidden"),
   int("tabindex"),
   str("role"),
