@@ -20,6 +20,9 @@ func TestSimilarNames(t *testing.T) {
 		{"EMIAL", []string{"TEXT", "EMAIL", "PASSWORD"}, []string{"EMAIL"}},
 		// Case alone is closest, whatever the name's length.
 		{"HREF", params, []string{"href"}},
+		// Otherwise a case change is an edit like any other.
+		{"totl", []string{"TOML", "Total", "total"}, []string{"total"}},
+		{"lastname", []string{"firstName", "lastName"}, []string{"lastName"}},
 		{"id", []string{"ID"}, []string{"ID"}},
 		// Closest first, ties in the candidates' order.
 		{"typ", []string{"tip", "type", "typo", "top"}, []string{"tip", "type", "typo"}},

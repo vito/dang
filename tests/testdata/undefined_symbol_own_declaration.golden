@@ -1,0 +1,10 @@
+[1m[31mError:[0m "totl" not found; did you mean "toll"?
+  [2m[34m--> errors/undefined_symbol_own_declaration.dang:6:15[0m
+ [2m    |[0m
+ [2m  4 | let toll = 2[0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0mtotal: Int! = totl + 40
+[2m                     [31m^^^^[0m
+ [2m  7 | [0m
+ [2m    |[0m
+

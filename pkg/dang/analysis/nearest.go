@@ -34,11 +34,11 @@ func nearest(name string, members []Member, limit int) []Member {
 			continue
 		}
 		cand := strings.ToLower(m.Name)
-		dist := dang.EditDistance(lower, cand)
+		// Misspellings are judged as the type checker's "did you mean"
+		// judges them, so the two agree.
+		dist := dang.SpellingDistance(name, m.Name)
 		switch {
-		case cand == lower:
-			strong = append(strong, candidate{m, 0, dist})
-		case dist <= maxEdits(len(lower)):
+		case dist <= dang.MaxEdits(name):
 			strong = append(strong, candidate{m, dist, dist})
 		case isPrefixMatch(lower, cand):
 			strong = append(strong, candidate{m, 4, dist})
@@ -61,10 +61,7 @@ func nearest(name string, members []Member, limit int) []Member {
 		if a.score != b.score {
 			return a.score < b.score
 		}
-		if a.dist != b.dist {
-			return a.dist < b.dist
-		}
-		return a.member.Name < b.member.Name
+		return a.dist < b.dist
 	})
 	if len(found) > limit {
 		found = found[:limit]
@@ -77,21 +74,6 @@ func nearest(name string, members []Member, limit int) []Member {
 		near[i] = c.member
 	}
 	return near
-}
-
-// maxEdits is how many edits a name of length n may be from another and
-// still count as a misspelling of it.
-func maxEdits(n int) int {
-	switch {
-	case n <= 2:
-		return 0
-	case n <= 5:
-		return 1
-	case n <= 8:
-		return 2
-	default:
-		return 3
-	}
 }
 
 // isPrefixMatch reports whether one of two names is a prefix of the other,

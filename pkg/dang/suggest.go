@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -19,18 +20,15 @@ const maxSuggestions = 3
 const maxListed = 8
 
 // similarNames returns the candidates close in spelling to name, a name that
-// was not found, closest first and at most maxSuggestions of them. Spelling
-// is compared ignoring case, by edit distance (an adjacent transposition is
-// one edit), allowing more edits the longer name is (see maxEdits); ties keep
-// the candidates' order, so pass them in declaration order. Duplicates, and
-// name itself, are skipped.
+// was not found, closest first and at most maxSuggestions of them, by
+// SpellingDistance within MaxEdits; ties keep the candidates' order, so pass
+// them in declaration order. Duplicates, and name itself, are skipped.
 func similarNames(name string, candidates []string) []string {
 	if name == "" {
 		return nil
 	}
-	lower := strings.ToLower(name)
-	n := utf8.RuneCountInString(lower)
-	limit := maxEdits(n)
+	n := utf8.RuneCountInString(name)
+	limit := MaxEdits(name)
 	type near struct {
 		name string
 		dist int
@@ -46,8 +44,7 @@ func similarNames(name string, candidates []string) []string {
 		if diff := n - utf8.RuneCountInString(cand); diff > limit || -diff > limit {
 			continue
 		}
-		dist := EditDistance(lower, strings.ToLower(cand))
-		if dist <= limit {
+		if dist := SpellingDistance(name, cand); dist <= limit {
 			found = append(found, near{cand, dist})
 		}
 	}
@@ -65,11 +62,22 @@ func similarNames(name string, candidates []string) []string {
 	return names
 }
 
-// maxEdits is how many edits a name of length n may be from another and
-// still count as a misspelling of it. A difference in case alone is always
-// a misspelling.
-func maxEdits(n int) int {
-	switch {
+// SpellingDistance is how far cand is from name, a name that was not found,
+// as a misspelling of it: 0 when the two differ only in case (`TOLOWER` for
+// toLower), else their EditDistance as written, so a case change costs an
+// edit like any other (`totl` is one edit from total, but four from TOML).
+func SpellingDistance(name, cand string) int {
+	if strings.EqualFold(name, cand) {
+		return 0
+	}
+	return EditDistance(name, cand)
+}
+
+// MaxEdits is how many edits (see SpellingDistance) a name may be from
+// another and still count as a misspelling of it: more the longer the name
+// is.
+func MaxEdits(name string) int {
+	switch n := utf8.RuneCountInString(name); {
 	case n <= 2:
 		return 0
 	case n <= 5:
@@ -195,6 +203,18 @@ func scopeNames(env hm.Env) []string {
 	return names
 }
 
+// namesInScope lists scopeNames(env) that code at ctx could mean: not the
+// top-level declaration whose initializer it is, which reading would be a
+// cycle (a function body may still call its own declaration).
+func namesInScope(ctx context.Context, env hm.Env) []string {
+	names := scopeNames(env)
+	f := topFormFrom(ctx)
+	if f == nil || f.decl == "" || inFunctionBody(ctx) {
+		return names
+	}
+	return slices.DeleteFunc(names, func(name string) bool { return name == f.decl })
+}
+
 // scopeTypeNames lists the type names scope resolves, innermost scope
 // first, each scope's sorted by name, then the Prelude's types that are not
 // modules (Decoded).
@@ -304,52 +324,90 @@ func fieldNotFoundError(ctx context.Context, name string, rec TypeScope, more ..
 }
 
 // receiverTypeName returns the type a selection's receiver names, when it
-// is a type's name (`Person` in `Person.make`).
+// is a type's name: `Person` in `Person.make`, or `Lib.Person` in
+// `Lib.Person.make`, through a namespace.
 func receiverTypeName(env hm.Env, receiver Node) (*Type, bool) {
-	sym, ok := receiver.(*Symbol)
+	scope, ok := namedTypeOf(env, receiver)
 	if !ok {
 		return nil, false
 	}
-	ts, ok := env.(TypeScope)
-	if !ok {
-		return nil, false
-	}
-	named, found := ts.NamedType(sym.Name)
-	if !found {
-		return nil, false
-	}
-	owner, ok := named.(*Type)
+	owner, ok := scope.(*Type)
 	return owner, ok
 }
 
-// receiverStaticNames lists the public statics of the type a selection's
-// receiver names, if it names one.
-func receiverStaticNames(env hm.Env, receiver Node) []string {
+// namedTypeOf resolves a type name written as an expression, a name or a
+// selection of one from a namespace, to the type it names.
+func namedTypeOf(env hm.Env, n Node) (TypeScope, bool) {
+	switch x := n.(type) {
+	case *Symbol:
+		ts, ok := env.(TypeScope)
+		if !ok {
+			return nil, false
+		}
+		return ts.NamedType(x.Name)
+	case *Select:
+		if x.Field == nil || x.Receiver == nil {
+			return nil, false
+		}
+		ns, ok := namedTypeOf(env, x.Receiver)
+		if !ok {
+			return nil, false
+		}
+		return ns.NamedType(x.Field.Name)
+	}
+	return nil, false
+}
+
+// receiverStaticNames lists the statics of the type a selection's receiver
+// names, if it names one, that code at ctx may select.
+func receiverStaticNames(ctx context.Context, env hm.Env, receiver Node) []string {
 	owner, ok := receiverTypeName(env, receiver)
 	if !ok || owner.meta == nil {
 		return nil
 	}
 	var names []string
-	for name := range owner.meta.Bindings(PublicVisibility) {
-		if suggestableName(name) {
+	for name := range owner.meta.Bindings(PrivateVisibility) {
+		if suggestableName(name) && staticMemberAccessible(ctx, owner, name) {
 			names = append(names, name)
 		}
 	}
 	return names
 }
 
-// cannotSelectError reports a selection from a value that has no members,
-// such as a function. A type's name whose constructor takes arguments is
-// such a function, when the member selected is not one of its statics.
-func cannotSelectError(env hm.Env, receiver Node, name string, t hm.Type) error {
+// privateStaticError reports a selection of a static of owner that code at
+// ctx may not select, or nil if name is no such static.
+func privateStaticError(ctx context.Context, owner *Type, name string) error {
+	if _, isStatic := owner.StaticScheme(name); !isStatic || staticMemberAccessible(ctx, owner, name) {
+		return nil
+	}
+	return fmt.Errorf("%q is a private static of %s and cannot be accessed from another module", name, owner.Named)
+}
+
+// cannotSelectError reports a selection from a value that has no members:
+// one whose type isn't known yet, or a function. A type's name whose
+// constructor takes arguments is such a function, when the member selected
+// is not one of its statics.
+func cannotSelectError(ctx context.Context, env hm.Env, receiver Node, name string, t hm.Type) error {
 	if owner, ok := receiverTypeName(env, receiver); ok {
+		if err := privateStaticError(ctx, owner, name); err != nil {
+			return err
+		}
 		if _, isMember := owner.LocalSchemeOf(name); isMember {
 			return fmt.Errorf("field %q belongs to values of %s, not to %s itself", name, owner, owner)
 		}
-		return withSuggestions(fmt.Sprintf("%s has no static %q", owner, name), name, receiverStaticNames(env, receiver))
+		return withSuggestions(fmt.Sprintf("%s has no static %q", owner, name), name, receiverStaticNames(ctx, env, receiver))
+	}
+	switch inner, _ := stripNonNull(t); inner.(type) {
+	case hm.TypeVariable, hm.NullableTypeVariable:
+		return fmt.Errorf("cannot select %q from a value whose type isn't known yet; annotate it where it starts out, e.g. `reduce([] :: [T!]!)` for an empty list", name)
 	}
 	return fmt.Errorf("cannot select %q from a value of type %s", name, t)
 }
+
+// maxListedValues is how many values an enum's error lists when none is
+// spelled like the literal: they are what the literal must be, so even a
+// long list is worth reading.
+const maxListedValues = 32
 
 // notEnumValueError reports a string literal that names none of an enum's
 // values: suggesting those spelled like it, or else listing them, when
@@ -360,7 +418,7 @@ func notEnumValueError(text string, enum *Type) error {
 	if q := didYouMean(similarNames(text, names)); q != "" {
 		return fmt.Errorf("%s; %s", msg, q)
 	}
-	if len(names) <= maxListed {
+	if len(names) <= maxListedValues {
 		return fmt.Errorf("%s; expected one of %s", msg, strings.Join(names, ", "))
 	}
 	return fmt.Errorf("%s; none of its %d values is close", msg, len(names))

@@ -1,0 +1,18 @@
+# Selecting from a value whose type inference hasn't pinned down yet (the
+# elements of reduce's empty initial list) asks for an annotation.
+
+type Attr {
+  name: String!
+}
+
+uniq(xs: [Attr!]!): [Attr!]! {
+  xs.reduce([]) { acc, a =>
+    if (acc.any { b => b.name == a.name }) {
+      acc
+    } else {
+      acc + [a]
+    }
+  }
+}
+
+print(uniq([Attr(name: "a")]))

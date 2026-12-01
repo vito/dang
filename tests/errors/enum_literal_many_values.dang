@@ -1,0 +1,19 @@
+# A literal spelled like none of an enum's values lists them, even when there
+# are many: they are what the literal may be.
+
+enum Weekday {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+  HOLIDAY
+  WEEKEND
+  WORKDAY
+}
+
+schedule(day: Weekday!): String! { toString(day) }
+
+print(schedule("TOMORROW"))

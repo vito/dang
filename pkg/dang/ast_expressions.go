@@ -904,7 +904,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 
 		scheme, found := env.SchemeOf(s.Name)
 		if !found {
-			return nil, &nameNotFoundError{Name: s.Name, Near: similarNames(s.Name, scopeNames(env))}
+			return nil, &nameNotFoundError{Name: s.Name, Near: similarNames(s.Name, namesInScope(ctx, env))}
 		}
 		if err := checkDefaultName(ctx, env, s.Name); err != nil {
 			return nil, err
@@ -1129,42 +1129,37 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		// static-first: only a *declared* static short-circuits here, so a bare
 		// type name whose field is not a static falls through unchanged — most
 		// importantly, `AllDefaults.field` still auto-constructs and reads an
-		// instance field, exactly as before this feature existed.
-		if sym, ok := d.Receiver.(*Symbol); ok {
-			if ts, ok := env.(TypeScope); ok {
-				if named, found := ts.NamedType(sym.Name); found {
-					// An enum's meta-type holds its values, which are read off
-					// the enum's namespace value like any field, not from
-					// statics.
-					if owner, ok := named.(*Type); ok && owner.Kind != EnumKind {
-						// A public static is reachable as `Type.member`
-						// anywhere; a private (let) static only from within its
-						// declaring module (module-level visibility, matching
-						// let instance members). Outside that, resolution falls
-						// through to normal receiver inference.
-						if scheme, isStatic := owner.StaticScheme(d.Field.Name); isStatic && staticMemberAccessible(ctx, owner, d.Field.Name) {
-							t, mono := scheme.Type()
-							if !mono {
-								return nil, fmt.Errorf("Select.Infer: static %q of %s is not monomorphic", d.Field.Name, owner.Named)
-							}
-							if _, failed := t.(poisonType); failed {
-								return nil, &poisonedError{Name: d.Field.Name}
-							}
-							if d.AutoCall {
-								var err error
-								var called bool
-								t, called, err = autoCallInstantiated(t)
-								d.keepCallable = !called
-								if err != nil {
-									return nil, err
-								}
-							}
-							d.staticOwner = owner
-							d.SetInferredType(t)
-							return t, nil
-						}
+		// instance field, exactly as before this feature existed. The type may
+		// be named through a namespace, as in `Lib.Point.origin`.
+		//
+		// An enum's meta-type holds its values, which are read off the enum's
+		// namespace value like any field, not from statics.
+		if owner, ok := receiverTypeName(env, d.Receiver); ok && owner.Kind != EnumKind {
+			// A public static is reachable as `Type.member` anywhere; a
+			// private (let) static only from within its declaring module
+			// (module-level visibility, matching let instance members).
+			// Outside that, resolution falls through to normal receiver
+			// inference.
+			if scheme, isStatic := owner.StaticScheme(d.Field.Name); isStatic && staticMemberAccessible(ctx, owner, d.Field.Name) {
+				t, mono := scheme.Type()
+				if !mono {
+					return nil, fmt.Errorf("Select.Infer: static %q of %s is not monomorphic", d.Field.Name, owner.Named)
+				}
+				if _, failed := t.(poisonType); failed {
+					return nil, &poisonedError{Name: d.Field.Name}
+				}
+				if d.AutoCall {
+					var err error
+					var called bool
+					t, called, err = autoCallInstantiated(t)
+					d.keepCallable = !called
+					if err != nil {
+						return nil, err
 					}
 				}
+				d.staticOwner = owner
+				d.SetInferredType(t)
+				return t, nil
 			}
 		}
 
@@ -1303,7 +1298,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			// Non-null receiver
 			envType, ok := nn.Type.(TypeScope)
 			if !ok {
-				return nil, cannotSelectError(env, d.Receiver, d.Field.Name, lt)
+				return nil, cannotSelectError(ctx, env, d.Receiver, d.Field.Name, lt)
 			}
 			rec = envType
 			isNullable = false
@@ -1313,7 +1308,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			isNullable = true
 			d.NullableReceiver = true
 		} else {
-			return nil, cannotSelectError(env, d.Receiver, d.Field.Name, lt)
+			return nil, cannotSelectError(ctx, env, d.Receiver, d.Field.Name, lt)
 		}
 
 		scheme, found := rec.SchemeOf(d.Field.Name)
@@ -1352,7 +1347,12 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 					return tv, fmt.Errorf("field %q not found in %s; %s", d.Field.Name, rec, hint)
 				}
 			}
-			return tv, fieldNotFoundError(ctx, d.Field.Name, rec, receiverStaticNames(env, d.Receiver)...)
+			if owner, ok := receiverTypeName(env, d.Receiver); ok {
+				if err := privateStaticError(ctx, owner, d.Field.Name); err != nil {
+					return tv, err
+				}
+			}
+			return tv, fieldNotFoundError(ctx, d.Field.Name, rec, receiverStaticNames(ctx, env, d.Receiver)...)
 		}
 		if err := checkMemberAccessible(ctx, rec, d.Field.Name); err != nil {
 			return nil, err

@@ -489,10 +489,20 @@ func (t *Template) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 			continue
 		}
 		// `${NAME}` in a double-quoted string is often text meant for a
-		// shell, written before double quotes interpolated.
+		// shell, written before double quotes interpolated. Unless it is
+		// spelled like a name in scope and not like a shell variable
+		// (`${nmae}`): then it's a typo of that name, which the reference's
+		// own error suggests.
 		if sym, ok := p.Expr.(*Symbol); ok && t.Quote == '"' {
 			if _, found := env.SchemeOf(sym.Name); !found {
-				return nil, NewInferError(fmt.Errorf("%q not found; to write ${%s} as text, single-quote the string or escape it as \\${%s}", sym.Name, sym.Name, sym.Name), sym)
+				near := similarNames(sym.Name, namesInScope(ctx, env))
+				if len(near) == 0 || isShellVariableName(sym.Name) {
+					msg := fmt.Sprintf("%q not found", sym.Name)
+					if q := didYouMean(near); q != "" {
+						msg += "; " + q
+					}
+					return nil, NewInferError(fmt.Errorf("%s; to write ${%s} as text, single-quote the string or escape it as \\${%s}", msg, sym.Name, sym.Name), sym)
+				}
 			}
 		}
 		if _, err := p.Expr.Infer(ctx, env, fresh); err != nil {
@@ -502,6 +512,22 @@ func (t *Template) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 	tt := t.ConstantType()
 	t.SetInferredType(tt)
 	return tt, nil
+}
+
+// isShellVariableName reports whether name is spelled like an environment
+// variable: upper-case letters, digits and underscores (`HOME`, `GOBIN`).
+func isShellVariableName(name string) bool {
+	hasUpper := false
+	for _, r := range name {
+		switch {
+		case r >= 'A' && r <= 'Z':
+			hasUpper = true
+		case r >= '0' && r <= '9', r == '_':
+		default:
+			return false
+		}
+	}
+	return hasUpper
 }
 
 func (t *Template) DeclaredSymbols() []string { return nil }

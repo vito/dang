@@ -1,0 +1,12 @@
+# Within the module that declares it, a private static is suggested too.
+
+type Point {
+  x: Int!
+  y: Int!
+
+  self {
+    let origin: Point! = Point(x: 0, y: 0)
+  }
+}
+
+print(Point.orign.x)
