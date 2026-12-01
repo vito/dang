@@ -14,7 +14,6 @@ let posts = [
     "A statically typed language for scripting GraphQL.",
     tags: ["dang", "graphql"],
   ),
-
   Post(
     "Typed HTML",
     "typed-html",
@@ -27,67 +26,47 @@ let posts = [
 A post's preview. A component is a function returning an element.
 """
 card(post: Post!): Element! {
-  article(class: "card", dataset: ["slug": post.slug]) {
-    [
-      h2 { [a(post.title, href: "/posts/${post.slug}")] },
-      p(post.summary),
-      ul(class: "tags") { post.tags.map { t => li(t) } },
-    ]
-  }
+  article(class: "card", dataset: ["slug": post.slug]) {[
+    h2 { [a(post.title, href: "/posts/${post.slug}")] },
+    p(post.summary),
+    ul(class: "tags") { post.tags.map { t => li(t) } },
+  ]}
 }
 
-let page = html(lang: "en") {
-  [
-    head {
-      [
-        meta(charset: "utf-8"),
-        meta(name: "viewport", content: "width=device-width, initial-scale=1"),
-        title("Typed HTML"),
-        link(rel: "stylesheet", href: "/style.css"),
-      ]
-    },
-
-    body {
-      [
-        header {
-          [
-            h1("Posts"),
-            nav { [a("Home", href: "/"), a("About", href: "/about")] },
-          ]
-        },
-
-        main { posts.map { post => card(post) } },
-        form(action: "/subscribe", method: POST) {
-          [
-            label("Email", for: "email"),
-            input(
-              type: EMAIL,
-              inputmode: EMAIL,
-              id: "email",
-              name: "email",
-              placeholder: "you@example.com",
-              required: true,
-            ),
-
-            button("Subscribe", type: SUBMIT),
-          ]
-        },
-
-        hr,
-        footer {
-          [
-            p {
-              [
-                text("Made with "),
-                a("Dang", href: "https://github.com/vito/dang"),
-                text(" & <3"),
-              ]
-            },
-          ]
-        },
-      ]
-    },
-  ]
-}
+let page = html(lang: "en") {[
+  head {[
+    meta(charset: "utf-8"),
+    meta(name: "viewport", content: "width=device-width, initial-scale=1"),
+    title("Typed HTML"),
+    link(rel: "stylesheet", href: "/style.css"),
+  ]},
+  body {[
+    header {[
+      h1("Posts"),
+      nav { [a("Home", href: "/"), a("About", href: "/about")] },
+    ]},
+    main { posts.map { post => card(post) } },
+    form(action: "/subscribe", method: POST) {[
+      label("Email", for: "email"),
+      input(
+        type: EMAIL,
+        inputmode: EMAIL,
+        id: "email",
+        name: "email",
+        placeholder: "you@example.com",
+        required: true,
+      ),
+      button("Subscribe", type: SUBMIT),
+    ]},
+    hr,
+    footer {[
+      p {[
+        text("Made with "),
+        a("Dang", href: "https://github.com/vito/dang"),
+        text(" & <3"),
+      ]},
+    ]},
+  ]},
+]}
 
 print(document(page))
