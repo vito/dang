@@ -138,7 +138,11 @@ func formatPublicShapeFunctionArgs(fnType *hm.FunctionType) string {
 	}
 
 	if block := fnType.Block(); block != nil {
-		args = append(args, "&block: "+formatPublicShapeFunctionType(block))
+		arg := "&block: " + formatPublicShapeFunctionType(block)
+		if fnType.BlockOptional() {
+			arg += " = …"
+		}
+		args = append(args, arg)
 	}
 
 	return strings.Join(args, ", ")

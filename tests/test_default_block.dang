@@ -48,6 +48,15 @@ bump(n: Int!, &next: Int! = { n + 1 }): Int! { next }
 assert { bump(1) == 2 }
 assert { bump(1) { 10 } == 10 }
 
+# The default doesn't see the block parameter: a name it shares reads the
+# outer binding.
+let base = 5
+
+shadow(&base: Int! = { base + 1 }): Int! { base }
+
+assert { shadow == 6 }
+assert { shadow { 1 } == 1 }
+
 # A generic default.
 pick(x: a, &f(v: a): a = { v => v }): a { f(x) }
 
@@ -76,10 +85,14 @@ type Box {
   n: Int!
 
   apply(&f(x: Int!): Int! = { x => x }): Int! { f(n) }
+
+  doubled(&n: Int! = { n * 2 }): Int! { n }
 }
 
 assert { Box(3).apply == 3 }
 assert { Box(3).apply { x => x * 10 } == 30 }
+assert { Box(3).doubled == 6 }
+assert { Box(3).doubled { 1 } == 1 }
 
 type Made {
   v: Int!

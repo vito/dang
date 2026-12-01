@@ -274,14 +274,15 @@ func (k ItemKind) Color() string {
 
 // DocItem is a single entry in the doc browser or completion detail.
 type DocItem struct {
-	Name         string
-	Kind         ItemKind
-	TypeStr      string
-	Doc          string
-	Args         []DocArg
-	BlockArgs    []DocArg
-	BlockRet     string
-	RetTypeScope dang.TypeScope
+	Name          string
+	Kind          ItemKind
+	TypeStr       string
+	Doc           string
+	Args          []DocArg
+	BlockArgs     []DocArg
+	BlockRet      string
+	BlockOptional bool // the block has a default
+	RetTypeScope  dang.TypeScope
 }
 
 // DocArg represents an argument to a function.
@@ -396,6 +397,9 @@ func RenderDocDetail(item DocItem, w int, docStyle, argNameStyle, argTypeStyle, 
 		blockHeader := "Block:"
 		if item.BlockRet != "" {
 			blockHeader = fmt.Sprintf("Block -> %s:", argTypeStyle.Render(item.BlockRet))
+		}
+		if item.BlockOptional {
+			blockHeader = "Optional " + strings.ToLower(blockHeader[:1]) + blockHeader[1:]
 		}
 		lines = append(lines, blockHeader)
 		for _, arg := range item.BlockArgs {

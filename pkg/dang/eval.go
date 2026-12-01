@@ -2019,11 +2019,12 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 		frame.typeArgs = f.callTypeArgs(ctx, args)
 		blockCtx := withFrame(ctx, frame)
 
-		if err := f.BindArgs(blockCtx, fnScope, args, block); err != nil {
+		bodyScope, err := f.BindArgs(blockCtx, fnScope, args, block)
+		if err != nil {
 			return nil, err
 		}
 
-		val, err := EvalNode(blockCtx, fnScope, f.Body)
+		val, err := EvalNode(blockCtx, bodyScope, f.Body)
 		if err != nil {
 			var continueEx *ContinueException
 			if errors.As(err, &continueEx) && controlFrameMatches(continueEx.Target, invocationFrame) {
@@ -2043,11 +2044,12 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 	frame.typeArgs = f.callTypeArgs(ctx, args)
 	fnCtx := withFrame(ctx, frame)
 
-	if err := f.BindArgs(fnCtx, fnScope, args, block); err != nil {
+	bodyScope, err := f.BindArgs(fnCtx, fnScope, args, block)
+	if err != nil {
 		return nil, err
 	}
 
-	val, err := EvalNode(fnCtx, fnScope, f.Body)
+	val, err := EvalNode(fnCtx, bodyScope, f.Body)
 	if err != nil {
 		if returnVal, ok := returnValueFromError(err, returnFrame); ok {
 			return returnVal, nil
@@ -2058,8 +2060,9 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 }
 
 // BindArgs binds args, and block (the block the caller passed, nil for none),
-// in fnScope, evaluating defaults for the ones left out.
-func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args map[string]Value, block Value) error {
+// in fnScope, evaluating defaults for the ones left out. It returns the scope
+// to run the body in: fnScope, or a scope derived from it.
+func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args map[string]Value, block Value) (ValueScope, error) {
 	// Bind arguments to the function environment
 	for i, argName := range f.Args {
 		local := argName
@@ -2073,7 +2076,7 @@ func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args ma
 					// Evaluate in fnScope so earlier args are visible to the default expression
 					defaultVal, err := EvalNode(ctx, fnScope, defaultExpr)
 					if err != nil {
-						return fmt.Errorf("evaluating default value for argument %q: %w", argName, err)
+						return nil, fmt.Errorf("evaluating default value for argument %q: %w", argName, err)
 					}
 					fnScope.Bind(local, defaultVal, PrivateVisibility)
 				} else {
@@ -2087,7 +2090,7 @@ func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args ma
 			// Evaluate in fnScope so earlier args are visible to the default expression.
 			defaultVal, err := EvalNode(ctx, fnScope, defaultExpr)
 			if err != nil {
-				return fmt.Errorf("evaluating default value for argument %q: %w", argName, err)
+				return nil, fmt.Errorf("evaluating default value for argument %q: %w", argName, err)
 			}
 			fnScope.Bind(local, defaultVal, PrivateVisibility)
 		} else {
@@ -2097,21 +2100,24 @@ func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args ma
 
 	// Bind the block parameter, if the function has one: the caller's block,
 	// or else the default block, made in the call's scope (after the other
-	// arguments, which it may read).
+	// arguments, which it may read). The default doesn't see the parameter
+	// (an outer binding of its name is what it reads), so the parameter is
+	// then bound in a scope of the body's own.
 	if f.BlockParamName != "" {
 		if block == nil && f.DefaultBlock != nil {
 			defaultBlock, err := EvalNode(ctx, fnScope, f.DefaultBlock)
 			if err != nil {
-				return fmt.Errorf("evaluating default block for %q: %w", f.BlockParamName, err)
+				return nil, fmt.Errorf("evaluating default block for %q: %w", f.BlockParamName, err)
 			}
 			block = defaultBlock
+			fnScope = fnScope.Derive(false)
 		}
 		if block != nil {
 			fnScope.Bind(f.BlockParamName, block, PrivateVisibility)
 		}
 	}
 
-	return nil
+	return fnScope, nil
 }
 
 // takeBlockArg takes the block argument out of frame, the frame of a call
@@ -3220,11 +3226,12 @@ func (b BoundMethod) Call(ctx context.Context, scope ValueScope, args map[string
 	frame.typeArgs = b.Method.callTypeArgs(ctx, args)
 	methodCtx := withFrame(ctx, frame)
 
-	if err := b.Method.BindArgs(methodCtx, fnScope, args, block); err != nil {
+	bodyScope, err := b.Method.BindArgs(methodCtx, fnScope, args, block)
+	if err != nil {
 		return nil, err
 	}
 
-	val, err := EvalNode(methodCtx, fnScope, b.Method.Body)
+	val, err := EvalNode(methodCtx, bodyScope, b.Method.Body)
 	if err != nil {
 		if returnVal, ok := returnValueFromError(err, returnFrame); ok {
 			return returnVal, nil
@@ -3280,11 +3287,12 @@ func (b BoundScalarMethod) Call(ctx context.Context, scope ValueScope, args map[
 	frame.typeArgs = b.Method.callTypeArgs(ctx, args)
 	methodCtx := withFrame(ctx, frame)
 
-	if err := b.Method.BindArgs(methodCtx, fnScope, args, block); err != nil {
+	bodyScope, err := b.Method.BindArgs(methodCtx, fnScope, args, block)
+	if err != nil {
 		return nil, err
 	}
 
-	val, err := EvalNode(methodCtx, fnScope, b.Method.Body)
+	val, err := EvalNode(methodCtx, bodyScope, b.Method.Body)
 	if err != nil {
 		if returnVal, ok := returnValueFromError(err, returnFrame); ok {
 			return returnVal, nil
