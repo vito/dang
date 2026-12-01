@@ -499,11 +499,7 @@ func checkLiterals(value Node, want hm.Type) error {
 		}
 		if t.Kind == EnumKind {
 			if !enumHasValue(t, text) {
-				return NewInferError(
-					fmt.Errorf("%q is not a value of %s; expected one of %s",
-						text, t, strings.Join(enumValueNames(t), ", ")),
-					value,
-				)
+				return NewInferError(notEnumValueError(text, t), value)
 			}
 			return nil
 		}

@@ -1,0 +1,14 @@
+# A misspelled method suggests the one it is spelled like.
+
+type Counter {
+  count: Int! = 0
+
+  increment(by: Int! = 1): Counter! {
+    self.count += by
+    self
+  }
+}
+
+let counter = Counter
+
+print(counter.incremnet(by: 2).count)

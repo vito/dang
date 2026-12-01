@@ -34,13 +34,19 @@ type UnresolvedTypeError struct {
 	// Qualifier is the spelling of the namespace a qualified name was looked
 	// up in (`Test` for `Test.Path`), or empty.
 	Qualifier string
+	// Near are the type names spelled like Name, closest first.
+	Near []string
 }
 
 func (e UnresolvedTypeError) Error() string {
+	msg := fmt.Sprintf("type %q not found", e.Name)
 	if e.Qualifier != "" {
-		return fmt.Sprintf("type %q not found in %s", e.Name, e.Qualifier)
+		msg += " in " + e.Qualifier
 	}
-	return fmt.Sprintf("unresolved type: %s", e.Name)
+	if q := didYouMean(e.Near); q != "" {
+		msg += "; " + q
+	}
+	return msg
 }
 
 // spelling spells the type name as written, qualifiers included.
@@ -77,7 +83,12 @@ func (t *NamedTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 		s, found := typeScope.NamedType(t.Name)
 		if !found {
 			if t.Base != nil {
-				return nil, UnresolvedTypeError{Name: t.Name, Qualifier: t.Base.spelling()}
+				var own []string
+				for name := range typeScope.NamedTypes() {
+					own = append(own, name)
+				}
+				slices.Sort(own)
+				return nil, UnresolvedTypeError{Name: t.Name, Qualifier: t.Base.spelling(), Near: similarNames(t.Name, own)}
 			}
 			if c, ok := lookupConstraint(t); ok {
 				return nil, constraintAsTypeError(c)
@@ -89,7 +100,7 @@ func (t *NamedTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 			if pt, ok := PreludeType(t.Name); ok {
 				return pt, nil
 			}
-			return nil, UnresolvedTypeError{Name: t.Name}
+			return nil, UnresolvedTypeError{Name: t.Name, Near: similarNames(t.Name, scopeTypeNames(typeScope))}
 		}
 		return s, nil
 	})

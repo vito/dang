@@ -1,4 +1,4 @@
-[1m[31mError:[0m "PASSD" is not a value of Status; expected one of PASSED, FAILED
+[1m[31mError:[0m "PASSD" is not a value of Status; did you mean "PASSED"?
   [2m[34m--> errors/enum_template_literal_typo.dang:7:20[0m
  [2m    |[0m
  [2m  5 | let status = Status.PASSED[0m

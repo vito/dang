@@ -146,7 +146,7 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 				// names included, since calls may name arguments.
 				return nil, fmt.Errorf("cannot call a value that may be any of the functions %s: their signatures differ (parameter names count, since calls may name arguments)", fun)
 			}
-			return nil, fmt.Errorf("FunCall.Infer: expected function, got %s (%T)", fun, fun)
+			return nil, notCallableError(c.Fun, fun)
 		}
 	})
 }
@@ -171,6 +171,15 @@ func nullableCalleeError(callee Node, t hm.NullableFunctionType) error {
 		advice = fmt.Sprintf("check it for null first (`if (%s != null) { … }`), or assert it with ! (`%s!(…)`)", name, name)
 	}
 	return fmt.Errorf("cannot call %s: it may be null (%s); %s", name, t, advice)
+}
+
+// notCallableError reports a call of a value that is not a function.
+func notCallableError(callee Node, t hm.Type) error {
+	name := strings.TrimSpace(Format(callee))
+	if strings.Contains(name, "\n") || len(name) > 40 {
+		return fmt.Errorf("cannot call a value of type %s: it is not a function", t)
+	}
+	return fmt.Errorf("cannot call %s: it has type %s, which is not a function", name, t)
 }
 
 // inferFunctionType handles type inference for FunctionType calls
@@ -202,7 +211,7 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 	var argSubs hm.Subs
 	argRecord, ok := ft.Arg().(*RecordType)
 	if !ok {
-		return nil, fmt.Errorf("FunCall.Infer: expected record type for arguments, got %T", ft.Arg())
+		return nil, fmt.Errorf("internal error: expected a record type for the arguments of %s, got %T", calleeNameOf(c.Fun), ft.Arg())
 	}
 	for i, arg := range c.Args {
 		k := c.getArgumentKey(arg, argMapping, i)
@@ -548,12 +557,20 @@ func (c *FunCall) getArgumentKey(arg Keyed[Node], argMapping map[int]string, ind
 func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fresh hm.Fresher, callee *hm.FunctionType, value Node, recordType *RecordType, key string) (Node, hm.Type, hm.Subs, error) {
 	scheme, has := recordType.SchemeOf(key)
 	if !has {
-		return value, nil, nil, fmt.Errorf("FunCall.Infer: %q not found in %s", key, recordType)
+		params := make([]string, len(recordType.Fields))
+		for i, f := range recordType.Fields {
+			params[i] = f.Key
+		}
+		return value, nil, nil, NewInferError(&unknownArgError{
+			Callee: calleeDisplayName(c.Fun),
+			Name:   key,
+			Params: params,
+		}, value)
 	}
 
 	dt, isMono := scheme.Type()
 	if !isMono {
-		return value, nil, nil, fmt.Errorf("FunCall.Infer: %q is not monomorphic", key)
+		return value, nil, nil, fmt.Errorf("argument %q has a polymorphic type", key)
 	}
 
 	// Infer the argument type. A function value passed for a parameter that
@@ -564,7 +581,7 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 	}
 	it, err := value.Infer(argCtx, env, fresh)
 	if err != nil {
-		return value, nil, nil, fmt.Errorf("FunCall.Infer: %w", err)
+		return value, nil, nil, err
 	}
 
 	subs, err := assignableForValue(env, it, dt, value)
@@ -886,7 +903,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 
 		scheme, found := env.SchemeOf(s.Name)
 		if !found {
-			return nil, &nameNotFoundError{Name: s.Name}
+			return nil, &nameNotFoundError{Name: s.Name, Near: similarNames(s.Name, scopeNames(env))}
 		}
 		if err := checkDefaultName(ctx, env, s.Name); err != nil {
 			return nil, err
@@ -1175,7 +1192,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			if !found {
 				tv := fresh.Fresh()
 				d.SetInferredType(tv)
-				return tv, fmt.Errorf("list does not have method %q", d.Field.Name)
+				return tv, withSuggestions(fmt.Sprintf("list does not have method %q", d.Field.Name), d.Field.Name, builtinMethodNames(ListTypeModule))
 			}
 
 			// Build method type with element type substituted for type
@@ -1228,7 +1245,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			if !found {
 				tv := fresh.Fresh()
 				d.SetInferredType(tv)
-				return tv, fmt.Errorf("map does not have method %q", d.Field.Name)
+				return tv, withSuggestions(fmt.Sprintf("map does not have method %q", d.Field.Name), d.Field.Name, builtinMethodNames(MapTypeModule))
 			}
 
 			// Build method type with the value type substituted for 'a'.
@@ -1285,7 +1302,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			// Non-null receiver
 			envType, ok := nn.Type.(TypeScope)
 			if !ok {
-				return nil, fmt.Errorf("Select.Infer: expected %T, got %T", envType, nn.Type)
+				return nil, cannotSelectError(env, d.Receiver, d.Field.Name, lt)
 			}
 			rec = envType
 			isNullable = false
@@ -1295,7 +1312,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			isNullable = true
 			d.NullableReceiver = true
 		} else {
-			return nil, fmt.Errorf("Select.Infer: expected NonNullType or TypeScope, got %T", lt)
+			return nil, cannotSelectError(env, d.Receiver, d.Field.Name, lt)
 		}
 
 		scheme, found := rec.SchemeOf(d.Field.Name)
@@ -1334,10 +1351,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 					return tv, fmt.Errorf("field %q not found in %s; %s", d.Field.Name, rec, hint)
 				}
 			}
-			if declared := importedModuleDeclarations(rec); declared != nil {
-				return tv, fmt.Errorf("field %q not found in %s", d.Field.Name, declared.importedAs)
-			}
-			return tv, fmt.Errorf("field %q not found in %s", d.Field.Name, rec)
+			return tv, fieldNotFoundError(d.Field.Name, rec, receiverStaticNames(env, d.Receiver)...)
 		}
 		if err := checkMemberAccessible(ctx, rec, d.Field.Name); err != nil {
 			return nil, err
@@ -2277,6 +2291,11 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 		}
 		fieldType, err = symbol.Infer(outsideTypeBodies(ctx), rec, fresh)
 		if err != nil {
+			var notFound *nameNotFoundError
+			if errors.As(err, &notFound) && notFound.Name == field.Name {
+				// A field of the receiver, not a name in scope.
+				return nil, NewInferError(fieldNotFoundError(field.Name, rec), field)
+			}
 			return nil, err
 		}
 		field.keepCallable = symbol.keepCallable

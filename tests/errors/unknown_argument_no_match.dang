@@ -1,0 +1,12 @@
+# An argument spelled like none of a small signature's lists the arguments
+# it takes.
+
+type Person {
+  name: String!
+
+  greet(greeting: String! = "Hello", punctuation: String! = "!"): String! {
+    greeting + ", " + name + punctuation
+  }
+}
+
+print(Person(name: "Alice").greet(loudly: true))

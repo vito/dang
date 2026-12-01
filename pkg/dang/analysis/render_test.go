@@ -31,10 +31,10 @@ pub x = "a" + 1
 	a, err := analysis.Analyze(context.Background(), src, ".", analysis.Options{DiagnosticContext: true})
 	require.NoError(t, err)
 
-	require.Equal(t, `main.dang:16:9: error: field "nmae" not found in Person
+	require.Equal(t, `main.dang:16:9: error: field "nmae" not found in Person; did you mean "name"?
   closest: name: String!  The person's name.
   Person! has 2 members: greet name
-main.dang:17:9: error: field "great" not found in Person
+main.dang:17:9: error: field "great" not found in Person; did you mean "greet"?
   closest: greet(greeting: String): String!  Greets someone.
   Person! has 2 members: greet name
 main.dang:18:9: error: operator addition is not defined between types String! and Int!
@@ -43,8 +43,8 @@ main.dang:18:9: error: operator addition is not defined between types String! an
 	// Without the context, each diagnostic is its one line.
 	a, err = analysis.Analyze(context.Background(), src, ".", analysis.Options{})
 	require.NoError(t, err)
-	require.Equal(t, `main.dang:16:9: error: field "nmae" not found in Person
-main.dang:17:9: error: field "great" not found in Person
+	require.Equal(t, `main.dang:16:9: error: field "nmae" not found in Person; did you mean "name"?
+main.dang:17:9: error: field "great" not found in Person; did you mean "greet"?
 main.dang:18:9: error: operator addition is not defined between types String! and Int!
 `, analysis.Render(a.Diagnostics(), analysis.RenderOptions{}))
 }

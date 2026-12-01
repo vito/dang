@@ -1,0 +1,14 @@
+# A misspelled enum value in a string literal suggests the value it is
+# spelled like.
+
+enum InputType {
+  TEXT
+  EMAIL
+  PASSWORD
+}
+
+field(name: String!, type: InputType!): String! {
+  name + ":" + toString(type)
+}
+
+print(field(name: "contact", type: "EMIAL"))

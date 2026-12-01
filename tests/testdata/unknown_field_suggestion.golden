@@ -1,0 +1,10 @@
+[1m[31mError:[0m field "lastname" not found in Person; did you mean "lastName"?
+  [2m[34m--> errors/unknown_field_suggestion.dang:10:7[0m
+ [2m    |[0m
+ [2m  8 | let alice = Person(firstName: "Alice", lastName: "Liddell")[0m
+ [2m  9 | [0m
+ [2m[34m[1m 10 | [0mprint(alice.lastname)
+[2m             [31m^^^^^^^^^^^^^^[0m
+ [2m 11 | [0m
+ [2m    |[0m
+

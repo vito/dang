@@ -58,3 +58,37 @@ func TestDidYouMean(t *testing.T) {
 	require.Equal(t, `did you mean "a" or "b"?`, didYouMean([]string{"a", "b"}))
 	require.Equal(t, `did you mean "a", "b" or "c"?`, didYouMean([]string{"a", "b", "c"}))
 }
+
+func TestUnknownArgError(t *testing.T) {
+	wide := make([]string, 0, 20)
+	for _, c := range "abcdefghijklmnopqrst" {
+		wide = append(wide, "param"+string(c)+string(c))
+	}
+	for _, tc := range []struct {
+		err  unknownArgError
+		want string
+	}{
+		{
+			unknownArgError{Callee: "link()", Name: "hreff", Params: []string{"text", "href", "target"}},
+			`link() has no argument "hreff"; did you mean "href"?`,
+		},
+		{
+			unknownArgError{Callee: "link()", Name: "colour", Params: []string{"text", "href", "target"}},
+			`link() has no argument "colour"; its arguments are text, href and target`,
+		},
+		{
+			unknownArgError{Callee: "Person.greet()", Name: "loud", Params: []string{"greeting"}},
+			`Person.greet() has no argument "loud"; its only argument is greeting`,
+		},
+		{
+			unknownArgError{Callee: "now()", Name: "tz", Params: nil},
+			`now() takes no arguments, but was given "tz"`,
+		},
+		{
+			unknownArgError{Name: "x", Params: wide},
+			`the function has no argument "x"; none of its 20 arguments is close`,
+		},
+	} {
+		require.Equal(t, tc.want, tc.err.Error())
+	}
+}

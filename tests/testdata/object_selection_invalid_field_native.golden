@@ -1,4 +1,4 @@
-[1m[31mError:[0m "unknown" not found
+[1m[31mError:[0m field "unknown" not found in Foo
   [2m[34m--> errors/object_selection_invalid_field_native.dang:9:26[0m
  [2m    |[0m
  [2m  7 | [0m

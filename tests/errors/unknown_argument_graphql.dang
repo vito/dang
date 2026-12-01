@@ -1,0 +1,6 @@
+# A misspelled argument of a GraphQL field suggests the one it is spelled
+# like.
+
+import Test
+
+let result = user(idd: "User:1").name

@@ -1,14 +1,21 @@
 package dang
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vito/dang/v2/pkg/hm"
 )
 
 // maxSuggestions is how many names a "did you mean" offers at most.
 const maxSuggestions = 3
+
+// maxListed is how many names an error lists in full when none is close to
+// the one not found; past it, the error only counts them.
+const maxListed = 8
 
 // similarNames returns the candidates close in spelling to name, a name that
 // was not found, closest first and at most maxSuggestions of them. Spelling
@@ -122,6 +129,15 @@ func didYouMean(near []string) string {
 	return "did you mean " + joinProse(quoted, "or") + "?"
 }
 
+// withSuggestions is the error msg, followed by a "did you mean" for name
+// among candidates if any of them is close.
+func withSuggestions(msg, name string, candidates []string) error {
+	if q := didYouMean(similarNames(name, candidates)); q != "" {
+		msg += "; " + q
+	}
+	return errors.New(msg)
+}
+
 // joinProse joins items as prose with conj: "a", "a or b", "a, b or c".
 func joinProse(items []string, conj string) string {
 	switch len(items) {
@@ -131,4 +147,278 @@ func joinProse(items []string, conj string) string {
 		return items[0]
 	}
 	return strings.Join(items[:len(items)-1], ", ") + " " + conj + " " + items[len(items)-1]
+}
+
+// suggestableName reports whether name is one a user could have meant: not
+// bound only for synthesized code, nor a builtin method's environment key.
+func suggestableName(name string) bool {
+	if IsInternalName(name) {
+		return false
+	}
+	return !(strings.HasPrefix(name, "_") && strings.HasSuffix(name, "_builtin"))
+}
+
+// scopeNames lists the value names env resolves, innermost scope first and
+// each scope's in declaration order, for suggesting one in place of a name
+// that isn't found.
+func scopeNames(env hm.Env) []string {
+	var names []string
+	seen := map[string]bool{}
+	add := func(scope TypeScope) {
+		for name := range scope.Bindings(PrivateVisibility) {
+			if !seen[name] && suggestableName(name) {
+				seen[name] = true
+				names = append(names, name)
+			}
+		}
+	}
+	var walk func(hm.Env, int)
+	walk = func(env hm.Env, depth int) {
+		if env == nil || depth > 256 {
+			return
+		}
+		switch e := env.(type) {
+		case *Type:
+			add(e)
+			if e.Parent != nil {
+				walk(e.Parent, depth+1)
+			}
+		case *OverlayTypeScope:
+			walk(e.primary, depth+1)
+			walk(e.lexical, depth+1)
+		case TypeScope:
+			add(e)
+		}
+	}
+	walk(env, 0)
+	return names
+}
+
+// scopeTypeNames lists the type names scope resolves, innermost scope
+// first, each scope's sorted by name, then the Prelude's types that are not
+// modules (Decoded).
+func scopeTypeNames(scope TypeScope) []string {
+	var names []string
+	seen := map[string]bool{}
+	add := func(frame []string) {
+		sort.Strings(frame)
+		for _, name := range frame {
+			if !seen[name] {
+				seen[name] = true
+				names = append(names, name)
+			}
+		}
+	}
+	var walk func(TypeScope, int)
+	walk = func(scope TypeScope, depth int) {
+		if scope == nil || depth > 256 {
+			return
+		}
+		switch e := scope.(type) {
+		case *Type:
+			var frame []string
+			for name := range e.objects {
+				frame = append(frame, name)
+			}
+			add(frame)
+			if e.Parent != nil {
+				walk(e.Parent, depth+1)
+			}
+		case *OverlayTypeScope:
+			walk(e.primary, depth+1)
+			walk(e.lexical, depth+1)
+		default:
+			var frame []string
+			for name := range e.NamedTypes() {
+				frame = append(frame, name)
+			}
+			add(frame)
+		}
+	}
+	walk(scope, 0)
+	add(PreludeTypeNames())
+	return names
+}
+
+// memberNames lists the names of the members values of rec have, for
+// suggesting one in place of a member that isn't found: its own bindings in
+// declaration order (an object's fields and methods, a namespace's
+// members), then the builtin methods of a builtin type. Members it reaches
+// through its lexical parent are not its own and are left out.
+func memberNames(rec TypeScope) []string {
+	var names []string
+	seen := map[string]bool{}
+	add := func(name string) {
+		if !seen[name] && suggestableName(name) {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	own := rec
+	if overlay, ok := rec.(*OverlayTypeScope); ok {
+		// An imported module's namespace: its own declarations, not the
+		// lexical scope it overlays.
+		own = overlay.primary
+	}
+	for name := range own.Bindings(PublicVisibility) {
+		add(name)
+	}
+	if mod, ok := rec.(*Type); ok {
+		for _, name := range builtinMethodNames(mod) {
+			add(name)
+		}
+	}
+	return names
+}
+
+// builtinMethodNames lists the names of the builtin methods of mod, in name
+// order.
+func builtinMethodNames(mod *Type) []string {
+	var names []string
+	ForEachMethod(mod, func(def BuiltinDef) { names = append(names, def.Name) })
+	sort.Strings(names)
+	return names
+}
+
+// fieldNotFoundError reports a selection of a member that rec doesn't have,
+// suggesting its members spelled like it, and any of more (a type name's
+// statics, say).
+func fieldNotFoundError(name string, rec TypeScope, more ...string) error {
+	what := rec.String()
+	if declared := importedModuleDeclarations(rec); declared != nil {
+		what = declared.importedAs
+	} else if mod, ok := rec.(*Type); ok && mod.Named == "" && mod.importedAs == "" {
+		// An anonymous record prints as its fields, which reads well only
+		// for a few.
+		if n := len(memberNames(rec)); n > maxListed {
+			what = fmt.Sprintf("a record of %d fields", n)
+		}
+	}
+	return withSuggestions(fmt.Sprintf("field %q not found in %s", name, what), name, append(memberNames(rec), more...))
+}
+
+// receiverTypeName returns the type a selection's receiver names, when it
+// is a type's name (`Person` in `Person.make`).
+func receiverTypeName(env hm.Env, receiver Node) (*Type, bool) {
+	sym, ok := receiver.(*Symbol)
+	if !ok {
+		return nil, false
+	}
+	ts, ok := env.(TypeScope)
+	if !ok {
+		return nil, false
+	}
+	named, found := ts.NamedType(sym.Name)
+	if !found {
+		return nil, false
+	}
+	owner, ok := named.(*Type)
+	return owner, ok
+}
+
+// receiverStaticNames lists the public statics of the type a selection's
+// receiver names, if it names one.
+func receiverStaticNames(env hm.Env, receiver Node) []string {
+	owner, ok := receiverTypeName(env, receiver)
+	if !ok || owner.meta == nil {
+		return nil
+	}
+	var names []string
+	for name := range owner.meta.Bindings(PublicVisibility) {
+		if suggestableName(name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// cannotSelectError reports a selection from a value that has no members,
+// such as a function. A type's name whose constructor takes arguments is
+// such a function, when the member selected is not one of its statics.
+func cannotSelectError(env hm.Env, receiver Node, name string, t hm.Type) error {
+	if owner, ok := receiverTypeName(env, receiver); ok {
+		return withSuggestions(fmt.Sprintf("%s has no static %q", owner, name), name, receiverStaticNames(env, receiver))
+	}
+	return fmt.Errorf("cannot select %q from a value of type %s", name, t)
+}
+
+// notEnumValueError reports a string literal that names none of an enum's
+// values: suggesting those spelled like it, or else listing them, when
+// there are few enough to read.
+func notEnumValueError(text string, enum *Type) error {
+	names := enumValueNames(enum)
+	msg := fmt.Sprintf("%q is not a value of %s", text, enum)
+	if q := didYouMean(similarNames(text, names)); q != "" {
+		return fmt.Errorf("%s; %s", msg, q)
+	}
+	if len(names) <= maxListed {
+		return fmt.Errorf("%s; expected one of %s", msg, strings.Join(names, ", "))
+	}
+	return fmt.Errorf("%s; none of its %d values is close", msg, len(names))
+}
+
+// unknownArgError is a call naming an argument its callee doesn't take.
+type unknownArgError struct {
+	// Callee names the function called, e.g. `link()`, `Person.greet()`;
+	// empty when it has no readable name.
+	Callee string
+	// Name is the argument the call names.
+	Name string
+	// Params are the arguments the callee takes, in declaration order.
+	Params []string
+}
+
+func (e *unknownArgError) Error() string {
+	callee := e.Callee
+	if callee == "" {
+		callee = "the function"
+	}
+	if len(e.Params) == 0 {
+		return fmt.Sprintf("%s takes no arguments, but was given %q", callee, e.Name)
+	}
+	msg := fmt.Sprintf("%s has no argument %q", callee, e.Name)
+	if q := didYouMean(similarNames(e.Name, e.Params)); q != "" {
+		return msg + "; " + q
+	}
+	switch {
+	case len(e.Params) == 1:
+		return fmt.Sprintf("%s; its only argument is %s", msg, e.Params[0])
+	case len(e.Params) <= maxListed:
+		return fmt.Sprintf("%s; its arguments are %s", msg, joinProse(e.Params, "and"))
+	default:
+		return fmt.Sprintf("%s; none of its %d arguments is close", msg, len(e.Params))
+	}
+}
+
+// calleeDisplayName names the function a call calls, for messages: `link()`
+// for a name, `Person.greet()` for a method of a named type, `Regexp.escape()`
+// for a static. Empty when the callee has no readable name, e.g. a call of a
+// call's result.
+func calleeDisplayName(fun Node) string {
+	switch x := fun.(type) {
+	case *Grouped:
+		return calleeDisplayName(x.Expr)
+	case *FunctionRef:
+		return calleeDisplayName(x.Expr)
+	case *Symbol:
+		return x.Name + "()"
+	case *Select:
+		if x.Field == nil {
+			return ""
+		}
+		if x.staticOwner != nil {
+			return x.staticOwner.String() + "." + x.Field.Name + "()"
+		}
+		if x.Receiver != nil {
+			recv, _ := stripNonNull(x.Receiver.GetInferredType())
+			if mod, ok := recv.(*Type); ok && mod.String() != "" && !strings.ContainsAny(mod.String(), "{}") {
+				return mod.String() + "." + x.Field.Name + "()"
+			}
+			if src := strings.TrimSpace(Format(x)); src != "" && !strings.Contains(src, "\n") && len(src) <= 40 {
+				return src + "()"
+			}
+		}
+		return x.Field.Name + "()"
+	}
+	return ""
 }
