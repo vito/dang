@@ -493,6 +493,23 @@ func (sn *Snippet) Eval(ctx context.Context) (Value, error) {
 	return result, nil
 }
 
+// Rebind sets name, a binding the session sees, to value for the session
+// only, as a snippet assigning it would: later snippets read value.
+//
+// It lets a host keep a value between sessions, such as one visitor's state,
+// and hand it to a fresh session rather than keep one session alive: every
+// snippet that joins a session adds a frame to it, so a session evaluating a
+// snippet per update holds on to every value it ever produced.
+//
+// value must be of the binding's declared type; Rebind doesn't check it.
+func (s *Session) Rebind(name string, value Value) error {
+	if !s.values.Has(name) {
+		return fmt.Errorf("%s is not bound in the session", name)
+	}
+	s.values.Update(name, value)
+	return nil
+}
+
 // assignsOutside reports whether r writes a binding the snippet didn't
 // declare itself. Assigning a handle to the snippet's own local runs
 // nothing, so its result keeps Describe's "not evaluated" hint.
