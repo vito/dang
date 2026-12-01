@@ -92,6 +92,7 @@ myFun(&block(x: Int!): String!): String! { block(42) }   # block taking args
 do(&yield: b): b { yield * 2 }                    # arg type can be a type variable
 ```
 - At most **one** block parameter per function/constructor; it must come **last**.
+- A block parameter may have a **default block**, making it optional: `div(class: String = null, &children: [Node!]! = { [] }): Node!`, `twice(n: Int!, &f(x: Int!): Int! = { x => x * 2 })`. Omitting the block runs the default (as part of the call, like an argument default: it sees earlier params, not the block param itself; no `return`/`break`; can't write outer state). Inside the body the param is always callable. Types print it as `&block: (): [Node!]! = …`.
 - Callers pass a trailing brace block:
 ```dang
 twice { 21 }                  # ⇒ 42
@@ -164,7 +165,7 @@ Not defaults in this sense: method argument defaults (`f(k: Int! = n)`, evaluate
 
 ### Zero-arg auto-construction
 - A type whose constructor needs nothing constructs on bare reference: `let p = Person` ≡ `Person()`.
-- A bare reference to a function requiring a **block argument** is an error (`function requires a block argument`) — same as calling it without a block. Use `&name` to reference it without calling.
+- A bare reference to a function requiring a **block argument** is an error (`function requires a block argument`) — same as calling it without a block. Use `&name` to reference it without calling. A function whose args are all optional and whose block has a default auto-calls (`div`).
 
 ### Explicit constructor: `new`
 ```dang
@@ -266,7 +267,7 @@ type Book implements Named & Serializable { ... }   # implements A & B for multi
 ### Variance (interface implementation)
 - **Return types** covariant (may be more specific): interface `getData: String` (nullable) can be implemented as `getData: String!`. Weakening is rejected: `return type String is not compatible with interface return type String! (covariance required)`.
 - **Argument types** contravariant (may be more general): accept nullable where the interface wants non-null. Extra *optional* args allowed.
-- **Block arguments** too: the impl's block parameter must accept any block the interface's callers pass, with the same parameter names.
+- **Block arguments** too: the impl's block parameter must accept any block the interface's callers pass, with the same parameter names. An impl block param with a default satisfies a required (or absent) interface block; a required impl block param doesn't satisfy an interface block with a default (`object requires a block argument ... but the interface's block is optional; give it a default block`). The same holds for `&refs` and structural checks.
 - **Bounds** (type parameters, see types.md): an interface method header may declare them (`best[a: Ordered](x: a!, y: a!): a!`), and callers through the interface are checked against them like any generic call. The impl declares the same bounds or fewer (an unbounded `best(x: a!, y: a!): a!` takes the Ordered values callers pass); one the interface doesn't declare is an error: `the implementation bounds a by Numeric, but the interface's callers may pass any Ordered type for a!`. An impl must also take every type the interface's callers may pick for its type variables (declared or implicit), checked across all arguments, the block and the return type together: a concrete `best(x: String!, ...)` for `best(x: a!, ...)` (`type String! doesn't fit interface type a! for every type the interface's callers pick`), one `a` for the interface's `a` and `b` (`type a! doesn't fit interface type b! ...`), or a concrete return for an `a!` return (`return type String! doesn't fit interface return type a! ...`) is an error. The same whole-signature check applies to an interface method with no type variables: one impl variable for an `Int!` and a `String!` argument is `type c! (here Int!) doesn't fit interface type String!`. A return more specific than the interface's (`a!` for `a`) is fine, and the impl's letters don't need to match the interface's. A field holding a function (`pub apply = &ident`) holds one instantiation of it, so it can't implement a generic member. A member without arguments, read like a field, can't have type variables, declared or not.
 - **List elements** covariant in nullability and type: `[String!]` satisfies `[String]`; `[Dog!]` satisfies `[Animal!]`.
 - **Scalar fields** invariant: `id: String!` does not satisfy `id: ID!`.

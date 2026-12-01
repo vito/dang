@@ -118,7 +118,8 @@ settings.verbose
 ```
 
 A bare reference to a function that requires a **block argument** is an
-error, the same as calling it without a block. Use `&name` to reference it
+error, the same as calling it without a block (a block parameter with a
+default isn't required; see [#default-blocks]). Use `&name` to reference it
 without calling it:
 
 ```dang
@@ -149,7 +150,7 @@ Greeter("Ada").greeting
 - `new`'s parameter defaults follow the same rule as field defaults, and run after them (see [#field-defaults])
 - may end by chaining other methods, which propagate their forked `self`, e.g. `self.withSuffix("!")`
 - self-field mutation inside a loop accumulates into one fork
-- can accept block args: `new(&condition: Boolean!) { ... }`; a block param uses `&name`
+- can accept block args: `new(&condition: Boolean!) { ... }`; a block param uses `&name`, and may have a default block (`&condition: Boolean! = { true }`), which runs after the parameter defaults
 
 `new` takes no `pub` and no return type, and is only valid inside a `type`
 body:

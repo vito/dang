@@ -89,6 +89,26 @@ fruits.each { item, index => print(`${index}: ${item}`) }
 (`.each` returns the original list — that's the `=>` line above — so calls
 chain even when the block is pure side effect.)
 
+### Default blocks {#default-blocks}
+
+A block parameter may declare a default after `=`: a block literal, like a
+caller's. Callers may then leave the block out, and the body gets the
+default:
+
+```dang
+tag(name: String!, &children: String! = { "" }): String! {
+  `<${name}>${children}</${name}>`
+}
+
+[tag("br"), tag("p") { "hi" }]
+```
+
+The default runs as part of the call, like an argument default: it sees the
+earlier parameters but not the block parameter itself, can't `return` or
+`break` (there's nothing to leave), and can't write anything declared outside
+it. A function whose arguments and block are all optional auto-calls on a bare
+reference.
+
 ## Optional parameters
 
 A block whose body ignores its parameters can omit the `param =>` entirely:
