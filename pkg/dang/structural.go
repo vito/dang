@@ -46,6 +46,13 @@ func (t *Type) SatisfiedBy(have hm.Type, fits func(have, want hm.Type) (hm.Subs,
 	if !ok || mod.metaOf != nil || isRecordModule(mod) {
 		return false
 	}
+	if mod.origin != nil {
+		// Values of a generic type don't carry their arguments, so a
+		// value can only be matched against an interface by what its
+		// origin declares: an instance takes an interface by `implements`
+		// alone, as generic interfaces are taken.
+		return false
+	}
 	if mod.Kind == UnionKind {
 		// A union's values are its members', so it has the shape when
 		// each of them does. Each is asked about directly: through its

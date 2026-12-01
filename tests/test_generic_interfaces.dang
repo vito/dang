@@ -70,4 +70,23 @@ describe(c: Container[Int!]!): String! {
 assert { describe(Box(1)) == "box 1" }
 assert { describe(IntBox(2)) == "intbox 2" }
 
+# An instance reached through another generic interface.
+interface Sized[a] implements Container[a] {
+  item: a
+  size: Int!
+}
+
+type Single implements Sized[Int!] {
+  item: Int!
+  size: Int! = 1
+}
+
+itemOf(s: Sized[Int!]!): Int! {
+  case (s) {
+    c: Container[Int!]! => c.item
+  }
+}
+
+assert { itemOf(Single(3)) == 3 }
+
 print("generic interfaces ok")

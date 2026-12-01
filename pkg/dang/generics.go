@@ -118,7 +118,17 @@ func (t *Type) Instantiate(args []hm.Type) *Type {
 			return inst
 		}
 	}
-	inst := &Type{
+	inst := origin.newInstance(args)
+	origin.instances.byKey[key] = append(origin.instances.byKey[key], inst)
+	return inst
+}
+
+// newInstance makes an instance of the origin t without interning it: for
+// one whose arguments hold variables made for a single use, which no other
+// use could share.
+func (t *Type) newInstance(args []hm.Type) *Type {
+	origin := t
+	return &Type{
 		Named:            origin.Named,
 		Kind:             origin.Kind,
 		Qualifier:        origin.Qualifier,
@@ -129,8 +139,6 @@ func (t *Type) Instantiate(args []hm.Type) *Type {
 		origin:           origin,
 		typeArgs:         append([]hm.Type(nil), args...),
 	}
-	origin.instances.byKey[key] = append(origin.instances.byKey[key], inst)
-	return inst
 }
 
 var instancesInit sync.Mutex
@@ -234,16 +242,31 @@ func (t *Type) genericSupertypes() []hm.Type {
 		// The supertype's own parameters left in its arguments stand for
 		// any type: a fresh variable each time.
 		free := hm.NewSubs()
-		for _, p := range gs.super.typeParams {
-			free.Add(p, hm.Freshen(p))
-		}
+		usesFree := false
 		for i, a := range gs.args {
 			if len(subs) > 0 {
 				a = a.Apply(subs).(hm.Type)
 			}
+			for _, p := range gs.super.typeParams {
+				if a.FreeTypeVar().Contains(p) {
+					usesFree = true
+					if _, ok := free[p]; !ok {
+						free.Add(p, hm.Freshen(p))
+					}
+				}
+			}
+			args[i] = a
+		}
+		if !usesFree {
+			out = append(out, gs.super.Instantiate(args))
+			continue
+		}
+		// Variables made for this one read aren't worth interning: no
+		// other read could share them.
+		for i, a := range args {
 			args[i] = a.Apply(free).(hm.Type)
 		}
-		out = append(out, gs.super.Instantiate(args))
+		out = append(out, gs.super.newInstance(args))
 	}
 	return out
 }
@@ -394,6 +417,33 @@ func linkGenericSuper(ctx context.Context, env hm.Env, fresh hm.Fresher, sub, su
 		return err
 	}
 	sub.addGenericSuper(super, inst.(*Type).typeArgs)
+	return nil
+}
+
+// checkGenericSupersAgree rejects a type that reaches one generic interface
+// for two different arguments through the interfaces it implements:
+// `Const[a] implements Node[a] & IntNode[a]` with `IntNode[z] implements
+// Node[Int!]` would make a Const[String!] both a Node[String!] and a
+// Node[Int!], so a pattern couldn't tell its values apart by origin.
+func checkGenericSupersAgree(t *Type, node SourceLocatable) error {
+	reached := map[*Type]*Type{}
+	seen := map[*Type]bool{}
+	queue := t.selfInstance().Supertypes()
+	for len(queue) > 0 {
+		s, ok := queue[0].(*Type)
+		queue = queue[1:]
+		if !ok || s.Kind != InterfaceKind || seen[s] {
+			continue
+		}
+		seen[s] = true
+		if s.origin != nil {
+			if prev, ok := reached[s.origin]; ok && !prev.Eq(s) {
+				return NewInferError(fmt.Errorf("%s implements %s twice, as %s and as %s: a type implements one instance of a generic interface", t, s.origin, prev, s), node)
+			}
+			reached[s.origin] = s
+		}
+		queue = append(queue, s.Supertypes()...)
+	}
 	return nil
 }
 
@@ -611,6 +661,16 @@ func checkPatternArgsDetermined(pattern, operand hm.Type) error {
 		return nil
 	}
 	origin := pmod.origin
+	if origin.Kind == UnionKind {
+		// A union pattern matches its members' values, each by its own
+		// origin: each must be told apart.
+		for _, m := range pmod.GetMembers() {
+			if err := checkPatternArgsDetermined(m.(hm.Type), operand); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	fresh := make([]hm.Type, len(origin.typeParams))
 	vars := make([]hm.TypeVariable, len(origin.typeParams))
 	for i, p := range origin.typeParams {
@@ -618,23 +678,24 @@ func checkPatternArgsDetermined(pattern, operand hm.Type) error {
 		fresh[i] = vars[i]
 	}
 	erased := hm.NonNullType{Type: origin.Instantiate(fresh)}
-	options, isUnion := unionOptions(operand)
-	if !isUnion {
-		options = []hm.Type{operand}
-	}
-	for _, o := range options {
+	for _, o := range patternOperandLeaves(operand) {
 		o = hm.NonNullType{Type: unwrapNonNull(o)}
 		// What a value of the option that has the pattern's origin says
 		// of its arguments: the option is a supertype of the origin's
 		// instances (an Either[String!, Int!] of Lft[String!]), or, for an
 		// interface or union pattern, one of them is its supertype (a
-		// Box[Int!] of Container[Int!]). An option that has none of the
-		// origin's values can't match, whatever the arguments.
+		// Box[Int!] of Container[Int!]).
 		subs, err := hm.AssignableUncommitted(erased, o)
 		if err != nil {
 			subs, err = hm.AssignableUncommitted(o, erased)
 		}
 		if err != nil {
+			// An option that holds none of the origin's values can't
+			// match, whatever the arguments. One that might, by origin,
+			// without saying what its arguments are, can.
+			if om, ok := unwrapNonNull(o).(*Type); ok && om.Kind != ObjectKind && (reachesOrigin(origin, om, map[*Type]bool{}) || reachesOrigin(om, origin, map[*Type]bool{})) {
+				return fmt.Errorf("pattern %s can't be told apart from other %s values: a %s doesn't say what %s's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic", pattern, origin, o, origin)
+			}
 			continue
 		}
 		for i, tv := range vars {
@@ -654,6 +715,29 @@ func checkPatternArgsDetermined(pattern, operand hm.Type) error {
 		}
 	}
 	return nil
+}
+
+// patternOperandLeaves lists the types a value of operand may have, as far
+// as matching goes: an inline union's options and a named union's members,
+// recursively.
+func patternOperandLeaves(operand hm.Type) []hm.Type {
+	if opts, ok := unionOptions(operand); ok {
+		var out []hm.Type
+		for _, o := range opts {
+			out = append(out, patternOperandLeaves(o)...)
+		}
+		return out
+	}
+	if mod, ok := unwrapNonNull(operand).(*Type); ok && mod.Kind == UnionKind && mod.SourceSchema == nil {
+		var out []hm.Type
+		for _, m := range mod.GetMembers() {
+			if mt, ok := m.(hm.Type); ok {
+				out = append(out, patternOperandLeaves(hm.NonNullType{Type: mt})...)
+			}
+		}
+		return out
+	}
+	return []hm.Type{operand}
 }
 
 func applyAll(ts []hm.Type, subs hm.Subs) []hm.Type {

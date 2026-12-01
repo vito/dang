@@ -1216,6 +1216,12 @@ func (c *CaseClause) lookupNamedPattern(ctx context.Context, env hm.Env, fresh h
 	if !ok {
 		return nil, fmt.Errorf("type pattern %s is not a named type", name)
 	}
+	if mod.IsGeneric() {
+		// Its origin would bind values with arguments the pattern doesn't
+		// say. (A member of a generic union's instance is found by name
+		// before this, for the arguments the union gives it.)
+		return nil, genericTypeNeedsArgsError(mod)
+	}
 	return mod, nil
 }
 

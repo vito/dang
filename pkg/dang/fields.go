@@ -1258,6 +1258,9 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 				return nil, err
 			}
 		}
+		if err := checkGenericSupersAgree(objectMod, c.Name); err != nil {
+			return nil, err
+		}
 	}
 
 	return c.ConstructorFnType, newBodyErr
@@ -1407,10 +1410,12 @@ func (c *ObjectDecl) buildConstructorType(ctx context.Context, env hm.Env, param
 	fnDecl := FunctionBase{
 		Args:       params,
 		BlockParam: blockParam,
-		// A type isn't generic, so neither is its constructor: the implicit
-		// one's parameters are the type's fields, with the fields' types,
-		// and an explicit new()'s have one type each too, which a field
-		// they're stored in shares.
+		// The constructor's parameters have the types they're declared
+		// with, not type variables of their own: the implicit one's are
+		// the type's fields, with the fields' types, and an explicit
+		// new()'s have one type each too, which a field they're stored in
+		// shares. (A generic type's constructor is generic in the type's
+		// own parameters only; see the end of this function.)
 		paramsAreFields: true,
 	}
 	signatureCtx := contextWithInferFunctionControlBoundary(ctx)
@@ -2353,6 +2358,9 @@ func (i *InterfaceDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 				if err := validateInterfaceExtension(i.Inferred, mod, parentSym); err != nil {
 					return nil, err
 				}
+			}
+			if err := checkGenericSupersAgree(i.Inferred, i.Name); err != nil {
+				return nil, err
 			}
 		}
 

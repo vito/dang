@@ -1587,17 +1587,25 @@ func (m *Type) ImplementsInterface(iface TypeScope) bool {
 		return false
 	}
 	if it.origin != nil {
-		for _, s := range m.genericSupertypes() {
+		// Through any number of interfaces in between.
+		seen := map[*Type]bool{}
+		queue := m.Supertypes()
+		for len(queue) > 0 {
+			s, ok := queue[0].(*Type)
+			queue = queue[1:]
+			if !ok || s.Kind != InterfaceKind || seen[s] {
+				continue
+			}
 			if s.Eq(it) {
 				return true
 			}
+			seen[s] = true
+			queue = append(queue, s.Supertypes()...)
 		}
 		return false
 	}
-	for _, gs := range base.genericSupers {
-		if gs.super == it {
-			return true
-		}
+	if it.IsGeneric() {
+		return base != it && reachesOrigin(base, it, map[*Type]bool{})
 	}
 	return false
 }
