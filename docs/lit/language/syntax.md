@@ -3,7 +3,7 @@
 
 # Syntax and literals {#syntax}
 
-> Meta: this page is the boring foundation. Focus on what would surprise someone coming from JS/Go/Python (semicolons-optional, newline-as-separator, `#` not `//`, no trailing commas in formatted output). Grammar rules live in [#grammar].
+> Meta: this page is the boring foundation. Focus on what would surprise someone coming from JS/Go/Python (semicolons-optional, newline-as-separator, `#` not `//`, trailing commas on multi-line lists in formatted output). Grammar rules live in [#grammar].
 
 > The examples on this page are live: they share one Dang environment, so
 > later snippets use earlier definitions. Each result is computed and baked
@@ -64,8 +64,10 @@ retries
 ## Separators and trailing commas
 
 Forms in blocks and at the top level are separated by newlines or `;`.
-Inside lists, argument lists, and record literals, newlines and commas are
-interchangeable. The formatter strips trailing commas.
+Inside lists, argument lists, and record literals, newlines and commas both
+separate elements, but a newline only ends an element that the next line
+doesn't continue: `1` followed by `-2` on the next line is `1 - 2`. So the
+formatter ends every line of a multi-line list with a comma.
 
 ```dang
 [
@@ -73,6 +75,18 @@ interchangeable. The formatter strips trailing commas.
   "two",
   "three",
 ]
+```
+
+A block argument holding only a list can hug it, `{[` to `]}`, so its
+elements indent once; the formatter keeps that style:
+
+```dang
+items(&build: [String!]!): String! { build.join(", ") }
+
+items {[
+  "first",
+  "second",
+]}
 ```
 
 ## Literals {#literals}

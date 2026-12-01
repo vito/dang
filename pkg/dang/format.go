@@ -4051,6 +4051,14 @@ func (f *Formatter) formatFieldSelection(field *FieldSelection) {
 func (f *Formatter) formatBlockArg(b *BlockArg) {
 	f.write("{")
 
+	if list := f.huggedList(b); list != nil {
+		// {[ ... ]}: the list's brackets hug the block's braces, so its
+		// elements indent once, like a block's forms.
+		f.formatListMultiline(list)
+		f.write("}")
+		return
+	}
+
 	block, isBlock := b.BodyNode.(*Block)
 	// A body written on one line stays there, unless it no longer renders on
 	// one where it goes (e.g. a case, which always spans lines): then the
@@ -4120,6 +4128,40 @@ func (f *Formatter) formatBlockArg(b *BlockArg) {
 		f.writeIndent()
 		f.write("}")
 	}
+}
+
+// huggedList returns the list a block arg holds when it was written hugging
+// the braces across lines, `{[` and `]}`:
+//
+//	p {[
+//	  x,
+//	  y,
+//	]}
+//
+// That's a block of no params and only a list, spanning lines, with nothing
+// between the brackets and the braces at either end. Otherwise it returns nil
+// and the block formats as usual.
+func (f *Formatter) huggedList(b *BlockArg) *List {
+	if len(b.Args) > 0 || b.Loc == nil || b.Loc.End == nil {
+		return nil
+	}
+	block, ok := b.BodyNode.(*Block)
+	if !ok || len(block.Forms) != 1 {
+		return nil
+	}
+	list, ok := block.Forms[0].(*List)
+	if !ok || len(list.Elements) == 0 || !f.wasListMultiline(list) {
+		return nil
+	}
+	if list.Loc == nil || list.Loc.End == nil {
+		return nil
+	}
+	opens := list.Loc.Line == b.Loc.Line && list.Loc.Column == b.Loc.Column+1
+	closes := list.Loc.End.Line == b.Loc.End.Line && list.Loc.End.Column == b.Loc.End.Column-1
+	if !opens || !closes {
+		return nil
+	}
+	return list
 }
 
 func (f *Formatter) formatUnaryNegation(u *UnaryNegation) {

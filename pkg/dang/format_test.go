@@ -1355,6 +1355,81 @@ func (FormatSuite) TestBlockArgFormatting(ctx context.Context, t *testctx.T) {
 			input:    `pub x = foo.map { x => x }`,
 			expected: "pub x = foo.map { x => x }\n",
 		},
+		{
+			name: "list hugging the braces stays hugged",
+			input: `pub x = p {[
+  a
+  b
+]}`,
+			expected: `pub x = p {[
+  a,
+  b,
+]}
+`,
+		},
+		{
+			name: "hugged lists nest and keep comments and same-line elements",
+			input: `pub x = div(class: "x") {[
+  h1("hi"), h2("there") # same line
+  ul {[
+    li("one"),
+  ]},
+  # before p
+  p("end"),
+]}`,
+			expected: `pub x = div(class: "x") {[
+  h1("hi"), h2("there"), # same line
+  ul {[
+    li("one"),
+  ]},
+
+  # before p
+  p("end"),
+]}
+`,
+		},
+		{
+			name: "list with space inside the braces is a block's form",
+			input: `pub x = p { [
+  a,
+] }`,
+			expected: `pub x = p {
+  [
+    a,
+  ]
+}
+`,
+		},
+		{
+			name: "list hugging only the opening brace is a block's form",
+			input: `pub x = p {[
+  a,
+]
+}`,
+			expected: `pub x = p {
+  [
+    a,
+  ]
+}
+`,
+		},
+		{
+			name:     "one-line hugged list keeps its usual spacing",
+			input:    `pub x = p {[a, b]}`,
+			expected: "pub x = p { [a, b] }\n",
+		},
+		{
+			name: "block with params doesn't hug",
+			input: `pub x = xs.map { x => [
+  x,
+] }`,
+			expected: `pub x = xs.map { x =>
+  [
+    x,
+  ]
+}
+`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -1362,6 +1437,9 @@ func (FormatSuite) TestBlockArgFormatting(ctx context.Context, t *testctx.T) {
 			result, err := FormatFile([]byte(tt.input))
 			require.NoError(t, err)
 			require.Equal(t, tt.expected, result)
+			again, err := FormatFile([]byte(result))
+			require.NoError(t, err)
+			require.Equal(t, result, again)
 		})
 	}
 }
