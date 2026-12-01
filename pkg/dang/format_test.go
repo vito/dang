@@ -1412,6 +1412,16 @@ func (FormatSuite) TestBlockArgFormatting(ctx context.Context, t *testctx.T) {
 `,
 		},
 		{
+			name: "hugged list with its elements on one line stays hugged",
+			input: `pub x = div {[
+  h1("hi"), h2("there")
+]}`,
+			expected: `pub x = div {[
+  h1("hi"), h2("there"),
+]}
+`,
+		},
+		{
 			name: "comments after a hugged list's last element stay inside",
 			input: `pub x = div {[
   ul {[

@@ -4166,10 +4166,12 @@ func (f *Formatter) huggedList(b *BlockArg) *List {
 		return nil
 	}
 	list, ok := block.Forms[0].(*List)
-	if !ok || len(list.Elements) == 0 || !f.wasListMultiline(list) {
+	if !ok || len(list.Elements) == 0 || list.Loc == nil || list.Loc.End == nil {
 		return nil
 	}
-	if list.Loc == nil || list.Loc.End == nil {
+	// Spanning lines is enough: elements sharing a line between `{[` and
+	// `]}` stay hugged, on that line.
+	if list.Loc.End.Line == list.Loc.Line {
 		return nil
 	}
 	opens := list.Loc.Line == b.Loc.Line && list.Loc.Column == b.Loc.Column+1
