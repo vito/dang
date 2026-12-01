@@ -1249,7 +1249,8 @@ func materializeNamedObject(ctx context.Context, scope ValueScope, raw any, mod 
 //     instance binds its own, so evaluations of a prepared program never see
 //     each other's, and a type declared in a function body uses that call's.
 func constructorFor(ctx context.Context, scope ValueScope, mod *Type) (Callable, error) {
-	mod = canonicalModule(mod)
+	// A generic type's instances are built by its one constructor.
+	mod = canonicalModule(mod).Origin()
 	if mod.Kind == InputKind && mod.constructorType != nil {
 		return InputObjectConstructor{TypeName: mod.Named, TypeScope: mod, FnType: mod.constructorType}, nil
 	}
@@ -1284,6 +1285,8 @@ func materializeConstructorArgs(ctx context.Context, scope ValueScope, obj map[s
 			if paramType == nil {
 				paramType = param.GetInferredType()
 			}
+			// A generic type's fields, for the instance decoded into.
+			paramType = mod.ctorTypeFor(paramType)
 			fieldPath := joinFieldPath(path, name)
 			key, ignore := fieldKey(naming, mod, name)
 			if !ignore {

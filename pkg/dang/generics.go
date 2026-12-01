@@ -333,6 +333,33 @@ func withTypeDeclParams(ctx context.Context, t *Type, params []*TypeParam) conte
 	return context.WithValue(ctx, scopedTypeVarsKey{}, scoped)
 }
 
+// withoutTypeDeclParams takes a generic type's parameters back out of scope:
+// for its statics, which belong to the type's name, not to an instance, so
+// no argument says what the parameters are there.
+func withoutTypeDeclParams(ctx context.Context, t *Type, params []*TypeParam) context.Context {
+	if len(t.typeParams) == 0 {
+		return ctx
+	}
+	names := map[hm.TypeVariable]bool{}
+	for _, p := range params {
+		names[hm.NamedVar(p.Name)] = true
+	}
+	scoped := hm.NewSubs()
+	for tv, s := range scopedTypeVars(ctx) {
+		if !names[tv] {
+			scoped[tv] = s
+		}
+	}
+	vars := map[hm.TypeVariable]hm.TypeVariable{}
+	for tv, d := range typeParamVars(ctx) {
+		if !names[tv] {
+			vars[tv] = d
+		}
+	}
+	ctx = context.WithValue(ctx, typeParamsKey{}, vars)
+	return context.WithValue(ctx, scopedTypeVarsKey{}, scoped)
+}
+
 // linkGenericSuper records that sub has super, a generic interface or
 // union, as a supertype for the arguments written (argNodes), which may
 // mention sub's own parameters. It checks that super takes the arguments
@@ -470,13 +497,31 @@ func (t *Type) genericSuperInstance(super *Type) (*Type, bool) {
 
 // flexibleParams maps a generic type's rigid parameters to flexible
 // variables of the same names and bounds: its constructor's, which each
-// call instantiates.
+// call instantiates. They are recorded, so that a type of the constructor's
+// signature can be read for an instance (ctorTypeFor).
 func flexibleParams(t *Type) hm.Subs {
 	subs := hm.NewSubs()
-	for _, p := range t.typeParams {
-		subs.Add(p, hm.Freshen(p))
+	t.ctorVars = make([]hm.TypeVariable, len(t.typeParams))
+	for i, p := range t.typeParams {
+		t.ctorVars[i] = hm.Freshen(p)
+		subs.Add(p, t.ctorVars[i])
 	}
 	return subs
+}
+
+// ctorTypeFor reads a type from a generic type's constructor signature for
+// the instance t: what decoding into a Box[Int!] passes for `value: a`.
+func (t *Type) ctorTypeFor(ct hm.Type) hm.Type {
+	if t.origin == nil || ct == nil {
+		return ct
+	}
+	subs := hm.NewSubs()
+	for i, v := range t.origin.ctorVars {
+		if i < len(t.typeArgs) {
+			subs.Add(v, t.typeArgs[i])
+		}
+	}
+	return ct.Apply(subs).(hm.Type)
 }
 
 // instantiateNamed resolves a generic type applied to arguments in source,
@@ -497,6 +542,60 @@ func instantiateNamed(t *Type, args []hm.Type, node SourceLocatable) (hm.Type, e
 		}
 	}
 	return origin.Instantiate(args), nil
+}
+
+// checkPatternArgsDetermined rejects a type pattern on an instance of a
+// generic type (`c: Const[String!]!`) whose arguments the operand's type
+// doesn't determine. Values don't carry their type arguments, so such a
+// pattern matches by its origin at runtime; that is only sound when every
+// value of the operand's type that has the pattern's origin has the
+// pattern's arguments too. `l: Lft[String!]!` on an Either[String!, Int!]
+// qualifies (an Lft[x] is an Either[x, ...] only for x = String!), but on a
+// Node[Int!] that any Const[x] implements, `Const[String!]` would also
+// match a Const[Int!].
+func checkPatternArgsDetermined(pattern, operand hm.Type) error {
+	pmod, ok := unwrapNonNull(pattern).(*Type)
+	if !ok || pmod.origin == nil {
+		return nil
+	}
+	origin := pmod.origin
+	fresh := make([]hm.Type, len(origin.typeParams))
+	vars := make([]hm.TypeVariable, len(origin.typeParams))
+	for i, p := range origin.typeParams {
+		vars[i] = hm.Freshen(p.Unbounded())
+		fresh[i] = vars[i]
+	}
+	erased := hm.NonNullType{Type: origin.Instantiate(fresh)}
+	options, isUnion := unionOptions(operand)
+	if !isUnion {
+		options = []hm.Type{operand}
+	}
+	for _, o := range options {
+		if !typesOverlap(pattern, o) {
+			continue
+		}
+		subs, err := hm.AssignableUncommitted(erased, hm.NonNullType{Type: unwrapNonNull(o)})
+		determined := err == nil
+		for _, tv := range vars {
+			if !determined {
+				break
+			}
+			bound, ok := subs[tv]
+			if !ok {
+				determined = false
+				break
+			}
+			for _, other := range vars {
+				if bound.FreeTypeVar().Contains(other) {
+					determined = false
+				}
+			}
+		}
+		if !determined {
+			return fmt.Errorf("pattern %s can't be told apart from other %s values: a %s doesn't say what %s's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic", pattern, origin, unwrapNonNull(o), origin)
+		}
+	}
+	return nil
 }
 
 // typeArgsMismatch says why two instances of one generic type differ: the

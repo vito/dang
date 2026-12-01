@@ -494,6 +494,9 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 		}
 		return NewInferError(fmt.Errorf("pattern %s can't match a value of type %s", t, exprType), clause.patternNode())
 	}
+	if err := checkPatternArgsDetermined(t, exprType); err != nil {
+		return NewInferError(err, clause.patternNode())
+	}
 	if mod, ok := unwrapNonNull(t).(*Type); ok && !isRecordModule(mod) {
 		clause.resolvedMemberType = mod
 	}

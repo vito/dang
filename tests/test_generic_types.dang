@@ -90,4 +90,23 @@ assert { maybe.value == null }
 assert { Box(1) == Box(1) }
 assert { Box(1) != Box(2) }
 
+# Decoding builds an instance with its arguments' field types.
+let decoded = JSON.decode(`{"value": 3}`) :: Box[Int!]!
+assert { decoded.value + 1 == 4 }
+assert { ((JSON.decode(`{"value": "x"}`) :: Box[Int!]!) rescue null) == null }
+assert { JSON.encode(Box("x")) == `{"value":"x"}` }
+
+# Statics belong to the type's name: its parameters aren't in scope there,
+# so a static's type variables are its own.
+type Cell[a] {
+  value: a
+
+  self {
+    of(x: a): Cell[a]! { Cell(x) }
+  }
+}
+
+assert { Cell.of(1).value == 1 }
+assert { Cell.of("s").value == "s" }
+
 print("generic types ok")

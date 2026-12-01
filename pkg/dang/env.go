@@ -304,6 +304,9 @@ type Type struct {
 	instances     *instanceTable
 	genericSupers []genericSuper
 	memberArgs    map[*Type][]hm.Type
+	// ctorVars are the flexible variables a generic type's constructor
+	// signature has for its parameters.
+	ctorVars []hm.TypeVariable
 }
 
 func NewType(name string, kind Kind) *Type {

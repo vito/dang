@@ -1127,7 +1127,7 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	}
 
 	// Hoist static members (self { } blocks) onto the object's meta-type.
-	if err := hoistStatics(ctx, object, c.Value, env, fresh); err != nil {
+	if err := hoistStatics(withoutTypeDeclParams(ctx, object, c.TypeParams), object, c.Value, env, fresh); err != nil {
 		return err
 	}
 
@@ -1223,7 +1223,7 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	object.orderBindings(declared)
 
 	// Infer static members (self { } blocks) against the meta-type.
-	if err := inferStatics(ctx, object, c.Value, env, fresh); err != nil {
+	if err := inferStatics(withoutTypeDeclParams(ctx, object, c.TypeParams), object, c.Value, env, fresh); err != nil {
 		return nil, err
 	}
 
