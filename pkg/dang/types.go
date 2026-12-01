@@ -34,13 +34,19 @@ type UnresolvedTypeError struct {
 	// Qualifier is the spelling of the namespace a qualified name was looked
 	// up in (`Test` for `Test.Path`), or empty.
 	Qualifier string
+	// Near are the type names spelled like Name, closest first.
+	Near []string
 }
 
 func (e UnresolvedTypeError) Error() string {
+	msg := fmt.Sprintf("type %q not found", e.Name)
 	if e.Qualifier != "" {
-		return fmt.Sprintf("type %q not found in %s", e.Name, e.Qualifier)
+		msg += " in " + e.Qualifier
 	}
-	return fmt.Sprintf("unresolved type: %s", e.Name)
+	if q := didYouMean(e.Near); q != "" {
+		msg += "; " + q
+	}
+	return msg
 }
 
 // spelling spells the type name as written, qualifiers included.
@@ -77,7 +83,12 @@ func (t *NamedTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 		s, found := typeScope.NamedType(t.Name)
 		if !found {
 			if t.Base != nil {
-				return nil, UnresolvedTypeError{Name: t.Name, Qualifier: t.Base.spelling()}
+				var own []string
+				for name := range typeScope.NamedTypes() {
+					own = append(own, name)
+				}
+				slices.Sort(own)
+				return nil, UnresolvedTypeError{Name: t.Name, Qualifier: t.Base.spelling(), Near: similarNames(t.Name, own)}
 			}
 			if c, ok := lookupConstraint(t); ok {
 				return nil, constraintAsTypeError(c)
@@ -89,7 +100,7 @@ func (t *NamedTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 			if pt, ok := PreludeType(t.Name); ok {
 				return pt, nil
 			}
-			return nil, UnresolvedTypeError{Name: t.Name}
+			return nil, UnresolvedTypeError{Name: t.Name, Near: similarNames(t.Name, scopeTypeNames(typeScope))}
 		}
 		return s, nil
 	})
@@ -422,7 +433,7 @@ func NewRecordType(name string, fields ...Keyed[*hm.Scheme]) *RecordType {
 func defaultedParams(args []*FieldDecl) map[string]bool {
 	var out map[string]bool
 	for _, a := range args {
-		if a.Value != nil {
+		if a.Value != nil && !a.IsBlockParam {
 			if out == nil {
 				out = map[string]bool{}
 			}
@@ -772,9 +783,11 @@ func (t FunTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	var directives []Keyed[[]*DirectiveApplication]
 	var docStrings = make(map[string]string)
 	var blockType *hm.FunctionType
+	blockOptional := false
 
 	for _, a := range t.Args {
 		if a.IsBlockParam {
+			blockOptional = a.Value != nil
 			// This is a block parameter - infer it as a function type
 			blockFnType, err := a.Type_.Infer(ctx, env, fresh)
 			if err != nil {
@@ -834,6 +847,7 @@ func (t FunTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	fnType := hm.NewFnType(argsRec, ret)
 	if blockType != nil {
 		fnType.SetBlock(blockType)
+		fnType.SetBlockOptional(blockOptional)
 	}
 	return fnType, nil
 }

@@ -1,0 +1,7 @@
+# Both Other and Test provide a Status enum with an ACTIVE value, so a bare
+# ACTIVE is ambiguous: qualify it (Test.Status.ACTIVE).
+
+import Other
+import Test
+
+let s = ACTIVE

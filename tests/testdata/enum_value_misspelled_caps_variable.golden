@@ -1,0 +1,10 @@
+[1m[31mError:[0m "DEFALUT_COLOR" not found; did you mean "DEFAULT_COLOR"?
+  [2m[34m--> errors/enum_value_misspelled_caps_variable.dang:13:7[0m
+ [2m    |[0m
+ [2m 11 | let DEFAULT_COLOR = Color.RED[0m
+ [2m 12 | [0m
+ [2m[34m[1m 13 | [0mpaint(DEFALUT_COLOR)
+[2m             [31m^^^^^^^^^^^^^[0m
+ [2m 14 | [0m
+ [2m    |[0m
+

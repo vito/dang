@@ -64,11 +64,3 @@ func TestCamelWords(t *testing.T) {
 		require.Equal(t, want, analysis.CamelWords(in), in)
 	}
 }
-
-func TestLevenshtein(t *testing.T) {
-	require.Equal(t, 0, analysis.Levenshtein("find", "find"))
-	require.Equal(t, 1, analysis.Levenshtein("lenght", "length"))
-	require.Equal(t, 3, analysis.Levenshtein("kitten", "sitting"))
-	require.Equal(t, 3, analysis.Levenshtein("", "abc"))
-	require.Equal(t, 3, analysis.Levenshtein("abc", ""))
-}

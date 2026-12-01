@@ -20,3 +20,31 @@ path = "./importutil"
 
 [imports.Calc]
 path = "./importcalc"
+
+# A native Dang module whose enums share value names.
+[imports.Enums]
+path = "./importenums"
+
+# A native Dang module with an object type named like one of Enums' enums.
+[imports.Clash]
+path = "./importclash"
+
+# A native Dang module whose enum values share names with its own value and
+# with builtins.
+[imports.Konst]
+path = "./importkonst"
+
+# Native Dang modules whose enums share a value name, and aliases sorting
+# after them, for tests that import them in either order (`dang fmt` sorts
+# imports).
+[imports.Kinds]
+path = "./importkinds"
+
+[imports.Levels]
+path = "./importlevels"
+
+[imports.ZKinds]
+path = "./importkinds"
+
+[imports.ZClash]
+path = "./importclash"

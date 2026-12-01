@@ -1,0 +1,8 @@
+# A misspelled named argument suggests the argument it is spelled like,
+# instead of listing every argument the function takes.
+
+link(text: String!, href: String! = "#", target: String = null): String! {
+  "<a href=\"" + href + "\">" + text + "</a>"
+}
+
+print(link(text: "home", hreff: "/"))

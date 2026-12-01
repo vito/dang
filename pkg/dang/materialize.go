@@ -141,9 +141,9 @@ func assignableForValue(env hm.Env, have, want hm.Type, value Node) (hm.Subs, er
 		return nil, nullErr
 	}
 	if diag := diagnoseAssignment(have, want); diag != nil {
-		return nil, withUnionProvenance(diag, have, want)
+		return nil, enumValueHint(withUnionProvenance(diag, have, want), value, want)
 	}
-	return nil, withUnionProvenance(err, have, want)
+	return nil, enumValueHint(withUnionProvenance(err, have, want), value, want)
 }
 
 // nullableRigidError reports a possibly-null value (an index, `map.get`, a
@@ -499,11 +499,7 @@ func checkLiterals(value Node, want hm.Type) error {
 		}
 		if t.Kind == EnumKind {
 			if !enumHasValue(t, text) {
-				return NewInferError(
-					fmt.Errorf("%q is not a value of %s; expected one of %s",
-						text, t, strings.Join(enumValueNames(t), ", ")),
-					value,
-				)
+				return NewInferError(notEnumValueError(text, t), value)
 			}
 			return nil
 		}

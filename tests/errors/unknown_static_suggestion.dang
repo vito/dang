@@ -1,0 +1,15 @@
+# A misspelled static of a type whose constructor takes arguments suggests
+# the static it is spelled like.
+
+type Point {
+  x: Int!
+  y: Int!
+
+  self {
+    origin: Point! {
+      Point(x: 0, y: 0)
+    }
+  }
+}
+
+print(Point.orgin.x)

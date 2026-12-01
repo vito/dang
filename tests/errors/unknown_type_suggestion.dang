@@ -1,0 +1,9 @@
+# A misspelled type name suggests the type it is spelled like.
+
+type Person {
+  name: String!
+}
+
+let nobody: Persn = null
+
+print(nobody)

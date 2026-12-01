@@ -1,0 +1,9 @@
+# ZClash's object type InputType, imported after Enums, makes Enums' enum
+# InputType ambiguous by name, and so its values: a bare DATETIME_LOCAL is
+# ambiguous, as with the imports the other way around
+# (import_dang_enum_value_behind_object).
+
+import Enums
+import ZClash
+
+let d = DATETIME_LOCAL

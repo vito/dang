@@ -1,0 +1,10 @@
+[1m[31mError:[0m Point has no static "orign"; did you mean "origin"?
+  [2m[34m--> errors/unknown_static_private_suggestion.dang:12:7[0m
+ [2m    |[0m
+ [2m 10 | }[0m
+ [2m 11 | [0m
+ [2m[34m[1m 12 | [0mprint(Point.orign.x)
+[2m             [31m^^^^^^^^^^^[0m
+ [2m 13 | [0m
+ [2m    |[0m
+

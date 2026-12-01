@@ -795,6 +795,26 @@
           }
         ]
       },
+      "b": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "block_arg",
+            "named": true
+          }
+        ]
+      },
+      "def": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "equal_token",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,

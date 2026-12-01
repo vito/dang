@@ -444,6 +444,19 @@ pub larger[k: Ordered](x: k!, y: k!): k! {
 	require.Contains(t, list.Type, "Ordered")
 }
 
+func TestMembersShowOptionalBlock(t *testing.T) {
+	ctx := context.Background()
+	scope := testScope(t, membersSource+`
+pub twice(n: Int!, &f(x: Int!): Int! = { x => x * 2 }): Int! { f(n) }
+`)
+
+	twice, err := analysis.Doc(ctx, scope, "twice")
+	require.NoError(t, err)
+	require.True(t, twice.Block.Optional)
+	require.Equal(t, "twice(n: Int!) { x: Int! => Int! } = …: Int!", twice.Signature())
+	require.Equal(t, "(n: Int!, &block: (x: Int!): Int! = …): Int!", twice.Detail())
+}
+
 func TestMembersShowInterfaceHeaderBounds(t *testing.T) {
 	ctx := context.Background()
 	scope := testScope(t, membersSource+`

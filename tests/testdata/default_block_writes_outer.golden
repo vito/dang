@@ -1,0 +1,11 @@
+[1m[31mError:[0m the default block of &next writes `n`, which is declared outside it; a default block can't write outer state
+  [2m[34m--> errors/default_block_writes_outer.dang:4:33[0m
+ [2m    |[0m
+ [2m  2 | # parameters: no block a caller passes could.[0m
+ [2m  3 | [0m
+ [2m[34m[1m  4 | [0mcount(n: Int = 0, &next: Int! = {
+[2m                                       [31m^[0m
+ [2m  5 |   n = null[0m
+ [2m  6 |   1[0m
+ [2m    |[0m
+

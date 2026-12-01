@@ -72,11 +72,12 @@ func autoCallFnType(t hm.Type) (hm.Type, bool, error) {
 		return Nullable(ret), true, nil
 	}
 	// Check if this is a zero-arity function and return its return type.
-	// A bare reference auto-calls, and a block parameter is required, so a
-	// bare reference to a block-taking function is the same error as calling
-	// it without a block. References without calling are spelled `&name`.
+	// A bare reference auto-calls, so a bare reference to a function
+	// requiring a block (one without a default block) is the same error as
+	// calling it without a block. References without calling are spelled
+	// `&name`.
 	if ft, ok := t.(*hm.FunctionType); ok {
-		if ft.Block() != nil {
+		if ft.RequiresBlock() {
 			return t, false, fmt.Errorf("function requires a block argument")
 		}
 		if _, ok := ft.Arg().(*RecordType); ok {
@@ -106,10 +107,10 @@ func requiredCallArgument(args *RecordType, field Keyed[*hm.Scheme]) bool {
 
 // canAutoCallFunctionType reports whether the signature accepts an empty call.
 // Nullable parameters without defaults are optional, just like defaulted ones;
-// a block parameter is always required. Function and constructor signatures
-// both encode defaults in their argument record.
+// a block parameter is required unless it has a default block. Function and
+// constructor signatures both encode defaults in their argument record.
 func canAutoCallFunctionType(ft *hm.FunctionType) bool {
-	if ft == nil || ft.Block() != nil {
+	if ft == nil || ft.RequiresBlock() {
 		return false
 	}
 	args, ok := ft.Arg().(*RecordType)

@@ -1,0 +1,13 @@
+# An interface whose block is optional lets its callers leave the block out,
+# so an implementation must have a default block too.
+
+interface Wraps {
+  wrap(&body: Int! = { 0 }): Int!
+}
+
+type Strict implements Wraps {
+  wrap(&body: Int!): Int! { body }
+}
+
+let w: Wraps! = Strict
+print(w.wrap)

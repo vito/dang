@@ -1,0 +1,10 @@
+[1m[31mError:[0m user() has no argument "idd"; did you mean "id"?
+  [2m[34m--> errors/unknown_argument_graphql.dang:6:24[0m
+ [2m    |[0m
+ [2m  4 | import Test[0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0mlet result = user(idd: "User:1").name
+[2m                              [31m^^^^^^^^[0m
+ [2m  7 | [0m
+ [2m    |[0m
+

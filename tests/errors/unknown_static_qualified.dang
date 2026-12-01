@@ -1,0 +1,7 @@
+# A misspelled static reached through a module's namespace suggests the
+# static it is spelled like.
+import Lib
+
+assert { Lib.LibPoint.origin.x == 0 }
+
+print(Lib.LibPoint.orgin)

@@ -1,0 +1,13 @@
+# A type whose constructor takes arguments, so its name is a function: its
+# statics are reached through the type name alone. `origin` is public,
+# `secret` private to this module — see errors/import_dang_private_static_*.
+
+type LibPoint {
+  x: Int!
+  y: Int!
+
+  self {
+    origin: LibPoint! { LibPoint(x: 0, y: 0) }
+    let secret: String! = "s3cret"
+  }
+}

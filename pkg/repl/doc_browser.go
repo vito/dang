@@ -120,6 +120,7 @@ func docItem(m analysis.Member) DocItem {
 			item.BlockArgs = append(item.BlockArgs, DocArg{Name: arg.Name, TypeStr: arg.Type, Doc: arg.Doc})
 		}
 		item.BlockRet = m.Block.Type
+		item.BlockOptional = m.Block.Optional
 	}
 	return item
 }

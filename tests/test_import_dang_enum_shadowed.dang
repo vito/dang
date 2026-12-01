@@ -1,0 +1,15 @@
+# A local type shadows the imported enum InputType, and so its values aren't
+# bound unqualified; but they still keep InputMode's same-named values from
+# being taken for theirs (see errors/import_dang_enum_value_shadowed_enum),
+# and still resolve where an InputType is expected.
+import Enums
+
+type InputType {
+  name: String! = "local"
+}
+
+assert { InputType.name == "local" }
+assert { input(type: EMAIL) == "EMAIL" }
+assert { input(type: DATETIME_LOCAL) == "DATETIME_LOCAL" }
+assert { mode(mode: EMAIL) == "EMAIL" }
+assert { NONE == InputMode.NONE }

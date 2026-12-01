@@ -110,6 +110,9 @@ type Block struct {
 	Args []Arg `json:"args,omitempty"`
 	// Type is what the block returns.
 	Type string `json:"type"`
+	// Optional reports whether callers may leave the block out: the
+	// function has a default block.
+	Optional bool `json:"optional,omitempty"`
 }
 
 // Qualified returns the member's name qualified by its receiver, e.g.
@@ -155,6 +158,9 @@ func (m Member) Signature() string {
 				sig.WriteString(" " + arg.Name + ": " + arg.Type)
 			}
 			sig.WriteString(" => " + m.Block.Type + " }")
+			if m.Block.Optional {
+				sig.WriteString(" = …")
+			}
 		}
 		if m.Type != "" {
 			sig.WriteString(": " + m.Type)
@@ -640,7 +646,7 @@ func bindingMember(scope dang.TypeScope, name string, scheme *hm.Scheme) (Member
 		m.Args = fnArgs(fn)
 		m.Type = typeString(fn.Ret(true))
 		if block := fn.Block(); block != nil {
-			m.Block = &Block{Args: fnArgs(block), Type: typeString(block.Ret(true))}
+			m.Block = &Block{Args: fnArgs(block), Type: typeString(block.Ret(true)), Optional: fn.BlockOptional()}
 		}
 		m.Scope = scopeOf(fn.Ret(true))
 	} else {

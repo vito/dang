@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"sync/atomic"
+
+	"github.com/vito/dang/v2/pkg/hm"
 )
 
 type ControlFrameKind int
@@ -70,6 +72,9 @@ func controlFrameMatches(target, frame *ControlFrame) bool {
 
 type InferControlTarget struct {
 	Kind ControlFrameKind
+	// Declared is a function's declared result type, which its returns'
+	// values are expected to have (see enum_context.go), or nil.
+	Declared hm.Type
 }
 
 const (

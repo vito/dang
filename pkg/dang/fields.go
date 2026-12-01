@@ -470,7 +470,11 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 
 	var inferredType hm.Type
 	if s.Value != nil {
-		inferredType, err = s.Value.Infer(ctx, env, fresh)
+		valueCtx := ctx
+		if definedType != nil {
+			valueCtx = withExpectedEnums(ctx, s.Value, definedType)
+		}
+		inferredType, err = s.Value.Infer(valueCtx, env, fresh)
 		if err != nil {
 			return nil, err
 		}
@@ -1401,6 +1405,7 @@ func (c *ObjectDecl) buildConstructorType(ctx context.Context, env hm.Env, param
 			return nil, fmt.Errorf("%s Constructor.Declare: block parameter must be a function type, got %T", objectType.Named, blockParamType)
 		}
 		constructorType.SetBlock(blockType)
+		constructorType.SetBlockOptional(blockParam.Value != nil)
 	}
 	ctor := c.ctorEffects(params, blockParam)
 	constructorType.SetEffect(ctor.fnEffects().latent)
@@ -1443,6 +1448,13 @@ func (c *ObjectDecl) inferNewConstructor(ctx context.Context, newDecl *NewConstr
 		}
 		newEnv.Add(arg.Name.Name, hm.NewScheme(nil, argType))
 	}
+
+	effCtx := constructorCtx
+	if c.ctorFn != nil {
+		// new() owns its receiver like a method does.
+		effCtx, _ = withEffFrame(effCtx, c.ctorFn.fnEffects().latent.reset(), newEnv, c.Inferred)
+	}
+
 	if newDecl.BlockParam != nil {
 		var blockType hm.Type
 		if c.ConstructorFnType != nil && c.ConstructorFnType.Block() != nil {
@@ -1454,17 +1466,25 @@ func (c *ObjectDecl) inferNewConstructor(ctx context.Context, newDecl *NewConstr
 				return fmt.Errorf("inferring new() block parameter %s: %w", newDecl.BlockParam.Name.Name, err)
 			}
 		}
+		// The default block runs with the parameter defaults, and is
+		// scoped like them.
+		if want, ok := blockType.(*hm.FunctionType); ok {
+			ctor := c.ctorFn
+			if ctor == nil {
+				ctor = &FunctionBase{BlockParam: newDecl.BlockParam, EffectName: c.Name.Name}
+			}
+			defCtx := withNewParams(effCtx, c.Inferred, unavailableInDefaults(c.bodyFormsWithoutNew(), true))
+			if err := ctor.inferBlockDefault(defCtx, newEnv, fresh, want); err != nil {
+				return err
+			}
+		}
 		newEnv.Add(newDecl.BlockParam.Name.Name, hm.NewScheme(nil, blockType))
 	}
 
 	// Infer the new() body with a constructor return target. Constructors are
 	// function boundaries for break/continue just like ordinary functions.
 	returnTarget := NewInferControlTarget(ReturnFrame)
-	bodyCtx := contextWithInferReturnTarget(constructorCtx, returnTarget)
-	if c.ctorFn != nil {
-		// new() owns its receiver like a method does.
-		bodyCtx, _ = withEffFrame(bodyCtx, c.ctorFn.fnEffects().latent.reset(), newEnv, c.Inferred)
-	}
+	bodyCtx := contextWithInferReturnTarget(effCtx, returnTarget)
 	bodyType, err := newDecl.BodyBlock.Infer(bodyCtx, newEnv, fresh)
 	if err != nil {
 		return fmt.Errorf("inferring new() body: %w", err)
@@ -1519,8 +1539,10 @@ func (c *ObjectDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 		}
 
 		var blockParamName string
+		var defaultBlock *BlockArg
 		if constructorBlockParam != nil {
 			blockParamName = constructorBlockParam.Name.Name
+			defaultBlock, _ = constructorBlockParam.Value.(*BlockArg)
 		}
 
 		// Create a constructor function that evaluates the object body when called
@@ -1529,6 +1551,7 @@ func (c *ObjectDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 			ObjectName:      c.Name.Name,
 			Parameters:      constructorParams,
 			BlockParamName:  blockParamName,
+			DefaultBlock:    defaultBlock,
 			ObjectType:      c.Inferred,
 			ObjectBodyForms: c.bodyFormsWithoutNew(),
 			FnType:          c.ConstructorFnType,
@@ -1663,7 +1686,9 @@ func (e *EnumDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 	// Create a module value for the enum
 	enumModule := NewObject(e.Inferred)
 
-	// Add each enum value to the module
+	// Add each enum value to the module. They are public, as the type
+	// declares them (see Hoist) and as a schema enum's are: an importer binds
+	// them unqualified from the enum's public bindings.
 	enumValues := make([]Value, len(e.Values))
 	for i, value := range e.Values {
 		enumVal := EnumValue{
@@ -1671,6 +1696,7 @@ func (e *EnumDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			EnumType: e.Inferred,
 		}
 		enumModule.Values[value.Name] = enumVal
+		enumModule.Visibilities[value.Name] = PublicVisibility
 		enumValues[i] = enumVal
 	}
 
@@ -1679,6 +1705,7 @@ func (e *EnumDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		Elements: enumValues,
 		ElemType: NonNull(e.Inferred),
 	}
+	enumModule.Visibilities["values"] = PublicVisibility
 
 	// Register the enum module in the environment
 	scope.Bind(e.Name.Name, enumModule, e.Visibility)

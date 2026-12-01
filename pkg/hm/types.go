@@ -375,10 +375,13 @@ type Effect interface {
 
 // FunctionType represents a function type
 type FunctionType struct {
-	arg    Type
-	ret    Type
-	block  *FunctionType // Optional block argument type (Ruby-style blocks)
-	effect Effect        // Optional latent effect; nil means "unknown to hm"
+	arg   Type
+	ret   Type
+	block *FunctionType // Optional block argument type (Ruby-style blocks)
+	// blockOptional reports whether callers may omit the block: the
+	// function has a default block of its own.
+	blockOptional bool
+	effect        Effect // Optional latent effect; nil means "unknown to hm"
 }
 
 func NewFnType(arg, ret Type) *FunctionType {
@@ -409,9 +412,10 @@ func (ft *FunctionType) Name() string {
 
 func (ft *FunctionType) Apply(subs Subs) Substitutable {
 	result := &FunctionType{
-		arg:    ft.arg.Apply(subs).(Type),
-		ret:    ft.ret.Apply(subs).(Type),
-		effect: ft.effect,
+		arg:           ft.arg.Apply(subs).(Type),
+		ret:           ft.ret.Apply(subs).(Type),
+		blockOptional: ft.blockOptional,
+		effect:        ft.effect,
 	}
 	if ft.block != nil {
 		result.block = ft.block.Apply(subs).(*FunctionType)
@@ -436,7 +440,7 @@ func (ft *FunctionType) Normalize(k, v TypeVarSet) (Type, error) {
 	if err != nil {
 		return nil, err
 	}
-	result := &FunctionType{arg: arg, ret: ret, effect: ft.effect}
+	result := &FunctionType{arg: arg, ret: ret, blockOptional: ft.blockOptional, effect: ft.effect}
 	if ft.block != nil {
 		block, err := ft.block.Normalize(k, v)
 		if err != nil {
@@ -460,7 +464,7 @@ func (ft *FunctionType) Eq(other Type) bool {
 		argsEq := ft.arg.Eq(ot.arg)
 		retsEq := ft.ret.Eq(ot.ret)
 		blocksEq := (ft.block == nil && ot.block == nil) ||
-			(ft.block != nil && ot.block != nil && ft.block.Eq(ot.block))
+			(ft.block != nil && ot.block != nil && ft.blockOptional == ot.blockOptional && ft.block.Eq(ot.block))
 		return argsEq && retsEq && blocksEq
 	}
 	return false
@@ -478,6 +482,9 @@ func (ft *FunctionType) String() string {
 			args += ", "
 		}
 		args += "&block: " + ft.block.String()
+		if ft.blockOptional {
+			args += " = …"
+		}
 	}
 	return fmt.Sprintf("(%s): %s", args, ft.ret.String())
 }
@@ -510,6 +517,24 @@ func (ft *FunctionType) Block() *FunctionType {
 // SetBlock sets the block argument type
 func (ft *FunctionType) SetBlock(block *FunctionType) {
 	ft.block = block
+}
+
+// BlockOptional reports whether callers may omit the block argument: the
+// function supplies a default block of its own. It is only meaningful when
+// Block is non-nil.
+func (ft *FunctionType) BlockOptional() bool {
+	return ft.block != nil && ft.blockOptional
+}
+
+// SetBlockOptional marks the block argument as optional in place. Only use
+// it on a function type you just built; types are otherwise shared.
+func (ft *FunctionType) SetBlockOptional(optional bool) {
+	ft.blockOptional = optional
+}
+
+// RequiresBlock reports whether every call must pass a block.
+func (ft *FunctionType) RequiresBlock() bool {
+	return ft.block != nil && !ft.blockOptional
 }
 
 // Types represents a slice of types

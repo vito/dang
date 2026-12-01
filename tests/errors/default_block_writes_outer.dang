@@ -1,0 +1,16 @@
+# A default block can't write outer state, not even the function's own
+# parameters: no block a caller passes could.
+
+count(n: Int = 0, &next: Int! = {
+  n = null
+  1
+}): Int! {
+  if (n != null) {
+    next
+    n + 1
+  } else {
+    0
+  }
+}
+
+print(count(1))

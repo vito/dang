@@ -204,7 +204,7 @@ type Lenient implements Formatter {
 Lenient.format("hi") + "|"
 ```
 
-- **block arguments** are arguments too: the implementation's block parameter must accept every block the interface's callers may pass, naming its parameters as the interface's does. An implementation may call its block with something more specific than the interface promises the block, not more general
+- **block arguments** are arguments too: the implementation's block parameter must accept every block the interface's callers may pass, naming its parameters as the interface's does. An implementation may call its block with something more specific than the interface promises the block, not more general. A block parameter with a default (see [#default-blocks]) satisfies a required one, not the reverse: an interface's default block lets its callers leave the block out, so the implementation needs a default too. As with argument defaults in an interface, the interface's default only marks the block optional: the implementation's is the one that runs
 - **list elements** are covariant in both nullability and type: `[String!]` satisfies `[String]`, and `[Dog!]` satisfies `[Animal!]`
 
 **Scalar fields** are invariant: an `ID!` field does not satisfy a

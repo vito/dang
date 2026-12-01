@@ -92,13 +92,23 @@ func unconstrainedVar(t hm.Type) (hm.Type, bool) {
 // Common type inference based on operator type
 func (b *BinaryOperator) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(b, func() (hm.Type, error) {
-		lt, err := b.Left.Infer(ctx, env, fresh)
-		if err != nil {
-			return nil, err
-		}
-		rt, err := b.Right.Infer(ctx, env, fresh)
-		if err != nil {
-			return nil, err
+		var lt, rt hm.Type
+		var err error
+		if b.OpType == ComparisonOp {
+			// Either side may be a bare value of the other's enum.
+			lt, rt, err = inferComparisonOperands(ctx, env, fresh, b.Left, b.Right)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			lt, err = b.Left.Infer(ctx, env, fresh)
+			if err != nil {
+				return nil, err
+			}
+			rt, err = b.Right.Infer(ctx, env, fresh)
+			if err != nil {
+				return nil, err
+			}
 		}
 
 		switch b.OpType {
@@ -879,7 +889,8 @@ func (d *Default) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 		if err != nil {
 			return nil, err
 		}
-		rt, err := d.Right.Infer(ctx, env, fresh)
+		// The fallback may be a bare value of the left side's enum.
+		rt, err := d.Right.Infer(withExpectedEnums(ctx, d.Right, lt), env, fresh)
 		if err != nil {
 			return nil, err
 		}
@@ -952,11 +963,8 @@ var _ Evaluator = (*Equality)(nil)
 
 func (e *Equality) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(e, func() (hm.Type, error) {
-		lt, err := e.Left.Infer(ctx, env, fresh)
-		if err != nil {
-			return nil, err
-		}
-		rt, err := e.Right.Infer(ctx, env, fresh)
+		// Either side may be a bare value of the other's enum.
+		lt, rt, err := inferComparisonOperands(ctx, env, fresh, e.Left, e.Right)
 		if err != nil {
 			return nil, err
 		}

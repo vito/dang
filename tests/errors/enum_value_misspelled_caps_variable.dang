@@ -1,0 +1,13 @@
+# A misspelled CAPS variable where an enum is expected is reported as a name
+# not found, suggesting the variable, not as a value the enum lacks.
+enum Color {
+  RED
+  GREEN
+  BLUE
+}
+
+paint(c: Color!): String! { toString(c) }
+
+let DEFAULT_COLOR = Color.RED
+
+paint(DEFALUT_COLOR)

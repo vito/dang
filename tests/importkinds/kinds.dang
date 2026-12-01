@@ -1,0 +1,10 @@
+# A native Dang module whose enum shares a value name (SHARED) with
+# importlevels' enum, for tests of imports in either order: see
+# errors/import_dang_enum_value_order_*.
+
+enum Kind {
+  SHARED
+  PRIVATE
+}
+
+kindName(k: Kind!): String! { toString(k) }

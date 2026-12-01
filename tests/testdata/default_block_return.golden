@@ -1,0 +1,11 @@
+[1m[31mError:[0m return outside of function
+  [2m[34m--> errors/default_block_return.dang:4:36[0m
+ [2m    |[0m
+ [2m  2 | # function to return from.[0m
+ [2m  3 | [0m
+ [2m[34m[1m  4 | [0mfirst(xs: [Int!]!, &pick: Int! = { return 0 }): Int! {
+[2m                                          [31m^^^^^^^^[0m
+ [2m  5 |   pick[0m
+ [2m  6 | }[0m
+ [2m    |[0m
+

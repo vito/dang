@@ -1,0 +1,11 @@
+[1m[31mError:[0m field "wrap": object requires a block argument (): Int! but the interface's block is optional; give it a default block
+  [2m[34m--> errors/interface_optional_block_required_impl.dang:8:24[0m
+ [2m    |[0m
+ [2m  6 | }[0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0mtype Strict implements Wraps {
+[2m                              [31m^^^^^[0m
+ [2m  9 |   wrap(&body: Int!): Int! { body }[0m
+ [2m 10 | }[0m
+ [2m    |[0m
+

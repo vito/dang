@@ -1,0 +1,9 @@
+# A misspelled name suggests the names in scope spelled like it.
+
+let html = "<p>hi</p>"
+
+render(body: String!): String! {
+  "<body>" + body + "</body>"
+}
+
+print(render(htlm))

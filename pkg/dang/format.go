@@ -1458,6 +1458,10 @@ func (f *Formatter) formatFieldDecl(s *FieldDecl) {
 						f.write(": ")
 						f.formatTypeNode(arg.Type_)
 					}
+					if arg.Value != nil {
+						f.write(" = ")
+						f.formatNode(arg.Value)
+					}
 					continue
 				}
 				f.write(f.ident(arg.Name.Name))

@@ -531,8 +531,14 @@ func isTruthiness(err error, node SourceLocatable) bool {
 // nameNotFoundError is the error for a name that is not in scope.
 type nameNotFoundError struct {
 	Name string
+	// Near are the names in scope spelled like Name, closest first.
+	Near []string
 }
 
 func (e *nameNotFoundError) Error() string {
-	return fmt.Sprintf("%q not found", e.Name)
+	msg := fmt.Sprintf("%q not found", e.Name)
+	if q := didYouMean(e.Near); q != "" {
+		return msg + "; " + q
+	}
+	return msg
 }

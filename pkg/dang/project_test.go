@@ -174,10 +174,10 @@ func TestProjectConfigImports(t *testing.T) {
 	configDir := filepath.Dir(configPath)
 	resolved, err := ResolveImportConfigs(ctx, config, configDir)
 	require.NoError(t, err)
-	require.Len(t, resolved, 5)
+	require.Len(t, resolved, 12)
 
 	// Verify we got schemas for both GraphQL imports, and a module dir for each
-	// native Dang import (Lib/Util/Calc), which carries no schema/client.
+	// native Dang import (Lib/Util/Calc/Enums), which carries no schema/client.
 	var testConfig, otherConfig, libConfig ImportConfig
 	for _, c := range resolved {
 		switch c.Name {
@@ -220,7 +220,7 @@ func TestLoadProjectConfig(t *testing.T) {
 	config, err := LoadProjectConfig("../../tests/dang.toml")
 	require.NoError(t, err)
 	require.NotNil(t, config)
-	require.Len(t, config.Imports, 5)
+	require.Len(t, config.Imports, 12)
 	require.NotNil(t, config.Imports["Test"])
 	require.Equal(t, "./gqlserver/schema.graphqls", config.Imports["Test"].Schema)
 	require.NotNil(t, config.Imports["Other"])
@@ -231,6 +231,18 @@ func TestLoadProjectConfig(t *testing.T) {
 	require.Equal(t, "./importutil", config.Imports["Util"].Path)
 	require.NotNil(t, config.Imports["Calc"])
 	require.Equal(t, "./importcalc", config.Imports["Calc"].Path)
+	// A native Dang module whose enums share value names.
+	require.NotNil(t, config.Imports["Enums"])
+	require.Equal(t, "./importenums", config.Imports["Enums"].Path)
+	require.NotNil(t, config.Imports["Clash"])
+	require.Equal(t, "./importclash", config.Imports["Clash"].Path)
+	require.NotNil(t, config.Imports["Konst"])
+	require.Equal(t, "./importkonst", config.Imports["Konst"].Path)
+	// Modules sharing enum value names, and aliases for either import order.
+	require.Equal(t, "./importkinds", config.Imports["Kinds"].Path)
+	require.Equal(t, "./importlevels", config.Imports["Levels"].Path)
+	require.Equal(t, "./importkinds", config.Imports["ZKinds"].Path)
+	require.Equal(t, "./importclash", config.Imports["ZClash"].Path)
 }
 
 func TestDaggerImportSource(t *testing.T) {

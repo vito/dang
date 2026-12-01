@@ -1,4 +1,4 @@
-[1m[31mError:[0m "nonexistent" not found
+[1m[31mError:[0m field "nonexistent" not found in Test.User
   [2m[34m--> errors/object_selection_invalid_field.dang:5:41[0m
  [2m    |[0m
  [2m  3 | import Test[0m

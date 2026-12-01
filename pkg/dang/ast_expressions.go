@@ -146,7 +146,7 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 				// names included, since calls may name arguments.
 				return nil, fmt.Errorf("cannot call a value that may be any of the functions %s: their signatures differ (parameter names count, since calls may name arguments)", fun)
 			}
-			return nil, fmt.Errorf("FunCall.Infer: expected function, got %s (%T)", fun, fun)
+			return nil, notCallableError(c.Fun, fun)
 		}
 	})
 }
@@ -171,6 +171,15 @@ func nullableCalleeError(callee Node, t hm.NullableFunctionType) error {
 		advice = fmt.Sprintf("check it for null first (`if (%s != null) { … }`), or assert it with ! (`%s!(…)`)", name, name)
 	}
 	return fmt.Errorf("cannot call %s: it may be null (%s); %s", name, t, advice)
+}
+
+// notCallableError reports a call of a value that is not a function.
+func notCallableError(callee Node, t hm.Type) error {
+	name := strings.TrimSpace(Format(callee))
+	if strings.Contains(name, "\n") || len(name) > 40 {
+		return fmt.Errorf("cannot call a value of type %s: it is not a function", t)
+	}
+	return fmt.Errorf("cannot call %s: it has type %s, which is not a function", name, t)
 }
 
 // inferFunctionType handles type inference for FunctionType calls
@@ -202,7 +211,7 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 	var argSubs hm.Subs
 	argRecord, ok := ft.Arg().(*RecordType)
 	if !ok {
-		return nil, fmt.Errorf("FunCall.Infer: expected record type for arguments, got %T", ft.Arg())
+		return nil, fmt.Errorf("internal error: expected a record type for the arguments of %s, got %T", calleeNameOf(c.Fun), ft.Arg())
 	}
 	for i, arg := range c.Args {
 		k := c.getArgumentKey(arg, argMapping, i)
@@ -291,8 +300,9 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 		return nil, err
 	}
 
-	// Check that a block arg is provided if the function requires one
-	if ft.Block() != nil && c.BlockArg == nil {
+	// Check that a block arg is provided if the function requires one (has
+	// no default block)
+	if ft.RequiresBlock() && c.BlockArg == nil {
 		return nil, NewInferError(fmt.Errorf("function requires a block argument"), c)
 	}
 
@@ -547,23 +557,32 @@ func (c *FunCall) getArgumentKey(arg Keyed[Node], argMapping map[int]string, ind
 func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fresh hm.Fresher, callee *hm.FunctionType, value Node, recordType *RecordType, key string) (Node, hm.Type, hm.Subs, error) {
 	scheme, has := recordType.SchemeOf(key)
 	if !has {
-		return value, nil, nil, fmt.Errorf("FunCall.Infer: %q not found in %s", key, recordType)
+		params := make([]string, len(recordType.Fields))
+		for i, f := range recordType.Fields {
+			params[i] = f.Key
+		}
+		return value, nil, nil, c.unknownArgInferError(&unknownArgError{
+			Callee:    calleeDisplayName(c.Fun),
+			Name:      key,
+			Params:    params,
+			BlockOnly: callee.Block() != nil,
+		}, value)
 	}
 
 	dt, isMono := scheme.Type()
 	if !isMono {
-		return value, nil, nil, fmt.Errorf("FunCall.Infer: %q is not monomorphic", key)
+		return value, nil, nil, fmt.Errorf("argument %q has a polymorphic type", key)
 	}
 
 	// Infer the argument type. A function value passed for a parameter that
 	// is checked (or never stored) is not escaping.
-	argCtx := ctx
+	argCtx := withExpectedEnums(ctx, value, dt)
 	if paramAcceptsFn(callee, dt) {
-		argCtx = withAllowedFn(ctx, unwrapGrouped(value))
+		argCtx = withAllowedFn(argCtx, unwrapGrouped(value))
 	}
 	it, err := value.Infer(argCtx, env, fresh)
 	if err != nil {
-		return value, nil, nil, fmt.Errorf("FunCall.Infer: %w", err)
+		return value, nil, nil, err
 	}
 
 	subs, err := assignableForValue(env, it, dt, value)
@@ -629,6 +648,12 @@ func (c *FunCall) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			}
 			// Store block in the frame for the callee (builtin or not) to access
 			frame.blockArg = blockVal
+			ctx = withFrame(ctx, frame)
+		} else if currentBlockArg(ctx) != nil {
+			// A block handed to whatever is running (a builtin calling a
+			// function argument, say) is not this call's.
+			frame := deriveFrame(ctx)
+			frame.blockArg = nil
 			ctx = withFrame(ctx, frame)
 		}
 
@@ -860,6 +885,10 @@ type Symbol struct {
 	// selectedThrough marks an auto-called symbol whose result is immediately
 	// selected from. See markSelectedThrough.
 	selectedThrough bool
+
+	// enumValue is the enum this bare name is a value of, resolved from the
+	// type expected of it (see enum_context.go), or nil for a binding.
+	enumValue *Type
 }
 
 var _ Node = (*Symbol)(nil)
@@ -867,10 +896,23 @@ var _ Evaluator = (*Symbol)(nil)
 
 func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(s, func() (hm.Type, error) {
-		// Check for import conflicts before resolving
-		if typeScope, ok := env.(TypeScope); ok {
+		// A value of the enum expected here, unless the name is bound.
+		var err error
+		s.enumValue, err = contextualEnum(ctx, env, s)
+		if err != nil {
+			return nil, err
+		}
+		if s.enumValue != nil {
+			t := hm.NonNull(s.enumValue)
+			s.SetInferredType(t)
+			return t, nil
+		}
+
+		// Check for import conflicts before resolving, unless a binding of
+		// the code's own (a field, a local) shadows the imports' names.
+		if typeScope, ok := env.(TypeScope); ok && !shadowsImports(env, s.Name) {
 			if conflicts := typeScope.CheckValueConflict(s.Name); len(conflicts) > 0 {
-				return nil, fmt.Errorf("ambiguous reference to %q: provided by imports %v", s.Name, conflicts)
+				return nil, ambiguousValueError(s.Name, conflicts)
 			}
 			if conflicts := typeScope.CheckTypeConflict(s.Name); len(conflicts) > 0 {
 				return nil, fmt.Errorf("ambiguous reference to %q: provided by imports %v", s.Name, conflicts)
@@ -879,7 +921,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 
 		scheme, found := env.SchemeOf(s.Name)
 		if !found {
-			return nil, &nameNotFoundError{Name: s.Name}
+			return nil, &nameNotFoundError{Name: s.Name, Near: similarNames(s.Name, namesInScope(ctx, env))}
 		}
 		if err := checkDefaultName(ctx, env, s.Name); err != nil {
 			return nil, err
@@ -933,10 +975,15 @@ func (s *Symbol) ReferencedSymbols() []string {
 
 func (s *Symbol) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 	return WithEvalErrorHandling(ctx, s, func() (Value, error) {
+		// A value of the enum inference resolved it to.
+		if s.enumValue != nil {
+			return EnumValue{Val: s.Name, EnumType: s.enumValue}, nil
+		}
+
 		// Check for import conflicts before resolving
 		if modVal, ok := scope.(*Object); ok {
 			if conflicts := modVal.Mod.CheckValueConflict(s.Name); len(conflicts) > 0 {
-				return nil, fmt.Errorf("ambiguous reference to %q: provided by imports %v", s.Name, conflicts)
+				return nil, ambiguousValueError(s.Name, conflicts)
 			}
 		}
 
@@ -1104,42 +1151,37 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		// static-first: only a *declared* static short-circuits here, so a bare
 		// type name whose field is not a static falls through unchanged — most
 		// importantly, `AllDefaults.field` still auto-constructs and reads an
-		// instance field, exactly as before this feature existed.
-		if sym, ok := d.Receiver.(*Symbol); ok {
-			if ts, ok := env.(TypeScope); ok {
-				if named, found := ts.NamedType(sym.Name); found {
-					// An enum's meta-type holds its values, which are read off
-					// the enum's namespace value like any field, not from
-					// statics.
-					if owner, ok := named.(*Type); ok && owner.Kind != EnumKind {
-						// A public static is reachable as `Type.member`
-						// anywhere; a private (let) static only from within its
-						// declaring module (module-level visibility, matching
-						// let instance members). Outside that, resolution falls
-						// through to normal receiver inference.
-						if scheme, isStatic := owner.StaticScheme(d.Field.Name); isStatic && staticMemberAccessible(ctx, owner, d.Field.Name) {
-							t, mono := scheme.Type()
-							if !mono {
-								return nil, fmt.Errorf("Select.Infer: static %q of %s is not monomorphic", d.Field.Name, owner.Named)
-							}
-							if _, failed := t.(poisonType); failed {
-								return nil, &poisonedError{Name: d.Field.Name}
-							}
-							if d.AutoCall {
-								var err error
-								var called bool
-								t, called, err = autoCallInstantiated(t)
-								d.keepCallable = !called
-								if err != nil {
-									return nil, err
-								}
-							}
-							d.staticOwner = owner
-							d.SetInferredType(t)
-							return t, nil
-						}
+		// instance field, exactly as before this feature existed. The type may
+		// be named through a namespace, as in `Lib.Point.origin`.
+		//
+		// An enum's meta-type holds its values, which are read off the enum's
+		// namespace value like any field, not from statics.
+		if owner, ok := receiverTypeName(env, d.Receiver); ok && owner.Kind != EnumKind {
+			// A public static is reachable as `Type.member` anywhere; a
+			// private (let) static only from within its declaring module
+			// (module-level visibility, matching let instance members).
+			// Outside that, resolution falls through to normal receiver
+			// inference.
+			if scheme, isStatic := owner.StaticScheme(d.Field.Name); isStatic && staticMemberAccessible(ctx, owner, d.Field.Name) {
+				t, mono := scheme.Type()
+				if !mono {
+					return nil, fmt.Errorf("Select.Infer: static %q of %s is not monomorphic", d.Field.Name, owner.Named)
+				}
+				if _, failed := t.(poisonType); failed {
+					return nil, &poisonedError{Name: d.Field.Name}
+				}
+				if d.AutoCall {
+					var err error
+					var called bool
+					t, called, err = autoCallInstantiated(t)
+					d.keepCallable = !called
+					if err != nil {
+						return nil, err
 					}
 				}
+				d.staticOwner = owner
+				d.SetInferredType(t)
+				return t, nil
 			}
 		}
 
@@ -1168,7 +1210,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			if !found {
 				tv := fresh.Fresh()
 				d.SetInferredType(tv)
-				return tv, fmt.Errorf("list does not have method %q", d.Field.Name)
+				return tv, withSuggestions(fmt.Sprintf("list does not have method %q", d.Field.Name), d.Field.Name, builtinMethodNames(ListTypeModule))
 			}
 
 			// Build method type with element type substituted for type
@@ -1221,7 +1263,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			if !found {
 				tv := fresh.Fresh()
 				d.SetInferredType(tv)
-				return tv, fmt.Errorf("map does not have method %q", d.Field.Name)
+				return tv, withSuggestions(fmt.Sprintf("map does not have method %q", d.Field.Name), d.Field.Name, builtinMethodNames(MapTypeModule))
 			}
 
 			// Build method type with the value type substituted for 'a'.
@@ -1278,7 +1320,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			// Non-null receiver
 			envType, ok := nn.Type.(TypeScope)
 			if !ok {
-				return nil, fmt.Errorf("Select.Infer: expected %T, got %T", envType, nn.Type)
+				return nil, cannotSelectError(ctx, env, d.Receiver, d.Field.Name, lt)
 			}
 			rec = envType
 			isNullable = false
@@ -1288,7 +1330,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			isNullable = true
 			d.NullableReceiver = true
 		} else {
-			return nil, fmt.Errorf("Select.Infer: expected NonNullType or TypeScope, got %T", lt)
+			return nil, cannotSelectError(ctx, env, d.Receiver, d.Field.Name, lt)
 		}
 
 		scheme, found := rec.SchemeOf(d.Field.Name)
@@ -1327,10 +1369,12 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 					return tv, fmt.Errorf("field %q not found in %s; %s", d.Field.Name, rec, hint)
 				}
 			}
-			if declared := importedModuleDeclarations(rec); declared != nil {
-				return tv, fmt.Errorf("field %q not found in %s", d.Field.Name, declared.importedAs)
+			if owner, ok := receiverTypeName(env, d.Receiver); ok {
+				if err := privateStaticError(ctx, owner, d.Field.Name); err != nil {
+					return tv, err
+				}
 			}
-			return tv, fmt.Errorf("field %q not found in %s", d.Field.Name, rec)
+			return tv, fieldNotFoundError(ctx, d.Field.Name, rec, receiverStaticNames(ctx, env, d.Receiver)...)
 		}
 		if err := checkMemberAccessible(ctx, rec, d.Field.Name); err != nil {
 			return nil, err
@@ -2270,6 +2314,11 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 		}
 		fieldType, err = symbol.Infer(outsideTypeBodies(ctx), rec, fresh)
 		if err != nil {
+			var notFound *nameNotFoundError
+			if errors.As(err, &notFound) && notFound.Name == field.Name {
+				// A field of the receiver, not a name in scope.
+				return nil, NewInferError(fieldNotFoundError(ctx, field.Name, rec), field)
+			}
 			return nil, err
 		}
 		field.keepCallable = symbol.keepCallable
@@ -4236,6 +4285,7 @@ func substituteTypeVar(t hm.Type, tv hm.TypeVariable, replacement hm.Type) hm.Ty
 		if typ.Block() != nil {
 			newBlockType := substituteTypeVar(typ.Block(), tv, replacement).(*hm.FunctionType)
 			newFnType.SetBlock(newBlockType)
+			newFnType.SetBlockOptional(typ.BlockOptional())
 		}
 		return newFnType
 	case *RecordType:

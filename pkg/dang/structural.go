@@ -168,6 +168,7 @@ func fieldFitsStructurally(want, have hm.Type, fits func(have, want hm.Type) (hm
 	wantBlock := wantFn.Block()
 	if haveFn.Block() != nil {
 		called.SetBlock(haveFn.Block())
+		called.SetBlockOptional(haveFn.BlockOptional())
 	} else {
 		// The method ignores any block the interface's callers pass.
 		wantBlock = nil
@@ -175,6 +176,7 @@ func fieldFitsStructurally(want, have hm.Type, fits func(have, want hm.Type) (hm
 	callers := hm.NewFnType(wantArgs, wantFn.Ret(false))
 	if wantBlock != nil {
 		callers.SetBlock(wantBlock)
+		callers.SetBlockOptional(wantFn.BlockOptional())
 	}
 	return fitsOwn(called, callers, own, fits)
 }

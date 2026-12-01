@@ -1,0 +1,10 @@
+[1m[31mError:[0m field "incremnet" not found in Counter; did you mean "increment"?
+  [2m[34m--> errors/unknown_method_suggestion.dang:14:7[0m
+ [2m    |[0m
+ [2m 12 | let counter = Counter[0m
+ [2m 13 | [0m
+ [2m[34m[1m 14 | [0mprint(counter.incremnet(by: 2).count)
+[2m             [31m^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 15 | [0m
+ [2m    |[0m
+

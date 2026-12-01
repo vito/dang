@@ -1,0 +1,6 @@
+# A misspelled name interpolated into a string suggests the name it is
+# spelled like, rather than escaping it as shell text.
+
+let name = "Alice"
+
+print("Hello, ${nmae}!")

@@ -140,6 +140,19 @@ func TestContextOfAnExistingMember(t *testing.T) {
 	require.Empty(t, c.Near)
 }
 
+func TestContextOfAnUnknownArgument(t *testing.T) {
+	// The error points at the argument's value, but is about the call: its
+	// context is the callee's signature, not the value's.
+	d := diagnose(t, "pub link(text: String!, href: String! = \"#\"): String! { text + href }\nlet url = \"/\"\npub x = link(text: \"home\", hreff: url)\n")
+	require.Equal(t, `link() has no argument "hreff"; did you mean "href"?`, d.Message)
+	require.Equal(t, 3, d.Range.Start.Line)
+	require.Equal(t, len(`pub x = link(text: "home", hreff: `)+1, d.Range.Start.Column)
+	c := d.Context
+	require.NotNil(t, c)
+	require.NotNil(t, c.Member)
+	require.Equal(t, "link", c.Member.Name)
+}
+
 func TestContextOfAUserType(t *testing.T) {
 	d := diagnose(t, `type Person {
   """

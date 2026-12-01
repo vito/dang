@@ -1,0 +1,10 @@
+[1m[31mError:[0m link() has no argument "hreff"; did you mean "href"?
+  [2m[34m--> errors/unknown_argument_suggestion.dang:8:33[0m
+ [2m    |[0m
+ [2m  6 | }[0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0mprint(link(text: "home", hreff: "/"))
+[2m                                       [31m^^^[0m
+ [2m  9 | [0m
+ [2m    |[0m
+

@@ -1,0 +1,10 @@
+# A misspelled field suggests the one it is spelled like.
+
+type Person {
+  firstName: String!
+  lastName: String!
+}
+
+let alice = Person(firstName: "Alice", lastName: "Liddell")
+
+print(alice.lastname)

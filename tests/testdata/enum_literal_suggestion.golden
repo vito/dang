@@ -1,0 +1,10 @@
+[1m[31mError:[0m "EMIAL" is not a value of InputType; did you mean "EMAIL"?
+  [2m[34m--> errors/enum_literal_suggestion.dang:14:36[0m
+ [2m    |[0m
+ [2m 12 | }[0m
+ [2m 13 | [0m
+ [2m[34m[1m 14 | [0mprint(field(name: "contact", type: "EMIAL"))
+[2m                                          [31m^^^^^^^[0m
+ [2m 15 | [0m
+ [2m    |[0m
+

@@ -1,0 +1,7 @@
+# `secret` is a private static of LibPoint, whose constructor takes
+# arguments: from another module it is private, not missing.
+import Lib
+
+assert { LibPoint.origin.x == 0 }
+
+print(LibPoint.secret)

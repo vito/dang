@@ -1,0 +1,36 @@
+# A native Dang module's enum values are bound unqualified, like a GraphQL
+# import's, unless two enums provide the name; then the expected type picks
+# (see errors/import_dang_enum_value_ambiguous for a bare one without).
+import Enums
+
+# A value only one enum has: bare, qualified, and through the enum.
+assert { DATETIME_LOCAL == InputType.DATETIME_LOCAL }
+assert { DATETIME_LOCAL == Enums.InputType.DATETIME_LOCAL }
+assert { input(type: DATETIME_LOCAL) == "DATETIME_LOCAL" }
+assert { NONE == InputMode.NONE }
+assert { mode(mode: NONE) == "NONE" }
+
+# A value both enums have is resolved by the type expected of it.
+assert { input(type: EMAIL) == "EMAIL" }
+assert { mode(mode: EMAIL) == "EMAIL" }
+assert { mode(TEXT) == "TEXT" }
+let t: InputType! = EMAIL
+assert { t == InputType.EMAIL }
+assert { t == EMAIL }
+let m: InputMode! = TEXT
+assert { m == Enums.InputMode.TEXT }
+
+# A binding of the name wins, even where the name is ambiguous outside.
+type Field {
+  TEXT: InputType! = InputType.DATETIME_LOCAL
+
+  typed: String! { input(TEXT) }
+}
+
+assert { Field.typed == "DATETIME_LOCAL" }
+
+# ...or qualified.
+assert { input(type: InputType.EMAIL) == "EMAIL" }
+assert { input(type: Enums.InputType.EMAIL) == "EMAIL" }
+assert { mode(mode: InputMode.EMAIL) == "EMAIL" }
+assert { mode(mode: Enums.InputMode.TEXT) == "TEXT" }

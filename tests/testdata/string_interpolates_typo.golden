@@ -1,0 +1,10 @@
+[1m[31mError:[0m "nmae" not found; did you mean "name"?
+  [2m[34m--> errors/string_interpolates_typo.dang:6:17[0m
+ [2m    |[0m
+ [2m  4 | let name = "Alice"[0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0mprint("Hello, ${nmae}!")
+[2m                       [31m^^^^[0m
+ [2m  7 | [0m
+ [2m    |[0m
+

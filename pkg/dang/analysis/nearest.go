@@ -4,6 +4,8 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+
+	"github.com/vito/dang/v2/pkg/dang"
 )
 
 // nearest ranks members by how close their names are to name, a name that
@@ -32,11 +34,11 @@ func nearest(name string, members []Member, limit int) []Member {
 			continue
 		}
 		cand := strings.ToLower(m.Name)
-		dist := levenshtein(lower, cand)
+		// Misspellings are judged as the type checker's "did you mean"
+		// judges them, so the two agree.
+		dist := dang.SpellingDistance(name, m.Name)
 		switch {
-		case cand == lower:
-			strong = append(strong, candidate{m, 0, dist})
-		case dist <= maxEdits(len(lower)):
+		case dist <= dang.MaxEdits(name):
 			strong = append(strong, candidate{m, dist, dist})
 		case isPrefixMatch(lower, cand):
 			strong = append(strong, candidate{m, 4, dist})
@@ -59,10 +61,7 @@ func nearest(name string, members []Member, limit int) []Member {
 		if a.score != b.score {
 			return a.score < b.score
 		}
-		if a.dist != b.dist {
-			return a.dist < b.dist
-		}
-		return a.member.Name < b.member.Name
+		return a.dist < b.dist
 	})
 	if len(found) > limit {
 		found = found[:limit]
@@ -75,21 +74,6 @@ func nearest(name string, members []Member, limit int) []Member {
 		near[i] = c.member
 	}
 	return near
-}
-
-// maxEdits is how many edits a name of length n may be from another and
-// still count as a misspelling of it.
-func maxEdits(n int) int {
-	switch {
-	case n <= 2:
-		return 0
-	case n <= 5:
-		return 1
-	case n <= 8:
-		return 2
-	default:
-		return 3
-	}
 }
 
 // isPrefixMatch reports whether one of two names is a prefix of the other,
@@ -161,38 +145,4 @@ func camelWords(name string) []string {
 	}
 	flush()
 	return words
-}
-
-// levenshtein is the edit distance between a and b, counting an adjacent
-// transposition as one edit (`lenght` is one edit from length).
-func levenshtein(a, b string) int {
-	ra, rb := []rune(a), []rune(b)
-	if len(ra) == 0 {
-		return len(rb)
-	}
-	if len(rb) == 0 {
-		return len(ra)
-	}
-	// Three rows: two back for transpositions.
-	prev2 := make([]int, len(rb)+1)
-	prev := make([]int, len(rb)+1)
-	cur := make([]int, len(rb)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(ra); i++ {
-		cur[0] = i
-		for j := 1; j <= len(rb); j++ {
-			cost := 1
-			if ra[i-1] == rb[j-1] {
-				cost = 0
-			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
-			if i > 1 && j > 1 && ra[i-1] == rb[j-2] && ra[i-2] == rb[j-1] {
-				cur[j] = min(cur[j], prev2[j-2]+1)
-			}
-		}
-		prev2, prev, cur = prev, cur, prev2
-	}
-	return prev[len(rb)]
 }

@@ -1,0 +1,10 @@
+[1m[31mError:[0m input() has no argument "colour"; none of its 11 arguments is close
+  [2m[34m--> errors/unknown_argument_wide.dang:20:36[0m
+ [2m    |[0m
+ [2m 18 | }[0m
+ [2m 19 | [0m
+ [2m[34m[1m 20 | [0mprint(input(name: "email", colour: "red"))
+[2m                                          [31m^^^^^[0m
+ [2m 21 | [0m
+ [2m    |[0m
+

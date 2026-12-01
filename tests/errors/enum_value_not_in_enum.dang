@@ -1,0 +1,10 @@
+# A bare name where an enum is expected must be one of its values.
+enum Color {
+  RED
+  GREEN
+  BLUE
+}
+
+paint(c: Color!): String! { toString(c) }
+
+paint(PURPLE)

@@ -1884,6 +1884,7 @@ type FunctionValue struct {
 	Defaults       map[string]Node // Map of argument name to default value expression
 	ArgDecls       []*FieldDecl    // Original argument declarations with directives
 	BlockParamName string          // Name of the block parameter, if any
+	DefaultBlock   *BlockArg       // The block parameter's default, run when the caller passes no block
 	Directives     []*DirectiveApplication
 	IsDynamic      bool // True if this function has access to dynamic scope
 
@@ -1987,6 +1988,7 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 	if err != nil {
 		return nil, err
 	}
+	block := takeBlockArg(&frame)
 
 	fnScope := f.Closure.Derive(false)
 
@@ -2017,11 +2019,12 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 		frame.typeArgs = f.callTypeArgs(ctx, args)
 		blockCtx := withFrame(ctx, frame)
 
-		if err := f.BindArgs(blockCtx, fnScope, args); err != nil {
+		bodyScope, err := f.BindArgs(blockCtx, fnScope, args, block)
+		if err != nil {
 			return nil, err
 		}
 
-		val, err := EvalNode(blockCtx, fnScope, f.Body)
+		val, err := EvalNode(blockCtx, bodyScope, f.Body)
 		if err != nil {
 			var continueEx *ContinueException
 			if errors.As(err, &continueEx) && controlFrameMatches(continueEx.Target, invocationFrame) {
@@ -2041,11 +2044,12 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 	frame.typeArgs = f.callTypeArgs(ctx, args)
 	fnCtx := withFrame(ctx, frame)
 
-	if err := f.BindArgs(fnCtx, fnScope, args); err != nil {
+	bodyScope, err := f.BindArgs(fnCtx, fnScope, args, block)
+	if err != nil {
 		return nil, err
 	}
 
-	val, err := EvalNode(fnCtx, fnScope, f.Body)
+	val, err := EvalNode(fnCtx, bodyScope, f.Body)
 	if err != nil {
 		if returnVal, ok := returnValueFromError(err, returnFrame); ok {
 			return returnVal, nil
@@ -2055,7 +2059,19 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 	return val, nil
 }
 
-func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args map[string]Value) error {
+// BindArgs binds args, and block (the block the caller passed, nil for none),
+// in fnScope, evaluating defaults for the ones left out. It returns the scope
+// to run the body in: fnScope, or a scope derived from it.
+func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args map[string]Value, block Value) (ValueScope, error) {
+	// The arguments as bound, which a default block sees (see below).
+	var bound []Keyed[Value]
+	bind := func(local string, val Value) {
+		fnScope.Bind(local, val, PrivateVisibility)
+		if f.DefaultBlock != nil {
+			bound = append(bound, Keyed[Value]{Key: local, Value: val})
+		}
+	}
+
 	// Bind arguments to the function environment
 	for i, argName := range f.Args {
 		local := argName
@@ -2069,42 +2085,66 @@ func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args ma
 					// Evaluate in fnScope so earlier args are visible to the default expression
 					defaultVal, err := EvalNode(ctx, fnScope, defaultExpr)
 					if err != nil {
-						return fmt.Errorf("evaluating default value for argument %q: %w", argName, err)
+						return nil, fmt.Errorf("evaluating default value for argument %q: %w", argName, err)
 					}
-					fnScope.Bind(local, defaultVal, PrivateVisibility)
+					bind(local, defaultVal)
 				} else {
-					fnScope.Bind(local, val, PrivateVisibility)
+					bind(local, val)
 				}
 			} else {
-				fnScope.Bind(local, val, PrivateVisibility)
+				bind(local, val)
 			}
 		} else if defaultExpr, hasDefault := f.Defaults[argName]; hasDefault {
 			// Use default value when argument not provided.
 			// Evaluate in fnScope so earlier args are visible to the default expression.
 			defaultVal, err := EvalNode(ctx, fnScope, defaultExpr)
 			if err != nil {
-				return fmt.Errorf("evaluating default value for argument %q: %w", argName, err)
+				return nil, fmt.Errorf("evaluating default value for argument %q: %w", argName, err)
 			}
-			fnScope.Bind(local, defaultVal, PrivateVisibility)
+			bind(local, defaultVal)
 		} else {
-			fnScope.Bind(local, NullValue{}, PrivateVisibility)
+			bind(local, NullValue{})
 		}
 	}
 
-	// Bind block parameter if the function has one
-	if f.FnType.Block() != nil {
-		// Get block parameter name from function type
-		// We need to store this when creating the FunctionValue
-		blockParamName := f.BlockParamName
-		if blockParamName != "" {
-			// Extract block arg from context
-			if blockVal := currentBlockArg(ctx); blockVal != nil {
-				fnScope.Bind(blockParamName, blockVal, PrivateVisibility)
+	// Bind the block parameter, if the function has one: the caller's block,
+	// or else the default block.
+	if f.BlockParamName != "" {
+		if block == nil && f.DefaultBlock != nil {
+			// Like an argument default, the default block is made at call
+			// entry and sees the arguments and `self` as they are now: it
+			// closes over a sealed fork of the call's scope holding its own
+			// copies of them and its own `self` cell, so the body's writes
+			// (to a parameter, or to `self`) don't reach it however late it
+			// runs. It doesn't see the block parameter either (an outer
+			// binding of its name is what it reads), so that is bound in a
+			// scope of the body's own.
+			defScope := forkTaskScope(fnScope)
+			for _, arg := range bound {
+				defScope.Bind(arg.Key, arg.Value, PrivateVisibility)
 			}
+			defaultBlock, err := EvalNode(ctx, defScope, f.DefaultBlock)
+			if err != nil {
+				return nil, fmt.Errorf("evaluating default block for %q: %w", f.BlockParamName, err)
+			}
+			block = defaultBlock
+			fnScope = fnScope.Derive(false)
+		}
+		if block != nil {
+			fnScope.Bind(f.BlockParamName, block, PrivateVisibility)
 		}
 	}
 
-	return nil
+	return fnScope, nil
+}
+
+// takeBlockArg takes the block argument out of frame, the frame of a call
+// about to run a Dang body: the call consumes it, and calls the body makes
+// without a block must not see it.
+func takeBlockArg(frame *evalFrame) Value {
+	block := frame.blockArg
+	frame.blockArg = nil
+	return block
 }
 
 func (f FunctionValue) ParameterNames() []string {
@@ -2112,7 +2152,7 @@ func (f FunctionValue) ParameterNames() []string {
 }
 
 func (f FunctionValue) IsAutoCallable() bool {
-	return f.BlockParamName == "" && canAutoCallFunctionType(f.FnType)
+	return (f.BlockParamName == "" || f.DefaultBlock != nil) && canAutoCallFunctionType(f.FnType)
 }
 
 // pendingInit is a deferred initializer registered via BindLazy. It runs at
@@ -3184,6 +3224,7 @@ func (b BoundMethod) Call(ctx context.Context, scope ValueScope, args map[string
 	if err != nil {
 		return nil, err
 	}
+	block := takeBlockArg(&frame)
 
 	// Create a composite environment that includes both the receiver and the method's closure
 	var fnScope OverlayValueScope
@@ -3203,11 +3244,12 @@ func (b BoundMethod) Call(ctx context.Context, scope ValueScope, args map[string
 	frame.typeArgs = b.Method.callTypeArgs(ctx, args)
 	methodCtx := withFrame(ctx, frame)
 
-	if err := b.Method.BindArgs(methodCtx, fnScope, args); err != nil {
+	bodyScope, err := b.Method.BindArgs(methodCtx, fnScope, args, block)
+	if err != nil {
 		return nil, err
 	}
 
-	val, err := EvalNode(methodCtx, fnScope, b.Method.Body)
+	val, err := EvalNode(methodCtx, bodyScope, b.Method.Body)
 	if err != nil {
 		if returnVal, ok := returnValueFromError(err, returnFrame); ok {
 			return returnVal, nil
@@ -3251,6 +3293,7 @@ func (b BoundScalarMethod) Call(ctx context.Context, scope ValueScope, args map[
 	if err != nil {
 		return nil, err
 	}
+	block := takeBlockArg(&frame)
 
 	// EnterSelf installs a fresh, unshared cell on the derived scope, so the
 	// (possibly process-shared) closure's own cell is never touched.
@@ -3262,11 +3305,12 @@ func (b BoundScalarMethod) Call(ctx context.Context, scope ValueScope, args map[
 	frame.typeArgs = b.Method.callTypeArgs(ctx, args)
 	methodCtx := withFrame(ctx, frame)
 
-	if err := b.Method.BindArgs(methodCtx, fnScope, args); err != nil {
+	bodyScope, err := b.Method.BindArgs(methodCtx, fnScope, args, block)
+	if err != nil {
 		return nil, err
 	}
 
-	val, err := EvalNode(methodCtx, fnScope, b.Method.Body)
+	val, err := EvalNode(methodCtx, bodyScope, b.Method.Body)
 	if err != nil {
 		if returnVal, ok := returnValueFromError(err, returnFrame); ok {
 			return returnVal, nil
@@ -3367,6 +3411,7 @@ type ConstructorFunction struct {
 	ObjectName      string
 	Parameters      []*FieldDecl
 	BlockParamName  string
+	DefaultBlock    *BlockArg // the block parameter's default block, if any
 	ObjectType      *Type
 	FnType          *hm.FunctionType
 	ObjectBodyForms []Node // Field declarations to evaluate (excluding NewConstructorDecl)
@@ -3386,6 +3431,7 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 	if err != nil {
 		return nil, err
 	}
+	block := takeBlockArg(&frame)
 	frame.enterFunctionControlBoundary()
 	ctx = withFrame(ctx, frame)
 
@@ -3455,11 +3501,17 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 			defaultScope = CreateOverlayValueScope(layer, defaultScope)
 		}
 		if c.BlockParamName != "" {
-			blockVal := currentBlockArg(ctx)
-			if blockVal == nil {
+			if block == nil && c.DefaultBlock != nil {
+				// Made like a parameter default, after the parameters.
+				block, err = EvalNode(ctx, defaultScope, c.DefaultBlock)
+				if err != nil {
+					return nil, fmt.Errorf("evaluating default block for constructor %s: %w", c.ObjectName, err)
+				}
+			}
+			if block == nil {
 				return nil, fmt.Errorf("missing block argument for constructor %s", c.ObjectName)
 			}
-			argScope.Bind(c.BlockParamName, blockVal, PrivateVisibility)
+			argScope.Bind(c.BlockParamName, block, PrivateVisibility)
 		}
 
 		// Execute the new() body with access to self and constructor args.
@@ -3555,7 +3607,7 @@ func (c *ConstructorFunction) ParameterNames() []string {
 }
 
 func (c *ConstructorFunction) IsAutoCallable() bool {
-	return c.BlockParamName == "" && canAutoCallFunctionType(c.FnType)
+	return (c.BlockParamName == "" || c.DefaultBlock != nil) && canAutoCallFunctionType(c.FnType)
 }
 
 func RunFile(ctx context.Context, filePath string, debug bool) error {

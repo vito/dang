@@ -183,7 +183,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			} else if !clause.IsElse {
 				// Value match clause
 				var valueType hm.Type
-				valueType, err = clause.Value.Infer(ctx, env, fresh)
+				valueType, err = clause.Value.Infer(withExpectedEnums(ctx, clause.Value, exprType), env, fresh)
 				if err != nil {
 					return nil, err
 				}
@@ -282,7 +282,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 // coversOperand reports whether the clauses match every possible value of
 // the operand, making an else clause unnecessary: type patterns covering a
 // union's members, value patterns naming every value of an enum (`Color.RED`,
-// an imported bare `RED`, or a literal `"RED"`), or `true` and `false` for a
+// a bare `RED`, or a literal `"RED"`), or `true` and `false` for a
 // Boolean. A nullable operand also needs a `null` pattern.
 func (c *Case) coversOperand(env hm.Env, exprType hm.Type, values []Node) bool {
 	inner, nullable := exprType, true
@@ -363,6 +363,10 @@ func enumPatternValue(env hm.Env, enum *Type, v Node) (string, bool) {
 			return n.Field.Name, enumHasValue(enum, n.Field.Name)
 		}
 	case *Symbol:
+		// A bare value resolved from the operand's enum.
+		if n.enumValue != nil {
+			return n.Name, n.enumValue == enum
+		}
 		// Only the enum's own binding, not a variable that happens to be
 		// named like a value: the scheme is shared with the enum's table.
 		own, ok := enum.LocalSchemeOf(n.Name)

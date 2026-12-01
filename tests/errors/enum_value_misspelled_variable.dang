@@ -1,0 +1,13 @@
+# A misspelled variable where an enum is expected is reported as a name not
+# found, not as a value the enum lacks.
+enum Color {
+  RED
+  GREEN
+  BLUE
+}
+
+paint(c: Color!): String! { toString(c) }
+
+let color = Color.RED
+
+paint(colr)

@@ -1,0 +1,6 @@
+# A misspelled name in a declaration's initializer doesn't suggest the
+# declaration itself, which can't read itself, but still suggests others.
+
+let toll = 2
+
+total: Int! = totl + 40

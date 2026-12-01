@@ -1,0 +1,20 @@
+# An argument spelled like none of a wide signature's says so briefly,
+# without listing them all.
+
+input(
+  name: String!,
+  type: String! = "text",
+  value: String = null,
+  placeholder: String = null,
+  required: Boolean! = false,
+  disabled: Boolean! = false,
+  readonly: Boolean! = false,
+  autofocus: Boolean! = false,
+  minlength: Int = null,
+  maxlength: Int = null,
+  pattern: String = null,
+): String! {
+  "<input name=\"" + name + "\" type=\"" + type + "\">"
+}
+
+print(input(name: "email", colour: "red"))

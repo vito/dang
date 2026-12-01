@@ -1671,8 +1671,14 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 	switch {
 	case objectBlock == nil:
 		// Any block the interface's callers pass is ignored.
+	case ifaceBlock == nil && objectFn.BlockOptional():
+		// The interface's callers never pass one: the default runs.
 	case ifaceBlock == nil:
 		return fmt.Errorf("field %q: object takes a block argument %s but interface does not",
+			fieldName, objectBlock)
+	case ifaceFn.BlockOptional() && !objectFn.BlockOptional():
+		// The interface's callers may leave the block out.
+		return fmt.Errorf("field %q: object requires a block argument %s but the interface's block is optional; give it a default block",
 			fieldName, objectBlock)
 	case !sameParamNames(ifaceBlock, objectBlock):
 		// Callers may name a block's arguments, so they must agree.

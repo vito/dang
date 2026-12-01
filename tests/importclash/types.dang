@@ -1,0 +1,7 @@
+# A native Dang module with an object type named like an enum of Enums
+# (importenums), imported first by an importer of both: see
+# errors/import_dang_enum_value_behind_object.
+
+type InputType {
+  name: String! = "object"
+}
