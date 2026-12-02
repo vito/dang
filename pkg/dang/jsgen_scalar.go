@@ -223,11 +223,13 @@ func (g *jsGen) emitStatics(d *jsDecl) string {
 	b.WriteString("}\n")
 	fmt.Fprintf(&b, "$meta(%s, %s, [%s], [%s]);\n", cls, jsQuote(d.name), strings.Join(fields, ", "), strings.Join(pub, ", "))
 
-	fn := g.newFn(nil, d.mod, false)
+	fn := g.newFn(c.outerFn, d.mod, false)
 	fn.class = c
-	boundary := &jsScope{vars: map[string]*jsVar{}, class: c}
+	boundary := &jsScope{parent: c.outerSc, vars: map[string]*jsVar{}, class: c}
 	sc := newJSScope(boundary)
-	fn.names["self"] = 1
+	if fn.names["self"] == 0 {
+		fn.names["self"] = 1
+	}
 	// The namespace is set before its fields are computed, so that they may
 	// reach it (Type.member) as they would in the interpreter; a failure
 	// leaves it unset.

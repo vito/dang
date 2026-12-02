@@ -154,6 +154,22 @@ function $localClass(C, base) {
   return C;
 }
 
+// $withLocal runs f with the factories of local types set on their base
+// classes, given as (base, factory) pairs: decoding into a local type builds
+// it through the factory of the evaluation the decoding code sees.
+function $withLocal(pairs, f) {
+  const saved = [];
+  for (let i = 0; i < pairs.length; i += 2) {
+    saved.push(pairs[i].$new);
+    pairs[i].$new = pairs[i + 1];
+  }
+  try {
+    return f();
+  } finally {
+    for (let i = 0; i < pairs.length; i += 2) pairs[i].$new = saved[i / 2];
+  }
+}
+
 // $fragment builds a class for the result of `... on T {{ fields }}`: an
 // instance of T (so type tests match) holding just the selected fields.
 function $fragment(C, keys, floats) {

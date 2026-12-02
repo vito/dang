@@ -137,6 +137,30 @@ type jsScope struct {
 	// self names the receiver at a method boundary: "self" unless a
 	// snapshot of it (a default block sees self as of the call's entry).
 	self string
+	// ctors are the factories of the local types declared here, which
+	// decoding into them uses, whatever names shadow theirs.
+	ctors []jsLocalCtor
+}
+
+type jsLocalCtor struct {
+	decl *jsDecl
+	js   string
+}
+
+// localCtors lists, as JS (base, factory) pairs, the factories of the local
+// types sc sees: those of its scope's evaluation.
+func (sc *jsScope) localCtors() []string {
+	seen := map[*jsDecl]bool{}
+	var pairs []string
+	for s := sc; s != nil; s = s.parent {
+		for i := len(s.ctors) - 1; i >= 0; i-- {
+			if c := s.ctors[i]; !seen[c.decl] {
+				seen[c.decl] = true
+				pairs = append(pairs, c.decl.js, c.js)
+			}
+		}
+	}
+	return pairs
 }
 
 // selfName is the JS name of `self` in sc.
@@ -307,6 +331,19 @@ func (g *jsGen) localClass(fn *jsFn, sc *jsScope, od *ObjectDecl, js string) str
 		fn.emit(line)
 	}
 	fn.emit("$localClass(" + js + ", " + d.js + ");")
+	if st := d.statics; st != nil {
+		// The statics too, computed now, as the interpreter computes
+		// them with the declaration.
+		stc := st.class
+		prevFn, prevSc := stc.outerFn, stc.outerSc
+		stc.outerFn, stc.outerSc = fn, outer
+		code := g.emitStatics(st)
+		stc.outerFn, stc.outerSc = prevFn, prevSc
+		for _, line := range strings.Split(strings.TrimSuffix(code, "\n"), "\n") {
+			fn.emit(line)
+		}
+		fn.emit(st.js + "();")
+	}
 	return js + "$new"
 }
 
@@ -367,6 +404,9 @@ func (g *jsGen) bindLocalType(fn *jsFn, sc *jsScope, od *ObjectDecl) string {
 	// Suffixed: a type's name may be a JS global's (Map, String).
 	js := fn.local(od.Name.Name + "$")
 	sc.bind(od.Name.Name, js+"$new")
+	if d := g.declOfType(od.Inferred); d != nil {
+		sc.ctors = append(sc.ctors, jsLocalCtor{d, js + "$new"})
+	}
 	return js
 }
 
@@ -592,7 +632,8 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 	params := ""
 	fn.names["self"]++
 	paramLines := fn.capture(func() {
-		params = g.params(fn, paramScope, fb, true)
+		// As a function's: an explicit null takes the default too.
+		params = g.params(fn, paramScope, fb, false)
 	})
 	g.nestedTypes(fn, fieldScope, c, fieldNodes(c.stored)...)
 	for _, f := range g.defaultOrder(c.stored) {

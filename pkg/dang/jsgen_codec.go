@@ -21,7 +21,13 @@ func (g *jsGen) coerce(fn *jsFn, sc *jsScope, c *Coerce, auto bool) string {
 		// Anything else is a String becoming a custom scalar, if anything.
 		return g.materializeAt(fn, v, staticType(c.Expr), c.Target, c.Path)
 	}
-	return fmt.Sprintf("$mat(%s, %d, %s)", v, g.typeDesc(c.Target), jsQuote(c.Path))
+	mat := fmt.Sprintf("$mat(%s, %d, %s)", v, g.typeDesc(c.Target), jsQuote(c.Path))
+	if ctors := sc.localCtors(); len(ctors) > 0 {
+		// Local types decode through the factories of the evaluation
+		// this code sees (see objectDesc).
+		mat = fmt.Sprintf("$withLocal([%s], () => %s)", strings.Join(ctors, ", "), mat)
+	}
+	return mat
 }
 
 // coerceAtRuntime reports whether a Coerce converts at runtime here: when
@@ -347,8 +353,14 @@ func (g *jsGen) objectDesc(t *Type, none string) string {
 		}
 		known = append(known, n.name+": ["+strings.Join(keys, ", ")+"]")
 	}
-	return fmt.Sprintf(`{k: "obj", nm: %s, mk: %s$new, p: [%s], kn: {%s}}`,
-		jsQuote(t.Name()), d.js, strings.Join(ps, ", "), strings.Join(known, ", "))
+	mk := d.js + "$new"
+	if d.local {
+		// The factory of the evaluation the decoding code sees, which
+		// $withLocal sets on the base class.
+		mk = "(...a) => " + d.js + ".$new(...a)"
+	}
+	return fmt.Sprintf(`{k: "obj", nm: %s, mk: %s, p: [%s], kn: {%s}}`,
+		jsQuote(t.Name()), mk, strings.Join(ps, ", "), strings.Join(known, ", "))
 }
 
 // descTable is the program's $D table: each entry built on first use, after
@@ -397,7 +409,11 @@ func (g *jsGen) codecMeta(c *jsClass) string {
 	if len(formats) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%s.$codec = {%s};\n", c.decl.js, strings.Join(formats, ", "))
+	name := c.decl.js
+	if c.js != "" {
+		name = c.js
+	}
+	return fmt.Sprintf("%s.$codec = {%s};\n", name, strings.Join(formats, ", "))
 }
 
 // blockImport binds a native module imported inside a block, for the rest of

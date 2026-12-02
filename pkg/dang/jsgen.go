@@ -235,7 +235,13 @@ func (g *jsGen) addLocalTypes(m *jsModule, f *FileBlock) {
 		js := fmt.Sprintf("%s%s$L%d", m.prefix, od.Name.Name, len(g.bases))
 		g.bases = append(g.bases, fmt.Sprintf("class %s {}\n", js))
 		// Emitted where it's declared, not as a top-level declaration.
-		g.types[od.Inferred] = &jsDecl{mod: m, name: od.Name.Name, node: od, kind: jsDeclClass, js: js, emitted: true, local: true}
+		d := &jsDecl{mod: m, name: od.Name.Name, node: od, kind: jsDeclClass, js: js, emitted: true, local: true}
+		g.types[od.Inferred] = d
+		g.addStatics(d, od.Inferred, od.Value)
+		if d.statics != nil {
+			// Emitted with the class, per evaluation.
+			d.statics.emitted = true
+		}
 		return true
 	})
 }
