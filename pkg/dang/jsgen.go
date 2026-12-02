@@ -411,7 +411,12 @@ func (g *jsGen) emitDecl(d *jsDecl) string {
 		f := d.node.(*FieldDecl)
 		fn := g.newFn(nil, d.mod, false)
 		v := g.expr(fn, newJSScope(nil), f.Value)
-		return fmt.Sprintf("const %s = %s;\n", d.js, v)
+		decl := "const"
+		if d.mod.script {
+			// A script's statements may reassign it.
+			decl = "let"
+		}
+		return fmt.Sprintf("%s %s = %s;\n", decl, d.js, v)
 	case jsDeclLazy:
 		f := d.node.(*FieldDecl)
 		fn := g.newFn(nil, d.mod, false)

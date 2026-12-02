@@ -70,7 +70,7 @@ function $isError(x) {
 }
 
 function $nn(x) {
-  if (x == null) $runtimeError("unexpected null (asserted non-null with !)");
+  if (x == null) $runtimeError("non-null assertion failed: value is null");
   return x;
 }
 
@@ -138,6 +138,8 @@ function $set(o, k, v) {
   c[k] = v;
   return c;
 }
+
+function $call0(f) { return f == null ? null : f(); }
 
 function $bind(o, k) { return (...a) => o[k](...a); }
 function $bindBuiltin(f, r) { return (...a) => f(r, ...a); }
@@ -302,6 +304,14 @@ function $mget(m, k) {
 }
 
 function $cat(a, b) { return a.concat(b); }
+
+// $sel applies a {{ }} selection: to each element of a list, nothing to
+// null.
+function $sel(v, f) {
+  if (v == null) return null;
+  if (Array.isArray(v)) return v.map((x) => $sel(x, f));
+  return f(v);
+}
 
 // ---- strings ----
 // Dang strings count Unicode code points (Go runes); JS strings are UTF-16,

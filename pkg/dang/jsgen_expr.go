@@ -105,7 +105,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *Null:
 		return "null"
 	case *SelfKeyword:
-		return "self"
+		return sc.selfName()
 	case *Template:
 		return g.template(fn, sc, n)
 	case *List:
@@ -217,7 +217,11 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *FunDecl:
 		return g.closure(fn, sc, &n.FunctionBase, "")
 	case *ObjectSelection:
-		return g.failAt(n, "multi-field selection {{ }} on values is not supported yet")
+		if len(n.InlineFragments) > 0 {
+			return g.failAt(n, "inline fragments (... on T) on values are not supported yet")
+		}
+		recv := g.expr(fn, sc, n.Receiver)
+		return g.selection(fn, sc, n, recv, n.Receiver.GetInferredType(), n.Fields)
 	}
 	return g.failAt(n, "unsupported node %T", n)
 }
@@ -454,6 +458,7 @@ type jsRef struct {
 	decl   *jsDecl
 	ns     *jsModule
 	def    *BuiltinDef
+	self   string
 }
 
 func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
@@ -462,11 +467,13 @@ func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
 			return jsRef{kind: refLocal, v: v}
 		}
 		if s.class != nil {
-			if s.class.isStored(name) {
-				return jsRef{kind: refMember, class: s.class, member: name}
-			}
-			if _, ok := s.class.methods[name]; ok {
-				return jsRef{kind: refMember, class: s.class, member: name}
+			_, isMethod := s.class.methods[name]
+			if s.class.isStored(name) || isMethod {
+				self := s.self
+				if self == "" {
+					self = "self"
+				}
+				return jsRef{kind: refMember, class: s.class, member: name, self: self}
 			}
 		}
 	}
@@ -504,11 +511,16 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 	switch ref.kind {
 	case refLocal:
 		if called {
+			if !isNonNull(s.GetInferredType()) {
+				// A possibly-null function reads as its possibly-null
+				// result.
+				return "$call0(" + ref.v.js + ")"
+			}
 			return ref.v.js + "()"
 		}
 		return ref.v.js
 	case refMember:
-		return g.member(fn, "self", ref.class, ref.member, called)
+		return g.member(fn, ref.self, ref.class, ref.member, called)
 	case refTop:
 		return g.topRef(fn, s, ref.decl, called)
 	case refBuiltin:
@@ -641,7 +653,7 @@ func (g *jsGen) nullSafe(fn *jsFn, recv string, nullable bool, f func(string) st
 }
 
 // objectMember reads a member of an object, by its receiver's static type.
-func (g *jsGen) objectMember(fn *jsFn, n Node, recv string, recvType hm.Type, name string, called bool) string {
+func (g *jsGen) objectMember(fn *jsFn, n SourceLocatable, recv string, recvType hm.Type, name string, called bool) string {
 	tt := namedType(recvType)
 	if tt != nil {
 		if c := g.classOfType(tt); c != nil {
@@ -745,14 +757,10 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 		case refMember:
 			m := ref.class.methods[ref.member]
 			if isGetterFn(m) {
-				return "self" + jsMember(ref.member)
-			}
-			if ref.class.isStored(ref.member) {
-				args := g.callArgs(fn, sc, c, paramNames(ft))
-				return "self" + jsMember(ref.member) + "(" + args + ")"
+				return ref.self + jsMember(ref.member)
 			}
 			args := g.callArgs(fn, sc, c, paramNames(ft))
-			return "self" + jsMember(ref.member) + "(" + args + ")"
+			return g.wrapBreak(fn, ref.self+jsMember(ref.member)+"("+args+")")
 		case refTop:
 			d := ref.decl
 			g.use(d)
@@ -985,9 +993,16 @@ func (g *jsGen) blockArg(fn *jsFn, sc *jsScope, b *BlockArg) string {
 	bfn.breakID = g.fnID
 	bsc := newJSScope(sc)
 	var params []string
+	names := make([]string, 0, len(b.Args))
 	for _, a := range b.Args {
-		js := bfn.local(a.Name.Name)
-		v := bsc.bind(a.Name.Name, js)
+		names = append(names, a.Name.Name)
+	}
+	if b.ImplicitUnderscore && len(names) == 0 {
+		names = []string{"_"}
+	}
+	for _, name := range names {
+		js := bfn.local(name)
+		v := bsc.bind(name, js)
 		v.ref = true
 		params = append(params, js)
 	}
@@ -1165,16 +1180,39 @@ func (g *jsGen) typeTest(n SourceLocatable, subject string, t hm.Type) string {
 	case hm.NonNullType:
 		// Every test below already fails for null.
 		return g.typeTest(n, subject, tt.Type)
-	case ListType, GraphQLListType:
+	case ListType:
+		// Values don't record element types: a list matches when its
+		// elements do (so an empty list matches the first list arm).
+		el := g.elemTest(n, tt.Type)
+		if el == "true" {
+			return "Array.isArray(" + subject + ")"
+		}
+		return "(Array.isArray(" + subject + ") && " + subject + ".every(($e) => " + el + "))"
+	case GraphQLListType:
 		return "Array.isArray(" + subject + ")"
+	case hm.TypeVariable:
+		return "true"
 	case MapType:
-		return "(" + subject + " instanceof Map)"
+		el := g.elemTest(n, tt.Type)
+		if el == "true" {
+			return "(" + subject + " instanceof Map)"
+		}
+		return "(" + subject + " instanceof Map && [..." + subject + ".values()].every(($e) => " + el + "))"
 	case *RecordType:
 		return "$isRecord(" + subject + ")"
 	case *Type:
 		return g.namedTypeTest(n, subject, tt)
 	}
 	return g.failAt(n, "unsupported type pattern %s", t)
+}
+
+// elemTest tests "$e", an element of a list or map, against t.
+func (g *jsGen) elemTest(n SourceLocatable, t hm.Type) string {
+	el := g.typeTest(n, "$e", t)
+	if el == "true" || isNonNull(t) {
+		return el
+	}
+	return "($e == null || " + el + ")"
 }
 
 func (g *jsGen) namedTypeTest(n SourceLocatable, subject string, tt *Type) string {
@@ -1355,6 +1393,63 @@ func (g *jsGen) continueExpr(fn *jsFn, sc *jsScope, val Node, has bool) string {
 	return "null"
 }
 
+// --- selections ---
+
+// selection compiles `recv.{{a, b: c, d.{{e}}}}` on a value: a record of the
+// selected members, mapped over lists, null for null.
+func (g *jsGen) selection(fn *jsFn, sc *jsScope, n SourceLocatable, recv string, recvType hm.Type, fields []*FieldSelection) string {
+	elem := recvType
+	for {
+		if lt, ok := baseType(elem).(ListType); ok {
+			elem = lt.Type
+			continue
+		}
+		break
+	}
+	x := fn.local("$x")
+	var parts []string
+	for _, f := range fields {
+		var memberType hm.Type
+		if ts, ok := baseType(elem).(TypeScope); ok {
+			if scheme, found := ts.SchemeOf(f.Name); found {
+				memberType, _ = scheme.Type()
+			}
+		}
+		var v string
+		lines := fn.capture(func() {
+			ft := jsFnType(memberType)
+			if def, ok := g.builtinMethod(elem, f.Name); ok {
+				v = g.builtinCall(fn, sc, def, builtinHelper(def), x, &FunCall{Args: f.Args}, nil)
+				memberType = def.ReturnType
+				ft = nil
+			}
+			switch {
+			case v != "":
+			case len(f.Args) > 0:
+				args := g.callArgs(fn, sc, &FunCall{Args: f.Args}, paramNames(ft))
+				v = x + jsMember(f.Name) + "(" + args + ")"
+			default:
+				v = g.objectMember(fn, n, x, elem, f.Name, true)
+			}
+			if ft != nil {
+				memberType = ft.Ret(false)
+			}
+			if f.Selection != nil {
+				v = g.selection(fn, sc, n, v, memberType, f.Selection.Fields)
+			}
+		})
+		if len(lines) > 0 {
+			return g.failAt(n, "selection arguments that need statements are not supported yet")
+		}
+		key := f.Name
+		if f.Alias != "" {
+			key = f.Alias
+		}
+		parts = append(parts, jsPropName(key)+": "+v)
+	}
+	return "$sel(" + recv + ", (" + x + ") => ({" + strings.Join(parts, ", ") + "}))"
+}
+
 // --- records ---
 
 func (g *jsGen) record(fn *jsFn, sc *jsScope, o *ObjectLiteral) string {
@@ -1507,10 +1602,14 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 
 	// Walk the path down to its root.
 	var path []string
+	// asserted are the links written through with `!`, counted from the
+	// end of the path: they raise when null, once the value is computed.
+	asserted := map[int]bool{}
 	node := Node(r.Target)
 	for {
 		node = unwrapGrouped(node)
 		if nn, ok := node.(*NonNullAssert); ok {
+			asserted[len(path)] = true
 			node = nn.Expr
 			continue
 		}
@@ -1535,12 +1634,17 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 			path = append([]string{root.Name}, path...)
 			rootRead, rootWrite = "self", "self"
 		case refTop:
+			// Only top-level statements write top-level bindings.
 			d := ref.decl
 			g.use(d)
-			if d.kind != jsDeclLazy {
+			switch d.kind {
+			case jsDeclConst:
+				rootRead, rootWrite = d.js, d.js
+			case jsDeclLazy:
+				rootRead, rootWrite = d.js+"()", d.js+"$v"
+			default:
 				return g.failAt(r, "cannot assign %s", root.Name)
 			}
-			rootRead, rootWrite = d.js+"()", d.js+"$v"
 		default:
 			return g.failAt(r, "cannot assign %s", root.Name)
 		}
@@ -1555,6 +1659,11 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 	reads := []string{rootRead}
 	for i := 0; i < len(path)-1; i++ {
 		reads = append(reads, reads[i]+jsMember(path[i]))
+	}
+	for i := range reads {
+		if asserted[len(path)-i] {
+			reads[i] = "$nn(" + reads[i] + ")"
+		}
 	}
 	leafRead := reads[len(path)-1] + jsMember(path[len(path)-1])
 	expr := combine(leafRead)

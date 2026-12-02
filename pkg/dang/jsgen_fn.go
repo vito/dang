@@ -134,6 +134,22 @@ type jsScope struct {
 	parent *jsScope
 	vars   map[string]*jsVar
 	class  *jsClass
+	// self names the receiver at a method boundary: "self" unless a
+	// snapshot of it (a default block sees self as of the call's entry).
+	self string
+}
+
+// selfName is the JS name of `self` in sc.
+func (sc *jsScope) selfName() string {
+	for s := sc; s != nil; s = s.parent {
+		if s.class != nil {
+			if s.self != "" {
+				return s.self
+			}
+			return "self"
+		}
+	}
+	return "self"
 }
 
 type jsVar struct {
@@ -402,6 +418,7 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope) string {
 	boundary := &jsScope{vars: map[string]*jsVar{}, class: c}
 	paramScope := newJSScope(boundary)
 	params := ""
+	fn.names["self"]++
 	paramLines := fn.capture(func() {
 		params = g.params(fn, paramScope, fb, true)
 	})
@@ -416,7 +433,6 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope) string {
 	for i, f := range c.stored {
 		args[i] = values[f.Name.Name]
 	}
-	fn.names["self"]++
 	fn.class = c
 	fn.emit(fmt.Sprintf("let self = new %s(%s);", d.js, strings.Join(args, ", ")))
 	fn.emitLines(paramLines, 0)
@@ -447,20 +463,26 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase, ctor bool) strin
 	if ctor {
 		missing = "=== undefined"
 	}
+	// A default sees the parameters before its own, not its own or later
+	// ones: those names still refer outward.
+	dsc := newJSScope(sc.parent)
 	for _, a := range fb.Args {
 		if a.Value == nil {
+			dsc.vars[a.Name.Name] = sc.vars[a.Name.Name]
 			continue
 		}
 		if !ctor && isNullLiteral(a.Value) {
 			// A null default is what a missing argument reads as anyway:
 			// undefined is null to every null check the compiler emits.
+			dsc.vars[a.Name.Name] = sc.vars[a.Name.Name]
 			continue
 		}
 		js := sc.vars[a.Name.Name].js
 		var v string
 		lines := fn.capture(func() {
-			v = g.expr(fn, sc, a.Value)
+			v = g.expr(fn, dsc, a.Value)
 		})
+		dsc.vars[a.Name.Name] = sc.vars[a.Name.Name]
 		if len(lines) == 0 {
 			fn.emit(fmt.Sprintf("if (%s %s) %s = %s;", js, missing, js, v))
 			continue
@@ -471,16 +493,46 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase, ctor bool) strin
 		fn.emit("}")
 	}
 	if fb.BlockParam != nil && fb.BlockParam.Value != nil {
+		// The default block is made at call entry: it sees the parameters
+		// as passed, not the body's later writes to them.
+		bsc := newJSScope(dsc)
+		var snaps []string
+		if c := classBoundary(dsc); c != nil && fn.names["self"] > 0 {
+			// self as of the call's entry too.
+			snap := fn.local("self")
+			snaps = append(snaps, "const "+snap+" = self;")
+			bsc = &jsScope{parent: dsc, vars: map[string]*jsVar{}, class: c, self: snap}
+		}
+		for _, ref := range fb.BlockParam.Value.ReferencedSymbols() {
+			if v, ok := dsc.vars[ref]; ok {
+				if _, done := bsc.vars[ref]; !done {
+					snap := fn.local(ref)
+					snaps = append(snaps, "const "+snap+" = "+v.js+";")
+					bsc.vars[ref] = &jsVar{js: snap, ref: v.ref}
+				}
+			}
+		}
 		js := sc.vars[fb.BlockParam.Name.Name].js
 		lines := fn.capture(func() {
-			v := g.expr(fn, sc, fb.BlockParam.Value)
+			v := g.expr(fn, bsc, fb.BlockParam.Value)
 			fn.emit(js + " = " + v + ";")
 		})
+		lines = append(snaps, lines...)
 		fn.emit(fmt.Sprintf("if (%s == null) {", js))
 		fn.emitLines(lines, 1)
 		fn.emit("}")
 	}
 	return strings.Join(names, ", ")
+}
+
+// classBoundary returns the class whose members sc sees, if any.
+func classBoundary(sc *jsScope) *jsClass {
+	for s := sc; s != nil; s = s.parent {
+		if s.class != nil {
+			return s.class
+		}
+	}
+	return nil
 }
 
 // functionBody emits a function's body, returning its value.
