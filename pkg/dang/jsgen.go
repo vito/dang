@@ -140,6 +140,7 @@ type jsDecl struct {
 type jsGen struct {
 	opts    JSOptions
 	modules []*jsModule
+	prelude *jsModule
 	byDang  map[*dangModule]*jsModule
 	types   map[*Type]*jsDecl
 	// assigned are the member names any assignment in the program writes:
@@ -316,6 +317,9 @@ func isJSConstant(n Node) bool {
 // program compiles the main module (and what it imports).
 func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	main := g.addModule("main", blocks, script)
+	// The Dang-source prelude (Path, URL, ...) is a module every other one
+	// sees; like an import, it contributes what is used.
+	g.prelude = g.addModule("prelude", []*FileBlock{PreludeFile()}, false)
 	g.collectAssignments()
 
 	// Everything the main module declares is reachable (it's the API the
@@ -504,6 +508,11 @@ func (g *jsGen) lookupTop(m *jsModule, name string) (*jsDecl, *jsModule, bool) {
 			continue
 		}
 		if d, ok := sub.decls[name]; ok && isPublicDecl(d) {
+			return d, nil, true
+		}
+	}
+	if g.prelude != nil {
+		if d, ok := g.prelude.decls[name]; ok && isPublicDecl(d) {
 			return d, nil, true
 		}
 	}

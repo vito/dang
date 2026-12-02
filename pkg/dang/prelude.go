@@ -31,6 +31,9 @@ var (
 	// preludeConstructors are the constructors of the prelude's types, bound
 	// into every fresh value scope alongside preludeBindings.
 	preludeConstructors map[*Type]Callable
+	// preludeFile holds the prelude's inferred forms, which the JS backend
+	// compiles like an imported module.
+	preludeFile *FileBlock
 )
 
 // PreludeModule returns the module holding the Dang-source prelude's
@@ -159,5 +162,13 @@ func loadPrelude() {
 
 		preludeModule = mod
 		preludeChain = chain
+		preludeFile = fileBlock
 	})
+}
+
+// PreludeFile returns the Dang-source prelude's inferred forms. Read-only,
+// like PreludeModule.
+func PreludeFile() *FileBlock {
+	loadPrelude()
+	return preludeFile
 }
