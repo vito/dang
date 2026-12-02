@@ -1,5 +1,7 @@
 package hm
 
+import "fmt"
+
 // IsSubtypeOf checks whether sub is a true subtype of super, ignoring
 // value-level Coercible relationships. It is a question, not a constraint:
 // it binds no weak variable.
@@ -158,14 +160,76 @@ func commonAppliedSupertype(t1, t2 Type) (Type, Subs, bool) {
 			if ctor1 != ctor2 {
 				continue
 			}
-			subs, err := assignableInvariant(args1, args2, false, nil)
+			joined, subs, err := joinArgs(args1, args2, variancesOf(s1))
 			if err != nil {
 				continue
 			}
-			return s1.Apply(subs).(Type), subs, true
+			if joined == nil {
+				return s1.Apply(subs).(Type), subs, true
+			}
+			ctor, ok := s1.(Reapplied)
+			if !ok {
+				continue
+			}
+			return ctor.Reapply(joined).Apply(subs).(Type), subs, true
 		}
 	}
 	return nil, nil, false
+}
+
+// Reapplied is implemented by applied types (see Applied) that can make
+// the instance of their constructor for other arguments, as a join of two
+// instances of a covariant type needs.
+type Reapplied interface {
+	Reapply(args []Type) Type
+}
+
+// joinArgs joins two argument lists of one type constructor: an invariant
+// pair must be the same type, a covariant one joins to the least type
+// taking both, and a contravariant one to whichever of the two takes the
+// other. The joined list is nil when it is args1 under subs.
+func joinArgs(args1, args2 []Type, variances []Variance) ([]Type, Subs, error) {
+	if subs, err := assignableInvariant(args1, args2, nil); err == nil {
+		return nil, subs, nil
+	}
+	if len(args1) != len(args2) {
+		return nil, nil, fmt.Errorf("type argument count mismatch")
+	}
+	subs := NewSubs()
+	joined := make([]Type, len(args1))
+	for i := range args1 {
+		a1 := args1[i].Apply(subs).(Type)
+		a2 := args2[i].Apply(subs).(Type)
+		var (
+			arg Type
+			s   Subs
+			err error
+		)
+		switch VarianceAt(variances, i) {
+		case Covariant:
+			arg, s, err = mergeTypes(a1, a2)
+		case Contravariant:
+			if s, err = assignable(a1, a2, false); err == nil {
+				arg = a1
+			} else if s, err = assignable(a2, a1, false); err == nil {
+				arg = a2
+			}
+		default:
+			arg = a1
+			s, err = assignableInvariant([]Type{a1}, []Type{a2}, nil)
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if subs, err = subs.Compose(s); err != nil {
+			return nil, nil, err
+		}
+		joined[i] = arg
+	}
+	for i := range joined {
+		joined[i] = joined[i].Apply(subs).(Type)
+	}
+	return joined, subs, nil
 }
 
 // appliedSupertypes lists t and its supertypes, transitively and nearest

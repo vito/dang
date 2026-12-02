@@ -172,14 +172,15 @@ func assignableAssuming(have, want Type, allowCoercion bool, assumed *assumption
 	}
 
 	// Instances of a generic type: the same type constructor applied to
-	// arguments that are each the same type, since arguments are invariant.
-	// Instances of different generic types only meet through supertypes.
+	// arguments that each relate as the type declares (see Variant): the
+	// same type, by default. Instances of different generic types only
+	// meet through supertypes.
 	haveCtor, haveArgs := appliedOf(have)
 	wantCtor, wantArgs := appliedOf(want)
 	if haveCtor != nil && haveCtor == wantCtor {
 		// Nothing else relates two instances of one type: not a
 		// supertype, nor a shape, which would ignore the arguments.
-		subs, err := assignableInvariant(haveArgs, wantArgs, allowCoercion, assumed)
+		subs, err := assignableArgs(haveArgs, wantArgs, variancesOf(have), assumed)
 		if err != nil {
 			if _, ok := err.(ConstraintError); ok {
 				return nil, err
@@ -268,8 +269,10 @@ func assignableAssuming(have, want Type, allowCoercion bool, assumed *assumption
 // Applied is implemented by types that are a type constructor applied to
 // arguments: instances of a host language's generic types, `Box[Int!]`. A
 // nil constructor means the type isn't one. Two such types are the same type
-// when their constructors are and each pair of arguments is the same type:
-// arguments are invariant.
+// when their constructors are and each pair of arguments is the same type.
+// One is a subtype of the other when each pair relates as the constructor's
+// variance says (see Variant): invariant arguments, the default, must be the
+// same type.
 type Applied interface {
 	TypeConstructor() (ctor any, args []Type)
 }
@@ -281,36 +284,121 @@ func appliedOf(t Type) (any, []Type) {
 	return nil, nil
 }
 
-// assignableInvariant unifies two argument lists invariantly: each pair
-// must be assignable both ways, under what the pairs before them said.
-func assignableInvariant(have, want []Type, allowCoercion bool, assumed *assumptions) (Subs, error) {
+// Variance says how an instance of a generic type varies with one of its
+// arguments.
+type Variance int
+
+const (
+	// Invariant: Box[Cat!] and Box[Animal!] are unrelated.
+	Invariant Variance = iota
+	// Covariant: a Source[Cat!] is a Source[Animal!].
+	Covariant
+	// Contravariant: a Sink[Animal!] is a Sink[Cat!].
+	Contravariant
+)
+
+func (v Variance) String() string {
+	switch v {
+	case Covariant:
+		return "covariant"
+	case Contravariant:
+		return "contravariant"
+	}
+	return "invariant"
+}
+
+// Mark is how the variance is written before a type parameter: `+a`, `-a`,
+// or bare `a`.
+func (v Variance) Mark() string {
+	switch v {
+	case Covariant:
+		return "+"
+	case Contravariant:
+		return "-"
+	}
+	return ""
+}
+
+// Of is the variance of a position of variance inner inside a position of
+// variance v: an argument of a function in an argument position is
+// covariant again.
+func (v Variance) Of(inner Variance) Variance {
+	switch v {
+	case Invariant:
+		return Invariant
+	case Covariant:
+		return inner
+	}
+	switch inner {
+	case Covariant:
+		return Contravariant
+	case Contravariant:
+		return Covariant
+	}
+	return Invariant
+}
+
+// Variant is implemented by applied types (see Applied) whose constructor
+// declares the variance of its arguments. An Applied type that isn't Variant
+// is invariant in every argument, as is an argument past the end of the
+// list.
+type Variant interface {
+	ArgVariances() []Variance
+}
+
+func variancesOf(t Type) []Variance {
+	if v, ok := t.(Variant); ok {
+		return v.ArgVariances()
+	}
+	return nil
+}
+
+// VarianceAt is the variance of an argument of an applied type t.
+func VarianceAt(vs []Variance, i int) Variance {
+	if i < len(vs) {
+		return vs[i]
+	}
+	return Invariant
+}
+
+// assignableArgs relates two argument lists of one type constructor, each
+// pair as the constructor's variance says, under what the pairs before them
+// said. A variable is still bound to exactly the type it meets, as anywhere
+// else: variance only widens what two known types may be.
+func assignableArgs(have, want []Type, variances []Variance, assumed *assumptions) (Subs, error) {
 	if len(have) != len(want) {
 		return nil, fmt.Errorf("type argument count mismatch")
 	}
 	subs := NewSubs()
 	for i := range have {
-		h := have[i].Apply(subs).(Type)
-		w := want[i].Apply(subs).(Type)
-		s1, err := assignableAssuming(h, w, false, assumed)
-		if err != nil {
-			return nil, err
+		var directions [][2]int
+		switch VarianceAt(variances, i) {
+		case Covariant:
+			directions = [][2]int{{0, 1}}
+		case Contravariant:
+			directions = [][2]int{{1, 0}}
+		default:
+			directions = [][2]int{{0, 1}, {1, 0}}
 		}
-		subs, err = subs.Compose(s1)
-		if err != nil {
-			return nil, err
-		}
-		h = have[i].Apply(subs).(Type)
-		w = want[i].Apply(subs).(Type)
-		s2, err := assignableAssuming(w, h, false, assumed)
-		if err != nil {
-			return nil, err
-		}
-		subs, err = subs.Compose(s2)
-		if err != nil {
-			return nil, err
+		for _, d := range directions {
+			pair := [2]Type{have[i].Apply(subs).(Type), want[i].Apply(subs).(Type)}
+			s, err := assignableAssuming(pair[d[0]], pair[d[1]], false, assumed)
+			if err != nil {
+				return nil, err
+			}
+			subs, err = subs.Compose(s)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	return subs, nil
+}
+
+// assignableInvariant unifies two argument lists invariantly: each pair
+// must be assignable both ways, under what the pairs before them said.
+func assignableInvariant(have, want []Type, assumed *assumptions) (Subs, error) {
+	return assignableArgs(have, want, nil, assumed)
 }
 
 // Labelled is implemented by composite types whose components are labelled,
