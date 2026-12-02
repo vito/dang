@@ -221,7 +221,7 @@
     },
     "term": {
       "type": "PREC_LEFT",
-      "value": 193,
+      "value": 194,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -318,7 +318,7 @@
     },
     "non_null_assert": {
       "type": "PREC_LEFT",
-      "value": 192,
+      "value": 193,
       "content": {
         "type": "SEQ",
         "members": [
@@ -519,7 +519,7 @@
     },
     "select_or_call": {
       "type": "PREC_LEFT",
-      "value": 185,
+      "value": 186,
       "content": {
         "type": "SEQ",
         "members": [
@@ -606,7 +606,7 @@
     },
     "index_or_call": {
       "type": "PREC_LEFT",
-      "value": 184,
+      "value": 185,
       "content": {
         "type": "SEQ",
         "members": [
@@ -2329,6 +2329,22 @@
       "members": [
         {
           "type": "FIELD",
+          "name": "variance",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "variance_mark"
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
+        },
+        {
+          "type": "FIELD",
           "name": "name",
           "content": {
             "type": "SYMBOL",
@@ -2365,6 +2381,10 @@
           }
         }
       ]
+    },
+    "variance_mark": {
+      "type": "PATTERN",
+      "value": "[+-]"
     },
     "type_bounds": {
       "type": "SEQ",

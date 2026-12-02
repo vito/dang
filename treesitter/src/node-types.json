@@ -5000,6 +5000,16 @@
             "named": true
           }
         ]
+      },
+      "variance": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "variance_mark",
+            "named": true
+          }
+        ]
       }
     }
   },
@@ -5237,6 +5247,11 @@
         }
       ]
     }
+  },
+  {
+    "type": "variance_mark",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "visibility",

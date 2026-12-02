@@ -24,7 +24,8 @@ import (
 // equal arguments are the same *Type, and pointer identity keeps meaning
 // "the same type".
 //
-// Type arguments are invariant: a Box[Cat!] is no Box[Animal!]. Values are
+// Type arguments are invariant unless the type declares a parameter's
+// variance (see variance.go): a Box[Cat!] is no Box[Animal!]. Values are
 // erased at runtime: an object built by a generic type's constructor has the
 // origin as its type, and a case pattern on an instance matches by origin
 // (sound because a pattern must overlap the operand's static type).
@@ -326,6 +327,14 @@ func declareTypeParams(t *Type, params []*TypeParam) error {
 		}
 	}
 	t.typeParams = vars
+	for i, p := range params {
+		if p.Variance != hm.Invariant {
+			if t.variances == nil {
+				t.variances = make([]hm.Variance, len(params))
+			}
+			t.variances[i] = p.Variance
+		}
+	}
 	return err
 }
 
@@ -698,7 +707,7 @@ func checkPatternArgsDetermined(pattern, operand hm.Type) error {
 			}
 			continue
 		}
-		for i, tv := range vars {
+		for _, tv := range vars {
 			bound, ok := subs[tv]
 			determined := ok
 			for _, other := range vars {
@@ -709,9 +718,17 @@ func checkPatternArgsDetermined(pattern, operand hm.Type) error {
 			if !determined {
 				return fmt.Errorf("pattern %s can't be told apart from other %s values: a %s doesn't say what %s's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic", pattern, origin, o, origin)
 			}
-			if want := pmod.typeArgs[i]; !(bound.Eq(want) && want.Eq(bound)) {
-				return fmt.Errorf("pattern %s can't tell its values from the %s values the operand may hold: values don't carry their type arguments, so a pattern on %s must name the ones the operand's type says", pattern, origin.Instantiate(applyAll(fresh, subs)), origin)
-			}
+		}
+		// The values have the arguments o says, or, by o's variance,
+		// others in their place (see checkPatternVariance); either way
+		// the pattern must take them: name the same ones, or, by its own
+		// variance, wider ones.
+		said := origin.Instantiate(applyAll(fresh, subs))
+		if !hm.IsSubtypeOf(said, pmod) {
+			return fmt.Errorf("pattern %s can't tell its values from the %s values the operand may hold: values don't carry their type arguments, so a pattern on %s must name the ones the operand's type says", pattern, said, origin)
+		}
+		if err := checkPatternVariance(pattern, pmod, origin, erased, vars, o); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -759,7 +776,20 @@ func typeArgsMismatch(have, want *Type) string {
 		if h.Eq(w) && w.Eq(h) {
 			continue
 		}
-		return fmt.Sprintf("its type argument %s is %s, not %s, and a generic type's arguments must match exactly", have.origin.typeParams[i], h, w)
+		p := have.origin.typeParams[i]
+		switch hm.VarianceAt(have.origin.variances, i) {
+		case hm.Covariant:
+			if hm.IsSubtypeOf(h, w) {
+				continue
+			}
+			return fmt.Sprintf("its type argument %s is %s, which is no %s, and %s is covariant in %s: only %s or a subtype of it will do", p, h, w, have.origin, p, w)
+		case hm.Contravariant:
+			if hm.IsSubtypeOf(w, h) {
+				continue
+			}
+			return fmt.Sprintf("its type argument %s is %s, of which %s is no subtype, and %s is contravariant in %s: only %s or a supertype of it will do", p, h, w, have.origin, p, w)
+		}
+		return fmt.Sprintf("its type argument %s is %s, not %s, and a generic type's arguments must match exactly", p, h, w)
 	}
 	return ""
 }

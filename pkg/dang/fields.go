@@ -1225,6 +1225,12 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	}
 	object.orderBindings(declared)
 
+	// A parameter declared covariant or contravariant must be used so by
+	// every member, now that their types are known.
+	if err := checkDeclaredVariance(object, c.TypeParams, c.Name); err != nil {
+		return nil, err
+	}
+
 	// Infer static members (self { } blocks) against the meta-type.
 	if err := inferStatics(withoutTypeDeclParams(ctx, object, c.TypeParams), object, c.Value, env, fresh); err != nil {
 		return nil, err
@@ -2347,6 +2353,9 @@ func (i *InterfaceDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 		if err := i.checkFieldsConcrete(iface.(*Type)); err != nil {
 			return nil, err
 		}
+		if err := checkDeclaredVariance(iface.(*Type), i.TypeParams, i.Name); err != nil {
+			return nil, err
+		}
 
 		i.Inferred = iface.(*Type)
 		i.SetInferredType(iface)
@@ -2659,6 +2668,10 @@ func (u *UnionDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 
 		u.Inferred = unionMod
 		u.SetInferredType(unionMod)
+
+		if err := checkUnionVariance(unionMod, u.TypeParams, u.Name); err != nil {
+			return nil, err
+		}
 
 		// Set doc string
 		if u.DocString != "" {

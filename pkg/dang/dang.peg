@@ -566,12 +566,18 @@ TypeParamList <- ImmediateBracket _ first:TypeParam rest:(Sep p:TypeParam { retu
 }
 // A type parameter's name is a single lowercase letter for now (checked with
 // the signature), but the grammar takes a word so that longer names can come.
-TypeParam <- name:WordToken bounds:(_ ColonToken _ b:TypeBounds { return b, nil })? {
+// A generic type's parameter may be marked covariant (`+a`) or
+// contravariant (`-a`); a function's may not (checked with the signature).
+TypeParam <- variance:VarianceMark? name:WordToken bounds:(_ ColonToken _ b:TypeBounds { return b, nil })? {
   return &TypeParam{
     Name: name.(string),
+    Variance: varianceOf(variance),
     Bounds: sliceOf[*NamedTypeNode](bounds),
     Loc: c.Loc(),
   }, nil
+}
+VarianceMark <- [+-] {
+  return string(c.text), nil
 }
 TypeBounds <- first:NamedType rest:(_ AmpersandToken _ b:NamedType { return b, nil })* {
   return sliceOfPrepend[*NamedTypeNode](first, rest), nil

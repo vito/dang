@@ -298,7 +298,10 @@ type Type struct {
 	// origin's instances. genericSupers are the generic interfaces and
 	// unions a type belongs to, and memberArgs a generic union's members'
 	// arguments, in terms of the declaring type's parameters.
-	typeParams    []hm.TypeVariable
+	typeParams []hm.TypeVariable
+	// variances are a generic type's parameters' declared variances (see
+	// variance.go), nil when all are invariant.
+	variances     []hm.Variance
 	origin        *Type
 	typeArgs      []hm.Type
 	instances     *instanceTable
@@ -1422,6 +1425,13 @@ func (t *Type) TypeConstructor() (any, []hm.Type) {
 	}
 	return t.origin, t.typeArgs
 }
+
+// ArgVariances implements hm.Variant: an instance varies with its
+// arguments as its origin declares.
+func (t *Type) ArgVariances() []hm.Variance { return t.Origin().variances }
+
+// Reapply implements hm.Reapplied: the instance of t's origin for args.
+func (t *Type) Reapply(args []hm.Type) hm.Type { return t.Origin().Instantiate(args) }
 
 func (t *Type) String() string {
 	if t.origin != nil {

@@ -1,0 +1,6 @@
+# A contravariant parameter can't be produced by a member.
+type Sink[-a] {
+  take(x: a): String! { "took" }
+
+  last: a
+}
