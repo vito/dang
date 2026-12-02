@@ -110,4 +110,23 @@ let forCounter: Node[CounterMsg!]! = staticPage
 let forApp: Node[Msg!]! = staticPage
 assert { forCounter.render == forApp.render }
 
+# View's Handler is covariant: a handler built for one message is a handler
+# for the union, and handlers for different ones join at it.
+let incHandler = Events.click(Increment)
+let anyHandler: Handler[CounterMsg!]! = incHandler
+let handlers = [Events.click(Increment), Events.click(Decrement)]
+let decoded = handlers.map { h =>
+  case (h.decode("")) {
+    i: Increment! => "+"
+    d: Decrement! => "-"
+  }
+}
+assert { decoded == ["+", "-"] }
+assert {
+  case (anyHandler.decoding { e => Decrement }.decode("")) {
+    i: Increment! => false
+    d: Decrement! => true
+  }
+}
+
 print("generic cross-module ok")

@@ -37,7 +37,10 @@ type Text[m] implements Node[m] {
   map[b](&f(msg: m): b): Node[b]! { Text(value) }
 }
 
-type Handler[m] {
+# Covariant: a Handler[Increment!] is a Handler[CounterMsg!]. decoding takes
+# an m (as its block's result), so it is sealed; it assigns decode, which
+# only produces one, on its own copy.
+type Handler[+m] {
   event: String!
 
   decode(e: String!): m { raise "handler for ${event} has no decoder" }
