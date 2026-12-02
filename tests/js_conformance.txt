@@ -15,7 +15,7 @@ pass test_break_continue.dang
 pass test_builtin_null_defaults.dang
 pass test_case_complex.dang
 pass test_case_comprehensive.dang
-compile test_case_decoded.dang: test_case_decoded.dang:5:5: type pattern without a resolved type;test_case_decoded.dang:6:5: type pattern without a resolved type;test_case_decoded.dang:7:5: type pattern without a resolved type;
+compile test_case_decoded.dang: test_case_decoded.dang:16:19: YAML encoding and decoding are not supported by the JS backend yet;
 pass test_case_else.dang
 graphql test_case_exhaustive.dang
 pass test_case_optional_operand.dang
@@ -25,10 +25,10 @@ pass test_case_type_pattern_writes.dang
 fail test_case_type_switch.dang: throw new $Raised(v);
 pass test_case_widen_nullable.dang
 pass test_closure_lexical_self.dang
-fail test_codec.dang: TypeError: $B.JSON.decode is not a function
-fail test_codec_field_directives.dang: TypeError: $B.JSON.decode is not a function
-fail test_codec_scalars.dang: throw new $Raised(v);
-fail test_codec_strict.dang: TypeError: $B.JSON.decode is not a function
+compile test_codec.dang: test_codec.dang:16:13: YAML encoding and decoding are not supported by the JS backend yet;test_codec.dang:26:11: TOML encoding and decoding are not supported by the JS backend yet;test_codec.dang:48:21: TOML encoding and decoding are not supported by the JS backend yet;
+compile test_codec_field_directives.dang: test_codec_field_directives.dang:26:10: YAML encoding and decoding are not supported by the JS backend yet;test_codec_field_directives.dang:27:10: YAML encoding and decoding are not supported by the JS backend yet;test_codec_field_directives.dang:30:10: TOML encoding and decoding are not supported b
+compile test_codec_scalars.dang: test_codec_scalars.dang:13:6: YAML encoding and decoding are not supported by the JS backend yet;test_codec_scalars.dang:21:11: YAML encoding and decoding are not supported by the JS backend yet;test_codec_scalars.dang:22:11: YAML encoding and decoding are not supported by the JS backend yet;
+compile test_codec_strict.dang: test_codec_strict.dang:25:24: YAML encoding and decoding are not supported by the JS backend yet;test_codec_strict.dang:37:23: YAML encoding and decoding are not supported by the JS backend yet;test_codec_strict.dang:43:23: TOML encoding and decoding are not supported by the JS backend yet;
 graphql test_comments_standalone_stress.dang
 pass test_comments_trailing_stress.dang
 pass test_comparisons.dang
@@ -47,7 +47,7 @@ pass test_constructor_edge_cases.dang
 pass test_constructor_edge_cases_clean.dang
 pass test_constructor_edge_cases_simple.dang
 pass test_constructor_errors.dang
-fail test_constructor_local_let.dang: throw new $Raised(v);
+pass test_constructor_local_let.dang
 pass test_constructor_loop_mutation.dang
 pass test_constructor_method_before_field.dang
 pass test_constructor_method_chain.dang
@@ -72,14 +72,14 @@ pass test_cow_recursive.dang
 pass test_cow_recursive_naked.dang
 pass test_cow_value_aliasing.dang
 pass test_declarations.dang
-compile test_decode_block_import.dang: test_decode_block_import.dang:6:3: unresolved name "Lib";test_decode_block_import.dang:16:3: unresolved name "Lib";
+pass test_decode_block_import.dang
 compile test_decode_constructor_identity.dang: test_decode_constructor_identity.dang:36:3: unsupported node *dang.ObjectDecl;test_decode_constructor_identity.dang:54:3: unsupported node *dang.ObjectDecl;test_decode_constructor_identity.dang:74:3: unsupported form in type body: *dang.ObjectDecl;
 graphql test_decode_input_object.dang
-fail test_decoded_encode.dang: TypeError: $B.JSON.decode is not a function
-fail test_decoded_equality.dang: TypeError: $B.JSON.decode is not a function
-fail test_decoded_name.dang: TypeError: $B.JSON.decode is not a function
+compile test_decoded_encode.dang: test_decoded_encode.dang:36:16: TOML encoding and decoding are not supported by the JS backend yet;test_decoded_encode.dang:41:11: TOML encoding and decoding are not supported by the JS backend yet;test_decoded_encode.dang:47:25: TOML encoding and decoding are not supported by the JS backend yet;
+compile test_decoded_equality.dang: test_decoded_equality.dang:30:9: YAML encoding and decoding are not supported by the JS backend yet;test_decoded_equality.dang:4:20: YAML encoding and decoding are not supported by the JS backend yet;test_decoded_equality.dang:5:20: TOML encoding and decoding are not supported by the JS backend yet;
+compile test_decoded_name.dang: test_decoded_name.dang:26:10: YAML encoding and decoding are not supported by the JS backend yet;
 pass test_decoded_shadow.dang
-fail test_decoded_strict.dang: TypeError: $B.JSON.decode is not a function
+compile test_decoded_strict.dang: test_decoded_strict.dang:21:16: YAML encoding and decoding are not supported by the JS backend yet;
 pass test_default_arg_forward_ref.dang
 pass test_default_args.dang
 pass test_default_block.dang
@@ -121,8 +121,8 @@ compile test_flow_narrowing.dang: test_flow_narrowing.dang:468:3: unsupported no
 pass test_flow_sensitive_null.dang
 pass test_for_loops.dang
 graphql test_for_loops_graphql.dang
-fail test_from_json.dang: TypeError: $B.JSON.decode is not a function
-fail test_from_yaml.dang: TypeError: Cannot read properties of undefined (reading 'decode')
+pass test_from_json.dang
+compile test_from_yaml.dang: test_from_yaml.dang:17:41: YAML encoding and decoding are not supported by the JS backend yet;test_from_yaml.dang:19:15: YAML encoding and decoding are not supported by the JS backend yet;test_from_yaml.dang:22:24: YAML encoding and decoding are not supported by the JS backend yet;
 pass test_function_arg_docstrings.dang
 fail test_function_param_names.dang: throw new $Raised(v);
 compile test_function_ref.dang: test_function_ref.dang:37:3: unsupported node *dang.ObjectDecl;test_function_ref.dang:43:13: unresolved name "DynamicMethodRefBox";
@@ -136,7 +136,7 @@ pass test_generic_interfaces.dang
 pass test_generic_null_args.dang
 pass test_generic_nullable_vars.dang
 pass test_generic_scoped_type_vars.dang
-fail test_generic_types.dang: TypeError: $B.JSON.decode is not a function
+pass test_generic_types.dang
 pass test_generic_unions.dang
 pass test_generic_view_tree.dang
 graphql test_graphql_abstract_case.dang
@@ -177,9 +177,9 @@ pass test_interface_nested_types.dang
 pass test_interface_structural.dang
 pass test_interface_to_interface.dang
 pass test_interface_values_in_context.dang
-fail test_json.dang: TypeError: $B.JSON.decode is not a function
-fail test_json_encode_key_order.dang: TypeError: $B.JSON.decode is not a function
-fail test_json_encode_options.dang: throw new $Raised(v);
+pass test_json.dang
+pass test_json_encode_key_order.dang
+pass test_json_encode_options.dang
 graphql test_json_import.dang
 pass test_lazy_init_concurrent.dang
 compile test_lazy_inline_fragment.dang: test_lazy_inline_fragment.dang:19:24: inline fragments (... on T) on values are not supported yet;test_lazy_inline_fragment.dang:24:21: inline fragments (... on T) on values are not supported yet;test_lazy_inline_fragment.dang:29:26: inline fragments (... on T) on values are not supported yet;
@@ -223,7 +223,7 @@ compile test_local_constructor_decode.dang: test_local_constructor_decode.dang:3
 pass test_logical_operators.dang
 pass test_loop.dang
 pass test_loop_guarded.dang
-fail test_maps.dang: TypeError: $B.JSON.decode is not a function
+compile test_maps.dang: test_maps.dang:117:19: YAML encoding and decoding are not supported by the JS backend yet;test_maps.dang:125:35: TOML encoding and decoding are not supported by the JS backend yet;
 pass test_method_loop_mutation.dang
 pass test_minimal.dang
 pass test_modulo.dang
@@ -280,11 +280,11 @@ pass test_private_required_fields.dang
 graphql test_qualified_directive_with_conflict.dang
 graphql test_qualified_import_with_conflict.dang
 graphql test_qualified_inline_fragment.dang
-compile test_qualified_type_pattern.dang: test_qualified_type_pattern.dang:43:3: type pattern without a resolved type;
+pass test_qualified_type_pattern.dang
 pass test_quoted_strings.dang
-compile test_random.dang: test_random.dang:4:9: unresolved name "Random";test_random.dang:9:12: unresolved name "Random";test_random.dang:9:29: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;
+compile test_random.dang: test_random.dang:9:29: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;test_random.dang:9:59: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;test_random.dang:10:17: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range
 pass test_reassignment.dang
-fail test_regexp.dang: TypeError: $B.JSON.decode is not a function
+pass test_regexp.dang
 pass test_rescue_arm_writes.dang
 pass test_rescue_basic.dang
 pass test_rescue_computed_message.dang
@@ -297,7 +297,7 @@ pass test_rescue_raise.dang
 pass test_rescue_union_pattern.dang
 pass test_rescue_widen.dang
 graphql test_scalar.dang
-fail test_scalar_body.dang: TypeError: $B.JSON.decode is not a function
+pass test_scalar_body.dang
 graphql test_scalar_coercion.dang
 graphql test_scalar_comprehensive.dang
 graphql test_scalar_input.dang
@@ -311,12 +311,12 @@ pass test_self_method_execution.dang
 pass test_self_mirror.dang
 pass test_self_object_evaluation.dang
 pass test_self_vs_no_self.dang
-compile test_semver.dang: test_semver.dang:130:53: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;
-fail test_semver_shadowing.dang: TypeError: $B.JSON.decode is not a function
+compile test_semver.dang: test_semver.dang:52:22: YAML encoding and decoding are not supported by the JS backend yet;test_semver.dang:53:22: TOML encoding and decoding are not supported by the JS backend yet;test_semver.dang:130:53: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;
+pass test_semver_shadowing.dang
 pass test_shadowing.dang
 pass test_simple_blocks.dang
 pass test_simple_literals.dang
-compile test_static_members.dang: test_static_members.dang:111:10: static member Regexp.escape is not supported;test_static_members.dang:113:45: static member Regexp.escape is not supported;test_static_members.dang:114:46: static member Regexp.escape is not supported;
+pass test_static_members.dang
 pass test_static_writes.dang
 pass test_string_bytes.dang
 pass test_string_checks.dang
@@ -333,10 +333,10 @@ pass test_string_truncate.dang
 pass test_strings.dang
 pass test_subtraction.dang
 pass test_symbol_block_arg.dang
-fail test_to_json_deprecated.dang: TypeError: $fn.fromJSON is not a function
+compile test_to_json_deprecated.dang: test_to_json_deprecated.dang:12:15: YAML encoding and decoding are not supported by the JS backend yet;
 pass test_toplevel_init.dang
 pass test_toplevel_narrowing.dang
-compile test_tostring.dang: test_tostring.dang:60:19: unresolved name "JSON";test_tostring.dang:78:25: inline fragments (... on T) on values are not supported yet;
+compile test_tostring.dang: test_tostring.dang:78:25: inline fragments (... on T) on values are not supported yet;
 pass test_triple_quote_strings.dang
 pass test_type_hints.dang
 pass test_type_method_top_level_function.dang
