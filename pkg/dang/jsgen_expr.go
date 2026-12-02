@@ -1271,7 +1271,7 @@ func indent(s string, n int) string {
 func (g *jsGen) closure(fn *jsFn, sc *jsScope, fb *FunctionBase, name string) string {
 	cfn := g.newFn(fn, fn.mod, false)
 	csc := newJSScope(sc)
-	params := g.params(cfn, csc, fb, false)
+	params := g.params(cfn, csc, fb)
 	g.functionBody(cfn, csc, fb.Body)
 	return "(" + params + ") => {\n" + cfn.body(1) + "}"
 }

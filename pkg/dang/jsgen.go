@@ -558,7 +558,7 @@ func (g *jsGen) emitDecl(d *jsDecl) string {
 func (g *jsGen) topFunction(d *jsDecl, f *FunDecl) string {
 	fn := g.newFn(nil, d.mod, false)
 	sc := newJSScope(nil)
-	params := g.params(fn, sc, &f.FunctionBase, false)
+	params := g.params(fn, sc, &f.FunctionBase)
 	g.functionBody(fn, sc, f.FunctionBase.Body)
 	return fmt.Sprintf("function %s(%s) {\n%s}\n", d.js, params, fn.body(1))
 }

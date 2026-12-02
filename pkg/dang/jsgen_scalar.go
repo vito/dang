@@ -187,7 +187,7 @@ func (g *jsGen) emitScalarHook(d *jsDecl) string {
 	fn.class = c
 	boundary := &jsScope{vars: map[string]*jsVar{}, class: c, self: "null"}
 	sc := newJSScope(boundary)
-	params := g.params(fn, sc, &FunctionBase{Args: nd.Args}, false)
+	params := g.params(fn, sc, &FunctionBase{Args: nd.Args})
 	last := g.blockForms(fn, sc, nd.BodyBlock.Forms)
 	fn.emit("return " + last + ";")
 	return fmt.Sprintf("function %s(%s) {\n%s}\n", d.js, params, fn.body(1))
@@ -201,7 +201,7 @@ func (g *jsGen) emitScalarMethod(d *jsDecl) string {
 	boundary := &jsScope{vars: map[string]*jsVar{}, class: d.class}
 	sc := newJSScope(boundary)
 	fn.names["self"] = 1
-	params := g.params(fn, sc, &f.FunctionBase, false)
+	params := g.params(fn, sc, &f.FunctionBase)
 	g.functionBody(fn, sc, f.FunctionBase.Body)
 	return fmt.Sprintf("function %s(%s) {\n%s}\n", d.js, joinArgs("self", params), fn.body(1))
 }

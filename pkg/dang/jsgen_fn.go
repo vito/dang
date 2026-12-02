@@ -516,7 +516,7 @@ func (g *jsGen) emitMethods(b *strings.Builder, d *jsDecl, c *jsClass) {
 			g.functionBody(fn, sc, f.FunctionBase.Body)
 			fmt.Fprintf(b, "  get %s() {\n%s  }\n", jsPropName(mname), fn.body(2))
 		} else {
-			params := g.params(fn, sc, &f.FunctionBase, false)
+			params := g.params(fn, sc, &f.FunctionBase)
 			g.functionBody(fn, sc, f.FunctionBase.Body)
 			fmt.Fprintf(b, "  %s(%s) {\n%s  }\n", jsPropName(mname), params, fn.body(2))
 		}
@@ -656,7 +656,7 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 	g.nestedTypesIn(fn, typeScope, typeCode, c, append(fieldNodes(c.stored), nd)...)
 	paramLines := fn.capture(func() {
 		// As a function's: an explicit null takes the default too.
-		params = g.params(fn, paramScope, fb, false)
+		params = g.params(fn, paramScope, fb)
 	})
 	for _, f := range g.defaultOrder(c.stored) {
 		if f.Value == nil {
@@ -680,9 +680,9 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 }
 
 // params binds a function's parameters in sc, emits their defaults, and
-// returns the JS parameter list. A constructor's explicit null stays null;
-// a function's falls back to the default.
-func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase, ctor bool) string {
+// returns the JS parameter list. An explicit null, like a missing argument,
+// takes the default, a constructor's included.
+func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase) string {
 	var names []string
 	for _, a := range fb.Args {
 		js := fn.local(a.Name.Name)
@@ -696,10 +696,6 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase, ctor bool) strin
 		v.ref = true
 		names = append(names, js)
 	}
-	missing := "== null"
-	if ctor {
-		missing = "=== undefined"
-	}
 	// A default sees the parameters before its own, not its own or later
 	// ones: those names still refer outward.
 	dsc := newJSScope(sc.parent)
@@ -708,7 +704,7 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase, ctor bool) strin
 			dsc.vars[a.Name.Name] = sc.vars[a.Name.Name]
 			continue
 		}
-		if !ctor && isNullLiteral(a.Value) {
+		if isNullLiteral(a.Value) {
 			// A null default is what a missing argument reads as anyway:
 			// undefined is null to every null check the compiler emits.
 			dsc.vars[a.Name.Name] = sc.vars[a.Name.Name]
@@ -721,10 +717,10 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase, ctor bool) strin
 		})
 		dsc.vars[a.Name.Name] = sc.vars[a.Name.Name]
 		if len(lines) == 0 {
-			fn.emit(fmt.Sprintf("if (%s %s) %s = %s;", js, missing, js, v))
+			fn.emit(fmt.Sprintf("if (%s == null) %s = %s;", js, js, v))
 			continue
 		}
-		fn.emit(fmt.Sprintf("if (%s %s) {", js, missing))
+		fn.emit(fmt.Sprintf("if (%s == null) {", js))
 		fn.emitLines(lines, 1)
 		fn.emit("  " + js + " = " + v + ";")
 		fn.emit("}")
