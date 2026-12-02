@@ -13,8 +13,10 @@ import (
 // groups, coercions, blocks' tails, `??` fallbacks, `if`/`case` arms and
 // list/map elements. Sites: call and directive arguments, typed bindings and
 // field (defaults), reassignments, a function's declared result (its body's
-// tail and its `return`s) and a block argument's, the other operand of a
-// comparison, a `case` value pattern against the operand, and a `::` hint.
+// tail and its `return`s) and a block argument's, and a `::` hint. The other
+// operand of a comparison, a `case` value pattern against the operand and a
+// `??` fallback only compare with the type (withComparedType), so there it
+// decides only bare enum values.
 //
 // The expected type is a hint: what a value may be is decided as it always
 // is, and the hint only picks among the choices inference would otherwise
@@ -34,11 +36,18 @@ type expectedTypesKey struct{}
 type expectedTypes struct {
 	parent *expectedTypes
 	types  map[Node]hm.Type
+
+	// soft is set for a site that doesn't check the value against the
+	// type, only compares or merges it with one of that type (see
+	// withComparedType): its type is a hint for bare enum values only.
+	soft bool
 }
 
+// lookup returns the type the innermost site requiring one of n expects,
+// past sites that only compare n with a type.
 func (e *expectedTypes) lookup(n Node) hm.Type {
 	for ; e != nil; e = e.parent {
-		if t, ok := e.types[n]; ok {
+		if t, ok := e.types[n]; ok && !e.soft {
 			return t
 		}
 	}
@@ -50,6 +59,19 @@ func (e *expectedTypes) lookup(n Node) hm.Type {
 // tail, an `if`'s arms, ...), or whose type follows from it (a list's
 // elements), is expected to be of that type.
 func withExpectedType(ctx context.Context, value Node, want hm.Type) context.Context {
+	return withExpected(ctx, value, want, false)
+}
+
+// withComparedType is withExpectedType for a site that only compares value
+// with a want (`==`, a `case` value pattern) or falls back to it (`??`)
+// rather than requiring one: a bare name may still be want's enum value,
+// but nothing else is decided by want, since a value of another type may
+// do there as well.
+func withComparedType(ctx context.Context, value Node, want hm.Type) context.Context {
+	return withExpected(ctx, value, want, true)
+}
+
+func withExpected(ctx context.Context, value Node, want hm.Type, soft bool) context.Context {
 	if value == nil || want == nil {
 		return ctx
 	}
@@ -59,7 +81,7 @@ func withExpectedType(ctx context.Context, value Node, want hm.Type) context.Con
 		return ctx
 	}
 	parent, _ := ctx.Value(expectedTypesKey{}).(*expectedTypes)
-	return context.WithValue(ctx, expectedTypesKey{}, &expectedTypes{parent: parent, types: types})
+	return context.WithValue(ctx, expectedTypesKey{}, &expectedTypes{parent: parent, types: types, soft: soft})
 }
 
 // expectedTypeOf returns the type expected of n where ctx infers it, or nil.

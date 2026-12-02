@@ -149,6 +149,17 @@ let maybe: Int = null
 let five: Int! = maybe ?? id(5)
 assert { five == 5 }
 
+# A comparison doesn't require its operands' types to be each other's: wrap's
+# m is Toggle! here, from its argument, so its block reads Toggle's field.
+type Leaf[m] implements Node[m] {
+  render: String! { "leaf" }
+}
+
+wrap[m](x: m, &f(v: m): Int!): Node[m]! { Leaf }
+
+let leaf: Node[Msg!]! = Leaf
+assert { leaf == wrap(Toggle(4)) { v => v.index } }
+
 # With a Box[Int]! expected, mk's a is Int, though its argument is an Int!;
 # without, the Box[Int!]! it would make is no Box[Int]!.
 mk[a](x: a): Box[a]! { Box(x) }

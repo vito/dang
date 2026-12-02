@@ -15,11 +15,13 @@ import (
 // expected type comes from the sites a string literal is checked against an
 // enum (checkLiterals): a call or directive argument, a typed binding or
 // field (default), a reassignment, a function's declared result (its body's
-// tail and its `return`s), a list or map element of those, the other operand
-// of a comparison, and a `case` value pattern against the operand.
+// tail and its `return`s) or a block argument's, a `::` hint, a list or map
+// element of those, the other operand of a comparison, a `case` value
+// pattern against the operand, and a `??` fallback.
 //
 // The site hands the expected type down to the bare names in the value
-// (withExpectedType, of which this is one consumer). Symbol.Infer then
+// (withExpectedType or withComparedType; this is one consumer of the
+// expected types, see expected_type.go). Symbol.Infer then
 // resolves one to the enum unless a binding of the name wins
 // (boundUnambiguously): code's own bindings and an unambiguous import of a
 // non-enum value do; builtins, another enum's imported value and ambiguous
@@ -187,7 +189,7 @@ func inferComparisonOperands(ctx context.Context, env hm.Env, fresh hm.Fresher, 
 		if err != nil {
 			return nil, nil, err
 		}
-		lt, err := left.Infer(withExpectedType(ctx, left, rt), env, fresh)
+		lt, err := left.Infer(withComparedType(ctx, left, rt), env, fresh)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -197,7 +199,7 @@ func inferComparisonOperands(ctx context.Context, env hm.Env, fresh hm.Fresher, 
 	if err != nil {
 		return nil, nil, err
 	}
-	rt, err := right.Infer(withExpectedType(ctx, right, lt), env, fresh)
+	rt, err := right.Infer(withComparedType(ctx, right, lt), env, fresh)
 	if err != nil {
 		return nil, nil, err
 	}
