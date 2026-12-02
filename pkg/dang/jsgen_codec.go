@@ -2,6 +2,7 @@ package dang
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -26,9 +27,14 @@ func (g *jsGen) coerce(fn *jsFn, sc *jsScope, c *Coerce, auto bool) string {
 // coerceAtRuntime reports whether a Coerce converts at runtime here: when
 // Decoded data flows into another type, or a String into an enum.
 func coerceAtRuntime(c *Coerce) bool {
-	src := staticType(c.Expr)
-	if src == nil || c.Target == nil || c.ConvertScalars {
+	if c.Target == nil || c.ConvertScalars {
 		return false
+	}
+	src := staticType(c.Expr)
+	if src == nil {
+		// `??`, `if` and `case` record no type of their own: look at what
+		// their branches give.
+		return branchesHoldDecoded(c.Expr) && !isDecodedType(c.Target)
 	}
 	if holdsDecoded(src) {
 		_, srcDecoded := baseType(src).(DecodedType)
@@ -36,6 +42,38 @@ func coerceAtRuntime(c *Coerce) bool {
 		return !(srcDecoded && dstDecoded)
 	}
 	return stringIntoEnum(src, c.Target)
+}
+
+// branchesHoldDecoded reports whether a value n gives may be Decoded data,
+// looking through the branches of `??`, `if`, `case` and blocks.
+func branchesHoldDecoded(n Node) bool {
+	if rv := reflect.ValueOf(n); n == nil || rv.Kind() == reflect.Pointer && rv.IsNil() {
+		return false
+	}
+	switch v := n.(type) {
+	case *Grouped:
+		return branchesHoldDecoded(v.Expr)
+	case *Default:
+		return branchesHoldDecoded(v.Left) || branchesHoldDecoded(v.Right)
+	case *Conditional:
+		return branchesHoldDecoded(v.Then) || branchesHoldDecoded(v.Else)
+	case *Case:
+		for _, clause := range v.Clauses {
+			if branchesHoldDecoded(clause.Expr) {
+				return true
+			}
+		}
+		return false
+	case *Block:
+		if len(v.Forms) == 0 {
+			return false
+		}
+		return branchesHoldDecoded(v.Forms[len(v.Forms)-1])
+	}
+	if t := n.GetInferredType(); t != nil {
+		return holdsDecoded(t)
+	}
+	return false
 }
 
 // isDecodedType reports whether t is Decoded or Decoded!.

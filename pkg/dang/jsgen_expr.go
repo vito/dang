@@ -632,6 +632,9 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 		return g.failAt(s, "module %s used as a value", s.Name)
 	}
 	if mod, ok := builtinImport(s.Name); ok {
+		if msg := jsUnsupportedStatic(mod); msg != "" {
+			return g.failAt(s, "%s", msg)
+		}
 		return "$B[" + jsQuote(mod.Named) + "]"
 	}
 	return g.failAt(s, "unresolved name %q", s.Name)

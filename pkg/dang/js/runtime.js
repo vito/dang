@@ -869,19 +869,28 @@ const $B = {
       b[8] = (b[8] & 0x3f) | 0x80;
       return $uuid(b);
     },
+    // Time-ordered, as google/uuid's NewV7: the milliseconds, then a 12-bit
+    // sequence that keeps IDs made in the same millisecond increasing.
     v7() {
       const b = $randomBytes(16);
-      let ms = Date.now();
+      let now = Date.now() * 4096;
+      if (now <= $lastV7) now = $lastV7 + 1;
+      $lastV7 = now;
+      let ms = Math.floor(now / 4096);
+      const seq = now % 4096;
       for (let i = 5; i >= 0; i--) {
         b[i] = ms % 256;
         ms = Math.floor(ms / 256);
       }
-      b[6] = (b[6] & 0x0f) | 0x70;
+      b[6] = 0x70 | (seq >> 8);
+      b[7] = seq & 0xff;
       b[8] = (b[8] & 0x3f) | 0x80;
       return $uuid(b);
     },
   }),
 };
+
+let $lastV7 = 0;
 
 function $randomBytes(n) {
   const b = new Uint8Array(n);
@@ -1522,7 +1531,11 @@ function $matRaw(raw, t, path, naming, strict) {
     case "int": {
       if (!(raw instanceof $Num)) fail("expected int, got " + $dataKind(raw));
       const n = $numInt(raw.s);
-      if (n === undefined) fail("expected integral number for Int, got " + $goQuote(raw.s));
+      if (n === undefined) {
+        const r = $rat(raw.s);
+        if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) fail("integer " + raw.s + " is outside the JS backend's 53-bit Int range");
+        fail("expected integral number for Int, got " + $goQuote(raw.s));
+      }
       return n;
     }
     case "float": {
