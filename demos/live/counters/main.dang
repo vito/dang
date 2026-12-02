@@ -1,24 +1,34 @@
 import Html
 
-# A counter: a component of its own, knowing nothing of where it's used.
+# A counter: a component of its own, knowing nothing of where it's used. It
+# saves its count under its label, and loads it when it's made (see counter).
 type Increment {
 }
 
 type Decrement {
 }
 
-union CounterMsg = Increment | Decrement
+# Not sent by the view: the reply to loading the saved count, null when
+# nothing was saved.
+type Loaded {
+  count: Int
+}
+
+union CounterMsg = Increment | Decrement | Loaded
 
 type Counter implements Component[CounterMsg!] {
   label: String!
   count: Int! = 0
 
-  update(msg: CounterMsg!): Counter! {
+  update(msg: CounterMsg!): Step[Counter!, CounterMsg!]! {
     case (msg) {
-      i: Increment! => { count += 1 }
-      d: Decrement! => { count = count - 1 }
+      i: Increment! => counted(count + 1)
+      d: Decrement! => counted(count - 1)
+      l: Loaded! => {
+        count = l.count ?? count
+        Step(self)
+      }
     }
-    self
   }
 
   view: Node[CounterMsg!]! {
@@ -28,10 +38,27 @@ type Counter implements Component[CounterMsg!] {
       button("+", on: [onClick(Increment)]),
     ]}
   }
+
+  # The counter at n, saved.
+  let counted(n: Int!): Step[Counter!, CounterMsg!]! {
+    count = n
+    Step(self, cmds: [store(storageKey(label), count)])
+  }
 }
 
+"""
+A new counter, loading the count it was saved with.
+"""
+counter(label: String!): Step[Counter!, CounterMsg!]! {
+  Step(Counter(label), cmds: [
+    loadStored(storageKey(label)) { json => Loaded(JSON.decode(json) :: Int) },
+  ])
+}
+
+let storageKey(label: String!): String! { "counter:${label}" }
+
 # A list of counters, embedding each one's view and routing its messages
-# back to it.
+# (and its commands' replies) back to it.
 type At {
   index: Int!
   msg: CounterMsg!
@@ -47,25 +74,42 @@ type AddCounter {
 union Msg = At | Name | AddCounter
 
 type Counters implements Component[Msg!] {
-  counters: [Counter!]! = [Counter("apples"), Counter("pears")]
+  counters: [Counter!]! = []
   name: String! = ""
 
-  update(msg: Msg!): Counters! {
+  update(msg: Msg!): Step[Counters!, Msg!]! {
     case (msg) {
       a: At! => {
-        counters = counters.map { c, i =>
-          if (i == a.index) { c.update(a.msg) } else { c }
-        }
+        # The child's step, its commands' messages wrapped as its view's
+        # are; the parent keeps the child, still a Counter.
+        let step = counters[a.index]!.update(a.msg).map { m => At(a.index, m) }
+        counters = counters.map { c, i => if (i == a.index) { step.app } else { c } }
+        Step(self, cmds: step.cmds)
       }
-      n: Name! => { name = n.text }
+      n: Name! => {
+        name = n.text
+        Step(self)
+      }
       a: AddCounter! => {
-        if (name.trimSpace != "") {
-          counters += [Counter(name.trimSpace)]
+        if (name.trimSpace == "") {
+          Step(self)
+        } else {
+          let label = name.trimSpace
           name = ""
+          adding(label)
         }
       }
     }
-    self
+  }
+
+  """
+  The list with a new counter at its end, which loads its count.
+  """
+  adding(label: String!): Step[Counters!, Msg!]! {
+    let i = counters.length
+    let child = counter(label).map { m => At(i, m) }
+    counters += [child.app]
+    Step(self, cmds: child.cmds)
   }
 
   view: Node[Msg!]! {
@@ -84,4 +128,10 @@ type Counters implements Component[Msg!] {
   }
 }
 
-let live = start(Counters)
+# The counters a visitor starts with, and the commands loading their counts.
+let first = ["apples", "pears"].reduce(Step(Counters)) { step, label =>
+  let next = step.app.adding(label)
+  Step(next.app, cmds: step.cmds + next.cmds)
+}
+
+let live = start(first.app, cmds: first.cmds)

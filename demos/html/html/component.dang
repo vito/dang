@@ -6,12 +6,18 @@ Its state is an immutable value, so update returns the next component rather
 than changing this one; the runtime keeps whichever is current. Where that
 runtime lives (a server per visitor, or a browser) is up to the host: the
 component can't tell.
+
+Nor does update do anything else: what it wants done (saving, loading,
+focusing an input) it returns as commands, plain data the host performs
+after the update (see Cmd and Step).
 """
 interface Component[m] {
   """
-  The component after msg.
+  The component after msg, and the commands for the host to perform.
+  An implementation returns a Step of its own type, `Step[Todos!, Msg!]!`:
+  Step is covariant in the component, so that is a Step of a Component.
   """
-  update(msg: m): Component[m]!
+  update(msg: m): Step[Component[m]!, m]!
 
   """
   The component as HTML. The declared Node[m] fixes the message type of the
@@ -19,6 +25,108 @@ interface Component[m] {
   that type declared too (see events.dang).
   """
   view: Node[m]!
+}
+
+"""
+A side effect for the host to perform, as data: a call of the export name of
+the JS module module, with args, a JSON array. A command that replies has the
+host send back what the call returned, as JSON, for decode to turn into a
+message. Build one with perform or request, or one of the effects in
+effects.dang.
+
+Cmd is covariant in m: a Cmd[Loaded!] is a Cmd[Msg!] when Loaded is one of
+Msg's members.
+"""
+type Cmd[+m] {
+  """
+  The JS module the host imports the effect from.
+  """
+  module: String!
+
+  """
+  The module's export to call.
+  """
+  name: String!
+
+  """
+  The call's arguments, as a JSON array.
+  """
+  args: String! = "[]"
+
+  """
+  Whether the host sends the call's result back, for decode.
+  """
+  replies: Boolean! = false
+
+  """
+  The message for the call's result, given as JSON. A pure function, stored
+  in the command: the compiler insists it writes nothing outside itself.
+  """
+  decode(result: String!): m { raise "${module}.${name} sends no reply" }
+
+  """
+  The command sending f of the message this one sends: how a child's
+  commands become a parent's.
+  """
+  map[b](&f(msg: m): b): Cmd[b]! {
+    let cmd: Cmd[b]! = Cmd(module, name, args: args)
+    if (replies) {
+      replying(cmd) { result => f(decode(result)) }
+    } else {
+      cmd
+    }
+  }
+}
+
+"""
+A command whose result the component doesn't need:
+`perform("live/dom", "focus", JSON.encode([".new-todo"]))`.
+"""
+perform[m](module: String!, name: String!, args: String! = "[]"): Cmd[m]! {
+  Cmd(module, name, args: args)
+}
+
+"""
+A command whose result comes back as the message f makes of it, given the
+result as JSON.
+"""
+request[m](
+  module: String!,
+  name: String!,
+  args: String! = "[]",
+  &f(result: String!): m,
+): Cmd[m]! {
+  replying(Cmd(module, name, args: args)) { result => f(result) }
+}
+
+# The command, replying to f. A free function rather than a method: it
+# takes an m, so a member like it would keep Cmd from being covariant in m.
+let replying[m](cmd: Cmd[m]!, &f(result: String!): m): Cmd[m]! {
+  cmd.replies = true
+  cmd.decode = &f
+  cmd
+}
+
+"""
+What update returns: the component after the message, and the commands for
+the host to perform, in order. `Step(self)` for none.
+
+Step is covariant in both: a Counter's `Step[Counter!, CounterMsg!]!` is the
+`Step[Component[CounterMsg!]!, CounterMsg!]!` its interface promises, and a
+parent can keep holding its children as Counters.
+"""
+type Step[+s, +m] {
+  app: s
+  cmds: [Cmd[m]!]! = []
+
+  """
+  The step with the messages its commands send turned into b's: how a
+  parent takes on a child's step, wrapping its messages as embedView wraps
+  its view's: `child.update(msg).map { m => At(i, m) }`.
+  """
+  map[b](&f(msg: m): b): Step[s, b]! {
+    Step(app, cmds: cmds.map { c => c.map { msg => f(msg) } })
+  }
 }
 
 """
@@ -30,8 +138,16 @@ embedView[c, m](child: Component[c]!, &f(msg: c): m): Node[m]! {
 }
 
 """
-A running component: the current one, and the views it rendered, whose
-handlers events go to.
+A command the runtime has issued, by the id the host replies to it with.
+"""
+type Pending[m] {
+  id: Int!
+  cmd: Cmd[m]!
+}
+
+"""
+A running component: the current one, the views it rendered, whose handlers
+events go to, and the commands it issued, which the host performs.
 """
 type Runtime[m] {
   app: Component[m]!
@@ -51,10 +167,26 @@ type Runtime[m] {
   past: [Node[m]!]! = []
 
   """
+  The commands the last update issued, for the host to perform (see
+  requests).
+  """
+  outbox: [Pending[m]!]! = []
+
+  """
+  The commands issued that the runtime awaits a reply to.
+  """
+  waiting: [Pending[m]!]! = []
+
+  """
+  How many commands the runtime has issued: the next one's id.
+  """
+  issued: Int! = 0
+
+  """
   The runtime after a DOM event in the view of the given version, at path:
   the child indexes from the view's root to the element with the handler,
   joined with ".". An event nothing handles, or from a view too old to
-  remember, leaves it as it is.
+  remember, leaves it as it is, with nothing to perform.
   """
   fire(
     version: Int!,
@@ -69,6 +201,7 @@ type Runtime[m] {
     let el = if (seen == null) { null } else { elementAt(seen, parsePath(path)) }
     let h = if (el == null) { null } else { el.on.find { h => h.takes(e) } }
     if (h == null) {
+      outbox = []
       self
     } else {
       dispatch(h.decode(e))
@@ -76,14 +209,60 @@ type Runtime[m] {
   }
 
   """
-  The runtime after msg: the component updated, and viewed again.
+  The runtime after the host's reply to the command with the given id:
+  result is what the call returned, as JSON, which the command decodes into
+  a message. A reply nothing awaits leaves it as it is.
+  """
+  reply(id: Int!, result: String!): Runtime[m]! {
+    let p = waiting.find { p => p.id == id }
+    if (p == null) {
+      outbox = []
+      self
+    } else {
+      waiting = waiting.reject { w => w.id == id }
+      dispatch(p.cmd.decode(result))
+    }
+  }
+
+  """
+  The runtime after msg: the component updated, viewed again, and its
+  commands issued.
   """
   dispatch(msg: m): Runtime[m]! {
     past = ([tree] + past).takeFirst(remembered)
-    app = app.update(msg)
+    let step = app.update(msg)
+    app = step.app
     tree = app.view
     version += 1
+    issue(step.cmds)
+  }
+
+  """
+  The runtime with cmds issued: in the outbox, and awaited when they reply.
+  """
+  issue(cmds: [Cmd[m]!]!): Runtime[m]! {
+    outbox = cmds.map { c, i => Pending(issued + i, c) }
+    waiting += outbox.filter { p => p.cmd.replies }
+    issued += cmds.length
     self
+  }
+
+  """
+  The outbox for the host, as a JSON array of {id, module, name, args,
+  replies}, args being the call's arguments as JSON text.
+  """
+  requests: String! {
+    JSON.encode(
+      outbox.map { p =>
+        {{
+          id: p.id,
+          module: p.cmd.module,
+          name: p.cmd.name,
+          args: p.cmd.args,
+          replies: p.cmd.replies
+        }}
+      },
+    )
   }
 
   """
@@ -115,9 +294,12 @@ type Runtime[m] {
 let remembered = 16
 
 """
-Starts a component.
+Starts a component, issuing cmds: what it does first, like loading what it
+saved.
 """
-start[m](app: Component[m]!): Runtime[m]! { Runtime(app, app.view) }
+start[m](app: Component[m]!, cmds: [Cmd[m]!]! = []): Runtime[m]! {
+  Runtime(app, app.view).issue(cmds)
+}
 
 let parsePath(path: String!): [Int!]! {
   if (path == "") { [] } else { path.split(".").map { s => s.toInt } }

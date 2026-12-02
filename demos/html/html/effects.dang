@@ -1,0 +1,26 @@
+# The effects the live demo's hosts perform (see demos/live/client.js): each
+# a command naming one of their JS modules.
+
+"""
+Loads what store saved under key: the message is f of it, as JSON, which is
+`null` when nothing is saved there.
+"""
+loadStored[m](key: String!, &f(stored: String!): m): Cmd[m]! {
+  request("live/storage", "load", JSON.encode([key])) { json => f(json) }
+}
+
+"""
+Saves value under key, as JSON, for loadStored to load, here or in a later
+visit.
+"""
+store[m, a](key: String!, value: a): Cmd[m]! {
+  perform("live/storage", "save", "[${JSON.encode(key)},${JSON.encode(value)}]")
+}
+
+"""
+Focuses the first element matching a CSS selector, once the view is on the
+page.
+"""
+focus[m](selector: String!): Cmd[m]! {
+  perform("live/dom", "focus", JSON.encode([selector]))
+}
