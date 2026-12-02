@@ -347,6 +347,12 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 		sc := newJSScope(nil)
 		for _, d := range m.order {
 			g.use(d)
+			if d.statics != nil {
+				// The interpreter computes statics as the type's
+				// declaration runs.
+				g.use(d.statics)
+				fn.emit(d.statics.js + "();")
+			}
 			if d.kind == jsDeclLazy {
 				fn.emit(d.js + "();")
 			}

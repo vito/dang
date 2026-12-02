@@ -119,7 +119,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		}
 		return "(" + v + ")"
 	case *Coerce:
-		return g.materialize(fn, g.exprAuto(fn, sc, n.Expr, auto), staticType(n.Expr), n.Target)
+		return g.materializeAt(fn, g.exprAuto(fn, sc, n.Expr, auto), staticType(n.Expr), n.Target, n.Path)
 	case *TypeHint:
 		return g.exprAuto(fn, sc, n.Expr, auto)
 	case *String:

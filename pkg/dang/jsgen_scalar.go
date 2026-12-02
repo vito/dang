@@ -18,8 +18,9 @@ import (
 //
 // A type's self { } members are a singleton namespace object: an instance of
 // a class like an object type's, whose stored fields are initialized on first
-// use and whose methods see the namespace as self. A static method's writes to
-// self fork it, as an instance method's do.
+// use (and before its module's statements run, as the interpreter computes
+// them with the declaration) and whose methods see the namespace as self. A
+// static method's writes to self fork it, as an instance method's do.
 
 // scalarClass collects a scalar body's methods and new() hook.
 func (g *jsGen) scalarClass(d *jsDecl, s *ScalarDecl) {
@@ -226,6 +227,9 @@ func (g *jsGen) emitStatics(d *jsDecl) string {
 	boundary := &jsScope{vars: map[string]*jsVar{}, class: c}
 	sc := newJSScope(boundary)
 	fn.names["self"] = 1
+	// The namespace is set before its fields are computed, so that they may
+	// reach it (Type.member) as they would in the interpreter; a failure
+	// leaves it unset.
 	fn.emit(fmt.Sprintf("let self = %s$v = new %s();", d.js, cls))
 	for _, f := range c.stored {
 		fn.emit("self" + jsMember(f.Name.Name) + " = null;")
@@ -237,8 +241,8 @@ func (g *jsGen) emitStatics(d *jsDecl) string {
 		v := g.expr(fn, sc, f.Value)
 		fn.emit("self" + jsMember(f.Name.Name) + " = " + v + ";")
 	}
-	fmt.Fprintf(&b, "let %s$v;\nfunction %s() {\n  if (%s$v === undefined) {\n%s  }\n  return %s$v;\n}\n",
-		d.js, d.js, d.js, fn.body(2), d.js)
+	fmt.Fprintf(&b, "let %s$v;\nfunction %s() {\n  if (%s$v === undefined) {\n    try {\n%s    } catch ($e) {\n      %s$v = undefined;\n      throw $e;\n    }\n  }\n  return %s$v;\n}\n",
+		d.js, d.js, d.js, fn.body(3), d.js, d.js)
 	return b.String()
 }
 
@@ -248,6 +252,23 @@ func (g *jsGen) emitStatics(d *jsDecl) string {
 // new() hook, element by element in lists and maps. Everything else is
 // already what it becomes.
 func (g *jsGen) materialize(fn *jsFn, v string, src, target hm.Type) string {
+	return g.materializeAt(fn, v, src, target, "")
+}
+
+// materializeAt is materialize at a Coerce's Path (the field, parameter or
+// variable handed the value), which a failing hook's error names, with the
+// element's index or key in a list or map, as materializeError does.
+func (g *jsGen) materializeAt(fn *jsFn, v string, src, target hm.Type, path string) string {
+	pathJS := ""
+	if path != "" && path != "$" {
+		pathJS = jsQuote(path)
+	}
+	return g.materializePath(fn, v, src, target, pathJS)
+}
+
+// materializePath does materializeAt's work with the path as a JS
+// expression, "" for none.
+func (g *jsGen) materializePath(fn *jsFn, v string, src, target hm.Type, pathJS string) string {
 	if src == nil || target == nil {
 		return v
 	}
@@ -262,32 +283,45 @@ func (g *jsGen) materialize(fn *jsFn, v string, src, target hm.Type) string {
 		if hook == "" {
 			return v
 		}
+		if pathJS == "" {
+			pathJS = `""`
+		}
 		return g.nullSafe(fn, v, nullable, func(r string) string {
-			return hook + "(" + r + ")"
+			return "$hookAt(" + hook + ", " + r + ", " + pathJS + ")"
 		})
 	case ListType:
 		sl, ok := baseType(src).(ListType)
 		if !ok {
 			return v
 		}
-		el := g.materialize(fn, "$m", sl.Type, tt.Type)
-		if el == "$m" {
+		x, i := fn.local("$m"), fn.local("$i")
+		elPath := `"[" + ` + i + ` + "]"`
+		if pathJS != "" {
+			elPath = pathJS + " + " + elPath
+		}
+		el := g.materializePath(fn, x, sl.Type, tt.Type, elPath)
+		if el == x {
 			return v
 		}
 		return g.nullSafe(fn, v, nullable, func(r string) string {
-			return r + ".map(($m) => " + el + ")"
+			return r + ".map((" + x + ", " + i + ") => " + el + ")"
 		})
 	case MapType:
 		sm, ok := baseType(src).(MapType)
 		if !ok {
 			return v
 		}
-		el := g.materialize(fn, "$m", sm.Type, tt.Type)
-		if el == "$m" {
+		x, k := fn.local("$m"), fn.local("$k")
+		elPath := `"[" + $quote(` + k + `) + "]"`
+		if pathJS != "" {
+			elPath = pathJS + " + " + elPath
+		}
+		el := g.materializePath(fn, x, sm.Type, tt.Type, elPath)
+		if el == x {
 			return v
 		}
 		return g.nullSafe(fn, v, nullable, func(r string) string {
-			return "$M.map(" + r + ", ($k, $m) => " + el + ")"
+			return "$M.map(" + r + ", (" + k + ", " + x + ") => " + el + ")"
 		})
 	}
 	return v

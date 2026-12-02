@@ -307,6 +307,7 @@ function $quote(s) {
     const c = ch.codePointAt(0);
     if ($goEscapes[c]) out += $goEscapes[c];
     else if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) out += "\\x" + c.toString(16).padStart(2, "0");
+    else if (c >= 0xdc80 && c <= 0xdcff) out += "\\x" + (c - 0xdc00).toString(16); // a byte of invalid UTF-8 (see $fromBytes)
     else if ($nonPrint.test(ch)) out += "\\u" + c.toString(16).padStart(4, "0");
     else if (ch === "{" && prev === "$") out = out.slice(0, -1) + "\\${";
     else out += ch;
@@ -678,6 +679,17 @@ function $re(src, extra = "") {
 
 // ---- lists ----
 
+// $ordering runs a sort, naming the method in a failure to order its
+// elements, as the interpreter does.
+function $ordering(name, f) {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof $Raised && e.value instanceof $RuntimeError) $runtimeError(name + ": " + e.value.message);
+    throw e;
+  }
+}
+
 const $L = {
   contains(xs, x) { return xs.some((y) => $eq(x, y)); },
   indexOf(xs, x) {
@@ -708,12 +720,12 @@ const $L = {
     return out;
   },
   sort(xs, desc) {
-    const out = xs.slice().sort($cmp);
+    const out = $ordering("sort", () => xs.slice().sort($cmp));
     return desc ? $L.reverseStable(out) : out;
   },
   sortBy(xs, desc, f) {
     const keyed = xs.map((x) => [f(x), x]);
-    keyed.sort((a, b) => (desc ? $cmp(b[0], a[0]) : $cmp(a[0], b[0])));
+    $ordering("sortBy", () => keyed.sort((a, b) => (desc ? $cmp(b[0], a[0]) : $cmp(a[0], b[0]))));
     return keyed.map((p) => p[1]);
   },
   // reverseStable reverses a sorted list keeping equal elements in order.
@@ -830,10 +842,40 @@ const $B = {
   },
 };
 
+// $hookAt runs a scalar's new() hook where a String materializes as the
+// scalar: a failure is a runtime error naming the path it happened at.
+function $hookAt(hook, raw, path) {
+  try {
+    return hook(raw);
+  } catch (e) {
+    const msg = $rescued(e).message;
+    $runtimeError(path ? path + ": " + msg : msg);
+  }
+}
+
 // $hooks are builtin scalars' new() hooks: the raw string to the scalar's
 // canonical one, raising when it is not one.
 const $hooks = {
   Regexp(s) {
+    // JS accepts lookarounds and backreferences, which RE2 rejects.
+    let inClass = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === "\\") {
+        if (/[1-9]/.test(s[i + 1] || "")) {
+          $runtimeError("invalid regexp " + $quote(s) + ": error parsing regexp: invalid escape sequence: `\\" + s[i + 1] + "`");
+        }
+        i++;
+      } else if (inClass) {
+        if (c === "]") inClass = false;
+      } else if (c === "[") {
+        inClass = true;
+        if (s[i + 1] === "]") i++;
+      } else if (c === "(") {
+        const m = /^\(\?(=|!|<=|<!)/.exec(s.slice(i));
+        if (m) $runtimeError("invalid regexp " + $quote(s) + ": error parsing regexp: invalid or unsupported Perl syntax: `" + m[0] + "`");
+      }
+    }
     $re(s);
     return s;
   },
