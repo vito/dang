@@ -1,11 +1,11 @@
 [1m[31mError:[0m cannot select "name" from a value whose type isn't known yet; annotate it where it starts out, e.g. `reduce([] :: [T!]!)` for an empty list
-  [2m[34m--> errors/select_from_unknown_type.dang:10:24[0m
+  [2m[34m--> errors/select_from_unknown_type.dang:13:24[0m
  [2m    |[0m
- [2m  8 | uniq(xs: [Attr!]!): [Attr!]! {[0m
- [2m  9 |   xs.reduce([]) { acc, a =>[0m
- [2m[34m[1m 10 | [0m    if (acc.any { b => b.name == a.name }) {
+ [2m 11 | countUniq(xs: [Attr!]!): Int! {[0m
+ [2m 12 |   let unique = xs.reduce([]) { acc, a =>[0m
+ [2m[34m[1m 13 | [0m    if (acc.any { b => b.name == a.name }) {
 [2m                              [31m^^^^^^[0m
- [2m 11 |       acc[0m
- [2m 12 |     } else {[0m
+ [2m 14 |       acc[0m
+ [2m 15 |     } else {[0m
  [2m    |[0m
 

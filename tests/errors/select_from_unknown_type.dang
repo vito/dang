@@ -1,18 +1,22 @@
 # Selecting from a value whose type inference hasn't pinned down yet (the
-# elements of reduce's empty initial list) asks for an annotation.
+# elements of reduce's empty initial list) asks for an annotation. (With a
+# declared result, as in `uniq(xs: [Attr!]!): [Attr!]! { xs.reduce([]) ... }`,
+# the result's type is reduce's, so the list's is known: see
+# test_expected_type_generics.)
 
 type Attr {
   name: String!
 }
 
-uniq(xs: [Attr!]!): [Attr!]! {
-  xs.reduce([]) { acc, a =>
+countUniq(xs: [Attr!]!): Int! {
+  let unique = xs.reduce([]) { acc, a =>
     if (acc.any { b => b.name == a.name }) {
       acc
     } else {
       acc + [a]
     }
   }
+  unique.length
 }
 
-print(uniq([Attr(name: "a")]))
+print(countUniq([Attr(name: "a")]))

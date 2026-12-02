@@ -71,12 +71,14 @@ counterUpdate(model: Int!, msg: CounterMsg!): Int! {
   }
 }
 
-# Type arguments are invariant, so a message is cast up to the union.
+# Type arguments are invariant, but the declared result is expected of the
+# body, so El's, Text's and On's m are CounterMsg!, and each message is
+# taken as a CounterMsg!.
 counterView(model: Int!): Node[CounterMsg!]! {
   El("div", [
     Text(toString(model)),
-    On("click", Increment(1) :: CounterMsg!, "+"),
-    On("dblclick", Reset :: CounterMsg!, "reset"),
+    On("click", Increment(1), "+"),
+    On("dblclick", Reset, "reset"),
   ])
 }
 
@@ -103,10 +105,12 @@ appUpdate(model: Model!, msg: AppMsg!): Model! {
   }
 }
 
+# mapMsg's b is AppMsg!, from the result expected of it, so each block's
+# result is taken as an AppMsg!.
 appView(model: Model!): Node[AppMsg!]! {
   El("main", [
-    counterView(model.left).mapMsg { msg => Left(msg) :: AppMsg! },
-    counterView(model.right).mapMsg { msg => Right(msg) :: AppMsg! },
+    counterView(model.left).mapMsg { msg => Left(msg) },
+    counterView(model.right).mapMsg { msg => Right(msg) },
   ])
 }
 
