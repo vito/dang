@@ -183,7 +183,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			} else if !clause.IsElse {
 				// Value match clause
 				var valueType hm.Type
-				valueType, err = clause.Value.Infer(withExpectedEnums(ctx, clause.Value, exprType), env, fresh)
+				valueType, err = clause.Value.Infer(withExpectedType(ctx, clause.Value, exprType), env, fresh)
 				if err != nil {
 					return nil, err
 				}

@@ -533,7 +533,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	returnTarget := NewInferControlTarget(ReturnFrame)
 	returnTarget.Declared = definedRet
 	bodyCtx := contextWithInferReturnTarget(effCtx, returnTarget)
-	inferredRet, err := f.Body.Infer(withExpectedEnums(bodyCtx, f.Body, definedRet), newEnv, fresh)
+	inferredRet, err := f.Body.Infer(withExpectedType(bodyCtx, f.Body, definedRet), newEnv, fresh)
 	if err != nil {
 		return nil, fmt.Errorf("%s.Infer body: %w", contextName, err)
 	}
@@ -773,7 +773,7 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		// Infer the type of the value (right-hand side)
 		valueCtx := ctx
 		if r.Modifier == "=" {
-			valueCtx = withExpectedEnums(ctx, r.Value, targetType)
+			valueCtx = withExpectedType(ctx, r.Value, targetType)
 		}
 		valueType, err := r.Value.Infer(valueCtx, env, fresh)
 		if err != nil {
@@ -1657,7 +1657,7 @@ func (d *DirectiveApplication) validateArguments(ctx context.Context, decl *Dire
 
 			// A bare enum value resolves against the parameter's type, as in
 			// a call: @cache(policy: NEVER).
-			argCtx := withExpectedEnums(ctx, providedArg, expectedType)
+			argCtx := withExpectedType(ctx, providedArg, expectedType)
 			providedType, err := providedArg.Infer(argCtx, env, fresh)
 			if err != nil {
 				return fmt.Errorf("failed to infer type for provided argument %q: %w", declArg.Name.Name, err)
