@@ -1,0 +1,3 @@
+# Only a generic type's parameters have a variance: a function's are
+# picked anew per call.
+first[+a](xs: [a!]!): a { xs[0] }

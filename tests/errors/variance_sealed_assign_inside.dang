@@ -1,0 +1,9 @@
+# A sealed method can't be assigned by the type's own code either.
+type Handler[+m] {
+  handle(x: m): String! { "handled" }
+
+  handling(&f(x: m): String!): Handler[m]! {
+    self.handle = &f
+    self
+  }
+}

@@ -13,17 +13,42 @@ import (
 // TypeParam is a type parameter a function declares in its explicit list,
 // `name[a, k: Ordered](...)`, with the bounds its type must satisfy.
 type TypeParam struct {
-	Name   string
-	Bounds []*NamedTypeNode
-	Loc    *SourceLocation
+	Name string
+	// Variance is what a generic type's parameter is marked with: `+a`
+	// covariant, `-a` contravariant, bare `a` invariant. A function's
+	// parameters are never marked.
+	Variance hm.Variance
+	Bounds   []*NamedTypeNode
+	Loc      *SourceLocation
 }
 
 func (p *TypeParam) GetSourceLocation() *SourceLocation { return p.Loc }
 
+// varianceOf reads a parsed variance mark.
+func varianceOf(mark any) hm.Variance {
+	switch mark {
+	case "+":
+		return hm.Covariant
+	case "-":
+		return hm.Contravariant
+	}
+	return hm.Invariant
+}
+
+// validTypeParamName reports whether name may name a type parameter: a
+// single lowercase letter, like the type variables written in types. (The
+// grammar takes a word, so longer names can come; hm.NamedVar already
+// interns them. What holds them back is that a lowercase word in a type
+// position would then parse, turning the single-brace record pitfall, `{
+// name: value }`, from a syntax error into a type error.)
+func validTypeParamName(name string) bool {
+	return len(name) == 1 && name[0] >= 'a' && name[0] <= 'z'
+}
+
 // variable returns the type variable p declares: its letter, bounded as p
 // is (by the bounds checkTypeParams finds; others it reports).
 func (p *TypeParam) variable() hm.TypeVariable {
-	tv := hm.TypeVariable([]rune(p.Name)[0])
+	tv := hm.NamedVar(p.Name)
 	for _, b := range p.Bounds {
 		if c, ok := lookupConstraint(b); ok {
 			tv = hm.Bound(tv, c.Constraint)
@@ -40,7 +65,7 @@ func formatTypeParams(params []*TypeParam) string {
 	}
 	parts := make([]string, len(params))
 	for i, p := range params {
-		parts[i] = p.Name
+		parts[i] = p.Variance.Mark() + p.Name
 		if len(p.Bounds) > 0 {
 			bounds := make([]string, len(p.Bounds))
 			for j, b := range p.Bounds {
@@ -196,7 +221,7 @@ func withTypeParams(ctx context.Context, params []*TypeParam) context.Context {
 	}
 	names := map[hm.TypeVariable]bool{}
 	for _, p := range params {
-		if r := []rune(p.Name); len(r) != 1 || r[0] < 'a' || r[0] > 'z' {
+		if !validTypeParamName(p.Name) {
 			continue // rejected by checkTypeParams
 		}
 		tv := p.variable()
@@ -234,11 +259,14 @@ func checkTypeParams(name string, params []*TypeParam, sig ...hm.Type) error {
 	}
 	declared := map[string]*TypeParam{}
 	for _, p := range params {
-		if r := []rune(p.Name); len(r) != 1 || r[0] < 'a' || r[0] > 'z' {
+		if !validTypeParamName(p.Name) {
 			return NewInferError(fmt.Errorf("type parameter %s: a type parameter is a single lowercase letter, like `a`", p.Name), p)
 		}
 		if _, dup := declared[p.Name]; dup {
 			return NewInferError(fmt.Errorf("type parameter %s is declared twice", p.Name), p)
+		}
+		if p.Variance != hm.Invariant {
+			return NewInferError(fmt.Errorf("type parameter %s%s: only a generic type's parameters have a variance; %s's are picked per call, so write %s", p.Variance.Mark(), p.Name, name, p.Name), p)
 		}
 		declared[p.Name] = p
 		for _, b := range p.Bounds {

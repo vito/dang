@@ -332,40 +332,57 @@ FieldSelection <- alias:(a:(Id / ReservedName) ColonToken _ { return a, nil })? 
   }, nil
 }
 
-InterfaceDecl <- InterfaceToken _ name:Symbol implements:(_ i:Implements { return i, nil })? _ block:HeadersBlock {
+InterfaceDecl <- InterfaceToken _ name:Symbol params:TypeParamList? implements:(_ i:Implements { return i, nil })? _ block:HeadersBlock {
+  impls, implArgs := splitTypeRefs(implements)
   return &InterfaceDecl{
     Name: name.(*Symbol),
+    TypeParams: sliceOf[*TypeParam](params),
     Value: block.(*Block),
-    Implements: sliceOf[*Symbol](implements),
+    Implements: impls,
+    ImplementsArgs: implArgs,
     Visibility: PublicVisibility,
     Loc: c.Loc(),
   }, nil
 }
 InterfaceToken <- "interface" !WordChar
 
-UnionDecl <- UnionToken _ name:Symbol _ '=' _ first:Symbol rest:(_ '|' _ s:Symbol { return s, nil })* {
+UnionDecl <- UnionToken _ name:Symbol params:TypeParamList? _ '=' _ first:TypeRef rest:(_ '|' _ s:TypeRef { return s, nil })* {
+  members, memberArgs := splitTypeRefs(sliceOfPrepend[typeRef](first, rest))
   return &UnionDecl{
     Name:       name.(*Symbol),
-    Members:    sliceOfPrepend[*Symbol](first, rest),
+    TypeParams: sliceOf[*TypeParam](params),
+    Members:    members,
+    MemberArgs: memberArgs,
     Visibility: PublicVisibility,
     Loc:        c.Loc(),
   }, nil
 }
 UnionToken <- "union" !WordChar
 
-ObjectDecl <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, nil })* TypeToken _ name:Symbol implements:(_ i:Implements { return i, nil })? suffixDirectives:DirectiveApplication* _ block:Block {
+ObjectDecl <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, nil })* TypeToken _ name:Symbol params:TypeParamList? implements:(_ i:Implements { return i, nil })? suffixDirectives:DirectiveApplication* _ block:Block {
+  impls, implArgs := splitTypeRefs(implements)
   return &ObjectDecl{
     Name: name.(*Symbol),
+    TypeParams: sliceOf[*TypeParam](params),
     Value: block.(*Block),
-    Implements: sliceOf[*Symbol](implements),
+    Implements: impls,
+    ImplementsArgs: implArgs,
     Visibility: PublicVisibility, // TODO
     Directives: append(sliceOf[*DirectiveApplication](prefixDirectives), sliceOf[*DirectiveApplication](suffixDirectives)...),
     Loc: c.Loc(),
   }, nil
 }
 TypeToken <- "type" !WordChar
-Implements <-  ImplementsToken _ first:Symbol rest:(_ AmpersandToken _ i:Symbol { return i, nil })* {
-  return sliceOfPrepend[*Symbol](first, rest), nil
+Implements <-  ImplementsToken _ first:TypeRef rest:(_ AmpersandToken _ i:TypeRef { return i, nil })* {
+  return sliceOfPrepend[typeRef](first, rest), nil
+}
+// A type named where a declaration relates to it (an interface it
+// implements, a union's member), applied to type arguments when generic.
+TypeRef <- name:Symbol args:TypeArgList? {
+  return typeRef{Name: name.(*Symbol), Args: sliceOf[TypeNode](args)}, nil
+}
+TypeArgList <- ImmediateBracket _ args:(a:Type Sep { return a, nil })* last:Type? _ ']' {
+  return sliceOfAppend[TypeNode](args, last), nil
 }
 ImplementsToken <- "implements" !WordChar
 
@@ -549,12 +566,18 @@ TypeParamList <- ImmediateBracket _ first:TypeParam rest:(Sep p:TypeParam { retu
 }
 // A type parameter's name is a single lowercase letter for now (checked with
 // the signature), but the grammar takes a word so that longer names can come.
-TypeParam <- name:WordToken bounds:(_ ColonToken _ b:TypeBounds { return b, nil })? {
+// A generic type's parameter may be marked covariant (`+a`) or
+// contravariant (`-a`); a function's may not (checked with the signature).
+TypeParam <- variance:VarianceMark? name:WordToken bounds:(_ ColonToken _ b:TypeBounds { return b, nil })? {
   return &TypeParam{
     Name: name.(string),
+    Variance: varianceOf(variance),
     Bounds: sliceOf[*NamedTypeNode](bounds),
     Loc: c.Loc(),
   }, nil
+}
+VarianceMark <- [+-] {
+  return string(c.text), nil
 }
 TypeBounds <- first:NamedType rest:(_ AmpersandToken _ b:NamedType { return b, nil })* {
   return sliceOfPrepend[*NamedTypeNode](first, rest), nil
@@ -769,8 +792,8 @@ ObjectTypeField <- key:(Id / ReservedName) _ ColonToken _ type_:Type {
 NonNull <- inner:Type BangToken {
   return NonNullTypeNode{inner.(TypeNode)}, nil
 }
-TypeVariable <- v:[a-z] {
-  return VariableTypeNode{v.([]byte)[0]}, nil
+TypeVariable <- [a-z] {
+  return VariableTypeNode{Name: string(c.text), Loc: c.Loc()}, nil
 }
 
 BangToken <- '!'
