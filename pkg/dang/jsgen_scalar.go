@@ -139,10 +139,20 @@ var jsGoScalarHooks = map[*Type]string{
 }
 
 // scalarHook returns the JS function of a scalar's new() hook, emitting it,
-// or "" when t has none.
-func (g *jsGen) scalarHook(t *Type) string {
+// or "" when t has none. Code at n needs it: a hook the JS backend lacks
+// fails there.
+func (g *jsGen) scalarHook(n SourceLocatable, t *Type) string {
 	if hook, ok := jsGoScalarHooks[t]; ok {
 		return hook
+	}
+	if t.GoScalarHook() != nil {
+		// YAML and TOML: validating them is decoding them.
+		msg := jsUnsupportedStatic(t)
+		if msg == "" {
+			msg = t.Named + " values are not supported by the JS backend yet"
+		}
+		g.failAt(n, "%s", msg)
+		return ""
 	}
 	d := g.declOfType(t)
 	if d == nil || d.kind != jsDeclScalar || d.class.ctor == nil {
@@ -249,29 +259,24 @@ func (g *jsGen) emitStatics(d *jsDecl) string {
 	return b.String()
 }
 
-// materialize applies what the interpreter's materializeValue does to a
-// value of static type src handed off at target: a String (or, under an
-// explicit cast, another custom scalar) becoming a custom scalar runs its
-// new() hook, element by element in lists and maps. Everything else is
-// already what it becomes.
-func (g *jsGen) materialize(fn *jsFn, v string, src, target hm.Type) string {
-	return g.materializeAt(fn, v, src, target, "")
-}
-
-// materializeAt is materialize at a Coerce's Path (the field, parameter or
-// variable handed the value), which a failing hook's error names, with the
-// element's index or key in a list or map, as materializeError does.
-func (g *jsGen) materializeAt(fn *jsFn, v string, src, target hm.Type, path string) string {
+// materializeAt applies what the interpreter's materializeValue does to a
+// value of static type src handed off at target by code at n: a String (or,
+// under an explicit cast, another custom scalar) becoming a custom scalar
+// runs its new() hook, element by element in lists and maps. Everything else
+// is already what it becomes. A failing hook's error names the Coerce's Path
+// (the field, parameter or variable handed the value), with the element's
+// index or key in a list or map, as materializeError does.
+func (g *jsGen) materializeAt(fn *jsFn, n SourceLocatable, v string, src, target hm.Type, path string) string {
 	pathJS := ""
 	if path != "" && path != "$" {
 		pathJS = jsQuote(path)
 	}
-	return g.materializePath(fn, v, src, target, pathJS)
+	return g.materializePath(fn, n, v, src, target, pathJS)
 }
 
 // materializePath does materializeAt's work with the path as a JS
 // expression, "" for none.
-func (g *jsGen) materializePath(fn *jsFn, v string, src, target hm.Type, pathJS string) string {
+func (g *jsGen) materializePath(fn *jsFn, n SourceLocatable, v string, src, target hm.Type, pathJS string) string {
 	if src == nil || target == nil {
 		return v
 	}
@@ -282,7 +287,7 @@ func (g *jsGen) materializePath(fn *jsFn, v string, src, target hm.Type, pathJS 
 		if st == nil || st == tt || st.Kind != ScalarKind || isPrimitiveScalar(st) && st != StringType {
 			return v
 		}
-		hook := g.scalarHook(tt)
+		hook := g.scalarHook(n, tt)
 		if hook == "" {
 			return v
 		}
@@ -302,7 +307,7 @@ func (g *jsGen) materializePath(fn *jsFn, v string, src, target hm.Type, pathJS 
 		if pathJS != "" {
 			elPath = pathJS + " + " + elPath
 		}
-		el := g.materializePath(fn, x, sl.Type, tt.Type, elPath)
+		el := g.materializePath(fn, n, x, sl.Type, tt.Type, elPath)
 		if el == x {
 			return v
 		}
@@ -319,7 +324,7 @@ func (g *jsGen) materializePath(fn *jsFn, v string, src, target hm.Type, pathJS 
 		if pathJS != "" {
 			elPath = pathJS + " + " + elPath
 		}
-		el := g.materializePath(fn, x, sm.Type, tt.Type, elPath)
+		el := g.materializePath(fn, n, x, sm.Type, tt.Type, elPath)
 		if el == x {
 			return v
 		}

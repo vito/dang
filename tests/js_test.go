@@ -71,3 +71,25 @@ func TestJSConformance(t *testing.T) {
 		})
 	}
 }
+
+// TestJSRefusesCodecScalars: a YAML or TOML value is validated by parsing
+// it, which the JS backend can't do yet, so code that makes one from a
+// String doesn't compile rather than accepting anything.
+func TestJSRefusesCodecScalars(t *testing.T) {
+	for name, src := range map[string]string{
+		"cast":   "let s = \"a: [\"\nlet y = (s :: YAML!)\n",
+		"let":    "let x: TOML! = \"a = 1\"\n",
+		"decode": "type Doc {\n  body: YAML!\n}\n\nlet d: Doc! = JSON.decode(\"{}\")\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "main.dang")
+			if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := dang.CompileJS(context.Background(), file, dang.JSOptions{})
+			if err == nil || !strings.Contains(err.Error(), "decoding are not supported by the JS backend yet") {
+				t.Fatalf("want the codec refused, got %v", err)
+			}
+		})
+	}
+}

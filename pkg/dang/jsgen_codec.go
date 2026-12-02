@@ -19,7 +19,7 @@ func (g *jsGen) coerce(fn *jsFn, sc *jsScope, c *Coerce, auto bool) string {
 	v := g.exprAuto(fn, sc, c.Expr, auto)
 	if !coerceAtRuntime(c) {
 		// Anything else is a String becoming a custom scalar, if anything.
-		return g.materializeAt(fn, v, staticType(c.Expr), c.Target, c.Path)
+		return g.materializeAt(fn, c, v, staticType(c.Expr), c.Target, c.Path)
 	}
 	return g.matJS(sc, v, g.typeDescAt(c, c.Target), c.Path)
 }
@@ -292,7 +292,7 @@ func (g *jsGen) namedDesc(t *Type) string {
 		}
 		return fmt.Sprintf(`{k: "enum", e: %s, nm: %s}`, ref, jsQuote(t.Name()))
 	case ScalarKind:
-		hook := g.scalarHook(t)
+		hook := g.scalarHook(g.descAt, t)
 		if hook == "" {
 			hook = "null"
 		}
