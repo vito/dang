@@ -651,9 +651,20 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 	paramScope := newJSScope(boundary)
 	params := ""
 	fn.names["self"]++
-	// Their code sees the instance as it was made, once it is.
-	typeCode := &jsScope{parent: typeScope, vars: map[string]*jsVar{}, class: c}
-	g.nestedTypesIn(fn, typeScope, typeCode, c, append(fieldNodes(c.stored), nd)...)
+	args := make([]string, len(c.stored))
+	for i, f := range c.stored {
+		args[i] = values[f.Name.Name]
+	}
+	made := fmt.Sprintf("new %s(%s)", name, strings.Join(args, ", "))
+	letSelf := "let self = " + made + ";"
+	if len(c.nested) > 0 {
+		// Their code sees the instance as it was made, once it is; while
+		// the field defaults run, one made of the fields so far.
+		fn.emit("let self;")
+		letSelf = "self = " + made + ";"
+		typeCode := &jsScope{parent: typeScope, vars: map[string]*jsVar{}, class: c, self: "(self ?? " + made + ")"}
+		g.nestedTypesIn(fn, typeScope, typeCode, c, append(fieldNodes(c.stored), nd)...)
+	}
 	paramLines := fn.capture(func() {
 		// As a function's: an explicit null takes the default too.
 		params = g.params(fn, paramScope, fb)
@@ -665,12 +676,8 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 		v := g.expr(fn, fieldScope, f.Value)
 		fn.emit(values[f.Name.Name] + " = " + v + ";")
 	}
-	args := make([]string, len(c.stored))
-	for i, f := range c.stored {
-		args[i] = values[f.Name.Name]
-	}
 	fn.class = c
-	fn.emit(fmt.Sprintf("let self = new %s(%s);", name, strings.Join(args, ", ")))
+	fn.emit(letSelf)
 	fn.emitLines(paramLines, 0)
 	last := g.blockForms(fn, paramScope, nd.BodyBlock.Forms)
 	fn.emit(fmt.Sprintf("const $r = %s;", last))

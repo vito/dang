@@ -309,3 +309,25 @@ let shell = Shell(1)
 print(shell.a)
 print(shell.seen)
 assert { shell.a == 15 and shell.seen == 8 }
+
+# A field default may use such a type before the instance is made: its code
+# reads the fields as the defaults have set them so far.
+type Husk {
+  a: Int! = 5
+
+  type Seed {
+    v: Int! = 1
+
+    get: Int! { a * 10 + v }
+  }
+
+  seen: Int! = Seed.get
+
+  new(x: Int!) {
+    self.a = x
+    self
+  }
+}
+
+print(Husk(2).seen)
+assert { Husk(2).seen == 51 and Husk(2).a == 2 }
