@@ -11,6 +11,14 @@ assert { String.fromBytes([104, 255, 105]) == "h\xffi" }
 print("a\xc3b")
 print(String.fromBytes([104, 255, 105]))
 
+# Mapping or cutting a string by runes reads an invalid byte as U+FFFD.
+print("\xc3x".toUpper)
+print("A\xc3".toLower)
+print("\xc3xyz".truncate(2))
+assert { "\xc3x".toUpper.bytes == [239, 191, 189, 88] }
+assert { "\xc3xyz".truncate(2).bytes == [239, 191, 189, 120] }
+assert { "\xc3x".truncate(5).bytes == [195, 120] }
+
 # Strings order by their bytes, invalid ones included.
 let sorted = ["é", "\xc3", "éx", "\xff", "💀", "z", "\xc3a"].sort
 print(sorted)

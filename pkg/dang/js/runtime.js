@@ -537,11 +537,19 @@ function $cutset(set) {
   return (cp) => cps.has(cp);
 }
 
+// $rune is a code point as Go's []rune and strings.Map see it: a byte of
+// invalid UTF-8 (see $fromBytes) is U+FFFD.
+function $rune(ch) {
+  const c = ch.charCodeAt(0);
+  return c >= 0xdc80 && c <= 0xdcff ? "\ufffd" : ch;
+}
+
 function $mapRunes(s, f) {
   // Fast path: ASCII maps one to one.
   if (/^[\x00-\x7f]*$/.test(s)) return f(s);
   let out = "";
-  for (const ch of s) {
+  for (let ch of s) {
+    ch = $rune(ch);
     const m = f(ch);
     out += m.length === ch.length || [...m].length === 1 ? m : ch;
   }
@@ -641,7 +649,7 @@ const $S = {
   truncate(s, n) {
     if (n <= 0) return "";
     const cps = Array.from(s);
-    return cps.length <= n ? s : cps.slice(0, n).join("");
+    return cps.length <= n ? s : cps.slice(0, n).map($rune).join("");
   },
   length(s) { return $cpLen(s); },
   isEmpty(s) { return s === ""; },
