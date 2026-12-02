@@ -48,11 +48,43 @@ func coerceAtRuntime(c *Coerce) bool {
 		return branchesHoldDecoded(c.Expr) && !isDecodedType(c.Target)
 	}
 	if holdsDecoded(src) {
-		_, srcDecoded := baseType(src).(DecodedType)
-		_, dstDecoded := baseType(c.Target).(DecodedType)
-		return !(srcDecoded && dstDecoded)
+		return !keepsDecoded(src, c.Target, true)
 	}
 	return stringIntoEnum(src, c.Target)
+}
+
+// keepsDecoded reports whether materializing src as dst converts nothing:
+// both hold Decoded at the same places, through lists and maps. At the top,
+// nullability is the type checker's. Inside, nullability must match: a null
+// element going where a non-null one goes would raise, and Decoded data
+// holding null going where a nullable Decoded goes becomes null.
+func keepsDecoded(src, dst hm.Type, top bool) bool {
+	src, dst = hm.ResolveWeak(src), hm.ResolveWeak(dst)
+	if !top && isNonNull(dst) != isNonNull(src) {
+		return false
+	}
+	if !top && !isNonNull(dst) && isDecodedType(dst) {
+		return false
+	}
+	if top && !isDecodedType(src) {
+		switch baseType(dst).(type) {
+		case hm.TypeVariable, hm.NullableTypeVariable:
+			// A list or map handed to a type variable stays as it is.
+			return true
+		}
+	}
+	switch d := baseType(dst).(type) {
+	case DecodedType:
+		_, ok := baseType(src).(DecodedType)
+		return ok
+	case ListType:
+		s, ok := baseType(src).(ListType)
+		return ok && keepsDecoded(s.Type, d.Type, false)
+	case MapType:
+		s, ok := baseType(src).(MapType)
+		return ok && keepsDecoded(s.Type, d.Type, false)
+	}
+	return false
 }
 
 // branchesHoldDecoded reports whether a value n gives may be Decoded data,
