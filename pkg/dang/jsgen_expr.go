@@ -1356,9 +1356,9 @@ func (g *jsGen) caseExpr(fn *jsFn, sc *jsScope, c *Case) string {
 		if clause.IsTypePattern() && clause.decodedPatternType != nil {
 			// Decoded data matches an arm by its shape; the arm's data
 			// then materializes like a cast.
-			d := g.typeDesc(clause.decodedPatternType)
+			d := g.typeDescAt(clause, clause.decodedPatternType)
 			cond = fmt.Sprintf("$dmatch(%s, %d, %t)", subject, d, c.nullableDecoded)
-			bound = fmt.Sprintf("$mat(%s, %d, \"\")", subject, d)
+			bound = g.matJS(armScope, subject, d, "")
 		} else if clause.IsTypePattern() {
 			t := clause.matchType
 			if t == nil && clause.resolvedMemberType != nil {

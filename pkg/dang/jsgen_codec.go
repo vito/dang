@@ -21,10 +21,15 @@ func (g *jsGen) coerce(fn *jsFn, sc *jsScope, c *Coerce, auto bool) string {
 		// Anything else is a String becoming a custom scalar, if anything.
 		return g.materializeAt(fn, v, staticType(c.Expr), c.Target, c.Path)
 	}
-	mat := fmt.Sprintf("$mat(%s, %d, %s)", v, g.typeDesc(c.Target), jsQuote(c.Path))
-	if ctors := sc.localCtors(); len(ctors) > 0 {
-		// Local types decode through the factories of the evaluation
-		// this code sees (see objectDesc).
+	return g.matJS(sc, v, g.typeDescAt(c, c.Target), c.Path)
+}
+
+// matJS materializes v as descriptor id at path. Local types the descriptor
+// reaches decode through the factories of the evaluation sc sees (see
+// objectDesc), which $withLocal sets for the duration.
+func (g *jsGen) matJS(sc *jsScope, v string, id int, path string) string {
+	mat := fmt.Sprintf("$mat(%s, %d, %s)", v, id, jsQuote(path))
+	if ctors := sc.localCtors(g.descLocals(id)); len(ctors) > 0 {
 		mat = fmt.Sprintf("$withLocal([%s], () => %s)", strings.Join(ctors, ", "), mat)
 	}
 	return mat
@@ -122,22 +127,67 @@ func stringIntoEnum(src, dst hm.Type) bool {
 	return false
 }
 
+// typeDescAt is typeDesc for code at n, which an error building the
+// descriptor names.
+func (g *jsGen) typeDescAt(n SourceLocatable, t hm.Type) int {
+	saved := g.descAt
+	g.descAt = n
+	defer func() { g.descAt = saved }()
+	return g.typeDesc(t)
+}
+
 // typeDesc returns the index in $D of the descriptor of t, building it (and
 // those of the types it holds) the first time.
 func (g *jsGen) typeDesc(t hm.Type) int {
 	key := descKey(t)
-	if id, ok := g.descIDs[key]; ok {
-		return id
+	id, ok := g.descIDs[key]
+	if !ok {
+		if g.descIDs == nil {
+			g.descIDs = map[string]int{}
+		}
+		id = len(g.descs)
+		g.descIDs[key] = id
+		// Reserved before it's built, so a recursive type refers to
+		// itself.
+		g.descs = append(g.descs, "")
+		g.descDeps = append(g.descDeps, nil)
+		g.descLocal = append(g.descLocal, nil)
 	}
-	if g.descIDs == nil {
-		g.descIDs = map[string]int{}
+	if n := len(g.descBuilding); n > 0 {
+		parent := g.descBuilding[n-1]
+		g.descDeps[parent] = append(g.descDeps[parent], id)
 	}
-	id := len(g.descs)
-	g.descIDs[key] = id
-	// Reserved before it's built, so a recursive type refers to itself.
-	g.descs = append(g.descs, "")
-	g.descs[id] = g.buildDesc(t)
+	if !ok {
+		g.descBuilding = append(g.descBuilding, id)
+		g.descs[id] = g.buildDesc(t)
+		g.descBuilding = g.descBuilding[:len(g.descBuilding)-1]
+	}
 	return id
+}
+
+// descLocals lists the local types whose factories materializing as
+// descriptor id may call: those it reaches.
+func (g *jsGen) descLocals(id int) map[*jsDecl]bool {
+	var locals map[*jsDecl]bool
+	seen := map[int]bool{}
+	var walk func(int)
+	walk = func(i int) {
+		if seen[i] {
+			return
+		}
+		seen[i] = true
+		if d := g.descLocal[i]; d != nil {
+			if locals == nil {
+				locals = map[*jsDecl]bool{}
+			}
+			locals[d] = true
+		}
+		for _, dep := range g.descDeps[i] {
+			walk(dep)
+		}
+	}
+	walk(id)
+	return locals
 }
 
 func descKey(t hm.Type) string {
@@ -358,6 +408,9 @@ func (g *jsGen) objectDesc(t *Type, none string) string {
 		// The factory of the evaluation the decoding code sees, which
 		// $withLocal sets on the base class.
 		mk = "(...a) => " + d.js + ".$new(...a)"
+		if n := len(g.descBuilding); n > 0 {
+			g.descLocal[g.descBuilding[n-1]] = d
+		}
 	}
 	return fmt.Sprintf(`{k: "obj", nm: %s, mk: %s, p: [%s], kn: {%s}}`,
 		jsQuote(t.Name()), mk, strings.Join(ps, ", "), strings.Join(known, ", "))

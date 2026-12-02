@@ -147,14 +147,17 @@ type jsLocalCtor struct {
 	js   string
 }
 
-// localCtors lists, as JS (base, factory) pairs, the factories of the local
-// types sc sees: those of its scope's evaluation.
-func (sc *jsScope) localCtors() []string {
+// localCtors lists, as JS (base, factory) pairs, the factories sc sees (its
+// scope's evaluation's) of the local types among want.
+func (sc *jsScope) localCtors(want map[*jsDecl]bool) []string {
+	if len(want) == 0 {
+		return nil
+	}
 	seen := map[*jsDecl]bool{}
 	var pairs []string
 	for s := sc; s != nil; s = s.parent {
 		for i := len(s.ctors) - 1; i >= 0; i-- {
-			if c := s.ctors[i]; !seen[c.decl] {
+			if c := s.ctors[i]; want[c.decl] && !seen[c.decl] {
 				seen[c.decl] = true
 				pairs = append(pairs, c.decl.js, c.js)
 			}

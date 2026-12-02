@@ -156,6 +156,15 @@ type jsGen struct {
 	// (see typeDesc).
 	descs   []string
 	descIDs map[string]int
+	// descDeps are the descriptors each one names, and descLocal the local
+	// type each one decodes into, if any: what $withLocal must set for it.
+	descDeps  [][]int
+	descLocal []*jsDecl
+	// descBuilding are the descriptors being built, innermost last.
+	descBuilding []int
+	// descAt is the code a descriptor is being built for, which errors
+	// name.
+	descAt SourceLocatable
 	// bases are the base classes of local types (see localClass).
 	bases []string
 	// frags are the classes of inline fragments' results (see fragments).
