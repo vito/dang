@@ -301,7 +301,12 @@ type Type struct {
 	typeParams []hm.TypeVariable
 	// variances are a generic type's parameters' declared variances (see
 	// variance.go), nil when all are invariant.
-	variances     []hm.Variance
+	variances []hm.Variance
+	// methods names an object type's members declared as methods (with a
+	// body), as opposed to fields, whatever their types: a method whose
+	// signature goes against a declared variance is sealed (see
+	// variance.go), a field so typed is an error.
+	methods       map[string]bool
 	origin        *Type
 	typeArgs      []hm.Type
 	instances     *instanceTable

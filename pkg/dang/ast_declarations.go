@@ -758,6 +758,9 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		if err := checkStaticWrite(r); err != nil {
 			return nil, err
 		}
+		if err := checkSealedWrite(env, r); err != nil {
+			return nil, err
+		}
 		// Every link must be stored (not computed) and non-null (or
 		// asserted with !): there must be something to copy the write into.
 		if err := checkPathLinks(env, r.Target); err != nil {

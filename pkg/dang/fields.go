@@ -999,6 +999,23 @@ func (c *ObjectDecl) findNewConstructor() *NewConstructorDecl {
 	return findNewConstructorIn(c.Value)
 }
 
+// methodNames names the members the body declares as methods: those with a
+// body of their own, rather than fields.
+func (c *ObjectDecl) methodNames() map[string]bool {
+	var names map[string]bool
+	for _, form := range c.bodyFormsWithoutNew() {
+		switch f := form.(type) {
+		case *FieldDecl:
+			if _, ok := f.Value.(*FunDecl); ok {
+				setIn(&names, f.Name.Name, true)
+			}
+		case *FunDecl:
+			setIn(&names, f.Named, true)
+		}
+	}
+	return names
+}
+
 // bodyFormsWithoutNew returns the object body forms excluding the NewConstructorDecl
 func (c *ObjectDecl) bodyFormsWithoutNew() []Node {
 	return formsWithoutNew(c.Value)
@@ -1017,6 +1034,7 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	if err := declareTypeParams(object, c.TypeParams); err != nil {
 		return err
 	}
+	object.methods = c.methodNames()
 	c.Inferred = object
 	c.SetInferredType(object)
 	if c.DocString != "" {
