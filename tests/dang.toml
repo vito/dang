@@ -48,6 +48,10 @@ path = "./importview"
 [imports.Widgets]
 path = "./importwidgets"
 
+# A native Dang module importing its own copy of Widgets.
+[imports.Forms]
+path = "./importforms"
+
 [imports.Levels]
 path = "./importlevels"
 

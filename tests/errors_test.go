@@ -151,6 +151,7 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 		// importer of both can't mix with its own copy's.
 		{"View", "importview"},
 		{"Widgets", "importwidgets"},
+		{"Forms", "importforms"},
 	} {
 		dir, err := filepath.Abs(native.dir)
 		require.NoError(t, err)

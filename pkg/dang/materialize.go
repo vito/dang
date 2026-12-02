@@ -663,11 +663,14 @@ func diagnoseAssignment(have, want hm.Type) error {
 			have, want, meta.Named)
 	}
 	haveMod, wantMod, issues, ok := walkAssignment(have, want)
-	if h, w := findTwins(have, want, 0); h != nil && (h != haveMod || w != wantMod) {
-		// Types that print alike, inside have and want or as a supertype
-		// of have (a plain pair of them is explained below).
+	if h, w := findTwins(have, want, 0); h != nil && (!ok || len(issues) == 0 || !wantMod.isStructural()) &&
+		(h != haveMod || w != wantMod) {
+		// Types that print alike, inside have and want, as a supertype of
+		// have, or as two instances of copies of one generic type. (A plain
+		// pair of copies is explained below. An interface taking types by
+		// shape could still take have, so its missing fields say more.)
 		haveStr, wantStr := twinStrings(have, want)
-		return fmt.Errorf("cannot use %s as %s: these are two different types named %s",
+		return fmt.Errorf("cannot use %s as %s: the two %s types come from different modules and do not unify across the module boundary; share behavior through an interface instead",
 			haveStr, wantStr, h.Named)
 	}
 	if !ok {
@@ -725,7 +728,8 @@ func diagnoseAssignment(have, want hm.Type) error {
 		return fmt.Errorf("cannot use %s as %s: %s is structurally compatible with %s but %s is not declared as an implementation",
 			have, want, haveMod.Named, wantMod.Named, haveMod.Named)
 	}
-	return fmt.Errorf("cannot use %s as %s:\n  - %s", have, want, strings.Join(issues, "\n  - "))
+	haveStr, wantStr := twinStrings(have, want)
+	return fmt.Errorf("cannot use %s as %s:\n  - %s", haveStr, wantStr, strings.Join(issues, "\n  - "))
 }
 
 // walkAssignment unwraps matched NonNull/List wrappers and, when it

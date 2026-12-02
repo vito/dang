@@ -119,7 +119,12 @@ func loadDangModule(ctx context.Context, name, dir string) (*dangModule, error) 
 
 	mod := &dangModule{dir: dir, name: name, importer: "the main program"}
 	if home := moduleScopeFromContext(ctx); home != nil && home.dang != nil {
+		// The whole chain, so copies made in a diamond read apart: "View
+		// as imported by Widgets as imported by Forms".
 		mod.importer = home.dang.name
+		if home.dang.importer != "the main program" {
+			mod.importer += " as imported by " + home.dang.importer
+		}
 	}
 	if err := mod.compile(pushCompileStack(ctx, dir)); err != nil {
 		return nil, err

@@ -174,7 +174,7 @@ func TestProjectConfigImports(t *testing.T) {
 	configDir := filepath.Dir(configPath)
 	resolved, err := ResolveImportConfigs(ctx, config, configDir)
 	require.NoError(t, err)
-	require.Len(t, resolved, 14)
+	require.Len(t, resolved, 15)
 
 	// Verify we got schemas for both GraphQL imports, and a module dir for each
 	// native Dang import (Lib/Util/Calc/Enums), which carries no schema/client.
@@ -220,7 +220,7 @@ func TestLoadProjectConfig(t *testing.T) {
 	config, err := LoadProjectConfig("../../tests/dang.toml")
 	require.NoError(t, err)
 	require.NotNil(t, config)
-	require.Len(t, config.Imports, 14)
+	require.Len(t, config.Imports, 15)
 	require.NotNil(t, config.Imports["Test"])
 	require.Equal(t, "./gqlserver/schema.graphqls", config.Imports["Test"].Schema)
 	require.NotNil(t, config.Imports["Other"])
@@ -246,6 +246,7 @@ func TestLoadProjectConfig(t *testing.T) {
 	// Generic types across modules, and a module with its own copy of View.
 	require.Equal(t, "./importview", config.Imports["View"].Path)
 	require.Equal(t, "./importwidgets", config.Imports["Widgets"].Path)
+	require.Equal(t, "./importforms", config.Imports["Forms"].Path)
 }
 
 func TestDaggerImportSource(t *testing.T) {

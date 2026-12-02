@@ -8,3 +8,5 @@ interface Widget[m] {
 }
 
 blank: View.Element[String!]! { View.el("div") }
+
+takes(n: View.Node[String!]!): String! { n.render }
