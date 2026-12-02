@@ -152,3 +152,8 @@ let rec = {{
 }}
 assert { rec.a.map { l => l.msg } == ["1", "2"] }
 assert { rec.b.map { l => l.msg } == ["3"] }
+
+print(r.cmds)
+print(counts)
+print(noted)
+print(rec)

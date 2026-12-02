@@ -106,3 +106,8 @@ let emit = 1
 assert { emit == 1 }
 let quiet = collect Tick! { emit Tick(1) }
 assert { quiet.length == 1 }
+
+print(logs)
+print(run)
+print(all.map { l => l.msg }.join(" "))
+print(relayed)
