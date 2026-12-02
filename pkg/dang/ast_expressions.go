@@ -186,11 +186,12 @@ func notCallableError(callee Node, t hm.Type) error {
 // inferFunctionType handles type inference for FunctionType calls.
 //
 // Where a type is expected of the call's result, the callee's type
-// parameters are first pinned by it (pinToExpected), so the arguments are
-// checked as that result requires: `click[m](msg: m): Handler[m]!` where a
-// Handler[Msg!]! is expected takes an Add as a Msg!, rather than making a
-// Handler[Add!]. That is a hint only: when the call doesn't check with the
-// pinned signature, it is checked again as if nothing were expected.
+// parameters it fixes are first pinned by it (pinToExpected), so the
+// arguments are checked as that result requires: `click[m](msg: m):
+// Handler[m]!` where a Handler[Msg!]! is expected takes an Add as a Msg!,
+// rather than making a Handler[Add!]. That is a hint only: when the call
+// doesn't check with the pinned signature, it is checked again as if
+// nothing were expected.
 func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fresher, ft *hm.FunctionType) (hm.Type, error) {
 	ft = instantiateCallee(ft)
 	if pinned := c.pinToExpected(ctx, ft); pinned != nil {
@@ -205,21 +206,19 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 	return t, err
 }
 
-// pinToExpected returns ft with the type variables of its own that its
-// result has bound by the type expected of the call, or nil when there is
-// none, or the result can't be one.
+// pinToExpected returns ft with the type variables of its own that the
+// type expected of the call binds in its result, or nil when there are none.
+//
+// Only variables the result holds as a generic type's arguments are pinned
+// (`m` in `Handler[m]!`, not `a` in a bare `a`): arguments are invariant,
+// so a result fits the type expected only when those variables are exactly
+// what it binds them to, and checking the arguments with them pinned
+// rejects nothing that checking them unpinned would then accept. A bare
+// `a` may be any subtype of what is expected (`unbox(Box(Toggle(1)))` as a
+// Msg!), so it is left to the arguments.
 func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.FunctionType {
 	want := expectedTypeOf(ctx, c)
 	if !concreteHint(want) {
-		return nil
-	}
-	own := hm.TypeVarSet{}
-	for tv := range ft.FreeTypeVar() {
-		if !tv.IsRigid() && !tv.IsWeak() {
-			own[tv] = true
-		}
-	}
-	if len(own) == 0 {
 		return nil
 	}
 	ret := ft.Ret(false)
@@ -227,13 +226,22 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.Fu
 		// The call's result is null when the receiver is.
 		ret, _ = stripNonNull(ret)
 	}
+	own := hm.TypeVarSet{}
+	for tv := range typeArgVars(ret) {
+		if !tv.IsRigid() && !tv.IsWeak() {
+			own[tv] = true
+		}
+	}
+	if len(own) == 0 {
+		return nil
+	}
 	subs, err := hm.AssignableUncommitted(ret, want)
 	if err != nil {
 		return nil
 	}
 	pin := hm.NewSubs()
 	for _, s := range subs.Iter() {
-		if own[s.Tv] {
+		if own[s.Tv] && concreteHint(s.T) {
 			pin.Add(s.Tv, s.T)
 		}
 	}
@@ -247,13 +255,12 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.Fu
 // pinned by an expected result (pinToExpected) and unpinned the callee
 // without, and retry reports a failure the pinning may be to blame for:
 // one of the call's own checks, rather than the inference of an argument.
+//
+// Only the call's own checks count: an argument's own inference failing
+// within it is reported as it is, so a mistake deep in nested calls is
+// found once, not once per enclosing call's retry.
 func (c *FunCall) inferCall(ctx context.Context, env hm.Env, fresh hm.Fresher, ft, unpinned *hm.FunctionType) (_ hm.Type, retry bool, _ error) {
 	pin := callPin{pinned: unpinned != nil}
-	if pin.pinned && ft.Block() != nil && unpinned.Block() != nil {
-		// The block's parameters have types the pinning chose: anything
-		// wrong in its body may be the pinning's doing.
-		pin.blockParams = !ft.Block().Arg().Eq(unpinned.Block().Arg())
-	}
 	t, err := c.inferCallChecked(ctx, env, fresh, ft, &pin)
 	return t, pin.retry, err
 }
@@ -261,9 +268,8 @@ func (c *FunCall) inferCall(ctx context.Context, env hm.Env, fresh hm.Fresher, f
 // callPin tracks a call checked with its callee pinned by an expected
 // result (see inferCall).
 type callPin struct {
-	pinned      bool
-	blockParams bool
-	retry       bool
+	pinned bool
+	retry  bool
 }
 
 // fail marks err, from one of the call's own checks, as one a pinned
@@ -381,7 +387,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		subs, misfit, err := c.inferBlockArg(blockCtx, env, fresh, ft)
 		if err != nil {
 			err = fmt.Errorf("block argument: %w", err)
-			if misfit || pin.blockParams {
+			if misfit {
 				err = pin.fail(err)
 			}
 			return nil, err
@@ -673,6 +679,13 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 	dt, isMono := scheme.Type()
 	if !isMono {
 		return value, nil, nil, false, fmt.Errorf("argument %q has a polymorphic type", key)
+	}
+
+	// An earlier inference of this call (one with its callee pinned, say)
+	// wrapped the argument for the parameter type it had then; it is
+	// checked afresh against this one.
+	if co, ok := value.(*Coerce); ok {
+		value = co.Expr
 	}
 
 	// Infer the argument type. A function value passed for a parameter that

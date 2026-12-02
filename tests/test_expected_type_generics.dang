@@ -119,9 +119,10 @@ assert { page(Model(editing: true)).render.contains("<button>done</button>") }
 let h = click(Add) :: Handler[Msg!]!
 assert { h.event == "click" }
 
-# The hint is only a hint: where the result's type would make the call fail,
-# the call is checked as if nothing were expected, and its result then fits
-# the type expected as usual.
+# The hint is only a hint. A result that is a bare type parameter may be
+# any subtype of what is expected, so the arguments decide it, as without
+# the hint: unbox's a is Toggle!, and its result is then a Msg! as usual,
+# and keep's block sees a Toggle!, not a Msg!.
 type Box[a] {
   item: a
 }
@@ -140,23 +141,20 @@ assert {
 let kept: Msg! = keep(Toggle(3)) { t => t.index }
 assert { kept != null }
 
-# Not only for generic types: the declared result is reduce's, so its empty
-# initial list is a [Attr!]!, whose elements' names the block can read.
-type Attr {
-  name: String!
-}
+# A `??` fallback is expected to be of the left side's type, nullable, but
+# id(5) is still an Int!, so the whole is too.
+id[a](x: a): a { x }
 
-uniq(xs: [Attr!]!): [Attr!]! {
-  xs.reduce([]) { acc, a =>
-    if (acc.any { b => b.name == a.name }) {
-      acc
-    } else {
-      acc + [a]
-    }
-  }
-}
+let maybe: Int = null
+let five: Int! = maybe ?? id(5)
+assert { five == 5 }
 
-assert { uniq([Attr("a"), Attr("b"), Attr("a")]).map { a => a.name } == ["a", "b"] }
+# With a Box[Int]! expected, mk's a is Int, though its argument is an Int!;
+# without, the Box[Int!]! it would make is no Box[Int]!.
+mk[a](x: a): Box[a]! { Box(x) }
+
+let nullableBox: Box[Int]! = mk(1)
+assert { nullableBox.item == 1 }
 
 # Contextual enum values reach block bodies and hints too.
 enum Color {

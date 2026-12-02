@@ -45,8 +45,16 @@ func (c *Coerce) GetSourceLocation() *SourceLocation {
 
 func (c *Coerce) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(c, func() (hm.Type, error) {
-		if _, err := c.Expr.Infer(ctx, env, fresh); err != nil {
+		t, err := c.Expr.Infer(ctx, env, fresh)
+		if err != nil {
 			return nil, err
+		}
+		// Inferred again (as a call is, when its callee pinned by the
+		// type expected of it doesn't check), the expression may no
+		// longer be what this was made for: then it is its own type,
+		// which the site checks and wraps again.
+		if _, err := hm.AssignableUncommitted(t, c.Target); err != nil && !isLiteralExpr(c.Expr) {
+			return t, nil
 		}
 		c.SetInferredType(c.Target)
 		return c.Target, nil

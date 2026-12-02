@@ -21,9 +21,9 @@ import (
 // make without knowing where the value goes. Its consumers:
 //
 //   - a bare name may be a value of the enum expected (contextualEnum);
-//   - a call pins its callee's type parameters by its result before its
-//     arguments are checked, so they are checked as the result requires
-//     (FunCall.pinToExpected);
+//   - a call pins the type parameters its result holds as a generic type's
+//     arguments before its arguments are checked, so they are checked as
+//     the result requires (FunCall.pinToExpected);
 //   - a list literal whose elements have no common type may still be a list
 //     of the element type expected (List.Infer).
 
@@ -110,6 +110,41 @@ func collectExpectedTypes(value Node, want hm.Type, types map[Node]hm.Type) {
 			}
 		}
 	}
+}
+
+// typeArgVars returns the type variables t holds as the arguments of a
+// generic type, where t must have them exactly to be some other type: in
+// `[Handler[m]!]!`, m, but in `a` or `[a]!`, nothing.
+func typeArgVars(t hm.Type) hm.TypeVarSet {
+	vars := hm.TypeVarSet{}
+	var walk func(hm.Type, int)
+	walk = func(t hm.Type, depth int) {
+		if t == nil || depth > 64 {
+			return
+		}
+		if a, ok := t.(hm.Applied); ok {
+			if ctor, args := a.TypeConstructor(); ctor != nil {
+				for _, arg := range args {
+					for tv := range arg.FreeTypeVar() {
+						vars[tv] = true
+					}
+				}
+				return
+			}
+		}
+		switch v := t.(type) {
+		case hm.NonNullType:
+			walk(v.Type, depth+1)
+		case ListType:
+			walk(v.Type, depth+1)
+		case GraphQLListType:
+			walk(v.Type, depth+1)
+		case MapType:
+			walk(v.Type, depth+1)
+		}
+	}
+	walk(t, 0)
+	return vars
 }
 
 // concreteHint reports whether t, an expected type, is known enough to
