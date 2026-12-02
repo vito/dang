@@ -293,6 +293,7 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 		floatArg = ", {" + strings.Join(floats, ", ") + "}"
 	}
 	fmt.Fprintf(&b, "$meta(%s, %s, [%s], [%s]%s);\n", name, jsQuote(c.od.Name.Name), strings.Join(fields, ", "), strings.Join(pub, ", "), floatArg)
+	b.WriteString(g.codecMeta(c))
 	b.WriteString(g.emitFactory(c))
 	return b.String()
 }

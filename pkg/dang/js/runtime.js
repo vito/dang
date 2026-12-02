@@ -185,8 +185,14 @@ function $enum(name, names) {
 
 function $eq(a, b) {
   if (a === b) return true;
+  // Decoded data holding null equals null.
+  if (a instanceof $Decoded && a.raw === null) a = null;
+  if (b instanceof $Decoded && b.raw === null) b = null;
   if (a == null || b == null) return a == b;
   if (typeof a !== "object" || typeof b !== "object") return false;
+  if (a instanceof $Decoded || b instanceof $Decoded) {
+    return a instanceof $Decoded && b instanceof $Decoded && $dataKey(a.raw) === $dataKey(b.raw);
+  }
   if (Array.isArray(a)) {
     if (!Array.isArray(b) || a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (!$eq(a[i], b[i])) return false;
@@ -300,7 +306,7 @@ function $disp(v) {
 // C1 controls and the non-graphic spaces/format characters are escaped.
 const $goEscapes = { 7: "\\a", 8: "\\b", 9: "\\t", 10: "\\n", 11: "\\v", 12: "\\f", 13: "\\r", 34: '\\"', 92: "\\\\" };
 const $nonPrint = /[\u00a0\u00ad\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff]/;
-function $quote(s) {
+function $quote(s, plain) {
   let out = '"';
   let prev = "";
   for (const ch of s) {
@@ -309,12 +315,15 @@ function $quote(s) {
     else if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) out += "\\x" + c.toString(16).padStart(2, "0");
     else if (c >= 0xdc80 && c <= 0xdcff) out += "\\x" + (c - 0xdc00).toString(16); // a byte of invalid UTF-8 (see $fromBytes)
     else if ($nonPrint.test(ch)) out += "\\u" + c.toString(16).padStart(4, "0");
-    else if (ch === "{" && prev === "$") out = out.slice(0, -1) + "\\${";
+    else if (ch === "{" && prev === "$" && !plain) out = out.slice(0, -1) + "\\${";
     else out += ch;
     prev = ch;
   }
   return out + '"';
 }
+
+// $goQuote is Go's strconv.Quote (%q), without Dang's `${` escape.
+function $goQuote(s) { return $quote(s, true); }
 
 function $repr(v) {
   if (v === null || v === undefined) return "null";
@@ -325,6 +334,7 @@ function $repr(v) {
     case "function": return "<function>";
   }
   if (Array.isArray(v)) return "[" + v.map($repr).join(", ") + "]";
+  if (v instanceof $Decoded) return $dataRepr(v.raw);
   if (v instanceof Map) {
     if (v.size === 0) return "[:]";
     return "[" + [...v].map(([k, x]) => $quote(k) + ": " + $repr(x)).join(", ") + "]";
@@ -816,6 +826,12 @@ const $M = {
 
 // ---- other builtins ----
 
+// $NS is a builtin namespace (JSON, Random), which shows as "module NAME".
+class $NS {
+  constructor(name, members) { Object.assign(this, members); this.$nsName = name; }
+  toString() { return "module " + this.$nsName; }
+}
+
 const $B = {
   String: $S,
   List: $L,
@@ -830,17 +846,494 @@ const $B = {
   Regexp: {
     escape(s) { return s.replace(/[\\.+*?()|[\]{}^$]/g, "\\$&"); },
   },
-  JSON: {
-    encode(v) { return JSON.stringify($toData(v)); },
-  },
-  Random: {
-    int(min, max) { return min + Math.floor(Math.random() * (max - min + 1)); },
+  JSON: new $NS("JSON", {
+    encode(v, indent, escapeHTML, sortKeys) { return $jsonEncode("JSON.encode", v, indent, escapeHTML, sortKeys); },
+    decode(data, strict) { return $jsonDecodeValue("JSON.decode", data, strict); },
+  }),
+  Random: new $NS("Random", {
+    int(min, max) {
+      if (min >= max) $runtimeError("random.int: min (" + min + ") must be less than max (" + max + ")");
+      return Math.min(min + Math.floor(Math.random() * (max - min)), max - 1);
+    },
     float() { return Math.random(); },
-  },
-  UUID: {
-    v4() { return crypto.randomUUID(); },
-  },
+    // Go's crypto/rand.Text: 26 base32 characters.
+    string() {
+      const a = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+      return Array.from($randomBytes(26), (x) => a[x % 32]).join("");
+    },
+  }),
+  UUID: new $NS("UUID", {
+    v4() {
+      const b = $randomBytes(16);
+      b[6] = (b[6] & 0x0f) | 0x40;
+      b[8] = (b[8] & 0x3f) | 0x80;
+      return $uuid(b);
+    },
+    v7() {
+      const b = $randomBytes(16);
+      let ms = Date.now();
+      for (let i = 5; i >= 0; i--) {
+        b[i] = ms % 256;
+        ms = Math.floor(ms / 256);
+      }
+      b[6] = (b[6] & 0x0f) | 0x70;
+      b[8] = (b[8] & 0x3f) | 0x80;
+      return $uuid(b);
+    },
+  }),
 };
+
+function $randomBytes(n) {
+  const b = new Uint8Array(n);
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) crypto.getRandomValues(b);
+  else for (let i = 0; i < n; i++) b[i] = Math.floor(Math.random() * 256);
+  return b;
+}
+
+function $uuid(b) {
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
+}
+
+// ---- data: encoding, decoding, Decoded ----
+// Decoded data (a $Decoded) holds the neutral tree a format decoded: null,
+// booleans, strings, $Num (a number as the format spelled it), arrays and
+// Maps (objects, whose keys have no order: they render sorted). Naming is the
+// decoding format ("JSON"), whose field directives a later cast reads keys
+// by; strict rejects keys no field reads. Encoding builds the same tree from
+// a value, with $DataObj for objects that keep their entries' order.
+
+class $DataError { constructor(message) { this.message = message; } }
+
+const $jsonNumRe = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
+// $rat reads a decimal number as a reduced fraction {n, d} of BigInts, as
+// Go's big.Rat.SetString does, or null.
+function $rat(s) {
+  const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(s);
+  if (!m || (m[2] === "" && (m[3] || "") === "")) return null;
+  const frac = m[3] || "";
+  const exp = Number(m[4] || 0) - frac.length;
+  if (Math.abs(exp) > 10000) return null;
+  let n = BigInt((m[1] === "-" ? "-" : "") + ((m[2] + frac).replace(/^0+(?=\d)/, "") || "0"));
+  let d = 1n;
+  if (exp >= 0) n *= 10n ** BigInt(exp);
+  else d = 10n ** BigInt(-exp);
+  let a = n < 0n ? -n : n, b = d;
+  while (b) [a, b] = [b, a % b];
+  if (a > 1n) { n /= a; d /= a; }
+  return { n, d };
+}
+
+// $numInt is a number as an Int, or undefined when it is not integral or out
+// of range.
+function $numInt(s) {
+  const r = $rat(s);
+  if (!r || r.d !== 1n || r.n > BigInt(Number.MAX_SAFE_INTEGER) || r.n < -BigInt(Number.MAX_SAFE_INTEGER)) return undefined;
+  return Number(r.n);
+}
+
+// $numFloat is Go's strconv.ParseFloat: a number, or undefined on error.
+function $numFloat(s) {
+  if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(s)) {
+    const f = Number(s);
+    return Number.isFinite(f) ? f : undefined;
+  }
+  const w = /^([+-]?)(inf|infinity|nan)$/i.exec(s);
+  if (w) return w[2].toLowerCase() === "nan" ? NaN : w[1] === "-" ? -Infinity : Infinity;
+  return undefined;
+}
+
+// $goG is Go's strconv.FormatFloat(f, 'g', -1, 64).
+function $goG(f) {
+  if (f === 0) return Object.is(f, -0) ? "-0" : "0";
+  const [m, e] = f.toExponential().split("e");
+  const exp = Number(e);
+  if (exp < -4 || exp >= 6) return m + "e" + (exp < 0 ? "-" : "+") + String(Math.abs(exp)).padStart(2, "0");
+  return String(f);
+}
+
+class $Num { constructor(s) { this.s = s; } }
+
+// $canonNum spells a decoded number as JSON would: as written when that is
+// JSON, else as the value an Int or a Float reads.
+function $canonNum(s) {
+  if ($jsonNumRe.test(s)) return s;
+  const r = $rat(s);
+  if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) return r.n.toString();
+  const f = $numFloat(s);
+  if (f === undefined || !Number.isFinite(f)) throw new $DataError("number " + s + " has no finite value");
+  return $goG(f);
+}
+
+function $canonData(raw) {
+  if (raw instanceof $Num) return new $Num($canonNum(raw.s));
+  if (Array.isArray(raw)) return raw.map($canonData);
+  if (raw instanceof Map) {
+    const m = new Map();
+    for (const [k, v] of raw) m.set(k, $canonData(v));
+    return m;
+  }
+  return raw;
+}
+
+// $dataKey renders data so equal data renders the same: keys sorted,
+// numbers by value (an inexact one, like .inf, by its spelling).
+function $dataKey(raw) {
+  if (raw === null) return "null";
+  if (raw instanceof $Num) {
+    const s = raw.s, i = s.search(/[eE]/);
+    if (i >= 0) {
+      const exp = Number(s.slice(i + 1));
+      if (!Number.isInteger(exp) || Math.abs(exp) > 1000) return "#" + s;
+    }
+    const r = $rat(s);
+    if (!r) return "#" + s;
+    return r.d === 1n ? r.n.toString() : r.n + "/" + r.d;
+  }
+  if (typeof raw === "string") return $goQuote(raw);
+  if (Array.isArray(raw)) return "[" + raw.map($dataKey).join(",") + "]";
+  if (raw instanceof Map) {
+    return "{" + [...raw.keys()].sort($strcmp).map((k) => $goQuote(k) + ":" + $dataKey(raw.get(k))).join(",") + "}";
+  }
+  return String(raw);
+}
+
+// $dataRepr writes data as the Dang literal of the same data.
+function $dataRepr(raw) {
+  try {
+    raw = $canonData(raw);
+  } catch (e) {
+    if (!(e instanceof $DataError)) throw e;
+  }
+  return $dataReprOf(raw);
+}
+
+function $dataReprOf(raw) {
+  if (raw === null) return "null";
+  if (typeof raw === "string") return $quote(raw);
+  if (raw instanceof $Num) return raw.s;
+  if (Array.isArray(raw)) return "[" + raw.map($dataReprOf).join(", ") + "]";
+  if (raw instanceof Map) {
+    if (raw.size === 0) return "[:]";
+    return "[" + [...raw.keys()].sort($strcmp).map((k) => $quote(k) + ": " + $dataReprOf(raw.get(k))).join(", ") + "]";
+  }
+  return String(raw);
+}
+
+function $dataKind(raw) {
+  if (raw === null) return "null";
+  if (typeof raw === "string") return "string";
+  if (typeof raw === "boolean") return "boolean";
+  if (raw instanceof $Num) return "number";
+  if (Array.isArray(raw)) return "array";
+  return "object";
+}
+
+// ---- encoding ----
+
+class $DataObj { constructor(entries) { this.entries = entries; } }
+
+// $encodeData converts a value to a data tree, naming fields with the
+// format's field directives ($codec, per class).
+function $encodeData(v, naming) {
+  if (v === null || v === undefined) return null;
+  switch (typeof v) {
+    case "string":
+    case "boolean":
+      return v;
+    case "number":
+      if (!Number.isFinite(v)) throw new $DataError((Number.isNaN(v) ? "NaN" : v > 0 ? "+Inf" : "-Inf") + " is not a finite number");
+      return new $Num(Object.is(v, -0) ? "-0" : String(v));
+  }
+  if (v instanceof $Decoded) return $canonData(v.raw);
+  if (Array.isArray(v)) return v.map((x) => $encodeData(x, naming));
+  if (v instanceof Map) return new $DataObj([...v].map(([k, x]) => [k, $encodeData(x, naming)]));
+  if (v instanceof $Enum) return v.name;
+  const C = v.constructor;
+  const record = $isRecord(v);
+  const codec = !record && C && C.$codec && C.$codec[naming];
+  const entries = [];
+  for (const k of record || !C || !C.$fields ? Object.keys(v) : C.$fields) {
+    const x = v[k];
+    if (typeof x === "function") continue;
+    const o = codec && codec[k];
+    if (o) {
+      if (o.ignore) continue;
+      if (o.omitNull && (x == null || (x instanceof $Decoded && x.raw === null))) continue;
+      if (o.omitEmpty && $isEmpty(x)) continue;
+    }
+    entries.push([o && o.key ? o.key : k, $encodeData(x, naming)]);
+  }
+  return new $DataObj(entries);
+}
+
+// $isEmpty is omitEmpty's test, Go's: null, "", 0, false, an empty list or
+// map, and Decoded data holding one of those.
+function $isEmpty(x) {
+  if (x == null || x === "" || x === 0 || x === false) return true;
+  if (Array.isArray(x)) return x.length === 0;
+  if (x instanceof Map) return x.size === 0;
+  if (x instanceof $Decoded) {
+    const r = x.raw;
+    if (r === null || r === "" || r === false) return true;
+    if (r instanceof $Num) return $numFloat(r.s) === 0;
+    if (Array.isArray(r)) return r.length === 0;
+    if (r instanceof Map) return r.size === 0;
+  }
+  return false;
+}
+
+// $dataEntries are an object node's entries: in order, or sorted with
+// sortKeys; decoded data's always sorted. Keys sort by UTF-8 bytes.
+function $dataEntries(n, sortKeys) {
+  if (n instanceof $DataObj) return sortKeys ? n.entries.slice().sort((a, b) => $strcmp(a[0], b[0])) : n.entries;
+  return [...n.keys()].sort($strcmp).map((k) => [k, n.get(k)]);
+}
+
+// $jsonStr writes a string as Go's encoding/json does.
+function $jsonStr(s, html) {
+  let out = '"', start = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    let esc;
+    if (c === 0x22) esc = '\\"';
+    else if (c === 0x5c) esc = "\\\\";
+    else if (c < 0x20) {
+      esc = { 8: "\\b", 9: "\\t", 10: "\\n", 12: "\\f", 13: "\\r" }[c] || "\\u00" + c.toString(16).padStart(2, "0");
+    } else if (html && (c === 0x3c || c === 0x3e || c === 0x26)) esc = "\\u00" + c.toString(16);
+    else if (c === 0x2028 || c === 0x2029) esc = "\\u" + c.toString(16);
+    else if (c >= 0xd800 && c <= 0xdfff) {
+      const d = s.charCodeAt(i + 1);
+      if (c <= 0xdbff && d >= 0xdc00 && d <= 0xdfff) { i++; continue; }
+      esc = "\\ufffd";
+    } else continue;
+    out += s.slice(start, i) + esc;
+    start = i + 1;
+  }
+  return out + s.slice(start) + '"';
+}
+
+function $renderJSON(n, sortKeys, html, ind, depth) {
+  if (n === null) return "null";
+  if (typeof n === "string") return $jsonStr(n, html);
+  if (typeof n === "boolean") return String(n);
+  if (n instanceof $Num) return n.s;
+  let open = "[", close = "]", parts;
+  if (Array.isArray(n)) parts = n.map((x) => $renderJSON(x, sortKeys, html, ind, depth + 1));
+  else {
+    open = "{";
+    close = "}";
+    parts = $dataEntries(n, sortKeys).map(([k, v]) => $jsonStr(k, html) + (ind ? ": " : ":") + $renderJSON(v, sortKeys, html, ind, depth + 1));
+  }
+  if (parts.length === 0) return open + close;
+  if (!ind) return open + parts.join(",") + close;
+  const pad = "\n" + ind.repeat(depth + 1);
+  return open + pad + parts.join("," + pad) + "\n" + ind.repeat(depth) + close;
+}
+
+function $jsonEncode(fn, v, indent, escapeHTML, sortKeys) {
+  if (indent == null) indent = "";
+  if (/[^ \t]/.test(indent)) $runtimeError(fn + ": indent must contain only spaces and tabs, got " + $goQuote(indent));
+  try {
+    return $renderJSON($encodeData(v, "JSON"), !!sortKeys, escapeHTML !== false, indent, 0);
+  } catch (e) {
+    if (e instanceof $DataError) $runtimeError(fn + ": " + e.message);
+    throw e;
+  }
+}
+
+// ---- JSON decoding ----
+// A port of what Go's json.Decoder accepts and the errors it reports.
+
+function $jsonWS(s, i) {
+  for (; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c !== 32 && c !== 9 && c !== 10 && c !== 13) break;
+  }
+  return i;
+}
+
+// $quoteChar names the character at i as Go's JSON scanner does: the first
+// byte of its UTF-8 encoding, quoted.
+function $quoteChar(s, i) {
+  const ch = String.fromCodePoint(s.codePointAt(i));
+  if (ch === "'") return "'\\''";
+  if (ch === '"') return "'\"'";
+  if (ch.codePointAt(0) >= 0x80) return "'" + String.fromCharCode($utf8.encode(ch)[0]) + "'";
+  return "'" + $goQuote(ch).slice(1, -1) + "'";
+}
+
+function $jsonBad(p, ctx) {
+  if (p.i >= p.s.length) throw new $DataError("unexpected EOF");
+  throw new $DataError("invalid character " + $quoteChar(p.s, p.i) + " " + ctx);
+}
+
+function $isDigit(c) { return c !== undefined && c >= "0" && c <= "9"; }
+
+function $jsonValue(p, path) {
+  const s = p.s;
+  const c = s[p.i];
+  if (c === "{") {
+    const m = new Map();
+    const seen = p.strict ? new Set() : null;
+    p.i = $jsonWS(s, p.i + 1);
+    if (s[p.i] === "}") { p.i++; return m; }
+    for (;;) {
+      if (s[p.i] !== '"') $jsonBad(p, "looking for beginning of object key string");
+      const k = $jsonString(p);
+      if (seen) {
+        if (seen.has(k) && !p.dup) {
+          const line = 1 + (s.slice(0, p.i).match(/\n/g) || []).length;
+          p.dup = $matErr(path, "line " + line + ": field " + k + " already set");
+        }
+        seen.add(k);
+      }
+      p.i = $jsonWS(s, p.i);
+      if (s[p.i] !== ":") $jsonBad(p, "after object key");
+      p.i = $jsonWS(s, p.i + 1);
+      m.set(k, $jsonValue(p, $joinField(path, k)));
+      p.i = $jsonWS(s, p.i);
+      if (s[p.i] === ",") { p.i = $jsonWS(s, p.i + 1); continue; }
+      if (s[p.i] === "}") { p.i++; return m; }
+      $jsonBad(p, "after object key:value pair");
+    }
+  }
+  if (c === "[") {
+    const a = [];
+    p.i = $jsonWS(s, p.i + 1);
+    if (s[p.i] === "]") { p.i++; return a; }
+    for (;;) {
+      a.push($jsonValue(p, $joinIndex(path, a.length)));
+      p.i = $jsonWS(s, p.i);
+      if (s[p.i] === ",") { p.i = $jsonWS(s, p.i + 1); continue; }
+      if (s[p.i] === "]") { p.i++; return a; }
+      $jsonBad(p, "after array element");
+    }
+  }
+  if (c === '"') return $jsonString(p);
+  if (c === "-" || $isDigit(c)) {
+    const start = p.i;
+    if (s[p.i] === "-") {
+      p.i++;
+      if (!$isDigit(s[p.i])) $jsonBad(p, "in numeric literal");
+    }
+    if (s[p.i] === "0") p.i++;
+    else while ($isDigit(s[p.i])) p.i++;
+    if (s[p.i] === ".") {
+      p.i++;
+      if (!$isDigit(s[p.i])) $jsonBad(p, "after decimal point in numeric literal");
+      while ($isDigit(s[p.i])) p.i++;
+    }
+    if (s[p.i] === "e" || s[p.i] === "E") {
+      p.i++;
+      if (s[p.i] === "+" || s[p.i] === "-") p.i++;
+      if (!$isDigit(s[p.i])) $jsonBad(p, "in exponent of numeric literal");
+      while ($isDigit(s[p.i])) p.i++;
+    }
+    return new $Num(s.slice(start, p.i));
+  }
+  for (const [lit, v] of [["true", true], ["false", false], ["null", null]]) {
+    if (c !== lit[0]) continue;
+    p.i++;
+    for (let j = 1; j < lit.length; j++, p.i++) {
+      if (s[p.i] !== lit[j]) $jsonBad(p, "in literal " + lit + " (expecting " + $quoteChar(lit, j) + ")");
+    }
+    return v;
+  }
+  $jsonBad(p, "looking for beginning of value");
+}
+
+function $jsonHex4(p, j) {
+  for (let k = 0; k < 4; k++) {
+    if (!/[0-9a-fA-F]/.test(p.s[j + k] || "")) {
+      p.i = j + k;
+      $jsonBad(p, "in \\u hexadecimal character escape");
+    }
+  }
+  return parseInt(p.s.slice(j, j + 4), 16);
+}
+
+const $jsonEscapes = { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+
+function $jsonString(p) {
+  const s = p.s;
+  let i = p.i + 1, start = i, out = "";
+  for (;;) {
+    if (i >= s.length) {
+      p.i = i;
+      throw new $DataError("unexpected EOF");
+    }
+    const c = s.charCodeAt(i);
+    if (c === 0x22) {
+      p.i = i + 1;
+      return out + s.slice(start, i);
+    }
+    if (c < 0x20) {
+      p.i = i;
+      $jsonBad(p, "in string literal");
+    }
+    if (c !== 0x5c) {
+      i++;
+      continue;
+    }
+    out += s.slice(start, i);
+    const e = s[i + 1];
+    if ($jsonEscapes[e] !== undefined) {
+      out += $jsonEscapes[e];
+      i += 2;
+    } else if (e === "u") {
+      let r = $jsonHex4(p, i + 2);
+      i += 6;
+      if (r >= 0xd800 && r <= 0xdfff) {
+        // A surrogate pair combines; any other surrogate is U+FFFD.
+        let lo = -1;
+        if (r <= 0xdbff && s[i] === "\\" && s[i + 1] === "u" && /^[0-9a-fA-F]{4}$/.test(s.slice(i + 2, i + 6))) {
+          lo = parseInt(s.slice(i + 2, i + 6), 16);
+        }
+        if (lo >= 0xdc00 && lo <= 0xdfff) {
+          out += String.fromCharCode(r, lo);
+          i += 6;
+        } else out += "\ufffd";
+      } else out += String.fromCharCode(r);
+    } else {
+      p.i = i + 1;
+      $jsonBad(p, "in string escape code");
+    }
+    start = i;
+  }
+}
+
+// $jsonDecode parses JSON text into data, as decodeJSON does; strict also
+// rejects an object repeating a key.
+function $jsonDecode(s, strict) {
+  const p = { s, i: $jsonWS(s, 0), strict: !!strict, dup: null };
+  let v;
+  try {
+    if (p.i >= s.length) throw new $DataError("EOF");
+    v = $jsonValue(p, "");
+    p.i = $jsonWS(s, p.i);
+    if (p.i < s.length) {
+      p.strict = false;
+      $jsonValue(p, "");
+      throw new $DataError("trailing data");
+    }
+  } catch (e) {
+    if (e instanceof $DataError) throw new $DataError("invalid JSON: " + e.message);
+    throw e;
+  }
+  if (p.dup) throw new $DataError("invalid JSON: " + p.dup);
+  return v;
+}
+
+function $jsonDecodeValue(fn, data, strict) {
+  try {
+    return new $Decoded($jsonDecode(data, strict), "JSON", !!strict);
+  } catch (e) {
+    if (e instanceof $DataError) $runtimeError(fn + ": " + e.message);
+    throw e;
+  }
+}
 
 // $hookAt runs a scalar's new() hook where a String materializes as the
 // scalar: a failure is a runtime error naming the path it happened at.
@@ -879,21 +1372,282 @@ const $hooks = {
     $re(s);
     return s;
   },
+  JSON(s) {
+    try {
+      $jsonDecode(s, false);
+    } catch (e) {
+      if (e instanceof $DataError) $runtimeError(e.message);
+      throw e;
+    }
+    return s;
+  },
 };
 
-function $toData(v) {
-  if (v == null || typeof v !== "object") return v;
-  if (Array.isArray(v)) return v.map($toData);
-  if (v instanceof Map) {
-    const o = {};
-    for (const [k, x] of v) o[k] = $toData(x);
-    return o;
+// ---- materializing Decoded data ----
+// Coerce nodes the compiler wraps a value in call $mat with a descriptor of
+// the target type, an index into $D (filled in by the compiled program):
+//   {k: "nn", t, nm}           non-null t
+//   {k: "dec"} / {k: "tv"}     Decoded, a type variable: kept as data
+//   {k: "str" | "int" | "float" | "bool"}
+//   {k: "list", t} / {k: "map", t}
+//   {k: "enum", e, nm}         e is the enum's namespace
+//   {k: "scalar", nm, h}       h is its new() hook, if any
+//   {k: "rec", f: [[name, t]], fl}             a record (fl: $floatFields)
+//   {k: "obj", nm, mk, p: [{n, t, d, nd, k}], kn}
+//                              a type: its factory, its constructor's
+//                              parameters (d: has a default, nd: null takes
+//                              the default, k: key per format, null when
+//                              ignored), and the keys a strict decode knows,
+//                              per format
+//   {k: "union", o: [t], nm} / {k: "none", nm}
+
+const $D = [];
+function $dsc(i) {
+  let d = $D[i];
+  if (typeof d === "function") d = $D[i] = d();
+  return d;
+}
+
+function $joinField(p, f) { return p === "" || p === "$" ? f : p + "." + f; }
+function $joinIndex(p, i) { return p === "" || p === "$" ? "[" + i + "]" : p + "[" + i + "]"; }
+function $joinKey(p, k) { return (p === "$" ? "" : p) + "[" + $goQuote(k) + "]"; }
+function $matErr(p, msg) { return p === "" || p === "$" ? msg : p + ": " + msg; }
+
+class $Decoded {
+  constructor(raw, naming, strict) { this.raw = raw; this.naming = naming; this.strict = strict; }
+}
+
+// $dn reads Decoded data holding null as null, for ?? and null checks.
+function $dn(v) { return v instanceof $Decoded && v.raw === null ? null : v; }
+
+function $hook(d, s, path) {
+  return $hookAt(d.h, s, path === "$" ? "" : path);
+}
+
+// $mat materializes a value at a typed boundary: Decoded data becomes the
+// target type, a string an enum value or a scalar its hook accepts, and
+// lists and maps of those convert element by element.
+function $mat(v, t, path) {
+  const d = $dsc(t);
+  if (v === null || v === undefined) {
+    if (d.k === "nn") $runtimeError($matErr(path, "null is not allowed for " + d.nm));
+    return null;
   }
-  if (v instanceof $Enum) return v.name;
-  const o = {};
-  const keys = $isRecord(v) ? Object.keys(v) : v.constructor.$pub || [];
-  for (const k of keys) if (typeof v[k] !== "function") o[k] = $toData(v[k]);
-  return o;
+  if (v instanceof $Decoded) return $matDecoded(v, t, path);
+  const b = d.k === "nn" ? $dsc(d.t) : d;
+  if (typeof v === "string") {
+    if (b.k === "enum") {
+      const x = Object.prototype.hasOwnProperty.call(b.e, v) ? b.e[v] : undefined;
+      if (!(x instanceof $Enum)) $runtimeError($matErr(path, "invalid enum value " + $goQuote(v) + " for " + b.nm));
+      return x;
+    }
+    if (b.k === "scalar" && b.h) return $hook(b, v, path);
+    return v;
+  }
+  if (Array.isArray(v)) return b.k === "list" ? v.map((x, i) => $mat(x, b.t, $joinIndex(path, i))) : v;
+  if (v instanceof Map) {
+    if (b.k !== "map") return v;
+    const m = new Map();
+    for (const [k, x] of v) m.set(k, $mat(x, b.t, $joinKey(path, k)));
+    return m;
+  }
+  return v;
+}
+
+function $matDecoded(v, t, path) {
+  if (!v.strict) return $matRaw(v.raw, t, path, v.naming, null);
+  const s = { unknown: [], parent: null };
+  const out = $matRaw(v.raw, t, path, v.naming, s);
+  if (s.unknown.length) $runtimeError(s.unknown.join("\n"));
+  return out;
+}
+
+// A strict decode collects the keys no field reads, reported together.
+function $noteUnknown(s, obj, known, path) {
+  const ks = new Set(known);
+  for (const k of [...obj.keys()].filter((k) => !ks.has(k)).sort($strcmp)) {
+    s.unknown.push($matErr(path, "field " + k + " not found"));
+  }
+}
+
+function $strictFailed(s) {
+  for (; s; s = s.parent) if (s.unknown.length) return true;
+  return false;
+}
+
+function $matRaw(raw, t, path, naming, strict) {
+  const d = $dsc(t);
+  const fail = (msg) => $runtimeError($matErr(path, msg));
+  if (d.k === "nn") {
+    if (raw === null) {
+      if ($dsc(d.t).k === "dec") return new $Decoded(null, naming, !!strict);
+      fail("null is not allowed for " + d.nm);
+    }
+    return $matRaw(raw, d.t, path, naming, strict);
+  }
+  if (raw === null) return null;
+  switch (d.k) {
+    case "dec":
+    case "tv":
+      return new $Decoded(raw, naming, !!strict);
+    case "union": {
+      let lastErr = null, found = false, fallback, fallbackStrict;
+      for (const o of d.o) {
+        const attempt = strict ? { unknown: [], parent: strict } : null;
+        let val;
+        try {
+          val = $matRaw(raw, o, path, naming, attempt);
+        } catch (e) {
+          if (!(e instanceof $Raised)) throw e;
+          lastErr = e;
+          continue;
+        }
+        if (!attempt || attempt.unknown.length === 0) return val;
+        if (!found) {
+          found = true;
+          fallback = val;
+          fallbackStrict = attempt;
+        }
+      }
+      if (found) {
+        strict.unknown.push(...fallbackStrict.unknown);
+        return fallback;
+      }
+      if (lastErr) fail("cannot materialize decoded data as " + d.nm);
+      return new $Decoded(raw, naming, !!strict);
+    }
+    case "str":
+      if (typeof raw !== "string") fail("expected string, got " + $dataKind(raw));
+      return raw;
+    case "int": {
+      if (!(raw instanceof $Num)) fail("expected int, got " + $dataKind(raw));
+      const n = $numInt(raw.s);
+      if (n === undefined) fail("expected integral number for Int, got " + $goQuote(raw.s));
+      return n;
+    }
+    case "float": {
+      if (!(raw instanceof $Num)) fail("expected number, got " + $dataKind(raw));
+      const f = $numFloat(raw.s);
+      if (f === undefined || !Number.isFinite(f)) fail("invalid number " + $goQuote(raw.s));
+      return f;
+    }
+    case "bool":
+      if (typeof raw !== "boolean") fail("expected boolean, got " + $dataKind(raw));
+      return raw;
+    case "list":
+      if (!Array.isArray(raw)) fail("expected array, got " + $dataKind(raw));
+      return raw.map((x, i) => $matRaw(x, d.t, $joinIndex(path, i), naming, strict));
+    case "map": {
+      if (!(raw instanceof Map)) fail("expected object, got " + $dataKind(raw));
+      const m = new Map();
+      for (const k of [...raw.keys()].sort($strcmp)) m.set(k, $matRaw(raw.get(k), d.t, $joinKey(path, k), naming, strict));
+      return m;
+    }
+    case "enum": {
+      if (typeof raw !== "string") fail("expected string for enum " + d.nm + ", got " + $dataKind(raw));
+      const x = Object.prototype.hasOwnProperty.call(d.e, raw) ? d.e[raw] : undefined;
+      if (!(x instanceof $Enum)) fail("invalid enum value " + $goQuote(raw) + " for " + d.nm);
+      return x;
+    }
+    case "scalar":
+      if (typeof raw !== "string") fail("expected string for scalar " + d.nm + ", got " + $dataKind(raw));
+      return d.h ? $hook(d, raw, path) : raw;
+    case "rec": {
+      if (!(raw instanceof Map)) fail("expected object, got " + $dataKind(raw));
+      if (strict) $noteUnknown(strict, raw, d.f.map((f) => f[0]), path);
+      const o = {};
+      for (const [n, ft] of d.f) {
+        const fp = $joinField(path, n);
+        if (raw.has(n)) o[n] = $matRaw(raw.get(n), ft, fp, naming, strict);
+        else if ($dsc(ft).k !== "nn") o[n] = null;
+        else $runtimeError($matErr(fp, "missing required field"));
+      }
+      return d.fl ? $floatFields(o, d.fl) : o;
+    }
+    case "obj": {
+      if (!(raw instanceof Map)) fail("expected object for " + d.nm + ", got " + $dataKind(raw));
+      if (strict) $noteUnknown(strict, raw, d.kn[naming] || [], path);
+      const args = [];
+      d.p.forEach((p, i) => {
+        const fp = $joinField(path, p.n);
+        const key = p.k ? p.k[naming] : p.n;
+        if (key != null && raw.has(key)) {
+          const x = raw.get(key);
+          if (!(x === null && p.nd)) {
+            args[i] = $matRaw(x, p.t, fp, naming, strict);
+            return;
+          }
+        }
+        if (p.d) args[i] = undefined;
+        else if ($dsc(p.t).k !== "nn") args[i] = null;
+        else $runtimeError($matErr(fp, "missing required field"));
+      });
+      // The decode will raise its unknown keys: don't run the constructor.
+      if ($strictFailed(strict)) return null;
+      return d.mk(...args);
+    }
+  }
+  fail("cannot materialize decoded data as " + d.nm);
+}
+
+// $dmatch reports whether Decoded data has the shape of a `case` arm's type,
+// looking only at the data (decodedShapeMatches).
+function $dmatch(v, t, nullable) {
+  if (!(v instanceof $Decoded) || (nullable && v.raw === null)) return false;
+  return $shape(v.raw, t, v.naming, v.strict);
+}
+
+function $shape(raw, t, naming, strict) {
+  const d = $dsc(t);
+  if (d.k === "nn") {
+    if ($dsc(d.t).k === "dec") return true;
+    return raw !== null && $shape(raw, d.t, naming, strict);
+  }
+  if (raw === null) return true;
+  switch (d.k) {
+    case "dec":
+    case "tv":
+      return true;
+    case "str":
+      return typeof raw === "string";
+    case "int":
+      return raw instanceof $Num && $numInt(raw.s) !== undefined;
+    case "float": {
+      if (!(raw instanceof $Num)) return false;
+      const f = $numFloat(raw.s);
+      return f !== undefined && Number.isFinite(f);
+    }
+    case "bool":
+      return typeof raw === "boolean";
+    case "list":
+      return Array.isArray(raw) && raw.every((x) => $shape(x, d.t, naming, strict));
+    case "map":
+      return raw instanceof Map && [...raw.values()].every((x) => $shape(x, d.t, naming, strict));
+    case "enum":
+      return typeof raw === "string" && Object.prototype.hasOwnProperty.call(d.e, raw) && d.e[raw] instanceof $Enum;
+    case "scalar":
+      return typeof raw === "string";
+    case "rec":
+    case "obj": {
+      if (!(raw instanceof Map)) return false;
+      const params = d.k === "rec" ? d.f.map(([n, t]) => ({ n, t })) : d.p;
+      const known = new Set(d.k === "rec" ? params.map((p) => p.n) : d.kn[naming] || []);
+      for (const p of params) {
+        const key = p.k ? p.k[naming] : p.n;
+        let found = key != null && raw.has(key);
+        const x = found ? raw.get(key) : undefined;
+        if (found && x === null && p.nd) found = false;
+        if (!found) {
+          if ($dsc(p.t).k === "nn" && !p.d) return false;
+          continue;
+        }
+        if (!$shape(x, p.t, naming, strict)) return false;
+      }
+      if (strict) for (const k of raw.keys()) if (!known.has(k)) return false;
+      return true;
+    }
+  }
+  return false;
 }
 
 let $stdout = (s) => console.log(s);
@@ -919,6 +1673,9 @@ const $fn = {
   print(v) { $stdout($disp(v)); return null; },
   toString(v) { return $disp(v); },
   loop(f) { for (;;) f(); },
+  // The deprecated predecessors of JSON.encode and JSON.decode.
+  toJSON(v) { return $jsonEncode("toJSON", v); },
+  fromJSON(data) { return $jsonDecodeValue("fromJSON", data, false); },
 };
 
 // $rt is what hosts reach the runtime through.

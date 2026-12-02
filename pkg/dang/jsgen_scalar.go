@@ -135,6 +135,7 @@ func joinArgs(recv, args string) string {
 // new() hooks (Type.GoScalarHook).
 var jsGoScalarHooks = map[*Type]string{
 	RegexpType: "$hooks.Regexp",
+	JSONModule: "$hooks.JSON",
 }
 
 // scalarHook returns the JS function of a scalar's new() hook, emitting it,

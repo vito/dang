@@ -148,6 +148,11 @@ type jsGen struct {
 	// it keeps the object's shape.
 	assigned map[string]bool
 
+	// descs are the type descriptors materialization reads, by $D index
+	// (see typeDesc).
+	descs   []string
+	descIDs map[string]int
+
 	out     strings.Builder
 	pending []*jsDecl
 	fnID    int
@@ -305,7 +310,7 @@ func isJSConstant(n Node) bool {
 			// A custom scalar's new() hook may run.
 			return false
 		}
-		return !v.ConvertScalars && isJSConstant(v.Expr)
+		return !v.ConvertScalars && !coerceAtRuntime(v) && isJSConstant(v.Expr)
 	case *String, *Int, *Float, *Boolean, *Null:
 		return true
 	case *Template:
@@ -373,6 +378,7 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	fmt.Fprintf(&out, "var %s = (() => {\n\"use strict\";\n", g.opts.Global)
 	out.WriteString(jsRuntime)
 	out.WriteString("\n// ---- compiled Dang ----\n")
+	out.WriteString(g.descTable())
 	out.WriteString(body.String())
 	out.WriteString(stmts.String())
 	// Exports: the main module's public declarations.

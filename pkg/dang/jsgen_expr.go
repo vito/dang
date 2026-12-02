@@ -119,7 +119,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		}
 		return "(" + v + ")"
 	case *Coerce:
-		return g.materializeAt(fn, g.exprAuto(fn, sc, n.Expr, auto), staticType(n.Expr), n.Target, n.Path)
+		return g.coerce(fn, sc, n, auto)
 	case *TypeHint:
 		return g.exprAuto(fn, sc, n.Expr, auto)
 	case *String:
@@ -187,6 +187,10 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		return g.assign(fn, sc, n)
 	case *Default:
 		l := g.expr(fn, sc, n.Left)
+		if isDecodedType(n.Left.GetInferredType()) {
+			// Decoded data holding null is null here.
+			l = "$dn(" + l + ")"
+		}
 		var r string
 		lines := fn.capture(func() { r = g.expr(fn, sc, n.Right) })
 		if len(lines) == 0 {
@@ -621,6 +625,9 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 	case refNamespace:
 		return g.failAt(s, "module %s used as a value", s.Name)
 	}
+	if mod, ok := builtinImport(s.Name); ok {
+		return "$B[" + jsQuote(mod.Named) + "]"
+	}
 	return g.failAt(s, "unresolved name %q", s.Name)
 }
 
@@ -718,6 +725,9 @@ func (g *jsGen) selectExpr(fn *jsFn, sc *jsScope, s *Select, auto bool) string {
 			return staticHelper(def)
 		}
 		return g.failAt(s, "static member %s.%s as a value", s.staticOwner.Named, s.Field.Name)
+	}
+	if js, ok := g.builtinStatic(fn, sc, s, nil, called); ok {
+		return js
 	}
 	if ns, enum := g.namespaceOf(fn, sc, s.Receiver); ns != nil || enum != nil {
 		if enum != nil {
@@ -909,6 +919,9 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 	case *Select:
 		if f.staticOwner != nil {
 			return g.staticCall(fn, sc, f, c)
+		}
+		if js, ok := g.builtinStatic(fn, sc, f, c, true); ok {
+			return js
 		}
 		if ns, enum := g.namespaceOf(fn, sc, f.Receiver); ns != nil && enum == nil {
 			d, ok := ns.decls[f.Field.Name]
@@ -1112,8 +1125,11 @@ func (g *jsGen) staticCall(fn *jsFn, sc *jsScope, s *Select, c *FunCall) string 
 		args := g.callArgs(fn, sc, c, paramNames(jsFnType(s.GetInferredType())))
 		return g.wrapBreak(fn, recv+jsMember(s.Field.Name)+"("+args+")")
 	}
-	if def, ok := builtinStatic(s.staticOwner, s.Field.Name); ok {
-		return g.builtinCall(fn, sc, def, staticHelper(def), "", c, nil)
+	if def, ok := builtinStaticDef(s.staticOwner, s.Field.Name); ok {
+		if msg := jsUnsupportedStatic(s.staticOwner); msg != "" {
+			return g.failAt(s, "%s", msg)
+		}
+		return g.builtinCall(fn, sc, def, "$B["+jsQuote(s.staticOwner.Named)+"]."+def.Name, "", c, nil)
 	}
 	return g.failAt(s, "static member %s.%s is not supported", s.staticOwner.Named, s.Field.Name)
 }
@@ -1309,7 +1325,14 @@ func (g *jsGen) caseExpr(fn *jsFn, sc *jsScope, c *Case) string {
 		}
 		armScope := newJSScope(sc)
 		var cond string
-		if clause.IsTypePattern() {
+		bound := subject
+		if clause.IsTypePattern() && clause.decodedPatternType != nil {
+			// Decoded data matches an arm by its shape; the arm's data
+			// then materializes like a cast.
+			d := g.typeDesc(clause.decodedPatternType)
+			cond = fmt.Sprintf("$dmatch(%s, %d, %t)", subject, d, c.nullableDecoded)
+			bound = fmt.Sprintf("$mat(%s, %d, \"\")", subject, d)
+		} else if clause.IsTypePattern() {
 			t := clause.matchType
 			if t == nil && clause.resolvedMemberType != nil {
 				t = clause.resolvedMemberType
@@ -1328,7 +1351,7 @@ func (g *jsGen) caseExpr(fn *jsFn, sc *jsScope, c *Case) string {
 			if clause.IsTypePattern() && clause.Binding != "" {
 				js := fn.local(clause.Binding)
 				armScope.bind(clause.Binding, js)
-				fn.emit("let " + js + " = " + subject + ";")
+				fn.emit("let " + js + " = " + bound + ";")
 			}
 			v := g.expr(fn, armScope, clause.Expr)
 			fn.emit(result + " = " + v + ";")
@@ -1681,7 +1704,7 @@ func (g *jsGen) equality(fn *jsFn, sc *jsScope, left, right Node, negate bool) s
 	vals := g.exprs(fn, sc, []Node{left, right})
 	eq := g.eqJS(vals[0], vals[1], left.GetInferredType(), right.GetInferredType(), right)
 	if isNullLiteral(left) {
-		eq = "(" + vals[1] + " == null)"
+		eq = g.eqJS(vals[1], vals[0], right.GetInferredType(), left.GetInferredType(), left)
 	}
 	if negate {
 		return "!" + g.paren(eq)
@@ -1691,6 +1714,10 @@ func (g *jsGen) equality(fn *jsFn, sc *jsScope, left, right Node, negate bool) s
 
 func (g *jsGen) eqJS(l, r string, lt, rt hm.Type, rightNode Node) string {
 	if isNullLiteral(rightNode) {
+		if isDecodedType(lt) {
+			// Decoded data holding null equals null.
+			return "($dn(" + l + ") == null)"
+		}
 		return "(" + l + " == null)"
 	}
 	// === unless both sides may be null: a missing argument is undefined,

@@ -1,0 +1,430 @@
+package dang
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/vito/dang/v2/pkg/hm"
+)
+
+// The JS backend's side of the codecs: the builtin namespaces (JSON, Random,
+// UUID, Regexp's statics), and materializing Decoded data where a Coerce
+// gives it a type. Materialization is the runtime's ($mat in js/runtime.js),
+// driven by a descriptor of the target type: an entry of the program's $D
+// table, built here once per type.
+
+// coerce compiles a Coerce: data reaching a typed boundary.
+func (g *jsGen) coerce(fn *jsFn, sc *jsScope, c *Coerce, auto bool) string {
+	v := g.exprAuto(fn, sc, c.Expr, auto)
+	if !coerceAtRuntime(c) {
+		// Anything else is a String becoming a custom scalar, if anything.
+		return g.materializeAt(fn, v, staticType(c.Expr), c.Target, c.Path)
+	}
+	return fmt.Sprintf("$mat(%s, %d, %s)", v, g.typeDesc(c.Target), jsQuote(c.Path))
+}
+
+// coerceAtRuntime reports whether a Coerce converts at runtime here: when
+// Decoded data flows into another type, or a String into an enum.
+func coerceAtRuntime(c *Coerce) bool {
+	src := staticType(c.Expr)
+	if src == nil || c.Target == nil || c.ConvertScalars {
+		return false
+	}
+	if holdsDecoded(src) {
+		_, srcDecoded := baseType(src).(DecodedType)
+		_, dstDecoded := baseType(c.Target).(DecodedType)
+		return !(srcDecoded && dstDecoded)
+	}
+	return stringIntoEnum(src, c.Target)
+}
+
+// isDecodedType reports whether t is Decoded or Decoded!.
+func isDecodedType(t hm.Type) bool {
+	_, ok := baseType(t).(DecodedType)
+	return ok
+}
+
+// holdsDecoded is containsDecoded through weak types.
+func holdsDecoded(t hm.Type) bool {
+	switch v := hm.ResolveWeak(t).(type) {
+	case DecodedType:
+		return true
+	case hm.NonNullType:
+		return holdsDecoded(v.Type)
+	case ListType:
+		return holdsDecoded(v.Type)
+	case MapType:
+		return holdsDecoded(v.Type)
+	}
+	return containsDecoded(hm.ResolveWeak(t))
+}
+
+// stringIntoEnum reports whether src holds Strings where dst holds enum
+// values, through lists and maps.
+func stringIntoEnum(src, dst hm.Type) bool {
+	src, dst = baseType(src), baseType(dst)
+	switch d := dst.(type) {
+	case ListType:
+		if s, ok := src.(ListType); ok {
+			return stringIntoEnum(s.Type, d.Type)
+		}
+	case MapType:
+		if s, ok := src.(MapType); ok {
+			return stringIntoEnum(s.Type, d.Type)
+		}
+	case *Type:
+		return src == StringType && d.Kind == EnumKind
+	}
+	return false
+}
+
+// typeDesc returns the index in $D of the descriptor of t, building it (and
+// those of the types it holds) the first time.
+func (g *jsGen) typeDesc(t hm.Type) int {
+	key := descKey(t)
+	if id, ok := g.descIDs[key]; ok {
+		return id
+	}
+	if g.descIDs == nil {
+		g.descIDs = map[string]int{}
+	}
+	id := len(g.descs)
+	g.descIDs[key] = id
+	// Reserved before it's built, so a recursive type refers to itself.
+	g.descs = append(g.descs, "")
+	g.descs[id] = g.buildDesc(t)
+	return id
+}
+
+func descKey(t hm.Type) string {
+	switch tt := hm.ResolveWeak(t).(type) {
+	case nil, hm.TypeVariable, hm.NullableTypeVariable:
+		return "a"
+	case hm.NonNullType:
+		return "!" + descKey(tt.Type)
+	case ListType:
+		return "[" + descKey(tt.Type) + "]"
+	case GraphQLListType:
+		return "[" + descKey(tt.Type) + "]"
+	case MapType:
+		return "M[" + descKey(tt.Type) + "]"
+	case DecodedType:
+		return "D"
+	case *Type:
+		return fmt.Sprintf("T%p", tt)
+	case *hm.UnionType:
+		return fmt.Sprintf("U%p", tt)
+	default:
+		return fmt.Sprintf("%T:%s", tt, tt)
+	}
+}
+
+func (g *jsGen) buildDesc(t hm.Type) string {
+	switch tt := hm.ResolveWeak(t).(type) {
+	case nil, hm.TypeVariable, hm.NullableTypeVariable:
+		return `{k: "tv"}`
+	case DecodedType:
+		return `{k: "dec"}`
+	case hm.NonNullType:
+		return fmt.Sprintf(`{k: "nn", t: %d, nm: %s}`, g.typeDesc(tt.Type), jsQuote(tt.Name()))
+	case ListType:
+		return fmt.Sprintf(`{k: "list", t: %d}`, g.typeDesc(tt.Type))
+	case GraphQLListType:
+		return fmt.Sprintf(`{k: "list", t: %d}`, g.typeDesc(tt.Type))
+	case MapType:
+		return fmt.Sprintf(`{k: "map", t: %d}`, g.typeDesc(tt.Type))
+	case *hm.UnionType:
+		opts := make([]string, len(tt.Options))
+		for i, o := range tt.Options {
+			opts[i] = fmt.Sprint(g.typeDesc(o))
+		}
+		return fmt.Sprintf(`{k: "union", o: [%s], nm: %s}`, strings.Join(opts, ", "), jsQuote(tt.Name()))
+	case *Type:
+		return g.namedDesc(tt)
+	default:
+		return fmt.Sprintf(`{k: "none", nm: %s}`, jsQuote(fmt.Sprint(tt)))
+	}
+}
+
+func (g *jsGen) namedDesc(t *Type) string {
+	none := fmt.Sprintf(`{k: "none", nm: %s}`, jsQuote(t.Name()))
+	switch t {
+	case StringType:
+		return `{k: "str"}`
+	case IntType:
+		return `{k: "int"}`
+	case FloatType:
+		return `{k: "float"}`
+	case BooleanType:
+		return `{k: "bool"}`
+	}
+	switch t.Kind {
+	case EnumKind:
+		ref, ok := g.typeRef(t)
+		if !ok {
+			return none
+		}
+		return fmt.Sprintf(`{k: "enum", e: %s, nm: %s}`, ref, jsQuote(t.Name()))
+	case ScalarKind:
+		hook := g.scalarHook(t)
+		if hook == "" {
+			hook = "null"
+		}
+		return fmt.Sprintf(`{k: "scalar", nm: %s, h: %s}`, jsQuote(t.Name()), hook)
+	case ObjectKind:
+		if t.Named == "" {
+			return g.recordDesc(t)
+		}
+		return g.objectDesc(t, none)
+	}
+	return none
+}
+
+func (g *jsGen) recordDesc(t *Type) string {
+	var fields, floats []string
+	// Fields in the order the type declares them, which is how the record
+	// displays and encodes (see objectBindings), not AsRecord's.
+	byName := map[string]Keyed[*hm.Scheme]{}
+	for _, f := range t.AsRecord().Fields {
+		byName[f.Key] = f
+	}
+	var ordered []Keyed[*hm.Scheme]
+	for name := range t.Bindings(PrivateVisibility) {
+		if f, ok := byName[name]; ok {
+			ordered = append(ordered, f)
+			delete(byName, name)
+		}
+	}
+	for _, f := range t.AsRecord().Fields {
+		if _, left := byName[f.Key]; left {
+			ordered = append(ordered, f)
+		}
+	}
+	for _, f := range ordered {
+		ft, mono := f.Value.Type()
+		if !mono {
+			continue
+		}
+		fields = append(fields, fmt.Sprintf("[%s, %d]", jsQuote(f.Key), g.typeDesc(ft)))
+		if kind := floatKind(ft); kind != "" {
+			floats = append(floats, jsQuote(f.Key)+": "+jsQuote(kind))
+		}
+	}
+	fl := ""
+	if len(floats) > 0 {
+		fl = ", fl: {" + strings.Join(floats, ", ") + "}"
+	}
+	return fmt.Sprintf(`{k: "rec", f: [%s]%s}`, strings.Join(fields, ", "), fl)
+}
+
+// jsNamings are the codecs' field namings, by the name decoded data carries.
+var jsNamings = []struct {
+	name   string
+	naming directiveNaming
+}{
+	{"JSON", jsonNaming},
+	{"YAML", yamlNaming},
+	{"TOML", tomlNaming},
+}
+
+// objectDesc describes a named object type decoded through its constructor.
+func (g *jsGen) objectDesc(t *Type, none string) string {
+	d := g.declOfType(t)
+	if d == nil || d.kind != jsDeclClass {
+		return none
+	}
+	g.use(d)
+	c := g.classOf(d)
+	mod := c.od.Inferred
+	if mod == nil {
+		return none
+	}
+	params := c.od.extractConstructorParameters()
+	if c.ctor != nil {
+		params = c.ctor.Args
+	}
+	var ctorTypes map[string]hm.Type
+	if mod.constructorType != nil {
+		ctorTypes = map[string]hm.Type{}
+		if rec, ok := mod.constructorType.Arg().(*RecordType); ok {
+			for _, f := range rec.Fields {
+				if ft, mono := f.Value.Type(); mono {
+					ctorTypes[f.Key] = ft
+				}
+			}
+		}
+	}
+	var ps []string
+	for _, p := range params {
+		name := p.Name.Name
+		pt := ctorTypes[name]
+		if pt == nil {
+			pt = p.GetInferredType()
+		}
+		pt = t.ctorTypeFor(pt)
+		var keys []string
+		renamed := false
+		for _, n := range jsNamings {
+			key, ignore := fieldKey(n.naming, mod, name)
+			switch {
+			case ignore:
+				keys = append(keys, n.name+": null")
+				renamed = true
+			default:
+				keys = append(keys, n.name+": "+jsQuote(key))
+				renamed = renamed || key != name
+			}
+		}
+		js := fmt.Sprintf("{n: %s, t: %d", jsQuote(name), g.typeDesc(pt))
+		if p.Value != nil {
+			js += ", d: true"
+		}
+		if nullTakesDefault(p) {
+			js += ", nd: true"
+		}
+		if renamed {
+			js += ", k: {" + strings.Join(keys, ", ") + "}"
+		}
+		ps = append(ps, js+"}")
+	}
+	// The keys a strict decode accepts: the parameters', and every data
+	// field's, since encoding writes them.
+	var known []string
+	for _, n := range jsNamings {
+		seen := map[string]bool{}
+		var keys []string
+		accept := func(name string) {
+			if key, ignore := fieldKey(n.naming, mod, name); !ignore && !seen[key] {
+				seen[key] = true
+				keys = append(keys, jsQuote(key))
+			}
+		}
+		for _, p := range params {
+			accept(p.Name.Name)
+		}
+		for name, scheme := range mod.Bindings(PrivateVisibility) {
+			if isCodecDataField(scheme) {
+				accept(name)
+			}
+		}
+		known = append(known, n.name+": ["+strings.Join(keys, ", ")+"]")
+	}
+	return fmt.Sprintf(`{k: "obj", nm: %s, mk: %s$new, p: [%s], kn: {%s}}`,
+		jsQuote(t.Name()), d.js, strings.Join(ps, ", "), strings.Join(known, ", "))
+}
+
+// descTable is the program's $D table: each entry built on first use, after
+// every declaration it names is initialized.
+func (g *jsGen) descTable() string {
+	var b strings.Builder
+	for i, d := range g.descs {
+		fmt.Fprintf(&b, "$D[%d] = () => (%s);\n", i, d)
+	}
+	return b.String()
+}
+
+// codecMeta records a class's codec field directives for encoding: the key
+// each format writes a field under, and when it leaves the field out.
+func (g *jsGen) codecMeta(c *jsClass) string {
+	mod := c.od.Inferred
+	if mod == nil {
+		return ""
+	}
+	var formats []string
+	for _, n := range jsNamings {
+		var fields []string
+		for _, f := range c.stored {
+			o := n.naming.FieldOptions(mod, f.Name.Name)
+			var opts []string
+			if o.Key != "" {
+				opts = append(opts, "key: "+jsQuote(o.Key))
+			}
+			if o.Ignore {
+				opts = append(opts, "ignore: true")
+			}
+			if o.OmitNull {
+				opts = append(opts, "omitNull: true")
+			}
+			if o.OmitEmpty {
+				opts = append(opts, "omitEmpty: true")
+			}
+			if len(opts) > 0 {
+				fields = append(fields, jsPropName(f.Name.Name)+": {"+strings.Join(opts, ", ")+"}")
+			}
+		}
+		if len(fields) > 0 {
+			formats = append(formats, n.name+": {"+strings.Join(fields, ", ")+"}")
+		}
+	}
+	if len(formats) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s.$codec = {%s};\n", c.decl.js, strings.Join(formats, ", "))
+}
+
+// builtinNamespace returns the builtin import (JSON, Random, UUID, ...) or
+// builtin scalar (Regexp) a bare name used as a namespace refers to, when
+// nothing in scope shadows it.
+func (g *jsGen) builtinNamespace(fn *jsFn, sc *jsScope, n Node) (*Type, bool) {
+	sym, ok := unwrapGrouped(n).(*Symbol)
+	if !ok || sym.enumValue != nil {
+		return nil, false
+	}
+	if g.resolve(fn, sc, sym.Name).kind != refNone {
+		return nil, false
+	}
+	if mod, ok := builtinImport(sym.Name); ok {
+		return mod, true
+	}
+	if sym.Name == RegexpType.Named {
+		return RegexpType, true
+	}
+	return nil, false
+}
+
+// regexpEscape is Regexp.escape, which Regexp's statics hold rather than the
+// builtin registry.
+var regexpEscape = BuiltinDef{Name: "escape", ParamTypes: []ParamDef{{Name: "s"}}}
+
+// builtinStaticDef finds a static member of a builtin namespace.
+func builtinStaticDef(mod *Type, name string) (*BuiltinDef, bool) {
+	if def, ok := builtinStatic(mod, name); ok {
+		return def, true
+	}
+	if mod == RegexpType && name == regexpEscape.Name {
+		d := regexpEscape
+		return &d, true
+	}
+	return nil, false
+}
+
+// builtinStatic compiles a selection of a builtin namespace's member,
+// `Random.int(...)`: called (with c's arguments, if any) or as a value.
+func (g *jsGen) builtinStatic(fn *jsFn, sc *jsScope, s *Select, c *FunCall, called bool) (string, bool) {
+	mod, ok := g.builtinNamespace(fn, sc, s.Receiver)
+	if !ok {
+		return "", false
+	}
+	def, ok := builtinStaticDef(mod, s.Field.Name)
+	if !ok {
+		return g.failAt(s, "%s.%s is not supported by the JS backend", mod.Named, s.Field.Name), true
+	}
+	if msg := jsUnsupportedStatic(mod); msg != "" {
+		return g.failAt(s, "%s", msg), true
+	}
+	helper := "$B[" + jsQuote(mod.Named) + "]." + def.Name
+	if c == nil && !called {
+		return helper, true
+	}
+	return g.builtinCall(fn, sc, def, helper, "", c, nil), true
+}
+
+// jsUnsupportedStatic explains why a builtin namespace's statics don't
+// compile, or "".
+func jsUnsupportedStatic(mod *Type) string {
+	switch mod {
+	case YAMLModule, TOMLModule:
+		return mod.Named + " encoding and decoding are not supported by the JS backend yet"
+	}
+	return ""
+}
