@@ -319,12 +319,13 @@ func (g *jsGen) localClass(fn *jsFn, sc *jsScope, od *ObjectDecl, js string) str
 		}
 		snap := fn.local("self")
 		if inBody {
-			fn.emit("const " + snap + " = " + sc.selfName() + ".$init;")
-			outer = withSelf(sc, snap)
+			// Read when used: a factory declares its nested types
+			// before it makes the instance (see emitNewFactory).
+			fn.emit("const " + snap + " = () => " + sc.selfName() + ".$init;")
 		} else {
 			fn.emit("const " + snap + " = () => " + sc.selfName() + ";")
-			outer = withSelf(sc, snap+"()")
 		}
+		outer = withSelf(sc, snap+"()")
 	}
 	prevJS, prevFn, prevSc := c.js, c.outerFn, c.outerSc
 	c.js, c.outerFn, c.outerSc = js, fn, outer
@@ -367,6 +368,12 @@ func withSelf(sc *jsScope, self string) *jsScope {
 // nestedTypes emits, for code of c's running in sc, the classes of the
 // types declared in c's body that the code (or those types) refer to.
 func (g *jsGen) nestedTypes(fn *jsFn, sc *jsScope, c *jsClass, nodes ...Node) {
+	g.nestedTypesIn(fn, sc, sc, c, nodes...)
+}
+
+// nestedTypesIn is nestedTypes binding the types' names in sc, their code
+// closing over codeSc.
+func (g *jsGen) nestedTypesIn(fn *jsFn, sc, codeSc *jsScope, c *jsClass, nodes ...Node) {
 	if len(c.nested) == 0 {
 		return
 	}
@@ -396,7 +403,7 @@ func (g *jsGen) nestedTypes(fn *jsFn, sc *jsScope, c *jsClass, nodes ...Node) {
 	}
 	for _, od := range c.nested {
 		if need[od.Name.Name] {
-			g.localClass(fn, sc, od, names[od])
+			g.localClass(fn, codeSc, od, names[od])
 		}
 	}
 }
@@ -619,8 +626,12 @@ func (g *jsGen) defaultOrder(fields []*FieldDecl) []*FieldDecl {
 // defaults first, then the body with self and the parameters in scope.
 func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) string {
 	nd := c.ctor
+	// The types declared in the body, which field defaults and the body
+	// both see: one evaluation of them per construction, as in the
+	// interpreter.
+	typeScope := newJSScope(c.outerSc)
 	// Field defaults see each other, but not the parameters.
-	fieldScope := newJSScope(c.outerSc)
+	fieldScope := newJSScope(typeScope)
 	values := map[string]string{}
 	for _, f := range c.stored {
 		js := fn.local(f.Name.Name)
@@ -630,15 +641,17 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 	}
 	// Parameters are declared up front.
 	fb := &FunctionBase{Args: nd.Args, BlockParam: nd.BlockParam}
-	boundary := &jsScope{parent: c.outerSc, vars: map[string]*jsVar{}, class: c}
+	boundary := &jsScope{parent: typeScope, vars: map[string]*jsVar{}, class: c}
 	paramScope := newJSScope(boundary)
 	params := ""
 	fn.names["self"]++
+	// Their code sees the instance as it was made, once it is.
+	typeCode := &jsScope{parent: typeScope, vars: map[string]*jsVar{}, class: c}
+	g.nestedTypesIn(fn, typeScope, typeCode, c, append(fieldNodes(c.stored), nd)...)
 	paramLines := fn.capture(func() {
 		// As a function's: an explicit null takes the default too.
 		params = g.params(fn, paramScope, fb, false)
 	})
-	g.nestedTypes(fn, fieldScope, c, fieldNodes(c.stored)...)
 	for _, f := range g.defaultOrder(c.stored) {
 		if f.Value == nil {
 			continue
@@ -653,7 +666,6 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 	fn.class = c
 	fn.emit(fmt.Sprintf("let self = new %s(%s);", name, strings.Join(args, ", ")))
 	fn.emitLines(paramLines, 0)
-	g.nestedTypes(fn, paramScope, c, nd.BodyBlock)
 	last := g.blockForms(fn, paramScope, nd.BodyBlock.Forms)
 	fn.emit(fmt.Sprintf("const $r = %s;", last))
 	// Any instance of the type, a local type's from any evaluation.
