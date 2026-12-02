@@ -86,6 +86,15 @@ page(model: Model!): Node[Msg!]! {
   ]}
 }
 
+# map's result is a [b]!, so where a [Node[Msg!]!]! is expected, its
+# block's result is expected to be a Node[Msg!]! (though only required to be
+# a b), which pins each button's m too.
+numbered(count: Int!): Node[Msg!]! {
+  div {
+    [1, 2, 3].takeFirst(count).map { i => button("${i}", on: [click(Toggle(i))]) }
+  }
+}
+
 # An `else => []` takes its type from the declared result.
 handlers(n: Node[Msg!]!): [Handler[Msg!]!]! {
   case (n) {
@@ -102,6 +111,7 @@ update(model: Model!, msg: Msg!): Model! {
 }
 
 assert { view.render == "<div><button>+</button><button>x</button></div>" }
+assert { numbered(2).render == "<div><button>1</button><button>2</button></div>" }
 assert { handlers(view).length == 2 }
 
 let toggled = update(Model, handlers(view)[1]!.msg)

@@ -265,6 +265,36 @@ func (c *FunCall) inferCall(ctx context.Context, env hm.Env, fresh hm.Fresher, f
 	return t, pin.retry, err
 }
 
+// blockResultHint returns what the type expected of the call says of its
+// block's result, when the block's result type is still unknown there: with
+// `map[b](&f(x: a): b): [b]!` where a [Node[Msg!]!]! is expected, a
+// Node[Msg!]!. The block's result is not required to be that (b is any
+// subtype of it); it is only handed down as the type expected of the
+// block's body, for what it decides there (see expected_type.go).
+func (c *FunCall) blockResultHint(ctx context.Context, ft *hm.FunctionType) hm.Type {
+	block := ft.Block()
+	if block == nil || concreteHint(block.Ret(false)) {
+		return nil
+	}
+	want := expectedTypeOf(ctx, c)
+	if !concreteHint(want) {
+		return nil
+	}
+	ret := ft.Ret(false)
+	if sel, ok := c.Fun.(*Select); ok && sel.NullableReceiver {
+		ret, _ = stripNonNull(ret)
+	}
+	subs, err := hm.AssignableUncommitted(ret, want)
+	if err != nil {
+		return nil
+	}
+	hint := block.Ret(false).Apply(subs).(hm.Type)
+	if !concreteHint(hint) {
+		return nil
+	}
+	return hint
+}
+
 // callPin tracks a call checked with its callee pinned by an expected
 // result (see inferCall).
 type callPin struct {
@@ -384,6 +414,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		}
 		blockBreakTarget = NewInferControlTarget(BlockCallFrame)
 		blockCtx := contextWithInferBreakTarget(ctx, blockBreakTarget)
+		c.BlockArg.resultHint = c.blockResultHint(ctx, ft)
 		subs, misfit, err := c.inferBlockArg(blockCtx, env, fresh, ft)
 		if err != nil {
 			err = fmt.Errorf("block argument: %w", err)
@@ -4021,6 +4052,12 @@ type BlockArg struct {
 	// resultMisfit is set when Infer fails because the body's result (or a
 	// `continue` value) doesn't fit ExpectedReturnType.
 	resultMisfit bool
+
+	// resultHint, when ExpectedReturnType is still unknown, is what the
+	// type expected of the call taking the block says of its result: the
+	// type expected of the body, though not required of it (see
+	// FunCall.blockResultHint).
+	resultHint hm.Type
 }
 
 // blockArgUsesImplicitUnderscore reports whether the body references the
@@ -4196,7 +4233,12 @@ func (b *BlockArg) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		fr.toDang = b.toDang
 		fr.entryBreak = currentInferBreakTarget(ctx)
 		b.resultMisfit = false
-		if b.ExpectedReturnType != nil {
+		if b.ExpectedReturnType != nil && concreteHint(b.ExpectedReturnType) {
+			bodyCtx = withExpectedType(bodyCtx, b.BodyNode, b.ExpectedReturnType)
+		} else if b.resultHint != nil {
+			bodyCtx = withExpectedType(bodyCtx, b.BodyNode, b.resultHint)
+		} else if b.ExpectedReturnType != nil {
+			// Still hands an expected enum down as before.
 			bodyCtx = withExpectedType(bodyCtx, b.BodyNode, b.ExpectedReturnType)
 		}
 		bodyType, err := b.BodyNode.Infer(bodyCtx, newEnv, fresh)
