@@ -6,7 +6,7 @@ type Log {
 }
 
 let quietly(&body: Int!): Int! {
-  body() handle {
+  body handle {
     l: Log! => null
   }
 }
