@@ -145,6 +145,48 @@ function $reprField(v, k, floats) {
   return $repr(x);
 }
 
+// $fragment builds a class for the result of `... on T {{ fields }}`: an
+// instance of T (so type tests match) holding just the selected fields.
+function $fragment(C, keys, floats) {
+  const N = function () {};
+  N.prototype = Object.create(C.prototype);
+  N.prototype.constructor = N;
+  N.prototype.$floats = floats;
+  N.prototype.$clone = function () { return $own(new N(), this); };
+  N.$fields = keys;
+  N.$pub = keys;
+  return N;
+}
+
+// $own copies a record's fields onto o as its own, past any getter its
+// prototype has for them.
+function $own(o, rec) {
+  for (const k of Object.keys(rec)) {
+    Object.defineProperty(o, k, { value: rec[k], writable: true, enumerable: true, configurable: true });
+  }
+  return o;
+}
+
+// $frag applies inline fragments to a value, or to each element of a list:
+// f maps a value to its fragment's result, or $NOFRAG. A non-null fragment
+// (`... on T!`) raises instead of yielding null: miss names the fragments'
+// types then, and nullMiss too if a null value raises (single values only).
+const $NOFRAG = Symbol("nofrag");
+function $frag(v, f, miss, nullMiss) {
+  if (v == null) {
+    if (nullMiss) $runtimeError("inline fragment type assertion failed: expected one of " + nullMiss + ", got null");
+    return null;
+  }
+  const one = (x) => {
+    if (x == null) $runtimeError("inline fragment selection requires an object value, got dang.NullValue");
+    const r = f(x);
+    if (r !== $NOFRAG) return r;
+    if (miss) $runtimeError("inline fragment type assertion failed: expected one of " + miss + ", got " + x.$name);
+    return null;
+  };
+  return Array.isArray(v) ? v.map(one) : one(v);
+}
+
 function $isRecord(x) {
   return x != null && typeof x === "object" && Object.getPrototypeOf(x) === Object.prototype;
 }

@@ -255,10 +255,10 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *FunDecl:
 		return g.closure(fn, sc, &n.FunctionBase, "")
 	case *ObjectSelection:
-		if len(n.InlineFragments) > 0 {
-			return g.failAt(n, "inline fragments (... on T) on values are not supported yet")
-		}
 		recv := g.expr(fn, sc, n.Receiver)
+		if len(n.InlineFragments) > 0 {
+			return g.fragments(fn, sc, n, recv)
+		}
 		return g.selection(fn, sc, n, recv, n.Receiver.GetInferredType(), n.Fields)
 	}
 	return g.failAt(n, "unsupported node %T", n)
@@ -787,7 +787,9 @@ func (g *jsGen) nullSafe(fn *jsFn, recv string, nullable bool, f func(string) st
 // objectMember reads a member of an object, by its receiver's static type.
 func (g *jsGen) objectMember(fn *jsFn, n SourceLocatable, recv string, recvType hm.Type, name string, called bool) string {
 	tt := namedType(recvType)
-	if tt != nil {
+	if tt != nil && tt.Canonical == nil {
+		// Not for a narrowed view of a type (an inline fragment's result):
+		// it holds its selected fields as data, read below.
 		if c := g.classOfType(tt); c != nil {
 			return g.member(fn, recv, c, name, called)
 		}
@@ -1613,7 +1615,16 @@ func (g *jsGen) selection(fn *jsFn, sc *jsScope, n SourceLocatable, recv string,
 		break
 	}
 	x := fn.local("$x")
-	var parts []string
+	parts, ok := g.selectFields(fn, sc, n, x, elem, fields)
+	if !ok {
+		return g.failAt(n, "selection arguments that need statements are not supported yet")
+	}
+	return "$sel(" + recv + ", (" + x + ") => ({" + strings.Join(parts, ", ") + "}))"
+}
+
+// selectFields compiles the fields a selection reads from x, a value of
+// type elem, as `key: value` parts. ok is false if they need statements.
+func (g *jsGen) selectFields(fn *jsFn, sc *jsScope, n SourceLocatable, x string, elem hm.Type, fields []*FieldSelection) (parts []string, ok bool) {
 	for _, f := range fields {
 		var memberType hm.Type
 		if ts, ok := baseType(elem).(TypeScope); ok {
@@ -1641,19 +1652,73 @@ func (g *jsGen) selection(fn *jsFn, sc *jsScope, n SourceLocatable, recv string,
 				memberType = ft.Ret(false)
 			}
 			if f.Selection != nil {
-				v = g.selection(fn, sc, n, v, memberType, f.Selection.Fields)
+				if len(f.Selection.InlineFragments) > 0 {
+					v = g.failAt(f.Selection, "nested inline fragments (... on T) on values are not supported")
+				} else {
+					v = g.selection(fn, sc, n, v, memberType, f.Selection.Fields)
+				}
 			}
 		})
 		if len(lines) > 0 {
-			return g.failAt(n, "selection arguments that need statements are not supported yet")
+			return nil, false
 		}
-		key := f.Name
-		if f.Alias != "" {
-			key = f.Alias
-		}
-		parts = append(parts, jsPropName(key)+": "+v)
+		parts = append(parts, jsPropName(f.OutputKey())+": "+v)
 	}
-	return "$sel(" + recv + ", (" + x + ") => ({" + strings.Join(parts, ", ") + "}))"
+	return parts, true
+}
+
+// fragments compiles inline fragments on a value,
+// `v.{{... on A {{ x }}, ... on B}}`: per value (or list element), the
+// first fragment whose type it has gives the result, the value itself or a
+// value of that type holding just the selected fields.
+func (g *jsGen) fragments(fn *jsFn, sc *jsScope, o *ObjectSelection, recv string) string {
+	x := fn.local("$x")
+	result := "$NOFRAG"
+	var names []string
+	nonNull, lazy := false, true
+	for _, frag := range o.InlineFragments {
+		names = append(names, frag.TypeName.Name)
+		nonNull = nonNull || frag.NonNull
+		lazy = lazy && len(frag.Fields) == 0
+	}
+	for i := len(o.InlineFragments) - 1; i >= 0; i-- {
+		frag := o.InlineFragments[i]
+		if frag.Inferred == nil {
+			return g.failAt(frag, "inline fragment without a resolved type")
+		}
+		test := g.typeTest(frag, x, frag.Inferred)
+		v := x
+		if len(frag.Fields) > 0 {
+			member := canonicalModule(frag.Inferred)
+			ref, ok := g.typeRef(member)
+			if !ok {
+				return g.failAt(frag, "inline fragment on %s: no class", member.Named)
+			}
+			parts, ok := g.selectFields(fn, sc, frag, x, hm.NonNullType{Type: member}, frag.Fields)
+			if !ok {
+				return g.failAt(frag, "selection arguments that need statements are not supported yet")
+			}
+			var keys, floats []string
+			for _, f := range frag.Fields {
+				keys = append(keys, jsQuote(f.OutputKey()))
+				if kind := floatKind(memberType(frag.Inferred, f.OutputKey())); kind != "" {
+					floats = append(floats, jsQuote(f.OutputKey())+": "+jsQuote(kind))
+				}
+			}
+			cls := fmt.Sprintf("$F%d", len(g.frags))
+			g.frags = append(g.frags, fmt.Sprintf("const %s = $fragment(%s, [%s], {%s});\n", cls, ref, strings.Join(keys, ", "), strings.Join(floats, ", ")))
+			v = "$own(new " + cls + "(), {" + strings.Join(parts, ", ") + "})"
+		}
+		result = test + " ? " + v + " : " + result
+	}
+	miss, nullMiss := "null", "null"
+	if nonNull {
+		miss = jsQuote(strings.Join(names, ", "))
+		if lazy && !o.IsList {
+			nullMiss = miss
+		}
+	}
+	return "$frag(" + recv + ", (" + x + ") => " + result + ", " + miss + ", " + nullMiss + ")"
 }
 
 // --- records ---

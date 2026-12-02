@@ -153,6 +153,8 @@ type jsGen struct {
 	// (see typeDesc).
 	descs   []string
 	descIDs map[string]int
+	// frags are the classes of inline fragments' results (see fragments).
+	frags []string
 
 	out     strings.Builder
 	pending []*jsDecl
@@ -381,6 +383,7 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	out.WriteString("\n// ---- compiled Dang ----\n")
 	out.WriteString(g.descTable())
 	out.WriteString(body.String())
+	out.WriteString(strings.Join(g.frags, ""))
 	out.WriteString(stmts.String())
 	// Exports: the main module's public declarations.
 	out.WriteString("return {\n")

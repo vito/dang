@@ -182,9 +182,9 @@ pass test_json_encode_key_order.dang
 pass test_json_encode_options.dang
 graphql test_json_import.dang
 pass test_lazy_init_concurrent.dang
-compile test_lazy_inline_fragment.dang: test_lazy_inline_fragment.dang:19:24: inline fragments (... on T) on values are not supported yet;test_lazy_inline_fragment.dang:24:21: inline fragments (... on T) on values are not supported yet;test_lazy_inline_fragment.dang:29:26: inline fragments (... on T) on values are not supported yet;
+pass test_lazy_inline_fragment.dang
 graphql test_lazy_inline_fragment_graphql.dang
-compile test_lazy_inline_fragment_nonnull.dang: test_lazy_inline_fragment_nonnull.dang:18:22: inline fragments (... on T) on values are not supported yet;test_lazy_inline_fragment_nonnull.dang:24:24: inline fragments (... on T) on values are not supported yet;test_lazy_inline_fragment_nonnull.dang:32:9: inline fragments (... on T) on values are n
+pass test_lazy_inline_fragment_nonnull.dang
 pass test_less_equal.dang
 pass test_less_than.dang
 pass test_list_any_all.dang
@@ -336,7 +336,7 @@ pass test_symbol_block_arg.dang
 compile test_to_json_deprecated.dang: test_to_json_deprecated.dang:12:15: YAML encoding and decoding are not supported by the JS backend yet;
 pass test_toplevel_init.dang
 pass test_toplevel_narrowing.dang
-compile test_tostring.dang: test_tostring.dang:78:25: inline fragments (... on T) on values are not supported yet;
+pass test_tostring.dang
 pass test_triple_quote_strings.dang
 pass test_type_hints.dang
 pass test_type_method_top_level_function.dang
@@ -347,7 +347,7 @@ pass test_unary_negation.dang
 pass test_union_case.dang
 pass test_union_dang.dang
 graphql test_union_graphql.dang
-compile test_union_inline_fragments.dang: test_union_inline_fragments.dang:21:20: inline fragments (... on T) on values are not supported yet;
+pass test_union_inline_fragments.dang
 graphql test_union_nested_inline_fragments.dang
 graphql test_unqualified_imports.dang
 graphql test_url.dang
