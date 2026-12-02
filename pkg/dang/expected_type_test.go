@@ -29,7 +29,7 @@ func TestAssignableRejectsImplicitScalarCoercion(t *testing.T) {
 }
 
 func TestExpectedTypeDirectiveMapsIDArgumentToObject(t *testing.T) {
-	env := TypeScopeFromSchema("Dagger", expectedTypeTestSchema())
+	env := requireTypeScopeFromSchema(t, "Dagger", expectedTypeTestSchema())
 
 	cacheArgType := requireFunctionArgType(t, env, "useCache", "cache")
 	cacheArgNonNull, ok := cacheArgType.(hm.NonNullType)
@@ -42,7 +42,7 @@ func TestExpectedTypeDirectiveMapsIDArgumentToObject(t *testing.T) {
 }
 
 func TestExpectedTypeDirectiveMapsIDReturnToObject(t *testing.T) {
-	env := TypeScopeFromSchema("Dagger", expectedTypeTestSchema())
+	env := requireTypeScopeFromSchema(t, "Dagger", expectedTypeTestSchema())
 
 	syncCacheScheme, found := env.SchemeOf("syncCache")
 	require.True(t, found)
@@ -73,7 +73,7 @@ func TestExpectedTypeDirectiveMapsIDReturnToObject(t *testing.T) {
 }
 
 func TestExpectedTypeDirectiveMapsIDListArgumentToPlainList(t *testing.T) {
-	env := TypeScopeFromSchema("Dagger", expectedTypeTestSchema())
+	env := requireTypeScopeFromSchema(t, "Dagger", expectedTypeTestSchema())
 
 	cachesArgType := requireFunctionArgType(t, env, "useCaches", "caches")
 	cachesArgNonNull, ok := cachesArgType.(hm.NonNullType)
@@ -129,7 +129,7 @@ func requireFunctionReturnType(t *testing.T, env TypeScope, funcName string) hm.
 func TestExpectedTypeDirectivePromotesIDResultToObjectValue(t *testing.T) {
 	schema := expectedTypeTestSchema()
 	schema.Types.Get("Query").Fields = append(schema.Types.Get("Query").Fields, nodeLoaderTestField())
-	env := TypeScopeFromSchema("Dagger", schema)
+	env := requireTypeScopeFromSchema(t, "Dagger", schema)
 	client := graphql.NewClient("http://dang.test/query", nil)
 
 	val, err := graphQLResultToValue("cv-id", idTypeRef(), "CacheVolume", schema, env, client)
@@ -157,7 +157,7 @@ func TestExpectedTypeDirectivePromotesIDResultToObjectValue(t *testing.T) {
 // error rather than the string passed off as the object.
 func TestExpectedTypeDirectiveIDResultWithoutNodeFieldErrors(t *testing.T) {
 	schema := expectedTypeTestSchema()
-	env := TypeScopeFromSchema("Dagger", schema)
+	env := requireTypeScopeFromSchema(t, "Dagger", schema)
 	client := graphql.NewClient("http://dang.test/query", nil)
 
 	_, err := graphQLResultToValue("cv-id", idTypeRef(), "CacheVolume", schema, env, client)
@@ -170,7 +170,7 @@ func TestExpectedTypeDirectiveIDResultWithoutNodeFieldErrors(t *testing.T) {
 // loads objects.
 func TestLegacyIDSchemaIsNotSpecialCased(t *testing.T) {
 	schema := legacyLoaderTestSchema()
-	env := TypeScopeFromSchema("Dagger", schema)
+	env := requireTypeScopeFromSchema(t, "Dagger", schema)
 	client := graphql.NewClient("http://dang.test/query", nil)
 
 	cacheVolume, found := env.NamedType("CacheVolume")
@@ -237,7 +237,7 @@ func TestNullProbeDoesNotLoadStringID(t *testing.T) {
 	node.Args[0].TypeRef.OfType.Name = "String"
 	query := schema.Types.Get("Query")
 	query.Fields = append(query.Fields, node)
-	env := TypeScopeFromSchema("Dagger", schema)
+	env := requireTypeScopeFromSchema(t, "Dagger", schema)
 
 	fields := nullProbeSelection(schema, "CacheVolume")
 	require.Equal(t, []string{"__typename"}, fields)

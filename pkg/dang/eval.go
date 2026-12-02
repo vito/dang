@@ -611,7 +611,8 @@ func ValueScopeFromSchema(typeScope TypeScope, client graphql.Client, schema *in
 
 // BuildScopesFromImports creates type and eval environments from a set of import
 // configurations. Each import's schema types and values are merged into the
-// environments, with the first import taking precedence on name collisions.
+// environments, with the first import taking precedence on name collisions. It
+// panics on a schema TypeScopeFromSchema fails on.
 func BuildScopesFromImports(name string, configs []ImportConfig) (TypeScope, ValueScope) {
 	typeScope := NewPreludeTypeScope(name)
 
@@ -619,7 +620,10 @@ func BuildScopesFromImports(name string, configs []ImportConfig) (TypeScope, Val
 		if config.Schema == nil {
 			continue
 		}
-		schemaModule := TypeScopeFromSchema(config.Name, config.Schema)
+		schemaModule, err := TypeScopeFromSchema(config.Name, config.Schema)
+		if err != nil {
+			panic(fmt.Errorf("import %s: %w", config.Name, err))
+		}
 		installImportedTypeScope(typeScope, config.Name, schemaModule, nil)
 	}
 

@@ -1910,9 +1910,13 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 					// prelude it was checked against.
 					i.inferred = mod.exportsType
 				} else {
+					mod, err := TypeScopeFromSchema(i.Name.Name, config.Schema)
+					if err != nil {
+						return nil, fmt.Errorf("import %s: %w", i.Name.Name, err)
+					}
 					i.client = config.Client
 					i.schema = config.Schema
-					i.inferred = TypeScopeFromSchema(i.Name.Name, config.Schema)
+					i.inferred = mod
 					cacheImportModule(ctx, i.Name.Name, i.inferred)
 				}
 			}
