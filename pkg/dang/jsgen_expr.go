@@ -1282,7 +1282,7 @@ func (g *jsGen) localDecl(fn *jsFn, sc *jsScope, f *FieldDecl) string {
 		v := sc.bind(f.Name.Name, js)
 		v.fn = &fd.FunctionBase
 		decl := "const"
-		if g.assigned[f.Name.Name] {
+		if g.isAssigned(fn.mod, f.Name.Name) {
 			// A function-valued binding a statement may replace.
 			decl = "let"
 		}

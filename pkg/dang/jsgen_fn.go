@@ -261,7 +261,7 @@ func (g *jsGen) classOf(d *jsDecl) *jsClass {
 			if fd := f.funDecl(); fd != nil {
 				c.methods[f.Name.Name] = fd
 				c.order = append(c.order, f.Name.Name)
-				if g.assigned[f.Name.Name] && !isGetterFn(fd) {
+				if g.isAssigned(d.mod, f.Name.Name) && !isGetterFn(fd) {
 					c.overridable = append(c.overridable, f.Name.Name)
 				}
 			} else {
@@ -279,6 +279,12 @@ func (g *jsGen) classOf(d *jsDecl) *jsClass {
 	}
 	d.class = c
 	return c
+}
+
+// isAssigned reports whether an assignment may write a name declared in
+// mod: one in a user module, or in the prelude for the prelude's own.
+func (g *jsGen) isAssigned(mod *jsModule, name string) bool {
+	return g.assigned[name] || mod == g.prelude && g.preludeAssigned[name]
 }
 
 // classOfType returns the class of an object type, or nil.

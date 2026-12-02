@@ -151,6 +151,9 @@ type jsGen struct {
 	// a method of one of those names is stored on instances, so that writing
 	// it keeps the object's shape.
 	assigned map[string]bool
+	// preludeAssigned are those the prelude writes, which only its own
+	// types' methods could be.
+	preludeAssigned map[string]bool
 
 	// descs are the type descriptors materialization reads, by $D index
 	// (see typeDesc).
@@ -369,10 +372,13 @@ func isJSConstant(n Node) bool {
 // program compiles the main module (and what it imports).
 func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	main := g.addModule("main", blocks, script)
+	g.collectAssignments(g.modules, g.assigned)
 	// The Dang-source prelude (Path, URL, ...) is a module every other one
-	// sees; like an import, it contributes what is used.
+	// sees; like an import, it contributes what is used. What it assigns
+	// only concerns its own types.
 	g.prelude = g.addModule("prelude", []*FileBlock{PreludeFile()}, false)
-	g.collectAssignments()
+	g.preludeAssigned = map[string]bool{}
+	g.collectAssignments([]*jsModule{g.prelude}, g.preludeAssigned)
 
 	// Everything the main module declares is reachable (it's the API the
 	// host calls); imported modules contribute what is used.
@@ -481,17 +487,18 @@ func (g *jsGen) use(d *jsDecl) {
 	g.pending = append(g.pending, d)
 }
 
-// collectAssignments records every member name assigned anywhere.
-func (g *jsGen) collectAssignments() {
-	for _, m := range g.modules {
+// collectAssignments records in assigned every member name the modules
+// assign.
+func (g *jsGen) collectAssignments(modules []*jsModule, assigned map[string]bool) {
+	for _, m := range modules {
 		for _, f := range m.files {
 			f.Walk(func(n Node) bool {
 				if r, ok := n.(*Reassignment); ok {
 					switch t := r.Target.(type) {
 					case *Select:
-						g.assigned[t.Field.Name] = true
+						assigned[t.Field.Name] = true
 					case *Symbol:
-						g.assigned[t.Name] = true
+						assigned[t.Name] = true
 					}
 				}
 				return true
