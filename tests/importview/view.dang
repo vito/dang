@@ -1,0 +1,114 @@
+# A generic view library, imported as View (see tests/dang.toml): nodes
+# parameterized by the messages their handlers send, and components that
+# update on those messages. Exercises generics across the module boundary
+# (see test_generic_cross_module): importers call its generic functions,
+# implement its generic interfaces, and its generic functions match on its
+# own instances.
+
+interface Node[m] {
+  render: String!
+
+  map[b](&f(msg: m): b): Node[b]!
+}
+
+type Element[m] implements Node[m] {
+  tag: String!
+  on: [Handler[m]!]! = []
+  children: [Node[m]!]! = []
+
+  render: String! {
+    "<${tag}>${children.map { c => c.render }.join("")}</${tag}>"
+  }
+
+  map[b](&f(msg: m): b): Node[b]! {
+    Element(
+      tag,
+      on: on.map { h => h.map { msg => f(msg) } },
+      children: children.map { c => c.map { msg => f(msg) } },
+    )
+  }
+}
+
+type Text[m] implements Node[m] {
+  value: String!
+
+  render: String! { value }
+
+  map[b](&f(msg: m): b): Node[b]! { Text(value) }
+}
+
+type Handler[m] {
+  event: String!
+
+  decode(e: String!): m { raise "handler for ${event} has no decoder" }
+
+  decoding(&f(e: String!): m): Handler[m]! {
+    self.decode = f
+    self
+  }
+
+  map[b](&f(msg: m): b): Handler[b]! {
+    Handler(event).decoding { e => f(decode(e)) }
+  }
+}
+
+type Events[m] {
+  click(msg: m): Handler[m]! { Handler("click").decoding { e => msg } }
+
+  input(&f(value: String!): m): Handler[m]! {
+    Handler("input").decoding { e => f(e) }
+  }
+
+  embed[c](child: Component[c]!, &f(msg: c): m): Node[m]! {
+    child.view(Events).map { msg => f(msg) }
+  }
+}
+
+interface Component[m] {
+  update(msg: m): Component[m]!
+
+  view(ev: Events[m]!): Node[m]!
+}
+
+text[m](value: String!): Text[m]! { Text(value) }
+
+el[m](
+  tag: String!,
+  on: [Handler[m]!]! = [],
+  &children: [Node[m]!]! = { [] },
+): Element[m]! {
+  Element(tag, on: on, children: children)
+}
+
+document[m](root: Node[m]!): String! { "<!DOCTYPE html>" + root.render }
+
+"""
+The handler for event of the element at path, the child indexes from root;
+null when nothing there handles it.
+"""
+handlerAt[m](root: Node[m]!, path: [Int!]!, event: String!): Handler[m] {
+  let target = elementAt(root, path)
+  if (target == null) { null } else { target.on.find { h => h.event == event } }
+}
+
+"""
+A component after the event of the element at path in its view.
+"""
+step[m](app: Component[m]!, path: [Int!]!, event: String!, value: String! = ""): Component[m]! {
+  let h = handlerAt(app.view(Events), path, event)
+  if (h == null) { app } else { app.update(h.decode(value)) }
+}
+
+let elementAt[m](n: Node[m]!, path: [Int!]!): Element[m] {
+  case (n) {
+    e: Element[m]! => {
+      if (path.isEmpty) {
+        e
+      } else {
+        let child = e.children[path[0]!]
+        if (child == null) { null } else { elementAt(child, path.dropFirst) }
+      }
+    }
+    else => null
+  }
+}

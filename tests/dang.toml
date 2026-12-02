@@ -40,6 +40,14 @@ path = "./importkonst"
 [imports.Kinds]
 path = "./importkinds"
 
+# A native Dang module of generic types, interfaces and functions.
+[imports.View]
+path = "./importview"
+
+# A native Dang module importing its own copy of View.
+[imports.Widgets]
+path = "./importwidgets"
+
 [imports.Levels]
 path = "./importlevels"
 
