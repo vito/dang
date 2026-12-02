@@ -111,6 +111,15 @@ const (
 	jsDeclClass
 	jsDeclEnum
 	jsDeclNone // interfaces, unions, directives: no runtime form
+	// jsDeclScalar is a scalar with a body: its js names the new() hook,
+	// which is also its constructor.
+	jsDeclScalar
+	// jsDeclScalarMethod is one method of a scalar, a function of the
+	// receiver (a string) and the method's parameters.
+	jsDeclScalarMethod
+	// jsDeclStatics is a type's self { } members: a singleton namespace
+	// object, initialized on first use.
+	jsDeclStatics
 )
 
 // jsDecl is a top-level declaration of a module.
@@ -124,6 +133,8 @@ type jsDecl struct {
 	emitted bool
 	// written marks a lazy binding top-level statements assign.
 	written bool
+	// statics is a type's self { } namespace, if it declares one.
+	statics *jsDecl
 }
 
 type jsGen struct {
@@ -237,6 +248,7 @@ func (g *jsGen) addForm(m *jsModule, form Node) {
 		if f.Inferred != nil {
 			g.types[f.Inferred] = d
 		}
+		g.addStatics(d, f.Inferred, f.Value)
 	case *EnumDecl:
 		d := &jsDecl{mod: m, name: f.Name.Name, node: f, kind: jsDeclEnum, js: m.prefix + f.Name.Name}
 		m.addDecl(d)
@@ -250,11 +262,18 @@ func (g *jsGen) addForm(m *jsModule, form Node) {
 	case *DirectiveDecl:
 		// Directives have no runtime meaning here.
 	case *ScalarDecl:
-		// A scalar is a string at runtime; a body (methods, new()) is not
-		// supported yet.
-		m.addDecl(&jsDecl{mod: m, name: f.Name.Name, node: f, kind: jsDeclNone})
+		// A scalar is a string at runtime. A body's methods are functions
+		// of it (see scalarClass), and its new() hook runs where a String
+		// becomes one (see materialize).
+		d := &jsDecl{mod: m, name: f.Name.Name, node: f, kind: jsDeclNone, js: m.prefix + f.Name.Name}
+		m.addDecl(d)
 		if f.Value != nil && len(f.Value.Forms) > 0 {
-			g.failAt(f, "scalar %s has a body (methods/new): not supported by the JS backend", f.Name.Name)
+			d.kind = jsDeclScalar
+			g.scalarClass(d, f)
+			if f.Inferred != nil {
+				g.types[f.Inferred] = d
+			}
+			g.addStatics(d, f.Inferred, f.Value)
 		}
 	default:
 		m.stmts = append(m.stmts, form)
@@ -281,6 +300,10 @@ func (m *jsModule) addDecl(d *jsDecl) {
 func isJSConstant(n Node) bool {
 	switch v := n.(type) {
 	case *Coerce:
+		if t := namedType(v.Target); t != nil && t.Kind == ScalarKind && !isPrimitiveScalar(t) {
+			// A custom scalar's new() hook may run.
+			return false
+		}
 		return !v.ConvertScalars && isJSConstant(v.Expr)
 	case *String, *Int, *Float, *Boolean, *Null:
 		return true
@@ -358,6 +381,10 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 			fmt.Fprintf(&out, "  %s: %s,\n", jsPropName(name), d.js)
 		case jsDeclClass:
 			fmt.Fprintf(&out, "  %s: %s$new,\n", jsPropName(name), d.js)
+		case jsDeclScalar:
+			if d.class.ctor != nil {
+				fmt.Fprintf(&out, "  %s: %s,\n", jsPropName(name), d.js)
+			}
 		}
 	}
 	out.WriteString("  $rt: $rt,\n};\n})();\n")
@@ -444,6 +471,12 @@ func (g *jsGen) emitDecl(d *jsDecl) string {
 			vals[i] = jsQuote(v.Name)
 		}
 		return fmt.Sprintf("const %s = $enum(%s, [%s]);\n", d.js, jsQuote(e.Name.Name), strings.Join(vals, ", "))
+	case jsDeclScalar:
+		return g.emitScalarHook(d)
+	case jsDeclScalarMethod:
+		return g.emitScalarMethod(d)
+	case jsDeclStatics:
+		return g.emitStatics(d)
 	}
 	return ""
 }

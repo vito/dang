@@ -181,6 +181,10 @@ type jsClass struct {
 	// overridable are methods some assignment may replace: they are
 	// stored on instances too.
 	overridable []string
+	// scalar marks a scalar's methods, which are functions of the
+	// receiver (methodDecls), not members of it.
+	scalar      bool
+	methodDecls map[string]*jsDecl
 }
 
 func (c *jsClass) isStored(name string) bool {
@@ -219,7 +223,7 @@ func (g *jsGen) classOf(d *jsDecl) *jsClass {
 		case *NewConstructorDecl:
 			c.ctor = f
 		case *SelfBlockDecl:
-			g.failAt(f, "static members (self { }) are not supported by the JS backend")
+			// Statics: see addStatics.
 		default:
 			g.failAt(form, "unsupported form in type body: %T", form)
 		}
@@ -231,6 +235,9 @@ func (g *jsGen) classOf(d *jsDecl) *jsClass {
 // classOfType returns the class of an object type, or nil.
 func (g *jsGen) classOfType(t *Type) *jsClass {
 	d := g.declOfType(t)
+	if d != nil && d.kind == jsDeclStatics {
+		return d.class
+	}
 	if d == nil || d.kind != jsDeclClass {
 		return nil
 	}
@@ -265,24 +272,7 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 		fmt.Fprintf(&b, "    c%s = this%s;\n", jsMember(m), jsMember(m))
 	}
 	b.WriteString("    return c;\n  }\n")
-
-	for _, mname := range c.order {
-		f := c.methods[mname]
-		fn := g.newFn(nil, d.mod, false)
-		fn.class = c
-		boundary := &jsScope{vars: map[string]*jsVar{}, class: c}
-		sc := newJSScope(boundary)
-		fn.names["self"] = 1
-		fn.emit("let self = this;")
-		if isGetterFn(f) {
-			g.functionBody(fn, sc, f.FunctionBase.Body)
-			fmt.Fprintf(&b, "  get %s() {\n%s  }\n", jsPropName(mname), fn.body(2))
-		} else {
-			params := g.params(fn, sc, &f.FunctionBase, false)
-			g.functionBody(fn, sc, f.FunctionBase.Body)
-			fmt.Fprintf(&b, "  %s(%s) {\n%s  }\n", jsPropName(mname), params, fn.body(2))
-		}
-	}
+	g.emitMethods(&b, d, c)
 	b.WriteString("}\n")
 
 	// Metadata for equality and display: the stored fields, and which of
@@ -305,6 +295,27 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 	fmt.Fprintf(&b, "$meta(%s, %s, [%s], [%s]%s);\n", name, jsQuote(c.od.Name.Name), strings.Join(fields, ", "), strings.Join(pub, ", "), floatArg)
 	b.WriteString(g.emitFactory(c))
 	return b.String()
+}
+
+// emitMethods emits a class's methods, zero-parameter ones as getters.
+func (g *jsGen) emitMethods(b *strings.Builder, d *jsDecl, c *jsClass) {
+	for _, mname := range c.order {
+		f := c.methods[mname]
+		fn := g.newFn(nil, d.mod, false)
+		fn.class = c
+		boundary := &jsScope{vars: map[string]*jsVar{}, class: c}
+		sc := newJSScope(boundary)
+		fn.names["self"] = 1
+		fn.emit("let self = this;")
+		if isGetterFn(f) {
+			g.functionBody(fn, sc, f.FunctionBase.Body)
+			fmt.Fprintf(b, "  get %s() {\n%s  }\n", jsPropName(mname), fn.body(2))
+		} else {
+			params := g.params(fn, sc, &f.FunctionBase, false)
+			g.functionBody(fn, sc, f.FunctionBase.Body)
+			fmt.Fprintf(b, "  %s(%s) {\n%s  }\n", jsPropName(mname), params, fn.body(2))
+		}
+	}
 }
 
 // emitFactory emits T$new, the constructor Dang code calls: it takes the

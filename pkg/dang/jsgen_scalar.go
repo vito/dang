@@ -1,0 +1,294 @@
+package dang
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/vito/dang/v2/pkg/hm"
+)
+
+// Custom scalars and statics in the JS backend.
+//
+// A custom scalar is a string at runtime. Its new() hook is a function of
+// the raw string returning the canonical one, which runs wherever the
+// interpreter materializes a String as the scalar (a Coerce into it) and at
+// explicit construction. Its methods are functions of the receiver and the
+// method's parameters, dispatched by the receiver's static type like builtin
+// methods; each is its own declaration, emitted when used.
+//
+// A type's self { } members are a singleton namespace object: an instance of
+// a class like an object type's, whose stored fields are initialized on first
+// use and whose methods see the namespace as self. A static method's writes to
+// self fork it, as an instance method's do.
+
+// scalarClass collects a scalar body's methods and new() hook.
+func (g *jsGen) scalarClass(d *jsDecl, s *ScalarDecl) {
+	c := &jsClass{decl: d, methods: map[string]*FunDecl{}, scalar: true, methodDecls: map[string]*jsDecl{}}
+	for _, form := range s.Value.Forms {
+		switch f := form.(type) {
+		case *FieldDecl:
+			fd := f.funDecl()
+			if fd == nil {
+				g.failAt(f, "scalar member %s is not a method", f.Name.Name)
+				continue
+			}
+			c.methods[f.Name.Name] = fd
+			c.order = append(c.order, f.Name.Name)
+			c.methodDecls[f.Name.Name] = &jsDecl{
+				mod:   d.mod,
+				name:  d.name + "." + f.Name.Name,
+				node:  f,
+				kind:  jsDeclScalarMethod,
+				js:    d.js + "$" + f.Name.Name,
+				class: c,
+			}
+		case *NewConstructorDecl:
+			c.ctor = f
+		case *SelfBlockDecl:
+			// Statics: see addStatics.
+		default:
+			g.failAt(form, "unsupported form in scalar body: %T", form)
+		}
+	}
+	d.class = c
+}
+
+// addStatics registers a type's self { } members, if it declares any.
+func (g *jsGen) addStatics(owner *jsDecl, t *Type, body *Block) {
+	forms := staticForms(body)
+	if len(forms) == 0 || t == nil {
+		return
+	}
+	st := &jsDecl{mod: owner.mod, name: owner.name, kind: jsDeclStatics, js: owner.js + "$statics"}
+	c := &jsClass{decl: st, methods: map[string]*FunDecl{}}
+	for _, form := range forms {
+		f, ok := form.(*FieldDecl)
+		if !ok {
+			g.failAt(form, "unsupported form in self { }: %T", form)
+			continue
+		}
+		if fd := f.funDecl(); fd != nil {
+			c.methods[f.Name.Name] = fd
+			c.order = append(c.order, f.Name.Name)
+		} else {
+			c.stored = append(c.stored, f)
+		}
+	}
+	st.class = c
+	owner.statics = st
+	g.types[t.MetaType()] = st
+}
+
+// staticsOf returns the statics namespace of a type, emitting it, or nil.
+func (g *jsGen) staticsOf(t *Type) *jsDecl {
+	d := g.declOfType(t)
+	if d == nil || d.statics == nil {
+		return nil
+	}
+	g.use(d.statics)
+	return d.statics
+}
+
+// scalarMethod returns the Dang-defined method name of a value of type t,
+// a custom scalar, emitting it; nil when t has no such method. A builtin
+// registered on the scalar's own type wins, as in the interpreter.
+func (g *jsGen) scalarMethod(t hm.Type, name string) *jsDecl {
+	tt := namedType(t)
+	if tt == nil || tt.Kind != ScalarKind {
+		return nil
+	}
+	if _, builtin := LookupMethod(tt, name); builtin {
+		return nil
+	}
+	d := g.declOfType(tt)
+	if d == nil || d.kind != jsDeclScalar {
+		return nil
+	}
+	md := d.class.methodDecls[name]
+	if md == nil {
+		return nil
+	}
+	g.use(md)
+	return md
+}
+
+// scalarMember reads a scalar method off recv: its result when called,
+// else the method bound to recv.
+func (g *jsGen) scalarMember(md *jsDecl, recv string, called bool) string {
+	g.use(md)
+	if called {
+		return md.js + "(" + recv + ")"
+	}
+	return "$bindBuiltin(" + md.js + ", " + recv + ")"
+}
+
+// joinArgs prepends a receiver to a compiled argument list.
+func joinArgs(recv, args string) string {
+	if args == "" {
+		return recv
+	}
+	return recv + ", " + args
+}
+
+// jsGoScalarHooks are the runtime counterparts of builtin scalars' Go-native
+// new() hooks (Type.GoScalarHook).
+var jsGoScalarHooks = map[*Type]string{
+	RegexpType: "$hooks.Regexp",
+}
+
+// scalarHook returns the JS function of a scalar's new() hook, emitting it,
+// or "" when t has none.
+func (g *jsGen) scalarHook(t *Type) string {
+	if hook, ok := jsGoScalarHooks[t]; ok {
+		return hook
+	}
+	d := g.declOfType(t)
+	if d == nil || d.kind != jsDeclScalar || d.class.ctor == nil {
+		return ""
+	}
+	g.use(d)
+	return d.js
+}
+
+// builtinScalarCtor returns the hook constructing a builtin scalar (like
+// Regexp("a+")) when name, not bound in Dang, calls one; else "".
+func builtinScalarCtor(name string, ft *hm.FunctionType) string {
+	if ft == nil {
+		return ""
+	}
+	t := namedType(ft.Ret(false))
+	if t == nil || t.Named != name {
+		return ""
+	}
+	return jsGoScalarHooks[t]
+}
+
+// emitScalarHook emits a scalar's new() hook, if it has one. It has no
+// self: a bare sibling method call passes null for one.
+func (g *jsGen) emitScalarHook(d *jsDecl) string {
+	c := d.class
+	nd := c.ctor
+	if nd == nil {
+		return ""
+	}
+	fn := g.newFn(nil, d.mod, false)
+	fn.class = c
+	boundary := &jsScope{vars: map[string]*jsVar{}, class: c, self: "null"}
+	sc := newJSScope(boundary)
+	params := g.params(fn, sc, &FunctionBase{Args: nd.Args}, false)
+	last := g.blockForms(fn, sc, nd.BodyBlock.Forms)
+	fn.emit("return " + last + ";")
+	return fmt.Sprintf("function %s(%s) {\n%s}\n", d.js, params, fn.body(1))
+}
+
+// emitScalarMethod emits one scalar method as a function of its receiver.
+func (g *jsGen) emitScalarMethod(d *jsDecl) string {
+	f := d.node.(*FieldDecl).funDecl()
+	fn := g.newFn(nil, d.mod, false)
+	fn.class = d.class
+	boundary := &jsScope{vars: map[string]*jsVar{}, class: d.class}
+	sc := newJSScope(boundary)
+	fn.names["self"] = 1
+	params := g.params(fn, sc, &f.FunctionBase, false)
+	g.functionBody(fn, sc, f.FunctionBase.Body)
+	return fmt.Sprintf("function %s(%s) {\n%s}\n", d.js, joinArgs("self", params), fn.body(1))
+}
+
+// emitStatics emits a type's statics: their class, and the function
+// returning the namespace, which initializes it on first use. The stored
+// fields are computed in dependency order, seeing the namespace as self.
+func (g *jsGen) emitStatics(d *jsDecl) string {
+	c := d.class
+	cls := d.js + "$C"
+	var b strings.Builder
+	fmt.Fprintf(&b, "class %s {\n", cls)
+	args := make([]string, len(c.stored))
+	fields := make([]string, len(c.stored))
+	var pub []string
+	for i, f := range c.stored {
+		args[i] = "this" + jsMember(f.Name.Name)
+		fields[i] = jsQuote(f.Name.Name)
+		if f.Visibility == PublicVisibility {
+			pub = append(pub, jsQuote(f.Name.Name))
+		}
+	}
+	fmt.Fprintf(&b, "  $clone() {\n    const c = new %s();\n", cls)
+	for i, f := range c.stored {
+		fmt.Fprintf(&b, "    c%s = %s;\n", jsMember(f.Name.Name), args[i])
+	}
+	b.WriteString("    return c;\n  }\n")
+	g.emitMethods(&b, d, c)
+	b.WriteString("}\n")
+	fmt.Fprintf(&b, "$meta(%s, %s, [%s], [%s]);\n", cls, jsQuote(d.name), strings.Join(fields, ", "), strings.Join(pub, ", "))
+
+	fn := g.newFn(nil, d.mod, false)
+	fn.class = c
+	boundary := &jsScope{vars: map[string]*jsVar{}, class: c}
+	sc := newJSScope(boundary)
+	fn.names["self"] = 1
+	fn.emit(fmt.Sprintf("let self = %s$v = new %s();", d.js, cls))
+	for _, f := range c.stored {
+		fn.emit("self" + jsMember(f.Name.Name) + " = null;")
+	}
+	for _, f := range g.defaultOrder(c.stored) {
+		if f.Value == nil {
+			continue
+		}
+		v := g.expr(fn, sc, f.Value)
+		fn.emit("self" + jsMember(f.Name.Name) + " = " + v + ";")
+	}
+	fmt.Fprintf(&b, "let %s$v;\nfunction %s() {\n  if (%s$v === undefined) {\n%s  }\n  return %s$v;\n}\n",
+		d.js, d.js, d.js, fn.body(2), d.js)
+	return b.String()
+}
+
+// materialize applies what the interpreter's materializeValue does to a
+// value of static type src handed off at target: a String (or, under an
+// explicit cast, another custom scalar) becoming a custom scalar runs its
+// new() hook, element by element in lists and maps. Everything else is
+// already what it becomes.
+func (g *jsGen) materialize(fn *jsFn, v string, src, target hm.Type) string {
+	if src == nil || target == nil {
+		return v
+	}
+	nullable := !isNonNull(hm.ResolveWeak(src))
+	switch tt := baseType(target).(type) {
+	case *Type:
+		st := namedType(src)
+		if st == nil || st == tt || st.Kind != ScalarKind || isPrimitiveScalar(st) && st != StringType {
+			return v
+		}
+		hook := g.scalarHook(tt)
+		if hook == "" {
+			return v
+		}
+		return g.nullSafe(fn, v, nullable, func(r string) string {
+			return hook + "(" + r + ")"
+		})
+	case ListType:
+		sl, ok := baseType(src).(ListType)
+		if !ok {
+			return v
+		}
+		el := g.materialize(fn, "$m", sl.Type, tt.Type)
+		if el == "$m" {
+			return v
+		}
+		return g.nullSafe(fn, v, nullable, func(r string) string {
+			return r + ".map(($m) => " + el + ")"
+		})
+	case MapType:
+		sm, ok := baseType(src).(MapType)
+		if !ok {
+			return v
+		}
+		el := g.materialize(fn, "$m", sm.Type, tt.Type)
+		if el == "$m" {
+			return v
+		}
+		return g.nullSafe(fn, v, nullable, func(r string) string {
+			return "$M.map(" + r + ", ($k, $m) => " + el + ")"
+		})
+	}
+	return v
+}

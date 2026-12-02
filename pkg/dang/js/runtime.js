@@ -370,7 +370,54 @@ function $cpLen(s) {
 }
 
 const $utf8 = typeof TextEncoder !== "undefined" ? new TextEncoder() : null;
-const $utf8d = typeof TextDecoder !== "undefined" ? new TextDecoder() : null;
+
+// Go strings are bytes, and may hold invalid UTF-8. $fromBytes decodes
+// UTF-8 as Go does, a rune at a time, keeping each byte that isn't part of
+// a valid rune as a lone surrogate (U+DC80-U+DCFF, which valid UTF-8 never
+// decodes to); $toBytes encodes those back, so bytes round-trip.
+function $fromBytes(bytes) {
+  let out = "";
+  const n = bytes.length;
+  for (let i = 0; i < n; ) {
+    const b = bytes[i];
+    let size = 0, cp = 0, lo = 0x80, hi = 0xbf;
+    if (b < 0x80) { out += String.fromCharCode(b); i++; continue; }
+    if (b >= 0xc2 && b <= 0xdf) { size = 2; cp = b & 0x1f; }
+    else if (b >= 0xe0 && b <= 0xef) {
+      size = 3; cp = b & 0x0f;
+      if (b === 0xe0) lo = 0xa0;
+      if (b === 0xed) hi = 0x9f;
+    } else if (b >= 0xf0 && b <= 0xf4) {
+      size = 4; cp = b & 0x07;
+      if (b === 0xf0) lo = 0x90;
+      if (b === 0xf4) hi = 0x8f;
+    }
+    let ok = size > 0 && i + size <= n;
+    for (let k = 1; ok && k < size; k++) {
+      const c = bytes[i + k];
+      if (c < (k === 1 ? lo : 0x80) || c > (k === 1 ? hi : 0xbf)) ok = false;
+      else cp = (cp << 6) | (c & 0x3f);
+    }
+    if (!ok) { out += String.fromCharCode(0xdc00 + b); i++; continue; }
+    out += String.fromCodePoint(cp);
+    i += size;
+  }
+  return out;
+}
+
+function $toBytes(s) {
+  const out = [];
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    if (c < 0x80) out.push(c);
+    else if (c >= 0xdc80 && c <= 0xdcff) out.push(c - 0xdc00);
+    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+    else if (c >= 0xd800 && c <= 0xdfff) out.push(0xef, 0xbf, 0xbd);
+    else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+  }
+  return out;
+}
 
 function $isSpace(cp) {
   // Go's unicode.IsSpace.
@@ -421,16 +468,24 @@ const $S = {
   // several characters (ß → SS) stays as it is.
   toUpper(s) { return $mapRunes(s, (c) => c.toUpperCase()); },
   toLower(s) { return $mapRunes(s, (c) => c.toLowerCase()); },
-  bytes(s) { return Array.from($utf8.encode(s)); },
+  bytes(s) { return $toBytes(s); },
+  // String.fromBytes, a static.
+  fromBytes(bytes) {
+    for (let i = 0; i < bytes.length; i++) {
+      const n = bytes[i];
+      if (n < 0 || n > 255) $runtimeError("fromBytes: byte at index " + i + " must be between 0 and 255, got " + n);
+    }
+    return $fromBytes(bytes);
+  },
   toBase64(s) {
     let bin = "";
-    for (const b of $utf8.encode(s)) bin += String.fromCharCode(b);
+    for (const b of $toBytes(s)) bin += String.fromCharCode(b);
     return btoa(bin);
   },
   fromBase64(s) {
     let bin;
     try { bin = atob(s); } catch (e) { $runtimeError("fromBase64: invalid base64"); }
-    return $utf8d.decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+    return $fromBytes(Array.from(bin, (c) => c.charCodeAt(0)));
   },
   toInt(s, base) {
     if (base == null) base = 10;
@@ -761,6 +816,15 @@ const $B = {
   },
   UUID: {
     v4() { return crypto.randomUUID(); },
+  },
+};
+
+// $hooks are builtin scalars' new() hooks: the raw string to the scalar's
+// canonical one, raising when it is not one.
+const $hooks = {
+  Regexp(s) {
+    $re(s);
+    return s;
   },
 };
 

@@ -119,7 +119,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		}
 		return "(" + v + ")"
 	case *Coerce:
-		return g.exprAuto(fn, sc, n.Expr, auto)
+		return g.materialize(fn, g.exprAuto(fn, sc, n.Expr, auto), staticType(n.Expr), n.Target)
 	case *TypeHint:
 		return g.exprAuto(fn, sc, n.Expr, auto)
 	case *String:
@@ -626,6 +626,9 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 
 // member reads a member of an object of a known class.
 func (g *jsGen) member(fn *jsFn, recv string, c *jsClass, name string, called bool) string {
+	if c.scalar {
+		return g.scalarMember(c.methodDecls[name], recv, called)
+	}
 	if c.isStored(name) {
 		return recv + jsMember(name)
 	}
@@ -669,6 +672,15 @@ func (g *jsGen) topRef(fn *jsFn, n SourceLocatable, d *jsDecl, called bool) stri
 		return d.js + "$new"
 	case jsDeclEnum:
 		return d.js
+	case jsDeclScalar:
+		// The constructor, or else the namespace of its statics.
+		if d.class.ctor != nil {
+			return d.js
+		}
+		if d.statics != nil {
+			g.use(d.statics)
+			return d.statics.js + "()"
+		}
 	}
 	return g.failAt(n, "%s has no runtime value", d.name)
 }
@@ -696,8 +708,14 @@ func (g *jsGen) namespaceOf(fn *jsFn, sc *jsScope, recv Node) (*jsModule, *jsDec
 func (g *jsGen) selectExpr(fn *jsFn, sc *jsScope, s *Select, auto bool) string {
 	called := auto && s.AutoCall && !s.keepCallable
 	if s.staticOwner != nil {
+		if st := g.staticsOf(s.staticOwner); st != nil {
+			return g.member(fn, st.js+"()", st.class, s.Field.Name, called)
+		}
 		if called {
 			return g.staticCall(fn, sc, s, nil)
+		}
+		if def, ok := builtinStatic(s.staticOwner, s.Field.Name); ok {
+			return staticHelper(def)
 		}
 		return g.failAt(s, "static member %s.%s as a value", s.staticOwner.Named, s.Field.Name)
 	}
@@ -714,6 +732,11 @@ func (g *jsGen) selectExpr(fn *jsFn, sc *jsScope, s *Select, auto bool) string {
 	}
 	recvType := s.Receiver.GetInferredType()
 	recv := g.expr(fn, sc, s.Receiver)
+	if md := g.scalarMethod(recvType, s.Field.Name); md != nil {
+		return g.nullSafe(fn, recv, s.NullableReceiver, func(r string) string {
+			return g.scalarMember(md, r, called)
+		})
+	}
 	if def, ok := g.builtinMethod(recvType, s.Field.Name); ok {
 		if called {
 			return g.nullSafe(fn, recv, s.NullableReceiver, func(r string) string {
@@ -839,6 +862,11 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			break
 		}
 		ref := g.resolve(fn, sc, f.Name)
+		if ref.kind != refLocal && ref.kind != refMember && ref.kind != refTop {
+			if hook := builtinScalarCtor(f.Name, ft); hook != "" {
+				return hook + "(" + g.callArgs(fn, sc, c, paramNames(ft)) + ")"
+			}
+		}
 		switch ref.kind {
 		case refBuiltin:
 			if f.Name == "toString" && len(c.Args) == 1 && c.BlockArg == nil {
@@ -854,6 +882,12 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			}
 			return g.builtinCall(fn, sc, ref.def, "$fn."+ref.def.Name, "", c, nil)
 		case refMember:
+			if ref.class.scalar {
+				md := ref.class.methodDecls[ref.member]
+				g.use(md)
+				args := g.callArgs(fn, sc, c, paramNames(ft))
+				return g.wrapBreak(fn, md.js+"("+joinArgs(ref.self, args)+")")
+			}
 			m := ref.class.methods[ref.member]
 			if isGetterFn(m) {
 				return ref.self + jsMember(ref.member)
@@ -892,6 +926,13 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			return g.wrapBreak(fn, v+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
 		}
 		recvType := f.Receiver.GetInferredType()
+		if md := g.scalarMethod(recvType, f.Field.Name); md != nil {
+			recv := g.expr(fn, sc, f.Receiver)
+			args := g.argsAfter(fn, sc, c, paramNames(ft), &recv)
+			return g.wrapBreak(fn, g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
+				return md.js + "(" + joinArgs(r, args) + ")"
+			}))
+		}
 		if def, ok := g.builtinMethod(recvType, f.Field.Name); ok {
 			recv := g.expr(fn, sc, f.Receiver)
 			helper := builtinHelper(def)
@@ -1063,13 +1104,34 @@ func (g *jsGen) builtinCall(fn *jsFn, sc *jsScope, def *BuiltinDef, helper, recv
 }
 
 func (g *jsGen) staticCall(fn *jsFn, sc *jsScope, s *Select, c *FunCall) string {
-	for _, def := range builtins.staticMethods[s.staticOwner] {
-		if def.Name == s.Field.Name {
-			d := def
-			return g.builtinCall(fn, sc, &d, "$B["+jsQuote(s.staticOwner.Named)+"]."+def.Name, "", c, nil)
+	if st := g.staticsOf(s.staticOwner); st != nil && c != nil {
+		recv := st.js + "()"
+		if m := st.class.methods[s.Field.Name]; isGetterFn(m) {
+			return recv + jsMember(s.Field.Name)
 		}
+		args := g.callArgs(fn, sc, c, paramNames(jsFnType(s.GetInferredType())))
+		return g.wrapBreak(fn, recv+jsMember(s.Field.Name)+"("+args+")")
+	}
+	if def, ok := builtinStatic(s.staticOwner, s.Field.Name); ok {
+		return g.builtinCall(fn, sc, def, staticHelper(def), "", c, nil)
 	}
 	return g.failAt(s, "static member %s.%s is not supported", s.staticOwner.Named, s.Field.Name)
+}
+
+// builtinStatic finds a builtin static member, like String.fromBytes.
+func builtinStatic(owner *Type, name string) (*BuiltinDef, bool) {
+	for _, def := range builtins.staticMethods[owner] {
+		if def.Name == name {
+			d := def
+			return &d, true
+		}
+	}
+	return nil, false
+}
+
+// staticHelper is the runtime function implementing a builtin static.
+func staticHelper(def *BuiltinDef) string {
+	return "$B[" + jsQuote(def.HostModule.Named) + "]." + def.Name
 }
 
 func (g *jsGen) assertCall(fn *jsFn, sc *jsScope, c *FunCall) string {
