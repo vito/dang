@@ -82,7 +82,7 @@ pass test_decoded_shadow.dang
 fail test_decoded_strict.dang: TypeError: $B.JSON.decode is not a function
 pass test_default_arg_forward_ref.dang
 pass test_default_args.dang
-fail test_default_block.dang: throw new $Raised(v);
+pass test_default_block.dang
 pass test_default_empty_array.dang
 pass test_default_field_ref.dang
 pass test_default_operator.dang
@@ -110,6 +110,7 @@ pass test_equality.dang
 graphql test_equality_literals.dang
 pass test_equality_types.dang
 graphql test_error_taxonomy.dang
+pass test_eval_order_display.dang
 compile test_example_directive.dang: test_example_directive.dang:20:1: scalar Tag has a body (methods/new): not supported by the JS backend;test_example_directive.dang:44:10: Tag has no runtime value;test_example_directive.dang:44:26: Tag has no runtime value;
 graphql test_expected_type.dang
 pass test_explicit_constructor.dang
@@ -279,7 +280,7 @@ graphql test_qualified_import_with_conflict.dang
 graphql test_qualified_inline_fragment.dang
 compile test_qualified_type_pattern.dang: greeter.dang:34:1: scalar LibTag has a body (methods/new): not supported by the JS backend;test_qualified_type_pattern.dang:43:3: type pattern without a resolved type;
 pass test_quoted_strings.dang
-compile test_random.dang: test_random.dang:4:9: unresolved name "Random";test_random.dang:9:12: unresolved name "Random";test_random.dang:11:16: unresolved name "Random";
+compile test_random.dang: test_random.dang:4:9: unresolved name "Random";test_random.dang:9:12: unresolved name "Random";test_random.dang:9:29: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;
 pass test_reassignment.dang
 compile test_regexp.dang: test_regexp.dang:15:20: unresolved name "Regexp";test_regexp.dang:16:20: unresolved name "Regexp";test_regexp.dang:24:30: unresolved name "Regexp";
 pass test_rescue_arm_writes.dang
@@ -339,7 +340,7 @@ pass test_type_hints.dang
 pass test_type_method_top_level_function.dang
 compile test_type_name_values.dang: test_type_name_values.dang:16:25: Named has no runtime value;test_type_name_values.dang:18:23: Pet has no runtime value;test_type_name_values.dang:20:10: Named has no runtime value;
 pass test_type_params.dang
-fail test_unary_minus.dang: throw new $Raised(v);
+compile test_unary_minus.dang: test_unary_minus.dang:20:14: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;test_unary_minus.dang:21:15: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;
 pass test_unary_negation.dang
 pass test_union_case.dang
 compile test_union_dang.dang: test_union_dang.dang:18:10: Pet has no runtime value;
