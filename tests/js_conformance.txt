@@ -27,7 +27,7 @@ pass test_case_widen_nullable.dang
 pass test_closure_lexical_self.dang
 compile test_codec.dang: test_codec.dang:16:13: YAML encoding and decoding are not supported by the JS backend yet;test_codec.dang:26:11: TOML encoding and decoding are not supported by the JS backend yet;test_codec.dang:48:21: TOML encoding and decoding are not supported by the JS backend yet;
 compile test_codec_field_directives.dang: test_codec_field_directives.dang:26:10: YAML encoding and decoding are not supported by the JS backend yet;test_codec_field_directives.dang:27:10: YAML encoding and decoding are not supported by the JS backend yet;test_codec_field_directives.dang:30:10: TOML encoding and decoding are not supported b
-compile test_codec_scalars.dang: test_codec_scalars.dang:13:6: YAML encoding and decoding are not supported by the JS backend yet;test_codec_scalars.dang:21:11: YAML encoding and decoding are not supported by the JS backend yet;test_codec_scalars.dang:22:11: YAML encoding and decoding are not supported by the JS backend yet;
+compile test_codec_scalars.dang: test_codec_scalars.dang:5:10: YAML encoding and decoding are not supported by the JS backend yet;test_codec_scalars.dang:6:10: TOML encoding and decoding are not supported by the JS backend yet;test_codec_scalars.dang:9:15: YAML encoding and decoding are not supported by the JS backend yet;
 compile test_codec_strict.dang: test_codec_strict.dang:25:24: YAML encoding and decoding are not supported by the JS backend yet;test_codec_strict.dang:37:23: YAML encoding and decoding are not supported by the JS backend yet;test_codec_strict.dang:43:23: TOML encoding and decoding are not supported by the JS backend yet;
 graphql test_comments_standalone_stress.dang
 pass test_comments_trailing_stress.dang
@@ -177,6 +177,7 @@ pass test_interface_nested_types.dang
 pass test_interface_structural.dang
 pass test_interface_to_interface.dang
 pass test_interface_values_in_context.dang
+pass test_invalid_utf8.dang
 pass test_json.dang
 pass test_json_encode_key_order.dang
 pass test_json_encode_options.dang
