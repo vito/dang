@@ -1,25 +1,46 @@
 package dang
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
 
-// jsQuote writes s as a JS string literal.
+// jsQuote writes s as a JS string literal. A byte of invalid UTF-8 becomes
+// a lone surrogate, U+DC80 plus the byte, as the runtime's $fromBytes keeps
+// it, so that the string's bytes round-trip.
 func jsQuote(s string) string {
 	var b strings.Builder
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(s)
-	out := strings.TrimSuffix(b.String(), "\n")
-	out = strings.ReplaceAll(out, "\u2028", `\u2028`)
-	return strings.ReplaceAll(out, "\u2029", `\u2029`)
+	b.WriteByte('"')
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			fmt.Fprintf(&b, `\u%04x`, 0xdc00+int(s[i]))
+		case r == '"':
+			b.WriteString(`\"`)
+		case r == '\\':
+			b.WriteString(`\\`)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r < 0x20, r == '\u2028', r == '\u2029':
+			fmt.Fprintf(&b, `\u%04x`, r)
+		default:
+			b.WriteString(s[i : i+size])
+		}
+		i += size
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 var jsSimpleExpr = regexp.MustCompile(`^(?:[A-Za-z_$][\w$]*|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|"(?:[^"\\]|\\.)*"|true|false|null|void 0)$`)

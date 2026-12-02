@@ -1,0 +1,18 @@
+# A string may hold bytes that aren't valid UTF-8, whether written in a
+# literal or made from bytes: either way it is the same string, and keeps its
+# bytes.
+let bad = "\xff"
+assert { bad == String.fromBytes([255]) }
+assert { bad.bytes == [255] }
+assert { "h\xffi".bytes == [104, 255, 105] }
+assert { String.fromBytes([104, 255, 105]) == "h\xffi" }
+
+# Printing writes the bytes as they are.
+print("a\xc3b")
+print(String.fromBytes([104, 255, 105]))
+
+# Strings order by their bytes, invalid ones included.
+let sorted = ["é", "\xc3", "éx", "\xff", "💀", "z", "\xc3a"].sort
+print(sorted)
+assert { sorted == ["z", "\xc3", "\xc3a", "é", "éx", "💀", "\xff"] }
+assert { "\xc3" < "é" and "é" < "\xff" and "💀" < "\xff" }

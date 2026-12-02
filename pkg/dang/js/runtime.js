@@ -291,13 +291,22 @@ function $eq(a, b) {
   return true;
 }
 
-// $strcmp compares strings by code point, as Go compares UTF-8 bytes.
+// $strcmp compares strings by code point, as Go compares UTF-8 bytes. Where
+// a byte of invalid UTF-8 (see $fromBytes) differs, the rest compares as
+// bytes.
 function $strcmp(a, b) {
   if (a === b) return 0;
   const n = Math.min(a.length, b.length);
   for (let i = 0; i < n; i++) {
     const x = a.charCodeAt(i), y = b.charCodeAt(i);
     if (x !== y) {
+      const paired = i > 0 && a.charCodeAt(i - 1) >= 0xd800 && a.charCodeAt(i - 1) <= 0xdbff;
+      if (!paired && ((x >= 0xdc80 && x <= 0xdcff) || (y >= 0xdc80 && y <= 0xdcff))) {
+        const p = $toBytes(a.slice(i)), q = $toBytes(b.slice(i));
+        const m = Math.min(p.length, q.length);
+        for (let k = 0; k < m; k++) if (p[k] !== q[k]) return p[k] < q[k] ? -1 : 1;
+        return p.length < q.length ? -1 : p.length > q.length ? 1 : 0;
+      }
       const sx = x >= 0xd800 && x <= 0xdfff, sy = y >= 0xd800 && y <= 0xdfff;
       if (sx !== sy) return sx ? 1 : -1;
       return x < y ? -1 : 1;
@@ -1732,7 +1741,16 @@ function $shape(raw, t, naming, strict) {
   return false;
 }
 
-let $stdout = (s) => console.log(s);
+// Under node, a line holding bytes of invalid UTF-8 (see $fromBytes) is
+// written as those bytes, as Go prints them. Elsewhere, and for every other
+// line, console.log.
+const $loneByte = /[\udc80-\udcff]/u;
+let $stdout = typeof process !== "undefined" && process.stdout && typeof Buffer !== "undefined"
+  ? (s) => {
+    if ($loneByte.test(s)) process.stdout.write(Buffer.from($toBytes(s + "\n")));
+    else console.log(s);
+  }
+  : (s) => console.log(s);
 
 // $print prints text the compiler already rendered for its static type.
 function $print(s) {
