@@ -1,0 +1,10 @@
+# A module whose generic interface names types of its own copy of View. An
+# importer that also imports View has another copy, whose Node is a different
+# type that prints the same (see errors/generic_foreign_twin).
+import View
+
+interface Widget[m] {
+  draw(label: String!): View.Node[m]!
+}
+
+blank: View.Element[String!]! { View.el("div") }

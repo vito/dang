@@ -1712,8 +1712,9 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 			// field's type is pinned by conforming: reading it through the
 			// interface is a use like any other.
 			if _, err := hm.Assignable(objectFieldType, ifaceFieldType); err != nil {
+				have, want := twinStrings(objectFieldType, ifaceFieldType)
 				return fmt.Errorf("field %q: type %s is not compatible with interface type %s",
-					fieldName, objectFieldType, ifaceFieldType)
+					fieldName, have, want)
 			}
 			return nil
 		}
@@ -1736,8 +1737,9 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 		// Compare the return type with the object field type, pinning the
 		// field's type as above.
 		if _, err := hm.Assignable(objectFieldType, ifaceRetType); err != nil {
+			have, want := twinStrings(objectFieldType, ifaceRetType)
 			return fmt.Errorf("field %q: type %s is not compatible with interface type %s",
-				fieldName, objectFieldType, ifaceRetType)
+				fieldName, have, want)
 		}
 		return nil
 	}
@@ -1752,8 +1754,9 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 	ifaceRetType := ifaceFn.Ret(false)
 
 	if !hm.IsSubtypeOf(objectRetType, ifaceRetType) {
+		have, want := twinStrings(objectRetType, ifaceRetType)
 		return fmt.Errorf("field %q: return type %s is not compatible with interface return type %s (covariance required)",
-			fieldName, objectRetType, ifaceRetType)
+			fieldName, have, want)
 	}
 
 	// Validate arguments (contravariant - object can accept more general types)
@@ -1780,8 +1783,9 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 		// This means: if interface requires String!, object can accept String or String!
 		// But if interface requires String, object must accept String (can't require String!)
 		if !hm.IsSupertypeOf(objectArgType, ifaceArgType) {
+			have, want := twinStrings(objectArgType, ifaceArgType)
 			return fmt.Errorf("field %q, argument %q: type %s is not compatible with interface type %s (contravariance required)",
-				fieldName, ifaceArg.Key, objectArgType, ifaceArgType)
+				fieldName, ifaceArg.Key, have, want)
 		}
 	}
 

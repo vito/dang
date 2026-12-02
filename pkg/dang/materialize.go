@@ -663,6 +663,13 @@ func diagnoseAssignment(have, want hm.Type) error {
 			have, want, meta.Named)
 	}
 	haveMod, wantMod, issues, ok := walkAssignment(have, want)
+	if h, w := findTwins(have, want, 0); h != nil && (h != haveMod || w != wantMod) {
+		// Types that print alike, inside have and want or as a supertype
+		// of have (a plain pair of them is explained below).
+		haveStr, wantStr := twinStrings(have, want)
+		return fmt.Errorf("cannot use %s as %s: these are two different types named %s",
+			haveStr, wantStr, h.Named)
+	}
 	if !ok {
 		return nil
 	}
@@ -839,7 +846,8 @@ func diagnoseField(name string, have, want hm.Type) error {
 	wantFn, wantIsFn := want.(*hm.FunctionType)
 	if !haveIsFn && !wantIsFn {
 		if _, err := hm.Assignable(have, want); err != nil {
-			return fmt.Errorf("field %q: type %s is not compatible with %s", name, have, want)
+			haveStr, wantStr := twinStrings(have, want)
+			return fmt.Errorf("field %q: type %s is not compatible with %s", name, haveStr, wantStr)
 		}
 		return nil
 	}
@@ -847,8 +855,9 @@ func diagnoseField(name string, have, want hm.Type) error {
 		return fmt.Errorf("field %q: shape mismatch (%s vs %s)", name, have, want)
 	}
 	if _, err := hm.Assignable(haveFn.Ret(false), wantFn.Ret(false)); err != nil {
+		haveStr, wantStr := twinStrings(haveFn.Ret(false), wantFn.Ret(false))
 		return fmt.Errorf("field %q: return type %s is not compatible with %s (covariance required)",
-			name, haveFn.Ret(false), wantFn.Ret(false))
+			name, haveStr, wantStr)
 	}
 	wantArgs, wantArgsOk := wantFn.Arg().(*RecordType)
 	haveArgs, haveArgsOk := haveFn.Arg().(*RecordType)
@@ -863,8 +872,9 @@ func diagnoseField(name string, have, want hm.Type) error {
 		haveArgType, _ := haveArgScheme.Type()
 		wantArgType, _ := wantArg.Value.Type()
 		if _, err := hm.Assignable(wantArgType, haveArgType); err != nil {
+			haveStr, wantStr := twinStrings(haveArgType, wantArgType)
 			return fmt.Errorf("field %q, argument %q: type %s does not accept %s (contravariance required)",
-				name, wantArg.Key, haveArgType, wantArgType)
+				name, wantArg.Key, haveStr, wantStr)
 		}
 	}
 	for _, haveArg := range haveArgs.Fields {

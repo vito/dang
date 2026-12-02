@@ -28,6 +28,9 @@ import (
 type dangModule struct {
 	dir       string
 	name      string // the import that loaded it (see loadDangModule)
+	// importer names the module whose import compiled this copy, for
+	// messages telling copies apart (see twinStrings).
+	importer  string
 	typeScope TypeScope
 	// exportsType is the namespace importers see: the module's own top-level
 	// declarations (its typeScope's primary layer), without the prelude
@@ -114,7 +117,10 @@ func loadDangModule(ctx context.Context, name, dir string) (*dangModule, error) 
 		}
 	}
 
-	mod := &dangModule{dir: dir, name: name}
+	mod := &dangModule{dir: dir, name: name, importer: "the main program"}
+	if home := moduleScopeFromContext(ctx); home != nil && home.dang != nil {
+		mod.importer = home.dang.name
+	}
 	if err := mod.compile(pushCompileStack(ctx, dir)); err != nil {
 		return nil, err
 	}
@@ -271,6 +277,120 @@ func withEvaluatingModule(ctx context.Context, m *dangModule) context.Context {
 func evaluatingModule(ctx context.Context) *dangModule {
 	m, _ := ctx.Value(evaluatingModuleKey{}).(*dangModule)
 	return m
+}
+
+// twinStrings returns have and want as messages print them. When the two
+// hold, at the same place, distinct types of one name, such as the copies of
+// a module that two importers each compiled, they print alike ("Node[Msg!]!"
+// for both), so each is followed by where its copy comes from.
+func twinStrings(have, want hm.Type) (string, string) {
+	h, w := findTwins(have, want, 0)
+	if h == nil {
+		return have.String(), want.String()
+	}
+	return have.String() + " (" + twinOrigin(h) + ")", want.String() + " (" + twinOrigin(w) + ")"
+}
+
+// findTwins walks have and want together and returns the first pair of
+// distinct named types they hold at the same place that print alike.
+func findTwins(have, want hm.Type, depth int) (*Type, *Type) {
+	if depth > 64 || have == nil || want == nil {
+		return nil, nil
+	}
+	if nn, ok := have.(hm.NonNullType); ok {
+		return findTwins(nn.Type, want, depth+1)
+	}
+	if nn, ok := want.(hm.NonNullType); ok {
+		return findTwins(have, nn.Type, depth+1)
+	}
+	switch h := have.(type) {
+	case ListType:
+		if w, ok := want.(ListType); ok {
+			return findTwins(h.Type, w.Type, depth+1)
+		}
+	case GraphQLListType:
+		if w, ok := want.(GraphQLListType); ok {
+			return findTwins(h.Type, w.Type, depth+1)
+		}
+	case MapType:
+		if w, ok := want.(MapType); ok {
+			return findTwins(h.Type, w.Type, depth+1)
+		}
+	case *hm.FunctionType:
+		w, ok := want.(*hm.FunctionType)
+		if !ok {
+			return nil, nil
+		}
+		if a, b := findTwins(h.Ret(false), w.Ret(false), depth+1); a != nil {
+			return a, b
+		}
+		if a, b := findTwins(h.Arg(), w.Arg(), depth+1); a != nil {
+			return a, b
+		}
+		if h.Block() != nil && w.Block() != nil {
+			return findTwins(h.Block(), w.Block(), depth+1)
+		}
+	case *RecordType:
+		w, ok := want.(*RecordType)
+		if !ok {
+			return nil, nil
+		}
+		for _, f := range h.Fields {
+			ws, found := w.SchemeOf(f.Key)
+			if !found {
+				continue
+			}
+			ht, _ := f.Value.Type()
+			wt, _ := ws.Type()
+			if a, b := findTwins(ht, wt, depth+1); a != nil {
+				return a, b
+			}
+		}
+	case *Type:
+		w, ok := want.(*Type)
+		if !ok {
+			return nil, nil
+		}
+		ho, wo := h.Origin(), w.Origin()
+		if ho != wo {
+			if isTwin(ho, wo) {
+				return ho, wo
+			}
+			// have may still be a twin of want's by a supertype.
+			for _, s := range h.Supertypes() {
+				if st, ok := s.(*Type); ok && isTwin(st.Origin(), wo) {
+					return st.Origin(), wo
+				}
+			}
+			return nil, nil
+		}
+		for i := range min(len(h.typeArgs), len(w.typeArgs)) {
+			if a, b := findTwins(h.typeArgs[i], w.typeArgs[i], depth+1); a != nil {
+				return a, b
+			}
+		}
+	}
+	return nil, nil
+}
+
+// isTwin reports whether a and b are distinct types, declared in different
+// modules, that print alike.
+func isTwin(a, b *Type) bool {
+	return a != b && a.Named != "" && a.String() == b.String() && a.HomeModule() != b.HomeModule()
+}
+
+// twinOrigin says where a type that prints like another comes from: which
+// import of which module compiled its copy.
+func twinOrigin(t *Type) string {
+	home := t.HomeModule()
+	switch {
+	case home == nil || home.label == "prelude":
+		return t.Named + " built in"
+	case home.dang == nil:
+		return t.Named + " declared in the main program"
+	default:
+		return fmt.Sprintf("%s from %s as imported by %s", t.Named, home.dang.name, home.dang.importer)
+	}
 }
 
 // parseModuleBlocks parses a native Dang module's .dang files with an import

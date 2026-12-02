@@ -1,0 +1,12 @@
+# Widgets imports View itself, so its Node is a different type from this
+# module's View.Node, though both print as Node[String!]!. The errors say
+# which module each comes from.
+import View
+import Widgets
+
+type Hello implements Widget[String!] {
+  draw(label: String!): Node[String!]! { text(label) }
+}
+
+# Widgets' Element is a Node of its own View, not of this module's.
+let n: Node[String!]! = blank

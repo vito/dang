@@ -147,6 +147,10 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 		{"Levels", "importlevels"},
 		{"ZKinds", "importkinds"},
 		{"ZClash", "importclash"},
+		// Widgets imports its own copy of View, whose generic types an
+		// importer of both can't mix with its own copy's.
+		{"View", "importview"},
+		{"Widgets", "importwidgets"},
 	} {
 		dir, err := filepath.Abs(native.dir)
 		require.NoError(t, err)
