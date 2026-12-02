@@ -113,6 +113,7 @@ graphql test_error_taxonomy.dang
 pass test_eval_order_display.dang
 compile test_example_directive.dang: test_example_directive.dang:20:1: scalar Tag has a body (methods/new): not supported by the JS backend;test_example_directive.dang:44:10: Tag has no runtime value;test_example_directive.dang:44:26: Tag has no runtime value;
 graphql test_expected_type.dang
+pass test_expected_type_generics.dang
 pass test_explicit_constructor.dang
 compile test_field_defaults.dang: test_field_defaults.dang:103:3: unsupported form in type body: *dang.ObjectDecl;test_field_defaults.dang:111:17: unresolved name "Inner";test_field_defaults.dang:267:3: static members (self { }) are not supported by the JS backend;
 pass test_float_literals.dang
@@ -128,6 +129,7 @@ compile test_function_ref.dang: test_function_ref.dang:37:3: unsupported node *d
 pass test_function_variance.dang
 pass test_functions.dang
 pass test_generic_argument_inference.dang
+pass test_generic_cross_module.dang
 pass test_generic_default_params.dang
 pass test_generic_interface_impl.dang
 pass test_generic_interfaces.dang
