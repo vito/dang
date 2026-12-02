@@ -250,7 +250,18 @@ function $cmp(a, b) {
     }
     return a.length - b.length;
   }
-  const fields = $isRecord(a) ? Object.keys(a) : a.constructor.$fields || [];
+  let fields;
+  if ($isRecord(a)) {
+    // Records order field by field as written; with no order both agree
+    // on, they don't order at all.
+    fields = Object.keys(a).filter((k) => typeof a[k] !== "function");
+    const other = Object.keys(b).filter((k) => typeof b[k] !== "function");
+    if (fields.join(",") !== other.join(",")) {
+      $runtimeError("cannot order records written with their fields in different orders ({{" + fields.join(", ") + "}} and {{" + other.join(", ") + "}}): write every record key's fields in one order");
+    }
+  } else {
+    fields = a.constructor.$fields || [];
+  }
   for (const f of fields) {
     const c = $cmp(a[f], b[f]);
     if (c !== 0) return c;
