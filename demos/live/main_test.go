@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -121,6 +122,57 @@ func TestCounters(t *testing.T) {
 		`<span>pears: 2</span>`,
 		`<span>plums: 1</span>`,
 		`<p>Total: 2</p>`,
+	)
+}
+
+// The server forwards the commands an app sends to the client, which
+// performs them and posts back the answers: the page carries the ones the
+// app starts with, and each response the ones its event or answer sent.
+func TestCommands(t *testing.T) {
+	srv := load(t, "todo")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	page := rec.Body.String()
+	contains(t, page, `data-commands="[{&#34;id&#34;:1,&#34;module&#34;:&#34;storage&#34;,&#34;name&#34;:&#34;load&#34;`)
+	id := visitorID.FindStringSubmatch(page)[1]
+	post := func(route string, body any) (string, string) {
+		t.Helper()
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest("POST", route+"?visitor="+id, strings.NewReader(string(b))))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", route, b, rec.Code, rec.Body)
+		}
+		return rec.Body.String(), rec.Header().Get("X-Dang-Commands")
+	}
+
+	// The todos stored by an earlier visit come back as the answer to the
+	// load, JSON text holding the stored string.
+	stored, err := json.Marshal(`[{"id": 3, "title": "stored", "done": false}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, cmds := post("/answer", wireAnswer{ID: 1, Result: string(stored)})
+	contains(t, view, `data-version="1"`, `>stored</label>`, `<span>1 item left</span>`)
+	if cmds != "[]" {
+		t.Errorf("loading sent commands: %s", cmds)
+	}
+	// An answer to a command answered already changes nothing.
+	if again, _ := post("/answer", wireAnswer{ID: 1, Result: "null"}); again != view {
+		t.Errorf("a second answer changed the view:\n%s", again)
+	}
+
+	// Adding a todo saves the list, numbering on from the stored ones, and
+	// focuses the input.
+	post("/event", wireEvent{Version: 1, Path: "1.0", Type: "input", Value: "new"})
+	view, cmds = post("/event", wireEvent{Version: 2, Path: "1", Type: "submit"})
+	contains(t, view, `>new</label>`, `<span>2 items left</span>`)
+	contains(t, cmds,
+		`{"id":2,"module":"dom","name":"focus","args":"{\"selector\":\".new-todo\"}"}`,
+		`"module":"storage","name":"save","args":"{\"key\":\"todos\",\"value\":\"[{\\\"id\\\":3,\\\"title\\\":\\\"stored\\\",\\\"done\\\":false},{\\\"id\\\":4,\\\"title\\\":\\\"new\\\",\\\"done\\\":false}]\"}"`,
 	)
 }
 
