@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -15,8 +16,21 @@ import (
 var visitorID = regexp.MustCompile(`data-visitor="([0-9a-f]+)"`)
 
 // visit opens a page of srv, returning it and a function that sends the
-// page's runtime an event as JSON and returns the new view.
+// page's runtime an event as JSON and returns the new view. Nothing performs
+// the commands the runtime issues, as if the page had none of the effects
+// they name.
 func visit(t *testing.T, srv *server) (string, func(event string) string) {
+	t.Helper()
+	page, post := visitWithRequests(t, srv)
+	return page, func(event string) string {
+		t.Helper()
+		return post("/event", event).HTML
+	}
+}
+
+// visitWithRequests is visit, sending anything a page sends (an event to
+// /event, a reply to /reply?id=...) and returning the whole answer.
+func visitWithRequests(t *testing.T, srv *server) (string, func(path, body string) update) {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
@@ -28,14 +42,22 @@ func visit(t *testing.T, srv *server) (string, func(event string) string) {
 	if id == nil {
 		t.Fatalf("no visitor in page:\n%s", page)
 	}
-	return page, func(event string) string {
+	return page, func(path, body string) update {
 		t.Helper()
-		rec := httptest.NewRecorder()
-		srv.ServeHTTP(rec, httptest.NewRequest("POST", "/event?visitor="+id[1], strings.NewReader(event)))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("event %s: %d %s", event, rec.Code, rec.Body)
+		sep := "?"
+		if strings.Contains(path, "?") {
+			sep = "&"
 		}
-		return rec.Body.String()
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest("POST", path+sep+"visitor="+id[1], strings.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", path, body, rec.Code, rec.Body)
+		}
+		var u update
+		if err := json.Unmarshal(rec.Body.Bytes(), &u); err != nil {
+			t.Fatalf("%s %s: %v: %s", path, body, err, rec.Body)
+		}
+		return u
 	}
 }
 

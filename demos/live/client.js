@@ -47,6 +47,35 @@
     morphChildren(app, next.content);
   };
 
+  // The effects a component's commands (Cmd in demos/html) can name, by
+  // module; any other module is imported by its URL. A call's arguments are
+  // the command's, and what it returns (or resolves to) is the reply.
+  const prefix = "dang-live:";
+  const effects = {
+    "live/storage": {
+      load: (key) => {
+        const saved = localStorage.getItem(prefix + key);
+        return saved === null ? null : JSON.parse(saved);
+      },
+      save: (key, value) => localStorage.setItem(prefix + key, JSON.stringify(value)),
+    },
+    "live/dom": {
+      focus: (selector) => app.querySelector(selector)?.focus(),
+    },
+  };
+
+  // perform runs the commands an update issued (Runtime.requests, a JSON
+  // array), after its view is on the page, and hands each reply to reply.
+  const perform = (requests, reply) => {
+    for (const req of JSON.parse(requests || "[]")) {
+      (async () => {
+        const mod = effects[req.module] ?? (await import(req.module));
+        const result = await mod[req.name](...JSON.parse(req.args));
+        if (req.replies) reply(req.id, JSON.stringify(result ?? null));
+      })().catch((err) => console.error(req.module, req.name, err));
+    }
+  };
+
   let send;
   if (window.Dang) {
     // In the page: fire the event on the compiled runtime and render its
@@ -57,6 +86,12 @@
     render(live.html);
     stats.ready = performance.now();
     stats.start = stats.ready - t0;
+    const reply = (id, result) => {
+      live = live.reply(id, result);
+      render(live.html);
+      perform(live.requests, reply);
+    };
+    perform(live.requests, reply);
     send = (ev) => {
       const t0 = performance.now();
       live = live.fire(ev.version, ev.path, ev.type, ev.value, ev.checked, ev.key);
@@ -66,40 +101,46 @@
       render(html);
       const t3 = performance.now();
       stats.updates.push({ fire: t1 - t0, html: t2 - t1, morph: t3 - t2 });
+      perform(live.requests, reply);
     };
   } else {
-    // On the server: events go one at a time, in order. A view is applied
-    // only when no newer event is waiting: the server has seen everything
-    // typed so far, so the last answer is the page as it should be, and an
-    // older one would undo keystrokes it hasn't seen.
+    // On the server: events and replies go one at a time, in order. A view
+    // is applied only when nothing newer is waiting: the server has seen
+    // everything typed so far, so the last answer is the page as it should
+    // be, and an older one would undo keystrokes it hasn't seen. Every
+    // answer's commands are performed, here.
     const queue = [];
     let busy = false;
-    send = (ev) => {
-      queue.push(ev);
+    const post = (url, body) => {
+      queue.push({ url, body });
       if (!busy) pump();
     };
+    const reply = (id, result) => post("/reply?visitor=" + visitor + "&id=" + id, result);
+    send = (ev) => post("/event?visitor=" + visitor, JSON.stringify(ev));
     const pump = async () => {
       busy = true;
       while (queue.length) {
-        const ev = queue.shift();
+        const { url, body } = queue.shift();
         try {
-          const res = await fetch("/event?visitor=" + visitor, {
+          const res = await fetch(url, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(ev),
+            body,
           });
-          const body = await res.text();
           if (!res.ok) {
-            console.error(body);
+            console.error(await res.text());
             continue;
           }
-          if (!queue.length) render(body);
+          const update = await res.json();
+          if (!queue.length) render(update.html);
+          perform(JSON.stringify(update.requests), reply);
         } catch (err) {
           console.error(err);
         }
       }
       busy = false;
     };
+    perform(app.dataset.requests, reply);
   }
 
   // Morphing keeps the elements the page has, so focus, the caret and

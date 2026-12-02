@@ -17,6 +17,11 @@
 // an immutable Dang value, and handles an event by binding it as `live` in a
 // fresh session of the module and evaluating `live.fire(...)` there: the
 // module, and every other visitor, keep their own.
+//
+// The commands a component's update issues (saving to localStorage, focusing
+// an input) are performed by the page either way: the server sends them
+// along with each view, and the page posts what a command returns back to
+// /reply, which hands it to the runtime as `live.reply(...)`.
 package main
 
 import (
@@ -28,8 +33,10 @@ import (
 	"flag"
 	"fmt"
 	"html"
+	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -88,6 +95,7 @@ func newServer(mod *dang.Module) *server {
 	srv := &server{ServeMux: http.NewServeMux(), mod: mod, visitors: map[string]*visitor{}}
 	srv.HandleFunc("GET /{$}", srv.page)
 	srv.HandleFunc("POST /event", srv.event)
+	srv.HandleFunc("POST /reply", srv.reply)
 	return srv
 }
 
@@ -113,6 +121,11 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	requests, err := evalString(r.Context(), session, "live.requests")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	id := newID()
 	srv.mu.Lock()
 	srv.visitors[id] = &visitor{runtime: runtime}
@@ -128,11 +141,11 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 <style>%s</style>
 </head>
 <body>
-<div id="app" data-visitor="%s">%s</div>
+<div id="app" data-visitor="%s" data-requests="%s">%s</div>
 <script>%s</script>
 </body>
 </html>
-`, styleCSS, html.EscapeString(id), view, clientJS)
+`, styleCSS, html.EscapeString(id), html.EscapeString(requests), view, clientJS)
 }
 
 // newJSServer serves an app compiled to JS: a page that loads it, which the
@@ -175,12 +188,28 @@ type wireEvent struct {
 	Key     string `json:"key"`
 }
 
-func (srv *server) event(w http.ResponseWriter, r *http.Request) {
+// update is what the server answers an event or a reply with: the view, and
+// the commands the update issued, which the client performs (see
+// Runtime.requests).
+type update struct {
+	HTML     string          `json:"html"`
+	Requests json.RawMessage `json:"requests"`
+}
+
+// lookup finds the visitor a request names, answering it when there's none.
+func (srv *server) lookup(w http.ResponseWriter, r *http.Request) *visitor {
 	srv.mu.Lock()
 	v := srv.visitors[r.URL.Query().Get("visitor")]
 	srv.mu.Unlock()
 	if v == nil {
 		http.Error(w, "unknown visitor; reload the page", http.StatusGone)
+	}
+	return v
+}
+
+func (srv *server) event(w http.ResponseWriter, r *http.Request) {
+	v := srv.lookup(w, r)
+	if v == nil {
 		return
 	}
 	var ev wireEvent
@@ -188,53 +217,87 @@ func (srv *server) event(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	srv.respond(w, r, v, fireSource(ev), ev.Type+" "+ev.Path)
+}
 
-	// The event's strings go into the snippet as literals that escape every
-	// character but letters, digits and spaces, so nothing the client sends
-	// can be anything but a string.
-	src := fmt.Sprintf("live.fire(%d, %s, %s, value: %s, checked: %t, key: %s)",
-		ev.Version, dangString(ev.Path), dangString(ev.Type), dangString(ev.Value), ev.Checked, dangString(ev.Key))
-
-	start := time.Now()
-	view, err := v.handle(r.Context(), srv.mod, src)
+// reply delivers the result of a command the client performed, as JSON.
+func (srv *server) reply(w http.ResponseWriter, r *http.Request) {
+	v := srv.lookup(w, r)
+	if v == nil {
+		return
+	}
+	id, err := strconv.Atoi(r.URL.Query().Get("id"))
 	if err != nil {
-		log.Printf("%s %s: %v", ev.Type, ev.Path, err)
+		http.Error(w, "bad id: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	result, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	srv.respond(w, r, v, replySource(id, string(result)), fmt.Sprintf("reply %d", id))
+}
+
+func (srv *server) respond(w http.ResponseWriter, r *http.Request, v *visitor, src, what string) {
+	start := time.Now()
+	view, requests, err := v.handle(r.Context(), srv.mod, src)
+	if err != nil {
+		log.Printf("%s: %v", what, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	log.Printf("%s %s: %s", ev.Type, ev.Path, time.Since(start).Round(time.Microsecond))
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprint(w, view)
+	log.Printf("%s: %s", what, time.Since(start).Round(time.Microsecond))
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(update{HTML: view, Requests: json.RawMessage(requests)}) //nolint:errcheck
 }
 
-// handle evaluates fire, a snippet returning the visitor's runtime after an
-// event, in a session of its own, and returns the new runtime's view.
+// fireSource is the snippet firing ev on the runtime. The event's strings go
+// into it as literals that escape every character but letters, digits and
+// spaces, so nothing the client sends can be anything but a string.
+func fireSource(ev wireEvent) string {
+	return fmt.Sprintf("live.fire(%d, %s, %s, value: %s, checked: %t, key: %s)",
+		ev.Version, dangString(ev.Path), dangString(ev.Type), dangString(ev.Value), ev.Checked, dangString(ev.Key))
+}
+
+// replySource is the snippet delivering a command's result to the runtime.
+func replySource(id int, result string) string {
+	return fmt.Sprintf("live.reply(%d, %s)", id, dangString(result))
+}
+
+// handle evaluates src, a snippet returning the visitor's runtime after an
+// event or a reply, in a session of its own, and returns the new runtime's
+// view and requests.
 //
 // A session is used once: every snippet joining a session adds a frame to
 // it, so one kept for the visitor would hold every runtime it ever had.
-func (v *visitor) handle(ctx context.Context, mod *dang.Module, fire string) (string, error) {
+func (v *visitor) handle(ctx context.Context, mod *dang.Module, src string) (string, string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	session, err := mod.NewSession(ctx)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if err := session.Rebind("live", v.runtime); err != nil {
-		return "", err
+		return "", "", err
 	}
-	next, err := eval(ctx, session, fire)
+	next, err := eval(ctx, session, src)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if err := session.Rebind("live", next); err != nil {
-		return "", err
+		return "", "", err
 	}
 	view, err := evalString(ctx, session, "live.html")
 	if err != nil {
-		return "", err
+		return "", "", err
+	}
+	requests, err := evalString(ctx, session, "live.requests")
+	if err != nil {
+		return "", "", err
 	}
 	v.runtime = next
-	return view, nil
+	return view, requests, nil
 }
 
 func eval(ctx context.Context, session *dang.Session, src string) (dang.Value, error) {
