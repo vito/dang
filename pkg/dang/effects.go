@@ -66,9 +66,10 @@ type Effect struct {
 	nullTargets map[effTarget]bool
 	// narrowReads are a closure's reads of refinements made outside it.
 	narrowReads []narrowRead
-	// emits is the body's row: the types it may emit without handling them
-	// (emits.go).
-	emits []emitElem
+	// emits is a block's row: the types it may emit without handling them;
+	// declaredEmits is a function's declared row (emits.go).
+	emits         []emitElem
+	declaredEmits []hm.Type
 
 	// effParam: the function owning the parameter, and why it must be bound
 	// to a pure function: because it escapes, or because it is called inside
@@ -346,7 +347,7 @@ func absorbCall(ctx context.Context, callee *Effect, node Node, name string) {
 	if fr == nil {
 		return
 	}
-	checkParamUnderHandler(ctx, callee, node, name)
+	checkParamUnderHandler(ctx, callee, node)
 	switch callee.kind {
 	case effParam:
 		if callee.owner != fr.eff {
@@ -481,7 +482,9 @@ func checkEscape(ctx context.Context, node Node, name string, t hm.Type) error {
 		return nil
 	}
 	eff.escaped = true
-	recordEmitEscape(ctx, eff, node, "`"+name+"`", fmt.Sprintf("`%s` is stored, returned, or collected, so it may run after any handler around it is gone", name))
+	if err := checkEscapeEmits(ctx, node, name, t); err != nil {
+		return err
+	}
 	if eff.impure() {
 		return reportEffectError(ctx, NewInferError(fmt.Errorf(
 			"`%s` %s, which is declared outside it, so it can only be called or passed as an argument, not stored, returned, or put in a collection",
@@ -541,13 +544,8 @@ type effectSolver struct {
 	// (toplevel_order.go).
 	top topOrder
 
-	// Emits rows (emits.go): calls to route again once rows are complete,
-	// escaping closures and interface implementations to check then, and
-	// the errors already reported.
-	emitEdges   []emitEdge
-	emitEscapes []emitEscape
-	emitImpls   []emitImpl
-	emitSeen    map[string]bool
+	// emitSeen holds the emits errors already reported (emits.go).
+	emitSeen map[string]bool
 }
 
 // escapes reports whether closure eff is bound to a parameter that escapes.
@@ -629,9 +627,7 @@ func (s *effectSolver) solve() []error {
 			}
 		}
 	}
-	errs := &effErrors{}
-	s.solveEmits(errs)
-	errs.errs = append(append([]error(nil), s.errs...), errs.errs...)
+	errs := &effErrors{errs: s.errs}
 	for _, b := range s.bindings {
 		if b.arg.kind != effClosure {
 			continue
@@ -647,8 +643,8 @@ func (s *effectSolver) solve() []error {
 			}
 		}
 		for _, why := range []string{b.param.escapeWhy, b.param.concurrentWhy} {
-			if why != "" && len(b.arg.emits) > 0 {
-				errs.add(b.argNode, fmt.Sprintf("%s, so %s runs outside any handler here and must not emit, but it emits %s", why, subject, showRow(b.arg.emitRow())))
+			if row := b.arg.emitRow(); why != "" && len(row) > 0 {
+				errs.add(b.argNode, fmt.Sprintf("%s, so %s runs outside any handler here and must not emit, but it emits %s", why, subject, showRow(row)))
 			}
 		}
 		if b.param.escapeWhy != "" && b.arg.nonLocal != nil {

@@ -9,7 +9,7 @@ interface Step {
 }
 
 type Loud implements Step {
-  run(n: Int!): Int! {
+  run(n: Int!): Int! emits Log {
     emit Log("running")
     n
   }

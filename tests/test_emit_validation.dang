@@ -13,7 +13,7 @@ type Signup {
 }
 
 # A check emits an Invalid when ok is false, and says whether it was.
-let check(field: String!, ok: Boolean!, message: String!): Boolean! {
+let check(field: String!, ok: Boolean!, message: String!): Boolean! emits Invalid {
   if (!ok) {
     emit Invalid(field, "${field} ${message}")
   }
@@ -21,7 +21,7 @@ let check(field: String!, ok: Boolean!, message: String!): Boolean! {
 }
 
 # The checks read straight through: no early returns, no accumulators.
-let validate(s: Signup!): Signup! {
+let validate(s: Signup!): Signup! emits Invalid {
   check("name", s.name.trimSpace != "", "is required")
   if (check("email", s.email.contains("@"), "needs an @")) {
     check("email", !s.email.hasSuffix("@"), "needs a domain")

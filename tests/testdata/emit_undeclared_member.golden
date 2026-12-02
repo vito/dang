@@ -5,7 +5,7 @@
  [2m 10 | [0m
  [2m[34m[1m 11 | [0mtype Loud implements Step {
 [2m                            [31m^^^^[0m
- [2m 12 |   run(n: Int!): Int! {[0m
+ [2m 12 |   run(n: Int!): Int! emits Log {[0m
  [2m 13 |     emit Log("running")[0m
  [2m    |[0m
 

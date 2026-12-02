@@ -1,4 +1,4 @@
-[1m[31mError:[0m this emits Tick, but work may only emit Log: handle it (`… handle { x: Tick! => … }`)
+[1m[31mError:[0m this emits Tick, but work may only emit Log: handle it (`… handle { x: Tick! => … }`), or declare it
   [2m[34m--> errors/emit_declared_row.dang:12:3[0m
  [2m    |[0m
  [2m 10 | let work(n: Int!): Int! emits Log {[0m

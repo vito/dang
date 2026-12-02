@@ -3,7 +3,7 @@ type Found {
   n: Int!
 }
 
-let search(xs: [Int!]!): Int! {
+let search(xs: [Int!]!): Int! emits Found {
   xs.each { x =>
     if (x > 2) {
       emit Found(x)

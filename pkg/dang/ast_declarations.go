@@ -235,21 +235,12 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 	return f.Inferred, nil
 }
 
-// emitRow returns the row a function declares, or for a method declaring
-// none, the row of the interface member it implements; and the name the
-// row is the function's in messages.
+// emitRow returns the row a function declares (nil without one), and the
+// name the row is the function's in messages.
 func (f *FunctionBase) emitRow(ctx context.Context, env hm.Env, fresh hm.Fresher) ([]hm.Type, string, error) {
-	name := f.EffectName
-	if f.emitsNodes != nil {
-		row, err := inferEmitRow(ctx, env, fresh, f.emitsNodes)
-		return row, name, err
-	}
-	if self := methodSelfFrame(env); self != nil && f.declName != "" {
-		if row, _ := inheritedEmitRow(self, f.declName); row != nil {
-			return row, name, nil
-		}
-	}
-	return nil, name, nil
+	row, err := inferEmitRow(ctx, env, fresh, f.emitsNodes)
+	f.fnEffects().latent.declaredEmits = row
+	return row, f.EffectName, err
 }
 
 // blockDefault returns the default block of the function's block parameter,

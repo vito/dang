@@ -1,5 +1,5 @@
-# Rows: what a function may emit is inferred from its body, or declared on its
-# signature with `emits`, and checked wherever it's called.
+# Rows: what a function may emit it declares on its signature with `emits`,
+# checked in its body and routed wherever it's called.
 
 # A generic command: plain data, and a pure decoder stored with it.
 type Cmd[m] {
@@ -40,9 +40,10 @@ union CMsg = Inc | Loaded
 type Counter implements Comp[CMsg!] {
   count: Int! = 0
 
-  # Implementations take the member's row: where the value goes pins the
-  # command's message type, so this is a Cmd[CMsg!], not a Cmd[Loaded!].
-  update(msg: CMsg!): Counter! {
+  # Implementations declare a row fitting the member's. Where the value goes
+  # pins the command's message type: this is a Cmd[CMsg!], not a
+  # Cmd[Loaded!].
+  update(msg: CMsg!): Counter! emits Cmd[CMsg!] {
     case (msg) {
       i: Inc! => {
         count += i.by
@@ -65,7 +66,7 @@ union PMsg = At
 type Parent implements Comp[PMsg!] {
   kids: [Counter!]! = [Counter, Counter]
 
-  update(msg: PMsg!): Parent! {
+  update(msg: PMsg!): Parent! emits Cmd[PMsg!] {
     case (msg) {
       a: At! => {
         kids = kids.map { k, i =>
@@ -141,7 +142,7 @@ type Log {
   msg: String!
 }
 
-let work(n: Int!): Int! {
+let work(n: Int!): Int! emits Log {
   emit Log("${n}")
   n
 }
