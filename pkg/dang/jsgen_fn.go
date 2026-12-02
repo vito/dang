@@ -287,14 +287,22 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 
 	// Metadata for equality and display: the stored fields, and which of
 	// them are public.
-	var fields, pub []string
+	var fields, pub, floats []string
 	for _, f := range c.stored {
 		fields = append(fields, jsQuote(f.Name.Name))
 		if f.Visibility == PublicVisibility {
 			pub = append(pub, jsQuote(f.Name.Name))
 		}
+		if kind := floatKind(memberType(c.od.Inferred, f.Name.Name)); kind != "" {
+			floats = append(floats, jsQuote(f.Name.Name)+": "+jsQuote(kind))
+		}
 	}
-	fmt.Fprintf(&b, "$meta(%s, %s, [%s], [%s]);\n", name, jsQuote(c.od.Name.Name), strings.Join(fields, ", "), strings.Join(pub, ", "))
+	floatArg := ""
+	if len(floats) > 0 {
+		// Float fields display as floats (2.0, not 2).
+		floatArg = ", {" + strings.Join(floats, ", ") + "}"
+	}
+	fmt.Fprintf(&b, "$meta(%s, %s, [%s], [%s]%s);\n", name, jsQuote(c.od.Name.Name), strings.Join(fields, ", "), strings.Join(pub, ", "), floatArg)
 	b.WriteString(g.emitFactory(c))
 	return b.String()
 }

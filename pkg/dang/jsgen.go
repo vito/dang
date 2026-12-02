@@ -307,21 +307,27 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 		body.WriteString(g.emitDecl(d))
 	}
 
-	// Top-level statements run in a script, after its declarations are
-	// initialized, as RunFile runs them.
+	// Top-level statements run after their module's declarations are
+	// initialized, as RunFile runs them: an imported module's when it is
+	// imported (dependencies first), then the main module's.
 	var stmts strings.Builder
-	if len(main.stmts) > 0 {
-		fn := g.newFn(nil, main, false)
+	for i := len(g.modules) - 1; i >= 0; i-- {
+		m := g.modules[i]
+		if len(m.stmts) == 0 {
+			continue
+		}
+		fn := g.newFn(nil, m, false)
 		sc := newJSScope(nil)
-		for _, d := range main.order {
+		for _, d := range m.order {
+			g.use(d)
 			if d.kind == jsDeclLazy {
 				fn.emit(d.js + "();")
 			}
 		}
-		for _, s := range main.stmts {
+		for _, s := range m.stmts {
 			g.stmt(fn, sc, s)
 		}
-		stmts.WriteString(fn.body(1))
+		stmts.WriteString("{\n" + fn.body(1) + "}\n")
 	}
 	// Statements can reach new declarations.
 	for len(g.pending) > 0 {

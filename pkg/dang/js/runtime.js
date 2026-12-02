@@ -119,10 +119,30 @@ function $fmod(a, b) {
 
 // ---- objects ----
 
-function $meta(C, name, fields, pub) {
+// $meta records a class's Dang name, its stored fields (for equality), its
+// public ones (for display), and which hold Floats ("f") or lists of Floats
+// ("F"), which display as floats though the runtime can't tell them from
+// Ints.
+function $meta(C, name, fields, pub, floats) {
   C.prototype.$name = name;
   C.$fields = fields;
   C.$pub = pub;
+  C.prototype.$floats = floats;
+}
+
+// $floatFields marks a record's Float fields, like $meta does for a class.
+function $floatFields(rec, floats) {
+  Object.defineProperty(rec, "$floats", { value: floats, enumerable: false, writable: true });
+  return rec;
+}
+
+function $reprField(v, k, floats) {
+  const x = v[k];
+  if (floats) {
+    if (floats[k] === "f") return $dispFloat(x);
+    if (floats[k] === "F") return $dispFloats(x);
+  }
+  return $repr(x);
 }
 
 function $isRecord(x) {
@@ -134,7 +154,10 @@ function $set(o, k, v) {
   if (o == null) $runtimeError("cannot set " + k + " on null");
   let c;
   if (typeof o.$clone === "function") c = o.$clone();
-  else c = Object.assign({}, o);
+  else {
+    c = Object.assign({}, o);
+    if (o.$floats) $floatFields(c, o.$floats);
+  }
   c[k] = v;
   return c;
 }
@@ -240,6 +263,7 @@ function $cmp(a, b) {
 function $dispFloat(f) {
   if (f == null) return "null";
   if (!Number.isFinite(f)) return Number.isNaN(f) ? "NaN" : f > 0 ? "+Inf" : "-Inf";
+  if (Object.is(f, -0)) return "-0.0";
   const abs = Math.abs(f);
   if (abs !== 0 && (abs < 1e-6 || abs >= 1e21)) {
     // Go's 'e' format: at least two exponent digits.
@@ -260,8 +284,24 @@ function $disp(v) {
   return $repr(v);
 }
 
+// $quote quotes a string as Go's strconv.Quote does, with `${` escaped as
+// Dang's Repr does. Go's notion of printable is approximated: controls, DEL,
+// C1 controls and the non-graphic spaces/format characters are escaped.
+const $goEscapes = { 7: "\\a", 8: "\\b", 9: "\\t", 10: "\\n", 11: "\\v", 12: "\\f", 13: "\\r", 34: '\\"', 92: "\\\\" };
+const $nonPrint = /[\u00a0\u00ad\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff]/;
 function $quote(s) {
-  return JSON.stringify(s).replace(/\$\{/g, "\\${");
+  let out = '"';
+  let prev = "";
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    if ($goEscapes[c]) out += $goEscapes[c];
+    else if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) out += "\\x" + c.toString(16).padStart(2, "0");
+    else if ($nonPrint.test(ch)) out += "\\u" + c.toString(16).padStart(4, "0");
+    else if (ch === "{" && prev === "$") out = out.slice(0, -1) + "\\${";
+    else out += ch;
+    prev = ch;
+  }
+  return out + '"';
 }
 
 function $repr(v) {
@@ -279,12 +319,12 @@ function $repr(v) {
   }
   if (v instanceof $Enum) return v.$enum.$name + "." + v.name;
   if ($isRecord(v)) {
-    return "{{" + Object.keys(v).filter((k) => typeof v[k] !== "function").map((k) => k + ": " + $repr(v[k])).join(", ") + "}}";
+    return "{{" + Object.keys(v).filter((k) => typeof v[k] !== "function").map((k) => k + ": " + $reprField(v, k, v.$floats)).join(", ") + "}}";
   }
   const C = v.constructor;
   if (C && C.$fields) {
     if (C.$fields.length === 0) return v.$name;
-    return "{{" + C.$pub.map((k) => k + ": " + $repr(v[k])).join(", ") + "}}";
+    return "{{" + C.$pub.map((k) => k + ": " + $reprField(v, k, v.$floats)).join(", ") + "}}";
   }
   return String(v);
 }
@@ -351,6 +391,17 @@ function $cutset(set) {
   return (cp) => cps.has(cp);
 }
 
+function $mapRunes(s, f) {
+  // Fast path: ASCII maps one to one.
+  if (/^[\x00-\x7f]*$/.test(s)) return f(s);
+  let out = "";
+  for (const ch of s) {
+    const m = f(ch);
+    out += m.length === ch.length || [...m].length === 1 ? m : ch;
+  }
+  return out;
+}
+
 function $pad(n) { return n > 0 ? " ".repeat(n) : ""; }
 
 const $S = {
@@ -366,8 +417,10 @@ const $S = {
     if (limit > 0 && parts.length > limit) parts = parts.slice(0, limit - 1).concat([parts.slice(limit - 1).join(sep)]);
     return parts;
   },
-  toUpper(s) { return s.toUpperCase(); },
-  toLower(s) { return s.toLowerCase(); },
+  // Per code point, as Go maps runes: a character whose JS mapping is
+  // several characters (ß → SS) stays as it is.
+  toUpper(s) { return $mapRunes(s, (c) => c.toUpperCase()); },
+  toLower(s) { return $mapRunes(s, (c) => c.toLowerCase()); },
   bytes(s) { return Array.from($utf8.encode(s)); },
   toBase64(s) {
     let bin = "";
@@ -663,6 +716,7 @@ const $L = {
     return xs.slice(i);
   },
   join(xs, sep) { return xs.map($disp).join(sep); },
+  joinFloats(xs, sep) { return xs.map($dispFloat).join(sep); },
 };
 
 // ---- maps ----
@@ -726,6 +780,23 @@ function $toData(v) {
 }
 
 let $stdout = (s) => console.log(s);
+
+// $print prints text the compiler already rendered for its static type.
+function $print(s) {
+  $stdout(s);
+  return null;
+}
+
+// $prop reads a member through an interface that declares it as a value:
+// an implementation may provide it as a method whose parameters all have
+// defaults, which the read calls.
+function $prop(o, k) {
+  const v = o[k];
+  if (typeof v === "function" && !(o.constructor.$fields || []).includes(k) && !Object.prototype.hasOwnProperty.call(o, k)) {
+    return v.call(o);
+  }
+  return v;
+}
 
 const $fn = {
   print(v) { $stdout($disp(v)); return null; },

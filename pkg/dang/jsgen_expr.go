@@ -30,9 +30,37 @@ func pure(js string) bool {
 	return jsSimpleExpr.MatchString(js)
 }
 
+var jsLiteral = regexp.MustCompile(`^(?:-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|"(?:[^"\\]|\\.)*"|true|false|null|void 0)$`)
+
+// literal reports whether a JS expression is a literal: its value can't
+// change, unlike a name, which a later statement may assign.
+func literal(js string) bool {
+	return jsLiteral.MatchString(js)
+}
+
+var jsTemp = regexp.MustCompile(`^\$t(?:\$\d+)?$`)
+
+// stable reports whether a JS expression reads the same before and after
+// any statement the compiler emits: a literal, or a temporary (each is
+// assigned only by the construct that returns it).
+func stable(js string) bool {
+	return literal(js) || jsTemp.MatchString(js)
+}
+
+// spill evaluates js into a temporary now, unless it is stable.
+func (g *jsGen) spill(fn *jsFn, js string) string {
+	if js == "" || stable(js) {
+		return js
+	}
+	t := fn.temp()
+	fn.emit(t + " = " + js + ";")
+	return t
+}
+
 // exprs compiles nodes in order, as Dang evaluates them: when a later one
-// emits statements, earlier results that aren't pure are spilled to
-// temporaries first, so they keep being evaluated first.
+// emits statements, earlier results that aren't literals are spilled to
+// temporaries first, so they keep being evaluated (and read) first — a
+// later statement may assign a variable an earlier operand names.
 func (g *jsGen) exprs(fn *jsFn, sc *jsScope, nodes []Node) []string {
 	out := make([]string, len(nodes))
 	for i, n := range nodes {
@@ -40,7 +68,7 @@ func (g *jsGen) exprs(fn *jsFn, sc *jsScope, nodes []Node) []string {
 		lines := fn.capture(func() { v = g.expr(fn, sc, n) })
 		if len(lines) > 0 {
 			for j := 0; j < i; j++ {
-				if !pure(out[j]) {
+				if !stable(out[j]) {
 					t := fn.temp()
 					fn.emit(t + " = " + out[j] + ";")
 					out[j] = t
@@ -97,6 +125,9 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *String:
 		return jsQuote(n.Value)
 	case *Int:
+		if n.Value > 1<<53-1 || n.Value < -(1<<53-1) {
+			return g.failAt(n, "Int literal %d is outside the JS backend's 53-bit Int range", n.Value)
+		}
 		return strconv.FormatInt(n.Value, 10)
 	case *Float:
 		return jsFloat(n.Value)
@@ -319,6 +350,10 @@ func jsFloat(f float64) string {
 
 func baseType(t hm.Type) hm.Type {
 	for {
+		if t == nil {
+			return nil
+		}
+		t = hm.ResolveWeak(t)
 		switch tt := t.(type) {
 		case hm.NonNullType:
 			t = tt.Type
@@ -390,6 +425,36 @@ func paramNames(ft *hm.FunctionType) []string {
 	return names
 }
 
+// staticType is the type n was inferred to have, looking through the Coerce
+// an argument is wrapped in (whose type is the parameter's, maybe a type
+// variable).
+func staticType(n Node) hm.Type {
+	for {
+		switch v := n.(type) {
+		case *Coerce:
+			n = v.Expr
+			continue
+		case *Grouped:
+			n = v.Expr
+			continue
+		}
+		break
+	}
+	if n == nil {
+		return nil
+	}
+	if t := n.GetInferredType(); t != nil {
+		return t
+	}
+	switch v := n.(type) {
+	case *Float:
+		return hm.NonNullType{Type: FloatType}
+	case *UnaryMinus:
+		return staticType(v.Expr)
+	}
+	return nil
+}
+
 // display renders a value as interpolation and toString do, using its
 // static type where the runtime can't tell (a Float holding an integer).
 func (g *jsGen) display(js string, t hm.Type) string {
@@ -406,6 +471,31 @@ func (g *jsGen) display(js string, t hm.Type) string {
 		return "$dispFloats(" + js + ")"
 	}
 	return "$disp(" + js + ")"
+}
+
+// memberType is the declared type of a member of t, or nil.
+func memberType(t *Type, name string) hm.Type {
+	if t == nil {
+		return nil
+	}
+	scheme, ok := t.LocalSchemeOf(name)
+	if !ok {
+		return nil
+	}
+	mt, _ := scheme.Type()
+	return mt
+}
+
+// floatKind says how a field of type t displays when the runtime can't
+// tell: "f" for a Float, "F" for a list of Floats, "" otherwise.
+func floatKind(t hm.Type) string {
+	if isType(t, FloatType) {
+		return "f"
+	}
+	if lt, ok := baseType(t).(ListType); ok && isType(lt.Type, FloatType) {
+		return "F"
+	}
+	return ""
 }
 
 func (g *jsGen) template(fn *jsFn, sc *jsScope, t *Template) string {
@@ -425,7 +515,7 @@ func (g *jsGen) template(fn *jsFn, sc *jsScope, t *Template) string {
 			}
 			continue
 		}
-		parts = append(parts, g.display(vals[i], p.Expr.GetInferredType()))
+		parts = append(parts, g.display(vals[i], staticType(p.Expr)))
 		i++
 	}
 	if len(parts) == 0 {
@@ -673,7 +763,12 @@ func (g *jsGen) objectMember(fn *jsFn, n SourceLocatable, recv string, recvType 
 	case ft == nil:
 		return recv + jsMember(name)
 	case len(paramNames(ft)) == 0 && ft.Block() == nil:
-		// A zero-parameter member: a getter on every class.
+		// A zero-parameter member: a getter on every class, unless an
+		// implementation provides it as a method whose parameters all have
+		// defaults, which $prop calls.
+		if called && (tt == nil || tt.Kind == InterfaceKind) {
+			return "$prop(" + recv + ", " + jsQuote(name) + ")"
+		}
 		if called {
 			return recv + jsMember(name)
 		}
@@ -748,10 +843,14 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 		case refBuiltin:
 			if f.Name == "toString" && len(c.Args) == 1 && c.BlockArg == nil {
 				v := g.expr(fn, sc, c.Args[0].Value)
-				return g.display(v, c.Args[0].Value.GetInferredType())
+				return g.display(v, staticType(c.Args[0].Value))
 			}
 			if f.Name == "assert" {
 				return g.assertCall(fn, sc, c)
+			}
+			if f.Name == "print" && len(c.Args) == 1 && c.BlockArg == nil {
+				v := g.expr(fn, sc, c.Args[0].Value)
+				return "$print(" + g.display(v, staticType(c.Args[0].Value)) + ")"
 			}
 			return g.builtinCall(fn, sc, ref.def, "$fn."+ref.def.Name, "", c, nil)
 		case refMember:
@@ -795,20 +894,19 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 		recvType := f.Receiver.GetInferredType()
 		if def, ok := g.builtinMethod(recvType, f.Field.Name); ok {
 			recv := g.expr(fn, sc, f.Receiver)
+			helper := builtinHelper(def)
+			if lt, ok := baseType(recvType).(ListType); ok && def.Name == "join" && isType(lt.Type, FloatType) {
+				// Floats join as floats (2.0, not 2): the runtime can't
+				// tell.
+				helper = "$L.joinFloats"
+			}
 			return g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
-				return g.builtinCall(fn, sc, def, builtinHelper(def), r, c, nil)
+				return g.builtinCall(fn, sc, def, helper, r, c, nil)
 			})
 		}
 		recv := g.expr(fn, sc, f.Receiver)
 		var out string
-		if !pure(recv) {
-			// Arguments may emit statements; the receiver is evaluated
-			// first.
-			t := fn.temp()
-			fn.emit(t + " = " + recv + ";")
-			recv = t
-		}
-		args := g.callArgs(fn, sc, c, paramNames(ft))
+		args := g.argsAfter(fn, sc, c, paramNames(ft), &recv)
 		out = g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
 			if tt := namedType(recvType); tt != nil {
 				if cls := g.classOfType(tt); cls != nil {
@@ -819,8 +917,9 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			}
 			if ft != nil && len(paramNames(ft)) == 0 && ft.Block() == nil && c.BlockArg == nil {
 				if _, isClass := g.classForType(recvType); !isClass {
-					// A zero-parameter interface member is a getter.
-					return r + jsMember(f.Field.Name)
+					// A zero-parameter interface member is a getter, or a
+					// method whose parameters all have defaults.
+					return "$prop(" + r + ", " + jsQuote(f.Field.Name) + ")"
 				}
 			}
 			return r + jsMember(f.Field.Name) + "(" + args + ")"
@@ -828,7 +927,7 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 		return g.wrapBreak(fn, out)
 	}
 	callee2 := g.exprAuto(fn, sc, c.Fun, false)
-	args := g.callArgs(fn, sc, c, paramNames(ft))
+	args := g.argsAfter(fn, sc, c, paramNames(ft), &callee2)
 	return g.wrapBreak(fn, g.paren(callee2)+"("+args+")")
 }
 
@@ -849,6 +948,21 @@ func (g *jsGen) wrapBreak(fn *jsFn, call string) string {
 	id := fn.pendingBreak
 	fn.pendingBreak = 0
 	return fmt.Sprintf("$catchBreak(%d, () => %s)", id, call)
+}
+
+// argsAfter compiles a call's arguments after its callee or receiver: if
+// they need statements, those run before the call expression, so the
+// callee and receiver are evaluated into temporaries first.
+func (g *jsGen) argsAfter(fn *jsFn, sc *jsScope, c *FunCall, params []string, before ...*string) string {
+	var args string
+	lines := fn.capture(func() { args = g.callArgs(fn, sc, c, params) })
+	if len(lines) > 0 {
+		for _, b := range before {
+			*b = g.spill(fn, *b)
+		}
+		fn.emitLines(lines, 0)
+	}
+	return args
 }
 
 // callArgs compiles a call's arguments (and block) into the callee's
@@ -895,9 +1009,7 @@ func (g *jsGen) callArgs(fn *jsFn, sc *jsScope, c *FunCall, params []string) str
 		if at[i] < at[i-1] {
 			for j := range vals {
 				if !pure(vals[j]) {
-					t := fn.temp()
-					fn.emit(t + " = " + vals[j] + ";")
-					vals[j] = t
+					vals[j] = g.spill(fn, vals[j])
 				}
 			}
 			break
@@ -938,10 +1050,7 @@ func (g *jsGen) builtinCall(fn *jsFn, sc *jsScope, def *BuiltinDef, helper, recv
 	for _, p := range def.ParamTypes {
 		names = append(names, p.Name)
 	}
-	args := g.callArgs(fn, sc, c, names)
-	if c != nil && c.BlockArg == nil && def.BlockType != nil {
-		// keep positions: no block passed
-	}
+	args := g.argsAfter(fn, sc, c, names, &recv)
 	var all []string
 	if recv != "" {
 		all = append(all, recv)
@@ -1469,23 +1578,27 @@ func (g *jsGen) record(fn *jsFn, sc *jsScope, o *ObjectLiteral) string {
 			if outer := g.resolve(fn, sc, f.Name.Name); outer.kind == refLocal {
 				fsc.vars[f.Name.Name] = outer.v
 			}
-			v := g.expr(fn, fsc, f.Value)
-			if !pure(v) {
-				t := fn.temp()
-				fn.emit(t + " = " + v + ";")
-				v = t
-			}
-			values[idx] = v
+			// Spilled, so a later field's statements can't change it.
+			values[idx] = g.spill(fn, g.expr(fn, fsc, f.Value))
 		} else {
 			values[idx] = "null"
 		}
 		rsc.vars[f.Name.Name] = &jsVar{js: values[idx]}
 	}
 	var parts []string
+	var floats []string
 	for i, f := range o.Fields {
 		parts = append(parts, jsPropName(f.Name.Name)+": "+values[i])
+		if kind := floatKind(memberType(o.Mod, f.Name.Name)); kind != "" && f.funDecl() == nil {
+			floats = append(floats, jsQuote(f.Name.Name)+": "+jsQuote(kind))
+		}
 	}
-	return "{" + strings.Join(parts, ", ") + "}"
+	rec := "{" + strings.Join(parts, ", ") + "}"
+	if len(floats) > 0 {
+		// The record displays its Float fields as floats.
+		return "$floatFields(" + rec + ", {" + strings.Join(floats, ", ") + "})"
+	}
+	return rec
 }
 
 // --- operators ---
