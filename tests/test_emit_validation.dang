@@ -1,0 +1,67 @@
+# Validation that reports every problem, not just the first: checks emit what
+# they find and carry on, and the caller decides what a problem means.
+type Invalid implements Error {
+  field: String!
+  message: String!
+}
+
+type Signup {
+  name: String!
+  email: String!
+  age: Int!
+  tags: [String!]! = []
+}
+
+# A check emits an Invalid when ok is false, and says whether it was.
+let check(field: String!, ok: Boolean!, message: String!): Boolean! {
+  if (!ok) {
+    emit Invalid(field, "${field} ${message}")
+  }
+  ok
+}
+
+# The checks read straight through: no early returns, no accumulators.
+let validate(s: Signup!): Signup! {
+  check("name", s.name.trimSpace != "", "is required")
+  if (check("email", s.email.contains("@"), "needs an @")) {
+    check("email", !s.email.hasSuffix("@"), "needs a domain")
+  }
+  check("age", s.age >= 13, "must be at least 13")
+  s.tags.each { t => check("tags", t == t.toLower, "must be lowercase: ${t}") }
+  s
+}
+
+let bad = Signup("", "ada@", 9, tags: ["ok", "Loud", "Also"])
+let good = Signup("Ada", "ada@example.com", 36)
+
+# Every problem, in order.
+let problems = collect Invalid! { validate(bad) }
+print(problems.map { p => p.message })
+assert { collect Invalid! { validate(good) } == [] }
+
+# Or handle them as they come, in the caller's own locals; validate's value
+# is still there at the end.
+let report(s: Signup!): String! {
+  let lines: [String!]! = []
+  let checked = validate(s) handle {
+    e: Invalid! => lines += ["${lines.length + 1}. ${e.message}"]
+  }
+  if (lines.isEmpty) { "welcome, ${checked.name}" } else { lines.join("\n") }
+}
+
+print(report(bad))
+print(report(good))
+
+# Or stop at the first, by raising from the handler: `raise` unwinds out of
+# validate, which `emit` alone never does.
+let strict(s: Signup!): Signup! {
+  validate(s) handle {
+    e: Invalid! => raise e
+  }
+}
+
+let first = { strict(bad).name } rescue {
+  e: Invalid! => "rejected: ${e.message}"
+}
+print(first)
+print(strict(good).name)
