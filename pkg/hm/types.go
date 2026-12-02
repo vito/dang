@@ -440,10 +440,37 @@ type FunctionType struct {
 	// function has a default block of its own.
 	blockOptional bool
 	effect        Effect // Optional latent effect; nil means "unknown to hm"
+	// emits is the declared row of types the function may emit (`f(): T
+	// emits A | B`), or nil when it declares none. Substitution applies to it,
+	// so a generic signature's row is instantiated with the call; unification
+	// and Eq ignore it, like the effect: the host checks rows itself.
+	emits []Type
 }
 
 func NewFnType(arg, ret Type) *FunctionType {
 	return &FunctionType{arg: arg, ret: ret}
+}
+
+// Emits returns the function's declared emits row, or nil.
+func (ft *FunctionType) Emits() []Type {
+	return ft.emits
+}
+
+// SetEmits sets the declared emits row in place. Only use it on a function
+// type you just built.
+func (ft *FunctionType) SetEmits(row []Type) {
+	ft.emits = row
+}
+
+func applyRow(row []Type, subs Subs) []Type {
+	if row == nil {
+		return nil
+	}
+	out := make([]Type, len(row))
+	for i, t := range row {
+		out[i] = t.Apply(subs).(Type)
+	}
+	return out
 }
 
 // Effect returns the function's latent effect annotation, if any.
@@ -474,6 +501,7 @@ func (ft *FunctionType) Apply(subs Subs) Substitutable {
 		ret:           ft.ret.Apply(subs).(Type),
 		blockOptional: ft.blockOptional,
 		effect:        ft.effect,
+		emits:         applyRow(ft.emits, subs),
 	}
 	if ft.block != nil {
 		result.block = ft.block.Apply(subs).(*FunctionType)
@@ -485,6 +513,9 @@ func (ft *FunctionType) FreeTypeVar() TypeVarSet {
 	result := ft.arg.FreeTypeVar().Union(ft.ret.FreeTypeVar())
 	if ft.block != nil {
 		result = result.Union(ft.block.FreeTypeVar())
+	}
+	for _, t := range ft.emits {
+		result = result.Union(t.FreeTypeVar())
 	}
 	return result
 }
@@ -499,6 +530,13 @@ func (ft *FunctionType) Normalize(k, v TypeVarSet) (Type, error) {
 		return nil, err
 	}
 	result := &FunctionType{arg: arg, ret: ret, blockOptional: ft.blockOptional, effect: ft.effect}
+	for _, t := range ft.emits {
+		nt, err := t.Normalize(k, v)
+		if err != nil {
+			return nil, err
+		}
+		result.emits = append(result.emits, nt)
+	}
 	if ft.block != nil {
 		block, err := ft.block.Normalize(k, v)
 		if err != nil {
@@ -544,7 +582,15 @@ func (ft *FunctionType) String() string {
 			args += " = …"
 		}
 	}
-	return fmt.Sprintf("(%s): %s", args, ft.ret.String())
+	s := fmt.Sprintf("(%s): %s", args, ft.ret.String())
+	if len(ft.emits) > 0 {
+		row := make([]string, len(ft.emits))
+		for i, t := range ft.emits {
+			row[i] = t.String()
+		}
+		s += " emits " + strings.Join(row, " | ")
+	}
+	return s
 }
 
 func (ft *FunctionType) Format(s fmt.State, c rune) {

@@ -1278,7 +1278,7 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	if len(c.Implements) > 0 {
 		objectMod := c.Inferred
 		for _, ifaceSym := range c.Implements {
-			if err := c.validateInterfaceImplementations(objectMod, mod, ifaceSym); err != nil {
+			if err := c.validateInterfaceImplementations(ctx, objectMod, mod, ifaceSym); err != nil {
 				return nil, err
 			}
 		}
@@ -1327,7 +1327,7 @@ func fieldSignature(field string, scheme *hm.Scheme) string {
 }
 
 // validateInterfaceImplementations checks that this type correctly implements all declared interfaces
-func (c *ObjectDecl) validateInterfaceImplementations(objectMod *Type, env TypeScope, ifaceSym *Symbol) error {
+func (c *ObjectDecl) validateInterfaceImplementations(ctx context.Context, objectMod *Type, env TypeScope, ifaceSym *Symbol) error {
 	ifaceType, found := env.NamedType(ifaceSym.Name)
 	if !found {
 		// no error; this is raised in Hoist instead
@@ -1379,6 +1379,8 @@ func (c *ObjectDecl) validateInterfaceImplementations(objectMod *Type, env TypeS
 		if err := validateFieldImplementation(field, ifaceFieldType, objectFieldType, ifaceMod.String(), objectMod.String()); err != nil {
 			return WrapInferError(err, ifaceSym)
 		}
+		recordEmitImpl(ctx, fnTypeOf(objectFieldType), fnTypeOf(ifaceFieldType),
+			objectMod.String()+"."+field, ifaceMod.String()+"."+field, ifaceSym)
 	}
 
 	if len(missingFields) > 0 {

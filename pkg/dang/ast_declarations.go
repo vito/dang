@@ -49,6 +49,8 @@ type FunctionBase struct {
 	// typeParams are the declared type parameters of a function with an
 	// explicit list (see FunDecl.TypeParams), checked against its signature.
 	typeParams []*TypeParam
+	// emitsNodes is the row a function declares (FunDecl.Emits).
+	emitsNodes []TypeNode
 	// declName names the function in errors about them.
 	declName string
 }
@@ -216,15 +218,38 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 		retType = fresh.Fresh()
 	}
 
+	row, _, err := f.emitRow(signatureCtx, env, fresh)
+	if err != nil {
+		return nil, fmt.Errorf("%s.Declare: %w", contextName, err)
+	}
+
 	f.Inferred = hm.NewFnType(argsRec, retType)
 	if blockType != nil {
 		f.Inferred.SetBlock(blockType)
 		f.Inferred.SetBlockOptional(f.blockDefault() != nil)
 	}
+	f.Inferred.SetEmits(row)
 	f.generic = isGenericSignature(f.Inferred)
 	f.attachEffects(f.Inferred)
 	f.SetInferredType(f.Inferred)
 	return f.Inferred, nil
+}
+
+// emitRow returns the row a function declares, or for a method declaring
+// none, the row of the interface member it implements; and the name the
+// row is the function's in messages.
+func (f *FunctionBase) emitRow(ctx context.Context, env hm.Env, fresh hm.Fresher) ([]hm.Type, string, error) {
+	name := f.EffectName
+	if f.emitsNodes != nil {
+		row, err := inferEmitRow(ctx, env, fresh, f.emitsNodes)
+		return row, name, err
+	}
+	if self := methodSelfFrame(env); self != nil && f.declName != "" {
+		if row, _ := inheritedEmitRow(self, f.declName); row != nil {
+			return row, name, nil
+		}
+	}
+	return nil, name, nil
 }
 
 // blockDefault returns the default block of the function's block parameter,
@@ -460,6 +485,11 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	// checked (and before skolemization copies them below).
 	f.attachParamEffects(argsRec, blockType)
 
+	emitRow, emitName, err := f.emitRow(functionCtx, env, fresh)
+	if err != nil {
+		return nil, fmt.Errorf("%s.Infer: %w", contextName, err)
+	}
+
 	if definedRet != nil {
 		f.declared = hm.NewFnType(argsRec, definedRet)
 		if blockType != nil {
@@ -467,6 +497,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 			f.declared.SetBlockOptional(f.blockDefault() != nil)
 		}
 		f.declared.SetEffect(f.fnEffects().latent)
+		f.declared.SetEmits(emitRow)
 	}
 
 	// Skolemize the function's own signature type variables for the duration of
@@ -517,6 +548,16 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 			rigidSig[i] = t.Apply(skolem).(hm.Type)
 		}
 		effCtx = withNullableOnlyVars(effCtx, rigidSig)
+	}
+	if emitRow != nil {
+		rigidRow := emitRow
+		if len(skolem) > 0 {
+			rigidRow = make([]hm.Type, len(emitRow))
+			for i, t := range emitRow {
+				rigidRow[i] = t.Apply(skolem).(hm.Type)
+			}
+		}
+		declareEmitRow(effCtx, emitName, rigidRow)
 	}
 	if bodyBlockType != nil {
 		if err := f.inferBlockDefault(effCtx, newEnv, fresh, bodyBlockType); err != nil {
@@ -569,6 +610,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		f.Inferred.SetBlock(blockType)
 		f.Inferred.SetBlockOptional(f.blockDefault() != nil)
 	}
+	f.Inferred.SetEmits(emitRow)
 	f.generic = isGenericSignature(f.Inferred)
 	f.Inferred.SetEffect(f.fnEffects().latent)
 	return f.Inferred, nil
@@ -596,6 +638,9 @@ type FunDecl struct {
 	// may bound them.
 	TypeParams []*TypeParam
 	Visibility Visibility
+	// Emits is the row the function declares (`f(): T emits A | B`), or
+	// nil.
+	Emits []TypeNode
 }
 
 // withTypeParams brings f's declared type parameters into scope, and has
@@ -603,6 +648,7 @@ type FunDecl struct {
 func (f *FunDecl) withTypeParams(ctx context.Context) context.Context {
 	f.typeParams = f.TypeParams
 	f.declName = f.Named
+	f.emitsNodes = f.Emits
 	return withTypeParams(ctx, f.TypeParams)
 }
 

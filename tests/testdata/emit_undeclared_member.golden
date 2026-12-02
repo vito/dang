@@ -1,0 +1,11 @@
+[1m[31mError:[0m Loud.run emits Log, but Step.run emits nothing: callers through the interface won't handle it; declare it there (`emits Log`), or handle it in Loud.run
+  [2m[34m--> errors/emit_undeclared_member.dang:11:22[0m
+ [2m    |[0m
+ [2m  9 | }[0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0mtype Loud implements Step {
+[2m                            [31m^^^^[0m
+ [2m 12 |   run(n: Int!): Int! {[0m
+ [2m 13 |     emit Log("running")[0m
+ [2m    |[0m
+

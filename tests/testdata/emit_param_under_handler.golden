@@ -1,0 +1,11 @@
+[1m[31mError:[0m `body` is called inside a handle in `quietly`, which would take what the function passed for it emits, before the handlers where it was passed; call it outside the handle
+  [2m[34m--> errors/emit_param_under_handler.dang:9:3[0m
+ [2m    |[0m
+ [2m  7 | [0m
+ [2m  8 | let quietly(&body: Int!): Int! {[0m
+ [2m[34m[1m  9 | [0m  body() handle {
+[2m         [31m^^^^^^[0m
+ [2m 10 |     l: Log! => null[0m
+ [2m 11 |   }[0m
+ [2m    |[0m
+

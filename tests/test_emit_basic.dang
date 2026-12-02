@@ -1,0 +1,108 @@
+# `emit` hands a value to the nearest enclosing handler for its type, and
+# carries on: unlike `raise`, it doesn't unwind.
+type Log {
+  msg: String!
+}
+
+type Tick {
+  n: Int!
+}
+
+let work(n: Int!): Int! {
+  emit Log("start ${n}")
+  let r = n * 2
+  emit Log("done ${n}")
+  r
+}
+
+# `collect T! { ... }` is the list of values of type T! emitted by its body,
+# in the order they were emitted.
+let logs = collect Log! { work(3) }
+assert { logs.map { l => l.msg } == ["start 3", "done 3"] }
+
+# A handler's clause runs for each value, synchronously, and may write the
+# enclosing code's locals; the handled expression's value is the result.
+let run: String! {
+  let seen: [String!]! = []
+  let r = work(5) handle {
+    l: Log! => seen += [l.msg]
+  }
+  "${r}: ${seen.join(", ")}"
+}
+
+assert { run == "10: start 5, done 5" }
+
+# Emits pass through any number of calls, and blocks given to builtins that
+# call them as they go.
+let twice(n: Int!): Int! { work(n) + work(n + 1) }
+
+let all = collect Log! { [1, 2].map { x => twice(x) } }
+assert {
+  all.map { l => l.msg } == [
+    "start 1",
+    "done 1",
+    "start 2",
+    "done 2",
+    "start 2",
+    "done 2",
+    "start 3",
+    "done 3",
+  ]
+}
+
+# A handler takes only its own types; the others go on outward.
+let both(n: Int!): Int! {
+  emit Tick(n)
+  work(n)
+}
+
+let mixed: String! {
+  let ticks = 0
+  let msgs = collect Log! {
+    both(1) handle {
+      t: Tick! => ticks += t.n
+    }
+    both(2) handle {
+      t: Tick! => ticks += t.n
+    }
+  }
+  "${ticks} ${msgs.length}"
+}
+
+assert { mixed == "3 4" }
+
+# One handle can take several types.
+let tally: String! {
+  let ticks = 0
+  let logged = 0
+  both(4) handle {
+    t: Tick! => ticks += t.n
+    l: Log! => logged += 1
+  }
+  "${ticks} ${logged}"
+}
+
+assert { tally == "4 2" }
+
+# A clause can emit too: that goes to the handlers around the handle, not to
+# itself.
+let relayed = collect Log! {
+  both(7) handle {
+    t: Tick! => emit Log("tick ${t.n}")
+  }
+}
+assert { relayed.map { l => l.msg } == ["tick 7", "start 7", "done 7"] }
+
+# Nested handlers for the same type: the innermost wins.
+let inner = collect Log! {
+  emit Log("outer")
+  let innerOnes = collect Log! { emit Log("inner") }
+  assert { innerOnes.length == 1 }
+}
+assert { inner.map { l => l.msg } == ["outer"] }
+
+# `emit` is null, and still a name elsewhere.
+let emit = 1
+assert { emit == 1 }
+let quiet = collect Tick! { emit Tick(1) }
+assert { quiet.length == 1 }

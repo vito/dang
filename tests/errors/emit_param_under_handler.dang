@@ -1,0 +1,14 @@
+# A block's emits go to the handlers where it is written, so a function can't
+# call its block inside a handle of its own: that handle would take them
+# first.
+type Log {
+  msg: String!
+}
+
+let quietly(&body: Int!): Int! {
+  body() handle {
+    l: Log! => null
+  }
+}
+
+print(quietly { 1 })

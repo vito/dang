@@ -1,0 +1,154 @@
+# Rows: what a function may emit is inferred from its body, or declared on its
+# signature with `emits`, and checked wherever it's called.
+
+# A generic command: plain data, and a pure decoder stored with it.
+type Cmd[m] {
+  name: String!
+
+  decode(result: String!): m { raise "${name} has no decoder" }
+
+  decoding(&f(result: String!): m): Cmd[m]! {
+    self.decode = f
+    self
+  }
+
+  map[b](&f(msg: m): b): Cmd[b]! {
+    Cmd(name).decoding { r => f(decode(r)) }
+  }
+}
+
+let load[m](name: String!, &f(result: String!): m): Cmd[m]! {
+  Cmd(name).decoding { r => f(r) }
+}
+
+# An interface member declares what implementations may emit, so code calling
+# through the interface knows what to handle.
+interface Comp[m] {
+  update(msg: m): Comp[m]! emits Cmd[m]
+}
+
+type Inc {
+  by: Int!
+}
+
+type Loaded {
+  v: Int!
+}
+
+union CMsg = Inc | Loaded
+
+type Counter implements Comp[CMsg!] {
+  count: Int! = 0
+
+  # Implementations take the member's row: where the value goes pins the
+  # command's message type, so this is a Cmd[CMsg!], not a Cmd[Loaded!].
+  update(msg: CMsg!): Counter! {
+    case (msg) {
+      i: Inc! => {
+        count += i.by
+        emit load("save:${count}") { r => Loaded(r.toInt) }
+      }
+      l: Loaded! => { count = l.v }
+    }
+    self
+  }
+}
+
+type At {
+  i: Int!
+  msg: CMsg!
+}
+
+union PMsg = At
+
+# A parent forwards its children's commands, as its own: handle, map, emit.
+type Parent implements Comp[PMsg!] {
+  kids: [Counter!]! = [Counter, Counter]
+
+  update(msg: PMsg!): Parent! {
+    case (msg) {
+      a: At! => {
+        kids = kids.map { k, i =>
+          if (i == a.i) {
+            k.update(a.msg) handle {
+              c: Cmd[CMsg!]! => emit c.map { m => At(i, m) }
+            }
+          } else {
+            k
+          }
+        }
+      }
+    }
+    self
+  }
+}
+
+# A runtime calling through the interface handles what its row says.
+type Runtime[m] {
+  app: Comp[m]!
+  cmds: [Cmd[m]!]! = []
+
+  dispatch(msg: m): Runtime[m]! {
+    cmds = []
+    app = app.update(msg) handle {
+      c: Cmd[m]! => cmds += [c]
+    }
+    self
+  }
+}
+
+let r = Runtime(Parent).dispatch(At(1, Inc(5)))
+assert { r.cmds.map { c => c.name } == ["save:5"] }
+let r2 = r.dispatch(r.cmds[0]!.decode("42"))
+assert { r2.cmds.length == 0 }
+let counts = case (r2.app) {
+  p: Parent! => p.kids.map { k => k.count }
+  else => []
+}
+assert { counts == [0, 42] }
+
+# A declared row on a function; generic rows follow the call's types.
+let forward[m](c: Cmd[m]!): Int! emits Cmd[m] {
+  emit c
+  1
+}
+
+let fwd = collect Cmd[CMsg!]! { forward(load("x") { r => Inc(1) }) }
+assert { fwd.length == 1 }
+
+# A function calling its block: the block's emits are the caller's, routed
+# where the block is written.
+type Note {
+  text: String!
+}
+
+let around(label: String!, &body: Int!): Int! {
+  body + label.length
+}
+
+let noted = collect Note! {
+  let n = around("abc") {
+    emit Note("in the block")
+    1
+  }
+  emit Note("after ${n}")
+}
+assert { noted.map { x => x.text } == ["in the block", "after 4"] }
+
+# Inside {{ }} each field runs concurrently, so a field may only emit inside a
+# handler of its own; each collects deterministically.
+type Log {
+  msg: String!
+}
+
+let work(n: Int!): Int! {
+  emit Log("${n}")
+  n
+}
+
+let rec = {{
+  a: collect Log! { work(1); work(2) },
+  b: collect Log! { work(3) }
+}}
+assert { rec.a.map { l => l.msg } == ["1", "2"] }
+assert { rec.b.map { l => l.msg } == ["3"] }
