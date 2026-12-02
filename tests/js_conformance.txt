@@ -340,12 +340,12 @@ compile test_tostring.dang: test_tostring.dang:78:25: inline fragments (... on T
 pass test_triple_quote_strings.dang
 pass test_type_hints.dang
 pass test_type_method_top_level_function.dang
-compile test_type_name_values.dang: test_type_name_values.dang:16:25: Named has no runtime value;test_type_name_values.dang:18:23: Pet has no runtime value;test_type_name_values.dang:20:10: Named has no runtime value;
+pass test_type_name_values.dang
 pass test_type_params.dang
 compile test_unary_minus.dang: test_unary_minus.dang:20:14: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;test_unary_minus.dang:21:15: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;
 pass test_unary_negation.dang
 pass test_union_case.dang
-compile test_union_dang.dang: test_union_dang.dang:18:10: Pet has no runtime value;
+pass test_union_dang.dang
 graphql test_union_graphql.dang
 compile test_union_inline_fragments.dang: test_union_inline_fragments.dang:21:20: inline fragments (... on T) on values are not supported yet;
 graphql test_union_nested_inline_fragments.dang

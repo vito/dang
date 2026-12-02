@@ -110,7 +110,8 @@ const (
 	jsDeclLazy
 	jsDeclClass
 	jsDeclEnum
-	jsDeclNone // interfaces, unions, directives: no runtime form
+	jsDeclNS   // interfaces and unions: a namespace value
+	jsDeclNone // directives, body-less scalars: no runtime form
 	// jsDeclScalar is a scalar with a body: its js names the new() hook,
 	// which is also its constructor.
 	jsDeclScalar
@@ -262,9 +263,9 @@ func (g *jsGen) addForm(m *jsModule, form Node) {
 			g.types[f.Inferred] = d
 		}
 	case *InterfaceDecl:
-		m.addDecl(&jsDecl{mod: m, name: f.Name.Name, node: f, kind: jsDeclNone})
+		m.addDecl(&jsDecl{mod: m, name: f.Name.Name, node: f, kind: jsDeclNS, js: m.prefix + f.Name.Name})
 	case *UnionDecl:
-		m.addDecl(&jsDecl{mod: m, name: f.Name.Name, node: f, kind: jsDeclNone})
+		m.addDecl(&jsDecl{mod: m, name: f.Name.Name, node: f, kind: jsDeclNS, js: m.prefix + f.Name.Name})
 	case *DirectiveDecl:
 		// Directives have no runtime meaning here.
 	case *ScalarDecl:
@@ -493,6 +494,8 @@ func (g *jsGen) emitDecl(d *jsDecl) string {
 		return g.emitScalarMethod(d)
 	case jsDeclStatics:
 		return g.emitStatics(d)
+	case jsDeclNS:
+		return fmt.Sprintf("const %s = new $NS(%s);\n", d.js, jsQuote(d.name))
 	}
 	return ""
 }

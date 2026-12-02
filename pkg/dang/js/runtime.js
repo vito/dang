@@ -174,8 +174,9 @@ class $Enum {
   toString() { return this.name; }
 }
 
+// An enum's namespace holds its values; it shows as "module NAME" (see $NS).
 function $enum(name, names) {
-  const ns = { $name: name };
+  const ns = new $NS(name, { $name: name });
   const values = names.map((n, i) => (ns[n] = new $Enum(ns, n, i)));
   ns.values = values;
   return ns;
@@ -826,7 +827,8 @@ const $M = {
 
 // ---- other builtins ----
 
-// $NS is a builtin namespace (JSON, Random), which shows as "module NAME".
+// $NS is a namespace, which shows as "module NAME": a builtin one (JSON,
+// Random), an enum's values, or an interface's or union's name.
 class $NS {
   constructor(name, members) { Object.assign(this, members); this.$nsName = name; }
   toString() { return "module " + this.$nsName; }

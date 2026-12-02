@@ -686,7 +686,7 @@ func (g *jsGen) topRef(fn *jsFn, n SourceLocatable, d *jsDecl, called bool) stri
 			return d.js + "$new()"
 		}
 		return d.js + "$new"
-	case jsDeclEnum:
+	case jsDeclEnum, jsDeclNS:
 		return d.js
 	case jsDeclScalar:
 		// The constructor, or else the namespace of its statics.
