@@ -1,0 +1,1566 @@
+package dang
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/vito/dang/v2/pkg/hm"
+)
+
+// jsQuote writes s as a JS string literal.
+func jsQuote(s string) string {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s)
+	out := strings.TrimSuffix(b.String(), "\n")
+	out = strings.ReplaceAll(out, "\u2028", `\u2028`)
+	return strings.ReplaceAll(out, "\u2029", `\u2029`)
+}
+
+var jsSimpleExpr = regexp.MustCompile(`^(?:[A-Za-z_$][\w$]*|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|"(?:[^"\\]|\\.)*"|true|false|null|void 0)$`)
+
+// pure reports whether a JS expression can be evaluated at any point
+// without changing the program: a name or a literal.
+func pure(js string) bool {
+	return jsSimpleExpr.MatchString(js)
+}
+
+// exprs compiles nodes in order, as Dang evaluates them: when a later one
+// emits statements, earlier results that aren't pure are spilled to
+// temporaries first, so they keep being evaluated first.
+func (g *jsGen) exprs(fn *jsFn, sc *jsScope, nodes []Node) []string {
+	out := make([]string, len(nodes))
+	for i, n := range nodes {
+		var v string
+		lines := fn.capture(func() { v = g.expr(fn, sc, n) })
+		if len(lines) > 0 {
+			for j := 0; j < i; j++ {
+				if !pure(out[j]) {
+					t := fn.temp()
+					fn.emit(t + " = " + out[j] + ";")
+					out[j] = t
+				}
+			}
+			fn.emitLines(lines, 0)
+		}
+		out[i] = v
+	}
+	return out
+}
+
+// stmt compiles a node for its effects.
+func (g *jsGen) stmt(fn *jsFn, sc *jsScope, n Node) {
+	v := g.expr(fn, sc, n)
+	if !pure(v) {
+		fn.emit(v + ";")
+	}
+}
+
+// blockForms compiles a block's forms in a scope of their own, returning
+// the last one's value.
+func (g *jsGen) blockForms(fn *jsFn, sc *jsScope, forms []Node) string {
+	if len(forms) == 0 {
+		return "null"
+	}
+	inner := newJSScope(sc)
+	for _, f := range forms[:len(forms)-1] {
+		g.stmt(fn, inner, f)
+	}
+	return g.expr(fn, inner, forms[len(forms)-1])
+}
+
+func (g *jsGen) expr(fn *jsFn, sc *jsScope, n Node) string {
+	return g.exprAuto(fn, sc, n, true)
+}
+
+// exprAuto compiles an expression; auto says whether a bare reference to a
+// zero-arity function calls it (false under `&`).
+func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
+	switch n := n.(type) {
+	case nil:
+		return "null"
+	case *Grouped:
+		v := g.exprAuto(fn, sc, n.Expr, auto)
+		if pure(v) {
+			return v
+		}
+		return "(" + v + ")"
+	case *Coerce:
+		return g.exprAuto(fn, sc, n.Expr, auto)
+	case *TypeHint:
+		return g.exprAuto(fn, sc, n.Expr, auto)
+	case *String:
+		return jsQuote(n.Value)
+	case *Int:
+		return strconv.FormatInt(n.Value, 10)
+	case *Float:
+		return jsFloat(n.Value)
+	case *Boolean:
+		return strconv.FormatBool(n.Value)
+	case *Null:
+		return "null"
+	case *SelfKeyword:
+		return "self"
+	case *Template:
+		return g.template(fn, sc, n)
+	case *List:
+		vals := g.exprs(fn, sc, n.Elements)
+		return "[" + strings.Join(vals, ", ") + "]"
+	case *MapLiteral:
+		var nodes []Node
+		for _, e := range n.Entries {
+			nodes = append(nodes, e.Key, e.Value)
+		}
+		vals := g.exprs(fn, sc, nodes)
+		var pairs []string
+		for i := 0; i < len(vals); i += 2 {
+			pairs = append(pairs, "["+vals[i]+", "+vals[i+1]+"]")
+		}
+		return "new Map([" + strings.Join(pairs, ", ") + "])"
+	case *ObjectLiteral:
+		return g.record(fn, sc, n)
+	case *Block:
+		return g.blockForms(fn, sc, n.Forms)
+	case *Symbol:
+		return g.symbol(fn, sc, n, auto)
+	case *Select:
+		return g.selectExpr(fn, sc, n, auto)
+	case *FunctionRef:
+		return g.exprAuto(fn, sc, n.Expr, false)
+	case *FunCall:
+		return g.call(fn, sc, n)
+	case *Index:
+		vals := g.exprs(fn, sc, []Node{n.Receiver, n.Index})
+		if isMapType(n.Receiver.GetInferredType()) {
+			return fmt.Sprintf("$mget(%s, %s)", vals[0], vals[1])
+		}
+		return fmt.Sprintf("$at(%s, %s)", vals[0], vals[1])
+	case *BlockArg:
+		return g.blockArg(fn, sc, n)
+	case *DotApply:
+		vals := g.exprs(fn, sc, []Node{n.Receiver})
+		blk := g.blockArg(fn, sc, n.Block)
+		return "(" + blk + ")(" + vals[0] + ")"
+	case *Conditional:
+		return g.conditional(fn, sc, n)
+	case *Case:
+		return g.caseExpr(fn, sc, n)
+	case *FieldDecl:
+		return g.localDecl(fn, sc, n)
+	case *Reassignment:
+		return g.assign(fn, sc, n)
+	case *Default:
+		l := g.expr(fn, sc, n.Left)
+		var r string
+		lines := fn.capture(func() { r = g.expr(fn, sc, n.Right) })
+		if len(lines) == 0 {
+			return "(" + l + " ?? " + r + ")"
+		}
+		t := fn.temp()
+		fn.emit(t + " = " + l + ";")
+		fn.emit("if (" + t + " == null) {")
+		fn.emitLines(lines, 1)
+		fn.emit("  " + t + " = " + r + ";")
+		fn.emit("}")
+		return t
+	case *LogicalAnd:
+		return g.logical(fn, sc, n.Left, n.Right, "&&")
+	case *LogicalOr:
+		return g.logical(fn, sc, n.Left, n.Right, "||")
+	case *UnaryNegation:
+		return "!" + g.paren(g.expr(fn, sc, n.Expr))
+	case *UnaryMinus:
+		return "(-" + g.paren(g.expr(fn, sc, n.Expr)) + ")"
+	case *NonNullAssert:
+		return "$nn(" + g.expr(fn, sc, n.Expr) + ")"
+	case *Equality:
+		return g.equality(fn, sc, n.Left, n.Right, false)
+	case *Inequality:
+		return g.equality(fn, sc, n.Left, n.Right, true)
+	case *Addition:
+		return g.arith(fn, sc, &n.BinaryOperator, "+")
+	case *Subtraction:
+		return g.arith(fn, sc, &n.BinaryOperator, "-")
+	case *Multiplication:
+		return g.arith(fn, sc, &n.BinaryOperator, "*")
+	case *Division:
+		return g.arith(fn, sc, &n.BinaryOperator, "/")
+	case *Modulo:
+		return g.arith(fn, sc, &n.BinaryOperator, "%")
+	case *LessThan:
+		return g.compare(fn, sc, &n.BinaryOperator, "<")
+	case *GreaterThan:
+		return g.compare(fn, sc, &n.BinaryOperator, ">")
+	case *LessThanEqual:
+		return g.compare(fn, sc, &n.BinaryOperator, "<=")
+	case *GreaterThanEqual:
+		return g.compare(fn, sc, &n.BinaryOperator, ">=")
+	case *Raise:
+		v := g.expr(fn, sc, n.Value)
+		fn.emit("$raise(" + v + ");")
+		return "null"
+	case *RescueExpr:
+		return g.rescue(fn, sc, n)
+	case *Return:
+		return g.returnExpr(fn, sc, n)
+	case *Break:
+		return g.breakExpr(fn, sc, n.Value, n.HasValue)
+	case *Continue:
+		return g.continueExpr(fn, sc, n.Value, n.HasValue)
+	case *ImportDecl, *DirectiveDecl:
+		return "null"
+	case *FunDecl:
+		return g.closure(fn, sc, &n.FunctionBase, "")
+	case *ObjectSelection:
+		return g.failAt(n, "multi-field selection {{ }} on values is not supported yet")
+	}
+	return g.failAt(n, "unsupported node %T", n)
+}
+
+func (g *jsGen) paren(js string) string {
+	if pure(js) || isPostfixChain(js) || strings.HasPrefix(js, "(") && strings.HasSuffix(js, ")") && balanced(js[1:len(js)-1]) {
+		return js
+	}
+	return "(" + js + ")"
+}
+
+// isPostfixChain reports whether js is a name followed only by member
+// accesses, calls and indexes (`a.b(c)[d].e`): an operand that binds
+// tighter than any operator.
+func isPostfixChain(js string) bool {
+	if js == "" || !(js[0] == '$' || js[0] == '_' || js[0] >= 'a' && js[0] <= 'z' || js[0] >= 'A' && js[0] <= 'Z') {
+		return false
+	}
+	depth := 0
+	inStr := byte(0)
+	for i := 0; i < len(js); i++ {
+		c := js[i]
+		if inStr != 0 {
+			if c == '\\' {
+				i++
+			} else if c == inStr {
+				inStr = 0
+			}
+			continue
+		}
+		switch {
+		case c == '"' || c == '\'' || c == '`':
+			if depth == 0 {
+				return false
+			}
+			inStr = c
+		case c == '(' || c == '[' || c == '{':
+			depth++
+		case c == ')' || c == ']' || c == '}':
+			depth--
+			if depth < 0 {
+				return false
+			}
+		case depth == 0 && !(c == '.' || c == '$' || c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'):
+			return false
+		}
+	}
+	return depth == 0
+}
+
+// balanced reports whether parentheses in s balance (so wrapping s in one
+// pair is the same as the pair it already has).
+func balanced(s string) bool {
+	depth := 0
+	inStr := byte(0)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inStr != 0 {
+			if c == '\\' {
+				i++
+			} else if c == inStr {
+				inStr = 0
+			}
+			continue
+		}
+		switch c {
+		case '"', '\'', '`':
+			inStr = c
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth < 0 {
+				return false
+			}
+		}
+	}
+	return depth == 0
+}
+
+func jsFloat(f float64) string {
+	if math.IsInf(f, 1) {
+		return "Infinity"
+	}
+	if math.IsInf(f, -1) {
+		return "-Infinity"
+	}
+	if math.IsNaN(f) {
+		return "NaN"
+	}
+	return strconv.FormatFloat(f, 'g', -1, 64)
+}
+
+// --- types ---
+
+func baseType(t hm.Type) hm.Type {
+	for {
+		switch tt := t.(type) {
+		case hm.NonNullType:
+			t = tt.Type
+		default:
+			return t
+		}
+	}
+}
+
+func isNonNull(t hm.Type) bool {
+	_, ok := t.(hm.NonNullType)
+	return ok
+}
+
+func namedType(t hm.Type) *Type {
+	tt, _ := baseType(t).(*Type)
+	return tt
+}
+
+func isMapType(t hm.Type) bool {
+	_, ok := baseType(t).(MapType)
+	return ok
+}
+
+func isListType(t hm.Type) bool {
+	_, ok := baseType(t).(ListType)
+	return ok
+}
+
+func isType(t hm.Type, want *Type) bool {
+	return namedType(t) == want
+}
+
+// isPrimitive reports whether values of t compare with ===: strings, scalars,
+// numbers, booleans and enum values.
+func isPrimitive(t hm.Type) bool {
+	tt := namedType(t)
+	if tt == nil {
+		return false
+	}
+	return tt.Kind == ScalarKind && tt != ListTypeModule && tt != MapTypeModule || tt.Kind == EnumKind
+}
+
+func jsFnType(t hm.Type) *hm.FunctionType {
+	switch tt := t.(type) {
+	case hm.NonNullType:
+		return jsFnType(tt.Type)
+	case hm.NullableFunctionType:
+		return tt.Fn
+	case *hm.FunctionType:
+		return tt
+	}
+	return nil
+}
+
+// paramNames are the parameter names of a function type, in order.
+func paramNames(ft *hm.FunctionType) []string {
+	if ft == nil {
+		return nil
+	}
+	rec, ok := ft.Arg().(*RecordType)
+	if !ok {
+		return nil
+	}
+	names := make([]string, len(rec.Fields))
+	for i, f := range rec.Fields {
+		names[i] = f.Key
+	}
+	return names
+}
+
+// display renders a value as interpolation and toString do, using its
+// static type where the runtime can't tell (a Float holding an integer).
+func (g *jsGen) display(js string, t hm.Type) string {
+	nn := isNonNull(t)
+	switch {
+	case isType(t, StringType) && nn:
+		return js
+	case isType(t, FloatType):
+		return "$dispFloat(" + js + ")"
+	case isType(t, IntType) && nn:
+		return "String(" + js + ")"
+	}
+	if lt, ok := baseType(t).(ListType); ok && isType(lt.Type, FloatType) {
+		return "$dispFloats(" + js + ")"
+	}
+	return "$disp(" + js + ")"
+}
+
+func (g *jsGen) template(fn *jsFn, sc *jsScope, t *Template) string {
+	var nodes []Node
+	for _, p := range t.Parts {
+		if p.Expr != nil {
+			nodes = append(nodes, p.Expr)
+		}
+	}
+	vals := g.exprs(fn, sc, nodes)
+	var parts []string
+	i := 0
+	for _, p := range t.Parts {
+		if p.Expr == nil {
+			if p.Lit != "" {
+				parts = append(parts, jsQuote(p.Lit))
+			}
+			continue
+		}
+		parts = append(parts, g.display(vals[i], p.Expr.GetInferredType()))
+		i++
+	}
+	if len(parts) == 0 {
+		return `""`
+	}
+	if len(parts) == 1 && !strings.HasPrefix(parts[0], `"`) {
+		parts = append([]string{`""`}, parts...)
+	}
+	return "(" + strings.Join(parts, " + ") + ")"
+}
+
+// --- names ---
+
+type jsRefKind int
+
+const (
+	refNone jsRefKind = iota
+	refLocal
+	refMember
+	refTop
+	refNamespace
+	refBuiltin
+)
+
+type jsRef struct {
+	kind   jsRefKind
+	v      *jsVar
+	class  *jsClass
+	member string
+	decl   *jsDecl
+	ns     *jsModule
+	def    *BuiltinDef
+}
+
+func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
+	for s := sc; s != nil; s = s.parent {
+		if v, ok := s.vars[name]; ok {
+			return jsRef{kind: refLocal, v: v}
+		}
+		if s.class != nil {
+			if s.class.isStored(name) {
+				return jsRef{kind: refMember, class: s.class, member: name}
+			}
+			if _, ok := s.class.methods[name]; ok {
+				return jsRef{kind: refMember, class: s.class, member: name}
+			}
+		}
+	}
+	if d, ns, ok := g.lookupTop(fn.mod, name); ok {
+		if ns != nil {
+			return jsRef{kind: refNamespace, ns: ns}
+		}
+		return jsRef{kind: refTop, decl: d}
+	}
+	if def, ok := lookupBuiltinFunc(name); ok {
+		return jsRef{kind: refBuiltin, def: &def}
+	}
+	return jsRef{kind: refNone}
+}
+
+func lookupBuiltinFunc(name string) (BuiltinDef, bool) {
+	for _, def := range builtins.functions {
+		if def.Name == name {
+			return def, true
+		}
+	}
+	return BuiltinDef{}, false
+}
+
+func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
+	if s.enumValue != nil {
+		ref, ok := g.typeRef(s.enumValue)
+		if !ok {
+			return g.failAt(s, "enum %s not found", s.enumValue.Named)
+		}
+		return ref + jsMember(s.Name)
+	}
+	called := auto && s.AutoCall && !s.keepCallable
+	ref := g.resolve(fn, sc, s.Name)
+	switch ref.kind {
+	case refLocal:
+		if called {
+			return ref.v.js + "()"
+		}
+		return ref.v.js
+	case refMember:
+		return g.member(fn, "self", ref.class, ref.member, called)
+	case refTop:
+		return g.topRef(fn, s, ref.decl, called)
+	case refBuiltin:
+		if called {
+			return g.builtinCall(fn, sc, ref.def, "$fn."+ref.def.Name, "", nil, nil)
+		}
+		return "$fn." + ref.def.Name
+	case refNamespace:
+		return g.failAt(s, "module %s used as a value", s.Name)
+	}
+	return g.failAt(s, "unresolved name %q", s.Name)
+}
+
+// member reads a member of an object of a known class.
+func (g *jsGen) member(fn *jsFn, recv string, c *jsClass, name string, called bool) string {
+	if c.isStored(name) {
+		return recv + jsMember(name)
+	}
+	m := c.methods[name]
+	if isGetterFn(m) {
+		if called {
+			return recv + jsMember(name)
+		}
+		return "(() => " + recv + jsMember(name) + ")"
+	}
+	if called {
+		return recv + jsMember(name) + "()"
+	}
+	if recv == "self" {
+		// A method referenced through self runs against self as it is
+		// when called.
+		return "((...a) => self" + jsMember(name) + "(...a))"
+	}
+	return "$bind(" + recv + ", " + jsQuote(name) + ")"
+}
+
+func (g *jsGen) topRef(fn *jsFn, n SourceLocatable, d *jsDecl, called bool) string {
+	g.use(d)
+	switch d.kind {
+	case jsDeclFunc:
+		if called {
+			return d.js + "()"
+		}
+		return d.js
+	case jsDeclConst:
+		return d.js
+	case jsDeclLazy:
+		if called {
+			return d.js + "()()"
+		}
+		return d.js + "()"
+	case jsDeclClass:
+		if called {
+			return d.js + "$new()"
+		}
+		return d.js + "$new"
+	case jsDeclEnum:
+		return d.js
+	}
+	return g.failAt(n, "%s has no runtime value", d.name)
+}
+
+// --- selection ---
+
+// receiverKind classifies what a selection's receiver is.
+func (g *jsGen) namespaceOf(fn *jsFn, sc *jsScope, recv Node) (*jsModule, *jsDecl) {
+	sym, ok := unwrapGrouped(recv).(*Symbol)
+	if !ok || sym.enumValue != nil {
+		return nil, nil
+	}
+	ref := g.resolve(fn, sc, sym.Name)
+	switch ref.kind {
+	case refNamespace:
+		return ref.ns, nil
+	case refTop:
+		if ref.decl.kind == jsDeclEnum {
+			return nil, ref.decl
+		}
+	}
+	return nil, nil
+}
+
+func (g *jsGen) selectExpr(fn *jsFn, sc *jsScope, s *Select, auto bool) string {
+	called := auto && s.AutoCall && !s.keepCallable
+	if s.staticOwner != nil {
+		if called {
+			return g.staticCall(fn, sc, s, nil)
+		}
+		return g.failAt(s, "static member %s.%s as a value", s.staticOwner.Named, s.Field.Name)
+	}
+	if ns, enum := g.namespaceOf(fn, sc, s.Receiver); ns != nil || enum != nil {
+		if enum != nil {
+			g.use(enum)
+			return enum.js + jsMember(s.Field.Name)
+		}
+		d, ok := ns.decls[s.Field.Name]
+		if !ok {
+			return g.failAt(s, "%s.%s not found", ns.name, s.Field.Name)
+		}
+		return g.topRef(fn, s, d, called)
+	}
+	recvType := s.Receiver.GetInferredType()
+	recv := g.expr(fn, sc, s.Receiver)
+	if def, ok := g.builtinMethod(recvType, s.Field.Name); ok {
+		if called {
+			return g.nullSafe(fn, recv, s.NullableReceiver, func(r string) string {
+				return g.builtinCall(fn, sc, def, builtinHelper(def), r, nil, nil)
+			})
+		}
+		return g.nullSafe(fn, recv, s.NullableReceiver, func(r string) string {
+			return "$bindBuiltin(" + builtinHelper(def) + ", " + r + ")"
+		})
+	}
+	return g.nullSafe(fn, recv, s.NullableReceiver, func(r string) string {
+		return g.objectMember(fn, s, r, recvType, s.Field.Name, called)
+	})
+}
+
+// nullSafe applies f to a receiver, propagating null when it may be null.
+func (g *jsGen) nullSafe(fn *jsFn, recv string, nullable bool, f func(string) string) string {
+	if !nullable {
+		return f(g.paren(recv))
+	}
+	r := recv
+	if !pure(recv) {
+		r = fn.temp()
+		return "((" + r + " = " + recv + ") == null ? null : " + f(r) + ")"
+	}
+	return "(" + r + " == null ? null : " + f(r) + ")"
+}
+
+// objectMember reads a member of an object, by its receiver's static type.
+func (g *jsGen) objectMember(fn *jsFn, n Node, recv string, recvType hm.Type, name string, called bool) string {
+	tt := namedType(recvType)
+	if tt != nil {
+		if c := g.classOfType(tt); c != nil {
+			return g.member(fn, recv, c, name, called)
+		}
+	}
+	// An interface, a record, or a type we don't know: decide by the
+	// member's declared type.
+	var memberType hm.Type
+	if ts, ok := baseType(recvType).(TypeScope); ok {
+		if scheme, found := ts.SchemeOf(name); found {
+			memberType, _ = scheme.Type()
+		}
+	}
+	ft := jsFnType(memberType)
+	switch {
+	case ft == nil:
+		return recv + jsMember(name)
+	case len(paramNames(ft)) == 0 && ft.Block() == nil:
+		// A zero-parameter member: a getter on every class.
+		if called {
+			return recv + jsMember(name)
+		}
+		return "(() => " + recv + jsMember(name) + ")"
+	case called:
+		return recv + jsMember(name) + "()"
+	default:
+		return "$bind(" + recv + ", " + jsQuote(name) + ")"
+	}
+}
+
+// builtinMethod finds the builtin method a selection on a value of type t
+// calls, if any.
+func (g *jsGen) builtinMethod(t hm.Type, name string) (*BuiltinDef, bool) {
+	switch bt := baseType(t).(type) {
+	case ListType:
+		def, ok := LookupMethod(ListTypeModule, name)
+		return &def, ok
+	case MapType:
+		def, ok := LookupMethod(MapTypeModule, name)
+		return &def, ok
+	case *Type:
+		if bt.Kind != ScalarKind && bt.Kind != EnumKind {
+			if def, ok := LookupMethod(bt, name); ok {
+				return &def, true
+			}
+			return nil, false
+		}
+		if def, ok := LookupMethod(bt, name); ok {
+			return &def, true
+		}
+		if bt.Kind == ScalarKind && bt != IntType && bt != FloatType && bt != BooleanType {
+			// Custom scalars are strings.
+			if def, ok := LookupMethod(StringType, name); ok {
+				return &def, true
+			}
+		}
+	}
+	return nil, false
+}
+
+// builtinHelper is the runtime function implementing a builtin method.
+func builtinHelper(def *BuiltinDef) string {
+	switch def.ReceiverType {
+	case StringType:
+		return "$S." + def.Name
+	case ListTypeModule:
+		return "$L." + def.Name
+	case MapTypeModule:
+		return "$M." + def.Name
+	}
+	recv := "?"
+	if def.ReceiverType != nil {
+		recv = def.ReceiverType.Named
+	}
+	return "$B[" + jsQuote(recv) + "]." + def.Name
+}
+
+// --- calls ---
+
+func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
+	callee := unwrapGrouped(c.Fun)
+	ft := jsFnType(c.Fun.GetInferredType())
+
+	switch f := callee.(type) {
+	case *Symbol:
+		if f.enumValue != nil {
+			break
+		}
+		ref := g.resolve(fn, sc, f.Name)
+		switch ref.kind {
+		case refBuiltin:
+			if f.Name == "toString" && len(c.Args) == 1 && c.BlockArg == nil {
+				v := g.expr(fn, sc, c.Args[0].Value)
+				return g.display(v, c.Args[0].Value.GetInferredType())
+			}
+			if f.Name == "assert" {
+				return g.assertCall(fn, sc, c)
+			}
+			return g.builtinCall(fn, sc, ref.def, "$fn."+ref.def.Name, "", c, nil)
+		case refMember:
+			m := ref.class.methods[ref.member]
+			if isGetterFn(m) {
+				return "self" + jsMember(ref.member)
+			}
+			if ref.class.isStored(ref.member) {
+				args := g.callArgs(fn, sc, c, paramNames(ft))
+				return "self" + jsMember(ref.member) + "(" + args + ")"
+			}
+			args := g.callArgs(fn, sc, c, paramNames(ft))
+			return "self" + jsMember(ref.member) + "(" + args + ")"
+		case refTop:
+			d := ref.decl
+			g.use(d)
+			switch d.kind {
+			case jsDeclFunc:
+				return g.wrapBreak(fn, d.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+			case jsDeclClass:
+				return g.wrapBreak(fn, d.js+"$new("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+			}
+		case refLocal:
+			return g.wrapBreak(fn, ref.v.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+		}
+	case *Select:
+		if f.staticOwner != nil {
+			return g.staticCall(fn, sc, f, c)
+		}
+		if ns, enum := g.namespaceOf(fn, sc, f.Receiver); ns != nil && enum == nil {
+			d, ok := ns.decls[f.Field.Name]
+			if !ok {
+				return g.failAt(f, "%s.%s not found", ns.name, f.Field.Name)
+			}
+			g.use(d)
+			switch d.kind {
+			case jsDeclFunc:
+				return g.wrapBreak(fn, d.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+			case jsDeclClass:
+				return g.wrapBreak(fn, d.js+"$new("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+			}
+			v := g.topRef(fn, f, d, false)
+			return g.wrapBreak(fn, v+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+		}
+		recvType := f.Receiver.GetInferredType()
+		if def, ok := g.builtinMethod(recvType, f.Field.Name); ok {
+			recv := g.expr(fn, sc, f.Receiver)
+			return g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
+				return g.builtinCall(fn, sc, def, builtinHelper(def), r, c, nil)
+			})
+		}
+		recv := g.expr(fn, sc, f.Receiver)
+		var out string
+		if !pure(recv) {
+			// Arguments may emit statements; the receiver is evaluated
+			// first.
+			t := fn.temp()
+			fn.emit(t + " = " + recv + ";")
+			recv = t
+		}
+		args := g.callArgs(fn, sc, c, paramNames(ft))
+		out = g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
+			if tt := namedType(recvType); tt != nil {
+				if cls := g.classOfType(tt); cls != nil {
+					if m, ok := cls.methods[f.Field.Name]; ok && isGetterFn(m) {
+						return r + jsMember(f.Field.Name)
+					}
+				}
+			}
+			if ft != nil && len(paramNames(ft)) == 0 && ft.Block() == nil && c.BlockArg == nil {
+				if _, isClass := g.classForType(recvType); !isClass {
+					// A zero-parameter interface member is a getter.
+					return r + jsMember(f.Field.Name)
+				}
+			}
+			return r + jsMember(f.Field.Name) + "(" + args + ")"
+		})
+		return g.wrapBreak(fn, out)
+	}
+	callee2 := g.exprAuto(fn, sc, c.Fun, false)
+	args := g.callArgs(fn, sc, c, paramNames(ft))
+	return g.wrapBreak(fn, g.paren(callee2)+"("+args+")")
+}
+
+func (g *jsGen) classForType(t hm.Type) (*jsClass, bool) {
+	tt := namedType(t)
+	if tt == nil {
+		return nil, false
+	}
+	c := g.classOfType(tt)
+	return c, c != nil
+}
+
+// wrapBreak catches a `break` out of the block just passed to a call.
+func (g *jsGen) wrapBreak(fn *jsFn, call string) string {
+	if fn.pendingBreak == 0 {
+		return call
+	}
+	id := fn.pendingBreak
+	fn.pendingBreak = 0
+	return fmt.Sprintf("$catchBreak(%d, () => %s)", id, call)
+}
+
+// callArgs compiles a call's arguments (and block) into the callee's
+// parameter order.
+func (g *jsGen) callArgs(fn *jsFn, sc *jsScope, c *FunCall, params []string) string {
+	if c == nil {
+		return ""
+	}
+	slots := map[string]int{}
+	for i, p := range params {
+		slots[p] = i
+	}
+	var nodes []Node
+	var at []int
+	pos := 0
+	for _, a := range c.Args {
+		key := a.Key
+		idx := -1
+		if key != "" {
+			if i, ok := slots[key]; ok {
+				idx = i
+			}
+		} else if a.Positional {
+			idx = pos
+		}
+		if a.Positional {
+			pos++
+		}
+		if idx < 0 {
+			if a.Positional {
+				idx = pos - 1
+			} else {
+				g.failAt(c, "argument %q has no parameter", key)
+				continue
+			}
+		}
+		nodes = append(nodes, a.Value)
+		at = append(at, idx)
+	}
+	vals := g.exprs(fn, sc, nodes)
+	// Arguments are evaluated in source order; if that isn't parameter
+	// order, spill the impure ones.
+	for i := 1; i < len(at); i++ {
+		if at[i] < at[i-1] {
+			for j := range vals {
+				if !pure(vals[j]) {
+					t := fn.temp()
+					fn.emit(t + " = " + vals[j] + ";")
+					vals[j] = t
+				}
+			}
+			break
+		}
+	}
+	n := len(params)
+	for _, i := range at {
+		if i+1 > n {
+			n = i + 1
+		}
+	}
+	args := make([]string, n)
+	for i, idx := range at {
+		args[idx] = vals[i]
+	}
+	if c.BlockArg != nil {
+		blk := g.blockArg(fn, sc, c.BlockArg)
+		args = append(args, blk)
+	}
+	// Trim trailing missing arguments; fill gaps.
+	last := len(args) - 1
+	for last >= 0 && args[last] == "" {
+		last--
+	}
+	args = args[:last+1]
+	for i := range args {
+		if args[i] == "" {
+			args[i] = "void 0"
+		}
+	}
+	return strings.Join(args, ", ")
+}
+
+// builtinCall calls a runtime builtin: recv (for a method) first, then the
+// parameters in their declared order, then the block.
+func (g *jsGen) builtinCall(fn *jsFn, sc *jsScope, def *BuiltinDef, helper, recv string, c *FunCall, extra []string) string {
+	var names []string
+	for _, p := range def.ParamTypes {
+		names = append(names, p.Name)
+	}
+	args := g.callArgs(fn, sc, c, names)
+	if c != nil && c.BlockArg == nil && def.BlockType != nil {
+		// keep positions: no block passed
+	}
+	var all []string
+	if recv != "" {
+		all = append(all, recv)
+	}
+	if args != "" {
+		all = append(all, args)
+	}
+	all = append(all, extra...)
+	return g.wrapBreak(fn, helper+"("+strings.Join(all, ", ")+")")
+}
+
+func (g *jsGen) staticCall(fn *jsFn, sc *jsScope, s *Select, c *FunCall) string {
+	for _, def := range builtins.staticMethods[s.staticOwner] {
+		if def.Name == s.Field.Name {
+			d := def
+			return g.builtinCall(fn, sc, &d, "$B["+jsQuote(s.staticOwner.Named)+"]."+def.Name, "", c, nil)
+		}
+	}
+	return g.failAt(s, "static member %s.%s is not supported", s.staticOwner.Named, s.Field.Name)
+}
+
+func (g *jsGen) assertCall(fn *jsFn, sc *jsScope, c *FunCall) string {
+	var msg string = "null"
+	for _, a := range c.Args {
+		if a.Key == "message" || a.Positional {
+			msg = g.expr(fn, sc, a.Value)
+		}
+	}
+	src := ""
+	if c.BlockArg != nil {
+		src = strings.TrimSpace(Format(c.BlockArg.BodyNode))
+	}
+	blk := "() => true"
+	if c.BlockArg != nil {
+		blk = g.blockArg(fn, sc, c.BlockArg)
+	}
+	loc := ""
+	if c.Loc != nil {
+		loc = fmt.Sprintf("%s:%d", c.Loc.Filename, c.Loc.Line)
+	}
+	return fmt.Sprintf("$assert(%s, %s, %s, %s)", blk, msg, jsQuote(src), jsQuote(loc))
+}
+
+// --- blocks and closures ---
+
+func (g *jsGen) blockArg(fn *jsFn, sc *jsScope, b *BlockArg) string {
+	bfn := g.newFn(fn, fn.mod, true)
+	g.fnID++
+	bfn.breakID = g.fnID
+	bsc := newJSScope(sc)
+	var params []string
+	for _, a := range b.Args {
+		js := bfn.local(a.Name.Name)
+		v := bsc.bind(a.Name.Name, js)
+		v.ref = true
+		params = append(params, js)
+	}
+	g.functionBody(bfn, bsc, b.BodyNode)
+	if bfn.usedBreak {
+		fn.pendingBreak = bfn.breakID
+	}
+	return arrow(params, bfn)
+}
+
+func arrow(params []string, fn *jsFn) string {
+	lines := *fn.lines
+	if len(lines) == 1 && len(fn.temps) == 0 && !fn.catchReturn && strings.HasPrefix(lines[0], "return ") {
+		v := strings.TrimSuffix(strings.TrimPrefix(lines[0], "return "), ";")
+		if strings.HasPrefix(v, "{") {
+			v = "(" + v + ")"
+		}
+		return "(" + strings.Join(params, ", ") + ") => " + v
+	}
+	return "(" + strings.Join(params, ", ") + ") => {\n" + indent(fn.body(1), 0) + "}"
+}
+
+func indent(s string, n int) string {
+	if n == 0 {
+		return s
+	}
+	pad := strings.Repeat("  ", n)
+	lines := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+	for i := range lines {
+		lines[i] = pad + lines[i]
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// closure compiles a nested function declaration to an arrow function.
+func (g *jsGen) closure(fn *jsFn, sc *jsScope, fb *FunctionBase, name string) string {
+	cfn := g.newFn(fn, fn.mod, false)
+	csc := newJSScope(sc)
+	params := g.params(cfn, csc, fb, false)
+	g.functionBody(cfn, csc, fb.Body)
+	return "(" + params + ") => {\n" + cfn.body(1) + "}"
+}
+
+func (g *jsGen) localDecl(fn *jsFn, sc *jsScope, f *FieldDecl) string {
+	if fd := f.funDecl(); fd != nil {
+		js := fn.local(f.Name.Name)
+		v := sc.bind(f.Name.Name, js)
+		v.fn = &fd.FunctionBase
+		fn.emit("const " + js + " = " + g.closure(fn, sc, &fd.FunctionBase, f.Name.Name) + ";")
+		return js
+	}
+	val := "null"
+	if f.Value != nil {
+		val = g.expr(fn, sc, f.Value)
+	}
+	js := fn.local(f.Name.Name)
+	sc.bind(f.Name.Name, js)
+	fn.emit("let " + js + " = " + val + ";")
+	return js
+}
+
+// --- control flow ---
+
+func (g *jsGen) conditional(fn *jsFn, sc *jsScope, c *Conditional) string {
+	cond := g.expr(fn, sc, c.Condition)
+	var thenV, elseV string
+	thenLines := fn.capture(func() { thenV = g.expr(fn, sc, c.Then) })
+	elseV = "null"
+	var elseLines []string
+	if c.Else != nil {
+		elseLines = fn.capture(func() { elseV = g.expr(fn, sc, c.Else) })
+	}
+	if len(thenLines) == 0 && len(elseLines) == 0 {
+		return "(" + cond + " ? " + thenV + " : " + elseV + ")"
+	}
+	t := fn.temp()
+	fn.emit("if (" + cond + ") {")
+	fn.emitLines(thenLines, 1)
+	fn.emit("  " + t + " = " + thenV + ";")
+	fn.emit("} else {")
+	fn.emitLines(elseLines, 1)
+	fn.emit("  " + t + " = " + elseV + ";")
+	fn.emit("}")
+	return t
+}
+
+func (g *jsGen) logical(fn *jsFn, sc *jsScope, left, right Node, op string) string {
+	l := g.expr(fn, sc, left)
+	var r string
+	lines := fn.capture(func() { r = g.expr(fn, sc, right) })
+	if len(lines) == 0 {
+		return "(" + l + " " + op + " " + r + ")"
+	}
+	t := fn.temp()
+	fn.emit(t + " = " + l + ";")
+	if op == "&&" {
+		fn.emit("if (" + t + ") {")
+	} else {
+		fn.emit("if (!" + t + ") {")
+	}
+	fn.emitLines(lines, 1)
+	fn.emit("  " + t + " = " + r + ";")
+	fn.emit("}")
+	return t
+}
+
+func (g *jsGen) caseExpr(fn *jsFn, sc *jsScope, c *Case) string {
+	subject := ""
+	if !c.NoOperand {
+		subject = g.expr(fn, sc, c.Expr)
+		if !pure(subject) {
+			t := fn.temp()
+			fn.emit(t + " = " + subject + ";")
+			subject = t
+		}
+	}
+	result := fn.temp()
+	var emitClauses func(i int)
+	emitClauses = func(i int) {
+		if i >= len(c.Clauses) {
+			if c.exhaustive {
+				fn.emit("$raise(\"no case matched\");")
+			} else {
+				fn.emit(result + " = null;")
+			}
+			return
+		}
+		clause := c.Clauses[i]
+		if clause.IsElse {
+			v := g.expr(fn, newJSScope(sc), clause.Expr)
+			fn.emit(result + " = " + v + ";")
+			return
+		}
+		armScope := newJSScope(sc)
+		var cond string
+		if clause.IsTypePattern() {
+			t := clause.matchType
+			if t == nil && clause.resolvedMemberType != nil {
+				t = clause.resolvedMemberType
+			}
+			cond = g.typeTest(clause, subject, t)
+		} else {
+			v := g.expr(fn, sc, clause.Value)
+			if c.NoOperand {
+				cond = v
+			} else {
+				cond = g.eqJS(subject, v, c.Expr.GetInferredType(), clause.Value.GetInferredType(), clause.Value)
+			}
+		}
+		fn.emit("if (" + cond + ") {")
+		lines := fn.capture(func() {
+			if clause.IsTypePattern() && clause.Binding != "" {
+				js := fn.local(clause.Binding)
+				armScope.bind(clause.Binding, js)
+				fn.emit("let " + js + " = " + subject + ";")
+			}
+			v := g.expr(fn, armScope, clause.Expr)
+			fn.emit(result + " = " + v + ";")
+		})
+		fn.emitLines(lines, 1)
+		fn.emit("} else {")
+		rest := fn.capture(func() { emitClauses(i + 1) })
+		fn.emitLines(rest, 1)
+		fn.emit("}")
+	}
+	emitClauses(0)
+	return result
+}
+
+// typeTest is a JS test that subject's value has type t.
+func (g *jsGen) typeTest(n SourceLocatable, subject string, t hm.Type) string {
+	switch tt := t.(type) {
+	case nil:
+		return g.failAt(n, "type pattern without a resolved type")
+	case hm.NonNullType:
+		// Every test below already fails for null.
+		return g.typeTest(n, subject, tt.Type)
+	case ListType, GraphQLListType:
+		return "Array.isArray(" + subject + ")"
+	case MapType:
+		return "(" + subject + " instanceof Map)"
+	case *RecordType:
+		return "$isRecord(" + subject + ")"
+	case *Type:
+		return g.namedTypeTest(n, subject, tt)
+	}
+	return g.failAt(n, "unsupported type pattern %s", t)
+}
+
+func (g *jsGen) namedTypeTest(n SourceLocatable, subject string, tt *Type) string {
+	switch tt {
+	case StringType, IDType:
+		return "(typeof " + subject + " === \"string\")"
+	case IntType:
+		return "Number.isInteger(" + subject + ")"
+	case FloatType:
+		return "(typeof " + subject + " === \"number\")"
+	case BooleanType:
+		return "(typeof " + subject + " === \"boolean\")"
+	case ErrorType:
+		return "$isError(" + subject + ")"
+	case BasicErrorType, RuntimeErrorType, AssertionErrorType, GraphQLErrorType:
+		return "(" + subject + " instanceof $" + tt.Named + ")"
+	}
+	switch tt.Kind {
+	case ObjectKind:
+		if ref, ok := g.typeRef(tt); ok {
+			return "(" + subject + " instanceof " + ref + ")"
+		}
+		if tt.Named == "" {
+			return "$isRecord(" + subject + ")"
+		}
+	case EnumKind:
+		if ref, ok := g.typeRef(tt); ok {
+			return "(" + subject + " instanceof $Enum && " + subject + ".$enum === " + ref + ")"
+		}
+	case ScalarKind:
+		return "(typeof " + subject + " === \"string\")"
+	case UnionKind:
+		var tests []string
+		for _, m := range canonicalModule(tt).Origin().GetMembers() {
+			if mt, ok := m.(*Type); ok {
+				tests = append(tests, g.namedTypeTest(n, subject, mt))
+			}
+		}
+		if len(tests) == 0 {
+			return "false"
+		}
+		return "(" + strings.Join(tests, " || ") + ")"
+	case InterfaceKind:
+		iface := canonicalModule(tt).Origin()
+		var tests []string
+		for typ, d := range g.types {
+			if d.kind != jsDeclClass || typ.Kind != ObjectKind {
+				continue
+			}
+			if typ.ImplementsInterface(iface) || iface.isStructural() && satisfies(typ, iface) {
+				g.use(d)
+				tests = append(tests, "("+subject+" instanceof "+d.js+")")
+			}
+		}
+		if iface == ErrorType || iface.Named == "Error" {
+			tests = append(tests, "$isError("+subject+")")
+		}
+		if len(tests) == 0 {
+			return "false"
+		}
+		return "(" + strings.Join(tests, " || ") + ")"
+	}
+	return g.failAt(n, "unsupported type pattern %s", tt)
+}
+
+func (g *jsGen) rescue(fn *jsFn, sc *jsScope, r *RescueExpr) string {
+	t := fn.temp()
+	fn.emit("try {")
+	lines := fn.capture(func() {
+		v := g.expr(fn, sc, r.Operand)
+		fn.emit(t + " = " + v + ";")
+	})
+	fn.emitLines(lines, 1)
+	e := fn.local("$err")
+	fn.emit("} catch (" + e + "$x) {")
+	fn.emit("  const " + e + " = $rescued(" + e + "$x);")
+	arm := fn.capture(func() {
+		if r.Fallback != nil {
+			v := g.expr(fn, newJSScope(sc), r.Fallback)
+			fn.emit(t + " = " + v + ";")
+			return
+		}
+		var emitClauses func(i int)
+		emitClauses = func(i int) {
+			if i >= len(r.Clauses) {
+				fn.emit("throw " + e + "$x;")
+				return
+			}
+			clause := r.Clauses[i]
+			asc := newJSScope(sc)
+			bind := func() {
+				if clause.Binding != "" {
+					js := fn.local(clause.Binding)
+					asc.bind(clause.Binding, js)
+					fn.emit("let " + js + " = " + e + ";")
+				}
+			}
+			if clause.IsElse {
+				bind()
+				v := g.expr(fn, asc, clause.Expr)
+				fn.emit(t + " = " + v + ";")
+				return
+			}
+			cond := g.typeTest(clause, e, clause.matchType)
+			fn.emit("if (" + cond + ") {")
+			body := fn.capture(func() {
+				bind()
+				v := g.expr(fn, asc, clause.Expr)
+				fn.emit(t + " = " + v + ";")
+			})
+			fn.emitLines(body, 1)
+			fn.emit("} else {")
+			rest := fn.capture(func() { emitClauses(i + 1) })
+			fn.emitLines(rest, 1)
+			fn.emit("}")
+		}
+		emitClauses(0)
+	})
+	fn.emitLines(arm, 1)
+	fn.emit("}")
+	return t
+}
+
+func (g *jsGen) returnExpr(fn *jsFn, sc *jsScope, r *Return) string {
+	v := "null"
+	if r.Value != nil {
+		v = g.expr(fn, sc, r.Value)
+	}
+	target := fn.funcOf()
+	if target == fn {
+		fn.emit("return " + v + ";")
+		return "null"
+	}
+	if target == nil {
+		return g.failAt(r, "return outside a function")
+	}
+	target.catchReturn = true
+	fn.emit(fmt.Sprintf("throw new $Return(%d, %s);", target.id, v))
+	return "null"
+}
+
+// blockFn returns the nearest enclosing block argument.
+func (fn *jsFn) blockFn() *jsFn {
+	for f := fn; f != nil; f = f.parent {
+		if f.isBlock {
+			return f
+		}
+		if f.isFunc {
+			return nil
+		}
+	}
+	return nil
+}
+
+func (g *jsGen) breakExpr(fn *jsFn, sc *jsScope, val Node, has bool) string {
+	v := "null"
+	if has && val != nil {
+		v = g.expr(fn, sc, val)
+	}
+	b := fn.blockFn()
+	if b == nil {
+		return g.failAt(val, "break outside a block")
+	}
+	b.usedBreak = true
+	fn.emit(fmt.Sprintf("throw new $Break(%d, %s);", b.breakID, v))
+	return "null"
+}
+
+func (g *jsGen) continueExpr(fn *jsFn, sc *jsScope, val Node, has bool) string {
+	v := "null"
+	if has && val != nil {
+		v = g.expr(fn, sc, val)
+	}
+	if !fn.isBlock {
+		return g.failAt(val, "continue outside a block")
+	}
+	fn.emit("return " + v + ";")
+	return "null"
+}
+
+// --- records ---
+
+func (g *jsGen) record(fn *jsFn, sc *jsScope, o *ObjectLiteral) string {
+	order, err := objectFieldOrder(o)
+	if err != nil {
+		return g.failAt(o, "%v", err)
+	}
+	rsc := newJSScope(sc)
+	values := make([]string, len(o.Fields))
+	for _, idx := range order {
+		f := o.Fields[idx]
+		if f.funDecl() != nil {
+			values[idx] = g.closure(fn, rsc, &f.funDecl().FunctionBase, f.Name.Name)
+		} else if f.Value != nil {
+			// A field's own name refers outward.
+			fsc := newJSScope(rsc)
+			if outer := g.resolve(fn, sc, f.Name.Name); outer.kind == refLocal {
+				fsc.vars[f.Name.Name] = outer.v
+			}
+			v := g.expr(fn, fsc, f.Value)
+			if !pure(v) {
+				t := fn.temp()
+				fn.emit(t + " = " + v + ";")
+				v = t
+			}
+			values[idx] = v
+		} else {
+			values[idx] = "null"
+		}
+		rsc.vars[f.Name.Name] = &jsVar{js: values[idx]}
+	}
+	var parts []string
+	for i, f := range o.Fields {
+		parts = append(parts, jsPropName(f.Name.Name)+": "+values[i])
+	}
+	return "{" + strings.Join(parts, ", ") + "}"
+}
+
+// --- operators ---
+
+func isNullLiteral(n Node) bool {
+	switch v := n.(type) {
+	case *Null:
+		return true
+	case *Grouped:
+		return isNullLiteral(v.Expr)
+	case *Coerce:
+		return isNullLiteral(v.Expr)
+	}
+	return false
+}
+
+func (g *jsGen) equality(fn *jsFn, sc *jsScope, left, right Node, negate bool) string {
+	vals := g.exprs(fn, sc, []Node{left, right})
+	eq := g.eqJS(vals[0], vals[1], left.GetInferredType(), right.GetInferredType(), right)
+	if isNullLiteral(left) {
+		eq = "(" + vals[1] + " == null)"
+	}
+	if negate {
+		return "!" + g.paren(eq)
+	}
+	return eq
+}
+
+func (g *jsGen) eqJS(l, r string, lt, rt hm.Type, rightNode Node) string {
+	if isNullLiteral(rightNode) {
+		return "(" + l + " == null)"
+	}
+	// === unless both sides may be null: a missing argument is undefined,
+	// which must equal null.
+	if isPrimitive(lt) && isPrimitive(rt) && (isNonNull(lt) || isNonNull(rt)) {
+		return "(" + l + " === " + r + ")"
+	}
+	return "$eq(" + l + ", " + r + ")"
+}
+
+func (g *jsGen) arith(fn *jsFn, sc *jsScope, b *BinaryOperator, op string) string {
+	vals := g.exprs(fn, sc, []Node{b.Left, b.Right})
+	l, r := vals[0], vals[1]
+	t := b.GetInferredType()
+	lt, rt := b.Left.GetInferredType(), b.Right.GetInferredType()
+	switch op {
+	case "+":
+		if isListType(t) || isListType(lt) {
+			return "$cat(" + l + ", " + r + ")"
+		}
+		if isType(lt, IntType) && isType(rt, IntType) {
+			return "$int(" + l + " + " + r + ")"
+		}
+		return "(" + l + " + " + r + ")"
+	case "-":
+		if isType(lt, IntType) && isType(rt, IntType) {
+			return "$int(" + l + " - " + r + ")"
+		}
+	case "*":
+		if isType(lt, IntType) && isType(rt, IntType) {
+			return "$imul(" + l + ", " + r + ")"
+		}
+	case "/":
+		if isType(lt, IntType) && isType(rt, IntType) {
+			return "$idiv(" + l + ", " + r + ")"
+		}
+		return "$fdiv(" + l + ", " + r + ")"
+	case "%":
+		if isType(lt, IntType) && isType(rt, IntType) {
+			return "$imod(" + l + ", " + r + ")"
+		}
+		return "$fmod(" + l + ", " + r + ")"
+	}
+	return "(" + l + " " + op + " " + r + ")"
+}
+
+func (g *jsGen) compare(fn *jsFn, sc *jsScope, b *BinaryOperator, op string) string {
+	vals := g.exprs(fn, sc, []Node{b.Left, b.Right})
+	lt := b.Left.GetInferredType()
+	if isType(lt, IntType) || isType(lt, FloatType) {
+		return "(" + vals[0] + " " + op + " " + vals[1] + ")"
+	}
+	if isType(lt, StringType) {
+		return "($strcmp(" + vals[0] + ", " + vals[1] + ") " + op + " 0)"
+	}
+	return "($cmp(" + vals[0] + ", " + vals[1] + ") " + op + " 0)"
+}
+
+// --- assignment ---
+
+func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
+	val := g.expr(fn, sc, r.Value)
+	if !pure(val) {
+		t := fn.temp()
+		fn.emit(t + " = " + val + ";")
+		val = t
+	}
+	targetType := r.targetType
+	if targetType == nil {
+		targetType = r.Target.GetInferredType()
+	}
+	combine := func(cur string) string {
+		if r.Modifier != "+" {
+			return val
+		}
+		switch {
+		case isListType(targetType):
+			return "$cat(" + cur + ", " + val + ")"
+		case isType(targetType, IntType):
+			return "$int(" + cur + " + " + val + ")"
+		}
+		return "(" + cur + " + " + val + ")"
+	}
+
+	// Walk the path down to its root.
+	var path []string
+	node := Node(r.Target)
+	for {
+		node = unwrapGrouped(node)
+		if nn, ok := node.(*NonNullAssert); ok {
+			node = nn.Expr
+			continue
+		}
+		sel, ok := node.(*Select)
+		if !ok {
+			break
+		}
+		path = append([]string{sel.Field.Name}, path...)
+		node = sel.Receiver
+	}
+	var rootRead, rootWrite string
+	switch root := node.(type) {
+	case *SelfKeyword:
+		rootRead, rootWrite = "self", "self"
+	case *Symbol:
+		ref := g.resolve(fn, sc, root.Name)
+		switch ref.kind {
+		case refLocal:
+			rootRead, rootWrite = ref.v.js, ref.v.js
+		case refMember:
+			// A bare field of self: write it through self.
+			path = append([]string{root.Name}, path...)
+			rootRead, rootWrite = "self", "self"
+		case refTop:
+			d := ref.decl
+			g.use(d)
+			if d.kind != jsDeclLazy {
+				return g.failAt(r, "cannot assign %s", root.Name)
+			}
+			rootRead, rootWrite = d.js+"()", d.js+"$v"
+		default:
+			return g.failAt(r, "cannot assign %s", root.Name)
+		}
+	default:
+		return g.failAt(r, "unsupported assignment target %T", node)
+	}
+	if len(path) == 0 {
+		fn.emit(rootWrite + " = " + combine(rootRead) + ";")
+		return rootWrite
+	}
+	// Rebuild each link: root = $set(root, a, $set(root.a, b, v)).
+	reads := []string{rootRead}
+	for i := 0; i < len(path)-1; i++ {
+		reads = append(reads, reads[i]+jsMember(path[i]))
+	}
+	leafRead := reads[len(path)-1] + jsMember(path[len(path)-1])
+	expr := combine(leafRead)
+	for i := len(path) - 1; i >= 0; i-- {
+		expr = "$set(" + reads[i] + ", " + jsQuote(path[i]) + ", " + expr + ")"
+	}
+	fn.emit(rootWrite + " = " + expr + ";")
+	return val
+}
