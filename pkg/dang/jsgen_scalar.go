@@ -146,6 +146,11 @@ func (g *jsGen) scalarHook(n SourceLocatable, t *Type) string {
 		return hook
 	}
 	if t.GoScalarHook() != nil {
+		if c, ok := n.(*Coerce); ok && literalOnly(c.Expr) {
+			// The type checker ran the hook on the literal text
+			// (checkLiterals), and it gives back what it is given.
+			return ""
+		}
 		// YAML and TOML: validating them is decoding them.
 		msg := jsUnsupportedStatic(t)
 		if msg == "" {
@@ -160,6 +165,32 @@ func (g *jsGen) scalarHook(n SourceLocatable, t *Type) string {
 	}
 	g.use(d)
 	return d.js
+}
+
+// literalOnly reports whether n's strings are all literal text, which
+// checkLiterals validates statically: a string literal, or lists, maps and a
+// block's tail of them.
+func literalOnly(n Node) bool {
+	switch v := n.(type) {
+	case *List:
+		for _, el := range v.Elements {
+			if !literalOnly(el) {
+				return false
+			}
+		}
+		return true
+	case *MapLiteral:
+		for _, entry := range v.Entries {
+			if !literalOnly(entry.Value) {
+				return false
+			}
+		}
+		return true
+	case *Block:
+		return len(v.Forms) > 0 && literalOnly(v.Forms[len(v.Forms)-1])
+	}
+	_, ok := literalText(n)
+	return ok
 }
 
 // builtinScalarCtor returns the hook constructing a builtin scalar (like

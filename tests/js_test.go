@@ -74,20 +74,28 @@ func TestJSConformance(t *testing.T) {
 
 // TestJSRefusesCodecScalars: a YAML or TOML value is validated by parsing
 // it, which the JS backend can't do yet, so code that makes one from a
-// String doesn't compile rather than accepting anything.
+// computed String doesn't compile rather than accepting anything. Literal
+// text is fine: the type checker validates it.
 func TestJSRefusesCodecScalars(t *testing.T) {
-	for name, src := range map[string]string{
-		"cast":   "let s = \"a: [\"\nlet y = (s :: YAML!)\n",
-		"let":    "let x: TOML! = \"a = 1\"\n",
-		"decode": "type Doc {\n  body: YAML!\n}\n\nlet d: Doc! = JSON.decode(\"{}\")\n",
+	for name, tc := range map[string]struct {
+		src     string
+		refused bool
+	}{
+		"cast":    {"let s = \"a: [\"\nlet y = (s :: YAML!)\n", true},
+		"list":    {"let s = \"a = 1\"\nlet xs = ([s] :: [TOML!]!)\n", true},
+		"decode":  {"type Doc {\n  body: YAML!\n}\n\nlet d: Doc! = JSON.decode(\"{}\")\n", true},
+		"literal": {"let x: TOML! = \"a = 1\"\nlet ys: [YAML!]! = [\"a: 1\", \"- b\"]\n", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "main.dang")
-			if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+			if err := os.WriteFile(file, []byte(tc.src), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			_, err := dang.CompileJS(context.Background(), file, dang.JSOptions{})
-			if err == nil || !strings.Contains(err.Error(), "decoding are not supported by the JS backend yet") {
+			switch {
+			case !tc.refused && err != nil:
+				t.Fatalf("want it compiled, got %v", err)
+			case tc.refused && (err == nil || !strings.Contains(err.Error(), "decoding are not supported by the JS backend yet")):
 				t.Fatalf("want the codec refused, got %v", err)
 			}
 		})
