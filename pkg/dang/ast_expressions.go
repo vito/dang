@@ -189,9 +189,13 @@ func notCallableError(callee Node, t hm.Type) error {
 // parameters it fixes are first pinned by it (pinToExpected), so the
 // arguments are checked as that result requires: `click[m](msg: m):
 // Handler[m]!` where a Handler[Msg!]! is expected takes an Add as a Msg!,
-// rather than making a Handler[Add!]. That is a hint only: when the call
-// doesn't check with the pinned signature, it is checked again as if
-// nothing were expected.
+// rather than making a Handler[Add!]. That is a hint only: when one of the
+// call's own checks fails with the pinned signature (an argument not
+// fitting its parameter, the block's result not fitting), it is checked
+// again as if nothing were expected. A failure inside an argument or the
+// block's body is reported as found, in terms of the pinned types: the
+// call couldn't have fit the type expected of it anyway (see
+// pinToExpected).
 func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fresher, ft *hm.FunctionType) (hm.Type, error) {
 	ft = instantiateCallee(ft)
 	if pinned := c.pinToExpected(ctx, ft); pinned != nil {
@@ -288,7 +292,23 @@ func (c *FunCall) blockResultHint(ctx context.Context, ft *hm.FunctionType) hm.T
 	if err != nil {
 		return nil
 	}
-	hint := block.Ret(false).Apply(subs).(hm.Type)
+	// A variable the result holds as a generic type's argument is what the
+	// expected type binds it to; one it holds covariantly (map's b in
+	// [b]!) is only bounded by it, which says what the block's result is
+	// expected to be only when the result is that variable: a Box[b] is no
+	// Box of the bound.
+	keep := typeArgVars(ret)
+	blockRet, _ := stripNonNull(block.Ret(false))
+	if tv, ok := blockRet.(hm.TypeVariable); ok {
+		keep[tv] = true
+	}
+	hintSubs := hm.NewSubs()
+	for _, s := range subs.Iter() {
+		if keep[s.Tv] {
+			hintSubs.Add(s.Tv, s.T)
+		}
+	}
+	hint := block.Ret(false).Apply(hintSubs).(hm.Type)
 	if !concreteHint(hint) {
 		return nil
 	}

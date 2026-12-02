@@ -177,6 +177,16 @@ mk[a](x: a): Box[a]! { Box(x) }
 let nullableBox: Box[Int]! = mk(1)
 assert { nullableBox.item == 1 }
 
+# collect's b need only be a subtype of Msg!, so its block's Box[b] says
+# nothing of the Box the body builds: mkWith's a is Toggle!, from its
+# argument, and its block reads Toggle's field.
+collect[b](&f(i: Int!): Box[b]!): [b]! { [f(1).item] }
+
+mkWith[a](x: a, &f(v: a): Int!): Box[a]! { Box(x) }
+
+let collected: [Msg!]! = collect { i => mkWith(Toggle(i)) { v => v.index } }
+assert { collected.length == 1 }
+
 # Contextual enum values reach block bodies and hints too.
 enum Color {
   RED

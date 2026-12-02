@@ -678,8 +678,13 @@ func diagnoseAssignment(have, want hm.Type) error {
 		// pair of copies is explained below. An interface taking types by
 		// shape could still take have, so its missing fields say more.)
 		haveStr, wantStr := twinStrings(have, want)
-		return fmt.Errorf("cannot use %s as %s: the two %s types come from different modules and do not unify across the module boundary; share behavior through an interface instead",
-			haveStr, wantStr, h.Named)
+		advice := "; share behavior through an interface instead"
+		if h.IsGeneric() {
+			// No interface takes an instance of a generic type by shape.
+			advice = ""
+		}
+		return fmt.Errorf("cannot use %s as %s: the two %s types come from different modules and do not unify across the module boundary%s",
+			haveStr, wantStr, h.Named, advice)
 	}
 	if !ok {
 		return nil

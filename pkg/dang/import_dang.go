@@ -381,7 +381,8 @@ func findTwins(have, want hm.Type, depth int) (*Type, *Type) {
 // isTwin reports whether a and b are distinct types, declared in different
 // modules, that print alike.
 func isTwin(a, b *Type) bool {
-	return a != b && a.Named != "" && a.String() == b.String() && a.HomeModule() != b.HomeModule()
+	ah, bh := a.HomeModule(), b.HomeModule()
+	return a != b && a.Named != "" && a.String() == b.String() && ah != nil && bh != nil && ah != bh
 }
 
 // twinOrigin says where a type that prints like another comes from: which

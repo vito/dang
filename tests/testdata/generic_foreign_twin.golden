@@ -14,7 +14,7 @@ Error 1:
 
 
 Error 2:
-[1m[31mError:[0m cannot use Element[String!]! (Node from View as imported by Widgets) as Node[String!]! (Node from View as imported by the main program): the two Node types come from different modules and do not unify across the module boundary; share behavior through an interface instead
+[1m[31mError:[0m cannot use Element[String!]! (Node from View as imported by Widgets) as Node[String!]! (Node from View as imported by the main program): the two Node types come from different modules and do not unify across the module boundary
   [2m[34m--> errors/generic_foreign_twin.dang:13:25[0m
  [2m    |[0m
  [2m 11 | [0m
@@ -27,7 +27,7 @@ Error 2:
 
 
 Error 3:
-[1m[31mError:[0m cannot use Element[String!]! (Node from View as imported by Widgets as imported by Forms) as Node[String!]! (Node from View as imported by Widgets): the two Node types come from different modules and do not unify across the module boundary; share behavior through an interface instead
+[1m[31mError:[0m cannot use Element[String!]! (Node from View as imported by Widgets as imported by Forms) as Node[String!]! (Node from View as imported by Widgets): the two Node types come from different modules and do not unify across the module boundary
   [2m[34m--> errors/generic_foreign_twin.dang:17:23[0m
  [2m    |[0m
  [2m 15 | # A diamond: Forms' Widgets has a View of its own, apart from the one this[0m
