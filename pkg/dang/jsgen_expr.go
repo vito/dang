@@ -255,7 +255,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *FunDecl:
 		return g.closure(fn, sc, &n.FunctionBase, "")
 	case *ObjectDecl:
-		return g.localClass(fn, sc, n, false)
+		return g.localClass(fn, sc, n, "")
 	case *ObjectSelection:
 		recv := g.expr(fn, sc, n.Receiver)
 		if len(n.InlineFragments) > 0 {
@@ -793,6 +793,9 @@ func (g *jsGen) objectMember(fn *jsFn, n SourceLocatable, recv string, recvType 
 		// Not for a narrowed view of a type (an inline fragment's result):
 		// it holds its selected fields as data, read below.
 		if c := g.classOfType(tt); c != nil {
+			if c.isNested(name) {
+				return g.failAt(n, "type %s declared in %s's body, through a value: not supported by the JS backend", name, tt.Named)
+			}
 			return g.member(fn, recv, c, name, called)
 		}
 	}
@@ -973,6 +976,9 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			return g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
 				return g.builtinCall(fn, sc, def, helper, r, c, nil)
 			})
+		}
+		if cls, _ := g.classForType(recvType); cls != nil && namedType(recvType).Canonical == nil && cls.isNested(f.Field.Name) {
+			return g.failAt(f, "type %s declared in %s's body, through a value: not supported by the JS backend", f.Field.Name, namedType(recvType).Named)
 		}
 		recv := g.expr(fn, sc, f.Receiver)
 		var out string
@@ -1695,6 +1701,13 @@ func (g *jsGen) fragments(fn *jsFn, sc *jsScope, o *ObjectSelection, recv string
 		}
 		test := g.typeTest(frag, x, frag.Inferred)
 		v := x
+		for _, f := range frag.Fields {
+			if len(f.Args) > 0 || f.Selection != nil {
+				// The interpreter reads such a field as it is, ignoring
+				// them; keep from disagreeing with it.
+				return g.failAt(f, "arguments or a sub-selection in an inline fragment on a value are not supported")
+			}
+		}
 		if len(frag.Fields) > 0 {
 			member := canonicalModule(frag.Inferred)
 			ref, ok := g.typeRef(member)

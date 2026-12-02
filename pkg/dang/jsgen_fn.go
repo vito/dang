@@ -206,6 +206,16 @@ func (c *jsClass) isStored(name string) bool {
 	return false
 }
 
+// isNested reports whether name is a type declared in the type's body.
+func (c *jsClass) isNested(name string) bool {
+	for _, od := range c.nested {
+		if od.Name.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // isGetter reports whether a member is a zero-parameter computed member,
 // emitted as a getter.
 func isGetterFn(f *FunDecl) bool {
@@ -259,32 +269,35 @@ func (g *jsGen) classOfType(t *Type) *jsClass {
 // localClass emits the class of a type declared in a function, block or
 // type body, where it is declared: each evaluation makes one, closing over
 // the scope, and links it to the declaration's base class. It binds the
-// type's name to the class's factory. A type declared in a type's body sees
-// the instance as it was made (see emitClass), from the code of that type
-// sc belongs to.
-func (g *jsGen) localClass(fn *jsFn, sc *jsScope, od *ObjectDecl, inBody bool) string {
+// type's name to the class's factory (js, unless nestedTypes already did).
+// A type declared in a type's body sees the instance as it was made (see
+// emitClass), from the code of that type sc belongs to.
+func (g *jsGen) localClass(fn *jsFn, sc *jsScope, od *ObjectDecl, js string) string {
 	d := g.declOfType(od.Inferred)
 	if d == nil || !d.local {
 		return g.failAt(od, "local type %s was not registered", od.Name.Name)
 	}
 	c := g.classOf(d)
-	// Suffixed: a type's name may be a JS global's (Map, String).
-	js := fn.local(od.Name.Name + "$")
-	sc.bind(od.Name.Name, js+"$new")
+	inBody := js != ""
+	if !inBody {
+		js = g.bindLocalType(fn, sc, od)
+	}
 	outer := sc
 	if classBoundary(sc) != nil {
 		// The class's methods bind self to their own instance: they read
-		// the enclosing one through a snapshot.
+		// the enclosing one through another name, the instance as it was
+		// made for a type declared in a type's body, else self as it is.
 		if fn.names["self"] == 0 {
 			fn.names["self"] = 1
 		}
 		snap := fn.local("self")
-		self := sc.selfName()
 		if inBody {
-			self += ".$init"
+			fn.emit("const " + snap + " = " + sc.selfName() + ".$init;")
+			outer = withSelf(sc, snap)
+		} else {
+			fn.emit("const " + snap + " = () => " + sc.selfName() + ";")
+			outer = withSelf(sc, snap+"()")
 		}
-		fn.emit("const " + snap + " = " + self + ";")
-		outer = withSelf(sc, snap)
 	}
 	prevJS, prevFn, prevSc := c.js, c.outerFn, c.outerSc
 	c.js, c.outerFn, c.outerSc = js, fn, outer
@@ -334,11 +347,27 @@ func (g *jsGen) nestedTypes(fn *jsFn, sc *jsScope, c *jsClass, nodes ...Node) {
 			mark(n.ReferencedSymbols())
 		}
 	}
+	// Bound before any is emitted: they may refer to each other.
+	names := map[*ObjectDecl]string{}
 	for _, od := range c.nested {
 		if need[od.Name.Name] {
-			g.localClass(fn, sc, od, true)
+			names[od] = g.bindLocalType(fn, sc, od)
 		}
 	}
+	for _, od := range c.nested {
+		if need[od.Name.Name] {
+			g.localClass(fn, sc, od, names[od])
+		}
+	}
+}
+
+// bindLocalType takes the JS name of a local type's class, binding the
+// type's name in sc to its factory.
+func (g *jsGen) bindLocalType(fn *jsFn, sc *jsScope, od *ObjectDecl) string {
+	// Suffixed: a type's name may be a JS global's (Map, String).
+	js := fn.local(od.Name.Name + "$")
+	sc.bind(od.Name.Name, js+"$new")
+	return js
 }
 
 func fieldNodes(fields []*FieldDecl) []Node {
@@ -583,7 +612,8 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 	g.nestedTypes(fn, paramScope, c, nd.BodyBlock)
 	last := g.blockForms(fn, paramScope, nd.BodyBlock.Forms)
 	fn.emit(fmt.Sprintf("const $r = %s;", last))
-	fn.emit(fmt.Sprintf("return $r instanceof %s ? $r : self;", name))
+	// Any instance of the type, a local type's from any evaluation.
+	fn.emit(fmt.Sprintf("return $r instanceof %s ? $r : self;", c.decl.js))
 	return fmt.Sprintf("function %s$new(%s) {\n%s}\n", name, params, fn.body(1))
 }
 
