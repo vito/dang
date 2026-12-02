@@ -1,7 +1,7 @@
 """
 A node of an HTML document: an element, a run of text, or trusted markup.
 
-m is the type of the messages the node's event handlers send (see Events). A
+m is the type of the messages the node's event handlers send (see Handler). A
 node without handlers is a Node[m] for any m, so static markup fits in any
 view.
 """

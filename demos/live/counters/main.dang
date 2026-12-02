@@ -21,11 +21,11 @@ type Counter implements Component[CounterMsg!] {
     self
   }
 
-  view(ev: Events[CounterMsg!]!): Node[CounterMsg!]! {
+  view: Node[CounterMsg!]! {
     div(class: "counter") {[
-      button("−", on: [ev.click(Decrement)]),
+      button("−", on: [onClick(Decrement)]),
       span("${label}: ${count}"),
-      button("+", on: [ev.click(Increment)]),
+      button("+", on: [onClick(Increment)]),
     ]}
   }
 }
@@ -68,16 +68,16 @@ type Counters implements Component[Msg!] {
     self
   }
 
-  view(ev: Events[Msg!]!): Node[Msg!]! {
+  view: Node[Msg!]! {
     # The parent reads its children's state directly: it holds them.
     let total = counters.reduce(0) { sum, c => sum + c.count }
     section(class: "counters") {[
       h1("counters"),
       ul {
-        counters.map { c, i => li { [ev.embed(c) { msg => At(i, msg) }] } }
+        counters.map { c, i => li { [embedView(c) { msg => At(i, msg) }] } }
       },
-      form(on: [ev.submit(AddCounter)]) {[
-        input(value: name, placeholder: "New counter", on: [ev.input { v => Name(v) }]),
+      form(on: [onSubmit(AddCounter)]) {[
+        input(value: name, placeholder: "New counter", on: [onInput { v => Name(v) }]),
       ]},
       p("Total: ${total}"),
     ]}

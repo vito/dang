@@ -14,9 +14,19 @@ interface Component[m] {
   update(msg: m): Component[m]!
 
   """
-  The component as HTML. Its handlers come from ev, which builds them for m.
+  The component as HTML. The declared Node[m] fixes the message type of the
+  handlers in it (onClick, onInput, ...); a part of it bound to a local needs
+  that type declared too (see events.dang).
   """
-  view(ev: Events[m]!): Node[m]!
+  view: Node[m]!
+}
+
+"""
+A child component's view, its messages wrapped by f into the parent's:
+`embedView(counter) { msg => At(i, msg) }`. (`embed` is the <embed> tag.)
+"""
+embedView[c, m](child: Component[c]!, &f(msg: c): m): Node[m]! {
+  child.view.map { msg => f(msg) }
 }
 
 """
@@ -71,7 +81,7 @@ type Runtime[m] {
   dispatch(msg: m): Runtime[m]! {
     past = ([tree] + past).takeFirst(remembered)
     app = app.update(msg)
-    tree = app.view(Events)
+    tree = app.view
     version += 1
     self
   }
@@ -107,7 +117,7 @@ let remembered = 16
 """
 Starts a component.
 """
-start[m](app: Component[m]!): Runtime[m]! { Runtime(app, app.view(Events)) }
+start[m](app: Component[m]!): Runtime[m]! { Runtime(app, app.view) }
 
 let parsePath(path: String!): [Int!]! {
   if (path == "") { [] } else { path.split(".").map { s => s.toInt } }
@@ -150,9 +160,7 @@ let liveHtml[m](n: Node[m]!, path: [Int!]!): String! {
           .withAttr("data-path", path.map { i => toString(i) }.join("."))
       }
       if (!e.rawText) {
-        tagged.children = e.children.map { c, i =>
-          Raw(liveHtml(c, path + [i])) :: Node[m]!
-        }
+        tagged.children = e.children.map { c, i => Raw(liveHtml(c, path + [i])) }
       }
       tagged.render
     }

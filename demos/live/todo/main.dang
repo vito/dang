@@ -69,27 +69,27 @@ type Todos implements Component[Msg!] {
     self
   }
 
-  view(ev: Events[Msg!]!): Node[Msg!]! {
+  view: Node[Msg!]! {
     let left = todos.reject { t => t.done }.length
     section(class: "todoapp") {[
       h1("todos"),
-      form(on: [ev.submit(Add)]) {[
+      form(on: [onSubmit(Add)]) {[
         input(
           class: "new-todo",
           value: draft,
           placeholder: "What needs doing?",
           autofocus: true,
-          on: [ev.input { v => Draft(v) }],
+          on: [onInput { v => Draft(v) }],
         ),
       ]},
-      ul(class: "todo-list") { shown.map { t => item(t, ev) } },
+      ul(class: "todo-list") { shown.map { t => item(t) } },
       footer(class: "footer") {[
         span("${left} ${if (left == 1) { "item" } else { "items" }} left"),
-        nav { Filter.values.map { f => filterButton(f, ev) } },
+        nav { Filter.values.map { f => filterButton(f) } },
         button(
           "Clear done",
           disabled: todos.all { t => !t.done },
-          on: [ev.click(ClearDone)],
+          on: [onClick(ClearDone)],
         ),
       ]},
     ]}
@@ -103,20 +103,20 @@ type Todos implements Component[Msg!] {
     }
   }
 
-  let filterButton(f: Filter!, ev: Events[Msg!]!): Element[Msg!]! {
+  let filterButton(f: Filter!): Element[Msg!]! {
     button(
       toString(f).toLower,
       class: if (f == filter) { "selected" } else { null },
-      on: [ev.click(Show(f))],
+      on: [onClick(Show(f))],
     )
   }
 }
 
-let item(t: Todo!, ev: Events[Msg!]!): Element[Msg!]! {
+let item(t: Todo!): Element[Msg!]! {
   li(class: if (t.done) { "done" } else { null }) {[
-    input(type: CHECKBOX, checked: t.done, on: [ev.check { c => Toggle(t.id) }]),
-    label(t.title, on: [ev.dblclick(Toggle(t.id))]),
-    button("×", class: "destroy", on: [ev.click(Remove(t.id))]),
+    input(type: CHECKBOX, checked: t.done, on: [onCheck { c => Toggle(t.id) }]),
+    label(t.title, on: [onDblclick(Toggle(t.id))]),
+    button("×", class: "destroy", on: [onClick(Remove(t.id))]),
   ]}
 }
 

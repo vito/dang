@@ -25,7 +25,7 @@ type Event {
 
 """
 What an element does with one kind of DOM event: turns it into a message.
-Build one with Events.
+Build one with onClick, onInput, ...
 """
 type Handler[m] {
   """
@@ -64,57 +64,60 @@ type Handler[m] {
   }
 }
 
+# Handlers are free functions generic in the message type m. An element's
+# `on:` list fixes m from the type the view declares, so each message passed
+# in only needs to be an m: sibling elements sending different members of a
+# union are all Node[m]s. They're named on<Event> so they can't clash with
+# the tag functions (input, select, ...) or the `on:` parameter.
+#
+# m reaches a handler only through a declared type: a view's, a function's
+# result, or a list literal's element. A subtree bound to an unannotated
+# local is typed by its own messages (`let h = onClick(Add)` is a
+# Handler[Add!]), and so are the operands of `+`. Give such a local the
+# view's type, e.g. `let controls: Element[Msg!]! = div {[...]}`, or write
+# one list literal instead of joining two.
+
 """
-Builds handlers sending m: `button("+", on: [ev.click(Increment)])`.
-
-A runtime passes a component's view an Events[m] for the component's message
-type, which fixes m for the whole view: each message passed in only needs to
-be an m, so sibling elements sending different members of a union are all
-Node[m]s.
+A click: `button("+", on: [onClick(Increment)])`.
 """
-type Events[m] {
-  click(msg: m): Handler[m]! { Handler("click").decoding { e => msg } }
+onClick[m](msg: m): Handler[m]! { Handler("click").decoding { e => msg } }
 
-  dblclick(msg: m): Handler[m]! { Handler("dblclick").decoding { e => msg } }
+"""
+A double click.
+"""
+onDblclick[m](msg: m): Handler[m]! {
+  Handler("dblclick").decoding { e => msg }
+}
 
-  """
-  A form's submission. Runtimes prevent the browser's own.
-  """
-  submit(msg: m): Handler[m]! { Handler("submit").decoding { e => msg } }
+"""
+A form's submission. Runtimes prevent the browser's own.
+"""
+onSubmit[m](msg: m): Handler[m]! { Handler("submit").decoding { e => msg } }
 
-  """
-  Every edit of a field, with its new value.
-  """
-  input(&f(value: String!): m): Handler[m]! {
-    Handler("input").decoding { e => f(e.value) }
-  }
+"""
+Every edit of a field, with its new value: `onInput { v => Draft(v) }`.
+"""
+onInput[m](&f(value: String!): m): Handler[m]! {
+  Handler("input").decoding { e => f(e.value) }
+}
 
-  """
-  A committed change of a field, with its value.
-  """
-  change(&f(value: String!): m): Handler[m]! {
-    Handler("change").decoding { e => f(e.value) }
-  }
+"""
+A committed change of a field, with its value.
+"""
+onChange[m](&f(value: String!): m): Handler[m]! {
+  Handler("change").decoding { e => f(e.value) }
+}
 
-  """
-  A checkbox's change, with whether it's now checked.
-  """
-  check(&f(checked: Boolean!): m): Handler[m]! {
-    Handler("change").decoding { e => f(e.checked) }
-  }
+"""
+A checkbox's change, with whether it's now checked.
+"""
+onCheck[m](&f(checked: Boolean!): m): Handler[m]! {
+  Handler("change").decoding { e => f(e.checked) }
+}
 
-  """
-  One key pressed in an element, e.g. `ev.keydown("Escape", Cancel)`.
-  """
-  keydown(key: String!, msg: m): Handler[m]! {
-    Handler("keydown", key: key).decoding { e => msg }
-  }
-
-  """
-  A child component's view, its messages wrapped by f into this view's:
-  `ev.embed(counter) { msg => CounterMsg(msg) }`.
-  """
-  embed[c](child: Component[c]!, &f(msg: c): m): Node[m]! {
-    child.view(Events).map { msg => f(msg) }
-  }
+"""
+One key pressed in an element, e.g. `onKeydown("Escape", Cancel)`.
+"""
+onKeydown[m](key: String!, msg: m): Handler[m]! {
+  Handler("keydown", key: key).decoding { e => msg }
 }
