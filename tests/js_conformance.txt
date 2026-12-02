@@ -117,7 +117,7 @@ pass test_expected_type_generics.dang
 pass test_explicit_constructor.dang
 compile test_field_defaults.dang: test_field_defaults.dang:103:3: unsupported form in type body: *dang.ObjectDecl;test_field_defaults.dang:111:17: unresolved name "Inner";
 pass test_float_literals.dang
-compile test_flow_narrowing.dang: test_flow_narrowing.dang:468:3: unsupported node *dang.ObjectDecl;test_flow_narrowing.dang:476:3: unresolved name "T";test_flow_narrowing.dang:486:3: unsupported node *dang.ObjectDecl;
+compile test_flow_narrowing.dang: test_flow_narrowing.dang:489:5: static members (self { }) are not supported by the JS backend;test_flow_narrowing.dang:494:3: static member T.k as a value;
 pass test_flow_sensitive_null.dang
 pass test_for_loops.dang
 graphql test_for_loops_graphql.dang
@@ -125,7 +125,7 @@ pass test_from_json.dang
 compile test_from_yaml.dang: test_from_yaml.dang:17:41: YAML encoding and decoding are not supported by the JS backend yet;test_from_yaml.dang:19:15: YAML encoding and decoding are not supported by the JS backend yet;test_from_yaml.dang:22:24: YAML encoding and decoding are not supported by the JS backend yet;
 pass test_function_arg_docstrings.dang
 fail test_function_param_names.dang: throw new $Raised(v);
-compile test_function_ref.dang: test_function_ref.dang:37:3: unsupported node *dang.ObjectDecl;test_function_ref.dang:43:13: unresolved name "DynamicMethodRefBox";
+pass test_function_ref.dang
 pass test_function_variance.dang
 pass test_functions.dang
 pass test_generic_argument_inference.dang
@@ -219,7 +219,7 @@ pass test_list_uniq.dang
 pass test_lists.dang
 pass test_literals.dang
 pass test_literals_basic.dang
-compile test_local_constructor_decode.dang: test_local_constructor_decode.dang:3:3: unsupported node *dang.ObjectDecl;test_local_constructor_decode.dang:10:16: unresolved name "Record";test_local_constructor_decode.dang:18:3: unsupported node *dang.ObjectDecl;
+fail test_local_constructor_decode.dang: TypeError: $B.JSON.decode is not a function
 pass test_logical_operators.dang
 pass test_loop.dang
 pass test_loop_guarded.dang

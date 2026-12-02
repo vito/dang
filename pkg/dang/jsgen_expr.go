@@ -254,6 +254,8 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		return "null"
 	case *FunDecl:
 		return g.closure(fn, sc, &n.FunctionBase, "")
+	case *ObjectDecl:
+		return g.localClass(fn, sc, n, false)
 	case *ObjectSelection:
 		recv := g.expr(fn, sc, n.Receiver)
 		if len(n.InlineFragments) > 0 {
@@ -1252,7 +1254,12 @@ func (g *jsGen) localDecl(fn *jsFn, sc *jsScope, f *FieldDecl) string {
 		js := fn.local(f.Name.Name)
 		v := sc.bind(f.Name.Name, js)
 		v.fn = &fd.FunctionBase
-		fn.emit("const " + js + " = " + g.closure(fn, sc, &fd.FunctionBase, f.Name.Name) + ";")
+		decl := "const"
+		if g.assigned[f.Name.Name] {
+			// A function-valued binding a statement may replace.
+			decl = "let"
+		}
+		fn.emit(decl + " " + js + " = " + g.closure(fn, sc, &fd.FunctionBase, f.Name.Name) + ";")
 		return js
 	}
 	val := "null"

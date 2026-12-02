@@ -145,6 +145,15 @@ function $reprField(v, k, floats) {
   return $repr(x);
 }
 
+// $localClass links the class one evaluation of a local type declaration
+// makes to the declaration's base class: type tests use the base, so that
+// values of every evaluation match, and $eq compares them as one type.
+function $localClass(C, base) {
+  Object.setPrototypeOf(C.prototype, base.prototype);
+  C.$base = base;
+  return C;
+}
+
 // $fragment builds a class for the result of `... on T {{ fields }}`: an
 // instance of T (so type tests match) holding just the selected fields.
 function $fragment(C, keys, floats) {
@@ -248,8 +257,8 @@ function $eq(a, b) {
     }
     return true;
   }
-  const pa = Object.getPrototypeOf(a);
-  if (pa !== Object.getPrototypeOf(b)) return false;
+  const pa = Object.getPrototypeOf(a), pb = Object.getPrototypeOf(b);
+  if (pa !== pb && !(pa && pb && pa.constructor.$base && pa.constructor.$base === pb.constructor.$base)) return false;
   if (pa === Object.prototype) {
     const ka = Object.keys(a), kb = Object.keys(b);
     if (ka.length !== kb.length) return false;

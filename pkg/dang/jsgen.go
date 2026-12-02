@@ -136,6 +136,9 @@ type jsDecl struct {
 	written bool
 	// statics is a type's self { } namespace, if it declares one.
 	statics *jsDecl
+	// local marks a type declared in a function, block or type body: js
+	// names its base class.
+	local bool
 }
 
 type jsGen struct {
@@ -153,6 +156,8 @@ type jsGen struct {
 	// (see typeDesc).
 	descs   []string
 	descIDs map[string]int
+	// bases are the base classes of local types (see localClass).
+	bases []string
 	// frags are the classes of inline fragments' results (see fragments).
 	frags []string
 
@@ -208,7 +213,31 @@ func (g *jsGen) addModule(name string, files []*FileBlock, script bool) *jsModul
 			g.addForm(m, form)
 		}
 	}
+	for _, f := range files {
+		g.addLocalTypes(m, f)
+	}
 	return m
+}
+
+// addLocalTypes registers the types declared in function bodies, blocks and
+// type bodies. Each evaluation of the declaring scope makes a class (see
+// localClass), but values of every evaluation are of one type: the base
+// class emitted here, which type tests use.
+func (g *jsGen) addLocalTypes(m *jsModule, f *FileBlock) {
+	f.Walk(func(n Node) bool {
+		od, ok := n.(*ObjectDecl)
+		if !ok || od.Inferred == nil {
+			return true
+		}
+		if _, top := g.types[od.Inferred]; top {
+			return true
+		}
+		js := fmt.Sprintf("%s%s$L%d", m.prefix, od.Name.Name, len(g.bases))
+		g.bases = append(g.bases, fmt.Sprintf("class %s {}\n", js))
+		// Emitted where it's declared, not as a top-level declaration.
+		g.types[od.Inferred] = &jsDecl{mod: m, name: od.Name.Name, node: od, kind: jsDeclClass, js: js, emitted: true, local: true}
+		return true
+	})
 }
 
 func (g *jsGen) addForm(m *jsModule, form Node) {
@@ -381,6 +410,7 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	fmt.Fprintf(&out, "var %s = (() => {\n\"use strict\";\n", g.opts.Global)
 	out.WriteString(jsRuntime)
 	out.WriteString("\n// ---- compiled Dang ----\n")
+	out.WriteString(strings.Join(g.bases, ""))
 	out.WriteString(g.descTable())
 	out.WriteString(body.String())
 	out.WriteString(strings.Join(g.frags, ""))
