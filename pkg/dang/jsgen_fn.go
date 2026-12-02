@@ -158,6 +158,8 @@ type jsVar struct {
 	fn *FunctionBase
 	// ref marks a function-typed parameter or local function value.
 	ref bool
+	// ns is the native module an import in a block binds the name to.
+	ns *jsModule
 }
 
 func newJSScope(parent *jsScope) *jsScope {

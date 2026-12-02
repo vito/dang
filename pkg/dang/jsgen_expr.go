@@ -247,7 +247,10 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		return g.breakExpr(fn, sc, n.Value, n.HasValue)
 	case *Continue:
 		return g.continueExpr(fn, sc, n.Value, n.HasValue)
-	case *ImportDecl, *DirectiveDecl:
+	case *ImportDecl:
+		g.blockImport(sc, n)
+		return "null"
+	case *DirectiveDecl:
 		return "null"
 	case *FunDecl:
 		return g.closure(fn, sc, &n.FunctionBase, "")
@@ -558,6 +561,9 @@ type jsRef struct {
 func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
 	for s := sc; s != nil; s = s.parent {
 		if v, ok := s.vars[name]; ok {
+			if v.ns != nil {
+				return jsRef{kind: refNamespace, ns: v.ns}
+			}
 			return jsRef{kind: refLocal, v: v}
 		}
 		if s.class != nil {
@@ -879,6 +885,9 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 		}
 		switch ref.kind {
 		case refBuiltin:
+			if f.Name == "fromYAML" {
+				return g.failAt(f, "%s", jsUnsupportedStatic(YAMLModule))
+			}
 			if f.Name == "toString" && len(c.Args) == 1 && c.BlockArg == nil {
 				v := g.expr(fn, sc, c.Args[0].Value)
 				return g.display(v, staticType(c.Args[0].Value))

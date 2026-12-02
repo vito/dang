@@ -362,6 +362,23 @@ func (g *jsGen) codecMeta(c *jsClass) string {
 	return fmt.Sprintf("%s.$codec = {%s};\n", c.decl.js, strings.Join(formats, ", "))
 }
 
+// blockImport binds a native module imported inside a block, for the rest of
+// the block. Its types belong to the module, so decoding finds them anywhere.
+func (g *jsGen) blockImport(sc *jsScope, n *ImportDecl) {
+	if n.dangMod == nil {
+		return
+	}
+	sub, ok := g.byDang[n.dangMod]
+	if !ok {
+		sub = g.addModule(n.Name.Name, n.dangMod.blocks, false)
+		g.byDang[n.dangMod] = sub
+		if len(sub.stmts) > 0 {
+			g.failAt(n, "a module with top-level statements imported in a block is not supported by the JS backend")
+		}
+	}
+	sc.vars[n.Name.Name] = &jsVar{ns: sub}
+}
+
 // builtinNamespace returns the builtin import (JSON, Random, UUID, ...) or
 // builtin scalar (Regexp) a bare name used as a namespace refers to, when
 // nothing in scope shadows it.
