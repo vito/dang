@@ -257,5 +257,5 @@ let attrList(
 }
 
 let textContent[m](text: String, children: [Node[m]!]!): [Node[m]!]! {
-  if (text == null) { children } else { [Text(text) :: Node[m]!] + children }
+  if (text == null) { children } else { [Text(text)] + children }
 }
