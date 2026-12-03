@@ -84,9 +84,9 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 	return g.program(blocks, !info.IsDir())
 }
 
-// jsModule is one compiled module instance: the main module, or one native
-// Dang module import (per importing module, as the interpreter instantiates
-// them; see dangModule).
+// jsModule is one compiled module: the main module, or a native Dang module
+// import, emitted once however many modules import it, as the interpreter
+// instantiates it once per build (see dangModule).
 type jsModule struct {
 	id     int
 	prefix string

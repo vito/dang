@@ -94,14 +94,11 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 	ctx = ioctx.StderrToContext(ctx, &stderr)
 
 	// Native Dang modules (not GraphQL schemas), imported from source. Lib backs
-	// the cross-module `let` visibility boundary; Util + Calc back the per-module
-	// type-distinctness boundary (Calc imports its own copy of Util via its
-	// dang.toml, so Calc's Util.Widget doesn't unify with an importer's).
+	// the cross-module `let` visibility boundary; Util declares a type named
+	// like one of Gadgets'.
 	libDir, err := filepath.Abs("importlib")
 	require.NoError(t, err)
 	utilDir, err := filepath.Abs("importutil")
-	require.NoError(t, err)
-	calcDir, err := filepath.Abs("importcalc")
 	require.NoError(t, err)
 	// Enums backs ambiguous unqualified enum values (two of its enums share
 	// value names).
@@ -128,10 +125,6 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 			DangModuleDir: utilDir,
 		},
 		dang.ImportConfig{
-			Name:          "Calc",
-			DangModuleDir: calcDir,
-		},
-		dang.ImportConfig{
 			Name:          "Enums",
 			DangModuleDir: enumsDir,
 		},
@@ -147,11 +140,10 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 		{"Levels", "importlevels"},
 		{"ZKinds", "importkinds"},
 		{"ZClash", "importclash"},
-		// Widgets imports its own copy of View, whose generic types an
-		// importer of both can't mix with its own copy's.
+		// Generic types, and Gadgets' types named like Util's and View's.
 		{"View", "importview"},
 		{"Widgets", "importwidgets"},
-		{"Forms", "importforms"},
+		{"Gadgets", "importgadgets"},
 	} {
 		dir, err := filepath.Abs(native.dir)
 		require.NoError(t, err)
@@ -317,9 +309,8 @@ assert { x == "either" }
 // neither the golden harness (the cycle message embeds absolute module dirs) nor
 // the language harness (an error there is a test failure), so — like
 // TestRunDirControlFlowSourceErrors — it runs from a temp dir and asserts on the
-// message. Under the per-module identity model each hop would instantiate a fresh
-// copy, so cycle detection tracks the active compile path (a ctx stack) instead
-// of a shared cache marker; these cases exercise that stack at various depths.
+// message. Cycle detection tracks the active compile path (a ctx stack); these
+// cases exercise that stack at various depths.
 func (DangSuite) TestDangModuleImportCycle(ctx context.Context, t *testctx.T) {
 	// writeModule writes a module dir `name` that imports `alias` (bound to the
 	// sibling directory `importDir` via a relative path).
@@ -367,4 +358,54 @@ func (DangSuite) TestDangModuleImportCycle(ctx context.Context, t *testctx.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "import cycle detected")
 	})
+}
+
+// writeTree writes files, by slash-separated path under root.
+func writeTree(t *testctx.T, root string, files map[string]string) {
+	for name, content := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0644))
+	}
+}
+
+// TestDangModuleRunsOncePerBuild checks that a module directory imported by
+// several modules of a build, here the program and a library it imports, is
+// one instance: its top-level code runs once.
+func (DangSuite) TestDangModuleRunsOncePerBuild(ctx context.Context, t *testctx.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"leaf/leaf.dang": "print(\"leaf loaded\")\n\npub n: Int! = 1\n",
+		"lib/dang.toml":  "[imports.Leaf]\npath = \"../leaf\"\n",
+		"lib/lib.dang":   "import Leaf\n\npub m: Int! = Leaf.n + 1\n",
+		"main/dang.toml": "[imports.Leaf]\npath = \"../leaf\"\n\n[imports.Lib]\npath = \"../lib\"\n",
+		"main/main.dang": "import Leaf\nimport Lib\n\nassert { Leaf.n + Lib.m == 3 }\n",
+	})
+
+	var stdout bytes.Buffer
+	ctx = ioctx.StdoutToContext(ctx, &stdout)
+	_, err := dang.RunDir(ctx, filepath.Join(root, "main"), false)
+	require.NoError(t, err)
+	require.Equal(t, 1, strings.Count(stdout.String(), "leaf loaded"), stdout.String())
+}
+
+// TestSameNamedModulesTwinMessage checks that two different module
+// directories imported under one name, by different modules, are told apart
+// by directory when their same-named types meet.
+func (DangSuite) TestSameNamedModulesTwinMessage(ctx context.Context, t *testctx.T) {
+	root := t.TempDir()
+	boxes := "type Box[a] {\n  v: a\n}\n\npub box: Box[Int!]! { Box(1) }\n"
+	writeTree(t, root, map[string]string{
+		"one/boxes.dang": boxes,
+		"two/boxes.dang": boxes,
+		"lib/dang.toml":  "[imports.Boxes]\npath = \"../two\"\n",
+		"lib/lib.dang":   "import Boxes\n\npub box: Boxes.Box[Int!]! { Boxes.box }\n",
+		"main/dang.toml": "[imports.Boxes]\npath = \"../one\"\n\n[imports.Lib]\npath = \"../lib\"\n",
+		"main/main.dang": "import Boxes\nimport Lib\n\nlet b: Boxes.Box[Int!]! = Lib.box\n",
+	})
+
+	_, err := dang.RunDir(ctx, filepath.Join(root, "main"), false)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "Box from Boxes at "+filepath.Join(root, "two"))
+	require.Contains(t, err.Error(), "Box from Boxes at "+filepath.Join(root, "one"))
 }

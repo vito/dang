@@ -93,12 +93,13 @@ path = "./lib/helpers"
 - the namespace holds only the module's own declarations: Dang's builtins and prelude, which the module's code uses as usual, aren't reachable through it (`Helpers.toString` or `Helpers.Path` is an error)
 - transitive `path` imports work (an imported module resolves its own `dang.toml` from its directory); import cycles are reported: `import cycle detected: a -> b -> a`
 
-### Per-module identity
+### Module identity
 
-- each importing module gets its **own instance** of an imported module — nothing unifies across the boundary
-- two modules importing the same directory therefore hold **distinct copies** of its types: a `Widget` from one is not the `Widget` from the other, even when structurally identical
-- assigning across that boundary is rejected with a hint to share behavior through an interface: `the "Widget" value here is a different type from the "Widget" expected: they come from different modules and do not unify across the module boundary; share behavior through an interface instead`
-- there is no version reconciliation (no MVS): each `dang.toml` gets exactly what it declares
+- a module directory is **one instance per build**, however many modules import it: in a diamond, where your program and a library it imports both import `View`, both get the same `View`, so a `View.Node` from the library is a `View.Node` to you
+- its top-level code runs once, and its top-level state is shared — safely, since nothing outside can change it: its functions can't write its top-level bindings, and writing through an import (`View.count = 1`) changes only the writer's own view of the namespace
+- each module still resolves its **own** `dang.toml`: an import name means what the importing module's `dang.toml` says, and only what resolves to the same directory is shared
+- a schema imported under the same name and with the same content is likewise one set of types per build (a library's `Dagger.Container` is yours), while each import's values keep talking to the endpoint that import configured
+- two **different** modules declaring a type of one name declare two types, which don't unify even when structurally identical: `the "Widget" value here is a different type from the "Widget" expected: they are declared by different modules; share behavior through an interface instead`
 
 ## `import` declarations
 

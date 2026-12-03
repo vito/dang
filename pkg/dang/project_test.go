@@ -174,7 +174,7 @@ func TestProjectConfigImports(t *testing.T) {
 	configDir := filepath.Dir(configPath)
 	resolved, err := ResolveImportConfigs(ctx, config, configDir)
 	require.NoError(t, err)
-	require.Len(t, resolved, 15)
+	require.Len(t, resolved, 17)
 
 	// Verify we got schemas for both GraphQL imports, and a module dir for each
 	// native Dang import (Lib/Util/Calc/Enums), which carries no schema/client.
@@ -220,13 +220,13 @@ func TestLoadProjectConfig(t *testing.T) {
 	config, err := LoadProjectConfig("../../tests/dang.toml")
 	require.NoError(t, err)
 	require.NotNil(t, config)
-	require.Len(t, config.Imports, 15)
+	require.Len(t, config.Imports, 17)
 	require.NotNil(t, config.Imports["Test"])
 	require.Equal(t, "./gqlserver/schema.graphqls", config.Imports["Test"].Schema)
 	require.NotNil(t, config.Imports["Other"])
 	require.NotNil(t, config.Imports["Lib"])
 	require.Equal(t, "./importlib", config.Imports["Lib"].Path)
-	// Native Dang modules backing the per-module identity tests.
+	// Native Dang modules backing the module identity tests.
 	require.NotNil(t, config.Imports["Util"])
 	require.Equal(t, "./importutil", config.Imports["Util"].Path)
 	require.NotNil(t, config.Imports["Calc"])
@@ -243,10 +243,13 @@ func TestLoadProjectConfig(t *testing.T) {
 	require.Equal(t, "./importlevels", config.Imports["Levels"].Path)
 	require.Equal(t, "./importkinds", config.Imports["ZKinds"].Path)
 	require.Equal(t, "./importclash", config.Imports["ZClash"].Path)
-	// Generic types across modules, and a module with its own copy of View.
+	// Generic types across modules, a diamond of modules importing View, and
+	// modules with same-named types or their own import of this schema.
 	require.Equal(t, "./importview", config.Imports["View"].Path)
 	require.Equal(t, "./importwidgets", config.Imports["Widgets"].Path)
 	require.Equal(t, "./importforms", config.Imports["Forms"].Path)
+	require.Equal(t, "./importgadgets", config.Imports["Gadgets"].Path)
+	require.Equal(t, "./importusers", config.Imports["Users"].Path)
 }
 
 func TestDaggerImportSource(t *testing.T) {

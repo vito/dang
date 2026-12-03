@@ -1,0 +1,22 @@
+# A diamond of native imports: this program imports View, and so does
+# Widgets, through its own dang.toml, and Forms imports Widgets. A module
+# directory is one instance per build, so all of them share one View, and its
+# generic types unify across all three modules.
+import Forms
+import View
+import Widgets
+
+# Implements Widgets' generic interface, whose View.Node is this program's.
+type Hello implements Widget[String!] {
+  draw(label: String!): Node[String!]! { text(label) }
+}
+
+let w: Widget[String!]! = Hello
+assert { w.draw("hi").render == "hi" }
+
+# Widgets' Element is a Node of this program's View.
+let n: Node[String!]! = Widgets.blank
+assert { n.render == "<div></div>" }
+
+# Forms' Widgets is this program's Widgets too.
+assert { Widgets.takes(Forms.blank) == "<div></div>" }
