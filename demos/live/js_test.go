@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -134,6 +136,12 @@ var searchScript = jsScript{app: "search", events: []jsEvent{
 	{Version: 5, Path: "1.2", Type: "click"},
 	{Version: 7, Path: "6", Type: "click"},
 }}
+
+func init() {
+	// Queries, run by the server's runtime and through the host's proxy by
+	// the app compiled to JS, make the same messages, failures included.
+	jsScripts["search"] = searchScript
+}
 
 // wireCommand is a command as a runtime sends it to its host.
 type wireCommand struct {
@@ -296,7 +304,17 @@ func jsLog(t *testing.T, node string, script jsScript) []string {
 	if err := os.WriteFile(bundle, []byte(js), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	input, err := json.Marshal(map[string]any{"storage": script.storage, "events": script.events})
+	// The host's GraphQL proxy, which the app's queries post to.
+	mod, err := dang.LoadDir(context.Background(), script.app, dang.LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(mod.Close)
+	mux := http.NewServeMux()
+	mux.Handle("POST /graphql/{import}", &graphqlProxy{mod: mod})
+	host := httptest.NewServer(mux)
+	t.Cleanup(host.Close)
+	input, err := json.Marshal(map[string]any{"storage": script.storage, "events": script.events, "graphql": host.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
