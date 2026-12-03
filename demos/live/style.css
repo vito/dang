@@ -7,7 +7,8 @@ body {
 }
 
 .todoapp,
-.counters {
+.counters,
+.clock {
   max-width: 32rem;
   margin: 0 auto;
   background: #fff;
@@ -137,4 +138,44 @@ h1 {
   margin: 0;
   padding: 0.75rem 1.25rem;
   color: #777;
+}
+
+.clock p {
+  margin: 0;
+  padding: 0 1.25rem;
+}
+
+.clock .time {
+  padding-top: 0.5rem;
+  font-size: 3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock .date,
+.clock .started {
+  padding-bottom: 0.75rem;
+  color: #777;
+}
+
+.stopwatch {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1.25rem;
+  border-top: 1px solid #eee;
+}
+
+.stopwatch .elapsed {
+  flex: 1;
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.stopwatch button {
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+  padding: 0.25rem 0.75rem;
+  cursor: pointer;
 }

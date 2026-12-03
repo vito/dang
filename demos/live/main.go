@@ -5,6 +5,7 @@
 //
 //	go run ./demos/live demos/live/todo
 //	go run ./demos/live demos/live/counters
+//	go run ./demos/live demos/live/clock
 //	go run ./demos/live demos/ghdash
 //
 // The page is styled with the app directory's style.css, or else the demos'
