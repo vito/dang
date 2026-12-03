@@ -44,11 +44,11 @@ pub names: [String!]! @async {
 
 pub both: String! @async {
   let r = {{ greeting: hello(name: "a \"b\"", times: 2), state: status }}
-  "${r.greeting} ${toString(r.state)}"
+  "${r.greeting} ${toString(r.state)} ${r.state == Status.DOWN}"
 }
 
 pub kinds: [String!]! @async {
-  search(query: "x", status: UP).{{
+  search(query: "x", status: Status.UP).{{
     ... on User {{ who: name, rating }}
     ... on Post {{ title }}
   }}.map { r =>
@@ -124,7 +124,7 @@ func TestJSGraphQL(t *testing.T) {
 	got := strings.TrimSpace(string(out))
 	for _, want := range []string{
 		`"names":["ann","bo"]`,
-		`"both":"hi DOWN"`,
+		`"both":"hi DOWN true"`,
 		`"kinds":["user ann 2.0","post news"]`,
 		`"huge":"raised: big: integer 9007199254740993 is outside the JS backend's 53-bit Int range"`,
 		`"failing":"nope at hello.0: {\"a\":1,\"code\":\"NOPE\"}"`,
