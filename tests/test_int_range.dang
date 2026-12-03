@@ -1,0 +1,30 @@
+# Int.range(from, to): the integers from `from` up to but not including
+# `to`, like Random.int's min and max.
+
+assert { Int.range(0, 4) == [0, 1, 2, 3] }
+assert { Int.range(1, 2) == [1] }
+assert { Int.range(-2, 1) == [-2, -1, 0] }
+
+# Empty when to isn't greater than from.
+assert { Int.range(3, 3) == [] }
+assert { Int.range(5, 1) == [] }
+assert { Int.range(0, 0).isEmpty }
+
+# A list like any other: n repetitions are Int.range(0, n).map.
+assert { Int.range(0, 3).map { i => "#${i}" } == ["#0", "#1", "#2"] }
+assert { Int.range(1, 11).sum == 55 }
+assert { Int.range(0, 10).filter { i => i % 3 == 0 } == [0, 3, 6, 9] }
+
+# A list's indexes.
+let xs = ["a", "b", "c"]
+assert { Int.range(0, xs.length).map { i => "${i}:${xs[i]!}" } == ["0:a", "1:b", "2:c"] }
+
+# Named arguments.
+assert { Int.range(from: 2, to: 5) == [2, 3, 4] }
+
+# The n days up to and including day `today`, oldest first.
+let today = 100
+assert { Int.range(today - 2, today + 1) == [98, 99, 100] }
+
+print(Int.range(0, 5))
+print("Int range tests passed!")
