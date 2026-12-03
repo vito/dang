@@ -279,6 +279,7 @@ func (g *jsGen) classOf(d *jsDecl) *jsClass {
 				async := hasAsync(fd.Directives) || hasAsync(f.Directives)
 				if async {
 					c.asyncs[f.Name.Name] = true
+					g.checkAsyncImpl(c, f.Name.Name)
 				}
 				assigned := g.isAssigned(d.mod, f.Name.Name)
 				if assigned {

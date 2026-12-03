@@ -5,13 +5,10 @@ package dang
 // awaits them. GraphQL runs only there (see jsgen_graphql.go). What isn't
 // @async can't call @async code: a host calls it, waiting for its promise.
 
-// isAsyncDirective reports whether d applies the prelude's @async. A block
-// parameter's directives aren't inferred, so one there is taken by name.
+// isAsyncDirective reports whether d, once inferred, applies the prelude's
+// @async, rather than one a program declares itself.
 func isAsyncDirective(d *DirectiveApplication) bool {
-	if d.Scope != nil || d.Name != "async" {
-		return false
-	}
-	return d.Decl() == nil || isPreludeJSDirective(d.Decl())
+	return d.Scope == nil && d.Name == "async" && isPreludeJSDirective(d.Decl())
 }
 
 // hasAsync reports whether a declaration's directives make it @async.
@@ -31,6 +28,87 @@ func (g *jsGen) awaitCall(fn *jsFn, n SourceLocatable, what, call string) string
 		return g.failAt(n, "%s is @async: under the JS backend only @async code calls it (a host calls the rest, waiting for it)", what)
 	}
 	return "(await " + call + ")"
+}
+
+// asyncRef checks a reference to @async code that isn't called: it may
+// only be stored where it stays known as @async, an @async member or a
+// local (see storeAsync), since a call through anything else wouldn't wait
+// for it.
+func (g *jsGen) asyncRef(n SourceLocatable, what, js string) string {
+	if !g.asyncRefOK {
+		return g.failAt(n, "%s is @async: under the JS backend it can only be called, or stored in an @async member or a local", what)
+	}
+	return js
+}
+
+// storeAsync compiles value for a place that keeps @async code known as
+// such: references to @async code are allowed there.
+func (g *jsGen) storeAsync(fn *jsFn, sc *jsScope, value Node) string {
+	saved := g.asyncRefOK
+	g.asyncRefOK = true
+	defer func() { g.asyncRefOK = saved }()
+	return g.expr(fn, sc, value)
+}
+
+// assignsAsyncMember reports whether an assignment's target is an @async
+// member: `c.run = &q`, or a bare `run = &q` in a method.
+func (g *jsGen) assignsAsyncMember(fn *jsFn, sc *jsScope, target Node) bool {
+	switch t := unwrapGrouped(target).(type) {
+	case *Select:
+		if cls, ok := g.classForType(t.Receiver.GetInferredType()); ok && cls != nil {
+			return cls.asyncs[t.Field.Name]
+		}
+		if _, ok := unwrapGrouped(t.Receiver).(*SelfKeyword); ok {
+			if c := classBoundary(sc); c != nil {
+				return c.asyncs[t.Field.Name]
+			}
+		}
+	case *Symbol:
+		if r := g.resolve(fn, sc, t.Name); r.kind == refMember {
+			return r.class.asyncs[r.member]
+		}
+	}
+	return false
+}
+
+// isAsyncRef reports whether n refers to @async code without calling it.
+func (g *jsGen) isAsyncRef(fn *jsFn, sc *jsScope, n Node) bool {
+	ref, ok := unwrapGrouped(n).(*FunctionRef)
+	if !ok {
+		return false
+	}
+	switch e := unwrapGrouped(ref.Expr).(type) {
+	case *Symbol:
+		r := g.resolve(fn, sc, e.Name)
+		switch r.kind {
+		case refLocal:
+			return r.v.async
+		case refMember:
+			return r.class.asyncs[r.member]
+		case refTop:
+			return topAsync(r.decl)
+		}
+	case *Select:
+		if cls, ok := g.classForType(e.Receiver.GetInferredType()); ok && cls != nil {
+			return cls.asyncs[e.Field.Name]
+		}
+	}
+	return false
+}
+
+// checkAsyncImpl refuses an @async member implementing an interface's: a
+// call through the interface wouldn't wait for it.
+func (g *jsGen) checkAsyncImpl(c *jsClass, name string) {
+	if c.od == nil || c.od.Inferred == nil {
+		return
+	}
+	for _, st := range c.od.Inferred.Supertypes() {
+		if it, ok := st.(*Type); ok && it.Kind == InterfaceKind {
+			if _, found := it.SchemeOf(name); found {
+				g.failAt(c.od, "%s.%s is @async, so under the JS backend it can't implement %s's %s: a call through the interface wouldn't wait for it", c.od.Name.Name, name, it.Named, name)
+			}
+		}
+	}
 }
 
 // asyncFn is the JS keyword prefix of a function: "async " for @async code.

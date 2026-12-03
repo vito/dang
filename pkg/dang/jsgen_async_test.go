@@ -70,9 +70,42 @@ func TestJSAsync(t *testing.T) {
 	require.NoError(t, RunFile(context.Background(), filepath.Join(interp, "main.dang"), false))
 }
 
-// Code that isn't @async can't call @async code under JS.
-func TestJSAsyncCalledSynchronously(t *testing.T) {
-	dir := writeFiles(t, map[string]string{"main.dang": asyncProgram + "\npub now: String! {\n  ok.perform\n}\n"})
-	_, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
-	require.ErrorContains(t, err, "perform is @async: under the JS backend only @async code calls it")
+// Code that isn't @async can't call @async code under JS, nor can @async
+// code escape to where a call wouldn't wait for it.
+func TestJSAsyncRefused(t *testing.T) {
+	for name, tc := range map[string]struct{ dang, want string }{
+		"called synchronously": {
+			dang: "pub now: String! {\n  ok.perform\n}\n",
+			want: "perform is @async: under the JS backend only @async code calls it",
+		},
+		"through a local, synchronously": {
+			dang: "pub now: String! {\n  let p = &ok.perform\n  p()\n}\n",
+			want: "p is @async: under the JS backend only @async code calls it",
+		},
+		"stored in a plain member": {
+			dang: "type Box {\n  f: String! { \"\" }\n}\n\npub boxed: Box! {\n  let b = Box()\n  b.f = &ok.perform\n  b\n}\n",
+			want: "perform is @async: under the JS backend it can only be called, or stored in an @async member or a local",
+		},
+		"collected": {
+			dang: "pub held: Int! {\n  [&ok.perform].length\n}\n",
+			want: "perform is @async: under the JS backend it can only be called",
+		},
+		"implementing an interface": {
+			dang: "interface Runs {\n  go: String!\n}\n\ntype R implements Runs {\n  go: String! @async { \"x\" }\n}\n\npub r: Runs! {\n  R()\n}\n",
+			want: "R.go is @async, so under the JS backend it can't implement Runs's go",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeFiles(t, map[string]string{"main.dang": asyncProgram + "\n" + tc.dang})
+			_, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+// A block parameter's directives are checked like an argument's.
+func TestBlockParamDirectivesChecked(t *testing.T) {
+	dir := writeFiles(t, map[string]string{"main.dang": "pub f(&q: Int! @bogus): Int! { q }\n\nprint(f { 1 })\n"})
+	err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+	require.ErrorContains(t, err, "directive @bogus not declared")
 }

@@ -197,6 +197,10 @@ type jsGen struct {
 	schemaDecls map[schemaKey]*jsDecl
 	schemaIDs   map[*introspection.Schema]int
 
+	// asyncRefOK is set while compiling a value stored where @async code
+	// stays known as such (see storeAsync).
+	asyncRefOK bool
+
 	out     strings.Builder
 	pending []*jsDecl
 	fnID    int
