@@ -36,8 +36,24 @@ func visit(t *testing.T, srv *server) (string, func(event string) string) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("event %s: %d %s", event, rec.Code, rec.Body)
 		}
-		return rec.Body.String()
+		return decodeResponse(t, rec).HTML
 	}
+}
+
+// decodeResponse decodes what the server answered an event or an answer
+// with, which is all in the body: no header carries anything for the client.
+func decodeResponse(t *testing.T, rec *httptest.ResponseRecorder) response {
+	t.Helper()
+	for name, values := range rec.Header() {
+		if name != "Content-Type" {
+			t.Errorf("unexpected header %s: %q", name, values)
+		}
+	}
+	var res response
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatalf("decoding %s: %v", rec.Body, err)
+	}
+	return res
 }
 
 func load(t *testing.T, dir string) *server {
@@ -146,7 +162,8 @@ func TestCommands(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s %s: %d %s", route, b, rec.Code, rec.Body)
 		}
-		return rec.Body.String(), rec.Header().Get("X-Dang-Commands")
+		res := decodeResponse(t, rec)
+		return res.HTML, string(res.Commands)
 	}
 
 	// The todos stored by an earlier visit come back as the answer to the
@@ -192,6 +209,52 @@ func TestCommands(t *testing.T) {
 		if cmds != "[]" {
 			t.Errorf("%s %+v sent commands again: %s", noop.route, noop.body, cmds)
 		}
+	}
+}
+
+// Commands carry the app's text as it is: a title beyond ASCII is saved
+// intact. (They once went in a header, which fetch reads as Latin-1.)
+func TestCommandsKeepUnicode(t *testing.T) {
+	srv := load(t, "todo")
+	page, send := visit(t, srv)
+	id := visitorID.FindStringSubmatch(page)[1]
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest("POST", "/answer?visitor="+id, strings.NewReader(`{"id": 1, "result": "null"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("answering the load: %d %s", rec.Code, rec.Body)
+	}
+
+	const title = "ünï 🎉"
+	send(`{"version": 1, "path": "1.0", "type": "input", "value": "` + title + `"}`)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest("POST", "/event?visitor="+id, strings.NewReader(`{"version": 2, "path": "1", "type": "submit"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit: %d %s", rec.Code, rec.Body)
+	}
+	res := decodeResponse(t, rec)
+	contains(t, res.HTML, ">"+title+"</label>")
+
+	var cmds []struct {
+		Module, Name, Args string
+	}
+	if err := json.Unmarshal(res.Commands, &cmds); err != nil {
+		t.Fatal(err)
+	}
+	var saved []struct{ Title string }
+	for _, c := range cmds {
+		if c.Module+"."+c.Name != "storage.save" {
+			continue
+		}
+		var args struct{ Value string }
+		if err := json.Unmarshal([]byte(c.Args), &args); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(args.Value), &saved); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(saved) != 1 || saved[0].Title != title {
+		t.Errorf("saved %+v, want one todo titled %q, from %s", saved, title, res.Commands)
 	}
 }
 

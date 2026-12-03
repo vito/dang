@@ -47,11 +47,11 @@
     morphChildren(app, next.content);
   };
 
-  // The commands the app emitted (Html's Cmd), as JSON [{id, module, name,
-  // args}], performed once the view they came with is rendered. A command
-  // that answers calls answer(id, result), result JSON text.
-  const perform = (json, answer) => {
-    for (const cmd of JSON.parse(json || "[]")) {
+  // The commands the app emitted (Html's Cmd), [{id, module, name, args}],
+  // performed once the view they came with is rendered. A command that
+  // answers calls answer(id, result), result JSON text.
+  const perform = (cmds, answer) => {
+    for (const cmd of cmds) {
       const args = JSON.parse(cmd.args);
       switch (cmd.module + "." + cmd.name) {
         case "storage.load":
@@ -79,12 +79,12 @@
     const answer = (id, result) => {
       live = live.answer(id, result);
       render(live.html);
-      perform(live.commands, answer);
+      perform(JSON.parse(live.commands), answer);
     };
     render(live.html);
     stats.ready = performance.now();
     stats.start = stats.ready - t0;
-    perform(live.commands, answer);
+    perform(JSON.parse(live.commands), answer);
     send = (ev) => {
       const t0 = performance.now();
       live = live.fire(ev.version, ev.path, ev.type, ev.value, ev.checked, ev.key);
@@ -94,15 +94,15 @@
       render(html);
       const t3 = performance.now();
       stats.updates.push({ fire: t1 - t0, html: t2 - t1, morph: t3 - t2 });
-      perform(live.commands, answer);
+      perform(JSON.parse(live.commands), answer);
     };
   } else {
     // On the server: events go one at a time, in order. A view is applied
     // only when no newer event is waiting: the server has seen everything
     // typed so far, so the last answer is the page as it should be, and an
     // older one would undo keystrokes it hasn't seen.
-    // Commands come with the page and with each view; their answers queue
-    // up like events.
+    // Commands come with the page and with each view, in the JSON body
+    // beside it; their answers queue up like events.
     const queue = [];
     let busy = false;
     send = (ev) => {
@@ -123,20 +123,20 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
           });
-          const html = await res.text();
           if (!res.ok) {
-            console.error(html);
+            console.error(await res.text());
             continue;
           }
+          const { html, commands } = await res.json();
           if (!queue.length) render(html);
-          perform(res.headers.get("X-Dang-Commands"), answer);
+          perform(commands, answer);
         } catch (err) {
           console.error(err);
         }
       }
       busy = false;
     };
-    perform(app.dataset.commands, answer);
+    perform(JSON.parse(app.dataset.commands || "[]"), answer);
   }
 
   // Morphing keeps the elements the page has, so focus, the caret and

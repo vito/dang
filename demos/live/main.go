@@ -21,8 +21,8 @@
 // Components emit commands (Html's Cmd: storage, focus, ...) from update,
 // which the runtime collects as `live.commands`. The browser performs them
 // in either mode: the server forwards them in the page (data-commands) and
-// in each response (X-Dang-Commands), and the client posts each answer to
-// /answer, which dispatches it as `live.answer(id, result)`.
+// in each response (beside the view, see response), and the client posts
+// each answer to /answer, which dispatches it as `live.answer(id, result)`.
 package main
 
 import (
@@ -218,9 +218,18 @@ func (srv *server) answer(w http.ResponseWriter, r *http.Request) {
 	srv.serve(w, r, &a, func() (string, string) { return answerSrc(a), fmt.Sprintf("answer %d", a.ID) })
 }
 
+// response is what the server answers an event or an answer with: the new
+// view, and the commands the runtime sent, as JSON, for the client to
+// perform. Both go in the body: in a header, the commands' text would reach
+// the client as Latin-1, mangling everything else.
+type response struct {
+	HTML     string          `json:"html"`
+	Commands json.RawMessage `json:"commands"`
+}
+
 // serve decodes the request's JSON into req, runs the snippet src returns
-// for it on the visitor's runtime, and responds with the new view, and the
-// commands it sent, for the client to perform, in X-Dang-Commands.
+// for it on the visitor's runtime, and responds with the new view and the
+// commands it sent (see response).
 func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, src func() (string, string)) {
 	srv.mu.Lock()
 	v := srv.visitors[r.URL.Query().Get("visitor")]
@@ -242,9 +251,12 @@ func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, src fu
 		return
 	}
 	log.Printf("%s: %s", what, time.Since(start).Round(time.Microsecond))
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("X-Dang-Commands", cmds)
-	fmt.Fprint(w, view)
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(response{HTML: view, Commands: json.RawMessage(cmds)}); err != nil {
+		log.Printf("%s: %v", what, err)
+	}
 }
 
 // handle evaluates src, a snippet returning the visitor's runtime after an
