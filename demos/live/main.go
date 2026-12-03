@@ -6,6 +6,9 @@
 //	go run ./demos/live demos/live/todo
 //	go run ./demos/live demos/live/counters
 //
+// The page is styled with the app directory's style.css, or else the demos'
+// own (style.css here).
+//
 // With -js, the app runs in the browser instead: the server compiles it to
 // JavaScript (see dang build --target js) and serves it as /app.js, and the
 // page's script fires events on it there, with no round trip per event.
@@ -32,11 +35,15 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"html"
+	"io/fs"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -60,6 +67,11 @@ func main() {
 		dir = "demos/live/todo"
 	}
 
+	style, err := appStyle(dir)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	ctx := context.Background()
 	start := time.Now()
 	if *inBrowser {
@@ -70,7 +82,7 @@ func main() {
 		}
 		log.Printf("compiled %s to %d bytes of JS in %s", dir, len(js), time.Since(start).Round(time.Millisecond))
 		log.Printf("serving on http://%s", *addr)
-		log.Fatal(http.ListenAndServe(*addr, newJSServer(js)))
+		log.Fatal(http.ListenAndServe(*addr, newJSServer(js, style)))
 	}
 	start = time.Now()
 	mod, err := dang.LoadDir(ctx, dir, dang.LoadOptions{})
@@ -81,19 +93,30 @@ func main() {
 	log.Printf("loaded %s in %s", dir, time.Since(start).Round(time.Millisecond))
 
 	log.Printf("serving on http://%s", *addr)
-	log.Fatal(http.ListenAndServe(*addr, newServer(mod)))
+	log.Fatal(http.ListenAndServe(*addr, newServer(mod, style)))
+}
+
+// appStyle is the stylesheet of the app in dir: its style.css, if it has
+// one, or the demos' own.
+func appStyle(dir string) (string, error) {
+	css, err := os.ReadFile(filepath.Join(dir, "style.css"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return styleCSS, nil
+	}
+	return string(css), err
 }
 
 type server struct {
 	*http.ServeMux
-	mod *dang.Module
+	mod   *dang.Module
+	style string
 
 	mu       sync.Mutex
 	visitors map[string]*visitor
 }
 
-func newServer(mod *dang.Module) *server {
-	srv := &server{ServeMux: http.NewServeMux(), mod: mod, visitors: map[string]*visitor{}}
+func newServer(mod *dang.Module, style string) *server {
+	srv := &server{ServeMux: http.NewServeMux(), mod: mod, style: style, visitors: map[string]*visitor{}}
 	srv.HandleFunc("GET /{$}", srv.page)
 	srv.HandleFunc("POST /event", srv.event)
 	srv.HandleFunc("POST /answer", srv.answer)
@@ -146,12 +169,12 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 <script>%s</script>
 </body>
 </html>
-`, styleCSS, html.EscapeString(id), html.EscapeString(cmds), view, clientJS)
+`, srv.style, html.EscapeString(id), html.EscapeString(cmds), view, clientJS)
 }
 
 // newJSServer serves an app compiled to JS: a page that loads it, which the
 // client script runs in the browser.
-func newJSServer(appJS string) http.Handler {
+func newJSServer(appJS, style string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -169,7 +192,7 @@ func newJSServer(appJS string) http.Handler {
 <script>%s</script>
 </body>
 </html>
-`, styleCSS, clientJS)
+`, style, clientJS)
 	})
 	mux.HandleFunc("GET /app.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
