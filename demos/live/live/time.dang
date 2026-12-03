@@ -5,8 +5,12 @@
 Asks the host for the current time and its clock's offset from UTC, in
 minutes ahead of it (-300 for UTC-5; see DateTime.local): f makes the message
 from them. A browser answers, also for an app running on the server, so the
-offset is the visitor's. It is the offset now: across a daylight saving
-change, ask again.
+offset is the visitor's.
+
+It is the offset now, a fixed one: DateTime.local knows no daylight saving
+rules. Ask again to follow a change. Times from the other side of one (a
+merge last summer, seen in winter) land an hour off on that clock, so the
+ones within an hour of midnight can fall on a neighboring day.
 """
 now[m](&f(time: DateTime!, offsetMinutes: Int!): m): Cmd[m]! {
   Cmd("time", "now").decoding { r =>
