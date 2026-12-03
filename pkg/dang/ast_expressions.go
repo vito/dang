@@ -2730,28 +2730,15 @@ func (o *ObjectSelection) evalGraphQLInlineFragments(gqlVal GraphQLValue, ctx co
 		fragments = []*InlineFragment{frag}
 	}
 
-	// Build inline fragment query string
-	// We need: { __typename ... on User { name email } ... on Post { title author { name } } }
-	var fragParts []string
-	fragParts = append(fragParts, "__typename")
-	for _, frag := range fragments {
-		var fieldParts []string
-		for _, field := range frag.Fields {
-			if field.Selection != nil {
-				fieldParts = append(fieldParts, field.Name+" "+buildSelectionString(field.Selection))
-			} else {
-				fieldParts = append(fieldParts, field.Name)
-			}
-		}
-		fragParts = append(fragParts, fmt.Sprintf("... on %s { %s }", frag.TypeName.Name, strings.Join(fieldParts, " ")))
+	// { __typename ... on User { name email } ... on Post { title author { name } } }
+	query, err := o.buildInlineFragmentQuery(ctx, scope, query, fragments)
+	if err != nil {
+		return nil, err
 	}
-
-	// Use SelectMultiple to inject the raw fragment selection
-	query = query.SelectMultiple(fragParts...)
 
 	// Execute the query
 	var result any
-	err := query.Client(gqlVal.Client).Bind(&result).Execute(ctx)
+	err = query.Client(gqlVal.Client).Bind(&result).Execute(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("GraphQL inline fragments: executing query: %w", err)
 	}
@@ -2960,16 +2947,6 @@ func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *intros
 			for _, field := range frag.Fields {
 				outKey := field.OutputKey()
 				if fieldValue, exists := resultMap[outKey]; exists {
-					// Handle nested selections recursively
-					if field.Selection != nil {
-						nestedVal, err := o.convertNestedSelectionResult(fieldValue, field.Selection, schema, typeName, field.Name, typeScope, client)
-						if err != nil {
-							return nil, fmt.Errorf("converting nested field %s: %w", field.Name, err)
-						}
-						resultObject.Bind(outKey, nestedVal, PublicVisibility)
-						continue
-					}
-
 					var schemaField *introspection.Field
 					if concreteSchemaType != nil {
 						for _, candidate := range concreteSchemaType.Fields {
@@ -2979,6 +2956,25 @@ func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *intros
 							}
 						}
 					}
+
+					// Nested selections convert as they do outside a
+					// fragment: lists, nulls, enums and further fragments
+					// included.
+					if field.Selection != nil {
+						var nestedVal Value
+						var err error
+						if len(field.Selection.InlineFragments) > 0 {
+							nestedVal, err = field.Selection.convertInlineFragmentResult(fieldValue, schema, typeScope, client)
+						} else {
+							nestedVal, err = field.Selection.convertGraphQLResultToModule(fieldValue, field.Selection.Fields, schema, schemaField, typeScope, client)
+						}
+						if err != nil {
+							return nil, fmt.Errorf("converting nested field %s: %w", field.Name, err)
+						}
+						resultObject.Bind(outKey, nestedVal, PublicVisibility)
+						continue
+					}
+
 					expectedType := ""
 					var typeRef *introspection.TypeRef
 					if schemaField != nil {
@@ -2998,41 +2994,6 @@ func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *intros
 	}
 
 	return nil, fmt.Errorf("no inline fragment matched __typename %q", typeName)
-}
-
-// convertNestedSelectionResult converts a nested JSON value using the
-// inferred type from a nested ObjectSelection inside an inline fragment.
-func (o *ObjectSelection) convertNestedSelectionResult(value any, sel *ObjectSelection, schema *introspection.Schema, parentTypeName string, fieldName string, typeScope TypeScope, client graphql.Client) (Value, error) {
-	if value == nil {
-		return NullValue{}, nil
-	}
-	resultMap, ok := value.(map[string]any)
-	if !ok {
-		return ToValue(value)
-	}
-	if sel.Inferred == nil {
-		return ToValue(value)
-	}
-	mod := NewObject(sel.Inferred)
-	for _, f := range sel.Fields {
-		outKey := f.OutputKey()
-		if fv, exists := resultMap[outKey]; exists {
-			if f.Selection != nil {
-				nested, err := o.convertNestedSelectionResult(fv, f.Selection, schema, "", f.Name, typeScope, client)
-				if err != nil {
-					return nil, err
-				}
-				mod.Bind(outKey, nested, PublicVisibility)
-			} else {
-				dv, err := ToValue(fv)
-				if err != nil {
-					return nil, fmt.Errorf("converting field %s: %w", f.Name, err)
-				}
-				mod.Bind(outKey, dv, PublicVisibility)
-			}
-		}
-	}
-	return mod, nil
 }
 
 func (o *ObjectSelection) evalSelectionOnValue(val Value, ctx context.Context, scope ValueScope) (Value, error) {
@@ -3276,7 +3237,7 @@ func (o *ObjectSelection) buildGraphQLQuery(ctx context.Context, scope ValueScop
 				value = querybuilder.Query().SelectFields()
 			case len(field.Selection.InlineFragments) > 0:
 				// Nested inline fragments: build __typename + ... on Type { fields }
-				value, err = field.Selection.buildInlineFragmentQuery(querybuilder.Query())
+				value, err = field.Selection.buildInlineFragmentQuery(ctx, scope, querybuilder.Query(), field.Selection.InlineFragments)
 			default:
 				value, err = field.Selection.buildGraphQLQuery(ctx, scope, querybuilder.Query(), field.Selection.Fields)
 			}
@@ -3306,58 +3267,24 @@ func (o *ObjectSelection) buildGraphQLQuery(ctx context.Context, scope ValueScop
 	return builder.SelectAliased(selections), nil
 }
 
-// graphQLFieldToken renders a field's GraphQL selection token, prefixing the
-// alias when one renames the field: "name" or "alias: name".
-func graphQLFieldToken(field *FieldSelection) string {
-	if field.Alias != "" && field.Alias != field.Name {
-		return field.Alias + ": " + field.Name
-	}
-	return field.Name
-}
-
-// buildInlineFragmentQuery builds a query with __typename and inline fragments
-// for use as a nested selection inside a parent field.
-func (o *ObjectSelection) buildInlineFragmentQuery(baseQuery *querybuilder.Selection) (*querybuilder.Selection, error) {
-	var fragParts []string
-	fragParts = append(fragParts, "__typename")
-	for _, frag := range o.InlineFragments {
-		var fieldParts []string
-		for _, field := range frag.Fields {
-			if field.Selection != nil {
-				// Nested selection: build sub-selection string
-				fieldParts = append(fieldParts, graphQLFieldToken(field)+" "+buildSelectionString(field.Selection))
-			} else {
-				fieldParts = append(fieldParts, graphQLFieldToken(field))
-			}
+// buildInlineFragmentQuery selects __typename and fragments on baseQuery:
+// `{ __typename ... on User { name } ... on Post { title } }`. Each
+// fragment's fields are built as any selection's are, with their aliases,
+// arguments, and nested selections and fragments. A fragment selecting no
+// fields (a lazy one) needs only the __typename.
+func (o *ObjectSelection) buildInlineFragmentQuery(ctx context.Context, scope ValueScope, baseQuery *querybuilder.Selection, fragments []*InlineFragment) (*querybuilder.Selection, error) {
+	entries := []querybuilder.SelectionField{{Name: "__typename"}}
+	for _, frag := range fragments {
+		if len(frag.Fields) == 0 {
+			continue
 		}
-		fragParts = append(fragParts, fmt.Sprintf("... on %s { %s }", frag.TypeName.Name, strings.Join(fieldParts, " ")))
-	}
-	return baseQuery.SelectMultiple(fragParts...), nil
-}
-
-// buildSelectionString recursively builds a GraphQL selection set string
-// like "{ name login }" from an ObjectSelection.
-func buildSelectionString(sel *ObjectSelection) string {
-	var parts []string
-	for _, field := range sel.Fields {
-		if field.Selection != nil {
-			parts = append(parts, graphQLFieldToken(field)+" "+buildSelectionString(field.Selection))
-		} else {
-			parts = append(parts, graphQLFieldToken(field))
+		sub, err := o.buildGraphQLQuery(ctx, scope, querybuilder.Query(), frag.Fields)
+		if err != nil {
+			return nil, err
 		}
+		entries = append(entries, querybuilder.SelectionField{Name: "... on " + frag.TypeName.Name, Sub: sub})
 	}
-	for _, frag := range sel.InlineFragments {
-		var fieldParts []string
-		for _, field := range frag.Fields {
-			if field.Selection != nil {
-				fieldParts = append(fieldParts, graphQLFieldToken(field)+" "+buildSelectionString(field.Selection))
-			} else {
-				fieldParts = append(fieldParts, graphQLFieldToken(field))
-			}
-		}
-		parts = append(parts, fmt.Sprintf("... on %s { %s }", frag.TypeName.Name, strings.Join(fieldParts, " ")))
-	}
-	return "{ " + strings.Join(parts, " ") + " }"
+	return baseQuery.SelectAliased(entries), nil
 }
 
 func (o *ObjectSelection) convertGraphQLResultToModule(result any, fields []*FieldSelection, schema *introspection.Schema, parentField *introspection.Field, typeScope TypeScope, client graphql.Client) (Value, error) {
