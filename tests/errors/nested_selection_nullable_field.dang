@@ -1,0 +1,7 @@
+# Error: a selection on a nullable field is null when the field is, so it is
+# nullable too: John Doe has no manager.
+
+import Test
+
+let john = user(id: "User:1").{{name, manager.{{name}}}}
+let managerName: String! = john.manager.name

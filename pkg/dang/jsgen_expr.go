@@ -646,6 +646,9 @@ func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
 	if q, f := gqlRoot(fn.mod, name); f != nil {
 		return jsRef{kind: refGQLRoot, gql: q, gqlField: f}
 	}
+	if d := g.gqlEnum(fn.mod, name); d != nil {
+		return jsRef{kind: refTop, decl: d}
+	}
 	if name == "Mutation" {
 		if q := gqlMutationRoot(fn.mod); q != nil {
 			return jsRef{kind: refGQLMutation, gql: q}
@@ -772,7 +775,7 @@ func (g *jsGen) topRef(fn *jsFn, n SourceLocatable, d *jsDecl, called bool) stri
 			return d.js + "$new()"
 		}
 		return d.js + "$new"
-	case jsDeclEnum, jsDeclNS:
+	case jsDeclEnum, jsDeclSchemaEnum, jsDeclNS:
 		return d.js
 	case jsDeclScalar:
 		// The constructor, or else the namespace of its statics.
@@ -800,7 +803,7 @@ func (g *jsGen) namespaceOf(fn *jsFn, sc *jsScope, recv Node) (*jsModule, *jsDec
 	case refNamespace:
 		return ref.ns, nil
 	case refTop:
-		if ref.decl.kind == jsDeclEnum {
+		if ref.decl.kind == jsDeclEnum || ref.decl.kind == jsDeclSchemaEnum {
 			return nil, ref.decl
 		}
 	}

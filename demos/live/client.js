@@ -26,6 +26,9 @@
     app.addEventListener(type, (ev) => {
       let el = ev.target;
       while (el && el !== app && !(el.dataset.on !== undefined && takes(el, ev))) {
+        // A click on a link follows it, and isn't also a click on what
+        // holds it: a row that toggles when clicked can hold links.
+        if (type === "click" && el.tagName === "A" && el.hasAttribute("href")) return;
         el = el.parentElement;
       }
       if (!el || el === app) return;

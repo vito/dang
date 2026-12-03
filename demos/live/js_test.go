@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,13 @@ type jsScript struct {
 	events  []jsEvent
 	// want are lines the log (see fakeHost) must have.
 	want []string
+	// clock is when the host's clock starts, in unix ms, if not at
+	// fakeClockStart.
+	clock int64
+	// github says the app queries GitHub, which a fakeGitHub answers;
+	// githubFail is a search it fails (see fakeGitHub.fail).
+	github     bool
+	githubFail string
 }
 
 var jsScripts = map[string]jsScript{
@@ -95,7 +103,9 @@ var jsScripts = map[string]jsScript{
 	},
 	// A "timer" event fires the oldest timer the app armed with Live's
 	// after, moving the host's clock on by its delay; now answers with that
-	// clock (see fakeClockStart), so both runtimes see the same times.
+	// clock (see fakeClockStart), so both runtimes see the same times. (A
+	// "clock" event moves the clock on by its value, in ms, firing nothing:
+	// time passing while timers wait.)
 	"clock": {
 		app: "clock",
 		events: []jsEvent{
@@ -169,7 +179,7 @@ type fakeHost struct {
 
 // fire fires the oldest timer, when its time comes: it moves the clock on
 // by the timer's delay and answers it.
-func (h *fakeHost) fire(t *testing.T) {
+func (h *fakeHost) fire(t testing.TB) {
 	t.Helper()
 	if len(h.timers) == 0 {
 		t.Fatal("no timer to fire")
@@ -181,7 +191,7 @@ func (h *fakeHost) fire(t *testing.T) {
 	h.render(t, view, cmds)
 }
 
-func (h *fakeHost) render(t *testing.T, view, cmds string) {
+func (h *fakeHost) render(t testing.TB, view, cmds string) {
 	t.Helper()
 	h.log = append(h.log, "view "+view)
 	var sent []wireCommand
@@ -227,18 +237,33 @@ func (h *fakeHost) render(t *testing.T, view, cmds string) {
 	}
 }
 
-func newFakeHost(storage map[string]string) *fakeHost {
-	h := &fakeHost{storage: map[string]string{}, clock: fakeClockStart}
+func newFakeHost(storage map[string]string, clock int64) *fakeHost {
+	if clock == 0 {
+		clock = fakeClockStart
+	}
+	h := &fakeHost{storage: map[string]string{}, clock: clock}
 	for k, v := range storage {
 		h.storage[k] = v
 	}
 	return h
 }
 
-// serverLog drives the server's runtime through events, performing its
-// commands, returning the host's log.
-func serverLog(t *testing.T, script jsScript) []string {
+// serverRun is an app's runtime on the server, driven as a client would,
+// with a fakeHost performing its commands.
+type serverRun struct {
+	host *fakeHost
+	ctx  context.Context
+	mod  *dang.Module
+	v    *visitor
+}
+
+// startServer loads script's app and starts a runtime, performing the
+// commands it starts with.
+func startServer(t testing.TB, script jsScript) *serverRun {
 	t.Helper()
+	if script.github {
+		useFakeGitHub(t, script.githubFail)
+	}
 	ctx := context.Background()
 	mod, err := dang.LoadDir(ctx, script.app, dang.LoadOptions{})
 	if err != nil {
@@ -261,40 +286,72 @@ func serverLog(t *testing.T, script jsScript) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := &visitor{runtime: runtime}
-	host := newFakeHost(script.storage)
-	host.answer = func(id int, result string) (string, string) {
-		view, cmds, err := v.handle(ctx, mod, answerSrc(wireAnswer{ID: id, Result: result}))
-		if err != nil {
-			t.Fatalf("answer %d: %v", id, err)
-		}
-		return view, cmds
+	r := &serverRun{host: newFakeHost(script.storage, script.clock), ctx: ctx, mod: mod, v: &visitor{runtime: runtime}}
+	r.host.answer = func(id int, result string) (string, string) {
+		return r.handle(t, answerSrc(wireAnswer{ID: id, Result: result}))
 	}
-	host.perform = func(id int) (string, string) {
-		view, cmds, err := v.handle(ctx, mod, performSrc(wirePerform{ID: id}))
-		if err != nil {
-			t.Fatalf("perform %d: %v", id, err)
-		}
-		return view, cmds
+	r.host.perform = func(id int) (string, string) {
+		return r.handle(t, performSrc(wirePerform{ID: id}))
 	}
-	host.render(t, view, cmds)
+	r.host.render(t, view, cmds)
+	return r
+}
+
+func (r *serverRun) handle(t testing.TB, src string) (string, string) {
+	t.Helper()
+	view, cmds, err := r.v.handle(r.ctx, r.mod, src)
+	if err != nil {
+		t.Fatalf("%s: %v", src, err)
+	}
+	return view, cmds
+}
+
+// event sends the runtime ev, or for a "timer" or "clock" one, does what
+// the host's clock does (see jsScripts), performing what it sends.
+func (r *serverRun) event(t testing.TB, ev jsEvent) {
+	t.Helper()
+	switch ev.Type {
+	case "timer":
+		r.host.fire(t)
+	case "clock":
+		ms, err := strconv.ParseInt(ev.Value, 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.host.clock += ms
+	default:
+		view, cmds := r.handle(t, fireSrc(ev))
+		r.host.render(t, view, cmds)
+	}
+}
+
+// view is the view the runtime rendered last.
+func (r *serverRun) view() string {
+	for i := len(r.host.log) - 1; i >= 0; i-- {
+		if view, ok := strings.CutPrefix(r.host.log[i], "view "); ok {
+			return view
+		}
+	}
+	return ""
+}
+
+// serverLog drives the server's runtime through events, performing its
+// commands, returning the host's log.
+func serverLog(t *testing.T, script jsScript) []string {
+	t.Helper()
+	r := startServer(t, script)
 	for _, ev := range script.events {
-		if ev.Type == "timer" {
-			host.fire(t)
-			continue
-		}
-		view, cmds, err := v.handle(ctx, mod, fireSrc(ev))
-		if err != nil {
-			t.Fatalf("%+v: %v", ev, err)
-		}
-		host.render(t, view, cmds)
+		r.event(t, ev)
 	}
-	return host.log
+	return r.host.log
 }
 
 // jsLog drives the app compiled to JS through events under node.
 func jsLog(t *testing.T, node string, script jsScript) []string {
 	t.Helper()
+	if script.github {
+		useFakeGitHub(t, script.githubFail)
+	}
 	js, err := dang.CompileJS(context.Background(), script.app, dang.JSOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -314,7 +371,16 @@ func jsLog(t *testing.T, node string, script jsScript) []string {
 	mux.Handle("POST /graphql/{import}", &graphqlProxy{clients: clients})
 	host := httptest.NewServer(mux)
 	t.Cleanup(host.Close)
-	input, err := json.Marshal(map[string]any{"storage": script.storage, "events": script.events, "graphql": host.URL})
+	clock := script.clock
+	if clock == 0 {
+		clock = fakeClockStart
+	}
+	input, err := json.Marshal(map[string]any{
+		"storage": script.storage,
+		"events":  script.events,
+		"graphql": host.URL,
+		"clock":   clock,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

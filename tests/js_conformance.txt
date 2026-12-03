@@ -172,6 +172,8 @@ graphql test_imported_type_shadowing_annotation.dang
 pass test_index_parsing.dang
 pass test_inequality.dang
 graphql test_inline_fragment_import_shadowing.dang
+graphql test_inline_fragment_lazy_beside_fields.dang
+graphql test_inline_fragment_nested_selection.dang
 graphql test_input_object.dang
 pass test_int_range.dang
 graphql test_interface.dang
