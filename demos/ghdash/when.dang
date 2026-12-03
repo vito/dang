@@ -65,7 +65,9 @@ let activity(iso: String!): String! {
 let stamp(iso: String!): String! {
   let t = epoch(iso)
   let d = calendarDay(t / 86400)
-  "${d.label}, ${d.year}, ${pad2(t % 86400 / 3600)}:${pad2(t % 3600 / 60)} UTC"
+  let hh = toString(t % 86400 / 3600).padLeft(2, "0")
+  let mm = toString(t % 3600 / 60).padLeft(2, "0")
+  "${d.label}, ${d.year}, ${hh}:${mm} UTC"
 }
 
 # The day a timestamp falls on, as a CalendarDay's key.
@@ -79,27 +81,16 @@ type CalendarDay {
   month: Int!
   day: Int!
 
-  key: String! { "${year}-${pad2(month)}-${pad2(day)}" }
+  key: String! { "${year}-${toString(month).padLeft(2, "0")}-${toString(day).padLeft(2, "0")}" }
 
-  label: String! { "${monthName(month)} ${day}" }
+  label: String! { "${monthNames[month - 1]!} ${day}" }
 }
 
 # The n days up to and including today, oldest first.
 let lastDays(n: Int!): [CalendarDay!]! {
   let today = now / 86400
-  let days: [CalendarDay!]! = []
-  let i = n - 1
-  loop {
-    if (i < 0) { break }
-    days += [calendarDay(today - i)]
-    i = i - 1
-  }
-  days
+  Int.range(today - n + 1, today + 1).map { day => calendarDay(day) }
 }
-
-# (A function, as a type's methods don't see an untyped top-level let of a
-# list.)
-let monthName(month: Int!): String! { monthNames[month - 1]! }
 
 let monthNames = [
   "Jan",
@@ -115,8 +106,6 @@ let monthNames = [
   "Nov",
   "Dec",
 ]
-
-let pad2(n: Int!): String! { if (n < 10) { "0${n}" } else { toString(n) } }
 
 # Days since the epoch of a date, and back: Howard Hinnant's algorithms, for
 # dates after 1970.

@@ -16,7 +16,7 @@ type Unit {
   When its newest PR was opened (seconds since the epoch): units list newest
   first.
   """
-  opened: Int! { members.map { m => epoch(m.pr.created) }.sort.reverse[0] ?? 0 }
+  opened: Int! { members.map { m => epoch(m.pr.created) }.max ?? 0 }
 }
 
 """
