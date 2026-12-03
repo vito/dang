@@ -686,6 +686,9 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 			}
 			return ref.v.js + "()"
 		}
+		if ref.v.async {
+			return g.asyncRef(s, s.Name, ref.v.js)
+		}
 		return ref.v.js
 	case refMember:
 		return g.member(fn, s, ref.self, ref.class, ref.member, called)
@@ -732,6 +735,9 @@ func (g *jsGen) member(fn *jsFn, n SourceLocatable, recv string, c *jsClass, nam
 		}
 		return recv + jsMember(name) + "()"
 	}
+	if c.asyncs[name] {
+		return g.asyncRef(n, name, "$bind("+recv+", "+jsQuote(name)+")")
+	}
 	if recv == "self" {
 		// A method referenced through self runs against self as it is
 		// when called.
@@ -749,6 +755,9 @@ func (g *jsGen) topRef(fn *jsFn, n SourceLocatable, d *jsDecl, called bool) stri
 				return g.awaitCall(fn, n, d.name, d.js+"()")
 			}
 			return d.js + "()"
+		}
+		if topAsync(d) {
+			return g.asyncRef(n, d.name, d.js)
 		}
 		return d.js
 	case jsDeclConst:
@@ -1400,11 +1409,18 @@ func (g *jsGen) localDecl(fn *jsFn, sc *jsScope, f *FieldDecl) string {
 		return js
 	}
 	val := "null"
+	async := false
 	if f.Value != nil {
-		val = g.expr(fn, sc, f.Value)
+		if g.isAsyncRef(fn, sc, f.Value) {
+			// `let g = &slow`: g is @async too.
+			async = true
+			val = g.storeAsync(fn, sc, f.Value)
+		} else {
+			val = g.expr(fn, sc, f.Value)
+		}
 	}
 	js := fn.local(f.Name.Name)
-	sc.bind(f.Name.Name, js)
+	sc.bind(f.Name.Name, js).async = async
 	fn.emit("let " + js + " = " + val + ";")
 	return js
 }
@@ -2054,7 +2070,12 @@ func (g *jsGen) compare(fn *jsFn, sc *jsScope, b *BinaryOperator, op string) str
 // --- assignment ---
 
 func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
-	val := g.expr(fn, sc, r.Value)
+	var val string
+	if g.assignsAsyncMember(fn, sc, r.Target) {
+		val = g.storeAsync(fn, sc, r.Value)
+	} else {
+		val = g.expr(fn, sc, r.Value)
+	}
 	if !pure(val) {
 		t := fn.temp()
 		fn.emit(t + " = " + val + ";")
