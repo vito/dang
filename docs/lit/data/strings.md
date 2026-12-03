@@ -111,6 +111,22 @@ characters like `.length`. `center` puts an odd extra space on the right:
 ["7".padLeft(3), "7".padRight(3) + "|", "hi".center(5) + "|"]
 ```
 
+A second argument pads with another character instead, which zero-pads a
+number (a fill of more or less than one character raises):
+
+```dang
+[toString(7).padLeft(2, "0"), toString(12).padLeft(2, "0"), "hi".center(6, "*")]
+```
+
+`slice` takes the characters from a start index up to, not including, an end
+index (the end of the string by default). Indexes count characters like
+`.length`, a negative one counts back from the end, and one outside the string
+is clamped to it, so a slice never fails:
+
+```dang
+["hello".slice(1, 3), "hello".slice(-3), "héllo".slice(1, 2), "hi".slice(5)]
+```
+
 ## Split / replace
 
 `split` cuts at each separator. `limit` caps the number of parts, with the

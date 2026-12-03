@@ -4508,7 +4508,12 @@ func substituteTypeVar(t hm.Type, tv hm.TypeVariable, replacement hm.Type) hm.Ty
 		}
 		return typ
 	case hm.NonNullType:
-		return hm.NonNullType{Type: substituteTypeVar(typ.Type, tv, replacement)}
+		// `a!` with a non-null a is a (compact's `[a!]!` of [Int!]!).
+		inner := substituteTypeVar(typ.Type, tv, replacement)
+		if nn, ok := inner.(hm.NonNullType); ok {
+			return nn
+		}
+		return hm.NonNullType{Type: inner}
 	case ListType:
 		return ListType{Type: substituteTypeVar(typ.Type, tv, replacement)}
 	case MapType:

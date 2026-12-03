@@ -28,6 +28,8 @@ var builtinsCallingFunctions = []string{
 	"List.flatMap",
 	"List.groupBy",
 	"List.map",
+	"List.maxBy",
+	"List.minBy",
 	"List.reduce",
 	"List.reject",
 	"List.sortBy",
