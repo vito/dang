@@ -8,11 +8,13 @@ import (
 	"maps"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/BurntSushi/toml"
+	"github.com/Khan/genqlient/graphql"
 	"github.com/vito/dang/v2/pkg/hm"
 )
 
@@ -190,6 +192,31 @@ func LoadDir(ctx context.Context, dir string, opts LoadOptions) (*Module, error)
 	}
 	loaded = true
 	return m, nil
+}
+
+// GraphQLClients returns the clients of the GraphQL imports dir's dang.toml
+// configures, by import name: endpoint, credentials and service. A host
+// sends queries on with them for code compiled to JS, which can't hold the
+// credentials (see Live's query in demos/live). Nothing is type-checked or
+// run; services start when first queried, and stop calls them off.
+func GraphQLClients(ctx context.Context, dir string) (map[string]graphql.Client, func(), error) {
+	services := &ServiceRegistry{}
+	ctx = ContextWithServices(ctx, services)
+	clients := map[string]graphql.Client{}
+	path, config, err := FindProjectConfig(dir)
+	if err != nil || config == nil {
+		return clients, services.StopAll, err
+	}
+	configs, err := ResolveImportConfigs(ctx, config, filepath.Dir(path))
+	if err != nil {
+		return nil, services.StopAll, err
+	}
+	for _, c := range configs {
+		if c.DangModuleDir == "" && c.Client != nil {
+			clients[c.Name] = c.Client
+		}
+	}
+	return clients, services.StopAll, nil
 }
 
 // Close stops the import services the module started, if LoadDir created

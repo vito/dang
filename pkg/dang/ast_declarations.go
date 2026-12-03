@@ -221,6 +221,12 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 			return nil, fmt.Errorf("%s.Declare: block parameter must be a function type, got %T", contextName, blockParamType)
 		}
 		blockType = bt
+		// Validated like an argument's (and @async resolved, for jsgen).
+		for _, d := range f.BlockParam.Directives {
+			if _, err := d.Infer(signatureCtx, env, fresh); err != nil {
+				return nil, WrapInferError(fmt.Errorf("%s.Declare block parameter: directive validation: %w", contextName, err), d)
+			}
+		}
 	}
 
 	var retType hm.Type

@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vito/dang/v2/pkg/hm"
+	"github.com/vito/dang/v2/pkg/introspection"
 )
 
 // jsQuote writes s as a JS string literal. A byte of invalid UTF-8 becomes
@@ -291,10 +292,13 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *DirectiveDecl:
 		return "null"
 	case *FunDecl:
-		return g.closure(fn, sc, &n.FunctionBase, "")
+		return g.closure(fn, sc, &n.FunctionBase, "", hasAsync(n.Directives))
 	case *ObjectDecl:
 		return g.localClass(fn, sc, n, "")
 	case *ObjectSelection:
+		if js, ok := g.gqlSelection(fn, sc, n); ok {
+			return js
+		}
 		recv := g.expr(fn, sc, n.Receiver)
 		if len(n.InlineFragments) > 0 {
 			return g.fragments(fn, sc, n, recv)
@@ -585,17 +589,24 @@ const (
 	refTop
 	refNamespace
 	refBuiltin
+	// A GraphQL import's namespace, a root Query field of one (gqlField),
+	// and an unqualified Mutation (see jsgen_graphql.go).
+	refGQLNamespace
+	refGQLRoot
+	refGQLMutation
 )
 
 type jsRef struct {
-	kind   jsRefKind
-	v      *jsVar
-	class  *jsClass
-	member string
-	decl   *jsDecl
-	ns     *jsModule
-	def    *BuiltinDef
-	self   string
+	kind     jsRefKind
+	v        *jsVar
+	class    *jsClass
+	member   string
+	decl     *jsDecl
+	ns       *jsModule
+	def      *BuiltinDef
+	self     string
+	gql      *jsGQL
+	gqlField *introspection.Field
 }
 
 func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
@@ -617,7 +628,12 @@ func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
 			}
 		}
 	}
-	if d, ns, ok := g.lookupTop(fn.mod, name); ok {
+	if _, ok := fn.mod.decls[name]; !ok {
+		if q := fn.mod.gql[name]; q != nil {
+			return jsRef{kind: refGQLNamespace, gql: q}
+		}
+	}
+	if d, ns, ok := g.lookupTop(fn.mod, name); ok && (d != nil || ns != nil) {
 		if ns != nil {
 			return jsRef{kind: refNamespace, ns: ns}
 		}
@@ -625,6 +641,15 @@ func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
 	}
 	if def, ok := lookupBuiltinFunc(name); ok {
 		return jsRef{kind: refBuiltin, def: &def}
+	}
+	// Unqualified imports never shadow builtins.
+	if q, f := gqlRoot(fn.mod, name); f != nil {
+		return jsRef{kind: refGQLRoot, gql: q, gqlField: f}
+	}
+	if name == "Mutation" {
+		if q := gqlMutationRoot(fn.mod); q != nil {
+			return jsRef{kind: refGQLMutation, gql: q}
+		}
 	}
 	return jsRef{kind: refNone}
 }
@@ -651,6 +676,9 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 	switch ref.kind {
 	case refLocal:
 		if called {
+			if ref.v.async {
+				return g.awaitCall(fn, s, s.Name, ref.v.js+"()")
+			}
 			if !isNonNull(s.GetInferredType()) {
 				// A possibly-null function reads as its possibly-null
 				// result.
@@ -658,9 +686,12 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 			}
 			return ref.v.js + "()"
 		}
+		if ref.v.async {
+			return g.asyncRef(s, s.Name, ref.v.js)
+		}
 		return ref.v.js
 	case refMember:
-		return g.member(fn, ref.self, ref.class, ref.member, called)
+		return g.member(fn, s, ref.self, ref.class, ref.member, called)
 	case refTop:
 		return g.topRef(fn, s, ref.decl, called)
 	case refBuiltin:
@@ -668,8 +699,12 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 			return g.builtinCall(fn, sc, ref.def, "$fn."+ref.def.Name, "", nil, nil)
 		}
 		return "$fn." + ref.def.Name
-	case refNamespace:
+	case refNamespace, refGQLNamespace:
 		return g.failAt(s, "module %s used as a value", s.Name)
+	case refGQLRoot:
+		return g.gqlField(fn, sc, s, "$gq.root("+jsQuote(ref.gql.name)+", \"query\")", ref.gql.schema, ref.gql.schema.QueryType.Name, s.Name, nil)
+	case refGQLMutation:
+		return g.failAt(s, "Mutation used as a value: call one of its fields")
 	}
 	if mod, ok := builtinImport(s.Name); ok {
 		if msg := jsUnsupportedStatic(mod); msg != "" {
@@ -681,22 +716,27 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 }
 
 // member reads a member of an object of a known class.
-func (g *jsGen) member(fn *jsFn, recv string, c *jsClass, name string, called bool) string {
+func (g *jsGen) member(fn *jsFn, n SourceLocatable, recv string, c *jsClass, name string, called bool) string {
 	if c.scalar {
 		return g.scalarMember(c.methodDecls[name], recv, called)
 	}
 	if c.isStored(name) {
 		return recv + jsMember(name)
 	}
-	m := c.methods[name]
-	if isGetterFn(m) {
+	if c.getter(name) {
 		if called {
 			return recv + jsMember(name)
 		}
 		return "(() => " + recv + jsMember(name) + ")"
 	}
 	if called {
+		if c.asyncs[name] {
+			return g.awaitCall(fn, n, name, recv+jsMember(name)+"()")
+		}
 		return recv + jsMember(name) + "()"
+	}
+	if c.asyncs[name] {
+		return g.asyncRef(n, name, "$bind("+recv+", "+jsQuote(name)+")")
 	}
 	if recv == "self" {
 		// A method referenced through self runs against self as it is
@@ -711,7 +751,13 @@ func (g *jsGen) topRef(fn *jsFn, n SourceLocatable, d *jsDecl, called bool) stri
 	switch d.kind {
 	case jsDeclFunc:
 		if called {
+			if topAsync(d) {
+				return g.awaitCall(fn, n, d.name, d.js+"()")
+			}
 			return d.js + "()"
+		}
+		if topAsync(d) {
+			return g.asyncRef(n, d.name, d.js)
 		}
 		return d.js
 	case jsDeclConst:
@@ -765,7 +811,7 @@ func (g *jsGen) selectExpr(fn *jsFn, sc *jsScope, s *Select, auto bool) string {
 	called := auto && s.AutoCall && !s.keepCallable
 	if s.staticOwner != nil {
 		if st := g.staticsOf(s.staticOwner); st != nil {
-			return g.member(fn, st.js+"()", st.class, s.Field.Name, called)
+			return g.member(fn, s, st.js+"()", st.class, s.Field.Name, called)
 		}
 		if called {
 			return g.staticCall(fn, sc, s, nil)
@@ -776,6 +822,9 @@ func (g *jsGen) selectExpr(fn *jsFn, sc *jsScope, s *Select, auto bool) string {
 		return g.failAt(s, "static member %s.%s as a value", s.staticOwner.Named, s.Field.Name)
 	}
 	if js, ok := g.builtinStatic(fn, sc, s, nil, called); ok {
+		return js
+	}
+	if js, ok := g.gqlSelectField(fn, sc, s, nil); ok {
 		return js
 	}
 	if ns, enum := g.namespaceOf(fn, sc, s.Receiver); ns != nil || enum != nil {
@@ -834,7 +883,7 @@ func (g *jsGen) objectMember(fn *jsFn, n SourceLocatable, recv string, recvType 
 			if c.isNested(name) {
 				return g.failAt(n, "type %s declared in %s's body, through a value: not supported by the JS backend", name, tt.Named)
 			}
-			return g.member(fn, recv, c, name, called)
+			return g.member(fn, n, recv, c, name, called)
 		}
 	}
 	// An interface, a record, or a type we don't know: decide by the
@@ -955,27 +1004,48 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 				args := g.callArgs(fn, sc, c, paramNames(ft))
 				return g.wrapBreak(fn, md.js+"("+joinArgs(ref.self, args)+")")
 			}
-			m := ref.class.methods[ref.member]
-			if isGetterFn(m) {
+			if ref.class.getter(ref.member) {
 				return ref.self + jsMember(ref.member)
 			}
 			args := g.callArgs(fn, sc, c, paramNames(ft))
-			return g.wrapBreak(fn, ref.self+jsMember(ref.member)+"("+args+")")
+			call := g.wrapBreak(fn, ref.self+jsMember(ref.member)+"("+args+")")
+			if ref.class.asyncs[ref.member] {
+				return g.awaitCall(fn, f, f.Name, call)
+			}
+			return call
 		case refTop:
 			d := ref.decl
 			g.use(d)
 			switch d.kind {
 			case jsDeclFunc:
-				return g.wrapBreak(fn, d.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+				call := g.wrapBreak(fn, d.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+				if topAsync(d) {
+					return g.awaitCall(fn, f, f.Name, call)
+				}
+				return call
 			case jsDeclClass:
 				return g.wrapBreak(fn, d.js+"$new("+g.callArgs(fn, sc, c, paramNames(ft))+")")
 			}
 		case refLocal:
-			return g.wrapBreak(fn, ref.v.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+			call := g.wrapBreak(fn, ref.v.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+			if ref.v.async {
+				return g.awaitCall(fn, f, f.Name, call)
+			}
+			return call
+		case refGQLRoot:
+			if c.BlockArg != nil {
+				return g.failAt(c, "a GraphQL field takes no block")
+			}
+			return g.gqlField(fn, sc, c, "$gq.root("+jsQuote(ref.gql.name)+", \"query\")", ref.gql.schema, ref.gql.schema.QueryType.Name, f.Name, c.Args)
 		}
 	case *Select:
 		if f.staticOwner != nil {
 			return g.staticCall(fn, sc, f, c)
+		}
+		if c.BlockArg == nil {
+			if js, ok := g.gqlSelectField(fn, sc, f, c.Args); ok {
+				return js
+			}
 		}
 		if js, ok := g.builtinStatic(fn, sc, f, c, true); ok {
 			return js
@@ -988,7 +1058,11 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			g.use(d)
 			switch d.kind {
 			case jsDeclFunc:
-				return g.wrapBreak(fn, d.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+				call := g.wrapBreak(fn, d.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+				if topAsync(d) {
+					return g.awaitCall(fn, f, ns.name+"."+f.Field.Name, call)
+				}
+				return call
 			case jsDeclClass:
 				return g.wrapBreak(fn, d.js+"$new("+g.callArgs(fn, sc, c, paramNames(ft))+")")
 			}
@@ -1024,8 +1098,11 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 		out = g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
 			if tt := namedType(recvType); tt != nil {
 				if cls := g.classOfType(tt); cls != nil {
-					if m, ok := cls.methods[f.Field.Name]; ok && isGetterFn(m) {
+					if cls.getter(f.Field.Name) {
 						return r + jsMember(f.Field.Name)
+					}
+					if cls.asyncs[f.Field.Name] {
+						return g.awaitCall(fn, f, f.Field.Name, r+jsMember(f.Field.Name)+"("+args+")")
 					}
 				}
 			}
@@ -1140,7 +1217,12 @@ func (g *jsGen) callArgs(fn *jsFn, sc *jsScope, c *FunCall, params []string) str
 		args[idx] = vals[i]
 	}
 	if c.BlockArg != nil {
-		blk := g.blockArg(fn, sc, c.BlockArg)
+		var blk string
+		if g.asyncBlock(fn, sc, c) {
+			blk = g.asyncBlockArg(fn, sc, c.BlockArg)
+		} else {
+			blk = g.blockArg(fn, sc, c.BlockArg)
+		}
 		args = append(args, blk)
 	}
 	// Trim trailing missing arguments; fill gaps.
@@ -1179,7 +1261,7 @@ func (g *jsGen) builtinCall(fn *jsFn, sc *jsScope, def *BuiltinDef, helper, recv
 func (g *jsGen) staticCall(fn *jsFn, sc *jsScope, s *Select, c *FunCall) string {
 	if st := g.staticsOf(s.staticOwner); st != nil && c != nil {
 		recv := st.js + "()"
-		if m := st.class.methods[s.Field.Name]; isGetterFn(m) {
+		if st.class.getter(s.Field.Name) {
 			return recv + jsMember(s.Field.Name)
 		}
 		args := g.callArgs(fn, sc, c, paramNames(jsFnType(s.GetInferredType())))
@@ -1235,7 +1317,24 @@ func (g *jsGen) assertCall(fn *jsFn, sc *jsScope, c *FunCall) string {
 // --- blocks and closures ---
 
 func (g *jsGen) blockArg(fn *jsFn, sc *jsScope, b *BlockArg) string {
+	return g.blockArgFn(fn, sc, b, false)
+}
+
+// asyncBlockArg compiles a block passed for an @async block parameter: it
+// is @async code, and the GraphQL in it runs.
+func (g *jsGen) asyncBlockArg(fn *jsFn, sc *jsScope, b *BlockArg) string {
+	if b.BodyNode != nil {
+		if tt := gqlChainType(b.BodyNode.GetInferredType()); tt != nil {
+			// The interpreter would query it later, wherever it's read.
+			return g.failAt(b, "this block's result is a GraphQL %s, which under the JS backend can't leave the block: select its fields with .{{ }}", tt.Named)
+		}
+	}
+	return g.blockArgFn(fn, sc, b, true)
+}
+
+func (g *jsGen) blockArgFn(fn *jsFn, sc *jsScope, b *BlockArg, async bool) string {
 	bfn := g.newFn(fn, fn.mod, true)
+	bfn.async = async
 	g.fnID++
 	bfn.breakID = g.fnID
 	bsc := newJSScope(sc)
@@ -1267,9 +1366,9 @@ func arrow(params []string, fn *jsFn) string {
 		if strings.HasPrefix(v, "{") {
 			v = "(" + v + ")"
 		}
-		return "(" + strings.Join(params, ", ") + ") => " + v
+		return asyncFn(fn) + "(" + strings.Join(params, ", ") + ") => " + v
 	}
-	return "(" + strings.Join(params, ", ") + ") => {\n" + indent(fn.body(1), 0) + "}"
+	return asyncFn(fn) + "(" + strings.Join(params, ", ") + ") => {\n" + indent(fn.body(1), 0) + "}"
 }
 
 func indent(s string, n int) string {
@@ -1284,13 +1383,15 @@ func indent(s string, n int) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// closure compiles a nested function declaration to an arrow function.
-func (g *jsGen) closure(fn *jsFn, sc *jsScope, fb *FunctionBase, name string) string {
+// closure compiles a nested function declaration to an arrow function, an
+// async one for @async code.
+func (g *jsGen) closure(fn *jsFn, sc *jsScope, fb *FunctionBase, name string, async bool) string {
 	cfn := g.newFn(fn, fn.mod, false)
+	cfn.async = async
 	csc := newJSScope(sc)
 	params := g.params(cfn, csc, fb)
 	g.functionBody(cfn, csc, fb.Body)
-	return "(" + params + ") => {\n" + cfn.body(1) + "}"
+	return asyncFn(cfn) + "(" + params + ") => {\n" + cfn.body(1) + "}"
 }
 
 func (g *jsGen) localDecl(fn *jsFn, sc *jsScope, f *FieldDecl) string {
@@ -1298,20 +1399,28 @@ func (g *jsGen) localDecl(fn *jsFn, sc *jsScope, f *FieldDecl) string {
 		js := fn.local(f.Name.Name)
 		v := sc.bind(f.Name.Name, js)
 		v.fn = &fd.FunctionBase
+		v.async = hasAsync(fd.Directives) || hasAsync(f.Directives)
 		decl := "const"
 		if g.isAssigned(fn.mod, f.Name.Name) {
 			// A function-valued binding a statement may replace.
 			decl = "let"
 		}
-		fn.emit(decl + " " + js + " = " + g.closure(fn, sc, &fd.FunctionBase, f.Name.Name) + ";")
+		fn.emit(decl + " " + js + " = " + g.closure(fn, sc, &fd.FunctionBase, f.Name.Name, v.async) + ";")
 		return js
 	}
 	val := "null"
+	async := false
 	if f.Value != nil {
-		val = g.expr(fn, sc, f.Value)
+		if g.isAsyncRef(fn, sc, f.Value) {
+			// `let g = &slow`: g is @async too.
+			async = true
+			val = g.storeAsync(fn, sc, f.Value)
+		} else {
+			val = g.expr(fn, sc, f.Value)
+		}
 	}
 	js := fn.local(f.Name.Name)
-	sc.bind(f.Name.Name, js)
+	sc.bind(f.Name.Name, js).async = async
 	fn.emit("let " + js + " = " + val + ";")
 	return js
 }
@@ -1488,6 +1597,11 @@ func (g *jsGen) namedTypeTest(n SourceLocatable, subject string, tt *Type) strin
 		return "$isError(" + subject + ")"
 	case BasicErrorType, RuntimeErrorType, AssertionErrorType, GraphQLErrorType:
 		return "(" + subject + " instanceof $" + tt.Named + ")"
+	}
+	if tt.SourceSchema != nil {
+		if test, ok := g.schemaTypeTest(subject, tt); ok {
+			return test
+		}
 	}
 	switch tt.Kind {
 	case ObjectKind:
@@ -1818,12 +1932,15 @@ func (g *jsGen) record(fn *jsFn, sc *jsScope, o *ObjectLiteral) string {
 	if err != nil {
 		return g.failAt(o, "%v", err)
 	}
+	if js, ok := g.parallelRecord(fn, sc, o); ok {
+		return js
+	}
 	rsc := newJSScope(sc)
 	values := make([]string, len(o.Fields))
 	for _, idx := range order {
 		f := o.Fields[idx]
 		if f.funDecl() != nil {
-			values[idx] = g.closure(fn, rsc, &f.funDecl().FunctionBase, f.Name.Name)
+			values[idx] = g.closure(fn, rsc, &f.funDecl().FunctionBase, f.Name.Name, false)
 		} else if f.Value != nil {
 			// A field's own name refers outward.
 			fsc := newJSScope(rsc)
@@ -1868,6 +1985,13 @@ func isNullLiteral(n Node) bool {
 }
 
 func (g *jsGen) equality(fn *jsFn, sc *jsScope, left, right Node, negate bool) string {
+	for _, side := range []Node{left, right} {
+		if tt := gqlChainType(side.GetInferredType()); tt != nil {
+			// A chain is never null, nor equal to another: the interpreter
+			// would check it against the server.
+			return g.failAt(side, "a GraphQL %s can't be compared under the JS backend: select a field of it with .{{ }} and compare that", tt.Named)
+		}
+	}
 	vals := g.exprs(fn, sc, []Node{left, right})
 	eq := g.eqJS(vals[0], vals[1], left.GetInferredType(), right.GetInferredType(), right)
 	if isNullLiteral(left) {
@@ -1946,7 +2070,12 @@ func (g *jsGen) compare(fn *jsFn, sc *jsScope, b *BinaryOperator, op string) str
 // --- assignment ---
 
 func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
-	val := g.expr(fn, sc, r.Value)
+	var val string
+	if g.assignsAsyncMember(fn, sc, r.Target) {
+		val = g.storeAsync(fn, sc, r.Value)
+	} else {
+		val = g.expr(fn, sc, r.Value)
+	}
 	if !pure(val) {
 		t := fn.temp()
 		fn.emit(t + " = " + val + ";")

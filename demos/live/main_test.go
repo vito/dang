@@ -368,6 +368,21 @@ func TestClock(t *testing.T) {
 	)
 }
 
+// The server runs a query command (Live's query) where the runtime is,
+// when the client posts its id to /perform, and dispatches the message it
+// makes: a GraphQL error comes back as one too.
+func TestQuery(t *testing.T) {
+	log := strings.Join(serverLog(t, searchScript), "\n")
+	contains(t, log,
+		`<h1>John Doe on 1.0.0</h1>`,
+		`<p>7 found</p>`,
+		`<li>user: John Doe (active)</li>`,
+		`<li>post: Second Post by Jane Smith</li>`,
+		`<p class="error">Failed: this field always fails</p>`,
+		`<ul class="posts"><li>First Post</li><li>Third Post</li></ul>`,
+	)
+}
+
 func TestVisitorsAreIndependent(t *testing.T) {
 	srv := load(t, "counters")
 	_, first := visit(t, srv)

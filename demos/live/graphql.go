@@ -1,0 +1,181 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Khan/genqlient/graphql"
+	"github.com/vektah/gqlparser/v2/gqlerror"
+)
+
+// graphqlProxy serves an app compiled to JS its GraphQL: a query (Live's
+// query) posts to /graphql/{import}, and the proxy sends it on to the app's
+// import of that name, with the endpoint and credentials the app's
+// dang.toml configures (dang.GraphQLClients), which the browser never sees.
+// It reaches the app's own GraphQL imports and nothing else.
+//
+// It answers pages of the server's own origin, as browsers tell: JSON only
+// (a cross-site form can't send it without asking first), an Origin or
+// Sec-Fetch-Site naming another site refused, and with hosts set, a Host
+// header naming another (a DNS-rebinding page) too. Like any server holding
+// credentials, it answers whatever else can reach its port: it relays any
+// query of the app's imports, mutations included.
+//
+// With a ttl, a query's response is kept that long, keyed by its import
+// and request (query and variables), and served to every page asking the
+// same: tabs polling one dashboard share their queries. Mutations, and
+// responses with errors, are never kept.
+type graphqlProxy struct {
+	clients map[string]graphql.Client
+	// hosts are the Host headers the server answers to, if limited.
+	hosts []string
+	ttl   time.Duration
+
+	mu    sync.Mutex
+	cache map[string]cachedResponse
+}
+
+type cachedResponse struct {
+	body    []byte
+	expires time.Time
+}
+
+// graphqlRequest is what a page posts: a GraphQL request.
+type graphqlRequest struct {
+	Query         string         `json:"query"`
+	Variables     map[string]any `json:"variables,omitempty"`
+	OperationName string         `json:"operationName,omitempty"`
+}
+
+// graphqlResponse is the import's response, its data passed on as the
+// server wrote it, so that no number loses precision on the way.
+type graphqlResponse struct {
+	Data   json.RawMessage `json:"data"`
+	Errors gqlerror.List   `json:"errors,omitempty"`
+}
+
+func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	imp := r.PathValue("import")
+	client, ok := p.clients[imp]
+	if !ok {
+		http.Error(w, "the app has no GraphQL import "+imp, http.StatusNotFound)
+		return
+	}
+	if len(p.hosts) > 0 && !slices.Contains(p.hosts, r.Host) {
+		http.Error(w, "unknown host "+r.Host, http.StatusForbidden)
+		return
+	}
+	if !sameOrigin(r) {
+		http.Error(w, "cross-origin GraphQL requests are refused", http.StatusForbidden)
+		return
+	}
+	// JSON only: a cross-site form can't send it without asking first.
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		http.Error(w, "send the query as application/json", http.StatusUnsupportedMediaType)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	var req graphqlRequest
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	if err := dec.Decode(&req); err != nil || req.Query == "" {
+		http.Error(w, "expected a GraphQL request: {query, variables}", http.StatusBadRequest)
+		return
+	}
+
+	key := imp + "\x00" + string(body)
+	cacheable := p.ttl > 0 && !strings.HasPrefix(strings.TrimSpace(req.Query), "mutation")
+	if cacheable {
+		if res, ok := p.cached(key); ok {
+			writeJSON(w, res)
+			return
+		}
+	}
+
+	var res graphqlResponse
+	gres := &graphql.Response{Data: &res.Data}
+	err = client.MakeRequest(r.Context(), &graphql.Request{
+		Query:     req.Query,
+		Variables: req.Variables,
+		OpName:    req.OperationName,
+	}, gres)
+	// Errors the server answered with go to the page, which raises them;
+	// failing to reach it is the proxy's.
+	res.Errors = gres.Errors
+	if err != nil && len(res.Errors) == 0 && !errors.As(err, &res.Errors) {
+		log.Printf("graphql %s: %v", imp, err)
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	if len(res.Data) == 0 {
+		res.Data = json.RawMessage("null")
+	}
+	out, err := json.Marshal(res)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if cacheable && len(res.Errors) == 0 {
+		p.mu.Lock()
+		if p.cache == nil {
+			p.cache = map[string]cachedResponse{}
+		}
+		now := time.Now()
+		// Drop what expired, so the cache holds only live responses.
+		for k, c := range p.cache {
+			if now.After(c.expires) {
+				delete(p.cache, k)
+			}
+		}
+		p.cache[key] = cachedResponse{body: out, expires: now.Add(p.ttl)}
+		p.mu.Unlock()
+	}
+	writeJSON(w, out)
+}
+
+func (p *graphqlProxy) cached(key string) ([]byte, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	c, ok := p.cache[key]
+	if !ok {
+		return nil, false
+	}
+	if time.Now().After(c.expires) {
+		delete(p.cache, key)
+		return nil, false
+	}
+	return c.body, true
+}
+
+// sameOrigin reports whether a request comes from a page of the server's
+// own origin, as far as the browser says.
+func sameOrigin(r *http.Request) bool {
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+		return false
+	}
+	if origin := r.Header.Get("Origin"); origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil || u.Host != r.Host {
+			return false
+		}
+	}
+	return true
+}
+
+func writeJSON(w http.ResponseWriter, body []byte) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(body)
+}

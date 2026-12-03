@@ -3,6 +3,8 @@
 //
 //   node e2e.js http://localhost:8080 todo
 //
+// (todo, counters, or search, which queries tests/gqlserver.)
+//
 // Prints JSON: startup timings and per-update latencies (event dispatched to
 // DOM updated). Needs playwright (npm i playwright@1.49.0).
 const { chromium } = require("playwright");
@@ -58,6 +60,10 @@ const summarize = (xs) => {
   for (let i = 0; i < 6; i++) {
     await page.goto(base, { waitUntil: "load" });
     await page.waitForSelector("#app section");
+    if (app === "search") {
+      // Its first queries answered, so that leaving cancels none.
+      await page.waitForSelector(".posts li");
+    }
     loads.push(
       await page.evaluate(() => {
         const nav = performance.getEntriesByType("navigation")[0];
@@ -127,6 +133,19 @@ const summarize = (xs) => {
     result.type100 = summarize(
       await measure(page, 200, `const el = document.querySelector(".new-todo"); el.value = "draft " + i; el.dispatchEvent(new Event("input", { bubbles: true }));`),
     );
+  } else if (app === "search") {
+    // Queries: on the server, or posted to the host's proxy from the page.
+    await page.waitForSelector("h1:text-is('John Doe on 1.0.0')");
+    await page.waitForSelector(".posts li:text-is('First Post')");
+    await page.fill("form input", "o");
+    await page.press("form input", "Enter");
+    await page.waitForSelector("p:text-is('7 found')");
+    assert((await page.textContent(".hits li:nth-child(3)")) === "post: Second Post by Jane Smith", "a post found");
+    await page.click("button:text-is('Break')");
+    await page.waitForSelector("p.error:text-is('Failed: this field always fails')");
+    await page.click("button:text-is('More')");
+    await page.waitForFunction(() => document.querySelectorAll(".posts li").length === 2);
+    result.flow = "ok";
   } else {
     await page.click("li:nth-child(1) button:text-is('+')");
     await page.waitForSelector("span:text-is('apples: 1')");
@@ -143,6 +162,7 @@ const summarize = (xs) => {
   result.inPage = await page.evaluate(() => {
     if (!window.dangStats) return null;
     const u = window.dangStats.updates;
+    if (u.length === 0) return { updates: 0 };
     const med = (k) => {
       const s = u.map((x) => x[k]).sort((a, b) => a - b);
       return +s[Math.floor(s.length / 2)].toFixed(3);

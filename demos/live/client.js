@@ -49,11 +49,15 @@
 
   // The commands the app emitted (Live's Cmd), [{id, module, name, args}],
   // performed once the view they came with is rendered. A command that
-  // answers calls answer(id, result), result JSON text.
-  const perform = (cmds, answer) => {
+  // answers calls answer(id, result), result JSON text. A query (Live's
+  // query) runs where the runtime is: query(id) runs it.
+  const perform = (cmds, answer, query) => {
     for (const cmd of cmds) {
       const args = JSON.parse(cmd.args);
       switch (cmd.module + "." + cmd.name) {
+        case "graphql.query":
+          query(cmd.id);
+          break;
         case "storage.load":
           answer(cmd.id, JSON.stringify(localStorage.getItem(args.key)));
           break;
@@ -91,12 +95,26 @@
     const answer = (id, result) => {
       live = live.answer(id, result);
       render(live.html);
-      perform(JSON.parse(live.commands), answer);
+      perform(JSON.parse(live.commands), answer, query);
+    };
+    // A query's GraphQL posts to the host (see Cmd.perform); its message
+    // goes to the runtime there is once it answers.
+    const query = (id) => {
+      const c = live.command(id);
+      if (c == null) return;
+      c.perform().then(
+        (msg) => {
+          live = live.deliver(id, msg);
+          render(live.html);
+          perform(JSON.parse(live.commands), answer, query);
+        },
+        (err) => console.error(err),
+      );
     };
     render(live.html);
     stats.ready = performance.now();
     stats.start = stats.ready - t0;
-    perform(JSON.parse(live.commands), answer);
+    perform(JSON.parse(live.commands), answer, query);
     send = (ev) => {
       const t0 = performance.now();
       live = live.fire(ev.version, ev.path, ev.type, ev.value, ev.checked, ev.key);
@@ -106,7 +124,7 @@
       render(html);
       const t3 = performance.now();
       stats.updates.push({ fire: t1 - t0, html: t2 - t1, morph: t3 - t2 });
-      perform(JSON.parse(live.commands), answer);
+      perform(JSON.parse(live.commands), answer, query);
     };
   } else {
     // On the server: events go one at a time, in order. A view is applied
@@ -125,6 +143,11 @@
       queue.push(["/answer", { id, result }]);
       if (!busy) pump();
     };
+    // A query runs on the server too, where the runtime is.
+    const query = (id) => {
+      queue.push(["/perform", { id }]);
+      if (!busy) pump();
+    };
     const pump = async () => {
       busy = true;
       while (queue.length) {
@@ -141,14 +164,14 @@
           }
           const { html, commands } = await res.json();
           if (!queue.length) render(html);
-          perform(commands, answer);
+          perform(commands, answer, query);
         } catch (err) {
           console.error(err);
         }
       }
       busy = false;
     };
-    perform(JSON.parse(app.dataset.commands || "[]"), answer);
+    perform(JSON.parse(app.dataset.commands || "[]"), answer, query);
   }
 
   // Morphing keeps the elements the page has, so focus, the caret and

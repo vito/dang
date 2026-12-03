@@ -129,6 +129,46 @@ type Runtime[m] {
   }
 
   """
+  The command sent with id, while the host is to answer it.
+  """
+  command(id: Int!): Cmd[m] {
+    let s = pending.find { s => s.id == id }
+    if (s == null) { null } else { s.cmd }
+  }
+
+  """
+  The runtime after the host performed the command sent with id, which made
+  msg: dispatched, as answer dispatches what a result decodes to. A browser
+  delivers what a query's perform made (see Cmd.perform) to the runtime it
+  has by the time the query answers. A message for a command not pending
+  leaves it as it is, sending nothing.
+  """
+  deliver(id: Int!, msg: m): Runtime[m]! {
+    if (command(id) == null) {
+      sent = []
+      self
+    } else {
+      pending = pending.reject { p => p.id == id }
+      dispatch(msg)
+    }
+  }
+
+  """
+  The runtime after running the query sent with id (see query) here, for a
+  host that waits for it, as a server does. A command not pending leaves it
+  as it is, sending nothing.
+  """
+  perform(id: Int!): Runtime[m]! @async {
+    let c = command(id)
+    if (c == null) {
+      sent = []
+      self
+    } else {
+      deliver(id, c.perform)
+    }
+  }
+
+  """
   The commands sent, as JSON for the host: [{id, module, name, args}], args
   a JSON object.
   """

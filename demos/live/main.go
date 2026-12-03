@@ -25,6 +25,13 @@
 // in either mode: the server forwards them in the page (data-commands) and
 // in each response (beside the view, see response), and the client posts
 // each answer to /answer, which dispatches it as `live.answer(id, result)`.
+// A query (Live's query) runs where the runtime is: the client posts its id
+// to /perform, which runs it against the app's imports, as
+// `live.perform(id)`; it queues like an event, so the visitor's later
+// events wait until the query answers, as they wait for each other. In the
+// browser (-js), queries run beside events: the app posts the query's
+// GraphQL to /graphql/<import>, which sends it on with the import's
+// credentials (see graphqlProxy).
 package main
 
 import (
@@ -37,6 +44,7 @@ import (
 	"fmt"
 	"html"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -55,6 +63,7 @@ var styleCSS string
 func main() {
 	addr := flag.String("addr", "localhost:8080", "address to listen on")
 	inBrowser := flag.Bool("js", false, "compile the app to JS and run it in the browser")
+	ttl := flag.Duration("graphql-ttl", 0, "with -js, how long the GraphQL proxy keeps a query's response for every page asking the same")
 	flag.Parse()
 	dir := flag.Arg(0)
 	if dir == "" {
@@ -70,8 +79,15 @@ func main() {
 			log.Fatalf("compiling %s to JS: %v", dir, err)
 		}
 		log.Printf("compiled %s to %d bytes of JS in %s", dir, len(js), time.Since(start).Round(time.Millisecond))
+		// The app's GraphQL imports, for the proxy its queries post to.
+		clients, stop, err := dang.GraphQLClients(ctx, dir)
+		if err != nil {
+			log.Fatalf("resolving %s's imports: %v", dir, err)
+		}
+		defer stop()
+		proxy := &graphqlProxy{clients: clients, hosts: loopbackHosts(*addr), ttl: *ttl}
 		log.Printf("serving on http://%s", *addr)
-		log.Fatal(http.ListenAndServe(*addr, newJSServer(js)))
+		log.Fatal(http.ListenAndServe(*addr, newJSServer(js, proxy)))
 	}
 	start = time.Now()
 	mod, err := dang.LoadDir(ctx, dir, dang.LoadOptions{})
@@ -98,6 +114,7 @@ func newServer(mod *dang.Module) *server {
 	srv.HandleFunc("GET /{$}", srv.page)
 	srv.HandleFunc("POST /event", srv.event)
 	srv.HandleFunc("POST /answer", srv.answer)
+	srv.HandleFunc("POST /perform", srv.perform)
 	return srv
 }
 
@@ -150,10 +167,26 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 `, styleCSS, html.EscapeString(id), html.EscapeString(cmds), view, clientJS)
 }
 
+// loopbackHosts are the Host headers a server listening on addr, a
+// loopback address, answers to: DNS-rebinding pages name others. For
+// another address, any.
+func loopbackHosts(addr string) []string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil
+	}
+	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return nil
+	}
+	return []string{addr, net.JoinHostPort("localhost", port), net.JoinHostPort("127.0.0.1", port), net.JoinHostPort("::1", port)}
+}
+
 // newJSServer serves an app compiled to JS: a page that loads it, which the
-// client script runs in the browser.
-func newJSServer(appJS string) http.Handler {
+// client script runs in the browser, and the proxy its GraphQL queries post
+// to (see graphqlProxy).
+func newJSServer(appJS string, gql http.Handler) http.Handler {
 	mux := http.NewServeMux()
+	mux.Handle("POST /graphql/{import}", gql)
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprintf(w, `<!DOCTYPE html>
@@ -219,6 +252,24 @@ func (srv *server) event(w http.ResponseWriter, r *http.Request) {
 func (srv *server) answer(w http.ResponseWriter, r *http.Request) {
 	var a wireAnswer
 	srv.serve(w, r, &a, func() (string, string) { return answerSrc(a), fmt.Sprintf("answer %d", a.ID) })
+}
+
+// wirePerform is what the client sends for a query command (Live's query):
+// its id. The query runs here, where the runtime is, against the app's
+// imports.
+type wirePerform struct {
+	ID int `json:"id"`
+}
+
+func performSrc(p wirePerform) string {
+	return fmt.Sprintf("live.perform(%d)", p.ID)
+}
+
+// perform runs a query command the runtime sent, dispatching the message it
+// makes.
+func (srv *server) perform(w http.ResponseWriter, r *http.Request) {
+	var p wirePerform
+	srv.serve(w, r, &p, func() (string, string) { return performSrc(p), fmt.Sprintf("perform %d", p.ID) })
 }
 
 // response is what the server answers an event or an answer with: the new

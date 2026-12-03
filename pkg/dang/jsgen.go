@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
+	"github.com/vito/dang/v2/pkg/introspection"
 )
 
 //go:embed js/runtime.js
@@ -103,6 +104,8 @@ type jsModule struct {
 	imports  map[string]*jsModule
 	impOrder []string
 	script   bool
+	// gql are its GraphQL imports, by import name (see jsgen_graphql.go).
+	gql map[string]*jsGQL
 }
 
 type jsDeclKind int
@@ -124,6 +127,10 @@ const (
 	// jsDeclStatics is a type's self { } members: a singleton namespace
 	// object, initialized on first use.
 	jsDeclStatics
+	// jsDeclSchemaEnum and jsDeclSchemaClass are a GraphQL schema's enum,
+	// and the class of an object type's fragments (see schemaTypeDecl).
+	jsDeclSchemaEnum
+	jsDeclSchemaClass
 )
 
 // jsDecl is a top-level declaration of a module.
@@ -142,6 +149,8 @@ type jsDecl struct {
 	// local marks a type declared in a function, block or type body: js
 	// names its base class.
 	local bool
+	// schemaType is the GraphQL type of a schema declaration.
+	schemaType *introspection.Type
 }
 
 type jsGen struct {
@@ -183,6 +192,15 @@ type jsGen struct {
 	jsModOrder  []*jsInlined
 	jsErrorDecl *jsDecl
 
+	// schemaDecls are the GraphQL schema types declared, and schemaIDs
+	// number the schemas (see schemaTypeDecl).
+	schemaDecls map[schemaKey]*jsDecl
+	schemaIDs   map[*introspection.Schema]int
+
+	// asyncRefOK is set while compiling a value stored where @async code
+	// stays known as such (see storeAsync).
+	asyncRefOK bool
+
 	out     strings.Builder
 	pending []*jsDecl
 	fnID    int
@@ -194,10 +212,12 @@ func newJSGen(opts JSOptions) *jsGen {
 		opts.Global = "Dang"
 	}
 	return &jsGen{
-		opts:     opts,
-		byDang:   map[*dangModule]*jsModule{},
-		types:    map[*Type]*jsDecl{},
-		assigned: map[string]bool{},
+		opts:        opts,
+		byDang:      map[*dangModule]*jsModule{},
+		types:       map[*Type]*jsDecl{},
+		assigned:    map[string]bool{},
+		schemaDecls: map[schemaKey]*jsDecl{},
+		schemaIDs:   map[*introspection.Schema]int{},
 	}
 }
 
@@ -226,6 +246,7 @@ func (g *jsGen) addModule(name string, files []*FileBlock, script bool) *jsModul
 		files:   files,
 		decls:   map[string]*jsDecl{},
 		imports: map[string]*jsModule{},
+		gql:     map[string]*jsGQL{},
 		script:  script,
 	}
 	m.prefix = fmt.Sprintf("m%d$", m.id)
@@ -272,12 +293,13 @@ func (g *jsGen) addForm(m *jsModule, form Node) {
 	switch f := form.(type) {
 	case *ImportDecl:
 		if f.dangMod == nil {
-			// GraphQL imports have no JS runtime yet.
+			// A GraphQL import: its queries run in @async code.
 			name := f.Name.Name
 			if _, ok := m.imports[name]; !ok {
 				m.imports[name] = nil
 				m.impOrder = append(m.impOrder, name)
 			}
+			m.gql[name] = &jsGQL{name: name, schema: f.schema}
 			return
 		}
 		sub, ok := g.byDang[f.dangMod]
@@ -566,6 +588,8 @@ func (g *jsGen) emitDecl(d *jsDecl) string {
 		return g.emitStatics(d)
 	case jsDeclNS:
 		return fmt.Sprintf("const %s = new $NS(%s);\n", d.js, jsQuote(d.name))
+	case jsDeclSchemaEnum, jsDeclSchemaClass:
+		return g.emitSchemaDecl(d)
 	}
 	return ""
 }
@@ -575,10 +599,11 @@ func (g *jsGen) topFunction(d *jsDecl, f *FunDecl) string {
 		return g.jsBindingFunction(d, f, b)
 	}
 	fn := g.newFn(nil, d.mod, false)
+	fn.async = topAsync(d)
 	sc := newJSScope(nil)
 	params := g.params(fn, sc, &f.FunctionBase)
 	g.functionBody(fn, sc, f.FunctionBase.Body)
-	return fmt.Sprintf("function %s(%s) {\n%s}\n", d.js, params, fn.body(1))
+	return fmt.Sprintf("%sfunction %s(%s) {\n%s}\n", asyncFn(fn), d.js, params, fn.body(1))
 }
 
 // lookupTop resolves a name at a module's top level: its own declarations,
@@ -633,6 +658,9 @@ func (g *jsGen) declOfType(t *Type) *jsDecl {
 	c := canonicalModule(t).Origin()
 	if d, ok := g.types[c]; ok {
 		return d
+	}
+	if c.SourceSchema != nil && (c.Kind == EnumKind || c.Kind == ObjectKind) {
+		return g.schemaTypeDecl(c.SourceSchema, c.Named)
 	}
 	return nil
 }
