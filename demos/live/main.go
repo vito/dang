@@ -25,6 +25,9 @@
 // in either mode: the server forwards them in the page (data-commands) and
 // in each response (beside the view, see response), and the client posts
 // each answer to /answer, which dispatches it as `live.answer(id, result)`.
+// A query (Live's query) runs where the runtime is: the client posts its id
+// to /perform, which runs it against the app's imports, as
+// `live.perform(id)`.
 package main
 
 import (
@@ -98,6 +101,7 @@ func newServer(mod *dang.Module) *server {
 	srv.HandleFunc("GET /{$}", srv.page)
 	srv.HandleFunc("POST /event", srv.event)
 	srv.HandleFunc("POST /answer", srv.answer)
+	srv.HandleFunc("POST /perform", srv.perform)
 	return srv
 }
 
@@ -219,6 +223,24 @@ func (srv *server) event(w http.ResponseWriter, r *http.Request) {
 func (srv *server) answer(w http.ResponseWriter, r *http.Request) {
 	var a wireAnswer
 	srv.serve(w, r, &a, func() (string, string) { return answerSrc(a), fmt.Sprintf("answer %d", a.ID) })
+}
+
+// wirePerform is what the client sends for a query command (Live's query):
+// its id. The query runs here, where the runtime is, against the app's
+// imports.
+type wirePerform struct {
+	ID int `json:"id"`
+}
+
+func performSrc(p wirePerform) string {
+	return fmt.Sprintf("live.perform(%d)", p.ID)
+}
+
+// perform runs a query command the runtime sent, dispatching the message it
+// makes.
+func (srv *server) perform(w http.ResponseWriter, r *http.Request) {
+	var p wirePerform
+	srv.serve(w, r, &p, func() (string, string) { return performSrc(p), fmt.Sprintf("perform %d", p.ID) })
 }
 
 // response is what the server answers an event or an answer with: the new
