@@ -132,7 +132,7 @@ func TestJSGraphQL(t *testing.T) {
 		require.Contains(t, got, want)
 	}
 	// The record's two fields query at once.
-	require.Contains(t, js, "= await Promise.all([")
+	require.Contains(t, js, "= await $gqAll([")
 }
 
 // GraphQL runs only in @async code under JS.

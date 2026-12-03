@@ -9,10 +9,11 @@ package dang
 // writes with the arguments' values spliced in (as pkg/querybuilder does),
 // and the data comes back as Dang values by a spec of the selection's type.
 //
-// What isn't supported yet fails to compile: a GraphQL object leaving the
-// chain other than to be selected from (compared, returned, passed),
-// probing a nullable object for null, lazy inline fragments, input object
-// arguments, and GraphQL in a block nested in @async code.
+// What isn't supported yet fails to compile: a GraphQL object leaving a
+// query block, compared (probing a nullable object for null), or passed as
+// an argument, @expectedType IDs read as objects, lazy inline fragments,
+// and GraphQL in a block nested in @async code. Input object arguments are
+// records, their null fields left out, as pkg/querybuilder leaves them.
 
 import (
 	"fmt"
@@ -180,6 +181,12 @@ func (g *jsGen) gqlField(fn *jsFn, sc *jsScope, n SourceLocatable, recv string, 
 	g.gqlFieldText(fn, sc, n, &b, f, name, args)
 	text := b.js()
 	named := gqlNamed(f.TypeRef)
+	if nd, ok := n.(Node); ok && gqlIsLeaf(schema, named) {
+		if tt := gqlChainType(nd.GetInferredType()); tt != nil {
+			// @expectedType: an ID Dang reads as the object it names.
+			return g.failAt(n, "%s is an ID that Dang reads as a %s (@expectedType), which the JS backend can't load yet", name, tt.Named)
+		}
+	}
 	if gqlIsLeaf(schema, named) {
 		if !fn.async {
 			return g.gqlNotAsync(n)
@@ -220,6 +227,11 @@ func (g *jsGen) gqlFieldText(fn *jsFn, sc *jsScope, n SourceLocatable, b *gqlTex
 	var nodes []Node
 	for _, p := range f.Args {
 		if v, ok := byName[p.Name]; ok {
+			if tt := gqlChainType(v.GetInferredType()); tt != nil {
+				// The interpreter passes its ID, querying for it.
+				g.failAt(v, "a GraphQL %s as an argument isn't supported by the JS backend yet: pass its id, selected with .{{ }}", tt.Named)
+				continue
+			}
 			names = append(names, p.Name)
 			nodes = append(nodes, v)
 		}
@@ -353,6 +365,8 @@ func (g *jsGen) gqlFields(fn *jsFn, sc *jsScope, b *gqlText, schema *introspecti
 			b.lit(" { ")
 			inner = g.gqlSelectionSet(fn, sc, fs, b, schema, named, fs.Selection.Fields, fs.Selection.InlineFragments)
 			b.lit(" }")
+		case gqlIsLeaf(schema, named) && gqlChainType(fs.GetInferredType()) != nil:
+			inner = g.failAt(fs, "%s is an ID that Dang reads as a %s (@expectedType), which the JS backend can't load yet", key, gqlChainType(fs.GetInferredType()).Named)
 		case gqlIsLeaf(schema, named):
 			inner = g.gqlLeafSpec(fs, schema, named)
 		default:
@@ -499,16 +513,51 @@ func (g *jsGen) schemaTypeTest(subject string, tt *Type) (string, bool) {
 	return "(" + strings.Join(tests, " || ") + ")", true
 }
 
-// parallelRecord compiles a record literal in @async code with fields
-// independent of each other, each in an async function of its own, awaited
-// together: the queries they run go at once.
+// plainQuery reports whether n only queries: a root Query field, or a field
+// or selection off a chain of one, whatever its arguments. A mutation or a
+// call of other code isn't.
+func (g *jsGen) plainQuery(fn *jsFn, sc *jsScope, n Node) bool {
+	switch e := unwrapGrouped(n).(type) {
+	case *Coerce:
+		return g.plainQuery(fn, sc, e.Expr)
+	case *ObjectSelection:
+		return g.plainQuery(fn, sc, e.Receiver)
+	case *Symbol:
+		return g.resolve(fn, sc, e.Name).kind == refGQLRoot
+	case *FunCall:
+		if e.BlockArg != nil {
+			return false
+		}
+		switch f := unwrapGrouped(e.Fun).(type) {
+		case *Symbol:
+			return g.resolve(fn, sc, f.Name).kind == refGQLRoot
+		case *Select:
+			return g.plainQuery(fn, sc, f)
+		}
+	case *Select:
+		if e.Field.Name == "Mutation" {
+			return false
+		}
+		if g.gqlNamespaceField(fn, sc, e) != nil {
+			return true
+		}
+		return gqlChainType(e.Receiver.GetInferredType()) != nil && g.plainQuery(fn, sc, e.Receiver)
+	}
+	return false
+}
+
+// parallelRecord compiles a record literal in @async code whose fields are
+// independent queries (see plainQuery), each in an async function of its
+// own, awaited together: the queries go at once.
 func (g *jsGen) parallelRecord(fn *jsFn, sc *jsScope, o *ObjectLiteral) (string, bool) {
 	if !fn.async || len(o.Fields) < 2 {
 		return "", false
 	}
 	names := map[string]bool{}
 	for _, f := range o.Fields {
-		if f.funDecl() != nil || f.Value == nil {
+		if f.funDecl() != nil || f.Value == nil || !g.plainQuery(fn, sc, f.Value) {
+			// Other code runs in order, as the interpreter's writes
+			// (mutations) would.
 			return "", false
 		}
 		names[f.Name.Name] = true
@@ -530,7 +579,9 @@ func (g *jsGen) parallelRecord(fn *jsFn, sc *jsScope, o *ObjectLiteral) (string,
 		tasks = append(tasks, "("+arrow(nil, ffn)+")()")
 		temps = append(temps, fn.temp())
 	}
-	fn.emit("[" + strings.Join(temps, ", ") + "] = await Promise.all([" + strings.Join(tasks, ", ") + "]);")
+	// Every query is awaited, then the first field's error raised, as the
+	// interpreter raises the lowest-index one.
+	fn.emit("[" + strings.Join(temps, ", ") + "] = await $gqAll([" + strings.Join(tasks, ", ") + "]);")
 	var parts, floats []string
 	for i, f := range o.Fields {
 		parts = append(parts, jsPropName(f.Name.Name)+": "+temps[i])

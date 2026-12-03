@@ -2123,6 +2123,14 @@ const $gq = {
   },
 };
 
+// $gqAll awaits every promise, then raises the first one's error in order,
+// as the interpreter's {{ }} raises its lowest-index field's.
+async function $gqAll(ps) {
+  const rs = await Promise.allSettled(ps);
+  for (const r of rs) if (r.status === "rejected") throw r.reason;
+  return rs.map((r) => r.value);
+}
+
 // $gqLit writes a JS value as a GraphQL argument literal: lists, input
 // objects (records), enums by name, strings quoted.
 function $gqLit(v) {
