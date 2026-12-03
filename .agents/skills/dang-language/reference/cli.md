@@ -1,6 +1,6 @@
 # CLI and REPL
 
-The `dang` binary is a single command with three subcommands (`fmt`, `init`, `migrate`). Running scripts, directory modules, the REPL, and the LSP are all modes of the root command — there is **no** `run`/`check` subcommand.
+The `dang` binary is a single command with five subcommands (`fmt`, `init`, `migrate`, `build`, `serve`). Running scripts, directory modules, the REPL, and the LSP are all modes of the root command — there is **no** `run`/`check` subcommand.
 
 ## Synopsis
 ```
@@ -11,6 +11,8 @@ dang                 # no path -> interactive REPL (TUI)
 dang fmt [flags] [path...]
 dang init [dir]
 dang migrate [flags] [path...]
+dang build --target js|web [flags] <file|directory>
+dang serve [flags] [directory]
 ```
 Accepts at most one positional path argument.
 
@@ -40,6 +42,13 @@ The formatter: ends every line of a multi-line list with a comma (a newline alon
 - `dang init [dir]` — create a `dang.toml` declaring the running Dang's version (`dang = "X.Y"`).
 - `dang migrate [dir...]` — move projects to a newer Dang version: rewrites their `.dang` files in the new syntax and updates the `dang` key. Dry run unless `-w`. `--to X.Y` (default: running version); `--from X.Y` for source whose version isn't declared. Rewrites syntax only: code the new version is stricter about is left for you to fix.
 - `dang migrate <file.dang>` — print one file's migration without writing.
+
+## `dang build` / `dang serve` (live apps, experimental JS backend)
+- `dang build --target js <path> [-o out.js]` — compile a module (or script) and its native imports to one JS file; exports go to a global (`--global`, default `Dang`; also `module.exports` under node). `--dev` deep-freezes values handed to `@js` bindings; `--allow-unsupported` compiles what the backend can't to raise when reached.
+- A **live app** is a directory module defining `live` (`let live = start(App, init: Load)`, Live's Runtime); examples in `demos/live/*`, `demos/ghdash`.
+- `dang serve [dir]` — serve a live app (default `localhost:8080`, `--addr`). Default: compiled to JS (production build; `--dev` for a dev one), the page loading `app.js` + `client.js` + `style.css` (the app's own `style.css`, else a default); GraphQL queries go through the server's proxy at `POST /graphql/<Import>`, which adds `dang.toml`'s endpoint/credentials (`--graphql-ttl` caches responses). `--server`: each visitor's runtime runs on the server instead (sessions expire after an hour idle, at most 1000 kept).
+- `dang build --target web <dir> -o <outdir>` — the same page as a static site (`index.html`, `app.js`, `client.js`, `style.css`), no server needed; refuses apps querying GraphQL (they need `dang serve`'s proxy).
+- Host code: `pkg/live` (Go); its tests drive the demo apps.
 
 ## REPL
 Started by running `dang` with no path. Imports configured in `dang.toml` are loaded.

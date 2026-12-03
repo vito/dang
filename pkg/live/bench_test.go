@@ -1,4 +1,4 @@
-package main
+package live
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 func benchVisitor(b *testing.B, dir string) (func(version int, path, typ, value string, checked bool) string, func() int) {
 	b.Helper()
 	ctx := context.Background()
-	mod, err := dang.LoadDir(ctx, dir, dang.LoadOptions{})
+	mod, err := dang.LoadDir(ctx, appDir(dir), dang.LoadOptions{})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -42,7 +42,8 @@ func benchVisitor(b *testing.B, dir string) (func(version int, path, typ, value 
 	return fire, func() int { return version }
 }
 
-// benchApps are the apps benchmarked, by name, and their directories.
+// benchApps are the apps benchmarked, by name, and their directories (see
+// appDir).
 var benchApps = []struct{ name, dir string }{
 	{"todo", "todo"},
 	{"counters", "counters"},
@@ -55,7 +56,7 @@ func BenchmarkLoad(b *testing.B) {
 	for _, app := range benchApps {
 		b.Run(app.name, func(b *testing.B) {
 			for b.Loop() {
-				mod, err := dang.LoadDir(context.Background(), app.dir, dang.LoadOptions{})
+				mod, err := dang.LoadDir(context.Background(), appDir(app.dir), dang.LoadOptions{})
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -70,7 +71,7 @@ func BenchmarkCompileJS(b *testing.B) {
 	for _, app := range benchApps {
 		b.Run(app.name, func(b *testing.B) {
 			for b.Loop() {
-				if _, err := dang.CompileJS(context.Background(), app.dir, dang.JSOptions{}); err != nil {
+				if _, err := dang.CompileJS(context.Background(), appDir(app.dir), dang.JSOptions{}); err != nil {
 					b.Fatal(err)
 				}
 			}

@@ -1,4 +1,4 @@
-package main
+package live
 
 import (
 	"context"
@@ -21,10 +21,11 @@ import (
 // jsEvent is a DOM event as the client sends it.
 type jsEvent = wireEvent
 
-// jsScript is an event sequence an app is driven through, by the server's
-// runtime and by the app compiled to JS, which must render the same HTML
-// after every event and answer, and send the same commands, performed by a
-// host whose storage starts as storage.
+// jsScript is an event sequence an app (by its path in demos/live, see
+// appDir) is driven through, by the server's runtime and by the app
+// compiled to JS, which must render the same HTML after every event and
+// answer, and send the same commands, performed by a host whose storage
+// starts as storage.
 type jsScript struct {
 	app     string
 	storage map[string]string
@@ -265,7 +266,7 @@ func startServer(t testing.TB, script jsScript) *serverRun {
 		useFakeGitHub(t, script.githubFail)
 	}
 	ctx := context.Background()
-	mod, err := dang.LoadDir(ctx, script.app, dang.LoadOptions{})
+	mod, err := dang.LoadDir(ctx, appDir(script.app), dang.LoadOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +353,7 @@ func jsLog(t *testing.T, node string, script jsScript) []string {
 	if script.github {
 		useFakeGitHub(t, script.githubFail)
 	}
-	js, err := dang.CompileJS(context.Background(), script.app, dang.JSOptions{})
+	js, err := dang.CompileJS(context.Background(), appDir(script.app), dang.JSOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +363,7 @@ func jsLog(t *testing.T, node string, script jsScript) []string {
 		t.Fatal(err)
 	}
 	// The host's GraphQL proxy, which the app's queries post to.
-	clients, stop, err := dang.GraphQLClients(context.Background(), script.app)
+	clients, stop, err := dang.GraphQLClients(context.Background(), appDir(script.app))
 	if err != nil {
 		t.Fatal(err)
 	}

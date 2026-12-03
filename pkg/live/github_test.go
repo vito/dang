@@ -1,8 +1,9 @@
-package main
+package live
 
 import (
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -10,7 +11,7 @@ import (
 )
 
 var githubSDL = sync.OnceValues(func() ([]byte, error) {
-	return os.ReadFile("../ghdash/github.graphqls")
+	return os.ReadFile(filepath.Join(appDir("../ghdash"), "github.graphqls"))
 })
 
 // useFakeGitHub starts a fake GitHub (fakegithub), failing the searches
