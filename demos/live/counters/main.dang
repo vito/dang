@@ -79,12 +79,11 @@ type Counters implements Component[Msg!] {
 
   update(msg: Msg!): Step[Counters!, Msg!]! {
     case (msg) {
-      a: At! => {
-        # The child's step, its commands' messages wrapped as its view's
-        # are; the parent keeps the child, still a Counter.
-        let step = counters[a.index]!.update(a.msg).map { m => At(a.index, m) }
-        counters = counters.map { c, i => if (i == a.index) { step.app } else { c } }
-        Step(self, cmds: step.cmds)
+      # The child's step, its commands' messages wrapped as its view's are;
+      # the parent keeps the child, still a Counter.
+      a: At! => counters[a.index]!.update(a.msg).map { m => At(a.index, m) }.then { c =>
+        counters = counters.map { x, i => if (i == a.index) { c } else { x } }
+        Step(self)
       }
       n: Name! => {
         name = n.text
@@ -106,10 +105,13 @@ type Counters implements Component[Msg!] {
   The list with a new counter at its end, which loads its count.
   """
   adding(label: String!): Step[Counters!, Msg!]! {
+    # The index taken now: the map block runs when a reply comes, and would
+    # read counters as the then block below leaves it, one longer.
     let i = counters.length
-    let child = counter(label).map { m => At(i, m) }
-    counters += [child.app]
-    Step(self, cmds: child.cmds)
+    counter(label).map { m => At(i, m) }.then { c =>
+      counters += [c]
+      Step(self)
+    }
   }
 
   view: Node[Msg!]! {
@@ -130,8 +132,7 @@ type Counters implements Component[Msg!] {
 
 # The counters a visitor starts with, and the commands loading their counts.
 let first = ["apples", "pears"].reduce(Step(Counters)) { step, label =>
-  let next = step.app.adding(label)
-  Step(next.app, cmds: step.cmds + next.cmds)
+  step.then { app => app.adding(label) }
 }
 
 let live = start(first.app, cmds: first.cmds)

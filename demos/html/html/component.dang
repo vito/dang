@@ -71,10 +71,20 @@ type Cmd[+m] {
   map[b](&f(msg: m): b): Cmd[b]! {
     let cmd: Cmd[b]! = Cmd(module, name, args: args)
     if (replies) {
-      replying(cmd) { result => f(decode(result)) }
+      cmd.replying { result => f(decode(result)) }
     } else {
       cmd
     }
+  }
+
+  """
+  The command, replying with the message f makes of the call's result. It
+  takes an m, so it's sealed: Cmd is covariant in m.
+  """
+  replying(&f(result: String!): m): Cmd[m]! {
+    replies = true
+    self.decode = &f
+    self
   }
 }
 
@@ -96,15 +106,7 @@ request[m](
   args: String! = "[]",
   &f(result: String!): m,
 ): Cmd[m]! {
-  replying(Cmd(module, name, args: args)) { result => f(result) }
-}
-
-# The command, replying to f. A free function rather than a method: it
-# takes an m, so a member like it would keep Cmd from being covariant in m.
-let replying[m](cmd: Cmd[m]!, &f(result: String!): m): Cmd[m]! {
-  cmd.replies = true
-  cmd.decode = &f
-  cmd
+  Cmd(module, name, args: args).replying { result => f(result) }
 }
 
 """
@@ -126,6 +128,23 @@ type Step[+s, +m] {
   """
   map[b](&f(msg: m): b): Step[s, b]! {
     Step(app, cmds: cmds.map { c => c.map { msg => f(msg) } })
+  }
+
+  """
+  The step with more commands, after its own. (It takes Cmd[m]s, so it's
+  sealed: Step is covariant in m.)
+  """
+  and(more: [Cmd[m]!]!): Step[s, m]! { Step(app, cmds: cmds + more) }
+
+  """
+  The step f takes from this step's component: its component, and this
+  step's commands, then its own. How a parent takes a child's step:
+  `child.update(msg).map { m => At(i, m) }.then { c => ...; Step(self) }`.
+  (Sealed, like and.)
+  """
+  then[t](&f(app: s): Step[t, m]!): Step[t, m]! {
+    let next = f(app)
+    Step(next.app, cmds: cmds + next.cmds)
   }
 }
 

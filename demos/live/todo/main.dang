@@ -94,7 +94,7 @@ type Todos implements Component[Msg!] {
       Step(self)
     } else {
       todos = next
-      Step(self, cmds: [saveTodos(todos)])
+      Step(self).and([saveTodos(todos)])
     }
   }
 
