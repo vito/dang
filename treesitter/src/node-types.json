@@ -646,7 +646,19 @@
           "named": true
         },
         {
+          "type": "minus_equal_token",
+          "named": true
+        },
+        {
           "type": "plus_equal_token",
+          "named": true
+        },
+        {
+          "type": "slash_equal_token",
+          "named": true
+        },
+        {
+          "type": "star_equal_token",
           "named": true
         }
       ]
@@ -5788,6 +5800,10 @@
     "named": true
   },
   {
+    "type": "minus_equal_token",
+    "named": true
+  },
+  {
     "type": "multi_template_close_token",
     "named": true
   },
@@ -5852,7 +5868,15 @@
     "named": true
   },
   {
+    "type": "slash_equal_token",
+    "named": true
+  },
+  {
     "type": "spread_token",
+    "named": true
+  },
+  {
+    "type": "star_equal_token",
     "named": true
   },
   {

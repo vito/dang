@@ -32,6 +32,7 @@ compile test_codec_strict.dang: test_codec_strict.dang:25:24: YAML encoding and 
 graphql test_comments_standalone_stress.dang
 pass test_comments_trailing_stress.dang
 pass test_comparisons.dang
+pass test_compound_assignment.dang
 pass test_comprehensive.dang
 pass test_conditional_expr_operands.dang
 pass test_conditional_inference.dang
@@ -172,6 +173,7 @@ pass test_index_parsing.dang
 pass test_inequality.dang
 graphql test_inline_fragment_import_shadowing.dang
 graphql test_input_object.dang
+pass test_int_range.dang
 graphql test_interface.dang
 pass test_interface_case.dang
 pass test_interface_contravariant_args.dang
@@ -197,12 +199,15 @@ pass test_lazy_inline_fragment_nonnull.dang
 pass test_less_equal.dang
 pass test_less_than.dang
 pass test_list_any_all.dang
+pass test_list_compact.dang
+pass test_list_concat_expected.dang
 pass test_list_concatenation.dang
 pass test_list_contains.dang
 pass test_list_drop_first.dang
 pass test_list_drop_last.dang
 pass test_list_drop_while.dang
 pass test_list_each.dang
+pass test_list_extremes.dang
 pass test_list_filter.dang
 pass test_list_find.dang
 pass test_list_flat_map.dang
@@ -332,6 +337,7 @@ pass test_string_checks.dang
 pass test_string_length.dang
 pass test_string_padding.dang
 pass test_string_replace.dang
+pass test_string_slice.dang
 pass test_string_split.dang
 pass test_string_templates.dang
 pass test_string_to_int.dang
@@ -350,6 +356,7 @@ pass test_tostring.dang
 pass test_triple_quote_strings.dang
 pass test_type_hints.dang
 pass test_type_method_top_level_function.dang
+pass test_type_method_top_level_variable.dang
 pass test_type_name_values.dang
 pass test_type_params.dang
 compile test_unary_minus.dang: test_unary_minus.dang:20:14: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;test_unary_minus.dang:21:15: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;

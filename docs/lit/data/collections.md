@@ -40,6 +40,13 @@ let nums = [1, 2, 3, 4]
 [1, 2] + nums
 ```
 
+Lists of different element types concatenate to a list of the type a single
+literal of both lists' elements would hold (`[cat] + [dog]` is an
+`[Animal!]!` when both implement `Animal`). Where a list type is expected — an
+annotation, a parameter, a declared result — it reaches both operands, as it
+reaches a literal's elements and an `if`'s branches, so
+`let hs: [Handler[Msg!]!]! = [click(Add)] + extra` needs no cast.
+
 An empty literal takes its element type from context — an annotation, as
 here, or its surroundings and later uses (see [#syntax]):
 
@@ -105,6 +112,20 @@ fruits.map { fruit, i => `${i}: ${fruit}` }
 
 ```dang
 [nums.filter { _ % 2 == 0 }, nums.reject { _ % 2 == 0 }]
+```
+
+`.compact` drops the nulls, so a `[Int]!` becomes a `[Int!]!`:
+
+```dang
+let maybeNums: [Int]! = [1, null, 3]
+maybeNums.compact.sum
+```
+
+`Int.range(from, to)` counts from `from` up to, not including, `to` — a list
+like any other, so `Int.range(0, n).map { ... }` does something n times:
+
+```dang
+Int.range(0, 4).map { i => "#${i}" }
 ```
 
 `.flatMap` is `.map` for a block that returns a list: it concatenates the
@@ -206,6 +227,15 @@ operators compare them the same way. A list whose element type isn't settled
 yet (a `reduce` accumulator starting from `[]`), or a `.sortBy` taken as a
 value (`&xs.sortBy`) and called later, is checked wherever its type is
 learned.
+
+`.max` and `.min` pick the greatest and least element in that order, and
+`.maxBy` / `.minBy` the element with the greatest or least key, the first of
+equal ones as a sort would put first. An empty list has none, so each gives
+`null`, like `.find`:
+
+```dang
+{{max: [3, 1, 2].max, min: nums.min, longest: fruits.maxBy { _.length }, none: ([] :: [Int!]!).max}}
+```
 
 ### Iterating
 

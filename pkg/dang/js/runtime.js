@@ -584,7 +584,16 @@ function $mapRunes(s, f) {
   return out;
 }
 
-function $pad(n) { return n > 0 ? " ".repeat(n) : ""; }
+// $padBy pads s to w code points with fill, one character, left(total) of
+// the padding on the left.
+function $padBy(name, s, w, fill, left) {
+  if (fill == null) fill = " ";
+  if ($cpLen(fill) !== 1) $runtimeError(name + ": fill must be a single character, got " + $goQuote(fill));
+  const total = w - $cpLen(s);
+  if (total <= 0) return s;
+  const l = left(total);
+  return fill.repeat(l) + s + fill.repeat(total - l);
+}
 
 const $S = {
   split(s, sep, limit) {
@@ -666,13 +675,17 @@ const $S = {
     }
     return out + s.slice(i);
   },
-  padRight(s, w) { return s + $pad(w - $cpLen(s)); },
-  padLeft(s, w) { return $pad(w - $cpLen(s)) + s; },
-  center(s, w) {
-    const total = w - $cpLen(s);
-    if (total <= 0) return s;
-    const left = Math.floor(total / 2);
-    return $pad(left) + s + $pad(total - left);
+  padRight(s, w, fill) { return $padBy("padRight", s, w, fill, () => 0); },
+  padLeft(s, w, fill) { return $padBy("padLeft", s, w, fill, (total) => total); },
+  center(s, w, fill) { return $padBy("center", s, w, fill, (total) => Math.floor(total / 2)); },
+  // By code points, as length counts; negative indexes count from the end.
+  slice(s, start, end) {
+    const cps = Array.from(s);
+    const n = cps.length;
+    const clamp = (i) => Math.min(Math.max(i < 0 ? i + n : i, 0), n);
+    const from = clamp(start);
+    const to = end == null ? n : clamp(end);
+    return from >= to ? "" : cps.slice(from, to).map($rune).join("");
   },
   truncate(s, n) {
     if (n <= 0) return "";
@@ -863,6 +876,24 @@ const $L = {
     }
     return out;
   },
+  max(xs) { return $L.$extreme("max", xs, xs, true); },
+  min(xs) { return $L.$extreme("min", xs, xs, false); },
+  maxBy(xs, f) { return $L.$extreme("maxBy", xs, xs.map((x) => f(x)), true); },
+  minBy(xs, f) { return $L.$extreme("minBy", xs, xs.map((x) => f(x)), false); },
+  // $extreme is the first element with the greatest (or least) key, or
+  // null for none, as sort would put it first.
+  $extreme(name, xs, keys, greatest) {
+    if (xs.length === 0) return null;
+    let best = 0;
+    $ordering(name, () => {
+      for (let i = 1; i < xs.length; i++) {
+        const c = $cmp(keys[i], keys[best]);
+        if (greatest ? c > 0 : c < 0) best = i;
+      }
+    });
+    return xs[best];
+  },
+  compact(xs) { return xs.filter((x) => x !== null && x !== undefined); },
   sum(xs) {
     let t = 0;
     for (const x of xs) t += x;
@@ -950,6 +981,14 @@ const $B = {
   String: $S,
   List: $L,
   Map: $M,
+  Int: {
+    // Int.range, a static: from up to but not including to.
+    range(from, to) {
+      const out = [];
+      for (let i = from; i < to; i++) out.push(i);
+      return out;
+    },
+  },
   Match: {
     string(m) { return m.string; },
     start(m) { return m.start; },

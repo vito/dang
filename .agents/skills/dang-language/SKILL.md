@@ -60,8 +60,8 @@ Four ideas the rest of the language hangs on:
   keeps `${VAR}` goes in single quotes (`'${GOBIN}:${PATH}'`, `'''sh`). Before
   Dang 2.5, `"..."` doesn't interpolate and `"""` is raw. See
   `reference/syntax.md`.
-- **No `for`/`while` keyword** — iterate with `xs.each { x => ... }`; repeat-until-`break`
-  is the `loop { ... }` builtin.
+- **No `for`/`while` keyword** — iterate with `xs.each { x => ... }`, count with
+  `Int.range(0, n).map { i => ... }`; repeat-until-`break` is the `loop { ... }` builtin.
 - **Directives** (`@deprecated`) are typed declarations, not comment pragmas.
 - **Errors are for errors**, not control flow or expected absence (use `null`).
 
@@ -87,6 +87,7 @@ if (v != null) { v } else { "?" }   # v narrowed to T! in the then-branch
 
 - `xs.find { x => ... }` (nullable) — not `xs.filter { ... }[0]`.
 - `xs.indexOf(x)` (nullable), `xs.flatMap { x => x.items }`, `s.toInt(base: 16)` — not hand-rolled index loops, `reduce([])` flattening or digit tables.
+- `xs.max ?? 0`, `xs.compact`, `Int.range(0, n).map { i => ... }`, `toString(n).padLeft(2, "0")` — not `.sort.reverse[0]`, a null-dropping `flatMap`, a counting `loop`, or `.padLeft(2).replace(" ", "0")`.
 - `m.values` / `m.keys` — not `m.keys.map { k => m[k] }`.
 - Bare `[]` / `[:]` — they infer from context (args, `??`, branches, `reduce`); no typed "empty" constants.
 - Interpolation `"${a} (${i})"` — not `a + " (" + toString(i) + ")"`.
@@ -104,7 +105,7 @@ Load the reference file that matches the question:
 | `reference/types.md` | built-in types, the `!` nullability sigil, list nullability matrix, null propagation, **type variables** & explicit type parameters (`[a, k: Ordered]`, the **`Ordered`** and **`Numeric`** bounds), **emits rows** (`emit`, `handle`, `collect`, `f(): T emits A`: required rows, inheritance from interface members, variance, open clauses), `::` type hints/casts, coercion rules, **flow-sensitive narrowing** (and its gaps), **enums**, **custom scalars** (incl. which ones decode from non-string JSON) |
 | `reference/objects.md` | **fields** & `let`, **functions** & `&fn` refs, **blocks** & control-flow handoff, **`type` objects** & constructors (`new`), `self`, computed fields, **mutation / copy-on-write** and its compile-time rules (immutable top-level bindings and statics, closures that write their scope can't escape, `{{ }}` fields can't write outside themselves, defaults see only values), **interfaces** & **unions** + variance |
 | `reference/control-flow.md` | `if`/`else`, `case` (value + type patterns), `loop`, `break`/`continue`/`return`, **errors** (`raise`, the postfix `rescue` operator, the `Error` interface, when to raise vs. return null) |
-| `reference/stdlib.md` | top-level builtins (`assert`/`print`/`loop`/`toString`/`Path`/`Regexp`), **`String!` methods** (incl. regex/`Match`, base64, `truncate`, `toInt`), **`Path` scalar + methods**, **list `[T]!` methods** (incl. `find`, `indexOf`, `flatMap`, `sum`), **`Map[T]!` methods**, empty-literal inference, **`JSON`/`YAML`/`TOML` codec scalars** (validated text; `encode`/`decode`), `Random`, `UUID`, error types |
+| `reference/stdlib.md` | top-level builtins (`assert`/`print`/`loop`/`toString`/`Path`/`Regexp`), **`String!` methods** (incl. regex/`Match`, base64, `truncate`, `slice`, `padLeft(w, "0")`, `toInt`), **`Path` scalar + methods**, **list `[T]!` methods** (incl. `find`, `indexOf`, `flatMap`, `sum`, `max`/`maxBy`, `compact`, `Int.range`), **`Map[T]!` methods**, empty-literal inference, **`JSON`/`YAML`/`TOML` codec scalars** (validated text; `encode`/`decode`), `Random`, `UUID`, error types |
 | `reference/graphql.md` | **GraphQL interop** (selection, inline fragments, laziness/forcing, mutations), **modules** & directory modules, **`dang.toml`**, `import`, shadowing, **directives** |
 | `reference/cli.md` | the `dang` CLI, `dang fmt`, the REPL and its `:` commands, exit codes, LSP/editor integration |
 
