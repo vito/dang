@@ -1,0 +1,29 @@
+# Time for components, through commands: update stays a pure function of
+# its messages, and the time arrives as one. (DateTime is the prelude's.)
+
+"""
+Asks the host for the current time and its clock's offset from UTC, in
+minutes ahead of it (-300 for UTC-5; see DateTime.local): f makes the message
+from them. A browser answers, also for an app running on the server, so the
+offset is the visitor's. It is the offset now: across a daylight saving
+change, ask again.
+"""
+now[m](&f(time: DateTime!, offsetMinutes: Int!): m): Cmd[m]! {
+  Cmd("time", "now").decoding { r =>
+    let answer: {{time: DateTime!, offsetMinutes: Int!}}! = JSON.decode(r)
+    f(answer.time, answer.offsetMinutes)
+  }
+}
+
+"""
+Answers with msg after ms milliseconds (at once if ms <= 0): a one-shot
+timer. For a periodic one, have update emit it again when msg comes.
+
+A timer can't be cancelled, and outlives the views after it: msg arrives
+whatever happened since. To stop one, put something in msg that update can
+check (a generation it bumps to stop, say) and ignore what comes too late.
+Timers end with the page.
+"""
+after[m](ms: Int!, msg: m): Cmd[m]! {
+  Cmd("time", "after", args: JSON.encode({{ms}})).decoding { r => msg }
+}

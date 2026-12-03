@@ -66,6 +66,18 @@
         case "dom.focus":
           document.querySelector(args.selector)?.focus();
           break;
+        // Live's now: the time, and the offset of the visitor's clock in
+        // minutes ahead of UTC (getTimezoneOffset counts the other way).
+        case "time.now": {
+          const date = new Date();
+          answer(cmd.id, JSON.stringify({ time: date.toISOString(), offsetMinutes: -date.getTimezoneOffset() || 0 }));
+          break;
+        }
+        // Live's after: a one-shot timer. It dies with the page; a newer
+        // view doesn't stop it, the app ignores what it no longer wants.
+        case "time.after":
+          setTimeout(() => answer(cmd.id, "null"), Math.max(0, args.ms));
+          break;
         default:
           console.error("unknown command", cmd);
       }
