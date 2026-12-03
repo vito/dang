@@ -74,7 +74,10 @@ const gqlTestRunner = `const D = require(process.argv[1]);
 const answers = JSON.parse(process.argv[2]);
 const posted = [];
 D.$rt.graphql.post = async (imp, body) => {
-  const { query } = JSON.parse(body);
+  const { query, operationName } = JSON.parse(body);
+  // Servers like GitHub's refuse an operationName of "", which a proxy
+  // relaying an anonymous operation sends: the operation is named.
+  if (operationName !== "Query") throw new Error("operationName " + JSON.stringify(operationName));
   posted.push(imp + " " + query);
   if (!(query in answers)) throw new Error("no answer for " + query);
   return answers[query];
@@ -112,12 +115,12 @@ func TestJSGraphQL(t *testing.T) {
 	bundle := filepath.Join(dir, "main.js")
 	require.NoError(t, os.WriteFile(bundle, []byte(js), 0o644))
 	answers := `{
-  "query { users { name } }": "{\"data\": {\"users\": [{\"name\": \"ann\"}, {\"name\": \"bo\"}]}}",
-  "query { hello(name: \"a \\\"b\\\"\", times: 2) }": "{\"data\": {\"hello\": \"hi\"}}",
-  "query { status }": "{\"data\": {\"status\": \"DOWN\"}}",
-  "query { search(query: \"x\", status: UP) { __typename ... on User { who: name rating } ... on Post { title } } }": "{\"data\": {\"search\": [{\"__typename\": \"User\", \"who\": \"ann\", \"rating\": 2}, {\"__typename\": \"Post\", \"title\": \"news\"}]}}",
-  "query { big }": "{\"data\": {\"big\": 9007199254740993}}",
-  "query { hello(name: \"x\") }": "{\"data\": null, \"errors\": [{\"message\": \"nope\", \"path\": [\"hello\", 0], \"extensions\": {\"code\": \"NOPE\", \"a\": 1}}]}"
+  "query Query { users { name } }": "{\"data\": {\"users\": [{\"name\": \"ann\"}, {\"name\": \"bo\"}]}}",
+  "query Query { hello(name: \"a \\\"b\\\"\", times: 2) }": "{\"data\": {\"hello\": \"hi\"}}",
+  "query Query { status }": "{\"data\": {\"status\": \"DOWN\"}}",
+  "query Query { search(query: \"x\", status: UP) { __typename ... on User { who: name rating } ... on Post { title } } }": "{\"data\": {\"search\": [{\"__typename\": \"User\", \"who\": \"ann\", \"rating\": 2}, {\"__typename\": \"Post\", \"title\": \"news\"}]}}",
+  "query Query { big }": "{\"data\": {\"big\": 9007199254740993}}",
+  "query Query { hello(name: \"x\") }": "{\"data\": null, \"errors\": [{\"message\": \"nope\", \"path\": [\"hello\", 0], \"extensions\": {\"code\": \"NOPE\", \"a\": 1}}]}"
 }`
 	out, err := exec.Command(node, "-e", gqlTestRunner, bundle, answers).CombinedOutput()
 	require.NoError(t, err, string(out))

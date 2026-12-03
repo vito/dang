@@ -70,7 +70,9 @@ func (f *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Query         string         `json:"query"`
 		Variables     map[string]any `json:"variables"`
-		OperationName string         `json:"operationName"`
+		// A pointer, to tell an absent operationName from "": GitHub
+		// picks the only operation for the first and refuses the second.
+		OperationName *string `json:"operationName"`
 	}
 	dec := json.NewDecoder(r.Body)
 	dec.UseNumber()
@@ -82,11 +84,17 @@ func (f *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Data   any           `json:"data"`
 		Errors gqlerror.List `json:"errors,omitempty"`
 	}
+	opName := ""
+	if req.OperationName != nil {
+		opName = *req.OperationName
+	}
 	doc, errs := gqlparser.LoadQuery(f.schema, req.Query)
 	if len(errs) > 0 {
 		res.Errors = errs
-	} else if op := doc.Operations.ForName(req.OperationName); op == nil {
-		res.Errors = gqlerror.List{gqlerror.Errorf("no operation %q", req.OperationName)}
+	} else if req.OperationName != nil && opName == "" {
+		res.Errors = gqlerror.List{gqlerror.Errorf(`No operation named ""`)}
+	} else if op := doc.Operations.ForName(opName); op == nil {
+		res.Errors = gqlerror.List{gqlerror.Errorf("No operation named %q", opName)}
 	} else if data, err := f.selectSet(op.SelectionSet, nil, "Query", req.Variables); err != nil {
 		res.Errors = gqlerror.List{gqlerror.Errorf("%s", err)}
 	} else {
