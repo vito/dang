@@ -15292,6 +15292,9 @@ func (sd storeDict) Discard() {
 
 // clone and return parser current state.
 func (p *parser) cloneState() storeDict {
+	if len(p.cur.state) == 0 {
+		return nil // see restoreState
+	}
 
 	state := statePool.Get().(storeDict)
 	for k, v := range p.cur.state {
@@ -15307,6 +15310,11 @@ func (p *parser) cloneState() storeDict {
 // restore parser current state to the state storeDict.
 // every restoreState should applied only one time for every cloned state
 func (p *parser) restoreState(state storeDict) {
+	if state == nil {
+		// The state was empty when cloneState took the snapshot.
+		clear(p.cur.state)
+		return
+	}
 	p.cur.state.Discard()
 	p.cur.state = state
 }
