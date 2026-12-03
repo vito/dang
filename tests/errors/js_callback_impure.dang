@@ -1,0 +1,9 @@
+# A @js binding hands its block to JavaScript, which may keep it, so the
+# block must be pure, even though the interpreter's fallback only calls it.
+import Text
+
+let total = 0
+print(mapAll([1, 2]) { x =>
+  total += x
+  "${x}"
+})

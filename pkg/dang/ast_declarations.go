@@ -100,6 +100,13 @@ func (f *FunctionBase) attachEffects(ft *hm.FunctionType) {
 	ft.SetEffect(f.fnEffects().latent)
 	rec, _ := ft.Arg().(*RecordType)
 	f.attachParamEffects(rec, ft.Block())
+	if jsBindingOf(f.Directives, "") != nil {
+		// Compiled to JS, a binding hands its function-typed parameters to
+		// JS code, which may keep them: they escape.
+		for name, p := range f.fnEffects().params {
+			requirePure(p, false, fmt.Sprintf("`%s` hands `%s` to JavaScript, which may keep it", f.EffectName, name))
+		}
+	}
 }
 
 // attachParamEffects annotates the function-typed parameters of a signature
