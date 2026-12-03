@@ -974,6 +974,9 @@ func (e *Equality) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 			return nil, err
 		}
 		noteCheck(ctx, e)
+		// `==` takes a nullable operand, so a refinement it reads needn't
+		// hold (see handleWatch).
+		forgetWatchedReads(ctx, e.Left, e.Right)
 		left, right, err := checkComparable(e.Left, e.Right, lt, rt)
 		if err != nil {
 			return nil, err
@@ -1195,6 +1198,7 @@ func (i *Inequality) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	t, err := i.BinaryOperator.Infer(ctx, env, fresh)
 	if err == nil {
 		noteCheck(ctx, i)
+		forgetWatchedReads(ctx, i.Left, i.Right)
 	}
 	return t, err
 }

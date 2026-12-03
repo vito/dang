@@ -208,8 +208,10 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		if err != nil {
 			return nil, err
 		}
-		bodyCtx := withEmitScope(ctx, &emitScope{kind: esHandler, handles: handles, open: open})
+		watch, unwatch := watchHandle(ctx)
+		bodyCtx := withEmitScope(ctx, &emitScope{kind: esHandler, handles: handles, open: open, watch: watch})
 		t, err := h.Operand.Infer(bodyCtx, env, fresh)
+		unwatch()
 		if err != nil {
 			return nil, err
 		}
@@ -221,7 +223,11 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			}
 		}
 		// Clauses run in the handle's own extent: what they emit goes to the
-		// handlers around it, and what they write is the enclosing code's.
+		// handlers around it, and what they write is the enclosing code's,
+		// at each emit they take.
+		clauseWatch, unwatchClauses := watchHandle(ctx)
+		defer unwatchClauses()
+		from := enterBranch(ctx)
 		for _, c := range h.Clauses {
 			if leave := leavesClause(c.Expr); leave != nil {
 				kw := "return"
@@ -239,6 +245,8 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 				return nil, err
 			}
 		}
+		unwatchClauses()
+		checkClauseWrites(watch, clauseWatch, from, enterBranch(ctx))
 		h.SetInferredType(t)
 		return t, nil
 	})

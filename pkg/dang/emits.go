@@ -71,6 +71,8 @@ type emitScope struct {
 	// type arguments (`c: Cmd =>`), which take what the handled code emits.
 	handles map[string]hm.Type
 	open    map[string]*HandleClause
+	// watch watches the handled code for its clauses' writes (narrowlog.go).
+	watch *handleWatch
 
 	// esLazy: why nothing may be emitted here.
 	why string
@@ -197,6 +199,7 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 		switch sc.kind {
 		case esHandler:
 			if c, ok := sc.open[el.key]; ok {
+				sc.watch.noteEmit()
 				c.takeOpen(el, report)
 				return
 			}
@@ -204,6 +207,7 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 			if !ok {
 				continue
 			}
+			sc.watch.noteEmit()
 			if !sameEmitType(el.typ, want) {
 				report(el.node, fmt.Sprintf("%s but the enclosing handler takes %s; handle %s separately, closer in",
 					emitSubject(el), showEmit(want), showEmit(el.typ)))
