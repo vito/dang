@@ -355,5 +355,7 @@ graphql test_url.dang
 pass test_url_shadowing.dang
 pass test_user_block_args.dang
 pass test_valid_assignment.dang
+pass test_variance.dang
+pass test_variance_sealing.dang
 pass test_weak_bindings.dang
 pass test_write_target_after_value.dang
