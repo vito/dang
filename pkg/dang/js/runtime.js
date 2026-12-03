@@ -1824,7 +1824,7 @@ function $shape(raw, t, naming, strict) {
 // ($ffiFn). Values cross by copy: JS never holds a Dang value, nor Dang a JS
 // one.
 
-// $JSError makes the prelude's JSError, given message and name; programs
+// $JSError makes std JS's JSError, given message and name; programs
 // with bindings set it. $ffiDev (dang build --dev) deep-freezes what JS
 // receives, so a binding mutating its input throws.
 let $JSError = null;

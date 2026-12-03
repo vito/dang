@@ -11,7 +11,7 @@ import Live
 # narrowed in, so shape.dang has the rest.
 #
 # GitHub.search is qualified for the JS backend, which resolves the module's
-# imports together rather than by file: there, Html's search element (which
+# imports together rather than by file: there, HTML's search element (which
 # main.dang and view.dang import) would shadow GitHub's.
 
 """

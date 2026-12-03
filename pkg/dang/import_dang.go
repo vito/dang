@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -22,7 +23,10 @@ import (
 // The module is frozen once compiled: its top-level code runs at most once per
 // build (on first evaluation), exactly like the prelude.
 type dangModule struct {
+	// dir is the module's directory: an absolute path on the host, or for a
+	// std module (std is set), its directory in stdFS ("std/html").
 	dir       string
+	std       bool
 	name      string // the import that first loaded it (see loadDangModule)
 	typeScope TypeScope
 	// exportsType is the namespace importers see: the module's own top-level
@@ -34,6 +38,9 @@ type dangModule struct {
 	exportsType *OverlayTypeScope
 	namespaces  map[string]*OverlayTypeScope
 	blocks      []*FileBlock
+	// sources holds a std module's file texts by filename, for reporting
+	// errors in them: they are on no disk.
+	sources map[string]string
 
 	mu      sync.Mutex
 	running chan struct{} // closed when the run in progress ends (see valueScope)
@@ -95,35 +102,69 @@ func loadDangModule(ctx context.Context, name, dir string) (*dangModule, error) 
 	if err != nil {
 		return nil, err
 	}
+	return loadModule(ctx, dangModuleCacheFromContext(ctx), dir, &dangModule{dir: dir, name: name})
+}
 
+// stdModuleKey keys a std module in the Dang-module cache, apart from any
+// directory on the host.
+type stdModuleKey struct{ dir string }
+
+// loadStdModule is loadDangModule for the std module in dir, a directory of
+// stdFS (see std.go): one instance per build too, however many modules import
+// it, or per WithStdModuleCache cache.
+func loadStdModule(ctx context.Context, name, dir string) (*dangModule, error) {
+	cache := dangModuleCacheFromContext(ctx)
+	if std, ok := ctx.Value(stdModuleCacheKey{}).(*sync.Map); ok {
+		cache = std
+	}
+	return loadModule(ctx, cache, stdModuleKey{dir}, &dangModule{dir: dir, std: true, name: name})
+}
+
+type stdModuleCacheKey struct{}
+
+// WithStdModuleCache attaches a cache of compiled std modules to ctx, which
+// outlives builds: std modules never change, so an editor checking one
+// directory after another, or the same one again after an edit, compiles each
+// once, and the parses it keeps of unchanged files, which hold their imports'
+// types, keep agreeing with the files it parses again. For type checking: a
+// std module evaluated from it runs its top-level code once per cache, not
+// per build.
+func WithStdModuleCache(ctx context.Context, cache *sync.Map) context.Context {
+	return context.WithValue(ctx, stdModuleCacheKey{}, cache)
+}
+
+// loadModule returns the module cached under key in cache, or compiles mod
+// and caches it there.
+func loadModule(ctx context.Context, cache *sync.Map, key any, mod *dangModule) (*dangModule, error) {
 	// Cycle detection against the active compile path. See compileStackFromContext.
 	stack := compileStackFromContext(ctx)
 	for i, d := range stack {
-		if d == dir {
-			chain := append(append([]string(nil), stack[i:]...), dir)
+		if d == mod.dir {
+			chain := append(append([]string(nil), stack[i:]...), mod.dir)
 			return nil, fmt.Errorf("import cycle detected: %s", strings.Join(chain, " -> "))
 		}
 	}
 
-	cache := dangModuleCacheFromContext(ctx)
 	if cache != nil {
-		if v, ok := cache.Load(dir); ok {
+		if v, ok := cache.Load(key); ok {
 			return v.(*dangModule), nil
 		}
 	}
 
-	mod := &dangModule{dir: dir, name: name}
-	if err := mod.compile(pushCompileStack(ctx, dir)); err != nil {
+	if err := mod.compile(pushCompileStack(ctx, mod.dir)); err != nil {
 		return nil, err
 	}
 
 	// Store only after a successful compile: a failed load leaves no marker, so a
 	// later pass (e.g. the LSP re-inferring after an edit) retries from scratch.
-	// Imports infer sequentially, dependencies before dependents, so no
-	// LoadOrStore race here — the same discipline the schema-module cache
-	// relies on.
+	// Imports infer sequentially, dependencies before dependents, so within a
+	// build there is no race here — the same discipline the schema-module
+	// cache relies on. A std module cache is shared across builds, which may
+	// run at once: the first module stored is the one every build gets.
 	if cache != nil {
-		cache.Store(dir, mod)
+		if v, loaded := cache.LoadOrStore(key, mod); loaded {
+			return v.(*dangModule), nil
+		}
 	}
 	return mod, nil
 }
@@ -134,7 +175,14 @@ func loadDangModule(ctx context.Context, name, dir string) (*dangModule, error) 
 // compiled under a different scope is rejected by Select.Infer when it touches a
 // `let` member (and permitted for a `pub` one). See moduleScope.
 func (m *dangModule) compile(ctx context.Context) error {
-	subCtx, blocks, err := parseModuleBlocks(ctx, m.dir)
+	var subCtx context.Context
+	var blocks []*FileBlock
+	var err error
+	if m.std {
+		subCtx, blocks, m.sources, err = parseStdModuleBlocks(ctx, m.dir)
+	} else {
+		subCtx, blocks, err = parseModuleBlocks(ctx, m.dir)
+	}
 	if err != nil {
 		return err
 	}
@@ -148,7 +196,7 @@ func (m *dangModule) compile(ctx context.Context) error {
 	subCtx = withModuleScope(subCtx, &moduleScope{label: "module:" + m.dir, dang: m})
 
 	if err := InferDirectoryFiles(subCtx, blocks, typeScope, fresh); err != nil {
-		return ConvertInferError(err)
+		return withSourceText(ConvertInferError(err), m.sources)
 	}
 
 	m.typeScope = typeScope
@@ -230,7 +278,9 @@ func (m *dangModule) valueScope(ctx context.Context) (ValueScope, error) {
 	vs := newDirectoryValueScope(m.typeScope)
 	// Give the module its own eval context so runtime errors point at the
 	// module's files rather than the importer's.
-	mctx := WithEvalContext(withEvaluatingModule(ctx, m), NewEvalContext(m.dir, ""))
+	evalCtx := NewEvalContext(m.dir, "")
+	evalCtx.sources = m.sources
+	mctx := WithEvalContext(withEvaluatingModule(ctx, m), evalCtx)
 	if err = evaluateDirectoryFiles(mctx, m.blocks, vs); err != nil {
 		keep = !cutShort(ctx, err)
 		return nil, err
@@ -457,4 +507,17 @@ func moduleImportContext(ctx context.Context, dir string) (context.Context, erro
 	// version does not come from this config either.)
 	ctx = ContextWithProjectConfig(ctx, configPath, &ProjectConfig{})
 	return ctx, nil
+}
+
+// parseStdModuleBlocks is parseModuleBlocks for a std module, read from
+// stdFS: isolated from the importer like any module, with no dang.toml of its
+// own, so its imports are the builtin imports and other std modules, and its
+// source is the running Dang's version, whatever the importer's is or an
+// embedder pins.
+func parseStdModuleBlocks(ctx context.Context, dir string) (context.Context, []*FileBlock, map[string]string, error) {
+	ctx = context.WithValue(ctx, importConfigsKey{}, []ImportConfig(nil))
+	ctx = withoutContextVersion(ctx)
+	ctx = ContextWithProjectConfig(ctx, path.Join(dir, "dang.toml"), &ProjectConfig{})
+	ctx, blocks, _, sources, err := parseFSBlocks(ctx, stdFS, dir)
+	return ctx, blocks, sources, err
 }

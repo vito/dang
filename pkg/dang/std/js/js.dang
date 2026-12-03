@@ -1,7 +1,8 @@
-# JavaScript interop. A binding module is an ordinary Dang module whose
-# declarations carry @js: `dang build --target js` calls the named export of
-# the JS module instead of the declaration's body, which stays the
-# interpreter's fallback.
+# JavaScript interop, for `import JS`. A binding module is an ordinary Dang
+# module whose declarations carry @js: `dang build --target js` calls the
+# named export of the JS module instead of the declaration's body, which stays
+# the interpreter's fallback. Only these directives mean anything to the JS
+# backend: a program's own @js or @async is plain metadata.
 
 """
 binds a function to an export of a JavaScript module (an .mjs file, relative
@@ -29,26 +30,15 @@ an exception thrown by the JavaScript code behind a @js binding, or a value it
 returned that doesn't fit the declared type; name is the JS error's name
 (TypeError, RangeError, ...)
 """
-@example(```dang
-{ raise JSError(message: "boom", name: "RangeError") } rescue {
-  e: JSError! => e.name
-}
-```)
 type JSError implements Error {
   """
   the JS error's message
   """
-  @example(```dang
-  JSError(message: "boom", name: "TypeError").message
-  ```)
   message: String!
 
   """
   the JS error's name: TypeError, RangeError, ..., or Error for a thrown
   non-Error value
   """
-  @example(```dang
-  JSError(message: "boom", name: "TypeError").name
-  ```)
   name: String!
 }
