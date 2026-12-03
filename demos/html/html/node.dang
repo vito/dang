@@ -250,7 +250,7 @@ let attrList(
   aria: Map[String!],
   extra: Map[String!],
 ): [Attr!]! {
-  attrs.flatMap { a => if (a != null) { [a] } else { [] } }
+  attrs.compact
     + mapAttrs(dataset) { k => "data-" + dataName(k) }
     + mapAttrs(aria) { k => "aria-" + k }
     + mapAttrs(extra) { k => k }
