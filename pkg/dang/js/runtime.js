@@ -2088,6 +2088,166 @@ function $prop(o, k) {
   return v;
 }
 
+// ---- GraphQL ----
+// GraphQL runs only in @async code (see jsgen_graphql.go). A GraphQL object
+// is a $Chain: the fields reaching it from its import's root, each [key,
+// text] (text the field with its arguments, as GraphQL), queried for nothing
+// yet. A leaf field or a {{ }} selection off a chain runs one query, through
+// $gq.post, and materializes the response's data by a spec the compiler
+// writes for its type:
+//   "i" Int, "f" Float, "s" String, ID and string scalars, "b" Boolean,
+//   "j" another scalar (JSON text), ["e", ns] an enum, ["l", s] a list,
+//   ["r", [[key, s], ...], floats] a record of the selected fields,
+//   ["u", {Type: [class, fields, floats]}, fields, floats] an abstract
+//   type's inline fragments: the class of __typename's fragment holding its
+//   fields (and the common ones), else a record of the common ones.
+// Numbers keep their JSON text until they materialize, so an Int past 2^53
+// raises instead of rounding.
+
+class $Chain {
+  constructor(imp, op, path) { this.imp = imp; this.op = op; this.path = path; }
+}
+
+const $gq = {
+  // endpoint is where an import's queries are posted: the host's proxy,
+  // which sends them on with the import's credentials. A host may replace
+  // it, or post (imp, body) => Promise of the response's text.
+  endpoint(imp) { return "/graphql/" + encodeURIComponent(imp); },
+  post: null,
+  root(imp, op) { return new $Chain(imp, op, []); },
+  step(c, key, text) { return new $Chain(c.imp, c.op, c.path.concat([[key, text]])); },
+  leaf(c, key, text, spec) { return $gqRun(c.imp, c.op, c.path.concat([[key, text]]), "", spec); },
+  select(c, sel, spec) {
+    if (c.path.length === 0) $runtimeError("a selection needs a field to select from");
+    return $gqRun(c.imp, c.op, c.path, sel, spec);
+  },
+};
+
+// $gqLit writes a JS value as a GraphQL argument literal: lists, input
+// objects (records), enums by name, strings quoted.
+function $gqLit(v) {
+  if (v == null) return "null";
+  if (typeof v === "string") return JSON.stringify(v);
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) $runtimeError("GraphQL argument " + v + " is not a finite number");
+    return String(v);
+  }
+  if (typeof v === "boolean") return String(v);
+  if (v instanceof $Enum) return v.name;
+  if (Array.isArray(v)) return "[" + v.map($gqLit).join(",") + "]";
+  const ks = Object.keys(v).filter((k) => typeof v[k] !== "function" && v[k] != null);
+  return "{" + ks.map((k) => k + ":" + $gqLit(v[k])).join(",") + "}";
+}
+
+async function $gqRun(imp, op, path, sel, spec) {
+  let text = sel;
+  for (let i = path.length - 1; i >= 0; i--) text = path[i][1] + (text ? " { " + text + " }" : "");
+  const body = JSON.stringify({ query: op + " { " + text + " }" });
+  let res;
+  try {
+    if ($gq.post) res = await $gq.post(imp, body);
+    else {
+      const r = await fetch($gq.endpoint(imp), { method: "POST", headers: { "Content-Type": "application/json" }, body });
+      res = await r.text();
+      if (!r.ok) $runtimeError("GraphQL request to " + imp + " failed: " + r.status + " " + res.trim());
+    }
+  } catch (e) {
+    if (e instanceof $Raised) throw e;
+    $runtimeError("GraphQL request to " + imp + " failed: " + (e && e.message !== undefined ? e.message : String(e)));
+  }
+  let raw;
+  try {
+    raw = $jsonDecode(res, false);
+  } catch (e) {
+    if (e instanceof $DataError) $runtimeError("GraphQL response from " + imp + ": " + e.message);
+    throw e;
+  }
+  if (!(raw instanceof Map)) $runtimeError("GraphQL response from " + imp + " is not an object");
+  const errs = raw.get("errors");
+  if (Array.isArray(errs) && errs.length > 0) {
+    const first = errs[0] instanceof Map ? errs[0] : new Map();
+    const e = new $GraphQLError(typeof first.get("message") === "string" ? first.get("message") : "GraphQL error");
+    const p = first.get("path");
+    if (Array.isArray(p)) e.path = p.map((s) => (s instanceof $Num ? s.s : String(s)));
+    const ext = first.get("extensions");
+    if (ext instanceof Map && ext.size > 0) e.extensions = $renderJSON(ext, true, true, "", 0);
+    throw new $Raised(e);
+  }
+  let data = raw.get("data");
+  let where = "";
+  for (const [key] of path) {
+    data = $gqDig(data, key);
+    where = $joinField(where, key);
+  }
+  return $gqMat(data, spec, where);
+}
+
+function $gqDig(v, key) {
+  if (v == null) return null;
+  if (Array.isArray(v)) return v.map((x) => $gqDig(x, key));
+  return v instanceof Map && v.has(key) ? v.get(key) : null;
+}
+
+function $gqMat(raw, s, path) {
+  if (raw == null) return null;
+  if (Array.isArray(raw) && (s[0] === "r" || s[0] === "u")) {
+    // A selection off a list reaches into each element.
+    return raw.map((x, i) => $gqMat(x, s, $joinIndex(path, i)));
+  }
+  const fail = (msg) => $runtimeError($matErr(path, msg));
+  if (typeof s === "string") {
+    switch (s) {
+      case "i": {
+        const n = raw instanceof $Num ? $numInt(raw.s) : undefined;
+        if (n === undefined) {
+          if (raw instanceof $Num && $rat(raw.s) && $rat(raw.s).d === 1n) fail("integer " + raw.s + " is outside the JS backend's 53-bit Int range");
+          fail("expected int, got " + $dataKind(raw));
+        }
+        return n;
+      }
+      case "f": {
+        const f = raw instanceof $Num ? $numFloat(raw.s) : undefined;
+        if (f === undefined) fail("expected number, got " + $dataKind(raw));
+        return f;
+      }
+      case "s":
+        if (typeof raw !== "string") fail("expected string, got " + $dataKind(raw));
+        return raw;
+      case "b":
+        if (typeof raw !== "boolean") fail("expected boolean, got " + $dataKind(raw));
+        return raw;
+      case "j":
+        return typeof raw === "string" ? raw : $renderJSON(raw, true, true, "", 0);
+    }
+  }
+  switch (s[0]) {
+    case "e": {
+      const x = typeof raw === "string" && Object.prototype.hasOwnProperty.call(s[1], raw) ? s[1][raw] : undefined;
+      if (!(x instanceof $Enum)) fail("invalid enum value " + $goQuote(String(raw)));
+      return x;
+    }
+    case "l":
+      if (!Array.isArray(raw)) fail("expected array, got " + $dataKind(raw));
+      return raw.map((x, i) => $gqMat(x, s[1], $joinIndex(path, i)));
+    case "r":
+      return $gqRec(raw, s[1], s[2], path);
+    case "u": {
+      const t = raw instanceof Map ? raw.get("__typename") : undefined;
+      const frag = typeof t === "string" && Object.prototype.hasOwnProperty.call(s[1], t) ? s[1][t] : null;
+      if (!frag) return $gqRec(raw, s[2], s[3], path);
+      return $own(new frag[0](), $gqRec(raw, frag[1], null, path));
+    }
+  }
+  fail("cannot materialize GraphQL data");
+}
+
+function $gqRec(raw, fields, floats, path) {
+  if (!(raw instanceof Map)) $runtimeError($matErr(path, "expected object, got " + $dataKind(raw)));
+  const o = {};
+  for (const [k, fs] of fields) o[k] = $gqMat(raw.has(k) ? raw.get(k) : null, fs, $joinField(path, k));
+  return floats ? $floatFields(o, floats) : o;
+}
+
 const $fn = {
   print(v) { $stdout($disp(v)); return null; },
   toString(v) { return $disp(v); },
@@ -2104,4 +2264,6 @@ const $rt = {
   eq: $eq,
   Raised: $Raised,
   setStdout(f) { $stdout = f; },
+  // graphql is where the app's queries go: see $gq.
+  graphql: $gq,
 };
