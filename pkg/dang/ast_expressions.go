@@ -3271,12 +3271,14 @@ func (o *ObjectSelection) buildGraphQLQuery(ctx context.Context, scope ValueScop
 // `{ __typename ... on User { name } ... on Post { title } }`. Each
 // fragment's fields are built as any selection's are, with their aliases,
 // arguments, and nested selections and fragments. A fragment selecting no
-// fields (a lazy one) needs only the __typename.
+// fields (a lazy one) is only queried alone, on a GraphQL value (see
+// evalGraphQLLazyInlineFragments): its result is a value to select from
+// later, which a selection's result, data, can't be.
 func (o *ObjectSelection) buildInlineFragmentQuery(ctx context.Context, scope ValueScope, baseQuery *querybuilder.Selection, fragments []*InlineFragment) (*querybuilder.Selection, error) {
 	entries := []querybuilder.SelectionField{{Name: "__typename"}}
 	for _, frag := range fragments {
 		if len(frag.Fields) == 0 {
-			continue
+			return nil, fmt.Errorf("... on %s selects no fields: a fragment without fields narrows a value only on its own, outside a selection", frag.TypeName.Name)
 		}
 		sub, err := o.buildGraphQLQuery(ctx, scope, querybuilder.Query(), frag.Fields)
 		if err != nil {
