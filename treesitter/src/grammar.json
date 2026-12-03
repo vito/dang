@@ -3328,6 +3328,17 @@
         },
         {
           "type": "FIELD",
+          "name": "suffix_directives",
+          "content": {
+            "type": "REPEAT",
+            "content": {
+              "type": "SYMBOL",
+              "name": "directive_application"
+            }
+          }
+        },
+        {
+          "type": "FIELD",
           "name": "def",
           "content": {
             "type": "CHOICE",
