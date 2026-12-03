@@ -103,6 +103,7 @@ pass test_else_if.dang
 pass test_emit_basic.dang
 pass test_emit_rows.dang
 pass test_emit_validation.dang
+pass test_emit_variance.dang
 graphql test_enum.dang
 graphql test_enum_argument.dang
 pass test_enum_contextual.dang

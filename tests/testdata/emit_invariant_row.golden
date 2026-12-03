@@ -1,0 +1,11 @@
+[1m[31mError:[0m this emits Box[A!], but send may only emit Box[AB!]: handle it, and emit it as a Box[AB!] (`… handle { x: Box[A!]! => emit x.map { … } }`)
+  [2m[34m--> errors/emit_invariant_row.dang:17:3[0m
+ [2m    |[0m
+ [2m 15 | let send(a: A!): Int! emits Box[AB!] {[0m
+ [2m 16 |   let boxed: Box[A!]! = Box(a)[0m
+ [2m[34m[1m 17 | [0m  emit boxed
+[2m         [31m^^^^^^^^^^[0m
+ [2m 18 |   1[0m
+ [2m 19 | }[0m
+ [2m    |[0m
+

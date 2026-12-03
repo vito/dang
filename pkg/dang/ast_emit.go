@@ -141,27 +141,62 @@ func (h *HandleExpr) ReferencedSymbols() []string {
 func (h *HandleExpr) Body() hm.Expression                { return h }
 func (h *HandleExpr) GetSourceLocation() *SourceLocation { return h.Loc }
 
-// inferHandled resolves the types handled by clauses, keyed.
-func inferHandled(ctx context.Context, env hm.Env, fresh hm.Fresher, clauses []*HandleClause) (map[string]hm.Type, error) {
+// bareGenericType returns the generic type a clause type names without type
+// arguments (`Cmd`, `Cmd!`), if it does.
+func bareGenericType(ctx context.Context, env hm.Env, fresh hm.Fresher, n TypeNode) (*Type, bool) {
+	if nn, ok := n.(NonNullTypeNode); ok {
+		n = nn.Elem
+	}
+	named, ok := n.(*NamedTypeNode)
+	if !ok {
+		return nil, false
+	}
+	t, err := named.resolve(ctx, env, fresh)
+	if err != nil {
+		return nil, false
+	}
+	mod, ok := t.(*Type)
+	if !ok || !mod.IsGeneric() {
+		return nil, false
+	}
+	return mod, true
+}
+
+// inferHandled resolves the types handled by clauses, keyed, and the
+// clauses written without type arguments (`c: Cmd =>`), whose types are
+// what the handled code emits (see takeOpen).
+func inferHandled(ctx context.Context, env hm.Env, fresh hm.Fresher, clauses []*HandleClause) (map[string]hm.Type, map[string]*HandleClause, error) {
 	handles := map[string]hm.Type{}
+	open := map[string]*HandleClause{}
 	for _, c := range clauses {
+		if generic, ok := bareGenericType(ctx, env, fresh, c.Type); ok {
+			key, _ := emitKey(generic)
+			if _, dup := handles[key]; dup {
+				return nil, nil, NewInferError(fmt.Errorf("%s is handled twice; a handle takes one type per type constructor", key), c)
+			}
+			handles[key] = nil
+			open[key] = c
+			c.Key = key
+			c.MatchType = nil
+			continue
+		}
 		t, err := c.Type.Infer(ctx, env, fresh)
 		if err != nil {
-			return nil, NewInferError(err, c)
+			return nil, nil, NewInferError(err, c)
 		}
 		t = emitRowType(t)
 		key, ok := emitKey(t)
 		if !ok {
-			return nil, NewInferError(fmt.Errorf("handle clauses take values of a named type, got %s", showEmit(t)), c)
+			return nil, nil, NewInferError(fmt.Errorf("handle clauses take values of a named type, got %s", showEmit(t)), c)
 		}
 		if _, dup := handles[key]; dup {
-			return nil, NewInferError(fmt.Errorf("%s is handled twice; a handle takes one type per type constructor", key), c)
+			return nil, nil, NewInferError(fmt.Errorf("%s is handled twice; a handle takes one type per type constructor", key), c)
 		}
 		handles[key] = t
 		c.Key = key
 		c.MatchType = t
 	}
-	return handles, nil
+	return handles, open, nil
 }
 
 func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
@@ -169,14 +204,21 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		if len(h.Clauses) == 0 {
 			return nil, NewInferError(fmt.Errorf("handle needs at least one clause, `x: T! => …`"), h)
 		}
-		handles, err := inferHandled(ctx, env, fresh, h.Clauses)
+		handles, open, err := inferHandled(ctx, env, fresh, h.Clauses)
 		if err != nil {
 			return nil, err
 		}
-		bodyCtx := withEmitScope(ctx, &emitScope{kind: esHandler, handles: handles})
+		bodyCtx := withEmitScope(ctx, &emitScope{kind: esHandler, handles: handles, open: open})
 		t, err := h.Operand.Infer(bodyCtx, env, fresh)
 		if err != nil {
 			return nil, err
+		}
+		for _, c := range h.Clauses {
+			if open[c.Key] == c && c.MatchType == nil {
+				return nil, NewInferError(fmt.Errorf(
+					"the handled code emits no %s, so there's nothing to infer `%s: %s`'s type arguments from; write them (`%s: %s[…]! =>`), or drop the clause",
+					c.Key, c.Binding.Name, c.Key, c.Binding.Name, c.Key), c)
+			}
 		}
 		// Clauses run in the handle's own extent: what they emit goes to the
 		// handlers around it, and what they write is the enclosing code's.

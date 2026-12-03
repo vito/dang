@@ -236,10 +236,25 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 }
 
 // emitRow returns the row a function declares (nil without one), and the
-// name the row is the function's in messages.
+// name the row is the function's in messages. A method declaring none takes
+// the row of the interface member it implements, looked up by name.
 func (f *FunctionBase) emitRow(ctx context.Context, env hm.Env, fresh hm.Fresher) ([]hm.Type, string, error) {
+	latent := f.fnEffects().latent
+	if f.emitsNodes == nil {
+		if self := methodSelfFrame(env); self != nil && f.declName != "" {
+			name := f.declName
+			latent.inheritEmits = func() []hm.Type {
+				row, _ := inheritedEmitRow(self, name)
+				return row
+			}
+			if row, from := inheritedEmitRow(self, name); row != nil {
+				return row, fmt.Sprintf("%s (as %s)", f.EffectName, from), nil
+			}
+		}
+		return nil, f.EffectName, nil
+	}
 	row, err := inferEmitRow(ctx, env, fresh, f.emitsNodes)
-	f.fnEffects().latent.declaredEmits = row
+	latent.declaredEmits = row
 	return row, f.EffectName, err
 }
 

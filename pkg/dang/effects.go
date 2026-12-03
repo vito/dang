@@ -70,6 +70,9 @@ type Effect struct {
 	// declaredEmits is a function's declared row (emits.go).
 	emits         []emitElem
 	declaredEmits []hm.Type
+	// inheritEmits looks up the row of the interface member a method
+	// declaring none implements.
+	inheritEmits func() []hm.Type
 
 	// effParam: the function owning the parameter, and why it must be bound
 	// to a pure function: because it escapes, or because it is called inside
