@@ -1,7 +1,12 @@
-# A handler takes one instance of a generic type: a child's commands must be
-# mapped to the parent's before they can be emitted as its own.
-type Cmd[m] {
+# A child's commands are of the wrong type to emit as the parent's, even with
+# Cmd covariant: a CounterMsg is no Msg. They must be mapped to the parent's
+# first, which Cmd's map does, so the error suggests it.
+type Cmd[+m] {
   name: String!
+
+  map[b](&f(msg: m): b): Cmd[b]! {
+    Cmd(name)
+  }
 }
 
 interface Comp[m] {
