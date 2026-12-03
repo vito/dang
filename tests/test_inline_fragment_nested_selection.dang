@@ -4,11 +4,14 @@
 import Test
 
 let hits = search(query: "John").{{
-  ... on User {{ name, manager.{{name}}, posts(first: 2).{{
-    posts.{{title, author.{{status}}}},
-    pageInfo.{{hasNextPage}}
-  }} }}
-
+  ... on User {{
+    name,
+    manager.{{name}},
+    posts(first: 2).{{
+      posts.{{title, author.{{status}}}},
+      pageInfo.{{hasNextPage}}
+    }}
+  }}
   ... on Post {{ title }}
 }}
 
