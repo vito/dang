@@ -102,7 +102,7 @@ func loadDangModule(ctx context.Context, name, dir string) (*dangModule, error) 
 	if err != nil {
 		return nil, err
 	}
-	return loadModule(ctx, dir, &dangModule{dir: dir, name: name})
+	return loadModule(ctx, dangModuleCacheFromContext(ctx), dir, &dangModule{dir: dir, name: name})
 }
 
 // stdModuleKey keys a std module in the Dang-module cache, apart from any
@@ -111,14 +111,31 @@ type stdModuleKey struct{ dir string }
 
 // loadStdModule is loadDangModule for the std module in dir, a directory of
 // stdFS (see std.go): one instance per build too, however many modules import
-// it.
+// it, or per WithStdModuleCache cache.
 func loadStdModule(ctx context.Context, name, dir string) (*dangModule, error) {
-	return loadModule(ctx, stdModuleKey{dir}, &dangModule{dir: dir, std: true, name: name})
+	cache := dangModuleCacheFromContext(ctx)
+	if std, ok := ctx.Value(stdModuleCacheKey{}).(*sync.Map); ok {
+		cache = std
+	}
+	return loadModule(ctx, cache, stdModuleKey{dir}, &dangModule{dir: dir, std: true, name: name})
 }
 
-// loadModule returns the module cached under key, or compiles mod and caches
-// it there.
-func loadModule(ctx context.Context, key any, mod *dangModule) (*dangModule, error) {
+type stdModuleCacheKey struct{}
+
+// WithStdModuleCache attaches a cache of compiled std modules to ctx, which
+// outlives builds: std modules never change, so an editor checking one
+// directory after another, or the same one again after an edit, compiles each
+// once, and the parses it keeps of unchanged files, which hold their imports'
+// types, keep agreeing with the files it parses again. For type checking: a
+// std module evaluated from it runs its top-level code once per cache, not
+// per build.
+func WithStdModuleCache(ctx context.Context, cache *sync.Map) context.Context {
+	return context.WithValue(ctx, stdModuleCacheKey{}, cache)
+}
+
+// loadModule returns the module cached under key in cache, or compiles mod
+// and caches it there.
+func loadModule(ctx context.Context, cache *sync.Map, key any, mod *dangModule) (*dangModule, error) {
 	// Cycle detection against the active compile path. See compileStackFromContext.
 	stack := compileStackFromContext(ctx)
 	for i, d := range stack {
@@ -128,7 +145,6 @@ func loadModule(ctx context.Context, key any, mod *dangModule) (*dangModule, err
 		}
 	}
 
-	cache := dangModuleCacheFromContext(ctx)
 	if cache != nil {
 		if v, ok := cache.Load(key); ok {
 			return v.(*dangModule), nil
@@ -141,11 +157,14 @@ func loadModule(ctx context.Context, key any, mod *dangModule) (*dangModule, err
 
 	// Store only after a successful compile: a failed load leaves no marker, so a
 	// later pass (e.g. the LSP re-inferring after an edit) retries from scratch.
-	// Imports infer sequentially, dependencies before dependents, so no
-	// LoadOrStore race here — the same discipline the schema-module cache
-	// relies on.
+	// Imports infer sequentially, dependencies before dependents, so within a
+	// build there is no race here — the same discipline the schema-module
+	// cache relies on. A std module cache is shared across builds, which may
+	// run at once: the first module stored is the one every build gets.
 	if cache != nil {
-		cache.Store(key, mod)
+		if v, loaded := cache.LoadOrStore(key, mod); loaded {
+			return v.(*dangModule), nil
+		}
 	}
 	return mod, nil
 }

@@ -191,6 +191,26 @@ func TestStdModuleImports(t *testing.T) {
 	require.Equal(t, "main.dang", a.Diagnostics()[0].Path)
 }
 
+// An editor re-analyzing after an edit reuses the parses of unchanged files,
+// which hold the std module types they were checked with: with a shared
+// StdModuleCache, the edited file's import is the same module.
+func TestStdModuleCacheAcrossEdits(t *testing.T) {
+	ctx := context.Background()
+	src := fstest.MapFS{
+		"lib.dang":  &fstest.MapFile{Data: []byte("import Html\n\npub hello: Node[String!]! { p(\"hi\") }\n")},
+		"main.dang": &fstest.MapFile{Data: []byte("import Html\n\npub page: Node[String!]! { hello }\n")},
+	}
+	opts := analysis.Options{Focus: "main.dang", Parses: &analysis.ParseCache{}, StdModuleCache: &sync.Map{}}
+	a, err := analysis.Analyze(ctx, src, ".", opts)
+	require.NoError(t, err)
+	require.Empty(t, a.Diagnostics())
+
+	src["main.dang"] = &fstest.MapFile{Data: []byte("import Html\n\npub page: Node[String!]! { div { [hello] } }\n")}
+	a, err = analysis.Analyze(ctx, src, ".", opts)
+	require.NoError(t, err)
+	require.Empty(t, a.Diagnostics())
+}
+
 func TestResolveImportsAddsImports(t *testing.T) {
 	schema, err := dang.SchemaFromSDLFile(filepath.Join("..", "..", "..", "tests", "gqlserver", "schema.graphqls"))
 	require.NoError(t, err)
