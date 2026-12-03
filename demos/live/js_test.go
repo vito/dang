@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vito/dang/v2/pkg/dang"
 )
@@ -90,6 +91,39 @@ var jsScripts = map[string]jsScript{
 			`cmd storage.save {"key":"counter:plums","value":"0"}`,
 		},
 	},
+	// A "timer" event fires the oldest timer the app armed with Live's
+	// after, moving the host's clock on by its delay; now answers with that
+	// clock (see fakeClockStart), so both runtimes see the same times.
+	"clock": {
+		app: "clock",
+		events: []jsEvent{
+			{Type: "timer"},
+			{Version: 3, Path: "2.1", Type: "click"},
+			{Type: "timer"},
+			{Type: "timer"},
+			{Version: 9, Path: "2.1", Type: "click"},
+			{Version: 11, Path: "2.2", Type: "click"},
+			{Type: "timer"},
+		},
+		want: []string{
+			`cmd time.now {}`,
+			`cmd time.after {"ms":750}`,
+			`cmd time.after {"ms":1000}`,
+		},
+	},
+}
+
+// fakeClockStart is when the fake host's clock starts:
+// 2026-11-28T14:03:11.250Z. Its offset is fakeClockOffset (UTC-5).
+const (
+	fakeClockStart  = 1795874591250
+	fakeClockOffset = -300
+)
+
+// fakeTimer is a timer an app armed: the command's id, and its delay.
+type fakeTimer struct {
+	id int
+	ms int64
 }
 
 // wireCommand is a command as a runtime sends it to its host.
@@ -107,6 +141,25 @@ type fakeHost struct {
 	storage map[string]string
 	log     []string
 	answer  func(id int, result string) (view, cmds string)
+
+	// clock is the time now answers with, in unix ms, and timers the
+	// timers armed and not fired yet, oldest first (see fire).
+	clock  int64
+	timers []fakeTimer
+}
+
+// fire fires the oldest timer, when its time comes: it moves the clock on
+// by the timer's delay and answers it.
+func (h *fakeHost) fire(t *testing.T) {
+	t.Helper()
+	if len(h.timers) == 0 {
+		t.Fatal("no timer to fire")
+	}
+	timer := h.timers[0]
+	h.timers = h.timers[1:]
+	h.clock += max(0, timer.ms)
+	view, cmds := h.answer(timer.id, "null")
+	h.render(t, view, cmds)
 }
 
 func (h *fakeHost) render(t *testing.T, view, cmds string) {
@@ -118,21 +171,33 @@ func (h *fakeHost) render(t *testing.T, view, cmds string) {
 	}
 	for _, c := range sent {
 		h.log = append(h.log, fmt.Sprintf("cmd %s.%s %s", c.Module, c.Name, c.Args))
-		var args map[string]string
+		var args struct {
+			Key, Value string
+			MS         int64 `json:"ms"`
+		}
 		if err := json.Unmarshal([]byte(c.Args), &args); err != nil {
 			t.Fatalf("command args %s: %v", c.Args, err)
 		}
 		switch c.Module + "." + c.Name {
 		case "storage.load":
 			result := "null"
-			if v, ok := h.storage[args["key"]]; ok {
+			if v, ok := h.storage[args.Key]; ok {
 				b, _ := json.Marshal(v)
 				result = string(b)
 			}
 			view, cmds := h.answer(c.ID, result)
 			h.render(t, view, cmds)
 		case "storage.save":
-			h.storage[args["key"]] = args["value"]
+			h.storage[args.Key] = args.Value
+		case "time.now":
+			b, _ := json.Marshal(map[string]any{
+				"time":          time.UnixMilli(h.clock).UTC().Format("2006-01-02T15:04:05.000Z"),
+				"offsetMinutes": fakeClockOffset,
+			})
+			view, cmds := h.answer(c.ID, string(b))
+			h.render(t, view, cmds)
+		case "time.after":
+			h.timers = append(h.timers, fakeTimer{c.ID, args.MS})
 		case "dom.focus":
 		default:
 			t.Fatalf("unknown command %+v", c)
@@ -141,7 +206,7 @@ func (h *fakeHost) render(t *testing.T, view, cmds string) {
 }
 
 func newFakeHost(storage map[string]string) *fakeHost {
-	h := &fakeHost{storage: map[string]string{}}
+	h := &fakeHost{storage: map[string]string{}, clock: fakeClockStart}
 	for k, v := range storage {
 		h.storage[k] = v
 	}
@@ -185,6 +250,10 @@ func serverLog(t *testing.T, script jsScript) []string {
 	}
 	host.render(t, view, cmds)
 	for _, ev := range script.events {
+		if ev.Type == "timer" {
+			host.fire(t)
+			continue
+		}
 		view, cmds, err := v.handle(ctx, mod, fireSrc(ev))
 		if err != nil {
 			t.Fatalf("%+v: %v", ev, err)

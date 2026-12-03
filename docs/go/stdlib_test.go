@@ -1,9 +1,12 @@
 package dangdocs
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/vito/booklit"
+	"github.com/vito/dang/v2/pkg/dang"
 )
 
 func TestReplacementTag(t *testing.T) {
@@ -17,6 +20,46 @@ func TestReplacementTag(t *testing.T) {
 	for replacement, want := range cases {
 		if got := replacementTag(replacement); got != want {
 			t.Errorf("replacementTag(%q) = %q, want %q", replacement, got, want)
+		}
+	}
+}
+
+// A prelude type's cards cover its fields and its statics, not only its
+// methods: LocalDateTime's dateTime, and DateTime.fromUnixMs and DateTime.day.
+func TestPreludeDefsCoverFieldsAndStatics(t *testing.T) {
+	signatures := func(defs []dang.BuiltinDef) map[string]dang.BuiltinDef {
+		bySig := map[string]dang.BuiltinDef{}
+		for _, d := range defs {
+			bySig[signature(d, "")] = d
+		}
+		return bySig
+	}
+	timeType, ok := preludeTypeByName("DateTime")
+	if !ok {
+		t.Fatal("no prelude DateTime")
+	}
+	localType, ok := preludeTypeByName("LocalDateTime")
+	if !ok {
+		t.Fatal("no prelude LocalDateTime")
+	}
+	for _, tc := range []struct {
+		defs []dang.BuiltinDef
+		want []string
+	}{
+		{preludeMemberDefs(timeType), []string{"unixMs: Int!", "add(ms: Int!): DateTime!"}},
+		{preludeMemberDefs(localType), []string{"dateTime: DateTime!", "offsetMinutes: Int!", "dayKey: String!"}},
+		{preludeStaticDefs(timeType), []string{"fromUnixMs(ms: Int!): DateTime!", "day: Int!"}},
+	} {
+		got := signatures(tc.defs)
+		for _, sig := range tc.want {
+			d, ok := got[sig]
+			if !ok {
+				t.Errorf("no card %q among %v", sig, slices.Collect(maps.Keys(got)))
+				continue
+			}
+			if d.Doc == "" || d.Example == "" {
+				t.Errorf("card %q has no description or example", sig)
+			}
 		}
 	}
 }
