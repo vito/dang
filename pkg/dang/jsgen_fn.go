@@ -259,6 +259,9 @@ func (g *jsGen) classOf(d *jsDecl) *jsClass {
 		switch f := form.(type) {
 		case *FieldDecl:
 			if fd := f.funDecl(); fd != nil {
+				if b := jsBindingOf(fd.Directives, f.Name.Name); b != nil {
+					g.failAt(b.app, "@js binds top-level functions, not methods like %s.%s", od.Name.Name, f.Name.Name)
+				}
 				c.methods[f.Name.Name] = fd
 				c.order = append(c.order, f.Name.Name)
 				if g.isAssigned(d.mod, f.Name.Name) && !isGetterFn(fd) {

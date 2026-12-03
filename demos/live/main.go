@@ -63,7 +63,8 @@ func main() {
 	ctx := context.Background()
 	start := time.Now()
 	if *inBrowser {
-		js, err := dang.CompileJS(ctx, dir, dang.JSOptions{})
+		// A dev server: values passed to @js bindings are frozen.
+		js, err := dang.CompileJS(ctx, dir, dang.JSOptions{Dev: true})
 		if err != nil {
 			log.Fatalf("compiling %s to JS: %v", dir, err)
 		}

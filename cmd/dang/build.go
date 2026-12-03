@@ -11,13 +11,18 @@ import (
 
 func buildCmd() *cobra.Command {
 	var target, out, global string
-	var allowUnsupported bool
+	var allowUnsupported, dev bool
 	cmd := &cobra.Command{
 		Use:   "build --target js [flags] <file|directory>",
 		Short: "Compile a Dang module to another target (experimental: js)",
 		Long: `Compile a type-checked Dang module, and the native Dang modules it
 imports, to a single JavaScript file. The file assigns the module's public
 declarations to a global (Dang by default; also module.exports under node).
+
+Functions marked @js(module: ...) call the named export of that JS module,
+which is inlined into the output. The build is a production one by default;
+--dev makes a development build, which deep-freezes the values handed to
+@js bindings, so a binding mutating its input throws.
 
 The JS backend is experimental: constructs it can't compile yet are
 reported, and with --allow-unsupported compiled to raise when reached.`,
@@ -27,7 +32,7 @@ reported, and with --allow-unsupported compiled to raise when reached.`,
 			if target != "js" {
 				return fmt.Errorf("unknown target %q (only js is supported)", target)
 			}
-			js, err := dang.CompileJS(cmd.Context(), args[0], dang.JSOptions{Global: global})
+			js, err := dang.CompileJS(cmd.Context(), args[0], dang.JSOptions{Global: global, Dev: dev})
 			var unsupported *dang.JSCompileError
 			if errors.As(err, &unsupported) && allowUnsupported {
 				fmt.Fprintln(os.Stderr, err)
@@ -47,5 +52,6 @@ reported, and with --allow-unsupported compiled to raise when reached.`,
 	cmd.Flags().StringVarP(&out, "output", "o", "", "output file (default stdout)")
 	cmd.Flags().StringVar(&global, "global", "Dang", "global variable the exports are assigned to")
 	cmd.Flags().BoolVar(&allowUnsupported, "allow-unsupported", false, "emit code raising at runtime for unsupported constructs instead of failing")
+	cmd.Flags().BoolVar(&dev, "dev", false, "development build: deep-freeze the values passed to @js bindings")
 	return cmd
 }

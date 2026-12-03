@@ -62,6 +62,10 @@ path = "./importgadgets"
 [imports.Users]
 path = "./importusers"
 
+# A binding module: @js functions calling text.mjs under the JS backend.
+[imports.Text]
+path = "./importjs"
+
 [imports.Levels]
 path = "./importlevels"
 
