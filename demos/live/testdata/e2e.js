@@ -161,16 +161,15 @@ const summarize = (xs) => {
     await page.waitForFunction(() => document.querySelector("#mine-card h2 .count").textContent === "· 27");
     // Clicking a row shows its details; clicking them doesn't hide them,
     // and clicking its link doesn't either.
+    // (The version moves on anyway: the clock ticks every second.)
     const row = ".pr[data-key='dagger/dagger#11482']";
-    const version = () => page.getAttribute("#app > div", "data-version");
     await page.click(`${row} .num`);
     await page.waitForSelector(`${row} .details`);
-    const expanded = await version();
     await page.click(`${row} .details .k`);
     await page.evaluate((row) => document.querySelector(`${row} a.title`).addEventListener("click", (e) => e.preventDefault()), row);
     await page.click(`${row} a.title`);
     await page.waitForTimeout(1500);
-    assert((await version()) === expanded, "clicking the details or the link changes nothing");
+    assert((await page.$(`${row} .details`)) !== null, "clicking the details or the link keeps them shown");
     await page.click(`${row} .num`);
     await page.waitForFunction(() => !document.querySelector(".pr[data-key='dagger/dagger#11482'] .details"));
     await page.uncheck("#show-merged");
