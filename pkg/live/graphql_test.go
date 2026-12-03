@@ -11,12 +11,9 @@ import (
 
 // The proxy reaches the app's own imports, for pages of its own origin.
 func TestGraphQLProxyRefuses(t *testing.T) {
-	p := &graphqlProxy{
-		clients: map[string]graphql.Client{"Test": nil},
-		hosts:   loopbackHosts("localhost:8080"),
-	}
+	p := &graphqlProxy{clients: map[string]graphql.Client{"Test": nil}}
 	mux := http.NewServeMux()
-	mux.Handle("POST /graphql/{import}", p)
+	mux.Handle("POST /graphql/{import}", allowHosts(loopbackHosts("localhost:8080"), p))
 	for name, tc := range map[string]struct {
 		path    string
 		headers map[string]string

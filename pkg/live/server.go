@@ -210,6 +210,10 @@ type response struct {
 // for it on the visitor's runtime, and responds with the new view and the
 // commands it sent (see response).
 func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, src func() (string, string)) {
+	if !sameOrigin(r) {
+		http.Error(w, "cross-origin events are refused", http.StatusForbidden)
+		return
+	}
 	v := srv.visitor(r.URL.Query().Get("visitor"))
 	if v == nil {
 		http.Error(w, "unknown visitor; reload the page", http.StatusGone)

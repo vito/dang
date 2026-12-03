@@ -46,6 +46,11 @@ writes it as a static site.`,
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
+			// The first signal shuts down; a second one kills.
+			go func() {
+				<-ctx.Done()
+				stop()
+			}()
 			return live.Serve(ctx, dir, opts)
 		},
 	}

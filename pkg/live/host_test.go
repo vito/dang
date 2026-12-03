@@ -88,6 +88,27 @@ func TestHostAppStyle(t *testing.T) {
 	}
 }
 
+// On a loopback address, the host answers no request naming another host,
+// as a DNS-rebinding page's do, in either mode.
+func TestHostRefusesOtherHosts(t *testing.T) {
+	for _, server := range []bool{false, true} {
+		host := newHost(t, "todo", Options{Server: server, Addr: "localhost:8080"})
+		for _, name := range []string{"localhost:8080", "127.0.0.1:8080", "evil.example:8080"} {
+			req := httptest.NewRequest("GET", "/", nil)
+			req.Host = name
+			rec := httptest.NewRecorder()
+			host.ServeHTTP(rec, req)
+			want := http.StatusOK
+			if name == "evil.example:8080" {
+				want = http.StatusForbidden
+			}
+			if rec.Code != want {
+				t.Errorf("server %t, Host %s: %d, want %d", server, name, rec.Code, want)
+			}
+		}
+	}
+}
+
 // A directory defining no live is refused, saying what to define.
 func TestHostNoLive(t *testing.T) {
 	dir := t.TempDir()

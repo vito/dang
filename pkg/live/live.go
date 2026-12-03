@@ -48,9 +48,11 @@ import (
 	"html"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -127,9 +129,16 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 		return nil, err
 	}
 	title := Title(dir)
+	// On a loopback address, every route answers only requests naming it
+	// as their Host: a DNS-rebinding page names another, and could read
+	// what the app shows with its imports' credentials.
+	hosts := loopbackHosts(opts.Addr)
+	// The import services the host starts live until Close, not until ctx
+	// is done: requests in flight when it is still need them.
+	services := context.WithoutCancel(ctx)
 	start := time.Now()
 	if opts.Server {
-		mod, err := dang.LoadDir(ctx, dir, dang.LoadOptions{})
+		mod, err := dang.LoadDir(services, dir, dang.LoadOptions{})
 		if err != nil {
 			return nil, fmt.Errorf("loading %s: %w", dir, err)
 		}
@@ -141,7 +150,7 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 		srv := newServer(mod, title, style)
 		srv.logf = opts.logf
 		srv.verbose = opts.Dev
-		return &Host{Handler: srv, close: mod.Close}, nil
+		return &Host{Handler: allowHosts(hosts, srv), close: mod.Close}, nil
 	}
 	js, err := dang.CompileJS(ctx, dir, dang.JSOptions{Dev: opts.Dev})
 	if err != nil {
@@ -152,13 +161,13 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 	}
 	opts.logf("compiled %s to %d bytes of JS in %s", dir, len(js), time.Since(start).Round(time.Millisecond))
 	// The app's GraphQL imports, for the proxy its queries post to.
-	clients, stop, err := dang.GraphQLClients(ctx, dir)
+	clients, stop, err := dang.GraphQLClients(services, dir)
 	if err != nil {
 		stop()
 		return nil, fmt.Errorf("resolving %s's imports: %w", dir, err)
 	}
-	proxy := &graphqlProxy{clients: clients, hosts: loopbackHosts(opts.Addr), ttl: opts.GraphQLTTL, logf: opts.logf}
-	return &Host{Handler: newJSServer(js, title, style, proxy), close: stop}, nil
+	proxy := &graphqlProxy{clients: clients, ttl: opts.GraphQLTTL, logf: opts.logf}
+	return &Host{Handler: allowHosts(hosts, newJSServer(js, title, style, proxy)), close: stop}, nil
 }
 
 // Serve serves the app in dir on opts.Addr until ctx is done, then shuts
@@ -172,8 +181,11 @@ func Serve(ctx context.Context, dir string, opts Options) error {
 		return err
 	}
 	defer host.Close()
+	ln, err := net.Listen("tcp", opts.Addr)
+	if err != nil {
+		return err
+	}
 	srv := &http.Server{
-		Addr:    opts.Addr,
 		Handler: host,
 		// Bounds on what a slow or idle client holds. Writes may wait on
 		// a GraphQL query (the proxy, or a query run on the server).
@@ -183,7 +195,7 @@ func Serve(ctx context.Context, dir string, opts Options) error {
 		IdleTimeout:       2 * time.Minute,
 	}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
+	go func() { errc <- srv.Serve(ln) }()
 	opts.logf("serving %s on http://%s", dir, opts.Addr)
 	select {
 	case err := <-errc:
@@ -193,6 +205,21 @@ func Serve(ctx context.Context, dir string, opts Options) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdown)
+}
+
+// allowHosts serves h the requests whose Host header is one of hosts, if
+// there are any, refusing the rest.
+func allowHosts(hosts []string, h http.Handler) http.Handler {
+	if len(hosts) == 0 {
+		return h
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !slices.Contains(hosts, r.Host) {
+			http.Error(w, "unknown host "+r.Host, http.StatusForbidden)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // noLive is the error for an app directory that defines no `live`.
