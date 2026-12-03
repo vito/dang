@@ -7,10 +7,11 @@ path = "../html/html"
 path = "../live/live"
 
 # GitHub's GraphQL API, typed by its schema (github.graphqls), so the app
-# builds offline. Run it with a token: GITHUB_TOKEN=$(gh auth token). The
+# builds offline, token or not. Run it with one: GITHUB_TOKEN=$(gh auth
+# token); without, GitHub's refusal shows in the dashboard's banner. The
 # endpoint can be pointed elsewhere, at a GitHub Enterprise host or a fake
-# (demos/live's tests): GITHUB_GRAPHQL_URL=https://ghe.example/api/graphql.
+# (demos/live/fakegithub): GITHUB_GRAPHQL_URL=https://ghe.example/api/graphql.
 [imports.GitHub]
 schema = "github.graphqls"
 endpoint = "${GITHUB_GRAPHQL_URL:-https://api.github.com/graphql}"
-authorization = "Bearer ${GITHUB_TOKEN}"
+authorization = "Bearer ${GITHUB_TOKEN:-}"

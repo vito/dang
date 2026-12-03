@@ -26,36 +26,68 @@ let minePage(repo: String!, s: Searches!, cursor: String): Cmd[Msg!]! {
         issueCount,
         pageInfo.{{hasNextPage, endCursor}},
         nodes.{{
-          ... on PullRequest {{ number, title, url, isDraft, repository.{{nameWithOwner}}, baseRefName, headRefName, createdAt, updatedAt, additions, deletions, changedFiles, reviewDecision, mergeable, comments.{{totalCount}}, labels(first: 6).{{nodes.{{name}}}}, reviewRequests(first: 6).{{
-            nodes.{{
-              requestedReviewer.{{
-                ... on User {{ login }}
-                ... on Team {{ slug }}
+          ... on PullRequest {{
+            number,
+            title,
+            url,
+            isDraft,
+            repository.{{nameWithOwner}},
+            baseRefName,
+            headRefName,
+            createdAt,
+            updatedAt,
+            additions,
+            deletions,
+            changedFiles,
+            reviewDecision,
+            mergeable,
+            comments.{{totalCount}},
+            labels(first: 6).{{nodes.{{name}}}},
+            # Every kind of reviewer: the interpreter raises on one that no
+            # fragment matches.
+            reviewRequests(first: 6).{{
+              nodes.{{
+                requestedReviewer.{{
+                  ... on User {{ login }}
+                  ... on Bot {{ login }}
+                  ... on Mannequin {{ login }}
+                  ... on Team {{ slug }}
+                  ... on EnterpriseTeam {{ slug }}
+                }}
               }}
-            }}
-          }}, reviews(last: 15, states: [PullRequestReviewState.APPROVED, PullRequestReviewState.CHANGES_REQUESTED]).{{nodes.{{author.{{login}}, state}}}}, commits(last: 1).{{
-            nodes.{{
-              commit.{{
-                statusCheckRollup.{{
-                  state,
-                  contexts(first: 20).{{
-                    totalCount,
-                    nodes.{{
-                      ... on CheckRun {{ name, status, conclusion, detailsUrl }}
-                      ... on StatusContext {{ context, state, targetUrl }}
+            }},
+            reviews(last: 15, states: decisive).{{nodes.{{author.{{login}}, state}}}},
+            commits(last: 1).{{
+              nodes.{{
+                commit.{{
+                  statusCheckRollup.{{
+                    state,
+                    contexts(first: 20).{{
+                      totalCount,
+                      nodes.{{
+                        ... on CheckRun {{ name, status, conclusion, detailsUrl }}
+                        ... on StatusContext {{ context, state, targetUrl }}
+                      }}
                     }}
                   }}
                 }}
               }}
             }}
-          }} }}
+          }}
         }}
       }},
 
       merged: GitHub.search(type: SearchType.ISSUE, query: s.merged, first: 30).{{
         issueCount,
         nodes.{{
-          ... on PullRequest {{ number, title, url, headRefName, repository.{{nameWithOwner}}, mergedAt }}
+          ... on PullRequest {{
+            number,
+            title,
+            url,
+            headRefName,
+            repository.{{nameWithOwner}},
+            mergedAt
+          }}
         }}
       }}
     }}
@@ -105,7 +137,10 @@ let minePage(repo: String!, s: Searches!, cursor: String): Cmd[Msg!]! {
                 requested: present(pr.reviewRequests.nodes).flatMap { rr =>
                   case (rr.requestedReviewer) {
                     u: User! => [u.login]
+                    b: Bot! => [b.login]
+                    m: Mannequin! => [m.login]
                     t: Team! => [t.slug]
+                    t: EnterpriseTeam! => [t.slug]
                     else => []
                   }
                 },
@@ -141,6 +176,9 @@ let minePage(repo: String!, s: Searches!, cursor: String): Cmd[Msg!]! {
     ) :: Msg!
   }.rescuing { e => Failed(repo, e.message) }
 }
+
+# The reviews that decide something: the ones a PR's chips show.
+let decisive = [PullRequestReviewState.APPROVED, PullRequestReviewState.CHANGES_REQUESTED]
 
 """
 The page of my merge history after cursor, the first if it's null.

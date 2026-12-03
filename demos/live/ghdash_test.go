@@ -161,6 +161,8 @@ func TestGhdash(t *testing.T) {
 		`<span class="tree" style="padding-left:14px">└─</span><a href="https://github.com/vito/dang/pull/418"`,
 		`<span class="chip" title="engine / test (linux/amd64)`+"\n"+`sdk / go / test`+"\n"+`sdk / python / lint"><span class="ic critical">✕</span>CI · 3+ failing</span>`,
 		`<span class="ic accent">○</span>awaiting sipsma, jedevc +1</span>`,
+		// A bot asked to review is one of those awaited.
+		`<span class="ic accent">○</span>awaiting shykes, copilot-pull-request-reviewer</span>`,
 		`<span class="ic serious">✎</span>changes requested · sipsma</span>`,
 		`<span class="adds">+2,894</span> <span class="dels">−1,207</span>`,
 		`<span class="lbl">→ release/0.12</span>`,

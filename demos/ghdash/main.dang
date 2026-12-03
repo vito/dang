@@ -301,7 +301,10 @@ type Dash implements Component[Msg!] {
           repoLoads = repoLoads.reject { o => o.repo == l.repo }
           let m = model
           if (m != null) {
-            m.mine = m.mine.reject { pr => pr.repo == l.repo } + l.mine
+            let others = m.mine.reject { pr => pr.repo == l.repo }
+            # The total counts the repository's PRs anew too.
+            m.totals.mine += l.mineTotal - (m.mine.length - others.length)
+            m.mine = others + l.mine
             model = m
           }
           if (load == null) { banner = null }
