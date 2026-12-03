@@ -1,0 +1,12 @@
+# A method reads `base`, whose initializer reads an unannotated field of the
+# same type: neither can be inferred before the other. The error says to
+# annotate `base`.
+type T {
+  pub count = [1, 2].length
+
+  twice: Int! {
+    base * 2
+  }
+}
+
+let base = T.count
