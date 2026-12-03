@@ -108,6 +108,12 @@ func TestStdlibSkillCoversBuiltins(t *testing.T) {
 		for name := range mod.Bindings(PublicVisibility) {
 			check(typeName+"."+name, text, member(name))
 		}
+		// Statics, like DateTime.fromUnixMs, are written qualified, as Regexp's.
+		if meta := mod.ExistingMetaType(); meta != nil {
+			for name := range meta.Bindings(PublicVisibility) {
+				check(typeName+"."+name, text, regexp.QuoteMeta(typeName)+member(name))
+			}
+		}
 	}
 }
 
