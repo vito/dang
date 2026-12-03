@@ -807,7 +807,9 @@ func (r *Reassignment) GetSourceLocation() *SourceLocation { return r.Loc }
 // compoundNullableAdvice is how to fix `x += v` on a nullable x: `!` and
 // rebinding to a local, the fixes for a nullable operand, don't apply to a
 // write target.
-const compoundNullableAdvice = "declare it non-null (with a default), or write `x = (x ?? default) + value`"
+func (r *Reassignment) compoundNullableAdvice() string {
+	return fmt.Sprintf("declare it non-null (with a default), or write `x = (x ?? default) %s value`", r.Modifier)
+}
 
 func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(r, func() (hm.Type, error) {
@@ -886,7 +888,7 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			// nullable operand; say how to fix it as a target, which `!` and
 			// rebinding to a local can't.
 			if knownNullable(targetType) {
-				advice := compoundNullableAdvice
+				advice := r.compoundNullableAdvice()
 				// `self.b.c += 1` with a nullable `b`: c itself may be
 				// non-null, and it's the receiver that needs the check.
 				if sel, ok := r.Target.(*Select); ok {
@@ -982,7 +984,7 @@ func (r *Reassignment) checkTargetShape() error {
 	case *NonNullAssert:
 		// `x! = v` / `x! += v` would assign to the assertion, not to x.
 		if r.Modifier != "=" {
-			return NewInferError(fmt.Errorf("cannot assign to a non-null assertion: drop the !, and if the target is nullable, %s", compoundNullableAdvice), t)
+			return NewInferError(fmt.Errorf("cannot assign to a non-null assertion: drop the !, and if the target is nullable, %s", r.compoundNullableAdvice()), t)
 		}
 		return NewInferError(fmt.Errorf("cannot assign to a non-null assertion; assign to the expression without !"), t)
 	case *Index:
