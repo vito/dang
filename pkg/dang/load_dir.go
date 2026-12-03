@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -193,24 +194,29 @@ func LoadDir(ctx context.Context, dir string, opts LoadOptions) (*Module, error)
 	return m, nil
 }
 
-// GraphQLClient returns the client of the module's GraphQL import name, as
-// its dang.toml configures it: endpoint, credentials and service. A host
-// sends queries on with it for the module compiled to JS, which can't hold
-// the credentials (see Live's query in demos/live). Native module imports
-// have none.
-func (m *Module) GraphQLClient(name string) (graphql.Client, bool) {
-	for i, key := range moduleContextKeys {
-		if _, ok := key.(importConfigsKey); !ok {
-			continue
-		}
-		configs, _ := m.values[i].([]ImportConfig)
-		for _, c := range configs {
-			if c.Name == name && c.DangModuleDir == "" && c.Client != nil {
-				return c.Client, true
-			}
+// GraphQLClients returns the clients of the GraphQL imports dir's dang.toml
+// configures, by import name: endpoint, credentials and service. A host
+// sends queries on with them for code compiled to JS, which can't hold the
+// credentials (see Live's query in demos/live). Nothing is type-checked or
+// run; services start when first queried, and stop calls them off.
+func GraphQLClients(ctx context.Context, dir string) (map[string]graphql.Client, func(), error) {
+	services := &ServiceRegistry{}
+	ctx = ContextWithServices(ctx, services)
+	clients := map[string]graphql.Client{}
+	path, config, err := FindProjectConfig(dir)
+	if err != nil || config == nil {
+		return clients, services.StopAll, err
+	}
+	configs, err := ResolveImportConfigs(ctx, config, filepath.Dir(path))
+	if err != nil {
+		return nil, services.StopAll, err
+	}
+	for _, c := range configs {
+		if c.DangModuleDir == "" && c.Client != nil {
+			clients[c.Name] = c.Client
 		}
 	}
-	return nil, false
+	return clients, services.StopAll, nil
 }
 
 // Close stops the import services the module started, if LoadDir created
