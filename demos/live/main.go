@@ -6,6 +6,12 @@
 //	go run ./demos/live demos/live/todo
 //	go run ./demos/live demos/live/counters
 //
+// With -js, the app runs in the browser instead: the server compiles it to
+// JavaScript (see dang build --target js) and serves it as /app.js, and the
+// page's script fires events on it there, with no round trip per event.
+//
+//	go run ./demos/live -js demos/live/todo
+//
 // The app's directory is a Dang module defining `live`, a Runtime (see
 // demos/html/html/component.dang). The server keeps each visitor's runtime,
 // an immutable Dang value, and handles an event by binding it as `live` in a
@@ -40,6 +46,7 @@ var styleCSS string
 
 func main() {
 	addr := flag.String("addr", "localhost:8080", "address to listen on")
+	inBrowser := flag.Bool("js", false, "compile the app to JS and run it in the browser")
 	flag.Parse()
 	dir := flag.Arg(0)
 	if dir == "" {
@@ -48,6 +55,16 @@ func main() {
 
 	ctx := context.Background()
 	start := time.Now()
+	if *inBrowser {
+		js, err := dang.CompileJS(ctx, dir, dang.JSOptions{})
+		if err != nil {
+			log.Fatalf("compiling %s to JS: %v", dir, err)
+		}
+		log.Printf("compiled %s to %d bytes of JS in %s", dir, len(js), time.Since(start).Round(time.Millisecond))
+		log.Printf("serving on http://%s", *addr)
+		log.Fatal(http.ListenAndServe(*addr, newJSServer(js)))
+	}
+	start = time.Now()
 	mod, err := dang.LoadDir(ctx, dir, dang.LoadOptions{})
 	if err != nil {
 		log.Fatalf("loading %s: %v", dir, err)
@@ -116,6 +133,35 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 </body>
 </html>
 `, styleCSS, html.EscapeString(id), view, clientJS)
+}
+
+// newJSServer serves an app compiled to JS: a page that loads it, which the
+// client script runs in the browser.
+func newJSServer(appJS string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dang live (in the browser)</title>
+<style>%s</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="/app.js"></script>
+<script>%s</script>
+</body>
+</html>
+`, styleCSS, clientJS)
+	})
+	mux.HandleFunc("GET /app.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		fmt.Fprint(w, appJS)
+	})
+	return mux
 }
 
 // wireEvent is what the client sends for a DOM event: the version of the view

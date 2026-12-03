@@ -1,0 +1,51 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/spf13/cobra"
+	"github.com/vito/dang/v2/pkg/dang"
+)
+
+func buildCmd() *cobra.Command {
+	var target, out, global string
+	var allowUnsupported bool
+	cmd := &cobra.Command{
+		Use:   "build --target js [flags] <file|directory>",
+		Short: "Compile a Dang module to another target (experimental: js)",
+		Long: `Compile a type-checked Dang module, and the native Dang modules it
+imports, to a single JavaScript file. The file assigns the module's public
+declarations to a global (Dang by default; also module.exports under node).
+
+The JS backend is experimental: constructs it can't compile yet are
+reported, and with --allow-unsupported compiled to raise when reached.`,
+		Example: `  dang build --target js demos/live/todo -o todo.js`,
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if target != "js" {
+				return fmt.Errorf("unknown target %q (only js is supported)", target)
+			}
+			js, err := dang.CompileJS(cmd.Context(), args[0], dang.JSOptions{Global: global})
+			var unsupported *dang.JSCompileError
+			if errors.As(err, &unsupported) && allowUnsupported {
+				fmt.Fprintln(os.Stderr, err)
+				js, err = unsupported.Output, nil
+			}
+			if err != nil {
+				return err
+			}
+			if out == "" || out == "-" {
+				_, err = fmt.Fprint(cmd.OutOrStdout(), js)
+				return err
+			}
+			return os.WriteFile(out, []byte(js), 0o644)
+		},
+	}
+	cmd.Flags().StringVar(&target, "target", "js", "compilation target (js)")
+	cmd.Flags().StringVarP(&out, "output", "o", "", "output file (default stdout)")
+	cmd.Flags().StringVar(&global, "global", "Dang", "global variable the exports are assigned to")
+	cmd.Flags().BoolVar(&allowUnsupported, "allow-unsupported", false, "emit code raising at runtime for unsupported constructs instead of failing")
+	return cmd
+}
