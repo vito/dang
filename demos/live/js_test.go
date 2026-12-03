@@ -329,13 +329,13 @@ func jsLog(t *testing.T, node string, script jsScript) []string {
 		t.Fatal(err)
 	}
 	// The host's GraphQL proxy, which the app's queries post to.
-	mod, err := dang.LoadDir(context.Background(), script.app, dang.LoadOptions{})
+	clients, stop, err := dang.GraphQLClients(context.Background(), script.app)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(mod.Close)
+	t.Cleanup(stop)
 	mux := http.NewServeMux()
-	mux.Handle("POST /graphql/{import}", &graphqlProxy{mod: mod})
+	mux.Handle("POST /graphql/{import}", &graphqlProxy{clients: clients})
 	host := httptest.NewServer(mux)
 	t.Cleanup(host.Close)
 	input, err := json.Marshal(map[string]any{"storage": script.storage, "events": script.events, "graphql": host.URL})

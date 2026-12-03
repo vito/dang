@@ -8,28 +8,37 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Khan/genqlient/graphql"
 	"github.com/vektah/gqlparser/v2/gqlerror"
-	"github.com/vito/dang/v2/pkg/dang"
 )
 
 // graphqlProxy serves an app compiled to JS its GraphQL: a query (Live's
 // query) posts to /graphql/{import}, and the proxy sends it on to the app's
 // import of that name, with the endpoint and credentials the app's
-// dang.toml configures, which the browser never sees. It reaches the app's
-// own GraphQL imports and nothing else, for pages of its own origin.
+// dang.toml configures (dang.GraphQLClients), which the browser never sees.
+// It reaches the app's own GraphQL imports and nothing else.
+//
+// It answers pages of the server's own origin, as browsers tell: JSON only
+// (a cross-site form can't send it without asking first), an Origin or
+// Sec-Fetch-Site naming another site refused, and with hosts set, a Host
+// header naming another (a DNS-rebinding page) too. Like any server holding
+// credentials, it answers whatever else can reach its port: it relays any
+// query of the app's imports, mutations included.
 //
 // With a ttl, a query's response is kept that long, keyed by its import
 // and request (query and variables), and served to every page asking the
 // same: tabs polling one dashboard share their queries. Mutations, and
 // responses with errors, are never kept.
 type graphqlProxy struct {
-	mod *dang.Module
-	ttl time.Duration
+	clients map[string]graphql.Client
+	// hosts are the Host headers the server answers to, if limited.
+	hosts []string
+	ttl   time.Duration
 
 	mu    sync.Mutex
 	cache map[string]cachedResponse
@@ -56,9 +65,13 @@ type graphqlResponse struct {
 
 func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	imp := r.PathValue("import")
-	client, ok := p.mod.GraphQLClient(imp)
+	client, ok := p.clients[imp]
 	if !ok {
 		http.Error(w, "the app has no GraphQL import "+imp, http.StatusNotFound)
+		return
+	}
+	if len(p.hosts) > 0 && !slices.Contains(p.hosts, r.Host) {
+		http.Error(w, "unknown host "+r.Host, http.StatusForbidden)
 		return
 	}
 	if !sameOrigin(r) {
@@ -120,7 +133,14 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if p.cache == nil {
 			p.cache = map[string]cachedResponse{}
 		}
-		p.cache[key] = cachedResponse{body: out, expires: time.Now().Add(p.ttl)}
+		now := time.Now()
+		// Drop what expired, so the cache holds only live responses.
+		for k, c := range p.cache {
+			if now.After(c.expires) {
+				delete(p.cache, k)
+			}
+		}
+		p.cache[key] = cachedResponse{body: out, expires: now.Add(p.ttl)}
 		p.mu.Unlock()
 	}
 	writeJSON(w, out)

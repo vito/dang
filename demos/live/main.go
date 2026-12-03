@@ -31,7 +31,9 @@
 // each answer to /answer, which dispatches it as `live.answer(id, result)`.
 // A query (Live's query) runs where the runtime is: the client posts its id
 // to /perform, which runs it against the app's imports, as
-// `live.perform(id)`. In the browser (-js), the app posts the query's
+// `live.perform(id)`; it queues like an event, so the visitor's later
+// events wait until the query answers, as they wait for each other. In the
+// browser (-js), queries run beside events: the app posts the query's
 // GraphQL to /graphql/<import>, which sends it on with the import's
 // credentials (see graphqlProxy).
 package main
@@ -48,6 +50,7 @@ import (
 	"html"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -89,14 +92,15 @@ func main() {
 			log.Fatalf("compiling %s to JS: %v", dir, err)
 		}
 		log.Printf("compiled %s to %d bytes of JS in %s", dir, len(js), time.Since(start).Round(time.Millisecond))
-		// The app's imports, for the GraphQL proxy its queries post to.
-		mod, err := dang.LoadDir(ctx, dir, dang.LoadOptions{})
+		// The app's GraphQL imports, for the proxy its queries post to.
+		clients, stop, err := dang.GraphQLClients(ctx, dir)
 		if err != nil {
-			log.Fatalf("loading %s: %v", dir, err)
+			log.Fatalf("resolving %s's imports: %v", dir, err)
 		}
-		defer mod.Close()
+		defer stop()
+		proxy := &graphqlProxy{clients: clients, hosts: loopbackHosts(*addr), ttl: *ttl}
 		log.Printf("serving on http://%s", *addr)
-		log.Fatal(http.ListenAndServe(*addr, newJSServer(js, style, &graphqlProxy{mod: mod, ttl: *ttl})))
+		log.Fatal(http.ListenAndServe(*addr, newJSServer(js, style, proxy)))
 	}
 	start = time.Now()
 	mod, err := dang.LoadDir(ctx, dir, dang.LoadOptions{})
@@ -185,6 +189,20 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 </body>
 </html>
 `, srv.style, html.EscapeString(id), html.EscapeString(cmds), view, clientJS)
+}
+
+// loopbackHosts are the Host headers a server listening on addr, a
+// loopback address, answers to: DNS-rebinding pages name others. For
+// another address, any.
+func loopbackHosts(addr string) []string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil
+	}
+	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return nil
+	}
+	return []string{addr, net.JoinHostPort("localhost", port), net.JoinHostPort("127.0.0.1", port), net.JoinHostPort("::1", port)}
 }
 
 // newJSServer serves an app compiled to JS: a page that loads it, which the
