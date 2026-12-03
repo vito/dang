@@ -264,8 +264,9 @@ type Type struct {
 
 	// importedAs names a native Dang module's declarations, which importers
 	// see as its namespace (dangModule.exportsType), by the import that
-	// loaded it. The type itself is unnamed, like a record, so messages use
-	// this instead. Empty for every other type.
+	// first loaded it; each import's namespace is named as that import
+	// names it (see dangModule.namespace). The type itself is unnamed, like
+	// a record, so messages use this instead. Empty for every other type.
 	importedAs string
 
 	// localFrame is the frame declaring this type when that is a function,
@@ -475,7 +476,7 @@ func init() {
 func NewPreludeTypeScope(name string) *OverlayTypeScope {
 	loadPrelude()
 	mod := NewType(name, ObjectKind)
-	return &OverlayTypeScope{mod, builtinImportsTypeScope()}
+	return &OverlayTypeScope{primary: mod, lexical: builtinImportsTypeScope()}
 }
 
 // graphQLBuiltinScalars holds GraphQL's built-in scalars, the only types every
@@ -492,7 +493,7 @@ var graphQLBuiltinScalars = func() *Type {
 }()
 
 func TypeScopeFromSchema(name string, schema *introspection.Schema) TypeScope {
-	env := &OverlayTypeScope{NewType(name, ObjectKind), graphQLBuiltinScalars}
+	env := &OverlayTypeScope{primary: NewType(name, ObjectKind), lexical: graphQLBuiltinScalars}
 
 	isBuiltinScalar := func(t *introspection.Type) bool {
 		if t.Kind != introspection.TypeKindScalar {
@@ -569,7 +570,7 @@ func TypeScopeFromSchema(name string, schema *introspection.Schema) TypeScope {
 		}
 		if t.Name == schema.QueryType.Name {
 			// TODO: "lexical" is maybe not the right word anymore
-			env.lexical = &OverlayTypeScope{sub, env.lexical}
+			env.lexical = &OverlayTypeScope{primary: sub, lexical: env.lexical}
 		}
 		// Expose the Mutation type as a named value (not lexical) so fields
 		// are accessed via Mutation.fieldName rather than bare names.

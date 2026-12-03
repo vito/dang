@@ -13,30 +13,26 @@ import (
 )
 
 // dangModule is a compiled native Dang module: its inferred public type scope
-// plus the parsed file blocks needed to evaluate its code. Under the per-module
-// identity model, one is produced per importing module per build: all files of a
-// single module share one *dangModule per imported directory (keyed by resolved
-// absolute dir in that module's ctx-scoped Dang-module cache), so its types and
-// homeModule identity are stable within the module. But two DIFFERENT modules
-// importing the same directory each get their own *dangModule — foreign types
-// deliberately do not unify across the module boundary; behavior is shared via
-// interfaces instead.
+// plus the parsed file blocks needed to evaluate its code. Exactly one is
+// produced per module directory per build and shared by every importer, at any
+// depth (keyed by resolved absolute dir in the ctx-scoped Dang-module cache):
+// in a diamond, where the program and a library it imports both import View,
+// both get the one View, so its types unify across the whole dependency graph.
 //
 // The module is frozen once compiled: its top-level code runs at most once per
-// instance (on first evaluation), exactly like the prelude. A directory imported
-// by N distinct modules therefore compiles and runs N times, once per instance.
+// build (on first evaluation), exactly like the prelude.
 type dangModule struct {
 	dir       string
-	name      string // the import that loaded it (see loadDangModule)
-	// importer names the module whose import compiled this copy, for
-	// messages telling copies apart (see twinStrings).
-	importer  string
+	name      string // the import that first loaded it (see loadDangModule)
 	typeScope TypeScope
 	// exportsType is the namespace importers see: the module's own top-level
 	// declarations (its typeScope's primary layer), without the prelude
 	// typeScope layers them over. It is an overlay with nothing beneath, so
 	// it keeps the identity of an import rather than unifying like a record.
+	// It is named as the first import named it; namespaces holds the others
+	// (see namespace).
 	exportsType *OverlayTypeScope
+	namespaces  map[string]*OverlayTypeScope
 	blocks      []*FileBlock
 
 	mu      sync.Mutex
@@ -50,12 +46,16 @@ type dangModule struct {
 type dangModuleCacheKey struct{}
 
 // WithDangModuleCache attaches a dir-keyed cache of compiled Dang modules to
-// ctx. Consulted by loadDangModule so all files of one module reuse a single
-// compiled *dangModule per imported directory (and thus one set of *Type
-// identities). Mirrors WithSchemaModuleCache. ContextWithImportConfigs
-// auto-creates one when none is attached; moduleImportContext installs a FRESH
-// one per compiled module, which is what keeps each module's imports distinct
-// (the per-module identity model).
+// ctx. Consulted by loadDangModule so every importer of a module directory, in
+// any module of the build, reuses a single compiled *dangModule (and thus one
+// set of *Type identities). Mirrors WithSchemaModuleCache.
+// ContextWithImportConfigs auto-creates one when none is attached, and the
+// modules a build compiles inherit it.
+//
+// Imports are local paths today, so the resolved directory is the whole
+// identity. Remote imports should key by (source, resolved version): two
+// versions of one module are then two modules with distinct types, side by
+// side, with no version reconciliation needed.
 func WithDangModuleCache(ctx context.Context, cache *sync.Map) context.Context {
 	return context.WithValue(ctx, dangModuleCacheKey{}, cache)
 }
@@ -68,12 +68,9 @@ func dangModuleCacheFromContext(ctx context.Context) *sync.Map {
 type compileStackKey struct{}
 
 // compileStackFromContext returns the chain of module directories currently
-// mid-compile, outermost first. It threads through ctx across the module
-// boundary (unlike the per-module Dang-module cache, which is freshened per
-// module) so a re-entrant import of a directory already on the chain is detected
-// as a cycle — a shared-cache marker cannot do this job here, because each
-// module compiles its dependencies with its OWN fresh cache and A->B->A would
-// otherwise expand a new instance every hop, forever.
+// mid-compile, outermost first, so a re-entrant import of a directory already
+// on the chain is reported as a cycle, naming the whole chain. The Dang-module
+// cache only ever holds modules that finished compiling (see loadDangModule).
 func compileStackFromContext(ctx context.Context) []string {
 	s, _ := ctx.Value(compileStackKey{}).([]string)
 	return s
@@ -88,13 +85,11 @@ func pushCompileStack(ctx context.Context, dir string) context.Context {
 }
 
 // loadDangModule returns the compiled module rooted at dir, compiling it on a
-// cache miss. The result is cached (keyed by resolved absolute dir) in the
-// importing module's cache, so its files' repeated imports of that directory
-// unify. Import cycles are reported via the ctx compile-stack rather than a
-// cache marker, because each module compiles its deps with a fresh cache and a
-// marker would not survive the boundary. name is the import loading it, which
-// names the module's namespace in messages (the first import's, when several
-// in one module load the same directory).
+// cache miss. The result is cached (keyed by resolved absolute dir) for the
+// whole build, so every import of that directory, from any module, unifies.
+// Import cycles are reported via the ctx compile-stack. name is the import
+// loading it, which names the module's namespace in messages (the first
+// import's, when several load the same directory under different names).
 func loadDangModule(ctx context.Context, name, dir string) (*dangModule, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -117,23 +112,16 @@ func loadDangModule(ctx context.Context, name, dir string) (*dangModule, error) 
 		}
 	}
 
-	mod := &dangModule{dir: dir, name: name, importer: "the main program"}
-	if home := moduleScopeFromContext(ctx); home != nil && home.dang != nil {
-		// The whole chain, so copies made in a diamond read apart: "View
-		// as imported by Widgets as imported by Forms".
-		mod.importer = home.dang.name
-		if home.dang.importer != "the main program" {
-			mod.importer += " as imported by " + home.dang.importer
-		}
-	}
+	mod := &dangModule{dir: dir, name: name}
 	if err := mod.compile(pushCompileStack(ctx, dir)); err != nil {
 		return nil, err
 	}
 
 	// Store only after a successful compile: a failed load leaves no marker, so a
 	// later pass (e.g. the LSP re-inferring after an edit) retries from scratch.
-	// Imports infer sequentially per directory, so no LoadOrStore race here — the
-	// same discipline the schema-module cache relies on.
+	// Imports infer sequentially, dependencies before dependents, so no
+	// LoadOrStore race here — the same discipline the schema-module cache
+	// relies on.
 	if cache != nil {
 		cache.Store(dir, mod)
 	}
@@ -169,9 +157,26 @@ func (m *dangModule) compile(ctx context.Context) error {
 	if declared.importedAs == "" {
 		declared.importedAs = filepath.Base(m.dir)
 	}
-	m.exportsType = &OverlayTypeScope{primary: declared, lexical: NewType("", ObjectKind)}
+	m.exportsType = &OverlayTypeScope{primary: declared, lexical: NewType("", ObjectKind), importedAs: declared.importedAs}
+	m.namespaces = map[string]*OverlayTypeScope{declared.importedAs: m.exportsType}
 	m.blocks = blocks
 	return nil
+}
+
+// namespace returns the module's namespace as the imports named name see it:
+// exportsType, named name. The module is one instance however many modules
+// import it, under whatever names, so messages about the namespace (a
+// private member, a missing field) name it as the import being checked wrote
+// it, not as whichever import happened to load the module first.
+func (m *dangModule) namespace(name string) *OverlayTypeScope {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if ns, ok := m.namespaces[name]; ok {
+		return ns
+	}
+	ns := &OverlayTypeScope{primary: m.exportsType.primary, lexical: m.exportsType.lexical, importedAs: name}
+	m.namespaces[name] = ns
+	return ns
 }
 
 // valueScope evaluates the module's code exactly once and returns the resulting
@@ -285,15 +290,21 @@ func evaluatingModule(ctx context.Context) *dangModule {
 }
 
 // twinStrings returns have and want as messages print them. When the two
-// hold, at the same place, distinct types of one name, such as the copies of
-// a module that two importers each compiled, they print alike ("Node[Msg!]!"
-// for both), so each is followed by where its copy comes from.
+// hold, at the same place, distinct types of one name, declared by two
+// different modules, they print alike ("Shape!" for both), so each is
+// followed by the module declaring it.
 func twinStrings(have, want hm.Type) (string, string) {
 	h, w := findTwins(have, want, 0)
 	if h == nil {
 		return have.String(), want.String()
 	}
-	return have.String() + " (" + twinOrigin(h) + ")", want.String() + " (" + twinOrigin(w) + ")"
+	ho, wo := twinOrigin(h), twinOrigin(w)
+	if ho == wo {
+		// Two directories imported under one name, by different modules.
+		ho += " at " + h.HomeModule().dang.dir
+		wo += " at " + w.HomeModule().dang.dir
+	}
+	return have.String() + " (" + ho + ")", want.String() + " (" + wo + ")"
 }
 
 // findTwins walks have and want together and returns the first pair of
@@ -385,8 +396,8 @@ func isTwin(a, b *Type) bool {
 	return a != b && a.Named != "" && a.String() == b.String() && ah != nil && bh != nil && ah != bh
 }
 
-// twinOrigin says where a type that prints like another comes from: which
-// import of which module compiled its copy.
+// twinOrigin says where a type that prints like another comes from: the
+// module declaring it.
 func twinOrigin(t *Type) string {
 	home := t.HomeModule()
 	switch {
@@ -395,7 +406,7 @@ func twinOrigin(t *Type) string {
 	case home.dang == nil:
 		return t.Named + " declared in the main program"
 	default:
-		return fmt.Sprintf("%s from %s as imported by %s", t.Named, home.dang.name, home.dang.importer)
+		return fmt.Sprintf("%s from %s", t.Named, home.dang.name)
 	}
 }
 
@@ -412,22 +423,12 @@ func parseModuleBlocks(ctx context.Context, dir string) (context.Context, []*Fil
 }
 
 // moduleImportContext strips the importer's project/import configs and attaches
-// the module's own, and gives the module FRESH schema and Dang-module caches.
-// The fresh Dang-module cache is the per-module identity model: a module
-// resolves its OWN dependencies into its OWN cache, so two different modules
-// importing the same directory each compile a distinct instance and never share
-// a *Type identity. Within a single module all files share this one cache, so a
-// module's repeated / cross-file imports of one dependency still unify. Cross-
-// module cycle detection deliberately does NOT rely on this cache — it uses the
-// ctx compile-stack (see loadDangModule) precisely because the cache is fresh
-// per module and could not carry a cycle marker across the boundary.
+// the module's own: a module resolves its OWN dang.toml, so what its import
+// names refer to is up to it. The schema and Dang-module caches are left in
+// place, shared by the whole build: whatever two modules' imports resolve to
+// the same source gets one instance, whose types unify across them.
 func moduleImportContext(ctx context.Context, dir string) (context.Context, error) {
-	// Clear the importer's schema imports and give the module fresh schema and
-	// Dang-module caches so neither GraphQL nor Dang types alias across the
-	// module boundary.
 	ctx = context.WithValue(ctx, importConfigsKey{}, []ImportConfig(nil))
-	ctx = WithSchemaModuleCache(ctx, &sync.Map{})
-	ctx = WithDangModuleCache(ctx, &sync.Map{})
 	// The importer's version does not apply either: the module's version
 	// depends only on its own path (see VersionForDir), except that an
 	// embedder's pin carries over within the dang.toml it applies to.

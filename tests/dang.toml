@@ -13,8 +13,8 @@ service = ["go", "run", "./gqlserver/service"]
 path = "./importlib"
 
 # A leaf utility module and a middle module that imports it. Together they
-# exercise the per-module instance-identity model: transitive imports, within-
-# module sharing, and cross-module type distinctness. Dormant unless imported.
+# exercise native module identity: transitive imports, and one instance of a
+# module directory shared by every module of a build. Dormant unless imported.
 [imports.Util]
 path = "./importutil"
 
@@ -44,13 +44,23 @@ path = "./importkinds"
 [imports.View]
 path = "./importview"
 
-# A native Dang module importing its own copy of View.
+# A native Dang module importing View through its own dang.toml: the same
+# View as an importer's (see test_import_diamond).
 [imports.Widgets]
 path = "./importwidgets"
 
-# A native Dang module importing its own copy of Widgets.
+# A native Dang module importing Widgets through its own dang.toml.
 [imports.Forms]
 path = "./importforms"
+
+# A native Dang module declaring types named like Util's and View's.
+[imports.Gadgets]
+path = "./importgadgets"
+
+# A native Dang module importing this schema as Test through its own
+# dang.toml (see test_import_schema_diamond).
+[imports.Users]
+path = "./importusers"
 
 [imports.Levels]
 path = "./importlevels"

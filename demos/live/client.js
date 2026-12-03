@@ -47,7 +47,7 @@
     morphChildren(app, next.content);
   };
 
-  // The commands the app emitted (Html's Cmd), [{id, module, name, args}],
+  // The commands the app emitted (Live's Cmd), [{id, module, name, args}],
   // performed once the view they came with is rendered. A command that
   // answers calls answer(id, result), result JSON text.
   const perform = (cmds, answer) => {
