@@ -119,7 +119,7 @@ func (b *BinaryOperator) infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 
 		switch b.OpType {
 		case ArithmeticOp:
-			t, err := b.resolveOperands(env, lt, rt)
+			t, err := b.resolveOperands(env, lt, rt, want)
 			if err != nil {
 				// Lists that don't concatenate as they are may still both
 				// be lists of the elements expected: `[Text(s)] + nodes`
@@ -147,7 +147,7 @@ func (b *BinaryOperator) infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 					return nil, err
 				}
 			} else if b.Operands != 0 {
-				if _, err := b.resolveOperands(env, lt, rt); err != nil {
+				if _, err := b.resolveOperands(env, lt, rt, nil); err != nil {
 					return nil, err
 				}
 			} else if err := checkDecodedComparison(b.Left, lt, b.Right, rt); err != nil {
@@ -193,7 +193,19 @@ func checkDecodedComparison(left Node, lt hm.Type, right Node, rt hm.Type) error
 // rejects operands outside the domain (e.g. `"a" * "b"` or `"a" < "b"`) and
 // allows Int and Float to mix, widening to Float when either side is Float —
 // something the old "assign right to left" check rejected.
-func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt hm.Type) (hm.Type, error) {
+//
+// want is the type expected of the result, if any. Lists whose element
+// types differ join (see joinListTypes) only where no list type is
+// expected: one that is decides instead (see fitExpectedList), so a
+// mismatch is reported as the operands' rather than as a joined list that
+// doesn't fit.
+func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt, want hm.Type) (hm.Type, error) {
+	join := func(l, r hm.Type) (hm.Type, bool) {
+		if _, ok := listElem(want); ok && concreteHint(want) {
+			return nil, false
+		}
+		return joinListTypes(l, r)
+	}
 	// A type variable bounded by Numeric supports the numeric operators.
 	if b.Operands.has(numericOperand) {
 		if t, ok, err := b.resolveNumericVars(env, lt, rt); ok {
@@ -233,7 +245,7 @@ func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt hm.Type) (hm.Type, e
 			lb, lNonNull := stripNonNull(lt)
 			rb, rNonNull := stripNonNull(rt)
 			if b.Operands.has(listOperand) && lNonNull && rNonNull {
-				if joined, ok := joinListTypes(lb, rb); ok {
+				if joined, ok := join(lb, rb); ok {
 					return joined, nil
 				}
 			}
@@ -275,7 +287,7 @@ func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt hm.Type) (hm.Type, e
 		if err != nil {
 			// Or join them, as a list literal joins its elements': lists
 			// are immutable, so `[cat] + [dog]` is a fine [Animal!]!.
-			if joined, ok := joinListTypes(lb, rb); ok {
+			if joined, ok := join(lb, rb); ok {
 				return joined, nil
 			}
 			if le, ok := listElem(lb); ok {
