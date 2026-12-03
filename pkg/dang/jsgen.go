@@ -35,6 +35,9 @@ type JSOptions struct {
 	// Global names the variable the program's exports are assigned to.
 	// Defaults to "Dang".
 	Global string
+	// Dev makes a development build: the values @js bindings receive are
+	// deep-frozen, so a binding mutating its input throws.
+	Dev bool
 }
 
 // CompileJS compiles the Dang module at path (a directory, or a single
@@ -173,6 +176,13 @@ type jsGen struct {
 	// frags are the classes of inline fragments' results (see fragments).
 	frags []string
 
+	// jsMods are the JS modules @js bindings inlined, by path (nil for one
+	// that failed to load), in jsModOrder's order; jsErrorDecl is the
+	// prelude's JSError, emitted for them (see jsgen_ffi.go).
+	jsMods      map[string]*jsInlined
+	jsModOrder  []*jsInlined
+	jsErrorDecl *jsDecl
+
 	out     strings.Builder
 	pending []*jsDecl
 	fnID    int
@@ -281,6 +291,9 @@ func (g *jsGen) addForm(m *jsModule, form Node) {
 		m.imports[f.Name.Name] = sub
 	case *FieldDecl:
 		d := &jsDecl{mod: m, name: f.Name.Name, node: f}
+		if b := jsBindingOf(f.Directives, f.Name.Name); b != nil && f.funDecl() == nil {
+			g.failAt(b.app, "@js binds functions, and %s is not one", f.Name.Name)
+		}
 		switch {
 		case f.funDecl() != nil:
 			d.kind = jsDeclFunc
@@ -430,10 +443,12 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	var out strings.Builder
 	fmt.Fprintf(&out, "var %s = (() => {\n\"use strict\";\n", g.opts.Global)
 	out.WriteString(jsRuntime)
+	out.WriteString(g.jsModules())
 	out.WriteString("\n// ---- compiled Dang ----\n")
 	out.WriteString(strings.Join(g.bases, ""))
 	out.WriteString(g.descTable())
 	out.WriteString(body.String())
+	out.WriteString(g.jsSetup())
 	out.WriteString(strings.Join(g.frags, ""))
 	out.WriteString(stmts.String())
 	// Exports: the main module's public declarations.
@@ -556,6 +571,9 @@ func (g *jsGen) emitDecl(d *jsDecl) string {
 }
 
 func (g *jsGen) topFunction(d *jsDecl, f *FunDecl) string {
+	if b := jsBindingOf(f.Directives, d.name); b != nil {
+		return g.jsBindingFunction(d, f, b)
+	}
 	fn := g.newFn(nil, d.mod, false)
 	sc := newJSScope(nil)
 	params := g.params(fn, sc, &f.FunctionBase)

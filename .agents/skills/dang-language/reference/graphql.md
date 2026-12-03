@@ -202,4 +202,18 @@ mixedField: String! @cache(ttl: 120) { "mixed" }   # prefix and suffix both coll
   double(n: Int!): Int! { n * 2 }
   ````
 - `@ignorePatterns(patterns: [...])` — filtering metadata
+- `@js(module: String!, name: String, only: Boolean! = false)` — binds a top-level function to a JavaScript export (below)
 - plus every directive imported from connected schemas
+
+### JS bindings: `@js`
+A **binding module** is an ordinary native module (`[imports.Dates] path = "./dates"`) whose top-level functions carry `@js`. It is the exception to "directives never run code": compiled to JS (`dang build --target js`), a call runs the export instead of the body; the interpreter runs the **body, the fallback** — write one that agrees with the JS.
+```dang
+@js(module: "./dates.mjs", name: "format")   # path relative to this .dang file; name defaults to the function's
+pub formatDay(day: Int!, &label(n: Int!): String!): String! { label(day) }
+```
+- The `.mjs` is inlined into the single output file (no bundler): top-level `export function|const|let|var|class x` and `export { a, b as c }` only; `import`, `export default`, re-exports and top-level `await` are compile errors, as are unknown export names. Exports must be synchronous: a Promise result raises `JSError`.
+- Top-level functions only: `@js` on a method, static or local function is a type error. Parameter and result types must be checkable data: scalars, enums, lists, maps, records, Dang object types (all the way down), `Decoded` — no type variables, interfaces or unions; a function only as a parameter (a callback). An object type JS returns can't need a private (`let`) field its constructor requires, since JS never sees one.
+- **Out (Dang → JS)**, a fresh copy: objects → plain objects of their public fields (null fields left out), enums → their names, lists → arrays, maps → plain objects, a null argument → `undefined`. `dang build --dev` deep-freezes it, so a binding mutating its input throws; production builds (the default) don't.
+- **In (JS → Dang)**, checked and decoded by the declared type into fresh values: `null`/`undefined` → null where nullable; Int must be a safe integer; enums from names; maps come back with sorted keys; extra object keys are dropped. A misfit raises `JSError` (`Dates.format returned undefined for String!`), as does anything the JS throws (`name` = the JS error's); a Dang error raised in a callback passes through unchanged. All builds check.
+- **Callbacks**: function-typed parameters escape (JS may keep them), so a caller's block must be pure: `` `formatDay` hands `label` to JavaScript, which may keep it, so this block must not write outer state ``. Their arguments are checked and decoded like results.
+- `@js(only: true)`: the function exists only in JS. The interpreter refuses, when checking, any code that **reaches** it — from top-level code (and, for a host loading a module, its public functions and its snippets), through calls, blocks, function references and calls through interfaces (to every method that may answer them): `` this reaches `now` through `stamp` → `clock`, but `now` is a @js(only: true) binding ``. Code that could reach it but isn't run type-checks; the body still must (e.g. `raise "JS only"`). A type's field defaults and statics count as run where the type is declared.

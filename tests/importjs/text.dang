@@ -1,0 +1,121 @@
+# A binding module: each @js function calls an export of text.mjs when
+# compiled to JS (dang build --target js), and runs its Dang body, the
+# fallback, in the interpreter. The two agree, so a test importing Text
+# prints the same on both backends.
+
+enum Weekday {
+  MON
+  TUE
+  WED
+}
+
+type Point {
+  x: Int!
+  y: Int!
+  label: String
+}
+
+type Pair {
+  x: Int!
+  y: Int!
+}
+
+@js(module: "./text.mjs")
+slug(s: String!): String! {
+  s.toLower.split(" ").join("-")
+}
+
+@js(module: "./text.mjs")
+plural(n: Int!, word: String!): String! {
+  let suffix = if (n == 1) { "" } else { "s" }
+  "${n} ${word}${suffix}"
+}
+
+@js(module: "./text.mjs")
+pointKeys(p: Point!): String! {
+  if (p.label == null) { "x,y" } else { "x,y,label" }
+}
+
+@js(module: "./text.mjs")
+argKind(v: String): String! {
+  if (v == null) { "undefined" } else { "string" }
+}
+
+@js(module: "./text.mjs")
+weekday(n: Int!): Weekday! {
+  [Weekday.MON, Weekday.TUE, Weekday.WED][n]!
+}
+
+@js(module: "./text.mjs", name: "next")
+nextDay(d: Weekday!): Weekday! {
+  case (d) {
+    MON => TUE
+    TUE => WED
+    WED => MON
+  }
+}
+
+@js(module: "./text.mjs")
+point(x: Int!, y: Int!): Pair! {
+  Pair(x: x, y: y)
+}
+
+@js(module: "./text.mjs")
+tally(words: [String!]!): Map[Int!]! {
+  words.reduce([:]) { counts, w => counts.with(w, (counts[w] ?? 0) + 1) }
+}
+
+@js(module: "./text.mjs")
+mapAll(xs: [Int!]!, &f(x: Int!): String!): [String!]! {
+  xs.map { x => f(x) }
+}
+
+@js(module: "./text.mjs")
+fail(message: String!): Int! {
+  raise JSError(message: message, name: "RangeError")
+}
+
+@js(module: "./text.mjs")
+throwValue: Int! {
+  raise JSError(message: "42", name: "Error")
+}
+
+@js(module: "./text.mjs")
+missing: String! {
+  raise JSError(message: "Text.missing returned undefined for String!", name: "TypeError")
+}
+
+@js(module: "./text.mjs")
+huge: Int! {
+  raise JSError(
+    message: "Text.huge returned 9007199254740992 for Int!: outside the JS backend's 53-bit Int range",
+    name: "TypeError",
+  )
+}
+
+@js(module: "./text.mjs")
+badDay: Weekday! {
+  raise JSError(message: "Text.badDay returned \"SUN\" for Weekday!", name: "TypeError")
+}
+
+@js(module: "./text.mjs")
+later: String! {
+  raise JSError(
+    message: "Text.later returned a Promise for String!: async JS isn't supported",
+    name: "TypeError",
+  )
+}
+
+"""
+the time of day, in JS only: interpreted code that reaches it doesn't
+type-check
+"""
+@js(module: "./text.mjs", only: true)
+now: String! {
+  raise "Text.now runs only in JS"
+}
+
+@js(module: "./text.mjs")
+sortInPlace(xs: [Int!]!): [Int!]! {
+  xs.sort
+}

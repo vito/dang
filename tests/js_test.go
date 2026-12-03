@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -69,6 +70,65 @@ func TestJSConformance(t *testing.T) {
 				t.Errorf("output differs\ninterpreter:\n%s\njs:\n%s", want.String(), got.String())
 			}
 		})
+	}
+}
+
+// TestJSBindingsDev: a development build (dang build --dev) deep-freezes
+// what @js bindings receive, so a binding mutating its argument throws,
+// which raises a JSError; a production build hands it a copy to mutate.
+func TestJSBindingsDev(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	dir := t.TempDir()
+	lib, err := filepath.Abs("importjs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(dir, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"dang.toml": "[imports.Text]\npath = " + strconv.Quote(filepath.ToSlash(rel)) + "\n",
+		"main.dang": `import Text
+
+print(sortInPlace([3, 1, 2]) rescue {
+  e: JSError! => "${e.name}: ${e.message}"
+})
+print(mapAll([1, 2]) { x => "${x}" })
+`,
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		dev  bool
+		want string
+	}{
+		{false, "[1, 2, 3]\n[\"1\", \"2\"]\n"},
+		{true, "TypeError: Cannot assign to read only property '0' of object '[object Array]'\n[\"1\", \"2\"]\n"},
+	} {
+		js, err := dang.CompileJS(context.Background(), filepath.Join(dir, "main.dang"), dang.JSOptions{Dev: tc.dev})
+		if err != nil {
+			t.Fatalf("dev=%v: compiling to JS: %v", tc.dev, err)
+		}
+		bundle := filepath.Join(dir, "main.js")
+		if err := os.WriteFile(bundle, []byte(js), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var got, stderr bytes.Buffer
+		cmd := exec.Command(node, bundle)
+		cmd.Stdout, cmd.Stderr = &got, &stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("dev=%v: node: %v\n%s", tc.dev, err, stderr.String())
+		}
+		if got.String() != tc.want {
+			t.Errorf("dev=%v: got\n%s\nwant\n%s", tc.dev, got.String(), tc.want)
+		}
 	}
 }
 
