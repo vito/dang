@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -58,30 +59,6 @@ func (b *Block) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, depth i
 		}
 	}
 	return errors.Join(errs...)
-}
-
-func orderVariablesForInference(variables []Node) ([]Node, error) {
-	if len(variables) <= 1 {
-		return variables, nil
-	}
-
-	graph := newSlotDepGraph(variables)
-	order, cycle := graph.LinearOrder()
-	if cycle != nil {
-		names := graph.CycleNames(cycle)
-		err := fmt.Errorf("circular module variable initializer: %s", strings.Join(names, " -> "))
-		node := variables[cycle[0]]
-		if field, ok := node.(*FieldDecl); ok && field.Value != nil {
-			return nil, NewInferError(err, field.Value)
-		}
-		return nil, NewInferError(err, node)
-	}
-
-	sorted := make([]Node, len(order))
-	for i, idx := range order {
-		sorted[i] = variables[idx]
-	}
-	return sorted, nil
 }
 
 // ClassifiedForms holds forms categorized by their compilation phase
@@ -232,9 +209,10 @@ func EvaluateDeclaredFormsWithPhases(ctx context.Context, forms []Node, scope Va
 //  5. Typecheck constants
 //  6. Declare variable signatures
 //  7. Declare function signatures (without bodies)
-//  8. Typecheck types, including method/computed-field bodies (which can now
-//     reference variable and function signatures declared above)
-//  9. Typecheck variables in dependency order
+//  8. Declare type signatures (constructors, annotated members)
+//  9. Typecheck type bodies and variables in dependency order (see
+//     inferTypeBodiesAndVariablesResilient), so a method can read an
+//     unannotated variable and a variable an unannotated field
 //  10. Typecheck function bodies last (can reference all package-level declarations)
 //
 // Function signatures only need type names (hoisted in step 4), not inferred type
@@ -276,11 +254,12 @@ func InferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh h
 		{"function signatures", func(errs *InferenceErrors) (hm.Type, error) {
 			return declareFunctionSignaturesPhaseResilient(ctx, classified.Functions, env, fresh, errs)
 		}},
-		{"types", func(errs *InferenceErrors) (hm.Type, error) {
-			return inferTypesPhaseResilient(ctx, classified.Types, env, fresh, errs)
+		{"type signatures", func(errs *InferenceErrors) (hm.Type, error) {
+			return declareTypeSignaturesPhaseResilient(ctx, classified.Types, env, fresh, errs)
 		}},
-		{"variables", func(errs *InferenceErrors) (hm.Type, error) {
-			return inferVariablesPhaseResilient(ctx, classified.Variables, env, fresh, errs)
+		{"types and variables", func(errs *InferenceErrors) (hm.Type, error) {
+			return inferTypeBodiesAndVariablesResilient(ctx,
+				scopedForms(classified.Types, env), scopedForms(classified.Variables, env), fresh, errs)
 		}},
 		{"function bodies", func(errs *InferenceErrors) (hm.Type, error) {
 			return inferFunctionBodiesPhaseResilient(ctx, classified.Functions, env, fresh, errs)
@@ -821,27 +800,110 @@ func declareTypeSignaturesPhaseResilient(ctx context.Context, types []Node, env 
 	return nil, nil
 }
 
-func inferTypesPhaseResilient(ctx context.Context, types []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
-	if _, err := declareTypeSignaturesPhaseResilient(ctx, types, env, fresh, errs); err != nil {
-		return nil, err
-	}
-	return inferTypeBodiesPhaseResilient(ctx, types, env, fresh, errs)
+// scopedForm is a form and the env it is inferred in: each file of a
+// directory module has its own.
+type scopedForm struct {
+	node Node
+	env  hm.Env
 }
 
-func inferTypeBodiesPhaseResilient(ctx context.Context, types []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+func scopedForms(forms []Node, env hm.Env) []scopedForm {
+	scoped := make([]scopedForm, len(forms))
+	for i, form := range forms {
+		scoped[i] = scopedForm{form, env}
+	}
+	return scoped
+}
+
+// inferTypeBodiesAndVariablesResilient infers type bodies and computed
+// variables (types first, each list in source order) in dependency order, once
+// every signature is declared. Type bodies and variables can need each other:
+// a method reading `let xs = [...]` needs its inferred type, since only an
+// annotated variable has its type declared up front, while `let n =
+// T(1).count` may need an unannotated field of T that only T's body infers. So
+// a type comes after the unannotated variables its body references, and a
+// variable after the variables and types it references. A cycle through a type
+// is cut at the variable's edge to the type: the variable goes first, seeing
+// the type's declared signature (its constructor and annotated members), which
+// is all most initializers use. A cycle of variables alone is an error, as it
+// always was.
+func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables []scopedForm, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+	forms := slices.Concat(types, variables)
+	nodes := make([]Node, len(forms))
+	for i, f := range forms {
+		nodes[i] = f.node
+	}
+	isVar := func(i int) bool { return i >= len(types) }
+	graph := newFilteredSlotDepGraph(nodes, func(i, dep int) bool {
+		if isVar(i) {
+			return true
+		}
+		// Types infer in source order; a type body needs a variable inferred
+		// only when the variable has no annotation to declare its type.
+		field, ok := nodes[dep].(*FieldDecl)
+		return ok && isVar(dep) && field.Type_ == nil
+	})
+	var order []int
+	var cycleErr error
+	for order == nil && cycleErr == nil {
+		linear, cycle := graph.LinearOrder()
+		if cycle == nil {
+			order = linear
+			if order == nil {
+				order = []int{}
+			}
+			break
+		}
+		cut := false
+		for k := 0; k+1 < len(cycle); k++ {
+			if isVar(cycle[k]) && !isVar(cycle[k+1]) {
+				graph.removeEdge(cycle[k], cycle[k+1])
+				cut = true
+				break
+			}
+		}
+		if !cut {
+			err := fmt.Errorf("circular module variable initializer: %s", strings.Join(graph.CycleNames(cycle), " -> "))
+			node := nodes[cycle[0]]
+			if field, ok := node.(*FieldDecl); ok && field.Value != nil {
+				node = field.Value
+			}
+			cycleErr = NewInferError(err, node)
+		}
+	}
+	if cycleErr != nil {
+		// Without an order the variables can't be inferred; the types still
+		// can.
+		order = make([]int, len(types))
+		for i := range types {
+			order[i] = i
+		}
+	}
+
 	var lastT hm.Type
-	for _, form := range types {
-		t, err := form.Infer(ctx, env, fresh)
+	for _, i := range order {
+		form, env := forms[i].node, forms[i].env
+		if !isVar(i) {
+			t, err := form.Infer(ctx, env, fresh)
+			if err != nil {
+				errs.Add(err)
+				if t == nil {
+					assignFallbackType(form, env)
+				}
+				continue
+			}
+			lastT = t
+			continue
+		}
+		t, err := form.Infer(withTopDecl(ctx, env, form), env, fresh)
 		if err != nil {
 			errs.Add(err)
-			if t == nil {
-				assignFallbackType(form, env)
-			}
+			assignFallbackType(form, env)
 			continue
 		}
 		lastT = t
 	}
-	return lastT, nil
+	return lastT, cycleErr
 }
 
 func declareFunctionSignaturesPhaseResilient(ctx context.Context, functions []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
@@ -857,27 +919,7 @@ func declareFunctionSignaturesPhaseResilient(ctx context.Context, functions []No
 }
 
 func inferVariablesPhaseResilient(ctx context.Context, variables []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
-	if len(variables) == 0 {
-		return nil, nil
-	}
-
-	orderedVars, err := orderVariablesForInference(variables)
-	if err != nil {
-		// Can't continue if we can't order dependencies - return critical error
-		return nil, err
-	}
-
-	var lastT hm.Type
-	for _, form := range orderedVars {
-		t, err := form.Infer(withTopDecl(ctx, env, form), env, fresh)
-		if err != nil {
-			errs.Add(err)
-			assignFallbackType(form, env)
-			continue
-		}
-		lastT = t
-	}
-	return lastT, nil
+	return inferTypeBodiesAndVariablesResilient(ctx, nil, scopedForms(variables, env), fresh, errs)
 }
 
 func inferFunctionBodiesPhaseResilient(ctx context.Context, functions []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {

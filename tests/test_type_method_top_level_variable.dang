@@ -1,0 +1,29 @@
+# A type's methods, computed fields and field defaults can read top-level
+# variables without annotations, whatever their initializer: type bodies and
+# variables are inferred together in dependency order, not types first.
+
+let names = ["a", "b", "c"]
+let ages = ["a": 1, "b": 2]
+let count = names.length + 1
+let made = [Item(1), Item(2)]
+
+type Item {
+  n: Int!
+  label: String! = names[0] ?? "?"
+
+  summary: String! {
+    "${names.join(",")} ${ages["b"] ?? 0} ${count} ${made.length}"
+  }
+
+  let doubled = [n, n]
+}
+
+# A variable reading a field whose type only the type's body infers still
+# sees it.
+let pair = Item(7).doubled
+
+assert { Item(0).summary == "a,b,c 2 4 2" }
+assert { Item(0).label == "a" }
+assert { pair == [7, 7] }
+
+print("Type method top-level variable tests passed!")

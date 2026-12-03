@@ -1,0 +1,7 @@
+let widths = [1, 2, 3]
+
+# An unannotated field of a type in another file.
+let first = Board(4).defaults
+
+assert { Board(2).width == 6 }
+assert { first == [4] }
