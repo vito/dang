@@ -30,9 +30,9 @@ type jsBinding struct {
 var jsDirectiveParams = []string{"module", "name", "only"}
 
 // isJSDirective reports whether d, once inferred, applies std JS's @js,
-// rather than one a program declares itself.
+// rather than one a program declares itself: `@js`, or `@JS.js` qualified.
 func isJSDirective(d *DirectiveApplication) bool {
-	return d.Scope == nil && d.Name == "js" && isStdJSDirective(d.Decl())
+	return d.Name == "js" && isStdJSDirective(d.Decl())
 }
 
 // stdJSFile is the file of the std module JS declaring @js and @async.
@@ -63,12 +63,20 @@ func jsBindingIn(dirs []*DirectiveApplication, env hm.Env) *jsBinding {
 		if d.Decl() != nil {
 			return isJSDirective(d)
 		}
-		if d.Scope != nil || d.Name != "js" {
+		if d.Name != "js" {
 			return false
 		}
 		scope, ok := env.(TypeScope)
 		if !ok {
 			return false
+		}
+		if d.Scope != nil {
+			// @JS.js: the directive of the import named so.
+			ns, found := scope.NamedType(d.Scope.Name)
+			if !found {
+				return false
+			}
+			scope = ns
 		}
 		decl, _ := scope.GetDirective("js")
 		return isStdJSDirective(decl)

@@ -250,6 +250,22 @@ func TestJSDirectivesNeedImport(t *testing.T) {
 	}
 }
 
+// @JS.js, qualified by the import, is std JS's @js all the same.
+func TestQualifiedJSDirective(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		"main.dang": "import JS\n\npub f: Int! @JS.js(module: \"./x.mjs\", only: true) {\n  1\n}\n\npub g: Int! @JS.async {\n  2\n}\n\nprint(f)\n",
+		"x.mjs":     "export function f() { return 1; }\n",
+	})
+	main := filepath.Join(dir, "main.dang")
+	err := RunFile(context.Background(), main, false)
+	require.ErrorContains(t, err, "is a @js(only: true) binding")
+
+	js, err := CompileJS(context.Background(), main, JSOptions{})
+	require.NoError(t, err)
+	require.Contains(t, js, "x.mjs")
+	require.Contains(t, js, "async function")
+}
+
 // A binding the JS backend can't compile is a compile error naming why.
 func TestJSBindingCompileErrors(t *testing.T) {
 	for name, tc := range map[string]struct {

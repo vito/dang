@@ -6,9 +6,9 @@ package dang
 // @async can't call @async code: a host calls it, waiting for its promise.
 
 // isAsyncDirective reports whether d, once inferred, applies std JS's
-// @async, rather than one a program declares itself.
+// @async (or @JS.async), rather than one a program declares itself.
 func isAsyncDirective(d *DirectiveApplication) bool {
-	return d.Scope == nil && d.Name == "async" && isStdJSDirective(d.Decl())
+	return d.Name == "async" && isStdJSDirective(d.Decl())
 }
 
 // hasAsync reports whether a declaration's directives make it @async.
