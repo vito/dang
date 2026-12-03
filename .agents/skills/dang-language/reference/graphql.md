@@ -203,7 +203,11 @@ mixedField: String! @cache(ttl: 120) { "mixed" }   # prefix and suffix both coll
   ````
 - `@ignorePatterns(patterns: [...])` — filtering metadata
 - `@js(module: String!, name: String, only: Boolean! = false)` — binds a top-level function to a JavaScript export (below)
+- `@async` — marks a function, member or block parameter as code that waits for I/O under the JS backend (below)
 - plus every directive imported from connected schemas
+
+### Waiting under JS: `@async`
+On a function, a method or member (`perform: m @async { ... }`), a local function, or a **block parameter** (`query[r](&q: r @async): Cmd[r]!`, making every block passed for it `@async`). The interpreter ignores it. Compiled to JS, such code is an `async` function: it awaits the `@async` code it calls, and is the only JS code that may call it (`` `perform` is @async: under the JS backend only @async code calls it … ``) — a host calls the rest and waits for its promise. A zero-argument `@async` member is a JS method, not a getter (`cmd.perform()`).
 
 ### JS bindings: `@js`
 A **binding module** is an ordinary native module (`[imports.Dates] path = "./dates"`) whose top-level functions carry `@js`. It is the exception to "directives never run code": compiled to JS (`dang build --target js`), a call runs the export instead of the body; the interpreter runs the **body, the fallback** — write one that agrees with the JS.

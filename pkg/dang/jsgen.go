@@ -575,10 +575,11 @@ func (g *jsGen) topFunction(d *jsDecl, f *FunDecl) string {
 		return g.jsBindingFunction(d, f, b)
 	}
 	fn := g.newFn(nil, d.mod, false)
+	fn.async = topAsync(d)
 	sc := newJSScope(nil)
 	params := g.params(fn, sc, &f.FunctionBase)
 	g.functionBody(fn, sc, f.FunctionBase.Body)
-	return fmt.Sprintf("function %s(%s) {\n%s}\n", d.js, params, fn.body(1))
+	return fmt.Sprintf("%sfunction %s(%s) {\n%s}\n", asyncFn(fn), d.js, params, fn.body(1))
 }
 
 // lookupTop resolves a name at a module's top level: its own declarations,
