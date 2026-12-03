@@ -2021,33 +2021,38 @@ func (g *jsGen) eqJS(l, r string, lt, rt hm.Type, rightNode Node) string {
 
 func (g *jsGen) arith(fn *jsFn, sc *jsScope, b *BinaryOperator, op string) string {
 	vals := g.exprs(fn, sc, []Node{b.Left, b.Right})
-	l, r := vals[0], vals[1]
 	t := b.GetInferredType()
-	lt, rt := b.Left.GetInferredType(), b.Right.GetInferredType()
+	return arithJS(op, vals[0], vals[1], isListType(t) || isListType(b.Left.GetInferredType()),
+		isType(b.Left.GetInferredType(), IntType) && isType(b.Right.GetInferredType(), IntType))
+}
+
+// arithJS is the JS of `l op r` for an arithmetic operator: list
+// concatenates lists, ints keeps two Ints' result an Int.
+func arithJS(op, l, r string, list, ints bool) string {
 	switch op {
 	case "+":
-		if isListType(t) || isListType(lt) {
+		if list {
 			return "$cat(" + l + ", " + r + ")"
 		}
-		if isType(lt, IntType) && isType(rt, IntType) {
+		if ints {
 			return "$int(" + l + " + " + r + ")"
 		}
 		return "(" + l + " + " + r + ")"
 	case "-":
-		if isType(lt, IntType) && isType(rt, IntType) {
+		if ints {
 			return "$int(" + l + " - " + r + ")"
 		}
 	case "*":
-		if isType(lt, IntType) && isType(rt, IntType) {
+		if ints {
 			return "$imul(" + l + ", " + r + ")"
 		}
 	case "/":
-		if isType(lt, IntType) && isType(rt, IntType) {
+		if ints {
 			return "$idiv(" + l + ", " + r + ")"
 		}
 		return "$fdiv(" + l + ", " + r + ")"
 	case "%":
-		if isType(lt, IntType) && isType(rt, IntType) {
+		if ints {
 			return "$imod(" + l + ", " + r + ")"
 		}
 		return "$fmod(" + l + ", " + r + ")"
@@ -2086,16 +2091,11 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 		targetType = r.Target.GetInferredType()
 	}
 	combine := func(cur string) string {
-		if r.Modifier != "+" {
+		if r.Modifier == "=" {
 			return val
 		}
-		switch {
-		case isListType(targetType):
-			return "$cat(" + cur + ", " + val + ")"
-		case isType(targetType, IntType):
-			return "$int(" + cur + " + " + val + ")"
-		}
-		return "(" + cur + " + " + val + ")"
+		// An Int target's value is an Int too: the result must fit it.
+		return arithJS(r.Modifier, cur, val, isListType(targetType), isType(targetType, IntType))
 	}
 
 	// Walk the path down to its root.
