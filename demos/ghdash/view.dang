@@ -176,8 +176,7 @@ let mine(model: Model!, f: Filters!, expanded: [String!]!): [Node[Msg!]!]! {
       if (u.isStack) {
         let s: Node[Msg!]! = div(class: "stack") {
           let base = u.members[0]!.pr.baseRef
-          [div("stack · ${u.members.length} PRs · base ${base}", class: "stack-h") :: Node[Msg!]!]
-            + rows
+          [div("stack · ${u.members.length} PRs · base ${base}", class: "stack-h")] + rows
         }
         [s]
       } else {
@@ -248,7 +247,7 @@ let meta(pr: PR!, inStack: Boolean!): [Node[Msg!]!]! {
   if (!pr.labels.isEmpty) {
     hints += [span(firstFew(pr.labels, 3, " · "), class: "lbl")]
   }
-  [branch(pr.headRef) :: Node[Msg!]!]
+  [branch(pr.headRef)]
     + chips
     + [diffStat(pr.additions, pr.deletions)]
     + hints
@@ -305,7 +304,7 @@ let details(pr: PR!): Node[Msg!]! {
   }
   if (!reviews.isEmpty) {
     let spaced = reviews.flatMap { r, i =>
-      if (i == 0) { r } else { [text(" \u00a0 ") :: Node[Msg!]!] + r }
+      if (i == 0) { r } else { [text(" \u00a0 ")] + r }
     }
     rows += [row("reviews", [span { spaced }])]
   }
@@ -316,7 +315,7 @@ let details(pr: PR!): Node[Msg!]! {
 }
 
 let row(key: String!, value: [Node[Msg!]!]!): Node[Msg!]! {
-  div(class: "row") { [span(key, class: "k") :: Node[Msg!]!] + value }
+  div(class: "row") { [span(key, class: "k")] + value }
 }
 
 let histogram(model: Model!): [Node[Msg!]!]! {
