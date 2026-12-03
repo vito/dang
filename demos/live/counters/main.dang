@@ -1,13 +1,21 @@
 import Html
 
-# A counter: a component of its own, knowing nothing of where it's used.
+# A counter: a component of its own, knowing nothing of where it's used. It
+# keeps its count in the host's storage, under its label.
 type Increment {
 }
 
 type Decrement {
 }
 
-union CounterMsg = Increment | Decrement
+type Load {
+}
+
+type Loaded {
+  count: Int!
+}
+
+union CounterMsg = Increment | Decrement | Load | Loaded
 
 type Counter implements Component[CounterMsg!] {
   label: String!
@@ -17,7 +25,18 @@ type Counter implements Component[CounterMsg!] {
     case (msg) {
       i: Increment! => { count += 1 }
       d: Decrement! => { count = count - 1 }
+      l: Load! => {
+        emit loadItem("counter:${label}") { saved =>
+          Loaded(if (saved == null) { 0 } else { saved.toInt })
+        }
+        return self
+      }
+      l: Loaded! => {
+        count = l.count
+        return self
+      }
     }
+    emit saveItem("counter:${label}", toString(count))
     self
   }
 
@@ -31,7 +50,7 @@ type Counter implements Component[CounterMsg!] {
 }
 
 # A list of counters, embedding each one's view and routing its messages
-# back to it.
+# back to it, and its commands out as its own.
 type At {
   index: Int!
   msg: CounterMsg!
@@ -44,7 +63,10 @@ type Name {
 type AddCounter {
 }
 
-union Msg = At | Name | AddCounter
+type Start {
+}
+
+union Msg = At | Name | AddCounter | Start
 
 type Counters implements Component[Msg!] {
   counters: [Counter!]! = [Counter("apples"), Counter("pears")]
@@ -52,20 +74,32 @@ type Counters implements Component[Msg!] {
 
   update(msg: Msg!): Counters! {
     case (msg) {
+      s: Start! => {
+        counters = counters.map { c, i => child(i, c, Load) }
+      }
       a: At! => {
         counters = counters.map { c, i =>
-          if (i == a.index) { c.update(a.msg) } else { c }
+          if (i == a.index) { child(i, c, a.msg) } else { c }
         }
       }
       n: Name! => { name = n.text }
       a: AddCounter! => {
         if (name.trimSpace != "") {
-          counters += [Counter(name.trimSpace)]
+          counters += [child(counters.length, Counter(name.trimSpace), Load)]
           name = ""
         }
       }
     }
     self
+  }
+
+  # The i-th counter after msg. Its commands are a counter's, sending
+  # CounterMsgs: they go out as this one's, sending its messages for them to
+  # it.
+  let child(i: Int!, c: Counter!, msg: CounterMsg!): Counter! emits Cmd[Msg!] {
+    c.update(msg) handle {
+      cmd: Cmd => emit cmd.map { m => At(i, m) }
+    }
   }
 
   view: Node[Msg!]! {
@@ -84,4 +118,4 @@ type Counters implements Component[Msg!] {
   }
 }
 
-let live = start(Counters)
+let live = start(Counters, init: Start)

@@ -17,6 +17,12 @@
 // an immutable Dang value, and handles an event by binding it as `live` in a
 // fresh session of the module and evaluating `live.fire(...)` there: the
 // module, and every other visitor, keep their own.
+//
+// Components emit commands (Html's Cmd: storage, focus, ...) from update,
+// which the runtime collects as `live.commands`. The browser performs them
+// in either mode: the server forwards them in the page (data-commands) and
+// in each response (X-Dang-Commands), and the client posts each answer to
+// /answer, which dispatches it as `live.answer(id, result)`.
 package main
 
 import (
@@ -88,6 +94,7 @@ func newServer(mod *dang.Module) *server {
 	srv := &server{ServeMux: http.NewServeMux(), mod: mod, visitors: map[string]*visitor{}}
 	srv.HandleFunc("GET /{$}", srv.page)
 	srv.HandleFunc("POST /event", srv.event)
+	srv.HandleFunc("POST /answer", srv.answer)
 	return srv
 }
 
@@ -113,6 +120,11 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	cmds, err := evalString(r.Context(), session, "live.commands")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	id := newID()
 	srv.mu.Lock()
 	srv.visitors[id] = &visitor{runtime: runtime}
@@ -128,11 +140,11 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 <style>%s</style>
 </head>
 <body>
-<div id="app" data-visitor="%s">%s</div>
+<div id="app" data-visitor="%s" data-commands="%s">%s</div>
 <script>%s</script>
 </body>
 </html>
-`, styleCSS, html.EscapeString(id), view, clientJS)
+`, styleCSS, html.EscapeString(id), html.EscapeString(cmds), view, clientJS)
 }
 
 // newJSServer serves an app compiled to JS: a page that loads it, which the
@@ -175,7 +187,41 @@ type wireEvent struct {
 	Key     string `json:"key"`
 }
 
+// fireSrc is the snippet firing ev on the runtime bound as live. The event's
+// strings go into it as literals that escape every character but letters,
+// digits and spaces, so nothing the client sends can be anything but a
+// string.
+func fireSrc(ev wireEvent) string {
+	return fmt.Sprintf("live.fire(%d, %s, %s, value: %s, checked: %t, key: %s)",
+		ev.Version, dangString(ev.Path), dangString(ev.Type), dangString(ev.Value), ev.Checked, dangString(ev.Key))
+}
+
+// wireAnswer is what the client sends when it performed a command that
+// answers: the command's id, and its result as JSON text.
+type wireAnswer struct {
+	ID     int    `json:"id"`
+	Result string `json:"result"`
+}
+
+func answerSrc(a wireAnswer) string {
+	return fmt.Sprintf("live.answer(%d, %s)", a.ID, dangString(a.Result))
+}
+
 func (srv *server) event(w http.ResponseWriter, r *http.Request) {
+	var ev wireEvent
+	srv.serve(w, r, &ev, func() (string, string) { return fireSrc(ev), ev.Type + " " + ev.Path })
+}
+
+// answer dispatches the answer to a command the client performed.
+func (srv *server) answer(w http.ResponseWriter, r *http.Request) {
+	var a wireAnswer
+	srv.serve(w, r, &a, func() (string, string) { return answerSrc(a), fmt.Sprintf("answer %d", a.ID) })
+}
+
+// serve decodes the request's JSON into req, runs the snippet src returns
+// for it on the visitor's runtime, and responds with the new view, and the
+// commands it sent, for the client to perform, in X-Dang-Commands.
+func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, src func() (string, string)) {
 	srv.mu.Lock()
 	v := srv.visitors[r.URL.Query().Get("visitor")]
 	srv.mu.Unlock()
@@ -183,58 +229,57 @@ func (srv *server) event(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown visitor; reload the page", http.StatusGone)
 		return
 	}
-	var ev wireEvent
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&ev); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-
-	// The event's strings go into the snippet as literals that escape every
-	// character but letters, digits and spaces, so nothing the client sends
-	// can be anything but a string.
-	src := fmt.Sprintf("live.fire(%d, %s, %s, value: %s, checked: %t, key: %s)",
-		ev.Version, dangString(ev.Path), dangString(ev.Type), dangString(ev.Value), ev.Checked, dangString(ev.Key))
-
+	snippet, what := src()
 	start := time.Now()
-	view, err := v.handle(r.Context(), srv.mod, src)
+	view, cmds, err := v.handle(r.Context(), srv.mod, snippet)
 	if err != nil {
-		log.Printf("%s %s: %v", ev.Type, ev.Path, err)
+		log.Printf("%s: %v", what, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	log.Printf("%s %s: %s", ev.Type, ev.Path, time.Since(start).Round(time.Microsecond))
+	log.Printf("%s: %s", what, time.Since(start).Round(time.Microsecond))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Dang-Commands", cmds)
 	fmt.Fprint(w, view)
 }
 
-// handle evaluates fire, a snippet returning the visitor's runtime after an
-// event, in a session of its own, and returns the new runtime's view.
+// handle evaluates src, a snippet returning the visitor's runtime after an
+// event or an answer, in a session of its own, and returns the new
+// runtime's view and the commands it sent (as JSON).
 //
 // A session is used once: every snippet joining a session adds a frame to
 // it, so one kept for the visitor would hold every runtime it ever had.
-func (v *visitor) handle(ctx context.Context, mod *dang.Module, fire string) (string, error) {
+func (v *visitor) handle(ctx context.Context, mod *dang.Module, src string) (string, string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	session, err := mod.NewSession(ctx)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if err := session.Rebind("live", v.runtime); err != nil {
-		return "", err
+		return "", "", err
 	}
-	next, err := eval(ctx, session, fire)
+	next, err := eval(ctx, session, src)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if err := session.Rebind("live", next); err != nil {
-		return "", err
+		return "", "", err
 	}
 	view, err := evalString(ctx, session, "live.html")
 	if err != nil {
-		return "", err
+		return "", "", err
+	}
+	cmds, err := evalString(ctx, session, "live.commands")
+	if err != nil {
+		return "", "", err
 	}
 	v.runtime = next
-	return view, nil
+	return view, cmds, nil
 }
 
 func eval(ctx context.Context, session *dang.Session, src string) (dang.Value, error) {
