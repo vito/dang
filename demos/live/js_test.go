@@ -30,6 +30,30 @@ type jsScript struct {
 }
 
 var jsScripts = map[string]jsScript{
+	// The dashboard starts with its fixture's data, sending nothing.
+	"ghdash": {app: "../ghdash", events: []jsEvent{
+		// Expand a PR, one in a stack, and one with failing checks.
+		{Version: 0, Path: "4.1.7.0.0", Type: "click"},
+		{Version: 1, Path: "4.1.6.4.0.0", Type: "click"},
+		{Version: 2, Path: "4.1.15.0.0", Type: "click"},
+		// Toggle the "needs attention" tile on and off, then "ready".
+		{Version: 3, Path: "2.1", Type: "click"},
+		{Version: 4, Path: "2.1", Type: "click"},
+		{Version: 5, Path: "2.3", Type: "click"},
+		// Search, sloppily, then show all states again.
+		{Version: 6, Path: "3.0", Type: "input", Value: "  Dang   JS "},
+		{Version: 7, Path: "2.3", Type: "click"},
+		// One repository, no drafts, no merged PRs, then merged ones again.
+		{Version: 8, Path: "3.1", Type: "change", Value: "vito/dang"},
+		{Version: 9, Path: "3.2.0", Type: "change", Checked: false},
+		{Version: 10, Path: "3.3.0", Type: "change", Checked: false},
+		{Version: 11, Path: "3.3.0", Type: "change", Checked: true},
+		// Nothing matches.
+		{Version: 12, Path: "3.0", Type: "input", Value: "zzz"},
+		{Version: 13, Path: "2.4", Type: "click"},
+		// Collapse the first PR expanded, from the view it was expanded in.
+		{Version: 1, Path: "4.1.7.0.0", Type: "click"},
+	}},
 	// Each app loads what it stored when it starts: the answer to that is
 	// version 1 (counters: 2, one per counter).
 	"todo": {app: "todo", events: []jsEvent{

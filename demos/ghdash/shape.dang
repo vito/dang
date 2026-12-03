@@ -1,0 +1,119 @@
+# Shaping: the raw data (github.dang) into the view model (model.dang), as
+# ghdash's shape() and shapeMine() do.
+
+"""
+The model of a load's data.
+"""
+let shape(data: Data!): Model! {
+  let history = present(data.history.nodes).flatMap { n =>
+    let at = n.mergedAt
+    if (at != null) { [at] } else { [] }
+  }
+  Model(
+    login: data.viewer.login ?? "",
+    mine: numbered(data.mine).map { n => shapeMine(n) },
+    merged: numbered(data.merged).map { n => shapeMerged(n) },
+    history: history,
+    historyTotal: orElse(data.history.issueCount ?? 0, history.length),
+    totals: Totals(mine: data.mine.issueCount ?? 0, merged: data.merged.issueCount ?? 0),
+  )
+}
+
+"""
+An open PR, as the `full` fragment selects it.
+"""
+let shapeMine(n: PullRequest!): PR! {
+  let rollup = present(n.commits.nodes)[0].commit.statusCheckRollup
+  let contexts = present(rollup.contexts.nodes)
+
+  # Each reviewer's latest approval or change request, in the order they
+  # first reviewed.
+  let latest: Map[PullRequestReviewState!]! = present(n.reviews.nodes).reduce([:]) { m, r =>
+    let login = r.author.login
+    if (login == null) { m } else { m.with(login, r.state) }
+  }
+  let by(state: PullRequestReviewState!): [String!]! {
+    latest.keys.filter { k => latest[k] == state }
+  }
+
+  PR(
+    repo: n.repository!.nameWithOwner,
+    number: n.number!,
+    title: n.title ?? "",
+    url: n.url ?? "",
+    draft: n.isDraft,
+    baseRef: n.baseRefName ?? "",
+    headRef: n.headRefName ?? "",
+    created: n.createdAt!,
+    updated: n.updatedAt!,
+    additions: n.additions,
+    deletions: n.deletions,
+    files: n.changedFiles,
+    comments: n.comments.totalCount ?? 0,
+    labels: present(n.labels.nodes).map { l => l.name },
+    decision: n.reviewDecision,
+    mergeable: n.mergeable,
+    ci: rollup.state,
+    checksTotal: rollup.contexts.totalCount ?? 0,
+    checks: contexts.map { c => shapeCheck(c) },
+    approvedBy: by(PullRequestReviewState.APPROVED),
+    changesBy: by(PullRequestReviewState.CHANGES_REQUESTED),
+    requested: present(n.reviewRequests.nodes).flatMap { r =>
+      let who = r.requestedReviewer.login ?? r.requestedReviewer.slug
+      if (who != null) { [who] } else { [] }
+    },
+  )
+}
+
+let shapeCheck(c: CheckContext!): Check! {
+  if (c.typename == "CheckRun") {
+    let conclusion = c.conclusion
+    Check(
+      name: c.name ?? "",
+      pending: c.status != CheckStatusState.COMPLETED,
+      ok: conclusion != null
+        and [
+          CheckConclusionState.SUCCESS,
+          CheckConclusionState.NEUTRAL,
+          CheckConclusionState.SKIPPED,
+        ].contains(conclusion),
+      state: if (conclusion != null) { toString(conclusion) } else { toString(c.status) },
+      url: c.detailsUrl,
+    )
+  } else {
+    Check(
+      name: c.context ?? "",
+      pending: c.state == StatusState.PENDING or c.state == StatusState.EXPECTED,
+      ok: c.state == StatusState.SUCCESS,
+      state: toString(c.state),
+      url: c.targetUrl,
+    )
+  }
+}
+
+"""
+A merged PR, as the `mergedPr` fragment selects it.
+"""
+let shapeMerged(n: PullRequest!): MergedPR! {
+  MergedPR(
+    repo: n.repository!.nameWithOwner,
+    number: n.number!,
+    title: n.title ?? "",
+    url: n.url ?? "",
+    headRef: n.headRefName ?? "",
+    mergedAt: n.mergedAt!,
+  )
+}
+
+# A search's PRs: the nodes that are PRs, which have a number.
+let numbered(s: SearchResultItemConnection): [PullRequest!]! {
+  present(s.nodes).filter { n => n.number != null }
+}
+
+# The elements of xs that aren't null, if xs isn't.
+let present[a](xs: [a]): [a!]! {
+  (xs ?? []).flatMap { x => if (x != null) { [x] } else { [] } }
+}
+
+# n, or fallback if n is 0: JS's `n || fallback`.
+let orElse(n: Int!, fallback: Int!): Int! { if (n == 0) { fallback } else { n } }

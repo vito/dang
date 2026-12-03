@@ -127,6 +127,47 @@ const summarize = (xs) => {
     result.type100 = summarize(
       await measure(page, 200, `const el = document.querySelector(".new-todo"); el.value = "draft " + i; el.dispatchEvent(new Event("input", { bubbles: true }));`),
     );
+  } else if (app === "ghdash") {
+    const count = () => page.textContent("#mine-card h2 .count");
+    assert((await count()) === "· 27", "27 open PRs");
+    await page.click(".tile[data-filter=attention]");
+    await page.waitForSelector(".tile.active[data-filter=attention]");
+    assert((await count()) === "· 8", "8 need attention");
+    await page.click(".tile[data-filter=attention]");
+    await page.waitForSelector(".tile.active[data-filter=all]");
+    await page.fill("#q", "dang js");
+    await page.waitForFunction(() => document.querySelector("#mine-card h2 .count").textContent === "· 4");
+    await page.fill("#q", "");
+    await page.waitForFunction(() => document.querySelector("#mine-card h2 .count").textContent === "· 27");
+    // Clicking a row shows its details; clicking them doesn't hide them,
+    // and clicking its link doesn't either.
+    const row = ".pr[data-key='dagger/dagger#11482']";
+    const version = () => page.getAttribute("#app > div", "data-version");
+    await page.click(`${row} .num`);
+    await page.waitForSelector(`${row} .details`);
+    const expanded = await version();
+    await page.click(`${row} .details .k`);
+    await page.evaluate((row) => document.querySelector(`${row} a.title`).addEventListener("click", (e) => e.preventDefault()), row);
+    await page.click(`${row} a.title`);
+    await page.waitForTimeout(1500);
+    assert((await version()) === expanded, "clicking the details or the link changes nothing");
+    await page.click(`${row} .num`);
+    await page.waitForFunction(() => !document.querySelector(".pr[data-key='dagger/dagger#11482'] .details"));
+    await page.uncheck("#show-merged");
+    await page.waitForSelector("#merged-card[hidden]", { state: "attached" });
+    await page.check("#show-merged");
+    await page.waitForSelector("#merged-card:not([hidden])");
+    result.flow = "ok";
+
+    // Per-update latency: expanding and collapsing a row, toggling a tile,
+    // and typing a search.
+    result.expand = summarize(
+      await measure(page, 100, `document.querySelector(".pr[data-key='dagger/dagger#11482'] .num").click();`),
+    );
+    result.tile = summarize(await measure(page, 100, `document.querySelector(".tile[data-filter=ready]").click();`));
+    result.search = summarize(
+      await measure(page, 100, `const el = document.querySelector("#q"); el.value = ["dang", "js", ""][i % 3]; el.dispatchEvent(new Event("input", { bubbles: true }));`),
+    );
   } else {
     await page.click("li:nth-child(1) button:text-is('+')");
     await page.waitForSelector("span:text-is('apples: 1')");
