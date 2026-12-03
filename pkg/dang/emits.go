@@ -448,8 +448,9 @@ func checkEscapeEmits(ctx context.Context, node Node, name string, t hm.Type) er
 // checkImplEmits checks that a method emits no more than the interface
 // member it implements declares. A method declaring no row is checked with
 // the row it inherits, from whichever member that is: a type implementing
-// several interfaces must fit every one of them.
-func checkImplEmits(implFn, ifaceFn *hm.FunctionType, implName, ifaceName string) error {
+// several interfaces must fit every one of them. implIsIface says the
+// implementation is itself an interface's member, which can't handle it.
+func checkImplEmits(implFn, ifaceFn *hm.FunctionType, implName, ifaceName string, implIsIface bool) error {
 	if implFn == nil || ifaceFn == nil {
 		return nil
 	}
@@ -462,8 +463,12 @@ func checkImplEmits(implFn, ifaceFn *hm.FunctionType, implName, ifaceName string
 		want := rowWant(ifaceFn.Emits(), key)
 		switch {
 		case want == nil && len(ifaceFn.Emits()) == 0:
-			return fmt.Errorf("%s emits %s, but %s emits nothing: callers through the interface won't handle it; declare it there (`emits %s`), or handle it in %s",
-				implName, showEmit(t), ifaceName, showEmit(t), implName)
+			fix := "handle it in " + implName
+			if implIsIface {
+				fix = "drop it from " + implName
+			}
+			return fmt.Errorf("%s emits %s, but %s emits nothing: callers through the interface won't handle it; declare it there (`emits %s`), or %s",
+				implName, showEmit(t), ifaceName, showEmit(t), fix)
 		case want == nil, !sameEmitType(emitRowType(t), want):
 			return fmt.Errorf("%s emits %s, but %s may only emit %s",
 				implName, showEmit(t), ifaceName, showRow(ifaceFn.Emits()))
