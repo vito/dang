@@ -170,6 +170,27 @@ func TestErrorsOfImportedModulesAreReported(t *testing.T) {
 	}
 }
 
+// A std module needs no import config: editors check, hover and complete its
+// names like any import's.
+func TestStdModuleImports(t *testing.T) {
+	text := "import Html\nimport Live\n\npub page: String! { p(\"hi\").render + Html.br.render }\n"
+	src := mapFS(map[string]string{"main.dang": text})
+	a, err := analysis.Analyze(context.Background(), src, ".", analysis.Options{Focus: "main.dang"})
+	require.NoError(t, err)
+	require.Empty(t, a.Diagnostics())
+
+	sym, err := a.Inspect("main.dang", at(t, text, "br.render", 0, 0))
+	require.NoError(t, err)
+	require.Equal(t, "br", sym.Name)
+	require.Contains(t, sym.Doc, "line break")
+
+	broken := mapFS(map[string]string{"main.dang": "import Html\n\npub page: String! { p(42).render }\n"})
+	a, err = analysis.Analyze(context.Background(), broken, ".", analysis.Options{Focus: "main.dang"})
+	require.NoError(t, err)
+	require.Len(t, a.Diagnostics(), 1)
+	require.Equal(t, "main.dang", a.Diagnostics()[0].Path)
+}
+
 func TestResolveImportsAddsImports(t *testing.T) {
 	schema, err := dang.SchemaFromSDLFile(filepath.Join("..", "..", "..", "tests", "gqlserver", "schema.graphqls"))
 	require.NoError(t, err)

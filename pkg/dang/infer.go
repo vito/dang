@@ -19,6 +19,7 @@ func Infer(ctx context.Context, env hm.Env, expr hm.Expression, hoist bool) (*hm
 	}
 
 	infer := newInferer(env)
+	ctx = withImportCaches(ctx)
 	ctx, solver, ownSolver := withEffectSolver(ctx)
 	if err := infer.consGen(ctx, expr); err != nil {
 		return nil, err
@@ -54,7 +55,7 @@ func InferTopLevel(ctx context.Context, forms []Node, env hm.Env, fresh hm.Fresh
 	if err != nil {
 		return nil, err
 	}
-	t, err := InferFormsWithPhases(withTopLevelFrame(ctx, env), forms, env, fresh)
+	t, err := InferFormsWithPhases(withTopLevelFrame(withImportCaches(ctx), env), forms, env, fresh)
 	if err == nil {
 		err = entry.finish()
 	}

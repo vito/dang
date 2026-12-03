@@ -3986,6 +3986,7 @@ func DeclareDir(ctx context.Context, dirPath string, isDebug bool) (ValueScope, 
 // *ImportDecl nodes inferred here.
 func declareDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeScope, fresh hm.Fresher) error {
 	overall := &InferenceErrors{}
+	ctx = withImportCaches(ctx)
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 	runDirectoryPhases(ctx, scopes, fresh, overall, declarationPhases)
 

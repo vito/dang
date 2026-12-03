@@ -59,7 +59,8 @@ type Options struct {
 	//
 	// They are used as given. In particular a DangModuleDir import (a
 	// dang.toml `path =` import) is compiled from the host file system, not
-	// the Source, along with whatever its own dang.toml imports.
+	// the Source, along with whatever its own dang.toml imports. A std module
+	// (`import Html`) needs no config: it's embedded in the binary.
 	ImportConfigs []dang.ImportConfig
 
 	// ResolveImports, when set, is called for more import configs, only once

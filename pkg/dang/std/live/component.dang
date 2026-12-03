@@ -1,6 +1,6 @@
 # Components and the runtime running one, over Html's nodes. Apps import Html
-# too, through their own dang.toml: a module directory is one instance per
-# build, so their views' Node[m] is the one this module renders.
+# too: a std module is one instance per build, shared by every importer, so
+# their views' Node[m] is the one this module renders.
 import Html
 
 """
