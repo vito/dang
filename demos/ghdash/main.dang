@@ -1,0 +1,141 @@
+import Html
+import Live
+
+# ghdash (github.com/vito/ghdash) as a Dang component: a dashboard of my open
+# pull requests, grouped by repository and stack, with what each needs, and
+# what I merged lately. For now it shows fixture data (fixture.dang).
+
+"""
+Which PRs the KPI tiles filter the list to.
+"""
+enum StateFilter {
+  ALL
+  ATTENTION
+  AWAITING
+  READY
+  DRAFTS
+}
+
+type Filters {
+  """
+  Words a PR's title, repository, #number or branches must all contain, as
+  typed (trimmed when matched).
+  """
+  q: String! = ""
+
+  """
+  The one repository to show, or "" for all of them.
+  """
+  repo: String! = ""
+
+  drafts: Boolean! = true
+  merged: Boolean! = true
+  state: StateFilter! = StateFilter.ALL
+}
+
+"""
+A notice above the dashboard: an error, or progress while loading.
+"""
+type Banner {
+  text: String!
+  progress: Boolean! = false
+}
+
+# The messages: data arriving, and the view's.
+type Loaded {
+  body: Body!
+}
+
+type Pick {
+  filter: StateFilter!
+}
+
+type Search {
+  text: String!
+}
+
+type PickRepo {
+  repo: String!
+}
+
+type ShowDrafts {
+  on: Boolean!
+}
+
+type ShowMerged {
+  on: Boolean!
+}
+
+type Expand {
+  key: String!
+}
+
+union Msg = Loaded | Pick | Search | PickRepo | ShowDrafts | ShowMerged | Expand
+
+type Dash implements Component[Msg!] {
+  """
+  The data shown, once loaded.
+  """
+  model: Model = null
+
+  """
+  When the server fetched the data shown, which the header counts from.
+  (ghdash counts from when the browser loaded it, which needs a clock.)
+  """
+  fetchedAt: String = null
+
+  banner: Banner = null
+  filters: Filters! = Filters
+
+  """
+  The keys of the PRs showing their details.
+  """
+  expanded: [String!]! = []
+
+  update(msg: Msg!): Dash! {
+    case (msg) {
+      l: Loaded! => {
+        let body = l.body
+        banner = if (body.loading) {
+          Banner("Refreshing… ${body.progress ?? "queued"}", progress: true)
+        } else if (body.error != null) {
+          let stale = if (body.stale) { " — showing last good data." } else { "" }
+          Banner("${body.error}${stale}")
+        } else {
+          null
+        }
+        let data = body.data
+        if (data != null) {
+          model = shape(data)
+          fetchedAt = body.fetchedAt
+        }
+      }
+      p: Pick! => {
+        filters.state = if (filters.state == p.filter) {
+          StateFilter.ALL
+        } else {
+          p.filter
+        }
+      }
+      s: Search! => { filters.q = s.text }
+      r: PickRepo! => { filters.repo = r.repo }
+      d: ShowDrafts! => { filters.drafts = d.on }
+      m: ShowMerged! => { filters.merged = m.on }
+      e: Expand! => {
+        expanded = if (expanded.contains(e.key)) {
+          expanded.reject { k => k == e.key }
+        } else {
+          expanded + [e.key]
+        }
+      }
+    }
+    self
+  }
+
+  view: Node[Msg!]! { page(self) }
+}
+
+"""
+The app the host serves, starting with the fixture's data.
+"""
+let live = start(Dash, init: Loaded(fixture))

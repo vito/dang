@@ -1,0 +1,197 @@
+# What ghdash's server answers /api/data with: the data of query.graphql and
+# history.graphql (github.com/vito/ghdash), as GitHub's GraphQL API answers
+# them, with the server's own fields around it. Each type is named for the
+# GraphQL type it holds a selection of, and nullable where GitHub's is.
+#
+# shape.dang turns this into the view model; nothing else reads it, so the
+# data can come from anywhere that answers in this shape.
+
+"""
+The body of an /api/data answer.
+"""
+type Body {
+  fetchedAt: String = null
+  data: Data = null
+  error: String = null
+  stale: Boolean! = false
+  loading: Boolean! = false
+  progress: String = null
+}
+
+"""
+The query's root, with the history query's search merged in.
+"""
+type Data {
+  viewer: Viewer = null
+  mine: SearchResultItemConnection = null
+  merged: SearchResultItemConnection = null
+  history: SearchResultItemConnection = null
+}
+
+type Viewer {
+  login: String!
+}
+
+type SearchResultItemConnection {
+  issueCount: Int! = 0
+  nodes: [PullRequest] = null
+}
+
+"""
+A pull request, as the `full`, `mergedPr` and `historyPr` fragments select
+it: each selects only some of its fields, so the rest are nullable here.
+"""
+type PullRequest {
+  number: Int = null
+  title: String = null
+  url: String = null
+  isDraft: Boolean! = false
+  repository: Repository = null
+  baseRefName: String = null
+  headRefName: String = null
+  createdAt: String = null
+  updatedAt: String = null
+  mergedAt: String = null
+  additions: Int! = 0
+  deletions: Int! = 0
+  changedFiles: Int! = 0
+  reviewDecision: PullRequestReviewDecision = null
+  mergeable: MergeableState = null
+  comments: Count = null
+  labels: Labels = null
+  reviewRequests: ReviewRequests = null
+  reviews: Reviews = null
+  commits: Commits = null
+}
+
+type Repository {
+  nameWithOwner: String!
+}
+
+type Count {
+  totalCount: Int!
+}
+
+type Labels {
+  nodes: [Label] = null
+}
+
+type Label {
+  name: String!
+}
+
+type ReviewRequests {
+  nodes: [ReviewRequest] = null
+}
+
+type ReviewRequest {
+  requestedReviewer: RequestedReviewer = null
+}
+
+"""
+A User (login) or a Team (slug).
+"""
+type RequestedReviewer {
+  typename: String! @JSON.field(name: "__typename")
+  login: String = null
+  slug: String = null
+}
+
+type Reviews {
+  nodes: [Review] = null
+}
+
+type Review {
+  author: Actor = null
+  state: PullRequestReviewState!
+}
+
+type Actor {
+  login: String!
+}
+
+type Commits {
+  nodes: [CommitNode] = null
+}
+
+type CommitNode {
+  commit: Commit!
+}
+
+type Commit {
+  statusCheckRollup: StatusCheckRollup = null
+}
+
+type StatusCheckRollup {
+  state: StatusState!
+  contexts: Contexts!
+}
+
+type Contexts {
+  totalCount: Int!
+  nodes: [CheckContext] = null
+}
+
+"""
+A CheckRun (name, status, conclusion, detailsUrl) or a StatusContext
+(context, state, targetUrl).
+"""
+type CheckContext {
+  typename: String! @JSON.field(name: "__typename")
+  name: String = null
+  status: CheckStatusState = null
+  conclusion: CheckConclusionState = null
+  detailsUrl: String = null
+  context: String = null
+  state: StatusState = null
+  targetUrl: String = null
+}
+
+enum PullRequestReviewDecision {
+  APPROVED
+  CHANGES_REQUESTED
+  REVIEW_REQUIRED
+}
+
+enum PullRequestReviewState {
+  APPROVED
+  CHANGES_REQUESTED
+  COMMENTED
+  DISMISSED
+  PENDING
+}
+
+enum MergeableState {
+  CONFLICTING
+  MERGEABLE
+  UNKNOWN
+}
+
+enum StatusState {
+  ERROR
+  EXPECTED
+  FAILURE
+  PENDING
+  SUCCESS
+}
+
+enum CheckStatusState {
+  COMPLETED
+  IN_PROGRESS
+  PENDING
+  QUEUED
+  REQUESTED
+  WAITING
+}
+
+enum CheckConclusionState {
+  ACTION_REQUIRED
+  CANCELLED
+  FAILURE
+  NEUTRAL
+  SKIPPED
+  STALE
+  STARTUP_FAILURE
+  SUCCESS
+  TIMED_OUT
+}

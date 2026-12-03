@@ -1,0 +1,185 @@
+# The view model: what the dashboard shows, shaped from the raw data by
+# shape.dang. Timestamps are kept as GitHub's ISO strings until Dang has a
+# Time library; when.dang is all that reads them.
+
+"""
+Everything one load of the data shows.
+"""
+type Model {
+  login: String!
+  mine: [PR!]!
+  merged: [MergedPR!]!
+
+  """
+  When each PR of the merge history merged (ISO), for the histogram.
+  """
+  history: [String!]!
+
+  """
+  How many PRs the history search found, of which history holds the first.
+  """
+  historyTotal: Int!
+
+  """
+  How many PRs each search found: more than it holds when cut short.
+  """
+  totals: Totals!
+}
+
+type Totals {
+  mine: Int!
+  merged: Int!
+}
+
+"""
+One of my open pull requests.
+"""
+type PR {
+  repo: String!
+  number: Int!
+  title: String!
+  url: String!
+  draft: Boolean!
+  baseRef: String!
+  headRef: String!
+  created: String!
+  updated: String!
+  additions: Int!
+  deletions: Int!
+  files: Int!
+  comments: Int!
+  labels: [String!]!
+  decision: PullRequestReviewDecision
+  mergeable: MergeableState
+  ci: StatusState
+
+  """
+  How many checks the head commit has; checks holds at most the first 20.
+  """
+  checksTotal: Int!
+  checks: [Check!]!
+
+  approvedBy: [String!]!
+  changesBy: [String!]!
+
+  """
+  The users and teams asked to review it.
+  """
+  requested: [String!]!
+
+  key: String! { "${repo}#${number}" }
+
+  failing: [Check!]! { checks.filter { c => !c.pending and !c.ok } }
+
+  pendingChecks: Int! { checks.filter { c => c.pending }.length }
+
+  passingChecks: Int! { checks.filter { c => c.ok }.length }
+
+  checksTruncated: Boolean! { checksTotal > checks.length }
+
+  conflicts: Boolean! { mergeable == MergeableState.CONFLICTING }
+
+  ciFail: Boolean! {
+    ci == StatusState.FAILURE or ci == StatusState.ERROR
+  }
+
+  ciPending: Boolean! {
+    ci == StatusState.PENDING or ci == StatusState.EXPECTED
+  }
+
+  changes: Boolean! {
+    decision == PullRequestReviewDecision.CHANGES_REQUESTED
+  }
+
+  approved: Boolean! { decision == PullRequestReviewDecision.APPROVED }
+
+  """
+  Something's wrong that's mine to fix.
+  """
+  attention: Boolean! { !draft and (conflicts or ciFail or changes) }
+
+  """
+  Mergeable now: green, and approved or not needing review.
+  """
+  ready: Boolean! {
+    !draft
+      and !conflicts
+      and !ciFail
+      and !ciPending
+      and (approved or decision == null)
+  }
+
+  """
+  Waiting on reviewers, with nothing else in the way.
+  """
+  awaiting: Boolean! {
+    !draft
+      and !attention
+      and !ready
+      and decision == PullRequestReviewDecision.REVIEW_REQUIRED
+  }
+
+  state: PRState! {
+    if (draft) {
+      PRState.DRAFT
+    } else if (conflicts or ciFail) {
+      PRState.CRITICAL
+    } else if (changes) {
+      PRState.SERIOUS
+    } else if (ciPending) {
+      PRState.WARNING
+    } else if (ready) {
+      PRState.GOOD
+    } else {
+      PRState.REVIEW
+    }
+  }
+
+  """
+  What the search box looks through.
+  """
+  haystack: String! {
+    [title, repo, "#${number}", headRef, baseRef].join(" ").toLower
+  }
+}
+
+"""
+How a PR is doing, worst first: the color of its row.
+"""
+enum PRState {
+  CRITICAL
+  SERIOUS
+  WARNING
+  REVIEW
+  GOOD
+  DRAFT
+}
+
+"""
+A check of a PR's head commit: a check run or a commit status.
+"""
+type Check {
+  name: String!
+  pending: Boolean!
+  ok: Boolean!
+
+  """
+  Its conclusion, or its status while it has none.
+  """
+  state: String!
+  url: String
+}
+
+"""
+One of my recently merged pull requests.
+"""
+type MergedPR {
+  repo: String!
+  number: Int!
+  title: String!
+  url: String!
+  headRef: String!
+  mergedAt: String!
+
+  haystack: String! { [title, repo, "#${number}", headRef].join(" ").toLower }
+}
