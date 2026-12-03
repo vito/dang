@@ -52,6 +52,21 @@ func gqlRoot(m *jsModule, name string) (*jsGQL, *introspection.Field) {
 	return nil, nil
 }
 
+// gqlEnum finds the import providing an unqualified enum type, as a value:
+// the namespace of its values (`SearchType.ISSUE`).
+func (g *jsGen) gqlEnum(m *jsModule, name string) *jsDecl {
+	for _, imp := range m.impOrder {
+		q := m.gql[imp]
+		if q == nil || q.schema == nil {
+			continue
+		}
+		if t := q.schema.Types.Get(name); t != nil && t.Kind == introspection.TypeKindEnum {
+			return g.schemaTypeDecl(q.schema, name)
+		}
+	}
+	return nil
+}
+
 // gqlMutationRoot finds the import providing an unqualified Mutation.
 func gqlMutationRoot(m *jsModule) *jsGQL {
 	for _, imp := range m.impOrder {
