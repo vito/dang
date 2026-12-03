@@ -29,7 +29,10 @@ type dangModule struct {
 	// declarations (its typeScope's primary layer), without the prelude
 	// typeScope layers them over. It is an overlay with nothing beneath, so
 	// it keeps the identity of an import rather than unifying like a record.
+	// It is named as the first import named it; namespaces holds the others
+	// (see namespace).
 	exportsType *OverlayTypeScope
+	namespaces  map[string]*OverlayTypeScope
 	blocks      []*FileBlock
 
 	mu      sync.Mutex
@@ -154,9 +157,26 @@ func (m *dangModule) compile(ctx context.Context) error {
 	if declared.importedAs == "" {
 		declared.importedAs = filepath.Base(m.dir)
 	}
-	m.exportsType = &OverlayTypeScope{primary: declared, lexical: NewType("", ObjectKind)}
+	m.exportsType = &OverlayTypeScope{primary: declared, lexical: NewType("", ObjectKind), importedAs: declared.importedAs}
+	m.namespaces = map[string]*OverlayTypeScope{declared.importedAs: m.exportsType}
 	m.blocks = blocks
 	return nil
+}
+
+// namespace returns the module's namespace as the imports named name see it:
+// exportsType, named name. The module is one instance however many modules
+// import it, under whatever names, so messages about the namespace (a
+// private member, a missing field) name it as the import being checked wrote
+// it, not as whichever import happened to load the module first.
+func (m *dangModule) namespace(name string) *OverlayTypeScope {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if ns, ok := m.namespaces[name]; ok {
+		return ns
+	}
+	ns := &OverlayTypeScope{primary: m.exportsType.primary, lexical: m.exportsType.lexical, importedAs: name}
+	m.namespaces[name] = ns
+	return ns
 }
 
 // valueScope evaluates the module's code exactly once and returns the resulting

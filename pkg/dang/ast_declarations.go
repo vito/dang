@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1835,10 +1837,11 @@ func importConfigsFromContext(ctx context.Context) []ImportConfig {
 // schemaModuleKey identifies a schema module in the schema-module cache: the
 // import's name and the schema's content.
 //
-// The content, not where it came from: two modules that each import the
-// Dagger API, through sessions of their own, or a schema through different
-// endpoints, get one set of types, so a Container one returns is a Container
-// to the other. Values still keep their own import's client (see
+// The content, not where it came from: two modules that each import one API,
+// through sessions or endpoints of their own, get one set of types, so a User
+// one returns is a User to the other. (A Dagger module's own schema, which
+// adds its functions, differs from the plain API a library introspects, and
+// so does not share them.) Values still keep their own import's client (see
 // ImportDecl.Eval), so each module talks to the endpoint it configured. A
 // schema's types are qualified by the import's name (Test.User), and within
 // a module two names for one schema are two namespaces (an enum value both
@@ -1849,9 +1852,9 @@ type schemaModuleKey struct {
 }
 
 // schemaFingerprintKey keys a schema's memoized fingerprint in the cache. The
-// pointer is weak: a cache can outlive many schemas (the LSP keeps one per
-// directory while imports introspected on demand produce a new schema each
-// pass), and must not keep them alive.
+// pointer is weak, and the entry goes with the schema: a cache can outlive
+// many schemas (the LSP keeps one per directory, and re-resolves imported
+// modules' dang.toml every pass), and must not keep them alive.
 type schemaFingerprintKey struct {
 	schema weak.Pointer[introspection.Schema]
 }
@@ -1872,8 +1875,40 @@ func schemaFingerprint(cache *sync.Map, schema *introspection.Schema) string {
 	}
 	sum := sha256.Sum256(data)
 	fp := hex.EncodeToString(sum[:])
-	cache.Store(key, fp)
+	if _, loaded := cache.LoadOrStore(key, fp); !loaded {
+		runtime.AddCleanup(schema, func(key schemaFingerprintKey) { cache.Delete(key) }, key)
+	}
 	return fp
+}
+
+// introspectedSchemaKey keys the schema introspected through a client in the
+// Dang-module cache (see introspectOnce).
+type introspectedSchemaKey struct {
+	client graphql.Client
+	dagger bool
+}
+
+// introspectOnce introspects the schema of an import that names none, once
+// per client per build: every import of it then shares one schema, and so
+// one schema module, even if the server lists its types in another order on
+// another request. The schemas are kept in the Dang-module cache, which lasts
+// one build, rather than the schema-module cache, which the LSP keeps across
+// passes that each make new clients for imported modules.
+func introspectOnce(ctx context.Context, client graphql.Client, dagger bool) (*introspection.Schema, error) {
+	cache := dangModuleCacheFromContext(ctx)
+	if cache == nil || client == nil || !reflect.TypeOf(client).Comparable() {
+		return introspectSchema(ctx, client, dagger)
+	}
+	key := introspectedSchemaKey{client: client, dagger: dagger}
+	if v, ok := cache.Load(key); ok {
+		return v.(*introspection.Schema), nil
+	}
+	schema, err := introspectSchema(ctx, client, dagger)
+	if err != nil {
+		return nil, err
+	}
+	v, _ := cache.LoadOrStore(key, schema)
+	return v.(*introspection.Schema), nil
 }
 
 // sharedImportModule returns the schema module for an import of schema as
@@ -1937,8 +1972,9 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 				}
 				i.dangMod = mod
 				// Importers see the module's own declarations, not the
-				// prelude it was checked against.
-				i.inferred = mod.exportsType
+				// prelude it was checked against, named as this import
+				// names them.
+				i.inferred = mod.namespace(i.Name.Name)
 			} else {
 				i.client = config.Client
 				i.schema = config.Schema
@@ -2001,7 +2037,7 @@ func (i *ImportDecl) loadImportConfig(ctx context.Context) (ImportConfig, error)
 			}
 			if config.Schema == nil {
 				var err error
-				config.Schema, err = introspectSchema(ctx, config.Client, config.Dagger)
+				config.Schema, err = introspectOnce(ctx, config.Client, config.Dagger)
 				if err != nil {
 					return ImportConfig{}, fmt.Errorf("failed to introspect schema for import %q: %w", i.Name.Name, err)
 				}

@@ -389,6 +389,57 @@ func (DangSuite) TestDangModuleRunsOncePerBuild(ctx context.Context, t *testctx.
 	require.Equal(t, 1, strings.Count(stdout.String(), "leaf loaded"), stdout.String())
 }
 
+// TestSharedModuleNamedPerImport checks that a module imported under two
+// names, by different modules, is named in messages as the import being
+// checked names it, whichever import loaded it first.
+func (DangSuite) TestSharedModuleNamedPerImport(ctx context.Context, t *testctx.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"leaf/leaf.dang": "let secret: Int! = 1\n\npub n: Int! = secret\n",
+		"lib/dang.toml":  "[imports.L]\npath = \"../leaf\"\n",
+		"lib/lib.dang":   "import L\n\npub m: Int! = L.n\n",
+		"main/dang.toml": "[imports.Leaf]\npath = \"../leaf\"\n\n[imports.Lib]\npath = \"../lib\"\n",
+		// Lib, first, loads the leaf as L.
+		"main/main.dang": "import Lib\nimport Leaf\n\nlet s = Leaf.secret\nlet x = Leaf.nope\n",
+	})
+
+	_, err := dang.RunDir(ctx, filepath.Join(root, "main"), false)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), `"secret" is private to module Leaf`)
+	require.Contains(t, err.Error(), `field "nope" not found in Leaf`)
+	require.NotContains(t, err.Error(), "module L ")
+}
+
+// TestSchemaImportsShareTypesByContent checks that two modules importing a
+// schema under one name share its types when the schemas are the same (here
+// two copies of one file), and are told apart when they differ.
+func (DangSuite) TestSchemaImportsShareTypesByContent(ctx context.Context, t *testctx.T) {
+	const sdl = "type Query {\n  user: User!\n}\n\ntype User {\n  name: String!\n}\n"
+	write := func(t *testctx.T, libSDL string) string {
+		root := t.TempDir()
+		writeTree(t, root, map[string]string{
+			"main/schema.graphqls": sdl,
+			"main/dang.toml":       "[imports.Test]\nschema = \"./schema.graphqls\"\n\n[imports.Lib]\npath = \"../lib\"\n",
+			"main/main.dang":       "import Lib\nimport Test\n\npub greet(u: Test.User!): String! { Lib.greet(u) }\n",
+			"lib/schema.graphqls":  libSDL,
+			"lib/dang.toml":        "[imports.Test]\nschema = \"./schema.graphqls\"\n",
+			"lib/lib.dang":         "import Test\n\npub greet(u: Test.User!): String! { \"hi \" + u.name }\n",
+		})
+		return filepath.Join(root, "main")
+	}
+
+	t.Run("same schema", func(ctx context.Context, t *testctx.T) {
+		_, err := dang.RunDir(ctx, write(t, sdl), false)
+		require.NoError(t, err)
+	})
+
+	t.Run("different schemas", func(ctx context.Context, t *testctx.T) {
+		_, err := dang.RunDir(ctx, write(t, sdl+"\ntype Extra {\n  x: Int\n}\n"), false)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "the two User types come from different schemas imported as Test")
+	})
+}
+
 // TestSameNamedModulesTwinMessage checks that two different module
 // directories imported under one name, by different modules, are told apart
 // by directory when their same-named types meet.

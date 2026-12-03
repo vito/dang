@@ -671,6 +671,13 @@ func diagnoseAssignment(have, want hm.Type) error {
 			have, want, meta.Named)
 	}
 	haveMod, wantMod, issues, ok := walkAssignment(have, want)
+	if ok && haveMod != wantMod && haveMod.Named != "" && haveMod.String() == wantMod.String() &&
+		haveMod.SourceSchema != nil && wantMod.SourceSchema != nil && haveMod.SourceSchema != wantMod.SourceSchema {
+		// Two imports of one name whose schemas differ, so their types do
+		// too (see schemaModuleKey), though both print as Test.User.
+		return fmt.Errorf("cannot use %s as %s: the two %s types come from different schemas imported as %s; imports share types only when their schemas are the same",
+			have, want, haveMod.Named, haveMod.Qualifier)
+	}
 	if h, w := findTwins(have, want, 0); h != nil && (!ok || len(issues) == 0 || !wantMod.isStructural()) &&
 		(h != haveMod || w != wantMod) {
 		// Types that print alike, declared by different modules, inside have
