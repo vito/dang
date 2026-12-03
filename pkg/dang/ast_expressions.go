@@ -2562,20 +2562,25 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 			return nil, err
 		}
 
-		// If the nested selection is on a list, wrap the result in a list type
+		// A selection on a nullable field is null when the field is, as
+		// evaluation has it (see ObjectSelection.nullResult).
+		_, fieldNonNull := ret.(hm.NonNullType)
+		var selType hm.Type = t
 		if field.Selection.IsList {
+			// If the nested selection is on a list, wrap the result in a list
+			// type.
 			var elementType hm.Type = t
 			if field.Selection.ElementIsNonNull {
 				elementType = hm.NonNullType{Type: elementType}
 			}
-			listType := hm.NonNullType{Type: ListType{Type: elementType}}
-			// Recorded by the lists it builds (see recordedElemType).
-			field.Selection.SetInferredType(listType)
-			return listType, nil
+			selType = ListType{Type: elementType}
 		}
-
-		field.Selection.SetInferredType(hm.NonNullType{Type: t})
-		return hm.NonNullType{Type: t}, nil
+		if fieldNonNull {
+			selType = hm.NonNullType{Type: selType}
+		}
+		// Recorded by the lists it builds (see recordedElemType).
+		field.Selection.SetInferredType(selType)
+		return selType, nil
 	}
 
 	return ret, nil
