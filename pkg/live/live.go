@@ -81,8 +81,9 @@ type Options struct {
 	Dev bool
 
 	// Addr is the address the host is served on. When it is a loopback
-	// address, the GraphQL proxy answers only requests naming it as their
-	// Host, refusing DNS-rebinding pages.
+	// address, the host answers only requests naming it (or localhost,
+	// 127.0.0.1 or [::1] on its port) as their Host, on every route,
+	// refusing DNS-rebinding pages.
 	Addr string
 
 	// GraphQLTTL is how long the GraphQL proxy keeps a query's response,
@@ -176,15 +177,22 @@ func Serve(ctx context.Context, dir string, opts Options) error {
 	if opts.Addr == "" {
 		opts.Addr = "localhost:8080"
 	}
+	ln, err := net.Listen("tcp", opts.Addr)
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	// The address as named, on the port bound (for :0, one picked).
+	if host, _, err := net.SplitHostPort(opts.Addr); err == nil {
+		if _, port, err := net.SplitHostPort(ln.Addr().String()); err == nil {
+			opts.Addr = net.JoinHostPort(host, port)
+		}
+	}
 	host, err := NewHost(ctx, dir, opts)
 	if err != nil {
 		return err
 	}
 	defer host.Close()
-	ln, err := net.Listen("tcp", opts.Addr)
-	if err != nil {
-		return err
-	}
 	srv := &http.Server{
 		Handler: host,
 		// Bounds on what a slow or idle client holds. Writes may wait on

@@ -3,6 +3,7 @@ package live
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,6 +26,13 @@ func TestGraphQLProxyRefuses(t *testing.T) {
 		"another site":      {"/graphql/Test", map[string]string{"Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
 		"not JSON":          {"/graphql/Test", map[string]string{"Content-Type": "text/plain"}, http.StatusUnsupportedMediaType},
 		"not a GraphQL req": {"/graphql/Test", map[string]string{"Content-Type": "application/json"}, http.StatusBadRequest},
+		// Behind a reverse proxy, the page's origin isn't the Host the
+		// server sees, but the browser says it's the same site.
+		"proxied": {"/graphql/Test", map[string]string{
+			"Origin":         "https://app.example",
+			"Sec-Fetch-Site": "same-origin",
+			"Content-Type":   "application/json",
+		}, http.StatusBadRequest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest("POST", "http://localhost:8080"+tc.path, strings.NewReader(`{}`))
@@ -41,5 +49,19 @@ func TestGraphQLProxyRefuses(t *testing.T) {
 				t.Errorf("got %d %s, want %d", rec.Code, rec.Body, tc.want)
 			}
 		})
+	}
+}
+
+func TestLoopbackHosts(t *testing.T) {
+	for addr, want := range map[string][]string{
+		"localhost:8080": {"localhost:8080", "localhost:8080", "127.0.0.1:8080", "[::1]:8080"},
+		"127.0.0.1:80":   {"127.0.0.1:80", "localhost:80", "localhost", "127.0.0.1:80", "127.0.0.1", "[::1]:80", "[::1]"},
+		":8080":          nil,
+		"0.0.0.0:8080":   nil,
+		"example.com:80": nil,
+	} {
+		if got := loopbackHosts(addr); !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", addr, got, want)
+		}
 	}
 }

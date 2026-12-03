@@ -185,14 +185,25 @@ func loopbackHosts(addr string) []string {
 	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
 		return nil
 	}
-	return []string{addr, net.JoinHostPort("localhost", port), net.JoinHostPort("127.0.0.1", port), net.JoinHostPort("::1", port)}
+	hosts := []string{addr}
+	for _, name := range []string{"localhost", "127.0.0.1", "::1"} {
+		hostPort := net.JoinHostPort(name, port)
+		hosts = append(hosts, hostPort)
+		// Browsers leave the default port out: localhost, [::1].
+		if port == "80" {
+			hosts = append(hosts, strings.TrimSuffix(hostPort, ":80"))
+		}
+	}
+	return hosts
 }
 
 // sameOrigin reports whether a request comes from a page of the server's
-// own origin, as far as the browser says.
+// own origin, as far as the browser says: by Sec-Fetch-Site, which browsers
+// send, else by Origin, compared with the Host. (Behind a reverse proxy,
+// the Host the server sees may not be the one the page names.)
 func sameOrigin(r *http.Request) bool {
-	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
-		return false
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+		return site == "same-origin" || site == "none"
 	}
 	if origin := r.Header.Get("Origin"); origin != "" {
 		u, err := url.Parse(origin)
