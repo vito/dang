@@ -98,6 +98,14 @@ badDay: Weekday! {
   raise JSError(message: "Text.badDay returned \"SUN\" for Weekday!", name: "TypeError")
 }
 
+@js(module: "./text.mjs")
+later: String! {
+  raise JSError(
+    message: "Text.later returned a Promise for String!: async JS isn't supported",
+    name: "TypeError",
+  )
+}
+
 """
 the time of day, in JS only: interpreted code that reaches it doesn't
 type-check

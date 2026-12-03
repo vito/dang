@@ -517,7 +517,7 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 	// A function field's annotation is built fresh: give it the function's
 	// effect and its parameters' effect variables (see effects.go).
 	if fd := s.funDecl(); fd != nil && s.Type_ != nil {
-		fd.attachEffects(fnTypeOf(definedType))
+		fd.attachEffects(fnTypeOf(definedType), env)
 	}
 
 	if e, ok := env.(TypeScope); ok {

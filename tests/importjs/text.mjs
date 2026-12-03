@@ -63,6 +63,10 @@ export function badDay() {
   return "SUN";
 }
 
+export async function later() {
+  return "soon";
+}
+
 export function now() {
   return new Date().toTimeString().slice(0, 8);
 }

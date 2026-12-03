@@ -566,6 +566,11 @@ type effectSolver struct {
 	// @js(only: true) binding (js_interop.go).
 	jsOnly *jsOnlyCheck
 	roots  []effReach
+	// methods are the methods inferred, and dispatches the calls through
+	// interfaces, for the same check: a call through an interface may run
+	// the method of any type satisfying it.
+	methods    []effMethod
+	dispatches map[effDispatchKey]*Effect
 }
 
 // escapes reports whether closure eff is bound to a parameter that escapes.

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/vito/dang/v2/pkg/hm"
 )
 
 // JS interop: the prelude's @js directive (prelude/js.dang) binds a function
@@ -26,24 +28,49 @@ type jsBinding struct {
 // jsDirectiveParams are @js's parameters, in order.
 var jsDirectiveParams = []string{"module", "name", "only"}
 
-// isJSDirective reports whether d applies the prelude's @js, rather than
-// one a program declares itself.
+// isJSDirective reports whether d, once inferred, applies the prelude's @js,
+// rather than one a program declares itself.
 func isJSDirective(d *DirectiveApplication) bool {
-	if d.Scope != nil || d.Name != "js" {
-		return false
-	}
-	if decl := d.Decl(); decl != nil {
-		loc := decl.GetSourceLocation()
-		return loc != nil && loc.Filename == "prelude/js.dang"
-	}
-	return true
+	return d.Scope == nil && d.Name == "js" && isPreludeJSDirective(d.Decl())
 }
 
-// jsBindingOf returns the @js binding among a declaration's directives, if
-// any. fallback names the export when the application doesn't.
+func isPreludeJSDirective(decl *DirectiveDecl) bool {
+	if decl == nil {
+		return false
+	}
+	loc := decl.GetSourceLocation()
+	return loc != nil && loc.Filename == "prelude/js.dang"
+}
+
+// jsBindingOf returns the @js binding among a declaration's inferred
+// directives, if any. fallback names the export when the application
+// doesn't.
 func jsBindingOf(dirs []*DirectiveApplication, fallback string) *jsBinding {
+	return jsBindingWhere(dirs, fallback, isJSDirective)
+}
+
+// jsBindingIn is jsBindingOf for directives that may not be inferred yet,
+// resolving @js in env, where they are applied.
+func jsBindingIn(dirs []*DirectiveApplication, env hm.Env) *jsBinding {
+	return jsBindingWhere(dirs, "", func(d *DirectiveApplication) bool {
+		if d.Decl() != nil {
+			return isJSDirective(d)
+		}
+		if d.Scope != nil || d.Name != "js" {
+			return false
+		}
+		scope, ok := env.(TypeScope)
+		if !ok {
+			return false
+		}
+		decl, _ := scope.GetDirective("js")
+		return isPreludeJSDirective(decl)
+	})
+}
+
+func jsBindingWhere(dirs []*DirectiveApplication, fallback string, isJS func(*DirectiveApplication) bool) *jsBinding {
 	for _, d := range dirs {
-		if !isJSDirective(d) {
+		if !isJS(d) {
 			continue
 		}
 		b := &jsBinding{app: d, name: fallback}
@@ -133,18 +160,39 @@ func noteReach(ctx context.Context, eff *Effect, node Node, name string) {
 	s.roots = append(s.roots, effReach{eff: eff, node: node, name: name})
 }
 
-// noteEntryFunction makes a public top-level function of the module being
-// loaded an entry point, when its host may call it.
-func noteEntryFunction(ctx context.Context, f *FunDecl) {
+// effMethod is a method, where a call through an interface may land.
+type effMethod struct {
+	owner *Type
+	name  string
+	eff   *Effect
+}
+
+// effDispatchKey is a member called through an interface.
+type effDispatchKey struct {
+	iface *Type
+	name  string
+}
+
+// noteFunction records a function f declared in env: a method, where calls
+// through interfaces may land, or, when a host loads the module, a public
+// top-level function, an entry point.
+func noteFunction(ctx context.Context, env hm.Env, f *FunDecl) {
 	s, ok := checkingJSOnly(ctx)
-	// Outside any body: not a method (in its type's), nor a local function.
-	if !ok || !s.jsOnly.exported || f.Visibility != PublicVisibility || bodyFrame(ctx) != nil {
+	if !ok {
+		return
+	}
+	latent := f.fnEffects().latent
+	if self := methodSelfFrame(env); self != nil {
+		s.methods = append(s.methods, effMethod{owner: self, name: f.Named, eff: latent})
+		return
+	}
+	// Outside any body: not a method, static or local function.
+	if !s.jsOnly.exported || f.Visibility != PublicVisibility || bodyFrame(ctx) != nil {
 		return
 	}
 	if moduleScopeFromContext(ctx) != s.jsOnly.entry {
 		return
 	}
-	latent := f.fnEffects().latent
 	if latent.jsOnly {
 		// Declaring one is fine; the host is on its own calling it.
 		return
@@ -152,11 +200,53 @@ func noteEntryFunction(ctx context.Context, f *FunDecl) {
 	s.roots = append(s.roots, effReach{eff: latent, node: f, name: f.Named})
 }
 
+// noteDispatch records a selection of member name through rec, at node: when
+// rec is an interface, what it runs is up to the value's type, so it
+// reaches a stand-in that checkJSOnly links to every method it may be.
+func noteDispatch(ctx context.Context, rec TypeScope, name string, node Node) {
+	s, ok := checkingJSOnly(ctx)
+	if !ok {
+		return
+	}
+	iface, ok := rec.(*Type)
+	if !ok || iface.Kind != InterfaceKind {
+		return
+	}
+	key := effDispatchKey{iface: iface, name: name}
+	eff := s.dispatches[key]
+	if eff == nil {
+		if s.dispatches == nil {
+			s.dispatches = map[effDispatchKey]*Effect{}
+		}
+		eff = newClosureEffect(iface.Named + "." + name)
+		s.dispatches[key] = eff
+	}
+	noteReach(ctx, eff, node, name)
+}
+
+// linkDispatches links each call through an interface to the methods of
+// the types satisfying it.
+func (s *effectSolver) linkDispatches() {
+	for key, eff := range s.dispatches {
+		eff.reaches = nil
+		for _, m := range s.methods {
+			if m.name != key.name {
+				continue
+			}
+			owner := m.owner
+			if owner.ImplementsInterface(key.iface) || owner.ImplementsInterface(key.iface.Origin()) || satisfies(owner, key.iface) {
+				eff.reaches = append(eff.reaches, effReach{eff: m.eff, name: m.name})
+			}
+		}
+	}
+}
+
 // checkJSOnly reports the entry points reaching a @js(only: true) binding.
 func (s *effectSolver) checkJSOnly(errs *effErrors) {
 	if s.jsOnly == nil || len(s.roots) == 0 {
 		return
 	}
+	s.linkDispatches()
 	// The bodies the entry points may run.
 	var all []*Effect
 	seen := map[*Effect]bool{}

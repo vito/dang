@@ -92,15 +92,16 @@ func (f *FunctionBase) paramEffect(name string) *Effect {
 }
 
 // attachEffects annotates ft, a function type freshly built for this
-// declaration, with its effect and its parameters' effect variables.
-func (f *FunctionBase) attachEffects(ft *hm.FunctionType) {
+// declaration (in env), with its effect and its parameters' effect
+// variables.
+func (f *FunctionBase) attachEffects(ft *hm.FunctionType, env hm.Env) {
 	if ft == nil {
 		return
 	}
 	ft.SetEffect(f.fnEffects().latent)
 	rec, _ := ft.Arg().(*RecordType)
 	f.attachParamEffects(rec, ft.Block())
-	if b := jsBindingOf(f.Directives, ""); b != nil {
+	if b := jsBindingIn(f.Directives, env); b != nil {
 		f.fnEffects().latent.jsOnly = b.only
 		// Compiled to JS, a binding hands its function-typed parameters to
 		// JS code, which may keep them: they escape.
@@ -244,7 +245,7 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 	}
 	f.Inferred.SetEmits(row)
 	f.generic = isGenericSignature(f.Inferred)
-	f.attachEffects(f.Inferred)
+	f.attachEffects(f.Inferred, env)
 	f.SetInferredType(f.Inferred)
 	return f.Inferred, nil
 }
@@ -733,8 +734,13 @@ func (f *FunDecl) nameEffect(env hm.Env) {
 func (f *FunDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	f.nameEffect(env)
 	ctx = f.withTypeParams(ctx)
-	noteEntryFunction(ctx, f)
+	noteFunction(ctx, env, f)
 	return WithInferErrorHandling(f, func() (hm.Type, error) {
+		if b := jsBindingIn(f.Directives, env); b != nil && bodyFrame(ctx) != nil {
+			// A method, static or local function: jsgen binds top-level
+			// functions only.
+			return nil, NewInferError(fmt.Errorf("@js binds top-level functions, not methods, statics or local functions like %s", f.EffectName), b.app)
+		}
 		return f.inferFunctionType(ctx, env, fresh, f.Ret, fmt.Sprintf("FuncDecl(%s)", f.Named))
 	})
 }

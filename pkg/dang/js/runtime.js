@@ -1911,7 +1911,12 @@ function $jsDescribe(v) {
     case "symbol":
       return "a symbol";
   }
+  if ($isThenable(v)) return "a Promise";
   return Array.isArray(v) ? "an array" : "an object";
+}
+
+function $isThenable(v) {
+  return v !== null && (typeof v === "object" || typeof v === "function") && typeof v.then === "function";
 }
 
 function $jsTypeName(t) {
@@ -1958,6 +1963,8 @@ function $fromJSAt(v, t, where, path, nm) {
     return $fromJSAt(v, d.t, where, path, d.nm);
   }
   if (v === null || v === undefined) return null;
+  // A Promise is no value of any type: async JS isn't supported yet.
+  if ($isThenable(v)) fail("async JS isn't supported");
   switch (d.k) {
     case "str":
       if (typeof v !== "string") fail();

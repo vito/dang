@@ -80,7 +80,7 @@ func (g *jsGen) jsBindingFunction(d *jsDecl, f *FunDecl, b *jsBinding) string {
 			args = append(args, g.jsCallback(b, where, name, js, cb))
 			return
 		}
-		if why := g.jsValueProblem(t); why != "" {
+		if why := g.jsValueProblem(t, false); why != "" {
 			g.failAt(b.app, "@js binding %s: parameter %s: %s", where, name, why)
 		}
 		args = append(args, "$toArg("+js+")")
@@ -92,7 +92,7 @@ func (g *jsGen) jsBindingFunction(d *jsDecl, f *FunDecl, b *jsBinding) string {
 		arg(f.BlockParam.Name.Name, ft.Block())
 	}
 	ret := ft.Ret(false)
-	if why := g.jsValueProblem(ret); why != "" {
+	if why := g.jsValueProblem(ret, true); why != "" {
 		return fail("@js binding %s returns %s: %s", where, ret, why)
 	}
 	call := fmt.Sprintf("$ffi(() => (0, %s[%s])(%s))", mod.js, jsQuote(b.name), strings.Join(args, ", "))
@@ -108,7 +108,7 @@ func (g *jsGen) jsCallback(b *jsBinding, where, name, js string, cb *hm.Function
 	if rec, ok := cb.Arg().(*RecordType); ok {
 		for _, field := range rec.Fields {
 			t, _ := field.Value.Type()
-			if why := g.jsValueProblem(t); why != "" {
+			if why := g.jsValueProblem(t, true); why != "" {
 				g.failAt(b.app, "@js binding %s: %s's parameter %s: %s", where, name, field.Key, why)
 				continue
 			}
@@ -119,7 +119,7 @@ func (g *jsGen) jsCallback(b *jsBinding, where, name, js string, cb *hm.Function
 	if cb.Block() != nil {
 		g.failAt(b.app, "@js binding %s: %s takes a block, which JS can't pass", where, name)
 	}
-	if why := g.jsValueProblem(cb.Ret(false)); why != "" {
+	if why := g.jsValueProblem(cb.Ret(false), false); why != "" {
 		g.failAt(b.app, "@js binding %s: %s returns %s: %s", where, name, cb.Ret(false), why)
 	}
 	return fmt.Sprintf("$ffiFn(%s, %s, [%s], [%s])", js, jsQuote(where+" called "+name),
@@ -127,10 +127,42 @@ func (g *jsGen) jsCallback(b *jsBinding, where, name, js string, cb *hm.Function
 }
 
 // jsValueProblem says why values of t can't cross between Dang and JS, or
-// "": they must be data the runtime can convert both ways.
-func (g *jsGen) jsValueProblem(t hm.Type) string {
+// "": they must be data the runtime can convert, out to JS, or in from JS
+// when inbound.
+func (g *jsGen) jsValueProblem(t hm.Type, inbound bool) string {
 	seen := map[*Type]bool{}
 	var walk func(t hm.Type) string
+	// object checks a named object type: JS gets its public fields, and
+	// gives back what its constructor takes, which can't be a private
+	// field JS never sees, unless it's optional.
+	object := func(tt *Type, d *jsDecl) string {
+		c := g.classOf(d)
+		for _, f := range c.stored {
+			if f.Visibility != PublicVisibility {
+				continue
+			}
+			if why := walk(memberType(tt, f.Name.Name)); why != "" {
+				return why
+			}
+		}
+		if !inbound || tt.constructorType == nil {
+			return ""
+		}
+		rec, ok := tt.constructorType.Arg().(*RecordType)
+		if !ok {
+			return ""
+		}
+		for _, f := range rec.Fields {
+			pt, _ := f.Value.Type()
+			if isNonNull(pt) && c.isStored(f.Key) && tt.Visibility(f.Key) != PublicVisibility {
+				return fmt.Sprintf("%s's constructor needs its private field %s, which JS never gets: only public fields cross", tt.Name(), f.Key)
+			}
+			if why := walk(tt.ctorTypeFor(pt)); why != "" {
+				return why
+			}
+		}
+		return ""
+	}
 	walk = func(t hm.Type) string {
 		switch tt := hm.ResolveWeak(t).(type) {
 		case nil:
@@ -171,7 +203,7 @@ func (g *jsGen) jsValueProblem(t hm.Type) string {
 				if d == nil || d.kind != jsDeclClass {
 					return tt.Name() + " isn't a type declared in Dang"
 				}
-				return ""
+				return object(tt, d)
 			}
 			return tt.Name() + " is an interface or union, which JS values can't be checked against"
 		}
@@ -278,6 +310,9 @@ var (
 	jsExportDecl   = regexp.MustCompile(`^(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)|^(?:const|let|var|class)\s+([A-Za-z_$][\w$]*)`)
 	jsExportSpec   = regexp.MustCompile(`^([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$`)
 	jsExportFromRe = regexp.MustCompile(`^\s*from\b`)
+	jsTopAwait     = regexp.MustCompile(`^[^\s].*\bawait\b`)
+	jsAsync        = regexp.MustCompile(`\basync\b`)
+	jsCommentLine  = regexp.MustCompile(`^(//|/\*|\*)`)
 )
 
 // inlineESModule turns an ES module's source into a function body: its
@@ -287,6 +322,8 @@ var (
 // function f`, `export async function f`, `export const|let|var|class x`)
 // or a list (`export { a, b as c }`, which may span lines). Imports, default
 // exports and re-exports are refused: there is no bundler to resolve them.
+// So is top-level await, as best a line can tell (an unindented await
+// outside an async line): the module's code runs in a plain function.
 func inlineESModule(src string) (string, map[string]string, error) {
 	lines := strings.Split(src, "\n")
 	exports := map[string]string{}
@@ -301,6 +338,11 @@ func inlineESModule(src string) (string, map[string]string, error) {
 		line := lines[i]
 		if jsImportLine.MatchString(line) {
 			return "", nil, fmt.Errorf("line %d: a binding module can't import (there is no bundler); put what it needs in the module", i+1)
+		}
+		if jsTopAwait.MatchString(line) && !jsAsync.MatchString(line) && !jsCommentLine.MatchString(line) {
+			// Unindented, so most likely at the top level, where the
+			// function the module becomes can't await.
+			return "", nil, fmt.Errorf("line %d: top-level await isn't supported", i+1)
 		}
 		m := jsExportLine.FindStringSubmatchIndex(line)
 		if m == nil {

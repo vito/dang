@@ -45,6 +45,9 @@ print(huge rescue {
 print(badDay rescue {
   e: JSError! => "${e.name}: ${e.message}"
 })
+print(later rescue {
+  e: JSError! => "${e.name}: ${e.message}"
+})
 
 # A Dang error raised in a callback comes back out of JS unchanged.
 print(mapAll([1]) { x => raise "no ${x}" } rescue {
