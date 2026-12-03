@@ -293,6 +293,17 @@ words += ["b"]
 [total, words.length]
 ```
 
+`-=`, `*=`, and `/=` are short for `-`, `*`, and `/` the same way, on
+numbers (`/=` on an `Int!` is integer division, like `/`):
+
+```dang
+let budget = 100
+budget -= 30
+budget *= 2
+budget /= 3
+budget
+```
+
 The target must be a variable, field, or argument, and since `+=` reads it,
 it must be **non-null**:
 
