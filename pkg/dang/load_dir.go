@@ -160,6 +160,9 @@ func LoadDir(ctx context.Context, dir string, opts LoadOptions) (*Module, error)
 	}
 	// All files share one module identity, as under RunDir (see moduleScope).
 	ctx = withModuleScope(ctx, &moduleScope{label: "dir:" + dir})
+	// The interpreter runs the module, and its host calls its public
+	// functions: none of that may reach JS-only code.
+	ctx = withJSOnlyCheck(ctx, true)
 
 	types := NewPreludeTypeScope("")
 	if err := InferDirectoryFiles(ctx, blocks, types, hm.NewSimpleFresher()); err != nil {

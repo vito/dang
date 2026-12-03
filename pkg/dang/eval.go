@@ -3664,6 +3664,8 @@ func RunFile(ctx context.Context, filePath string, debug bool) error {
 	// private to it (and prelude `let` members stay invisible here). See
 	// moduleScope.
 	ctx = withModuleScope(ctx, &moduleScope{label: "file:" + filePath})
+	// The interpreter runs the program: it may not reach JS-only code.
+	ctx = withJSOnlyCheck(ctx, false)
 
 	inferred, err := Infer(ctx, typeScope, node, true)
 	if err != nil {
@@ -4027,6 +4029,8 @@ func RunDir(ctx context.Context, dirPath string, isDebug bool) (ValueScope, erro
 	// declared in any file is reachable from its siblings but not from another
 	// module (or from user code touching a prelude type). See moduleScope.
 	ctx = withModuleScope(ctx, &moduleScope{label: "dir:" + dirPath})
+	// The interpreter runs the module: it may not reach JS-only code.
+	ctx = withJSOnlyCheck(ctx, false)
 
 	if isDebug {
 		fmt.Println("Running phased inference...")

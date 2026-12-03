@@ -69,6 +69,103 @@ func writeFiles(t *testing.T, files map[string]string) string {
 	return dir
 }
 
+// clockModule is a binding module with a JS-only function, and a function
+// of its own reaching it.
+var clockModule = map[string]string{
+	"clock/clock.dang": `@js(module: "./clock.mjs", only: true)
+pub now: String! {
+  raise "JS only"
+}
+
+pub stamp(label: String!): String! {
+  label + " at " + now
+}
+
+pub plain: String! {
+  "plain"
+}
+`,
+	"clock/clock.mjs": "export function now() { return \"12:00\"; }\n",
+	"app/dang.toml":   "[imports.Clock]\npath = \"../clock\"\n",
+}
+
+func clockApp(t *testing.T, main string) string {
+	t.Helper()
+	files := map[string]string{"app/main.dang": main}
+	for k, v := range clockModule {
+		files[k] = v
+	}
+	return filepath.Join(writeFiles(t, files), "app")
+}
+
+// The interpreter refuses code reaching a @js(only: true) binding when it
+// checks the program, wherever the binding is reached from; code that only
+// could reach one is fine until something runs it.
+func TestJSOnlyReach(t *testing.T) {
+	const refused = "is a @js(only: true) binding"
+	for name, tc := range map[string]struct {
+		main string
+		// script runs main.dang with RunFile, dir the directory with
+		// RunDir, and host loads it with LoadDir, whose host may call
+		// its public functions.
+		script, dir, host string
+	}{
+		"direct": {
+			main:   "import Clock\n\nprint(now)\n",
+			script: refused, dir: refused, host: refused,
+		},
+		"through a module function": {
+			main:   "import Clock\n\nprint(stamp(\"x\"))\n",
+			script: "through `stamp`", dir: "through `stamp`", host: "through `stamp`",
+		},
+		"through a block": {
+			main:   "import Clock\n\nprint([1].map { x => now })\n",
+			script: refused, dir: refused, host: refused,
+		},
+		"through a stored reference": {
+			main:   "import Clock\n\nlet f = &now\nprint(f())\n",
+			script: refused, dir: refused, host: refused,
+		},
+		"through a statics field": {
+			main:   "import Clock\n\ntype T {\n  self {\n    at: String! = now\n  }\n}\n\nprint(T.at)\n",
+			script: refused, dir: refused, host: refused,
+		},
+		"unreached": {
+			main: "import Clock\n\nlet later: String! {\n  stamp(\"x\")\n}\n\nprint(plain)\n",
+		},
+		"exported": {
+			main: "import Clock\n\npub view: String! {\n  stamp(\"x\")\n}\n\nprint(plain)\n",
+			host: "through `view` → `stamp`",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			check := func(what, want string, err error) {
+				t.Helper()
+				if want == "" {
+					require.NoError(t, err, what)
+					return
+				}
+				require.Error(t, err, what)
+				require.Contains(t, err.Error(), refused, what)
+				require.Contains(t, err.Error(), want, what)
+			}
+			app := clockApp(t, tc.main)
+			ctx := context.Background()
+			check("RunFile", tc.script, RunFile(ctx, filepath.Join(app, "main.dang"), false))
+			_, err := RunDir(ctx, app, false)
+			check("RunDir", tc.dir, err)
+			mod, err := LoadDir(ctx, app, LoadOptions{})
+			if err == nil {
+				mod.Close()
+			}
+			check("LoadDir", tc.host, err)
+			// The JS backend compiles them all.
+			_, err = CompileJS(ctx, app, JSOptions{})
+			require.NoError(t, err, "CompileJS")
+		})
+	}
+}
+
 // A binding the JS backend can't compile is a compile error naming why.
 func TestJSBindingCompileErrors(t *testing.T) {
 	for name, tc := range map[string]struct {

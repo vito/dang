@@ -98,6 +98,15 @@ badDay: Weekday! {
   raise JSError(message: "Text.badDay returned \"SUN\" for Weekday!", name: "TypeError")
 }
 
+"""
+the time of day, in JS only: interpreted code that reaches it doesn't
+type-check
+"""
+@js(module: "./text.mjs", only: true)
+now: String! {
+  raise "Text.now runs only in JS"
+}
+
 @js(module: "./text.mjs")
 sortInPlace(xs: [Int!]!): [Int!]! {
   xs.sort

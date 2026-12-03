@@ -52,6 +52,12 @@ print(mapAll([1]) { x => raise "no ${x}" } rescue {
   e: Error! => e.message
 })
 
+# Code that would reach the JS-only Text.now type-checks as long as the
+# interpreter doesn't run it.
+stamped(label: String!): String! {
+  "${label} at ${now}"
+}
+
 # A binding gets a copy, so sorting it in place leaves ours alone.
 let xs = [3, 1, 2]
 print(sortInPlace(xs))

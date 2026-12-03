@@ -100,7 +100,8 @@ func (f *FunctionBase) attachEffects(ft *hm.FunctionType) {
 	ft.SetEffect(f.fnEffects().latent)
 	rec, _ := ft.Arg().(*RecordType)
 	f.attachParamEffects(rec, ft.Block())
-	if jsBindingOf(f.Directives, "") != nil {
+	if b := jsBindingOf(f.Directives, ""); b != nil {
+		f.fnEffects().latent.jsOnly = b.only
 		// Compiled to JS, a binding hands its function-typed parameters to
 		// JS code, which may keep them: they escape.
 		for name, p := range f.fnEffects().params {
@@ -732,6 +733,7 @@ func (f *FunDecl) nameEffect(env hm.Env) {
 func (f *FunDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	f.nameEffect(env)
 	ctx = f.withTypeParams(ctx)
+	noteEntryFunction(ctx, f)
 	return WithInferErrorHandling(f, func() (hm.Type, error) {
 		return f.inferFunctionType(ctx, env, fresh, f.Ret, fmt.Sprintf("FuncDecl(%s)", f.Named))
 	})

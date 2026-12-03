@@ -63,6 +63,10 @@ export function badDay() {
   return "SUN";
 }
 
+export function now() {
+  return new Date().toTimeString().slice(0, 8);
+}
+
 // Sorts its argument in place: fine on a copy, a TypeError on a frozen one
 // (dang build --dev).
 export function sortInPlace(xs) {
