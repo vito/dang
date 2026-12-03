@@ -73,7 +73,9 @@ func writeFiles(t *testing.T, files map[string]string) string {
 // clockModule is a binding module with a JS-only function, and a function
 // of its own reaching it.
 var clockModule = map[string]string{
-	"clock/clock.dang": `@js(module: "./clock.mjs", only: true)
+	"clock/clock.dang": `import JS
+
+@js(module: "./clock.mjs", only: true)
 pub now: String! {
   raise "JS only"
 }
@@ -223,6 +225,29 @@ print(keep { x =>
 })
 `})
 	require.NoError(t, RunFile(context.Background(), filepath.Join(dir, "main.dang"), false))
+	// Nor is it a binding to the JS backend: f's body compiles as usual.
+	js, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
+	require.NoError(t, err)
+	require.NotContains(t, js, "x.mjs")
+}
+
+// @js, @async and JSError are std JS's: without `import JS` they aren't
+// declared.
+func TestJSDirectivesNeedImport(t *testing.T) {
+	for name, tc := range map[string]struct{ dang, want string }{
+		"@js":     {"@js(module: \"./x.mjs\")\npub f: Int! {\n  1\n}\n", "directive @js not declared"},
+		"@async":  {"pub f: Int! @async {\n  1\n}\n", "directive @async not declared"},
+		"JSError": {"print(JSError(message: \"m\", name: \"n\").name)\n", "JSError"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeFiles(t, map[string]string{"main.dang": tc.dang})
+			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+			require.ErrorContains(t, err, tc.want)
+
+			imported := writeFiles(t, map[string]string{"main.dang": "import JS\n\n" + tc.dang})
+			require.NoError(t, RunFile(context.Background(), filepath.Join(imported, "main.dang"), false))
+		})
+	}
 }
 
 // A binding the JS backend can't compile is a compile error naming why.
@@ -300,7 +325,7 @@ func TestJSBindingCompileErrors(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			files := map[string]string{"main.dang": tc.dang}
+			files := map[string]string{"main.dang": "import JS\n\n" + tc.dang}
 			if tc.js != "" {
 				files["x.mjs"] = tc.js
 			}

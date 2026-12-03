@@ -36,6 +36,7 @@ var stdFS embed.FS
 // stdFS. Names match exactly (`import Html`, not `import html`).
 var stdModules = map[string]string{
 	"Html": "std/html",
+	"JS":   "std/js",
 	"Live": "std/live",
 }
 

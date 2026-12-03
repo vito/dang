@@ -1,7 +1,9 @@
 # A binding module: each @js function calls an export of text.mjs when
 # compiled to JS (dang build --target js), and runs its Dang body, the
 # fallback, in the interpreter. The two agree, so a test importing Text
-# prints the same on both backends.
+# prints the same on both backends. @js, and the JSError raised for what JS
+# throws, come from the std module JS.
+import JS
 
 enum Weekday {
   MON

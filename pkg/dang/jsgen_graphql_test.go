@@ -36,7 +36,8 @@ enum Status {
 }
 `
 
-const gqlTestProgram = `import Test
+const gqlTestProgram = `import JS
+import Test
 
 pub names: [String!]! @async {
   users.{{ name }}.map { u => u.name }

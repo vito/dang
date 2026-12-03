@@ -212,21 +212,23 @@ func (g *jsGen) jsValueProblem(t hm.Type, inbound bool) string {
 	return walk(t)
 }
 
-// useJSError makes sure the prelude's JSError is emitted, which the runtime
-// raises for JS throws (see jsSetup).
+// useJSError makes sure std JS's JSError is emitted, which the runtime
+// raises for JS throws (see jsSetup). A program with a binding has JS among
+// its modules: the binding's module imports it for @js.
 func (g *jsGen) useJSError() {
 	if g.jsErrorDecl != nil {
 		return
 	}
-	if g.prelude == nil {
+	for dm, m := range g.byDang {
+		if !dm.std || dm.dir != stdModules["JS"] {
+			continue
+		}
+		if d, ok := m.decls["JSError"]; ok {
+			g.jsErrorDecl = d
+			g.use(d)
+		}
 		return
 	}
-	d, ok := g.prelude.decls["JSError"]
-	if !ok {
-		return
-	}
-	g.jsErrorDecl = d
-	g.use(d)
 }
 
 // jsSetup is what the runtime needs to know of a program with bindings:

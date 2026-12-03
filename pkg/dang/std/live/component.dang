@@ -2,6 +2,7 @@
 # too: a std module is one instance per build, shared by every importer, so
 # their views' Node[m] is the one this module renders.
 import Html
+import JS
 
 """
 A piece of UI that holds its own state: it updates itself with each message

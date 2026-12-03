@@ -186,8 +186,8 @@ type jsGen struct {
 	frags []string
 
 	// jsMods are the JS modules @js bindings inlined, by path (nil for one
-	// that failed to load), in jsModOrder's order; jsErrorDecl is the
-	// prelude's JSError, emitted for them (see jsgen_ffi.go).
+	// that failed to load), in jsModOrder's order; jsErrorDecl is std JS's
+	// JSError, emitted for them (see jsgen_ffi.go).
 	jsMods      map[string]*jsInlined
 	jsModOrder  []*jsInlined
 	jsErrorDecl *jsDecl
