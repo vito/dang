@@ -40,6 +40,13 @@ let nums = [1, 2, 3, 4]
 [1, 2] + nums
 ```
 
+Lists of different element types concatenate to a list of the type a single
+literal of both lists' elements would hold (`[cat] + [dog]` is an
+`[Animal!]!` when both implement `Animal`). Where a list type is expected — an
+annotation, a parameter, a declared result — it reaches both operands, as it
+reaches a literal's elements and an `if`'s branches, so
+`let hs: [Handler[Msg!]!]! = [click(Add)] + extra` needs no cast.
+
 An empty literal takes its element type from context — an annotation, as
 here, or its surroundings and later uses (see [#syntax]):
 
