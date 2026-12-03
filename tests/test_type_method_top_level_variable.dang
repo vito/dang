@@ -22,6 +22,28 @@ type Item {
 # sees it.
 let pair = Item(7).doubled
 
+# A type body naming its own field, parameter or local like a top-level
+# variable doesn't make that variable come first: here the variable needs
+# the type's body (an unannotated field, through a function's result).
+type Shape {
+  pub sides = [1, 2, 3].length
+  label: String! = "shape"
+
+  title: String! { label }
+
+  named(label: String!): String! {
+    let sides = label.length
+    "${label} ${sides}"
+  }
+}
+
+let label = mkShape.sides
+
+let mkShape: Shape! { Shape }
+
+assert { label == 3 }
+assert { Shape.named("tri") == "tri 3" }
+
 assert { Item(0).summary == "a,b,c 2 4 2" }
 assert { Item(0).label == "a" }
 assert { pair == [7, 7] }

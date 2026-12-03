@@ -827,6 +827,14 @@ func scopedForms(forms []Node, env hm.Env) []scopedForm {
 // the type's declared signature (its constructor and annotated members), which
 // is all most initializers use. A cycle of variables alone is an error, as it
 // always was.
+//
+// A type's references are names, not resolved bindings (a body naming its own
+// member, parameter or local like a top-level variable orders the variable
+// first for nothing), and a variable placed before a type body may still need
+// that body (through a function's result, say). So a variable placed before a
+// type body is inferred tentatively there, and if that fails, again after
+// every type body, where it always was; one that a failed type body read is
+// then reported with the annotation that would have let it come first.
 func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables []scopedForm, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	forms := slices.Concat(types, variables)
 	nodes := make([]Node, len(forms))
@@ -880,8 +888,40 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		}
 	}
 
+	// typesAfter[k] counts the type bodies after position k of the order.
+	typesAfter := make([]int, len(order)+1)
+	for k := len(order) - 1; k >= 0; k-- {
+		typesAfter[k] = typesAfter[k+1]
+		if !isVar(order[k]) {
+			typesAfter[k]++
+		}
+	}
+
 	var lastT hm.Type
-	for _, i := range order {
+	// inferVar infers variable i, reporting whether it type-checked. A
+	// tentative failure is not reported: it is tried again.
+	inferVar := func(i int, tentative bool) bool {
+		form, env := forms[i].node, forms[i].env
+		undo := snapshotEffectSolver(ctx)
+		t, err := form.Infer(withTopDecl(ctx, env, form), env, fresh)
+		if err != nil {
+			if tentative {
+				// Forget what the attempt queued: the retry queues it again.
+				undo()
+				return false
+			}
+			errs.Add(err)
+			assignFallbackType(form, env)
+			return false
+		}
+		lastT = t
+		return true
+	}
+	var retry []int
+	retrying := map[int]bool{}
+	// readBy maps a variable put off to the failed type bodies reading it.
+	readBy := map[int][]string{}
+	for k, i := range order {
 		form, env := forms[i].node, forms[i].env
 		if !isVar(i) {
 			t, err := form.Infer(ctx, env, fresh)
@@ -890,18 +930,50 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 				if t == nil {
 					assignFallbackType(form, env)
 				}
+				for _, dep := range graph.deps[i] {
+					// It failed reading the variable, not merely naming
+					// something else the same.
+					if retrying[dep] && strings.Contains(err.Error(), fmt.Sprintf("%q not found", graph.names[dep])) {
+						readBy[dep] = append(readBy[dep], graph.names[i])
+					}
+				}
 				continue
 			}
 			lastT = t
 			continue
 		}
-		t, err := form.Infer(withTopDecl(ctx, env, form), env, fresh)
-		if err != nil {
-			errs.Add(err)
-			assignFallbackType(form, env)
+		// Once one is put off, so are the variables after it, which may
+		// depend on it: they keep their order.
+		if len(retry) > 0 && typesAfter[k] == 0 {
+			retry = append(retry, i)
+			retrying[i] = true
 			continue
 		}
-		lastT = t
+		tentative := typesAfter[k] > 0
+		if !inferVar(i, tentative) && tentative {
+			retry = append(retry, i)
+			retrying[i] = true
+		}
+	}
+	for _, i := range retry {
+		inferred := inferVar(i, false)
+		field, ok := forms[i].node.(*FieldDecl)
+		if len(readBy[i]) == 0 || !ok || !inferred {
+			continue
+		}
+		// A type body read it before its initializer, which needs a type
+		// body, could be inferred: an annotation declares it up front.
+		var node Node = field
+		if field.Value != nil {
+			node = field.Value
+		}
+		hint := "annotate it"
+		if t := field.GetInferredType(); t != nil && len(t.FreeTypeVar()) == 0 {
+			hint = fmt.Sprintf("annotate it (`%s: %s = ...`)", field.Name.Name, t)
+		}
+		errs.Add(NewInferError(fmt.Errorf(
+			"`%s` is read by the body of %s, but its initializer needs a type's body inferred first; %s, so its type is known before",
+			field.Name.Name, strings.Join(readBy[i], ", "), hint), node))
 	}
 	return lastT, cycleErr
 }
