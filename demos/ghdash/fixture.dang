@@ -418,7 +418,7 @@ let fixtureJSON = '''
           ]}}}}]}
         },
         {
-          "number": 401, "title": "stdlib: a Time library with ISO 8601 parsing",
+          "number": 401, "title": "stdlib: a DateTime library with ISO 8601 parsing",
           "url": "https://github.com/vito/dang/pull/401", "isDraft": false,
           "repository": {"nameWithOwner": "vito/dang"},
           "baseRefName": "main", "headRefName": "time-lib",

@@ -1,6 +1,6 @@
 # The view model: what the dashboard shows, shaped from the raw data by
 # shape.dang. Timestamps are kept as GitHub's ISO strings until Dang has a
-# Time library; when.dang is all that reads them.
+# DateTime library; when.dang is all that reads them.
 
 """
 Everything one load of the data shows.
