@@ -1379,6 +1379,10 @@ func (c *ObjectDecl) validateInterfaceImplementations(objectMod *Type, env TypeS
 		if err := validateFieldImplementation(field, ifaceFieldType, objectFieldType, ifaceMod.String(), objectMod.String()); err != nil {
 			return WrapInferError(err, ifaceSym)
 		}
+		if err := checkImplEmits(fnTypeOf(objectFieldType), fnTypeOf(ifaceFieldType),
+			objectMod.String()+"."+field, ifaceMod.String()+"."+field); err != nil {
+			return WrapInferError(err, ifaceSym)
+		}
 	}
 
 	if len(missingFields) > 0 {

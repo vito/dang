@@ -66,6 +66,13 @@ type Effect struct {
 	nullTargets map[effTarget]bool
 	// narrowReads are a closure's reads of refinements made outside it.
 	narrowReads []narrowRead
+	// emits is a block's row: the types it may emit without handling them;
+	// declaredEmits is a function's declared row (emits.go).
+	emits         []emitElem
+	declaredEmits []hm.Type
+	// inheritEmits looks up the row of the interface member a method
+	// declaring none implements.
+	inheritEmits func() []hm.Type
 
 	// effParam: the function owning the parameter, and why it must be bound
 	// to a pure function: because it escapes, or because it is called inside
@@ -95,6 +102,7 @@ func (e *Effect) reset() *Effect {
 	e.nonLocal = nil
 	e.nullTargets = nil
 	e.narrowReads = nil
+	e.emits = nil
 	return e
 }
 
@@ -229,6 +237,7 @@ func withEffFrame(ctx context.Context, eff *Effect, env hm.Env, self *Type) (con
 		fr.owns = append(fr.owns, self)
 		fr.sealed = self
 	}
+	ctx = withEmitScope(ctx, &emitScope{kind: esFn, eff: eff, name: eff.name})
 	return context.WithValue(ctx, effFrameKey{}, fr), fr
 }
 
@@ -240,7 +249,8 @@ func withTypeBodyEffFrame(ctx context.Context, object, frame *Type, env hm.Env) 
 	ctx, fr := withEffFrame(ctx, newClosureEffect(object.Named), env, frame)
 	fr.sealed = object
 	fr.typeBody = true
-	return ctx
+	return withEmitScope(ctx, &emitScope{kind: esLazy, why: fmt.Sprintf(
+		"%s's field defaults and statics run whenever its values are made or used, outside any handler around this", object.Named)})
 }
 
 // sealedWhy explains, for messages, why a type's code can't reach outside it.
@@ -340,6 +350,7 @@ func absorbCall(ctx context.Context, callee *Effect, node Node, name string) {
 	if fr == nil {
 		return
 	}
+	checkParamUnderHandler(ctx, callee, node)
 	switch callee.kind {
 	case effParam:
 		if callee.owner != fr.eff {
@@ -474,6 +485,9 @@ func checkEscape(ctx context.Context, node Node, name string, t hm.Type) error {
 		return nil
 	}
 	eff.escaped = true
+	if err := checkEscapeEmits(ctx, node, name, t); err != nil {
+		return err
+	}
 	if eff.impure() {
 		return reportEffectError(ctx, NewInferError(fmt.Errorf(
 			"`%s` %s, which is declared outside it, so it can only be called or passed as an argument, not stored, returned, or put in a collection",
@@ -532,6 +546,9 @@ type effectSolver struct {
 	// top holds the top-level initialization rules' state
 	// (toplevel_order.go).
 	top topOrder
+
+	// emitSeen holds the emits errors already reported (emits.go).
+	emitSeen map[string]bool
 }
 
 // escapes reports whether closure eff is bound to a parameter that escapes.
@@ -567,6 +584,11 @@ func effectArg(ctx context.Context, callee string, paramType, argType hm.Type, a
 		return
 	}
 	absorbCall(ctx, arg, argNode, calleeNameOf(argNode))
+	argName := calleeNameOf(argNode)
+	if _, isBlock := argNode.(*BlockArg); isBlock {
+		argName = "this block"
+	}
+	absorbEmits(ctx, fnTypeOf(argType), argNode, argName)
 	param := effectOf(paramType)
 	if param == nil || param.kind != effParam {
 		return
@@ -621,6 +643,11 @@ func (s *effectSolver) solve() []error {
 		for _, why := range []string{b.param.escapeWhy, b.param.concurrentWhy} {
 			if why != "" && b.arg.impure() {
 				errs.add(b.argNode, fmt.Sprintf("%s, so %s must not write outer state, but it %s", why, subject, b.arg.describeWrites(self)))
+			}
+		}
+		for _, why := range []string{b.param.escapeWhy, b.param.concurrentWhy} {
+			if row := b.arg.emitRow(); why != "" && len(row) > 0 {
+				errs.add(b.argNode, fmt.Sprintf("%s, so %s runs outside any handler here and must not emit, but it emits %s", why, subject, showRow(row)))
 			}
 		}
 		if b.param.escapeWhy != "" && b.arg.nonLocal != nil {
@@ -712,6 +739,9 @@ func EffectSummary(t hm.Type) string {
 	sort.Strings(params)
 	if len(params) > 0 {
 		parts = append(parts, "calls "+strings.Join(params, ", "))
+	}
+	if len(e.emits) > 0 {
+		parts = append(parts, "emits "+showRow(e.emitRow()))
 	}
 	return strings.Join(parts, "; ")
 }
