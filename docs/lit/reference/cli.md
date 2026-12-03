@@ -94,7 +94,7 @@ Input keys: Tab completion, Up/Down history, Alt+Enter (or Shift+Enter under a K
 
 - `dang.toml`'s top-level `dang = "X.Y"` key declares the Dang version the project is written for; see [#dang.toml].
 - GraphQL connections are configured per-import in `dang.toml` under `[imports.<Name>]`. Keys: `dagger`, `schema` (local `.graphqls` SDL path), `endpoint`, `service` (command that prints its endpoint/session JSON), `authorization`, `headers`. A `path` key instead imports a native Dang module (a local directory of `.dang` files); see [#dang-imports].
-- `endpoint`, `authorization`, and `headers` values support `${VAR}` environment expansion. `$(...)` command substitution is **not** supported (use an env var instead). See [#getting-started] and [#interop].
+- `endpoint`, `authorization`, and `headers` values support `${VAR}` environment expansion, and `${VAR:-default}` for a default when `VAR` is unset or empty. `$(...)` command substitution is **not** supported (use an env var instead). See [#getting-started] and [#interop].
 - config is discovered by walking up from the working directory, stopping at a `.git` boundary.
 
 ## Exit codes
