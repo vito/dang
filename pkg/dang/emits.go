@@ -446,12 +446,18 @@ func checkEscapeEmits(ctx context.Context, node Node, name string, t hm.Type) er
 }
 
 // checkImplEmits checks that a method emits no more than the interface
-// member it implements declares.
+// member it implements declares. A method declaring no row is checked with
+// the row it inherits, from whichever member that is: a type implementing
+// several interfaces must fit every one of them.
 func checkImplEmits(implFn, ifaceFn *hm.FunctionType, implName, ifaceName string) error {
 	if implFn == nil || ifaceFn == nil {
 		return nil
 	}
-	for _, t := range implFn.Emits() {
+	row := implFn.Emits()
+	if row == nil {
+		row = effectOf(implFn).emitRow()
+	}
+	for _, t := range row {
 		key, _ := emitKey(t)
 		want := rowWant(ifaceFn.Emits(), key)
 		switch {
