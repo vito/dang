@@ -1,6 +1,8 @@
 // Drives a live demo in a browser and measures it, whether the app runs on
-// the server or compiled to JS in the page:
+// the server (dang serve --server) or compiled to JS in the page (dang
+// serve):
 //
+//   dang serve demos/live/todo &
 //   node e2e.js http://localhost:8080 todo
 //
 // (todo, counters, ghdash, or search, which queries tests/gqlserver.) ghdash

@@ -1,10 +1,10 @@
 // Command serve serves a fake GitHub GraphQL API (see fakegithub), to run
 // the dashboard (demos/ghdash) on without a token, as its end-to-end test
-// does (demos/live/testdata/e2e.js):
+// does (pkg/live/testdata/e2e.js):
 //
 //	go run ./demos/live/fakegithub/serve &
 //	GITHUB_GRAPHQL_URL=http://localhost:8081/graphql GITHUB_TOKEN=fake-token \
-//	  go run ./demos/live -js demos/ghdash
+//	  dang serve demos/ghdash
 //
 // Run it from the repository's root, or point -schema at GitHub's schema.
 package main

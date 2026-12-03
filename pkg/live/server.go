@@ -1,59 +1,13 @@
-// Command live serves a Dang component over HTTP, LiveView-style: each visitor
-// gets their own runtime on the server, the browser sends it DOM events, and
-// it answers with the view's new HTML, which a small script morphs into the
-// page.
-//
-//	go run ./demos/live demos/live/todo
-//	go run ./demos/live demos/live/counters
-//	go run ./demos/live demos/live/clock
-//	GITHUB_TOKEN=$(gh auth token) go run ./demos/live -js demos/ghdash
-//
-// The page is styled with the app directory's style.css, or else the demos'
-// own (style.css here).
-//
-// With -js, the app runs in the browser instead: the server compiles it to
-// JavaScript (see dang build --target js) and serves it as /app.js, and the
-// page's script fires events on it there, with no round trip per event.
-//
-//	go run ./demos/live -js demos/live/todo
-//
-// The app's directory is a Dang module defining `live`, a Runtime of the Live
-// module (demos/live/live), which runs components viewed with the Html module
-// (demos/html/html). The server keeps each visitor's runtime,
-// an immutable Dang value, and handles an event by binding it as `live` in a
-// fresh session of the module and evaluating `live.fire(...)` there: the
-// module, and every other visitor, keep their own.
-//
-// Components emit commands (Live's Cmd: storage, focus, ...) from update,
-// which the runtime collects as `live.commands`. The browser performs them
-// in either mode: the server forwards them in the page (data-commands) and
-// in each response (beside the view, see response), and the client posts
-// each answer to /answer, which dispatches it as `live.answer(id, result)`.
-// A query (Live's query) runs where the runtime is: the client posts its id
-// to /perform, which runs it against the app's imports, as
-// `live.perform(id)`; it queues like an event, so the visitor's later
-// events wait until the query answers, as they wait for each other. In the
-// browser (-js), queries run beside events: the app posts the query's
-// GraphQL to /graphql/<import>, which sends it on with the import's
-// credentials (see graphqlProxy).
-package main
+package live
 
 import (
 	"context"
 	"crypto/rand"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"flag"
 	"fmt"
 	"html"
-	"io/fs"
-	"log"
-	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -62,83 +16,48 @@ import (
 	"github.com/vito/dang/v2/pkg/dang"
 )
 
-//go:embed client.js
-var clientJS string
+// Visitors the server keeps: a visitor idle for visitorTTL is forgotten,
+// and beyond maxVisitors, the one idle longest is. A forgotten visitor's
+// page gets 410 Gone for its events, and starts over when reloaded.
+const (
+	visitorTTL  = time.Hour
+	maxVisitors = 1000
+)
 
-//go:embed style.css
-var styleCSS string
-
-func main() {
-	addr := flag.String("addr", "localhost:8080", "address to listen on")
-	inBrowser := flag.Bool("js", false, "compile the app to JS and run it in the browser")
-	ttl := flag.Duration("graphql-ttl", 0, "with -js, how long the GraphQL proxy keeps a query's response for every page asking the same")
-	flag.Parse()
-	dir := flag.Arg(0)
-	if dir == "" {
-		dir = "demos/live/todo"
-	}
-
-	style, err := appStyle(dir)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	ctx := context.Background()
-	start := time.Now()
-	if *inBrowser {
-		// A dev server: values passed to @js bindings are frozen.
-		js, err := dang.CompileJS(ctx, dir, dang.JSOptions{Dev: true})
-		if err != nil {
-			log.Fatalf("compiling %s to JS: %v", dir, err)
-		}
-		log.Printf("compiled %s to %d bytes of JS in %s", dir, len(js), time.Since(start).Round(time.Millisecond))
-		// The app's GraphQL imports, for the proxy its queries post to.
-		clients, stop, err := dang.GraphQLClients(ctx, dir)
-		if err != nil {
-			log.Fatalf("resolving %s's imports: %v", dir, err)
-		}
-		defer stop()
-		proxy := &graphqlProxy{clients: clients, hosts: loopbackHosts(*addr), ttl: *ttl}
-		log.Printf("serving on http://%s", *addr)
-		log.Fatal(http.ListenAndServe(*addr, newJSServer(js, style, proxy)))
-	}
-	start = time.Now()
-	mod, err := dang.LoadDir(ctx, dir, dang.LoadOptions{})
-	if err != nil {
-		log.Fatalf("loading %s: %v", dir, err)
-	}
-	defer mod.Close()
-	log.Printf("loaded %s in %s", dir, time.Since(start).Round(time.Millisecond))
-
-	log.Printf("serving on http://%s", *addr)
-	log.Fatal(http.ListenAndServe(*addr, newServer(mod, style)))
-}
-
-// appStyle is the stylesheet of the app in dir: its style.css, if it has
-// one, or the demos' own.
-func appStyle(dir string) (string, error) {
-	css, err := os.ReadFile(filepath.Join(dir, "style.css"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return styleCSS, nil
-	}
-	return string(css), err
-}
-
+// server runs each visitor's runtime on the server (Options.Server).
 type server struct {
 	*http.ServeMux
 	mod   *dang.Module
-	style string
+	title string
+	logf  func(format string, args ...any)
+	// verbose logs every event handled, with its time.
+	verbose bool
 
 	mu       sync.Mutex
 	visitors map[string]*visitor
+	// ttl and max bound visitors (visitorTTL, maxVisitors); now is the
+	// clock they're timed by.
+	ttl time.Duration
+	max int
+	now func() time.Time
 }
 
-func newServer(mod *dang.Module, style string) *server {
-	srv := &server{ServeMux: http.NewServeMux(), mod: mod, style: style, visitors: map[string]*visitor{}}
+func newServer(mod *dang.Module, title, style string) *server {
+	srv := &server{
+		ServeMux: http.NewServeMux(),
+		mod:      mod,
+		title:    title,
+		logf:     func(string, ...any) {},
+		visitors: map[string]*visitor{},
+		ttl:      visitorTTL,
+		max:      maxVisitors,
+		now:      time.Now,
+	}
 	srv.HandleFunc("GET /{$}", srv.page)
 	srv.HandleFunc("POST /event", srv.event)
 	srv.HandleFunc("POST /answer", srv.answer)
 	srv.HandleFunc("POST /perform", srv.perform)
+	serveAssets(srv.ServeMux, style)
 	return srv
 }
 
@@ -146,6 +65,9 @@ func newServer(mod *dang.Module, style string) *server {
 type visitor struct {
 	mu      sync.Mutex
 	runtime dang.Value
+	// seen is when the visitor last sent anything, guarded by the
+	// server's mu.
+	seen time.Time
 }
 
 func (srv *server) page(w http.ResponseWriter, r *http.Request) {
@@ -170,70 +92,49 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := newID()
-	srv.mu.Lock()
-	srv.visitors[id] = &visitor{runtime: runtime}
-	srv.mu.Unlock()
+	srv.add(id, &visitor{runtime: runtime})
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprintf(w, `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dang live</title>
-<style>%s</style>
-</head>
-<body>
-<div id="app" data-visitor="%s" data-commands="%s">%s</div>
-<script>%s</script>
-</body>
-</html>
-`, srv.style, html.EscapeString(id), html.EscapeString(cmds), view, clientJS)
+	attrs := fmt.Sprintf(` data-visitor="%s" data-commands="%s"`, html.EscapeString(id), html.EscapeString(cmds))
+	_, _ = fmt.Fprint(w, page(srv.title, attrs, view, "client.js"))
 }
 
-// loopbackHosts are the Host headers a server listening on addr, a
-// loopback address, answers to: DNS-rebinding pages name others. For
-// another address, any.
-func loopbackHosts(addr string) []string {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil
+// add keeps v as the visitor id, forgetting the visitors idle too long, and
+// the one idle longest if there are too many.
+func (srv *server) add(id string, v *visitor) {
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	now := srv.now()
+	v.seen = now
+	var oldest string
+	for k, o := range srv.visitors {
+		if now.Sub(o.seen) > srv.ttl {
+			delete(srv.visitors, k)
+		} else if oldest == "" || o.seen.Before(srv.visitors[oldest].seen) {
+			oldest = k
+		}
 	}
-	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
-		return nil
+	if len(srv.visitors) >= srv.max && oldest != "" {
+		delete(srv.visitors, oldest)
 	}
-	return []string{addr, net.JoinHostPort("localhost", port), net.JoinHostPort("127.0.0.1", port), net.JoinHostPort("::1", port)}
+	srv.visitors[id] = v
 }
 
-// newJSServer serves an app compiled to JS: a page that loads it, which the
-// client script runs in the browser, and the proxy its GraphQL queries post
-// to (see graphqlProxy).
-func newJSServer(appJS, style string, gql http.Handler) http.Handler {
-	mux := http.NewServeMux()
-	mux.Handle("POST /graphql/{import}", gql)
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprintf(w, `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dang live (in the browser)</title>
-<style>%s</style>
-</head>
-<body>
-<div id="app"></div>
-<script src="/app.js"></script>
-<script>%s</script>
-</body>
-</html>
-`, style, clientJS)
-	})
-	mux.HandleFunc("GET /app.js", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		fmt.Fprint(w, appJS)
-	})
-	return mux
+// visitor is the visitor id, if the server still keeps it, now seen.
+func (srv *server) visitor(id string) *visitor {
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	v := srv.visitors[id]
+	if v == nil {
+		return nil
+	}
+	now := srv.now()
+	if now.Sub(v.seen) > srv.ttl {
+		delete(srv.visitors, id)
+		return nil
+	}
+	v.seen = now
+	return v
 }
 
 // wireEvent is what the client sends for a DOM event: the version of the view
@@ -309,9 +210,7 @@ type response struct {
 // for it on the visitor's runtime, and responds with the new view and the
 // commands it sent (see response).
 func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, src func() (string, string)) {
-	srv.mu.Lock()
-	v := srv.visitors[r.URL.Query().Get("visitor")]
-	srv.mu.Unlock()
+	v := srv.visitor(r.URL.Query().Get("visitor"))
 	if v == nil {
 		http.Error(w, "unknown visitor; reload the page", http.StatusGone)
 		return
@@ -324,16 +223,18 @@ func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, src fu
 	start := time.Now()
 	view, cmds, err := v.handle(r.Context(), srv.mod, snippet)
 	if err != nil {
-		log.Printf("%s: %v", what, err)
+		srv.logf("%s: %v", what, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	log.Printf("%s: %s", what, time.Since(start).Round(time.Microsecond))
+	if srv.verbose {
+		srv.logf("%s: %s", what, time.Since(start).Round(time.Microsecond))
+	}
 	w.Header().Set("Content-Type", "application/json")
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(response{HTML: view, Commands: json.RawMessage(cmds)}); err != nil {
-		log.Printf("%s: %v", what, err)
+		srv.logf("%s: %v", what, err)
 	}
 }
 

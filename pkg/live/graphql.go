@@ -1,11 +1,11 @@
-package main
+package live
 
 import (
 	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -39,6 +39,8 @@ type graphqlProxy struct {
 	// hosts are the Host headers the server answers to, if limited.
 	hosts []string
 	ttl   time.Duration
+	// logf logs failing to reach an import; nil logs nothing.
+	logf func(format string, args ...any)
 
 	mu    sync.Mutex
 	cache map[string]cachedResponse
@@ -116,7 +118,9 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// failing to reach it is the proxy's.
 	res.Errors = gres.Errors
 	if err != nil && len(res.Errors) == 0 && !errors.As(err, &res.Errors) {
-		log.Printf("graphql %s: %v", imp, err)
+		if p.logf != nil {
+			p.logf("graphql %s: %v", imp, err)
+		}
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
@@ -158,6 +162,20 @@ func (p *graphqlProxy) cached(key string) ([]byte, bool) {
 		return nil, false
 	}
 	return c.body, true
+}
+
+// loopbackHosts are the Host headers a server listening on addr, a
+// loopback address, answers to: DNS-rebinding pages name others. For
+// another address, any.
+func loopbackHosts(addr string) []string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil
+	}
+	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return nil
+	}
+	return []string{addr, net.JoinHostPort("localhost", port), net.JoinHostPort("127.0.0.1", port), net.JoinHostPort("::1", port)}
 }
 
 // sameOrigin reports whether a request comes from a page of the server's

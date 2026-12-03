@@ -1,9 +1,10 @@
-// The client side of demos/live: delivers DOM events to the visitor's
-// runtime, and morphs the HTML it answers with into the page.
+// The client side of a live app (pkg/live, dang serve): delivers DOM events
+// to the visitor's runtime, and morphs the HTML it answers with into the
+// page.
 //
 // The runtime is on the server unless the page carries the app compiled to
-// JS (dang build --target js, which defines window.Dang): then it runs here,
-// and an event never leaves the page.
+// JS (app.js, which defines window.Dang): then it runs here, and an event
+// never leaves the page.
 (() => {
   const app = document.getElementById("app");
   const visitor = app.dataset.visitor;
@@ -91,7 +92,8 @@
   let send;
   if (window.Dang) {
     // In the page: fire the event on the compiled runtime and render its
-    // view, synchronously. Timings go to window.dangStats.
+    // view, synchronously. Timings go to window.dangStats, the last
+    // thousand updates'.
     const stats = (window.dangStats = { start: 0, ready: 0, updates: [] });
     let t0 = performance.now();
     let live = window.Dang.live;
@@ -127,6 +129,7 @@
       render(html);
       const t3 = performance.now();
       stats.updates.push({ fire: t1 - t0, html: t2 - t1, morph: t3 - t2 });
+      if (stats.updates.length > 1000) stats.updates.shift();
       perform(JSON.parse(live.commands), answer, query);
     };
   } else {
