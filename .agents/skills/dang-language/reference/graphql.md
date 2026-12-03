@@ -132,12 +132,12 @@ X-Custom = "value"
 - Transitive `path` imports resolve each module's own `dang.toml`; cycles are reported (`import cycle detected: a -> b -> a`).
 
 ### Standard modules
-Dang modules shipped in the `dang` binary, imported by name with **no `dang.toml` entry** (single-file scripts too): `import Html`, `import Live`, `import JS`.
-- `Html` — typed HTML: `Node[m]`/`Element[m]`/`Text[m]`/`Raw[m]`, a function per tag (`div(class: "x") {[ ... ]}`, `p("text")`, `input(type: EMAIL, ...)`), `text`/`raw`/`document`, `Event`/`Handler[m]` and `onClick`/`onInput`/… handlers sending messages of type `m`.
-- `Live` — components over Html: `interface Component[m] { update(msg: m): Component[m]! emits Cmd[m]; view: Node[m]! }`, `start(app, init:)` → `Runtime[m]`, `embedView(child) { msg => ... }`, and commands `Cmd[+m]` emitted from `update` (`loadItem`/`saveItem`, `focus`, `now`/`after`, `query { ... }` running GraphQL in `@async` code).
+Dang modules shipped in the `dang` binary, imported by name with **no `dang.toml` entry** (single-file scripts too): `import HTML`, `import Live`, `import JS`.
+- `HTML` — typed HTML: `Node[m]`/`Element[m]`/`Text[m]`/`Raw[m]`, a function per tag (`div(class: "x") {[ ... ]}`, `p("text")`, `input(type: EMAIL, ...)`), `text`/`raw`/`document`, `Event`/`Handler[m]` and `onClick`/`onInput`/… handlers sending messages of type `m`.
+- `Live` — components over HTML: `interface Component[m] { update(msg: m): Component[m]! emits Cmd[m]; view: Node[m]! }`, `start(app, init:)` → `Runtime[m]`, `embedView(child) { msg => ... }`, and commands `Cmd[+m]` emitted from `update` (`loadItem`/`saveItem`, `focus`, `now`/`after`, `query { ... }` running GraphQL in `@async` code).
 - `JS` — `@js`, `@async` and `JSError` (below): write `import JS` in each file using them; without it `@js` is `directive @js not declared`, and a module's own `directive @js`/`@async` is plain metadata the JS backend ignores.
-- Loaded only when imported. **One instance per build**, like a `path` module: Live imports Html itself, and an app importing both gets the same Html, so its views' `Node[m]` is Live's.
-- An `[imports.<Name>]` entry of the same name overrides the std module for the modules that `dang.toml` governs (std modules still import each other, so overriding `Html` beside `Live` gives two Htmls). Std modules are written in the running Dang's version.
+- Loaded only when imported. **One instance per build**, like a `path` module: Live imports HTML itself, and an app importing both gets the same HTML, so its views' `Node[m]` is Live's.
+- An `[imports.<Name>]` entry of the same name overrides the std module for the modules that `dang.toml` governs (std modules still import each other, so overriding `HTML` beside `Live` gives two HTMLs). Std modules are written in the running Dang's version.
 
 ### `import` declarations
 ```dang

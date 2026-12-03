@@ -109,17 +109,17 @@ Some Dang modules ship inside the `dang` binary. Import one by name, with no
 `dang.toml` entry, from a project or a single-file script alike:
 
 ```dang-static
-import Html
+import HTML
 
 print(p("Hello", class: "greeting").render)   # <p class="greeting">Hello</p>
 ```
 
-- `Html` — typed HTML: `Node[m]`, `Element[m]`, one function per tag (`div`, `a`, `input`, …) taking its attributes as parameters, and event handlers (`onClick`, `onInput`, …) sending messages of type `m`
-- `Live` — components over `Html` (`Component[m]`, `Runtime[m]`, `start`, `embedView`), and the commands they emit for their host (`Cmd[m]`: `loadItem`/`saveItem`, `focus`, `now`/`after`, `query`)
+- `HTML` — typed HTML: `Node[m]`, `Element[m]`, one function per tag (`div`, `a`, `input`, …) taking its attributes as parameters, and event handlers (`onClick`, `onInput`, …) sending messages of type `m`
+- `Live` — components over `HTML` (`Component[m]`, `Runtime[m]`, `start`, `embedView`), and the commands they emit for their host (`Cmd[m]`: `loadItem`/`saveItem`, `focus`, `now`/`after`, `query`)
 - `JS` — JavaScript interop for `dang build --target js`: the `@js` directive binding a function to a JavaScript export, `@async` for code awaiting I/O there, and `JSError`, what a binding's JavaScript raises; without `import JS`, `@js` isn't declared, and a module's own `directive @js` is plain metadata
 - a std module is loaded only when imported: a program that imports none pays nothing for them
-- like a `path` module, a std module is **one instance per build**, shared by every module that imports it: `Live` imports `Html` too, so the `Node` your view returns is the `Node` `Live` renders
-- an `[imports.<Name>]` entry of the same name in `dang.toml` (or an import an embedder supplies) overrides the std module for the modules it governs; std modules keep importing each other, so overriding `Html` while importing `Live` gives two different `Html`s
+- like a `path` module, a std module is **one instance per build**, shared by every module that imports it: `Live` imports `HTML` too, so the `Node` your view returns is the `Node` `Live` renders
+- an `[imports.<Name>]` entry of the same name in `dang.toml` (or an import an embedder supplies) overrides the std module for the modules it governs; std modules keep importing each other, so overriding `HTML` while importing `Live` gives two different `HTML`s
 - std modules are written in the running Dang's version, whatever version your project declares
 
 ## `import` declarations

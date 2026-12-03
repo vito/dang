@@ -40,7 +40,7 @@ func stdLoaded(cache *sync.Map) []string {
 // A script with no dang.toml imports a std module by its name.
 func TestStdModuleImport(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
-		"main.dang": "import Html\n\nprint(p(\"a < b\", class: \"x\").render)\n",
+		"main.dang": "import HTML\n\nprint(p(\"a < b\", class: \"x\").render)\n",
 	})
 	require.Equal(t, "<p class=\"x\">a &lt; b</p>\n", runScript(t, dir, nil))
 }
@@ -48,17 +48,17 @@ func TestStdModuleImport(t *testing.T) {
 // A dang.toml import of a std module's name binds the name instead.
 func TestStdModuleOverride(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
-		"dang.toml":        "[imports.Html]\npath = \"./myhtml\"\n",
+		"dang.toml":        "[imports.HTML]\npath = \"./myhtml\"\n",
 		"myhtml/html.dang": "pub p(s: String!): String! {\n  \"mine: \" + s\n}\n",
-		"main.dang":        "import Html\n\nprint(p(\"hi\"))\n",
+		"main.dang":        "import HTML\n\nprint(p(\"hi\"))\n",
 	})
 	require.Equal(t, "mine: hi\n", runScript(t, dir, nil))
 }
 
-// The app and Live import one Html: the Node the app's view makes is the Node
-// Live's Component wants. So does a program compiled to JS, which emits Html
+// The app and Live import one HTML: the Node the app's view makes is the Node
+// Live's Component wants. So does a program compiled to JS, which emits HTML
 // once.
-const stdDiamondProgram = `import Html
+const stdDiamondProgram = `import HTML
 import Live
 
 type Hi {
@@ -77,12 +77,12 @@ func TestStdModuleDiamond(t *testing.T) {
 	dir := writeFiles(t, map[string]string{"main.dang": stdDiamondProgram})
 	cache := &sync.Map{}
 	require.Equal(t, "<p>hi</p>\n", runScript(t, dir, cache))
-	// Live imports Html and JS: each was loaded once, into the build's cache.
+	// Live imports HTML and JS: each was loaded once, into the build's cache.
 	require.ElementsMatch(t, []string{"std/html", "std/js", "std/live"}, stdLoaded(cache))
 
 	js, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
 	require.NoError(t, err)
-	require.Len(t, regexp.MustCompile(`class m\d+\$Element\b`).FindAllString(js, -1), 1, "Html's Element emitted once")
+	require.Len(t, regexp.MustCompile(`class m\d+\$Element\b`).FindAllString(js, -1), 1, "HTML's Element emitted once")
 }
 
 // A std module is loaded only when imported.
@@ -92,7 +92,7 @@ func TestStdModuleLazy(t *testing.T) {
 	runScript(t, dir, cache)
 	require.Empty(t, stdLoaded(cache))
 
-	dir = writeFiles(t, map[string]string{"main.dang": "import Html\n\nprint(br.render)\n"})
+	dir = writeFiles(t, map[string]string{"main.dang": "import HTML\n\nprint(br.render)\n"})
 	cache = &sync.Map{}
 	require.Equal(t, "<br>\n", runScript(t, dir, cache))
 	require.Equal(t, []string{"std/html"}, stdLoaded(cache))
@@ -101,7 +101,7 @@ func TestStdModuleLazy(t *testing.T) {
 // An error raised in a std module's code shows the module's embedded source.
 func TestStdModuleErrorSource(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
-		"main.dang": "import Html\n\nprint(Attr(\"a b\").render)\n",
+		"main.dang": "import HTML\n\nprint(Attr(\"a b\").render)\n",
 	})
 	err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
 	require.Error(t, err)

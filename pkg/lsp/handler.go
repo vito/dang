@@ -59,7 +59,7 @@ type langHandler struct {
 	// schema module and breaks type identity with the rest of the directory.
 	schemaModuleCaches map[string]*sync.Map
 
-	// The std modules (`import Html`), compiled once for every directory:
+	// The std modules (`import HTML`), compiled once for every directory:
 	// they never change. Kept for as long as parses, whose unchanged files
 	// hold their types.
 	stdModules *sync.Map
