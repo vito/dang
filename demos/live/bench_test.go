@@ -42,11 +42,15 @@ func benchVisitor(b *testing.B, dir string) (func(version int, path, typ, value 
 	return fire, func() int { return version }
 }
 
-// benchApps are the apps benchmarked, by name, and their directories.
-var benchApps = []struct{ name, dir string }{
-	{"todo", "todo"},
-	{"counters", "counters"},
-	{"ghdash", "../ghdash"},
+// benchApps are the apps benchmarked, by name, and their directories, and
+// whether they query GitHub (which a fakeGitHub stands in for).
+var benchApps = []struct {
+	name, dir string
+	github    bool
+}{
+	{"todo", "todo", false},
+	{"counters", "counters", false},
+	{"ghdash", "../ghdash", true},
 }
 
 // BenchmarkLoad measures what a server pays once per app: loading and
@@ -54,6 +58,9 @@ var benchApps = []struct{ name, dir string }{
 func BenchmarkLoad(b *testing.B) {
 	for _, app := range benchApps {
 		b.Run(app.name, func(b *testing.B) {
+			if app.github {
+				useFakeGitHub(b, "")
+			}
 			for b.Loop() {
 				mod, err := dang.LoadDir(context.Background(), app.dir, dang.LoadOptions{})
 				if err != nil {
@@ -69,6 +76,9 @@ func BenchmarkLoad(b *testing.B) {
 func BenchmarkCompileJS(b *testing.B) {
 	for _, app := range benchApps {
 		b.Run(app.name, func(b *testing.B) {
+			if app.github {
+				useFakeGitHub(b, "")
+			}
 			for b.Loop() {
 				if _, err := dang.CompileJS(context.Background(), app.dir, dang.JSOptions{}); err != nil {
 					b.Fatal(err)
@@ -111,12 +121,14 @@ func BenchmarkServerEvent(b *testing.B) {
 			i++
 		}
 	})
-	// Expanding and collapsing a PR's details: the whole dashboard is
-	// viewed again.
+	// Expanding and collapsing a PR's details, once the data is loaded
+	// (version 5, see ghdashSteps): the whole dashboard is viewed again.
 	b.Run("ghdash/expand", func(b *testing.B) {
-		fire, version := benchVisitor(b, "../ghdash")
+		r := startServer(b, jsScript{app: "../ghdash", github: true, clock: ghdashClock})
+		version := 5
 		for b.Loop() {
-			fire(version(), "4.1.15.0.0", "click", "", false)
+			r.event(b, jsEvent{Version: version, Path: "4.1.15.0.0", Type: "click"})
+			version++
 		}
 	})
 }
