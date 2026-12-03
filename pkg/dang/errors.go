@@ -409,6 +409,10 @@ func ConvertInferError(origErr error) error {
 		// Convert InferError to SourceError with full context
 		location := inferErr.Location
 		if location == nil {
+			if _, ok := inferErr.Node.(*ImportDecl); ok {
+				// An auto-import, which is nowhere in the source
+				return origErr
+			}
 			// Location missing; nothing we can do
 			return errors.Join(
 				origErr,

@@ -308,9 +308,9 @@ func TestRunDirImportWithUndefinedType(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "main.dang"), []byte(`type App { hello: String! { "hi" } }`), 0o600))
 
 			_, err := RunDir(ctx, dir, false)
-			require.ErrorContains(t, err, tc.wantErr)
+			require.EqualError(t, err, tc.wantErr)
 			_, err = DeclareDir(ctx, dir, false)
-			require.ErrorContains(t, err, tc.wantErr)
+			require.EqualError(t, err, tc.wantErr)
 		})
 	}
 }
