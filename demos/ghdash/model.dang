@@ -1,6 +1,7 @@
-# The view model: what the dashboard shows, shaped from the raw data by
-# shape.dang. Timestamps are kept as GitHub's ISO strings until Dang has a
-# DateTime library; when.dang is all that reads them.
+import GitHub
+
+# The view model: what the dashboard shows, shaped from GitHub's answers by
+# github.dang. Its enums are GitHub's.
 
 """
 Everything one load of the data shows.
@@ -11,9 +12,9 @@ type Model {
   merged: [MergedPR!]!
 
   """
-  When each PR of the merge history merged (ISO), for the histogram.
+  When each PR of the merge history merged, for the histogram.
   """
-  history: [String!]!
+  history: [DateTime!]!
 
   """
   How many PRs the history search found, of which history holds the first.
@@ -42,8 +43,8 @@ type PR {
   draft: Boolean!
   baseRef: String!
   headRef: String!
-  created: String!
-  updated: String!
+  created: DateTime!
+  updated: DateTime!
   additions: Int!
   deletions: Int!
   files: Int!
@@ -87,11 +88,17 @@ type PR {
     ci == StatusState.PENDING or ci == StatusState.EXPECTED
   }
 
+  ciPassed: Boolean! { ci == StatusState.SUCCESS }
+
   changes: Boolean! {
     decision == PullRequestReviewDecision.CHANGES_REQUESTED
   }
 
   approved: Boolean! { decision == PullRequestReviewDecision.APPROVED }
+
+  reviewRequired: Boolean! {
+    decision == PullRequestReviewDecision.REVIEW_REQUIRED
+  }
 
   """
   Something's wrong that's mine to fix.
@@ -112,12 +119,7 @@ type PR {
   """
   Waiting on reviewers, with nothing else in the way.
   """
-  awaiting: Boolean! {
-    !draft
-      and !attention
-      and !ready
-      and decision == PullRequestReviewDecision.REVIEW_REQUIRED
-  }
+  awaiting: Boolean! { !draft and !attention and !ready and reviewRequired }
 
   state: PRState! {
     if (draft) {
@@ -179,7 +181,7 @@ type MergedPR {
   title: String!
   url: String!
   headRef: String!
-  mergedAt: String!
+  mergedAt: DateTime!
 
   haystack: String! { [title, repo, "#${number}", headRef].join(" ").toLower }
 }

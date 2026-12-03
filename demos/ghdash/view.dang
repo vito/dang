@@ -5,11 +5,66 @@ import Html
 
 let histogramDays = 90
 
+"""
+The time the dashboard is viewed at, and the visitor's UTC offset, which
+times show on.
+"""
+type Clock {
+  now: DateTime!
+  offsetMinutes: Int!
+
+  """
+  How long before now t was, briefly: 42s, 5m, 3h, 2d, 1mo.
+  """
+  rel(t: DateTime!): String! { t.relative(now) }
+
+  ago(t: DateTime!): String! { "${rel(t)} ago" }
+
+  """
+  How recently t was: hot (a day), recent (3 days), aging (a week), or stale.
+  """
+  activity(t: DateTime!): String! {
+    let hours = now.since(t) / DateTime.hour
+    if (hours < 24) {
+      "hot"
+    } else if (hours < 72) {
+      "recent"
+    } else if (hours < 168) {
+      "aging"
+    } else {
+      "stale"
+    }
+  }
+
+  """
+  t in full, for tooltips: Dec 3, 2026, 04:59.
+  """
+  stamp(t: DateTime!): String! {
+    let l = t.local(offsetMinutes)
+    "${dayLabel(l)}, ${l.year}, ${two(l.hour)}:${two(l.minute)}"
+  }
+
+  """
+  The last n days, up to and including today, oldest first.
+  """
+  lastDays(n: Int!): [LocalDateTime!]! {
+    Int.range(0, n).reverse.map { i => now.add(-i * DateTime.day).local(offsetMinutes) }
+  }
+}
+
+# A day as the histogram labels it: Dec 3.
+let dayLabel(day: LocalDateTime!): String! { "${day.monthName.truncate(3)} ${day.day}" }
+
+let two(n: Int!): String! { toString(n).padLeft(2, "0") }
+
 let page(d: Dash!): Element[Msg!]! {
   let model = d.model
   let f = d.filters
   let banner = d.banner
-  let fetchedAt = d.fetchedAt
+  let loadedAt = d.loadedAt
+  # There's a model only once there's a time, which loading needs.
+  let clock = Clock(d.time ?? DateTime.fromUnixMs(0), d.offsetMinutes)
+  let loading = d.load != null
   div(class: "wrap") {[
     header {[
       h1("ghdash"),
@@ -18,7 +73,27 @@ let page(d: Dash!): Element[Msg!]! {
         class: "who",
       ),
       span(class: "spacer"),
-      span(if (fetchedAt != null) { "updated ${ago(fetchedAt)}" } else { "" }, class: "fresh"),
+      span(
+        if (loadedAt != null) { "updated ${clock.ago(loadedAt)}" } else { "" },
+        class: "fresh",
+      ),
+      label(class: "auto-refresh") {[
+        input(
+          type: InputType.CHECKBOX,
+          id: "auto-refresh",
+          checked: d.auto,
+          on: [onCheck { c => SetAuto(c) }],
+        ),
+        text(" Auto-refresh"),
+      ]},
+      button(
+        if (loading) { "↻ Refreshing…" } else { "↻ Refresh" },
+        class: "refresh",
+        id: "refresh-btn",
+        title: "Refresh now",
+        disabled: loading,
+        on: [onClick(Refresh)],
+      ),
     ]},
     div(id: "banner", hidden: banner == null) {
       if (banner == null) {
@@ -50,24 +125,22 @@ let page(d: Dash!): Element[Msg!]! {
         ),
       ]},
       div(id: "mine") {
-        if (model == null) {
+        if (model != null) {
+          mine(d, model, clock)
+        } else if (loading or d.settledAt == null) {
           [div("Loading…", class: "empty")]
         } else {
-          mine(model, f, d.expanded)
+          [div("Could not load data.", class: "empty")]
         }
       },
     ]},
     section(class: "card", id: "merged-card", hidden: model == null or !f.merged) {
-      if (model == null or !f.merged) { [] } else { histogram(model) }
+      if (model == null or !f.merged) { [] } else { histogram(model, clock) }
     },
     section(class: "card", id: "merged-list-card", hidden: model == null or !f.merged) {
-      if (model == null or !f.merged) { [] } else { recentlyMerged(model, f) }
+      if (model == null or !f.merged) { [] } else { recentlyMerged(model, f, clock) }
     },
-    footer {[
-      text("fixture data, shaped like "),
-      code("gh api graphql"),
-      text("'s"),
-    ]},
+    footer("data via GitHub's GraphQL API · auto-refreshes every ${refreshEvery / DateTime.second}s"),
   ]}
 }
 
@@ -154,8 +227,8 @@ let visible(model: Model!, f: Filters!): [PR!]! {
   }
 }
 
-let mine(model: Model!, f: Filters!, expanded: [String!]!): [Node[Msg!]!]! {
-  let shown = visible(model, f)
+let mine(d: Dash!, model: Model!, clock: Clock!): [Node[Msg!]!]! {
+  let shown = visible(model, d.filters)
   if (shown.isEmpty) {
     let why = if (model.mine.isEmpty) {
       "No open pull requests. Enjoy the calm."
@@ -165,18 +238,31 @@ let mine(model: Model!, f: Filters!, expanded: [String!]!): [Node[Msg!]!]! {
     return [div(why, class: "empty")]
   }
   let repos = shown.map { p => p.repo }.uniq.sortBy(descending: true) { r =>
-    shown.filter { p => p.repo == r }.map { p => epoch(p.created) }.max ?? 0
+    shown.filter { p => p.repo == r }.map { p => p.created.unixMs }.max ?? 0
   }
   repos.flatMap { repo =>
     let heading: Node[Msg!]! = div(class: "repo-h") {[
       a(repo, href: "https://github.com/${repo}/pulls", target: "_blank", rel: "noopener"),
     ]}
     [heading] + unitsFor(shown.filter { p => p.repo == repo }).flatMap { u =>
-      let rows = u.members.map { m => prRow(m.pr, m.depth, u.isStack, expanded.contains(m.pr.key)) }
+      let rows = u.members.map { m =>
+        prRow(m.pr, m.depth, u.isStack, d.expanded.contains(m.pr.key), clock)
+      }
       if (u.isStack) {
         let s: Node[Msg!]! = div(class: "stack") {
           let base = u.members[0]!.pr.baseRef
-          [div("stack · ${u.members.length} PRs · base ${base}", class: "stack-h")] + rows
+          let refreshing = d.refreshing(repo)
+          let head: Node[Msg!]! = div(class: "stack-h") {[
+            text("stack · ${u.members.length} PRs · base ${base} "),
+            button(
+              if (refreshing) { "↻ loading…" } else { "↻ refresh" },
+              class: "stack-refresh",
+              title: "Refresh this repository",
+              disabled: refreshing,
+              on: [onClick(RefreshRepo(repo))],
+            ),
+          ]}
+          [head] + rows
         }
         [s]
       } else {
@@ -186,7 +272,13 @@ let mine(model: Model!, f: Filters!, expanded: [String!]!): [Node[Msg!]!]! {
   }
 }
 
-let prRow(pr: PR!, depth: Int!, inStack: Boolean!, open: Boolean!): Node[Msg!]! {
+let prRow(
+  pr: PR!,
+  depth: Int!,
+  inStack: Boolean!,
+  open: Boolean!,
+  clock: Clock!,
+): Node[Msg!]! {
   let tree: [Node[Msg!]!]! = if (depth > 0) {
     [span("└─", class: "tree", style: "padding-left:${(depth - 1) * 14}px")]
   } else {
@@ -194,7 +286,7 @@ let prRow(pr: PR!, depth: Int!, inStack: Boolean!, open: Boolean!): Node[Msg!]! 
   }
   div(
     class: "pr",
-    dataset: ["state": toString(pr.state).toLower, "activity": activity(pr.updated), "key": pr.key],
+    dataset: ["state": toString(pr.state).toLower, "activity": clock.activity(pr.updated), "key": pr.key],
   ) {[
     div(class: "body") {
       # Clicking the row toggles its details, but not clicking the details:
@@ -205,12 +297,12 @@ let prRow(pr: PR!, depth: Int!, inStack: Boolean!, open: Boolean!): Node[Msg!]! 
           tree + [
             a(pr.title, class: "title", href: pr.url, target: "_blank", rel: "noopener"),
             span("#${pr.number}", class: "num"),
-            span(rel(pr.updated), class: "when", title: stamp(pr.updated)),
+            span(clock.rel(pr.updated), class: "when", title: clock.stamp(pr.updated)),
           ]
         },
         div(class: "meta") { meta(pr, inStack) },
       ]}
-      if (open) { [summary, details(pr)] } else { [summary] }
+      if (open) { [summary, details(pr, clock)] } else { [summary] }
     },
   ]}
 }
@@ -230,14 +322,14 @@ let meta(pr: PR!, inStack: Boolean!): [Node[Msg!]!]! {
     ]
   } else if (pr.ciPending) {
     chips += [chip(Icon.PENDING, "CI running · ${pr.pendingChecks} left")]
-  } else if (pr.ci == StatusState.SUCCESS) {
+  } else if (pr.ciPassed) {
     chips += [chip(Icon.OK, "CI")]
   }
   if (pr.changes) {
     chips += [chip(Icon.CHANGES, "changes requested · ${orUnknown(pr.changesBy)}")]
   } else if (pr.approved) {
     chips += [chip(Icon.OK, "approved · ${orUnknown(pr.approvedBy)}")]
-  } else if (pr.decision == PullRequestReviewDecision.REVIEW_REQUIRED) {
+  } else if (pr.reviewRequired) {
     chips += [chip(Icon.REVIEW, awaitingText(pr.requested))]
   }
   let hints: [Node[Msg!]!]! = []
@@ -253,14 +345,14 @@ let meta(pr: PR!, inStack: Boolean!): [Node[Msg!]!]! {
     + hints
 }
 
-let details(pr: PR!): Node[Msg!]! {
+let details(pr: PR!, clock: Clock!): Node[Msg!]! {
   let rows: [Node[Msg!]!]! = [
     row("branch", [code("${pr.headRef} → ${pr.baseRef}")]),
     row(
       "activity",
       [
         text(
-          "opened ${ago(pr.created)} · updated ${ago(pr.updated)} · ${commas(pr.files)} files · ${pr.comments} comments",
+          "opened ${clock.ago(pr.created)} · updated ${clock.ago(pr.updated)} · ${commas(pr.files)} files · ${pr.comments} comments",
         ),
       ],
     ),
@@ -318,13 +410,14 @@ let row(key: String!, value: [Node[Msg!]!]!): Node[Msg!]! {
   div(class: "row") { [span(key, class: "k")] + value }
 }
 
-let histogram(model: Model!): [Node[Msg!]!]! {
+let histogram(model: Model!, clock: Clock!): [Node[Msg!]!]! {
+  # By day on the visitor's clock.
   let counts: Map[Int!]! = model.history.reduce([:]) { m, at =>
-    let k = dayKey(at)
+    let k = at.local(clock.offsetMinutes).dayKey
     m.with(k, (m[k] ?? 0) + 1)
   }
-  let days = lastDays(histogramDays)
-  let perDay = days.map { day => counts[day.key] ?? 0 }
+  let days = clock.lastDays(histogramDays)
+  let perDay = days.map { day => counts[day.dayKey] ?? 0 }
   let most = perDay.reduce(1) { a, b => if (b > a) { b } else { a } }
   let total = perDay.sum
   let of = if (model.historyTotal > model.history.length) {
@@ -353,11 +446,11 @@ let histogram(model: Model!): [Node[Msg!]!]! {
           let labelled = day.day == 1 or i == days.length - 1 or i % 14 == 0
           div(
             class: if (n == 0) { "histogram-day zero" } else { "histogram-day" },
-            title: "${day.label}: ${n} merges",
+            title: "${dayLabel(day)}: ${n} merges",
           ) {[
             span(if (n == 0) { "" } else { toString(n) }, class: "histogram-count"),
             span(class: "histogram-bar", style: "height:${height}%"),
-            span(if (labelled) { day.label } else { "\u00a0" }, class: "histogram-label"),
+            span(if (labelled) { dayLabel(day) } else { "\u00a0" }, class: "histogram-label"),
           ]}
         }
       },
@@ -365,7 +458,7 @@ let histogram(model: Model!): [Node[Msg!]!]! {
   ]
 }
 
-let recentlyMerged(model: Model!, f: Filters!): [Node[Msg!]!]! {
+let recentlyMerged(model: Model!, f: Filters!, clock: Clock!): [Node[Msg!]!]! {
   let shown = model.merged.filter { p =>
     matches(p.haystack, f.q) and inRepo(p.repo, f)
   }
@@ -388,7 +481,7 @@ let recentlyMerged(model: Model!, f: Filters!): [Node[Msg!]!]! {
               span("${p.repo} #${p.number}", class: "repo"),
               div(class: "meta") { [branch(p.headRef)] },
             ]},
-            span("merged ${ago(p.mergedAt)}", class: "when"),
+            span("merged ${clock.ago(p.mergedAt)}", class: "when"),
           ]}
         }
       }

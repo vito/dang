@@ -6,18 +6,19 @@
 //
 //   node replay.js app.js script.json
 //
-// script.json is {"storage": {key: value}, "events": [...], "graphql": url},
-// url the host serving the app's GraphQL proxy (/graphql/<import>), which
-// the app's queries are posted to. Time is fake, as in js_test.go's
-// fakeHost: now answers with a clock that only a "timer" event moves,
-// firing the oldest timer armed.
+// script.json is {"storage": {key: value}, "events": [...], "graphql": url,
+// "clock": ms}, url the host serving the app's GraphQL proxy
+// (/graphql/<import>), which the app's queries are posted to. Time is fake,
+// as in js_test.go's fakeHost: now answers with a clock starting at ms that
+// only a "timer" event moves, firing the oldest timer armed, or a "clock"
+// one, by its value, firing nothing.
 const [bundle, scriptFile] = process.argv.slice(2);
 const app = require(require("path").resolve(bundle));
 const script = JSON.parse(require("fs").readFileSync(scriptFile, "utf8"));
 const storage = new Map(Object.entries(script.storage || {}));
 const fakeClockStart = 1795874591250; // 2026-11-28T14:03:11.250Z
 const fakeClockOffset = -300;
-let clock = fakeClockStart;
+let clock = script.clock || fakeClockStart;
 const timers = [];
 if (script.graphql) {
   app.$rt.graphql.endpoint = (imp) => script.graphql + "/graphql/" + encodeURIComponent(imp);
@@ -69,6 +70,10 @@ const render = async () => {
       clock += Math.max(0, timer.ms);
       live = live.answer(timer.id, "null");
       await render();
+      continue;
+    }
+    if (ev.type === "clock") {
+      clock += Number(ev.value);
       continue;
     }
     live = live.fire(ev.version, ev.path, ev.type, ev.value ?? "", ev.checked ?? false, ev.key ?? "");

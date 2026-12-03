@@ -48,6 +48,15 @@ header h1 { font-size: 19px; margin: 0; letter-spacing: -0.2px; }
 header .who { color: var(--muted); font-size: 13px; }
 header .spacer { flex: 1; }
 header .fresh { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+header .auto-refresh { color: var(--muted); font-size: 12px; display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+header .auto-refresh input { accent-color: var(--accent); }
+button.refresh {
+  font: inherit; font-size: 12px; color: var(--ink-2);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 4px 12px; cursor: pointer;
+}
+button.refresh:hover { background: var(--wash); }
+button.refresh:disabled { opacity: 0.5; cursor: default; }
 
 #banner {
   border: 1px solid var(--border); border-left: 3px solid var(--critical);
@@ -104,6 +113,8 @@ section.card > h2 .note { color: var(--muted); font-weight: 400; font-size: 12px
   font-size: 10.5px; color: var(--muted); padding: 6px 12px 0;
   text-transform: uppercase; letter-spacing: 0.6px;
 }
+.stack-refresh { float: right; font: inherit; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; text-transform: none; }
+.stack-refresh:hover { color: var(--accent); }
 
 /* A row's padding is its head's, which toggles its details when clicked,
    and its details' margin. */

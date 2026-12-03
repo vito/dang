@@ -13,10 +13,10 @@ type Unit {
   isStack: Boolean! { members.length > 1 }
 
   """
-  When its newest PR was opened (seconds since the epoch): units list newest
-  first.
+  When its newest PR was opened (milliseconds since the epoch): units list
+  newest first.
   """
-  opened: Int! { members.map { m => epoch(m.pr.created) }.max ?? 0 }
+  opened: Int! { members.map { m => m.pr.created.unixMs }.max ?? 0 }
 }
 
 """
