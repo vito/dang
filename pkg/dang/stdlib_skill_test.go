@@ -18,14 +18,18 @@ var stdlibSkillDoc = filepath.Join("..", "..", ".agents", "skills", "dang-langua
 // so a Map method doesn't count as documented because List has one by the
 // same name. Free functions belong under the "" key.
 var stdlibSkillSections = map[string]string{
-	"":       "## Top-level functions",
-	"String": "## `String!` methods",
-	"Match":  "### `Match` object",
-	"Path":   "## `Path!` scalar",
-	"SemVer": "## `SemVer!` scalar",
-	"URL":    "## `URL!` scalar",
-	"List":   "## `[T]!` methods",
-	"Map":    "## `Map[T]!` methods",
+	"":         "## Top-level functions",
+	"String":   "## `String!` methods",
+	"Match":    "### `Match` object",
+	"Path":     "## `Path!` scalar",
+	"SemVer":   "## `SemVer!` scalar",
+	"URL":      "## `URL!` scalar",
+	"DateTime": "## `DateTime!` scalar",
+	"List":     "## `[T]!` methods",
+	"Map":      "## `Map[T]!` methods",
+
+	// The prelude's object types.
+	"LocalDateTime": "### `LocalDateTime` object",
 
 	// The prelude's error types.
 	"JSError": "## Error types",
