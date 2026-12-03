@@ -34,6 +34,9 @@ type jsFn struct {
 	breakID      int
 	usedBreak    bool
 	pendingBreak int
+	// async marks @async code: an async JS function, which awaits the
+	// @async code it calls and the GraphQL it runs (see jsgen_async.go).
+	async bool
 }
 
 func (g *jsGen) newFn(parent *jsFn, mod *jsModule, isBlock bool) *jsFn {
@@ -187,6 +190,8 @@ type jsVar struct {
 	ref bool
 	// ns is the native module an import in a block binds the name to.
 	ns *jsModule
+	// async marks an @async function: a nested one, or a block parameter.
+	async bool
 }
 
 func newJSScope(parent *jsScope) *jsScope {
@@ -210,6 +215,11 @@ type jsClass struct {
 	// overridable are methods some assignment may replace: they are
 	// stored on instances too.
 	overridable []string
+	// callable are the zero-parameter members emitted as methods rather
+	// than getters, so that an assignment may replace them, or since they
+	// are @async (asyncs), which no getter can be.
+	callable map[string]bool
+	asyncs   map[string]bool
 	// scalar marks a scalar's methods, which are functions of the
 	// receiver (methodDecls), not members of it.
 	scalar      bool
@@ -244,9 +254,14 @@ func (c *jsClass) isNested(name string) bool {
 }
 
 // isGetter reports whether a member is a zero-parameter computed member,
-// emitted as a getter.
+// emitted as a getter unless it's callable (see jsClass.getter).
 func isGetterFn(f *FunDecl) bool {
 	return f != nil && len(f.Args) == 0 && f.BlockParam == nil
+}
+
+// getter reports whether a member of the class is emitted as a getter.
+func (c *jsClass) getter(name string) bool {
+	return isGetterFn(c.methods[name]) && !c.callable[name]
 }
 
 func (g *jsGen) classOf(d *jsDecl) *jsClass {
@@ -254,15 +269,23 @@ func (g *jsGen) classOf(d *jsDecl) *jsClass {
 		return d.class
 	}
 	od := d.node.(*ObjectDecl)
-	c := &jsClass{decl: d, od: od, methods: map[string]*FunDecl{}}
+	c := &jsClass{decl: d, od: od, methods: map[string]*FunDecl{}, callable: map[string]bool{}, asyncs: map[string]bool{}}
 	for _, form := range od.Value.Forms {
 		switch f := form.(type) {
 		case *FieldDecl:
 			if fd := f.funDecl(); fd != nil {
 				c.methods[f.Name.Name] = fd
 				c.order = append(c.order, f.Name.Name)
-				if g.isAssigned(d.mod, f.Name.Name) && !isGetterFn(fd) {
+				async := hasAsync(fd.Directives) || hasAsync(f.Directives)
+				if async {
+					c.asyncs[f.Name.Name] = true
+				}
+				assigned := g.isAssigned(d.mod, f.Name.Name)
+				if assigned {
 					c.overridable = append(c.overridable, f.Name.Name)
+				}
+				if isGetterFn(fd) && (assigned || async) {
+					c.callable[f.Name.Name] = true
 				}
 			} else {
 				c.stored = append(c.stored, f)
@@ -511,14 +534,15 @@ func (g *jsGen) emitMethods(b *strings.Builder, d *jsDecl, c *jsClass) {
 			fn.names["self"] = 1
 		}
 		fn.emit("let self = this;")
+		fn.async = c.asyncs[mname]
 		g.nestedTypes(fn, sc, c, f)
-		if isGetterFn(f) {
+		if c.getter(mname) {
 			g.functionBody(fn, sc, f.FunctionBase.Body)
 			fmt.Fprintf(b, "  get %s() {\n%s  }\n", jsPropName(mname), fn.body(2))
 		} else {
 			params := g.params(fn, sc, &f.FunctionBase)
 			g.functionBody(fn, sc, f.FunctionBase.Body)
-			fmt.Fprintf(b, "  %s(%s) {\n%s  }\n", jsPropName(mname), params, fn.body(2))
+			fmt.Fprintf(b, "  %s%s(%s) {\n%s  }\n", asyncFn(fn), jsPropName(mname), params, fn.body(2))
 		}
 	}
 }
@@ -701,6 +725,7 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase) string {
 		js := fn.local(fb.BlockParam.Name.Name)
 		v := sc.bind(fb.BlockParam.Name.Name, js)
 		v.ref = true
+		v.async = hasAsync(fb.BlockParam.Directives)
 		names = append(names, js)
 	}
 	// A default sees the parameters before its own, not its own or later
