@@ -159,6 +159,28 @@ func handleHint(t hm.Type) string {
 	return fmt.Sprintf("`… handle { x: %s => … }`", t)
 }
 
+// hasEmitMap reports whether values of t, emitted with key, have a map
+// method taking a block and making another instance of their type, as the
+// hint `emit x.map { … }` needs.
+func hasEmitMap(t hm.Type, key string) bool {
+	inner, _ := stripNonNull(t)
+	ty, ok := inner.(*Type)
+	if !ok {
+		return false
+	}
+	scheme, ok := ty.LocalSchemeOf("map")
+	if !ok || scheme == nil {
+		return false
+	}
+	mt, _ := scheme.Type()
+	ft := fnTypeOf(mt)
+	if ft == nil || ft.Block() == nil {
+		return false
+	}
+	k, ok := emitKey(ft.ReturnType())
+	return ok && k == key
+}
+
 // rowWant returns the type row has for key, or nil.
 func rowWant(row []hm.Type, key string) hm.Type {
 	for _, t := range row {
@@ -202,9 +224,12 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 				case want == nil:
 					report(el.node, fmt.Sprintf("%s but %s may only emit %s: handle it (%s), or declare it",
 						emitSubject(el), sc.name, showRow(sc.declared), handleHint(el.typ)))
-				case !sameEmitType(el.typ, want):
+				case !sameEmitType(el.typ, want) && hasEmitMap(el.typ, el.key):
 					report(el.node, fmt.Sprintf("%s but %s may only emit %s: handle it, and emit it as a %s (`… handle { x: %s => emit x.map { … } }`)",
 						emitSubject(el), sc.name, showRow(sc.declared), showEmit(want), el.typ))
+				case !sameEmitType(el.typ, want):
+					report(el.node, fmt.Sprintf("%s but %s may only emit %s: handle it (%s), and emit a %s in its place",
+						emitSubject(el), sc.name, showRow(sc.declared), handleHint(el.typ), showEmit(want)))
 				}
 			case sc.eff != nil && sc.eff.block:
 				// A block argument's row is incurred where it's passed.
