@@ -13,7 +13,6 @@ The built-in surface of Dang itself (everything here is available without any
 - `SemVer(raw: String!) -> SemVer!` — validates a full semantic version and removes an optional leading `v` (see the `SemVer!` section below).
 - `DateTime(raw: String!) -> DateTime!` — parses an RFC 3339 date-time into an instant, normalized to UTC (see the `DateTime!` section below).
 - `LocalDateTime(dateTime: DateTime!, offsetMinutes: Int! = 0) -> LocalDateTime!` — a DateTime's calendar date and clock at a fixed UTC offset; usually written `t.local(offsetMinutes)` (see the `DateTime!` section below).
-- `JSError(message: String!, name: String!) -> JSError!` — the error a `@js` binding raises (see "Error types"); a binding's Dang fallback can raise the same: `raise JSError(message: "bad date", name: "RangeError")`.
 - `Regexp(pattern: String!) -> Regexp!` — compiles a pattern from any String expression; raises `invalid regexp "...": ...` when it doesn't compile (see `String!` regex methods below).
 - `print(value: a) -> Null` — write a value to stdout (newline-terminated).
 - `toString(value: a) -> String!` — pass strings, enum values, and custom scalar values (Path, Regexp, URL, ...) through as their bare string; render everything else as the Dang literal it would be written as (`toString(["a", "b"])` → `["a", "b"]`, `toString({{a: 1}})` → `{{a: 1}}`, `toString(["k": 1])` → `["k": 1]`, Decoded data → the literal of its data, objects as map literals with sorted keys; floats always read as floats, `1.0`; an enum value inside a collection is `Color.RED`; a record shows its data fields, an object its public data fields (not methods or `let` fields; `{{}}` when all are `let`); a GraphQL object is the lazy query it is, `<Container: container.from(address: …)>` (a mutation's result `<Type: mutation.field(…)>`), sending nothing and showing argument names but never their values; select `.id` for the ID). String interpolation, `List.join` and `print` render values the same way. It is not an encoder: use `JSON.encode` for JSON.
@@ -233,7 +232,7 @@ where an import has a `DateTime` of its own (GitHub's schema declares
 declaration of your own shadows it.
 
 There is no "now": the current time is impure. A Live component asks its host
-for it with a command (see demos/live's `Live.now`); a script gets one from
+for it with a command (see the std module Live's `now`); a script gets one from
 whatever it talks to.
 
 - `DateTime.fromUnixMs(ms: Int!) -> DateTime!` — the instant `ms` milliseconds after 1970-01-01T00:00:00Z (before it when negative); raises outside the range
@@ -406,4 +405,4 @@ let cfg: Settings! = TOML.decode("count = 1")   # TOML's top level is always a t
 - `AssertionError` — a failed `assert` block (`message` carries the offending expression and sub-values)
 - `RuntimeError` — interpreter faults: division by zero, failed non-null assertions/casts, invalid enum values
 - `GraphQLError` — a GraphQL response reporting errors; adds `path: [String!]!` (failing field) and `extensions: String!` (extensions object as JSON text, `"{}"` when absent)
-- `JSError` — a `@js` binding's JavaScript threw, or returned something its declared type rejects (graphql.md "JS bindings"): `.message`, and `.name`, the JS error's (`TypeError`, `RangeError`, …; `Error` for a thrown non-Error)
+- `JSError` — from `import JS` (a std module, graphql.md "Standard modules"), not built in: a `@js` binding's JavaScript threw, or returned something its declared type rejects (graphql.md "JS bindings"): `.message`, and `.name`, the JS error's (`TypeError`, `RangeError`, …; `Error` for a thrown non-Error). A binding's Dang fallback can raise the same: `raise JSError(message: "bad date", name: "RangeError")`.

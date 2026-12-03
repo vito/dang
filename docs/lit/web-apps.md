@@ -7,8 +7,9 @@
 > two modes, and what each needs to be deployed.
 
 A *live app* is a directory module whose components update and view
-themselves Elm-style, with the `Html` and `Live` modules, and which defines
-`live`: the runtime to serve, made by Live's `start`.
+themselves Elm-style, with the standard modules `Html` and `Live` (see
+[#std-modules]; they need no `dang.toml`), and which defines `live`: the
+runtime to serve, made by Live's `start`.
 
 ```dang
 import Html
