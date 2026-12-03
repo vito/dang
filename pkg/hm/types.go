@@ -586,6 +586,11 @@ func (ft *FunctionType) String() string {
 	if len(ft.emits) > 0 {
 		row := make([]string, len(ft.emits))
 		for i, t := range ft.emits {
+			// Values are emitted non-null; the row says so without `!`, as
+			// it's written.
+			if nn, ok := t.(NonNullType); ok {
+				t = nn.Type
+			}
 			row[i] = t.String()
 		}
 		s += " emits " + strings.Join(row, " | ")
