@@ -137,6 +137,13 @@ func testHover(t *testctx.T, client *nvim.Nvim, testLine int, codes string, expe
 	require.NoError(t, err)
 }
 
+// serverReadyTimeout bounds the wait for the language server to start and
+// analyze the first file. The wait ends as soon as it has, so this is only a
+// ceiling, and a generous one: the tests drive a -race build of dang, which
+// starts (loading the prelude and compiling tree-sitter) several times slower
+// than a normal build, and on a busy machine slower still.
+const serverReadyTimeout = 60 * time.Second
+
 func testFile(t *testctx.T, client *nvim.Nvim, file string) {
 	err := client.Command(`edit ` + file)
 	require.NoError(t, err)
@@ -151,25 +158,18 @@ func testFile(t *testctx.T, client *nvim.Nvim, file string) {
 		var b bool
 		err := client.Eval(`luaeval('#vim.lsp.get_clients({bufnr = 0}) > 0')`, &b)
 		return err == nil && b
-	}, 5*time.Second, 10*time.Millisecond)
+	}, serverReadyTimeout, 10*time.Millisecond)
 
 	// Wait for the initial didOpen analysis to finish before driving any
-	// tests. The completion handler blocks on the file's processing flag;
-	// firing <C-x><C-o> while analysis is still in flight races Neovim's
-	// synchronous omnifunc (1s default). A synchronous hover probe goes
-	// through the same waitForFile() path, so once it returns the server
-	// is caught up.
+	// tests: the server publishes the file's diagnostics once it has, which
+	// testdata/config.lua notes on the buffer. Until then the completion
+	// handler blocks on the file's processing flag, and firing <C-x><C-o>
+	// races Neovim's synchronous omnifunc (1s default).
 	require.Eventually(t, func() bool {
-		var ok bool
-		err := client.ExecLua(`
-			local params = {
-				textDocument = { uri = vim.uri_from_bufnr(0) },
-				position = { line = 0, character = 0 },
-			}
-			return vim.lsp.buf_request_sync(0, 'textDocument/hover', params, 500) ~= nil
-		`, &ok)
-		return err == nil && ok
-	}, 5*time.Second, 50*time.Millisecond)
+		var analyzed bool
+		err := client.Eval(`luaeval('vim.b.dang_analyzed == true')`, &analyzed)
+		return err == nil && analyzed
+	}, serverReadyTimeout, 50*time.Millisecond)
 
 	lineCount, err := client.BufferLineCount(testBuf)
 	require.NoError(t, err)
