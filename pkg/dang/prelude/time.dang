@@ -207,12 +207,7 @@ type LocalDateTime {
   offsetMinutes: Int! = 0
 
   new(dateTime: DateTime!, offsetMinutes: Int! = 0) {
-    if (offsetMinutes <= -1440 or offsetMinutes >= 1440) {
-      raise "invalid UTC offset: ${offsetMinutes} minutes is not within ±23:59"
-    }
-    if (!timeInRange(dateTime.unixMs + offsetMinutes * 60000)) {
-      raise "LocalDateTime out of range: ${dateTime} at ${offsetMinutes} minutes from UTC falls outside the years 0000 through 9999"
-    }
+    timeLocalMs(dateTime, offsetMinutes)
     self.dateTime = dateTime
     self.offsetMinutes = offsetMinutes
     self
@@ -352,7 +347,8 @@ type LocalDateTime {
     LocalDateTime(dateTime.add(-timeFloorMod(localMs, 86400000)), offsetMinutes)
   }
 
-  let localMs: Int! { dateTime.unixMs + offsetMinutes * 60000 }
+  # Checked here too, not only in new(): the fields can be set afterwards.
+  let localMs: Int! { timeLocalMs(dateTime, offsetMinutes) }
 
   let civil: [Int!]! { timeCivilFromDays(timeFloorDiv(localMs, 86400000)) }
 }
@@ -421,6 +417,19 @@ let timeCivilFromDays(days: Int!): [Int!]! {
 # through 9999-12-31T23:59:59.999Z.
 let timeInRange(ms: Int!): Boolean! {
   ms >= -62167219200000 and ms <= 253402300799999
+}
+
+# The local ms of time on a clock offsetMinutes ahead of UTC: ms since the
+# epoch, as if the local time were UTC. Raises unless both are in range.
+let timeLocalMs(time: DateTime!, offsetMinutes: Int!): Int! {
+  if (offsetMinutes <= -1440 or offsetMinutes >= 1440) {
+    raise "invalid UTC offset: ${offsetMinutes} minutes is not within ±23:59"
+  }
+  let ms = time.unixMs + offsetMinutes * 60000
+  if (!timeInRange(ms)) {
+    raise "LocalDateTime out of range: ${time} at ${offsetMinutes} minutes from UTC falls outside the years 0000 through 9999"
+  }
+  ms
 }
 
 # The canonical text of the instant ms after the epoch.

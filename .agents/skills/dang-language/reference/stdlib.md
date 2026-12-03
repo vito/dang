@@ -222,10 +222,14 @@ milliseconds are dropped, and years outside 0000–9999 raise. So equality,
 `<`/`>`, `.sort` and `.sortBy { pr => pr.updatedAt }` follow the instant,
 `DateTime("2026-11-28T09:03:11-05:00") == "2026-11-28T14:03:11Z"`, and
 `toString`/interpolation/`JSON.encode` give the canonical text. Like any
-Dang-defined scalar it materializes from literals in `DateTime!` slots, `:: DateTime!`
-casts (also from a schema's `DateTime` scalar: `pr.updatedAt :: DateTime!`) and
-`JSON.decode` into `DateTime!` fields; invalid text raises there (at runtime,
-literals too). Durations are plain `Int!` milliseconds.
+Dang-defined scalar it materializes from literals in `DateTime!` slots,
+`:: DateTime!` casts (also from a schema's own scalar:
+`pr.updatedAt :: DateTime!`) and `JSON.decode` into `DateTime!` fields;
+invalid text raises there (at runtime, literals too). Durations are plain
+`Int!` milliseconds. Like `URL` and `Path`, the name is the prelude's even
+where an import has a `DateTime` of its own (GitHub's schema declares
+`scalar DateTime`): reach that one qualified, `GitHub.DateTime`; a
+declaration of your own shadows it.
 
 There is no "now": the current time is impure. A Live component asks its host
 for it with a command (see demos/live's `Live.now`); a script gets one from
@@ -239,7 +243,7 @@ whatever it talks to.
 - `.since(earlier: DateTime!) -> Int!` — milliseconds from `earlier` to this time (negative if `earlier` is later)
 - `.compare(other: DateTime!) -> Int!` — -1, 0 or 1 by instant
 - `.relative(now: DateTime!) -> String!` — compact elapsed time from this time to `now`, rounded down: `45s`, `12m`, `3h`, `2d` (under 30 days), `4mo` (30-day months); a time after `now` is `0s`. Append `" ago"` yourself
-- `.local(offsetMinutes: Int! = 0) -> LocalDateTime!` — the time on a clock `offsetMinutes` **ahead of** UTC (`-300` for UTC-5; RFC 3339's sign, the opposite of JS's `getTimezoneOffset()`). A fixed offset, not a time zone: no daylight-saving rules
+- `.local(offsetMinutes: Int! = 0) -> LocalDateTime!` — the time on a clock `offsetMinutes` **ahead of** UTC (`-300` for UTC-5; RFC 3339's sign, the opposite of JS's `getTimezoneOffset()`). A fixed offset, not a time zone: no daylight-saving rules, so a time from the other side of a DST change (bucketed with today's offset) reads an hour off, and near midnight a day off
 
 ### `LocalDateTime` object
 
