@@ -48,6 +48,34 @@ function $raise(v) {
   throw new $Raised(v);
 }
 
+// ---- emit ----
+// The emit handlers around the running code, innermost first: a linked list
+// of {key, fn, outer, next}, where outer is the list the handle was written
+// in, which its clauses run with. `handle` pushes and pops it around its
+// operand (try/finally), so it follows the dynamic extent synchronously.
+let $handlers = null;
+
+function $handler(outer, pairs) {
+  let top = outer;
+  for (const [key, fn] of pairs) top = { key, fn, outer, next: top };
+  return top;
+}
+
+function $emit(key, v) {
+  for (let h = $handlers; h !== null; h = h.next) {
+    if (h.key !== key) continue;
+    const saved = $handlers;
+    $handlers = h.outer;
+    try {
+      h.fn(v);
+    } finally {
+      $handlers = saved;
+    }
+    return null;
+  }
+  $runtimeError("nothing handles the " + key + " emitted here");
+}
+
 function $runtimeError(msg) {
   throw new $Raised(new $RuntimeError(msg));
 }

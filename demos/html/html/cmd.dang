@@ -1,0 +1,72 @@
+"""
+Something a component asks its host to do, emitted from update: call the
+export name of the host's module (storage, dom, ...) with args, a JSON
+object. A command that answers turns its result, JSON text, into a message
+with decode, which the runtime then dispatches.
+
+Commands are plain data and decode is pure, so a host can perform them where
+it likes: the browser runs a server-side app's commands, and answers.
+
+Covariant: a command for one message (Cmd[Loaded!]) is a command for the
+union it belongs to (Cmd[Msg!]), so it can be emitted where the union's are.
+"""
+type Cmd[+m] {
+  module: String!
+  name: String!
+  args: String! = "{}"
+
+  """
+  Whether the host answers, and decode makes a message of its result.
+  """
+  answers: Boolean! = false
+
+  """
+  The message for the host's result. A pure function, stored in the command.
+  """
+  decode(result: String!): m { raise "${module}.${name} has no answer" }
+
+  """
+  The command answering with f of its result. It takes an m (as f's
+  result), so it is sealed: it can only build a new command.
+  """
+  decoding(&f(result: String!): m): Cmd[m]! {
+    self.decode = f
+    self.answers = true
+    self
+  }
+
+  """
+  The command sending f of the message this one sends: how a parent forwards
+  a child's commands as its own,
+  `child.update(msg) handle { c: Cmd => emit c.map { m => At(i, m) } }`.
+  """
+  map[b](&f(msg: m): b): Cmd[b]! {
+    let c: Cmd[b]! = Cmd(module, name, args: args)
+    if (answers) { c.decoding { r => f(decode(r)) } } else { c }
+  }
+}
+
+"""
+Reads the string stored under key, in the host's storage (localStorage in a
+browser): f makes the message from it, null if nothing is stored.
+"""
+loadItem[m](key: String!, &f(value: String): m): Cmd[m]! {
+  Cmd("storage", "load", args: JSON.encode({{key}})).decoding { r =>
+    let value: String = JSON.decode(r)
+    f(value)
+  }
+}
+
+"""
+Stores value under key, in the host's storage.
+"""
+saveItem[m](key: String!, value: String!): Cmd[m]! {
+  Cmd("storage", "save", args: JSON.encode({{key, value}}))
+}
+
+"""
+Focuses the first element matching selector, once the view is rendered.
+"""
+focus[m](selector: String!): Cmd[m]! {
+  Cmd("dom", "focus", args: JSON.encode({{selector}}))
+}

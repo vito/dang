@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/vito/dang/v2/pkg/dang"
@@ -15,49 +17,143 @@ import (
 // jsEvent is a DOM event as the client sends it.
 type jsEvent = wireEvent
 
-// jsScripts are event sequences each app is driven through, by the server's
+// jsScript is an event sequence an app is driven through, by the server's
 // runtime and by the app compiled to JS, which must render the same HTML
-// after every event.
-var jsScripts = map[string][]jsEvent{
-	"todo": {
-		{Version: 0, Path: "1.0", Type: "input", Value: `buy "milk" ${raise "x"} \ <b> ünïcødé 🎉`},
-		{Version: 1, Path: "1", Type: "submit"},
-		{Version: 2, Path: "1.0", Type: "input", Value: "  walk the dog  "},
-		{Version: 3, Path: "1", Type: "submit"},
-		{Version: 4, Path: "1.0", Type: "input", Value: "   "},
-		{Version: 5, Path: "1", Type: "submit"},
-		{Version: 6, Path: "2.0.0", Type: "change", Checked: true},
-		{Version: 7, Path: "3.1.1", Type: "click"},
-		{Version: 8, Path: "3.1.2", Type: "click"},
-		{Version: 9, Path: "3.1.0", Type: "click"},
-		{Version: 10, Path: "2.1.1", Type: "dblclick"},
-		{Version: 11, Path: "9.9", Type: "click"},
-		{Version: 12, Path: "3.1.0", Type: "click"},
+// after every event and answer, and send the same commands, performed by a
+// host whose storage starts as storage.
+type jsScript struct {
+	app     string
+	storage map[string]string
+	events  []jsEvent
+	// want are lines the log (see fakeHost) must have.
+	want []string
+}
+
+var jsScripts = map[string]jsScript{
+	// Each app loads what it stored when it starts: the answer to that is
+	// version 1 (counters: 2, one per counter).
+	"todo": {app: "todo", events: []jsEvent{
+		{Version: 1, Path: "1.0", Type: "input", Value: `buy "milk" ${raise "x"} \ <b> ünïcødé 🎉`},
+		{Version: 2, Path: "1", Type: "submit"},
+		{Version: 3, Path: "1.0", Type: "input", Value: "  walk the dog  "},
+		{Version: 4, Path: "1", Type: "submit"},
+		{Version: 5, Path: "1.0", Type: "input", Value: "   "},
+		{Version: 6, Path: "1", Type: "submit"},
+		{Version: 7, Path: "2.0.0", Type: "change", Checked: true},
+		{Version: 8, Path: "3.1.1", Type: "click"},
+		{Version: 9, Path: "3.1.2", Type: "click"},
+		{Version: 10, Path: "3.1.0", Type: "click"},
+		{Version: 11, Path: "2.1.1", Type: "dblclick"},
+		{Version: 12, Path: "9.9", Type: "click"},
+		{Version: 13, Path: "3.1.0", Type: "click"},
 		{Version: -1, Path: "3.1.0", Type: "click"},
-		{Version: 12, Path: "3.2", Type: "click"},
-		{Version: 13, Path: "2.0.2", Type: "click"},
+		{Version: 13, Path: "3.2", Type: "click"},
+		{Version: 14, Path: "2.0.2", Type: "click"},
 		// From a view several versions old.
-		{Version: 10, Path: "2.0.2", Type: "click"},
+		{Version: 11, Path: "2.0.2", Type: "click"},
+	}},
+	// Todos stored by an earlier visit come back, and new ones number on
+	// from them.
+	"todo restored": {
+		app:     "todo",
+		storage: map[string]string{"todos": `[{"id": 7, "title": "stored", "done": true}]`},
+		events: []jsEvent{
+			{Version: 1, Path: "1.0", Type: "input", Value: "fresh"},
+			{Version: 2, Path: "1", Type: "submit"},
+			{Version: 3, Path: "2.1.2", Type: "click"},
+		},
+		want: []string{
+			`cmd storage.load {"key":"todos"}`,
+			`cmd dom.focus {"selector":".new-todo"}`,
+			`cmd storage.save {"key":"todos","value":"[{\"id\":7,\"title\":\"stored\",\"done\":true},{\"id\":8,\"title\":\"fresh\",\"done\":false}]"}`,
+			`cmd storage.save {"key":"todos","value":"[{\"id\":7,\"title\":\"stored\",\"done\":true}]"}`,
+		},
 	},
 	"counters": {
-		{Version: 0, Path: "1.1.0.2", Type: "click"},
-		{Version: 1, Path: "1.1.0.2", Type: "click"},
-		{Version: 2, Path: "1.0.0.0", Type: "click"},
-		{Version: 3, Path: "2.0", Type: "input", Value: "plums"},
-		{Version: 4, Path: "2", Type: "submit"},
-		{Version: 5, Path: "1.2.0.2", Type: "click"},
-		{Version: 6, Path: "2.0", Type: "input", Value: " "},
-		{Version: 7, Path: "2", Type: "submit"},
-		{Version: 8, Path: "1.2.0.0", Type: "click"},
+		app:     "counters",
+		storage: map[string]string{"counter:pears": "41"},
+		events: []jsEvent{
+			{Version: 2, Path: "1.1.0.2", Type: "click"},
+			{Version: 3, Path: "1.1.0.2", Type: "click"},
+			{Version: 4, Path: "1.0.0.0", Type: "click"},
+			{Version: 5, Path: "2.0", Type: "input", Value: "plums"},
+			{Version: 6, Path: "2", Type: "submit"},
+			{Version: 8, Path: "1.2.0.2", Type: "click"},
+			{Version: 9, Path: "2.0", Type: "input", Value: " "},
+			{Version: 10, Path: "2", Type: "submit"},
+			{Version: 11, Path: "1.2.0.0", Type: "click"},
+		},
+		want: []string{
+			`cmd storage.load {"key":"counter:pears"}`,
+			`cmd storage.save {"key":"counter:pears","value":"43"}`,
+			`cmd storage.load {"key":"counter:plums"}`,
+			`cmd storage.save {"key":"counter:plums","value":"0"}`,
+		},
 	},
 }
 
-// serverViews drives the server's runtime through events, returning the
-// view after each (the initial view first).
-func serverViews(t *testing.T, dir string, events []jsEvent) []string {
+// wireCommand is a command as a runtime sends it to its host.
+type wireCommand struct {
+	ID     int    `json:"id"`
+	Module string `json:"module"`
+	Name   string `json:"name"`
+	Args   string `json:"args"`
+}
+
+// fakeHost performs commands as the client does, with storage in memory,
+// logging each view and each command performed. testdata/replay.js is the
+// same host for an app compiled to JS.
+type fakeHost struct {
+	storage map[string]string
+	log     []string
+	answer  func(id int, result string) (view, cmds string)
+}
+
+func (h *fakeHost) render(t *testing.T, view, cmds string) {
+	t.Helper()
+	h.log = append(h.log, "view "+view)
+	var sent []wireCommand
+	if err := json.Unmarshal([]byte(cmds), &sent); err != nil {
+		t.Fatalf("commands %s: %v", cmds, err)
+	}
+	for _, c := range sent {
+		h.log = append(h.log, fmt.Sprintf("cmd %s.%s %s", c.Module, c.Name, c.Args))
+		var args map[string]string
+		if err := json.Unmarshal([]byte(c.Args), &args); err != nil {
+			t.Fatalf("command args %s: %v", c.Args, err)
+		}
+		switch c.Module + "." + c.Name {
+		case "storage.load":
+			result := "null"
+			if v, ok := h.storage[args["key"]]; ok {
+				b, _ := json.Marshal(v)
+				result = string(b)
+			}
+			view, cmds := h.answer(c.ID, result)
+			h.render(t, view, cmds)
+		case "storage.save":
+			h.storage[args["key"]] = args["value"]
+		case "dom.focus":
+		default:
+			t.Fatalf("unknown command %+v", c)
+		}
+	}
+}
+
+func newFakeHost(storage map[string]string) *fakeHost {
+	h := &fakeHost{storage: map[string]string{}}
+	for k, v := range storage {
+		h.storage[k] = v
+	}
+	return h
+}
+
+// serverLog drives the server's runtime through events, performing its
+// commands, returning the host's log.
+func serverLog(t *testing.T, script jsScript) []string {
 	t.Helper()
 	ctx := context.Background()
-	mod, err := dang.LoadDir(ctx, dir, dang.LoadOptions{})
+	mod, err := dang.LoadDir(ctx, script.app, dang.LoadOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,24 +170,34 @@ func serverViews(t *testing.T, dir string, events []jsEvent) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cmds, err := evalString(ctx, session, "live.commands")
+	if err != nil {
+		t.Fatal(err)
+	}
 	v := &visitor{runtime: runtime}
-	views := []string{view}
-	for _, ev := range events {
-		src := fmt.Sprintf("live.fire(%d, %s, %s, value: %s, checked: %t, key: %s)",
-			ev.Version, dangString(ev.Path), dangString(ev.Type), dangString(ev.Value), ev.Checked, dangString(ev.Key))
-		view, err := v.handle(ctx, mod, src)
+	host := newFakeHost(script.storage)
+	host.answer = func(id int, result string) (string, string) {
+		view, cmds, err := v.handle(ctx, mod, answerSrc(wireAnswer{ID: id, Result: result}))
+		if err != nil {
+			t.Fatalf("answer %d: %v", id, err)
+		}
+		return view, cmds
+	}
+	host.render(t, view, cmds)
+	for _, ev := range script.events {
+		view, cmds, err := v.handle(ctx, mod, fireSrc(ev))
 		if err != nil {
 			t.Fatalf("%+v: %v", ev, err)
 		}
-		views = append(views, view)
+		host.render(t, view, cmds)
 	}
-	return views
+	return host.log
 }
 
-// jsViews drives the app compiled to JS through events under node.
-func jsViews(t *testing.T, node, dir string, events []jsEvent) []string {
+// jsLog drives the app compiled to JS through events under node.
+func jsLog(t *testing.T, node string, script jsScript) []string {
 	t.Helper()
-	js, err := dang.CompileJS(context.Background(), dir, dang.JSOptions{})
+	js, err := dang.CompileJS(context.Background(), script.app, dang.JSOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,45 +206,51 @@ func jsViews(t *testing.T, node, dir string, events []jsEvent) []string {
 	if err := os.WriteFile(bundle, []byte(js), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	evs, err := json.Marshal(events)
+	input, err := json.Marshal(map[string]any{"storage": script.storage, "events": script.events})
 	if err != nil {
 		t.Fatal(err)
 	}
-	eventsFile := filepath.Join(tmp, "events.json")
-	if err := os.WriteFile(eventsFile, evs, 0o644); err != nil {
+	inputFile := filepath.Join(tmp, "script.json")
+	if err := os.WriteFile(inputFile, input, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(node, "testdata/replay.js", bundle, eventsFile).Output()
+	out, err := exec.Command(node, "testdata/replay.js", bundle, inputFile).Output()
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
 			t.Fatalf("node: %v\n%s", err, ee.Stderr)
 		}
 		t.Fatal(err)
 	}
-	var views []string
-	if err := json.Unmarshal(out, &views); err != nil {
+	var log []string
+	if err := json.Unmarshal(out, &log); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	return views
+	return log
 }
 
 // TestJSMatchesServer checks that an app compiled to JS renders exactly
-// what the server's runtime renders, event after event.
+// what the server's runtime renders, and sends the same commands, event
+// after event.
 func TestJSMatchesServer(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
-	for app, events := range jsScripts {
-		t.Run(app, func(t *testing.T) {
-			want := serverViews(t, app, events)
-			got := jsViews(t, node, app, events)
-			if len(got) != len(want) {
-				t.Fatalf("got %d views, want %d", len(got), len(want))
+	node, nodeErr := exec.LookPath("node")
+	for name, script := range jsScripts {
+		t.Run(name, func(t *testing.T) {
+			want := serverLog(t, script)
+			for _, line := range script.want {
+				if !slices.Contains(want, line) {
+					t.Errorf("the server's log has no %s:\n%s", line, strings.Join(want, "\n"))
+				}
 			}
-			for i := range want {
+			if nodeErr != nil {
+				t.Skip("node is not installed")
+			}
+			got := jsLog(t, node, script)
+			if len(got) != len(want) {
+				t.Errorf("got %d entries, want %d", len(got), len(want))
+			}
+			for i := range min(len(got), len(want)) {
 				if got[i] != want[i] {
-					t.Errorf("view %d differs:\n server: %s\n     js: %s", i, want[i], got[i])
+					t.Errorf("entry %d differs:\n server: %s\n     js: %s", i, want[i], got[i])
 				}
 			}
 		})

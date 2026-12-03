@@ -9,9 +9,11 @@ component can't tell.
 """
 interface Component[m] {
   """
-  The component after msg.
+  The component after msg. Whatever else msg calls for (storing something,
+  focusing an input, ...) it emits as commands for the host to perform; a
+  command's answer comes back as another message.
   """
-  update(msg: m): Component[m]!
+  update(msg: m): Component[m]! emits Cmd[m]
 
   """
   The component as HTML. The declared Node[m] fixes the message type of the
@@ -51,10 +53,26 @@ type Runtime[m] {
   past: [Node[m]!]! = []
 
   """
+  The commands the last message emitted, for the host to perform, each with
+  the id its answer goes back with (see answer).
+  """
+  sent: [Sent[m]!]! = []
+
+  """
+  The commands sent that the host is to answer, until it does.
+  """
+  pending: [Sent[m]!]! = []
+
+  """
+  The id of the next command sent.
+  """
+  nextId: Int! = 1
+
+  """
   The runtime after a DOM event in the view of the given version, at path:
   the child indexes from the view's root to the element with the handler,
   joined with ".". An event nothing handles, or from a view too old to
-  remember, leaves it as it is.
+  remember, leaves it as it is, sending nothing.
   """
   fire(
     version: Int!,
@@ -69,6 +87,8 @@ type Runtime[m] {
     let el = if (seen == null) { null } else { elementAt(seen, parsePath(path)) }
     let h = if (el == null) { null } else { el.on.find { h => h.takes(e) } }
     if (h == null) {
+      # The last step's commands were performed already.
+      sent = []
       self
     } else {
       dispatch(h.decode(e))
@@ -80,9 +100,56 @@ type Runtime[m] {
   """
   dispatch(msg: m): Runtime[m]! {
     past = ([tree] + past).takeFirst(remembered)
-    app = app.update(msg)
+    let next = step(msg)
+    next.version += 1
+    next
+  }
+
+  """
+  The runtime after the host performed the command sent with id: its answer,
+  result, dispatched as the message the command makes of it. An answer to a
+  command not pending (answered already) leaves it as it is, sending
+  nothing.
+  """
+  answer(id: Int!, result: String!): Runtime[m]! {
+    let s = pending.find { s => s.id == id }
+    if (s == null) {
+      # The last step's commands were performed already.
+      sent = []
+      self
+    } else {
+      pending = pending.reject { p => p.id == id }
+      dispatch(s.cmd.decode(result))
+    }
+  }
+
+  """
+  The commands sent, as JSON for the host: [{id, module, name, args}], args
+  a JSON object.
+  """
+  commands: String! {
+    JSON.encode(
+      sent.map { s =>
+        {{id: s.id, module: s.cmd.module, name: s.cmd.name, args: s.cmd.args}}
+      },
+    )
+  }
+
+  """
+  The component updated with msg and viewed again, with the commands it
+  emitted sent.
+  """
+  step(msg: m): Runtime[m]! {
+    sent = []
+    app = app.update(msg) handle {
+      c: Cmd[m]! => {
+        let s = Sent(nextId, c)
+        sent += [s]
+        if (c.answers) { pending += [s] }
+        nextId += 1
+      }
+    }
     tree = app.view
-    version += 1
     self
   }
 
@@ -111,13 +178,25 @@ type Runtime[m] {
   }
 }
 
+"""
+A command a runtime sent, and the id its answer comes back with.
+"""
+type Sent[m] {
+  id: Int!
+  cmd: Cmd[m]!
+}
+
 # How many views a runtime keeps besides its newest.
 let remembered = 16
 
 """
-Starts a component.
+Starts a component; with init, updated with it first, for the commands it
+starts with (loading what it stored, say), at version 0.
 """
-start[m](app: Component[m]!): Runtime[m]! { Runtime(app, app.view) }
+start[m](app: Component[m]!, init: m = null): Runtime[m]! {
+  let r = Runtime(app, app.view)
+  if (init == null) { r } else { r.step(init!) }
+}
 
 let parsePath(path: String!): [Int!]! {
   if (path == "") { [] } else { path.split(".").map { s => s.toInt } }
