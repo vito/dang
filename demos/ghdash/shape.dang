@@ -111,9 +111,7 @@ let numbered(s: SearchResultItemConnection): [PullRequest!]! {
 }
 
 # The elements of xs that aren't null, if xs isn't.
-let present[a](xs: [a]): [a!]! {
-  (xs ?? []).flatMap { x => if (x != null) { [x] } else { [] } }
-}
+let present[a](xs: [a]): [a!]! { (xs ?? []).compact }
 
 # n, or fallback if n is 0: JS's `n || fallback`.
 let orElse(n: Int!, fallback: Int!): Int! { if (n == 0) { fallback } else { n } }

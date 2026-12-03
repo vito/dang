@@ -165,7 +165,7 @@ let mine(model: Model!, f: Filters!, expanded: [String!]!): [Node[Msg!]!]! {
     return [div(why, class: "empty")]
   }
   let repos = shown.map { p => p.repo }.uniq.sortBy(descending: true) { r =>
-    shown.filter { p => p.repo == r }.map { p => epoch(p.created) }.sort.reverse[0] ?? 0
+    shown.filter { p => p.repo == r }.map { p => epoch(p.created) }.max ?? 0
   }
   repos.flatMap { repo =>
     let heading: Node[Msg!]! = div(class: "repo-h") {[
@@ -474,6 +474,6 @@ let commas(n: Int!): String! {
   } else if (n < 1000) {
     toString(n)
   } else {
-    "${commas(n / 1000)},${toString(n % 1000).padLeft(3).replace(" ", "0")}"
+    "${commas(n / 1000)},${toString(n % 1000).padLeft(3, "0")}"
   }
 }
