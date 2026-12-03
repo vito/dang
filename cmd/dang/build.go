@@ -29,7 +29,7 @@ With --target web, the module is a live app (see dang serve), written to the
 directory -o names as a static site: index.html, the app compiled to JS as
 app.js, the script running it as client.js, and the directory's style.css,
 or a default. Any static file server can serve it, from any path. An app
-importing GraphQL is refused: its queries need dang serve, which holds the
+querying GraphQL is refused: its queries need dang serve, which holds the
 credentials.
 
 The JS backend is experimental: constructs it can't compile yet are
@@ -48,12 +48,6 @@ reported, and with --allow-unsupported compiled to raise when reached.`,
 			if web && global != "Dang" {
 				return fmt.Errorf("--target web needs the global Dang, which the page's script runs")
 			}
-			if web {
-				// Before compiling, which a refused app needn't wait for.
-				if err := live.CheckSite(cmd.Context(), args[0]); err != nil {
-					return err
-				}
-			}
 			js, err := dang.CompileJS(cmd.Context(), args[0], dang.JSOptions{Global: global, Dev: dev})
 			var unsupported *dang.JSCompileError
 			if errors.As(err, &unsupported) && allowUnsupported {
@@ -64,7 +58,7 @@ reported, and with --allow-unsupported compiled to raise when reached.`,
 				return err
 			}
 			if web {
-				return live.WriteSite(cmd.Context(), args[0], js, out)
+				return live.WriteSite(args[0], js, out)
 			}
 			if out == "" || out == "-" {
 				_, err = fmt.Fprint(cmd.OutOrStdout(), js)

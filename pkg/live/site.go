@@ -1,20 +1,32 @@
 package live
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
-
-	"github.com/vito/dang/v2/pkg/dang"
 )
 
-// SiteFiles are the files of a live app's static site, by name.
+// SiteFiles are the files of the static site of the app in dir, compiled to
+// appJS (dang.CompileJS), by name: index.html, loading app.js, client.js and
+// style.css.
+//
+// An app querying GraphQL, itself or through a module it imports, is
+// refused: its queries post to a host's proxy, which holds the imports'
+// credentials (see Serve).
 func SiteFiles(dir, appJS string) (map[string]string, error) {
+	info, err := os.Stat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("%s is not a directory: a live app is a directory module", dir)
+	}
 	if !exportsLive(appJS) {
 		return nil, noLive(dir)
+	}
+	if imports := queriedImports(appJS); len(imports) > 0 {
+		return nil, fmt.Errorf("%s queries GraphQL (%s) through a host holding the credentials: serve it with dang serve instead", dir, strings.Join(imports, ", "))
 	}
 	style, err := Style(dir)
 	if err != nil {
@@ -28,41 +40,10 @@ func SiteFiles(dir, appJS string) (map[string]string, error) {
 	}, nil
 }
 
-// CheckSite reports why the app in dir can't be a static site, if it
-// can't: it isn't a directory, or it imports GraphQL, which it queries
-// through a host's proxy holding the imports' credentials (see Serve).
-func CheckSite(ctx context.Context, dir string) error {
-	info, err := os.Stat(dir)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("%s is not a directory: a live app is a directory module", dir)
-	}
-	clients, stop, err := dang.GraphQLClients(ctx, dir)
-	stop()
-	if err != nil {
-		return fmt.Errorf("resolving %s's imports: %w", dir, err)
-	}
-	if len(clients) > 0 {
-		imports := make([]string, 0, len(clients))
-		for name := range clients {
-			imports = append(imports, name)
-		}
-		slices.Sort(imports)
-		return fmt.Errorf("%s imports GraphQL (%s), which it queries through a host holding the credentials: serve it with dang serve instead", dir, strings.Join(imports, ", "))
-	}
-	return nil
-}
-
-// WriteSite writes the app in dir, compiled to appJS (dang.CompileJS), as a
-// static site in out: index.html, loading app.js, client.js and style.css,
-// which any static file server can serve, from any path, with no host
-// behind it. An app CheckSite refuses is refused.
-func WriteSite(ctx context.Context, dir, appJS, out string) error {
-	if err := CheckSite(ctx, dir); err != nil {
-		return err
-	}
+// WriteSite writes the static site of the app in dir, compiled to appJS
+// (see SiteFiles), in out, which any static file server can serve, from any
+// path, with no host behind it.
+func WriteSite(dir, appJS, out string) error {
 	files, err := SiteFiles(dir, appJS)
 	if err != nil {
 		return err

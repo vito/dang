@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -25,10 +26,10 @@ import (
 //
 // It answers pages of the server's own origin, as browsers tell: JSON only
 // (a cross-site form can't send it without asking first), an Origin or
-// Sec-Fetch-Site naming another site refused, and with hosts set, a Host
-// header naming another (a DNS-rebinding page) too. Like any server holding
-// credentials, it answers whatever else can reach its port: it relays any
-// query of the app's imports, mutations included.
+// Sec-Fetch-Site naming another site refused. (On a loopback address, the
+// host also refuses a Host header naming another, see allowHosts.) Like any
+// server holding credentials, it answers whatever else can reach its port:
+// it relays any query of the app's imports, mutations included.
 //
 // With a ttl, a query's response is kept that long, keyed by its import
 // and request (query and variables), and served to every page asking the
@@ -36,9 +37,7 @@ import (
 // responses with errors, are never kept.
 type graphqlProxy struct {
 	clients map[string]graphql.Client
-	// hosts are the Host headers the server answers to, if limited.
-	hosts []string
-	ttl   time.Duration
+	ttl     time.Duration
 	// logf logs failing to reach an import; nil logs nothing.
 	logf func(format string, args ...any)
 
@@ -70,10 +69,6 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	client, ok := p.clients[imp]
 	if !ok {
 		http.Error(w, "the app has no GraphQL import "+imp, http.StatusNotFound)
-		return
-	}
-	if len(p.hosts) > 0 && !slices.Contains(p.hosts, r.Host) {
-		http.Error(w, "unknown host "+r.Host, http.StatusForbidden)
 		return
 	}
 	if !sameOrigin(r) {
@@ -162,6 +157,21 @@ func (p *graphqlProxy) cached(key string) ([]byte, bool) {
 		return nil, false
 	}
 	return c.body, true
+}
+
+// gqlRoot is where a program compiled to JS starts a query or a mutation
+// of a GraphQL import (see dang's jsgen_graphql.go): $gq.root("Import", ...).
+var gqlRoot = regexp.MustCompile(`\$gq\.root\("([^"\\]+)"`)
+
+// queriedImports are the GraphQL imports js, an app compiled to JS, queries,
+// its own or those of the native modules it imports, sorted.
+func queriedImports(js string) []string {
+	var imports []string
+	for _, m := range gqlRoot.FindAllStringSubmatch(js, -1) {
+		imports = append(imports, m[1])
+	}
+	slices.Sort(imports)
+	return slices.Compact(imports)
 }
 
 // loopbackHosts are the Host headers a server listening on addr, a

@@ -22,7 +22,7 @@ func TestWriteSite(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(t.TempDir(), "site")
-	if err := WriteSite(ctx, dir, js, out); err != nil {
+	if err := WriteSite(dir, js, out); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(out)
@@ -74,8 +74,13 @@ func TestWriteSite(t *testing.T) {
 // An app querying GraphQL needs its host's proxy, which a static site
 // hasn't.
 func TestWriteSiteRefusesGraphQL(t *testing.T) {
-	err := WriteSite(context.Background(), appDir("../ghdash"), "", t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), "imports GraphQL (GitHub)") || !strings.Contains(err.Error(), "dang serve") {
+	dir := appDir("../ghdash")
+	js, err := dang.CompileJS(context.Background(), dir, dang.JSOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = WriteSite(dir, js, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "queries GraphQL (GitHub)") || !strings.Contains(err.Error(), "dang serve") {
 		t.Errorf("got %v, want a refusal pointing at dang serve", err)
 	}
 }
