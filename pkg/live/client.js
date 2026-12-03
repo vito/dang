@@ -166,6 +166,13 @@
           });
           if (!res.ok) {
             console.error(await res.text());
+            // The server forgot this page's runtime (it was idle too long,
+            // or the server restarted): nothing more will reach it.
+            if (res.status === 410) {
+              expired();
+              queue.length = 0;
+              break;
+            }
             continue;
           }
           const { html, commands } = await res.json();
@@ -176,6 +183,22 @@
         }
       }
       busy = false;
+    };
+    // expired says so atop the page, once, with a link starting over.
+    const expired = () => {
+      if (document.getElementById("dang-expired")) return;
+      const note = document.createElement("div");
+      note.id = "dang-expired";
+      note.setAttribute("role", "alert");
+      note.style.cssText =
+        "position:fixed;top:0;left:0;right:0;z-index:2147483647;padding:.5em 1em;" +
+        "background:#fff3cd;color:#664d03;border-bottom:1px solid #ffe69c;font:14px system-ui,sans-serif";
+      note.textContent = "This page's session has expired. ";
+      const reload = document.createElement("a");
+      reload.href = location.href;
+      reload.textContent = "Reload";
+      note.appendChild(reload);
+      document.body.appendChild(note);
     };
     perform(JSON.parse(app.dataset.commands || "[]"), answer, query);
   }
