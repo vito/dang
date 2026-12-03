@@ -109,6 +109,8 @@ merged.groupBy { t => t.local(-300).dayKey }.map { day, ts => ts.length }
 DateTime("2026-11-28T11:00:00Z").relative(now) + " ago"
 ```
 
+\stdlib-statics{DateTime}
+
 \stdlib-methods{DateTime}
 
 ### `LocalDateTime`

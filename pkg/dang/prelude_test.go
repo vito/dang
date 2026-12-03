@@ -96,6 +96,13 @@ func TestPreludeExamples(t *testing.T) {
 		for member := range typ.Bindings(PublicVisibility) {
 			check(typeName+"."+member, typ.GetDirectives(member))
 		}
+		// Statics (self { } members, like DateTime.fromUnixMs) live on the
+		// type's meta-type.
+		if meta := typ.ExistingMetaType(); meta != nil {
+			for member := range meta.Bindings(PublicVisibility) {
+				check(typeName+"."+member, meta.GetDirectives(member))
+			}
+		}
 	}
 
 	for name := range mod.Bindings(PublicVisibility) {
