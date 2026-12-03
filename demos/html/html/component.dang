@@ -72,7 +72,7 @@ type Runtime[m] {
   The runtime after a DOM event in the view of the given version, at path:
   the child indexes from the view's root to the element with the handler,
   joined with ".". An event nothing handles, or from a view too old to
-  remember, leaves it as it is.
+  remember, leaves it as it is, sending nothing.
   """
   fire(
     version: Int!,
@@ -87,6 +87,8 @@ type Runtime[m] {
     let el = if (seen == null) { null } else { elementAt(seen, parsePath(path)) }
     let h = if (el == null) { null } else { el.on.find { h => h.takes(e) } }
     if (h == null) {
+      # The last step's commands were performed already.
+      sent = []
       self
     } else {
       dispatch(h.decode(e))
@@ -106,11 +108,14 @@ type Runtime[m] {
   """
   The runtime after the host performed the command sent with id: its answer,
   result, dispatched as the message the command makes of it. An answer to a
-  command not pending (answered already) leaves it as it is.
+  command not pending (answered already) leaves it as it is, sending
+  nothing.
   """
   answer(id: Int!, result: String!): Runtime[m]! {
     let s = pending.find { s => s.id == id }
     if (s == null) {
+      # The last step's commands were performed already.
+      sent = []
       self
     } else {
       pending = pending.reject { p => p.id == id }

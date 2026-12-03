@@ -174,6 +174,25 @@ func TestCommands(t *testing.T) {
 		`{"id":2,"module":"dom","name":"focus","args":"{\"selector\":\".new-todo\"}"}`,
 		`"module":"storage","name":"save","args":"{\"key\":\"todos\",\"value\":\"[{\\\"id\\\":3,\\\"title\\\":\\\"stored\\\",\\\"done\\\":false},{\\\"id\\\":4,\\\"title\\\":\\\"new\\\",\\\"done\\\":false}]\"}"`,
 	)
+
+	// What changes nothing sends nothing: the save and focus were performed
+	// already, and must not be again.
+	for _, noop := range []struct {
+		route string
+		body  any
+	}{
+		{"/answer", wireAnswer{ID: 1, Result: "null"}},
+		{"/event", wireEvent{Version: 3, Path: "9.9", Type: "click"}},
+		{"/event", wireEvent{Version: 99, Path: "1", Type: "submit"}},
+	} {
+		again, cmds := post(noop.route, noop.body)
+		if again != view {
+			t.Errorf("%s %+v changed the view:\n%s", noop.route, noop.body, again)
+		}
+		if cmds != "[]" {
+			t.Errorf("%s %+v sent commands again: %s", noop.route, noop.body, cmds)
+		}
+	}
 }
 
 func TestVisitorsAreIndependent(t *testing.T) {
