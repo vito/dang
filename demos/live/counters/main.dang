@@ -21,7 +21,7 @@ type Counter implements Component[CounterMsg!] {
   label: String!
   count: Int! = 0
 
-  update(msg: CounterMsg!): Counter! emits Cmd[CounterMsg!] {
+  update(msg: CounterMsg!): Counter! {
     case (msg) {
       i: Increment! => { count += 1 }
       d: Decrement! => { count = count - 1 }
@@ -72,7 +72,7 @@ type Counters implements Component[Msg!] {
   counters: [Counter!]! = [Counter("apples"), Counter("pears")]
   name: String! = ""
 
-  update(msg: Msg!): Counters! emits Cmd[Msg!] {
+  update(msg: Msg!): Counters! {
     case (msg) {
       s: Start! => {
         counters = counters.map { c, i => child(i, c, Load) }
@@ -98,7 +98,7 @@ type Counters implements Component[Msg!] {
   # it.
   let child(i: Int!, c: Counter!, msg: CounterMsg!): Counter! emits Cmd[Msg!] {
     c.update(msg) handle {
-      cmd: Cmd[CounterMsg!]! => emit cmd.map { m => At(i, m) }
+      cmd: Cmd => emit cmd.map { m => At(i, m) }
     }
   }
 

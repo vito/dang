@@ -56,7 +56,7 @@ type Todos implements Component[Msg!] {
   nextId: Int! = 1
   filter: Filter! = ALL
 
-  update(msg: Msg!): Todos! emits Cmd[Msg!] {
+  update(msg: Msg!): Todos! {
     let before = todos
     case (msg) {
       l: Load! => emit loadItem("todos") { saved => Loaded(saved) }
