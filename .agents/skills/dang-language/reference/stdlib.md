@@ -268,7 +268,7 @@ Dang's collection types are lists and string-keyed maps (see [`Map[T]!` methods]
 ### Construction / access
 - literal `[1, 2, 3]`; trailing comma allowed (`[1, 2, 3,]`)
 - empty `[]` takes its element type from context — no hint needed in a typed slot or argument (`E(args: [])`, `let xs: [Int!]! = []`, a field default), beside a typed operand (`xs ?? []`, `(m["k"] ?? []) + [1]`), as an `if`/`case` branch (`if (c) { ["a"] } else { [] }`), as a `reduce` initial (`.reduce([]) { ... }`), or as an untyped local the first later use pins (`let out = []; out += ["a"]`). An untyped `let` is **monomorphic**, so one empty binding can't serve two element types: `let e = []; e + [1]; e + ["a"]` → `cannot use [String!]! as [Int!]!` — annotate it (`let e: [Int!]! = []`) or use separate literals. `[] :: [Int!]!` still works but is rarely needed
-- concatenation `[1, 2] + [3, 4]`
+- concatenation `[1, 2] + [3, 4]` — the result holds the join of both element types, as one literal of both lists' elements would (`[Cat()] + [Dog()]` → `[Animal!]!`); an expected list type (annotation, parameter, declared result) reaches both operands like a literal's elements and `if` branches, so `let hs: [H[Msg!]!]! = [click(A)] + [click(B)]` and `(if (c) { [] } else { [icon(x)] }) + [text(s)]` in a `[Node[Msg!]!]!` slot need no `::` cast. Elements with no common type (an invariant `H[A!]` and `H[B!]`) are an error suggesting the annotation that fits both
 - `xs[0]` — element access; **out-of-bounds yields `null`** (result is `T`, not `T!`); chained `matrix[0][1]`
 - `.length -> Int!`, `.isEmpty -> Boolean!`
 
