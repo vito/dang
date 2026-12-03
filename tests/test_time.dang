@@ -41,9 +41,13 @@ invalid.each { s =>
   let ok = { DateTime(s); true } rescue false
   assert(message: s) { !ok }
 }
+
 let failure(s: String!): String! {
-  { DateTime(s); "" } rescue { e: Error! => e.message }
+  { DateTime(s); "" } rescue {
+    e: Error! => e.message
+  }
 }
+
 assert {
   failure("nope") == 'invalid DateTime "nope": expected an RFC 3339 date-time like 2006-01-02T15:04:05Z'
 }
