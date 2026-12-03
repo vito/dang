@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/BurntSushi/toml"
+	"github.com/Khan/genqlient/graphql"
 	"github.com/vito/dang/v2/pkg/hm"
 )
 
@@ -190,6 +191,26 @@ func LoadDir(ctx context.Context, dir string, opts LoadOptions) (*Module, error)
 	}
 	loaded = true
 	return m, nil
+}
+
+// GraphQLClient returns the client of the module's GraphQL import name, as
+// its dang.toml configures it: endpoint, credentials and service. A host
+// sends queries on with it for the module compiled to JS, which can't hold
+// the credentials (see Live's query in demos/live). Native module imports
+// have none.
+func (m *Module) GraphQLClient(name string) (graphql.Client, bool) {
+	for i, key := range moduleContextKeys {
+		if _, ok := key.(importConfigsKey); !ok {
+			continue
+		}
+		configs, _ := m.values[i].([]ImportConfig)
+		for _, c := range configs {
+			if c.Name == name && c.DangModuleDir == "" && c.Client != nil {
+				return c.Client, true
+			}
+		}
+	}
+	return nil, false
 }
 
 // Close stops the import services the module started, if LoadDir created

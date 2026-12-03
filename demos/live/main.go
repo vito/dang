@@ -31,7 +31,9 @@
 // each answer to /answer, which dispatches it as `live.answer(id, result)`.
 // A query (Live's query) runs where the runtime is: the client posts its id
 // to /perform, which runs it against the app's imports, as
-// `live.perform(id)`.
+// `live.perform(id)`. In the browser (-js), the app posts the query's
+// GraphQL to /graphql/<import>, which sends it on with the import's
+// credentials (see graphqlProxy).
 package main
 
 import (
@@ -66,6 +68,7 @@ var styleCSS string
 func main() {
 	addr := flag.String("addr", "localhost:8080", "address to listen on")
 	inBrowser := flag.Bool("js", false, "compile the app to JS and run it in the browser")
+	ttl := flag.Duration("graphql-ttl", 0, "with -js, how long the GraphQL proxy keeps a query's response for every page asking the same")
 	flag.Parse()
 	dir := flag.Arg(0)
 	if dir == "" {
@@ -86,8 +89,14 @@ func main() {
 			log.Fatalf("compiling %s to JS: %v", dir, err)
 		}
 		log.Printf("compiled %s to %d bytes of JS in %s", dir, len(js), time.Since(start).Round(time.Millisecond))
+		// The app's imports, for the GraphQL proxy its queries post to.
+		mod, err := dang.LoadDir(ctx, dir, dang.LoadOptions{})
+		if err != nil {
+			log.Fatalf("loading %s: %v", dir, err)
+		}
+		defer mod.Close()
 		log.Printf("serving on http://%s", *addr)
-		log.Fatal(http.ListenAndServe(*addr, newJSServer(js, style)))
+		log.Fatal(http.ListenAndServe(*addr, newJSServer(js, style, &graphqlProxy{mod: mod, ttl: *ttl})))
 	}
 	start = time.Now()
 	mod, err := dang.LoadDir(ctx, dir, dang.LoadOptions{})
@@ -179,9 +188,11 @@ func (srv *server) page(w http.ResponseWriter, r *http.Request) {
 }
 
 // newJSServer serves an app compiled to JS: a page that loads it, which the
-// client script runs in the browser.
-func newJSServer(appJS, style string) http.Handler {
+// client script runs in the browser, and the proxy its GraphQL queries post
+// to (see graphqlProxy).
+func newJSServer(appJS, style string, gql http.Handler) http.Handler {
 	mux := http.NewServeMux()
+	mux.Handle("POST /graphql/{import}", gql)
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprintf(w, `<!DOCTYPE html>

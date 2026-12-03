@@ -6,9 +6,11 @@
 //
 //   node replay.js app.js script.json
 //
-// script.json is {"storage": {key: value}, "events": [...]}. Time is fake,
-// as in js_test.go's fakeHost: now answers with a clock that only a "timer"
-// event moves, firing the oldest timer armed.
+// script.json is {"storage": {key: value}, "events": [...], "graphql": url},
+// url the host serving the app's GraphQL proxy (/graphql/<import>), which
+// the app's queries are posted to. Time is fake, as in js_test.go's
+// fakeHost: now answers with a clock that only a "timer" event moves,
+// firing the oldest timer armed.
 const [bundle, scriptFile] = process.argv.slice(2);
 const app = require(require("path").resolve(bundle));
 const script = JSON.parse(require("fs").readFileSync(scriptFile, "utf8"));
@@ -17,10 +19,15 @@ const fakeClockStart = 1795874591250; // 2026-11-28T14:03:11.250Z
 const fakeClockOffset = -300;
 let clock = fakeClockStart;
 const timers = [];
+if (script.graphql) {
+  app.$rt.graphql.endpoint = (imp) => script.graphql + "/graphql/" + encodeURIComponent(imp);
+}
 
 let live = app.live;
 const log = [];
-const render = () => {
+// A query's message is delivered once it answers, before anything else
+// happens, as the server performs one before the next event.
+const render = async () => {
   log.push("view " + live.html);
   for (const cmd of JSON.parse(live.commands)) {
     log.push("cmd " + cmd.module + "." + cmd.name + " " + cmd.args);
@@ -28,18 +35,24 @@ const render = () => {
     switch (cmd.module + "." + cmd.name) {
       case "storage.load":
         live = live.answer(cmd.id, JSON.stringify(storage.has(args.key) ? storage.get(args.key) : null));
-        render();
+        await render();
         break;
       case "storage.save":
         storage.set(args.key, args.value);
         break;
       case "time.now":
         live = live.answer(cmd.id, JSON.stringify({ time: new Date(clock).toISOString(), offsetMinutes: fakeClockOffset }));
-        render();
+        await render();
         break;
       case "time.after":
         timers.push({ id: cmd.id, ms: args.ms });
         break;
+      case "graphql.query": {
+        const msg = await live.command(cmd.id).perform();
+        live = live.deliver(cmd.id, msg);
+        await render();
+        break;
+      }
       case "dom.focus":
         break;
       default:
@@ -47,17 +60,22 @@ const render = () => {
     }
   }
 };
-render();
-for (const ev of script.events || []) {
-  if (ev.type === "timer") {
-    const timer = timers.shift();
-    if (!timer) throw new Error("no timer to fire");
-    clock += Math.max(0, timer.ms);
-    live = live.answer(timer.id, "null");
-    render();
-    continue;
+(async () => {
+  await render();
+  for (const ev of script.events || []) {
+    if (ev.type === "timer") {
+      const timer = timers.shift();
+      if (!timer) throw new Error("no timer to fire");
+      clock += Math.max(0, timer.ms);
+      live = live.answer(timer.id, "null");
+      await render();
+      continue;
+    }
+    live = live.fire(ev.version, ev.path, ev.type, ev.value ?? "", ev.checked ?? false, ev.key ?? "");
+    await render();
   }
-  live = live.fire(ev.version, ev.path, ev.type, ev.value ?? "", ev.checked ?? false, ev.key ?? "");
-  render();
-}
-process.stdout.write(JSON.stringify(log));
+  process.stdout.write(JSON.stringify(log));
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
