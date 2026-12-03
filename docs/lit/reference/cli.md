@@ -2,7 +2,7 @@
 
 # CLI reference {#cli}
 
-> Meta: enumerated from `cmd/dang/` (root `main.go`, `repl_commands.go`). The binary is a single Cobra command (`dang`) with three subcommands (`fmt`, `init`, `migrate`); running scripts, directory modules, the REPL, and LSP are all modes of the root command — there is no `run`/`check` subcommand.
+> Meta: enumerated from `cmd/dang/` (root `main.go`, `repl_commands.go`). The binary is a single Cobra command (`dang`) with five subcommands (`fmt`, `init`, `migrate`, `build`, `serve`); running scripts, directory modules, the REPL, and LSP are all modes of the root command — there is no `run`/`check` subcommand.
 
 ## Synopsis
 
@@ -14,6 +14,8 @@ dang                 # no path -> interactive REPL
 dang fmt [flags] [path...]
 dang init [dir]
 dang migrate [flags] [path...]
+dang build --target js|web [flags] <file|directory>
+dang serve [flags] [directory]
 ```
 
 ## Root command
@@ -60,6 +62,29 @@ dang migrate [flags] [path...]
   - `--to <X.Y>` — version to migrate to (default: the running Dang's version)
   - `--from <X.Y>` — version of source whose version no `dang.toml` declares: source no `dang.toml` governs (e.g. a Dagger module pinned by its engine version), or a project from an older Dang whose `dang.toml` predates the `dang` key; migrating records the new version, creating a `dang.toml` if there is none. It applies to all such source under the given directories, nested projects without a `dang` key included; projects whose `dang.toml` declares a version migrate from it. Without it, `migrate` lists the projects that declare no version, read as the running Dang's
   - `--skip-unparseable` — leave files that don't parse in their version as they are (otherwise `-w` refuses to write)
+
+## `dang build`
+
+- compile a type-checked module (a directory, or a single script) and the native Dang modules it imports to JavaScript (experimental)
+- `--target js` (default) writes one JS file assigning the module's public declarations to a global (also `module.exports` under node)
+- `--target web` writes a live app as a static site, in the directory `-o` names: `index.html`, `app.js`, `client.js`, `style.css`. An app importing GraphQL is refused (it needs `dang serve`). See [#web-apps].
+- flags:
+  - `--target <js|web>` — what to write (default `js`)
+  - `-o, --output <path>` — output file (default stdout); with `--target web`, the site's directory (required)
+  - `--global <name>` — global the exports are assigned to (default `Dang`; `web` needs `Dang`)
+  - `--dev` — development build: deep-freeze the values passed to `@js` bindings
+  - `--allow-unsupported` — emit code raising at runtime for constructs the backend can't compile, instead of failing
+
+## `dang serve`
+
+- serve the live app in a directory (default: `.`), a module defining `live`, over HTTP. See [#web-apps].
+- by default the app is compiled to JS and runs in the browser, its GraphQL queries proxied by the server with the credentials `dang.toml` configures
+- flags:
+  - `--addr <host:port>` — address to listen on (default `localhost:8080`)
+  - `--server` — run each visitor's runtime on the server instead
+  - `--dev` — development build: deep-freeze the values passed to `@js` bindings, and log every event
+  - `--graphql-ttl <duration>` — how long the GraphQL proxy keeps a query's response for every page asking the same (default: none)
+- stops on SIGINT/SIGTERM, letting requests in flight finish
 
 ## REPL
 
