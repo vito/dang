@@ -67,7 +67,7 @@ dang serve [flags] [directory]
 
 - compile a type-checked module (a directory, or a single script) and the native Dang modules it imports to JavaScript (experimental)
 - `--target js` (default) writes one JS file assigning the module's public declarations to a global (also `module.exports` under node)
-- `--target web` writes a live app as a static site, in the directory `-o` names: `index.html`, `app.js`, `client.js`, `style.css`. An app importing GraphQL is refused (it needs `dang serve`). See [#web-apps].
+- `--target web` writes a live app as a static site, in the directory `-o` names: `index.html`, `app.js`, `client.js`, `style.css`. An app querying GraphQL is refused (it needs `dang serve`). See [#web-apps].
 - flags:
   - `--target <js|web>` — what to write (default `js`)
   - `-o, --output <path>` — output file (default stdout); with `--target web`, the site's directory (required)

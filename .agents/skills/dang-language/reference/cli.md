@@ -47,7 +47,7 @@ The formatter: ends every line of a multi-line list with a comma (a newline alon
 - `dang build --target js <path> [-o out.js]` — compile a module (or script) and its native imports to one JS file; exports go to a global (`--global`, default `Dang`; also `module.exports` under node). `--dev` deep-freezes values handed to `@js` bindings; `--allow-unsupported` compiles what the backend can't to raise when reached.
 - A **live app** is a directory module defining `live` (`let live = start(App, init: Load)`, Live's Runtime); examples in `demos/live/*`, `demos/ghdash`.
 - `dang serve [dir]` — serve a live app (default `localhost:8080`, `--addr`). Default: compiled to JS (production build; `--dev` for a dev one), the page loading `app.js` + `client.js` + `style.css` (the app's own `style.css`, else a default); GraphQL queries go through the server's proxy at `POST /graphql/<Import>`, which adds `dang.toml`'s endpoint/credentials (`--graphql-ttl` caches responses). `--server`: each visitor's runtime runs on the server instead (sessions expire after an hour idle, at most 1000 kept).
-- `dang build --target web <dir> -o <outdir>` — the same page as a static site (`index.html`, `app.js`, `client.js`, `style.css`), no server needed; refuses apps importing GraphQL (they need `dang serve`'s proxy).
+- `dang build --target web <dir> -o <outdir>` — the same page as a static site (`index.html`, `app.js`, `client.js`, `style.css`), no server needed; refuses apps querying GraphQL (they need `dang serve`'s proxy).
 - Host code: `pkg/live` (Go); its tests drive the demo apps.
 
 ## REPL

@@ -70,7 +70,8 @@ With `--server`, each visitor's runtime runs on the server instead,
 LiveView-style: the browser posts each event, and the server answers with the
 new view, which the client morphs into the page. The server keeps a runtime
 per page load, forgetting one idle for an hour, and the one idle longest
-beyond a thousand; a forgotten page's events are refused until it is reloaded.
+beyond a thousand; a forgotten page says its session expired, and starts over
+when reloaded.
 
 The page is styled with the directory's `style.css`, if it has one, or a
 default.
@@ -78,7 +79,10 @@ default.
 Flags:
 
 - `--addr <host:port>` — address to listen on (default `localhost:8080`, only
-  reachable from this machine; `:8080` listens on every interface)
+  reachable from this machine; `:8080` listens on every interface). On a
+  loopback address, the server answers only requests naming that address as
+  their `Host`, refusing DNS-rebinding pages: a reverse proxy in front of it
+  must send that `Host` (nginx's default), or the server listen elsewhere.
 - `--server` — run each visitor's runtime on the server
 - `--dev` — a development build: values handed to `@js` bindings are
   deep-frozen, so a binding mutating its input throws, and the server logs
@@ -92,11 +96,11 @@ Flags:
 An app compiled to JS queries its GraphQL imports through the server: a Live
 `query` posts its GraphQL to `/graphql/<Import>`, and the server sends it on
 with the endpoint and credentials the app's [#dang.toml] configures, which the
-browser never sees. The proxy reaches the app's own imports and nothing else,
-and answers pages of its own origin only; on a loopback address, it also
-refuses requests naming another host, as DNS-rebinding pages do. Like any
-server holding credentials, it relays whatever reaches its port, mutations
-included: mind who can reach it before listening beyond `localhost`.
+browser never sees. The proxy reaches the app's own imports (those its
+`dang.toml` declares) and nothing else, and answers pages of its own origin
+only. Like any server holding credentials, it relays whatever reaches its
+port, mutations included: mind who can reach it before listening beyond
+`localhost`.
 
 ```sh
 $ GITHUB_TOKEN=$(gh auth token) dang serve demos/ghdash
@@ -116,5 +120,5 @@ app.js  client.js  index.html  style.css
 
 `index.html` loads the others by relative paths, so any static file server
 can serve the directory, from any path. The build is a production one unless
-`--dev` is given. An app importing GraphQL is refused, since its queries need
-`dang serve`'s proxy.
+`--dev` is given. An app querying GraphQL, itself or through a module it
+imports, is refused, since its queries need `dang serve`'s proxy.
