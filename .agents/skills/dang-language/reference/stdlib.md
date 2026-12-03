@@ -11,6 +11,8 @@ The built-in surface of Dang itself (everything here is available without any
 - `Path(path: String!) -> Path!` — constructs a normalized Path from any String expression (see the [`Path!` scalar](#path-scalar) below).
 - `URL(raw: String!) -> URL!` — validates a URL reference while preserving its original text; implemented in the Dang prelude (see the `URL!` section below).
 - `SemVer(raw: String!) -> SemVer!` — validates a full semantic version and removes an optional leading `v` (see the `SemVer!` section below).
+- `DateTime(raw: String!) -> DateTime!` — parses an RFC 3339 date-time into an instant, normalized to UTC (see the `DateTime!` section below).
+- `LocalDateTime(dateTime: DateTime!, offsetMinutes: Int! = 0) -> LocalDateTime!` — a DateTime's calendar date and clock at a fixed UTC offset; usually written `t.local(offsetMinutes)` (see the `DateTime!` section below).
 - `JSError(message: String!, name: String!) -> JSError!` — the error a `@js` binding raises (see "Error types"); a binding's Dang fallback can raise the same: `raise JSError(message: "bad date", name: "RangeError")`.
 - `Regexp(pattern: String!) -> Regexp!` — compiles a pattern from any String expression; raises `invalid regexp "...": ...` when it doesn't compile (see `String!` regex methods below).
 - `print(value: a) -> Null` — write a value to stdout (newline-terminated).
@@ -206,6 +208,54 @@ remains unequal even when `.compare` returns 0. Ordinary scalar ordering and
 Construction, comparison and bumping accept arbitrarily long decimal numbers;
 only the Int-valued component getters impose Int's range. Use `.core` to drop
 suffixes without incrementing (including graduating a prerelease to its core).
+
+## `DateTime!` scalar
+
+`DateTime(raw: String!)` parses an RFC 3339 date-time (GitHub's `DateTime`, ISO
+8601's extended form): `2026-11-28T14:03:11Z`, with an offset
+(`-05:00`, `+05:30`) or `Z`, optional fractional seconds, `T`/`t`/space
+between date and time. Seconds and the offset are required; a date alone,
+second 60, and offsets past `±23:59` are rejected. It is an **instant**,
+normalized on construction to UTC text with milliseconds,
+`2026-11-28T14:03:11.000Z` (what JS's `toISOString` writes): digits past
+milliseconds are dropped, and years outside 0000–9999 raise. So equality,
+`<`/`>`, `.sort` and `.sortBy { pr => pr.updatedAt }` follow the instant,
+`DateTime("2026-11-28T09:03:11-05:00") == "2026-11-28T14:03:11Z"`, and
+`toString`/interpolation/`JSON.encode` give the canonical text. Like any
+Dang-defined scalar it materializes from literals in `DateTime!` slots, `:: DateTime!`
+casts (also from a schema's `DateTime` scalar: `pr.updatedAt :: DateTime!`) and
+`JSON.decode` into `DateTime!` fields; invalid text raises there (at runtime,
+literals too). Durations are plain `Int!` milliseconds.
+
+There is no "now": the current time is impure. A Live component asks its host
+for it with a command (see demos/live's `Live.now`); a script gets one from
+whatever it talks to.
+
+- `DateTime.fromUnixMs(ms: Int!) -> DateTime!` — the instant `ms` milliseconds after 1970-01-01T00:00:00Z (before it when negative); raises outside the range
+- `DateTime.second`, `DateTime.minute`, `DateTime.hour`, `DateTime.day -> Int!` — durations in milliseconds (1000, 60000, 3600000, 86400000): `t.add(90 * DateTime.day)`
+- `.unixMs -> Int!` — milliseconds since the epoch
+- `.string -> String!` — the canonical UTC text
+- `.add(ms: Int!) -> DateTime!` — later by `ms` (earlier when negative)
+- `.since(earlier: DateTime!) -> Int!` — milliseconds from `earlier` to this time (negative if `earlier` is later)
+- `.compare(other: DateTime!) -> Int!` — -1, 0 or 1 by instant
+- `.relative(now: DateTime!) -> String!` — compact elapsed time from this time to `now`, rounded down: `45s`, `12m`, `3h`, `2d` (under 30 days), `4mo` (30-day months); a time after `now` is `0s`. Append `" ago"` yourself
+- `.local(offsetMinutes: Int! = 0) -> LocalDateTime!` — the time on a clock `offsetMinutes` **ahead of** UTC (`-300` for UTC-5; RFC 3339's sign, the opposite of JS's `getTimezoneOffset()`). A fixed offset, not a time zone: no daylight-saving rules
+
+### `LocalDateTime` object
+
+`LocalDateTime(dateTime, offsetMinutes)` (or `dateTime.local(offsetMinutes)`)
+raises unless the offset is within ±23:59 and the local time within 0000–9999.
+
+- `.dateTime -> DateTime!`, `.offsetMinutes -> Int!` — what it was made of
+- `.year`, `.month` (1–12), `.day` (1–31), `.hour` (0–23), `.minute`, `.second`, `.millisecond -> Int!` — the local calendar date and clock
+- `.weekday -> Int!` — 0 (Sunday) through 6 (Saturday), like Go's `time.Weekday` and JS's `getDay()`
+- `.monthName`, `.weekdayName -> String!` — English names (`"November"`, `"Saturday"`); `.truncate(3)` abbreviates
+- `.dayKey -> String!` — the local date as `YYYY-MM-DD`, a key for bucketing by local day: `times.groupBy { t => t.local(offset).dayKey }`
+- `.string -> String!` — RFC 3339 at this offset (`2026-11-28T09:03:11-05:00`, `Z` at 0), milliseconds only when nonzero
+- `.startOfDay -> LocalDateTime!` — local midnight of the same day
+
+With a fixed offset, a local day is exactly `DateTime.day` long, so the last 90
+local days are `[89, 88, ..., 0].map { i => now.add(-i * DateTime.day).local(offset).dayKey }`.
 
 ## `[T]!` methods (lists)
 

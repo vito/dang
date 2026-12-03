@@ -342,6 +342,7 @@ pass test_string_truncate.dang
 pass test_strings.dang
 pass test_subtraction.dang
 pass test_symbol_block_arg.dang
+pass test_time.dang
 compile test_to_json_deprecated.dang: test_to_json_deprecated.dang:12:15: YAML encoding and decoding are not supported by the JS backend yet;
 pass test_toplevel_init.dang
 pass test_toplevel_narrowing.dang

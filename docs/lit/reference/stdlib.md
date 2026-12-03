@@ -84,6 +84,37 @@ endpoint.string
 
 \stdlib-methods{URL}
 
+## `DateTime!` methods
+
+`DateTime("2026-11-28T09:03:11-05:00")` parses an RFC 3339 date-time (GitHub's
+`DateTime`) into an instant, normalized to UTC text with milliseconds:
+`2026-11-28T14:03:11.000Z`. Equality, `<` and `.sort` therefore compare
+instants. Durations are `Int!` milliseconds: `DateTime.second`, `DateTime.minute`,
+`DateTime.hour` and `DateTime.day` spell the units, and `DateTime.fromUnixMs(ms)` makes a
+DateTime from milliseconds since the epoch. There is no way to ask for the current
+time: it arrives from outside, like any input.
+
+`.local(offsetMinutes)` views the instant on a clock at a fixed UTC offset
+(`-300` for UTC-5), with its calendar date and time of day.
+
+\literate-fences
+
+```dang
+let now = DateTime("2026-11-28T14:03:11Z")
+let merged: [DateTime!]! = ["2026-11-27T23:00:00-05:00", "2026-11-28T03:00:00Z", "2026-11-28T09:00:00Z"]
+merged.groupBy { t => t.local(-300).dayKey }.map { day, ts => ts.length }
+```
+
+```dang
+DateTime("2026-11-28T11:00:00Z").relative(now) + " ago"
+```
+
+\stdlib-methods{DateTime}
+
+### `LocalDateTime`
+
+\stdlib-methods{LocalDateTime}
+
 ## `[T]!` methods
 
 > See [#collections]. List methods are registered on the `List` module, so signatures show the element type as the type variable `a` (and block result types as `b`). Block params are named `item`/`index` — and `acc` for `.reduce`.

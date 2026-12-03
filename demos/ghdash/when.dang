@@ -1,5 +1,5 @@
-# Time, for now: everything the dashboard does with timestamps, in one place,
-# until Dang has a Time library to replace this file. Timestamps are RFC 3339
+# DateTime, for now: everything the dashboard does with timestamps, in one place,
+# until Dang has a DateTime library to replace this file. Timestamps are RFC 3339
 # strings: GitHub's, in UTC ("2026-12-03T10:00:00Z"), and the server's, with
 # its zone's offset and fractions of a second. They're read against a fixed
 # now (the fixture's), and shown in UTC, so the view is the same wherever and
