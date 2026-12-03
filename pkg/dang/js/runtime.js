@@ -2189,7 +2189,12 @@ function $gqLit(v) {
 async function $gqRun(imp, op, path, sel, spec) {
   let text = sel;
   for (let i = path.length - 1; i >= 0; i--) text = path[i][1] + (text ? " { " + text + " }" : "");
-  const body = JSON.stringify({ query: op + " { " + text + " }" });
+  // Name the operation, as the interpreter's query builder does ("query
+  // Query { ... }"), and send that name: a proxy relaying through a client
+  // that always sends operationName would otherwise send "", which servers
+  // like GitHub's refuse ("No operation named \"\"").
+  const name = op === "mutation" ? "Mutation" : "Query";
+  const body = JSON.stringify({ query: op + " " + name + " { " + text + " }", operationName: name });
   let res;
   try {
     if ($gq.post) res = await $gq.post(imp, body);
