@@ -1,0 +1,171 @@
+import Html
+import Live
+import Test
+
+# A search over the test suite's GraphQL server (tests/gqlserver), querying
+# it with Live's query commands: on a server, the server runs them; in a
+# browser, the page posts them to its host, which holds the credentials.
+type Hit {
+  kind: String!
+  label: String!
+}
+
+type Load {
+}
+
+type Loaded {
+  greeting: String!
+  users: Int!
+}
+
+type Draft {
+  text: String!
+}
+
+type Search {
+}
+
+type Found {
+  total: Int!
+  hits: [Hit!]!
+}
+
+type More {
+}
+
+type Page {
+  titles: [String!]!
+  cursor: String
+  more: Boolean!
+}
+
+# Asks for a field the server always fails, to show the error path.
+type Break {
+}
+
+type Failed {
+  message: String!
+}
+
+union Msg = Load | Loaded | Draft | Search | Found | More | Page | Break | Failed
+
+type Finder implements Component[Msg!] {
+  greeting: String! = ""
+  draft: String! = ""
+  busy: Boolean! = false
+  total: Int = null
+  hits: [Hit!]! = []
+  titles: [String!]! = []
+  cursor: String = null
+  hasMore: Boolean! = true
+  error: String = null
+
+  update(msg: Msg!): Finder! {
+    case (msg) {
+      l: Load! => {
+        # Two queries at once: the record's fields are independent.
+        emit query {
+          {{
+            me: primaryUser.{{name}},
+            info: serverInfo.{{version, users: totalUsers}}
+          }}
+        }.map { r => Loaded("${r.me.name} on ${r.info.version}", r.info.users) }
+      }
+      l: Loaded! => {
+        greeting = l.greeting
+        emit nextPage
+      }
+      d: Draft! => { draft = d.text }
+      s: Search! => {
+        busy = true
+        error = null
+        emit query {
+          searchConnection(query: draft.trimSpace).{{
+            totalCount,
+            edges.{{
+              node.{{
+                ... on User {{ name, status }}
+                ... on Post {{ heading: title, author.{{name}} }}
+              }}
+            }}
+          }}
+        }.map { r =>
+          # Widened to Msg!, which rescuing's message must be too.
+          Found(
+            r.totalCount,
+            r.edges.map { e =>
+              case (e.node) {
+                u: User! => Hit("user", "${u.name} (${toString(u.status).toLower})")
+                p: Post! => Hit("post", "${p.heading} by ${p.author.name}")
+              }
+            },
+          ) :: Msg!
+        }.rescuing { e => Failed(e.message) }
+      }
+      f: Found! => {
+        busy = false
+        total = f.total
+        hits = f.hits
+      }
+      m: More! => { emit nextPage }
+      p: Page! => {
+        titles += p.titles
+        cursor = p.cursor
+        hasMore = p.more
+      }
+      b: Break! => {
+        busy = true
+        emit query { primaryUser.{{alwaysFails}} }.map { r => Found(0, []) :: Msg! }.rescuing { e =>
+          Failed(e.message)
+        }
+      }
+      f: Failed! => {
+        busy = false
+        error = f.message
+      }
+    }
+    self
+  }
+
+  # The primary user's next page of posts, after the cursor.
+  let nextPage: Cmd[Msg!]! {
+    query {
+      primaryUser.posts(first: 1, after: cursor).{{
+        posts.{{title}},
+        pageInfo.{{hasNextPage, endCursor}}
+      }}
+    }.map { r =>
+      Page(r.posts.map { p => p.title }, r.pageInfo.endCursor, r.pageInfo.hasNextPage)
+    }
+  }
+
+  view: Node[Msg!]! {
+    section(class: "search") {[
+      h1(greeting),
+      form(on: [onSubmit(Search)]) {[
+        input(value: draft, placeholder: "Search users and posts", on: [onInput { v => Draft(v) }]),
+        button("Search", disabled: busy),
+        button("Break", type: BUTTON, on: [onClick(Break)]),
+      ]},
+      p(
+        if (error != null) {
+          "Failed: ${error}"
+        } else if (total == null) {
+          ""
+        } else {
+          "${total} found"
+        },
+        class: if (error != null) { "error" } else { null },
+      ),
+      ul(class: "hits") { hits.map { h => li("${h.kind}: ${h.label}") } },
+      h2("Posts"),
+      ul(class: "posts") { titles.map { t => li(t) } },
+      button("More", disabled: !hasMore, on: [onClick(More)]),
+    ]}
+  }
+}
+
+"""
+The app the host serves: each visitor gets their own runtime, starting here.
+"""
+let live = start(Finder, init: Load)

@@ -5,7 +5,9 @@ object. A command that answers turns its result, JSON text, into a message
 with decode, which the runtime then dispatches.
 
 Commands are plain data and decode is pure, so a host can perform them where
-it likes: the browser runs a server-side app's commands, and answers.
+it likes: the browser runs a server-side app's commands, and answers. A
+query (see query) is the exception: its GraphQL runs where the runtime is,
+the host performing it with Runtime.perform, or in a browser Cmd.perform.
 
 Covariant: a command for one message (Cmd[Loaded!]) is a command for the
 union it belongs to (Cmd[Msg!]), so it can be emitted where the union's are.
@@ -36,14 +38,68 @@ type Cmd[+m] {
   }
 
   """
+  For a query (see query): the message it makes, once it has run its GraphQL.
+  A host runs it with perform.
+  """
+  run: m @async { raise "${module}.${name} runs nothing" }
+
+  """
+  The message for an error the command's run raised. A pure function, stored
+  in the command; without one (see rescuing), the error is the host's.
+  """
+  fail(error: Error!): m { raise error }
+
+  """
+  The command making f of an error its run raises, a failed query's, instead
+  of raising it: `query { ... }.map { r => Loaded(r) }.rescuing { e =>
+  Failed(e.message) }`. Sealed like decoding.
+  """
+  rescuing(&f(error: Error!): m): Cmd[m]! {
+    self.fail = f
+    self
+  }
+
+  """
+  What a host performing a query runs: the message run makes, or fail of the
+  error it raises. In a browser it is asynchronous, the host waiting for the
+  query's response (see @async).
+  """
+  perform: m @async {
+    run rescue {
+      e: Error! => fail(e)
+    }
+  }
+
+  """
   The command sending f of the message this one sends: how a parent forwards
   a child's commands as its own,
-  `child.update(msg) handle { c: Cmd => emit c.map { m => At(i, m) } }`.
+  `child.update(msg) handle { c: Cmd => emit c.map { m => At(i, m) } }`, and
+  how a query's result becomes a message.
   """
   map[b](&f(msg: m): b): Cmd[b]! {
     let c: Cmd[b]! = Cmd(module, name, args: args)
+    let mapped: b @async { f(run) }
+    let failed(error: Error!): b { f(fail(error)) }
+    c.run = &mapped
+    c.fail = &failed
     if (answers) { c.decoding { r => f(decode(r)) } } else { c }
   }
+}
+
+"""
+Runs q, GraphQL against one of the app's imports, the command answering with
+its result (a Cmd[r], whose map makes the message): `query {
+searchConnection(query: q).{{ totalCount }} }.map { r => Found(r.totalCount)
+}`. The host runs the block: a server where the component is, a browser by
+posting the query to its host, which sends it on with the import's
+credentials. So the block is for querying: its result is data, selected
+with {{ }}, not a GraphQL object to select from later, and a failure, a
+GraphQL error included, raises (see rescuing).
+"""
+query[r](&q: r @async): Cmd[r]! {
+  let c: Cmd[r]! = Cmd("graphql", "query", answers: true)
+  c.run = &q
+  c
 }
 
 """

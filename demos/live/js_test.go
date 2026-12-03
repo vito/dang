@@ -150,6 +150,15 @@ type fakeTimer struct {
 	ms int64
 }
 
+// searchScript drives the search app, which queries tests/gqlserver: it
+// starts by loading a greeting and the first page of posts.
+var searchScript = jsScript{app: "search", events: []jsEvent{
+	{Version: 2, Path: "1.0", Type: "input", Value: "o"},
+	{Version: 3, Path: "1", Type: "submit"},
+	{Version: 5, Path: "1.2", Type: "click"},
+	{Version: 7, Path: "6", Type: "click"},
+}}
+
 // wireCommand is a command as a runtime sends it to its host.
 type wireCommand struct {
 	ID     int    `json:"id"`
@@ -165,6 +174,8 @@ type fakeHost struct {
 	storage map[string]string
 	log     []string
 	answer  func(id int, result string) (view, cmds string)
+	// perform runs a query command where the runtime is.
+	perform func(id int) (view, cmds string)
 
 	// clock is the time now answers with, in unix ms, and timers the
 	// timers armed and not fired yet, oldest first (see fire).
@@ -222,6 +233,9 @@ func (h *fakeHost) render(t *testing.T, view, cmds string) {
 			h.render(t, view, cmds)
 		case "time.after":
 			h.timers = append(h.timers, fakeTimer{c.ID, args.MS})
+		case "graphql.query":
+			view, cmds := h.perform(c.ID)
+			h.render(t, view, cmds)
 		case "dom.focus":
 		default:
 			t.Fatalf("unknown command %+v", c)
@@ -269,6 +283,13 @@ func serverLog(t *testing.T, script jsScript) []string {
 		view, cmds, err := v.handle(ctx, mod, answerSrc(wireAnswer{ID: id, Result: result}))
 		if err != nil {
 			t.Fatalf("answer %d: %v", id, err)
+		}
+		return view, cmds
+	}
+	host.perform = func(id int) (string, string) {
+		view, cmds, err := v.handle(ctx, mod, performSrc(wirePerform{ID: id}))
+		if err != nil {
+			t.Fatalf("perform %d: %v", id, err)
 		}
 		return view, cmds
 	}
