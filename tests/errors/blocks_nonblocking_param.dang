@@ -1,0 +1,8 @@
+nap(ms: Int!): Int! {
+  Time.sleep(ms)
+  ms
+}
+
+apply(&f(x: Int!): Int! @nonblocking): Int! { f(1) }
+
+apply { x => nap(x) }

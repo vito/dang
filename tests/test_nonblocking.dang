@@ -1,0 +1,57 @@
+# @nonblocking restricts what a function may do: it may not wait on the world
+# outside the program. Everything else blocks as it likes.
+
+nap(ms: Int!): Int! {
+  Time.sleep(ms)
+  ms
+}
+
+inc(x: Int!): Int! { x + 1 }
+
+apply(&f(x: Int!): Int! @nonblocking): Int! { f(1) }
+
+@nonblocking
+pure(x: Int!): Int! { apply { y => inc(y) + x } }
+
+assert("a pure block passes for a @nonblocking parameter") { pure(2) == 4 }
+
+# A script sleeps, and fans out over blocks that do, as Dagger code does with
+# `ctrs.map { c => c.stdout }`.
+assert("a script fans out over blocking blocks") {
+  [3, 1, 2].map { ms => nap(ms) } == [3, 1, 2]
+}
+
+type Box {
+  @nonblocking
+  step(x: Int!): Int! { x }
+
+  @nonblocking
+  run(x: Int!): Int! { step(x) }
+}
+
+# A method assigned over a @nonblocking one is checked where it is assigned,
+# so calling it doesn't block.
+let swapped(b: Box!): Box! {
+  b.step = &inc
+  b
+}
+
+assert("a @nonblocking method assigned over runs") { swapped(Box).run(1) == 2 }
+
+interface Shape {
+  @nonblocking
+  area: Int!
+}
+
+type Square implements Shape {
+  side: Int!
+
+  area: Int! { side * side }
+}
+
+@nonblocking
+total(shapes: [Shape!]!): Int! { shapes.reduce(0) { acc, s => acc + s.area } }
+
+assert("a @nonblocking interface member dispatches") {
+  total([Square(2), Square(3)]) == 13
+}

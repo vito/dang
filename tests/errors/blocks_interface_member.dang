@@ -1,0 +1,6 @@
+interface Source {
+  fetch(key: String!): String!
+}
+
+@nonblocking
+lookup(s: Source!): String! { s.fetch("k") }

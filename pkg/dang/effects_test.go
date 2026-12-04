@@ -896,6 +896,40 @@ func TestEffectSummary(t *testing.T) {
 	}
 }
 
+// Hover shows what blocks, through the calls that reach it.
+func TestEffectSummaryBlocks(t *testing.T) {
+	src := `
+		nap(ms: Int!): Int! { Time.sleep(ms); ms }
+		wait(ms: Int!): Int! { nap(ms) }
+		quick(x: Int!): Int! { x + 1 }
+		run: Int! {
+			let n = 0
+			bump: Int! { n += wait(1); n }
+			bump
+		}
+	`
+	parsed, err := ParseWithRecovery("effects", []byte(src))
+	require.NoError(t, err)
+	file := parsed.(*FileBlock)
+	typeScope, _ := BuildScopesFromImports("", nil)
+	_, err = InferFormsWithPhases(context.Background(), file.Forms, typeScope, hm.NewSimpleFresher())
+	require.NoError(t, err)
+	var got []string
+	file.Walk(func(n Node) bool {
+		if fd, ok := n.(*FunDecl); ok && fd.Inferred != nil {
+			got = append(got, fd.Named+": "+EffectSummary(fd.Inferred))
+		}
+		return true
+	})
+	require.Equal(t, []string{
+		"nap: blocks",
+		"wait: blocks",
+		"quick: ",
+		"run: blocks",
+		"bump: writes n; blocks",
+	}, got)
+}
+
 func TestClosureEscapes(t *testing.T) {
 	runEffectCases(t, []effectCase{
 		{

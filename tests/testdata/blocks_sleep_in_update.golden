@@ -1,0 +1,11 @@
+[1m[31mError:[0m `Clock.update` is @nonblocking (Component), but it blocks here: calls `Time.sleep`, which blocks; use `after(ms, msg)`, a command whose msg the host sends to update once ms have passed
+  [2m[34m--> errors/blocks_sleep_in_update.dang:11:5[0m
+ [2m    |[0m
+ [2m  9 | [0m
+ [2m 10 |   update(msg: Tick!): Clock! {[0m
+ [2m[34m[1m 11 | [0m    Time.sleep(1000)
+[2m           [31m^^^^^^^^^^^^^^^^[0m
+ [2m 12 |     ticks += 1[0m
+ [2m 13 |     self[0m
+ [2m    |[0m
+

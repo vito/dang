@@ -1,0 +1,9 @@
+inc(x: Int!): Int! { x + 1 }
+
+let steps = [&inc]
+
+@nonblocking
+first(x: Int!): Int! {
+  let step = steps[0]!
+  step(x)
+}

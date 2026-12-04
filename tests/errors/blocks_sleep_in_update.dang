@@ -1,0 +1,17 @@
+import HTML
+import Live
+
+type Tick {
+}
+
+type Clock implements Component[Tick!] {
+  ticks: Int! = 0
+
+  update(msg: Tick!): Clock! {
+    Time.sleep(1000)
+    ticks += 1
+    self
+  }
+
+  view: Node[Tick!]! { p("${ticks}") }
+}

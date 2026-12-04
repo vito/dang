@@ -1,0 +1,11 @@
+[1m[31mError:[0m `first` is @nonblocking, but it blocks here: calls `step`, a function value whose code Dang can't see; call the function by name instead, or take it as a @nonblocking parameter, so what is passed there is checked
+  [2m[34m--> errors/blocks_stored_function.dang:8:3[0m
+ [2m    |[0m
+ [2m  6 | first(x: Int!): Int! {[0m
+ [2m  7 |   let step = steps[0]![0m
+ [2m[34m[1m  8 | [0m  step(x)
+[2m         [31m^^^^^^^[0m
+ [2m  9 | }[0m
+ [2m 10 | [0m
+ [2m    |[0m
+

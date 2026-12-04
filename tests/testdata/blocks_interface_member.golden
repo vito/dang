@@ -1,0 +1,10 @@
+[1m[31mError:[0m `lookup` is @nonblocking, but it blocks here: calls `Source.fetch`, an interface member, which may run any implementation; declare `Source.fetch` @nonblocking, binding every implementation
+  [2m[34m--> errors/blocks_interface_member.dang:6:31[0m
+ [2m    |[0m
+ [2m  4 | [0m
+ [2m  5 | @nonblocking[0m
+ [2m[34m[1m  6 | [0mlookup(s: Source!): String! { s.fetch("k") }
+[2m                                     [31m^^^^^^^^^^^^[0m
+ [2m  7 | [0m
+ [2m    |[0m
+

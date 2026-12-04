@@ -1,0 +1,10 @@
+[1m[31mError:[0m `apply`'s parameter `f` is @nonblocking, so this block must not block, but it does: it calls `nap`, which calls `Time.sleep`, which blocks (blocks_nonblocking_param.dang:2); use `after(ms, msg)`, a command whose msg the host sends to update once ms have passed
+  [2m[34m--> errors/blocks_nonblocking_param.dang:8:7[0m
+ [2m    |[0m
+ [2m  6 | apply(&f(x: Int!): Int! @nonblocking): Int! { f(1) }[0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0mapply { x => nap(x) }
+[2m             [31m^^^^^^^^^^^^^^^[0m
+ [2m  9 | [0m
+ [2m    |[0m
+

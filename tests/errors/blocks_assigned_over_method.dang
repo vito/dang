@@ -1,0 +1,14 @@
+nap(x: Int!): Int! {
+  Time.sleep(x)
+  x
+}
+
+type Box {
+  @nonblocking
+  step(x: Int!): Int! { x }
+}
+
+let slow(b: Box!): Box! {
+  b.step = &nap
+  b
+}

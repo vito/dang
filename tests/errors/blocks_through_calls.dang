@@ -1,0 +1,9 @@
+nap(ms: Int!): Int! {
+  Time.sleep(ms)
+  ms
+}
+
+wait(ms: Int!): Int! { nap(ms) }
+
+@nonblocking
+quick(x: Int!): Int! { wait(x) + 1 }
