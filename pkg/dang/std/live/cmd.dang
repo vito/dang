@@ -115,7 +115,13 @@ type Cmd[+m] {
   andThen[b](&f(msg: m): Cmd[b]!): Cmd[b]! {
     let c: Cmd[b]! = Cmd(module, name, args: args, answers: true, chained: true)
     if (chained) {
-      let further(result: String!): Cmd[b]! { next(result).andThen { x => f(x) } }
+      # An error the chain rescues is its message, which f follows too.
+      let further(result: String!): Cmd[b]! {
+        let following = next(result) rescue {
+          e: Error! => return f(fail(e))
+        }
+        following.andThen { x => f(x) }
+      }
       c.next = &further
     } else {
       let following(result: String!): Cmd[b]! { f(respond(result)) }

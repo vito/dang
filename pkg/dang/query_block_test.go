@@ -186,6 +186,60 @@ pub out: String! {
 	require.Equal(t, want, strings.TrimSpace(string(got)))
 }
 
+// A fragment's name is a projection of its condition's type only: another
+// type's data with the same fields isn't one.
+func TestQueryBlockFragmentCondition(t *testing.T) {
+	program := `import Test
+
+fragment UserName on User {{ name }}
+
+let who(u: UserName!): String! { u.name }
+
+let q = GraphQL.query { search(query: "z").{{ ... on User {{ name }}, ... on Post {{ name: title }} }} }
+
+pub out: [String!]! {
+  q.decode("{\"data\": {\"f0\": []}}").map { x =>
+    case (x) {
+      u: User! => who(u)
+      p: Post! => who(p)
+    }
+  }
+}
+`
+	dir := writeFiles(t, queryBlockFiles(program))
+	err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+	require.ErrorContains(t, err, "cannot use Test.Post! as UserName!")
+}
+
+// A chain to a leaf through a nullable field is null when the field is, in
+// both backends.
+func TestQueryBlockNullChain(t *testing.T) {
+	program := `import Test
+
+let q = GraphQL.query { user(name: "x").status }
+
+pub out: String! { toString(q.decode("{\"data\": {\"f0\": null}}")) }
+`
+	dir := writeFiles(t, queryBlockFiles(program+"\nprint(out)\n"))
+	var out bytes.Buffer
+	ctx := ioctx.StdoutToContext(context.Background(), &out)
+	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
+	require.Equal(t, "null", strings.TrimSpace(out.String()))
+
+	jsDir := writeFiles(t, queryBlockFiles(program))
+	js, err := CompileJS(context.Background(), filepath.Join(jsDir, "main.dang"), JSOptions{})
+	require.NoError(t, err)
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	bundle := filepath.Join(jsDir, "main.js")
+	require.NoError(t, os.WriteFile(bundle, []byte(js), 0o644))
+	got, err := exec.Command(node, "-e", `const D = require(process.argv[1]); console.log(typeof D.out === "function" ? D.out() : D.out);`, bundle).CombinedOutput()
+	require.NoError(t, err, string(got))
+	require.Equal(t, "null", strings.TrimSpace(string(got)))
+}
+
 // Live's andThen chains on a chained command too: each answer makes the
 // next command, the last one's the message.
 func TestQueryBlockAndThenChains(t *testing.T) {
@@ -207,17 +261,27 @@ let third = second.next(r2)
 print(second.args)
 print(third.args)
 print(third.respond(r3))
+
+# A chain's rescuing makes its error a message, which andThen follows.
+let rescued = query { users.{{ name }} }.andThen { a =>
+  query { user(name: a[0]!.name).{{ name }} }.map { u => "found" }
+}.rescuing { e => "rescued: ${e.message}" }.andThen { s =>
+  query { users(first: 1).{{ name }} }.map { us => s }
+}
+let bad = "{\"data\": null, \"errors\": [{\"message\": \"nope\"}]}"
+print(rescued.next(bad).respond(r3))
 `
 	dir := writeFiles(t, queryBlockFiles(program))
 	var out bytes.Buffer
 	ctx := ioctx.StdoutToContext(context.Background(), &out)
 	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	require.Len(t, lines, 3)
+	require.Len(t, lines, 4)
 	require.Contains(t, lines[0], `user(name: $v0)`)
 	require.Contains(t, lines[0], `"variables":{"v0":"ann"}`)
 	require.Contains(t, lines[1], `users(first: $v0)`)
 	require.Equal(t, "ann: 1", lines[2])
+	require.Equal(t, "rescued: nope", lines[3])
 }
 
 // cannedClient answers each query with the data canned for its document,

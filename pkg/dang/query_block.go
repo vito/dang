@@ -742,7 +742,21 @@ func (n *queryBlockNode) decodeRoot(ctx context.Context, s *queryShape, raw any)
 	case s.sel != nil:
 		v, err = s.sel.convertGraphQLResultToModule(raw, s.sel.Fields, p.schema, last, p.types, nil)
 	default:
+		// A leaf past a nullable field of the chain is null when that field
+		// is, as its type says: a null answered partway along is no error.
+		throughNullable := false
+		for _, f := range s.chain[:len(s.chain)-1] {
+			if f.TypeRef.Kind != introspection.TypeKindNonNull {
+				throughNullable = true
+			}
+		}
+		if raw == nil && !isNonNull(s.typ) {
+			return NullValue{}, nil
+		}
 		v, err = queryMapLists(raw, s.listed, func(raw any) (Value, error) {
+			if raw == nil && throughNullable {
+				return NullValue{}, nil
+			}
 			return graphQLResultToValue(raw, last.TypeRef, "", p.schema, p.types, nil)
 		})
 	}
