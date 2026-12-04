@@ -80,6 +80,8 @@ type effCall struct {
 	eff  *Effect
 	node Node
 	name string
+	// stored marks a function assigned over a method, at node.
+	stored bool
 }
 
 // effResolved is what solving found of a body: its flags, and for each the
@@ -169,7 +171,7 @@ func markBlocks(ctx context.Context, node Node, what, hint string) {
 
 const (
 	hintGraphQL = "put it in a query block and compute with the data in .map"
-	hintUnknown = "declare the function's type @nonblocking where it is declared (a field, parameter or interface member), so what is stored there is checked instead"
+	hintUnknown = "call the function by name instead, or take it as a @nonblocking parameter, so what is passed there is checked"
 )
 
 // markGraphQLBlocks records GraphQL run at node outside a query block.
@@ -198,6 +200,21 @@ func noteFlagCall(ctx context.Context, callee *Effect, node Node, name string) {
 // a function value Dang can't see into, `blocks`.
 func absorbCallee(ctx context.Context, env hm.Env, fnType hm.Type, node, fun Node, name string) {
 	if fnTypeOf(fnType) == nil {
+		return
+	}
+	switch unwrapGrouped(fun).(type) {
+	case *Symbol, *Select, *FunctionRef:
+	default:
+		// A function read out of a list, returned by a call, ...: any
+		// value of its type, whatever effect the type was inferred with.
+		if e := anyEffectOf(fnType); (e == nil || e.kind != effParam) && !inQueryBlock(ctx) {
+			markFlag(ctx, effBlocks, &effSource{
+				node:    node,
+				what:    fmt.Sprintf("calls `%s`, a function value whose code Dang can't see", name),
+				hint:    hintUnknown,
+				unknown: true,
+			})
+		}
 		return
 	}
 	if sel, ok := unwrapGrouped(fun).(*Select); ok {
@@ -387,6 +404,29 @@ func gqlListReceiver(recv Node) bool {
 	return false
 }
 
+// launderFunctionValue returns t, the type of value bound to a name, without
+// its function effect when value isn't lexically a function (a name, `&x`,
+// a block or a method): a function read out of a list or returned by a call
+// may be any value of its type, whatever effect the type was inferred with.
+// Calling the name is then calling a function Dang can't see into. A closure
+// writing outside itself keeps its effect: it can't have been stored.
+func launderFunctionValue(t hm.Type, value Node) hm.Type {
+	ft := fnTypeOf(t)
+	e := effectOf(t)
+	if ft == nil || e == nil || e.kind != effClosure || e.impure() || len(e.params) > 0 {
+		return t
+	}
+	switch unwrapGrouped(value).(type) {
+	case *Symbol, *FunctionRef, *BlockArg, *FunDecl, *Select:
+		return t
+	}
+	laundered := ft.WithEffect(nil)
+	if _, ok := t.(hm.NonNullType); ok {
+		return hm.NonNullType{Type: laundered}
+	}
+	return laundered
+}
+
 // unwrapFnRef returns what `&x` refers to.
 func unwrapFnRef(n Node) Node {
 	n = unwrapGrouped(n)
@@ -454,7 +494,7 @@ func noteFunctionStore(ctx context.Context, targetType, valueType hm.Type, value
 	case te.kind == effClosure:
 		switch {
 		case ve != nil && ve.kind == effClosure:
-			te.stored = append(te.stored, effCall{eff: ve, node: value, name: name})
+			te.stored = append(te.stored, effCall{eff: ve, node: value, name: name, stored: true})
 		case ve != nil && ve.kind == effOpaque && ve.flags&effBlocks == 0:
 		case ve != nil && ve.kind == effParam && ve.nonblocking != "":
 			// Checked where the function is passed.
@@ -470,7 +510,7 @@ func noteFunctionStore(ctx context.Context, targetType, valueType hm.Type, value
 				src = &effSource{node: value, what: ve.sourceWhat(name), hint: ve.sourceHint()}
 			}
 			u.flags, u.sources = effBlocks, map[effFlags]*effSource{effBlocks: src}
-			te.stored = append(te.stored, effCall{eff: u, node: value, name: name})
+			te.stored = append(te.stored, effCall{eff: u, node: value, name: name, stored: true})
 		}
 	case te.kind == effOpaque && te.nonblocking != "":
 		s := blockingSolver(ctx)
@@ -521,6 +561,11 @@ func resolveFlags(bodies []*Effect) {
 		}
 	}
 	has := func(e *Effect, f effFlags) bool { return e.resolved != nil && e.resolved.flags&f != 0 }
+	// What a caller gets of a callee: a @nonblocking callee doesn't block
+	// its callers, whatever its body does, which is reported at it.
+	passes := func(e *Effect, f effFlags) bool {
+		return has(e, f) && !(f == effBlocks && e.nonblockingWhy() != "")
+	}
 	for changed := true; changed; {
 		changed = false
 		for _, e := range all {
@@ -530,14 +575,14 @@ func resolveFlags(bodies []*Effect) {
 				}
 				for _, edges := range [][]effCall{e.calls, e.stored} {
 					for i := range edges {
-						if c := &edges[i]; !has(e, f) && has(c.eff, f) {
+						if c := &edges[i]; !has(e, f) && passes(c.eff, f) {
 							e.resolved.flags |= f
 							e.resolved.via[f] = c
 							changed = true
 						}
 					}
 				}
-				if !has(e, f) && e.ctorBody != nil && has(e.ctorBody, f) {
+				if !has(e, f) && e.ctorBody != nil && passes(e.ctorBody, f) {
 					e.resolved.flags |= f
 					e.resolved.via[f] = &effCall{eff: e.ctorBody, name: e.ctorBody.name + "'s field defaults"}
 					changed = true
@@ -573,15 +618,25 @@ func describeBlocking(e *Effect) (Node, string, string) {
 	if len(path) == 0 {
 		return src.node, src.what, src.hint
 	}
+	steps := path
+	stored := path[0].stored
+	if stored {
+		steps = path[1:]
+	}
 	var via []string
-	for _, c := range path {
+	for _, c := range steps {
 		if c.name != "" && c.eff.name != "block" {
 			via = append(via, "`"+c.name+"`")
 		}
 	}
 	msg := src.what
 	if len(via) > 0 {
-		msg = fmt.Sprintf("it calls %s, which %s", strings.Join(via, " → "), strings.TrimPrefix(src.what, "it "))
+		msg = fmt.Sprintf("calls %s, which %s", strings.Join(via, " → "), src.what)
+	}
+	if stored {
+		msg = fmt.Sprintf("`%s` is assigned over it here, and %s", path[0].name, msg)
+	} else if len(via) > 0 {
+		msg = "it " + msg
 	}
 	if loc := locationOf(src.node); loc != "" {
 		msg += " (" + loc + ")"

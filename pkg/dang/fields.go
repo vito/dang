@@ -481,6 +481,7 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 		if err != nil {
 			return nil, err
 		}
+		inferredType = launderFunctionValue(inferredType, s.Value)
 
 		if definedType != nil {
 			if _, err := assignableForValue(env, inferredType, definedType, s.Value); err != nil {
