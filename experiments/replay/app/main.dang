@@ -1,0 +1,155 @@
+import HTML
+
+import IO
+import Live
+
+# A live component whose update reads directly (IO.read stands in for a
+# GraphQL read outside a query block), one message per claim of the
+# suspend-and-replay proposal under test. ../host.js drives it.
+
+type Begin {
+}
+
+"""
+n pages loaded one after another, each shaped (15 units of work), as
+demos/ghdash loads its PRs if its loads were direct reads in update.
+"""
+type Pages {
+  n: Int!
+}
+
+"""
+n independent reads in a map: the waterfall.
+"""
+type Fan {
+  n: Int!
+}
+
+"""
+n elements of two reads each, in a map.
+"""
+type Fan2 {
+  n: Int!
+}
+
+type Mut {
+}
+
+type Rand {
+}
+
+type Lazy {
+}
+
+type Tick {
+}
+
+type Safe {
+}
+
+type Keep {
+}
+
+type Emit {
+}
+
+type Noop {
+}
+
+type Typed {
+  text: String!
+}
+
+union Msg = Begin | Pages | Fan | Fan2 | Mut | Rand | Lazy | Tick | Safe | Keep | Emit | Noop | Typed
+
+# A top-level binding that reads: lazily initialized by the JS backend, and
+# kept for the page's life.
+let config = read("config")
+
+type App implements Component[Msg!] {
+  log: [String!]! = []
+  text: String! = ""
+
+  """
+  Whether the view reads too.
+  """
+  badge: Boolean! = false
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      b: Begin! => { log = [read("viewer")] }
+      p: Pages! => {
+        let cursor = "start"
+        let got: [String!]! = []
+        Int.range(0, p.n).each { i =>
+          let page = read("page ${i} after ${cursor}")
+          work(15)
+          got += [page]
+          cursor = "c${i}"
+        }
+        log = got
+      }
+      f: Fan! => {
+        log = Int.range(0, f.n).map { i => read("item ${i}") }
+      }
+      f: Fan2! => {
+        log = Int.range(0, f.n).map { i => read("a ${i}") + read("b ${i}") }
+      }
+      m: Mut! => {
+        let a = mutate("m1")
+        let b = (raise "boom") rescue {
+          e: Error! => "rescued ${e.message}"
+        }
+        let c = read("fails") rescue {
+          e: Error! => "rescued ${e.message}"
+        }
+        let d = read("r1")
+        let e = mutate("m2 with ${d}")
+        log = [a, b, c, d, e]
+      }
+      r: Rand! => {
+        let n = Random.int(0, 1000000)
+        let a = read("a ${n}")
+        let b = read("b")
+        log = [a, b]
+      }
+      l: Lazy! => {
+        let a = config
+        let b = read("other")
+        log = [a, b]
+      }
+      t: Tick! => {
+        let n = tick
+        let a = read("x")
+        log = ["tick ${n}", a]
+      }
+      s: Safe! => {
+        log = safeMap(["a", "b"]) { x => read(x) }
+      }
+      k: Keep! => {
+        keep { x => read(x) }
+        log = ["kept"]
+      }
+      e: Emit! => {
+        emit saveItem("k", "v")
+        let a = read("x")
+        emit focus("#${a}")
+        badge = true
+        log = [a]
+      }
+      n: Noop! => { log = log }
+      t: Typed! => { text = t.text }
+    }
+    self
+  }
+
+  view: Node[Msg!]! {
+    let extra = if (badge) { [li(read("badge"))] } else { [] }
+    div {[
+      input(value: text, on: [onInput { v => Typed(v) }]),
+      ul { log.map { l => li(l) } + extra },
+    ]}
+  }
+}
+
+let live = start(App, init: Begin)

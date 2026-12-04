@@ -1,0 +1,86 @@
+$ dang build --target js experiments/replay/app -o /tmp/app.js
+$ node experiments/replay/host.js /tmp/app.js
+
+== the app's first read, in update(Begin) [lazy=poison]
+Dang.live: FAILED: cycle initializing live
+
+== the app's first read, in update(Begin) [lazy=reset]
+Dang.live: runs=2 requests=1 work=0
+log: ["<viewer>"]
+
+== a lazy top-level binding, then a read [lazy=reset]
+Dang.live: runs=2 requests=1 work=0
+dispatch(Lazy): FAILED: replay diverged at effect #0: the journal holds "read config", the replay asked "read other"
+
+== a lazy top-level binding, then a read [lazy=rollback]
+Dang.live: runs=2 requests=1 work=0
+dispatch(Lazy): runs=3 requests=2 work=0
+log: ["<config>","<other>"]
+
+== sequential pages (ghdash's load as direct reads) [lazy=rollback]
+Dang.live: runs=2 requests=1 work=0
+dispatch(Pages(1)): runs=2 requests=1 work=15
+dispatch(Pages(4)): runs=5 requests=4 work=150
+dispatch(Pages(8)): runs=9 requests=8 work=540
+dispatch(Pages(16)): runs=17 requests=16 work=2040
+dispatch(Pages(32)): runs=33 requests=32 work=7920
+dispatch(Pages(100)): runs=101 requests=100 work=75750
+  5.599031ms of CPU for it, the requests answered at once
+
+== a map of reads [lazy=rollback]
+Dang.live: runs=2 requests=1 work=0
+dispatch(Fan(5)): runs=6 requests=5 work=0
+dispatch(Fan(20)): runs=21 requests=20 work=0
+dispatch(Fan(100)): runs=101 requests=100 work=0
+
+== a map of reads, misses collected [lazy=rollback speculate=map]
+Dang.live: runs=2 requests=1 work=0
+dispatch(Fan(100)): runs=2 requests=100 work=0
+dispatch(Fan2(3)): FAILED: replay diverged at effect #1: the journal holds "read a 1", the replay asked "read b 0"
+
+== 20 input events queued behind one step [lazy=rollback]
+Dang.live: runs=2 requests=1 work=0
+dispatch(Pages(8)), the step in flight: runs=9 requests=8 work=540
+typed 20 characters; the app's text holds 16
+
+== mutations, rescues and a failing read [lazy=rollback]
+Dang.live: runs=2 requests=1 work=0
+dispatch(Mut): runs=5 requests=4 work=0
+performed: ["mutate m1","read fails","read r1","mutate m2 with <r1>"]
+log: ["<m1>","rescued boom","rescued the server said no","<r1>","<m2 with <r1>>"]
+
+== commands emitted around a read, and a read in view [lazy=rollback]
+Dang.live: runs=2 requests=1 work=0
+dispatch(Emit): runs=3 requests=2 work=0
+commands: [{"id":1,"module":"storage","name":"save","args":"{\"key\":\"k\",\"value\":\"v\"}"},{"id":2,"module":"dom","name":"focus","args":"{\"selector\":\"#\\u003cx\\u003e\"}"}] nextId: 3
+html: <div data-version="1"><input value="" data-on="input" data-path="0"><ul><li>&lt;x&gt;</li><li>&lt;badge&gt;</li></ul></div>
+dispatch(Noop): runs=2 requests=1 work=0
+  performed: ["read badge"]
+dispatch(Noop): runs=2 requests=1 work=0
+  performed: ["read badge"]
+dispatch(Noop): runs=2 requests=1 work=0
+  performed: ["read badge"]
+
+== Random before a read [lazy=rollback random=plain]
+Dang.live: runs=2 requests=1 work=0
+dispatch(Rand): FAILED: replay diverged at effect #0: the journal holds "read a 23128", the replay asked "read a 477642"
+
+== Random before a read [lazy=rollback random=journal]
+Dang.live: runs=2 requests=1 work=0
+dispatch(Rand): runs=3 requests=2 work=0
+log: ["<a 97909>","<b>"] performed: ["read a 97909","read b"]
+
+== a stateful @js binding [lazy=rollback]
+Dang.live: runs=2 requests=1 work=0
+dispatch(Tick): runs=2 requests=1 work=0
+log: ["tick 2","<x>"] (the binding was called once per run)
+
+== a @js binding that catches what its callback throws [lazy=rollback]
+Dang.live: runs=2 requests=1 work=0
+dispatch(Safe): runs=1 requests=0 work=0
+log: ["?","?"] performed: []
+
+== a @js binding that keeps its callback [lazy=rollback]
+Dang.live: runs=2 requests=1 work=0
+dispatch(Keep): runs=1 requests=0 work=0
+later, from JS: threw Suspend(read z) with no step to catch it

@@ -1,0 +1,55 @@
+# Stand-ins for the effects a suspend-and-replay host would journal, as @js
+# bindings, so that real compiled Dang can be driven against a mock journal
+# (../host.js) without building the feature. The Dang bodies are never run:
+# the experiment only makes sense compiled to JS.
+import JS
+
+"""
+A GraphQL read outside a query block: the proposal's $force(request).
+"""
+@js(module: "./io.mjs")
+read(req: String!): String! {
+  raise "IO.read runs only under ../host.js"
+}
+
+"""
+A mutation: an effect that must happen exactly once.
+"""
+@js(module: "./io.mjs")
+mutate(req: String!): String! {
+  raise "IO.mutate runs only under ../host.js"
+}
+
+"""
+n units of pure computation (shaping a page of results, say), counted by
+the host: how much a replay recomputes.
+"""
+@js(module: "./io.mjs")
+work(n: Int!): Int! {
+  n
+}
+
+"""
+A stateful binding: how many times it was called. No journal sees it.
+"""
+@js(module: "./io.mjs")
+tick: Int! {
+  0
+}
+
+"""
+A binding calling back into Dang from JS that catches what the callback
+throws, as defensive JS does.
+"""
+@js(module: "./io.mjs")
+safeMap(xs: [String!]!, &f(x: String!): String!): [String!]! {
+  xs.map { x => f(x) }
+}
+
+"""
+A binding that keeps its callback, for JS to call later (a listener).
+"""
+@js(module: "./io.mjs")
+keep(&f(x: String!): String!): Int! {
+  0
+}
