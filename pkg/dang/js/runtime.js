@@ -1003,6 +1003,10 @@ const $B = {
     encode(v, indent, escapeHTML, sortKeys) { return $jsonEncode("JSON.encode", v, indent, escapeHTML, sortKeys); },
     decode(data, strict) { return $jsonDecodeValue("JSON.decode", data, strict); },
   }),
+  // GraphQL.query: the Query its query block builds (see $gqQuery).
+  GraphQL: new $NS("GraphQL", {
+    query(f) { return f(); },
+  }),
   Random: new $NS("Random", {
     int(min, max) {
       if (min >= max) $runtimeError("random.int: min (" + min + ") must be less than max (" + max + ")");
@@ -2128,12 +2132,9 @@ function $prop(o, k) {
 }
 
 // ---- GraphQL ----
-// GraphQL runs only in @async code (see jsgen_graphql.go). A GraphQL object
-// is a $Chain: the fields reaching it from its import's root, each [key,
-// text] (text the field with its arguments, as GraphQL), queried for nothing
-// yet. A leaf field or a {{ }} selection off a chain runs one query, through
-// $gq.post, and materializes the response's data by a spec the compiler
-// writes for its type:
+// GraphQL runs only in query blocks (see jsgen_query.go), whose Queries a
+// host sends: a block's decoder materializes the response's data by specs
+// the compiler writes for its types:
 //   "i" Int, "f" Float, "s" String, ID and string scalars, "b" Boolean,
 //   "j" another scalar (JSON text), ["e", ns] an enum, ["l", s] a list,
 //   ["r", [[key, s], ...], floats] a record of the selected fields,
@@ -2142,97 +2143,6 @@ function $prop(o, k) {
 //   fields (and the common ones), else a record of the common ones.
 // Numbers keep their JSON text until they materialize, so an Int past 2^53
 // raises instead of rounding.
-
-class $Chain {
-  constructor(imp, op, path) { this.imp = imp; this.op = op; this.path = path; }
-}
-
-const $gq = {
-  // endpoint is where an import's queries are posted: the host's proxy,
-  // which sends them on with the import's credentials. A host may replace
-  // it, or post (imp, body) => Promise of the response's text.
-  endpoint(imp) { return "/graphql/" + encodeURIComponent(imp); },
-  post: null,
-  root(imp, op) { return new $Chain(imp, op, []); },
-  step(c, key, text) { return new $Chain(c.imp, c.op, c.path.concat([[key, text]])); },
-  leaf(c, key, text, spec) { return $gqRun(c.imp, c.op, c.path.concat([[key, text]]), "", spec); },
-  select(c, sel, spec) {
-    if (c.path.length === 0) $runtimeError("a selection needs a field to select from");
-    return $gqRun(c.imp, c.op, c.path, sel, spec);
-  },
-};
-
-// $gqAll awaits every promise, then raises the first one's error in order,
-// as the interpreter's {{ }} raises its lowest-index field's.
-async function $gqAll(ps) {
-  const rs = await Promise.allSettled(ps);
-  for (const r of rs) if (r.status === "rejected") throw r.reason;
-  return rs.map((r) => r.value);
-}
-
-// $gqLit writes a JS value as a GraphQL argument literal: lists, input
-// objects (records), enums by name, strings quoted.
-function $gqLit(v) {
-  if (v == null) return "null";
-  if (typeof v === "string") return JSON.stringify(v);
-  if (typeof v === "number") {
-    if (!Number.isFinite(v)) $runtimeError("GraphQL argument " + v + " is not a finite number");
-    return String(v);
-  }
-  if (typeof v === "boolean") return String(v);
-  if (v instanceof $Enum) return v.name;
-  if (Array.isArray(v)) return "[" + v.map($gqLit).join(",") + "]";
-  const ks = Object.keys(v).filter((k) => typeof v[k] !== "function" && v[k] != null);
-  return "{" + ks.map((k) => k + ":" + $gqLit(v[k])).join(",") + "}";
-}
-
-async function $gqRun(imp, op, path, sel, spec) {
-  let text = sel;
-  for (let i = path.length - 1; i >= 0; i--) text = path[i][1] + (text ? " { " + text + " }" : "");
-  // Name the operation, as the interpreter's query builder does ("query
-  // Query { ... }"), and send that name: a proxy relaying through a client
-  // that always sends operationName would otherwise send "", which servers
-  // like GitHub's refuse ("No operation named \"\"").
-  const name = op === "mutation" ? "Mutation" : "Query";
-  const body = JSON.stringify({ query: op + " " + name + " { " + text + " }", operationName: name });
-  let res;
-  try {
-    if ($gq.post) res = await $gq.post(imp, body);
-    else {
-      const r = await fetch($gq.endpoint(imp), { method: "POST", headers: { "Content-Type": "application/json" }, body });
-      res = await r.text();
-      if (!r.ok) $runtimeError("GraphQL request to " + imp + " failed: " + r.status + " " + res.trim());
-    }
-  } catch (e) {
-    if (e instanceof $Raised) throw e;
-    $runtimeError("GraphQL request to " + imp + " failed: " + (e && e.message !== undefined ? e.message : String(e)));
-  }
-  let raw;
-  try {
-    raw = $jsonDecode(res, false);
-  } catch (e) {
-    if (e instanceof $DataError) $runtimeError("GraphQL response from " + imp + ": " + e.message);
-    throw e;
-  }
-  if (!(raw instanceof Map)) $runtimeError("GraphQL response from " + imp + " is not an object");
-  const errs = raw.get("errors");
-  if (Array.isArray(errs) && errs.length > 0) {
-    const first = errs[0] instanceof Map ? errs[0] : new Map();
-    const e = new $GraphQLError(typeof first.get("message") === "string" ? first.get("message") : "GraphQL error");
-    const p = first.get("path");
-    if (Array.isArray(p)) e.path = p.map((s) => (s instanceof $Num ? s.s : String(s)));
-    const ext = first.get("extensions");
-    if (ext instanceof Map && ext.size > 0) e.extensions = $renderJSON(ext, true, true, "", 0);
-    throw new $Raised(e);
-  }
-  let data = raw.get("data");
-  let where = "";
-  for (const [key] of path) {
-    data = $gqDig(data, key);
-    where = $joinField(where, key);
-  }
-  return $gqMat(data, spec, where);
-}
 
 function $gqDig(v, key) {
   if (v == null) return null;
@@ -2300,6 +2210,56 @@ function $gqRec(raw, fields, floats, path) {
   return floats ? $floatFields(o, floats) : o;
 }
 
+// ---- Query blocks ----
+// A query block (see jsgen_query.go) builds a GraphQL.Query: api is the
+// import it queries, document its query, values its variables' values
+// (JSON-encoded here), and shape how its data is made of the response's
+// (see queryShapeJS). Nothing is sent: a host sends the request, and decode
+// reads the response it answers with.
+function $gqQuery(api, document, values, shape) {
+  const variables = "{" + values.map((v, i) => '"v' + i + '":' + $jsonEncode("GraphQL argument", v)).join(",") + "}";
+  const request = '{"api":' + $jsonStr(api, true) + ',"query":' + $jsonStr(document, true) + ',"variables":' + variables + ',"operationName":"Query"}';
+  return { api, document, variables, request, decode: (response) => $gqShape(shape, $gqData(response)) };
+}
+
+// $gqShape makes a shape's data of a response's data.
+function $gqShape(shape, data) {
+  if (shape[0] === "root") {
+    const [, i, keys, spec] = shape;
+    let v = data.has("f" + i) ? data.get("f" + i) : null;
+    for (const k of keys) v = $gqDig(v, k);
+    return $gqMat(v, spec, "");
+  }
+  const o = {};
+  for (const [k, s] of shape[1]) o[k] = $gqShape(s, data);
+  return shape[2] ? $floatFields(o, shape[2]) : o;
+}
+
+// $gqData is a response's data, its first GraphQL error raised.
+function $gqData(response) {
+  let raw;
+  try {
+    raw = $jsonDecode(response, false);
+  } catch (e) {
+    if (e instanceof $DataError) $runtimeError("GraphQL response: " + e.message);
+    throw e;
+  }
+  if (!(raw instanceof Map)) $runtimeError("GraphQL response is not an object");
+  const errs = raw.get("errors");
+  if (Array.isArray(errs) && errs.length > 0) {
+    const first = errs[0] instanceof Map ? errs[0] : new Map();
+    const e = new $GraphQLError(typeof first.get("message") === "string" ? first.get("message") : "GraphQL error");
+    const p = first.get("path");
+    if (Array.isArray(p)) e.path = p.map((s) => (s instanceof $Num ? s.s : String(s)));
+    const ext = first.get("extensions");
+    if (ext instanceof Map && ext.size > 0) e.extensions = $renderJSON(ext, true, true, "", 0);
+    throw new $Raised(e);
+  }
+  const data = raw.get("data");
+  if (!(data instanceof Map)) $runtimeError("GraphQL response has no data");
+  return data;
+}
+
 const $fn = {
   print(v) { $stdout($disp(v)); return null; },
   toString(v) { return $disp(v); },
@@ -2316,6 +2276,4 @@ const $rt = {
   eq: $eq,
   Raised: $Raised,
   setStdout(f) { $stdout = f; },
-  // graphql is where the app's queries go: see $gq.
-  graphql: $gq,
 };

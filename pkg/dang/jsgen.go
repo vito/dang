@@ -301,7 +301,7 @@ func (g *jsGen) addForm(m *jsModule, form Node) {
 	switch f := form.(type) {
 	case *ImportDecl:
 		if f.dangMod == nil {
-			// A GraphQL import: its queries run in @async code.
+			// A GraphQL import: its queries run in query blocks.
 			name := f.Name.Name
 			if _, ok := m.imports[name]; !ok {
 				m.imports[name] = nil

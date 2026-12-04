@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -116,6 +118,20 @@ func TestQueryBlock(t *testing.T) {
 	ctx := ioctx.StdoutToContext(context.Background(), &out)
 	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
 	require.Equal(t, queryBlockWant, strings.TrimSpace(out.String()))
+
+	jsDir := writeFiles(t, queryBlockFiles(queryBlockProgram))
+	js, err := CompileJS(context.Background(), filepath.Join(jsDir, "main.dang"), JSOptions{})
+	require.NoError(t, err)
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	bundle := filepath.Join(jsDir, "main.js")
+	require.NoError(t, os.WriteFile(bundle, []byte(js), 0o644))
+	got, err := exec.Command(node, "-e", `const D = require(process.argv[1]);
+for (const k of ["doc", "request", "decoded", "chainedDoc", "failing"]) console.log(typeof D[k] === "function" ? D[k]() : D[k]);`, bundle).CombinedOutput()
+	require.NoError(t, err, string(got))
+	require.Equal(t, queryBlockWant, strings.TrimSpace(string(got)))
 }
 
 // A fragment's name is the type of what spreading it selects, narrowed by
@@ -155,6 +171,19 @@ pub out: String! {
 	ctx := ioctx.StdoutToContext(context.Background(), &out)
 	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
 	require.Equal(t, want, strings.TrimSpace(out.String()))
+
+	jsDir := writeFiles(t, queryBlockFiles(program))
+	js, err := CompileJS(context.Background(), filepath.Join(jsDir, "main.dang"), JSOptions{})
+	require.NoError(t, err)
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	bundle := filepath.Join(jsDir, "main.js")
+	require.NoError(t, os.WriteFile(bundle, []byte(js), 0o644))
+	got, err := exec.Command(node, "-e", `const D = require(process.argv[1]); console.log(typeof D.out === "function" ? D.out() : D.out);`, bundle).CombinedOutput()
+	require.NoError(t, err, string(got))
+	require.Equal(t, want, strings.TrimSpace(string(got)))
 }
 
 // cannedClient answers each query with the data canned for its document,

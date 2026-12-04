@@ -54,13 +54,13 @@
   // The commands the app emitted (Live's Cmd), [{id, module, name, args}],
   // performed once the view they came with is rendered. A command that
   // answers calls answer(id, result), result JSON text. A query (Live's
-  // query) runs where the runtime is: query(id) runs it.
+  // fetch) is sent from where the runtime is: query(cmd) sends it.
   const perform = (cmds, answer, query) => {
     for (const cmd of cmds) {
       const args = JSON.parse(cmd.args);
       switch (cmd.module + "." + cmd.name) {
         case "graphql.query":
-          query(cmd.id);
+          query(cmd);
           break;
         case "storage.load":
           answer(cmd.id, JSON.stringify(localStorage.getItem(args.key)));
@@ -102,19 +102,20 @@
       render(live.html);
       perform(JSON.parse(live.commands), answer, query);
     };
-    // A query's GraphQL posts to the host (see Cmd.perform); its message
-    // goes to the runtime there is once it answers.
-    const query = (id) => {
-      const c = live.command(id);
-      if (c == null) return;
-      c.perform().then(
-        (msg) => {
-          live = live.deliver(id, msg);
-          render(live.html);
-          perform(JSON.parse(live.commands), answer, query);
-        },
-        (err) => console.error(err),
-      );
+    // A query's request (Live's Query.request) posts to the host, which
+    // sends it on with the import's credentials; the response answers it,
+    // or, failing that, a GraphQL error saying why.
+    const query = (cmd) => {
+      const api = JSON.parse(cmd.args).api;
+      const failed = (msg) => JSON.stringify({ data: null, errors: [{ message: "GraphQL request to " + api + " failed: " + msg }] });
+      fetch("/graphql/" + encodeURIComponent(api), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: cmd.args,
+      })
+        .then(async (res) => (res.ok ? res.text() : failed(res.status + " " + (await res.text()).trim())))
+        .catch((err) => failed(err && err.message !== undefined ? err.message : String(err)))
+        .then((result) => answer(cmd.id, result));
     };
     render(live.html);
     stats.ready = performance.now();
@@ -149,9 +150,9 @@
       queue.push(["/answer", { id, result }]);
       if (!busy) pump();
     };
-    // A query runs on the server too, where the runtime is.
-    const query = (id) => {
-      queue.push(["/perform", { id }]);
+    // A query is sent from the server too, where the runtime is.
+    const query = (cmd) => {
+      queue.push(["/perform", { id: cmd.id }]);
       if (!busy) pump();
     };
     const pump = async () => {

@@ -20,9 +20,6 @@ const fakeClockStart = 1795874591250; // 2026-11-28T14:03:11.250Z
 const fakeClockOffset = -300;
 let clock = script.clock || fakeClockStart;
 const timers = [];
-if (script.graphql) {
-  app.$rt.graphql.endpoint = (imp) => script.graphql + "/graphql/" + encodeURIComponent(imp);
-}
 
 let live = app.live;
 const log = [];
@@ -49,8 +46,15 @@ const render = async () => {
         timers.push({ id: cmd.id, ms: args.ms });
         break;
       case "graphql.query": {
-        const msg = await live.command(cmd.id).perform();
-        live = live.deliver(cmd.id, msg);
+        // Posted to the host's proxy, as the client posts it.
+        const res = await fetch(script.graphql + "/graphql/" + encodeURIComponent(args.api), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: cmd.args,
+        });
+        const text = await res.text();
+        if (!res.ok) throw new Error("graphql " + res.status + ": " + text);
+        live = live.answer(cmd.id, text);
         await render();
         break;
       }
