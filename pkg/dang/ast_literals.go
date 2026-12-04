@@ -159,7 +159,8 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 			}
 		}
 	}
-	listType := hm.NonNullType{Type: ListType{t}}
+	// A function out of the list may be any element (blocks.go).
+	listType := hm.NonNullType{Type: ListType{launderFunctionType(t)}}
 	l.SetInferredType(listType)
 	return listType, nil
 }

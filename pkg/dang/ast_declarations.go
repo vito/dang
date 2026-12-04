@@ -902,7 +902,7 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 				}
 				return nil, fmt.Errorf("Reassignment.Infer: cannot assign %s to %s: %w", valueType, targetType, err)
 			}
-			noteFunctionStore(ctx, targetType, valueType, r.Value)
+			noteFunctionStore(ctx, r.Target, targetType, valueType, r.Value)
 			r.Value = wrapCoerce(r.Value, targetType, materializePathForNode(r.Target))
 			// A possibly-null value ends any narrowing of the target.
 			noteAssignment(ctx, env, r.Target, valueType)

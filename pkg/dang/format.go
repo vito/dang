@@ -1492,6 +1492,7 @@ func (f *Formatter) formatFieldDecl(s *FieldDecl) {
 						f.write(": ")
 						f.formatTypeNode(arg.Type_)
 					}
+					f.formatParamDirectives(arg.Directives)
 					if arg.Value != nil {
 						f.write(" = ")
 						f.formatNode(arg.Value)
@@ -1501,6 +1502,7 @@ func (f *Formatter) formatFieldDecl(s *FieldDecl) {
 				f.write(f.ident(arg.Name.Name))
 				f.write(": ")
 				f.formatTypeNode(arg.Type_)
+				f.formatParamDirectives(arg.Directives)
 			}
 			f.write("): ")
 			f.formatTypeNode(ft.Ret)
@@ -1792,16 +1794,22 @@ func (f *Formatter) formatArgDecl(arg *FieldDecl) {
 	}
 
 	// Suffix directives (those that appeared after the type)
-	for _, d := range arg.Directives {
-		if !d.IsPrefix {
-			f.write(" ")
-			f.formatDirectiveApplication(d)
-		}
-	}
+	f.formatParamDirectives(arg.Directives)
 
 	if arg.Value != nil {
 		f.write(" = ")
 		f.formatNode(arg.Value)
+	}
+}
+
+// formatParamDirectives writes the directives that appeared after a
+// parameter's type.
+func (f *Formatter) formatParamDirectives(dirs []*DirectiveApplication) {
+	for _, d := range dirs {
+		if !d.IsPrefix {
+			f.write(" ")
+			f.formatDirectiveApplication(d)
+		}
 	}
 }
 

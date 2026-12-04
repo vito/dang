@@ -15,10 +15,10 @@ interface Node[m] {
   """
   The node with the messages its handlers send turned into b's: how a
   component's view becomes part of a view sending other messages. Views call
-  it, so it may not block; each implementation's f is @nonblocking too.
+  it, and the host f, so neither may block.
   """
   @nonblocking
-  map[b](&f(msg: m): b): Node[b]!
+  map[b](&f(msg: m): b @nonblocking): Node[b]!
 }
 
 """

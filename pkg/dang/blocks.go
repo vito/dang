@@ -207,7 +207,7 @@ func absorbCallee(ctx context.Context, env hm.Env, fnType hm.Type, node, fun Nod
 	default:
 		// A function read out of a list, returned by a call, ...: any
 		// value of its type, whatever effect the type was inferred with.
-		if e := anyEffectOf(fnType); (e == nil || e.kind != effParam) && !inQueryBlock(ctx) {
+		if !inQueryBlock(ctx) {
 			markFlag(ctx, effBlocks, &effSource{
 				node:    node,
 				what:    fmt.Sprintf("calls `%s`, a function value whose code Dang can't see", name),
@@ -283,7 +283,7 @@ func flagArg(ctx context.Context, callee, nb string, argType hm.Type, argNode No
 	}
 	if sel, ok := unwrapFnRef(argNode).(*Select); ok {
 		if iface := dangInterfaceOf(sel.Receiver); iface != nil {
-			if memberNonblocking(iface, sel.Field.Name) {
+			if dispatchNonblocking(iface, sel.Field.Name) {
 				return
 			}
 		} else if owner := fieldFunctionOwner(sel); owner == nil || memberNonblocking(owner, sel.Field.Name) {
@@ -358,7 +358,7 @@ func dangInterfaceOf(recv Node) *Type {
 // node: what it runs is up to the value's type, so it blocks unless the
 // member is @nonblocking, which binds every implementation.
 func markDispatch(ctx context.Context, iface *Type, name string, node Node) {
-	if memberNonblocking(iface, name) {
+	if dispatchNonblocking(iface, name) {
 		return
 	}
 	markFlag(ctx, effBlocks, &effSource{
@@ -380,14 +380,25 @@ func fieldFunctionOwner(sel *Select) *Type {
 		return nil
 	}
 	origin := t.Origin()
-	if origin.methods == nil || origin.methods[sel.Field.Name] {
-		// Not a declared object type (a module, say), or a method.
+	if (origin.methods == nil && origin.Named != "") || origin.methods[sel.Field.Name] {
+		// Neither a declared object type nor a record (a module, say),
+		// or a method.
 		return nil
 	}
 	if _, ok := origin.LocalSchemeOf(sel.Field.Name); !ok {
 		return nil
 	}
 	return origin
+}
+
+// isMethodSelect reports whether sel names a method of a declared object
+// type, whose body (and what is assigned over it) Dang sees.
+func isMethodSelect(sel *Select) bool {
+	if sel.Receiver == nil || sel.Field == nil {
+		return false
+	}
+	t, ok := unwrapNonNull(sel.Receiver.GetInferredType()).(*Type)
+	return ok && t.Origin().methods[sel.Field.Name]
 }
 
 // gqlListReceiver reports whether recv is a list of GraphQL objects still to
@@ -411,13 +422,24 @@ func gqlListReceiver(recv Node) bool {
 // Calling the name is then calling a function Dang can't see into. A closure
 // writing outside itself keeps its effect: it can't have been stored.
 func launderFunctionValue(t hm.Type, value Node) hm.Type {
-	ft := fnTypeOf(t)
-	e := effectOf(t)
-	if ft == nil || e == nil || e.kind != effClosure || e.impure() || len(e.params) > 0 {
-		return t
-	}
 	switch unwrapGrouped(value).(type) {
 	case *Symbol, *FunctionRef, *BlockArg, *FunDecl, *Select:
+		return t
+	}
+	return launderFunctionType(t)
+}
+
+// launderFunctionType returns t, if a function type, without its effect:
+// the type of a function value that may be any of several, such as a list's
+// elements, which take the effect of whichever was typed first. A closure
+// writing outside itself keeps its effect, which writes are checked by: it
+// can't be stored, so it is the only one there can be.
+func launderFunctionType(t hm.Type) hm.Type {
+	ft := fnTypeOf(t)
+	e := anyEffectOf(t)
+	if ft == nil || e == nil || e.impure() || (e.kind == effClosure && len(e.params) > 0) {
+		// A closure calling outer parameters keeps its effect too: what
+		// it requires of them (purity) is checked through it.
 		return t
 	}
 	laundered := ft.WithEffect(nil)
@@ -483,13 +505,41 @@ func graphQLCallee(fun Node) bool {
 // noteFunctionStore handles value, a function of type valueType, assigned
 // over a member of type targetType: a method's calls may run it instead of
 // its body, and a @nonblocking field's value must not block.
-func noteFunctionStore(ctx context.Context, targetType, valueType hm.Type, value Node) {
+func noteFunctionStore(ctx context.Context, target Node, targetType, valueType hm.Type, value Node) {
 	te := anyEffectOf(targetType)
 	if te == nil || fnTypeOf(valueType) == nil {
 		return
 	}
 	ve := anyEffectOf(valueType)
 	name := calleeNameOf(value)
+	_, member := unwrapGrouped(target).(*Select)
+	if sym, ok := unwrapGrouped(target).(*Symbol); ok && te.kind == effClosure && te.nbOwner != nil && sym.Name == te.nbMember {
+		// A method of self, assigned by its bare name.
+		member = true
+	}
+	if !member && !(te.kind == effOpaque && te.nonblocking != "") {
+		// A local holding a function: its calls are this body's, so what
+		// it now holds is as if called here. (The local's type keeps the
+		// effect of what it held first, so its calls can't tell.)
+		switch {
+		case inQueryBlock(ctx) || graphQLCallee(value):
+		case ve != nil && ve.kind == effClosure:
+			noteFlagCall(ctx, ve, value, name)
+		case ve != nil && ve.kind == effParam:
+			// Calls of a parameter are the caller's, as ever.
+		case ve != nil && ve.kind == effOpaque:
+			if ve.flags&effBlocks != 0 {
+				markBlocks(ctx, value, ve.sourceWhat(name), ve.sourceHint())
+			}
+		default:
+			markFlag(ctx, effBlocks, &effSource{node: value, what: fmt.Sprintf("assigns `%s`, a function value whose code Dang can't see, to a local it calls", name), hint: hintUnknown, unknown: true})
+		}
+		return
+	}
+	if sel, ok := unwrapGrouped(target).(*Select); ok && te.kind == effClosure && !isMethodSelect(sel) && te.nbOwner == nil {
+		// A record's field: its calls count as unknown already.
+		return
+	}
 	switch {
 	case te.kind == effClosure:
 		switch {
@@ -763,6 +813,12 @@ func memberNonblocking(t *Type, name string) bool {
 	return hasNonblocking(o.fieldDirectives[name])
 }
 
+// dispatchNonblocking reports whether member name of iface, or of an
+// interface it extends, is @nonblocking: what it dispatches to is bound.
+func dispatchNonblocking(iface *Type, name string) bool {
+	return memberNonblocking(iface, name) || inheritedNonblocking(iface.Origin(), name) != ""
+}
+
 // nonblockingWhy returns why a body may not block: its own @nonblocking, or
 // the interface whose member it implements is; "" when nothing binds it.
 func (e *Effect) nonblockingWhy() string {
@@ -783,6 +839,16 @@ func (e *Effect) nonblockingWhy() string {
 // inheritedNonblocking returns the interface whose member name, which self
 // implements, is @nonblocking, or "".
 func inheritedNonblocking(self *Type, name string) string {
+	return inheritedNonblockingFrom(self, name, map[*Type]bool{})
+}
+
+// inheritedNonblockingFrom walks self's interfaces transitively: an
+// interface's member binds the implementations of interfaces extending it.
+func inheritedNonblockingFrom(self *Type, name string, seen map[*Type]bool) string {
+	if seen[self] {
+		return ""
+	}
+	seen[self] = true
 	var supers []*Type
 	for _, iface := range self.interfaces {
 		if it, ok := iface.(*Type); ok {
@@ -797,6 +863,11 @@ func inheritedNonblocking(self *Type, name string) string {
 	for _, it := range supers {
 		if memberNonblocking(it, name) {
 			return it.Origin().Named
+		}
+	}
+	for _, it := range supers {
+		if from := inheritedNonblockingFrom(it.Origin(), name, seen); from != "" {
+			return from
 		}
 	}
 	return ""

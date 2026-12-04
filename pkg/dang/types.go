@@ -849,6 +849,9 @@ func (t FunTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			if !ok {
 				return nil, fmt.Errorf("FunTypeNode.Infer: block parameter must be a function type, got %T", blockFnType)
 			}
+			// An interface member's @nonblocking block parameter binds what
+			// a call through the interface passes (blocks.go).
+			markNonblockingType(bt, a)
 			blockType = bt
 		} else {
 			// Regular argument
@@ -856,6 +859,7 @@ func (t FunTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			if err != nil {
 				return nil, fmt.Errorf("FunTypeNode.Infer: %w", err)
 			}
+			markNonblockingType(dt, a)
 
 			// Apply the same nullable transformation as in inferFunctionArguments
 			// For arguments with defaults, make them nullable in the function signature
