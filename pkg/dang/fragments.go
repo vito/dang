@@ -170,6 +170,12 @@ type FragmentDecl struct {
 	// hoistErr is the error declaring its name when it was hoisted, which
 	// Infer doesn't report again.
 	hoistErr error
+	// beforeCondition is set to the type declaration naming the fragment
+	// when it is also the fragment's condition (or on the way to it), so
+	// that the fragment is inferred before the type's body: it then sees
+	// only the members hoisting declared (see
+	// inferTypeBodiesAndVariablesResilient).
+	beforeCondition Node
 }
 
 var _ Node = (*FragmentDecl)(nil)
@@ -373,10 +379,17 @@ func (f *FragmentDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		if f.Depth != nil && !x.recursed[f] {
 			return nil, NewInferError(fmt.Errorf("fragment %s does not spread itself, so it takes no depth", f.Name.Name), f.Depth)
 		}
+		if len(f.Selection.Fields) == 0 && len(f.Selection.InlineFragments) == 0 {
+			if f.Depth == nil {
+				return nil, NewInferError(fmt.Errorf("fragment %s selects nothing", f.Name.Name), f.Selection)
+			}
+			// Every field selected only its spread beyond the depth.
+			return nil, NewInferError(fmt.Errorf("fragment %s selects nothing at depth %d: select a field beside its spread of itself", f.Name.Name, f.Depth.Value), f.Depth)
+		}
 
 		t, err := f.Selection.inferOn(ctx, hm.NonNullType{Type: cond}, env, fresh)
 		if err != nil {
-			return nil, err
+			return nil, f.explainBeforeCondition(err)
 		}
 		f.selectsFragments = len(f.Selection.InlineFragments) > 0
 		if rec, ok := unwrapNonNull(t).(*Type); ok && !f.selectsFragments {
@@ -390,6 +403,24 @@ func (f *FragmentDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		f.SetInferredType(f.Alias)
 		return f.Alias, nil
 	})
+}
+
+// explainBeforeCondition says why a member the fragment's body selects may
+// be missing when the fragment was inferred before its condition's body
+// (see beforeCondition): the member's type is inferred only with the body.
+func (f *FragmentDecl) explainBeforeCondition(err error) error {
+	ie, ok := err.(*InferError)
+	if f.beforeCondition == nil || !ok || !strings.Contains(ie.Inner.Error(), "not found") {
+		return err
+	}
+	typ := "its type"
+	if names := f.beforeCondition.DeclaredSymbols(); len(names) > 0 {
+		typ = names[0]
+	}
+	c := *ie
+	c.Inner = fmt.Errorf("%w (%s names %s in its body, so %s is checked first, seeing only the members of %s whose types are written out)",
+		ie.Inner, typ, f.Name.Name, f.Name.Name, typ)
+	return &c
 }
 
 // Fragment returns the named fragment t is the type of (see FragmentDecl), or
@@ -444,9 +475,12 @@ func (f *FragmentDecl) RecordString() string {
 }
 
 // fragmentValueName is the name a fragment's declaration binds its scope to:
-// no identifier spells it (see IsInternalName).
-func fragmentValueName(name string) string {
-	return "$fragment." + name
+// no identifier spells it (see IsInternalName). It names the declaration
+// itself, not just its name, so that a spread finds the declaration
+// inference resolved it to, even where a later one of the same name is in
+// scope (a closure called after a local fragment shadows a top-level one).
+func fragmentValueName(f *FragmentDecl) string {
+	return fmt.Sprintf("$fragment.%s@%p", f.Name.Name, f)
 }
 
 // fragmentValue is a fragment's declaration as a value: the scope its
@@ -462,7 +496,7 @@ func (v fragmentValue) String() string { return "fragment " + v.decl.Name.Name }
 func (f *FragmentDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 	// Public, so that a module's namespace carries it to its importers.
 	v := fragmentValue{decl: f, scope: scope}
-	scope.Bind(fragmentValueName(f.Name.Name), v, PublicVisibility)
+	scope.Bind(fragmentValueName(f), v, PublicVisibility)
 	return v, nil
 }
 
@@ -510,7 +544,7 @@ func (o *spreadOrigin) scope(ctx context.Context, site ValueScope) (ValueScope, 
 			scope = ns
 		}
 	}
-	v, found, err := scope.Lookup(ctx, fragmentValueName(o.spread.Name.Name))
+	v, found, err := scope.Lookup(ctx, fragmentValueName(o.fragment))
 	if err != nil {
 		return nil, err
 	}
@@ -536,13 +570,16 @@ func (f *FieldSelection) argScope(ctx context.Context, site ValueScope) (ValueSc
 	return forkTaskScope(scope), nil
 }
 
-// key identifies the scope the field's arguments are evaluated in: spreads
-// reached by the same names resolve to the same declaration.
-func (o *spreadOrigin) key() string {
+// declaration is the fragment whose scope the field's arguments are
+// evaluated in, or nil for a field written in the selection. Two fields
+// spread from one declaration, by whatever path, are evaluated in one scope:
+// every path reaches the declaration's nearest evaluation, since the
+// selection sees each fragment it spreads.
+func (o *spreadOrigin) declaration() *FragmentDecl {
 	if o == nil {
-		return ""
+		return nil
 	}
-	return o.outer.key() + "/" + o.spread.Spelling()
+	return o.fragment
 }
 
 // root is the spread written in the selection itself that the field comes
@@ -1088,15 +1125,38 @@ func sameFieldArgs(a, b *FieldSelection) bool {
 	if len(a.Args) != len(b.Args) {
 		return false
 	}
-	for i := range a.Args {
-		x, y := a.Args[i], b.Args[i]
-		if x.Key != y.Key || x.Positional != y.Positional {
+	sameScope := a.origin.declaration() == b.origin.declaration()
+	same := func(x, y Keyed[Node]) bool {
+		return Format(x.Value) == Format(y.Value) &&
+			(sameScope || !dependsOnScope(x.Value) && !dependsOnScope(y.Value))
+	}
+	// Positional arguments match by position, keyword arguments by key, in
+	// any order. A positional argument's Key is filled in once its field is
+	// inferred, so it isn't compared.
+	var aPos, bPos []Keyed[Node]
+	aKw := map[string]Keyed[Node]{}
+	for _, x := range a.Args {
+		if x.Positional {
+			aPos = append(aPos, x)
+		} else {
+			aKw[x.Key] = x
+		}
+	}
+	for _, y := range b.Args {
+		if y.Positional {
+			bPos = append(bPos, y)
+			continue
+		}
+		x, ok := aKw[y.Key]
+		if !ok || !same(x, y) {
 			return false
 		}
-		if Format(x.Value) != Format(y.Value) {
-			return false
-		}
-		if a.origin.key() != b.origin.key() && (dependsOnScope(x.Value) || dependsOnScope(y.Value)) {
+	}
+	if len(aPos) != len(bPos) {
+		return false
+	}
+	for i := range aPos {
+		if !same(aPos[i], bPos[i]) {
 			return false
 		}
 	}

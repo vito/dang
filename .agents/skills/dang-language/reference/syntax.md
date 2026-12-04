@@ -27,12 +27,13 @@ let pub type interface enum union scalar new implements
 if else case break continue return
 raise rescue
 emit handle collect emits
-import directive on fragment depth
+import directive on
 true false null
 and or
 self
 ```
 
+- `fragment` and `depth` are keywords only in a named fragment's declaration (`fragment Name on Type depth 3 {{ ... }}`); elsewhere they are ordinary names, with no `$` needed.
 - There is no `try`/`catch`, `for` or `while`: use postfix `rescue` and `loop`/`.each` (see control-flow.md).
 - To name something like a keyword, write `$name`: `pub $type: String!`, `let $rescue = 1`. It is still named `type`, so `x.type` and `f(type: ...)` need no `$`.
 

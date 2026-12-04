@@ -850,6 +850,11 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		_, ok := nodes[i].(*FragmentDecl)
 		return ok
 	}
+	for _, n := range nodes {
+		if f, ok := n.(*FragmentDecl); ok {
+			f.beforeCondition = nil
+		}
+	}
 	graph := newFilteredSlotDepGraph(nodes, func(i, dep int) bool {
 		if isVar(i) {
 			return true
@@ -886,10 +891,20 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 				break
 			}
 		}
-		// A cycle through a fragment is cut at an edge into it: spreading
-		// a fragment needs only its declaration, and a type body only
-		// needs its record to compare a value against it. A cycle of
-		// fragments alone is the fragments' to report.
+		// A cycle through a fragment and a type is cut at the fragment's
+		// edge to the type: a fragment selects only the type's members,
+		// which hoisting declared, while the type's methods may read the
+		// fields of the fragment's record, which only its body infers.
+		for k := 0; !cut && k+1 < len(cycle); k++ {
+			if isFragment(cycle[k]) && !isVar(cycle[k+1]) && !isFragment(cycle[k+1]) {
+				graph.removeEdge(cycle[k], cycle[k+1])
+				nodes[cycle[k]].(*FragmentDecl).beforeCondition = nodes[cycle[k+1]]
+				cut = true
+			}
+		}
+		// Otherwise it is cut at an edge into the fragment: spreading a
+		// fragment needs only its declaration. A cycle of fragments alone
+		// is the fragments' to report.
 		for k := 0; !cut && k+1 < len(cycle); k++ {
 			if !isVar(cycle[k]) && isFragment(cycle[k+1]) {
 				graph.removeEdge(cycle[k], cycle[k+1])
