@@ -1,0 +1,12 @@
+nap(x: Int!): Int! {
+  Time.sleep(x)
+  x
+}
+
+inc(x: Int!): Int! { x + 1 }
+
+@nonblocking
+each(n: Int!): Int! {
+  let fs = ["a": &inc, "b": &nap]
+  fs.values.map { f => f(n) }.length
+}

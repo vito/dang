@@ -160,7 +160,7 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 		}
 	}
 	// A function out of the list may be any element (blocks.go).
-	listType := hm.NonNullType{Type: ListType{launderFunctionType(t)}}
+	listType := hm.NonNullType{Type: ListType{launderFunctionType(t, l)}}
 	l.SetInferredType(listType)
 	return listType, nil
 }
@@ -362,7 +362,8 @@ func (m *MapLiteral) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Ty
 			valType = merged
 		}
 	}
-	mapType := hm.NonNullType{Type: MapType{valType}}
+	// A function out of the map may be any value (blocks.go).
+	mapType := hm.NonNullType{Type: MapType{launderFunctionType(valType, m)}}
 	m.SetInferredType(mapType)
 	return mapType, nil
 }

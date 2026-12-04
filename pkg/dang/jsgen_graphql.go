@@ -3,9 +3,11 @@ package dang
 // GraphQL under the JS backend: a program compiled to JS runs GraphQL only
 // in query blocks (see jsgen_query.go), whose queries its host sends;
 // anywhere else, a way into an import or a selection from a GraphQL object
-// fails to compile, as the checker refuses it in a web app (see
-// graphql_check.go). The data of a query's response comes back as Dang
-// values by a spec of its selection's type, written here; schema enums
+// fails to compile. The checker refuses first what of it runs a query,
+// which blocks, as it refuses any blocking code compiled to JS (see
+// blocks.go); building a chain is left to this. The data of a query's
+// response comes back as Dang values by a spec of its selection's type,
+// written here; schema enums
 // and the classes of inline fragments' results are declared on use.
 
 import (

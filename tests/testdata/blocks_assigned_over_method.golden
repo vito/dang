@@ -1,4 +1,4 @@
-[1m[31mError:[0m `Box.step` is @nonblocking, but it blocks here: `nap` is assigned over it here, and calls `Time.sleep`, which blocks (blocks_assigned_over_method.dang:2); use `after(ms, msg)`, a command whose msg the host sends to update once ms have passed
+[1m[31mError:[0m `Box.step` is @nonblocking, so `nap` must not block, but it does: calls `Time.sleep`, which blocks; use `after(ms, msg)`, a command whose msg the host sends to update once ms have passed
   [2m[34m--> errors/blocks_assigned_over_method.dang:12:12[0m
  [2m    |[0m
  [2m 10 | [0m
