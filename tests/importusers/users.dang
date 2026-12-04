@@ -10,3 +10,15 @@ older(a: Test.User!, b: Test.User!): Test.User! {
 }
 
 active: Test.Status! { Test.Status.ACTIVE }
+
+let postCount = 1
+
+"""
+A user's name and latest posts, as many as postCount, which is private to
+this module (see test_named_fragments_import).
+"""
+fragment Card on Test.User {{ name, posts(first: postCount).{{posts.{{title}}}} }}
+
+caption(card: Card!): String! {
+  card.name + ": " + card.posts.posts.map { p => p.title }.join(", ")
+}

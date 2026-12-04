@@ -1,0 +1,10 @@
+[1m[31mError:[0m fragment UserBits does not spread itself, so it takes no depth
+  [2m[34m--> errors/fragment_depth_not_recursive.dang:5:33[0m
+ [2m    |[0m
+ [2m  3 | import Test[0m
+ [2m  4 | [0m
+ [2m[34m[1m  5 | [0mfragment UserBits on User depth 2 {{ name, manager.{{name}} }}
+[2m                                       [31m^[0m
+ [2m  6 | [0m
+ [2m    |[0m
+

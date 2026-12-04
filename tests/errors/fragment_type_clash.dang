@@ -1,0 +1,7 @@
+# A fragment's name is a type too, so a type of the same name clashes.
+
+type Bits {
+  pub name: String! = "x"
+}
+
+fragment Bits on Bits {{ name }}

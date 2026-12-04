@@ -1,0 +1,10 @@
+[1m[31mError:[0m fragment UserBits is on Test.User, which is narrower than Test.Node; narrow it first: ... on Test.User {{ ...UserBits }}
+  [2m[34m--> errors/fragment_needs_narrowing.dang:8:17[0m
+ [2m    |[0m
+ [2m  6 | fragment UserBits on User {{ name }}[0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0mlet n = nodes.{{...UserBits}}
+[2m                       [31m^^^^^^^^^^^[0m
+ [2m  9 | [0m
+ [2m    |[0m
+

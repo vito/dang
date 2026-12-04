@@ -1,0 +1,18 @@
+# A module's fragments are part of its namespace: spread as ...Users.Card,
+# named as the type Users.Card. Their arguments still read the module's own
+# scope, its private bindings included.
+import Test
+import Users
+
+let postCount = 3
+
+let card: Users.Card! = primaryUser.{{...Users.Card}}
+assert { card.name == "John Doe" }
+assert { card.posts.posts.map { p => p.title } == ["First Post"] }
+assert { Users.caption(card) == "John Doe: First Post" }
+
+let cards = users.{{...Users.Card, id}}
+assert { cards.map { c => c.name } == ["John Doe", "Jane Smith"] }
+assert { Users.caption(primaryUser.{{...Users.Card}}) == "John Doe: First Post" }
+
+print("imported named fragments tests passed!")

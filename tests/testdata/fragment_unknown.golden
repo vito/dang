@@ -1,0 +1,10 @@
+[1m[31mError:[0m fragment UserBitz not found; did you mean "UserBits"?
+  [2m[34m--> errors/fragment_unknown.dang:7:26[0m
+ [2m    |[0m
+ [2m  5 | fragment UserBits on User {{ name }}[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0mlet u = primaryUser.{{...UserBitz}}
+[2m                                [31m^^^^^^^^[0m
+ [2m  8 | [0m
+ [2m    |[0m
+
