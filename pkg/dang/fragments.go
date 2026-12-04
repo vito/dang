@@ -474,9 +474,9 @@ func sameProjection(a, b *Type) bool {
 	case a.Canonical != nil && b.Canonical != nil:
 		return canonicalModule(a) == canonicalModule(b) && hm.EqIgnoringIDs(a.AsRecord(), b.AsRecord())
 	case a.Canonical != nil && b.fragment != nil && b.Named == "":
-		return hm.EqIgnoringIDs(a.AsRecord(), b.AsRecord())
+		return projectsCondition(a, b.fragment) && hm.EqIgnoringIDs(a.AsRecord(), b.AsRecord())
 	case b.Canonical != nil && a.fragment != nil && a.Named == "":
-		return hm.EqIgnoringIDs(a.AsRecord(), b.AsRecord())
+		return projectsCondition(b, a.fragment) && hm.EqIgnoringIDs(a.AsRecord(), b.AsRecord())
 	case a.narrowedFrom != nil && b.narrowedFrom != nil:
 		if a.narrowedFrom.Named != b.narrowedFrom.Named || a.narrowedFrom.SourceSchema != b.narrowedFrom.SourceSchema {
 			return false
@@ -495,6 +495,13 @@ func sameProjection(a, b *Type) bool {
 		return true
 	}
 	return false
+}
+
+// projectsCondition reports whether p, a projection, is of the type frag's
+// name is a projection of, its condition: a fragment on User doesn't stand
+// for a Post's data, however alike their fields.
+func projectsCondition(p *Type, frag *FragmentDecl) bool {
+	return frag.Condition != nil && canonicalModule(p) == canonicalModule(frag.Condition)
 }
 
 // RecordString shows the record the fragment's name stands for, its fields
