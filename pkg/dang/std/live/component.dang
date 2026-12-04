@@ -143,13 +143,15 @@ type Runtime[m] {
   }
 
   """
-  The args of the command sent with id, while the host is to answer it: a
-  server performing a query (see fetch) reads its request here, rather than
-  trusting the client's.
+  The request of the query command (see fetch) sent with id, while the host
+  is to answer it, or null for any other: a server performing a query reads
+  its request here, rather than trusting the client's.
   """
   request(id: Int!): String {
     let s = pending.find { s => s.id == id }
-    if (s == null) { null } else { s.cmd.args }
+    if (s == null) {
+      null
+    } else if (s.cmd.module == "graphql" and s.cmd.name == "query") { s.cmd.args } else { null }
   }
 
   """
