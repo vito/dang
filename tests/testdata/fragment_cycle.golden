@@ -1,0 +1,10 @@
+[1m[31mError:[0m fragment cycle: Boss -> Report -> Boss; a fragment may spread itself, but not through other fragments
+  [2m[34m--> errors/fragment_cycle.dang:6:42[0m
+ [2m    |[0m
+ [2m  4 | [0m
+ [2m  5 | fragment Boss on User {{ name, manager.{{...Report}} }}[0m
+ [2m[34m[1m  6 | [0mfragment Report on User {{ id, manager.{{...Boss}} }}
+[2m                                                [31m^^^^^^^[0m
+ [2m  7 | [0m
+ [2m    |[0m
+

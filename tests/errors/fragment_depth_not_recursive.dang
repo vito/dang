@@ -1,0 +1,5 @@
+# A depth bounds a fragment's self-spread; one without any takes none.
+
+import Test
+
+fragment UserBits on User depth 2 {{ name, manager.{{name}} }}

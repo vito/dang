@@ -92,6 +92,10 @@ func classifyForms(forms []Node) ClassifiedForms {
 			classified.Types = append(classified.Types, f)
 		case *ScalarDecl:
 			classified.Types = append(classified.Types, f)
+		case *FragmentDecl:
+			// A fragment's name is a type, and its body is inferred with the
+			// type bodies, which may spread it.
+			classified.Types = append(classified.Types, f)
 		case *FieldDecl:
 			if isConstantValue(f.Value) {
 				classified.Constants = append(classified.Constants, f)
@@ -842,8 +846,20 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		nodes[i] = f.node
 	}
 	isVar := func(i int) bool { return i >= len(types) }
+	isFragment := func(i int) bool {
+		_, ok := nodes[i].(*FragmentDecl)
+		return ok
+	}
 	graph := newFilteredSlotDepGraph(nodes, func(i, dep int) bool {
 		if isVar(i) {
+			return true
+		}
+		// A fragment's body needs the types and variables it selects
+		// from and reads, and a type body naming a fragment as a type needs
+		// the record it stands for, which its body infers. A fragment
+		// spreading another goes after it, so that one failing fails the
+		// other quietly.
+		if isFragment(i) || isFragment(dep) {
 			return true
 		}
 		// Types infer in source order; a type body needs a variable inferred
@@ -868,6 +884,16 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 				graph.removeEdge(cycle[k], cycle[k+1])
 				cut = true
 				break
+			}
+		}
+		// A cycle through a fragment is cut at an edge into it: spreading
+		// a fragment needs only its declaration, and a type body only
+		// needs its record to compare a value against it. A cycle of
+		// fragments alone is the fragments' to report.
+		for k := 0; !cut && k+1 < len(cycle); k++ {
+			if !isVar(cycle[k]) && isFragment(cycle[k+1]) {
+				graph.removeEdge(cycle[k], cycle[k+1])
+				cut = true
 			}
 		}
 		if !cut {
