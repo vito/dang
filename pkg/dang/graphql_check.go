@@ -109,6 +109,19 @@ func checkWebGraphQL(ctx context.Context, n SourceLocatable) error {
 	return nil
 }
 
+// errGraphQLRunInWebApp is GraphQL.run in a web app, whose queries its host
+// sends.
+var errGraphQLRunInWebApp = errors.New("GraphQL.run sends a query from where the program runs, but a web app's queries are commands its host sends: fetch it with Live's query (or fetch) and compute with the data in .map")
+
+// checkWebGraphQLRun refuses GraphQL.run, d selecting it off recv, the
+// builtin import, in a web app: it sends a query outside any query command.
+func checkWebGraphQLRun(ctx context.Context, recv hm.Type, d *Select) error {
+	if t, ok := unwrapNonNull(recv).(*Type); ok && t == GraphQLModule && d.Field.Name == "run" && isWebApp(ctx) {
+		return NewInferError(errGraphQLRunInWebApp, d)
+	}
+	return nil
+}
+
 // graphQLRootOf returns the import's Query type when n reaches one of its
 // root fields: a name bound to one, `Test.field`, or a call of either.
 func graphQLRootOf(n Node) *Type {
@@ -162,6 +175,9 @@ func (d *Select) noteGraphQL(ctx context.Context, recv hm.Type) error {
 	d.gqlEntry, d.gqlChain = nil, false
 	if _, standIn := d.Receiver.(*typedNode); standIn {
 		return nil
+	}
+	if err := checkWebGraphQLRun(ctx, recv, d); err != nil {
+		return err
 	}
 	if q := importQueryRoot(recv); q != nil {
 		switch {

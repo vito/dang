@@ -665,13 +665,20 @@ func (n *queryBlockNode) client(ctx context.Context, scope ValueScope) (graphql.
 			root = v
 		}
 	}
+	var client graphql.Client
 	switch r := root.(type) {
 	case GraphQLFunction:
-		return r.Client, nil
+		client = r.Client
 	case GraphQLValue:
-		return r.Client, nil
+		client = r.Client
+	default:
+		return nil, fmt.Errorf("the GraphQL import %s isn't reachable here to send the query", p.api)
 	}
-	return nil, fmt.Errorf("the GraphQL import %s isn't reachable here to send the query", p.api)
+	if client == nil {
+		// A schema alone, with no endpoint (dang.toml's schema = ...).
+		return nil, fmt.Errorf("the GraphQL import %s has no endpoint to send the query to", p.api)
+	}
+	return client, nil
 }
 
 // sendGraphQL sends a query with client, returning the response as JSON:
