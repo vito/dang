@@ -260,6 +260,11 @@ print(r.ann!.status)
 	require.Equal(t, "ann, bo\nUP\n", out.String())
 	require.Len(t, client.requests, 1)
 	require.Equal(t, map[string]any{"v0": json.Number("2"), "v1": "ann"}, client.requests[0].Variables)
+
+	// An import with a schema and no endpoint has nothing to send it with.
+	dir = writeFiles(t, queryBlockFiles("import Test\n\nprint(GraphQL.run(GraphQL.query { users.{{ name }} }))\n"))
+	err = RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+	require.ErrorContains(t, err, "the GraphQL import Test has no endpoint to send the query to")
 }
 
 // A query block holds a selection, and the checker says so, for both
@@ -328,4 +333,11 @@ func TestQueryBlockWebApp(t *testing.T) {
 			require.ErrorContains(t, err, "GraphQL outside a query block")
 		})
 	}
+
+	// Nor does a web app send a query itself.
+	dir = writeFiles(t, queryBlockFiles(head+"let us = GraphQL.run(GraphQL.query { users.{{ name }} })\n"))
+	err = RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+	require.ErrorContains(t, err, "fetch it with Live's query")
+	_, err = CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
+	require.ErrorContains(t, err, "fetch it with Live's query")
 }
