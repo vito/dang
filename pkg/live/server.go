@@ -180,7 +180,34 @@ func (srv *server) event(w http.ResponseWriter, r *http.Request) {
 // answer dispatches the answer to a command the client performed.
 func (srv *server) answer(w http.ResponseWriter, r *http.Request) {
 	var a wireAnswer
-	srv.serve(w, r, &a, func() (string, string) { return answerSrc(a), fmt.Sprintf("answer %d", a.ID) })
+	srv.serveWith(w, r, &a, func(ctx context.Context, v *visitor) (string, string, string, error) {
+		view, cmds, err := v.answer(ctx, srv.mod, a)
+		return fmt.Sprintf("answer %d", a.ID), view, cmds, err
+	})
+}
+
+// answer dispatches a, the answer to a command the client performed. A
+// query command is the server's to answer (see perform): the client
+// answering one could forge its data, which a chained query's arguments
+// may be made of, sent with the app's credentials.
+func (v *visitor) answer(ctx context.Context, mod *dang.Module, a wireAnswer) (string, string, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	session, err := mod.NewSession(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if err := session.Rebind("live", v.runtime); err != nil {
+		return "", "", err
+	}
+	req, err := eval(ctx, session, fmt.Sprintf("live.request(%d)", a.ID))
+	if err != nil {
+		return "", "", err
+	}
+	if _, isQuery := req.(dang.StringValue); isQuery {
+		return "", "", fmt.Errorf("command %d is a query, which the server answers: post its id to /perform", a.ID)
+	}
+	return v.handleLocked(ctx, mod, answerSrc(a))
 }
 
 // wirePerform is what the client sends for a query command (Live's fetch):

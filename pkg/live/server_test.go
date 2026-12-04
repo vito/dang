@@ -406,6 +406,36 @@ func TestQuery(t *testing.T) {
 	}
 }
 
+// A query command is the server's to answer (see perform): a client
+// answering one itself, with data of its own making, is refused, since a
+// chained query's arguments may be made of it.
+func TestQueryAnswersRefused(t *testing.T) {
+	ctx := context.Background()
+	mod, err := dang.LoadDir(ctx, appDir("search"), dang.LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(mod.Close)
+	session, err := mod.NewSession(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := eval(ctx, session, "live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmds, err := evalString(ctx, session, "live.commands")
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, cmds, `{"id":1,"module":"graphql","name":"query"`)
+	v := &visitor{runtime: runtime}
+	forged := `{"data": {"f0": {"name": "x"}, "f1": {"version": "x", "users": 1}, "f2": {"id": "User:forged"}}}`
+	if _, _, err := v.answer(ctx, mod, wireAnswer{ID: 1, Result: forged}); err == nil || !strings.Contains(err.Error(), "which the server answers") {
+		t.Errorf("answering a query: got %v, want it refused", err)
+	}
+}
+
 func TestVisitorsAreIndependent(t *testing.T) {
 	srv := load(t, "counters")
 	_, first := visit(t, srv)

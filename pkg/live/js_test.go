@@ -344,7 +344,12 @@ func startServer(t testing.TB, script jsScript) *serverRun {
 	r := &serverRun{host: newFakeHost(script.storage, script.clock), ctx: ctx, mod: mod, v: &visitor{runtime: runtime}}
 	r.requests = countRequests(clients)
 	r.host.answer = func(id int, result string) (string, string) {
-		return r.handle(t, answerSrc(wireAnswer{ID: id, Result: result}))
+		t.Helper()
+		view, cmds, err := r.v.answer(r.ctx, r.mod, wireAnswer{ID: id, Result: result})
+		if err != nil {
+			t.Fatalf("answer %d: %v", id, err)
+		}
+		return view, cmds
 	}
 	r.host.perform = func(id int) (string, string) {
 		t.Helper()
