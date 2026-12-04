@@ -371,37 +371,47 @@ func TestQueryBlockRefused(t *testing.T) {
 	}
 }
 
-// A web app, a program importing Live, runs GraphQL only in query blocks:
-// anywhere else is a check error, whichever backend runs it. Fragments, the
-// types of the data and the data itself are anywhere.
-func TestQueryBlockWebApp(t *testing.T) {
-	head := "import Live\nimport Test\n\nfragment Named on User {{ name }}\n\n"
-	ok := head + "let nameOf(u: Named!): String! { u.name }\n\nlet q = query { users.{{ ...Named }} }.map { us => us.map { u => nameOf(u) } }\n"
+// A component's update and view are @nonblocking, so they run GraphQL only
+// in query blocks: anywhere else blocks, a check error whichever backend runs
+// it. Fragments, the types of the data and the data itself are anywhere, and
+// a program's other code queries as any script does.
+func TestQueryBlockNonblocking(t *testing.T) {
+	head := "import HTML\nimport Live\nimport Test\n\nfragment Named on User {{ name }}\n\n"
+	component := func(stmt string) string {
+		return head + "type App implements Component[String!] {\n  n: Int! = 0\n\n  update(msg: String!): App! {\n    " + stmt + "\n    self\n  }\n\n  view: Node[String!]! { p(\"x\") }\n}\n"
+	}
+	ok := component("emit query { users.{{ ...Named }} }.map { us => nameOf(us[0]!) }") +
+		"\nlet nameOf(u: Named!): String! { u.name }\n\n# A script queries anywhere.\nlet f(n: String!): String! { user(name: n).{{name}}!.name }\n"
 	dir := writeFiles(t, queryBlockFiles(ok))
 	require.NoError(t, RunFile(context.Background(), filepath.Join(dir, "main.dang"), false))
-	_, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
-	require.NoError(t, err)
 
-	for name, src := range map[string]string{
-		"a root field":     "let us = users.{{ name }}\n",
-		"a qualified one":  "let us = Test.users.{{ name }}\n",
-		"a root selection": "let us = Test.{{ users.{{ name }} }}\n",
-		"a leaf":           "let n: String = user(name: \"x\").name\n",
-		"in a function":    "let f(n: String!): String! { user(name: n).{{name}}!.name }\n",
+	for name, tc := range map[string]struct{ stmt, want string }{
+		"a root field":     {"let us = users.{{ name }}", "runs a `.{{ }}` selection on GraphQL; put it in a query block"},
+		"a qualified one":  {"let us = Test.users.{{ name }}", "runs a `.{{ }}` selection on GraphQL; put it in a query block"},
+		"a root selection": {"let us = Test.{{ users.{{ name }} }}", "runs a `.{{ }}` selection on GraphQL; put it in a query block"},
+		"a leaf":           {"let s: String = user(name: \"x\").name", "reads `name` from GraphQL; put it in a query block"},
+		"GraphQL.run":      {"let us = GraphQL.run(GraphQL.query { users.{{ name }} })", "calls `GraphQL.run`, which blocks; send the query as a command, with Live's query"},
+		"a sleep":          {"Time.sleep(10)", "calls `Time.sleep`, which blocks; use `after(ms, msg)`"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := writeFiles(t, queryBlockFiles(head+src))
+			dir := writeFiles(t, queryBlockFiles(component(tc.stmt)))
 			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
-			require.ErrorContains(t, err, "GraphQL outside a query block")
+			require.ErrorContains(t, err, "`App.update` is @nonblocking (Component), but it blocks here")
+			require.ErrorContains(t, err, tc.want)
 			_, err = CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
-			require.ErrorContains(t, err, "GraphQL outside a query block")
+			require.ErrorContains(t, err, tc.want)
 		})
 	}
+}
 
-	// Nor does a web app send a query itself.
-	dir = writeFiles(t, queryBlockFiles(head+"let us = GraphQL.run(GraphQL.query { users.{{ name }} })\n"))
-	err = RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
-	require.ErrorContains(t, err, "fetch it with Live's query")
-	_, err = CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
-	require.ErrorContains(t, err, "fetch it with Live's query")
+// A library a component calls is checked with it: what blocks in the
+// library blocks the component, at check time, not only compiled to JS.
+func TestQueryBlockNonblockingThroughLibrary(t *testing.T) {
+	files := queryBlockFiles("import HTML\nimport Live\nimport Lib\n\ntype App implements Component[String!] {\n  n: String! = \"\"\n\n  update(msg: String!): App! {\n    n = Lib.nameOf(msg)\n    self\n  }\n\n  view: Node[String!]! { p(n) }\n}\n")
+	files["dang.toml"] += "\n[imports.Lib]\npath = \"./lib\"\n"
+	files["lib/dang.toml"] = "[imports.Test]\nschema = \"../schema.graphqls\"\n"
+	files["lib/lib.dang"] = "import Test\n\npub nameOf(n: String!): String! { shout(user(name: n).{{name}}!.name) }\n\nlet shout(s: String!): String! { s.toUpper }\n"
+	dir := writeFiles(t, files)
+	err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+	require.ErrorContains(t, err, "`App.update` is @nonblocking (Component), but it blocks here: it calls `nameOf`, which runs a `.{{ }}` selection on GraphQL (lib.dang:3)")
 }

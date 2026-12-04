@@ -193,22 +193,26 @@ pub hits(response: String!): [String!]! {
 	}
 }
 
-// GraphQL runs only in query blocks under JS.
+// GraphQL runs only in query blocks under JS: running a query blocks, which
+// nothing compiled to JS may (blocks.go), and the backend can't build a
+// chain either.
 func TestJSGraphQLOutsideQueryBlock(t *testing.T) {
-	for name, src := range map[string]string{
-		"a root leaf":       "pub n: Int! {\n  big\n}\n",
-		"a selection":       "pub n: Int! {\n  users.{{name}}.length\n}\n",
-		"a root selection":  "pub n: Int! {\n  Test.{{ big }}.big\n}\n",
-		"a qualified field": "pub n: Int! {\n  Test.big\n}\n",
+	for name, c := range map[string]struct{ src, want string }{
+		"a root leaf":       {"pub n: Int! {\n  big\n}\n", "compiled to JS, this program can't block, but this reads `big` from GraphQL; put it in a query block"},
+		"a selection":       {"pub n: Int! {\n  users.{{name}}.length\n}\n", "this runs a `.{{ }}` selection on GraphQL; put it in a query block"},
+		"a root selection":  {"pub n: Int! {\n  Test.{{ big }}.big\n}\n", "this runs a `.{{ }}` selection on GraphQL; put it in a query block"},
+		"a qualified field": {"pub n: Int! {\n  Test.big\n}\n", "this reads `big` from GraphQL; put it in a query block"},
+		"a chain":           {"pub n: Int! {\n  let u = users\n  1\n}\n", "GraphQL outside a query block"},
+		"a sleep":           {"pub n: Int! {\n  Time.sleep(1)\n  1\n}\n", "this calls `Time.sleep`, which blocks; use `after(ms, msg)`"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := writeFiles(t, map[string]string{
 				"dang.toml":       "[imports.Test]\nschema = \"schema.graphqls\"\n",
 				"schema.graphqls": gqlTestSchema,
-				"main.dang":       "import Test\n\n" + src,
+				"main.dang":       "import Test\n\n" + c.src,
 			})
 			_, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
-			require.ErrorContains(t, err, "GraphQL outside a query block")
+			require.ErrorContains(t, err, c.want)
 		})
 	}
 }
