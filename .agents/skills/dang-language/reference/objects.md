@@ -247,6 +247,8 @@ A write must stay in the scope that owns it. Four rules (all compile errors) enf
 
 Named functions, methods, and stored callbacks are always pure under rules 1–2, so they're free to call from any field.
 
+Purity is about writes only. Whether a function **blocks** (waits on the world: GraphQL outside a query block, `GraphQL.run`, `Time.sleep`) is a separate inferred effect that only `@nonblocking` restricts (see graphql.md "Blocking"); concurrent fields and fan-outs (`ctrs.map { c => c.stdout }`) may block.
+
 ## Interfaces and unions
 
 Map 1:1 to their GraphQL counterparts. The interface/union type itself is also a runtime value (`Named != null`) — its namespace, not an instance: it can't be passed for one and no type pattern matches it (likewise an enum's or custom scalar's name is its namespace, and an enum *value* has no members: `Color.RED.GREEN` is an error). Both discriminate with `case` (see control-flow.md) and, for GraphQL values, with inline fragments (see graphql.md).

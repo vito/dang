@@ -370,6 +370,53 @@ type User { name: String! }
 {{ users: users.{{ name }}, repos: repos.{{ name }} }}
 ```
 
+## Blocking and `@nonblocking` {#blocking}
+
+Besides what it writes, Dang infers whether calling a function **blocks**:
+may wait on the world outside the program. A function blocks when it runs
+GraphQL outside a query block (a leaf read, a `.{{ }}` selection, the null
+check of a nullable handle, a `case` on an interface or union value; building
+a chain doesn't), calls `GraphQL.run` or `Time.sleep`, or calls a function
+that blocks, through any number of calls and modules. Hovering a function in
+the editor shows `blocks` among its effects.
+
+Blocking is fine almost everywhere: scripts and Dagger modules block all the
+time, and fanning out over blocks that block (`ctrs.map { c => c.stdout }`)
+runs as it always has. `@nonblocking` is where it isn't: on a function or
+method, its body may not block; on an interface member, every
+implementation's may not (Live's `Component.update` and `view` are, so a
+component never waits while its host runs it); on a function-typed
+parameter, the block or function passed for it may not, which is checked
+where it's passed.
+
+```dang
+nap(ms: Int!): Int! {
+  Time.sleep(ms)
+  ms
+}
+
+apply(&f(x: Int!): Int! @nonblocking): Int! { f(20) }
+
+@nonblocking
+plus(x: Int!): Int! { apply { y => y + x } }
+
+[plus(1), [2, 1].map { ms => nap(ms) }.length]
+```
+
+The error names what blocks and the calls it goes through, with a hint for
+doing it otherwise: a query block for GraphQL, Live's `after(ms, msg)` for a
+sleep.
+
+```dang-failure
+@nonblocking
+late(x: Int!): Int! { nap(x) + 1 }
+```
+
+A function Dang can't see into counts as blocking when called: one read out
+of a list or returned by a call, an interface member not declared
+`@nonblocking`, or a method such a value was assigned over. Call functions by
+name, or take them as `@nonblocking` parameters, to keep such code checked.
+
 ## Defaults see only values {#field-defaults}
 
 A type's field defaults and its `new()`'s parameter defaults are the same

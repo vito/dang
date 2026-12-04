@@ -244,8 +244,11 @@ q.document
 GraphQL.run(q).users.map { u => u.name }
 ```
 
-A web app fetches its queries with Live's `query`, whose block is a query
-block: its host sends them (see [#web-apps]).
+Running a query waits for its answer: it **blocks** (see [#blocking]), as
+does every leaf read, `.{{ }}` selection, null check or `case` outside a query
+block. `@nonblocking` code, a component's `update` and `view` say, runs none
+of them: it fetches with Live's `query`, whose block is a query block, and its
+host sends the query (see [#web-graphql]).
 
 ## Lists of objects
 

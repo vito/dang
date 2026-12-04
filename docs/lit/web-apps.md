@@ -94,10 +94,10 @@ Flags:
 
 ## GraphQL from the browser {#web-graphql}
 
-A web app — a program importing `Live` — fetches GraphQL with Live's `query`,
-whose block is a query block (see [#query-blocks]): it describes the query,
-and `query` makes a command of it, which the host sends, every root field in
-one request, answering with the response. `.map` makes the message of the
+A component fetches GraphQL with Live's `query`, whose block is a query block
+(see [#query-blocks]): it describes the query, and `query` makes a command of
+it, which the host sends, every root field in one request, answering with the
+response. `.map` makes the message of the
 data, `.rescuing` of an error, and `.andThen` sends another query with what
 the first brought:
 
@@ -116,12 +116,18 @@ let greet: Cmd[Greeted!]! {
 }
 ```
 
-GraphQL anywhere else in a web app, outside a query block, is an error when
-it's checked (`dang check`, the editor, and either way of serving it): `put
-this in one (query { ... }) and compute with the data in .map`. That holds in
-every file of the app's directory, whichever one imports `Live`; named
-fragments, the types they name and the data itself go anywhere. Scripts and
-Dagger modules, which import no `Live`, keep querying wherever they like.
+A component's `update` and `view` are `@nonblocking` (see [#blocking]): its
+host runs them, maybe in a browser, and they may not wait on the world. A
+query run outside a query block waits for its answer, so it is an error there
+when the app is checked (`dang check`, the editor, and either way of serving
+it), with the functions it goes through, in this module or a library it
+imports: `` `App.update` is @nonblocking (Component), but it blocks here: it
+calls `loadName`, which reads `name` from GraphQL (lib.dang:3); put it in a
+query block and compute with the data in .map ``. So is `Time.sleep`, whose
+hint is Live's `after(ms, msg)`, a command the host answers once `ms` have
+passed. Building a chain, named fragments, the types they name and the data
+itself go anywhere; the rest of the program, like any script or Dagger module,
+queries wherever it likes. Compiled to JS, nothing blocks at all.
 
 Reuse a query's fields with a named fragment on the import's `Query` type,
 as `Greeting` above: spread it in any query block, and name its data's type
