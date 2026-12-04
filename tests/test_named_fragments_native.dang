@@ -112,4 +112,8 @@ fragment PetBits on Pet {{name, sound}}
 let rex = Pet(name: "Rex")
 assert { rex.describe(rex.{{...PetBits}}) == "Rex says woof" }
 
+# A declaration is null as a block's value.
+let declared = { fragment Named on Pet {{name}} }
+assert { declared == null }
+
 print("native named fragments tests passed!")

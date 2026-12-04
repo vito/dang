@@ -15,4 +15,14 @@ let cards = users.{{...Users.Card, id}}
 assert { cards.map { c => c.name } == ["John Doe", "Jane Smith"] }
 assert { Users.caption(primaryUser.{{...Users.Card}}) == "John Doe: First Post" }
 
+# An imported fragment's inline fragments merge with the importer's, however
+# each spells the type.
+let hit = search(query: "John").{{...Users.Hit, ... on User {{ id }}}}[0]
+assert {
+  case (hit) {
+    u: User! => u.name == "John Doe" and u.id == ("User:1" :: ID!)
+    else => false
+  }
+}
+
 print("imported named fragments tests passed!")
