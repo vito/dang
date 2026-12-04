@@ -92,22 +92,55 @@ Flags:
   response, for every page asking the same (e.g. `30s`: tabs polling one
   dashboard share their queries)
 
-## GraphQL from the browser
+## GraphQL from the browser {#web-graphql}
 
-An app compiled to JS queries its GraphQL imports through the server: a Live
-`query` posts its GraphQL to `/graphql/<Import>`, and the server sends it on
-with the endpoint and credentials the app's [#dang.toml] configures, which the
-browser never sees. The proxy reaches the app's own imports (those its
-`dang.toml` declares) and nothing else, and answers pages of its own origin
-only. Like any server holding credentials, it relays whatever reaches its
-port, mutations included: mind who can reach it before listening beyond
-`localhost`.
+A web app — a program importing `Live` — fetches GraphQL with Live's `query`,
+whose block is a query block (see [#query-blocks]): it describes the query,
+and `query` makes a command of it, which the host sends, every root field in
+one request, answering with the response. `.map` makes the message of the
+data, `.rescuing` of an error, and `.andThen` sends another query with what
+the first brought:
+
+```dang
+import Live
+import Test
+
+fragment Greeting on Query {{ me: primaryUser.{{ name }} }}
+
+type Greeted {
+  text: String!
+}
+
+let greet: Cmd[Greeted!]! {
+  query { Test.{{ ...Greeting }} }.map { r => Greeted(r.me.name) }
+}
+```
+
+GraphQL anywhere else in a web app, outside a query block, is an error when
+it's checked (`dang check`, the editor, and either way of serving it): `put
+this in one (query { ... }) and compute with the data in .map`. That holds in
+every file of the app's directory, whichever one imports `Live`; named
+fragments, the types they name and the data itself go anywhere. Scripts and
+Dagger modules, which import no `Live`, keep querying wherever they like.
+
+Reuse a query's fields with a named fragment on the import's `Query` type,
+as `Greeting` above: spread it in any query block, and name its data's type
+by it (`greet(g: Greeting!)`).
+
+An app compiled to JS sends its queries through the server: the page posts a
+query's request to `/graphql/<Import>`, and the server sends it on with the
+endpoint and credentials the app's [#dang.toml] configures, which the browser
+never sees. The proxy reaches the app's own imports (those its `dang.toml`
+declares), takes only the queries the app's query blocks make (their
+documents are fixed when the app is compiled, their arguments variables), and
+answers pages of its own origin only.
 
 ```sh
 $ GITHUB_TOKEN=$(gh auth token) dang serve demos/ghdash
 ```
 
-On the server (`--server`), queries run where the runtime is, with no proxy.
+On the server (`--server`), queries are sent from where the runtime is, with
+no proxy.
 
 ## Static sites: `dang build --target web`
 
