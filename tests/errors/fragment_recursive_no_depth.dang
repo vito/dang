@@ -2,4 +2,4 @@
 
 import Test
 
-fragment Chain on User {{ name, manager.{{...Chain}} }}
+fragment Chain on User {{name, manager.{{...Chain}}}}

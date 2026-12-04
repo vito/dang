@@ -2,4 +2,4 @@
 
 import Test
 
-fragment UserBits on User depth 2 {{ name, manager.{{name}} }}
+fragment UserBits on User depth 2 {{name, manager.{{name}}}}

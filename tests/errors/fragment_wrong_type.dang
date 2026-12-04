@@ -2,6 +2,6 @@
 
 import Test
 
-fragment UserBits on User {{ name }}
+fragment UserBits on User {{name}}
 
 let p = posts(limit: 1).{{...UserBits}}

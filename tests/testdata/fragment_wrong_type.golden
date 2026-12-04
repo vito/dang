@@ -1,7 +1,7 @@
 [1m[31mError:[0m fragment UserBits is on Test.User, but this selects from Test.Post
   [2m[34m--> errors/fragment_wrong_type.dang:7:27[0m
  [2m    |[0m
- [2m  5 | fragment UserBits on User {{ name }}[0m
+ [2m  5 | fragment UserBits on User {{name}}[0m
  [2m  6 | [0m
  [2m[34m[1m  7 | [0mlet p = posts(limit: 1).{{...UserBits}}
 [2m                                 [31m^^^^^^^^^^^[0m

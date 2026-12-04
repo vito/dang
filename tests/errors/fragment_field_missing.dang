@@ -3,4 +3,4 @@
 
 import Test
 
-fragment Stamped on Node {{ id, name }}
+fragment Stamped on Node {{id, name}}

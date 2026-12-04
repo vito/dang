@@ -4,7 +4,7 @@
 
 import Test
 
-fragment UserBits on User {{ name, handle: id }}
+fragment UserBits on User {{name, handle: id}}
 
 # Basic spread, with the fragment's alias carried over.
 let john = primaryUser.{{...UserBits}}
@@ -15,7 +15,13 @@ assert { john.handle == ("User:1" :: ID!) }
 let jane = user(id: "User:2")!.{{...UserBits, age}}
 assert { jane.name == "Jane Smith" }
 assert { jane.age == 25 }
-assert { JSON.encode(jane) == JSON.encode({{name: "Jane Smith", handle: "User:2", age: 25}}) }
+assert {
+  JSON.encode(jane) == JSON.encode({{
+    name: "Jane Smith",
+    handle: "User:2",
+    age: 25
+  }})
+}
 
 # A field selected again beside a spread merges with it.
 assert { primaryUser.{{...UserBits, name}} == john }
@@ -40,17 +46,18 @@ assert { users.{{...UserBits}}.map { u => u.name } == ["John Doe", "Jane Smith"]
 let pageSize = 2
 
 fragment Recent on User {{
-  name
+  name,
   posts(first: pageSize).{{posts.{{title}}}}
 }}
 
 let recentTitles(pageSize: Int!): [String!]! {
   primaryUser.{{...Recent}}.posts.posts.map { p => p.title }
 }
+
 assert { recentTitles(5) == ["First Post", "Third Post"] }
 
 # Spreads go in nested selections, and fragments spread other fragments.
-fragment PostBits on Post {{ title, author.{{...UserBits}} }}
+fragment PostBits on Post {{title, author.{{...UserBits}}}}
 
 let feed = posts(limit: 2).{{...PostBits}}
 assert { feed[0].title == "First Post" }
@@ -60,7 +67,7 @@ let profile = primaryUser.{{name, posts(first: 1).{{posts.{{...PostBits}}}}}}
 assert { profile.posts.posts[0].author.handle == ("User:1" :: ID!) }
 
 # A fragment on an interface spreads into its implementers.
-fragment NodeId on Node {{ id }}
+fragment NodeId on Node {{id}}
 
 let second = users.{{...NodeId, name}}[1]
 assert { second.id == ("User:2" :: ID!) }
@@ -78,7 +85,7 @@ let first = case (hits[0]) {
 assert { first == "John Doe" }
 
 # A fragment may spread itself, down to its depth.
-fragment Chain on User depth 3 {{ name, manager.{{...Chain}} }}
+fragment Chain on User depth 3 {{name, manager.{{...Chain}}}}
 
 let chain = secondaryUser.{{...Chain}}
 assert { chain.name == "Jane Smith" }
@@ -87,6 +94,7 @@ assert { chain.manager!.manager == null }
 
 # The fragment's name is the type of what it selects.
 let describe(u: UserBits!): String! { "${u.name} (${u.handle})" }
+
 assert { describe(john) == "John Doe (User:1)" }
 assert { users.{{...UserBits}}.map { u => describe(u) }[1] == "Jane Smith (User:2)" }
 
@@ -95,22 +103,23 @@ assert { deep.manager!.name == "John Doe" }
 
 # A fragment declared in a function sees its locals.
 let titlesUpTo(n: Int!): [String!]! {
-  fragment Some on PostConnection {{ posts.{{title}} }}
-  fragment Limited on User {{ posts(first: n).{{...Some}} }}
+  fragment Some on PostConnection {{posts.{{title}}}}
+  fragment Limited on User {{posts(first: n).{{...Some}}}}
   primaryUser.{{...Limited}}.posts.posts.map { p => p.title }
 }
+
 assert { titlesUpTo(1) == ["First Post"] }
 assert { titlesUpTo(3) == ["First Post", "Third Post", "Fourth Post"] }
 
 # Fragments work on Dang-native values too, with the same results.
 type Person {
-  pub name: String!
-  pub id: String!
-  pub manager: Person
+  name: String!
+  id: String!
+  manager: Person
 }
 
-fragment PersonBits on Person {{ name, handle: id }}
-fragment PersonChain on Person depth 3 {{ name, manager.{{...PersonChain}} }}
+fragment PersonBits on Person {{name, handle: id}}
+fragment PersonChain on Person depth 3 {{name, manager.{{...PersonChain}}}}
 
 let boss = Person(name: "John Doe", id: "User:1", manager: null)
 let worker = Person(name: "Jane Smith", id: "User:2", manager: boss)
@@ -120,14 +129,17 @@ assert { JSON.encode(worker.{{...PersonChain}}) == JSON.encode(chain) }
 # Top-level fragments are hoisted like types: used before they are declared,
 # on a type declared after them.
 let petLine(p: PetBits!): String! { p.name + " says " + p.sound }
+
 let rex: PetBits! = Pet(name: "Rex").{{...PetBits}}
 
-fragment PetBits on Pet {{ name, sound }}
+fragment PetBits on Pet {{name, sound}}
 
 type Pet {
-  pub name: String!
-  pub sound: String! { "woof" }
+  name: String!
+
+  sound: String! { "woof" }
 }
+
 assert { petLine(rex) == "Rex says woof" }
 
 print("named fragments tests passed!")
