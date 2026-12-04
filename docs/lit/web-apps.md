@@ -127,7 +127,8 @@ query block and compute with the data in .map ``. So is `Time.sleep`, whose
 hint is Live's `after(ms, msg)`, a command the host answers once `ms` have
 passed. Building a chain, named fragments, the types they name and the data
 itself go anywhere; the rest of the program, like any script or Dagger module,
-queries wherever it likes. Compiled to JS, nothing blocks at all.
+queries wherever it likes, interpreted. Compiled to JS (the default for `dang
+serve`), nothing may block at all, reachable from a component or not.
 
 Reuse a query's fields with a named fragment on the import's `Query` type,
 as `Greeting` above: spread it in any query block, and name its data's type

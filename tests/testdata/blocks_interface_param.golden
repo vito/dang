@@ -1,0 +1,10 @@
+[1m[31mError:[0m `f` is @nonblocking, so this block must not block, but it does: it calls `nap`, which calls `Time.sleep`, which blocks (blocks_interface_param.dang:2); use `after(ms, msg)`, a command whose msg the host sends to update once ms have passed
+  [2m[34m--> errors/blocks_interface_param.dang:10:39[0m
+ [2m    |[0m
+ [2m  8 | }[0m
+ [2m  9 | [0m
+ [2m[34m[1m 10 | [0mlet runWith(r: Runner!): Int! { r.run { x => nap(x) } }
+[2m                                             [31m^^^^^^^^^^^^^^^[0m
+ [2m 11 | [0m
+ [2m    |[0m
+

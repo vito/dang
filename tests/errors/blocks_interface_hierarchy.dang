@@ -1,0 +1,15 @@
+interface Valued {
+  @nonblocking
+  val: Int!
+}
+
+interface Counted implements Valued {
+  val: Int!
+}
+
+type Slow implements Counted {
+  val: Int! {
+    Time.sleep(1)
+    1
+  }
+}

@@ -1,0 +1,10 @@
+nap(x: Int!): Int! {
+  Time.sleep(x)
+  x
+}
+
+interface Runner {
+  run(&f(x: Int!): Int! @nonblocking): Int!
+}
+
+let runWith(r: Runner!): Int! { r.run { x => nap(x) } }

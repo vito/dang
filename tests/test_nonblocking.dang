@@ -38,6 +38,20 @@ let swapped(b: Box!): Box! {
 
 assert("a @nonblocking method assigned over runs") { swapped(Box).run(1) == 2 }
 
+# Reassigning a local doesn't change the function it held first.
+slow(x: Int!): Int! { nap(x) }
+
+let pick: Int! {
+  let g = &inc
+  g = &slow
+  g(1)
+}
+
+@nonblocking
+stillQuick(x: Int!): Int! { inc(x) }
+
+assert("a function a local held first stays nonblocking") { stillQuick(pick) == 2 }
+
 interface Shape {
   @nonblocking
   area: Int!

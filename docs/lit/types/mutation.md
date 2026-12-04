@@ -413,9 +413,11 @@ late(x: Int!): Int! { nap(x) + 1 }
 ```
 
 A function Dang can't see into counts as blocking when called: one read out
-of a list or returned by a call, an interface member not declared
-`@nonblocking`, or a method such a value was assigned over. Call functions by
-name, or take them as `@nonblocking` parameters, to keep such code checked.
+of a list or record or returned by a call, a member of a user-declared
+interface not declared `@nonblocking` (a field read through one included: an
+implementation may compute it), or a method such a value was assigned over.
+Call functions by name, or take them as `@nonblocking` parameters, to keep
+such code checked.
 
 ## Defaults see only values {#field-defaults}
 

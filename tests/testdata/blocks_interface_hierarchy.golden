@@ -1,0 +1,11 @@
+[1m[31mError:[0m `Slow.val` is @nonblocking (Valued), but it blocks here: calls `Time.sleep`, which blocks; use `after(ms, msg)`, a command whose msg the host sends to update once ms have passed
+  [2m[34m--> errors/blocks_interface_hierarchy.dang:12:5[0m
+ [2m    |[0m
+ [2m 10 | type Slow implements Counted {[0m
+ [2m 11 |   val: Int! {[0m
+ [2m[34m[1m 12 | [0m    Time.sleep(1)
+[2m           [31m^^^^^^^^^^^^^[0m
+ [2m 13 |     1[0m
+ [2m 14 |   }[0m
+ [2m    |[0m
+

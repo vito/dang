@@ -1,0 +1,11 @@
+[1m[31mError:[0m `each` is @nonblocking, but it blocks here: calls `f`, a function value whose code Dang can't see (blocks_list_of_functions.dang:11); call the function by name instead, or take it as a @nonblocking parameter, so what is passed there is checked
+  [2m[34m--> errors/blocks_list_of_functions.dang:11:10[0m
+ [2m    |[0m
+ [2m  9 | each(x: Int!): Int! {[0m
+ [2m 10 |   let fs = [&inc, &nap][0m
+ [2m[34m[1m 11 | [0m  fs.map { f => f(x) }.length
+[2m                [31m^^^^^^^^^^^^^[0m
+ [2m 12 | }[0m
+ [2m 13 | [0m
+ [2m    |[0m
+
