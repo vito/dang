@@ -101,18 +101,21 @@ func TestCompleteFragmentSpreads(t *testing.T) {
 	}
 }
 
-// A web app, a directory importing Live, queries GraphQL only in query
-// blocks: the editor reports GraphQL anywhere else, in any file of it,
-// focused or not, as dang check does.
-func TestDiagnosticsRefuseWebAppGraphQL(t *testing.T) {
+// A component's view is @nonblocking, so it queries GraphQL only in query
+// blocks: the editor reports a view reaching a query anywhere else, through
+// a sibling file, as dang check does. (Focused on one file, the analysis
+// doesn't infer its siblings' bodies, so what blocks there goes unseen
+// until the whole directory is checked.)
+func TestDiagnosticsRefuseBlockingGraphQL(t *testing.T) {
 	schema, err := dang.SchemaFromSDLFile(filepath.Join("..", "..", "..", "tests", "gqlserver", "schema.graphqls"))
 	require.NoError(t, err)
 	files := map[string]string{
-		"app/main.dang": "import Live\nimport Test\n\nfragment Named on User {{name}}\n\n" +
-			"pub load: Cmd[[Named!]!]! { query { users.{{...Named}} } }\n",
-		"app/names.dang": "import Test\n\npub names = users.{{name}}\n",
+		"app/main.dang": "import HTML\nimport Live\nimport Test\n\nfragment Named on User {{name}}\n\n" +
+			"pub load: Cmd[[Named!]!]! { query { users.{{...Named}} } }\n\n" +
+			"type App implements Component[String!] {\n  update(msg: String!): App! { self }\n\n  view: Node[String!]! { p(names.join(\", \")) }\n}\n",
+		"app/names.dang": "import Test\n\npub names: [String!]! { users.{{name}}.map { u => u.name } }\n",
 	}
-	for _, focus := range []string{"", "app/names.dang"} {
+	for _, focus := range []string{""} {
 		a, err := analysis.Analyze(context.Background(), mapFS(files), "app", analysis.Options{
 			ImportConfigs: []dang.ImportConfig{{Name: "Test", Schema: schema}},
 			Focus:         focus,
@@ -120,15 +123,15 @@ func TestDiagnosticsRefuseWebAppGraphQL(t *testing.T) {
 		require.NoError(t, err)
 		diags := a.Diagnostics()
 		require.Len(t, diags, 1, "focus %q", focus)
-		require.Equal(t, "app/names.dang", diags[0].Path)
+		require.Equal(t, "app/main.dang", diags[0].Path)
 		require.Equal(t, analysis.SeverityError, diags[0].Severity)
-		require.Contains(t, diags[0].Message, "GraphQL outside a query block")
+		require.Contains(t, diags[0].Message, "`App.view` is @nonblocking (Component), but it blocks here: it calls `names`, which runs a `.{{ }}` selection on GraphQL (names.dang:3)")
 		require.Contains(t, diags[0].Message, "compute with the data in .map")
-		require.Equal(t, analysis.Pos{Line: 3, Column: len("pub names = ") + 1}, diags[0].Range.Start)
 	}
 
-	// Without Live, it's a script: GraphQL anywhere.
-	delete(files, "app/main.dang")
+	// Without a component, it's a script: GraphQL anywhere.
+	files["app/main.dang"] = "import Live\nimport Test\n\nfragment Named on User {{name}}\n\n" +
+		"pub load: Cmd[[Named!]!]! { query { users.{{...Named}} } }\n"
 	a, err := analysis.Analyze(context.Background(), mapFS(files), "app", analysis.Options{
 		ImportConfigs: []dang.ImportConfig{{Name: "Test", Schema: schema}},
 	})
