@@ -16,15 +16,19 @@ interface Component[m] {
   """
   The component after msg. Whatever else msg calls for (storing something,
   focusing an input, ...) it emits as commands for the host to perform; a
-  command's answer comes back as another message.
+  command's answer comes back as another message. It may not block: its host
+  runs it, maybe in a browser, so it queries only in query commands.
   """
+  @nonblocking
   update(msg: m): Component[m]! emits Cmd[m]
 
   """
   The component as HTML. The declared Node[m] fixes the message type of the
   handlers in it (onClick, onInput, ...); a part of it bound to a local needs
-  that type declared too (see HTML's events.dang).
+  that type declared too (see HTML's events.dang). It may not block, like
+  update.
   """
+  @nonblocking
   view: Node[m]!
 }
 
@@ -32,7 +36,7 @@ interface Component[m] {
 A child component's view, its messages wrapped by f into the parent's:
 `embedView(counter) { msg => At(i, msg) }`. (`embed` is the <embed> tag.)
 """
-embedView[c, m](child: Component[c]!, &f(msg: c): m): Node[m]! {
+embedView[c, m](child: Component[c]!, &f(msg: c): m @nonblocking): Node[m]! {
   child.view.map { msg => f(msg) }
 }
 

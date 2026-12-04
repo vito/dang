@@ -12,7 +12,7 @@ rules. Ask again to follow a change. Times from the other side of one (a
 merge last summer, seen in winter) land an hour off on that clock, so the
 ones within an hour of midnight can fall on a neighboring day.
 """
-now[m](&f(time: DateTime!, offsetMinutes: Int!): m): Cmd[m]! {
+now[m](&f(time: DateTime!, offsetMinutes: Int!): m @nonblocking): Cmd[m]! {
   Cmd("time", "now").decoding { r =>
     let answer: {{time: DateTime!, offsetMinutes: Int!}}! = JSON.decode(r)
     f(answer.time, answer.offsetMinutes)

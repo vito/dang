@@ -7,14 +7,17 @@ view.
 """
 interface Node[m] {
   """
-  The node serialized as HTML.
+  The node serialized as HTML. It may not block: views call it.
   """
+  @nonblocking
   render: String!
 
   """
   The node with the messages its handlers send turned into b's: how a
-  component's view becomes part of a view sending other messages.
+  component's view becomes part of a view sending other messages. Views call
+  it, so it may not block; each implementation's f is @nonblocking too.
   """
+  @nonblocking
   map[b](&f(msg: m): b): Node[b]!
 }
 
@@ -68,7 +71,7 @@ type Element[m] implements Node[m] {
     self
   }
 
-  map[b](&f(msg: m): b): Node[b]! {
+  map[b](&f(msg: m): b @nonblocking): Node[b]! {
     Element(
       tag,
       attrs: attrs,
@@ -125,7 +128,7 @@ type Text[m] implements Node[m] {
 
   render: String! { escapeText(value) }
 
-  map[b](&f(msg: m): b): Node[b]! { Text(value) }
+  map[b](&f(msg: m): b @nonblocking): Node[b]! { Text(value) }
 }
 
 """
@@ -136,7 +139,7 @@ type Raw[m] implements Node[m] {
 
   render: String! { markup }
 
-  map[b](&f(msg: m): b): Node[b]! { Raw(markup) }
+  map[b](&f(msg: m): b @nonblocking): Node[b]! { Raw(markup) }
 }
 
 """

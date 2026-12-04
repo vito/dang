@@ -25,15 +25,17 @@ type Cmd[+m] {
   answers: Boolean! = false
 
   """
-  The message for the host's result. A pure function, stored in the command.
+  The message for the host's result. A pure function, stored in the command,
+  that the host runs, so it may not block.
   """
+  @nonblocking
   decode(result: String!): m { raise "${module}.${name} has no answer" }
 
   """
   The command answering with f of its result. It takes an m (as f's
   result), so it is sealed: it can only build a new command.
   """
-  decoding(&f(result: String!): m): Cmd[m]! {
+  decoding(&f(result: String!): m @nonblocking): Cmd[m]! {
     self.decode = f
     self.answers = true
     self
@@ -47,15 +49,17 @@ type Cmd[+m] {
 
   """
   For a chained command: the command to perform next, made of the host's
-  result. A pure function, stored in the command.
+  result. A pure function, stored in the command, that the host runs.
   """
+  @nonblocking
   next(result: String!): Cmd[m]! { raise "${module}.${name} has no next command" }
 
   """
   The message for an error decoding (or next) raised, a failed query's, say.
   A pure function, stored in the command; without one (see rescuing), the
-  error is the host's.
+  error is the host's. The host runs it.
   """
+  @nonblocking
   fail(error: Error!): m { raise error }
 
   """
@@ -64,7 +68,7 @@ type Cmd[+m] {
   => Failed(e.message) }`. For a chained command, the commands after it
   rescue with f too. Sealed like decoding.
   """
-  rescuing(&f(error: Error!): m): Cmd[m]! {
+  rescuing(&f(error: Error!): m @nonblocking): Cmd[m]! {
     if (chained) {
       let c: Cmd[m]! = Cmd(module, name, args: args, answers: answers, chained: true)
       let rescued(result: String!): Cmd[m]! { next(result).rescuing { e => f(e) } }
@@ -93,7 +97,7 @@ type Cmd[+m] {
   `child.update(msg) handle { c: Cmd => emit c.map { m => At(i, m) } }`, and
   how a query's result becomes a message.
   """
-  map[b](&f(msg: m): b): Cmd[b]! {
+  map[b](&f(msg: m): b @nonblocking): Cmd[b]! {
     let c: Cmd[b]! = Cmd(module, name, args: args, answers: answers, chained: chained)
     let decoded(result: String!): b { f(decode(result)) }
     let failed(error: Error!): b { f(fail(error)) }
@@ -112,7 +116,7 @@ type Cmd[+m] {
   (`a.andThen { ... }.rescuing { ... }`). A chained command chains on: f
   follows the last command of the chain.
   """
-  andThen[b](&f(msg: m): Cmd[b]!): Cmd[b]! {
+  andThen[b](&f(msg: m): Cmd[b]! @nonblocking): Cmd[b]! {
     let c: Cmd[b]! = Cmd(module, name, args: args, answers: true, chained: true)
     if (chained) {
       # An error the chain rescues is its message, which f follows too.
@@ -154,7 +158,7 @@ query[r](&q: GraphQL.Query[r]!): Cmd[r]! { fetch(q) }
 Reads the string stored under key, in the host's storage (localStorage in a
 browser): f makes the message from it, null if nothing is stored.
 """
-loadItem[m](key: String!, &f(value: String): m): Cmd[m]! {
+loadItem[m](key: String!, &f(value: String): m @nonblocking): Cmd[m]! {
   Cmd("storage", "load", args: JSON.encode({{key}})).decoding { r =>
     let value: String = JSON.decode(r)
     f(value)

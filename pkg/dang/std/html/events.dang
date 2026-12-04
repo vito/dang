@@ -40,11 +40,13 @@ type Handler[m] {
 
   """
   The message for an event. A pure function, stored in the view: the compiler
-  insists it writes nothing outside itself.
+  insists it writes nothing outside itself, and, as the host runs it, that
+  it doesn't block.
   """
+  @nonblocking
   decode(e: Event!): m { raise "handler for ${event} has no decoder" }
 
-  decoding(&f(e: Event!): m): Handler[m]! {
+  decoding(&f(e: Event!): m @nonblocking): Handler[m]! {
     self.decode = f
     self
   }
@@ -52,7 +54,7 @@ type Handler[m] {
   """
   The handler sending f of the message this one sends.
   """
-  map[b](&f(msg: m): b): Handler[b]! {
+  map[b](&f(msg: m): b @nonblocking): Handler[b]! {
     Handler(event, key: key).decoding { e => f(decode(e)) }
   }
 
@@ -97,21 +99,21 @@ onSubmit[m](msg: m): Handler[m]! { Handler("submit").decoding { e => msg } }
 """
 Every edit of a field, with its new value: `onInput { v => Draft(v) }`.
 """
-onInput[m](&f(value: String!): m): Handler[m]! {
+onInput[m](&f(value: String!): m @nonblocking): Handler[m]! {
   Handler("input").decoding { e => f(e.value) }
 }
 
 """
 A committed change of a field, with its value.
 """
-onChange[m](&f(value: String!): m): Handler[m]! {
+onChange[m](&f(value: String!): m @nonblocking): Handler[m]! {
   Handler("change").decoding { e => f(e.value) }
 }
 
 """
 A checkbox's change, with whether it's now checked.
 """
-onCheck[m](&f(checked: Boolean!): m): Handler[m]! {
+onCheck[m](&f(checked: Boolean!): m @nonblocking): Handler[m]! {
   Handler("change").decoding { e => f(e.checked) }
 }
 
