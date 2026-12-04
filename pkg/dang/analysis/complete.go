@@ -34,6 +34,13 @@ func Complete(ctx context.Context, scope dang.TypeScope, text string, pos Pos) d
 		if cc.Partial != "" {
 			items = completions(lexicalMembers(scope), cc.Partial)
 		}
+	case dang.ContextSelection:
+		if cc.Spread {
+			items = dang.CompleteSelection(ctx, scope, cc)
+		} else if t := dang.SelectionReceiverType(ctx, scope, cc); t != nil {
+			// The fields of the values selected from, a list's elements'.
+			items = completions(typeMembers(unwrapType(t)), cc.Partial)
+		}
 	}
 
 	return dang.CompletionResult{
