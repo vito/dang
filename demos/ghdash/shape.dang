@@ -1,9 +1,78 @@
 import GitHub
 
 # Shaping: what github.dang's queries select of a PR, into the view model,
-# as ghdash's shape() and shapeMine() do. The queries pick the fields where
-# they narrow GitHub's unions (a PR among the search's results, a check run
-# among the statuses); what they pick goes through these.
+# as ghdash's shape() and shapeMine() do. Its fragments name what they
+# select, and so the type of the data these take.
+
+"""
+An open PR of mine, as the OpenPR fragment selects it.
+"""
+let openPR(pr: OpenPR!): PR! {
+  let rollup = present(pr.commits.nodes)[0].commit.statusCheckRollup
+  let reviews = present(pr.reviews.nodes).map { r =>
+    {{login: r.author.login, state: r.state}}
+  }
+  PR(
+    repo: pr.repository.nameWithOwner,
+    number: pr.number,
+    title: pr.title,
+    url: pr.url,
+    draft: pr.isDraft,
+    baseRef: pr.baseRefName,
+    headRef: pr.headRefName,
+    created: pr.createdAt :: DateTime!,
+    updated: pr.updatedAt :: DateTime!,
+    additions: pr.additions,
+    deletions: pr.deletions,
+    files: pr.changedFiles,
+    comments: pr.comments.totalCount,
+    labels: present(pr.labels.nodes).map { l => l.name },
+    decision: pr.reviewDecision,
+    mergeable: pr.mergeable,
+    ci: rollup.state,
+    checksTotal: rollup.contexts.totalCount ?? 0,
+    checks: present(rollup.contexts.nodes).flatMap { c =>
+      case (c) {
+        run: CheckRun! => [checkRun(run.name, run.status, run.conclusion, run.detailsUrl)]
+        status: StatusContext! => [statusContext(status.context, status.state, status.targetUrl)]
+        else => []
+      }
+    },
+    approvedBy: reviewers(reviews, PullRequestReviewState.APPROVED),
+    changesBy: reviewers(reviews, PullRequestReviewState.CHANGES_REQUESTED),
+    requested: present(pr.reviewRequests.nodes).flatMap { rr =>
+      case (rr.requestedReviewer) {
+        u: User! => [u.login]
+        b: Bot! => [b.login]
+        m: Mannequin! => [m.login]
+        t: Team! => [t.slug]
+        t: EnterpriseTeam! => [t.slug]
+        else => []
+      }
+    },
+  )
+}
+
+"""
+A PR I merged, as the MergedPRFields fragment selects it, if it was merged.
+"""
+let mergedPR(pr: MergedPRFields!): [MergedPR!]! {
+  let at = pr.mergedAt
+  if (at == null) {
+    []
+  } else {
+    [
+      MergedPR(
+        repo: pr.repository.nameWithOwner,
+        number: pr.number,
+        title: pr.title,
+        url: pr.url,
+        headRef: pr.headRefName,
+        mergedAt: at :: DateTime!,
+      ),
+    ]
+  }
+}
 
 """
 A check run, as the `full` fragment selects it.
