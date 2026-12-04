@@ -98,6 +98,10 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 		if len(c.Clauses) == 0 {
 			return nil, fmt.Errorf("Case.Infer: no case clauses")
 		}
+		if gt := gqlChainType(exprType); gt != nil && (gt.Kind == InterfaceKind || gt.Kind == UnionKind) {
+			// Matching asks GraphQL for the value's concrete type.
+			markGraphQLBlocks(ctx, c, fmt.Sprintf("asks GraphQL for the concrete type of a %s", gt.Named))
+		}
 
 		if unionHoldsDecoded(exprType) {
 			// Its arms would mix two kinds of matching: by a value's

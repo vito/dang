@@ -1222,6 +1222,7 @@ func createFunctionTypeFromDef(def BuiltinDef) *hm.FunctionType {
 		args.Add(param.Name, hm.NewScheme(nil, paramType))
 	}
 	fnType := hm.NewFnType(args, def.ReturnType)
+	fnType.SetEffect(def.effect())
 
 	// Set block type if present
 	if def.BlockType != nil {

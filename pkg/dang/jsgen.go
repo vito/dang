@@ -75,6 +75,8 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 	if err != nil {
 		return "", err
 	}
+	// Compiled to JS, every entry point is @nonblocking (blocks.go).
+	ctx = withCompilingToJS(ctx)
 	var blocks []*FileBlock
 	if info.IsDir() {
 		ctx, blocks, err = parseDirBlocks(ctx, path)

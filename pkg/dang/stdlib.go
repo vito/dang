@@ -18,6 +18,7 @@ import (
 // This is called from init() in env.go after type definitions are set up
 func registerStdlib() {
 	registerRandomAndUUID()
+	registerTime()
 	registerCodecs()
 	registerGraphQL()
 	registerAssert()

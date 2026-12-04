@@ -339,6 +339,7 @@ func (s *FieldDecl) unweakenedSignatureType(ctx context.Context, env hm.Env, fre
 		if err != nil {
 			return nil, err
 		}
+		markNonblockingType(fieldType, s)
 		return fieldType, nil
 	}
 	if constant, ok := s.Value.(Constant); ok {
@@ -450,6 +451,7 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 		if err != nil {
 			return nil, err
 		}
+		markNonblockingType(definedType, s)
 		if err := s.checkHeaderTypeParams(definedType); err != nil {
 			return nil, err
 		}
@@ -1037,6 +1039,11 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 		return err
 	}
 	object.methods = c.methodNames()
+	if object.methods == nil {
+		// Non-nil marks a declared object type, whose other members are
+		// fields (isFieldFunction).
+		object.methods = map[string]bool{}
+	}
 	c.Inferred = object
 	c.SetInferredType(object)
 	if c.DocString != "" {
@@ -1234,6 +1241,10 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	// sealed: it can't write, or call anything that writes, outside it.
 	ctx = withTypeBodyEffFrame(ctx, object, object, inferTypeScope, c)
 	typeFr := effFrameFrom(ctx)
+	if c.ctorFn != nil {
+		// Making a value runs the field defaults.
+		c.ctorFn.fnEffects().latent.ctorBody = typeFr.eff
+	}
 	bodyForms := c.bodyFormsWithoutNew()
 	unavailable := unavailableInDefaults(bodyForms, c.findNewConstructor() != nil)
 	if _, err := InferFormsWithPhases(withTypeBody(ctx, object, unavailable), bodyForms, inferTypeScope, fresh); err != nil {

@@ -32,6 +32,11 @@ import (
 // infers callers before callees. Forwarding (`outer { x => f(x) }` into an
 // escaping parameter) propagates the requirement to `f`: a monotone boolean
 // propagation over parameters, not an effect fixed point.
+//
+// Besides writes, an effect has flags, inferred and never declared: `blocks`
+// (blocks.go), which @nonblocking forbids. Unlike writes, flags follow calls
+// of named functions too, so they are resolved over the call graph once
+// inference is complete.
 
 type effKind int
 
@@ -42,6 +47,11 @@ const (
 	effClosure effKind = iota
 	// effParam is the effect variable of a function-typed parameter.
 	effParam
+	// effOpaque is the effect of a function Dang knows only by its type: a
+	// builtin, whose flags its builder sets (see BuiltinDef.Blocks), or a
+	// field declared @nonblocking (blocks.go). effectOf hides it: to the
+	// rest of the effect system such a function is unknown, as before.
+	effOpaque
 )
 
 // Effect is the dang implementation of hm.Effect.
@@ -79,6 +89,26 @@ type Effect struct {
 	reaches []effReach
 	jsOnly  bool
 
+	// flags are the effect flags the body has itself, each with its first
+	// source, and calls the closures it calls, whose flags are its own too
+	// (blocks.go); stored are, for a method, the functions assigned over
+	// it, which its calls may run instead (kept across reset). resolved
+	// caches what solving found, for hover; ctorBody is, for a constructor,
+	// the type body whose field defaults it runs.
+	flags    effFlags
+	sources  map[effFlags]*effSource
+	calls    []effCall
+	stored   []effCall
+	resolved *effResolved
+	ctorBody *Effect
+	// nonblocking is why the function, or the closures bound to the
+	// parameter, may not block: a @nonblocking declaration ("" when none).
+	nonblocking string
+	// nbOwner and nbMember, for a method, are the type it belongs to and its
+	// name there: its interfaces' @nonblocking members bind it (blocks.go).
+	nbOwner  *Type
+	nbMember string
+
 	// effParam: the function owning the parameter, and why it must be bound
 	// to a pure function: because it escapes, or because it is called inside
 	// a `{{ }}` field (empty when it need not be).
@@ -109,6 +139,10 @@ func (e *Effect) reset() *Effect {
 	e.narrowReads = nil
 	e.emits = nil
 	e.reaches = nil
+	e.flags = 0
+	e.sources = nil
+	e.calls = nil
+	e.resolved = nil
 	return e
 }
 
@@ -139,8 +173,19 @@ func (e *Effect) describeWrites(self string) string {
 	return fmt.Sprintf("writes `%s`", t.name)
 }
 
-// effectOf returns the effect annotation of a function type, if any.
+// effectOf returns the effect annotation of a function type, if any: of a
+// function Dang defines (an opaque effect counts as none).
 func effectOf(t hm.Type) *Effect {
+	e := anyEffectOf(t)
+	if e != nil && e.kind == effOpaque {
+		return nil
+	}
+	return e
+}
+
+// anyEffectOf returns the effect annotation of a function type, opaque ones
+// included.
+func anyEffectOf(t hm.Type) *Effect {
 	ft := fnTypeOf(t)
 	if ft == nil {
 		return nil
@@ -233,6 +278,7 @@ func bodyFrame(ctx context.Context) *effFrame {
 func withEffFrame(ctx context.Context, eff *Effect, env hm.Env, self *Type) (context.Context, *effFrame) {
 	fr := &effFrame{parent: effFrameFrom(ctx), eff: eff}
 	eff.createdIn = fr.parent
+	noteBody(ctx, eff)
 	if log := narrowLogFrom(ctx); log != nil {
 		fr.logStart = log.tick()
 	}
@@ -349,8 +395,18 @@ func absorbWrite(ctx context.Context, target effTarget, node Node) {
 // a function with effect callee (named name, at node), and checks it against
 // enclosing `{{ }}` fields.
 func absorbCall(ctx context.Context, callee *Effect, node Node, name string) {
+	absorbCallFlags(ctx, callee, node, name, true)
+}
+
+// absorbCallFlags is absorbCall; withFlags says whether the callee's flags
+// (blocks) are the caller's: not for a closure passed to a parameter
+// declared @nonblocking, which is checked against it instead.
+func absorbCallFlags(ctx context.Context, callee *Effect, node Node, name string, withFlags bool) {
 	if callee == nil {
 		return
+	}
+	if withFlags {
+		noteFlagCall(ctx, callee, node, name)
 	}
 	noteReach(ctx, callee, node, name)
 	if log := narrowLogFrom(ctx); log != nil {
@@ -587,6 +643,9 @@ type effectSolver struct {
 	// the method of any type satisfying it.
 	methods    []effMethod
 	dispatches map[effDispatchKey]*Effect
+
+	// blocking holds what checkBlocking checks (blocks.go).
+	blocking blockingCheck
 }
 
 // escapes reports whether closure eff is bound to a parameter that escapes.
@@ -609,6 +668,7 @@ func withEffectSolver(ctx context.Context) (context.Context, *effectSolver, bool
 		return ctx, s, false
 	}
 	s := &effectSolver{jsOnly: jsOnlyCheckFrom(ctx)}
+	s.blocking.js = compilingToJS(ctx)
 	return context.WithValue(ctx, effSolverKey{}, s), s, true
 }
 
@@ -617,23 +677,33 @@ func withEffectSolver(ctx context.Context) (context.Context, *effectSolver, bool
 // parameter is an effect variable, the binding is checked once requirements
 // are known.
 func effectArg(ctx context.Context, callee string, paramType, argType hm.Type, argNode Node) {
+	nb := nonblockingParam(paramType)
 	arg := effectOf(argType)
 	if arg == nil {
+		flagArg(ctx, callee, nb, argType, argNode)
 		return
 	}
-	absorbCall(ctx, arg, argNode, calleeNameOf(argNode))
+	absorbCallFlags(ctx, arg, argNode, calleeNameOf(argNode), nb == "")
 	argName := calleeNameOf(argNode)
 	if _, isBlock := argNode.(*BlockArg); isBlock {
 		argName = "this block"
 	}
 	absorbEmits(ctx, fnTypeOf(argType), argNode, argName)
 	param := effectOf(paramType)
+	s, ok := ctx.Value(effSolverKey{}).(*effectSolver)
+	if !ok {
+		return
+	}
+	if nb != "" && (param == nil || param.kind != effParam) {
+		// A @nonblocking field's constructor parameter: no effect variable
+		// to bind, but the argument is checked all the same.
+		param = newParamEffect(nil, "")
+		param.nonblocking = nb
+	}
 	if param == nil || param.kind != effParam {
 		return
 	}
-	if s, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
-		s.bindings = append(s.bindings, effBinding{param: param, arg: arg, argNode: argNode, callee: callee})
-	}
+	s.bindings = append(s.bindings, effBinding{param: param, arg: arg, argNode: argNode, callee: callee})
 }
 
 // paramAcceptsFn reports whether a function value may be passed for a
@@ -663,6 +733,10 @@ func (s *effectSolver) solve() []error {
 					changed = true
 				}
 				if b.param.concurrentWhy != "" && requirePure(q, true, fmt.Sprintf("`%s` passes `%s` to `%s`, where %s", q.owner.name, q.name, b.callee, b.param.concurrentWhy)) {
+					changed = true
+				}
+				if b.param.nonblocking != "" && q.nonblocking == "" {
+					q.nonblocking = fmt.Sprintf("`%s` passes `%s` to `%s`, where %s", q.owner.name, q.name, b.callee, b.param.nonblocking)
 					changed = true
 				}
 			}
@@ -695,6 +769,7 @@ func (s *effectSolver) solve() []error {
 	s.narrow.checkCaptures(s, errs)
 	s.top.check(errs)
 	s.checkJSOnly(errs)
+	s.checkBlocking(errs)
 	return errs.errs
 }
 
@@ -755,7 +830,8 @@ func calleeNameOf(n Node) string {
 }
 
 // EffectSummary renders a function type's effect for display (LSP hover):
-// what a closure writes outside itself and which outer parameters it calls.
+// what a closure writes outside itself, which outer parameters it calls,
+// and its flags (blocks).
 // It returns "" for pure functions and non-functions.
 func EffectSummary(t hm.Type) string {
 	e := effectOf(t)
@@ -781,6 +857,9 @@ func EffectSummary(t hm.Type) string {
 	}
 	if len(e.emits) > 0 {
 		parts = append(parts, "emits "+showRow(e.emitRow()))
+	}
+	if flags := e.flagSummary(); flags != "" {
+		parts = append(parts, flags)
 	}
 	return strings.Join(parts, "; ")
 }

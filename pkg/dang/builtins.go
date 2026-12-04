@@ -347,6 +347,14 @@ func (b *BuiltinBuilder) Replacement(name string) *BuiltinBuilder {
 	return b
 }
 
+// Blocks marks the function as one that may wait on the world outside the
+// program; hint suggests what to do instead where that is refused.
+func (b *BuiltinBuilder) Blocks(hint ...string) *BuiltinBuilder {
+	b.def.IsBlocking = true
+	b.def.BlocksHint = strings.Join(hint, " ")
+	return b
+}
+
 // Impl sets the implementation and registers the builtin
 func (b *BuiltinBuilder) Impl(fn func(context.Context, Args) (Value, error)) {
 	// Wrap to match the internal signature (functions ignore self)
@@ -417,6 +425,14 @@ func (b *MethodBuilder) Replacement(name string) *MethodBuilder {
 	return b
 }
 
+// Blocks marks the method as one that may wait on the world outside the
+// program; hint suggests what to do instead where that is refused.
+func (b *MethodBuilder) Blocks(hint ...string) *MethodBuilder {
+	b.def.IsBlocking = true
+	b.def.BlocksHint = strings.Join(hint, " ")
+	return b
+}
+
 // Impl sets the implementation and registers the method
 func (b *MethodBuilder) Impl(fn func(context.Context, Value, Args) (Value, error)) {
 	b.def.Impl = fn
@@ -484,6 +500,14 @@ func (b *StaticMethodBuilder) Replacement(name string) *StaticMethodBuilder {
 	return b
 }
 
+// Blocks marks the static method as one that may wait on the world outside
+// the program; hint suggests what to do instead where that is refused.
+func (b *StaticMethodBuilder) Blocks(hint ...string) *StaticMethodBuilder {
+	b.def.IsBlocking = true
+	b.def.BlocksHint = strings.Join(hint, " ")
+	return b
+}
+
 // Impl sets the implementation and registers the static method
 func (b *StaticMethodBuilder) Impl(fn func(context.Context, Args) (Value, error)) {
 	b.def.Impl = func(ctx context.Context, self Value, args Args) (Value, error) {
@@ -517,6 +541,30 @@ type BuiltinDef struct {
 	// (e.g. "JSON.encode"). Unlike the prose in Deprecated, it is structured so
 	// tools can rewrite a call mechanically — the LSP offers it as a quick fix.
 	Replacement string
+	// IsBlocking marks a builtin that may wait on the world outside the
+	// program (Time.sleep): calling it blocks (blocks.go). BlocksHint
+	// suggests what to do instead where blocking is refused.
+	IsBlocking bool
+	BlocksHint string
+}
+
+// effect returns the effect of the builtin's function type.
+func (def BuiltinDef) effect() *Effect {
+	if !def.IsBlocking {
+		return opaqueBuiltinEffect
+	}
+	return newBlockingBuiltinEffect(builtinDisplayName(def), def.BlocksHint)
+}
+
+// builtinDisplayName names a builtin as code calls it.
+func builtinDisplayName(def BuiltinDef) string {
+	switch {
+	case def.IsStatic && def.HostModule != nil:
+		return def.HostModule.Named + "." + def.Name
+	case def.IsMethod && def.ReceiverType != nil:
+		return def.ReceiverType.Named + "." + def.Name
+	}
+	return def.Name
 }
 
 // ParamDef defines a parameter with optional default value.

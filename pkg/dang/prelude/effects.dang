@@ -1,0 +1,11 @@
+# Effect directives. A function's effect is inferred, never declared; these
+# only restrict it.
+
+"""
+forbids blocking: waiting on the world outside the program, such as running
+GraphQL outside a query block or calling Time.sleep. On a function or method,
+its body may not block; on an interface member, every implementation's may
+not; on a function-typed parameter or field, what is passed or stored there
+may not, and calling it doesn't block
+"""
+directive @nonblocking on FIELD_DEFINITION | ARGUMENT_DEFINITION

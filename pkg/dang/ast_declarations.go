@@ -101,6 +101,13 @@ func (f *FunctionBase) attachEffects(ft *hm.FunctionType, env hm.Env) {
 	ft.SetEffect(f.fnEffects().latent)
 	rec, _ := ft.Arg().(*RecordType)
 	f.attachParamEffects(rec, ft.Block())
+	latent := f.fnEffects().latent
+	if hasNonblocking(f.Directives) {
+		latent.nonblocking = nbDeclared
+	}
+	if self := methodSelfFrame(env); self != nil && f.declName != "" {
+		latent.nbOwner, latent.nbMember = self, f.declName
+	}
 	if b := jsBindingIn(f.Directives, env); b != nil {
 		f.fnEffects().latent.jsOnly = b.only
 		// Compiled to JS, a binding hands its function-typed parameters to
@@ -115,15 +122,31 @@ func (f *FunctionBase) attachEffects(ft *hm.FunctionType, env hm.Env) {
 // with their effect variables. It must run before the body is inferred.
 func (f *FunctionBase) attachParamEffects(rec *RecordType, block *hm.FunctionType) {
 	if f.BlockParam != nil && block != nil {
-		block.SetEffect(f.paramEffect(f.BlockParam.Name.Name))
+		p := f.paramEffect(f.BlockParam.Name.Name)
+		block.SetEffect(p)
+		f.markNonblockingParam(p, f.BlockParam)
 	}
 	if rec != nil {
 		for _, field := range rec.Fields {
 			t, _ := field.Value.Type()
 			if argFn := fnTypeOf(t); argFn != nil {
-				argFn.SetEffect(f.paramEffect(field.Key))
+				p := f.paramEffect(field.Key)
+				argFn.SetEffect(p)
+				for _, arg := range f.Args {
+					if arg.Name != nil && arg.Name.Name == field.Key {
+						f.markNonblockingParam(p, arg)
+					}
+				}
 			}
 		}
+	}
+}
+
+// markNonblockingParam binds the closures passed for parameter p, declared
+// by decl, when it is @nonblocking (blocks.go).
+func (f *FunctionBase) markNonblockingParam(p *Effect, decl *FieldDecl) {
+	if p.nonblocking == "" && hasNonblocking(decl.Directives) {
+		p.nonblocking = fmt.Sprintf("`%s`'s parameter `%s` is @nonblocking", f.EffectName, decl.Name.Name)
 	}
 }
 
@@ -879,6 +902,7 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 				}
 				return nil, fmt.Errorf("Reassignment.Infer: cannot assign %s to %s: %w", valueType, targetType, err)
 			}
+			noteFunctionStore(ctx, targetType, valueType, r.Value)
 			r.Value = wrapCoerce(r.Value, targetType, materializePathForNode(r.Target))
 			// A possibly-null value ends any narrowing of the target.
 			noteAssignment(ctx, env, r.Target, valueType)

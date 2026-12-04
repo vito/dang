@@ -106,6 +106,14 @@ func (c *FunCall) GetSourceLocation() *SourceLocation { return c.Loc }
 
 func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(c, func() (hm.Type, error) {
+		// GraphQL the callee runs is classified where it is selected, by
+		// whether the call's result is selected from (blocks.go).
+		switch f := unwrapGrouped(c.Fun).(type) {
+		case *Symbol:
+			f.callThrough = c.selectedThrough
+		case *Select:
+			f.callThrough = c.selectedThrough
+		}
 		// The callee is a call position: a function value here does not escape.
 		fun, err := c.Fun.Infer(withAllowedFn(ctx, unwrapGrouped(c.Fun)), env, fresh)
 		if err != nil {
@@ -126,6 +134,7 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 		switch ft := fun.(type) {
 		case *hm.FunctionType:
 			absorbCall(ctx, effectOf(ft), c, calleeNameOf(c.Fun))
+			absorbCallee(ctx, env, ft, c, c.Fun, calleeNameOf(c.Fun))
 			t, err := c.inferFunctionType(ctx, env, fresh, ft)
 			if err != nil {
 				return nil, err
@@ -1096,6 +1105,9 @@ type Symbol struct {
 	// selectedThrough marks an auto-called symbol whose result is immediately
 	// selected from. See markSelectedThrough.
 	selectedThrough bool
+	// callThrough marks the callee of a call whose result is: its result
+	// is selected from too (blocks.go).
+	callThrough bool
 
 	// enumValue is the enum this bare name is a value of, resolved from the
 	// type expected of it (see enum_context.go), or nil for a binding.
@@ -1152,8 +1164,9 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if rec, isType := env.(*Type); !isType || rec.SourceSchema == nil {
 			if e := gqlEntryOf(scheme); e != nil {
 				s.gqlEntry = e
-				if err := checkWebGraphQL(ctx, s); err != nil {
-					return nil, err
+				if !e.mutation {
+					q := e.query
+					markGraphQLField(ctx, s, q.SourceSchema, q.SourceSchema.QueryType.Name, s.Name, s.selectedThrough || s.callThrough, false)
 				}
 			}
 		}
@@ -1173,6 +1186,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			}
 			if called && fnTypeOf(before) != nil {
 				absorbCall(ctx, effectOf(before), s, s.Name)
+				absorbCallee(ctx, env, before, s, s, s.Name)
 				absorbEmits(ctx, fnTypeOf(before), s, s.Name)
 			}
 		}
@@ -1271,6 +1285,9 @@ type Select struct {
 	// selectedThrough marks an auto-called selection whose result is
 	// immediately selected from. See markSelectedThrough.
 	selectedThrough bool
+	// callThrough marks the callee of a call whose result is: its result
+	// is selected from too (blocks.go).
+	callThrough bool
 
 	// gqlEntry is set when this selects a way into a GraphQL import off
 	// it, `Test.users` or `Test.Mutation`, and gqlChain when it selects a
@@ -1617,6 +1634,10 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		}
 		noteDispatch(ctx, rec, d.Field.Name, d)
 		t, mono := scheme.Type()
+		if iface, ok := rec.(*Type); ok && iface.Kind == InterfaceKind && iface.SourceSchema == nil && fnTypeOf(t) == nil {
+			// A field read through an interface may run a method.
+			markDispatch(ctx, iface, d.Field.Name, d)
+		}
 		if !mono {
 			return nil, fmt.Errorf("Select.Infer: type of field %q is not monomorphic", d.Field.Name)
 		}
@@ -1635,6 +1656,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			}
 			if called && fnTypeOf(before) != nil {
 				absorbCall(ctx, effectOf(before), d, d.Field.Name)
+				absorbCallee(ctx, env, before, d, d, d.Field.Name)
 				absorbEmits(ctx, fnTypeOf(before), d, emitCalleeName(d))
 			}
 		}
@@ -2264,9 +2286,7 @@ func (o *ObjectSelection) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 			return nil, fmt.Errorf("ObjectSelection.Infer: %w", err)
 		}
 		if selectsGraphQL(receiverType) {
-			if err := checkWebGraphQL(ctx, o); err != nil {
-				return nil, err
-			}
+			markGraphQLBlocks(ctx, o, "runs a `.{{ }}` selection on GraphQL")
 		}
 		// A selection from an import selects from its root fields: its
 		// Query type's, which fragments on Query apply to.
@@ -4575,6 +4595,7 @@ func instantiateListMethod(def BuiltinDef, elemType hm.Type) hm.Type {
 	returnType := instantiate(def.ReturnType)
 
 	fnType := hm.NewFnType(args, returnType)
+	fnType.SetEffect(def.effect())
 
 	// Copy the block type if present, substituting type variables
 	if def.BlockType != nil {

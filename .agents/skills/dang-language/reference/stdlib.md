@@ -383,7 +383,7 @@ let cfg: Settings! = TOML.decode("count = 1")   # TOML's top level is always a t
 - with `strict: true`: unknown keys → one `<typed path>: field <key> not found` line per key, all in one error; repeated key → `<Format>.decode: invalid <Format>: <document path>: line N: field <key> already set`
 
 ## Builtin imports
-`JSON`, `YAML`, `TOML`, `GraphQL`, `Random` and `UUID` are imports Dang provides every module automatically, below the module's own scope:
+`JSON`, `YAML`, `TOML`, `GraphQL`, `Random`, `UUID` and `Time` are imports Dang provides every module automatically, below the module's own scope:
 - **Qualified only**: `JSON.encode(x)`, `Random.int(min: 0, max: 6)`; there is no bare `encode`/`decode`/`int`.
 - **Shadowable**: a declaration of the same name in the module shadows the builtin import there — `type JSON { … }`/`scalar JSON` as both type and value, `let Random = 3` as a value only (`Random!` as a type, `@JSON.field` directives, and a type's statics such as `JSON.encode` still reach the builtin).
 - **Replaceable**: an import of the same name (`[imports.YAML]` + `import YAML`, or an auto-import named `YAML`) replaces the builtin import in the file importing it, as a type and as a value; other files still get the builtin.
@@ -399,11 +399,14 @@ let cfg: Settings! = TOML.decode("count = 1")   # TOML's top level is always a t
 - `UUID.v4 -> String!` — random UUID v4
 - `UUID.v7 -> String!` — time-ordered UUID v7
 
+## `Time` module
+- `Time.sleep(ms: Int!)` — waits `ms` milliseconds (stops early, raising, when the evaluation is cancelled). It **blocks**, so `@nonblocking` code (a component's `update`/`view`) and anything compiled to JS can't call it: use Live's `after(ms, msg)` there. Dates and instants are the prelude's `DateTime`.
+
 ## `GraphQL` module
 GraphQL queries as data (see reference/graphql.md, "Query blocks").
 - `GraphQL.Query[+t]` — a query of one GraphQL import, as data: `api`, `document`, `variables` (JSON), `request` (the JSON a host sends), `decode(response: String!): t` (raises a `GraphQLError` for an error in the response). A block whose value is declared one is a **query block**.
 - `GraphQL.query { … } -> GraphQL.Query[t]!` — the Query its query block describes: `GraphQL.query { Test.{{ users.{{name}} }} }`.
-- `GraphQL.run(q: GraphQL.Query[t]!) -> t` — sends `q` from the interpreter, every root field in one request, and returns its data. Not compiled to JS: a web app fetches with Live's `query`/`fetch`.
+- `GraphQL.run(q: GraphQL.Query[t]!) -> t` — sends `q` from the interpreter, every root field in one request, and returns its data. It blocks, so `@nonblocking` code and JS can't call it: a web app fetches with Live's `query`/`fetch`.
 
 ## Error types
 - `Error` — interface with `message: String!`
