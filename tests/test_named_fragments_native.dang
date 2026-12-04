@@ -57,4 +57,59 @@ let excerpts(n: Int!): [String!]! {
 
 assert { excerpts(2) == ["Hello World"] }
 
+# One fragment spread through two others merges with itself: its arguments
+# are read in one scope, its declaration's.
+fragment Excerpt on Post {{short: excerpt(excerptWords)}}
+fragment Titled on Post {{title, ...Excerpt}}
+fragment Brief on Post {{...Excerpt}}
+
+assert {
+  ann.posts[0]!.{{...Titled, ...Brief}} == {{
+    title: "Hello World",
+    short: "Hello"
+  }}
+}
+
+# Positional arguments merge with the same ones beside a spread.
+fragment Two on Post {{excerpt(2)}}
+
+assert { ann.posts[0]!.{{...Two, excerpt(2)}}.excerpt == "Hello World" }
+
+# A spread reads the declaration it was checked against, even when a closure
+# runs after a local fragment of the same name.
+let late: String! {
+  let shortOf: String! { ann.posts[0]!.{{...PostBits}}.short }
+  let excerptWords = 2
+  fragment PostBits on Post {{title, short: excerpt(excerptWords)}}
+  shortOf
+}
+
+assert { late == "Hello" }
+
+# A fragment's arguments don't see names bound after it.
+let shadowed: String! {
+  let n = 1
+  fragment Short on Post {{excerpt(n)}}
+  let n = 2
+  ann.posts[0]!.{{...Short}}.excerpt
+}
+
+assert { shadowed == "Hello" }
+
+# A type's methods may take its own fragment's record.
+type Pet {
+  name: String!
+
+  sound: String! { "woof" }
+
+  describe(p: PetBits!): String! {
+    p.name + " says " + p.sound
+  }
+}
+
+fragment PetBits on Pet {{name, sound}}
+
+let rex = Pet(name: "Rex")
+assert { rex.describe(rex.{{...PetBits}}) == "Rex says woof" }
+
 print("native named fragments tests passed!")
