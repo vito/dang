@@ -186,6 +186,40 @@ pub out: String! {
 	require.Equal(t, want, strings.TrimSpace(string(got)))
 }
 
+// Live's andThen chains on a chained command too: each answer makes the
+// next command, the last one's the message.
+func TestQueryBlockAndThenChains(t *testing.T) {
+	program := `import Live
+import Test
+
+let c = query { users.{{ name }} }.andThen { a =>
+  query { user(name: a[0]!.name).{{ name }} }
+}.andThen { u =>
+  query { users(first: 1).{{ name }} }.map { us => "${u!.name}: ${toString(us.length)}" }
+}
+
+let r1 = "{\"data\": {\"f0\": [{\"name\": \"ann\"}]}}"
+let r2 = "{\"data\": {\"f0\": {\"name\": \"ann\"}}}"
+let r3 = "{\"data\": {\"f0\": [{\"name\": \"bo\"}]}}"
+
+let second = c.next(r1)
+let third = second.next(r2)
+print(second.args)
+print(third.args)
+print(third.respond(r3))
+`
+	dir := writeFiles(t, queryBlockFiles(program))
+	var out bytes.Buffer
+	ctx := ioctx.StdoutToContext(context.Background(), &out)
+	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	require.Len(t, lines, 3)
+	require.Contains(t, lines[0], `user(name: $v0)`)
+	require.Contains(t, lines[0], `"variables":{"v0":"ann"}`)
+	require.Contains(t, lines[1], `users(first: $v0)`)
+	require.Equal(t, "ann: 1", lines[2])
+}
+
 // cannedClient answers each query with the data canned for its document,
 // recording the requests.
 type cannedClient struct {
