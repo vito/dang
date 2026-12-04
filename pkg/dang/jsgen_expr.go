@@ -2,6 +2,7 @@ package dang
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"strconv"
@@ -293,8 +294,10 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		return "null"
 	case *FragmentDecl:
 		// Expanded where it's spread: its fields' arguments compile there,
-		// in this scope.
-		g.fragScopes[n] = sc
+		// in this scope as it is here, without the names bound after it.
+		snap := *sc
+		snap.vars = maps.Clone(sc.vars)
+		g.fragScopes[n] = &snap
 		return "null"
 	case *FunDecl:
 		return g.closure(fn, sc, &n.FunctionBase, "", hasAsync(n.Directives))
