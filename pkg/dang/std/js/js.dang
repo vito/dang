@@ -1,8 +1,8 @@
 # JavaScript interop, for `import JS`. A binding module is an ordinary Dang
 # module whose declarations carry @js: `dang build --target js` calls the
 # named export of the JS module instead of the declaration's body, which stays
-# the interpreter's fallback. Only these directives mean anything to the JS
-# backend: a program's own @js or @async is plain metadata.
+# the interpreter's fallback. Only this @js means anything to the JS backend:
+# a program's own @js is plain metadata.
 
 """
 binds a function to an export of a JavaScript module (an .mjs file, relative
@@ -13,17 +13,6 @@ runs the function's body instead. With only: true, the function exists only
 in JS, and interpreted code that reaches it is a compile error
 """
 directive @js(module: String!, name: String, only: Boolean! = false) on FIELD_DEFINITION
-
-"""
-marks code that waits for I/O under the JS backend: a function or member,
-or a block parameter (the blocks passed for it). Compiled to JS, it is an
-async function, where each GraphQL query awaits its response, and the
-independent fields of a {{ }} are awaited together; GraphQL runs nowhere
-else in JS. Only @async code may call @async code there: what isn't is
-called by a host, which waits for its promise. The interpreter runs it like
-any other code
-"""
-directive @async on FIELD_DEFINITION | ARGUMENT_DEFINITION
 
 """
 an exception thrown by the JavaScript code behind a @js binding, or a value it
