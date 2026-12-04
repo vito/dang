@@ -67,6 +67,20 @@ func gqlEntryOf(s *hm.Scheme) *gqlEntry {
 type webAppKey struct{}
 type queryBlockKey struct{}
 
+// withWebApp marks ctx for checking the code of files, a module's: whether
+// it is a web app, as one of them imports Live.
+func withWebApp(ctx context.Context, files ...*FileBlock) context.Context {
+	web := false
+	for _, f := range files {
+		for _, form := range f.Forms {
+			if imp, ok := form.(*ImportDecl); ok && imp.Name != nil && imp.Name.Name == "Live" {
+				web = true
+			}
+		}
+	}
+	return context.WithValue(ctx, webAppKey{}, web)
+}
+
 func isWebApp(ctx context.Context) bool {
 	web, _ := ctx.Value(webAppKey{}).(bool)
 	return web

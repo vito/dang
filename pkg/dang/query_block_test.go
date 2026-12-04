@@ -267,3 +267,31 @@ func TestQueryBlockRefused(t *testing.T) {
 		})
 	}
 }
+
+// A web app, a program importing Live, runs GraphQL only in query blocks:
+// anywhere else is a check error, whichever backend runs it. Fragments, the
+// types of the data and the data itself are anywhere.
+func TestQueryBlockWebApp(t *testing.T) {
+	head := "import Live\nimport Test\n\nfragment Named on User {{ name }}\n\n"
+	ok := head + "let nameOf(u: Named!): String! { u.name }\n\nlet q = query { users.{{ ...Named }} }.map { us => us.map { u => nameOf(u) } }\n"
+	dir := writeFiles(t, queryBlockFiles(ok))
+	require.NoError(t, RunFile(context.Background(), filepath.Join(dir, "main.dang"), false))
+	_, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
+	require.NoError(t, err)
+
+	for name, src := range map[string]string{
+		"a root field":     "let us = users.{{ name }}\n",
+		"a qualified one":  "let us = Test.users.{{ name }}\n",
+		"a root selection": "let us = Test.{{ users.{{ name }} }}\n",
+		"a leaf":           "let n: String = user(name: \"x\").name\n",
+		"in a function":    "let f(n: String!): String! { user(name: n).{{name}}!.name }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeFiles(t, queryBlockFiles(head+src))
+			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+			require.ErrorContains(t, err, "GraphQL outside a query block")
+			_, err = CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
+			require.ErrorContains(t, err, "GraphQL outside a query block")
+		})
+	}
+}
