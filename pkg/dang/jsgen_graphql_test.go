@@ -22,6 +22,7 @@ const gqlTestSchema = `type Query {
 type User {
   name: String!
   rating: Float!
+  greet(prefix: String!): String!
 }
 
 type Post {
@@ -137,6 +138,64 @@ func TestJSGraphQL(t *testing.T) {
 	}
 	// The record's two fields query at once.
 	require.Contains(t, js, "= await $gqAll([")
+}
+
+// Named fragments expand at compile time, so the JS backend sends the
+// hand-expanded queries, with a fragment's arguments read where it is
+// declared, whatever the spread's scope names alike.
+func TestJSGraphQLNamedFragments(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		"dang.toml":       "[imports.Test]\nschema = \"schema.graphqls\"\n",
+		"schema.graphqls": gqlTestSchema,
+		"main.dang": `import JS
+import Test
+
+let prefix = "hey"
+
+fragment Person on User {{who: name, hi: greet(prefix: prefix)}}
+fragment Hit on Result {{
+  ... on User {{...Person, rating}}
+  ... on Post {{title}}
+}}
+
+pub people: [String!]! @async {
+  let prefix = "shadowed"
+  users.{{...Person, name}}.map { u => "${u.who} ${u.hi}" }
+}
+
+pub hits: [String!]! @async {
+  search(query: "x").{{...Hit}}.map { r =>
+    case (r) {
+      u: User! => "user ${u.hi}"
+      p: Post! => "post ${p.title}"
+    }
+  }
+}
+`,
+	})
+	js, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
+	require.NoError(t, err)
+
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	bundle := filepath.Join(dir, "main.js")
+	require.NoError(t, os.WriteFile(bundle, []byte(js), 0o644))
+	runner := strings.Replace(gqlTestRunner, `["names", "both", "kinds", "huge", "failing"]`, `["people", "hits"]`, 1)
+	answers := `{
+  "query Query { users { who: name hi: greet(prefix: \"hey\") name } }": "{\"data\": {\"users\": [{\"who\": \"ann\", \"hi\": \"hey ann\", \"name\": \"ann\"}]}}",
+  "query Query { search(query: \"x\") { __typename ... on User { who: name hi: greet(prefix: \"hey\") rating } ... on Post { title } } }": "{\"data\": {\"search\": [{\"__typename\": \"User\", \"who\": \"ann\", \"hi\": \"hey ann\", \"rating\": 2}, {\"__typename\": \"Post\", \"title\": \"news\"}]}}"
+}`
+	out, err := exec.Command(node, "-e", runner, bundle, answers).CombinedOutput()
+	require.NoError(t, err, string(out))
+	got := strings.TrimSpace(string(out))
+	for _, want := range []string{
+		`"people":["ann hey ann"]`,
+		`"hits":["user hey ann","post news"]`,
+	} {
+		require.Contains(t, got, want)
+	}
 }
 
 // GraphQL runs only in @async code under JS.

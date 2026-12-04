@@ -216,6 +216,40 @@ func (g *jsGen) gqlNotAsync(n SourceLocatable) string {
 	return g.failAt(n, "GraphQL runs only in @async code under the JS backend: query it in a block passed to Live's query")
 }
 
+// fragmentArgs returns the function and scope a selected field's arguments
+// compile in: the selection's, or for a copy of a named fragment's field, the
+// fragment's declaration's, where its names resolve (see spreadOrigin). JS
+// names are lexical, and a fragment's declaration encloses where it can be
+// spread, or is another module's top level, whose names the bundle shares;
+// so only resolution moves, and the code still goes in fn. done hands back
+// what compiling the arguments changed of fn.
+func (g *jsGen) fragmentArgs(fn *jsFn, sc *jsScope, f *FieldSelection) (afn *jsFn, asc *jsScope, done func()) {
+	nothing := func() {}
+	if f.origin == nil || len(f.Args) == 0 {
+		return fn, sc, nothing
+	}
+	decl := f.origin.fragment
+	if local, ok := g.fragScopes[decl]; ok {
+		return fn, local, nothing
+	}
+	m, ok := g.fragMods[decl]
+	if !ok {
+		g.failAt(f, "fragment %s: its declaration wasn't compiled", decl.Name.Name)
+		return fn, sc, nothing
+	}
+	if m == fn.mod {
+		return fn, newJSScope(nil), nothing
+	}
+	view := *fn
+	view.mod = m
+	return &view, newJSScope(nil), func() {
+		fn.temps = view.temps
+		fn.catchReturn = view.catchReturn
+		fn.usedBreak = view.usedBreak
+		fn.pendingBreak = view.pendingBreak
+	}
+}
+
 // gqlFieldText compiles a field with its arguments into b, as GraphQL text:
 // `name(a: <value>)`, with alias `key: name(...)`.
 func (g *jsGen) gqlFieldText(fn *jsFn, sc *jsScope, n SourceLocatable, b *gqlText, f *introspection.Field, alias string, args Record) {
@@ -372,7 +406,9 @@ func (g *jsGen) gqlFields(fn *jsFn, sc *jsScope, b *gqlText, schema *introspecti
 			g.failAt(fs, "field %s not found on GraphQL type %s", fs.Name, typeName)
 			continue
 		}
-		g.gqlFieldText(fn, sc, fs, b, f, key, fs.Args)
+		afn, asc, done := g.fragmentArgs(fn, sc, fs)
+		g.gqlFieldText(afn, asc, fs, b, f, key, fs.Args)
+		done()
 		named := gqlNamed(f.TypeRef)
 		var inner string
 		switch {
