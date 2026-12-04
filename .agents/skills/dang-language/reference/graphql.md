@@ -47,6 +47,22 @@ node(id: "x").{{
 - Non-null form `... on Cat!` asserts and unwraps; a mismatch is a *runtime* error: `inline fragment type assertion failed: expected one of Cat, got Dog`. A `null` value raises too (`… got null`).
 - On a value already known to be of a concrete type (a checked nullable field, a `case` binding), a narrowing is matched without a request.
 
+## Named fragments
+```dang
+fragment TypeRef on TypeDef depth 3 {{
+  kind, optional, asObject.{{name}},
+  asList.{{elementTypeDef.{{...TypeRef}}}}
+}}
+
+fn.{{name, returnType.{{...TypeRef}}}}
+```
+- `fragment Name on Type {{ … }}` declares a selection body; `...Name` (or `...Lib.Name`, an import's) spreads it anywhere a field may go: beside fields, in nested selections, in other fragments, and in inline fragment bodies (`... on User {{ ...UserBits }}`). Names are upper-case, like types. Declared at the top level (hoisted like a type) or in a block (lexical, like a local type); not in a type's body.
+- **Expanded at compile time**: a spread *is* the fields it stands for, so the selection still sends one query, the hand-expanded one. Works on Dang values too.
+- **Arguments are the declaration's**: `fragment Recent on User {{ posts(first: pageSize).{{…}} }}` reads the `pageSize` in scope where `Recent` is declared (a module's private `let` included), never the spread site's.
+- **Typing**: the receiver (a list's elements) must *be* the condition, implement it (interface) or be a member of it (union); a schema's types match by name across imports. Narrowing stays explicit: `...UserBits` on a `Node` is an error, write `... on User {{ ...UserBits }}`. Each spread is inferred against its own receiver. The fragment's **name is a type**: the record its body selects, a structural alias (`let f(t: TypeRef!)`, `[TypeRef!]!`, `Lib.TypeRef`), equal to any record of that shape. A fragment of inline fragments has no type name, and spreads only where inline fragments go.
+- **Merging**: fields under one output key merge if they're the same field with the same arguments (written the same, in the same scope when they name anything); their nested selections merge too, keys staying in order of first occurrence. Anything else under one key is a compile error (`… alias one of them`) — plain selections included (`{{name, name: id}}`). A spread can't be aliased: alias the field it sits under.
+- **Recursion** only through itself, bounded: `depth N` (≥ 1) is how many times the body appears along any path; beyond it the self-spread is nothing, and a field left with an empty selection is dropped (so the innermost level has no `asList`). Errors: a self-spread without `depth`, `depth` on a fragment that doesn't spread itself, a cycle through other fragments (`fragment cycle: A -> B -> A`), an expansion past 5000 fields.
+
 ## Lists of objects
 ```dang
 users.{{ name, email }}    # distributes over elements -> [ {{ name, email }} ]

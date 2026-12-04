@@ -27,7 +27,7 @@ let pub type interface enum union scalar new implements
 if else case break continue return
 raise rescue
 emit handle collect emits
-import directive on
+import directive on fragment depth
 true false null
 and or
 self
@@ -39,7 +39,7 @@ self
 ## Docstrings
 
 - A **triple-quoted** `"""..."""` string placed immediately before a declaration attaches as documentation. Docstrings are always verbatim (no escapes, no interpolation, no language tag), and may start on the opening line.
-- Works on: modules, types, fields, functions, function parameters, directives, directive args.
+- Works on: modules, types, fields, functions, function parameters, directives, directive args, named fragments.
 - This is the only docstring mechanism — there is no `///`.
 
 ```dang

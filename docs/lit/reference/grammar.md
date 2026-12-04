@@ -23,7 +23,8 @@ Expr         := Import | Decl | Reassignment | Form
 Import       := 'import' Symbol
 Reassignment := Term AssignOp Form
 Decl         := DocString? ( InterfaceDecl | UnionDecl | EnumDecl | ScalarDecl
-                           | ObjectDecl | NewConstructorDecl | FieldDecl | DirectiveDecl )
+                           | ObjectDecl | NewConstructorDecl | FragmentDecl
+                           | FieldDecl | DirectiveDecl )
 Form         := Return | RescueExpr | Raise | Conditional
               | Case | Break | Continue | DefaultExpr | TypeHint | Term
 Term         := UnaryExpr | NonNullAssert | IndexOrCall | SelectOrCall | Literal
@@ -112,6 +113,7 @@ largest[a: Ordered](xs: [a!]!): a { xs.sort(descending: true)[0] }
 ## Reserved words
 
 - keyword tokens (each `!WordChar`-terminated): `and`, `break`, `case`, `continue`, `directive`, `else`, `enum`, `false`, `if`, `implements`, `import`, `interface`, `let`, `new`, `null`, `on`, `or`, `pub`, `raise`, `rescue`, `return`, `scalar`, `self`, `true`, `type`, `union` (`try` and `catch` are ordinary identifiers now; legacy `try`/`catch` blocks still parse but warn at type-check — see [#errors])
+- `fragment` and `depth` are keywords only in a fragment declaration (`fragment Name on Type depth 3 {{ ... }}`), and names everywhere else
 - of these, `null` and `rescue` are never identifiers (`WordToken` excludes them). Where only a name can go (`FieldId`, `KeyValue` keys, `FieldSelection`, object type keys), `rescue` is a name (`ReservedName`). Elsewhere, the rarely needed escape `$rescue` (`RawWordToken`) spells the identifier `rescue`; `dang migrate` writes it for names a newer version reserves
 - `pub` is optional — the visibility keyword is parsed but no longer required; declarations are public by default (see [#fields])
 - see [#syntax]
@@ -120,7 +122,8 @@ largest[a: Ordered](xs: [a!]!): a { xs.sort(descending: true)[0] }
 
 - `SelectOrCall`: `Term '.' (ObjectSelection | FieldId ArgValues? BlockArg?)` — the field path; zero-arg fields auto-call. See [#fields].
 - `BlockArg`: `'{' (BlockParams '=>')? Expr (Sep Expr)* '}'` — trailing block attached to a call; params are optional. See [#blocks].
-- `ObjectSelection`: `"{{" ... "}}"` after a `.` — two forms: a `FieldSelection` list (`user.{{name, posts.{{title}}}}`), or a list of `InlineFragment`s for unions/interfaces. The double braces mirror record literals `{{ }}`. See [#objects].
+- `ObjectSelection`: `"{{" ... "}}"` after a `.` — a list of items, each a `FieldSelection` (`user.{{name, posts.{{title}}}}`), an `InlineFragment` for unions/interfaces, or a `FragmentSpread`. One body selects fields or inline fragments, not both. The double braces mirror record literals `{{ }}`. See [#objects].
 - `DotBlock`: `'.' BlockArg` — a single-brace block applied to the receiver (`foo.{ bar(_) }` ≡ `bar(foo)`), a sibling of `ObjectSelection` and method calls at `.` precedence. See [#blocks]'s [#dot-block].
 - `FieldSelection`: `(Id ':')? Id ArgValues? ('.' ObjectSelection)?` — a field in a selection, optionally with args and a nested `{{ }}` selection. A leading `Id ':'` is a GraphQL-style **alias** that renames the field in the result (`user.{{ full: name }}`); a bare field is shorthand for `name: name`.
-- `InlineFragment`: `'...' 'on' Symbol ('{{' FieldSelection* '}}' | '!'?)` — type-narrowing in a selection; the field set uses the same double braces as any selection. See [#interfaces-unions].
+- `InlineFragment`: `'...' 'on' Symbol ('{{' (FieldSelection | FragmentSpread)* '}}' | '!'?)` — type-narrowing in a selection; the field set uses the same double braces as any selection. See [#interfaces-unions].
+- `FragmentDecl`: `'fragment' Symbol 'on' (Id '.')* Symbol ('depth' Int)? ObjectSelection` — a named fragment; `FragmentSpread`: `'...' (Id '.')* Symbol`, not `on` — spreads one. See [#named-fragments].
