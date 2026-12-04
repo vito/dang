@@ -712,10 +712,8 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 		return "$fn." + ref.def.Name
 	case refNamespace, refGQLNamespace:
 		return g.failAt(s, "module %s used as a value", s.Name)
-	case refGQLRoot:
-		return g.gqlField(fn, sc, s, "$gq.root("+jsQuote(ref.gql.name)+", \"query\")", ref.gql.schema, ref.gql.schema.QueryType.Name, s.Name, nil)
-	case refGQLMutation:
-		return g.failAt(s, "Mutation used as a value: call one of its fields")
+	case refGQLRoot, refGQLMutation:
+		return g.gqlOutsideQueryBlock(s)
 	}
 	if mod, ok := builtinImport(s.Name); ok {
 		if msg := jsUnsupportedStatic(mod); msg != "" {
@@ -835,8 +833,8 @@ func (g *jsGen) selectExpr(fn *jsFn, sc *jsScope, s *Select, auto bool) string {
 	if js, ok := g.builtinStatic(fn, sc, s, nil, called); ok {
 		return js
 	}
-	if js, ok := g.gqlSelectField(fn, sc, s, nil); ok {
-		return js
+	if g.selectsGraphQLJS(fn, sc, s) {
+		return g.gqlOutsideQueryBlock(s)
 	}
 	if ns, enum := g.namespaceOf(fn, sc, s.Receiver); ns != nil || enum != nil {
 		if enum != nil {
@@ -1044,19 +1042,14 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			}
 			return call
 		case refGQLRoot:
-			if c.BlockArg != nil {
-				return g.failAt(c, "a GraphQL field takes no block")
-			}
-			return g.gqlField(fn, sc, c, "$gq.root("+jsQuote(ref.gql.name)+", \"query\")", ref.gql.schema, ref.gql.schema.QueryType.Name, f.Name, c.Args)
+			return g.gqlOutsideQueryBlock(c)
 		}
 	case *Select:
 		if f.staticOwner != nil {
 			return g.staticCall(fn, sc, f, c)
 		}
-		if c.BlockArg == nil {
-			if js, ok := g.gqlSelectField(fn, sc, f, c.Args); ok {
-				return js
-			}
+		if g.selectsGraphQLJS(fn, sc, f) {
+			return g.gqlOutsideQueryBlock(c)
 		}
 		if js, ok := g.builtinStatic(fn, sc, f, c, true); ok {
 			return js
@@ -1344,6 +1337,9 @@ func (g *jsGen) asyncBlockArg(fn *jsFn, sc *jsScope, b *BlockArg) string {
 }
 
 func (g *jsGen) blockArgFn(fn *jsFn, sc *jsScope, b *BlockArg, async bool) string {
+	if b.query != nil {
+		return g.queryBlock(fn, sc, b)
+	}
 	bfn := g.newFn(fn, fn.mod, true)
 	bfn.async = async
 	g.fnID++
@@ -1946,9 +1942,6 @@ func (g *jsGen) record(fn *jsFn, sc *jsScope, o *ObjectLiteral) string {
 	order, err := objectFieldOrder(o)
 	if err != nil {
 		return g.failAt(o, "%v", err)
-	}
-	if js, ok := g.parallelRecord(fn, sc, o); ok {
-		return js
 	}
 	rsc := newJSScope(sc)
 	values := make([]string, len(o.Fields))

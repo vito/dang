@@ -1,0 +1,74 @@
+package dang
+
+// Query blocks under the JS backend (see query_block.go): a block whose
+// value is declared a GraphQL.Query compiles to a function building it: the
+// document the checker wrote, the variables' values, each evaluated where
+// its argument is written (a named fragment's scope, for a copy of one of
+// its fields), and a decoder of the response made of specs, as the
+// runtime's $gqMat reads them. Nothing in it waits: a host sends the query,
+// and answers with the response.
+
+import (
+	"fmt"
+	"strings"
+)
+
+// queryBlock compiles a query block.
+func (g *jsGen) queryBlock(fn *jsFn, sc *jsScope, b *BlockArg) string {
+	p := b.query
+	bfn := g.newFn(fn, fn.mod, true)
+	bsc := newJSScope(sc)
+	// The variables' values, in order, each in its own temporary, so that
+	// what one argument's compiling emits runs before the next.
+	var vals []string
+	for _, v := range p.vars {
+		afn, asc := bfn, bsc
+		done := func() {}
+		if v.field != nil {
+			afn, asc, done = g.fragmentArgs(bfn, bsc, v.field)
+		}
+		val := g.expr(afn, asc, v.node)
+		done()
+		t := bfn.temp()
+		bfn.emit(t + " = " + val + ";")
+		vals = append(vals, t)
+	}
+	shape := g.queryShapeJS(bfn, bsc, p, p.shape)
+	bfn.emit(fmt.Sprintf("return $gqQuery(%s, %s, [%s], %s);",
+		jsQuote(p.api), g.gqlConst(jsQuote(p.document)), strings.Join(vals, ", "), shape))
+	return arrow(nil, bfn)
+}
+
+// queryShapeJS writes a shape as the runtime's $gqQuery reads it:
+//
+//	["root", index of the root field, [keys after it], spec]
+//	["rec", [[key, shape], ...], floats]
+func (g *jsGen) queryShapeJS(fn *jsFn, sc *jsScope, p *queryPlan, s *queryShape) string {
+	if s.kind == shapeRecord {
+		var parts, floats []string
+		for i, name := range s.names {
+			parts = append(parts, "["+jsQuote(name)+", "+g.queryShapeJS(fn, sc, p, s.parts[i])+"]")
+			if kind := floatKind(memberType(s.rec, name)); kind != "" {
+				floats = append(floats, jsQuote(name)+": "+jsQuote(kind))
+			}
+		}
+		return g.gqlConst("[\"rec\", [" + strings.Join(parts, ", ") + "], " + gqlFloats(floats) + "]")
+	}
+	var keys []string
+	for _, k := range s.keys {
+		keys = append(keys, jsQuote(k))
+	}
+	last := s.chain[len(s.chain)-1]
+	named := gqlNamed(last.TypeRef)
+	var spec string
+	if s.sel != nil {
+		// A selection reaches into lists itself.
+		spec = g.gqlSelectionSet(s.sel, p.schema, named, s.sel.Fields, s.sel.InlineFragments)
+	} else {
+		spec = g.gqlWrapSpec(last.TypeRef, g.gqlLeafSpec(s.node, p.schema, named))
+		for range s.listed {
+			spec = "[\"l\", " + spec + "]"
+		}
+	}
+	return fmt.Sprintf("[\"root\", %d, [%s], %s]", s.root, strings.Join(keys, ", "), spec)
+}
