@@ -1,0 +1,13 @@
+let h(n: Int!, &blk(x: Int!): Int!): String! {
+  if (n == 0) {
+    blk(1)
+    "h(0) fell through"
+  } else {
+    let r = h(n - 1) { y =>
+      if (n == 1) { blk(y) } else { break "broke out of the h(${n - 1}) call" }
+    }
+    "h(${n}) saw: ${r}"
+  }
+}
+
+print(h(2) { x => x })

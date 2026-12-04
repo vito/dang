@@ -1,0 +1,11 @@
+let f(n: Int!, &blk: String!): String! {
+  if (n == 0) {
+    blk
+    "inner fell through"
+  } else {
+    let r = f(n - 1) { return "returned from f(${n})" }
+    "f(${n}) continued after inner gave: ${r}"
+  }
+}
+
+print(f(1) { "top" })

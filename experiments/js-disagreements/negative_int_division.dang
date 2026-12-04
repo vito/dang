@@ -1,0 +1,14 @@
+print(-7 / 2)
+print((-7) / 2)
+let a = -7
+print(a / 2)
+print(-a / 2)
+print((0 - 7) / 2)
+print(-7 % 2)
+print(7 / -2)
+let xs = [1, 2, 3]
+print(-xs.length / 2)
+let big = 9007199254740991
+print((toString(-big - 5)) rescue {
+  e: Error! => "raised: ${e.message}"
+})
