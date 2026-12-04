@@ -133,7 +133,9 @@ endpoint and credentials the app's [#dang.toml] configures, which the browser
 never sees. The proxy reaches the app's own imports (those its `dang.toml`
 declares), takes only the queries the app's query blocks make (their
 documents are fixed when the app is compiled, their arguments variables), and
-answers pages of its own origin only.
+answers pages of its own origin only. Like any server holding credentials, it
+still runs those queries, with whatever arguments, for anything that reaches
+its port: mind who can reach it before listening beyond `localhost`.
 
 ```sh
 $ GITHUB_TOKEN=$(gh auth token) dang serve demos/ghdash
