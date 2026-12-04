@@ -17,6 +17,7 @@ import (
 
 	"github.com/Khan/genqlient/graphql"
 	"github.com/vektah/gqlparser/v2/gqlerror"
+	"github.com/vito/dang/v2/pkg/dang"
 )
 
 // graphqlProxy serves an app compiled to JS its GraphQL: a query command
@@ -29,8 +30,9 @@ import (
 // (a cross-site form can't send it without asking first), an Origin or
 // Sec-Fetch-Site naming another site refused. (On a loopback address, the
 // host also refuses a Host header naming another, see allowHosts.) Like any
-// server holding credentials, it answers whatever else can reach its port:
-// it relays any query of the app's imports, mutations included.
+// server holding credentials, it answers whatever else can reach its port,
+// but only with what the app itself may ask (allow): queries made of its
+// query blocks' root fields, whose arguments are variables.
 //
 // With a ttl, a query's response is kept that long, keyed by its import
 // and request (query and variables), and served to every page asking the
@@ -38,7 +40,10 @@ import (
 // responses with errors, are never kept.
 type graphqlProxy struct {
 	clients map[string]graphql.Client
-	ttl     time.Duration
+	// allow, if set, is what the app may query: the documents of its query
+	// blocks, which their arguments don't change, being variables.
+	allow *dang.QueryManifest
+	ttl   time.Duration
 	// logf logs failing to reach an import; nil logs nothing.
 	logf func(format string, args ...any)
 
@@ -91,6 +96,11 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	dec.UseNumber()
 	if err := dec.Decode(&req); err != nil || req.Query == "" {
 		http.Error(w, "expected a GraphQL request: {query, variables}", http.StatusBadRequest)
+		return
+	}
+
+	if p.allow != nil && !p.allow.Allows(imp, req.Query) {
+		http.Error(w, "the app sends no such query to "+imp, http.StatusForbidden)
 		return
 	}
 

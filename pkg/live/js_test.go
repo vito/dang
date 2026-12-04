@@ -423,7 +423,8 @@ func jsLog(t *testing.T, node string, script jsScript) ([]string, int) {
 	if script.github {
 		useFakeGitHub(t, script.githubFail)
 	}
-	js, err := dang.CompileJS(context.Background(), appDir(script.app), dang.JSOptions{})
+	queries := &dang.QueryManifest{}
+	js, err := dang.CompileJS(context.Background(), appDir(script.app), dang.JSOptions{Queries: queries})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +441,8 @@ func jsLog(t *testing.T, node string, script jsScript) ([]string, int) {
 	t.Cleanup(stop)
 	requests := countRequests(clients)
 	mux := http.NewServeMux()
-	mux.Handle("POST /graphql/{import}", &graphqlProxy{clients: clients})
+	// The proxy takes only what the app may query, as dang serve's does.
+	mux.Handle("POST /graphql/{import}", &graphqlProxy{clients: clients, allow: queries})
 	host := httptest.NewServer(mux)
 	t.Cleanup(host.Close)
 	clock := script.clock
