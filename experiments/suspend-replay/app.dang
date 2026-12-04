@@ -1,0 +1,72 @@
+# A component whose update and view wait, in direct style, with no query
+# blocks, commands or markers: `lookup` stands for a blocking read (a GraphQL
+# leaf, an async @js binding). The interpreter runs its body; compiled to JS
+# it is wait.mjs, which unwinds to the host when the answer isn't known yet
+# (see driver.js). Everything after the "drive" line is what a host does.
+
+import HTML
+import JS
+import Live
+
+@js(module: "./wait.mjs")
+lookup(key: String!): String! { "<${key}>" }
+
+type Go {
+  q: String!
+}
+
+type Reset {
+}
+
+union Msg = Go | Reset
+
+type App implements Component[Msg!] {
+  title: String! = "-"
+  detail: String! = "-"
+  count: Int! = 0
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      g: Go! => {
+        count += 1
+        # A command before the waits: the host must see it once.
+        emit saveItem("last", g.q)
+        # Waits, then waits again on what the first answered.
+        let id = lookup("id of ${g.q} #${count}")
+        title = id
+        detail = lookup("detail of ${id}") rescue {
+          e: Error! => "rescued: ${e.message}"
+        }
+      }
+      r: Reset! => {
+        title = "-"
+        detail = "-"
+      }
+    }
+    self
+  }
+
+  view: Node[Msg!]! {
+    div {[
+      button("go", on: [onClick(Go("x"))]),
+      button("reset", on: [onClick(Reset)]),
+      p("${count}: ${title} / ${detail}"),
+      # Reads in a pure block, one per row.
+      ul { ["a", "b", "c"].map { k => li(lookup("row ${k} of ${count}")) } },
+    ]}
+  }
+}
+
+let live = start(App)
+
+# --- drive
+print(live.html)
+let l1 = live.fire(0, "0", "click")
+print(l1.html)
+print(l1.commands)
+let l2 = l1.fire(1, "1", "click")
+print(l2.html)
+print(l2.commands)
+let l3 = l2.fire(2, "0", "click")
+print(l3.html)
+print(l3.commands)
