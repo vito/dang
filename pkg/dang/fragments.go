@@ -392,6 +392,57 @@ func (f *FragmentDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 	})
 }
 
+// Fragment returns the named fragment t is the type of (see FragmentDecl), or
+// nil if it is no fragment's.
+func (t *Type) Fragment() *FragmentDecl {
+	return t.fragment
+}
+
+// FragmentAppliesTo reports whether f can be spread in a selection from
+// values of type t (lists of them included): whether they satisfy its
+// condition. Unresolved conditions and types say no.
+func FragmentAppliesTo(f *FragmentDecl, t hm.Type) bool {
+	if f == nil || f.Condition == nil || t == nil {
+		return false
+	}
+	have, ok := selectionElemType(t).(*Type)
+	return ok && fragmentConditionHolds(have, f.Condition)
+}
+
+// selectionElemType is the type a selection from values of type t selects
+// from: t without non-null and list wrappers.
+func selectionElemType(t hm.Type) hm.Type {
+	for {
+		switch inner := t.(type) {
+		case hm.NonNullType:
+			t = inner.Type
+		case ListType:
+			t = inner.Type
+		case GraphQLListType:
+			t = inner.Type
+		default:
+			if mod, ok := t.(*Type); ok && mod.IsMeta() {
+				return mod.InstanceType()
+			}
+			return t
+		}
+	}
+}
+
+// RecordString shows the record the fragment's name stands for, its fields
+// in the order selected.
+func (f *FragmentDecl) RecordString() string {
+	if f.Alias == nil || f.selectsFragments {
+		return ""
+	}
+	var fields []string
+	for name, scheme := range f.Alias.Bindings(PublicVisibility) {
+		t, _ := scheme.Type()
+		fields = append(fields, name+": "+FormatType(t))
+	}
+	return "{" + strings.Join(fields, ", ") + "}"
+}
+
 // fragmentValueName is the name a fragment's declaration binds its scope to:
 // no identifier spells it (see IsInternalName).
 func fragmentValueName(name string) string {
