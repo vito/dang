@@ -63,6 +63,8 @@ func TestGraphQLProxyAllows(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, doc := range []string{
+		`query Query { f0: primaryUser { name } f1: serverInfo { version users: totalUsers } f2: secondaryUser { id } }`,
+		`query Query($v0: ID!) { f0: user(id: $v0) { name manager { name } } }`,
 		`query Query($v0: Int, $v1: String) { f0: primaryUser { posts(first: $v0, after: $v1) { posts { title } pageInfo { hasNextPage endCursor } } } }`,
 	} {
 		if !queries.Allows("Test", doc) {

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -375,19 +376,34 @@ func TestClock(t *testing.T) {
 	)
 }
 
-// The server runs a query command (Live's query) where the runtime is,
-// when the client posts its id to /perform, and dispatches the message it
-// makes: a GraphQL error comes back as one too.
+// The server sends a query command (Live's fetch) from where the runtime
+// is, when the client posts its id to /perform, and answers it with the
+// response, which makes the message: a GraphQL error comes back as one too.
+// A record of selections is one request, and andThen sends a second with
+// what the first brought.
 func TestQuery(t *testing.T) {
-	log := strings.Join(serverLog(t, searchScript), "\n")
+	r := serverRunOf(t, searchScript)
+	log := strings.Join(r.host.log, "\n")
 	contains(t, log,
 		`<h1>John Doe on 1.0.0</h1>`,
+		`<p class="team">Jane Smith reports to John Doe</p>`,
 		`<p>7 found</p>`,
 		`<li>user: John Doe (active)</li>`,
 		`<li>post: Second Post by Jane Smith</li>`,
 		`<p class="error">Failed: this field always fails</p>`,
 		`<ul class="posts"><li>First Post</li><li>Third Post</li></ul>`,
+		// The first query, three root fields: the fragment Greeting's two,
+		// spread first.
+		`cmd graphql.query {"api":"Test","query":"query Query { f0: primaryUser { name } f1: serverInfo { version users: totalUsers } f2: secondaryUser { id } }","variables":{},"operationName":"Query"}`,
+		// The one andThen sent with its answer, its argument a variable.
+		`cmd graphql.query {"api":"Test","query":"query Query($v0: ID!) { f0: user(id: $v0) { name manager { name } } }","variables":{"v0":"User:2"},"operationName":"Query"}`,
 	)
+	// Each query command is one request: the load's two (the second
+	// chained on the first), a page of posts, the search, the failing
+	// chain's two, and the next page.
+	if want := []int{1, 1, 1, 1, 1, 1, 1}; !slices.Equal(r.performed, want) {
+		t.Errorf("requests per query: got %v, want %v", r.performed, want)
+	}
 }
 
 func TestVisitorsAreIndependent(t *testing.T) {
