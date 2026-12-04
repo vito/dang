@@ -108,12 +108,19 @@ type Cmd[+m] {
   The command performing this one, then the one f makes of its message:
   `query { viewer.{{login}} }.andThen { v => query { user(login:
   v.login).{{ ... }} } }`. The runtime sends the second once the host answers
-  the first; an error answering the first goes to the second's rescuing.
+  the first; an error answering the first goes to the chain's rescuing
+  (`a.andThen { ... }.rescuing { ... }`). A chained command chains on: f
+  follows the last command of the chain.
   """
   andThen[b](&f(msg: m): Cmd[b]!): Cmd[b]! {
     let c: Cmd[b]! = Cmd(module, name, args: args, answers: true, chained: true)
-    let following(result: String!): Cmd[b]! { f(respond(result)) }
-    c.next = &following
+    if (chained) {
+      let further(result: String!): Cmd[b]! { next(result).andThen { x => f(x) } }
+      c.next = &further
+    } else {
+      let following(result: String!): Cmd[b]! { f(respond(result)) }
+      c.next = &following
+    }
     c
   }
 }
