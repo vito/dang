@@ -19,6 +19,9 @@ this module (see test_named_fragments_import).
 """
 fragment Card on Test.User {{name, posts(first: postCount).{{posts.{{title}}}}}}
 
+"A search hit's name or title."
+fragment Hit on Test.SearchResult {{... on Test.User {{ name }}, ... on Test.Post {{ title }}}}
+
 caption(card: Card!): String! {
   card.name + ": " + card.posts.posts.map { p => p.title }.join(", ")
 }

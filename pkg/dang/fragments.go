@@ -401,7 +401,8 @@ func (f *FragmentDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		}
 		ok = true
 		f.SetInferredType(f.Alias)
-		return f.Alias, nil
+		// As a block's last form, the declaration is null, as Eval says.
+		return hm.NullableTypeVariable{TypeVariable: fresh.Fresh()}, nil
 	})
 }
 
@@ -497,7 +498,7 @@ func (f *FragmentDecl) Eval(ctx context.Context, scope ValueScope) (Value, error
 	// Public, so that a module's namespace carries it to its importers.
 	v := fragmentValue{decl: f, scope: scope}
 	scope.Bind(fragmentValueName(f), v, PublicVisibility)
-	return v, nil
+	return NullValue{}, nil
 }
 
 // spreadOrigin says where a copy of a fragment's field comes from: the body
@@ -1052,6 +1053,9 @@ func mergeField(a, b *FieldSelection) (*FieldSelection, error) {
 	case a.Name != b.Name:
 		return nil, selectionConflict(a, b, fmt.Sprintf("key %q selects two fields, %s and %s", a.OutputKey(), a.Name, b.Name))
 	case !sameFieldArgs(a, b):
+		if argsWrittenSame(a, b, true) {
+			return nil, selectionConflict(a, b, fmt.Sprintf("field %q is selected twice with its arguments read in %s and in %s", a.OutputKey(), argScopeName(b), argScopeName(a)))
+		}
 		return nil, selectionConflict(a, b, fmt.Sprintf("field %q is selected twice with different arguments", a.OutputKey()))
 	case (a.Selection == nil) != (b.Selection == nil):
 		return nil, selectionConflict(a, b, fmt.Sprintf("field %q is selected both with and without a selection", a.OutputKey()))
@@ -1096,7 +1100,10 @@ func mergeInlineFragments(frags []*InlineFragment) ([]*InlineFragment, error) {
 	byType := map[string]int{}
 	out := make([]*InlineFragment, 0, len(frags))
 	for _, fr := range frags {
-		key := fr.Qualifier + "." + fr.TypeName.Name
+		// By name alone, as members are resolved (see
+		// resolveInlineFragmentMemberType): an imported fragment's
+		// `... on Cat` is the importer's `... on Lib.Cat`.
+		key := fr.TypeName.Name
 		i, dup := byType[key]
 		if !dup || len(fr.Fields) == 0 || len(out[i].Fields) == 0 {
 			if !dup {
@@ -1122,10 +1129,24 @@ func mergeInlineFragments(frags []*InlineFragment) ([]*InlineFragment, error) {
 // merging them selects the same thing: the same expressions, which, when
 // they name anything, are written in the same scope.
 func sameFieldArgs(a, b *FieldSelection) bool {
+	return argsWrittenSame(a, b, a.origin.declaration() == b.origin.declaration())
+}
+
+// argScopeName names the scope a field's arguments are read in, for
+// messages.
+func argScopeName(f *FieldSelection) string {
+	if d := f.origin.declaration(); d != nil {
+		return "fragment " + d.Name.Name + "'s scope"
+	}
+	return "the selection's scope"
+}
+
+// argsWrittenSame reports whether two fields' arguments are written the
+// same, and, unless sameScope, name nothing.
+func argsWrittenSame(a, b *FieldSelection, sameScope bool) bool {
 	if len(a.Args) != len(b.Args) {
 		return false
 	}
-	sameScope := a.origin.declaration() == b.origin.declaration()
 	same := func(x, y Keyed[Node]) bool {
 		return Format(x.Value) == Format(y.Value) &&
 			(sameScope || !dependsOnScope(x.Value) && !dependsOnScope(y.Value))
