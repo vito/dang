@@ -4,7 +4,7 @@
 import Test
 
 fragment Tree on User depth 16 {{
-  name
-  manager.{{...Tree}}
+  name,
+  manager.{{...Tree}},
   boss: manager.{{...Tree}}
 }}

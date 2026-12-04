@@ -3,6 +3,6 @@
 
 import Test
 
-fragment UserBits on User {{ name }}
+fragment UserBits on User {{name}}
 
 let n = nodes.{{...UserBits}}

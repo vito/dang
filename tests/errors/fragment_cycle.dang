@@ -2,5 +2,5 @@
 
 import Test
 
-fragment Boss on User {{ name, manager.{{...Report}} }}
-fragment Report on User {{ id, manager.{{...Boss}} }}
+fragment Boss on User {{name, manager.{{...Report}}}}
+fragment Report on User {{id, manager.{{...Boss}}}}

@@ -5,7 +5,7 @@
  [2m  5 | [0m
  [2m[34m[1m  6 | [0mfragment Tree on User depth 16 {{
 [2m                                   [31m^^[0m
- [2m  7 |   name[0m
- [2m  8 |   manager.{{...Tree}}[0m
+ [2m  7 |   name,[0m
+ [2m  8 |   manager.{{...Tree}},[0m
  [2m    |[0m
 

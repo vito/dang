@@ -2,9 +2,9 @@
 
 import Test
 
-fragment Recent on User {{ posts(first: 2).{{pageInfo.{{hasNextPage}}}} }}
+fragment Recent on User {{posts(first: 2).{{pageInfo.{{hasNextPage}}}}}}
 
 let u = primaryUser.{{
-  ...Recent
+  ...Recent,
   posts(first: 5).{{posts.{{title}}}}
 }}

@@ -2,7 +2,7 @@
   [2m[34m--> errors/fragment_conflicting_args.dang:9:3[0m
  [2m    |[0m
  [2m  7 | let u = primaryUser.{{[0m
- [2m  8 |   ...Recent[0m
+ [2m  8 |   ...Recent,[0m
  [2m[34m[1m  9 | [0m  posts(first: 5).{{posts.{{title}}}}
 [2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
  [2m 10 | }}[0m
