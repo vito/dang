@@ -1370,6 +1370,10 @@
             "named": true
           },
           {
+            "type": "fragment_decl",
+            "named": true
+          },
+          {
             "type": "interface_decl",
             "named": true
           },
@@ -2069,6 +2073,170 @@
     }
   },
   {
+    "type": "fragment_decl",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "object_selection",
+            "named": true
+          }
+        ]
+      },
+      "d": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "prefix_directive_application",
+            "named": true
+          }
+        ]
+      },
+      "depth": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "depth_token",
+            "named": true
+          }
+        ]
+      },
+      "n": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "int",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "symbol",
+            "named": true
+          }
+        ]
+      },
+      "p": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "id",
+            "named": true
+          }
+        ]
+      },
+      "prefix_directives": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "prefix_directive_application",
+            "named": true
+          }
+        ]
+      },
+      "qual": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "dot_token",
+            "named": true
+          },
+          {
+            "type": "id",
+            "named": true
+          }
+        ]
+      },
+      "type_name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "symbol",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "fragment_token",
+          "named": true
+        },
+        {
+          "type": "on_token",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "fragment_spread",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "symbol",
+            "named": true
+          }
+        ]
+      },
+      "p": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "id",
+            "named": true
+          }
+        ]
+      },
+      "qual": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "dot_token",
+            "named": true
+          },
+          {
+            "type": "id",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "spread_token",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "handle_clause",
     "named": true,
     "fields": {
@@ -2388,15 +2556,23 @@
           {
             "type": "field_selection",
             "named": true
+          },
+          {
+            "type": "fragment_spread",
+            "named": true
           }
         ]
       },
-      "fields": {
+      "items": {
         "multiple": true,
         "required": false,
         "types": [
           {
             "type": "field_selection",
+            "named": true
+          },
+          {
+            "type": "fragment_spread",
             "named": true
           },
           {
@@ -2411,6 +2587,10 @@
         "types": [
           {
             "type": "field_selection",
+            "named": true
+          },
+          {
+            "type": "fragment_spread",
             "named": true
           }
         ]
@@ -3438,7 +3618,7 @@
     "type": "object_selection",
     "named": true,
     "fields": {
-      "f": {
+      "i": {
         "multiple": true,
         "required": false,
         "types": [
@@ -3447,31 +3627,33 @@
             "named": true
           },
           {
+            "type": "fragment_spread",
+            "named": true
+          },
+          {
             "type": "inline_fragment",
             "named": true
           }
         ]
       },
-      "fields": {
+      "items": {
         "multiple": true,
         "required": false,
         "types": [
           {
             "type": "field_selection",
+            "named": true
+          },
+          {
+            "type": "fragment_spread",
+            "named": true
+          },
+          {
+            "type": "inline_fragment",
             "named": true
           },
           {
             "type": "sep",
-            "named": true
-          }
-        ]
-      },
-      "first": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "inline_fragment",
             "named": true
           }
         ]
@@ -3483,19 +3665,13 @@
           {
             "type": "field_selection",
             "named": true
-          }
-        ]
-      },
-      "rest": {
-        "multiple": true,
-        "required": false,
-        "types": [
+          },
           {
-            "type": "inline_fragment",
+            "type": "fragment_spread",
             "named": true
           },
           {
-            "type": "sep",
+            "type": "inline_fragment",
             "named": true
           }
         ]
@@ -5716,6 +5892,10 @@
     "named": true
   },
   {
+    "type": "depth_token",
+    "named": true
+  },
+  {
     "type": "directive_token",
     "named": true
   },
@@ -5749,6 +5929,10 @@
   },
   {
     "type": "false_token",
+    "named": true
+  },
+  {
+    "type": "fragment_token",
     "named": true
   },
   {
