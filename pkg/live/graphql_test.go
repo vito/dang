@@ -1,6 +1,7 @@
 package live
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Khan/genqlient/graphql"
+	"github.com/vito/dang/v2/pkg/dang"
 )
 
 // The proxy reaches the app's own imports, for pages of its own origin.
@@ -49,6 +51,39 @@ func TestGraphQLProxyRefuses(t *testing.T) {
 				t.Errorf("got %d %s, want %d", rec.Code, rec.Body, tc.want)
 			}
 		})
+	}
+}
+
+// The proxy of an app compiled to JS takes only the documents of its query
+// blocks, which their arguments, variables, don't change: nothing a page
+// could write itself.
+func TestGraphQLProxyAllows(t *testing.T) {
+	queries := &dang.QueryManifest{}
+	if _, err := dang.CompileJS(context.Background(), appDir("search"), dang.JSOptions{Queries: queries}); err != nil {
+		t.Fatal(err)
+	}
+	for _, doc := range []string{
+		`query Query($v0: Int, $v1: String) { f0: primaryUser { posts(first: $v0, after: $v1) { posts { title } pageInfo { hasNextPage endCursor } } } }`,
+	} {
+		if !queries.Allows("Test", doc) {
+			t.Errorf("%s: refused", doc)
+		}
+	}
+	for _, doc := range []string{
+		// More than it selects, an argument written in, a mutation, or a
+		// query written otherwise.
+		`query Query { f0: primaryUser { name emails } }`,
+		`query Query { f0: user(id: "User:1") { name manager { name } } }`,
+		`mutation Mutation { f0: deleteUser(id: "User:1") }`,
+		`{ primaryUser { name } }`,
+	} {
+		if queries.Allows("Test", doc) {
+			t.Errorf("%s: allowed", doc)
+		}
+	}
+	// Another import's queries aren't the app's.
+	if queries.Allows("Other", `query Query { f0: primaryUser { name } f1: serverInfo { version users: totalUsers } f2: secondaryUser { id } }`) {
+		t.Error("another import's query allowed")
 	}
 }
 

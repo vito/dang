@@ -39,6 +39,33 @@ type JSOptions struct {
 	// Dev makes a development build: the values @js bindings receive are
 	// deep-frozen, so a binding mutating its input throws.
 	Dev bool
+	// Queries, if set, collects what the program may query (see
+	// QueryManifest).
+	Queries *QueryManifest
+}
+
+// QueryManifest is what a program compiled to JS may query: the documents
+// of its query blocks (see GraphQL.Query), each fixed when the block is
+// checked, which a host relaying its queries can hold them to, as persisted
+// queries. Compiled to JS, a program queries in query blocks only.
+type QueryManifest struct {
+	// Documents are the queries' documents, by import.
+	Documents map[string]map[string]bool
+}
+
+func (m *QueryManifest) add(api, document string) {
+	if m.Documents == nil {
+		m.Documents = map[string]map[string]bool{}
+	}
+	if m.Documents[api] == nil {
+		m.Documents[api] = map[string]bool{}
+	}
+	m.Documents[api][document] = true
+}
+
+// Allows reports whether document is a query of api the program may send.
+func (m *QueryManifest) Allows(api, document string) bool {
+	return m != nil && m.Documents[api][document]
 }
 
 // CompileJS compiles the Dang module at path (a directory, or a single

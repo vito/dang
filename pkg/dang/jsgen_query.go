@@ -16,6 +16,9 @@ import (
 // queryBlock compiles a query block.
 func (g *jsGen) queryBlock(fn *jsFn, sc *jsScope, b *BlockArg) string {
 	p := b.query
+	if m := g.opts.Queries; m != nil {
+		m.add(p.api, p.document)
+	}
 	bfn := g.newFn(fn, fn.mod, true)
 	bsc := newJSScope(sc)
 	// The variables' values, in order, each in its own temporary, so that

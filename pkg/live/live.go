@@ -163,7 +163,9 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 		srv.verbose = opts.Dev
 		return &Host{Handler: allowHosts(hosts, srv), close: func() { stop(); mod.Close() }}, nil
 	}
-	js, err := dang.CompileJS(ctx, dir, dang.JSOptions{Dev: opts.Dev})
+	// What the app may query, which the proxy holds its pages to.
+	queries := &dang.QueryManifest{}
+	js, err := dang.CompileJS(ctx, dir, dang.JSOptions{Dev: opts.Dev, Queries: queries})
 	if err != nil {
 		return nil, fmt.Errorf("compiling %s to JS: %w", dir, err)
 	}
@@ -177,7 +179,7 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 		stop()
 		return nil, fmt.Errorf("resolving %s's imports: %w", dir, err)
 	}
-	proxy := &graphqlProxy{clients: clients, ttl: opts.GraphQLTTL, logf: opts.logf}
+	proxy := &graphqlProxy{clients: clients, allow: queries, ttl: opts.GraphQLTTL, logf: opts.logf}
 	return &Host{Handler: allowHosts(hosts, newJSServer(js, title, style, proxy)), close: stop}, nil
 }
 
