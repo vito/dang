@@ -2,6 +2,7 @@ package analysis_test
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,12 +16,17 @@ import (
 // diagnostics may call one. It must have no diagnostics at all unless it's
 // marked invalid.
 func TestPitfalls(t *testing.T) {
+	const queryAsData = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`\n" +
+		"  docs: https://danglang.org/web-apps#graphql-on-the-web-target\n"
 	for _, tt := range []struct {
 		name    string
 		src     string
 		version dang.Version
 		want    string
 		invalid bool
+		// imports gives the source the Test import, and web checks it for
+		// the web target too.
+		imports, web bool
 	}{
 		// line-comment
 		{
@@ -246,10 +252,71 @@ func TestPitfalls(t *testing.T) {
 			src:     "positive(x: Int!): Boolean! { x > 0 }\nif (&positive) { print(\"yes\") }\n",
 			invalid: true,
 		},
+
+		// query-as-data: on the web target, where a GraphQL expression is
+		// the query it describes.
+		{
+			name: "a query computed with",
+			web:  true,
+			src:  "import Test\n\npub names = users.{{name}}.map { u => u.name }\n",
+			want: "main.dang:3:13: error: field \"map\" not found in GraphQL.Query[[{name: String!}!]!]\n" + queryAsData,
+		},
+		{
+			name: "a query where its data is declared",
+			web:  true,
+			src:  "import Test\n\npub version: String! {\n  serverInfo.version\n}\n",
+			want: "main.dang:3:22: error: return type mismatch: declared String!, inferred GraphQL.Query[String!]!\n" + queryAsData,
+		},
+		{
+			name: "a held query's data",
+			web:  true,
+			src:  "import Test\n\nlet q = GraphQL.query { users.{{name}} }\npub first = q[0]\n",
+			want: "main.dang:4:13: error: cannot index non-collection type GraphQL.Query[[{name: String!}!]!]!\n" + queryAsData,
+		},
+		{
+			// Not truthiness: there is nothing here to test yet.
+			name: "a query as a condition",
+			web:  true,
+			src:  "import Test\n\nif (serverInfo.totalUsers > 0) { print(\"some\") }\n",
+			want: "main.dang:3:5: error: operator greater_than is not defined between types GraphQL.Query[Int!]! and Int!\n" + queryAsData,
+		},
+		{
+			name: "a query interpolated",
+			web:  true,
+			src:  "import Test\n\npub banner = \"v${serverInfo.version}\"\n",
+			want: "main.dang:3:18: error: cannot interpolate GraphQL.Query[String!]!: it is a query, not the text it would fetch\n" + queryAsData,
+		},
+		{name: "a query fetched", web: true, src: "import Live\nimport Test\n\npub load = fetch(users.{{name}}).map { us => us.length }\n"},
+		{name: "a query's own members", web: true, src: "import Test\n\npub doc = users.{{name}}.document\n"},
+		// A script reads: the same code is its data.
+		{name: "a script's read", imports: true, src: "import Test\n\npub names: [String!]! {\n  users.{{name}}.map { u => u.name }\n}\n"},
+		{
+			// Off the web target a query is still no list, and no pitfall.
+			name:    "a script's query",
+			imports: true,
+			src:     "import Test\n\nlet q = GraphQL.query { users.{{name}} }\npub first = q[0]\n",
+			invalid: true,
+		},
+		{
+			// Not a query at all: an object can't be held.
+			name:    "a held object",
+			web:     true,
+			src:     "import Test\n\npub info = serverInfo\n",
+			invalid: true,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			src := mapFS(map[string]string{"main.dang": tt.src})
-			a, err := analysis.Analyze(context.Background(), src, ".", analysis.Options{Version: tt.version})
+			opts := analysis.Options{Version: tt.version}
+			if tt.web || tt.imports {
+				schema, err := dang.SchemaFromSDLFile(filepath.Join("..", "..", "..", "tests", "gqlserver", "schema.graphqls"))
+				require.NoError(t, err)
+				opts.ImportConfigs = []dang.ImportConfig{{Name: "Test", Schema: schema}}
+			}
+			if tt.web {
+				opts.Target = dang.TargetWeb
+			}
+			a, err := analysis.Analyze(context.Background(), src, ".", opts)
 			require.NoError(t, err)
 			diags := a.Diagnostics()
 			rendered := analysis.Render(diags, analysis.RenderOptions{})
