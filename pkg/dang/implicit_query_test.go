@@ -376,7 +376,13 @@ func TestWebTargetRefused(t *testing.T) {
 	for name, tc := range map[string]struct{ src, want string }{
 		"GraphQL.run": {
 			"pub names: [String!]! {\n  GraphQL.run(GraphQL.query { users.{{name}} }).map { u => u.name }\n}\n",
-			"GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch and compute with the data in .map: `emit fetch(q).map { data => ... }`",
+			"GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch (a mutation with Live's send) and compute with the data in .map: `emit fetch(q).map { data => ... }`",
+		},
+		// run is refused before its argument is checked, so its advice
+		// says where a mutation goes too.
+		"GraphQL.run of a mutation": {
+			"pub added: String! {\n  GraphQL.run(GraphQL.mutation { Mutation.addUser(name: \"x\").{{name}} }).name\n}\n",
+			"GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch (a mutation with Live's send) and compute with the data in .map: `emit fetch(q).map { data => ... }`",
 		},
 		"GraphQL.send": {
 			"pub added: String! {\n  GraphQL.send(GraphQL.mutation { Mutation.addUser(name: \"x\").{{name}} }).name\n}\n",

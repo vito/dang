@@ -81,7 +81,7 @@ func inQueryBlock(ctx context.Context) bool {
 func errGraphQLOnWeb(name string) error {
 	switch name {
 	case "run":
-		return errors.New("GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch and compute with the data in .map: `emit fetch(q).map { data => ... }`")
+		return errors.New("GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch (a mutation with Live's send) and compute with the data in .map: `emit fetch(q).map { data => ... }`")
 	case "send":
 		return errors.New("GraphQL.send is unavailable on the web target: it sends a mutation from where the program runs and waits for the response, and here a host sends the mutations. Emit it with Live's send and compute with the data in .map: `emit send(m).map { data => ... }`")
 	}
