@@ -262,6 +262,82 @@ typedTemplates: [Template!] {
 	require.Empty(t, diagnostics, "opening one file should type-check it in the context of sibling .dang files")
 }
 
+// A live app, a module defining `live`, can't wait for GraphQL: what its
+// code reaches in a library it imports is a diagnostic at the call, as it
+// is an error from every command running the app, and so is a read of its
+// own, in whichever of its files is open.
+func (LSPSuite) TestDiagnosticsLiveReachesLibrary(ctx context.Context, t *testctx.T) {
+	root := t.TempDir()
+	schemaPath, err := filepath.Abs(filepath.Join("..", "..", "tests", "gqlserver", "schema.graphqls"))
+	require.NoError(t, err)
+	test := fmt.Sprintf("[imports.Test]\nschema = %q\n", schemaPath)
+	writeDangFile(t, filepath.Join(root, "users", "dang.toml"), test)
+	writeDangFile(t, filepath.Join(root, "users", "users.dang"), `import Test
+
+pub namesNow: [String!]! {
+  users.{{name}}.map { u => u.name }
+}
+`)
+	app := filepath.Join(root, "app")
+	writeDangFile(t, filepath.Join(app, "dang.toml"), test+"\n[imports.Users]\npath = \"../users\"\n")
+	mainPath := filepath.Join(app, "main.dang")
+	writeDangFile(t, mainPath, `import HTML
+import Live
+import Users
+
+type App implements Component[String!] {
+  names: [String!]! = []
+
+  update(msg: String!): App! {
+    names = Users.namesNow
+    self
+  }
+
+  view: Node[String!]! { p(names.join(", ") + heading) }
+}
+
+let live = start(App)
+`)
+	helperPath := filepath.Join(app, "helpers.dang")
+	writeDangFile(t, helperPath, `import Test
+
+pub heading: String! {
+  toString(users.{{name}}.length)
+}
+`)
+
+	h := newLSPHarness(ctx, t, app)
+	// The first analysis compiles the std modules: give it time.
+	wait := func(uri lsp.DocumentURI) []lsp.Diagnostic {
+		t.Helper()
+		deadline := time.After(30 * time.Second)
+		for {
+			select {
+			case params := <-h.diagnostics:
+				if params.URI == uri {
+					return params.Diagnostics
+				}
+			case err := <-h.notifyErrs:
+				require.NoError(t, err)
+			case <-deadline:
+				t.Fatalf("timed out waiting for diagnostics for %s", uri)
+			}
+		}
+	}
+
+	diagnostics := wait(h.open(ctx, t, mainPath))
+	require.Len(t, diagnostics, 1)
+	require.Contains(t, diagnostics[0].Message, "this reaches GraphQL outside a query block (`App.update` → `Users.namesNow` (users/users.dang:3) → reads `users.{{…}}`), but this module's `live` is compiled to JS, or run by a host")
+	require.Equal(t, 8, diagnostics[0].Range.Start.Line)
+
+	// The other file's read is its own diagnostic, though `live` is
+	// declared in the first.
+	diagnostics = wait(h.open(ctx, t, helperPath))
+	require.Len(t, diagnostics, 1)
+	require.Contains(t, diagnostics[0].Message, "GraphQL outside a query block: this module's `live` is compiled to JS, or run by a host")
+	require.Equal(t, 3, diagnostics[0].Range.Start.Line)
+}
+
 func requireDiagnosticMessages(t *testctx.T, diagnostics []lsp.Diagnostic, expectedMessages ...string) {
 	t.Helper()
 
