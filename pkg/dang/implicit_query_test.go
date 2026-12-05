@@ -464,6 +464,17 @@ func TestWebTargetLibrary(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "ann, bo\nDONE\n", out.String())
 	require.EqualValues(t, 1, requests.Load())
+
+	// The other way round: a library declaring the web target, whose
+	// GraphQL is queries, is checked for a script's build, where it runs,
+	// and says so.
+	files = targetFiles("", "import Users\n\nprint(Users.shout(\"done\"))\n",
+		"import Test\n\npub name(of: String!): GraphQL.Query[String]! {\n  user(name: of).name\n}\n\npub shout(s: String!): String! {\n  s.toUpper\n}\n", "")
+	files["users/dang.toml"] = "target = \"web\"\n\n" + files["users/dang.toml"]
+	_, err = RunDir(context.Background(), filepath.Join(writeFiles(t, files), "app"), false)
+	require.Error(t, err)
+	require.Contains(t, ansiCodes.ReplaceAllString(err.Error(), ""),
+		"Error: `Users` (imported at app/main.dang:1) declares the web target, but is checked for this build, which isn't for it: return type mismatch: declared GraphQL.Query[String]!, inferred String\n")
 }
 
 // A library exporting queries as data, in query blocks, is for both: a web
@@ -577,6 +588,19 @@ func TestTargetUndeclared(t *testing.T) {
 	require.ErrorContains(t, load, "users.dang")
 	require.Equal(t, load.Error(), js.Error())
 
+	// And in a library a host got from a cache it keeps across builds,
+	// compiled by an earlier one.
+	files = targetFiles("", "import Users\n\npub loud = shout(\"x\")\n", queryLibrary, "")
+	dir = filepath.Join(writeFiles(t, files), "app")
+	kept := WithDangModuleCache(host, &sync.Map{})
+	for range 2 {
+		mod, err := LoadDir(kept, dir, LoadOptions{})
+		if err == nil {
+			mod.Close()
+		}
+		require.ErrorContains(t, err, "Test is a GraphQL import in a build for the web target")
+	}
+
 	// Declared: checked for the web by all three alike.
 	dir = writeFiles(t, webFiles(app))
 	run, load, js = check(t, dir)
@@ -603,6 +627,14 @@ func TestTargetUndeclared(t *testing.T) {
 	files["dang.toml"] = "target = \"desktop\"\n"
 	_, err := RunDir(context.Background(), writeFiles(t, files), false)
 	require.ErrorContains(t, err, `unknown target "desktop": the target a module declares is "web", or none`)
+
+	// A target written below an import's table is that import's to TOML,
+	// and would be dropped.
+	files = queryBlockFiles(plain)
+	require.Contains(t, files["dang.toml"], "[imports.Test]")
+	files["dang.toml"] = strings.TrimRight(files["dang.toml"], "\n") + "\ntarget = \"web\"\n"
+	_, err = RunDir(context.Background(), writeFiles(t, files), false)
+	require.ErrorContains(t, err, "`target` is set in [imports.Test], which TOML reads any key below as part of: the module's target goes at the top level, above the first table")
 }
 
 // A cache that outlives a build doesn't hand a library checked for one

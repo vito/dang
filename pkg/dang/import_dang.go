@@ -41,6 +41,10 @@ type dangModule struct {
 	// sources holds a std module's file texts by filename, for reporting
 	// errors in them: they are on no disk.
 	sources map[string]string
+	// gqlImport is the first import of a GraphQL schema written in the
+	// module's source or in a module it imports, noted while it compiles
+	// (see noteGraphQLImport).
+	gqlImport *ImportDecl
 
 	mu      sync.Mutex
 	running chan struct{} // closed when the run in progress ends (see valueScope)
@@ -52,17 +56,18 @@ type dangModule struct {
 
 type dangModuleCacheKey struct{}
 
-// WithDangModuleCache attaches a dir-keyed cache of compiled Dang modules to
-// ctx. Consulted by loadDangModule so every importer of a module directory, in
-// any module of the build, reuses a single compiled *dangModule (and thus one
-// set of *Type identities). Mirrors WithSchemaModuleCache.
-// ContextWithImportConfigs auto-creates one when none is attached, and the
-// modules a build compiles inherit it.
+// WithDangModuleCache attaches a cache of compiled Dang modules to ctx, keyed
+// by directory and target (see dangModuleKey). Consulted by loadDangModule so
+// every importer of a module directory, in any module of the build, reuses a
+// single compiled *dangModule (and thus one set of *Type identities). Mirrors
+// WithSchemaModuleCache. ContextWithImportConfigs auto-creates one when none
+// is attached, and the modules a build compiles inherit it.
 //
-// Imports are local paths today, so the resolved directory is the whole
-// identity. Remote imports should key by (source, resolved version): two
-// versions of one module are then two modules with distinct types, side by
-// side, with no version reconciliation needed.
+// Imports are local paths today, so within a build, which has one target,
+// the resolved directory is the whole identity. Remote imports should key by
+// (source, resolved version) too: two versions of one module are then two
+// modules with distinct types, side by side, with no version reconciliation
+// needed.
 func WithDangModuleCache(ctx context.Context, cache *sync.Map) context.Context {
 	return context.WithValue(ctx, dangModuleCacheKey{}, cache)
 }
@@ -92,8 +97,9 @@ func pushCompileStack(ctx context.Context, dir string) context.Context {
 }
 
 // loadDangModule returns the compiled module rooted at dir, compiling it on a
-// cache miss. The result is cached (keyed by resolved absolute dir) for the
-// whole build, so every import of that directory, from any module, unifies.
+// cache miss. The result is cached (keyed by resolved absolute dir, and the
+// build's target) for the whole build, so every import of that directory,
+// from any module, unifies.
 // Import cycles are reported via the ctx compile-stack. name is the import
 // loading it, which names the module's namespace in messages (the first
 // import's, when several load the same directory under different names).
@@ -166,13 +172,20 @@ func loadModule(ctx context.Context, cache *sync.Map, key any, mod *dangModule) 
 
 	if cache != nil {
 		if v, ok := cache.Load(key); ok {
-			return v.(*dangModule), nil
+			found := v.(*dangModule)
+			// A build that infers none of the module's imports still
+			// imports the GraphQL they do (see noteGraphQLImport).
+			noteGraphQLImport(ctx, found.gqlImport)
+			return found, nil
 		}
 	}
 
-	if err := mod.compile(pushCompileStack(ctx, mod.dir)); err != nil {
+	compileCtx := context.WithValue(pushCompileStack(ctx, mod.dir), compilingModuleKey{}, mod)
+	if err := mod.compile(compileCtx); err != nil {
 		return nil, err
 	}
+	// The module importing this one imports its GraphQL too.
+	noteGraphQLImport(ctx, mod.gqlImport)
 
 	// Store only after a successful compile: a failed load leaves no marker, so a
 	// later pass (e.g. the LSP re-inferring after an edit) retries from scratch.

@@ -143,11 +143,21 @@ func pinTargetOf(ctx context.Context, configPath string, cfg *ProjectConfig) con
 
 // noteGraphQLImport notes an import of a GraphQL schema written in the
 // build's source, for targetUndeclared.
+//
+// The module being compiled keeps it too (see compilingModuleKey), for the
+// builds that get the module from a cache kept across them, which infer
+// none of its imports: loadModule notes it again for each.
 func noteGraphQLImport(ctx context.Context, imp *ImportDecl) {
-	bt, ok := ctx.Value(buildTargetKey{}).(*buildTarget)
-	if !ok || imp.Loc == nil {
+	if imp == nil || imp.Loc == nil {
 		// An import injected for an embedder (see prependAutoImports) is
 		// not the module's to account for.
+		return
+	}
+	if mod, ok := ctx.Value(compilingModuleKey{}).(*dangModule); ok && mod.gqlImport == nil {
+		mod.gqlImport = imp
+	}
+	bt, ok := ctx.Value(buildTargetKey{}).(*buildTarget)
+	if !ok {
 		return
 	}
 	bt.mu.Lock()
@@ -156,6 +166,10 @@ func noteGraphQLImport(ctx context.Context, imp *ImportDecl) {
 		bt.gqlImport = imp
 	}
 }
+
+// compilingModuleKey holds the native module whose compile a context is
+// under, the innermost one.
+type compilingModuleKey struct{}
 
 // targetUndeclared returns the error of a build a host made for a target
 // its root module doesn't declare, though the build imports GraphQL (see
@@ -221,19 +235,28 @@ func (e *ImportedError) Unwrap() error { return e.error }
 // an error in the library, whether or not the build uses it. A module
 // declaring the web target itself is no surprise, and says nothing; nor
 // does an error that says so already, of a module imported further in.
+//
+// The other way round they say so too: a module declaring the web target,
+// imported by a build that isn't for it, where its GraphQL runs.
 func importedErrors(ctx context.Context, imp *ImportDecl, dir string, err error) error {
 	if err == nil {
 		return nil
 	}
+	var declared Target
+	if cfg, cfgErr := LoadProjectConfig(filepath.Join(dir, "dang.toml")); cfgErr == nil {
+		declared = cfg.Target
+	}
 	note := ""
-	if isWebTarget(ctx) {
-		cfg, cfgErr := LoadProjectConfig(filepath.Join(dir, "dang.toml"))
-		if cfgErr != nil || cfg.Target != TargetWeb {
-			note = "`" + imp.Name.Name + "`"
-			if imp.Loc != nil {
-				note += fmt.Sprintf(" (imported at %s:%d)", shortFilename(imp.Loc.Filename), imp.Loc.Line)
-			}
-			note += " is checked for the web target: "
+	if declared != TargetOf(ctx) {
+		who := "`" + imp.Name.Name + "`"
+		if imp.Loc != nil {
+			who += fmt.Sprintf(" (imported at %s:%d)", shortFilename(imp.Loc.Filename), imp.Loc.Line)
+		}
+		switch {
+		case isWebTarget(ctx):
+			note = who + " is checked for the web target: "
+		case declared == TargetWeb:
+			note = who + " declares the web target, but is checked for this build, which isn't for it: "
 		}
 	}
 	return markImported(err, imp.Loc, note)
