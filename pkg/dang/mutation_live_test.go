@@ -87,6 +87,12 @@ func TestWebTargetMutationMisused(t *testing.T) {
 			want:   "cannot assign GraphQL.Mutation[{name: String!}!]! to [String!]!",
 			hint:   true,
 		},
+		// What a script's update would do: there the statement sends it.
+		"a statement in update": {
+			update: "Mutation.addUser(name: msg).{{name}}",
+			want:   "this mutation is never sent: on the web target the statement only describes it, and nothing performs what it describes",
+			hint:   true,
+		},
 		"interpolated in view": {
 			view: `p("added ${Mutation.addUser(name: "x").name}")`,
 			want: "cannot interpolate GraphQL.Mutation[String!]!: it is a mutation, not the text it would answer with",

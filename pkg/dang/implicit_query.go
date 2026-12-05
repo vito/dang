@@ -179,11 +179,11 @@ func wanting(want hm.Type, err error) error {
 func wantsQuery(err error) bool {
 	var wanted *wantedError
 	if errors.As(err, &wanted) {
-		return isGraphQLOperation(wanted.want)
+		return takesGraphQLOperation(wanted.want)
 	}
 	var mismatch hm.UnificationError
 	if errors.As(err, &mismatch) {
-		return isGraphQLOperation(mismatch.Want)
+		return takesGraphQLOperation(mismatch.Want)
 	}
 	return false
 }
@@ -207,6 +207,26 @@ func queryNullTest(ctx context.Context, left Node, lt hm.Type, right Node, rt hm
 		}
 	}
 	return nil
+}
+
+// discardedMutation refuses n, a statement of type t whose value goes
+// nowhere, when it is an implicit mutation block: on the web target the
+// statement that sends a mutation in a script only describes one, and
+// nothing would ever perform it.
+func discardedMutation(ctx context.Context, n Node, t hm.Type) error {
+	if t == nil || !isGraphQLMutation(t) || !isWebTarget(ctx) {
+		return nil
+	}
+	plan := implicitPlanOf(queryBody(n))
+	if plan == nil || !plan.mutation {
+		return nil
+	}
+	err := NewInferError(errors.New("this mutation is never sent: on the web target the statement only describes it, and nothing performs what it describes"), n)
+	var located *InferError
+	if errors.As(err, &located) {
+		located.Pitfall = PitfallMutationAsData
+	}
+	return err
 }
 
 // queryAsData marks err, the error of using a value of type t, when t is a

@@ -246,8 +246,10 @@ let who = "ann"
 let m = GraphQL.mutation {
   {{ added: Mutation.addUser(name: who).{{ name }}, removed: Test.Mutation.removeUser(name: "bo") }}
 }
-# Describing it sends nothing: reading its members doesn't either.
-print(m.document.length > 0)
+# Describing it sends nothing: reading its members doesn't either, nor
+# does handing it on as the Operation it is, as a Query is too.
+let api[r](op: GraphQL.Operation[r]!): String! { op.api }
+print(m.document.length > 0 and api(m) == api(GraphQL.query { users.{{ name }} }))
 let r = GraphQL.run(m)
 print("${r.added.name} ${toString(r.removed)}")
 `})
@@ -287,6 +289,12 @@ print(outcome)
 	dir = writeFiles(t, mutationFiles("", "import Test\n\nprint(GraphQL.run(GraphQL.mutation { Mutation.removeUser(name: \"x\") }))\n"))
 	err = RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
 	require.ErrorContains(t, err, "the GraphQL import Test has no endpoint to send the mutation to")
+
+	// It runs a Query or a Mutation, the Operation either is, and nothing
+	// else.
+	dir = writeFiles(t, mutationFiles("", "import Test\n\nprint(GraphQL.run(\"mutation { removeUser }\"))\n"))
+	err = RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+	require.ErrorContains(t, err, "cannot use String! as GraphQL.Operation[r]!")
 }
 
 // A mutation block holds a selection from the import's Mutation, and a
@@ -366,6 +374,12 @@ func TestMutationBlockRefused(t *testing.T) {
 			"let doc[r](m: GraphQL.Mutation[r]!): String! { m.document }\npub d = doc(GraphQL.query { serverName })",
 			"cannot use GraphQL.Query[String!]! as GraphQL.Mutation[r]!: a query is not a mutation",
 		},
+		// Either is an Operation, which GraphQL.run takes; an Operation is
+		// neither again.
+		"an operation passed as a Query": {
+			"let doc[r](q: GraphQL.Query[r]!): String! { q.document }\nlet op: GraphQL.Operation[Boolean!]! = GraphQL.mutation { Mutation.removeUser(name: \"x\") }\npub d = doc(op)",
+			"cannot use GraphQL.Operation[Boolean!]! as GraphQL.Query[r]!",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			src := "import Test\n\n" + tc.src + "\n"
@@ -419,6 +433,18 @@ func TestMutationAsData(t *testing.T) {
 		"a held mutation's member": {
 			src:  "let m = Mutation.addUser(name: \"x\").{{name}}\npub name = m.name",
 			want: `field "name" not found in GraphQL.Mutation[{name: String!}!]`,
+			hint: true,
+		},
+		// A statement sends a script's mutation; here it would describe
+		// one that nothing performs.
+		"a statement": {
+			src:  "pub remove(name: String!): String! {\n  Mutation.removeUser(name: name)\n  name\n}",
+			want: "this mutation is never sent: on the web target the statement only describes it, and nothing performs what it describes",
+			hint: true,
+		},
+		"a top-level statement": {
+			src:  "Mutation.addUser(name: \"x\").{{name}}\nprint(\"added\")",
+			want: "this mutation is never sent: on the web target the statement only describes it, and nothing performs what it describes",
 			hint: true,
 		},
 		// A mutation used as a query, or as a mutation of other data: no

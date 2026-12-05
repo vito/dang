@@ -165,7 +165,8 @@ whatever its answer, and neither does anything of Live's (fetch takes no
 Mutation). What that can't tell is what happened to a request whose response
 never arrived, a connection lost on the way: it answers with an error, like
 any failure to reach the import, and the mutation may have run. Emitting the
-command again, as a button clicked twice does, sends it again.
+command again, as a button clicked twice does, sends it again: have update
+ignore the message while one is pending.
 """
 send[r](m: GraphQL.Mutation[r]!): Cmd[r]! {
   Cmd("graphql", "mutation", args: m.request).decoding { res => m.decode(res) }
