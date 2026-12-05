@@ -1174,7 +1174,9 @@ func (f *Formatter) formatNewConstructorDecl(n *NewConstructorDecl) {
 	} else {
 		f.write("new ")
 	}
-	f.formatBlock(n.BodyBlock)
+	f.write("{")
+	f.formatBodyContents(n.BodyBlock, locLine(n.Loc))
+	f.write("}")
 }
 
 func (f *Formatter) formatInterfaceDecl(i *InterfaceDecl) {
@@ -1439,37 +1441,24 @@ func (f *Formatter) formatFieldDecl(s *FieldDecl) {
 	// A member header's type parameters: name[a: Ordered](...): T
 	f.write(formatTypeParams(s.TypeParams))
 
+	// The source line suffix directives follow: the name's, unless a
+	// parameter list put the end of the signature on a later one.
+	directiveLine := nameLine
+
 	// Type annotation
 	if s.Type_ != nil {
 		// For FunTypeNode with args, output as method signature: name(args): ret
 		// For other types or FunTypeNode without args, output as: name: type
 		if ft, ok := s.Type_.(FunTypeNode); ok && len(ft.Args) > 0 {
+			// A signature with no body (an interface member) has the
+			// parameters of a function with one, so they are written the
+			// same way: nothing a parameter carries is specific to a body.
+			args, blockParam := splitBlockParam(ft.Args)
 			f.write("(")
-			for i, arg := range ft.Args {
-				if i > 0 {
-					f.write(", ")
-				}
-				if arg.IsBlockParam {
-					f.write("&")
-					f.write(f.ident(arg.Name.Name))
-					if funType, ok := arg.Type_.(FunTypeNode); ok {
-						f.formatBlockParamType(funType)
-					} else {
-						f.write(": ")
-						f.formatTypeNode(arg.Type_)
-					}
-					if arg.Value != nil {
-						f.write(" = ")
-						f.formatNode(arg.Value)
-					}
-					continue
-				}
-				f.write(f.ident(arg.Name.Name))
-				f.write(": ")
-				f.formatTypeNode(arg.Type_)
-			}
+			f.formatFunctionArgs(args, blockParam, nameLine)
 			f.write("): ")
 			f.formatTypeNode(ft.Ret)
+			directiveLine = signatureEndLine(nameLine, ft.Ret, args, blockParam)
 		} else {
 			f.write(": ")
 			f.formatTypeNode(s.Type_)
@@ -1517,8 +1506,49 @@ func (f *Formatter) formatFieldDecl(s *FieldDecl) {
 	} else {
 		// No value - just type with suffix directives
 		// pub foo: Type @directive
-		f.formatSuffixDirectives(s.Directives, nameLine)
+		f.formatSuffixDirectives(s.Directives, directiveLine)
 	}
+}
+
+// splitBlockParam separates a signature's block parameter, of which the
+// grammar allows one, from its other parameters.
+func splitBlockParam(params []*FieldDecl) (args []*FieldDecl, blockParam *FieldDecl) {
+	for _, param := range params {
+		if param.IsBlockParam && blockParam == nil {
+			blockParam = param
+		} else {
+			args = append(args, param)
+		}
+	}
+	return args, blockParam
+}
+
+// signatureEndLine returns the source line a signature's suffix directives
+// follow. When the parameters are on several lines, the closing "): Type
+// @directive" is on a later line than the name: take the return type's line,
+// or the last parameter's, so that directives written on that line aren't
+// taken for ones written on lines of their own.
+func signatureEndLine(nameLine int, ret TypeNode, args []*FieldDecl, blockParam *FieldDecl) int {
+	endLine := nameLine
+	if ret != nil {
+		if retLine := typeNodeLine(ret); retLine > endLine {
+			endLine = retLine
+		}
+	}
+	if endLine == nameLine {
+		// No return type or return type on same line as name — check last arg
+		lastArg := blockParam
+		if lastArg == nil && len(args) > 0 {
+			lastArg = args[len(args)-1]
+		}
+		if lastArg != nil {
+			if argEnd := nodeEndLine(lastArg); argEnd > endLine {
+				// The closing paren is on or after the last arg's line
+				endLine = argEnd
+			}
+		}
+	}
+	return endLine
 }
 
 func (f *Formatter) formatFunDecl(fn *FunDecl) {
@@ -1553,35 +1583,17 @@ func (f *Formatter) formatFunDeclSignature(fn *FunDecl, fieldNameLine int) {
 	}
 
 	// Directives (only suffix; prefix directives are emitted by formatFieldDecl)
-	// When args are multiline, the closing "): Type @directive" is on a later
-	// line than fieldNameLine. Compute the line of the closing paren / return
-	// type so that directives on the same line aren't forced onto a new line.
-	directivePrecedingLine := fieldNameLine
-	if fn.Ret != nil {
-		if retLine := typeNodeLine(fn.Ret); retLine > directivePrecedingLine {
-			directivePrecedingLine = retLine
-		}
-	}
-	if directivePrecedingLine == fieldNameLine {
-		// No return type or return type on same line as name — check last arg
-		lastArg := fn.BlockParam
-		if lastArg == nil && len(fn.Args) > 0 {
-			lastArg = fn.Args[len(fn.Args)-1]
-		}
-		if lastArg != nil {
-			if argEnd := nodeEndLine(lastArg); argEnd > directivePrecedingLine {
-				// The closing paren is on or after the last arg's line
-				directivePrecedingLine = argEnd
-			}
-		}
-	}
-	f.formatSuffixDirectives(fn.Directives, directivePrecedingLine)
+	f.formatSuffixDirectives(fn.Directives, signatureEndLine(fieldNameLine, fn.Ret, fn.Args, fn.BlockParam))
 
 	// Body
 	if fn.FunctionBase.Body != nil {
 		if block, ok := fn.FunctionBase.Body.(*Block); ok {
+			headLine := fieldNameLine
+			if headLine == 0 {
+				headLine = locLine(fn.Loc)
+			}
 			f.write(" {")
-			f.formatBlockContents(block)
+			f.formatBodyContents(block, headLine)
 			f.write("}")
 		} else {
 			f.write(" {")
@@ -1609,64 +1621,58 @@ func locLine(loc *SourceLocation) int {
 	return loc.Line
 }
 
+// formatFunctionArgs writes what is between the parentheses of a parameter
+// list: a function's, a constructor's, a body-less signature's, a block
+// parameter's or a directive's. The block parameter, if any, goes last.
+// parentLine is the source line of the opening parenthesis.
 func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl, parentLine int) {
-	// Check if any arg has a docstring - if so, force multiline
+	params := args
+	if blockParam != nil {
+		params = append(args[:len(args):len(args)], blockParam)
+	}
+
+	// Check if any param has a docstring - if so, force multiline
 	hasDocString := false
-	for _, arg := range args {
-		if arg.DocString != "" {
+	for _, param := range params {
+		if param.DocString != "" {
 			hasDocString = true
 			break
 		}
 	}
-	if blockParam != nil && blockParam.DocString != "" {
-		hasDocString = true
-	}
 
-	// Check if args were originally on multiple lines
+	// Check if params were originally on multiple lines
 	wasMultiline := false
-	// If the first arg is on a different line than the parent declaration, it's multiline
-	if parentLine > 0 && len(args) > 0 {
-		firstArgLoc := args[0].GetSourceLocation()
-		if firstArgLoc != nil && firstArgLoc.Line > parentLine {
+	// If the first param is on a different line than the parent declaration, it's multiline
+	if parentLine > 0 && len(params) > 0 {
+		firstLoc := params[0].GetSourceLocation()
+		if firstLoc != nil && firstLoc.Line > parentLine {
 			wasMultiline = true
 		}
 	}
-	// Also check if any arg starts on a different line than a previous arg
-	for i := 1; i < len(args); i++ {
-		prevLoc := args[i-1].GetSourceLocation()
-		currLoc := args[i].GetSourceLocation()
+	// Also check if any param starts on a different line than a previous param
+	for i := 1; i < len(params); i++ {
+		prevLoc := params[i-1].GetSourceLocation()
+		currLoc := params[i].GetSourceLocation()
 		if prevLoc != nil && currLoc != nil && currLoc.Line > prevLoc.Line {
 			wasMultiline = true
 			break
 		}
 	}
-	// Also check block param
-	if !wasMultiline && blockParam != nil && len(args) > 0 {
-		lastArgLoc := args[len(args)-1].GetSourceLocation()
-		blockParamLoc := blockParam.GetSourceLocation()
-		if lastArgLoc != nil && blockParamLoc != nil && blockParamLoc.Line > lastArgLoc.Line {
-			wasMultiline = true
-		}
-	}
 
 	// Estimate total length
-	totalLen := 0
-	for i, arg := range args {
-		if i > 0 {
-			totalLen += 2 // ", "
-		}
-		totalLen += f.estimateArgLength(arg)
-	}
-	if blockParam != nil {
-		if len(args) > 0 {
-			totalLen += 2
-		}
-		totalLen += f.estimateArgLength(blockParam) + 1 // +1 for &
-	}
+	totalLen := f.estimateParamsLength(params)
 
-	multiline := hasDocString || wasMultiline || f.col+totalLen > maxLineLength
+	// A comment in the list keeps its line, so the parameters keep theirs.
+	closeLine := f.paramListCloseLine(params)
+	hasComments := f.hasCommentsInParams(params, parentLine, closeLine)
+
+	multiline := hasDocString || wasMultiline || hasComments || f.col+totalLen > maxLineLength
 
 	if multiline {
+		// A comment after the opening parenthesis stays there.
+		if parentLine > 0 && len(params) > 0 && nodeEffectiveStartLine(params[0]) > parentLine {
+			f.emitTrailingComment(parentLine)
+		}
 		f.newline()
 		// Arguments start a nested list at the declaration line. In particular,
 		// don't let a prefix directive's line make the first argument look like
@@ -1675,47 +1681,185 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 			f.lastLine = parentLine
 		}
 		f.indented(func() {
-			for _, arg := range args {
-				f.emitCommentsForNode(arg)
+			for _, param := range params {
+				f.emitCommentsForNode(param)
 				f.writeIndent()
-				f.formatArgDecl(arg)
+				f.formatParamBeforeComma(param)
 				f.write(",")
+				// A comment after the parameter follows its comma, and a
+				// parameter on several lines ends on its last one, so that
+				// the next isn't taken to follow a blank line.
+				if endLine := nodeEndLine(param); endLine > 0 {
+					f.emitTrailingComment(endLine)
+					if endLine > f.lastLine {
+						f.lastLine = endLine
+					}
+				}
 				f.newline()
 			}
-			if blockParam != nil {
-				f.emitCommentsForNode(blockParam)
-				f.writeIndent()
-				f.write("&")
-				f.formatArgDecl(blockParam)
-				f.write(",")
-				f.newline()
+			// Comments after the last parameter (a commented-out one, say)
+			// stay inside the parentheses.
+			if closeLine > 0 {
+				f.emitCommentsBeforeClose(closeLine)
 			}
 		})
 		f.writeIndent()
+		if closeLine > f.lastLine {
+			f.lastLine = closeLine
+		}
 	} else {
-		for i, arg := range args {
+		for i, param := range params {
 			if i > 0 {
 				f.write(", ")
 			}
-			f.formatArgDecl(arg)
-		}
-		if blockParam != nil {
-			if len(args) > 0 {
-				f.write(", ")
-			}
-			f.write("&")
-			f.formatArgDecl(blockParam)
+			f.formatArgDecl(param)
 		}
 	}
 }
 
+// formatParamBeforeComma writes a parameter, leaving a comment on its last
+// line for the caller to emit after the comma that follows it.
+func (f *Formatter) formatParamBeforeComma(param *FieldDecl) {
+	depth := len(f.deferredCommentLines)
+	f.deferredCommentLines = append(f.deferredCommentLines, nodeEndLine(param))
+	defer func() { f.deferredCommentLines = f.deferredCommentLines[:depth] }()
+	f.formatArgDecl(param)
+}
+
+// paramListCloseLine returns the source line of the parenthesis closing a
+// parameter list, or 0 when it can't be told. Locations don't record it, so
+// it is found in the source, after the parameter written last: only
+// whitespace, a trailing comma and comments can come between the two.
+func (f *Formatter) paramListCloseLine(params []*FieldDecl) int {
+	var end *SourcePosition
+	for _, param := range params {
+		loc := param.GetSourceLocation()
+		if loc == nil || loc.End == nil {
+			return 0
+		}
+		if end == nil || loc.End.Line > end.Line || (loc.End.Line == end.Line && loc.End.Column > end.Column) {
+			end = loc.End
+		}
+	}
+	if end == nil {
+		return 0
+	}
+	offset := f.lineColumnToOffset(end.Line, end.Column)
+	if offset < 0 {
+		return 0
+	}
+	line := end.Line
+	for ; offset < len(f.source); offset++ {
+		switch f.source[offset] {
+		case ')':
+			return line
+		case '\n':
+			line++
+		case ' ', '\t', '\r', ',':
+		case '#':
+			// A comment runs to the end of its line.
+			for offset+1 < len(f.source) && f.source[offset+1] != '\n' {
+				offset++
+			}
+		default:
+			return 0
+		}
+	}
+	return 0
+}
+
+// hasCommentsInParams reports whether a comment not yet written is in a
+// parameter list, outside its parameters: after the opening parenthesis on
+// parentLine, above or after a parameter, or before the closing parenthesis
+// on closeLine. Either line is 0 when unknown.
+func (f *Formatter) hasCommentsInParams(params []*FieldDecl, parentLine, closeLine int) bool {
+	// Comments on lines from first up to, not including, next.
+	between := func(first, next int) bool {
+		if first <= 0 || next <= first {
+			return false
+		}
+		for _, c := range f.comments {
+			if c.Line >= next {
+				break
+			}
+			if c.Line >= first && !f.emittedComments[c.Line] {
+				return true
+			}
+		}
+		return false
+	}
+	prevEnd := parentLine
+	for _, param := range params {
+		if between(prevEnd, nodeEffectiveStartLine(param)) {
+			return true
+		}
+		if endLine := nodeEndLine(param); endLine > prevEnd {
+			prevEnd = endLine
+		}
+	}
+	return between(prevEnd, closeLine)
+}
+
+// estimateParamsLength estimates how long a parameter list would be between
+// its parentheses, written on one line.
+func (f *Formatter) estimateParamsLength(params []*FieldDecl) int {
+	length := 0
+	for i, param := range params {
+		if i > 0 {
+			length += 2 // ", "
+		}
+		length += f.estimateArgLength(param)
+	}
+	return length
+}
+
+// estimateArgLength estimates how long a parameter would be on one line,
+// with everything formatArgDecl writes for it but its doc string, which
+// takes the list off one line anyway.
 func (f *Formatter) estimateArgLength(arg *FieldDecl) int {
 	length := len(f.ident(arg.Name.Name))
+	if arg.IsBlockParam {
+		length++ // &
+	}
 	if arg.Type_ != nil {
-		length += 2 + f.estimateTypeLength(arg.Type_)
+		if funType, ok := arg.Type_.(FunTypeNode); ok && arg.IsBlockParam {
+			// &name(params): ret
+			if len(funType.Args) > 0 {
+				length += 2 + f.estimateParamsLength(funType.Args)
+			}
+			length += 2 + f.estimateTypeLength(funType.Ret)
+		} else {
+			length += 2 + f.estimateTypeLength(arg.Type_)
+		}
+	}
+	for _, d := range arg.Directives {
+		// Before the name or after the type, a space sets it apart.
+		length += 1 + f.estimateDirectiveLength(d)
 	}
 	if arg.Value != nil {
 		length += 3 + f.estimateLength(arg.Value)
+	}
+	return length
+}
+
+// estimateDirectiveLength estimates how long a directive application would
+// be on one line.
+func (f *Formatter) estimateDirectiveLength(d *DirectiveApplication) int {
+	length := 1 + len(f.ident(d.Name)) // @name
+	if d.Scope != nil {
+		length += len(d.Scope.Name) + 1 // Scope.
+	}
+	if len(d.Args) > 0 {
+		length += 2 // ()
+		for i, arg := range d.Args {
+			if i > 0 {
+				length += 2 // ", "
+			}
+			if !arg.Positional && arg.Key != "" {
+				length += len(f.fieldName(arg.Key)) + 2 // "key: "
+			}
+			length += f.estimateLength(arg.Value)
+		}
 	}
 	return length
 }
@@ -1728,20 +1872,19 @@ func (f *Formatter) formatArgDecl(arg *FieldDecl) {
 	}
 
 	// Prefix directives (those that appeared before the name)
-	for _, d := range arg.Directives {
-		if d.IsPrefix {
-			f.formatDirectiveApplication(d)
-			f.write(" ")
-		}
-	}
+	f.formatParamPrefixDirectives(arg.Directives)
 
+	// A block parameter's & goes with its name, below its doc string.
+	if arg.IsBlockParam {
+		f.write("&")
+	}
 	f.write(f.ident(arg.Name.Name))
 
 	if arg.Type_ != nil {
 		// Block params have special syntax: &block(args): ret instead of &block: (args): ret
 		if arg.IsBlockParam {
 			if funType, ok := arg.Type_.(FunTypeNode); ok {
-				f.formatBlockParamType(funType)
+				f.formatBlockParamType(funType, locLine(arg.Name.Loc))
 			} else {
 				f.write(": ")
 				f.formatTypeNode(arg.Type_)
@@ -1753,12 +1896,7 @@ func (f *Formatter) formatArgDecl(arg *FieldDecl) {
 	}
 
 	// Suffix directives (those that appeared after the type)
-	for _, d := range arg.Directives {
-		if !d.IsPrefix {
-			f.write(" ")
-			f.formatDirectiveApplication(d)
-		}
-	}
+	f.formatParamDirectives(arg.Directives)
 
 	if arg.Value != nil {
 		f.write(" = ")
@@ -1766,18 +1904,37 @@ func (f *Formatter) formatArgDecl(arg *FieldDecl) {
 	}
 }
 
-func (f *Formatter) formatBlockParamType(funType FunTypeNode) {
+// formatParamPrefixDirectives writes the directives that appeared before a
+// parameter's name.
+func (f *Formatter) formatParamPrefixDirectives(dirs []*DirectiveApplication) {
+	for _, d := range dirs {
+		if d.IsPrefix {
+			f.formatDirectiveApplication(d)
+			f.write(" ")
+		}
+	}
+}
+
+// formatParamDirectives writes the directives that appeared after a
+// parameter's type.
+func (f *Formatter) formatParamDirectives(dirs []*DirectiveApplication) {
+	for _, d := range dirs {
+		if !d.IsPrefix {
+			f.write(" ")
+			f.formatDirectiveApplication(d)
+		}
+	}
+}
+
+// formatBlockParamType writes what follows a block parameter's name: its own
+// parameters, which are a function's like any others, and its return type.
+// nameLine is the source line of the block parameter's name.
+func (f *Formatter) formatBlockParamType(funType FunTypeNode, nameLine int) {
 	// Format as (args): retType or just : retType if no args
 	if len(funType.Args) > 0 {
+		args, blockParam := splitBlockParam(funType.Args)
 		f.write("(")
-		for i, arg := range funType.Args {
-			if i > 0 {
-				f.write(", ")
-			}
-			f.write(f.ident(arg.Name.Name))
-			f.write(": ")
-			f.formatTypeNode(arg.Type_)
-		}
+		f.formatFunctionArgs(args, blockParam, nameLine)
 		f.write(")")
 	}
 	f.write(": ")
@@ -1794,7 +1951,7 @@ func (f *Formatter) formatDirectiveDecl(d *DirectiveDecl) {
 
 	if len(d.Args) > 0 {
 		f.write("(")
-		f.formatFunctionArgs(d.Args, nil, 0)
+		f.formatFunctionArgs(d.Args, nil, locLine(d.Loc))
 		f.write(")")
 	}
 
@@ -1834,12 +1991,21 @@ func (f *Formatter) formatBlock(b *Block) {
 }
 
 func (f *Formatter) formatBlockContents(b *Block) {
+	f.formatBodyContents(b, 0)
+}
+
+// formatBodyContents is formatBlockContents for the body of a declaration
+// whose signature starts on source line headLine (0 when there is none). A
+// brace written on a line below the signature leaves room for comments
+// between the two; see endBraceLine.
+func (f *Formatter) formatBodyContents(b *Block, headLine int) {
 	if len(b.Forms) == 0 {
 		// Even with no forms, there may be comments inside the block
 		if b.Loc != nil && b.Loc.End != nil && f.hasCommentsInBlock(b) {
-			f.nl(b.Loc.Line)
+			headComments := f.endBraceLine(b, headLine)
 			f.indented(func() {
 				f.lastLine = b.Loc.Line
+				f.writeCommentLines(headComments)
 				f.emitCommentsBeforeClose(b.Loc.End.Line)
 			})
 			f.writeIndent()
@@ -1877,14 +2043,10 @@ func (f *Formatter) formatBlockContents(b *Block) {
 		}
 	}
 
-	// Use nl() to emit any trailing comment on the opening { line
-	if b.Loc != nil {
-		f.nl(b.Loc.Line)
-	} else {
-		f.newline()
-	}
+	headComments := f.endBraceLine(b, headLine)
 	f.indented(func() {
 		f.resetLastLineForForms(b.Forms)
+		f.writeCommentLines(headComments)
 		for _, form := range b.Forms {
 			if f.handleNoFmtForm(form) {
 				f.newline()
@@ -1903,6 +2065,68 @@ func (f *Formatter) formatBlockContents(b *Block) {
 		}
 	})
 	f.writeIndent()
+}
+
+// endBraceLine ends the line of a block's opening brace, with the comment
+// that follows the brace if there is one.
+//
+// When the brace of a declaration's body is on a line below its signature
+// (headLine and after), a comment can end a signature line, or have lines of
+// its own before the brace. The brace is written after the signature, so the
+// first of these comments follows the brace instead, and the rest, along
+// with the brace's own, are returned to be written as the first lines of the
+// body, in the order they were written. Left where they are, the comments
+// ending a signature line would be skipped: nothing else writes them.
+func (f *Formatter) endBraceLine(b *Block, headLine int) []Comment {
+	if b.Loc == nil {
+		f.newline()
+		return nil
+	}
+	braceLine := b.Loc.Line
+	if headLine <= 0 || headLine >= braceLine || !f.hasTrailingCommentOnLines(headLine, braceLine-1) {
+		// Use nl() to emit any trailing comment on the opening { line
+		f.nl(braceLine)
+		return nil
+	}
+	var headComments []Comment
+	pending := make([]Comment, 0, len(f.comments))
+	for _, c := range f.comments {
+		if c.Line >= headLine && c.Line <= braceLine && !f.emittedComments[c.Line] {
+			headComments = append(headComments, c)
+			f.emittedComments[c.Line] = true
+		} else {
+			pending = append(pending, c)
+		}
+	}
+	f.comments = pending
+	f.write(" ")
+	f.write(headComments[0].Text)
+	f.afterTrailingComment = true
+	f.newline()
+	return headComments[1:]
+}
+
+// hasTrailingCommentOnLines reports whether a source line from first to last
+// ends with a comment not yet written.
+func (f *Formatter) hasTrailingCommentOnLines(first, last int) bool {
+	for _, c := range f.comments {
+		if c.Line > last {
+			break
+		}
+		if c.Line >= first && c.IsTrailing && !f.emittedComments[c.Line] {
+			return true
+		}
+	}
+	return false
+}
+
+// writeCommentLines writes comments on lines of their own.
+func (f *Formatter) writeCommentLines(comments []Comment) {
+	for _, c := range comments {
+		f.writeIndent()
+		f.write(c.Text)
+		f.newline()
+	}
 }
 
 // renderInline trial-renders node starting at column col of the current line,
