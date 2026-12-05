@@ -569,7 +569,9 @@ func (g *jsGen) builtinStatic(fn *jsFn, sc *jsScope, s *Select, c *FunCall, call
 		return g.failAt(s, "%s", msg), true
 	}
 	if mod == GraphQLModule && def.Name == "run" {
-		return g.failAt(s, "GraphQL.run sends a query from the interpreter; compiled to JS, a program's queries are commands its host sends: fetch it with Live's query"), true
+		// A backstop: inference refuses it first, as CompileJS infers for
+		// the web target (see checkGraphQLRun).
+		return g.failAt(s, "%s", errGraphQLRunOnWeb), true
 	}
 	helper := "$B[" + jsQuote(mod.Named) + "]." + def.Name
 	if c == nil && !called {

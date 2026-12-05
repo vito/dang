@@ -129,6 +129,11 @@ func (b *BinaryOperator) inferOperands(ctx context.Context, env hm.Env, fresh hm
 			}
 		}
 		*ltOut, *rtOut = lt, rt
+		if b.OpName == "inequality" {
+			if err := queryNullTest(ctx, b.Left, lt, b.Right, rt); err != nil {
+				return nil, err
+			}
+		}
 
 		switch b.OpType {
 		case ArithmeticOp:
@@ -1076,6 +1081,9 @@ func (e *Equality) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		// Decoded data is only materialized at a typed boundary, so comparing
 		// it as is would compare the raw data and always come out unequal.
 		if err := checkDecodedComparison(e.Left, lt, e.Right, rt); err != nil {
+			return nil, err
+		}
+		if err := queryNullTest(ctx, e.Left, lt, e.Right, rt); err != nil {
 			return nil, err
 		}
 		noteCheck(ctx, e)

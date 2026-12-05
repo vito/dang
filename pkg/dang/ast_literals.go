@@ -627,10 +627,11 @@ func (t *Template) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		if err != nil {
 			return nil, err
 		}
-		// Anything interpolates, as its text; but on the web target a
-		// GraphQL expression is a query, whose text is never what was
-		// meant: its data was (see implicit_query.go).
-		if isGraphQLQuery(pt) && isWebTarget(ctx) {
+		// Anything interpolates, as its text, a Query held in a name
+		// included, on every target; but on the web target a GraphQL
+		// expression written here is a query, whose text is never what
+		// was meant: its data was (see implicit_query.go).
+		if implicitPlanOf(queryBody(p.Expr)) != nil {
 			return nil, NewInferError(queryAsData(ctx, pt, fmt.Errorf("cannot interpolate %s: it is a query, not the text it would fetch", pt)), p.Expr)
 		}
 	}
