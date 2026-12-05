@@ -12,12 +12,13 @@ package dang
 //	send(m).map { ok => Gone(id) }           a command not emitted
 //
 // A value goes nowhere when it is a statement: a form of a block other than
-// its last, or a module's top-level statement, except the last one of an
-// interactive entry (a REPL's, a snippet's), whose value is its result. A
-// block, an `if` or a `case` whose value goes nowhere passes that on to its
-// tails. So does a call whose callee can only drop its block's result: one
-// whose result type is a type variable nothing else in its signature has, as
-// `each`'s is. And so does a `handle` clause, whose value is discarded.
+// its last, or a module's top-level statement, except an interactive
+// entry's result (see WithResultForms). A block, an `if`, a `case` or a
+// `rescue` whose value goes nowhere passes that on to its tails. So does a
+// call whose callee can only drop its block's result: one whose result type
+// is an unbounded type variable nothing else in its signature has, as
+// `each`'s is. And so do a `handle` clause and a `collect` body, whose
+// values are discarded.
 
 import (
 	"context"
@@ -43,17 +44,19 @@ func isDropped(ctx context.Context, n Node) bool {
 
 type entryResultKey struct{}
 
-// WithResultForm says, to the inference of top-level forms, that n, the
-// last of them, is their result, which is used: an interactive entry's,
-// shown, or an expression's whose type is asked for. Its value isn't
-// dropped, as another top-level statement's is.
-func WithResultForm(ctx context.Context, n Node) context.Context {
-	return context.WithValue(ctx, entryResultKey{}, n)
+// WithResultForms says, to the inference of top-level forms, that ns are
+// results, which are used: an interactive entry's, shown (the last form's,
+// or every form's at the terminal REPL), or an expression's whose type is
+// asked for. Their values aren't dropped, as other top-level statements'
+// are. It adds to the results ctx has.
+func WithResultForms(ctx context.Context, ns ...Node) context.Context {
+	prev, _ := ctx.Value(entryResultKey{}).([]Node)
+	return context.WithValue(ctx, entryResultKey{}, append(slices.Clip(prev), ns...))
 }
 
 func isEntryResult(ctx context.Context, n Node) bool {
-	r, _ := ctx.Value(entryResultKey{}).(Node)
-	return sameNode(r, n)
+	results, _ := ctx.Value(entryResultKey{}).([]Node)
+	return slices.ContainsFunc(results, func(r Node) bool { return sameNode(r, n) })
 }
 
 // sameNode reports whether a and b are the same node: nodes are pointers.
@@ -96,7 +99,7 @@ func isLiveCmd(t *Type) bool {
 // own tails (see withDropped), which are checked instead of n.
 func passesDropOn(n Node) bool {
 	switch n.(type) {
-	case *Block, *Conditional, *Case:
+	case *Block, *Conditional, *Case, *RescueExpr:
 		return true
 	}
 	return false
@@ -129,12 +132,13 @@ func droppedError(err error, n Node) error {
 
 // unusedLocals refuses each `let` of forms, a block's, holding a query, a
 // mutation or a command that no other form of the block reads. types are
-// the forms' types, nil for a form that failed.
-func unusedLocals(ctx context.Context, forms []Node, types []hm.Type) []error {
+// the forms' types, nil for a form that failed. With used, the block's
+// value is used, and a `let` that is its last form is that value.
+func unusedLocals(ctx context.Context, forms []Node, types []hm.Type, used bool) []error {
 	var errs []error
 	for i, form := range forms {
 		decl, ok := form.(*FieldDecl)
-		if !ok || types[i] == nil || decl.Name == nil {
+		if !ok || types[i] == nil || decl.Name == nil || used && i == len(forms)-1 {
 			continue
 		}
 		kind := mustUse(types[i])
@@ -158,7 +162,8 @@ func unusedLocals(ctx context.Context, forms []Node, types []hm.Type) []error {
 
 // dropsBlockResult reports whether a callee of type ft can only drop what
 // its block returns: the block's result type is a type variable nothing
-// else in ft has, so the callee has nowhere to put it (List.each).
+// else in ft has, so the callee has nowhere to put it (List.each). It may
+// still show it, or test it (assert), but not perform it.
 func dropsBlockResult(ft *hm.FunctionType) bool {
 	block := ft.Block()
 	if block == nil {
@@ -171,6 +176,10 @@ func dropsBlockResult(ft *hm.FunctionType) bool {
 	case hm.NullableTypeVariable:
 		tv = r.TypeVariable
 	default:
+		return false
+	}
+	if len(tv.Bounds()) > 0 {
+		// The callee reads it: sortBy's key is Ordered.
 		return false
 	}
 	for _, t := range []hm.Type{ft.Arg(), ft.Ret(false), block.Arg()} {

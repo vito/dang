@@ -485,7 +485,7 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 				applyNarrowings(ctx, newEnv, conditionalExitNarrowings(cond, newEnv))
 			}
 		}
-		for _, err := range unusedLocals(ctx, forms, types) {
+		for _, err := range unusedLocals(ctx, forms, types, !blockDropped) {
 			errs.Add(err)
 		}
 

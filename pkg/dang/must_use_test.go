@@ -172,6 +172,18 @@ func TestMustUseInScripts(t *testing.T) {
 			src:  "pub add(n: String!): String! {\n  let m = GraphQL.mutation { Mutation.addUser(name: n).{{name}} }\n  n\n}",
 			want: "this mutation is never sent: nothing reads `m`",
 		},
+		"rescued": {
+			src:  "pub add(n: String!): String! {\n  GraphQL.mutation { Mutation.addUser(name: n).{{name}} } rescue null\n  n\n}",
+			want: "this mutation is never sent: its value is dropped here",
+		},
+		"a rescue clause's": {
+			src:  "pub add(n: String!): String! {\n  { raise \"no\" } rescue { e: Error! => GraphQL.mutation { Mutation.addUser(name: e.message).{{name}} } }\n  n\n}",
+			want: "this mutation is never sent: its value is dropped here",
+		},
+		"a command not emitted in collect": {
+			src:  "import Live\n\npub cmds = collect Cmd[String!]! {\n  emit saveItem(\"k\", \"a\")\n  saveItem(\"k\", \"b\")\n}",
+			want: commandDropped,
+		},
 		"a command forwarded without emit": {
 			src: `import Live
 
@@ -198,6 +210,27 @@ pub forward(c: Child!): Child! emits Cmd[String!] {
 			require.Contains(t, ansiCodes.ReplaceAllString(err.Error(), ""), "Error: "+tc.want)
 		})
 	}
+}
+
+// What uses a script's query, mutation or command is accepted: a `let`
+// that is a block's value is returned, and a rescue's value bound.
+func TestMustUseInScriptsAccepts(t *testing.T) {
+	for name, src := range map[string]string{
+		"a let returned": "import Live\n\nlet mk(): Cmd[String!]! {\n  let c = saveItem(\"k\", \"v\")\n}\n\nprint(mk().name)",
+		"a rescue bound": "let q = GraphQL.query { users.{{name}} } rescue null\nprint(toString(q != null))",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeFiles(t, mutationFiles("", "import Test\n\n"+src+"\n"))
+			require.NoError(t, RunFile(context.Background(), filepath.Join(dir, "main.dang"), false))
+		})
+	}
+
+	// A callee reading the block's result keeps its own error: sortBy's
+	// key is Ordered, which a command isn't.
+	dir := writeFiles(t, mutationFiles("", "import Live\nimport Test\n\nlet sorted = [\"a\"].sortBy { s => saveItem(s, \"v\") }\n"))
+	err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "never performed")
 }
 
 // An interactive entry's last form is its result, which is shown: a

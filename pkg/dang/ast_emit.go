@@ -366,7 +366,9 @@ func (c *Collect) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 		c.Key = key
 		c.ElemType = t
 		bodyCtx := withEmitScope(ctx, &emitScope{kind: esHandler, handles: map[string]hm.Type{key: t}})
-		if _, err := c.Block.Infer(bodyCtx, env, fresh); err != nil {
+		// The body's value is discarded: collect's is what it emits
+		// (must_use.go).
+		if _, err := c.Block.Infer(withDropped(bodyCtx, c.Block), env, fresh); err != nil {
 			return nil, err
 		}
 		res := hm.NonNullType{Type: ListType{t}}

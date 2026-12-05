@@ -234,7 +234,7 @@ func (r *replComponent) typeCommand(e *replEntry, args []string) {
 	ctx := r.ctx
 	if block, ok := node.(*dang.FileBlock); ok && len(block.Forms) > 0 {
 		// The expression's value is the one asked about, not dropped.
-		ctx = dang.WithResultForm(ctx, block.Forms[len(block.Forms)-1])
+		ctx = dang.WithResultForms(ctx, block.Forms[len(block.Forms)-1])
 	}
 	inferredType, err := dang.Infer(ctx, r.typeScope, node, false)
 	if err != nil {
