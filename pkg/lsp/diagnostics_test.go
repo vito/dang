@@ -262,6 +262,75 @@ typedTemplates: [Template!] {
 	require.Empty(t, diagnostics, "opening one file should type-check it in the context of sibling .dang files")
 }
 
+func (LSPSuite) TestDiagnosticsFollowTheTarget(ctx context.Context, t *testctx.T) {
+	// A directory is checked for the target its dang.toml declares, and the
+	// modules it imports with it. In one session: a library whose function
+	// reads GraphQL and computes with it is fine on its own and under a
+	// script, and an error where a web app imports it; the app's own use of
+	// a query as data is an error in the app.
+	root := t.TempDir()
+	schemaPath, err := filepath.Abs(filepath.Join("..", "..", "tests", "gqlserver", "schema.graphqls"))
+	require.NoError(t, err)
+	test := fmt.Sprintf("[imports.Test]\nschema = %q\n", schemaPath)
+	users := "\n[imports.Users]\npath = \"../users\"\n"
+
+	writeDangFile(t, filepath.Join(root, "users", "dang.toml"), test)
+	libPath := filepath.Join(root, "users", "users.dang")
+	writeDangFile(t, libPath, `import Test
+
+pub listUsers: [String!]! {
+  users.{{name}}.map { u => u.name }
+}
+`)
+	importer := `import Test
+import Users
+
+pub shown = listUsers
+
+pub count: Int! {
+  users.{{name}}.length
+}
+`
+	writeDangFile(t, filepath.Join(root, "script", "dang.toml"), test+users)
+	scriptPath := filepath.Join(root, "script", "main.dang")
+	writeDangFile(t, scriptPath, importer)
+	writeDangFile(t, filepath.Join(root, "app", "dang.toml"), "target = \"web\"\n\n"+test+users)
+	appPath := filepath.Join(root, "app", "main.dang")
+	writeDangFile(t, appPath, importer)
+
+	h := newLSPHarness(ctx, t, root)
+
+	libURI := h.open(ctx, t, libPath)
+	require.Empty(t, h.waitForDiagnostics(ctx, t, libURI), "the library, on its own")
+
+	scriptURI := h.open(ctx, t, scriptPath)
+	require.Empty(t, h.waitForDiagnostics(ctx, t, scriptURI), "a script importing it")
+
+	appURI := h.open(ctx, t, appPath)
+	diagnostics := h.waitForDiagnostics(ctx, t, appURI)
+	requireDiagnosticMessages(t, diagnostics,
+		"`Users` (imported at app/main.dang:2) is checked for the web target: field \"map\" not found in GraphQL.Query[[{name: String!}!]!]",
+		`field "length" not found in GraphQL.Query[[{name: String!}!]!]`,
+	)
+	for _, d := range diagnostics {
+		if strings.Contains(d.Message, "is checked for the web target") {
+			// Where the app imports the library.
+			require.Equal(t, 1, d.Range.Start.Line)
+		}
+	}
+
+	// The library again, edited: still its own module, with no target.
+	version := 2
+	require.NoError(t, h.client.Notify(ctx, "textDocument/didChange", lsp.DidChangeTextDocumentParams{
+		TextDocument: lsp.VersionedTextDocumentIdentifier{
+			TextDocumentIdentifier: lsp.TextDocumentIdentifier{URI: libURI},
+			Version:                version,
+		},
+		ContentChanges: []lsp.TextDocumentContentChangeEvent{{Text: "import Test\n\npub listUsers: [String!]! {\n  users.{{name}}.map { u => u.name }\n}\n\npub n = 1\n"}},
+	}))
+	require.Empty(t, h.waitForDiagnostics(ctx, t, libURI), "the library, after the app")
+}
+
 func requireDiagnosticMessages(t *testctx.T, diagnostics []lsp.Diagnostic, expectedMessages ...string) {
 	t.Helper()
 
