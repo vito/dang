@@ -23,6 +23,10 @@ type Narrowing struct {
 	// check is the null comparison the refinement comes from: it holds from
 	// the tick the comparison was inferred at.
 	check Node
+
+	// path is set for a refinement of a path of stored fields (Symbol is
+	// then its key, `d.model`) rather than of a name.
+	path *narrowPath
 }
 
 // ConditionFacts captures the type refinements that hold along each
@@ -79,46 +83,54 @@ func analyzeCondition(cond Node, env hm.Env) ConditionFacts {
 // equalityFacts builds the truthy/falsy facts for an equality (or, when
 // isEquality=false, inequality) comparison check between a symbol and null.
 func equalityFacts(check, left, right Node, env hm.Env, isEquality bool) ConditionFacts {
-	sym := nullCheckSymbol(left, right)
-	if sym == "" {
-		return ConditionFacts{}
-	}
-	nonNull, ok := nonNullType(env, sym)
+	n, ok := nonNullNarrowing(env, nullChecked(left, right), check)
 	if !ok {
 		return ConditionFacts{}
 	}
 	if isEquality {
 		// x == null: truthy says x is null (leave nullable), falsy says x is non-null
-		return ConditionFacts{
-			Falsy: []Narrowing{{Symbol: sym, Type: nonNull, check: check}},
-		}
+		return ConditionFacts{Falsy: []Narrowing{n}}
 	}
 	// x != null: truthy says x is non-null, falsy says x is null
-	return ConditionFacts{
-		Truthy: []Narrowing{{Symbol: sym, Type: nonNull, check: check}},
-	}
+	return ConditionFacts{Truthy: []Narrowing{n}}
 }
 
-// nullCheckSymbol returns the symbol name when one side is a Symbol and the
-// other is the null literal; otherwise returns "".
+// nullChecked returns the side compared with the null literal on the other,
+// or nil.
+func nullChecked(a, b Node) Node {
+	if _, isNull := b.(*Null); isNull {
+		return a
+	}
+	if _, isNull := a.(*Null); isNull {
+		return b
+	}
+	return nil
+}
+
+// nonNullNarrowing returns the refinement a check (at check) that subject,
+// an inferred expression, is not null makes, if it makes one.
 //
-// Narrowing is intentionally restricted to bare symbols. Expressions like
-// `obj.field == null` or `someCall() == null` cannot soundly narrow their
-// receiver, because each access could yield a different value: the first
-// call might return non-null and the next might return null. To narrow a
-// field or call result, bind it to a local variable first.
-func nullCheckSymbol(a, b Node) string {
-	if sym, ok := a.(*Symbol); ok {
-		if _, isNull := b.(*Null); isNull {
-			return sym.Name
+// Narrowing is restricted to what reads the same each time: a bare name,
+// and a path of stored fields from an immutable local (see narrowPath). A
+// call result, a computed member or a GraphQL field could read differently
+// the next time: the first call might return non-null and the next null. To
+// narrow one, bind it to a local first.
+func nonNullNarrowing(env hm.Env, subject Node, check Node) (Narrowing, bool) {
+	switch s := subject.(type) {
+	case *Symbol:
+		nonNull, ok := nonNullType(env, s.Name)
+		if !ok {
+			return Narrowing{}, false
 		}
-	}
-	if sym, ok := b.(*Symbol); ok {
-		if _, isNull := a.(*Null); isNull {
-			return sym.Name
+		return Narrowing{Symbol: s.Name, Type: nonNull, check: check}, true
+	case *Select:
+		if s.path == nil || s.GetInferredType() == nil {
+			return Narrowing{}, false
 		}
+		t := hm.NonNull(hm.ResolveWeak(s.GetInferredType()))
+		return Narrowing{Symbol: s.path.key, Type: t, check: check, path: s.path}, true
 	}
-	return ""
+	return Narrowing{}, false
 }
 
 // nonNullType returns the NonNull version of a symbol's current type, or
@@ -153,6 +165,13 @@ func nonNullType(env hm.Env, sym string) (hm.Type, bool) {
 func applyNarrowings(ctx context.Context, env hm.Env, narrowings []Narrowing) {
 	log := narrowLogFrom(ctx)
 	for _, n := range narrowings {
+		if n.path != nil {
+			// Nothing writes the path (see narrowPath): no log.
+			if frame, ok := envFrame(env).(*Type); ok {
+				setIn(&frame.pathNarrowings, n.path.key, &n)
+			}
+			continue
+		}
 		applied := &Narrowing{Symbol: n.Symbol, Type: n.Type}
 		// The type without any refinement: an enclosing refinement's, or
 		// the binding's current one.
@@ -222,6 +241,148 @@ func activeNarrowing(env hm.Env, name string) *Narrowing {
 		}
 		if e.Parent != nil {
 			return activeNarrowing(e.Parent, name)
+		}
+	}
+	return nil
+}
+
+// narrowPath is a path of stored fields from an immutable local, `d.model`
+// or `d.model.owner`, which a null check narrows like a bare name.
+//
+// A local is immutable when nothing assigns it in the body declaring it,
+// nested closures included: no `d = …`, `d.model = …` or `d.n += 1`. Values
+// are copied on write, so nothing else changes what it holds: calling a
+// method on it changes the method's copy. A stored field of a value that
+// never changes doesn't change either, so a check on the path holds for
+// every read after it, as long as the local is in scope.
+//
+// Each link must be a stored field of a Dang object (or a record or input):
+// a computed member or method runs again at each read, a field of a GraphQL
+// object may be queried again, an interface's field may be computed by the
+// type implementing it. Paths from `self`, a top-level binding or a call
+// aren't narrowed.
+type narrowPath struct {
+	key string
+	// root is the local's declaration, so a narrowing of one local's path
+	// never applies to another of the same name.
+	root *hm.Scheme
+}
+
+// localPath returns the path a read of s starts, when s names an immutable
+// local holding a value.
+func localPath(ctx context.Context, env hm.Env, s *Symbol) *narrowPath {
+	if s.enumValue != nil || s.gqlEntry != nil {
+		return nil
+	}
+	frame, ok := resolveBinding(env, s.Name).(*Type)
+	if !ok || isTopLevelFrame(frame, topLevelFrameFrom(ctx)) {
+		return nil
+	}
+	scheme := frame.vars[s.Name]
+	if scheme == nil {
+		return nil
+	}
+	t, mono := scheme.Type()
+	if !mono {
+		return nil
+	}
+	if _, nfn := t.(hm.NullableFunctionType); nfn || fnTypeOf(t) != nil {
+		return nil
+	}
+	if !immutableLocal(ctx, frame, s.Name) {
+		return nil
+	}
+	return &narrowPath{key: s.Name, root: scheme}
+}
+
+// receiverPath returns the path a selection's receiver reads, if any.
+func receiverPath(ctx context.Context, env hm.Env, receiver Node) *narrowPath {
+	switch r := receiver.(type) {
+	case *Symbol:
+		return localPath(ctx, env, r)
+	case *Select:
+		return r.path
+	}
+	return nil
+}
+
+// storedField reports whether member, of type t, is a stored field of rec
+// that a path may go through (see narrowPath).
+func storedField(rec TypeScope, t hm.Type) bool {
+	mod, ok := rec.(*Type)
+	if !ok || mod.SourceSchema != nil || mod.fragment != nil || mod.IsMeta() {
+		return false
+	}
+	if mod.Kind != ObjectKind && mod.Kind != InputKind {
+		return false
+	}
+	_, nfn := t.(hm.NullableFunctionType)
+	return !nfn && fnTypeOf(t) == nil
+}
+
+// immutableLocal reports whether name, declared in frame, is a local that
+// nothing assigns: frame is in the scope of a function or block body being
+// inferred, and the innermost such body has no assignment to name.
+func immutableLocal(ctx context.Context, frame TypeScope, name string) bool {
+	for fr := effFrameFrom(ctx); fr != nil; fr = fr.parent {
+		if fr.field || fr.typeBody || fr.scope == nil || !scopeWithin(frame, fr.scope) {
+			continue
+		}
+		if fr.node == nil {
+			return false
+		}
+		if fr.assigned == nil {
+			fr.assigned = assignedNames(fr.node)
+		}
+		return !fr.assigned[name]
+	}
+	return false
+}
+
+// scopeWithin reports whether frame is scope or a scope inside it.
+func scopeWithin(frame, scope TypeScope) bool {
+	for cur := frame; cur != nil; {
+		if cur == scope {
+			return true
+		}
+		t, ok := cur.(*Type)
+		if !ok || t.Parent == nil {
+			return false
+		}
+		cur = t.Parent
+	}
+	return false
+}
+
+// assignedNames returns the names node's assignments write, through a path
+// or not (`x = v`, `x.a.b += v`), by name: shadowing isn't told apart.
+func assignedNames(node Node) map[string]bool {
+	names := map[string]bool{}
+	node.Walk(func(n Node) bool {
+		if r, ok := n.(*Reassignment); ok {
+			if name, isSelf, _, ok := assignmentRoot(r.Target); ok && !isSelf {
+				names[name] = true
+			}
+		}
+		return true
+	})
+	return names
+}
+
+// activePathNarrowing returns the refinement of path in env, or nil.
+func activePathNarrowing(env hm.Env, path *narrowPath) *Narrowing {
+	switch e := env.(type) {
+	case *OverlayTypeScope:
+		if n := activePathNarrowing(e.primary, path); n != nil {
+			return n
+		}
+		return activePathNarrowing(e.lexical, path)
+	case *Type:
+		if n := e.pathNarrowings[path.key]; n != nil && n.path.root == path.root {
+			return n
+		}
+		if e.Parent != nil {
+			return activePathNarrowing(e.Parent, path)
 		}
 	}
 	return nil

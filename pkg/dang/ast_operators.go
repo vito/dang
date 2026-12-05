@@ -541,9 +541,9 @@ func knownNullable(t hm.Type) bool {
 }
 
 // nullableOperandError reports a nullable operand, located at the operand
-// itself. A null check only narrows a bare name holding a value (not a field,
-// call, index, or auto-called member), so for anything else the advice is to
-// bind it to a local first.
+// itself. A null check only narrows a bare name holding a value, or a stored
+// field of an immutable local (not a call, index, auto-called member or other
+// field), so for anything else the advice is to bind it to a local first.
 func (b *BinaryOperator) nullableOperandError(env hm.Env, operand Node, t hm.Type) error {
 	advice := "supply a default with ??, assert it with !, or bind it to a local with let and check that for null"
 	switch op := operand.(type) {
@@ -552,7 +552,10 @@ func (b *BinaryOperator) nullableOperandError(env hm.Env, operand Node, t hm.Typ
 			advice = "check it for null first, supply a default with ??, or assert it with !"
 		}
 	case *Select:
-		if _, onSelf := op.Receiver.(*SelfKeyword); onSelf {
+		if op.path != nil {
+			// A stored field of an immutable local narrows (narrowPath).
+			advice = "check it for null first, supply a default with ??, or assert it with !"
+		} else if _, onSelf := op.Receiver.(*SelfKeyword); onSelf {
 			advice += "; if it's a field with a default, declare it non-null (T! = default)"
 		}
 	}

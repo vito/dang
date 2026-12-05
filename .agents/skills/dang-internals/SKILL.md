@@ -449,6 +449,13 @@ Gotchas:
   `exitNarrowBody` checks them against the body's own writes (a re-run) and
   `solve` against later writes for nested functions (until their block
   scope ends) and escaping blocks.
+- A path of stored fields from an immutable local (`d.model`, narrowing.go
+  `narrowPath`) narrows without the log: `Select.infer` sets `Select.path`
+  when its receiver is such a local (no `Reassignment` rooted at its name in
+  the innermost `effFrame` body declaring it, `effFrame.node`) or path, and
+  the member is a stored field of a non-schema object; `applyNarrowings`
+  keeps a path's refinement in `Type.pathNarrowings`, keyed by path and the
+  local's declaring scheme (so a redeclaration doesn't inherit it).
 - `Coerce` wraps field values after inference; look through it
   (`FieldDecl.funDecl`) when you need the `FunDecl`.
 - Effects attach to fresh function types only (`attachEffects` on

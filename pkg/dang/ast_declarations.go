@@ -464,6 +464,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	// method or constructor owns its receiver: its `self` writes are forks.
 	// Argument defaults are evaluated by the call too, so they count as well.
 	effCtx, effFr := withEffFrame(functionCtx, f.fnEffects().latent.reset(), newEnv, methodSelfFrame(env))
+	effFr.node = f.Body
 	if scalar := scalarBodyType(env); scalar != nil {
 		effFr.sealed = scalar
 	}

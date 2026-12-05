@@ -254,6 +254,7 @@ graphql test_mutation_conflict.dang
 graphql test_named_fragments.dang
 graphql test_named_fragments_import.dang
 pass test_named_fragments_native.dang
+pass test_narrow_stored_fields.dang
 graphql test_nested_field_args_paginate.dang
 pass test_nested_field_assignment.dang
 pass test_nested_function_scope.dang

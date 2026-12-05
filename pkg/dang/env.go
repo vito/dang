@@ -209,6 +209,9 @@ type Type struct {
 	// narrowings holds the refinements applied in this frame, including of
 	// names it declares.
 	narrowings map[string]*Narrowing
+	// pathNarrowings holds the refinements of paths of stored fields from
+	// immutable locals applied in this frame, by key (see narrowPath).
+	pathNarrowings map[string]*Narrowing
 
 	// weakDecls keeps alive the declarations of the bindings here whose
 	// types have weak variables, and so their cells (see keepWeakCells).

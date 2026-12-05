@@ -107,7 +107,7 @@ Two uses to keep distinct:
 
 ## Flow-sensitive typing (null narrowing)
 
-Narrowing applies to **bare symbols** (locals, and bare `self`-field references inside methods).
+Narrowing applies to **bare symbols** (locals, and bare `self`-field references inside methods), and to **paths of stored fields from an immutable local**: `d.model`, `d.model.owner`, where `d` is a parameter, `let`, block parameter or `case` binding that nothing in its scope assigns (`d = …`, `d.x = …`, `d.n += 1`, nested closures included). Values are copied on write, so such a path reads the same each time.
 
 ```dang
 if (x != null) { print("got " + x) }   # x is T! in the then-branch
@@ -122,7 +122,7 @@ loop { if (x == null) { break }; x = x.next }   # x is T! after the guard
 - `else if` chains: the outer guard's falsy facts still apply afterward.
 - Sequential guards accumulate, each narrowing independently in order.
 - At script top level, a guard narrows the later top-level *statements* only: declarations (`let`, functions) all run before the first statement, so `if (x == null) { raise … }; let y: Int! = x` is still an error.
-- `case` clauses narrow like guards: after `null => …`, later clauses see a bare-name operand as `T!`; in an operand-less `case`, later clauses see earlier conditions' falsy facts (`x == null => …` then `x` is `T!`), and each clause body its own condition's truthy facts. A clause matching a non-null value narrows the operand in its body.
+- `case` clauses narrow like guards: after `null => …`, later clauses see a bare-name (or immutable-local path) operand as `T!`; in an operand-less `case`, later clauses see earlier conditions' falsy facts (`x == null => …` then `x` is `T!`), and each clause body its own condition's truthy facts. A clause matching a non-null value narrows the operand in its body.
 
 ### Compound conditions
 - Guard with `or`: entering the diverging branch means *both* checks failed, so **both** narrow afterward:
@@ -144,7 +144,7 @@ loop { if (x == null) { break }; x = x.next }   # x is T! after the guard
 ### Limitations (the surprising gaps)
 - Narrowing is **intra-procedural** — calling a function doesn't carry narrowed types across.
 - **`and`-guard does NOT narrow**: `if (x == null and y == null) { raise … }` tells us only that *at least one* is non-null afterward, so neither narrows.
-- **Field accesses don't narrow**: a null check on `h.val` does not narrow later `h.val` accesses (each access could differ). Workaround: bind to a local first — `let v = h.val; if (v == null) { … }`. Same for a computed member (`text: String { … }`) used by its bare name: each read calls it again.
+- **Other field accesses don't narrow**: a null check on `h.val` narrows later `h.val` reads only as a path from an immutable local (above). Not when `h` is assigned anywhere in its scope, nor through a computed member or method (each read runs it again), a GraphQL object's field (each read may query), an interface-typed value's field, `self.x`, a top-level binding or a call. Workaround: bind to a local first — `let v = h.val; if (v == null) { … }`. Same for a computed member (`text: String { … }`) used by its bare name: each read calls it again.
 - In an `else` after a `== null` guard, the variable is known *null* (not `T!`) — using it as non-null there errors.
 
 ### Type narrowing via `case`
