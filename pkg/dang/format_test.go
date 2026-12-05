@@ -2904,6 +2904,100 @@ func (FormatSuite) TestInterfaceMemberParamDirectives(ctx context.Context, t *te
 	}
 }
 
+// An interface member's parameters are written as a method's are: whatever a
+// parameter carries is kept where it was written, and the list is laid out
+// the same way, in the member and in the method that implements it.
+func (FormatSuite) TestInterfaceMemberParams(ctx context.Context, t *testctx.T) {
+	decl := "directive @tag(name: String! = \"\") on ARGUMENT_DEFINITION | FIELD_DEFINITION\n\n"
+	long := "aLongParameterName: String!, anotherLongParameterName: String!, andAThird: Int!"
+	tests := []struct {
+		name string
+		// what is between the parentheses, and what follows them
+		params, rest string
+		// the same two as they are formatted, when not as written
+		expectedParams, expectedRest string
+	}{
+		{
+			name:   "a default",
+			params: "x: Int! = 1, y: String! = \"a\"",
+		},
+		{
+			name:   "a default after a directive",
+			params: "x: Int! @tag = 1",
+		},
+		{
+			name:   "a doc string",
+			params: "\n    \"\"\"\n    How far to go.\n    \"\"\"\n    x: Int!,\n    y: Int!,\n  ",
+		},
+		{
+			name:   "a doc string on a block parameter",
+			params: "\n    x: Int!,\n    \"\"\"\n    Called at each step.\n    \"\"\"\n    &f(y: Int!): Int!,\n  ",
+		},
+		{
+			name:   "a comment above a parameter",
+			params: "\n    # how far\n    x: Int!,\n    y: Int!,\n  ",
+		},
+		{
+			name:   "a comment above a lone block parameter",
+			params: "\n    # each step\n    &f(y: Int!): Int!,\n  ",
+		},
+		{
+			name:   "a list written over several lines",
+			params: "\n    x: Int!,\n    y: Int!,\n  ",
+		},
+		{
+			name:           "a list too long for one line",
+			params:         long,
+			expectedParams: "\n    aLongParameterName: String!,\n    anotherLongParameterName: String!,\n    andAThird: Int!,\n  ",
+		},
+		{
+			name:   "a directive after a list on several lines",
+			params: "\n    x: Int!,\n    y: Int!,\n  ",
+			rest:   " @tag",
+		},
+		{
+			name:   "a block's own parameters",
+			params: "&f(x: Int! @tag = 1, @tag y: Int!): Int!",
+		},
+		{
+			name:   "a block's own block parameter",
+			params: "&f(x: Int!, &g(y: Int!): Int!): Int!",
+		},
+		{
+			// The block parameter isn't a positional one: it goes last.
+			name:           "a block parameter written first",
+			params:         "&f(y: Int!): Int!, x: Int!",
+			expectedParams: "x: Int!, &f(y: Int!): Int!",
+		},
+		{
+			name:   "a block's own parameters over several lines",
+			params: "\n    &f(\n      # which\n      x: Int!,\n      \"\"\"\n      How many.\n      \"\"\"\n      y: Int! = 2,\n    ): Int!,\n  ",
+		},
+	}
+
+	for _, tt := range tests {
+		expectedParams, expectedRest := tt.params, tt.rest
+		if tt.expectedParams != "" {
+			expectedParams = tt.expectedParams
+		}
+		if tt.expectedRest != "" {
+			expectedRest = tt.expectedRest
+		}
+		for _, form := range []struct{ name, head, tail string }{
+			{"an interface member", "interface Thing {\n  go(", "\n}\n"},
+			{"a method", "type Thing {\n  go(", " { 1 }\n}\n"},
+		} {
+			t.Run(tt.name+" in "+form.name, func(ctx context.Context, t *testctx.T) {
+				input := decl + form.head + tt.params + "): Int!" + tt.rest + form.tail
+				expected := decl + form.head + expectedParams + "): Int!" + expectedRest + form.tail
+				result, err := FormatFile([]byte(input))
+				require.NoError(t, err)
+				require.Equal(t, expected, result)
+			})
+		}
+	}
+}
+
 func (FormatSuite) TestLegacyTryCatchMigration(ctx context.Context, t *testctx.T) {
 	tests := []struct {
 		name     string
