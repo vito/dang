@@ -132,6 +132,117 @@ func takesGraphQLOperation(t hm.Type) bool {
 	return isGraphQLOperation(t) || ok && tt.Origin() == GraphQLOperationType
 }
 
+// A Query or a Mutation is opaque: what it holds is a request, which says
+// nothing of the data it would answer with. So nothing reads one as data:
+// shows it as text (toString, print, interpolation), encodes it, or compares
+// it with ==, on every target. Its members (request, document, ...) are
+// the way to its text.
+
+// dataReaders are the builtins that read a value of any type as data, by
+// their schemes: the verb of their error for an operation.
+var dataReaders = map[*hm.Scheme]string{}
+
+// noteDataReader notes scheme, the builtin name of host (nil for a
+// function), if it reads any value as data.
+func noteDataReader(scheme *hm.Scheme, host *Type, name string) {
+	verb := ""
+	switch host {
+	case nil:
+		switch name {
+		case "toString":
+			verb = "convert %s to text"
+		case "print":
+			verb = "print %s"
+		case "toJSON":
+			verb = "encode %s as JSON"
+		}
+	case JSONModule, YAMLModule, TOMLModule:
+		if name == "encode" {
+			verb = "encode %s as " + host.Named
+		}
+	}
+	if verb != "" {
+		dataReaders[scheme] = verb
+	}
+}
+
+// operationIn returns the GraphQL operation t is, or holds in a list, a
+// map, a union or an anonymous record's fields, or nil.
+func operationIn(t hm.Type) hm.Type {
+	switch v := t.(type) {
+	case hm.NonNullType:
+		if takesGraphQLOperation(v) {
+			return v
+		}
+		return operationIn(v.Type)
+	case ListType:
+		return operationIn(v.Type)
+	case MapType:
+		return operationIn(v.Type)
+	case *hm.UnionType:
+		for _, option := range v.Options {
+			if op := operationIn(option); op != nil {
+				return op
+			}
+		}
+	case *Type:
+		if takesGraphQLOperation(v) {
+			return v
+		}
+		if v.Kind == ObjectKind && v.Named == "" {
+			for _, field := range v.AsRecord().Fields {
+				if ft, mono := field.Value.Type(); mono {
+					if op := operationIn(ft); op != nil {
+						return op
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// opaqueRead refuses reading t, the type of n, as data, verb saying how
+// (verb's %s is t), when it is or holds a GraphQL operation (see above).
+func opaqueRead(ctx context.Context, verb string, t hm.Type, n Node) error {
+	op := operationIn(t)
+	if op == nil {
+		return nil
+	}
+	err := NewInferError(fmt.Errorf("cannot "+verb+": %s", t, opaqueWhy(op)), n)
+	return queryAsData(ctx, t, err)
+}
+
+// opaqueComparison refuses comparing an operation with ==, or !=: they
+// would compare the requests, not the data. A null test is not this (see
+// queryNullTest).
+func opaqueComparison(ctx context.Context, left Node, lt hm.Type, right Node, rt hm.Type) error {
+	if isNullLiteral(left) || isNullLiteral(right) {
+		return nil
+	}
+	for _, side := range []struct {
+		n Node
+		t hm.Type
+	}{{left, lt}, {right, rt}} {
+		if op := operationIn(side.t); op != nil {
+			err := NewInferError(fmt.Errorf("cannot compare %s with %s: %s", lt, rt, opaqueWhy(op)), side.n)
+			return queryAsData(ctx, side.t, err)
+		}
+	}
+	return nil
+}
+
+// opaqueWhy says why op, an operation, can't be read as data.
+func opaqueWhy(op hm.Type) string {
+	switch {
+	case isGraphQLQuery(op):
+		return "a query is opaque, a request rather than the data it would fetch"
+	case isGraphQLMutation(op):
+		return "a mutation is opaque, a request rather than the data it would answer with"
+	}
+	return "an operation is opaque, a request rather than the data it would answer with"
+}
+
 // querySendMember is the member of a Query or Mutation object built by the
 // interpreter that sends it, with the import's client: no identifier names
 // it.

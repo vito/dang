@@ -1175,7 +1175,9 @@ func registerBuiltinTypes() {
 	ForEachFunction(func(def BuiltinDef) {
 		fnType := createFunctionTypeFromDef(def)
 		for _, name := range builtinNames(def) {
-			Prelude.Add(name, hm.NewScheme(nil, fnType))
+			scheme := hm.NewScheme(nil, fnType)
+			noteDataReader(scheme, nil, def.Name)
+			Prelude.Add(name, scheme)
 		}
 	})
 
@@ -1196,7 +1198,9 @@ func registerBuiltinTypes() {
 		target := builtinNamespaceType(hostModule)
 		ForEachStaticMethod(hostModule, func(def BuiltinDef) {
 			fnType := createFunctionTypeFromDef(def)
-			target.Add(def.Name, hm.NewScheme(nil, fnType))
+			scheme := hm.NewScheme(nil, fnType)
+			noteDataReader(scheme, hostModule, def.Name)
+			target.Add(def.Name, scheme)
 			target.SetVisibility(def.Name, PublicVisibility)
 		})
 		if target != hostModule {

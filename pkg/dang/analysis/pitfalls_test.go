@@ -321,8 +321,19 @@ func TestPitfalls(t *testing.T) {
 			src:     "import Test\n\npub doc = users.{{name}}.documnt\n",
 			invalid: true,
 		},
-		// A held query interpolates as any value does, on every target.
-		{name: "a held query interpolated", web: true, src: "import Test\n\nlet q = GraphQL.query { users.{{name}} }\npub text = \"${q}\"\n"},
+		// A held query is opaque, as an expression is.
+		{
+			name: "a held query interpolated",
+			web:  true,
+			src:  "import Test\n\nlet q = GraphQL.query { users.{{name}} }\npub text = \"${q}\"\n",
+			want: "main.dang:4:15: error: cannot interpolate GraphQL.Query[[{name: String!}!]!]!: it is a query, not the text it would fetch\n" + queryAsData,
+		},
+		{
+			name: "a query to text",
+			web:  true,
+			src:  "import Test\n\npub text = toString(serverInfo.version)\n",
+			want: "main.dang:3:21: error: cannot convert GraphQL.Query[String!]! to text: a query is opaque, a request rather than the data it would fetch\n" + queryAsData,
+		},
 		{name: "a query fetched", web: true, src: "import Live\nimport Test\n\npub load = fetch(users.{{name}}).map { us => us.length }\n"},
 		{name: "a query's own members", web: true, src: "import Test\n\npub doc = users.{{name}}.document\n"},
 		// A script reads: the same code is its data.

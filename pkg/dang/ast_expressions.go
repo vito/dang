@@ -171,6 +171,18 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 	})
 }
 
+// dataReaderOf is the verb of the builtin that reads any value as data
+// callee names (see dataReaders), or "".
+func dataReaderOf(callee Node) string {
+	switch f := unwrapGrouped(callee).(type) {
+	case *Symbol:
+		return f.readsData
+	case *Select:
+		return f.readsData
+	}
+	return ""
+}
+
 func allFunctionTypes(ts []hm.Type) bool {
 	for _, t := range ts {
 		if nn, ok := t.(hm.NonNullType); ok {
@@ -430,6 +442,11 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		if scheme, has := argRecord.SchemeOf(k); has {
 			paramType, _ := scheme.Type()
 			effectArg(ctx, calleeNameOf(c.Fun), paramType, argType, arg.Value)
+		}
+		if verb := dataReaderOf(c.Fun); verb != "" {
+			if err := opaqueRead(ctx, verb, argType, arg.Value); err != nil {
+				return nil, err
+			}
 		}
 		c.Args[i].Value = coerced
 		if subs != nil {
@@ -1132,6 +1149,10 @@ type Symbol struct {
 	// query block (see implicit_query.go).
 	called   bool
 	implicit *queryPlan
+
+	// readsData is the verb of a builtin that reads any value as data
+	// (toString, print), when the name is one (see dataReaders).
+	readsData string
 }
 
 var _ Node = (*Symbol)(nil)
@@ -1175,6 +1196,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			// Its declaration failed, and said so.
 			return nil, &poisonedError{Name: s.Name}
 		}
+		s.readsData = dataReaders[scheme]
 		// A way into a GraphQL import, unless this names a field of a
 		// selection, read off the selected type itself.
 		s.gqlEntry = nil
@@ -1316,6 +1338,9 @@ type Select struct {
 	// query block (see implicit_query.go).
 	called   bool
 	implicit *queryPlan
+
+	// readsData: see Symbol's (JSON.encode).
+	readsData string
 }
 
 var _ Node = (*Select)(nil)
@@ -1418,6 +1443,7 @@ func importedModuleDeclarations(t TypeScope) *Type {
 }
 
 func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	d.readsData = ""
 	return WithInferErrorHandling(d, func() (hm.Type, error) {
 		// Every Select has a receiver: bare names are Symbols.
 		if d.Receiver == nil {
@@ -1443,6 +1469,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			// Outside that, resolution falls through to normal receiver
 			// inference.
 			if scheme, isStatic := owner.StaticScheme(d.Field.Name); isStatic && staticMemberAccessible(ctx, owner, d.Field.Name) {
+				d.readsData = dataReaders[scheme]
 				t, mono := scheme.Type()
 				if !mono {
 					return nil, fmt.Errorf("Select.Infer: static %q of %s is not monomorphic", d.Field.Name, owner.Named)
@@ -1671,6 +1698,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if err := checkMemberAccessible(ctx, rec, d.Field.Name); err != nil {
 			return nil, err
 		}
+		d.readsData = dataReaders[scheme]
 		noteDispatch(ctx, rec, d.Field.Name, d)
 		t, mono := scheme.Type()
 		if !mono {
