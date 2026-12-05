@@ -9,6 +9,12 @@ assert { alice.status == Status.ACTIVE }
 # Create another user and select a scalar field directly
 assert { Mutation.createUser(input: CreateUserInput(name: "Bob", email: "bob@example.com")).name == "Bob" }
 
+# A record written where the input is expected is one, its nullable fields
+# left out as the constructor leaves them out
+assert {
+  Mutation.createUser(input: {{name: "Carol", email: "carol@example.com"}}).name == "Carol"
+}
+
 # Delete a created user (returns scalar directly)
 # Use alice's id to avoid mutating seed data used by other tests
 assert { Mutation.deleteUser(id: alice.id) == true }

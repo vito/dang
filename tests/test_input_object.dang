@@ -13,3 +13,9 @@ let sortedByRecord = sortedUsers(sort: {{
 }}).{{name}}
 
 assert { sortedByRecord[0].name == "Jane Smith" }
+
+# Written where the input is expected, a record is checked as one, so its
+# enum values may be bare.
+let sortedByName = sortedUsers(sort: {{field: NAME, direction: ASC}}).{{name}}
+
+assert { sortedByName[0].name == "Jane Smith" }

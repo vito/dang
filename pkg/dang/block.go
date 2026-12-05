@@ -597,12 +597,25 @@ func (o *ObjectLiteral) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 	if err != nil {
 		return nil, err
 	}
+	input := o.expectedInput(ctx)
 	// Infer in dependency order so a field can reference siblings that are
 	// declared later in source order.
 	for _, idx := range order {
+		field := o.Fields[idx]
+		field.ContextInferredType = nil
+		if input != nil {
+			if field.ContextInferredType = memberType(input, field.Name.Name); field.ContextInferredType == nil {
+				return nil, NewInferError(fmt.Errorf("%s has no field %q", input, field.Name.Name), field)
+			}
+		}
 		// Fields evaluate concurrently (see fields_purity.go).
 		fieldCtx := withFieldFrame(ctx, mod)
-		if _, err := o.Fields[idx].Infer(fieldCtx, inferTypeScope, fresh); err != nil {
+		if _, err := field.Infer(fieldCtx, inferTypeScope, fresh); err != nil {
+			var inferErr *InferError
+			if input != nil && errors.As(err, &inferErr) {
+				// Shown is the error where the value is: say whose.
+				inferErr.Inner = fmt.Errorf("field %q: %w", field.Name.Name, inferErr.Inner)
+			}
 			return nil, err
 		}
 	}
@@ -614,7 +627,33 @@ func (o *ObjectLiteral) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 	}
 	mod.orderBindings(written)
 	o.Mod = mod
+	if input != nil {
+		for name, scheme := range input.Bindings(PublicVisibility) {
+			t, _ := scheme.Type()
+			if _, required := t.(hm.NonNullType); required && !slices.Contains(written, name) {
+				return nil, NewInferError(fmt.Errorf("missing field %q, which %s requires", name, input), o)
+			}
+		}
+		return hm.NonNullType{Type: input}, nil
+	}
 	return hm.NonNullType{Type: mod}, nil
+}
+
+// expectedInput is the input type expected of the record, if one is: then
+// the record is a value of it, like its constructor's, each field typed by
+// the input's field of its name. A field left out is absent, unless the
+// input requires it.
+func (o *ObjectLiteral) expectedInput(ctx context.Context) *Type {
+	in, ok := baseType(expectedTypeOf(ctx, o)).(*Type)
+	if !ok || in.Kind != InputKind || in.IsMeta() {
+		return nil
+	}
+	for _, f := range o.Fields {
+		if f.funDecl() != nil {
+			return nil
+		}
+	}
+	return in
 }
 
 var _ Evaluator = &ObjectLiteral{}
