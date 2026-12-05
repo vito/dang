@@ -264,7 +264,7 @@ GraphQL.send(add).id                                  # the interpreter sends it
 let gone = GraphQL.mutation { Test.Mutation.deleteUser(id: id) }     # a leaf: GraphQL.Mutation[Boolean!]!
 
 # a live app's update (target = "web"): the host sends each emitted command once
-emit send(gone).map { ok => Removed(id) :: Msg! }.rescuing { e => Failed(e.message) }
+emit send(gone).map { ok => Removed(id) }.rescuing { e => Failed(e.message) }
 emit mutate { Mutation.deleteUser(id: id) }.andThen { ok => query { users.{{id}} } }.map { us => Counted(us.length) }
 ```
 - Body forms: a **chain** from a field of the import's `Mutation` (`Mutation.f(…)` or `Test.Mutation.f(…)`) to a `.{{ }}` selection or a leaf; a **selection of the Mutation's fields**, `Test.Mutation.{{ a: createUser(…).{{id}}, deleteUser(id: x) }}`; or a **record literal** of those. One document (`mutation Mutation($v0: …) { f0: … f1: … }`), one request; several root fields run **in order** on the server, and an error in a later one fails the whole response though the earlier ones ran.

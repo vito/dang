@@ -178,6 +178,13 @@ let greetAgain: Cmd[Greeted!]! {
 The two are one `Query`: the same type, document and variables, in the
 interpreter (`dang serve --server`) and compiled to JS alike.
 
+Where the command goes says what message it makes: emitted from a
+component's `update`, or returned as a declared `Cmd[Msg!]!`, the chain
+`fetch(q).map { r => Loaded(r) }.rescuing { e => Failed(e.message) }` maps to
+a `Msg!`, so `.rescuing` may make any message of the union. `.rescuing`
+returns its receiver's type, which is therefore expected to be a `Cmd[Msg!]`
+too.
+
 The expression is the whole of it: from a root field of the import (by its
 name, or off the import), through every field selected and called after it,
 to the `.{{ }}` selection or the leaf that ends it. Its arguments are the
@@ -255,7 +262,7 @@ let rename(id: ID!, to: String): GraphQL.Mutation[{{name: String!}}]! {
 
 # What update emits for a click: one command, which the host sends once.
 let renaming(id: ID!): Cmd[Msg!]! {
-  send(rename(id, "Grace")).map { u => Renamed(u!.name) :: Msg! }.rescuing { e => Failed(e.message) }
+  send(rename(id, "Grace")).map { u => Renamed(u!.name) }.rescuing { e => Failed(e.message) }
 }
 
 # The same, with the block written: Live's mutate sends what its block describes.
