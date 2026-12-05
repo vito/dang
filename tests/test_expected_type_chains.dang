@@ -13,6 +13,8 @@ type Box[+m] {
   }
 
   andThen[b](&f(x: m): Box[b]!): Box[b]! { f(value) }
+
+  peek(&f(x: m): Boolean!): Box[m]! { self }
 }
 
 type Loaded {
@@ -52,6 +54,11 @@ let either: Box[Msg!]! = if (true) {
   Box(5).map { n => Loaded(n) }.rescuing { e => Failed(e) }
 } else { Box(Failed("no")) }
 assert { describe(either) == "loaded 5" }
+
+# A method handing the type's parameter out (peek's block gets an m)
+# passes nothing on: the block sees the receiver's own type.
+let peeked: Box[Msg!]! = Box(Loaded(7)).peek { l => l.n > 0 }
+assert { describe(peeked) == "loaded 7" }
 
 # Where an emit goes.
 let emitted = collect Box[Msg!]! {

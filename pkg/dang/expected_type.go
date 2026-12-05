@@ -167,7 +167,11 @@ func withReceiverHint(ctx context.Context, call *FunCall, sel *Select) context.C
 
 // returnsReceiver reports whether method, of values of type t, returns
 // their own type: declared as the type with its own parameters, `Cmd[m]!`
-// on Cmd[m].
+// on Cmd[m]. Its parameters may only take values of the type's parameters
+// from the caller (`rescuing(&f(error: Error!): m)`), never hand them out
+// (`peek(&f(x: m): Boolean!)`): what the receiver is expected to be fixes
+// them, and a block given one would see the expected type rather than the
+// receiver's own.
 func returnsReceiver(t hm.Type, method string) bool {
 	inner, _ := stripNonNull(t)
 	ty, ok := inner.(*Type)
@@ -186,7 +190,26 @@ func returnsReceiver(t hm.Type, method string) bool {
 	}
 	ret, _ := stripNonNull(ft.Ret(false))
 	self, ok := ret.(*Type)
-	return ok && self.Eq(origin.selfInstance())
+	if !ok || !self.Eq(origin.selfInstance()) {
+		return false
+	}
+	params := []hm.Type{ft.Arg()}
+	if block := ft.Block(); block != nil {
+		params = append(params, block)
+	}
+	takesOnly := true
+	for _, p := range origin.typeParams {
+		for _, param := range params {
+			// Parameters are contravariant: the caller supplies them.
+			variancePositions(param, p, hm.Contravariant, func(u varianceUse) bool {
+				if u.pos != hm.Contravariant {
+					takesOnly = false
+				}
+				return takesOnly
+			})
+		}
+	}
+	return takesOnly
 }
 
 // withExpectedType returns ctx for inferring value where a want is

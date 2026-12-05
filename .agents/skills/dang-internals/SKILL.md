@@ -462,7 +462,9 @@ Gotchas:
   expected_type.go): `emit` hands its operand "what values of this type
   constructor go to here", and `FunCall.Infer` hands a method's receiver what
   is expected of the call when the method returns its receiver's own type
-  (`withReceiverHint`), so `x.map { … }.rescuing { … }` pins map's result.
+  and its parameters hold the type's parameters only contravariantly
+  (`withReceiverHint`, `returnsReceiver`), so `x.map { … }.rescuing { … }`
+  pins map's result.
   `FunCall.pinResultToExpected` and `blockResultHint` resolve them through
   `expectedResultOf`; `expectedTypeOf` sees only plain ones.
 - `Coerce` wraps field values after inference; look through it
