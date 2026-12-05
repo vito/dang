@@ -1,0 +1,177 @@
+{
+  "reviewer": "r4-neutral-a",
+  "perspective": "neutral language reviewer (semantic fit across scripting and web, no assigned angle)",
+  "tip": "397a212",
+  "scores": {
+    "overall": {"round4": 5, "round5": 5, "round6": 6},
+    "areas": {"language": 7, "graphql": 6, "js-backend": 5, "live-host": 5, "docs": 4, "landability": 4}
+  },
+  "verdict": "Right direction and now coherent (a declared target, GraphQL typed as Query/Mutation values, mutations sent once), but not mergeable as one stack: the language base should land on its own with human docs, and the web layer still has silent no-ops, a check/build disagreement and no way to carry object identity.",
+  "moved": "Up: mutations exist, and the web rule is now carried by the type checker with one verdict (about 30 probe apps agreed across interpreter, --server loader and JS compiler, with one exception), replacing #352's backend mirror and its false positives. Held back: handles are excluded by design, and probing found mutations that are silently never sent, input constructors the checker accepts and the JS build refuses, and an order-dependent bug in fragment types.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Restack so the language and GraphQL-as-data base merges to main without the JS backend or Live: #344, #345, #340, #335, #349, and from #350/#357 only GraphQL.Query, GraphQL.Mutation, query/mutation blocks and GraphQL.run. Ship it with hand-written docs/lit pages for generic types and variance, emit/handle/collect, and queries/mutations as data.",
+      "why": "This half is the natural progression and is useful to scripts today, but it is buried under 17 stacked drafts whose top was rewritten three times (#351, #352, #354). docs/lit still has no page teaching generic types or emit (grep at tip: no `type X[` and no `emits` outside web-apps.md); they are documented only in the agent skill reference.",
+      "area": "landability",
+      "overall_after": 7,
+      "size": "M",
+      "verify": "A PR against main containing no jsgen*, pkg/live or std/live files passes TestDang and the docs check; docs/lit has a generics page and an effects page whose examples run in the docs build.",
+      "evidence": "read"
+    },
+    {
+      "rank": 2,
+      "change": "Make the JS backend's agreement a gate: zero `fail` lines in tests/js_conformance.txt, input-object constructors compiled to JS (unset fields omitted, as the interpreter does), the GraphQL tests covered by replaying recorded responses through document/variables/decode on both backends, and --allow-unsupported removed.",
+      "why": "The web target's promise is one verdict, and the backend is where it still breaks: `UserInput(name: \"x\")` in a mutation is accepted by `dang <dir>` and the --server loader and refused by the JS compiler with `unresolved name \"UserInput\"`. Four conformance tests still fail at runtime (unchanged since round 4).",
+      "area": "js-backend",
+      "overall_after": 6.6,
+      "size": "M",
+      "verify": "tests/js_conformance.txt has no `fail` lines; a checkEverywhere case with an input constructor is accepted by all three; cmd/dang has no allow-unsupported flag.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "Let an ID that Dang reads as an object (@expectedType) be selected in a query as opaque ID data and passed back as a variable, so `fetch(a.{{id}}).andThen { r => fetch(b(x: r.id).{{…}}) }` works for object-typed arguments. No lazy handles, no JS chain runtime.",
+      "why": "On the web target a GraphQL object can't be held or passed (`on the web target a GraphQL object can't be held`), and IDs-as-objects are refused too, so Dagger, the language's home API, cannot be driven from a web build at all. Identity as data is the smallest change that reaches it while keeping the proxy's exact-document allow-list.",
+      "area": "graphql",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "A pkg/live testdata app against a schema with an @expectedType ID argument selects an id in one query and passes it to a second, with TestJSMatchesServer green and the allow-list unchanged.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Close the silent holes around operations as values: (a) refuse an implicit mutation wherever its value is dropped, not only as a bare statement (the value of an `if` statement, the result of a block given to each/map whose result is discarded); (b) make Query and Mutation unshowable and unencodable, as interpolation already is: toString, print and JSON.encode of one should be the query-as-data error.",
+      "why": "`if (msg == \"x\") { Mutation.deleteUser(name: msg) }` and `names.each { n => Mutation.deleteUser(name: n) }` type-check on all three checkers and send nothing: the exact script idiom the statement rule exists to catch. `JSON.encode(users.{{name}})` type-checks and then fails at run time with a Go error.",
+      "area": "graphql",
+      "overall_after": 6.4,
+      "size": "S",
+      "verify": "TestWebTargetRefused gains rows for the if-statement, each-block, toString, print and JSON.encode cases, each refused with the mutation-as-data or query-as-data hint on all three checkers.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "Fix fragment-type hoisting: a function returning GraphQL.Query[Frag] must give Frag its fields when it is called from a type's method declared earlier in the file.",
+      "why": "Fragment names as data types are the best-fitting feature in the stack and the documented library pattern, and docs say a fragment is hoisted like a type. Today the result depends on declaration order, in a plain script too.",
+      "area": "language",
+      "overall_after": 6.3,
+      "size": "S",
+      "verify": "The repro in `defects` prints `ann`; a tests/test_named_fragments case declares the type before the fragment.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "Give fetch a partial-result form: nullable fields the server errored on decode to null, and the errors arrive beside the data (for example `.partial { data, errors => msg }`), with the all-or-nothing `.map`/`.rescuing` kept as the default.",
+      "why": "Any GraphQL error fails the whole query into .rescuing. Dashboards over real APIs get partial data routinely, and Dang's null tracking is exactly the tool for it; it is also what makes several root fields in one request safe to use.",
+      "area": "graphql",
+      "overall_after": 6.3,
+      "size": "M",
+      "verify": "A pkg/live test answers a two-root query with data for one root and an error for the other, and the app shows the first while reporting the second, identically on both hosts.",
+      "evidence": "read"
+    },
+    {
+      "rank": 7,
+      "change": "Make host commands an extension point: a command's performer is a @js binding registered by module and name, with client.js's built-ins (storage, dom, time, graphql) registered the same way; keep `dang serve` outside the stability promise until a second real app exists.",
+      "why": "pkg/live/client.js still matches commands in a fixed switch whose default is console.error(\"unknown command\"), so an app cannot add clipboard, navigation or sockets without forking the host.",
+      "area": "live-host",
+      "overall_after": 6.2,
+      "size": "M",
+      "verify": "A testdata app defines its own command in a @js module and TestJSMatchesServer performs it; client.js has no command switch.",
+      "evidence": "read"
+    }
+  ],
+  "lower": [
+    "Letting GraphQL objects flow as lazy handles on the web target with a chain runtime in JS: it re-creates the waiting model in a second runtime and gives up the proxy's exact-document allow-list.",
+    "Putting backend knowledge back into the checker (reachability from `live`, an inferred blocking effect, a directive): #351 and #352 showed where that goes.",
+    "Folding Mutation into Query and telling them apart at run time: the compile-time refusal of fetch(mutation) and send(query) is the once-only guarantee.",
+    "Omitting null input fields when encoding variables: it silently changes what the program wrote and removes the ability to clear a field.",
+    "Inferring the target again from an import or a name instead of declaring it.",
+    "Growing `dang serve` (auth, finer caches, session persistence) before a second real app, with writes, exists.",
+    "Merging the stack as one unit to get it over with."
+  ],
+  "ceiling": {
+    "score": 8,
+    "blocked_by": "Two implementations of the language's semantics and a web framework plus credentialed host inside the binary, maintained as a side project, with one real app (a read-only single-token dashboard) as evidence. The web target also deliberately excludes the handle-passing style that defines the home API; identity-as-data narrows that gap but does not close it. A second real app, with writes and ideally against Dagger, is what would lift the ceiling."
+  },
+  "calls": {
+    "handles": {"pick": "Keep handles out of web builds; add IDs as selectable, passable data. No lazy handles, no task block yet.", "why": "Describing queries is what makes one verdict and the allow-list possible. Identity as data plus andThen covers object arguments at a fraction of the cost; a host-run task block is a second execution model and should wait for an app that needs it."},
+    "target": {"pick": "Keep: declared in the root dang.toml, imports checked under it. Add `dang check --target web|script <library>` so a library author gets both verdicts without an importer.", "why": "A declared, build-wide target is the reason the rule is simple and the three checkers agreed in my probes. The cost (a library's verdict depends on its importer) is best paid with a way to ask for each verdict, not with per-module targets in one build."},
+    "mutation-types": {"pick": "Two unrelated types, no public Operation: GraphQL.run(q) and GraphQL.send(m).", "why": "The separation is the guarantee (fetch(mutation) and send(query) were refused at check time in my probes). A public Operation invites code generic over both, which is the thing the types forbid, and run/send mirrors Live's fetch/send."},
+    "input-nulls": {"pick": "Add input constructors to the JS backend, and let a non-null value fill a nullable field of an input record.", "why": "The constructor is accepted by the checker and --server and refused by the JS build (a real disagreement), and under --server it omits fields where the record form sends nulls, so the two hosts can send different requests. Omitting nulls on encode would hide the difference by changing meaning."},
+    "statement-mutation": {"pick": "Keep it an error, and extend it to every position where the mutation's value is dropped.", "why": "A write that silently does nothing is the worst outcome on this target, and the current rule misses `if` statements and blocks whose result is discarded."},
+    "multi-root": {"pick": "One root field per mutation for now.", "why": "With all-or-nothing errors the app cannot tell which fields ran. It is a restriction that can be relaxed once partial results exist; the reverse is a breaking change."},
+    "cache-drop": {"pick": "Keep the coarse drop; do not refine it.", "why": "It is correct and cheap. I would still rather cut --graphql-ttl from a language CLI than invest in invalidation."}
+  },
+  "defects": [
+    {
+      "title": "A fragment's type has no fields when a type's method declared before the fragment uses a function returning GraphQL.Query[Fragment]",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "import Test\n\ntype Shower {\n  pub shown(resp: String!): String! { named(\"x\").decode(resp)!.name }\n}\n\nfragment Brief on User {{ name, status }}\n\nlet named(n: String!): GraphQL.Query[Brief]! {\n  GraphQL.query { user(name: n).{{ ...Brief }} }\n}\n\nprint(Shower.shown(\"{\\\"data\\\": {\\\"f0\\\": {\\\"name\\\": \\\"ann\\\", \\\"status\\\": \\\"UP\\\"}}}\"))",
+      "expected": "Prints ann, as it does when the fragment and function are declared above the type, or when the caller is a top-level function.",
+      "actual": "Error: field \"name\" not found in Brief (main.dang:4:39). No target and no Live involved; the same happens in a web app whose component is declared above its fragments."
+    },
+    {
+      "title": "Input-object constructor in a web app: accepted by `dang <dir>` and the --server loader, refused by the JS compiler",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "target = \"web\"; schema with `input UserInput { name: String, age: Int }` and `updateUser(name: String!, input: UserInput!): User`; in update: emit send(Mutation.updateUser(name: msg, input: UserInput(name: \"x\")).{{name}}).map { u => \"done\" }",
+      "expected": "One verdict from RunDir, LoadDir(web) and CompileJS.",
+      "actual": "RunDir: ok. LoadDir(web): ok. CompileJS: js: unsupported: main.dang:10:53: unresolved name \"UserInput\"."
+    },
+    {
+      "title": "A mutation whose value is dropped anywhere but a bare statement is silently never sent",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "On the web target, in update: `if (msg == \"x\") { Mutation.deleteUser(name: msg) }` or `names.each { n => Mutation.deleteUser(name: n) }`",
+      "expected": "The `this mutation is never sent` error that the bare statement `Mutation.deleteUser(name: msg)` gets.",
+      "actual": "Accepted by RunDir, LoadDir(web) and CompileJS; nothing is emitted, so nothing is sent."
+    },
+    {
+      "title": "A Query passes as showable, encodable data: toString and print accept it, JSON.encode fails at run time with a Go error",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "Under target = \"web\": print(toString(serverName)) then print(JSON.encode(users(first: n).{{name}}))",
+      "expected": "The query-as-data type error and hint, as interpolating a query gives.",
+      "actual": "toString prints the Query's members ({{api: \"Test\", document: \"query Query { f0: serverName }\", ...}}); JSON.encode type-checks and raises `JSON.encode: json: unsupported type: func(context.Context, dang.ValueScope, map[string]dang.Value) (dang.Value, error)`."
+    },
+    {
+      "title": "An input record must cast non-null values to nullable (`name: \"x\" :: String`)",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "input: {{name: \"x\", age: null :: Int}} for `input UserInput { name: String, age: Int }`",
+      "expected": "Accepted: String! satisfies String everywhere else in Dang.",
+      "actual": "Error: cannot use {age: Int, name: String!}! as Test.UserInput!: a record's fields and their types must match the input's exactly, nullability included."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "Fragment types depend on declaration order (plain script, no target)",
+      "label": "real",
+      "lang": "dang",
+      "code": "import Test\n\ntype Shower {\n  pub shown(resp: String!): String! { named(\"x\").decode(resp)!.name }\n}\n\nfragment Brief on User {{ name, status }}\n\nlet named(n: String!): GraphQL.Query[Brief]! {\n  GraphQL.query { user(name: n).{{ ...Brief }} }\n}",
+      "output": "Error: field \"name\" not found in Brief\n  --> app/main.dang:4:39\n   4 |   pub shown(resp: String!): String! { named(\"x\").decode(resp)!.name }\n                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+    },
+    {
+      "title": "Web target: these mutations type-check everywhere and are never sent",
+      "label": "real",
+      "lang": "dang",
+      "code": "update(msg: String!): App! {\n  if (msg == \"x\") { Mutation.deleteUser(name: msg) }\n  names.each { n => Mutation.deleteUser(name: n) }\n  self\n}",
+      "output": "RunDir: ok   LoadDir(web): ok   CompileJS: ok\n(the bare statement `Mutation.deleteUser(name: msg)` is refused: this mutation is never sent: on the web target the statement only describes it, and nothing performs what it describes)"
+    },
+    {
+      "title": "The one check/build disagreement found: an input constructor",
+      "label": "real",
+      "lang": "dang",
+      "code": "emit send(Mutation.updateUser(name: msg, input: UserInput(name: \"x\")).{{name}}).map { u => \"done\" }",
+      "output": "RunDir:    ok\nLoadDir:   ok\nCompileJS: js: unsupported:\n  main.dang:10:53: unresolved name \"UserInput\""
+    },
+    {
+      "title": "Proposed script surface without a public Operation",
+      "label": "sketch",
+      "lang": "dang",
+      "code": "let add = GraphQL.mutation { Mutation.addUser(name: n).{{name}} }\nlet all = GraphQL.query { users.{{name}} }\n\nprint(GraphQL.send(add).name)   # once per call; refuses a Query\nprint(GraphQL.run(all).length)  # may be repeated; refuses a Mutation",
+      "output": ""
+    }
+  ]
+}
