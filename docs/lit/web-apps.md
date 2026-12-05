@@ -90,11 +90,13 @@ Flags:
   every event it handles. Builds are production ones by default.
 - `--graphql-ttl <duration>` — how long the GraphQL proxy keeps a query's
   response, for every page asking the same (e.g. `30s`: tabs polling one
-  dashboard share their queries)
+  dashboard share their queries). A mutation's response is never kept, nor
+  is a mutation ever answered from what is kept (see [#web-mutations])
 
 ## The web target {#web-target}
 
-A module that queries GraphQL from the web says so in its [#dang.toml]:
+A module that queries or mutates GraphQL from the web says so in its
+[#dang.toml]:
 
 ```toml
 dang = "2.5"
@@ -109,7 +111,7 @@ The target decides what GraphQL means in the module. A script, which
 declares none, reads GraphQL as it runs: each read sends a request and waits
 for it. Nothing in a browser can wait, so **on the web target a GraphQL
 expression describes a query instead** (see [#graphql-on-the-web-target]),
-which the app's host sends.
+or a mutation (see [#web-mutations]), which the app's host sends.
 
 - the target is declared, never guessed: what a module imports or names
   (`Live`, `live`) decides nothing. A script may import `Live` to build a
@@ -210,9 +212,75 @@ expression:
 - **a GraphQL object can't be held**: `let u = user(id: id)`, a null check or a `case` on one, an object passed to a function. A query selects data: `on the web target a GraphQL object can't be held: select its fields, user(id: id).{{ ... }}`. A function taking one (`f(u: User!)`) can't select from it either: a query starts at a root field, and selects its data in the same expression
 - **list methods on a list of GraphQL objects** (`users.map { … }`, `users.length`): select the elements' fields, and compute with the data where the query is fetched (`.map`)
 - **an argument that queries** (`user(id: viewer.id).{{ name }}`): an argument is evaluated where the query is made, so fetch what it needs first and chain the query on it with `andThen`
-- **`GraphQL.run`**, which sends a query and waits: `GraphQL.run is unavailable on the web target … Emit it with Live's fetch`
-- **mutations**: a web app can't run a mutation yet
+- **`GraphQL.run`**, which sends a query or a mutation and waits: `GraphQL.run is unavailable on the web target … Emit it with Live's fetch (a mutation with send)`
 - an ID that Dang reads as an object (`@expectedType`), and a fragment selecting no fields (`... on User`), which is an object too
+
+### Mutations {#web-mutations}
+
+A GraphQL expression that starts at an import's `Mutation` is a **mutation
+block without the block** (see [#mutation-blocks]), as one that starts at a
+root field is a query block: its type is `GraphQL.Mutation[T]`, `T` the data
+it selects, and it changes nothing where it is evaluated. Live's `send` makes
+a command of a mutation, which the host performs, answering with the
+response; `.map`, `.rescuing` and `.andThen` work as they do for a query.
+
+```dang
+import Live
+import Test
+
+type Renamed {
+  name: String!
+}
+
+type Removed {
+  id: ID!
+}
+
+type Failed {
+  reason: String!
+}
+
+union Msg = Renamed | Removed | Failed
+
+# A GraphQL.Mutation, of the renamed user's name: nothing is sent here.
+let rename(id: ID!, to: String): GraphQL.Mutation[{{name: String!}}]! {
+  Mutation.updateUser(id: id, input: {{name: to, email: null :: String, age: null :: Int}}).{{ name }}
+}
+
+# What update emits for a click: one command, which the host sends once.
+let renaming(id: ID!): Cmd[Msg!]! {
+  send(rename(id, "Grace")).map { u => Renamed(u!.name) :: Msg! }.rescuing { e => Failed(e.message) }
+}
+
+# The same, with the block written: Live's mutate sends what its block describes.
+let removing(id: ID!): Cmd[Msg!]! {
+  mutate { Mutation.deleteUser(id: id) }.map { gone => Removed(id) }
+}
+```
+
+- the expression runs from `Mutation` (or `Test.Mutation`) through a field of it and whatever is selected after, to the `.{{ }}` selection or the leaf that ends it; a selection of several fields, `Mutation.{{ a: …, b: … }}`, is one request, which the server runs in order
+- a `GraphQL.Mutation` is **not** a `GraphQL.Query`, though it has the same members: a query may be sent again (refetched, polled, served from a cache) and a mutation may not, so nothing that takes one takes the other. `fetch` and `query { }` refuse a mutation, `send` and `mutate { }` a query, when the app is checked: `cannot use GraphQL.Mutation[…]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.run or Live's send`
+- used as its data, a mutation is the same type error a query is, with a hint of its own: `on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. emit send(...).map { data => ... }`
+- an argument can't read GraphQL itself: fetch what the mutation needs first, and chain it, `fetch(viewer.{{ id }}).andThen { v => send(Mutation.deleteUser(id: v.id)) }`. A query chains on a mutation the same way, to read what it changed
+- an input object is written as a record of the input type's shape, nullable fields included (`age: null :: Int`), and is sent as a variable
+
+#### Exactly once {#exactly-once}
+
+**The host sends a mutation command's request to the import once.** That is
+a property of the hosts, which the app can't lose:
+
+- a runtime hands its host each command once, with the step that emitted it, and the page performs it once: re-rendering a view performs nothing
+- compiled to JS, the page posts the request to the proxy in one `fetch`, never tried again, and the proxy relays every mutation it is posted: it keeps no mutation's response, whatever `--graphql-ttl` says, and answers none from what it keeps
+- with `--server`, the client posts the command's id and the server sends the request the runtime holds for it. Asked for the same id again (a page restored from the browser's cache asks for the commands it came with), the server sends nothing: the command is answered already, or its request went and its answer failed, which is an error. A client can't answer a mutation itself
+- nothing in Live sends a request again, and nothing that refetches could be given a mutation: the types forbid it
+- no host retries a failed request. The only re-sending underneath is HTTP's own, of a request the import provably never received
+
+What it does **not** cover:
+
+- **a lost response.** If the connection drops after the request left, the host answers the command with an error (`GraphQL request to Test failed: …`), which `.rescuing` sees, and can't know whether the mutation ran. Nothing retries it; an app that must know asks (a query chained after, or on the next load), or the API takes an idempotency key as an argument
+- **a command emitted twice.** A button clicked twice sends its message twice, and `update` emits two commands: two requests. Disable the button, or ignore the message, while one is pending. A mutation emitted when the app starts (`start(app, init: …)`) is emitted on every page load
+- **`GraphQL.run` in a script**, which sends once per call: call it twice, and it mutates twice
+- **several fields in one mutation**: the server runs them in order, and an error in a later one fails the whole response though the earlier ones ran
 
 ### A library for apps and scripts {#query-library}
 
@@ -277,20 +345,20 @@ An app compiled to JS sends its queries through the server: the page posts a
 query's request to `/graphql/<Import>`, and the server sends it on with the
 endpoint and credentials the app's [#dang.toml] configures, which the browser
 never sees. The proxy reaches the app's own imports (those its `dang.toml`
-declares), takes only the queries the app describes, in query blocks or as
-expressions (their documents are fixed when the app is compiled, their
+declares), takes only the queries and mutations the app describes, in blocks
+or as expressions (their documents are fixed when the app is compiled, their
 arguments variables), and answers pages of its own origin only. Like any
-server holding credentials, it still runs those queries, with whatever
-arguments, for anything that reaches its port: mind who can reach it before
-listening beyond `localhost`.
+server holding credentials, it still runs those queries and mutations, with
+whatever arguments, for anything that reaches its port: mind who can reach it
+before listening beyond `localhost`, the more so for an app that mutates.
 
 ```sh
 $ GITHUB_TOKEN=$(gh auth token) dang serve demos/ghdash
 ```
 
-On the server (`--server`), queries are sent from where the runtime is, with
-no proxy: the client asks the server to perform each query command, and no
-code of the app's ever sends one itself.
+On the server (`--server`), queries and mutations are sent from where the
+runtime is, with no proxy: the client asks the server to perform each such
+command, by its id, and no code of the app's ever sends one itself.
 
 ## Static sites: `dang build --target web`
 
@@ -304,5 +372,5 @@ app.js  client.js  index.html  style.css
 
 `index.html` loads the others by relative paths, so any static file server
 can serve the directory, from any path. The build is a production one unless
-`--dev` is given. An app querying GraphQL, itself or through a module it
-imports, is refused, since its queries need `dang serve`'s proxy.
+`--dev` is given. An app querying or mutating GraphQL, itself or through a
+module it imports, is refused, since its requests need `dang serve`'s proxy.

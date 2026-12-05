@@ -54,12 +54,20 @@
   // The commands the app emitted (Live's Cmd), [{id, module, name, args}],
   // performed once the view they came with is rendered. A command that
   // answers calls answer(id, result), result JSON text. A query (Live's
-  // fetch) is sent from where the runtime is: query(cmd) sends it.
+  // fetch) is sent from where the runtime is: query(cmd) sends it. So is a
+  // mutation (Live's send), the same way.
+  //
+  // Each command is performed once: a runtime hands over the commands of
+  // its last step only (an event or an answer that changes nothing hands
+  // over none), perform is called once with them, and nothing here sends a
+  // request again, whatever becomes of it: a mutation is not to be
+  // repeated, and whether one whose response was lost ran is not known.
   const perform = (cmds, answer, query) => {
     for (const cmd of cmds) {
       const args = JSON.parse(cmd.args);
       switch (cmd.module + "." + cmd.name) {
         case "graphql.query":
+        case "graphql.mutation":
           query(cmd);
           break;
         case "storage.load":
@@ -104,7 +112,9 @@
     };
     // A query's request (Live's Query.request) posts to the host, which
     // sends it on with the import's credentials; the response answers it,
-    // or, failing that, a GraphQL error saying why.
+    // or, failing that, a GraphQL error saying why. A mutation's request
+    // posts the same way, in one fetch that is never tried again: failing
+    // to hear back answers it with an error, though it may have run.
     const query = (cmd) => {
       const api = JSON.parse(cmd.args).api;
       const failed = (msg) => JSON.stringify({ data: null, errors: [{ message: "GraphQL request to " + api + " failed: " + msg }] });
@@ -150,7 +160,9 @@
       queue.push(["/answer", { id, result }]);
       if (!busy) pump();
     };
-    // A query is sent from the server too, where the runtime is.
+    // A query is sent from the server too, where the runtime is, and a
+    // mutation: its id is posted once, and the server sends a command's
+    // request once however often it is asked (see server.go's perform).
     const query = (cmd) => {
       queue.push(["/perform", { id: cmd.id }]);
       if (!busy) pump();
