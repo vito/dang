@@ -24,7 +24,8 @@ import (
 // A build has one target, its root module's: the module being run, served,
 // built or analysed. The modules it imports are checked for that target
 // too, whatever their own dang.toml says, since they are part of what the
-// build runs. It is known before anything is inferred (see pinTarget).
+// build runs. It is known before anything is inferred (see pinTarget). One
+// run may check a module for another (dang --target, ContextOverridingTarget).
 type Target string
 
 // TargetWeb is the target of a module whose code may run in a browser:
@@ -47,7 +48,8 @@ type buildTarget struct {
 	target Target
 
 	// host is set when a host builds the module for target whatever its
-	// dang.toml declares (see ContextWithTarget).
+	// dang.toml declares (see ContextWithTarget), and not when one run
+	// overrides it (ContextOverridingTarget).
 	host bool
 
 	// declared is what the root module's dang.toml declares, and configPath
@@ -64,6 +66,15 @@ type buildTarget struct {
 type buildTargetKey struct{}
 type hostTargetKey struct{}
 
+// hostTarget is the target given for the builds under a context, in place of
+// what their root module's dang.toml declares.
+type hostTarget struct {
+	target Target
+	// override is set for one run's choice (ContextOverridingTarget), and
+	// not for a host's (ContextWithTarget).
+	override bool
+}
+
 // ContextWithTarget makes target the target of the builds under ctx,
 // whatever their root module's dang.toml declares: a host that can only run
 // a module one way says so (dang serve and dang build --target web|js build
@@ -74,18 +85,28 @@ type hostTargetKey struct{}
 // from there, and would otherwise check the same code differently. Such a
 // build fails, saying to add it (see targetUndeclared).
 func ContextWithTarget(ctx context.Context, target Target) context.Context {
-	return context.WithValue(ctx, hostTargetKey{}, target)
+	return context.WithValue(ctx, hostTargetKey{}, hostTarget{target: target})
+}
+
+// ContextOverridingTarget makes target the target of the builds under ctx
+// for one run, in place of what their root module's dang.toml declares:
+// `dang --target web|script` checks and runs a module so, for its author to
+// see how a build for that target sees it (a library, say, which is checked
+// for the target of whatever imports it). Unlike ContextWithTarget, it asks
+// no module to declare the target: the module's dang.toml stays its own.
+func ContextOverridingTarget(ctx context.Context, target Target) context.Context {
+	return context.WithValue(ctx, hostTargetKey{}, hostTarget{target: target, override: true})
 }
 
 // TargetOf returns the target a build under ctx has: the one pinned for a
-// build in progress, else a host's (ContextWithTarget), else what the
-// project config in ctx declares.
+// build in progress, else a host's or a run's (ContextWithTarget,
+// ContextOverridingTarget), else what the project config in ctx declares.
 func TargetOf(ctx context.Context) Target {
 	if bt, ok := ctx.Value(buildTargetKey{}).(*buildTarget); ok {
 		return bt.target
 	}
-	if t, ok := ctx.Value(hostTargetKey{}).(Target); ok {
-		return t
+	if h, ok := ctx.Value(hostTargetKey{}).(hostTarget); ok {
+		return h.target
 	}
 	if _, cfg := projectConfigFromContext(ctx); cfg != nil {
 		return cfg.Target
@@ -99,7 +120,8 @@ func isWebTarget(ctx context.Context) bool {
 
 // pinTarget pins the target of the build ctx starts, unless one is pinned
 // already: by the root module, whose imports are inferred under ctx too, so
-// under its target. The target is the host's (ContextWithTarget), or else
+// under its target. The target is the host's or the run's
+// (ContextWithTarget, ContextOverridingTarget), or else
 // what the dang.toml governing the root module declares: the project config
 // in ctx, or with none there, the one found from dir (empty to look for
 // none).
@@ -135,8 +157,8 @@ func pinTargetOf(ctx context.Context, configPath string, cfg *ProjectConfig) con
 		bt.declared, bt.configPath = cfg.Target, configPath
 	}
 	bt.target = bt.declared
-	if t, ok := ctx.Value(hostTargetKey{}).(Target); ok {
-		bt.target, bt.host = t, true
+	if h, ok := ctx.Value(hostTargetKey{}).(hostTarget); ok {
+		bt.target, bt.host = h.target, !h.override
 	}
 	return context.WithValue(ctx, buildTargetKey{}, bt)
 }

@@ -647,6 +647,58 @@ func TestTargetUndeclared(t *testing.T) {
 	require.ErrorContains(t, err, "`target` is set in [imports.Test], which TOML reads any key below as part of: the module's target goes at the top level, above the first table")
 }
 
+// One run may check a module for a target its dang.toml doesn't declare
+// (dang --target): a library's author sees what a build importing it for
+// that target sees, and is asked to declare nothing.
+func TestTargetOverridden(t *testing.T) {
+	web := ContextOverridingTarget(context.Background(), TargetWeb)
+	script := ContextOverridingTarget(context.Background(), "")
+	verdict := func(ctx context.Context, dir string) string {
+		t.Helper()
+		_, err := RunDir(ctx, dir, false)
+		if err == nil {
+			return ""
+		}
+		return ansiCodes.ReplaceAllString(err.Error(), "")
+	}
+
+	// A library written as a script is: fine as it declares itself, and an
+	// error in its own source for the web.
+	root := writeFiles(t, targetFiles("", "", readingLibrary, ""))
+	library := filepath.Join(root, "users")
+	require.Empty(t, verdict(context.Background(), library))
+	got := verdict(web, library)
+	require.Contains(t, got, "Error: field \"map\" not found in GraphQL.Query[[{name: String!}!]!]")
+	require.Contains(t, got, "users/users.dang:4:3")
+	require.Contains(t, got, queryAsDataHint)
+	require.NotContains(t, got, "doesn't declare")
+	require.NotContains(t, got, "is checked for the web target")
+
+	// A library exporting queries in query blocks is for both.
+	root = writeFiles(t, targetFiles("", "", queryLibrary, ""))
+	library = filepath.Join(root, "users")
+	require.Empty(t, verdict(web, library))
+	require.Empty(t, verdict(script, library))
+
+	// The other way round: a library declaring the web target, checked for
+	// a script.
+	files := targetFiles("", "", "import Test\n\npub name(of: String!): GraphQL.Query[String]! {\n  user(name: of).name\n}\n", "")
+	files["users/dang.toml"] = "target = \"web\"\n\n" + files["users/dang.toml"]
+	library = filepath.Join(writeFiles(t, files), "users")
+	require.Empty(t, verdict(context.Background(), library))
+	require.Empty(t, verdict(web, library))
+	require.Contains(t, verdict(script, library), "Error: return type mismatch: declared GraphQL.Query[String]!, inferred String")
+
+	// The modules a library imports are checked for the run's target too,
+	// and say why.
+	files = targetFiles("", "", readingLibrary, "")
+	files["app/main.dang"] = "import Users\n\npub loud = shout(\"x\")\n"
+	app := filepath.Join(writeFiles(t, files), "app")
+	require.Empty(t, verdict(context.Background(), app))
+	require.Contains(t, verdict(web, app), "Error: `Users` (imported at app/main.dang:1) is checked for the web target: field \"map\" not found")
+	require.NotContains(t, verdict(web, app), "doesn't declare")
+}
+
 // A cache that outlives a build doesn't hand a library checked for one
 // target to a build for another.
 func TestTargetModuleCaches(t *testing.T) {
