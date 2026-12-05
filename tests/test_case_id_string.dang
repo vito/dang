@@ -14,4 +14,16 @@ idOrString(plain: Boolean!): String! {
 assert { idOrString(true) == "string" }
 assert { idOrString(false) == "id" }
 
+# One ID arm is enough: a String takes the else.
+idOrElse(plain: Boolean!): String! {
+  let v = if (plain) { "s" } else { "x" :: ID! }
+  case (v) {
+    i: ID! => "id"
+    else => "other"
+  }
+}
+
+assert { idOrElse(true) == "other" }
+assert { idOrElse(false) == "id" }
+
 print("ID and String patterns passed!")

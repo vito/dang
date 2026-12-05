@@ -1047,13 +1047,16 @@ func bindNumericVars(subs map[string]hm.Type, declared, actual hm.Type) {
 	if nn, ok := actual.(hm.NonNullType); ok {
 		actual = nn.Type
 	}
+	// Only a number binds: a null argument says nothing.
+	_, isVar := numericVar(actual)
+	number := isVar || isType(actual, IntType) || isType(actual, FloatType)
 	switch d := declared.(type) {
 	case hm.TypeVariable:
-		if _, done := subs[numericKey(d)]; !done {
+		if _, done := subs[numericKey(d)]; !done && number {
 			subs[numericKey(d)] = actual
 		}
 	case hm.NullableTypeVariable:
-		if _, done := subs[numericKey(d.TypeVariable)]; !done {
+		if _, done := subs[numericKey(d.TypeVariable)]; !done && number {
 			subs[numericKey(d.TypeVariable)] = actual
 		}
 	case ListType:

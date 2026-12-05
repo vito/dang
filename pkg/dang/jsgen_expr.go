@@ -1059,7 +1059,7 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			if ref.class.scalar {
 				md := ref.class.methodDecls[ref.member]
 				g.use(md)
-				args := g.callArgs(fn, sc, c, paramNames(ft))
+				args := g.calleeArgs(fn, sc, c, paramNames(ft), funcBase(ref.class.methods[ref.member]))
 				return g.wrapBreak(fn, md.js+"("+joinArgs(ref.self, args)+")")
 			}
 			if ref.class.getter(ref.member) {
@@ -1112,7 +1112,7 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 		recvType := f.Receiver.GetInferredType()
 		if md := g.scalarMethod(recvType, f.Field.Name); md != nil {
 			recv := g.expr(fn, sc, f.Receiver)
-			args := g.argsAfter(fn, sc, c, paramNames(ft), &recv)
+			args := g.calleeArgsAfter(fn, sc, c, paramNames(ft), funcBase(md.class.methods[f.Field.Name]), &recv)
 			return g.wrapBreak(fn, g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
 				return md.js + "(" + joinArgs(r, args) + ")"
 			}))
@@ -1344,7 +1344,7 @@ func (g *jsGen) staticCall(fn *jsFn, sc *jsScope, s *Select, c *FunCall) string 
 		if st.class.getter(s.Field.Name) {
 			return recv + jsMember(s.Field.Name)
 		}
-		args := g.callArgs(fn, sc, c, paramNames(jsFnType(s.GetInferredType())))
+		args := g.calleeArgs(fn, sc, c, paramNames(jsFnType(s.GetInferredType())), funcBase(st.class.methods[s.Field.Name]))
 		return g.wrapBreak(fn, recv+jsMember(s.Field.Name)+"("+args+")")
 	}
 	if def, ok := builtinStaticDef(s.staticOwner, s.Field.Name); ok {
@@ -1542,12 +1542,25 @@ func (g *jsGen) caseExpr(fn *jsFn, sc *jsScope, c *Case) string {
 	}
 	result := fn.temp()
 	// A String, an ID and a custom scalar are all strings at runtime: where
-	// arms name two of them, the JS backend can't tell which a string is.
-	stringArms := map[*Type]bool{}
+	// the operand may be two of them, or the arms name two, the JS backend
+	// can't tell which a string is.
+	stringTypes := map[*Type]bool{}
+	if !c.NoOperand {
+		operand := baseType(c.Expr.GetInferredType())
+		members := []hm.Type{operand}
+		if opts, ok := unionOptions(operand); ok {
+			members = opts
+		}
+		for _, m := range members {
+			if tt := stringPatternType(m); tt != nil {
+				stringTypes[tt] = true
+			}
+		}
+	}
 	for _, clause := range c.Clauses {
 		if clause.IsTypePattern() && clause.decodedPatternType == nil {
 			if tt := stringPatternType(clause.matchType); tt != nil {
-				stringArms[tt] = true
+				stringTypes[tt] = true
 			}
 		}
 	}
@@ -1582,7 +1595,7 @@ func (g *jsGen) caseExpr(fn *jsFn, sc *jsScope, c *Case) string {
 				t = clause.resolvedMemberType
 			}
 			cond = g.typeTest(clause, subject, t)
-			if len(stringArms) > 1 && stringPatternType(t) != nil {
+			if len(stringTypes) > 1 && stringPatternType(t) != nil {
 				cond = "$stringArm(" + subject + ")"
 			}
 		} else {
@@ -1705,7 +1718,15 @@ func (g *jsGen) recordTest(n SourceLocatable, subject string, rec *RecordType) s
 // elemTag returns the number of the element type a list or map of static
 // type t records, or -1 where it records none.
 func (g *jsGen) elemTag(t hm.Type) int {
-	elem := recordedElemType(t)
+	if t == nil {
+		return -1
+	}
+	// An empty literal's element type is fixed later, through a weak
+	// variable.
+	elem := recordedElemType(hm.ResolveWeak(t))
+	if elem != nil {
+		elem = hm.ResolveWeak(elem)
+	}
 	if holdsTypeVars(elem) {
 		return -1
 	}

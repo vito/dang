@@ -108,6 +108,58 @@ func TestJSConformance(t *testing.T) {
 	}
 }
 
+// TestJSRefusalsAreNotRescued: where the JS backend can't give the
+// interpreter's answer it stops the program, and no rescue catches that,
+// which would give the rescue's answer instead.
+func TestJSRefusalsAreNotRescued(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	for name, src := range map[string]string{
+		"an ID or a String": `idOrElse(plain: Boolean!): String! {
+  let v = if (plain) { "s" } else { "x" :: ID! }
+  case (v) {
+    i: ID! => "id"
+    else => "other"
+  }
+}
+
+print({ idOrElse(true) } rescue { e: Error! => "rescued" })
+`,
+		"an Int past 2^53": `let big = 9007199254740991
+
+print({ toString(big + 1) } rescue { e: Error! => "rescued" })
+`,
+		"a Numeric through a function value": `halve[a: Numeric](x: a!): a! { x / 2 }
+
+let f = &halve
+
+print({ toString(f(7)) } rescue { e: Error! => "rescued" })
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "main.dang")
+			if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			js, err := dang.CompileJS(context.Background(), file, dang.JSOptions{})
+			if err != nil {
+				t.Fatalf("compiling to JS: %v", err)
+			}
+			bundle := filepath.Join(dir, "main.js")
+			if err := os.WriteFile(bundle, []byte(js), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out, err := exec.Command(node, bundle).CombinedOutput()
+			if err == nil || strings.Contains(string(out), "rescued") || !strings.Contains(string(out), jsRefusal) {
+				t.Fatalf("want it stopped by the JS backend, unrescued; got %v\n%s", err, out)
+			}
+		})
+	}
+}
+
 type conformanceLine struct {
 	status, why string
 }

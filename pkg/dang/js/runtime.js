@@ -82,14 +82,19 @@ function $runtimeError(msg) {
   throw new $Raised(new $RuntimeError(msg));
 }
 
+// $Unsupported is where the JS backend can't give the interpreter's answer.
+// No rescue catches it ($rescued rethrows it), so that a program stops
+// rather than take a rescue's answer instead of the interpreter's.
+class $Unsupported extends Error {}
+
 function $unsupported(msg) {
-  $runtimeError("not supported by the JS backend: " + msg);
+  throw new $Unsupported("not supported by the JS backend: " + msg);
 }
 
 // $rescued turns a caught JS exception into the Dang error value a rescue
 // arm sees. Control flow passes through.
 function $rescued(e) {
-  if (e instanceof $Return || e instanceof $Break) throw e;
+  if (e instanceof $Return || e instanceof $Break || e instanceof $Unsupported) throw e;
   if (e instanceof $Raised) return e.value;
   if (e instanceof RangeError && /call stack/.test(e.message)) return new $RuntimeError("stack overflow");
   return new $RuntimeError(e && e.message !== undefined ? e.message : String(e));
@@ -122,11 +127,12 @@ function $truthy(v) {
 }
 
 // ---- numbers ----
-// Int is a JS number, exact up to 2^53; past that an Int operation raises
-// rather than silently losing precision (Dang's Int is 64-bit).
+// Int is a JS number, exact up to 2^53; past that an Int operation stops
+// the program ($Unsupported) rather than silently losing precision (Dang's
+// Int is 64-bit).
 
 function $int(n) {
-  if (!Number.isSafeInteger(n)) $runtimeError("integer overflow: " + n + " is outside the JS backend's 53-bit Int range");
+  if (!Number.isSafeInteger(n)) throw new $Unsupported("integer overflow: " + n + " is outside the JS backend's 53-bit Int range");
   return n;
 }
 function $imul(a, b) { return $int(a * b); }
@@ -153,7 +159,7 @@ function $fmod(a, b) {
 // Where the answer depends on it and it's unknown, they raise: the runtime
 // can't tell 7 from 7.0.
 function $numUnknown() {
-  $runtimeError("not supported by the JS backend: telling whether a Numeric value is an Int or a Float, in a generic function called through a function value");
+  $unsupported("telling whether a Numeric value is an Int or a Float, in a generic function called through a function value or an interface");
 }
 function $nint(isInt, n) {
   if (isInt === false) return n;
@@ -1930,7 +1936,7 @@ function $ffi(f) {
   try {
     return f();
   } catch (e) {
-    if (e instanceof $Raised || e instanceof $Return || e instanceof $Break) throw e;
+    if (e instanceof $Raised || e instanceof $Return || e instanceof $Break || e instanceof $Unsupported) throw e;
     if (e instanceof Error) throw new $Raised($jsError($jsString(e.message), $jsString(e.name), e));
     throw new $Raised($jsError($jsString(e), "Error", e));
   }

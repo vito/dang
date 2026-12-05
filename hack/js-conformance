@@ -9,7 +9,8 @@
 #   compile NAME: WHY      dang build --target js rejects it
 #   fail NAME: WHY         runs but raises (or the interpreter fails too)
 #   outdiff NAME: WHY      runs but prints something else
-#   graphql NAME           imports a GraphQL schema (no JS client yet)
+#   graphql NAME           queries the test GraphQL server, which this doesn't
+#                          run
 #
 # The JS backend must give the interpreter's answer or fail loudly (docs/lit/
 # web-apps.md, "The JS backend's contract"): pass, raises, compile and
@@ -48,7 +49,7 @@ one() {
     fi
   elif [ $goexit -eq 0 ] && grep -q 'JS backend' "$out/$n.err" &&
     head -c "$(wc -c < "$out/$n.out")" "$out/$n.goout" | cmp -s - "$out/$n.out"; then
-    echo "raises $f: $(grep -m1 -o "[^\"']*JS backend[^\"']*" "$out/$n.err" | sed 's/^.*Error\]*: //' | cut -c1-200)"
+    echo "raises $f: $(grep -m1 -E '\[Error\]: .*JS backend' "$out/$n.err" | sed 's/^.*\[Error\]: //' | cut -c1-200)"
   else
     echo "fail $f: $(grep -E 'Error|Raised|message' "$out/$n.err" | head -1 | sed 's/^ *//' | cut -c1-200)"
   fi
