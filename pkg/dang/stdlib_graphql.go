@@ -11,13 +11,14 @@ import (
 // Its type Query[t] is what a query block (see query_block.go) describes,
 // written or implicit (see implicit_query.go), and Mutation[t] what a
 // mutation block does; its query and mutation make one in a program, and
-// its run sends one from the interpreter, off the web target.
+// its run sends a Query and its send a Mutation from the interpreter, off
+// the web target.
 var GraphQLModule = NewType("GraphQL", ObjectKind)
 
 // GraphQLQueryType is GraphQL.Query[+t]: a GraphQL query of one import, as
 // data, whose response decodes to a t. A block whose value is declared one
 // is a query block, which describes the query rather than running it.
-var GraphQLQueryType = newGraphQLOperationType("Query", ObjectKind, queryTypeParam,
+var GraphQLQueryType = newGraphQLOperationType("Query", queryTypeParam,
 	"a GraphQL query of one import, as data: its document and variables, and how its response decodes to a t. "+
 		"A block whose value is declared a Query is a query block: it describes the query, selected from the import's root fields, rather than running it. "+
 		"On the web target (target = \"web\" in dang.toml) a GraphQL expression is one too, with no block written",
@@ -30,51 +31,26 @@ var GraphQLQueryType = newGraphQLOperationType("Query", ObjectKind, queryTypePar
 // than running it. It has a Query's members and is no Query: what takes a
 // query may send it again (refetch it, cache it), and a mutation is sent
 // once by whoever performs it, so nothing takes one for the other.
-var GraphQLMutationType = newGraphQLOperationType("Mutation", ObjectKind, mutationTypeParam,
+var GraphQLMutationType = newGraphQLOperationType("Mutation", mutationTypeParam,
 	"a GraphQL mutation of one import, as data: its document and variables, and how its response decodes to a t. "+
 		"A block whose value is declared a Mutation is a mutation block: it describes the mutation, selected from the import's Mutation, rather than running it. "+
 		"On the web target (target = \"web\" in dang.toml) a GraphQL expression that starts at an import's Mutation is one too, with no block written. "+
-		"It is not a Query: a query may be sent again, and a mutation is sent once by whoever performs it (GraphQL.run, Live's send)",
+		"It is not a Query: a query may be sent again, and a mutation is sent once by whoever performs it (GraphQL.send, Live's send)",
 	"the GraphQL import mutated, by name",
 	"the mutation's GraphQL document: its root fields aliased f0, f1, ..., which the server runs in that order, its arguments variables $v0, $v1, ...")
 
-// GraphQLOperationType is GraphQL.Operation[+t]: the interface of a Query
-// and a Mutation, their members, for what sends either on purpose, as
-// GraphQL.run does, once each call. Query and Mutation stay unrelated to
-// each other: a function taking a Query takes no Mutation, and one written
-// to take an Operation says it takes both.
-var GraphQLOperationType = newGraphQLOperationType("Operation", InterfaceKind, operationTypeParam,
-	"a GraphQL.Query or a GraphQL.Mutation: a GraphQL operation of one import, as data. "+
-		"What takes an Operation takes either, as GraphQL.run does, so it must send what it is given once; "+
-		"what sends a query again (a poll, a cache) takes a Query, which no Mutation is",
-	"the GraphQL import the operation is sent to, by name",
-	"the operation's GraphQL document: its root fields aliased f0, f1, ..., its arguments variables $v0, $v1, ...")
-
-// queryTypeParam, mutationTypeParam and operationTypeParam are the
-// parameters of Query, of Mutation and of Operation: the data its response
-// decodes to.
+// queryTypeParam and mutationTypeParam are the parameters of Query and of
+// Mutation: the data its response decodes to.
 var (
-	queryTypeParam     = hm.Rigid(hm.Freshen(hm.TypeVariable('t')))
-	mutationTypeParam  = hm.Rigid(hm.Freshen(hm.TypeVariable('t')))
-	operationTypeParam = hm.Rigid(hm.Freshen(hm.TypeVariable('t')))
+	queryTypeParam    = hm.Rigid(hm.Freshen(hm.TypeVariable('t')))
+	mutationTypeParam = hm.Rigid(hm.Freshen(hm.TypeVariable('t')))
 )
 
-func init() {
-	// A Query[t] is an Operation[t], and so is a Mutation[t].
-	GraphQLQueryType.addGenericSuper(GraphQLOperationType, []hm.Type{queryTypeParam})
-	GraphQLMutationType.addGenericSuper(GraphQLOperationType, []hm.Type{mutationTypeParam})
-}
-
-// operationOf is the type Operation[t].
-func operationOf(t hm.Type) hm.Type {
-	return NonNull(GraphQLOperationType.Instantiate([]hm.Type{t}))
-}
-
-// newGraphQLOperationType makes Query, Mutation, or the Operation both
-// are: they have the same members, what a host needs to send one and read
-// its response.
-func newGraphQLOperationType(name string, kind Kind, param hm.TypeVariable, doc, apiDoc, documentDoc string) *Type {
-	q := NewType(name, kind)
+// newGraphQLOperationType makes Query or Mutation: they have the same
+// members, what a host needs to send one and read its response, and no
+// type in common, so nothing written over one takes the other.
+func newGraphQLOperationType(name string, param hm.TypeVariable, doc, apiDoc, documentDoc string) *Type {
+	q := NewType(name, ObjectKind)
 	q.Qualifier = "GraphQL"
 	q.typeParams = []hm.TypeVariable{param}
 	q.variances = []hm.Variance{hm.Covariant}
@@ -125,13 +101,6 @@ func isGraphQLOperation(t hm.Type) bool {
 	return isGraphQLQuery(t) || isGraphQLMutation(t)
 }
 
-// takesGraphQLOperation reports whether t is a type that a Query or a
-// Mutation is wanted as: one of the two, or the Operation both are.
-func takesGraphQLOperation(t hm.Type) bool {
-	tt, ok := unwrapNonNull(t).(*Type)
-	return isGraphQLOperation(t) || ok && tt.Origin() == GraphQLOperationType
-}
-
 // A Query or a Mutation is opaque: what it holds is a request, which says
 // nothing of the data it would answer with. So nothing reads one as data:
 // shows it as text (toString, print, interpolation), encodes it, or compares
@@ -178,7 +147,7 @@ func operationIn(t hm.Type) hm.Type {
 func operationWithin(t hm.Type, seen map[*Type]bool) hm.Type {
 	switch v := t.(type) {
 	case hm.NonNullType:
-		if takesGraphQLOperation(v) {
+		if isGraphQLOperation(v) {
 			return v
 		}
 		return operationWithin(v.Type, seen)
@@ -193,7 +162,7 @@ func operationWithin(t hm.Type, seen map[*Type]bool) hm.Type {
 			}
 		}
 	case *Type:
-		if takesGraphQLOperation(v) {
+		if isGraphQLOperation(v) {
 			return v
 		}
 		if seen[v] || v.SourceSchema != nil || v.Kind != ObjectKind && v.Kind != InterfaceKind {
@@ -243,13 +212,10 @@ func opaqueComparison(ctx context.Context, left Node, lt hm.Type, right Node, rt
 
 // opaqueWhy says why op, an operation, can't be read as data.
 func opaqueWhy(op hm.Type) string {
-	switch {
-	case isGraphQLQuery(op):
-		return "a query is opaque, a request rather than the data it would fetch"
-	case isGraphQLMutation(op):
+	if isGraphQLMutation(op) {
 		return "a mutation is opaque, a request rather than the data it would answer with"
 	}
-	return "an operation is opaque, a request rather than the data it would answer with"
+	return "a query is opaque, a request rather than the data it would fetch"
 }
 
 // querySendMember is the member of a Query or Mutation object built by the
@@ -258,10 +224,9 @@ func opaqueWhy(op hm.Type) string {
 const querySendMember = "$send"
 
 func registerGraphQL() {
-	GraphQLModule.SetTypeDocString("GraphQL operations as data: Query, built by query blocks, Mutation, built by mutation blocks, and run, which sends one")
+	GraphQLModule.SetTypeDocString("GraphQL operations as data: Query, built by query blocks and sent by run, and Mutation, built by mutation blocks and sent by send")
 	GraphQLModule.AddObject("Query", GraphQLQueryType)
 	GraphQLModule.AddObject("Mutation", GraphQLMutationType)
-	GraphQLModule.AddObject("Operation", GraphQLOperationType)
 
 	r := TypeVar('r')
 	block := func(what string) func(ctx context.Context, args Args) (Value, error) {
@@ -282,37 +247,51 @@ func registerGraphQL() {
 	StaticMethod(GraphQLModule, "mutation").
 		Doc("the Mutation its block describes: a mutation block, holding a chain from a field of a GraphQL import's Mutation to a selection or a leaf (`Mutation.addUser(name: n).{{id}}`), " +
 			"a selection of its fields (`Test.Mutation.{{ ... }}`), or a record of those, which the server runs in order, in one request. " +
-			"Arguments are evaluated when the block is, and sent as variables. Nothing is sent until it is performed: by GraphQL.run, or a host (Live's send)").
+			"Arguments are evaluated when the block is, and sent as variables. Nothing is sent until it is performed: by GraphQL.send, or a host (Live's send)").
 		Block(hm.NewFnType(NewRecordType(""), mutationOf(r))).
 		Returns(mutationOf(r)).
 		Impl(block("mutation"))
 
 	StaticMethod(GraphQLModule, "run").
-		Doc("sends q, a Query or a Mutation, to its import and returns its data, in one request; a GraphQL error raises, a GraphQLError. " +
-			"Each call sends q once: a Mutation run twice mutates twice. " +
-			"Unavailable on the web target, where nothing waits for a response: a web app's queries and mutations are commands its host performs (see Live's fetch and send)").
-		Params("q", operationOf(r)).
+		Doc("sends q, a Query, to its import and returns its data, in one request; a GraphQL error raises, a GraphQLError. " +
+			"A Mutation is sent with GraphQL.send. " +
+			"Unavailable on the web target, where nothing waits for a response: a web app's queries are commands its host performs (see Live's fetch)").
+		Params("q", queryOf(r)).
 		Returns(r).
-		Impl(func(ctx context.Context, args Args) (Value, error) {
-			q, ok := args.Values["q"].(*Object)
-			if !ok {
-				return nil, fmt.Errorf("GraphQL.run: expected a Query or a Mutation, got %T", args.Values["q"])
-			}
-			send, found, err := q.Lookup(ctx, querySendMember)
-			if err != nil {
-				return nil, err
-			}
-			if !found {
-				return nil, fmt.Errorf("GraphQL.run: this %s can't be sent from here", q.Mod)
-			}
-			response, err := callFunc(ctx, send)
-			if err != nil {
-				return nil, err
-			}
-			decode, _, err := q.Lookup(ctx, "decode")
-			if err != nil {
-				return nil, err
-			}
-			return callFunc(ctx, decode, response)
-		})
+		Impl(sendOperation("run", "q"))
+
+	StaticMethod(GraphQLModule, "send").
+		Doc("sends m, a Mutation, to its import and returns its data, in one request; a GraphQL error raises, a GraphQLError. " +
+			"Each call sends m once: a Mutation sent twice mutates twice. A Query is sent with GraphQL.run. " +
+			"Unavailable on the web target, where nothing waits for a response: a web app's mutations are commands its host performs (see Live's send)").
+		Params("m", mutationOf(r)).
+		Returns(r).
+		Impl(sendOperation("send", "m"))
+}
+
+// sendOperation is GraphQL.<name>, which sends its argument param, a Query
+// or a Mutation the interpreter built, and decodes the response.
+func sendOperation(name, param string) func(ctx context.Context, args Args) (Value, error) {
+	return func(ctx context.Context, args Args) (Value, error) {
+		q, ok := args.Values[param].(*Object)
+		if !ok {
+			return nil, fmt.Errorf("GraphQL.%s: expected a Query or a Mutation, got %T", name, args.Values[param])
+		}
+		send, found, err := q.Lookup(ctx, querySendMember)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, fmt.Errorf("GraphQL.%s: this %s can't be sent from here", name, q.Mod)
+		}
+		response, err := callFunc(ctx, send)
+		if err != nil {
+			return nil, err
+		}
+		decode, _, err := q.Lookup(ctx, "decode")
+		if err != nil {
+			return nil, err
+		}
+		return callFunc(ctx, decode, response)
+	}
 }

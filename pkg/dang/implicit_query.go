@@ -179,11 +179,11 @@ func wanting(want hm.Type, err error) error {
 func wantsQuery(err error) bool {
 	var wanted *wantedError
 	if errors.As(err, &wanted) {
-		return takesGraphQLOperation(wanted.want)
+		return isGraphQLOperation(wanted.want)
 	}
 	var mismatch hm.UnificationError
 	if errors.As(err, &mismatch) {
-		return takesGraphQLOperation(mismatch.Want)
+		return isGraphQLOperation(mismatch.Want)
 	}
 	return false
 }

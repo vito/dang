@@ -154,7 +154,7 @@ func TestMustUseInScripts(t *testing.T) {
 	for name, tc := range map[string]struct{ src, want string }{
 		"a mutation block statement": {
 			src:  "GraphQL.mutation { Mutation.addUser(name: \"x\").{{name}} }\nprint(\"added\")",
-			want: "this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, `GraphQL.run(...)`",
+			want: "this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, `GraphQL.send(...)`",
 		},
 		"a query block statement": {
 			src:  "GraphQL.query { users.{{name}} }\nprint(\"read\")",

@@ -376,11 +376,11 @@ func TestWebTargetRefused(t *testing.T) {
 	for name, tc := range map[string]struct{ src, want string }{
 		"GraphQL.run": {
 			"pub names: [String!]! {\n  GraphQL.run(GraphQL.query { users.{{name}} }).map { u => u.name }\n}\n",
-			"GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch (a mutation with send) and compute with the data in .map: `emit fetch(q).map { data => ... }`",
+			"GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch and compute with the data in .map: `emit fetch(q).map { data => ... }`",
 		},
-		"GraphQL.run of a mutation": {
-			"pub added: String! {\n  GraphQL.run(GraphQL.mutation { Mutation.addUser(name: \"x\").{{name}} }).name\n}\n",
-			"GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch (a mutation with send) and compute with the data in .map: `emit fetch(q).map { data => ... }`",
+		"GraphQL.send": {
+			"pub added: String! {\n  GraphQL.send(GraphQL.mutation { Mutation.addUser(name: \"x\").{{name}} }).name\n}\n",
+			"GraphQL.send is unavailable on the web target: it sends a mutation from where the program runs and waits for the response, and here a host sends the mutations. Emit it with Live's send and compute with the data in .map: `emit send(m).map { data => ... }`",
 		},
 		"a held handle": {
 			"let u = user(name: \"x\")\n",
@@ -722,8 +722,8 @@ func TestTargetModuleCaches(t *testing.T) {
 }
 
 // Std modules are one module for every target (see loadStdModule): none
-// calls GraphQL.run, the one thing in them a target could change, and a
-// cache of them serves builds for both.
+// calls GraphQL.run or GraphQL.send, the things in them a target could
+// change, and a cache of them serves builds for both.
 func TestStdModulesHaveOneTarget(t *testing.T) {
 	require.NoError(t, fs.WalkDir(stdFS, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".dang") {
@@ -732,6 +732,7 @@ func TestStdModulesHaveOneTarget(t *testing.T) {
 		source, err := fs.ReadFile(stdFS, path)
 		require.NoError(t, err)
 		require.NotContains(t, string(source), "GraphQL.run", "%s: a std module is shared by builds for every target", path)
+		require.NotContains(t, string(source), "GraphQL.send", "%s: a std module is shared by builds for every target", path)
 		return nil
 	}))
 

@@ -19,6 +19,7 @@ func TestWebTargetLacksJS(t *testing.T) {
 		noYAML = "YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet"
 		noTOML = "TOML is unavailable on the web target: compiled to JS, there is no TOML encoding or decoding yet"
 		noRun  = "GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response"
+		noSend = "GraphQL.send is unavailable on the web target: it sends a mutation from where the program runs and waits for the response"
 	)
 	for name, tc := range map[string]struct{ update, rest, want string }{
 		"YAML.decode": {
@@ -68,12 +69,29 @@ func TestWebTargetLacksJS(t *testing.T) {
 			want:   noRun,
 		},
 		"run through a selection, aliased": {
-			update: "let g = GraphQL.{{send: run}}",
+			update: "let g = GraphQL.{{go: run}}",
 			want:   noRun,
 		},
 		"run through a held GraphQL's selection": {
 			update: "let g = GraphQL\n    let r = g.{{run}}",
 			want:   noRun,
+		},
+		// GraphQL.send, which sends a mutation and waits, the same.
+		"send": {
+			update: "names = [GraphQL.send(GraphQL.mutation { Mutation.addUser(name: msg).{{name}} }).name]",
+			want:   noSend,
+		},
+		"send through a selection": {
+			update: "let s = GraphQL.{{send}}\n    names = [s.send(GraphQL.mutation { Mutation.addUser(name: msg).{{name}} }).name]",
+			want:   noSend,
+		},
+		"send through a selection, aliased": {
+			update: "let g = GraphQL.{{run: send}}",
+			want:   noSend,
+		},
+		"send through a held GraphQL's selection": {
+			update: "let g = GraphQL\n    let s = g.{{send}}",
+			want:   noSend,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -111,7 +129,7 @@ func TestWebTargetLacksJSScripts(t *testing.T) {
 	dir := writeFiles(t, mutationFiles("", `import Test
 
 let t = Test
-let r = GraphQL.{{run}}
+let r = GraphQL.{{run, send}}
 print(YAML.encode({{a: 1}}))
 print(9223372036854775807)
 print(GraphQL.query { serverName }.document)

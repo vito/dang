@@ -59,7 +59,7 @@ func TestWebTargetMutationMisused(t *testing.T) {
 	}{
 		"fetched": {
 			update: "emit fetch(Mutation.addUser(name: msg).{{name}}).map { u => u.name }",
-			want:   "cannot use GraphQL.Mutation[{name: String!}!]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.run or Live's send",
+			want:   "cannot use GraphQL.Mutation[{name: String!}!]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or Live's send",
 		},
 		"a held mutation fetched": {
 			update: "let m = GraphQL.mutation { Mutation.addUser(name: msg).{{name}} }\n    emit fetch(m).map { u => u.name }",

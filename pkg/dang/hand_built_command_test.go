@@ -81,9 +81,9 @@ func TestHandBuiltGraphQLCommands(t *testing.T) {
 		"a mutation that takes no answer": {
 			update: `emit Cmd("graphql", "mutation", args: Mutation.removeUser(name: msg).request)`,
 		},
-		"through an Operation": {
-			update: `emit viaOp(Mutation.removeUser(name: msg)).map { gone => msg }`,
-			rest:   "\nlet viaOp[r](o: GraphQL.Operation[r]!): Cmd[r]! {\n  Cmd(\"graphql\", \"query\", args: o.request).decoding { res => o.decode(res) }\n}\n",
+		"through a helper over Mutations": {
+			update: `emit viaHelper(Mutation.removeUser(name: msg)).map { gone => msg }`,
+			rest:   "\nlet viaHelper[r](m: GraphQL.Mutation[r]!): Cmd[r]! {\n  Cmd(\"graphql\", \"query\", args: m.request).decoding { res => m.decode(res) }\n}\n",
 		},
 		// Refused when the query's answer makes it.
 		"chained on a query's answer": {

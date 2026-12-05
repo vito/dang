@@ -92,10 +92,6 @@ func TestOperationsAreOpaque(t *testing.T) {
 			rest:   "\ntype Holder {\n  pub q: GraphQL.Query[String!]!\n}\n",
 			want:   "cannot compare Holder! with Holder!: " + opaqueQuery,
 		},
-		"an Operation to text": {
-			rest: "\nlet show(o: GraphQL.Operation[String!]!): String! { toString(o) }\n",
-			want: "cannot convert GraphQL.Operation[String!]! to text: an operation is opaque, a request rather than the data it would answer with",
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := targetFiles("web", liveApp(tc.update, "", tc.rest), queryLibrary, "")

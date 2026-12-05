@@ -75,16 +75,27 @@ func inQueryBlock(ctx context.Context) bool {
 	return in
 }
 
-// errGraphQLRunOnWeb is GraphQL.run on the web target, where a host sends
-// the queries.
-var errGraphQLRunOnWeb = errors.New("GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch (a mutation with send) and compute with the data in .map: `emit fetch(q).map { data => ... }`")
+// errGraphQLOnWeb is GraphQL.run or GraphQL.send, named name, on the web
+// target, where a host sends the queries and mutations; nil for another
+// member of GraphQL.
+func errGraphQLOnWeb(name string) error {
+	switch name {
+	case "run":
+		return errors.New("GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch and compute with the data in .map: `emit fetch(q).map { data => ... }`")
+	case "send":
+		return errors.New("GraphQL.send is unavailable on the web target: it sends a mutation from where the program runs and waits for the response, and here a host sends the mutations. Emit it with Live's send and compute with the data in .map: `emit send(m).map { data => ... }`")
+	}
+	return nil
+}
 
-// checkGraphQLRun refuses GraphQL.run, the member name selected at n off
-// recv, the builtin import, on the web target: by a selection
-// (`GraphQL.run`) or a field of a `{{ }}` one (`GraphQL.{{run}}`).
+// checkGraphQLRun refuses GraphQL.run and GraphQL.send, the member name
+// selected at n off recv, the builtin import, on the web target: by a
+// selection (`GraphQL.run`) or a field of a `{{ }}` one (`GraphQL.{{run}}`).
 func checkGraphQLRun(ctx context.Context, recv hm.Type, name string, n SourceLocatable) error {
-	if t, ok := unwrapNonNull(recv).(*Type); ok && t == GraphQLModule && name == "run" && isWebTarget(ctx) {
-		return NewInferError(errGraphQLRunOnWeb, n)
+	if t, ok := unwrapNonNull(recv).(*Type); ok && t == GraphQLModule && isWebTarget(ctx) {
+		if err := errGraphQLOnWeb(name); err != nil {
+			return NewInferError(err, n)
+		}
 	}
 	return nil
 }

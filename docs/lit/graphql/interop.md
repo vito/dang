@@ -249,7 +249,8 @@ host sends them. In a module declaring `target = "web"` every GraphQL
 expression is a query block, written or not (`users.{{ name }}` there is a
 `GraphQL.Query`, and sends nothing), which Live's `fetch` makes a command
 of, or, when it starts at `Mutation`, a mutation block ([#mutation-blocks]);
-`GraphQL.run` is unavailable. See [#graphql-on-the-web-target].
+`GraphQL.run` and `GraphQL.send` are unavailable. See
+[#graphql-on-the-web-target].
 
 ## Lists of objects
 
@@ -331,16 +332,16 @@ touch.document
 - arguments are ordinary expressions, evaluated when the block is, and sent as **variables**, as a query block's are
 - a `GraphQL.Mutation` has a `GraphQL.Query`'s members (`api`, `document`, `variables`, `request`, `decode`) and is a **different type**: a query may be sent again, refetched or cached, and a mutation may not, so nothing that takes a `Query` accepts a `Mutation`, nor the reverse
 - the two blocks don't mix: a query's root field in a mutation block, and a mutation in a query block, are compile errors that name the other block
-- both are a `GraphQL.Operation[t]`, the interface of their members, which is what `GraphQL.run` takes: a function written to take an `Operation` takes either, and says so
-- a `Query` or a `Mutation` whose value goes nowhere does nothing, so it is a compile error, on every target: a statement, the tail of an `if`, `case`, `rescue` or block used as one, a block `each` runs, a `let` nothing in its block reads. `GraphQL.mutation { ... }` on a line of its own is `this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, GraphQL.run(...)`. Live's `Cmd` is held to the same rule ([#web-mutations]). What the REPL shows is used: each form of an entry at the prompt, the last of a docs example
+- no type is both: `GraphQL.run` takes a `Query` and `GraphQL.send` a `Mutation`, and each refuses the other's, naming the one to use: `GraphQL.run(touch)` is `cannot use GraphQL.Mutation[…]! as GraphQL.Query[r]!: a mutation is not a query, … a mutation is sent once, by GraphQL.send or Live's send`
+- a `Query` or a `Mutation` whose value goes nowhere does nothing, so it is a compile error, on every target: a statement, the tail of an `if`, `case`, `rescue` or block used as one, a block `each` runs, a `let` nothing in its block reads. `GraphQL.mutation { ... }` on a line of its own is `this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, GraphQL.send(...)`. Live's `Cmd` is held to the same rule ([#web-mutations]). What the REPL shows is used: each form of an entry at the prompt, the last of a docs example
 
-`GraphQL.run` sends one, **once**, and returns its data. Holding the
+`GraphQL.send` sends one, **once**, and returns its data. Holding the
 `Mutation`, reading its members, or passing it around sends nothing, unlike
-the handle of an ordinary mutation above; only `run` does, once each time it
+the handle of an ordinary mutation above; only `send` does, once each time it
 is called:
 
 ```dang
-GraphQL.run(touch).id
+GraphQL.send(touch).id
 ```
 
 Ordinary mutations, read as they go, work as they always did. A web app

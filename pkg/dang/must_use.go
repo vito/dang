@@ -212,5 +212,5 @@ func useIt(ctx context.Context, kind string) string {
 	case kind == "query":
 		return "a query block only describes a read: run it, `GraphQL.run(...)`"
 	}
-	return "a mutation block only describes a change: send it, `GraphQL.run(...)`"
+	return "a mutation block only describes a change: send it, `GraphQL.send(...)`"
 }

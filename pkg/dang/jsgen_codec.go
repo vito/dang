@@ -568,10 +568,12 @@ func (g *jsGen) builtinStatic(fn *jsFn, sc *jsScope, s *Select, c *FunCall, call
 	if msg := jsUnsupportedStatic(mod); msg != "" {
 		return g.failAt(s, "%s", msg), true
 	}
-	if mod == GraphQLModule && def.Name == "run" {
-		// A backstop: inference refuses it first, as CompileJS infers for
-		// the web target (see checkGraphQLRun).
-		return g.failAt(s, "%s", errGraphQLRunOnWeb), true
+	if mod == GraphQLModule {
+		if err := errGraphQLOnWeb(def.Name); err != nil {
+			// A backstop: inference refuses it first, as CompileJS infers
+			// for the web target (see checkGraphQLRun).
+			return g.failAt(s, "%s", err), true
+		}
 	}
 	helper := "$B[" + jsQuote(mod.Named) + "]." + def.Name
 	if c == nil && !called {

@@ -526,7 +526,7 @@ func TestHostsAgreeOnMutations(t *testing.T) {
 		"fetched": {
 			update: "emit fetch(" + adds + ").map { u => u.name }",
 			want: []string{
-				"cannot use GraphQL.Mutation[{name: String!}!]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.run or Live's send",
+				"cannot use GraphQL.Mutation[{name: String!}!]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or Live's send",
 			},
 		},
 		"in a query block": {

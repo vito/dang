@@ -17,7 +17,7 @@ package dang
 // record of those), typed Mutation[T], its document a `mutation`. The two
 // don't mix: a block of one names the other where it finds its fields.
 // What a Mutation adds is a promise its type carries to whoever performs
-// it: it is sent once (see GraphQL.run, and Live's send).
+// it: it is sent once (see GraphQL.send, and Live's send).
 //
 // A query block's body is one of:
 //   - a selection from an import's root fields, its receiver the import:

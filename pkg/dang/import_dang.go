@@ -132,11 +132,12 @@ type stdModuleKey struct{ dir string }
 // it, or per WithStdModuleCache cache.
 //
 // A std module is one module for every target, so builds for different
-// targets may share it. The target changes what two things mean: a GraphQL
-// expression, read from a schema import, and GraphQL.run. A std module has
-// no schema import, as it has no dang.toml (see parseStdModuleBlocks: its
-// imports are the builtin ones and other std modules), and none calls
-// GraphQL.run (TestStdModulesHaveOneTarget holds them to that).
+// targets may share it. The target changes what three things mean: a
+// GraphQL expression, read from a schema import, GraphQL.run and
+// GraphQL.send. A std module has no schema import, as it has no dang.toml
+// (see parseStdModuleBlocks: its imports are the builtin ones and other std
+// modules), and none calls GraphQL.run or GraphQL.send
+// (TestStdModulesHaveOneTarget holds them to that).
 func loadStdModule(ctx context.Context, name, dir string) (*dangModule, error) {
 	cache := dangModuleCacheFromContext(ctx)
 	if std, ok := ctx.Value(stdModuleCacheKey{}).(*sync.Map); ok {
