@@ -1,0 +1,195 @@
+{
+  "reviewer": "r4-skeptic",
+  "perspective": "skeptical maintainer focused on scope",
+  "tip": "397a212",
+  "scores": {
+    "overall": {"round4": 4, "round5": 4, "round6": 5},
+    "areas": {"language": 6, "graphql": 5, "js-backend": 4, "live-host": 5, "docs": 4, "landability": 3}
+  },
+  "verdict": "The declared target is the right home for the rule, but the stack keeps growing upward (17 PRs, 190 commits, nothing landed) and the implicit form trades the deleted backend mirror for a second meaning of every GraphQL expression, chosen by a config file.",
+  "moved": "Up: the reach mirror is gone, nothing is keyed on a name any more, and the rule is carried by types with good errors. Held down: #354 is only 15% smaller than the check it replaced (non-test Go net +903 against +1,068), mutations added another +500 with no demo using them, and I found silent cases the implicit form creates.",
+  "measurements": {
+    "label": "real (git diff --numstat at the tip, generated files excluded)",
+    "non_test_go": {
+      "#352 reach check vs round-4 tip": "+1271 -203 (net +1068)",
+      "#354 web target vs round-4 tip": "+1073 -170 (net +903)",
+      "#352 -> #354": "+1202 -1367 (net -165)",
+      "#357 mutations": "+667 -167 (net +500), plus tests +1467 -14",
+      "whole stack vs main": "+17543 -873, plus JS +2551, hand-written Dang +4523, docs +996, tests +12346"
+    },
+    "where_354_went": "target.go 319 (declaration, pinning, caches, imported-error notes), implicit_query.go 228, ast_expressions.go +109, query_block.go +78, import_dang.go +47",
+    "stack": "190 commits in under 4 days (2026-12-01 21:52 to 2026-12-05 19:19), 0 merged",
+    "consumers": "demos use explicit query { } 8 times, an implicit expression 0 times, a mutation 0 times; implicit and mutation forms appear only in pkg/live/testdata",
+    "js_conformance": "303 of 382 pass, unchanged since round 4"
+  },
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Land the web-independent layers on main now, as their own PRs: #340 module identity, #344 parser speedup, #345 papercuts, #349 named fragments, #335 generics without contravariance and sealing, and the DateTime scalar from #342. Reorder the stack so these sit at the bottom, then rebase the web half on the result.",
+      "why": "Nothing has landed in 190 commits and every round adds a layer on top. These would be worth merging if no web app existed, and landing them shrinks what a reviewer of the web half has to hold.",
+      "area": "landability",
+      "overall_after": 6,
+      "size": "M",
+      "verify": "main contains them; git rev-list --count main..mutation-blocks drops well below 190; the remaining diff no longer touches fragments.go, generics.go or import_dang.go.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Cut the implicit form. Keep target = \"web\" and keep typed Query and Mutation values, but make a GraphQL expression outside a query or mutation block one error on the web target, naming the block to write. Delete implicit_query.go, the two as-data pitfalls and the null-test, interpolation and discarded-mutation special cases.",
+      "why": "The implicit form makes the same source mean two things depending on the root module's dang.toml, and it fails silently where a value of any type is accepted: print(primaryUser.name) prints a query description, and a mutation bound to an unused let, left in an if body or returned from an each block is never sent. Each silent case needs its own special-case error. No demo uses the implicit form, so the saving is the eight characters of query { }.",
+      "area": "graphql",
+      "overall_after": 6,
+      "size": "M",
+      "verify": "The p1 and q1 probes in this file both fail to check with one message; demos are unchanged; TestJSMatchesServer passes with testdata/mutation and testdata/implicit rewritten to blocks; open call statement-mutation no longer exists.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "Move the web product out of the core binary until web is a declared goal: pkg/live, dang serve and build --target web into a separate command or module that imports pkg/dang, and say experimental on docs/lit/web-apps.md and the std modules page.",
+      "why": "The language CLI now ships a credential-holding proxy that relays mutations for anything reaching its port. That is a web server's security surface on a side project whose README asks for maintainability in very limited time.",
+      "area": "live-host",
+      "overall_after": 6,
+      "size": "M",
+      "verify": "go list -deps ./cmd/dang shows no pkg/live; the web command has its own tests; the docs page opens with the experimental note.",
+      "evidence": "read"
+    },
+    {
+      "rank": 4,
+      "change": "Let the declared target carry the JS backend's static refusals at check time: YAML and TOML statics, Int literals beyond 53 bits, and GraphQL input constructors, each with the backend's own message. With a declared target this is a lookup on the node (jsUnsupportedStatic already exists), not a model of what the backend compiles.",
+      "why": "The PR promises one verdict, and it holds only for GraphQL reads. A web-target module using YAML.encode, a 64-bit literal and CreateUserInput(...) checks and runs under dang, then fails the build with three errors, one of them the misleading unresolved name \"CreateUserInput\".",
+      "area": "js-backend",
+      "overall_after": 5.5,
+      "size": "S",
+      "verify": "The p4 probe fails at check with the same three locations the build reports; the shared verdict helper in implicit_query_test.go gains those rows.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "Split #357. Move the host fixes that also apply to queries (once-only /perform, answering after the client leaves, cacheability decided by parsing) down into the #347/#350 layers. Hold the Mutation surface as a top layer marked experimental until a demo needs it.",
+      "why": "Mutations were bound to be needed if the web half is real, and the design is economical (same planner). The timing is wrong: +500 non-test Go and a new public interface on an unmerged host, with a test app as the only consumer.",
+      "area": "landability",
+      "overall_after": 5.5,
+      "size": "S",
+      "verify": "The query-only stack passes TestJSMatchesServer with the repeat-/perform case; the mutation layer's diff touches only mutation code.",
+      "evidence": "read"
+    },
+    {
+      "rank": 6,
+      "change": "Document emit, handle and emits rows, generic type declarations and variance in docs/lit, or cut what has no consumer: collect, contravariant parameters with sealed methods, @js bindings, GraphQL.Operation and --graphql-ttl.",
+      "why": "Every Live example uses emit, Component[Msg!] and Cmd[m], and docs/lit explains none of them; they are described only in the agent skill files. The items listed for cutting have no use in demos, std modules, the prelude or the test apps.",
+      "area": "docs",
+      "overall_after": 5.5,
+      "size": "M",
+      "verify": "grep docs/lit for emits and for a generic type declaration finds a chapter with runnable examples; grep for the cut names finds nothing outside history.",
+      "evidence": "real"
+    },
+    {
+      "rank": 7,
+      "change": "Run the two tests from round 4 before adding another layer: build the next core feature on main and measure how much of the work lands in jsgen, runtime.js and pkg/live; and build one web app against the API Dang exists for, or state in the docs that the web target is not for Dagger.",
+      "why": "The handles limit means Dagger-style chains cannot be written in a web build, so the web target cannot use the API the README gives as the language's reason. That is the clearest evidence so far that this is a second product, and it should be a stated decision, not a known limit.",
+      "area": "landability",
+      "overall_after": 5.5,
+      "size": "M",
+      "verify": "A short decision note in the repo with the measured share and the answer on Dagger; the handles open call closes with it.",
+      "evidence": "recalled"
+    }
+  ],
+  "lower": [
+    "Letting GraphQL handles flow on the web target with a JS chain runtime: a third way to execute GraphQL, and it gives up the proxy's exact-document allow-list.",
+    "Adding a host-run task { } block: a third execution mode beside the interpreter and compiled JS.",
+    "Making a library's target inferred or per-function to recover precision: that is the reach check again, or colored functions.",
+    "Patching each silent implicit case with another special-case error instead of cutting the implicit form.",
+    "Adding another layer (subscriptions, routing, server push, a finer cache) before anything below it has landed.",
+    "Merging the stack to main as one unit."
+  ],
+  "ceiling": {
+    "score": 7,
+    "blocked_by": "A second backend that has to track the interpreter for good (303 of 382 conformance tests, with GraphQL handles and Dagger IDs out of reach by design), and no stated decision or outside user for Dang as a web language. With one maintainer, that carrying cost is what keeps it below 8."
+  },
+  "calls": {
+    "handles": {
+      "pick": "keep",
+      "why": "Both alternatives add an execution model. Say in the docs that the web target is for data-shaped APIs and not for Dagger-style builders."
+    },
+    "target": {
+      "pick": "keep the root module's declared target",
+      "why": "Checking a library by who imports it is the honest platform split; the precision it gives up is what cost 1,068 lines last round. The script-under-a-web-dang.toml case should be an error, not a printed query, which cutting the implicit form gives."
+    },
+    "mutation-types": {
+      "pick": "no Operation: GraphQL.run(q) and GraphQL.send(m)",
+      "why": "It mirrors Live's fetch and send, removes a public type whose only job is one overload, and keeps the compile-time difference between resendable and once-only that a single type would lose."
+    },
+    "input-nulls": {
+      "pick": "add input constructors to the JS backend; until then refuse them at check on the web target",
+      "why": "Today the two targets need different source for the same input and put different data on the wire, and the constructor passes check then fails the build as an unresolved name. Closing a backend disagreement is conformance work, not new surface. Omitting nulls would remove the ability to clear a field."
+    },
+    "statement-mutation": {
+      "pick": "moot if the implicit form is cut; otherwise keep the error and drop the last-statement exception",
+      "why": "The exception lets a mutation do nothing silently, and the rule already misses unused lets, if bodies and block results."
+    },
+    "multi-root": {
+      "pick": "one root field per mutation",
+      "why": "One command, one effect is a guarantee the app can rely on; a partial effect is a paragraph in the docs. Sequence with andThen."
+    },
+    "cache-drop": {
+      "pick": "keep the coarse drop",
+      "why": "Anything finer is cache-invalidation policy in an experimental host. Removing --graphql-ttl altogether would be the cheaper answer still; no demo uses it."
+    }
+  },
+  "defects": [
+    {
+      "title": "Discarded mutations pass silently on the web target",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "dang.toml: target = \"web\" with [imports.Test]. main.dang:\nimport Test\nlet id: ID! = \"User:1\"\nlet go(id: ID!): String! {\n  let m = Mutation.deleteUser(id: id)\n  \"done\"\n}\nif (true) { Mutation.deleteUser(id: id) }\n[id].each { i => Mutation.deleteUser(id: i) }\nprint(go(id))\nThen: dang .",
+      "expected": "The \"this mutation is never sent\" error for each of the three, as for a bare statement.",
+      "actual": "Checks clean and prints done; nothing is sent. A mutation as the last top-level statement is also accepted, by design, and also does nothing."
+    },
+    {
+      "title": "The web-target check accepts what the JS build refuses",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "dang.toml: target = \"web\" with [imports.Test]. main.dang:\nimport Test\nlet big = 9223372036854775807\nlet text = YAML.encode({{a: 1}})\nlet input = CreateUserInput(name: \"Ada\", email: \"a@b.c\")\nprint(text)\nThen: dang . ; dang build --target js . -o out.js",
+      "expected": "One verdict from both commands, with a message for the input constructor that says to write a record.",
+      "actual": "dang . prints a: 1. The build fails: Int literal outside the 53-bit range, YAML not supported, and unresolved name \"CreateUserInput\"."
+    },
+    {
+      "title": "JSON.encode of a GraphQL.Query crashes the interpreter and works in JS",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "No target needed. import Test\nlet q = GraphQL.query { serverInfo.version }\nprint(JSON.encode(q))",
+      "expected": "A type error, or the same output on both backends.",
+      "actual": "Interpreter: JSON.encode: json: unsupported type: func(context.Context, dang.ValueScope, map[string]dang.Value) (dang.Value, error). Compiled to JS and run under node (web target, implicit query): prints the query's fields as JSON."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "The same script, under a dang.toml that says target = \"web\"",
+      "label": "real",
+      "lang": "dang",
+      "code": "import Test\n\nprint(primaryUser.name)",
+      "output": "{{api: \"Test\", document: \"query Query { f0: primaryUser { name } }\", variables: \"{}\", request: \"{\\\"api\\\":\\\"Test\\\",\\\"query\\\":\\\"query Query { f0: primaryUser { name } }\\\",\\\"variables\\\":{},\\\"operationName\\\":\\\"Query\\\"}\"}}"
+    },
+    {
+      "title": "Three mutations that are never sent, and no error",
+      "label": "real",
+      "lang": "dang",
+      "code": "import Test\n\nlet id: ID! = \"User:1\"\n\nlet go(id: ID!): String! {\n  let m = Mutation.deleteUser(id: id)\n  \"done\"\n}\n\nif (true) { Mutation.deleteUser(id: id) }\n[id].each { i => Mutation.deleteUser(id: i) }\nprint(go(id))",
+      "output": "done"
+    },
+    {
+      "title": "Checks and runs on the web target; the build refuses all three lines",
+      "label": "real",
+      "lang": "dang",
+      "code": "import Test\n\nlet big = 9223372036854775807\nlet text = YAML.encode({{a: 1}})\nlet input = CreateUserInput(name: \"Ada\", email: \"a@b.c\")\nprint(text)",
+      "output": "$ dang .\na: 1\n$ dang build --target js . -o out.js\njs: unsupported:\n  main.dang:3:11: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range\n  main.dang:4:12: YAML encoding and decoding are not supported by the JS backend yet\n  main.dang:5:13: unresolved name \"CreateUserInput\""
+    },
+    {
+      "title": "What the web target would say with the implicit form cut",
+      "label": "sketch",
+      "lang": "text",
+      "code": "Error: on the web target GraphQL is written in a block, which a host sends:\n  query { primaryUser.name }      with Live: emit query { ... }.map { name => ... }\n  --> main.dang:3:7\n   3 | print(primaryUser.name)\n             ^^^^^^^^^^^^^^^^",
+      "output": ""
+    }
+  ]
+}
