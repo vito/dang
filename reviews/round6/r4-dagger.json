@@ -1,0 +1,201 @@
+{
+  "reviewer": "r4-dagger",
+  "perspective": "Dagger maintainer and author of Dagger modules and scripts in Dang",
+  "tip": "397a212",
+  "scores": {
+    "overall": {"round4": 5, "round5": 5, "round6": 6},
+    "areas": {"language": 7, "graphql": 6, "js-backend": null, "live-host": 5, "docs": 6, "landability": 4}
+  },
+  "verdict": "The declared web target is the first rule that provably leaves Dagger scripts and modules alone, and a Dagger UI's simple pieces can now be written, but I would not build one yet: object arguments, calls over two minutes and ordinary helper code are still out of reach.",
+  "moved": "Up one: the rule is now a declared target carried by the type checker, scripts that import Live read GraphQL again, startup is unchanged against the round-4 tip, and I found that an object's id kept as data can be re-entered through node(id:) on both backends. Held back: an id still can't be passed where an object argument is wanted, a query written as a statement silently does nothing, and both hosts answer an import that takes over two minutes with a failure.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Let a fetch outlive two minutes and stop it blocking the visitor. Under --server, send the request outside visitor.mu and outside client.js's single pump, and dispatch the answer when it arrives; drop the fixed performTimeout (pkg/live/server.go:241) and the WriteTimeout on /perform and /graphql (pkg/live/live.go:231) in favour of a --request-timeout flag with no limit by default; add a way to cancel a pending command.",
+      "why": "Dagger calls take minutes. At the tip both hosts answer a call over two minutes with a failure while the engine keeps working, and under --server every click waits behind the call. This alone would let me build the UI that fits Dagger's API today: a dashboard over a module's own functions, which take scalar arguments.",
+      "area": "live-host",
+      "overall_after": 7,
+      "size": "M",
+      "verify": "A pkg/live test with an import whose resolver sleeps three minutes (fake clock): the command is answered with the data on both hosts, and under --server an event posted meanwhile is handled before the answer.",
+      "evidence": "read"
+    },
+    {
+      "rank": 2,
+      "change": "Add a host-run block for ordinary Dang, e.g. Live's task { ... }: Cmd[r]. Its body is checked for the script target and runs in the interpreter on the host, off the visitor's queue; its captures and result are data, as a query block's variables are. Compiled to JS the body stays out of the bundle and is registered by index, as documents are in the query manifest.",
+      "why": "Handles don't flow on the web target, so no existing Dagger helper (a function taking or returning Container!) can be used from a web build, and a library holding one can't even be imported. A task block is the only alternative that keeps that code unchanged and keeps the proxy's allow-list.",
+      "area": "graphql",
+      "overall_after": 7,
+      "size": "L",
+      "verify": "A testdata app whose update emits task { Helpers.version(Helpers.withTools(Helpers.base)) } against a Dagger-shaped schema passes TestJSMatchesServer, with Helpers also run by a script.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "In query and mutation blocks, and in web-target expressions, accept an ID value where an argument marked @expectedType wants an object, and let an @expectedType ID leaf such as sync be selected as a plain ID. Reword the object-argument error to say so.",
+      "why": "This gives Dagger composition without handles. An id selected as data already re-enters through node(id: id).{{ ... on Container {{ ... }} }} on both backends; the one missing step is passing that id as an argument, which today fails with `cannot use ID! as Dag.Directory!`. The current error advises exactly the thing that doesn't type-check.",
+      "area": "graphql",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "let build(src: ID!): GraphQL.Query[String!]! { container.from(\"alpine\").withDirectory(\"/src\", src).stdout } compiles to a document with `source: $v2` and `$v2: ID!`, identical from the interpreter and the JS build; a testdata app chains fetch(git(url).head.tree.id).andThen { id => fetch(build(id)) }.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Refuse (or at least warn about) any implicit query whose value is discarded on the web target, as a discarded mutation already is: `this query is never fetched`.",
+      "why": "Dagger has no mutations; its effects (publish, export, up) are query fields. The script idiom `ctr.publish(addr)` on a line of its own type-checks in a web app, sends nothing, and the app carries on as if it had published.",
+      "area": "graphql",
+      "overall_after": 6,
+      "size": "S",
+      "verify": "The app in defects[0] fails to check with that message from dang <dir>, both serve modes, the JS build and the editor.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "Make every web-target refusal in a file that doesn't itself sit beside the declaring dang.toml name that file (`checked for the web target, which /repo/dang.toml declares`), and have an embedder that supplies its own imports (the Dagger SDK) pin the script target explicitly instead of inheriting one found by walking up from the module's directory (pinTarget in pkg/dang/target.go).",
+      "why": "This is what keeps 'Dagger modules are untouched' true. A script under a web dang.toml is refused with a message that never says why, and by my reading a Dagger module with no dang.toml of its own in a repository whose root declares the web target would be checked for the web too.",
+      "area": "graphql",
+      "overall_after": 6,
+      "size": "S",
+      "verify": "A test loading a module through ContextWithImportConfigs from a directory under a web dang.toml reads GraphQL as a script; the script case's error names the dang.toml.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "Let Live's send take any GraphQL.Operation, so a query can be sent once, and never keep a response the proxy relayed for a send under --graphql-ttl.",
+      "why": "The once-only guarantees are keyed on the operation being a GraphQL mutation, and Dagger has none. send(container.from(image).publish(to)) is refused, so a Dagger effect can only be fetched, which the types describe as safe to send again and which --graphql-ttl would answer from its cache.",
+      "area": "live-host",
+      "overall_after": 6,
+      "size": "S",
+      "verify": "The refused snippet compiles; a proxy test shows two sends of the same query document reach the import twice under a TTL, and one command reaches it once.",
+      "evidence": "real"
+    },
+    {
+      "rank": 7,
+      "change": "Report a type name two imports provide as the ambiguity it is (`ambiguous reference to \"Node\": provided by imports [Dag HTML]`), as values already are.",
+      "why": "A schema with a Relay Node interface, which the docs say Dagger engines expose, breaks every documented `view: Node[Msg!]!` with `type Node does not take type arguments`.",
+      "area": "language",
+      "overall_after": 6,
+      "size": "S",
+      "verify": "An error golden for a module importing HTML and a schema that declares Node.",
+      "evidence": "real"
+    }
+  ],
+  "lower": [
+    "Letting handles flow by adding a JS chain runtime and giving up the proxy's exact-document allow-list: for an engine whose query variables are already exec on the host, arbitrary documents from a page are worse, and Dagger helpers would still need id round trips.",
+    "Guessing the target again from an import, a name or a parent directory, or letting it reach Dagger modules by default.",
+    "Compiling JS to wait for responses so that reads 'just work': it frees the page only to freeze it for minutes.",
+    "Putting more web-only code in the prelude: every Dagger function call pays for it at startup.",
+    "Folding Query and Mutation into one type told apart at run time, without first giving effectful queries a once-only path."
+  ],
+  "ceiling": {
+    "score": 8,
+    "blocked_by": "No progress or log streaming for long calls (Dagger reports progress as telemetry, not as GraphQL responses), no authentication story for a host whose variables can run commands, nothing here has run against a live engine (my probes use a Dagger-shaped stand-in schema), and the stack is seventeen draft PRs whose GraphQL rule was rewritten three times in three rounds."
+  },
+  "calls": {
+    "handles": {
+      "pick": "Keep handles out of the web target; accept ids as object arguments now, and add a host-run task block when a Dagger UI is attempted. No JS chain runtime.",
+      "why": "Ids as data already re-enter through node(id:) on both backends, so composition needs one typing change, not a runtime. The allow-list is worth more to a Dagger host than lazy handles in the page."
+    },
+    "target": {
+      "pick": "Keep one declared target per build, taken from the root module. Change two things: errors name the dang.toml that set it, and embedders that supply their own imports pin the script target.",
+      "why": "It is the first rule under which a Dagger script's behaviour, startup and messages are unchanged. Its one hazard for Dagger is inheritance by directory."
+    },
+    "mutation-types": {
+      "pick": "Keep two types and Operation, and let Live's send take any Operation.",
+      "why": "Dagger's effects are queries. Distinct types are right for refetching and caching, but 'send once' must not require the schema to call the field a mutation."
+    },
+    "input-nulls": {
+      "pick": "Add input constructors to the JS backend; keep explicit nulls until then.",
+      "why": "The same input code should mean the same in a script and a web build. Low stakes for Dagger, which has few input objects."
+    },
+    "statement-mutation": {
+      "pick": "Keep the error, and extend it to a discarded query.",
+      "why": "A discarded effectful query is the more likely mistake against Dagger's API and is silent today."
+    },
+    "multi-root": null,
+    "cache-drop": {
+      "pick": "Keep, and never cache responses of an import configured with `dagger =`.",
+      "why": "The engine already caches by content, and an effectful query answered from a proxy cache is wrong. Finer invalidation isn't worth building."
+    }
+  },
+  "defects": [
+    {
+      "title": "An effectful query written as a statement on the web target does nothing, silently",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "target = \"web\"; in a component's update: `container.from(image).publish(\"registry.example.com/app:latest\")` on a line of its own, then `done = true`. Dispatch the message and print live.html and live.commands.",
+      "expected": "An error like the one a discarded mutation gets (`this mutation is never sent`).",
+      "actual": "It checks under dang <dir> and the JS build; the view shows `published` and commands is `[]`."
+    },
+    {
+      "title": "The object-argument error advises a fix that doesn't type-check",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "target = \"web\": `container.from(\"alpine\").withDirectory(\"/src\", git(\"x\").head.tree).stdout` says to fetch what the argument needs first and chain the query on it. Doing so, `let build(src: ID!): GraphQL.Query[String!]! { container.from(\"alpine\").withDirectory(\"/src\", src).stdout }`, fails.",
+      "expected": "The id is accepted as the argument, or the first error doesn't suggest it.",
+      "actual": "`cannot use ID! as Dag.Directory!`"
+    },
+    {
+      "title": "Both hosts fail a request the import takes over two minutes to answer, and --server holds the visitor's events behind it",
+      "severity": "important",
+      "evidence": "read",
+      "repro": "pkg/live/server.go:241 (performTimeout, with visitor.mu held across sendQuery), pkg/live/live.go:231 (WriteTimeout), pkg/live/client.js:171 (one request at a time).",
+      "expected": "A long call is answered when it finishes, and other events are handled meanwhile.",
+      "actual": "The command is answered with a failure at two minutes while the import keeps working."
+    },
+    {
+      "title": "A script under a web dang.toml is refused without being told why",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "ui/dang.toml declares target = \"web\"; ui/scripts/list.dang, with no dang.toml of its own: `print(container.from(\"alpine\").withExec([\"echo\"]))`.",
+      "expected": "The error names the dang.toml that puts the file on the web target, and quotes the expression.",
+      "actual": "`on the web target a GraphQL object can't be held: select its fields, withExec.{{ ... }}`"
+    },
+    {
+      "title": "A type name two imports provide is reported as a wrong use, not an ambiguity",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "Import HTML and a schema that declares `interface Node`; write `view: Node[Msg!]!` as the docs do.",
+      "expected": "`ambiguous reference to \"Node\": provided by imports [Dag HTML]`, as a clashing value gets.",
+      "actual": "`type Node does not take type arguments`"
+    },
+    {
+      "title": "An imported library's error is wrapped in two counts and an absolute path",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "A web app importing a library that holds a GraphQL object, run with dang <dir>.",
+      "expected": "One list of errors, with the path written as the note beside it writes it (helpers/helpers.dang).",
+      "actual": "`2 inference errors: Error 1: 3 inference errors: Error 1: ...` then `--> /exp/helpers/helpers.dang:4:24`"
+    }
+  ],
+  "snippets": [
+    {
+      "title": "What works: an object's id kept as data, re-entered through node(id:), the same from the interpreter and the JS build",
+      "label": "real",
+      "lang": "dang",
+      "code": "# dang.toml: target = \"web\"; Dag is a Dagger-shaped stand-in schema\nlet step(ctr: ID!, args: [String!]!): Cmd[Listed!]! {\n  fetch(node(id: ctr).{{ ... on Container {{ next: withExec(args: args).{{ id, stdout }} }} }}).map { n =>\n    case (n) {\n      c: Container! => Listed([\"${c.next.id}\", c.next.stdout])\n      else => Listed([])\n    }\n  }\n}\nprint(step(\"abc\", [\"ls\"]).args)",
+      "output": "{\"api\":\"Dag\",\"query\":\"query Query($v0: ID!, $v1: [String!]!) { f0: node(id: $v0) { __typename ... on Container { next: withExec(args: $v1) { id stdout } } } }\",\"variables\":{\"v0\":\"abc\",\"v1\":[\"ls\"]},\"operationName\":\"Query\"}"
+    },
+    {
+      "title": "What doesn't: the id can't be passed where Dagger wants an object",
+      "label": "real",
+      "lang": "dang",
+      "code": "let treeId = git(\"x\").head.tree.id     # a GraphQL.Query[ID!]!: fine\n\nlet build(src: ID!): GraphQL.Query[String!]! {\n  container.from(\"alpine\").withDirectory(\"/src\", src).stdout\n}",
+      "output": "Error: cannot use ID! as Dag.Directory!\n  --> w07_id_as_argument.dang:7:50"
+    },
+    {
+      "title": "A Dagger effect as a statement: checks, sends nothing, and the view says it did",
+      "label": "real",
+      "lang": "dang",
+      "code": "update(msg: Msg!): App! {\n  # In a script this statement publishes. Here it describes a query.\n  container.from(image).publish(\"registry.example.com/app:latest\")\n  done = true\n  self\n}\n\nprint(live.dispatch(Publish).html)\nprint(live.dispatch(Publish).commands)",
+      "output": "<div data-version=\"1\"><button data-on=\"click\" data-path=\"0\">publish</button><span>published</span></div>\n[]"
+    },
+    {
+      "title": "A Dagger pipeline in a web app once an id is accepted as an argument",
+      "label": "sketch",
+      "lang": "dang",
+      "code": "fragment Tested on Container {{ id, stdout }}\n\nlet test(url: String!): Cmd[Msg!]! {\n  fetch(git(url).head.tree.id).andThen { src =>\n    fetch(\n      container.from(\"golang:1.26\").withDirectory(\"/src\", src).withExec([\"go\", \"test\", \"./...\"]).{{ ...Tested }},\n    ).map { t => Finished(t.id, t.stdout) :: Msg! }\n  }.rescuing { e => Failed(e.message) }\n}",
+      "output": null
+    }
+  ]
+}
