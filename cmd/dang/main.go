@@ -28,6 +28,9 @@ type Config struct {
 	LSP        bool
 	LSPLogFile string
 	CPUProfile string
+	// Target, when set, is the target to check and run File for (web or
+	// script), in place of the one its dang.toml declares.
+	Target string
 }
 
 func main() {
@@ -52,7 +55,10 @@ step in between.`,
   dang
 
   # Run with debug logging enabled
-  dang --debug script.dang`,
+  dang --debug script.dang
+
+  # Check and run a library for the web target its dang.toml doesn't declare
+  dang --target web ./my-library`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Start CPU profile if requested.
@@ -73,6 +79,10 @@ step in between.`,
 				if err := setupDebugHandlers(cfg.DebugAddr); err != nil {
 					return fmt.Errorf("setup debug handlers: %w", err)
 				}
+			}
+
+			if cfg.Target != "" && (cfg.LSP || len(args) == 0) {
+				return fmt.Errorf("--target checks the file or directory it is given: dang --target %s <path>", cfg.Target)
 			}
 
 			// Handle LSP mode first
@@ -105,6 +115,7 @@ step in between.`,
 	rootCmd.Flags().BoolVar(&cfg.LSP, "lsp", false, "Run in Language Server Protocol mode")
 	rootCmd.Flags().StringVar(&cfg.LSPLogFile, "lsp-log-file", "", "Path to LSP log file (stderr if not specified)")
 	rootCmd.Flags().StringVar(&cfg.CPUProfile, "cpuprofile", "", "Write CPU profile to file")
+	rootCmd.Flags().StringVar(&cfg.Target, "target", "", "Check and run for this target (web or script) instead of the one dang.toml declares")
 
 	// Add subcommands
 	rootCmd.AddCommand(fmtCmd())
@@ -141,6 +152,16 @@ func run(ctx context.Context, cfg Config) error {
 	})
 	logger := slog.New(handler)
 	slog.SetDefault(logger)
+
+	switch cfg.Target {
+	case "":
+	case "web":
+		ctx = dang.ContextOverridingTarget(ctx, dang.TargetWeb)
+	case "script":
+		ctx = dang.ContextOverridingTarget(ctx, "")
+	default:
+		return fmt.Errorf("unknown target %q (web and script are supported)", cfg.Target)
+	}
 
 	// Check if the path is a directory or file
 	fileInfo, err := os.Stat(cfg.File)

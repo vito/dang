@@ -33,6 +33,7 @@ dang serve [flags] [directory]
 - `--lsp` — run as a Language Server (JSON-RPC over stdio)
 - `--lsp-log-file <path>` — LSP log file (defaults to stderr)
 - `--cpuprofile <file>` — write a CPU profile to file
+- `--target <web|script>` — check and run the file or directory for this target instead of the one its `dang.toml` declares, which stays as it is: e.g. a library's author checking it for the web apps that import it (see [#query-library]). It asks no module to declare the target; `script` is the target of a module declaring none
 - `--version` — print version (`v0.1.0`, commit `dev`) — provided by the `fang` wrapper
 - `-h, --help`
 

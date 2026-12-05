@@ -125,7 +125,9 @@ or a mutation (see [#web-mutations]), which the app's host sends.
   it: a script in a directory under it, and the REPL started there, describe
   queries too, and can't send one. Keep the scripts that read GraphQL in a
   directory with a `dang.toml` of their own
-- `dang <dir>` and the editor read the target from `dang.toml`. `dang serve`
+- `dang <dir>` and the editor read the target from `dang.toml` (`dang
+  --target web|script <dir>` picks another for one run: see
+  [#query-library]). `dang serve`
   (either mode) and `dang build --target js|web` always build for the web, so
   an app that imports no GraphQL needs no `dang.toml` for it; one that does
   import GraphQL must declare the target, or those commands refuse it,
@@ -308,6 +310,18 @@ The other way round is said too: a library declaring the web target itself,
 imported by a script, is checked as part of the script's build, where its
 GraphQL runs (`` `Users` (imported at …) declares the web target, but is
 checked for this build, which isn't for it: … ``).
+
+A library's author needn't write an app to find out: `dang --target web
+<dir>` checks the library for the web target, and `dang --target script
+<dir>` for a script's build, whatever its `dang.toml` declares, which stays
+as it is. It then runs the library's top level, as `dang <dir>` does; on the
+web target that sends nothing.
+
+```
+$ dang --target web users
+Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]
+  --> users/users.dang:4:3
+```
 
 A library for both exports its queries as data, in query blocks written out
 (`GraphQL.query { … }`), which mean the same under every target. A top-level
