@@ -131,6 +131,10 @@ or a mutation (see [#web-mutations]), which the app's host sends.
   import GraphQL must declare the target, or those commands refuse it,
   saying so: otherwise the editor and `dang <dir>` would check the same code
   differently
+- what the JS backend lacks is refused on the web target by every command,
+  not by `dang serve` alone: `YAML`'s and `TOML`'s `encode` and `decode`, an
+  Int literal past 2^53, and an import held as a value (`let t = Test`;
+  select from it instead)
 
 ```
 Error: GitHub is a GraphQL import in a build for the web target (dang serve, dang build), which app/dang.toml doesn't declare: add `target = "web"` at its top level, so that `dang` and the editor check this GraphQL the way it is served
@@ -199,10 +203,10 @@ Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]
      = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
 ```
 
-- a `GraphQL.Query` is a value like any other: bind it, return it from a function (`GraphQL.Query[Greeting]!`), keep it in a field, pass it to `fetch`
+- a `GraphQL.Query` is a value like any other: bind it, return it from a function (`GraphQL.Query[Greeting]!`), keep it in a field, pass it to `fetch`. It is opaque, a request rather than data, on every target: `toString`, `print`, `==` and `JSON.encode` refuse it (`cannot convert GraphQL.Query[String!]! to text: a query is opaque, …`), and its members (`document`, `request`) are its text
 - an expression inside a query block is the block's, not a query of its own
 - named fragments, the types they name and the data itself go anywhere; reuse a query's fields with a fragment on the import's `Query` type, as `Greeting` above, and name its data's type by it (`greet(g: Greeting!)`)
-- interpolating a GraphQL expression (`"${serverInfo.version}"`) is an error too: a query has no text worth showing. So is testing a query for null (`user(id: id).{{ name }} != null`): it is the query, which never is, so test the data where it is fetched
+- interpolating a query (`"${serverInfo.version}"`) is an error too: a query has no text worth showing. So is testing a query for null (`user(id: id).{{ name }} != null`): it is the query, which never is, so test the data where it is fetched
 
 ### What can't be a query {#web-refused}
 
@@ -212,7 +216,7 @@ expression:
 - **a GraphQL object can't be held**: `let u = user(id: id)`, a null check or a `case` on one, an object passed to a function. A query selects data: `on the web target a GraphQL object can't be held: select its fields, user(id: id).{{ ... }}`. A function taking one (`f(u: User!)`) can't select from it either: a query starts at a root field, and selects its data in the same expression
 - **list methods on a list of GraphQL objects** (`users.map { … }`, `users.length`): select the elements' fields, and compute with the data where the query is fetched (`.map`)
 - **an argument that queries** (`user(id: viewer.id).{{ name }}`): an argument is evaluated where the query is made, so fetch what it needs first and chain the query on it with `andThen`
-- **`GraphQL.run`**, which sends a query or a mutation and waits: `GraphQL.run is unavailable on the web target … Emit it with Live's fetch (a mutation with send)`
+- **`GraphQL.run`**, which sends a query or a mutation and waits, however it is reached (`GraphQL.{{run}}` too): `GraphQL.run is unavailable on the web target … Emit it with Live's fetch (a mutation with send)`
 - an ID that Dang reads as an object (`@expectedType`), and a fragment selecting no fields (`... on User`), which is an object too
 
 ### Mutations {#web-mutations}
@@ -273,7 +277,7 @@ a property of the hosts, which the app can't lose:
 - a runtime hands its host each command once, with the step that emitted it, and the page performs it once: re-rendering a view performs nothing
 - compiled to JS, the page posts the request to the proxy in one `fetch`, never tried again, and the proxy relays every mutation it is posted: it keeps no mutation's response, whatever `--graphql-ttl` says, and answers none from what it keeps. Relaying one makes it forget what it keeps of that import's queries, so a query chained on a mutation reads what it wrote
 - with `--server`, the client posts the command's id and the server sends the request the runtime holds for it. Asked for the same id again (a page restored from the browser's cache asks for the commands it came with), the server sends nothing: the command is answered already, or its request went and its answer failed, which is an error. A request that went has its answer dispatched even if the page left meanwhile, so the visitor's runtime knows what came of it. A client can't answer a mutation itself
-- nothing in Live sends a request again, and nothing that refetches could be given a mutation: the types forbid it
+- nothing in Live sends a request again, and nothing that refetches could be given a mutation: `fetch` takes no `Mutation`, and only `fetch` and `send` make a GraphQL command. The runtime refuses a `graphql` command built by hand (`Cmd("graphql", "query", args: m.request)`), the same on both hosts, and a host sends the request `fetch` or `send` put in a command, whatever its `args` say
 - no host retries a failed request. The only re-sending underneath is HTTP's own, of a request the import provably never received
 
 What it does **not** cover:
