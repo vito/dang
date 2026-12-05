@@ -2864,6 +2864,46 @@ func (FormatSuite) TestMultilineDirectives(ctx context.Context, t *testctx.T) {
 	}
 }
 
+// An interface member is a signature with no body, written from its type
+// rather than from a function declaration: its parameters keep their
+// directives all the same.
+func (FormatSuite) TestInterfaceMemberParamDirectives(ctx context.Context, t *testctx.T) {
+	decl := "directive @tag(name: String! = \"\") on ARGUMENT_DEFINITION\n\n"
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{
+			name:  "on a parameter",
+			input: "interface Thing {\n  go(x: Int! @tag): Int!\n}\n",
+		},
+		{
+			name:  "with arguments, and several",
+			input: "interface Thing {\n  go(x: Int! @tag(name: \"a\") @tag, y: Int!): Int!\n}\n",
+		},
+		{
+			name:  "beside a block parameter",
+			input: "interface Thing {\n  go(x: Int! @tag, &f(y: Int!): Int! = { y => y }): Int!\n}\n",
+		},
+		{
+			name:  "before a parameter",
+			input: "interface Thing {\n  go(@tag x: Int!): Int!\n}\n",
+		},
+		{
+			name:  "same as on a method",
+			input: "type Thing {\n  go(@tag x: Int! @tag, &f(y: Int!): Int!): Int! { x }\n}\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(ctx context.Context, t *testctx.T) {
+			result, err := FormatFile([]byte(decl + tt.input))
+			require.NoError(t, err)
+			require.Equal(t, decl+tt.input, result)
+		})
+	}
+}
+
 func (FormatSuite) TestLegacyTryCatchMigration(ctx context.Context, t *testctx.T) {
 	tests := []struct {
 		name     string
