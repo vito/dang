@@ -101,10 +101,9 @@ func TestCompleteFragmentSpreads(t *testing.T) {
 	}
 }
 
-// A web app, a directory importing Live, queries GraphQL only in query
-// blocks: the editor reports GraphQL anywhere else, in any file of it,
-// focused or not, as dang check does.
-func TestDiagnosticsRefuseWebAppGraphQL(t *testing.T) {
+// Importing Live says nothing of where a directory's code runs: GraphQL
+// outside a query block is no diagnostic in it, in any file, focused or not.
+func TestDiagnosticsAllowGraphQLBesideLive(t *testing.T) {
 	schema, err := dang.SchemaFromSDLFile(filepath.Join("..", "..", "..", "tests", "gqlserver", "schema.graphqls"))
 	require.NoError(t, err)
 	files := map[string]string{
@@ -118,22 +117,8 @@ func TestDiagnosticsRefuseWebAppGraphQL(t *testing.T) {
 			Focus:         focus,
 		})
 		require.NoError(t, err)
-		diags := a.Diagnostics()
-		require.Len(t, diags, 1, "focus %q", focus)
-		require.Equal(t, "app/names.dang", diags[0].Path)
-		require.Equal(t, analysis.SeverityError, diags[0].Severity)
-		require.Contains(t, diags[0].Message, "GraphQL outside a query block")
-		require.Contains(t, diags[0].Message, "compute with the data in .map")
-		require.Equal(t, analysis.Pos{Line: 3, Column: len("pub names = ") + 1}, diags[0].Range.Start)
+		require.Empty(t, a.Diagnostics(), "focus %q", focus)
 	}
-
-	// Without Live, it's a script: GraphQL anywhere.
-	delete(files, "app/main.dang")
-	a, err := analysis.Analyze(context.Background(), mapFS(files), "app", analysis.Options{
-		ImportConfigs: []dang.ImportConfig{{Name: "Test", Schema: schema}},
-	})
-	require.NoError(t, err)
-	require.Empty(t, a.Diagnostics())
 }
 
 // cursorAt removes the | marking the cursor from input, returning the text

@@ -1152,9 +1152,6 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if rec, isType := env.(*Type); !isType || rec.SourceSchema == nil {
 			if e := gqlEntryOf(scheme); e != nil {
 				s.gqlEntry = e
-				if err := checkWebGraphQL(ctx, s); err != nil {
-					return nil, err
-				}
 			}
 		}
 		// A refinement the read can't trust gives way to the declared type,
@@ -1424,9 +1421,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if err != nil {
 			return nil, err
 		}
-		if err := d.noteGraphQL(ctx, lt); err != nil {
-			return nil, err
-		}
+		d.noteGraphQL(ctx, lt)
 
 		// Check if receiver is a list type - handle methods on lists specially.
 		// Supports both non-null lists ([T!]!) and nullable lists ([T!]).
@@ -2262,11 +2257,6 @@ func (o *ObjectSelection) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 		receiverType, err := o.Receiver.Infer(ctx, env, fresh)
 		if err != nil {
 			return nil, fmt.Errorf("ObjectSelection.Infer: %w", err)
-		}
-		if selectsGraphQL(receiverType) {
-			if err := checkWebGraphQL(ctx, o); err != nil {
-				return nil, err
-			}
 		}
 		// A selection from an import selects from its root fields: its
 		// Query type's, which fragments on Query apply to.

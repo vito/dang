@@ -77,7 +77,7 @@ func registerGraphQL() {
 
 	StaticMethod(GraphQLModule, "run").
 		Doc("sends q to its import and returns its data, in one request; a GraphQL error raises, a GraphQLError. " +
-			"The interpreter's only: a web app's queries are commands its host performs (see Live's query)").
+			"It waits for the response, so it is the interpreter's only: code compiled to JS, or a live app's, which a host runs, hands its queries over to send (see Live's fetch)").
 		Params("q", queryOf(r)).
 		Returns(r).
 		Impl(func(ctx context.Context, args Args) (Value, error) {

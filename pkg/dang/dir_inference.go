@@ -27,7 +27,6 @@ import (
 func InferDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeScope, fresh hm.Fresher) error {
 	overall := &InferenceErrors{}
 	ctx = withTopLevelFrame(withImportCaches(ctx), dirScope)
-	ctx = withWebApp(ctx, files...)
 	ctx, solver, ownSolver := withEffectSolver(ctx)
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 	runDirectoryPhases(ctx, scopes, fresh, overall, inferencePhases)
@@ -186,7 +185,6 @@ var inferencePhases = slices.Concat(declarationPhases, bodyPhases)
 func InferDirectoryFilesFocused(ctx context.Context, files []*FileBlock, active *FileBlock, dirScope TypeScope, fresh hm.Fresher) error {
 	overall := &InferenceErrors{}
 	ctx = withTopLevelFrame(withImportCaches(ctx), dirScope)
-	ctx = withWebApp(ctx, files...)
 	ctx, solver, ownSolver := withEffectSolver(ctx)
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 
