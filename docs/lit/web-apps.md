@@ -203,7 +203,7 @@ Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]
      = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
 ```
 
-- a `GraphQL.Query` is a value like any other: bind it, return it from a function (`GraphQL.Query[Greeting]!`), keep it in a field, pass it to `fetch`. It is opaque, a request rather than data, on every target: `toString`, `print`, `==` and `JSON.encode` refuse it (`cannot convert GraphQL.Query[String!]! to text: a query is opaque, …`), and its members (`document`, `request`) are its text
+- a `GraphQL.Query` is a value like any other: bind it, return it from a function (`GraphQL.Query[Greeting]!`), keep it in a field, pass it to `fetch`. It is opaque, a request rather than data, on every target: `toString`, `print`, `==` and `JSON.encode` refuse it (`cannot convert GraphQL.Query[String!]! to text: a query is opaque, …`), and its members (`document`, `request`) are its text. (The check is of the type where it is called: a function generic over its argument isn't refused.)
 - an expression inside a query block is the block's, not a query of its own
 - named fragments, the types they name and the data itself go anywhere; reuse a query's fields with a fragment on the import's `Query` type, as `Greeting` above, and name its data's type by it (`greet(g: Greeting!)`)
 - interpolating a query (`"${serverInfo.version}"`) is an error too: a query has no text worth showing. So is testing a query for null (`user(id: id).{{ name }} != null`): it is the query, which never is, so test the data where it is fetched

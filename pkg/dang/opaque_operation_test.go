@@ -82,6 +82,16 @@ func TestOperationsAreOpaque(t *testing.T) {
 			want:   "cannot encode GraphQL.Mutation[Boolean!]! as JSON: " + opaqueMutation,
 			hint:   true,
 		},
+		"JSON.encode of a declared type holding one": {
+			update: "names = [JSON.encode(Holder(serverName))]",
+			rest:   "\ntype Holder {\n  pub q: GraphQL.Query[String!]!\n}\n",
+			want:   "cannot encode Holder! as JSON: " + opaqueQuery,
+		},
+		"a declared type holding one compared": {
+			update: "if (Holder(serverName) == Holder(serverName)) { names = [] }",
+			rest:   "\ntype Holder {\n  pub q: GraphQL.Query[String!]!\n}\n",
+			want:   "cannot compare Holder! with Holder!: " + opaqueQuery,
+		},
 		"an Operation to text": {
 			rest: "\nlet show(o: GraphQL.Operation[String!]!): String! { toString(o) }\n",
 			want: "cannot convert GraphQL.Operation[String!]! to text: an operation is opaque, a request rather than the data it would answer with",

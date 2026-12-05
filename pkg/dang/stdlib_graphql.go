@@ -167,21 +167,28 @@ func noteDataReader(scheme *hm.Scheme, host *Type, name string) {
 }
 
 // operationIn returns the GraphQL operation t is, or holds in a list, a
-// map, a union or an anonymous record's fields, or nil.
+// map, a union or the fields of a record or a declared type, or nil.
 func operationIn(t hm.Type) hm.Type {
+	return operationWithin(t, map[*Type]bool{})
+}
+
+// operationWithin is operationIn, through the fields of the types it
+// declares too (`type Holder { q: GraphQL.Query[...]! }`), each type once.
+// A schema's types hold no operation, and aren't walked.
+func operationWithin(t hm.Type, seen map[*Type]bool) hm.Type {
 	switch v := t.(type) {
 	case hm.NonNullType:
 		if takesGraphQLOperation(v) {
 			return v
 		}
-		return operationIn(v.Type)
+		return operationWithin(v.Type, seen)
 	case ListType:
-		return operationIn(v.Type)
+		return operationWithin(v.Type, seen)
 	case MapType:
-		return operationIn(v.Type)
+		return operationWithin(v.Type, seen)
 	case *hm.UnionType:
 		for _, option := range v.Options {
-			if op := operationIn(option); op != nil {
+			if op := operationWithin(option, seen); op != nil {
 				return op
 			}
 		}
@@ -189,12 +196,14 @@ func operationIn(t hm.Type) hm.Type {
 		if takesGraphQLOperation(v) {
 			return v
 		}
-		if v.Kind == ObjectKind && v.Named == "" {
-			for _, field := range v.AsRecord().Fields {
-				if ft, mono := field.Value.Type(); mono {
-					if op := operationIn(ft); op != nil {
-						return op
-					}
+		if seen[v] || v.SourceSchema != nil || v.Kind != ObjectKind && v.Kind != InterfaceKind {
+			return nil
+		}
+		seen[v] = true
+		for _, scheme := range v.Bindings(PrivateVisibility) {
+			if ft, mono := scheme.Type(); mono {
+				if op := operationWithin(ft, seen); op != nil {
+					return op
 				}
 			}
 		}
