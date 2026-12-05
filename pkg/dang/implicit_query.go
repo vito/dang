@@ -33,6 +33,14 @@ package dang
 // (withinQueryBlock): they are the query's variables, evaluated where the
 // expression is, and GraphQL in them isn't a query of its own. Nor is the
 // GraphQL inside an explicit query block, which is the block's.
+//
+// An expression that starts at an import's Mutation is an implicit mutation
+// block the same way: its type is GraphQL.Mutation[T], and it is the
+// Mutation `GraphQL.mutation { <expr> }` would be.
+//
+//	Mutation.addUser(name: n).{{id}}    one expression: a Mutation of an id
+//	Test.Mutation.deleteUser(id: x)     one expression: a Mutation of a Boolean
+//	Mutation.addUser(name: n)           one expression, of an object: refused
 
 import (
 	"context"
@@ -102,7 +110,7 @@ func inferImplicitQuery(ctx context.Context, env hm.Env, n Node, t hm.Type, cont
 	if err != nil {
 		return nil, nil, err
 	}
-	qt := queryOf(plan.data)
+	qt := plan.typ()
 	if holder, ok := n.(interface{ SetInferredType(hm.Type) }); ok {
 		holder.SetInferredType(qt)
 	}
@@ -139,8 +147,12 @@ func evalImplicitQuery(ctx context.Context, scope ValueScope, n Node, plan *quer
 }
 
 // queryAsDataError marks a type error as a GraphQL.Query used where its
-// data was wanted on the web target (see PitfallQueryAsData).
-type queryAsDataError struct{ error }
+// data was wanted on the web target (see PitfallQueryAsData), or, with
+// mutation set, a GraphQL.Mutation (see PitfallMutationAsData).
+type queryAsDataError struct {
+	error
+	mutation bool
+}
 
 func (e *queryAsDataError) Unwrap() error { return e.error }
 
@@ -162,22 +174,23 @@ func wanting(want hm.Type, err error) error {
 }
 
 // wantsQuery reports whether err is the error of a value used where a
-// GraphQL.Query was wanted: a query used as a query, of the wrong data.
+// GraphQL.Query or a GraphQL.Mutation was wanted: a query used as a query,
+// of the wrong data, or as a mutation, which it isn't.
 func wantsQuery(err error) bool {
 	var wanted *wantedError
 	if errors.As(err, &wanted) {
-		return isGraphQLQuery(wanted.want)
+		return isGraphQLOperation(wanted.want)
 	}
 	var mismatch hm.UnificationError
 	if errors.As(err, &mismatch) {
-		return isGraphQLQuery(mismatch.Want)
+		return isGraphQLOperation(mismatch.Want)
 	}
 	return false
 }
 
 // queryNullTest refuses a query compared with null on the web target: the
 // test of the data it would fetch (`user(name: n).{{name}} != null`), which
-// as written is of the query, and so always the same.
+// as written is of the query, and so always the same. A mutation likewise.
 func queryNullTest(ctx context.Context, left Node, lt hm.Type, right Node, rt hm.Type) error {
 	if !isWebTarget(ctx) {
 		return nil
@@ -186,28 +199,35 @@ func queryNullTest(ctx context.Context, left Node, lt hm.Type, right Node, rt hm
 		t     hm.Type
 		other Node
 	}{{lt, right}, {rt, left}} {
-		if _, null := unwrapGrouped(side.other).(*Null); null && isGraphQLQuery(side.t) {
-			return &queryAsDataError{fmt.Errorf("cannot compare %s with null: it is a query, which never is, not the data it would fetch", side.t)}
+		if _, null := unwrapGrouped(side.other).(*Null); null && isGraphQLOperation(side.t) {
+			if isGraphQLMutation(side.t) {
+				return &queryAsDataError{error: fmt.Errorf("cannot compare %s with null: it is a mutation, which never is, not the data it would answer with", side.t), mutation: true}
+			}
+			return &queryAsDataError{error: fmt.Errorf("cannot compare %s with null: it is a query, which never is, not the data it would fetch", side.t)}
 		}
 	}
 	return nil
 }
 
 // queryAsData marks err, the error of using a value of type t, when t is a
-// Query on the web target: its data was wanted. Not where a Query was
-// wanted, of other data.
+// Query or a Mutation on the web target: its data was wanted. Not where a
+// Query or a Mutation was wanted, of other data or of the other kind.
 func queryAsData(ctx context.Context, t hm.Type, err error) error {
-	if err == nil || !isGraphQLQuery(t) || !isWebTarget(ctx) || wantsQuery(err) {
+	if err == nil || !isGraphQLOperation(t) || !isWebTarget(ctx) || wantsQuery(err) {
 		return err
 	}
+	mutation := isGraphQLMutation(t)
 	var located *InferError
 	if errors.As(err, &located) {
 		if located.Pitfall == nil {
 			located.Pitfall = PitfallQueryAsData
+			if mutation {
+				located.Pitfall = PitfallMutationAsData
+			}
 		}
 		return err
 	}
-	return &queryAsDataError{err}
+	return &queryAsDataError{error: err, mutation: mutation}
 }
 
 // isQueryAsData detects PitfallQueryAsData: an error marked by queryAsData
@@ -216,13 +236,24 @@ func queryAsData(ctx context.Context, t hm.Type, err error) error {
 // type: something else was wanted there. The data, unless the error says a
 // Query was wanted (wantsQuery), of other data.
 func isQueryAsData(err error, node SourceLocatable) bool {
+	return operationAsData(err, node, false)
+}
+
+// isMutationAsData detects PitfallMutationAsData, as isQueryAsData does
+// for a query: an implicit mutation block, or a Mutation, used as its data.
+func isMutationAsData(err error, node SourceLocatable) bool {
+	return operationAsData(err, node, true)
+}
+
+func operationAsData(err error, node SourceLocatable, mutation bool) bool {
 	var marked *queryAsDataError
 	if errors.As(err, &marked) {
-		return true
+		return marked.mutation == mutation
 	}
 	n, ok := node.(Node)
 	if !ok || isNilNode(node) || wantsQuery(err) {
 		return false
 	}
-	return implicitPlanOf(queryBody(n)) != nil
+	plan := implicitPlanOf(queryBody(n))
+	return plan != nil && plan.mutation == mutation
 }

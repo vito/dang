@@ -400,10 +400,12 @@ let cfg: Settings! = TOML.decode("count = 1")   # TOML's top level is always a t
 - `UUID.v7 -> String!` — time-ordered UUID v7
 
 ## `GraphQL` module
-GraphQL queries as data (see reference/graphql.md, "Query blocks").
+GraphQL queries and mutations as data (see reference/graphql.md, "Query blocks" and "Mutation blocks").
 - `GraphQL.Query[+t]` — a query of one GraphQL import, as data: `api`, `document`, `variables` (JSON), `request` (the JSON a host sends), `decode(response: String!): t` (raises a `GraphQLError` for an error in the response). A block whose value is declared one is a **query block**.
+- `GraphQL.Mutation[+t]` — a mutation of one GraphQL import, as data, with the same members. A block whose value is declared one is a **mutation block**. A **different type** from `Query` on purpose: a query may be sent again (refetched, cached), a mutation is sent once by whoever performs it, so nothing that takes one accepts the other (`cannot use GraphQL.Mutation[…]! as GraphQL.Query[…]!: a mutation is not a query, …`).
 - `GraphQL.query { … } -> GraphQL.Query[t]!` — the Query its query block describes: `GraphQL.query { Test.{{ users.{{name}} }} }`.
-- `GraphQL.run(q: GraphQL.Query[t]!) -> t` — sends `q` from the interpreter, every root field in one request, and returns its data. Unavailable on the web target (`target = "web"`, and anything compiled to JS), where a host sends the queries: a web app fetches with Live's `fetch`/`query` (graphql.md "The web target").
+- `GraphQL.mutation { … } -> GraphQL.Mutation[t]!` — the Mutation its mutation block describes: `GraphQL.mutation { Mutation.deleteUser(id: x) }`, `GraphQL.mutation { Test.Mutation.createUser(input: i).{{id}} }`. Nothing is sent.
+- `GraphQL.run(q: GraphQL.Query[t]! | GraphQL.Mutation[t]!) -> t` — sends `q` from the interpreter, every root field in one request, and returns its data. **One request per call**: running a `Mutation` twice mutates twice. Unavailable on the web target (`target = "web"`, and anything compiled to JS), where a host sends them: a web app fetches a query with Live's `fetch`/`query` and sends a mutation with Live's `send`/`mutate` (graphql.md "The web target").
 
 ## Error types
 - `Error` — interface with `message: String!`
