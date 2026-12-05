@@ -157,6 +157,14 @@ func InferReceiverType(ctx context.Context, typeScope TypeScope, expr string) hm
 		return nil
 	}
 
+	// A selection or a call goes on from the expression, where the cursor
+	// is. On the web target that decides what a GraphQL expression is (see
+	// implicit_query.go): `serverInfo.` is on its way to a field, where
+	// `serverInfo` alone holds an object, and is refused.
+	receiver := block.Forms[len(block.Forms)-1]
+	markSelectedThrough(receiver)
+	markCalled(receiver)
+
 	// Type-check the expression in a cloned env to avoid mutating the original
 	fresh := hm.NewSimpleFresher()
 	_, err = InferFormsWithPhases(ctx, block.Forms, typeScope.Clone(), fresh)

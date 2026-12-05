@@ -131,6 +131,12 @@ type Analysis struct {
 	// Focus is Options.Focus.
 	Focus string
 
+	// Target is the target the directory was checked for (see
+	// Options.Target). What is checked against the analysis later, such as
+	// the receiver of a completion (see Complete), must be checked for it
+	// too: dang.ContextWithTarget.
+	Target dang.Target
+
 	// Files are the directory's .dang files, sorted by path.
 	Files []*File
 
@@ -163,6 +169,7 @@ func Analyze(ctx context.Context, src Source, dir string, opts Options) (*Analys
 		ctx = dang.ContextWithTarget(ctx, opts.Target)
 	}
 	target := dang.TargetOf(ctx)
+	a.Target = target
 
 	paths, err := dangFiles(src, dir)
 	if err != nil {
