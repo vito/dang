@@ -1,0 +1,6 @@
+dang = "2.5"
+
+# A script's own project: the app's dang.toml above declares the web target,
+# under which nothing here could send a query (GraphQL.run is refused).
+[imports.Users]
+path = "../users"

@@ -1,0 +1,7 @@
+dang = "2.5"
+
+# The test suite's GraphQL server (tests/gqlserver), started for whoever
+# sends the queries.
+[imports.Test]
+schema = "../../../../tests/gqlserver/schema.graphqls"
+service = ["go", "run", "../../../../tests/gqlserver/service"]

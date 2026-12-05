@@ -1,0 +1,179 @@
+import HTML
+import Live
+
+import Test
+import Users
+
+# A directory of the test suite's users (tests/gqlserver): the list loads
+# when the app starts, Reload fetches it again, and clicking a user fetches
+# more about them, a second query whose argument is an id the first brought.
+# The form adds a user and a detail's Remove removes one: mutations, each
+# followed by the list, fetched again.
+#
+# The queries, and the mutation adding a user, are the Users module's
+# (users/), which a script shares (cli/list.dang): here they're fetched and
+# sent as commands, their answers messages. Remove's mutation is written
+# here, as an expression: under the web target (dang.toml) it describes the
+# mutation, which send has the host perform.
+
+type Load {
+}
+
+type Loaded {
+  rows: [UserRow!]!
+}
+
+type Select {
+  id: ID!
+}
+
+type Detailed {
+  user: UserDetail
+}
+
+type Draft {
+  text: String!
+}
+
+type Add {
+}
+
+type Remove {
+  id: ID!
+}
+
+type Changed {
+  rows: [UserRow!]!
+  note: String!
+}
+
+type Failed {
+  message: String!
+}
+
+union Msg = Load | Loaded | Select | Detailed | Draft | Add | Remove | Changed | Failed
+
+type Directory implements Component[Msg!] {
+  loading: Boolean! = true
+  error: String = null
+  rows: [UserRow!]! = []
+  selected: ID = null
+  detail: UserDetail = null
+  draft: String! = ""
+  saving: Boolean! = false
+  note: String! = ""
+
+  update(msg: Msg!): Directory! {
+    case (msg) {
+      l: Load! => {
+        loading = true
+        error = null
+        emit fetch(allUsers).map { us => Loaded(us) :: Msg! }.rescuing { e => Failed(e.message) }
+      }
+      l: Loaded! => {
+        loading = false
+        rows = l.rows
+      }
+      s: Select! => {
+        selected = s.id
+        detail = null
+        error = null
+        emit fetch(userById(s.id)).map { u => Detailed(u) :: Msg! }.rescuing { e =>
+          Failed(e.message)
+        }
+      }
+      d: Detailed! => { detail = d.user }
+      d: Draft! => { draft = d.text }
+      a: Add! => {
+        let name = draft.trimSpace
+        # One at a time: a second submit while the first is on its way
+        # would add the user twice.
+        if (!saving and name != "") {
+          saving = true
+          error = null
+          emit send(addUser(name, emailFor(name))).andThen { u =>
+            fetch(allUsers).map { us => Changed(us, "Added ${u.name}") :: Msg! }
+          }.rescuing { e => Failed(e.message) }
+        }
+      }
+      r: Remove! => {
+        if (!saving) {
+          saving = true
+          error = null
+          emit send(Mutation.deleteUser(id: r.id)).andThen { gone =>
+            fetch(allUsers).map { us =>
+              Changed(us, if (gone) { "Removed ${r.id}" } else { "${r.id} was gone already" }) :: Msg!
+            }
+          }.rescuing { e => Failed(e.message) }
+        }
+      }
+      c: Changed! => {
+        saving = false
+        rows = c.rows
+        note = c.note
+        draft = ""
+        selected = null
+        detail = null
+      }
+      f: Failed! => {
+        loading = false
+        saving = false
+        selected = null
+        error = f.message
+      }
+    }
+    self
+  }
+
+  view: Node[Msg!]! {
+    section(class: "directory") {[
+      h1("Users"),
+      button("Reload", disabled: loading, on: [onClick(Load)]),
+      # A user the server doesn't have, to show the error state.
+      button("Missing user", on: [onClick(Select("User:99"))]),
+      p(if (error == null) { "" } else { "Failed: ${error}" }, class: "error"),
+      if (loading) {
+        p("Loading…", class: "loading")
+      } else {
+        ul(class: "users") {
+          rows.map { u =>
+            li {[
+              button(u.name, on: [onClick(Select(u.id))]),
+              span(" ${statusOf(u)}"),
+            ]}
+          }
+        }
+      },
+      detailView,
+      form(class: "add", on: [onSubmit(Add)]) {[
+        input(value: draft, placeholder: "A new user's name", on: [onInput { v => Draft(v) }]),
+        button("Add", disabled: saving),
+      ]},
+      p(note, class: "note"),
+    ]}
+  }
+
+  let detailView: Node[Msg!]! {
+    if (selected == null) {
+      p("Pick a user.", class: "detail")
+    } else if (detail == null) {
+      p("Loading ${selected}…", class: "detail")
+    } else {
+      div(class: "detail") {[
+        h2(detail.name),
+        p(detail.emails.join(", "), class: "emails"),
+        p(reportsTo(detail), class: "manager"),
+        ul(class: "posts") { detail.posts.posts.map { p => li(p.title) } },
+        button("Remove", disabled: saving, on: [onClick(Remove(detail.id))]),
+      ]}
+    }
+  }
+}
+
+# The address a user added by name alone gets.
+let emailFor(name: String!): String! { "${name.toLower.replace(" ", ".")}@example.com" }
+
+"""
+The app the host serves: each visitor gets their own runtime, starting here.
+"""
+let live = start(Directory, init: Load)
