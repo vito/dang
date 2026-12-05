@@ -234,6 +234,12 @@ func (srv *server) perform(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// performTimeout is how long the server waits for an import to answer a
+// query or a mutation it sent for a visitor, whose other events wait behind
+// it: then the command is answered with the failure, and whether a mutation
+// ran is not known.
+const performTimeout = 2 * time.Minute
+
 // errPerformed is performing a command whose request was sent already, and
 // whose answer the runtime didn't take.
 var errPerformed = errors.New("its request was sent already, and is not sent again: its answer failed to be handled")
@@ -252,6 +258,10 @@ var errPerformed = errors.New("its request was sent already, and is not sent aga
 // nothing. Where the answer couldn't be dispatched (the message it makes
 // raised, say), the runtime still holds the command, and v.sent says its
 // request went: asking again is an error, not a second request.
+//
+// Once the request is sent, the answer is dispatched whatever becomes of
+// the client's request: a page that went away mid-mutation leaves a runtime
+// that knows what the mutation answered.
 func (v *visitor) perform(ctx context.Context, mod *dang.Module, clients map[string]graphql.Client, id int) (string, string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -277,7 +287,14 @@ func (v *visitor) perform(ctx context.Context, mod *dang.Module, clients map[str
 			v.sent = map[int]bool{}
 		}
 		v.sent[id] = true
-		result = sendQuery(ctx, clients, s.Val)
+		// From here on the client's going away changes nothing: a
+		// request that is sent gets its answer dispatched, so that the
+		// runtime knows what came of it whether or not this response
+		// reaches the page. Only time bounds the wait for the import.
+		ctx = context.WithoutCancel(ctx)
+		sending, cancel := context.WithTimeout(ctx, performTimeout)
+		result = sendQuery(sending, clients, s.Val)
+		cancel()
 	}
 	view, cmds, err := v.handleLocked(ctx, mod, answerSrc(wireAnswer{ID: id, Result: result}))
 	if err == nil {

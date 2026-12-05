@@ -46,7 +46,9 @@ import (
 // never kept, nor is a request for one ever answered from what is kept
 // (see onlyQueries), so every mutation a page posts reaches the import,
 // and the same one posted twice reaches it twice. The proxy sends a
-// request on once and never again, whatever comes of it.
+// request on once and never again, whatever comes of it. Relaying one
+// forgets what is kept of that import's queries, so that a page reading
+// after it writes reads what it wrote.
 type graphqlProxy struct {
 	clients map[string]graphql.Client
 	// allow, if set, is what the app may send: the documents of its query
@@ -59,6 +61,9 @@ type graphqlProxy struct {
 
 	mu    sync.Mutex
 	cache map[string]cachedResponse
+	// written counts, by import, the times a mutation relayed to it made
+	// the proxy forget its queries (see forget).
+	written map[string]int
 }
 
 type cachedResponse struct {
@@ -122,7 +127,13 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, res)
 			return
 		}
+	} else if p.ttl > 0 {
+		// What is kept of the import's queries was answered before this
+		// mutation, and so is what answers one while it is on its way.
+		p.forget(imp)
+		defer p.forget(imp)
 	}
+	written := p.writes(imp)
 
 	out, ok, err := runGraphQL(r.Context(), client, req)
 	if err != nil {
@@ -134,20 +145,47 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if cacheable && ok {
 		p.mu.Lock()
-		if p.cache == nil {
-			p.cache = map[string]cachedResponse{}
-		}
-		now := time.Now()
-		// Drop what expired, so the cache holds only live responses.
-		for k, c := range p.cache {
-			if now.After(c.expires) {
-				delete(p.cache, k)
+		// Unless a mutation went to the import meanwhile.
+		if p.written[imp] == written {
+			if p.cache == nil {
+				p.cache = map[string]cachedResponse{}
 			}
+			now := time.Now()
+			// Drop what expired, so the cache holds only live responses.
+			for k, c := range p.cache {
+				if now.After(c.expires) {
+					delete(p.cache, k)
+				}
+			}
+			p.cache[key] = cachedResponse{body: out, expires: now.Add(p.ttl)}
 		}
-		p.cache[key] = cachedResponse{body: out, expires: now.Add(p.ttl)}
 		p.mu.Unlock()
 	}
 	writeJSON(w, out)
+}
+
+// forget drops what is kept of imp's queries, and of those on their way:
+// a mutation is relayed to it, which may change what they answer. A page
+// that reads after it writes reads what it wrote.
+func (p *graphqlProxy) forget(imp string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.written == nil {
+		p.written = map[string]int{}
+	}
+	p.written[imp]++
+	for k := range p.cache {
+		if strings.HasPrefix(k, imp+"\x00") {
+			delete(p.cache, k)
+		}
+	}
+}
+
+// writes counts the times imp's queries were forgotten (see forget).
+func (p *graphqlProxy) writes(imp string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.written[imp]
 }
 
 // onlyQueries reports whether document holds queries and nothing else:

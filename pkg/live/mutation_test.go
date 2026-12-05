@@ -281,6 +281,75 @@ func TestMutationNotSentAgainAfterFailedAnswer(t *testing.T) {
 	contains(t, string(res.Commands), `"name":"mutation"`)
 }
 
+// A page that goes away while its mutation is on its way doesn't take the
+// answer with it: the request is sent, and its answer dispatched, whatever
+// becomes of the client's request, so the visitor's runtime knows what came
+// of the mutation, and nothing is left to send again.
+func TestMutationAnsweredThoughTheClientLeft(t *testing.T) {
+	ctx := context.Background()
+	mod, err := dang.LoadDir(ctx, appDir(mutationApp), dang.LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(mod.Close)
+	session, err := mod.NewSession(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := eval(ctx, session, "live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clients, stop, err := dang.GraphQLClients(ctx, appDir(mutationApp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	requests := countRequests(clients)
+	v := &visitor{runtime: runtime}
+	if _, cmds, err := v.handle(ctx, mod, fireSrc(wireEvent{Version: 0, Path: "0", Type: "click"})); err != nil || !strings.Contains(cmds, `"name":"mutation"`) {
+		t.Fatalf("click: %v, commands %s", err, cmds)
+	}
+
+	// The client's request ends as soon as the import has the mutation.
+	leaving, leave := context.WithCancel(ctx)
+	clients["Test"] = leavingClient{clients["Test"], leave}
+	_, cmds, err := v.perform(leaving, mod, clients, 1)
+	if err != nil {
+		t.Fatalf("perform, the client gone: %v", err)
+	}
+	if leaving.Err() == nil {
+		t.Fatal("the client's request wasn't cancelled")
+	}
+	// The runtime took the answer: the chained query is its next command.
+	contains(t, cmds, `{"id":2,"module":"graphql","name":"query"`)
+	view, _, err := v.perform(ctx, mod, clients, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, view, `<li>added Ada as User:3: 3 users</li>`)
+	// And the mutation went once, however often it is asked for now.
+	if _, cmds, err := v.perform(ctx, mod, clients, 1); err != nil || cmds != "[]" {
+		t.Errorf("perform again: %v, commands %s", err, cmds)
+	}
+	if got := requests.sentMutations(); !slices.Equal(got, []string{createUserMutation}) {
+		t.Errorf("sent %q, want the mutation once", got)
+	}
+}
+
+// leavingClient cancels the request of the client being served once the
+// import has answered: a page that went away meanwhile.
+type leavingClient struct {
+	graphql.Client
+	leave context.CancelFunc
+}
+
+func (c leavingClient) MakeRequest(ctx context.Context, req *graphql.Request, resp *graphql.Response) error {
+	err := c.Client.MakeRequest(ctx, req, resp)
+	c.leave()
+	return err
+}
+
 // stubClient answers every request with data naming how many it got.
 type stubClient struct {
 	mu       sync.Mutex
@@ -358,9 +427,15 @@ func TestGraphQLProxyMutations(t *testing.T) {
 	if got := client.requests[2]; got.Query != deleteUserMutation || got.OpName != "Mutation" || fmt.Sprint(got.Variables) != "map[v0:User:1]" {
 		t.Errorf("relayed %+v", got)
 	}
-	// Nor did they disturb what is kept of the query.
-	if _, again := post(proxy, users, "Query", `{}`); client.count() != 3 || again == second {
-		t.Errorf("the query after them was sent again, or answered with a mutation's response: %s", again)
+	// A page that reads after it writes reads what it wrote: relaying
+	// the mutations forgot what was kept of the import's queries, so the
+	// query is sent again, and then kept again.
+	_, fresh := post(proxy, users, "Query", `{}`)
+	if client.count() != 4 || fresh == second {
+		t.Errorf("the query after the mutations was sent %d times in all (want 4), answered %s", client.count(), fresh)
+	}
+	if _, kept := post(proxy, users, "Query", `{}`); client.count() != 4 || kept != fresh {
+		t.Errorf("the query asked again was sent again, or answered otherwise: %s", kept)
 	}
 
 	// Another mutation, of the same field even, isn't the app's: refused,
@@ -375,8 +450,12 @@ func TestGraphQLProxyMutations(t *testing.T) {
 			t.Errorf("%s: got %d %s, want it refused", doc, code, body)
 		}
 	}
-	if client.count() != 3 {
+	if client.count() != 4 {
 		t.Errorf("a refused mutation was sent: %d requests", client.count())
+	}
+	// A refused request forgets nothing.
+	if _, kept := post(proxy, users, "Query", `{}`); client.count() != 4 || kept != fresh {
+		t.Errorf("a refused mutation made the proxy forget the query: %s", kept)
 	}
 
 	// Whatever a document looks like, only one of queries alone is kept:

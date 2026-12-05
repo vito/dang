@@ -262,7 +262,8 @@ let removing(id: ID!): Cmd[Msg!]! {
 - a `GraphQL.Mutation` is **not** a `GraphQL.Query`, though it has the same members: a query may be sent again (refetched, polled, served from a cache) and a mutation may not, so nothing that takes one takes the other. `fetch` and `query { }` refuse a mutation, `send` and `mutate { }` a query, when the app is checked: `cannot use GraphQL.Mutation[…]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.run or Live's send`
 - used as its data, a mutation is the same type error a query is, with a hint of its own: `on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. emit send(...).map { data => ... }`
 - an argument can't read GraphQL itself: fetch what the mutation needs first, and chain it, `fetch(viewer.{{ id }}).andThen { v => send(Mutation.deleteUser(id: v.id)) }`. A query chains on a mutation the same way, to read what it changed
-- an input object is written as a record of the input type's shape, nullable fields included (`age: null :: Int`), and is sent as a variable
+- an input object is written as a record of the input type's shape, nullable fields included (`age: null :: Int`), and is sent as a variable. Those nulls are sent, where a script's input constructor (`UpdateUserInput(name: to)`) leaves the fields out: mind an API that reads a null as "clear this field"
+- a mutation written as a statement, `Mutation.deleteUser(id: id)` on a line of its own, sends it in a script and would do nothing here, so it is refused: `this mutation is never sent: on the web target the statement only describes it, and nothing performs what it describes`. Emit it
 
 #### Exactly once {#exactly-once}
 
@@ -270,15 +271,15 @@ let removing(id: ID!): Cmd[Msg!]! {
 a property of the hosts, which the app can't lose:
 
 - a runtime hands its host each command once, with the step that emitted it, and the page performs it once: re-rendering a view performs nothing
-- compiled to JS, the page posts the request to the proxy in one `fetch`, never tried again, and the proxy relays every mutation it is posted: it keeps no mutation's response, whatever `--graphql-ttl` says, and answers none from what it keeps
-- with `--server`, the client posts the command's id and the server sends the request the runtime holds for it. Asked for the same id again (a page restored from the browser's cache asks for the commands it came with), the server sends nothing: the command is answered already, or its request went and its answer failed, which is an error. A client can't answer a mutation itself
+- compiled to JS, the page posts the request to the proxy in one `fetch`, never tried again, and the proxy relays every mutation it is posted: it keeps no mutation's response, whatever `--graphql-ttl` says, and answers none from what it keeps. Relaying one makes it forget what it keeps of that import's queries, so a query chained on a mutation reads what it wrote
+- with `--server`, the client posts the command's id and the server sends the request the runtime holds for it. Asked for the same id again (a page restored from the browser's cache asks for the commands it came with), the server sends nothing: the command is answered already, or its request went and its answer failed, which is an error. A request that went has its answer dispatched even if the page left meanwhile, so the visitor's runtime knows what came of it. A client can't answer a mutation itself
 - nothing in Live sends a request again, and nothing that refetches could be given a mutation: the types forbid it
 - no host retries a failed request. The only re-sending underneath is HTTP's own, of a request the import provably never received
 
 What it does **not** cover:
 
-- **a lost response.** If the connection drops after the request left, the host answers the command with an error (`GraphQL request to Test failed: …`), which `.rescuing` sees, and can't know whether the mutation ran. Nothing retries it; an app that must know asks (a query chained after, or on the next load), or the API takes an idempotency key as an argument
-- **a command emitted twice.** A button clicked twice sends its message twice, and `update` emits two commands: two requests. Disable the button, or ignore the message, while one is pending. A mutation emitted when the app starts (`start(app, init: …)`) is emitted on every page load
+- **a lost response.** If the import's response never arrives (the connection drops after the request left, or it takes minutes), the host answers the command with an error (`GraphQL request to Test failed: …`), which `.rescuing` sees, and can't know whether the mutation ran. Nothing retries it; an app that must know asks (a query chained after, or on the next load), or the API takes an idempotency key as an argument. With `--server` there is a second hop, from the page to the server: if that response is lost, the server's runtime has the answer, but the page shows it only with its next event, and a command chained on the answer isn't performed
+- **a command emitted twice.** A button clicked twice sends its message twice, and `update` emits two commands: two requests. Guard in `update`, by ignoring the message while one is pending: disabling the button isn't enough, since a second click can arrive from the view before it was disabled. A mutation emitted when the app starts (`start(app, init: …)`) is emitted on every page load
 - **`GraphQL.run` in a script**, which sends once per call: call it twice, and it mutates twice
 - **several fields in one mutation**: the server runs them in order, and an error in a later one fails the whole response though the earlier ones ran
 
