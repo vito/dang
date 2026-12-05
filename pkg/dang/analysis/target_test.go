@@ -62,6 +62,48 @@ func TestDiagnosticsOnTheWebTarget(t *testing.T) {
 	}
 }
 
+// Completion checks what is before the cursor for the target the directory
+// was analysed for: on the web target a GraphQL expression completes as the
+// query it is, and one on its way to a field as the object it selects from.
+func TestCompleteOnTheWebTarget(t *testing.T) {
+	schema, err := dang.SchemaFromSDLFile(filepath.Join("..", "..", "..", "tests", "gqlserver", "schema.graphqls"))
+	require.NoError(t, err)
+	src := mapFS(map[string]string{"main.dang": "import Test\n\npub names = users.{{name}}\n"})
+	complete := func(t *testing.T, target dang.Target, input string) []string {
+		t.Helper()
+		a, err := analysis.Analyze(context.Background(), src, ".", analysis.Options{
+			ImportConfigs: []dang.ImportConfig{{Name: "Test", Schema: schema}},
+			Target:        target,
+		})
+		require.NoError(t, err)
+		require.Empty(t, a.Diagnostics())
+		require.Equal(t, target, a.Target)
+		// As the LSP does: in the file's scope, which has its imports.
+		ctx := dang.ContextWithTarget(context.Background(), a.Target)
+		scope := a.ScopeAt("main.dang", analysis.Pos{Line: 3, Column: 1})
+		got := analysis.Complete(ctx, scope, input, analysis.Pos{Line: 1, Column: len(input) + 1})
+		return labels(got.Items)
+	}
+
+	// A query's members, not its data's: `.map` there is an error.
+	web := complete(t, dang.TargetWeb, "users.{{name}}.")
+	require.Contains(t, web, "document")
+	require.NotContains(t, web, "map")
+	require.Equal(t, web, complete(t, dang.TargetWeb, "names."))
+	require.Equal(t, web, complete(t, dang.TargetWeb, "serverInfo.version."))
+	// On the way to a field: the object's.
+	require.Contains(t, complete(t, dang.TargetWeb, "serverInfo."), "version")
+	require.Contains(t, complete(t, dang.TargetWeb, "Test.serverInfo."), "version")
+	require.Contains(t, complete(t, dang.TargetWeb, "user(id: \"1\")."), "name")
+	require.Contains(t, complete(t, dang.TargetWeb, "user("), "id")
+
+	// A script's is its data.
+	script := complete(t, "", "users.{{name}}.")
+	require.Contains(t, script, "map")
+	require.NotContains(t, script, "document")
+	require.Contains(t, complete(t, "", "serverInfo."), "version")
+}
+
 // The editor's caches don't carry a library across targets: analysed alone,
 // with no target, a library whose functions read GraphQL is fine; as an
 // import of a web app it is checked for the web, which the app's import

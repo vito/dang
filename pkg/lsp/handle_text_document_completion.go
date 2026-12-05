@@ -31,6 +31,11 @@ func (h *langHandler) handleTextDocumentCompletion(ctx context.Context, req *jrp
 		if path, err := fromURI(params.TextDocument.URI); err == nil {
 			ctx = dang.ContextWithVersion(ctx, versionForFile(ctx, path))
 		}
+		// And check them for the target the file was: on the web target a
+		// GraphQL expression before a `.` is a query, not its data.
+		if f.Analysis != nil {
+			ctx = dang.ContextWithTarget(ctx, f.Analysis.Target)
+		}
 		result := analysis.Complete(ctx, env, f.Text, analysis.Pos{
 			Line:   params.Position.Line + 1,
 			Column: params.Position.Character + 1,
