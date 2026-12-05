@@ -1152,6 +1152,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if rec, isType := env.(*Type); !isType || rec.SourceSchema == nil {
 			if e := gqlEntryOf(scheme); e != nil {
 				s.gqlEntry = e
+				noteGraphQLRead(ctx, s)
 			}
 		}
 		// A refinement the read can't trust gives way to the declared type,
@@ -1159,6 +1160,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		t = readNarrowed(ctx, env, s.Name, s, t)
 		t = hm.ResolveWeak(t)
 		noteTopRead(ctx, env, s.Name, s)
+		noteDeclRead(ctx, env, s.Name, scheme, s)
 		if s.AutoCall {
 			var err error
 			var called bool
@@ -1403,13 +1405,19 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				if d.AutoCall {
 					var err error
 					var called bool
+					before := t
 					t, called, err = autoCallInstantiated(t)
 					d.keepCallable = !called
 					if err != nil {
 						return nil, err
 					}
+					if called {
+						// The static runs here (reach.go).
+						noteReach(ctx, effectOf(before), d, d.Field.Name)
+					}
 				}
 				d.staticOwner = owner
+				noteBuiltinStatic(ctx, owner, d)
 				d.SetInferredType(t)
 				return t, nil
 			}
@@ -1611,6 +1619,9 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			return nil, err
 		}
 		noteDispatch(ctx, rec, d.Field.Name, d)
+		if declared := importedModuleDeclarations(rec); declared != nil {
+			noteImportedRead(ctx, declared, d.Field.Name, d)
+		}
 		t, mono := scheme.Type()
 		if !mono {
 			return nil, fmt.Errorf("Select.Infer: type of field %q is not monomorphic", d.Field.Name)
@@ -2257,6 +2268,9 @@ func (o *ObjectSelection) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 		receiverType, err := o.Receiver.Infer(ctx, env, fresh)
 		if err != nil {
 			return nil, fmt.Errorf("ObjectSelection.Infer: %w", err)
+		}
+		if selectsGraphQL(receiverType) {
+			noteGraphQLRead(ctx, o)
 		}
 		// A selection from an import selects from its root fields: its
 		// Query type's, which fragments on Query apply to.

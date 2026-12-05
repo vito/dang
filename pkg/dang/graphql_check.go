@@ -12,10 +12,12 @@ import (
 // Where GraphQL runs. Interpreted, a program queries anywhere: a leaf field
 // or a `{{ }}` selection of a GraphQL object sends a request and waits for
 // the response. Code compiled to JS can't wait, so it queries only in query
-// blocks (see query_block.go), which describe a query for a host to send:
-// the JS backend refuses GraphQL anywhere else (jsgen_graphql.go). Inference
-// marks the ways into an import and the selections from GraphQL objects,
-// for both.
+// blocks (see query_block.go), which describe a query for a host to send.
+// Inference notes each read outside one on the body it is written in (a
+// jsWait); what may reach one from a module defining `live`, which is
+// compiled to JS or run by a host, is an error wherever the module is
+// checked (see live_check.go), and the JS backend refuses the ones it
+// compiles besides (jsgen_graphql.go).
 
 // gqlEntry is a way into a GraphQL import: one of its root Query fields, or
 // its Mutation.
@@ -69,6 +71,27 @@ func withinQueryBlock(ctx context.Context) context.Context {
 func inQueryBlock(ctx context.Context) bool {
 	in, _ := ctx.Value(queryBlockKey{}).(bool)
 	return in
+}
+
+// noteGraphQLRead notes GraphQL at n, a way into an import or a selection
+// from a GraphQL object: outside a query block, it sends a request and
+// waits, which code compiled to JS can't.
+func noteGraphQLRead(ctx context.Context, n Node) {
+	if !inQueryBlock(ctx) {
+		noteJSWait(ctx, jsWait{node: n, kind: waitGraphQL})
+	}
+}
+
+// noteBuiltinStatic notes what d, selecting a member off the builtin import
+// mod, does that code compiled to JS can't: GraphQL.run, which sends a
+// query and waits, and the statics the JS backend lacks.
+func noteBuiltinStatic(ctx context.Context, mod *Type, d *Select) {
+	switch {
+	case mod == GraphQLModule && d.Field.Name == "run":
+		noteJSWait(ctx, jsWait{node: d, kind: waitRun})
+	case jsUnsupportedStatic(mod) != "":
+		noteJSWait(ctx, jsWait{node: d, kind: waitUnsupported, what: jsUnsupportedStatic(mod)})
+	}
 }
 
 // graphQLRootOf returns the import's Query type when n reaches one of its
@@ -125,17 +148,24 @@ func (d *Select) noteGraphQL(ctx context.Context, recv hm.Type) {
 	if _, standIn := d.Receiver.(*typedNode); standIn {
 		return
 	}
+	if mod, ok := unwrapNonNull(recv).(*Type); ok {
+		noteBuiltinStatic(ctx, mod, d)
+	}
 	if q := importQueryRoot(recv); q != nil {
 		switch {
 		case d.Field.Name == "Mutation" && q.SourceSchema.Mutation() != nil:
 			d.gqlEntry = &gqlEntry{query: q, mutation: true}
 		case gqlFieldOf(q.SourceSchema, q.SourceSchema.QueryType.Name, d.Field.Name) != nil:
 			d.gqlEntry = &gqlEntry{query: q}
+		default:
+			return
 		}
+		noteGraphQLRead(ctx, d)
 		return
 	}
 	if gqlChainType(recv) != nil {
 		d.gqlChain = true
+		noteGraphQLRead(ctx, d)
 	}
 }
 

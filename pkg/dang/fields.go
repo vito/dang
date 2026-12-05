@@ -1483,6 +1483,8 @@ func (c *ObjectDecl) buildConstructorType(ctx context.Context, env hm.Env, param
 	}
 	ctor := c.ctorEffects(params, blockParam)
 	constructorType.SetEffect(ctor.fnEffects().latent)
+	ctor.fnEffects().latent.decl = c
+	noteMember(ctx, objectType, "", ctor.fnEffects().latent)
 	if c.findNewConstructor() != nil {
 		// An explicit new()'s function-typed parameters are effect
 		// variables. The implicit constructor's parameters are fields:

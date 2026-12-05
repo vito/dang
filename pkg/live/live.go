@@ -145,7 +145,7 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 		if err != nil {
 			return nil, fmt.Errorf("loading %s: %w", dir, err)
 		}
-		if _, ok := mod.TypeEnv.LocalSchemeOf("live"); !ok {
+		if !mod.DefinesLive() {
 			mod.Close()
 			return nil, noLive(dir)
 		}
@@ -250,7 +250,10 @@ func noLive(dir string) error {
 // exportsLive reports whether js, an app compiled to JS, exports `live`:
 // whether its exports object, which ends the program (see
 // dang.CompileJS), has a property of that name, a constant or a lazy
-// variable's getter.
+// variable's getter. The JS backend exports each of a module's top-level
+// declarations, so this is dang.DefinesLive, the test the checker and a
+// host loading the module make of its source, asked of what was compiled
+// from it.
 func exportsLive(js string) bool {
 	i := strings.LastIndex(js, "\nreturn {\n")
 	if i < 0 {

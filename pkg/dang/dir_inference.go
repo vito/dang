@@ -28,8 +28,13 @@ func InferDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeS
 	overall := &InferenceErrors{}
 	ctx = withTopLevelFrame(withImportCaches(ctx), dirScope)
 	ctx, solver, ownSolver := withEffectSolver(ctx)
+	if ownSolver {
+		// The module being checked: a live app, if it defines `live`.
+		solver.checkLiveModule(ctx, files, topLevelFrameFrom(ctx))
+	}
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 	runDirectoryPhases(ctx, scopes, fresh, overall, inferencePhases)
+	solver.keepModuleReach(ctx, topLevelFrameFrom(ctx))
 	if ownSolver {
 		for _, err := range solver.solve() {
 			overall.Add(err)
@@ -186,6 +191,11 @@ func InferDirectoryFilesFocused(ctx context.Context, files []*FileBlock, active 
 	overall := &InferenceErrors{}
 	ctx = withTopLevelFrame(withImportCaches(ctx), dirScope)
 	ctx, solver, ownSolver := withEffectSolver(ctx)
+	if ownSolver {
+		// A live app, if it defines `live`: checked as far as the bodies
+		// inferred go, the active file's.
+		solver.checkLiveModule(ctx, files, topLevelFrameFrom(ctx))
+	}
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 
 	runDirectoryPhases(ctx, scopes, fresh, overall, declarationPhases)

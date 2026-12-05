@@ -41,6 +41,9 @@ type dangModule struct {
 	// sources holds a std module's file texts by filename, for reporting
 	// errors in them: they are on no disk.
 	sources map[string]string
+	// reach is the module's part of the graph of what code may run, for
+	// the builds importing it after the one that compiled it (reach.go).
+	reach *moduleReach
 
 	mu      sync.Mutex
 	running chan struct{} // closed when the run in progress ends (see valueScope)
@@ -194,6 +197,7 @@ func (m *dangModule) compile(ctx context.Context) error {
 	fresh := hm.NewSimpleFresher()
 
 	subCtx = withModuleScope(subCtx, &moduleScope{label: "module:" + m.dir, dang: m})
+	subCtx = withCompilingModule(subCtx, m)
 
 	if err := InferDirectoryFiles(subCtx, blocks, typeScope, fresh); err != nil {
 		return withSourceText(ConvertInferError(err), m.sources)

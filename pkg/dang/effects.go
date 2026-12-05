@@ -78,6 +78,24 @@ type Effect struct {
 	// binding's: what interpreted code may not reach (js_interop.go).
 	reaches []effReach
 	jsOnly  bool
+	// reads are the top-level declarations the body reads, whose
+	// initializers may run there, and statements marks the effect of a
+	// module's top-level code when it has statements (reach.go).
+	reads      []effReach
+	statements bool
+	// waits are what the body does that code compiled to JS can't, which a
+	// module defining `live` may not reach (live_check.go).
+	waits []jsWait
+	// home is the top-level frame of the module whose code the body is.
+	home TypeScope
+	// decl is the declaration of a function's or constructor's effect, for
+	// saying where it is.
+	decl SourceLocatable
+	// memberOf is the type a method's, constructor's or type body's effect
+	// is code of, and dispatch the member a stand-in for a call through an
+	// interface stands for (js_interop.go).
+	memberOf *Type
+	dispatch *effDispatchKey
 
 	// effParam: the function owning the parameter, and why it must be bound
 	// to a pure function: because it escapes, or because it is called inside
@@ -109,6 +127,8 @@ func (e *Effect) reset() *Effect {
 	e.narrowReads = nil
 	e.emits = nil
 	e.reaches = nil
+	e.reads = nil
+	e.waits = nil
 	return e
 }
 
@@ -233,6 +253,7 @@ func bodyFrame(ctx context.Context) *effFrame {
 func withEffFrame(ctx context.Context, eff *Effect, env hm.Env, self *Type) (context.Context, *effFrame) {
 	fr := &effFrame{parent: effFrameFrom(ctx), eff: eff}
 	eff.createdIn = fr.parent
+	noteBody(ctx, eff)
 	if log := narrowLogFrom(ctx); log != nil {
 		fr.logStart = log.tick()
 	}
@@ -253,9 +274,11 @@ func withEffFrame(ctx context.Context, eff *Effect, env hm.Env, self *Type) (con
 // where it is declared, so they are sealed like its methods.
 func withTypeBodyEffFrame(ctx context.Context, object, frame *Type, env hm.Env, decl Node) context.Context {
 	eff := newClosureEffect(object.Named)
+	eff.decl = decl
 	// What the body runs is reached where the type is declared: statics
 	// run there, field defaults wherever its values are made.
-	noteReach(ctx, eff, decl, object.Named)
+	noteDeclared(ctx, eff, decl, object.Named)
+	noteMember(ctx, object, "", eff)
 	ctx, fr := withEffFrame(ctx, eff, env, frame)
 	fr.sealed = object
 	fr.typeBody = true
@@ -578,15 +601,30 @@ type effectSolver struct {
 	// emitSeen holds the emits errors already reported (emits.go).
 	emitSeen map[string]bool
 
-	// jsOnly, when set, checks that the entry points, roots, reach no
-	// @js(only: true) binding (js_interop.go).
+	// What each body may run is recorded as it is inferred (effReach), a
+	// graph two checks walk once everything is: jsOnly, when set, that the
+	// entry points, roots, reach no @js(only: true) binding
+	// (js_interop.go); and live, when set, that a module defining `live`
+	// reaches nothing code compiled to JS can't do (live_check.go).
 	jsOnly *jsOnlyCheck
+	live   *liveCheck
 	roots  []effReach
-	// methods are the methods inferred, and dispatches the calls through
-	// interfaces, for the same check: a call through an interface may run
-	// the method of any type satisfying it.
-	methods    []effMethod
+	// members are the code of the types inferred (methods, constructors,
+	// bodies), and dispatches the calls through interfaces: a call
+	// through an interface may run the method of any type satisfying it.
+	members    []effMember
 	dispatches map[effDispatchKey]*Effect
+	// bodies are the bodies inferred; tops each module's top-level
+	// statements, by its top-level frame, and decls its declarations'
+	// initializers; vars are the declarations of the modules imported, by
+	// the scheme an importer's unqualified name for one is bound to.
+	bodies []*Effect
+	tops   map[TypeScope]*Effect
+	decls  map[effTarget]*Effect
+	vars   map[*hm.Scheme]*Effect
+	// adopted are the imported modules whose members and top-level code
+	// are in the graph (see adopt).
+	adopted map[*dangModule]bool
 }
 
 // escapes reports whether closure eff is bound to a parameter that escapes.
@@ -695,6 +733,7 @@ func (s *effectSolver) solve() []error {
 	s.narrow.checkCaptures(s, errs)
 	s.top.check(errs)
 	s.checkJSOnly(errs)
+	s.checkLive(errs)
 	return errs.errs
 }
 

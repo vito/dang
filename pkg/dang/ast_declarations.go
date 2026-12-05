@@ -2057,6 +2057,11 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 				i.inferred = sharedImportModule(ctx, i.Name.Name, config.Schema)
 			}
 		}
+		if s := solverFrom(ctx); s != nil {
+			// What the module's code may run is part of this build's
+			// graph, whichever build compiled it (reach.go).
+			s.adopt(i.dangMod)
+		}
 
 		if typeScope, ok := env.(TypeScope); ok {
 			installImportedTypeScope(typeScope, i.Name.Name, i.inferred, locallyDeclared(ctx))
