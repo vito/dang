@@ -712,6 +712,17 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 		return g.failAt(s, "module %s used as a value", s.Name)
 	case refGQLRoot, refGQLMutation:
 		return g.gqlOutsideQueryBlock(s)
+	case refNone:
+		if in := gqlInputRef(s.GetInferredType(), s.Name, called); in != "" {
+			return in
+		}
+		if enum := namedType(s.GetInferredType()); enum != nil && enum.Kind == EnumKind && enum.SourceSchema != nil && enumHasValue(enum, s.Name) {
+			// An import's enum value, bound unqualified where no enum
+			// was expected (`let f = NAME`).
+			if ref, ok := g.typeRef(enum); ok {
+				return ref + jsMember(s.Name)
+			}
+		}
 	}
 	if mod, ok := builtinImport(s.Name); ok {
 		if msg := jsUnsupportedStatic(mod); msg != "" {
@@ -818,6 +829,11 @@ func (g *jsGen) selectExpr(fn *jsFn, sc *jsScope, s *Select, auto bool) string {
 	}
 	if js, ok := g.builtinStatic(fn, sc, s, nil, called); ok {
 		return js
+	}
+	if g.gqlInputNamespace(fn, sc, s.Receiver) {
+		if in := gqlInputRef(s.GetInferredType(), s.Field.Name, called); in != "" {
+			return in
+		}
 	}
 	if g.selectsGraphQLJS(fn, sc, s) {
 		return g.gqlOutsideQueryBlock(s)
@@ -970,6 +986,11 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			break
 		}
 		ref := g.resolve(fn, sc, f.Name)
+		if ref.kind == refNone {
+			if in := gqlInputType(c.Fun.GetInferredType(), f.Name); in != nil {
+				return g.gqlInput(fn, sc, c, in)
+			}
+		}
 		if ref.kind != refLocal && ref.kind != refMember && ref.kind != refTop {
 			if hook := builtinScalarCtor(f.Name, ft); hook != "" {
 				return hook + "(" + g.callArgs(fn, sc, c, paramNames(ft)) + ")"
@@ -1021,6 +1042,9 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 	case *Select:
 		if f.staticOwner != nil {
 			return g.staticCall(fn, sc, f, c)
+		}
+		if in := gqlInputType(c.Fun.GetInferredType(), f.Field.Name); in != nil && g.gqlInputNamespace(fn, sc, f.Receiver) {
+			return g.gqlInput(fn, sc, c, in)
 		}
 		if g.selectsGraphQLJS(fn, sc, f) {
 			return g.gqlOutsideQueryBlock(c)
@@ -1133,6 +1157,27 @@ func (g *jsGen) callArgs(fn *jsFn, sc *jsScope, c *FunCall, params []string) str
 	if c == nil {
 		return ""
 	}
+	args := g.callArgSlots(fn, sc, c, params)
+	if c.BlockArg != nil {
+		args = append(args, g.blockArg(fn, sc, c.BlockArg))
+	}
+	// Trim trailing missing arguments; fill gaps.
+	last := len(args) - 1
+	for last >= 0 && args[last] == "" {
+		last--
+	}
+	args = args[:last+1]
+	for i := range args {
+		if args[i] == "" {
+			args[i] = "void 0"
+		}
+	}
+	return strings.Join(args, ", ")
+}
+
+// callArgSlots compiles a call's arguments into the callee's parameter
+// order, one slot for each parameter at least: "" for one not passed.
+func (g *jsGen) callArgSlots(fn *jsFn, sc *jsScope, c *FunCall, params []string) []string {
 	slots := map[string]int{}
 	for i, p := range params {
 		slots[p] = i
@@ -1187,21 +1232,7 @@ func (g *jsGen) callArgs(fn *jsFn, sc *jsScope, c *FunCall, params []string) str
 	for i, idx := range at {
 		args[idx] = vals[i]
 	}
-	if c.BlockArg != nil {
-		args = append(args, g.blockArg(fn, sc, c.BlockArg))
-	}
-	// Trim trailing missing arguments; fill gaps.
-	last := len(args) - 1
-	for last >= 0 && args[last] == "" {
-		last--
-	}
-	args = args[:last+1]
-	for i := range args {
-		if args[i] == "" {
-			args[i] = "void 0"
-		}
-	}
-	return strings.Join(args, ", ")
+	return args
 }
 
 // builtinCall calls a runtime builtin: recv (for a method) first, then the

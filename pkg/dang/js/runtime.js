@@ -164,6 +164,17 @@ function $floatFields(rec, floats) {
   return rec;
 }
 
+// $input is a GraphQL input type's constructor as a function value: a
+// record of the fields it is passed, in the input's order (names). A field
+// not passed is absent, and one passed null is null.
+function $input(names) {
+  return (...a) => {
+    const o = {};
+    names.forEach((k, i) => { if (a[i] !== undefined) o[k] = a[i]; });
+    return o;
+  };
+}
+
 function $reprField(v, k, floats) {
   const x = v[k];
   if (floats) {

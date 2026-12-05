@@ -143,6 +143,73 @@ func (g *jsGen) selectsGraphQLJS(fn *jsFn, sc *jsScope, s *Select) bool {
 	return gqlChainType(s.Receiver.GetInferredType()) != nil
 }
 
+// gqlInputType is the schema input type a callee of type t named name is
+// the constructor of (`CreateUserInput`, `Test.CreateUserInput`), or nil.
+// The caller says the name resolves to the import's, nothing of the code's.
+func gqlInputType(t hm.Type, name string) *Type {
+	ft := jsFnType(t)
+	if ft == nil {
+		return nil
+	}
+	in := namedType(ft.Ret(false))
+	if in == nil || in.Kind != InputKind || in.SourceSchema == nil || in.Named != name {
+		return nil
+	}
+	return in
+}
+
+// gqlInputNamespace reports whether recv is a GraphQL import's namespace,
+// of which a member is a constructor of one of its input types.
+func (g *jsGen) gqlInputNamespace(fn *jsFn, sc *jsScope, recv Node) bool {
+	sym, ok := unwrapGrouped(recv).(*Symbol)
+	return ok && g.resolve(fn, sc, sym.Name).kind == refGQLNamespace
+}
+
+// gqlInput builds an input object as the interpreter's constructor does: a
+// record of the fields the call passes, in the input's order. A field left
+// out is absent, so a query's variables leave it out, and one passed null is
+// null.
+func (g *jsGen) gqlInput(fn *jsFn, sc *jsScope, c *FunCall, in *Type) string {
+	names := paramNames(jsFnType(c.Fun.GetInferredType()))
+	slots := g.callArgSlots(fn, sc, c, names)
+	var parts, floats []string
+	for i, name := range names {
+		if i >= len(slots) || slots[i] == "" {
+			continue
+		}
+		parts = append(parts, jsPropName(name)+": "+slots[i])
+		if kind := floatKind(memberType(in, name)); kind != "" {
+			floats = append(floats, jsQuote(name)+": "+jsQuote(kind))
+		}
+	}
+	rec := "{" + strings.Join(parts, ", ") + "}"
+	if len(floats) > 0 {
+		return "$floatFields(" + rec + ", {" + strings.Join(floats, ", ") + "})"
+	}
+	return rec
+}
+
+// gqlInputRef is the name of an input type's constructor not called where
+// it is written, read as t: auto-called (every field nullable), the empty
+// input, or else a function value building one of what it is given. It is
+// "" if name isn't one.
+func gqlInputRef(t hm.Type, name string, called bool) string {
+	if called {
+		if in := namedType(t); in != nil && in.Kind == InputKind && in.SourceSchema != nil && in.Named == name {
+			return "{}"
+		}
+		return ""
+	}
+	if gqlInputType(t, name) == nil {
+		return ""
+	}
+	var names []string
+	for _, name := range paramNames(jsFnType(t)) {
+		names = append(names, jsQuote(name))
+	}
+	return "$input([" + strings.Join(names, ", ") + "])"
+}
+
 // errGraphQLNotCompiled is GraphQL the JS backend was given to run.
 var errGraphQLNotCompiled = errors.New("GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block or a GraphQL expression on the web target), and this would have to run")
 
