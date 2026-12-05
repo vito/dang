@@ -7,7 +7,10 @@
 //
 //	let live = start(Todos, init: Load)
 //
-// A host runs it in one of two modes.
+// A host runs it in one of two modes, and builds it for the web target (see
+// dang.Target) in both: the app's GraphQL describes queries, which the host
+// sends, and no code of the app's ever waits for one. An app that imports
+// GraphQL declares the target in its dang.toml (target = "web").
 //
 // Compiled to JS (the default): the host compiles the app to JavaScript
 // (dang.CompileJS) and serves a page loading it as app.js beside client.js,
@@ -141,7 +144,11 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 	services := context.WithoutCancel(ctx)
 	start := time.Now()
 	if opts.Server {
-		mod, err := dang.LoadDir(services, dir, dang.LoadOptions{})
+		// Either way of serving it, the app is built for the web target
+		// (see dang.Target): the interpreter checks and evaluates it as the
+		// JS backend compiles it, a GraphQL expression a query to send,
+		// never a request made where it is evaluated.
+		mod, err := dang.LoadDir(dang.ContextWithTarget(services, dang.TargetWeb), dir, dang.LoadOptions{})
 		if err != nil {
 			return nil, fmt.Errorf("loading %s: %w", dir, err)
 		}

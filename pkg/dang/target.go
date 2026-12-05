@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync"
 )
 
 // A Target is what a module is built for, which decides what GraphQL means
@@ -53,6 +54,11 @@ type buildTarget struct {
 	// that file: empty when none governs the module.
 	declared   Target
 	configPath string
+
+	mu sync.Mutex
+	// gqlImport is the first import of a GraphQL schema written in the
+	// build's source, the root module's or an imported one's.
+	gqlImport *ImportDecl
 }
 
 type buildTargetKey struct{}
@@ -62,6 +68,11 @@ type hostTargetKey struct{}
 // whatever their root module's dang.toml declares: a host that can only run
 // a module one way says so (dang serve and dang build --target web|js build
 // for the web).
+//
+// A module that imports GraphQL must then declare the target in its
+// dang.toml too, if it has one: the editor and `dang <dir>` read the target
+// from there, and would otherwise check the same code differently. Such a
+// build fails, saying to add it (see targetUndeclared).
 func ContextWithTarget(ctx context.Context, target Target) context.Context {
 	return context.WithValue(ctx, hostTargetKey{}, target)
 }
@@ -128,6 +139,58 @@ func pinTargetOf(ctx context.Context, configPath string, cfg *ProjectConfig) con
 		bt.target, bt.host = t, true
 	}
 	return context.WithValue(ctx, buildTargetKey{}, bt)
+}
+
+// noteGraphQLImport notes an import of a GraphQL schema written in the
+// build's source, for targetUndeclared.
+func noteGraphQLImport(ctx context.Context, imp *ImportDecl) {
+	bt, ok := ctx.Value(buildTargetKey{}).(*buildTarget)
+	if !ok || imp.Loc == nil {
+		// An import injected for an embedder (see prependAutoImports) is
+		// not the module's to account for.
+		return
+	}
+	bt.mu.Lock()
+	defer bt.mu.Unlock()
+	if bt.gqlImport == nil {
+		bt.gqlImport = imp
+	}
+}
+
+// targetUndeclared returns the error of a build a host made for a target
+// its root module doesn't declare, though the build imports GraphQL (see
+// ContextWithTarget), or nil. It is the first thing to fix: the entry points
+// report it instead of whatever else inference found.
+//
+// It is the import that counts, written in the root module or in one it
+// imports, not a dang.toml configuring one: a module that imports no
+// GraphQL means the same under every target, and needs no dang.toml.
+func targetUndeclared(ctx context.Context) error {
+	bt, ok := ctx.Value(buildTargetKey{}).(*buildTarget)
+	if !ok || !bt.host || bt.target == "" || bt.target == bt.declared || bt.configPath == "" {
+		return nil
+	}
+	bt.mu.Lock()
+	imp := bt.gqlImport
+	bt.mu.Unlock()
+	if imp == nil {
+		return nil
+	}
+	return ConvertInferError(NewInferError(fmt.Errorf(
+		"%s is a GraphQL import in a build for the %s target (dang serve, dang build), which %s doesn't declare: add `target = %q` at its top level, so that `dang` and the editor check this GraphQL the way it is served",
+		imp.Name.Name, bt.target, bt.configPath, string(bt.target)), imp))
+}
+
+// inferFailure is what a build's entry point reports of its inference: an
+// undeclared target first, else err, located.
+func inferFailure(ctx context.Context, err error) error {
+	if terr := targetUndeclared(ctx); terr != nil {
+		return terr
+	}
+	if err == nil {
+		return nil
+	}
+	return ConvertInferError(err)
 }
 
 // ImportedError is an error in a native Dang module, as an import of the

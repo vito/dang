@@ -3669,9 +3669,9 @@ func RunFile(ctx context.Context, filePath string, debug bool) error {
 	ctx = withJSOnlyCheck(ctx, false)
 
 	inferred, err := Infer(ctx, typeScope, node, true)
-	if err != nil {
-		// Convert InferError to SourceError with full context
-		return ConvertInferError(err)
+	if err := inferFailure(ctx, err); err != nil {
+		// An InferError becomes a SourceError with full context
+		return err
 	}
 
 	slog.Debug("type inference completed", "type", inferred)
@@ -4041,8 +4041,8 @@ func RunDir(ctx context.Context, dirPath string, isDebug bool) (ValueScope, erro
 		fmt.Println("Running phased inference...")
 	}
 
-	if err := InferDirectoryFiles(ctx, blocks, typeScope, fresh); err != nil {
-		return nil, ConvertInferError(err)
+	if err := inferFailure(ctx, InferDirectoryFiles(ctx, blocks, typeScope, fresh)); err != nil {
+		return nil, err
 	}
 
 	slog.Debug("directory type inference completed", "dir", dirPath)

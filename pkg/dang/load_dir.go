@@ -172,8 +172,8 @@ func LoadDir(ctx context.Context, dir string, opts LoadOptions) (*Module, error)
 	ctx = withJSOnlyCheck(ctx, true)
 
 	types := NewPreludeTypeScope("")
-	if err := InferDirectoryFiles(ctx, blocks, types, hm.NewSimpleFresher()); err != nil {
-		return nil, withSourceText(ConvertInferError(err), m.sources)
+	if err := inferFailure(ctx, InferDirectoryFiles(ctx, blocks, types, hm.NewSimpleFresher())); err != nil {
+		return nil, withSourceText(err, m.sources)
 	}
 
 	values := newDirectoryValueScope(types)
