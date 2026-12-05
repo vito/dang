@@ -1660,16 +1660,7 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 	}
 
 	// Estimate total length
-	totalLen := 0
-	for i, param := range params {
-		if i > 0 {
-			totalLen += 2 // ", "
-		}
-		totalLen += f.estimateArgLength(param)
-		if param.IsBlockParam {
-			totalLen++ // &
-		}
-	}
+	totalLen := f.estimateParamsLength(params)
 
 	// A comment in the list keeps its line, so the parameters keep theirs.
 	closeLine := f.paramListCloseLine(params)
@@ -1809,13 +1800,66 @@ func (f *Formatter) hasCommentsInParams(params []*FieldDecl, parentLine, closeLi
 	return between(prevEnd, closeLine)
 }
 
+// estimateParamsLength estimates how long a parameter list would be between
+// its parentheses, written on one line.
+func (f *Formatter) estimateParamsLength(params []*FieldDecl) int {
+	length := 0
+	for i, param := range params {
+		if i > 0 {
+			length += 2 // ", "
+		}
+		length += f.estimateArgLength(param)
+	}
+	return length
+}
+
+// estimateArgLength estimates how long a parameter would be on one line,
+// with everything formatArgDecl writes for it but its doc string, which
+// takes the list off one line anyway.
 func (f *Formatter) estimateArgLength(arg *FieldDecl) int {
 	length := len(f.ident(arg.Name.Name))
+	if arg.IsBlockParam {
+		length++ // &
+	}
 	if arg.Type_ != nil {
-		length += 2 + f.estimateTypeLength(arg.Type_)
+		if funType, ok := arg.Type_.(FunTypeNode); ok && arg.IsBlockParam {
+			// &name(params): ret
+			if len(funType.Args) > 0 {
+				length += 2 + f.estimateParamsLength(funType.Args)
+			}
+			length += 2 + f.estimateTypeLength(funType.Ret)
+		} else {
+			length += 2 + f.estimateTypeLength(arg.Type_)
+		}
+	}
+	for _, d := range arg.Directives {
+		// Before the name or after the type, a space sets it apart.
+		length += 1 + f.estimateDirectiveLength(d)
 	}
 	if arg.Value != nil {
 		length += 3 + f.estimateLength(arg.Value)
+	}
+	return length
+}
+
+// estimateDirectiveLength estimates how long a directive application would
+// be on one line.
+func (f *Formatter) estimateDirectiveLength(d *DirectiveApplication) int {
+	length := 1 + len(f.ident(d.Name)) // @name
+	if d.Scope != nil {
+		length += len(d.Scope.Name) + 1 // Scope.
+	}
+	if len(d.Args) > 0 {
+		length += 2 // ()
+		for i, arg := range d.Args {
+			if i > 0 {
+				length += 2 // ", "
+			}
+			if !arg.Positional && arg.Key != "" {
+				length += len(f.fieldName(arg.Key)) + 2 // "key: "
+			}
+			length += f.estimateLength(arg.Value)
+		}
 	}
 	return length
 }

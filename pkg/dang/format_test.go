@@ -2981,6 +2981,26 @@ func (FormatSuite) TestInterfaceMemberParams(ctx context.Context, t *testctx.T) 
 			expectedParams: "\n    aLongParameterName: String!,\n    anotherLongParameterName: String!,\n    andAThird: Int!,\n  ",
 		},
 		{
+			// The names and types alone would fit on the line.
+			name:           "a list too long for one line with its directives",
+			params:         "first: String! @tag(name: \"the first one\"), second: String! @tag(name: \"the second one\")",
+			expectedParams: "\n    first: String! @tag(name: \"the first one\"),\n    second: String! @tag(name: \"the second one\"),\n  ",
+		},
+		{
+			name:           "a list too long for one line with directives before its names",
+			params:         "@tag(name: \"the first one\") first: String!, @tag(name: \"the second one\") second: String!",
+			expectedParams: "\n    @tag(name: \"the first one\") first: String!,\n    @tag(name: \"the second one\") second: String!,\n  ",
+		},
+		{
+			name:           "a block's own list too long for one line with its directives",
+			params:         "&each(first: String! @tag(name: \"the first one\"), second: String! @tag(name: \"the second\")): Int!",
+			expectedParams: "\n    &each(\n      first: String! @tag(name: \"the first one\"),\n      second: String! @tag(name: \"the second\"),\n    ): Int!,\n  ",
+		},
+		{
+			name:   "a list that fits on one line with its directives",
+			params: "first: String! @tag(name: \"one\"), second: String! @tag(name: \"two\")",
+		},
+		{
 			name:   "a directive after a list on several lines",
 			params: "\n    x: Int!,\n    y: Int!,\n  ",
 			rest:   " @tag",
