@@ -244,8 +244,11 @@ q.document
 GraphQL.run(q).users.map { u => u.name }
 ```
 
-A web app fetches its queries with Live's `query`, whose block is a query
-block: its host sends them (see [#web-apps]).
+A web app can't wait for a response, so it never runs a query itself: its
+host sends them. In a module declaring `target = "web"` every GraphQL
+expression is a query block, written or not (`users.{{ name }}` there is a
+`GraphQL.Query`, and sends nothing), which Live's `fetch` makes a command
+of; `GraphQL.run` is unavailable. See [#graphql-on-the-web-target].
 
 ## Lists of objects
 
