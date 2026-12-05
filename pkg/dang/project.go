@@ -110,8 +110,17 @@ type ImportSource struct {
 // LoadProjectConfig loads a dang.toml file from the given path.
 func LoadProjectConfig(path string) (*ProjectConfig, error) {
 	var config ProjectConfig
-	if _, err := toml.DecodeFile(path, &config); err != nil {
+	meta, err := toml.DecodeFile(path, &config)
+	if err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
+	}
+	for _, key := range meta.Undecoded() {
+		// TOML reads a key after a table's header as the table's: a
+		// `target` written below `[imports.X]` is the import's, which has
+		// none, and would be dropped, leaving the module with no target.
+		if len(key) == 3 && key[0] == "imports" && key[2] == "target" {
+			return nil, fmt.Errorf("parsing %s: `target` is set in [imports.%s], which TOML reads any key below as part of: the module's target goes at the top level, above the first table", path, key[1])
+		}
 	}
 	return &config, nil
 }
