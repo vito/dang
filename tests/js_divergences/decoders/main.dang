@@ -1,0 +1,46 @@
+# The two response decoders disagree when a response breaks the schema the
+# query was checked against (Q-33). Each line prints what decoding one such
+# response gives, or the error it raises.
+import Test
+
+# A union member no inline fragment selects: the interpreter raises, the JS
+# backend falls through to `else`.
+let hits = GraphQL.query {
+  search.{{
+    ... on User {{ name }}
+    ... on Post {{ title }}
+  }}
+}
+let unmatched = {
+  hits.decode("{\"data\": {\"f0\": [{\"__typename\": \"Comment\"}]}}").map { r =>
+    case (r) {
+      u: User! => "user"
+      else => "neither"
+    }
+  }.join(",")
+} rescue {
+  e: Error! => "raised: ${e.message}"
+}
+print("unmatched union member: ${unmatched}")
+
+# A null in a non-null field: the interpreter raises, the JS backend keeps
+# the null.
+let names = GraphQL.query { users.{{name}} }
+let nullName = {
+  toString(
+    names.decode("{\"data\": {\"f0\": [{\"name\": null}]}}").map { u => u.name },
+  )
+} rescue {
+  e: Error! => "raised: ${e.message}"
+}
+print("null in a non-null field: ${nullName}")
+
+# An enum value the schema lacks: the interpreter takes it, the JS backend
+# raises.
+let status = GraphQL.query { status }
+let unknownEnum = {
+  toString(status.decode("{\"data\": {\"f0\": \"SIDEWAYS\"}}"))
+} rescue {
+  e: Error! => "raised: ${e.message}"
+}
+print("unknown enum value: ${unknownEnum}")

@@ -1,0 +1,24 @@
+type Query {
+  users: [User!]!
+  status: Status!
+  search: [Result!]!
+}
+
+type User {
+  name: String!
+}
+
+type Post {
+  title: String!
+}
+
+type Comment {
+  body: String!
+}
+
+union Result = User | Post | Comment
+
+enum Status {
+  UP
+  DOWN
+}

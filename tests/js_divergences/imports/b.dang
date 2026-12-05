@@ -1,0 +1,8 @@
+# The interpreter resolves this file's `greet` through this file's import,
+# Two; the JS backend through the module's imports as one set, finding
+# One's first (Q-34).
+import Two
+
+fromB: String! { greet }
+
+print(fromA + " " + fromB)
