@@ -29,6 +29,8 @@ func Complete(ctx context.Context, env TypeScope, text string, line, col int) Co
 		items = completeArgs(ctx, env, cc.FuncText, cc.Partial, cc.ProvidedArgs)
 	case ContextBareIdent:
 		items = completeLexical(env, cc.Partial)
+	case ContextSelection:
+		items = CompleteSelection(ctx, env, cc)
 	}
 
 	return CompletionResult{
@@ -44,11 +46,26 @@ func Complete(ctx context.Context, env TypeScope, text string, line, col int) Co
 // inside a string literal.
 func CompletionContextAt(text string, line, col int) (cc *CompletionContext, replaceFrom int) {
 	source := []byte(text)
-	ok := inspectEditedTree(source, func(root *tswasm.Node) {
-		cc = classifyCursorContext(root, source, uint(line), uint(col))
+	parsed, parsedCol := source, col
+	// A bare `...` doesn't parse, so to find the selection it's in, the
+	// spread is parsed with a fragment name in place.
+	offset := lineColToOffset(source, uint(line), uint(col))
+	placeholder := offset >= 3 && string(source[offset-3:offset]) == "..." && (offset == len(source) || !isIdentByte(source[offset]))
+	if placeholder {
+		parsed = append(append(append([]byte{}, source[:offset]...), 'X'), source[offset:]...)
+		parsedCol++
+	}
+	ok := inspectEditedTree(parsed, func(root *tswasm.Node) {
+		cc = classifyCursorContext(root, parsed, uint(line), uint(parsedCol))
 	})
 	if !ok || cc == nil {
 		return nil, 0
+	}
+	if placeholder {
+		if cc.Kind != ContextSelection {
+			return nil, 0
+		}
+		cc.Partial = ""
 	}
 	return cc, computeReplaceFrom(text, line, col, cc)
 }
@@ -105,6 +122,12 @@ func classifyCursorContext(root *tswasm.Node, source []byte, line, col uint) *Co
 	// Strategy 1: Argument context via tree-sitter.
 	if ac := findArgContextAtCursor(root, source, line, col); ac != nil {
 		return ac
+	}
+
+	// Strategy 1b: an item of a `{{ }}` selection body: a field, or after
+	// `...`, a named fragment.
+	if sc := findSelectionItemAtCursor(root, source, line, col); sc != nil {
+		return sc
 	}
 
 	// Strategy 2: Dot member — select_or_call with cursor on name field.
@@ -741,6 +764,117 @@ func lineColToOffset(source []byte, line, col uint) int {
 		offset = len(source)
 	}
 	return offset
+}
+
+// findSelectionItemAtCursor detects the cursor where an item of a selection
+// body goes: right after `{{`, a `,` or a line break in one, or an alias's
+// `:`, with what's typed of a field name, or after `...` (a spread), with
+// what's typed of a fragment's name. It says what the body selects from (see
+// CompletionContext): the receiver of the outermost `.{{ }}`, or the type of
+// the fragment the body belongs to, then the fields nesting it.
+func findSelectionItemAtCursor(root *tswasm.Node, source []byte, line, col uint) *CompletionContext {
+	offset := lineColToOffset(source, line, col)
+	start := offset
+	for start > 0 && isIdentByte(source[start-1]) {
+		start--
+	}
+	partial := string(source[start:offset])
+	before := start
+	spread := false
+	if before >= 3 && string(source[before-3:before]) == "..." {
+		spread = true
+		before -= 3
+	}
+	newline := false
+	for before > 0 && (source[before-1] == ' ' || source[before-1] == '\t' || source[before-1] == '\n' || source[before-1] == '\r') {
+		newline = newline || source[before-1] == '\n'
+		before--
+	}
+	if before == 0 {
+		return nil
+	}
+	switch prev := source[before-1]; {
+	case prev == '{' || prev == ',':
+	case prev == ':' && !spread:
+		// An alias: `key: name`.
+	case newline && prev != '.' && prev != '(':
+	default:
+		return nil
+	}
+
+	// The innermost body holding the cursor, not through an argument list.
+	var container *tswasm.Node
+	walkTS(root, func(n *tswasm.Node) bool {
+		if !tsContains(startPoint(n), endPoint(n), line, col) {
+			return false
+		}
+		switch n.Kind {
+		case "object_selection", "inline_fragment":
+			container = n
+		case "arg_values", "block_arg", "object_literal":
+			container = nil
+		}
+		return true
+	})
+	if container == nil {
+		return nil
+	}
+	cc := &CompletionContext{Kind: ContextSelection, Partial: partial, Spread: spread}
+	for n := container; n != nil; {
+		if n.Kind == "inline_fragment" {
+			cc.SelectionType = typeConditionText(n, source)
+			return selectionContext(cc)
+		}
+		parent := n.Parent
+		if parent == nil {
+			return nil
+		}
+		switch parent.Kind {
+		case "select_or_call":
+			left := parent.ChildByFieldName("left")
+			if left == nil {
+				return nil
+			}
+			cc.ReceiverText = collapseWhitespace(left.Text(source))
+			return selectionContext(cc)
+		case "fragment_decl":
+			cc.SelectionType = typeConditionText(parent, source)
+			return selectionContext(cc)
+		case "field_selection":
+			name := parent.ChildByFieldName("name")
+			if name == nil {
+				return nil
+			}
+			cc.SelectionPath = append([]string{name.Text(source)}, cc.SelectionPath...)
+			n = parent.Parent
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+func selectionContext(cc *CompletionContext) *CompletionContext {
+	if cc.ReceiverText == "" && cc.SelectionType == "" {
+		return nil
+	}
+	return cc
+}
+
+// typeConditionText spells the type condition of an inline fragment or a
+// fragment declaration, `Type` or `Mod.Type`: what's between its `on` and
+// the end of its type name.
+func typeConditionText(n *tswasm.Node, source []byte) string {
+	typeName := n.ChildByFieldName("type_name")
+	if typeName == nil {
+		return ""
+	}
+	for _, child := range n.Children() {
+		if child.Kind == "on_token" {
+			return strings.Join(strings.Fields(string(source[child.EndByte:typeName.EndByte])), "")
+		}
+	}
+	return typeName.Text(source)
 }
 
 // findBareIdentAtCursor checks if the cursor is on a bare identifier (not

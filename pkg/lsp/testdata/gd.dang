@@ -31,5 +31,10 @@ type Person {
 
 Person # test: ^gd => type ┃Person {
 
+# fragment definition
+fragment Named on Person {{name}}
+
+let named = Person(name: "a", age: 1).{{...Named}} # test: ^fNgd => fragment ┃Named on Person {{name}}
+
 # cross-file: multiply(...) is declared in hover.dang
 multiply # test: ^gd => ┃multiply(x: Int!, y: Int!): Int! {

@@ -170,8 +170,17 @@
       "name": "entity.name.function.macro.dang"
     },
     "keyword-control": {
-      "match": "\\b(type|interface|union|implements|enum|scalar|if|else|break|continue|case|assert|directive|on|import|new|and|or|rescue|raise|return|emit|emits|handle|collect)\\b",
-      "name": "keyword.control.dang"
+      "patterns": [
+        {
+          "match": "\\b(type|interface|union|implements|enum|scalar|fragment|if|else|break|continue|case|assert|directive|on|import|new|and|or|rescue|raise|return|emit|emits|handle|collect)\\b",
+          "name": "keyword.control.dang"
+        },
+        {
+          "comment": "`depth` is a keyword only in a fragment's head: `fragment F on T depth 3 {{`.",
+          "match": "\\bdepth(?=\\s+[0-9]+\\s*\\{)",
+          "name": "keyword.control.dang"
+        }
+      ]
     },
     "keyword": {
       "match": "\\b(let|pub)\\b",
