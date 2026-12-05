@@ -244,7 +244,7 @@ union Msg = Renamed | Removed | Failed
 
 # A GraphQL.Mutation, of the renamed user's name: nothing is sent here.
 let rename(id: ID!, to: String): GraphQL.Mutation[{{name: String!}}]! {
-  Mutation.updateUser(id: id, input: {{name: to, email: null :: String, age: null :: Int}}).{{ name }}
+  Mutation.updateUser(id: id, input: UpdateUserInput(name: to)).{{ name }}
 }
 
 # What update emits for a click: one command, which the host sends once.
@@ -262,7 +262,7 @@ let removing(id: ID!): Cmd[Msg!]! {
 - a `GraphQL.Mutation` is **not** a `GraphQL.Query`, though it has the same members: a query may be sent again (refetched, polled, served from a cache) and a mutation may not, so nothing that takes one takes the other. `fetch` and `query { }` refuse a mutation, `send` and `mutate { }` a query, when the app is checked: `cannot use GraphQL.Mutation[…]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.run or Live's send`
 - used as its data, a mutation is the same type error a query is, with a hint of its own: `on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. emit send(...).map { data => ... }`
 - an argument can't read GraphQL itself: fetch what the mutation needs first, and chain it, `fetch(viewer.{{ id }}).andThen { v => send(Mutation.deleteUser(id: v.id)) }`. A query chains on a mutation the same way, to read what it changed
-- an input object is written as a record of the input type's shape, nullable fields included (`age: null :: Int`), and is sent as a variable. Those nulls are sent, where a script's input constructor (`UpdateUserInput(name: to)`) leaves the fields out: mind an API that reads a null as "clear this field"
+- an input object is sent as a variable, built with its constructor, `UpdateUserInput(name: to)`, or as a record written where the input is expected, `{{name: to}}`, whose fields are typed by the input's (a bare `null`, a bare enum value). A field left out is left out of the variable; a field written `null` is sent as null, which an API may read as "clear this field"
 - a mutation written as a statement, `Mutation.deleteUser(id: id)` on a line of its own, sends it in a script and would do nothing here, so it is refused: `this mutation is never sent: on the web target the statement only describes it, and nothing performs what it describes`. Emit it
 
 #### Exactly once {#exactly-once}

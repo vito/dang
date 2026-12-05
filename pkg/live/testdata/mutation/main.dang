@@ -39,29 +39,20 @@ type Users implements Component[Msg!] {
       a: Add! => {
         # A GraphQL expression that starts at the import's Mutation: on the
         # web target, the mutation it describes, which send has performed.
-        # Its input is a record of the input type's shape, a variable.
+        # Its input is a variable, and the field the constructor leaves
+        # out (age) is left out of it.
         emit send(
-          Mutation.createUser(input: {{
-            name: "Ada",
-            email: "ada@example.com",
-            age: null :: Int
-          }}).{{id, name}},
+          Mutation.createUser(input: CreateUserInput(name: "Ada", email: "ada@example.com")).{{id, name}},
         ).andThen { u =>
           fetch(users.{{id}}).map { us => Added(u.id, "added ${u.name} as ${u.id}: ${us.length} users") }
         }
       }
       r: Rename! => {
         # The same as a mutation block. Nothing rescues it: an error the
-        # server answers with is the host's.
+        # server answers with is the host's. A record where the input is
+        # expected is one: it changes the name, and leaves the rest out.
         emit mutate {
-          Mutation.updateUser(
-            id: last,
-            input: {{
-              name: "Grace" :: String,
-              email: null :: String,
-              age: null :: Int
-            }},
-          ).{{name}}
+          Mutation.updateUser(id: last, input: {{name: "Grace"}}).{{name}}
         }.map { u => Done("renamed to ${u!.name}") }
       }
       d: Remove! => {

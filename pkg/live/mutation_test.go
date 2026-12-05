@@ -71,10 +71,10 @@ func TestMutation(t *testing.T) {
 		contains(t, all,
 			// The expression form, its input a variable, and the query
 			// chained on its answer: one user more.
-			`cmd graphql.mutation {"api":"Test","query":"`+createUserMutation+`","variables":{"v0":{"name":"Ada","email":"ada@example.com","age":null}},"operationName":"Mutation"}`,
+			`cmd graphql.mutation {"api":"Test","query":"`+createUserMutation+`","variables":{"v0":{"name":"Ada","email":"ada@example.com"}},"operationName":"Mutation"}`,
 			`<li>added Ada as User:3: 3 users</li>`,
 			// The block form, with the id the first answered with.
-			`cmd graphql.mutation {"api":"Test","query":"`+updateUserMutation+`","variables":{"v0":"User:3","v1":{"name":"Grace","email":null,"age":null}},"operationName":"Mutation"}`,
+			`cmd graphql.mutation {"api":"Test","query":"`+updateUserMutation+`","variables":{"v0":"User:3","v1":{"name":"Grace"}},"operationName":"Mutation"}`,
 			`<li>renamed to Grace</li>`,
 			// A leaf: one user fewer.
 			`cmd graphql.mutation {"api":"Test","query":"`+deleteUserMutation+`","variables":{"v0":"User:3"},"operationName":"Mutation"}`,
