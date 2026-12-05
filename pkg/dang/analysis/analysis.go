@@ -50,7 +50,10 @@ type Options struct {
 	// sibling files contribute their declarations, so cross-file references
 	// resolve, but their bodies are not inferred and only Focus's diagnostics
 	// are reported. That keeps re-analysis on every keystroke cheap. Empty
-	// infers and reports every file.
+	// infers and reports every file. (A module defining `live`, a live
+	// app, has every file's bodies inferred all the same, to check what it
+	// may run as the commands serving it do; only Focus's diagnostics are
+	// reported.)
 	Focus string
 
 	// ImportConfigs are the imports the source can name, e.g. the engine's
@@ -235,7 +238,12 @@ func Analyze(ctx context.Context, src Source, dir string, opts Options) (*Analys
 
 	scope := dang.NewPreludeTypeScope("")
 	fresh := hm.NewSimpleFresher()
-	if focus != nil {
+	// A module defining `live` is checked whole even with a Focus: what
+	// its code may run can't wait for GraphQL (a host serves it, compiled
+	// to JS), which takes the bodies of every file to tell, as the
+	// commands running it do. Only Focus's diagnostics are reported
+	// still.
+	if focus != nil && !dang.DefinesLive(blocks) {
 		err = dang.InferDirectoryFilesFocused(ctx, blocks, focus, scope, fresh)
 	} else {
 		err = dang.InferDirectoryFiles(ctx, blocks, scope, fresh)

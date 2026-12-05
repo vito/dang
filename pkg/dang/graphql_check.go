@@ -2,7 +2,6 @@ package dang
 
 import (
 	"context"
-	"errors"
 	"runtime"
 	"sync"
 	"weak"
@@ -10,17 +9,15 @@ import (
 	"github.com/vito/dang/v2/pkg/hm"
 )
 
-// Where GraphQL runs. A script, a Dagger module or any interpreted program
-// queries anywhere: a leaf field or a `{{ }}` selection of a GraphQL object
-// runs a query. A web app, whose code may run in a browser (dang serve, dang
-// build --target web), queries only in query blocks (see query_block.go),
-// whose queries its host performs: GraphQL anywhere else is an error when
-// the app is checked, for either way of serving it, rather than only when
-// it is compiled to JS.
-//
-// A program is a web app when it imports Live, the module its components
-// and their commands come from: what makes queries data in the first place.
-// So `dang check` and the editor know it as the hosts do, from the source.
+// Where GraphQL runs. Interpreted, a program queries anywhere: a leaf field
+// or a `{{ }}` selection of a GraphQL object sends a request and waits for
+// the response. Code compiled to JS can't wait, so it queries only in query
+// blocks (see query_block.go), which describe a query for a host to send.
+// Inference notes each read outside one on the body it is written in (a
+// jsWait); what may reach one from a module defining `live`, which is
+// compiled to JS or run by a host, is an error wherever the module is
+// checked (see live_check.go), and the JS backend refuses the ones it
+// compiles besides (jsgen_graphql.go).
 
 // gqlEntry is a way into a GraphQL import: one of its root Query fields, or
 // its Mutation.
@@ -64,27 +61,7 @@ func gqlEntryOf(s *hm.Scheme) *gqlEntry {
 	return nil
 }
 
-type webAppKey struct{}
 type queryBlockKey struct{}
-
-// withWebApp marks ctx for checking the code of files, a module's: whether
-// it is a web app, as one of them imports Live.
-func withWebApp(ctx context.Context, files ...*FileBlock) context.Context {
-	web := false
-	for _, f := range files {
-		for _, form := range f.Forms {
-			if imp, ok := form.(*ImportDecl); ok && imp.Name != nil && imp.Name.Name == "Live" {
-				web = true
-			}
-		}
-	}
-	return context.WithValue(ctx, webAppKey{}, web)
-}
-
-func isWebApp(ctx context.Context) bool {
-	web, _ := ctx.Value(webAppKey{}).(bool)
-	return web
-}
 
 // withinQueryBlock marks ctx for inferring a query block's body.
 func withinQueryBlock(ctx context.Context) context.Context {
@@ -96,30 +73,25 @@ func inQueryBlock(ctx context.Context) bool {
 	return in
 }
 
-// errGraphQLOutsideQueryBlock is GraphQL a web app runs outside a query
-// block.
-var errGraphQLOutsideQueryBlock = errors.New("GraphQL outside a query block: a web app fetches GraphQL with query blocks, whose queries its host sends, so put this in one (query { ... }) and compute with the data in .map")
-
-// checkWebGraphQL refuses GraphQL at n, a way into an import or a selection
-// from a GraphQL object, in a web app outside a query block.
-func checkWebGraphQL(ctx context.Context, n SourceLocatable) error {
-	if isWebApp(ctx) && !inQueryBlock(ctx) {
-		return NewInferError(errGraphQLOutsideQueryBlock, n)
+// noteGraphQLRead notes GraphQL at n, a way into an import or a selection
+// from a GraphQL object: outside a query block, it sends a request and
+// waits, which code compiled to JS can't.
+func noteGraphQLRead(ctx context.Context, n Node) {
+	if !inQueryBlock(ctx) {
+		noteJSWait(ctx, jsWait{node: n, kind: waitGraphQL})
 	}
-	return nil
 }
 
-// errGraphQLRunInWebApp is GraphQL.run in a web app, whose queries its host
-// sends.
-var errGraphQLRunInWebApp = errors.New("GraphQL.run sends a query from where the program runs, but a web app's queries are commands its host sends: fetch it with Live's query (or fetch) and compute with the data in .map")
-
-// checkWebGraphQLRun refuses GraphQL.run, d selecting it off recv, the
-// builtin import, in a web app: it sends a query outside any query command.
-func checkWebGraphQLRun(ctx context.Context, recv hm.Type, d *Select) error {
-	if t, ok := unwrapNonNull(recv).(*Type); ok && t == GraphQLModule && d.Field.Name == "run" && isWebApp(ctx) {
-		return NewInferError(errGraphQLRunInWebApp, d)
+// noteBuiltinStatic notes what d, selecting a member off the builtin import
+// mod, does that code compiled to JS can't: GraphQL.run, which sends a
+// query and waits, and the statics the JS backend lacks.
+func noteBuiltinStatic(ctx context.Context, mod *Type, d *Select) {
+	switch {
+	case mod == GraphQLModule && d.Field.Name == "run":
+		noteJSWait(ctx, jsWait{node: d, kind: waitRun})
+	case jsUnsupportedStatic(mod) != "":
+		noteJSWait(ctx, jsWait{node: d, kind: waitUnsupported, what: jsUnsupportedStatic(mod)})
 	}
-	return nil
 }
 
 // graphQLRootOf returns the import's Query type when n reaches one of its
@@ -171,13 +143,13 @@ func graphQLRefIn(n Node) SourceLocatable {
 // recv: a way into an import off the import, or a field of a GraphQL
 // object. A selection's field, read off a stand-in for its receiver, is
 // its selection's.
-func (d *Select) noteGraphQL(ctx context.Context, recv hm.Type) error {
+func (d *Select) noteGraphQL(ctx context.Context, recv hm.Type) {
 	d.gqlEntry, d.gqlChain = nil, false
 	if _, standIn := d.Receiver.(*typedNode); standIn {
-		return nil
+		return
 	}
-	if err := checkWebGraphQLRun(ctx, recv, d); err != nil {
-		return err
+	if mod, ok := unwrapNonNull(recv).(*Type); ok {
+		noteBuiltinStatic(ctx, mod, d)
 	}
 	if q := importQueryRoot(recv); q != nil {
 		switch {
@@ -186,15 +158,15 @@ func (d *Select) noteGraphQL(ctx context.Context, recv hm.Type) error {
 		case gqlFieldOf(q.SourceSchema, q.SourceSchema.QueryType.Name, d.Field.Name) != nil:
 			d.gqlEntry = &gqlEntry{query: q}
 		default:
-			return nil
+			return
 		}
-		return checkWebGraphQL(ctx, d)
+		noteGraphQLRead(ctx, d)
+		return
 	}
 	if gqlChainType(recv) != nil {
 		d.gqlChain = true
-		return checkWebGraphQL(ctx, d)
+		noteGraphQLRead(ctx, d)
 	}
-	return nil
 }
 
 // selectsGraphQL reports whether a selection from a value of type t runs

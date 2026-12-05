@@ -403,7 +403,7 @@ let cfg: Settings! = TOML.decode("count = 1")   # TOML's top level is always a t
 GraphQL queries as data (see reference/graphql.md, "Query blocks").
 - `GraphQL.Query[+t]` — a query of one GraphQL import, as data: `api`, `document`, `variables` (JSON), `request` (the JSON a host sends), `decode(response: String!): t` (raises a `GraphQLError` for an error in the response). A block whose value is declared one is a **query block**.
 - `GraphQL.query { … } -> GraphQL.Query[t]!` — the Query its query block describes: `GraphQL.query { Test.{{ users.{{name}} }} }`.
-- `GraphQL.run(q: GraphQL.Query[t]!) -> t` — sends `q` from the interpreter, every root field in one request, and returns its data. Not compiled to JS: a web app fetches with Live's `query`/`fetch`.
+- `GraphQL.run(q: GraphQL.Query[t]!) -> t` — sends `q`, every root field in one request, waits, and returns its data. The interpreter's only: not compiled to JS, and a type error where a live app (a module defining `live`) can reach it, which fetches with Live's `query`/`fetch` instead (see graphql.md).
 
 ## Error types
 - `Error` — interface with `message: String!`

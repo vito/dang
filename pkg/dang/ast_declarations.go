@@ -101,7 +101,9 @@ func (f *FunctionBase) attachEffects(ft *hm.FunctionType, env hm.Env) {
 	ft.SetEffect(f.fnEffects().latent)
 	rec, _ := ft.Arg().(*RecordType)
 	f.attachParamEffects(rec, ft.Block())
-	if b := jsBindingIn(f.Directives, env); b != nil {
+	b := jsBindingIn(f.Directives, env)
+	f.fnEffects().latent.jsBound = b != nil
+	if b != nil {
 		f.fnEffects().latent.jsOnly = b.only
 		// Compiled to JS, a binding hands its function-typed parameters to
 		// JS code, which may keep them: they escape.
@@ -2056,6 +2058,11 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 				i.schema = config.Schema
 				i.inferred = sharedImportModule(ctx, i.Name.Name, config.Schema)
 			}
+		}
+		if s := solverFrom(ctx); s != nil {
+			// What the module's code may run is part of this build's
+			// graph, whichever build compiled it (reach.go).
+			s.adopt(i.dangMod)
 		}
 
 		if typeScope, ok := env.(TypeScope); ok {

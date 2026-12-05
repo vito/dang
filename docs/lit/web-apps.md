@@ -94,12 +94,11 @@ Flags:
 
 ## GraphQL from the browser {#web-graphql}
 
-A web app — a program importing `Live` — fetches GraphQL with Live's `query`,
-whose block is a query block (see [#query-blocks]): it describes the query,
-and `query` makes a command of it, which the host sends, every root field in
-one request, answering with the response. `.map` makes the message of the
-data, `.rescuing` of an error, and `.andThen` sends another query with what
-the first brought:
+A live app fetches GraphQL with Live's `query`, whose block is a query block
+(see [#query-blocks]): it describes the query, and `query` makes a command of
+it, which the host sends, every root field in one request, answering with the
+response. `.map` makes the message of the data, `.rescuing` of an error, and
+`.andThen` sends another query with what the first brought:
 
 ```dang
 import Live
@@ -115,13 +114,6 @@ let greet: Cmd[Greeted!]! {
   query { Test.{{ ...Greeting }} }.map { r => Greeted(r.me.name) }
 }
 ```
-
-GraphQL anywhere else in a web app, outside a query block, is an error when
-it's checked (`dang check`, the editor, and either way of serving it): `put
-this in one (query { ... }) and compute with the data in .map`. That holds in
-every file of the app's directory, whichever one imports `Live`; named
-fragments, the types they name and the data itself go anywhere. Scripts and
-Dagger modules, which import no `Live`, keep querying wherever they like.
 
 Reuse a query's fields with a named fragment on the import's `Query` type,
 as `Greeting` above: spread it in any query block, and name its data's type
@@ -143,6 +135,73 @@ $ GITHUB_TOKEN=$(gh auth token) dang serve demos/ghdash
 
 On the server (`--server`), queries are sent from where the runtime is, with
 no proxy.
+
+### What an app can't run {#web-waiting}
+
+Anywhere else, a GraphQL read sends a request and waits for the response,
+and a live app's code can't wait: compiled to JS it runs in the page, and on
+the server one event at a time. So a module that defines `live` may not reach
+a read outside a query block (a leaf, a `.{{ }}` selection, a chain off a
+root field, a mutation), nor `GraphQL.run`, in its own code or in a module it
+imports. That is a type error, the same one from everything that checks the
+module: running the directory (`dang <dir>`), serving it either way, `dang
+build --target js` and `--target web`, and the editor. It is reported at the
+app's end of the way to the read, which it spells out:
+
+```
+Error: this reaches GraphQL outside a query block (`App.update` → `Users.listUsers` (users/users.dang:4) → reads `users.{{…}}`), but this module's `live` is compiled to JS, or run by a host, where code can't wait for a response: fetch it in a query block (query { ... }) and compute with the data in .map, or, for a library shared with scripts, have the library return the query (GraphQL.query { ... }), which this module sends with Live's fetch and a script with GraphQL.run
+  --> app/main.dang:9:13
+     |
+   8 |   update(msg: String!): App! {
+   9 |     names = Users.listUsers
+                   ^^^^^^^^^^^^^^^
+```
+
+- what makes a module a live app is defining `live`, not importing `Live`: a script imports `Live` to build a command or to test a component, and reads GraphQL where it likes
+- all of the module's own code is checked, in every file of its directory, whatever `live` gets to: all of it is compiled to JS. A read there is reported where it is: `GraphQL outside a query block: … put this in a query block (query { ... }) …`
+- of the modules it imports, what its code can reach is checked: a function it calls (itself or through a method, a block, a function reference, a stored callback, or an interface, whose every implementation counts), a top-level declaration it reads, all of a type it uses (calls a method of, constructs, reads a static of, matches against, casts decoded data to), and a module's top-level statements, which run when it is imported (with them, all of that module is compiled). A library's other functions are left alone, so one library can serve apps and scripts
+- a function bound to JavaScript with `@js` is what its JavaScript does: its body, the interpreter's fallback, isn't compiled, nor checked
+- named fragments, the types they name and the data itself go anywhere
+- the `YAML` and `TOML` namespaces' functions (`YAML.decode`, `TOML.encode`, …), which the JS backend lacks, are reported the same way
+- anything else the JS backend can't compile is its own to report, when the app is compiled, as is a read in a program that defines no `live`: `GraphQL outside a query block: code compiled to JS can't wait for a response, …`
+
+### A library for apps and scripts {#query-library}
+
+A library that scripts and apps share exports its queries as data, a
+`GraphQL.Query` each (see [#query-blocks]), instead of (or beside) functions
+that read. A top-level one takes its type from its block; a function's return
+type names the data, with a named fragment (or a record type,
+`GraphQL.Query[{{name: String!}}]!`):
+
+```dang
+# users/users.dang
+import Test
+
+fragment Person on User {{ name }}
+
+pub everyone = GraphQL.query { users.{{ ...Person }} }
+
+pub userQuery(id: ID!): GraphQL.Query[Person]! {
+  GraphQL.query { user(id: id).{{ ...Person }} }
+}
+```
+
+An app sends one with Live's `fetch`, which makes a command of a query as
+`query` does of a block, and a script with `GraphQL.run`, which waits for the
+data:
+
+```dang
+# in an app's update
+emit fetch(Users.userQuery(id)).map { u => Loaded(u!.name) }
+
+# in a script
+print(GraphQL.run(Users.everyone).map { u => u.name })
+```
+
+The host sends an app's queries with the app's own imports, whichever module
+wrote them: the app's `dang.toml` declares the library's GraphQL import too,
+under the same name, with the endpoint and credentials to use. A script's
+`GraphQL.run` sends a query with the import of the module that wrote it.
 
 ## Static sites: `dang build --target web`
 

@@ -1152,9 +1152,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if rec, isType := env.(*Type); !isType || rec.SourceSchema == nil {
 			if e := gqlEntryOf(scheme); e != nil {
 				s.gqlEntry = e
-				if err := checkWebGraphQL(ctx, s); err != nil {
-					return nil, err
-				}
+				noteGraphQLRead(ctx, s)
 			}
 		}
 		// A refinement the read can't trust gives way to the declared type,
@@ -1162,6 +1160,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		t = readNarrowed(ctx, env, s.Name, s, t)
 		t = hm.ResolveWeak(t)
 		noteTopRead(ctx, env, s.Name, s)
+		noteDeclRead(ctx, env, s.Name, scheme, s)
 		if s.AutoCall {
 			var err error
 			var called bool
@@ -1413,6 +1412,10 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 					}
 				}
 				d.staticOwner = owner
+				// Reading a static takes the type's statics, which compiled
+				// to JS are made together, with the type.
+				noteTypeUse(ctx, owner, d)
+				noteBuiltinStatic(ctx, owner, d)
 				d.SetInferredType(t)
 				return t, nil
 			}
@@ -1424,9 +1427,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if err != nil {
 			return nil, err
 		}
-		if err := d.noteGraphQL(ctx, lt); err != nil {
-			return nil, err
-		}
+		d.noteGraphQL(ctx, lt)
 
 		// Check if receiver is a list type - handle methods on lists specially.
 		// Supports both non-null lists ([T!]!) and nullable lists ([T!]).
@@ -1616,6 +1617,9 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			return nil, err
 		}
 		noteDispatch(ctx, rec, d.Field.Name, d)
+		if declared := importedModuleDeclarations(rec); declared != nil {
+			noteImportedRead(ctx, declared, d.Field.Name, d)
+		}
 		t, mono := scheme.Type()
 		if !mono {
 			return nil, fmt.Errorf("Select.Infer: type of field %q is not monomorphic", d.Field.Name)
@@ -2264,9 +2268,7 @@ func (o *ObjectSelection) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 			return nil, fmt.Errorf("ObjectSelection.Infer: %w", err)
 		}
 		if selectsGraphQL(receiverType) {
-			if err := checkWebGraphQL(ctx, o); err != nil {
-				return nil, err
-			}
+			noteGraphQLRead(ctx, o)
 		}
 		// A selection from an import selects from its root fields: its
 		// Query type's, which fragments on Query apply to.
@@ -4097,6 +4099,9 @@ func (t *TypeHint) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 			if decodeErr := checkDecodeTarget(env, hintType); decodeErr != nil {
 				return nil, NewInferError(decodeErr, expr)
 			}
+			// Decoding into a type takes the type, compiled to JS
+			// (reach.go).
+			noteTypeUses(ctx, hintType, expr)
 		}
 		convertScalars := false
 		if err != nil && scalarCastable(exprType, hintType) {

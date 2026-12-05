@@ -238,14 +238,17 @@ q.document
 - it only describes: computing with the data in it (`users.{{ name }}.length`), statements, and an object without a selection are compile errors, in every backend
 - a `GraphQL.Query` holds its `api` (the import), `document`, `variables` (JSON), the `request` a host sends, and `decode(response)`, which makes its data of a response, raising a `GraphQLError` for an error in it
 
-`GraphQL.run` sends one, from the interpreter, and returns its data:
+`GraphQL.run` sends one and waits for its data, which it returns, as an
+interpreted program can:
 
 ```dang
 GraphQL.run(q).users.map { u => u.name }
 ```
 
-A web app fetches its queries with Live's `query`, whose block is a query
-block: its host sends them (see [#web-apps]).
+A live app can't wait: it fetches its queries with Live's `query`, whose
+block is a query block, or `fetch`, which takes a `GraphQL.Query`, and its
+host sends them (see [#web-graphql]). So a library that both scripts and apps
+use exports queries rather than functions that read (see [#query-library]).
 
 ## Lists of objects
 

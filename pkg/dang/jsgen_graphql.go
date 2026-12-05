@@ -3,10 +3,10 @@ package dang
 // GraphQL under the JS backend: a program compiled to JS runs GraphQL only
 // in query blocks (see jsgen_query.go), whose queries its host sends;
 // anywhere else, a way into an import or a selection from a GraphQL object
-// fails to compile, as the checker refuses it in a web app (see
-// graphql_check.go). The data of a query's response comes back as Dang
-// values by a spec of its selection's type, written here; schema enums
-// and the classes of inline fragments' results are declared on use.
+// fails to compile, as the checker refuses what a module defining `live`
+// may reach (see live_check.go). The data of a query's response comes back
+// as Dang values by a spec of its selection's type, written here; schema
+// enums and the classes of inline fragments' results are declared on use.
 
 import (
 	"fmt"
@@ -141,10 +141,20 @@ func (g *jsGen) selectsGraphQLJS(fn *jsFn, sc *jsScope, s *Select) bool {
 	return gqlChainType(s.Receiver.GetInferredType()) != nil
 }
 
+// jsGraphQLOutsideQueryBlock is the JS backend's refusal of GraphQL outside
+// a query block. A module defining `live` never gets here with one: the
+// checker reports what it may reach first, with the way there (see
+// live_check.go). So this speaks to any other program compiled to JS, and
+// backs the checker up.
+const jsGraphQLOutsideQueryBlock = "GraphQL outside a query block: code compiled to JS can't wait for a response, so it only describes its queries, in query blocks (GraphQL.query { ... }), for whatever runs it to send"
+
+// jsGraphQLRun is its refusal of GraphQL.run, likewise.
+const jsGraphQLRun = "GraphQL.run sends a query and waits for its data, which code compiled to JS can't: hand the Query to whatever runs the program to send (a live app's host sends the ones Live's fetch makes commands of)"
+
 // gqlOutsideQueryBlock refuses GraphQL at n: compiled to JS, a program runs
 // GraphQL only in query blocks (see jsgen_query.go), which its host sends.
 func (g *jsGen) gqlOutsideQueryBlock(n SourceLocatable) string {
-	return g.failAt(n, "%s", errGraphQLOutsideQueryBlock)
+	return g.failAt(n, "%s", jsGraphQLOutsideQueryBlock)
 }
 
 // fragmentArgs returns the function and scope a selected field's arguments

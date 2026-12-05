@@ -146,6 +146,7 @@ func withTopDecl(ctx context.Context, env hm.Env, form Node) context.Context {
 	if topOrderFrom(ctx) == nil || !ok || !topLevelEnv(ctx, env) {
 		return ctx
 	}
+	noteTopDecl(ctx, field)
 	return context.WithValue(ctx, topFormKey{}, &topForm{decl: field.Name.Name, top: topLevelFrameFrom(ctx), frame: effFrameFrom(ctx)})
 }
 
@@ -154,6 +155,7 @@ func withTopStatement(ctx context.Context, env hm.Env) context.Context {
 	if topOrderFrom(ctx) == nil || !topLevelEnv(ctx, env) {
 		return ctx
 	}
+	noteTopStatement(ctx)
 	return context.WithValue(ctx, topFormKey{}, &topForm{top: topLevelFrameFrom(ctx)})
 }
 

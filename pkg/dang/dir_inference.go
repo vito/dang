@@ -27,10 +27,14 @@ import (
 func InferDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeScope, fresh hm.Fresher) error {
 	overall := &InferenceErrors{}
 	ctx = withTopLevelFrame(withImportCaches(ctx), dirScope)
-	ctx = withWebApp(ctx, files...)
 	ctx, solver, ownSolver := withEffectSolver(ctx)
+	if ownSolver {
+		// The module being checked: a live app, if it defines `live`.
+		solver.checkLiveModule(ctx, files, topLevelFrameFrom(ctx))
+	}
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 	runDirectoryPhases(ctx, scopes, fresh, overall, inferencePhases)
+	solver.keepModuleReach(ctx, topLevelFrameFrom(ctx))
 	if ownSolver {
 		for _, err := range solver.solve() {
 			overall.Add(err)
@@ -186,7 +190,9 @@ var inferencePhases = slices.Concat(declarationPhases, bodyPhases)
 func InferDirectoryFilesFocused(ctx context.Context, files []*FileBlock, active *FileBlock, dirScope TypeScope, fresh hm.Fresher) error {
 	overall := &InferenceErrors{}
 	ctx = withTopLevelFrame(withImportCaches(ctx), dirScope)
-	ctx = withWebApp(ctx, files...)
+	// A module defining `live` isn't checked for what it reaches here
+	// (see checkLiveModule): that takes every file's bodies, so its callers
+	// infer such a module in full (see pkg/dang/analysis).
 	ctx, solver, ownSolver := withEffectSolver(ctx)
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 

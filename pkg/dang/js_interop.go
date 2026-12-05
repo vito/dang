@@ -115,19 +115,12 @@ func jsBindingWhere(dirs []*DirectiveApplication, fallback string, isJS func(*Di
 }
 
 // @js(only: true) bindings exist only in JS, so the interpreter refuses,
-// when it checks a program, code that may reach one: the effect solver
-// records what each body may run (calls, and function values it lets
-// escape: effReach), and checkJSOnly walks that graph from the entry
-// points, the modules' top-level code, plus, for a host loading a module
-// (LoadDir), its public functions. The JS backend and editors don't check.
-
-// effReach is an edge of that graph: running a body may run eff, at node
-// (named name).
-type effReach struct {
-	eff  *Effect
-	node Node
-	name string
-}
+// when it checks a program, code that may reach one: checkJSOnly walks what
+// each body may run (see reach.go) from the entry points, the modules'
+// top-level code, plus, for a host loading a module (LoadDir), its public
+// functions. The JS backend and editors don't check. (Its mirror image,
+// what code compiled to JS can't do, is checked from a module defining
+// `live`, by every command: see live_check.go.)
 
 // jsOnlyCheck asks the effect solver to check reaches of @js(only: true)
 // bindings. exported makes the public top-level functions of entry, the
@@ -151,63 +144,17 @@ func jsOnlyCheckFrom(ctx context.Context) *jsOnlyCheck {
 	return c
 }
 
-func checkingJSOnly(ctx context.Context) (*effectSolver, bool) {
-	s, ok := ctx.Value(effSolverKey{}).(*effectSolver)
-	return s, ok && s.jsOnly != nil
-}
-
-// noteReach records that the code being inferred may run eff: the innermost
-// body, or the module's top-level code, an entry point.
-func noteReach(ctx context.Context, eff *Effect, node Node, name string) {
-	if eff == nil || eff.kind != effClosure || node == nil {
-		return
-	}
-	s, ok := checkingJSOnly(ctx)
-	if !ok {
-		return
-	}
-	if fr := bodyFrame(ctx); fr != nil {
-		if fr.eff != eff {
-			fr.eff.reaches = append(fr.eff.reaches, effReach{eff: eff, node: node, name: name})
-		}
-		return
-	}
-	s.roots = append(s.roots, effReach{eff: eff, node: node, name: name})
-}
-
-// effMethod is a method, where a call through an interface may land.
-type effMethod struct {
-	owner *Type
-	name  string
-	eff   *Effect
-}
-
-// effDispatchKey is a member called through an interface.
-type effDispatchKey struct {
-	iface *Type
-	name  string
-}
-
-// noteFunction records a function f declared in env: a method, where calls
-// through interfaces may land, or, when a host loads the module, a public
-// top-level function, an entry point.
-func noteFunction(ctx context.Context, env hm.Env, f *FunDecl) {
-	s, ok := checkingJSOnly(ctx)
-	if !ok {
-		return
-	}
-	latent := f.fnEffects().latent
-	if self := methodSelfFrame(env); self != nil {
-		s.methods = append(s.methods, effMethod{owner: self, name: f.Named, eff: latent})
-		return
-	}
+// noteExported records f, a top-level function, as an entry point when a
+// host loads its module, which may call its public functions.
+func noteExported(ctx context.Context, s *effectSolver, f *FunDecl) {
 	// Outside any body: not a method, static or local function.
-	if !s.jsOnly.exported || f.Visibility != PublicVisibility || bodyFrame(ctx) != nil {
+	if s.jsOnly == nil || !s.jsOnly.exported || f.Visibility != PublicVisibility || bodyFrame(ctx) != nil {
 		return
 	}
 	if moduleScopeFromContext(ctx) != s.jsOnly.entry {
 		return
 	}
+	latent := f.fnEffects().latent
 	if latent.jsOnly {
 		// Declaring one is fine; the host is on its own calling it.
 		return
@@ -215,53 +162,12 @@ func noteFunction(ctx context.Context, env hm.Env, f *FunDecl) {
 	s.roots = append(s.roots, effReach{eff: latent, node: f, name: f.Named})
 }
 
-// noteDispatch records a selection of member name through rec, at node: when
-// rec is an interface, what it runs is up to the value's type, so it
-// reaches a stand-in that checkJSOnly links to every method it may be.
-func noteDispatch(ctx context.Context, rec TypeScope, name string, node Node) {
-	s, ok := checkingJSOnly(ctx)
-	if !ok {
-		return
-	}
-	iface, ok := rec.(*Type)
-	if !ok || iface.Kind != InterfaceKind {
-		return
-	}
-	key := effDispatchKey{iface: iface, name: name}
-	eff := s.dispatches[key]
-	if eff == nil {
-		if s.dispatches == nil {
-			s.dispatches = map[effDispatchKey]*Effect{}
-		}
-		eff = newClosureEffect(iface.Named + "." + name)
-		s.dispatches[key] = eff
-	}
-	noteReach(ctx, eff, node, name)
-}
-
-// linkDispatches links each call through an interface to the methods of
-// the types satisfying it.
-func (s *effectSolver) linkDispatches() {
-	for key, eff := range s.dispatches {
-		eff.reaches = nil
-		for _, m := range s.methods {
-			if m.name != key.name {
-				continue
-			}
-			owner := m.owner
-			if owner.ImplementsInterface(key.iface) || owner.ImplementsInterface(key.iface.Origin()) || satisfies(owner, key.iface) {
-				eff.reaches = append(eff.reaches, effReach{eff: m.eff, name: m.name})
-			}
-		}
-	}
-}
-
 // checkJSOnly reports the entry points reaching a @js(only: true) binding.
 func (s *effectSolver) checkJSOnly(errs *effErrors) {
 	if s.jsOnly == nil || len(s.roots) == 0 {
 		return
 	}
-	s.linkDispatches()
+	g := s.reachGraph()
 	// The bodies the entry points may run.
 	var all []*Effect
 	seen := map[*Effect]bool{}
@@ -275,7 +181,7 @@ func (s *effectSolver) checkJSOnly(errs *effErrors) {
 		visit(r.eff)
 	}
 	for i := 0; i < len(all); i++ {
-		for _, r := range all[i].reaches {
+		for _, r := range g.calls(all[i]) {
 			visit(r.eff)
 		}
 	}
@@ -288,8 +194,9 @@ func (s *effectSolver) checkJSOnly(errs *effErrors) {
 			if tainted(e) {
 				continue
 			}
-			for i := range e.reaches {
-				if r := &e.reaches[i]; tainted(r.eff) {
+			calls := g.calls(e)
+			for i := range calls {
+				if r := &calls[i]; tainted(r.eff) {
 					next[e] = r
 					changed = true
 					break

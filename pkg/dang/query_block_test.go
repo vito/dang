@@ -371,10 +371,13 @@ func TestQueryBlockRefused(t *testing.T) {
 	}
 }
 
-// A web app, a program importing Live, runs GraphQL only in query blocks:
-// anywhere else is a check error, whichever backend runs it. Fragments, the
-// types of the data and the data itself are anywhere.
-func TestQueryBlockWebApp(t *testing.T) {
+// Importing Live makes no program a live app: one defining no `live` reads
+// GraphQL where it likes, checked for the interpreter. Compiled to JS, a
+// program runs GraphQL only in query blocks, and the backend says so of each
+// read it compiles, in words of its own (a module defining `live` is told
+// by the checker first, for every command: see TestLiveReachesGraphQL).
+// Fragments, the types of the data and the data itself are anywhere.
+func TestQueryBlockScriptImportingLive(t *testing.T) {
 	head := "import Live\nimport Test\n\nfragment Named on User {{ name }}\n\n"
 	ok := head + "let nameOf(u: Named!): String! { u.name }\n\nlet q = query { users.{{ ...Named }} }.map { us => us.map { u => nameOf(u) } }\n"
 	dir := writeFiles(t, queryBlockFiles(ok))
@@ -382,6 +385,14 @@ func TestQueryBlockWebApp(t *testing.T) {
 	_, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
 	require.NoError(t, err)
 
+	// check checks the program for the interpreter, as a file and as a
+	// directory, without running it: its import has no endpoint.
+	check := func(t *testing.T, dir string) {
+		t.Helper()
+		mod, err := LoadDir(context.Background(), dir, LoadOptions{})
+		require.NoError(t, err)
+		mod.Close()
+	}
 	for name, src := range map[string]string{
 		"a root field":     "let us = users.{{ name }}\n",
 		"a qualified one":  "let us = Test.users.{{ name }}\n",
@@ -391,17 +402,18 @@ func TestQueryBlockWebApp(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := writeFiles(t, queryBlockFiles(head+src))
-			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
-			require.ErrorContains(t, err, "GraphQL outside a query block")
-			_, err = CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
-			require.ErrorContains(t, err, "GraphQL outside a query block")
+			check(t, dir)
+			for _, path := range []string{dir, filepath.Join(dir, "main.dang")} {
+				_, err = CompileJS(context.Background(), path, JSOptions{})
+				require.ErrorContains(t, err, "GraphQL outside a query block: code compiled to JS can't wait for a response")
+				require.NotContains(t, err.Error(), "`live`")
+			}
 		})
 	}
 
-	// Nor does a web app send a query itself.
+	// Nor does code compiled to JS send a query itself.
 	dir = writeFiles(t, queryBlockFiles(head+"let us = GraphQL.run(GraphQL.query { users.{{ name }} })\n"))
-	err = RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
-	require.ErrorContains(t, err, "fetch it with Live's query")
+	check(t, dir)
 	_, err = CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
-	require.ErrorContains(t, err, "fetch it with Live's query")
+	require.ErrorContains(t, err, "GraphQL.run sends a query and waits for its data, which code compiled to JS can't")
 }

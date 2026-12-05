@@ -292,7 +292,7 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 		case *Select:
 			steps = append([]chainStep{{node, x.Field.Name, args}}, steps...)
 			if x.Field.Name == "Mutation" {
-				return nil, nil, queryError(x, "a query block only queries: a web app can't run a mutation yet")
+				return nil, nil, queryError(x, "a query block only queries: it can't describe a mutation yet")
 			}
 			if q := importQueryRoot(x.Receiver.GetInferredType()); q != nil {
 				return q, steps, nil
