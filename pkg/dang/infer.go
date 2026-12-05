@@ -55,6 +55,11 @@ func InferTopLevel(ctx context.Context, forms []Node, env hm.Env, fresh hm.Fresh
 	if err != nil {
 		return nil, err
 	}
+	// The last form is the entry's result, which is shown: its value isn't
+	// dropped (must_use.go).
+	if len(forms) > 0 {
+		ctx = WithResultForm(ctx, forms[len(forms)-1])
+	}
 	t, err := InferFormsWithPhases(withTopLevelFrame(withImportCaches(pinTarget(ctx, "")), env), forms, env, fresh)
 	if err == nil {
 		err = entry.finish()

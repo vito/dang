@@ -602,6 +602,8 @@ func inferExpr(ctx context.Context, scope dang.TypeScope, expr string) (hm.Type,
 	}
 	// Infer in a clone, so that declarations in expr don't leak into scope.
 	ctx, _ = dang.WithInferWarningSink(ctx)
+	// Its value is the one asked about, not dropped.
+	ctx = dang.WithResultForm(ctx, block.Forms[len(block.Forms)-1])
 	if _, err := dang.InferFormsWithPhases(ctx, block.Forms, scope.Clone(), hm.NewSimpleFresher()); err != nil {
 		return nil, inferErrorMessage(err)
 	}

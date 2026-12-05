@@ -436,16 +436,15 @@ func TestMutationAsData(t *testing.T) {
 			hint: true,
 		},
 		// A statement sends a script's mutation; here it would describe
-		// one that nothing performs.
+		// one that nothing performs. Not data: its own error says what to
+		// do (must_use_test.go).
 		"a statement": {
 			src:  "pub remove(name: String!): String! {\n  Mutation.removeUser(name: name)\n  name\n}",
-			want: "this mutation is never sent: on the web target the statement only describes it, and nothing performs what it describes",
-			hint: true,
+			want: webMutationDropped,
 		},
 		"a top-level statement": {
 			src:  "Mutation.addUser(name: \"x\").{{name}}\nprint(\"added\")",
-			want: "this mutation is never sent: on the web target the statement only describes it, and nothing performs what it describes",
-			hint: true,
+			want: webMutationDropped,
 		},
 		// A mutation used as a query, or as a mutation of other data: no
 		// data was wanted.

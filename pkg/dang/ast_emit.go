@@ -241,7 +241,12 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			}
 			clauseEnv := env.Clone()
 			clauseEnv.Add(c.Binding.Name, hm.NewScheme(nil, c.MatchType))
-			if _, err := c.Expr.Infer(ctx, clauseEnv, fresh); err != nil {
+			// The clause's value is discarded (must_use.go).
+			t, err := c.Expr.Infer(withDropped(ctx, c.Expr), clauseEnv, fresh)
+			if err != nil {
+				return nil, err
+			}
+			if err := droppedValue(ctx, c.Expr, t); err != nil {
 				return nil, err
 			}
 		}

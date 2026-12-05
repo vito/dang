@@ -673,6 +673,12 @@ func (c *FunCall) inferBlockArg(ctx context.Context, env hm.Env, fresh hm.Freshe
 	c.BlockArg.ExpectedReturnType = expectedFnType.Ret(false)
 	c.BlockArg.toDang = effectOf(ft) != nil
 
+	// A callee with nowhere to put the block's result drops it, as each
+	// does (must_use.go).
+	if dropsBlockResult(ft) {
+		ctx = withDropped(ctx, c.BlockArg.BodyNode)
+	}
+
 	// Now infer the block arg with these constraints
 	inferredType, err := c.BlockArg.Infer(ctx, env, fresh)
 	if err != nil {
@@ -3765,11 +3771,26 @@ func (c *Conditional) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 		// Apply flow-sensitive narrowings to each branch based on the condition.
 		facts := analyzeCondition(c.Condition, env)
 
+		// A conditional whose value goes nowhere hands that on to its
+		// branches (must_use.go).
+		dropped := isDropped(ctx, c)
+		branchCtx := func(branch Node) context.Context {
+			if dropped {
+				return withDropped(ctx, branch)
+			}
+			return ctx
+		}
+
 		thenEnv := withNarrowings(ctx, env, facts.Truthy)
 		thenStart := enterBranch(ctx)
-		thenType, err := c.Then.Infer(ctx, thenEnv, fresh)
+		thenType, err := c.Then.Infer(branchCtx(c.Then), thenEnv, fresh)
 		if err != nil {
 			return nil, err
+		}
+		if dropped {
+			if err := droppedValue(ctx, c.Then, thenType); err != nil {
+				return nil, err
+			}
 		}
 		thenEnd := enterBranch(ctx)
 		// Writes in a branch that returns never reach what follows.
@@ -3780,10 +3801,15 @@ func (c *Conditional) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 			// The else branch can't see the then branch's writes.
 			unskip := skipRange(ctx, thenStart, thenEnd)
 			elseStart := enterBranch(ctx)
-			elseType, err := c.Else.Infer(ctx, elseEnv, fresh)
+			elseType, err := c.Else.Infer(branchCtx(c.Else), elseEnv, fresh)
 			unskip()
 			if err != nil {
 				return nil, err
+			}
+			if dropped {
+				if err := droppedValue(ctx, c.Else, elseType); err != nil {
+					return nil, err
+				}
 			}
 			noteExclusive(ctx, []tickRange{{thenStart, thenEnd}, {elseStart, enterBranch(ctx)}})
 			skipBranch(ctx, c.Else, elseStart)
@@ -4543,6 +4569,11 @@ func (b *BlockArg) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		endBlockSkips(fr)
 		if err != nil {
 			return nil, fmt.Errorf("BlockArg body: %w", err)
+		}
+		if isDropped(ctx, b.BodyNode) {
+			if err := droppedValue(ctx, b.BodyNode, bodyType); err != nil {
+				return nil, err
+			}
 		}
 		exitNarrowBody(bodyCtx, fr)
 		if isQuery {

@@ -231,7 +231,12 @@ func (r *replComponent) typeCommand(e *replEntry, args []string) {
 		e.writeLogLine(errorStyle.Render("unexpected parse result"))
 		return
 	}
-	inferredType, err := dang.Infer(r.ctx, r.typeScope, node, false)
+	ctx := r.ctx
+	if block, ok := node.(*dang.FileBlock); ok && len(block.Forms) > 0 {
+		// The expression's value is the one asked about, not dropped.
+		ctx = dang.WithResultForm(ctx, block.Forms[len(block.Forms)-1])
+	}
+	inferredType, err := dang.Infer(ctx, r.typeScope, node, false)
 	if err != nil {
 		e.writeLogLine(errorStyle.Render(fmt.Sprintf("type error: %v%s", err, dang.PitfallNotes(err))))
 		return

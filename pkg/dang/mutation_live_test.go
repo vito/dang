@@ -90,8 +90,7 @@ func TestWebTargetMutationMisused(t *testing.T) {
 		// What a script's update would do: there the statement sends it.
 		"a statement in update": {
 			update: "Mutation.addUser(name: msg).{{name}}",
-			want:   "this mutation is never sent: on the web target the statement only describes it, and nothing performs what it describes",
-			hint:   true,
+			want:   webMutationDropped,
 		},
 		"interpolated in view": {
 			view: `p("added ${Mutation.addUser(name: "x").name}")`,

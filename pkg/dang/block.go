@@ -454,18 +454,27 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 
 		var typ hm.Type
 		var err error
+		// A statement's value goes nowhere, and so does the last form's
+		// when the block's does (must_use.go).
+		blockDropped := isDropped(ctx, b)
+		types := make([]hm.Type, len(forms))
 		for i, form := range forms {
 			if inferer, ok := form.(hm.Inferer); ok {
-				typ, err = inferer.Infer(ctx, newEnv, fresh)
+				dropped := i < len(forms)-1 || blockDropped
+				formCtx := ctx
+				if dropped {
+					formCtx = withDropped(ctx, form)
+				}
+				typ, err = inferer.Infer(formCtx, newEnv, fresh)
 				if err != nil {
 					errs.Add(err)
 					// Later forms still see the name it declares, as a
 					// failure already reported (see poisonType).
 					assignFallbackType(form, newEnv)
-				} else if i < len(forms)-1 {
-					// A statement: its value goes nowhere.
-					if err := discardedMutation(ctx, form, typ); err != nil {
-						errs.Add(err)
+				} else {
+					types[i] = typ
+					if dropped {
+						errs.Add(droppedValue(ctx, form, typ))
 					}
 				}
 			}
@@ -475,6 +484,9 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 			if cond, ok := form.(*Conditional); ok {
 				applyNarrowings(ctx, newEnv, conditionalExitNarrowings(cond, newEnv))
 			}
+		}
+		for _, err := range unusedLocals(ctx, forms, types) {
+			errs.Add(err)
 		}
 
 		if errs.HasErrors() {
@@ -1117,10 +1129,17 @@ func inferNonDeclarationsPhaseResilient(ctx context.Context, nonDeclarations []N
 	// the module frame is shared with declarations, sibling files and later
 	// REPL prompts.
 	stmtEnv := env
-	for i, form := range nonDeclarations {
+	for _, form := range nonDeclarations {
+		// A statement's value goes nowhere, but for an interactive
+		// entry's result (must_use.go).
+		dropped := !isEntryResult(ctx, form)
+		formCtx := ctx
+		if dropped {
+			formCtx = withDropped(ctx, form)
+		}
 		// The rules key on the module frame itself, not the narrowed
 		// clone.
-		t, err := form.Infer(withTopStatement(ctx, env), stmtEnv, fresh)
+		t, err := form.Infer(withTopStatement(formCtx, env), stmtEnv, fresh)
 		if cond, ok := form.(*Conditional); ok && err == nil {
 			stmtEnv = withNarrowings(ctx, stmtEnv, conditionalExitNarrowings(cond, stmtEnv))
 		}
@@ -1129,10 +1148,8 @@ func inferNonDeclarationsPhaseResilient(ctx context.Context, nonDeclarations []N
 			// Non-declarations don't need fallback types
 			continue
 		}
-		// The last one's value may be a snippet's result (a REPL's, a
-		// host's); the others' go nowhere.
-		if i < len(nonDeclarations)-1 {
-			if err := discardedMutation(ctx, form, t); err != nil {
+		if dropped {
+			if err := droppedValue(ctx, form, t); err != nil {
 				errs.Add(err)
 				continue
 			}
