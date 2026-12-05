@@ -1,0 +1,82 @@
+package dang
+
+import (
+	"bytes"
+	"context"
+	"path/filepath"
+	"testing"
+
+	"github.com/vito/dang/v2/pkg/ioctx"
+)
+
+func r6run(t *testing.T, name string, files map[string]string, sub string) {
+	t.Helper()
+	dir := writeFiles(t, files)
+	if sub != "" {
+		dir = filepath.Join(dir, sub)
+	}
+	var out bytes.Buffer
+	_, err := RunDir(ioctx.StdoutToContext(context.Background(), &out), dir, false)
+	msg := "<nil>"
+	if err != nil {
+		msg = ansiCodes.ReplaceAllString(err.Error(), "")
+	}
+	_, jsErr := CompileJS(context.Background(), dir, JSOptions{})
+	jsMsg := "<nil>"
+	if jsErr != nil {
+		jsMsg = ansiCodes.ReplaceAllString(jsErr.Error(), "")
+	}
+	if jsMsg == msg {
+		jsMsg = "(same)"
+	}
+	t.Logf("R6 %s\n  RunDir err: %s\n  out: %q\n  CompileJS err: %s", name, msg, out.String(), jsMsg)
+}
+
+func TestZZR6(t *testing.T) {
+	endpoint, requests := usersServer(t)
+
+	// A. One library source, two meanings: no target, no annotation.
+	lib := "import Test\n\npub everyone = users.{{name}}\n\npub server = serverName\n"
+	app := liveApp("emit fetch(Users.everyone).map { us => us[0]!.name }", "", "")
+	r6run(t, "A1 web app fetches Users.everyone", targetFiles("web", app, lib, endpoint), "app")
+	script := "import Users\n\nprint(Users.everyone.map { u => u.name }.join(\",\"))\nprint(Users.server)\n"
+	r6run(t, "A2 script reads Users.everyone as data", targetFiles("", script, lib, endpoint), "app")
+	t.Logf("R6 requests so far: %d", requests.Load())
+
+	// B. Sinks that take any type, on the web target.
+	sinks := map[string]string{
+		"B1 toString":    "let s = toString(serverName)\nprint(s)\n",
+		"B2 print":       "print(serverName)\n",
+		"B3 JSON.encode": "print(JSON.encode(users.{{name}}))\n",
+		"B4 list":        "let xs = [serverName, serverName]\nprint(xs.length)\n",
+		"B5 ??":          "let s = user(name: \"x\").{{name}} ?? null\nprint(toString(s == null))\n",
+		"B6 eq queries":  "print(toString(serverName == serverName))\n",
+		"B7 if truthy":   "let q = user(name: \"x\").{{name}}\nif (q != null) { print(\"has\") }\n",
+		"B8 record":      "let r = {{name: serverName}}\nprint(JSON.encode(r))\n",
+	}
+	for name, src := range sinks {
+		files := webFiles("import Test\n\n" + src)
+		files["schema.graphqls"] = webSchema
+		r6run(t, name, files, "")
+	}
+
+	// C. Commands and mutations that go nowhere.
+	for name, update := range map[string]string{
+		"C1 send without emit":     "send(Mutation.addUser(name: msg).{{name}})",
+		"C2 fetch without emit":    "fetch(users.{{name}}).map { us => us[0]!.name }",
+		"C3 mutation in if branch": "if (msg == \"x\") { Mutation.addUser(name: msg).{{name}} }",
+		"C4 mutation bare":         "Mutation.addUser(name: msg).{{name}}",
+		"C5 mutation let unused":   "let m = Mutation.addUser(name: msg).{{name}}",
+		"C6 mutation in block":     "names.each { n => Mutation.addUser(name: n).{{name}} }",
+	} {
+		r6run(t, name, targetFiles("web", liveApp(update, "", ""), queryLibrary, ""), "app")
+	}
+
+	// D. The library author checks alone: its own dang.toml, either target.
+	both := "import Test\n\npub usersQuery = GraphQL.query { users.{{name}} }\n\npub count: Int! {\n  GraphQL.run(usersQuery).length\n}\n"
+	lf := targetFiles("", "import Users\n\nprint(toString(Users.count))\n", both, endpoint)
+	r6run(t, "D1 lib alone, no target", lf, "users")
+	r6run(t, "D2 script importing lib", lf, "app")
+	wf := targetFiles("web", liveApp("emit fetch(Users.usersQuery).map { us => us[0]!.name }", "", ""), both, endpoint)
+	r6run(t, "D3 web app importing same lib (uses only the query)", wf, "app")
+}
