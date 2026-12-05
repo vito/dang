@@ -39,6 +39,33 @@ type JSOptions struct {
 	// Dev makes a development build: the values @js bindings receive are
 	// deep-frozen, so a binding mutating its input throws.
 	Dev bool
+	// Queries, if set, collects what the program may query (see
+	// QueryManifest).
+	Queries *QueryManifest
+}
+
+// QueryManifest is what a program compiled to JS may query: the documents
+// of its query blocks (see GraphQL.Query), each fixed when the block is
+// checked, which a host relaying its queries can hold them to, as persisted
+// queries. Compiled to JS, a program queries in query blocks only.
+type QueryManifest struct {
+	// Documents are the queries' documents, by import.
+	Documents map[string]map[string]bool
+}
+
+func (m *QueryManifest) add(api, document string) {
+	if m.Documents == nil {
+		m.Documents = map[string]map[string]bool{}
+	}
+	if m.Documents[api] == nil {
+		m.Documents[api] = map[string]bool{}
+	}
+	m.Documents[api][document] = true
+}
+
+// Allows reports whether document is a query of api the program may send.
+func (m *QueryManifest) Allows(api, document string) bool {
+	return m != nil && m.Documents[api][document]
 }
 
 // CompileJS compiles the Dang module at path (a directory, or a single
@@ -197,10 +224,6 @@ type jsGen struct {
 	schemaDecls map[schemaKey]*jsDecl
 	schemaIDs   map[*introspection.Schema]int
 
-	// asyncRefOK is set while compiling a value stored where @async code
-	// stays known as such (see storeAsync).
-	asyncRefOK bool
-
 	// fragMods are the modules declaring top-level named fragments, and
 	// fragScopes the scopes local ones are declared in: where the
 	// arguments of their fields compile (see fragmentArgs).
@@ -301,7 +324,7 @@ func (g *jsGen) addForm(m *jsModule, form Node) {
 	switch f := form.(type) {
 	case *ImportDecl:
 		if f.dangMod == nil {
-			// A GraphQL import: its queries run in @async code.
+			// A GraphQL import: its queries run in query blocks.
 			name := f.Name.Name
 			if _, ok := m.imports[name]; !ok {
 				m.imports[name] = nil
@@ -611,11 +634,10 @@ func (g *jsGen) topFunction(d *jsDecl, f *FunDecl) string {
 		return g.jsBindingFunction(d, f, b)
 	}
 	fn := g.newFn(nil, d.mod, false)
-	fn.async = topAsync(d)
 	sc := newJSScope(nil)
 	params := g.params(fn, sc, &f.FunctionBase)
 	g.functionBody(fn, sc, f.FunctionBase.Body)
-	return fmt.Sprintf("%sfunction %s(%s) {\n%s}\n", asyncFn(fn), d.js, params, fn.body(1))
+	return fmt.Sprintf("function %s(%s) {\n%s}\n", d.js, params, fn.body(1))
 }
 
 // lookupTop resolves a name at a module's top level: its own declarations,

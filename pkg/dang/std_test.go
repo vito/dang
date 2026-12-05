@@ -77,8 +77,8 @@ func TestStdModuleDiamond(t *testing.T) {
 	dir := writeFiles(t, map[string]string{"main.dang": stdDiamondProgram})
 	cache := &sync.Map{}
 	require.Equal(t, "<p>hi</p>\n", runScript(t, dir, cache))
-	// Live imports HTML and JS: each was loaded once, into the build's cache.
-	require.ElementsMatch(t, []string{"std/html", "std/js", "std/live"}, stdLoaded(cache))
+	// Live imports HTML: each was loaded once, into the build's cache.
+	require.ElementsMatch(t, []string{"std/html", "std/live"}, stdLoaded(cache))
 
 	js, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
 	require.NoError(t, err)

@@ -12,9 +12,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Khan/genqlient/graphql"
 	"github.com/vito/dang/v2/pkg/dang"
 )
 
@@ -39,6 +41,10 @@ type jsScript struct {
 	// githubFail is a search it fails (see fakeGitHub.fail).
 	github     bool
 	githubFail string
+
+	// maxRequests, if set, is how many GraphQL requests the script's
+	// queries may send in all.
+	maxRequests int
 }
 
 var jsScripts = map[string]jsScript{
@@ -256,6 +262,49 @@ type serverRun struct {
 	ctx  context.Context
 	mod  *dang.Module
 	v    *visitor
+	// requests counts the GraphQL requests the runtime's queries sent, and
+	// performed how many each query command sent, in order.
+	requests  *requestCounter
+	performed []int
+}
+
+// requestCounter counts the GraphQL requests sent through the clients it
+// wraps, by import.
+type requestCounter struct {
+	mu sync.Mutex
+	n  map[string]int
+}
+
+func (c *requestCounter) total() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, k := range c.n {
+		n += k
+	}
+	return n
+}
+
+// countRequests wraps clients, in place, counting their requests.
+func countRequests(clients map[string]graphql.Client) *requestCounter {
+	c := &requestCounter{n: map[string]int{}}
+	for api, client := range clients {
+		clients[api] = countingClient{api, client, c}
+	}
+	return c
+}
+
+type countingClient struct {
+	api    string
+	client graphql.Client
+	c      *requestCounter
+}
+
+func (cc countingClient) MakeRequest(ctx context.Context, req *graphql.Request, resp *graphql.Response) error {
+	cc.c.mu.Lock()
+	cc.c.n[cc.api]++
+	cc.c.mu.Unlock()
+	return cc.client.MakeRequest(ctx, req, resp)
 }
 
 // startServer loads script's app and starts a runtime, performing the
@@ -287,12 +336,30 @@ func startServer(t testing.TB, script jsScript) *serverRun {
 	if err != nil {
 		t.Fatal(err)
 	}
+	clients, stop, err := dang.GraphQLClients(ctx, appDir(script.app))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
 	r := &serverRun{host: newFakeHost(script.storage, script.clock), ctx: ctx, mod: mod, v: &visitor{runtime: runtime}}
+	r.requests = countRequests(clients)
 	r.host.answer = func(id int, result string) (string, string) {
-		return r.handle(t, answerSrc(wireAnswer{ID: id, Result: result}))
+		t.Helper()
+		view, cmds, err := r.v.answer(r.ctx, r.mod, wireAnswer{ID: id, Result: result})
+		if err != nil {
+			t.Fatalf("answer %d: %v", id, err)
+		}
+		return view, cmds
 	}
 	r.host.perform = func(id int) (string, string) {
-		return r.handle(t, performSrc(wirePerform{ID: id}))
+		t.Helper()
+		before := r.requests.total()
+		view, cmds, err := r.v.perform(r.ctx, r.mod, clients, id)
+		if err != nil {
+			t.Fatalf("perform %d: %v", id, err)
+		}
+		r.performed = append(r.performed, r.requests.total()-before)
+		return view, cmds
 	}
 	r.host.render(t, view, cmds)
 	return r
@@ -340,20 +407,29 @@ func (r *serverRun) view() string {
 // commands, returning the host's log.
 func serverLog(t *testing.T, script jsScript) []string {
 	t.Helper()
+	return serverRunOf(t, script).host.log
+}
+
+// serverRunOf drives the server's runtime through events, performing its
+// commands.
+func serverRunOf(t *testing.T, script jsScript) *serverRun {
+	t.Helper()
 	r := startServer(t, script)
 	for _, ev := range script.events {
 		r.event(t, ev)
 	}
-	return r.host.log
+	return r
 }
 
-// jsLog drives the app compiled to JS through events under node.
-func jsLog(t *testing.T, node string, script jsScript) []string {
+// jsLog drives the app compiled to JS through events under node, returning
+// the log and how many GraphQL requests its queries sent through the proxy.
+func jsLog(t *testing.T, node string, script jsScript) ([]string, int) {
 	t.Helper()
 	if script.github {
 		useFakeGitHub(t, script.githubFail)
 	}
-	js, err := dang.CompileJS(context.Background(), appDir(script.app), dang.JSOptions{})
+	queries := &dang.QueryManifest{}
+	js, err := dang.CompileJS(context.Background(), appDir(script.app), dang.JSOptions{Queries: queries})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,8 +444,10 @@ func jsLog(t *testing.T, node string, script jsScript) []string {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
+	requests := countRequests(clients)
 	mux := http.NewServeMux()
-	mux.Handle("POST /graphql/{import}", &graphqlProxy{clients: clients})
+	// The proxy takes only what the app may query, as dang serve's does.
+	mux.Handle("POST /graphql/{import}", &graphqlProxy{clients: clients, allow: queries})
 	host := httptest.NewServer(mux)
 	t.Cleanup(host.Close)
 	clock := script.clock
@@ -400,17 +478,21 @@ func jsLog(t *testing.T, node string, script jsScript) []string {
 	if err := json.Unmarshal(out, &log); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	return log
+	return log, requests.total()
 }
 
 // TestJSMatchesServer checks that an app compiled to JS renders exactly
 // what the server's runtime renders, and sends the same commands, event
-// after event.
+// after event, its queries as many GraphQL requests.
 func TestJSMatchesServer(t *testing.T) {
 	node, nodeErr := exec.LookPath("node")
 	for name, script := range jsScripts {
 		t.Run(name, func(t *testing.T) {
-			want := serverLog(t, script)
+			r := serverRunOf(t, script)
+			want := r.host.log
+			if total := r.requests.total(); script.maxRequests > 0 && total > script.maxRequests {
+				t.Errorf("the server sent %d GraphQL requests, want at most %d", total, script.maxRequests)
+			}
 			for _, line := range script.want {
 				if !slices.Contains(want, line) {
 					t.Errorf("the server's log has no %s:\n%s", line, strings.Join(want, "\n"))
@@ -419,7 +501,10 @@ func TestJSMatchesServer(t *testing.T) {
 			if nodeErr != nil {
 				t.Skip("node is not installed")
 			}
-			got := jsLog(t, node, script)
+			got, requests := jsLog(t, node, script)
+			if wantRequests := r.requests.total(); requests != wantRequests {
+				t.Errorf("JS sent %d GraphQL requests, the server %d", requests, wantRequests)
+			}
 			if len(got) != len(want) {
 				t.Errorf("got %d entries, want %d", len(got), len(want))
 			}

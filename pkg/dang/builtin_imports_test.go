@@ -15,7 +15,7 @@ func TestBuiltinImportsAreQualifiedImports(t *testing.T) {
 	imports, ok := scope.lexical.(*OverlayTypeScope)
 	require.True(t, ok)
 
-	for _, mod := range []*Type{JSONModule, YAMLModule, TOMLModule, RandomModule, UUIDModule} {
+	for _, mod := range []*Type{JSONModule, YAMLModule, TOMLModule, GraphQLModule, RandomModule, UUIDModule} {
 		// Below the module's own frame, so its declarations shadow them.
 		_, local := scope.LocalNamedType(mod.Named)
 		require.False(t, local, mod.Named)

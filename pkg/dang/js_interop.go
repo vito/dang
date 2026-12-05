@@ -35,12 +35,12 @@ func isJSDirective(d *DirectiveApplication) bool {
 	return d.Name == "js" && isStdJSDirective(d.Decl())
 }
 
-// stdJSFile is the file of the std module JS declaring @js and @async.
+// stdJSFile is the file of the std module JS declaring @js.
 const stdJSFile = "std/js/js.dang"
 
 // isStdJSDirective reports whether decl is one of std JS's directives: the
-// JS backend gives only those a meaning, so a program's own @js or @async is
-// plain metadata.
+// JS backend gives only those a meaning, so a program's own @js is plain
+// metadata.
 func isStdJSDirective(decl *DirectiveDecl) bool {
 	if decl == nil {
 		return false

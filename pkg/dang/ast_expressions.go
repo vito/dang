@@ -1100,6 +1100,10 @@ type Symbol struct {
 	// enumValue is the enum this bare name is a value of, resolved from the
 	// type expected of it (see enum_context.go), or nil for a binding.
 	enumValue *Type
+
+	// gqlEntry is set when the name is a way into a GraphQL import: one of
+	// its root fields, or its Mutation (see graphql_check.go).
+	gqlEntry *gqlEntry
 }
 
 var _ Node = (*Symbol)(nil)
@@ -1141,6 +1145,17 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if _, failed := t.(poisonType); failed {
 			// Its declaration failed, and said so.
 			return nil, &poisonedError{Name: s.Name}
+		}
+		// A way into a GraphQL import, unless this names a field of a
+		// selection, read off the selected type itself.
+		s.gqlEntry = nil
+		if rec, isType := env.(*Type); !isType || rec.SourceSchema == nil {
+			if e := gqlEntryOf(scheme); e != nil {
+				s.gqlEntry = e
+				if err := checkWebGraphQL(ctx, s); err != nil {
+					return nil, err
+				}
+			}
 		}
 		// A refinement the read can't trust gives way to the declared type,
 		// which, for a mutable binding, is pinned to what it is now.
@@ -1256,6 +1271,12 @@ type Select struct {
 	// selectedThrough marks an auto-called selection whose result is
 	// immediately selected from. See markSelectedThrough.
 	selectedThrough bool
+
+	// gqlEntry is set when this selects a way into a GraphQL import off
+	// it, `Test.users` or `Test.Mutation`, and gqlChain when it selects a
+	// field of a GraphQL object (see graphql_check.go).
+	gqlEntry *gqlEntry
+	gqlChain bool
 }
 
 var _ Node = (*Select)(nil)
@@ -1401,6 +1422,9 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		markSelectedThrough(d.Receiver)
 		lt, err := d.Receiver.Infer(ctx, env, fresh)
 		if err != nil {
+			return nil, err
+		}
+		if err := d.noteGraphQL(ctx, lt); err != nil {
 			return nil, err
 		}
 
@@ -2239,6 +2263,16 @@ func (o *ObjectSelection) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 		if err != nil {
 			return nil, fmt.Errorf("ObjectSelection.Infer: %w", err)
 		}
+		if selectsGraphQL(receiverType) {
+			if err := checkWebGraphQL(ctx, o); err != nil {
+				return nil, err
+			}
+		}
+		// A selection from an import selects from its root fields: its
+		// Query type's, which fragments on Query apply to.
+		if q := importQueryRoot(receiverType); q != nil {
+			receiverType = hm.NonNullType{Type: q}
+		}
 
 		// Named fragments are spread before anything else: the rest sees
 		// the fields they stand for.
@@ -2363,6 +2397,7 @@ func (o *ObjectSelection) inferInlineFragments(ctx context.Context, receiverType
 	// fields that were actually selected in the inline fragment.
 	narrowedUnion := NewType(unionOrIface.Name(), UnionKind)
 	narrowedUnion.Qualifier = unionOrIface.Qualifier
+	narrowedUnion.narrowedFrom = unionOrIface
 
 	// Validate each fragment
 	for _, frag := range o.InlineFragments {
@@ -4159,6 +4194,10 @@ type BlockArg struct {
 	// type expected of the body, though not required of it (see
 	// FunCall.blockResultHint).
 	resultHint hm.Type
+
+	// query is the plan of a query block: one whose value is declared a
+	// GraphQL.Query, which describes GraphQL (see query_block.go).
+	query *queryPlan
 }
 
 // blockArgUsesImplicitUnderscore reports whether the body references the
@@ -4334,7 +4373,15 @@ func (b *BlockArg) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		fr.toDang = b.toDang
 		fr.entryBreak = currentInferBreakTarget(ctx)
 		b.resultMisfit = false
-		if b.ExpectedReturnType != nil && concreteHint(b.ExpectedReturnType) {
+		// A block whose value is declared a GraphQL.Query describes one:
+		// its body is the data selected, not the Query (see
+		// query_block.go).
+		isQuery := b.ExpectedReturnType != nil && isGraphQLQuery(b.ExpectedReturnType) && len(b.Args) == 0 && !b.ImplicitUnderscore
+		b.query = nil
+		if isQuery {
+			// No hint: the body's type is the data's.
+			bodyCtx = withinQueryBlock(bodyCtx)
+		} else if b.ExpectedReturnType != nil && concreteHint(b.ExpectedReturnType) {
 			bodyCtx = withExpectedType(bodyCtx, b.BodyNode, b.ExpectedReturnType)
 		} else if b.resultHint != nil {
 			bodyCtx = withExpectedType(bodyCtx, b.BodyNode, b.resultHint)
@@ -4348,6 +4395,14 @@ func (b *BlockArg) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 			return nil, fmt.Errorf("BlockArg body: %w", err)
 		}
 		exitNarrowBody(bodyCtx, fr)
+		if isQuery {
+			plan, err := buildQueryPlan(newEnv, b.BodyNode)
+			if err != nil {
+				return nil, err
+			}
+			b.query = plan
+			bodyType = queryOf(plan.data)
+		}
 
 		// Continue values are block-local results. Plain returns inside a block arg
 		// are non-local and are checked against the enclosing function instead.
@@ -4448,10 +4503,14 @@ func (b *BlockArg) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			argNames[i] = field.Key
 		}
 
+		body := b.BodyNode
+		if b.query != nil {
+			body = &queryBlockNode{plan: b.query, body: b.BodyNode}
+		}
 		return FunctionValue{
 			Args:                argNames,
 			LocalArgs:           b.LocalNames,
-			Body:                b.BodyNode,
+			Body:                body,
 			Closure:             scope,
 			FnType:              b.Inferred,
 			Defaults:            make(map[string]Node), // Block args don't support defaults

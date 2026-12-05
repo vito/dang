@@ -37,23 +37,32 @@ enum Status {
 }
 `
 
-const gqlTestProgram = `import JS
-import Test
+// Each query is a pair of exports: <name>Doc, its document, and <name>, a
+// function of the response making what the test prints.
+const gqlTestProgram = `import Test
 
-pub names: [String!]! @async {
-  users.{{ name }}.map { u => u.name }
+let namesQ = GraphQL.query { users.{{ name }} }
+pub namesDoc: String! { namesQ.document }
+pub names(response: String!): [String!]! {
+  namesQ.decode(response).map { u => u.name }
 }
 
-pub both: String! @async {
-  let r = {{ greeting: hello(name: "a \"b\"", times: 2), state: status }}
+let bothQ = GraphQL.query { {{ greeting: hello(name: "a \"b\"", times: 2), state: status }} }
+pub bothDoc: String! { bothQ.document }
+pub both(response: String!): String! {
+  let r = bothQ.decode(response)
   "${r.greeting} ${toString(r.state)} ${r.state == Status.DOWN}"
 }
 
-pub kinds: [String!]! @async {
+let kindsQ = GraphQL.query {
   search(query: "x", status: Status.UP).{{
     ... on User {{ who: name, rating }}
     ... on Post {{ title }}
-  }}.map { r =>
+  }}
+}
+pub kindsDoc: String! { kindsQ.document }
+pub kinds(response: String!): [String!]! {
+  kindsQ.decode(response).map { r =>
     case (r) {
       u: User! => "user ${u.who} ${toString(u.rating)}"
       p: Post! => "post ${p.title}"
@@ -61,94 +70,85 @@ pub kinds: [String!]! @async {
   }
 }
 
-pub huge: Int! @async { big }
+let hugeQ = GraphQL.query { big }
+pub hugeDoc: String! { hugeQ.document }
+pub huge(response: String!): Int! { hugeQ.decode(response) }
 
-pub failing: String! @async {
-  hello(name: "x") rescue {
+let failingQ = GraphQL.query { hello(name: "x") }
+pub failingDoc: String! { failingQ.document }
+pub failing(response: String!): String! {
+  failingQ.decode(response) rescue {
     e: GraphQLError! => "${e.message} at ${e.path.join(".")}: ${e.extensions}"
   }
 }
 `
 
-// The JS runner: answers each query from canned responses, keyed by the
-// query's text, printing the queries posted and what each export made.
+// The JS runner: answers each query from canned responses, keyed by its
+// document, printing what each export made of its answer.
 const gqlTestRunner = `const D = require(process.argv[1]);
 const answers = JSON.parse(process.argv[2]);
-const posted = [];
-D.$rt.graphql.post = async (imp, body) => {
-  const { query, operationName } = JSON.parse(body);
-  // Servers like GitHub's refuse an operationName of "", which a proxy
-  // relaying an anonymous operation sends: the operation is named.
-  if (operationName !== "Query") throw new Error("operationName " + JSON.stringify(operationName));
-  posted.push(imp + " " + query);
-  if (!(query in answers)) throw new Error("no answer for " + query);
-  return answers[query];
-};
-(async () => {
-  const out = {};
-  for (const name of ["names", "both", "kinds", "huge", "failing"]) {
-    try {
-      out[name] = await D[name]();
-    } catch (e) {
-      out[name] = "raised: " + (e.value ? e.value.message : e.message);
-    }
+const out = {};
+for (const name of JSON.parse(process.argv[3])) {
+  const doc = typeof D[name + "Doc"] === "function" ? D[name + "Doc"]() : D[name + "Doc"];
+  try {
+    if (!(doc in answers)) throw new Error("no answer for " + doc);
+    out[name] = D[name](answers[doc]);
+  } catch (e) {
+    out[name] = "raised: " + (e.value ? e.value.message : e.message);
   }
-  console.log(JSON.stringify({ posted, out }));
-})();
+}
+console.log(JSON.stringify(out));
 `
 
-// GraphQL in @async code compiles to queries posted through the runtime's
-// $gq, whose responses materialize as Dang values: records, lists, enums,
-// fragments' types (matched by case), numbers past 2^53 raising, and errors
-// raised as GraphQLErrors.
-func TestJSGraphQL(t *testing.T) {
+func runGQLTestJS(t *testing.T, program, answers string, names ...string) string {
+	t.Helper()
 	dir := writeFiles(t, map[string]string{
 		"dang.toml":       "[imports.Test]\nschema = \"schema.graphqls\"\n",
 		"schema.graphqls": gqlTestSchema,
-		"main.dang":       gqlTestProgram,
+		"main.dang":       program,
 	})
 	js, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
 	require.NoError(t, err)
-
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")
 	}
 	bundle := filepath.Join(dir, "main.js")
 	require.NoError(t, os.WriteFile(bundle, []byte(js), 0o644))
-	answers := `{
-  "query Query { users { name } }": "{\"data\": {\"users\": [{\"name\": \"ann\"}, {\"name\": \"bo\"}]}}",
-  "query Query { hello(name: \"a \\\"b\\\"\", times: 2) }": "{\"data\": {\"hello\": \"hi\"}}",
-  "query Query { status }": "{\"data\": {\"status\": \"DOWN\"}}",
-  "query Query { search(query: \"x\", status: UP) { __typename ... on User { who: name rating } ... on Post { title } } }": "{\"data\": {\"search\": [{\"__typename\": \"User\", \"who\": \"ann\", \"rating\": 2}, {\"__typename\": \"Post\", \"title\": \"news\"}]}}",
-  "query Query { big }": "{\"data\": {\"big\": 9007199254740993}}",
-  "query Query { hello(name: \"x\") }": "{\"data\": null, \"errors\": [{\"message\": \"nope\", \"path\": [\"hello\", 0], \"extensions\": {\"code\": \"NOPE\", \"a\": 1}}]}"
-}`
-	out, err := exec.Command(node, "-e", gqlTestRunner, bundle, answers).CombinedOutput()
+	list := `["` + strings.Join(names, `", "`) + `"]`
+	out, err := exec.Command(node, "-e", gqlTestRunner, bundle, answers, list).CombinedOutput()
 	require.NoError(t, err, string(out))
-	got := strings.TrimSpace(string(out))
+	return strings.TrimSpace(string(out))
+}
+
+// A query block's response materializes as Dang values in JS: records,
+// lists, enums, fragments' types (matched by case), numbers past 2^53
+// raising, and errors raised as GraphQLErrors.
+func TestJSGraphQL(t *testing.T) {
+	answers := `{
+  "query Query { f0: users { name } }": "{\"data\": {\"f0\": [{\"name\": \"ann\"}, {\"name\": \"bo\"}]}}",
+  "query Query($v0: String!, $v1: Int) { f0: hello(name: $v0, times: $v1) f1: status }": "{\"data\": {\"f0\": \"hi\", \"f1\": \"DOWN\"}}",
+  "query Query($v0: String!, $v1: Status) { f0: search(query: $v0, status: $v1) { __typename ... on User { who: name rating } ... on Post { title } } }": "{\"data\": {\"f0\": [{\"__typename\": \"User\", \"who\": \"ann\", \"rating\": 2}, {\"__typename\": \"Post\", \"title\": \"news\"}]}}",
+  "query Query { f0: big }": "{\"data\": {\"f0\": 9007199254740993}}",
+  "query Query($v0: String!) { f0: hello(name: $v0) }": "{\"data\": null, \"errors\": [{\"message\": \"nope\", \"path\": [\"f0\", 0], \"extensions\": {\"code\": \"NOPE\", \"a\": 1}}]}"
+}`
+	got := runGQLTestJS(t, gqlTestProgram, answers, "names", "both", "kinds", "huge", "failing")
 	for _, want := range []string{
 		`"names":["ann","bo"]`,
 		`"both":"hi DOWN true"`,
 		`"kinds":["user ann 2.0","post news"]`,
-		`"huge":"raised: big: integer 9007199254740993 is outside the JS backend's 53-bit Int range"`,
-		`"failing":"nope at hello.0: {\"a\":1,\"code\":\"NOPE\"}"`,
+		`integer 9007199254740993 is outside the JS backend's 53-bit Int range"`,
+		`"failing":"nope at f0.0: {\"a\":1,\"code\":\"NOPE\"}"`,
 	} {
 		require.Contains(t, got, want)
 	}
-	// The record's two fields query at once.
-	require.Contains(t, js, "= await $gqAll([")
 }
 
-// Named fragments expand at compile time, so the JS backend sends the
-// hand-expanded queries, with a fragment's arguments read where it is
+// Named fragments expand at compile time, so a query block's document is
+// the hand-expanded one, with a fragment's arguments read where it is
 // declared, whatever the spread's scope names alike.
 func TestJSGraphQLNamedFragments(t *testing.T) {
-	dir := writeFiles(t, map[string]string{
-		"dang.toml":       "[imports.Test]\nschema = \"schema.graphqls\"\n",
-		"schema.graphqls": gqlTestSchema,
-		"main.dang": `import JS
-import Test
+	program := `import Test
 
 let prefix = "hey"
 
@@ -157,54 +157,58 @@ fragment Hit on Result {{
   ... on User {{...Person, rating}}
   ... on Post {{title}}
 }}
+fragment Everyone on Query {{ people: users.{{...Person, name}} }}
 
-pub people: [String!]! @async {
+pub peopleDoc: String! {
   let prefix = "shadowed"
-  users.{{...Person, name}}.map { u => "${u.who} ${u.hi}" }
+  GraphQL.query { Test.{{ ...Everyone }} }.document
+}
+pub people(response: String!): [String!]! {
+  let prefix = "shadowed"
+  let q = GraphQL.query { Test.{{ ...Everyone }} }
+  q.decode(response).people.map { u => "${u.who} ${u.hi} ${q.variables}" }
 }
 
-pub hits: [String!]! @async {
-  search(query: "x").{{...Hit}}.map { r =>
+let hitsQ = GraphQL.query { search(query: "x").{{...Hit}} }
+pub hitsDoc: String! { hitsQ.document }
+pub hits(response: String!): [String!]! {
+  hitsQ.decode(response).map { r =>
     case (r) {
       u: User! => "user ${u.hi}"
       p: Post! => "post ${p.title}"
     }
   }
 }
-`,
-	})
-	js, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
-	require.NoError(t, err)
-
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
-	bundle := filepath.Join(dir, "main.js")
-	require.NoError(t, os.WriteFile(bundle, []byte(js), 0o644))
-	runner := strings.Replace(gqlTestRunner, `["names", "both", "kinds", "huge", "failing"]`, `["people", "hits"]`, 1)
+`
 	answers := `{
-  "query Query { users { who: name hi: greet(prefix: \"hey\") name } }": "{\"data\": {\"users\": [{\"who\": \"ann\", \"hi\": \"hey ann\", \"name\": \"ann\"}]}}",
-  "query Query { search(query: \"x\") { __typename ... on User { who: name hi: greet(prefix: \"hey\") rating } ... on Post { title } } }": "{\"data\": {\"search\": [{\"__typename\": \"User\", \"who\": \"ann\", \"hi\": \"hey ann\", \"rating\": 2}, {\"__typename\": \"Post\", \"title\": \"news\"}]}}"
+  "query Query($v0: String!) { f0: users { who: name hi: greet(prefix: $v0) name } }": "{\"data\": {\"f0\": [{\"who\": \"ann\", \"hi\": \"hey ann\", \"name\": \"ann\"}]}}",
+  "query Query($v0: String!, $v1: String!) { f0: search(query: $v0) { __typename ... on User { who: name hi: greet(prefix: $v1) rating } ... on Post { title } } }": "{\"data\": {\"f0\": [{\"__typename\": \"User\", \"who\": \"ann\", \"hi\": \"hey ann\", \"rating\": 2}, {\"__typename\": \"Post\", \"title\": \"news\"}]}}"
 }`
-	out, err := exec.Command(node, "-e", runner, bundle, answers).CombinedOutput()
-	require.NoError(t, err, string(out))
-	got := strings.TrimSpace(string(out))
+	got := runGQLTestJS(t, program, answers, "people", "hits")
 	for _, want := range []string{
-		`"people":["ann hey ann"]`,
+		`"people":["ann hey ann {\"v0\":\"hey\"}"]`,
 		`"hits":["user hey ann","post news"]`,
 	} {
 		require.Contains(t, got, want)
 	}
 }
 
-// GraphQL runs only in @async code under JS.
-func TestJSGraphQLNotAsync(t *testing.T) {
-	dir := writeFiles(t, map[string]string{
-		"dang.toml":       "[imports.Test]\nschema = \"schema.graphqls\"\n",
-		"schema.graphqls": gqlTestSchema,
-		"main.dang":       "import Test\n\npub n: Int! {\n  big\n}\n",
-	})
-	_, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
-	require.ErrorContains(t, err, "GraphQL runs only in @async code under the JS backend")
+// GraphQL runs only in query blocks under JS.
+func TestJSGraphQLOutsideQueryBlock(t *testing.T) {
+	for name, src := range map[string]string{
+		"a root leaf":       "pub n: Int! {\n  big\n}\n",
+		"a selection":       "pub n: Int! {\n  users.{{name}}.length\n}\n",
+		"a root selection":  "pub n: Int! {\n  Test.{{ big }}.big\n}\n",
+		"a qualified field": "pub n: Int! {\n  Test.big\n}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeFiles(t, map[string]string{
+				"dang.toml":       "[imports.Test]\nschema = \"schema.graphqls\"\n",
+				"schema.graphqls": gqlTestSchema,
+				"main.dang":       "import Test\n\n" + src,
+			})
+			_, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
+			require.ErrorContains(t, err, "GraphQL outside a query block")
+		})
+	}
 }

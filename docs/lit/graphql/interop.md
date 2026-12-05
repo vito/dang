@@ -183,6 +183,11 @@ let handleOf(u: UserBits!): String! { `${u.name} is ${u.handle}` }
 users.{{ ...UserBits }}.map { u => handleOf(u) }
 ```
 
+It stands for what spreading the fragment selects wherever that lands, a
+member a `case` narrowed out of an inline fragment's union included
+(`case (hit) { u: User! => handleOf(u) }` after `... on User {{ ...UserBits
+}}`).
+
 Fields that land under one key **merge**, as a GraphQL server merges them:
 the same field with the same arguments is selected once, with its nested
 selections merged. Anything else under one key is a compile error, in any
@@ -208,6 +213,39 @@ secondaryUser.{{ ...Chain }}
 A self-spread without a depth, a depth on a fragment that doesn't spread
 itself, fragments spreading each other in a cycle, and an expansion past
 5,000 fields are compile errors.
+
+## Queries as data {#query-blocks}
+
+A selection runs its query where it is evaluated. A **query block** only
+describes one: a block whose value is declared a `GraphQL.Query[t]` (the
+builtin import `GraphQL`), like the one `GraphQL.query` takes. Its body is a
+selection from an import's root fields, typed as the data it selects; the
+block's value is a `GraphQL.Query` of that data, which nothing has sent yet:
+
+```dang
+fragment Greeting on Query {{ me: primaryUser.{{ name }} }}
+
+let q = GraphQL.query {
+  Demo.{{ ...Greeting, users.{{ name }} }}
+}
+
+q.document
+```
+
+- the body is a **selection from an import**, `Demo.{{ ... }}`, whose fields are the import's root fields, and where named fragments on its `Query` type spread; a **chain** from a root field to a selection or a leaf, `user(id: x).{{ name }}`; or a **record** of those
+- every root field is a field of **one document**, aliased `f0`, `f1`, …, so the query is one request
+- arguments are ordinary expressions, evaluated when the block is, and sent as **variables**: the document is the same every time
+- it only describes: computing with the data in it (`users.{{ name }}.length`), statements, and an object without a selection are compile errors, in every backend
+- a `GraphQL.Query` holds its `api` (the import), `document`, `variables` (JSON), the `request` a host sends, and `decode(response)`, which makes its data of a response, raising a `GraphQLError` for an error in it
+
+`GraphQL.run` sends one, from the interpreter, and returns its data:
+
+```dang
+GraphQL.run(q).users.map { u => u.name }
+```
+
+A web app fetches its queries with Live's `query`, whose block is a query
+block: its host sends them (see [#web-apps]).
 
 ## Lists of objects
 

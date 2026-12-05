@@ -300,7 +300,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		g.fragScopes[n] = &snap
 		return "null"
 	case *FunDecl:
-		return g.closure(fn, sc, &n.FunctionBase, "", hasAsync(n.Directives))
+		return g.closure(fn, sc, &n.FunctionBase, "")
 	case *ObjectDecl:
 		return g.localClass(fn, sc, n, "")
 	case *ObjectSelection:
@@ -687,18 +687,12 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 	switch ref.kind {
 	case refLocal:
 		if called {
-			if ref.v.async {
-				return g.awaitCall(fn, s, s.Name, ref.v.js+"()")
-			}
 			if !isNonNull(s.GetInferredType()) {
 				// A possibly-null function reads as its possibly-null
 				// result.
 				return "$call0(" + ref.v.js + ")"
 			}
 			return ref.v.js + "()"
-		}
-		if ref.v.async {
-			return g.asyncRef(s, s.Name, ref.v.js)
 		}
 		return ref.v.js
 	case refMember:
@@ -712,10 +706,8 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 		return "$fn." + ref.def.Name
 	case refNamespace, refGQLNamespace:
 		return g.failAt(s, "module %s used as a value", s.Name)
-	case refGQLRoot:
-		return g.gqlField(fn, sc, s, "$gq.root("+jsQuote(ref.gql.name)+", \"query\")", ref.gql.schema, ref.gql.schema.QueryType.Name, s.Name, nil)
-	case refGQLMutation:
-		return g.failAt(s, "Mutation used as a value: call one of its fields")
+	case refGQLRoot, refGQLMutation:
+		return g.gqlOutsideQueryBlock(s)
 	}
 	if mod, ok := builtinImport(s.Name); ok {
 		if msg := jsUnsupportedStatic(mod); msg != "" {
@@ -741,13 +733,7 @@ func (g *jsGen) member(fn *jsFn, n SourceLocatable, recv string, c *jsClass, nam
 		return "(() => " + recv + jsMember(name) + ")"
 	}
 	if called {
-		if c.asyncs[name] {
-			return g.awaitCall(fn, n, name, recv+jsMember(name)+"()")
-		}
 		return recv + jsMember(name) + "()"
-	}
-	if c.asyncs[name] {
-		return g.asyncRef(n, name, "$bind("+recv+", "+jsQuote(name)+")")
 	}
 	if recv == "self" {
 		// A method referenced through self runs against self as it is
@@ -762,13 +748,7 @@ func (g *jsGen) topRef(fn *jsFn, n SourceLocatable, d *jsDecl, called bool) stri
 	switch d.kind {
 	case jsDeclFunc:
 		if called {
-			if topAsync(d) {
-				return g.awaitCall(fn, n, d.name, d.js+"()")
-			}
 			return d.js + "()"
-		}
-		if topAsync(d) {
-			return g.asyncRef(n, d.name, d.js)
 		}
 		return d.js
 	case jsDeclConst:
@@ -835,8 +815,8 @@ func (g *jsGen) selectExpr(fn *jsFn, sc *jsScope, s *Select, auto bool) string {
 	if js, ok := g.builtinStatic(fn, sc, s, nil, called); ok {
 		return js
 	}
-	if js, ok := g.gqlSelectField(fn, sc, s, nil); ok {
-		return js
+	if g.selectsGraphQLJS(fn, sc, s) {
+		return g.gqlOutsideQueryBlock(s)
 	}
 	if ns, enum := g.namespaceOf(fn, sc, s.Receiver); ns != nil || enum != nil {
 		if enum != nil {
@@ -1019,44 +999,27 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 				return ref.self + jsMember(ref.member)
 			}
 			args := g.callArgs(fn, sc, c, paramNames(ft))
-			call := g.wrapBreak(fn, ref.self+jsMember(ref.member)+"("+args+")")
-			if ref.class.asyncs[ref.member] {
-				return g.awaitCall(fn, f, f.Name, call)
-			}
-			return call
+			return g.wrapBreak(fn, ref.self+jsMember(ref.member)+"("+args+")")
 		case refTop:
 			d := ref.decl
 			g.use(d)
 			switch d.kind {
 			case jsDeclFunc:
-				call := g.wrapBreak(fn, d.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
-				if topAsync(d) {
-					return g.awaitCall(fn, f, f.Name, call)
-				}
-				return call
+				return g.wrapBreak(fn, d.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
 			case jsDeclClass:
 				return g.wrapBreak(fn, d.js+"$new("+g.callArgs(fn, sc, c, paramNames(ft))+")")
 			}
 		case refLocal:
-			call := g.wrapBreak(fn, ref.v.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
-			if ref.v.async {
-				return g.awaitCall(fn, f, f.Name, call)
-			}
-			return call
+			return g.wrapBreak(fn, ref.v.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
 		case refGQLRoot:
-			if c.BlockArg != nil {
-				return g.failAt(c, "a GraphQL field takes no block")
-			}
-			return g.gqlField(fn, sc, c, "$gq.root("+jsQuote(ref.gql.name)+", \"query\")", ref.gql.schema, ref.gql.schema.QueryType.Name, f.Name, c.Args)
+			return g.gqlOutsideQueryBlock(c)
 		}
 	case *Select:
 		if f.staticOwner != nil {
 			return g.staticCall(fn, sc, f, c)
 		}
-		if c.BlockArg == nil {
-			if js, ok := g.gqlSelectField(fn, sc, f, c.Args); ok {
-				return js
-			}
+		if g.selectsGraphQLJS(fn, sc, f) {
+			return g.gqlOutsideQueryBlock(c)
 		}
 		if js, ok := g.builtinStatic(fn, sc, f, c, true); ok {
 			return js
@@ -1069,11 +1032,7 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			g.use(d)
 			switch d.kind {
 			case jsDeclFunc:
-				call := g.wrapBreak(fn, d.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
-				if topAsync(d) {
-					return g.awaitCall(fn, f, ns.name+"."+f.Field.Name, call)
-				}
-				return call
+				return g.wrapBreak(fn, d.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
 			case jsDeclClass:
 				return g.wrapBreak(fn, d.js+"$new("+g.callArgs(fn, sc, c, paramNames(ft))+")")
 			}
@@ -1111,9 +1070,6 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 				if cls := g.classOfType(tt); cls != nil {
 					if cls.getter(f.Field.Name) {
 						return r + jsMember(f.Field.Name)
-					}
-					if cls.asyncs[f.Field.Name] {
-						return g.awaitCall(fn, f, f.Field.Name, r+jsMember(f.Field.Name)+"("+args+")")
 					}
 				}
 			}
@@ -1228,13 +1184,7 @@ func (g *jsGen) callArgs(fn *jsFn, sc *jsScope, c *FunCall, params []string) str
 		args[idx] = vals[i]
 	}
 	if c.BlockArg != nil {
-		var blk string
-		if g.asyncBlock(fn, sc, c) {
-			blk = g.asyncBlockArg(fn, sc, c.BlockArg)
-		} else {
-			blk = g.blockArg(fn, sc, c.BlockArg)
-		}
-		args = append(args, blk)
+		args = append(args, g.blockArg(fn, sc, c.BlockArg))
 	}
 	// Trim trailing missing arguments; fill gaps.
 	last := len(args) - 1
@@ -1328,24 +1278,14 @@ func (g *jsGen) assertCall(fn *jsFn, sc *jsScope, c *FunCall) string {
 // --- blocks and closures ---
 
 func (g *jsGen) blockArg(fn *jsFn, sc *jsScope, b *BlockArg) string {
-	return g.blockArgFn(fn, sc, b, false)
+	return g.blockArgFn(fn, sc, b)
 }
 
-// asyncBlockArg compiles a block passed for an @async block parameter: it
-// is @async code, and the GraphQL in it runs.
-func (g *jsGen) asyncBlockArg(fn *jsFn, sc *jsScope, b *BlockArg) string {
-	if b.BodyNode != nil {
-		if tt := gqlChainType(b.BodyNode.GetInferredType()); tt != nil {
-			// The interpreter would query it later, wherever it's read.
-			return g.failAt(b, "this block's result is a GraphQL %s, which under the JS backend can't leave the block: select its fields with .{{ }}", tt.Named)
-		}
+func (g *jsGen) blockArgFn(fn *jsFn, sc *jsScope, b *BlockArg) string {
+	if b.query != nil {
+		return g.queryBlock(fn, sc, b)
 	}
-	return g.blockArgFn(fn, sc, b, true)
-}
-
-func (g *jsGen) blockArgFn(fn *jsFn, sc *jsScope, b *BlockArg, async bool) string {
 	bfn := g.newFn(fn, fn.mod, true)
-	bfn.async = async
 	g.fnID++
 	bfn.breakID = g.fnID
 	bsc := newJSScope(sc)
@@ -1377,9 +1317,9 @@ func arrow(params []string, fn *jsFn) string {
 		if strings.HasPrefix(v, "{") {
 			v = "(" + v + ")"
 		}
-		return asyncFn(fn) + "(" + strings.Join(params, ", ") + ") => " + v
+		return "(" + strings.Join(params, ", ") + ") => " + v
 	}
-	return asyncFn(fn) + "(" + strings.Join(params, ", ") + ") => {\n" + indent(fn.body(1), 0) + "}"
+	return "(" + strings.Join(params, ", ") + ") => {\n" + indent(fn.body(1), 0) + "}"
 }
 
 func indent(s string, n int) string {
@@ -1394,15 +1334,13 @@ func indent(s string, n int) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// closure compiles a nested function declaration to an arrow function, an
-// async one for @async code.
-func (g *jsGen) closure(fn *jsFn, sc *jsScope, fb *FunctionBase, name string, async bool) string {
+// closure compiles a nested function declaration to an arrow function.
+func (g *jsGen) closure(fn *jsFn, sc *jsScope, fb *FunctionBase, name string) string {
 	cfn := g.newFn(fn, fn.mod, false)
-	cfn.async = async
 	csc := newJSScope(sc)
 	params := g.params(cfn, csc, fb)
 	g.functionBody(cfn, csc, fb.Body)
-	return asyncFn(cfn) + "(" + params + ") => {\n" + cfn.body(1) + "}"
+	return "(" + params + ") => {\n" + cfn.body(1) + "}"
 }
 
 func (g *jsGen) localDecl(fn *jsFn, sc *jsScope, f *FieldDecl) string {
@@ -1410,28 +1348,20 @@ func (g *jsGen) localDecl(fn *jsFn, sc *jsScope, f *FieldDecl) string {
 		js := fn.local(f.Name.Name)
 		v := sc.bind(f.Name.Name, js)
 		v.fn = &fd.FunctionBase
-		v.async = hasAsync(fd.Directives) || hasAsync(f.Directives)
 		decl := "const"
 		if g.isAssigned(fn.mod, f.Name.Name) {
 			// A function-valued binding a statement may replace.
 			decl = "let"
 		}
-		fn.emit(decl + " " + js + " = " + g.closure(fn, sc, &fd.FunctionBase, f.Name.Name, v.async) + ";")
+		fn.emit(decl + " " + js + " = " + g.closure(fn, sc, &fd.FunctionBase, f.Name.Name) + ";")
 		return js
 	}
 	val := "null"
-	async := false
 	if f.Value != nil {
-		if g.isAsyncRef(fn, sc, f.Value) {
-			// `let g = &slow`: g is @async too.
-			async = true
-			val = g.storeAsync(fn, sc, f.Value)
-		} else {
-			val = g.expr(fn, sc, f.Value)
-		}
+		val = g.expr(fn, sc, f.Value)
 	}
 	js := fn.local(f.Name.Name)
-	sc.bind(f.Name.Name, js).async = async
+	sc.bind(f.Name.Name, js)
 	fn.emit("let " + js + " = " + val + ";")
 	return js
 }
@@ -1947,15 +1877,12 @@ func (g *jsGen) record(fn *jsFn, sc *jsScope, o *ObjectLiteral) string {
 	if err != nil {
 		return g.failAt(o, "%v", err)
 	}
-	if js, ok := g.parallelRecord(fn, sc, o); ok {
-		return js
-	}
 	rsc := newJSScope(sc)
 	values := make([]string, len(o.Fields))
 	for _, idx := range order {
 		f := o.Fields[idx]
 		if f.funDecl() != nil {
-			values[idx] = g.closure(fn, rsc, &f.funDecl().FunctionBase, f.Name.Name, false)
+			values[idx] = g.closure(fn, rsc, &f.funDecl().FunctionBase, f.Name.Name)
 		} else if f.Value != nil {
 			// A field's own name refers outward.
 			fsc := newJSScope(rsc)
@@ -2090,12 +2017,7 @@ func (g *jsGen) compare(fn *jsFn, sc *jsScope, b *BinaryOperator, op string) str
 // --- assignment ---
 
 func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
-	var val string
-	if g.assignsAsyncMember(fn, sc, r.Target) {
-		val = g.storeAsync(fn, sc, r.Value)
-	} else {
-		val = g.expr(fn, sc, r.Value)
-	}
+	val := g.expr(fn, sc, r.Value)
 	if !pure(val) {
 		t := fn.temp()
 		fn.emit(t + " = " + val + ";")

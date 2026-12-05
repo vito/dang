@@ -101,6 +101,41 @@ func TestCompleteFragmentSpreads(t *testing.T) {
 	}
 }
 
+// A web app, a directory importing Live, queries GraphQL only in query
+// blocks: the editor reports GraphQL anywhere else, in any file of it,
+// focused or not, as dang check does.
+func TestDiagnosticsRefuseWebAppGraphQL(t *testing.T) {
+	schema, err := dang.SchemaFromSDLFile(filepath.Join("..", "..", "..", "tests", "gqlserver", "schema.graphqls"))
+	require.NoError(t, err)
+	files := map[string]string{
+		"app/main.dang": "import Live\nimport Test\n\nfragment Named on User {{name}}\n\n" +
+			"pub load: Cmd[[Named!]!]! { query { users.{{...Named}} } }\n",
+		"app/names.dang": "import Test\n\npub names = users.{{name}}\n",
+	}
+	for _, focus := range []string{"", "app/names.dang"} {
+		a, err := analysis.Analyze(context.Background(), mapFS(files), "app", analysis.Options{
+			ImportConfigs: []dang.ImportConfig{{Name: "Test", Schema: schema}},
+			Focus:         focus,
+		})
+		require.NoError(t, err)
+		diags := a.Diagnostics()
+		require.Len(t, diags, 1, "focus %q", focus)
+		require.Equal(t, "app/names.dang", diags[0].Path)
+		require.Equal(t, analysis.SeverityError, diags[0].Severity)
+		require.Contains(t, diags[0].Message, "GraphQL outside a query block")
+		require.Contains(t, diags[0].Message, "compute with the data in .map")
+		require.Equal(t, analysis.Pos{Line: 3, Column: len("pub names = ") + 1}, diags[0].Range.Start)
+	}
+
+	// Without Live, it's a script: GraphQL anywhere.
+	delete(files, "app/main.dang")
+	a, err := analysis.Analyze(context.Background(), mapFS(files), "app", analysis.Options{
+		ImportConfigs: []dang.ImportConfig{{Name: "Test", Schema: schema}},
+	})
+	require.NoError(t, err)
+	require.Empty(t, a.Diagnostics())
+}
+
 // cursorAt removes the | marking the cursor from input, returning the text
 // and the cursor's position, on input's one line.
 func cursorAt(input string) (string, analysis.Pos) {
