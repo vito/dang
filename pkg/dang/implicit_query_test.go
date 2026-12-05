@@ -376,7 +376,11 @@ func TestWebTargetRefused(t *testing.T) {
 	for name, tc := range map[string]struct{ src, want string }{
 		"GraphQL.run": {
 			"pub names: [String!]! {\n  GraphQL.run(GraphQL.query { users.{{name}} }).map { u => u.name }\n}\n",
-			"GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch and compute with the data in .map: `emit fetch(q).map { data => ... }`",
+			"GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch (a mutation with send) and compute with the data in .map: `emit fetch(q).map { data => ... }`",
+		},
+		"GraphQL.run of a mutation": {
+			"pub added: String! {\n  GraphQL.run(GraphQL.mutation { Mutation.addUser(name: \"x\").{{name}} }).name\n}\n",
+			"GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch (a mutation with send) and compute with the data in .map: `emit fetch(q).map { data => ... }`",
 		},
 		"a held handle": {
 			"let u = user(name: \"x\")\n",
@@ -394,13 +398,19 @@ func TestWebTargetRefused(t *testing.T) {
 			"let q = Test.{{ one: user(name: \"x\") }}\n",
 			"on the web target a GraphQL object can't be held: select its fields, user.{{ ... }}",
 		},
-		"a mutation": {
-			"let added = Mutation.addUser(name: \"x\").{{name}}\n",
-			"a web app can't run a mutation yet: on the web target GraphQL only describes queries, which a host sends",
+		// A mutation is described like a query (see mutation_block_test.go),
+		// and its objects can't be held either.
+		"a mutation's handle": {
+			"let added = Mutation.addUser(name: \"x\")\n",
+			"on the web target a GraphQL object can't be held: select its fields, Mutation.addUser(name: \"x\").{{ ... }}",
 		},
-		"a qualified mutation": {
-			"let added = Test.Mutation.addUser(name: \"x\").name\n",
-			"a web app can't run a mutation yet: on the web target GraphQL only describes queries, which a host sends",
+		"the Mutation": {
+			"let m = Test.Mutation\n",
+			"on the web target a GraphQL object can't be held: select its fields, Test.Mutation.{{ ... }}",
+		},
+		"a mutation's argument that queries": {
+			"let added = Mutation.addUser(name: serverName).{{name}}\n",
+			"an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs first, and chain the mutation on it (see Cmd.andThen)",
 		},
 		"a null check": {
 			"let known = user(name: \"x\") != null\n",

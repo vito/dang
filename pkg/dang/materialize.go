@@ -712,6 +712,14 @@ func diagnoseAssignment(have, want hm.Type) error {
 			}
 		}
 	}
+	if isGraphQLOperation(haveMod) && isGraphQLOperation(wantMod) && haveMod.Origin() != wantMod.Origin() {
+		// A Query and a Mutation have the same members, and neither is the
+		// other: what takes a query may send it again.
+		if isGraphQLMutation(haveMod) {
+			return fmt.Errorf("cannot use %s as %s: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.run or Live's send", have, want)
+		}
+		return fmt.Errorf("cannot use %s as %s: a query is not a mutation: a query is fetched, by GraphQL.run or Live's fetch", have, want)
+	}
 	if len(issues) == 0 && wantMod.isStructural() && haveMod.Named != "" {
 		// An interface declared in Dang takes a type of its shape, which
 		// this one isn't, though no public field says why (see

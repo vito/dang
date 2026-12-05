@@ -7,39 +7,63 @@ import (
 	"github.com/vito/dang/v2/pkg/hm"
 )
 
-// GraphQLModule is the builtin import GraphQL: queries as data. Its type
-// Query[t] is what a query block (see query_block.go) describes, written or
-// implicit (see implicit_query.go), its query makes one in a program, and
+// GraphQLModule is the builtin import GraphQL: GraphQL operations as data.
+// Its type Query[t] is what a query block (see query_block.go) describes,
+// written or implicit (see implicit_query.go), and Mutation[t] what a
+// mutation block does; its query and mutation make one in a program, and
 // its run sends one from the interpreter, off the web target.
 var GraphQLModule = NewType("GraphQL", ObjectKind)
 
 // GraphQLQueryType is GraphQL.Query[+t]: a GraphQL query of one import, as
 // data, whose response decodes to a t. A block whose value is declared one
 // is a query block, which describes the query rather than running it.
-var GraphQLQueryType = newGraphQLQueryType()
+var GraphQLQueryType = newGraphQLOperationType("Query", queryTypeParam,
+	"a GraphQL query of one import, as data: its document and variables, and how its response decodes to a t. "+
+		"A block whose value is declared a Query is a query block: it describes the query, selected from the import's root fields, rather than running it. "+
+		"On the web target (target = \"web\" in dang.toml) a GraphQL expression is one too, with no block written",
+	"the GraphQL import queried, by name",
+	"the query's GraphQL document: its root fields aliased f0, f1, ..., its arguments variables $v0, $v1, ...")
 
-// queryTypeParam is Query's parameter, the data its response decodes to.
-var queryTypeParam = hm.Rigid(hm.Freshen(hm.TypeVariable('t')))
+// GraphQLMutationType is GraphQL.Mutation[+t]: a GraphQL mutation of one
+// import, as data, whose response decodes to a t. A block whose value is
+// declared one is a mutation block, which describes the mutation rather
+// than running it. It has a Query's members and is no Query: what takes a
+// query may send it again (refetch it, cache it), and a mutation is sent
+// once by whoever performs it, so nothing takes one for the other.
+var GraphQLMutationType = newGraphQLOperationType("Mutation", mutationTypeParam,
+	"a GraphQL mutation of one import, as data: its document and variables, and how its response decodes to a t. "+
+		"A block whose value is declared a Mutation is a mutation block: it describes the mutation, selected from the import's Mutation, rather than running it. "+
+		"On the web target (target = \"web\" in dang.toml) a GraphQL expression that starts at an import's Mutation is one too, with no block written. "+
+		"It is not a Query: a query may be sent again, and a mutation is sent once by whoever performs it (GraphQL.run, Live's send)",
+	"the GraphQL import mutated, by name",
+	"the mutation's GraphQL document: its root fields aliased f0, f1, ..., which the server runs in that order, its arguments variables $v0, $v1, ...")
 
-func newGraphQLQueryType() *Type {
-	q := NewType("Query", ObjectKind)
+// queryTypeParam and mutationTypeParam are the parameters of Query and of
+// Mutation, the data its response decodes to.
+var (
+	queryTypeParam    = hm.Rigid(hm.Freshen(hm.TypeVariable('t')))
+	mutationTypeParam = hm.Rigid(hm.Freshen(hm.TypeVariable('t')))
+)
+
+// newGraphQLOperationType makes Query or Mutation: the two have the same
+// members, what a host needs to send one and read its response.
+func newGraphQLOperationType(name string, param hm.TypeVariable, doc, apiDoc, documentDoc string) *Type {
+	q := NewType(name, ObjectKind)
 	q.Qualifier = "GraphQL"
-	q.typeParams = []hm.TypeVariable{queryTypeParam}
+	q.typeParams = []hm.TypeVariable{param}
 	q.variances = []hm.Variance{hm.Covariant}
-	q.SetTypeDocString("a GraphQL query of one import, as data: its document and variables, and how its response decodes to a t. " +
-		"A block whose value is declared a Query is a query block: it describes the query, selected from the import's root fields, rather than running it. " +
-		"On the web target (target = \"web\" in dang.toml) a GraphQL expression is one too, with no block written")
+	q.SetTypeDocString(doc)
 	str := NonNull(StringType)
 	member := func(name string, t hm.Type, doc string) {
 		q.Add(name, hm.NewScheme(nil, t))
 		q.SetVisibility(name, PublicVisibility)
 		q.SetDocString(name, doc)
 	}
-	member("api", str, "the GraphQL import queried, by name")
-	member("document", str, "the query's GraphQL document: its root fields aliased f0, f1, ..., its arguments variables $v0, $v1, ...")
+	member("api", str, apiDoc)
+	member("document", str, documentDoc)
 	member("variables", str, "the variables' values, as a JSON object")
 	member("request", str, "the request a host sends, as a JSON object: {api, query, variables, operationName}")
-	decode := hm.NewFnType(NewRecordType("", Keyed[*hm.Scheme]{Key: "response", Value: hm.NewScheme(nil, str)}), queryTypeParam)
+	decode := hm.NewFnType(NewRecordType("", Keyed[*hm.Scheme]{Key: "response", Value: hm.NewScheme(nil, str)}), param)
 	member("decode", decode, "the data of response, a GraphQL response as JSON text; a GraphQL error in it raises, a GraphQLError")
 	q.methods = map[string]bool{"decode": true}
 	return q
@@ -50,49 +74,90 @@ func queryOf(t hm.Type) hm.Type {
 	return NonNull(GraphQLQueryType.Instantiate([]hm.Type{t}))
 }
 
+// mutationOf is the type Mutation[t].
+func mutationOf(t hm.Type) hm.Type {
+	return NonNull(GraphQLMutationType.Instantiate([]hm.Type{t}))
+}
+
 // isGraphQLQuery reports whether t is a GraphQL.Query, through non-null.
 func isGraphQLQuery(t hm.Type) bool {
 	tt, ok := unwrapNonNull(t).(*Type)
 	return ok && tt.Origin() == GraphQLQueryType
 }
 
-// querySendMember is the member of a Query object built by the interpreter
-// that sends it, with the import's client: no identifier names it.
+// isGraphQLMutation reports whether t is a GraphQL.Mutation, through
+// non-null.
+func isGraphQLMutation(t hm.Type) bool {
+	tt, ok := unwrapNonNull(t).(*Type)
+	return ok && tt.Origin() == GraphQLMutationType
+}
+
+// isGraphQLOperation reports whether t is a GraphQL.Query or a
+// GraphQL.Mutation: GraphQL as data, which describes a request and isn't
+// what the request would answer.
+func isGraphQLOperation(t hm.Type) bool {
+	return isGraphQLQuery(t) || isGraphQLMutation(t)
+}
+
+// operationNoun is what a GraphQL operation of type t is called.
+func operationNoun(t hm.Type) string {
+	if isGraphQLMutation(t) {
+		return "mutation"
+	}
+	return "query"
+}
+
+// querySendMember is the member of a Query or Mutation object built by the
+// interpreter that sends it, with the import's client: no identifier names
+// it.
 const querySendMember = "$send"
 
 func registerGraphQL() {
-	GraphQLModule.SetTypeDocString("GraphQL queries as data: Query, built by query blocks, and run, which sends one")
+	GraphQLModule.SetTypeDocString("GraphQL operations as data: Query, built by query blocks, Mutation, built by mutation blocks, and run, which sends one")
 	GraphQLModule.AddObject("Query", GraphQLQueryType)
+	GraphQLModule.AddObject("Mutation", GraphQLMutationType)
 
 	r := TypeVar('r')
+	block := func(what string) func(ctx context.Context, args Args) (Value, error) {
+		return func(ctx context.Context, args Args) (Value, error) {
+			if args.Block == nil {
+				return nil, fmt.Errorf("GraphQL.%s: no block", what)
+			}
+			return callFunc(ctx, *args.Block)
+		}
+	}
 	StaticMethod(GraphQLModule, "query").
 		Doc("the Query its block describes: a query block, holding a selection from a GraphQL import's root fields (`Test.{{ users.{{name}} }}`), " +
 			"a record of such selections, or a chain to one (`user(id: x).{{name}}`). Arguments are evaluated when the block is, and sent as variables").
 		Block(hm.NewFnType(NewRecordType(""), queryOf(r))).
 		Returns(queryOf(r)).
-		Impl(func(ctx context.Context, args Args) (Value, error) {
-			if args.Block == nil {
-				return nil, fmt.Errorf("GraphQL.query: no block")
-			}
-			return callFunc(ctx, *args.Block)
-		})
+		Impl(block("query"))
+
+	StaticMethod(GraphQLModule, "mutation").
+		Doc("the Mutation its block describes: a mutation block, holding a chain from a field of a GraphQL import's Mutation to a selection or a leaf (`Mutation.addUser(name: n).{{id}}`), " +
+			"a selection of its fields (`Test.Mutation.{{ ... }}`), or a record of those, which the server runs in order, in one request. " +
+			"Arguments are evaluated when the block is, and sent as variables. Nothing is sent until it is performed: by GraphQL.run, or a host (Live's send)").
+		Block(hm.NewFnType(NewRecordType(""), mutationOf(r))).
+		Returns(mutationOf(r)).
+		Impl(block("mutation"))
 
 	StaticMethod(GraphQLModule, "run").
-		Doc("sends q to its import and returns its data, in one request; a GraphQL error raises, a GraphQLError. " +
-			"Unavailable on the web target, where nothing waits for a response: a web app's queries are commands its host performs (see Live's fetch)").
-		Params("q", queryOf(r)).
+		Doc("sends q, a Query or a Mutation, to its import and returns its data, in one request; a GraphQL error raises, a GraphQLError. " +
+			"Each call sends q once: a Mutation run twice mutates twice. " +
+			"Unavailable on the web target, where nothing waits for a response: a web app's queries and mutations are commands its host performs (see Live's fetch and send)").
+		Params("q", hm.NewUnionType(queryOf(r), mutationOf(r))).
 		Returns(r).
 		Impl(func(ctx context.Context, args Args) (Value, error) {
 			q, ok := args.Values["q"].(*Object)
 			if !ok {
-				return nil, fmt.Errorf("GraphQL.run: expected a Query, got %T", args.Values["q"])
+				return nil, fmt.Errorf("GraphQL.run: expected a Query or a Mutation, got %T", args.Values["q"])
 			}
 			send, found, err := q.Lookup(ctx, querySendMember)
 			if err != nil {
 				return nil, err
 			}
 			if !found {
-				return nil, fmt.Errorf("GraphQL.run: this Query can't be sent from here")
+				return nil, fmt.Errorf("GraphQL.run: this %s can't be sent from here", q.Mod)
 			}
 			response, err := callFunc(ctx, send)
 			if err != nil {

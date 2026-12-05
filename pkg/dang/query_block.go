@@ -11,7 +11,15 @@ package dang
 // On the web target a GraphQL expression is a query block with no block
 // written, read by the same planner (see implicit_query.go).
 //
-// A body is one of:
+// A mutation block is the same for a mutation: a block whose value is
+// declared a GraphQL.Mutation, its body selected from the import's Mutation
+// (`Mutation.addUser(name: n).{{id}}`, `Test.Mutation.{{ ... }}`, or a
+// record of those), typed Mutation[T], its document a `mutation`. The two
+// don't mix: a block of one names the other where it finds its fields.
+// What a Mutation adds is a promise its type carries to whoever performs
+// it: it is sent once (see GraphQL.run, and Live's send).
+//
+// A query block's body is one of:
 //   - a selection from an import's root fields, its receiver the import:
 //     `Test.{{ ...Me, info: serverInfo.{{version}} }}`, named fragments on
 //     the import's Query type included;
@@ -40,8 +48,12 @@ import (
 	"github.com/vito/dang/v2/pkg/introspection"
 )
 
-// queryPlan is a query block's static form, built when it's checked.
+// queryPlan is a query block's static form, or a mutation block's, built
+// when it's checked.
 type queryPlan struct {
+	// mutation says the block is a mutation block: its fields are the
+	// import's Mutation's, and its value a Mutation.
+	mutation bool
 	// api names the import the block queries.
 	api    string
 	schema *introspection.Schema
@@ -114,15 +126,80 @@ type queryBuilder struct {
 }
 
 // buildQueryPlan checks a query block's body, inferred already, and builds
-// its plan.
-func buildQueryPlan(env hm.Env, body Node) (*queryPlan, error) {
-	return (&queryBuilder{plan: &queryPlan{}, env: env}).build(body)
+// its plan; mutation says the block is a mutation block.
+func buildQueryPlan(env hm.Env, body Node, mutation bool) (*queryPlan, error) {
+	return (&queryBuilder{plan: &queryPlan{mutation: mutation}, env: env}).build(body)
 }
 
 // buildImplicitQueryPlan is buildQueryPlan for an implicit query block,
-// whose body is the GraphQL expression n.
+// whose body is the GraphQL expression n: a mutation block's, when the
+// expression starts at an import's Mutation.
 func buildImplicitQueryPlan(env hm.Env, n Node) (*queryPlan, error) {
-	return (&queryBuilder{plan: &queryPlan{}, env: env, implicit: true}).build(n)
+	return (&queryBuilder{plan: &queryPlan{mutation: startsAtMutation(n)}, env: env, implicit: true}).build(n)
+}
+
+// startsAtMutation reports whether n, a GraphQL expression, starts at an
+// import's Mutation rather than at one of its root fields.
+func startsAtMutation(n Node) bool {
+	for n != nil {
+		switch x := unwrapGrouped(n).(type) {
+		case *ObjectSelection:
+			n = x.Receiver
+		case *FunCall:
+			n = x.Fun
+		case *Select:
+			if x.gqlEntry != nil {
+				return x.gqlEntry.mutation
+			}
+			n = x.Receiver
+		case *Symbol:
+			return x.gqlEntry != nil && x.gqlEntry.mutation
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// mutationEntry returns the import's Query type when n is a way to the
+// import's Mutation, `Mutation` or `Test.Mutation`, or nil.
+func mutationEntry(n Node) *Type {
+	switch x := unwrapGrouped(n).(type) {
+	case *Symbol:
+		if x.gqlEntry != nil && x.gqlEntry.mutation {
+			return x.gqlEntry.query
+		}
+	case *Select:
+		if x.gqlEntry != nil && x.gqlEntry.mutation {
+			return x.gqlEntry.query
+		}
+	}
+	return nil
+}
+
+// block is what the block being built is called.
+func (b *queryBuilder) block() string {
+	if b.plan.mutation {
+		return "mutation block"
+	}
+	return "query block"
+}
+
+// what is what the block describes.
+func (b *queryBuilder) what() string {
+	if b.plan.mutation {
+		return "mutation"
+	}
+	return "query"
+}
+
+// rootType is the GraphQL type the block's root fields are fields of: the
+// schema's Query type, or its Mutation type.
+func (b *queryBuilder) rootType(schema *introspection.Schema) string {
+	if b.plan.mutation && schema.MutationType != nil {
+		return schema.MutationType.Name
+	}
+	return schema.QueryType.Name
 }
 
 // heldObject is the error of a GraphQL object that is the query's value, or
@@ -140,23 +217,30 @@ func (b *queryBuilder) notFromRoot(n SourceLocatable, what string) error {
 	if b.implicit {
 		return queryError(n, "on the web target a GraphQL object can't be held, and %s holds one: a query starts at a root field of a GraphQL import and selects its data in the same expression", what)
 	}
+	if b.plan.mutation {
+		return queryError(n, "%s is not a field of a GraphQL import's Mutation: a mutation block selects from the import's Mutation", what)
+	}
 	return queryError(n, "%s is not a root field of a GraphQL import: a query block selects from the import's root fields", what)
 }
 
-// mutationError is the error of a mutation, which no query describes.
-func (b *queryBuilder) mutationError(n SourceLocatable) error {
-	if b.implicit {
-		return queryError(n, "a web app can't run a mutation yet: on the web target GraphQL only describes queries, which a host sends")
-	}
-	return queryError(n, "a query block only queries: it can't describe a mutation, and a web app can't run one yet")
+// mutationInQuery is the error of a mutation in a query block: a mutation
+// block describes it.
+func (b *queryBuilder) mutationInQuery(n SourceLocatable) error {
+	return queryError(n, "a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }, or Live's mutate { ... }), which is sent once")
+}
+
+// queryInMutation is the error of a query's root field, name, in a
+// mutation block: a query block describes it.
+func (b *queryBuilder) queryInMutation(n SourceLocatable, name string) error {
+	return queryError(n, "a mutation block only mutates: %s is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... }, or Live's query { ... })", name)
 }
 
 // expectedTypeID is the error of an ID that Dang reads as an object.
 func (b *queryBuilder) expectedTypeID(n SourceLocatable, name string) error {
 	if b.implicit {
-		return queryError(n, "%s is an ID that Dang reads as an object (@expectedType): on the web target a query could only select it as data, which isn't supported yet", name)
+		return queryError(n, "%s is an ID that Dang reads as an object (@expectedType): on the web target a %s could only select it as data, which isn't supported yet", name, b.what())
 	}
-	return queryError(n, "%s is an ID that Dang reads as an object (@expectedType): a query block selects it as data only, which isn't supported yet", name)
+	return queryError(n, "%s is an ID that Dang reads as an object (@expectedType): a %s selects it as data only, which isn't supported yet", name, b.block())
 }
 
 func (b *queryBuilder) build(body Node) (*queryPlan, error) {
@@ -165,23 +249,53 @@ func (b *queryBuilder) build(body Node) (*queryPlan, error) {
 		return nil, err
 	}
 	if b.plan.api == "" {
+		if b.plan.mutation {
+			return nil, queryError(body, "a mutation block selects from a GraphQL import's Mutation")
+		}
 		return nil, queryError(body, "a query block selects from a GraphQL import's root fields")
 	}
 	for _, v := range b.plan.vars {
 		if ref := graphQLRefIn(v.node); ref != nil {
+			if b.plan.mutation {
+				return nil, queryError(ref, "an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs first, and chain the mutation on it (see Cmd.andThen)")
+			}
 			return nil, queryError(ref, "an argument is evaluated where the query is made, so it can't query GraphQL itself: fetch what it needs first, and chain the query on it (see Cmd.andThen)")
 		}
 	}
 	b.plan.shape = shape
 	b.plan.data = shape.typ
-	b.plan.document = queryDocument(b.plan.fields, b.plan.vars)
+	kind, name := b.plan.operation()
+	b.plan.document = queryDocument(kind, name, b.plan.fields, b.plan.vars)
 	return b.plan, nil
 }
 
-// queryDocument writes the query of a block's root fields.
-func queryDocument(fields []string, vars []queryVar) string {
+// typ is the type of the block's value: a Query of its data, or a Mutation.
+func (p *queryPlan) typ() hm.Type {
+	if p.mutation {
+		return mutationOf(p.data)
+	}
+	return queryOf(p.data)
+}
+
+// operation is the plan's GraphQL operation: both its kind, as a document
+// begins, and its name in one, "query Query" or "mutation Mutation".
+func (p *queryPlan) operation() (kind, name string) {
+	if p.mutation {
+		return "mutation", mutationOperationName
+	}
+	return "query", queryOperationName
+}
+
+// The names of the operations a block's document holds: one, of its kind.
+const (
+	queryOperationName    = "Query"
+	mutationOperationName = "Mutation"
+)
+
+// queryDocument writes the operation of a block's root fields.
+func queryDocument(kind, name string, fields []string, vars []queryVar) string {
 	var doc strings.Builder
-	doc.WriteString("query Query")
+	doc.WriteString(kind + " " + name)
 	if len(vars) > 0 {
 		doc.WriteString("(")
 		for i, v := range vars {
@@ -224,18 +338,31 @@ func (b *queryBuilder) shapeOf(n Node) (*queryShape, error) {
 		if len(blk.Forms) > 0 {
 			at = blk.Forms[0]
 		}
-		return nil, queryError(at, "a query block holds one selection, not statements: compute what its arguments need outside it")
+		return nil, queryError(at, "a %s holds one selection, not statements: compute what its arguments need outside it", b.block())
 	}
 	switch x := n.(type) {
 	case *ObjectLiteral:
 		return b.recordShape(x)
 	case *ObjectSelection:
 		if q := importQueryRoot(x.Receiver.GetInferredType()); q != nil {
+			if b.plan.mutation {
+				return nil, b.queryInMutation(x, "a field of "+shortSource(x.Receiver, "the import")+".{{ ... }}")
+			}
+			return b.rootSelectionShape(x, q)
+		}
+		if q := mutationEntry(x.Receiver); q != nil {
+			// A selection from the Mutation: each field is a root field.
+			if !b.plan.mutation {
+				return nil, b.mutationInQuery(x.Receiver)
+			}
 			return b.rootSelectionShape(x, q)
 		}
 		return b.rootShape(x, x.Receiver, x)
 	case *Select, *FunCall, *Symbol:
 		return b.rootShape(n, n, nil)
+	}
+	if b.plan.mutation {
+		return nil, queryError(n, "a mutation block only describes what to change: a chain from a field of a GraphQL import's Mutation to a selection or a leaf (Mutation.addUser(name: n).{{id}}), a selection of its fields (Test.Mutation.{{ ... }}), or a record of those; compute with the data in .map")
 	}
 	return nil, queryError(n, "a query block only describes what to fetch: a selection from a GraphQL import's root fields (Test.{{ ... }}), a chain from one to a selection, or a record of those; compute with the data in .map")
 }
@@ -245,7 +372,7 @@ func (b *queryBuilder) recordShape(o *ObjectLiteral) (*queryShape, error) {
 	rec := NewType("", ObjectKind)
 	for _, f := range o.Fields {
 		if f.funDecl() != nil || f.Value == nil {
-			return nil, queryError(f, "a query block's record holds selections, not functions")
+			return nil, queryError(f, "a %s's record holds selections, not functions", b.block())
 		}
 		part, err := b.shapeOf(f.Value)
 		if err != nil {
@@ -262,7 +389,9 @@ func (b *queryBuilder) recordShape(o *ObjectLiteral) (*queryShape, error) {
 }
 
 // rootSelectionShape is the shape of a selection from an import's root
-// fields, query its Query type: each field it selects is a root field.
+// fields, query its Query type: each field it selects is a root field. In a
+// mutation block the selection is from the import's Mutation, and the root
+// fields are its.
 func (b *queryBuilder) rootSelectionShape(o *ObjectSelection, query *Type) (*queryShape, error) {
 	if len(o.InlineFragments) > 0 {
 		return nil, queryError(o, "a selection from an import's root fields selects fields, not inline fragments")
@@ -274,11 +403,12 @@ func (b *queryBuilder) rootSelectionShape(o *ObjectSelection, query *Type) (*que
 	if !ok {
 		return nil, queryError(o, "the selection's type is unknown")
 	}
+	rootType := b.rootType(query.SourceSchema)
 	s := &queryShape{kind: shapeRecord, node: o, rec: rec, typ: o.GetInferredType()}
 	for _, fs := range o.Fields {
-		f := gqlFieldOf(query.SourceSchema, query.SourceSchema.QueryType.Name, fs.Name)
+		f := gqlFieldOf(query.SourceSchema, rootType, fs.Name)
 		if f == nil {
-			return nil, queryError(fs.errorNode(), "field %s not found on GraphQL type %s", fs.Name, query.SourceSchema.QueryType.Name)
+			return nil, queryError(fs.errorNode(), "field %s not found on GraphQL type %s", fs.Name, rootType)
 		}
 		part := &queryShape{kind: shapeRoot, node: fs.errorNode(), root: len(b.plan.fields), chain: []*introspection.Field{f}, sel: fs.Selection}
 		var text strings.Builder
@@ -317,9 +447,12 @@ type chainStep struct {
 }
 
 // chainOf splits n, a chain from an import's root field, into its steps,
-// returning the import's Query type.
+// returning the import's Query type. In a mutation block the chain is from
+// the import's Mutation, and its steps are the fields after it: none, for
+// the Mutation alone. top is the whole chain, for errors.
 func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 	var steps []chainStep
+	top := n
 	cur := n
 	for {
 		var args Record
@@ -331,39 +464,58 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 			args = c.Args
 			cur = unwrapGrouped(c.Fun)
 		}
+		if q := mutationEntry(cur); q != nil {
+			// The Mutation is where a mutation's chain starts, not a
+			// field of it.
+			if !b.plan.mutation {
+				return nil, nil, b.mutationInQuery(top)
+			}
+			return q, steps, nil
+		}
 		switch x := cur.(type) {
 		case *Symbol:
 			steps = append([]chainStep{{node, x.Name, args}}, steps...)
-			if x.gqlEntry != nil && x.gqlEntry.mutation {
-				return nil, nil, b.mutationError(x)
-			}
 			q := b.rootQueryType(node, x.Name)
 			if q == nil {
 				return nil, nil, b.notFromRoot(x, x.Name)
 			}
+			if b.plan.mutation {
+				return nil, nil, b.queryInMutation(x, x.Name)
+			}
 			return q, steps, nil
 		case *Select:
 			steps = append([]chainStep{{node, x.Field.Name, args}}, steps...)
-			if x.gqlEntry != nil && x.gqlEntry.mutation {
-				return nil, nil, b.mutationError(x)
-			}
 			if q := importQueryRoot(x.Receiver.GetInferredType()); q != nil {
+				if b.plan.mutation {
+					return nil, nil, b.queryInMutation(x, shortSource(x, x.Field.Name))
+				}
 				return q, steps, nil
 			}
 			if gqlChainType(x.Receiver.GetInferredType()) == nil {
 				if b.implicit {
 					return nil, nil, b.notFromRoot(x, shortSource(x, "."+x.Field.Name))
 				}
-				return nil, nil, queryError(x, "a query block only describes what to fetch, and .%s computes with the data (a %s): compute with it in .map", x.Field.Name, FormatType(x.Receiver.GetInferredType()))
+				return nil, nil, queryError(x, "a %s only describes what to %s, and .%s computes with the data (a %s): compute with it in .map", b.block(), b.verb(), x.Field.Name, FormatType(x.Receiver.GetInferredType()))
 			}
 			cur = unwrapGrouped(x.Receiver)
 		default:
 			if b.implicit {
 				return nil, nil, b.notFromRoot(cur, shortSource(cur, "this"))
 			}
+			if b.plan.mutation {
+				return nil, nil, queryError(cur, "a mutation block selects GraphQL from an import's Mutation")
+			}
 			return nil, nil, queryError(cur, "a query block selects GraphQL from an import's root fields")
 		}
 	}
+}
+
+// verb is what a host does with what the block describes.
+func (b *queryBuilder) verb() string {
+	if b.plan.mutation {
+		return "change"
+	}
+	return "fetch"
 }
 
 // rootQueryType returns the Query type of the import whose root field name
@@ -410,6 +562,9 @@ func (b *queryBuilder) useImport(n SourceLocatable, query *Type) error {
 		return nil
 	}
 	if b.plan.api != api || b.plan.schema != schema {
+		if b.plan.mutation {
+			return queryError(n, "a mutation block mutates one import, %s, not %s too: send each in a mutation of its own", b.plan.api, api)
+		}
 		return queryError(n, "a query block queries one import, %s, not %s too: fetch each in a query of its own", b.plan.api, api)
 	}
 	return nil
@@ -420,13 +575,17 @@ func (b *queryBuilder) rootShape(n Node, chainNode Node, sel *ObjectSelection) (
 	if err != nil {
 		return nil, err
 	}
+	if len(steps) == 0 {
+		// The Mutation itself, with no field of it.
+		return nil, b.heldObject(n, shortSource(n, "Mutation"), shortSource(n, "Mutation"))
+	}
 	if err := b.useImport(n, query); err != nil {
 		return nil, err
 	}
 	schema := query.SourceSchema
 	s := &queryShape{kind: shapeRoot, node: n, root: len(b.plan.fields), sel: sel}
 	var text strings.Builder
-	typeName := schema.QueryType.Name
+	typeName := b.rootType(schema)
 	for i, step := range steps {
 		f := gqlFieldOf(schema, typeName, step.name)
 		if f == nil {
@@ -507,9 +666,9 @@ func (b *queryBuilder) fieldText(w *strings.Builder, n SourceLocatable, field *F
 		}
 		if tt := gqlChainType(v.GetInferredType()); tt != nil {
 			if b.implicit {
-				return queryError(v, "a GraphQL %s as an argument: on the web target a query's arguments are data, so pass its id, from a query fetched before (see Cmd.andThen)", tt.Named)
+				return queryError(v, "a GraphQL %s as an argument: on the web target a %s's arguments are data, so pass its id, from a query fetched before (see Cmd.andThen)", tt.Named, b.what())
 			}
-			return queryError(v, "a GraphQL %s as an argument: a query block's arguments are data, so pass its id, selected in a query before (see Cmd.andThen)", tt.Named)
+			return queryError(v, "a GraphQL %s as an argument: a %s's arguments are data, so pass its id, selected in a query before (see Cmd.andThen)", tt.Named, b.block())
 		}
 		idx := len(b.plan.vars)
 		b.plan.vars = append(b.plan.vars, queryVar{node: v, field: field, typ: gqlTypeString(p.TypeRef)})
@@ -542,7 +701,7 @@ func (b *queryBuilder) selectionSet(w *strings.Builder, n SourceLocatable, schem
 			if b.implicit {
 				return queryError(n, "... on %s selects no fields: on the web target a fragment selects data, as a GraphQL object can't be held", frag.TypeName.Name)
 			}
-			return queryError(n, "... on %s selects no fields: in a query block, a fragment selects data", frag.TypeName.Name)
+			return queryError(n, "... on %s selects no fields: in a %s, a fragment selects data", frag.TypeName.Name, b.block())
 		}
 		name := frag.TypeName.Name
 		if frag.Inferred != nil {
@@ -601,9 +760,10 @@ func gqlTypeString(r *introspection.TypeRef) string {
 	return r.Name
 }
 
-// queryRequest writes the request a host sends for a query: {api, query,
-// variables, operationName}, variables a JSON object.
-func queryRequest(api, document, variables string) (string, error) {
+// queryRequest writes the request a host sends for a query or a mutation:
+// {api, query, variables, operationName}, variables a JSON object and
+// operation the name of the document's operation.
+func queryRequest(api, document, variables, operation string) (string, error) {
 	enc := func(s string) (string, error) { return encodeJSON(StringValue{Val: s}, defaultJSONOptions) }
 	a, err := enc(api)
 	if err != nil {
@@ -613,7 +773,7 @@ func queryRequest(api, document, variables string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return `{"api":` + a + `,"query":` + d + `,"variables":` + variables + `,"operationName":"Query"}`, nil
+	return `{"api":` + a + `,"query":` + d + `,"variables":` + variables + `,"operationName":"` + operation + `"}`, nil
 }
 
 // --- the interpreter ---
@@ -666,11 +826,15 @@ func (n *queryBlockNode) Eval(ctx context.Context, scope ValueScope) (Value, err
 			fmt.Fprintf(&vars, `"v%d":%s`, i, js)
 		}
 		vars.WriteString("}")
-		request, err := queryRequest(p.api, p.document, vars.String())
+		_, operation := p.operation()
+		request, err := queryRequest(p.api, p.document, vars.String(), operation)
 		if err != nil {
 			return nil, err
 		}
 		q := NewObject(GraphQLQueryType)
+		if p.mutation {
+			q = NewObject(GraphQLMutationType)
+		}
 		str := func(s string) Value { return StringValue{Val: s} }
 		q.Bind("api", str(p.api), PublicVisibility)
 		q.Bind("document", str(p.document), PublicVisibility)
@@ -700,7 +864,9 @@ func (n *queryBlockNode) Eval(ctx context.Context, scope ValueScope) (Value, err
 				if err != nil {
 					return nil, err
 				}
-				resp, err := sendGraphQL(ctx, client, p.document, variables)
+				// One request, each time the member is called: nothing
+				// here sends it again.
+				resp, err := sendGraphQL(ctx, client, p.document, variables, operation)
 				if err != nil {
 					return nil, CreateEvalError(ctx, err, n.body)
 				}
@@ -712,25 +878,38 @@ func (n *queryBlockNode) Eval(ctx context.Context, scope ValueScope) (Value, err
 }
 
 // client finds the client of the import the block queries, through one of
-// its root fields, in the scope the block is evaluated in.
+// its root fields (for a mutation block, the fields of its Mutation), in
+// the scope the block is evaluated in.
 func (n *queryBlockNode) client(ctx context.Context, scope ValueScope) (graphql.Client, error) {
 	p := n.plan
-	var root Value
-	if ns, found, err := scope.Lookup(ctx, p.api); err == nil && found {
-		if nsScope, ok := ns.(ValueScope); ok {
-			if v, found := nsScope.LookupLocal(p.rootName); found {
-				root = v
+	what, _ := p.operation()
+	// find reads name where the import binds it: in its namespace, or
+	// else unqualified, in the scope.
+	find := func(name string) (Value, error) {
+		if ns, found, err := scope.Lookup(ctx, p.api); err == nil && found {
+			if nsScope, ok := ns.(ValueScope); ok {
+				if v, found := nsScope.LookupLocal(name); found {
+					return v, nil
+				}
 			}
 		}
+		v, _, err := scope.Lookup(ctx, name)
+		return v, err
 	}
-	if root == nil {
-		v, found, err := scope.Lookup(ctx, p.rootName)
-		if err != nil {
-			return nil, err
+	var root Value
+	var err error
+	if p.mutation {
+		// A mutation's root fields are its Mutation's.
+		var mutation Value
+		mutation, err = find("Mutation")
+		if fields, ok := mutation.(ValueScope); ok {
+			root, _ = fields.LookupLocal(p.rootName)
 		}
-		if found {
-			root = v
-		}
+	} else {
+		root, err = find(p.rootName)
+	}
+	if err != nil {
+		return nil, err
 	}
 	var client graphql.Client
 	switch r := root.(type) {
@@ -739,18 +918,20 @@ func (n *queryBlockNode) client(ctx context.Context, scope ValueScope) (graphql.
 	case GraphQLValue:
 		client = r.Client
 	default:
-		return nil, fmt.Errorf("the GraphQL import %s isn't reachable here to send the query", p.api)
+		return nil, fmt.Errorf("the GraphQL import %s isn't reachable here to send the %s", p.api, what)
 	}
 	if client == nil {
 		// A schema alone, with no endpoint (dang.toml's schema = ...).
-		return nil, fmt.Errorf("the GraphQL import %s has no endpoint to send the query to", p.api)
+		return nil, fmt.Errorf("the GraphQL import %s has no endpoint to send the %s to", p.api, what)
 	}
 	return client, nil
 }
 
-// sendGraphQL sends a query with client, returning the response as JSON:
-// errors the server answered with included; failing to reach it is err.
-func sendGraphQL(ctx context.Context, client graphql.Client, document, variables string) (string, error) {
+// sendGraphQL sends a query or a mutation, the operation named operation
+// of document, with client, in one request, returning the response as
+// JSON: errors the server answered with included; failing to reach it is
+// err.
+func sendGraphQL(ctx context.Context, client graphql.Client, document, variables, operation string) (string, error) {
 	var vars map[string]any
 	dec := json.NewDecoder(strings.NewReader(variables))
 	dec.UseNumber()
@@ -759,7 +940,7 @@ func sendGraphQL(ctx context.Context, client graphql.Client, document, variables
 	}
 	var data json.RawMessage
 	resp := &graphql.Response{Data: &data}
-	err := client.MakeRequest(ctx, &graphql.Request{Query: document, Variables: vars, OpName: "Query"}, resp)
+	err := client.MakeRequest(ctx, &graphql.Request{Query: document, Variables: vars, OpName: operation}, resp)
 	errs := resp.Errors
 	if err != nil && len(errs) == 0 && !errors.As(err, &errs) {
 		return "", err

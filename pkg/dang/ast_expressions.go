@@ -4470,8 +4470,10 @@ func (b *BlockArg) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		b.resultMisfit = false
 		// A block whose value is declared a GraphQL.Query describes one:
 		// its body is the data selected, not the Query (see
-		// query_block.go).
-		isQuery := b.ExpectedReturnType != nil && isGraphQLQuery(b.ExpectedReturnType) && len(b.Args) == 0 && !b.ImplicitUnderscore
+		// query_block.go). One whose value is declared a GraphQL.Mutation
+		// describes a mutation the same way.
+		isMutation := b.ExpectedReturnType != nil && isGraphQLMutation(b.ExpectedReturnType)
+		isQuery := b.ExpectedReturnType != nil && isGraphQLOperation(b.ExpectedReturnType) && len(b.Args) == 0 && !b.ImplicitUnderscore
 		b.query = nil
 		if isQuery {
 			// No hint: the body's type is the data's.
@@ -4491,12 +4493,12 @@ func (b *BlockArg) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		}
 		exitNarrowBody(bodyCtx, fr)
 		if isQuery {
-			plan, err := buildQueryPlan(newEnv, b.BodyNode)
+			plan, err := buildQueryPlan(newEnv, b.BodyNode, isMutation)
 			if err != nil {
 				return nil, err
 			}
 			b.query = plan
-			bodyType = queryOf(plan.data)
+			bodyType = plan.typ()
 		}
 
 		// Continue values are block-local results. Plain returns inside a block arg

@@ -1003,9 +1003,11 @@ const $B = {
     encode(v, indent, escapeHTML, sortKeys) { return $jsonEncode("JSON.encode", v, indent, escapeHTML, sortKeys); },
     decode(data, strict) { return $jsonDecodeValue("JSON.decode", data, strict); },
   }),
-  // GraphQL.query: the Query its query block builds (see $gqQuery).
+  // GraphQL.query: the Query its query block builds (see $gqQuery), and
+  // GraphQL.mutation: the Mutation its mutation block builds.
   GraphQL: new $NS("GraphQL", {
     query(f) { return f(); },
+    mutation(f) { return f(); },
   }),
   Random: new $NS("Random", {
     int(min, max) {
@@ -2217,8 +2219,19 @@ function $gqRec(raw, fields, floats, path) {
 // (see queryShapeJS). Nothing is sent: a host sends the request, and decode
 // reads the response it answers with.
 function $gqQuery(api, document, values, shape) {
+  return $gqOperation("Query", api, document, values, shape);
+}
+
+// A mutation block builds a GraphQL.Mutation the same way: its document is
+// a mutation, named Mutation. It is as inert as a Query: a host sends it,
+// once.
+function $gqMutation(api, document, values, shape) {
+  return $gqOperation("Mutation", api, document, values, shape);
+}
+
+function $gqOperation(name, api, document, values, shape) {
   const variables = "{" + values.map((v, i) => '"v' + i + '":' + $jsonEncode("GraphQL argument", v)).join(",") + "}";
-  const request = '{"api":' + $jsonStr(api, true) + ',"query":' + $jsonStr(document, true) + ',"variables":' + variables + ',"operationName":"Query"}';
+  const request = '{"api":' + $jsonStr(api, true) + ',"query":' + $jsonStr(document, true) + ',"variables":' + variables + ',"operationName":"' + name + '"}';
   return { api, document, variables, request, decode: (response) => $gqShape(shape, $gqData(response)) };
 }
 
