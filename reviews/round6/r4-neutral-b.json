@@ -1,0 +1,185 @@
+{
+  "reviewer": "r4-neutral-b",
+  "perspective": "neutral language reviewer (no assigned angle): semantic fit, cost to maintain, what is safe to land",
+  "tip": "397a212",
+  "scores": {
+    "overall": {"round4": 5, "round5": 5, "round6": 6},
+    "areas": {"language": 7, "graphql": 6, "js-backend": 5, "live-host": 5, "docs": 5, "landability": 4}
+  },
+  "verdict": "Right direction and, for the first time, one coherent rule (a declared web target on which GraphQL is typed as data, with send-once mutations), but not mergeable as it stands: the rule still leaks silently in a few places, the JS backend disagrees with the interpreter on input constructors, and seventeen stacked drafts have no landing order.",
+  "moved": "Up one: #354 deleted the 1,080-line reach check and its name-keying in favour of a typed, declared rule that adds no function colour, and #357 closed my top outstanding gap (no mutations) with a careful send-once story. Not up two: probes found places where a Query flows as data with no error, and a verdict the three checkers do not share.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Make the web-target rule airtight where a description is used as data or dropped. (a) On the web target refuse ==/!= between GraphQL.Query/Mutation values and refuse print, toString and JSON.encode of a value that is or holds one, with the existing query-as-data hint (interpolation and null tests are already refused this way). (b) Replace the syntactic 'this mutation is never sent' test with a must-use rule on types: a value of type GraphQL.Mutation, GraphQL.Query or Live's Cmd whose value is discarded (a statement in any block or if branch, an unused let, a helper call's result, send(...)/fetch(...) without emit) is an error.",
+      "why": "#354's premise is that the type checker carries the whole rule. These are the places it does not: a library function that compares two reads type-checks under both targets and returns a different answer on the web, and the natural script idioms for a conditional or looped mutation check clean and send nothing.",
+      "area": "graphql",
+      "overall_after": 7,
+      "size": "M",
+      "verify": "Each of these is refused with identical text by RunDir, LoadDir(web) and CompileJS: print(serverName); toString(serverName); user(name: a).age == user(name: b).age; JSON.encode({{v: serverName}}); if (go) { Mutation.removeUser(name: n) }; ns.each { n => Mutation.removeUser(name: n) }; let done = Mutation.removeUser(name: n) unused; send(Mutation.removeUser(name: n)).map { ... } without emit.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Give the stack a landing order and an experimental gate. Land the language layers on their own (#335, #340, #344, #345, #349, and GraphQL.Query/Mutation with GraphQL.query/mutation/run off the web target). Put target = \"web\", dang serve, dang build --target js|web and the Live/HTML/JS std modules behind an explicit experimental marker (a dang.toml key or a printed notice) so merging them is not a compatibility promise.",
+      "why": "The top of the stack has been redesigned in each of the last three rounds (#350's import rule, #352's reach check, #354's target). That is healthy for a spike and unsafe for an API; the lower layers are sound and are being held hostage by it.",
+      "area": "landability",
+      "overall_after": 7,
+      "size": "M",
+      "verify": "A PR series whose first N PRs touch no pkg/live, jsgen* or std/live files and pass on main; the web commands print or require the experimental marker; docs/lit/web-apps.md says so in its first paragraph.",
+      "evidence": "read"
+    },
+    {
+      "rank": 3,
+      "change": "Input objects on the web: implement input constructors in the JS backend (UserInput(name: \"b\") leaving unset fields out of the variables, as the interpreter does), and let a record literal with a known input type take its nullability from that type so no ':: String' / 'null :: Int' casts are needed. Until the constructors exist, refuse them in the checker on the web target so the verdicts agree.",
+      "why": "It is the one place I found where dang <dir> and dang serve --server accept a web app that dang serve refuses, and it makes every form submission in a web app a wall of casts with different wire behaviour from the same mutation in a script.",
+      "area": "js-backend",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "Mutation.updateUser(name: \"a\", input: UserInput(name: \"b\")).{{name}}.variables is {\"v0\":\"a\",\"v1\":{\"name\":\"b\"}} from the interpreter and from compiled JS, under one checkEverywhere verdict; pkg/live/testdata/mutation loses its casts.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Bring tests/js_conformance.txt to zero 'fail' lines (test_case_type_switch, test_function_param_names, test_nullable_functions, test_numeric) and make a new 'fail' line a CI failure.",
+      "why": "Four known cases where the same program behaves differently on the two backends is the standing cost of a second implementation; nothing in the last two rounds touched it.",
+      "area": "js-backend",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "grep -c '^fail ' tests/js_conformance.txt is 0 and TestJSConformance fails when a line regresses.",
+      "evidence": "read"
+    },
+    {
+      "rank": 5,
+      "change": "Open the host: let an app directory supply host command modules (an .mjs whose exports take (args, answer)), dispatched from client.js by Cmd.module/name instead of the fixed switch, and allow them to answer asynchronously.",
+      "why": "Seven commands are hardcoded (graphql.query, graphql.mutation, storage.load/save, dom.focus, time.now/after) and @js bindings must be synchronous, so an app cannot add a websocket, clipboard, navigation or a REST call. That caps Live at dashboards and simple forms.",
+      "area": "live-host",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "A testdata app defines a 'clipboard.write' command in its own directory and TestJSMatchesServer drives it on both hosts.",
+      "evidence": "read"
+    },
+    {
+      "rank": 6,
+      "change": "Hand-written docs/lit pages for generic types with declared variance (including sealed methods) and for emit/handle/collect rows, each fitting one page; cut or simplify any rule that will not fit.",
+      "why": "docs/lit/web-apps.md is now thorough, but the two language features the whole UI layer rests on are documented only in the agent skill reference. If their rules cannot be explained briefly they are too heavy for a glue language.",
+      "area": "docs",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "docs/lit has #generics and #emit sections with live fences that the docs check builds; grep -r 'emits' docs/lit finds them.",
+      "evidence": "read"
+    },
+    {
+      "rank": 7,
+      "change": "Let a library be checked for the web target on its own: a 'dang check --target web' flag (or targets = [\"web\"] in the library's dang.toml that makes dang <dir> and the editor check it both ways).",
+      "why": "A library's verdict now depends on who imports it, and all of it is checked, used or not, so a library author only learns it broke web apps from a downstream app's build.",
+      "area": "graphql",
+      "overall_after": 6,
+      "size": "S",
+      "verify": "Running the flag in the reading library of implicit_query_test.go reports the same error the importing app gets, without an app.",
+      "evidence": "real"
+    }
+  ],
+  "lower": [
+    "Letting GraphQL handles flow as lazy values on the web target with a JS chain runtime: a third GraphQL evaluation model, and the proxy's exact-document allow-list is lost.",
+    "Inferring the target again from imports, names or reachability, or making it per-file.",
+    "Merging Query and Mutation into one type that hosts tell apart at run time.",
+    "Any automatic retry of a mutation, in the page, the proxy or /perform.",
+    "A host-run task { } block for ordinary Dang: it reintroduces code that behaves differently under --server and in the page, which is what three rounds were spent removing.",
+    "Silently omitting null fields when encoding variables.",
+    "Promoting Live, HTML and JS to stable std modules while the command set is closed and the top of the stack is still being redesigned."
+  ],
+  "ceiling": {
+    "score": 8,
+    "blocked_by": "Two implementations of the whole language in a side project, and two GraphQL dialects chosen by a config file: the lazy-handle half that Dagger scripting lives on has no web counterpart (59 conformance tests are skipped as 'graphql'), so the web side stays a tier for dashboards and forms over data-shaped APIs."
+  },
+  "calls": {
+    "handles": {"pick": "keep", "why": "Fragments already compose data requirements, and the fixed-document allow-list is worth more than builder chains nobody has asked for in a browser. Revisit only with a concrete Dagger-in-the-browser app."},
+    "target": {"pick": "keep the declared root target; add a way to check a library for the web on its own", "why": "Declared beats guessed, and one target per build is what makes the verdict shared. The cost is that a library author cannot see the web verdict without an importing app (raise #7)."},
+    "mutation-types": {"pick": "two unrelated types, no public Operation: GraphQL.run(q) and GraphQL.send(m)", "why": "Operation exists for one builtin's signature and its contract ('send it once') is not something a type can hold. run/send also mirrors Live's fetch/send."},
+    "input-nulls": {"pick": "add input constructors to the JS backend; do not omit nulls", "why": "Real: the constructor is accepted by the interpreter and the --server loader and refused by the JS compile, and the two forms send different variables. Omitting nulls would remove the ability to clear a field."},
+    "statement-mutation": {"pick": "keep the error and widen it to a typed must-use rule", "why": "Real: it catches only the bare statement. The same mutation in an if branch, an each block, an unused let, a helper call, or send(...) without emit checks clean and sends nothing."},
+    "multi-root": {"pick": "keep", "why": "It is GraphQL's own serial semantics, it is documented, and forbidding it forces andThen chains whose partial failure is no better."},
+    "cache-drop": {"pick": "keep", "why": "Coarse and correct. The TTL cache is opt-in; anything finer is a normalized cache, which is a different project."}
+  },
+  "defects": [
+    {
+      "title": "Input constructor on the web target: interpreter and --server loader accept, JS compile refuses",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "dang.toml: target = \"web\", import Test with `input UserInput { name: String, age: Int }` and `updateUser(name: String!, input: UserInput!): User`. main.dang: print(Mutation.updateUser(name: \"a\", input: UserInput(name: \"b\")).{{name}}.variables)",
+      "expected": "One verdict from RunDir, LoadDir(web) and CompileJS, as #354 promises.",
+      "actual": "RunDir: ok, prints {\"v0\":\"a\",\"v1\":{\"name\":\"b\"}}. LoadDir(web): ok. CompileJS: js: unsupported: main.dang:3:45: unresolved name \"UserInput\". Same split for `emit send(...)` in a Live update."
+    },
+    {
+      "title": "== between two GraphQL expressions silently compares the queries, not their data, on the web target",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "Library (no target): pub sameAge(a: String!, b: String!): Boolean! { user(name: a).age == user(name: b).age }. Web app: import Lib; print(sameAge(\"a\", \"b\")).",
+      "expected": "A type error with the query-as-data hint, as for `!= null` and interpolation; the library is 'checked for the web target'.",
+      "actual": "All three checkers accept; the app prints false without sending anything. Under a script the same function compares the two ages."
+    },
+    {
+      "title": "'this mutation is never sent' misses every discard except the bare statement",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "On the web target, each inside a function: `if (go) { Mutation.removeUser(name: n) }`; `ns.each { n => Mutation.removeUser(name: n) }`; `let done = Mutation.removeUser(name: n)` (unused); `rm(n)` where rm returns a GraphQL.Mutation; and in a Live update, `send(Mutation.removeUser(name: msg)).map { ok => \"done\" }` or `fetch(users.{{name}}).map { ... }` without emit.",
+      "expected": "The same error the bare statement gets (or a must-use error): nothing performs what is described.",
+      "actual": "All accepted by RunDir, LoadDir(web) and CompileJS; nothing is sent."
+    },
+    {
+      "title": "JSON.encode of a value holding a Query passes the check and fails at run time with a Go type in the message",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "Web target: print(JSON.encode({{v: serverName}})). Also accepted inside update: emit saveItem(\"k\", JSON.encode({{v: serverName}})).",
+      "expected": "A type error with the query-as-data hint.",
+      "actual": "Check passes everywhere; RunDir raises `JSON.encode: json: unsupported type: func(context.Context, dang.ValueScope, map[string]dang.Value) (dang.Value, error)`."
+    },
+    {
+      "title": "print and toString of a GraphQL expression show the Query record on the web target, though interpolation is refused",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "Web target: print(serverName) or print(toString(serverName)).",
+      "expected": "The same refusal as \"${serverName}\".",
+      "actual": "Prints {{api: \"Test\", document: \"query Query { f0: serverName }\", variables: \"{}\", request: \"...\"}}."
+    },
+    {
+      "title": "A list of queries assigned where a list of data is wanted gets no hint and leaks an internal prefix",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "In a Live update with names: [String!]!, on the web target: names = [serverName]",
+      "expected": "The query-as-data hint, and no node name in the message.",
+      "actual": "Error: Reassignment.Infer: cannot assign [GraphQL.Query[String!]!]! to [String!]!: cannot use [GraphQL.Query[String!]!]! as [String!]! (no hint)."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "One library function, two meanings, no diagnostic",
+      "label": "real",
+      "lang": "dang",
+      "code": "# lib/lib.dang (declares no target)\nimport Test\n\npub sameAge(a: String!, b: String!): Boolean! { user(name: a).age == user(name: b).age }\n\npub show: String! { toString(serverName) }\n\n# app/main.dang (app/dang.toml: target = \"web\")\nimport Lib\n\nprint(sameAge(\"a\", \"b\"))\nprint(show)",
+      "output": "run:  ok\nhost: ok\njs:   ok\nout:  false\n{{api: \"Test\", document: \"query Query { f0: serverName }\", variables: \"{}\", request: \"{\\\"api\\\":\\\"Test\\\",\\\"query\\\":\\\"query Query { f0: serverName }\\\",\\\"variables\\\":{},\\\"operationName\\\":\\\"Query\\\"}\"}}"
+    },
+    {
+      "title": "Mutations that check clean on the web target and are never sent",
+      "label": "real",
+      "lang": "dang",
+      "code": "# refused, as documented:\nlet f(n: String!): Int! {\n  Mutation.removeUser(name: n)\n  1\n}\n\n# accepted by the interpreter, the --server loader and the JS compiler alike:\nlet g(n: String!, go: Boolean!): Int! {\n  if (go) { Mutation.removeUser(name: n) }\n  1\n}\nlet h(ns: [String!]!): Int! {\n  ns.each { n => Mutation.removeUser(name: n) }\n  1\n}\n# and in a Live update, with no emit:\nsend(Mutation.removeUser(name: msg)).map { ok => \"done\" }",
+      "output": "f:  Error: this mutation is never sent: on the web target the statement only describes it, and nothing performs what it describes\ng:  run: ok  host: ok  js: ok\nh:  run: ok  host: ok  js: ok\nsend without emit:  run: ok  host: ok  js: ok"
+    },
+    {
+      "title": "Input objects: three checkers, two verdicts; two spellings, two wire forms",
+      "label": "real",
+      "lang": "dang",
+      "code": "# web target\nprint(Mutation.updateUser(name: \"a\", input: UserInput(name: \"b\")).{{name}}.variables)\n\n# what a web app must write instead today\nprint(Mutation.updateUser(name: \"a\", input: {{name: \"b\" :: String, age: null :: Int}}).{{name}}.variables)\n\n# without the casts\nprint(Mutation.updateUser(name: \"a\", input: {{name: \"b\", age: null}}).{{name}}.variables)",
+      "output": "constructor:  run: ok  host: ok  js: js: unsupported: main.dang:3:45: unresolved name \"UserInput\"\n              out: {\"v0\":\"a\",\"v1\":{\"name\":\"b\"}}\nrecord with casts (run in a script's mutation block):  {\"v0\":\"a\",\"v1\":{\"name\":\"b\",\"age\":null}}\nrecord without casts:  Error: cannot use {age: Int, name: String!}! as Test.UserInput!: a record's fields and their types must match the input's exactly, nullability included"
+    },
+    {
+      "title": "Proposed must-use diagnostic",
+      "label": "sketch",
+      "lang": "text",
+      "code": "Error: this GraphQL.Mutation[Boolean!]! is never sent: its value is dropped here, and a mutation only describes a change until a host performs it\n  --> app/main.dang:9:15\n   9 |     if (go) { Mutation.removeUser(name: n) }\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   = hint: emit send(...) in update, or return it to a caller that does\n\n(the same rule for a dropped GraphQL.Query and a dropped Cmd: `send(m).map { ... }` without `emit`)",
+      "output": ""
+    }
+  ]
+}
