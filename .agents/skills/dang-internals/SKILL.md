@@ -455,7 +455,9 @@ Gotchas:
   the innermost `effFrame` body declaring it, `effFrame.node`) or path, and
   the member is a stored field of a non-schema object; `applyNarrowings`
   keeps a path's refinement in `Type.pathNarrowings`, keyed by path and the
-  local's declaring scheme (so a redeclaration doesn't inherit it).
+  local's declaring scheme (so a redeclaration doesn't inherit it; a
+  refinement of the local in its own frame keeps that scheme in
+  `Type.rootSchemes`, which `Type.Add` clears).
 - Expected types that depend on the callee's result (`resultHint`,
   expected_type.go): `emit` hands its operand "what values of this type
   constructor go to here", and `FunCall.Infer` hands a method's receiver what

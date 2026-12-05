@@ -46,6 +46,16 @@ let both(make: Boolean!): String! {
 assert { both(true) == "hi, ada" }
 assert { both(false) == "missing" }
 
+# A nullable let, checked in the same guard as its field.
+let either(make: Boolean!): String! {
+  let d: Dash = if (make) { Dash(model: Model("ada")) } else { null }
+  if (d == null or d.model == null) { return "none" }
+  d.model.login
+}
+
+assert { either(true) == "ada" }
+assert { either(false) == "none" }
+
 # A case's operand, and a case without one.
 let described(d: Dash!): String! {
   case (d.banner) {

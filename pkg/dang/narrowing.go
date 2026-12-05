@@ -209,7 +209,21 @@ func applyNarrowings(ctx context.Context, env hm.Env, narrowings []Narrowing) {
 			}
 			frame.narrowings[n.Symbol] = applied
 		}
+		// A refinement in the frame declaring the name replaces its scheme
+		// there: keep the declaration's, which a path from it is keyed by
+		// (narrowPath). Declaring the name again forgets it (Type.Add).
+		frame, _ := envFrame(env).(*Type)
+		var root *hm.Scheme
+		if frame != nil && frame.vars[n.Symbol] != nil {
+			root = frame.rootSchemes[n.Symbol]
+			if root == nil {
+				root = frame.vars[n.Symbol]
+			}
+		}
 		env.Add(n.Symbol, hm.NewScheme(nil, n.Type))
+		if root != nil {
+			setIn(&frame.rootSchemes, n.Symbol, root)
+		}
 	}
 }
 
@@ -282,6 +296,11 @@ func localPath(ctx context.Context, env hm.Env, s *Symbol) *narrowPath {
 	if scheme == nil {
 		return nil
 	}
+	root := scheme
+	if declared := frame.rootSchemes[s.Name]; declared != nil {
+		// Refined in place (`if (d == null or …)`): still the local.
+		root = declared
+	}
 	t, mono := scheme.Type()
 	if !mono {
 		return nil
@@ -292,7 +311,7 @@ func localPath(ctx context.Context, env hm.Env, s *Symbol) *narrowPath {
 	if !immutableLocal(ctx, frame, s.Name) {
 		return nil
 	}
-	return &narrowPath{key: s.Name, root: scheme}
+	return &narrowPath{key: s.Name, root: root}
 }
 
 // receiverPath returns the path a selection's receiver reads, if any.
