@@ -454,7 +454,7 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 
 		var typ hm.Type
 		var err error
-		for _, form := range forms {
+		for i, form := range forms {
 			if inferer, ok := form.(hm.Inferer); ok {
 				typ, err = inferer.Infer(ctx, newEnv, fresh)
 				if err != nil {
@@ -462,6 +462,11 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 					// Later forms still see the name it declares, as a
 					// failure already reported (see poisonType).
 					assignFallbackType(form, newEnv)
+				} else if i < len(forms)-1 {
+					// A statement: its value goes nowhere.
+					if err := discardedMutation(ctx, form, typ); err != nil {
+						errs.Add(err)
+					}
 				}
 			}
 			// Propagate guard-clause narrowings to subsequent forms: if a
@@ -1063,7 +1068,7 @@ func inferNonDeclarationsPhaseResilient(ctx context.Context, nonDeclarations []N
 	// the module frame is shared with declarations, sibling files and later
 	// REPL prompts.
 	stmtEnv := env
-	for _, form := range nonDeclarations {
+	for i, form := range nonDeclarations {
 		// The rules key on the module frame itself, not the narrowed
 		// clone.
 		t, err := form.Infer(withTopStatement(ctx, env), stmtEnv, fresh)
@@ -1074,6 +1079,14 @@ func inferNonDeclarationsPhaseResilient(ctx context.Context, nonDeclarations []N
 			errs.Add(err)
 			// Non-declarations don't need fallback types
 			continue
+		}
+		// The last one's value may be a snippet's result (a REPL's, a
+		// host's); the others' go nowhere.
+		if i < len(nonDeclarations)-1 {
+			if err := discardedMutation(ctx, form, t); err != nil {
+				errs.Add(err)
+				continue
+			}
 		}
 		lastT = t
 	}

@@ -248,7 +248,8 @@ A web app can't wait for a response, so it never runs a query itself: its
 host sends them. In a module declaring `target = "web"` every GraphQL
 expression is a query block, written or not (`users.{{ name }}` there is a
 `GraphQL.Query`, and sends nothing), which Live's `fetch` makes a command
-of; `GraphQL.run` is unavailable. See [#graphql-on-the-web-target].
+of, or, when it starts at `Mutation`, a mutation block ([#mutation-blocks]);
+`GraphQL.run` is unavailable. See [#graphql-on-the-web-target].
 
 ## Lists of objects
 
@@ -330,6 +331,7 @@ touch.document
 - arguments are ordinary expressions, evaluated when the block is, and sent as **variables**, as a query block's are
 - a `GraphQL.Mutation` has a `GraphQL.Query`'s members (`api`, `document`, `variables`, `request`, `decode`) and is a **different type**: a query may be sent again, refetched or cached, and a mutation may not, so nothing that takes a `Query` accepts a `Mutation`, nor the reverse
 - the two blocks don't mix: a query's root field in a mutation block, and a mutation in a query block, are compile errors that name the other block
+- both are a `GraphQL.Operation[t]`, the interface of their members, which is what `GraphQL.run` takes: a function written to take an `Operation` takes either, and says so
 
 `GraphQL.run` sends one, **once**, and returns its data. Holding the
 `Mutation`, reading its members, or passing it around sends nothing, unlike
