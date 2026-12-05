@@ -33,6 +33,11 @@ type ProjectConfig struct {
 	// otherwise; use VersionForConfig.
 	Dang Version `toml:"dang"`
 
+	// Target is what the module is built for, e.g. `target = "web"` for a
+	// module whose code may run in a browser (see Target). It is the target
+	// of every build the module is the root of.
+	Target Target `toml:"target,omitempty"`
+
 	// Imports maps import names to their source configurations.
 	Imports map[string]*ImportSource `toml:"imports"`
 }
