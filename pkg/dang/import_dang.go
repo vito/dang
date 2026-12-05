@@ -102,7 +102,19 @@ func loadDangModule(ctx context.Context, name, dir string) (*dangModule, error) 
 	if err != nil {
 		return nil, err
 	}
-	return loadModule(ctx, dangModuleCacheFromContext(ctx), dir, &dangModule{dir: dir, name: name})
+	key := dangModuleKey{dir: dir, target: TargetOf(ctx)}
+	return loadModule(ctx, dangModuleCacheFromContext(ctx), key, &dangModule{dir: dir, name: name})
+}
+
+// dangModuleKey keys a module in the Dang-module cache: its directory, and
+// the target it was checked for. A build has one target, so within a build
+// the directory is the whole identity; a cache an embedder keeps across
+// builds (WithDangModuleCache) must not hand a module checked for one
+// target, where its GraphQL runs, to a build for another, where it
+// describes queries.
+type dangModuleKey struct {
+	dir    string
+	target Target
 }
 
 // stdModuleKey keys a std module in the Dang-module cache, apart from any
@@ -112,6 +124,13 @@ type stdModuleKey struct{ dir string }
 // loadStdModule is loadDangModule for the std module in dir, a directory of
 // stdFS (see std.go): one instance per build too, however many modules import
 // it, or per WithStdModuleCache cache.
+//
+// A std module is one module for every target, so builds for different
+// targets may share it. The target changes what two things mean: a GraphQL
+// expression, read from a schema import, and GraphQL.run. A std module has
+// no schema import, as it has no dang.toml (see parseStdModuleBlocks: its
+// imports are the builtin ones and other std modules), and none calls
+// GraphQL.run (TestStdModulesHaveOneTarget holds them to that).
 func loadStdModule(ctx context.Context, name, dir string) (*dangModule, error) {
 	cache := dangModuleCacheFromContext(ctx)
 	if std, ok := ctx.Value(stdModuleCacheKey{}).(*sync.Map); ok {

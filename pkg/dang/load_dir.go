@@ -79,11 +79,13 @@ type Module struct {
 // moduleContextKeys are the context values a module's code is compiled and
 // evaluated under: its imports and the caches giving imported types one
 // identity, its module identity (for `let` member visibility), its project
-// config and version pin (for native imports), its service registry, and
-// the check refusing code that reaches JS-only bindings.
+// config and version pin (for native imports), its target (what GraphQL
+// means in it), its service registry, and the check refusing code that
+// reaches JS-only bindings.
 // Snippets get the same values, so that their imports' types unify with the
 // module's, they may use the module's private members, and so on.
 var moduleContextKeys = [...]any{
+	buildTargetKey{},
 	importConfigsKey{},
 	schemaModuleCacheKey{},
 	dangModuleCacheKey{},
@@ -254,6 +256,7 @@ func parseFSBlocks(ctx context.Context, fsys fs.FS, dir string) (context.Context
 		return ctx, nil, Version{}, nil, fmt.Errorf("%s declares imports, which can't be resolved from an fs.FS; supply them with ContextWithImportConfigs", configPath)
 	}
 	version := VersionForConfig(ctx, cfg)
+	ctx = pinTargetOf(ctx, configPath, cfg)
 
 	entries, err := fs.ReadDir(fsys, dir)
 	if err != nil {

@@ -1819,6 +1819,11 @@ type ImportDecl struct {
 	// are stashed for GraphQL imports.
 	dangMod *dangModule
 
+	// target is the target the import was resolved for: a native module is
+	// checked for its importer's (see Target), so a node inferred again for
+	// another target, as an editor's cached parse may be, resolves again.
+	target Target
+
 	// Prepared source retains schema/type metadata, never a client. Evaluation
 	// resolves this import against the current invocation's configuration.
 	prepared bool
@@ -2024,12 +2029,20 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		//
 		// Subsequent calls (e.g. LSP reusing cached blocks) reuse the
 		// per-node i.inferred but still install into the current env, since
-		// the env changes per file or per nested scope.
+		// the env changes per file or per nested scope. A native module
+		// resolved for another target is resolved again: its code was
+		// checked for that one (a std module is the same for both, see
+		// loadStdModule).
+		target := TargetOf(ctx)
+		if i.dangMod != nil && !i.dangMod.std && i.target != target {
+			i.inferred, i.dangMod = nil, nil
+		}
 		if i.inferred == nil {
 			config, err := i.loadImportConfig(ctx)
 			if err != nil {
 				return nil, err
 			}
+			i.target = target
 			if config.DangModuleDir != "" || config.stdDir != "" {
 				// Native Dang module: compile the module directory under its
 				// own moduleScope and install its public type scope. Keyed by

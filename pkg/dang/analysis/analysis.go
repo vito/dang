@@ -88,6 +88,14 @@ type Options struct {
 	// dang.VersionFromContext.
 	Version dang.Version
 
+	// Target is the target the directory is checked for (see dang.Target):
+	// what its dang.toml declares. Analysis reads no dang.toml itself, so a
+	// caller that has (the LSP) passes its Target here, or a context
+	// holding the config (dang.ContextWithProjectConfig), which is read
+	// when this is empty. A native module the source imports is checked for
+	// the same target.
+	Target dang.Target
+
 	// Parses, when set, reuses parses of unchanged files across analyses.
 	Parses *ParseCache
 
@@ -151,6 +159,10 @@ func Analyze(ctx context.Context, src Source, dir string, opts Options) (*Analys
 	if version.IsZero() {
 		version = dang.VersionFromContext(ctx)
 	}
+	if opts.Target != "" {
+		ctx = dang.ContextWithTarget(ctx, opts.Target)
+	}
+	target := dang.TargetOf(ctx)
 
 	paths, err := dangFiles(src, dir)
 	if err != nil {
@@ -184,7 +196,7 @@ func Analyze(ctx context.Context, src Source, dir string, opts Options) (*Analys
 		}
 		byName[filepath.Clean(name)] = p
 
-		block, text, err := parse(src, p, name, version, opts.Parses)
+		block, text, err := parse(src, p, name, version, target, opts.Parses)
 		if err != nil {
 			var perr parseError
 			if !errors.As(err, &perr) {

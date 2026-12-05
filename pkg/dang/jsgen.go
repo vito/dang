@@ -94,6 +94,7 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 		if err != nil {
 			return "", err
 		}
+		ctx = pinTarget(ctx, filepath.Dir(path))
 		version, err := VersionForDir(ctx, filepath.Dir(path))
 		if err != nil {
 			return "", err
