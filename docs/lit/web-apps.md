@@ -92,14 +92,52 @@ Flags:
   response, for every page asking the same (e.g. `30s`: tabs polling one
   dashboard share their queries)
 
-## GraphQL from the browser {#web-graphql}
+## The web target {#web-target}
 
-A web app — a program importing `Live` — fetches GraphQL with Live's `query`,
-whose block is a query block (see [#query-blocks]): it describes the query,
-and `query` makes a command of it, which the host sends, every root field in
-one request, answering with the response. `.map` makes the message of the
-data, `.rescuing` of an error, and `.andThen` sends another query with what
-the first brought:
+A module that queries GraphQL from the web says so in its [#dang.toml]:
+
+```toml
+dang = "2.5"
+target = "web"
+
+[imports.GitHub]
+schema = "github.graphqls"
+endpoint = "https://api.github.com/graphql"
+```
+
+The target decides what GraphQL means in the module. A script, which
+declares none, reads GraphQL as it runs: each read sends a request and waits
+for it. Nothing in a browser can wait, so **on the web target a GraphQL
+expression describes a query instead** (see [#graphql-on-the-web-target]),
+which the app's host sends.
+
+- the target is declared, never guessed: what a module imports or names
+  (`Live`, `live`) decides nothing. A script may import `Live` to build a
+  command or test a component, and keeps reading GraphQL where it likes
+- a build has one target, its **root module's**: the one being run, served,
+  built or opened in the editor. The modules it imports are checked for that
+  target too, whatever their own `dang.toml` says (see [#query-library])
+- `dang <dir>` and the editor read the target from `dang.toml`. `dang serve`
+  (either mode) and `dang build --target js|web` always build for the web, so
+  an app that imports no GraphQL needs no `dang.toml` for it; one that does
+  import GraphQL must declare the target, or those commands refuse it,
+  saying so: otherwise the editor and `dang <dir>` would check the same code
+  differently
+
+```
+Error: GitHub is a GraphQL import in a build for the web target (dang serve, dang build), which app/dang.toml doesn't declare: add `target = "web"` at its top level, so that `dang` and the editor check this GraphQL the way it is served
+  --> app/main.dang:3:1
+```
+
+## GraphQL on the web target {#graphql-on-the-web-target}
+
+On the web target a GraphQL expression is a **query block without the block**
+(see [#query-blocks]): its type is `GraphQL.Query[T]`, `T` the data it
+selects, and nothing is sent where it is evaluated. Live's `fetch` makes a
+command of a query, which the host sends, every root field in one request,
+answering with the response; `.map` makes the message of the data,
+`.rescuing` of an error, and `.andThen` sends another query with what the
+first brought:
 
 ```dang
 import Live
@@ -111,38 +149,137 @@ type Greeted {
   text: String!
 }
 
+let greeting = Test.{{ ...Greeting }}   # GraphQL.Query[Greeting]!: nothing sent
+
 let greet: Cmd[Greeted!]! {
+  fetch(greeting).map { r => Greeted(r.me.name) }
+}
+
+# The same, with the block written: Live's query fetches what its block describes.
+let greetAgain: Cmd[Greeted!]! {
   query { Test.{{ ...Greeting }} }.map { r => Greeted(r.me.name) }
 }
 ```
 
-GraphQL anywhere else in a web app, outside a query block, is an error when
-it's checked (`dang check`, the editor, and either way of serving it): `put
-this in one (query { ... }) and compute with the data in .map`. That holds in
-every file of the app's directory, whichever one imports `Live`; named
-fragments, the types they name and the data itself go anywhere. Scripts and
-Dagger modules, which import no `Live`, keep querying wherever they like.
+The two are one `Query`: the same type, document and variables, in the
+interpreter (`dang serve --server`) and compiled to JS alike.
 
-Reuse a query's fields with a named fragment on the import's `Query` type,
-as `Greeting` above: spread it in any query block, and name its data's type
-by it (`greet(g: Greeting!)`).
+The expression is the whole of it: from a root field of the import (by its
+name, or off the import), through every field selected and called after it,
+to the `.{{ }}` selection or the leaf that ends it. Its arguments are the
+query's variables, evaluated where it is written.
+
+```dang
+users.{{ name }}                      # one query, of names
+user(id: id).manager.{{ name }}       # one query, id its variable
+Test.{{ all: users.{{ name }}, info: serverInfo.{{ version }} }}   # one query, two root fields
+serverInfo.version                    # one query, of a String
+users.{{ name }}.length               # the selection is the query: .length is selected on it
+```
+
+Using a query as its data is an ordinary type error, where it is used, with a
+hint. It is the same error from everything that checks the module: `dang
+<dir>`, the editor, `dang serve` in either mode, and `dang build`.
+
+```
+Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]
+  --> app/main.dang:10:13
+     |
+  10 |     names = users.{{name}}.map { u => u.name }
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
+```
+
+- a `GraphQL.Query` is a value like any other: bind it, return it from a function (`GraphQL.Query[Greeting]!`), keep it in a field, pass it to `fetch`
+- an expression inside a query block is the block's, not a query of its own
+- named fragments, the types they name and the data itself go anywhere; reuse a query's fields with a fragment on the import's `Query` type, as `Greeting` above, and name its data's type by it (`greet(g: Greeting!)`)
+- interpolating one (`"${serverInfo.version}"`) is an error too: a query has no text worth showing
+
+### What can't be a query {#web-refused}
+
+What a query block refuses, an expression is refused for, in terms of the
+expression:
+
+- **a GraphQL object can't be held**: `let u = user(id: id)`, a null check or a `case` on one, an object passed to a function. A query selects data: `on the web target a GraphQL object can't be held: select its fields, user(id: id).{{ ... }}`. A function taking one (`f(u: User!)`) can't select from it either: a query starts at a root field, and selects its data in the same expression
+- **list methods on a list of GraphQL objects** (`users.map { … }`, `users.length`): select the elements' fields, and compute with the data where the query is fetched (`.map`)
+- **an argument that queries** (`user(id: viewer.id).{{ name }}`): an argument is evaluated where the query is made, so fetch what it needs first and chain the query on it with `andThen`
+- **`GraphQL.run`**, which sends a query and waits: `GraphQL.run is unavailable on the web target … Emit it with Live's fetch`
+- **mutations**: a web app can't run a mutation yet
+- an ID that Dang reads as an object (`@expectedType`), and a fragment selecting no fields (`... on User`), which is an object too
+
+### A library for apps and scripts {#query-library}
+
+A library a web app imports is checked for the web target, like the app:
+all of it, used or not. A function of the library's that reads GraphQL and
+computes with it, as a script's does, is a type error in the library there,
+and the report says why it is checked so:
+
+```
+Error: `Users` (imported at app/main.dang:4) is checked for the web target: field "map" not found in GraphQL.Query[[{name: String!}!]!]
+  --> users/users.dang:4:3
+     |
+   4 |   users.{{name}}.map { u => u.name }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
+```
+
+A library for both exports its queries as data, in query blocks written out
+(`GraphQL.query { … }`), which mean the same under every target. A top-level
+one takes its type from its block; a function's return type names the data,
+with a named fragment (or a record type, `GraphQL.Query[{{name:
+String!}}]!`):
+
+```dang
+# users/users.dang
+import Test
+
+fragment Person on User {{ name }}
+
+pub everyone = GraphQL.query { users.{{ ...Person }} }
+
+pub userQuery(id: ID!): GraphQL.Query[Person]! {
+  GraphQL.query { user(id: id).{{ ...Person }} }
+}
+```
+
+An app sends one with Live's `fetch`, and a script with `GraphQL.run`, which
+waits for the data:
+
+```dang
+# in an app's update
+emit fetch(Users.userQuery(id)).map { u => Loaded(u!.name) }
+
+# in a script
+print(GraphQL.run(Users.everyone).map { u => u.name })
+```
+
+The host sends an app's queries with the app's own imports, whichever module
+wrote them: the app's `dang.toml` declares the library's GraphQL import too,
+under the same name, with the endpoint and credentials to use. A script's
+`GraphQL.run` sends a query with the import of the module that wrote it.
+
+### Who sends the queries {#web-graphql}
 
 An app compiled to JS sends its queries through the server: the page posts a
 query's request to `/graphql/<Import>`, and the server sends it on with the
 endpoint and credentials the app's [#dang.toml] configures, which the browser
 never sees. The proxy reaches the app's own imports (those its `dang.toml`
-declares), takes only the queries the app's query blocks make (their
-documents are fixed when the app is compiled, their arguments variables), and
-answers pages of its own origin only. Like any server holding credentials, it
-still runs those queries, with whatever arguments, for anything that reaches
-its port: mind who can reach it before listening beyond `localhost`.
+declares), takes only the queries the app describes, in query blocks or as
+expressions (their documents are fixed when the app is compiled, their
+arguments variables), and answers pages of its own origin only. Like any
+server holding credentials, it still runs those queries, with whatever
+arguments, for anything that reaches its port: mind who can reach it before
+listening beyond `localhost`.
 
 ```sh
 $ GITHUB_TOKEN=$(gh auth token) dang serve demos/ghdash
 ```
 
 On the server (`--server`), queries are sent from where the runtime is, with
-no proxy.
+no proxy: the client asks the server to perform each query command, and no
+code of the app's ever sends one itself.
 
 ## Static sites: `dang build --target web`
 

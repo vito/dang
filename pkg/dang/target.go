@@ -2,7 +2,9 @@ package dang
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"path/filepath"
 )
 
 // A Target is what a module is built for, which decides what GraphQL means
@@ -80,6 +82,10 @@ func TargetOf(ctx context.Context) Target {
 	return ""
 }
 
+func isWebTarget(ctx context.Context) bool {
+	return TargetOf(ctx) == TargetWeb
+}
+
 // pinTarget pins the target of the build ctx starts, unless one is pinned
 // already: by the root module, whose imports are inferred under ctx too, so
 // under its target. The target is the host's (ContextWithTarget), or else
@@ -122,4 +128,106 @@ func pinTargetOf(ctx context.Context, configPath string, cfg *ProjectConfig) con
 		bt.target, bt.host = t, true
 	}
 	return context.WithValue(ctx, buildTargetKey{}, bt)
+}
+
+// ImportedError is an error in a native Dang module, as an import of the
+// module reports it: where it is in the module's source, with where the
+// module is imported, for a reader who has only the importer's source (an
+// editor showing one file).
+type ImportedError struct {
+	// Import is where the module is imported.
+	Import *SourceLocation
+
+	// note goes before the message: why the module is checked the way it
+	// is, when that is the importer's doing (see importedErrors).
+	note string
+	error
+}
+
+func (e *ImportedError) Error() string { return e.note + e.error.Error() }
+func (e *ImportedError) Unwrap() error { return e.error }
+
+// importedErrors marks the errors err holds, of the native module imp
+// imports from dir, as that import's (see ImportedError). They keep their
+// place in the module's source.
+//
+// On the web target they also say that the module is checked for it, and
+// name the import: a library is checked for the target of the build
+// importing it (see Target), where its GraphQL describes queries, so code
+// of its own that reads GraphQL and computes with it, fine in a script, is
+// an error in the library, whether or not the build uses it. A module
+// declaring the web target itself is no surprise, and says nothing; nor
+// does an error that says so already, of a module imported further in.
+func importedErrors(ctx context.Context, imp *ImportDecl, dir string, err error) error {
+	if err == nil {
+		return nil
+	}
+	note := ""
+	if isWebTarget(ctx) {
+		cfg, cfgErr := LoadProjectConfig(filepath.Join(dir, "dang.toml"))
+		if cfgErr != nil || cfg.Target != TargetWeb {
+			note = "`" + imp.Name.Name + "`"
+			if imp.Loc != nil {
+				note += fmt.Sprintf(" (imported at %s:%d)", shortFilename(imp.Loc.Filename), imp.Loc.Line)
+			}
+			note += " is checked for the web target: "
+		}
+	}
+	return markImported(err, imp.Loc, note)
+}
+
+// shortFilename is a file's name with its directory's, as messages name a
+// file of another module: users/users.dang.
+func shortFilename(filename string) string {
+	return filepath.ToSlash(filepath.Join(filepath.Base(filepath.Dir(filename)), filepath.Base(filename)))
+}
+
+// markImported wraps each error err holds in an ImportedError.
+func markImported(err error, at *SourceLocation, note string) error {
+	var errs *InferenceErrors
+	if errors.As(err, &errs) {
+		cp := *errs
+		cp.Errors = make([]error, len(errs.Errors))
+		for i, e := range errs.Errors {
+			cp.Errors[i] = markImported(e, at, note)
+		}
+		return &cp
+	}
+	// One note is enough: the innermost import's, which brought it in.
+	for e := err; note != ""; {
+		var inner *ImportedError
+		if !errors.As(e, &inner) {
+			break
+		}
+		if inner.note != "" {
+			note = ""
+		}
+		e = inner.error
+	}
+	wrap := func(err error) error { return &ImportedError{Import: at, note: note, error: err} }
+	var sourceErr *SourceError
+	if errors.As(err, &sourceErr) {
+		cp := *sourceErr
+		cp.Pitfall = PitfallOf(sourceErr)
+		// The mark goes in the type error a located error wraps, which is
+		// what is kept of it when it is reported again (ConvertInferError).
+		var inferErr *InferError
+		if errors.As(sourceErr.Inner, &inferErr) {
+			inner := *inferErr
+			inner.Inner = wrap(inferErr.Inner)
+			cp.Inner = &inner
+		} else {
+			cp.Inner = wrap(sourceErr.Inner)
+		}
+		return &cp
+	}
+	var inferErr *InferError
+	if errors.As(err, &inferErr) {
+		cp := *inferErr
+		cp.Inner = wrap(inferErr.Inner)
+		return &cp
+	}
+	// Not an error of checking the module (it wasn't found, say): the note
+	// isn't about it.
+	return &ImportedError{Import: at, error: err}
 }

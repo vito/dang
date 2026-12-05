@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -100,12 +101,21 @@ ann 2.0; bo is DOWN; user cy, post news
 query Query($v0: String!) { f0: user(name: $v0) { name } f1: users { name } }
 nope at f0.0: {"code":"NOPE"}`
 
+// queryBlockFiles are the files of a script, main, importing Test.
 func queryBlockFiles(main string) map[string]string {
 	return map[string]string{
 		"dang.toml":       "[imports.Test]\nschema = \"schema.graphqls\"\n",
 		"schema.graphqls": queryTestSchema,
 		"main.dang":       main,
 	}
+}
+
+// webFiles are queryBlockFiles for a module declaring the web target, as
+// one compiled to JS must (see ContextWithTarget).
+func webFiles(main string) map[string]string {
+	files := queryBlockFiles(main)
+	files["dang.toml"] = "target = \"web\"\n\n" + files["dang.toml"]
+	return files
 }
 
 // A query block is the same Query in both backends: the same document and
@@ -119,7 +129,7 @@ func TestQueryBlock(t *testing.T) {
 	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
 	require.Equal(t, queryBlockWant, strings.TrimSpace(out.String()))
 
-	jsDir := writeFiles(t, queryBlockFiles(queryBlockProgram))
+	jsDir := writeFiles(t, webFiles(queryBlockProgram))
 	js, err := CompileJS(context.Background(), filepath.Join(jsDir, "main.dang"), JSOptions{})
 	require.NoError(t, err)
 	node, err := exec.LookPath("node")
@@ -172,7 +182,7 @@ pub out: String! {
 	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
 	require.Equal(t, want, strings.TrimSpace(out.String()))
 
-	jsDir := writeFiles(t, queryBlockFiles(program))
+	jsDir := writeFiles(t, webFiles(program))
 	js, err := CompileJS(context.Background(), filepath.Join(jsDir, "main.dang"), JSOptions{})
 	require.NoError(t, err)
 	node, err := exec.LookPath("node")
@@ -226,7 +236,7 @@ pub out: String! { toString(q.decode("{\"data\": {\"f0\": null}}")) }
 	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
 	require.Equal(t, "null", strings.TrimSpace(out.String()))
 
-	jsDir := writeFiles(t, queryBlockFiles(program))
+	jsDir := writeFiles(t, webFiles(program))
 	js, err := CompileJS(context.Background(), filepath.Join(jsDir, "main.dang"), JSOptions{})
 	require.NoError(t, err)
 	node, err := exec.LookPath("node")
@@ -361,47 +371,21 @@ func TestQueryBlockRefused(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			src := "import Test\n\nlet who = \"x\"\n\nlet held = users\n\npub q = GraphQL.query {\n  " + tc.body + "\n}\n"
-			dir := writeFiles(t, queryBlockFiles(src))
+			// A script holds a GraphQL object; on the web target that is
+			// refused before the block is (see TestWebTargetRefused).
+			held := "let held = users\n\n"
+			src := "import Test\n\nlet who = \"x\"\n\n%spub q = GraphQL.query {\n  " + tc.body + "\n}\n"
+			dir := writeFiles(t, queryBlockFiles(fmt.Sprintf(src, held)))
 			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+			require.ErrorContains(t, err, tc.want)
+			if strings.Contains(tc.body, "held") {
+				return
+			}
+			dir = writeFiles(t, webFiles(fmt.Sprintf(src, "")))
+			err = RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
 			require.ErrorContains(t, err, tc.want)
 			_, err = CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
-}
-
-// A web app, a program importing Live, runs GraphQL only in query blocks:
-// anywhere else is a check error, whichever backend runs it. Fragments, the
-// types of the data and the data itself are anywhere.
-func TestQueryBlockWebApp(t *testing.T) {
-	head := "import Live\nimport Test\n\nfragment Named on User {{ name }}\n\n"
-	ok := head + "let nameOf(u: Named!): String! { u.name }\n\nlet q = query { users.{{ ...Named }} }.map { us => us.map { u => nameOf(u) } }\n"
-	dir := writeFiles(t, queryBlockFiles(ok))
-	require.NoError(t, RunFile(context.Background(), filepath.Join(dir, "main.dang"), false))
-	_, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
-	require.NoError(t, err)
-
-	for name, src := range map[string]string{
-		"a root field":     "let us = users.{{ name }}\n",
-		"a qualified one":  "let us = Test.users.{{ name }}\n",
-		"a root selection": "let us = Test.{{ users.{{ name }} }}\n",
-		"a leaf":           "let n: String = user(name: \"x\").name\n",
-		"in a function":    "let f(n: String!): String! { user(name: n).{{name}}!.name }\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			dir := writeFiles(t, queryBlockFiles(head+src))
-			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
-			require.ErrorContains(t, err, "GraphQL outside a query block")
-			_, err = CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
-			require.ErrorContains(t, err, "GraphQL outside a query block")
-		})
-	}
-
-	// Nor does a web app send a query itself.
-	dir = writeFiles(t, queryBlockFiles(head+"let us = GraphQL.run(GraphQL.query { users.{{ name }} })\n"))
-	err = RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
-	require.ErrorContains(t, err, "fetch it with Live's query")
-	_, err = CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
-	require.ErrorContains(t, err, "fetch it with Live's query")
 }

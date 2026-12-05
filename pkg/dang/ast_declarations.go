@@ -877,7 +877,7 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 				if refErr := r.functionRefAssignmentError(ctx, env, fresh, targetType, valueType); refErr != nil {
 					return nil, refErr
 				}
-				return nil, fmt.Errorf("Reassignment.Infer: cannot assign %s to %s: %w", valueType, targetType, err)
+				return nil, queryAsData(ctx, valueType, fmt.Errorf("Reassignment.Infer: cannot assign %s to %s: %w", valueType, targetType, err))
 			}
 			r.Value = wrapCoerce(r.Value, targetType, materializePathForNode(r.Target))
 			// A possibly-null value ends any narrowing of the target.
@@ -2055,6 +2055,7 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 					mod, err = loadStdModule(ctx, i.Name.Name, config.stdDir)
 				} else {
 					mod, err = loadDangModule(ctx, i.Name.Name, config.DangModuleDir)
+					err = importedErrors(ctx, i, config.DangModuleDir, err)
 				}
 				if err != nil {
 					return nil, err

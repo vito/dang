@@ -8,6 +8,9 @@ package dang
 // the document, written when the block is checked, the variables' values,
 // and a decoder of the response. Nothing in such a block runs a query.
 //
+// On the web target a GraphQL expression is a query block with no block
+// written, read by the same planner (see implicit_query.go).
+//
 // A body is one of:
 //   - a selection from an import's root fields, its receiver the import:
 //     `Test.{{ ...Me, info: serverInfo.{{version}} }}`, named fragments on
@@ -104,12 +107,59 @@ func queryError(n SourceLocatable, format string, args ...any) error {
 type queryBuilder struct {
 	plan *queryPlan
 	env  hm.Env
+	// implicit is set for an implicit query block: a GraphQL expression
+	// on the web target (see implicit_query.go). What is refused is the
+	// same, said of the expression rather than of a block.
+	implicit bool
 }
 
 // buildQueryPlan checks a query block's body, inferred already, and builds
 // its plan.
 func buildQueryPlan(env hm.Env, body Node) (*queryPlan, error) {
-	b := &queryBuilder{plan: &queryPlan{}, env: env}
+	return (&queryBuilder{plan: &queryPlan{}, env: env}).build(body)
+}
+
+// buildImplicitQueryPlan is buildQueryPlan for an implicit query block,
+// whose body is the GraphQL expression n.
+func buildImplicitQueryPlan(env hm.Env, n Node) (*queryPlan, error) {
+	return (&queryBuilder{plan: &queryPlan{}, env: env, implicit: true}).build(n)
+}
+
+// heldObject is the error of a GraphQL object that is the query's value, or
+// one of its fields': what names it, and the field to select from.
+func (b *queryBuilder) heldObject(n SourceLocatable, name, field string) error {
+	if b.implicit {
+		return queryError(n, "on the web target a GraphQL object can't be held: select its fields, %s.{{ ... }}", field)
+	}
+	return queryError(n, "%s is a GraphQL object, not data: select its fields, %s.{{ ... }}", name, field)
+}
+
+// notFromRoot is the error of GraphQL selected from a value at n, described
+// by what, rather than from a root field of an import.
+func (b *queryBuilder) notFromRoot(n SourceLocatable, what string) error {
+	if b.implicit {
+		return queryError(n, "on the web target a GraphQL object can't be held, and %s holds one: a query starts at a root field of a GraphQL import and selects its data in the same expression", what)
+	}
+	return queryError(n, "%s is not a root field of a GraphQL import: a query block selects from the import's root fields", what)
+}
+
+// mutationError is the error of a mutation, which no query describes.
+func (b *queryBuilder) mutationError(n SourceLocatable) error {
+	if b.implicit {
+		return queryError(n, "a web app can't run a mutation yet: on the web target GraphQL only describes queries, which a host sends")
+	}
+	return queryError(n, "a query block only queries: it can't describe a mutation, and a web app can't run one yet")
+}
+
+// expectedTypeID is the error of an ID that Dang reads as an object.
+func (b *queryBuilder) expectedTypeID(n SourceLocatable, name string) error {
+	if b.implicit {
+		return queryError(n, "%s is an ID that Dang reads as an object (@expectedType): on the web target a query could only select it as data, which isn't supported yet", name)
+	}
+	return queryError(n, "%s is an ID that Dang reads as an object (@expectedType): a query block selects it as data only, which isn't supported yet", name)
+}
+
+func (b *queryBuilder) build(body Node) (*queryPlan, error) {
 	shape, err := b.shapeOf(queryBody(body))
 	if err != nil {
 		return nil, err
@@ -244,9 +294,9 @@ func (b *queryBuilder) rootSelectionShape(o *ObjectSelection, query *Type) (*que
 			}
 			text.WriteString(" }")
 		case !gqlIsLeaf(query.SourceSchema, named):
-			return nil, queryError(fs.errorNode(), "%s is a GraphQL object, not data: select its fields, %s.{{ ... }}", fs.OutputKey(), fs.Name)
+			return nil, b.heldObject(fs.errorNode(), fs.OutputKey(), fs.Name)
 		case gqlChainType(fs.GetInferredType()) != nil:
-			return nil, queryError(fs.errorNode(), "%s is an ID that Dang reads as an object (@expectedType): a query block selects it as data only, which isn't supported yet", fs.OutputKey())
+			return nil, b.expectedTypeID(fs.errorNode(), fs.OutputKey())
 		}
 		b.plan.fields = append(b.plan.fields, text.String())
 		if b.plan.rootName == "" {
@@ -284,24 +334,33 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 		switch x := cur.(type) {
 		case *Symbol:
 			steps = append([]chainStep{{node, x.Name, args}}, steps...)
+			if x.gqlEntry != nil && x.gqlEntry.mutation {
+				return nil, nil, b.mutationError(x)
+			}
 			q := b.rootQueryType(node, x.Name)
 			if q == nil {
-				return nil, nil, queryError(x, "%s is not a root field of a GraphQL import: a query block selects from the import's root fields", x.Name)
+				return nil, nil, b.notFromRoot(x, x.Name)
 			}
 			return q, steps, nil
 		case *Select:
 			steps = append([]chainStep{{node, x.Field.Name, args}}, steps...)
-			if x.Field.Name == "Mutation" {
-				return nil, nil, queryError(x, "a query block only queries: a web app can't run a mutation yet")
+			if x.gqlEntry != nil && x.gqlEntry.mutation {
+				return nil, nil, b.mutationError(x)
 			}
 			if q := importQueryRoot(x.Receiver.GetInferredType()); q != nil {
 				return q, steps, nil
 			}
 			if gqlChainType(x.Receiver.GetInferredType()) == nil {
+				if b.implicit {
+					return nil, nil, b.notFromRoot(x, shortSource(x, "."+x.Field.Name))
+				}
 				return nil, nil, queryError(x, "a query block only describes what to fetch, and .%s computes with the data (a %s): compute with it in .map", x.Field.Name, FormatType(x.Receiver.GetInferredType()))
 			}
 			cur = unwrapGrouped(x.Receiver)
 		default:
+			if b.implicit {
+				return nil, nil, b.notFromRoot(cur, shortSource(cur, "this"))
+			}
 			return nil, nil, queryError(cur, "a query block selects GraphQL from an import's root fields")
 		}
 	}
@@ -390,14 +449,16 @@ func (b *queryBuilder) rootShape(n Node, chainNode Node, sel *ObjectSelection) (
 		last := i == len(steps)-1
 		leaf := gqlIsLeaf(schema, named)
 		switch {
+		case leaf && gqlChainType(step.node.GetInferredType()) != nil:
+			return nil, b.expectedTypeID(step.node, step.name)
 		case !last && leaf:
 			return nil, queryError(steps[i+1].node, "%s is a %s: it has no fields to select", step.name, named)
 		case last && sel == nil && !leaf:
-			return nil, queryError(step.node, "%s is a GraphQL object, not data: select its fields, %s.{{ ... }}", step.name, step.name)
+			return nil, b.heldObject(step.node, step.name, shortSource(n, step.name))
 		case last && sel != nil && leaf:
 			return nil, queryError(sel, "%s is a %s: it has no fields to select", step.name, named)
-		case last && leaf && gqlChainType(step.node.GetInferredType()) != nil:
-			return nil, queryError(step.node, "%s is an ID that Dang reads as an object (@expectedType): a query block selects it as data only, which isn't supported yet", step.name)
+		case last && sel == nil && fnTypeOf(step.node.GetInferredType()) != nil:
+			return nil, queryError(step.node, "%s takes arguments: call it, %s(...)", step.name, step.name)
 		}
 		typeName = named
 	}
@@ -445,6 +506,9 @@ func (b *queryBuilder) fieldText(w *strings.Builder, n SourceLocatable, field *F
 			continue
 		}
 		if tt := gqlChainType(v.GetInferredType()); tt != nil {
+			if b.implicit {
+				return queryError(v, "a GraphQL %s as an argument: on the web target a query's arguments are data, so pass its id, from a query fetched before (see Cmd.andThen)", tt.Named)
+			}
 			return queryError(v, "a GraphQL %s as an argument: a query block's arguments are data, so pass its id, selected in a query before (see Cmd.andThen)", tt.Named)
 		}
 		idx := len(b.plan.vars)
@@ -475,6 +539,9 @@ func (b *queryBuilder) selectionSet(w *strings.Builder, n SourceLocatable, schem
 	w.WriteString("__typename")
 	for _, frag := range frags {
 		if len(frag.Fields) == 0 {
+			if b.implicit {
+				return queryError(n, "... on %s selects no fields: on the web target a fragment selects data, as a GraphQL object can't be held", frag.TypeName.Name)
+			}
 			return queryError(n, "... on %s selects no fields: in a query block, a fragment selects data", frag.TypeName.Name)
 		}
 		name := frag.TypeName.Name
@@ -512,9 +579,9 @@ func (b *queryBuilder) fieldsText(w *strings.Builder, schema *introspection.Sche
 			}
 			w.WriteString(" }")
 		case !gqlIsLeaf(schema, named):
-			return queryError(at, "%s is a GraphQL object, not data: select its fields, %s.{{ ... }}", fs.OutputKey(), fs.Name)
+			return b.heldObject(at, fs.OutputKey(), fs.Name)
 		case gqlChainType(fs.GetInferredType()) != nil:
-			return queryError(at, "%s is an ID that Dang reads as an object (@expectedType): a query block selects it as data only, which isn't supported yet", fs.OutputKey())
+			return b.expectedTypeID(at, fs.OutputKey())
 		}
 	}
 	return nil

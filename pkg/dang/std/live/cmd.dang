@@ -133,7 +133,9 @@ type Cmd[+m] {
 
 """
 The command fetching q, a GraphQL query of one of the app's imports, which
-answers with its data (a Cmd[r], whose map makes the message). The host
+answers with its data (a Cmd[r], whose map makes the message). In a web app
+(target = "web") a GraphQL expression is such a query, which nothing sends
+until it is fetched: `fetch(users.{{name}}).map { us => Loaded(us) }`. The host
 performs it as it does any command: it sends q's request to the import, a
 browser through its host (which holds the credentials), and answers with
 the response. A GraphQL error in it raises, as decode does (see rescuing).
