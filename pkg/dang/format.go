@@ -1665,9 +1665,17 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 		}
 	}
 
-	multiline := hasDocString || wasMultiline || f.col+totalLen > maxLineLength
+	// A comment in the list keeps its line, so the parameters keep theirs.
+	closeLine := f.paramListCloseLine(params)
+	hasComments := f.hasCommentsInParams(params, parentLine, closeLine)
+
+	multiline := hasDocString || wasMultiline || hasComments || f.col+totalLen > maxLineLength
 
 	if multiline {
+		// A comment after the opening parenthesis stays there.
+		if parentLine > 0 && len(params) > 0 && nodeEffectiveStartLine(params[0]) > parentLine {
+			f.emitTrailingComment(parentLine)
+		}
 		f.newline()
 		// Arguments start a nested list at the declaration line. In particular,
 		// don't let a prefix directive's line make the first argument look like
@@ -1679,12 +1687,29 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 			for _, param := range params {
 				f.emitCommentsForNode(param)
 				f.writeIndent()
-				f.formatArgDecl(param)
+				f.formatParamBeforeComma(param)
 				f.write(",")
+				// A comment after the parameter follows its comma, and a
+				// parameter on several lines ends on its last one, so that
+				// the next isn't taken to follow a blank line.
+				if endLine := nodeEndLine(param); endLine > 0 {
+					f.emitTrailingComment(endLine)
+					if endLine > f.lastLine {
+						f.lastLine = endLine
+					}
+				}
 				f.newline()
+			}
+			// Comments after the last parameter (a commented-out one, say)
+			// stay inside the parentheses.
+			if closeLine > 0 {
+				f.emitCommentsBeforeClose(closeLine)
 			}
 		})
 		f.writeIndent()
+		if closeLine > f.lastLine {
+			f.lastLine = closeLine
+		}
 	} else {
 		for i, param := range params {
 			if i > 0 {
@@ -1693,6 +1718,89 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 			f.formatArgDecl(param)
 		}
 	}
+}
+
+// formatParamBeforeComma writes a parameter, leaving a comment on its last
+// line for the caller to emit after the comma that follows it.
+func (f *Formatter) formatParamBeforeComma(param *FieldDecl) {
+	depth := len(f.deferredCommentLines)
+	f.deferredCommentLines = append(f.deferredCommentLines, nodeEndLine(param))
+	defer func() { f.deferredCommentLines = f.deferredCommentLines[:depth] }()
+	f.formatArgDecl(param)
+}
+
+// paramListCloseLine returns the source line of the parenthesis closing a
+// parameter list, or 0 when it can't be told. Locations don't record it, so
+// it is found in the source, after the parameter written last: only
+// whitespace, a trailing comma and comments can come between the two.
+func (f *Formatter) paramListCloseLine(params []*FieldDecl) int {
+	var end *SourcePosition
+	for _, param := range params {
+		loc := param.GetSourceLocation()
+		if loc == nil || loc.End == nil {
+			return 0
+		}
+		if end == nil || loc.End.Line > end.Line || (loc.End.Line == end.Line && loc.End.Column > end.Column) {
+			end = loc.End
+		}
+	}
+	if end == nil {
+		return 0
+	}
+	offset := f.lineColumnToOffset(end.Line, end.Column)
+	if offset < 0 {
+		return 0
+	}
+	line := end.Line
+	for ; offset < len(f.source); offset++ {
+		switch f.source[offset] {
+		case ')':
+			return line
+		case '\n':
+			line++
+		case ' ', '\t', '\r', ',':
+		case '#':
+			// A comment runs to the end of its line.
+			for offset+1 < len(f.source) && f.source[offset+1] != '\n' {
+				offset++
+			}
+		default:
+			return 0
+		}
+	}
+	return 0
+}
+
+// hasCommentsInParams reports whether a comment not yet written is in a
+// parameter list, outside its parameters: after the opening parenthesis on
+// parentLine, above or after a parameter, or before the closing parenthesis
+// on closeLine. Either line is 0 when unknown.
+func (f *Formatter) hasCommentsInParams(params []*FieldDecl, parentLine, closeLine int) bool {
+	// Comments on lines from first up to, not including, next.
+	between := func(first, next int) bool {
+		if first <= 0 || next <= first {
+			return false
+		}
+		for _, c := range f.comments {
+			if c.Line >= next {
+				break
+			}
+			if c.Line >= first && !f.emittedComments[c.Line] {
+				return true
+			}
+		}
+		return false
+	}
+	prevEnd := parentLine
+	for _, param := range params {
+		if between(prevEnd, nodeEffectiveStartLine(param)) {
+			return true
+		}
+		if endLine := nodeEndLine(param); endLine > prevEnd {
+			prevEnd = endLine
+		}
+	}
+	return between(prevEnd, closeLine)
 }
 
 func (f *Formatter) estimateArgLength(arg *FieldDecl) int {

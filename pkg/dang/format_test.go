@@ -2942,6 +2942,36 @@ func (FormatSuite) TestInterfaceMemberParams(ctx context.Context, t *testctx.T) 
 			params: "\n    # each step\n    &f(y: Int!): Int!,\n  ",
 		},
 		{
+			name:   "a comment after a parameter",
+			params: "\n    x: Int!, # how far\n    y: Int! = 2, # how wide\n  ",
+		},
+		{
+			name:           "a comment after the only parameter",
+			params:         "x: Int! # how far\n  ",
+			expectedParams: "\n    x: Int!, # how far\n  ",
+		},
+		{
+			name:   "a comment after the opening parenthesis",
+			params: " # how to go\n    x: Int!,\n  ",
+		},
+		{
+			name:   "a comment after the last parameter",
+			params: "\n    x: Int!,\n    # y: Int!,\n  ",
+		},
+		{
+			name:           "a comment after the last parameter of a list on one line",
+			params:         "x: Int!, y: Int!\n    # z: Int!,\n  ",
+			expectedParams: "\n    x: Int!,\n    y: Int!,\n    # z: Int!,\n  ",
+		},
+		{
+			name:   "comments in a block's own parameters",
+			params: "\n    &f(\n      x: Int!, # how far\n      # y: Int!,\n    ): Int!, # each step\n  ",
+		},
+		{
+			name:   "a parameter on several lines before another",
+			params: "\n    x: [Int!]! = [\n      1,\n      2,\n    ],\n    y: Int!,\n  ",
+		},
+		{
 			name:   "a list written over several lines",
 			params: "\n    x: Int!,\n    y: Int!,\n  ",
 		},
@@ -2995,6 +3025,71 @@ func (FormatSuite) TestInterfaceMemberParams(ctx context.Context, t *testctx.T) 
 				require.Equal(t, expected, result)
 			})
 		}
+	}
+}
+
+// The comments of a parameter list stay in it, and what follows the list
+// stays where it was: no comment moves past the closing parenthesis, and no
+// blank line appears after it.
+func (FormatSuite) TestParamListCommentsAmongMembers(ctx context.Context, t *testctx.T) {
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{
+			name: "interface members",
+			input: `interface Thing {
+  go(
+    x: Int!,
+  ): Int!
+  stop: Int!
+
+  """
+  Doc.
+  """
+  wait(
+    x: Int!,
+    # y: Int!,
+  ): Int! # done
+  # then
+  rest(x: Int!): Int!
+}
+`,
+		},
+		{
+			name: "methods and a constructor",
+			input: `type Thing {
+  go(
+    x: Int!,
+  ): Int! {
+    x
+  }
+
+  wait(
+    x: Int!,
+    # y: Int!,
+  ): Int! { # done
+    # then
+    x
+  }
+
+  new(
+    x: Int!, # how far
+    # y: Int!,
+  ) {
+    self
+  }
+}
+`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(ctx context.Context, t *testctx.T) {
+			result, err := FormatFile([]byte(tt.input))
+			require.NoError(t, err)
+			require.Equal(t, tt.input, result)
+		})
 	}
 }
 
