@@ -132,6 +132,10 @@ func (g *jsGen) expr(fn *jsFn, sc *jsScope, n Node) string {
 // exprAuto compiles an expression; auto says whether a bare reference to a
 // zero-arity function calls it (false under `&`).
 func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
+	// A GraphQL expression on the web target is the Query it describes.
+	if p := implicitPlanOf(n); p != nil {
+		return g.queryValue(fn, sc, p)
+	}
 	switch n := n.(type) {
 	case nil:
 		return "null"

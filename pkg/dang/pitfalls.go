@@ -94,6 +94,16 @@ var (
 		Docs:    docsURL("control-flow", "if-else"),
 		typeErr: isTruthiness,
 	}
+
+	// PitfallQueryAsData is a GraphQL query used as its data on the web
+	// target, where a GraphQL expression describes a query instead of
+	// running one (see implicit_query.go): the habit of a script.
+	PitfallQueryAsData = &Pitfall{
+		ID:      "query-as-data",
+		Hint:    "on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`",
+		Docs:    docsURL("web-apps", "graphql-on-the-web-target"),
+		typeErr: isQueryAsData,
+	}
 )
 
 // Pitfalls are all the pitfalls Dang recognizes. A parse failure is checked
@@ -103,6 +113,8 @@ var Pitfalls = []*Pitfall{
 	PitfallLogicalOperators,
 	PitfallLoopKeywords,
 	PitfallSingleBraceRecord,
+	// Before truthiness: a query used as a condition is this mistake.
+	PitfallQueryAsData,
 	PitfallTruthiness,
 }
 
