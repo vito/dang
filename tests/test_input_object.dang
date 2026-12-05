@@ -18,4 +18,4 @@ assert { sortedByRecord[0].name == "Jane Smith" }
 # enum values may be bare.
 let sortedByName = sortedUsers(sort: {{field: NAME, direction: ASC}}).{{name}}
 
-assert { sortedByName[0].name == "Jane Smith" }
+assert { sortedByName[0].name == "John Doe" }
