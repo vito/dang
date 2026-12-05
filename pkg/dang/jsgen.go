@@ -239,6 +239,16 @@ type jsGen struct {
 	fragMods   map[*FragmentDecl]*jsModule
 	fragScopes map[*FragmentDecl]*jsScope
 
+	// ifaceAliases are the aliases calls through interfaces use, "" for a
+	// member called directly, in aliasOrder (see ifaceMethod).
+	ifaceAliases map[jsIfaceMember]string
+	aliasOrder   []jsIfaceMember
+
+	// elemTags are the element types lists and maps record, and elemPats
+	// those list and map patterns name (see elemTag).
+	elemTags []hm.Type
+	elemPats []hm.Type
+
 	out     strings.Builder
 	pending []*jsDecl
 	fnID    int
@@ -258,6 +268,8 @@ func newJSGen(opts JSOptions) *jsGen {
 		schemaIDs:   map[*introspection.Schema]int{},
 		fragMods:    map[*FragmentDecl]*jsModule{},
 		fragScopes:  map[*FragmentDecl]*jsScope{},
+
+		ifaceAliases: map[jsIfaceMember]string{},
 	}
 }
 
@@ -514,6 +526,8 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	out.WriteString(strings.Join(g.bases, ""))
 	out.WriteString(g.descTable())
 	out.WriteString(body.String())
+	out.WriteString(g.ifaceAliasJS())
+	out.WriteString(g.elemTable())
 	out.WriteString(g.jsSetup())
 	out.WriteString(strings.Join(g.frags, ""))
 	out.WriteString(stmts.String())

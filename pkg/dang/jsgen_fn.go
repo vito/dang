@@ -2,7 +2,10 @@ package dang
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/vito/dang/v2/pkg/hm"
 )
 
 // jsFn is the JS function being emitted: its statements, temporaries and
@@ -97,13 +100,17 @@ func (fn *jsFn) body(depth int) string {
 	pad := strings.Repeat("  ", depth)
 	lines := *fn.lines
 	if fn.catchReturn {
-		wrapped := []string{"try {"}
+		// A token per call: a block returns from the activation it was
+		// made in, not from a recursive call of the same function that
+		// happens to be running it.
+		token := fn.returnToken()
+		wrapped := []string{"const " + token + " = {};", "try {"}
 		for _, l := range lines {
 			wrapped = append(wrapped, "  "+l)
 		}
 		wrapped = append(wrapped,
 			"} catch ($e) {",
-			fmt.Sprintf("  if ($e instanceof $Return && $e.fn === %d) return $e.value;", fn.id),
+			fmt.Sprintf("  if ($e instanceof $Return && $e.fn === %s) return $e.value;", token),
 			"  throw $e;",
 			"}")
 		lines = wrapped
@@ -115,6 +122,12 @@ func (fn *jsFn) body(depth int) string {
 		b.WriteString(pad + l + "\n")
 	}
 	return b.String()
+}
+
+// returnToken names the object identifying one call of fn, which a `return`
+// in a block made during that call throws to reach it.
+func (fn *jsFn) returnToken() string {
+	return fmt.Sprintf("$ret%d", fn.id)
 }
 
 // funcOf returns the function a `return` here exits.
@@ -715,6 +728,13 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase) string {
 		v.ref = true
 		names = append(names, js)
 	}
+	for _, tv := range numericParams(fb) {
+		// Which number each Numeric type parameter stands for, passed
+		// after the parameters (see numericArgs).
+		js := fn.local("$num")
+		sc.bind(numericKey(tv), js)
+		names = append(names, js)
+	}
 	// A default sees the parameters before its own, not its own or later
 	// ones: those names still refer outward.
 	dsc := newJSScope(sc.parent)
@@ -775,6 +795,276 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase) string {
 		fn.emit("}")
 	}
 	return strings.Join(names, ", ")
+}
+
+// Calls through an interface pass arguments in the interface's parameter
+// order, but an implementation may declare them in another (only names
+// must match). For a member some implementation reorders, every class
+// satisfying the interface gets an interface-shaped alias that reorders the
+// arguments for its own method, and calls through the interface call the
+// alias. Calls on a class's own type stay positional in its order.
+
+type jsIfaceMember struct {
+	iface *Type
+	name  string
+}
+
+// ifaceMethod returns the JS method a call of member name through a value
+// of interface type tt calls: the member itself, or its alias when some
+// class satisfying the interface orders its parameters differently.
+func (g *jsGen) ifaceMethod(tt *Type, name string) string {
+	iface := canonicalModule(tt).Origin()
+	key := jsIfaceMember{iface, name}
+	if alias, ok := g.ifaceAliases[key]; ok {
+		if alias == "" {
+			return name
+		}
+		return alias
+	}
+	want := paramNames(jsFnType(memberType(iface, name)))
+	alias := ""
+	if len(want) > 1 {
+		for _, d := range g.ifaceClasses(iface) {
+			if f := declMethod(d, name); f != nil && !sameParamOrder(f, want) {
+				alias = fmt.Sprintf("$%s$i%d", name, len(g.aliasOrder))
+				g.aliasOrder = append(g.aliasOrder, key)
+				break
+			}
+		}
+	}
+	g.ifaceAliases[key] = alias
+	if alias == "" {
+		return name
+	}
+	return alias
+}
+
+// ifaceClasses are the class declarations of the object types that satisfy
+// iface.
+func (g *jsGen) ifaceClasses(iface *Type) []*jsDecl {
+	var decls []*jsDecl
+	for typ, d := range g.types {
+		if d.kind != jsDeclClass || typ.Kind != ObjectKind {
+			continue
+		}
+		if typ.ImplementsInterface(iface) || iface.isStructural() && satisfies(typ, iface) {
+			decls = append(decls, d)
+		}
+	}
+	slices.SortFunc(decls, func(a, b *jsDecl) int { return strings.Compare(a.js, b.js) })
+	return decls
+}
+
+// declMethod is the method a class declaration declares under name, if any.
+func declMethod(d *jsDecl, name string) *FunDecl {
+	od, ok := d.node.(*ObjectDecl)
+	if !ok {
+		return nil
+	}
+	for _, form := range od.Value.Forms {
+		if f, ok := form.(*FieldDecl); ok && f.Name.Name == name {
+			return f.funDecl()
+		}
+	}
+	return nil
+}
+
+// sameParamOrder reports whether f takes the parameters want names first,
+// in that order.
+func sameParamOrder(f *FunDecl, want []string) bool {
+	if len(f.Args) < len(want) {
+		return false
+	}
+	for i, name := range want {
+		if f.Args[i].Name.Name != name {
+			return false
+		}
+	}
+	return true
+}
+
+// ifaceAliasJS defines the aliases calls through interfaces use, on the
+// classes emitted (a local type's on its base class, which each
+// evaluation's class extends).
+func (g *jsGen) ifaceAliasJS() string {
+	var b strings.Builder
+	for _, key := range g.aliasOrder {
+		alias := g.ifaceAliases[key]
+		ft := jsFnType(memberType(key.iface, key.name))
+		want := paramNames(ft)
+		block := ft != nil && ft.Block() != nil
+		params := slices.Clone(want)
+		if block {
+			params = append(params, "$blk")
+		}
+		for i := range params {
+			params[i] = "$" + params[i]
+		}
+		for _, d := range g.ifaceClasses(key.iface) {
+			if !d.emitted {
+				continue
+			}
+			var args []string
+			if f := declMethod(d, key.name); f != nil {
+				for _, a := range f.Args {
+					if slices.Contains(want, a.Name.Name) {
+						args = append(args, "$"+a.Name.Name)
+					} else {
+						args = append(args, "void 0")
+					}
+				}
+				if f.BlockParam != nil && block {
+					args = append(args, "$blk")
+				}
+			} else {
+				// A stored function, or a method of another shape: called
+				// as the interface orders its parameters.
+				args = params
+			}
+			fmt.Fprintf(&b, "%s.prototype.%s = function (%s) { return this%s(%s); };\n",
+				d.js, alias, strings.Join(params, ", "), jsMember(key.name), strings.Join(args, ", "))
+		}
+	}
+	return b.String()
+}
+
+// A JS number can't say whether it is an Int or a Float (7 or 7.0), so the
+// body of `halve[a: Numeric](x: a!): a! { x / 2 }` can't tell Int division
+// from Float division by its operands. A function with Numeric type
+// parameters takes, after its parameters, one more argument per such
+// parameter saying which number it stands for in the call: true for Int,
+// false for Float. Direct calls pass them; a call that can't (through a
+// function value, say) passes nothing, and the operations that depend on
+// it raise rather than guess.
+
+// funcBase is fd's function, or nil.
+func funcBase(fd *FunDecl) *FunctionBase {
+	if fd == nil {
+		return nil
+	}
+	return &fd.FunctionBase
+}
+
+// declFunc is the function a top-level function declaration declares.
+func declFunc(d *jsDecl) *FunctionBase {
+	if f, ok := d.node.(*FieldDecl); ok {
+		return funcBase(f.funDecl())
+	}
+	return nil
+}
+
+// numericParams are fb's type parameters bounded by Numeric.
+func numericParams(fb *FunctionBase) []hm.TypeVariable {
+	var vars []hm.TypeVariable
+	for _, p := range fb.typeParams {
+		if tv := p.variable(); tv.Has(numericConstraint.Constraint) {
+			vars = append(vars, tv)
+		}
+	}
+	return vars
+}
+
+// numericKey is the scope name of the argument saying which number tv
+// stands for, however the variable is written (rigid in the body, bounded
+// or not).
+func numericKey(tv hm.TypeVariable) string {
+	return fmt.Sprintf("$num:%v", hm.Rigid(tv.Unbounded()))
+}
+
+// numericKind is the JS of which number a value of type t is where sc is:
+// "true" for an Int, "false" for a Float, the argument of the enclosing
+// call for a Numeric type parameter, or "" where it isn't known.
+func (g *jsGen) numericKind(sc *jsScope, t hm.Type) string {
+	switch {
+	case isType(t, IntType):
+		return "true"
+	case isType(t, FloatType):
+		return "false"
+	}
+	tv, ok := numericVar(t)
+	if !ok {
+		return ""
+	}
+	key := numericKey(tv)
+	for s := sc; s != nil; s = s.parent {
+		if v, ok := s.vars[key]; ok {
+			return v.js
+		}
+	}
+	return ""
+}
+
+// numericArgs are the arguments saying which numbers the Numeric type
+// parameters of fb, the callee, stand for in call c, "void 0" where that
+// isn't known here.
+func (g *jsGen) numericArgs(sc *jsScope, fb *FunctionBase, c *FunCall) []string {
+	vars := numericParams(fb)
+	if len(vars) == 0 || fb.Inferred == nil {
+		return nil
+	}
+	// What the variables stand for, read off the arguments' types and the
+	// call's result type (the callee's own type isn't instantiated).
+	subs := map[string]hm.Type{}
+	if rec, ok := fb.Inferred.Arg().(*RecordType); ok {
+		pos := 0
+		for _, a := range c.Args {
+			key := a.Key
+			if key == "" && a.Positional && pos < len(rec.Fields) {
+				key = rec.Fields[pos].Key
+			}
+			if a.Positional {
+				pos++
+			}
+			if scheme, ok := rec.SchemeOf(key); ok {
+				declared, _ := scheme.Type()
+				bindNumericVars(subs, declared, staticType(a.Value))
+			}
+		}
+	}
+	bindNumericVars(subs, fb.Inferred.Ret(false), c.GetInferredType())
+	args := make([]string, len(vars))
+	for i, tv := range vars {
+		args[i] = "void 0"
+		if t, ok := subs[numericKey(tv)]; ok {
+			if kind := g.numericKind(sc, t); kind != "" {
+				args[i] = kind
+			}
+		}
+	}
+	return args
+}
+
+// bindNumericVars records in subs, by numericKey, what the type variables
+// of declared stand for in actual, the type of a value given for it.
+func bindNumericVars(subs map[string]hm.Type, declared, actual hm.Type) {
+	if declared == nil || actual == nil {
+		return
+	}
+	declared, actual = hm.ResolveWeak(declared), hm.ResolveWeak(actual)
+	if nn, ok := declared.(hm.NonNullType); ok {
+		declared = nn.Type
+	}
+	if nn, ok := actual.(hm.NonNullType); ok {
+		actual = nn.Type
+	}
+	switch d := declared.(type) {
+	case hm.TypeVariable:
+		if _, done := subs[numericKey(d)]; !done {
+			subs[numericKey(d)] = actual
+		}
+	case hm.NullableTypeVariable:
+		if _, done := subs[numericKey(d.TypeVariable)]; !done {
+			subs[numericKey(d.TypeVariable)] = actual
+		}
+	case ListType:
+		if a, ok := actual.(ListType); ok {
+			bindNumericVars(subs, d.Type, a.Type)
+		}
+	case MapType:
+		if a, ok := actual.(MapType); ok {
+			bindNumericVars(subs, d.Type, a.Type)
+		}
+	}
 }
 
 // classBoundary returns the class whose members sc sees, if any.

@@ -19,7 +19,13 @@ func (g *jsGen) coerce(fn *jsFn, sc *jsScope, c *Coerce, auto bool) string {
 	v := g.exprAuto(fn, sc, c.Expr, auto)
 	if !coerceAtRuntime(c) {
 		// Anything else is a String becoming a custom scalar, if anything.
-		return g.materializeAt(fn, c, v, staticType(c.Expr), c.Target, c.Path)
+		v = g.materializeAt(fn, c, v, staticType(c.Expr), c.Target, c.Path)
+		if tag := g.elemTag(c.Target); tag >= 0 {
+			// A list or map that reaches a typed boundary has the
+			// boundary's type, and records it, as in the interpreter.
+			v = fmt.Sprintf("$retag(%s, %d)", v, tag)
+		}
+		return v
 	}
 	return g.matJS(sc, v, g.typeDescAt(c, c.Target), c.Path)
 }

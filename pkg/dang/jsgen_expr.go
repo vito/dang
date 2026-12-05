@@ -169,7 +169,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		return g.template(fn, sc, n)
 	case *List:
 		vals := g.exprs(fn, sc, n.Elements)
-		return "[" + strings.Join(vals, ", ") + "]"
+		return g.tagged("["+strings.Join(vals, ", ")+"]", n.GetInferredType())
 	case *MapLiteral:
 		var nodes []Node
 		for _, e := range n.Entries {
@@ -180,7 +180,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		for i := 0; i < len(vals); i += 2 {
 			pairs = append(pairs, "["+vals[i]+", "+vals[i+1]+"]")
 		}
-		return "new Map([" + strings.Join(pairs, ", ") + "])"
+		return g.tagged("new Map(["+strings.Join(pairs, ", ")+"])", n.GetInferredType())
 	case *ObjectLiteral:
 		return g.record(fn, sc, n)
 	case *Block:
@@ -195,10 +195,17 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		return g.call(fn, sc, n)
 	case *Index:
 		vals := g.exprs(fn, sc, []Node{n.Receiver, n.Index})
+		at := fmt.Sprintf("$at(%s, %s)", vals[0], vals[1])
 		if isMapType(n.Receiver.GetInferredType()) {
-			return fmt.Sprintf("$mget(%s, %s)", vals[0], vals[1])
+			at = fmt.Sprintf("$mget(%s, %s)", vals[0], vals[1])
 		}
-		return fmt.Sprintf("$at(%s, %s)", vals[0], vals[1])
+		if auto && indexAutoCalls(n) {
+			// A zero-arity function read out of a collection (`[&f][i]`)
+			// reads as its result, as inference typed it: a missing one is
+			// null.
+			return "$call0(" + at + ")"
+		}
+		return at
 	case *BlockArg:
 		return g.blockArg(fn, sc, n)
 	case *DotApply:
@@ -240,7 +247,8 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *UnaryMinus:
 		return "(-" + g.paren(g.expr(fn, sc, n.Expr)) + ")"
 	case *NonNullAssert:
-		return "$nn(" + g.expr(fn, sc, n.Expr) + ")"
+		// `f!(args)` calls the function: f isn't auto-called first.
+		return "$nn(" + g.exprAuto(fn, sc, n.Expr, auto) + ")"
 	case *Equality:
 		return g.equality(fn, sc, n.Left, n.Right, false)
 	case *Inequality:
@@ -319,6 +327,23 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		return g.selection(fn, sc, n, recv, n.Receiver.GetInferredType(), n.Fields)
 	}
 	return g.failAt(n, "unsupported node %T", n)
+}
+
+// indexAutoCalls reports whether reading n calls what it reads: a function
+// any call of which may pass no arguments, where inference auto-called it.
+func indexAutoCalls(n *Index) bool {
+	if !n.AutoCall || n.keepCallable {
+		return false
+	}
+	var elem hm.Type
+	switch recv := baseType(n.Receiver.GetInferredType()).(type) {
+	case ListType:
+		elem = recv.Type
+	case MapType:
+		elem = recv.Type
+	}
+	ft := jsFnType(elem)
+	return ft != nil && canAutoCallFunctionType(ft)
 }
 
 func (g *jsGen) paren(js string) string {
@@ -521,7 +546,7 @@ func staticType(n Node) hm.Type {
 
 // display renders a value as interpolation and toString do, using its
 // static type where the runtime can't tell (a Float holding an integer).
-func (g *jsGen) display(js string, t hm.Type) string {
+func (g *jsGen) display(sc *jsScope, js string, t hm.Type) string {
 	nn := isNonNull(t)
 	switch {
 	case isType(t, StringType) && nn:
@@ -530,6 +555,15 @@ func (g *jsGen) display(js string, t hm.Type) string {
 		return "$dispFloat(" + js + ")"
 	case isType(t, IntType) && nn:
 		return "String(" + js + ")"
+	}
+	if _, ok := numericVar(t); ok {
+		// A Numeric type parameter's value: which number it is comes
+		// with the call (see numericArgs).
+		kind := g.numericKind(sc, t)
+		if kind == "" {
+			kind = "void 0"
+		}
+		return "$dispNum(" + kind + ", " + js + ")"
 	}
 	if lt, ok := baseType(t).(ListType); ok && isType(lt.Type, FloatType) {
 		return "$dispFloats(" + js + ")"
@@ -579,7 +613,7 @@ func (g *jsGen) template(fn *jsFn, sc *jsScope, t *Template) string {
 			}
 			continue
 		}
-		parts = append(parts, g.display(vals[i], staticType(p.Expr)))
+		parts = append(parts, g.display(sc, vals[i], staticType(p.Expr)))
 		i++
 	}
 	if len(parts) == 0 {
@@ -927,6 +961,10 @@ func (g *jsGen) objectMember(fn *jsFn, n SourceLocatable, recv string, recvType 
 	case called:
 		return recv + jsMember(name) + "()"
 	default:
+		if tt != nil && tt.Kind == InterfaceKind {
+			// Called later in the interface's parameter order.
+			name = g.ifaceMethod(tt, name)
+		}
 		return "$bind(" + recv + ", " + jsQuote(name) + ")"
 	}
 }
@@ -1007,14 +1045,14 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			}
 			if f.Name == "toString" && len(c.Args) == 1 && c.BlockArg == nil {
 				v := g.expr(fn, sc, c.Args[0].Value)
-				return g.display(v, staticType(c.Args[0].Value))
+				return g.display(sc, v, staticType(c.Args[0].Value))
 			}
 			if f.Name == "assert" {
 				return g.assertCall(fn, sc, c)
 			}
 			if f.Name == "print" && len(c.Args) == 1 && c.BlockArg == nil {
 				v := g.expr(fn, sc, c.Args[0].Value)
-				return "$print(" + g.display(v, staticType(c.Args[0].Value)) + ")"
+				return "$print(" + g.display(sc, v, staticType(c.Args[0].Value)) + ")"
 			}
 			return g.builtinCall(fn, sc, ref.def, "$fn."+ref.def.Name, "", c, nil)
 		case refMember:
@@ -1027,19 +1065,19 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			if ref.class.getter(ref.member) {
 				return ref.self + jsMember(ref.member)
 			}
-			args := g.callArgs(fn, sc, c, paramNames(ft))
+			args := g.calleeArgs(fn, sc, c, paramNames(ft), funcBase(ref.class.methods[ref.member]))
 			return g.wrapBreak(fn, ref.self+jsMember(ref.member)+"("+args+")")
 		case refTop:
 			d := ref.decl
 			g.use(d)
 			switch d.kind {
 			case jsDeclFunc:
-				return g.wrapBreak(fn, d.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+				return g.wrapBreak(fn, d.js+"("+g.calleeArgs(fn, sc, c, paramNames(ft), declFunc(d))+")")
 			case jsDeclClass:
 				return g.wrapBreak(fn, d.js+"$new("+g.callArgs(fn, sc, c, paramNames(ft))+")")
 			}
 		case refLocal:
-			return g.wrapBreak(fn, ref.v.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+			return g.wrapBreak(fn, ref.v.js+"("+g.calleeArgs(fn, sc, c, paramNames(ft), ref.v.fn)+")")
 		case refGQLRoot:
 			return g.gqlOutsideQueryBlock(c)
 		}
@@ -1064,7 +1102,7 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			g.use(d)
 			switch d.kind {
 			case jsDeclFunc:
-				return g.wrapBreak(fn, d.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+				return g.wrapBreak(fn, d.js+"("+g.calleeArgs(fn, sc, c, paramNames(ft), declFunc(d))+")")
 			case jsDeclClass:
 				return g.wrapBreak(fn, d.js+"$new("+g.callArgs(fn, sc, c, paramNames(ft))+")")
 			}
@@ -1096,7 +1134,11 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 		}
 		recv := g.expr(fn, sc, f.Receiver)
 		var out string
-		args := g.argsAfter(fn, sc, c, paramNames(ft), &recv)
+		var callee *FunctionBase
+		if cls, _ := g.classForType(recvType); cls != nil {
+			callee = funcBase(cls.methods[f.Field.Name])
+		}
+		args := g.calleeArgsAfter(fn, sc, c, paramNames(ft), callee, &recv)
 		out = g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
 			if tt := namedType(recvType); tt != nil {
 				if cls := g.classOfType(tt); cls != nil {
@@ -1112,7 +1154,12 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 					return "$prop(" + r + ", " + jsQuote(f.Field.Name) + ")"
 				}
 			}
-			return r + jsMember(f.Field.Name) + "(" + args + ")"
+			member := f.Field.Name
+			if tt := namedType(recvType); tt != nil && tt.Kind == InterfaceKind {
+				// The arguments are in the interface's order.
+				member = g.ifaceMethod(tt, member)
+			}
+			return r + jsMember(member) + "(" + args + ")"
 		})
 		return g.wrapBreak(fn, out)
 	}
@@ -1137,15 +1184,29 @@ func (g *jsGen) wrapBreak(fn *jsFn, call string) string {
 	}
 	id := fn.pendingBreak
 	fn.pendingBreak = 0
-	return fmt.Sprintf("$catchBreak(%d, () => %s)", id, call)
+	// The block, written in the call, sees the token of this evaluation of
+	// it: its break exits this call, not a recursive one of the same code.
+	return fmt.Sprintf("$catchBreak((%s) => %s)", breakToken(id), call)
+}
+
+// breakToken names the object identifying one evaluation of the call a
+// block argument is passed to, which a `break` in the block throws.
+func breakToken(id int) string {
+	return fmt.Sprintf("$brk%d", id)
 }
 
 // argsAfter compiles a call's arguments after its callee or receiver: if
 // they need statements, those run before the call expression, so the
 // callee and receiver are evaluated into temporaries first.
 func (g *jsGen) argsAfter(fn *jsFn, sc *jsScope, c *FunCall, params []string, before ...*string) string {
+	return g.calleeArgsAfter(fn, sc, c, params, nil, before...)
+}
+
+// calleeArgsAfter is argsAfter for a call of the function callee declares
+// (see calleeArgs).
+func (g *jsGen) calleeArgsAfter(fn *jsFn, sc *jsScope, c *FunCall, params []string, callee *FunctionBase, before ...*string) string {
 	var args string
-	lines := fn.capture(func() { args = g.callArgs(fn, sc, c, params) })
+	lines := fn.capture(func() { args = g.calleeArgs(fn, sc, c, params, callee) })
 	if len(lines) > 0 {
 		for _, b := range before {
 			*b = g.spill(fn, *b)
@@ -1158,12 +1219,31 @@ func (g *jsGen) argsAfter(fn *jsFn, sc *jsScope, c *FunCall, params []string, be
 // callArgs compiles a call's arguments (and block) into the callee's
 // parameter order.
 func (g *jsGen) callArgs(fn *jsFn, sc *jsScope, c *FunCall, params []string) string {
+	return g.calleeArgs(fn, sc, c, params, nil)
+}
+
+// calleeArgs is callArgs for a call of the function callee declares, if
+// known: after its parameters come the arguments saying which numbers its
+// Numeric type parameters stand for (see numericArgs).
+func (g *jsGen) calleeArgs(fn *jsFn, sc *jsScope, c *FunCall, params []string, callee *FunctionBase) string {
 	if c == nil {
 		return ""
 	}
 	args := g.callArgSlots(fn, sc, c, params)
 	if c.BlockArg != nil {
 		args = append(args, g.blockArg(fn, sc, c.BlockArg))
+	}
+	if callee != nil {
+		if kinds := g.numericArgs(sc, callee, c); len(kinds) > 0 {
+			width := len(callee.Args)
+			if callee.BlockParam != nil {
+				width++
+			}
+			for len(args) < width {
+				args = append(args, "")
+			}
+			args = append(args, kinds...)
+		}
 	}
 	// Trim trailing missing arguments; fill gaps.
 	last := len(args) - 1
@@ -1461,6 +1541,16 @@ func (g *jsGen) caseExpr(fn *jsFn, sc *jsScope, c *Case) string {
 		}
 	}
 	result := fn.temp()
+	// A String, an ID and a custom scalar are all strings at runtime: where
+	// arms name two of them, the JS backend can't tell which a string is.
+	stringArms := map[*Type]bool{}
+	for _, clause := range c.Clauses {
+		if clause.IsTypePattern() && clause.decodedPatternType == nil {
+			if tt := stringPatternType(clause.matchType); tt != nil {
+				stringArms[tt] = true
+			}
+		}
+	}
 	var emitClauses func(i int)
 	emitClauses = func(i int) {
 		if i >= len(c.Clauses) {
@@ -1492,6 +1582,9 @@ func (g *jsGen) caseExpr(fn *jsFn, sc *jsScope, c *Case) string {
 				t = clause.resolvedMemberType
 			}
 			cond = g.typeTest(clause, subject, t)
+			if len(stringArms) > 1 && stringPatternType(t) != nil {
+				cond = "$stringArm(" + subject + ")"
+			}
 		} else {
 			v := g.expr(fn, sc, clause.Value)
 			if c.NoOperand {
@@ -1520,6 +1613,22 @@ func (g *jsGen) caseExpr(fn *jsFn, sc *jsScope, c *Case) string {
 	return result
 }
 
+// stringPatternType returns the type a pattern of type t names when its
+// values are strings at runtime (String, ID, a custom scalar), or nil.
+func stringPatternType(t hm.Type) *Type {
+	tt := namedType(t)
+	if tt == nil || tt.SourceSchema != nil {
+		return nil
+	}
+	switch {
+	case tt == StringType, tt == IDType:
+		return tt
+	case tt.Kind == ScalarKind && !isPrimitiveScalar(tt) && tt != ListTypeModule && tt != MapTypeModule:
+		return tt
+	}
+	return nil
+}
+
 // typeTest is a JS test that subject's value has type t.
 func (g *jsGen) typeTest(n SourceLocatable, subject string, t hm.Type) string {
 	switch tt := t.(type) {
@@ -1529,13 +1638,13 @@ func (g *jsGen) typeTest(n SourceLocatable, subject string, t hm.Type) string {
 		// Every test below already fails for null.
 		return g.typeTest(n, subject, tt.Type)
 	case ListType:
-		// Values don't record element types: a list matches when its
-		// elements do (so an empty list matches the first list arm).
+		// A list matches by the element type it recorded (see elemTag),
+		// or, where it recorded none, by its elements.
 		el := g.elemTest(n, tt.Type)
 		if el == "true" {
 			return "Array.isArray(" + subject + ")"
 		}
-		return "(Array.isArray(" + subject + ") && " + subject + ".every(($e) => " + el + "))"
+		return fmt.Sprintf("(Array.isArray(%s) && $elemsAre(%s, %d, ($e) => %s))", subject, subject, g.elemPattern(tt.Type), el)
 	case GraphQLListType:
 		return "Array.isArray(" + subject + ")"
 	case hm.TypeVariable:
@@ -1545,13 +1654,105 @@ func (g *jsGen) typeTest(n SourceLocatable, subject string, t hm.Type) string {
 		if el == "true" {
 			return "(" + subject + " instanceof Map)"
 		}
-		return "(" + subject + " instanceof Map && [..." + subject + ".values()].every(($e) => " + el + "))"
+		return fmt.Sprintf("(%s instanceof Map && $elemsAre(%s, %d, ($e) => %s))", subject, subject, g.elemPattern(tt.Type), el)
 	case *RecordType:
-		return "$isRecord(" + subject + ")"
+		return g.recordTest(n, subject, tt)
 	case *Type:
+		if tt.Named == "" && isRecordModule(tt) {
+			return g.recordTest(n, subject, tt.AsRecord())
+		}
 		return g.namedTypeTest(n, subject, tt)
 	}
 	return g.failAt(n, "unsupported type pattern %s", t)
+}
+
+// recordTest tests that subject is a record of exactly rec's fields, each
+// holding a value of its type.
+func (g *jsGen) recordTest(n SourceLocatable, subject string, rec *RecordType) string {
+	keys := make([]string, len(rec.Fields))
+	tests := []string{"$isRecord(" + subject + ")"}
+	for i, f := range rec.Fields {
+		keys[i] = jsQuote(f.Key)
+	}
+	tests = append(tests, "$hasFields("+subject+", ["+strings.Join(keys, ", ")+"])")
+	for _, f := range rec.Fields {
+		ft, mono := f.Value.Type()
+		if !mono {
+			return g.failAt(n, "unsupported record pattern field %s", f.Key)
+		}
+		field := subject + jsMember(f.Key)
+		test := g.typeTest(n, field, ft)
+		if test == "true" {
+			continue
+		}
+		if !isNonNull(ft) {
+			test = "(" + field + " == null || " + test + ")"
+		}
+		tests = append(tests, test)
+	}
+	return "(" + strings.Join(tests, " && ") + ")"
+}
+
+// A list or map records the element type it is built with, as the
+// interpreter's do (see recordedElemType), so that `[1, x]`, with x an Int,
+// matches `[Int]!` and not `[Int!]!` whatever it holds. The JS backend
+// records it where it builds one from its static type: literals and
+// concatenations. Element types are numbered (elemTag), as are the element
+// types of list and map patterns (elemPattern); $ET says, per pattern,
+// which recorded types fit it (elemTable). A list built elsewhere, or with
+// type variables in its type, matches by its elements.
+
+// elemTag returns the number of the element type a list or map of static
+// type t records, or -1 where it records none.
+func (g *jsGen) elemTag(t hm.Type) int {
+	elem := recordedElemType(t)
+	if holdsTypeVars(elem) {
+		return -1
+	}
+	return internType(&g.elemTags, elem)
+}
+
+// tagged is js, a list or map just built as a value of static type t, with
+// its element type recorded.
+func (g *jsGen) tagged(js string, t hm.Type) string {
+	if tag := g.elemTag(t); tag >= 0 {
+		return fmt.Sprintf("$tag(%s, %d)", js, tag)
+	}
+	return js
+}
+
+// elemPattern returns the number of a list or map pattern's element type.
+func (g *jsGen) elemPattern(t hm.Type) int {
+	return internType(&g.elemPats, t)
+}
+
+func internType(types *[]hm.Type, t hm.Type) int {
+	for i, have := range *types {
+		if have.Eq(t) {
+			return i
+		}
+	}
+	*types = append(*types, t)
+	return len(*types) - 1
+}
+
+// elemTable is $ET: for each pattern element type, the recorded element
+// types that fit it.
+func (g *jsGen) elemTable() string {
+	if len(g.elemPats) == 0 {
+		return ""
+	}
+	rows := make([]string, len(g.elemPats))
+	for p, want := range g.elemPats {
+		var fit []string
+		for t, have := range g.elemTags {
+			if typeFits(have, want) {
+				fit = append(fit, strconv.Itoa(t))
+			}
+		}
+		rows[p] = "new Set([" + strings.Join(fit, ", ") + "])"
+	}
+	return "const $ET = [" + strings.Join(rows, ", ") + "];\n"
 }
 
 // elemTest tests "$e", an element of a list or map, against t.
@@ -1735,7 +1936,7 @@ func (g *jsGen) returnExpr(fn *jsFn, sc *jsScope, r *Return) string {
 		return g.failAt(r, "return outside a function")
 	}
 	target.catchReturn = true
-	fn.emit(fmt.Sprintf("throw new $Return(%d, %s);", target.id, v))
+	fn.emit(fmt.Sprintf("throw new $Return(%s, %s);", target.returnToken(), v))
 	return "null"
 }
 
@@ -1762,7 +1963,7 @@ func (g *jsGen) breakExpr(fn *jsFn, sc *jsScope, val Node, has bool) string {
 		return g.failAt(val, "break outside a block")
 	}
 	b.usedBreak = true
-	fn.emit(fmt.Sprintf("throw new $Break(%d, %s);", b.breakID, v))
+	fn.emit(fmt.Sprintf("throw new $Break(%s, %s);", breakToken(b.breakID), v))
 	return "null"
 }
 
@@ -2015,13 +2216,48 @@ func (g *jsGen) eqJS(l, r string, lt, rt hm.Type, rightNode Node) string {
 func (g *jsGen) arith(fn *jsFn, sc *jsScope, b *BinaryOperator, op string) string {
 	vals := g.exprs(fn, sc, []Node{b.Left, b.Right})
 	t := b.GetInferredType()
-	return arithJS(op, vals[0], vals[1], isListType(t) || isListType(b.Left.GetInferredType()),
-		isType(b.Left.GetInferredType(), IntType) && isType(b.Right.GetInferredType(), IntType))
+	lt, rt := b.Left.GetInferredType(), b.Right.GetInferredType()
+	if lt == nil || rt == nil {
+		// Without both types an Int division would silently divide as
+		// Floats (`-7 / 2` once did): refuse rather than guess.
+		return g.failAt(b, "internal error: an operand of %s has no inferred type", op)
+	}
+	if list := isListType(t) || isListType(lt); list {
+		// A concatenation records its static type, as a literal does.
+		return g.tagged(arithJS(op, vals[0], vals[1], true, "false"), t)
+	}
+	return arithJS(op, vals[0], vals[1], false, g.arithKind(sc, lt, rt))
+}
+
+// arithKind says which number `l op r` makes, for operands of types lt and
+// rt: "true" for an Int, "false" for a Float (or no number), or, for a
+// Numeric type parameter's values, the JS saying which it stands for in
+// this call ("void 0" where that isn't known; see numericArgs).
+func (g *jsGen) arithKind(sc *jsScope, lt, rt hm.Type) string {
+	if isType(lt, IntType) && isType(rt, IntType) {
+		return "true"
+	}
+	_, lv := numericVar(lt)
+	_, rv := numericVar(rt)
+	if !lv && !rv || isType(lt, FloatType) || isType(rt, FloatType) {
+		// Anything with a Float is a Float.
+		return "false"
+	}
+	vt := lt
+	if !lv {
+		vt = rt
+	}
+	if kind := g.numericKind(sc, vt); kind != "" {
+		return kind
+	}
+	return "void 0"
 }
 
 // arithJS is the JS of `l op r` for an arithmetic operator: list
-// concatenates lists, ints keeps two Ints' result an Int.
-func arithJS(op, l, r string, list, ints bool) string {
+// concatenates lists; kind (see arithKind) keeps an Int's result an Int.
+func arithJS(op, l, r string, list bool, kind string) string {
+	ints := kind == "true"
+	known := ints || kind == "false"
 	switch op {
 	case "+":
 		if list {
@@ -2030,24 +2266,37 @@ func arithJS(op, l, r string, list, ints bool) string {
 		if ints {
 			return "$int(" + l + " + " + r + ")"
 		}
+		if !known {
+			return "$nint(" + kind + ", " + l + " + " + r + ")"
+		}
 		return "(" + l + " + " + r + ")"
 	case "-":
 		if ints {
 			return "$int(" + l + " - " + r + ")"
 		}
+		if !known {
+			return "$nint(" + kind + ", " + l + " - " + r + ")"
+		}
 	case "*":
 		if ints {
 			return "$imul(" + l + ", " + r + ")"
 		}
+		if !known {
+			return "$nint(" + kind + ", " + l + " * " + r + ")"
+		}
 	case "/":
 		if ints {
 			return "$idiv(" + l + ", " + r + ")"
+		}
+		if !known {
+			return "$ndiv(" + kind + ", " + l + ", " + r + ")"
 		}
 		return "$fdiv(" + l + ", " + r + ")"
 	case "%":
 		if ints {
 			return "$imod(" + l + ", " + r + ")"
 		}
+		// The same remainder either way.
 		return "$fmod(" + l + ", " + r + ")"
 	}
 	return "(" + l + " " + op + " " + r + ")"
@@ -2083,7 +2332,15 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 			return val
 		}
 		// An Int target's value is an Int too: the result must fit it.
-		return arithJS(r.Modifier, cur, val, isListType(targetType), isType(targetType, IntType))
+		if isListType(targetType) {
+			// The list grown records the target's type.
+			return g.tagged(arithJS(r.Modifier, cur, val, true, "false"), targetType)
+		}
+		valType := r.Value.GetInferredType()
+		if valType == nil {
+			valType = targetType
+		}
+		return arithJS(r.Modifier, cur, val, false, g.arithKind(sc, targetType, valType))
 	}
 
 	// Walk the path down to its root.

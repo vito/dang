@@ -30,13 +30,15 @@ for (const [c, n] of [[$BasicError, "BasicError"], [$RuntimeError, "RuntimeError
 }
 
 // Non-local control flow: a `return` from a block exits its function, and
-// a `break` exits the call the block was passed to.
+// a `break` exits the call the block was passed to. Each is keyed by a token
+// made per call, so that recursion through the same code exits the right one.
 class $Return { constructor(fn, value) { this.fn = fn; this.value = value; } }
 class $Break { constructor(id, value) { this.id = id; this.value = value; } }
 
-function $catchBreak(id, f) {
+function $catchBreak(f) {
+  const id = {};
   try {
-    return f();
+    return f(id);
   } catch (e) {
     if (e instanceof $Break && e.id === id) return e.value;
     throw e;
@@ -143,6 +145,34 @@ function $fdiv(a, b) {
 function $fmod(a, b) {
   if (b === 0) $runtimeError("modulo by zero");
   return a % b;
+}
+
+// Arithmetic on a Numeric type parameter's values: isInt is the argument
+// saying which number it stands for in the call (true for Int, false for
+// Float), undefined where the call couldn't say (through a function value).
+// Where the answer depends on it and it's unknown, they raise: the runtime
+// can't tell 7 from 7.0.
+function $numUnknown() {
+  $runtimeError("not supported by the JS backend: telling whether a Numeric value is an Int or a Float, in a generic function called through a function value");
+}
+function $nint(isInt, n) {
+  if (isInt === false) return n;
+  if (isInt === true) return $int(n);
+  if (Number.isInteger(n) && !Number.isSafeInteger(n)) $numUnknown();
+  return n;
+}
+function $ndiv(isInt, a, b) {
+  if (isInt === true) return $idiv(a, b);
+  // A fraction is a Float's; an exact quotient is the same either way.
+  if (isInt === false || b === 0 || !Number.isInteger(a) || !Number.isInteger(b)) return $fdiv(a, b);
+  if (Number.isInteger(a / b)) return a / b;
+  $numUnknown();
+}
+function $dispNum(isInt, n) {
+  if (n == null) return "null";
+  if (isInt === false || !Number.isInteger(n)) return $dispFloat(n);
+  if (isInt === true) return String(n);
+  $numUnknown();
 }
 
 // ---- objects ----
@@ -254,6 +284,37 @@ function $frag(v, f, miss, nullMiss) {
 
 function $isRecord(x) {
   return x != null && typeof x === "object" && Object.getPrototypeOf(x) === Object.prototype;
+}
+
+// $stringArm is the test of a case arm naming one of several types whose
+// values are all strings here (String, ID, a custom scalar): a string could
+// be any of them, so it raises rather than pick one.
+function $stringArm(x) {
+  if (typeof x === "string") $unsupported("telling a String from an ID or a custom scalar in a case");
+  return false;
+}
+
+// $hasFields reports whether record x has exactly the fields keys.
+function $hasFields(x, keys) {
+  const have = Object.keys(x);
+  return have.length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(x, k));
+}
+
+// $tag records on a list or map the element type it was built with (a
+// number, see elemTag in jsgen_expr.go); $elemsAre matches it against a
+// pattern's element type p by that type, through the program's $ET table,
+// or, where it recorded none, by its elements.
+function $tag(xs, t) {
+  Object.defineProperty(xs, "$elem", { value: t, enumerable: false });
+  return xs;
+}
+function $retag(xs, t) {
+  if (xs == null || xs.$elem === t || !(Array.isArray(xs) || xs instanceof Map)) return xs;
+  return $tag(Array.isArray(xs) ? xs.slice() : new Map(xs), t);
+}
+function $elemsAre(xs, p, test) {
+  if (xs.$elem !== undefined) return $ET[p].has(xs.$elem);
+  return Array.isArray(xs) ? xs.every(test) : [...xs.values()].every(test);
 }
 
 // $set is a copy-on-write field write: the object with k set to v.
