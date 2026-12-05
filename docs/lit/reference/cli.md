@@ -85,7 +85,7 @@ dang serve [flags] [directory]
   - `--addr <host:port>` — address to listen on (default `localhost:8080`)
   - `--server` — run each visitor's runtime on the server instead
   - `--dev` — development build: deep-freeze the values passed to `@js` bindings, and log every event
-  - `--graphql-ttl <duration>` — how long the GraphQL proxy keeps a query's response for every page asking the same (default: none)
+  - `--graphql-ttl <duration>` — how long the GraphQL proxy keeps a query's response for every page asking the same (default: none); a mutation's is never kept
 - stops on SIGINT/SIGTERM, letting requests in flight finish
 
 ## REPL

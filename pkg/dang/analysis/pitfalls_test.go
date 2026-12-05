@@ -18,6 +18,8 @@ import (
 func TestPitfalls(t *testing.T) {
 	const queryAsData = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`\n" +
 		"  docs: https://danglang.org/web-apps#graphql-on-the-web-target\n"
+	const mutationAsData = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`\n" +
+		"  docs: https://danglang.org/web-apps#web-mutations\n"
 	for _, tt := range []struct {
 		name    string
 		src     string
@@ -339,6 +341,52 @@ func TestPitfalls(t *testing.T) {
 			src:     "import Test\n\npub info = serverInfo\n",
 			invalid: true,
 		},
+
+		// mutation-as-data: on the web target a GraphQL expression that
+		// starts at the import's Mutation is the mutation it describes.
+		{
+			name: "a mutation compared",
+			web:  true,
+			src:  "import Test\n\npub gone = Mutation.deleteUser(id: \"User:1\") == true\n",
+			want: "main.dang:3:12: error: cannot compare GraphQL.Mutation[Boolean!]! with Boolean!: they are unrelated types\n" + mutationAsData,
+		},
+		{
+			name: "a mutation where its data is declared",
+			web:  true,
+			src:  "import Test\n\npub gone: Boolean! {\n  Mutation.deleteUser(id: \"User:1\")\n}\n",
+			want: "main.dang:3:20: error: return type mismatch: declared Boolean!, inferred GraphQL.Mutation[Boolean!]!\n" + mutationAsData,
+		},
+		{
+			name: "a mutation's data selected from",
+			web:  true,
+			src:  "import Test\n\npub node = Mutation.touchNode(id: \"User:1\").{{id}}.id\n",
+			want: "main.dang:3:12: error: field \"id\" not found in GraphQL.Mutation[{id: ID!}!]\n" + mutationAsData,
+		},
+		{
+			name: "a mutation interpolated",
+			web:  true,
+			src:  "import Test\n\npub said = \"gone: ${Mutation.deleteUser(id: \"User:1\")}\"\n",
+			want: "main.dang:3:21: error: cannot interpolate GraphQL.Mutation[Boolean!]!: it is a mutation, not the text it would answer with\n" + mutationAsData,
+		},
+		// A mutation used as a query: a query was wanted, not data.
+		{
+			name:    "a mutation fetched",
+			web:     true,
+			src:     "import Live\nimport Test\n\npub load = fetch(Mutation.deleteUser(id: \"User:1\"))\n",
+			invalid: true,
+		},
+		{
+			name:    "a mutation in a query block",
+			web:     true,
+			src:     "import Test\n\npub q = GraphQL.query { Mutation.deleteUser(id: \"User:1\") }\n",
+			invalid: true,
+		},
+		{name: "a mutation sent", web: true, src: "import Live\nimport Test\n\npub gone = send(Mutation.deleteUser(id: \"User:1\")).map { ok => ok }\n"},
+		{name: "a mutation's own members", web: true, src: "import Test\n\npub doc = Mutation.deleteUser(id: \"User:1\").document\n"},
+		// A script's mutation runs, and a mutation block describes one on
+		// every target.
+		{name: "a script's mutation", imports: true, src: "import Test\n\npub gone: Boolean! {\n  Mutation.deleteUser(id: \"User:1\")\n}\n"},
+		{name: "a script's mutation block", imports: true, src: "import Test\n\npub gone = GraphQL.mutation { Mutation.deleteUser(id: \"User:1\") }\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			src := mapFS(map[string]string{"main.dang": tt.src})

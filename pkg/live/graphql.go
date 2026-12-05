@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/Khan/genqlient/graphql"
+	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/gqlerror"
+	"github.com/vektah/gqlparser/v2/parser"
 	"github.com/vito/dang/v2/pkg/dang"
 )
 
@@ -32,16 +34,24 @@ import (
 // host also refuses a Host header naming another, see allowHosts.) Like any
 // server holding credentials, it answers whatever else can reach its port,
 // but only with what the app itself may ask (allow): queries made of its
-// query blocks' root fields, whose arguments are variables.
+// query blocks' root fields, and mutations of its mutation blocks', whose
+// arguments are variables.
 //
 // With a ttl, a query's response is kept that long, keyed by its import
 // and request (query and variables), and served to every page asking the
-// same: tabs polling one dashboard share their queries. Mutations, and
-// responses with errors, are never kept.
+// same: tabs polling one dashboard share their queries. Responses with
+// errors are never kept.
+//
+// A mutation (Live's send) is relayed, each request once: its response is
+// never kept, nor is a request for one ever answered from what is kept
+// (see onlyQueries), so every mutation a page posts reaches the import,
+// and the same one posted twice reaches it twice. The proxy sends a
+// request on once and never again, whatever comes of it.
 type graphqlProxy struct {
 	clients map[string]graphql.Client
-	// allow, if set, is what the app may query: the documents of its query
-	// blocks, which their arguments don't change, being variables.
+	// allow, if set, is what the app may send: the documents of its query
+	// blocks and mutation blocks, which their arguments don't change,
+	// being variables.
 	allow *dang.QueryManifest
 	ttl   time.Duration
 	// logf logs failing to reach an import; nil logs nothing.
@@ -105,7 +115,8 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	key := imp + "\x00" + string(body)
-	cacheable := p.ttl > 0 && !strings.HasPrefix(strings.TrimSpace(req.Query), "mutation")
+	// Only what is known to be a query: a mutation is sent, every time.
+	cacheable := p.ttl > 0 && onlyQueries(req.Query)
 	if cacheable {
 		if res, ok := p.cached(key); ok {
 			writeJSON(w, res)
@@ -139,9 +150,29 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// runGraphQL sends req with client, returning the response as JSON, and
-// whether it has no errors. Errors the server answered with are part of the
-// response (the app raises them); failing to reach the server is err.
+// onlyQueries reports whether document holds queries and nothing else:
+// what a response may be kept for, and answered from. It is read as the
+// import will read it, not by how it begins: a mutation after a comment, or
+// beside a query in one document (picked by operationName), is a mutation,
+// and a document that doesn't parse is nothing to keep.
+func onlyQueries(document string) bool {
+	doc, err := parser.ParseQuery(&ast.Source{Input: document})
+	if err != nil || doc == nil || len(doc.Operations) == 0 {
+		return false
+	}
+	for _, op := range doc.Operations {
+		if op.Operation != ast.Query {
+			return false
+		}
+	}
+	return true
+}
+
+// runGraphQL sends req with client, in one request, returning the response
+// as JSON, and whether it has no errors. Errors the server answered with
+// are part of the response (the app raises them); failing to reach the
+// server is err. It never sends req again: a request that failed may have
+// reached the server all the same, and a mutation is not to be repeated.
 func runGraphQL(ctx context.Context, client graphql.Client, req graphqlRequest) ([]byte, bool, error) {
 	var res graphqlResponse
 	gres := &graphql.Response{Data: &res.Data}
@@ -187,11 +218,12 @@ func (p *graphqlProxy) cached(key string) ([]byte, bool) {
 }
 
 // gqlRoot is where a program compiled to JS builds a query block's Query
-// of a GraphQL import (see dang's jsgen_query.go): $gqQuery("Import", ...).
-var gqlRoot = regexp.MustCompile(`\$gqQuery\("([^"\\]+)"`)
+// of a GraphQL import, or a mutation block's Mutation (see dang's
+// jsgen_query.go): $gqQuery("Import", ...), $gqMutation("Import", ...).
+var gqlRoot = regexp.MustCompile(`\$gq(?:Query|Mutation)\("([^"\\]+)"`)
 
-// queriedImports are the GraphQL imports js, an app compiled to JS, queries,
-// its own or those of the native modules it imports, sorted.
+// queriedImports are the GraphQL imports js, an app compiled to JS, queries
+// or mutates, its own or those of the native modules it imports, sorted.
 func queriedImports(js string) []string {
 	var imports []string
 	for _, m := range gqlRoot.FindAllStringSubmatch(js, -1) {

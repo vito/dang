@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -69,6 +70,10 @@ func newServer(mod *dang.Module, title, style string) *server {
 type visitor struct {
 	mu      sync.Mutex
 	runtime dang.Value
+	// sent are the ids of the query and mutation commands whose request
+	// was sent and whose answer the runtime didn't take (see perform):
+	// they are not sent again. Guarded by mu.
+	sent map[int]bool
 	// seen is when the visitor last sent anything, guarded by the
 	// server's mu.
 	seen time.Time
@@ -187,9 +192,10 @@ func (srv *server) answer(w http.ResponseWriter, r *http.Request) {
 }
 
 // answer dispatches a, the answer to a command the client performed. A
-// query command is the server's to answer (see perform): the client
-// answering one could forge its data, which a chained query's arguments
-// may be made of, sent with the app's credentials.
+// query command is the server's to answer (see perform), and a mutation
+// command: the client answering one could forge its data, which a chained
+// query's arguments may be made of, sent with the app's credentials. An
+// answer refused sends nothing, and leaves the command to be performed.
 func (v *visitor) answer(ctx context.Context, mod *dang.Module, a wireAnswer) (string, string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -205,21 +211,21 @@ func (v *visitor) answer(ctx context.Context, mod *dang.Module, a wireAnswer) (s
 		return "", "", err
 	}
 	if _, isQuery := req.(dang.StringValue); isQuery {
-		return "", "", fmt.Errorf("command %d is a query, which the server answers: post its id to /perform", a.ID)
+		return "", "", fmt.Errorf("command %d is a query or a mutation, which the server answers: post its id to /perform", a.ID)
 	}
 	return v.handleLocked(ctx, mod, answerSrc(a))
 }
 
-// wirePerform is what the client sends for a query command (Live's fetch):
-// its id. The query is sent from here, where the runtime is, with the app's
-// imports' credentials: the runtime says what it is (live.request), not the
-// client.
+// wirePerform is what the client sends for a query command (Live's fetch)
+// or a mutation command (Live's send): its id. The request is sent from
+// here, where the runtime is, with the app's imports' credentials: the
+// runtime says what it is (live.request), not the client.
 type wirePerform struct {
 	ID int `json:"id"`
 }
 
-// perform sends a query command the runtime sent, answering it with the
-// response.
+// perform sends a query or mutation command the runtime sent, answering it
+// with the response.
 func (srv *server) perform(w http.ResponseWriter, r *http.Request) {
 	var p wirePerform
 	srv.serveWith(w, r, &p, func(ctx context.Context, v *visitor) (string, string, string, error) {
@@ -228,13 +234,30 @@ func (srv *server) perform(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// perform sends the query the runtime sent with id, with clients, and
-// answers it with the response: one that failed to send answers with the
-// failure, as a GraphQL error. It returns the new runtime's view and
-// commands, as handle does; a command not pending changes nothing.
+// errPerformed is performing a command whose request was sent already, and
+// whose answer the runtime didn't take.
+var errPerformed = errors.New("its request was sent already, and is not sent again: its answer failed to be handled")
+
+// perform sends the query or the mutation the runtime sent with id, with
+// clients, and answers it with the response: one that failed to send
+// answers with the failure, as a GraphQL error. It returns the new
+// runtime's view and commands, as handle does; a command not pending
+// changes nothing.
+//
+// A command's request is sent once, whatever is asked again (a page
+// restored from the browser's cache performs the commands it came with
+// again, and anything may post an id twice). The runtime holds a command
+// to be answered until its answer is dispatched, and v.mu makes one perform
+// wait for another: so a second finds the command answered, and sends
+// nothing. Where the answer couldn't be dispatched (the message it makes
+// raised, say), the runtime still holds the command, and v.sent says its
+// request went: asking again is an error, not a second request.
 func (v *visitor) perform(ctx context.Context, mod *dang.Module, clients map[string]graphql.Client, id int) (string, string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.sent[id] {
+		return "", "", fmt.Errorf("command %d: %w", id, errPerformed)
+	}
 	session, err := mod.NewSession(ctx)
 	if err != nil {
 		return "", "", err
@@ -247,14 +270,26 @@ func (v *visitor) perform(ctx context.Context, mod *dang.Module, clients map[str
 		return "", "", err
 	}
 	result := failedResponse(fmt.Sprintf("command %d is no query", id))
-	if s, ok := args.(dang.StringValue); ok {
+	s, pending := args.(dang.StringValue)
+	if pending {
+		// Marked before it is sent: nothing after this sends it again.
+		if v.sent == nil {
+			v.sent = map[int]bool{}
+		}
+		v.sent[id] = true
 		result = sendQuery(ctx, clients, s.Val)
 	}
-	return v.handleLocked(ctx, mod, answerSrc(wireAnswer{ID: id, Result: result}))
+	view, cmds, err := v.handleLocked(ctx, mod, answerSrc(wireAnswer{ID: id, Result: result}))
+	if err == nil {
+		// Answered: the runtime no longer holds it, and says so itself.
+		delete(v.sent, id)
+	}
+	return view, cmds, err
 }
 
-// sendQuery sends a query command's request (Live's Query.request), with
-// the client of the import it names, returning the response.
+// sendQuery sends a query or mutation command's request (a Query's or a
+// Mutation's request, see Live's fetch and send), with the client of the
+// import it names, in one request, returning the response.
 func sendQuery(ctx context.Context, clients map[string]graphql.Client, request string) string {
 	var req struct {
 		graphqlRequest

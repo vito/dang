@@ -41,6 +41,15 @@
 // the visitor's later events wait until the query answers, as they wait for
 // each other.
 //
+// A mutation (Live's send, a Mutation as data) is a command performed the
+// same way, and exactly once per command emitted: the page performs the
+// commands of each step once; on the server a command's request is sent
+// once however often its id is posted (see visitor.perform), and compiled
+// to JS the proxy relays each request it is posted, keeping no mutation's
+// response (see graphqlProxy). No part of a host sends a request again.
+// What a host can't know is whether a mutation whose response never
+// arrived ran: it answers with an error, as for any request that failed.
+//
 // The page is styled with the app directory's style.css, or else a default
 // (style.css here).
 package live
@@ -92,7 +101,8 @@ type Options struct {
 	Addr string
 
 	// GraphQLTTL is how long the GraphQL proxy keeps a query's response,
-	// for every page asking the same; zero keeps none.
+	// for every page asking the same; zero keeps none. A mutation's is
+	// never kept.
 	GraphQLTTL time.Duration
 
 	// Logf logs what the host does; nil logs with the log package.

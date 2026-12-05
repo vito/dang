@@ -234,7 +234,7 @@ func (h *fakeHost) render(t testing.TB, view, cmds string) {
 			h.render(t, view, cmds)
 		case "time.after":
 			h.timers = append(h.timers, fakeTimer{c.ID, args.MS})
-		case "graphql.query":
+		case "graphql.query", "graphql.mutation":
 			view, cmds := h.perform(c.ID)
 			h.render(t, view, cmds)
 		case "dom.focus":
@@ -269,10 +269,18 @@ type serverRun struct {
 }
 
 // requestCounter counts the GraphQL requests sent through the clients it
-// wraps, by import.
+// wraps, by import, and those of them that are mutations.
 type requestCounter struct {
-	mu sync.Mutex
-	n  map[string]int
+	mu        sync.Mutex
+	n         map[string]int
+	mutations []string
+}
+
+// sentMutations are the documents of the mutations sent, in order.
+func (c *requestCounter) sentMutations() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.mutations)
 }
 
 func (c *requestCounter) total() int {
@@ -303,6 +311,9 @@ type countingClient struct {
 func (cc countingClient) MakeRequest(ctx context.Context, req *graphql.Request, resp *graphql.Response) error {
 	cc.c.mu.Lock()
 	cc.c.n[cc.api]++
+	if strings.HasPrefix(req.Query, "mutation") {
+		cc.c.mutations = append(cc.c.mutations, req.Query)
+	}
 	cc.c.mu.Unlock()
 	return cc.client.MakeRequest(ctx, req, resp)
 }
@@ -425,6 +436,14 @@ func serverRunOf(t *testing.T, script jsScript) *serverRun {
 // the log and how many GraphQL requests its queries sent through the proxy.
 func jsLog(t *testing.T, node string, script jsScript) ([]string, int) {
 	t.Helper()
+	log, requests := jsRun(t, node, script)
+	return log, requests.total()
+}
+
+// jsRun is jsLog, returning the count of the requests sent through the
+// proxy itself.
+func jsRun(t *testing.T, node string, script jsScript) ([]string, *requestCounter) {
+	t.Helper()
 	if script.github {
 		useFakeGitHub(t, script.githubFail)
 	}
@@ -478,7 +497,7 @@ func jsLog(t *testing.T, node string, script jsScript) ([]string, int) {
 	if err := json.Unmarshal(out, &log); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	return log, requests.total()
+	return log, requests
 }
 
 // TestJSMatchesServer checks that an app compiled to JS renders exactly
