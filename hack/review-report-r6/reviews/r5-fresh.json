@@ -1,0 +1,177 @@
+{
+  "reviewer": "r5-fresh",
+  "perspective": "independent language-design reviewer; in round 5 looked hardest at what the design asks of library authors",
+  "tip": "397a212",
+  "scores": {
+    "overall": {"round4": null, "round5": 5, "round6": 6},
+    "areas": {"language": 7, "graphql": 7, "js-backend": 5, "live-host": 6, "docs": 5, "landability": 4}
+  },
+  "verdict": "The declared web target puts the line where it belongs and the GraphQL design is now coherent enough to build on, but the stack as a whole is still a 17-PR draft with a second language implementation, undocumented language features, and a library story that is simple yet unchecked.",
+  "moved": "Up one: #354 replaces the reach check with a declared, module-level target, so the checker no longer knows `live` or mirrors the JS backend, and all three of my round-5 probes (name-keyed, type-whole, interface over-approximation) are moot; #357 closes the read-only gap. Not up two, because nothing outside the graphql area moved: the 4 runtime conformance fails, the missing docs for generics/variance/emit, and the stack shape are as they were.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Give libraries a target contract. (a) Let a dang.toml declare the targets a module supports, e.g. `targets = [\"web\", \"script\"]`, and check the module under each one when it is the root (dang <dir>, editor). (b) In a module that supports more than one, make a GraphQL expression outside an explicit `GraphQL.query { }` / `GraphQL.mutation { }` block an error, since its meaning would depend on the importer. (c) When a build imports a module that does not declare the build's target, report one error at the import (\"Users does not declare web support\") instead of type errors inside the library. (d) Add `dang check --target web <dir>` for a one-off check without editing dang.toml.",
+      "why": "A library author still cannot state or verify what the library is for. Today the same source type-checks under both targets with two meanings (probe A: `pub everyone = users.{{name}}` is a Query to a web importer and data fetched at import to a script importer, no diagnostic), and one script-style convenience function makes the whole library unusable from a web app, discovered only by the app's author (probe D3). The owner's whole-library rule is fine; it needs to be declared and checkable from the library's side.",
+      "area": "graphql",
+      "overall_after": 7,
+      "size": "M",
+      "verify": "A test with a two-target library: an implicit `users.{{name}}` at top level is an error naming both targets; the library checked alone reports script-only code (GraphQL.run) without any importer; a web app importing a library that declares no web support gets exactly one error, at the import.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Restack for landing. Split the language PRs that stand alone (#344, #345, #340, #349, #342's DateTime, #335) from the web track; keep the web track (#336, #337, #339, #341, #343, #346-#348, #350, #354, #357) behind an explicit experimental marker, with HTML and Live as ordinary modules rather than std until their API has been used by more than the demos.",
+      "why": "Seventeen stacked drafts, several titled 'spike', cannot be reviewed or merged as a unit, and std is a compatibility promise. The good language work is held hostage by the platform work.",
+      "area": "landability",
+      "overall_after": 7,
+      "size": "M",
+      "verify": "The standalone PRs are rebased onto main, non-draft, each green on its own; `import HTML` / `import Live` resolve through a module path or an experimental flag, not unconditionally.",
+      "evidence": "read"
+    },
+    {
+      "rank": 3,
+      "change": "Make an unsent command or operation an error wherever its value is discarded, not only as a bare statement: a `Cmd`, `GraphQL.Mutation` or `GraphQL.Query` that is the value of a statement, of a branch or block whose value is discarded, or of a `let` never read. Simplest form: mark `Cmd` and `Mutation` must-use.",
+      "why": "The current rule catches the least likely mistake and misses the likely one. Forgetting `emit` before `send(...)` is silent on both hosts; so is a mutation inside an `if` branch, inside `.each { }`, or bound to an unused `let` (probes C1, C2, C3, C5, C6 all accepted; only C4, the bare statement, is refused).",
+      "area": "graphql",
+      "overall_after": 6.5,
+      "size": "S",
+      "verify": "The six C probes in reviews/round6/r5-fresh-probe_test.go.txt: all but a used value are refused, with the mutation-as-data hint.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Let a record passed where an input object is wanted omit its nullable fields, and encode an omitted field as absent and a written `null` as null, on both backends (equivalently: input constructors in the JS backend).",
+      "why": "The stack's own example renames a user by sending `email: null, age: null` (pkg/live/testdata/mutation/main.dang:57-63). On an API that reads null as 'clear', the documented way to rename wipes two fields, and the script form of the same call does not. A web app and a script should put the same bytes on the wire for the same intent.",
+      "area": "graphql",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "TestJSMatchesServer's mutation app with `input: {{name: \"Grace\"}}`: the request's variables hold only `name` on both hosts, and `email: null` written out is still sent as null.",
+      "evidence": "read"
+    },
+    {
+      "rank": 5,
+      "change": "Close the JS conformance gap that is silent: make the 4 `fail` entries in tests/js_conformance.txt (test_case_type_switch, test_function_param_names, test_nullable_functions, test_numeric) pass or become compile-time refusals, and gate the web track on zero `fail` lines.",
+      "why": "A refusal is honest; a program that compiles and then behaves differently from the interpreter is the one failure a second implementation must not have.",
+      "area": "js-backend",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "tests/js_conformance.txt has no line starting `fail`; TestJSConformance enforces it.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "Document the language features the web stack rests on in docs/lit: user generic types and declared variance (#335), `emit` / `handle` / `collect` and `emits` rows (#339), `@js` (#341).",
+      "why": "web-apps.md is now thorough, but it uses `emit`, `Component[Msg!]` and `Cmd[m]` without anywhere to learn them; a grep of docs/lit at the tip finds no `emits`, `handle {` or `[+`.",
+      "area": "docs",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "docs/lit has literate, executed pages for each; the docs check builds them.",
+      "evidence": "real"
+    },
+    {
+      "rank": 7,
+      "change": "Add `map` to `GraphQL.Query` and `GraphQL.Mutation` (covariant, pure, composed into `decode`), so a library exports one value that carries its shaping.",
+      "why": "A shared library today exports a query and, separately, the function that shapes its data, and every consumer must pair them (`fetch(q).map { d => shape(d) }` in apps, `shape(GraphQL.run(q))` in scripts). With `map` the description is the single unit of reuse.",
+      "area": "graphql",
+      "overall_after": 6.5,
+      "size": "S",
+      "verify": "`GraphQL.query { users.{{name}} }.map { us => us.length }` is a `Query[Int!]` with the same document; `GraphQL.run` and Live's `fetch` both yield the Int, in the interpreter and compiled to JS.",
+      "evidence": "read"
+    }
+  ],
+  "lower": [
+    "Letting GraphQL objects flow as lazy values on the web target: a third GraphQL evaluation model in JS, and the proxy's exact-document allow-list is gone.",
+    "Making a mutation a Query that hosts tell apart at run time: the once-only guarantee stops being a type.",
+    "Omitting every null when encoding variables: a web app can no longer clear a field, and the difference from scripts becomes invisible.",
+    "Bringing back per-function precision (reachability, an effect, an annotation) to rescue libraries that mix reads and queries.",
+    "Guessing the target again from an import or a name, or letting dang serve build a GraphQL app whose dang.toml does not declare it.",
+    "Downgrading the never-sent mutation error to a warning or allowing it, rather than widening it.",
+    "Moving more of HTML/Live/serve into std or the core CLI before the API has outside users."
+  ],
+  "ceiling": {
+    "score": 8,
+    "blocked_by": "Two implementations of one language kept in step by a side project, and a web dialect that by design cannot express handle-flowing APIs such as Dagger's own, so the language's home domain stays out of reach of its new target; only time in use can show whether that split holds."
+  },
+  "calls": {
+    "handles": {"pick": "keep", "why": "Static documents are what make the allow-list, the single verdict and the simple library rule possible; fragments compose data. Say plainly in the docs that builder-style APIs are out of scope for the web target."},
+    "target": {"pick": "keep root-governs, add a library-side declaration", "why": "One build, one target is right. What is missing is the library's half: declared supported targets, checked alone under each, implicit GraphQL refused in a multi-target module, and an import-site error for an undeclared target (raise #1)."},
+    "mutation-types": {"pick": "two types, no public Operation: GraphQL.run(q) and GraphQL.send(m)", "why": "It mirrors Live's fetch/send, and a public 'takes either' interface invites third-party code that must uphold once-only by convention."},
+    "input-nulls": {"pick": "something else: let input records omit nullable fields (absent), keep written null as null", "why": "Blanket omission loses 'clear this field'; keeping it makes the example app's rename send two nulls. Absent and null are different on the wire and should be different in source."},
+    "statement-mutation": {"pick": "keep the error, and widen it to every discarded Mutation and Cmd", "why": "As it stands it refuses one shape and accepts five equivalent ones (probes C1-C6)."},
+    "multi-root": {"pick": "keep", "why": "It is GraphQL's own semantics, it is documented, and a one-field rule would only push the same partial effect into an andThen chain."},
+    "cache-drop": {"pick": "keep", "why": "Coarse and correct beats fine and subtle for an opt-in TTL cache."}
+  },
+  "defects": [
+    {
+      "title": "An un-emitted command or mutation is silently dropped in five of six shapes",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "In a web-target Live app's update, any of: `send(Mutation.addUser(name: msg).{{name}})` (no emit); `fetch(users.{{name}}).map { us => us[0]!.name }` (no emit); `if (msg == \"x\") { Mutation.addUser(name: msg).{{name}} }`; `let m = Mutation.addUser(name: msg).{{name}}`; `names.each { n => Mutation.addUser(name: n).{{name}} }`.",
+      "expected": "The same refusal the bare statement `Mutation.addUser(name: msg).{{name}}` gets: `this mutation is never sent`.",
+      "actual": "RunDir and CompileJS both accept all five; nothing is sent."
+    },
+    {
+      "title": "One library source has two meanings by importer, with no diagnostic",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "users/users.dang (no target in its dang.toml): `import Test\\n\\npub everyone = users.{{name}}`. A web-target app does `emit fetch(Users.everyone).map { us => us[0]!.name }`; a script does `Users.everyone.map { u => u.name }`.",
+      "expected": "A library usable from both targets is told that an implicit GraphQL expression is ambiguous, or declares which target it is for.",
+      "actual": "Both builds type-check. Under the web app `everyone` is a GraphQL.Query and nothing is sent; under the script it is data, and the library's reads are sent (2 requests against the stub server)."
+    },
+    {
+      "title": "toString and print accept a Query on the web target and show its request record",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "Web-target module: `import Test\\n\\nprint(toString(serverName))`.",
+      "expected": "The query-as-data error and hint that interpolation (`\"${serverName}\"`) gets.",
+      "actual": "Accepted by RunDir and CompileJS; prints `{{api: \"Test\", document: \"query Query { f0: serverName }\", variables: \"{}\", request: ...}}`."
+    },
+    {
+      "title": "JSON.encode of a Query type-checks, then the interpreter raises a Go-internal error",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "Web-target module: `import Test\\n\\nprint(JSON.encode(users.{{name}}))`.",
+      "expected": "A type error with the query-as-data hint, the same from both backends.",
+      "actual": "CompileJS accepts it; RunDir fails at run time with `JSON.encode: json: unsupported type: func(context.Context, dang.ValueScope, map[string]dang.Value) (dang.Value, error)`."
+    },
+    {
+      "title": "A library refused for the web target also reports the import's name as not found",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "Web-target app importing a library with one `GraphQL.run` function, using only `Users.usersQuery`.",
+      "expected": "One error, in the library.",
+      "actual": "Two: the library's, then `\"Users\" not found; did you mean \"users\"?` at the app's use."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "One library, two meanings",
+      "label": "real",
+      "lang": "dang",
+      "code": "# users/users.dang, dang.toml declares no target\nimport Test\n\npub everyone = users.{{name}}\n\npub server = serverName\n\n# web app (target = \"web\"): accepted, Users.everyone is a GraphQL.Query\nemit fetch(Users.everyone).map { us => us[0]!.name }\n\n# script (no target): accepted, Users.everyone is data, read by the script\nprint(Users.everyone.map { u => u.name }.join(\",\"))\nprint(Users.server)",
+      "output": "web app: RunDir err <nil>, CompileJS err <nil>, 0 requests\nscript: inference passes and 2 requests are sent (the run then stops on my stub server, which has no serverName)"
+    },
+    {
+      "title": "Only the bare statement is caught",
+      "label": "real",
+      "lang": "dang",
+      "code": "update(msg: String!): App! {\n  Mutation.addUser(name: msg).{{name}}                          # refused\n  send(Mutation.addUser(name: msg).{{name}})                    # accepted, never sent\n  if (msg == \"x\") { Mutation.addUser(name: msg).{{name}} }     # accepted, never sent\n  names.each { n => Mutation.addUser(name: n).{{name}} }        # accepted, never sent\n  self\n}",
+      "output": "Error: this mutation is never sent: on the web target the statement only describes it, and nothing performs what it describes\n  (line 1 only; each of the other three, tried alone, is accepted by RunDir and CompileJS)"
+    },
+    {
+      "title": "A library that says what it is for",
+      "label": "sketch",
+      "lang": "toml",
+      "code": "# users/dang.toml\ntargets = [\"web\", \"script\"]   # checked under each when checked alone\n\n# users/users.dang\n# pub everyone = users.{{name}}\n#   Error: this module is for web and script, where this expression means\n#   different things: write GraphQL.query { users.{{name}} }\n\n# app/main.dang, importing a library that declares no web support\n#   Error: Users (users/dang.toml) does not declare the web target",
+      "output": ""
+    },
+    {
+      "title": "Absent is not null",
+      "label": "sketch",
+      "lang": "dang",
+      "code": "# today (pkg/live/testdata/mutation/main.dang): a rename sends email: null, age: null\nemit mutate {\n  Mutation.updateUser(id: last, input: {{name: \"Grace\" :: String, email: null :: String, age: null :: Int}}).{{name}}\n}\n\n# proposed: omitted nullable fields are absent; a written null is still sent\nemit mutate { Mutation.updateUser(id: last, input: {{name: \"Grace\"}}).{{name}} }\nemit mutate { Mutation.updateUser(id: last, input: {{email: null}}).{{name}} }   # clears email",
+      "output": ""
+    }
+  ]
+}

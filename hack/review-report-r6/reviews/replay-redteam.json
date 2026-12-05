@@ -1,0 +1,177 @@
+{
+  "reviewer": "replay-redteam",
+  "perspective": "red team: how sound the implementation is",
+  "tip": "397a212",
+  "scores": {
+    "overall": {"round4": 4, "round5": 6, "round6": 8},
+    "areas": {"language": null, "graphql": 8, "js-backend": 6, "live-host": 8, "docs": 8, "landability": null}
+  },
+  "verdict": "The web target is sound where the two rules before it were not: I could not get any accepted program to send a request while a component updates, nor a mutation sent twice, cached or relayed unwritten; what is left are silent no-ops and host disagreements at the edges.",
+  "moved": "Up two from round 5: the property is now carried by a type (an expression is a Query or a Mutation, or it is refused) instead of a 1,000-line mirror of the JS backend, so the three round-5 holes under --server (scalar hooks, @js fallbacks, decoded data) are closed by construction, and all 26 refusals I provoked came from RunDir, LoadDir and CompileJS in identical words. Down a little for what the new layers added: a statement rule one statement wide, and commands that are forgeable data the two hosts read differently.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Widen the never-sent rule from 'a bare mutation statement' to 'a Mutation, or a Cmd, whose value is dropped': an implicit mutation as the result of a block or branch nobody uses (if, each), bound to a name never read, and send(...)/fetch(...) written without emit. Error for the Mutation forms, as today's rule; at least a warning for a dropped Cmd.",
+      "why": "It is the one place I found where a web app type-checks from every command and silently does not do what it says. `names.each { n => Mutation.removeUser(name: n) }` is the script idiom the rule was written to catch; one block away from a statement it is accepted, hands the host no command and sends nothing. So is `send(Mutation.removeUser(name: msg))` without emit.",
+      "area": "graphql",
+      "overall_after": 8.5,
+      "size": "S",
+      "verify": "pkg/dang TestRedteamWebDiscardedMutations flips: each of its five accepted forms becomes a diagnostic, from all three commands alike.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "A runtime tripwire under the type rule: when a module is evaluated for the web target, bind its GraphQL imports to a client that fails ('a web-target module sent a request while evaluating: this is a checker bug'), and give the real clients only to the code that performs commands (/perform, GraphQL.run in scripts).",
+      "why": "Today 'nothing is sent while a component updates' rests on every GraphQL node having been given a plan by inference; a node that slips through (a new syntax form, a stale annotation on a cached parse) would run as a script's does, with credentials, and nothing would notice. I found no such node in about 45 probes, but the guarantee should not depend on my not finding one. With the tripwire the property holds even when the checker is wrong.",
+      "area": "live-host",
+      "overall_after": 8.5,
+      "size": "S",
+      "verify": "A test that marks one GraphQL node as unplanned by hand (or evaluates a script-typed block under ContextWithTarget(web)) and gets the tripwire's error with zero requests at the endpoint; TestJSMatchesServer still green.",
+      "evidence": "read"
+    },
+    {
+      "rank": 3,
+      "change": "One verdict for what only the JS backend refuses: have the web-target check ask the backend (run the JS compile as a check in LoadDir/RunDir for a web-target module, discarding the output), or lift jsUnsupportedStatic and 'module used as a value' into inference.",
+      "why": "#354 says dang <dir>, both modes of dang serve and dang build give one verdict. For GraphQL they do. For YAML.decode in update, and for `let t = Test; fetch(t.users.{{name}})`, the interpreter and the server host accept and run the app and the JS host refuses it with the backend's unlocated message. Round 5's reach check caught the YAML case; nothing does now.",
+      "area": "js-backend",
+      "overall_after": 8.5,
+      "size": "S",
+      "verify": "pkg/dang TestRedteamWebHostsDisagree flips to three identical refusals; extend checkEverywhere's table with one case per jsUnsupported* message.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Make graphql commands mean the same on both hosts and unforgeable in kind: the server host holds a command's request to the build's QueryManifest as the proxy does, refuses a mutation document in a 'query' command (and the reverse), and Runtime.request answers for a graphql.mutation command whether or not it takes an answer. Or make Cmd's graphql module constructible only by fetch and send.",
+      "why": "Query and Mutation are kept apart by types, but a command is plain data: Cmd(\"graphql\", \"query\", args: <a mutation written as text>) is sent by the server host with the import's credentials, as a query, though no compiler saw the document, and is refused by the proxy in the JS host. A hand-built mutation command with no decoder is posted by the page compiled to JS and never sent from the server. Neither is an attack (the app wrote it), but each is a way for the exactly-once story and the allow-list to not apply.",
+      "area": "live-host",
+      "overall_after": 8.5,
+      "size": "S",
+      "verify": "pkg/live TestRedteamHandwrittenMutationCommand and pkg/dang TestRedteamWebHandBuiltCommands flip: the server refuses what the proxy refuses, and sends what the page would post.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "Have the editor notice an imported library changing: when a cached parse is reused, compare a fingerprint of each path-imported module's files (mtime and size, as the parse cache already does for its own files) and drop the cached import when it differs.",
+      "why": "The staleness of round 5, now on the web target and listed as a known limit: a library that was clean when the app's file was parsed starts computing with GraphQL, dang serve refuses the app, and the editor shows it clean, focused or not, until the importing file is edited. (The other direction heals: a library that failed isn't kept.) On this target the library's verdict exists only through the app, so the app's editor is the only place the author can see it.",
+      "area": "live-host",
+      "overall_after": 8.25,
+      "size": "M",
+      "verify": "pkg/dang/analysis TestRedteamEditorKeepsAStaleLibraryOnTheWebTarget flips: the two require.Empty after the library changes become the library's error.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "Give a mutation whose answer could not be dispatched an end: when the message its answer makes raises (an unrescued GraphQL error), the runtime drops the command from pending and the host shows the error in the page, instead of leaving it pending for ever with a 500 in the console.",
+      "why": "Once-only is right, and tested; but after it the command is stuck: the server remembers its id as sent, every /perform for it is an error, the page shows nothing, and the app can never learn the mutation ran. An app author sees a button that did nothing.",
+      "area": "live-host",
+      "overall_after": 8.25,
+      "size": "M",
+      "verify": "TestMutationNotSentAgainAfterFailedAnswer extended: after the failed answer, live.request(id) is null and the response to the page carries the error.",
+      "evidence": "read"
+    },
+    {
+      "rank": 7,
+      "change": "Let the planner take a non-null assertion on the way to a selection: user(name: n)!.{{name}} as one query whose data is asserted where it is decoded.",
+      "why": "The one refusal I found of something that describes a single query; it reads 'a GraphQL object can't be held', which isn't what the author did.",
+      "area": "graphql",
+      "overall_after": 8,
+      "size": "S",
+      "verify": "The last row of TestRedteamWebRefuses moves to TestRedteamWebSendsNothingWhileUpdating.",
+      "evidence": "real"
+    }
+  ],
+  "lower": [
+    "Letting GraphQL objects flow as lazy handles with a JS chain runtime: documents become run-time values, the proxy's exact-document allow-list goes, and 'an object is only ever part of an expression' is what every refusal I provoked rests on.",
+    "Merging Query and Mutation into one type told apart at run time, or widening what takes GraphQL.Operation: anything that may refetch could then be handed a mutation.",
+    "Retrying a failed /perform or proxy request from the page or the host.",
+    "Softening the never-sent error to a warning, or allowing it, instead of widening it.",
+    "Omitting null input fields silently when encoding variables: the request would no longer be what the source says.",
+    "Bringing back per-library precision (a reach analysis) to let reading libraries be imported by web apps.",
+    "A finer --graphql-ttl invalidation that guesses which queries a mutation touched."
+  ],
+  "ceiling": {
+    "score": 9,
+    "blocked_by": "Guarantees that stop at the host: a lost response can't be told from a mutation that didn't run, and compiled to JS anything that reaches the port runs the app's mutations with any arguments (both documented). The JS backend still refuses by backstop what the checker accepts. And it is seventeen stacked drafts whose full suites I did not re-run this round."
+  },
+  "calls": {
+    "handles": {"pick": "keep", "why": "Every hole I tried needs an object to outlive its expression; refusing that is what makes the property hold by construction and keeps documents fixed at compile time. If chains are wanted, a host-run task block is the safer addition than lazy handles."},
+    "target": {"pick": "keep, declared at the root", "why": "One target per build means no value crosses between a part that sends and a part that describes; per-module targets would reopen that. Scripts beside an app belong in a directory with its own dang.toml."},
+    "mutation-types": {"pick": "two types, no public Operation: GraphQL.run(q) and GraphQL.send(m)", "why": "Unrelated types are the right call. Operation is a public place where a mutation can travel as 'either': a helper written over Operation (retry, poll) takes one."},
+    "input-nulls": {"pick": "add input constructors to the JS backend; until then keep explicit nulls", "why": "A null written in the source and sent is honest; omitting it silently changes what the request means, and removes the way to clear a field."},
+    "statement-mutation": {"pick": "keep the error, and widen it", "why": "See rank 1: the rule is right and one statement wide."},
+    "multi-root": {"pick": "keep", "why": "Partial effect is the server's semantics and is documented; one request for several fields is the lesser risk than several commands that can interleave."},
+    "cache-drop": {"pick": "keep", "why": "Coarse and correct: in both interleavings of a query and a mutation I tried, nothing read before the mutation was kept."}
+  },
+  "defects": [
+    {
+      "title": "A mutation dropped anywhere but a bare statement is accepted and silently never sent",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "target = \"web\"; in update: `names.each { n => Mutation.removeUser(name: n) }` (also: `if (msg != \"\") { Mutation.removeUser(name: msg) }`, `let gone = Mutation.removeUser(name: msg)`, `send(Mutation.removeUser(name: msg))` with no emit). pkg/dang TestRedteamWebDiscardedMutations.",
+      "expected": "The error the bare statement gets: this mutation is never sent.",
+      "actual": "RunDir, LoadDir and CompileJS accept; dispatching a message sends no request and live.commands is []."
+    },
+    {
+      "title": "The server host accepts what the JS host refuses: YAML, and an import held in a local",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "target = \"web\"; in update: `names = YAML.decode(msg) :: [String!]!`, or `let t = Test` then `emit fetch(t.users.{{name}}).map { us => us[0]!.name }`. pkg/dang TestRedteamWebHostsDisagree.",
+      "expected": "One verdict from dang <dir>, dang serve --server and dang serve.",
+      "actual": "RunDir and LoadDir accept (the second runs and describes its query); CompileJS fails with `js: unsupported: … YAML encoding and decoding are not supported by the JS backend yet` / `module Test used as a value`."
+    },
+    {
+      "title": "A hand-built graphql command is read differently by the two hosts, and carries a handwritten mutation through the server as a query",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "target = \"web\"; in update: `emit Cmd(\"graphql\", \"query\", args: JSON.encode({{api: \"Test\", query: \"mutation { deleteUser(id: \\\"User:1\\\") }\"}})).decoding { r => r }`; then /perform its id. And `emit Cmd(\"graphql\", \"mutation\", args: Mutation.removeUser(name: msg).request)`. pkg/live TestRedteamHandwrittenMutationCommand, pkg/dang TestRedteamWebHandBuiltCommands.",
+      "expected": "Both hosts send it or neither does; a query command never carries a mutation.",
+      "actual": "The server host sends the handwritten mutation once, as a query command; the proxy answers 403 for the same document. The undecoded mutation command is handed to the host (the page posts it) while live.request(1) is null, so the server never sends it."
+    },
+    {
+      "title": "The editor keeps a library that was clean when imported after it starts failing the web target",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "With one ParseCache and StdModuleCache: analyze a web app importing ../users (clean); add `pub names: [String!]! { users.{{name}}.map { u => u.name } }` to the library; analyze the app again. pkg/dang/analysis TestRedteamEditorKeepsAStaleLibraryOnTheWebTarget. Listed in #354's known limits.",
+      "expected": "The library's error at the app's import, as dang serve reports it.",
+      "actual": "No diagnostics, focused or not, until the importing file is edited or a new session starts; LoadDir fails with `is checked for the web target: field \"map\" not found`."
+    },
+    {
+      "title": "user(name: n)!.{{name}} is refused as a held object",
+      "severity": "nit",
+      "evidence": "real",
+      "repro": "target = \"web\"; `emit fetch(user(name: msg)!.{{name}}).map { u => u.name }`.",
+      "expected": "One query, or an error that says the planner has no `!`.",
+      "actual": "on the web target a GraphQL object can't be held: select its fields, user(name: msg).{{ ... }}"
+    }
+  ],
+  "snippets": [
+    {
+      "title": "Accepted by every command, and never sent",
+      "label": "real",
+      "lang": "dang",
+      "code": "# dang.toml: target = \"web\"\nupdate(msg: String!): App! {\n  Mutation.removeUser(name: msg)                       # refused: this mutation is never sent\n  names.each { n => Mutation.removeUser(name: n) }     # accepted\n  if (msg != \"\") { Mutation.removeUser(name: msg) }    # accepted\n  send(Mutation.removeUser(name: msg))                 # accepted (no emit)\n  self\n}",
+      "output": "RunDir, LoadDir(web), CompileJS: no error for the last three. live.dispatch(\"go\").commands = []; requests at the endpoint: 0."
+    },
+    {
+      "title": "What held: 36 attempts to run GraphQL while a component updates",
+      "label": "real",
+      "lang": "text",
+      "code": "go test ./pkg/dang -run 'TestRedteamWeb(SendsNothingWhileUpdating|Refuses)'\n\n10 accepted shapes (queries in a list, a record of roots, a mutation of two roots,\n  a query as a default argument, chained on data, from an if, …):\n  dispatched under the interpreter as --server runs it -> 0 requests each\n26 refused shapes (GraphQL nested in an argument's block/if/template, in a fragment's\n  argument, a mutation inside a query's argument, an object through !, ??, a list,\n  a record, toString, print, ==, a block's result, &user, GraphQL.run by alias or &):\n  RunDir == LoadDir(web) == CompileJS, word for word",
+      "output": "ok  github.com/vito/dang/v2/pkg/dang"
+    },
+    {
+      "title": "A handwritten mutation, sent by the server host as a query command",
+      "label": "real",
+      "lang": "dang",
+      "code": "emit Cmd(\"graphql\", \"query\",\n  args: JSON.encode({{api: \"Test\", query: \"mutation { deleteUser(id: \\\"User:1\\\") }\"}}),\n).decoding { r => r }",
+      "output": "--server: /perform 1 -> one request to Test: mutation { deleteUser(id: \"User:1\") }\ncompiled to JS: POST /graphql/Test -> 403 the app sends no such query to Test"
+    },
+    {
+      "title": "A tripwire under the type rule",
+      "label": "sketch",
+      "lang": "go",
+      "code": "// When a module is evaluated for the web target, its imports get this\n// client; /perform keeps the real ones.\ntype noSendClient struct{ api string }\n\nfunc (c noSendClient) MakeRequest(context.Context, *graphql.Request, *graphql.Response) error {\n\treturn fmt.Errorf(\"%s: a web-target module sent a request while evaluating; nothing was sent (this is a checker bug)\", c.api)\n}",
+      "output": ""
+    }
+  ]
+}

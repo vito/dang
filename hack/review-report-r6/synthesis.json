@@ -1,0 +1,280 @@
+{
+  "_comment": "Judgment calls for the round-6 report: how reviewers' ranked changes group into shared targets, how defects group, and how each free-text pick on an open call is classified. Numbers are never stored here: ranks and indices point into reviews/<name>.json, and the page computes scores, counts and tallies from those files. `members` maps a reviewer to the `rank` values of its `raise` entries; defect `members` map a reviewer to 0-based indices into its `defects`; `lower` themes map a reviewer to 0-based indices into its `lower` list.",
+  "reviewers": [
+    {"id": "r4-neutral-a", "label": "neutral-a", "since": 4},
+    {"id": "r4-neutral-b", "label": "neutral-b", "since": 4},
+    {"id": "r4-pl", "label": "pl", "since": 4},
+    {"id": "r4-runtime", "label": "runtime", "since": 4},
+    {"id": "r4-web", "label": "web", "since": 4},
+    {"id": "r4-dagger", "label": "dagger", "since": 4},
+    {"id": "r4-skeptic", "label": "skeptic", "since": 4},
+    {"id": "r4-builder", "label": "builder", "since": 4},
+    {"id": "replay-redteam", "label": "red team", "since": 4, "note": "scores the soundness of the two new layers"},
+    {"id": "r5-fresh", "label": "r5-fresh", "since": 5, "note": "read the tip cold in round 5"},
+    {"id": "r6-fresh", "label": "r6-fresh", "since": 6, "note": "cold control for this round"}
+  ],
+  "targets": [
+    {
+      "id": "mustuse",
+      "short": "must-use",
+      "title": "A must-use rule for operations and commands",
+      "desc": "A <code>GraphQL.Mutation</code>, <code>GraphQL.Query</code> or Live <code>Cmd</code> whose value is dropped becomes an error wherever it is written. Today only a bare mutation statement with another statement after it is caught.",
+      "note": "A <b>must-use rule</b> says a value of a given type may not be discarded: dropping it is a compile error. On the web target a mutation only describes a change until a host sends it, so a dropped one is a write that never happens. The current check looks at one statement shape. The same mutation inside an <code>if</code>, an <code>each</code> block, a <code>case</code> arm, an unused <code>let</code>, or wrapped in <code>send(...)</code> without <code>emit</code>, compiles on every checker and sends nothing. r4-dagger adds that it must cover queries too, because Dagger's effects (<code>publish</code>, <code>export</code>) are query fields.",
+      "members": {"r4-neutral-a": [4], "r4-neutral-b": [1], "r4-pl": [5], "r4-web": [1], "r4-dagger": [4], "r4-builder": [2], "replay-redteam": [1], "r5-fresh": [3], "r6-fresh": [4]},
+      "defect": "dropped",
+      "q": ["Q-101"],
+      "snips": ["replay-redteam:0", "r4-web:0", "r4-dagger:2", "r4-neutral-b:3"]
+    },
+    {
+      "id": "docs",
+      "short": "docs",
+      "title": "Human docs for what the web track stands on",
+      "desc": "A “write a web app / component” page; <code>docs/lit</code> pages for generic types and variance, for <code>emit</code>/<code>handle</code>/<code>collect</code>, and for <code>@js</code>; a Live/HTML reference.",
+      "note": "<code>docs/lit/web-apps.md</code> is praised for its GraphQL sections, and says of itself that it covers how to run an app and not how to write one. The language features every Live example uses (<code>emit</code>, <code>Component[Msg!]</code>, <code>Cmd[m]</code>, declared variance) are documented only in the agent skill reference. Reviewers who built apps learned <code>update</code> from the std sources and the demos.",
+      "members": {"r4-neutral-a": [1], "r4-neutral-b": [6], "r4-pl": [3], "r4-web": [5], "r4-skeptic": [6], "r4-builder": [4], "r5-fresh": [6], "r6-fresh": [3]},
+      "q": ["Q-101"],
+      "snips": []
+    },
+    {
+      "id": "inputs",
+      "short": "inputs",
+      "title": "Input objects on the web target",
+      "desc": "Compile input constructors (<code>CreateUserInput(...)</code>) in the JS backend so the check and the build agree; accept bare enum values and non-null values for nullable fields in input records; name the field in errors.",
+      "note": "An <b>input constructor</b> builds a GraphQL input object and leaves out the fields it isn't given. The checker and <code>dang serve --server</code> accept one in a web app; the JS build then fails with <code>unresolved name</code> and no hint. The only spelling both accept is a full record with a cast on every nullable field, and that record sends explicit <code>null</code>s, which an API may read as “clear this field”. This is the one place the three checkers disagree on GraphQL, and writes are what #357 adds.",
+      "members": {"r4-neutral-a": [2], "r4-neutral-b": [3], "r4-runtime": [3], "r4-web": [3], "r4-builder": [1], "r5-fresh": [4], "r6-fresh": [1]},
+      "defect": "inputctor",
+      "q": ["Q-64", "Q-101"],
+      "snips": ["r4-builder:1", "r4-neutral-b:2", "r6-fresh:2", "r6-fresh:3"]
+    },
+    {
+      "id": "recut",
+      "short": "re-cut",
+      "title": "Re-cut the stack and land the language layers",
+      "desc": "Land the layers that don't need the web (#335, #340, #344, #345, #349, DateTime) on main as their own PRs; mark the web track experimental.",
+      "note": "Nothing in the stack has merged, and its top was redesigned in each of the last three rounds. The reviewers who list this agree on which layers stand alone and would be worth merging if no web app existed. They differ on details: r4-skeptic would also move <code>pkg/live</code> out of the core binary; r6-fresh suggests about six PRs with the churn squashed out; r5-fresh would keep HTML and Live out of std for now.",
+      "members": {"r4-neutral-a": [1], "r4-neutral-b": [2], "r4-pl": [3], "r4-skeptic": [1, 3], "r5-fresh": [2], "r6-fresh": [2]},
+      "q": ["Q-66", "Q-101"],
+      "snips": []
+    },
+    {
+      "id": "opaque",
+      "short": "opaque",
+      "title": "Make Query and Mutation opaque",
+      "desc": "Refuse <code>toString</code>, <code>print</code>, <code>==</code> and <code>JSON.encode</code> on a query or mutation with the query-as-data hint, as string interpolation and null tests already are.",
+      "note": "The web target's promise is that using a query as its data is a type error. These four operations accept any value, so they accept a query: <code>toString</code> and <code>print</code> show the request record, <code>==</code> compares two descriptions, and <code>JSON.encode</code> type-checks and then fails in the interpreter with a Go type name while the JS build encodes the record. r4-pl's point: once operations are opaque, a library valid under both targets can no longer observe which one it got.",
+      "members": {"r4-neutral-a": [4], "r4-neutral-b": [1], "r4-pl": [2], "r6-fresh": [4]},
+      "defect": "asdata",
+      "q": ["Q-101"],
+      "snips": ["r4-neutral-b:0", "r4-pl:1"]
+    },
+    {
+      "id": "conformance",
+      "short": "JS conf.",
+      "title": "JS backend conformance",
+      "desc": "Zero <code>fail</code> lines in <code>tests/js_conformance.txt</code> (four remain), enforced by the test; the known wrong answers fixed or refused at compile time.",
+      "note": "The conformance table has not changed since round 4. Four programs are recorded as behaving differently on the two backends and the suite is green. r4-runtime re-ran its round-4 wrong-answer programs at the tip: all four still differ. r4-pl's first-ranked change (one resolved core both backends consume, size L) aims at the same problem from further back and is listed with the single-reviewer changes.",
+      "members": {"r4-neutral-a": [2], "r4-neutral-b": [4], "r4-runtime": [1], "r5-fresh": [5]},
+      "defect": "jswrong",
+      "q": ["Q-101"],
+      "snips": ["r4-runtime:3"]
+    },
+    {
+      "id": "cast",
+      "short": "cast",
+      "title": "No <code>:: Msg!</code> cast between <code>.map</code> and <code>.rescuing</code>",
+      "desc": "Let the expected command type flow through the chain (or add lower-bounded parameters, or one call taking both blocks), so every command that can fail no longer needs a cast.",
+      "members": {"r4-pl": [7], "r4-web": [4], "r4-builder": [7], "r6-fresh": [5]},
+      "q": ["Q-103", "Q-72"],
+      "snips": []
+    },
+    {
+      "id": "jsrefuse",
+      "short": "JS refusals",
+      "title": "Refuse at check time what the JS backend lacks",
+      "desc": "YAML/TOML, 64-bit Int literals and an import held in a local pass the web-target check and <code>--server</code>, then fail the JS build. Ask the backend's own predicates per node.",
+      "note": "A module that declares <code>target = \"web\"</code> exists to be compiled to JS. The reviewers who list this are explicit that it is a per-node lookup of predicates the backend already has, and not the reach modelling that round 5 rejected.",
+      "members": {"r4-runtime": [5], "r4-skeptic": [4], "replay-redteam": [3]},
+      "defect": "jsonly",
+      "q": ["Q-101"],
+      "snips": ["r4-skeptic:2"]
+    },
+    {
+      "id": "hostcmds",
+      "short": "host cmds",
+      "title": "App-defined host commands",
+      "desc": "Seven commands are hardcoded in <code>client.js</code> and <code>@js</code> bindings are synchronous, so an app can't add a REST call, a websocket, clipboard or navigation.",
+      "members": {"r4-neutral-a": [7], "r4-neutral-b": [5], "r4-web": [7]},
+      "q": ["Q-103"],
+      "snips": []
+    },
+    {
+      "id": "errors",
+      "short": "errors",
+      "title": "First-error polish",
+      "desc": "A missing <code>target = \"web\"</code> under <code>dang &lt;dir&gt;</code>; a script under a web <code>dang.toml</code>; the hint lost inside a list literal; library errors wrapped twice; a type-name clash reported as a wrong use.",
+      "members": {"r4-web": [4], "r4-dagger": [5, 7], "r4-builder": [5]},
+      "defect": "firsterrors",
+      "q": ["Q-103"],
+      "snips": []
+    },
+    {
+      "id": "libcheck",
+      "short": "lib check",
+      "title": "A library can check itself for the web target",
+      "desc": "<code>dang check --target web</code> or declared <code>targets</code> in the library's <code>dang.toml</code>. Today a library's verdict exists only through whoever imports it.",
+      "note": "The target is declared by the root module and imports are checked under it. All eleven reviewers keep that. The cost is on library authors: one source can type-check under both targets with two meanings and no diagnostic, and one <code>GraphQL.run</code> helper makes a whole library unusable from a web app, which only the app's author finds out.",
+      "members": {"r4-neutral-b": [7], "r5-fresh": [1]},
+      "defect": "library",
+      "q": ["Q-102"],
+      "snips": ["r5-fresh:0", "r5-fresh:2"]
+    },
+    {
+      "id": "ids",
+      "short": "IDs",
+      "title": "IDs as arguments",
+      "desc": "Accept an <code>ID</code> where an <code>@expectedType</code> argument wants an object, so an object's id fetched as data can be passed to the next query. The current error advises a fix that doesn't type-check.",
+      "members": {"r4-neutral-a": [3], "r4-dagger": [3]},
+      "q": ["Q-103"],
+      "snips": ["r4-dagger:1", "r4-dagger:3"]
+    }
+  ],
+  "defects": [
+    {
+      "id": "dropped",
+      "title": "A mutation, query or command that is built and dropped is accepted and never sent",
+      "note": "The existing error (<code>this mutation is never sent</code>) fires only for a bare statement with another statement after it. Target: the must-use rule.",
+      "members": {"r4-neutral-a": [2], "r4-neutral-b": [2], "r4-pl": [1], "r4-web": [0], "r4-dagger": [0], "r4-skeptic": [0], "r4-builder": [1], "replay-redteam": [0], "r5-fresh": [0], "r6-fresh": [5]},
+      "show": "r4-neutral-b:2"
+    },
+    {
+      "id": "inputctor",
+      "title": "Input constructors (and bare enum values in input records) pass the check and <code>--server</code>, then fail the JS build",
+      "note": "The one GraphQL construct on which the three checkers give two verdicts. The two spellings also put different variables on the wire.",
+      "members": {"r4-neutral-a": [1], "r4-neutral-b": [0], "r4-runtime": [0], "r4-web": [1], "r4-skeptic": [1], "r4-builder": [0], "r6-fresh": [0, 1]},
+      "show": "r4-builder:0"
+    },
+    {
+      "id": "asdata",
+      "title": "A Query passes as showable, comparable, encodable data",
+      "note": "<code>toString</code>/<code>print</code> show the request record; <code>==</code> compares queries, not their data; <code>JSON.encode</code> type-checks, then the interpreter raises a Go-internal error while JS encodes. Target: opaque operations.",
+      "members": {"r4-neutral-a": [3], "r4-neutral-b": [1, 3, 4], "r4-pl": [3], "r4-runtime": [5], "r4-skeptic": [2], "r5-fresh": [2, 3], "r6-fresh": [2, 3]},
+      "show": "r4-neutral-b:1"
+    },
+    {
+      "id": "inputrec",
+      "title": "Input records need casts, and their errors don't name the field",
+      "note": "A non-null value isn't accepted for a nullable field, a bare <code>null</code> is refused, and the error prints two shapes that look identical.",
+      "members": {"r4-neutral-a": [4], "r4-web": [3], "r4-builder": [3], "r6-fresh": [4]},
+      "show": "r6-fresh:4"
+    },
+    {
+      "id": "jsonly",
+      "title": "The web-target check accepts what only the JS backend refuses",
+      "note": "YAML/TOML, a 64-bit Int literal, a module held in a local. Accepted by <code>dang &lt;dir&gt;</code> and <code>--server</code>, refused by the JS build with the backend's own message.",
+      "members": {"r4-pl": [2], "r4-runtime": [4], "r4-skeptic": [1], "replay-redteam": [1]},
+      "show": "replay-redteam:1"
+    },
+    {
+      "id": "bypass",
+      "title": "The refusals and the Query/Mutation separation can be bypassed by hand",
+      "note": "<code>GraphQL.{{run}}.run(q)</code> gets past the refusal of <code>GraphQL.run</code>; a hand-built <code>Cmd(\"graphql\", \"query\", …)</code> or a helper over <code>GraphQL.Operation</code> carries a mutation as a query command. The docs' “the types forbid it” holds for <code>fetch</code>/<code>query</code>/<code>send</code>/<code>mutate</code> only.",
+      "members": {"r4-pl": [0, 6], "replay-redteam": [2], "r6-fresh": [6]},
+      "show": "r4-pl:0"
+    },
+    {
+      "id": "jswrong",
+      "title": "The JS backend computes wrong answers, and its response decoder disagrees with the interpreter's",
+      "note": "Found by the one reviewer who probed the backend itself. Requests are byte-identical across backends; results differ once a response isn't what the schema promised.",
+      "members": {"r4-runtime": [1, 2, 3]},
+      "show": "r4-runtime:3"
+    },
+    {
+      "id": "library",
+      "title": "Libraries under a root-declared target",
+      "note": "One source with two meanings by importer; an editor that keeps a stale verdict when only the library changes; an app that omits its library's GraphQL import and fails at the first query.",
+      "members": {"r4-pl": [4], "r4-builder": [2], "replay-redteam": [3], "r5-fresh": [1]},
+      "show": "r5-fresh:1"
+    },
+    {
+      "id": "firsterrors",
+      "title": "First errors that don't name their cause",
+      "note": "The headline hints are praised. These are the next ones a newcomer meets.",
+      "members": {"r4-neutral-b": [5], "r4-web": [2, 4, 5], "r4-dagger": [3, 4, 5], "r4-builder": [4], "r5-fresh": [4]},
+      "show": "r4-web:2"
+    },
+    {
+      "id": "other",
+      "title": "Other defects, one reviewer each",
+      "note": "",
+      "members": {"r4-neutral-a": [0], "r4-pl": [5], "r4-dagger": [1, 2], "r4-builder": [5, 6], "replay-redteam": [4], "r6-fresh": [7]},
+      "show": "r4-neutral-a:0"
+    }
+  ],
+  "calls": {
+    "order": ["handles", "target", "mutation-types", "input-nulls", "statement-mutation", "multi-root", "cache-drop"],
+    "defs": {
+      "handles": {
+        "question": "On the web target a GraphQL object can't be held, passed to a function or returned; only fragments compose. Chains like Dagger's builders don't work in a web build. Alternatives: keep it; let handles flow as lazy values and make only leaves queries (needs a JS chain runtime, gives up the proxy's exact-document allow-list); add a host-run `task { }` block for ordinary Dang; something else.",
+        "cats": {"keep": "keep"}
+      },
+      "target": {
+        "question": "The target is declared in the root module's `dang.toml` and imports are checked under it, so a library's verdict depends on who imports it, and a script under a web `dang.toml` can't send queries. Keep, or change how?",
+        "cats": {"keep": "keep"}
+      },
+      "mutation-types": {
+        "question": "`Query` and `Mutation` are unrelated types and both implement a new public `GraphQL.Operation` so `GraphQL.run` can take either. Alternatives: no `Operation`, with `GraphQL.run(q)` and a separate `GraphQL.send(m)`; or one type, where a mutation is a `Query` and hosts tell them apart at run time.",
+        "cats": {"two": "no Operation: run + send", "op": "keep Operation"},
+        "reversal": "Q-99: the chief recommended keeping <code>Operation</code> as built. The tally goes the other way, and the recommendation on Q-99 is now to drop it."
+      },
+      "input-nulls": {
+        "question": "The JS backend has no input-object constructors, so a web app writes every field of an input record, and unset ones are sent as explicit `null`. Alternatives: omit null fields when encoding variables (a web app can then no longer send null to clear a field); add input constructors to the JS backend; keep.",
+        "cats": {"ctor": "JS input constructors", "other": "something else"},
+        "reversal": "Q-64: the chief recommended omitting nulls in the encoder. Nobody picked that, and several list it among the things that would lower their score. The recommendation on Q-64 is now input constructors."
+      },
+      "statement-mutation": {
+        "question": "A mutation written as a bare statement on the web target is an error (\"this mutation is never sent\"), except a module's last top-level statement. Keep, warn, or allow?",
+        "cats": {"widen": "keep and widen", "keep": "keep as is", "moot": "cut the implicit form"}
+      },
+      "multi-root": {
+        "question": "A mutation block may hold several root fields; the server runs them in order and a later failure leaves a partial effect. Keep, or one root field per mutation?",
+        "cats": {"keep": "keep", "one": "one root field"}
+      },
+      "cache-drop": {
+        "question": "Under `--graphql-ttl`, relaying a mutation drops every cached query for that import. Keep, or something finer?",
+        "cats": {"keep": "keep"}
+      }
+    },
+    "picks": {
+      "r4-neutral-a": {"handles": ["keep", "+ IDs as data"], "target": ["keep", "+ library check"], "mutation-types": ["two"], "input-nulls": ["ctor", "+ non-null fills a nullable field"], "statement-mutation": ["widen"], "multi-root": ["one"], "cache-drop": ["keep", "would sooner cut --graphql-ttl"]},
+      "r4-neutral-b": {"handles": ["keep"], "target": ["keep", "+ library check"], "mutation-types": ["two"], "input-nulls": ["ctor"], "statement-mutation": ["widen"], "multi-root": ["keep"], "cache-drop": ["keep"]},
+      "r4-pl": {"handles": ["keep", "+ parameterised fragments"], "target": ["keep", "+ library check, opaque operations"], "mutation-types": ["op"], "input-nulls": ["ctor"], "statement-mutation": ["widen"], "multi-root": ["keep"], "cache-drop": ["keep"]},
+      "r4-runtime": {"handles": ["keep"], "target": ["keep"], "mutation-types": ["two"], "input-nulls": ["ctor"], "statement-mutation": ["keep"], "multi-root": ["keep"], "cache-drop": ["keep"]},
+      "r4-web": {"handles": ["keep"], "target": ["keep", "+ better error"], "mutation-types": ["two"], "input-nulls": ["ctor", "+ non-null accepted for nullable"], "statement-mutation": ["widen"], "multi-root": ["keep"], "cache-drop": ["keep"]},
+      "r4-dagger": {"handles": ["keep", "+ IDs as arguments now, task block later"], "target": ["keep", "+ errors name the dang.toml"], "mutation-types": ["op", "+ send takes any Operation"], "input-nulls": ["ctor"], "statement-mutation": ["widen", "to a discarded query"], "multi-root": null, "cache-drop": ["keep", "+ never cache dagger imports"]},
+      "r4-skeptic": {"handles": ["keep", "+ say so in the docs"], "target": ["keep"], "mutation-types": ["two"], "input-nulls": ["ctor", "+ refuse at check until then"], "statement-mutation": ["moot", "else keep, without the last-statement exception"], "multi-root": ["one"], "cache-drop": ["keep", "would sooner cut --graphql-ttl"]},
+      "r4-builder": {"handles": ["keep"], "target": ["keep", "+ better error"], "mutation-types": ["op"], "input-nulls": ["ctor"], "statement-mutation": ["widen"], "multi-root": ["keep"], "cache-drop": ["keep"]},
+      "replay-redteam": {"handles": ["keep"], "target": ["keep"], "mutation-types": ["two"], "input-nulls": ["ctor"], "statement-mutation": ["widen"], "multi-root": ["keep"], "cache-drop": ["keep"]},
+      "r5-fresh": {"handles": ["keep", "+ say so in the docs"], "target": ["keep", "+ library declares its targets"], "mutation-types": ["two"], "input-nulls": ["other", "omitted fields absent, a written null sent"], "statement-mutation": ["widen"], "multi-root": ["keep"], "cache-drop": ["keep"]},
+      "r6-fresh": {"handles": ["keep"], "target": ["keep"], "mutation-types": ["two"], "input-nulls": ["ctor"], "statement-mutation": ["widen", "to a dropped Cmd"], "multi-root": ["keep"], "cache-drop": ["keep"]}
+    }
+  },
+  "lower": [
+    {"title": "Letting GraphQL objects flow as lazy handles, with a chain runtime in JS", "members": {"r4-neutral-a": 0, "r4-neutral-b": 0, "r4-pl": 0, "r4-runtime": 0, "r4-web": 1, "r4-dagger": 0, "r4-skeptic": 0, "r4-builder": 0, "replay-redteam": 0, "r5-fresh": 0, "r6-fresh": 2}},
+    {"title": "One merged operation type: a mutation that is a Query, told apart at run time", "members": {"r4-neutral-a": 2, "r4-neutral-b": 2, "r4-pl": 3, "r4-runtime": 2, "r4-web": 3, "r4-dagger": 4, "r4-builder": 3, "replay-redteam": 1, "r5-fresh": 1, "r6-fresh": 1}},
+    {"title": "Inferring or guessing the target again instead of declaring it", "members": {"r4-neutral-a": 4, "r4-neutral-b": 1, "r4-pl": 2, "r4-dagger": 1, "r4-skeptic": 2, "r4-builder": 1, "r5-fresh": 4, "r6-fresh": 0}},
+    {"title": "Silently omitting null input fields when encoding variables", "members": {"r4-neutral-a": 3, "r4-neutral-b": 5, "r4-runtime": 3, "r4-web": 2, "r4-builder": 2, "replay-redteam": 4, "r5-fresh": 2, "r6-fresh": 3}},
+    {"title": "Bringing back a checker that models the backend, or per-function precision", "members": {"r4-neutral-a": 1, "r4-runtime": 1, "r4-skeptic": 2, "replay-redteam": 5, "r5-fresh": 3}},
+    {"title": "Any automatic retry of a mutation", "members": {"r4-neutral-b": 3, "r4-builder": 3, "replay-redteam": 2, "r6-fresh": 4}},
+    {"title": "Making reads wait in the page (blocking, async compilation, implicit coercion)", "members": {"r4-pl": 1, "r4-runtime": 4, "r4-web": 0, "r4-dagger": 2}},
+    {"title": "Growing or stabilising Live, serve and std before they have outside use", "members": {"r4-neutral-a": 5, "r4-neutral-b": 6, "r4-web": 4, "r5-fresh": 6}},
+    {"title": "A host-run task { } block (r4-dagger asks for one; these three would mark it down)", "members": {"r4-neutral-b": 4, "r4-web": 0, "r4-skeptic": 1}},
+    {"title": "Softening the never-sent error to a warning", "members": {"r4-web": 3, "replay-redteam": 3, "r5-fresh": 5}},
+    {"title": "Adding another layer before the bottom of the stack lands", "members": {"r4-skeptic": 4, "r4-builder": 4, "r6-fresh": 5}},
+    {"title": "Merging the stack as one unit", "members": {"r4-neutral-a": 6, "r4-skeptic": 5, "r6-fresh": 6}}
+  ],
+  "ceilings": [
+    {"id": "two", "title": "two implementations of one language, kept in step by hand", "members": ["r4-neutral-a", "r4-neutral-b", "r4-runtime", "r4-web", "r4-skeptic", "r4-builder", "replay-redteam", "r5-fresh", "r6-fresh"]},
+    {"id": "handles", "title": "the web target can't express handle-passing APIs such as Dagger's", "members": ["r4-neutral-a", "r4-neutral-b", "r4-pl", "r4-runtime", "r4-skeptic", "r5-fresh", "r6-fresh"]},
+    {"id": "use", "title": "no app or user outside the repository's fixtures", "members": ["r4-neutral-a", "r4-dagger", "r4-skeptic", "r4-builder", "r6-fresh"]}
+  ]
+}

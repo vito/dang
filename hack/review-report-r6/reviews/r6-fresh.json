@@ -1,0 +1,201 @@
+{
+  "reviewer": "r6-fresh",
+  "perspective": "cold reader",
+  "tip": "397a212",
+  "scores": {
+    "overall": {"round4": null, "round5": null, "round6": 6},
+    "areas": {"language": 7, "graphql": 7, "js-backend": 6, "live-host": 7, "docs": 4, "landability": 4}
+  },
+  "verdict": "The direction is right and the web target's one rule held up when I built on it (a reads-and-writes app from the docs ran identically on both hosts), but I would not merge or build on it yet: the newest part, writes, is where the checker and the JS build still disagree, the human docs don't teach the language features it stands on, and the stack is 17 spike-labelled drafts.",
+  "moved": "First round, so nothing moved. What set the score: my app worked on both hosts after three fixes (real), and the first of those three was a program the checker and --server accept and the default `dang serve` refuses, which is the property #354 exists to guarantee.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Make inputs first class on the web target, and hold accepted programs to one verdict. (a) Compile input constructors in the JS backend (`CreateUserInput(name: n, email: e)`, leaving out what isn't passed, as the interpreter does) and bare enum values inside a record typed by an input (`{{field: NAME, direction: ASC}}`). (b) Run the three-way verdict helper over every testdata and demo app and over a table of accepted input forms, not only over refusals. (c) For a record used as an input: take a `T!` where the input wants `T`, type a bare `null` and a literal by the field, and name the field in the error instead of printing two identical shapes.",
+      "why": "Writes are what #357 adds, and every write takes an input. The first thing I wrote (the constructor, as the PR's own script example does) passed the editor's check and `dang serve --server`, then `dang serve` said `unresolved name \"CreateUserInput\"`. The record form took three more tries because the errors don't say which field is wrong. It is also the only way to stop sending explicit nulls for fields the app never set.",
+      "area": "graphql",
+      "overall_after": 7,
+      "size": "M",
+      "verify": "In pkg/live/r6fresh_test.go the three jsOnly probes (input constructor in a mutation, in a query, bare enums in an input record) fail because all three verdicts are now empty; pkg/live/testdata/mutation is rewritten with constructors and TestMutation's logged variables for the rename are {\"name\":\"Grace\"} with no nulls; the four `input record, …` probes either pass the checker or name the field.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Re-cut the stack before anyone reviews it for merge: about six PRs that each stand alone, with the churn squashed out and descriptions that match the tree. Suggested cut: (1) generic types, variance, expected types; (2) emit/handle/collect; (3) module identity + std modules; (4) JS backend + @js + conformance list; (5) fragments, GraphQL.Query/Mutation blocks, GraphQL.run (target-independent); (6) Live, dang serve/build, the web target, mutations as commands. History that a later PR deletes (@async, the `import Live` rule, the Go host under demos/live, Html-then-HTML) should not appear in any of them.",
+      "why": "As it is, a reviewer starting at the bottom reads ~200 commits written in five days, several thousand lines of which the top of the stack removes, under descriptions that say 'spike, not meant to merge as is' and name commands that no longer exist (`go run ./demos/live -js`). I can't tell which PRs the author considers finished. The design at the tip is much smaller than the path to it.",
+      "area": "landability",
+      "overall_after": 7,
+      "size": "M",
+      "verify": "Each PR is green alone on main plus its predecessors; no file is added in one PR and deleted or moved by a later one; `git log --stat` of the stack shows no @async and no demos/live/main.go; treeEqual(new tip, 397a212 plus fixes) is IDENTICAL.",
+      "evidence": "read"
+    },
+    {
+      "rank": 3,
+      "change": "Write the human docs the web target stands on, in docs/lit: a 'Write a web app' walkthrough (state, messages, view, one fetch, one send with a pending guard and a rescued error, the input record or constructor), pages for generic types with variance and for emit/handle/collect/emits, and a reference for Live and HTML generated from the std modules' docstrings. In web-apps.md, lead with one spelling (expression + fetch/send) and move `query { }`/`mutate { }`/`GraphQL.query { }` to the library section.",
+      "why": "web-apps.md opens by saying it is not about how to write an app. docs/lit has no page that mentions `emit`, `handle`, `type Box[a]` or `[+m]` (grep: only the agent skill does), yet the first example is `type Counter implements Component[Msg!]`. I learned Cmd.map/rescuing/andThen, start(init:), onInput and the view-version numbering from pkg/dang/std/live/*.dang and demos/live/search. There are three ways to write each read and each write, introduced together.",
+      "area": "docs",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "`grep -rn 'handle {' docs/lit` and `grep -rn 'type .*\\[+' docs/lit` find a page each; a reader given only the rendered docs builds testdata/r6fresh without opening pkg/; the walkthrough's app is a literate test.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Close the accepted-but-wrong holes around operations as values. A `Cmd` that is a statement of its own in `update` (forgot `emit`) is the error the statement mutation already is. `toString`, `JSON.encode`, `print` and `==` on a GraphQL.Query/Mutation on the web target get the query-as-data error and hint, as interpolation does. JSON.encode of a Query off the web target either works or says so in Dang's terms.",
+      "why": "The target's promise is that using a query as its data is a type error. `span(toString(serverInfo.totalUsers))` is what a newcomer writes for an Int, and it type-checks and puts `{{api: \"Test\", document: …}}` in the page. JSON.encode of one is worse: JS encodes the record and --server fails the event with a Go type name, so the hosts differ at run time. And the mistake I'd actually make, `send(m).map { … }` without `emit`, is silent, while the rarer bare mutation is caught.",
+      "area": "graphql",
+      "overall_after": 6.5,
+      "size": "S",
+      "verify": "TestR6QueryAsText and TestR6QueryAsJSON fail at the checker; the probes 'command built and dropped', 'toString of a query', 'JSON.encode of a query', 'query equal to a query' are refused with the hint, identically three ways.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "Remove the `:: Msg!` cast between `.map` and `.rescuing`. Either let the type expected of the emitted command (the row's Cmd[Msg!]) pin `map`'s result through the chain, or give Cmd one call that takes both blocks (`fetch(q).to { data => Loaded(data) } or { e => Failed(e.message) }`, or `fetch(q, ok:, failed:)`). Have 'this emits Cmd[X], but update may only emit Cmd[Msg!]' suggest `.map` on the command before `handle`.",
+      "why": "Every read and write that can fail needs the cast today; all four of my app's commands carry it. The error without it ('block argument body has type B! but expected type A!') points at the rescuing block, not at the map that needs widening. The search demo explains it in a comment and the docs example shows it unexplained.",
+      "area": "language",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "The probe 'map then rescuing' is accepted; demos/live/search and testdata/r6fresh compile with every `:: Msg!` after a map removed.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "Say whose credentials a write uses, and guard the default. Today the proxy and --server send every visitor's mutations with the one credential in dang.toml. `dang serve` should refuse a non-loopback --addr for an app whose manifest holds a mutation unless a flag acknowledges it, and the docs should say that a mutating app is a single-user tool until the visitor's own credential can be sent (forwarding a named cookie or header to the import: a separate, L-sized change).",
+      "why": "With reads, a shared token behind the allow-list is a dashboard. With writes, anyone who reaches the port can run the app's mutations with any variables as the token's owner; the docs say 'mind who can reach it', which is advice, not a default. It decides whether this is for single-user tools or for apps.",
+      "area": "live-host",
+      "overall_after": 6.5,
+      "size": "S",
+      "verify": "A TestHost case: an app with a mutation and --addr :8080 fails to start without the flag, and starts on localhost:8080 as before; web-apps.md's 'Who sends the queries' names the single credential.",
+      "evidence": "read"
+    },
+    {
+      "rank": 7,
+      "change": "Give web apps a test story. A script can already `collect Cmd[Msg!]! { app.update(msg) }` and read `live.html` (I ran that in a single file), but an app with GraphQL imports can't be imported by a non-web script, and a file in its directory is part of the app. Add a place for asserts governed by the app's dang.toml (a tests directory or `dang test`) with a fake host that answers commands from fixtures.",
+      "why": "The only way I could exercise my app was a Go test inside pkg/live using unexported helpers. Someone outside this repository has `dang serve` and a browser.",
+      "area": "live-host",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "testdata/r6fresh gains a Dang test that drives Load, Add and a failing Remove with canned responses and asserts on views and on the mutation's variables, run by one `dang` command with no Go.",
+      "evidence": "read"
+    }
+  ],
+  "lower": [
+    "Deciding the target from anything but the declaration again (imports, names, reachability from `live`): the declared target is why the rule fits in my head.",
+    "Making a Mutation a Query, or one type told apart at run time: the compile-time refusal of fetch(mutation) is the clearest thing in #357.",
+    "Letting GraphQL objects flow as lazy handles with a JS chain runtime: it gives up documents fixed at compile time, which the proxy's allow-list and the 11-request count rest on.",
+    "Omitting null fields silently when encoding variables: what is sent would no longer be what is written, and null could no longer be sent.",
+    "Any retry of a mutation command, in client.js, the proxy or the server.",
+    "Adding another layer on top (subscriptions, handles, tasks) before the bottom of the stack lands.",
+    "Merging the 17 PRs as they are, or as one."
+  ],
+  "ceiling": {
+    "score": 8,
+    "blocked_by": "One language now has two implementations, kept in step by a conformance list, in a project its README says is maintained in very limited time; every later language change costs twice. No app outside the repository's fixtures writes through it yet (ghdash only reads). Handles don't flow, so Dagger, the reason the language exists, can't be driven from a web app. Those need time and use, not another round."
+  },
+  "calls": {
+    "handles": {"pick": "keep", "why": "Fragments were enough for my app and for ghdash, the refusals name the fix (`select its fields, primaryUser.{{ ... }}`), and fixed documents are what make the proxy safe. Revisit with a host-run block only when a Dagger web app is a goal someone has."},
+    "target": {"pick": "keep", "why": "One declared switch read by every tool is the simplest rule on offer, and the errors for an undeclared or mismatched library say what to do. The cost I met is testing (see change 7), which wants a tests location under the same dang.toml, not a different way to pick the target."},
+    "mutation-types": {"pick": "no public Operation: GraphQL.run(q) and GraphQL.send(m)", "why": "Unrelated types are the point, and Operation is the one place the difference can be erased: my probe `viaOp[r](o: GraphQL.Operation[r]!): Cmd[r]!` builds a graphql.query command from a mutation and type-checks, against the docs' 'the types forbid it'. run/send also matches Live's fetch/send, so there is one pair of verbs to learn."},
+    "input-nulls": {"pick": "add input constructors to the JS backend", "why": "The checker already accepts them on the web target, so today's behaviour is a disagreement, not a restriction (defect 1). A constructor leaves out what isn't passed and a record sends what is written, so both meanings stay expressible. Don't omit nulls in the encoder."},
+    "statement-mutation": {"pick": "keep the error, and extend it to a dropped Cmd", "why": "It is right, but it catches the rarer mistake: `send(m).map { … }` without `emit` is accepted and does nothing (probe 'command built and dropped')."},
+    "multi-root": {"pick": "keep", "why": "It is GraphQL's own semantics, the docs state the partial-effect case, and it worked in my probe. One field per mutation would be a restriction with no safety behind it: two commands in sequence have the same partial effect."},
+    "cache-drop": {"pick": "keep", "why": "Coarse and correct, off unless --graphql-ttl is given, and anything finer needs to know what a mutation touches, which the proxy can't."}
+  },
+  "defects": [
+    {
+      "title": "Input constructors pass the checker and --server, and fail the JS build",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "In a target = \"web\" app importing tests/gqlserver's schema, in update: `emit send(Mutation.createUser(input: CreateUserInput(name: msg, email: msg)).{{id}}).map { u => msg }`. Or run TestR6Probes/input_constructor_in_a_mutation (and _in_a_query) in pkg/live/r6fresh_test.go.",
+      "expected": "One verdict from `dang <dir>`, `dang serve --server` and `dang serve`/`dang build` (#354: 'the identical verdict … for accepts as well as refusals').",
+      "actual": "`dang <dir>` and the server host accept it. The JS host: `js: unsupported:\\n  main.dang:11:42: unresolved name \"CreateUserInput\"`, with no hint that a record is wanted."
+    },
+    {
+      "title": "Bare enum values in an input record: accepted by the checker, 'unresolved name' in the JS build",
+      "severity": "moderate",
+      "evidence": "real",
+      "repro": "`emit fetch(sortedUsers(sort: {{field: NAME, direction: ASC}}).{{name}}).map { us => msg }` (TestR6Probes/bare_enums_in_an_input_record). `UserSortField.NAME` and a bare enum as a direct argument (`usersByStatus(status: ACTIVE)`) both work.",
+      "expected": "Accepted everywhere, as the bare enum argument is.",
+      "actual": "Checker and server host accept; JS host: `unresolved name \"NAME\"`, `unresolved name \"ASC\"`."
+    },
+    {
+      "title": "JSON.encode of a query is accepted on the web target and the hosts disagree when it runs",
+      "severity": "moderate",
+      "evidence": "real",
+      "repro": "pkg/live/testdata/r6json: `lines += [JSON.encode(users.{{name}})]` in update, one click (TestR6QueryAsJSON).",
+      "expected": "The query-as-data type error, as for `\"${users.{{name}}}\"`; failing that, the same result on both hosts.",
+      "actual": "Compiled to JS the view shows `{\"api\":\"Test\",\"document\":\"query Query { f0: users { name } }\",…}`. On the server the event fails: `JSON.encode: json: unsupported type: func(context.Context, dang.ValueScope, map[string]dang.Value) (dang.Value, error)`."
+    },
+    {
+      "title": "toString of a query or mutation type-checks on the web target and renders the operation's record",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "pkg/live/testdata/r6odd: `li(toString(serverInfo.version))` in a view (TestR6QueryAsText). Also accepted: `print(users.{{name}})`, `serverInfo.version == serverInfo.version`.",
+      "expected": "Refused with the 'this is a query, not its data' hint, as interpolation and `== \"1.0.0\"` are.",
+      "actual": "Both hosts render `<li>{{api: \"Test\", document: \"query Query { f0: serverInfo { version } }\", variables: \"{}\", request: …}}</li>`."
+    },
+    {
+      "title": "Record-for-input errors print the input's own shape and don't name the field",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "`Mutation.updateUser(id: msg :: ID!, input: {{name: msg :: String, email: null, age: null}})`; also `{{name: msg, …}}` (String! for the input's String) and `age: 3` for CreateUserInput's `age: Int` (TestR6Probes/input_record,_*).",
+      "expected": "Accepted (a String! is a String everywhere else in the language), or an error naming the field and the `:: T` to write.",
+      "actual": "`cannot use {age: Int, email: String, name: String}! as Test.UpdateUserInput!: a record's fields and their types must match the input's exactly, nullability included`: the printed record is field for field the input's."
+    },
+    {
+      "title": "A command built in update and not emitted is silently dropped",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "`send(Mutation.deleteUser(id: msg :: ID!)).map { gone => msg }` as a statement in update (TestR6Probes/command_built_and_dropped); `let m = Mutation.deleteUser(…)` likewise.",
+      "expected": "The 'this mutation is never sent' error that the bare `Mutation.deleteUser(id: id)` statement gets.",
+      "actual": "Accepted three ways; nothing is sent."
+    },
+    {
+      "title": "Docs say the types forbid giving a mutation to anything that refetches; Operation and Cmd, both public, allow it",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "`let viaOp[r](o: GraphQL.Operation[r]!): Cmd[r]! { Cmd(\"graphql\", \"query\", args: o.request).decoding { res => o.decode(res) } }` then `emit viaOp(Mutation.deleteUser(id: \"User:2\")).map { gone => msg }` (TestR6Probes/mutation_as_a_query_command).",
+      "expected": "Refused, or web-apps.md's 'nothing that refetches could be given a mutation: the types forbid it' narrowed to fetch and send.",
+      "actual": "Accepted three ways (not run: the hosts would still send it once per command)."
+    },
+    {
+      "title": "The bottom PRs' descriptions describe a tree that no longer exists",
+      "severity": "minor",
+      "evidence": "read",
+      "repro": "`gh pr view 336`, `gh pr view 337`: `go run ./demos/live -js demos/live/todo`, `demos/html/html/component.dang`, the `-js` flag; #343 presents `@async`, which #350 removes.",
+      "expected": "A description a reviewer can follow at that PR's head, or a note saying what a later PR replaces.",
+      "actual": "demos/live/main.go, demos/html/html and @async are gone at the tip; each of these PRs still says 'not meant to merge as is'."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "A write from the app I built: one mutation command, then the roster refetched, same on both hosts",
+      "label": "real",
+      "lang": "dang",
+      "code": "p: Promote! => {\n  if (!pending) {\n    pending = true\n    emit send(\n      Mutation.updateUser(id: p.id, input: {{\n        name: \"Dr. ${nameOf(p.id)}\" :: String,\n        email: null :: String,\n        age: null :: Int\n      }}).{{id}},\n    )\n      .andThen { u => fetch(roster) }\n      .map { r => Loaded(r) :: Msg! }\n      .rescuing { e => Failed(e.message) }\n  }\n}",
+      "output": "cmd graphql.mutation {\"api\":\"Test\",\"query\":\"mutation Mutation($v0: ID!, $v1: UpdateUserInput!) { f0: updateUser(id: $v0, input: $v1) { id } }\",\"variables\":{\"v0\":\"User:2\",\"v1\":{\"name\":\"Dr. Jane Smith\",\"email\":null,\"age\":null}},\"operationName\":\"Mutation\"}\ncmd graphql.query {\"api\":\"Test\",\"query\":\"query Query { f0: users { id name age boss: manager { name } } f1: serverInfo { totalUsers } }\",\"variables\":{},\"operationName\":\"Query\"}"
+    },
+    {
+      "title": "What I wrote first: accepted by the checker and --server, refused by dang serve",
+      "label": "real",
+      "lang": "dang",
+      "code": "emit send(Mutation.createUser(input: CreateUserInput(name: msg, email: msg)).{{id}}).map { u => msg }",
+      "output": "dang <dir>:           (accepted)\ndang serve --server:  (accepted)\ndang serve:\njs: unsupported:\n  main.dang:11:42: unresolved name \"CreateUserInput\""
+    },
+    {
+      "title": "The third try at an input record: the error prints the shape it asks for",
+      "label": "real",
+      "lang": "dang",
+      "code": "emit send(Mutation.updateUser(id: msg :: ID!, input: {{name: msg :: String, email: null, age: null}}).{{name}}).map { u => msg }",
+      "output": "Error: cannot use {age: Int, email: String, name: String}! as Test.UpdateUserInput!: a record's fields and their types must match the input's exactly, nullability included\n  --> main.dang:11:58"
+    },
+    {
+      "title": "The same write after changes 1 and 5",
+      "label": "sketch",
+      "lang": "dang",
+      "code": "p: Promote! => {\n  if (!pending) {\n    pending = true\n    # the constructor leaves email and age out of the variables\n    emit send(Mutation.updateUser(id: p.id, input: UpdateUserInput(name: \"Dr. ${nameOf(p.id)}\")).{{id}})\n      .andThen { u => fetch(roster) }\n      .map { r => Loaded(r) }\n      .rescuing { e => Failed(e.message) }\n  }\n}",
+      "output": "cmd graphql.mutation {\"api\":\"Test\",\"query\":\"mutation Mutation($v0: ID!, $v1: UpdateUserInput!) { f0: updateUser(id: $v0, input: $v1) { id } }\",\"variables\":{\"v0\":\"User:2\",\"v1\":{\"name\":\"Dr. Jane Smith\"}},\"operationName\":\"Mutation\"}"
+    }
+  ]
+}

@@ -1,0 +1,191 @@
+{
+  "reviewer": "r4-pl",
+  "perspective": "programming-languages researcher and type-system designer",
+  "tip": "397a212",
+  "scores": {
+    "overall": {"round4": 5, "round5": 5, "round6": 6},
+    "areas": {"language": 6, "graphql": 7, "js-backend": 5, "live-host": null, "docs": 5, "landability": 4}
+  },
+  "verdict": "Typing GraphQL by target is the first version of this rule that is a type rule rather than a model of the build, and it held in every context I attacked except one bypass of the GraphQL.run refusal; what holds the stack at 6 is that the web target is now a second dialect of Dang, and the backend contract, emit keying and missing docs from round 4 are untouched.",
+  "moved": "Up one: the boundary is now carried by ordinary inference (a GraphQL expression is a Query[T] everywhere on the web target; 26 context probes all typed it so and sent nothing), with no reach graph and no function-level property. Not higher: one real hole (GraphQL.{{run}}), a statement-mutation rule that is trivially bypassed, two new interpreter/JS disagreements, and a library that type-checks under both targets with different meanings.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Give the two backends one resolved core: lower the inferred AST once (names resolved, auto-calls and copy points decided, implicit query/mutation plans attached) and have both the interpreter and jsgen consume that, so jsgen stops re-deriving scoping and stops having its own refusals. Start with the cases that already disagree: a module held as a value (`let t = Test`), JSON.encode of a Query, and the four `fail` rows in tests/js_conformance.txt.",
+      "why": "Every round has found check/build or interpreter/JS disagreements, and this round found two more in the new feature's own territory. The web target only means something if 'typed for the web' implies 'compiles and behaves the same'; today that is enforced by a stdout ledger and a backstop refusal.",
+      "area": "js-backend",
+      "overall_after": 7,
+      "size": "L",
+      "verify": "jsgen has no scope chain of its own and no refusal that the checker does not also raise; js_conformance.txt has no `fail` rows; a property test that anything checkEverywhere accepts also compiles.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Make Query, Mutation and Operation opaque: no toString/print, no ==, no JSON.encode, no interpolation, no null test (the last two are already special-cased). Then state the rule in the docs as an elaboration: on the web target the maximal GraphQL expression e is read as GraphQL.query { e }.",
+      "why": "It turns two dialects back into one language. Today the same library is accepted under both targets and means different things (data and 4 requests under a script, a Query's printed record and 0 requests under a web app). With opaque operations, a program valid under both targets can no longer observe which one it got, so 'a library's verdict depends on who imports it' is the only target dependence left, and it is a loud one.",
+      "area": "graphql",
+      "overall_after": 6.7,
+      "size": "S",
+      "verify": "A test that compiles one library under both targets and asserts that any export accepted under both has the same printed value; toString(serverName), q == q and JSON.encode({{v: q}}) are type errors with the query-as-data hint.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "Split the stack and land the language half on its own (#335, #339, #340, #345, #349, the GraphQL.Query core of #350), with a docs/lit chapter each for declared variance/sealing and for emits/handle/collect, and emit dispatch keyed on type identity instead of the constructor's name (emits.go:106-117).",
+      "why": "These are the parts I would build on, they are the parts with no user documentation at all, and they are stuck behind a 17-PR draft stack whose top is still moving every round.",
+      "area": "landability",
+      "overall_after": 6.6,
+      "size": "M",
+      "verify": "`emits` and `[+a]` appear in docs/lit with literate examples; a two-module test where both declare `type Note` and neither handler sees the other's emit; the language PRs are out of draft and green on their own.",
+      "evidence": "read"
+    },
+    {
+      "rank": 4,
+      "change": "Remove `run` from the GraphQL module's type on the web target (and give Query/Mutation values built there no $send member), instead of refusing the one spelling `GraphQL.run` in Select.Infer (graphql_check.go:84).",
+      "why": "It is the one way I found to make a web-target program send a request and wait: `GraphQL.{{run}}.run(q)` is accepted, the interpreter sends, and the JS bundle compiles and then throws. A capability the target lacks should be absent from scope, not pattern-matched at one syntactic site.",
+      "area": "graphql",
+      "overall_after": 6.4,
+      "size": "S",
+      "verify": "The repro below is a 'field run not found' type error from RunDir, LoadDir and CompileJS; a runtime test that a Query evaluated under the web target has no $send.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "Replace the statement check for mutations with a must-use rule on the type: a value of type GraphQL.Mutation whose value is discarded (statement position at any depth, an `if` used as a statement, the result of a block passed to `each`) is an error on every target where it only describes.",
+      "why": "The current rule looks at one node shape (discardedMutation, implicit_query.go:216). `if (c) { Mutation.addUser(...) }` and `xs.each { n => Mutation.addUser(...) }` are accepted and do nothing. A rule the docs present as a guarantee should be a property of the type, not of a spelling.",
+      "area": "graphql",
+      "overall_after": 6.3,
+      "size": "M",
+      "verify": "Both repros are refused with the 'never sent' message; `let m = Mutation...` bound and unused is at least a warning.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "Give fragments parameters (`fragment Recent(n: Int!) on User {{ posts(first: n).{{title}} }}`, spread as `...Recent(n: 5)`), so selections compose with arguments without a GraphQL object ever being a value.",
+      "why": "On the web target handles cannot be held, so fragments are the only abstraction over selections, and today a fragment's arguments are closed over its declaration site. Parameterised fragments are the staged, static-document answer to 'helpers over handles'.",
+      "area": "graphql",
+      "overall_after": 6.2,
+      "size": "M",
+      "verify": "A query block spreading one fragment twice with different arguments produces one document with two variables; the proxy allow-list still holds exactly the compiled documents.",
+      "evidence": "read"
+    },
+    {
+      "rank": 7,
+      "change": "Make joins one algorithm: the list literal, `if`/`case` arms and `rescue` should find the same common supertype, and add lower-bounded method parameters (`rescuing[b >: m]`) so widening a Cmd needs no cast.",
+      "why": "`if (c) { query } else { mutation }` joins to GraphQL.Operation but `[query, mutation]` is 'no common type'; round 4 found the join of two unions picks the first declared. Variance without lower bounds is why the demos still write `:: Msg!`.",
+      "area": "language",
+      "overall_after": 6.2,
+      "size": "M",
+      "verify": "The list literal and the conditional infer the same type; the `:: Msg!` casts in demos/ghdash and pkg/live/testdata can be deleted.",
+      "evidence": "real"
+    }
+  ],
+  "lower": [
+    "Letting handles flow as lazy values on the web target with a JS chain runtime: documents become dynamic, the allow-list goes, and 'when is it forced' returns as the waiting problem this stack just closed.",
+    "Any implicit Query-to-data coercion ('await' sugar in obvious places): that is the function colour coming back through the type checker.",
+    "Inferring the target again from imports or names instead of declaring it.",
+    "Merging Query and Mutation into one type told apart at run time, or making Mutation a subtype of Query.",
+    "Fixing the next check/build disagreement with another special case in jsgen rather than a shared core."
+  ],
+  "ceiling": {
+    "score": 8.5,
+    "blocked_by": "Dang's defining feature, GraphQL objects as lazy chainable values, does not exist on the web target by design, so a web app is written in a restricted sub-language with monadic plumbing (Cmd.map/andThen); and `emit` stays resume-once-with-null, so the effect system cannot express the wait either. Both are defensible; neither is the same language as a Dagger script."
+  },
+  "calls": {
+    "handles": {"pick": "Keep objects unholdable; add parameterised fragments as the way selections compose.", "why": "Static documents and the allow-list are worth more than chain builders in a browser, and a flowing handle needs a forcing point, which is the waiting problem again."},
+    "target": {"pick": "Keep the declared root target with imports checked under it; make operations opaque and add a way to check a library under both targets (`dang check --target web`).", "why": "A declared build-level target colours modules, not functions, which is the honest unit. The cost is two dialects, and opacity plus a both-targets check removes the silent half of that cost."},
+    "mutation-types": {"pick": "Keep Query and Mutation unrelated and keep Operation as their interface.", "why": "A covariant interface over both is the principled way to type GraphQL.run, and the `if` join already finds it. Note the separation is nominal only: `request` is a public String, so a mutation can be put in a query command by hand."},
+    "input-nulls": {"pick": "Add input constructors to the JS backend; until then keep sending explicit nulls.", "why": "Absent and null are different values in GraphQL; omitting nulls would make one of them unsayable, and the script and web spellings of the same input should not differ in meaning."},
+    "statement-mutation": {"pick": "Keep it an error, but as a must-use rule on the type rather than a check of statement shape.", "why": "The syntactic rule is bypassed by an `if` or a block body."},
+    "multi-root": {"pick": "Keep.", "why": "It is GraphQL's own serial-execution semantics, stated in the docs; restricting it would make the staged language weaker than the one it describes."},
+    "cache-drop": {"pick": "Keep.", "why": "Dropping the import's cache is the conservative sound choice; anything finer needs knowledge of what a mutation touches, which the language does not have."}
+  },
+  "defects": [
+    {
+      "title": "GraphQL.run refusal is bypassed by a {{ }} selection: a web-target program sends and waits",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "dang.toml: target = \"web\" with [imports.Test] and an endpoint. main.dang:\nimport Test\n\nlet r = GraphQL.{{run}}\nprint(r.run(users.{{name}}).length)",
+      "expected": "Refused on the web target like GraphQL.run(q), g.run(q) and &GraphQL.run are (all three refused when I ran them).",
+      "actual": "Accepted by the checker. The interpreter sends one request and prints 2. CompileJS succeeds and the bundle throws a TypeError at `$sel($B[\"GraphQL\"], ($x) => ({run: $x.run()}))`."
+    },
+    {
+      "title": "A discarded mutation is only refused in bare statement position",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "On the web target:\nlet go(c: Boolean!): Int! {\n  if (c) { Mutation.addUser(name: \"x\").{{name}} }\n  1\n}\nand: [\"a\"].each { n => Mutation.addUser(name: n).{{name}} }",
+      "expected": "'this mutation is never sent', as for the same expression on a line of its own (which is refused, grouped or not).",
+      "actual": "Both accepted on both backends; nothing is sent."
+    },
+    {
+      "title": "A module held as a value is accepted by the checker and interpreter and refused by the JS build",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "On the web target:\nimport Test\n\nlet t = Test\nprint(t.users.{{name}}.document)",
+      "expected": "One verdict from every command, as web-apps.md promises.",
+      "actual": "Interpreter prints `query Query { f0: users { name } }`; CompileJS fails with `js: unsupported: main.dang:3:9: module Test used as a value`."
+    },
+    {
+      "title": "JSON.encode of a Query differs between backends",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "On the web target:\nimport Test\n\nprint(JSON.encode({{v: serverName}}))",
+      "expected": "The same result, or a type error (see raise 2).",
+      "actual": "Interpreter raises `JSON.encode: json: unsupported type: func(context.Context, dang.ValueScope, map[string]dang.Value) (dang.Value, error)`; JS prints the Query's fields as JSON."
+    },
+    {
+      "title": "The same library is accepted under both targets with different meanings",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "users/users.dang:\nimport Test\n\npub label: String! { toString(users.{{name}}) }\npub same: Boolean! { users.{{name}} == users.{{name}} }\npub count: Int! { [users.{{name}}].length }\n\napp/main.dang prints the three; run once with no target and once with target = \"web\".",
+      "expected": "Either the same values, or a type error under one of the targets.",
+      "actual": "No target: `[{{name: \"ann\"}}, {{name: \"bo\"}}]`, true, 1, with 4 requests. Web: `{{api: \"Test\", document: \"query Query { f0: users { name } }\", ...}}`, true, 1, with 0 requests."
+    },
+    {
+      "title": "Query and Mutation join in an `if` but not in a list literal",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "On the web target: `let op = if (c) { serverName } else { Mutation.addUser(name: \"x\").name }` infers GraphQL.Operation[String!]!; `let ops = [users.{{name}}, Mutation.addUser(name: \"x\").{{name}}]` does not type-check.",
+      "expected": "The same join in both positions.",
+      "actual": "List literal: `unify index 1: no common type between GraphQL.Mutation[{name: String!}!]! and GraphQL.Query[[{name: String!}!]!]!`. Passing the `if` result to fetch gives the misleading `Operation is structurally compatible with Query but Operation is not declared as an implementation`."
+    },
+    {
+      "title": "'The types forbid it' overstates the Query/Mutation separation",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "On the web target, with import Live:\nlet c: Cmd[String!]! = Cmd(\"graphql\", \"query\", args: Mutation.addUser(name: \"x\").{{name}}.request)",
+      "expected": "docs/lit/web-apps.md says nothing that refetches could be given a mutation.",
+      "actual": "Type-checks on both backends; c.args is the mutation's request inside a query command. The separation holds for fetch/query/send/mutate only."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "The one hole in the boundary: run reached through a selection",
+      "label": "real",
+      "lang": "dang",
+      "code": "# dang.toml: target = \"web\"\nimport Test\n\nlet r = GraphQL.{{run}}\nprint(r.run(users.{{name}}).length)",
+      "output": "interpreter: 2   (1 request sent)\nJS build:    compiles, then TypeError at $sel($B[\"GraphQL\"], ($x) => ({run: $x.run()}))"
+    },
+    {
+      "title": "One library, two meanings",
+      "label": "real",
+      "lang": "dang",
+      "code": "# users/users.dang, no target of its own\nimport Test\n\npub label: String! { toString(users.{{name}}) }",
+      "output": "imported by a script:   [{{name: \"ann\"}}, {{name: \"bo\"}}]            (request sent)\nimported by a web app:  {{api: \"Test\", document: \"query Query { f0: users { name } }\", variables: \"{}\", request: ...}}   (nothing sent)"
+    },
+    {
+      "title": "A mutation that is never sent, accepted",
+      "label": "real",
+      "lang": "dang",
+      "code": "# dang.toml: target = \"web\"\nlet go(c: Boolean!): Int! {\n  if (c) { Mutation.addUser(name: \"x\").{{name}} }\n  1\n}\nprint(go(true))",
+      "output": "1   (both backends; no request, no error)"
+    },
+    {
+      "title": "What held: a GraphQL expression is a Query in every position tried",
+      "label": "real",
+      "lang": "text",
+      "code": "handle clause, if/case/rescue arm, generic type method, local type method,\ndefault argument, field default, static, record field, nested function,\nblock, collect body, cast, forward reference in an argument, fragment argument",
+      "output": "each: a type error naming GraphQL.Query[String!]! (or the 'argument can't query' refusal), identical from the interpreter and the JS compiler, 0 requests"
+    }
+  ]
+}

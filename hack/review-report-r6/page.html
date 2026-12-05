@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dang stack #358: outside review synthesis, round 6</title>
+<style>
+:root {
+  --bg: #fbfaf8; --fg: #1d1d1f; --muted: #6b6b73; --card: #fff; --border: #e4e2dd; --code-bg: #f4f2ee;
+  --accent: #3b5bdb; --ok: #2b8a3e; --part: #e8590c; --none: #868e96; --new: #d6336c; --pl: #7048e8;
+  --k: #7048e8; --s: #2b8a3e; --c: #868e96; --t: #1c7ed6; --d: #e8590c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141417; --fg: #e8e8ea; --muted: #9a9aa3; --card: #1c1c21; --border: #2e2e35; --code-bg: #232329;
+    --accent: #91a7ff; --ok: #69db7c; --part: #ffa94d; --none: #868e96; --new: #f783ac; --pl: #b197fc;
+    --k: #b197fc; --s: #8ce99a; --c: #868e96; --t: #74c0fc; --d: #ffc078;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-wrap: break-word; }
+main { max-width: 1120px; margin: 0 auto; padding: 2rem 1.25rem 5rem; }
+a { color: var(--accent); }
+h1 { font-size: 2rem; margin: 0 0 .25rem; letter-spacing: -.02em; }
+h2 { font-size: 1.4rem; margin: 3rem 0 .6rem; padding-top: .4rem; border-top: 2px solid var(--border); }
+h2 .n { color: var(--muted); font-weight: 400; margin-right: .4rem; }
+h3 { font-size: 1.05rem; margin: 1.6rem 0 .4rem; }
+h4 { margin: 0 0 .35rem; font-size: .76rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+p { margin: .5rem 0; }
+code, pre { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:not(pre) > code { background: var(--code-bg); padding: .05em .3em; border-radius: 4px; font-size: .88em; overflow-wrap: anywhere; }
+pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; padding: .65rem .9rem; overflow-x: auto; margin: .3rem 0; }
+pre.out { border-left: 4px solid var(--none); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }
+.sub { color: var(--muted); margin: 0 0 1rem; }
+.toc { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .9rem; margin: .8rem 0 0; }
+.muted { color: var(--muted); }
+.small { font-size: .86rem; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 1rem 1.2rem; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: .8rem; }
+.grid5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: .7rem; }
+@media (max-width: 900px) { .grid2, .grid3, .grid4, .grid5 { grid-template-columns: 1fr; } }
+.grid2 > *, .grid3 > *, .grid4 > *, .grid5 > * { min-width: 0; }
+.tablewrap { overflow-x: auto; }
+.chip { font: 600 12px ui-monospace, monospace; padding: .1rem .45rem; border-radius: 99px; border: 1px solid var(--border); background: var(--code-bg); white-space: nowrap; display: inline-block; margin: .08rem 0; }
+.chip.ctl { border-color: var(--pl); }
+.note { border-left: 3px solid var(--accent); padding: .3rem .8rem; margin: .8rem 0; font-size: .92rem; }
+.note.warn { border-left-color: var(--part); }
+q { font-style: italic; }
+
+table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+th, td { text-align: left; padding: .38rem .5rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { font-size: .74rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+td.num, th.num { text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.big { font-size: 1.15rem; font-weight: 700; }
+tr.sum td { font-weight: 600; background: var(--code-bg); }
+tr.grp td { background: var(--code-bg); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+table.gridt th { text-align: center; vertical-align: bottom; }
+table.gridt th:first-child, table.gridt td:first-child { text-align: left; white-space: nowrap; }
+table.gridt td { text-align: center; }
+table.gridt sup { color: var(--muted); font-weight: 400; margin-left: 1px; }
+.st { font: 700 11px system-ui; padding: .12rem .5rem; border-radius: 99px; color: #fff; white-space: nowrap; }
+.st.full { background: var(--ok); } .st.part { background: var(--part); } .st.not { background: var(--none); }
+.st.moot { background: transparent; color: var(--muted); border: 1px solid var(--none); }
+.st.nre { background: transparent; color: var(--pl); border: 1px dashed var(--pl); }
+.qn { font: 600 11.5px ui-monospace, monospace; padding: .05rem .35rem; border-radius: 4px; border: 1px solid var(--border); background: var(--code-bg); white-space: nowrap; }
+.qn.P1 { border-color: var(--new); } .qn.P2 { border-color: var(--part); }
+.lab { font: 700 10.5px system-ui; padding: .08rem .4rem; border-radius: 4px; color: #fff; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+.lab.real { background: var(--ok); } .lab.sketch { background: var(--pl); } .lab.reconstructed { background: var(--part); }
+.lab.read, .lab.recalled { background: var(--none); }
+.lab.important { background: var(--new); } .lab.moderate { background: var(--part); } .lab.minor, .lab.nit { background: var(--none); }
+figure.snip { margin: .7rem 0; min-width: 0; }
+figure.snip figcaption { font-size: .86rem; margin-bottom: .15rem; }
+details { margin: .5rem 0; }
+details > summary { cursor: pointer; color: var(--accent); font-size: .9rem; }
+details[open] > summary { margin-bottom: .4rem; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: .8rem; margin: 1rem 0; }
+@media (max-width: 900px) { .kpis { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 520px) { .kpis { grid-template-columns: 1fr; } }
+.kpis > * { min-width: 0; }
+.kpi b { display: block; font-size: 1.5rem; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.kpi span { font-size: .84rem; color: var(--muted); }
+.top .card { border-top: 4px solid var(--accent); display: flex; flex-direction: column; gap: .3rem; }
+.top .card .cnt { font-size: .8rem; color: var(--muted); }
+.top .card b.t { font-size: 1rem; }
+
+/* score tracks */
+.trk { position: relative; height: 1.7rem; min-width: 260px; }
+.trk::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; transform: translateY(-50%); background: var(--border); }
+.trk i { position: absolute; display: block; }
+.trk i.dot { display: grid; }
+.trk .band { top: 10%; bottom: 10%; border-left: 1px dotted var(--none); opacity: .6; }
+.trk .band.merge { border-left: 2px dashed var(--ok); opacity: .9; }
+.trk .ln { top: 50%; height: 3px; transform: translateY(-50%); background: var(--fg); opacity: .3; border-radius: 2px; }
+.trk .ln.ceil { background: none; border-top: 2px dotted var(--ok); height: 0; opacity: .9; }
+.dot { position: absolute; top: 50%; width: 1.05rem; height: 1.05rem; border-radius: 50%; transform: translate(-50%, -50%);
+  display: grid; place-items: center; font: 700 9px system-ui; color: #fff; font-style: normal; }
+.dot.r1, .dot.r4 { background: #adb5bd; } .dot.r2, .dot.r5 { background: #4dabf7; }
+.dot.r3, .dot.r6 { background: var(--ok); width: 1.3rem; height: 1.3rem; font-size: 10px; box-shadow: 0 0 0 2px var(--card); }
+.dot.cl { background: var(--card); border: 2px solid var(--ok); color: var(--ok); width: .8rem; height: .8rem; border-radius: 2px; transform: translate(-50%, -50%) rotate(45deg); }
+.scale { position: relative; height: 1.1rem; font-size: .72rem; color: var(--muted); min-width: 260px; }
+.scale span { position: absolute; transform: translateX(-50%); }
+.legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; font-size: .8rem; color: var(--muted); margin-top: .6rem; align-items: center; }
+.legend .dot { position: static; transform: none; display: inline-grid; vertical-align: -3px; margin-right: .25rem; }
+.legend .dot.cl { transform: rotate(45deg); margin-right: .45rem; }
+.anchors { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; font-size: .84rem; margin: .6rem 0; }
+.anchors div { padding: .45rem .6rem; border-left: 1px solid var(--border); }
+.anchors div:first-child { border-left: 0; }
+.anchors b { display: block; font-variant-numeric: tabular-nums; }
+.anchors .hot { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+@media (max-width: 900px) { .anchors { grid-template-columns: 1fr; } .anchors div { border-left: 0; border-top: 1px solid var(--border); } }
+
+/* old verdict trajectory (rounds 1-3) */
+.traj { display: grid; grid-template-columns: 17rem 1fr 6.5rem; gap: .35rem .8rem; align-items: center; font-size: .88rem; }
+@media (max-width: 700px) { .traj { grid-template-columns: 7rem 1fr 4.6rem; } .traj .hd:last-child { font-size: .6rem; letter-spacing: 0; } .oldscale { font-size: .62rem; } }
+.traj > * { min-width: 0; }
+.traj .hd { color: var(--muted); font-size: .74rem; text-transform: uppercase; letter-spacing: .05em; }
+.track { position: relative; height: 1.9rem; }
+.track::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; transform: translateY(-50%);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--new) 45%, transparent), var(--border) 50%, color-mix(in srgb, var(--ok) 45%, transparent)); }
+.track .mid { position: absolute; left: 50%; top: 20%; bottom: 20%; border-left: 1px dashed var(--muted); opacity: .5; }
+.track .line { position: absolute; top: 50%; height: 3px; transform: translateY(-50%); background: var(--fg); opacity: .25; border-radius: 2px; }
+.conf { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .8rem; white-space: nowrap; }
+.oldscale { display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted); }
+.era { border-style: dashed; }
+
+/* history */
+.hist .card { display: flex; flex-direction: column; gap: .25rem; font-size: .88rem; }
+.hist .card b.t { font-size: .95rem; }
+.hist .card.gone { opacity: .82; }
+.hist .card.now { border: 2px solid var(--ok); }
+.hist .fate { font-size: .8rem; color: var(--muted); border-top: 1px dotted var(--border); padding-top: .3rem; margin-top: auto; }
+
+/* reviewer cards */
+.rc { margin: 1rem 0; }
+.rc header { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .8rem; }
+.rc header b.nm { font-size: 1.1rem; }
+.rc .sc { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rc .sc b { font-size: 1.25rem; color: var(--ok); }
+.rc .ar { font-size: .82rem; color: var(--muted); }
+.rc .ar b { color: var(--fg); }
+.lbl { display: block; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-top: .5rem; }
+.rc table td { font-size: .86rem; }
+
+.steps { list-style: none; counter-reset: s; padding: 0; margin: .8rem 0; }
+.steps > li { counter-increment: s; position: relative; padding: .1rem 0 .9rem 2.6rem; border-left: 2px solid var(--border); margin-left: .9rem; }
+.steps > li::before { content: counter(s); position: absolute; left: -.95rem; top: 0; width: 1.8rem; height: 1.8rem; border-radius: 50%;
+  background: var(--accent); color: #fff; font-weight: 700; display: grid; place-items: center; }
+.steps > li:last-child { border-left-color: transparent; }
+.steps .why { color: var(--muted); font-size: .9rem; }
+.steps ul { margin: .3rem 0; padding-left: 1.1rem; font-size: .92rem; }
+
+.tk-k { color: var(--k); font-weight: 600; } .tk-s { color: var(--s); } .tk-c { color: var(--c); font-style: italic; } .tk-t { color: var(--t); } .tk-d { color: var(--d); }
+footer { margin-top: 4rem; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Outside review of stack #358, round 6: where the reviewers stand</h1>
+<p class="sub">Eleven reviewers scored the tip (<code>mutation-blocks</code> 397a212, <a href="https://github.com/vito/dang/pull/357">#357</a>) and said what would raise their score. This updates the <a href="https://gistpreview.github.io/?f7b42475b079c43fa1d812a5ca45e270">synthesis of rounds 1 to 3</a>. The score tables, grids and tallies below are computed in the page from the reviewers' own files, which are embedded in it.</p>
+<nav class="toc">
+  <a href="#glance">1 At a glance</a><a href="#setup">2 Setup</a><a href="#trajectory">3 Trajectory</a><a href="#rule">4 The rule, round by round</a>
+  <a href="#held">5 What held</a><a href="#matrix">6 The old concerns, re-statused</a><a href="#targets">7 Targets</a><a href="#calls">8 Open calls</a>
+  <a href="#defects">9 Defects</a><a href="#limits">10 Lowering and ceilings</a><a href="#reviewers">11 Per reviewer</a><a href="#next">12 Next steps</a>
+</nav>
+
+<!-- 1 -->
+<h2 id="glance"><span class="n">1</span>At a glance</h2>
+<p><b>What was reviewed.</b> The top of the stack: <a href="https://github.com/vito/dang/pull/354">#354</a>, the <b>web target</b> (a module declares <code>target = "web"</code> in its <code>dang.toml</code>; every GraphQL expression in that build is then a description, typed <code>GraphQL.Query[T]</code>, and nothing is sent until a host fetches it), and <a href="https://github.com/vito/dang/pull/357">#357</a>, <b>mutation blocks</b> (<code>GraphQL.Mutation[T]</code>, sent once). These replace the reach check of round 5 (#352, closed).</p>
+<div class="kpis">
+  <div class="card kpi"><b><span data-v="mean4"></span> → <span data-v="mean5"></span> → <span data-v="mean6"></span></b><span>mean overall score, rounds 4 → 5 → 6, on a 1 to 10 scale (rounds 4 and 5 are hindsight scores)</span></div>
+  <div class="card kpi"><b><span data-v="movedUp"></span> of <span data-v="returning"></span></b><span>returning reviewers scored round 6 above their round-5 score; none went down</span></div>
+  <div class="card kpi"><b><span data-v="at7"></span> of <span data-v="n"></span></b><span>are at 7 or more, “would merge or build on it” (<span data-v="at7names"></span>); the rest are at 5 or 6, “right direction, not yet”</span></div>
+  <div class="card kpi"><b><span data-v="lowArea"></span></b><span>lowest area mean; highest is <span data-v="highArea"></span></span></div>
+</div>
+<p><b>The headline.</b> The direction is no longer disputed. All <span data-v="n"></span> reviewers score the stack at 5 or more, and all <span data-v="n"></span> would keep both of the design's hard limits: GraphQL objects can't be held on the web target, and the target is declared by the root module. Nobody asked for the rule to move back into function types or a reach analysis; several list that among the things that would lower their score. What holds scores at 6 is narrower than in any earlier round: the write path the two new layers added has silent no-ops and one check-versus-build disagreement, the JS backend's known gaps are untouched, the human docs don't teach the language features the web track uses, and nothing in the stack has landed.</p>
+<h3>The top targets, by how many reviewers listed them</h3>
+<div class="grid4 top" id="top4"></div>
+<p class="note"><b>Two earlier recommendations are reversed by the tallies</b> (<a href="#calls">§8</a>): drop the public <code>GraphQL.Operation</code> type (<span class="qn P2">Q-99</span>), and add input constructors to the JS backend instead of omitting nulls (<span class="qn P1">Q-64</span>). The decision this round asks of you is <span class="qn P1">Q-101</span>: which batch of targets goes first. Answer on the <a href="https://vito.github.io/agents/context/v1/?gist=cb8adbe94b9153f47364f747d94da107&amp;view=questions">questions page</a>.</p>
+
+<!-- 2 -->
+<h2 id="setup"><span class="n">2</span>The setup</h2>
+<div class="grid2">
+  <div>
+    <p><b>Who.</b> The ten reviewers of round 5 were asked again, each keeping its perspective and what it already knew, plus one cold reader as a control. Nine have been on the stack since round 4 (the red team among them, then breaking a prototype); <code>r5-fresh</code> read the tip cold in round 5; <code>r6-fresh</code> has seen nothing before. They read the tree, the docs and the two PR descriptions and probed by running things. They did not read the project's Context or PR #351.</p>
+    <p><b>What they were asked.</b> One purpose: find the next targets for improvement. Each gave an overall score, scores for six areas, up to seven ranked changes that would raise its score (each with <code>overall_after</code>, the score if only that one change were made, and a size: S under a day, M days, L weeks), what would lower its score, its ceiling, and a ruling on seven open calls stated without a recommendation. Every claim is labelled <span class="lab real">real</span> (ran at the tip), <span class="lab read">read</span> (from reading code or docs) or <span class="lab recalled">recalled</span> (from an earlier round, not re-run).</p>
+  </div>
+  <div>
+    <h4>The scale, as the brief gave it</h4>
+    <div class="anchors">
+      <div><b>1–2</b>abandon it.</div>
+      <div><b>3–4</b>wrong direction or not salvageable without a rethink.</div>
+      <div><b>5–6</b>right direction; I would not merge it or build on it as it is.</div>
+      <div class="hot"><b>7–8</b>I would merge it or build on it, given the follow-ups I list.</div>
+      <div><b>9–10</b>ready as it is.</div>
+    </div>
+    <p class="small muted">Areas: <code>language</code> (generics, variance, <code>emit</code>/<code>handle</code>, module identity, fragments), <code>graphql</code> (query blocks, the web target, mutations), <code>js-backend</code> (the JS compiler and its agreement with the interpreter), <code>live-host</code> (Live components, <code>dang serve</code>, <code>dang build</code>, the proxy, <code>--server</code>), <code>docs</code>, <code>landability</code> (stack shape, size, how reviewable and mergeable it is).</p>
+  </div>
+</div>
+<p class="note warn"><b>Two caveats on the numbers.</b> First, a score is given from one perspective and is not comparable across reviewers: the red team's 8 is the soundness of the two new layers, not a verdict on the stack; the skeptic's 5 is about scope. Read rows, not columns. Second, the round-4 and round-5 scores are each reviewer's hindsight, given in round 6 on this round's scale. No scores were asked in those rounds.</p>
+<div class="tablewrap"><table id="who"></table></div>
+
+<!-- 3 -->
+<h2 id="trajectory"><span class="n">3</span>The trajectory</h2>
+<h3>Rounds 4 → 5 → 6: scores per reviewer, with each ceiling</h3>
+<div class="card">
+  <div class="tablewrap"><table id="scores"></table></div>
+  <details><summary>What the same reviewers said in words in rounds 4 and 5, when no scores were asked</summary>
+    <div class="tablewrap"><table>
+      <tr><th>reviewer</th><th>round-4 verdict, as the Context records it</th><th class="num">confidence (of 5)</th></tr>
+      <tr><td>neutral-a</td><td>between: language half natural, product half premature</td><td class="num">4</td></tr>
+      <tr><td>neutral-b</td><td>between, leaning natural</td><td class="num">3</td></tr>
+      <tr><td>pl</td><td>not a fool's errand; language half natural, web half weaker</td><td class="num">4</td></tr>
+      <tr><td>runtime</td><td>architecture sound, second backend not yet trustworthy</td><td class="num">4</td></tr>
+      <tr><td>web</td><td>natural if it stays scoped</td><td class="num">4</td></tr>
+      <tr><td>dagger</td><td>language half natural; web half can't yet host a Dagger UI</td><td class="num">4</td></tr>
+      <tr><td>skeptic</td><td>“a second product growing inside the first”; 2/5 that it's a fool's errand</td><td class="num">4</td></tr>
+      <tr><td>builder</td><td>would build a solo internal dashboard today; wouldn't hand it to a team</td><td class="num">–</td></tr>
+    </table></div>
+    <p class="small"><b>Round 5</b> (the reach check, #352), from the Context: verdicts were all unchanged except the builder, which moved up (it would now build a read-only dashboard with a colleague), and pl, which ranked the reach check above its own option once the holes closed. r5-fresh: between, 3/5, “the right mechanism in the wrong place”. The red team: “one fix short of leaving draft”, 4/5. Every prober found defects in the implementation. This matches the hindsight scores: flat from round 4 to round 5 for most, up for the builder and the red team.</p>
+  </details>
+  <div class="legend"><span><span class="dot r4">4</span>round 4, tip #350 (hindsight)</span><span><span class="dot r5">5</span>round 5, tip #352 (hindsight)</span><span><span class="dot r6">6</span>round 6, tip #357</span><span><span class="dot cl"></span>ceiling: the highest score the reviewer says the stack could reach with all its changes made</span><span>dashed green line: the 7 threshold, “would merge or build on it”</span></div>
+</div>
+<div class="grid2">
+  <p class="note"><b>Everyone moved the same way.</b> <span data-v="movedUp"></span> of <span data-v="returning"></span> returning reviewers moved up from round 5, <span data-v="movedOne"></span> by one point and the red team by two. Most gave rounds 4 and 5 the same score: in hindsight the reach check of round 5 did not improve on the <code>import Live</code> rule for them. The builder and the red team are the two who saw round 5 as a step up.</p>
+  <p class="note"><b>The control agrees.</b> <code>r6-fresh</code>, reading cold, landed on <span data-v="r6fresh"></span>, the median of the returning reviewers (<span data-v="median6"></span>). The two neutral runs gave identical overall scores in all three rounds, as neutral reruns did in rounds 1 to 3.</p>
+</div>
+
+<h3>Area scores</h3>
+<div class="tablewrap"><table id="areas" class="gridt"></table></div>
+<p class="small muted">A dash means the reviewer did not look at that area. Means are over those who scored it. The order of the means is the order of the work: the language layers are the strongest part, and landing them is the weakest.</p>
+
+<h3>Rounds 1 to 3, for reference: the unscored era</h3>
+<div class="card era">
+  <p class="small"><b>Different reviewers, no scores.</b> Rounds 1 to 3 used seven reviewers on weaker models plus a control, reading a written report of the journey and then the final state. They gave verdicts in words and a 1 to 5 confidence. The dots below place each verdict's wording on a line; they are not scores and are not on the 1 to 10 scale above. From round 4 on the reviewers are new, on a stronger model, and read the code directly.</p>
+  <div class="traj">
+    <span class="hd">reviewer</span><div class="oldscale"><span>◀ fool's errand</span><span>in between</span><span>natural progression ▶</span></div><span class="hd">confidence r1→r2→r3</span>
+  </div>
+  <div class="traj" id="traj"></div>
+  <div class="legend"><span><span class="dot r1">1</span>round 1: the journey report alone</span><span><span class="dot r2">2</span>round 2: the final state, plus the owner's thesis</span><span><span class="dot r3">3</span>round 3: after #351</span></div>
+</div>
+
+<!-- 4 -->
+<h2 id="rule"><span class="n">4</span>What the rule was at each round</h2>
+<p>Every round has reviewed a different answer to one question: a browser page can't wait on a GraphQL request in the middle of a component's <code>update</code>, so where does the language say so? This is the history the scores sit on.</p>
+<div class="grid5 hist">
+  <div class="card gone"><h4>Rounds 1–2, re-read in round 4</h4><b class="t">#350: the <code>import Live</code> rule</b>
+    <span>A directory that imported Live was a web app, and GraphQL outside a query block was refused there.</span>
+    <span class="fate"><b>Deleted.</b> Keyed on an import name. Round 4: all nine reviewers would delete it; it had false positives and false negatives.</span></div>
+  <div class="card gone"><h4>Round 3</h4><b class="t">#351: an inferred <code>blocks</code> effect</b>
+    <span>A function “blocks” if calling it may wait on the outside world; <code>@nonblocking</code> marks boundaries that must not.</span>
+    <span class="fate"><b>Closed.</b> The owner read it as a path to coloured functions (two kinds of function, where one kind can't freely call the other). Round 4, unprimed: nobody proposed an effect or anything in function types.</span></div>
+  <div class="card gone"><h4>Round 5</h4><b class="t">#352: a reach check from <code>live</code></b>
+    <span>One reachability pass from the module's <code>live</code> reported what the JS target lacks, with the call path.</span>
+    <span class="fate"><b>Closed.</b> The checker hand-mirrored what the JS backend compiles and disagreed with the build in both directions.</span></div>
+  <div class="card now"><h4>Round 6</h4><b class="t">#354: target-typed GraphQL</b>
+    <span><code>target = "web"</code> in <code>dang.toml</code>. Every GraphQL expression is a <code>GraphQL.Query[T]</code>; using one as data is an ordinary type error with a hint. Imports are checked under the root's target.</span>
+    <span class="fate"><b>At the tip.</b> The type checker carries the whole rule; nothing models the backend.</span></div>
+  <div class="card now"><h4>Round 6</h4><b class="t">#357: mutation blocks</b>
+    <span><code>GraphQL.Mutation[T]</code>, unrelated to <code>Query</code>. Live's <code>send(m)</code> / <code>mutate { … }</code> emit a command that both hosts send once. <code>fetch</code> refuses a mutation at compile time.</span>
+    <span class="fate"><b>At the tip.</b> Web apps were read-only until this layer.</span></div>
+</div>
+<p>A <b>host</b> is what runs a Live app: either the app compiled to JS in the page, with a proxy that relays only the documents compiled into the build (the <b>allow-list</b>), or <code>dang serve --server</code>, which runs the interpreter on the server. The reviewers' “three checkers” are the three ways an app gets checked: <code>dang &lt;dir&gt;</code> (<code>RunDir</code>), the <code>--server</code> loader (<code>LoadDir</code>) and the JS compiler (<code>CompileJS</code>). #354's claim is that the three give one verdict.</p>
+<h3>The current design, in one write</h3>
+<div class="grid2">
+  <div data-snip="r6-fresh:0"></div>
+  <div>
+    <p class="small">This is from the app the cold reader built from the docs. The expression starting at <code>Mutation.updateUser</code> is not sent where it is written: on the web target it is a <code>GraphQL.Mutation</code> value. <code>send</code> turns it into a command, <code>emit</code> hands the command to the host, and the host performs it once. The answer comes back as a message (<code>Loaded</code> or <code>Failed</code>) to a later <code>update</code>.</p>
+    <p class="small">The same snippet shows three of this round's targets: the input record needs a cast and an explicit <code>null</code> on every field the app doesn't set (<a href="#t-inputs">inputs</a>), the <code>:: Msg!</code> cast before <code>.rescuing</code> (<a href="#t-cast">cast</a>), and if the word <code>emit</code> were left off, the program would still compile and nothing would be sent (<a href="#t-mustuse">must-use</a>).</p>
+  </div>
+</div>
+
+<!-- 5 -->
+<h2 id="held"><span class="n">5</span>What held</h2>
+<p>These are the claims of #354 and #357 that reviewers attacked and could not break. Numbers are the reviewers' own.</p>
+<div class="grid3">
+  <div class="card"><h4>The rule is a type rule</h4>
+    <p class="small"><b>pl:</b> <q data-r="r4-pl">Typing GraphQL by target is the first version of this rule that is a type rule rather than a model of the build, and it held in every context I attacked except one bypass of the GraphQL.run refusal</q>. <q data-r="r4-pl">26 context probes all typed it so and sent nothing</q>.</p>
+    <p class="small"><b>neutral-b:</b> <q data-r="r4-neutral-b">a typed, declared rule that adds no function colour</q>.</p>
+    <p class="small"><b>r5-fresh:</b> <q data-r="r5-fresh">all three of my round-5 probes (name-keyed, type-whole, interface over-approximation) are moot</q>.</p></div>
+  <div class="card"><h4>Nothing is sent while a component updates</h4>
+    <p class="small"><b>red team:</b> <q data-r="replay-redteam">I could not get any accepted program to send a request while a component updates, nor a mutation sent twice, cached or relayed unwritten</q>. 10 accepted shapes dispatched under the interpreter as <code>--server</code> runs it sent 0 requests each; 26 refused shapes got <q data-r="replay-redteam">RunDir == LoadDir(web) == CompileJS, word for word</q>.</p>
+    <p class="small">The three round-5 holes under <code>--server</code> <q data-r="replay-redteam">are closed by construction</q>.</p></div>
+  <div class="card"><h4>One verdict, and identical requests</h4>
+    <p class="small"><b>runtime:</b> <q data-r="r4-runtime">52 of 71 probes agree across backends (every request the build accepts, and every well-formed result but the display of nested Float lists)</q>; <q data-r="r4-runtime">every round-5 disagreement about reads is gone by construction</q>.</p>
+    <p class="small"><b>neutral-a:</b> <q data-r="r4-neutral-a">about 30 probe apps agreed across interpreter, --server loader and JS compiler, with one exception</q> (the input constructor).</p></div>
+  <div class="card"><h4>Scripts and Dagger modules are untouched</h4>
+    <p class="small"><b>dagger:</b> <q data-r="r4-dagger">The declared web target is the first rule that provably leaves Dagger scripts and modules alone</q>; <q data-r="r4-dagger">startup is unchanged against the round-4 tip</q>.</p>
+    <p class="small"><b>runtime:</b> <q data-r="r4-runtime">inference for non-web programs allocates exactly what it did at the round-4 tip</q>.</p></div>
+  <div class="card"><h4>Three reviewers built an app that reads and writes</h4>
+    <p class="small"><b>builder:</b> <q data-r="r4-builder">porting my app to target = "web" and adding two mutations took one sitting, both hosts render it identically</q>.</p>
+    <p class="small"><b>web:</b> <q data-r="r4-web">a 227-line users admin with an optimistic row, refetch after a write and rollback ran identically on both hosts on my third compile</q>.</p>
+    <p class="small"><b>r6-fresh:</b> <q data-r="r6-fresh">a reads-and-writes app from the docs ran identically on both hosts</q>.</p></div>
+  <div class="card"><h4>Once-only sending, and the errors</h4>
+    <p class="small"><b>web:</b> mutations exist <q data-r="r4-web">with once-only sending that is documented better than Apollo documents it</q>. The headline hints <q data-r="r4-web">are good: each says what the thing is and what to write</q>.</p>
+    <p class="small"><b>builder:</b> <q data-r="r4-builder">five of the six places I got stuck were answered by the compiler or the docs</q>.</p>
+    <p class="small"><b>red team:</b> under <code>--graphql-ttl</code>, <q data-r="replay-redteam">in both interleavings of a query and a mutation I tried, nothing read before the mutation was kept</q>.</p></div>
+</div>
+
+<!-- 6 -->
+<h2 id="matrix"><span class="n">6</span>The old report's concerns, re-statused for the tip</h2>
+<p>The round-3 report had a table of concerns and what #351 did for each. #351 is closed, so every row is re-judged against 397a212. The evidence column names whose round-6 file supports the status. <span class="st nre">not re-examined</span> means neither the review files nor the Context say; it is not a guess either way.</p>
+<div class="tablewrap"><table>
+  <tr><th>concern (rounds 1 to 3)</th><th>then, vs #351</th><th>now, at the tip</th><th>round-6 evidence</th></tr>
+  <tr><td>Web Dang as a dialect gated by <code>import Live</code></td><td>fully</td><td><span class="st part">partly</span></td><td>The import-keyed gate is gone: nothing keys on a name (skeptic, r5-fresh). A dialect remains, now declared: pl calls the web target <q data-r="r4-pl">a second dialect of Dang</q>; neutral-b's ceiling names <q data-r="r4-neutral-b">two GraphQL dialects chosen by a config file</q>.</td></tr>
+  <tr><td>The leak through imported libraries</td><td>fully</td><td><span class="st full">addressed</span></td><td>Imports are checked under the root's target. builder: a reading helper in a library was refused with the same framed error from <code>dang &lt;dir&gt;</code>, build and <code>serve --server</code>. A new, smaller edge replaces it: a library accepted under both targets with two meanings (pl, r5-fresh, neutral-b; <a href="#t-libcheck">lib check</a>).</td></tr>
+  <tr><td>An ad hoc, GraphQL-only seam</td><td>fully</td><td><span class="st full">addressed</span></td><td>Differently from #351: the rule is ordinary inference over a type, not a general effect (pl, <a href="#held">§5</a>). #351's generality (<code>Time.sleep</code> also “blocks”) was dropped with it.</td></tr>
+  <tr><td>Annotation burden on Dagger code, and fan-out</td><td>fully</td><td><span class="st full">addressed</span></td><td>No annotations exist. dagger: scripts and modules are left alone and startup is unchanged. One hazard it names: a module under a directory whose <code>dang.toml</code> declares the web target would inherit it (dagger, rank 5).</td></tr>
+  <tr><td>Errors that say what to do instead</td><td>fully</td><td><span class="st part">partly</span></td><td>The headline hints are praised (web, builder). The next errors a newcomer meets don't name their cause (web, builder, dagger; <a href="#t-errors">errors</a>).</td></tr>
+  <tr><td>Two GraphQL models: <code>{{ }}</code> runs or describes</td><td>partly</td><td><span class="st part">partly</span></td><td>Reconciled within a build: one target per build, so <q data-r="replay-redteam">no value crosses between a part that sends and a part that describes</q> (red team). Not across builds: the same expression runs in a script and describes in a web app, chosen by a config file (skeptic, neutral-b).</td></tr>
+  <tr><td>Purity of <code>update</code></td><td>partly</td><td><span class="st moot">moot</span> / <span class="st nre">not re-examined</span></td><td>The <code>@nonblocking</code> framing went with #351. The part that mattered held: no accepted program sends a request during <code>update</code> (red team). Whether a <code>@js</code> binding can read the clock or storage inside <code>update</code> was not probed this round.</td></tr>
+  <tr><td>Backend drift</td><td>partly</td><td><span class="st part">partly</span></td><td>For GraphQL requests the backends now agree byte for byte (runtime). Elsewhere nothing moved: the conformance table is unchanged since round 4, four wrong-answer programs still differ, and the two response decoders disagree (runtime; <a href="#t-conformance">JS conformance</a>).</td></tr>
+  <tr><td>Fragments as component data (Relay-style) <span class="qn P2">Q-71</span></td><td>not touched</td><td><span class="st nre">not re-examined</span></td><td>Co-location and masking were not probed. What round 6 does say: fragments are now the only way selections compose on the web target; web found a fragment's name as its data's type <q data-r="r4-web">worked in messages and helpers without friction</q>; pl asks for parameterised fragments.</td></tr>
+  <tr><td><code>:: Msg!</code> casts and hot-path friction <span class="qn P2">Q-72</span></td><td>not touched</td><td><span class="st not">not touched</span></td><td>Four reviewers list the cast (pl, web, builder, r6-fresh; <a href="#t-cast">cast</a>). The other three items of Q-72 (narrowing, inline union variants, find-and-update) were not re-examined; web's app needed 14 message types.</td></tr>
+  <tr><td>Mutation re-send in scripts <span class="qn P2">Q-83</span></td><td>not touched</td><td><span class="st part">partly</span> / <span class="st nre">not re-examined</span></td><td>Mutations as values now exist and hosts send each command once (red team could not get one sent twice). Whether a lazy <code>Mutation.f(…)</code> in a plain script still re-sends on each read was not re-run. builder found a related script hazard: top-level <code>let</code>s that send run before the statements above them.</td></tr>
+  <tr><td>Streaming, telemetry, subscriptions <span class="qn P1">Q-10</span>–<span class="qn P2">Q-12</span></td><td>not touched</td><td><span class="st not">not touched</span></td><td>Parked by the owner. dagger's ceiling still names it: <q data-r="r4-dagger">No progress or log streaming for long calls</q>.</td></tr>
+  <tr><td>Scope: split the stack, mark the web track experimental <span class="qn P1">Q-66</span></td><td>not touched</td><td><span class="st not">not touched</span></td><td>Six reviewers list it (<a href="#t-recut">re-cut</a>); landability is the lowest area. skeptic: <q data-r="r4-skeptic">190 commits in under 4 days</q>, <q data-r="r4-skeptic">0 merged</q>.</td></tr>
+  <tr><td><code>emit</code>/<code>handle</code> vs Elm's <code>Step</code>; <code>--server</code> mode <span class="qn P3">Q-70</span> <span class="qn P2">Q-69</span></td><td>not touched</td><td><span class="st nre">not re-examined</span></td><td>Nobody revisited <code>Step</code>. On <code>emit</code>: pl wants dispatch keyed on type identity, not the constructor's name; skeptic would cut <code>collect</code>. <code>--server</code> was used throughout as the second host, and nobody ruled on its future this round.</td></tr>
+  <tr class="grp"><td colspan="4">Concerns #351 itself raised</td></tr>
+  <tr><td><code>blocks</code> is inferred, outside the types <span class="qn">Q-78</span></td><td>new</td><td><span class="st moot">moot</span></td><td>#351 is closed; there is no effect bit. pl: <q data-r="r4-pl">with no reach graph and no function-level property</q>.</td></tr>
+  <tr><td>Check vs build disagree <span class="qn">Q-79</span></td><td>new</td><td><span class="st part">partly</span></td><td>For GraphQL reads the verdicts agree (red team, runtime, neutral-a). They still disagree on input constructors (seven reviewers) and on what only the JS backend refuses: YAML/TOML, 64-bit literals, a module held in a local (<a href="#t-inputs">inputs</a>, <a href="#t-jsrefuse">JS refusals</a>).</td></tr>
+  <tr><td>Solver performance; annotation creep; directive rule; flag creep; escape hatch; more machinery; trust by fiat</td><td>new</td><td><span class="st moot">moot</span></td><td>All were properties of #351. On cost, runtime measured inference of a 22.5k-line script with no GraphQL against the round-4 tip: no difference.</td></tr>
+</table></div>
+
+<!-- 7 -->
+<h2 id="targets"><span class="n">7</span>Targets: what would raise the scores</h2>
+<p>Each reviewer ranked up to seven changes. Grouping them into shared targets is a judgment; the grouping starts from the chief's synthesis and is corrected where a review file shows a reviewer was miscounted (<a href="#diffs">differences</a>). A reviewer counts for a target when one of its ranked changes asks for it. <code>overall_after</code> is the reviewer's own estimate of its overall score if <em>only that one change</em> were made, so the numbers in a row do not add up.</p>
+<div class="tablewrap"><table id="ttable"></table></div>
+<p class="small muted">“Would reach 7” lists reviewers now below 7 whose <code>overall_after</code> for the target is 7 or more. † the reviewer bundled this target with another in one ranked item, so its number covers both.</p>
+
+<h3>Which change moves whom</h3>
+<p class="small muted">Each cell is that reviewer's <code>overall_after</code> for the target, with the rank it gave the change. Darker green means a larger move from its current score. † marks a change the reviewer bundled with another target in one ranked item, so the number covers both. “Own top” is the reviewer's highest-valued change that no other reviewer listed.</p>
+<div class="tablewrap"><table id="tgrid" class="gridt"></table></div>
+<p class="note" id="tgrid-note"></p>
+
+<div id="tdetail"></div>
+
+<h3 id="singles">Changes only one reviewer listed</h3>
+<p class="small muted">Those worth a full point or more to the reviewer who asked:</p>
+<div class="tablewrap"><table id="singles-big"></table></div>
+<details><summary id="singles-sum"></summary><div class="tablewrap"><table id="singles-all"></table></div></details>
+
+<p class="note small" id="diffs"><b>Where this page differs from the chief's synthesis</b> (<code>results/outside-review-round6</code>). All scores, ceilings, means, area means and the other counts match. Four counts differ, and the review files win here. (1) The <code>:: Msg!</code> cast is listed by four, not three: r4-pl's rank 7 asks for lower-bounded parameters so the cast isn't needed. (2) Re-cutting the stack is ranked first or second by five of its six, not all six: r4-pl ranks it third. (3) First-error polish is in three ranked lists (web, dagger, builder), not four: r4-neutral-b reported one such defect and did not list a change for it. (4) On the <code>statement-mutation</code> call, nine would widen the error and r4-runtime would keep it as it is; the synthesis counted ten for widening. Also, r4-pl's file says “a type rule rather than a model of the build” and “26 context probes”; the synthesis's wording and its “about 70 probes” are not in the file.</p>
+
+<!-- 8 -->
+<h2 id="calls"><span class="n">8</span>Open calls</h2>
+<p>Seven design calls made while building #354 and #357 were put to every reviewer without a recommendation. Each cell is the reviewer's pick, classified into the options on offer; the classification is a judgment, and each reviewer's own words are one click below the table.</p>
+<div class="tablewrap"><table id="cgrid" class="gridt"></table></div>
+<div id="creversals"></div>
+<div id="cdetail"></div>
+
+<!-- 9 -->
+<h2 id="defects"><span class="n">9</span>Defects found at the tip</h2>
+<p>Things that are wrong at 397a212, as opposed to things reviewers would like added. Grouped by cause, with how many reviewers found each independently. One repro is shown per group; the rest are behind “all reports”. Every repro is the reviewer's own text and carries its label.</p>
+<div id="dlist"></div>
+<p class="small muted">One further note is from the chief's synthesis and is not in the review files: <code>TestJSMatchesServer</code> skips when node is absent; r4-neutral-b could not confirm node ran in its sandbox, while runtime, web, builder and skeptic reported it passing.</p>
+
+<!-- 10 -->
+<h2 id="limits"><span class="n">10</span>What would lower scores, and what holds the ceilings down</h2>
+<div class="grid2">
+  <div>
+    <h3 style="margin-top:.4rem">Things the project might be tempted to do</h3>
+    <p class="small muted">Each reviewer listed changes that would lower its score. Grouped by theme; open a row for the reviewers' words.</p>
+    <div id="lower"></div>
+  </div>
+  <div>
+    <h3 style="margin-top:.4rem">Ceilings</h3>
+    <p class="small muted">The highest score each reviewer says the stack could reach with all its changes made, and the three reasons that recur. Each reviewer's full reason is on its card in <a href="#reviewers">§11</a>.</p>
+    <div class="tablewrap"><table id="ceil" class="gridt"></table></div>
+    <p class="note small">No ceiling is 10, and none of the three recurring reasons is a defect that a patch fixes. r6-fresh: <q data-r="r6-fresh">Those need time and use, not another round.</q> neutral-a: <q data-r="r4-neutral-a">A second real app, with writes and ideally against Dagger, is what would lift the ceiling.</q></p>
+  </div>
+</div>
+
+<!-- 11 -->
+<h2 id="reviewers"><span class="n">11</span>Each reviewer</h2>
+<p class="small muted">Everything on a card is from that reviewer's file, verbatim. Scores read round 4 → round 5 → round 6.</p>
+<div id="cards"></div>
+
+<!-- 12 -->
+<h2 id="next"><span class="n">12</span>Next steps</h2>
+<p><span class="qn P1">Q-101</span> asks which batch goes first. The batches are the chief's; the reviewer counts beside them are computed here.</p>
+<ol class="steps">
+  <li><b>Batch 1: close the write path</b> (fixes to #354 and #357; each item sized S or M by the reviewers).
+    <ul>
+      <li>The must-use rule (<span data-t="mustuse"></span>).</li>
+      <li>Input constructors in the JS backend, bare enums in input records, input errors that name the field (<span data-t="inputs"></span>). Settles <span class="qn P1">Q-64</span>.</li>
+      <li>Opaque <code>Query</code>/<code>Mutation</code> (<span data-t="opaque"></span>).</li>
+      <li>Refuse at check time what the JS backend lacks (<span data-t="jsrefuse"></span>).</li>
+      <li>The small bypasses: <code>GraphQL.{{run}}.run(q)</code>, hand-built graphql commands, and the type decision in <span class="qn P2">Q-99</span>.</li>
+    </ul>
+    <div class="why">The chief recommends this first: it is the smallest, every reviewer agrees on its contents, and it is what moves the builder, web and red-team scores. Its fixes are easier to make before a re-cut than after.</div></li>
+  <li><b>Batch 2: land something</b> (<span class="qn P1">Q-66</span>). Re-cut the stack so the language layers land on main; mark the web track experimental (<span data-t="recut"></span>).
+    <div class="why">This is the batch that moves the most reviewers to 7. How the stack is cut is your call.</div></li>
+  <li><b>Batch 3: teach it.</b> A “write a web app” page, and <code>docs/lit</code> pages for generics and variance and for <code>emit</code>/<code>handle</code> (<span data-t="docs"></span>).</li>
+  <li><b>Then: JS backend conformance</b> (<span data-t="conformance"></span>). Zero <code>fail</code> lines; r4-runtime's top target.</li>
+  <li><b>Related questions.</b>
+    <ul>
+      <li><span class="qn P2">Q-99</span>: drop <code>GraphQL.Operation</code> in favour of <code>GraphQL.run(q)</code> and <code>GraphQL.send(m)</code>? Recommendation reversed by the tally.</li>
+      <li><span class="qn P1">Q-64</span>: input constructors in the JS backend, not omitted nulls. Recommendation reversed by the tally.</li>
+      <li><span class="qn P2">Q-102</span>: let a library check or declare which targets it supports (<span data-t="libcheck"></span>).</li>
+      <li><span class="qn P3">Q-103</span>: the long tail of smaller and larger targets: keep as backlog, or sweep the small defects alongside batch 1 (the chief's recommendation).</li>
+      <li><span class="qn P3">Q-100</span>: accept the smaller judgment calls made in #357. The open calls in <a href="#calls">§8</a> back three of them: the statement error (kept by all, most wanting it wider), several root fields per mutation, and the coarse cache drop.</li>
+      <li><span class="qn P2">Q-86</span>: the host-run <code>task { }</code> block stays parked. r4-dagger still wants it (rank 2, size L); three reviewers list it among the things that would lower their score.</li>
+    </ul></li>
+</ol>
+
+<footer>
+  Built from the eleven review files <code>reviews/round6/&lt;name&gt;.json</code> (embedded in this page as data), the <a href="https://gist.github.com/d6d8373823250787d114294f26702cda">round-6 brief</a>, and the Context blocks <code>results/outside-review-round6</code>, <code>-round5</code>, <code>-round4</code>, <code>status/review-round6</code>, <code>status/web-target</code>, <code>status/mutation-blocks</code>, <code>status/workspace-head</code>, <code>decisions/target-typed-graphql</code> and <code>decisions/web-target-diagnostic</code>. Code blocks labelled <span class="lab real">real</span> ran at the tip and are verbatim from a reviewer's file; <span class="lab sketch">sketch</span> is a reviewer's proposal. Nothing on this page is reconstructed code. Answer the Q-numbers on the <a href="https://vito.github.io/agents/context/v1/?gist=cb8adbe94b9153f47364f747d94da107&amp;view=questions">questions page</a>. Earlier reports: <a href="https://gistpreview.github.io/?f7b42475b079c43fa1d812a5ca45e270">rounds 1 to 3</a>.
+</footer>
+</main>
+
+<script type="application/json" id="reviews">/*REVIEWS*/</script>
+<script type="application/json" id="synthesis">/*SYNTHESIS*/</script>
+<script>
+(() => {
+  const R = JSON.parse(document.getElementById("reviews").textContent);
+  const S = JSON.parse(document.getElementById("synthesis").textContent);
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const md = (s) => esc(s).replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  const by = {}; R.forEach((r) => { by[r.reviewer] = r; });
+  const meta = {}; S.reviewers.forEach((m) => { meta[m.id] = m; });
+  const ids = S.reviewers.map((m) => m.id);
+  const label = (id) => meta[id].label;
+  const num = (n) => (n == null ? "–" : String(n));
+  const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const median = (xs) => { const s = xs.slice().sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  const ov = (id) => by[id].scores.overall;
+  const cur = (id) => ov(id).round6;
+  const AREAS = ["language", "graphql", "live-host", "js-backend", "docs", "landability"];
+  const mix = (v, p) => "background:color-mix(in srgb, var(--" + v + ") " + p + "%, transparent)";
+  const who = (list) => list.map((id) => '<span class="chip" title="' + esc(id) + '">' + esc(label(id)) + "</span>").join(" ");
+
+  // A small Dang highlighter.
+  const KW = "let|type|interface|union|case|if|else|emit|emits|handle|import|fragment|query|mutate|self|return|pub|implements|rescue";
+  const re = new RegExp('(#[^\\n]*)|("(?:[^"\\\\\\n]|\\\\.)*")|\\b(' + KW + ')\\b|\\b([A-Z][A-Za-z0-9]*)\\b|(@[a-z]+)', "g");
+  const cls = ["c", "s", "k", "t", "d"];
+  const hl = (src) => {
+    let out = "", last = 0, m;
+    re.lastIndex = 0;
+    while ((m = re.exec(src))) {
+      let g = 1; while (m[g] === undefined) g++;
+      out += esc(src.slice(last, m.index)) + '<span class="tk-' + cls[g - 1] + '">' + esc(m[0]) + "</span>";
+      last = re.lastIndex;
+    }
+    return out + esc(src.slice(last));
+  };
+  const lab = (l) => '<span class="lab ' + esc(l) + '">' + esc(l) + "</span>";
+  const ref = (s) => { const i = s.lastIndexOf(":"); return [s.slice(0, i), +s.slice(i + 1)]; };
+  const snip = (s) => {
+    const [id, i] = ref(s), o = by[id].snippets[i];
+    let h = '<figure class="snip"><figcaption>' + lab(o.label) + " <b>" + md(o.title) + '</b> <span class="muted">· ' + esc(label(id)) + "</span></figcaption>";
+    h += "<pre>" + (o.lang === "dang" ? hl(o.code) : esc(o.code)) + "</pre>";
+    if (o.output) h += '<pre class="out">' + esc(o.output) + "</pre>";
+    return h + "</figure>";
+  };
+  const defect = (id, i) => {
+    const d = by[id].defects[i];
+    return '<figure class="snip"><figcaption>' + lab(d.evidence) + " " + lab(d.severity) + " <b>" + md(d.title) + '</b> <span class="muted">· ' + esc(label(id)) + "</span></figcaption>" +
+      "<pre>" + esc(d.repro) + "</pre>" +
+      '<pre class="out">expected: ' + esc(d.expected) + "\nactual:   " + esc(d.actual) + "</pre></figure>";
+  };
+  for (const el of document.querySelectorAll("[data-snip]")) el.innerHTML = snip(el.getAttribute("data-snip"));
+
+  // ---------- scores
+  const r4 = ids.map((id) => ov(id).round4).filter((x) => x != null);
+  const r5 = ids.map((id) => ov(id).round5).filter((x) => x != null);
+  const r6 = ids.map(cur);
+  const returning = ids.filter((id) => ov(id).round5 != null);
+  const up = returning.filter((id) => cur(id) > ov(id).round5);
+  const at7 = ids.filter((id) => cur(id) >= 7);
+  const areaMean = {};
+  for (const a of AREAS) { const xs = ids.map((id) => by[id].scores.areas[a]).filter((x) => x != null); areaMean[a] = { m: mean(xs), n: xs.length }; }
+  const sortedAreas = AREAS.slice().sort((a, b) => areaMean[a].m - areaMean[b].m);
+  const V = {
+    n: ids.length, mean4: mean(r4).toFixed(1), mean5: mean(r5).toFixed(1), mean6: mean(r6).toFixed(1), median6: median(returning.map(cur)),
+    returning: returning.length, movedUp: up.length, movedOne: up.filter((id) => cur(id) - ov(id).round5 === 1).length,
+    at7: at7.length, at7names: at7.map((id) => label(id) + " " + cur(id)).join(", "), r6fresh: cur("r6-fresh"),
+    lowArea: sortedAreas[0] + " " + areaMean[sortedAreas[0]].m.toFixed(1),
+    highArea: sortedAreas[AREAS.length - 1] + " " + areaMean[sortedAreas[AREAS.length - 1]].m.toFixed(1),
+  };
+  for (const el of document.querySelectorAll("[data-v]")) el.textContent = V[el.getAttribute("data-v")];
+
+  // who table
+  {
+    let h = "<tr><th>reviewer</th><th>perspective, in its own words</th><th>on the stack since</th></tr>";
+    for (const id of ids) {
+      h += "<tr><td><b>" + esc(label(id)) + '</b><br><code class="small">' + esc(id) + "</code></td><td>" + esc(by[id].perspective) +
+        (meta[id].note ? ' <span class="muted">(' + esc(meta[id].note) + ")</span>" : "") + "</td><td>round " + meta[id].since + "</td></tr>";
+    }
+    $("who").innerHTML = h;
+  }
+
+  // score tracks
+  const pos = (v) => ((v - 1) / 9 * 100).toFixed(2) + "%";
+  {
+    let scale = '<div class="scale">';
+    for (let i = 1; i <= 10; i++) scale += '<span style="left:' + pos(i) + '">' + i + "</span>";
+    scale += "</div>";
+    let h = '<tr><th>reviewer</th><th class="num">r4</th><th class="num">r5</th><th class="num">r6</th><th class="num">ceiling</th><th style="width:48%">' + scale + "</th></tr>";
+    for (const id of ids) {
+      const o = ov(id), c = by[id].ceiling.score;
+      const pts = [["r4", o.round4, 4], ["r5", o.round5, 5], ["r6", o.round6, 6]].filter((p) => p[1] != null);
+      let t = '<div class="trk">';
+      for (const x of [2.5, 4.5, 6.5, 8.5]) t += '<i class="band' + (x === 6.5 ? " merge" : "") + '" style="left:' + pos(x) + '"></i>';
+      const lo = Math.min.apply(null, pts.map((p) => p[1]));
+      t += '<i class="ln" style="left:' + pos(lo) + ";width:calc(" + pos(o.round6) + " - " + pos(lo) + ')"></i>';
+      t += '<i class="ln ceil" style="left:' + pos(o.round6) + ";width:calc(" + pos(c) + " - " + pos(o.round6) + ')"></i>';
+      t += '<i class="dot cl" style="left:' + pos(c) + '" title="ceiling ' + c + '"></i>';
+      const groups = {};
+      pts.forEach((p) => { (groups[p[1]] = groups[p[1]] || []).push(p); });
+      for (const p of pts) {
+        const g = groups[p[1]], j = g.indexOf(p), dx = (j - (g.length - 1) / 2) * 13;
+        t += '<i class="dot ' + p[0] + '" style="left:calc(' + pos(p[1]) + " + " + dx + 'px)" title="round ' + p[2] + ": " + p[1] + '">' + p[2] + "</i>";
+      }
+      t += "</div>";
+      h += "<tr><td><b>" + esc(label(id)) + '</b></td><td class="num">' + num(o.round4) + '</td><td class="num">' + num(o.round5) + '</td><td class="num big">' + num(o.round6) +
+        '</td><td class="num">' + c + "</td><td>" + t + "</td></tr>";
+    }
+    h += '<tr class="sum"><td>mean (n)</td><td class="num">' + V.mean4 + " (" + r4.length + ')</td><td class="num">' + V.mean5 + " (" + r5.length + ')</td><td class="num">' + V.mean6 + " (" + r6.length +
+      ')</td><td class="num">' + mean(ids.map((id) => by[id].ceiling.score)).toFixed(1) + '</td><td class="small" style="font-weight:400">median round 6: ' + median(r6) + "; range " + Math.min.apply(null, r6) + " to " + Math.max.apply(null, r6) + "</td></tr>";
+    $("scores").innerHTML = h;
+  }
+
+  // areas grid
+  {
+    const heat = (v) => (v == null ? "" : v <= 4 ? mix("new", v <= 3 ? 34 : 20) : v === 5 ? mix("part", 16) : v === 6 ? "" : mix("ok", v >= 8 ? 40 : 20));
+    let h = "<tr><th>reviewer</th>" + AREAS.map((a) => "<th>" + a + "</th>").join("") + "<th>overall</th></tr>";
+    for (const id of ids) {
+      h += "<tr><td><b>" + esc(label(id)) + "</b></td>" + AREAS.map((a) => { const v = by[id].scores.areas[a]; return '<td class="num" style="' + heat(v) + '">' + num(v) + "</td>"; }).join("") +
+        '<td class="num"><b>' + cur(id) + "</b></td></tr>";
+    }
+    h += '<tr class="sum"><td>mean (n)</td>' + AREAS.map((a) => '<td class="num">' + areaMean[a].m.toFixed(1) + ' <span class="muted small">(' + areaMean[a].n + ")</span></td>").join("") + '<td class="num">' + V.mean6 + "</td></tr>";
+    $("areas").innerHTML = h;
+  }
+
+  // rounds 1-3, from the earlier report: positions place verdict wording, 0 = fool's errand, 1 = natural progression.
+  {
+    const rows = [
+      ["read-a", [0.5, 0.56, 0.63], ["3", "3", "3"], "in between → plausible extension → tilting natural"],
+      ["read-b", [0.5, 0.68, 0.72], ["3", "3", "4"], "in between → natural w/ reservations → same, direction 3→4"],
+      ["read-c", [0.5, 0.6, 0.67], ["3", "3", "3"], "in between → leaning natural → leaning further"],
+      ["pl", [0.8, 0.8, 0.8], ["4", "4", "4"], "natural, one ad hoc seam → “thesis half right” → natural"],
+      ["webdev", [0.5, 0.53, 0.56], ["3", "3", "3"], "half/half → line moved → language half slightly up"],
+      ["skeptic", [0.4, 0.45, 0.5], ["3", "–", "–"], "60/40 against → 55/45 → 50/50 “just expensive”"],
+      ["dagger", [0.6, 0.8, 0.8], ["3", "4", "4"], "mostly natural, overreaching tail → natural → natural"],
+      ["final", [null, 0.62, 0.8], ["", "3", "4"], "control: natural with a split → “seam mostly closed”"],
+    ];
+    let h = "";
+    for (const [name, p, conf, title] of rows) {
+      const known = p.filter((x) => x !== null), lo = Math.min.apply(null, known), hi = Math.max.apply(null, known);
+      h += "<span><b>" + name + "</b>" + (name === "final" ? ' <span class="chip ctl">control</span>' : "") + '<br><span class="muted" style="font-size:.74rem">' + esc(title) + "</span></span>";
+      h += '<div class="track" title="' + esc(title) + '"><span class="mid"></span>';
+      if (hi > lo) h += '<span class="line" style="left:' + lo * 100 + "%;width:" + (hi - lo) * 100 + '%"></span>';
+      p.forEach((x, i) => { if (x !== null) h += '<span class="dot r' + (i + 1) + '" style="left:' + x * 100 + '%" title="round ' + (i + 1) + '">' + (i + 1) + "</span>"; });
+      h += '</div><span class="conf">' + conf.map((x) => x || "·").join(" → ") + "</span>";
+    }
+    $("traj").innerHTML = h;
+  }
+
+  // ---------- targets
+  const item = (id, k) => by[id].raise.find((x) => x.rank === k);
+  const uses = {};
+  S.targets.forEach((t) => Object.keys(t.members).forEach((id) => t.members[id].forEach((k) => { const key = id + "#" + k; uses[key] = (uses[key] || 0) + 1; })));
+  const dgroup = {}; S.defects.forEach((d) => { dgroup[d.id] = d; });
+  const T = S.targets.map((t, i) => {
+    const rows = ids.filter((id) => t.members[id]).map((id) => {
+      const items = t.members[id].map((k) => item(id, k));
+      const best = items.reduce((a, b) => (b.overall_after > a.overall_after ? b : a));
+      return { id, items, best, shared: uses[id + "#" + best.rank] > 1 };
+    });
+    const reach = rows.filter((r) => cur(r.id) < 7 && r.best.overall_after >= 7);
+    return Object.assign({}, t, { rows, n: rows.length, i, reach });
+  }).sort((a, b) => b.n - a.n || a.i - b.i);
+  const tOf = {}; T.forEach((t, i) => { t.pos = i + 1; tOf[t.id] = t; });
+  const qchips = (t) => (t.q || []).map((q) => '<span class="qn">' + q + "</span>").join(" ");
+  const sizes = (t) => { const c = {}; t.rows.forEach((r) => r.items.forEach((x) => { c[x.size] = (c[x.size] || 0) + 1; })); return ["S", "M", "L"].filter((s) => c[s]).map((s) => s + "×" + c[s]).join(" "); };
+  const areasOf = (t) => { const c = {}; t.rows.forEach((r) => r.items.forEach((x) => { c[x.area] = (c[x.area] || 0) + 1; })); return Object.keys(c).sort((a, b) => c[b] - c[a]).join(", "); };
+  const foundBy = (t) => (t.defect ? Object.keys(dgroup[t.defect].members).length : null);
+  const dag = (r) => esc(label(r.id)) + (r.shared ? "†" : "");
+  const reaches = (t, id) => t.reach.some((r) => r.id === id);
+
+  // top four cards
+  $("top4").innerHTML = T.slice(0, 4).map((t) => {
+    const movers = t.rows.slice().sort((a, b) => (b.best.overall_after - cur(b.id)) - (a.best.overall_after - cur(a.id)) || b.best.overall_after - a.best.overall_after).slice(0, 3);
+    const fb = foundBy(t);
+    return '<a class="card" href="#t-' + t.id + '" style="text-decoration:none;color:inherit"><span class="cnt">' + t.n + " of " + ids.length + " listed it" + (fb ? "; " + fb + " hit the defect" : "") + '</span><b class="t">' + t.title +
+      '</b><span class="small">' + t.desc + '</span><span class="small muted">moves ' + movers.map((r) => dag(r) + " " + cur(r.id) + "→" + r.best.overall_after).join(", ") + "</span></a>";
+  }).join("");
+
+  // ranked table
+  {
+    let h = "<tr><th>#</th><th>target</th><th class=\"num\">listed by</th><th>who (rank they gave it)</th><th class=\"num\">hit as a defect by</th><th>size</th><th>area</th><th>would reach 7</th></tr>";
+    for (const t of T) {
+      const fb = foundBy(t);
+      h += '<tr><td class="num">' + t.pos + '</td><td><a href="#t-' + t.id + '"><b>' + t.title + '</b></a><br><span class="small muted">' + t.desc + "</span> " + qchips(t) + '</td><td class="num big">' + t.n +
+        "</td><td>" + t.rows.map((r) => '<span class="chip" title="' + esc(r.id) + '">' + esc(label(r.id)) + " #" + r.items.map((x) => x.rank).join(",#") + "</span>").join(" ") +
+        '</td><td class="num">' + (fb == null ? "–" : fb) + '</td><td style="white-space:nowrap">' + sizes(t) + '</td><td class="small">' + areasOf(t) + '</td><td class="small">' + (t.reach.length ? t.reach.map(dag).join(", ") : "–") + "</td></tr>";
+    }
+    $("ttable").innerHTML = h;
+  }
+
+  // unassigned (single-reviewer) changes
+  const singles = [];
+  for (const id of ids) for (const x of by[id].raise) if (!uses[id + "#" + x.rank]) singles.push({ id, x });
+  const ownTop = {};
+  singles.forEach((s) => { if (!ownTop[s.id] || s.x.overall_after > ownTop[s.id].overall_after) ownTop[s.id] = s.x; });
+
+  // reviewer x target grid
+  {
+    const dheat = (d) => (d >= 1 ? mix("ok", 42) : d >= 0.5 ? mix("ok", 24) : d > 0 ? mix("ok", 10) : "");
+    let h = "<tr><th>reviewer (now)</th>" + T.map((t) => '<th title="' + esc(t.title.replace(/<[^>]+>/g, "")) + '"><a href="#t-' + t.id + '">' + esc(t.short) + "</a></th>").join("") + "<th>own top</th></tr>";
+    for (const id of ids) {
+      h += "<tr><td><b>" + esc(label(id)) + '</b> <span class="muted">' + cur(id) + "</span></td>";
+      for (const t of T) {
+        const r = t.rows.find((x) => x.id === id);
+        if (!r) { h += '<td class="muted">·</td>'; continue; }
+        h += '<td class="num" style="' + dheat(r.best.overall_after - cur(id)) + '" title="' + esc("#" + r.best.rank + " (" + r.best.size + "): " + r.best.change) + '"><b>' + r.best.overall_after + "</b><sup>#" + r.best.rank + (r.shared ? "†" : "") + "</sup></td>";
+      }
+      const o = ownTop[id];
+      h += o ? '<td class="num" style="' + dheat(o.overall_after - cur(id)) + '" title="' + esc("#" + o.rank + " (" + o.size + "): " + o.change) + '"><b>' + o.overall_after + "</b><sup>#" + o.rank + "</sup></td>" : '<td class="muted">·</td>';
+      h += "</tr>";
+    }
+    h += '<tr class="sum"><td>listed by</td>' + T.map((t) => '<td class="num">' + t.n + "</td>").join("") + "<td></td></tr>";
+    h += '<tr class="sum"><td>would reach 7</td>' + T.map((t) => '<td class="num">' + (t.reach.length ? t.reach.length + (t.reach.some((r) => r.shared) ? "<sup>†</sup>" : "") : "–") + "</td>").join("") + "<td></td></tr>";
+    $("tgrid").innerHTML = h;
+    const below = ids.filter((id) => cur(id) < 7);
+    const never = below.filter((id) => !by[id].raise.some((x) => x.overall_after >= 7));
+    const onlyOwn = below.filter((id) => by[id].raise.some((x) => x.overall_after >= 7) && !T.some((t) => reaches(t, id)));
+    $("tgrid-note").innerHTML = "<b>Reading the grid.</b> " + below.length + " reviewers are below 7 today. A single shared target would bring " +
+      below.filter((id) => T.some((t) => reaches(t, id))).map(label).join(", ") + " to 7. " +
+      (onlyOwn.length ? "For " + onlyOwn.map(label).join(" and ") + " only a change no one else listed does that (see “own top”). " : "") +
+      (never.length ? "No single change brings " + never.map(label).join(" or ") + " to 7. " : "") +
+      "The reviewers already at 7 or more (" + at7.map(label).join(", ") + ") rank the write-path fixes first.";
+  }
+
+  // per-target detail
+  {
+    const asked = (t) => "<details><summary>What each of the " + t.n + " asked for, in their words</summary><div class=\"tablewrap\"><table><tr><th>reviewer</th><th>the change</th><th>why</th><th class=\"num\">after</th><th>size</th><th>evidence</th></tr>" +
+      t.rows.map((r) => r.items.map((x) => "<tr><td><b>" + esc(label(r.id)) + "</b> #" + x.rank + "</td><td>" + md(x.change) + '<br><span class="small muted">verify: ' + md(x.verify) + "</span></td><td class=\"small\">" + md(x.why) +
+        '</td><td class="num">' + cur(r.id) + "→<b>" + x.overall_after + '</b></td><td class="num">' + x.size + "</td><td>" + lab(x.evidence) + "</td></tr>").join("")).join("") + "</table></div></details>";
+    let h = "";
+    for (const t of T) {
+      const fb = foundBy(t);
+      h += '<h3 id="t-' + t.id + '">' + t.pos + ". " + t.title + ' <span class="muted small">· ' + t.n + " listed it" + (fb ? ", " + fb + " hit the defect" : "") + " · " + sizes(t) + "</span></h3>";
+      h += "<p>" + (t.note || t.desc) + " " + qchips(t) + "</p>";
+      if (t.id === "docs") h += '<p class="small"><b>web:</b> <q>' + md(item("r4-web", 5).why) + "</q></p><p class=\"small\"><b>r6-fresh:</b> <q>" + md(item("r6-fresh", 3).why) + "</q></p>";
+      if (t.id === "recut") h += '<p class="small"><b>skeptic:</b> <q>' + md(item("r4-skeptic", 1).why) + "</q></p><p class=\"small\"><b>r6-fresh:</b> <q>" + md(item("r6-fresh", 2).why) + "</q></p>";
+      if (t.id === "libcheck") {
+        const asks = ids.filter((id) => { const p = S.calls.picks[id].target; return p && /library/.test(p[1] || ""); });
+        h += '<p class="small muted">Beyond the ' + t.n + " who ranked it, " + asks.length + " asked for a library-side check in their ruling on the <code>target</code> call: " + asks.map(label).join(", ") + ".</p>";
+      }
+      if (t.snips && t.snips.length) h += '<div class="grid2">' + t.snips.map(snip).join("") + "</div>";
+      h += asked(t);
+    }
+    $("tdetail").innerHTML = h;
+  }
+
+  // singles
+  {
+    const row = (s) => "<tr><td><b>" + esc(label(s.id)) + "</b> #" + s.x.rank + "</td><td>" + md(s.x.change) + '</td><td class="num">' + cur(s.id) + "→<b>" + s.x.overall_after + '</b></td><td class="num">' + s.x.size + '</td><td class="small">' + esc(s.x.area) + "</td><td>" + lab(s.x.evidence) + "</td></tr>";
+    const head = "<tr><th>reviewer</th><th>the change, in its words</th><th class=\"num\">after</th><th>size</th><th>area</th><th>evidence</th></tr>";
+    const big = singles.filter((s) => s.x.overall_after - cur(s.id) >= 1);
+    $("singles-big").innerHTML = head + big.map(row).join("");
+    $("singles-sum").textContent = "All " + singles.length + " changes that only one reviewer listed";
+    $("singles-all").innerHTML = head + singles.map(row).join("");
+  }
+  for (const el of document.querySelectorAll("[data-t]")) { const t = tOf[el.getAttribute("data-t")]; const own = t.reach.filter((r) => !r.shared); el.innerHTML = '<a href="#t-' + t.id + '">' + t.n + " listed it</a>" + (own.length ? "; on its own it brings " + own.map(dag).join(", ") + " to 7" : ""); }
+
+  // ---------- open calls
+  {
+    const C = S.calls, tone = { keep: "", two: mix("pl", 22), op: mix("part", 20), ctor: mix("ok", 20), other: mix("part", 20), widen: mix("ok", 20), moot: mix("part", 20), one: mix("part", 20) };
+    const tally = (c) => { const n = {}; ids.forEach((id) => { const p = C.picks[id][c]; const k = p ? p[0] : "none"; n[k] = (n[k] || 0) + 1; }); return n; };
+    let h = "<tr><th>reviewer</th>" + C.order.map((c) => '<th><a href="#c-' + c + '"><code>' + c + "</code></a></th>").join("") + "</tr>";
+    for (const id of ids) {
+      h += "<tr><td><b>" + esc(label(id)) + "</b></td>";
+      for (const c of C.order) {
+        const p = C.picks[id][c], own = by[id].calls[c];
+        if (!p) { h += '<td class="muted" title="no view">no view</td>'; continue; }
+        h += '<td class="small" style="' + (tone[p[0]] || "") + '" title="' + esc(own.pick) + '">' + esc(C.defs[c].cats[p[0]]) + (p[1] ? '<br><span class="muted" style="font-size:.74rem">' + esc(p[1]) + "</span>" : "") + "</td>";
+      }
+      h += "</tr>";
+    }
+    h += '<tr class="sum"><td>tally</td>' + C.order.map((c) => { const n = tally(c); return '<td class="small">' + Object.keys(C.defs[c].cats).filter((k) => n[k]).map((k) => n[k] + " " + esc(C.defs[c].cats[k])).join("<br>") + (n.none ? "<br>" + n.none + " no view" : "") + "</td>"; }).join("") + "</tr>";
+    $("cgrid").innerHTML = h;
+    $("creversals").innerHTML = C.order.filter((c) => C.defs[c].reversal).map((c) => { const n = tally(c); return '<p class="note warn"><b><code>' + c + "</code>: " + Object.keys(C.defs[c].cats).filter((k) => n[k]).map((k) => n[k] + " for “" + esc(C.defs[c].cats[k]) + "”").join(", ") + ".</b> " + C.defs[c].reversal + "</p>"; }).join("");
+    $("cdetail").innerHTML = C.order.map((c) => '<details id="c-' + c + '"><summary><code>' + c + "</code>: the question as asked, and each reviewer's ruling</summary><p class=\"small\"><b>Asked:</b> " + md(C.defs[c].question) + '</p><div class="tablewrap"><table><tr><th>reviewer</th><th>pick</th><th>why</th></tr>' +
+      ids.map((id) => { const o = by[id].calls[c]; return "<tr><td><b>" + esc(label(id)) + "</b></td>" + (o ? "<td>" + md(o.pick) + '</td><td class="small">' + md(o.why) + "</td>" : '<td class="muted" colspan="2">no view</td>') + "</tr>"; }).join("") + "</table></div></details>").join("");
+  }
+
+  // ---------- defects
+  {
+    let h = "";
+    for (const d of S.defects) {
+      const names = ids.filter((id) => d.members[id]);
+      const count = names.reduce((a, id) => a + d.members[id].length, 0);
+      const [sid, si] = ref(d.show);
+      const t = T.find((x) => x.defect === d.id);
+      h += '<div class="card" style="margin:.8rem 0"><h3 style="margin-top:0">' + d.title + ' <span class="muted small">· ' + (d.id === "other" ? count + " reports" : "found by " + names.length + (count > names.length ? ", in " + count + " reports" : "")) + "</span></h3>" +
+        '<p class="small">' + who(names) + "</p>" + (d.note ? '<p class="small">' + d.note + (t ? ' Target: <a href="#t-' + t.id + '">' + t.title + "</a>." : "") + "</p>" : "") + defect(sid, si) +
+        (count > 1 ? "<details><summary>All " + count + " reports</summary>" + names.map((id) => d.members[id].map((i) => defect(id, i)).join("")).join("") + "</details>" : "") + "</div>";
+    }
+    $("dlist").innerHTML = h;
+  }
+
+  // ---------- lower and ceilings
+  {
+    $("lower").innerHTML = S.lower.map((g) => { const names = ids.filter((id) => g.members[id] != null); return "<details><summary><b>" + names.length + " of " + ids.length + "</b> · " + esc(g.title) + '</summary><p class="small">' + who(names) + '</p><ul class="small">' +
+      names.map((id) => "<li><b>" + esc(label(id)) + ":</b> " + md(by[id].lower[g.members[id]]) + "</li>").join("") + "</ul></details>"; }).join("");
+    let h = '<tr><th>reviewer</th><th class="num">now</th><th class="num">ceiling</th>' + S.ceilings.map((c) => '<th style="font-size:.68rem;text-transform:none;letter-spacing:0;max-width:9rem">' + esc(c.title) + "</th>").join("") + "</tr>";
+    for (const id of ids) h += "<tr><td><b>" + esc(label(id)) + '</b></td><td class="num">' + cur(id) + '</td><td class="num"><b>' + by[id].ceiling.score + "</b></td>" + S.ceilings.map((c) => '<td class="num">' + (c.members.indexOf(id) >= 0 ? "●" : '<span class="muted">·</span>') + "</td>").join("") + "</tr>";
+    h += '<tr class="sum"><td>named by</td><td></td><td></td>' + S.ceilings.map((c) => '<td class="num">' + c.members.length + "</td>").join("") + "</tr>";
+    $("ceil").innerHTML = h;
+  }
+
+  // ---------- reviewer cards
+  {
+    let h = "";
+    for (const id of ids) {
+      const r = by[id], o = r.scores.overall;
+      h += '<div class="card rc" id="rev-' + id + '"><header><b class="nm">' + esc(label(id)) + '</b> <code class="small">' + esc(id) + '</code> <span class="small muted">' + esc(r.perspective) + '</span><span class="sc">' + num(o.round4) + " → " + num(o.round5) + " → <b>" + num(o.round6) + "</b> · ceiling " + r.ceiling.score + "</span></header>";
+      h += '<div class="ar">' + AREAS.map((a) => a + " <b>" + num(r.scores.areas[a]) + "</b>").join(" · ") + "</div>";
+      h += '<span class="lbl">verdict</span><p>' + md(r.verdict) + '</p><span class="lbl">what moved it</span><p class="small">' + md(r.moved) + "</p>";
+      h += '<span class="lbl">ranked changes</span><div class="tablewrap"><table><tr><th>#</th><th>change</th><th class="num">after</th><th>size</th><th>area</th><th>need</th><th>target</th></tr>' +
+        r.raise.map((x) => { const ts = T.filter((t) => t.members[id] && t.members[id].indexOf(x.rank) >= 0); return '<tr><td class="num">' + x.rank + "</td><td>" + md(x.change) + '</td><td class="num"><b>' + x.overall_after + '</b></td><td class="num">' + x.size + '</td><td class="small">' + esc(x.area) + "</td><td>" + lab(x.evidence) + '</td><td class="small">' + (ts.length ? ts.map((t) => '<a href="#t-' + t.id + '">' + esc(t.short) + "</a>").join(", ") : '<span class="muted">own</span>') + "</td></tr>"; }).join("") + "</table></div>";
+      h += '<span class="lbl">ceiling ' + r.ceiling.score + ", held down by</span><p class=\"small\">" + md(r.ceiling.blocked_by) + "</p>";
+      h += "<details><summary>Would lower its score (" + r.lower.length + ')</summary><ul class="small">' + r.lower.map((x) => "<li>" + md(x) + "</li>").join("") + "</ul></details>";
+      h += "<details><summary>Its " + r.defects.length + " defects and " + r.snippets.length + " snippets</summary>" + r.defects.map((d, i) => defect(id, i)).join("") + r.snippets.map((s, i) => snip(id + ":" + i)).join("") + "</details>";
+      if (r.stuck_log) h += "<details><summary>Stuck log: where it got stuck and whether the message was enough (" + r.stuck_log.length + ')</summary><div class="tablewrap"><table><tr><th>step</th><th>what it was told</th><th>enough?</th></tr>' +
+        r.stuck_log.map((s) => "<tr><td>" + md(s.step) + '</td><td class="small">' + md(s.said) + '</td><td class="small">' + md(s.enough) + "</td></tr>").join("") + "</table></div></details>";
+      if (r.measurements) {
+        const flat = (v) => (v && typeof v === "object" ? '<ul class="small">' + Object.keys(v).map((k) => "<li><b>" + esc(k) + ":</b> " + flat(v[k]) + "</li>").join("") + "</ul>" : md(v));
+        h += "<details><summary>Its measurements of the stack's size</summary>" + flat(r.measurements) + "</details>";
+      }
+      h += "</div>";
+    }
+    $("cards").innerHTML = h;
+  }
+})();
+</script>
+</body>
+</html>
