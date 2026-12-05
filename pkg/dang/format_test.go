@@ -3113,6 +3113,64 @@ func (FormatSuite) TestParamListCommentsAmongMembers(ctx context.Context, t *tes
 	}
 }
 
+// A directive declaration's parameters are laid out as a function's are:
+// written below the opening parenthesis, they stay below it, with the
+// comments above them.
+func (FormatSuite) TestDirectiveDeclParams(ctx context.Context, t *testctx.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "on the declaration's line",
+			input:    "directive @d(a: Int!, b: Int!) on FIELD_DEFINITION\n",
+			expected: "directive @d(a: Int!, b: Int!) on FIELD_DEFINITION\n",
+		},
+		{
+			name:     "on the declaration's line, below its doc string",
+			input:    "\"\"\"\nWhat it marks.\n\"\"\"\ndirective @d(a: Int!, b: Int!) on FIELD_DEFINITION\n",
+			expected: "\"\"\"\nWhat it marks.\n\"\"\"\ndirective @d(a: Int!, b: Int!) on FIELD_DEFINITION\n",
+		},
+		{
+			name:     "sharing the line below",
+			input:    "directive @d(\n  a: Int!, b: Int!\n) on FIELD_DEFINITION\n",
+			expected: "directive @d(\n  a: Int!,\n  b: Int!,\n) on FIELD_DEFINITION\n",
+		},
+		{
+			name:     "one on the line below",
+			input:    "directive @d(\n  a: Int!\n) on FIELD_DEFINITION\n",
+			expected: "directive @d(\n  a: Int!,\n) on FIELD_DEFINITION\n",
+		},
+		{
+			name:     "a comment above parameters sharing a line",
+			input:    "directive @d(\n  # which and how many\n  a: Int!, b: Int!\n) on FIELD_DEFINITION\n",
+			expected: "directive @d(\n  # which and how many\n  a: Int!,\n  b: Int!,\n) on FIELD_DEFINITION\n",
+		},
+		{
+			name:     "a comment after the opening parenthesis",
+			input:    "directive @d( # which and how many\n  a: Int!, b: Int!\n) on FIELD_DEFINITION\n",
+			expected: "directive @d( # which and how many\n  a: Int!,\n  b: Int!,\n) on FIELD_DEFINITION\n",
+		},
+		{
+			name:     "comments around parameters a line each",
+			input:    "directive @d(\n  # which\n  a: Int!, # how many\n  b: Int!,\n  # c: Int!,\n) on FIELD_DEFINITION\n",
+			expected: "directive @d(\n  # which\n  a: Int!, # how many\n  b: Int!,\n  # c: Int!,\n) on FIELD_DEFINITION\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(ctx context.Context, t *testctx.T) {
+			result, err := FormatFile([]byte(tt.input))
+			require.NoError(t, err)
+			require.Equal(t, tt.expected, result)
+			again, err := FormatFile([]byte(result))
+			require.NoError(t, err)
+			require.Equal(t, result, again)
+		})
+	}
+}
+
 // A body's brace is written after its signature. A comment ending the
 // signature, when the brace was on a line below it, follows the brace then:
 // it isn't dropped, and what is written formats to itself.

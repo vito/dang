@@ -1951,7 +1951,7 @@ func (f *Formatter) formatDirectiveDecl(d *DirectiveDecl) {
 
 	if len(d.Args) > 0 {
 		f.write("(")
-		f.formatFunctionArgs(d.Args, nil, 0)
+		f.formatFunctionArgs(d.Args, nil, locLine(d.Loc))
 		f.write(")")
 	}
 
