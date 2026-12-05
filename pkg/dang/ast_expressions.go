@@ -1661,7 +1661,12 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 					return tv, err
 				}
 			}
-			return tv, queryAsData(ctx, lt, fieldNotFoundError(ctx, d.Field.Name, rec, receiverStaticNames(ctx, env, d.Receiver)...))
+			notFound := fieldNotFoundError(ctx, d.Field.Name, rec, receiverStaticNames(ctx, env, d.Receiver)...)
+			if len(similarNames(d.Field.Name, memberNames(ctx, rec))) > 0 {
+				// A member misspelled (`q.documnt`), of a Query too.
+				return tv, notFound
+			}
+			return tv, queryAsData(ctx, lt, notFound)
 		}
 		if err := checkMemberAccessible(ctx, rec, d.Field.Name); err != nil {
 			return nil, err

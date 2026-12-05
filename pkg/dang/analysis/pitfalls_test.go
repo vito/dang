@@ -286,6 +286,41 @@ func TestPitfalls(t *testing.T) {
 			src:  "import Test\n\npub banner = \"v${serverInfo.version}\"\n",
 			want: "main.dang:3:18: error: cannot interpolate GraphQL.Query[String!]!: it is a query, not the text it would fetch\n" + queryAsData,
 		},
+		{
+			// The test meant is of the data: of the query it is always the
+			// same.
+			name: "a query tested for null",
+			web:  true,
+			src:  "import Test\n\npub found = user(id: \"1\").{{name}} != null\n",
+			want: "main.dang:3:13: error: cannot compare GraphQL.Query[{name: String!}]! with null: it is a query, which never is, not the data it would fetch\n" + queryAsData,
+		},
+		{
+			name: "a held query tested for null",
+			web:  true,
+			src:  "import Test\n\nlet q = GraphQL.query { user(id: \"1\").{{name}} }\npub missing = null == q\n",
+			want: "main.dang:4:15: error: cannot compare GraphQL.Query[{name: String!}]! with null: it is a query, which never is, not the data it would fetch\n" + queryAsData,
+		},
+		// A query used as a query, of the wrong data: no data was wanted.
+		{
+			name:    "a query of other data declared",
+			web:     true,
+			src:     "import Test\n\npub total: GraphQL.Query[Int!]! {\n  serverInfo.version\n}\n",
+			invalid: true,
+		},
+		{
+			name:    "a query of other data passed",
+			web:     true,
+			src:     "import Test\n\nlet count(q: GraphQL.Query[Int!]!): String! {\n  q.document\n}\n\npub doc = count(serverInfo.version)\n",
+			invalid: true,
+		},
+		{
+			name:    "a query's member misspelled",
+			web:     true,
+			src:     "import Test\n\npub doc = users.{{name}}.documnt\n",
+			invalid: true,
+		},
+		// A held query interpolates as any value does, on every target.
+		{name: "a held query interpolated", web: true, src: "import Test\n\nlet q = GraphQL.query { users.{{name}} }\npub text = \"${q}\"\n"},
 		{name: "a query fetched", web: true, src: "import Live\nimport Test\n\npub load = fetch(users.{{name}}).map { us => us.length }\n"},
 		{name: "a query's own members", web: true, src: "import Test\n\npub doc = users.{{name}}.document\n"},
 		// A script reads: the same code is its data.

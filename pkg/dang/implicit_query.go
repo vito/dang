@@ -37,6 +37,7 @@ package dang
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -143,10 +144,60 @@ type queryAsDataError struct{ error }
 
 func (e *queryAsDataError) Unwrap() error { return e.error }
 
+// wantedError is a type error that knows the type that was wanted where it
+// is.
+type wantedError struct {
+	want hm.Type
+	error
+}
+
+func (e *wantedError) Unwrap() error { return e.error }
+
+// wanting is err, the error of a value that doesn't fit want, knowing so.
+func wanting(want hm.Type, err error) error {
+	if err == nil || want == nil {
+		return err
+	}
+	return &wantedError{want: want, error: err}
+}
+
+// wantsQuery reports whether err is the error of a value used where a
+// GraphQL.Query was wanted: a query used as a query, of the wrong data.
+func wantsQuery(err error) bool {
+	var wanted *wantedError
+	if errors.As(err, &wanted) {
+		return isGraphQLQuery(wanted.want)
+	}
+	var mismatch hm.UnificationError
+	if errors.As(err, &mismatch) {
+		return isGraphQLQuery(mismatch.Want)
+	}
+	return false
+}
+
+// queryNullTest refuses a query compared with null on the web target: the
+// test of the data it would fetch (`user(name: n).{{name}} != null`), which
+// as written is of the query, and so always the same.
+func queryNullTest(ctx context.Context, left Node, lt hm.Type, right Node, rt hm.Type) error {
+	if !isWebTarget(ctx) {
+		return nil
+	}
+	for _, side := range []struct {
+		t     hm.Type
+		other Node
+	}{{lt, right}, {rt, left}} {
+		if _, null := unwrapGrouped(side.other).(*Null); null && isGraphQLQuery(side.t) {
+			return &queryAsDataError{fmt.Errorf("cannot compare %s with null: it is a query, which never is, not the data it would fetch", side.t)}
+		}
+	}
+	return nil
+}
+
 // queryAsData marks err, the error of using a value of type t, when t is a
-// Query on the web target: its data was wanted.
+// Query on the web target: its data was wanted. Not where a Query was
+// wanted, of other data.
 func queryAsData(ctx context.Context, t hm.Type, err error) error {
-	if err == nil || !isGraphQLQuery(t) || !isWebTarget(ctx) {
+	if err == nil || !isGraphQLQuery(t) || !isWebTarget(ctx) || wantsQuery(err) {
 		return err
 	}
 	var located *InferError
@@ -160,16 +211,17 @@ func queryAsData(ctx context.Context, t hm.Type, err error) error {
 }
 
 // isQueryAsData detects PitfallQueryAsData: an error marked by queryAsData
-// (a member of the data selected on its Query), or any error on an implicit
+// (a member of the data selected on its Query), or an error on an implicit
 // query block, which checked as a query and so can only be one about its
-// type: something else was wanted there, the data.
+// type: something else was wanted there. The data, unless the error says a
+// Query was wanted (wantsQuery), of other data.
 func isQueryAsData(err error, node SourceLocatable) bool {
 	var marked *queryAsDataError
 	if errors.As(err, &marked) {
 		return true
 	}
 	n, ok := node.(Node)
-	if !ok || isNilNode(node) {
+	if !ok || isNilNode(node) || wantsQuery(err) {
 		return false
 	}
 	return implicitPlanOf(queryBody(n)) != nil
