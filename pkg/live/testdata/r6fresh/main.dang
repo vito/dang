@@ -1,0 +1,149 @@
+import HTML
+import Live
+import Test
+
+# A roster over the test server's users, written from docs/lit/web-apps.md
+# alone: it reads the users and their count in one query, adds one from a
+# form, renames and removes them, and refuses a second write while one is
+# pending.
+#
+# Where the first draft was refused, and what it took (see r6fresh_test.go):
+#   - `createUser(input: CreateUserInput(name: …, email: …))`, the form a
+#     script writes: the checker and `dang serve --server` took it, and
+#     `dang serve` answered `js: unsupported: unresolved name
+#     "CreateUserInput"`. Written as a record instead.
+#   - `{{ name: "Dr. …" }}` for an UpdateUserInput: every field is wanted.
+#   - `{{ name: "Dr. …", email: null, age: null }}`: refused, the name being
+#     a String! where the input's is a String; with `:: String` on it, refused
+#     again, in the same words, printing a record of the input's own shape:
+#     the nulls want `:: String` and `:: Int` too.
+#   - `.map { r => Loaded(r) }.rescuing { e => Failed(…) }`: the first wants
+#     `:: Msg!`, which the search demo's comment says and the docs show.
+
+fragment Row on User {{id, name, age, boss: manager.{{name}}}}
+
+fragment Roster on Query {{rows: users.{{...Row}}, info: serverInfo.{{totalUsers}}}}
+
+type Load {
+}
+
+type Loaded {
+  roster: Roster!
+}
+
+type Draft {
+  text: String!
+}
+
+type Add {
+}
+
+type Promote {
+  id: ID!
+}
+
+type Remove {
+  id: ID!
+}
+
+type Failed {
+  reason: String!
+}
+
+union Msg = Load | Loaded | Draft | Add | Promote | Remove | Failed
+
+let roster: GraphQL.Query[Roster!]! {
+  Test.{{...Roster}}
+}
+
+type App implements Component[Msg!] {
+  rows: [Row!]! = []
+  total: Int! = 0
+  draft: String! = ""
+  pending: Boolean! = false
+  error: String = null
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      l: Load! => {
+        emit fetch(roster).map { r => Loaded(r) :: Msg! }.rescuing { e => Failed(e.message) }
+      }
+      l: Loaded! => {
+        rows = l.roster.rows
+        total = l.roster.info.totalUsers
+        pending = false
+      }
+      d: Draft! => { draft = d.text }
+      a: Add! => {
+        if (!pending and draft.trimSpace != "") {
+          pending = true
+          error = null
+          emit send(
+            Mutation.createUser(input: {{
+              name: draft.trimSpace,
+              email: "${draft.trimSpace.toLower}@example.com",
+              age: null :: Int
+            }}).{{id}},
+          ).andThen { u => fetch(roster) }.map { r => Loaded(r) :: Msg! }.rescuing { e => Failed(e.message) }
+          draft = ""
+        }
+      }
+      p: Promote! => {
+        if (!pending) {
+          pending = true
+          emit send(
+            Mutation.updateUser(id: p.id, input: {{
+              name: "Dr. ${nameOf(p.id)}" :: String,
+              email: null :: String,
+              age: null :: Int
+            }}).{{id}},
+          )
+            .andThen { u => fetch(roster) }
+            .map { r => Loaded(r) :: Msg! }
+            .rescuing { e => Failed(e.message) }
+        }
+      }
+      r: Remove! => {
+        if (!pending) {
+          pending = true
+          emit send(Mutation.deleteUser(id: r.id))
+            .andThen { gone => fetch(roster) }
+            .map { r => Loaded(r) :: Msg! }
+            .rescuing { e => Failed(e.message) }
+        }
+      }
+      f: Failed! => {
+        pending = false
+        error = f.reason
+      }
+    }
+    self
+  }
+
+  let nameOf(id: ID!): String! {
+    let row = rows.find { r => r.id == id }
+    if (row == null) { "?" } else { row.name }
+  }
+
+  view: Node[Msg!]! {
+    section(class: "roster") {[
+      h1("${total} users"),
+      form(on: [onSubmit(Add)]) {[
+        input(value: draft, placeholder: "Name", on: [onInput { v => Draft(v) }]),
+        button("Add", disabled: pending),
+      ]},
+      p(error ?? "", class: "error"),
+      ul { rows.map { r => line(r) } },
+    ]}
+  }
+
+  let line(r: Row!): Element[Msg!]! {
+    li {[
+      span(if (r.boss == null) { "${r.name} (leads)" } else { "${r.name} (reports to ${r.boss.name})" }),
+      button("Promote", disabled: pending, on: [onClick(Promote(r.id))]),
+      button("Remove", disabled: pending, on: [onClick(Remove(r.id))]),
+    ]}
+  }
+}
+
+let live = start(App, init: Load)

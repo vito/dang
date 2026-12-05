@@ -1,0 +1,24 @@
+import HTML
+import Live
+import Test
+
+# What a query shows as when it is used as text, which the checker allows
+# through toString and JSON.encode though it refuses interpolating one.
+type Odd implements Component[String!] {
+  lines: [String!]! = []
+
+  update(msg: String!): Odd! {
+    lines += [msg]
+    self
+  }
+
+  view: Node[String!]! {
+    ul {[
+      li(toString(serverInfo.version)),
+      li(toString(serverInfo.version == serverInfo.version)),
+      li(toString(Mutation.deleteUser(id: "User:1"))),
+    ]}
+  }
+}
+
+let live = start(Odd)
