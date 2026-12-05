@@ -159,10 +159,11 @@ Error: this reaches GraphQL outside a query block (`App.update` → `Users.listU
 
 - what makes a module a live app is defining `live`, not importing `Live`: a script imports `Live` to build a command or to test a component, and reads GraphQL where it likes
 - all of the module's own code is checked, in every file of its directory, whatever `live` gets to: all of it is compiled to JS. A read there is reported where it is: `GraphQL outside a query block: … put this in a query block (query { ... }) …`
-- of the modules it imports, what its code can reach is checked: a function it calls (itself or through a method, a block, a function reference, a stored callback, or an interface, whose every implementation counts), a top-level declaration it reads, every method of a type it uses, and a module's top-level statements, which run when it is imported (with them, all of that module is compiled). A library's other functions are left alone, so one library can serve apps and scripts
+- of the modules it imports, what its code can reach is checked: a function it calls (itself or through a method, a block, a function reference, a stored callback, or an interface, whose every implementation counts), a top-level declaration it reads, all of a type it uses (calls a method of, constructs, reads a static of, matches against, casts decoded data to), and a module's top-level statements, which run when it is imported (with them, all of that module is compiled). A library's other functions are left alone, so one library can serve apps and scripts
+- a function bound to JavaScript with `@js` is what its JavaScript does: its body, the interpreter's fallback, isn't compiled, nor checked
 - named fragments, the types they name and the data itself go anywhere
-- the JS backend's other limits that it can name are reported the same way: `YAML` and `TOML` encoding and decoding
-- a program that defines no `live`, compiled with `dang build --target js`, is told of a read by the JS backend instead: `GraphQL outside a query block: code compiled to JS can't wait for a response, …`
+- the `YAML` and `TOML` namespaces' functions (`YAML.decode`, `TOML.encode`, …), which the JS backend lacks, are reported the same way
+- anything else the JS backend can't compile is its own to report, when the app is compiled, as is a read in a program that defines no `live`: `GraphQL outside a query block: code compiled to JS can't wait for a response, …`
 
 ### A library for apps and scripts {#query-library}
 
