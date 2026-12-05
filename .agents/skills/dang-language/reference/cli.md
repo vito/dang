@@ -28,7 +28,7 @@ go install github.com/vito/dang/v2/cmd/dang@latest    # or: go install ./cmd/dan
 - `--lsp` — run as a Language Server (JSON-RPC over stdio)
 - `--lsp-log-file <path>` — LSP log file (defaults to stderr)
 - `--cpuprofile <file>` — write a CPU profile
-- `--target <web|script>` — check and run the path for this target instead of the one its `dang.toml` declares (left unchanged): a library's author checks it for the web apps importing it with `dang --target web <dir>`. `script` is the target of a module declaring none
+- `--target <web|script>` — check and run the path for this target instead of the one its `dang.toml` declares (left unchanged): a library's author checks it for the web apps importing it with `dang --target web <dir>`. `script` names no target (not a `dang.toml` value). The module still runs as without the flag: for `script`, its top-level queries and mutations are sent. Unrelated to `dang build --target js|web`, which picks the output
 - `--version` — print version
 - `-h, --help`
 

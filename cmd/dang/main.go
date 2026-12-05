@@ -115,7 +115,7 @@ step in between.`,
 	rootCmd.Flags().BoolVar(&cfg.LSP, "lsp", false, "Run in Language Server Protocol mode")
 	rootCmd.Flags().StringVar(&cfg.LSPLogFile, "lsp-log-file", "", "Path to LSP log file (stderr if not specified)")
 	rootCmd.Flags().StringVar(&cfg.CPUProfile, "cpuprofile", "", "Write CPU profile to file")
-	rootCmd.Flags().StringVar(&cfg.Target, "target", "", "Check and run for this target (web or script) instead of the one dang.toml declares")
+	rootCmd.Flags().StringVar(&cfg.Target, "target", "", "Check and run the path for this target (web or script) instead of the one its dang.toml declares")
 
 	// Add subcommands
 	rootCmd.AddCommand(fmtCmd())

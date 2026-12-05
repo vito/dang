@@ -314,8 +314,9 @@ checked for this build, which isn't for it: … ``).
 A library's author needn't write an app to find out: `dang --target web
 <dir>` checks the library for the web target, and `dang --target script
 <dir>` for a script's build, whatever its `dang.toml` declares, which stays
-as it is. It then runs the library's top level, as `dang <dir>` does; on the
-web target that sends nothing.
+as it is. It then runs the library's top level, as `dang <dir>` does: on the
+web target that sends nothing, but for a script it sends the top-level
+queries and mutations, as a script importing the library would.
 
 ```
 $ dang --target web users
