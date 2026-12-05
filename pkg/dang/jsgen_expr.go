@@ -153,7 +153,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *String:
 		return jsQuote(n.Value)
 	case *Int:
-		if n.Value > 1<<53-1 || n.Value < -(1<<53-1) {
+		if n.Value > jsMaxInt || n.Value < -jsMaxInt {
 			return g.failAt(n, "Int literal %d is outside the JS backend's 53-bit Int range", n.Value)
 		}
 		return strconv.FormatInt(n.Value, 10)

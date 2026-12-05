@@ -1197,6 +1197,9 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			return nil, &poisonedError{Name: s.Name}
 		}
 		s.readsData = dataReaders[scheme]
+		if err := webSymbol(ctx, s, scheme, t); err != nil {
+			return nil, err
+		}
 		// A way into a GraphQL import, unless this names a field of a
 		// selection, read off the selected type itself.
 		s.gqlEntry = nil
@@ -1470,6 +1473,9 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			// inference.
 			if scheme, isStatic := owner.StaticScheme(d.Field.Name); isStatic && staticMemberAccessible(ctx, owner, d.Field.Name) {
 				d.readsData = dataReaders[scheme]
+				if err := webLacksMember(ctx, builtinNamespaceType(owner), d.Field.Name, d); err != nil {
+					return nil, err
+				}
 				t, mono := scheme.Type()
 				if !mono {
 					return nil, fmt.Errorf("Select.Infer: static %q of %s is not monomorphic", d.Field.Name, owner.Named)
@@ -1699,6 +1705,9 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			return nil, err
 		}
 		d.readsData = dataReaders[scheme]
+		if err := webLacksMember(ctx, lt, d.Field.Name, d); err != nil {
+			return nil, err
+		}
 		noteDispatch(ctx, rec, d.Field.Name, d)
 		t, mono := scheme.Type()
 		if !mono {
@@ -2734,6 +2743,15 @@ func (n *typedNode) Walk(fn func(Node) bool)            { fn(n) }
 func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelection, rec TypeScope, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	var fieldType hm.Type
 	var err error
+
+	if t, ok := rec.(hm.Type); ok {
+		if err := checkGraphQLRun(ctx, t, field.Name, field); err != nil {
+			return nil, err
+		}
+		if err := webLacksMember(ctx, t, field.Name, field); err != nil {
+			return nil, err
+		}
+	}
 
 	if len(field.Args) > 0 {
 		// Field has arguments: infer it as the call evaluation makes,

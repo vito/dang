@@ -757,6 +757,9 @@ func (i *Int) GetSourceLocation() *SourceLocation { return i.Loc }
 func (i *Int) ConstantType() hm.Type { return hm.NonNullType{Type: IntType} }
 
 func (i *Int) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	if err := webIntLiteral(ctx, i); err != nil {
+		return nil, err
+	}
 	t := i.ConstantType()
 	i.SetInferredType(t)
 	return t, nil
