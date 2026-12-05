@@ -1405,18 +1405,16 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				if d.AutoCall {
 					var err error
 					var called bool
-					before := t
 					t, called, err = autoCallInstantiated(t)
 					d.keepCallable = !called
 					if err != nil {
 						return nil, err
 					}
-					if called {
-						// The static runs here (reach.go).
-						noteReach(ctx, effectOf(before), d, d.Field.Name)
-					}
 				}
 				d.staticOwner = owner
+				// Reading a static takes the type's statics, which compiled
+				// to JS are made together, with the type.
+				noteTypeUse(ctx, owner, d)
 				noteBuiltinStatic(ctx, owner, d)
 				d.SetInferredType(t)
 				return t, nil
@@ -4101,6 +4099,9 @@ func (t *TypeHint) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 			if decodeErr := checkDecodeTarget(env, hintType); decodeErr != nil {
 				return nil, NewInferError(decodeErr, expr)
 			}
+			// Decoding into a type takes the type, compiled to JS
+			// (reach.go).
+			noteTypeUses(ctx, hintType, expr)
 		}
 		convertScalars := false
 		if err != nil && scalarCastable(exprType, hintType) {

@@ -190,12 +190,10 @@ var inferencePhases = slices.Concat(declarationPhases, bodyPhases)
 func InferDirectoryFilesFocused(ctx context.Context, files []*FileBlock, active *FileBlock, dirScope TypeScope, fresh hm.Fresher) error {
 	overall := &InferenceErrors{}
 	ctx = withTopLevelFrame(withImportCaches(ctx), dirScope)
+	// A module defining `live` isn't checked for what it reaches here
+	// (see checkLiveModule): that takes every file's bodies, so its callers
+	// infer such a module in full (see pkg/dang/analysis).
 	ctx, solver, ownSolver := withEffectSolver(ctx)
-	if ownSolver {
-		// A live app, if it defines `live`: checked as far as the bodies
-		// inferred go, the active file's.
-		solver.checkLiveModule(ctx, files, topLevelFrameFrom(ctx))
-	}
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 
 	runDirectoryPhases(ctx, scopes, fresh, overall, declarationPhases)

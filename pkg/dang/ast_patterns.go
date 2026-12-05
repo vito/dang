@@ -402,6 +402,23 @@ func (c *Case) coversAllMembers(exprType hm.Type) bool {
 // else, a type that some value of the operand's type may inhabit
 // (matchType), such as a member of a union operand.
 func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.Fresher, clause *CaseClause, exprType hm.Type) error {
+	if err := c.resolveTypePatternClause(ctx, env, fresh, clause, exprType); err != nil {
+		return err
+	}
+	// Matching against a type takes the type, compiled to JS (reach.go).
+	var at Node = c
+	if clause.TypePattern != nil {
+		at = clause.TypePattern
+	}
+	if clause.decodedPatternType != nil {
+		noteTypeUses(ctx, clause.decodedPatternType, at)
+	} else {
+		noteTypeUses(ctx, clause.matchType, at)
+	}
+	return nil
+}
+
+func (c *Case) resolveTypePatternClause(ctx context.Context, env hm.Env, fresh hm.Fresher, clause *CaseClause, exprType hm.Type) error {
 	if _, ok := env.(TypeScope); !ok {
 		return NewInferError(fmt.Errorf("type patterns require a module environment"), clause)
 	}

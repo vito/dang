@@ -403,6 +403,89 @@ type Board implements Component[String!] {
 	}
 }
 
+// Compiled to JS, using a type takes the type, whose code is compiled
+// together, whether or not any of it is called: reading a static, matching
+// a value against it, decoding into it.
+func TestLiveReachesTypeUses(t *testing.T) {
+	const library = `import Test
+
+type Loader {
+  self {
+    pub cached: [String!]! = users.{{name}}.map { u => u.name }
+  }
+}
+
+interface Source {
+  names: [String!]!
+}
+
+type Remote implements Source {
+  pub names: [String!]! { users.{{name}}.map { u => u.name } }
+}
+
+type Local implements Source {
+  pub names: [String!]! { ["local"] }
+}
+
+type Saved {
+  pub label: String! = ""
+
+  pub reload: [String!]! { users.{{name}}.map { u => u.name } }
+}
+`
+	const reaches = "this reaches GraphQL outside a query block ("
+	for name, tc := range map[string]struct{ update, rest, want, at string }{
+		"a static read": {
+			update: "names = Loader.cached",
+			want:   reaches + "`App.update` → `Loader` (users/users.dang:3) → reads `users.{{…}}`)",
+			at:     "names = Loader.cached",
+		},
+		"a type pattern": {
+			update: "names = [kind(Local())]",
+			rest:   "\nlet kind(s: Source!): String! {\n  case (s) {\n    r: Remote! => \"remote\"\n    else => \"other\"\n  }\n}\n",
+			want:   reaches + "`kind` → `Remote.names`, compiled with `Remote` (users/users.dang:14) → reads `users.{{…}}`)",
+			at:     "r: Remote! =>",
+		},
+		"a cast decoding into it": {
+			update: "names = [(JSON.decode(msg) :: Saved!).label]",
+			want:   reaches + "`App.update` → `Saved.reload`, compiled with `Saved` (users/users.dang:24) → reads `users.{{…}}`)",
+			at:     "names = [(JSON.decode(msg) :: Saved!).label]",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Loading the library makes its statics, which read.
+			files := liveFilesAt(liveApp(tc.update, "", tc.rest), usersServer(t))
+			files["users/users.dang"] = library
+			dir := filepath.Join(writeFiles(t, files), "app")
+			for what, err := range checkLiveEverywhere(t, dir) {
+				require.Error(t, err, what)
+				require.Contains(t, err.Error(), tc.want, what)
+				require.Contains(t, err.Error(), tc.at, what)
+			}
+		})
+	}
+}
+
+// The body of a @js binding is the interpreter's fallback: compiled to JS,
+// a call runs the JavaScript it binds, so what the body does is no concern
+// of a live app's. A binding is how one does what the JS backend can't.
+func TestLiveBindingsAreLeaves(t *testing.T) {
+	files := liveFiles("import Codec\n" + liveApp("names = Codec.parse(msg)", "", ""))
+	files["app/dang.toml"] += "\n[imports.Codec]\npath = \"../codec\"\n"
+	files["codec/codec.dang"] = `import JS
+
+@js(module: "./codec.mjs")
+pub parse(s: String!): [String!]! {
+  YAML.decode(s) :: [String!]!
+}
+`
+	files["codec/codec.mjs"] = "export function parse(s) { return s.split(\",\"); }\n"
+	dir := filepath.Join(writeFiles(t, files), "app")
+	for what, err := range checkLiveEverywhere(t, dir) {
+		require.NoError(t, err, what)
+	}
+}
+
 // The JS backend's other limits are the checker's too, for a module
 // defining `live`, where the backend lists them itself: YAML and TOML
 // statics. A program that defines no `live` uses them freely, interpreted.

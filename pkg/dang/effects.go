@@ -78,9 +78,13 @@ type Effect struct {
 	// binding's: what interpreted code may not reach (js_interop.go).
 	reaches []effReach
 	jsOnly  bool
+	// jsBound marks the effect of any @js binding: compiled to JS, its
+	// body, the interpreter's fallback, isn't compiled at all.
+	jsBound bool
 	// reads are the top-level declarations the body reads, whose
-	// initializers may run there, and statements marks the effect of a
-	// module's top-level code when it has statements (reach.go).
+	// initializers may run there, and the types it uses without calling
+	// their code; statements marks the effect of a module's top-level
+	// code when it has statements (reach.go).
 	reads      []effReach
 	statements bool
 	// waits are what the body does that code compiled to JS can't, which a
@@ -93,9 +97,11 @@ type Effect struct {
 	decl SourceLocatable
 	// memberOf is the type a method's, constructor's or type body's effect
 	// is code of, and dispatch the member a stand-in for a call through an
-	// interface stands for (js_interop.go).
+	// interface stands for; typeUse marks a stand-in for a use of memberOf
+	// that calls none of its code (reach.go).
 	memberOf *Type
 	dispatch *effDispatchKey
+	typeUse  bool
 
 	// effParam: the function owning the parameter, and why it must be bound
 	// to a pure function: because it escapes, or because it is called inside
@@ -622,6 +628,9 @@ type effectSolver struct {
 	tops   map[TypeScope]*Effect
 	decls  map[effTarget]*Effect
 	vars   map[*hm.Scheme]*Effect
+	// typeUses are the stand-ins for uses of a type that call none of its
+	// code (see noteTypeUse).
+	typeUses map[*Type]*Effect
 	// adopted are the imported modules whose members and top-level code
 	// are in the graph (see adopt).
 	adopted map[*dangModule]bool

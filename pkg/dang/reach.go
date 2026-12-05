@@ -173,14 +173,83 @@ func noteImportedRead(ctx context.Context, declared *Type, name string, node Nod
 	}
 }
 
-// noteRead records a read of a top-level declaration on the code being
-// inferred. Reads are kept apart from what the code calls: the interpreter
-// initializes every declaration when its module is loaded, whatever reads
-// it, so checkJSOnly doesn't follow them.
+// noteRead records a read of a top-level declaration, or a use of a type,
+// on the code being inferred. They are kept apart from what the code calls:
+// the interpreter initializes every declaration when its module is loaded,
+// whatever reads it, and declares every type, so checkJSOnly doesn't follow
+// them.
 func noteRead(ctx context.Context, r effReach) {
 	if e := bodyEffect(ctx); e != nil && e != r.eff {
 		e.reads = append(e.reads, r)
 	}
+}
+
+// noteTypeUse records that the code being inferred uses t, at node, without
+// calling its code: it reads one of its statics, matches a value against
+// it, or decodes into it. Compiled to JS, that takes the type, whose code
+// is compiled together: the use reaches a stand-in the graph links to all
+// of it.
+func noteTypeUse(ctx context.Context, t *Type, node Node) {
+	s := solverFrom(ctx)
+	if s == nil || t == nil || node == nil {
+		return
+	}
+	owner := t.Origin()
+	eff := s.typeUses[owner]
+	if eff == nil {
+		if s.typeUses == nil {
+			s.typeUses = map[*Type]*Effect{}
+		}
+		eff = newClosureEffect(owner.Named)
+		eff.memberOf = owner
+		eff.typeUse = true
+		s.typeUses[owner] = eff
+	}
+	noteRead(ctx, effReach{eff: eff, node: node, name: owner.Named})
+}
+
+// noteTypeUses is noteTypeUse for each type declared in Dang that a value
+// of type t holds: t itself, its elements, and its fields'.
+func noteTypeUses(ctx context.Context, t hm.Type, node Node) {
+	if solverFrom(ctx) == nil || t == nil || node == nil {
+		return
+	}
+	seen := map[*Type]bool{}
+	var walk func(t hm.Type)
+	walk = func(t hm.Type) {
+		switch x := unwrapNonNull(hm.ResolveWeak(t)).(type) {
+		case ListType:
+			walk(x.Type)
+		case MapType:
+			walk(x.Type)
+		case *RecordType:
+			for _, f := range x.Fields {
+				if ft, ok := f.Value.Type(); ok {
+					walk(ft)
+				}
+			}
+		case *Type:
+			if seen[x] || x.SourceSchema != nil || (x.Kind != ObjectKind && x.Kind != ScalarKind) {
+				return
+			}
+			seen[x] = true
+			if x.Named != "" {
+				noteTypeUse(ctx, x, node)
+			}
+			if x.Kind != ObjectKind {
+				return
+			}
+			for _, scheme := range x.Bindings(PrivateVisibility) {
+				if ft, ok := scheme.Type(); ok && fnTypeOf(ft) == nil {
+					walk(ft)
+				}
+			}
+			for _, arg := range x.typeArgs {
+				walk(arg)
+			}
+		}
+	}
+	walk(t)
 }
 
 // noteReach records that the code being inferred may run eff: the innermost
@@ -370,11 +439,12 @@ func (g *reachGraph) compiles(e *Effect) []effReach {
 }
 
 // moduleReach is an imported module's part of the graph, beyond what its
-// bodies' effects hold: the members of its types, its top-level code, and
-// its declarations, by name and by scheme.
+// bodies' effects hold: the members of its types, its bodies, its top-level
+// code, and its declarations, by name and by scheme.
 type moduleReach struct {
 	frame   TypeScope
 	members []effMember
+	bodies  []*Effect
 	top     *Effect
 	decls   map[string]*Effect
 	vars    map[*hm.Scheme]*Effect
@@ -399,6 +469,11 @@ func (s *effectSolver) keepModuleReach(ctx context.Context, frame TypeScope) {
 	for _, mem := range s.members {
 		if mem.home == frame {
 			r.members = append(r.members, mem)
+		}
+	}
+	for _, e := range s.bodies {
+		if e.home == frame {
+			r.bodies = append(r.bodies, e)
 		}
 	}
 	for key, e := range s.decls {
@@ -443,6 +518,7 @@ func (s *effectSolver) adopt(m *dangModule) {
 	s.adopted[m] = true
 	if r := m.reach; r != nil {
 		s.members = append(s.members, r.members...)
+		s.bodies = append(s.bodies, r.bodies...)
 		if r.top != nil {
 			if s.tops == nil {
 				s.tops = map[TypeScope]*Effect{}

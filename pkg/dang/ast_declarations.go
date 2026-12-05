@@ -101,7 +101,9 @@ func (f *FunctionBase) attachEffects(ft *hm.FunctionType, env hm.Env) {
 	ft.SetEffect(f.fnEffects().latent)
 	rec, _ := ft.Arg().(*RecordType)
 	f.attachParamEffects(rec, ft.Block())
-	if b := jsBindingIn(f.Directives, env); b != nil {
+	b := jsBindingIn(f.Directives, env)
+	f.fnEffects().latent.jsBound = b != nil
+	if b != nil {
 		f.fnEffects().latent.jsOnly = b.only
 		// Compiled to JS, a binding hands its function-typed parameters to
 		// JS code, which may keep them: they escape.

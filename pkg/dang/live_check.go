@@ -31,18 +31,21 @@ import (
 // Code the module can't reach isn't checked: a library's other functions
 // and declarations, a script, a module with no `live`. What is reached is
 // what the JS backend compiles, as nearly as the graph can tell: a call
-// reaches its function; a read of a top-level declaration, its
-// initializer; reaching any of a type's code, all of it, since a type is
-// compiled whole; and an imported module with top-level statements, all of
-// it likewise. Where a call lands on a function value or through an
-// interface, it reaches whatever it may, as checkJSOnly has it: every
-// closure is reached where it is made or handed on, and a call through an
-// interface reaches each type satisfying it, used or not.
+// reaches its function, though not the body of a @js binding, which
+// compiled to JS is the JavaScript it binds; a read of a top-level
+// declaration, its initializer; reaching any of a type's code, or using
+// the type otherwise (a static, a pattern, a cast of decoded data), all of
+// it, since a type is compiled whole; and an imported module with
+// top-level statements, all of it likewise. Where a call lands on a
+// function value or through an interface, it reaches whatever it may, as
+// checkJSOnly has it: every closure is reached where it is made or handed
+// on, and a call through an interface reaches each type satisfying it,
+// used or not.
 //
 // The JS backend still refuses what it compiles and can't
 // (jsgen_graphql.go): for a program that defines no `live`, and as a
-// backstop, where it compiles a type no code here was seen to reach (one
-// only decoded into, say).
+// backstop, where it compiles a type no code here was seen to use (one
+// that decoded data is only handed to a place of, say).
 
 // liveName is the declaration that makes a module a live app.
 const liveName = "live"
@@ -166,13 +169,34 @@ func (s *effectSolver) checkLive(errs *effErrors) {
 	}
 	g := s.reachGraph()
 	inApp := func(e *Effect) bool { return e.home == lc.home }
+	// The body of a @js binding is the interpreter's fallback: compiled to
+	// JS, a call runs the JavaScript it binds, and the body, with the
+	// closures written in it, isn't compiled at all. So a binding is how a
+	// module does in JS what Dang compiled to JS can't.
+	bound := func(e *Effect) bool {
+		if e.jsBound {
+			return true
+		}
+		for fr := e.createdIn; fr != nil; fr = fr.parent {
+			if fr.eff != nil && fr.eff.jsBound {
+				return true
+			}
+		}
+		return false
+	}
+	waitsOf := func(e *Effect) []jsWait {
+		if e.jsBound {
+			return nil
+		}
+		return e.waits
+	}
 
 	// The module's own code: all of it is compiled, its declarations'
 	// initializers and its statements with its functions and types.
 	var app []*Effect
 	seen := map[*Effect]bool{}
 	add := func(e *Effect) {
-		if e != nil && !seen[e] {
+		if e != nil && !seen[e] && !bound(e) {
 			seen[e] = true
 			app = append(app, e)
 		}
@@ -218,7 +242,7 @@ func (s *effectSolver) checkLive(errs *effErrors) {
 				runs = append(runs, r)
 			}
 			for _, e := range s.bodies {
-				if e.home == top.home && !e.block {
+				if e.home == top.home && !e.block && !bound(e) {
 					runs = append(runs, effReach{eff: e, name: e.name, note: note})
 				}
 			}
@@ -226,6 +250,9 @@ func (s *effectSolver) checkLive(errs *effErrors) {
 		loaded[top] = runs
 	}
 	compiles := func(e *Effect) []effReach {
+		if e.jsBound {
+			return nil
+		}
 		if runs, ok := loaded[e]; ok {
 			return runs
 		}
@@ -258,7 +285,7 @@ func (s *effectSolver) checkLive(errs *effErrors) {
 	// first step there, by the shortest way. The module's own code is
 	// left out: it is reported itself.
 	next := map[*Effect]*effReach{}
-	tainted := func(e *Effect) bool { return !inApp(e) && (len(e.waits) > 0 || next[e] != nil) }
+	tainted := func(e *Effect) bool { return !inApp(e) && (len(waitsOf(e)) > 0 || next[e] != nil) }
 	for {
 		found := map[*Effect]*effReach{}
 		for _, e := range outside {
@@ -283,7 +310,7 @@ func (s *effectSolver) checkLive(errs *effErrors) {
 	// trace follows e, tainted, to what it does: the steps there.
 	trace := func(e *Effect) ([]*effReach, jsWait) {
 		var steps []*effReach
-		for len(e.waits) == 0 {
+		for len(waitsOf(e)) == 0 {
 			r := next[e]
 			steps = append(steps, r)
 			e = r.eff
@@ -351,13 +378,19 @@ func liveMessage(w jsWait, path string) string {
 // enclosingName names the function e, a body of the module, is code of,
 // to start a path with: nothing for its top-level code.
 func enclosingName(e *Effect) []string {
-	for e != nil && (e.block || e.name == "block") {
-		if e.createdIn == nil {
+	if e.block {
+		// A block: the function it is written in, through the blocks and
+		// `{{ }}` fields around it.
+		fr := e.createdIn
+		for fr != nil && (fr.eff == nil || fr.eff.block) {
+			fr = fr.parent
+		}
+		if fr == nil {
 			return nil
 		}
-		e = e.createdIn.eff
+		e = fr.eff
 	}
-	if e == nil || e.name == "" || e.name == "top level" {
+	if e.name == "" || e.name == "top level" {
 		return nil
 	}
 	return []string{"`" + e.name + "`"}
@@ -369,8 +402,13 @@ func reachPath(steps []*effReach, w jsWait) []string {
 	var path []string
 	located := false
 	for _, r := range steps {
+		if r.eff.typeUse {
+			// A use of a type: the step after says what of the type is
+			// reached, and that it is compiled with it.
+			continue
+		}
 		label := "`" + reachName(r) + "`" + r.note
-		if r.whole != nil {
+		if r.whole != nil && r.eff.name != r.whole.Named {
 			label += ", compiled with `" + r.whole.Named + "`"
 		}
 		if r.eff.decl != nil {

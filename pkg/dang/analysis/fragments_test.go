@@ -218,6 +218,47 @@ func TestDiagnosticsLiveReachesLibrary(t *testing.T) {
 	}
 }
 
+// A library with top-level statements is compiled whole, so a live app
+// importing it reaches all of it: reported at the import, each time the
+// editor analyzes, with the library's module kept from an analysis before.
+func TestDiagnosticsLiveLibraryStatements(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		full := filepath.Join(root, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+		require.NoError(t, os.WriteFile(full, []byte(text), 0o644))
+	}
+	schemaFile, err := filepath.Abs(filepath.Join("..", "..", "..", "tests", "gqlserver", "schema.graphqls"))
+	require.NoError(t, err)
+	schema, err := dang.SchemaFromSDLFile(schemaFile)
+	require.NoError(t, err)
+	write("users/dang.toml", "[imports.Test]\nschema = "+strconv.Quote(filepath.ToSlash(schemaFile))+"\n")
+	write("users/users.dang", "import Test\n\npub listUsers: [String!]! {\n  users.{{name}}.map { u => u.name }\n}\n\npub fine = \"fine\"\n\nprint(\"loaded\")\n")
+	write("app/main.dang", "import HTML\nimport Live\nimport Users\n\n"+
+		"type App implements Component[String!] {\n  update(msg: String!): App! { self }\n\n"+
+		"  view: Node[String!]! { p(fine) }\n}\n\nlet live = start(App)\n")
+
+	std, parses := &sync.Map{}, &analysis.ParseCache{}
+	for i := range 3 {
+		a, err := analysis.Analyze(context.Background(), os.DirFS(root), "app", analysis.Options{
+			Root: root,
+			ImportConfigs: []dang.ImportConfig{
+				{Name: "Test", Schema: schema},
+				{Name: "Users", DangModuleDir: filepath.Join(root, "users")},
+			},
+			StdModuleCache: std,
+			Parses:         parses,
+			Focus:          "app/main.dang",
+		})
+		require.NoError(t, err)
+		diags := a.Diagnostics()
+		require.Len(t, diags, 1, "analysis %d", i)
+		require.Contains(t, diags[0].Message, "(the top level of `Users` → `listUsers`, compiled with `Users`, which has top-level statements (users/users.dang:3) → reads `users.{{…}}`)")
+		require.Equal(t, analysis.Pos{Line: 3, Column: 1}, diags[0].Range.Start)
+	}
+}
+
 // cursorAt removes the | marking the cursor from input, returning the text
 // and the cursor's position, on input's one line.
 func cursorAt(input string) (string, analysis.Pos) {
