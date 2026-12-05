@@ -118,6 +118,7 @@ graphql test_error_taxonomy.dang
 pass test_eval_order_display.dang
 pass test_example_directive.dang
 graphql test_expected_type.dang
+pass test_expected_type_chains.dang
 pass test_expected_type_generics.dang
 pass test_explicit_constructor.dang
 pass test_field_defaults.dang

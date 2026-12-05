@@ -14,7 +14,11 @@ import (
 // list/map elements and the operands of a list concatenation (`+`). Sites:
 // call and directive arguments, typed bindings and field (defaults),
 // reassignments, a function's declared result (its body's
-// tail and its `return`s) and a block argument's, and a `::` hint. The other
+// tail and its `return`s) and a block argument's, and a `::` hint. Two
+// sites expect a type only once a call's callee says what it returns
+// (resultHint): an `emit`, of what values of the type constructor go to
+// there, and the receiver of a method returning its receiver's own type,
+// of what is expected of the method's call (withReceiverHint). The other
 // operand of a comparison, a `case` value pattern against the operand and a
 // `??` fallback only compare with the type (withComparedType), so there it
 // decides only bare enum values.
@@ -38,11 +42,22 @@ type expectedTypes struct {
 	parent *expectedTypes
 	types  map[Node]hm.Type
 
+	// deferred maps nodes to types expected depending on what type they
+	// are: see resultHint.
+	deferred map[Node]resultHint
+
 	// soft is set for a site that doesn't check the value against the
 	// type, only compares or merges it with one of that type (see
 	// withComparedType): its type is a hint for bare enum values only.
 	soft bool
 }
+
+// resultHint is a type expected of a call that depends on the type its
+// callee returns, ret, which isn't known until the callee is: what an
+// `emit` goes to depends on the value's type constructor, and a receiver is
+// expected to be what its method's result is only when the method returns
+// its receiver's type. It returns nil when nothing is expected of that ret.
+type resultHint func(ret hm.Type) hm.Type
 
 // lookup returns the type the innermost site requiring one of n expects,
 // past sites that only compare n with a type.
@@ -51,8 +66,127 @@ func (e *expectedTypes) lookup(n Node) hm.Type {
 		if t, ok := e.types[n]; ok && !e.soft {
 			return t
 		}
+		if _, ok := e.deferred[n]; ok {
+			// Expected only of a call, once its callee's result is known.
+			return nil
+		}
 	}
 	return nil
+}
+
+// result returns the type the innermost site requiring one of n expects,
+// where n is a call whose callee returns ret.
+func (e *expectedTypes) result(n Node, ret hm.Type) hm.Type {
+	for ; e != nil; e = e.parent {
+		if t, ok := e.types[n]; ok && !e.soft {
+			return t
+		}
+		if hint, ok := e.deferred[n]; ok {
+			return hint(ret)
+		}
+	}
+	return nil
+}
+
+// expects reports whether a site requires something of n.
+func (e *expectedTypes) expects(n Node) bool {
+	for ; e != nil; e = e.parent {
+		if _, ok := e.types[n]; ok && !e.soft {
+			return true
+		}
+		if _, ok := e.deferred[n]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// expectedResultOf returns the type expected of the call n where ctx infers
+// it, given the type its callee returns, or nil.
+func expectedResultOf(ctx context.Context, n Node, ret hm.Type) hm.Type {
+	expected, _ := ctx.Value(expectedTypesKey{}).(*expectedTypes)
+	return expected.result(n, ret)
+}
+
+// withResultHint returns ctx for inferring value where hint says what is
+// expected of it (and of each part of it whose type is value's).
+func withResultHint(ctx context.Context, value Node, hint resultHint) context.Context {
+	deferred := map[Node]resultHint{}
+	collectResultHints(value, hint, deferred)
+	parent, _ := ctx.Value(expectedTypesKey{}).(*expectedTypes)
+	return context.WithValue(ctx, expectedTypesKey{}, &expectedTypes{parent: parent, deferred: deferred})
+}
+
+func collectResultHints(value Node, hint resultHint, hints map[Node]resultHint) {
+	hints[value] = hint
+	switch v := value.(type) {
+	case *Grouped:
+		collectResultHints(v.Expr, hint, hints)
+	case *Coerce:
+		collectResultHints(v.Expr, hint, hints)
+	case *Block:
+		if len(v.Forms) > 0 {
+			collectResultHints(v.Forms[len(v.Forms)-1], hint, hints)
+		}
+	case *Default:
+		collectResultHints(v.Right, hint, hints)
+	case *Conditional:
+		collectResultHints(v.Then, hint, hints)
+		if v.Else != nil {
+			collectResultHints(v.Else, hint, hints)
+		}
+	case *Case:
+		for _, clause := range v.Clauses {
+			if clause.Expr != nil {
+				collectResultHints(clause.Expr, hint, hints)
+			}
+		}
+	}
+}
+
+// withReceiverHint returns ctx for inferring the callee of call, a method
+// selected off a receiver (sel), where a type is expected of call: when
+// the method returns its receiver's own type (`rescuing(…): Cmd[m]!` on a
+// Cmd[m]), the receiver is expected to be of that type as well, so a chain
+// `fetch(q).map { … }.rescuing { … }` where a Cmd[Msg!]! is expected maps
+// to a Msg!, as `fetch(q).map { … }` alone would.
+func withReceiverHint(ctx context.Context, call *FunCall, sel *Select) context.Context {
+	expected, _ := ctx.Value(expectedTypesKey{}).(*expectedTypes)
+	if !expected.expects(call) {
+		return ctx
+	}
+	method := sel.Field.Name
+	return withResultHint(ctx, sel.Receiver, func(ret hm.Type) hm.Type {
+		if !returnsReceiver(ret, method) {
+			return nil
+		}
+		// The call's result is of the receiver's type, ret.
+		return expected.result(call, ret)
+	})
+}
+
+// returnsReceiver reports whether method, of values of type t, returns
+// their own type: declared as the type with its own parameters, `Cmd[m]!`
+// on Cmd[m].
+func returnsReceiver(t hm.Type, method string) bool {
+	inner, _ := stripNonNull(t)
+	ty, ok := inner.(*Type)
+	if !ok {
+		return false
+	}
+	origin := ty.Origin()
+	scheme, ok := origin.LocalSchemeOf(method)
+	if !ok || scheme == nil {
+		return false
+	}
+	mt, _ := scheme.Type()
+	ft := fnTypeOf(mt)
+	if ft == nil {
+		return false
+	}
+	ret, _ := stripNonNull(ft.Ret(false))
+	self, ok := ret.(*Type)
+	return ok && self.Eq(origin.selfInstance())
 }
 
 // withExpectedType returns ctx for inferring value where a want is

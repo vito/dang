@@ -32,6 +32,7 @@
 
 ## Type variables
 - single lowercase letters (`a`, `b`), used in generic signatures, inferred at call sites.
+- Where a type is expected of a call (an argument, a typed `let`, a declared result, `emit`'s handler or row), it pins the variables its result holds as a generic type's arguments before the arguments and block are checked: `map[b](…): Cmd[b]!` where a `Cmd[Msg!]!` is expected maps to a `Msg!`. Through a chain too: a method returning its receiver's own type (`rescuing(…): Cmd[m]!` on `Cmd[m]`) passes what's expected of it on to its receiver, so `fetch(q).map { r => Loaded(r) }.rescuing { e => Failed(e.message) }` needs no `:: Msg!`.
 - Opaque in the body: pass, return, `==`/`!=` only (`x * 2` on an `a` is a definition-time error) — unless bounded (below).
 - **Explicit type parameters** (optional): `name[a, k: Ordered](...)` right after a function or method's name, and on an interface member header (`interface Ranker { best[a: Ordered](x: a!, y: a!): a! }`; see objects.md variance for implementing one). Without a list, variables are implicit; with one, it must declare every variable of the signature, each once, and use every one it declares (`type variable b is not declared`, `type parameter b is not used`).
 - **`Ordered` bound**: Ordered types are `Int!`, `Float!`, `String!`, `Boolean!`, enums (declaration order), custom scalars, and lists and `{{ }}` records of those (element by element) — exactly what `< <= > >=` compare and `.sort`/`.sortBy` order. Not objects, unions, decoded data or nullable types.

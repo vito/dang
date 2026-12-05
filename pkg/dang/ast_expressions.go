@@ -113,7 +113,13 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 		c.implicit = nil
 		// The callee is a call position: a function value here does not escape.
 		markCalled(c.Fun)
-		fun, err := c.Fun.Infer(withAllowedFn(ctx, unwrapGrouped(c.Fun)), env, fresh)
+		funCtx := withAllowedFn(ctx, unwrapGrouped(c.Fun))
+		if sel, ok := c.Fun.(*Select); ok {
+			// What's expected of a method returning its receiver's type
+			// is expected of the receiver.
+			funCtx = withReceiverHint(funCtx, c, sel)
+		}
+		fun, err := c.Fun.Infer(funCtx, env, fresh)
 		if err != nil {
 			return nil, err
 		}
@@ -291,14 +297,14 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.Fu
 // pinResultToExpected is pinToExpected for the type expected of the call's
 // result.
 func (c *FunCall) pinResultToExpected(ctx context.Context, ft *hm.FunctionType) *hm.FunctionType {
-	want := expectedTypeOf(ctx, c)
-	if !concreteHint(want) {
-		return nil
-	}
 	ret := ft.Ret(false)
 	if sel, ok := c.Fun.(*Select); ok && sel.NullableReceiver {
 		// The call's result is null when the receiver is.
 		ret, _ = stripNonNull(ret)
+	}
+	want := expectedResultOf(ctx, c, ret)
+	if !concreteHint(want) {
+		return nil
 	}
 	own := hm.TypeVarSet{}
 	for tv := range typeArgVars(ret) {
@@ -350,13 +356,13 @@ func (c *FunCall) blockResultHint(ctx context.Context, ft *hm.FunctionType) hm.T
 	if block == nil || concreteHint(block.Ret(false)) {
 		return nil
 	}
-	want := expectedTypeOf(ctx, c)
-	if !concreteHint(want) {
-		return nil
-	}
 	ret := ft.Ret(false)
 	if sel, ok := c.Fun.(*Select); ok && sel.NullableReceiver {
 		ret, _ = stripNonNull(ret)
+	}
+	want := expectedResultOf(ctx, c, ret)
+	if !concreteHint(want) {
+		return nil
 	}
 	subs, err := hm.AssignableUncommitted(ret, want)
 	if err != nil {

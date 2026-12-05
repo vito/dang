@@ -30,7 +30,19 @@ func (e *Emit) GetSourceLocation() *SourceLocation { return e.Loc }
 
 func (e *Emit) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(e, func() (hm.Type, error) {
-		t, err := e.Value.Infer(ctx, env, fresh)
+		// The value is expected to be what values of its type constructor
+		// go to here, once a call's callee says what that is: `emit
+		// fetch(q).map { … }.rescuing { … }` going to a Cmd[Msg!] handler
+		// maps to a Msg!.
+		scope := emitScopeFrom(ctx)
+		valueCtx := withResultHint(ctx, e.Value, func(ret hm.Type) hm.Type {
+			key, ok := emitKey(ret)
+			if !ok {
+				return nil
+			}
+			return emitTarget(scope, key)
+		})
+		t, err := e.Value.Infer(valueCtx, env, fresh)
 		if err != nil {
 			return nil, err
 		}
