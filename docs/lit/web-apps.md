@@ -401,3 +401,47 @@ app.js  client.js  index.html  style.css
 can serve the directory, from any path. The build is a production one unless
 `--dev` is given. An app querying or mutating GraphQL, itself or through a
 module it imports, is refused, since its requests need `dang serve`'s proxy.
+
+## The JS backend's contract {#js-contract}
+
+`dang serve` and `dang build` compile a module to JS; `dang` and
+`dang serve --server` run it in the interpreter. The two keep to one rule:
+**compiled to JS, a program gives the interpreter's answer, or fails
+loudly.** It fails at build time, refused as above (see [#web-target]), or as
+it runs, raising a `RuntimeError` that names the JS backend. A program that
+gives another answer in JS, without failing, is a bug in the JS backend.
+
+Where the JS backend fails as it runs:
+
+- an Int past 2^53, which JS numbers can't hold exactly
+- arithmetic or display that depends on whether a `[a: Numeric]` value is an
+  Int or a Float, in a generic function called through a function value
+  (called directly, it's told which)
+- a `case` with arms for two types whose values are all strings in JS, such
+  as `String!` and `ID!`
+
+Every `tests/test_*.dang` holds the backend to this: `tests/js_conformance.txt`
+says how each one runs in JS, and `TestJSConformance` fails on any that gives
+another answer, or that the file doesn't list. `hack/js-conformance`
+regenerates the file.
+
+**Known exceptions.** Two wait on a rule for which answer is right, and
+`TestJSKnownDivergences` pins them down until one is chosen:
+
+- a GraphQL response that breaks the schema decodes differently: a union
+  member no inline fragment selects raises in the interpreter and reaches
+  `else` in JS; a null in a non-null field raises in the interpreter and is
+  kept in JS; an enum value the schema lacks is kept by the interpreter and
+  raises in JS
+- the interpreter scopes a module's imports per file, the JS backend per
+  module: where two files import modules naming the same thing, a file can
+  see the other file's
+
+The rest are JS numbers and lists knowing less than the interpreter's values,
+not yet fixed:
+
+- a list or map a builtin made (`filter`, `map`, `with`, decoding, …) matches
+  a `case` pattern by its elements, not by the element type the interpreter
+  records for it
+- an integral Float matches `Int!` in a `case`, and displays without its `.0`
+  where its type doesn't say it's a Float, such as in a Map
