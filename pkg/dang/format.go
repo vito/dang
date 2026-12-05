@@ -1174,7 +1174,9 @@ func (f *Formatter) formatNewConstructorDecl(n *NewConstructorDecl) {
 	} else {
 		f.write("new ")
 	}
-	f.formatBlock(n.BodyBlock)
+	f.write("{")
+	f.formatBodyContents(n.BodyBlock, locLine(n.Loc))
+	f.write("}")
 }
 
 func (f *Formatter) formatInterfaceDecl(i *InterfaceDecl) {
@@ -1586,8 +1588,12 @@ func (f *Formatter) formatFunDeclSignature(fn *FunDecl, fieldNameLine int) {
 	// Body
 	if fn.FunctionBase.Body != nil {
 		if block, ok := fn.FunctionBase.Body.(*Block); ok {
+			headLine := fieldNameLine
+			if headLine == 0 {
+				headLine = locLine(fn.Loc)
+			}
 			f.write(" {")
-			f.formatBlockContents(block)
+			f.formatBodyContents(block, headLine)
 			f.write("}")
 		} else {
 			f.write(" {")
@@ -1941,12 +1947,21 @@ func (f *Formatter) formatBlock(b *Block) {
 }
 
 func (f *Formatter) formatBlockContents(b *Block) {
+	f.formatBodyContents(b, 0)
+}
+
+// formatBodyContents is formatBlockContents for the body of a declaration
+// whose signature starts on source line headLine (0 when there is none). A
+// brace written on a line below the signature leaves room for comments
+// between the two; see endBraceLine.
+func (f *Formatter) formatBodyContents(b *Block, headLine int) {
 	if len(b.Forms) == 0 {
 		// Even with no forms, there may be comments inside the block
 		if b.Loc != nil && b.Loc.End != nil && f.hasCommentsInBlock(b) {
-			f.nl(b.Loc.Line)
+			headComments := f.endBraceLine(b, headLine)
 			f.indented(func() {
 				f.lastLine = b.Loc.Line
+				f.writeCommentLines(headComments)
 				f.emitCommentsBeforeClose(b.Loc.End.Line)
 			})
 			f.writeIndent()
@@ -1984,14 +1999,10 @@ func (f *Formatter) formatBlockContents(b *Block) {
 		}
 	}
 
-	// Use nl() to emit any trailing comment on the opening { line
-	if b.Loc != nil {
-		f.nl(b.Loc.Line)
-	} else {
-		f.newline()
-	}
+	headComments := f.endBraceLine(b, headLine)
 	f.indented(func() {
 		f.resetLastLineForForms(b.Forms)
+		f.writeCommentLines(headComments)
 		for _, form := range b.Forms {
 			if f.handleNoFmtForm(form) {
 				f.newline()
@@ -2010,6 +2021,68 @@ func (f *Formatter) formatBlockContents(b *Block) {
 		}
 	})
 	f.writeIndent()
+}
+
+// endBraceLine ends the line of a block's opening brace, with the comment
+// that follows the brace if there is one.
+//
+// When the brace of a declaration's body is on a line below its signature
+// (headLine and after), a comment can end a signature line, or have lines of
+// its own before the brace. The brace is written after the signature, so the
+// first of these comments follows the brace instead, and the rest, along
+// with the brace's own, are returned to be written as the first lines of the
+// body, in the order they were written. Left where they are, the comments
+// ending a signature line would be skipped: nothing else writes them.
+func (f *Formatter) endBraceLine(b *Block, headLine int) []Comment {
+	if b.Loc == nil {
+		f.newline()
+		return nil
+	}
+	braceLine := b.Loc.Line
+	if headLine <= 0 || headLine >= braceLine || !f.hasTrailingCommentOnLines(headLine, braceLine-1) {
+		// Use nl() to emit any trailing comment on the opening { line
+		f.nl(braceLine)
+		return nil
+	}
+	var headComments []Comment
+	pending := make([]Comment, 0, len(f.comments))
+	for _, c := range f.comments {
+		if c.Line >= headLine && c.Line <= braceLine && !f.emittedComments[c.Line] {
+			headComments = append(headComments, c)
+			f.emittedComments[c.Line] = true
+		} else {
+			pending = append(pending, c)
+		}
+	}
+	f.comments = pending
+	f.write(" ")
+	f.write(headComments[0].Text)
+	f.afterTrailingComment = true
+	f.newline()
+	return headComments[1:]
+}
+
+// hasTrailingCommentOnLines reports whether a source line from first to last
+// ends with a comment not yet written.
+func (f *Formatter) hasTrailingCommentOnLines(first, last int) bool {
+	for _, c := range f.comments {
+		if c.Line > last {
+			break
+		}
+		if c.Line >= first && c.IsTrailing && !f.emittedComments[c.Line] {
+			return true
+		}
+	}
+	return false
+}
+
+// writeCommentLines writes comments on lines of their own.
+func (f *Formatter) writeCommentLines(comments []Comment) {
+	for _, c := range comments {
+		f.writeIndent()
+		f.write(c.Text)
+		f.newline()
+	}
 }
 
 // renderInline trial-renders node starting at column col of the current line,

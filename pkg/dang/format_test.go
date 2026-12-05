@@ -3093,6 +3093,85 @@ func (FormatSuite) TestParamListCommentsAmongMembers(ctx context.Context, t *tes
 	}
 }
 
+// A body's brace is written after its signature. A comment ending the
+// signature, when the brace was on a line below it, follows the brace then:
+// it isn't dropped, and what is written formats to itself.
+func (FormatSuite) TestCommentBeforeBodyBrace(ctx context.Context, t *testctx.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "a method",
+			input:    "type Thing {\n  wait(x: Int!, y: Int!): Int! # why\n  {\n    1\n  }\n}\n",
+			expected: "type Thing {\n  wait(x: Int!, y: Int!): Int! { # why\n    1\n  }\n}\n",
+		},
+		{
+			name:     "a function",
+			input:    "wait(x: Int!): Int! # why\n{\n  1\n}\n",
+			expected: "wait(x: Int!): Int! { # why\n  1\n}\n",
+		},
+		{
+			name:     "a computed field",
+			input:    "type Thing {\n  a: Int! # why\n  {\n    1\n  }\n}\n",
+			expected: "type Thing {\n  a: Int! { # why\n    1\n  }\n}\n",
+		},
+		{
+			name:     "a constructor",
+			input:    "type Thing {\n  new(x: Int!) # why\n  {\n    self\n  }\n}\n",
+			expected: "type Thing {\n  new(x: Int!) { # why\n    self\n  }\n}\n",
+		},
+		{
+			name:     "a constructor without parameters",
+			input:    "type Thing {\n  new # why\n  {\n    self\n  }\n}\n",
+			expected: "type Thing {\n  new { # why\n    self\n  }\n}\n",
+		},
+		{
+			name:     "after parameters on several lines",
+			input:    "wait(\n  x: Int!, # how long\n): Int! # why\n{\n  1\n}\n",
+			expected: "wait(\n  x: Int!, # how long\n): Int! { # why\n  1\n}\n",
+		},
+		{
+			// The line has room for one comment: the brace's own goes below.
+			name:     "the brace has a comment too",
+			input:    "wait(x: Int!): Int! # why\n{ # how\n  1\n}\n",
+			expected: "wait(x: Int!): Int! { # why\n  # how\n  1\n}\n",
+		},
+		{
+			name:     "comments between the two keep their order",
+			input:    "wait(x: Int!): Int! # why\n# and\n{ # how\n  1\n}\n",
+			expected: "wait(x: Int!): Int! { # why\n  # and\n  # how\n  1\n}\n",
+		},
+		{
+			name:     "a body holding only a comment",
+			input:    "wait(x: Int!): Int! # why\n{\n  # nothing yet\n}\n",
+			expected: "wait(x: Int!): Int! { # why\n  # nothing yet\n}\n",
+		},
+		{
+			name:     "a body on one line",
+			input:    "wait(x: Int!): Int! # why\n{ 1 }\n",
+			expected: "wait(x: Int!): Int! { 1 } # why\n",
+		},
+		{
+			name:     "the next declaration keeps its own",
+			input:    "wait(x: Int!): Int! # why\n{\n  1\n}\n\nnext(x: Int!): Int! { # how\n  1\n}\n",
+			expected: "wait(x: Int!): Int! { # why\n  1\n}\n\nnext(x: Int!): Int! { # how\n  1\n}\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(ctx context.Context, t *testctx.T) {
+			result, err := FormatFile([]byte(tt.input))
+			require.NoError(t, err)
+			require.Equal(t, tt.expected, result)
+			again, err := FormatFile([]byte(result))
+			require.NoError(t, err)
+			require.Equal(t, result, again)
+		})
+	}
+}
+
 func (FormatSuite) TestLegacyTryCatchMigration(ctx context.Context, t *testctx.T) {
 	tests := []struct {
 		name     string
