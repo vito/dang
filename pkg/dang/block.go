@@ -528,6 +528,10 @@ type ObjectLiteral struct {
 	// This is a little weird but has come up twice, maybe OK pattern?
 	// Requires mutating node in-place.
 	Mod *Type
+
+	// input is the input type the record is written for, if any (see
+	// expectedInput): the value is one, as its constructor's would be.
+	input *Type
 }
 
 var _ Node = &ObjectLiteral{}
@@ -598,6 +602,7 @@ func (o *ObjectLiteral) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 		return nil, err
 	}
 	input := o.expectedInput(ctx)
+	o.input = input
 	// Infer in dependency order so a field can reference siblings that are
 	// declared later in source order.
 	for _, idx := range order {
@@ -663,6 +668,11 @@ func (o *ObjectLiteral) Eval(ctx context.Context, scope ValueScope) (Value, erro
 		return nil, errors.New("object has no module inferred")
 	}
 	newMod := NewObject(o.Mod)
+	if o.input != nil {
+		// A value of the input, equal to its constructor's, its fields in
+		// the input's order.
+		newMod = NewObject(o.input)
+	}
 
 	// Bind each field as a lazy initializer in the object, then force them all
 	// concurrently. Lazy resolution evaluates fields in dependency order for

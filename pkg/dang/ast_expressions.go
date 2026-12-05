@@ -1792,6 +1792,13 @@ func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 					}
 					return val, nil
 				}
+				if obj, ok := rec.(*Object); ok {
+					if t, ok := obj.Mod.(*Type); ok && t.Kind == InputKind {
+						// An input object's field left out is absent,
+						// and reads as null.
+						return NullValue{}, nil
+					}
+				}
 				// this shouldn't happen (should be caught at type checking)
 				return nil, fmt.Errorf("module %q does not have a field %q", rec, d.Field.Name)
 

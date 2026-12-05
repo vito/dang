@@ -27,6 +27,7 @@ input CreateUserInput {
   email: String!
   age: Int
   tags: [String!]
+  score: Float
 }
 
 input UpdateUserInput {
@@ -104,6 +105,21 @@ pub bound: String! { vars(GraphQL.mutation { Mutation.createUser(input: typed).{
 
 # Shown as the records they are.
 pub shown: String! { "${toString(UpdateUserInput(email: none, rating: 2.0))} ${toString(renameInput("cy"))} ${toString(UpdateUserInput)}" }
+pub shownHeld: String! {
+  let make = CreateUserInput
+  toString(make(name: "a", email: "b", score: 2.0))
+}
+
+# A field left out reads as null; a record and the constructor's input of
+# the same fields are equal.
+pub read: String! {
+  let u = renameInput("a")
+  "${toString(u.age)} ${toString(u.age == null)} ${toString(UpdateUserInput(name: "a").rating)}"
+}
+pub equal: String! {
+  let u = renameInput("a")
+  "${toString(u == UpdateUserInput(name: "a"))} ${toString([UpdateUserInput(name: "a")].contains(u))} ${toString(u == UpdateUserInput(name: "b"))}"
+}
 
 # An import's enum value, bound unqualified with no enum expected.
 let n = NAME
@@ -120,10 +136,13 @@ pub bare: String! { "${toString(n)} ${toString(n == UserSortField.NAME)}" }
 {"v0":"1","v1":{"name":"ann","age":null}}
 {"v0":{"field":"NAME","direction":"DESC"}}
 {"v0":"1","v1":{"name":"bo"}}
-{"v0":{"email":"e","name":"n","tags":["x"]}}
+{"v0":{"name":"n","email":"e","tags":["x"]}}
 {{email: null, rating: 2.0}} {{name: "cy"}} {{}}
+{{name: "a", email: "b", score: 2.0}}
+null true null
+true true false
 NAME true`
-	exports := []string{"omitted", "nulled", "nullable", "qualified", "empty", "held", "sorted", "sortedBy", "record", "recordSorted", "returned", "bound", "shown", "bare"}
+	exports := []string{"omitted", "nulled", "nullable", "qualified", "empty", "held", "sorted", "sortedBy", "record", "recordSorted", "returned", "bound", "shown", "shownHeld", "read", "equal", "bare"}
 
 	ctx := context.Background()
 	require.Equal(t, want, runMain(ctx, t, writeFiles(t, inputFiles("", program+printsOf(exports)))), "a script")

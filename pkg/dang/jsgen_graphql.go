@@ -189,6 +189,18 @@ func (g *jsGen) gqlInput(fn *jsFn, sc *jsScope, c *FunCall, in *Type) string {
 	return rec
 }
 
+// inputFieldIndex is the position of field name in input's declaration.
+func inputFieldIndex(input *Type, name string) int {
+	i := 0
+	for field := range input.Bindings(PublicVisibility) {
+		if field == name {
+			return i
+		}
+		i++
+	}
+	return i
+}
+
 // gqlInputRef is the name of an input type's constructor not called where
 // it is written, read as t: auto-called (every field nullable), the empty
 // input, or else a function value building one of what it is given. It is
@@ -200,14 +212,18 @@ func gqlInputRef(t hm.Type, name string, called bool) string {
 		}
 		return ""
 	}
-	if gqlInputType(t, name) == nil {
+	in := gqlInputType(t, name)
+	if in == nil {
 		return ""
 	}
-	var names []string
+	var names, floats []string
 	for _, name := range paramNames(jsFnType(t)) {
 		names = append(names, jsQuote(name))
+		if kind := floatKind(memberType(in, name)); kind != "" {
+			floats = append(floats, jsQuote(name)+": "+jsQuote(kind))
+		}
 	}
-	return "$input([" + strings.Join(names, ", ") + "])"
+	return "$input([" + strings.Join(names, ", ") + "], {" + strings.Join(floats, ", ") + "})"
 }
 
 // errGraphQLNotCompiled is GraphQL the JS backend was given to run.

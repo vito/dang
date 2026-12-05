@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -907,6 +908,9 @@ func (g *jsGen) objectMember(fn *jsFn, n SourceLocatable, recv string, recvType 
 	}
 	ft := jsFnType(memberType)
 	switch {
+	case ft == nil && tt != nil && tt.Kind == InputKind:
+		// An input object's field left out is absent, and reads as null.
+		return "(" + recv + jsMember(name) + " ?? null)"
 	case ft == nil:
 		return recv + jsMember(name)
 	case len(paramNames(ft)) == 0 && ft.Block() == nil:
@@ -1931,9 +1935,21 @@ func (g *jsGen) record(fn *jsFn, sc *jsScope, o *ObjectLiteral) string {
 		}
 		rsc.vars[f.Name.Name] = &jsVar{js: values[idx]}
 	}
+	fields := make([]int, len(o.Fields))
+	for i := range fields {
+		fields[i] = i
+	}
+	if o.input != nil {
+		// A value of the input, its fields in the input's order, as its
+		// constructor builds it.
+		slices.SortStableFunc(fields, func(a, b int) int {
+			return inputFieldIndex(o.input, o.Fields[a].Name.Name) - inputFieldIndex(o.input, o.Fields[b].Name.Name)
+		})
+	}
 	var parts []string
 	var floats []string
-	for i, f := range o.Fields {
+	for _, i := range fields {
+		f := o.Fields[i]
 		parts = append(parts, jsPropName(f.Name.Name)+": "+values[i])
 		if kind := floatKind(memberType(o.Mod, f.Name.Name)); kind != "" && f.funDecl() == nil {
 			floats = append(floats, jsQuote(f.Name.Name)+": "+jsQuote(kind))
