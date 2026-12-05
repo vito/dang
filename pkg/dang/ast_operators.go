@@ -1549,6 +1549,7 @@ func (u *UnaryMinus) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		}
 		if tv, ok := nonNull.Type.(hm.TypeVariable); ok && tv.IsRigid() && tv.Has(numericConstraint.Constraint) {
 			// a! from [a: Numeric]: a number, negated.
+			u.SetInferredType(exprType)
 			return exprType, nil
 		}
 		if tv, ok := nonNull.Type.(hm.TypeVariable); ok && tv.IsRigid() {
@@ -1561,6 +1562,9 @@ func (u *UnaryMinus) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		if nonNull.Type != IntType && nonNull.Type != FloatType {
 			return nil, fmt.Errorf("unary minus requires Int or Float, got %s", exprType)
 		}
+		// Typed like the operators are, so that what compiles from it
+		// knows its type: `-7 / 2` is an Int division.
+		u.SetInferredType(exprType)
 		return exprType, nil
 	})
 }
