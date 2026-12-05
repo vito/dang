@@ -114,9 +114,15 @@ which the app's host sends.
 - the target is declared, never guessed: what a module imports or names
   (`Live`, `live`) decides nothing. A script may import `Live` to build a
   command or test a component, and keeps reading GraphQL where it likes
+- `target` goes at the top level of `dang.toml`, above its first table: TOML
+  reads a key below `[imports.GitHub]` as that import's, which Dang refuses
 - a build has one target, its **root module's**: the one being run, served,
   built or opened in the editor. The modules it imports are checked for that
   target too, whatever their own `dang.toml` says (see [#query-library])
+- everything a `dang.toml` declaring the web target governs is checked for
+  it: a script in a directory under it, and the REPL started there, describe
+  queries too, and can't send one. Keep the scripts that read GraphQL in a
+  directory with a `dang.toml` of their own
 - `dang <dir>` and the editor read the target from `dang.toml`. `dang serve`
   (either mode) and `dang build --target js|web` always build for the web, so
   an app that imports no GraphQL needs no `dang.toml` for it; one that does
@@ -194,7 +200,7 @@ Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]
 - a `GraphQL.Query` is a value like any other: bind it, return it from a function (`GraphQL.Query[Greeting]!`), keep it in a field, pass it to `fetch`
 - an expression inside a query block is the block's, not a query of its own
 - named fragments, the types they name and the data itself go anywhere; reuse a query's fields with a fragment on the import's `Query` type, as `Greeting` above, and name its data's type by it (`greet(g: Greeting!)`)
-- interpolating one (`"${serverInfo.version}"`) is an error too: a query has no text worth showing
+- interpolating a GraphQL expression (`"${serverInfo.version}"`) is an error too: a query has no text worth showing. So is testing a query for null (`user(id: id).{{ name }} != null`): it is the query, which never is, so test the data where it is fetched
 
 ### What can't be a query {#web-refused}
 
@@ -224,6 +230,11 @@ Error: `Users` (imported at app/main.dang:4) is checked for the web target: fiel
      |
      = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
 ```
+
+The other way round is said too: a library declaring the web target itself,
+imported by a script, is checked as part of the script's build, where its
+GraphQL runs (`` `Users` (imported at …) declares the web target, but is
+checked for this build, which isn't for it: … ``).
 
 A library for both exports its queries as data, in query blocks written out
 (`GraphQL.query { … }`), which mean the same under every target. A top-level
