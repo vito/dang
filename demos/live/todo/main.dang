@@ -62,9 +62,8 @@ type Todos implements Component[Msg!] {
     case (msg) {
       l: Load! => emit loadItem("todos") { saved => Loaded(saved) }
       l: Loaded! => {
-        let saved = l.saved
-        if (saved != null) {
-          todos = JSON.decode(saved)
+        if (l.saved != null) {
+          todos = JSON.decode(l.saved)
           nextId = todos.reduce(0) { n, t => if (t.id > n) { t.id } else { n } } + 1
         }
         return self

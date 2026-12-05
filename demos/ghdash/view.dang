@@ -58,10 +58,7 @@ let dayLabel(day: LocalDateTime!): String! { "${day.monthName.truncate(3)} ${day
 let two(n: Int!): String! { toString(n).padLeft(2, "0") }
 
 let page(d: Dash!): Element[Msg!]! {
-  let model = d.model
   let f = d.filters
-  let banner = d.banner
-  let loadedAt = d.loadedAt
   # There's a model only once there's a time, which loading needs.
   let clock = Clock(d.time ?? DateTime.fromUnixMs(0), d.offsetMinutes)
   let loading = d.load != null
@@ -69,12 +66,12 @@ let page(d: Dash!): Element[Msg!]! {
     header {[
       h1("ghdash"),
       span(
-        if (model != null and model.login != "") { "@${model.login}" } else { "" },
+        if (d.model != null and d.model.login != "") { "@${d.model.login}" } else { "" },
         class: "who",
       ),
       span(class: "spacer"),
       span(
-        if (loadedAt != null) { "updated ${clock.ago(loadedAt)}" } else { "" },
+        if (d.loadedAt != null) { "updated ${clock.ago(d.loadedAt)}" } else { "" },
         class: "fresh",
       ),
       label(class: "auto-refresh") {[
@@ -95,29 +92,29 @@ let page(d: Dash!): Element[Msg!]! {
         on: [onClick(Refresh)],
       ),
     ]},
-    div(id: "banner", hidden: banner == null) {
-      if (banner == null) {
+    div(id: "banner", hidden: d.banner == null) {
+      if (d.banner == null) {
         []
-      } else if (banner.progress) {
-        [span("⟳", class: "ic accent"), text(banner.text)]
+      } else if (d.banner.progress) {
+        [span("⟳", class: "ic accent"), text(d.banner.text)]
       } else {
-        [span("✕", class: "ic"), text(banner.text)]
+        [span("✕", class: "ic"), text(d.banner.text)]
       }
     },
     section(class: "kpis", id: "kpis") {
-      if (model == null) { [] } else { tiles(model.mine, f.state) }
+      if (d.model == null) { [] } else { tiles(d.model.mine, f.state) }
     },
-    filterBar(model, f),
+    filterBar(d.model, f),
     section(class: "card", id: "mine-card") {[
       h2 {[
         text("My open pull requests "),
         span(
-          if (model == null) { "" } else { "· ${visible(model, f).length}" },
+          if (d.model == null) { "" } else { "· ${visible(d.model, f).length}" },
           class: "count",
         ),
         span(
-          if (model != null and model.totals.mine > model.mine.length) {
-            "showing first ${model.mine.length} of ${model.totals.mine}"
+          if (d.model != null and d.model.totals.mine > d.model.mine.length) {
+            "showing first ${d.model.mine.length} of ${d.model.totals.mine}"
           } else {
             ""
           },
@@ -125,8 +122,8 @@ let page(d: Dash!): Element[Msg!]! {
         ),
       ]},
       div(id: "mine") {
-        if (model != null) {
-          mine(d, model, clock)
+        if (d.model != null) {
+          mine(d, d.model, clock)
         } else if (loading or d.settledAt == null) {
           [div("Loading…", class: "empty")]
         } else {
@@ -134,11 +131,13 @@ let page(d: Dash!): Element[Msg!]! {
         }
       },
     ]},
-    section(class: "card", id: "merged-card", hidden: model == null or !f.merged) {
-      if (model == null or !f.merged) { [] } else { histogram(model, clock) }
+    section(class: "card", id: "merged-card", hidden: d.model == null or !f.merged) {
+      if (d.model == null or !f.merged) { [] } else { histogram(d.model, clock) }
     },
-    section(class: "card", id: "merged-list-card", hidden: model == null or !f.merged) {
-      if (model == null or !f.merged) { [] } else { recentlyMerged(model, f, clock) }
+    section(class: "card", id: "merged-list-card", hidden: d.model == null or !f.merged) {
+      if (d.model == null or !f.merged) { [] } else {
+        recentlyMerged(d.model, f, clock)
+      }
     },
     footer("data via GitHub's GraphQL API · auto-refreshes every ${refreshEvery / DateTime.second}s"),
   ]}
