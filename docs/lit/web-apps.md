@@ -408,22 +408,24 @@ module it imports, is refused, since its requests need `dang serve`'s proxy.
 `dang serve --server` run it in the interpreter. The two keep to one rule:
 **compiled to JS, a program gives the interpreter's answer, or fails
 loudly.** It fails at build time, refused as above (see [#web-target]), or as
-it runs, raising a `RuntimeError` that names the JS backend. A program that
+it runs, stopping with an error that names the JS backend. No `rescue`
+catches that error: a rescue's answer would be another answer. A program that
 gives another answer in JS, without failing, is a bug in the JS backend.
 
-Where the JS backend fails as it runs:
+Where the JS backend stops as it runs:
 
 - an Int past 2^53, which JS numbers can't hold exactly
 - arithmetic or display that depends on whether a `[a: Numeric]` value is an
-  Int or a Float, in a generic function called through a function value
-  (called directly, it's told which)
-- a `case` with arms for two types whose values are all strings in JS, such
-  as `String!` and `ID!`
+  Int or a Float, in a generic function called through a function value or
+  an interface (called directly, it's told which)
+- a `case` whose operand or arms may be two types whose values are all
+  strings in JS, such as `String!` and `ID!`
 
-Every `tests/test_*.dang` holds the backend to this: `tests/js_conformance.txt`
-says how each one runs in JS, and `TestJSConformance` fails on any that gives
-another answer, or that the file doesn't list. `hack/js-conformance`
-regenerates the file.
+The tests hold the backend to this: `tests/js_conformance.txt` lists every
+`tests/test_*.dang` with how it runs in JS, and `TestJSConformance` fails on
+one that gives another answer, or that the file doesn't list. The ones that
+don't compile to JS, or that query the test GraphQL server, aren't run.
+`hack/js-conformance` regenerates the file.
 
 **Known exceptions.** Two wait on a rule for which answer is right, and
 `TestJSKnownDivergences` pins them down until one is chosen:
@@ -440,8 +442,8 @@ regenerates the file.
 The rest are JS numbers and lists knowing less than the interpreter's values,
 not yet fixed:
 
-- a list or map a builtin made (`filter`, `map`, `with`, decoding, …) matches
-  a `case` pattern by its elements, not by the element type the interpreter
-  records for it
+- a list or map a builtin made (`filter`, `map`, `with`, decoding, …) or a
+  generic function built, and a record, match a `case` pattern by what they
+  hold, not by the types the interpreter records for them
 - an integral Float matches `Int!` in a `case`, and displays without its `.0`
   where its type doesn't say it's a Float, such as in a Map
