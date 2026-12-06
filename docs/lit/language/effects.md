@@ -53,8 +53,10 @@ collect Log! { emit ["start", "done"] }
 
 What a function may emit without handling it is its *row*, written after its
 result type: `emits Log`, or `emits Tick | Log` for several. Rows are
-declared, never inferred. A function that lets an emit out without declaring
-it is an error at the emit, which names the declaration to add:
+declared, never inferred from the body (a method can also take its row from
+the interface member it implements: see [#effects-in-live-apps]). A function
+that lets an emit out without declaring it is an error at the emit, which
+names the declaration to add:
 
 ```dang-failure
 quietWork(n: Int!): Int! {
