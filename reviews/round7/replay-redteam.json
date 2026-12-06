@@ -1,0 +1,224 @@
+{
+  "reviewer": "replay-redteam",
+  "perspective": "red team: how sound the implementation is",
+  "tip": "a94de03",
+  "scores": {
+    "overall": {"round6": 8, "round7": 8},
+    "tracks": {"language": 8, "web": 7},
+    "areas": {"language": 8, "graphql": 8, "js-backend": 6, "live-host": 8, "docs": 8, "landability": 8}
+  },
+  "verdict": "The three rules round 7 added hold where I aimed at them (16 ways to hold a mutation's object, 36 round-6 shapes, forged commands, six variance holes: all refused, by every command in the same words), but must-use stops at the value's own type, opacity stops at a type variable, and the JS backend's regexps answer differently from the interpreter's in seven ways nobody is told about.",
+  "moved": "Up on the GraphQL side: three of my five round-6 defects are fixed outright (hosts disagreeing, hand-built commands, the one-statement rule's five forms) and the mutation-selection rule is the most robust check I have probed in this project. Held at 8 overall because the new rules have type-shaped edges (a [Mutation] or a handled Cmd goes nowhere silently; toString through a generic shows a query), and because the JS contract's 'zero fail lines' covers the corpus, not the runtime: the regex translation is a text rewrite with a silent non-Unicode fallback.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Widen must-use from 'a value of type Query, Mutation or Cmd' to 'a value whose type contains one' (lists, records, maps, what map and collect return), count a handle clause that binds a Cmd and neither emits, stores nor returns it as dropping it, and count a reassignment before any read as dropping the old value. Same error text, same three commands.",
+      "why": "It is again the one place an app type-checks from every command and silently does nothing: `names.map { n => Mutation.removeUser(name: n) }` (the script idiom one method away from `each`, which is refused), `[Mutation.removeUser(name: msg)]`, `let cs = [send(...)]`, `child.update(msg) handle { cmd: Cmd => null }`, `collect Cmd[..]! { child.update(msg) }.length`. Each sends nothing and hands the host []. The docs' own wording, 'whose value goes nowhere', describes all of them.",
+      "area": "graphql",
+      "track": "language",
+      "overall_after": 8.5,
+      "size": "M",
+      "verify": "pkg/dang TestRedteam7MustUseEscapes flips: its 13 accepted forms (5 script, 8 web) and the overwritten-before-read case become the must-use diagnostic, identical from RunDir, LoadDir and CompileJS; tests/web gains a must_use_* golden per form.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Make the JS backend's regexps RE2's: either bundle an RE2-semantics engine (re2js or a Go-regexp port) for String.match/containsMatch/replaceMatches/splitMatches, or refuse at check time every constant pattern whose JS translation differs (\\s, (?U), \\p{Script}, \\A or \\z under (?m), flag groups after the start, an escaped backslash before A/z/Q) and every dynamic pattern on the web target; and turn $re's retry-without-u fallback and its 'invalid regexp' into the unrescuable JS-backend refusal. Fix the template rewrite so `$1x` means group '1x' as in Go.",
+      "why": "The contract is 'the interpreter's answer or a loud error', and the corpus says zero fails; but seven patterns I tried give another answer silently. \\p{Greek} is the worst: the u-flag RegExp throws, $re retries without u, and the pattern then means the literal text 'p{Greek}'. A rescue around a mid-pattern flag group catches the JS failure and answers 'rescued' where the interpreter answers true.",
+      "area": "js-backend",
+      "track": "web",
+      "overall_after": 8.5,
+      "size": "M",
+      "verify": "tests TestRedteam7JSDiverges: its seven regex rows agree, or each fails to compile/raises with 'JS backend' unrescued; a differential fuzz of RE2 syntax against both backends in CI finds nothing in N runs.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "Close opacity under type variables: give toString, interpolation, ==, contains/indexOf/uniq and JSON.encode an implicit 'shown/compared' bound on a type variable that Query and Mutation (and records or generic types holding them) don't meet, or failing that, a runtime refusal in both backends worded as the static one ('a query is opaque').",
+      "why": "`let show[a](x: a): String! { toString(x) }` prints a query's api, document, variables and request, on the web target too; `same[a]` says two queries are ==; `[q].contains(q)` is true; JSON.encode through a type variable passes the checker and then fails in the interpreter with 'json: unsupported type: func(context.Context, dang.ValueScope, ...)'. The rule is stated as a property of the value and enforced as a property of the static type.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 8.25,
+      "size": "M",
+      "verify": "pkg/dang TestRedteam7OpacityThroughGenerics flips (each call refused at check time, or raising 'opaque' in both backends); tests/web/redteam_opaque_generic.dang gets a golden.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Make every 'outside the JS backend's 53-bit Int range' the unrescuable refusal, including the one JSON and GraphQL decoding raise, and have the JS decoder word a non-JSON response as the interpreter does.",
+      "why": "TestJSRefusalsAreNotRescued holds it for arithmetic; for decoded data the same refusal is an ordinary error, so `{ JSON.decode(t) :: [Int!]! } rescue { ... }` answers the rescue under JS and the number under the interpreter. Decoders that rescue are the common case in an app.",
+      "area": "js-backend",
+      "track": "web",
+      "overall_after": 8.25,
+      "size": "S",
+      "verify": "TestJSRefusalsAreNotRescued gains 'a decoded Int past 2^53' (JSON and a GraphQL response); the 'decoded Int past 2^53' row of TestRedteam7JSDiverges stops printing 'rescued'.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "The runtime tripwire from round 6: evaluate a web-target module with GraphQL clients that refuse ('a web-target module sent a request while evaluating; this is a checker bug'), and give the real clients only to /perform.",
+      "why": "Still open. 'Nothing is sent while a component updates' rests on inference alone; I found no hole in 36+16 shapes, but the guarantee should survive the checker being wrong.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 8.25,
+      "size": "S",
+      "verify": "A test that evaluates a script-typed GraphQL read under ContextWithTarget(web) gets the tripwire's error and zero requests at the endpoint.",
+      "evidence": "read"
+    },
+    {
+      "rank": 6,
+      "change": "Have the editor fingerprint path-imported libraries when it reuses a cached parse (mtime and size, as the parse cache does for its own files).",
+      "why": "Still open from round 6: a library that starts failing the web target shows clean in the app's editor until the app's file is edited.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 8.1,
+      "size": "M",
+      "verify": "pkg/dang/analysis TestRedteamEditorKeepsAStaleLibraryOnTheWebTarget flips.",
+      "evidence": "real"
+    },
+    {
+      "rank": 7,
+      "change": "Let the planner take `!` between a field and its selection: `user(name: n)!.{{name}}` and `Mutation.rename(...)!.{{name}}` as one request whose data is asserted where it is decoded.",
+      "why": "The one refusal left of something that describes a single request; the message ('a GraphQL object can't be held') isn't what the author did. It is also the loosening open call 3 asks about that costs nothing in soundness.",
+      "area": "graphql",
+      "track": "language",
+      "overall_after": 8,
+      "size": "S",
+      "verify": "The last row of TestRedteamWebRefuses and the 'asserted' row of TestRedteam7MutationSelectionHolds move to accepted, each sending exactly one request.",
+      "evidence": "real"
+    }
+  ],
+  "lower": [
+    "Making must-use a warning, or narrowing it, instead of widening it to containers and handle clauses.",
+    "Allowing a mutation's object to be held (a lazy handle re-sending on read), or treating `!`/`??` as ending the rule rather than teaching the planner `!`.",
+    "Exposing Cmd's private request or mutates, or letting JSON.decode set private fields: today a decoded Cmd can't forge one, and that is what the hosted() check rests on.",
+    "Moving the JS backend into the language track before its regexps (and string escaping) agree: the language would then promise answers its second backend doesn't give.",
+    "Typing record fields by the expected type in a way that turns today's check-time refusal of decoded data into a runtime decode error.",
+    "Keeping $re's silent retry without the u flag."
+  ],
+  "ceiling": {
+    "score": 9,
+    "blocked_by": "Guarantees that stop at the host (a lost response can't be told from a mutation that didn't run; anything reaching the port runs the app's mutations). A second runtime agrees with the interpreter only as far as its corpus reaches: regexps and string escaping show the corpus isn't the spec, so 10 needs differential fuzzing of both backends in CI. And must-use and opacity are approximations by type, which will always have a generic or a container at their edge."
+  },
+  "round6_followup": [
+    {"item": "Defect + rank 1: a mutation dropped anywhere but a bare statement is accepted and never sent", "status": "partly", "evidence": "real", "note": "All five round-6 forms (if, each, unread let, send/fetch without emit) are refused by RunDir, LoadDir and CompileJS in identical words. New escapes one step further: lists, records, map, handle clauses, collect, overwrite before read."},
+    {"item": "Defect + rank 3: the server host accepts what the JS host refuses (YAML in update, an import held in a local)", "status": "fixed", "evidence": "real", "note": "Both refused at check time by all three commands ('YAML is unavailable on the web target', 'Test is an import, which on the web target can't be held as a value')."},
+    {"item": "Defect: a hand-built graphql command is read differently by the two hosts", "status": "fixed", "evidence": "real", "note": "Live's runtime refuses a 'graphql' command fetch or send didn't make, on both hosts; request/mutates are private: not a Cmd() argument, not assignable outside Live, and JSON.decode into a Cmd ignores them."},
+    {"item": "Defect + rank 5: the editor keeps a library that was clean when imported after it starts failing the web target", "status": "open", "evidence": "real", "note": "TestRedteamEditorKeepsAStaleLibraryOnTheWebTarget still passes as written in round 6."},
+    {"item": "Defect + rank 7: user(name: n)!.{{name}} is refused as a held object", "status": "open", "evidence": "real", "note": "Same message; the mutation form Mutation.rename(...)!.{{name}} is refused the same way on the web target, and in a script as 'held before its data is selected'."},
+    {"item": "Rank 2: a runtime tripwire under the type rule", "status": "open", "evidence": "read", "note": "No refusing client in pkg/dang or pkg/live; the round-6 'sends nothing while updating' (10 shapes) and 'refuses' (26 shapes) probes still pass at the tip."}
+  ],
+  "calls": {
+    "emit-track": {"pick": "keep it in the language track, surface frozen until a non-UI consumer exists", "why": "Its row checking is sound in what I tried, and nothing in it is Live-specific; but a handle clause is where a Cmd can be dropped without a trace, so the must-use rule should cover clauses before the surface is called stable."},
+    "js-track": {"pick": "keep it in the web track", "why": "The contract isn't earned yet: seven silent regex divergences and a rescuable refusal. Main shouldn't promise a second backend's answers until a differential fuzz of strings, regexps and decoding says so."},
+    "held-mutation": {"pick": "keep; loosen only by teaching the planner `!` before a selection", "why": "Sixteen ways to hold a mutation's object (generic identity, parameter, list, record, if, block, case, default argument, field default, lazy top-level, method, alias, reference, unselected mutation block) are all refused with nothing sent. `Mutation.f(x)!.{{...}}` is one request and can be planned as one; holding should stay an error."},
+    "record-fields": {"pick": "type the fields by the expected record, but keep refusing decoded values", "why": "{{c: null}} and {{xs: []}} are literals the checker can see; turning a check-time refusal of decoded data into a runtime decode error moves a failure from the author to the user."},
+    "sealing": {"pick": "keep sealing", "why": "I couldn't break it: reassigning a sealed method from a generic helper is refused, and a consuming function smuggled into a covariant type's field through a generic list default or a generic holder is refused (the latter with an internal `_a?` in the message)."},
+    "node-view": {"pick": "agree, and the ambiguity error is the part that matters", "why": "A name resolved by import order means `dang fmt`, which sorts imports, can change which type a program uses. The error closes that whatever the rename; View[m] is fine."},
+    "land-as-cut": {"pick": "land as cut, with the must-use widening folded into #367 and the handle-clause rule into #369", "why": "The layers are separable and each one's tests stand alone; the two soundness edges I found in the language track belong to the PRs that introduce the rules, not to a follow-up."}
+  },
+  "defects": [
+    {
+      "title": "Must-use stops at the value's own type: a Query, Mutation or Cmd inside a list, record, map result, handle clause or collect goes nowhere silently",
+      "severity": "important",
+      "track": "language",
+      "evidence": "real",
+      "repro": "target = \"web\"; in update: `names.map { n => Mutation.removeUser(name: n) }` (also `[Mutation.removeUser(name: msg)]`, `let cs = [send(Mutation.removeUser(name: msg))]`, `let r = {{c: send(...)}}`, `child.update(msg) handle { cmd: Cmd => null }`, `names = [toString(collect Cmd[String!]! { child.update(msg) }.length)]`, `let m = Mutation.removeUser(name: \"a\")` then `m = ...` before any read). In a script: `[GraphQL.mutation { Mutation.removeUser(name: \"x\") }]`. pkg/dang TestRedteam7MustUseEscapes.",
+      "expected": "this mutation is never sent / this command is never performed, as for the bare statement and `each`.",
+      "actual": "Accepted by RunDir, LoadDir and CompileJS; dispatching sends nothing and live.dispatch(\"go\").commands is []."
+    },
+    {
+      "title": "The JS backend's regexps give other answers than the interpreter's, silently",
+      "severity": "important",
+      "track": "web",
+      "evidence": "real",
+      "repro": "print(\"a\\u00a0b\".containsMatch(`\\s`)); \"aaa\".match(`(?U)a+`)!.string; \"α\".containsMatch(`\\p{Greek}`); \"x\\nfoo\".containsMatch(`(?m)\\Afoo`); \"a\\\\Ab\".containsMatch(`a\\\\Ab`); \"ab\".replaceMatches(`(a)`, \"$1x\"); { \"aB\".containsMatch(`a(?i)b`) } rescue {...}. tests TestRedteam7JSDiverges.",
+      "expected": "The interpreter's answer, or a refusal naming the JS backend that no rescue catches.",
+      "actual": "interpreter / JS: false / true; a / aaa; true / false; false / true; true / false; b / $<1x>b; true / rescued."
+    },
+    {
+      "title": "Opacity stops at a type variable",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "`let show[a](x: a): String! { toString(x) }` then `print(show(GraphQL.query { serverName }))`; `same[a](x, y) { x == y }`; `[q].contains(q)`; `enc[a](x: a) { JSON.encode(x) }` on a mutation. Also accepted in a web app's update. pkg/dang TestRedteam7OpacityThroughGenerics, tests/web/redteam_opaque_generic.dang.",
+      "expected": "Refused as `toString(q)` is: a query is opaque.",
+      "actual": "Prints {{api: \"Test\", document: \"query Query { f0: serverName }\", variables: \"{}\", request: \"...\"}}; == and contains answer true; JSON.encode passes the checker and fails at run time with 'json: unsupported type: func(context.Context, dang.ValueScope, map[string]dang.Value) (dang.Value, error)'."
+    },
+    {
+      "title": "A decoded Int past 2^53 is refused by JS with an error a rescue catches",
+      "severity": "minor",
+      "track": "web",
+      "evidence": "real",
+      "repro": "print({ toString(JSON.decode(\"[9007199254740993]\") :: [Int!]!) } rescue { e: Error! => \"rescued: \" + e.message }); the same for a GraphQL response's Int field with query.decode. A response that isn't JSON is worded 'GraphQL response: invalid JSON: ...' under JS only.",
+      "expected": "The interpreter's [9007199254740993], or the unrescuable JS-backend refusal (as for arithmetic, TestJSRefusalsAreNotRescued).",
+      "actual": "JS prints \"rescued: [0]: integer 9007199254740993 is outside the JS backend's 53-bit Int range\"."
+    },
+    {
+      "title": "The editor keeps a library that was clean when imported after it starts failing the web target (carried)",
+      "severity": "minor",
+      "track": "web",
+      "evidence": "real",
+      "repro": "pkg/dang/analysis TestRedteamEditorKeepsAStaleLibraryOnTheWebTarget, unchanged from round 6.",
+      "expected": "The library's error at the app's import.",
+      "actual": "No diagnostics until the importing file is edited."
+    },
+    {
+      "title": "A string holding U+FFFF prints differently",
+      "severity": "nit",
+      "track": "web",
+      "evidence": "real",
+      "repro": "print(toString([\"\\uffff\"]).length)",
+      "expected": "The same text in both backends.",
+      "actual": "Interpreter 10 (\"\\uffff\" escaped), JS 5 (the raw character)."
+    },
+    {
+      "title": "user(name: n)!.{{name}} and Mutation.f(x)!.{{...}} are refused as held objects (carried)",
+      "severity": "nit",
+      "track": "language",
+      "evidence": "real",
+      "repro": "target = \"web\": `emit fetch(user(name: msg)!.{{name}}).map { u => u.name }`.",
+      "expected": "One request, or an error saying the planner has no `!`.",
+      "actual": "on the web target a GraphQL object can't be held: select its fields, user(name: msg).{{ ... }}"
+    },
+    {
+      "title": "A variance refusal reached through a generic holder names inference variables",
+      "severity": "nit",
+      "track": "language",
+      "evidence": "real",
+      "repro": "type Holder[t] { pub v: t }; type Box[+a] { pub h = Holder(null); taking(&f(x: a): String!): Box[a]! { self.h = Holder(&f); self } }",
+      "expected": "Box can't be covariant in a: member h consumes it (as for a list default).",
+      "actual": "cannot assign Holder[(x: a): String!]! to Holder[_a?]!: ... not _a?, and a generic type's arguments must match exactly; plus 'cannot call h.v!: it has type _a!'."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "Refused one way, accepted the next: must-use and containers",
+      "label": "real",
+      "lang": "dang",
+      "code": "# dang.toml: target = \"web\"\nupdate(msg: String!): App! {\n  names.each { n => Mutation.removeUser(name: n) }   # refused: this mutation is never sent\n  names.map { n => Mutation.removeUser(name: n) }    # accepted\n  let cs = [send(Mutation.removeUser(name: msg))]    # accepted\n  Child.update(msg) handle {\n    cmd: Cmd => null                                 # accepted: the child's mutation is dropped\n  }\n  self\n}",
+      "output": "RunDir, LoadDir(web), CompileJS: no error for the last three. live.dispatch(\"go\").commands = []; requests at the endpoint: 0."
+    },
+    {
+      "title": "Seven regexps, two answers",
+      "label": "real",
+      "lang": "text",
+      "code": "pattern                          interpreter   JS (node)\n\"a\\u00a0b\" =~ \\s                false         true\n\"aaa\".match((?U)a+)              a             aaa\n\"α\" =~ \\p{Greek}                 true          false   (u-flag RegExp throws; retried without u: literal \"p{Greek}\")\n\"x\\nfoo\" =~ (?m)\\Afoo            false         true\n\"a\\\\Ab\" =~ a\\\\Ab                 true          false\n\"ab\".replaceMatches((a), \"$1x\")   b             $<1x>b\n{ \"aB\" =~ a(?i)b } rescue {...}  true          rescued",
+      "output": "go test ./tests -run TestRedteam7JSDiverges: ok (each row asserts the divergence as it is at a94de03)"
+    },
+    {
+      "title": "Opaque, until it's an a",
+      "label": "real",
+      "lang": "dang",
+      "code": "import Test\nlet show[a](x: a): String! { toString(x) }\nprint(toString(GraphQL.query { serverName }))   # refused: a query is opaque\nprint(show(GraphQL.query { serverName }))       # accepted",
+      "output": "{{api: \"Test\", document: \"query Query { f0: serverName }\", variables: \"{}\", request: \"{\\\"api\\\":\\\"Test\\\",\\\"query\\\":\\\"query Query { f0: serverName }\\\",\\\"variables\\\":{},\\\"operationName\\\":\\\"Query\\\"}\"}}"
+    },
+    {
+      "title": "What held: the mutation-selection rule",
+      "label": "real",
+      "lang": "text",
+      "code": "go test ./pkg/dang -run TestRedteam7MutationSelectionHolds\n\n16 ways to keep a mutation's object past its expression, each refused, nothing sent:\n  held in a let, a generic identity, a User! parameter, a list, a record, an if, a\n  block, a case, a default argument, a field default, a lazy top-level, a method,\n  `!` before the read, `let M = Mutation`, `&Mutation.addUser`, an unselected\n  mutation block\nselected at the call (Mutation.addUser(...).{{name, status}}), read twice: 1 request",
+      "output": "ok  github.com/vito/dang/v2/pkg/dang"
+    }
+  ]
+}
