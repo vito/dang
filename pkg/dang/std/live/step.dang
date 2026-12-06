@@ -1,0 +1,34 @@
+# Steps: messages that are changes, for components whose state changes are
+# their own methods.
+
+"""
+A message that is a change to a component of type c: apply makes the next
+component of the current one, emitting what commands that calls for. A
+component whose messages are steps (a Component[Step[Todos!]!]) updates
+itself by applying them: `update(msg: Step[Todos!]!): Todos! {
+msg.apply(self) }`.
+
+A step holds a function, so it can't be inspected or compared: the runtime
+only ever applies it. It never leaves the runtime either: clients send DOM
+events and command answers, which the handlers and commands the runtime
+remembers turn into steps.
+"""
+type Step[c] {
+  """
+  The component after this step, from app. Stored in the step: whatever it
+  emits, whoever applies it handles.
+  """
+  apply(app: c): c emits Cmd[Step[c]!] { app }
+}
+
+"""
+The step making f of the component: `onClick(step { t => t.toggle(todo.id)
+})`, `loadItem("todos") { saved => step { t => t.loaded(saved) } }`. f is
+typically a call of one of the component's methods, which may emit commands
+answering with steps of their own.
+"""
+step[c](&f(app: c): c emits Cmd[Step[c]!]): Step[c]! {
+  let s: Step[c]! = Step
+  s.apply = &f
+  s
+}
