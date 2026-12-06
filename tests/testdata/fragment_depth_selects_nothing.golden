@@ -1,0 +1,10 @@
+[1m[31mError:[0m fragment Chain selects nothing at depth 1: select a field beside its spread of itself
+  [2m[34m--> errors/fragment_depth_selects_nothing.dang:6:30[0m
+ [2m    |[0m
+ [2m  4 | import Test[0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0mfragment Chain on User depth 1 {{manager.{{...Chain}}}}
+[2m                                    [31m^[0m
+ [2m  7 | [0m
+ [2m    |[0m
+

@@ -299,6 +299,11 @@ type Type struct {
 	// own frame (see builtinImportsTypeScope).
 	builtinImports bool
 
+	// fragment is the named fragment this anonymous record is the type of,
+	// as its name, a structural alias: it shows as the fragment's name and
+	// is equal to any record of its shape (see FragmentDecl.declare).
+	fragment *FragmentDecl
+
 	// Generic types (see generics.go). typeParams are a generic type's
 	// parameters; origin and typeArgs make an instance of one, whose
 	// members are its origin's read for its arguments. instances interns an
@@ -1468,6 +1473,9 @@ func (t *Type) String() string {
 	if t.importedAs != "" {
 		// A native module's namespace: name it as its importers do.
 		return t.importedAs
+	}
+	if t.fragment != nil {
+		return t.fragment.Name.Name
 	}
 	return t.AsRecord().String()
 }
