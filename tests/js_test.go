@@ -137,6 +137,8 @@ print({ idOrElse(true) } rescue { e: Error! => "rescued" })
 
 print({ toString(big + 1) } rescue { e: Error! => "rescued" })
 `,
+		"a decoded Int past 2^53": `print({ toString(JSON.decode("[9007199254740993]") :: [Int!]!) } rescue { e: Error! => "rescued" })
+`,
 		"a Numeric through a function value": `halve[a: Numeric](x: a!): a! { x / 2 }
 
 let f = &halve
