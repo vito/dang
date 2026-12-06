@@ -1,0 +1,15 @@
+# A query and a mutation have no common type: an `if` doesn't join them,
+# as a list literal doesn't.
+
+import Test
+
+pick(read: Boolean!): Int! {
+  let op = if (read) {
+    GraphQL.query { users.{{name}} }
+  } else {
+    GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  }
+  1
+}
+
+print(pick(true))
