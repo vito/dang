@@ -183,6 +183,11 @@ let handleOf(u: UserBits!): String! { `${u.name} is ${u.handle}` }
 users.{{ ...UserBits }}.map { u => handleOf(u) }
 ```
 
+It stands for what spreading the fragment selects wherever that lands, a
+member a `case` narrowed out of an inline fragment's union included
+(`case (hit) { u: User! => handleOf(u) }` after `... on User {{ ...UserBits
+}}`).
+
 Fields that land under one key **merge**, as a GraphQL server merges them:
 the same field with the same arguments is selected once, with its nested
 selections merged. Anything else under one key is a compile error, in any
@@ -208,6 +213,36 @@ secondaryUser.{{ ...Chain }}
 A self-spread without a depth, a depth on a fragment that doesn't spread
 itself, fragments spreading each other in a cycle, and an expansion past
 5,000 fields are compile errors.
+
+## Queries as data {#query-blocks}
+
+A selection runs its query where it is evaluated. A **query block** only
+describes one: a block whose value is declared a `GraphQL.Query[t]` (the
+builtin import `GraphQL`), like the one `GraphQL.query` takes. Its body is a
+selection from an import's root fields, typed as the data it selects; the
+block's value is a `GraphQL.Query` of that data, which nothing has sent yet:
+
+```dang
+fragment Greeting on Query {{ me: primaryUser.{{ name }} }}
+
+let q = GraphQL.query {
+  Demo.{{ ...Greeting, users.{{ name }} }}
+}
+
+q.document
+```
+
+- the body is a **selection from an import**, `Demo.{{ ... }}`, whose fields are the import's root fields, and where named fragments on its `Query` type spread; a **chain** from a root field to a selection or a leaf, `user(id: x).{{ name }}`; or a **record** of those
+- every root field is a field of **one document**, aliased `f0`, `f1`, …, so the query is one request
+- arguments are ordinary expressions, evaluated when the block is, and sent as **variables**: the document is the same every time
+- it only describes: computing with the data in it (`users.{{ name }}.length`), statements, and an object without a selection are compile errors
+- a `GraphQL.Query` holds its `api` (the import), `document`, `variables` (JSON), the `request` a host sends, and `decode(response)`, which makes its data of a response, raising a `GraphQLError` for an error in it
+
+`GraphQL.run` sends one, from the interpreter, and returns its data:
+
+```dang
+GraphQL.run(q).users.map { u => u.name }
+```
 
 ## Lists of objects
 
@@ -245,32 +280,72 @@ users.length
 users.{{ id }}.length
 ```
 
-## Mutations
+## Mutations {#graphql-mutations}
 
 - root `Mutation` fields are functions like queries
 - the result is whatever the schema declares
-- the laziness/forcing rules below apply to mutations as they do to queries, with one exception: nullable object fields reached through a mutation are not checked for null (see [#nullable-object-fields])
+- a mutation's **data is selected where it is called**: an expression that starts at `Mutation` ends in data
 
-Side effects happen when the call executes, which is when its value is
-**forced**, and every forced selection off an object-returning mutation
-sends it again. Demo's `touchNode` changes nothing, so it's safe to watch:
-`let touched = …` sends nothing, and each read of `touched.id` sends the
-mutation once more:
-
-```dang
-let touched = Mutation.touchNode(id: "User:1")
-
-[touched.id, touched.id]
-```
-
-Select everything you need in one `.{{ }}` on the call to run it exactly
-once:
+A GraphQL object is lazy: every read of one runs a query built on its chain
+(see the laziness note below). Off a query, that only costs a request; off
+a mutation, each read would send the mutation again. So a mutation's
+result is never held as an object: the expression that calls it selects
+everything it needs, a leaf or a `.{{ }}` selection, which sends it exactly
+once. Demo's `touchNode` changes nothing, so it's safe to watch:
 
 ```dang
 Mutation.touchNode(id: "User:1").{{ id }}.id
 ```
 
-> Laziness: GraphQL field access in Dang is lazy. A `GraphQLValue` accumulates a query chain (`.field`, `.{{...}}` selections, args); no request is sent until the value is **forced** — i.e. materialized at an expected-type boundary (assertion, `print`, assignment to a typed field, indexing into a result, etc.). Forcing runs the built-up selection as a single `Execute` against the endpoint. This is the desugaring that makes `user.{{ name, posts.{{ title }} }}` one round-trip. Two exceptions send a small query early: a handle that may be `null` is checked when it escapes the chain (see [#nullable-object-fields]), and `case` asks for the concrete type of an interface or union value it matches type patterns against (see [#interfaces-unions]). See [#mutation] for how forcing interacts with side effects. Showing an object handle (`print`, `toString`, interpolation, `List.join`, the REPL) doesn't force it: it renders the lazy query it is, its type and the chain it holds, `<Container: container.from(address: …).withEnv(name: …, value: …)>`; a mutation's result shows as `<Type: mutation.field(…)>`. Argument values are never shown, only their names, since any of them could be a secret. Select `.id` for the ID.
+Holding the object instead is a compile error: binding it
+with `let`, passing it as an argument, returning it, storing it in a list or
+a record, matching it with `case`, or showing it:
+
+```dang-failure
+let touched = Mutation.touchNode(id: "User:1")
+```
+
+- what a selection off a mutation selects is data all the way down: a field of an object type needs a selection of its own (`.{{ id, author.{{ name }} }}`), and an interface or union result selects each type's fields with inline fragments (`.{{ ... on User {{ name }}, ... on Post {{ title }} }}`), which `case` then matches
+- the same holds for a selection of the `Mutation`'s fields, `Demo.Mutation.{{ ... }}`; the import's `Mutation` itself, and a field of it not called, can't be held either
+- a lazy inline fragment (`... on Post`, no fields) narrows to an object, so it can't be used off a mutation, even selected from: it asks for the type with a request of its own, which would send the mutation. Select the fields it needs, `.{{ ... on Post {{ title }} }}`
+- a result that is null, or a nullable field selected through, makes the data selected `null`, as a query's does; `!` asserts it after the selection, `Mutation.f(x).{{ name }}!`, not before it
+- an `ID` that the schema reads as an object (`@expectedType`) is a leaf: the mutation answers it once, and the object is loaded by that ID, so it may be held
+- to describe a mutation now and send it later, once, use a mutation block, below
+
+### Mutation blocks {#mutation-blocks}
+
+A mutation can be **data** too, as a query can ([#query-blocks]). A block
+whose expected type is the builtin `GraphQL.Mutation[t]` is a **mutation
+block**: it describes one mutation, selected from the import's `Mutation`,
+and sends nothing. `GraphQL.mutation` makes one anywhere:
+
+```dang
+let touch = GraphQL.mutation {
+  Mutation.touchNode(id: "User:1").{{ id }}
+}
+
+touch.document
+```
+
+- the body is a **chain** from a field of the import's `Mutation` to a selection or a leaf, `Mutation.deleteUser(id: x)`; a **selection** of its fields, `Demo.Mutation.{{ ... }}`; or a **record** of those. Several fields are one document and one request, which the server runs in order
+- arguments are ordinary expressions, evaluated when the block is, and sent as **variables**, as a query block's are
+- a `GraphQL.Mutation` has a `GraphQL.Query`'s members (`api`, `document`, `variables`, `request`, `decode`) and is a **different type**: a query may be sent again, refetched or cached, and a mutation may not, so nothing that takes a `Query` accepts a `Mutation`, nor the reverse
+- the two blocks don't mix: a query's root field in a mutation block, and a mutation in a query block, are compile errors that name the other block
+- no type is both: `GraphQL.run` takes a `Query` and `GraphQL.send` a `Mutation`, and each refuses the other's, naming the one to use: `GraphQL.run(touch)` is `cannot use GraphQL.Mutation[…]! as GraphQL.Query[r]!: a mutation is not a query, … a mutation is sent once, by GraphQL.send or a host`
+- a `Query` or a `Mutation` whose value goes nowhere does nothing, so it is a compile error: a statement, the tail of an `if`, `case`, `rescue` or block used as one, a block `each` runs, a `let` nothing in its block reads. `GraphQL.mutation { ... }` on a line of its own is `this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, GraphQL.send(...)`. What the REPL shows is used: each form of an entry at the prompt, the last of a docs example
+
+`GraphQL.send` sends one, **once**, and returns its data. Holding the
+`Mutation`, reading its members, or passing it around sends nothing, unlike
+an ordinary mutation above, which is sent where it is called; only `send`
+does, once each time it is called:
+
+```dang
+GraphQL.send(touch).id
+```
+
+Ordinary mutations are sent where they are called.
+
+> Laziness: GraphQL field access in Dang is lazy. A `GraphQLValue` accumulates a query chain (`.field`, `.{{...}}` selections, args); no request is sent until the value is **forced** — i.e. materialized at an expected-type boundary (assertion, `print`, assignment to a typed field, indexing into a result, etc.). Forcing runs the built-up selection as a single `Execute` against the endpoint. This is the desugaring that makes `user.{{ name, posts.{{ title }} }}` one round-trip. Two exceptions send a small query early: a handle that may be `null` is checked when it escapes the chain (see [#nullable-object-fields]), and `case` asks for the concrete type of an interface or union value it matches type patterns against (see [#interfaces-unions]). See [#graphql-mutations] for why a mutation's result is never a lazy object. Showing an object handle (`print`, `toString`, interpolation, `List.join`, the REPL) doesn't force it: it renders the lazy query it is, its type and the chain it holds, `<Container: container.from(address: …).withEnv(name: …, value: …)>`. Argument values are never shown, only their names, since any of them could be a secret. Select `.id` for the ID.
 
 ## Nullable object fields {#nullable-object-fields}
 
@@ -308,7 +383,7 @@ user(id: "User:1").manager.name
 - the checked handle has the object's **concrete** type, even when the field returns an interface or union. `case` type patterns match it without another query; on any GraphQL interface or union value, nullable or not, they match the concrete type (see [#interfaces-unions])
 - **non-null** object fields (`User!`) on a chain without nullable steps can't be null, so they stay lazy and cost nothing until forced
 - this matches the Dagger SDKs, which also run nullable object fields right away (fetching their IDs) and keep non-null ones lazy
-- **mutations:** nullable object fields reached through a mutation are *not* checked, because every query built on a mutation re-sends it. They stay lazy and never compare equal to `null`; select a leaf or `.{{ }}` through them to see the null. For the same reason `case` doesn't ask for the concrete type of an interface or union value reached through a mutation; a type pattern it can't decide raises (see [#interfaces-unions])
+- **mutations:** nothing reached through a mutation is checked, because every query built on a mutation re-sends it; nor can it be held (see [#graphql-mutations]). A leaf or `.{{ }}` selected through a nullable field of it is `null` when the field is
 
 ## Object equality
 

@@ -555,7 +555,8 @@ func (d *describer) forceGraphQL(g GraphQLValue, depth int) (describeDoc, error)
 				doc.items = append(doc.items, describeItem{key: f.Name + ": ", doc: leafDoc(errorLeaf(err))})
 				continue
 			}
-			val, err := graphQLResultToValue(r, f.TypeRef, "", g.Schema, g.TypeScope, g.Client)
+			// Keyed by the field already, so the error needn't name it.
+			val, err := graphQLResultToValue(r, f.TypeRef, "", g.Schema, g.TypeScope, g.Client, "")
 			if err != nil {
 				doc.items = append(doc.items, describeItem{key: f.Name + ": ", doc: leafDoc(errorLeaf(err))})
 				continue

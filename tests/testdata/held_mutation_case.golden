@@ -1,0 +1,13 @@
+[1m[31mError:[0m Mutation.touchResult(id: "Post:1") is a Test.SearchResult! reached through a mutation, which can't be held: each read of it would send the mutation again
+  [2m[34m--> errors/held_mutation_case.dang:6:18[0m
+ [2m    |[0m
+ [2m  4 | import Test[0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0mlet kind = case (Mutation.touchResult(id: "Post:1")) {
+[2m                        [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  7 |   u: User! => "user " + u.name[0m
+ [2m  8 |   p: Post! => "post " + p.title[0m
+ [2m    |[0m
+ [2m    =[0m [1mhint:[0m select the data where the mutation is called, `Mutation.f(...).{{ ... }}` or `.id`, or describe it and send it once, `GraphQL.send(GraphQL.mutation { ... })`
+ [2m    =[0m [1mdocs:[0m https://danglang.org/interop#graphql-mutations
+

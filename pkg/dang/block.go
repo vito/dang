@@ -541,14 +541,28 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 
 		var typ hm.Type
 		var err error
-		for _, form := range forms {
+		// A statement's value goes nowhere, and so does the last form's
+		// when the block's does (must_use.go).
+		blockDropped := isDropped(ctx, b)
+		types := make([]hm.Type, len(forms))
+		for i, form := range forms {
 			if inferer, ok := form.(hm.Inferer); ok {
-				typ, err = inferer.Infer(ctx, newEnv, fresh)
+				dropped := i < len(forms)-1 || blockDropped
+				formCtx := ctx
+				if dropped {
+					formCtx = withDropped(ctx, form)
+				}
+				typ, err = inferer.Infer(formCtx, newEnv, fresh)
 				if err != nil {
 					errs.Add(err)
 					// Later forms still see the name it declares, as a
 					// failure already reported (see poisonType).
 					assignFallbackType(form, newEnv)
+				} else {
+					types[i] = typ
+					if dropped {
+						errs.Add(droppedValue(ctx, form, typ))
+					}
 				}
 			}
 			// Propagate guard-clause narrowings to subsequent forms: if a
@@ -557,6 +571,9 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 			if cond, ok := form.(*Conditional); ok {
 				applyNarrowings(ctx, newEnv, conditionalExitNarrowings(cond, newEnv))
 			}
+		}
+		for _, err := range unusedLocals(ctx, forms, types, !blockDropped) {
+			errs.Add(err)
 		}
 
 		if errs.HasErrors() {
@@ -610,6 +627,10 @@ type ObjectLiteral struct {
 	// This is a little weird but has come up twice, maybe OK pattern?
 	// Requires mutating node in-place.
 	Mod *Type
+
+	// input is the input type the record is written for, if any (see
+	// expectedInput): the value is one, as its constructor's would be.
+	input *Type
 }
 
 var _ Node = &ObjectLiteral{}
@@ -679,13 +700,28 @@ func (o *ObjectLiteral) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 	if err != nil {
 		return nil, err
 	}
+	input := o.expectedInput(ctx)
+	o.input = input
+	// An input types the fields itself; a record expected hints them.
 	o.hintFields(expectedTypeOf(ctx, o))
 	// Infer in dependency order so a field can reference siblings that are
 	// declared later in source order.
 	for _, idx := range order {
+		field := o.Fields[idx]
+		field.ContextInferredType = nil
+		if input != nil {
+			if field.ContextInferredType = memberType(input, field.Name.Name); field.ContextInferredType == nil {
+				return nil, NewInferError(fmt.Errorf("%s has no field %q", input, field.Name.Name), field)
+			}
+		}
 		// Fields evaluate concurrently (see fields_purity.go).
 		fieldCtx := withFieldFrame(ctx, mod)
-		if _, err := o.Fields[idx].Infer(fieldCtx, inferTypeScope, fresh); err != nil {
+		if _, err := field.Infer(fieldCtx, inferTypeScope, fresh); err != nil {
+			var inferErr *InferError
+			if input != nil && errors.As(err, &inferErr) {
+				// Shown is the error where the value is: say whose.
+				inferErr.Inner = fmt.Errorf("field %q: %w", field.Name.Name, inferErr.Inner)
+			}
 			return nil, err
 		}
 	}
@@ -697,6 +733,15 @@ func (o *ObjectLiteral) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 	}
 	mod.orderBindings(written)
 	o.Mod = mod
+	if input != nil {
+		for name, scheme := range input.Bindings(PublicVisibility) {
+			t, _ := scheme.Type()
+			if _, required := t.(hm.NonNullType); required && !slices.Contains(written, name) {
+				return nil, NewInferError(fmt.Errorf("missing field %q, which %s requires", name, input), o)
+			}
+		}
+		return hm.NonNullType{Type: input}, nil
+	}
 	return hm.NonNullType{Type: mod}, nil
 }
 
@@ -739,6 +784,23 @@ func fitsRecordHint(env hm.Env, have, hint hm.Type, value Node) bool {
 	return err == nil
 }
 
+// expectedInput is the input type expected of the record, if one is: then
+// the record is a value of it, like its constructor's, each field typed by
+// the input's field of its name. A field left out is absent, unless the
+// input requires it.
+func (o *ObjectLiteral) expectedInput(ctx context.Context) *Type {
+	in, ok := baseType(expectedTypeOf(ctx, o)).(*Type)
+	if !ok || in.Kind != InputKind || in.IsMeta() {
+		return nil
+	}
+	for _, f := range o.Fields {
+		if f.funDecl() != nil {
+			return nil
+		}
+	}
+	return in
+}
+
 var _ Evaluator = &ObjectLiteral{}
 
 func (o *ObjectLiteral) Eval(ctx context.Context, scope ValueScope) (Value, error) {
@@ -746,6 +808,11 @@ func (o *ObjectLiteral) Eval(ctx context.Context, scope ValueScope) (Value, erro
 		return nil, errors.New("object has no module inferred")
 	}
 	newMod := NewObject(o.Mod)
+	if o.input != nil {
+		// A value of the input, equal to its constructor's, its fields in
+		// the input's order.
+		newMod = NewObject(o.input)
+	}
 
 	// Bind each field as a lazy initializer in the object, then force them all
 	// concurrently. Lazy resolution evaluates fields in dependency order for
@@ -1428,9 +1495,16 @@ func inferNonDeclarationsPhaseResilient(ctx context.Context, nonDeclarations []N
 	// REPL prompts.
 	stmtEnv := env
 	for _, form := range nonDeclarations {
+		// A statement's value goes nowhere, but for an interactive
+		// entry's result (must_use.go).
+		dropped := !isEntryResult(ctx, form)
+		formCtx := ctx
+		if dropped {
+			formCtx = withDropped(ctx, form)
+		}
 		// The rules key on the module frame itself, not the narrowed
 		// clone.
-		t, err := form.Infer(withTopStatement(ctx, env), stmtEnv, fresh)
+		t, err := form.Infer(withTopStatement(formCtx, env), stmtEnv, fresh)
 		if cond, ok := form.(*Conditional); ok && err == nil {
 			stmtEnv = withNarrowings(ctx, stmtEnv, conditionalExitNarrowings(cond, stmtEnv))
 		}
@@ -1438,6 +1512,12 @@ func inferNonDeclarationsPhaseResilient(ctx context.Context, nonDeclarations []N
 			errs.Add(err)
 			// Non-declarations don't need fallback types
 			continue
+		}
+		if dropped {
+			if err := droppedValue(ctx, form, t); err != nil {
+				errs.Add(err)
+				continue
+			}
 		}
 		lastT = t
 	}
