@@ -54,6 +54,19 @@ func TestReplReassignsTopLevelBindings(t *testing.T) {
 	require.Equal(t, "8", dang.Repr(v))
 }
 
+// The REPL shows every form of an entry, so a command written at the
+// prompt is shown, not dropped; one a block drops is refused as anywhere.
+func TestReplShowsCommands(t *testing.T) {
+	s := newTestReplSession(t)
+	_, err := s.enter("import Live")
+	require.NoError(t, err)
+	v, err := s.enter("saveItem(\"k\", \"a\")\nsaveItem(\"k\", \"b\")")
+	require.NoError(t, err)
+	require.Contains(t, dang.Repr(v), "save")
+	_, err = s.enter("[1].each { x => saveItem(\"k\", \"c\") }")
+	require.ErrorContains(t, err, "this command is never performed: its value is dropped here")
+}
+
 func TestReplRejectsFunctionWritesToSessionBindings(t *testing.T) {
 	s := newTestReplSession(t)
 	_, err := s.enter("let count = 0")

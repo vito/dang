@@ -12,7 +12,8 @@ list. What a function lets out without handling it, it declares on its
 signature with `emits`, so every emit is known to reach a handler.
 
 Use it for what a function reports on the side while it computes its result:
-every problem a validation finds, or progress and log lines.
+every problem a validation finds, progress and log lines, or the commands a
+live app's components ask their host to perform (see [#effects-in-live-apps]).
 
 > The examples on this page are live: they share one Dang environment, so
 > later snippets use earlier definitions. Each result is computed and baked
@@ -52,11 +53,10 @@ collect Log! { emit ["start", "done"] }
 
 What a function may emit without handling it is its *row*, written after its
 result type: `emits Log`, or `emits Tick | Log` for several. Rows are
-declared, never inferred from the body (a method declaring none takes its
-row from the interface member it implements, and a method's row must fit the
-row of every member it implements). A function that lets an emit out
-without declaring it is an error at the emit, which names the declaration to
-add:
+declared, never inferred from the body (a method can also take its row from
+the interface member it implements: see [#effects-in-live-apps]). A function
+that lets an emit out without declaring it is an error at the emit, which
+names the declaration to add:
 
 ```dang-failure
 quietWork(n: Int!): Int! {
@@ -226,6 +226,98 @@ let logs = {{
 
 [logs.a.length, logs.b.length]
 ```
+
+## In live apps {#effects-in-live-apps}
+
+A live app's components (see [#web-apps]) emit their effects. Live's
+`Component[m]` declares `update(msg: m): Component[m]! emits Cmd[m]`: a
+`Cmd[m]` is a command for the host to perform, such as storing a value,
+whose answer comes back as a message of type `m`. A method implementing an
+interface member that declares a row takes that row when it declares none,
+so `update` here may emit `Cmd[Increment!]`:
+
+```dang
+import HTML
+import Live
+
+type Increment {
+}
+
+type Counter implements Component[Increment!] {
+  count: Int! = 0
+
+  update(msg: Increment!): Counter! {
+    count += 1
+    emit saveItem("count", `${count}`)
+    self
+  }
+
+  view: Node[Increment!]! { button(`${count}`, on: [onClick(Increment)]) }
+}
+
+collect Cmd[Increment!]! { Counter.update(Increment) }.map { c => c.args }
+```
+
+A row's type arguments are checked by assignability, so `Cmd`'s `+m`
+(covariant, see [#declared-variance]) lets a `Cmd[Saved!]` go where a
+`Cmd[Msg!]` is declared, when `Saved` is a member of the union `Msg`. A parent
+component's `update` may only emit commands for its own messages, so a child's
+commands are an error there, with a hint:
+
+```dang-failure
+type At {
+  i: Int!
+  msg: Increment!
+}
+
+type Careless implements Component[At!] {
+  kids: [Counter!]! = [Counter, Counter]
+
+  update(msg: At!): Careless! {
+    kids = kids.map { k, i => if (i == msg.i) { k.update(msg.msg) } else { k } }
+    self
+  }
+
+  view: Node[At!]! { div { kids.map { k, i => embedView(k) { m => At(i, m) } } } }
+}
+```
+
+The parent handles them and emits each as its own, with `Cmd`'s `map`. A
+clause type written without type arguments, `cmd: Cmd`, takes them from what
+the handled code emits, here a `Cmd[Increment!]`:
+
+```dang
+type At {
+  i: Int!
+  msg: Increment!
+}
+
+type Pair implements Component[At!] {
+  kids: [Counter!]! = [Counter, Counter]
+
+  update(msg: At!): Pair! {
+    kids = kids.map { k, i =>
+      if (i == msg.i) {
+        k.update(msg.msg) handle {
+          cmd: Cmd => emit cmd.map { m => At(i, m) }
+        }
+      } else {
+        k
+      }
+    }
+    self
+  }
+
+  view: Node[At!]! { div { kids.map { k, i => embedView(k) { m => At(i, m) } } } }
+}
+
+collect Cmd[At!]! { Pair.update(At(1, Increment)) }.length
+```
+
+The runtime that `start` makes handles what the app's `update` emits, and
+hands the commands to its host. An interface member's row also bounds its
+implementations: a method's row, declared or taken, must fit the row of every
+member it implements.
 
 ## Current limits
 

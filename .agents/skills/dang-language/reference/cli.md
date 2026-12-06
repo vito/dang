@@ -1,6 +1,6 @@
 # CLI and REPL
 
-The `dang` binary is a single command with five subcommands (`check`, `fmt`, `init`, `migrate`, `build`). Running scripts, directory modules, the REPL, and the LSP are all modes of the root command — there is **no** `run` subcommand.
+The `dang` binary is a single command with six subcommands (`check`, `fmt`, `init`, `migrate`, `build`, `serve`). Running scripts, directory modules, the REPL, and the LSP are all modes of the root command — there is **no** `run` subcommand.
 
 ## Synopsis
 ```
@@ -8,11 +8,12 @@ dang [flags] [file|directory]
 dang <file.dang>     # run a single script
 dang <directory>     # run all .dang files in the dir as one module
 dang                 # no path -> interactive REPL (TUI)
-dang check <file|directory>
+dang check [--target web|script] <file|directory>
 dang fmt [flags] [path...]
 dang init [dir]
 dang migrate [flags] [path...]
-dang build --target js [flags] <file|directory>
+dang build --target js|web [flags] <file|directory>
+dang serve [flags] [directory]
 ```
 Accepts at most one positional path argument.
 
@@ -46,8 +47,12 @@ The formatter: ends every line of a multi-line list with a comma (a newline alon
 - `dang migrate [dir...]` — move projects to a newer Dang version: rewrites their `.dang` files in the new syntax and updates the `dang` key. Dry run unless `-w`. `--to X.Y` (default: running version); `--from X.Y` for source whose version isn't declared. Rewrites syntax only: code the new version is stricter about is left for you to fix.
 - `dang migrate <file.dang>` — print one file's migration without writing.
 
-## `dang build` (experimental JS backend)
+## `dang build` / `dang serve` (live apps, experimental JS backend)
 - `dang build --target js <path> [-o out.js]` — compile a module (or script) and its native imports to one JS file; exports go to a global (`--global`, default `Dang`; also `module.exports` under node). `--dev` deep-freezes values handed to `@js` bindings; `--allow-unsupported` compiles what the backend can't to raise when reached.
+- A **live app** is a directory module defining `live` (`let live = start(App, init: Load)`, Live's Runtime); examples in `demos/live/*`.
+- `dang serve [dir]` — serve a live app (default `localhost:8080`, `--addr`). Default: compiled to JS (production build; `--dev` for a dev one), the page loading `app.js` + `client.js` + `style.css` (the app's own `style.css`, else a default); GraphQL queries (query blocks, which Live's `fetch`/`query` make commands of) go through the server's proxy at `POST /graphql/<Import>`, which adds `dang.toml`'s endpoint/credentials and takes only the documents the app's query blocks make (`--graphql-ttl` caches queries' responses, never a mutation's). `--server`: each visitor's runtime runs on the server instead (sessions expire after an hour idle, at most 1000 kept).
+- `dang build --target web <dir> -o <outdir>` — the same page as a static site (`index.html`, `app.js`, `client.js`, `style.css`), no server needed; refuses apps querying GraphQL (they need `dang serve`'s proxy).
+- Host code: `pkg/live` (Go); its tests drive the demo apps.
 - **The JS backend's contract** (docs: web-apps "The JS backend's contract"): compiled to JS, a program gives the interpreter's answer or fails loudly — refused at build time, or stopped by an error naming the JS backend, which no `rescue` catches (an Int past 2^53; a `[a: Numeric]` value's Int-or-Float question in a generic function called through a function value or an interface; a `case` whose operand or arms may be two of `String!`, `ID!`, a custom scalar). Another answer without failing is a bug: `TestJSConformance` fails on it, and on any `tests/test_*.dang` or `tests/test_*` directory module missing from `tests/js_conformance.txt` (regenerate with `hack/js-conformance`). GraphQL responses that break the schema decode alike: an unselected union member reaches `else`, an unknown enum value is kept, a null in a non-null field raises naming its path. Known exceptions: lists and maps a builtin or a generic function built, and records, match `case` patterns by what they hold; an integral Float matches `Int!` and loses its `.0` in a Map.
 
 ## REPL
