@@ -1161,6 +1161,7 @@ func (f *Formatter) formatObjectDecl(c *ObjectDecl) {
 
 	f.write("type ")
 	f.write(f.ident(c.Name.Name))
+	f.write(formatTypeParams(c.TypeParams))
 
 	// Implements clause
 	if len(c.Implements) > 0 {
@@ -1169,7 +1170,7 @@ func (f *Formatter) formatObjectDecl(c *ObjectDecl) {
 			if i > 0 {
 				f.write(" & ")
 			}
-			f.write(f.ident(impl.Name))
+			f.formatTypeRef(impl, typeRefArgs(c.ImplementsArgs, i))
 		}
 	}
 
@@ -1244,6 +1245,7 @@ func (f *Formatter) formatInterfaceDecl(i *InterfaceDecl) {
 
 	f.write("interface ")
 	f.write(f.ident(i.Name.Name))
+	f.write(formatTypeParams(i.TypeParams))
 
 	if len(i.Implements) > 0 {
 		f.write(" implements ")
@@ -1251,7 +1253,7 @@ func (f *Formatter) formatInterfaceDecl(i *InterfaceDecl) {
 			if idx > 0 {
 				f.write(" & ")
 			}
-			f.write(f.ident(impl.Name))
+			f.formatTypeRef(impl, typeRefArgs(i.ImplementsArgs, idx))
 		}
 	}
 
@@ -1295,13 +1297,31 @@ func (f *Formatter) formatUnionDecl(u *UnionDecl) {
 
 	f.write("union ")
 	f.write(f.ident(u.Name.Name))
+	f.write(formatTypeParams(u.TypeParams))
 	f.write(" = ")
 	for i, member := range u.Members {
 		if i > 0 {
 			f.write(" | ")
 		}
-		f.write(f.ident(member.Name))
+		f.formatTypeRef(member, typeRefArgs(u.MemberArgs, i))
 	}
+}
+
+// formatTypeRef writes a type a declaration names, with its type arguments
+// if any: `Container[a]`.
+func (f *Formatter) formatTypeRef(name *Symbol, args []TypeNode) {
+	f.write(f.ident(name.Name))
+	if len(args) == 0 {
+		return
+	}
+	f.write("[")
+	for i, a := range args {
+		if i > 0 {
+			f.write(", ")
+		}
+		f.formatTypeNode(a)
+	}
+	f.write("]")
 }
 
 func (f *Formatter) formatEnumDecl(e *EnumDecl) {
@@ -4618,7 +4638,7 @@ func (f *Formatter) formatTypeNode(t TypeNode) {
 			f.formatTypeNode(tn.Ret)
 		}
 	case VariableTypeNode:
-		f.write(string(tn.Name))
+		f.write(tn.Name)
 	default:
 		f.write(fmt.Sprintf("%v", t))
 	}

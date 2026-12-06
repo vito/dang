@@ -448,6 +448,14 @@ Gotchas:
   `exitNarrowBody` checks them against the body's own writes (a re-run) and
   `solve` against later writes for nested functions (until their block
   scope ends) and escaping blocks.
+- Expected types that depend on the callee's result (`resultHint`,
+  expected_type.go): `FunCall.Infer` hands a method's receiver what
+  is expected of the call when the method returns its receiver's own type
+  and its parameters hold the type's parameters only contravariantly
+  (`withReceiverHint`, `returnsReceiver`), so `x.map { … }.rescuing { … }`
+  pins map's result.
+  `FunCall.pinToExpected` and `blockResultHint` resolve them through
+  `expectedResultOf`; `expectedTypeOf` sees only plain ones.
 - `Coerce` wraps field values after inference; look through it
   (`FieldDecl.funDecl`) when you need the `FunDecl`.
 - Effects attach to fresh function types only (`attachEffects` on

@@ -1,0 +1,11 @@
+# This Shape and Lib's print alike, but this one takes types by their shape:
+# Lib.Square would be one if it had a perimeter, so that is what the error
+# says, not that the two Shapes come from different modules.
+import Lib
+
+interface Shape {
+  area: Int!
+  perimeter: Int!
+}
+
+let s: Shape! = Lib.Square

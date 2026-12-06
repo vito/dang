@@ -117,25 +117,86 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 		return t, nil
 	}
 
+	// The element type expected, if any, decides when the elements have no
+	// common type of their own that fits it (see expected_type.go).
+	var want hm.Type
+	if expected := expectedTypeOf(ctx, l); expected != nil {
+		want, _ = listElem(expected)
+	}
+	if !concreteHint(want) {
+		want = nil
+	}
+	ets := make([]hm.Type, 0, len(l.Elements))
 	var t hm.Type
 	for i, el := range l.Elements {
 		et, err := el.Infer(ctx, env, f)
 		if err != nil {
 			return nil, err
 		}
+		ets = append(ets, et)
 		if t == nil {
 			t = et
 		} else {
 			merged, _, err := hm.MergeTypes(t, et)
 			if err != nil {
-				return nil, NewInferError(fmt.Errorf("unify index %d: no common type between %s and %s", i, et, t), l.Elements[i])
+				mergeErr := NewInferError(fmt.Errorf("unify index %d: no common type between %s and %s", i, et, t), l.Elements[i])
+				if want == nil {
+					return nil, mergeErr
+				}
+				return l.inferAsExpected(ctx, env, f, want, ets, mergeErr)
 			}
 			t = merged
+		}
+	}
+	if want != nil {
+		if _, err := hm.AssignableUncommitted(t, want); err != nil {
+			if fits, ok := l.elementsFit(ets, want); ok {
+				return fits, nil
+			}
 		}
 	}
 	listType := hm.NonNullType{Type: ListType{t}}
 	l.SetInferredType(listType)
 	return listType, nil
+}
+
+// inferAsExpected finishes inferring the elements of a list with no common
+// element type, the first of which have types ets, as a list of the element
+// type want expected of it: each element must fit want, or the list is
+// reported as having no common type, mergeErr.
+func (l *List) inferAsExpected(ctx context.Context, env hm.Env, f hm.Fresher, want hm.Type, ets []hm.Type, mergeErr error) (hm.Type, error) {
+	for _, el := range l.Elements[len(ets):] {
+		et, err := el.Infer(ctx, env, f)
+		if err != nil {
+			return nil, err
+		}
+		ets = append(ets, et)
+	}
+	if fits, ok := l.elementsFit(ets, want); ok {
+		return fits, nil
+	}
+	return nil, mergeErr
+}
+
+// elementsFit returns the list type [want]! when every element type in ets
+// fits want, committing what fitting them binds.
+func (l *List) elementsFit(ets []hm.Type, want hm.Type) (hm.Type, bool) {
+	all := hm.NewSubs()
+	for _, et := range ets {
+		subs, err := hm.AssignableUncommitted(et, want)
+		if err != nil {
+			return nil, false
+		}
+		if all, err = all.Compose(subs); err != nil {
+			return nil, false
+		}
+	}
+	if err := hm.CommitWeak(all); err != nil {
+		return nil, false
+	}
+	listType := hm.NonNullType{Type: ListType{want}}
+	l.SetInferredType(listType)
+	return listType, true
 }
 
 func (l *List) DeclaredSymbols() []string {

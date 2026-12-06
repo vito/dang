@@ -1,0 +1,9 @@
+[1m[31mError:[0m Nested can't implement itself
+  [2m[34m--> errors/generic_interface_implements_itself.dang:1:32[0m
+ [2m    |[0m
+ [2m[34m[1m  1 | [0minterface Nested[a] implements Nested[[a]!] {
+[2m                                      [31m^^^^^^[0m
+ [2m  2 |   depth: Int![0m
+ [2m  3 | }[0m
+ [2m    |[0m
+
