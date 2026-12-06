@@ -1,0 +1,6 @@
+import Test
+
+# A mutation an app uses as its data gets the hint: computed with.
+update(msg: String!): [String!]! {
+  [Mutation.addUser(name: msg).{{name}}.name]
+}

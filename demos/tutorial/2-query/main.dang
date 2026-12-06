@@ -1,0 +1,55 @@
+import Demo
+import HTML
+import Live
+
+type Draft {
+  name: String!
+}
+
+type Add {
+}
+
+type Load {
+}
+
+type Loaded {
+  names: [String!]!
+}
+
+union Msg = Draft | Add | Load | Loaded
+
+type People implements Component[Msg!] {
+  names: [String!]! = []
+  draft: String! = ""
+
+  update(msg: Msg!): People! {
+    case (msg) {
+      d: Draft! => { draft = d.name }
+      a: Add! => {
+        let n = draft.trimSpace
+        if (n != "") {
+          names += [n]
+          draft = ""
+        }
+        emit focus("input")
+      }
+      l: Load! => {
+        emit query { users.{{name}} }.map { us => Loaded(us.map { u => u.name }) }
+      }
+      l: Loaded! => { names = l.names }
+    }
+    self
+  }
+
+  view: HTML.Node[Msg!]! {
+    section {[
+      form(onSubmit: Add) {[
+        input(value: draft, placeholder: "Name", onInput: { v => Draft(v) }),
+        button("Add"),
+      ]},
+      ul { names.map { n => li(n) } },
+    ]}
+  }
+}
+
+let live = start(People, init: Load)

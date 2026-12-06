@@ -216,8 +216,8 @@ func (v *visitor) answer(ctx context.Context, mod *dang.Module, a wireAnswer) (s
 	return v.handleLocked(ctx, mod, answerSrc(a))
 }
 
-// wirePerform is what the client sends for a query command (Live's fetch):
-// its id. The request is sent from
+// wirePerform is what the client sends for a query command (Live's fetch)
+// or a mutation command (Live's send): its id. The request is sent from
 // here, where the runtime is, with the app's imports' credentials: the
 // runtime says what it is (live.request), not the client.
 type wirePerform struct {
@@ -304,9 +304,9 @@ func (v *visitor) perform(ctx context.Context, mod *dang.Module, clients map[str
 	return view, cmds, err
 }
 
-// sendQuery sends a query command's request (a Query's request, see Live's
-// fetch), with the client of the import it names, in one request,
-// returning the response.
+// sendQuery sends a query or mutation command's request (a Query's or a
+// Mutation's request, see Live's fetch and send), with the client of the
+// import it names, in one request, returning the response.
 func sendQuery(ctx context.Context, clients map[string]graphql.Client, request string) string {
 	var req struct {
 		graphqlRequest

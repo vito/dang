@@ -1,0 +1,7 @@
+import Test
+
+# each drops what its block makes.
+update(names: [String!]!): [String!]! {
+  names.each { n => Mutation.addUser(name: n).{{name}} }
+  names
+}

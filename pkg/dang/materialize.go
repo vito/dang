@@ -149,9 +149,9 @@ func assignableForValue(env hm.Env, have, want hm.Type, value Node) (hm.Subs, er
 		return nil, nullErr
 	}
 	if diag := diagnoseAssignment(have, want); diag != nil {
-		return nil, enumValueHint(withUnionProvenance(diag, have, want), value, want)
+		return nil, wanting(want, enumValueHint(withUnionProvenance(diag, have, want), value, want))
 	}
-	return nil, enumValueHint(withUnionProvenance(err, have, want), value, want)
+	return nil, wanting(want, enumValueHint(withUnionProvenance(err, have, want), value, want))
 }
 
 // nullableRigidError reports a possibly-null value (an index, `map.get`, a

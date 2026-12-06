@@ -16,6 +16,17 @@ import (
 // diagnostics may call one. It must have no diagnostics at all unless it's
 // marked invalid.
 func TestPitfalls(t *testing.T) {
+	// A file importing no Live is told to hand a query or a mutation on, for
+	// the host to send; one importing Live, to emit it with Live's fetch or
+	// send.
+	const queryAsData = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a Live app imports Live and emits `fetch(...)`)\n" +
+		"  docs: https://danglang.org/web-apps#graphql-on-the-web-target\n"
+	const mutationAsData = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a Live app imports Live and emits `send(...)`)\n" +
+		"  docs: https://danglang.org/web-apps#web-mutations\n"
+	const queryAsDataWithLive = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`\n" +
+		"  docs: https://danglang.org/web-apps#graphql-on-the-web-target\n"
+	const mutationAsDataWithLive = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`\n" +
+		"  docs: https://danglang.org/web-apps#web-mutations\n"
 	const heldMutation = "  hint: select the data where the mutation is called, `Mutation.f(...).{{ ... }}` or `.id`, or describe it and send it once, `GraphQL.send(GraphQL.mutation { ... })`\n" +
 		"  docs: https://danglang.org/interop#graphql-mutations\n"
 	for _, tt := range []struct {
@@ -24,8 +35,9 @@ func TestPitfalls(t *testing.T) {
 		version dang.Version
 		want    string
 		invalid bool
-		// imports gives the source the Test import.
-		imports bool
+		// imports gives the source the Test import, and web checks it for
+		// the web target too.
+		imports, web bool
 	}{
 		// line-comment
 		{
@@ -252,18 +264,165 @@ func TestPitfalls(t *testing.T) {
 			invalid: true,
 		},
 
-		// A script reads GraphQL where it is written: the same code is its
-		// data.
+		// query-as-data: on the web target, where a GraphQL expression is
+		// the query it describes.
+		{
+			name: "a query computed with",
+			web:  true,
+			src:  "import Test\n\npub names = users.{{name}}.map { u => u.name }\n",
+			want: "main.dang:3:13: error: field \"map\" not found in GraphQL.Query[[{name: String!}!]!]\n" + queryAsData,
+		},
+		{
+			name: "a query computed with, beside Live",
+			web:  true,
+			src:  "import Live\nimport Test\n\npub names = users.{{name}}.map { u => u.name }\n",
+			want: "main.dang:4:13: error: field \"map\" not found in GraphQL.Query[[{name: String!}!]!]\n" + queryAsDataWithLive,
+		},
+		{
+			name: "a held query's data, beside Live",
+			web:  true,
+			src:  "import Live\nimport Test\n\nlet q = GraphQL.query { users.{{name}} }\npub first = q[0]\n",
+			want: "main.dang:5:13: error: cannot index non-collection type GraphQL.Query[[{name: String!}!]!]!\n" + queryAsDataWithLive,
+		},
+		{
+			name: "a query where its data is declared",
+			web:  true,
+			src:  "import Test\n\npub version: String! {\n  serverInfo.version\n}\n",
+			want: "main.dang:3:22: error: return type mismatch: declared String!, inferred GraphQL.Query[String!]!\n" + queryAsData,
+		},
+		{
+			name: "a held query's data",
+			web:  true,
+			src:  "import Test\n\nlet q = GraphQL.query { users.{{name}} }\npub first = q[0]\n",
+			want: "main.dang:4:13: error: cannot index non-collection type GraphQL.Query[[{name: String!}!]!]!\n" + queryAsData,
+		},
+		{
+			// Not truthiness: there is nothing here to test yet.
+			name: "a query as a condition",
+			web:  true,
+			src:  "import Test\n\nif (serverInfo.totalUsers > 0) { print(\"some\") }\n",
+			want: "main.dang:3:5: error: operator greater_than is not defined between types GraphQL.Query[Int!]! and Int!\n" + queryAsData,
+		},
+		{
+			name: "a query interpolated",
+			web:  true,
+			src:  "import Test\n\npub banner = \"v${serverInfo.version}\"\n",
+			want: "main.dang:3:18: error: cannot interpolate GraphQL.Query[String!]!: it is a query, not the text it would fetch\n" + queryAsData,
+		},
+		{
+			// The test meant is of the data: of the query it is always the
+			// same.
+			name: "a query tested for null",
+			web:  true,
+			src:  "import Test\n\npub found = user(id: \"1\").{{name}} != null\n",
+			want: "main.dang:3:13: error: cannot compare GraphQL.Query[{name: String!}]! with null: it is a query, which never is, not the data it would fetch\n" + queryAsData,
+		},
+		{
+			name: "a held query tested for null",
+			web:  true,
+			src:  "import Test\n\nlet q = GraphQL.query { user(id: \"1\").{{name}} }\npub missing = null == q\n",
+			want: "main.dang:4:15: error: cannot compare GraphQL.Query[{name: String!}]! with null: it is a query, which never is, not the data it would fetch\n" + queryAsData,
+		},
+		// A query used as a query, of the wrong data: no data was wanted.
+		{
+			name:    "a query of other data declared",
+			web:     true,
+			src:     "import Test\n\npub total: GraphQL.Query[Int!]! {\n  serverInfo.version\n}\n",
+			invalid: true,
+		},
+		{
+			name:    "a query of other data passed",
+			web:     true,
+			src:     "import Test\n\nlet count(q: GraphQL.Query[Int!]!): String! {\n  q.document\n}\n\npub doc = count(serverInfo.version)\n",
+			invalid: true,
+		},
+		{
+			name:    "a query's member misspelled",
+			web:     true,
+			src:     "import Test\n\npub doc = users.{{name}}.documnt\n",
+			invalid: true,
+		},
+		// A held query is opaque, as an expression is.
+		{
+			name: "a held query interpolated",
+			web:  true,
+			src:  "import Test\n\nlet q = GraphQL.query { users.{{name}} }\npub text = \"${q}\"\n",
+			want: "main.dang:4:15: error: cannot interpolate GraphQL.Query[[{name: String!}!]!]!: it is a query, not the text it would fetch\n" + queryAsData,
+		},
+		{
+			name: "a query to text",
+			web:  true,
+			src:  "import Test\n\npub text = toString(serverInfo.version)\n",
+			want: "main.dang:3:21: error: cannot convert GraphQL.Query[String!]! to text: a query is opaque, a request rather than the data it would fetch\n" + queryAsData,
+		},
+		{name: "a query fetched", web: true, src: "import Live\nimport Test\n\npub load = fetch(users.{{name}}).map { us => us.length }\n"},
+		{name: "a query's own members", web: true, src: "import Test\n\npub doc = users.{{name}}.document\n"},
+		// A script reads: the same code is its data.
 		{name: "a script's read", imports: true, src: "import Test\n\npub names: [String!]! {\n  users.{{name}}.map { u => u.name }\n}\n"},
 		{
-			// A query block's Query is no list, and no pitfall.
+			// Off the web target a query is still no list, and no pitfall.
 			name:    "a script's query",
 			imports: true,
 			src:     "import Test\n\nlet q = GraphQL.query { users.{{name}} }\npub first = q[0]\n",
 			invalid: true,
 		},
+		{
+			// Not a query at all: an object can't be held.
+			name:    "a held object",
+			web:     true,
+			src:     "import Test\n\npub info = serverInfo\n",
+			invalid: true,
+		},
 
-		// A script's mutation runs, and a mutation block describes one.
+		// mutation-as-data: on the web target a GraphQL expression that
+		// starts at the import's Mutation is the mutation it describes.
+		{
+			name: "a mutation compared",
+			web:  true,
+			src:  "import Test\n\npub gone = Mutation.deleteUser(id: \"User:1\") == true\n",
+			want: "main.dang:3:12: error: cannot compare GraphQL.Mutation[Boolean!]! with Boolean!: they are unrelated types\n" + mutationAsData,
+		},
+		{
+			name: "a mutation compared, beside Live",
+			web:  true,
+			src:  "import Live\nimport Test\n\npub gone = Mutation.deleteUser(id: \"User:1\") == true\n",
+			want: "main.dang:4:12: error: cannot compare GraphQL.Mutation[Boolean!]! with Boolean!: they are unrelated types\n" + mutationAsDataWithLive,
+		},
+		{
+			name: "a mutation where its data is declared",
+			web:  true,
+			src:  "import Test\n\npub gone: Boolean! {\n  Mutation.deleteUser(id: \"User:1\")\n}\n",
+			want: "main.dang:3:20: error: return type mismatch: declared Boolean!, inferred GraphQL.Mutation[Boolean!]!\n" + mutationAsData,
+		},
+		{
+			name: "a mutation's data selected from",
+			web:  true,
+			src:  "import Test\n\npub node = Mutation.touchNode(id: \"User:1\").{{id}}.id\n",
+			want: "main.dang:3:12: error: field \"id\" not found in GraphQL.Mutation[{id: ID!}!]\n" + mutationAsData,
+		},
+		{
+			name: "a mutation interpolated",
+			web:  true,
+			src:  "import Test\n\npub said = \"gone: ${Mutation.deleteUser(id: \"User:1\")}\"\n",
+			want: "main.dang:3:21: error: cannot interpolate GraphQL.Mutation[Boolean!]!: it is a mutation, not the text it would answer with\n" + mutationAsData,
+		},
+		// A mutation used as a query: a query was wanted, not data.
+		{
+			name:    "a mutation fetched",
+			web:     true,
+			src:     "import Live\nimport Test\n\npub load = fetch(Mutation.deleteUser(id: \"User:1\"))\n",
+			invalid: true,
+		},
+		{
+			name:    "a mutation in a query block",
+			web:     true,
+			src:     "import Test\n\npub q = GraphQL.query { Mutation.deleteUser(id: \"User:1\") }\n",
+			invalid: true,
+		},
+		{name: "a mutation sent", web: true, src: "import Live\nimport Test\n\npub gone = send(Mutation.deleteUser(id: \"User:1\")).map { ok => ok }\n"},
+		{name: "a mutation's own members", web: true, src: "import Test\n\npub doc = Mutation.deleteUser(id: \"User:1\").document\n"},
+		// A script's mutation runs, and a mutation block describes one on
+		// every target.
 		{name: "a script's mutation", imports: true, src: "import Test\n\npub gone: Boolean! {\n  Mutation.deleteUser(id: \"User:1\")\n}\n"},
 		{name: "a script's mutation block", imports: true, src: "import Test\n\npub gone = GraphQL.mutation { Mutation.deleteUser(id: \"User:1\") }\n"},
 
@@ -284,14 +443,24 @@ func TestPitfalls(t *testing.T) {
 		{name: "a mutation's leaf", imports: true, src: "import Test\n\npub id = Mutation.touchNode(id: \"User:1\").id\n"},
 		{name: "a mutation's data selected", imports: true, src: "import Test\n\npub node = Mutation.touchNode(id: \"User:1\").{{ id }}\n"},
 		{name: "a query's object held", imports: true, src: "import Test\n\npub user = primaryUser\n"},
+		{
+			// The web target refuses any object held, mutation or not.
+			name:    "a web mutation's object held",
+			web:     true,
+			src:     "import Test\n\npub touched = Mutation.touchNode(id: \"User:1\")\n",
+			invalid: true,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			src := mapFS(map[string]string{"main.dang": tt.src})
 			opts := analysis.Options{Version: tt.version}
-			if tt.imports {
+			if tt.web || tt.imports {
 				schema, err := dang.SchemaFromSDLFile(filepath.Join("..", "..", "..", "tests", "gqlserver", "schema.graphqls"))
 				require.NoError(t, err)
 				opts.ImportConfigs = []dang.ImportConfig{{Name: "Test", Schema: schema}}
+			}
+			if tt.web {
+				opts.Target = dang.TargetWeb
 			}
 			a, err := analysis.Analyze(context.Background(), src, ".", opts)
 			require.NoError(t, err)

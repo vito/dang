@@ -14,8 +14,10 @@ const (
 )
 
 // A Query or a Mutation is opaque: nothing reads one as data, which would
-// read its request: a query block's Query and a mutation block's Mutation
-// alike. An optional one compares with null.
+// read its request. The web target's cases are in tests/web
+// (opaque_*.dang). Off the web target, a query block's Query and a mutation
+// block's Mutation are opaque the same way, and an optional one compares
+// with null.
 func TestOperationsAreOpaqueInScripts(t *testing.T) {
 	for name, tc := range map[string]struct{ src, want string }{
 		"toString": {
@@ -36,14 +38,14 @@ func TestOperationsAreOpaqueInScripts(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := writeFiles(t, mutationFiles("import Test\n\n"+tc.src+"\n"))
+			dir := writeFiles(t, mutationFiles("", "import Test\n\n"+tc.src+"\n"))
 			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
 			require.Error(t, err)
 			require.Contains(t, ansiCodes.ReplaceAllString(err.Error(), ""), "Error: "+tc.want+"\n")
 		})
 	}
 
-	dir := writeFiles(t, mutationFiles(`import Test
+	dir := writeFiles(t, mutationFiles("", `import Test
 
 let maybe(q: GraphQL.Query[String!] = null): String! {
   if (q == null) { "none" } else { q.document }

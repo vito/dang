@@ -1,0 +1,6 @@
+# GraphQL.run selected from GraphQL held in a local.
+update(msg: String!): String! {
+  let g = GraphQL
+  let r = g.{{run}}
+  msg
+}

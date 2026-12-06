@@ -1,0 +1,35 @@
+type Query {
+  users: [User!]!
+  maybe: User
+  me: User!
+  status: Status!
+  statuses: [Status!]!
+  search: [Result!]!
+  count: Int!
+  counts: [Int!]!
+  ratio: Float!
+  flag: Boolean!
+}
+
+type User {
+  name: String!
+  nick: String
+  tags: [String!]!
+  best: Post!
+  posts: [Post!]!
+}
+
+type Post {
+  title: String!
+}
+
+type Comment {
+  body: String!
+}
+
+union Result = User | Post | Comment
+
+enum Status {
+  UP
+  DOWN
+}
