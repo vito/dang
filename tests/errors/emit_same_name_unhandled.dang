@@ -1,0 +1,10 @@
+# Handlers dispatch on a type, not its name: NotesA and NotesB each declare
+# a type Note, and a collect of NotesA's takes none of NotesB's, which then
+# reaches the top level with nothing to handle it.
+import NotesA
+import NotesB
+
+let notes = collect NotesA.Note! {
+  NotesA.noisy
+  NotesB.chatty
+}
