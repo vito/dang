@@ -47,6 +47,7 @@ let quietly(c: Counter!, &f(c: Counter!): Counter! emits Save): Counter! {
     x: Save! => {}
   }
 }
+
 assert { quietly(Counter) { c => c.bump(3) }.n == 3 }
 
 print(saves)
