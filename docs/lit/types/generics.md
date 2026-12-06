@@ -4,9 +4,10 @@
 # Generics and variance {#generics}
 
 A function, a method, or a `type`, `interface` or `union` can take type
-parameters: lowercase names standing for types that each use picks. The
-checker infers them where it can. A generic type's parameter may also declare
-a variance, which decides when one instance of the type fits another.
+parameters: single lowercase letters standing for types that each use
+picks. The checker infers them where it can. A generic type's parameter may
+also declare a variance, which decides when one instance of the type fits
+another.
 
 > The examples on this page are live: they share one Dang environment, so
 > later snippets use earlier definitions. Each result is computed and baked
@@ -188,6 +189,19 @@ declares:
 
 ```dang-failure
 showBox(b: Box!): String! { toString(b.value) }
+```
+
+A type's parameters take bounds as a function's do (see [#type-params]),
+and its members may then use them:
+
+```dang
+type Ranked[a: Ordered] {
+  value: a!
+
+  above(other: a!): Boolean! { value > other }
+}
+
+Ranked("b").above("a")
 ```
 
 A type's parameters aren't in scope in its statics (`self { … }`): a
@@ -491,9 +505,20 @@ pick(flag: Boolean!): Int! {
 }
 ```
 
-Variance widens what an operand may hold: a `Cmd[Msg!]` may be a
-`Cmd[Add!]`. A pattern is allowed when, for each argument, the operand's
-type is invariant in it or the pattern's type has the same variance. A
-pattern on an invariant implementation of a covariant interface could
-mistake a narrower instance for the one it names, so it's an error that
-says to make the implementation covariant too.
+Variance doesn't let a pattern pick out a narrower instance. A `Cmd[Msg!]`
+may hold a `Cmd[Add!]`, but nothing at runtime says so:
+
+```dang-failure
+kind(c: Cmd[Msg!]!): String! {
+  case (c) {
+    a: Cmd[Add!]! => "add"
+    else => "other"
+  }
+}
+```
+
+Match what the value holds instead (`case (c.decode(r))`). Variance also
+limits which implementations a pattern may name. A `Source[Animal!]` of a
+covariant `interface Source[+a]` may hold a `Const[Cat!]`, so the pattern
+`c: Const[Animal!]!` is only allowed if `Const` is covariant in `a` too;
+otherwise the error says to make it so.
