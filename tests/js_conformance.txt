@@ -147,6 +147,7 @@ pass test_generic_interfaces.dang
 pass test_generic_null_args.dang
 pass test_generic_nullable_vars.dang
 pass test_generic_scoped_type_vars.dang
+pass test_generic_type_param_bounds.dang
 pass test_generic_types.dang
 pass test_generic_unions.dang
 pass test_generic_view_tree.dang
