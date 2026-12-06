@@ -1,0 +1,20 @@
+# A type with an interface's shape is a value of it without `implements`,
+# but only if its methods emit no more than the interface's members: callers
+# through Runner handle nothing.
+type Log {
+  msg: String!
+}
+
+interface Runner {
+  run(n: Int!): Int!
+}
+
+type Loud {
+  run(n: Int!): Int! emits Log {
+    emit Log("x")
+    n
+  }
+}
+
+let r: Runner! = Loud
+print(r.run(1))
