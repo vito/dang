@@ -26,9 +26,12 @@ import (
 var _ hm.StructuralType = (*Type)(nil)
 
 // isStructural reports whether t is an interface that other types satisfy
-// by their shape: one declared in Dang (see above).
+// by their shape: one declared in Dang (see above), unless it is generic. A
+// generic interface's parameter may be phantom (`interface Node[m] {
+// render: String! }`), so no shape says which instance a type is of: its
+// instances are nominal, implemented by declaring `implements Node[m]`.
 func (t *Type) isStructural() bool {
-	return t.Kind == InterfaceKind && t.SourceSchema == nil && t.metaOf == nil && t.Canonical == nil
+	return t.Kind == InterfaceKind && t.SourceSchema == nil && t.metaOf == nil && t.Canonical == nil && len(t.Origin().typeParams) == 0
 }
 
 // SatisfiedBy implements hm.StructuralType: have, an object or interface
@@ -41,6 +44,13 @@ func (t *Type) SatisfiedBy(have hm.Type, fits func(have, want hm.Type) (hm.Subs,
 	}
 	mod, ok := have.(*Type)
 	if !ok || mod.metaOf != nil || isRecordModule(mod) {
+		return false
+	}
+	if mod.origin != nil {
+		// Values of a generic type don't carry their arguments, so a
+		// value can only be matched against an interface by what its
+		// origin declares: an instance takes an interface by `implements`
+		// alone, as generic interfaces are taken.
 		return false
 	}
 	if mod.Kind == UnionKind {

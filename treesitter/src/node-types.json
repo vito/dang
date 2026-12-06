@@ -2019,19 +2019,19 @@
     "type": "implements",
     "named": true,
     "fields": {
-      "first": {
-        "multiple": false,
-        "required": true,
+      "args": {
+        "multiple": true,
+        "required": false,
         "types": [
           {
-            "type": "symbol",
+            "type": "type_arg_list",
             "named": true
           }
         ]
       },
-      "i": {
+      "name": {
         "multiple": true,
-        "required": false,
+        "required": true,
         "types": [
           {
             "type": "symbol",
@@ -2049,6 +2049,10 @@
           },
           {
             "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "type_arg_list",
             "named": true
           }
         ]
@@ -2284,6 +2288,16 @@
         "types": [
           {
             "type": "symbol",
+            "named": true
+          }
+        ]
+      },
+      "params": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type_param_list",
             "named": true
           }
         ]
@@ -3079,6 +3093,16 @@
         "types": [
           {
             "type": "symbol",
+            "named": true
+          }
+        ]
+      },
+      "params": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type_param_list",
             "named": true
           }
         ]
@@ -4656,6 +4680,56 @@
     }
   },
   {
+    "type": "type_arg_list",
+    "named": true,
+    "fields": {
+      "a": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      },
+      "args": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "sep",
+            "named": true
+          },
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      },
+      "last": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "immediate_bracket",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "type_bounds",
     "named": true,
     "fields": {
@@ -4926,6 +5000,16 @@
             "named": true
           }
         ]
+      },
+      "variance": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "variance_mark",
+            "named": true
+          }
+        ]
       }
     }
   },
@@ -4984,11 +5068,6 @@
     }
   },
   {
-    "type": "type_variable",
-    "named": true,
-    "fields": {}
-  },
-  {
     "type": "unary_expr",
     "named": true,
     "fields": {
@@ -5018,8 +5097,18 @@
     "type": "union_decl",
     "named": true,
     "fields": {
-      "first": {
-        "multiple": false,
+      "args": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "type_arg_list",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": true,
         "required": true,
         "types": [
           {
@@ -5028,12 +5117,12 @@
           }
         ]
       },
-      "name": {
+      "params": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
-            "type": "symbol",
+            "type": "type_param_list",
             "named": true
           }
         ]
@@ -5047,18 +5136,12 @@
             "named": true
           },
           {
+            "type": "type_arg_list",
+            "named": true
+          },
+          {
             "type": "|",
             "named": false
-          }
-        ]
-      },
-      "s": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "symbol",
-            "named": true
           }
         ]
       }
@@ -5164,6 +5247,11 @@
         }
       ]
     }
+  },
+  {
+    "type": "variance_mark",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "visibility",
@@ -5495,6 +5583,10 @@
   },
   {
     "type": "type_token",
+    "named": true
+  },
+  {
+    "type": "type_variable",
     "named": true
   },
   {

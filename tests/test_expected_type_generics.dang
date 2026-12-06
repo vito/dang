@@ -1,0 +1,201 @@
+# The type expected of a value reaches the generic calls building it: a
+# declared result pins the type arguments of the calls in the body, through
+# block bodies, list literals, call arguments and `if`/`case` arms. Sibling
+# elements sending different members of a union are then all Node[Msg!]s,
+# though type arguments are invariant, with no casts and no value passed in
+# to fix the message type.
+
+interface Node[m] {
+  render: String!
+}
+
+type Handler[m] {
+  event: String!
+  msg: m
+}
+
+type Element[m] implements Node[m] {
+  tag: String!
+  on: [Handler[m]!]! = []
+  children: [Node[m]!]! = []
+
+  render: String! {
+    "<${tag}>" + children.map { c => c.render }.join("") + "</${tag}>"
+  }
+}
+
+type Text[m] implements Node[m] {
+  value: String!
+
+  render: String! { value }
+}
+
+click[m](msg: m): Handler[m]! { Handler("click", msg) }
+
+text[m](value: String!): Text[m]! { Text(value) }
+
+div[m](&children: [Node[m]!]! = { [] }): Element[m]! {
+  Element("div", children: children)
+}
+
+# The children's message type is the button's own: a list of one Text[m].
+button[m](label: String!, on: [Handler[m]!]! = []): Element[m]! {
+  Element("button", on: on, children: [Text(label)])
+}
+
+type Add {
+}
+
+type Toggle {
+  index: Int!
+}
+
+union Msg = Add | Toggle
+
+# The declared result pins div's m to Msg!, so its children are expected to
+# be Node[Msg!]s, so each button's m is Msg!, so each click takes its
+# message as a Msg!.
+view: Node[Msg!]! {
+  div {[
+    button("+", on: [click(Add)]),
+    button("x", on: [click(Toggle(1))]),
+  ]}
+}
+
+type Model {
+  count: Int! = 0
+  editing: Boolean! = false
+}
+
+# Nested children, and `if`/`case` arms building elements.
+page(model: Model!): Node[Msg!]! {
+  div {[
+    if (model.editing) {
+      button("done", on: [click(Toggle(0))])
+    } else {
+      text("count: ${model.count}")
+    },
+    div {[
+      button("+", on: [click(Add)]),
+      button("x", on: [click(Toggle(model.count))]),
+    ]},
+    case (model.count) {
+      0 => text("none")
+      else => button("reset", on: [click(Toggle(-1))])
+    },
+  ]}
+}
+
+# map's result is a [b]!, so where a [Node[Msg!]!]! is expected, its
+# block's result is expected to be a Node[Msg!]! (though only required to be
+# a b), which pins each button's m too.
+numbered(count: Int!): Node[Msg!]! {
+  div {
+    [1, 2, 3].takeFirst(count).map { i => button("${i}", on: [click(Toggle(i))]) }
+  }
+}
+
+# An `else => []` takes its type from the declared result.
+handlers(n: Node[Msg!]!): [Handler[Msg!]!]! {
+  case (n) {
+    e: Element[Msg!]! => e.on + e.children.flatMap { c => handlers(c) }
+    else => []
+  }
+}
+
+update(model: Model!, msg: Msg!): Model! {
+  case (msg) {
+    a: Add! => Model(model.count + 1, model.editing)
+    t: Toggle! => Model(model.count, t.index >= 0)
+  }
+}
+
+assert { view.render == "<div><button>+</button><button>x</button></div>" }
+assert { numbered(2).render == "<div><button>1</button><button>2</button></div>" }
+assert { handlers(view).length == 2 }
+
+let toggled = update(Model, handlers(view)[1]!.msg)
+assert { toggled.editing }
+
+let m = update(update(Model, handlers(page(Model))[0]!.msg), handlers(page(Model))[0]!.msg)
+assert { m.count == 2 }
+assert { handlers(page(m)).length == 3 }
+assert {
+  page(m).render == "<div>count: 2<div><button>+</button><button>x</button></div><button>reset</button></div>"
+}
+assert { page(Model(editing: true)).render.contains("<button>done</button>") }
+
+# A `::` hint is the type expected of its expression.
+let h = click(Add) :: Handler[Msg!]!
+assert { h.event == "click" }
+
+# The hint is only a hint. A result that is a bare type parameter may be
+# any subtype of what is expected, so the arguments decide it, as without
+# the hint: unbox's a is Toggle!, and its result is then a Msg! as usual,
+# and keep's block sees a Toggle!, not a Msg!.
+type Box[a] {
+  item: a
+}
+
+unbox[a](b: Box[a]!): a { b.item }
+
+keep[a](x: a, &f(v: a): Int!): a { x }
+
+let unboxed: Msg! = unbox(Box(Toggle(2)))
+assert {
+  case (unboxed) {
+    t: Toggle! => t.index == 2
+    a: Add! => false
+  }
+}
+let kept: Msg! = keep(Toggle(3)) { t => t.index }
+assert { kept != null }
+
+# A `??` fallback is expected to be of the left side's type, nullable, but
+# id(5) is still an Int!, so the whole is too.
+id[a](x: a): a { x }
+
+let maybe: Int = null
+let five: Int! = maybe ?? id(5)
+assert { five == 5 }
+
+# A comparison doesn't require its operands' types to be each other's: wrap's
+# m is Toggle! here, from its argument, so its block reads Toggle's field.
+type Leaf[m] implements Node[m] {
+  render: String! { "leaf" }
+}
+
+wrap[m](x: m, &f(v: m): Int!): Node[m]! { Leaf }
+
+let leaf: Node[Msg!]! = Leaf
+assert { leaf == wrap(Toggle(4)) { v => v.index } }
+
+# With a Box[Int]! expected, mk's a is Int, though its argument is an Int!;
+# without, the Box[Int!]! it would make is no Box[Int]!.
+mk[a](x: a): Box[a]! { Box(x) }
+
+let nullableBox: Box[Int]! = mk(1)
+assert { nullableBox.item == 1 }
+
+# collect's b need only be a subtype of Msg!, so its block's Box[b] says
+# nothing of the Box the body builds: mkWith's a is Toggle!, from its
+# argument, and its block reads Toggle's field.
+collect[b](&f(i: Int!): Box[b]!): [b]! { [f(1).item] }
+
+mkWith[a](x: a, &f(v: a): Int!): Box[a]! { Box(x) }
+
+let collected: [Msg!]! = collect { i => mkWith(Toggle(i)) { v => v.index } }
+assert { collected.length == 1 }
+
+# Contextual enum values reach block bodies and hints too.
+enum Color {
+  RED
+  GREEN
+}
+
+pick(&f: Color!): Color! { f }
+
+assert { pick { GREEN } == Color.GREEN }
+assert { (RED :: Color!) == Color.RED }
+
+print("expected types reach generic calls")

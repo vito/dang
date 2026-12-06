@@ -1,0 +1,3 @@
+interface Nested[a] implements Nested[[a]!] {
+  depth: Int!
+}

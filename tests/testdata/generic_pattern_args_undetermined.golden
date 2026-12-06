@@ -1,0 +1,11 @@
+[1m[31mError:[0m pattern Const[String!]! can't be told apart from other Const values: a Node[Int!]! doesn't say what Const's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic
+  [2m[34m--> errors/generic_pattern_args_undetermined.dang:13:8[0m
+ [2m    |[0m
+ [2m 11 | payloadText(n: Node[Int!]!): String! {[0m
+ [2m 12 |   case (n) {[0m
+ [2m[34m[1m 13 | [0m    c: Const[String!]! => c.payload
+[2m              [31m^^^^^^^^^^^^^^^[0m
+ [2m 14 |     else => "other"[0m
+ [2m 15 |   }[0m
+ [2m    |[0m
+
