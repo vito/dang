@@ -1,0 +1,11 @@
+[1m[31mError:[0m ambiguous reference to "Node": provided by imports [HTML Test]; qualify it: HTML.Node or Test.Node
+  [2m[34m--> errors/ambiguous_type_std.dang:7:17[0m
+ [2m    |[0m
+ [2m  5 | import Test[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0mlet describe(n: Node!): String! { "a node" }
+[2m                       [31m^^^^[0m
+ [2m  8 | [0m
+ [2m  9 | let qualified(n: Test.Node!, h: HTML.Node[String!]!): String! { "both" }[0m
+ [2m    |[0m
+

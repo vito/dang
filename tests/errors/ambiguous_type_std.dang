@@ -1,0 +1,9 @@
+# A std module's type is ambiguous with a schema's of the same name, as two
+# imports' are (ambiguous_type): HTML's Node[m] and the Test schema's Node.
+# Qualified names still reach each.
+import HTML
+import Test
+
+let describe(n: Node!): String! { "a node" }
+
+let qualified(n: Test.Node!, h: HTML.Node[String!]!): String! { "both" }
