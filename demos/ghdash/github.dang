@@ -3,8 +3,8 @@ import Live
 
 # What the dashboard asks GitHub: ghdash's query.graphql (a page of my open
 # PRs, with who I am and what I merged lately) and history.graphql (a page of
-# my merge history), as Live queries. Each answers with a message holding the
-# page shaped into the view model (model.dang), or Failed.
+# my merge history), as Live queries. Each answers with a call of Dash's
+# holding the page shaped into the view model (model.dang), or of its failed.
 #
 # What a query selects of a PR is a named fragment, whose name is the type of
 # its data: shape.dang shapes it, as ghdash's shape() and shapeMine() do.
@@ -81,7 +81,7 @@ The page of my open PRs (in repo, unless it's "") after cursor, the first if
 it's null. Who I am and what I merged lately come with it: the selection's
 three root fields are one query, sent as one request.
 """
-let minePage(repo: String!, s: Searches!, cursor: String): Cmd[Msg!]! {
+let minePage(repo: String!, s: Searches!, cursor: String): Cmd[Call[Dash]!]! {
   query {
     GitHub.{{
       viewer.{{login}},
@@ -97,7 +97,7 @@ let minePage(repo: String!, s: Searches!, cursor: String): Cmd[Msg!]! {
     }}
   }.map { r =>
     let mine = r.mine
-    MinePage(
+    &Dash.pageOfMine(
       repo: repo,
       login: r.viewer.login,
       total: mine.issueCount,
@@ -116,13 +116,13 @@ let minePage(repo: String!, s: Searches!, cursor: String): Cmd[Msg!]! {
       },
       mergedTotal: r.merged.issueCount,
     )
-  }.rescuing { e => Failed(repo, e.message) }
+  }.rescuing { e => &Dash.failed(repo, e.message) }
 }
 
 """
 The page of my merge history after cursor, the first if it's null.
 """
-let historyPage(s: Searches!, cursor: String): Cmd[Msg!]! {
+let historyPage(s: Searches!, cursor: String): Cmd[Call[Dash]!]! {
   query {
     GitHub.{{
       search(type: SearchType.ISSUE, query: s.history, first: 100, after: cursor).{{
@@ -135,7 +135,7 @@ let historyPage(s: Searches!, cursor: String): Cmd[Msg!]! {
     }}
   }.map { page =>
     let r = page.search
-    HistoryPage(
+    &Dash.pageOfHistory(
       total: r.issueCount,
       next: if (r.pageInfo.hasNextPage) { r.pageInfo.endCursor } else { null },
       merges: present(r.nodes).flatMap { n =>
@@ -148,5 +148,5 @@ let historyPage(s: Searches!, cursor: String): Cmd[Msg!]! {
         }
       },
     )
-  }.rescuing { e => Failed("", e.message) }
+  }.rescuing { e => &Dash.failed("", e.message) }
 }
