@@ -1,0 +1,19 @@
+# A module imported in a block runs its top-level code where the import first
+# runs, once: Loads (tests/importloads) prints from its `let`s inside the
+# first block, and not again in the second. The JS backend runs it as well
+# (js_conformance.txt).
+print("before the blocks")
+
+let first = {
+  import Loads
+  "first block"
+}
+
+print(first)
+
+let second = {
+  import Loads
+  "second block"
+}
+
+print(second)
