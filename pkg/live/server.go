@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Khan/genqlient/graphql"
 	"github.com/vito/dang/v2/pkg/dang"
 )
 
@@ -29,7 +30,10 @@ type server struct {
 	*http.ServeMux
 	mod   *dang.Module
 	title string
-	logf  func(format string, args ...any)
+	// clients are the app's GraphQL imports, which its queries are sent
+	// with (see perform).
+	clients map[string]graphql.Client
+	logf    func(format string, args ...any)
 	// verbose logs every event handled, with its time.
 	verbose bool
 
@@ -176,25 +180,100 @@ func (srv *server) event(w http.ResponseWriter, r *http.Request) {
 // answer dispatches the answer to a command the client performed.
 func (srv *server) answer(w http.ResponseWriter, r *http.Request) {
 	var a wireAnswer
-	srv.serve(w, r, &a, func() (string, string) { return answerSrc(a), fmt.Sprintf("answer %d", a.ID) })
+	srv.serveWith(w, r, &a, func(ctx context.Context, v *visitor) (string, string, string, error) {
+		view, cmds, err := v.answer(ctx, srv.mod, a)
+		return fmt.Sprintf("answer %d", a.ID), view, cmds, err
+	})
 }
 
-// wirePerform is what the client sends for a query command (Live's query):
-// its id. The query runs here, where the runtime is, against the app's
-// imports.
+// answer dispatches a, the answer to a command the client performed. A
+// query command is the server's to answer (see perform): the client
+// answering one could forge its data, which a chained query's arguments
+// may be made of, sent with the app's credentials.
+func (v *visitor) answer(ctx context.Context, mod *dang.Module, a wireAnswer) (string, string, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	session, err := mod.NewSession(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if err := session.Rebind("live", v.runtime); err != nil {
+		return "", "", err
+	}
+	req, err := eval(ctx, session, fmt.Sprintf("live.request(%d)", a.ID))
+	if err != nil {
+		return "", "", err
+	}
+	if _, isQuery := req.(dang.StringValue); isQuery {
+		return "", "", fmt.Errorf("command %d is a query, which the server answers: post its id to /perform", a.ID)
+	}
+	return v.handleLocked(ctx, mod, answerSrc(a))
+}
+
+// wirePerform is what the client sends for a query command (Live's fetch):
+// its id. The query is sent from here, where the runtime is, with the app's
+// imports' credentials: the runtime says what it is (live.request), not the
+// client.
 type wirePerform struct {
 	ID int `json:"id"`
 }
 
-func performSrc(p wirePerform) string {
-	return fmt.Sprintf("live.perform(%d)", p.ID)
-}
-
-// perform runs a query command the runtime sent, dispatching the message it
-// makes.
+// perform sends a query command the runtime sent, answering it with the
+// response.
 func (srv *server) perform(w http.ResponseWriter, r *http.Request) {
 	var p wirePerform
-	srv.serve(w, r, &p, func() (string, string) { return performSrc(p), fmt.Sprintf("perform %d", p.ID) })
+	srv.serveWith(w, r, &p, func(ctx context.Context, v *visitor) (string, string, string, error) {
+		view, cmds, err := v.perform(ctx, srv.mod, srv.clients, p.ID)
+		return fmt.Sprintf("perform %d", p.ID), view, cmds, err
+	})
+}
+
+// perform sends the query the runtime sent with id, with clients, and
+// answers it with the response: one that failed to send answers with the
+// failure, as a GraphQL error. It returns the new runtime's view and
+// commands, as handle does; a command not pending changes nothing.
+func (v *visitor) perform(ctx context.Context, mod *dang.Module, clients map[string]graphql.Client, id int) (string, string, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	session, err := mod.NewSession(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if err := session.Rebind("live", v.runtime); err != nil {
+		return "", "", err
+	}
+	args, err := eval(ctx, session, fmt.Sprintf("live.request(%d)", id))
+	if err != nil {
+		return "", "", err
+	}
+	result := failedResponse(fmt.Sprintf("command %d is no query", id))
+	if s, ok := args.(dang.StringValue); ok {
+		result = sendQuery(ctx, clients, s.Val)
+	}
+	return v.handleLocked(ctx, mod, answerSrc(wireAnswer{ID: id, Result: result}))
+}
+
+// sendQuery sends a query command's request (Live's Query.request), with
+// the client of the import it names, returning the response.
+func sendQuery(ctx context.Context, clients map[string]graphql.Client, request string) string {
+	var req struct {
+		graphqlRequest
+		API string `json:"api"`
+	}
+	dec := json.NewDecoder(strings.NewReader(request))
+	dec.UseNumber()
+	if err := dec.Decode(&req); err != nil {
+		return failedResponse("GraphQL request: " + err.Error())
+	}
+	client, ok := clients[req.API]
+	if !ok {
+		return failedResponse("the app has no GraphQL import " + req.API)
+	}
+	out, _, err := runGraphQL(ctx, client, req.graphqlRequest)
+	if err != nil {
+		return failedResponse(fmt.Sprintf("GraphQL request to %s failed: %v", req.API, err))
+	}
+	return string(out)
 }
 
 // response is what the server answers an event or an answer with: the new
@@ -210,6 +289,16 @@ type response struct {
 // for it on the visitor's runtime, and responds with the new view and the
 // commands it sent (see response).
 func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, src func() (string, string)) {
+	srv.serveWith(w, r, req, func(ctx context.Context, v *visitor) (string, string, string, error) {
+		snippet, what := src()
+		view, cmds, err := v.handle(ctx, srv.mod, snippet)
+		return what, view, cmds, err
+	})
+}
+
+// serveWith is serve, with run doing what the request asks of the visitor:
+// it returns what it did, for the log, and the new view and commands.
+func (srv *server) serveWith(w http.ResponseWriter, r *http.Request, req any, run func(context.Context, *visitor) (string, string, string, error)) {
 	if !sameOrigin(r) {
 		http.Error(w, "cross-origin events are refused", http.StatusForbidden)
 		return
@@ -223,9 +312,8 @@ func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, src fu
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	snippet, what := src()
 	start := time.Now()
-	view, cmds, err := v.handle(r.Context(), srv.mod, snippet)
+	what, view, cmds, err := run(r.Context(), v)
 	if err != nil {
 		srv.logf("%s: %v", what, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -251,6 +339,11 @@ func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, src fu
 func (v *visitor) handle(ctx context.Context, mod *dang.Module, src string) (string, string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	return v.handleLocked(ctx, mod, src)
+}
+
+// handleLocked is handle, with v.mu held.
+func (v *visitor) handleLocked(ctx context.Context, mod *dang.Module, src string) (string, string, error) {
 	session, err := mod.NewSession(ctx)
 	if err != nil {
 		return "", "", err

@@ -58,6 +58,13 @@ func TestInlineESModule(t *testing.T) {
 	}
 }
 
+// A block parameter's directives are checked like an argument's.
+func TestBlockParamDirectivesChecked(t *testing.T) {
+	dir := writeFiles(t, map[string]string{"main.dang": "pub f(&q: Int! @bogus): Int! { q }\n\nprint(f { 1 })\n"})
+	err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+	require.ErrorContains(t, err, "directive @bogus not declared")
+}
+
 // writeFiles writes files (path -> content) under a fresh directory.
 func writeFiles(t *testing.T, files map[string]string) string {
 	t.Helper()
@@ -231,12 +238,10 @@ print(keep { x =>
 	require.NotContains(t, js, "x.mjs")
 }
 
-// @js, @async and JSError are std JS's: without `import JS` they aren't
-// declared.
+// @js and JSError are std JS's: without `import JS` they aren't declared.
 func TestJSDirectivesNeedImport(t *testing.T) {
 	for name, tc := range map[string]struct{ dang, want string }{
 		"@js":     {"@js(module: \"./x.mjs\")\npub f: Int! {\n  1\n}\n", "directive @js not declared"},
-		"@async":  {"pub f: Int! @async {\n  1\n}\n", "directive @async not declared"},
 		"JSError": {"print(JSError(message: \"m\", name: \"n\").name)\n", "JSError"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -253,7 +258,7 @@ func TestJSDirectivesNeedImport(t *testing.T) {
 // @JS.js, qualified by the import, is std JS's @js all the same.
 func TestQualifiedJSDirective(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
-		"main.dang": "import JS\n\npub f: Int! @JS.js(module: \"./x.mjs\", only: true) {\n  1\n}\n\npub g: Int! @JS.async {\n  2\n}\n\nprint(f)\n",
+		"main.dang": "import JS\n\npub f: Int! @JS.js(module: \"./x.mjs\", only: true) {\n  1\n}\n\nprint(f)\n",
 		"x.mjs":     "export function f() { return 1; }\n",
 	})
 	main := filepath.Join(dir, "main.dang")
@@ -263,7 +268,6 @@ func TestQualifiedJSDirective(t *testing.T) {
 	js, err := CompileJS(context.Background(), main, JSOptions{})
 	require.NoError(t, err)
 	require.Contains(t, js, "x.mjs")
-	require.Contains(t, js, "async function")
 }
 
 // A binding the JS backend can't compile is a compile error naming why.

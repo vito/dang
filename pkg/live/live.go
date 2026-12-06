@@ -12,10 +12,11 @@
 // Compiled to JS (the default): the host compiles the app to JavaScript
 // (dang.CompileJS) and serves a page loading it as app.js beside client.js,
 // which fires the page's DOM events on the runtime there, with no round trip
-// per event. A query (Live's query) posts its GraphQL to
-// /graphql/<import>, which the host sends on with the import's credentials
-// (see graphqlProxy). An app querying no GraphQL needs no host at all:
-// WriteSite writes it as a static site.
+// per event. A query command (Live's fetch, a Query as data) posts its
+// request to /graphql/<import>, which the host sends on with the import's
+// credentials (see graphqlProxy), and the response answers it. An app
+// querying no GraphQL needs no host at all: WriteSite writes it as a static
+// site.
 //
 // On the server (Options.Server), LiveView-style: each visitor gets their
 // own runtime on the server, the browser sends it DOM events, and it answers
@@ -30,10 +31,11 @@
 // in either mode: on the server, the host forwards them in the page
 // (data-commands) and in each response (beside the view, see response), and
 // the client posts each answer to /answer, which dispatches it as
-// `live.answer(id, result)`. A query runs where the runtime is: on the
-// server, the client posts its id to /perform, which runs it against the
-// app's imports, as `live.perform(id)`; it queues like an event, so the
-// visitor's later events wait until the query answers, as they wait for
+// `live.answer(id, result)`. A query is sent from where the runtime is: on
+// the server, the client posts its id to /perform, which sends the request
+// the runtime holds for it (`live.request(id)`) with the app's imports'
+// credentials and answers it with the response; it queues like an event, so
+// the visitor's later events wait until the query answers, as they wait for
 // each other.
 //
 // The page is styled with the app directory's style.css, or else a default
@@ -148,12 +150,22 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 			return nil, noLive(dir)
 		}
 		opts.logf("loaded %s in %s", dir, time.Since(start).Round(time.Millisecond))
+		// The app's GraphQL imports, which its queries are sent with.
+		clients, stop, err := dang.GraphQLClients(services, dir)
+		if err != nil {
+			stop()
+			mod.Close()
+			return nil, fmt.Errorf("resolving %s's imports: %w", dir, err)
+		}
 		srv := newServer(mod, title, style)
+		srv.clients = clients
 		srv.logf = opts.logf
 		srv.verbose = opts.Dev
-		return &Host{Handler: allowHosts(hosts, srv), close: mod.Close}, nil
+		return &Host{Handler: allowHosts(hosts, srv), close: func() { stop(); mod.Close() }}, nil
 	}
-	js, err := dang.CompileJS(ctx, dir, dang.JSOptions{Dev: opts.Dev})
+	// What the app may query, which the proxy holds its pages to.
+	queries := &dang.QueryManifest{}
+	js, err := dang.CompileJS(ctx, dir, dang.JSOptions{Dev: opts.Dev, Queries: queries})
 	if err != nil {
 		return nil, fmt.Errorf("compiling %s to JS: %w", dir, err)
 	}
@@ -167,7 +179,7 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 		stop()
 		return nil, fmt.Errorf("resolving %s's imports: %w", dir, err)
 	}
-	proxy := &graphqlProxy{clients: clients, ttl: opts.GraphQLTTL, logf: opts.logf}
+	proxy := &graphqlProxy{clients: clients, allow: queries, ttl: opts.GraphQLTTL, logf: opts.logf}
 	return &Host{Handler: allowHosts(hosts, newJSServer(js, title, style, proxy)), close: stop}, nil
 }
 

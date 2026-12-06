@@ -1,6 +1,7 @@
 package live
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -113,6 +114,10 @@ var ghdashScript = jsScript{
 	github:     true,
 	githubFail: "repo:dagger/dagger",
 	clock:      ghdashClock,
+
+	// Every query is one request: the whole script, its refreshes and
+	// filters included, sends no more than this.
+	maxRequests: 11,
 }
 
 func init() {
@@ -193,6 +198,21 @@ func TestGhdash(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The dashboard loads in three requests, one per query: a page of my open
+// PRs (minePage: who I am, the page, and what I merged lately) is one
+// query, sent as one request where it was three, one per record field.
+func TestGhdashRequests(t *testing.T) {
+	r := startServer(t, ghdashScript)
+	// Two pages of my open PRs, then one of the merge history.
+	if want := []int{1, 1, 1}; !slices.Equal(r.performed, want) {
+		t.Errorf("requests per query: got %v, want %v", r.performed, want)
+	}
+	contains(t, strings.Join(r.host.log, "\n"),
+		`cmd graphql.query {"api":"GitHub","query":"query Query($v0: String, $v1: Int, $v2: String!, $v3: SearchType!, $v4: Int, $v5: Int, $v6: Int, $v7: [PullRequestReviewState!], $v8: Int, $v9: Int, $v10: Int, $v11: String!, $v12: SearchType!) { f0: viewer { login } f1: search(after: $v0, first: $v1, query: $v2, type: $v3) {`,
+		`f2: search(first: $v10, query: $v11, type: $v12) { issueCount nodes {`,
+	)
 }
 
 // GitHub failing: the error shows where the data would.

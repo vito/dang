@@ -2,6 +2,7 @@ package live
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,20 +17,22 @@ import (
 
 	"github.com/Khan/genqlient/graphql"
 	"github.com/vektah/gqlparser/v2/gqlerror"
+	"github.com/vito/dang/v2/pkg/dang"
 )
 
-// graphqlProxy serves an app compiled to JS its GraphQL: a query (Live's
-// query) posts to /graphql/{import}, and the proxy sends it on to the app's
-// import of that name, with the endpoint and credentials the app's
-// dang.toml configures (dang.GraphQLClients), which the browser never sees.
-// It reaches the app's own GraphQL imports and nothing else.
+// graphqlProxy serves an app compiled to JS its GraphQL: a query command
+// (Live's fetch) posts its request to /graphql/{import}, and the proxy sends
+// it on to the app's import of that name, with the endpoint and credentials
+// the app's dang.toml configures (dang.GraphQLClients), which the browser
+// never sees. It reaches the app's own GraphQL imports and nothing else.
 //
 // It answers pages of the server's own origin, as browsers tell: JSON only
 // (a cross-site form can't send it without asking first), an Origin or
 // Sec-Fetch-Site naming another site refused. (On a loopback address, the
 // host also refuses a Host header naming another, see allowHosts.) Like any
-// server holding credentials, it answers whatever else can reach its port:
-// it relays any query of the app's imports, mutations included.
+// server holding credentials, it answers whatever else can reach its port,
+// but only with what the app itself may ask (allow): queries made of its
+// query blocks' root fields, whose arguments are variables.
 //
 // With a ttl, a query's response is kept that long, keyed by its import
 // and request (query and variables), and served to every page asking the
@@ -37,7 +40,10 @@ import (
 // responses with errors, are never kept.
 type graphqlProxy struct {
 	clients map[string]graphql.Client
-	ttl     time.Duration
+	// allow, if set, is what the app may query: the documents of its query
+	// blocks, which their arguments don't change, being variables.
+	allow *dang.QueryManifest
+	ttl   time.Duration
 	// logf logs failing to reach an import; nil logs nothing.
 	logf func(format string, args ...any)
 
@@ -93,6 +99,11 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if p.allow != nil && !p.allow.Allows(imp, req.Query) {
+		http.Error(w, "the app sends no such query to "+imp, http.StatusForbidden)
+		return
+	}
+
 	key := imp + "\x00" + string(body)
 	cacheable := p.ttl > 0 && !strings.HasPrefix(strings.TrimSpace(req.Query), "mutation")
 	if cacheable {
@@ -102,32 +113,15 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var res graphqlResponse
-	gres := &graphql.Response{Data: &res.Data}
-	err = client.MakeRequest(r.Context(), &graphql.Request{
-		Query:     req.Query,
-		Variables: req.Variables,
-		OpName:    req.OperationName,
-	}, gres)
-	// Errors the server answered with go to the page, which raises them;
-	// failing to reach it is the proxy's.
-	res.Errors = gres.Errors
-	if err != nil && len(res.Errors) == 0 && !errors.As(err, &res.Errors) {
+	out, ok, err := runGraphQL(r.Context(), client, req)
+	if err != nil {
 		if p.logf != nil {
 			p.logf("graphql %s: %v", imp, err)
 		}
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	if len(res.Data) == 0 {
-		res.Data = json.RawMessage("null")
-	}
-	out, err := json.Marshal(res)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if cacheable && len(res.Errors) == 0 {
+	if cacheable && ok {
 		p.mu.Lock()
 		if p.cache == nil {
 			p.cache = map[string]cachedResponse{}
@@ -145,6 +139,39 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
+// runGraphQL sends req with client, returning the response as JSON, and
+// whether it has no errors. Errors the server answered with are part of the
+// response (the app raises them); failing to reach the server is err.
+func runGraphQL(ctx context.Context, client graphql.Client, req graphqlRequest) ([]byte, bool, error) {
+	var res graphqlResponse
+	gres := &graphql.Response{Data: &res.Data}
+	err := client.MakeRequest(ctx, &graphql.Request{
+		Query:     req.Query,
+		Variables: req.Variables,
+		OpName:    req.OperationName,
+	}, gres)
+	res.Errors = gres.Errors
+	if err != nil && len(res.Errors) == 0 && !errors.As(err, &res.Errors) {
+		return nil, false, err
+	}
+	if len(res.Data) == 0 {
+		res.Data = json.RawMessage("null")
+	}
+	out, err := json.Marshal(res)
+	if err != nil {
+		return nil, false, err
+	}
+	return out, len(res.Errors) == 0, nil
+}
+
+// failedResponse is a GraphQL response holding only the error msg: what a
+// host answers a query with when it couldn't send it, so that the app's
+// rescuing sees it as it sees the server's errors.
+func failedResponse(msg string) string {
+	out, _ := json.Marshal(map[string]any{"data": nil, "errors": []map[string]string{{"message": msg}}})
+	return string(out)
+}
+
 func (p *graphqlProxy) cached(key string) ([]byte, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -159,9 +186,9 @@ func (p *graphqlProxy) cached(key string) ([]byte, bool) {
 	return c.body, true
 }
 
-// gqlRoot is where a program compiled to JS starts a query or a mutation
-// of a GraphQL import (see dang's jsgen_graphql.go): $gq.root("Import", ...).
-var gqlRoot = regexp.MustCompile(`\$gq\.root\("([^"\\]+)"`)
+// gqlRoot is where a program compiled to JS builds a query block's Query
+// of a GraphQL import (see dang's jsgen_query.go): $gqQuery("Import", ...).
+var gqlRoot = regexp.MustCompile(`\$gqQuery\("([^"\\]+)"`)
 
 // queriedImports are the GraphQL imports js, an app compiled to JS, queries,
 // its own or those of the native modules it imports, sorted.
