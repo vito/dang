@@ -1,0 +1,195 @@
+{
+  "reviewer": "r5-fresh",
+  "perspective": "independent language-design reviewer; in round 5 looked hardest at what the design asks of library authors",
+  "tip": "a94de03",
+  "scores": {
+    "overall": {"round6": 6, "round7": 7},
+    "tracks": {"language": 7, "web": 6},
+    "areas": {"language": 8, "graphql": 7, "js-backend": 6, "live-host": null, "docs": 7, "landability": 7}
+  },
+  "verdict": "The re-cut language track is mergeable with a short list of follow-ups, and most of what I asked for in round 6 landed; what is left for library authors is that a library still can't say it is for both targets, and that two imports' type names resolve silently by import order.",
+  "moved": "Up one. The restack I ranked second is done (12 squashed PRs, language track below an experimental web track); must-use now covers every shape I probed in round 6 (C1, C3, C5, C6 refused, real); input records leave out what isn't written; JS conformance has zero fail lines; generics, variance and effects have docs; and a web app importing a script-only library now gets one error that says why it is checked for the web target. Not up two: the library side of the target contract is half there (one target, or `dang check --target`, but not 'both'), and the same library source still means two things to two importers with no diagnostic.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Finish the library's half of the target contract. Let a dang.toml declare `targets = [\"web\", \"script\"]` (keeping `target = \"web\"` for one); `dang check` and the editor check such a module under each; in it, a GraphQL expression outside an explicit `GraphQL.query { }` / `GraphQL.mutation { }` block is an error ('this module is for web and script, where this means different things: write GraphQL.query { … }'). A module that declares targets and is imported by a build for another gets one error at the import.",
+      "why": "Today `pub everyone = users.{{name}}` in an undeclared library is a GraphQL.Query to a web app and data fetched at import to a script, and `dang check`, `dang check --target web` and `--target script` all pass it (probes A1-A5). The author has the tools to test one target at a time, but nothing that tells them the library's API changes meaning by importer.",
+      "area": "graphql",
+      "track": "web",
+      "overall_after": 7.5,
+      "size": "M",
+      "verify": "A library declaring both targets with an implicit top-level `users.{{name}}` fails `dang check` with the error above; the same in a query block passes under both; tests/web gains the case.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Make a type name that two imports provide ambiguous in type position, as it already is in value position: `let f(u: User!)` with `import Test` (a schema with User) and `import Users` (a Dang module with User) should be `ambiguous reference to \"User\": provided by imports [Test Users]`, not the first import's type. Do it in the language track (l2-modules); renaming HTML's Node to View is then optional.",
+      "why": "Value names already get the ambiguity error, type annotations silently take the first import (probes N1/N2 with HTML and a schema's Node, N4/N5 with two Users). For a library author this means adding an import, or `dang fmt` sorting them, can change what a signature means, and the error then surfaces far away (`field \"nick\" not found in Test.User`).",
+      "area": "language",
+      "track": "language",
+      "overall_after": 7.5,
+      "size": "S",
+      "verify": "N4 and N5 in reviews/round7/r5-fresh-probe_test.go.txt both fail at the annotation with the ambiguity error, whichever import comes first; qualified `Users.User` / `HTML.Node` still resolve.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "Add `map` to `GraphQL.Query` and `GraphQL.Mutation` (covariant, pure, composed into `decode`, the document unchanged), in l5-graphql-core.",
+      "why": "A library still exports a query and, separately, the function that shapes its data, and every consumer pairs them by hand (`fetch(q).map { shape }` in apps, `shape(GraphQL.run(q))` in scripts). With `map` the query value is the unit of reuse, the same under both targets, which is the point of query blocks.",
+      "area": "graphql",
+      "track": "language",
+      "overall_after": 7.5,
+      "size": "S",
+      "verify": "`GraphQL.query { users.{{name}} }.map { us => us.length }` is a `GraphQL.Query[Int!]` with the original document; `GraphQL.run` and Live's `fetch` both yield the Int, interpreted and compiled to JS (today: `field \"map\" not found`, probe E1).",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Type a record literal's fields by an expected record type, as GraphQL input records already are (a bare null, a non-null value for a nullable field, `[]` for a typed list), but keep refusing decoded data that doesn't match exactly.",
+      "why": "A library function taking `{{limit: Int}}` can't be called with `{{limit: 1}}` (`record fields must have exactly the same types`), while a GraphQL input record written in the same place is typed field by field. Library APIs end up declaring a type for every options record, and the two record rules are a thing to explain.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 7.25,
+      "size": "M",
+      "verify": "`let f(r: {{c: Int}}!): Int! { r.c ?? 0 }; f({{c: 1}})`, `f({{c: null}})` and `{{xs: []}}` for `{{xs: [Int!]!}}` check; a decoded `{{c: Int!}}` value still doesn't pass as `{{c: Int}}` where that refusal exists today.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "Let a block parameter declare a row (`&body: Int! emits Log`), so a function can handle what its block emits; until then, say in the v2.6 notes that rows and handler matching (one type per constructor) are provisional.",
+      "why": "Without it a library can't write the combinators effects are for (`quietly { }`, `collectingLogs { }`, a retry that handles a Retry signal): effects.md lists it as a current limit, and the shape of block rows is the part most likely to change once a second consumer appears.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 7.25,
+      "size": "M",
+      "verify": "The `quietly(&body: Int!)` failure in docs/lit/language/effects.md becomes a passing example with a declared block row; or the release notes mark emit's surface provisional.",
+      "evidence": "read"
+    },
+    {
+      "rank": 6,
+      "change": "Make must-use contagious through containers: a list, record or map whose element type is must-use is must-use itself, and a list method that returns a non-must-use value from a must-use list (`.length`, `.isEmpty`) drops its elements.",
+      "why": "The widened rule caught every shape I probed in round 6, but `[Mutation.addUser(name: msg).{{name}}].length` and `[msg].map { n => send(...) }.length` are accepted in an update and nothing is sent (C7, C11). Contrived today; less so once library helpers return lists of commands.",
+      "area": "graphql",
+      "track": "language",
+      "overall_after": 7.25,
+      "size": "S",
+      "verify": "C7 and C11 in reviews/round7/r5-fresh-probe_test.go.txt are refused with `this command is never performed` / `this mutation is never sent`.",
+      "evidence": "real"
+    },
+    {
+      "rank": 7,
+      "change": "Get a green CI run on each language-track PR's current head (#363-#369, #368) before un-drafting; today the runs gh shows are of earlier heads, and #367's (3e05d01) failed go tests.",
+      "why": "The language track lands as seven PRs on main; each has to stand on its own, not only the top.",
+      "area": "landability",
+      "track": "language",
+      "overall_after": 7.25,
+      "size": "S",
+      "verify": "`gh pr checks` on each of #363-#369 and #368 lists runs at the PR's head sha, all passing.",
+      "evidence": "read"
+    }
+  ],
+  "lower": [
+    "Typing record fields by the expected type for decoded GraphQL data too, so a check-time refusal becomes a runtime decode error.",
+    "Moving the JS backend into the language track: main would then carry a second implementation before the web target has users.",
+    "Freezing emit by moving it into the web track: it is a general mechanism with honest docs and non-UI examples; tying it to Live would make Live the definition.",
+    "Loosening the held-mutation rule beyond `!`: letting `??` or a `let` hold the object brings back the re-send on every read.",
+    "Guessing a library's target from its imports or from how an importer uses it, instead of a declaration.",
+    "Making methods immutable and typing function-valued fields by first use: a library type's API would then depend on its first caller.",
+    "Resolving import name clashes by a rule (last wins, std loses) instead of an error."
+  ],
+  "ceiling": {
+    "score": 8.5,
+    "blocked_by": "Two implementations of one language, now held together by a loud-or-equal contract and a shared .dang suite, which is the right shape but only time shows it holds; and a web dialect that can't express handle-flowing APIs such as Dagger's own, so the language's home domain stays out of its new target."
+  },
+  "round6_followup": [
+    {"item": "Defect: an un-emitted command or mutation is silently dropped in five of six shapes", "status": "fixed", "evidence": "real", "note": "C1, C3, C5, C6 and a let read only by an unused let are refused with must-use errors, the same from RunDir and CompileJS. New escapes through containers (C7, C11) are minor."},
+    {"item": "Defect: one library source has two meanings by importer, with no diagnostic", "status": "open", "evidence": "real", "note": "A1/A2 as in round 6; `dang check`, `--target web` and `--target script` on the library all pass (A3-A5)."},
+    {"item": "Defect: toString and print accept a Query on the web target", "status": "fixed", "evidence": "real", "note": "Refused as opaque on every target, also through a generic identity and inside a list (B1, B9, B10)."},
+    {"item": "Defect: JSON.encode of a Query type-checks, then the interpreter raises a Go-internal error", "status": "fixed", "evidence": "real", "note": "`cannot encode GraphQL.Query[...] as JSON: a query is opaque`, both backends (B3)."},
+    {"item": "Defect: a library refused for the web target also reports the import's name as not found", "status": "fixed", "evidence": "real", "note": "D3 gives one error, in the library, prefixed '`Users` (imported at app/main.dang:4) is checked for the web target'."},
+    {"item": "Rank 1: give libraries a target contract", "status": "partly", "evidence": "real", "note": "(c) and (d) done: importer-context errors and `dang check --target web|script`; a library may declare `target = \"web\"`. (a) multi-target declaration and (b) refusing implicit GraphQL in a two-target library are open."},
+    {"item": "Rank 2: restack for landing", "status": "fixed", "evidence": "read", "note": "Re-cut into a 7-PR language track and a 5-PR experimental web track with a printed notice. HTML/JS/Live are still std, but behind the notice."},
+    {"item": "Rank 3: make an unsent command or operation an error wherever its value is discarded", "status": "fixed", "evidence": "real", "note": "See the first defect."},
+    {"item": "Rank 4: input records omit nullable fields; absent vs null", "status": "fixed", "evidence": "read", "note": "tests/web/input_objects.dang: a field left out is absent from the variables, a written null is sent; TestWebInputObjectsInAScript runs it as a script."},
+    {"item": "Rank 5: zero JS conformance fails", "status": "fixed", "evidence": "real", "note": "No line starting `fail` in tests/js_conformance.txt."},
+    {"item": "Rank 6: document generics, variance, emit", "status": "fixed", "evidence": "read", "note": "docs/lit/types/generics.md and docs/lit/language/effects.md, literate, with failure examples; @js not checked."},
+    {"item": "Rank 7: map on GraphQL.Query/Mutation", "status": "open", "evidence": "real", "note": "`field \"map\" not found in GraphQL.Query[...]` (E1)."}
+  ],
+  "calls": {
+    "emit-track": {"pick": "keep in the language track, and mark rows and handler matching provisional in the v2.6 notes", "why": "It is a general mechanism (validation, logging are its doc examples), not a UI one; but a library can't yet handle what its block emits, and that is the part whose shape will change, so promise the surface only when block rows exist."},
+    "js-track": {"pick": "keep in the web track", "why": "The loud-or-equal contract and tests/web make it safe to land later; main shouldn't carry a second implementation before the target has users."},
+    "held-mutation": {"pick": "keep, loosen `!` only", "why": "Ending the chain in data is what makes once-only a property of the code. A postfix `!` holds nothing, so `Mutation.f(x)!.id` could stay inside the chain; `??` and `let` must keep ending it. Today's message for `!` ('held before its data is selected') is confusing even with the right hint."},
+    "record-fields": {"pick": "type the fields, keep refusing decoded values", "why": "Library APIs taking option records need `{{c: 1}}` to fit `{{c: Int}}`, as GraphQL input records already do; decoded data should stay a check-time refusal rather than become a runtime decode error."},
+    "sealing": {"pick": "keep sealing", "why": "Writes copy, so a reassigned method only affects its own copy; sealing just the members that go against declared variance is minimal and documented. The alternative makes a library type's API depend on its first caller."},
+    "node-view": {"pick": "the ambiguity error is the fix, for every type name, in the language track; View is optional", "why": "Value names already get `ambiguous reference to \"User\": provided by imports [...]`; type annotations silently take the first import (N1-N5). Renaming one std type fixes one clash; the error fixes all of them, including two schemas."},
+    "land-as-cut": {"pick": "land as cut, with two moves", "why": "The order is right. Move the type-name ambiguity error into l2-modules, and consider splitting the held-mutation rule (the one breaking change the notes lead with) out of l5-graphql-core so it can be reviewed and reverted on its own; add Query.map to l5 if it is done before landing."}
+  },
+  "defects": [
+    {
+      "title": "One library source still has two meanings by importer, and no check reports it",
+      "severity": "important",
+      "track": "web",
+      "evidence": "real",
+      "repro": "users/users.dang, dang.toml declares no target: `import Test\\n\\npub everyone = users.{{name}}`. A web app emits `fetch(Users.everyone).map { us => us[0]!.name }`; a script prints `Users.everyone.map { u => u.name }.join(\",\")`. Then `dang check`, `dang check --target web` and `dang check --target script` on users/.",
+      "expected": "Some declaration or check tells the author the export is a Query to one importer and data to the other.",
+      "actual": "Both builds succeed (the script sends a request and prints `ann,bo`); all three checks of the library pass."
+    },
+    {
+      "title": "A type name two imports provide resolves to the first import in annotations, though values get an ambiguity error",
+      "severity": "important",
+      "track": "language",
+      "evidence": "real",
+      "repro": "Schema Test has `type User`; Dang module Users has `type User { pub nick: String! }`. `import Test\\nimport Users\\n\\nlet f(u: User!): String! { u.nick }\\nprint(f(User(\"x\")))`",
+      "expected": "`ambiguous reference to \"User\"` at the annotation, as at the constructor.",
+      "actual": "The annotation is Test.User (`field \"nick\" not found in Test.User`) and only the constructor call is ambiguous; with `import Users` first, the annotation is silently Users.User. Same with HTML's `Node[m]` and a schema's `Node`: `import HTML` first passes, `import Test` first fails with `type Node does not take type arguments`."
+    },
+    {
+      "title": "must-use escapes through a container",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "In a web-target component's update: `print(toString([Mutation.addUser(name: msg).{{name}}].length))` or `print(toString([msg].map { n => send(Mutation.addUser(name: n).{{name}}) }.length))`.",
+      "expected": "`this mutation is never sent` / `this command is never performed`.",
+      "actual": "Accepted by RunDir and CompileJS; the dispatch sends 0 commands."
+    },
+    {
+      "title": "`Mutation.f(x)!.field` is reported as holding the object",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "Script library: `pub addName(name: String!): String! { Mutation.addUser(name: name)!.name }`",
+      "expected": "Accepted (the `!` holds nothing), or an error about the `!` alone.",
+      "actual": "`` `Mutation.addUser(name: name)!` is a Test.User! reached through a mutation, held before its data is selected: each read of it would send the mutation again `` with the hint to drop the `!`."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "Still one library, two meanings",
+      "label": "real",
+      "lang": "dang",
+      "code": "# users/users.dang, dang.toml declares no target\nimport Test\n\npub everyone = users.{{name}}\n\n# web app (target = \"web\"), in update:\nemit fetch(Users.everyone).map { us => us[0]!.name }\n\n# script (no target):\nprint(Users.everyone.map { u => u.name }.join(\",\"))",
+      "output": "web app: RunDir err <nil>, CompileJS err <nil>\nscript: RunDir err <nil>, out \"ann,bo\\n\" (1 request)\nlibrary alone: CheckDir <nil>; --target web <nil>; --target script <nil>"
+    },
+    {
+      "title": "Values are ambiguous, types take the first import",
+      "label": "real",
+      "lang": "dang",
+      "code": "import Test    # a schema with type User\nimport Users   # a Dang module with type User { pub nick: String! }\n\nlet f(u: User!): String! { u.nick }\nprint(f(User(\"x\")))",
+      "output": "Error 1: field \"nick\" not found in Test.User\n  --> app/main.dang:4:28\nError 2: ambiguous reference to \"User\": provided by imports [Test Users]\n  --> app/main.dang:5:9"
+    },
+    {
+      "title": "must-use: caught everywhere I looked in round 6, except through a list",
+      "label": "real",
+      "lang": "dang",
+      "code": "update(msg: String!): App! {\n  let m = Mutation.addUser(name: msg).{{name}}             # refused: nothing reads `m`\n  names.each { n => Mutation.addUser(name: n).{{name}} }  # refused: its value is dropped here\n  print(toString([Mutation.addUser(name: msg).{{name}}].length))  # accepted, never sent\n  self\n}",
+      "output": "Error: this mutation is never sent: nothing reads `m`; on the web target a mutation only describes a change: send it, `emit send(...).map { data => ... }`\n(the third line, alone: RunDir and CompileJS accept it; dispatch sends 0 commands)"
+    },
+    {
+      "title": "A library that says it is for both",
+      "label": "sketch",
+      "lang": "toml",
+      "code": "# users/dang.toml\ntargets = [\"web\", \"script\"]   # dang check and the editor check under each\n\n# users/users.dang\n# pub everyone = users.{{name}}\n#   Error: this module is for web and script, where this expression means\n#   different things: write GraphQL.query { users.{{name}} }\n\npub everyone = GraphQL.query { users.{{name}} }.map { us => us.map { u => u.name } }   # one shaped value, both targets",
+      "output": ""
+    }
+  ]
+}

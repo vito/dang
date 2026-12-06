@@ -1,0 +1,229 @@
+{
+  "reviewer": "r4-web",
+  "perspective": "web developer",
+  "tip": "a94de03",
+  "scores": {
+    "overall": {"round6": 6, "round7": 7},
+    "tracks": {"language": 7, "web": 7},
+    "areas": {"language": 7, "graphql": 8, "js-backend": 7, "live-host": 6, "docs": 7, "landability": 7}
+  },
+  "verdict": "The write path is closed: every silent no-op I found in round 6 is now a compile error, a partial update sends only what it names on both hosts, and a tutorial teaches the app I had to reverse-engineer, so I would build on it; what keeps it at 7 is that every app still hand-writes its own loading/refetch state machine and index-morphs its lists.",
+  "moved": "Up one: my rank 1 (must-use for Query, Mutation and Cmd, including tail position and nested ifs) and rank 3 (input constructors in JS, records that take bare null and non-null for nullable) are done and verified on both hosts, the :: Msg! casts are gone, and docs went from 'how to run' to a real tutorial. Not higher because the Live data layer, keyed rendering and host commands are untouched, and a method that returns an updated copy can still be dropped silently.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "A small data layer in Live, still plain data: `Remote[t]` (loading, failed, ready, last good data kept while reloading) and an optional `wants` on Component, a pure function of state returning keyed subscriptions (`watch(query) { r => Msg }`, `every(ms, Msg)`). The runtime diffs the set by Query.request, fetches new keys, drops answers for keys no longer wanted, and refetches what `send(m).invalidating(q)` names.",
+      "why": "Unchanged from round 6 and now the biggest gap: testdata/r4web still needs 14 message types and ~70 lines of update for one list with create, rename and remove. The tutorial's own step 3 shows the pattern (busy flag, andThen everyone, rescuing Failed) that useQuery/useMutation/refetchQueries give for free. Stale and out-of-order answers remain the app's problem.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 8,
+      "size": "L",
+      "verify": "Rewrite pkg/live/testdata/r4web on it: no Load/Loaded/LoadFailed messages, no manual refetch after delete, same HTML after every event on both hosts; a test where two answers arrive out of order shows the newer one.",
+      "evidence": "read"
+    },
+    {
+      "rank": 2,
+      "change": "Keyed rendering: `key:` on elements, a keyed diff in client.js instead of index-based morphChildren over an HTML string (pkg/live/client.js:221), handlers addressed by key rather than child-index path (data-path=\"2.2.1\").",
+      "why": "Optimistic rows are replaced and rows removed from the middle of lists; with index morphing, focus, caret, scroll and in-flight clicks attach to whatever now sits at that index. Any list with inputs in its rows shows it, and the double-click guard is only as good as the path a click carries.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 7.5,
+      "size": "M",
+      "verify": "A browser case: focus an input in row 3, remove row 1, the same input keeps focus and caret; a click queued on a removed row's button is dropped, not delivered to its neighbour; TestJSMatchesServer unchanged.",
+      "evidence": "read"
+    },
+    {
+      "rank": 3,
+      "change": "Extend must-use to a dropped updated copy: a call whose result is the receiver's own type (a method that writes fields and returns self, `withDraft(\"x\")` or `bump(1)` as a statement), or more simply any dropped result of a call on self/an object of the enclosing type, is an error: `this returns an updated copy, which is dropped: assign it, x = x.bump(1)`.",
+      "why": "It is the last silent no-op on my write path: my round-6 app's double-click guard did nothing until I rewrote `mark(r.id)` as `items = marked(r.id)`, and at the tip `withDraft(\"x\")` in update is accepted by all three checkers and does nothing. Coming from JS, `this.setX(); return this` is the idiom; here it reads the same and silently isn't.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 7.5,
+      "size": "S",
+      "verify": "TestR4WebRound7 cases e1 and e2 are refused with that message by all three checkers; the r4web script `b.bump(1)` is refused; tests/ and demos still compile.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Polish the errors still between a web developer and a running app: (a) `dang <dir>`/`dang check` on a Live app importing GraphQL without `target = \"web\"` should say what serve and build say; (b) drop the `Reassignment.Infer:` prefix and keep the query-as-data hint inside list literals; (c) `fetch({{a: q1, b: q2}})` must not list Query's private fields (api, document, variables, request, decode) and should point at `query { {{a: …, b: …}} }`; (d) `Mutation.f(x)!.{{…}}` on the web says `select its fields, updateUser.{{ ... }}`, which the code already does: say where the `!` goes; (e) `onClick(fetch(…).map{…})` should say a handler takes a message and the command is emitted from update, not `return type mismatch: declared Node[Msg!]!, inferred Element[Cmd[Loaded!]!]!` at the whole view; (f) `let f(x: T!) { … }` without a return type says `expected '=' after variable name`.",
+      "why": "The headline hints are excellent now (never sent, never performed, held object, GraphQL.run, argument that queries). These six are what remain on the first hour's path, and (c) breaks the opacity the GraphQL core just established.",
+      "area": "graphql",
+      "track": "web",
+      "overall_after": 7.5,
+      "size": "S",
+      "verify": "TestR4WebFirstErrors cases 25, 27, 36, 23 and TestR4WebRound7 b4, f1, f2, f4 each print one message naming the fix, with no internal names.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "App-defined host commands: an app ships a JS module of command handlers (async allowed) that client.js dispatches to beside its built-in switch (pkg/live/client.js:69-77), typed on the Dang side as functions returning Cmd[m]; the --server host refuses them with a clear error or proxies them.",
+      "why": "A web app here can talk GraphQL, localStorage, focus and timers, and nothing else: no REST fetch, no WebSocket, no clipboard, no npm widget. Async JS belongs in the command channel, which already carries queries and mutations exactly once.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 7.5,
+      "size": "M",
+      "verify": "A demo command that fetches JSON from a REST endpoint and answers with a decoded message on the JS host; the server host's behaviour documented and tested.",
+      "evidence": "read"
+    },
+    {
+      "rank": 6,
+      "change": "Rename HTML's `Node[m]` to `View[m]` and make a type name provided by two imports an ambiguity error naming both and the qualified forms.",
+      "why": "With the test schema imported before HTML (or any schema whose name sorts before HTML, e.g. GitHub, which `dang fmt` puts first), `view: Node[Msg!]!` fails with `type Node does not take type arguments`, printed twice, with no hint that a schema's Node won. Relay-style schemas all have a Node interface.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 7.25,
+      "size": "S",
+      "verify": "TestR4WebRound7 case a1 compiles with View[Msg!]!, and with Node[Msg!]! reports one ambiguity error naming Test.Node and HTML.Node.",
+      "evidence": "real"
+    },
+    {
+      "rank": 7,
+      "change": "Type a record literal's fields by the expected record type (`{{c: 1}}` as `{{c: Int}}`, `{{c: null}}`, `{{xs: []}}` as `{{xs: [Int!]!}}`), keeping the refusal for decoded data.",
+      "why": "Input records already got this treatment and it made writes pleasant; plain records still need `null :: Int` and `[] :: [Int!]!`, which is what TypeScript's contextual typing spares you in every props or options object.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 7.25,
+      "size": "M",
+      "verify": "`let opts: {{c: Int, xs: [Int!]!}}! = {{c: null, xs: []}}` and `{{c: 1}}` as `{{c: Int}}!` are accepted by the interpreter and the JS backend alike; decoded GraphQL data assigned to a wider record is still refused at check time.",
+      "evidence": "real"
+    }
+  ],
+  "lower": [
+    "Moving emit/handle/collect into the web track: Live's commands would then rest on a construct main doesn't own, and the non-UI uses (collect of validation errors, logs) that already work would be lost to scripts.",
+    "Loosening held-mutation so a mutation's result can be bound and read later: it re-sends, the bug the rule closed.",
+    "Making reads 'just work' on the web by blocking (a worker, a CPS transform) or a host-run task block: a second execution model and request waterfalls by default.",
+    "Letting GraphQL handles flow as lazy values with a JS chain runtime: it gives up documents fixed at compile time and the proxy's exact allow-list.",
+    "Omitting null input fields implicitly when encoding records: the constructor already gives absent-versus-null; omission would take away clearing a field.",
+    "Downgrading any must-use error to a warning, or folding Mutation into Query.",
+    "A normalized entity cache in the Apollo style; or growing --server into a product (sockets, push) before the JS path has keyed rendering and a data layer."
+  ],
+  "ceiling": {
+    "score": 8.5,
+    "blocked_by": "With all seven it is the best way I know to put a typed UI on a GraphQL API you already script: no codegen, credentials kept server-side, one component on two hosts, and a write path that can't silently do nothing. Still under 9: no routing or URL state, no source maps or devtools, npm interop limited to pure @js functions, any GraphQL error failing the whole query (no partial data), and a second backend for one maintainer to keep in step."
+  },
+  "round6_followup": [
+    {"item": "Defect: a mutation in tail position of a block is never sent, with no error", "status": "fixed", "evidence": "real", "note": "Cases 04 (tail of a case arm) and 39 (last in a nested if) now say `this mutation is never sent: its value is dropped here`; 07 and 31 (command built, not emitted) say `this command is never performed`, on all three checkers."},
+    {"item": "Defect: the JS build and --server disagree on input constructors", "status": "fixed", "evidence": "real", "note": "Case 08 accepted by all three; testdata/r4web's rename rewritten as UpdateUserInput(name: to) sends {\"v0\":\"User:3\",\"v1\":{\"name\":\"Grace\"}} and the JS log is identical to the server's (26 entries, 7 requests)."},
+    {"item": "Defect: dang <dir> on a web app that forgot target = \"web\" gives a type error with no mention of the target", "status": "open", "evidence": "real", "note": "Case 25: serve/build say add `target = \"web\"`; RunDir still says `cannot use [{name: String!}!]! as GraphQL.Query[r]!`."},
+    {"item": "Defect: input-record errors don't say which field is wrong", "status": "fixed", "evidence": "real", "note": "Moot in practice: cases 09, 10, 11, 12 (field left out, bare null, one field, non-null for nullable) are now accepted."},
+    {"item": "Defect: query-as-data hint lost inside a list literal, internal prefix leaks", "status": "open", "evidence": "real", "note": "Case 27 unchanged: `Reassignment.Infer: cannot assign [GraphQL.Query[String!]!]! to [String!]!`, no hint."},
+    {"item": "Defect: map then rescuing needs a cast the error doesn't suggest", "status": "fixed", "evidence": "real", "note": "Case 13 accepted; all four `:: Msg!` casts removed from testdata/r4web and it still runs identically on both hosts."},
+    {"item": "Rank 1: must-use for Mutation, Query and Cmd wherever written", "status": "fixed", "evidence": "real", "note": "Done for all three types; the related self-copy footgun named in its 'why' (mark(r.id) as a statement) is still accepted (TestR4WebRound7 e1, e2): now my rank 3."},
+    {"item": "Rank 2: a Live data layer (Remote, wants, invalidating)", "status": "open", "evidence": "read", "note": "No Remote, wants or invalidating in pkg/dang/std/live."},
+    {"item": "Rank 3: input constructors in JS, records that take null and non-null for nullable", "status": "fixed", "evidence": "real", "note": "Both halves, same variables on both hosts."},
+    {"item": "Rank 5: a 'write a web app' page", "status": "fixed", "evidence": "read", "note": "docs/lit/web tutorial covers emit, onInput/onSubmit, init, mutate/andThen/rescuing, the busy guard and must-use; effects.md documents emit/handle/collect. Not covered: optimistic rows and rollback, and no useQuery/Elm mapping table."}
+  ],
+  "calls": {
+    "emit-track": {"pick": "keep it in the language track, unfrozen", "why": "It already has non-UI consumers that work: a script `collect Invalid! { check(xs) }` gathered validation errors and an unhandled emit was refused at check time. Live needs it on main to stay a library rather than a language fork."},
+    "js-track": {"pick": "keep the JS backend in the web track", "why": "The web target refuses at check time what JS lacks, so a language feature without JS support is a loud error, not a wrong answer; main shouldn't carry a second backend before anyone ships on it. Require the JS PR to keep tests/web and js_conformance at zero failures as each language feature lands."},
+    "held-mutation": {"pick": "keep, loosened for `!`", "why": "Holding a mutation's result re-sent it; the rule is right. But `!` is a null assertion on the data being selected, not a new expression: `Mutation.updateUser(…)!.{{name}}` should continue the chain. On the web it is refused today with `select its fields, updateUser.{{ ... }}`, which the code already does."},
+    "record-fields": {"pick": "type the fields, keep refusing decoded values", "why": "Contextual typing of object literals is what every TS props/options object relies on; input records already got it and writes became pleasant. Decoded data should keep failing at check time rather than at decode."},
+    "sealing": null,
+    "node-view": {"pick": "agree: View[m], plus the ambiguity error", "why": "I hit it: with the schema imported first, `view: Node[Msg!]!` fails twice with `type Node does not take type arguments`. Relay-style schemas all have Node; the UI type should not share the name, and import order must never decide."},
+    "land-as-cut": {"pick": "land as cut", "why": "Generics, modules, papercuts, fragments, GraphQL core, emit, notes is a dependency order a reviewer can follow, and the parser.c churn is linguist-generated so diffs stay readable. I would not move anything; I'd only ask that #367's must-use errors be the same text on main as on the web target."}
+  },
+  "defects": [
+    {
+      "title": "A method returning an updated copy can be called as a statement and silently does nothing",
+      "severity": "important",
+      "track": "language",
+      "evidence": "real",
+      "repro": "type Box { n: Int! = 0\n bump(by: Int!): Box! { n += by\n self } }\nlet b = Box()\nb.bump(1)\nprint(b.n)   # also `withDraft(\"x\")` as a statement in a Live update (TestR4WebRound7 e1, e2)",
+      "expected": "An error like the must-use ones: this returns an updated copy, which is dropped; assign it.",
+      "actual": "Accepted by the interpreter, the JS build and the --server loader; prints 0."
+    },
+    {
+      "title": "A schema's Node shadows HTML's Node by import order, with a duplicated error and no hint",
+      "severity": "minor",
+      "track": "web",
+      "evidence": "real",
+      "repro": "target = \"web\"; `import Test` before `import HTML` (the test schema has `interface Node`); `view: Node[Msg!]! { … }` (TestR4WebRound7 a1).",
+      "expected": "One error naming both Node types and the qualified forms, or no clash at all.",
+      "actual": "`2 inference errors`: `type Node does not take type arguments` twice at the same span."
+    },
+    {
+      "title": "fetch of a record of queries lists Query's private fields",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "emit fetch({{a: posts(limit: 5).{{title}}, b: users.{{name}}}}).map { r => … } (TestR4WebRound7 f2, TestR4WebFirstErrors 36).",
+      "expected": "Query stays opaque; a hint to write `query { {{a: …, b: …}} }`.",
+      "actual": "`cannot use {a: GraphQL.Query[…], b: GraphQL.Query[…]}! as GraphQL.Query[r]!: - missing field \"api\" - missing field \"document\" - missing field \"variables\" - missing field \"request\" - missing field \"decode\"`."
+    },
+    {
+      "title": "`!` after a mutation field on the web target is refused with advice the code already follows",
+      "severity": "minor",
+      "track": "web",
+      "evidence": "real",
+      "repro": "emit send(Mutation.updateUser(id: id, input: UpdateUserInput(name: draft))!.{{name}}).map { u => Loaded([u.name]) } (TestR4WebRound7 b4).",
+      "expected": "Accepted, or: put the `!` on the data in .map (`u!.name`).",
+      "actual": "`on the web target a GraphQL object can't be held: select its fields, updateUser.{{ ... }}`."
+    },
+    {
+      "title": "dang <dir> on a Live app without target = \"web\" still gives a bare type error",
+      "severity": "minor",
+      "track": "web",
+      "evidence": "real",
+      "repro": "A Live app importing GraphQL, no target in dang.toml, `emit fetch(users.{{name}}).map { … }` (TestR4WebFirstErrors 25).",
+      "expected": "What serve and build say: add `target = \"web\"`.",
+      "actual": "`cannot use [{name: String!}!]! as GraphQL.Query[r]!` from dang <dir>; serve/build give the helpful error."
+    },
+    {
+      "title": "A query in a list literal loses the query-as-data hint and leaks `Reassignment.Infer:`",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "names = [serverInfo.version] with names a [String!]! on the web target (case 27, TestR4WebRound7 f4).",
+      "expected": "The usual `on the web target this is a query, not its data` hint.",
+      "actual": "`Reassignment.Infer: cannot assign [GraphQL.Query[String!]!]! to [String!]!: cannot use [GraphQL.Query[String!]!]! as [String!]!`."
+    },
+    {
+      "title": "A handler given a command reports a mismatch on the whole view",
+      "severity": "minor",
+      "track": "web",
+      "evidence": "real",
+      "repro": "view: Node[Msg!]! { button(\"load\", on: [onClick(fetch(users.{{name}}).map { us => Loaded([]) })]) } (case 40, TestR4WebRound7 f1).",
+      "expected": "At onClick's argument: a handler takes a message; emit the command from update.",
+      "actual": "`return type mismatch: declared Node[Msg!]!, inferred Element[Cmd[Loaded!]!]!` spanning the view body."
+    },
+    {
+      "title": "A function written without a return type is a parse error about variables",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "let byId(id: ID!) { user(id: id).{{name}} } (case 23).",
+      "expected": "`a function needs its result type: let byId(id: ID!): T! { … }`, or inference.",
+      "actual": "`syntax error: expected '=' after variable name`."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "Round 6's silent writes are compile errors now",
+      "label": "real",
+      "lang": "dang",
+      "code": "# dang.toml: target = \"web\". Each is the body of `g: Go! => { … }` in update.\n\nMutation.deleteUser(id: id)                                          # case 04\n\nif (draft != \"\") { Mutation.deleteUser(id: id) }                     # case 39\nnames = []\n\nfetch(users.{{name}}).map { us => Loaded(us.map { u => u.name }) }   # case 07",
+      "output": "04: Error: this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: send it, `emit send(...).map { data => ... }`\n39: Error: this mutation is never sent: its value is dropped here; …\n07: Error: this command is never performed: its value is dropped here; a command does nothing until it is emitted: `emit` it\n(same text from dang <dir>, the JS build and the --server loader)"
+    },
+    {
+      "title": "A partial update, one wire format on both hosts",
+      "label": "real",
+      "lang": "dang",
+      "code": "r: Rename! => {\n  if (busy(r.id) or name.trimSpace == \"\") { return self }\n  let to = name.trimSpace\n  items = marked(r.id)\n  emit send(\n    Mutation.updateUser(id: r.id, input: UpdateUserInput(name: to)).{{ name }},\n  ).map { u => Renamed(r.id, u!.name) }.rescuing { e => WriteFailed(r.id, e.message) }\n}",
+      "output": "cmd graphql.mutation {\"api\":\"Test\",\"query\":\"mutation Mutation($v0: ID!, $v1: UpdateUserInput!) { f0: updateUser(id: $v0, input: $v1) { name } }\",\"variables\":{\"v0\":\"User:3\",\"v1\":{\"name\":\"Grace\"}},\"operationName\":\"Mutation\"}\nJS log identical to the server's (26 entries), 7 requests\nbundle: 146138 bytes\n(round 6 sent {\"name\":\"Grace\",\"email\":null,\"age\":null}, and needed :: Msg! in .map)"
+    },
+    {
+      "title": "The silent no-op that's left: a dropped updated copy",
+      "label": "real",
+      "lang": "dang",
+      "code": "type Box {\n  n: Int! = 0\n  bump(by: Int!): Box! {\n    n += by\n    self\n  }\n  twice: Box! {\n    bump(1)\n    bump(1)\n    self\n  }\n}\n\nlet b = Box()\nb.bump(1)\nprint(b.n)\nprint(Box().twice.n)",
+      "output": "0\n0\nexit: 0"
+    },
+    {
+      "title": "Opacity leaks in an error",
+      "label": "real",
+      "lang": "dang",
+      "code": "emit fetch({{a: posts(limit: 5).{{title}}, b: users.{{name}}}}).map { r => Loaded(r.b.map { u => u.name }) }",
+      "output": "Error: cannot use {a: GraphQL.Query[[{title: String!}!]!]!, b: GraphQL.Query[[{name: String!}!]!]!}! as GraphQL.Query[r]!:\n  - missing field \"api\"\n  - missing field \"document\"\n  - missing field \"variables\"\n  - missing field \"request\"\n  - missing field \"decode\""
+    }
+  ]
+}

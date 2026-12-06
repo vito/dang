@@ -1,0 +1,205 @@
+{
+  "reviewer": "r4-web",
+  "perspective": "web developer",
+  "tip": "397a212",
+  "scores": {
+    "overall": {"round4": 5, "round5": 5, "round6": 6},
+    "areas": {"language": 7, "graphql": 7, "js-backend": 6, "live-host": 5, "docs": 4, "landability": 4}
+  },
+  "verdict": "The data model is now right, and a 227-line users admin with an optimistic row, refetch after a write and rollback ran identically on both hosts on my third compile, but I would not build on it yet because the easiest mistakes on the write path compile and silently do nothing.",
+  "moved": "Up one from round 5: the web target turns the rule into an ordinary type error with a good hint instead of a mirror of the backend, and mutations exist with once-only sending that is documented better than Apollo documents it. Held at 6 by silent no-ops (a mutation in tail position, a command never emitted), awkward input records, the JS build and --server disagreeing on input constructors, and docs that say how to run an app but not how to write one.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "A must-use check on the web target: a GraphQL.Mutation, a GraphQL.Query or a Live Cmd whose value goes nowhere is an error, wherever it is written. Today discardedMutation (pkg/dang/implicit_query.go:216, called from block.go:467 and :1086) only sees non-final statements; propagate 'this block's value is unused' into the last form of case arms, if bodies and nested blocks, and apply the same test to Cmd (`fetch(q).map {…}` or `send(m)` written without `emit`).",
+      "why": "The first mutation a web developer writes is `d: Delete! => { Mutation.deleteUser(id: id) }` in update. That compiles on all three checkers and sends nothing, as does a command built without `emit`. In React Query a forgotten mutate() is at least visibly absent; here the code reads as if it deletes. My own probe app had a third kind: `mark(r.id)`, a method that sets a field and returns self, called as a statement, changes a copy, so no row was ever marked pending and the double-click guard did nothing until I rewrote it as `items = marked(r.id)`. It is the one thing that would stop me shipping a write path.",
+      "area": "graphql",
+      "overall_after": 7,
+      "size": "M",
+      "verify": "Cases 04, 07, 31, 32 and 39 of TestR4WebFirstErrors (pkg/live/r4web_probe_test.go) each report an error from dang <dir>, the JS build and the --server loader; the demos and pkg/live/testdata apps still compile unchanged.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "A small data layer in Live, still plain data: a `Remote[t]` (loading, failed, ready, with the last good data kept while reloading) and an optional `wants` on Component, a pure function of state returning keyed subscriptions (`watch(query) { r => Msg }`, `every(ms, Msg)`). The runtime diffs the set by Query.request, fetches new keys, drops answers for keys no longer wanted, and refetches the watched queries a `send(m).invalidating(q)` names.",
+      "why": "The probe app needed 14 message types, four `:: Msg!` casts and about 70 lines of update for one list with create, rename and remove: hand-written loading and error state, optimistic insert, rollback, refetch and a double-click guard. That is what useQuery/useMutation with onMutate/onError/onSettled, or Apollo's refetchQueries, give in a dozen lines. Cancellation and stale answers are still the app's problem.",
+      "area": "live-host",
+      "overall_after": 7,
+      "size": "L",
+      "verify": "Rewrite pkg/live/testdata/r4web on it: no Load/Loaded/LoadFailed messages, no manual refetch after delete, same HTML after every event on both hosts; a test where two answers arrive out of order shows the newer one.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "Input objects: compile input constructors in the JS backend (`UpdateUserInput(name: to)` omits what it isn't given, and sends null only for a field given null), so both hosts send the same variables; and let a record literal take a non-null value for a nullable field and a bare `null`, naming the field in the error otherwise.",
+      "why": "A partial update is the commonest write in an admin UI. Today it is `{{name: to :: String, email: null :: String, age: null :: Int}}`, which sends explicit nulls (on an API that reads null as 'clear', a rename wipes email and age), and the constructor that would fix it works under --server and fails the default JS build with `unresolved name`. In Apollo or urql this is `{ name }`: undefined is omitted, null is sent.",
+      "area": "graphql",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "TestR4WebInputConstructor reports the same variables, {\"name\":…} with no nulls, from the server's runtime and from the JS bundle; cases 10 and 12 of TestR4WebFirstErrors are accepted; a test sends an explicit null with the constructor.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Polish the five errors a web developer meets first: (a) `.map { Loaded(…) }.rescuing { Failed(…) }` should type as Cmd[Msg!] where one is expected, or at least hint `:: Msg!`; (b) `dang <dir>` and the editor on a module that defines `live` and imports GraphQL without `target = \"web\"` should say so, as serve and build do; (c) input-record mismatches should name the field and the fix (`age: null :: Int`, `name: draft :: String`); (d) keep the query-as-data hint when the query sits in a list or record, and drop the `Reassignment.Infer:` prefix; (e) `fetch({{a: …, b: …}})` should point at `query { {{…}} }` or `Test.{{…}}`; (f) the JS backend's `unresolved name \"UpdateUserInput\"` should say input constructors.",
+      "why": "The headline hints (query-as-data, mutation-as-data, mutation-is-not-a-query, GraphQL.run, argument-that-queries) are good: each says what the thing is and what to write. These six are the next ones I hit, within the first hour, and each cost a trip to the std source or the demos.",
+      "area": "graphql",
+      "overall_after": 6.5,
+      "size": "S",
+      "verify": "Cases 13, 25, 10, 12, 27, 36 and 08 of TestR4WebFirstErrors each print a message naming the fix.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "A 'writing a web app' page in docs/lit, built around one worked example (testdata/r4web is offered): state and messages, forms (onInput/onSubmit), `start(app, init:)`, `emit` and what forgetting it does, loading and error states, `.map … :: Msg! … .rescuing`, refetch after a write with andThen, an optimistic row and its rollback, the pending guard, and that a method which sets fields changes a copy. Plus a reference section for emit/handle/collect, and a short table from useQuery/useMutation/refetchQueries and Elm's Cmd/Msg to their forms here.",
+      "why": "web-apps.md says of itself that it is 'how to run a live app, not how to write one'. Its GraphQL sections are precise (Exactly once is exemplary), but `emit`, `handle`, onInput, onSubmit and init are documented nowhere under docs/lit; I got to a working app from the demos and pkg/dang/std/live/*.dang.",
+      "area": "docs",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "Give a fresh reader (or agent) only docs/lit and the schema, ask for a list with a create form and a delete: it compiles within a handful of errors without opening std sources or demos.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "Keyed rendering: a `key:` on elements, a keyed diff in the JS host instead of index-based morphChildren over an HTML string (pkg/live/client.js:221), handlers found by key rather than child-index path.",
+      "why": "My optimistic row is replaced by the server's and rows are removed from the middle of a list; with index morphing, focus, caret and scroll attach to whatever now sits at that index. Any list with inputs in its rows will show it.",
+      "area": "live-host",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "A Playwright case: focus an input in row 3, remove row 1, the same input still has focus and its caret; TestJSMatchesServer unchanged.",
+      "evidence": "read"
+    },
+    {
+      "rank": 7,
+      "change": "App-defined host commands: let an app ship a JS module of command handlers (async allowed) that client.js dispatches to beside its built-in switch (pkg/live/client.js:69-95), typed on the Dang side as functions returning Cmd[m].",
+      "why": "A web app here can talk GraphQL, localStorage, focus and timers, and nothing else: no REST fetch, no WebSocket, no clipboard, no npm widget. Async JS belongs in the command channel, which is already where queries and mutations go.",
+      "area": "live-host",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "A demo command that fetches JSON from a REST endpoint and answers with a decoded message, on both hosts.",
+      "evidence": "read"
+    }
+  ],
+  "lower": [
+    "Making reads 'just work' on the web by blocking (a worker, a CPS transform) or adding a host-run `task { }` block: a second execution model beside commands, and request waterfalls by default.",
+    "Letting GraphQL handles flow as lazy values with a JS chain runtime: it gives up documents fixed at compile time, and with them the proxy's exact allow-list, the best property the host has.",
+    "Omitting null input fields implicitly when encoding variables: an app could then never clear a field, and the fix for one footgun becomes another.",
+    "Folding Mutation into Query, or downgrading 'this mutation is never sent' to a warning.",
+    "Growing --server into a product (sockets, push, diffs) before the JS path has keyed rendering and a data layer; or freezing HTML/Live as stable std API now.",
+    "A normalized entity cache in the Apollo style: the document-and-variables key the Query already carries is enough, and the rest is years of edge cases."
+  ],
+  "ceiling": {
+    "score": 8,
+    "blocked_by": "With all seven it is the best way I know to put a typed UI on a GraphQL API you already script: no codegen, credentials kept server-side, one component on two hosts. What still holds it under 9: no routing or URL state, no source maps or devtools, no npm interop beyond pure @js functions, any GraphQL error failing the whole query, and a second backend for one maintainer to keep in step with the interpreter."
+  },
+  "calls": {
+    "handles": {
+      "pick": "keep",
+      "why": "Relay and Apollo have no handles either: fragments are how a web client composes, and here a fragment's name is its data's type, which worked in messages and helpers without friction. Builders over handles are a script concern; the alternatives cost the allow-list or add a second execution model."
+    },
+    "target": {
+      "pick": "keep, with one fix",
+      "why": "Declaring it in the root dang.toml is what tsconfig's lib or package.json's browser field do, and it reads the same in the editor and the build. Fix: `dang <dir>` and the editor on a module that defines `live` and imports GraphQL without the target say `cannot use [{name: String!}!]! as GraphQL.Query[r]!` and nothing about the target; they should say what serve and build say."
+    },
+    "mutation-types": {
+      "pick": "two unrelated types, no public Operation, a separate GraphQL.send(m)",
+      "why": "Keeping them apart is the useQuery/useMutation distinction and the errors for mixing them are good. A public Operation supertype lets a script helper typed on it (retry, poll, cache) take a mutation, which is the one thing the docs say the types forbid; a second verb costs nothing and mirrors Live's fetch/send."
+    },
+    "input-nulls": {
+      "pick": "add input constructors to the JS backend; keep records exact about null but accept non-null for nullable",
+      "why": "The constructor gives absent-versus-null the way JS gives undefined-versus-null, matches what scripts and --server already do, and removes a disagreement between the hosts. Omitting nulls from records would take away clearing a field."
+    },
+    "statement-mutation": {
+      "pick": "keep the error, and extend it",
+      "why": "It is the right call and it has a hole: it misses a mutation that is the last form of a block whose value is discarded, which is where update puts it. Extend it there, and to commands never emitted."
+    },
+    "multi-root": {
+      "pick": "keep",
+      "why": "Serial execution of several mutation fields is the GraphQL spec's own behaviour and what Apollo and Relay send; the partial-effect caveat is documented. One root per mutation would force andThen chains for what the server can do in one request."
+    },
+    "cache-drop": {
+      "pick": "keep",
+      "why": "Dropping the import's cached queries on any mutation is the conservative default for a TTL cache shared between polling tabs; finer invalidation belongs to the app's own data layer (rank 2), not to the proxy."
+    }
+  },
+  "defects": [
+    {
+      "title": "A mutation in tail position of a block is never sent, with no error",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "target = \"web\"; in update: `case (msg) { g: Go! => { Mutation.deleteUser(id: id) } … }` then `self`. Also `if (draft != \"\") { Mutation.deleteUser(id: id) }` followed by another statement. (TestR4WebFirstErrors cases 04 and 39.)",
+      "expected": "`this mutation is never sent: …`, as the docs promise for a mutation written as a statement, and as case 30 (the same mutation followed by a statement in the same block) reports.",
+      "actual": "Accepted by dang <dir>, the JS build and the --server loader; nothing is emitted."
+    },
+    {
+      "title": "The JS build and --server disagree on input constructors, and would send different variables",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "target = \"web\"; `emit send(Mutation.updateUser(id: id, input: UpdateUserInput(name: draft)).{{name}}).map { u => Loaded([u!.name]) }` (TestR4WebInputConstructor, and case 08).",
+      "expected": "One verdict from every way of checking the app, as #354 states; and one wire format.",
+      "actual": "dang <dir> and the --server loader accept it and the runtime emits variables {\"v0\":\"User:1\",\"v1\":{\"name\":\"\"}}; the JS compiler fails with `js: unsupported: main.dang:27:54: unresolved name \"UpdateUserInput\"`. The record form compiles on both and sends {\"name\":\"\",\"email\":null,\"age\":null}."
+    },
+    {
+      "title": "dang <dir> on a web app that forgot target = \"web\" gives a type error with no mention of the target",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "A live app importing GraphQL, no target in dang.toml, `emit fetch(users.{{name}}).map { … }` (case 25).",
+      "expected": "What dang serve and dang build say: add `target = \"web\"`.",
+      "actual": "`Error: cannot use [{name: String!}!]! as GraphQL.Query[r]!` at the argument; serve and build give the helpful error. The editor reads the target the same way dang <dir> does (read, not run)."
+    },
+    {
+      "title": "Input-record errors don't say which field is wrong or what to write",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "`Mutation.updateUser(id: id, input: {{name: draft, email: null :: String, age: null :: Int}})` with draft a String!; or `{{name: draft, email: \"a@b.c\", age: null}}` for CreateUserInput (cases 12 and 10).",
+      "expected": "Accept a non-null value for a nullable field and a bare null; failing that, name the field and the cast.",
+      "actual": "`cannot use {age: Int, email: String, name: String!}! as Test.UpdateUserInput!: a record's fields and their types must match the input's exactly, nullability included`."
+    },
+    {
+      "title": "The query-as-data hint is lost inside a list literal, and the error leaks an internal prefix",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "`names = [serverInfo.version]` with names a [String!]! (case 27).",
+      "expected": "The usual error with the `on the web target this is a query, not its data` hint.",
+      "actual": "`Error: Reassignment.Infer: cannot assign [GraphQL.Query[String!]!]! to [String!]!: cannot use [GraphQL.Query[String!]!]! as [String!]!`, no hint."
+    },
+    {
+      "title": "map then rescuing needs a cast the error doesn't suggest",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "`emit fetch(users.{{name}}).map { us => Loaded(us.map { u => u.name }) }.rescuing { e => Failed(e.message) }` with union Msg = … | Loaded | Failed (case 13).",
+      "expected": "Accepted where a Cmd[Msg!] is emitted, or a hint to write `Loaded(…) :: Msg!`.",
+      "actual": "`Error: block argument body has type Failed! but expected type Loaded!`."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "Four ways to write a write that never happens",
+      "label": "real",
+      "lang": "dang",
+      "code": "# dang.toml: target = \"web\". Each is the body of `g: Go! => { … }` in update,\n# which then returns self.\n\nMutation.deleteUser(id: id)                         # case 04: accepted\n\nif (draft != \"\") { Mutation.deleteUser(id: id) }    # case 39: accepted\nnames = []\n\nsend(Mutation.deleteUser(id: id))                   # case 31: accepted\nnames = []\n\nfetch(users.{{name}}).map { us => Loaded(us.map { u => u.name }) }   # case 07: accepted\n\nMutation.deleteUser(id: id)                         # case 30: refused\nnames = []",
+      "output": "04, 39, 31, 07: ACCEPTED by all three (dang <dir>, the JS build, the --server loader); no command is emitted.\n\n30: Error: this mutation is never sent: on the web target the statement only describes it, and nothing performs what it describes\n   = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`\n   = docs: https://danglang.org/web-apps#web-mutations"
+    },
+    {
+      "title": "One input object, two hosts, two answers",
+      "label": "real",
+      "lang": "dang",
+      "code": "# as a script writes it\nemit send(Mutation.updateUser(id: id, input: UpdateUserInput(name: draft)).{{name}}).map { u => Loaded([u!.name]) }\n\n# as web-apps.md says a web app writes it\nemit send(Mutation.updateUser(id: id, input: {{name: draft :: String, email: null :: String, age: null :: Int}}).{{name}}).map { u => Loaded([u!.name]) }",
+      "output": "constructor: on the server, the command is … \"variables\":{\"v0\":\"User:1\",\"v1\":{\"name\":\"\"}} …\nconstructor: the JS compiler refuses it:\n    js: unsupported:\n      main.dang:27:54: unresolved name \"UpdateUserInput\"\nrecord: on the server, the command is … \"variables\":{\"v0\":\"User:1\",\"v1\":{\"name\":\"\",\"email\":null,\"age\":null}} …\nrecord: compiles to JS"
+    },
+    {
+      "title": "What works: an optimistic create and a refetch after a delete, same on both hosts",
+      "label": "real",
+      "lang": "dang",
+      "code": "fragment Row on User {{ id, name, age }}\n\nlet everyone: GraphQL.Query[[Row!]!]! { users.{{ ...Row }} }\n\n# in update (pkg/live/testdata/r4web/main.dang)\ns: Submit! => {\n  if (name.trimSpace == \"\") { return self }\n  # Optimistic: the row shows at once, pending, under a temporary id.\n  temps += 1\n  let temp = \"temp:${temps}\" :: ID!\n  let years = if (age == \"\") { null } else { age.toInt rescue null }\n  let wanted = name.trimSpace\n  items += [Item(temp, wanted, age: years, pending: true)]\n  error = null\n  emit send(\n    Mutation.createUser(input: {{name: wanted, email: email, age: years}}).{{ ...Row }},\n  ).map { u => Created(temp, u) :: Msg! }.rescuing { e => CreateFailed(temp, wanted, e.message) }\n  name = \"\"\n  email = \"\"\n  age = \"\"\n}\nr: Remove! => {\n  # A second click while the first is pending is ignored.\n  if (busy(r.id)) { return self }\n  items = marked(r.id)\n  # Refetch after the write: the list as the server has it.\n  emit send(Mutation.deleteUser(id: r.id)).andThen { gone => fetch(everyone) }.map { rows =>\n    Removed(rows) :: Msg!\n  }.rescuing { e => WriteFailed(r.id, e.message) }\n}",
+      "output": "cmd graphql.mutation {\"api\":\"Test\",\"query\":\"mutation Mutation($v0: CreateUserInput!) { f0: createUser(input: $v0) { id name age } }\",\"variables\":{\"v0\":{\"name\":\"Ada\",\"email\":\"ada@example.com\",\"age\":36}},\"operationName\":\"Mutation\"}\n[…] <li class=\"pending\"><span>Ada (36)</span> […] and, once answered, <li><span>Ada (36)</span> […]\n[…] <p class=\"error\">User:404: user not found</p> […]\nserver requests: 7, mutations: [five documents: createUser, updateUser, deleteUser, deleteUser, createUser]\nJS log identical to the server's (26 entries), 7 requests\nbundle: 135833 bytes\n\nTestR4WebDoubleClick, two clicks on one Remove from the same view:\nfirst click:  [{\"id\":2,\"module\":\"graphql\",\"name\":\"mutation\",\"args\":\"{\\\"api\\\":\\\"Test\\\",\\\"query\\\":\\\"mutation Mutation($v0: ID!) { f0: deleteUser(id: $v0) }\\\",\\\"variables\\\":{\\\"v0\\\":\\\"User:2\\\"},\\\"operationName\\\":\\\"Mutation\\\"}\"}]\nsecond click: []"
+    },
+    {
+      "title": "What I would reach for instead of 14 message types",
+      "label": "sketch",
+      "lang": "dang",
+      "code": "type Admin implements Component[Msg!] {\n  users: Remote[[Row!]!]! = Remote.loading\n\n  # What the component wants now, as data, like view. The runtime fetches\n  # new keys, keeps the last good data while reloading, and drops answers\n  # for keys no longer wanted.\n  wants: [Sub[Msg!]!]! { [watch(everyone) { r => Users(r) }] }\n\n  update(msg: Msg!): Admin! {\n    case (msg) {\n      u: Users! => { users = u.remote }\n      r: Remove! => {\n        # sent once; on success the watched query is fetched again\n        emit send(Mutation.deleteUser(id: r.id)).invalidating(everyone)\n          .rescuing { e => WriteFailed(r.id, e.message) }\n      }\n      s: Save! => {\n        # absent is omitted, null is sent: undefined versus null\n        emit send(Mutation.updateUser(id: s.id, input: UpdateUserInput(name: name)).{{ ...Row }})\n          .map { u => Saved(u) }.rescuing { e => WriteFailed(s.id, e.message) }\n      }\n    }\n    self\n  }\n}",
+      "output": ""
+    }
+  ]
+}

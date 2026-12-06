@@ -1,0 +1,201 @@
+{
+  "reviewer": "r4-builder",
+  "perspective": "someone building a small internal app with it: a newcomer who learns from the docs, ports a real app and reports where they got stuck",
+  "tip": "397a212",
+  "scores": {
+    "overall": {"round4": 5, "round5": 6, "round6": 7},
+    "areas": {"language": 7, "graphql": 7, "js-backend": 6, "live-host": 7, "docs": 6, "landability": null}
+  },
+  "verdict": "I would build a small internal tool that reads and writes on this today: porting my app to target = \"web\" and adding two mutations took one sitting, both hosts render it identically, and five of the six places I got stuck were answered by the compiler or the docs (two by the compiler alone).",
+  "moved": "Up one: mutations exist and are sent once on both hosts, and the web target is one rule I could hold in my head, reported identically by dang <dir>, both serves and the build for everything I tried except input constructors. Held back by two silent gaps: a check/build disagreement on input constructors, and a send or fetch without emit that compiles and does nothing.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Make the check and the JS build agree on input objects. Either compile input constructors (CreateUserInput(name: n, email: e)) in the JS backend, leaving unset fields out as the interpreter does, or refuse them when the module is checked for the web target, with a source frame and a hint naming the record form ({{name: n, email: e, age: null :: Int}}).",
+      "why": "It is the first thing I wrote, in the library and again in the app. dang <dir> passed, dang serve --server ran it (sending no age), and dang serve / dang build --target js refused it with a frameless `js: unsupported: users.dang:44:32: unresolved name \"CreateUserInput\"`. That is the round-4 failure shape (the check says yes, the default host says no) that #354 set out to remove, and the message gave no way forward; only the docs' bullet on input records did.",
+      "area": "js-backend",
+      "overall_after": 7.6,
+      "size": "M",
+      "verify": "A testdata app whose mutation takes CreateUserInput(name:, email:): dang <dir>, serve --server, serve and build --target js all accept it (or all refuse it with the same framed error), and TestJSMatchesServer shows the same variables from both hosts.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Diagnose an operation or command that is built and dropped. Extend the `this mutation is never sent` error to a GraphQL.Mutation, GraphQL.Query or Cmd whose value is discarded anywhere: the last expression of a case arm or an if block used as a statement, and above all `send(...)` / `fetch(...)` written without `emit`.",
+      "why": "Forgetting `emit` is the likeliest mistake in an update function, and it is silent: check and build pass and the click does nothing. The existing rule only fires for a bare mutation with another statement after it in the same block; as a case arm's only expression, or inside `if (...) { Mutation.deleteUser(...) }`, the same mutation compiles and is never sent.",
+      "area": "graphql",
+      "overall_after": 7.5,
+      "size": "M",
+      "verify": "pkg/dang tests: each of the four shapes in the defect's repro is an error (or at least a warning) under target = \"web\", with the emit hint; `emit send(...)` and a Cmd returned from a function still pass.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "Fail at load, not at the first click, when a library's GraphQL import is not declared in the app's dang.toml: `Users queries Test, which app/dang.toml doesn't declare: add [imports.Test] with the endpoint to use` (or inherit the library's entry).",
+      "why": "It still passes dang <dir>, the build and both serves, then every query answers `the app has no GraphQL import Test`. It cost me a debugging round in round 4; it is documented now, but a team member moving queries into a library will hit it at runtime. The target check already walks imports and reports with a frame, so the place to say it exists.",
+      "area": "live-host",
+      "overall_after": 7.4,
+      "size": "S",
+      "verify": "An app whose only GraphQL comes through a path import, with no [imports.Test] of its own: dang <dir>, dang serve (both modes) and dang build refuse it with that message.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Write the missing page: how to write a live component. emit and what update may emit, Cmd with map / rescuing / andThen, why `.map { Loaded(x) :: Msg! }` is needed before `.rescuing`, guarding a mutation in update against a second click, input records, and where scripts live beside a web app.",
+      "why": "web-apps.md is now good on GraphQL (I ported from it alone), but `emit` still appears in docs/lit only inside its examples; a newcomer still has to read std/live/*.dang and a demo to write a first component. Everything I know about update came from source.",
+      "area": "docs",
+      "overall_after": 7.4,
+      "size": "S",
+      "verify": "A reader given only docs/lit builds the list + detail + add app without opening pkg/dang/std or demos; grep finds emit, rescuing and andThen explained outside web-apps.md's examples.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "Three error messages that should name their cause. (a) GraphQL.run in a script governed by a web dang.toml: say which dang.toml declares the target and to give the script's directory its own, instead of `Emit it with Live's fetch`. (b) `age: null` in an input record: say `null needs its type here: null :: Int`, instead of printing two identical-looking types. (c) a component field named like a root field: say the name resolved to the field.",
+      "why": "Each sent me to the docs or to trial and error although the compiler knew the cause. (a) is the first thing that happens to anyone who keeps a script beside their app when they add target = \"web\".",
+      "area": "graphql",
+      "overall_after": 7.3,
+      "size": "S",
+      "verify": "Golden error tests for the three cases; each message contains the fix.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "Run a script's top-level `let` initializers in source order relative to its statements when they have effects, or warn when a top-level let calls GraphQL.run (or any GraphQL read) and a statement precedes it.",
+      "why": "My script printed the list, then `let ada = GraphQL.run(addUser(...))`, then printed a count, then `let gone = GraphQL.run(removeUser(ada.id))`. Both mutations ran before the first print, so the output said `added ...: 2 users`. Hoisting is documented for names; that it reorders writes is not, and mutations as data make scripts that write the normal case.",
+      "area": "language",
+      "overall_after": 7.2,
+      "size": "M",
+      "verify": "The snippet below prints statement 1, let a, statement 2, let b, statement 3; or the docs' mutation section says top-level lets run first and the checker warns.",
+      "evidence": "real"
+    },
+    {
+      "rank": 7,
+      "change": "Let `.map { Loaded(x) }.rescuing { e => Failed(e.message) }` type-check where a Cmd[Msg!] is expected, without the `:: Msg!` cast.",
+      "why": "Every command that can fail needs the cast, and with mutations nearly every one can. The error (`block argument body has type Failed! but expected type Loaded!`) does not suggest it.",
+      "area": "language",
+      "overall_after": 7.1,
+      "size": "M",
+      "verify": "demos/live/search and my reviewapp compile with every `:: Msg!` removed.",
+      "evidence": "real"
+    }
+  ],
+  "lower": [
+    "Letting GraphQL objects flow as lazy handles on the web target at the price of the proxy's exact-document allow-list: the allow-list is why I would point this at an API with real credentials.",
+    "Going back to inferring the target from what a module imports or names: the declared target is the first version of this rule I could explain to a colleague in one sentence.",
+    "Silently dropping null fields from input records: an app could no longer clear a field, and nothing would say so.",
+    "Any automatic retry or refetch that can carry a mutation, or making a Mutation acceptable where a Query is.",
+    "Growing the stack further before the bottom of it lands: every round I re-port the app onto a new rule."
+  ],
+  "ceiling": {
+    "score": 9,
+    "blocked_by": "The JS backend is still a second implementation that can refuse (`js: unsupported`) what the checker accepted, so `dang <dir>` passing is not yet a promise that `dang serve` starts; and I have only driven it through the Go harness and node, never a browser against an API with real auth and real write semantics."
+  },
+  "calls": {
+    "handles": {"pick": "keep", "why": "Fragments plus queries as values were enough for list, detail and two writes, and each refusal I provoked (object held, passed to a function, argument that queries) said what to write instead. Revisit with a host-run task block if a Dagger-style app needs chains."},
+    "target": {"pick": "keep, with a better error", "why": "Root decides is easy to explain and my library needed no target of its own. The cost I paid was the script beside the app: a cli/dang.toml of its own fixed it, but the error told me to emit instead of naming the dang.toml (raise 5a)."},
+    "mutation-types": {"pick": "keep Query, Mutation and Operation", "why": "fetch(mutation) was refused with a sentence that taught me the difference, and GraphQL.run taking either kept my script to one verb. I never needed to name Operation."},
+    "input-nulls": {"pick": "add input constructors to the JS backend", "why": "The constructor is what I wrote first, it is what the interpreter and --server already run, and it is the only option under which both hosts send the same variables without taking away the ability to send null."},
+    "statement-mutation": {"pick": "keep as an error, and widen it", "why": "It is right but thin: the same mutation as a case arm's last expression, inside an if statement, or wrapped in send without emit is still silently never sent (raise 2)."},
+    "multi-root": {"pick": "keep", "why": "No evidence from my app; one request run in order is what GraphQL specifies, the docs warn about partial effects, and andThen is there for the careful case. (read)"},
+    "cache-drop": {"pick": "keep", "why": "Both my writes chain a refetch of the list and need it fresh; coarse and correct beats fine and stale. Not run with --graphql-ttl. (read)"}
+  },
+  "defects": [
+    {
+      "title": "Input constructors pass the check and --server, then fail the JS build without a frame",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "target = \"web\"; in update: emit send(Mutation.createUser(input: CreateUserInput(name: \"Ada\", email: \"a@b\")).{{name}}).map { u => Loaded([u.name]) }. Run dang <dir>, dang serve --server <dir>, dang build --target js <dir>. Same inside a library's GraphQL.mutation { } block.",
+      "expected": "One verdict from all three, with a source frame and the record form as a hint if it is refused.",
+      "actual": "dang <dir>: exit 0. serve --server: sends the mutation (variables without age) and renders Ada. build --target js and dang serve: `js: unsupported:\\n  main.dang:25:58: unresolved name \"CreateUserInput\"`."
+    },
+    {
+      "title": "A mutation or command that is built and dropped compiles and does nothing",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "target = \"web\"; any of these as the body of a case arm in update (each `/` a line break), update ending in `self`: (1) Mutation.deleteUser(id: \"User:2\")  (2) if (rows.isEmpty) { Mutation.deleteUser(id: \"User:2\") } / rows = []  (3) send(Mutation.deleteUser(id: \"User:2\")).map { gone => Loaded([toString(gone)]) } / rows = []  (4) fetch(users.{{name}}).map { us => Loaded(us.map { u => u.name }) } / rows = []",
+      "expected": "`this mutation is never sent` (docs: a mutation written as a statement is refused), and the same for a Cmd that is never emitted.",
+      "actual": "dang <dir> and dang build --target js pass for all four; under serve --server the page's commands are [] and nothing is sent. Only a bare mutation with another statement after it in the same block is refused."
+    },
+    {
+      "title": "An app whose dang.toml lacks its library's GraphQL import builds and serves, then fails every query",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "App dang.toml: target = \"web\" and [imports.Users] path only; users/ declares [imports.Test] and exports GraphQL.query { users.{{name}} }; the app emits fetch(everyone).",
+      "expected": "A load-time error naming the missing [imports.Test].",
+      "actual": "dang <dir> exit 0, build --target js writes 109676 bytes, serve --server starts; performing the first command answers `the app has no GraphQL import Test`."
+    },
+    {
+      "title": "`age: null` in an input record is refused with two identical-looking types",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "send(Mutation.createUser(input: {{name: \"Ada\", email: \"a@b\", age: null}}).{{name}})",
+      "expected": "Accepted, or a hint to write `null :: Int`.",
+      "actual": "`cannot use {age: Int, email: String!, name: String!}! as Test.CreateUserInput!: a record's fields and their types must match the input's exactly, nullability included`"
+    },
+    {
+      "title": "A script under a web-target dang.toml is told to emit, not that the dang.toml above it made it a web module",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "app/dang.toml with target = \"web\"; app/cli/list.dang with `let rows = GraphQL.run(allUsers)`; dang app/cli/list.dang",
+      "expected": "The error names app/dang.toml and says to give the script's directory a dang.toml of its own (as the docs do).",
+      "actual": "`GraphQL.run is unavailable on the web target: ... Emit it with Live's fetch (a mutation with send) and compute with the data in .map`"
+    },
+    {
+      "title": "Top-level lets that send a mutation run before the statements written above them",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "Three top-level lines: print(\"statement 1\"), then let a = say(\"let a\"), then print(\"statement 2\"), with say printing its argument (see the snippet); or let ada = GraphQL.run(addUser(...)) after a print of the list.",
+      "expected": "Source order, or a warning that the let's effect is hoisted.",
+      "actual": "`let a` prints first; in my script both mutations ran before the first print, so the count after adding read 2."
+    },
+    {
+      "title": "pkg/live/mutation_test.go is not gofmt-clean at the tip",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "gofmt -l pkg/live",
+      "expected": "No output.",
+      "actual": "pkg/live/mutation_test.go (the map literal in TestOnlyQueries is misaligned)."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "The app's two writes: a library mutation block and an expression, each guarded and followed by a refetch",
+      "label": "real",
+      "lang": "dang",
+      "code": "a: Add! => {\n  let name = draft.trimSpace\n  if (!saving and name != \"\") {\n    saving = true\n    error = null\n    emit send(addUser(name, emailFor(name))).andThen { u =>\n      fetch(allUsers).map { us => Changed(us, \"Added ${u.name}\") :: Msg! }\n    }.rescuing { e => Failed(e.message) }\n  }\n}\nr: Remove! => {\n  if (!saving) {\n    saving = true\n    error = null\n    emit send(Mutation.deleteUser(id: r.id)).andThen { gone =>\n      fetch(allUsers).map { us =>\n        Changed(us, if (gone) { \"Removed ${r.id}\" } else { \"${r.id} was gone already\" }) :: Msg!\n      }\n    }.rescuing { e => Failed(e.message) }\n  }\n}",
+      "output": "--- PASS: TestJSMatchesServer/reviewapp\n--- PASS: TestReviewapp\n--- PASS: TestReviewappScript\ncmd graphql.mutation {\"api\":\"Test\",\"query\":\"mutation Mutation($v0: CreateUserInput!) { f0: createUser(input: $v0) { id name status } }\",\"variables\":{\"v0\":{\"name\":\"Ada Lovelace\",\"email\":\"ada.lovelace@example.com\",\"age\":null}},\"operationName\":\"Mutation\"}"
+    },
+    {
+      "title": "The input constructor: yes from the check and --server, no from the build",
+      "label": "real",
+      "lang": "dang",
+      "code": "# users/users.dang, imported by an app whose dang.toml says target = \"web\"\naddUser(name: String!, email: String!): GraphQL.Mutation[UserRow!]! {\n  GraphQL.mutation {\n    Mutation.createUser(input: CreateUserInput(name: name, email: email)).{{...UserRow}}\n  }\n}",
+      "output": "$ dang demos/live/reviewapp              # exit 0\n$ dang serve --server demos/live/reviewapp\n  ... \"variables\":{\"v0\":{\"name\":\"Ada Lovelace\",\"email\":\"ada.lovelace@example.com\"}} ... <p class=\"note\">Added Ada Lovelace\n$ dang build --target js demos/live/reviewapp\njs: unsupported:\n  users.dang:44:32: unresolved name \"CreateUserInput\"\n$ dang serve demos/live/reviewapp\ncompiling demos/live/reviewapp to JS: js: unsupported:\n  users.dang:44:32: unresolved name \"CreateUserInput\""
+    },
+    {
+      "title": "Forgot emit: compiles, builds, sends nothing",
+      "label": "real",
+      "lang": "dang",
+      "code": "update(msg: Msg!): Directory! {\n  case (msg) {\n    l: Load! => {\n      send(Mutation.deleteUser(id: \"User:2\")).map { gone => Loaded([toString(gone)]) }\n      rows = []\n    }\n    ...\n  }\n  self\n}",
+      "output": "$ dang <dir>                    # exit 0\n$ dang build --target js <dir>  # 109374 bytes of JS\n$ dang serve --server <dir>     # page: data-commands=\"[]\"; nothing is sent"
+    },
+    {
+      "title": "A script's top-level lets run before its statements",
+      "label": "real",
+      "lang": "dang",
+      "code": "let say(s: String!): Int! {\n  print(s)\n  1\n}\nprint(\"statement 1\")\nlet a = say(\"let a\")\nprint(\"statement 2\")\nlet b = say(\"let b\")\nprint(\"statement 3: ${a + b}\")",
+      "output": "let a\nlet b\nstatement 1\nstatement 2\nstatement 3: 2"
+    }
+  ],
+  "stuck_log": [
+    {"step": "serve / build the round-5 app unchanged", "said": "Test is a GraphQL import in a build for the web target (dang serve, dang build), which .../dang.toml doesn't declare: add `target = \"web\"` at its top level ...", "enough": "yes, from the message alone", "evidence": "real"},
+    {"step": "script beside the app after adding target = \"web\"", "said": "GraphQL.run is unavailable on the web target ... Emit it with Live's fetch", "enough": "no from the message (wrong advice for a script); yes from web-apps.md, which says to give scripts a dang.toml of their own. cli/dang.toml with the library's path import fixed it", "evidence": "real"},
+    {"step": "library mutation written with CreateUserInput(...)", "said": "dang <dir>: nothing. build: js: unsupported: users.dang:44:32: unresolved name \"CreateUserInput\"", "enough": "no from the compiler; yes from the docs' bullet on input records", "evidence": "real"},
+    {"step": "input record, first tries", "said": "missing field \"age\"; then for age: null: cannot use {age: Int, ...}! as Test.CreateUserInput!: ... must match the input's exactly, nullability included", "enough": "first yes; second no, the docs' `null :: Int` was needed", "evidence": "real"},
+    {"step": "library return type GraphQL.Mutation[UserRow]! for a field returning User!", "said": "cannot use UserRow as UserRow! (at the script's use)", "enough": "yes", "evidence": "real"},
+    {"step": "script printed the wrong counts around its mutations", "said": "nothing: top-level lets run before statements", "enough": "no; found by probing, fixed by moving the writes into a function", "evidence": "real"},
+    {"step": "probes that did not block the app", "said": "obvious helper in a library: `Users` (imported at ...) is checked for the web target: field \"map\" not found in GraphQL.Query[...] + hint + docs link, identical from dang <dir>, build and serve --server; object held, object passed to a function, argument that queries, fetch of a mutation, target below a table: each a clear framed error", "enough": "yes, all of them", "evidence": "real"},
+    {"step": "carried from earlier rounds, re-run", "said": "library import not repeated: runtime-only `the app has no GraphQL import Test`; field named users: `field \"name\" not found in String`; .map then .rescuing: `block argument body has type Failed! but expected type Loaded!`; `dang check`: `accepts at most 1 arg(s), received 2` (the docs no longer cite it)", "enough": "unchanged, except that the docs stopped naming dang check", "evidence": "real"}
+  ]
+}

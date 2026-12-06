@@ -1,0 +1,210 @@
+{
+  "reviewer": "r4-neutral-b",
+  "perspective": "neutral language reviewer (no assigned angle): semantic fit, cost to maintain, what is safe to land",
+  "tip": "a94de03",
+  "scores": {
+    "overall": {"round6": 6, "round7": 7},
+    "tracks": {"language": 7, "web": 6},
+    "areas": {"language": 7, "graphql": 7, "js-backend": 7, "live-host": 5, "docs": 7, "landability": 7}
+  },
+  "verdict": "Mergeable with follow-ups: the language track is cleanly cut (no web code, docs consistent at its top) and the write path's rules now hold where they are written down, but opacity and must-use are still checked on concrete types only, so a type variable or a container carries a Query or Mutation past them on every target.",
+  "moved": "Up one: six of my seven round-6 ranked changes landed (must-use, opacity, input constructors in JS, zero conformance fails, an experimental gate with a landing order, generics/effects docs, dang check --target), and the tests/web suite makes 'three checkers agree' a test rather than a claim. Not up two: the two new rules are syntactic about types (concrete Query/Mutation only), and the Live host's command set is still closed.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Make opacity and must-use properties of types, not of concrete type names. (a) Opacity: give the operations that need data (==/!=, toString/print/interpolation, JSON/YAML encode) an implicit 'data' requirement on the type variables they are applied to inside a generic body, and refuse instantiating such a variable with GraphQL.Query/Mutation (or any type containing one) at the call, with the existing hint. (b) Must-use: a dropped value whose type contains a Query, Mutation or Cmd (list elements, record fields, map values, a generic type's arguments) is the same error as a dropped bare one.",
+      "why": "The l5 promise is 'a Query or Mutation refuses text, == and JSON encoding' and 'whose value goes nowhere is a compile error'. Both hold only when the checker sees the concrete type: same[a](x: a, y: a) { x == y } compares two requests and returns true/false on the web and in scripts, show[a] prints the request record, enc[a] passes the check and fails at run time with a Go function type in the message, and names.map { n => Mutation.addUser(name: n).{{name}} } as a statement checks clean on all three builders and sends nothing. Generic helpers are exactly what l1 encourages people to write.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 7.5,
+      "size": "M",
+      "verify": "tests/web cases (and a script-target twin) for same/show/enc instantiated at serverName and GraphQL.query { serverName }, and for `[q, q]`, `{{m: Mutation.addUser(...).{{name}}}}` and `names.map { n => Mutation.addUser(...).{{name}} }` as statements, each refused with identical text by RunDir, LoadDir(web) and CompileJS.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Type record-literal fields by an expected record type (so {{c: 1}} fits {{c: Int}}, {{c: null}} fits it, {{xs: []}} fits {{xs: [Int!]!}}), for literals only: a decoded or otherwise already-typed record is still refused. Fix the message that prints identical types on both sides ('cannot use {xs: [Int!]!}! as {xs: [Int!]!}!').",
+      "why": "l1's own rule is that expected types pin generic calls, list elements and if/case arms; record literals are the one literal form left out, and the inconsistency is visible next door (let b: Box[Int]! = Box(1) is fine, let r: {{c: Int}}! = {{c: 1}} is not). Keeping decoded values refused preserves the check-time error the brief worries about losing.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 7.5,
+      "size": "S",
+      "verify": "The three run-tool snippets in the defects check clean and print; let r = {{c: 1}}; let s: {{c: Int}}! = r stays refused; the input_* web cases are unchanged.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "Open the Live host: let an app directory supply host command modules (an .mjs whose exports take (args, answer)), dispatched by Cmd.module/name in client.js instead of the fixed switch, with asynchronous answers.",
+      "why": "client.js still hardcodes graphql.query/mutation, storage.load/save, dom.focus and time.now/after; an app cannot add navigation, clipboard, websockets or a REST call. That is what keeps the web track an experiment for dashboards and forms.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 7.5,
+      "size": "M",
+      "verify": "A pkg/live testdata app defines clipboard.write in its own directory and TestJSMatchesServer drives it on both hosts.",
+      "evidence": "read"
+    },
+    {
+      "rank": 4,
+      "change": "Add the ambiguity error for a type name that two imports provide (in the module layer, l2), and rename HTML's Node[m] to View[m] (web track).",
+      "why": "Real: with a schema declaring interface Node, `import Nodes; import HTML` makes Node the schema's, `import HTML; import Nodes` makes it HTML's ('type Node takes type arguments: write Node[m]'). Meaning that depends on import order, which dang fmt reorders, is a language defect independent of HTML; the rename alone fixes only the one name.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 7.5,
+      "size": "S",
+      "verify": "Both import orders give the same 'Node is provided by Nodes and HTML: qualify it' error; ghdash (GitHub's schema has Node) builds with View.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "Let `!` and `??` continue a mutation's selection chain (Mutation.rename(...)!.name is a selection of the same call), and fix the refusal's wording, which says 'select its fields' at code that does select a field.",
+      "why": "The rule (data selected where the mutation is called) is right; refusing the most natural spelling with a message that contradicts the code costs every first-time user one confusing error.",
+      "area": "graphql",
+      "track": "language",
+      "overall_after": 7,
+      "size": "S",
+      "verify": "emit send(Mutation.rename(from: msg, to: \"b\")!.name) is accepted with the same wire document as .name!; `let u = Mutation.rename(...)` alone is still refused.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "Drop the internal node name from user errors ('Reassignment.Infer: cannot assign String! to Int!: cannot use String! as Int!'): one sentence, and the existing hint where it applies.",
+      "why": "It appears in every reassignment type error, in scripts as well as web apps, and testdata/web/query_as_data_assigned.golden now enshrines it.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 7,
+      "size": "S",
+      "verify": "grep -r 'Reassignment.Infer' tests/testdata returns nothing; the run-tool snippet in the defect prints 'cannot assign String! to Int! n'.",
+      "evidence": "real"
+    },
+    {
+      "rank": 7,
+      "change": "Mark emit/handle/collect provisional in the v2.6 notes and effects.md (surface may change until a non-UI consumer exists), and note the 'one type per type constructor' row limit as the first thing likely to change.",
+      "why": "Rows on signatures are a permanent commitment once on main; the only shipping consumer is Live's Cmd, and the row limit (emits Cmd[A!] | Cmd[B!] is an error) is the kind of thing a second consumer will want changed.",
+      "area": "docs",
+      "track": "language",
+      "overall_after": 7,
+      "size": "S",
+      "verify": "docs/lit/releases/v2.6.md and docs/lit/language/effects.md say so in their effects sections.",
+      "evidence": "read"
+    }
+  ],
+  "lower": [
+    "Moving opacity or must-use back to the web target only: they are now language rules that also protect scripts, and splitting them by target reintroduces one program with two meanings.",
+    "Fixing the generic hole by refusing type variables in ==/toString altogether: it would break the documented 'compare it with == and !=' for every generic helper.",
+    "Typing decoded records by an expected record type (turning a check-time refusal into a runtime decode error).",
+    "Landing the JS backend in the language track: it doubles the review surface of every language PR for a backend only the experimental target uses.",
+    "Promoting Live/HTML/JS out of experimental while the host's command set is closed.",
+    "Any automatic retry of a mutation, in the page, the proxy or /perform (unchanged from round 6)."
+  ],
+  "ceiling": {
+    "score": 8,
+    "blocked_by": "Two implementations of the language kept in step by a conformance list and a three-way test suite, and two GraphQL dialects chosen by a config file; the web side stays a tier for dashboards and forms over data-shaped APIs until the host is open, and every new language feature now has a JS cost."
+  },
+  "round6_followup": [
+    {"item": "Defect: input constructor on the web target accepted by interpreter and --server loader, refused by JS compile", "status": "fixed", "evidence": "real", "note": "tests/web/input_objects and the input_* cases pass under RunDir, LoadDir(web) and CompileJS at the tip."},
+    {"item": "Defect: == between two GraphQL expressions compares requests", "status": "partly", "evidence": "real", "note": "Direct == is refused (opaque_equal). Through a type variable, same[a](x: a, y: a) { x == y } still compares requests, on the web target and in scripts alike."},
+    {"item": "Defect: 'this mutation is never sent' missed every discard but the bare statement", "status": "partly", "evidence": "real", "note": "Must-use now covers if/else/case arms, each, unused lets, helper results, generic id(...), and send/fetch without emit. A list, record or map holding them is still dropped silently."},
+    {"item": "Defect: JSON.encode of a value holding a Query passes check, fails at run time with a Go type", "status": "partly", "evidence": "real", "note": "Direct and record forms refused; enc[a](x: a) { JSON.encode({{v: x}}) } at a Query still checks clean and fails at run time with 'json: unsupported type: func(context.Context, ...)'."},
+    {"item": "Defect: print/toString of a GraphQL expression shows the Query record", "status": "partly", "evidence": "real", "note": "Direct print/toString refused; show[a](x: a) { toString(x) } prints the request record."},
+    {"item": "Defect: list of queries assigned to a list of data: no hint, internal prefix", "status": "partly", "evidence": "real", "note": "The hint is there now; 'Reassignment.Infer:' still leads every reassignment error, and a golden enshrines it."},
+    {"item": "Raise #1: airtight rule (opacity + typed must-use)", "status": "partly", "evidence": "real", "note": "Done for concrete types on every target; generic and container holes remain (this round's raise #1)."},
+    {"item": "Raise #2: landing order and experimental gate", "status": "fixed", "evidence": "read", "note": "Stack #376: language track with no pkg/live, jsgen or std/live files (checked by path at 3fb337b), web track with a printed notice, help text and docs."},
+    {"item": "Raise #3: input objects on the web", "status": "fixed", "evidence": "real", "note": "Constructors compile to JS; record literals checked as inputs with optional nullable fields."},
+    {"item": "Raise #4/#6/#7: zero conformance fails, generics/effects docs, dang check --target", "status": "fixed", "evidence": "read", "note": "No fail lines in tests/js_conformance.txt; docs/lit/types/generics.md and language/effects.md; cmd/dang/check.go with TestCheckTarget. Raise #5 (open host) is open."}
+  ],
+  "calls": {
+    "emit-track": {"pick": "keep it in the language track, frozen: mark the surface provisional until a non-UI consumer exists", "why": "It is a self-contained, typed language feature with script uses the docs show (validation, logs), and moving it would make Live's types depend on a web-only language extension. But rows on signatures are permanent, so say they may change."},
+    "js-track": {"pick": "keep the JS backend in the web track", "why": "The web target refuses at check time what JS lacks, so a language feature landing without JS is safe; putting JS in the language track would make every language PR carry a second implementation for an experimental consumer."},
+    "held-mutation": {"pick": "keep, loosened for postfix ! and ?? inside the chain, with a message that does not say 'select its fields' at a field selection", "why": "Holding a mutation's result and re-sending on read was a real bug; the rule fixes it at the right place. `!` is not a new expression, it is part of reading the selection."},
+    "record-fields": {"pick": "type the fields of literals by the expected record; keep refusing decoded or already-typed values", "why": "Matches what l1 already does for generic calls, lists and arms, and keeps the check-time refusal of decoded data."},
+    "sealing": {"pick": "keep sealing", "why": "It is local, explained in one docs section, and the alternative was tried and failed for a stated reason. Revisit only if users trip on it."},
+    "node-view": {"pick": "agree, and land the ambiguity error first, in the module layer", "why": "Real: Node means the schema's or HTML's depending on import order. The ambiguity error fixes every such name for every import pair; View alone fixes one name."},
+    "land-as-cut": {"pick": "land as cut, with l5 holding for the generic/container holes", "why": "The order follows dependencies and the language track is clean at its top (no web code, docs anchors to web-only sections removed). l1-l4 can land now; l5 should carry the fixes to its own two rules. Rename recut/w1-emit's branch: it is language track."}
+  },
+  "defects": [
+    {
+      "title": "Opacity bypassed through a type variable: a generic == compares requests, toString prints them, JSON.encode fails at run time",
+      "severity": "important",
+      "track": "language",
+      "evidence": "real",
+      "repro": "dang.toml imports a schema with serverName (script or web target). same[a](x: a, y: a): Boolean! { x == y }; show[a](x: a): String! { toString(x) }; enc[a](x: a): String! { JSON.encode({{v: x}}) }; let q = GraphQL.query { serverName }; raise \"${same(q, q)} ${show(q)}\"; enc(q)",
+      "expected": "The opacity refusal ('a Query refuses text, == and JSON encoding') at the call that instantiates a with a Query.",
+      "actual": "All three builders accept. Interpreter: 'same: true; show: {{api: \"Test\", document: \"query Query { f0: serverName }\", ...}}'; on the web target same(user(name: \"b\").{{name}}, user(name: \"a\").{{name}}) is false (requests differ) where a script compares names; enc raises 'JSON.encode: json: unsupported type: func(context.Context, dang.ValueScope, map[string]dang.Value) (dang.Value, error)' at run time."
+    },
+    {
+      "title": "Must-use does not see Queries or Mutations inside a dropped list or record",
+      "severity": "important",
+      "track": "language",
+      "evidence": "real",
+      "repro": "Web target, inside update: `names.map { n => Mutation.addUser(name: n).{{name}} }` as a statement; or `{{m: Mutation.addUser(name: \"x\").{{name}}}}`; or `[serverName, serverName]` (also in a script with GraphQL.query values).",
+      "expected": "'this mutation is never sent: its value is dropped here', as for the bare statement, id(...) or an each block.",
+      "actual": "Accepted by RunDir, LoadDir(web) and CompileJS; nothing is sent."
+    },
+    {
+      "title": "A type name provided by two imports resolves by import order",
+      "severity": "important",
+      "track": "language",
+      "evidence": "real",
+      "repro": "Web target, a schema import Nodes declaring interface Node { id: ID! }. main.dang: import Nodes / import HTML / pick(n: Node!): ID! { n.id }. Swap the two imports.",
+      "expected": "The same verdict in both orders: an ambiguity error naming both imports.",
+      "actual": "Nodes first: Node is the schema's (the web rule then refuses holding it). HTML first: 'type Node takes type arguments: write Node[m]'. dang fmt sorts imports, so formatting can change which Node a file means."
+    },
+    {
+      "title": "Expected record type does not reach record-literal fields, and the error prints identical types",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "let a: {{c: Int}}! = {{c: 1}}   /   let b: {{xs: [Int!]!}}! = {{xs: []}}   /   let xs: [{{c: Int}}!]! = [{{c: 1}}]",
+      "expected": "Accepted, as let b: Box[Int]! = Box(1) is (or, at least, an error that shows where the types differ).",
+      "actual": "'cannot use {c: Int!}! as {c: Int}!: record fields must have exactly the same types'; for the empty list: 'cannot use {xs: [Int!]!}! as {xs: [Int!]!}!: record fields must have exactly the same types'."
+    },
+    {
+      "title": "Refusal of Mutation.f(x)!.name says 'select its fields' at a field selection",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "Web target, in a Live update: emit send(Mutation.rename(from: msg, to: \"b\")!.name).map { n => n }",
+      "expected": "Accepted, or a message that says `!` ends the expression and to write .name!.",
+      "actual": "'on the web target a GraphQL object can't be held: select its fields, Mutation.rename(from: msg, to: \"b\").{{ ... }}'"
+    },
+    {
+      "title": "Internal node name leads every reassignment type error",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "let f: Int! { let n: Int! = 1; n = \"x\"; n }",
+      "expected": "cannot assign String! to Int! n",
+      "actual": "Error: Reassignment.Infer: cannot assign String! to Int!: cannot use String! as Int!"
+    }
+  ],
+  "snippets": [
+    {
+      "title": "Opacity holds for concrete types only (script target, schema import, no target)",
+      "label": "real",
+      "lang": "dang",
+      "code": "import Test\n\nsame[a](x: a, y: a): Boolean! { x == y }\nshow[a](x: a): String! { toString(x) }\n\nlet q = GraphQL.query { serverName }\n\ndropped(n: Int!): Int! {\n  [q, q]\n  n\n}\n\nraise \"same: ${same(q, q)}; show: ${show(q)}\"",
+      "output": "Error: uncaught error: same: true; show: {{api: \"Test\", document: \"query Query { f0: serverName }\", variables: \"{}\", request: \"{\\\"api\\\":\\\"Test\\\",\\\"query\\\":\\\"query Query { f0: serverName }\\\",\\\"variables\\\":{},\\\"operationName\\\":\\\"Query\\\"}\"}}\n  --> web/probe_script/main.dang:13:1\n(the checker accepted the file, including the dropped [q, q])"
+    },
+    {
+      "title": "A generic JSON.encode passes every checker and fails at run time",
+      "label": "real",
+      "lang": "dang",
+      "code": "import Test\n\nenc[a](x: a): String! { JSON.encode({{v: x}}) }\n\nupdate(msg: String!): [String!]! {\n  [enc(serverName)]\n}\n\nprint(enc(serverName))",
+      "output": "LoadDir(web): ok   CompileJS: ok\nRunDir: Error: JSON.encode: json: unsupported type: func(context.Context, dang.ValueScope, map[string]dang.Value) (dang.Value, error)\n  --> web/probe_generic_encode.dang:3:25"
+    },
+    {
+      "title": "Must-use catches the bare mutation, not a list of them",
+      "label": "real",
+      "lang": "dang",
+      "code": "import Test\n\nid[a](x: a): a { x }\n\n# refused: this mutation is never sent: its value is dropped here; ...\nupdate(names: [String!]!): [String!]! {\n  id(Mutation.addUser(name: \"x\").{{name}})\n  names\n}\n\n# accepted by RunDir, LoadDir(web) and CompileJS; sends nothing\nupdate(names: [String!]!): [String!]! {\n  names.map { n => Mutation.addUser(name: n).{{name}} }\n  names\n}",
+      "output": "first: Error: this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: return it, or pass it on, for the host to send (a Live app imports Live and emits `send(...)`)\nsecond: --- PASS (accepted by all three, node output matches the interpreter)"
+    },
+    {
+      "title": "Which Node? Depends on import order",
+      "label": "real",
+      "lang": "dang",
+      "code": "# schema: interface Node { id: ID! }\nimport Nodes\nimport HTML\npick(n: Node!): ID! { n.id }\n\n# swapped:\nimport HTML\nimport Nodes\npick(n: Node!): ID! { n.id }",
+      "output": "Nodes first: Error: on the web target a GraphQL object can't be held, and n holds one: ...\nHTML first:  Error: type Node takes type arguments: write Node[m]"
+    }
+  ]
+}

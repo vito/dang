@@ -1,0 +1,200 @@
+{
+  "reviewer": "r4-runtime",
+  "perspective": "compiler and runtime engineer",
+  "tip": "a94de03",
+  "scores": {
+    "overall": {"round6": 6, "round7": 7},
+    "tracks": {"language": 8, "web": 6.5},
+    "areas": {"language": 7.5, "graphql": 8, "js-backend": 6, "live-host": 6, "docs": 7, "landability": 7.5}
+  },
+  "verdict": "The language track is ready to merge once an import-name collision is an error rather than first-import-wins; the JS backend now holds to its contract wherever there's a test, but it still gives silent wrong answers where there isn't one (nested Float display, every Regexp operation with empty matches or RE2-only syntax).",
+  "moved": "Up: every round-4 wrong answer I could reproduce in round 6 is fixed or now fails loudly (-7 / 2, non-local return and break, Numeric generics), the decoders agree on 66 of 71 rows of my round-6 table where 52 agreed before (the rest are float display, a loud 2^53 refusal and one error wording), input constructors compile, the web check refuses what JS lacks, and the conformance table has no `fail` lines and fails on unlisted tests. Not further: the contract is enforced only as far as the test corpus reaches. Areas it doesn't cover (Regexp, nested Floats) still give wrong answers with no error, and dang fmt can change which imported type a name means.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Display from a type-directed shape, not one-level markers. Replace floatKind's \"f\"/\"F\" and $dispFloats with a display descriptor compiled from the static type, recursive through List, Map, records, classes and nullables: \"f\" | [d] | {k: d} | map d. Record it on records and classes as $floatFields does today. Pass it for type variables the way numericKind passes Int-or-Float, and raise a JS-backend error where it can't be known (through a function value or an interface). Then delete the 'integral Float displays without .0' known exception from docs/lit/web-apps.md.",
+      "why": "The contract says the interpreter's answer or a loud failure. A [[Float!]!]! that is a plain local, a field default or a decoded field prints [[1, 2], [3]] in JS, and a decoded record's grid prints [-Inf, +Inf] because $dispFloat is mapped over arrays. Its type says Float, so the documented exception doesn't cover it. Nothing fails, and no test catches it.",
+      "area": "js-backend",
+      "track": "web",
+      "overall_after": 7.4,
+      "size": "M",
+      "verify": "experiments/round7/r4-runtime/probes_test.go reports `agree` for `case floats`, `generic floats` and `erased_floats`; the `res grid in rec`, `res float matrix` and `res root record` rows of agree_test.go report `same`; a tests/test_float_display_nested.dang is listed `pass`.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Give Regexp one semantics. Either ship a RE2 port (re2js) in the runtime, or: (a) implement Go's iteration in matchAll/replaceMatches/rewriteMatches/splitMatches, where an empty match next to the previous match is skipped; (b) implement Go's template expansion, where $name takes the longest word and a missing group expands to empty; (c) have $re refuse, with a JS-backend error, any syntax it can't translate exactly ((?U), negated POSIX classes, \\s, mid-pattern flags), and check literal patterns at compile time. Then add a differential table of about 50 (pattern, input, operation) rows that both backends must agree on.",
+      "why": "$re is a regex-to-regex text rewrite. On ten one-line probes it gives a different answer with no error: (?U)a+ matches aaa, [[:^digit:]]+ matches nothing, \\s splits on NBSP, \"$1x\" becomes \"$<1x>\", \"$3\" stays literal, and every empty-match case gives extra matches. Regexps parse user input, so this is where a web app would go quietly wrong.",
+      "area": "js-backend",
+      "track": "web",
+      "overall_after": 7.4,
+      "size": "M",
+      "verify": "The `strings` and `regexp syntax` programs in probes_test.go report `agree`, or the JS build stops with a JS-backend error; the new table runs in TestJSConformance.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "Make a type name that two imports provide an error where it is used, naming both modules and suggesting the qualified spelling (Test.Node, HTML.Node). Do it in the module resolution of l2-modules, for std modules and schemas alike. The Node → View rename can follow.",
+      "why": "Today the first import wins and dang fmt sorts imports. A module that imports Test then HTML and writes `Node` checks, and after dang fmt it fails with `type Node takes type arguments`. A formatter must never change which declaration a name refers to, and two Relay-style schemas both define Node.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 7.25,
+      "size": "S",
+      "verify": "node_order_test.go: all four variants report the same ambiguity error; a golden for two schema imports that both define Node.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Run the `graphql` rows of js_conformance.txt under node too. Start the test GraphQL server the interpreter's tests use, point the bundle's $gq transport at it (a node fetch shim), and compare the output as for `pass` rows.",
+      "why": "Every tests/test_*.dang that queries is exempt from the contract test, and that is exactly the code the web target exists to compile. The decoders now agree only because tests/web/decoders checks them case by case. Whole programs that query are never compared.",
+      "area": "js-backend",
+      "track": "web",
+      "overall_after": 7.2,
+      "size": "M",
+      "verify": "No `graphql` status remains in js_conformance.txt, or each one that remains gives a reason.",
+      "evidence": "read"
+    },
+    {
+      "rank": 5,
+      "change": "Have CompileJS return a struct with the code plus what hosts scrape from it today: the exports, the GraphQL imports queried or mutated, and whether the program mutates. Then delete exportsLive's search for \"\\nreturn {\\n\" and pkg/live/graphql.go's gqlRoot regexp.",
+      "why": "The static-site refusal and the proxy's view of which imports an app uses depend on how generated code is spelled. A codegen change would pass silently.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 7.15,
+      "size": "S",
+      "verify": "grep finds no regexp or strings search over compiled JS in pkg/live outside tests.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "Test the client that ships. Run pkg/live/client.js itself under a DOM shim in TestJSMatchesServer instead of testdata/replay.js, with one queue for answers and events in both modes.",
+      "why": "Mutations are sent only once because client.js does one fetch with no retry, and no test runs client.js. replay.js is a third host, written to agree with the server.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 7.1,
+      "size": "M",
+      "verify": "TestJSMatchesServer loads client.js; an event fired while a query is pending produces the same log in both modes.",
+      "evidence": "read"
+    },
+    {
+      "rank": 7,
+      "change": "Reset a lazy top-level binding to $UNSET when its initializer throws (jsDeclLazy in jsgen.go), and pass the optional named arguments of wide functions (HTML tags) as one object.",
+      "why": "After a failed initializer, every later read raises `cycle initializing x` instead of the error. Positional 40-argument calls are most of a small app's bundle.",
+      "area": "js-backend",
+      "track": "web",
+      "overall_after": 7.05,
+      "size": "S",
+      "verify": "A bundle whose top-level initializer raised raises the same error on a second read; the counters bundle shrinks.",
+      "evidence": "read"
+    }
+  ],
+  "lower": [
+    "Growing the 'known exceptions' list in docs/lit/web-apps.md instead of fixing what it covers: the contract is only worth something while that list shrinks.",
+    "Translating more RE2 syntax with more textual rewrites in $re, without a differential table: each rewrite is another place to be silently wrong.",
+    "Moving the JS backend into the language track before regexps and nested Float display agree: main would take on silent wrong answers.",
+    "Replacing the held-mutation rule by having the compiler infer which fields a held mutation result will be read for. It's whole-function selection inference over a lazy object model, and it fails in the cases that matter (a result passed to a function or returned).",
+    "Making methods immutable and typing function-valued fields by their first use: that reintroduces inference order dependence, which sealing avoids.",
+    "Compiling functions as async or generators so reads can wait: the runtime's handler stack, getters and block-taking builtins assume run-to-completion (recalled from round 6)."
+  ],
+  "ceiling": {
+    "score": 8.5,
+    "blocked_by": "Two hand-written implementations of one language, with types erased on the JS side (53-bit Int, Int and Float indistinguishable at run time, and a regex engine that isn't RE2), stay a standing cost that only differential tests keep down. GraphQL objects are lazy, which forces rules like held-mutation into the type system. The page re-renders the whole view to an HTML string per event and morphs by position."
+  },
+  "round6_followup": [
+    {"item": "Defect: input constructors pass the web check and fail the JS build", "status": "fixed", "evidence": "real", "note": "`req input ctor` and `mut input ctor` are `same`: {\"v0\":1.5,\"v1\":{\"status\":\"UP\"}} and {\"v0\":{\"name\":\"n\"}} in both backends."},
+    {"item": "Defect: the two response decoders disagree on null, missing, unknown-enum and unknown-union data", "status": "fixed", "evidence": "real", "note": "All four rows are `same` now: null and missing raise `users[0].name: null is not allowed for String!`, an unknown enum value is kept, an unknown union member is {{}}. A non-JSON body differs only in wording (`invalid JSON:` prefix in JS)."},
+    {"item": "Defect: a nested list of Floats in a record displays as [-Inf, +Inf] in JS", "status": "open", "evidence": "real", "note": "Unchanged, and broader than decoding: any [[Float!]!]! local, field default or generic result prints without .0."},
+    {"item": "Defect: JS computes -7 / 2 as -3.5, plus three more round-4 wrong answers", "status": "partly", "evidence": "real", "note": "Integer division, non-local return and break, and half[a: Numeric](7) now agree, and an Int past 2^53 raises a JS-backend error. Floats shown through a type variable, a Map or a nested list still drop .0. The first two are documented exceptions; the nested-list case is not."},
+    {"item": "Defect: web-target YAML, TOML or a 64-bit literal checks and fails only in the JS build", "status": "fixed", "evidence": "real", "note": "Refused at check time by both, with one message: `YAML is unavailable on the web target: compiled to JS, …`."},
+    {"item": "Defect: JSON.encode of a Query raises naming a Go type, and encodes in JS", "status": "fixed", "evidence": "real", "note": "Opaque: both refuse it at check time, `cannot encode GraphQL.Query[String!]! as JSON: a query is opaque…`."},
+    {"item": "Rank 1: close the JS conformance table and fix what it hides", "status": "partly", "evidence": "real", "note": "No fail/outdiff lines; an unlisted test fails TestJSConformance (read); 320 subtests pass (real). The four programs it hid are fixed or now fail loudly, except Float display. Not done: the `graphql` rows are still exempt from the run."},
+    {"item": "Rank 2: one decoder contract and a differential test", "status": "fixed", "evidence": "real", "note": "Written up in docs/lit/web-apps.md#js-contract and enforced by tests/web/decoders; 66 of 71 of my round-6 rows agree."},
+    {"item": "Rank 3: compile input-object constructors in the JS backend", "status": "fixed", "evidence": "real", "note": "$input builds the record with unset fields left out, as the interpreter does."}
+  ],
+  "calls": {
+    "emit-track": {"pick": "keep it in the language track, unfrozen", "why": "It's synchronous, one-shot dispatch to a dynamically scoped handler with no captured continuation, so it costs little in both backends, and they agree on it under recursion, nested collects and re-emitting clauses. Validation and logging are consumers already (the docs show both); freezing it would only delay finding the next one."},
+    "js-track": {"pick": "keep it in the web track", "why": "Its contract holds only as far as the test corpus reaches: Regexp and nested Float display still give silent wrong answers. Main should not take on a backend that can do that."},
+    "held-mutation": {"pick": "keep it, and loosen it so `!` and `??` may sit inside the chain before the final data selection", "why": "The rule makes up for a lazy object model, where each read re-runs the chain. Refusing to hold the object is the honest fix short of making mutation calls strict. `!` and `??` are pure checks on the decoded parent, so `Mutation.f(x)!.id` can compile to selecting id and asserting non-null, with no second send."},
+    "record-fields": {"pick": "type the fields by the expected record for literals, and keep refusing decoded values", "why": "Records are values: a write through an alias goes to a copy in both backends (tested). So typing `{{c: 1}}` as {{c: Int}} where one is expected can't break anything. Decoded data keeps its check-time refusal rather than becoming a runtime decode error."},
+    "sealing": {"pick": "keep sealing", "why": "Records and objects are copied, so a reassignable member that consumes a covariant parameter is the only way to break variance, and sealing closes exactly that. Typing function fields by their first use would bring back the order dependence that sealing avoids."},
+    "node-view": {"pick": "agree, but land the ambiguity error first, in the language track", "why": "The rename fixes only HTML against a schema; two schema imports collide the same way. Today dang fmt changes which Node a module means, which is a correctness bug on its own."},
+    "land-as-cut": {"pick": "land as cut, with the import-ambiguity error added to l2-modules", "why": "Each layer builds on the one below and reads as one change once the generated parser files (dang.peg.go, treesitter parser.c, most of the +36k/+41k/+45k counts) are skipped. Rename recut/w1-emit so its branch name matches its track."}
+  },
+  "defects": [
+    {
+      "title": "Nested Float lists display without .0 in JS, and as [-Inf, +Inf] in a decoded record",
+      "severity": "important",
+      "track": "web",
+      "evidence": "real",
+      "repro": "let grid: [[Float!]!]! = [[1.0, 2.5], [3.0]]\nprint(grid)\nprint({{ok: [[1.0]]}})\n# web target, schema field grid: [[Float!]!]! on User:\ntoString(users.{{grid}}.decode(\"{\\\"data\\\":{\\\"f0\\\":[{\\\"grid\\\":[[1,2.5],[3]]}]}}\"))",
+      "expected": "[[1.0, 2.5], [3.0]] / {{ok: [[1.0]]}} / [{{grid: [[1.0, 2.5], [3.0]]}}]",
+      "actual": "JS: [[1, 2.5], [3]] / {{ok: [[1]]}} / [{{grid: [-Inf, +Inf]}}]"
+    },
+    {
+      "title": "Regexp operations give other answers in JS, with no error",
+      "severity": "important",
+      "track": "web",
+      "evidence": "real",
+      "repro": "print(\"aaa\".replaceMatches(Regexp(\"a*\"), \"-\"))\nprint(\"a,b,,c\".splitMatches(Regexp(\",*\")))\nprint(\"aaa\".match(Regexp(\"(?U)a+\"))!.string)\nprint(\"a1:b\".matchAll(Regexp(\"[[:^digit:]]+\")).map { m => m.string })\nprint(\"ab\".replaceMatches(Regexp(\"(a)\"), \"$1x\"))",
+      "expected": "- / [\"a\", \"b\", \"c\"] / a / [\"a\", \":b\"] / b",
+      "actual": "JS: -- / [\"a\", \"\", \"b\", \"\", \"c\"] / aaa / [] / $<1x>b"
+    },
+    {
+      "title": "dang fmt changes which imported type a name means",
+      "severity": "important",
+      "track": "language",
+      "evidence": "real",
+      "repro": "dang.toml: target = \"web\", [imports.Test] schema with `interface Node`. main.dang:\nimport Test\nimport HTML\n\nlet n: Node = null\nprint(\"checked\")\n# then dang fmt (sorts to HTML, Test)",
+      "expected": "The same verdict before and after formatting; better, an ambiguity error naming Test.Node and HTML.Node.",
+      "actual": "As written: prints `checked`. After fmt: `type Node takes type arguments: write Node[m]`."
+    },
+    {
+      "title": "A response that isn't JSON raises with different wording in the two backends",
+      "severity": "minor",
+      "track": "web",
+      "evidence": "real",
+      "repro": "toString(users.{{name}}.decode(\"oops\"))",
+      "expected": "One message",
+      "actual": "Interpreter: GraphQL response: invalid character 'o' looking for beginning of value. JS: GraphQL response: invalid JSON: invalid character 'o' looking for beginning of value"
+    },
+    {
+      "title": "A lazy top-level binding whose initializer threw reads as a cycle afterwards",
+      "severity": "minor",
+      "track": "web",
+      "evidence": "read",
+      "repro": "jsgen.go jsDeclLazy: x$v is set to $INIT before the initializer runs and never reset when it throws.",
+      "expected": "A second read raises the initializer's error again.",
+      "actual": "A second read raises `cycle initializing x`."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "My round-6 agreement table at the tip: 66 of 71 rows agree, up from 52",
+      "label": "real",
+      "lang": "text",
+      "code": "experiments/round7/r4-runtime/agree_test.go (the round-6 cases unchanged), web target, interpreter vs JS bundle under node",
+      "output": "same mut input ctor       {\"v0\":{\"name\":\"n\"}}\nsame res enum unknown     [{{status: Status.SIDEWAYS}}]\nsame res null non-null    raised: users[0].name: null is not allowed for String!\nsame res union unknown    [{{}}]\nsame js yaml              REFUSED: Error: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet\nsame val json             REFUSED: Error: cannot encode GraphQL.Query[String!]! as JSON: a query is opaque, a request rather than the data it would fetch\nDIFF res grid in rec\n      interpreter: [{{grid: [[1.0, 2.5], [3.0]]}}]\n      js:          [{{grid: [-Inf, +Inf]}}]\n5 of 71 cases differ"
+    },
+    {
+      "title": "Regexps: same program, other answers, no error",
+      "label": "real",
+      "lang": "text",
+      "code": "\"aaa\".replaceMatches(Regexp(\"a*\"), \"-\")\n\"a,b,,c\".splitMatches(Regexp(\",*\"))\n\"aaa\".match(Regexp(\"(?U)a+\"))!.string\n\"a\\u00a0b\".splitMatches(Regexp(\"\\\\s\")).length\n\"ab\".replaceMatches(Regexp(\"(a)(b)\"), \"$2$1$3\")",
+      "output": "  I -\n  J --\n  I [\"a\", \"b\", \"c\"]\n  J [\"a\", \"\", \"b\", \"\", \"c\"]\n  I a\n  J aaa\n  I 1\n  J 2\n  I ba\n  J ba$3"
+    },
+    {
+      "title": "The round-4 wrong answers are fixed or now fail loudly",
+      "label": "real",
+      "lang": "text",
+      "code": "print(-7 / 2); print(7 / -2); print(-xs.length / 2)\nf(1) { \"top\" }   # a block's return through recursion\nhalf[a: Numeric](7)\ntoString(-big - 5)   # big = 2^53 - 1",
+      "output": "negative_int_division: -3, -3, -1 in both\nnonlocal_return: agree  returned from f(1)\nnonlocal_break:  agree  h(2) saw: broke out of the h(1) call\nhalf(7): 3 in both\n  I -9007199254740996\n  J ERROR: $Unsupported [Error]: integer overflow: -9007199254740996 is outside the JS backend's 53-bit Int range"
+    },
+    {
+      "title": "dang fmt flips which Node a module means",
+      "label": "real",
+      "lang": "text",
+      "code": "import Test   # a schema with interface Node\nimport HTML\n\nlet n: Node = null\nprint(\"checked\")",
+      "output": "as written: out=\"checked\\n\" err=<nil>\nafter fmt (import HTML / import Test): Error: type Node takes type arguments: write Node[m]"
+    }
+  ]
+}

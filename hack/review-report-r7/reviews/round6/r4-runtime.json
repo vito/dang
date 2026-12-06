@@ -1,0 +1,183 @@
+{
+  "reviewer": "r4-runtime",
+  "perspective": "compiler and runtime engineer",
+  "tip": "397a212",
+  "scores": {
+    "overall": {"round4": 5, "round5": 5, "round6": 6},
+    "areas": {"language": null, "graphql": 7, "js-backend": 4, "live-host": 6, "docs": null, "landability": 5}
+  },
+  "verdict": "The web target is the right shape (one planner writes every request, so the two backends send byte-identical ones), but the JS backend under it has not moved since round 4: it still computes wrong answers silently, and its response decoder is a second implementation that disagrees with the interpreter's on anything but a well-formed response.",
+  "moved": "Up: the checker no longer models the backend, every round-5 disagreement about reads is gone by construction, 52 of 71 probes agree across backends (every request the build accepts, and every well-formed result but the display of nested Float lists), and inference for non-web programs allocates exactly what it did at the round-4 tip. Not up further: all four round-4 wrong-answer programs still differ at the tip, the conformance table is unchanged (303 pass, 4 fail tolerated), and input constructors are a new check-accepts, build-refuses case.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Close the JS conformance table and fix what it hides. (a) TestJSConformance fails on any tests/test_*.dang missing from js_conformance.txt and on any `fail` or `outdiff` line. (b) UnaryMinus.Infer records its type and jsgen's arith/display call failAt when an operand's numeric type is missing or a type variable, instead of taking the Float path. (c) $Return and $Break carry a per-activation token (allocated in the function when catchReturn / at the $catchBreak site), not a static id. (d) Arithmetic on [a: Numeric] and Floats shown through a type variable, Map or nested list either get a runtime tag/dictionary or are refused at compile time.",
+      "why": "A second backend is only worth having if a program that compiles means the same thing. Today `-7 / 2` prints -3.5, a block's `return` through recursion exits the wrong frame, and a Numeric generic divides Ints as Floats, all without a diagnostic; four such programs sit in the table as `fail` and the suite is green.",
+      "area": "js-backend",
+      "overall_after": 7,
+      "size": "M",
+      "verify": "experiments/js-disagreements/run.sh prints `agree` for all four programs; js_conformance.txt has no `fail` line; adding a new tests/test_x.dang without a table line fails TestJSConformance.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Give the response decoder one contract and a differential test. Decide, for a field typed non-null that arrives null or missing, an enum value the schema lacks, and a __typename no fragment names, whether decode raises (I would: raise, with one message) and make convertGraphQLResultToModule and runtime.js $gqMat/$gqRec do the same; fix $dispFloats for nested lists. Move the `res` rows of experiments/round6/agree_test.go into pkg/dang as a table both backends must agree on.",
+      "why": "Requests come from one planner; results come from two hand-written decoders. They agree on well-formed data and split on schema drift, which is what production sees: the interpreter accepts an unknown enum value where JS fails the whole query; JS puts null in a `String!` where the interpreter raises; an unknown union member raises in one and is an empty record in the other. So `--server` and the JS bundle are not interchangeable exactly when something is going wrong.",
+      "area": "graphql",
+      "overall_after": 6.6,
+      "size": "M",
+      "verify": "experiments/round6/run.sh: every `res` row reports `same` except Int past 2^53, which stays a documented difference.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "Compile input-object constructors in the JS backend: `CreateUserInput(name: n)` builds the record the interpreter builds, unset fields left out of the variables. Until then, refuse the constructor in the checker on the web target with the record spelling in the message.",
+      "why": "It is the one GraphQL construct where the web-target checker and the build still disagree: the check and `dang serve --server` accept it and send {\"v0\":{\"name\":\"n\"}}; `dang serve` and `dang build` fail with `unresolved name \"CreateUserInput\"`. The only spelling both accept needs a cast on every nullable field and sends explicit nulls.",
+      "area": "js-backend",
+      "overall_after": 6.5,
+      "size": "S",
+      "verify": "Rows `req input ctor` and `mut input ctor` of experiments/round6/agree_test.go report `same`, with the variables the interpreter writes.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Test the client that ships. Run pkg/live/client.js itself (both branches, the pump, morph) under a DOM shim in TestJSMatchesServer instead of testdata/replay.js, and give both branches one queue so an answer and an event are ordered the same way in both modes.",
+      "why": "replay.js is a third host written to agree with the server; the shipped JS branch lets events interleave with a query in flight while `--server` holds them behind it. Once-only sending for mutations now rests on client.js doing one fetch with no retry, which no test executes.",
+      "area": "live-host",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "TestJSMatchesServer loads client.js; a scripted event fired while a query is pending produces the same log in both modes.",
+      "evidence": "read"
+    },
+    {
+      "rank": 5,
+      "change": "On the web target, have the checker ask the backend's own predicates (jsUnsupportedStatic, the 53-bit literal test) per node and report what the JS backend lacks at check time.",
+      "why": "A module that declares target = \"web\" exists to be compiled to JS, yet YAML/TOML statics and a 64-bit literal check and run under `dang <dir>` and `--server` and fail only in the build. It is a per-node lookup of predicates the backend already exports, not the reach modelling round 5 rejected.",
+      "area": "js-backend",
+      "overall_after": 6.2,
+      "size": "S",
+      "verify": "The four `js …` rows of experiments/round6/agree_test.go report `same`: refused by both with one message.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "Have CompileJS return what hosts scrape from its output: the exported names, the query manifest and whether the program mutates, replacing exportsLive's search for \"\\nreturn {\\n\" and the regexes over `$gqQuery(` / `$gqMutation(`.",
+      "why": "The static-site refusal and now the mutation handling depend on the spelling of generated code; a codegen change (hoisting the api name, as the document already is) would pass silently.",
+      "area": "live-host",
+      "overall_after": 6.2,
+      "size": "S",
+      "verify": "grep finds no regexp or strings.Contains over compiled JS in pkg/live; site and host tests pass.",
+      "evidence": "read"
+    },
+    {
+      "rank": 7,
+      "change": "Reset a lazy top-level binding to unset when its initializer throws (jsgen.go's jsDeclLazy), and pass optional named arguments of wide functions (HTML's tags take about 40) as one object.",
+      "why": "The first makes every later read of a failed `live` report `cycle initializing live` instead of the error; the second is most of a small app's bundle and a 40-argument call per element per render.",
+      "area": "js-backend",
+      "overall_after": 6.1,
+      "size": "S",
+      "verify": "A bundle whose `live` initializer raised raises the same error on a second read; the counters bundle shrinks.",
+      "evidence": "recalled"
+    }
+  ],
+  "lower": [
+    "Letting handles flow as lazy values with a JS chain runtime: a third implementation of GraphQL building beside the planner and the interpreter's chains, dynamic documents the proxy can't allow-list, and it lands on a decoder that already disagrees.",
+    "Bringing back any checker that mirrors what the backend compiles (the round-5 reach graph): it disagreed in both directions and cost 5% of inference memory, which the tip gives back.",
+    "Making a mutation a Query that hosts tell apart at run time: once-only sending would rest on a tag instead of a type and a builder name.",
+    "Omitting null fields when encoding variables in one place only, or as a silent default: the two backends' requests are identical today and that is the stack's best property.",
+    "Compiling functions as async or generators to let reads wait: the runtime's handler stack, getters and block-taking builtins assume run-to-completion."
+  ],
+  "ceiling": {
+    "score": 8.5,
+    "blocked_by": "Two hand-written implementations of one language with erased types on the JS side (53-bit Int, Int and Float indistinguishable at run time) stay a standing cost that only tests hold down; handles don't flow, so Dagger-style chains have no web form; and the page re-renders the whole view to an HTML string per event with a positional morph."
+  },
+  "calls": {
+    "handles": {"pick": "keep", "why": "A JS chain runtime is a third GraphQL implementation and gives up the exact-document allow-list; if ordinary Dang is wanted, a host-run block is the honest form, since it is `--server` for one expression. Not before the decoders agree."},
+    "target": {"pick": "keep", "why": "One target per build, pinned at the root, is what makes the caches a plain (dir, target) key: measured, non-web inference allocates the same bytes and objects as before the target existed. A library that must serve both exports queries."},
+    "mutation-types": {"pick": "two types, no Operation: GraphQL.run(q) and GraphQL.send(m)", "why": "The static split is what lets hosts enforce once-only without a run-time tag; Operation exists only so run can take either, and run/send mirrors Live's fetch/send."},
+    "input-nulls": {"pick": "add input constructors to the JS backend", "why": "It removes the last check/build disagreement in GraphQL and keeps null meaning null: a constructor omits unset fields, a record sends what is written, in both backends."},
+    "statement-mutation": {"pick": "keep the error", "why": "A statement that type-checks and does nothing is the worst outcome on a target where nothing runs; the last-statement exception is a wart worth a test, not a reason to relax it."},
+    "multi-root": {"pick": "keep", "why": "One document is one request and the unit the hosts send once; splitting it buys no atomicity GraphQL doesn't give."},
+    "cache-drop": {"pick": "keep", "why": "Coarse and correct. Anything finer needs to know what a mutation touches, which the host can't."}
+  },
+  "defects": [
+    {
+      "title": "Input constructors pass the web-target check and --server, and fail the JS build",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "dang.toml: target = \"web\" with a schema whose Mutation has createUser(input: CreateUserInput!). main.dang: pub out: String! { Mutation.createUser(input: CreateUserInput(name: \"n\")).{{id}}.variables }",
+      "expected": "One verdict: compiled by both, or refused by the checker.",
+      "actual": "Interpreter: {\"v0\":{\"name\":\"n\"}}. CompileJS: js: unsupported: main.dang:6:30: unresolved name \"CreateUserInput\"."
+    },
+    {
+      "title": "The two response decoders disagree on null, missing, unknown-enum and unknown-union data",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "users.{{name}}.decode(\"{\\\"data\\\":{\\\"f0\\\":[{\\\"name\\\":null}]}}\"); users.{{status}}.decode of status \"SIDEWAYS\"; a search selection of ... on User / ... on Post decoding __typename \"Comment\"; users.{{name}}.decode of [{}]",
+      "expected": "The same value or the same error from the interpreter and the JS bundle.",
+      "actual": "null name: interpreter raises `null is not allowed for String`, JS returns [{{name: null}}] in a String!. Unknown enum: interpreter returns Status.SIDEWAYS, JS raises. Unknown __typename: interpreter raises, JS returns [{{}}]. Missing key: [{{}}] against [{{name: null}}]."
+    },
+    {
+      "title": "A nested list of Floats selected in a record displays as [-Inf, +Inf] in JS",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "Schema field grid: [[Float!]!]! on User. toString(users.{{grid}}.decode(\"{\\\"data\\\":{\\\"f0\\\":[{\\\"grid\\\":[[1,2.5],[3]]}]}}\"))",
+      "expected": "[{{grid: [[1.0, 2.5], [3.0]]}}]",
+      "actual": "[{{grid: [-Inf, +Inf]}}] (and a root matrix leaf prints [[1, 2.5], [3]])"
+    },
+    {
+      "title": "JS computes -7 / 2 as -3.5, and three more round-4 wrong answers are unchanged",
+      "severity": "important",
+      "evidence": "real",
+      "repro": "sh experiments/js-disagreements/run.sh (negative_int_division, nonlocal_return, nonlocal_break, erased_floats)",
+      "expected": "What the interpreter prints, or a compile error.",
+      "actual": "-7 / 2 is -3.5 and 7 / -2 is -3.5; a block's return through a recursive call continues the outer frame; half[a: Numeric](7) is 3.5; show(2.0) is 2."
+    },
+    {
+      "title": "A web-target module using YAML, TOML or a 64-bit literal checks and serves with --server, and fails the JS build",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "target = \"web\"; pub out: String! { toString(YAML.encode({{a: 1}})) }",
+      "expected": "Refused where the module is checked, since the target is JS.",
+      "actual": "Interpreter prints `a: 1`; CompileJS: YAML encoding and decoding are not supported by the JS backend yet."
+    },
+    {
+      "title": "JSON.encode of a Query raises in the interpreter, naming a Go type, and encodes in JS",
+      "severity": "minor",
+      "evidence": "real",
+      "repro": "target = \"web\"; pub out: String! { JSON.encode(serverName) }",
+      "expected": "The same in both; a type error would do.",
+      "actual": "Interpreter: JSON.encode: json: unsupported type: func(context.Context, dang.ValueScope, map[string]dang.Value) (dang.Value, error). JS: {\"api\":\"Test\",\"document\":\"query Query { f0: serverName }\",...}"
+    }
+  ],
+  "snippets": [
+    {
+      "title": "Requests are byte-identical across backends, mutations and odd floats included",
+      "label": "real",
+      "lang": "dang",
+      "code": "near(lat: 2.0, lon: 1.5, tags: [\"a\", \"b\"]).{{name}}.request\nnear(lat: 0.0000001).{{name}}.variables\nGraphQL.mutation { {{a: Mutation.addUser(name: \"a\").{{id}}, gone: Mutation.deleteUser(id: \"1\")}} }.request",
+      "output": "same req float            {\"api\":\"Test\",\"query\":\"query Query($v0: Float!, $v1: Float, $v2: [String!]) { f0: near(lat: $v0, lon: $v1, tags: $v2) { name } }\",\"variables\":{\"v0\":2,\"v1\":1.5,\"v2\":[\"a\",\"b\"]},\"operationName\":\"Query\"}\nsame req float tiny       {\"v0\":1e-7}\nsame mut two roots        {\"api\":\"Test\",\"query\":\"mutation Mutation($v0: String!, $v1: ID!) { f0: addUser(name: $v0) { id } f1: deleteUser(id: $v1) }\",\"variables\":{\"v0\":\"a\",\"v1\":\"1\"},\"operationName\":\"Mutation\"}"
+    },
+    {
+      "title": "Results differ once a response isn't what the schema promised",
+      "label": "real",
+      "lang": "text",
+      "code": "users.{{name}}.decode    of {\"data\":{\"f0\":[{\"name\":null}]}}\nusers.{{status}}.decode  of {\"data\":{\"f0\":[{\"status\":\"SIDEWAYS\"}]}}\nsearch(…).{{ ... on User {{name}}, ... on Post {{title}} }}.decode of [{\"__typename\":\"Comment\"}]",
+      "output": "interpreter: raised: ObjectSelection.convertGraphQLResultToModule: converting field \"name\": null is not allowed for String\njs:          [{{name: null}}]\ninterpreter: [{{status: Status.SIDEWAYS}}]\njs:          raised: [0].status: invalid enum value \"SIDEWAYS\"\ninterpreter: raised: no inline fragment matched __typename \"Comment\"\njs:          [{{}}]"
+    },
+    {
+      "title": "The one GraphQL construct the checker accepts and the build refuses",
+      "label": "real",
+      "lang": "dang",
+      "code": "# dang.toml: target = \"web\"\npub out: String! {\n  Mutation.createUser(input: CreateUserInput(name: \"n\")).{{id}}.variables\n}",
+      "output": "interpreter: {\"v0\":{\"name\":\"n\"}}\njs:          REFUSED: BACKEND main.dang:6:30: unresolved name \"CreateUserInput\""
+    },
+    {
+      "title": "Still at the tip: the JS backend's arithmetic, and what the target cost",
+      "label": "real",
+      "lang": "text",
+      "code": "print(-7 / 2)   # experiments/js-disagreements/negative_int_division.dang\n\n# experiments/live-check/bench.sh: inference of a 22.5k-line script with no\n# GraphQL, the round-4 tip (c7b5f82) against 397a212",
+      "output": "interpreter: -3\njs:          -3.5\n\n                  │   B/op (old)   │   B/op (new)   vs base\nReachInferFile-32   145.8Mi ± 0%     145.6Mi ± 0%   -0.16% (p=0.041 n=6)\nReachInferDir-32    39.67Mi ± 0%     39.67Mi ± 0%        ~ (p=0.818 n=6)\n                  │ allocs/op (old) │ allocs/op (new)\nReachInferFile-32    2.053M ± 0%      2.053M ± 0%        ~ (p=0.078 n=6)"
+    }
+  ]
+}

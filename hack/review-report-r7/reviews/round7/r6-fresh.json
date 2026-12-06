@@ -1,0 +1,185 @@
+{
+  "reviewer": "r6-fresh",
+  "perspective": "cold reader",
+  "tip": "a94de03",
+  "scores": {
+    "overall": {"round6": 6, "round7": 7.5},
+    "tracks": {"language": 8, "web": 7},
+    "areas": {"language": 8, "graphql": 8, "js-backend": 7, "live-host": 7, "docs": 7, "landability": 7}
+  },
+  "verdict": "I would merge the language track once its CI is green and record literals stop failing with errors that print the same type twice, and I would build on the experimental web track as it is: every round-6 defect is gone, and the app I wrote from the docs now reads the way I first tried to write it, then runs the same on both hosts.",
+  "moved": "Up 1.5. All eight of my round-6 defects are fixed or moot (real: 46 probes re-run), the app now uses input constructors with no casts and sends no nulls (real), the stack is 12 squashed PRs whose descriptions match the tree, and docs/lit now teaches generics, effects and a web app. Held back by red CI on 7 of the 12 PRs, 19 superseded drafts still open, and the plain-record expected-type errors.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Type a record literal's fields by an expected record type, as input records already are: `{{c: 1}}`, `{{c: null}}` and `{{xs: []}}` where `{{c: Int}}`/`{{xs: [Int!]!}}` is expected are accepted. Keep refusing at check time a decoded value whose type differs. Where a record is still refused, name the field and its two types; never print `cannot use T as T`.",
+      "why": "This is the one stumble left in the language track that a newcomer hits on day one. The error prints the same type on both sides (`cannot use {c: Int}! as {c: Int}!`), so the reader has nothing to act on. It is also inconsistent: the same literal is accepted as a GraphQL input record since round 6's fix.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 8,
+      "size": "M",
+      "verify": "The three `run` snippets in the defects pass. A test in pkg/dang asserts that every `cannot use X as Y` record error has X != Y as printed and names a field.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Make the stack readable as the only stack. Get each of #363–#374 green on its own. The red I opened on #367 is a 5s bound in TestFormat/TestNestedOneLineBlocksFormatQuickly and a gqlserver `timed out waiting for service configuration`, so widen or retry those. Close the 19 superseded drafts (#335–#359) with a pointer to #376. Rename `recut/w1-emit`, which sits in the language track. Say in each description which large files are generated (treesitter/src/parser.c is +35k/-34k in #366 and +38k/-32k in #369).",
+      "why": "A cold reader takes a red check as 'not finished', and 31 open drafts as 'which ones are current?'. The cut itself is good, and these are cheap to fix.",
+      "area": "landability",
+      "track": "language",
+      "overall_after": 8,
+      "size": "S",
+      "verify": "`gh pr checks` passes for each of 363–374; `gh pr list --state open` shows only the stack's 12 PRs; `gh pr view 366` names parser.c as generated.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "Give web apps a test story with no Go: `dang test <app>` (or a tests/ directory under the app's dang.toml) that drives `update` with messages, answers commands from fixtures through a fake host, and asserts on views and on a mutation's variables.",
+      "why": "Exercising my app still took a Go test in pkg/live built on unexported helpers (TestR7Fresh). Someone outside this repository has only `dang serve` and a browser, and now that writes work, an untested write path is what they would ship.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 8,
+      "size": "M",
+      "verify": "testdata/r7fresh gains a .dang test that drives Load, Add and a failing Remove with canned responses and asserts that the rename sends {\"name\":\"Dr. Jane Smith\"}, run by one dang command.",
+      "evidence": "read"
+    },
+    {
+      "rank": 4,
+      "change": "Guard the shared credential. `dang serve` refuses a non-loopback --addr for an app whose manifest holds a mutation unless a flag acknowledges it, and 'Who sends the queries' says that such an app is a single-user tool.",
+      "why": "The docs now say 'the more so for an app that mutates', which is advice, not a default. Anyone who reaches the port runs the app's mutations as the token's owner.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 7.75,
+      "size": "S",
+      "verify": "A TestHost case: a mutating app with --addr :8080 fails to start without the flag and starts with it.",
+      "evidence": "read"
+    },
+    {
+      "rank": 5,
+      "change": "On the web target, give `Mutation.f(x)!.id` the hint the script target gives (golden held_mutation_asserted_nullable: 'assert after the selection'), not the generic 'select its fields, createUser.{{ ... }}'.",
+      "why": "I had selected `.id`, so being told to select fields sent me looking in the wrong place. The script target already knows the right answer.",
+      "area": "graphql",
+      "track": "web",
+      "overall_after": 7.75,
+      "size": "S",
+      "verify": "TestR6Probes/mutation_field,_bang_then_field fails because the verdict now says where the `!` goes, identically three ways.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "Lead the web docs with one spelling. The tutorial teaches `query { }`/`mutate { }` and mentions `fetch(...)` in passing. web-apps.md uses `fetch`/`send`, `query { }`, `mutate { }` and `GraphQL.query { }`. Teach `fetch`/`send` (they mirror `GraphQL.run`/`GraphQL.send`) and move the block forms to a reference section.",
+      "why": "I wrote my app with fetch/send from web-apps.md, then found the tutorial teaching other verbs for the same command. Docs are the area that moved most since round 6 (4 → 7), and this is the last thing that makes me ask 'which one is right?'.",
+      "area": "docs",
+      "track": "web",
+      "overall_after": 7.75,
+      "size": "S",
+      "verify": "`grep -n 'query {\\|mutate {' docs/lit/web/tutorial/*.md` is empty or confined to one aside; demos/tutorial still equals the tutorial (TestTutorialIsTheApps).",
+      "evidence": "read"
+    }
+  ],
+  "lower": [
+    "Moving emit/handle/collect into the web track: effects.md and the v2.6 notes teach it with a plain `Log` and `collect`, and it stands on its own.",
+    "Landing the JS backend in the language track: it would put a second implementation on main as stable, and make every language PR carry JS.",
+    "Letting a mutation's object be held again, in any form: it re-sends the mutation on each read.",
+    "Typing decoded data by the expected record, which turns a check-time refusal into a runtime decode error.",
+    "Resolving a type name that two imports provide by import order (which `dang fmt` sorts), as `Node` is today.",
+    "Re-splitting the stack again, or adding a layer (subscriptions, handles) before the language track lands."
+  ],
+  "ceiling": {
+    "score": 9,
+    "blocked_by": "One language with two implementations kept in step by a conformance list (76 non-pass lines, all loud, but every later feature still costs twice), in a project with very limited maintainer time. The web track is experimental by its own notice, and no app outside the repository writes through it yet. Handles don't flow to the browser, so a Dagger web app is still out of reach."
+  },
+  "round6_followup": [
+    {"item": "Defect: input constructors pass the checker and --server, and fail the JS build", "status": "fixed", "evidence": "real", "note": "Accepted three ways, in a mutation and in a query. r7fresh sends {\"name\":\"Ada\",\"email\":\"ada@example.com\"} and {\"name\":\"Dr. Jane Smith\"} with no nulls."},
+    {"item": "Defect: bare enum values in an input record, 'unresolved name' in the JS build", "status": "fixed", "evidence": "real", "note": "`{{field: NAME, direction: ASC}}` is accepted three ways."},
+    {"item": "Defect: JSON.encode of a query accepted, and the hosts disagree", "status": "fixed", "evidence": "real", "note": "Refused alike three ways: 'a query is opaque'."},
+    {"item": "Defect: toString/print/== of a query type-check and render its record", "status": "fixed", "evidence": "real", "note": "'cannot convert GraphQL.Query[String!]! to text: a query is opaque', with the web hint; == likewise."},
+    {"item": "Defect: record-for-input errors print the input's own shape", "status": "fixed", "evidence": "real", "note": "The four probes (bare nulls, String! for String, a literal 3, a partial record) are all accepted. The same class of error survives for plain records (see defects)."},
+    {"item": "Defect: a command built in update and not emitted is dropped silently", "status": "fixed", "evidence": "real", "note": "'this command is never performed: its value is dropped here'; `let m = Mutation…` reads 'nothing reads `m`'."},
+    {"item": "Defect: Operation and Cmd let a mutation become a query command", "status": "fixed", "evidence": "real", "note": "GraphQL.Operation is gone, and a hand-built graphql Cmd is refused."},
+    {"item": "Defect: bottom PRs' descriptions describe a tree that no longer exists", "status": "moot", "evidence": "read", "note": "Replaced by the re-cut. #363 and #373 describe their own diffs."},
+    {"item": "Rank 1: inputs first class on the web target, one verdict for accepts", "status": "fixed", "evidence": "real", "note": "TestR7Fresh: the app written with constructors checks the same three ways and runs the same on both hosts."},
+    {"item": "Rank 2: re-cut the stack into ~6 standalone PRs without churn", "status": "partly", "evidence": "real", "note": "12 squashed PRs in two tracks, with no file added in one PR and removed in a later one (checked #369, #373). But CI is red on 7 of them and the 19 old drafts are still open."},
+    {"item": "Rank 3: human docs for the web app, generics, effects; one spelling", "status": "partly", "evidence": "read", "note": "web/tutorial, types/generics.md and language/effects.md exist and are tested. The tutorial and web-apps.md still teach two spellings of each command."},
+    {"item": "Rank 5: remove the `:: Msg!` between .map and .rescuing", "status": "fixed", "evidence": "real", "note": "r7fresh has no cast anywhere."},
+    {"item": "Rank 6: say whose credentials a write uses; guard non-loopback", "status": "partly", "evidence": "read", "note": "The docs warn about it; there is still no guard."},
+    {"item": "Rank 7: a test story for web apps", "status": "open", "evidence": "read", "note": "Still Go tests in pkg/live only."}
+  ],
+  "calls": {
+    "emit-track": {"pick": "keep it in the language track", "why": "It is a general feature that its docs teach without UI (Log, collect), the release notes demo it standalone, and Live is one consumer of it, not its definition. If the surface still needs to change, that belongs in the docs' 'Current limits' section, not in a move to the web track."},
+    "js-track": {"pick": "keep it in the web track", "why": "The language PRs can be reviewed without a second backend. The conformance list shows what JS lacks, and it fails loudly rather than wrongly. Landing it lower would make an experimental backend part of the stable merge."},
+    "held-mutation": {"pick": "keep, but loosen `!` only", "why": "`f()!.id` is what a TypeScript or Kotlin reader writes. The compiler already knows the fix (the script target's hint), so `!` followed directly by a selection could continue the chain and raise when the object is null. Leave `??` refused. Until then, the web target must give the script target's hint (defect 2)."},
+    "record-fields": {"pick": "type the fields, but keep refusing decoded values", "why": "Input records already do this, so plain records refusing `{{c: 1}}` with 'cannot use {c: Int}! as {c: Int}!' is inconsistent and unreadable. Decoded data is where a check-time refusal earns its keep."},
+    "sealing": {"pick": "keep sealing", "why": "The error I hit reads well ('Box.has is sealed: it takes an a, and Box is covariant in a…'), and the alternative was tried. What needs fixing is plain method reassignment's message, which leaks `Reassignment.Infer:` (defect 3)."},
+    "node-view": {"pick": "agree: View[m] plus the ambiguity error", "why": "The tutorial already has to stop and explain that the view says `HTML.Node` because Demo's schema has a `Node` (web/tutorial/query.md). Meaning should never depend on import order when `dang fmt` sorts imports."},
+    "land-as-cut": {"pick": "land as cut, with small moves", "why": "The order reads well, and each layer is one idea. Rename `recut/w1-emit` and turn its CI green. Optionally split #367's breaking checks (held mutation, duplicate keys, decoder paths) from its new features (blocks, run/send), so the upgrade checklist maps onto one PR."}
+  },
+  "defects": [
+    {
+      "title": "A record literal refused where a record type is expected prints the same type on both sides",
+      "severity": "moderate",
+      "track": "language",
+      "evidence": "real",
+      "repro": "f(r: {{c: Int}}!): Int! { r.c ?? 0 }\nprint(f({{c: null}}))   # also {{c: 1}} for {{c: Int}}, {{xs: []}} for {{xs: [Int!]!}}",
+      "expected": "Accepted, as an input record is; or an error naming field c and the `:: Int` to write.",
+      "actual": "Error: cannot use {c: Int}! as {c: Int}!: record fields must have exactly the same types"
+    },
+    {
+      "title": "Web target: `Mutation.f(x)!.id` is told to select fields instead of where the `!` goes",
+      "severity": "minor",
+      "track": "web",
+      "evidence": "real",
+      "repro": "In update of a target = \"web\" app: emit send(Mutation.createUser(input: {{name: msg, email: msg}})!.id).map { u => msg }  (TestR6Probes/mutation_field,_bang_then_field)",
+      "expected": "The script target's hint: 'assert after the selection, `Mutation.f(...).{{ ... }}!`'.",
+      "actual": "on the web target a GraphQL object can't be held: select its fields, createUser.{{ ... }}"
+    },
+    {
+      "title": "Assigning a value to a method leaks an internal name and no hint",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "type Greeter { name: String!\n  greet: String! { \"hi ${name}\" } }\nlet g = Greeter(\"Ada\")\ng.greet = \"yo\"",
+      "expected": "Something like 'greet is a method; assign a function (`&f`), or make it a field'.",
+      "actual": "Error: Reassignment.Infer: cannot assign String! to (): String!: cannot use String! as (): String!"
+    },
+    {
+      "title": "CI is red on 7 of the 12 stack PRs, including three in the language track",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "gh pr checks 365 / 366 / 367 / 370 / 372 / 373 / 374. #367's failures: TestFormat/TestNestedOneLineBlocksFormatQuickly ('6.07s is not less than 5s') and TestGraphQLServiceImport ('timed out waiting for service configuration').",
+      "expected": "Every PR green on its own.",
+      "actual": "go/modules/packages/tests/test fails. The failures I opened look like timing flakes, not regressions."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "The round-6 app as I first tried to write it: constructors, no casts, and no nulls sent",
+      "label": "real",
+      "lang": "dang",
+      "code": "p: Promote! => {\n  if (!pending) {\n    pending = true\n    emit send(\n      Mutation.updateUser(id: p.id, input: UpdateUserInput(name: \"Dr. ${nameOf(p.id)}\")).{{id}},\n    )\n      .andThen { u => fetch(roster) }\n      .map { r => Loaded(r) }\n      .rescuing { e => Failed(e.message) }\n  }\n}",
+      "output": "cmd graphql.mutation {\"api\":\"Test\",\"query\":\"mutation Mutation($v0: ID!, $v1: UpdateUserInput!) { f0: updateUser(id: $v0, input: $v1) { id } }\",\"variables\":{\"v0\":\"User:2\",\"v1\":{\"name\":\"Dr. Jane Smith\"}},\"operationName\":\"Mutation\"}"
+    },
+    {
+      "title": "Round 6's silent drop, now refused",
+      "label": "real",
+      "lang": "dang",
+      "code": "send(Mutation.deleteUser(id: msg :: ID!)).map { gone => msg }",
+      "output": "Error: this command is never performed: its value is dropped here; a command does nothing until it is emitted: `emit` it"
+    },
+    {
+      "title": "A plain record literal where a record type is expected",
+      "label": "real",
+      "lang": "dang",
+      "code": "f(r: {{c: Int}}!): Int! { r.c ?? 0 }\nprint(f({{c: null}}))",
+      "output": "Error: cannot use {c: Int}! as {c: Int}!: record fields must have exactly the same types\n  --> /tmp/script.dang:2:9"
+    },
+    {
+      "title": "Sealing, from a reader's side: the error explains itself",
+      "label": "real",
+      "lang": "dang",
+      "code": "type Box[+a] {\n  value: a!\n  has(x: a!): Boolean! { x == value }\n}\nanyHas(x: Int!): Boolean! { true }\nlet b = Box(1)\nb.has = &anyHas",
+      "output": "Error: cannot assign to b.has: Box.has is sealed: it takes an a, and Box is covariant in a, so reassigning it could see a wider a than it was written for"
+    }
+  ]
+}

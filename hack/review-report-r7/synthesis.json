@@ -1,0 +1,338 @@
+{
+  "_comment": "Judgment calls for the round-7 report: how reviewers' ranked changes group into shared targets, how defects group, how each free-text pick on an open call is classified, and how the 'lower' lists and ceilings group into themes. Numbers are never stored here: ranks and indices point into reviews/round7/<name>.json, and the page computes scores, counts and tallies from those files. Target `members` map a reviewer to the `rank` values of its `raise` entries; defect `members` map a reviewer to 0-based indices into its `defects`; `lower` themes map a reviewer to a 0-based index into its `lower` list. A reviewer in a target's defect group but not in its members 'only reported the defect'; the page computes that too.",
+  "reviewers": [
+    {"id": "r4-neutral-a", "label": "neutral-a", "since": 4},
+    {"id": "r4-neutral-b", "label": "neutral-b", "since": 4},
+    {"id": "r4-pl", "label": "pl", "since": 4},
+    {"id": "r4-runtime", "label": "runtime", "since": 4},
+    {"id": "r4-web", "label": "web", "since": 4},
+    {"id": "r4-dagger", "label": "dagger", "since": 4},
+    {"id": "r4-skeptic", "label": "skeptic", "since": 4},
+    {"id": "r4-builder", "label": "builder", "since": 4},
+    {"id": "replay-redteam", "label": "red team", "since": 4, "note": "scores how sound the implementation is"},
+    {"id": "r5-fresh", "label": "r5-fresh", "since": 5, "note": "read the tip cold in round 5"},
+    {"id": "r6-fresh", "label": "r6-fresh", "since": 6, "note": "the cold control of round 6"},
+    {"id": "r7-fresh", "label": "r7-fresh", "since": 7, "note": "cold control for this round; no round-6 score"}
+  ],
+  "targets": [
+    {
+      "id": "mustuse",
+      "short": "must-use",
+      "title": "Must-use that sees through types",
+      "desc": "A <code>Query</code>, <code>Mutation</code> or <code>Cmd</code> inside a list, a record, a <code>map</code> or <code>collect</code> result, an <code>if</code> union or a handle clause is dropped silently. Widen the rule to any value whose type contains one, and (web) to a dropped updated copy.",
+      "note": "Round 7's must-use rule catches every shape round 6 reported: an <code>if</code> body, an <code>each</code> block, a <code>case</code> arm, an unused <code>let</code>, <code>send</code> without <code>emit</code>. It looks at a value's own type, so the same mutation inside a container goes nowhere and every builder accepts it. Three reviewers rank it first, more than any other target. r4-web's rank 3 extends it to a method that returns an updated copy and is called as a statement, the last silent no-op on its write path.",
+      "members": {"r4-neutral-a": [1], "r4-neutral-b": [1], "r4-pl": [3], "r4-web": [3], "replay-redteam": [1], "r5-fresh": [6]},
+      "defect": "mustuse",
+      "q": ["Q-155"],
+      "snips": ["replay-redteam:0", "r4-neutral-a:0", "r4-skeptic:2", "r4-web:2"]
+    },
+    {
+      "id": "records",
+      "short": "records",
+      "title": "Record literals typed by the expected record",
+      "desc": "<code>{{c: 1}}</code> where <code>{{c: Int}}</code> is expected, <code>{{c: null}}</code>, and <code>{{xs: []}}</code> where <code>{{xs: [Int!]!}}</code> is expected are refused, sometimes with an error that prints the same type twice. Type a literal's fields by the expected record; keep refusing decoded values.",
+      "note": "Input records got this in round 7, so the same literal is accepted as a GraphQL input and refused as a plain record. Every reviewer who ranked it keeps refusing decoded data at check time, which is option C of <span class=\"qn\">Q-145</span>. r4-pl adds width and depth subtyping for records. One dissent, in the <code>record-fields</code> call: r4-builder would keep records strict.",
+      "members": {"r6-fresh": [1], "r4-neutral-a": [2], "r4-neutral-b": [2], "r4-pl": [4], "r5-fresh": [4], "r7-fresh": [4], "r4-web": [7]},
+      "defect": "records",
+      "q": ["Q-145", "Q-155"],
+      "snips": ["r4-neutral-a:2", "r6-fresh:2"]
+    },
+    {
+      "id": "ambiguity",
+      "short": "ambiguity",
+      "title": "An ambiguity error for a type name two imports provide",
+      "desc": "A schema's <code>Node</code> and HTML's <code>Node</code> resolve by import order, and <code>dang fmt</code> sorts imports, so formatting can change which type a file means. Value names already get an ambiguity error; type names should too, for std modules and schemas alike.",
+      "note": "All twelve agree with the <code>node-view</code> plan, and most say the error matters more than the rename: <code>View</code> fixes one name, the error fixes every pair. Three name the layer: r4-neutral-b, r4-runtime and r5-fresh want it in the module layer (#364, L2); r4-skeptic puts it on the language track without naming a layer.",
+      "members": {"r5-fresh": [2], "r4-builder": [2], "r4-runtime": [3], "r4-neutral-b": [4], "r4-pl": [5], "r4-web": [6], "r4-dagger": [6]},
+      "defect": "ambiguity",
+      "q": ["Q-155"],
+      "snips": ["r4-neutral-b:3", "r4-runtime:3", "r5-fresh:1"]
+    },
+    {
+      "id": "bang",
+      "short": "<code>!</code> in chain",
+      "title": "<code>!</code> inside a mutation chain, and a message that says where it goes",
+      "desc": "A chain starting at a <code>Mutation</code> field must end in data in the same expression, and <code>!</code> ends it: <code>Mutation.f(x)!.id</code> is refused (write <code>.id!</code>), on the web target with advice to “select its fields” at code that does.",
+      "note": "Nobody would drop the rule: all twelve keep it in the <code>held-mutation</code> call. Ten would let <code>!</code> continue the chain, three of them <code>??</code> as well; r4-skeptic would only fix the message, and r4-builder keeps the rule as it is. r6-fresh's rank 5 and r4-skeptic's rank 7 ask only for the web target's message to say where the <code>!</code> goes, as the script target's hint already does; r4-web asks the same in item (d) of its rank 4, which bundles six error fixes.",
+      "members": {"r6-fresh": [5], "r4-neutral-b": [5], "r4-pl": [6], "r7-fresh": [6], "r4-neutral-a": [7], "replay-redteam": [7], "r4-skeptic": [7], "r4-web": [4]},
+      "defect": "bang",
+      "q": ["Q-155"],
+      "snips": ["r4-neutral-a:3", "r4-builder:3"]
+    },
+    {
+      "id": "opacity",
+      "short": "opacity",
+      "title": "Opacity closed under type variables",
+      "desc": "<code>==</code>, <code>toString</code>, <code>contains</code> and <code>JSON.encode</code> refuse a <code>Query</code>, but not through a generic helper: <code>same[a](x: a, y: a) { x == y }</code> compares two requests, <code>JSON.encode</code> fails at run time with a Go function type.",
+      "note": "Both who rank it pair it with must-use: the two rules hold where the checker sees the concrete type. r4-neutral-a and r4-web reported leaks of the same kind without ranking a change: <code>[q].contains(q)</code>, and an error that lists a <code>Query</code>'s private fields.",
+      "members": {"r4-neutral-b": [1], "replay-redteam": [3]},
+      "defect": "opacity",
+      "q": ["Q-155"],
+      "snips": ["replay-redteam:2", "r4-neutral-b:1"]
+    },
+    {
+      "id": "jswrong",
+      "short": "JS answers",
+      "title": "The JS backend's silent wrong answers: Float display and Regexp",
+      "desc": "Floats print as Ints through generics and containers; Regexp operations with empty matches or RE2-only syntax answer differently from the interpreter, with no error. Display from the static type; give Regexp one semantics (an RE2 port, or refuse the patterns that differ).",
+      "note": "The web track's contract is “the interpreter's answer or a loud error”, and these break it. r4-runtime and r4-pl found the Float display independently; r4-runtime and the red team found the Regexp differences independently. All three put it on the web track (#370), which is option C of <span class=\"qn\">Q-155</span>.",
+      "members": {"r4-pl": [1], "r4-runtime": [1, 2], "replay-redteam": [2]},
+      "defect": "jswrong",
+      "q": ["Q-155"],
+      "snips": ["r4-pl:0", "r4-runtime:1"]
+    },
+    {
+      "id": "churn",
+      "short": "churn",
+      "title": "Generated parser churn out of the reviewable diff",
+      "desc": "The language PRs are tens of thousands of lines, mostly regenerated <code>parser.c</code> and <code>dang.peg.go</code>. Mark them <code>linguist-generated</code>, or regenerate in a separate commit per PR, and state the hand-written size.",
+      "note": "r4-neutral-a and r4-builder raised the same point in their <code>land-as-cut</code> rulings without ranking it. r6-fresh's rank 2 bundles it with green CI, closing the superseded drafts and renaming <code>recut/w1-emit</code>.",
+      "members": {"r6-fresh": [2], "r7-fresh": [2], "r4-pl": [7]},
+      "q": ["Q-155"],
+      "snips": ["r4-skeptic:3"]
+    },
+    {
+      "id": "hostcmds",
+      "short": "host cmds",
+      "title": "App-defined host commands",
+      "desc": "<code>client.js</code> still ends its command dispatch in a fixed switch, so an app can't add a REST call, a websocket, clipboard or navigation. Let an app ship its own (async) command handlers.",
+      "members": {"r4-neutral-b": [3], "r4-web": [5], "r4-neutral-a": [6]},
+      "snips": []
+    },
+    {
+      "id": "webtest",
+      "short": "web tests",
+      "title": "Test web apps as they ship",
+      "desc": "A test story without Go (<code>dang test</code> driving <code>update</code> against fixtures); run the <code>client.js</code> that ships rather than a replay; drive one GraphQL app through a headless browser in CI.",
+      "note": "Grouped here, not in the chief's synthesis, which lists r6-fresh's rank 3 alone. The three ask for different harnesses with one aim: what reaches a browser is what is tested.",
+      "members": {"r6-fresh": [3], "r4-builder": [7], "r4-runtime": [6]},
+      "snips": []
+    },
+    {
+      "id": "errors",
+      "short": "errors",
+      "title": "Error polish",
+      "desc": "The <code>Reassignment.Infer:</code> prefix in every reassignment error; nested error lists that repeat an error; the first-hour errors on the web path (no target under <code>dang &lt;dir&gt;</code>, a handler given a command, a function without a return type).",
+      "members": {"r4-web": [4], "r4-neutral-b": [6], "r4-builder": [5]},
+      "defect": "errors",
+      "q": ["Q-155"],
+      "snips": []
+    },
+    {
+      "id": "emitstatus",
+      "short": "emit status",
+      "title": "Settle emit's status before it lands",
+      "desc": "Mark <code>emit</code>/<code>handle</code>/<code>collect</code> provisional in the v2.6 notes and <code>effects.md</code> (rows on block parameters, handler matching, the one-type-per-constructor limit), or freeze it, or move it to the web track.",
+      "note": "The three ranked changes differ in strength: r4-neutral-b and r5-fresh would mark it provisional; r4-skeptic would move #369 to the web track, or else freeze it. In the <code>emit-track</code> call, 11 of 12 keep it in the language track. This is <span class=\"qn\">Q-156</span>.",
+      "members": {"r4-neutral-b": [7], "r5-fresh": [5], "r4-skeptic": [2]},
+      "q": ["Q-156"],
+      "snips": []
+    },
+    {
+      "id": "toplevel",
+      "short": "top-level",
+      "title": "Top-level <code>let</code> runs before the statements above it",
+      "desc": "A top-level <code>let</code>'s initializer runs before earlier top-level statements, so a query written below a mutation is sent first and reads stale data. It predates the stack (main behaves the same).",
+      "note": "r7-fresh ranks it first: <q data-r=\"r7-fresh\">A scripting language for GraphQL writes has to keep read-after-write order.</q> r4-builder would warn rather than reorder. This is <span class=\"qn\">Q-157</span>.",
+      "members": {"r7-fresh": [1], "r4-builder": [6]},
+      "defect": "toplevel",
+      "q": ["Q-157"],
+      "snips": ["r7-fresh:0", "r7-fresh:1"]
+    },
+    {
+      "id": "libraries",
+      "short": "libraries",
+      "title": "Library contracts",
+      "desc": "An app that doesn't repeat its library's GraphQL import passes check and build, then fails every query; a library whose own import fails cascades not-found errors into its importer; a library can't declare that it is for both targets.",
+      "members": {"r4-builder": [1, 3], "r5-fresh": [1]},
+      "defect": "library",
+      "snips": ["r4-builder:1", "r5-fresh:0", "r5-fresh:3"]
+    },
+    {
+      "id": "gqlrows",
+      "short": "GraphQL rows",
+      "title": "Run the <code>graphql</code> conformance rows under JS",
+      "desc": "About 55 GraphQL scripts in <code>tests/js_conformance.txt</code> are “not run here”, so the JS contract is least checked where the web track exists. Run them through a host with a fetch shim, or mirror them in <code>tests/web</code>.",
+      "members": {"r4-runtime": [4], "r7-fresh": [3]},
+      "snips": []
+    },
+    {
+      "id": "ids",
+      "short": "IDs",
+      "title": "IDs as object arguments on the web target",
+      "desc": "Accept an <code>ID</code> where an <code>@expectedType</code> argument wants an object, and let an ID leaf like Dagger's <code>sync</code> be selected, so a web app can drive a handle-passing API by identity. The current refusal still advises a fix that doesn't type-check.",
+      "note": "The chief's synthesis lists this under r4-dagger alone; r4-neutral-a ranks it too (rank 4).",
+      "members": {"r4-neutral-a": [4], "r4-dagger": [2]},
+      "defect": "dagger",
+      "snips": ["r4-dagger:2", "r4-dagger:3"]
+    },
+    {
+      "id": "ci",
+      "short": "green CI",
+      "title": "Green CI on each PR, and a tidy stack",
+      "desc": "CI is red on several of the stack's PRs (a formatter time bound and a gqlserver service timeout); 19 superseded drafts are still open. Get each PR green on its own head before un-drafting.",
+      "note": "r4-skeptic reported the red run as a defect and calls the language track's top green in its verdict; r6-fresh counts red on 7 of the 12 PRs. r6-fresh's rank 2 also asks for the generated-file notes (see churn).",
+      "members": {"r5-fresh": [7], "r6-fresh": [2]},
+      "defect": "ci",
+      "q": ["Q-155"],
+      "snips": []
+    }
+  ],
+  "defects": [
+    {
+      "id": "mustuse",
+      "title": "Must-use stops at a value's own type: what a container, a <code>map</code>, a handle clause or an updated copy holds goes nowhere silently",
+      "note": "Every round-6 shape is refused now. These are the next ones, accepted by <code>RunDir</code>, <code>LoadDir(web)</code> and <code>CompileJS</code> alike.",
+      "members": {"r4-neutral-a": [0], "r4-neutral-b": [1], "r4-pl": [2, 3], "r4-web": [0], "r4-skeptic": [0], "replay-redteam": [0], "r5-fresh": [2]},
+      "show": "r4-neutral-b:1"
+    },
+    {
+      "id": "bang",
+      "title": "<code>Mutation.f(x)!.field</code> is refused, with advice the code already follows",
+      "note": "On the web target the message is the generic “a GraphQL object can't be held: select its fields”. The script target already gives the right hint.",
+      "members": {"r4-neutral-a": [3], "r4-neutral-b": [4], "r4-web": [3], "r4-skeptic": [1], "replay-redteam": [6], "r5-fresh": [3], "r6-fresh": [1]},
+      "show": "r4-neutral-a:3"
+    },
+    {
+      "id": "ambiguity",
+      "title": "A type name two imports provide resolves by import order",
+      "note": "A schema's <code>Node</code> beside HTML's <code>Node</code> is the case everyone hits; the error is a wrong use, sometimes printed twice.",
+      "members": {"r4-neutral-b": [2], "r4-pl": [5], "r4-runtime": [2], "r4-web": [1], "r4-dagger": [4], "r4-builder": [1], "r5-fresh": [1]},
+      "show": "r4-neutral-b:2"
+    },
+    {
+      "id": "records",
+      "title": "A record literal isn't typed by the expected record, and the error can print the same type twice",
+      "note": "",
+      "members": {"r4-neutral-a": [2], "r4-neutral-b": [3], "r4-pl": [4], "r6-fresh": [0], "r7-fresh": [1]},
+      "show": "r7-fresh:1"
+    },
+    {
+      "id": "opacity",
+      "title": "Opacity leaks: through a type variable, <code>List.contains</code>, and an error message",
+      "note": "",
+      "members": {"r4-neutral-a": [4], "r4-neutral-b": [0], "r4-web": [2], "replay-redteam": [2]},
+      "show": "r4-neutral-b:0"
+    },
+    {
+      "id": "jswrong",
+      "title": "The JS backend answers differently from the interpreter, with no error",
+      "note": "Float display through generics and containers, Regexp, a decoded Int past 2<sup>53</sup> that a rescue catches, U+FFFF, a non-JSON response's wording, a lazy binding whose initializer threw.",
+      "members": {"r4-pl": [0], "r4-runtime": [0, 1, 3, 4], "replay-redteam": [1, 3, 5]},
+      "show": "r4-runtime:1"
+    },
+    {
+      "id": "errors",
+      "title": "Errors that leak internals or point at the wrong place",
+      "note": "",
+      "members": {"r4-neutral-b": [5], "r4-web": [4, 5, 6, 7], "r4-builder": [3], "replay-redteam": [7], "r6-fresh": [2]},
+      "show": "r4-neutral-b:5"
+    },
+    {
+      "id": "library",
+      "title": "Libraries: an undeclared import, a cascade, two meanings, a stale editor",
+      "note": "",
+      "members": {"r4-builder": [0, 2], "r5-fresh": [0], "replay-redteam": [4]},
+      "show": "r4-builder:0"
+    },
+    {
+      "id": "dagger",
+      "title": "Dagger on the web target, and a Dagger module under a web <code>dang.toml</code>",
+      "note": "One reviewer, five defects. The first is the only one that reaches a Dagger module outside a web app: an embedder's module inherits the web target from a parent directory.",
+      "members": {"r4-dagger": [0, 1, 2, 3, 5]},
+      "show": "r4-dagger:0"
+    },
+    {
+      "id": "toplevel",
+      "title": "Top-level <code>let</code> initializers run before earlier statements",
+      "note": "Pre-existing on main.",
+      "members": {"r4-builder": [4], "r7-fresh": [0]},
+      "show": "r7-fresh:0"
+    },
+    {
+      "id": "ci",
+      "title": "CI is red on the stack",
+      "note": "",
+      "members": {"r4-skeptic": [2], "r6-fresh": [3]},
+      "show": "r6-fresh:3"
+    },
+    {
+      "id": "other",
+      "title": "Other defects, one reviewer each",
+      "note": "Emit dispatch by a type's bare name (r4-pl wants it fixed in #369 before merging; it is in <span class=\"qn\">Q-155</span>'s batch), fragment types that depend on declaration order (unchanged since round 6), and interpreter Int overflow.",
+      "members": {"r4-neutral-a": [1], "r4-pl": [1], "r7-fresh": [2]},
+      "show": "r4-pl:1"
+    }
+  ],
+  "calls": {
+    "order": ["emit-track", "js-track", "held-mutation", "record-fields", "sealing", "node-view", "land-as-cut"],
+    "defs": {
+      "emit-track": {
+        "question": "emit/handle/collect lands on main in the language track, not in the experimental web track. Its consumer today is Live (`update` emits `Cmd[m]`). Keep it in the language track, move it to the web track, or keep it but freeze its surface until a non-UI consumer exists?",
+        "cats": {"keep": "keep, as is", "prov": "keep, mark provisional", "freeze": "keep, freeze the surface", "move": "move to the web track"}
+      },
+      "js-track": {
+        "question": "The JS backend is in the web track, so the language PRs land on main without JS support for their features, and the JS PR brings all of it later. Keep, or land the JS backend in the language track?",
+        "cats": {"keep": "keep in the web track"}
+      },
+      "held-mutation": {
+        "question": "A chain starting at a `Mutation` field must end in data within the same expression, and holding the result is a compile error. `!` and `??` end the expression, so `Mutation.f(x)!.id` is refused (write `.id!`). Keep, loosen (which way?), or replace?",
+        "cats": {"bang": "keep, loosen `!` only", "bangq": "keep, loosen `!` and `??`", "msg": "keep, fix the message", "keep": "keep as is"}
+      },
+      "record-fields": {
+        "question": "An expected record type hints its fields' types but doesn't type them, so `{{c: 1}}` where `{{c: Int}}` is expected, `{{c: null}}`, and `{{xs: []}}` where `{{xs: [Int!]!}}` is expected are refused. Typing fields by the expected record would also turn one check-time refusal of decoded data into a runtime decode error. Keep; type the fields; or type them but keep refusing decoded values?",
+        "cats": {"type": "type them, refuse decoded", "strict": "keep strict"}
+      },
+      "sealing": {
+        "question": "Methods are assignable. In a type with declared variance, a method that goes against it is sealed (can't be reassigned). The alternative, immutable methods with functions stored in fields, was tried and dropped, because an unannotated function-valued field is typed by its first use. Keep sealing, make methods immutable, or something else?",
+        "cats": {"keep": "keep sealing"}
+      },
+      "node-view": {
+        "question": "HTML's `Node[m]` is planned to become `View[m]`, plus an ambiguity error for a type name that two imports provide (a std module and a schema alike). Today a schema's `Node` and HTML's `Node` resolve by import order, and `dang fmt` sorts imports. Agree, another name, or another fix?",
+        "cats": {"agree": "agree"}
+      },
+      "land-as-cut": {
+        "question": "Is the language track's split right: generics, modules, papercuts, fragments, the GraphQL core, emit, then the notes? What would you move, merge, split or drop before merging it to main?",
+        "cats": {"asis": "land as cut", "small": "as cut, small changes", "moves": "after moves"}
+      }
+    },
+    "picks": {
+      "r4-neutral-a": {"emit-track": ["keep"], "js-track": ["keep"], "held-mutation": ["bang", "own message for mutations"], "record-fields": ["type"], "sealing": ["keep", "+ say variance is why"], "node-view": ["agree", "the error is the fix"], "land-as-cut": ["small", "linguist-generated; split #367's decoders"]},
+      "r4-neutral-b": {"emit-track": ["prov"], "js-track": ["keep"], "held-mutation": ["bangq", "+ message"], "record-fields": ["type"], "sealing": ["keep"], "node-view": ["agree", "error first, in L2"], "land-as-cut": ["small", "l5 carries the generic and container fixes; rename w1-emit"]},
+      "r4-pl": {"emit-track": ["freeze", "dispatch by identity first"], "js-track": ["keep"], "held-mutation": ["bang"], "record-fields": ["type"], "sealing": ["keep"], "node-view": ["agree", "the error is essential"], "land-as-cut": ["small", "emit dispatch fixed in #369; generated files out"]},
+      "r4-runtime": {"emit-track": ["keep"], "js-track": ["keep"], "held-mutation": ["bangq"], "record-fields": ["type"], "sealing": ["keep"], "node-view": ["agree", "error first"], "land-as-cut": ["small", "ambiguity error in l2-modules"]},
+      "r4-web": {"emit-track": ["keep"], "js-track": ["keep"], "held-mutation": ["bang"], "record-fields": ["type"], "sealing": null, "node-view": ["agree"], "land-as-cut": ["asis"]},
+      "r4-dagger": {"emit-track": ["freeze"], "js-track": ["keep"], "held-mutation": ["bangq"], "record-fields": null, "sealing": null, "node-view": ["agree", "report it once"], "land-as-cut": ["small", "Dagger notes section; a script test"]},
+      "r4-skeptic": {"emit-track": ["move", "else freeze"], "js-track": ["keep"], "held-mutation": ["msg", "show the rewrite; don't loosen"], "record-fields": ["type"], "sealing": ["keep", "+ drop contravariant parameters"], "node-view": ["agree", "error first"], "land-as-cut": ["moves", "#369 and Query's host members to the web track; drop -a"]},
+      "r4-builder": {"emit-track": ["keep", "freezing “costs me nothing”"], "js-track": ["keep"], "held-mutation": ["keep", "the hints gave the exact rewrite"], "record-fields": ["strict"], "sealing": null, "node-view": ["agree", "the error is the important half"], "land-as-cut": ["small", "say which part of the diffs is generated"]},
+      "replay-redteam": {"emit-track": ["freeze"], "js-track": ["keep"], "held-mutation": ["bang", "the planner learns `!`"], "record-fields": ["type"], "sealing": ["keep"], "node-view": ["agree", "the error is what matters"], "land-as-cut": ["small", "must-use widening in #367, handle clauses in #369"]},
+      "r5-fresh": {"emit-track": ["prov", "rows and handler matching"], "js-track": ["keep"], "held-mutation": ["bang"], "record-fields": ["type"], "sealing": ["keep"], "node-view": ["agree", "the error is the fix; View optional"], "land-as-cut": ["small", "ambiguity into l2; maybe split the held-mutation rule"]},
+      "r6-fresh": {"emit-track": ["keep"], "js-track": ["keep"], "held-mutation": ["bang"], "record-fields": ["type"], "sealing": ["keep"], "node-view": ["agree"], "land-as-cut": ["small", "rename w1-emit, green CI; optional #367 split"]},
+      "r7-fresh": {"emit-track": ["keep"], "js-track": ["keep"], "held-mutation": ["bang"], "record-fields": ["type"], "sealing": ["keep"], "node-view": ["agree", "the error is what matters"], "land-as-cut": ["small", "separate the generated files first"]}
+    }
+  },
+  "lower": [
+    {"title": "Landing the JS backend in the language track", "members": {"r4-neutral-a": 1, "r4-neutral-b": 3, "r4-pl": 2, "r4-runtime": 2, "r4-skeptic": 0, "replay-redteam": 3, "r5-fresh": 1, "r6-fresh": 1, "r7-fresh": 1}},
+    {"title": "Typing decoded data by the expected record, so a check-time refusal becomes a runtime decode error", "members": {"r4-neutral-a": 2, "r4-neutral-b": 2, "r4-pl": 0, "r4-skeptic": 1, "r4-builder": 1, "replay-redteam": 4, "r5-fresh": 0, "r6-fresh": 3, "r7-fresh": 3}},
+    {"title": "Letting a mutation's object be held again, or replacing the held-mutation rule", "members": {"r4-runtime": 3, "r4-web": 1, "r4-builder": 0, "replay-redteam": 1, "r5-fresh": 3, "r6-fresh": 2, "r7-fresh": 0}},
+    {"title": "Moving emit/handle/collect into the web track (or freezing it)", "members": {"r4-neutral-a": 0, "r4-pl": 1, "r4-web": 0, "r5-fresh": 2, "r6-fresh": 0}},
+    {"title": "Immutable methods, with function-valued fields typed by their first use", "members": {"r4-neutral-a": 3, "r4-pl": 3, "r4-runtime": 4, "r4-skeptic": 2, "r5-fresh": 5}},
+    {"title": "Growing or promoting the web track before it has outside use", "members": {"r4-neutral-a": 6, "r4-neutral-b": 4, "r4-web": 6, "r4-skeptic": 4, "r7-fresh": 2}},
+    {"title": "Resolving a type name two imports provide by import order, or by any rule", "members": {"r4-neutral-a": 4, "r4-pl": 4, "r5-fresh": 6, "r6-fresh": 4}},
+    {"title": "Weakening must-use or opacity: a warning, a narrower rule, or web-only", "members": {"r4-neutral-a": 5, "r4-neutral-b": 0, "r4-web": 5, "replay-redteam": 0}},
+    {"title": "Guessing the target, or moving it into the language track", "members": {"r4-dagger": 2, "r4-builder": 3, "r5-fresh": 4}},
+    {"title": "Adding layers before the language track lands", "members": {"r4-skeptic": 3, "r4-builder": 4, "r6-fresh": 5}},
+    {"title": "Lazy GraphQL handles on the web, with a JS chain runtime", "members": {"r4-web": 3, "r4-dagger": 1}},
+    {"title": "Making reads wait: blocking, async compilation, a host-run task block", "members": {"r4-web": 2, "r4-runtime": 5}},
+    {"title": "Growing emit's surface before a second consumer exists", "members": {"r4-dagger": 4, "r7-fresh": 4}},
+    {"title": "Papering over JS disagreements: a longer exceptions list, more regex rewrites, a silent retry", "members": {"r4-runtime": 0, "replay-redteam": 5}}
+  ],
+  "ceilings": [
+    {"id": "two", "title": "two implementations of one language, kept in step by tests", "members": ["r4-neutral-a", "r4-neutral-b", "r4-pl", "r4-runtime", "r4-web", "r4-skeptic", "replay-redteam", "r5-fresh", "r6-fresh"]},
+    {"id": "handles", "title": "the web target can't express handle-passing APIs such as Dagger's", "members": ["r4-neutral-a", "r4-neutral-b", "r4-pl", "r4-skeptic", "r5-fresh", "r6-fresh"]},
+    {"id": "use", "title": "no app or user outside the repository yet", "members": ["r4-neutral-a", "r4-dagger", "r4-skeptic", "r4-builder", "r6-fresh", "r7-fresh"]},
+    {"id": "maint", "title": "one maintainer, limited time", "members": ["r4-neutral-a", "r4-web", "r4-skeptic", "r6-fresh", "r7-fresh"]},
+    {"id": "host", "title": "the host: credentials, auth, what reaches the port", "members": ["r4-neutral-a", "r4-dagger", "r4-skeptic", "r4-builder", "replay-redteam"]},
+    {"id": "lazy", "title": "lazy GraphQL objects in the language itself", "members": ["r4-runtime", "r7-fresh"]}
+  ]
+}

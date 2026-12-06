@@ -1,0 +1,190 @@
+{
+  "reviewer": "r4-skeptic",
+  "perspective": "skeptical maintainer focused on scope",
+  "tip": "a94de03",
+  "scores": {
+    "overall": {"round6": 5, "round7": 6},
+    "tracks": {"language": 7, "web": 5},
+    "areas": {"language": 7, "graphql": 6, "js-backend": 5, "live-host": 5, "docs": 6, "landability": 6}
+  },
+  "verdict": "The re-cut is the change I asked for: a language track that stands without the web (no target, no JS, no Live at #368, CI green) and that I would merge after moving emit and the host-facing Query members up into the web track; the web track is honestly experimental but still a second product with a second backend.",
+  "moved": "Up: all three of my round-6 defects are fixed at the tip (real), the stack is 12 squashed PRs in two tracks instead of 190 commits, #361 and #362 landed on main, and the language track carries no web concept (target.go and implicit_query.go are absent at l6). Held down: nothing of the language track is merged yet, it still ships surface whose only consumer is Live (emit/handle/collect, Query.request/decode/api, contravariant parameters), and the web track keeps the implicit form and pkg/live inside cmd/dang.",
+  "measurements": {
+    "label": "real (GitHub per-file stats of each PR; non-test Go, dang.peg.go excluded)",
+    "language_track_non_test_go": "#363 +2990 -193, #364 +317 -172, #365 +1445 -448, #366 +1951 -270, #367 +2744 -173, #369 +1460 -8; total +10907 -1264 (net +9643), of which emit (#369) is +1452",
+    "web_track_non_test_go": "#370 +5840 -9, #371 +1044 -42, #372 +1343 -27, #373 +1526 -166; total +9753 -244",
+    "ghdash": "#374 is +74758 lines, 72142 of them a vendored github.graphqls",
+    "js_conformance": "319 pass of 395 (round 6: 303 of 382); 0 fail; 57 graphql (out of reach by design), 17 compile refusals, 1 raises (read from tests/js_conformance.txt)",
+    "ci": "#368 (language track top) green except Cloudflare Pages; a94de03 red: TestDang/TestGraphQLServiceImport timed out starting the gqlserver service (read from CI trace cfd47a8a)"
+  },
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Merge the language track (#363-#367, #368) to main in order, after the moves in ranks 2 and 3, and add nothing to the web track until it has landed; then rebase #370 onto main.",
+      "why": "Landing is the single thing that changes the risk profile: every round so far has added a layer on top of unmerged work. The track is now self-contained and its CI passes; what remains is review, not design.",
+      "area": "landability",
+      "track": "language",
+      "overall_after": 7,
+      "size": "M",
+      "verify": "main contains the language track; gh pr list shows #370-#374 based on main; git rev-list main..recut/w6-ghdash counts only web-track commits.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Move #369 (emit/handle/collect, emits rows) to the bottom of the web track, and drop its section from the v2.6 notes. If it stays on the language track, freeze it: say in the notes that the surface may change until a consumer outside Live exists.",
+      "why": "1,452 lines of non-test Go and a 238-line chapter for an effects system whose only consumer is Live's Cmd; outside pkg/dang/std/live it is used by tests alone (test_emit_*). Nothing else in the language track depends on it, so moving it is cheap, and main does not carry an effects system if the web track is abandoned.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 6.5,
+      "size": "S",
+      "verify": "recut/l6-release-notes has no emits/handle/collect in pkg/dang or docs/lit; the web track's first PR adds them; TestJSConformance unchanged.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "Keep the host plumbing off main's public surface: GraphQL.Query/Mutation's api, request, variables and decode(response) move to the web track (or become private to std modules); the language track keeps blocks, run, send, document. In the same pass, drop contravariant parameters (-a) from #363 and keep + and sealing.",
+      "why": "Outside std/live (cmd.dang, component.dang) and tests, nothing reads .request or .decode; contravariance is used only in tests and generics.md. Each is public API main would have to keep stable for a consumer that is experimental or absent.",
+      "area": "graphql",
+      "track": "language",
+      "overall_after": 6.5,
+      "size": "S",
+      "verify": "grep -r '\\.request\\|\\.decode(' over .dang files at l6 finds nothing; type T[-a] is a parse or check error at l6; docs/lit/graphql/interop.md lists only document for a Query at l6.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Cut the implicit form on the web target: outside a query or mutation block, a GraphQL expression is one error naming the block to write. Delete implicit_query.go and the query_as_data_* and mutation_as_data_* special cases.",
+      "why": "Its silent failures are gone (print(serverName) and dropped mutations now refuse, real), so the harm is now cost, not bugs: the same source means two things by dang.toml, and about 30 tests/web cases exist only to police it. No demo needs it; demos/tutorial and ghdash write blocks.",
+      "area": "graphql",
+      "track": "web",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "tests/web/query_accepts.dang's expression and held cases become goldens with one message; implicit_query.go is gone; TestWeb passes.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "Take dang serve and build --target web out of cmd/dang: a separate cmd (dang-web) or a build tag, so the language binary does not link pkg/live.",
+      "why": "The notice says experimental, but the language CLI still ships a credential-holding GraphQL proxy. Separating the binaries makes 'experimental' structural and keeps the web track's security surface out of main's release.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 6.5,
+      "size": "M",
+      "verify": "go list -deps ./cmd/dang | grep pkg/live is empty; the web command has its own tests.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "State the web target's scope in docs/lit/web.md: for data-shaped GraphQL APIs, not Dagger-style builders (handles can't be held on the web target). And stop vendoring GitHub's 72k-line schema in demos/ghdash: fetch it in a generator or trim it to what the demo selects.",
+      "why": "The README's reason for Dang is Dagger, which the web target cannot drive; that should be a stated decision. And a 72k-line file is most of #374's diff for one demo.",
+      "area": "docs",
+      "track": "web",
+      "overall_after": 6,
+      "size": "S",
+      "verify": "web.md names what the target is for and not for; demos/ghdash/github.graphqls is generated or under 2k lines.",
+      "evidence": "real"
+    },
+    {
+      "rank": 7,
+      "change": "Say where must-use stops: a Query or Mutation stored in a list or passed to a function that ignores it is accepted. Document it beside the rule in interop.md, and make the held-mutation error for f(x)!.name show the rewrite (.{{name}}! or .name!).",
+      "why": "The rule's text says a value that goes nowhere is an error; two cases that go nowhere are accepted on all three builds. A documented local rule is fine; an implied global one is not.",
+      "area": "graphql",
+      "track": "language",
+      "overall_after": 6,
+      "size": "S",
+      "verify": "interop.md names the limit; the bang probe's message contains .name!.",
+      "evidence": "real"
+    }
+  ],
+  "lower": [
+    "Moving the JS backend into the language track: main would carry a second implementation for a target that is still experimental.",
+    "Typing record fields by the expected type in a way that turns a check-time refusal of decoded data into a runtime decode error.",
+    "Making methods immutable with function-valued fields typed by their first use.",
+    "Adding layers to the web track (subscriptions, routing, a JS chain runtime for handles, a host-run task block) before the language track lands.",
+    "Merging the web track to main without a stated decision that Dang is a web language.",
+    "Patching more implicit-form cases with special-case errors instead of cutting the form.",
+    "Re-merging the two tracks into one stack."
+  ],
+  "ceiling": {
+    "score": 8,
+    "blocked_by": "The language track can reach 8 once landed. The web track is a second backend that must track the interpreter for good (319 of 395 conformance cases, GraphQL handles out of reach by design) plus a host with a security surface, with no stated decision or outside user for Dang as a web language. With one maintainer that carrying cost keeps the whole below 9."
+  },
+  "round6_followup": [
+    {"item": "Defect: discarded mutations pass silently on the web target", "status": "fixed", "evidence": "real", "note": "The let, if body and each block cases each get 'this mutation is never sent'. A mutation in a list or passed to a function that ignores it is still accepted (new minor defect)."},
+    {"item": "Defect: the web-target check accepts what the JS build refuses", "status": "fixed", "evidence": "real", "note": "The 64-bit literal and YAML.encode are refused at check with the backend's messages; CreateUserInput now compiles to JS and is accepted by all three builds."},
+    {"item": "Defect: JSON.encode of a GraphQL.Query crashes the interpreter", "status": "fixed", "evidence": "real", "note": "Refused at check in a script with no target: 'cannot encode GraphQL.Query[String!]! as JSON: a query is opaque'."},
+    {"item": "Rank 1: land the web-independent layers on main", "status": "partly", "evidence": "real", "note": "#361 and #362 landed; the rest is re-cut as a self-contained language track (#363-#368) with green CI, but none of it is merged."},
+    {"item": "Rank 2: cut the implicit form", "status": "open", "evidence": "real", "note": "Still there (fetch(users.{{name}}) in tests/web/query_accepts.dang), but opacity and must-use turned its silent cases into errors: print(serverName) is now refused with a hint."},
+    {"item": "Rank 3: move the web product out of the core binary", "status": "partly", "evidence": "real", "note": "A printed notice, help text and docs say experimental; cmd/dang/serve.go and build.go still import pkg/live."},
+    {"item": "Rank 4: check-time refusals for what the JS backend lacks", "status": "fixed", "evidence": "real", "note": "tests/web has 17 lacks_js_* cases; my probe agrees."},
+    {"item": "Rank 6: document emit and generics, or cut what has no consumer", "status": "partly", "evidence": "real", "note": "generics.md and effects.md exist; GraphQL.Operation is gone; collect, contravariance, @js bindings and --graphql-ttl remain."}
+  ],
+  "calls": {
+    "emit-track": {"pick": "move it to the bottom of the web track", "why": "Its only consumer is Live, nothing in the language track depends on it, and moving it costs a rebase. If it stays, freeze its surface in the release notes until a non-UI consumer exists."},
+    "js-track": {"pick": "keep it in the web track", "why": "Language features landing without JS is exactly the cost an experimental target should pay; putting the backend on main makes every core change a two-backend change."},
+    "held-mutation": {"pick": "keep", "why": "One rule that holds on every target, and it removed a real re-send bug. Improve the message for ! and ?? before a member so it shows the rewrite; don't loosen the rule."},
+    "record-fields": {"pick": "type literal fields by the expected record; keep refusing decoded values", "why": "let r: {{c: Int}}! = {{c: 1}} being refused is a papercut users will hit (real); moving decoded-data errors from check time to runtime would be a regression."},
+    "sealing": {"pick": "keep sealing, drop contravariant parameters", "why": "Sealing is small, tested and needed by covariant Cmd; -a has no consumer outside tests and docs. Immutable methods were tried and failed for a stated reason."},
+    "node-view": {"pick": "agree; the ambiguity error first", "why": "The ambiguity error is the general fix and belongs on the language track: resolving a name by import order, which dang fmt reorders, is a bug regardless of HTML. The rename is the web track's choice."},
+    "land-as-cut": {"pick": "land it, after two moves", "why": "The split and order are right. Move #369 into the web track and the Query host members out of #367; drop -a from #363. Otherwise land #363 to #368 in order, notes last."}
+  },
+  "defects": [
+    {
+      "title": "Must-use misses a Mutation stored in a list or passed to a function that ignores it",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "tests/web case (target = \"web\", import Test):\nlet xs = [Mutation.removeUser(name: \"a\")]\nprint(xs.length)\n\nor:\nlet ignore(m: GraphQL.Mutation[Boolean!]!): Int! { 1 }\nprint(ignore(Mutation.removeUser(name: \"a\")))",
+      "expected": "'this mutation is never sent', or the docs saying the rule is local (statements, tails, each, unread lets).",
+      "actual": "Accepted by RunDir, LoadDir and CompileJS (TestWeb passes the case); nothing is sent."
+    },
+    {
+      "title": "Held-mutation advice for f(x)!.field doesn't say where ! goes",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "In a Live app on the web target:\nemit send(Mutation.rename(from: msg, to: \"b\")!.name)",
+      "expected": "Advice showing the rewrite: Mutation.rename(...).{{name}}! or .name!.",
+      "actual": "Error: on the web target a GraphQL object can't be held: select its fields, Mutation.rename(from: msg, to: \"b\").{{ ... }}"
+    },
+    {
+      "title": "CI is red at the tip: a gqlserver service start timed out",
+      "severity": "minor",
+      "track": "web",
+      "evidence": "read",
+      "repro": "CI trace cfd47a8abb8d12eccb54308fe94912de on a94de03",
+      "expected": "Green, as on #368.",
+      "actual": "TestDang/TestGraphQLServiceImport: starting service [go run ./gqlserver/service]: timed out waiting for service configuration. Looks like a flake, but the stack's top is not green."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "Round 6 printed a query description here; round 7 refuses it",
+      "label": "real",
+      "lang": "dang",
+      "code": "# under a dang.toml with target = \"web\"\nimport Test\n\nprint(serverName)",
+      "output": "Error: cannot print GraphQL.Query[String!]!: a query is opaque, a request rather than the data it would fetch\n  --> web/r7sk_print_implicit.dang:4:7\n   = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a Live app imports Live and emits `fetch(...)`)"
+    },
+    {
+      "title": "Round 6's three unsent mutations are now three errors",
+      "label": "real",
+      "lang": "dang",
+      "code": "import Test\n\nlet go(name: String!): String! {\n  let m = Mutation.removeUser(name: name)\n  \"done\"\n}\n\nif (true) { Mutation.removeUser(name: \"a\") }\n[\"a\"].each { i => Mutation.removeUser(name: i) }\nprint(go(\"a\"))",
+      "output": "Error: this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: return it, or pass it on, for the host to send (a Live app imports Live and emits `send(...)`)\n  --> web/r7sk_dropped_mutations.dang:10:19\n(and at 5:11 and 9:13)"
+    },
+    {
+      "title": "Where must-use stops: accepted on all three builds",
+      "label": "real",
+      "lang": "dang",
+      "code": "import Test\n\nlet xs = [Mutation.removeUser(name: \"a\")]\nprint(xs.length)",
+      "output": "TestWeb/r7sk_mutation_in_list: PASS (interpreter, web loader and JS agree; nothing is sent)"
+    },
+    {
+      "title": "Language track size, non-test Go",
+      "label": "real",
+      "lang": "text",
+      "code": "#363 generics   +2990 -193\n#364 modules     +317 -172\n#365 papercuts  +1445 -448\n#366 fragments  +1951 -270\n#367 graphql    +2744 -173\n#369 emit       +1460   -8\ntotal          +10907 -1264",
+      "output": ""
+    }
+  ]
+}
