@@ -1,0 +1,13 @@
+# A function stored in a field is data, not the type's own code: it can't be
+# sealed like a method, so a covariant parameter can't be consumed by it.
+type Helper[+a] {
+  value: a
+
+  take(x: a): Int! { 1 }
+}
+
+type Box[+a] {
+  helper: Helper[a]!
+
+  pub take = &helper.take
+}

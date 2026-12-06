@@ -156,6 +156,8 @@ func (m shapeMatcher) objectMatches(obj map[string]any, mod *Type) bool {
 				if t == nil {
 					t = p.GetInferredType()
 				}
+				// A generic type's fields, for the instance matched.
+				t = mod.ctorTypeFor(t)
 				params = append(params, param{
 					name:        p.Name.Name,
 					typ:         t,

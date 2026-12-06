@@ -1,0 +1,13 @@
+interface Node[m] {
+  tag: String!
+}
+
+interface IntNode[z] implements Node[Int!] {
+  tag: String!
+}
+
+# A Const[String!] would be both a Node[String!] and a Node[Int!].
+type Const[a] implements Node[a] & IntNode[a] {
+  tag: String! = "const"
+  payload: a
+}

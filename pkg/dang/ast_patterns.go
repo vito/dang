@@ -183,7 +183,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			} else if !clause.IsElse {
 				// Value match clause
 				var valueType hm.Type
-				valueType, err = clause.Value.Infer(withExpectedEnums(ctx, clause.Value, exprType), env, fresh)
+				valueType, err = clause.Value.Infer(withComparedType(ctx, clause.Value, exprType), env, fresh)
 				if err != nil {
 					return nil, err
 				}
@@ -493,6 +493,9 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 			return NewInferError(fmt.Errorf("pattern %s can't match a GraphQL object list (%s); select fields on its elements first, e.g. value.{{id}}", t, exprType), clause.patternNode())
 		}
 		return NewInferError(fmt.Errorf("pattern %s can't match a value of type %s", t, exprType), clause.patternNode())
+	}
+	if err := checkPatternArgsDetermined(t, exprType); err != nil {
+		return NewInferError(err, clause.patternNode())
 	}
 	if mod, ok := unwrapNonNull(t).(*Type); ok && !isRecordModule(mod) {
 		clause.resolvedMemberType = mod
@@ -876,7 +879,10 @@ func matchesType(val Value, pattern *Type) bool {
 	// Resolve both sides to their canonical type so that narrowed
 	// projections compare against the same identity.
 	valCanon := canonicalModule(valMod)
-	patCanon := canonicalModule(pattern)
+	// Values don't carry their type arguments: a pattern on an instance of
+	// a generic type matches by its origin. That is sound because the
+	// pattern overlaps the operand's static type, which says the rest.
+	patCanon := canonicalModule(pattern).Origin()
 	if valCanon == patCanon {
 		return true
 	}
@@ -1210,6 +1216,12 @@ func (c *CaseClause) lookupNamedPattern(ctx context.Context, env hm.Env, fresh h
 	if !ok {
 		return nil, fmt.Errorf("type pattern %s is not a named type", name)
 	}
+	if mod.IsGeneric() {
+		// Its origin would bind values with arguments the pattern doesn't
+		// say. (A member of a generic union's instance is found by name
+		// before this, for the arguments the union gives it.)
+		return nil, genericTypeNeedsArgsError(mod)
+	}
 	return mod, nil
 }
 
@@ -1324,7 +1336,7 @@ func typeNodeString(t TypeNode) string {
 		}
 		return "{{" + strings.Join(fields, ", ") + "}}"
 	case VariableTypeNode:
-		return string(rune(tn.Name))
+		return tn.Name
 	default:
 		return fmt.Sprintf("%v", t)
 	}
