@@ -112,6 +112,142 @@ fragment PetBits on Pet {{name, sound}}
 let rex = Pet(name: "Rex")
 assert { rex.describe(rex.{{...PetBits}}) == "Rex says woof" }
 
+# A type declared above a fragment reads its record through what a
+# function, a variable or a type's member is declared to hold: the fragment
+# is checked first all the same.
+type Shelf {
+  top: String! { bitsOf("Ann").name }
+
+  names: [String!]! { shelved.map { b => b.name } }
+
+  held: String! { Holder(bits: bitsOf("Cy")).bits.name }
+
+  made: String! { Maker.make("Di").name }
+
+  kept: String! { holder.bits.name }
+}
+
+type Maker {
+  make(n: String!): ShelfBits! { bitsOf(n) }
+}
+
+let holder: Holder! = Holder(bits: bitsOf("Ed"))
+
+fragment ShelfBits on Author {{name}}
+
+type Holder {
+  bits: ShelfBits!
+}
+
+let bitsOf(n: String!): ShelfBits! {
+  Author(name: n, posts: [], mentor: null).{{...ShelfBits}}
+}
+
+let shelved: [ShelfBits!]! = [bitsOf("Bo")]
+
+assert { Shelf.top == "Ann" }
+assert { Shelf.names == ["Bo"] }
+assert { Shelf.held == "Cy" }
+assert { Shelf.made == "Di" }
+assert { Shelf.kept == "Ed" }
+
+# The fragment's condition may be declared below it too.
+type Sign {
+  text: String! { signOf("Open").word }
+}
+
+fragment SignBits on Board {{word}}
+
+type Board {
+  word: String!
+}
+
+let signOf(w: String!): SignBits! { Board(word: w).{{...SignBits}} }
+
+assert { Sign.text == "Open" }
+
+# A parameter spelled like a top-level binding of a type's own fragment's
+# record doesn't put the fragment before the type's body, which it selects
+# from.
+type Toy {
+  name: String!
+
+  pub squeak = "squ" + "eak"
+
+  echo(toyBits: String!): String! { toyBits }
+}
+
+fragment ToyBits on Toy {{name, squeak}}
+
+let toyBits: ToyBits! = Toy(name: "Duck").{{...ToyBits}}
+
+assert { toyBits.squeak == "squeak" }
+assert { Toy(name: "Duck").echo("hi") == "hi" }
+
+# Nor does one of a fragment selecting into the type through a field.
+type Kennel {
+  name: String!
+
+  pub bark = "wo" + "of"
+
+  greet(keeper: String!): String! { keeper }
+}
+
+type Keeper {
+  name: String!
+  kennel: Kennel!
+}
+
+fragment KeeperBits on Keeper {{name, kennel.{{bark}}}}
+
+let keeper: KeeperBits! = Keeper(name: "Kay", kennel: Kennel(name: "K")).{{...KeeperBits}}
+
+assert { keeper.kennel.bark == "woof" }
+assert { Kennel(name: "K").greet("hi") == "hi" }
+
+# A fragment moves ahead of a type that doesn't read its record's fields
+# only if its condition doesn't read that type.
+type Counter {
+  pub count = [1, 2].length
+
+  passes: Int! { [tallyOf("t")].length }
+}
+
+type Tally {
+  name: String!
+
+  next: Int! { Counter.count + 1 }
+}
+
+fragment TallyBits on Tally {{name}}
+
+let tallyOf(n: String!): TallyBits! { Tally(name: n).{{...TallyBits}} }
+
+assert { Counter.passes == 1 }
+assert { Tally(name: "t").next == 3 }
+
+# Nor if it reads that type through what a function returns.
+type Gauge {
+  pub level = [1, 2, 3].length
+
+  reads: Int! { [meterOf("m")].length }
+}
+
+type Meter {
+  name: String!
+
+  over: Int! { gauge.level + 1 }
+}
+
+fragment MeterBits on Meter {{name}}
+
+let meterOf(n: String!): MeterBits! { Meter(name: n).{{...MeterBits}} }
+
+let gauge: Gauge! { Gauge }
+
+assert { Gauge.reads == 1 }
+assert { Meter(name: "m").over == 4 }
+
 # A declaration is null as a block's value.
 let declared = { fragment Named on Pet {{name}} }
 assert { declared == null }
