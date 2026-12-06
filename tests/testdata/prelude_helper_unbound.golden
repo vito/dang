@@ -1,0 +1,10 @@
+[1m[31mError:[0m "timePad" not found
+  [2m[34m--> errors/prelude_helper_unbound.dang:4:20[0m
+ [2m    |[0m
+ [2m  2 | # keeps timePad as a private static, so a bare call is an unknown name, caught[0m
+ [2m  3 | # when the script is checked rather than when it runs.[0m
+ [2m[34m[1m  4 | [0mlet pad: String! { timePad(3, 2) }
+[2m                          [31m^^^^^^^[0m
+ [2m  5 | [0m
+ [2m    |[0m
+

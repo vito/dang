@@ -1,0 +1,213 @@
+# Parsing: RFC 3339, with offsets and fractional seconds, normalized to UTC
+# with milliseconds.
+let t = DateTime("2026-11-28T14:03:11Z")
+assert { t.string == "2026-11-28T14:03:11.000Z" }
+assert { toString(t) == "2026-11-28T14:03:11.000Z" }
+assert { "${t}" == "2026-11-28T14:03:11.000Z" }
+assert { DateTime("2026-11-28T09:03:11-05:00") == t }
+assert { DateTime("2026-11-28T19:33:11+05:30") == t }
+assert { DateTime("2026-11-28t14:03:11z") == t }
+assert { DateTime("2026-11-28 14:03:11Z") == t }
+assert { DateTime("2026-11-28T14:03:11.5Z").string == "2026-11-28T14:03:11.500Z" }
+assert { DateTime("2026-11-28T14:03:11.123456789Z").string == "2026-11-28T14:03:11.123Z" }
+assert { DateTime("2026-11-28T14:03:11.999999+00:00").string == "2026-11-28T14:03:11.999Z" }
+assert { DateTime("2026-11-28T00:30:00+01:00").string == "2026-11-27T23:30:00.000Z" }
+assert { DateTime("2024-02-29T00:00:00Z").string == "2024-02-29T00:00:00.000Z" }
+assert { DateTime("2000-02-29T00:00:00Z").string == "2000-02-29T00:00:00.000Z" }
+
+# Invalid text raises, catchably.
+let invalid = [
+  "",
+  "2026-11-28",
+  "2026-11-28T14:03Z",
+  "2026-11-28T14:03:11",
+  "2026-11-28T14:03:11+0500",
+  "26-11-28T14:03:11Z",
+  "2026-13-01T00:00:00Z",
+  "2026-00-01T00:00:00Z",
+  "2026-02-29T00:00:00Z",
+  "1900-02-29T00:00:00Z",
+  "2026-04-31T00:00:00Z",
+  "2026-11-28T24:00:00Z",
+  "2026-11-28T14:60:00Z",
+  "2026-11-28T14:03:60Z",
+  "2026-11-28T14:03:11+24:00",
+  "2026-11-28T14:03:11.Z",
+  " 2026-11-28T14:03:11Z",
+  "0000-01-01T00:00:00+00:01",
+  "9999-12-31T23:59:59-00:01",
+]
+invalid.each { s =>
+  let ok = { DateTime(s); true } rescue false
+  assert(message: s) { !ok }
+}
+
+let failure(s: String!): String! {
+  { DateTime(s); "" } rescue {
+    e: Error! => e.message
+  }
+}
+
+assert {
+  failure("nope") == 'invalid DateTime "nope": expected an RFC 3339 date-time like 2006-01-02T15:04:05Z'
+}
+assert { failure("2026-02-30T00:00:00Z") == "invalid DateTime: day 30 out of range" }
+assert { failure("2026-11-28T14:03:11+24:00") == "invalid DateTime: offset +24:00 out of range" }
+
+# The range ends.
+assert { DateTime("0000-01-01T00:00:00Z").unixMs == -62167219200000 }
+assert { DateTime("9999-12-31T23:59:59.999Z").unixMs == 253402300799999 }
+assert { DateTime("0000-01-01T00:30:00+00:30").string == "0000-01-01T00:00:00.000Z" }
+
+# Literals, casts, codecs.
+let typed: DateTime! = "2026-11-28T09:03:11-05:00"
+assert { typed == t }
+assert { t == "2026-11-28T14:03:11Z" }
+let raw = "2026-11-28T14:03:11Z"
+assert { (raw :: DateTime!) == t }
+let degraded: String! = t
+assert { degraded == "2026-11-28T14:03:11.000Z" }
+
+# A schema's own date-time scalar, like GitHub's GitTimestamp.
+scalar GitTimestamp
+
+let fromSchema: GitTimestamp! = "2026-11-28T09:03:11-05:00"
+assert { (fromSchema :: DateTime!) == t }
+
+type PullRequest {
+  title: String!
+  updatedAt: DateTime!
+  mergedAt: DateTime
+}
+
+let pr: PullRequest! = JSON.decode(
+  '{"title": "x", "updatedAt": "2026-11-28T14:03:11Z", "mergedAt": null}',
+)
+assert { pr.updatedAt == t }
+assert { pr.mergedAt == null }
+assert { JSON.encode(t) == '"2026-11-28T14:03:11.000Z"' }
+assert {
+  ({ let bad: PullRequest! = JSON.decode('{"title": "x", "updatedAt": "soon"}'); true } rescue false) == false
+}
+
+# Unix milliseconds.
+assert { DateTime.fromUnixMs(0).string == "1970-01-01T00:00:00.000Z" }
+assert { DateTime.fromUnixMs(-1).string == "1969-12-31T23:59:59.999Z" }
+assert { DateTime.fromUnixMs(951782400000).string == "2000-02-29T00:00:00.000Z" }
+assert { t.unixMs == 1795874591000 }
+assert { DateTime("1969-07-20T20:17:40Z").unixMs == -14182940000 }
+assert { DateTime.fromUnixMs(t.unixMs) == t }
+assert { ({ DateTime.fromUnixMs(253402300800000); true } rescue false) == false }
+assert { ({ DateTime.fromUnixMs(-62167219200001); true } rescue false) == false }
+
+# Every third day of a few years round-trips through its text and unix ms.
+let day = DateTime("1999-12-25T12:00:00Z")
+let n = 0
+loop {
+  if (n >= 400) { break }
+  let next = day.add(3 * DateTime.day)
+  assert(message: day.string) { next.since(day) == 3 * 86400000 }
+  assert(message: day.string) { DateTime(next.string) == next }
+  assert(message: day.string) { DateTime.fromUnixMs(next.unixMs) == next }
+  day = next
+  n += 1
+}
+assert { day.string == "2003-04-08T12:00:00.000Z" }
+
+# Ordering and durations.
+let earlier = DateTime("2026-11-28T09:00:00Z")
+assert { earlier < t }
+assert { t > earlier }
+assert { t.compare(earlier) == 1 }
+assert { earlier.compare(t) == -1 }
+assert { t.compare(DateTime("2026-11-28T09:03:11-05:00")) == 0 }
+assert {
+  [t, earlier, DateTime("2025-01-01T00:00:00+14:00")].sort == [DateTime("2024-12-31T10:00:00Z"), earlier, t]
+}
+assert { [t, earlier].sortBy { x => x }.map { x => x.unixMs } == [earlier.unixMs, t.unixMs] }
+assert { t.since(earlier) == 5 * DateTime.hour + 3 * DateTime.minute + 11 * DateTime.second }
+assert { earlier.since(t) == -t.since(earlier) }
+assert { earlier.add(t.since(earlier)) == t }
+assert { t.add(-1).string == "2026-11-28T14:03:10.999Z" }
+assert { DateTime.second == 1000 and DateTime.minute == 60000 }
+assert { DateTime.hour == 3600000 and DateTime.day == 86400000 }
+assert { [t, earlier, t].uniq == [t, earlier] }
+
+# Relative times, as ghdash shows them.
+let now = DateTime("2026-11-28T14:03:11Z")
+assert { now.relative(now) == "0s" }
+assert { now.add(5 * DateTime.second).relative(now) == "0s" }
+assert { now.add(-45 * DateTime.second).relative(now) == "45s" }
+assert { now.add(-59999).relative(now) == "59s" }
+assert { now.add(-DateTime.minute).relative(now) == "1m" }
+assert { now.add(-12 * DateTime.minute - 30 * DateTime.second).relative(now) == "12m" }
+assert { now.add(-3 * DateTime.hour).relative(now) == "3h" }
+assert { now.add(-DateTime.day + 1).relative(now) == "23h" }
+assert { now.add(-2 * DateTime.day).relative(now) == "2d" }
+assert { now.add(-29 * DateTime.day).relative(now) == "29d" }
+assert { now.add(-30 * DateTime.day).relative(now) == "1mo" }
+assert { now.add(-125 * DateTime.day).relative(now) == "4mo" }
+
+# Local calendar dates at a fixed UTC offset.
+let utc = t.local
+assert { utc.dateTime == t }
+assert { utc.offsetMinutes == 0 }
+assert { [utc.year, utc.month, utc.day] == [2026, 11, 28] }
+assert { [utc.hour, utc.minute, utc.second, utc.millisecond] == [14, 3, 11, 0] }
+assert { utc.weekday == 6 }
+assert { utc.weekdayName == "Saturday" }
+assert { utc.monthName == "November" }
+assert { utc.dayKey == "2026-11-28" }
+assert { utc.string == "2026-11-28T14:03:11Z" }
+
+let late = DateTime("2026-12-31T23:30:00.25Z")
+let east = late.local(60)
+assert { [east.year, east.month, east.day, east.hour, east.minute] == [2027, 1, 1, 0, 30] }
+assert { east.weekdayName == "Friday" }
+assert { east.dayKey == "2027-01-01" }
+assert { east.millisecond == 250 }
+assert { east.string == "2027-01-01T00:30:00.250+01:00" }
+let west = DateTime("2026-03-01T03:00:00Z").local(-300)
+assert { west.dayKey == "2026-02-28" }
+assert { [west.month, west.day, west.hour] == [2, 28, 22] }
+assert { west.string == "2026-02-28T22:00:00-05:00" }
+assert { DateTime(west.string) == west.dateTime }
+assert { DateTime("2026-11-28T14:03:11Z").local(330).string == "2026-11-28T19:33:11+05:30" }
+assert { DateTime("2026-11-28T14:03:11Z").local(-570).string == "2026-11-28T04:33:11-09:30" }
+assert { DateTime("1969-12-31T23:59:59.999Z").local.weekday == 3 }
+assert { DateTime("1970-01-01T00:00:00Z").local.weekday == 4 }
+assert { DateTime("0000-01-01T00:00:00Z").local.weekdayName == "Saturday" }
+assert { ({ DateTime("0000-01-01T00:00:00Z").local(-60); true } rescue false) == false }
+assert { ({ DateTime("9999-12-31T23:30:00Z").local(60); true } rescue false) == false }
+assert { DateTime("9999-12-31T23:30:00Z").local(29).dayKey == "9999-12-31" }
+assert { west.startOfDay.string == "2026-02-28T00:00:00-05:00" }
+assert { west.startOfDay.dateTime == DateTime("2026-02-28T05:00:00Z") }
+assert { LocalDateTime(t, 120).hour == 16 }
+assert { ({ t.local(1440); true } rescue false) == false }
+assert { ({ t.local(-1440); true } rescue false) == false }
+assert { t.local(1439).string == "2026-11-29T14:02:11+23:59" }
+
+# Fields set past the constructor's checks are checked when used.
+let tampered(offset: Int!): Boolean! {
+  let x = t.local(60)
+  x.offsetMinutes = offset
+  let ok = { x.dayKey; true } rescue false
+  ok
+}
+
+assert { tampered(-60) }
+assert { !tampered(99999) }
+
+# Bucketing by local day, as ghdash's merge histogram does.
+let merges = [
+  "2026-11-27T23:59:59-05:00",
+  "2026-11-28T04:59:59Z",
+  "2026-11-28T05:00:00Z",
+  "2026-11-29T04:00:00Z",
+].map { s => DateTime(s) }
+let buckets = merges.groupBy { m => m.local(-300).dayKey }.map { k, v => v.length }
+assert { buckets == ["2026-11-27": 2, "2026-11-28": 2] }
+let days = [2, 1, 0].map { i => now.add(-i * DateTime.day).local(-300).dayKey }
+assert { days == ["2026-11-26", "2026-11-27", "2026-11-28"] }
+
+print("ok")

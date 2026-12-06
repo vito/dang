@@ -1,0 +1,453 @@
+# The DateTime scalar and its LocalDateTime view, self-hosted: an instant,
+# held as its canonical RFC 3339 text in UTC with milliseconds. Written in
+# Dang so every backend shares one implementation, and gives the same
+# answers by construction.
+
+"""
+an instant in time, with millisecond precision, from 0000-01-01 to 9999-12-31
+UTC; held as RFC 3339 text in UTC with milliseconds
+(2026-11-28T14:03:11.000Z), so equality, ordering and sort follow the instant
+"""
+@example(```dang
+DateTime("2026-11-28T09:03:11.5-05:00")
+```)
+scalar DateTime {
+  new(raw: String!) {
+    let m = raw.match(
+      `\A([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt ]([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})\z`,
+    )
+    if (m == null) {
+      raise 'invalid DateTime "' + raw + '": expected an RFC 3339 date-time like 2006-01-02T15:04:05Z'
+    }
+    let c = m.captures
+    let year = DateTime.timeDigits(c[0]!)
+    let month = DateTime.timeDigits(c[1]!)
+    let day = DateTime.timeDigits(c[2]!)
+    let hour = DateTime.timeDigits(c[3]!)
+    let minute = DateTime.timeDigits(c[4]!)
+    let second = DateTime.timeDigits(c[5]!)
+    if (month < 1 or month > 12) { raise "invalid DateTime: month ${month} out of range" }
+    if (day < 1 or day > DateTime.timeDaysIn(year, month)) {
+      raise "invalid DateTime: day ${day} out of range"
+    }
+    if (hour > 23) { raise "invalid DateTime: hour ${hour} out of range" }
+    if (minute > 59) { raise "invalid DateTime: minute ${minute} out of range" }
+    if (second > 59) { raise "invalid DateTime: second ${second} out of range" }
+    # Digits past milliseconds are dropped: the fraction rounds down.
+    let fraction = c[6]!.trimPrefix(".")
+    let millis = if (fraction == "") { 0 } else {
+      DateTime.timeDigits((fraction + "00").truncate(3))
+    }
+    let zone = c[7]!
+    let offset = 0
+    if (zone != "Z" and zone != "z") {
+      let oh = DateTime.timeDigits(zone.split(":")[0]!.trimLeft("+-"))
+      let om = DateTime.timeDigits(zone.split(":")[1]!)
+      if (oh > 23 or om > 59) { raise "invalid DateTime: offset ${zone} out of range" }
+      offset = oh * 60 + om
+      if (zone.hasPrefix("-")) { offset = -offset }
+    }
+    let days = DateTime.timeDaysFromCivil(year, month, day)
+    let ms = ((days * 24 + hour) * 60 + minute - offset) * 60000 + second * 1000 + millis
+    DateTime.timeFormat(ms)
+  }
+
+  self {
+    """
+    the DateTime ms milliseconds after the Unix epoch (1970-01-01T00:00:00Z), or
+    before it when negative; raises outside the years 0000 through 9999
+    """
+    @example(```dang
+    DateTime.fromUnixMs(1795000000000)
+    ```)
+    fromUnixMs(ms: Int!): DateTime! { DateTime(DateTime.timeFormat(ms)) }
+
+    """
+    a second, in milliseconds: the unit of DateTime's durations
+    """
+    @example(```dang
+    DateTime("2026-01-01T00:00:00Z").add(30 * DateTime.second)
+    ```)
+    second: Int! = 1000
+
+    """
+    a minute, in milliseconds
+    """
+    @example(```dang
+    DateTime("2026-01-01T00:00:00Z").add(90 * DateTime.minute)
+    ```)
+    minute: Int! = 60000
+
+    """
+    an hour, in milliseconds
+    """
+    @example(```dang
+    DateTime("2026-01-01T00:00:00Z").add(-3 * DateTime.hour)
+    ```)
+    hour: Int! = 3600000
+
+    """
+    a day of 24 hours, in milliseconds
+    """
+    @example(```dang
+    DateTime("2026-01-01T00:00:00Z").add(90 * DateTime.day)
+    ```)
+    day: Int! = 86400000
+  }
+
+  """
+  milliseconds since the Unix epoch (1970-01-01T00:00:00Z); negative before it
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").unixMs
+  ```)
+  unixMs: Int! {
+    let s = self :: String!
+    let days = DateTime.timeDaysFromCivil(
+      DateTime.timeDigits(s.split("-")[0]!),
+      DateTime.timeDigits(s.split("-")[1]!),
+      DateTime.timeDigits(s.split("-")[2]!.truncate(2)),
+    )
+    let clock = s.split("T")[1]!.trimSuffix("Z").split(":")
+    let hour = DateTime.timeDigits(clock[0]!)
+    let minute = DateTime.timeDigits(clock[1]!)
+    let seconds = clock[2]!.split(".")
+    ((days * 24 + hour) * 60 + minute) * 60000 + DateTime.timeDigits(seconds[0]!) * 1000 + DateTime.timeDigits(
+      seconds[1]!,
+    )
+  }
+
+  """
+  the time as canonical RFC 3339 text: UTC, with milliseconds
+  """
+  @example(```dang
+  DateTime("2026-11-28T09:03:11-05:00").string
+  ```)
+  string: String! { self :: String! }
+
+  """
+  the time ms milliseconds later, or earlier when negative; raises outside the
+  years 0000 through 9999
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").add(2 * DateTime.hour)
+  ```)
+  add(ms: Int!): DateTime! { DateTime.fromUnixMs(unixMs + ms) }
+
+  """
+  the milliseconds from earlier to this time; negative when earlier is later
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").since(DateTime("2026-11-28T13:00:00Z")) / DateTime.minute
+  ```)
+  since(earlier: DateTime!): Int! { unixMs - earlier.unixMs }
+
+  """
+  compare instants; returns -1, 0, or 1. The operators <, >, == and sort
+  compare instants too, since every DateTime is spelled the same way
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").compare(DateTime("2026-11-28T09:03:11-05:00"))
+  ```)
+  compare(other: DateTime!): Int! {
+    if (self < other) { -1 } else if (self > other) { 1 } else { 0 }
+  }
+
+  """
+  the time as seen on a clock offsetMinutes ahead of UTC (negative behind it,
+  -300 for UTC-5): a fixed offset, not a time zone with daylight saving rules
+  """
+  @example(```dang
+  DateTime("2026-11-28T03:00:00Z").local(-300).dayKey
+  ```)
+  local(offsetMinutes: Int! = 0): LocalDateTime! { LocalDateTime(self, offsetMinutes) }
+
+  """
+  how long before now this time is, compactly, as a dashboard shows it: 45s,
+  12m, 3h, 2d, or 4mo (30-day months); rounds down, and a time after now is 0s
+  """
+  @example(```dang
+  DateTime("2026-11-28T11:00:00Z").relative(DateTime("2026-11-28T14:03:11Z"))
+  ```)
+  relative(now: DateTime!): String! {
+    let s = now.since(self) / 1000
+    if (s < 0) { s = 0 }
+    if (s < 60) { return "${s}s" }
+    if (s < 3600) { return "${s / 60}m" }
+    if (s < 86400) { return "${s / 3600}h" }
+    if (s < 86400 * 30) { return "${s / 86400}d" }
+    "${s / 86400 / 30}mo"
+  }
+
+  # Private helpers: `let` statics stay with the prelude module, so user code
+  # can't reach them (a top-level `let` would type-check there, then be
+  # missing at runtime). Write them DateTime.timePad(...) outside this block.
+  self {
+    let timeFloorDiv(a: Int!, b: Int!): Int! {
+      let q = a / b
+      if (a % b != 0 and (a < 0) != (b < 0)) { q - 1 } else { q }
+    }
+
+    let timeFloorMod(a: Int!, b: Int!): Int! { a - timeFloorDiv(a, b) * b }
+
+    # Decimal digits as an Int; the patterns above only hand it digits.
+    let timeDigits(s: String!): Int! { s.toInt }
+
+    let timePad(n: Int!, width: Int!): String! {
+      let s = toString(n)
+      loop {
+        if (s.length >= width) { break }
+        s = "0" + s
+      }
+      s
+    }
+
+    let timeLeap(year: Int!): Boolean! {
+      year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    }
+
+    let timeDaysIn(year: Int!, month: Int!): Int! {
+      if (month == 2) {
+        if (timeLeap(year)) { 29 } else { 28 }
+      } else if (month == 4 or month == 6 or month == 9 or month == 11) {
+        30
+      } else {
+        31
+      }
+    }
+
+    # Days since 1970-01-01 of a proleptic Gregorian date, and back: Howard
+    # Hinnant's days_from_civil and civil_from_days.
+    let timeDaysFromCivil(year: Int!, month: Int!, day: Int!): Int! {
+      let y = if (month <= 2) { year - 1 } else { year }
+      let era = timeFloorDiv(y, 400)
+      let yoe = y - era * 400
+      let mp = (month + 9) % 12
+      let doy = (153 * mp + 2) / 5 + day - 1
+      let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+      era * 146097 + doe - 719468
+    }
+
+    let timeCivilFromDays(days: Int!): [Int!]! {
+      let z = days + 719468
+      let era = timeFloorDiv(z, 146097)
+      let doe = z - era * 146097
+      let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+      let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+      let mp = (5 * doy + 2) / 153
+      let day = doy - (153 * mp + 2) / 5 + 1
+      let month = if (mp < 10) { mp + 3 } else { mp - 9 }
+      let year = yoe + era * 400 + (if (month <= 2) { 1 } else { 0 })
+      [year, month, day]
+    }
+
+    # Whether ms since the epoch is in DateTime's range:
+    # 0000-01-01T00:00:00.000Z through 9999-12-31T23:59:59.999Z.
+    let timeInRange(ms: Int!): Boolean! {
+      ms >= -62167219200000 and ms <= 253402300799999
+    }
+
+    # The local ms of time on a clock offsetMinutes ahead of UTC: ms since the
+    # epoch, as if the local time were UTC. Raises unless both are in range.
+    let timeLocalMs(time: DateTime!, offsetMinutes: Int!): Int! {
+      if (offsetMinutes <= -1440 or offsetMinutes >= 1440) {
+        raise "invalid UTC offset: ${offsetMinutes} minutes is not within ±23:59"
+      }
+      let ms = time.unixMs + offsetMinutes * 60000
+      if (!timeInRange(ms)) {
+        raise "LocalDateTime out of range: ${time} at ${offsetMinutes} minutes from UTC falls outside the years 0000 through 9999"
+      }
+      ms
+    }
+
+    # The canonical text of the instant ms after the epoch.
+    let timeFormat(ms: Int!): String! {
+      if (!timeInRange(ms)) {
+        raise "DateTime out of range: ${ms}ms since the epoch is outside the years 0000 through 9999"
+      }
+      let days = timeFloorDiv(ms, 86400000)
+      let rem = ms - days * 86400000
+      let c = timeCivilFromDays(days)
+      let date = "${timePad(c[0]!, 4)}-${timePad(c[1]!, 2)}-${timePad(c[2]!, 2)}"
+      let clock = "${timePad(rem / 3600000, 2)}:${timePad(rem / 60000 % 60, 2)}:${timePad(rem / 1000 % 60, 2)}"
+      "${date}T${clock}.${timePad(rem % 1000, 3)}Z"
+    }
+  }
+}
+
+"""
+a DateTime as seen on a clock at a fixed UTC offset: its calendar date and time
+of day there
+"""
+@example(```dang
+DateTime("2026-11-28T14:03:11Z").local(60).hour
+```)
+type LocalDateTime {
+  """
+  the instant
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").local(60).dateTime
+  ```)
+  dateTime: DateTime!
+
+  """
+  minutes the clock is ahead of UTC, negative behind it; construction raises
+  unless it is within ±23:59 and the local time within the years 0000 through
+  9999
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").local(-300).offsetMinutes
+  ```)
+  offsetMinutes: Int! = 0
+
+  new(dateTime: DateTime!, offsetMinutes: Int! = 0) {
+    DateTime.timeLocalMs(dateTime, offsetMinutes)
+    self.dateTime = dateTime
+    self.offsetMinutes = offsetMinutes
+    self
+  }
+
+  """
+  the year, 0 through 9999
+  """
+  @example(```dang
+  DateTime("2026-12-31T23:30:00Z").local(60).year
+  ```)
+  year: Int! { civil[0]! }
+
+  """
+  the month, 1 (January) through 12
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").local.month
+  ```)
+  month: Int! { civil[1]! }
+
+  """
+  the day of the month, from 1
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").local.day
+  ```)
+  day: Int! { civil[2]! }
+
+  """
+  the day of the week, 0 (Sunday) through 6 (Saturday)
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").local.weekday
+  ```)
+  weekday: Int! {
+    DateTime.timeFloorMod(DateTime.timeFloorDiv(localMs, 86400000) + 4, 7)
+  }
+
+  """
+  the hour, 0 through 23
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").local(-300).hour
+  ```)
+  hour: Int! { DateTime.timeFloorMod(localMs, 86400000) / 3600000 }
+
+  """
+  the minute, 0 through 59
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").local(30).minute
+  ```)
+  minute: Int! { DateTime.timeFloorMod(localMs, 3600000) / 60000 }
+
+  """
+  the second, 0 through 59
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").local.second
+  ```)
+  second: Int! { DateTime.timeFloorMod(localMs, 60000) / 1000 }
+
+  """
+  the millisecond, 0 through 999
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11.25Z").local.millisecond
+  ```)
+  millisecond: Int! { DateTime.timeFloorMod(localMs, 1000) }
+
+  """
+  the month's English name, January through December
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").local.monthName
+  ```)
+  monthName: String! {
+    [
+      "January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+      "November",
+      "December",
+    ][month - 1]!
+  }
+
+  """
+  the weekday's English name, Sunday through Saturday
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").local.weekdayName
+  ```)
+  weekdayName: String! {
+    ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][weekday]!
+  }
+
+  """
+  the date as YYYY-MM-DD: a key for bucketing times by local day
+  """
+  @example(```dang
+  DateTime("2026-11-28T23:30:00Z").local(60).dayKey
+  ```)
+  dayKey: String! {
+    let c = civil
+    "${DateTime.timePad(c[0]!, 4)}-${DateTime.timePad(c[1]!, 2)}-${DateTime.timePad(c[2]!, 2)}"
+  }
+
+  """
+  the time as RFC 3339 text at this offset (Z for UTC), with milliseconds
+  only when there are any
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").local(-300).string
+  ```)
+  string: String! {
+    let text = "${dayKey}T${DateTime.timePad(hour, 2)}:${DateTime.timePad(minute, 2)}:${DateTime.timePad(second, 2)}"
+    if (millisecond != 0) { text += ".${DateTime.timePad(millisecond, 3)}" }
+    if (offsetMinutes == 0) { return text + "Z" }
+    let sign = if (offsetMinutes < 0) { "-" } else { "+" }
+    let abs = if (offsetMinutes < 0) { -offsetMinutes } else { offsetMinutes }
+    "${text}${sign}${DateTime.timePad(abs / 60, 2)}:${DateTime.timePad(abs % 60, 2)}"
+  }
+
+  """
+  the start of this local day (midnight at this offset), as a LocalDateTime
+  """
+  @example(```dang
+  DateTime("2026-11-28T14:03:11Z").local(-300).startOfDay.string
+  ```)
+  startOfDay: LocalDateTime! {
+    LocalDateTime(dateTime.add(-DateTime.timeFloorMod(localMs, 86400000)), offsetMinutes)
+  }
+
+  # Checked here too, not only in new(): the fields can be set afterwards.
+  let localMs: Int! { DateTime.timeLocalMs(dateTime, offsetMinutes) }
+
+  let civil: [Int!]! {
+    DateTime.timeCivilFromDays(DateTime.timeFloorDiv(localMs, 86400000))
+  }
+}
