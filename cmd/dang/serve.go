@@ -13,11 +13,14 @@ func serveCmd() *cobra.Command {
 	var opts live.Options
 	cmd := &cobra.Command{
 		Use:   "serve [flags] [directory]",
-		Short: "Serve a Dang live app over HTTP",
+		Short: "Serve a Dang live app over HTTP (experimental)",
 		Long: `Serve the live app in a directory (default: the current one): a Dang
 module defining live, a Runtime of the Live module, e.g.
 
   let live = start(App, init: Load)
+
+The web target, dang serve included, is experimental: it may change in any
+release.
 
 By default the app is compiled to JavaScript and runs in the browser: the
 page loads it as app.js, and events never leave the page. The app's GraphQL
@@ -44,6 +47,7 @@ writes it as a static site.`,
   dang serve --server --addr :8080 demos/live/counters`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			noteWebTarget(cmd.ErrOrStderr())
 			dir := "."
 			if len(args) == 1 {
 				dir = args[0]
