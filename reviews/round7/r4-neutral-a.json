@@ -1,0 +1,200 @@
+{
+  "reviewer": "r4-neutral-a",
+  "perspective": "neutral language reviewer (semantic fit across scripting and web, no assigned angle)",
+  "tip": "a94de03",
+  "scores": {
+    "overall": {"round6": 6, "round7": 7},
+    "tracks": {"language": 7, "web": 6},
+    "areas": {"language": 7, "graphql": 7, "js-backend": 7, "live-host": 5, "docs": 7, "landability": 7}
+  },
+  "verdict": "The re-cut is what round 6 asked for: a language track that stands on main with its own docs and green CI, and an honestly labelled experimental web track; what holds both below 8 is a must-use rule that stops at containers, a fragment-ordering bug that survived, and record literals that are not typed by what is expected.",
+  "moved": "Up a point: the language/web split, docs pages for generics and effects, input constructors in JS, zero `fail` lines in js_conformance.txt, and the if/each/opacity holes I reported are closed and pinned by tests/web, where three builders must agree. Held back: a list, record or map result of mutations or Cmds that goes nowhere is still accepted everywhere and never sent, and the round-6 fragment-ordering bug reproduces unchanged.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Make must-use see through containers: a value whose type contains a GraphQL.Query, GraphQL.Mutation or Live Cmd (a list, a record, a nullable, the result of map) and goes nowhere is the same compile error as a bare one; and a must-use binding overwritten before it is read is an error, as it already is for a Cmd.",
+      "why": "The rule's promise is that a write is never silently dropped. `names.map { n => send(Mutation.addUser(name: n).{{name}}) }` (forgetting emit, or expecting map to perform) is the most natural way to get it wrong, and it is accepted by RunDir, LoadDir(web) and CompileJS and sends nothing. So are `[Mutation…]` and `{{m: Mutation…}}` as statements, and `let m = A; m = B; emit send(m)` drops A.",
+      "area": "graphql",
+      "track": "language",
+      "overall_after": 7.5,
+      "size": "S",
+      "verify": "tests/web gains must_use_in_map, must_use_list_literal, must_use_record, must_use_command_in_map and must_use_mutation_reassigned, each with a golden refused by all three builders (the probes in experiments/round7/r4-neutral-a are these cases).",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Type a record literal's fields by the expected record type (bidirectionally, as input records already are): `{{c: 2}}` where `{{c: Int}}` is expected, `{{c: null}}`, and `{{xs: []}}` where `{{xs: [Int!]!}}` is expected. Keep refusing decoded/non-literal values whose field types differ. Never print an unsolved variable (`[_a]`) in the error.",
+      "why": "In a script, `f({{c: 2}})` for `f(r: {{c: Int}}!)` is refused with `record fields must have exactly the same types`, and `{{xs: []}}` with `cannot use {xs: [_a]!}!`. Input records got exactly this fix in round 7; plain records are the same literal syntax and now behave differently, which reads as arbitrary.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 7.4,
+      "size": "M",
+      "verify": "A tests/test_*.dang passes `{{c: 2}}`, `{{c: null}}` and `{{xs: []}}` to record-typed parameters and fields; a tests/errors case keeps refusing a JSON.decode'd record of mismatched field types.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "Fix fragment-type hoisting: a function returning GraphQL.Query[Frag] gives Frag its fields when called from a type's method declared earlier in the file.",
+      "why": "Unchanged since round 6. Docs say a fragment is hoisted like a type, and fragments-as-types is the documented library pattern; the result still depends on declaration order, on every builder.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 7.3,
+      "size": "S",
+      "verify": "experiments/round7/r4-neutral-a/zz_r7n_frag_order.dang passes as a tests/web case and as a tests/test_named_fragments case with the type declared first.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Let an ID that Dang reads as an object (@expectedType) be selected as opaque ID data on the web target and passed back as a variable, so `fetch(a.{{id}}).andThen { r => fetch(b(x: r.id).{{…}}) }` works for object-typed arguments. No lazy handles.",
+      "why": "Still refused (docs/lit/web-apps.md: 'an ID that Dang reads as an object'), so Dagger, the language's home API, cannot be driven from a web build. Identity as data reaches it while keeping one verdict and the exact-document allow-list.",
+      "area": "graphql",
+      "track": "web",
+      "overall_after": 7.3,
+      "size": "M",
+      "verify": "A tests/web case against a schema with an @expectedType ID argument selects an id in one query and passes it to a second, accepted by all three builders.",
+      "evidence": "read"
+    },
+    {
+      "rank": 5,
+      "change": "Give fetch/send a partial-result form: nullable fields the server errored on decode to null, errors beside the data (e.g. `.partial { data, errors => msg }`), all-or-nothing kept as the default.",
+      "why": "Real GraphQL APIs return partial data routinely and Dang's null tracking is the right tool for it; it is also what would make multi-root mutations safe.",
+      "area": "graphql",
+      "track": "web",
+      "overall_after": 7.2,
+      "size": "M",
+      "verify": "A pkg/live test answers a two-root query with data for one root and an error for the other; the app shows the first and reports the second identically on both hosts.",
+      "evidence": "recalled"
+    },
+    {
+      "rank": 6,
+      "change": "Make host commands an extension point: a command's performer is a @js binding registered by module and name, with client.js's built-ins registered the same way.",
+      "why": "pkg/live/client.js still ends its command dispatch in `console.error(\"unknown command\", cmd)`, so an app can't add clipboard, navigation or sockets without forking the host.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 7.2,
+      "size": "M",
+      "verify": "A testdata app defines its own command in a @js module and TestJSMatchesServer performs it; client.js has no fixed command switch.",
+      "evidence": "read"
+    },
+    {
+      "rank": 7,
+      "change": "Let `!` continue a mutation chain (`Mutation.rename(…)!.name` means `.name` with a non-null assertion at decode), keep `??` ending it, and word the refusal for a mutation as a mutation's (suggest `.name!` or `.{{…}}`), not 'a GraphQL object can't be held'.",
+      "why": "`!` is the idiomatic way to cross a nullable field elsewhere in Dang; refusing it with a message about holding an object, when nothing was held, teaches the wrong model.",
+      "area": "graphql",
+      "track": "language",
+      "overall_after": 7.1,
+      "size": "S",
+      "verify": "experiments/round7/r4-neutral-a/zz_r7n_held_bang.dang is accepted by all three builders and decodes as zz_r7n_held_leaf does; a `??` variant keeps a golden naming the mutation.",
+      "evidence": "real"
+    }
+  ],
+  "lower": [
+    "Moving emit/handle/collect into the web track or freezing it: it has non-UI uses in its own docs (validation, progress) and is the language's answer to 'report on the side'.",
+    "Landing the JS backend in the language track: it would make the main-bound track carry a second implementation before it has a second real app.",
+    "Typing record fields by expectation for decoded data too, turning a check-time refusal into a runtime decode error.",
+    "Making methods immutable and storing functions in fields, given unannotated function fields are typed by first use.",
+    "Letting a schema type and a std type of the same name keep resolving by import order, now that `dang fmt` reorders imports: a formatter must never change meaning.",
+    "Loosening must-use to a warning, or exempting generic helpers wholesale.",
+    "Growing `dang serve` (auth, caches, sessions) before a second real app with writes exists."
+  ],
+  "ceiling": {
+    "score": 8,
+    "blocked_by": "Two implementations of the language's semantics plus a web framework and credentialed host inside the binary, maintained as a side project, with one read-mostly dashboard (ghdash) as real-app evidence. The web target deliberately excludes the handle-passing style of the home API; identity-as-data narrows but does not close that. A second real app with writes, ideally against Dagger, is what would lift it."
+  },
+  "round6_followup": [
+    {"item": "Defect: fragment type has no fields when a type's method declared before the fragment uses a function returning GraphQL.Query[Fragment]", "status": "open", "evidence": "real", "note": "Same `field \"name\" not found in Brief` on RunDir, LoadDir(web) and CompileJS (zz_r7n_frag_order). Script variant recalled, not re-run."},
+    {"item": "Defect: input-object constructor accepted by the checker, refused by the JS compiler", "status": "fixed", "evidence": "real", "note": "TestWeb/input_objects passes on all three builders and under node, constructors included."},
+    {"item": "Defect: a mutation dropped anywhere but a bare statement is never sent", "status": "partly", "evidence": "real", "note": "if/else/case/each/nested blocks now refused (must_use_* cases pass). Still accepted: map results, list and record literals of mutations or Cmds, and a mutation overwritten before it is sent."},
+    {"item": "Defect: a Query is showable and encodable", "status": "fixed", "evidence": "real", "note": "toString, print, == and JSON.encode refuse it (opaque_* cases). `[q].contains(q)` is still accepted, a minor equality leak."},
+    {"item": "Defect: an input record must cast non-null values to nullable", "status": "fixed", "evidence": "real", "note": "`{{name: who, age: null}}` for UpdateUserInput passes in input_objects. Plain (non-input) records still refuse it: see raise #2."},
+    {"item": "Rank 1: restack the language base to land alone, with generics and effects docs", "status": "fixed", "evidence": "real", "note": "Stack #376: #363–#369 + #368 language track; CI on #368 green except Cloudflare Pages; docs/lit/types/generics.md and docs/lit/language/effects.md exist, with the Live section only added by the web track."},
+    {"item": "Rank 2: JS backend agreement as a gate", "status": "partly", "evidence": "real", "note": "Zero `fail` lines; TestJSConformance fails on any unlisted test; input constructors compile; tests/web runs three builders plus node. `--allow-unsupported` remains in dang build, and tests marked `graphql` aren't run under JS."},
+    {"item": "Rank 3: IDs as selectable, passable data on the web target", "status": "open", "evidence": "read", "note": "docs/lit/web-apps.md still lists @expectedType IDs among what can't be a query."}
+  ],
+  "calls": {
+    "emit-track": {"pick": "Keep it in the language track, unfrozen.", "why": "Its docs page stands without Live (validation that collects or stops at the first problem, logs), and the Live section arrives with the web track. Typed rows are a language feature; freezing it would block the non-UI consumers that would justify it."},
+    "js-track": {"pick": "Keep the JS backend in the web track.", "why": "TestJSConformance refuses any test without a status, so features landing on main without JS support are caught loudly when the JS PR rebases; main should not carry a second implementation until the web track earns it."},
+    "held-mutation": {"pick": "Keep the rule; loosen it so postfix `!` continues the chain, keep `??` ending it, and give mutations their own refusal message.", "why": "The rule fixes a real re-send bug. `!.f` and `.f!` select the same data with the same failure, so refusing one is spelling policy; the current message ('a GraphQL object can't be held') describes something the user didn't do."},
+    "record-fields": {"pick": "Type a literal's fields by the expected record; keep refusing decoded values.", "why": "Input records already work that way, and `{{c: 2}}` for `{{c: Int}}` is basic scripting; decoded data should stay a check-time refusal, not a runtime decode error."},
+    "sealing": {"pick": "Keep sealing.", "why": "It costs nothing outside declared variance and keeps assignable methods for scripts. Do say in the error that variance is the reason, and drop the leaked `Reassignment.Infer:` prefix from reassignment errors."},
+    "node-view": {"pick": "Agree: rename to View[m], and make a name two imports provide an ambiguity error.", "why": "The ambiguity error is the actual fix: with `dang fmt` sorting imports, import order deciding a type is a formatter that can change meaning. The rename only removes the most likely collision."},
+    "land-as-cut": {"pick": "Land as cut, with two changes: mark pkg/dang/dang.peg.go linguist-generated, and split #367's response decoders into their own PR.", "why": "The order is right and each layer stands. But #363, #366 and #369 show 37k–45k-line diffs dominated by the regenerated parser (dang.peg.go isn't in .gitattributes), which hides the reviewable part; and #367 at 4k lines mixes the block/run/send surface with decoding changes that the release notes list as breaking."}
+  },
+  "defects": [
+    {
+      "title": "Must-use stops at containers: mutations and Cmds in a map result, list or record that goes nowhere are accepted and never sent",
+      "severity": "important",
+      "track": "language",
+      "evidence": "real",
+      "repro": "tests/web case:\nimport Live\nimport Test\n\nupdate(names: [String!]!): [String!]! emits Cmd[String!] {\n  names.map { n => send(Mutation.addUser(name: n).{{name}}).map { u => u.name } }\n  names\n}",
+      "expected": "The must-use error a bare `send(...)` statement gets.",
+      "actual": "Accepted by RunDir, LoadDir(web) and CompileJS; nothing is emitted. Same for `names.map { n => Mutation.addUser(name: n).{{name}} }`, `[Mutation.addUser(name: msg).{{name}}]`, `{{m: Mutation.addUser(name: msg).{{name}}}}` as statements, and `let m = A; m = B; emit send(m)` (A dropped)."
+    },
+    {
+      "title": "A fragment's type has no fields when a type's method declared before the fragment uses a function returning GraphQL.Query[Fragment] (unchanged since round 6)",
+      "severity": "important",
+      "track": "language",
+      "evidence": "real",
+      "repro": "import Test\n\ntype Shower {\n  pub shown(resp: String!): String! { named(\"x\").decode(resp)!.name }\n}\n\nfragment Brief on User {{ name, status }}\n\nlet named(n: String!): GraphQL.Query[Brief]! {\n  GraphQL.query { user(name: n).{{ ...Brief }} }\n}",
+      "expected": "Accepted; shown returns the decoded name.",
+      "actual": "Error: field \"name\" not found in Brief (main.dang:4:39), on all three builders."
+    },
+    {
+      "title": "A record literal isn't typed by the expected record: `{{c: 2}}` for `{{c: Int}}` and `{{xs: []}}` for `{{xs: [Int!]!}}` are refused",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "let f(r: {{xs: [Int!]!, c: Int}}!): Int! { r.xs.length }\nprint(f({{xs: [1], c: 2}}))",
+      "expected": "1, as the same literal is accepted for a GraphQL input record.",
+      "actual": "cannot use {c: Int!, xs: [Int!]!}! as {c: Int, xs: [Int!]!}!: record fields must have exactly the same types. With `{{xs: []}}`: cannot use {xs: [_a]!}! as {xs: [Int!]!}."
+    },
+    {
+      "title": "`Mutation.f(x)!.g` is refused with 'a GraphQL object can't be held', which doesn't describe the code",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "emit send(Mutation.rename(from: msg, to: \"b\")!.name).map { n => n }",
+      "expected": "Accepted, or a refusal naming the rule (a mutation's chain ends at `!`) and suggesting `.name!`.",
+      "actual": "Error: on the web target a GraphQL object can't be held: select its fields, Mutation.rename(from: msg, to: \"b\").{{ ... }}"
+    },
+    {
+      "title": "Equality on an opaque Query is reachable through List.contains",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "let q = users.{{name}}\ncheck: Boolean! { [q].contains(q) }",
+      "expected": "The opaque-query refusal `==` gets.",
+      "actual": "Accepted by all three builders."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "Commands made in a map are accepted and never performed (all three builders)",
+      "label": "real",
+      "lang": "dang",
+      "code": "import Live\nimport Test\n\nupdate(names: [String!]!): [String!]! emits Cmd[String!] {\n  names.map { n => send(Mutation.addUser(name: n).{{name}}).map { u => u.name } }\n  names\n}",
+      "output": "--- PASS: TestWeb/zz_r7n_cmd_map (8.66s)\n(accepted by RunDir, LoadDir(web) and CompileJS; same for zz_r7n_mu_map, zz_r7n_mu_list, zz_r7n_mu_record, zz_r7n_mu_reassigned)"
+    },
+    {
+      "title": "Fragment types still depend on declaration order",
+      "label": "real",
+      "lang": "dang",
+      "code": "type Shower {\n  pub shown(resp: String!): String! { named(\"x\").decode(resp)!.name }\n}\n\nfragment Brief on User {{ name, status }}\n\nlet named(n: String!): GraphQL.Query[Brief]! {\n  GraphQL.query { user(name: n).{{ ...Brief }} }\n}",
+      "output": "Error: field \"name\" not found in Brief\n  --> web/zz_r7n_frag_order.dang:5:39\n   5 |   pub shown(resp: String!): String! { named(\"x\").decode(resp)!.name }\n                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+    },
+    {
+      "title": "Plain record literals aren't typed by the expected record",
+      "label": "real",
+      "lang": "dang",
+      "code": "let f(r: {{xs: [Int!]!, c: Int}}!): Int! { r.xs.length }\nprint(f({{xs: [1], c: 2}}))",
+      "output": "Error: cannot use {c: Int!, xs: [Int!]!}! as {c: Int, xs: [Int!]!}!: record fields must have exactly the same types\n  --> /tmp/script.dang:2:9"
+    },
+    {
+      "title": "Held-mutation: `!` is refused with a message about holding an object",
+      "label": "real",
+      "lang": "dang",
+      "code": "emit send(Mutation.rename(from: msg, to: \"b\")!.name).map { n => n }",
+      "output": "Error: on the web target a GraphQL object can't be held: select its fields, Mutation.rename(from: msg, to: \"b\").{{ ... }}\n  --> web/zz_r7n_held_bang.dang:6:13"
+    }
+  ]
+}
