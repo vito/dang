@@ -178,6 +178,44 @@ func TestSessionAccumulatesAndLeavesModuleAlone(t *testing.T) {
 	require.ErrorContains(t, err, "already evaluated")
 }
 
+// A value one session produced can be handed to another, which reads it in
+// place of the module's binding; neither the module nor the first session
+// sees the change.
+func TestSessionRebind(t *testing.T) {
+	ctx := context.Background()
+	m, err := LoadDir(ctx, writeModule(t, map[string]string{
+		"main.dang": "type Counter {\n  n: Int! = 0\n  inc: Counter! {\n    n += 1\n    self\n  }\n}\nlet counter = Counter\n",
+	}), LoadOptions{})
+	require.NoError(t, err)
+	defer m.Close()
+
+	run := func(s *Session, source string) Value {
+		t.Helper()
+		snippet, err := s.Check(ctx, "", source)
+		require.NoError(t, err)
+		val, err := snippet.Eval(ctx)
+		require.NoError(t, err)
+		return val
+	}
+
+	first, err := m.NewSession(ctx)
+	require.NoError(t, err)
+	state := run(first, "counter.inc.inc")
+
+	second, err := m.NewSession(ctx)
+	require.NoError(t, err)
+	require.NoError(t, second.Rebind("counter", state))
+	require.Equal(t, IntValue{Val: 3}, run(second, "counter.inc.n"))
+	require.Equal(t, IntValue{Val: 2}, run(second, "counter.n"))
+	require.Equal(t, IntValue{Val: 0}, run(first, "counter.n"))
+
+	val, _, err := m.Eval(ctx, "", "counter.n")
+	require.NoError(t, err)
+	require.Equal(t, IntValue{Val: 0}, val)
+
+	require.ErrorContains(t, second.Rebind("nope", state), "nope is not bound")
+}
+
 // A declaration may snapshot a binding statements write later, whether the
 // declarations run before every statement (a module's top level) or in
 // source order (a snippet), with the same values either way.

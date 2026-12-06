@@ -1139,7 +1139,7 @@ func queryMapLists(raw any, depth int, path string, conv func(raw any, path stri
 	return ListValue{Elements: vals}, nil
 }
 
-// queryResponse is a GraphQL response as a host answers a query.
+// queryResponse is a GraphQL response as a host answers a query command.
 type queryResponse struct {
 	Data   json.RawMessage `json:"data"`
 	Errors gqlerror.List   `json:"errors,omitempty"`

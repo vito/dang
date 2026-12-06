@@ -17,8 +17,8 @@ import (
 // Resolution: `import HTML` binds to the std module named HTML when no import
 // config of that name applies (see ImportDecl.loadImportConfig): an
 // `[imports.HTML]` entry in dang.toml, or one an embedder supplies, overrides
-// it. Std modules import each other the same way, and nothing else, as they
-// have no dang.toml.
+// it. Std modules import each other (Live imports HTML) the same way, and
+// nothing else, as they have no dang.toml.
 //
 // Identity: a std module is one instance per build, shared by every importer
 // in the build (the program and any module it imports), exactly like a
@@ -37,6 +37,7 @@ var stdFS embed.FS
 var stdModules = map[string]string{
 	"HTML": "std/html",
 	"JS":   "std/js",
+	"Live": "std/live",
 }
 
 // StdModules returns the import names of the std modules, sorted.

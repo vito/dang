@@ -1,15 +1,15 @@
 package dang
 
-// Must-use values. A GraphQL.Query and a GraphQL.Mutation only describe
-// what something else does: a query is fetched, a mutation sent. Written
-// where its value goes nowhere, one does nothing, and says nothing about
-// it, so that is an error:
+// Must-use values. A GraphQL.Query, a GraphQL.Mutation and Live's Cmd only
+// describe what something else does: a query is fetched, a mutation sent, a
+// command emitted. Written where its value goes nowhere, one does nothing,
+// and says nothing about it, so that is an error:
 //
 //	Mutation.deleteUser(id: id)              a statement
 //	if (c) { Mutation.deleteUser(id: id) }   the tail of a branch that is one
-//	ids.each { id => Mutation.deleteUser(id: id) }
-//	                                         a block whose result each drops
+//	ids.each { id => fetch(...) }            a block whose result each drops
 //	let m = Mutation.deleteUser(id: id)      a local nothing reads
+//	fetch(q).map { r => Loaded(r) }          a command not emitted
 //
 // A value goes nowhere when it is a statement: a form of a block other than
 // its last, or a module's top-level statement, except an interactive
@@ -67,11 +67,12 @@ func sameNode(a, b Node) bool {
 	return a == b
 }
 
-// mustUse is what a value of type t is, if it must be used: "query" or
-// "mutation", or "" for any other value.
+// mustUse is what a value of type t is, if it must be used: "query",
+// "mutation" or "command", or "" for any other value.
 //
-// Not a list of them: a list of mutations may be sent elsewhere, which a
-// statement's type can't tell from `ids.map { … }` dropping one.
+// Not a list of them: `cmds.each { c => emit c }` is a list of commands
+// used, which a statement's type can't tell from `ids.map { … }` dropping
+// one.
 func mustUse(t hm.Type) string {
 	x, ok := unwrapNonNull(hm.ResolveWeak(t)).(*Type)
 	switch {
@@ -81,8 +82,17 @@ func mustUse(t hm.Type) string {
 		return "query"
 	case isGraphQLMutation(x):
 		return "mutation"
+	case isLiveCmd(x):
+		return "command"
 	}
 	return ""
+}
+
+// isLiveCmd reports whether t is the Cmd of std Live.
+func isLiveCmd(t *Type) bool {
+	o := t.Origin()
+	m := o.homeModule
+	return o.Named == "Cmd" && m != nil && m.dang != nil && m.dang.std && m.dang.dir == "std/live"
 }
 
 // passesDropOn reports whether n hands its value going nowhere on to its
@@ -96,7 +106,7 @@ func passesDropOn(n Node) bool {
 }
 
 // droppedValue refuses n, of type t, whose value goes nowhere, when it is
-// a query or a mutation. A declaration or an assignment keeps
+// a query, a mutation or a command. A declaration or an assignment keeps
 // its value, and a block, an if or a case checked its tails itself.
 func droppedValue(ctx context.Context, n Node, t hm.Type) error {
 	if n == nil || t == nil || passesDropOn(n) || len(n.DeclaredSymbols()) > 0 {
@@ -120,8 +130,8 @@ func droppedError(err error, n Node) error {
 	return located
 }
 
-// unusedLocals refuses each `let` of forms, a block's, holding a query or a
-// mutation that no other form of the block reads. types are
+// unusedLocals refuses each `let` of forms, a block's, holding a query, a
+// mutation or a command that no other form of the block reads. types are
 // the forms' types, nil for a form that failed. With used, the block's
 // value is used, and a `let` that is its last form is that value.
 func unusedLocals(ctx context.Context, forms []Node, types []hm.Type, used bool) []error {
@@ -210,15 +220,21 @@ func dropsBlockResult(ft *hm.FunctionType) bool {
 }
 
 func neverUsed(kind string) string {
-	if kind == "query" {
+	switch kind {
+	case "query":
 		return "this query is never fetched"
+	case "mutation":
+		return "this mutation is never sent"
 	}
-	return "this mutation is never sent"
+	return "this command is never performed"
 }
 
 // useIt says what to do with a value of kind: perform it.
 func useIt(kind string) string {
-	if kind == "query" {
+	switch {
+	case kind == "command":
+		return "a command does nothing until it is emitted: `emit` it"
+	case kind == "query":
 		return "a query block only describes a read: run it, `GraphQL.run(...)`"
 	}
 	return "a mutation block only describes a change: send it, `GraphQL.send(...)`"

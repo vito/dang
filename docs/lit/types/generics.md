@@ -270,7 +270,8 @@ That's often too strict for message types, where a value built for one
 message should fit wherever the union is expected. Mark the parameter `+`
 to make it *covariant*: a `Cmd[Add!]` is then a `Cmd[Msg!]`, as an `Add!`
 is a `Msg!`. Here a command carries a decoder turning a host's result into
-a message:
+a message (Live's own `Cmd[+m]` is emitted this way, see
+[#effects-in-live-apps]):
 
 ```dang
 type Cmd[+m] {
