@@ -145,6 +145,10 @@ let f = &show
 
 print({ f(2.0) } rescue { e: Error! => "rescued" })
 `,
+		"a regexp JS can't read as RE2 does": `print({ toString("aB".containsMatch(Regexp("a(?i)b"))) } rescue { e: Error! => "rescued" })
+`,
+		"a regexp JS rejects": `print({ toString("ab".containsMatch(Regexp("\\p{Nope}"))) } rescue { e: Error! => "rescued" })
+`,
 		"a Numeric through a function value": `halve[a: Numeric](x: a!): a! { x / 2 }
 
 let f = &halve
