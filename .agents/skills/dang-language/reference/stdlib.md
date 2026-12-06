@@ -417,3 +417,4 @@ GraphQL queries and mutations as data (see reference/graphql.md, "Query blocks" 
 - `AssertionError` — a failed `assert` block (`message` carries the offending expression and sub-values)
 - `RuntimeError` — interpreter faults: division by zero, failed non-null assertions/casts, invalid enum values
 - `GraphQLError` — a GraphQL response reporting errors; adds `path: [String!]!` (failing field) and `extensions: String!` (extensions object as JSON text, `"{}"` when absent)
+- `JSError` — from `import JS` (a std module, graphql.md "Standard modules"), not built in: a `@js` binding's JavaScript threw, or returned something its declared type rejects (graphql.md "JS bindings"): `.message`, and `.name`, the JS error's (`TypeError`, `RangeError`, …; `Error` for a thrown non-Error). A binding's Dang fallback can raise the same: `raise JSError(message: "bad date", name: "RangeError")`.

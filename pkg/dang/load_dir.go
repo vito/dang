@@ -77,7 +77,8 @@ type Module struct {
 // moduleContextKeys are the context values a module's code is compiled and
 // evaluated under: its imports and the caches giving imported types one
 // identity, its module identity (for `let` member visibility), its project
-// config and version pin (for native imports), and its service registry.
+// config and version pin (for native imports), its service registry, and the
+// check refusing code that reaches JS-only bindings.
 // Snippets get the same values, so that their imports' types unify with the
 // module's, they may use the module's private members, and so on.
 var moduleContextKeys = [...]any{
@@ -88,6 +89,8 @@ var moduleContextKeys = [...]any{
 	projectConfigKey{},
 	versionKey{},
 	servicesKey{},
+	// Snippets are interpreted too: they may not reach JS-only code.
+	jsOnlyCheckKey{},
 }
 
 // LoadDir loads the .dang files of dir as one module, the way RunDir does,
@@ -160,6 +163,9 @@ func LoadDir(ctx context.Context, dir string, opts LoadOptions) (*Module, error)
 	}
 	// All files share one module identity, as under RunDir (see moduleScope).
 	ctx = withModuleScope(ctx, &moduleScope{label: "dir:" + dir})
+	// The interpreter runs the module, and its host calls its public
+	// functions: none of that may reach JS-only code.
+	ctx = withJSOnlyCheck(ctx, true)
 
 	types := NewPreludeTypeScope("")
 	if err := InferDirectoryFiles(ctx, blocks, types, hm.NewSimpleFresher()); err != nil {

@@ -24,6 +24,7 @@ func NewHandler(rootCtx context.Context) *langHandler {
 		loadedEnvDirs:      make(map[string]bool),
 		importCache:        make(map[string][]dang.ImportConfig),
 		schemaModuleCaches: make(map[string]*sync.Map),
+		stdModules:         &sync.Map{},
 		parses:             &analysis.ParseCache{},
 		mu:                 new(sync.Mutex),
 	}
@@ -57,6 +58,11 @@ type langHandler struct {
 	// parse gets invalidated (e.g. open-buffer transition) re-builds its
 	// schema module and breaks type identity with the rest of the directory.
 	schemaModuleCaches map[string]*sync.Map
+
+	// The std modules (`import HTML`), compiled once for every directory:
+	// they never change. Kept for as long as parses, whose unchanged files
+	// hold their types.
+	stdModules *sync.Map
 
 	// Cached file parses. Sibling files in the same directory don't change on
 	// every keystroke, so reusing their parse trees turns directory analysis
@@ -315,6 +321,7 @@ func (h *langHandler) analyze(ctx context.Context, fp string, focus string) (*an
 		Focus:             focus,
 		ResolveImports:    resolveImports,
 		SchemaModuleCache: h.schemaModuleCacheFor(fileDir),
+		StdModuleCache:    h.stdModules,
 		Version:           version,
 		Parses:            h.parses,
 	})

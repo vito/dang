@@ -264,6 +264,7 @@ pass test_interface_values_in_context.dang
 pass test_interpolate_function.dang
 pass test_invalid_utf8.dang
 pass test_join_call_rules.dang
+pass test_js_bindings.dang
 pass test_json.dang
 pass test_json_encode_key_order.dang
 pass test_json_encode_options.dang
