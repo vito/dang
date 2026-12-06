@@ -54,6 +54,7 @@ retries
 - `pub`, `let`, `type`, `interface`, `enum`, `union`, `scalar`, `new`, `implements`
 - `if`, `else`, `case`, `break`, `continue`, `return`
 - `raise`, `rescue` (`try` and `catch` are no longer reserved — see [#errors] for migrating legacy `try`/`catch`)
+- `emit`, `handle`, `collect` and `emits` (see [#effects]) are keywords only in their own forms: `emit v`, `expr handle { … }`, `collect T! { … }`, `f(): T emits A`. Elsewhere they are ordinary names
 - `pub` is optional and being retired — a declaration is public by default; see [#fields]
 - `import`, `directive`, `on`
 - `true`, `false`, `null`
