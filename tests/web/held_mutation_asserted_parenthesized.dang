@@ -1,0 +1,4 @@
+import Test
+
+# A `!` in parentheses of its own, selected from after them.
+pub added = (Mutation.addUser(name: "x")!).name

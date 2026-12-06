@@ -121,10 +121,7 @@ func checkHeldMutation(ctx context.Context, n Node, t hm.Type) error {
 		return NewInferError(&heldMutationError{msg: fmt.Sprintf(
 			"%s is a mutation's field, which can't be held: call it, and select its data in the same expression", what)}, n)
 	}
-	asserted := "the result asserted with `!`"
-	if what != "the result" {
-		asserted = "`" + what + "!`"
-	}
+	asserted := assertedSource(what)
 	switch {
 	case assertedBeforeSelection(ctx, n):
 		// `(Mutation.f(…)!).{{ … }}`: the parentheses end the expression
@@ -132,15 +129,53 @@ func checkHeldMutation(ctx context.Context, n Node, t hm.Type) error {
 		// reads it again.
 		return NewInferError(&heldMutationError{msg: fmt.Sprintf(
 			"%s is a %s reached through a mutation, held before its data is selected: each read of it would send the mutation again", asserted, t),
-			hint: "drop the parentheses, `Mutation.f(...)!.{{ ... }}`: a `!` directly before a selection asserts the data selected, but in parentheses it ends the expression at the object"}, n)
+			hint: assertedInParensHint}, n)
 	case assertedHeld(ctx, n):
 		// `Mutation.f(…)!` with nothing selected after it.
 		return NewInferError(&heldMutationError{msg: fmt.Sprintf(
 			"%s is a %s reached through a mutation, which can't be held: each read of it would send the mutation again", asserted, t),
-			hint: "select its data after the `!`, `Mutation.f(...)!.{{ ... }}` or `Mutation.f(...)!.id`: a `!` directly before a selection asserts the data selected"}, n)
+			hint: assertedHeldHint}, n)
 	}
 	return NewInferError(&heldMutationError{msg: fmt.Sprintf(
 		"%s is a %s reached through a mutation, which can't be held: each read of it would send the mutation again", what, t)}, n)
+}
+
+// The hints of a mutation's object asserted with `!` and held, in a script
+// or on the web target: where the `!` goes.
+const (
+	assertedInParensHint = "drop the parentheses, `Mutation.f(...)!.{{ ... }}`: a `!` directly before a selection asserts the data selected, but in parentheses it ends the expression at the object"
+	assertedHeldHint     = "select its data after the `!`, `Mutation.f(...)!.{{ ... }}` or `Mutation.f(...)!.id`: a `!` directly before a selection asserts the data selected"
+)
+
+// assertedSource is what, the source of an expression, asserted with `!`.
+func assertedSource(what string) string {
+	if what == "the result" {
+		return "the result asserted with `!`"
+	}
+	return "`" + what + "!`"
+}
+
+// assertedHeldOnWeb refuses n, of type t, a mutation's object asserted
+// with `!` that ends a GraphQL expression on the web target: there, as in
+// a script, the hint says where the `!` goes, so that it is in the chain
+// (NonNullAssert.chained) rather than ending it at the object. Anything
+// else the planner refuses (see queryBuilder.heldObject).
+func assertedHeldOnWeb(ctx context.Context, n Node, t hm.Type) error {
+	if !startsAtMutation(n) || isGraphQLData(t) || endsAtSchemaLeaf(n) || mutationEntry(n) != nil || fnTypeOf(t) != nil {
+		return nil
+	}
+	asserted := assertedSource(shortSource(n, "the result"))
+	switch {
+	case assertedBeforeSelection(ctx, n):
+		return NewInferError(&heldMutationError{msg: fmt.Sprintf(
+			"on the web target a GraphQL object can't be held, and %s is a %s reached through a mutation, held before its data is selected", asserted, t),
+			hint: assertedInParensHint}, n)
+	case assertedHeld(ctx, n):
+		return NewInferError(&heldMutationError{msg: fmt.Sprintf(
+			"on the web target a GraphQL object can't be held, and %s is a %s reached through a mutation", asserted, t),
+			hint: assertedHeldHint}, n)
+	}
+	return nil
 }
 
 // isGraphQLData reports whether a value of type t, read from GraphQL, is

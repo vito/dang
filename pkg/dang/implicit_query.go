@@ -88,6 +88,9 @@ func inferImplicitQuery(ctx context.Context, env hm.Env, n Node, t hm.Type, cont
 		// held_mutation.go).
 		return nil, t, checkHeldMutation(ctx, n, t)
 	}
+	if err := assertedHeldOnWeb(ctx, n, t); err != nil {
+		return nil, nil, err
+	}
 	plan, err := buildImplicitQueryPlan(env, n)
 	if err != nil {
 		return nil, nil, err
@@ -199,10 +202,11 @@ func queryNullTest(ctx context.Context, left Node, lt hm.Type, right Node, rt hm
 // Query or a Mutation on the web target: its data was wanted. Not where a
 // Query or a Mutation was wanted, of other data or of the other kind.
 func queryAsData(ctx context.Context, t hm.Type, err error) error {
-	if err == nil || !isGraphQLOperation(t) || !isWebTarget(ctx) || wantsQuery(err) {
+	op := operationHeld(t)
+	if err == nil || op == nil || !isWebTarget(ctx) || wantsQuery(err) {
 		return err
 	}
-	mutation := isGraphQLMutation(t)
+	mutation := isGraphQLMutation(op)
 	var located *InferError
 	if errors.As(err, &located) {
 		if located.Pitfall == nil {
@@ -211,6 +215,27 @@ func queryAsData(ctx context.Context, t hm.Type, err error) error {
 		return err
 	}
 	return &queryAsDataError{error: err, mutation: mutation, build: buildTargetOf(ctx)}
+}
+
+// operationHeld returns t when it is a Query or a Mutation, or the one a
+// list or map of t holds (`[serverName]`, a list of queries where a list
+// of their data goes), or else nil.
+func operationHeld(t hm.Type) hm.Type {
+	switch v := hm.ResolveWeak(t).(type) {
+	case hm.NonNullType:
+		if isGraphQLOperation(v) {
+			return v
+		}
+		return operationHeld(v.Type)
+	case ListType:
+		return operationHeld(v.Type)
+	case MapType:
+		return operationHeld(v.Type)
+	}
+	if isGraphQLOperation(t) {
+		return t
+	}
+	return nil
 }
 
 // asDataPitfall is PitfallQueryAsData, or with mutation set
@@ -255,7 +280,7 @@ func advisedPitfall(p *Pitfall, err error, node SourceLocatable) *Pitfall {
 			a = marked.build.adviceAt(node.GetSourceLocation())
 		}
 	} else if n, ok := node.(Node); ok && !isNilNode(node) {
-		if plan := implicitPlanOf(queryBody(n)); plan != nil {
+		if plan := implicitPlanIn(n); plan != nil {
 			a = plan.advice
 		}
 	}
@@ -286,6 +311,24 @@ func operationAsData(err error, node SourceLocatable, mutation bool) bool {
 	if !ok || isNilNode(node) || wantsQuery(err) {
 		return false
 	}
-	plan := implicitPlanOf(queryBody(n))
+	plan := implicitPlanIn(n)
 	return plan != nil && plan.mutation == mutation
+}
+
+// implicitPlanIn returns the plan of the implicit query block n is, or of
+// the first one an element of n holds, when n is a list literal of them
+// (`[serverName]` where a list of its data goes).
+func implicitPlanIn(n Node) *queryPlan {
+	body := queryBody(n)
+	if plan := implicitPlanOf(body); plan != nil {
+		return plan
+	}
+	if l, ok := body.(*List); ok {
+		for _, e := range l.Elements {
+			if plan := implicitPlanIn(e); plan != nil {
+				return plan
+			}
+		}
+	}
+	return nil
 }

@@ -567,6 +567,13 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 			}
 			cur = unwrapGrouped(x.Receiver)
 		case *NonNullAssert:
+			if b.implicit && x.chained {
+				// `Mutation.f(x)!.id` on the web target: the `!` is the
+				// chain's, asserting its end, whose type the data's is
+				// (see NonNullAssert.chained).
+				cur = unwrapGrouped(x.Expr)
+				continue
+			}
 			// The data is decoded as the schema says; what reads it
 			// asserts it (outside a block, a `!` in a mutation's chain
 			// asserts its end: NonNullAssert.chained).
