@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot use (n: Int!): Int! emits Log as (n: Int!): Int!
+  [2m[34m--> errors/emit_row_dropped.dang:11:5[0m
+ [2m    |[0m
+ [2m  9 | [0m
+ [2m 10 |   onClick(&f(n: Int!): Int! emits Log): Button! {[0m
+ [2m[34m[1m 11 | [0m    self.click = &f
+[2m           [31m^^^^^^^^^^^^^^^[0m
+ [2m 12 |     self[0m
+ [2m 13 |   }[0m
+ [2m    |[0m
+

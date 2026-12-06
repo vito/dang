@@ -1,0 +1,14 @@
+# A function declaring a row fits only where that row is declared too: here
+# its callers would not handle what it emits.
+type Log {
+  msg: String!
+}
+
+type Button {
+  click(n: Int!): Int! { n }
+
+  onClick(&f(n: Int!): Int! emits Log): Button! {
+    self.click = &f
+    self
+  }
+}

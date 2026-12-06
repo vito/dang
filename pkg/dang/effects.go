@@ -85,6 +85,10 @@ type Effect struct {
 	owner         *Effect
 	escapeWhy     string
 	concurrentWhy string
+	// rowDeclared marks a parameter whose type declares an emits row
+	// (`&f(x: T): U emits A`): what its argument emits is part of its
+	// type, handled wherever it is called, so it may be stored.
+	rowDeclared bool
 }
 
 var _ hm.Effect = (*Effect)(nil)
@@ -633,7 +637,12 @@ func effectArg(ctx context.Context, callee string, paramType, argType hm.Type, a
 	if _, isBlock := argNode.(*BlockArg); isBlock {
 		argName = "this block"
 	}
-	absorbEmits(ctx, fnTypeOf(argType), argNode, argName)
+	if pt := fnTypeOf(paramType); pt == nil || pt.Emits() == nil {
+		// A parameter declaring a row takes what the argument emits with
+		// it (the types check that it fits): the callee handles it,
+		// wherever it calls the argument.
+		absorbEmits(ctx, fnTypeOf(argType), argNode, argName)
+	}
 	param := effectOf(paramType)
 	if param == nil || param.kind != effParam {
 		return
@@ -691,7 +700,7 @@ func (s *effectSolver) solve() []error {
 			}
 		}
 		for _, why := range []string{b.param.escapeWhy, b.param.concurrentWhy} {
-			if row := b.arg.emitRow(); why != "" && len(row) > 0 {
+			if row := b.arg.emitRow(); why != "" && len(row) > 0 && !b.param.rowDeclared {
 				errs.add(b.argNode, fmt.Sprintf("%s, so %s runs outside any handler here and must not emit, but it emits %s", why, subject, showRow(row)))
 			}
 		}

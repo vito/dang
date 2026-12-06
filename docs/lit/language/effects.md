@@ -199,19 +199,27 @@ validateTags(tags: [String!]!): Boolean! emits Invalid {
 collect Invalid! { validateTags(["ok", "Loud"]) }.map { e => e.message }
 ```
 
-That holds only while the call runs. A function value that emits can only be
-called, or passed to be called; it can't be stored, returned or put in a
-collection, where it could run after its handlers are gone. The same goes for
-a block passed to a function that stores it (see [#impure-closures]):
+That holds only while the call runs. A block that emits can only be called, or
+passed to be called; it can't be stored, returned or put in a collection,
+where it could run after its handlers are gone. The same goes for a block
+passed to a function that stores it (see [#impure-closures]):
 
 ```dang-failure
-let later = &work
+type Button {
+  click: Int! { 0 }
+
+  onClick(&f: Int!): Button! {
+    self.click = &f
+    self
+  }
+}
+
+collect Log! { Button.onClick { work(1) } }
 ```
 
-A block parameter can't declare a row, so a function can't handle what its
-block emits: calling its block parameter inside a `handle` of its own is an
-error, since that `handle` would take the values before the caller's
-handlers:
+A block parameter without a row can't be handled by its function either:
+calling it inside a `handle` of its own is an error, since that `handle`
+would take the values before the caller's handlers:
 
 ```dang-failure
 quietly(&body: Int!): Int! {
@@ -219,6 +227,42 @@ quietly(&body: Int!): Int! {
     l: Log! => null
   }
 }
+```
+
+### Rows in function types
+
+A function's declared row is part of its type, and so is one declared on a
+block parameter: `&f(x: T): U emits Log`. A block passed for such a
+parameter may emit only that row, and its emits go wherever it is called,
+not to the handlers around the call it's passed to. So it can be stored, as
+a function with a declared row can (`&work`): whoever calls it handles the
+row, and a function type fits another only where that one declares the row
+too.
+
+```dang
+type Later {
+  run: Int! emits Log { 0 }
+
+  doing(&f: Int! emits Log): Later! {
+    self.run = &f
+    self
+  }
+}
+
+let later = Later.doing { work(2) }
+collect Log! { later.run }.map { l => l.msg }
+```
+
+The function holding such a parameter can handle what it emits:
+
+```dang
+quietly(&body: Int! emits Log): Int! {
+  body handle {
+    l: Log! => null
+  }
+}
+
+quietly { work(4) }
 ```
 
 Nothing may emit past a type's field defaults, which run whenever its values
@@ -330,8 +374,6 @@ member it implements.
 
 - a clause can't `return`, `break` or `continue` out of itself (a `loop`
   inside it can `break`)
-- a block parameter can't declare a row, so a function can't handle what its
-  block emits
 - handlers match a value by its type constructor, not its type arguments, so
   a row or a `handle` takes one type per type constructor: `emits Cmd[A!] |
   Cmd[B!]` is an error (`emits A.Note | B.Note`, two modules' types of one

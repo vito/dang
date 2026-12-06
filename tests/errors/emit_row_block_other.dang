@@ -1,0 +1,17 @@
+# A block passed for a parameter declaring a row may emit only that row.
+type Log {
+  msg: String!
+}
+
+type Note {
+  text: String!
+}
+
+let later(&f(n: Int!): Int! emits Log): Int! { 1 }
+
+let x = collect Note! {
+  later { n =>
+    emit Note("no")
+    n
+  }
+}

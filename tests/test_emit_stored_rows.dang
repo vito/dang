@@ -1,0 +1,52 @@
+# A function type may declare its emits row, a block parameter's too:
+# `&f(x: T): U emits A`. The row is then part of the function's type, so the
+# function may be stored: whoever calls it handles the row, wherever it is
+# by then.
+type Save {
+  n: Int!
+}
+
+type Counter {
+  n: Int! = 0
+
+  bump(by: Int!): Counter! emits Save {
+    n += by
+    emit Save(n)
+    self
+  }
+}
+
+# A change to a Counter, stored, emitting what it calls for when applied.
+type Step {
+  apply(c: Counter!): Counter! emits Save { c }
+}
+
+let step(&f(c: Counter!): Counter! emits Save): Step! {
+  let s = Step
+  s.apply = &f
+  s
+}
+
+# The block's emits go with it: nothing handles them here.
+let s = step { c => c.bump(2) }
+let saves = collect Save! {
+  assert { s.apply(Counter).n == 2 }
+  assert { s.apply(Counter(5)).n == 7 }
+}
+assert { saves.map { x => x.n } == [2, 7] }
+
+# A method with a declared row may be stored too, its row with it.
+let bumper = &Counter(10).bump
+let more = collect Save! { assert { bumper(1).n == 11 } }
+assert { more.map { x => x.n } == [11] }
+
+# The function holding a parameter with a row may call it under a handler
+# of its own: the row is the parameter's type's, routed there.
+let quietly(c: Counter!, &f(c: Counter!): Counter! emits Save): Counter! {
+  f(c) handle {
+    x: Save! => {}
+  }
+}
+assert { quietly(Counter) { c => c.bump(3) }.n == 3 }
+
+print(saves)

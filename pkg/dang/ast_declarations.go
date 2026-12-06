@@ -115,13 +115,17 @@ func (f *FunctionBase) attachEffects(ft *hm.FunctionType, env hm.Env) {
 // with their effect variables. It must run before the body is inferred.
 func (f *FunctionBase) attachParamEffects(rec *RecordType, block *hm.FunctionType) {
 	if f.BlockParam != nil && block != nil {
-		block.SetEffect(f.paramEffect(f.BlockParam.Name.Name))
+		p := f.paramEffect(f.BlockParam.Name.Name)
+		p.rowDeclared = block.Emits() != nil
+		block.SetEffect(p)
 	}
 	if rec != nil {
 		for _, field := range rec.Fields {
 			t, _ := field.Value.Type()
 			if argFn := fnTypeOf(t); argFn != nil {
-				argFn.SetEffect(f.paramEffect(field.Key))
+				p := f.paramEffect(field.Key)
+				p.rowDeclared = argFn.Emits() != nil
+				argFn.SetEffect(p)
 			}
 		}
 	}
@@ -243,7 +247,10 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 		f.Inferred.SetBlock(blockType)
 		f.Inferred.SetBlockOptional(f.blockDefault() != nil)
 	}
-	f.Inferred.SetEmits(row)
+	if f.emitsNodes != nil {
+		// Only a declared row is the type's (see inferFunctionType).
+		f.Inferred.SetEmits(row)
+	}
 	f.generic = isGenericSignature(f.Inferred)
 	f.attachEffects(f.Inferred, env)
 	f.SetInferredType(f.Inferred)
@@ -310,6 +317,7 @@ func (f *FunctionBase) inferBlockDefault(ctx context.Context, env hm.Env, fresh 
 		def.ExpectedParamNames[i] = field.Key
 	}
 	def.ExpectedReturnType = want.Ret(false)
+	def.ExpectedEmits = want.Emits()
 	def.toDang = true
 	have, err := def.Infer(ctx, env, fresh)
 	if err != nil {
@@ -511,6 +519,14 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	if err != nil {
 		return nil, fmt.Errorf("%s.Infer: %w", contextName, err)
 	}
+	// The function's type carries the row its signature declares; one it
+	// inherits from an interface member is looked up where it is called
+	// (latent.inheritEmits), as the hoisted signature, made before
+	// interfaces are linked, can't hold it.
+	var typeRow []hm.Type
+	if f.emitsNodes != nil {
+		typeRow = emitRow
+	}
 
 	if definedRet != nil {
 		f.declared = hm.NewFnType(argsRec, definedRet)
@@ -519,7 +535,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 			f.declared.SetBlockOptional(f.blockDefault() != nil)
 		}
 		f.declared.SetEffect(f.fnEffects().latent)
-		f.declared.SetEmits(emitRow)
+		f.declared.SetEmits(typeRow)
 	}
 
 	// Skolemize the function's own signature type variables for the duration of
@@ -632,7 +648,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		f.Inferred.SetBlock(blockType)
 		f.Inferred.SetBlockOptional(f.blockDefault() != nil)
 	}
-	f.Inferred.SetEmits(emitRow)
+	f.Inferred.SetEmits(typeRow)
 	f.generic = isGenericSignature(f.Inferred)
 	f.Inferred.SetEffect(f.fnEffects().latent)
 	return f.Inferred, nil

@@ -412,7 +412,8 @@ type Labelled interface {
 // assignableFunction reports whether a function of type have can be used
 // where one of type want is expected. Callers of a want-typed function pass
 // want's arguments and block, which have's body must accept (contravariance),
-// and expect want's result, which have must produce (covariance). Value-level
+// and expect want's result, which have must produce (covariance), and handle
+// what want declares it emits, which must cover have's declared row. Value-level
 // coercions never apply under a function type: nothing coerces the values
 // passing through a function at call time.
 func assignableFunction(have, want *FunctionType, assumed *assumptions) (Subs, error) {
@@ -431,6 +432,21 @@ func assignableFunction(have, want *FunctionType, assumed *assumptions) (Subs, e
 		pairs = append(pairs, pair{want.block, have.block})
 	default:
 		return nil, UnificationError{have, want}
+	}
+	// What have declares it emits, want's callers must handle: each type of
+	// have's row fits one of want's.
+	for _, h := range have.emits {
+		found := false
+		for _, w := range want.emits {
+			if _, err := assignableAssuming(h, w, false, assumed); err == nil {
+				pairs = append(pairs, pair{h, w})
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, UnificationError{have, want}
+		}
 	}
 
 	subs := NewSubs()

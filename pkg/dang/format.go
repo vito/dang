@@ -1821,6 +1821,7 @@ func (f *Formatter) formatBlockParamType(funType FunTypeNode) {
 	}
 	f.write(": ")
 	f.formatTypeNode(funType.Ret)
+	f.formatEmitsRow(funType.Emits)
 }
 
 func (f *Formatter) formatDirectiveDecl(d *DirectiveDecl) {

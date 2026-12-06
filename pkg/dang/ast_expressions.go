@@ -692,6 +692,7 @@ func (c *FunCall) inferBlockArg(ctx context.Context, env hm.Env, fresh hm.Freshe
 
 	// Set expected return type on the block arg
 	c.BlockArg.ExpectedReturnType = expectedFnType.Ret(false)
+	c.BlockArg.ExpectedEmits = expectedFnType.Emits()
 	c.BlockArg.toDang = effectOf(ft) != nil
 
 	// A callee with nowhere to put the block's result drops it, as each
@@ -4470,6 +4471,12 @@ type BlockArg struct {
 	// Set by FunCall.Infer() before calling BlockArg.Infer()
 	ExpectedReturnType hm.Type
 
+	// ExpectedEmits is the emits row the signature declares for the block
+	// (`&f(x: T): U emits Cmd[M]`), or nil. A block with one may emit only
+	// that row, which is part of its type: whoever calls the block handles
+	// it, not the code around the call receiving it.
+	ExpectedEmits []hm.Type
+
 	// Inferred is the final inferred function type
 	Inferred *hm.FunctionType
 
@@ -4684,6 +4691,11 @@ func (b *BlockArg) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		fr.block = true
 		fr.toDang = b.toDang
 		fr.entryBreak = currentInferBreakTarget(ctx)
+		if b.ExpectedEmits != nil {
+			// The signature declares the block's row: its emits are
+			// checked against it, and go wherever the block is called.
+			declareEmitRow(bodyCtx, "this block", b.ExpectedEmits)
+		}
 		b.resultMisfit = false
 		// A block whose value is declared a GraphQL.Query describes one:
 		// its body is the data selected, not the Query (see
@@ -4798,6 +4810,9 @@ func (b *BlockArg) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		b.LocalNames = localNames
 		b.enclosingVars = weakScope(ctx)
 		b.Inferred.SetEffect(b.effect)
+		if b.ExpectedEmits != nil {
+			b.Inferred.SetEmits(b.ExpectedEmits)
+		}
 		t := b.Inferred
 		b.SetInferredType(t)
 		return t, nil

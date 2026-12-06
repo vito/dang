@@ -3486,6 +3486,22 @@
         },
         {
           "type": "FIELD",
+          "name": "emits",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "emits_clause"
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
+        },
+        {
+          "type": "FIELD",
           "name": "def",
           "content": {
             "type": "CHOICE",

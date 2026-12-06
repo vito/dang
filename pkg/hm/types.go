@@ -561,9 +561,29 @@ func (ft *FunctionType) Eq(other Type) bool {
 		retsEq := ft.ret.Eq(ot.ret)
 		blocksEq := (ft.block == nil && ot.block == nil) ||
 			(ft.block != nil && ot.block != nil && ft.blockOptional == ot.blockOptional && ft.block.Eq(ot.block))
-		return argsEq && retsEq && blocksEq
+		return argsEq && retsEq && blocksEq && rowsEq(ft.emits, ot.emits)
 	}
 	return false
+}
+
+// rowsEq reports whether two declared emits rows hold the same types.
+func rowsEq(a, b []Type) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for _, t := range a {
+		found := false
+		for _, u := range b {
+			if t.Eq(u) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }
 
 func (ft *FunctionType) Supertypes() []Type {

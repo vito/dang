@@ -1,0 +1,11 @@
+[1m[31mError:[0m this emits Note, but this block may only emit Log: handle it (`… handle { x: Note! => … }`), or declare it
+  [2m[34m--> errors/emit_row_block_other.dang:14:5[0m
+ [2m    |[0m
+ [2m 12 | let x = collect Note! {[0m
+ [2m 13 |   later { n =>[0m
+ [2m[34m[1m 14 | [0m    emit Note("no")
+[2m           [31m^^^^^^^^^^^^^^^[0m
+ [2m 15 |     n[0m
+ [2m 16 |   }[0m
+ [2m    |[0m
+

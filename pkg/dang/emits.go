@@ -435,15 +435,15 @@ func absorbEmits(ctx context.Context, ft *hm.FunctionType, node Node, name strin
 
 // checkEscapeEmits reports a function value that emits being stored,
 // returned or collected: it may run after any handler around it is gone.
+// A row its type declares goes with it, wherever it is stored (a function
+// type fits another only if the other declares its row too), and whoever
+// calls it handles that.
 func checkEscapeEmits(ctx context.Context, node Node, name string, t hm.Type) error {
 	ft := fnTypeOf(t)
-	if ft == nil {
+	if ft == nil || ft.Emits() != nil {
 		return nil
 	}
-	row := ft.Emits()
-	if row == nil {
-		row = effectOf(ft).emitRow()
-	}
+	row := effectOf(ft).emitRow()
 	if len(row) == 0 {
 		return nil
 	}
@@ -531,9 +531,9 @@ func emitCalleeName(fun Node) string {
 // checkParamUnderHandler reports a call of a function parameter (or of a
 // closure calling one) inside a handle written in the parameter's function.
 // What the argument emits is routed where the caller passes it, through the
-// caller's handlers; a handler here would take it first at runtime. (A
-// prototype restriction: a parameter could declare a row its function
-// handles instead.)
+// caller's handlers; a handler here would take it first at runtime. A
+// parameter declaring a row (`&f(x: T): U emits A`) is exempt: its row is its
+// type's, routed wherever it is called, here too.
 func checkParamUnderHandler(ctx context.Context, callee *Effect, node Node) {
 	var params []*Effect
 	switch callee.kind {
@@ -543,6 +543,10 @@ func checkParamUnderHandler(ctx context.Context, callee *Effect, node Node) {
 		params = forwardedParams(callee)
 	}
 	for _, p := range params {
+		if p.rowDeclared {
+			// Its row is its type's: routed here, like any callee's.
+			continue
+		}
 		for sc := emitScopeFrom(ctx); sc != nil; sc = sc.parent {
 			if sc.kind == esFn && sc.eff == p.owner {
 				break
