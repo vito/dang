@@ -1,0 +1,6 @@
+# Fragments may not spread each other in a cycle.
+
+import Test
+
+fragment Boss on User {{name, manager.{{...Report}}}}
+fragment Report on User {{id, manager.{{...Boss}}}}

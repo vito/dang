@@ -2,6 +2,7 @@ package dang
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"strconv"
@@ -290,6 +291,13 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		g.blockImport(sc, n)
 		return "null"
 	case *DirectiveDecl:
+		return "null"
+	case *FragmentDecl:
+		// Expanded where it's spread: its fields' arguments compile there,
+		// in this scope as it is here, without the names bound after it.
+		snap := *sc
+		snap.vars = maps.Clone(sc.vars)
+		g.fragScopes[n] = &snap
 		return "null"
 	case *FunDecl:
 		return g.closure(fn, sc, &n.FunctionBase, "", hasAsync(n.Directives))
@@ -1835,19 +1843,23 @@ func (g *jsGen) selectFields(fn *jsFn, sc *jsScope, n SourceLocatable, x string,
 		var v string
 		lines := fn.capture(func() {
 			ft := jsFnType(memberType)
+			// A named fragment's field's arguments compile in its
+			// declaration's scope.
+			afn, asc, done := g.fragmentArgs(fn, sc, f)
 			if def, ok := g.builtinMethod(elem, f.Name); ok {
-				v = g.builtinCall(fn, sc, def, builtinHelper(def), x, &FunCall{Args: f.Args}, nil)
+				v = g.builtinCall(afn, asc, def, builtinHelper(def), x, &FunCall{Args: f.Args}, nil)
 				memberType = def.ReturnType
 				ft = nil
 			}
 			switch {
 			case v != "":
 			case len(f.Args) > 0:
-				args := g.callArgs(fn, sc, &FunCall{Args: f.Args}, paramNames(ft))
+				args := g.callArgs(afn, asc, &FunCall{Args: f.Args}, paramNames(ft))
 				v = x + jsMember(f.Name) + "(" + args + ")"
 			default:
 				v = g.objectMember(fn, n, x, elem, f.Name, true)
 			}
+			done()
 			if ft != nil {
 				memberType = ft.Ret(false)
 			}

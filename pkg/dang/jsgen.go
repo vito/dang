@@ -201,6 +201,12 @@ type jsGen struct {
 	// stays known as such (see storeAsync).
 	asyncRefOK bool
 
+	// fragMods are the modules declaring top-level named fragments, and
+	// fragScopes the scopes local ones are declared in: where the
+	// arguments of their fields compile (see fragmentArgs).
+	fragMods   map[*FragmentDecl]*jsModule
+	fragScopes map[*FragmentDecl]*jsScope
+
 	out     strings.Builder
 	pending []*jsDecl
 	fnID    int
@@ -218,6 +224,8 @@ func newJSGen(opts JSOptions) *jsGen {
 		assigned:    map[string]bool{},
 		schemaDecls: map[schemaKey]*jsDecl{},
 		schemaIDs:   map[*introspection.Schema]int{},
+		fragMods:    map[*FragmentDecl]*jsModule{},
+		fragScopes:  map[*FragmentDecl]*jsScope{},
 	}
 }
 
@@ -352,6 +360,10 @@ func (g *jsGen) addForm(m *jsModule, form Node) {
 		m.addDecl(&jsDecl{mod: m, name: f.Name.Name, node: f, kind: jsDeclNS, js: m.prefix + f.Name.Name})
 	case *DirectiveDecl:
 		// Directives have no runtime meaning here.
+	case *FragmentDecl:
+		// Expanded where it's spread; only its arguments are compiled,
+		// there, in this module's scope.
+		g.fragMods[f] = m
 	case *ScalarDecl:
 		// A scalar is a string at runtime. A body's methods are functions
 		// of it (see scalarClass), and its new() hook runs where a String
