@@ -14,6 +14,10 @@ signature with `emits`, so every emit is known to reach a handler.
 Use it for what a function reports on the side while it computes its result:
 every problem a validation finds, or progress and log lines.
 
+> **Provisional.** Effects are new in v2.6 and not settled yet: rows on block
+> parameters, how handlers match values, and the rules for clauses may change
+> in a later release.
+
 > The examples on this page are live: they share one Dang environment, so
 > later snippets use earlier definitions. Each result is computed and baked
 > in by the docs build — edit a snippet and hit Run ▶ to replay the page in
