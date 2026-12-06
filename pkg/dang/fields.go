@@ -550,7 +550,7 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 	// A function field's annotation is built fresh: give it the function's
 	// effect and its parameters' effect variables (see effects.go).
 	if fd := s.funDecl(); fd != nil && s.Type_ != nil {
-		fd.attachEffects(fnTypeOf(definedType))
+		fd.attachEffects(fnTypeOf(definedType), env)
 	}
 
 	if e, ok := env.(TypeScope); ok {
@@ -996,7 +996,7 @@ func inferStatics(ctx context.Context, instanceType *Type, block *Block, env hm.
 	if typeFr != nil {
 		keepReads = len(typeFr.reads)
 	}
-	ctx = withTypeBodyEffFrame(ctx, instanceType, meta, metaScope)
+	ctx = withTypeBodyEffFrame(ctx, instanceType, meta, metaScope, block)
 	_, err := InferFormsWithPhases(withStaticsBody(ctx, meta), forms, metaScope, fresh)
 	// Static fields are computed once, as the declaration runs, so their
 	// reads of outer null narrowings are ordinary reads, not the type's
@@ -1265,7 +1265,7 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	// Field defaults are scoped like constructor parameter defaults; methods
 	// leave that scope again (see withTypeBody). All of the type's code is
 	// sealed: it can't write, or call anything that writes, outside it.
-	ctx = withTypeBodyEffFrame(ctx, object, object, inferTypeScope)
+	ctx = withTypeBodyEffFrame(ctx, object, object, inferTypeScope, c)
 	typeFr := effFrameFrom(ctx)
 	bodyForms := c.bodyFormsWithoutNew()
 	unavailable := unavailableInDefaults(bodyForms, c.findNewConstructor() != nil)
@@ -2149,7 +2149,7 @@ func (s *ScalarDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	scalarType.SetDynamicScopeType(hm.NonNullType{Type: scalarType})
 
 	// Like an object type's, a scalar's code is sealed (see ObjectDecl.Infer).
-	ctx = withTypeBodyEffFrame(ctx, scalarType, scalarType, inferTypeScope)
+	ctx = withTypeBodyEffFrame(ctx, scalarType, scalarType, inferTypeScope, s)
 	typeFr := effFrameFrom(ctx)
 	if _, err := InferFormsWithPhases(ctx, formsWithoutNew(s.Value), inferTypeScope, fresh); err != nil {
 		return nil, err

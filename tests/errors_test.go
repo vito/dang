@@ -144,6 +144,8 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 		{"View", "importview"},
 		{"Widgets", "importwidgets"},
 		{"Gadgets", "importgadgets"},
+		// A binding module of @js functions.
+		{"Text", "importjs"},
 		// A module failing its own check.
 		{"Broken", "importbroken"},
 		// Modules each declaring a type Note.
