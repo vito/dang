@@ -139,6 +139,15 @@ print({ toString(big + 1) } rescue { e: Error! => "rescued" })
 `,
 		"a decoded Int past 2^53": `print({ toString(JSON.decode("[9007199254740993]") :: [Int!]!) } rescue { e: Error! => "rescued" })
 `,
+		"a decoded Int past 2^53 matched by a case": `let n = JSON.decode("9007199254740993")
+
+print({
+  case (n) {
+    i: Int! => "int"
+    else => "other"
+  }
+} rescue { e: Error! => "rescued" })
+`,
 		"a type parameter's number displayed through a function value": `show[a](x: a!): String! { toString(x) }
 
 let f = &show

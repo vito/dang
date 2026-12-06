@@ -2420,8 +2420,14 @@ function $shape(raw, t, naming, strict) {
       return true;
     case "str":
       return typeof raw === "string";
-    case "int":
-      return raw instanceof $Num && $numInt(raw.s) !== undefined;
+    case "int": {
+      if (!(raw instanceof $Num)) return false;
+      if ($numInt(raw.s) !== undefined) return true;
+      // An Int the interpreter holds and JS can't: it would match.
+      const r = $rat(raw.s);
+      if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) $intRange("", raw.s);
+      return false;
+    }
     case "float": {
       if (!(raw instanceof $Num)) return false;
       const f = $numFloat(raw.s);
