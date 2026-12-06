@@ -202,6 +202,10 @@ func (e *sessionEntry) reserve(forms []scopedForm) {
 		return
 	}
 	for _, form := range forms {
+		if _, ok := form.node.(*FragmentDecl); ok {
+			// Its name is only a type.
+			continue
+		}
 		if f := e.formOf(form.node); f != nil && f.binding.scheme == nil && e.last(f.name) == f {
 			setIn(&e.frame.pending, f.name, true)
 		}

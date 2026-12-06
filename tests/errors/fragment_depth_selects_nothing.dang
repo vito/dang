@@ -1,0 +1,6 @@
+# At depth 1 a self-spread is nothing, so a field holding only it is dropped;
+# a fragment left with no fields selects nothing.
+
+import Test
+
+fragment Chain on User depth 1 {{manager.{{...Chain}}}}

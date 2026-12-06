@@ -1,0 +1,11 @@
+# Arguments written the same but naming something are read in the scope they
+# are written in, so a fragment's and the selection's are different
+# arguments, even when they are the same name.
+
+import Test
+
+let n = 1
+
+fragment Recent on User {{posts(first: n).{{posts.{{title}}}}}}
+
+print(primaryUser.{{...Recent, posts(first: n).{{posts.{{title}}}}}})

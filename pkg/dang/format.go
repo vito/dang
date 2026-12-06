@@ -498,6 +498,8 @@ func nodeHasDocString(node Node) bool {
 		return n.DocString != ""
 	case *EnumDecl:
 		return n.DocString != ""
+	case *FragmentDecl:
+		return n.DocString != ""
 	default:
 		return false
 	}
@@ -711,6 +713,8 @@ func (f *Formatter) formatNode(node Node) {
 		f.formatInterfaceDecl(n)
 	case *UnionDecl:
 		f.formatUnionDecl(n)
+	case *FragmentDecl:
+		f.formatFragmentDecl(n)
 	case *EnumDecl:
 		f.formatEnumDecl(n)
 	case *ScalarDecl:
@@ -4077,95 +4081,133 @@ func (f *Formatter) formatObjectSelection(o *ObjectSelection) {
 	multiline := o.Loc != nil && o.Loc.End != nil && o.Loc.End.Line > o.Loc.Line
 
 	openBrace, closeBrace := f.version.selectionBraces()
-
-	// Handle inline fragments
-	if len(o.InlineFragments) > 0 {
-		f.write(openBrace)
-		if multiline {
-			f.newline()
-			f.indented(func() {
-				// Reset lastLine to prevent spurious blank line at start
-				if len(o.InlineFragments) > 0 && o.InlineFragments[0].Loc != nil {
-					f.lastLine = o.InlineFragments[0].Loc.Line - 1
-				}
-
-				for _, frag := range o.InlineFragments {
-					if frag.Loc != nil {
-						f.emitCommentsBeforeNode(frag.Loc.Line, false)
-						f.lastLine = frag.Loc.Line
-					}
-					f.writeIndent()
-					f.formatInlineFragment(frag)
-					if frag.Loc != nil {
-						f.emitTrailingComment(frag.Loc.Line)
-						f.lastLine = frag.Loc.Line
-					}
-					f.newline()
-				}
-
-				// Emit comments between last fragment and closing }
-				if o.Loc != nil && o.Loc.End != nil {
-					f.emitCommentsBeforeClose(o.Loc.End.Line)
-				}
-			})
-			f.writeIndent()
-		} else {
-			for i, frag := range o.InlineFragments {
-				if i > 0 {
-					f.write(", ")
-				}
-				f.formatInlineFragment(frag)
-			}
-		}
-		f.write(closeBrace)
-		return
-	}
-
 	f.write(openBrace)
-	if multiline {
-		f.newline()
-		f.indented(func() {
-			// Reset lastLine to prevent spurious blank line at start
-			if len(o.Fields) > 0 && o.Fields[0].Loc != nil {
-				f.lastLine = o.Fields[0].Loc.Line - 1
-			}
+	f.formatSelectionItems(o.sourceItems(), multiline, o.Loc)
+	f.write(closeBrace)
+}
 
-			for i, field := range o.Fields {
-				if field.Loc != nil {
-					f.emitCommentsBeforeNode(field.Loc.Line, false)
-					f.lastLine = field.Loc.Line
-				}
-				f.writeIndent()
-				f.formatFieldSelection(field)
-				if i < len(o.Fields)-1 {
-					f.write(",")
-				}
-				if field.Loc != nil {
-					f.emitTrailingComment(field.Loc.Line)
-					endLine := field.Loc.Line
-					if field.Selection != nil && field.Selection.Loc != nil && field.Selection.Loc.End != nil {
-						endLine = field.Selection.Loc.End.Line
-					}
-					f.lastLine = endLine
-				}
-				f.newline()
-			}
-
-			// Emit comments between last field and closing }
-			if o.Loc != nil && o.Loc.End != nil {
-				f.emitCommentsBeforeClose(o.Loc.End.Line)
-			}
-		})
-		f.writeIndent()
-	} else {
-		for i, field := range o.Fields {
+// formatSelectionItems formats the items of a selection body between its
+// braces: fields, named fragment spreads and inline fragments. A body written
+// over several lines keeps an item a line. Inline fragments, written a line
+// each, are separated by the line alone; the other items by commas too.
+func (f *Formatter) formatSelectionItems(items []SelectionItem, multiline bool, loc *SourceLocation) {
+	fragments := false
+	for _, item := range items {
+		if _, ok := item.(*InlineFragment); ok {
+			fragments = true
+		}
+	}
+	if !multiline {
+		for i, item := range items {
 			if i > 0 {
 				f.write(", ")
 			}
-			f.formatFieldSelection(field)
+			f.formatSelectionItem(item)
+		}
+		return
+	}
+	f.newline()
+	f.indented(func() {
+		// Reset lastLine to prevent spurious blank line at start
+		if len(items) > 0 {
+			if l := items[0].GetSourceLocation(); l != nil {
+				f.lastLine = l.Line - 1
+			}
+		}
+		for i, item := range items {
+			l := item.GetSourceLocation()
+			if l != nil {
+				f.emitCommentsBeforeNode(l.Line, false)
+				f.lastLine = l.Line
+			}
+			f.writeIndent()
+			f.formatSelectionItem(item)
+			if !fragments && i < len(items)-1 {
+				f.write(",")
+			}
+			if l != nil {
+				endLine := selectionItemEndLine(item)
+				if _, ok := item.(*InlineFragment); ok {
+					f.emitTrailingComment(endLine)
+				} else {
+					f.emitTrailingComment(l.Line)
+				}
+				f.lastLine = endLine
+			}
+			f.newline()
+		}
+		// Emit comments between the last item and the closing braces.
+		if loc != nil && loc.End != nil {
+			f.emitCommentsBeforeClose(loc.End.Line)
+		}
+	})
+	f.writeIndent()
+}
+
+// selectionItemEndLine is the line a selection item ends on.
+func selectionItemEndLine(item SelectionItem) int {
+	l := item.GetSourceLocation()
+	switch it := item.(type) {
+	case *FieldSelection:
+		if it.Selection != nil && it.Selection.Loc != nil && it.Selection.Loc.End != nil {
+			return it.Selection.Loc.End.Line
+		}
+		return l.Line
+	case *InlineFragment:
+		if l.End != nil {
+			return l.End.Line
 		}
 	}
-	f.write(closeBrace)
+	return l.Line
+}
+
+func (f *Formatter) formatSelectionItem(item SelectionItem) {
+	switch it := item.(type) {
+	case *FieldSelection:
+		f.formatFieldSelection(it)
+	case *InlineFragment:
+		f.formatInlineFragment(it)
+	case *FragmentSpread:
+		f.formatFragmentSpread(it)
+	}
+}
+
+func (f *Formatter) formatFragmentSpread(s *FragmentSpread) {
+	f.write("...")
+	if s.Qualifier != "" {
+		f.write(f.ident(s.Qualifier))
+		f.write(".")
+	}
+	f.write(f.ident(s.Name.Name))
+}
+
+func (f *Formatter) formatFragmentDecl(d *FragmentDecl) {
+	if d.DocString != "" {
+		f.formatDocString(d.DocString)
+	}
+	for _, dir := range d.Directives {
+		f.formatDirectiveApplication(dir)
+		if dir.Loc != nil && d.Name.Loc != nil && dir.Loc.Line < d.Name.Loc.Line {
+			f.emitTrailingComment(dir.Loc.Line)
+			f.newline()
+			f.writeIndent()
+		} else {
+			f.write(" ")
+		}
+	}
+	f.write("fragment ")
+	f.write(f.ident(d.Name.Name))
+	f.write(" on ")
+	if d.Qualifier != "" {
+		f.write(f.ident(d.Qualifier))
+		f.write(".")
+	}
+	f.write(f.ident(d.TypeName.Name))
+	if d.Depth != nil {
+		f.write(fmt.Sprintf(" depth %d", d.Depth.Value))
+	}
+	f.write(" ")
+	f.formatObjectSelection(d.Selection)
 }
 
 func (f *Formatter) formatDotApply(d *DotApply) {
@@ -4188,15 +4230,22 @@ func (f *Formatter) formatInlineFragment(frag *InlineFragment) {
 	if frag.NonNull {
 		f.write("!")
 	}
-	if len(frag.Fields) > 0 {
+	if items := frag.sourceItems(); len(items) > 0 {
 		openBrace, closeBrace := f.version.fragmentBraces()
 		f.write(" " + openBrace)
-		for i, field := range frag.Fields {
+		// A fragment written over several lines keeps a field a line, as a
+		// selection does.
+		if frag.Loc != nil && frag.Loc.End != nil && frag.Loc.End.Line > frag.Loc.Line {
+			f.formatSelectionItems(items, true, frag.Loc)
+			f.write(closeBrace)
+			return
+		}
+		for i, item := range items {
 			if i > 0 {
 				f.write(",")
 			}
 			f.write(" ")
-			f.formatFieldSelection(field)
+			f.formatSelectionItem(item)
 		}
 		f.write(" " + closeBrace)
 	}
