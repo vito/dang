@@ -23,7 +23,8 @@ const jsRefusal = "JS backend"
 // TestJSConformance holds the JS backend (dang build --target js) to its
 // contract with the interpreter (docs/lit/web-apps.md#js-contract): the same
 // answer, or a loud failure. js_conformance.txt lists every tests/test_*.dang
-// with its status (see hack/js-conformance, which regenerates it):
+// and test_* directory module with its status (see hack/js-conformance,
+// which regenerates it):
 //
 //   - pass: compiles to JS, runs under node and prints exactly what the
 //     interpreter prints;
@@ -38,7 +39,7 @@ func TestJSConformance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tests, err := filepath.Glob("test_*.dang")
+	tests, err := filepath.Glob("test_*")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,13 @@ func TestJSConformance(t *testing.T) {
 			ctx := context.Background()
 
 			var want bytes.Buffer
-			if err := dang.RunFile(ioctx.StdoutToContext(ctx, &want), name, false); err != nil {
+			var err error
+			if strings.HasSuffix(name, ".dang") {
+				err = dang.RunFile(ioctx.StdoutToContext(ctx, &want), name, false)
+			} else {
+				_, err = dang.RunDir(ioctx.StdoutToContext(ctx, &want), name, false)
+			}
+			if err != nil {
 				t.Fatalf("interpreter: %v", err)
 			}
 

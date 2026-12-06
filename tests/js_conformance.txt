@@ -74,6 +74,7 @@ pass test_cow_recursive.dang
 pass test_cow_recursive_naked.dang
 pass test_cow_value_aliasing.dang
 pass test_declarations.dang
+pass test_decode_across_files
 pass test_decode_block_import.dang
 pass test_decode_constructor_identity.dang
 graphql test_decode_input_object.dang
@@ -90,6 +91,9 @@ pass test_default_field_ref.dang
 pass test_default_operator.dang
 pass test_default_simple.dang
 pass test_default_working.dang
+pass test_dir_module
+pass test_dir_order_independent
+pass test_dir_type_method_variables
 graphql test_directive_imports.dang
 pass test_directive_positional.dang
 pass test_directives.dang
@@ -170,6 +174,7 @@ graphql test_import_namespace.dang
 graphql test_import_schema_diamond.dang
 graphql test_import_shadowing.dang
 compile test_import_shared_state.dang: test_import_shared_state.dang:13:1: cannot assign Util;
+pass test_import_transitive
 graphql test_imported_type_shadowing_annotation.dang
 pass test_index_parsing.dang
 pass test_inequality.dang

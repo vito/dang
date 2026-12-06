@@ -422,10 +422,10 @@ Where the JS backend stops as it runs:
   strings in JS, such as `String!` and `ID!`
 
 The tests hold the backend to this: `tests/js_conformance.txt` lists every
-`tests/test_*.dang` with how it runs in JS, and `TestJSConformance` fails on
-one that gives another answer, or that the file doesn't list. The ones that
-don't compile to JS, or that query the test GraphQL server, aren't run.
-`hack/js-conformance` regenerates the file.
+`tests/test_*.dang` and `tests/test_*` directory module with how it runs in
+JS, and `TestJSConformance` fails on one that gives another answer, or that
+the file doesn't list. The ones that don't compile to JS, or that query the
+test GraphQL server, aren't run. `hack/js-conformance` regenerates the file.
 
 **Known exceptions.** Two wait on a rule for which answer is right, and
 `TestJSKnownDivergences` pins them down until one is chosen:
