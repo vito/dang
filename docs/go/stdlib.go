@@ -49,7 +49,7 @@ func (p Plugin) StdlibFunctions() booklit.Content {
 	preludeMod := dang.PreludeModule()
 	for name, scheme := range preludeMod.Bindings(dang.PublicVisibility) {
 		doc, _ := preludeMod.GetDocString(name)
-		if def, ok := synthPreludeDef(name, scheme, doc, preludeMod.GetDirectives(name)); ok {
+		if def, ok := synthPreludeDef(name, scheme, doc, preludeMod.GetDirectives(name), false); ok {
 			defs = append(defs, def)
 		}
 	}
@@ -100,7 +100,7 @@ func preludeMemberDefs(mod *dang.Type) []dang.BuiltinDef {
 	var defs []dang.BuiltinDef
 	for name, scheme := range mod.Bindings(dang.PublicVisibility) {
 		doc, _ := mod.GetDocString(name)
-		if def, ok := synthPreludeDef(name, scheme, doc, mod.GetDirectives(name)); ok {
+		if def, ok := synthPreludeDef(name, scheme, doc, mod.GetDirectives(name), true); ok {
 			def.IsMethod = true
 			def.ReceiverType = mod
 			defs = append(defs, def)
@@ -109,16 +109,45 @@ func preludeMemberDefs(mod *dang.Type) []dang.BuiltinDef {
 	return defs
 }
 
+// preludeStaticDefs synthesizes entries for the statics (`self { }`
+// members) of a type declared by the Dang-source prelude, e.g.
+// DateTime.fromUnixMs: they live on the type's meta-type, with their docstrings
+// and @example directives.
+func preludeStaticDefs(mod *dang.Type) []dang.BuiltinDef {
+	meta := mod.ExistingMetaType()
+	if meta == nil {
+		return nil
+	}
+	var defs []dang.BuiltinDef
+	for name, scheme := range meta.Bindings(dang.PublicVisibility) {
+		doc, _ := meta.GetDocString(name)
+		if def, ok := synthPreludeDef(name, scheme, doc, meta.GetDirectives(name), true); ok {
+			def.IsStatic = true
+			def.HostModule = mod
+			defs = append(defs, def)
+		}
+	}
+	return defs
+}
+
 // synthPreludeDef builds a BuiltinDef from a Dang-declared member's scheme,
-// docstring, and directives.
-func synthPreludeDef(name string, scheme *hm.Scheme, doc string, directives []*dang.DirectiveApplication) (dang.BuiltinDef, bool) {
+// docstring, and directives. A member that isn't a function (a field, or a
+// static constant) renders as `name: Type` when fields is set, and is
+// skipped otherwise.
+func synthPreludeDef(name string, scheme *hm.Scheme, doc string, directives []*dang.DirectiveApplication, fields bool) (dang.BuiltinDef, bool) {
 	t, mono := scheme.Type()
 	if !mono {
 		return dang.BuiltinDef{}, false
 	}
 	fn, ok := t.(*hm.FunctionType)
 	if !ok {
-		return dang.BuiltinDef{}, false
+		if !fields {
+			return dang.BuiltinDef{}, false
+		}
+		def := dang.BuiltinDef{Name: name, ReturnType: t}
+		def.Doc = strings.TrimSpace(doc)
+		def.Example, _ = dang.ExampleDirective(directives)
+		return def, true
 	}
 	def := dang.BuiltinDef{
 		Name:       name,
@@ -150,6 +179,10 @@ func (p Plugin) StdlibStatics(name booklit.Content) (booklit.Content, error) {
 	moduleName := name.String()
 	mod := moduleByName(moduleName)
 	if mod == nil {
+		// A type of the Dang-source prelude, like DateTime.
+		if prelude, ok := preludeTypeByName(moduleName); ok {
+			return p.stdlibModule(preludeStaticDefs(prelude), moduleName+".", moduleName, moduleName), nil
+		}
 		return nil, fmt.Errorf("stdlib-statics: no builtin module named %q", moduleName)
 	}
 	var defs []dang.BuiltinDef

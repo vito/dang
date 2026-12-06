@@ -5,6 +5,7 @@
 //
 //	go run ./demos/live demos/live/todo
 //	go run ./demos/live demos/live/counters
+//	go run ./demos/live demos/live/clock
 //
 // With -js, the app runs in the browser instead: the server compiles it to
 // JavaScript (see dang build --target js) and serves it as /app.js, and the

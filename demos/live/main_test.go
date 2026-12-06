@@ -258,6 +258,116 @@ func TestCommandsKeepUnicode(t *testing.T) {
 	}
 }
 
+// Live's time commands go to the client like any others: the clock asks for
+// the time (now) and arms a timer (after), and the client posts back their
+// answers. Here the test is the client, answering with fixed times.
+func TestClock(t *testing.T) {
+	srv := load(t, "clock")
+	page, _ := visit(t, srv)
+	contains(t, page,
+		`data-commands="[{&#34;id&#34;:1,&#34;module&#34;:&#34;time&#34;,&#34;name&#34;:&#34;now&#34;,&#34;args&#34;:&#34;{}&#34;}]"`,
+		`<p class="face">…</p>`,
+		`<span class="elapsed">0:00</span>`,
+		`<p class="started">stopped</p>`,
+	)
+	id := visitorID.FindStringSubmatch(page)[1]
+	post := func(route string, body any) (string, string) {
+		t.Helper()
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest("POST", route+"?visitor="+id, strings.NewReader(string(b))))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", route, b, rec.Code, rec.Body)
+		}
+		res := decodeResponse(t, rec)
+		return res.HTML, string(res.Commands)
+	}
+	now := func(id int, time string, offset int) (string, string) {
+		t.Helper()
+		result, err := json.Marshal(map[string]any{"time": time, "offsetMinutes": offset})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return post("/answer", wireAnswer{ID: id, Result: string(result)})
+	}
+	equal := func(got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+
+	// The time comes in UTC and is shown on the visitor's clock, UTC-5;
+	// the next tick is on the next second.
+	view, cmds := now(1, "2026-11-28T14:03:11.250Z", -300)
+	contains(t, view,
+		`data-version="1"`,
+		`<p class="time">09:03:11</p>`,
+		`<p class="date">Saturday, November 28, 2026 (UTC-05:00)</p>`,
+	)
+	equal(cmds, `[{"id":2,"module":"time","name":"after","args":"{\"ms\":750}"}]`)
+
+	// The timer asks for the time again, which ticks again.
+	_, cmds = post("/answer", wireAnswer{ID: 2, Result: "null"})
+	equal(cmds, `[{"id":3,"module":"time","name":"now","args":"{}"}]`)
+	view, cmds = now(3, "2026-11-28T14:03:12.004Z", -300)
+	contains(t, view, `data-version="3"`, `<p class="time">09:03:12</p>`)
+	equal(cmds, `[{"id":4,"module":"time","name":"after","args":"{\"ms\":996}"}]`)
+
+	// Starting the stopwatch asks when, and arms no other timer.
+	_, cmds = post("/event", wireEvent{Version: 3, Path: "2.1", Type: "click"})
+	equal(cmds, `[{"id":5,"module":"time","name":"now","args":"{}"}]`)
+	view, cmds = now(5, "2026-11-28T14:03:12.500Z", -300)
+	contains(t, view,
+		`<button data-on="click" data-path="2.1">stop</button>`,
+		`<button disabled data-on="click" data-path="2.2">reset</button>`,
+		`<p class="started">started 0s ago</p>`,
+	)
+	equal(cmds, `[]`)
+
+	// Ticks move it on, from the time each tick brings.
+	_, cmds = post("/answer", wireAnswer{ID: 4, Result: "null"})
+	equal(cmds, `[{"id":6,"module":"time","name":"now","args":"{}"}]`)
+	view, _ = now(6, "2026-11-28T14:04:20Z", -300)
+	contains(t, view,
+		`<p class="time">09:04:20</p>`,
+		`<span class="elapsed">1:07</span>`,
+		`<p class="started">started 1m ago</p>`,
+	)
+
+	// A timer answered already changes nothing, nor sends anything.
+	again, cmds := post("/answer", wireAnswer{ID: 4, Result: "null"})
+	if again != view {
+		t.Errorf("a second answer changed the view:\n%s", again)
+	}
+	equal(cmds, `[]`)
+
+	// Stopping keeps what it ran, to the millisecond, and reset clears it.
+	_, cmds = post("/event", wireEvent{Version: 7, Path: "2.1", Type: "click"})
+	equal(cmds, `[{"id":8,"module":"time","name":"now","args":"{}"}]`)
+	view, _ = now(8, "2026-11-28T14:04:21.499Z", -300)
+	contains(t, view,
+		`<span class="elapsed">1:08</span>`,
+		`<button data-on="click" data-path="2.1">start</button>`,
+		`<button data-on="click" data-path="2.2">reset</button>`,
+		`<p class="started">stopped</p>`,
+	)
+	view, _ = post("/event", wireEvent{Version: 9, Path: "2.2", Type: "click"})
+	contains(t, view, `<span class="elapsed">0:00</span>`)
+
+	// The offset is whatever the client's clock says.
+	_, cmds = post("/answer", wireAnswer{ID: 7, Result: "null"})
+	equal(cmds, `[{"id":9,"module":"time","name":"now","args":"{}"}]`)
+	view, _ = now(9, "2026-11-28T23:30:00Z", 60)
+	contains(t, view,
+		`<p class="time">00:30:00</p>`,
+		`<p class="date">Sunday, November 29, 2026 (UTC+01:00)</p>`,
+	)
+}
+
 func TestVisitorsAreIndependent(t *testing.T) {
 	srv := load(t, "counters")
 	_, first := visit(t, srv)
