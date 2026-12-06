@@ -17,7 +17,8 @@ package dang
 // `rescue` whose value goes nowhere passes that on to its tails. So does a
 // call whose callee can only drop its block's result: one whose result type
 // is an unbounded type variable nothing else in its signature has, as
-// `each`'s is.
+// `each`'s is. And so do a `handle` clause and a `collect` body, whose
+// values are discarded.
 
 import (
 	"context"

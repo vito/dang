@@ -1,0 +1,11 @@
+# A clause without type arguments takes them from what the handled code
+# emits: when it emits none of that type, there is nothing to take.
+type Cmd[+m] {
+  name: String!
+}
+
+let quiet: Int! {
+  1 handle {
+    c: Cmd => null
+  }
+}
