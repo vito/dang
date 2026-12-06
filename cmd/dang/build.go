@@ -30,7 +30,14 @@ directory -o names as a static site: index.html, the app compiled to JS as
 app.js, the script running it as client.js, and the directory's style.css,
 or a default. Any static file server can serve it, from any path. An app
 querying or mutating GraphQL is refused: its requests need dang serve,
-which holds the credentials.
+which holds the credentials. The web target, --target web included, is
+experimental: it may change in any release.
+
+Either way the module is built for the web target: nothing compiled to JS
+waits for a response, so a GraphQL expression describes a query or a
+mutation, which a host sends, instead of running one. A module that imports
+GraphQL must declare the target in its dang.toml (target = "web"), where
+dang <dir> and the editor read it.
 
 The JS backend is experimental: constructs it can't compile yet are
 reported, and with --allow-unsupported compiled to raise when reached.`,
@@ -47,6 +54,9 @@ reported, and with --allow-unsupported compiled to raise when reached.`,
 			}
 			if web && global != "Dang" {
 				return fmt.Errorf("--target web needs the global Dang, which the page's script runs")
+			}
+			if web {
+				noteWebTarget(cmd.ErrOrStderr())
 			}
 			js, err := dang.CompileJS(cmd.Context(), args[0], dang.JSOptions{Global: global, Dev: dev})
 			var unsupported *dang.JSCompileError

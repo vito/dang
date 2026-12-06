@@ -1,0 +1,12 @@
+Error: return type mismatch: declared Boolean!, inferred GraphQL.Mutation[Boolean!]!
+  --> web/mutation_as_data_declared.dang:4:16
+     |
+   2 | 
+   3 | # Declared as its data.
+   4 | gone: Boolean! {
+                      ^
+   5 |   Mutation.removeUser(name: "x")
+   6 | }
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a Live app imports Live and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations

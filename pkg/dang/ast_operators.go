@@ -97,6 +97,18 @@ func (b *BinaryOperator) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 // infer infers the operator, where want is the type expected of it, if
 // any (see Addition.Infer).
 func (b *BinaryOperator) infer(ctx context.Context, env hm.Env, fresh hm.Fresher, want hm.Type) (hm.Type, error) {
+	var lt, rt hm.Type
+	t, err := b.inferOperands(ctx, env, fresh, want, &lt, &rt)
+	if err != nil && lt != nil && rt != nil {
+		// An operand that is a query, where its data was wanted.
+		err = queryAsData(ctx, rt, queryAsData(ctx, lt, err))
+	}
+	return t, err
+}
+
+// inferOperands infers the operator, leaving its operands' types in lt and
+// rt once both are inferred.
+func (b *BinaryOperator) inferOperands(ctx context.Context, env hm.Env, fresh hm.Fresher, want hm.Type, ltOut, rtOut *hm.Type) (hm.Type, error) {
 	return WithInferErrorHandling(b, func() (hm.Type, error) {
 		var lt, rt hm.Type
 		var err error
@@ -113,6 +125,12 @@ func (b *BinaryOperator) infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 			}
 			rt, err = b.Right.Infer(ctx, env, fresh)
 			if err != nil {
+				return nil, err
+			}
+		}
+		*ltOut, *rtOut = lt, rt
+		if b.OpName == "inequality" {
+			if err := queryNullTest(ctx, b.Left, lt, b.Right, rt); err != nil {
 				return nil, err
 			}
 		}
@@ -1071,13 +1089,17 @@ func (e *Equality) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		if err := checkDecodedComparison(e.Left, lt, e.Right, rt); err != nil {
 			return nil, err
 		}
+		if err := queryNullTest(ctx, e.Left, lt, e.Right, rt); err != nil {
+			return nil, err
+		}
 		noteCheck(ctx, e)
 		// `==` takes a nullable operand, so a refinement it reads needn't
 		// hold (see handleWatch).
 		forgetWatchedReads(ctx, e.Left, e.Right)
 		left, right, err := checkComparable(e.Left, e.Right, lt, rt)
 		if err != nil {
-			return nil, err
+			// A query on one side, where its data was wanted.
+			return nil, queryAsData(ctx, rt, queryAsData(ctx, lt, err))
 		}
 		e.Left, e.Right = left, right
 		if err := opaqueComparison(ctx, e.Left, lt, e.Right, rt); err != nil {

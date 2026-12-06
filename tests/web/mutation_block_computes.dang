@@ -1,0 +1,5 @@
+import Test
+
+# A mutation block only describes what to change, not what to compute with
+# the data.
+pub m = GraphQL.mutation { Mutation.addUser(name: "x").{{name}}.name }

@@ -1,0 +1,9 @@
+Error: a mutation block only mutates: a field of Test.{{ ... }} is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... }, or Live's query { ... })
+  --> web/mutation_block_root_fields.dang:4:33
+     |
+   2 | 
+   3 | # The import's root fields in a mutation block.
+   4 | pub m = GraphQL.mutation { Test.{{users.{{name}}}} }
+                                       ^^^^^^^^^^^^^^^^^^
+   5 | 
+     |

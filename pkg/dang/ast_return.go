@@ -150,9 +150,9 @@ func returnMismatch(declared, inferred hm.Type, cause error) error {
 	var escape hm.EscapeError
 	var nullable *nullableRigidError
 	if errors.As(cause, &escape) || errors.As(cause, &nullable) {
-		return fmt.Errorf("return type mismatch: declared %s, inferred %s: %w", declared, inferred, cause)
+		return wanting(declared, fmt.Errorf("return type mismatch: declared %s, inferred %s: %w", declared, inferred, cause))
 	}
-	return fmt.Errorf("return type mismatch: declared %s, inferred %s", declared, inferred)
+	return wanting(declared, fmt.Errorf("return type mismatch: declared %s, inferred %s", declared, inferred))
 }
 
 // rejectedLiteral returns err when it is a literal that checkLiterals rejected

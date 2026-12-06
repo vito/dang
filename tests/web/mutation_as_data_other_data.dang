@@ -1,0 +1,6 @@
+import Test
+
+# A Mutation of other data.
+gone: GraphQL.Mutation[String!]! {
+  Mutation.removeUser(name: "x")
+}

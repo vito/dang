@@ -1,0 +1,6 @@
+import Test
+
+# Queries aren't compared: that would compare requests.
+update(msg: String!): [String!]! {
+  if (serverName == serverName) { [] } else { [msg] }
+}

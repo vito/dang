@@ -95,6 +95,26 @@ var (
 		typeErr: isTruthiness,
 	}
 
+	// PitfallQueryAsData is a GraphQL query used as its data on the web
+	// target, where a GraphQL expression describes a query instead of
+	// running one (see implicit_query.go): the habit of a script.
+	PitfallQueryAsData = &Pitfall{
+		ID:      "query-as-data",
+		Hint:    "on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`",
+		Docs:    docsURL("web-apps", "graphql-on-the-web-target"),
+		typeErr: isQueryAsData,
+	}
+
+	// PitfallMutationAsData is the same mistake with a mutation: on the
+	// web target `Mutation.addUser(...).{{id}}` describes one, which
+	// changes nothing until a host performs it.
+	PitfallMutationAsData = &Pitfall{
+		ID:      "mutation-as-data",
+		Hint:    "on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`",
+		Docs:    docsURL("web-apps", "web-mutations"),
+		typeErr: isMutationAsData,
+	}
+
 	// PitfallHeldMutation is the result of a mutation held as a value, as
 	// a script holds a query's: a GraphQL object reached through a
 	// mutation, which each read would send again (see held_mutation.go).
@@ -113,6 +133,9 @@ var Pitfalls = []*Pitfall{
 	PitfallLogicalOperators,
 	PitfallLoopKeywords,
 	PitfallSingleBraceRecord,
+	// Before truthiness: a query used as a condition is this mistake.
+	PitfallQueryAsData,
+	PitfallMutationAsData,
 	PitfallHeldMutation,
 	PitfallTruthiness,
 }
@@ -134,11 +157,7 @@ func PitfallOf(err error) *Pitfall {
 func typePitfall(err error, node SourceLocatable) *Pitfall {
 	for _, p := range Pitfalls {
 		if p.typeErr != nil && p.typeErr(err, node) {
-			if p == PitfallHeldMutation {
-				// Its hint fits the error (see heldMutationPitfall).
-				return heldMutationPitfall(err)
-			}
-			return p
+			return advisedPitfall(p, err, node)
 		}
 	}
 	return nil

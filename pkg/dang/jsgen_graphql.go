@@ -1,12 +1,13 @@
 package dang
 
 // GraphQL under the JS backend: a program compiled to JS never runs
-// GraphQL. Its GraphQL is what its query blocks describe (see
+// GraphQL. It is checked for the web target (see Target), where GraphQL
+// describes queries: query blocks, written or implicit (see
 // jsgen_query.go), whose queries its host sends. Anything else that would
-// reach an import or select from a GraphQL object fails to compile. The data
-// of a query's response comes back as Dang values by a spec of its
-// selection's type, written here; schema enums and the classes of inline
-// fragments' results are declared on use.
+// reach an import or select from a GraphQL object fails to compile, a
+// backstop behind the checker. The data of a query's response comes back as
+// Dang values by a spec of its selection's type, written here; schema enums
+// and the classes of inline fragments' results are declared on use.
 
 import (
 	"errors"
@@ -169,11 +170,13 @@ func gqlInputRef(t hm.Type, name string, called bool) string {
 }
 
 // errGraphQLNotCompiled is GraphQL the JS backend was given to run.
-var errGraphQLNotCompiled = errors.New("GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run")
+var errGraphQLNotCompiled = errors.New("GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block or a GraphQL expression on the web target), and this would have to run")
 
 // gqlOutsideQueryBlock refuses GraphQL at n: compiled to JS, GraphQL is
-// only the queries its query blocks describe (see jsgen_query.go), which a
-// host sends.
+// only the queries its query blocks describe (see jsgen_query.go), written
+// or implicit, which a host sends. A backstop: a module is compiled as
+// checked for the web target (see CompileJS), where every GraphQL
+// expression is one or is refused by the checker, so nothing reaches here.
 func (g *jsGen) gqlOutsideQueryBlock(n SourceLocatable) string {
 	return g.failAt(n, "%s", errGraphQLNotCompiled)
 }

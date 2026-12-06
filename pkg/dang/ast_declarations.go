@@ -873,7 +873,7 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 				if refErr := r.functionRefAssignmentError(ctx, env, fresh, targetType, valueType); refErr != nil {
 					return nil, refErr
 				}
-				return nil, fmt.Errorf("Reassignment.Infer: cannot assign %s to %s: %w", valueType, targetType, err)
+				return nil, queryAsData(ctx, valueType, fmt.Errorf("Reassignment.Infer: cannot assign %s to %s: %w", valueType, targetType, err))
 			}
 			r.Value = wrapCoerce(r.Value, targetType, materializePathForNode(r.Target))
 			// A possibly-null value ends any narrowing of the target.
@@ -1935,6 +1935,11 @@ type ImportDecl struct {
 	// their uses to fail quietly (see inferImportsPhaseResilient).
 	unbound []string
 
+	// target is the target the import was resolved for: a native module is
+	// checked for its importer's (see Target), so a node inferred again for
+	// another target, as an editor's cached parse may be, resolves again.
+	target Target
+
 	// Prepared source retains schema/type metadata, never a client. Evaluation
 	// resolves this import against the current invocation's configuration.
 	prepared bool
@@ -2140,13 +2145,21 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		//
 		// Subsequent calls (e.g. LSP reusing cached blocks) reuse the
 		// per-node i.inferred but still install into the current env, since
-		// the env changes per file or per nested scope.
+		// the env changes per file or per nested scope. A native module
+		// resolved for another target is resolved again: its code was
+		// checked for that one (a std module is the same for both, see
+		// loadStdModule).
+		target := TargetOf(ctx)
+		if i.dangMod != nil && !i.dangMod.std && i.target != target {
+			i.inferred, i.dangMod = nil, nil
+		}
 		if i.inferred == nil {
 			i.unbound = nil
 			config, err := i.loadImportConfig(ctx)
 			if err != nil {
 				return nil, err
 			}
+			i.target = target
 			if config.DangModuleDir != "" || config.stdDir != "" {
 				// Native Dang module: compile the module directory under its
 				// own moduleScope and install its public type scope. Keyed by
@@ -2159,6 +2172,7 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 					mod, err = loadStdModule(ctx, i.Name.Name, config.stdDir)
 				} else {
 					mod, err = loadDangModule(ctx, i.Name.Name, config.DangModuleDir)
+					err = importedErrors(ctx, i, config.DangModuleDir, err)
 				}
 				if err != nil {
 					if mod != nil {
@@ -2176,6 +2190,12 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 				i.schema = config.Schema
 				i.inferred = sharedImportModule(ctx, i.Name.Name, config.Schema)
 			}
+		}
+		if i.schema != nil {
+			noteGraphQLImport(ctx, i)
+		}
+		if importsLive(i) {
+			noteLiveImport(ctx, i)
 		}
 
 		if typeScope, ok := env.(TypeScope); ok {

@@ -1,0 +1,9 @@
+import Live
+import Test
+
+# Nothing of Live's that takes a query takes a mutation, so nothing that may
+# send a query again can be handed one: fetch refuses a mutation.
+update(msg: String!): String! emits Cmd[String!] {
+  emit fetch(Mutation.addUser(name: msg).{{name}}).map { u => u.name }
+  msg
+}

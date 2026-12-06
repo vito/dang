@@ -54,13 +54,21 @@ Four ideas the rest of the language hangs on:
   fields concurrently, so a field can't write state declared outside it.
   **Named fragments** reuse a selection body: `fragment Bits on User {{name}}`,
   spread as `user.{{...Bits, age}}`, expanded at compile time (still one query).
-- **Queries and mutations as data** — a query block (`GraphQL.query { … }`)
-  describes a query instead of running it, a `GraphQL.Query[…]`, and a
-  mutation block a `GraphQL.Mutation[…]` (a different type: never refetched);
-  `GraphQL.run`/`GraphQL.send` send them, and a web app's host does (Live's
-  `fetch`). A query, mutation or `Cmd` whose value goes nowhere (a statement,
-  a `let` nothing in its block reads, `fetch(...)` without `emit`) is an
-  error. See `reference/graphql.md`, "Query blocks".
+- **GraphQL means what the module's target says** — by default it runs as it
+  reads (above). In a module whose `dang.toml` declares `target = "web"` (a web
+  app, or a library for them), a GraphQL expression *describes* a query
+  instead: `users.{{name}}` is a `GraphQL.Query[…]`, nothing is sent, and its
+  host fetches it (`emit fetch(users.{{name}}).map { us => … }`). One that
+  starts at `Mutation` describes a **mutation**, a `GraphQL.Mutation[…]` (a
+  different type: never refetched), which the host sends **once** per command
+  (`emit send(Mutation.deleteUser(id: x)).map { ok => … }`). Using one as
+  its data is a type error; a GraphQL object can't be held; `GraphQL.run` and
+  `GraphQL.send` are unavailable. Imported modules are checked for the
+  importing build's target.
+  A query, mutation or `Cmd` whose value goes nowhere (a statement, a `let`
+  nothing in its block reads, `send(...)` without `emit`) is an error, on
+  every target.
+  See `reference/graphql.md`, "The web target".
 - **`#` comments, no `//`**; docstrings are real `"""..."""` strings before a
   declaration. Record literals use **double braces** `{{ ... }}`.
 - **Strings: the delimiter decides** — `"..."`/`"""..."""` process escapes and
@@ -115,7 +123,7 @@ Load the reference file that matches the question:
 | `reference/objects.md` | **fields** & `let`, **functions** & `&fn` refs, **blocks** & control-flow handoff, **`type` objects** & constructors (`new`), `self`, computed fields, **mutation / copy-on-write** and its compile-time rules (immutable top-level bindings and statics, closures that write their scope can't escape, `{{ }}` fields can't write outside themselves, defaults see only values), **interfaces** & **unions** + variance |
 | `reference/control-flow.md` | `if`/`else`, `case` (value + type patterns), `loop`, `break`/`continue`/`return`, **errors** (`raise`, the postfix `rescue` operator, the `Error` interface, when to raise vs. return null) |
 | `reference/stdlib.md` | top-level builtins (`assert`/`print`/`loop`/`toString`/`Path`/`Regexp`), **`String!` methods** (incl. regex/`Match`, base64, `truncate`, `slice`, `padLeft(w, "0")`, `toInt`), **`Path` scalar + methods**, **list `[T]!` methods** (incl. `find`, `indexOf`, `flatMap`, `sum`, `max`/`maxBy`, `compact`, `Int.range`), **`Map[T]!` methods**, empty-literal inference, **`JSON`/`YAML`/`TOML` codec scalars** (validated text; `encode`/`decode`), `Random`, `UUID`, error types |
-| `reference/graphql.md` | **GraphQL interop** (selection, inline fragments, **named fragments** (`fragment … on … {{ }}`, `...Name`, `depth`), laziness/forcing, mutations), **query blocks** (`GraphQL.Query`), **mutation blocks** (`GraphQL.Mutation`, sent exactly once), **modules** & directory modules, **`dang.toml`**, `import`, **standard modules** (`import HTML`/`Live`/`JS`, no `dang.toml` needed), shadowing, **directives** (incl. `@js` from `import JS`) |
+| `reference/graphql.md` | **GraphQL interop** (selection, inline fragments, **named fragments** (`fragment … on … {{ }}`, `...Name`, `depth`), laziness/forcing, mutations), **query blocks** (`GraphQL.Query`), **mutation blocks** (`GraphQL.Mutation`, sent exactly once) and **the web target** (`target = "web"` in `dang.toml`: a GraphQL expression is a query or a mutation, nothing is sent; libraries for apps and scripts), **modules** & directory modules, **`dang.toml`**, `import`, **standard modules** (`import HTML`/`Live`/`JS`, no `dang.toml` needed), shadowing, **directives** (incl. `@js` from `import JS`) |
 | `reference/cli.md` | the `dang` CLI, `dang fmt`, `dang build`/`dang serve` (live web apps), the REPL and its `:` commands, exit codes, LSP/editor integration |
 
 When writing non-trivial `.dang` code, the most load-bearing files are

@@ -1,0 +1,7 @@
+import Test
+
+# A module declaring the web target is checked for it whether or not it
+# defines a live app: a library for web apps.
+names: [String!]! {
+  users.{{name}}.map { u => u.name }
+}

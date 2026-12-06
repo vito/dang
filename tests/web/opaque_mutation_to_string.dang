@@ -1,0 +1,6 @@
+import Test
+
+# A Mutation is opaque the same way.
+update(msg: String!): [String!]! {
+  [toString(Mutation.removeUser(name: msg))]
+}

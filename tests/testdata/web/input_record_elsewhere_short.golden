@@ -1,0 +1,9 @@
+Error: cannot use {age: Int, email: String!, name: String!}! as Test.CreateUserInput!: it has no field "tags"; a record is checked as the input only where it is written as one, so write it there, or with CreateUserInput(...)
+  --> web/input_record_elsewhere_short.dang:6:36
+     |
+   4 | let r = {{name: "a", email: "b", age: null :: Int}}
+   5 | 
+   6 | pub m = Mutation.createUser(input: r).{{name}}
+                                          ^
+   7 | 
+     |

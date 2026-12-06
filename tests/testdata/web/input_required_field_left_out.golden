@@ -1,0 +1,9 @@
+Error: missing field "email", which Test.CreateUserInput requires
+  --> web/input_required_field_left_out.dang:5:36
+     |
+   3 | # What a record can't be where an input is expected names the field: a
+   4 | # required one left out.
+   5 | pub m = Mutation.createUser(input: {{name: "a"}}).{{name}}
+                                          ^^^^^^^^^^^^^
+   6 | 
+     |

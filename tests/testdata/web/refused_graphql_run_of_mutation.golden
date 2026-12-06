@@ -1,0 +1,10 @@
+Error: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send (a Live app imports Live and emits `fetch(...)`)
+  --> web/refused_graphql_run_of_mutation.dang:6:3
+     |
+   4 | # mutation goes too.
+   5 | added: String! {
+   6 |   GraphQL.run(GraphQL.mutation { Mutation.addUser(name: "x").{{name}} }).name
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   7 | }
+   8 | 
+     |

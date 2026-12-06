@@ -8,9 +8,9 @@ message with decode, which the runtime then dispatches.
 
 Commands are plain data and decode is pure, so a host can perform them where
 it likes: the browser runs a server-side app's commands, and answers. A
-query (see fetch) is one too: its args are the GraphQL request, its result
-the response. Only fetch makes those: the runtime refuses a "graphql"
-command built with Cmd.
+query (see fetch) is one too, and a mutation (see send): its args are the
+GraphQL request, its result the response. Only fetch and send make those:
+the runtime refuses a "graphql" command built with Cmd.
 
 Covariant: a command for one message (Cmd[Loaded!]) is a command for the
 union it belongs to (Cmd[Msg!]), so it can be emitted where the union's are.
@@ -20,11 +20,12 @@ type Cmd[+m] {
   name: String!
   args: String! = "{}"
 
-  # What a query command (see fetch) sends: the request. Private to Live, so
-  # that only fetch makes one: the runtime has its host send this request,
-  # whatever module, name and args say, and refuses a "graphql" command
-  # without one.
+  # What a query command (see fetch) or a mutation command (see send) sends:
+  # the request, and whether it mutates. Private to Live, so that only fetch
+  # and send make one: the runtime has its host send this request, whatever
+  # module, name and args say, and refuses a "graphql" command without one.
   let request: String = null
+  let mutates: Boolean! = false
 
   """
   Whether the host answers, and decode makes a message of its result.
@@ -75,6 +76,7 @@ type Cmd[+m] {
     if (chained) {
       let c: Cmd[m]! = Cmd(module, name, args: args, answers: answers, chained: true)
       c.request = request
+      c.mutates = mutates
       let rescued(result: String!): Cmd[m]! { next(result).rescuing { e => f(e) } }
       c.next = &rescued
       c.fail = f
@@ -104,6 +106,7 @@ type Cmd[+m] {
   map[b](&f(msg: m): b): Cmd[b]! {
     let c: Cmd[b]! = Cmd(module, name, args: args, answers: answers, chained: chained)
     c.request = request
+    c.mutates = mutates
     let decoded(result: String!): b { f(decode(result)) }
     let failed(error: Error!): b { f(fail(error)) }
     let mapped(result: String!): Cmd[b]! { next(result).map { x => f(x) } }
@@ -124,6 +127,7 @@ type Cmd[+m] {
   andThen[b](&f(msg: m): Cmd[b]!): Cmd[b]! {
     let c: Cmd[b]! = Cmd(module, name, args: args, answers: true, chained: true)
     c.request = request
+    c.mutates = mutates
     if (chained) {
       # An error the chain rescues is its message, which f follows too.
       let further(result: String!): Cmd[b]! {
@@ -143,12 +147,12 @@ type Cmd[+m] {
 
 """
 The command fetching q, a GraphQL query of one of the app's imports, which
-answers with its data (a Cmd[r], whose map makes the message):
-`fetch(users).map { us => Loaded(us) }`, users a query block's Query (see
-query). The host performs it as it does any command: it sends q's request to
-the import, a browser through its host (which holds the credentials), and
-answers with the response. A GraphQL error in it raises, as decode does (see
-rescuing).
+answers with its data (a Cmd[r], whose map makes the message). In a web app
+(target = "web") a GraphQL expression is such a query, which nothing sends
+until it is fetched: `fetch(users.{{name}}).map { us => Loaded(us) }`. The host
+performs it as it does any command: it sends q's request to the import, a
+browser through its host (which holds the credentials), and answers with
+the response. A GraphQL error in it raises, as decode does (see rescuing).
 """
 fetch[r](q: GraphQL.Query[r]!): Cmd[r]! {
   let c: Cmd[r]! = Cmd("graphql", "query", args: q.request).decoding { res => q.decode(res) }
@@ -163,6 +167,38 @@ Loaded(r.info.version) }`. The block selects, every root field in one
 request; what to make of the data goes in map, which runs once it arrives.
 """
 query[r](&q: GraphQL.Query[r]!): Cmd[r]! { fetch(q) }
+
+"""
+The command sending m, a GraphQL mutation of one of the app's imports, which
+answers with its data (a Cmd[r], whose map makes the message), as fetch does
+a query's. In a web app (target = "web") a GraphQL expression that starts at
+an import's Mutation is such a mutation, which changes nothing until it is
+sent: `send(Mutation.addUser(name: n).{{id}}).map { u => Added(u.id) }`. A
+GraphQL error in the response raises, as decode does (see rescuing).
+
+The host sends an emitted command's request once: it never sends it again,
+whatever its answer, and neither does anything of Live's (fetch takes no
+Mutation). What that can't tell is what happened to a request whose response
+never arrived, a connection lost on the way: it answers with an error, like
+any failure to reach the import, and the mutation may have run. Emitting the
+command again, as a button clicked twice does, sends it again: have update
+ignore the message while one is pending.
+"""
+send[r](m: GraphQL.Mutation[r]!): Cmd[r]! {
+  let c: Cmd[r]! = Cmd("graphql", "mutation", args: m.request).decoding { res => m.decode(res) }
+  c.request = m.request
+  c.mutates = true
+  c
+}
+
+"""
+Sends the mutation its block describes, a mutation block (see
+GraphQL.Mutation): `mutate { Mutation.addUser(name: n).{{id}} }.map { u =>
+Added(u.id) }`. The block selects from the import's Mutation, a record's
+fields in one request, which the server runs in order; what to make of the
+data goes in map, which runs once it arrives.
+"""
+mutate[r](&m: GraphQL.Mutation[r]!): Cmd[r]! { send(m) }
 
 """
 Reads the string stored under key, in the host's storage (localStorage in a
