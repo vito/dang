@@ -13,12 +13,16 @@ package dang
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/vito/dang/v2/pkg/hm"
 	"github.com/vito/dang/v2/pkg/introspection"
@@ -26,6 +30,15 @@ import (
 
 //go:embed js/runtime.js
 var jsRuntime string
+
+func init() {
+	// The regexp translation ($reTranslate) takes the \p names Go's regexp
+	// does: the Unicode categories and scripts of this Go.
+	cats := slices.Sorted(maps.Keys(unicode.Categories))
+	scripts := slices.Sorted(maps.Keys(unicode.Scripts))
+	names, _ := json.Marshal(map[string][]string{"c": cats, "s": scripts})
+	jsRuntime = strings.Replace(jsRuntime, "const $reUnicodeNames = null;", "const $reUnicodeNames = "+string(names)+";", 1)
+}
 
 // JSRuntime returns the JS runtime prelude every compiled program starts
 // with.

@@ -922,8 +922,9 @@ function $byteOffset(s, i) {
 // named as names says (see $reTranslate).
 function $match(s, m, names) {
   const named = new Map();
+  // A name two groups share is the last one's, as in Go.
   for (let i = 1; i < names.length; i++) {
-    if (names[i] !== null && !named.has(names[i])) named.set(names[i], m[i] === undefined ? null : m[i]);
+    if (names[i] !== null) named.set(names[i], m[i] === undefined ? null : m[i]);
   }
   return {
     string: m[0],
@@ -1091,51 +1092,74 @@ function $reChar(c) {
   return "\\u{" + c.toString(16) + "}";
 }
 
-// Go's Unicode general categories; any other \p name is a script.
-const $reCategories = new Set(("C Cc Cf Co Cs L Ll Lm Lo Lt Lu M Mc Me Mn N Nd Nl No P Pc Pd Pe Pf Pi Po Ps S Sc Sk Sm So Z Zl Zp Zs").split(" "));
+// The \p names Go's regexp takes: its Unicode categories (c) and scripts
+// (s), which the compiler fills in from Go's unicode package.
+const $reUnicodeNames = null;
+let $reCategories, $reScripts;
+function $reUnicode() {
+  if (!$reCategories) {
+    $reCategories = new Set($reUnicodeNames ? $reUnicodeNames.c : []);
+    $reScripts = new Set($reUnicodeNames ? $reUnicodeNames.s : []);
+  }
+}
 
 // $reTranslate translates an RE2 pattern (Go's regexp syntax) to the source
 // and flags of a JS RegExp (with the u flag) that matches exactly the same,
 // and the names of its capturing groups (names[i] for group i, null when
-// unnamed). What it can't translate exactly, or doesn't know, it refuses
-// with the JS backend's error, which no rescue catches:
+// unnamed). A pattern RE2 rejects raises the error a rescue catches, as in
+// the interpreter (worded like Go's, near enough); one RE2 takes that it
+// can't translate exactly it refuses with the JS backend's error, which no
+// rescue catches:
 //   - `.` is [^\n] (JS's also leaves out \r, U+2028 and U+2029); \s is
 //     [\t\n\f\r ] (JS's takes Unicode spaces); ^ and $ under (?m) look for
 //     \n only (JS's m flag takes \r too), so JS's m flag is never set;
 //   - \A and \z are JS's ^ and $; \Q…\E is quoted; \pN, \p{Greek} and
-//     \p{^Greek} are JS's \p{N}, \p{Script=Greek} and \P{Script=Greek}; Go's
-//     C leaves out unassigned code points;
+//     \p{^Greek} are JS's \p{N}, \p{Script=Greek} and \P{Script=Greek}, for
+//     the names Go takes; Go's C leaves out unassigned code points;
 //   - POSIX classes, negated ones too, are ranges; (?U) swaps greediness;
 //   - (?P<name>…) is a plain group: JS names must be identifiers;
-//   - case-insensitivity can't change after the start: JS's i flag is the
-//     whole pattern's.
+//   - case-insensitivity can't change after the start (JS's i flag is the
+//     whole pattern's), and JS folds what RE2 doesn't in \b and in a
+//     negated class inside brackets;
+//   - JS backtracks where RE2 doesn't: a repetition of what can match empty
+//     may match otherwise, and each repetition of a group forgets the
+//     captures the last one took, which RE2 keeps when one skips them, so
+//     neither is translated.
 function $reTranslate(src) {
-  const refuse = (why) => $reRefuse(src, why);
+  // A refusal waits for the whole pattern to parse: RE2 may reject it.
+  let refusal = null;
+  const refuse = (why) => {
+    if (refusal === null) refusal = why;
+  };
+  // What RE2 rejects: Go's code, and the text it names.
+  const bad = (code, what) => $runtimeError("invalid regexp " + $quote(src) + ": error parsing regexp: " + code + ": `" + what + "`");
+  $reUnicode();
   const cps = Array.from(src);
   const n = cps.length;
   let i = 0;
   const names = [null];
   let out = "";
   let f = { i: false, m: false, s: false, U: false };
-  const stack = [];
   // Flags: (?flags) and (?flags:, from i, returning the new flags and
   // whether it opens a group.
   const flagGroup = (from) => {
-    let j = from, neg = false, sawNeg = false, nf = Object.assign({}, f);
+    let j = from, neg = false, nf = Object.assign({}, f);
+    const malformed = () => bad("invalid or unsupported Perl syntax", cps.slice(from - 2, j + 1).join(""));
     for (; j < n; j++) {
       const c = cps[j];
       if (c === "-") {
-        if (neg) refuse("a malformed flag group");
-        neg = sawNeg = true;
+        if (neg) malformed();
+        neg = true;
       } else if (c === "i" || c === "m" || c === "s" || c === "U") {
         nf[c] = !neg;
       } else if (c === ")" || c === ":") {
+        if (cps[j - 1] === "-") malformed();
         return { nf, end: j, opens: c === ":" };
       } else {
-        refuse("an unknown flag group");
+        malformed();
       }
     }
-    refuse("an unclosed flag group");
+    bad("missing closing )", src);
   };
   // A leading run of flag groups sets the JS flags.
   while (cps[i] === "(" && cps[i + 1] === "?" && /[imsU-]/.test(cps[i + 2] || "")) {
@@ -1151,7 +1175,7 @@ function $reTranslate(src) {
   // past the backslash; returns [code, next].
   const escapedChar = (j) => {
     const c = cps[j];
-    if (c === undefined) refuse("a trailing backslash");
+    if (c === undefined) bad("trailing backslash at end of expression", "");
     const simple = { a: 7, f: 12, t: 9, n: 10, r: 13, v: 11 };
     if (simple[c] !== undefined) return [simple[c], j + 1];
     if (isOct(c) && (c === "0" || isOct(cps[j + 1]))) {
@@ -1163,11 +1187,11 @@ function $reTranslate(src) {
       if (cps[j + 1] === "{") {
         let k = j + 2, h = "";
         while (isHex(cps[k])) h += cps[k++];
-        if (cps[k] !== "}" || h === "" || parseInt(h, 16) > 0x10ffff) refuse("a malformed \\x{…} escape");
+        if (cps[k] !== "}" || h === "" || parseInt(h, 16) > 0x10ffff) bad("invalid escape sequence", "\\" + cps.slice(j, k + 1).join(""));
         return [parseInt(h, 16), k + 1];
       }
       if (isHex(cps[j + 1]) && isHex(cps[j + 2])) return [parseInt(cps[j + 1] + cps[j + 2], 16), j + 3];
-      refuse("a malformed \\x escape");
+      bad("invalid escape sequence", "\\" + cps.slice(j, j + 3).join(""));
     }
     // Any other ASCII but a letter or digit is itself.
     if (c.codePointAt(0) < 0x80 && !/[0-9A-Za-z]/.test(c)) return [c.codePointAt(0), j + 1];
@@ -1182,13 +1206,14 @@ function $reTranslate(src) {
       k = j + 2;
       name = "";
       while (k < n && cps[k] !== "}") name += cps[k++];
-      if (k >= n) refuse("an unclosed \\p{");
+      if (k >= n) bad("invalid character class range", "\\" + cps.slice(j).join(""));
       k++;
     } else {
-      if (cps[j + 1] === undefined) refuse("a malformed \\p");
+      if (cps[j + 1] === undefined) bad("invalid character class range", "\\" + cps[j]);
       name = cps[j + 1];
       k = j + 2;
     }
+    const written = "\\" + cps.slice(j, k).join("");
     if (name.startsWith("^")) {
       neg = !neg;
       name = name.slice(1);
@@ -1197,8 +1222,8 @@ function $reTranslate(src) {
     if (name === "Any") body = "\\u{0}-\\u{10ffff}";
     else if (name === "C") body = "\\p{Cc}\\p{Cf}\\p{Co}\\p{Cs}";
     else if ($reCategories.has(name)) body = "\\p{" + name + "}";
-    else if (/^[A-Za-z_]+$/.test(name)) body = "\\p{Script=" + name + "}";
-    else refuse("an unknown Unicode class \\p{" + name + "}");
+    else if ($reScripts.has(name)) body = "\\p{Script=" + name + "}";
+    else bad("invalid character class range", written);
     return [body, neg, k];
   };
   const literal = (code) => {
@@ -1225,7 +1250,7 @@ function $reTranslate(src) {
       return [cps[j].codePointAt(0), j + 1];
     };
     for (;;) {
-      if (j >= n) refuse("an unclosed character class");
+      if (j >= n) bad("missing closing ]", cps.slice(i).join(""));
       const c = cps[j];
       if (c === "]" && !first) break;
       first = false;
@@ -1236,7 +1261,8 @@ function $reTranslate(src) {
         const pneg = body.startsWith("^");
         const name = pneg ? body.slice(1) : body;
         const cls = Object.prototype.hasOwnProperty.call($rePosix, name) ? $rePosix[name] : undefined;
-        if (k + 1 >= n || cls === undefined) refuse("an unknown POSIX class");
+        if (k + 1 >= n) bad("missing closing ]", cps.slice(i).join(""));
+        if (cls === undefined) bad("invalid character class range", cps.slice(j, k + 2).join(""));
         if (pneg && ignoreCase && !["blank", "cntrl", "digit", "punct", "space"].includes(name)) {
           // JS would fold what the class leaves out (ſ is s, K is k).
           refuse("a negated POSIX class of letters, case-insensitively");
@@ -1259,20 +1285,26 @@ function $reTranslate(src) {
         }
         if (e === "p" || e === "P") {
           const [body, pneg, k] = unicodeClass(j + 1);
-          if (pneg && body.includes("\\p{Cc}")) refuse("\\PC in a class");
+          if (pneg) {
+            // JS can't take a complement inside brackets but by \P{…},
+            // which it folds case-insensitively before complementing,
+            // where RE2 folds after.
+            if (ignoreCase) refuse("a negated Unicode class inside brackets, case-insensitively");
+            if (body.includes("\\p{Cc}") || body.startsWith("\\u")) refuse("a negated \\pC or \\p{Any} inside brackets");
+          }
           items.push(pneg ? body.replace(/\\p\{/g, "\\P{") : body);
-          if (pneg && body.startsWith("\\u")) refuse("\\P{Any} in a class");
           j = k;
           continue;
         }
       }
       const lo = single();
-      if (lo === null) refuse("an escape it doesn't know in a class");
+      if (lo === null) bad("invalid escape sequence", cps.slice(j, j + 2).join(""));
       j = lo[1];
       if (cps[j] === "-" && cps[j + 1] !== "]" && j + 1 < n) {
         j++;
         const hi = single();
-        if (hi === null || hi[0] < lo[0]) refuse("a bad range in a class");
+        if (hi === null) bad("invalid escape sequence", cps.slice(j, j + 2).join(""));
+        if (hi[0] < lo[0]) bad("invalid character class range", String.fromCodePoint(lo[0]) + "-" + String.fromCodePoint(hi[0]));
         j = hi[1];
         items.push($reChar(lo[0]) + "-" + $reChar(hi[0]));
       } else {
@@ -1285,163 +1317,231 @@ function $reTranslate(src) {
   // A repetition at i: its JS, or null if what's at i isn't one.
   const repetition = () => {
     const c = cps[i];
-    let op, j = i + 1;
+    let op, j = i + 1, min, max;
     if (c === "*" || c === "+" || c === "?") op = c;
     else if (c === "{") {
       const m = /^\{(\d+)(,(\d*))?\}/.exec(cps.slice(i, i + 24).join(""));
       if (!m) return null;
       const lo = Number(m[1]), hi = m[3] === undefined || m[3] === "" ? null : Number(m[3]);
-      if (lo > 1000 || (hi !== null && (hi > 1000 || hi < lo))) refuse("a bad repetition count");
+      if (lo > 1000 || (hi !== null && (hi > 1000 || hi < lo))) bad("invalid repeat count", m[0]);
       op = m[0];
+      min = lo;
+      max = m[2] === undefined ? lo : hi === null ? Infinity : hi;
       j = i + m[0].length;
     } else return null;
+    if (c === "*") [min, max] = [0, Infinity];
+    if (c === "+") [min, max] = [1, Infinity];
+    if (c === "?") [min, max] = [0, 1];
     let lazy = false;
     if (cps[j] === "?") {
       lazy = true;
       j++;
     }
     if (f.U) lazy = !lazy;
+    const written = cps.slice(i, j).join("");
     i = j;
-    return op + (lazy ? "?" : "");
+    return { js: op + (lazy ? "?" : ""), min, max, written };
   };
-  let atom = false; // whether what's before can be repeated
+  // The groups open, innermost last, the first the pattern's own: what a
+  // repetition of one needs to know of it. caps counts the capturing
+  // groups in it; unstable says one of them may take no part in a
+  // repetition of it that matches (in an alternative, or repeated from
+  // zero times), whose capture RE2 keeps from an earlier one and JS
+  // forgets; nullable says it can match empty.
+  const frames = [{ f, capture: false, caps: 0, unstable: false, alt: false, seqNullable: true, altNullable: false }];
+  const cur = () => frames[frames.length - 1];
+  // The last atom, which a repetition would repeat: null after an
+  // assertion (assert), a group's start, a | or the pattern's start.
+  let last = null, assert = false;
+  const flush = () => {
+    if (last) cur().seqNullable = cur().seqNullable && last.nullable;
+    last = null;
+    assert = false;
+  };
+  const atom = (nullable, group) => {
+    flush();
+    last = { nullable, group: group || null };
+  };
+  const assertion = () => {
+    flush();
+    assert = true;
+  };
+  const open = (capture) => {
+    flush();
+    frames.push({ f, capture, caps: 0, unstable: false, alt: false, seqNullable: true, altNullable: false });
+  };
   while (i < n) {
     const c = cps[i];
     if (c === "*" || c === "+" || c === "?" || c === "{") {
       const save = i;
       const rep = repetition();
-      if (rep !== null) {
-        if (!atom) refuse("a repetition of nothing");
-        if (/^[*+?{]/.test(cps[i] || "") && repetition() !== null) refuse("a repeated repetition");
-        out += rep;
-        atom = false;
+      if (rep === null) {
+        i = save + 1;
+        out += "\\{";
+        atom(false);
         continue;
       }
-      i = save + 1;
-      out += "\\{";
-      atom = true;
+      if (last === null) {
+        if (!assert) bad("missing argument to repetition operator", rep.written);
+        refuse("a repeated assertion");
+        out += rep.js;
+        continue;
+      }
+      if (/^[*+?{]/.test(cps[i] || "")) {
+        const at = i;
+        const again = repetition();
+        if (again !== null) bad("invalid nested repetition operator", rep.written + again.written);
+        i = at;
+      }
+      if (last.nullable) refuse("a repetition of what can match empty, which JS matches otherwise");
+      const g = last.group;
+      if (g && rep.max > 1 && g.unstable) refuse("a repeated group with a capture some repetitions skip, which JS forgets");
+      if (g && rep.min === 0 && (g.caps > 0 || g.capture)) cur().unstable = true;
+      out += rep.js;
+      last = { nullable: rep.min === 0, group: null };
+      flush();
       continue;
     }
-    atom = true;
     switch (c) {
       case "\\": {
         const e = cps[i + 1];
         if (e === "Q") {
           let k = i + 2;
-          while (k < n && !(cps[k] === "\\" && cps[k + 1] === "E")) out += literal(cps[k++].codePointAt(0));
+          while (k < n && !(cps[k] === "\\" && cps[k + 1] === "E")) {
+            out += literal(cps[k++].codePointAt(0));
+            atom(false);
+          }
           i = k < n ? k + 2 : k;
           continue;
         }
-        if (e === "E") {
+        if (e === "A" || e === "z") {
+          out += e === "A" ? "^" : "$";
           i += 2;
-          atom = false;
+          assertion();
           continue;
         }
-        if (e === "A") { out += "^"; i += 2; atom = false; continue; }
-        if (e === "z") { out += "$"; i += 2; atom = false; continue; }
         if (e === "b" || e === "B") {
           // RE2's word boundaries are ASCII's; JS's, case-insensitively,
           // take ſ and K for s and k, as does every JS class then.
           if (ignoreCase) refuse("\\" + e + " case-insensitively");
           out += "\\" + e;
           i += 2;
-          atom = false;
+          assertion();
           continue;
         }
-        if (e === "d" || e === "D" || e === "w" || e === "W") { out += "\\" + e; i += 2; continue; }
-        if (e === "s" || e === "S") { out += "[" + $reRanges($reSpace, e === "S") + "]"; i += 2; continue; }
-        if (e === "p" || e === "P") {
+        if (e === "d" || e === "D" || e === "w" || e === "W") {
+          out += "\\" + e;
+          i += 2;
+        } else if (e === "s" || e === "S") {
+          out += "[" + $reRanges($reSpace, e === "S") + "]";
+          i += 2;
+        } else if (e === "p" || e === "P") {
           const [body, neg, k] = unicodeClass(i + 1);
           out += "[" + (neg ? "^" : "") + body + "]";
           i = k;
-          continue;
+        } else {
+          const lit = escapedChar(i + 1);
+          if (lit === null) bad("invalid escape sequence", "\\" + e);
+          out += literal(lit[0]);
+          i = lit[1];
         }
-        const lit = escapedChar(i + 1);
-        if (lit === null) refuse("the escape \\" + e);
-        out += literal(lit[0]);
-        i = lit[1];
+        atom(false);
         continue;
       }
       case ".":
         out += f.s ? "[^]" : "[^\\n]";
         i++;
+        atom(false);
         continue;
       case "^":
         out += f.m ? "(?<![^\\n])" : "^";
         i++;
-        atom = false;
+        assertion();
         continue;
       case "$":
         out += f.m ? "(?![^\\n])" : "$";
         i++;
-        atom = false;
+        assertion();
         continue;
       case "[":
         out += charClass();
+        atom(false);
         continue;
-      case "|":
+      case "|": {
+        flush();
+        const fr = cur();
+        fr.alt = true;
+        fr.altNullable = fr.altNullable || fr.seqNullable;
+        fr.seqNullable = true;
         out += "|";
         i++;
-        atom = false;
         continue;
+      }
       case "(": {
         if (cps[i + 1] === "?") {
-          const rest = cps.slice(i + 2, i + 4).join("");
           if (cps[i + 2] === "P" || (cps[i + 2] === "<" && cps[i + 3] !== "=" && cps[i + 3] !== "!")) {
             let k = i + (cps[i + 2] === "P" ? 3 : 2);
-            if (cps[k] !== "<") refuse("a malformed named group");
+            if (cps[k] !== "<") bad("invalid or unsupported Perl syntax", cps.slice(i, k + 1).join(""));
             let name = "";
             k++;
             while (k < n && cps[k] !== ">") name += cps[k++];
-            if (k >= n || !/^[A-Za-z0-9_]+$/.test(name)) refuse("a malformed group name");
+            if (k >= n || !/^[A-Za-z0-9_]+$/.test(name)) bad("invalid named capture", cps.slice(i, k + 1).join(""));
             names.push(name);
-            stack.push(f);
+            open(true);
             out += "(";
             i = k + 1;
-            atom = false;
             continue;
           }
           if (cps[i + 2] === ":") {
-            stack.push(f);
+            open(false);
             out += "(?:";
             i += 3;
-            atom = false;
             continue;
           }
           if (/[imsU-]/.test(cps[i + 2] || "")) {
             const g = flagGroup(i + 2);
             if (g.nf.i !== ignoreCase) refuse("case-insensitivity that changes after the start");
             if (g.opens) {
-              stack.push(f);
+              open(false);
               out += "(?:";
+            } else {
+              flush();
             }
             f = g.nf;
             i = g.end + 1;
-            atom = false;
             continue;
           }
-          refuse("the group (?" + rest);
+          bad("invalid or unsupported Perl syntax", cps.slice(i, i + 3).join(""));
         }
         names.push(null);
-        stack.push(f);
+        open(true);
         out += "(";
         i++;
-        atom = false;
         continue;
       }
-      case ")":
-        if (stack.length === 0) refuse("an unopened )");
-        f = stack.pop();
+      case ")": {
+        flush();
+        if (frames.length === 1) bad("unexpected )", src);
+        const g = frames.pop();
+        if (g.alt && g.caps > 0) g.unstable = true;
+        const parent = cur();
+        parent.caps += g.caps + (g.capture ? 1 : 0);
+        parent.unstable = parent.unstable || g.unstable;
+        f = g.f;
         out += ")";
         i++;
+        atom(g.altNullable || g.seqNullable, g);
         continue;
+      }
       default:
         out += literal(c.codePointAt(0));
         i++;
+        atom(false);
         continue;
     }
   }
-  if (stack.length > 0) refuse("an unclosed (");
+  if (frames.length > 1) bad("missing closing )", src);
+  if (refusal !== null) $reRefuse(src, refusal);
   return { source: out, flags: "u" + (ignoreCase ? "i" : ""), names };
 }
 
@@ -2155,26 +2255,7 @@ function $hookAt(hook, raw, path) {
 // canonical one, raising when it is not one.
 const $hooks = {
   Regexp(s) {
-    // JS accepts lookarounds and backreferences, which RE2 rejects.
-    let inClass = false;
-    for (let i = 0; i < s.length; i++) {
-      const c = s[i];
-      if (c === "\\") {
-        // A backreference; \1 to \7 before an octal digit are octal.
-        if (/[1-9]/.test(s[i + 1] || "") && !/^[1-7][0-7]/.test(s.slice(i + 1, i + 3))) {
-          $runtimeError("invalid regexp " + $quote(s) + ": error parsing regexp: invalid escape sequence: `\\" + s[i + 1] + "`");
-        }
-        i++;
-      } else if (inClass) {
-        if (c === "]") inClass = false;
-      } else if (c === "[") {
-        inClass = true;
-        if (s[i + 1] === "]") i++;
-      } else if (c === "(") {
-        const m = /^\(\?(=|!|<=|<!)/.exec(s.slice(i));
-        if (m) $runtimeError("invalid regexp " + $quote(s) + ": error parsing regexp: invalid or unsupported Perl syntax: `" + m[0] + "`");
-      }
-    }
+    // Translating it raises what RE2 rejects (see $reTranslate).
     $re(s);
     return s;
   },

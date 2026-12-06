@@ -156,7 +156,11 @@ print({ f(2.0) } rescue { e: Error! => "rescued" })
 `,
 		"a regexp JS can't read as RE2 does": `print({ toString("aB".containsMatch(Regexp("a(?i)b"))) } rescue { e: Error! => "rescued" })
 `,
-		"a regexp JS rejects": `print({ toString("ab".containsMatch(Regexp("\\p{Nope}"))) } rescue { e: Error! => "rescued" })
+		"a regexp's repeated group with a capture some repetitions skip": `print({ toString("ab".match(Regexp("(?:(a)|b)*"))!.captures) } rescue { e: Error! => "rescued" })
+`,
+		"a regexp's repetition of what can match empty": `print({ toString("aa".match(Regexp("(|a)*"))!.string) } rescue { e: Error! => "rescued" })
+`,
+		"a regexp's negated class in brackets, case-insensitively": `print({ toString("a".containsMatch(Regexp("(?i)[\\P{Lu}]"))) } rescue { e: Error! => "rescued" })
 `,
 		"a Numeric through a function value": `halve[a: Numeric](x: a!): a! { x / 2 }
 

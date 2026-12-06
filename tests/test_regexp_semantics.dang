@@ -58,4 +58,38 @@ print("ab".match(`(?P<1a>a)(?P<b>b)`)!.named)
 print("a b".splitMatches(`[\s]`))
 print("aS b".matchAll(`[\S]+`).map { m => m.string })
 
+# A name two groups share is the last group's.
+print("b".match(`(?P<x>a)|(?P<x>b)`)!.named)
+print("a".match(`(?P<x>a)|(?P<x>b)`)!.named)
+
+# A pattern RE2 rejects raises an error a rescue catches.
+let pat(s: String!): String! { s }
+
+let rejected(s: String!): String! {
+  { toString("a".containsMatch(Regexp(pat(s)))) } rescue {
+    e: Error! => e.message
+  }
+}
+
+print(rejected("("))
+print(rejected(")"))
+print(rejected("[a"))
+print(rejected("a{2,1}"))
+print(rejected("a**"))
+print(rejected("*a"))
+print(rejected("[z-a]"))
+print(rejected("x\\"))
+print(rejected("(?=a)"))
+print(rejected("\\1"))
+print(rejected("\\8"))
+print(rejected("a\\E"))
+print(rejected("\\e"))
+print(rejected("[[:foo:]]"))
+print(rejected("\\p{Latn}"))
+print(rejected("\\pX"))
+print(rejected("(?P<>a)"))
+print(rejected("(?z)a"))
+print(rejected("\\Q(?=\\E"))
+print(rejected("\\Q\\1\\E"))
+
 print("Regexp semantics tests passed!")
