@@ -107,6 +107,7 @@ pass test_early_field_signatures.dang
 pass test_early_return.dang
 pass test_else_if.dang
 pass test_emit_basic.dang
+pass test_emit_modules.dang
 pass test_emit_rows.dang
 pass test_emit_validation.dang
 pass test_emit_variance.dang
@@ -315,6 +316,7 @@ pass test_qualified_type_pattern.dang
 pass test_quoted_strings.dang
 compile test_random.dang: test_random.dang:9:29: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;test_random.dang:9:59: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;test_random.dang:10:17: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range
 pass test_reassignment.dang
+pass test_record_expected_field_types.dang
 pass test_regexp.dang
 pass test_rescue_arm_writes.dang
 pass test_rescue_basic.dang
