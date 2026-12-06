@@ -275,20 +275,24 @@ func methodSelfFrame(env hm.Env) *Type {
 	if !ok || t.Parent != nil || t.Kind != ObjectKind {
 		return nil
 	}
-	if nn, ok := t.dynamicScopeType.(hm.NonNullType); ok && nn.Type == hm.Type(t) {
-		return t
+	if nn, ok := t.dynamicScopeType.(hm.NonNullType); ok {
+		// A generic type's `self` is its own instance, Box[a].
+		if self, ok := nn.Type.(*Type); ok && self.Origin() == t {
+			return t
+		}
 	}
 	return nil
 }
 
-// selfTypeFrame returns the type frame `self` refers to in env.
+// selfTypeFrame returns the type frame `self` refers to in env: the type
+// itself, which for a generic type's `self` (Box[a]) is its origin.
 func selfTypeFrame(env hm.Env) TypeScope {
 	t := env.GetDynamicScopeType()
 	if nn, ok := t.(hm.NonNullType); ok {
 		t = nn.Type
 	}
 	if ts, ok := t.(*Type); ok {
-		return ts
+		return ts.Origin()
 	}
 	return nil
 }

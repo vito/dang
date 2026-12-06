@@ -1,0 +1,7 @@
+# An interface's members are its implementations', which may take only the
+# type they were made for: a covariant interface can't consume its
+# parameter either.
+interface Source[+a] {
+  get: a
+  put(x: a): Source[a]!
+}

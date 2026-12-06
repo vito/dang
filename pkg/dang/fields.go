@@ -3,6 +3,7 @@ package dang
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -472,7 +473,7 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 	if s.Value != nil {
 		valueCtx := ctx
 		if definedType != nil {
-			valueCtx = withExpectedEnums(ctx, s.Value, definedType)
+			valueCtx = withExpectedType(ctx, s.Value, definedType)
 		}
 		inferredType, err = s.Value.Infer(valueCtx, env, fresh)
 		if err != nil {
@@ -625,10 +626,15 @@ func (s *FieldDecl) Walk(fn func(Node) bool) {
 
 type ObjectDecl struct {
 	InferredTypeHolder
-	Name       *Symbol
+	Name *Symbol
+	// TypeParams are a generic type's parameters, `type Box[a]`.
+	TypeParams []*TypeParam
 	Value      *Block
 	Implements []*Symbol
-	Visibility Visibility
+	// ImplementsArgs are the type arguments of the implemented interfaces
+	// that are generic (`implements Container[a]`), by index; nil if none.
+	ImplementsArgs [][]TypeNode
+	Visibility     Visibility
 	Directives []*DirectiveApplication
 	DocString  string
 	Loc        *SourceLocation
@@ -993,6 +999,23 @@ func (c *ObjectDecl) findNewConstructor() *NewConstructorDecl {
 	return findNewConstructorIn(c.Value)
 }
 
+// methodNames names the members the body declares as methods: those with a
+// body of their own, rather than fields.
+func (c *ObjectDecl) methodNames() map[string]bool {
+	var names map[string]bool
+	for _, form := range c.bodyFormsWithoutNew() {
+		switch f := form.(type) {
+		case *FieldDecl:
+			if _, ok := f.Value.(*FunDecl); ok {
+				setIn(&names, f.Name.Name, true)
+			}
+		case *FunDecl:
+			setIn(&names, f.Named, true)
+		}
+	}
+	return names
+}
+
 // bodyFormsWithoutNew returns the object body forms excluding the NewConstructorDecl
 func (c *ObjectDecl) bodyFormsWithoutNew() []Node {
 	return formsWithoutNew(c.Value)
@@ -1008,6 +1031,10 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	if declareErr != nil {
 		return WrapInferError(declareErr, c.Name)
 	}
+	if err := declareTypeParams(object, c.TypeParams); err != nil {
+		return err
+	}
+	object.methods = c.methodNames()
 	c.Inferred = object
 	c.SetInferredType(object)
 	if c.DocString != "" {
@@ -1022,6 +1049,9 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	if pass == 0 {
 		return nil
 	}
+
+	// A generic type's parameters are in scope throughout its declaration.
+	ctx = withTypeDeclParams(ctx, object, c.TypeParams)
 
 	inferTypeScope := &OverlayTypeScope{
 		primary: object,
@@ -1062,7 +1092,7 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	// registered by pass 0.
 	if len(c.Implements) > 0 {
 		objectMod := object
-		for _, ifaceSym := range c.Implements {
+		for idx, ifaceSym := range c.Implements {
 			ifaceType, found := mod.NamedType(ifaceSym.Name)
 			if !found {
 				return WrapInferError(
@@ -1079,6 +1109,19 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 				)
 			}
 
+			if err := checkImplementsOnce(c.Implements, idx, mod); err != nil {
+				return err
+			}
+			if err := linkGenericSuper(ctx, inferTypeScope, fresh, objectMod, ifaceMod, ifaceSym, typeRefArgs(c.ImplementsArgs, idx)); err != nil {
+				return err
+			}
+			if ifaceMod.IsGeneric() {
+				if localIface, found := mod.LocalNamedType(ifaceSym.Name); found && localIface == ifaceType {
+					ifaceMod.AddImplementer(objectMod)
+				}
+				continue
+			}
+
 			// Add "blindly" initially, we'll validate later. The reverse
 			// implementer index is only maintained for locally owned interfaces;
 			// Prelude interfaces are shared process-wide and must not be mutated
@@ -1091,7 +1134,7 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	}
 
 	// Set dynamic scope type to the object type
-	selfType := hm.NonNullType{Type: object}
+	selfType := hm.NonNullType{Type: object.selfInstance()}
 	object.SetDynamicScopeType(selfType)
 
 	// Hoist body forms directly (not via Block.Hoist which clones the env)
@@ -1109,7 +1152,7 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	}
 
 	// Hoist static members (self { } blocks) onto the object's meta-type.
-	if err := hoistStatics(ctx, object, c.Value, env, fresh); err != nil {
+	if err := hoistStatics(withoutTypeDeclParams(ctx, object, c.TypeParams), object, c.Value, env, fresh); err != nil {
 		return err
 	}
 
@@ -1141,6 +1184,7 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	if declareErr != nil {
 		return nil, WrapInferError(declareErr, c.Name)
 	}
+	ctx = withTypeDeclParams(ctx, object, c.TypeParams)
 
 	// Store doc string for the object name in the environment
 	if c.DocString != "" {
@@ -1152,7 +1196,7 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	c.Inferred = object
 
 	// Set dynamic scope type to the object type
-	selfType := hm.NonNullType{Type: object}
+	selfType := hm.NonNullType{Type: object.selfInstance()}
 	object.SetDynamicScopeType(selfType)
 
 	// Validate directive applications
@@ -1204,7 +1248,7 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	object.orderBindings(declared)
 
 	// Infer static members (self { } blocks) against the meta-type.
-	if err := inferStatics(ctx, object, c.Value, env, fresh); err != nil {
+	if err := inferStatics(withoutTypeDeclParams(ctx, object, c.TypeParams), object, c.Value, env, fresh); err != nil {
 		return nil, err
 	}
 
@@ -1228,6 +1272,13 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	// null narrowings like a nested function's.
 	exitNarrowBody(ctx, typeFr)
 
+	// A parameter declared covariant or contravariant must be used so by
+	// every member, now that their types are known: after new() and the
+	// methods, which may have pinned a field's weak parts to it.
+	if err := checkDeclaredVariance(object, c.TypeParams, c.Name); err != nil {
+		return nil, err
+	}
+
 	// Validate interface implementations after fields have been inferred
 	if len(c.Implements) > 0 {
 		objectMod := c.Inferred
@@ -1235,6 +1286,9 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			if err := c.validateInterfaceImplementations(objectMod, mod, ifaceSym); err != nil {
 				return nil, err
 			}
+		}
+		if err := checkGenericSupersAgree(objectMod, c.Name); err != nil {
+			return nil, err
 		}
 	}
 
@@ -1289,6 +1343,15 @@ func (c *ObjectDecl) validateInterfaceImplementations(objectMod *Type, env TypeS
 	if !ok || ifaceMod.Kind != InterfaceKind {
 		// no error; this is raised in Hoist instead
 		return nil
+	}
+	if ifaceMod.IsGeneric() {
+		// The instance the type implements, for its own parameters.
+		inst, ok := objectMod.genericSuperInstance(ifaceMod)
+		if !ok {
+			// no error; this is raised in Hoist instead
+			return nil
+		}
+		ifaceMod = inst
 	}
 
 	var missingFields []string
@@ -1376,10 +1439,12 @@ func (c *ObjectDecl) buildConstructorType(ctx context.Context, env hm.Env, param
 	fnDecl := FunctionBase{
 		Args:       params,
 		BlockParam: blockParam,
-		// A type isn't generic, so neither is its constructor: the implicit
-		// one's parameters are the type's fields, with the fields' types,
-		// and an explicit new()'s have one type each too, which a field
-		// they're stored in shares.
+		// The constructor's parameters have the types they're declared
+		// with, not type variables of their own: the implicit one's are
+		// the type's fields, with the fields' types, and an explicit
+		// new()'s have one type each too, which a field they're stored in
+		// shares. (A generic type's constructor is generic in the type's
+		// own parameters only; see the end of this function.)
 		paramsAreFields: true,
 	}
 	signatureCtx := contextWithInferFunctionControlBoundary(ctx)
@@ -1398,7 +1463,7 @@ func (c *ObjectDecl) buildConstructorType(ctx context.Context, env hm.Env, param
 	argsRec.DocStrings = docStrings
 	argsRec.Defaulted = defaultedParams(params)
 
-	constructorType := hm.NewFnType(argsRec, hm.NonNullType{Type: objectType})
+	constructorType := hm.NewFnType(argsRec, hm.NonNullType{Type: objectType.selfInstance()})
 	if blockParam != nil {
 		blockParamType, err := blockParam.Type_.Infer(signatureCtx, env, fresh)
 		if err != nil {
@@ -1418,6 +1483,11 @@ func (c *ObjectDecl) buildConstructorType(ctx context.Context, env hm.Env, param
 		// variables. The implicit constructor's parameters are fields:
 		// passing a closure for one stores it, so it escapes.
 		ctor.attachParamEffects(argsRec, constructorType.Block())
+	}
+	if objectType.IsGeneric() {
+		// A generic type's constructor is generic in its parameters:
+		// each call picks them, as a generic function's does.
+		constructorType = constructorType.Apply(flexibleParams(objectType)).(*hm.FunctionType)
 	}
 	return constructorType, nil
 }
@@ -1495,7 +1565,7 @@ func (c *ObjectDecl) inferNewConstructor(ctx context.Context, newDecl *NewConstr
 	}
 
 	// The new() body must return the object type
-	expectedType := hm.NonNullType{Type: c.Inferred}
+	expectedType := hm.NonNullType{Type: c.Inferred.selfInstance()}
 	if _, err := hm.Assignable(bodyType, expectedType); err != nil {
 		errorNode := Node(newDecl.BodyBlock)
 		if len(newDecl.BodyBlock.Forms) > 0 {
@@ -2153,10 +2223,12 @@ func (s *ScalarDecl) Walk(fn func(Node) bool) {
 
 type InterfaceDecl struct {
 	InferredTypeHolder
-	Name       *Symbol
-	Value      *Block
-	Implements []*Symbol
-	Visibility Visibility
+	Name           *Symbol
+	TypeParams     []*TypeParam
+	Value          *Block
+	Implements     []*Symbol
+	ImplementsArgs [][]TypeNode
+	Visibility     Visibility
 	Directives []*DirectiveApplication
 	DocString  string
 	Loc        *SourceLocation
@@ -2197,6 +2269,9 @@ func (i *InterfaceDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 	if declareErr != nil {
 		return WrapInferError(declareErr, i.Name)
 	}
+	if err := declareTypeParams(iface, i.TypeParams); err != nil {
+		return err
+	}
 	i.Inferred = iface
 	i.SetInferredType(iface)
 	if i.DocString != "" {
@@ -2218,11 +2293,13 @@ func (i *InterfaceDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 		return nil
 	}
 
+	ctx = withTypeDeclParams(ctx, iface, i.TypeParams)
+
 	// Link parent interfaces after all type names have been registered by
 	// pass 0. Reuse the implementers index used by objects so inline
 	// fragments and downstream subtyping see this interface as well.
 	if len(i.Implements) > 0 {
-		for _, parentSym := range i.Implements {
+		for idx, parentSym := range i.Implements {
 			parentType, found := mod.NamedType(parentSym.Name)
 			if !found {
 				return WrapInferError(
@@ -2236,6 +2313,15 @@ func (i *InterfaceDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 					fmt.Errorf("%s is not an interface", parentSym.Name),
 					parentSym,
 				)
+			}
+			if err := checkImplementsOnce(i.Implements, idx, mod); err != nil {
+				return err
+			}
+			if err := linkGenericSuper(ctx, mod, fresh, iface, parentMod, parentSym, typeRefArgs(i.ImplementsArgs, idx)); err != nil {
+				return err
+			}
+			if parentMod.IsGeneric() {
+				continue
 			}
 			iface.AddInterface(parentType)
 			if localParent, found := mod.LocalNamedType(parentSym.Name); found && localParent == parentType {
@@ -2272,6 +2358,9 @@ func (i *InterfaceDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 		if !found {
 			return nil, fmt.Errorf("interface %s not found", i.Name.Name)
 		}
+		if ifaceType, ok := iface.(*Type); ok {
+			ctx = withTypeDeclParams(ctx, ifaceType, i.TypeParams)
+		}
 
 		// Infer the interface fields using composite environment
 		inferTypeScope := &OverlayTypeScope{
@@ -2287,6 +2376,9 @@ func (i *InterfaceDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 		if err := i.checkFieldsConcrete(iface.(*Type)); err != nil {
 			return nil, err
 		}
+		if err := checkDeclaredVariance(iface.(*Type), i.TypeParams, i.Name); err != nil {
+			return nil, err
+		}
 
 		i.Inferred = iface.(*Type)
 		i.SetInferredType(iface)
@@ -2298,6 +2390,9 @@ func (i *InterfaceDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 				if err := validateInterfaceExtension(i.Inferred, mod, parentSym); err != nil {
 					return nil, err
 				}
+			}
+			if err := checkGenericSupersAgree(i.Inferred, i.Name); err != nil {
+				return nil, err
 			}
 		}
 
@@ -2340,6 +2435,11 @@ func (i *InterfaceDecl) checkFieldsConcrete(iface *Type) error {
 		}
 		var vars []string
 		for tv := range t.FreeTypeVar() {
+			if slices.Contains(iface.typeParams, tv) {
+				// The interface's own parameter: its instances say what
+				// it is.
+				continue
+			}
 			vars = append(vars, tv.String())
 		}
 		if len(vars) == 0 {
@@ -2372,6 +2472,13 @@ func validateInterfaceExtension(child *Type, env TypeScope, parentSym *Symbol) e
 	parentMod, ok := parentType.(*Type)
 	if !ok || parentMod.Kind != InterfaceKind {
 		return nil
+	}
+	if parentMod.IsGeneric() {
+		inst, ok := child.genericSuperInstance(parentMod)
+		if !ok {
+			return nil
+		}
+		parentMod = inst
 	}
 
 	var missingFields []string
@@ -2438,7 +2545,11 @@ func (i *InterfaceDecl) Walk(fn func(Node) bool) {
 type UnionDecl struct {
 	InferredTypeHolder
 	Name       *Symbol
+	TypeParams []*TypeParam
 	Members    []*Symbol
+	// MemberArgs are the type arguments of the members that are generic
+	// (`Lft[a]`), by index; nil if none.
+	MemberArgs [][]TypeNode
 	Visibility Visibility
 	DocString  string
 	Loc        *SourceLocation
@@ -2476,6 +2587,9 @@ func (u *UnionDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pas
 	if declareErr != nil {
 		return WrapInferError(declareErr, u.Name)
 	}
+	if err := declareTypeParams(unionMod, u.TypeParams); err != nil {
+		return err
+	}
 	u.Inferred = unionMod
 	u.SetInferredType(unionMod)
 	if u.DocString != "" {
@@ -2495,7 +2609,8 @@ func (u *UnionDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pas
 
 	// Pass 1: Link member names. This is still signature information; no
 	// expression bodies are inferred.
-	for _, memberSym := range u.Members {
+	ctx = withTypeDeclParams(ctx, unionMod, u.TypeParams)
+	for idx, memberSym := range u.Members {
 		memberType, found := mod.NamedType(memberSym.Name)
 		if !found {
 			continue
@@ -2503,6 +2618,11 @@ func (u *UnionDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pas
 
 		memberMod, ok := memberType.(*Type)
 		if !ok || memberMod.Kind != ObjectKind {
+			continue
+		}
+
+		// A member that can't be linked is reported once, by Infer.
+		if generic, err := u.linkGenericMember(ctx, mod, fresh, unionMod, memberMod, idx); err != nil || generic {
 			continue
 		}
 
@@ -2529,9 +2649,10 @@ func (u *UnionDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 		}
 
 		unionMod := unionType.(*Type)
+		ctx = withTypeDeclParams(ctx, unionMod, u.TypeParams)
 
 		// Resolve and link each member type
-		for _, memberSym := range u.Members {
+		for idx, memberSym := range u.Members {
 			memberType, found := mod.NamedType(memberSym.Name)
 			if !found {
 				return nil, NewInferError(
@@ -2555,6 +2676,12 @@ func (u *UnionDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 				)
 			}
 
+			if generic, err := u.linkGenericMember(ctx, mod, fresh, unionMod, memberMod, idx); err != nil {
+				return nil, err
+			} else if generic {
+				continue
+			}
+
 			if localMember, found := mod.LocalNamedType(memberSym.Name); found && localMember == memberType {
 				unionMod.LinkMember(memberType)
 			} else {
@@ -2564,6 +2691,10 @@ func (u *UnionDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 
 		u.Inferred = unionMod
 		u.SetInferredType(unionMod)
+
+		if err := checkUnionVariance(unionMod, u.TypeParams, u.Name); err != nil {
+			return nil, err
+		}
 
 		// Set doc string
 		if u.DocString != "" {

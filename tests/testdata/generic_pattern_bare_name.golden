@@ -1,0 +1,11 @@
+[1m[31mError:[0m type Tag takes type arguments: write Tag[a]
+  [2m[34m--> errors/generic_pattern_bare_name.dang:12:10[0m
+ [2m    |[0m
+ [2m 10 |   steal(n: Named!): a {[0m
+ [2m 11 |     case (n) {[0m
+ [2m[34m[1m 12 | [0m      t: Tag! => t.v
+[2m                [31m^^^[0m
+ [2m 13 |       else => v[0m
+ [2m 14 |     }[0m
+ [2m    |[0m
+
