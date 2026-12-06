@@ -141,6 +141,10 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 			if err != nil {
 				mergeErr := NewInferError(fmt.Errorf("unify index %d: no common type between %s and %s", i, et, t), l.Elements[i])
 				if want == nil {
+					if expectedTypeOf(ctx, l) == nil {
+						// Nothing says what the list is for: say how.
+						return nil, NewInferError(fmt.Errorf("unify index %d: no common type between %s and %s%s", i, et, t, annotateListHint(t, et)), l.Elements[i])
+					}
 					return nil, mergeErr
 				}
 				return l.inferAsExpected(ctx, env, f, want, ets, mergeErr)
@@ -158,6 +162,59 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 	listType := hm.NonNullType{Type: ListType{t}}
 	l.SetInferredType(listType)
 	return listType, nil
+}
+
+// annotateListHint suggests annotating where a list whose elements of types
+// a and b have no common type goes, when a type they would both fit is
+// evident: given an element type, a list literal takes any elements that fit
+// it. E.g. H[Msg!]! for H[A!]! and H[B!]! of an invariant H, A and B being
+// members of union Msg.
+func annotateListHint(a, b hm.Type) string {
+	if t := elementTypeHint(a, b, 0); t != nil {
+		return fmt.Sprintf("; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [%s]! = [...]`", t)
+	}
+	return ""
+}
+
+// elementTypeHint returns a type both a and b would fit if the type
+// arguments they differ in were the least type taking both: the type a
+// list holding them can be declared to have.
+func elementTypeHint(a, b hm.Type, depth int) hm.Type {
+	if depth > 16 || len(a.FreeTypeVar()) > 0 || len(b.FreeTypeVar()) > 0 {
+		return nil
+	}
+	an, aNonNull := stripNonNull(a)
+	bn, bNonNull := stripNonNull(b)
+	if aNonNull && bNonNull {
+		if t := elementTypeHint(an, bn, depth+1); t != nil {
+			return hm.NonNullType{Type: t}
+		}
+		return nil
+	}
+	if aa, ok := an.(hm.Applied); ok {
+		if ba, ok := bn.(hm.Applied); ok {
+			actor, aargs := aa.TypeConstructor()
+			bctor, bargs := ba.TypeConstructor()
+			re, reapplies := an.(hm.Reapplied)
+			if actor != nil && actor == bctor && len(aargs) == len(bargs) && reapplies {
+				args := make([]hm.Type, len(aargs))
+				for i := range aargs {
+					if aargs[i].Eq(bargs[i]) {
+						args[i] = aargs[i]
+						continue
+					}
+					if args[i] = elementTypeHint(aargs[i], bargs[i], depth+1); args[i] == nil {
+						return nil
+					}
+				}
+				return re.Reapply(args)
+			}
+		}
+	}
+	if merged, _, err := hm.MergeTypes(a, b); err == nil {
+		return merged
+	}
+	return nil
 }
 
 // inferAsExpected finishes inferring the elements of a list with no common
