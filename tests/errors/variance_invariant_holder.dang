@@ -1,0 +1,9 @@
+# An invariant type's argument holds its parameter exactly: Src[Cat!]'s
+# value is a Box[Cat!], which is no Box[Animal!].
+type Box[a] {
+  value: a
+}
+
+type Src[+a] {
+  value: Box[a]!
+}

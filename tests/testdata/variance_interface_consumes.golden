@@ -1,0 +1,11 @@
+[1m[31mError:[0m Source can't be covariant in a: member put(x: a): Source[a]! consumes it
+  [2m[34m--> errors/variance_interface_consumes.dang:4:18[0m
+ [2m    |[0m
+ [2m  2 | # type they were made for: a covariant interface can't consume its[0m
+ [2m  3 | # parameter either.[0m
+ [2m[34m[1m  4 | [0minterface Source[+a] {
+[2m                        [31m^^[0m
+ [2m  5 |   get: a[0m
+ [2m  6 |   put(x: a): Source[a]![0m
+ [2m    |[0m
+

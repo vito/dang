@@ -1,0 +1,11 @@
+[1m[31mError:[0m Const implements Node twice, as Node[a] and as Node[Int!]: a type implements one instance of a generic interface
+  [2m[34m--> errors/generic_interface_implemented_twice.dang:10:6[0m
+ [2m    |[0m
+ [2m  8 | [0m
+ [2m  9 | # A Const[String!] would be both a Node[String!] and a Node[Int!].[0m
+ [2m[34m[1m 10 | [0mtype Const[a] implements Node[a] & IntNode[a] {
+[2m            [31m^^^^^[0m
+ [2m 11 |   tag: String! = "const"[0m
+ [2m 12 |   payload: a[0m
+ [2m    |[0m
+

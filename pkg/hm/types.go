@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 )
 
@@ -143,12 +144,45 @@ func (tv TypeVariable) IsRigid() bool {
 // it was declared with any, don't count.
 func (tv TypeVariable) IsWritten() bool {
 	tv = tv.Unbounded()
-	return tv >= 0 && tv>>nameBits == 0 && tv < freshBase
+	return tv >= 0 && tv>>nameBits == 0 && (tv < freshBase || tv >= namedBase)
 }
 
 // freshBase offsets the names of the fresh variables minted past 'z' beyond
 // Unicode, where they can repeat neither a letter nor each other.
 const freshBase = 0x110000
+
+// namedBase offsets the names of variables written with more than one
+// letter (`msg`), interned by NamedVar, past every fresh name a fresher
+// mints in practice and past canonical's.
+const namedBase = 0xE00000
+
+var (
+	namedVarsMu sync.RWMutex
+	namedVars   []string
+	namedVarIDs = map[string]int{}
+)
+
+// NamedVar returns the written variable of that name: the letter itself for
+// a one-letter name, as before, and an interned name for a longer one
+// (`msg`), so that every variable written with the same name is the same.
+func NamedVar(name string) TypeVariable {
+	if r := []rune(name); len(r) == 1 {
+		return TypeVariable(r[0])
+	}
+	namedVarsMu.RLock()
+	id, ok := namedVarIDs[name]
+	namedVarsMu.RUnlock()
+	if !ok {
+		namedVarsMu.Lock()
+		if id, ok = namedVarIDs[name]; !ok {
+			id = len(namedVars)
+			namedVars = append(namedVars, name)
+			namedVarIDs[name] = id
+		}
+		namedVarsMu.Unlock()
+	}
+	return TypeVariable(namedBase + id)
+}
 
 // FreshVar returns a new variable named after the nth fresh one: 'a'..'z'
 // first, then a1..z1, a2..z2 and so on.
@@ -165,6 +199,13 @@ const letters = "abcdefghijklmnopqrstuvwxyz"
 // name renders the variable as it was written or numbered (see FreshVar).
 func (tv TypeVariable) name() string {
 	n := int(tv & nameMask)
+	if n >= namedBase {
+		namedVarsMu.RLock()
+		defer namedVarsMu.RUnlock()
+		if i := n - namedBase; i < len(namedVars) {
+			return namedVars[i]
+		}
+	}
 	if n >= freshBase {
 		n -= freshBase
 		return string(letters[n%len(letters)]) + strconv.Itoa(n/len(letters))
@@ -264,10 +305,24 @@ func Nullable(t Type) Type { return makeNullable(t) }
 // NonNullVars returns the variables t writes non-null, as `a!`. Such a
 // variable stands only for nullable types: `a!` is its non-null form, and
 // `a` itself may be null (a list of `a!` indexed out of bounds, say).
+//
+// A variable that is also a generic type's argument somewhere in t (the a of
+// `Box[a]`) is left out: an argument is invariant, so taking it as nullable
+// would make `Stack[a]`'s constructor build a Stack[Int] where a Stack[Int!]
+// is wanted. Such a variable stands for whatever type it is.
 func NonNullVars(t Type) TypeVarSet {
 	set := TypeVarSet{}
+	applied := TypeVarSet{}
 	var walk func(Type)
 	walk = func(t Type) {
+		if ctor, args := appliedOf(t); ctor != nil {
+			for _, a := range args {
+				for tv := range a.FreeTypeVar() {
+					applied.Add(tv)
+				}
+			}
+			return
+		}
 		switch v := t.(type) {
 		case NonNullType:
 			if tv, ok := v.Type.(TypeVariable); ok {
@@ -294,6 +349,9 @@ func NonNullVars(t Type) TypeVarSet {
 		}
 	}
 	walk(t)
+	for tv := range applied {
+		delete(set, tv)
+	}
 	return set
 }
 

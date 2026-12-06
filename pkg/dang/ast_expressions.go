@@ -113,7 +113,13 @@ func (c *FunCall) GetSourceLocation() *SourceLocation { return c.Loc }
 func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(c, func() (hm.Type, error) {
 		// The callee is a call position: a function value here does not escape.
-		fun, err := c.Fun.Infer(withAllowedFn(ctx, unwrapGrouped(c.Fun)), env, fresh)
+		funCtx := withAllowedFn(ctx, unwrapGrouped(c.Fun))
+		if sel, ok := c.Fun.(*Select); ok {
+			// What's expected of a method returning its receiver's type
+			// is expected of the receiver.
+			funCtx = withReceiverHint(funCtx, c, sel)
+		}
+		fun, err := c.Fun.Infer(funCtx, env, fresh)
 		if err != nil {
 			return nil, err
 		}
@@ -189,10 +195,155 @@ func notCallableError(callee Node, t hm.Type) error {
 	return fmt.Errorf("cannot call %s: it has type %s, which is not a function", name, t)
 }
 
-// inferFunctionType handles type inference for FunctionType calls
+// inferFunctionType handles type inference for FunctionType calls.
+//
+// Where a type is expected of the call's result, the callee's type
+// parameters it fixes are first pinned by it (pinToExpected), so the
+// arguments are checked as that result requires: `click[m](msg: m):
+// Handler[m]!` where a Handler[Msg!]! is expected takes an Add as a Msg!,
+// rather than making a Handler[Add!]. That is a hint only: when one of the
+// call's own checks fails with the pinned signature (an argument not
+// fitting its parameter, the block's result not fitting), it is checked
+// again as if nothing were expected. A failure inside an argument or the
+// block's body is reported as found, in terms of the pinned types: the
+// call couldn't have fit the type expected of it anyway (see
+// pinToExpected).
 func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fresher, ft *hm.FunctionType) (hm.Type, error) {
 	ft = instantiateCallee(ft)
+	if pinned := c.pinToExpected(ctx, ft); pinned != nil {
+		args := slices.Clone(c.Args)
+		t, retry, err := c.inferCall(ctx, env, fresh, pinned, ft)
+		if err == nil || !retry {
+			return t, err
+		}
+		c.Args = args
+	}
+	t, _, err := c.inferCall(ctx, env, fresh, ft, nil)
+	return t, err
+}
 
+// pinToExpected returns ft with the type variables of its own that the
+// type expected of the call binds in its result, or nil when there are none.
+//
+// Only variables the result holds as a generic type's arguments are pinned
+// (`m` in `Handler[m]!`, not `a` in a bare `a`): arguments are invariant,
+// so a result fits the type expected only when those variables are exactly
+// what it binds them to, and checking the arguments with them pinned
+// rejects nothing that checking them unpinned would then accept. A bare
+// `a` may be any subtype of what is expected (`unbox(Box(Toggle(1)))` as a
+// Msg!), so it is left to the arguments.
+func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.FunctionType {
+	ret := ft.Ret(false)
+	if sel, ok := c.Fun.(*Select); ok && sel.NullableReceiver {
+		// The call's result is null when the receiver is.
+		ret, _ = stripNonNull(ret)
+	}
+	want := expectedResultOf(ctx, c, ret)
+	if !concreteHint(want) {
+		return nil
+	}
+	own := hm.TypeVarSet{}
+	for tv := range typeArgVars(ret) {
+		if !tv.IsRigid() && !tv.IsWeak() {
+			own[tv] = true
+		}
+	}
+	if len(own) == 0 {
+		return nil
+	}
+	subs, err := hm.AssignableUncommitted(ret, want)
+	if err != nil {
+		return nil
+	}
+	pin := hm.NewSubs()
+	for _, s := range subs.Iter() {
+		if own[s.Tv] && concreteHint(s.T) {
+			pin.Add(s.Tv, s.T)
+		}
+	}
+	if len(pin) == 0 {
+		return nil
+	}
+	return ft.Apply(pin).(*hm.FunctionType)
+}
+
+// inferCall checks the call against ft. With unpinned, ft is the callee
+// pinned by an expected result (pinToExpected) and unpinned the callee
+// without, and retry reports a failure the pinning may be to blame for:
+// one of the call's own checks, rather than the inference of an argument.
+//
+// Only the call's own checks count: an argument's own inference failing
+// within it is reported as it is, so a mistake deep in nested calls is
+// found once, not once per enclosing call's retry.
+func (c *FunCall) inferCall(ctx context.Context, env hm.Env, fresh hm.Fresher, ft, unpinned *hm.FunctionType) (_ hm.Type, retry bool, _ error) {
+	pin := callPin{pinned: unpinned != nil}
+	t, err := c.inferCallChecked(ctx, env, fresh, ft, &pin)
+	return t, pin.retry, err
+}
+
+// blockResultHint returns what the type expected of the call says of its
+// block's result, when the block's result type is still unknown there: with
+// `map[b](&f(x: a): b): [b]!` where a [Node[Msg!]!]! is expected, a
+// Node[Msg!]!. The block's result is not required to be that (b is any
+// subtype of it); it is only handed down as the type expected of the
+// block's body, for what it decides there (see expected_type.go).
+func (c *FunCall) blockResultHint(ctx context.Context, ft *hm.FunctionType) hm.Type {
+	block := ft.Block()
+	if block == nil || concreteHint(block.Ret(false)) {
+		return nil
+	}
+	ret := ft.Ret(false)
+	if sel, ok := c.Fun.(*Select); ok && sel.NullableReceiver {
+		ret, _ = stripNonNull(ret)
+	}
+	want := expectedResultOf(ctx, c, ret)
+	if !concreteHint(want) {
+		return nil
+	}
+	subs, err := hm.AssignableUncommitted(ret, want)
+	if err != nil {
+		return nil
+	}
+	// A variable the result holds as a generic type's argument is what the
+	// expected type binds it to; one it holds covariantly (map's b in
+	// [b]!) is only bounded by it, which says what the block's result is
+	// expected to be only when the result is that variable: a Box[b] is no
+	// Box of the bound.
+	keep := typeArgVars(ret)
+	blockRet, _ := stripNonNull(block.Ret(false))
+	if tv, ok := blockRet.(hm.TypeVariable); ok {
+		keep[tv] = true
+	}
+	hintSubs := hm.NewSubs()
+	for _, s := range subs.Iter() {
+		if keep[s.Tv] {
+			hintSubs.Add(s.Tv, s.T)
+		}
+	}
+	hint := block.Ret(false).Apply(hintSubs).(hm.Type)
+	if !concreteHint(hint) {
+		return nil
+	}
+	return hint
+}
+
+// callPin tracks a call checked with its callee pinned by an expected
+// result (see inferCall).
+type callPin struct {
+	pinned bool
+	retry  bool
+}
+
+// fail marks err, from one of the call's own checks, as one a pinned
+// signature may be to blame for.
+func (p *callPin) fail(err error) error {
+	if p.pinned {
+		p.retry = true
+	}
+	return err
+}
+
+func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fresher, ft *hm.FunctionType, pin *callPin) (hm.Type, error) {
 	// Handle positional argument mapping for type inference
 	argMapping, err := c.mapArgumentsForInference(ft)
 	if err != nil {
@@ -237,9 +388,13 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 			namedBlocks = append(namedBlocks, i)
 			continue
 		}
-		coerced, argType, subs, err := c.checkArgumentTypeWithSubs(ctx, env, fresh, ft, arg.Value, argRecord, k)
+		coerced, argType, subs, misfit, err := c.checkArgumentTypeWithSubs(ctx, env, fresh, ft, arg.Value, argRecord, k)
 		if err != nil {
-			return nil, fmt.Errorf("argument %q: %w", k, err)
+			err = fmt.Errorf("argument %q: %w", k, err)
+			if misfit {
+				err = pin.fail(err)
+			}
+			return nil, err
 		}
 		if eff := effectOf(argType); eff != nil {
 			callbacks = append(callbacks, callbackEffect{key: k, eff: eff})
@@ -255,7 +410,7 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 			} else {
 				argSubs, err = argSubs.Compose(subs)
 				if err != nil {
-					return nil, NewInferError(err, arg.Value)
+					return nil, pin.fail(NewInferError(err, arg.Value))
 				}
 			}
 		}
@@ -274,13 +429,13 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 		if argSubs == nil {
 			argSubs = omittedSubs
 		} else if argSubs, err = argSubs.Compose(omittedSubs); err != nil {
-			return nil, NewInferError(err, c)
+			return nil, pin.fail(NewInferError(err, c))
 		}
 	}
 	// Merging the arguments' constraints may pin weak variables (the
 	// element type of a `let xs = []`) that no one argument did.
 	if err := hm.CommitWeak(argSubs); err != nil {
-		return nil, NewInferError(err, c)
+		return nil, pin.fail(NewInferError(err, c))
 	}
 
 	// Apply argument substitutions to the function type before inferring the
@@ -305,9 +460,13 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 		for _, i := range namedBlocks {
 			k := c.getArgumentKey(c.Args[i], argMapping, i)
 			block := c.Args[i].Value.(*BlockArg)
-			subs, err := c.inferNamedBlockArg(blockCtx, env, fresh, ft, block, argRecord, k)
+			subs, misfit, err := c.inferNamedBlockArg(blockCtx, env, fresh, ft, block, argRecord, k)
 			if err != nil {
-				return nil, fmt.Errorf("argument %q: %w", k, err)
+				err = fmt.Errorf("argument %q: %w", k, err)
+				if misfit {
+					err = pin.fail(err)
+				}
+				return nil, err
 			}
 			callbacks = append(callbacks, callbackEffect{key: k, eff: block.effect})
 			if subs != nil {
@@ -318,7 +477,7 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 				if blockArgSubs == nil {
 					blockArgSubs = subs
 				} else if blockArgSubs, err = blockArgSubs.Compose(subs); err != nil {
-					return nil, NewInferError(err, c.Args[i].Value)
+					return nil, pin.fail(NewInferError(err, c.Args[i].Value))
 				}
 			}
 		}
@@ -340,18 +499,23 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 			blockBreakTarget = NewInferControlTarget(BlockCallFrame)
 		}
 		blockCtx := contextWithInferBreakTarget(ctx, blockBreakTarget)
-		subs, err := c.inferBlockArg(blockCtx, env, fresh, ft)
+		c.BlockArg.resultHint = c.blockResultHint(ctx, ft)
+		subs, misfit, err := c.inferBlockArg(blockCtx, env, fresh, ft)
 		if err != nil {
 			if ft.Block() != nil {
 				c.hintNamedBlocks(err, argRecord)
 			}
-			return nil, fmt.Errorf("block argument: %w", err)
+			err = fmt.Errorf("block argument: %w", err)
+			if misfit {
+				err = pin.fail(err)
+			}
+			return nil, err
 		}
 		if blockArgSubs == nil {
 			blockArgSubs = subs
 		} else if subs != nil {
 			if blockArgSubs, err = blockArgSubs.Compose(subs); err != nil {
-				return nil, NewInferError(err, c.BlockArg)
+				return nil, pin.fail(NewInferError(err, c.BlockArg))
 			}
 		}
 		if ft.Block() != nil && c.BlockArg.Inferred != nil {
@@ -366,7 +530,7 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 	// Check that all required arguments are provided
 	err = c.validateRequiredArgumentsInInfer(signature)
 	if err != nil {
-		return nil, err
+		return nil, pin.fail(err)
 	}
 
 	// Check that a block arg is provided if the function requires one (has
@@ -512,12 +676,12 @@ func (c *FunCall) hintNamedBlocks(err error, rec *RecordType) {
 
 // inferNamedBlockArg checks block, passed for the named block parameter
 // key, as inferBlockArg does the trailing block.
-func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.Fresher, ft *hm.FunctionType, block *BlockArg, rec *RecordType, key string) (hm.Subs, error) {
+func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.Fresher, ft *hm.FunctionType, block *BlockArg, rec *RecordType, key string) (_ hm.Subs, misfit bool, _ error) {
 	scheme, _ := rec.SchemeOf(key)
 	paramType, _ := scheme.Type()
 	want := fnTypeOf(paramType)
 	// The block's own unknowns are one type for all its runs (see the
-	// trailing block's in inferFunctionType).
+	// trailing block's in inferCallChecked).
 	own := hm.NewSubs()
 	weakenVars(ctx, want.Arg(), own, &c.weakCells)
 	if len(own) > 0 {
@@ -525,16 +689,16 @@ func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.F
 		paramType = paramType.Apply(own).(hm.Type)
 	}
 	if err := block.expect(want); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	block.toDang = effectOf(ft) != nil
 	have, err := block.Infer(ctx, env, fresh)
 	if err != nil {
-		return nil, err
+		return nil, block.resultMisfit, err
 	}
 	subs, err := hm.Assignable(have, want)
 	if err != nil {
-		return nil, NewInferError(
+		return nil, true, NewInferError(
 			boundErrorOr(err, fmt.Errorf("block has type %s but expected %s", have, want)),
 			block,
 		)
@@ -544,10 +708,10 @@ func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.F
 		if subs == nil {
 			subs = own
 		} else if subs, err = own.Compose(subs); err != nil {
-			return nil, NewInferError(err, block)
+			return nil, true, NewInferError(err, block)
 		}
 	}
-	return subs, nil
+	return subs, false, nil
 }
 
 // instantiateCallee gives a callee's flexible type variables new identities
@@ -637,40 +801,41 @@ func autoCallInstantiated(t hm.Type) (hm.Type, bool, error) {
 
 // inferBlockArg performs bidirectional type inference for block arguments.
 // Returns the substitutions produced by unifying the block arg's inferred type
-// with the expected function type.
-func (c *FunCall) inferBlockArg(ctx context.Context, env hm.Env, fresh hm.Fresher, ft *hm.FunctionType) (hm.Subs, error) {
+// with the expected function type, and on failure, whether it is the block
+// as a whole that doesn't fit (misfit), rather than something in its body.
+func (c *FunCall) inferBlockArg(ctx context.Context, env hm.Env, fresh hm.Fresher, ft *hm.FunctionType) (_ hm.Subs, misfit bool, _ error) {
 	// Get the expected block type from the function type
 	// The block type is now stored directly on the FunctionType
 	expectedFnType := ft.Block()
 
 	// If there's no block type, the function doesn't accept a block argument
 	if expectedFnType == nil {
-		return nil, fmt.Errorf("function does not accept a block argument")
+		return nil, false, fmt.Errorf("function does not accept a block argument")
 	}
 
 	// The block's parameters and result are the signature's.
 	if err := c.BlockArg.expect(expectedFnType); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	c.BlockArg.toDang = effectOf(ft) != nil
 
 	// Now infer the block arg with these constraints
 	inferredType, err := c.BlockArg.Infer(ctx, env, fresh)
 	if err != nil {
-		return nil, err
+		return nil, c.BlockArg.resultMisfit, err
 	}
 
 	// Verify the inferred type matches the expected function type
 	// and capture the substitutions produced by unification
 	subs, err := hm.Assignable(inferredType, expectedFnType)
 	if err != nil {
-		return nil, NewInferError(
+		return nil, true, NewInferError(
 			boundErrorOr(err, fmt.Errorf("block argument has type %s but expected %s", inferredType, expectedFnType)),
 			c.BlockArg,
 		)
 	}
 
-	return subs, nil
+	return subs, false, nil
 }
 
 // boundErrorOr returns err when it is a type failing a bound (Ordered),
@@ -772,8 +937,10 @@ func (c *FunCall) getArgumentKey(arg Keyed[Node], argMapping map[int]string, ind
 // checkArgumentTypeWithSubs validates an argument's type against the expected
 // parameter type and returns the (possibly Coerce-wrapped) argument node along
 // with any substitutions produced by unification. The substitutions are used to
-// resolve type variables from argument types before inferring block args.
-func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fresh hm.Fresher, callee *hm.FunctionType, value Node, recordType *RecordType, key string) (Node, hm.Type, hm.Subs, error) {
+// resolve type variables from argument types before inferring block args. On
+// failure, misfit reports that the argument was inferred but doesn't fit the
+// parameter.
+func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fresh hm.Fresher, callee *hm.FunctionType, value Node, recordType *RecordType, key string) (_ Node, _ hm.Type, _ hm.Subs, misfit bool, _ error) {
 	scheme, has := recordType.SchemeOf(key)
 	if !has {
 		params := make([]string, len(recordType.Fields))
@@ -800,7 +967,7 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 				}
 			}
 		}
-		return value, nil, nil, c.unknownArgInferError(&unknownArgError{
+		return value, nil, nil, false, c.unknownArgInferError(&unknownArgError{
 			Callee:    calleeDisplayName(c.Fun),
 			Name:      key,
 			Params:    params,
@@ -811,29 +978,36 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 
 	dt, isMono := scheme.Type()
 	if !isMono {
-		return value, nil, nil, fmt.Errorf("argument %q has a polymorphic type", key)
+		return value, nil, nil, false, fmt.Errorf("argument %q has a polymorphic type", key)
+	}
+
+	// An earlier inference of this call (one with its callee pinned, say)
+	// wrapped the argument for the parameter type it had then; it is
+	// checked afresh against this one.
+	if co, ok := value.(*Coerce); ok {
+		value = co.Expr
 	}
 
 	// Infer the argument type. A function value passed for a parameter that
 	// is checked (or never stored) is not escaping.
-	argCtx := withExpectedEnums(ctx, value, dt)
+	argCtx := withExpectedType(ctx, value, dt)
 	if paramAcceptsFn(callee, dt) {
 		argCtx = withAllowedFn(argCtx, unwrapGrouped(value))
 	}
 	it, err := value.Infer(argCtx, env, fresh)
 	if err != nil {
-		return value, nil, nil, err
+		return value, nil, nil, false, err
 	}
 
 	subs, rename, err := assignableFnValue(env, it, dt, value)
 	if err != nil {
-		return value, it, nil, NewInferError(err, value)
+		return value, it, nil, true, NewInferError(err, value)
 	}
 	if rename != nil {
 		// A function value takes on the parameter's parameter names.
 		it, _, _ = relabelFn(it, dt)
 	}
-	return wrapCoerceRelabel(value, dt, key, rename), it, subs, nil
+	return wrapCoerceRelabel(value, dt, key, rename), it, subs, false, nil
 }
 
 // unwrapGrouped strips parentheses around an expression.
@@ -1484,7 +1658,14 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 
 		// Handle normal receiver
 		markSelectedThrough(d.Receiver)
-		lt, err := d.Receiver.Infer(ctx, env, fresh)
+		recvCtx := ctx
+		if d.AutoCall {
+			// An auto-called method is a call: what's expected of a
+			// method returning its receiver's type is expected of the
+			// receiver, as for `x.f()` (see FunCall.Infer).
+			recvCtx = withReceiverHint(ctx, d, d)
+		}
+		lt, err := d.Receiver.Infer(recvCtx, env, fresh)
 		if err != nil {
 			return nil, err
 		}
@@ -4089,12 +4270,13 @@ func (t *TypeHint) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		if c, ok := expr.(*Coerce); ok {
 			expr = c.Expr
 		}
-		exprType, err := expr.Infer(ctx, env, fresh)
+		hintType, err := t.Type.Infer(ctx, env, fresh)
 		if err != nil {
 			return nil, err
 		}
 
-		hintType, err := t.Type.Infer(ctx, env, fresh)
+		// The hint is the type expected of the expression.
+		exprType, err := expr.Infer(withExpectedType(ctx, expr, hintType), env, fresh)
 		if err != nil {
 			return nil, err
 		}
@@ -4209,6 +4391,16 @@ type BlockArg struct {
 	// toDang is set when the block is passed to a Dang-defined function,
 	// which may rescue a raise from it (narrowlog.go).
 	toDang bool
+
+	// resultMisfit is set when Infer fails because the body's result (or a
+	// `continue` value) doesn't fit ExpectedReturnType.
+	resultMisfit bool
+
+	// resultHint, when ExpectedReturnType is still unknown, is what the
+	// type expected of the call taking the block says of its result: the
+	// type expected of the body, though not required of it (see
+	// FunCall.blockResultHint).
+	resultHint hm.Type
 }
 
 // blockArgUsesImplicitUnderscore reports whether the body references the
@@ -4450,6 +4642,15 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		fr.toDang = b.toDang
 		fr.entryBreak = currentInferBreakTarget(ctx)
 		bodyCtx = withBlockResult(bodyCtx, newEnv, b.BodyNode, b.ExpectedReturnType)
+		b.resultMisfit = false
+		if b.ExpectedReturnType != nil && concreteHint(b.ExpectedReturnType) {
+			bodyCtx = withExpectedType(bodyCtx, b.BodyNode, b.ExpectedReturnType)
+		} else if b.resultHint != nil {
+			bodyCtx = withExpectedType(bodyCtx, b.BodyNode, b.resultHint)
+		} else if b.ExpectedReturnType != nil {
+			// Still hands an expected enum down as before.
+			bodyCtx = withExpectedType(bodyCtx, b.BodyNode, b.ExpectedReturnType)
+		}
 		bodyType, err := b.BodyNode.Infer(bodyCtx, newEnv, fresh)
 		endBlockSkips(fr)
 		if err != nil {
@@ -4474,6 +4675,8 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		// If we have an expected return type, unify with the block's normal result
 		// plus any `continue value` results targeting this invocation.
 		if b.ExpectedReturnType != nil {
+			// Any failure from here on is the result not fitting.
+			b.resultMisfit = true
 			if _, expectedNonNull := b.ExpectedReturnType.(hm.NonNullType); expectedNonNull {
 				for _, cont := range continues {
 					if !cont.HasValue {
@@ -4522,6 +4725,7 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 				)
 			}
 			bodyType = bodyType.Apply(subs).(hm.Type)
+			b.resultMisfit = false
 		}
 
 		// Build the function type

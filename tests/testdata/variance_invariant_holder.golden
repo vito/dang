@@ -1,0 +1,11 @@
+[1m[31mError:[0m Src can't be covariant in a: member value: Box[a]! holds it in Box[a], which is invariant in a
+  [2m[34m--> errors/variance_invariant_holder.dang:7:10[0m
+ [2m    |[0m
+ [2m  5 | }[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0mtype Src[+a] {
+[2m                [31m^^[0m
+ [2m  8 |   value: Box[a]![0m
+ [2m  9 | }[0m
+ [2m    |[0m
+

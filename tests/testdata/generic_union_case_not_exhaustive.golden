@@ -1,0 +1,11 @@
+[1m[31mError:[0m return type mismatch: declared String!, inferred String
+  [2m[34m--> errors/generic_union_case_not_exhaustive.dang:11:46[0m
+ [2m    |[0m
+ [2m  9 | union Either[a, b] = Lft[a] | Rgt[b][0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0mdescribe(r: Either[String!, Int!]!): String! {
+[2m                                                    [31m^[0m
+ [2m 12 |   case (r) {[0m
+ [2m 13 |     rt: Rgt[Int!]! => "right"[0m
+ [2m    |[0m
+

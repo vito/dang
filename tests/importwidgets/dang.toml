@@ -1,0 +1,6 @@
+dang = "2.5"
+
+# Widgets' own copy of View, distinct from any importer's (see
+# errors/generic_foreign_twin).
+[imports.View]
+path = "../importview"

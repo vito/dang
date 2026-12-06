@@ -62,6 +62,18 @@ func (t *NamedTypeNode) GetSourceLocation() *SourceLocation {
 }
 
 func (t *NamedTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	typ, err := t.resolve(ctx, env, fresh)
+	if err != nil {
+		return nil, err
+	}
+	if mod, ok := typ.(*Type); ok && mod.IsGeneric() {
+		return nil, NewInferError(genericTypeNeedsArgsError(mod), t)
+	}
+	return typ, nil
+}
+
+// resolve finds the type t names, a generic type's origin included.
+func (t *NamedTypeNode) resolve(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(t, func() (hm.Type, error) {
 		if t.Name == "" {
 			return nil, fmt.Errorf("NamedType.Infer: empty name")
@@ -144,7 +156,23 @@ func (t *AppliedTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 				return MapType{val}, nil
 			}
 		}
-		return nil, fmt.Errorf("type %s does not take type arguments", t.Base.Name)
+		base, err := t.Base.resolve(ctx, env, fresh)
+		if err != nil {
+			return nil, err
+		}
+		mod, ok := base.(*Type)
+		if !ok || !mod.IsGeneric() {
+			return nil, fmt.Errorf("type %s does not take type arguments", t.Base.Name)
+		}
+		args := make([]hm.Type, len(t.Args))
+		for i, a := range t.Args {
+			at, err := a.Infer(ctx, env, fresh)
+			if err != nil {
+				return nil, err
+			}
+			args[i] = at
+		}
+		return instantiateNamed(mod, args, t)
 	})
 }
 
@@ -748,7 +776,10 @@ func (t NonNullTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 }
 
 type VariableTypeNode struct {
-	Name byte
+	// Name is the variable as written: one letter (`a`), or a longer
+	// lowercase name (`msg`) that a type parameter list declares.
+	Name string
+	Loc  *SourceLocation
 }
 
 var _ TypeNode = VariableTypeNode{}
@@ -757,13 +788,21 @@ func (t VariableTypeNode) ReferencedSymbols() []string {
 	return nil // Type variables don't reference other symbols
 }
 
+func (t VariableTypeNode) GetSourceLocation() *SourceLocation { return t.Loc }
+
 func (t VariableTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	tv := hm.TypeVariable(t.Name)
-	if declared, ok := typeParamVars(ctx)[tv]; ok {
+	tv := hm.NamedVar(t.Name)
+	declared, isDeclared := typeParamVars(ctx)[tv]
+	if isDeclared {
 		tv = declared
 	}
 	if scoped, ok := scopedTypeVars(ctx)[tv]; ok {
 		return scoped, nil
+	}
+	if !isDeclared && len(t.Name) > 1 {
+		// Only one letter makes a variable by being written: a longer
+		// name is a type parameter, declared by a list in scope.
+		return nil, NewInferError(fmt.Errorf("type variable %s is not declared: a type variable named with more than one letter must be a type parameter, like the `%s` of `type Box[%s]`", t.Name, t.Name, t.Name), t)
 	}
 	return tv, nil
 }

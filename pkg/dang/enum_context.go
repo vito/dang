@@ -15,101 +15,38 @@ import (
 // expected type comes from the sites a string literal is checked against an
 // enum (checkLiterals): a call or directive argument, a typed binding or
 // field (default), a reassignment, a function's declared result (its body's
-// tail and its `return`s), a list or map element of those, the other operand
-// of a comparison, and a `case` value pattern against the operand.
+// tail and its `return`s) or a block argument's, a `::` hint, a list or map
+// element of those, the other operand of a comparison, a `case` value
+// pattern against the operand, and a `??` fallback.
 //
-// The site hands the expected type down (withExpectedEnums) to the bare
-// names in the value, following groups, blocks' tails, `??` fallbacks,
-// `if`/`case` arms and list/map elements. Symbol.Infer then resolves one to
-// the enum unless a binding of the name wins (boundUnambiguously): code's
-// own bindings and an unambiguous import of a non-enum value do; builtins,
-// another enum's imported value and ambiguous names don't. The resolution
-// is recorded on the Symbol
-// (enumValue), and evaluation produces exactly that value, never looking the
-// name up, so the two can't disagree.
+// The site hands the expected type down to the bare names in the value
+// (withExpectedType or withComparedType; this is one consumer of the
+// expected types, see expected_type.go). Symbol.Infer then
+// resolves one to the enum unless a binding of the name wins
+// (boundUnambiguously): code's own bindings and an unambiguous import of a
+// non-enum value do; builtins, another enum's imported value and ambiguous
+// names don't. The resolution is recorded on the Symbol (enumValue), and
+// evaluation produces exactly that value, never looking the name up, so the
+// two can't disagree.
 
-type expectedEnumsKey struct{}
-
-// expectedEnums maps the bare names a site expects an enum for to that enum,
-// layered over the enclosing sites'.
-type expectedEnums struct {
-	parent *expectedEnums
-	syms   map[*Symbol]*Type
-}
-
-func (e *expectedEnums) lookup(s *Symbol) *Type {
-	for ; e != nil; e = e.parent {
-		if enum, ok := e.syms[s]; ok {
+// expectedEnumOf returns the enum the innermost site expecting one of s
+// expects: a site expecting something else of s (an unknown, say) leaves
+// an enclosing site's enum in force.
+func expectedEnumOf(ctx context.Context, s *Symbol) *Type {
+	expected, _ := ctx.Value(expectedTypesKey{}).(*expectedTypes)
+	for e := expected; e != nil; e = e.parent {
+		if enum := expectedEnum(e.types[s]); enum != nil {
 			return enum
 		}
 	}
 	return nil
 }
 
-// withExpectedEnums returns ctx for inferring value where a want is
-// expected: each bare name in value that want's enum (at that position)
-// has a value for may resolve to it.
-func withExpectedEnums(ctx context.Context, value Node, want hm.Type) context.Context {
-	if value == nil || want == nil {
-		return ctx
-	}
-	syms := map[*Symbol]*Type{}
-	collectExpectedEnums(value, want, syms)
-	if len(syms) == 0 {
-		return ctx
-	}
-	parent, _ := ctx.Value(expectedEnumsKey{}).(*expectedEnums)
-	return context.WithValue(ctx, expectedEnumsKey{}, &expectedEnums{parent: parent, syms: syms})
-}
-
-func collectExpectedEnums(value Node, want hm.Type, syms map[*Symbol]*Type) {
-	want = hm.ResolveWeak(want)
-	if nn, ok := want.(hm.NonNullType); ok {
-		want = nn.Type
-	}
-	switch v := value.(type) {
-	case *Grouped:
-		collectExpectedEnums(v.Expr, want, syms)
-	case *Coerce:
-		collectExpectedEnums(v.Expr, want, syms)
-	case *Block:
-		if len(v.Forms) > 0 {
-			collectExpectedEnums(v.Forms[len(v.Forms)-1], want, syms)
-		}
-	case *Default:
-		collectExpectedEnums(v.Right, want, syms)
-	case *Conditional:
-		collectExpectedEnums(v.Then, want, syms)
-		if v.Else != nil {
-			collectExpectedEnums(v.Else, want, syms)
-		}
-	case *Case:
-		for _, clause := range v.Clauses {
-			if clause.Expr != nil {
-				collectExpectedEnums(clause.Expr, want, syms)
-			}
-		}
-	case *List:
-		if lt, ok := want.(ListType); ok {
-			for _, el := range v.Elements {
-				collectExpectedEnums(el, lt.Type, syms)
-			}
-		}
-	case *MapLiteral:
-		if mt, ok := want.(MapType); ok {
-			for _, entry := range v.Entries {
-				collectExpectedEnums(entry.Value, mt.Type, syms)
-			}
-		}
-	case *Symbol:
-		if enum := expectedEnum(want); enum != nil && isUnqualifiedEnumValue(v.Name) {
-			syms[v] = enum
-		}
-	}
-}
-
 // expectedEnum returns the enum t is (nullable or not), or nil.
 func expectedEnum(t hm.Type) *Type {
+	if t == nil {
+		return nil
+	}
 	t = hm.ResolveWeak(t)
 	if nn, ok := t.(hm.NonNullType); ok {
 		t = nn.Type
@@ -125,8 +62,10 @@ func expectedEnum(t hm.Type) *Type {
 // ambiguous. A name bound nowhere that the enum has no value for, but which
 // is spelled like one of them, is an error naming the values it may mean.
 func contextualEnum(ctx context.Context, env hm.Env, s *Symbol) (*Type, error) {
-	expected, _ := ctx.Value(expectedEnumsKey{}).(*expectedEnums)
-	enum := expected.lookup(s)
+	if !isUnqualifiedEnumValue(s.Name) {
+		return nil, nil
+	}
+	enum := expectedEnumOf(ctx, s)
 	if enum == nil || boundUnambiguously(env, s.Name) {
 		return nil, nil
 	}
@@ -258,7 +197,7 @@ func inferComparisonOperands(ctx context.Context, env hm.Env, fresh hm.Fresher, 
 		if err != nil {
 			return nil, nil, err
 		}
-		lt, err := left.Infer(withExpectedEnums(lctx, left, rt), env, fresh)
+		lt, err := left.Infer(withComparedType(lctx, left, rt), env, fresh)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -268,7 +207,7 @@ func inferComparisonOperands(ctx context.Context, env hm.Env, fresh hm.Fresher, 
 	if err != nil {
 		return nil, nil, err
 	}
-	rt, err := right.Infer(withExpectedEnums(rctx, right, lt), env, fresh)
+	rt, err := right.Infer(withComparedType(rctx, right, lt), env, fresh)
 	if err != nil {
 		return nil, nil, err
 	}
