@@ -379,15 +379,15 @@ func TestTargetUndeclared(t *testing.T) {
 	require.ErrorContains(t, err, "`target` is set in [imports.Test], which TOML reads any key below as part of: the module's target goes at the top level, above the first table")
 }
 
-// One run may check a module for a target its dang.toml doesn't declare
-// (dang --target): a library's author sees what a build importing it for
+// A module may be checked for a target its dang.toml doesn't declare
+// (dang check --target): a library's author sees what a build importing it for
 // that target sees, and is asked to declare nothing.
 func TestTargetOverridden(t *testing.T) {
 	web := ContextOverridingTarget(context.Background(), TargetWeb)
 	script := ContextOverridingTarget(context.Background(), "")
 	verdict := func(ctx context.Context, dir string) string {
 		t.Helper()
-		_, err := RunDir(ctx, dir, false)
+		err := CheckDir(ctx, dir)
 		if err == nil {
 			return ""
 		}
@@ -421,7 +421,7 @@ func TestTargetOverridden(t *testing.T) {
 	require.Empty(t, verdict(web, library))
 	require.Contains(t, verdict(script, library), "Error: return type mismatch: declared GraphQL.Query[String]!, inferred String")
 
-	// The modules a library imports are checked for the run's target too,
+	// The modules a library imports are checked for the check's target too,
 	// and say why.
 	files = targetFiles("", "", readingLibrary, "")
 	files["app/main.dang"] = "import Users\n\npub loud = shout(\"x\")\n"

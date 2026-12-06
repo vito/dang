@@ -24,8 +24,9 @@ import (
 // A build has one target, its root module's: the module being run, served,
 // built or analysed. The modules it imports are checked for that target
 // too, whatever their own dang.toml says, since they are part of what the
-// build runs. It is known before anything is inferred (see pinTarget). One
-// run may check a module for another (dang --target, ContextOverridingTarget).
+// build runs. It is known before anything is inferred (see pinTarget). A
+// module may be checked for another (dang check --target,
+// ContextOverridingTarget).
 type Target string
 
 // TargetWeb is the target of a module whose code may run in a browser:
@@ -88,12 +89,12 @@ func ContextWithTarget(ctx context.Context, target Target) context.Context {
 	return context.WithValue(ctx, hostTargetKey{}, hostTarget{target: target})
 }
 
-// ContextOverridingTarget makes target the target of the builds under ctx
-// for one run, in place of what their root module's dang.toml declares:
-// `dang --target web|script` checks and runs a module so, for its author to
-// see how a build for that target sees it (a library, say, which is checked
-// for the target of whatever imports it). Unlike ContextWithTarget, it asks
-// no module to declare the target: the module's dang.toml stays its own.
+// ContextOverridingTarget makes target the target of the builds under ctx,
+// in place of what their root module's dang.toml declares: `dang check
+// --target web|script` checks a module so, for its author to see how a
+// build for that target sees it (a library, say, which is checked for the
+// target of whatever imports it). Unlike ContextWithTarget, it asks no
+// module to declare the target: the module's dang.toml stays its own.
 func ContextOverridingTarget(ctx context.Context, target Target) context.Context {
 	return context.WithValue(ctx, hostTargetKey{}, hostTarget{target: target, override: true})
 }

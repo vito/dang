@@ -3622,37 +3622,75 @@ func RunFile(ctx context.Context, filePath string, debug bool) error {
 		defer services.StopAll()
 	}
 
+	ctx, node, typeScope, source, err := checkFile(ctx, filePath, debug)
+	if err != nil {
+		return err
+	}
+
+	// Create evaluation context for enhanced error reporting
+	evalCtx := NewEvalContext(filePath, source)
+
+	// Now evaluate the program
+	valueScope := NewValueScope(typeScope)
+
+	result, err := EvalNodeWithContext(ctx, valueScope, node, evalCtx)
+	if err != nil {
+		if translated, ok := translateBoundaryEvalError(err, evalCtx); ok {
+			return translated
+		}
+		return fmt.Errorf("evaluation error: %w", err)
+	}
+
+	slog.Debug("evaluation completed", "result", result.String())
+
+	return nil
+}
+
+// CheckFile type-checks the .dang file at filePath as RunFile does before it
+// runs it, and runs nothing: `dang check <file>`. Its imports are loaded to
+// check against (a schema import may introspect its service), but no
+// imported module's code runs.
+func CheckFile(ctx context.Context, filePath string) error {
+	ctx, services := ensureServiceRegistry(ctx)
+	if services != nil {
+		defer services.StopAll()
+	}
+	_, _, _, _, err := checkFile(ctx, filePath, false)
+	return err
+}
+
+// checkFile parses and type-checks the file at filePath for RunFile and
+// CheckFile, returning the context to evaluate it under, its syntax, its
+// type scope and its source.
+func checkFile(ctx context.Context, filePath string, debug bool) (context.Context, *FileBlock, *OverlayTypeScope, string, error) {
 	// Load project config (dang.toml) if not already in context
 	ctx, err := ensureProjectImports(ctx, filepath.Dir(filePath))
 	if err != nil {
 		// Don't wrap SourceErrors — they already carry full context
 		var sourceErr *SourceError
 		if errors.As(err, &sourceErr) {
-			return err
+			return ctx, nil, nil, "", err
 		}
-		return fmt.Errorf("loading project config: %w", err)
+		return ctx, nil, nil, "", fmt.Errorf("loading project config: %w", err)
 	}
 	ctx = pinTarget(ctx, filepath.Dir(filePath))
 
 	// Read the source file for error reporting
 	sourceBytes, err := os.ReadFile(filePath)
 	if err != nil {
-		return fmt.Errorf("failed to read source file: %w", err)
+		return ctx, nil, nil, "", fmt.Errorf("failed to read source file: %w", err)
 	}
 	source := string(sourceBytes)
 
-	// Create evaluation context for enhanced error reporting
-	evalCtx := NewEvalContext(filePath, source)
-
 	version, err := VersionForDir(ctx, filepath.Dir(filePath))
 	if err != nil {
-		return fmt.Errorf("determining Dang version: %w", err)
+		return ctx, nil, nil, "", fmt.Errorf("determining Dang version: %w", err)
 	}
 	ctx = bindContextVersion(ctx, filepath.Dir(filePath))
 
 	parsed, err := ParseFileWithRecovery(filePath, GlobalStore("filePath", filePath), WithVersion(version))
 	if err != nil {
-		return err
+		return ctx, nil, nil, "", err
 	}
 
 	node := parsed.(*FileBlock)
@@ -3676,25 +3714,11 @@ func RunFile(ctx context.Context, filePath string, debug bool) error {
 	inferred, err := Infer(ctx, typeScope, node, true)
 	if err := inferFailure(ctx, err); err != nil {
 		// An InferError becomes a SourceError with full context
-		return err
+		return ctx, nil, nil, "", err
 	}
 
 	slog.Debug("type inference completed", "type", inferred)
-
-	// Now evaluate the program
-	valueScope := NewValueScope(typeScope)
-
-	result, err := EvalNodeWithContext(ctx, valueScope, node, evalCtx)
-	if err != nil {
-		if translated, ok := translateBoundaryEvalError(err, evalCtx); ok {
-			return translated
-		}
-		return fmt.Errorf("evaluation error: %w", err)
-	}
-
-	slog.Debug("evaluation completed", "result", result.String())
-
-	return nil
+	return ctx, node, typeScope, source, nil
 }
 
 func translateBoundaryEvalError(err error, evalCtx *EvalContext) (error, bool) {
@@ -4015,12 +4039,58 @@ func RunDir(ctx context.Context, dirPath string, isDebug bool) (ValueScope, erro
 		defer services.StopAll()
 	}
 
-	ctx, blocks, err := parseDirBlocks(ctx, dirPath)
+	ctx, blocks, typeScope, err := checkDir(ctx, dirPath, isDebug)
 	if err != nil {
 		return nil, err
 	}
+
+	valueScope := newDirectoryValueScope(typeScope)
+
+	if isDebug {
+		fmt.Println("Running phased evaluation...")
+	}
+
+	evalCtx := NewEvalContext(dirPath, "")
+	ctx = WithEvalContext(ctx, evalCtx)
+
+	// Per-file evaluation matches type inference: each file's imports populate
+	// a fresh per-file env, composed with the shared valueScope so cross-file
+	// declarations stay visible to siblings while imported names don't leak.
+	if err := evaluateDirectoryFiles(ctx, blocks, valueScope); err != nil {
+		if translated, ok := translateBoundaryEvalError(err, evalCtx); ok {
+			return nil, translated
+		}
+		return nil, err
+	}
+
+	slog.Debug("directory evaluation completed", "dir", dirPath)
+
+	return valueScope, nil
+}
+
+// CheckDir type-checks the .dang files of dirPath as one module, as RunDir
+// does before it runs them, and runs nothing: `dang check <dir>`. Its
+// imports are loaded to check against (a schema import may introspect its
+// service), but no imported module's code runs.
+func CheckDir(ctx context.Context, dirPath string) error {
+	ctx, services := ensureServiceRegistry(ctx)
+	if services != nil {
+		defer services.StopAll()
+	}
+	_, _, _, err := checkDir(ctx, dirPath, false)
+	return err
+}
+
+// checkDir parses and type-checks the module in dirPath for RunDir and
+// CheckDir, returning the context to evaluate it under, its files' syntax
+// and its type scope.
+func checkDir(ctx context.Context, dirPath string, isDebug bool) (context.Context, []*FileBlock, *OverlayTypeScope, error) {
+	ctx, blocks, err := parseDirBlocks(ctx, dirPath)
+	if err != nil {
+		return ctx, nil, nil, err
+	}
 	if len(blocks) == 0 {
-		return nil, fmt.Errorf("no .dang files found in directory: %s", dirPath)
+		return ctx, nil, nil, fmt.Errorf("no .dang files found in directory: %s", dirPath)
 	}
 
 	if isDebug {
@@ -4047,33 +4117,11 @@ func RunDir(ctx context.Context, dirPath string, isDebug bool) (ValueScope, erro
 	}
 
 	if err := inferFailure(ctx, InferDirectoryFiles(ctx, blocks, typeScope, fresh)); err != nil {
-		return nil, err
+		return ctx, nil, nil, err
 	}
 
 	slog.Debug("directory type inference completed", "dir", dirPath)
-
-	valueScope := newDirectoryValueScope(typeScope)
-
-	if isDebug {
-		fmt.Println("Running phased evaluation...")
-	}
-
-	evalCtx := NewEvalContext(dirPath, "")
-	ctx = WithEvalContext(ctx, evalCtx)
-
-	// Per-file evaluation matches type inference: each file's imports populate
-	// a fresh per-file env, composed with the shared valueScope so cross-file
-	// declarations stay visible to siblings while imported names don't leak.
-	if err := evaluateDirectoryFiles(ctx, blocks, valueScope); err != nil {
-		if translated, ok := translateBoundaryEvalError(err, evalCtx); ok {
-			return nil, translated
-		}
-		return nil, err
-	}
-
-	slog.Debug("directory evaluation completed", "dir", dirPath)
-
-	return valueScope, nil
+	return ctx, blocks, typeScope, nil
 }
 
 // DeclarationScope returns the scope the top-level declaration name of a
