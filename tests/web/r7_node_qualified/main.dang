@@ -1,0 +1,19 @@
+import Dag
+import HTML
+import Live
+
+# The workaround for the clash: qualify HTML's Node.
+type App implements Component[String!] {
+  n: Int! = 0
+
+  update(msg: String!): App! {
+    n += 1
+    self
+  }
+
+  view: HTML.Node[String!]! {
+    p("${n}")
+  }
+}
+
+print(start(App).html)

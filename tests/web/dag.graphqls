@@ -1,0 +1,37 @@
+directive @expectedType(name: String!) on ARGUMENT_DEFINITION | FIELD_DEFINITION
+
+interface Node {
+  id: ID!
+}
+
+type Query {
+  node(id: ID!): Node
+  container: Container!
+  git(url: String!): GitRepository!
+  version: String!
+}
+
+type Container implements Node {
+  id: ID!
+  from(address: String!): Container!
+  withExec(args: [String!]!): Container!
+  withDirectory(path: String!, source: ID! @expectedType(name: "Directory")): Container!
+  stdout: String!
+  publish(address: String!): String!
+  sync: ID! @expectedType(name: "Container")
+}
+
+type Directory implements Node {
+  id: ID!
+  entries: [String!]!
+}
+
+type GitRepository implements Node {
+  id: ID!
+  head: GitRef!
+}
+
+type GitRef implements Node {
+  id: ID!
+  tree: Directory!
+}

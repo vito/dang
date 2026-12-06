@@ -1,0 +1,4 @@
+import Dag
+
+# The refusal that round 6 found advised the unreachable fix.
+let q = GraphQL.query { container.from("alpine").withDirectory("/src", git("x").head.tree).stdout }

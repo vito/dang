@@ -1,0 +1,5 @@
+import Dag
+
+# Dagger's idiom for forcing a pipeline: select sync, an ID read as an object.
+let q = GraphQL.query { container.from("alpine").withExec(["true"]).sync }
+print(q.decode("""{"data": {"f0": {"from": {"withExec": {"sync": "c1"}}}}}"""))

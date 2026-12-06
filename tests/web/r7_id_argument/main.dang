@@ -1,0 +1,9 @@
+import Dag
+
+# Round 6: an id couldn't be passed where an object argument is wanted.
+let build(src: ID!): GraphQL.Query[String!]! {
+  container.from("alpine").withDirectory("/src", src).stdout
+}
+
+let q = build("abc")
+print(q.decode("""{"data": {"f0": {"from": {"withDirectory": {"stdout": "ok"}}}}}"""))

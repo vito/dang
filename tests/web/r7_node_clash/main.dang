@@ -1,0 +1,19 @@
+import Dag
+import HTML
+import Live
+
+# A schema with a Relay Node interface, as Dagger's has, beside HTML.
+type App implements Component[String!] {
+  n: Int! = 0
+
+  update(msg: String!): App! {
+    n += 1
+    self
+  }
+
+  view: Node[String!]! {
+    p("${n}")
+  }
+}
+
+print(start(App).html)

@@ -1,0 +1,4 @@
+target = "web"
+
+[imports.Dag]
+schema = "../dag.graphqls"

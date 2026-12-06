@@ -1,0 +1,23 @@
+import Live
+import Dag
+
+# The only way to run a Dagger effect from a web app: fetch it, a read.
+let publish(ref: String!): Cmd[String!]! {
+  fetch(container.from("alpine").publish(ref)).map { r => "published ${r}" }
+}
+
+# And a pipeline over ids: an id fetched as data, re-entered by node(id:).
+let test(url: String!): Cmd[String!]! {
+  fetch(git(url).head.tree.id).andThen { src =>
+    fetch(node(id: src).{{ ... on Directory {{ entries }} }}).map { n =>
+      case (n) {
+        d: Directory! => d.entries.join(",")
+        else => "?"
+      }
+    }
+  }
+}
+
+print(publish("r").name)
+print(publish("r").args)
+print(test("u").args)

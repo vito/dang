@@ -1,0 +1,9 @@
+import Live
+import Dag
+
+# Dagger's effects are query fields: can one be sent once?
+let publish(ref: String!): Cmd[String!]! {
+  send(container.from("alpine").publish(ref)).map { r => "published ${r}" }
+}
+
+print(publish("r").name)
