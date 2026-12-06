@@ -2,6 +2,6 @@ import HTML
 import Test
 
 # Interpolated in a view.
-view: Node[String!]! {
+view: HTML.Node[String!]! {
   p("on ${serverName}")
 }

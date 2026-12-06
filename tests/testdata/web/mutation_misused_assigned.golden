@@ -1,4 +1,4 @@
-Error: Reassignment.Infer: cannot assign GraphQL.Mutation[{name: String!}!]! to [String!]!: cannot use GraphQL.Mutation[{name: String!}!]! as [String!]!
+Error: cannot use GraphQL.Mutation[{name: String!}!]! as [String!]!
   --> web/mutation_misused_assigned.dang:6:3
      |
    4 | update(msg: String!): [String!]! {

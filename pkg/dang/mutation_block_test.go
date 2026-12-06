@@ -464,7 +464,7 @@ func TestMutationAssertedInChain(t *testing.T) {
 	t.Cleanup(server.Close)
 	run := func(main string) (string, error) {
 		requests = nil
-		files := mutationFiles("import Test\n\n" + main)
+		files := mutationFiles("", "import Test\n\n"+main)
 		files["dang.toml"] += "endpoint = \"" + server.URL + "\"\n"
 		dir := writeFiles(t, files)
 		var out bytes.Buffer
