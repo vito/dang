@@ -1,0 +1,8 @@
+# A fragment on an implementer spread on the interface: narrowing stays
+# explicit.
+
+import Test
+
+fragment UserBits on User {{name}}
+
+let n = nodes.{{...UserBits}}

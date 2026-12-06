@@ -69,6 +69,14 @@ func (t *NamedTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 	if mod, ok := typ.(*Type); ok && mod.IsGeneric() {
 		return nil, NewInferError(genericTypeNeedsArgsError(mod), t)
 	}
+	if mod, ok := typ.(*Type); ok && mod.fragment != nil {
+		switch {
+		case mod.fragment.failed:
+			return nil, &poisonedError{Name: mod.fragment.Name.Name}
+		case mod.fragment.selectsFragments:
+			return nil, NewInferError(fmt.Errorf("fragment %s selects inline fragments, so its name is not a type", mod.fragment.Name.Name), t)
+		}
+	}
 	return typ, nil
 }
 
