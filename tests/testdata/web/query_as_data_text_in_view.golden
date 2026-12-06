@@ -2,7 +2,7 @@ Error: cannot use GraphQL.Query[String!]! as String
   --> web/query_as_data_text_in_view.dang:6:5
      |
    4 | # Passed as text in a view.
-   5 | view: Node[String!]! {
+   5 | view: HTML.Node[String!]! {
    6 |   p(serverName)
            ^^^^^^^^^^
    7 | }

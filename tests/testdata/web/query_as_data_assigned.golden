@@ -1,4 +1,4 @@
-Error: Reassignment.Infer: cannot assign GraphQL.Query[[{name: String!}!]!]! to [String!]!: cannot use GraphQL.Query[[{name: String!}!]!]! as [String!]!
+Error: cannot use GraphQL.Query[[{name: String!}!]!]! as [String!]!
   --> web/query_as_data_assigned.dang:6:3
      |
    4 | update(msg: String!): [String!]! {

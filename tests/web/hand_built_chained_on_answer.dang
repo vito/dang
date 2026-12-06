@@ -12,7 +12,7 @@ type App implements Component[String!] {
     self
   }
 
-  view: Node[String!]! {
+  view: HTML.Node[String!]! {
     p(names.join(", "))
   }
 }

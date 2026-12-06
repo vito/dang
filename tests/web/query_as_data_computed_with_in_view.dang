@@ -2,6 +2,6 @@ import HTML
 import Test
 
 # Computed with in a view.
-view: Node[String!]! {
+view: HTML.Node[String!]! {
   p(users.{{name}}.map { u => u.name }.join(", "))
 }

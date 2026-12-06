@@ -35,7 +35,7 @@ type App implements Component[Msg!] {
     self
   }
 
-  view: Node[Msg!]! {
+  view: HTML.Node[Msg!]! {
     p(toString(count))
   }
 }
