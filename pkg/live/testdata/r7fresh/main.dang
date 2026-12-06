@@ -1,0 +1,130 @@
+import HTML
+import Live
+import Test
+
+# testdata/r6fresh as round 6's ranked changes 1 and 5 would let a newcomer
+# write it: input constructors, bare nulls, and no `:: Msg!` between `.map`
+# and `.rescuing`.
+
+fragment Row on User {{id, name, age, boss: manager.{{name}}}}
+
+fragment Roster on Query {{rows: users.{{...Row}}, info: serverInfo.{{totalUsers}}}}
+
+type Load {
+}
+
+type Loaded {
+  roster: Roster!
+}
+
+type Draft {
+  text: String!
+}
+
+type Add {
+}
+
+type Promote {
+  id: ID!
+}
+
+type Remove {
+  id: ID!
+}
+
+type Failed {
+  reason: String!
+}
+
+union Msg = Load | Loaded | Draft | Add | Promote | Remove | Failed
+
+let roster: GraphQL.Query[Roster!]! {
+  Test.{{...Roster}}
+}
+
+type App implements Component[Msg!] {
+  rows: [Row!]! = []
+  total: Int! = 0
+  draft: String! = ""
+  pending: Boolean! = false
+  error: String = null
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      l: Load! => {
+        emit fetch(roster).map { r => Loaded(r) }.rescuing { e => Failed(e.message) }
+      }
+      l: Loaded! => {
+        rows = l.roster.rows
+        total = l.roster.info.totalUsers
+        pending = false
+      }
+      d: Draft! => { draft = d.text }
+      a: Add! => {
+        if (!pending and draft.trimSpace != "") {
+          pending = true
+          error = null
+          emit send(
+            Mutation.createUser(input: CreateUserInput(
+              name: draft.trimSpace,
+              email: "${draft.trimSpace.toLower}@example.com",
+            )).{{id}},
+          ).andThen { u => fetch(roster) }.map { r => Loaded(r) }.rescuing { e => Failed(e.message) }
+          draft = ""
+        }
+      }
+      p: Promote! => {
+        if (!pending) {
+          pending = true
+          emit send(
+            Mutation.updateUser(id: p.id, input: UpdateUserInput(name: "Dr. ${nameOf(p.id)}")).{{id}},
+          )
+            .andThen { u => fetch(roster) }
+            .map { r => Loaded(r) }
+            .rescuing { e => Failed(e.message) }
+        }
+      }
+      r: Remove! => {
+        if (!pending) {
+          pending = true
+          emit send(Mutation.deleteUser(id: r.id))
+            .andThen { gone => fetch(roster) }
+            .map { r => Loaded(r) }
+            .rescuing { e => Failed(e.message) }
+        }
+      }
+      f: Failed! => {
+        pending = false
+        error = f.reason
+      }
+    }
+    self
+  }
+
+  let nameOf(id: ID!): String! {
+    let row = rows.find { r => r.id == id }
+    if (row == null) { "?" } else { row.name }
+  }
+
+  view: Node[Msg!]! {
+    section(class: "roster") {[
+      h1("${total} users"),
+      form(on: [onSubmit(Add)]) {[
+        input(value: draft, placeholder: "Name", on: [onInput { v => Draft(v) }]),
+        button("Add", disabled: pending),
+      ]},
+      p(error ?? "", class: "error"),
+      ul { rows.map { r => line(r) } },
+    ]}
+  }
+
+  let line(r: Row!): Element[Msg!]! {
+    li {[
+      span(if (r.boss == null) { "${r.name} (leads)" } else { "${r.name} (reports to ${r.boss.name})" }),
+      button("Promote", disabled: pending, on: [onClick(Promote(r.id))]),
+      button("Remove", disabled: pending, on: [onClick(Remove(r.id))]),
+    ]}
+  }
+}
+
+let live = start(App, init: Load)

@@ -1,0 +1,19 @@
+import HTML
+import Live
+import Test
+
+# JSON.encode of a query: the checker takes it on the web target.
+type Odd implements Component[String!] {
+  lines: [String!]! = []
+
+  update(msg: String!): Odd! {
+    lines += [JSON.encode(users.{{name}})]
+    self
+  }
+
+  view: Node[String!]! {
+    ul { [button("encode", on: [onClick("go")])] + lines.map { l => li(l) } }
+  }
+}
+
+let live = start(Odd)
