@@ -1,0 +1,44 @@
+# A record literal's fields written without a type take the types of the
+# expected record's fields when their values fit, as `c: Int = 1` would:
+# record field types must otherwise match exactly, so `{{c: 1}}`, an
+# Int!, was no `{{c: Int}}`.
+let widened: {{c: Int}}! = {{c: 1}}
+assert { widened.c == 1 }
+
+# A null or an empty list takes the field's type too.
+let nulled: {{c: Int}}! = {{c: null}}
+assert { nulled.c == null }
+
+let empty: {{xs: [Int!]!}}! = {{xs: []}}
+assert { empty.xs.length == 0 }
+
+# At any depth, and in a list of records.
+let nested: {{a: {{c: Int}}!, b: String}}! = {{a: {{c: 2}}, b: "x"}}
+assert { nested.a.c == 2 }
+assert { nested.b == "x" }
+
+let rows: [{{c: Int}}!]! = [{{c: 1}}, {{c: null}}]
+assert { rows.length == 2 }
+assert { rows[1]!.c == null }
+
+# Arguments, results and reassignments are expected types as well.
+takesRecord(r: {{c: Int, d: [String!]!}}!): Int { r.c }
+
+assert { takesRecord({{c: 3, d: []}}) == 3 }
+
+givesRecord: {{c: Int}}! { {{c: 5}} }
+
+assert { givesRecord.c == 5 }
+
+reassigns: Int {
+  let r: {{c: Int}}! = {{c: 1}}
+  r = {{c: 9}}
+  r.c
+}
+
+assert { reassigns == 9 }
+
+# A field from a local keeps working.
+let one = 1
+let fromLocal: {{c: Int}}! = {{c: one}}
+assert { fromLocal.c == 1 }
