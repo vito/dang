@@ -1,4 +1,4 @@
-package main
+package live
 
 import (
 	"strings"
@@ -6,8 +6,8 @@ import (
 )
 
 // ghdashClock is when the dashboard is viewed in its tests: a little after
-// its data's newest change (testdata/github.json), 2026-12-03T10:00:00Z, on
-// a clock at UTC-5 (fakeClockOffset).
+// its data's newest change (demos/live/fakegithub/github.json),
+// 2026-12-03T10:00:00Z, on a clock at UTC-5 (fakeClockOffset).
 const ghdashClock = 1796292000000
 
 // A ghdashStep is an event sent to the dashboard (see jsScripts) and what

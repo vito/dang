@@ -1,10 +1,11 @@
-package main
+package live
 
 import (
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -56,14 +57,20 @@ func decodeResponse(t *testing.T, rec *httptest.ResponseRecorder) response {
 	return res
 }
 
-func load(t *testing.T, dir string) *server {
+// appDir is the directory of a demo app, by its path in demos/live: "todo",
+// or "../ghdash".
+func appDir(app string) string {
+	return filepath.Join("..", "..", "demos", "live", app)
+}
+
+func load(t *testing.T, app string) *server {
 	t.Helper()
-	mod, err := dang.LoadDir(context.Background(), dir, dang.LoadOptions{})
+	mod, err := dang.LoadDir(context.Background(), appDir(app), dang.LoadOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(mod.Close)
-	return newServer(mod, styleCSS)
+	return newServer(mod, app, styleCSS)
 }
 
 func contains(t *testing.T, html string, want ...string) {

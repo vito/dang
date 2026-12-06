@@ -1,6 +1,6 @@
 // Package fakegithub answers GitHub's GraphQL API from canned data
 // (github.json), enough for the dashboard (demos/ghdash) to run without a
-// network or a token: demos/live's tests run it on one, and so can a person
+// network or a token: pkg/live's tests run it on one, and so can a person
 // (see the serve command beside it).
 //
 // It checks each query against GitHub's schema (demos/ghdash/github.graphqls)
