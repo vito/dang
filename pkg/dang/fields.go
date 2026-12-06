@@ -44,6 +44,10 @@ type FieldDecl struct {
 	// before its value is inferred: what its name stays bound to if the
 	// value fails to type-check (assignFallbackType).
 	annotated hm.Type
+	// recordHint is, for a field of a record literal written without a
+	// type, the type the expected record gives its field of this name (see
+	// ObjectLiteral.Infer): the field takes it when its value fits.
+	recordHint hm.Type
 
 	// rebind is set during inference when the declaration replaces a binding
 	// already in its own frame: an unqualified import of the same name, or,
@@ -508,6 +512,11 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 				return nil, WrapInferError(err, s.Value)
 			}
 			s.defaultType = inferredType
+			s.Value = wrapCoerce(s.Value, definedType, s.Name.Name)
+		} else if s.recordHint != nil && fitsRecordHint(env, inferredType, s.recordHint, s.Value) {
+			// `{{c: 1}}` where a `{{c: Int}}` is expected: the field is
+			// an Int, as if written `c: 1 :: Int`.
+			definedType = s.recordHint
 			s.Value = wrapCoerce(s.Value, definedType, s.Name.Name)
 		} else if !isParam && s.declaredType != nil {
 			// Declared (hoisted) from an earlier inference of the value:
