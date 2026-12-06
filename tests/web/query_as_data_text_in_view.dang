@@ -2,6 +2,6 @@ import HTML
 import Test
 
 # Passed as text in a view.
-view: Node[String!]! {
+view: HTML.Node[String!]! {
   p(serverName)
 }

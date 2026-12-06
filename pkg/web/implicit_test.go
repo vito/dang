@@ -92,7 +92,7 @@ type App implements Component[String!] {
     self
   }
 
-  view: Node[String!]! { p(names.join(", ")) }
+  view: HTML.Node[String!]! { p(names.join(", ")) }
 }
 
 let app = start(App)
