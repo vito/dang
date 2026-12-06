@@ -206,7 +206,8 @@ let loud: String! = input.toUpper
 
 `case` clauses narrow too. A clause runs only when the clauses before it
 didn't match, so after a `null =>` clause the operand is non-null. This
-works when the operand is a bare name:
+works when the operand is a bare name (or a stored field of a local nothing
+assigns, see "Limitations" below):
 
 ```dang
 describe(n: Int): String! {
@@ -367,22 +368,51 @@ sumBoth(a: Int, b: Int): Int! {
 }
 ```
 
-**Field reads don't narrow.** Each `.field` read could return a different
-value, so checking `user.nickname` says nothing about the next read:
+**Field reads narrow only from a local nothing assigns.** A value never
+changes in place (a write makes a new one), so when nothing in its scope
+assigns `user` — not `user = …`, nor `user.nickname = …` — every read of
+its stored field `user.nickname` gives the same answer, and a check on it
+holds for the reads after it, deeper paths (`d.model.owner`) included:
 
-```dang-failure
+```dang
 loudNickname(user: User!): String! {
   if (user.nickname == null) { return user.name }
   user.nickname.toUpper
 }
+
+bossNickname(user: User!): String! {
+  if (user.manager != null and user.manager.nickname != null) {
+    user.manager.nickname
+  } else {
+    "none"
+  }
+}
+
+[loudNickname(User(name: "Ada", nickname: "countess")), bossNickname(ada)]
 ```
 
-Bind the field to a local first, and check that:
+Once the local is assigned anywhere in its scope, a read could see another
+value, so the check narrows nothing:
+
+```dang-failure
+loudNickname(user: User!): String! {
+  if (user.nickname == null) { return user.name }
+  let loud = user.nickname.toUpper
+  user = User(name: "Grace")
+  loud
+}
+```
+
+Nor does a check narrow a computed member or method, which runs again at
+each read, a GraphQL object's field, which may be queried again, a field
+read through `self.`, a top-level binding or a call. Bind the value to a
+local first, and check that:
 
 ```dang
 loudNickname(user: User!): String! {
   let nick = user.nickname
   if (nick == null) { return user.name }
+  user = User(name: "Grace")
   nick.toUpper
 }
 
@@ -391,7 +421,8 @@ loudNickname(User(name: "Ada", nickname: "countess"))
 
 The same applies to a computed member (`title: String { … }`) read by its
 bare name: each read calls it again. Narrowing does work on locals,
-parameters, and a method's bare reads of its own stored fields.
+parameters, a method's bare reads of its own stored fields, and stored
+fields of locals as above.
 
 When narrowing can't reach the value — a field or call result, or a spot where the checker just can't follow your reasoning — the postfix `!` operator is the explicit escape hatch: `expr!` narrows `T` to `T!` and raises at runtime if the value turns out to be null. See [#operators].
 
@@ -401,7 +432,7 @@ ada.manager!.name
 
 See also [#errors] (`raise`/`rescue` divergence) and [#control-flow] (guards, loops, `case`).
 
-> Meta: field-narrowing and the `and`-guard non-narrowing are the two most surprising gaps in practice. Both are documented above with the re-bind-to-a-local workaround.
+> Meta: field-narrowing (of assigned locals, computed members, GraphQL fields) and the `and`-guard non-narrowing are the two most surprising gaps in practice. Both are documented above with the re-bind-to-a-local workaround.
 
 ## Type variables and nullability
 

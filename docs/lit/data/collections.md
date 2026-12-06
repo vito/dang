@@ -40,6 +40,13 @@ let nums = [1, 2, 3, 4]
 [1, 2] + nums
 ```
 
+Lists of different element types concatenate to a list of the type a single
+literal of both lists' elements would hold (`[cat] + [dog]` is an
+`[Animal!]!` when both implement `Animal`). Where a list type is expected — an
+annotation, a parameter, a declared result — it reaches both operands, as it
+reaches a literal's elements and an `if`'s branches, so
+`let hs: [Handler[Msg!]!]! = [click(Add)] + extra` needs no cast.
+
 An empty literal takes its element type from context — an annotation, as
 here, or its surroundings and later uses (see [#syntax]):
 
@@ -71,6 +78,16 @@ Indexing chains, so a list of lists reads positionally:
 
 ```dang
 [[1, 2], [3, 4]][1][0]
+```
+
+`xs[i] = x` (and `xs[i] += 1`, `xs[i].field = x`) rebinds `xs` to a copy
+with that element replaced. There is no element out of bounds to write, so
+there the write raises instead (see [#mutation]):
+
+```dang
+let picks = [1, 2, 3]
+picks[0] = 10
+picks
 ```
 
 ### Length and emptiness
@@ -105,6 +122,20 @@ fruits.map { fruit, i => `${i}: ${fruit}` }
 
 ```dang
 [nums.filter { _ % 2 == 0 }, nums.reject { _ % 2 == 0 }]
+```
+
+`.compact` drops the nulls, so a `[Int]!` becomes a `[Int!]!`:
+
+```dang
+let maybeNums: [Int]! = [1, null, 3]
+maybeNums.compact.sum
+```
+
+`Int.range(from, to)` counts from `from` up to, not including, `to` — a list
+like any other, so `Int.range(0, n).map { ... }` does something n times:
+
+```dang
+Int.range(0, 4).map { i => "#${i}" }
 ```
 
 `.flatMap` is `.map` for a block that returns a list: it concatenates the
@@ -207,6 +238,15 @@ yet (a `reduce` accumulator starting from `[]`), or a `.sortBy` taken as a
 value (`&xs.sortBy`) and called later, is checked wherever its type is
 learned.
 
+`.max` and `.min` pick the greatest and least element in that order, and
+`.maxBy` / `.minBy` the element with the greatest or least key, the first of
+equal ones as a sort would put first. An empty list has none, so each gives
+`null`, like `.find`:
+
+```dang
+{{max: [3, 1, 2].max, min: nums.min, longest: fruits.maxBy { _.length }, none: ([] :: [Int!]!).max}}
+```
+
 ### Iterating
 
 `.each` runs a block for its side effects and returns the original list, so
@@ -229,6 +269,13 @@ specific value:
 
 ```dang
 [fruits.indexOf("banana"), fruits.indexOf("kiwi")]
+```
+
+`.findIndex` finds where the first element a predicate accepts is, the index
+to update it at:
+
+```dang
+[fruits.findIndex { _.length > 5 }, fruits.findIndex { _ == "kiwi" }]
 ```
 
 ### Slicing
@@ -318,6 +365,16 @@ error:
 
 ```dang-failure
 ["a": 1].with("b", "two")
+```
+
+`m[k] = v` rebinds `m` to the map `.with` returns; `m[k] += 1` and
+`m[k].field = x` update a key's value, raising when it is missing:
+
+```dang
+let tally = ["a": 1]
+tally["a"] += 1
+tally["b"] = 1
+tally
 ```
 
 ### Transforming and iterating

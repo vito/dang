@@ -1,0 +1,39 @@
+# compact drops the nulls of a [T]: what's left is a [T!].
+
+let xs: [Int]! = [1, null, 2, null, 3]
+let ys = xs.compact
+assert { ys == [1, 2, 3] }
+
+# Its elements are non-null, so a bounded method takes them.
+let total: Int! = ys.sum
+assert { total == 6 }
+assert { xs.compact.max == 3 }
+
+# Already non-null: unchanged.
+assert { [1, 2].compact == [1, 2] }
+
+# All null, or empty.
+let nulls: [String]! = [null, null]
+assert { nulls.compact.isEmpty }
+let empty: [String]! = []
+assert { empty.compact == [] }
+
+# A nullable list propagates null.
+let missing: [Int] = null
+assert { missing.compact == null }
+
+# Records and objects.
+type Tag {
+  name: String!
+}
+
+let tags: [Tag]! = [Tag("a"), null, Tag("b")]
+assert { tags.compact.map { t => t.name } == ["a", "b"] }
+
+# Maps' values, which may be null.
+let ages: Map[Int]! = ["a": 1, "b": null, "c": 3]
+assert { ages.values.compact.sum == 4 }
+
+print(xs.compact)
+print(tags.compact.length)
+print("List compact tests passed!")

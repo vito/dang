@@ -1502,6 +1502,10 @@ type Select struct {
 	// selectedThrough marks an auto-called selection whose result is
 	// immediately selected from. See markSelectedThrough.
 	selectedThrough bool
+
+	// path is set when the selection reads a path of stored fields from an
+	// immutable local, which a null check narrows (see narrowPath).
+	path *narrowPath
 }
 
 var _ Node = (*Select)(nil)
@@ -1596,6 +1600,7 @@ func importedModuleDeclarations(t TypeScope) *Type {
 }
 
 func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	d.path = nil
 	return WithInferErrorHandling(d, func() (hm.Type, error) {
 		// Every Select has a receiver: bare names are Symbols.
 		if d.Receiver == nil {
@@ -1852,6 +1857,15 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			// A member whose declaration failed, and said so.
 			return nil, &poisonedError{Name: d.Field.Name}
 		}
+		// A stored field of an immutable local's path reads the same each
+		// time, so a null check on it holds (see narrowPath).
+		if p := receiverPath(ctx, env, d.Receiver); p != nil && storedField(rec, t) {
+			d.path = &narrowPath{key: p.key + "." + d.Field.Name, root: p.root}
+			if n := activePathNarrowing(env, d.path); n != nil {
+				d.SetInferredType(n.Type)
+				return n.Type, nil
+			}
+		}
 		if d.AutoCall {
 			var err error
 			var called bool
@@ -2095,6 +2109,11 @@ type Index struct {
 
 	// See Symbol.keepCallable: the collection's element signature governs reads.
 	keepCallable bool
+
+	// written is set on a link of a write path (see markWrittenElements):
+	// it is typed as the element itself, since the write raises where a
+	// read would be null.
+	written bool
 }
 
 var _ Node = (*Index)(nil)
@@ -2155,6 +2174,11 @@ func (i *Index) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 			if err != nil {
 				return nil, err
 			}
+		}
+
+		if i.written {
+			i.SetInferredType(elementType)
+			return elementType, nil
 		}
 
 		// Indexing can fail (out of bounds) and the receiver may be null, so
@@ -4619,6 +4643,7 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		}
 		var fr *effFrame
 		bodyCtx, fr = withEffFrame(bodyCtx, b.effect.reset(), newEnv, nil)
+		fr.node = b.BodyNode
 		fr.block = true
 		fr.toDang = b.toDang
 		fr.entryBreak = currentInferBreakTarget(ctx)
@@ -4829,7 +4854,12 @@ func substituteTypeVar(t hm.Type, tv hm.TypeVariable, replacement hm.Type) hm.Ty
 		}
 		return typ
 	case hm.NonNullType:
-		return hm.NonNullType{Type: substituteTypeVar(typ.Type, tv, replacement)}
+		// `a!` with a non-null a is a (compact's `[a!]!` of [Int!]!).
+		inner := substituteTypeVar(typ.Type, tv, replacement)
+		if nn, ok := inner.(hm.NonNullType); ok {
+			return nn
+		}
+		return hm.NonNullType{Type: inner}
 	case ListType:
 		return ListType{Type: substituteTypeVar(typ.Type, tv, replacement)}
 	case MapType:

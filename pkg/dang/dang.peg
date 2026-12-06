@@ -1545,8 +1545,15 @@ Reassignment <- target:Term _ op:AssignOp _ value:Form {
   }, nil
 }
 
-AssignOp <- PlusEqualToken { return "+", nil } / EqualToken { return "=", nil }
+AssignOp <- PlusEqualToken { return "+", nil }
+  / MinusEqualToken { return "-", nil }
+  / StarEqualToken { return "*", nil }
+  / SlashEqualToken { return "/", nil }
+  / EqualToken { return "=", nil }
 PlusEqualToken <- "+="
+MinusEqualToken <- "-="
+StarEqualToken <- "*="
+SlashEqualToken <- "/="
 EqualToken <- '='
 
 TypeHint <- expr:Term _ DoubleColonToken _ type_:Type {

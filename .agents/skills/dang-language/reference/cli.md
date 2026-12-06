@@ -1,6 +1,6 @@
 # CLI and REPL
 
-The `dang` binary is a single command with three subcommands (`fmt`, `init`, `migrate`). Running scripts, directory modules, the REPL, and the LSP are all modes of the root command — there is **no** `run`/`check` subcommand.
+The `dang` binary is a single command with four subcommands (`check`, `fmt`, `init`, `migrate`). Running scripts, directory modules, the REPL, and the LSP are all modes of the root command — there is **no** `run` subcommand.
 
 ## Synopsis
 ```
@@ -8,6 +8,7 @@ dang [flags] [file|directory]
 dang <file.dang>     # run a single script
 dang <directory>     # run all .dang files in the dir as one module
 dang                 # no path -> interactive REPL (TUI)
+dang check <file|directory>
 dang fmt [flags] [path...]
 dang init [dir]
 dang migrate [flags] [path...]
@@ -28,6 +29,9 @@ go install github.com/vito/dang/v2/cmd/dang@latest    # or: go install ./cmd/dan
 - `--cpuprofile <file>` — write a CPU profile
 - `--version` — print version
 - `-h, --help`
+
+## `dang check`
+- `dang check <path>` — type-check a script or a directory module as `dang <path>` would before running it, and run **nothing** (neither its top level nor an imported module's). Its `dang.toml` imports are resolved as the editor resolves them, to read their schemas: an import with a `service` (or `dagger`) command and no `schema` file **starts that command** and introspects it; a `schema` file avoids that. Errors print as `dang <path>` prints them; any error exits 1. Warnings found while checking (a `rescue` that can never fire, …) print too, to stderr, without failing the check; a deprecated builtin's warning comes when the call runs, or from the editor.
 
 ## `dang fmt`
 - Format Dang source to the canonical style. Args: files/directories (directories scanned for `*.dang`, non-recursively).
