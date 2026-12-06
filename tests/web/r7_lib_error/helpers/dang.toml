@@ -1,0 +1,2 @@
+[imports.Dag]
+schema = "../../dag.graphqls"

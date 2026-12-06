@@ -1,0 +1,7 @@
+target = "web"
+
+[imports.Dag]
+schema = "../dag.graphqls"
+
+[imports.Helpers]
+path = "./helpers"

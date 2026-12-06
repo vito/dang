@@ -1,0 +1,10 @@
+import Dag
+
+# An existing Dagger helper: takes and returns a handle.
+pub withTools(ctr: Container!): Container! {
+  ctr.withExec(["apk", "add", "git"])
+}
+
+pub version: String! {
+  withTools(container.from("alpine")).withExec(["git", "--version"]).stdout
+}
