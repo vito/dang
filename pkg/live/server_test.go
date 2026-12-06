@@ -58,7 +58,8 @@ func decodeResponse(t *testing.T, rec *httptest.ResponseRecorder) response {
 	return res
 }
 
-// appDir is the directory of a demo app, by its path in demos/live: "todo".
+// appDir is the directory of a demo app, by its path in demos/live: "todo",
+// or "../ghdash".
 func appDir(app string) string {
 	return filepath.Join("..", "..", "demos", "live", app)
 }
