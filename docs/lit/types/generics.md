@@ -415,8 +415,7 @@ type Some[a] {
   value: a
 }
 
-type None {
-}
+type None {}
 
 union Maybe[a] = Some[a] | None
 

@@ -33,8 +33,7 @@ type Draft {
   name: String!
 }
 
-type Add {
-}
+type Add {}
 
 union Msg = Draft | Add
 ```

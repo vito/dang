@@ -16,11 +16,9 @@ runtime to serve, made by Live's `start`.
 import HTML
 import Live
 
-type Increment {
-}
+type Increment {}
 
-type Decrement {
-}
+type Decrement {}
 
 union Msg = Increment | Decrement
 

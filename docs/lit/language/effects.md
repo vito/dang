@@ -247,8 +247,7 @@ so `update` here may emit `Cmd[Increment!]`:
 import HTML
 import Live
 
-type Increment {
-}
+type Increment {}
 
 type Counter implements Component[Increment!] {
   count: Int! = 0

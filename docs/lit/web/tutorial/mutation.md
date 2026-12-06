@@ -19,11 +19,9 @@ type Draft {
   name: String!
 }
 
-type Add {
-}
+type Add {}
 
-type Load {
-}
+type Load {}
 
 type Loaded {
   names: [String!]!
