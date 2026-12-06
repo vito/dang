@@ -1,0 +1,40 @@
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m field "view": return type Node[String!]! (Node from Gadgets) is not compatible with interface return type Node[String!]! (Node from View) (covariance required)
+  [2m[34m--> errors/import_same_named_types.dang:14:23[0m
+ [2m    |[0m
+ [2m 12 | let n: View.Node[String!]! = Gadgets.label("hi")[0m
+ [2m 13 | [0m
+ [2m[34m[1m 14 | [0mtype Hello implements Component[String!] {
+[2m                             [31m^^^^^^^^^[0m
+ [2m 15 |   update(msg: String!): Component[String!]! { self }[0m
+ [2m 16 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m the "Widget" value here is a different type from the "Widget" expected: they are declared by different modules; share behavior through an interface instead
+  [2m[34m--> errors/import_same_named_types.dang:10:23[0m
+ [2m    |[0m
+ [2m  8 | import View[0m
+ [2m  9 | [0m
+ [2m[34m[1m 10 | [0mlet w: Util.Widget! = Gadgets.Widget
+[2m                             [31m^^^^^^^^^^^^^^[0m
+ [2m 11 | [0m
+ [2m 12 | let n: View.Node[String!]! = Gadgets.label("hi")[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use Label[m]! (Node from Gadgets) as Node[String!]! (Node from View): the two Node types are declared by different modules
+  [2m[34m--> errors/import_same_named_types.dang:12:30[0m
+ [2m    |[0m
+ [2m 10 | let w: Util.Widget! = Gadgets.Widget[0m
+ [2m 11 | [0m
+ [2m[34m[1m 12 | [0mlet n: View.Node[String!]! = Gadgets.label("hi")
+[2m                                    [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 13 | [0m
+ [2m 14 | type Hello implements Component[String!] {[0m
+ [2m    |[0m
+

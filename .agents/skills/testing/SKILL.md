@@ -10,10 +10,11 @@ description: How to run tests, add error tests, update golden files, report nice
 Test standard-library behavior in `tests/test_*.dang`, not Go tests wrapping
 Dang snippets. Use `tests/errors/*.dang` and golden files for compile-time
 failures; use `rescue` assertions for recoverable runtime errors. These fixtures
-exercise both execution and formatter round-tripping. Keep Go tests only for
-things that genuinely require Go, such as benchmarks, runtime/concurrency
-internals, or differential checks against an independent Go implementation;
-state that reason beside the test.
+exercise both execution and formatter round-tripping. Keep Go tests only
+for things that genuinely require Go, such as benchmarks, runtime/concurrency
+internals, hosts (HTTP servers, caches, the CLI, the LSP), or differential
+checks against an independent Go implementation; state that reason beside the
+test.
 
 ## Running Tests
 
@@ -124,7 +125,11 @@ A declaration that fails to type-check binds its name to `poisonType`
 (`assignFallbackType`, at the top level and in `Block.Infer`), unless it gives
 the name a type itself: a function's declared signature
 (`FunctionBase.declared`), a field's annotation (`FieldDecl.annotated`), or a
-type's constructor, bound when it was hoisted.
+type's constructor, bound when it was hoisted. A failed import
+(`inferImportsPhaseResilient`) poisons its name and, once every import is in,
+the failed native module's public names that nothing else binds
+(`ImportDecl.unbound`), so value uses of the module report only its own
+error. Type names (`Broken.Item!`) aren't poisoned.
 Reading a poisoned name (`Symbol.Infer`, `Select.infer`) fails with a
 `poisonedError`, which `InferenceErrors.Add` keeps as a failure without
 reporting it: the expression reading it fails quietly, a declaration doing so
