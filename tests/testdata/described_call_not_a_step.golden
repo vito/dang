@@ -1,0 +1,10 @@
+[1m[31mError:[0m &label(…) describes a step of Counter, a call returning the next Counter!, but Counter.label returns String!
+  [2m[34m--> errors/described_call_not_a_step.dang:8:10[0m
+ [2m    |[0m
+ [2m  6 | }[0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0mlet c = &Counter.label("n = ")
+[2m                [31m^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  9 | [0m
+ [2m    |[0m
+

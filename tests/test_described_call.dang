@@ -79,6 +79,18 @@ print(nested.args)
 let p = nested.apply(Pair)
 assert { p.right.count == 4 and p.left.count == 0 }
 
+# The arguments are evaluated as written, and held in the parameters' order.
+type Two {
+  pair(a: String!, b: String!): Two! { self }
+}
+
+let said(s: String!): String! {
+  print("evaluating ${s}")
+  s
+}
+
+print((&Two.pair(b: said("b"), a: said("a"))).args)
+
 # The arguments are evaluated where the call is described.
 let made: [Call[Counter]!]! = [1, 2, 3].map { n => &Counter.bump(n) }
 assert { made.map { c => c.args } == ["{\"by\":1}", "{\"by\":2}", "{\"by\":3}"] }

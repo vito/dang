@@ -1,0 +1,10 @@
+[1m[31mError:[0m noted emits Note, which nothing handles: handle it (`… handle { x: Note! => … }`), or collect it (`collect Note! { … }`)
+  [2m[34m--> errors/described_call_emitting_argument.dang:21:23[0m
+ [2m    |[0m
+ [2m 19 | }[0m
+ [2m 20 | [0m
+ [2m[34m[1m 21 | [0mlet c = &Counter.bump(noted(2))
+[2m                             [31m^^^^^^^^[0m
+ [2m 22 | [0m
+ [2m    |[0m
+

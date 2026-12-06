@@ -54,10 +54,12 @@ func describedArg(i int) string { return fmt.Sprintf("$a%d", i) }
 type describedCall struct {
 	recv   *Type
 	method string
-	// args are the arguments written, keyed by parameter, and keys the
-	// keys given in the method's parameter order, which args lists them in.
-	args []Keyed[Node]
-	keys []string
+	// written are the arguments as written, keyed by parameter, which
+	// evaluate in that order; args are the same in the method's parameter
+	// order, which keys lists, as args holds them and apply takes them.
+	written []Keyed[Node]
+	args    []Keyed[Node]
+	keys    []string
 	// apply is `$recv.method(k: $a0, ...)`.
 	apply *FunCall
 }
@@ -90,8 +92,11 @@ func (f *FunctionRef) inferDescribed(ctx context.Context, env hm.Env, fresh hm.F
 		return nil, NewInferError(fmt.Errorf("%s has no method %q to describe a call of", recv.Named, field.Name), field)
 	}
 
-	// Neither call below is made here: what it would emit goes nowhere.
-	ctx = withEmitScope(ctx, &emitScope{kind: esFn, eff: &Effect{kind: effClosure, block: true}})
+	// Neither call below is made here: what it would emit goes nowhere. Its
+	// arguments are evaluated here, though: what they emit is routed on.
+	outer := ctx
+	held := &Effect{kind: effClosure, block: true}
+	ctx = withEmitScope(ctx, &emitScope{kind: esFn, eff: held})
 	self := NonNull(recv)
 	callEnv := env.Clone()
 	callEnv.Add(describedRecv, hm.NewScheme(nil, self))
@@ -103,11 +108,20 @@ func (f *FunctionRef) inferDescribed(ctx context.Context, env hm.Env, fresh hm.F
 	if err != nil {
 		return nil, err
 	}
+	var errs []error
+	for _, el := range held.emits {
+		if el.node != Node(check) {
+			routeEmit(emitScopeFrom(outer), el, emitReporter(outer, &errs))
+		}
+	}
+	if len(errs) > 0 {
+		return nil, errs[0]
+	}
 	if !isStepOf(ret, recv) {
 		return nil, NewInferError(fmt.Errorf("&%s(…) describes a step of %s, a call returning the next %s, but %s.%s returns %s", field.Name, recv.Named, self, recv.Named, field.Name, ret), c)
 	}
 
-	d := &describedCall{recv: recv, method: field.Name}
+	d := &describedCall{recv: recv, method: field.Name, written: check.Args}
 	given := map[string]Keyed[Node]{}
 	for _, a := range check.Args {
 		given[a.Key] = a
@@ -155,26 +169,37 @@ func isStepOf(t hm.Type, recv *Type) bool {
 	return ok && rt == recv
 }
 
-// callReceiver returns T, for t a Call[T].
-func callReceiver(t hm.Type) *Type {
+// callReceiver returns T, for t a Call[T], and whether t is a Call at all.
+func callReceiver(t hm.Type) (*Type, bool) {
 	ct, ok := unwrapNonNull(t).(*Type)
 	if !ok || ct.Origin() != CallType || len(ct.TypeArgs()) != 1 {
-		return nil
+		return nil, false
 	}
 	recv, _ := unwrapNonNull(ct.TypeArgs()[0]).(*Type)
-	return recv
+	return recv, true
+}
+
+// isApplyOf reports whether n selects a Call's apply.
+func isApplyOf(n Node) bool {
+	sel, ok := unwrapGrouped(n).(*Select)
+	if !ok || sel.Field == nil || sel.Field.Name != "apply" || sel.Receiver == nil {
+		return false
+	}
+	_, ok = callReceiver(sel.Receiver.GetInferredType())
+	return ok
 }
 
 // absorbApplyEmits routes what c, if it's `x.apply(…)` of a Call[T] x,
-// may emit: what any of T's steps does.
-func absorbApplyEmits(ctx context.Context, c *FunCall) {
-	sel, ok := unwrapGrouped(c.Fun).(*Select)
-	if !ok || sel.Field == nil || sel.Field.Name != "apply" || sel.Receiver == nil {
-		return
+// may emit: what any of T's steps does. Of a Call of a type not known
+// here, a type parameter's, that is unknown, so it's refused (as is taking
+// apply as a function, see FunctionRef.Infer).
+func absorbApplyEmits(ctx context.Context, c *FunCall) error {
+	if !isApplyOf(c.Fun) {
+		return nil
 	}
-	recv := callReceiver(sel.Receiver.GetInferredType())
+	recv, _ := callReceiver(unwrapGrouped(c.Fun).(*Select).Receiver.GetInferredType())
 	if recv == nil {
-		return
+		return NewInferError(fmt.Errorf("applying a Call of a type not known here may emit what any of its steps does, which is unknown: apply it where its type is known"), c)
 	}
 	for name, scheme := range recv.Bindings(PrivateVisibility) {
 		t, _ := scheme.Type()
@@ -182,16 +207,26 @@ func absorbApplyEmits(ctx context.Context, c *FunCall) {
 			absorbEmits(ctx, ft, c, recv.Named+"."+name)
 		}
 	}
+	return nil
 }
 
 // describedCall compiles d to the runtime's $call: its name, its keys and
 // their values, and a function making the call of them on a target.
 func (g *jsGen) describedCall(fn *jsFn, sc *jsScope, d *describedCall) string {
-	nodes := make([]Node, len(d.args))
-	for i, a := range d.args {
+	nodes := make([]Node, len(d.written))
+	for i, a := range d.written {
 		nodes[i] = a.Value
 	}
-	vals := g.exprs(fn, sc, nodes)
+	written := g.exprs(fn, sc, nodes)
+	byKey := map[string]string{}
+	for i, a := range d.written {
+		// Evaluated as written, held in the parameters' order.
+		byKey[a.Key] = g.spill(fn, written[i])
+	}
+	vals := make([]string, len(d.keys))
+	for i, k := range d.keys {
+		vals[i] = byKey[k]
+	}
 	afn := g.newFn(fn, fn.file, false)
 	asc := newJSScope(sc)
 	params := []string{afn.local("recv")}
@@ -209,13 +244,17 @@ func (g *jsGen) describedCall(fn *jsFn, sc *jsScope, d *describedCall) string {
 }
 
 func (d *describedCall) eval(ctx context.Context, scope ValueScope) (Value, error) {
-	vals := make([]Value, len(d.args))
-	for i, a := range d.args {
+	byKey := map[string]Value{}
+	for _, a := range d.written {
 		v, err := EvalNode(ctx, scope, a.Value)
 		if err != nil {
 			return nil, err
 		}
-		vals[i] = v
+		byKey[a.Key] = v
+	}
+	vals := make([]Value, len(d.keys))
+	for i, k := range d.keys {
+		vals[i] = byKey[k]
 	}
 	var args strings.Builder
 	args.WriteString("{")

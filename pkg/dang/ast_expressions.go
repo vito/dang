@@ -563,7 +563,9 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		rowFt = ft.Apply(blockArgSubs).(*hm.FunctionType)
 	}
 	absorbEmits(ctx, rowFt, c, emitCalleeName(c.Fun))
-	absorbApplyEmits(ctx, c)
+	if err := absorbApplyEmits(ctx, c); err != nil {
+		return nil, err
+	}
 
 	// Apply block arg substitutions to the return type
 	retType := ft.Ret(false)

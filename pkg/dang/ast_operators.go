@@ -1821,6 +1821,9 @@ func (f *FunctionRef) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 			}
 			return nil, err
 		}
+		if isApplyOf(f.Expr) {
+			return nil, NewInferError(fmt.Errorf("a Call's apply may only be called: it may emit what any of its type's steps does"), f)
+		}
 
 		// A function read through a nullable receiver (`&t.foo`) is a
 		// possibly-null function: the reference is null when t is.

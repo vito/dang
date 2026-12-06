@@ -1,0 +1,10 @@
+[1m[31mError:[0m a Call's apply may only be called: it may emit what any of its type's steps does
+  [2m[34m--> errors/described_call_apply_as_value.dang:16:13[0m
+ [2m    |[0m
+ [2m 14 | }[0m
+ [2m 15 | [0m
+ [2m[34m[1m 16 | [0mlet later = &(&Counter.bump()).apply
+[2m                   [31m^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 17 | [0m
+ [2m    |[0m
+

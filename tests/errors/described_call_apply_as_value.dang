@@ -1,0 +1,16 @@
+# apply may only be called, where what it may emit is routed.
+type Note {
+  text: String!
+}
+
+type Counter {
+  count: Int! = 0
+
+  bump: Counter! emits Note {
+    emit Note("bumped")
+    count += 1
+    self
+  }
+}
+
+let later = &(&Counter.bump()).apply

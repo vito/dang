@@ -1,0 +1,21 @@
+# A described call's arguments are evaluated where it's described: what they
+# emit must be handled there, though the call itself isn't made.
+type Note {
+  text: String!
+}
+
+type Counter {
+  count: Int! = 0
+
+  bump(by: Int!): Counter! {
+    count += by
+    self
+  }
+}
+
+let noted(n: Int!): Int! emits Note {
+  emit Note("noted")
+  n
+}
+
+let c = &Counter.bump(noted(2))

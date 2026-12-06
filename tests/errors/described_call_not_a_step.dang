@@ -1,0 +1,8 @@
+# A described call is a step: its method returns the next value of its type.
+type Counter {
+  count: Int! = 0
+
+  label(prefix: String!): String! { "${prefix}${count}" }
+}
+
+let c = &Counter.label("n = ")

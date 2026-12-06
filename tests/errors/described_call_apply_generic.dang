@@ -1,0 +1,3 @@
+# Applying a call may emit what any step of its type does: of a type not
+# known where it's applied, that's unknown.
+let run[a](c: Call[a]!, target: a!): a! { c.apply(target) }

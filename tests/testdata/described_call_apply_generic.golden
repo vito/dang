@@ -1,0 +1,10 @@
+[1m[31mError:[0m applying a Call of a type not known here may emit what any of its steps does, which is unknown: apply it where its type is known
+  [2m[34m--> errors/described_call_apply_generic.dang:3:43[0m
+ [2m    |[0m
+ [2m  1 | # Applying a call may emit what any step of its type does: of a type not[0m
+ [2m  2 | # known where it's applied, that's unknown.[0m
+ [2m[34m[1m  3 | [0mlet run[a](c: Call[a]!, target: a!): a! { c.apply(target) }
+[2m                                                 [31m^^^^^^^^^^^^^^^[0m
+ [2m  4 | [0m
+ [2m    |[0m
+
