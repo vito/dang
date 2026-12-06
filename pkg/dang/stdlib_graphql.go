@@ -119,9 +119,9 @@ func noteDataReader(scheme *hm.Scheme, host *Type, name string) {
 	case nil:
 		switch name {
 		case "toString":
-			verb = "convert %s to text"
+			verb = verbToString
 		case "print":
-			verb = "print %s"
+			verb = verbPrint
 		case "toJSON":
 			verb = "encode %s as JSON"
 		}
@@ -135,29 +135,39 @@ func noteDataReader(scheme *hm.Scheme, host *Type, name string) {
 	}
 }
 
+// The verbs of the readers that make text of a value: toString, print and
+// interpolation. Text shows an object's public fields only.
+const (
+	verbToString    = "convert %s to text"
+	verbPrint       = "print %s"
+	verbInterpolate = "interpolate %s"
+)
+
 // operationIn returns the GraphQL operation t is, or holds in a list, a
-// map, a union or the fields of a record or a declared type, or nil.
-func operationIn(t hm.Type) hm.Type {
-	return operationWithin(t, map[*Type]bool{})
+// map, a union or the fields of a record or a declared type, or nil. vis
+// is the fields read: PublicVisibility for text, which never shows a `let`
+// field, PrivateVisibility for == and encoders, which read them too.
+func operationIn(t hm.Type, vis Visibility) hm.Type {
+	return operationWithin(t, vis, map[*Type]bool{})
 }
 
 // operationWithin is operationIn, through the fields of the types it
 // declares too (`type Holder { q: GraphQL.Query[...]! }`), each type once.
 // A schema's types hold no operation, and aren't walked.
-func operationWithin(t hm.Type, seen map[*Type]bool) hm.Type {
+func operationWithin(t hm.Type, vis Visibility, seen map[*Type]bool) hm.Type {
 	switch v := t.(type) {
 	case hm.NonNullType:
 		if isGraphQLOperation(v) {
 			return v
 		}
-		return operationWithin(v.Type, seen)
+		return operationWithin(v.Type, vis, seen)
 	case ListType:
-		return operationWithin(v.Type, seen)
+		return operationWithin(v.Type, vis, seen)
 	case MapType:
-		return operationWithin(v.Type, seen)
+		return operationWithin(v.Type, vis, seen)
 	case *hm.UnionType:
 		for _, option := range v.Options {
-			if op := operationWithin(option, seen); op != nil {
+			if op := operationWithin(option, vis, seen); op != nil {
 				return op
 			}
 		}
@@ -169,9 +179,9 @@ func operationWithin(t hm.Type, seen map[*Type]bool) hm.Type {
 			return nil
 		}
 		seen[v] = true
-		for _, scheme := range v.Bindings(PrivateVisibility) {
+		for _, scheme := range v.Bindings(vis) {
 			if ft, mono := scheme.Type(); mono {
-				if op := operationWithin(ft, seen); op != nil {
+				if op := operationWithin(ft, vis, seen); op != nil {
 					return op
 				}
 			}
@@ -182,8 +192,14 @@ func operationWithin(t hm.Type, seen map[*Type]bool) hm.Type {
 
 // opaqueRead refuses reading t, the type of n, as data, verb saying how
 // (verb's %s is t), when it is or holds a GraphQL operation (see above).
+// Text reads only public fields; anything else reads `let` fields too.
 func opaqueRead(ctx context.Context, verb string, t hm.Type, n Node) error {
-	op := operationIn(t)
+	vis := PrivateVisibility
+	switch verb {
+	case verbToString, verbPrint, verbInterpolate:
+		vis = PublicVisibility
+	}
+	op := operationIn(t, vis)
 	if op == nil {
 		return nil
 	}
@@ -202,7 +218,7 @@ func opaqueComparison(ctx context.Context, left Node, lt hm.Type, right Node, rt
 		n Node
 		t hm.Type
 	}{{left, lt}, {right, rt}} {
-		if op := operationIn(side.t); op != nil {
+		if op := operationIn(side.t, PrivateVisibility); op != nil {
 			err := NewInferError(fmt.Errorf("cannot compare %s with %s: %s", lt, rt, opaqueWhy(op)), side.n)
 			return queryAsData(ctx, side.t, err)
 		}

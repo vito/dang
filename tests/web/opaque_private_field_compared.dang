@@ -1,0 +1,11 @@
+import Test
+
+# == compares `let` fields too, so one holding a Query is refused.
+type Secret {
+  n: Int! = 1
+  let q: GraphQL.Query[String!]! = serverName
+}
+
+update(msg: String!): [String!]! {
+  if (Secret == Secret) { [msg] } else { [] }
+}

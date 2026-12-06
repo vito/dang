@@ -638,7 +638,7 @@ func (t *Template) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 			}
 			return nil, NewInferError(queryAsData(ctx, pt, msg), p.Expr)
 		}
-		if err := opaqueRead(ctx, "interpolate %s", pt, p.Expr); err != nil {
+		if err := opaqueRead(ctx, verbInterpolate, pt, p.Expr); err != nil {
 			return nil, err
 		}
 	}
