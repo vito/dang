@@ -92,14 +92,23 @@ func (f *FunctionBase) paramEffect(name string) *Effect {
 }
 
 // attachEffects annotates ft, a function type freshly built for this
-// declaration, with its effect and its parameters' effect variables.
-func (f *FunctionBase) attachEffects(ft *hm.FunctionType) {
+// declaration (in env), with its effect and its parameters' effect
+// variables.
+func (f *FunctionBase) attachEffects(ft *hm.FunctionType, env hm.Env) {
 	if ft == nil {
 		return
 	}
 	ft.SetEffect(f.fnEffects().latent)
 	rec, _ := ft.Arg().(*RecordType)
 	f.attachParamEffects(rec, ft.Block())
+	if b := jsBindingIn(f.Directives, env); b != nil {
+		f.fnEffects().latent.jsOnly = b.only
+		// Compiled to JS, a binding hands its function-typed parameters to
+		// JS code, which may keep them: they escape.
+		for name, p := range f.fnEffects().params {
+			requirePure(p, false, fmt.Sprintf("`%s` hands `%s` to JavaScript, which may keep it", f.EffectName, name))
+		}
+	}
 }
 
 // attachParamEffects annotates the function-typed parameters of a signature
@@ -236,7 +245,7 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 	}
 	f.Inferred.SetEmits(row)
 	f.generic = isGenericSignature(f.Inferred)
-	f.attachEffects(f.Inferred)
+	f.attachEffects(f.Inferred, env)
 	f.SetInferredType(f.Inferred)
 	return f.Inferred, nil
 }
@@ -726,7 +735,13 @@ func (f *FunDecl) nameEffect(env hm.Env) {
 func (f *FunDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	f.nameEffect(env)
 	ctx = f.withTypeParams(ctx)
+	noteFunction(ctx, env, f)
 	return WithInferErrorHandling(f, func() (hm.Type, error) {
+		if b := jsBindingIn(f.Directives, env); b != nil && bodyFrame(ctx) != nil {
+			// A method, static or local function: jsgen binds top-level
+			// functions only.
+			return nil, NewInferError(fmt.Errorf("@js binds top-level functions, not methods, statics or local functions like %s", f.EffectName), b.app)
+		}
 		return f.inferFunctionType(ctx, env, fresh, f.Ret, fmt.Sprintf("FuncDecl(%s)", f.Named))
 	})
 }
@@ -1957,6 +1972,11 @@ type ImportConfig struct {
 	// directory; the module is compiled from source and its `pub` declarations
 	// become the import's API. See import_dang.go.
 	DangModuleDir string
+
+	// stdDir is set for an import of a std module (see std.go): the module's
+	// directory in stdFS. Only loadImportConfig makes these, for a name no
+	// config binds.
+	stdDir string
 }
 
 type importConfigsKey struct{}
@@ -1980,13 +2000,22 @@ func WithSchemaModuleCache(ctx context.Context, cache *sync.Map) context.Context
 }
 
 func ContextWithImportConfigs(ctx context.Context, configs ...ImportConfig) context.Context {
+	return context.WithValue(withImportCaches(ctx), importConfigsKey{}, configs)
+}
+
+// withImportCaches attaches fresh schema-module and Dang-module caches to ctx
+// unless it has them. The inference entry points call it, so that even a
+// program configuring no imports (a script without a dang.toml) gets one
+// instance of each std module it reaches, however many of its modules import
+// it.
+func withImportCaches(ctx context.Context) context.Context {
 	if _, ok := ctx.Value(schemaModuleCacheKey{}).(*sync.Map); !ok {
 		ctx = WithSchemaModuleCache(ctx, &sync.Map{})
 	}
 	if _, ok := ctx.Value(dangModuleCacheKey{}).(*sync.Map); !ok {
 		ctx = WithDangModuleCache(ctx, &sync.Map{})
 	}
-	return context.WithValue(ctx, importConfigsKey{}, configs)
+	return ctx
 }
 
 func importConfigsFromContext(ctx context.Context) []ImportConfig {
@@ -2121,13 +2150,19 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			if err != nil {
 				return nil, err
 			}
-			if config.DangModuleDir != "" {
+			if config.DangModuleDir != "" || config.stdDir != "" {
 				// Native Dang module: compile the module directory under its
 				// own moduleScope and install its public type scope. Keyed by
 				// resolved dir in the ctx-scoped Dang-module cache, so every
 				// importer of the same dir gets one *Type identity and its
 				// types unify — the schema cache's guarantee, by directory.
-				mod, err := loadDangModule(ctx, i.Name.Name, config.DangModuleDir)
+				// A std module is keyed by its name likewise (loadStdModule).
+				var mod *dangModule
+				if config.stdDir != "" {
+					mod, err = loadStdModule(ctx, i.Name.Name, config.stdDir)
+				} else {
+					mod, err = loadDangModule(ctx, i.Name.Name, config.DangModuleDir)
+				}
 				if err != nil {
 					if mod != nil {
 						i.unbound = mod.unbound
@@ -2177,7 +2212,7 @@ func (i *ImportDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 		if err != nil {
 			return nil, err
 		}
-		if config.DangModuleDir != "" || !samePreparedSchema(i.schema, config.Schema) {
+		if config.DangModuleDir != "" || config.stdDir != "" || !samePreparedSchema(i.schema, config.Schema) {
 			return nil, fmt.Errorf("prepared import %q has a different schema", i.Name.Name)
 		}
 		client, schema = config.Client, config.Schema
@@ -2208,6 +2243,11 @@ func (i *ImportDecl) loadImportConfig(ctx context.Context) (ImportConfig, error)
 			}
 			return config, nil
 		}
+	}
+	// No config binds the name: a std module of that name, if there is one.
+	// A config of the name, from dang.toml or an embedder, overrides it.
+	if dir, ok := stdModuleDir(i.Name.Name); ok {
+		return ImportConfig{Name: i.Name.Name, stdDir: dir}, nil
 	}
 	return ImportConfig{}, fmt.Errorf("no import config found for %q", i.Name.Name)
 }
