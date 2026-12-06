@@ -308,6 +308,9 @@ pub count: Int! {
 
 	appURI := h.open(ctx, t, appPath)
 	diagnostics := h.waitForDiagnostics(ctx, t, appURI)
+	// The library's error and the app's own: its use of listUsers fails
+	// quietly.
+	require.Len(t, diagnostics, 2)
 	requireDiagnosticMessages(t, diagnostics,
 		"`Users` (imported at app/main.dang:2) is checked for the web target: field \"map\" not found in GraphQL.Query[[{name: String!}!]!]",
 		`field "length" not found in GraphQL.Query[[{name: String!}!]!]`,

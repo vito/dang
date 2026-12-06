@@ -1,0 +1,26 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m operator addition is not defined between types String! and Int!
+  [2m[34m--> importbroken/broken.dang:5:3[0m
+ [2m    |[0m
+ [2m  3 | [0m
+ [2m  4 | shout(msg: String!): String! {[0m
+ [2m[34m[1m  5 | [0m  msg.toUpper + 1
+[2m         [31m^^^^^^^^^^^^^^^[0m
+ [2m  6 | }[0m
+ [2m  7 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m "nowhere" not found
+  [2m[34m--> errors/import_failed_uses_quiet.dang:16:7[0m
+ [2m    |[0m
+ [2m 14 | print(quiet("x"))[0m
+ [2m 15 | print(whisper("unqualified"))[0m
+ [2m[34m[1m 16 | [0mprint(nowhere)
+[2m             [31m^^^^^^^[0m
+ [2m 17 | [0m
+ [2m    |[0m
+

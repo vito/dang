@@ -1,6 +1,3 @@
-2 inference errors:
-
-Error 1:
 Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]
   --> web/library_declares_web/users/users.dang:4:3
      |
@@ -13,16 +10,3 @@ Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]
      |
      = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target
-
-
-Error 2:
-Error: "Users" not found
-  --> web/library_declares_web/main.dang:6:4
-     |
-   4 | # course, and its error says nothing of why.
-   5 | loud(msg: String!): [String!]! {
-   6 |   [Users.shout(msg)]
-          ^^^^^
-   7 | }
-   8 | 
-     |

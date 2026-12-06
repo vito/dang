@@ -1,0 +1,16 @@
+# Broken fails its own check, so its error is reported once, where it is:
+# the uses of the import here, qualified or not, fail quietly, as a failed
+# declaration's do, rather than each adding `"Broken" not found`. An error of
+# this file's own is still reported.
+import Broken
+
+let loud = Broken.shout("hi")
+print(loud.length)
+
+quiet(msg: String!): String! {
+  Broken.whisper(msg) + Broken.shout(msg)
+}
+
+print(quiet("x"))
+print(whisper("unqualified"))
+print(nowhere)

@@ -1820,6 +1820,11 @@ type ImportDecl struct {
 	// are stashed for GraphQL imports.
 	dangMod *dangModule
 
+	// unbound is set when the native module failed its check: the public
+	// names it declares, which the import would have bound unqualified, for
+	// their uses to fail quietly (see assignFallbackType).
+	unbound []string
+
 	// target is the target the import was resolved for: a native module is
 	// checked for its importer's (see Target), so a node inferred again for
 	// another target, as an editor's cached parse may be, resolves again.
@@ -2039,6 +2044,7 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			i.inferred, i.dangMod = nil, nil
 		}
 		if i.inferred == nil {
+			i.unbound = nil
 			config, err := i.loadImportConfig(ctx)
 			if err != nil {
 				return nil, err
@@ -2059,6 +2065,9 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 					err = importedErrors(ctx, i, config.DangModuleDir, err)
 				}
 				if err != nil {
+					if mod != nil {
+						i.unbound = mod.unbound
+					}
 					return nil, err
 				}
 				i.dangMod = mod

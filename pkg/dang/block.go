@@ -782,6 +782,9 @@ func inferImportsPhaseResilient(ctx context.Context, imports []Node, env hm.Env,
 		t, err := form.Infer(ctx, env, fresh)
 		if err != nil {
 			errs.Add(err)
+			// Like a failed declaration: the import's uses fail quietly,
+			// rather than each adding `"Users" not found`.
+			assignFallbackType(form, env)
 			continue
 		}
 		lastT = t

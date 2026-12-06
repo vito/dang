@@ -150,7 +150,10 @@ A declaration that fails to type-check binds its name to `poisonType`
 (`assignFallbackType`, at the top level and in `Block.Infer`), unless it gives
 the name a type itself: a function's declared signature
 (`FunctionBase.declared`), a field's annotation (`FieldDecl.annotated`), or a
-type's constructor, bound when it was hoisted.
+type's constructor, bound when it was hoisted. A failed import
+(`inferImportsPhaseResilient`) poisons its name, and the public names of the
+native module that failed, which it would have bound unqualified
+(`ImportDecl.unbound`), so only the module's own error is reported.
 Reading a poisoned name (`Symbol.Infer`, `Select.infer`) fails with a
 `poisonedError`, which `InferenceErrors.Add` keeps as a failure without
 reporting it: the expression reading it fails quietly, a declaration doing so
