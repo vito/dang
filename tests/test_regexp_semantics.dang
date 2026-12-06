@@ -1,0 +1,61 @@
+# Regexps answer as Go's RE2 does, compiled to JS too: empty matches,
+# template expansion, and the syntax JS spells or reads otherwise.
+
+# Empty matches: one right after a match is skipped, and the search moves
+# on a rune past an empty match.
+assert { "aaa".replaceMatches(`a*`, with: "-") == "-" }
+assert { "a,b,,c".splitMatches(`,*`) == ["a", "b", "c"] }
+print("abc".replaceMatches(Regexp(""), with: "-"))
+print("xay".replaceMatches(`a|`, with: "-"))
+print("baaac".replaceMatches(`a*`, with: "-", count: 2))
+print("abc".splitMatches(Regexp("")))
+print("".splitMatches(`x`))
+print("a1b2c3".splitMatches(`\d`, limit: 2))
+print("aXbX".rewriteMatches(`X*`) { m => "[" + m.string + "]" })
+print("aaa".matchAll(`a*?`).map { m => "${m.start}-${m.end}" })
+print("h😀llo".matchAll(Regexp("")).map { m => m.start })
+
+# Templates: $name is the longest name of letters, digits and _; a name
+# that isn't a group's, or a group that didn't match, is empty.
+assert { "ab".replaceMatches(`(a)`, with: "$1x") == "b" }
+assert { "ab".replaceMatches(`(a)(b)`, with: "$2$1$3") == "ba" }
+print("ab".replaceMatches(`(a)`, with: "\${1}x"))
+print("$1".replaceMatches(`(1)`, with: "$$"))
+print("ab".replaceMatches(`(?P<x>a)`, with: "[$x][$y][\${x}]"))
+print("ab".replaceMatches(`a`, with: "$"))
+print("ab".replaceMatches(`a`, with: "\${"))
+print("ab".replaceMatches(`(a)`, with: "$01"))
+print("ab".replaceMatches(`(a)?(x)?b`, with: "<$1|$2>"))
+
+# Syntax: \s is ASCII space, . leaves out only \n, (?m) lines end at \n
+# only, \A and \z are the text's ends, and the rest as RE2 reads it.
+assert { !"a\u00a0b".containsMatch(`\s`) }
+assert { !"a\vb".containsMatch(`\s`) }
+assert { "aaa".match(`(?U)a+`)!.string == "a" }
+assert { "α".containsMatch(`\p{Greek}`) }
+assert { !"x\nfoo".containsMatch(`(?m)\Afoo`) }
+assert { "a\\Ab".containsMatch(`a\\Ab`) }
+assert { "a1:b".matchAll(`[[:^digit:]]+`).map { m => m.string } == ["a", ":b"] }
+print("aaa".match(`(?U)a+?`)!.string)
+print("α1".matchAll(`\pL|\p{N}`).length)
+print("foo\nx".containsMatch(`(?m)foo\z`))
+print("ab-12".matchAll(`[[:alpha:][:digit:]]+`).map { m => m.string })
+print("café x".matchAll(`\b\w+\b`).map { m => m.string })
+print("a\rb".containsMatch(`a.b`))
+print("a\nb".containsMatch(`a.b`))
+print("a\nb".containsMatch(`(?s)a.b`))
+print("a\rb".matchAll(`(?m)^\w`).length)
+print("a\rb".matchAll(`(?m)\w$`).length)
+print("x.y".matchAll(`\Q.\E`).length)
+print("a]b}c{d".splitMatches(`[]}{]`))
+print("a{b".containsMatch(`a{b`))
+print("a{,2}".containsMatch(`a{,2}`))
+print("ſ".containsMatch(`(?i)s`))
+print("K".containsMatch(`(?i)k`))
+print("😀".containsMatch(`\x{1F600}`))
+print("A".containsMatch(`\101`))
+print("ab".match(`(?P<1a>a)(?P<b>b)`)!.named)
+print("a b".splitMatches(`[\s]`))
+print("aS b".matchAll(`[\S]+`).map { m => m.string })
+
+print("Regexp semantics tests passed!")
