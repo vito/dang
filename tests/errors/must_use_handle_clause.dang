@@ -1,0 +1,29 @@
+# A handle clause's value is discarded, and so is a collect body's: a
+# mutation made there is never sent.
+
+import Test
+
+type Gone {
+  id: ID!
+}
+
+let work(id: ID!): Int! emits Gone {
+  emit Gone(id)
+  1
+}
+
+clause: Int! {
+  work("User:1") handle {
+    g: Gone! => GraphQL.mutation { Mutation.deleteUser(id: g.id) }
+  }
+}
+
+collected: Int! {
+  let gone = collect Gone! {
+    work("User:1")
+    GraphQL.mutation { Mutation.deleteUser(id: "User:2") }
+  }
+  gone.length
+}
+
+print(clause + collected)
