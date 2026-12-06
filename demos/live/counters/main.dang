@@ -3,20 +3,12 @@ import Live
 
 # A counter: a component of its own, knowing nothing of where it's used. It
 # keeps its count in the host's storage, under its label.
-type Increment {
+type CounterMsg @oneOf {
+  increment: Boolean
+  decrement: Boolean
+  load: Boolean
+  loaded: Int
 }
-
-type Decrement {
-}
-
-type Load {
-}
-
-type Loaded {
-  count: Int!
-}
-
-union CounterMsg = Increment | Decrement | Load | Loaded
 
 type Counter implements Component[CounterMsg!] {
   label: String!
@@ -24,16 +16,16 @@ type Counter implements Component[CounterMsg!] {
 
   update(msg: CounterMsg!): Counter! {
     case (msg) {
-      i: Increment! => { count += 1 }
-      d: Decrement! => { count = count - 1 }
-      l: Load! => {
+      increment => { count += 1 }
+      decrement => { count = count - 1 }
+      load => {
         emit loadItem("counter:${label}") { saved =>
-          Loaded(if (saved == null) { 0 } else { saved.toInt })
+          CounterMsg(loaded: if (saved == null) { 0 } else { saved.toInt })
         }
         return self
       }
-      l: Loaded! => {
-        count = l.count
+      loaded: n => {
+        count = n
         return self
       }
     }
@@ -43,9 +35,9 @@ type Counter implements Component[CounterMsg!] {
 
   view: Node[CounterMsg!]! {
     div(class: "counter") {[
-      button("−", on: [onClick(Decrement)]),
+      button("−", on: [onClick(CounterMsg(decrement: true))]),
       span("${label}: ${count}"),
-      button("+", on: [onClick(Increment)]),
+      button("+", on: [onClick(CounterMsg(increment: true))]),
     ]}
   }
 }
@@ -57,17 +49,12 @@ type At {
   msg: CounterMsg!
 }
 
-type Name {
-  text: String!
+type Msg @oneOf {
+  at: At
+  name: String
+  addCounter: Boolean
+  start: Boolean
 }
-
-type AddCounter {
-}
-
-type Start {
-}
-
-union Msg = At | Name | AddCounter | Start
 
 type Counters implements Component[Msg!] {
   counters: [Counter!]! = [Counter("apples"), Counter("pears")]
@@ -75,16 +62,16 @@ type Counters implements Component[Msg!] {
 
   update(msg: Msg!): Counters! {
     case (msg) {
-      s: Start! => {
-        counters = counters.map { c, i => child(i, c, Load) }
+      start => {
+        counters = counters.map { c, i => child(i, c, CounterMsg(load: true)) }
       }
-      a: At! => {
+      at: a => {
         counters[a.index] = child(a.index, counters[a.index]!, a.msg)
       }
-      n: Name! => { name = n.text }
-      a: AddCounter! => {
+      name: text => { name = text }
+      addCounter => {
         if (name.trimSpace != "") {
-          counters += [child(counters.length, Counter(name.trimSpace), Load)]
+          counters += [child(counters.length, Counter(name.trimSpace), CounterMsg(load: true))]
           name = ""
         }
       }
@@ -97,7 +84,7 @@ type Counters implements Component[Msg!] {
   # it.
   let child(i: Int!, c: Counter!, msg: CounterMsg!): Counter! emits Cmd[Msg!] {
     c.update(msg) handle {
-      cmd: Cmd => emit cmd.map { m => At(i, m) }
+      cmd: Cmd => emit cmd.map { m => Msg(at: At(i, m)) }
     }
   }
 
@@ -107,14 +94,14 @@ type Counters implements Component[Msg!] {
     section(class: "counters") {[
       h1("counters"),
       ul {
-        counters.map { c, i => li { [embedView(c) { msg => At(i, msg) }] } }
+        counters.map { c, i => li { [embedView(c) { msg => Msg(at: At(i, msg)) }] } }
       },
-      form(on: [onSubmit(AddCounter)]) {[
-        input(value: name, placeholder: "New counter", on: [onInput { v => Name(v) }]),
+      form(on: [onSubmit(Msg(addCounter: true))]) {[
+        input(value: name, placeholder: "New counter", on: [onInput { v => Msg(name: v) }]),
       ]},
       p("Total: ${total}"),
     ]}
   }
 }
 
-let live = start(Counters, init: Start)
+let live = start(Counters, init: Msg(start: true))
