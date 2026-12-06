@@ -352,6 +352,8 @@ print("read: " + loud)
 let loud = { print("loud"); shout + "!" }
 ```
 
-A guard therefore stops everything below it, queries included. A directory
-module's files run in name order, each in source order; every file's
-declarations are visible to the others before any of them runs.
+A guard therefore stops the `let`s and statements below it, queries included.
+Types and functions are established before any of them, statics too (see
+[#static-members]). A directory module's files run in name order, each in
+source order; every file's declarations are visible to the others before
+any of them runs.

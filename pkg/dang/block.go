@@ -989,9 +989,10 @@ func inferFunctionBodiesPhaseResilient(ctx context.Context, functions []Node, en
 
 func inferNonDeclarationsPhaseResilient(ctx context.Context, nonDeclarations []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	var lastT hm.Type
-	// Top-level statements run in source order after every declaration, so
-	// a guard narrows the statements after it, and never a declaration
-	// (`let` included), which ran before it. The narrowings go in a clone:
+	// Top-level statements run in source order, so a guard narrows the
+	// statements after it, and never a declaration (`let` included), which
+	// may run before it: a read from above forces a `let` early, and a
+	// function may be called anywhere. The narrowings go in a clone:
 	// the module frame is shared with declarations, sibling files and later
 	// REPL prompts.
 	stmtEnv := env
