@@ -3819,6 +3819,10 @@ func (c *Conditional) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 				return nil, NewInferError(boundErr, c.Else)
 			}
 			if err != nil {
+				// A query and a mutation don't join (see operationsDisjoint).
+				if err := disjointArms(thenType, elseType, c.Else); err != nil {
+					return nil, err
+				}
 				// Branches diverge: widen to a union and let downstream usage
 				// (or a tail-position type annotation) decide whether that's
 				// actually a problem.
