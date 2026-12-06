@@ -1,0 +1,4 @@
+import Test
+
+# A `!` asserting a mutation's object, with nothing selected after it.
+pub added = Mutation.addUser(name: "x")!
