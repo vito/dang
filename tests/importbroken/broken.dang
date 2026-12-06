@@ -1,0 +1,15 @@
+# A native Dang module that fails its own check (see
+# errors/import_failed_uses_quiet.dang).
+
+shout(msg: String!): String! {
+  msg.toUpper + 1
+}
+
+whisper(msg: String!): String! {
+  msg.toLower
+}
+
+# Named like Lib's answer, and like a declaration of the importer's.
+answer: String! = "forty-two"
+
+greeting: String! = "hi"

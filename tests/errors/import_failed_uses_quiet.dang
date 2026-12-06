@@ -1,0 +1,24 @@
+# Broken fails its own check, so its error is reported once, where it is:
+# the uses of its values here, qualified or not, fail quietly, as a failed
+# declaration's do, rather than each adding `"Broken" not found`. A name that
+# another import or a declaration here binds keeps its type, and errors of
+# this file's own are still reported.
+import Broken
+import Lib
+
+let loud = Broken.shout("hi")
+print(loud.length)
+
+quiet(msg: String!): String! {
+  Broken.whisper(msg) + Broken.shout(msg)
+}
+
+print(quiet("x"))
+print(whisper("unqualified"))
+
+print(answer.nope)
+
+let greeting = 1
+print(greeting.nope)
+
+print(nowhere)

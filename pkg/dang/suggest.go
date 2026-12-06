@@ -310,10 +310,10 @@ func builtinMethodNames(mod *Type) []string {
 // statics, say).
 func fieldNotFoundError(ctx context.Context, name string, rec TypeScope, more ...string) error {
 	members := memberNames(ctx, rec)
+	// A native module's namespace prints as the import names it (see
+	// dangModule.namespace).
 	what := rec.String()
-	if declared := importedModuleDeclarations(rec); declared != nil {
-		what = declared.importedAs
-	} else if mod, ok := rec.(*Type); ok && mod.Named == "" && mod.importedAs == "" {
+	if mod, ok := rec.(*Type); ok && mod.Named == "" && mod.importedAs == "" {
 		// An anonymous record prints as its fields, which reads well only
 		// for a few.
 		if len(members) > maxListed {

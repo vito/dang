@@ -1,0 +1,8 @@
+dang = "2.5"
+
+# Users' own import of the test server's schema: the same schema an importer
+# imports as Test, and so the same Test types (see test_import_schema_diamond).
+# Schema only: Users makes no queries of its own, only of the values it is
+# given, which keep their own client.
+[imports.Test]
+schema = "../gqlserver/schema.graphqls"

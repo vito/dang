@@ -1,0 +1,12 @@
+# A native Dang module importing the test server's schema through its own
+# dang.toml, whose Test types are an importer's Test types (see
+# test_import_schema_diamond).
+import Test
+
+greet(user: Test.User!): String! { "hi " + user.name }
+
+older(a: Test.User!, b: Test.User!): Test.User! {
+  if ((a.age ?? 0) >= (b.age ?? 0)) { a } else { b }
+}
+
+active: Test.Status! { Test.Status.ACTIVE }

@@ -1,0 +1,11 @@
+# A file's imports are its own: its siblings don't see them. This file and
+# b.dang each import a module declaring greet, and each file's greet is its
+# own import's, in every kind of code: top-level values, functions, methods
+# and statements.
+import One
+
+fromA: String! = greet
+
+greetA: String! { greet }
+
+assert { greet == "one" }

@@ -1,0 +1,16 @@
+# A diamond of schema imports: this program imports the test server's schema
+# as Test, and so does Users, through its own dang.toml. One schema imported
+# under one name is one set of types per build, so Users takes and returns
+# this program's Test values. Values keep their own client: Users reads the
+# fields of the users given to it through this program's.
+import Test
+import Users
+
+let primary: Test.User! = Test.primaryUser
+assert { Users.greet(primary) == "hi " + primary.name }
+
+let older: Test.User! = Users.older(primary, Test.secondaryUser)
+assert { older.name != "" }
+
+let status: Test.Status! = Users.active
+assert { status == Test.Status.ACTIVE }
