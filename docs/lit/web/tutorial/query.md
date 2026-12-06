@@ -91,7 +91,7 @@ type People implements Component[Msg!] {
   arrives: `Loaded`, which `update` handles like any other
 - on the web target the block can be left out: `fetch(users.{{name}})` is the
   same command. Using a query as its data instead, say `names =
-  users.{{name}}`, is a type error saying so (see
+  users.{{name}}.map { u => u.name }`, is a type error saying so (see
   [#graphql-on-the-web-target])
 - `Demo`'s schema has a `Node` type too (a GraphQL interface), so the view's
   type names `HTML`'s

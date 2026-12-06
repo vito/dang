@@ -103,8 +103,9 @@ type People implements Component[Msg!] {
   of an error in either
 - the host sends each mutation command once: never again, whatever comes
   back (see [#exactly-once]). A command emitted twice is two mutations,
-  though, and a second click can arrive before the button is disabled: so
-  `update` ignores `Add` while `busy`
+  though: `update` ignores `Add` while `busy`, so a second name can't be
+  sent before the first has answered. (Disabling the button isn't enough:
+  a click can arrive before the page renders it disabled.)
 - a command, a mutation or a query whose value goes nowhere is refused:
   without `emit`, the command above is an error, `this command is never
   performed`, saying to emit it (see [#web-mutations])
