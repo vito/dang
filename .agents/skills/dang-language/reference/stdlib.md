@@ -15,7 +15,7 @@ The built-in surface of Dang itself (everything here is available without any
 - `LocalDateTime(dateTime: DateTime!, offsetMinutes: Int! = 0) -> LocalDateTime!` — a DateTime's calendar date and clock at a fixed UTC offset; usually written `t.local(offsetMinutes)` (see the `DateTime!` section below).
 - `Regexp(pattern: String!) -> Regexp!` — compiles a pattern from any String expression; raises `invalid regexp "...": ...` when it doesn't compile (see `String!` regex methods below).
 - `print(value: a) -> Null` — write a value to stdout (newline-terminated).
-- `toString(value: a) -> String!` — pass strings, enum values, and custom scalar values (Path, Regexp, URL, ...) through as their bare string; render everything else as the Dang literal it would be written as (`toString(["a", "b"])` → `["a", "b"]`, `toString({{a: 1}})` → `{{a: 1}}`, `toString(["k": 1])` → `["k": 1]`, Decoded data → the literal of its data, objects as map literals with sorted keys; floats always read as floats, `1.0`; an enum value inside a collection is `Color.RED`; a record shows its data fields, an object its public data fields (not methods or `let` fields; `{{}}` when all are `let`); a GraphQL object is the lazy query it is, `<Container: container.from(address: …)>` (a mutation's result `<Type: mutation.field(…)>`), sending nothing and showing argument names but never their values; select `.id` for the ID). String interpolation, `List.join` and `print` render values the same way. It is not an encoder: use `JSON.encode` for JSON.
+- `toString(value: a) -> String!` — pass strings, enum values, and custom scalar values (Path, Regexp, URL, ...) through as their bare string; render everything else as the Dang literal it would be written as (`toString(["a", "b"])` → `["a", "b"]`, `toString({{a: 1}})` → `{{a: 1}}`, `toString(["k": 1])` → `["k": 1]`, Decoded data → the literal of its data, objects as map literals with sorted keys; floats always read as floats, `1.0`; an enum value inside a collection is `Color.RED`; a record shows its data fields, an object its public data fields (not methods or `let` fields; `{{}}` when all are `let`); a GraphQL object is the lazy query it is, `<Container: container.from(address: …)>`, sending nothing and showing argument names but never their values; select `.id` for the ID). String interpolation, `List.join` and `print` render values the same way. It is not an encoder: use `JSON.encode` for JSON.
 
 `print` and `assert` return `null` — there is no `Void` type.
 
@@ -385,7 +385,7 @@ let cfg: Settings! = TOML.decode("count = 1")   # TOML's top level is always a t
 - with `strict: true`: unknown keys → one `<typed path>: field <key> not found` line per key, all in one error; repeated key → `<Format>.decode: invalid <Format>: <document path>: line N: field <key> already set`
 
 ## Builtin imports
-`JSON`, `YAML`, `TOML`, `Random` and `UUID` are imports Dang provides every module automatically, below the module's own scope:
+`JSON`, `YAML`, `TOML`, `GraphQL`, `Random` and `UUID` are imports Dang provides every module automatically, below the module's own scope:
 - **Qualified only**: `JSON.encode(x)`, `Random.int(min: 0, max: 6)`; there is no bare `encode`/`decode`/`int`.
 - **Shadowable**: a declaration of the same name in the module shadows the builtin import there — `type JSON { … }`/`scalar JSON` as both type and value, `let Random = 3` as a value only (`Random!` as a type, `@JSON.field` directives, and a type's statics such as `JSON.encode` still reach the builtin).
 - **Replaceable**: an import of the same name (`[imports.YAML]` + `import YAML`, or an auto-import named `YAML`) replaces the builtin import in the file importing it, as a type and as a value; other files still get the builtin.
@@ -400,6 +400,15 @@ let cfg: Settings! = TOML.decode("count = 1")   # TOML's top level is always a t
 ## `UUID` module
 - `UUID.v4 -> String!` — random UUID v4
 - `UUID.v7 -> String!` — time-ordered UUID v7
+
+## `GraphQL` module
+GraphQL queries and mutations as data (see reference/graphql.md, "Query blocks" and "Mutation blocks").
+- `GraphQL.Query[+t]` — a query of one GraphQL import, as data: `api`, `document`, `variables` (JSON), `request` (the JSON a host sends), `decode(response: String!): t` (raises a `GraphQLError` for an error in the response). A block whose value is declared one is a **query block**.
+- `GraphQL.Mutation[+t]` — a mutation of one GraphQL import, as data, with the same members. A block whose value is declared one is a **mutation block**. A **different type** from `Query` on purpose: a query may be sent again (refetched, cached), a mutation is sent once by whoever performs it, so nothing that takes one accepts the other (`cannot use GraphQL.Mutation[…]! as GraphQL.Query[…]!: a mutation is not a query, …`).
+- `GraphQL.query { … } -> GraphQL.Query[t]!` — the Query its query block describes: `GraphQL.query { Test.{{ users.{{name}} }} }`.
+- `GraphQL.mutation { … } -> GraphQL.Mutation[t]!` — the Mutation its mutation block describes: `GraphQL.mutation { Mutation.deleteUser(id: x) }`, `GraphQL.mutation { Test.Mutation.createUser(input: i).{{id}} }`. Nothing is sent.
+- `GraphQL.run(q: GraphQL.Query[t]!) -> t` — sends the query `q` from the interpreter, every root field in one request, and returns its data. A `Mutation` is refused (`… a mutation is sent once, by GraphQL.send or a host`).
+- `GraphQL.send(m: GraphQL.Mutation[t]!) -> t` — sends the mutation `m` the same way. **One request per call**: sending a `Mutation` twice mutates twice. A `Query` is refused (`… a query is fetched, by GraphQL.run or a host`). No type is both a `Query` and a `Mutation`: a helper over one never takes the other.
 
 ## Error types
 - `Error` — interface with `message: String!`

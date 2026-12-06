@@ -1,0 +1,9 @@
+# Returning a mutation's object result holds it as well, nullable or not.
+
+import Test
+
+let rename(id: ID!, name: String!): User {
+  Mutation.updateUser(id: id, input: UpdateUserInput(name: name))
+}
+
+print(rename("User:2", "Jane Smith").name)

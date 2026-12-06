@@ -55,9 +55,11 @@ func TestStdlibExamplesEvaluate(t *testing.T) {
 
 // TestStdlibBuiltinsHaveExamples enforces that every builtin documents a
 // runnable example, so the stdlib reference renders a REPL for each entry.
+// GraphQL's are exempt: a query block selects from a GraphQL import, which
+// the REPL has none of.
 func TestStdlibBuiltinsHaveExamples(t *testing.T) {
 	for _, d := range allBuiltins() {
-		if d.Example == "" {
+		if d.Example == "" && d.HostModule != GraphQLModule {
 			t.Errorf("builtin %q has no .Example(...)", builtinLabel(d))
 		}
 	}

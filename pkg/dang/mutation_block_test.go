@@ -1,0 +1,395 @@
+package dang
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/Khan/genqlient/graphql"
+	"github.com/stretchr/testify/require"
+	"github.com/vektah/gqlparser/v2/gqlerror"
+	"github.com/vito/dang/v2/pkg/ioctx"
+)
+
+// mutationSchema is queryTestSchema with a leaf root field and mutations.
+const mutationSchema = queryTestSchema + `
+extend type Query {
+  serverName: String!
+}
+
+type Mutation {
+  addUser(name: String!): User!
+  removeUser(name: String!): Boolean!
+  rename(from: String!, to: String!): User
+}
+`
+
+// mutationFiles are queryBlockFiles with mutationSchema.
+func mutationFiles(main string) map[string]string {
+	files := queryBlockFiles(main)
+	files["schema.graphqls"] = mutationSchema
+	return files
+}
+
+// usersServer serves Test for as long as the test runs: two users, however
+// they are asked for. It returns its endpoint and the count of the requests
+// it got.
+func usersServer(t *testing.T) (string, *atomic.Int64) {
+	t.Helper()
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		var req struct{ Query string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(req.Query, "user(") {
+			_, _ = io.WriteString(w, `{"data": {"f0": {"name": "ann", "status": "UP"}}}`)
+			return
+		}
+		users := `[{"name": "ann"}, {"name": "bo"}]`
+		_, _ = io.WriteString(w, `{"data": {"users": `+users+`, "f0": `+users+`}}`)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL, &requests
+}
+
+var ansiCodes = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// writeFiles writes files (path -> content) under a fresh directory.
+func writeFiles(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for path, content := range files {
+		full := filepath.Join(dir, path)
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+		require.NoError(t, os.WriteFile(full, []byte(content), 0o644))
+	}
+	return dir
+}
+
+// runMain runs the script in dir with the interpreter, and returns what
+// it printed.
+func runMain(ctx context.Context, t *testing.T, dir string) string {
+	t.Helper()
+	var out bytes.Buffer
+	require.NoError(t, RunFile(ioctx.StdoutToContext(ctx, &out), filepath.Join(dir, "main.dang"), false))
+	return strings.TrimSpace(out.String())
+}
+
+func printsOf(exports []string) string {
+	prints := "\n"
+	for _, name := range exports {
+		prints += "print(" + name + ")\n"
+	}
+	return prints
+}
+
+// A mutation block is a Mutation: one document, a mutation, its arguments
+// variables, named fragments expanded in it, and its data decoded from a
+// response, GraphQL errors raised. Nothing in it is sent.
+func TestMutationBlock(t *testing.T) {
+	program := `import Test
+
+let who = "a \"b\" <c>"
+
+fragment Named on User {{ name, status }}
+
+let added = GraphQL.mutation { Mutation.addUser(name: who).{{ ...Named }} }
+
+pub doc: String! { added.document }
+
+pub request: String! { added.request }
+
+pub decoded: String! {
+  let u = added.decode("{\"data\": {\"f0\": {\"name\": \"ann\", \"status\": \"UP\"}}}")
+  "${u.name} is ${toString(u.status)}"
+}
+
+# A record of chains is one mutation: the server runs its fields in order.
+let both = GraphQL.mutation {
+  {{
+    renamed: Test.Mutation.rename(from: "bo", to: who).{{ name }},
+    removed: Mutation.removeUser(name: "cy")
+  }}
+}
+
+pub bothRequest: String! { both.request }
+
+pub bothDecoded: String! {
+  let r = both.decode("{\"data\": {\"f0\": null, \"f1\": true}}")
+  "${toString(r.renamed == null)} ${toString(r.removed)}"
+}
+
+# So is a selection of the Mutation's fields.
+let selected = GraphQL.mutation {
+  Test.Mutation.{{ addUser(name: "dee").{{ name }}, gone: removeUser(name: "cy") }}
+}
+
+pub selectedDoc: String! { selected.document }
+
+pub selectedDecoded: String! {
+  let r = selected.decode("{\"data\": {\"f0\": {\"name\": \"dee\"}, \"f1\": false}}")
+  "${r.addUser.name} ${toString(r.gone)}"
+}
+
+# A leaf.
+pub leaf: String! { GraphQL.mutation { Mutation.removeUser(name: who) }.api }
+
+pub failing: String! {
+  let bad = "{\"data\": null, \"errors\": [{\"message\": \"taken\", \"path\": [\"f0\"], \"extensions\": {\"code\": \"TAKEN\"}}]}"
+  added.decode(bad).name rescue {
+    e: GraphQLError! => "${e.message} at ${e.path.join(".")}: ${e.extensions}"
+  }
+}
+`
+	want := `mutation Mutation($v0: String!) { f0: addUser(name: $v0) { name status } }
+{"api":"Test","query":"mutation Mutation($v0: String!) { f0: addUser(name: $v0) { name status } }","variables":{"v0":"a \"b\" \u003cc\u003e"},"operationName":"Mutation"}
+ann is UP
+{"api":"Test","query":"mutation Mutation($v0: String!, $v1: String!, $v2: String!) { f0: rename(from: $v0, to: $v1) { name } f1: removeUser(name: $v2) }","variables":{"v0":"bo","v1":"a \"b\" \u003cc\u003e","v2":"cy"},"operationName":"Mutation"}
+true true
+mutation Mutation($v0: String!, $v1: String!) { f0: addUser(name: $v0) { name } f1: removeUser(name: $v1) }
+dee false
+Test
+taken at f0: {"code":"TAKEN"}`
+	exports := []string{"doc", "request", "decoded", "bothRequest", "bothDecoded", "selectedDoc", "selectedDecoded", "leaf", "failing"}
+
+	// A script: the interpreter builds them, and sends none.
+	endpoint, requests := usersServer(t)
+	files := mutationFiles(program + printsOf(exports))
+	files["dang.toml"] += "endpoint = \"" + endpoint + "\"\n"
+	require.Equal(t, want, runMain(context.Background(), t, writeFiles(t, files)))
+	require.Zero(t, requests.Load(), "a mutation block sent a request")
+}
+
+// GraphQL.send sends a Mutation from the interpreter once, every field in
+// one request, and returns its data; a second send is a second request,
+// since each send is asked for.
+func TestMutationBlockSend(t *testing.T) {
+	schema, err := SchemaFromSDL(mutationSchema, "schema.graphqls")
+	require.NoError(t, err)
+	const document = `mutation Mutation($v0: String!, $v1: String!) { f0: addUser(name: $v0) { name } f1: removeUser(name: $v1) }`
+	client := &cannedClient{data: map[string]string{
+		document: `{"f0": {"name": "ann"}, "f1": true}`,
+	}}
+	ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Test", Schema: schema, Client: client})
+	dir := writeFiles(t, map[string]string{"main.dang": `import Test
+
+let who = "ann"
+let m = GraphQL.mutation {
+  {{ added: Mutation.addUser(name: who).{{ name }}, removed: Test.Mutation.removeUser(name: "bo") }}
+}
+# Describing it sends nothing: reading its members doesn't either, nor
+# does handing it on.
+let api[r](m: GraphQL.Mutation[r]!): String! { m.api }
+print(m.document.length > 0 and api(m) == "Test")
+let r = GraphQL.send(m)
+print("${r.added.name} ${toString(r.removed)}")
+`})
+	require.Equal(t, "true\nann true", runMain(ctx, t, dir))
+	require.Len(t, client.requests, 1, "GraphQL.send sends a Mutation once")
+	require.Equal(t, document, client.requests[0].Query)
+	require.Equal(t, "Mutation", client.requests[0].OpName)
+	require.Equal(t, map[string]any{"v0": "ann", "v1": "bo"}, client.requests[0].Variables)
+
+	// Each send is one request more: nothing remembers a Mutation was sent.
+	client.requests = nil
+	dir = writeFiles(t, map[string]string{"main.dang": `import Test
+
+let m = GraphQL.mutation {
+  {{ added: Mutation.addUser(name: "ann").{{ name }}, removed: Mutation.removeUser(name: "bo") }}
+}
+GraphQL.send(m)
+GraphQL.send(m)
+`})
+	runMain(ctx, t, dir)
+	require.Len(t, client.requests, 2)
+
+	// A GraphQL error raises, and the request isn't sent again for it.
+	failing := &failingClient{}
+	ctx = ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Test", Schema: schema, Client: failing})
+	dir = writeFiles(t, map[string]string{"main.dang": `import Test
+
+let outcome = toString(GraphQL.send(GraphQL.mutation { Mutation.removeUser(name: "bo") })) rescue {
+  e: GraphQLError! => "failed: ${e.message}"
+}
+print(outcome)
+`})
+	require.Equal(t, "failed: no such user", runMain(ctx, t, dir))
+	require.Equal(t, 1, failing.requests)
+
+	// An import with a schema and no endpoint has nothing to send it with.
+	dir = writeFiles(t, mutationFiles("import Test\n\nprint(GraphQL.send(GraphQL.mutation { Mutation.removeUser(name: \"x\") }))\n"))
+	err = RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+	require.ErrorContains(t, err, "the GraphQL import Test has no endpoint to send the mutation to")
+}
+
+// GraphQL.run sends a Query and GraphQL.send a Mutation, and neither takes
+// the other's: each mismatch names the one to use. Nothing else is sent,
+// and no type stands for either.
+func TestRunAndSendTakeTheirOwn(t *testing.T) {
+	for name, tc := range map[string]struct{ src, want string }{
+		"a mutation run": {
+			"print(GraphQL.run(GraphQL.mutation { Mutation.removeUser(name: \"x\") }))",
+			"cannot use GraphQL.Mutation[Boolean!]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or a host",
+		},
+		"a query sent": {
+			"print(GraphQL.send(GraphQL.query { serverName }))",
+			"cannot use GraphQL.Query[String!]! as GraphQL.Mutation[r]!: a query is not a mutation: a query is fetched, by GraphQL.run or a host",
+		},
+		"a mutation run, held": {
+			"let m = GraphQL.mutation { Mutation.removeUser(name: \"x\") }\nprint(GraphQL.run(m))",
+			"a mutation is sent once, by GraphQL.send",
+		},
+		"text run": {
+			"print(GraphQL.run(\"query { serverName }\"))",
+			"cannot use String! as GraphQL.Query[r]!",
+		},
+		"text sent": {
+			"print(GraphQL.send(\"mutation { removeUser }\"))",
+			"cannot use String! as GraphQL.Mutation[r]!",
+		},
+		// A helper over both can't be written: a parameter over either
+		// is one of them.
+		"no Operation": {
+			"let api[r](op: GraphQL.Operation[r]!): String! { op.api }",
+			`type "Operation" not found in GraphQL`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeFiles(t, mutationFiles("import Test\n\n"+tc.src+"\n"))
+			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+// A mutation block holds a selection from the import's Mutation, and a
+// query block one from its root fields: each names the other where it
+// finds its fields.
+func TestMutationBlockRefused(t *testing.T) {
+	const queryInMutation = " is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... })"
+	const mutationInQuery = "a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }), which is sent once"
+	for name, tc := range map[string]struct{ src, want string }{
+		"a query field in a mutation block": {
+			"pub m = GraphQL.mutation { users.{{name}} }",
+			"a mutation block only mutates: users" + queryInMutation,
+		},
+		"a qualified query field in a mutation block": {
+			"pub m = GraphQL.mutation { Test.serverName }",
+			"a mutation block only mutates: Test.serverName" + queryInMutation,
+		},
+		"the import's root fields in a mutation block": {
+			"pub m = GraphQL.mutation { Test.{{ users.{{name}} }} }",
+			"a mutation block only mutates: a field of Test.{{ ... }}" + queryInMutation,
+		},
+		"a query field beside a mutation": {
+			"pub m = GraphQL.mutation { {{ gone: Mutation.removeUser(name: \"x\"), left: users.{{name}} }} }",
+			"a mutation block only mutates: users" + queryInMutation,
+		},
+		"a mutation in a query block": {
+			"pub q = GraphQL.query { Mutation.addUser(name: \"x\").{{name}} }",
+			mutationInQuery,
+		},
+		"the Mutation's fields in a query block": {
+			"pub q = GraphQL.query { Test.Mutation.{{ addUser(name: \"x\").{{name}} }} }",
+			mutationInQuery,
+		},
+		"a mutation beside a query field": {
+			"pub q = GraphQL.query { {{ left: users.{{name}}, gone: Mutation.removeUser(name: \"x\") }} }",
+			mutationInQuery,
+		},
+		"a block declared a Query": {
+			"let doc[r](&q: GraphQL.Query[r]!): String! { q.document }\npub d = doc { Mutation.removeUser(name: \"x\") }",
+			mutationInQuery,
+		},
+		"statements": {
+			"pub m = GraphQL.mutation {\n  let n = \"x\"\n  Mutation.removeUser(name: n)\n}",
+			"a mutation block holds one selection, not statements",
+		},
+		"computing with the data": {
+			"pub m = GraphQL.mutation { Mutation.addUser(name: \"x\").{{name}}.name }",
+			"a mutation block only describes what to change, and .name computes with the data",
+		},
+		"an object without a selection": {
+			"pub m = GraphQL.mutation { Mutation.addUser(name: \"x\") }",
+			"addUser is a GraphQL object, not data: select its fields, Mutation.addUser(name: \"x\").{{ ... }}",
+		},
+		"the Mutation itself": {
+			"pub m = GraphQL.mutation { Mutation }",
+			"Mutation is a GraphQL object, not data: select its fields, Mutation.{{ ... }}",
+		},
+		"an argument reading GraphQL": {
+			"pub m = GraphQL.mutation { Mutation.addUser(name: serverName).{{name}} }",
+			"an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs in a query of its own first, and pass the data",
+		},
+		// A Mutation is no Query, nor a Query a Mutation, whatever made
+		// them: nothing that takes one accepts the other.
+		"a mutation declared a Query": {
+			"pub q: GraphQL.Query[Boolean!]! = GraphQL.mutation { Mutation.removeUser(name: \"x\") }",
+			"cannot use GraphQL.Mutation[Boolean!]! as GraphQL.Query[Boolean!]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or a host",
+		},
+		"a mutation passed as a Query": {
+			"let doc[r](q: GraphQL.Query[r]!): String! { q.document }\npub d = doc(GraphQL.mutation { Mutation.removeUser(name: \"x\") })",
+			"cannot use GraphQL.Mutation[Boolean!]! as GraphQL.Query[r]!: a mutation is not a query",
+		},
+		"a query declared a Mutation": {
+			"pub m: GraphQL.Mutation[String!]! = GraphQL.query { serverName }",
+			"cannot use GraphQL.Query[String!]! as GraphQL.Mutation[String!]!: a query is not a mutation: a query is fetched, by GraphQL.run or a host",
+		},
+		"a query passed as a Mutation": {
+			"let doc[r](m: GraphQL.Mutation[r]!): String! { m.document }\npub d = doc(GraphQL.query { serverName })",
+			"cannot use GraphQL.Query[String!]! as GraphQL.Mutation[r]!: a query is not a mutation",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := "import Test\n\n" + tc.src + "\n"
+			dir := writeFiles(t, mutationFiles(src))
+			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+// A script's ordinary mutations run as they always did, read as they go:
+// only a mutation block describes one instead.
+func TestScriptMutationsStillRun(t *testing.T) {
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Query string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		requests = append(requests, req.Query)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data": {"addUser": {"name": "ann"}, "f0": {"name": "bo"}}}`)
+	}))
+	t.Cleanup(server.Close)
+	files := mutationFiles(`import Test
+
+let described = GraphQL.mutation { Mutation.addUser(name: "bo").{{name}} }
+print(Mutation.addUser(name: "ann").{{name}}.name)
+print(GraphQL.send(described).name)
+`)
+	files["dang.toml"] += "endpoint = \"" + server.URL + "\"\n"
+	require.Equal(t, "ann\nbo", runMain(context.Background(), t, writeFiles(t, files)))
+	require.Len(t, requests, 2)
+	require.True(t, strings.HasPrefix(requests[0], "mutation"), requests[0])
+	require.Equal(t, `mutation Mutation($v0: String!) { f0: addUser(name: $v0) { name } }`, requests[1])
+}
+
+// failingClient answers every request with a GraphQL error, counting them.
+type failingClient struct{ requests int }
+
+func (c *failingClient) MakeRequest(ctx context.Context, req *graphql.Request, resp *graphql.Response) error {
+	c.requests++
+	*resp.Data.(*json.RawMessage) = json.RawMessage("null")
+	resp.Errors = gqlerror.List{{Message: "no such user"}}
+	return resp.Errors
+}

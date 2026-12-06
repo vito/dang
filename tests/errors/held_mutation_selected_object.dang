@@ -1,0 +1,8 @@
+# A selection off a mutation selects data: a field of object type selected
+# without its fields would hold the object.
+
+import Test
+
+let made = Mutation.createUser(input: {{name: "Ada", email: "ada@example.com"}}).{{id, posts}}
+
+print(made.id)

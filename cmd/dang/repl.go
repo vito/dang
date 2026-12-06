@@ -16,8 +16,11 @@ import (
 // declarations' initializers, may not, and the post-inference effect checks
 // ({{ }} and block-parameter purity, top-level initialization) run on every
 // entry.
+//
+// The REPL shows every form's value, so none is dropped (dang's must-use
+// rule): a query or a command written at the prompt is shown.
 func inferReplForms(ctx context.Context, forms []dang.Node, typeScope dang.TypeScope, fresh hm.Fresher) (hm.Type, error) {
-	return dang.InferTopLevel(ctx, forms, typeScope, fresh)
+	return dang.InferTopLevel(dang.WithResultForms(ctx, forms...), forms, typeScope, fresh)
 }
 
 // replEntry groups an input line with its associated output.
