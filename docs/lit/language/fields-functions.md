@@ -338,3 +338,20 @@ reports `initialization cycle while evaluating variable "start"`:
 start: Int! = next
 next: Int! { start + 1 }
 ```
+
+Top-level code still runs in source order: each declaration runs where it is
+written, between the statements around it. Reading one from above runs it
+early, on that read. Run as a script, this prints `before`, `shout`, `loud`
+and `read: HEY!`, in that order: `loud` runs when the statement above it reads
+it, and `shout` before that, where it is written:
+
+```dang-static
+print("before")
+let shout = { print("shout"); "HEY" }
+print("read: " + loud)
+let loud = { print("loud"); shout + "!" }
+```
+
+A guard therefore stops everything below it, queries included. A directory
+module's files run in name order, each in source order; every file's
+declarations are visible to the others before any of them runs.

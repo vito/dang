@@ -171,9 +171,10 @@ bump: Int! {
 ```
 
 Script code means top-level statements, and the blocks written in them. A
-top-level declaration (`let x = ...`) runs lazily, on first read, maybe from a
-`{{ }}` field running alongside others, so its initializer writes only its own
-locals. Build the value there and return it:
+top-level declaration (`let x = ...`) runs where it is written, or earlier if
+something above reads it, maybe from a `{{ }}` field running alongside others,
+so its initializer writes only its own locals. Build the value there and
+return it:
 
 ```dang-failure
 let seen = 0
@@ -191,10 +192,10 @@ let tripled = {
 tripled
 ```
 
-Every declaration runs before any statement, so a binding a statement writes
-is read only by statements. A declaration would see the value from before the
-write, and a function or method might run before it too, so pass the value in
-as an argument:
+A binding a statement writes is read only by statements. A declaration can
+run before the statements above it, when something reads it first, and a
+function or method might be called before the write too, so either could see
+the value from before it. Pass the value in as an argument:
 
 ```dang-failure
 let sum = 0

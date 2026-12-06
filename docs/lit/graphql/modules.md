@@ -15,7 +15,7 @@
 
 - top-level declarations are the module's surface
 - public (the default) is exported, `let` is private (see [#fields])
-- order doesn't matter — declarations are hoisted; forward references work
+- declarations are hoisted, so forward references work; top-level code still runs in source order, each `let` where it is written (see [#fields-functions])
 
 ```dang
 greeting: String! { `${salutation}, ${audience}!` }   # exported
@@ -29,7 +29,7 @@ greeting
 
 - all `.dang` files in a directory are one module
 - file boundaries are invisible to type resolution
-- files load in unspecified order — code must be order-independent
+- declarations are visible across files whatever their order; top-level code runs file by file, in name order, each in source order
 
 ```
 mymod/

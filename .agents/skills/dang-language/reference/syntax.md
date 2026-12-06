@@ -5,7 +5,7 @@
 - A file is a sequence of forms separated by **newlines or `;`** (interchangeable; both optional).
 - Whitespace is significant only as a separator; indentation is conventional, not syntactic.
 - `;` separates forms in a sequence (top-level, block bodies); `,` separates collection/argument elements. A `,` between forms (or a `;` in a list) is a syntax error.
-- Declarations are **hoisted** and order-independent within a file/directory (forward references work).
+- Declarations are **hoisted** within a file/directory (forward references work). Top-level code runs in **source order**: each `let` where it is written, between the statements around it, or earlier when something above reads it; a directory's files in name order. So a guard (`if (x == null) { raise … }`) stops the `let`s below it.
 
 ## Comments
 
