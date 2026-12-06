@@ -108,18 +108,36 @@ func loadPrelude() {
 			panic(fmt.Errorf("prelude: %w", err))
 		}
 
+		// Parsing is nearly all of the load's time, and the files parse
+		// independently, so parse them at once: the load then takes about as
+		// long as the largest file's parse, not all of theirs together. Their
+		// forms are joined in name order (ReadDir sorts by name) all the same.
+		parsed := make([]*FileBlock, len(entries))
+		errs := make([]error, len(entries))
+		var wg sync.WaitGroup
+		for i, entry := range entries {
+			wg.Go(func() {
+				name := "prelude/" + entry.Name()
+				src, err := preludeFS.ReadFile(name)
+				if err != nil {
+					errs[i] = err
+					return
+				}
+				block, err := ParseWithRecovery(name, src, GlobalStore("filePath", name))
+				if err != nil {
+					errs[i] = fmt.Errorf("parsing %s: %w", name, err)
+					return
+				}
+				parsed[i] = block.(*FileBlock)
+			})
+		}
+		wg.Wait()
 		var forms []Node
-		for _, entry := range entries { // ReadDir sorts by name
-			src, err := preludeFS.ReadFile("prelude/" + entry.Name())
-			if err != nil {
-				panic(fmt.Errorf("prelude: %w", err))
+		for i, block := range parsed {
+			if errs[i] != nil {
+				panic(fmt.Errorf("prelude: %w", errs[i]))
 			}
-			name := "prelude/" + entry.Name()
-			parsed, err := ParseWithRecovery(name, src, GlobalStore("filePath", name))
-			if err != nil {
-				panic(fmt.Errorf("prelude: parsing %s: %w", name, err))
-			}
-			forms = append(forms, parsed.(*FileBlock).Forms...)
+			forms = append(forms, block.Forms...)
 		}
 
 		// Inline: declarations must land in the chain scope itself, not a
