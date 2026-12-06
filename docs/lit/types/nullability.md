@@ -191,8 +191,9 @@ check was false:
   narrows the rest of that iteration
 
 At the top level of a script, a guard narrows the statements after it, but
-not declarations. Every `let` and function runs before the first statement,
-so the `let` below runs before the guard does:
+not declarations. A `let` runs earlier than where it is written whenever
+something above reads it, and a function may be called from anywhere, so
+neither can count on the guard having run:
 
 ```dang
 let input = "hello" :: String

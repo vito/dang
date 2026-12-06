@@ -3025,8 +3025,12 @@ func (m *Object) updateFrom(name string, value Value, cell *DynamicScope) {
 		}
 
 		// Variable doesn't exist anywhere (or we're a forked boundary): set it
-		// locally.
+		// locally. A pending initializer here (a top-level `let` assigned by
+		// a statement above it) is superseded, as bindOverPending does:
+		// Lookup prefers a pending entry, so leaving it would lose the write
+		// to the initializer's value on the next read.
 		o.mu.Lock()
+		delete(o.Pending, name)
 		o.Values[name] = value
 		o.Visibilities[name] = o.visibilityLocked(name, cell)
 		o.mu.Unlock()
@@ -4104,8 +4108,11 @@ func recordDeclarationScopes(module ValueScope, forms []Node, file ValueScope) {
 
 // evaluateDirectoryFiles evaluates each file's forms with file-local imports
 // composed over the shared valueScope, mirroring InferDirectoryFiles' per-file
-// scoping. Phases run in lockstep across files so cross-file references resolve
-// regardless of file order.
+// scoping. Declaration phases run in lockstep across files, and every file's
+// variables are bound lazily before any runs, so cross-file references resolve
+// regardless of file order. Then the top-level code runs file by file, in the
+// order the files are loaded (by name), each in source order (see
+// evaluateTopLevelForms).
 //
 // Imports are file-scoped regardless of file count: even a single-file directory
 // installs its imports into a per-file env rather than the returned valueScope,
@@ -4126,6 +4133,7 @@ func evaluateDirectoryFiles(ctx context.Context, blocks []*FileBlock, valueScope
 // statements don't run at all (see LoadDir).
 func evaluateDirectory(ctx context.Context, blocks []*FileBlock, valueScope ValueScope, eager bool) error {
 	type fileEvalScope struct {
+		forms      []Node
 		classified ClassifiedForms
 		scope      ValueScope
 	}
@@ -4151,14 +4159,16 @@ func evaluateDirectory(ctx context.Context, blocks []*FileBlock, valueScope Valu
 		composite := CreateOverlayValueScope(valueScope, importsScope)
 		recordDeclarationScopes(valueScope, rest, composite)
 		fileScopes = append(fileScopes, fileEvalScope{
+			forms:      rest,
 			classified: classifyForms(rest),
 			scope:      composite,
 		})
 	}
 
-	// Phase order matches EvaluateFormsWithPhases (minus imports, which we
+	// Phase order matches evaluateTopLevelForms (minus imports, which we
 	// already ran per file above): directives, constants, types, functions,
-	// variables (as lazy fields), then non-declarations.
+	// variables (as lazy fields), then each file's variables and
+	// non-declarations in source order.
 	for _, fs := range fileScopes {
 		for _, form := range fs.classified.Directives {
 			if _, err := EvalNode(ctx, fs.scope, form); err != nil {
@@ -4206,25 +4216,15 @@ func evaluateDirectory(ctx context.Context, blocks []*FileBlock, valueScope Valu
 	if !eager {
 		return nil
 	}
+	// Run the top-level code of each file, in the order the files were loaded
+	// (by name), in source order: each variable is forced where it is
+	// written, unless a read above it, in this file or an earlier one, forced
+	// it already, and each statement runs where it is written.
 	for _, fs := range fileScopes {
-		for _, form := range fs.classified.Variables {
-			field, ok := form.(*FieldDecl)
-			if !ok {
-				continue
-			}
-			if _, _, err := fs.scope.Lookup(ctx, field.Name.Name); err != nil {
-				return fmt.Errorf("variable evaluation failed: %w", err)
-			}
+		if _, err := runInSourceOrder(ctx, fs.forms, fs.scope); err != nil {
+			return err
 		}
 	}
-	for _, fs := range fileScopes {
-		for _, form := range fs.classified.NonDeclarations {
-			if _, err := EvalNode(ctx, fs.scope, form); err != nil {
-				return fmt.Errorf("non-declaration evaluation failed: %w", err)
-			}
-		}
-	}
-
 	return nil
 }
 

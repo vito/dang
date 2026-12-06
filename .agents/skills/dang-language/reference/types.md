@@ -86,7 +86,7 @@ loop { if (x == null) { break }; x = x.next }   # x is T! after the guard
 - Code after a diverging guard sees the narrowed type for the rest of the enclosing scope.
 - `else if` chains: the outer guard's falsy facts still apply afterward.
 - Sequential guards accumulate, each narrowing independently in order.
-- At script top level, a guard narrows the later top-level *statements* only: declarations (`let`, functions) all run before the first statement, so `if (x == null) { raise … }; let y: Int! = x` is still an error.
+- At script top level, a guard narrows the later top-level *statements* only: a declaration (`let`, function) may run before the guard (a `let` runs early when something above reads it), so `if (x == null) { raise … }; let y: Int! = x` is still an error.
 - `case` clauses narrow like guards: after `null => …`, later clauses see a bare-name operand as `T!`; in an operand-less `case`, later clauses see earlier conditions' falsy facts (`x == null => …` then `x` is `T!`), and each clause body its own condition's truthy facts. A clause matching a non-null value narrows the operand in its body.
 
 ### Compound conditions

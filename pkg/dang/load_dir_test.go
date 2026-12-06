@@ -178,14 +178,14 @@ func TestSessionAccumulatesAndLeavesModuleAlone(t *testing.T) {
 	require.ErrorContains(t, err, "already evaluated")
 }
 
-// A declaration may snapshot a binding statements write later, whether the
-// declarations run before every statement (a module's top level) or in
-// source order (a snippet), with the same values either way.
+// A declaration may snapshot a binding statements write later, whether it
+// runs as a module's top level (lazily bound, then run in source order) or
+// as a snippet (eagerly, in source order), with the same values either way.
 func TestSnapshotBeforeWritesInScriptsAndSessions(t *testing.T) {
 	ctx := context.Background()
 	src := "let x = 1\nlet before = x\nx = 2\n"
 
-	// As a module's top level, run eagerly: declarations, then statements.
+	// As a module's top level, run eagerly.
 	script, err := LoadDir(ctx, writeModule(t, map[string]string{"main.dang": src}), LoadOptions{Eager: true})
 	require.NoError(t, err)
 	defer script.Close()

@@ -1,0 +1,7 @@
+import Test
+
+let greeting = "hello, " + "world"
+
+# a.dang ran first, so `after` sees its deletion.
+let after = users.{{name}}
+assert { after.map { u => u.name } == ["John Doe"] }

@@ -1,0 +1,15 @@
+import Test
+
+# Top-level code runs in source order: each `let` runs where it is written. So
+# the statements print around `let a`, and the guard raises before the query
+# in `let user` below it is sent: that query would fail.
+print("statement 1")
+let a = print("let a")
+print("statement 2")
+
+let token: String = null
+if (token == null) {
+  raise "no token"
+}
+let user = users.{{name, alwaysFails}}
+print(user)

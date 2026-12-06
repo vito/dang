@@ -92,10 +92,10 @@ Mutation.createUser(input: CreateUserInput(name: "Alice", email: "..."))
 
 ### A single file is a module
 - Top-level declarations are the module's surface; a typed declaration is exported, `let` keeps it private.
-- Order doesn't matter — declarations are hoisted; forward references work.
+- Declarations are hoisted, so forward references work; top-level code still runs in source order, each `let` where it is written (or earlier, when read from above).
 
 ### A directory is also a module
-- All `.dang` files in a directory are **one module**; file boundaries are invisible to type resolution. Files load in unspecified order — code must be order-independent. A type defined in `types.dang` can be constructed/extended from `utils.dang` with no import.
+- All `.dang` files in a directory are **one module**; file boundaries are invisible to type resolution. Declarations resolve across files whatever their order; top-level code runs file by file in name order, each in source order. A type defined in `types.dang` can be constructed/extended from `utils.dang` with no import.
 
 ### `dang.toml`
 ```toml

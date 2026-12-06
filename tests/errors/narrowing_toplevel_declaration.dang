@@ -1,6 +1,5 @@
-# Top-level declarations run before every top-level statement, so a guard
-# statement doesn't narrow a declaration after it: `doubled` is computed before
-# the check runs.
+# A guard statement doesn't narrow a declaration after it: a read from above
+# could run `doubled` before the check.
 let optional(n: Int): Int { n }
 
 let limit = optional(null)

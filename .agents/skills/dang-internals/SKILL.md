@@ -346,8 +346,12 @@ with "must be pure" reasons once discovered).
    or call anything writing outside the type, and an outer block param it
    calls must be pure — since its values can be stored, returned and used
    concurrently like any other.
-   Top-level declarations are lazy fields forced on first read, maybe inside a
-   `{{ }}` field, and all run before any top-level statement. Two syntactic
+   Top-level declarations are lazy fields, then forced where they are written,
+   interleaved with the top-level statements in source order
+   (`evaluateTopLevelForms`, `runInSourceOrder`; a directory's files in name
+   order), unless a read above forces one earlier, maybe inside a `{{ }}`
+   field. Type bodies stay phased (`EvaluateFormsWithPhases`): every computed
+   field before any body statement. Two syntactic
    rules (`toplevel_order.go`) make that safe without following function
    values: a declaration's initializer (blocks and fields written in it
    included) may not write any top-level binding (`checkInitializerWrite`,
@@ -361,8 +365,8 @@ with "must be pure" reasons once discovered).
    effect frame it started in — no block argument, `{{ }}` field or nested
    function/type body; `topForm.frame`) that comes before every write of the
    binding, all in its own file (`firstWriteNotAfter`). It sees the value
-   from before the writes whether declarations run first (scripts) or in
-   source order (REPL, `Session`), so the two still agree. A
+   from before the writes, as its place in the source says, in scripts,
+   the REPL and `Session` alike. A
    top-level form is marked a declaration or statement by
    `withTopDecl`/`withTopStatement`. W lives on the solver: one directory
    module, or one REPL/literate entry.

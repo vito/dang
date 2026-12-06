@@ -1,0 +1,22 @@
+import Test
+
+# Top-level code runs in source order: each `let` runs where it is written,
+# between the statements around it.
+
+# A `let` read from above still works: the read runs it early.
+assert { greeting == "hello, world" }
+let greeting = "hello, " + "world"
+
+let before = users.{{name}}
+assert { before.map { u => u.name } == ["John Doe", "Jane Smith"] }
+
+# An assignment above a `let` supersedes its initializer.
+replaced = 2
+assert { replaced == 2 }
+let replaced = { 1 }
+assert { replaced == 2 }
+
+# The mutation runs before the `let` below it, so `after` sees the deletion.
+assert { Mutation.deleteUser(id: "User:2") }
+let after = users.{{name}}
+assert { after.map { u => u.name } == ["John Doe"] }

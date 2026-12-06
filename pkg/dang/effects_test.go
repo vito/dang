@@ -636,8 +636,9 @@ func TestInitializerWriteToStatementStateReportedOnce(t *testing.T) {
 }
 
 // A top-level binding some top-level statement writes (W) may only be read
-// by statement code: declarations run before every statement, and function
-// and type code may run while declarations initialize.
+// by statement code: a declaration may run before the statements above it
+// (wherever something reads it first), and function and type code may run
+// while declarations initialize.
 func TestTopLevelStatementState(t *testing.T) {
 	runEffectCases(t, []effectCase{
 		{

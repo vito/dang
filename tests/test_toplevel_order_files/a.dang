@@ -1,0 +1,8 @@
+import Test
+
+# A directory module's files run in name order, each in source order, so the
+# mutation below runs before b.dang's `let`s.
+assert { Mutation.deleteUser(id: "User:2") }
+
+# A `let` of a later file read from here still works: the read runs it early.
+assert { greeting == "hello, world" }

@@ -1,6 +1,6 @@
 # A null check at the top level of a script narrows the top-level statements
-# after it. Declarations (`let` included) run before every statement, so they
-# never see it (tests/errors/narrowing_toplevel_declaration.dang).
+# after it. Declarations (`let` included) may run before it, when read from
+# above, so they never see it (tests/errors/narrowing_toplevel_declaration.dang).
 
 let optional(n: Int): Int { n }
 

@@ -1,0 +1,14 @@
+statement 1
+let a
+statement 2
+[1m[31mError:[0m uncaught error: no token
+  [2m[34m--> errors/toplevel_source_order.dang:12:3[0m
+ [2m    |[0m
+ [2m 10 | let token: String = null[0m
+ [2m 11 | if (token == null) {[0m
+ [2m[34m[1m 12 | [0m  raise "no token"
+[2m         [31m^^^^^^^^^^^^^^^^[0m
+ [2m 13 | }[0m
+ [2m 14 | let user = users.{{name, alwaysFails}}[0m
+ [2m    |[0m
+

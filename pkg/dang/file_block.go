@@ -8,9 +8,12 @@ import (
 	"github.com/vito/dang/v2/pkg/hm"
 )
 
-// FileBlock represents a top-level file that supports forward references
-// and phased evaluation. Unlike Block, which evaluates forms in textual order,
-// FileBlock hoists declarations to enable forward references across the file.
+// FileBlock represents a top-level file that supports forward references.
+// Unlike Block, FileBlock hoists declarations to enable forward references
+// across the file: imports, directives, constants, types and functions are
+// established first, and computed variables are bound lazily. Its computed
+// variables and statements then run in source order (see
+// evaluateTopLevelForms).
 type FileBlock struct {
 	InferredTypeHolder
 	Forms []Node
@@ -94,8 +97,7 @@ func (m *FileBlock) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		return NullValue{}, nil
 	}
 
-	// Use phased evaluation to match the inference order
-	return EvaluateFormsWithPhases(ctx, forms, newScope)
+	return evaluateTopLevelForms(ctx, forms, newScope)
 }
 
 func (m *FileBlock) Walk(fn func(Node) bool) {
