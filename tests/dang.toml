@@ -81,6 +81,11 @@ path = "./importnotesa"
 [imports.NotesB]
 path = "./importnotesb"
 
+# A native Dang module of nothing but `let`s with effects (see
+# test_toplevel_source_order_lets).
+[imports.Loads]
+path = "./importloads"
+
 [imports.ZKinds]
 path = "./importkinds"
 
