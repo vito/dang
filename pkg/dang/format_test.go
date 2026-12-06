@@ -2956,6 +2956,51 @@ func (FormatSuite) TestMultilineDirectives(ctx context.Context, t *testctx.T) {
 	}
 }
 
+func (FormatSuite) TestInlineFragmentFormatting(ctx context.Context, t *testctx.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name: "multiline fragment keeps a field a line",
+			input: `let x = search.{{
+  ... on User {{
+    name, # who
+    posts.{{
+      title
+    }}
+  }}
+  ... on Post {{ title }}
+}}`,
+			expected: `let x = search.{{
+  ... on User {{
+    name, # who
+    posts.{{
+      title
+    }}
+  }}
+  ... on Post {{ title }}
+}}
+`,
+		},
+		{
+			name:  "single-line fragment stays on one line",
+			input: `let x = search.{{ ... on User {{ name, age }}, ... on Post {{ title }} }}`,
+			expected: `let x = search.{{... on User {{ name, age }}, ... on Post {{ title }}}}
+`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(ctx context.Context, t *testctx.T) {
+			result, err := FormatFile([]byte(tt.input))
+			require.NoError(t, err)
+			require.Equal(t, tt.expected, result)
+		})
+	}
+}
+
 func (FormatSuite) TestLegacyTryCatchMigration(ctx context.Context, t *testctx.T) {
 	tests := []struct {
 		name     string
