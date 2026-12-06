@@ -278,7 +278,9 @@ nickname!
 
 It sticks to the term right before it: `a.b!` is `(a.b)!`, and `a! + b` is
 `(a!) + b`. Write it with no space before the `!`; `a != b` and `a!=b` are
-still inequality.
+still inequality. One exception: in a GraphQL mutation's chain, a `!`
+directly before a selection asserts where the chain ends, so
+`Mutation.f(x)!.name` is `Mutation.f(x).name!` (see [#graphql-mutations]).
 
 ## Compound assignment
 

@@ -1,0 +1,9 @@
+# A `!` in parentheses ends a mutation's expression at its object, which
+# the selection after the parentheses would read again: without them, the
+# `!` asserts the data selected.
+
+import Test
+
+let updated = (Mutation.updateUser(id: "User:1", input: UpdateUserInput)!).{{name}}
+
+print(updated.name)

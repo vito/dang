@@ -327,6 +327,10 @@ func TestMutationBlockRefused(t *testing.T) {
 			"pub m = GraphQL.mutation { Mutation }",
 			"Mutation is a GraphQL object, not data: select its fields, Mutation.{{ ... }}",
 		},
+		"an assertion": {
+			"pub m = GraphQL.mutation { Mutation.rename(from: \"a\", to: \"b\")!.{{name}} }",
+			"a mutation block describes a request, and a `!` in it asserts nothing: assert the data where it is read, `GraphQL.send(...).field!`",
+		},
 		"an argument reading GraphQL": {
 			"pub m = GraphQL.mutation { Mutation.addUser(name: serverName).{{name}} }",
 			"an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs in a query of its own first, and pass the data",
@@ -382,6 +386,59 @@ print(GraphQL.send(described).name)
 	require.Len(t, requests, 2)
 	require.True(t, strings.HasPrefix(requests[0], "mutation"), requests[0])
 	require.Equal(t, `mutation Mutation($v0: String!) { f0: addUser(name: $v0) { name } }`, requests[1])
+}
+
+// A `!` directly before a selection in a mutation's chain asserts where
+// the chain ends: `Mutation.f(x)!.name` is `Mutation.f(x).name!`, one
+// request, which raises at the `!` when the mutation answers null.
+func TestMutationAssertedInChain(t *testing.T) {
+	answer := `{"data": {"rename": {"name": "bo", "status": "UP"}}}`
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Query string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		requests = append(requests, req.Query)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, answer)
+	}))
+	t.Cleanup(server.Close)
+	run := func(main string) (string, error) {
+		requests = nil
+		files := mutationFiles("import Test\n\n" + main)
+		files["dang.toml"] += "endpoint = \"" + server.URL + "\"\n"
+		dir := writeFiles(t, files)
+		var out bytes.Buffer
+		err := RunFile(ioctx.StdoutToContext(context.Background(), &out), filepath.Join(dir, "main.dang"), false)
+		return strings.TrimSpace(out.String()), err
+	}
+
+	out, err := run(`let n: String! = Mutation.rename(from: "a", to: "b")!.name
+let u = Mutation.rename(from: "a", to: "b")!.{{name, status}}
+print(n)
+print(u.name)
+print(Mutation.rename(from: "a", to: "b")!.name.length)
+let after: String! = Mutation.rename(from: "a", to: "b").{{name}}!.name
+print(after)
+`)
+	require.NoError(t, err)
+	require.Equal(t, "bo\nbo\n2\nbo", out)
+	// One request each, the selection in it.
+	require.Len(t, requests, 4)
+	for i, sel := range []string{"{name}", "{name status}", "{name}", "{name}"} {
+		require.True(t, strings.HasPrefix(requests[i], "mutation Mutation {rename("), requests[i])
+		require.True(t, strings.HasSuffix(requests[i], sel+"}"), requests[i])
+	}
+
+	answer = `{"data": {"rename": null}}`
+	for _, main := range []string{
+		`print(Mutation.rename(from: "a", to: "b")!.name)`,
+		`print(Mutation.rename(from: "a", to: "b")!.{{name}}.name)`,
+		`print((Mutation.rename(from: "a", to: "b")!.{{name}}).name)`,
+	} {
+		_, err := run(main + "\n")
+		require.ErrorContains(t, err, "non-null assertion failed: value is null")
+		require.Len(t, requests, 1, main)
+	}
 }
 
 // failingClient answers every request with a GraphQL error, counting them.
