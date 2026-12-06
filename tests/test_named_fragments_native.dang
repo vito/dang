@@ -1,5 +1,5 @@
 # Named fragments on Dang values: the same expansion as on GraphQL objects,
-# with no schema involved.
+# with no schema involved (so the JS backend runs this too).
 
 type Post {
   title: String!
