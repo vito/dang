@@ -271,6 +271,7 @@ Dang's collection types are lists and string-keyed maps (see [`Map[T]!` methods]
 - `Int.range(from: Int!, to: Int!) -> [Int!]!` — the integers from `from` up to but **not including** `to` (half-open, like `Random.int`), empty when `to <= from`: `Int.range(0, 3) == [0, 1, 2]`. Repeat something n times with `Int.range(0, n).map { i => ... }` rather than a `loop`/`break` with a counter
 - concatenation `[1, 2] + [3, 4]` — the result holds the join of both element types, as one literal of both lists' elements would (`[Cat()] + [Dog()]` → `[Animal!]!`); an expected list type (annotation, parameter, declared result) reaches both operands like a literal's elements and `if` branches, so `let hs: [H[Msg!]!]! = [click(A)] + [click(B)]` and `(if (c) { [] } else { [icon(x)] }) + [text(s)]` in a `[Node[Msg!]!]!` slot need no `::` cast. Elements with no common type (an invariant `H[A!]` and `H[B!]`) are an error suggesting the annotation that fits both
 - `xs[0]` — element access; **out-of-bounds yields `null`** (result is `T`, not `T!`); chained `matrix[0][1]`
+- `xs[i] = x`, `xs[i].done = true`, `xs[i] += 1`, `matrix[0][1] = x` — an **indexed write** rebinds `xs` to a copy with that element replaced, like a field path write (types.md); a write through an index **out of range raises** (`cannot assign to xs[i]: index 5 is out of range (length 3)`) instead of reading null, so the element written is typed `T!` for a `[T!]!`
 - `.length -> Int!`, `.isEmpty -> Boolean!`
 
 ### Transform / select / aggregate
@@ -291,6 +292,7 @@ Dang's collection types are lists and string-keyed maps (see [`Map[T]!` methods]
 - `.any { x => Boolean! } -> Boolean!`, `.all { x => Boolean! } -> Boolean!`
 - `.contains(element: T) -> Boolean!`
 - `.indexOf(element: T) -> Int` — index of the first equal element (Dang equality), or **null** when absent (not `-1`)
+- `.findIndex { x => Boolean! } -> Int` — index of the first element the block accepts, or **null** when none does; with an indexed write it is find-and-update: `let i = xs.findIndex { l => l.id == id }; if (i != null) { xs[i].page += 1 }` — not `find`, update a copy, then `xs = xs.map { … }` to put it back
 
 ### Slice
 - `.takeFirst(count: Int = 1)`, `.takeLast(count: Int = 1)`, `.dropFirst(count: Int = 1)`, `.dropLast(count: Int = 1)`
@@ -320,6 +322,7 @@ Maps are immutable, keyed by `String!` (only the value type is a parameter: `Map
 - `.keys -> [String!]!`, `.values -> [T]!` — insertion order
 
 ### Update (each returns a new map)
+- `m[k] = v` rebinds `m` to a copy with `k` set (added if missing, else in its place); `m[k] += 1`, `m[k].f = x` update the value at `k` and **raise when `k` is missing** (`cannot assign to m[k]: no key "x"`)
 - `.with(key: String!, value: T) -> Map[T]!`, `.without(key: String!) -> Map[T]!`
 - `.merge(other: Map[T]!) -> Map[T]!` — `other` wins on conflicts; there is no `+` on maps
 

@@ -550,15 +550,7 @@ func (s *Session) Rebind(name string, value Value) error {
 // declare itself. Assigning a handle to the snippet's own local runs
 // nothing, so its result keeps Describe's "not evaluated" hint.
 func (sn *Snippet) assignsOutside(r *Reassignment) bool {
-	node := pathLink(r.Target)
-	for {
-		sel, ok := node.(*Select)
-		if !ok {
-			break
-		}
-		node = pathLink(sel.Receiver)
-	}
-	sym, ok := node.(*Symbol)
+	sym, ok := pathRoot(r.Target).(*Symbol)
 	if !ok {
 		return false
 	}

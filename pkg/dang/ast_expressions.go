@@ -1997,6 +1997,11 @@ type Index struct {
 
 	// See Symbol.keepCallable: the collection's element signature governs reads.
 	keepCallable bool
+
+	// written is set on a link of a write path (see markWrittenElements):
+	// it is typed as the element itself, since the write raises where a
+	// read would be null.
+	written bool
 }
 
 var _ Node = (*Index)(nil)
@@ -2057,6 +2062,11 @@ func (i *Index) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 			if err != nil {
 				return nil, err
 			}
+		}
+
+		if i.written {
+			i.SetInferredType(elementType)
+			return elementType, nil
 		}
 
 		// Indexing can fail (out of bounds) and the receiver may be null, so

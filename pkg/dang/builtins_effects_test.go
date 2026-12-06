@@ -27,6 +27,7 @@ var builtinsCallingFunctions = []string{
 	"List.each",
 	"List.filter",
 	"List.find",
+	"List.findIndex",
 	"List.flatMap",
 	"List.groupBy",
 	"List.map",

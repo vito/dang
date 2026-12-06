@@ -568,6 +568,35 @@ function $mget(m, k) {
   return v === undefined ? null : v;
 }
 
+// $getAt reads the element a write goes through (`xs[i].a = v`, `m[k] +=
+// v`): one that isn't there raises, as in the interpreter (see
+// indexOutOfRange and missingKey). target is how the write is written.
+function $getAt(xs, i, target) {
+  if (xs instanceof Map) {
+    if (!xs.has(i)) $runtimeError("cannot assign to " + target + ": no key " + $goQuote(i));
+    return xs.get(i);
+  }
+  if (i < 0 || i >= xs.length) {
+    $runtimeError("cannot assign to " + target + ": index " + i + " is out of range (length " + xs.length + ")");
+  }
+  return xs[i];
+}
+
+// $setAt is a copy-on-write element write: list xs with element i set to v,
+// or map xs with key i set to v, which adds a missing key.
+function $setAt(xs, i, v, target) {
+  let c;
+  if (xs instanceof Map) {
+    c = new Map(xs);
+    c.set(i, v);
+  } else {
+    if (i < 0 || i >= xs.length) $getAt(xs, i, target);
+    c = xs.slice();
+    c[i] = v;
+  }
+  return xs.$elem === undefined ? c : $tag(c, xs.$elem);
+}
+
 function $cat(a, b) { return a.concat(b); }
 
 // $sel applies a {{ }} selection: to each element of a list, nothing to
@@ -929,6 +958,10 @@ const $L = {
   indexOf(xs, x) {
     const i = xs.findIndex((y) => $eq(x, y));
     return i < 0 ? null : i;
+  },
+  findIndex(xs, f) {
+    for (let i = 0; i < xs.length; i++) if (f(xs[i])) return i;
+    return null;
   },
   flatMap(xs, f) {
     const out = [];

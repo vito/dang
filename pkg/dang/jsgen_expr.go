@@ -2365,27 +2365,12 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 	}
 
 	// Walk the path down to its root.
-	var path []string
-	// asserted are the links written through with `!`, counted from the
-	// end of the path: they raise when null, once the value is computed.
-	asserted := map[int]bool{}
-	node := Node(r.Target)
-	for {
-		node = unwrapGrouped(node)
-		if nn, ok := node.(*NonNullAssert); ok {
-			asserted[len(path)] = true
-			node = nn.Expr
-			continue
-		}
-		sel, ok := node.(*Select)
-		if !ok {
-			break
-		}
-		path = append([]string{sel.Field.Name}, path...)
-		node = sel.Receiver
+	p, err := getPath(r.Target)
+	if err != nil {
+		return g.failAt(r, "unsupported assignment target %T", r.Target)
 	}
 	var rootRead, rootWrite string
-	switch root := node.(type) {
+	switch root := p.root.(type) {
 	case *SelfKeyword:
 		rootRead, rootWrite = "self", "self"
 	case *Symbol:
@@ -2395,7 +2380,16 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 			rootRead, rootWrite = ref.v.js, ref.v.js
 		case refMember:
 			// A bare field of self: write it through self.
-			path = append([]string{root.Name}, path...)
+			asserted := map[int]bool{}
+			for d := range p.asserted {
+				asserted[d+1] = true
+			}
+			p = &writePath{
+				root:     p.root,
+				links:    append([]writeLink{{field: root.Name}}, p.links...),
+				asserted: asserted,
+				labels:   append([]string{"self"}, p.labels...),
+			}
 			rootRead, rootWrite = "self", "self"
 		case refTop:
 			// Only top-level statements write top-level bindings.
@@ -2412,28 +2406,64 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 		default:
 			return g.failAt(r, "cannot assign %s", root.Name)
 		}
-	default:
-		return g.failAt(r, "unsupported assignment target %T", node)
 	}
-	if len(path) == 0 {
+	n := len(p.links)
+	if n == 0 {
 		fn.emit(rootWrite + " = " + combine(rootRead) + ";")
 		return rootWrite
 	}
-	// Rebuild each link: root = $set(root, a, $set(root.a, b, v)).
+	// Read each link down the path, evaluating each index as it is reached
+	// (after the value, as in the interpreter), then rebuild each link from
+	// the leaf up: root = $set(root, "a", $setAt(root.a, i, v)). Links
+	// written through with `!` raise when null; elements that aren't there
+	// raise too ($getAt, $setAt).
+	target := jsQuote(p.target())
 	reads := []string{rootRead}
-	for i := 0; i < len(path)-1; i++ {
-		reads = append(reads, reads[i]+jsMember(path[i]))
+	keys := make([]string, n)
+	readLink := func(d int) string {
+		if p.links[d].index == nil {
+			return reads[d] + jsMember(p.links[d].field)
+		}
+		return "$getAt(" + reads[d] + ", " + keys[d] + ", " + target + ")"
 	}
-	for i := range reads {
-		if asserted[len(path)-i] {
-			reads[i] = "$nn(" + reads[i] + ")"
+	for d, link := range p.links {
+		checked := d > 0 && p.links[d-1].index != nil
+		if p.asserted[d] {
+			reads[d] = "$nn(" + reads[d] + ")"
+			checked = true
+		}
+		if checked {
+			// A checked read is held, so the reads below it and the
+			// rebuild share it, and it raises here, in path order.
+			t := fn.temp()
+			fn.emit(t + " = " + reads[d] + ";")
+			reads[d] = t
+		}
+		if link.index != nil {
+			k := g.expr(fn, sc, link.index)
+			if !pure(k) {
+				t := fn.temp()
+				fn.emit(t + " = " + k + ";")
+				k = t
+			}
+			keys[d] = k
+		}
+		if d < n-1 {
+			reads = append(reads, readLink(d))
 		}
 	}
-	leafRead := reads[len(path)-1] + jsMember(path[len(path)-1])
-	expr := combine(leafRead)
-	for i := len(path) - 1; i >= 0; i-- {
-		expr = "$set(" + reads[i] + ", " + jsQuote(path[i]) + ", " + expr + ")"
+	expr := val
+	if r.Modifier != "=" {
+		expr = combine(readLink(n - 1))
+	}
+	for d := n - 1; d >= 0; d-- {
+		if p.links[d].index == nil {
+			expr = "$set(" + reads[d] + ", " + jsQuote(p.links[d].field) + ", " + expr + ")"
+		} else {
+			expr = "$setAt(" + reads[d] + ", " + keys[d] + ", " + expr + ", " + target + ")"
+		}
 	}
 	fn.emit(rootWrite + " = " + expr + ";")
 	return val
 }
+

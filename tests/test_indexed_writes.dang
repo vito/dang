@@ -1,0 +1,176 @@
+# Indexed writes: `xs[i] = x`, `xs[i].f = x`, `m[k] = v` and their compound
+# forms write through a path of fields and elements, copying each list, map
+# and object on it, like a field path write.
+
+type Row {
+  name: String!
+  done: Boolean! = false
+  hits: Int! = 0
+}
+
+# A list element, replaced in a copy: the value held before is untouched.
+let xs = [1, 2, 3]
+let before = xs
+xs[1] = 20
+assert { xs == [1, 20, 3] }
+assert { before == [1, 2, 3] }
+
+# Compound forms read the element and write the result.
+xs[0] += 10
+xs[2] *= 3
+xs[1] -= 5
+xs[1] /= 3
+assert { xs == [11, 5, 9] }
+
+# A field of an element, plain and compound.
+let rows = [Row("a"), Row("b"), Row("c")]
+let rowsBefore = rows
+rows[1].done = true
+rows[2].hits += 2
+rows[2].hits += 1
+assert { rows.map { r => r.done } == [false, true, false] }
+assert { rows.map { r => r.hits } == [0, 0, 3] }
+assert { rowsBefore.map { r => r.done } == [false, false, false] }
+
+# Nested lists.
+let grid = [[0, 0], [0, 0]]
+grid[1][0] = 7
+grid[0][1] += 2
+assert { grid == [[0, 2], [7, 0]] }
+
+# Map values: `m[k] = v` sets a key, keeping its place, or adds it at the end.
+let counts = ["a": 1, "b": 2]
+let countsBefore = counts
+counts["a"] = 10
+counts["c"] = 3
+counts["b"] += 5
+assert { counts.keys == ["a", "b", "c"] }
+assert { counts == ["a": 10, "b": 7, "c": 3] }
+assert { countsBefore == ["a": 1, "b": 2] }
+
+let byName = ["x": Row("x")]
+byName["x"].hits += 4
+assert { byName["x"]!.hits == 4 }
+
+# A list in a map, a map in a list.
+let groups = ["evens": [0, 2], "odds": [1, 3]]
+groups["odds"][1] = 5
+assert { groups["odds"] == [1, 5] }
+let tallies = [["n": 0]]
+tallies[0]["n"] += 1
+assert { tallies == [["n": 1]] }
+
+# Through fields, explicit `self.` and bare, in a method's copy of self.
+type Board {
+  rows: [Row!]! = [Row("a"), Row("b")]
+  scores: Map[Int!]! = [:]
+
+  check(i: Int!): Board! {
+    self.rows[i].done = true
+    rows[i].hits += 1
+    scores[rows[i]!.name] = i
+    self
+  }
+}
+
+let board = Board
+let checked = board.check(1)
+assert { checked.rows.map { r => r.done } == [false, true] }
+assert { checked.rows.map { r => r.hits } == [0, 1] }
+assert { checked.scores == ["b": 1] }
+assert { board.rows.map { r => r.done } == [false, false] }
+
+# Through a field of a local.
+let b2 = Board
+b2.rows[0].name = "z"
+assert { b2.rows[0]!.name == "z" }
+
+# Nullable elements take null, and are asserted with ! to write through.
+let maybes: [Row]! = [Row("m"), null]
+maybes[0]!.hits = 9
+maybes[0] = null
+assert { maybes == [null, null] }
+
+# A generic element.
+let setFirst[a](items: [a]!, x: a): [a]! {
+  let out = items
+  out[0] = x
+  out
+}
+
+assert { setFirst(["p", "q"], "r") == ["r", "q"] }
+
+# An index out of range raises, rather than reading null as `xs[i]` does.
+let outOfRange(i: Int!): String! {
+  let ys = [1, 2, 3]
+  {
+    ys[i] = 0
+    "written"
+  } rescue {
+    e: Error! => e.message
+  }
+}
+
+assert { outOfRange(2) == "written" }
+assert { outOfRange(3) == "cannot assign to ys[i]: index 3 is out of range (length 3)" }
+assert { outOfRange(-1) == "cannot assign to ys[i]: index -1 is out of range (length 3)" }
+
+let fieldOutOfRange: String! {
+  let rs = [Row("a")]
+  {
+    rs[1].hits += 1
+    "written"
+  } rescue {
+    e: Error! => e.message
+  }
+}
+
+assert { fieldOutOfRange == "cannot assign to rs[1].hits: index 1 is out of range (length 1)" }
+
+# A compound write, or a write through, a missing key raises.
+let missingKey: String! {
+  let m = ["a": 1]
+  {
+    m["b"] += 1
+    "written"
+  } rescue {
+    e: Error! => e.message
+  }
+}
+
+assert { missingKey == "cannot assign to m[\"b\"]: no key \"b\"" }
+
+# The value is evaluated first, then each index, once, along the path.
+let order: [String!]! {
+  let log: [String!]! = []
+  let ys = [[0, 0], [0, 0]]
+  let i: Int! {
+    log += ["i"]
+    1
+  }
+  let j: Int! {
+    log += ["j"]
+    0
+  }
+  let v: Int! {
+    log += ["v"]
+    5
+  }
+  ys[i][j] += v
+  assert { ys == [[0, 0], [5, 0]] }
+  log
+}
+
+assert { order == ["v", "i", "j"] }
+
+# findIndex finds what to update.
+let loads = [Row("a"), Row("b"), Row("c")]
+let found = loads.findIndex { l => l.name == "b" }
+if (found != null) {
+  loads[found].hits += 1
+}
+assert { loads.map { l => l.hits } == [0, 1, 0] }
+assert { loads.findIndex { l => l.name == "z" } == null }
+assert { [3, 8, 5].findIndex { x => x > 4 } == 1 }
+
+print("Indexed write tests passed!")

@@ -80,6 +80,16 @@ Indexing chains, so a list of lists reads positionally:
 [[1, 2], [3, 4]][1][0]
 ```
 
+`xs[i] = x` (and `xs[i] += 1`, `xs[i].field = x`) rebinds `xs` to a copy
+with that element replaced. There is no element out of bounds to write, so
+there the write raises instead (see [#mutation]):
+
+```dang
+let picks = [1, 2, 3]
+picks[0] = 10
+picks
+```
+
 ### Length and emptiness
 
 ```dang
@@ -261,6 +271,13 @@ specific value:
 [fruits.indexOf("banana"), fruits.indexOf("kiwi")]
 ```
 
+`.findIndex` finds where the first element a predicate accepts is, the index
+to update it at:
+
+```dang
+[fruits.findIndex { _.length > 5 }, fruits.findIndex { _ == "kiwi" }]
+```
+
 ### Slicing
 
 `.takeFirst` / `.takeLast` keep elements from an end, `.dropFirst` /
@@ -348,6 +365,16 @@ error:
 
 ```dang-failure
 ["a": 1].with("b", "two")
+```
+
+`m[k] = v` rebinds `m` to the map `.with` returns; `m[k] += 1` and
+`m[k].field = x` update a key's value, raising when it is missing:
+
+```dang
+let tally = ["a": 1]
+tally["a"] += 1
+tally["b"] = 1
+tally
 ```
 
 ### Transforming and iterating
