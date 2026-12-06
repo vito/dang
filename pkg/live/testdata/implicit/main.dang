@@ -47,7 +47,7 @@ type Pair implements Component[Msg!] {
     self
   }
 
-  view: Node[Msg!]! {
+  view: HTML.Node[Msg!]! {
     section {[
       button("Implicit", on: [onClick(Implicit)]),
       button("Explicit", on: [onClick(Explicit)]),
