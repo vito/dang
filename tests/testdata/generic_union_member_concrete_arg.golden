@@ -1,10 +1,10 @@
-[1m[31mError:[0m union member Lft[String!]: Bad already has Lft[Int!], and values don't carry their type arguments, so a union holds one instance of a generic type
-  [2m[34m--> errors/generic_union_member_concrete_arg.dang:5:25[0m
+[1m[31mError:[0m union member Lft[Int!]: type argument Int! must be one of Bad's own type parameters (a), each used once
+  [2m[34m--> errors/generic_union_member_concrete_arg.dang:5:16[0m
  [2m    |[0m
  [2m  3 | }[0m
  [2m  4 | [0m
- [2m[34m[1m  5 | [0munion Bad = Lft[Int!] | Lft[String!]
-[2m                               [31m^^^[0m
+ [2m[34m[1m  5 | [0munion Bad[a] = Lft[Int!]
+[2m                      [31m^^^[0m
  [2m  6 | [0m
  [2m    |[0m
 

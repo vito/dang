@@ -2,4 +2,4 @@ type Lft[a] {
   value: a
 }
 
-union Bad = Lft[Int!] | Lft[String!]
+union Bad[a] = Lft[Int!]

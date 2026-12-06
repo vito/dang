@@ -549,7 +549,7 @@ func (u *UnionDecl) linkGenericMember(ctx context.Context, env TypeScope, fresh 
 			return false, err
 		}
 		memberArgs = inst.(*Type).typeArgs
-		if concreteArgs(memberArgs) {
+		if !union.IsGeneric() && concreteArgs(memberArgs) {
 			// An instance whose arguments are types, not parameters
 			// (`union Msg = Add | Edit[Todos!]`): only that instance
 			// belongs, and as the union's one instance of its origin, a
