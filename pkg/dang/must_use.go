@@ -148,7 +148,7 @@ func unusedLocals(ctx context.Context, forms []Node, types []hm.Type, used bool)
 		name := decl.Name.Name
 		read := false
 		for j, other := range forms {
-			if j != i && slices.Contains(other.ReferencedSymbols(), name) {
+			if j != i && slices.Contains(other.ReferencedSymbols(), name) && !onlyAssigns(other, name) {
 				read = true
 				break
 			}
@@ -158,6 +158,35 @@ func unusedLocals(ctx context.Context, forms []Node, types []hm.Type, used bool)
 		}
 	}
 	return errs
+}
+
+// onlyAssigns reports whether n names name only as the target of plain
+// assignments (`c = v`) whose values don't read it: a reassignment replaces
+// what name held without reading it, so it doesn't use the value held.
+func onlyAssigns(n Node, name string) bool {
+	assigned, read := false, false
+	var visit func(Node) bool
+	visit = func(n Node) bool {
+		if read {
+			return false
+		}
+		switch x := n.(type) {
+		case *Reassignment:
+			if target, ok := x.Target.(*Symbol); ok && target.Name == name && x.Modifier == "=" {
+				assigned = true
+				x.Value.Walk(visit)
+				return false
+			}
+		case *Symbol:
+			if x.Name == name {
+				read = true
+				return false
+			}
+		}
+		return true
+	}
+	n.Walk(visit)
+	return assigned && !read
 }
 
 // dropsBlockResult reports whether a callee of type ft can only drop what

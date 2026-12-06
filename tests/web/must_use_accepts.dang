@@ -16,6 +16,21 @@ boundThenEmitted(msg: String!): String! emits Cmd[String!] {
   msg
 }
 
+# Reassigned, then emitted; or reassigned from what it held.
+reassignedThenEmitted(msg: String!): String! emits Cmd[String!] {
+  let c = fetch(users.{{name}}).map { us => msg }
+  c = send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }
+  emit c
+  msg
+}
+
+reassignedFromItself(msg: String!): String! emits Cmd[String!] {
+  let c = fetch(users.{{name}}).map { us => msg }
+  c = c.map { s => s + "!" }
+  emit c
+  msg
+}
+
 # Emitted in an if.
 emittedInIf(msg: String!): String! emits Cmd[String!] {
   if (msg != "") { emit send(Mutation.addUser(name: msg).{{name}}).map { u => u.name } }
