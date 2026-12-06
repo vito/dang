@@ -14,33 +14,15 @@ enum Filter {
 }
 
 # The messages the view sends: a closed union, so update must handle each.
-type Draft {
-  text: String!
-}
-
+type Draft { text: String! }
 type Add {}
-
-type Toggle {
-  id: Int!
-}
-
-type Remove {
-  id: Int!
-}
-
-type Show {
-  filter: Filter!
-}
-
+type Toggle { id: Int! }
+type Remove { id: Int! }
+type Show { filter: Filter! }
 type ClearDone {}
-
 # The message the app starts with, and the stored todos it loads.
 type Load {}
-
-type Loaded {
-  saved: String
-}
-
+type Loaded { saved: String }
 union Msg = Draft | Add | Toggle | Remove | Show | ClearDone | Load | Loaded
 
 """
