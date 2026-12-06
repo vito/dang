@@ -1,0 +1,10 @@
+[1m[31mError:[0m cannot assign to an element of items(2): an element write must start at a name or self, which is what it updates; copy the value to a local and assign to that
+  [2m[34m--> errors/assign_element_of_call_result.dang:5:1[0m
+ [2m    |[0m
+ [2m  3 | let items(n: Int!): [Int!]! { [n, n] }[0m
+ [2m  4 | [0m
+ [2m[34m[1m  5 | [0mitems(2)[0] = 3
+[2m       [31m^^^^^^^^[0m
+ [2m  6 | [0m
+ [2m    |[0m
+

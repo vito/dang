@@ -180,6 +180,12 @@ type effFrame struct {
 	// typeBody marks a type's body (field defaults, statics), as opposed
 	// to its methods and constructor.
 	typeBody bool
+	// scope is the body's own scope, and node its code, when known: the
+	// names node assigns (assigned) decide which of the locals declared
+	// in scope never change (see immutableLocal).
+	scope    TypeScope
+	node     Node
+	assigned map[string]bool
 }
 
 func (fr *effFrame) inside(target TypeScope) bool {
@@ -224,6 +230,7 @@ func withEffFrame(ctx context.Context, eff *Effect, env hm.Env, self *Type) (con
 	}
 	if own := envFrame(env); own != nil {
 		fr.owns = append(fr.owns, own)
+		fr.scope = own
 	}
 	if self != nil {
 		fr.owns = append(fr.owns, self)
@@ -511,6 +518,22 @@ func reportEffectError(ctx context.Context, err error) error {
 		return nil
 	}
 	return err
+}
+
+// snapshotEffectSolver returns a function undoing what inference queues on
+// ctx's solver from now on: errors, bindings and top-level reads, for an
+// inference that is tried and then retried.
+func snapshotEffectSolver(ctx context.Context) func() {
+	s, ok := ctx.Value(effSolverKey{}).(*effectSolver)
+	if !ok {
+		return func() {}
+	}
+	errs, bindings, reads := len(s.errs), len(s.bindings), len(s.top.reads)
+	return func() {
+		s.errs = s.errs[:errs]
+		s.bindings = s.bindings[:bindings]
+		s.top.reads = s.top.reads[:reads]
+	}
 }
 
 // Deferred checks of arguments against parameter requirements.

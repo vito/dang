@@ -24,6 +24,12 @@
 
 \stdlib-statics{String}
 
+## `Int`
+
+> `Int.range(from, to)` is the half-open range `from`, `from + 1`, …, `to - 1`, like `Random.int`'s bounds: `Int.range(0, n).map { i => ... }` repeats something n times.
+
+\stdlib-statics{Int}
+
 ## `Path!` methods
 
 > `Path` is a slash-separated path scalar, **normalized on construction** — `Path("a//b/../c")` *is* `Path("a/c")`, so there is no `clean`. Construct with the `Path(...)` function (any String), a string literal in a `Path!`-typed slot, or `:: Path!`. A `Path` value **degrades back to `String!`** at value-handoff boundaries (call args, typed slots, returns), so it can be passed anywhere a plain path string is expected. Path is defined in Dang itself — the interpreter's embedded prelude — as a `scalar` with a body of methods and a `new()` normalization hook.
