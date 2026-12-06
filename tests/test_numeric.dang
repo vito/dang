@@ -30,6 +30,20 @@ halve[a: Numeric](x: a!): a! { x / 2 }
 assert { halve(7) == 3 }
 assert { halve(7.0) == 3.5 }
 
+# Whatever argument says which number a is: a null one doesn't.
+pick[a: Numeric](x: a, y: a!): a! { (x ?? y) / 2 }
+
+assert { pick(null, 7) == 3 }
+assert { pick(null, 7.0) == 3.5 }
+
+type Halves {
+  self {
+    half[a: Numeric](x: a!): a! { x / 2 }
+  }
+}
+
+assert { Halves.half(7) == 3 }
+
 rem[a: Numeric](x: a!): a! { x % 3 }
 
 assert { rem(7) == 1 }

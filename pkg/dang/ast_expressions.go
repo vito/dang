@@ -2861,8 +2861,8 @@ type ObjectSelection struct {
 	// Fields and InlineFragments are what the body selects: its items with
 	// named fragments expanded and same-keyed fields merged, computed from
 	// Items by inference (see expandSelection). The parser sets them to the
-	// fields and inline fragments written. Evaluation and query building
-	// read only these.
+	// fields and inline fragments written. Evaluation, query building and
+	// the JS backend read only these.
 	Fields          []*FieldSelection
 	InlineFragments []*InlineFragment // For union/interface inline fragments
 	Loc             *SourceLocation
@@ -3659,7 +3659,8 @@ var unmatchedType = NewType("", ObjectKind)
 // unmatchedMember is a union or interface value of a type none of a
 // selection's inline fragments is on: a member the schema grew after the
 // code was checked, or one the code left out. It is an empty record, which
-// no type pattern matches, so `case … else` takes it.
+// no type pattern matches, so `case … else` takes it, as under the JS
+// backend.
 func unmatchedMember() *Object {
 	return NewObject(unmatchedType)
 }

@@ -276,3 +276,58 @@ type Scale {
 assert { Scale.f(3) == 6 }
 assert { Scale.viaSelf == 6 }
 assert { Scale.rebased(10) == 30 and Scale.base == 2 }
+
+# A type declared in the body of a type with new() is evaluated once per
+# construction, before the field defaults, which see it as new() does; its
+# code sees the instance as the defaults leave it.
+type Shell {
+  a: Int! = Core.k
+
+  type Core {
+    v: Int! = 1
+
+    sum: Int! { a + v }
+
+    self {
+      k: Int! = {
+        print("Core statics")
+        7
+      }
+    }
+  }
+
+  seen: Int! = 0
+
+  new(x: Int!) {
+    self.a = self.a + Core.k + x
+    self.seen = Core.sum
+    self
+  }
+}
+
+let shell = Shell(1)
+print(shell.a)
+print(shell.seen)
+assert { shell.a == 15 and shell.seen == 8 }
+
+# A field default may use such a type before the instance is made: its code
+# reads the fields as the defaults have set them so far.
+type Husk {
+  a: Int! = 5
+
+  type Seed {
+    v: Int! = 1
+
+    get: Int! { a * 10 + v }
+  }
+
+  seen: Int! = Seed.get
+
+  new(x: Int!) {
+    self.a = x
+    self
+  }
+}
+
+print(Husk(2).seen)
+assert { Husk(2).seen == 51 and Husk(2).a == 2 }
