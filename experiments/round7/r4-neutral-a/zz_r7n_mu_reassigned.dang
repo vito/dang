@@ -1,0 +1,10 @@
+import Live
+import Test
+
+# r7 probe: a mutation overwritten before it is sent.
+update(msg: String!): String! emits Cmd[String!] {
+  let m = Mutation.addUser(name: msg).{{name}}
+  m = Mutation.addUser(name: "other").{{name}}
+  emit send(m).map { u => u.name }
+  msg
+}

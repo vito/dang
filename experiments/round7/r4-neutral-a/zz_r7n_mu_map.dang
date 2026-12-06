@@ -1,0 +1,7 @@
+import Test
+
+# r7 probe: map's result, a list of mutations, dropped.
+update(names: [String!]!): [String!]! {
+  names.map { n => Mutation.addUser(name: n).{{name}} }
+  names
+}

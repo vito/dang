@@ -1,0 +1,7 @@
+import Test
+
+# r7 probe: a list literal of mutations, dropped.
+update(msg: String!): String! {
+  [Mutation.addUser(name: msg).{{name}}]
+  msg
+}

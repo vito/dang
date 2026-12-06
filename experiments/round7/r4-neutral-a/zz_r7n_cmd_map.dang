@@ -1,0 +1,8 @@
+import Live
+import Test
+
+# r7 probe: commands made in a map, never emitted.
+update(names: [String!]!): [String!]! emits Cmd[String!] {
+  names.map { n => send(Mutation.addUser(name: n).{{name}}).map { u => u.name } }
+  names
+}

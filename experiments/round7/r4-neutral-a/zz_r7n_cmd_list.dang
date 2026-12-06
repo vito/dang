@@ -1,0 +1,8 @@
+import Live
+import Test
+
+# r7 probe: a list of commands bound and never emitted.
+update(names: [String!]!): [String!]! emits Cmd[String!] {
+  let cmds = names.map { n => send(Mutation.addUser(name: n).{{name}}).map { u => u.name } }
+  names
+}

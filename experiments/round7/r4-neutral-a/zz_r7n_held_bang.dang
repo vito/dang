@@ -1,0 +1,8 @@
+import Live
+import Test
+
+# r7 probe: held-mutation, `!` after a nullable mutation field.
+update(msg: String!): String! emits Cmd[String!] {
+  emit send(Mutation.rename(from: msg, to: "b")!.name).map { n => n }
+  msg
+}

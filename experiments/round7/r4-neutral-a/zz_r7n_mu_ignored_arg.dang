@@ -1,0 +1,10 @@
+import Test
+
+# r7 probe: a mutation passed to a function that ignores it.
+let ignore[r](m: GraphQL.Mutation[r]!): String! { "ignored" }
+
+update(msg: String!): String! {
+  ignore(Mutation.addUser(name: msg).{{name}})
+}
+
+assert { update("x") == "ignored" }

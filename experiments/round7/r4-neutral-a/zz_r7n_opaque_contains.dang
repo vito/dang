@@ -1,0 +1,6 @@
+import Test
+
+# r7 probe: equality reached through a list method.
+let q = users.{{name}}
+
+check: Boolean! { [q].contains(q) }

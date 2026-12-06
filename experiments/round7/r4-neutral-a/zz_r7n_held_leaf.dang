@@ -1,0 +1,10 @@
+import Live
+import Test
+
+# r7 probe: held-mutation, the documented spelling for a nullable field.
+update(msg: String!): String! emits Cmd[String!] {
+  emit send(Mutation.rename(from: msg, to: "b").name).map { n => n ?? "none" }
+  msg
+}
+
+assert { GraphQL.mutation { Mutation.rename(from: "a", to: "b").name }.document != "" }

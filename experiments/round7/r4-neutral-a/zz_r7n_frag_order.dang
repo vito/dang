@@ -1,0 +1,14 @@
+import Test
+
+# r7 probe: a type's method declared before the fragment it uses.
+type Shower {
+  pub shown(resp: String!): String! { named("x").decode(resp)!.name }
+}
+
+fragment Brief on User {{ name, status }}
+
+let named(n: String!): GraphQL.Query[Brief]! {
+  GraphQL.query { user(name: n).{{ ...Brief }} }
+}
+
+assert { Shower.shown("{\"data\": {\"f0\": {\"name\": \"ann\", \"status\": \"UP\"}}}") == "ann" }
