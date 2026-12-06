@@ -1,4 +1,5 @@
 import HTML
+import Live
 
 # The dashboard's view, after ghdash's index.html: its classes are the ones
 # style.css styles.
@@ -57,7 +58,7 @@ let dayLabel(day: LocalDateTime!): String! { "${day.monthName.truncate(3)} ${day
 
 let two(n: Int!): String! { toString(n).padLeft(2, "0") }
 
-let page(d: Dash!): Element[Msg!]! {
+let page(d: Dash!): Element[Step[Dash!]!]! {
   let f = d.filters
   # There's a model only once there's a time, which loading needs.
   let clock = Clock(d.time ?? DateTime.fromUnixMs(0), d.offsetMinutes)
@@ -79,7 +80,7 @@ let page(d: Dash!): Element[Msg!]! {
           type: InputType.CHECKBOX,
           id: "auto-refresh",
           checked: d.auto,
-          on: [onCheck { c => SetAuto(c) }],
+          on: [onCheck { c => step { d => d.setAuto(c) } }],
         ),
         text(" Auto-refresh"),
       ]},
@@ -89,7 +90,7 @@ let page(d: Dash!): Element[Msg!]! {
         id: "refresh-btn",
         title: "Refresh now",
         disabled: loading,
-        on: [onClick(Refresh)],
+        on: [onClick(step { d => d.refresh })],
       ),
     ]},
     div(id: "banner", hidden: d.banner == null) {
@@ -143,7 +144,7 @@ let page(d: Dash!): Element[Msg!]! {
   ]}
 }
 
-let tiles(mine: [PR!]!, state: StateFilter!): [Node[Msg!]!]! {
+let tiles(mine: [PR!]!, state: StateFilter!): [Node[Step[Dash!]!]!]! {
   [
     tile(StateFilter.ALL, null, "Open PRs", mine, state),
     tile(StateFilter.ATTENTION, Icon.FAIL, "Needs attention", mine, state),
@@ -159,11 +160,11 @@ let tile(
   label: String!,
   mine: [PR!]!,
   state: StateFilter!,
-): Element[Msg!]! {
+): Element[Step[Dash!]!]! {
   button(
     class: if (filter == state) { "tile active" } else { "tile" },
     dataset: ["filter": toString(filter).toLower],
-    on: [onClick(Pick(filter))],
+    on: [onClick(step { d => d.pick(filter) })],
   ) {[
     span(class: "label") {
       if (ic == null) { [text(label)] } else { [icon(ic), text(label)] }
@@ -172,7 +173,7 @@ let tile(
   ]}
 }
 
-let filterBar(model: Model, f: Filters!): Element[Msg!]! {
+let filterBar(model: Model, f: Filters!): Element[Step[Dash!]!]! {
   let repos = if (model == null) { [] } else { model.mine.map { p => p.repo }.uniq.sort }
   div(class: "filters", id: "filters", hidden: model == null) {[
     input(
@@ -180,18 +181,18 @@ let filterBar(model: Model, f: Filters!): Element[Msg!]! {
       id: "q",
       value: f.q,
       placeholder: "Filter by title, repo, branch, #number…",
-      on: [onInput { v => Search(v) }],
+      on: [onInput { v => step { d => d.searchFor(v) } }],
     ),
-    select(id: "repo", on: [onChange { v => PickRepo(v) }]) {
+    select(id: "repo", on: [onChange { v => step { d => d.pickRepo(v) } }]) {
       [option("All repositories", value: "", selected: f.repo == "")]
         + repos.map { r => option(r, value: r, selected: f.repo == r) }
     },
     label {[
-      input(type: InputType.CHECKBOX, id: "drafts", checked: f.drafts, on: [onCheck { c => ShowDrafts(c) }]),
+      input(type: InputType.CHECKBOX, id: "drafts", checked: f.drafts, on: [onCheck { c => step { d => d.showDrafts(c) } }]),
       text(" Drafts"),
     ]},
     label {[
-      input(type: InputType.CHECKBOX, id: "show-merged", checked: f.merged, on: [onCheck { c => ShowMerged(c) }]),
+      input(type: InputType.CHECKBOX, id: "show-merged", checked: f.merged, on: [onCheck { c => step { d => d.showMerged(c) } }]),
       text(" Merged"),
     ]},
   ]}
@@ -226,7 +227,7 @@ let visible(model: Model!, f: Filters!): [PR!]! {
   }
 }
 
-let mine(d: Dash!, model: Model!, clock: Clock!): [Node[Msg!]!]! {
+let mine(d: Dash!, model: Model!, clock: Clock!): [Node[Step[Dash!]!]!]! {
   let shown = visible(model, d.filters)
   if (shown.isEmpty) {
     let why = if (model.mine.isEmpty) {
@@ -240,7 +241,7 @@ let mine(d: Dash!, model: Model!, clock: Clock!): [Node[Msg!]!]! {
     shown.filter { p => p.repo == r }.map { p => p.created.unixMs }.max ?? 0
   }
   repos.flatMap { repo =>
-    let heading: Node[Msg!]! = div(class: "repo-h") {[
+    let heading: Node[Step[Dash!]!]! = div(class: "repo-h") {[
       a(repo, href: "https://github.com/${repo}/pulls", target: "_blank", rel: "noopener"),
     ]}
     [heading] + unitsFor(shown.filter { p => p.repo == repo }).flatMap { u =>
@@ -248,17 +249,17 @@ let mine(d: Dash!, model: Model!, clock: Clock!): [Node[Msg!]!]! {
         prRow(m.pr, m.depth, u.isStack, d.expanded.contains(m.pr.key), clock)
       }
       if (u.isStack) {
-        let s: Node[Msg!]! = div(class: "stack") {
+        let s: Node[Step[Dash!]!]! = div(class: "stack") {
           let base = u.members[0]!.pr.baseRef
           let refreshing = d.refreshing(repo)
-          let head: Node[Msg!]! = div(class: "stack-h") {[
+          let head: Node[Step[Dash!]!]! = div(class: "stack-h") {[
             text("stack · ${u.members.length} PRs · base ${base} "),
             button(
               if (refreshing) { "↻ loading…" } else { "↻ refresh" },
               class: "stack-refresh",
               title: "Refresh this repository",
               disabled: refreshing,
-              on: [onClick(RefreshRepo(repo))],
+              on: [onClick(step { d => d.refreshRepo(repo) })],
             ),
           ]}
           [head] + rows
@@ -277,8 +278,8 @@ let prRow(
   inStack: Boolean!,
   open: Boolean!,
   clock: Clock!,
-): Node[Msg!]! {
-  let tree: [Node[Msg!]!]! = if (depth > 0) {
+): Node[Step[Dash!]!]! {
+  let tree: [Node[Step[Dash!]!]!]! = if (depth > 0) {
     [span("└─", class: "tree", style: "padding-left:${(depth - 1) * 14}px")]
   } else {
     []
@@ -291,7 +292,7 @@ let prRow(
       # Clicking the row toggles its details, but not clicking the details:
       # the row's padding is the head's, so the head is all there is to
       # click.
-      let summary: Node[Msg!]! = div(class: "head", on: [onClick(Expand(pr.key))]) {[
+      let summary: Node[Step[Dash!]!]! = div(class: "head", on: [onClick(step { d => d.expand(pr.key) })]) {[
         div(class: "top") {
           tree + [
             a(pr.title, class: "title", href: pr.url, target: "_blank", rel: "noopener"),
@@ -306,8 +307,8 @@ let prRow(
   ]}
 }
 
-let meta(pr: PR!, inStack: Boolean!): [Node[Msg!]!]! {
-  let chips: [Node[Msg!]!]! = []
+let meta(pr: PR!, inStack: Boolean!): [Node[Step[Dash!]!]!]! {
+  let chips: [Node[Step[Dash!]!]!]! = []
   if (pr.draft) { chips += [chip(Icon.DRAFT, "draft", dashed: true)] }
   if (pr.conflicts) { chips += [chip(Icon.CONFLICT, "merge conflicts")] }
   if (pr.ciFail) {
@@ -331,7 +332,7 @@ let meta(pr: PR!, inStack: Boolean!): [Node[Msg!]!]! {
   } else if (pr.reviewRequired) {
     chips += [chip(Icon.REVIEW, awaitingText(pr.requested))]
   }
-  let hints: [Node[Msg!]!]! = []
+  let hints: [Node[Step[Dash!]!]!]! = []
   if (!inStack and pr.baseRef != "main" and pr.baseRef != "master") {
     hints += [span("→ ${pr.baseRef}", class: "lbl")]
   }
@@ -344,8 +345,8 @@ let meta(pr: PR!, inStack: Boolean!): [Node[Msg!]!]! {
     + hints
 }
 
-let details(pr: PR!, clock: Clock!): Node[Msg!]! {
-  let rows: [Node[Msg!]!]! = [
+let details(pr: PR!, clock: Clock!): Node[Step[Dash!]!]! {
+  let rows: [Node[Step[Dash!]!]!]! = [
     row("branch", [code("${pr.headRef} → ${pr.baseRef}")]),
     row(
       "activity",
@@ -364,7 +365,7 @@ let details(pr: PR!, clock: Clock!): Node[Msg!]! {
     s += " (of ${pr.checksTotal}${shown})"
     rows += [row("checks", [text(s)])]
     if (!pr.failing.isEmpty) {
-      let items: [Node[Msg!]!]! = pr.failing.takeFirst(15).map { c =>
+      let items: [Node[Step[Dash!]!]!]! = pr.failing.takeFirst(15).map { c =>
         li {[
           if (c.url != null) {
             a(c.name, href: c.url, target: "_blank", rel: "noopener")
@@ -375,7 +376,7 @@ let details(pr: PR!, clock: Clock!): Node[Msg!]! {
           span(c.state.toLower, class: "lbl"),
         ]}
       }
-      let more: [Node[Msg!]!]! = if (pr.failing.length > 15) {
+      let more: [Node[Step[Dash!]!]!]! = if (pr.failing.length > 15) {
         [li("+${pr.failing.length - 15} more", class: "lbl")]
       } else {
         []
@@ -383,7 +384,7 @@ let details(pr: PR!, clock: Clock!): Node[Msg!]! {
       rows += [row("failing", [ul { items + more }])]
     }
   }
-  let reviews: [[Node[Msg!]!]!]! = []
+  let reviews: [[Node[Step[Dash!]!]!]!]! = []
   if (!pr.approvedBy.isEmpty) {
     reviews += [[icon(Icon.OK), text(" approved: ${pr.approvedBy.join(", ")}")]]
   }
@@ -405,11 +406,11 @@ let details(pr: PR!, clock: Clock!): Node[Msg!]! {
   div(class: "details") { rows }
 }
 
-let row(key: String!, value: [Node[Msg!]!]!): Node[Msg!]! {
+let row(key: String!, value: [Node[Step[Dash!]!]!]!): Node[Step[Dash!]!]! {
   div(class: "row") { [span(key, class: "k")] + value }
 }
 
-let histogram(model: Model!, clock: Clock!): [Node[Msg!]!]! {
+let histogram(model: Model!, clock: Clock!): [Node[Step[Dash!]!]!]! {
   # By day on the visitor's clock.
   let counts: Map[Int!]! = model.history.reduce([:]) { m, at =>
     let k = at.local(clock.offsetMinutes).dayKey
@@ -457,7 +458,7 @@ let histogram(model: Model!, clock: Clock!): [Node[Msg!]!]! {
   ]
 }
 
-let recentlyMerged(model: Model!, f: Filters!, clock: Clock!): [Node[Msg!]!]! {
+let recentlyMerged(model: Model!, f: Filters!, clock: Clock!): [Node[Step[Dash!]!]!]! {
   let shown = model.merged.filter { p =>
     matches(p.haystack, f.q) and inRepo(p.repo, f)
   }
