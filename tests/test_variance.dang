@@ -1,0 +1,147 @@
+# Declared variance: a generic type's parameter marked + is covariant, one
+# marked - contravariant, and a bare one invariant.
+
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Animal {
+  name: String!
+}
+
+# A covariant parameter is only produced: by fields, by method results, and
+# by the argument of a block a method takes (an argument of an argument).
+type Src[+a] {
+  value: a
+
+  map[b](&fn(x: a): b): Src[b]! { Src(fn(value)) }
+
+  each(&fn(x: a): Boolean!): Boolean! { fn(value) }
+
+  both: [a!]! { [value!, value!] }
+}
+
+let cats: Src[Cat!]! = Src(Cat("tom"))
+let animals: Src[Animal!]! = cats
+assert { animals.value.name == "tom" }
+assert { animals.map { a => a.name }.value == "tom" }
+assert { animals.each { a => a.name == "tom" } }
+assert { animals.both.length == 2 }
+
+# Nullability varies too: a Src[Cat!] is a Src[Cat].
+let maybe: Src[Cat]! = cats
+assert { maybe.value!.meow == "meow" }
+
+# Writing a field through the wider type copies the value at that type, and
+# leaves the narrower one alone.
+let widened = { let w: Src[Animal!]! = cats; w.value = Dog("rex"); w }
+assert { widened.value.name == "rex" }
+assert { cats.value.meow == "meow" }
+
+# Joins: instances of a covariant type for different arguments meet at
+# their arguments' common supertype.
+let pair = [Src(Cat("a")), Src(Dog("b"))]
+let pairAsAnimals: [Src[Animal!]!]! = pair
+assert { pairAsAnimals.map { s => s.value.name } == ["a", "b"] }
+let either = if (cats.value.name == "tom") { Src(Dog("d")) } else { cats }
+assert { either.value.name == "d" }
+
+# Generic functions take the covariant instances as they are.
+names[a](srcs: [Src[a]!]!, &name(x: a): String!): [String!]! {
+  srcs.map { s => name(s.value) }
+}
+
+assert { names([Src(Cat("x")), Src(Dog("y"))]) { a => a.name } == ["x", "y"] }
+
+# A contravariant parameter is only consumed.
+type Sink[-a] {
+  take(x: a): String! { raise "unset" }
+
+  # The block gives an a: produced inside an argument, consumed overall.
+  takeFrom(&give: a): String! { take(give) }
+}
+
+let animalSink(&f(x: Animal!): String!): Sink[Animal!]! {
+  let s: Sink[Animal!]! = Sink
+  s.take = &f
+  s
+}
+
+let anySink = animalSink { a => "took ${a.name}" }
+let catSink: Sink[Cat!]! = anySink
+assert { catSink.take(Cat("felix")) == "took felix" }
+assert { catSink.takeFrom { Cat("kit") } == "took kit" }
+
+# Both at once, and a parameter that stays invariant.
+type Fn[-a, +b, c] {
+  tag: c
+
+  run(x: a): b { raise "unset" }
+}
+
+let lengthOf(&f(x: Animal!): Cat!): Fn[Animal!, Cat!, Int!]! {
+  let fn: Fn[Animal!, Cat!, Int!]! = Fn(1)
+  fn.run = &f
+  fn
+}
+
+let narrowed: Fn[Dog!, Animal!, Int!]! = lengthOf { a => Cat(a.name + "!") }
+assert { narrowed.run(Dog("rex")).name == "rex!" }
+
+# A covariant interface, and an implementation that is covariant too, so
+# that a pattern on it can tell its values apart by origin.
+interface Source[+a] {
+  get: a
+}
+
+type Const[+a] implements Source[a] {
+  value: a
+
+  get: a { value }
+}
+
+let src: Source[Animal!]! = Const(Cat("c"))
+assert { src.get.name == "c" }
+let matched = case (src) {
+  c: Const[Animal!]! => c.value.name
+  else => "?"
+}
+assert { matched == "c" }
+
+# A covariant union of covariant members.
+type Lft[+a] {
+  value: a
+}
+
+type Rgt[+b] {
+  value: b
+}
+
+union Either[+a, +b] = Lft[a] | Rgt[b]
+
+let eithers: [Either[Animal!, Int!]!]! = [Lft(Cat("l")), Lft(Dog("m")), Rgt(3)]
+let described = eithers.map { e =>
+  case (e) {
+    l: Lft[Animal!]! => l.value.name
+    r: Rgt[Int!]! => toString(r.value)
+  }
+}
+assert { described == ["l", "m", "3"] }
+
+# Recursive covariant types.
+type Chain[+a] {
+  head: a
+  rest: Chain[a] = null
+}
+
+let catChain = Chain(Cat("one"), rest: Chain(Cat("two")))
+let animalChain: Chain[Animal!]! = catChain
+assert { animalChain.rest!.head.name == "two" }
+
+print("variance ok")

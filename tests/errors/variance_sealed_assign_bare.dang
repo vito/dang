@@ -1,0 +1,10 @@
+# ...nor by its bare name. A contravariant type's method that produces its
+# parameter is sealed the same way.
+type Source[-a] {
+  echo(x: a): a { x }
+
+  echoing(&f(x: a): a): Source[a]! {
+    echo = &f
+    self
+  }
+}
