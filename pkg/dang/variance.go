@@ -60,6 +60,10 @@ func checkDeclaredVariance(t *Type, params []*TypeParam, node SourceLocatable) e
 			if mt == nil {
 				continue
 			}
+			// A field typed by its initializer (`pub take = &takeAny`)
+			// may have weak parts the type's own code pinned to a
+			// parameter since (`self.take = &f`).
+			mt = hm.ResolveWeak(mt)
 			bad := varianceViolation(mt, p, declared)
 			if bad == nil {
 				continue
