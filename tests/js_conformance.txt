@@ -199,6 +199,7 @@ pass test_interface_structural.dang
 pass test_interface_to_interface.dang
 pass test_interface_values_in_context.dang
 pass test_invalid_utf8.dang
+pass test_js_bindings.dang
 pass test_json.dang
 pass test_json_encode_key_order.dang
 pass test_json_encode_options.dang

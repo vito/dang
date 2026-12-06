@@ -36,6 +36,9 @@ type JSOptions struct {
 	// Global names the variable the program's exports are assigned to.
 	// Defaults to "Dang".
 	Global string
+	// Dev makes a development build: the values @js bindings receive are
+	// deep-frozen, so a binding mutating its input throws.
+	Dev bool
 	// Queries, if set, collects what the program may query (see
 	// QueryManifest).
 	Queries *QueryManifest
@@ -223,6 +226,13 @@ type jsGen struct {
 	// frags are the classes of inline fragments' results (see fragments).
 	frags []string
 
+	// jsMods are the JS modules @js bindings inlined, by path (nil for one
+	// that failed to load), in jsModOrder's order; jsErrorDecl is std JS's
+	// JSError, emitted for them (see jsgen_ffi.go).
+	jsMods      map[string]*jsInlined
+	jsModOrder  []*jsInlined
+	jsErrorDecl *jsDecl
+
 	// schemaDecls are the GraphQL schema types declared, and schemaIDs
 	// number the schemas (see schemaTypeDecl).
 	schemaDecls map[schemaKey]*jsDecl
@@ -362,6 +372,9 @@ func (g *jsGen) addForm(file *jsFile, form Node) {
 		file.imports[f.Name.Name] = sub
 	case *FieldDecl:
 		d := &jsDecl{mod: m, file: file, name: f.Name.Name, node: f}
+		if b := jsBindingOf(f.Directives, f.Name.Name); b != nil && f.funDecl() == nil {
+			g.failAt(b.app, "@js binds functions, and %s is not one", f.Name.Name)
+		}
 		switch {
 		case f.funDecl() != nil:
 			d.kind = jsDeclFunc
@@ -518,12 +531,14 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	var out strings.Builder
 	fmt.Fprintf(&out, "var %s = (() => {\n\"use strict\";\n", g.opts.Global)
 	out.WriteString(jsRuntime)
+	out.WriteString(g.jsModules())
 	out.WriteString("\n// ---- compiled Dang ----\n")
 	out.WriteString(strings.Join(g.bases, ""))
 	out.WriteString(g.descTable())
 	out.WriteString(body.String())
 	out.WriteString(g.ifaceAliasJS())
 	out.WriteString(g.elemTable())
+	out.WriteString(g.jsSetup())
 	out.WriteString(strings.Join(g.frags, ""))
 	out.WriteString(stmts.String())
 	// Exports: the main module's public declarations.
@@ -648,6 +663,9 @@ func (g *jsGen) emitDecl(d *jsDecl) string {
 }
 
 func (g *jsGen) topFunction(d *jsDecl, f *FunDecl) string {
+	if b := jsBindingOf(f.Directives, d.name); b != nil {
+		return g.jsBindingFunction(d, f, b)
+	}
 	fn := g.newFn(nil, d.file, false)
 	sc := newJSScope(nil)
 	params := g.params(fn, sc, &f.FunctionBase)
