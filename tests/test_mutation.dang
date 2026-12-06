@@ -74,6 +74,41 @@ let made = GraphQL.send(
 )
 assert { made.name == "Gus" }
 
+# A list of mutation blocks is a batch, which is fine to build as long as
+# it goes somewhere: each is sent once here
+let batch = ["Hal", "Ida"].map { n =>
+  GraphQL.mutation {
+    Mutation.createUser(input: {{name: n, email: n + "@example.com"}}).{{name}}
+  }
+}
+batch.each { m => assert { m.document != "" } }
+let batched = batch.map { m => GraphQL.send(m).name }
+assert { batched == ["Hal", "Ida"] }
+
+# A local declared empty and assigned its batch later drops nothing
+let sendAll(names: [String!]!): [String!]! {
+  let pending: [GraphQL.Mutation[{{name: String!}}!]!]! = []
+  pending = names.map { n =>
+    GraphQL.mutation {
+      Mutation.createUser(input: {{name: n, email: n + "@example.com"}}).{{name}}
+    }
+  }
+  pending.map { m => GraphQL.send(m).name }
+}
+
+assert { sendAll(["Jo"]) == ["Jo"] }
+
+# So does one declared with no value
+let sendOne(name: String!): String! {
+  let one: GraphQL.Mutation[{{name: String!}}!]
+  one = GraphQL.mutation {
+    Mutation.createUser(input: {{name, email: name + "@example.com"}}).{{name}}
+  }
+  GraphQL.send(one!).name
+}
+
+assert { sendOne("Kit") == "Kit" }
+
 # Delete a created user (returns scalar directly)
 # Use alice's id to avoid mutating seed data used by other tests
 assert { Mutation.deleteUser(id: alice.id) == true }

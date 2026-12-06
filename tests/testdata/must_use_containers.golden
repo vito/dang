@@ -1,0 +1,66 @@
+5 inference errors:
+
+Error 1:
+[1m[31mError:[0m this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_containers.dang:10:3[0m
+ [2m    |[0m
+ [2m  8 | [0m
+ [2m  9 | statement: Int! {[0m
+ [2m[34m[1m 10 | [0m  [GraphQL.mutation { Mutation.deleteUser(id: "User:1") }]
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 11 |   1[0m
+ [2m 12 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_containers.dang:15:3[0m
+ [2m    |[0m
+ [2m 13 | [0m
+ [2m 14 | mapped: Int! {[0m
+ [2m[34m[1m 15 | [0m  names.map { n =>
+[2m         [31m^^^^^^^^^^^^^^^^[0m
+ [2m 16 |     GraphQL.mutation {[0m
+ [2m 17 |       Mutation.createUser(input: {{name: n, email: n + "@example.com"}}).{{id}}[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m this mutation is never sent: nothing reads `r`; a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_containers.dang:24:3[0m
+ [2m    |[0m
+ [2m 22 | [0m
+ [2m 23 | unread: Int! {[0m
+ [2m[34m[1m 24 | [0m  let r = {{gone: GraphQL.mutation { Mutation.deleteUser(id: "User:1") }}}
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 25 |   1[0m
+ [2m 26 | }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_containers.dang:30:3[0m
+ [2m    |[0m
+ [2m 28 | copied: Int! {[0m
+ [2m 29 |   let ms = [GraphQL.mutation { Mutation.deleteUser(id: "User:1") }][0m
+ [2m[34m[1m 30 | [0m  ms.map { m => m }
+[2m         [31m^^^^^^^^^^^^^^^^^[0m
+ [2m 31 |   1[0m
+ [2m 32 | }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_containers.dang:35:3[0m
+ [2m    |[0m
+ [2m 33 | [0m
+ [2m 34 | shown: Int! {[0m
+ [2m[34m[1m 35 | [0m  names.map { n =>
+[2m         [31m^^^^^^^^^^^^^^^^[0m
+ [2m 36 |     GraphQL.mutation {[0m
+ [2m 37 |       Mutation.createUser(input: {{name: n, email: n + "@example.com"}}).{{id}}[0m
+ [2m    |[0m
+
