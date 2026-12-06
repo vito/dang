@@ -36,12 +36,15 @@ Where the JS backend stops as it runs:
   generic function called directly or a generic type's instance (`Box(1.0)`)
 - a `case` whose operand or arms may be two types whose values are all
   strings in JS, such as `String!` and `ID!`
-- a regexp JS can't read as RE2 does: case-insensitivity that changes after
-  the pattern's start (`a(?i)b`), `\b` case-insensitively, a negated POSIX
-  class of letters case-insensitively, or anything JS rejects. Otherwise a
-  pattern is translated to JS's syntax as RE2 reads it (`\s`, `.`, `(?m)`,
-  `(?U)`, `\p{Greek}`, POSIX classes, `\Q…\E`), and matches, replacements
-  (`$1x` names group `1x`), splits and empty matches follow Go's rules
+- a regexp JS can't match as RE2 does: case-insensitivity that changes after
+  the pattern's start (`a(?i)b`); `\b`, or a negated class of letters inside
+  brackets, case-insensitively; a repetition of what can match empty
+  (`(|a)*`); a repeated group with a capture some repetitions skip
+  (`(?:(a)|b)*`); or anything JS rejects. Otherwise a pattern is translated
+  to JS's syntax as RE2 reads it (`\s`, `.`, `(?m)`, `(?U)`, `\p{Greek}`,
+  POSIX classes, `\Q…\E`); one RE2 rejects raises the error the interpreter
+  does; and matches, replacements (`$1x` names group `1x`), splits and empty
+  matches follow Go's rules
 
 Where a GraphQL response breaks the schema the code was checked against in
 one of these ways, both decode it the same way. A schema grows, so what it
