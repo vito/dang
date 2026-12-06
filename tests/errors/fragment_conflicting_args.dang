@@ -1,0 +1,10 @@
+# A spread and a sibling selecting one key with different arguments.
+
+import Test
+
+fragment Recent on User {{posts(first: 2).{{pageInfo.{{hasNextPage}}}}}}
+
+let u = primaryUser.{{
+  ...Recent,
+  posts(first: 5).{{posts.{{title}}}}
+}}

@@ -226,6 +226,16 @@ func (a *Analysis) References(path string, pos Pos) []Location {
 }
 
 func (a *Analysis) refSymbol(path string, r *ref) *Symbol {
+	if r.spread != nil && r.decl == nil {
+		// A fragment the Source doesn't declare: an import's.
+		sym := &Symbol{Name: r.sym.Name, Kind: KindFragment, Range: r.rng, Node: r.spread}
+		if f := r.spread.Fragment; f != nil {
+			sym.Doc = f.DocString
+			sym.Type = f.RecordString()
+			sym.Decl = f
+		}
+		return sym
+	}
 	if r.decl != nil {
 		sym := a.declSymbol(r.decl, r.rng, r.sym)
 		if t := r.sym.GetInferredType(); t != nil {
@@ -265,7 +275,10 @@ func (a *Analysis) declSymbol(d *decl, rng Range, node dang.Node) *Symbol {
 		Node:       node,
 		Decl:       d.node,
 	}
-	if d.node != nil {
+	if f, ok := d.node.(*dang.FragmentDecl); ok {
+		// A fragment's name is the type of the record it selects.
+		sym.Type = f.RecordString()
+	} else if d.node != nil {
 		if t := d.node.GetInferredType(); t != nil {
 			sym.Type = dang.FormatType(t)
 		}
@@ -312,12 +325,15 @@ type decl struct {
 	value *Range
 }
 
-// ref is a reference to a name, a *dang.Symbol in value position.
+// ref is a reference to a name, a *dang.Symbol in value position, or the
+// name of a named fragment's spread.
 type ref struct {
 	path string
 	sym  *dang.Symbol
 	rng  Range
 	decl *decl // nil if not declared in the Source
+	// spread is the spread whose fragment's name sym is.
+	spread *dang.FragmentSpread
 }
 
 // selectRef is a field selected from a value: recv.name.
@@ -430,6 +446,12 @@ func (idx *symbolIndex) index(path string, file *dang.FileBlock) {
 		case *dang.Select:
 			if n.Field != nil && n.Field.Loc != nil {
 				idx.selects = append(idx.selects, &selectRef{path: path, sel: n, rng: nameRange(n.Field.Loc, n.Field.Name)})
+			}
+		case *dang.FragmentSpread:
+			// `...Name` names a fragment in scope; `...Lib.Name` one of
+			// Lib's, which no scope here declares.
+			if n.Name != nil && n.Name.Loc != nil {
+				idx.refs = append(idx.refs, &ref{path: path, sym: n.Name, rng: nameRange(n.Name.Loc, n.Name.Name), spread: n})
 			}
 		case *dang.ObjectDecl:
 			if loc == nil || n.Value == nil {
@@ -572,6 +594,8 @@ func (idx *symbolIndex) declare(path string, form dang.Node) []*decl {
 		return named(f.Name, KindScalar, f.DocString)
 	case *dang.UnionDecl:
 		return named(f.Name, KindUnion, f.DocString)
+	case *dang.FragmentDecl:
+		return named(f.Name, KindFragment, f.DocString)
 	}
 	return nil
 }
@@ -592,6 +616,10 @@ func uncoerced(node dang.Node) dang.Node {
 // around it declaring the name (for a block, before the reference), then
 // the top level of the other files.
 func (idx *symbolIndex) resolve(r *ref) *decl {
+	if r.spread != nil && r.spread.Qualifier != "" {
+		// Another module's fragment.
+		return nil
+	}
 	at := r.rng.Start
 	var best *lexicalScope
 	var found *decl

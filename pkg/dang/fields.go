@@ -810,6 +810,8 @@ func declareLocalType(ctx context.Context, env TypeScope, name string, kind Kind
 			// Local declarations intentionally shadow unqualified imports.
 		} else if localTypeIsQualifiedImport(env, name) {
 			return nil, fmt.Errorf("type %q conflicts with import alias", name)
+		} else if mod, ok := existing.(*Type); ok && mod.fragment != nil {
+			return nil, fmt.Errorf("type %s conflicts with fragment %s: a fragment's name is a type too", name, name)
 		} else if mod, ok := existing.(*Type); ok {
 			return mod, nil
 		} else {

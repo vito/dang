@@ -51,5 +51,11 @@ user() # nofmt test: ^f(a<C-x><C-o> => user(id┃)
 [1, 2, 3].filt # test: ^EEEa<C-x><C-o> => [1, 2, 3].filter┃
 [1, 2, 3].red # test: ^EEEa<C-x><C-o> => [1, 2, 3].reduce┃
 
+# fragment spreads and selected fields
+fragment Short on ServerInfo {{version}}
+
+serverInfo.{{...Sh}} # test: ^fha<C-x><C-o> => serverInfo.{{...Short┃}}
+serverInfo.{{plat}} # test: ^fta<C-x><C-o> => serverInfo.{{platform┃}}
+
 # chained completion
 Test.serverInfo # test: ^Ea.ver<C-x><C-o>{delay:200ms}.sp<C-x><C-o> => serverInfo.version.split┃

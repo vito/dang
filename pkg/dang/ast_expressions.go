@@ -2103,6 +2103,15 @@ type FieldSelection struct {
 
 	// Passed to the synthetic Select used to evaluate this field.
 	keepCallable bool
+
+	// origin is set on a copy of a field of a named fragment's body, made
+	// where the fragment is spread: its arguments belong to the fragment's
+	// declaration (see spreadOrigin). Nil for a field written in the
+	// selection itself.
+	origin *spreadOrigin
+	// merged lists the fields a merge of same-keyed fields stands for (see
+	// mergeSelectionFields), so that each gets the inferred type.
+	merged []*FieldSelection
 }
 
 func (f *FieldSelection) GetSourceLocation() *SourceLocation { return f.Loc }
@@ -2122,11 +2131,19 @@ func (f *FieldSelection) OutputKey() string {
 type InlineFragment struct {
 	TypeName  *Symbol
 	Qualifier string // Optional import/module qualifier (e.g. "Dagger" in ... on Dagger.Editor)
-	Fields    []*FieldSelection
-	NonNull   bool // Whether the type assertion is non-null (... on Container!)
-	Loc       *SourceLocation
+	// Items is the body as written: fields and named fragment spreads.
+	Items []SelectionItem
+	// Fields are the fields the body selects, spreads expanded (see
+	// expandSelection); the parser sets them to the fields written.
+	Fields  []*FieldSelection
+	NonNull bool // Whether the type assertion is non-null (... on Container!)
+	Loc     *SourceLocation
 
 	Inferred *Type // The concrete type module for this fragment
+
+	// spreads are the named fragments spread into the body, whose
+	// conditions the fragment's type must satisfy.
+	spreads []appliedSpread
 }
 
 func (f *InlineFragment) GetSourceLocation() *SourceLocation { return f.Loc }
@@ -2135,7 +2152,16 @@ func (f *InlineFragment) GetSourceLocation() *SourceLocation { return f.Loc }
 // or union selection like obj.{{... on User {{ name }}, ... on Post {{ title }}}}
 type ObjectSelection struct {
 	InferredTypeHolder
-	Receiver        Node
+	Receiver Node
+	// Items is the body as written: fields, inline fragments and named
+	// fragment spreads, in source order. The formatter and the editor
+	// tooling read it.
+	Items []SelectionItem
+	// Fields and InlineFragments are what the body selects: its items with
+	// named fragments expanded and same-keyed fields merged, computed from
+	// Items by inference (see expandSelection). The parser sets them to the
+	// fields and inline fragments written. Evaluation and query building
+	// read only these.
 	Fields          []*FieldSelection
 	InlineFragments []*InlineFragment // For union/interface inline fragments
 	Loc             *SourceLocation
@@ -2143,6 +2169,10 @@ type ObjectSelection struct {
 	Inferred         *Type
 	IsList           bool // TODO respect
 	ElementIsNonNull bool // Whether list elements are non-null (only used when IsList is true)
+
+	// spreads are the named fragments spread directly into this body, whose
+	// conditions the receiver must satisfy.
+	spreads []appliedSpread
 }
 
 var _ Node = (*ObjectSelection)(nil)
@@ -2153,10 +2183,34 @@ func (o *ObjectSelection) DeclaredSymbols() []string {
 }
 
 func (o *ObjectSelection) ReferencedSymbols() []string {
-	symbols := o.Receiver.ReferencedSymbols()
-	for _, frag := range o.InlineFragments {
-		symbols = append(symbols, frag.TypeName.Name)
+	var symbols []string
+	if o.Receiver != nil {
+		symbols = o.Receiver.ReferencedSymbols()
 	}
+	return append(symbols, o.bodySymbols()...)
+}
+
+// bodySymbols are the names the body refers to: its inline fragments' types
+// and the named fragments it spreads, nested selections' included.
+func (o *ObjectSelection) bodySymbols() []string {
+	var symbols []string
+	var items func([]SelectionItem)
+	items = func(list []SelectionItem) {
+		for _, item := range list {
+			switch it := item.(type) {
+			case *InlineFragment:
+				symbols = append(symbols, it.TypeName.Name)
+				items(it.Items)
+			case *FragmentSpread:
+				symbols = append(symbols, it.ReferencedSymbols()...)
+			case *FieldSelection:
+				if it.Selection != nil {
+					items(it.Selection.sourceItems())
+				}
+			}
+		}
+	}
+	items(o.sourceItems())
 	return symbols
 }
 
@@ -2174,49 +2228,61 @@ func (o *ObjectSelection) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 			return nil, fmt.Errorf("ObjectSelection.Infer: %w", err)
 		}
 
-		// Handle inline fragments (union/interface selection)
-		if len(o.InlineFragments) > 0 {
-			return o.inferInlineFragments(ctx, receiverType, env, fresh)
-		}
-
-		// Handle regular object types
-		t, err := o.inferSelectionType(ctx, receiverType, env, fresh)
-		if err != nil {
+		// Named fragments are spread before anything else: the rest sees
+		// the fields they stand for.
+		if err := expandSelection(ctx, o, env); err != nil {
 			return nil, err
 		}
-
-		// If this is a list selection, wrap the result in a list type
-		var resultType hm.Type
-		if o.IsList {
-			// Wrap the element module in NonNullType if elements are non-null
-			var elementType hm.Type = t
-			if o.ElementIsNonNull {
-				elementType = hm.NonNullType{Type: t}
-			}
-
-			listType := ListType{Type: elementType}
-
-			// If receiver was nullable, make result nullable too
-			if _, ok := receiverType.(hm.NonNullType); ok {
-				// Receiver was non-null, result should be non-null list
-				resultType = hm.NonNullType{Type: listType}
-			} else {
-				// Receiver was nullable, result should be nullable list
-				resultType = listType
-			}
-		} else {
-			// If receiver was nullable, make result nullable too
-			if _, ok := receiverType.(hm.NonNullType); ok {
-				// Receiver was non-null, result should be non-null
-				resultType = hm.NonNullType{Type: t}
-			} else {
-				// Receiver was nullable, result should be nullable
-				resultType = t
-			}
-		}
-		o.SetInferredType(resultType)
-		return resultType, nil
+		return o.inferOn(ctx, receiverType, env, fresh)
 	})
+}
+
+// inferOn infers the body, its named fragments already expanded, as a
+// selection from a value of receiverType. Infer calls it with its receiver's
+// type; a named fragment's declaration with its type condition.
+func (o *ObjectSelection) inferOn(ctx context.Context, receiverType hm.Type, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	// Handle inline fragments (union/interface selection)
+	if len(o.InlineFragments) > 0 {
+		return o.inferInlineFragments(ctx, receiverType, env, fresh)
+	}
+
+	// Handle regular object types
+	t, err := o.inferSelectionType(ctx, receiverType, env, fresh)
+	if err != nil {
+		return nil, err
+	}
+
+	// If this is a list selection, wrap the result in a list type
+	var resultType hm.Type
+	if o.IsList {
+		// Wrap the element module in NonNullType if elements are non-null
+		var elementType hm.Type = t
+		if o.ElementIsNonNull {
+			elementType = hm.NonNullType{Type: t}
+		}
+
+		listType := ListType{Type: elementType}
+
+		// If receiver was nullable, make result nullable too
+		if _, ok := receiverType.(hm.NonNullType); ok {
+			// Receiver was non-null, result should be non-null list
+			resultType = hm.NonNullType{Type: listType}
+		} else {
+			// Receiver was nullable, result should be nullable list
+			resultType = listType
+		}
+	} else {
+		// If receiver was nullable, make result nullable too
+		if _, ok := receiverType.(hm.NonNullType); ok {
+			// Receiver was non-null, result should be non-null
+			resultType = hm.NonNullType{Type: t}
+		} else {
+			// Receiver was nullable, result should be nullable
+			resultType = t
+		}
+	}
+	o.SetInferredType(resultType)
+	return resultType, nil
 }
 
 // markSelectedThrough flags the call that produces the receiver of a selection
@@ -2276,6 +2342,9 @@ func (o *ObjectSelection) inferInlineFragments(ctx context.Context, receiverType
 	if unionOrIface.Kind != UnionKind && unionOrIface.Kind != InterfaceKind {
 		return nil, NewInferError(fmt.Errorf("inline fragments require a union or interface type, got %s type %s", unionOrIface.Kind, unionOrIface), o.Receiver)
 	}
+	if err := checkSpreads(ctx, o.spreads, unionOrIface); err != nil {
+		return nil, err
+	}
 
 	// Create a narrowed union whose members only have the selected fields.
 	// This ensures downstream code (e.g. case type patterns) can only access
@@ -2303,6 +2372,10 @@ func (o *ObjectSelection) inferInlineFragments(ctx context.Context, receiverType
 			narrowedMember.SourceSchema = memberMod.SourceSchema
 			narrowedMember.Canonical = memberMod
 
+			if err := checkSpreads(ctx, frag.spreads, memberMod); err != nil {
+				return nil, err
+			}
+
 			// Validate each field in the fragment exists on the concrete type
 			// and add it to the narrowed module (including nested selections)
 			for _, field := range frag.Fields {
@@ -2312,10 +2385,11 @@ func (o *ObjectSelection) inferInlineFragments(ctx context.Context, receiverType
 					// naming it; any other error (in its arguments, say)
 					// stands as reported.
 					if _, found := memberMod.SchemeOf(field.Name); !found {
-						return nil, NewInferError(fmt.Errorf("field %s not found on type %s", field.Name, memberMod), field)
+						return nil, fieldInferError(fmt.Errorf("field %s not found on type %s", field.Name, memberMod), field)
 					}
 					return nil, err
 				}
+				field.setMergedTypes(fieldType)
 				narrowedMember.Add(field.OutputKey(), hm.NewScheme(nil, fieldType))
 				narrowedMember.SetVisibility(field.OutputKey(), PublicVisibility)
 			}
@@ -2442,6 +2516,10 @@ func (o *ObjectSelection) inferSelectionType(ctx context.Context, receiverType h
 		return nil, fmt.Errorf("ObjectSelection.inferSelectionType: expected NonNullType or TypeScope, got %T", receiverType)
 	}
 
+	if err := checkSpreads(ctx, o.spreads, rec); err != nil {
+		return nil, err
+	}
+
 	mod := NewType("", ObjectKind)
 	for _, field := range o.Fields {
 		// Selected fields (and list elements) evaluate concurrently.
@@ -2449,6 +2527,7 @@ func (o *ObjectSelection) inferSelectionType(ctx context.Context, receiverType h
 		if err != nil {
 			return nil, err
 		}
+		field.setMergedTypes(fieldType)
 		mod.Add(field.OutputKey(), hm.NewScheme(nil, fieldType))
 		// A selection is a record: its fields are public data.
 		mod.SetVisibility(field.OutputKey(), PublicVisibility)
@@ -2496,9 +2575,10 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 			Args: field.Args,
 			Loc:  field.Loc,
 		}
-		fieldType, err = funCall.Infer(ctx, env, fresh)
+		// A named fragment's arguments are expressions of its declaration.
+		fieldType, err = funCall.Infer(ctx, field.origin.argEnv(env), fresh)
 		if err != nil {
-			return nil, err
+			return nil, fieldInferError(err, field)
 		}
 	} else {
 		// No arguments - use symbol directly as before. The name is the
@@ -2507,7 +2587,7 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 		// type whose body is being inferred. It's a selection, so the same
 		// visibility rule as `x.name` applies.
 		if err := checkMemberAccessible(ctx, rec, field.Name); err != nil {
-			return nil, NewInferError(err, field)
+			return nil, fieldInferError(err, field)
 		}
 		symbol := &Symbol{
 			Name:     field.Name,
@@ -2519,9 +2599,9 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 			var notFound *nameNotFoundError
 			if errors.As(err, &notFound) && notFound.Name == field.Name {
 				// A field of the receiver, not a name in scope.
-				return nil, NewInferError(fieldNotFoundError(ctx, field.Name, rec), field)
+				return nil, fieldInferError(fieldNotFoundError(ctx, field.Name, rec), field)
 			}
-			return nil, err
+			return nil, fieldInferError(err, field)
 		}
 		field.keepCallable = symbol.keepCallable
 	}
@@ -2550,20 +2630,25 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 			return nil, err
 		}
 
-		// If the nested selection is on a list, wrap the result in a list type
+		// A selection on a nullable field is null when the field is, as
+		// evaluation has it (see ObjectSelection.nullResult).
+		_, fieldNonNull := ret.(hm.NonNullType)
+		var selType hm.Type = t
 		if field.Selection.IsList {
+			// If the nested selection is on a list, wrap the result in a list
+			// type.
 			var elementType hm.Type = t
 			if field.Selection.ElementIsNonNull {
 				elementType = hm.NonNullType{Type: elementType}
 			}
-			listType := hm.NonNullType{Type: ListType{Type: elementType}}
-			// Recorded by the lists it builds (see recordedElemType).
-			field.Selection.SetInferredType(listType)
-			return listType, nil
+			selType = ListType{Type: elementType}
 		}
-
-		field.Selection.SetInferredType(hm.NonNullType{Type: t})
-		return hm.NonNullType{Type: t}, nil
+		if fieldNonNull {
+			selType = hm.NonNullType{Type: selType}
+		}
+		// Recorded by the lists it builds (see recordedElemType).
+		field.Selection.SetInferredType(selType)
+		return selType, nil
 	}
 
 	return ret, nil
@@ -2713,28 +2798,15 @@ func (o *ObjectSelection) evalGraphQLInlineFragments(gqlVal GraphQLValue, ctx co
 		fragments = []*InlineFragment{frag}
 	}
 
-	// Build inline fragment query string
-	// We need: { __typename ... on User { name email } ... on Post { title author { name } } }
-	var fragParts []string
-	fragParts = append(fragParts, "__typename")
-	for _, frag := range fragments {
-		var fieldParts []string
-		for _, field := range frag.Fields {
-			if field.Selection != nil {
-				fieldParts = append(fieldParts, field.Name+" "+buildSelectionString(field.Selection))
-			} else {
-				fieldParts = append(fieldParts, field.Name)
-			}
-		}
-		fragParts = append(fragParts, fmt.Sprintf("... on %s { %s }", frag.TypeName.Name, strings.Join(fieldParts, " ")))
+	// { __typename ... on User { name email } ... on Post { title author { name } } }
+	query, err := o.buildInlineFragmentQuery(ctx, scope, query, fragments)
+	if err != nil {
+		return nil, err
 	}
-
-	// Use SelectMultiple to inject the raw fragment selection
-	query = query.SelectMultiple(fragParts...)
 
 	// Execute the query
 	var result any
-	err := query.Client(gqlVal.Client).Bind(&result).Execute(ctx)
+	err = query.Client(gqlVal.Client).Bind(&result).Execute(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("GraphQL inline fragments: executing query: %w", err)
 	}
@@ -2943,16 +3015,6 @@ func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *intros
 			for _, field := range frag.Fields {
 				outKey := field.OutputKey()
 				if fieldValue, exists := resultMap[outKey]; exists {
-					// Handle nested selections recursively
-					if field.Selection != nil {
-						nestedVal, err := o.convertNestedSelectionResult(fieldValue, field.Selection, schema, typeName, field.Name, typeScope, client)
-						if err != nil {
-							return nil, fmt.Errorf("converting nested field %s: %w", field.Name, err)
-						}
-						resultObject.Bind(outKey, nestedVal, PublicVisibility)
-						continue
-					}
-
 					var schemaField *introspection.Field
 					if concreteSchemaType != nil {
 						for _, candidate := range concreteSchemaType.Fields {
@@ -2962,6 +3024,25 @@ func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *intros
 							}
 						}
 					}
+
+					// Nested selections convert as they do outside a
+					// fragment: lists, nulls, enums and further fragments
+					// included.
+					if field.Selection != nil {
+						var nestedVal Value
+						var err error
+						if len(field.Selection.InlineFragments) > 0 {
+							nestedVal, err = field.Selection.convertInlineFragmentResult(fieldValue, schema, typeScope, client)
+						} else {
+							nestedVal, err = field.Selection.convertGraphQLResultToModule(fieldValue, field.Selection.Fields, schema, schemaField, typeScope, client)
+						}
+						if err != nil {
+							return nil, fmt.Errorf("converting nested field %s: %w", field.Name, err)
+						}
+						resultObject.Bind(outKey, nestedVal, PublicVisibility)
+						continue
+					}
+
 					expectedType := ""
 					var typeRef *introspection.TypeRef
 					if schemaField != nil {
@@ -2981,41 +3062,6 @@ func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *intros
 	}
 
 	return nil, fmt.Errorf("no inline fragment matched __typename %q", typeName)
-}
-
-// convertNestedSelectionResult converts a nested JSON value using the
-// inferred type from a nested ObjectSelection inside an inline fragment.
-func (o *ObjectSelection) convertNestedSelectionResult(value any, sel *ObjectSelection, schema *introspection.Schema, parentTypeName string, fieldName string, typeScope TypeScope, client graphql.Client) (Value, error) {
-	if value == nil {
-		return NullValue{}, nil
-	}
-	resultMap, ok := value.(map[string]any)
-	if !ok {
-		return ToValue(value)
-	}
-	if sel.Inferred == nil {
-		return ToValue(value)
-	}
-	mod := NewObject(sel.Inferred)
-	for _, f := range sel.Fields {
-		outKey := f.OutputKey()
-		if fv, exists := resultMap[outKey]; exists {
-			if f.Selection != nil {
-				nested, err := o.convertNestedSelectionResult(fv, f.Selection, schema, "", f.Name, typeScope, client)
-				if err != nil {
-					return nil, err
-				}
-				mod.Bind(outKey, nested, PublicVisibility)
-			} else {
-				dv, err := ToValue(fv)
-				if err != nil {
-					return nil, fmt.Errorf("converting field %s: %w", f.Name, err)
-				}
-				mod.Bind(outKey, dv, PublicVisibility)
-			}
-		}
-	}
-	return mod, nil
 }
 
 func (o *ObjectSelection) evalSelectionOnValue(val Value, ctx context.Context, scope ValueScope) (Value, error) {
@@ -3103,6 +3149,7 @@ func (o *ObjectSelection) evalFieldSelection(recv Value, field *FieldSelection, 
 	selectNode.selectedThrough = selectedThrough
 
 	var node Node = selectNode
+	callScope := scope
 	if len(field.Args) > 0 {
 		node = &FunCall{
 			Fun:             selectNode,
@@ -3110,9 +3157,16 @@ func (o *ObjectSelection) evalFieldSelection(recv Value, field *FieldSelection, 
 			Loc:             field.Loc,
 			selectedThrough: selectedThrough,
 		}
+		// The receiver is a value; only the arguments read the scope,
+		// which for a fragment's field is its declaration's.
+		argScope, err := field.argScope(ctx, scope)
+		if err != nil {
+			return nil, err
+		}
+		callScope = argScope
 	}
 
-	fieldVal, err := EvalNode(ctx, scope, node)
+	fieldVal, err := EvalNode(ctx, callScope, node)
 	if err != nil {
 		return nil, err
 	}
@@ -3146,7 +3200,7 @@ func (o *ObjectSelection) evalGraphQLSelection(gqlVal GraphQLValue, ctx context.
 		// If the server reports which field failed, highlight that specific
 		// field in the source rather than the whole selection.
 		if field := o.locateErrorField(graphqlErrorFieldPath(err)); field != nil {
-			return nil, CreateEvalError(ctx, fmt.Errorf("executing GraphQL query: %w", err), field)
+			return nil, CreateEvalError(ctx, fmt.Errorf("executing GraphQL query: %w", err), field.errorNode())
 		}
 		return nil, fmt.Errorf("ObjectSelection.evalGraphQLSelection: executing GraphQL query: %w", err)
 	}
@@ -3259,7 +3313,7 @@ func (o *ObjectSelection) buildGraphQLQuery(ctx context.Context, scope ValueScop
 				value = querybuilder.Query().SelectFields()
 			case len(field.Selection.InlineFragments) > 0:
 				// Nested inline fragments: build __typename + ... on Type { fields }
-				value, err = field.Selection.buildInlineFragmentQuery(querybuilder.Query())
+				value, err = field.Selection.buildInlineFragmentQuery(ctx, scope, querybuilder.Query(), field.Selection.InlineFragments)
 			default:
 				value, err = field.Selection.buildGraphQLQuery(ctx, scope, querybuilder.Query(), field.Selection.Fields)
 			}
@@ -3267,8 +3321,12 @@ func (o *ObjectSelection) buildGraphQLQuery(ctx context.Context, scope ValueScop
 				return nil, err
 			}
 
+			argScope, err := field.argScope(ctx, scope)
+			if err != nil {
+				return nil, err
+			}
 			for _, arg := range field.Args {
-				argVal, err := EvalNode(ctx, scope, arg.Value)
+				argVal, err := EvalNode(ctx, argScope, arg.Value)
 				if err != nil {
 					return nil, fmt.Errorf("evaluating argument %s: %w", arg.Key, err)
 				}
@@ -3289,58 +3347,26 @@ func (o *ObjectSelection) buildGraphQLQuery(ctx context.Context, scope ValueScop
 	return builder.SelectAliased(selections), nil
 }
 
-// graphQLFieldToken renders a field's GraphQL selection token, prefixing the
-// alias when one renames the field: "name" or "alias: name".
-func graphQLFieldToken(field *FieldSelection) string {
-	if field.Alias != "" && field.Alias != field.Name {
-		return field.Alias + ": " + field.Name
-	}
-	return field.Name
-}
-
-// buildInlineFragmentQuery builds a query with __typename and inline fragments
-// for use as a nested selection inside a parent field.
-func (o *ObjectSelection) buildInlineFragmentQuery(baseQuery *querybuilder.Selection) (*querybuilder.Selection, error) {
-	var fragParts []string
-	fragParts = append(fragParts, "__typename")
-	for _, frag := range o.InlineFragments {
-		var fieldParts []string
-		for _, field := range frag.Fields {
-			if field.Selection != nil {
-				// Nested selection: build sub-selection string
-				fieldParts = append(fieldParts, graphQLFieldToken(field)+" "+buildSelectionString(field.Selection))
-			} else {
-				fieldParts = append(fieldParts, graphQLFieldToken(field))
-			}
+// buildInlineFragmentQuery selects __typename and fragments on baseQuery:
+// `{ __typename ... on User { name } ... on Post { title } }`. Each
+// fragment's fields are built as any selection's are, with their aliases,
+// arguments, and nested selections and fragments. A fragment selecting no
+// fields (a lazy one) is only queried alone, on a GraphQL value (see
+// evalGraphQLLazyInlineFragments): its result is a value to select from
+// later, which a selection's result, data, can't be.
+func (o *ObjectSelection) buildInlineFragmentQuery(ctx context.Context, scope ValueScope, baseQuery *querybuilder.Selection, fragments []*InlineFragment) (*querybuilder.Selection, error) {
+	entries := []querybuilder.SelectionField{{Name: "__typename"}}
+	for _, frag := range fragments {
+		if len(frag.Fields) == 0 {
+			return nil, fmt.Errorf("... on %s selects no fields: a fragment without fields narrows a value only on its own, outside a selection", frag.TypeName.Name)
 		}
-		fragParts = append(fragParts, fmt.Sprintf("... on %s { %s }", frag.TypeName.Name, strings.Join(fieldParts, " ")))
-	}
-	return baseQuery.SelectMultiple(fragParts...), nil
-}
-
-// buildSelectionString recursively builds a GraphQL selection set string
-// like "{ name login }" from an ObjectSelection.
-func buildSelectionString(sel *ObjectSelection) string {
-	var parts []string
-	for _, field := range sel.Fields {
-		if field.Selection != nil {
-			parts = append(parts, graphQLFieldToken(field)+" "+buildSelectionString(field.Selection))
-		} else {
-			parts = append(parts, graphQLFieldToken(field))
+		sub, err := o.buildGraphQLQuery(ctx, scope, querybuilder.Query(), frag.Fields)
+		if err != nil {
+			return nil, err
 		}
+		entries = append(entries, querybuilder.SelectionField{Name: "... on " + frag.TypeName.Name, Sub: sub})
 	}
-	for _, frag := range sel.InlineFragments {
-		var fieldParts []string
-		for _, field := range frag.Fields {
-			if field.Selection != nil {
-				fieldParts = append(fieldParts, graphQLFieldToken(field)+" "+buildSelectionString(field.Selection))
-			} else {
-				fieldParts = append(fieldParts, graphQLFieldToken(field))
-			}
-		}
-		parts = append(parts, fmt.Sprintf("... on %s { %s }", frag.TypeName.Name, strings.Join(fieldParts, " ")))
-	}
-	return "{ " + strings.Join(parts, " ") + " }"
+	return baseQuery.SelectAliased(entries), nil
 }
 
 func (o *ObjectSelection) convertGraphQLResultToModule(result any, fields []*FieldSelection, schema *introspection.Schema, parentField *introspection.Field, typeScope TypeScope, client graphql.Client) (Value, error) {
@@ -3477,19 +3503,25 @@ func (o *ObjectSelection) Walk(fn func(Node) bool) {
 	if o.Receiver != nil {
 		o.Receiver.Walk(fn)
 	}
-	walkFieldSelections(o.Fields, fn)
-	for _, frag := range o.InlineFragments {
-		walkFieldSelections(frag.Fields, fn)
-	}
+	// The body as written: an expanded fragment's fields are walked where
+	// the fragment is declared.
+	walkSelectionItems(o.sourceItems(), fn)
 }
 
-func walkFieldSelections(fields []*FieldSelection, fn func(Node) bool) {
-	for _, field := range fields {
-		for _, arg := range field.Args {
-			arg.Value.Walk(fn)
-		}
-		if field.Selection != nil {
-			field.Selection.Walk(fn)
+func walkSelectionItems(items []SelectionItem, fn func(Node) bool) {
+	for _, item := range items {
+		switch it := item.(type) {
+		case *FieldSelection:
+			for _, arg := range it.Args {
+				arg.Value.Walk(fn)
+			}
+			if it.Selection != nil {
+				it.Selection.Walk(fn)
+			}
+		case *InlineFragment:
+			walkSelectionItems(it.sourceItems(), fn)
+		case *FragmentSpread:
+			it.Walk(fn)
 		}
 	}
 }
