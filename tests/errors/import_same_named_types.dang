@@ -1,0 +1,18 @@
+# Two different modules each declaring a type of one name declare two
+# types, though both print alike: Gadgets' Widget is not Util's, and its Node
+# is not View's. The errors say which module each comes from. (One module
+# imported by several others is one module, whose types are the same for all
+# of them: see test_import_diamond.)
+import Gadgets
+import Util
+import View
+
+let w: Util.Widget! = Gadgets.Widget
+
+let n: View.Node[String!]! = Gadgets.label("hi")
+
+type Hello implements Component[String!] {
+  update(msg: String!): Component[String!]! { self }
+
+  view(ev: Events[String!]!): Gadgets.Node[String!]! { Gadgets.label("hi") }
+}

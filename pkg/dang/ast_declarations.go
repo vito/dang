@@ -2,10 +2,16 @@ package dang
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"weak"
 
 	"github.com/Khan/genqlient/graphql"
 	"github.com/vito/dang/v2/pkg/hm"
@@ -1768,6 +1774,11 @@ type ImportDecl struct {
 	// are stashed for GraphQL imports.
 	dangMod *dangModule
 
+	// unbound is set when the native module failed its check: the public
+	// names it declares, which the import would have bound unqualified, for
+	// their uses to fail quietly (see inferImportsPhaseResilient).
+	unbound []string
+
 	// Prepared source retains schema/type metadata, never a client. Evaluation
 	// resolves this import against the current invocation's configuration.
 	prepared bool
@@ -1807,17 +1818,19 @@ type ImportConfig struct {
 type importConfigsKey struct{}
 type schemaModuleCacheKey struct{}
 
-// WithSchemaModuleCache attaches a name-keyed schema-module cache to ctx. The
-// cache is consulted by ImportDecl.Infer so every ImportDecl with the same
-// name — whether at file top level, in a sibling file, or nested inside a
-// block — gets the same *Type identity. Without a shared cache, each
-// TypeScopeFromSchema call produces a distinct module and types fail to unify.
+// WithSchemaModuleCache attaches a schema-module cache to ctx. The cache is
+// consulted by ImportDecl.Infer so every import of the same schema under the
+// same name — whether at file top level, in a sibling file, nested inside a
+// block, or in another module of the build — gets the same *Type identity.
+// Without a shared cache, each TypeScopeFromSchema call produces a distinct
+// module and types fail to unify. See schemaModuleKey for what identifies a
+// schema.
 //
 // Callers that want the cache to persist across multiple inference passes
 // (the LSP, for instance, where each keystroke is a fresh pass over the same
 // directory) construct the cache themselves and reuse it. ContextWithImportConfigs
 // auto-creates a per-call cache when none is attached, so one-shot callers
-// don't have to.
+// don't have to, and the modules a build compiles inherit it.
 func WithSchemaModuleCache(ctx context.Context, cache *sync.Map) context.Context {
 	return context.WithValue(ctx, schemaModuleCacheKey{}, cache)
 }
@@ -1837,25 +1850,97 @@ func importConfigsFromContext(ctx context.Context) []ImportConfig {
 	return configs
 }
 
-// sharedImportModule looks up the cached schema module for name in ctx. The
-// cache is populated lazily by ImportDecl.Infer the first time a given import
-// name is resolved, so subsequent inferences reuse the same module.
-func sharedImportModule(ctx context.Context, name string) TypeScope {
-	cache, _ := ctx.Value(schemaModuleCacheKey{}).(*sync.Map)
-	if cache == nil {
-		return nil
-	}
-	v, ok := cache.Load(name)
-	if !ok {
-		return nil
-	}
-	return v.(TypeScope)
+// schemaModuleKey identifies a schema module in the schema-module cache: the
+// import's name and the schema's content.
+//
+// The content, not where it came from: two modules that each import one API,
+// through sessions or endpoints of their own, get one set of types, so a User
+// one returns is a User to the other. (A Dagger module's own schema, which
+// adds its functions, differs from the plain API a library introspects, and
+// so does not share them.) Values still keep their own import's client (see
+// ImportDecl.Eval), so each module talks to the endpoint it configured. A
+// schema's types are qualified by the import's name (Test.User), and within
+// a module two names for one schema are two namespaces (an enum value both
+// provide is ambiguous), so the name is part of the key too.
+type schemaModuleKey struct {
+	name   string
+	schema string // schemaFingerprint
 }
 
-func cacheImportModule(ctx context.Context, name string, mod TypeScope) {
-	if cache, ok := ctx.Value(schemaModuleCacheKey{}).(*sync.Map); ok {
-		cache.Store(name, mod)
+// schemaFingerprintKey keys a schema's memoized fingerprint in the cache. The
+// pointer is weak, and the entry goes with the schema: a cache can outlive
+// many schemas (the LSP keeps one per directory, and re-resolves imported
+// modules' dang.toml every pass), and must not keep them alive.
+type schemaFingerprintKey struct {
+	schema weak.Pointer[introspection.Schema]
+}
+
+// schemaFingerprint returns a digest of schema's content, memoized per
+// schema in cache, since a module's imports of one schema share its pointer.
+func schemaFingerprint(cache *sync.Map, schema *introspection.Schema) string {
+	key := schemaFingerprintKey{weak.Make(schema)}
+	if v, ok := cache.Load(key); ok {
+		return v.(string)
 	}
+	// Schemas are plain data: ParentObject, the one back-pointer, isn't
+	// marshaled.
+	data, err := json.Marshal(schema)
+	if err != nil {
+		// Unreachable for plain data; fall back to the schema's identity.
+		return fmt.Sprintf("%p", schema)
+	}
+	sum := sha256.Sum256(data)
+	fp := hex.EncodeToString(sum[:])
+	if _, loaded := cache.LoadOrStore(key, fp); !loaded {
+		runtime.AddCleanup(schema, func(key schemaFingerprintKey) { cache.Delete(key) }, key)
+	}
+	return fp
+}
+
+// introspectedSchemaKey keys the schema introspected through a client in the
+// Dang-module cache (see introspectOnce).
+type introspectedSchemaKey struct {
+	client graphql.Client
+	dagger bool
+}
+
+// introspectOnce introspects the schema of an import that names none, once
+// per client per build: every import of it then shares one schema, and so
+// one schema module, even if the server lists its types in another order on
+// another request. The schemas are kept in the Dang-module cache, which lasts
+// one build, rather than the schema-module cache, which the LSP keeps across
+// passes that each make new clients for imported modules.
+func introspectOnce(ctx context.Context, client graphql.Client, dagger bool) (*introspection.Schema, error) {
+	cache := dangModuleCacheFromContext(ctx)
+	if cache == nil || client == nil || !reflect.TypeOf(client).Comparable() {
+		return introspectSchema(ctx, client, dagger)
+	}
+	key := introspectedSchemaKey{client: client, dagger: dagger}
+	if v, ok := cache.Load(key); ok {
+		return v.(*introspection.Schema), nil
+	}
+	schema, err := introspectSchema(ctx, client, dagger)
+	if err != nil {
+		return nil, err
+	}
+	v, _ := cache.LoadOrStore(key, schema)
+	return v.(*introspection.Schema), nil
+}
+
+// sharedImportModule returns the schema module for an import of schema as
+// name, building it on the first request in the build (see schemaModuleKey).
+func sharedImportModule(ctx context.Context, name string, schema *introspection.Schema) TypeScope {
+	cache, _ := ctx.Value(schemaModuleCacheKey{}).(*sync.Map)
+	if cache == nil {
+		return TypeScopeFromSchema(name, schema)
+	}
+	key := schemaModuleKey{name: name, schema: schemaFingerprint(cache, schema)}
+	if v, ok := cache.Load(key); ok {
+		return v.(TypeScope)
+	}
+	mod := TypeScopeFromSchema(name, schema)
+	cache.Store(key, mod)
+	return mod
 }
 
 var _ Node = &ImportDecl{}
@@ -1876,51 +1961,44 @@ var _ hm.Inferer = &ImportDecl{}
 
 func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(i, func() (hm.Type, error) {
-		// Resolve i.inferred to the shared schema module for this import name
-		// in ctx. The context-scoped cache ensures every ImportDecl referring to
-		// the same name — whether at file top level, in a sibling file, or
-		// nested inside a block — gets the same *Type identity. Without it,
-		// each TypeScopeFromSchema produces a distinct module and types fail to unify.
+		// Resolve i.inferred to the shared module for this import in ctx. The
+		// build-wide caches ensure every ImportDecl resolving to the same
+		// source — whether at file top level, in a sibling file, nested inside
+		// a block, or in another module — gets the same *Type identity.
+		// Without them, each import would produce a distinct module and types
+		// would fail to unify.
 		//
 		// Subsequent calls (e.g. LSP reusing cached blocks) reuse the
 		// per-node i.inferred but still install into the current env, since
 		// the env changes per file or per nested scope.
 		if i.inferred == nil {
-			if mod := sharedImportModule(ctx, i.Name.Name); mod != nil {
-				i.inferred = mod
-				if i.client == nil {
-					config, err := i.loadImportConfig(ctx)
-					if err != nil {
-						return nil, err
-					}
-					i.client = config.Client
-					i.schema = config.Schema
-				}
-			} else {
-				config, err := i.loadImportConfig(ctx)
+			i.unbound = nil
+			config, err := i.loadImportConfig(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if config.DangModuleDir != "" {
+				// Native Dang module: compile the module directory under its
+				// own moduleScope and install its public type scope. Keyed by
+				// resolved dir in the ctx-scoped Dang-module cache, so every
+				// importer of the same dir gets one *Type identity and its
+				// types unify — the schema cache's guarantee, by directory.
+				mod, err := loadDangModule(ctx, i.Name.Name, config.DangModuleDir)
 				if err != nil {
+					if mod != nil {
+						i.unbound = mod.unbound
+					}
 					return nil, err
 				}
-				if config.DangModuleDir != "" {
-					// Native Dang module: compile the module directory under its
-					// own moduleScope and install its public type scope. Keyed by
-					// resolved dir in the ctx-scoped Dang-module cache, so every
-					// importer of the same dir gets one *Type identity and its
-					// types unify — the schema cache's guarantee, by directory.
-					mod, err := loadDangModule(ctx, i.Name.Name, config.DangModuleDir)
-					if err != nil {
-						return nil, err
-					}
-					i.dangMod = mod
-					// Importers see the module's own declarations, not the
-					// prelude it was checked against.
-					i.inferred = mod.exportsType
-				} else {
-					i.client = config.Client
-					i.schema = config.Schema
-					i.inferred = TypeScopeFromSchema(i.Name.Name, config.Schema)
-					cacheImportModule(ctx, i.Name.Name, i.inferred)
-				}
+				i.dangMod = mod
+				// Importers see the module's own declarations, not the
+				// prelude it was checked against, named as this import
+				// names them.
+				i.inferred = mod.namespace(i.Name.Name)
+			} else {
+				i.client = config.Client
+				i.schema = config.Schema
+				i.inferred = sharedImportModule(ctx, i.Name.Name, config.Schema)
 			}
 		}
 
@@ -1979,7 +2057,7 @@ func (i *ImportDecl) loadImportConfig(ctx context.Context) (ImportConfig, error)
 			}
 			if config.Schema == nil {
 				var err error
-				config.Schema, err = introspectSchema(ctx, config.Client, config.Dagger)
+				config.Schema, err = introspectOnce(ctx, config.Client, config.Dagger)
 				if err != nil {
 					return ImportConfig{}, fmt.Errorf("failed to introspect schema for import %q: %w", i.Name.Name, err)
 				}

@@ -1,6 +1,6 @@
-# A module whose generic interface names types of its own copy of View. An
-# importer that also imports View has another copy, whose Node is a different
-# type that prints the same (see errors/generic_foreign_twin).
+# A module whose generic interface names types of View, which it imports
+# through its own dang.toml. An importer that also imports View gets the same
+# View, so these are its View's types too (see test_import_diamond).
 import View
 
 interface Widget[m] {

@@ -1,0 +1,18 @@
+# A module directory is one instance per build, so its top-level state is
+# shared by every importer: here, this program and Calc (which imports Util
+# through its own dang.toml). Sharing is safe because no importer can change
+# that state. Util's own functions can't write its top-level bindings (they
+# are immutable once initialized), and writing through an import, as below,
+# changes only the writer's own view of the namespace: value semantics, as for
+# any other value.
+import Calc
+import Util
+
+assert { Util.count == 0 }
+
+Util.count = 5
+assert { Util.count == 5 }
+
+# Util itself, as Calc and Util's own code see it, is unchanged.
+assert { Calc.utilCount == 0 }
+assert { Calc.utilReadCount == 0 }
