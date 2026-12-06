@@ -8,7 +8,7 @@
 //
 // Without JS the reader still sees the source. With JS we turn it into an
 // editable, runnable widget backed by the Dang WebAssembly module
-// (js/dang.wasm, built from cmd/dang-playground). The wasm is fetched lazily
+// (js/dang.wasm.gz, built from cmd/dang-playground). The wasm is fetched lazily
 // on the first Run so the page stays light.
 //
 // A block additionally marked data-dang-github gains a "Sign in with GitHub"
@@ -100,6 +100,20 @@
     return execPromise;
   }
 
+  // The module ships gzipped (docs/build.sh): raw, it's over Cloudflare Pages'
+  // 25 MiB per-file limit. Decompress it here, unless the server already did —
+  // a host that serves .gz with Content-Encoding: gzip hands fetch the decoded
+  // bytes — telling the two apart by the gzip magic number.
+  function gunzip(buf) {
+    var head = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+    if (head[0] !== 0x1f || head[1] !== 0x8b) return buf;
+    if (typeof DecompressionStream !== "function") {
+      throw new Error("this browser can't decompress dang.wasm.gz (no DecompressionStream)");
+    }
+    var stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"));
+    return new Response(stream).arrayBuffer();
+  }
+
   function loadDang() {
     if (dangPromise) return dangPromise;
     dangPromise = loadWasmExec().then(function () {
@@ -115,11 +129,12 @@
           replReset: window.dangReplReset,
         });
       };
-      fetch(asset("dang.wasm"))
+      fetch(asset("dang.wasm.gz"))
         .then(function (resp) {
-          if (!resp.ok) throw new Error("failed to fetch dang.wasm (" + resp.status + ")");
+          if (!resp.ok) throw new Error("failed to fetch dang.wasm.gz (" + resp.status + ")");
           return resp.arrayBuffer();
         })
+        .then(gunzip)
         .then(function (bytes) {
           return WebAssembly.instantiate(bytes, go.importObject);
         })

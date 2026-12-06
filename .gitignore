@@ -10,6 +10,7 @@ CLAUDE.local.md
 /docs/search_index.json
 /docs/css/base16/
 /docs/js/dang.wasm
+/docs/js/dang.wasm.gz
 /docs/js/wasm_exec.js
 /docs/js/tree-sitter.js
 /docs/js/tree-sitter.wasm
