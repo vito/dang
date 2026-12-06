@@ -39,7 +39,8 @@ type Add {
 union Msg = Draft | Add
 ```
 
-The component:
+The component implements Live's `Component`, generic in the type of its
+messages (see [#generics]):
 
 ```dang
 type People implements Component[Msg!] {
@@ -78,9 +79,10 @@ type People implements Component[Msg!] {
   `draft` or `names` changes the copy `update` returns as `self` (see
   [#mutation])
 - what else a message calls for, `update` asks its host for with a
-  *command*: `emit focus("input")` has the page focus the input once it is
-  rendered. A command is data, which the host performs; one that answers
-  (storage, a query) answers with a message, which comes back to `update`
+  *command*, which it emits (see [#effects]): `emit focus("input")` has the
+  page focus the input once it is rendered. A command is data, which the
+  host performs; one that answers (storage, a query) answers with a
+  message, which comes back to `update`
 - `view` is a `Node[Msg!]!` of HTML's elements, one function per tag.
   Handlers send messages: `onSubmit(Add)` sends `Add` when the form is
   submitted, `onInput { v => Draft(v) }` makes a `Draft` of the input's text

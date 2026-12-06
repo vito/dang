@@ -36,7 +36,9 @@ type Failed {
 union Msg = Draft | Add | Load | Loaded | Failed
 ```
 
-Loading is needed twice now, so it is a command of its own:
+Loading is needed twice now, so it is a command of its own. A command making
+a `Loaded` is a `Cmd[Msg!]` too, since `Cmd` is covariant (see
+[#declared-variance]):
 
 ```dang
 # Everyone's names, as a command: the data arrives as a Loaded message.
