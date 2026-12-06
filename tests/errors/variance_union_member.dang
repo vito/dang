@@ -1,0 +1,11 @@
+# A covariant union's member must be covariant in the same parameter, or a
+# pattern on it couldn't tell what a value's argument is.
+type Lft[a] {
+  value: a
+}
+
+type Rgt[b] {
+  value: b
+}
+
+union Either[+a, b] = Lft[a] | Rgt[b]

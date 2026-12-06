@@ -1,0 +1,112 @@
+# Generic types: a type declared with type parameters, used with type
+# arguments, which its constructor infers.
+
+type Box[a] {
+  value: a
+
+  map[b](&fn(value: a): b): Box[b]! {
+    Box(fn(value))
+  }
+}
+
+let intBox = Box(1)
+let strBox: Box[String!]! = Box("x")
+assert { intBox.value == 1 }
+assert { strBox.value == "x" }
+
+# A method's own type parameters are picked per call.
+assert { intBox.map { n => toString(n) + "!" }.value == "1!" }
+assert { intBox.map { n => n * 10 }.value == 10 }
+assert { Box(1).map { n => toString(n) }.map { s => s + "?" }.value == "1?" }
+let annotated: Box[String!]! = Box(42).map { n => "n=" + toString(n) }
+assert { annotated.value == "n=42" }
+
+# Nested applications.
+let nested: Box[Box[Int!]!]! = Box(Box(42))
+assert { nested.value.value == 42 }
+let deep: Box[Box[Box[Int!]!]!]! = Box(Box(Box(7)))
+assert { deep.value.value.value == 7 }
+assert { Box(5).map { n => Box(n + 1) }.value.value == 6 }
+
+type Pair[a, b] {
+  first: a
+  second: b
+
+  swap: Pair[b, a]! { Pair(second, first) }
+}
+
+let mixed: Pair[Box[Int!]!, Box[String!]!]! = Pair(Box(1), Box("two"))
+assert { mixed.second.value == "two" }
+let swapped: Pair[String!, Int!]! = Pair(1, "one").swap
+assert { swapped.first == "one" }
+
+# Recursive generic types, with a nullable child.
+type Tree[a] {
+  value: a
+  child: Box[Tree[a]!]
+}
+
+let leaf = Tree(3, null)
+let root = Tree(1, Box(Tree(2, Box(leaf))))
+assert { root.value == 1 }
+assert { root.child!.value.value == 2 }
+assert { root.child!.value.child!.value.value == 3 }
+
+# Methods returning the type itself, through `self`.
+type Stack[a] {
+  items: [a!]! = []
+
+  push(x: a!): Stack[a]! {
+    items += [x]
+    self
+  }
+
+  top(default: a!): a! { items[items.length - 1] ?? default }
+
+  size: Int! { items.length }
+}
+
+let s = Stack.push(1).push(2)
+assert { s.top(0) == 2 }
+assert { s.size == 2 }
+let strings: Stack[String!]! = Stack
+assert { strings.push("x").top("") == "x" }
+
+# Generic functions over generic types.
+unbox[a](b: Box[a]!): a { b.value }
+
+assert { unbox(Box("hi")) == "hi" }
+
+wrap[a](x: a!): Box[a!]! { Box(x) }
+
+let wrapped: Box[Int!]! = wrap(1)
+assert { wrapped.value == 1 }
+
+# A null argument makes the argument type nullable.
+let maybe: Box[Int]! = Box(null)
+assert { maybe.value == null }
+
+# Equality compares the type and the stored fields, as for any type.
+assert { Box(1) == Box(1) }
+assert { Box(1) != Box(2) }
+
+# Decoding builds an instance with its arguments' field types.
+let decoded = JSON.decode(`{"value": 3}`) :: Box[Int!]!
+assert { decoded.value + 1 == 4 }
+assert { ((JSON.decode(`{"value": "x"}`) :: Box[Int!]!) rescue null) == null }
+assert { JSON.encode(Box("x")) == `{"value":"x"}` }
+
+# Statics belong to the type's name: its parameters aren't in scope there,
+# so a static's type variables are its own.
+type Cell[a] {
+  value: a
+
+  self {
+    of(x: a): Cell[a]! { Cell(x) }
+  }
+}
+
+assert { Cell.of(1).value == 1 }
+assert { Cell.of("s").value == "s" }
+
+print("generic types ok")

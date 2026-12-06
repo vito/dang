@@ -1,0 +1,10 @@
+[1m[31mError:[0m cannot use Src[Animal!]! as Src[Cat!]!: its type argument a is Animal!, which is no Cat!, and Src is covariant in a: only Cat! or a subtype of it will do
+  [2m[34m--> errors/variance_wrong_direction.dang:14:24[0m
+ [2m    |[0m
+ [2m 12 | [0m
+ [2m 13 | let animals: Src[Animal!]! = Src(Cat("tom"))[0m
+ [2m[34m[1m 14 | [0mlet cats: Src[Cat!]! = animals
+[2m                              [31m^^^^^^^[0m
+ [2m 15 | [0m
+ [2m    |[0m
+

@@ -1,0 +1,28 @@
+# A Source[Animal!] may hold a Const[Cat!], which a pattern matching by
+# origin would take for a Const[Animal!]: Const is invariant, so its put
+# would then be given a Dog.
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+interface Source[+a] {
+  get: a
+}
+
+type Const[a] implements Source[a] {
+  value: a
+
+  get: a { value }
+
+  put(x: a): Const[a]! { Const(x) }
+}
+
+let src: Source[Animal!]! = Const(Cat("c"))
+let name = case (src) {
+  c: Const[Animal!]! => c.value.name
+  else => "?"
+}

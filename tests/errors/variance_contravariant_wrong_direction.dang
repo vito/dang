@@ -1,0 +1,14 @@
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+type Sink[-a] {
+  take(x: a): String! { "took" }
+}
+
+let cats: Sink[Cat!]! = Sink
+let animals: Sink[Animal!]! = cats

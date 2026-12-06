@@ -1,0 +1,10 @@
+[1m[31mError:[0m cannot use Box[Cat!]! as Box[Animal!]!: its type argument a is Cat!, not Animal!, and a generic type's arguments must match exactly
+  [2m[34m--> errors/generic_type_invariant_args.dang:14:30[0m
+ [2m    |[0m
+ [2m 12 | [0m
+ [2m 13 | let cats: Box[Cat!]! = Box(Cat("tom"))[0m
+ [2m[34m[1m 14 | [0mlet animals: Box[Animal!]! = cats
+[2m                                    [31m^^^^[0m
+ [2m 15 | [0m
+ [2m    |[0m
+

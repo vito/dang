@@ -45,8 +45,16 @@ func (c *Coerce) GetSourceLocation() *SourceLocation {
 
 func (c *Coerce) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(c, func() (hm.Type, error) {
-		if _, err := c.Expr.Infer(ctx, env, fresh); err != nil {
+		t, err := c.Expr.Infer(ctx, env, fresh)
+		if err != nil {
 			return nil, err
+		}
+		// Inferred again (as a call is, when its callee pinned by the
+		// type expected of it doesn't check), the expression may no
+		// longer be what this was made for: then it is its own type,
+		// which the site checks and wraps again.
+		if _, err := hm.AssignableUncommitted(t, c.Target); err != nil && !isLiteralExpr(c.Expr) {
+			return t, nil
 		}
 		c.SetInferredType(c.Target)
 		return c.Target, nil
@@ -663,8 +671,38 @@ func diagnoseAssignment(have, want hm.Type) error {
 			have, want, meta.Named)
 	}
 	haveMod, wantMod, issues, ok := walkAssignment(have, want)
+	if h, w := findTwins(have, want, 0); h != nil && (!ok || len(issues) == 0 || !wantMod.isStructural()) &&
+		(h != haveMod || w != wantMod) {
+		// Types that print alike, inside have and want, as a supertype of
+		// have, or as two instances of copies of one generic type. (A plain
+		// pair of copies is explained below. An interface taking types by
+		// shape could still take have, so its missing fields say more.)
+		haveStr, wantStr := twinStrings(have, want)
+		advice := "; share behavior through an interface instead"
+		if h.IsGeneric() {
+			// No interface takes an instance of a generic type by shape.
+			advice = ""
+		}
+		return fmt.Errorf("cannot use %s as %s: the two %s types come from different modules and do not unify across the module boundary%s",
+			haveStr, wantStr, h.Named, advice)
+	}
 	if !ok {
 		return nil
+	}
+	if haveMod.origin != nil && haveMod.origin == wantMod.origin {
+		if reason := typeArgsMismatch(haveMod, wantMod); reason != "" {
+			return fmt.Errorf("cannot use %s as %s: %s", have, want, reason)
+		}
+	}
+	if wantMod.origin != nil {
+		// have is an instance of want's generic type, for other arguments.
+		for _, s := range haveMod.Supertypes() {
+			if sm, ok := s.(*Type); ok && sm.origin == wantMod.origin {
+				if reason := typeArgsMismatch(sm, wantMod); reason != "" {
+					return fmt.Errorf("cannot use %s as %s: it is a %s, and %s", have, want, sm, reason)
+				}
+			}
+		}
 	}
 	if len(issues) == 0 && wantMod.isStructural() && haveMod.Named != "" {
 		// An interface declared in Dang takes a type of its shape, which
@@ -703,7 +741,8 @@ func diagnoseAssignment(have, want hm.Type) error {
 		return fmt.Errorf("cannot use %s as %s: %s is structurally compatible with %s but %s is not declared as an implementation",
 			have, want, haveMod.Named, wantMod.Named, haveMod.Named)
 	}
-	return fmt.Errorf("cannot use %s as %s:\n  - %s", have, want, strings.Join(issues, "\n  - "))
+	haveStr, wantStr := twinStrings(have, want)
+	return fmt.Errorf("cannot use %s as %s:\n  - %s", haveStr, wantStr, strings.Join(issues, "\n  - "))
 }
 
 // walkAssignment unwraps matched NonNull/List wrappers and, when it
@@ -824,7 +863,8 @@ func diagnoseField(name string, have, want hm.Type) error {
 	wantFn, wantIsFn := want.(*hm.FunctionType)
 	if !haveIsFn && !wantIsFn {
 		if _, err := hm.Assignable(have, want); err != nil {
-			return fmt.Errorf("field %q: type %s is not compatible with %s", name, have, want)
+			haveStr, wantStr := twinStrings(have, want)
+			return fmt.Errorf("field %q: type %s is not compatible with %s", name, haveStr, wantStr)
 		}
 		return nil
 	}
@@ -832,8 +872,9 @@ func diagnoseField(name string, have, want hm.Type) error {
 		return fmt.Errorf("field %q: shape mismatch (%s vs %s)", name, have, want)
 	}
 	if _, err := hm.Assignable(haveFn.Ret(false), wantFn.Ret(false)); err != nil {
+		haveStr, wantStr := twinStrings(haveFn.Ret(false), wantFn.Ret(false))
 		return fmt.Errorf("field %q: return type %s is not compatible with %s (covariance required)",
-			name, haveFn.Ret(false), wantFn.Ret(false))
+			name, haveStr, wantStr)
 	}
 	wantArgs, wantArgsOk := wantFn.Arg().(*RecordType)
 	haveArgs, haveArgsOk := haveFn.Arg().(*RecordType)
@@ -848,8 +889,9 @@ func diagnoseField(name string, have, want hm.Type) error {
 		haveArgType, _ := haveArgScheme.Type()
 		wantArgType, _ := wantArg.Value.Type()
 		if _, err := hm.Assignable(wantArgType, haveArgType); err != nil {
+			haveStr, wantStr := twinStrings(haveArgType, wantArgType)
 			return fmt.Errorf("field %q, argument %q: type %s does not accept %s (contravariance required)",
-				name, wantArg.Key, haveArgType, wantArgType)
+				name, wantArg.Key, haveStr, wantStr)
 		}
 	}
 	for _, haveArg := range haveArgs.Fields {
@@ -1244,7 +1286,8 @@ func materializeNamedObject(ctx context.Context, scope ValueScope, raw any, mod 
 //     instance binds its own, so evaluations of a prepared program never see
 //     each other's, and a type declared in a function body uses that call's.
 func constructorFor(ctx context.Context, scope ValueScope, mod *Type) (Callable, error) {
-	mod = canonicalModule(mod)
+	// A generic type's instances are built by its one constructor.
+	mod = canonicalModule(mod).Origin()
 	if mod.Kind == InputKind && mod.constructorType != nil {
 		return InputObjectConstructor{TypeName: mod.Named, TypeScope: mod, FnType: mod.constructorType}, nil
 	}
@@ -1279,6 +1322,8 @@ func materializeConstructorArgs(ctx context.Context, scope ValueScope, obj map[s
 			if paramType == nil {
 				paramType = param.GetInferredType()
 			}
+			// A generic type's fields, for the instance decoded into.
+			paramType = mod.ctorTypeFor(paramType)
 			fieldPath := joinFieldPath(path, name)
 			key, ignore := fieldKey(naming, mod, name)
 			if !ignore {
