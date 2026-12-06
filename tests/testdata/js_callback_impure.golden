@@ -1,0 +1,11 @@
+[1m[31mError:[0m `mapAll` hands `f` to JavaScript, which may keep it, so this block must not write outer state, but it writes `total`
+  [2m[34m--> errors/js_callback_impure.dang:6:22[0m
+ [2m    |[0m
+ [2m  4 | [0m
+ [2m  5 | let total = 0[0m
+ [2m[34m[1m  6 | [0mprint(mapAll([1, 2]) { x =>
+[2m                            [31m^^^^^^[0m
+ [2m  7 |   total += x[0m
+ [2m  8 |   "${x}"[0m
+ [2m    |[0m
+

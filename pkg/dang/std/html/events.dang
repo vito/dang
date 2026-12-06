@@ -1,0 +1,123 @@
+"""
+A DOM event, reduced to what handlers read.
+"""
+type Event {
+  """
+  The event's type: click, input, submit, ...
+  """
+  type: String!
+
+  """
+  The target's value, for input and change events.
+  """
+  value: String! = ""
+
+  """
+  Whether the target is checked, for a checkbox's change event.
+  """
+  checked: Boolean! = false
+
+  """
+  The key pressed, for keydown events.
+  """
+  key: String! = ""
+}
+
+"""
+What an element does with one kind of DOM event: turns it into a message.
+Build one with onClick, onInput, ...
+"""
+type Handler[m] {
+  """
+  The DOM event's type.
+  """
+  event: String!
+
+  """
+  For keydown: the one key handled. Null handles every key.
+  """
+  key: String = null
+
+  """
+  The message for an event. A pure function, stored in the view: the compiler
+  insists it writes nothing outside itself.
+  """
+  decode(e: Event!): m { raise "handler for ${event} has no decoder" }
+
+  decoding(&f(e: Event!): m): Handler[m]! {
+    self.decode = f
+    self
+  }
+
+  """
+  The handler sending f of the message this one sends.
+  """
+  map[b](&f(msg: m): b): Handler[b]! {
+    Handler(event, key: key).decoding { e => f(decode(e)) }
+  }
+
+  """
+  Whether this handler takes e.
+  """
+  takes(e: Event!): Boolean! {
+    e.type == event and (key == null or key == e.key)
+  }
+}
+
+# Handlers are free functions generic in the message type m. An element's
+# `on:` list fixes m from the type the view declares, so each message passed
+# in only needs to be an m: sibling elements sending different members of a
+# union are all Node[m]s. They're named on<Event> so they can't clash with
+# the tag functions (input, select, ...) or the `on:` parameter.
+#
+# m reaches a handler only through a declared type: a view's, a function's
+# result, or a list literal's element. A subtree bound to an unannotated
+# local is typed by its own messages (`let h = onClick(Add)` is a
+# Handler[Add!]), and so are the operands of `+`. Give such a local the
+# view's type, e.g. `let controls: Element[Msg!]! = div {[...]}`, or write
+# one list literal instead of joining two.
+
+"""
+A click: `button("+", on: [onClick(Increment)])`.
+"""
+onClick[m](msg: m): Handler[m]! { Handler("click").decoding { e => msg } }
+
+"""
+A double click.
+"""
+onDblclick[m](msg: m): Handler[m]! {
+  Handler("dblclick").decoding { e => msg }
+}
+
+"""
+A form's submission. Runtimes prevent the browser's own.
+"""
+onSubmit[m](msg: m): Handler[m]! { Handler("submit").decoding { e => msg } }
+
+"""
+Every edit of a field, with its new value: `onInput { v => Draft(v) }`.
+"""
+onInput[m](&f(value: String!): m): Handler[m]! {
+  Handler("input").decoding { e => f(e.value) }
+}
+
+"""
+A committed change of a field, with its value.
+"""
+onChange[m](&f(value: String!): m): Handler[m]! {
+  Handler("change").decoding { e => f(e.value) }
+}
+
+"""
+A checkbox's change, with whether it's now checked.
+"""
+onCheck[m](&f(checked: Boolean!): m): Handler[m]! {
+  Handler("change").decoding { e => f(e.checked) }
+}
+
+"""
+One key pressed in an element, e.g. `onKeydown("Escape", Cancel)`.
+"""
+onKeydown[m](key: String!, msg: m): Handler[m]! {
+  Handler("keydown", key: key).decoding { e => msg }
+}
