@@ -3033,7 +3033,7 @@ func (o *ObjectSelection) evalGraphQLInlineFragments(gqlVal GraphQLValue, ctx co
 	}
 
 	// Convert results to properly-typed Objects
-	return o.convertInlineFragmentResult(result, gqlVal.Schema, gqlVal.TypeScope, gqlVal.Client, "")
+	return o.convertInlineFragmentResult(result, gqlVal.Schema, gqlVal.TypeScope, gqlVal.Client, gqlVal.fieldName())
 }
 
 // evalGraphQLLazyInlineFragments handles inline fragments with no field sub-selections.
@@ -3225,7 +3225,7 @@ func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *intros
 
 	typeName, ok := resultMap["__typename"].(string)
 	if !ok {
-		return nil, fmt.Errorf("GraphQL inline fragment response missing __typename")
+		return nil, materializeError(path, "missing __typename")
 	}
 
 	// Find the matching fragment
@@ -3305,8 +3305,9 @@ func (field *FieldSelection) convertResult(raw any, schemaField *introspection.F
 
 // gqlCheckNulls raises a null at path in a GraphQL response where ref, the
 // type of the field there, allows none: the field's value, or an element of
-// its lists. The response broke the schema the code was checked against,
-// so neither backend makes a value of it (see docs/lit/web-apps.md).
+// its lists; and a value that isn't a list where ref is one. The response
+// broke the schema the code was checked against, so neither backend makes a
+// value of it (see docs/lit/web-apps.md).
 func gqlCheckNulls(raw any, ref *introspection.TypeRef, path string) error {
 	if ref == nil {
 		return nil
@@ -3317,8 +3318,11 @@ func gqlCheckNulls(raw any, ref *introspection.TypeRef, path string) error {
 		}
 		ref = ref.OfType
 	}
-	if ref.Kind == introspection.TypeKindList {
-		items, _ := raw.([]any)
+	if ref.Kind == introspection.TypeKindList && raw != nil {
+		items, ok := raw.([]any)
+		if !ok {
+			return materializeError(path, "expected array, got %s", decodedKind(raw))
+		}
 		for i, item := range items {
 			if err := gqlCheckNulls(item, ref.OfType, joinIndexPath(path, i)); err != nil {
 				return err
@@ -3470,7 +3474,7 @@ func (o *ObjectSelection) evalGraphQLSelection(gqlVal GraphQLValue, ctx context.
 	}
 
 	// Convert GraphQL result to Object
-	return o.convertGraphQLResultToModule(result, o.Fields, gqlVal.Schema, gqlVal.Field, gqlVal.TypeScope, gqlVal.Client, "")
+	return o.convertGraphQLResultToModule(result, o.Fields, gqlVal.Schema, gqlVal.Field, gqlVal.TypeScope, gqlVal.Client, gqlVal.fieldName())
 }
 
 // graphqlErrorFieldPath extracts the field path from a GraphQL execution error

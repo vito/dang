@@ -58,7 +58,8 @@ func (g *jsGen) queryValue(fn *jsFn, sc *jsScope, p *queryPlan) string {
 
 // queryShapeJS writes a shape as the runtime's $gqQuery reads it:
 //
-//	["root", index of the root field, [keys after it], spec, its path]
+//	["root", index of the root field, [keys after it], spec, its path,
+//	  [[path, type] of each non-null field it passes, null for a nullable one]]
 //	["rec", [[key, shape], ...], floats]
 func (g *jsGen) queryShapeJS(fn *jsFn, sc *jsScope, p *queryPlan, s *queryShape) string {
 	if s.kind == shapeRecord {
@@ -84,5 +85,13 @@ func (g *jsGen) queryShapeJS(fn *jsFn, sc *jsScope, p *queryPlan, s *queryShape)
 		spec = g.gqlLeafSpec(s.node, p.schema, named)
 	}
 	spec = g.gqlWrapSpec(s.ref(), spec)
-	return fmt.Sprintf("[\"root\", %d, [%s], %s, %s]", s.root, strings.Join(keys, ", "), spec, jsQuote(s.path()))
+	var steps []string
+	for _, step := range s.steps() {
+		if step.nonNull == "" {
+			steps = append(steps, "null")
+		} else {
+			steps = append(steps, "["+jsQuote(step.path)+", "+jsQuote(step.nonNull)+"]")
+		}
+	}
+	return fmt.Sprintf("[\"root\", %d, [%s], %s, %s, [%s]]", s.root, strings.Join(keys, ", "), spec, jsQuote(s.path()), strings.Join(steps, ", "))
 }

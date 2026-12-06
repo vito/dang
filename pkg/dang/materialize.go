@@ -1704,7 +1704,7 @@ func decodedKind(raw any) string {
 		return "null"
 	case string:
 		return "string"
-	case DataNumber:
+	case DataNumber, json.Number:
 		return "number"
 	case bool:
 		return "boolean"

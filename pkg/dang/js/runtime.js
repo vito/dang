@@ -2302,7 +2302,8 @@ function $gqMat(raw, s, path) {
       return $gqRec(raw, s[1], s[2], path);
     case "u": {
       const t = raw instanceof Map ? raw.get("__typename") : undefined;
-      const frag = typeof t === "string" && Object.prototype.hasOwnProperty.call(s[1], t) ? s[1][t] : null;
+      if (typeof t !== "string") fail("missing __typename");
+      const frag = Object.prototype.hasOwnProperty.call(s[1], t) ? s[1][t] : null;
       if (!frag) return $gqRec(raw, s[2], s[3], path);
       return $own(new frag[0](), $gqRec(raw, frag[1], null, path));
     }
@@ -2343,9 +2344,15 @@ function $gqOperation(name, api, document, values, shape) {
 // $gqShape makes a shape's data of a response's data.
 function $gqShape(shape, data) {
   if (shape[0] === "root") {
-    const [, i, keys, spec, path] = shape;
+    const [, i, keys, spec, path, steps] = shape;
     let v = data.has("f" + i) ? data.get("f" + i) : null;
-    for (const k of keys) v = $gqDig(v, k);
+    for (let j = 0; j < keys.length; j++) {
+      // A field of the chain answered null: the data is null if its type
+      // allows it, as the shape's type does then.
+      if (v == null && steps[j]) $runtimeError(steps[j][0] + ": null is not allowed for " + steps[j][1]);
+      if (v == null) return null;
+      v = $gqDig(v, keys[j]);
+    }
     return $gqMat(v, spec, path);
   }
   const o = {};

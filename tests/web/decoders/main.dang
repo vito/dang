@@ -1,7 +1,7 @@
 # The two response decoders, the interpreter's and the JS backend's, agree
 # on responses that break the schema a query was checked against (see
-# docs/lit/web-apps.md, "The JS backend's contract"). TestJSDecodersAgree
-# runs this under both, and each line must print the same:
+# docs/lit/web-apps.md, "The JS backend's contract"). TestWeb runs this
+# under both, and each line must print the same:
 #
 #   - a union member no inline fragment is on is a value that matches no
 #     type pattern, which `case … else` takes;
@@ -59,6 +59,12 @@ let noElse = outcome {
 }
 print("union member, no else: " + noElse)
 assert { noElse == "raised: no case matched" }
+
+let untyped = outcome {
+  toString(hits.decode("""{"data": {"f0": [{"name": "ann"}]}}"""))
+}
+print("union member without __typename: " + untyped)
+assert { untyped == "raised: search[0]: missing __typename" }
 
 # Enum values.
 let statusQuery = GraphQL.query { status }
@@ -124,6 +130,14 @@ let usersQuery = GraphQL.query { users.{{name, nick, tags}} }
     response: """{"data": {}}""",
     want: "raised: users: null is not allowed for [User!]!"
   }},
+  {{
+    response: """{"data": {"f0": {"name": "ann", "tags": []}}}""",
+    want: "raised: users: expected array, got object"
+  }},
+  {{
+    response: """{"data": {"f0": [{"name": "ann", "tags": "a"}]}}""",
+    want: "raised: users[0].tags: expected array, got string"
+  }},
 ].each { c =>
   let got = outcome { toString(usersQuery.decode(c.response)) }
   print("users: " + got)
@@ -152,18 +166,40 @@ let missing = outcome {
 print("root leaf: " + missing)
 assert { missing == "raised: status: null is not allowed for Status!" }
 
-# A field past a nullable one is null when that one is, as its type says.
-let maybeName = GraphQL.query { maybe.name }
-let pastNullable = outcome {
-  toString(maybeName.decode("""{"data": {"f0": null}}"""))
+# A chain of fields: where one answers null, the data is null if its type
+# allows it, and raises if not.
+let maybeTitle = GraphQL.query { maybe.best.title }
+[
+  {{response: """{"data": {"f0": null}}""", want: "null"}},
+  {{
+    response: """{"data": {"f0": {"best": null}}}""",
+    want: "raised: maybe.best: null is not allowed for Post!"
+  }},
+].each { c =>
+  let got = outcome { toString(maybeTitle.decode(c.response)) }
+  print("maybe.best.title: " + got)
+  assert { got == c.want }
 }
-print("past a nullable field: " + pastNullable)
-assert { pastNullable == "null" }
 
-# The elements of a list past one are held to their type all the same.
+let meTitle = GraphQL.query { me.best.title }
+[
+  {{
+    response: """{"data": {"f0": null}}""",
+    want: "raised: me: null is not allowed for User!"
+  }},
+  {{
+    response: """{"data": {"f0": {"best": {"title": null}}}}""",
+    want: "raised: me.best.title: null is not allowed for String!"
+  }},
+].each { c =>
+  let got = outcome { toString(meTitle.decode(c.response)) }
+  print("me.best.title: " + got)
+  assert { got == c.want }
+}
+
 let maybeTags = GraphQL.query { maybe.tags }
 let tagAt = outcome {
   toString(maybeTags.decode("""{"data": {"f0": {"tags": ["a", null]}}}"""))
 }
-print("past a nullable field, an element: " + tagAt)
+print("maybe.tags: " + tagAt)
 assert { tagAt == "raised: maybe.tags[1]: null is not allowed for String!" }

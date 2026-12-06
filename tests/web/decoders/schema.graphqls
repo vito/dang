@@ -1,6 +1,7 @@
 type Query {
   users: [User!]!
   maybe: User
+  me: User!
   status: Status!
   statuses: [Status!]!
   search: [Result!]!

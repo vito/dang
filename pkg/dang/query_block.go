@@ -121,18 +121,36 @@ func (s *queryShape) path() string {
 	return strings.Join(names, ".")
 }
 
-// ref is the GraphQL type of a root shape's data, which decoding holds a
-// response to (see gqlCheckNulls): its last field's, in a list for each
-// list field the chain passes through. Past a nullable field, the last
-// field is null when that one is, as its type says, so a null answered
-// partway along is no error.
-func (s *queryShape) ref() *introspection.TypeRef {
-	ref := s.chain[len(s.chain)-1].TypeRef
-	for _, f := range s.chain[:len(s.chain)-1] {
-		if f.TypeRef.Kind != introspection.TypeKindNonNull && ref.Kind == introspection.TypeKindNonNull {
-			ref = ref.OfType
+// queryStep is a field of a root shape's chain before its last: where it is
+// in the response, and its type if that is non-null.
+type queryStep struct {
+	path, nonNull string
+}
+
+// steps are a root shape's queryStep for each field of its chain before the
+// last. Decoding goes down the chain: where a field answers null, the data is
+// null if its type allows it, as the shape's type does then, and raises if
+// not.
+func (s *queryShape) steps() []queryStep {
+	steps := make([]queryStep, len(s.chain)-1)
+	for i, f := range s.chain[:len(s.chain)-1] {
+		names := make([]string, i+1)
+		for j, g := range s.chain[:i+1] {
+			names[j] = g.Name
+		}
+		steps[i].path = strings.Join(names, ".")
+		if f.TypeRef.Kind == introspection.TypeKindNonNull {
+			steps[i].nonNull = gqlTypeString(f.TypeRef)
 		}
 	}
+	return steps
+}
+
+// ref is the GraphQL type of a root shape's data, which decoding holds a
+// response to (see gqlCheckNulls): its last field's, in a list for each
+// list field the chain passes through.
+func (s *queryShape) ref() *introspection.TypeRef {
+	ref := s.chain[len(s.chain)-1].TypeRef
 	for range s.listed {
 		ref = &introspection.TypeRef{Kind: introspection.TypeKindList, OfType: ref}
 	}
@@ -1005,8 +1023,15 @@ func (n *queryBlockNode) decode(ctx context.Context, s *queryShape, data map[str
 // decodeRoot makes a root field's data of its response, raw.
 func (n *queryBlockNode) decodeRoot(ctx context.Context, s *queryShape, raw any) (Value, error) {
 	p := n.plan
-	for _, key := range s.keys {
-		raw = queryDig(raw, key)
+	for i, step := range s.steps() {
+		switch {
+		case raw != nil:
+		case step.nonNull != "":
+			return nil, CreateEvalError(ctx, materializeError(step.path, "null is not allowed for %s", step.nonNull), s.node)
+		default:
+			return NullValue{}, nil
+		}
+		raw = queryDig(raw, s.keys[i])
 	}
 	last := s.chain[len(s.chain)-1]
 	path := s.path()

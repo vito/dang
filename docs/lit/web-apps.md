@@ -421,9 +421,10 @@ Where the JS backend stops as it runs:
 - a `case` whose operand or arms may be two types whose values are all
   strings in JS, such as `String!` and `ID!`
 
-A GraphQL response that breaks the schema the code was checked against
-decodes the same way in both. A schema grows, so what it adds is taken; a
-null where it promised none is the server breaking its word, so it raises:
+Where a GraphQL response breaks the schema the code was checked against in
+one of these ways, both decode it the same way. A schema grows, so what it
+adds is taken; a null where it promised none is the server breaking its word,
+so it raises:
 
 - a union or interface member no inline fragment is on (a reviewer kind
   GitHub added, say) is a value no type pattern matches, which `case … else`
@@ -431,9 +432,12 @@ null where it promised none is the server breaking its word, so it raises:
 - an enum value the schema lacks is a value of the enum all the same, equal
   to none of the others, and ordered after them
 - a null, or a field left out, where the schema allows none raises an error
-  naming where it is: `users[1].name: null is not allowed for String!`
+  naming where it is: `users[1].name: null is not allowed for String!`; so
+  does a value that isn't a list where the schema says one is. Down a chain
+  like `maybe.best.title`, a nullable field answering null makes the data
+  null.
 
-`TestJSDecodersAgree` holds both to it.
+The web suite's `tests/web/decoders` holds both to it.
 
 The tests hold the backend to this: `tests/js_conformance.txt` lists every
 `tests/test_*.dang` and `tests/test_*` directory module with how it runs in

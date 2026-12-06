@@ -40,7 +40,7 @@ node(id: "x").{{
 - The field set uses the same double braces as any selection (`... on User {{ name, email }}`).
 - Can nest: `... on Post {{ title, author.{{name}} }}`, and `edges.{{ node.{{ ... on User {{ ... }} }} }}`.
 - A value of a type no fragment is on (a member the schema grew, or one left out) is an empty record `{{}}` that matches no type pattern: `case … else` takes it, and a `case` covering the fragments' types without `else` raises `no case matched`. So select only the members you handle, and keep an `else`.
-- Decoding a response that breaks the schema, in either backend: an enum value the schema lacks is a value of the enum (equal to none of the others, ordered after them); a null or missing value where the schema allows none raises `users[1].name: null is not allowed for String!`.
+- Decoding a response that breaks the schema, in either backend: an enum value the schema lacks is a value of the enum (equal to none of the others, ordered after them); a null or missing value where the schema allows none raises `users[1].name: null is not allowed for String!` (a non-list where a list is due raises `…: expected array, got object`, a union member without `__typename` `…: missing __typename`); down a chain (`maybe.best.title`), a nullable field answering null makes the data null. A scalar of the wrong kind raises in both, worded differently.
 
 ### Lazy inline fragments (no field block)
 - `... on User` yields a typed reference / type assertion without selecting fields; chainable: `node(id).{{... on User}}.name`.

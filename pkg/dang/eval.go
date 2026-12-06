@@ -1304,6 +1304,14 @@ func (g GraphQLValue) knowsType(typeName string) bool {
 	return found
 }
 
+// fieldName is the name of the field g is the value of.
+func (g GraphQLValue) fieldName() string {
+	if g.Field != nil {
+		return g.Field.Name
+	}
+	return g.Name
+}
+
 // narrowTo retypes an interface- or union-typed handle as the concrete type
 // typeName it was found to have, selecting further fields through an inline
 // fragment. The handle is returned unchanged if the type is unknown.
@@ -1312,10 +1320,7 @@ func (g GraphQLValue) narrowTo(typeName string) GraphQLValue {
 		return g
 	}
 	concrete, _ := g.TypeScope.NamedType(typeName)
-	name := g.Name
-	if g.Field != nil {
-		name = g.Field.Name
-	}
+	name := g.fieldName()
 	g.TypeName = typeName
 	g.Field = concreteTypeField(name, g.Schema.Types.Get(typeName))
 	g.ValType = hm.NonNullType{Type: concrete}
