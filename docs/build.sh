@@ -2,10 +2,20 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Cloudflare Pages refuses to deploy any file over 25 MiB.
+max_file_size=$((25 * 1024 * 1024))
+
 # Build the WebAssembly playground module (cmd/dang-playground lives in the
 # root module) and stage Go's wasm support shim alongside it. Both are
 # build artifacts, ignored by git.
-( cd .. && GOOS=js GOARCH=wasm go build -o docs/js/dang.wasm ./cmd/dang-playground )
+#
+# The raw module is over Cloudflare's 25 MiB limit, so it ships gzipped
+# (about a fifth of the size) and playground.js decompresses it with
+# DecompressionStream. -s -w drops the wasm name section (function names in
+# browser devtools; Go's own panic traces don't need it); -trimpath keeps
+# build paths out of it.
+( cd .. && GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o docs/js/dang.wasm ./cmd/dang-playground )
+gzip -9 -n -f js/dang.wasm # replaces it with js/dang.wasm.gz
 wasm_exec="$(go env GOROOT)/lib/wasm/wasm_exec.js"
 if [ ! -f "$wasm_exec" ]; then
   wasm_exec="$(go env GOROOT)/misc/wasm/wasm_exec.js" # older Go layout
@@ -43,3 +53,11 @@ go run ./cmd/genthemes
 # and highlight query the editors and the playground use, run as WebAssembly
 # like the REPL's), shell/TOML/Go/Ruby/YAML by chroma. Neither needs cgo.
 go run . -i lit/index.md -o . --html-templates html --save-search-index "$@"
+
+# Fail here, in the docs check, rather than at deploy time.
+too_big="$(find . -type f -size +"${max_file_size}"c)"
+if [ -n "$too_big" ]; then
+  echo "error: Cloudflare Pages rejects files over 25 MiB:" >&2
+  echo "$too_big" >&2
+  exit 1
+fi

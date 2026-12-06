@@ -51,9 +51,10 @@
 //   - dangReplReset(sessionID) discards a session's accumulated state, so the
 //     next dangReplEval starts from fresh standard-library scopes.
 //
-// Build with:
+// docs/build.sh builds it and ships it gzipped, as docs/js/dang.wasm.gz:
 //
-//	GOOS=js GOARCH=wasm go build -o docs/js/dang.wasm ./cmd/dang-playground
+//	GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o docs/js/dang.wasm ./cmd/dang-playground
+//	gzip -9 -n docs/js/dang.wasm
 package main
 
 import (
