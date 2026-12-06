@@ -48,10 +48,11 @@ let live = start(Counter)
 ```
 
 More complete ones live in the repository: a todo list, counters, a clock, a
-search over GraphQL ([`demos/live`][live-demos]). [#write-a-web-app] builds
-one step by step.
+search over GraphQL ([`demos/live`][live-demos]), and a GitHub dashboard
+([`demos/ghdash`][ghdash]). [#write-a-web-app] builds one step by step.
 
 [live-demos]: https://github.com/vito/dang/tree/main/demos/live
+[ghdash]: https://github.com/vito/dang/tree/main/demos/ghdash
 
 ## Serving: `dang serve`
 
@@ -387,7 +388,7 @@ whatever arguments, for anything that reaches its port: mind who can reach it
 before listening beyond `localhost`, the more so for an app that mutates.
 
 ```sh
-$ dang serve demos/live/search
+$ GITHUB_TOKEN=$(gh auth token) dang serve demos/ghdash
 ```
 
 On the server (`--server`), queries and mutations are sent from where the
