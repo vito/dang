@@ -14,8 +14,10 @@ type jsFn struct {
 	g      *jsGen
 	parent *jsFn
 	mod    *jsModule
-	lines  *[]string
-	depth  int
+	// file is the file whose imports names resolve in.
+	file  *jsFile
+	lines *[]string
+	depth int
 	// names are the JS local names taken, shared by every function nested
 	// in one top-level declaration, so that a local never shadows one it
 	// should see.
@@ -39,9 +41,9 @@ type jsFn struct {
 	pendingBreak int
 }
 
-func (g *jsGen) newFn(parent *jsFn, mod *jsModule, isBlock bool) *jsFn {
+func (g *jsGen) newFn(parent *jsFn, file *jsFile, isBlock bool) *jsFn {
 	g.fnID++
-	fn := &jsFn{g: g, parent: parent, mod: mod, isBlock: isBlock, isFunc: !isBlock, id: g.fnID}
+	fn := &jsFn{g: g, parent: parent, mod: file.mod, file: file, isBlock: isBlock, isFunc: !isBlock, id: g.fnID}
 	lines := []string{}
 	fn.lines = &lines
 	if parent != nil {
@@ -528,7 +530,7 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 func (g *jsGen) emitMethods(b *strings.Builder, d *jsDecl, c *jsClass) {
 	for _, mname := range c.order {
 		f := c.methods[mname]
-		fn := g.newFn(c.outerFn, d.mod, false)
+		fn := g.newFn(c.outerFn, d.file, false)
 		fn.class = c
 		boundary := &jsScope{parent: c.outerSc, vars: map[string]*jsVar{}, class: c}
 		sc := newJSScope(boundary)
@@ -553,7 +555,7 @@ func (g *jsGen) emitMethods(b *strings.Builder, d *jsDecl, c *jsClass) {
 // instance.
 func (g *jsGen) emitFactory(c *jsClass) string {
 	d := c.decl
-	fn := g.newFn(c.outerFn, d.mod, false)
+	fn := g.newFn(c.outerFn, d.file, false)
 	sc := newJSScope(c.outerSc)
 	name := d.js
 	if c.js != "" {

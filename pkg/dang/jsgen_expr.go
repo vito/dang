@@ -676,11 +676,11 @@ func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
 		}
 	}
 	if _, ok := fn.mod.decls[name]; !ok {
-		if q := fn.mod.gql[name]; q != nil {
+		if q := fn.file.gql[name]; q != nil {
 			return jsRef{kind: refGQLNamespace, gql: q}
 		}
 	}
-	if d, ns, ok := g.lookupTop(fn.mod, name); ok && (d != nil || ns != nil) {
+	if d, ns, ok := g.lookupTop(fn.file, name); ok && (d != nil || ns != nil) {
 		if ns != nil {
 			return jsRef{kind: refNamespace, ns: ns}
 		}
@@ -690,14 +690,14 @@ func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
 		return jsRef{kind: refBuiltin, def: &def}
 	}
 	// Unqualified imports never shadow builtins.
-	if q, f := gqlRoot(fn.mod, name); f != nil {
+	if q, f := gqlRoot(fn.file, name); f != nil {
 		return jsRef{kind: refGQLRoot, gql: q, gqlField: f}
 	}
-	if d := g.gqlEnum(fn.mod, name); d != nil {
+	if d := g.gqlEnum(fn.file, name); d != nil {
 		return jsRef{kind: refTop, decl: d}
 	}
 	if name == "Mutation" {
-		if q := gqlMutationRoot(fn.mod); q != nil {
+		if q := gqlMutationRoot(fn.file); q != nil {
 			return jsRef{kind: refGQLMutation, gql: q}
 		}
 	}
@@ -1404,7 +1404,7 @@ func (g *jsGen) blockArgFn(fn *jsFn, sc *jsScope, b *BlockArg) string {
 	if b.query != nil {
 		return g.queryBlock(fn, sc, b)
 	}
-	bfn := g.newFn(fn, fn.mod, true)
+	bfn := g.newFn(fn, fn.file, true)
 	g.fnID++
 	bfn.breakID = g.fnID
 	bsc := newJSScope(sc)
@@ -1455,7 +1455,7 @@ func indent(s string, n int) string {
 
 // closure compiles a nested function declaration to an arrow function.
 func (g *jsGen) closure(fn *jsFn, sc *jsScope, fb *FunctionBase, name string) string {
-	cfn := g.newFn(fn, fn.mod, false)
+	cfn := g.newFn(fn, fn.file, false)
 	csc := newJSScope(sc)
 	params := g.params(cfn, csc, fb)
 	g.functionBody(cfn, csc, fb.Body)
@@ -1915,7 +1915,7 @@ func (g *jsGen) rescue(fn *jsFn, sc *jsScope, r *RescueExpr) string {
 // value. It runs in the middle of the code that emitted, like a block called
 // there; inference keeps it from leaving with return, break or continue.
 func (g *jsGen) handlerFn(fn *jsFn, sc *jsScope, binding string, body Node) string {
-	hfn := g.newFn(fn, fn.mod, true)
+	hfn := g.newFn(fn, fn.file, true)
 	hsc := newJSScope(sc)
 	js := hfn.local(binding)
 	v := hsc.bind(binding, js)

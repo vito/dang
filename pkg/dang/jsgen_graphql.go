@@ -34,9 +34,9 @@ type schemaKey struct {
 }
 
 // gqlRoot finds the import providing an unqualified root Query field.
-func gqlRoot(m *jsModule, name string) (*jsGQL, *introspection.Field) {
-	for _, imp := range m.impOrder {
-		q := m.gql[imp]
+func gqlRoot(file *jsFile, name string) (*jsGQL, *introspection.Field) {
+	for _, imp := range file.impOrder {
+		q := file.gql[imp]
 		if q == nil || q.schema == nil {
 			continue
 		}
@@ -49,9 +49,9 @@ func gqlRoot(m *jsModule, name string) (*jsGQL, *introspection.Field) {
 
 // gqlEnum finds the import providing an unqualified enum type, as a value:
 // the namespace of its values (`SearchType.ISSUE`).
-func (g *jsGen) gqlEnum(m *jsModule, name string) *jsDecl {
-	for _, imp := range m.impOrder {
-		q := m.gql[imp]
+func (g *jsGen) gqlEnum(file *jsFile, name string) *jsDecl {
+	for _, imp := range file.impOrder {
+		q := file.gql[imp]
 		if q == nil || q.schema == nil {
 			continue
 		}
@@ -63,9 +63,9 @@ func (g *jsGen) gqlEnum(m *jsModule, name string) *jsDecl {
 }
 
 // gqlMutationRoot finds the import providing an unqualified Mutation.
-func gqlMutationRoot(m *jsModule) *jsGQL {
-	for _, imp := range m.impOrder {
-		if q := m.gql[imp]; q != nil && q.schema != nil && q.schema.Mutation() != nil {
+func gqlMutationRoot(file *jsFile) *jsGQL {
+	for _, imp := range file.impOrder {
+		if q := file.gql[imp]; q != nil && q.schema != nil && q.schema.Mutation() != nil {
 			return q
 		}
 	}
@@ -242,7 +242,7 @@ func (g *jsGen) gqlOutsideQueryBlock(n SourceLocatable) string {
 // compile in: the selection's, or for a copy of a named fragment's field, the
 // fragment's declaration's, where its names resolve (see spreadOrigin). JS
 // names are lexical, and a fragment's declaration encloses where it can be
-// spread, or is another module's top level, whose names the bundle shares;
+// spread, or is the top level of another file, whose names the bundle shares;
 // so only resolution moves, and the code still goes in fn. done hands back
 // what compiling the arguments changed of fn.
 func (g *jsGen) fragmentArgs(fn *jsFn, sc *jsScope, f *FieldSelection) (afn *jsFn, asc *jsScope, done func()) {
@@ -254,16 +254,16 @@ func (g *jsGen) fragmentArgs(fn *jsFn, sc *jsScope, f *FieldSelection) (afn *jsF
 	if local, ok := g.fragScopes[decl]; ok {
 		return fn, local, nothing
 	}
-	m, ok := g.fragMods[decl]
+	file, ok := g.fragFiles[decl]
 	if !ok {
 		g.failAt(f, "fragment %s: its declaration wasn't compiled", decl.Name.Name)
 		return fn, sc, nothing
 	}
-	if m == fn.mod {
+	if file == fn.file {
 		return fn, newJSScope(nil), nothing
 	}
 	view := *fn
-	view.mod = m
+	view.mod, view.file = file.mod, file
 	return &view, newJSScope(nil), func() {
 		fn.temps = view.temps
 		fn.catchReturn = view.catchReturn

@@ -69,6 +69,14 @@ path = "./importjs"
 [imports.Levels]
 path = "./importlevels"
 
+# Native Dang modules declaring the same name, for a module whose files each
+# import one of them (see test_import_per_file).
+[imports.One]
+path = "./importone"
+
+[imports.Two]
+path = "./importtwo"
+
 [imports.ZKinds]
 path = "./importkinds"
 

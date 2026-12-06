@@ -171,6 +171,7 @@ pass test_import_dang_module.dang
 pass test_import_diamond.dang
 graphql test_import_function_shadowing.dang
 graphql test_import_namespace.dang
+pass test_import_per_file
 graphql test_import_schema_diamond.dang
 graphql test_import_shadowing.dang
 compile test_import_shared_state.dang: test_import_shared_state.dang:13:1: cannot assign Util;

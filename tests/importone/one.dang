@@ -1,0 +1,4 @@
+# A native Dang module declaring greet, as importtwo does: see
+# test_import_per_file.
+
+greet: String! { "one" }

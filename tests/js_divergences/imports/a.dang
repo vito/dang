@@ -1,4 +1,0 @@
-# Each file of this module imports a module with a `greet` of its own.
-import One
-
-fromA: String! { greet }

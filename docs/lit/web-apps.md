@@ -427,17 +427,14 @@ JS, and `TestJSConformance` fails on one that gives another answer, or that
 the file doesn't list. The ones that don't compile to JS, or that query the
 test GraphQL server, aren't run. `hack/js-conformance` regenerates the file.
 
-**Known exceptions.** Two wait on a rule for which answer is right, and
-`TestJSKnownDivergences` pins them down until one is chosen:
+**Known exceptions.** One waits on a rule for which answer is right, and
+`TestJSKnownDivergences` pins it down until one is chosen:
 
 - a GraphQL response that breaks the schema decodes differently: a union
   member no inline fragment selects raises in the interpreter and reaches
   `else` in JS; a null in a non-null field raises in the interpreter and is
   kept in JS; an enum value the schema lacks is kept by the interpreter and
   raises in JS
-- the interpreter scopes a module's imports per file, the JS backend per
-  module: where two files import modules naming the same thing, a file can
-  see the other file's
 
 The rest are JS numbers and lists knowing less than the interpreter's values,
 not yet fixed:

@@ -56,7 +56,7 @@ func (g *jsGen) jsBindingFunction(d *jsDecl, f *FunDecl, b *jsBinding) string {
 	}
 	g.useJSError()
 
-	fn := g.newFn(nil, d.mod, false)
+	fn := g.newFn(nil, d.file, false)
 	sc := newJSScope(nil)
 	params := g.params(fn, sc, &f.FunctionBase)
 

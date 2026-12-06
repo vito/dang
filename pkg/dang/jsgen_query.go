@@ -16,7 +16,7 @@ import (
 
 // queryBlock compiles a query block.
 func (g *jsGen) queryBlock(fn *jsFn, sc *jsScope, b *BlockArg) string {
-	bfn := g.newFn(fn, fn.mod, true)
+	bfn := g.newFn(fn, fn.file, true)
 	bsc := newJSScope(sc)
 	bfn.emit("return " + g.queryValue(bfn, bsc, b.query) + ";")
 	return arrow(nil, bfn)

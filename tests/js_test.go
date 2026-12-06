@@ -209,14 +209,6 @@ func TestJSKnownDivergences(t *testing.T) {
 		js          string
 	}{
 		{
-			// Q-34: imports are scoped per file by the interpreter, per
-			// module by the JS backend.
-			name:        "imports",
-			dir:         "js_divergences/imports",
-			interpreter: "one two\n",
-			js:          "one one\n",
-		},
-		{
 			// Q-33: the response decoders, on responses that break the
 			// schema.
 			name: "decoders",
