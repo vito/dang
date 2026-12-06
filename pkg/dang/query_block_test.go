@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -38,7 +41,7 @@ enum Status {
 }
 `
 
-// A query block's Query, as the interpreter builds it from a program: its
+// A query block's Query, as both backends build it from a program: its
 // document, its request, and its data decoded from a canned response.
 const queryBlockProgram = `import Test
 
@@ -107,9 +110,9 @@ func queryBlockFiles(main string) map[string]string {
 	}
 }
 
-// A query block is a Query: its document and variables, named fragments
-// expanded in it, and its data decoded from a response, GraphQL errors
-// raised.
+// A query block is the same Query in both backends: the same document and
+// variables, named fragments expanded in it, and the same data decoded from
+// a response, GraphQL errors raised.
 func TestQueryBlock(t *testing.T) {
 	prints := "\nprint(doc)\nprint(request)\nprint(decoded)\nprint(chainedDoc)\nprint(failing)\n"
 	dir := writeFiles(t, queryBlockFiles(queryBlockProgram+prints))
@@ -117,10 +120,24 @@ func TestQueryBlock(t *testing.T) {
 	ctx := ioctx.StdoutToContext(context.Background(), &out)
 	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
 	require.Equal(t, queryBlockWant, strings.TrimSpace(out.String()))
+
+	jsDir := writeFiles(t, queryBlockFiles(queryBlockProgram))
+	js, err := CompileJS(context.Background(), filepath.Join(jsDir, "main.dang"), JSOptions{})
+	require.NoError(t, err)
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	bundle := filepath.Join(jsDir, "main.js")
+	require.NoError(t, os.WriteFile(bundle, []byte(js), 0o644))
+	got, err := exec.Command(node, "-e", `const D = require(process.argv[1]);
+for (const k of ["doc", "request", "decoded", "chainedDoc", "failing"]) console.log(typeof D[k] === "function" ? D[k]() : D[k]);`, bundle).CombinedOutput()
+	require.NoError(t, err, string(got))
+	require.Equal(t, queryBlockWant, strings.TrimSpace(string(got)))
 }
 
 // A fragment's name is the type of what spreading it selects, narrowed by
-// a case or holding narrowed unions of its own.
+// a case or holding narrowed unions of its own, in both backends.
 func TestQueryBlockFragmentTypes(t *testing.T) {
 	program := `import Test
 
@@ -156,6 +173,19 @@ pub out: String! {
 	ctx := ioctx.StdoutToContext(context.Background(), &out)
 	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
 	require.Equal(t, want, strings.TrimSpace(out.String()))
+
+	jsDir := writeFiles(t, queryBlockFiles(program))
+	js, err := CompileJS(context.Background(), filepath.Join(jsDir, "main.dang"), JSOptions{})
+	require.NoError(t, err)
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	bundle := filepath.Join(jsDir, "main.js")
+	require.NoError(t, os.WriteFile(bundle, []byte(js), 0o644))
+	got, err := exec.Command(node, "-e", `const D = require(process.argv[1]); console.log(typeof D.out === "function" ? D.out() : D.out);`, bundle).CombinedOutput()
+	require.NoError(t, err, string(got))
+	require.Equal(t, want, strings.TrimSpace(string(got)))
 }
 
 // A fragment's name is a projection of its condition's type only: another
@@ -183,7 +213,8 @@ pub out: [String!]! {
 	require.ErrorContains(t, err, "cannot use Test.Post! as UserName!")
 }
 
-// A chain to a leaf through a nullable field is null when the field is.
+// A chain to a leaf through a nullable field is null when the field is, in
+// both backends.
 func TestQueryBlockNullChain(t *testing.T) {
 	program := `import Test
 
@@ -196,6 +227,19 @@ pub out: String! { toString(q.decode("{\"data\": {\"f0\": null}}")) }
 	ctx := ioctx.StdoutToContext(context.Background(), &out)
 	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
 	require.Equal(t, "null", strings.TrimSpace(out.String()))
+
+	jsDir := writeFiles(t, queryBlockFiles(program))
+	js, err := CompileJS(context.Background(), filepath.Join(jsDir, "main.dang"), JSOptions{})
+	require.NoError(t, err)
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	bundle := filepath.Join(jsDir, "main.js")
+	require.NoError(t, os.WriteFile(bundle, []byte(js), 0o644))
+	got, err := exec.Command(node, "-e", `const D = require(process.argv[1]); console.log(typeof D.out === "function" ? D.out() : D.out);`, bundle).CombinedOutput()
+	require.NoError(t, err, string(got))
+	require.Equal(t, "null", strings.TrimSpace(string(got)))
 }
 
 // cannedClient answers each query with the data canned for its document,
@@ -245,7 +289,8 @@ print(r.ann!.status)
 	require.ErrorContains(t, err, "the GraphQL import Test has no endpoint to send the query to")
 }
 
-// A query block holds a selection, and the checker says so.
+// A query block holds a selection, and the checker says so, for both
+// backends alike.
 func TestQueryBlockRefused(t *testing.T) {
 	for name, tc := range map[string]struct{ body, want string }{
 		"computing with the data": {
@@ -274,9 +319,20 @@ func TestQueryBlockRefused(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			src := "import Test\n\nlet who = \"x\"\n\nlet held = users\n\npub q = GraphQL.query {\n  " + tc.body + "\n}\n"
-			dir := writeFiles(t, queryBlockFiles(src))
+			// A script holds a GraphQL object, which compiled to JS can't
+			// be: the JS build is checked without it.
+			held := "let held = users\n\n"
+			src := "import Test\n\nlet who = \"x\"\n\n%spub q = GraphQL.query {\n  " + tc.body + "\n}\n"
+			dir := writeFiles(t, queryBlockFiles(fmt.Sprintf(src, held)))
 			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+			require.ErrorContains(t, err, tc.want)
+			if strings.Contains(tc.body, "held") {
+				return
+			}
+			dir = writeFiles(t, queryBlockFiles(fmt.Sprintf(src, "")))
+			err = RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+			require.ErrorContains(t, err, tc.want)
+			_, err = CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
 			require.ErrorContains(t, err, tc.want)
 		})
 	}

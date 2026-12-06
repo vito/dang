@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Runs every tests/test_*.dang and test_* directory module through the JS
+# backend under node and compares with the interpreter, writing
+# tests/js_conformance.txt: one line per test,
+#
+#   pass NAME              compiles, runs, prints what the interpreter prints
+#   raises NAME: WHY       runs, prints a prefix of what the interpreter
+#                          prints, then stops loudly with an error naming
+#                          the JS backend
+#   compile NAME: WHY      dang build --target js rejects it
+#   fail NAME: WHY         runs but raises (or the interpreter fails too)
+#   outdiff NAME: WHY      runs but prints something else
+#   graphql NAME           queries the test GraphQL server, which this doesn't
+#                          run
+#
+# The JS backend must give the interpreter's answer or fail loudly (docs/lit/
+# web-apps.md, "The JS backend's contract"): pass, raises, compile and
+# graphql keep to that; fail and outdiff are bugs. TestJSConformance
+# (tests/js_test.go) fails on them, on a test this file doesn't list, and on
+# a pass or raises line that no longer holds. Needs dang and node on PATH.
+set -u
+
+one() {
+  f=$1
+  n=${f%.dang}
+  out=${TMPDIR:-/tmp}/dang-js-conformance
+  mkdir -p "$out"
+  if grep -rqE '^\s*import\s+(Test|Other)\b' "$f" || grep -rqE '\b(Test|Other)\.' "$f"; then
+    echo "graphql $f"
+    return
+  fi
+  timeout 60 dang "$f" > "$out/$n.goout" 2> "$out/$n.goerr"
+  goexit=$?
+  if ! timeout 60 dang build --target js "$f" -o "$out/$n.js" > "$out/$n.cerr" 2>&1; then
+    why=$(grep -m1 -E '^Error: ' "$out/$n.cerr" | sed 's/^Error: //')
+    if [ -n "$why" ]; then
+      echo "compile $f: $why ($(grep -m1 -- '-->' "$out/$n.cerr" | sed 's/^ *--> //'))" | cut -c1-300
+    else
+      echo "compile $f: $(grep -v '^\s*$' "$out/$n.cerr" | sed 1d | head -3 | sed 's/^ *//' | tr '\n' ';' | cut -c1-300)"
+    fi
+    return
+  fi
+  if timeout 20 node "$out/$n.js" > "$out/$n.out" 2> "$out/$n.err"; then
+    if [ $goexit -ne 0 ]; then
+      echo "fail $f: the interpreter fails"
+    elif cmp -s "$out/$n.out" "$out/$n.goout"; then
+      echo "pass $f"
+    else
+      echo "outdiff $f: $(diff "$out/$n.goout" "$out/$n.out" | head -3 | tr '\n' ';' | cut -c1-200)"
+    fi
+  elif [ $goexit -eq 0 ] && grep -q 'JS backend' "$out/$n.err" &&
+    head -c "$(wc -c < "$out/$n.out")" "$out/$n.goout" | cmp -s - "$out/$n.out"; then
+    echo "raises $f: $(grep -m1 -E '\[Error\]: .*JS backend' "$out/$n.err" | sed 's/^.*\[Error\]: //' | cut -c1-200)"
+  else
+    echo "fail $f: $(grep -E 'Error|Raised|message' "$out/$n.err" | head -1 | sed 's/^ *//' | cut -c1-200)"
+  fi
+}
+export -f one
+
+cd "$(dirname "$0")/../tests"
+ls -d test_* | xargs -P "$(nproc)" -I{} bash -c 'one {}' | sort -k2 > js_conformance.txt
+cut -d' ' -f1 js_conformance.txt | sort | uniq -c

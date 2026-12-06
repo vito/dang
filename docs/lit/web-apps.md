@@ -1,0 +1,63 @@
+\use-plugin{dang}
+
+# Web apps {#web-apps}
+
+> Meta: how a module runs in the browser. Keep to the command and the JS
+> backend's contract.
+
+`dang build --target js` compiles a type-checked module, and the native Dang
+modules it imports, to a single JavaScript file, which assigns the module's
+public declarations to a global (`Dang` by default). The JS backend is
+experimental: constructs it can't compile yet are reported, and with
+`--allow-unsupported` compiled to raise when reached.
+
+## The JS backend's contract {#js-contract}
+
+`dang build` compiles a module to JS; `dang` runs it in the interpreter. The
+two keep to one rule: **compiled to JS, a program gives the interpreter's
+answer, or fails loudly.** It fails at build time, refused by the JS
+backend, or as it runs, stopping with an error that names the JS backend.
+No `rescue` catches that error: a rescue's answer would be another answer. A
+program that gives another answer in JS, without failing, is a bug in the JS
+backend.
+
+Where the JS backend stops as it runs:
+
+- an Int past 2^53, which JS numbers can't hold exactly
+- arithmetic or display that depends on whether a `[a: Numeric]` value is an
+  Int or a Float, in a generic function called through a function value or
+  an interface (called directly, it's told which)
+- a `case` whose operand or arms may be two types whose values are all
+  strings in JS, such as `String!` and `ID!`
+
+Where a GraphQL response breaks the schema the code was checked against in
+one of these ways, both decode it the same way. A schema grows, so what it
+adds is taken; a null where it promised none is the server breaking its word,
+so it raises:
+
+- a union or interface member no inline fragment is on (a reviewer kind
+  GitHub added, say) is a value no type pattern matches, which `case … else`
+  takes; a `case` without an `else` raises `no case matched`
+- an enum value the schema lacks is a value of the enum all the same, equal
+  to none of the others, and ordered after them
+- a null, or a field left out, where the schema allows none raises an error
+  naming where it is: `users[1].name: null is not allowed for String!`; so
+  does a value of the wrong kind, such as a string where an Int is due
+  (`count: expected int, got string`) or a value that isn't a list where the
+  schema says one is. Down a chain like `maybe.best.title`, a nullable field
+  answering null makes the data null.
+
+The tests hold the backend to this: `tests/js_conformance.txt` lists every
+`tests/test_*.dang` and `tests/test_*` directory module with how it runs in
+JS, and `TestJSConformance` fails on one that gives another answer, or that
+the file doesn't list. The ones that don't compile to JS, or that query the
+test GraphQL server, aren't run. `hack/js-conformance` regenerates the file.
+
+**Known exceptions**, not yet fixed, are JS numbers and lists knowing less
+than the interpreter's values:
+
+- a list or map a builtin made (`filter`, `map`, `with`, decoding, …) or a
+  generic function built, and a record, match a `case` pattern by what they
+  hold, not by the types the interpreter records for them
+- an integral Float matches `Int!` in a `case`, and displays without its `.0`
+  where its type doesn't say it's a Float, such as in a Map
