@@ -1,0 +1,10 @@
+Error: cannot compare Holder! with Holder!: a query is opaque, a request rather than the data it would fetch
+  --> web/opaque_declared_type_compared.dang:9:7
+     |
+   7 | # A declared type holding a Query, compared.
+   8 | update(msg: String!): [String!]! {
+   9 |   if (Holder(serverName) == Holder(serverName)) { [] } else { [msg] }
+             ^^^^^^^^^^^^^^^^^^
+  10 | }
+  11 | 
+     |

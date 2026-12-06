@@ -1,0 +1,12 @@
+Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]
+  --> web/query_as_data_computed_with.dang:7:11
+     |
+   5 | update(msg: String!): [String!]! {
+   6 |   let names: [String!]! = []
+   7 |   names = users.{{name}}.map { u => u.name }
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   8 |   names
+   9 | }
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a Live app imports Live and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target

@@ -1,0 +1,6 @@
+import Test
+
+# GraphQL objects as a case's operand.
+let kind = case (search(query: "x")) {
+  else => "some"
+}

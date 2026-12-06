@@ -292,8 +292,11 @@ func (h *langHandler) analyzeDirectory(ctx context.Context, uri DocumentURI, fp 
 func (h *langHandler) analyze(ctx context.Context, fp string, focus string) (*analysis.Analysis, error) {
 	fileDir := filepath.Dir(fp)
 
-	// Look up the directory's dang.toml once per analysis: it decides both the
-	// Dang version every file in the directory is parsed as and the imports.
+	// Look up the directory's dang.toml once per analysis: it decides the
+	// Dang version every file in the directory is parsed as, the imports,
+	// and the target the directory is checked for (see dang.Target), which
+	// the analysis reads from the config in its context. The caches below
+	// that hold what inference made (the parses) are kept per target.
 	configPath, projectConfig, configErr := dang.FindProjectConfig(fileDir)
 	if configErr != nil {
 		slog.WarnContext(ctx, "failed to find dang.toml", "error", configErr)

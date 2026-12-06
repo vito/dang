@@ -1,0 +1,10 @@
+import Test
+
+type Holder {
+  q: GraphQL.Query[String!]!
+}
+
+# A declared type holding a Query, encoded as JSON.
+update(msg: String!): [String!]! {
+  [JSON.encode(Holder(serverName))]
+}

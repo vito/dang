@@ -1,0 +1,31 @@
+import HTML
+import Live
+import Test
+import Users
+
+# A library exporting queries as data, in query blocks, is for web apps and
+# scripts alike: an app's commands hold the library's requests, for its host
+# to send. (A script sends them with GraphQL.run: see
+# TestQueryLibraryInScripts.)
+type App implements Component[String!] {
+  names: [String!]! = []
+
+  update(msg: String!): App! {
+    emit fetch(Users.usersQuery).map { us => us[0]!.name }
+    emit fetch(userQuery(msg)).map { u => shout(u!.name) }
+    self
+  }
+
+  view: Node[String!]! {
+    p(names.join(", "))
+  }
+}
+
+let live = start(App)
+
+assert {
+  live.dispatch("ann").sent.map { s => s.cmd.args } == [
+    '{"api":"Test","query":"query Query { f0: users { name } }","variables":{},"operationName":"Query"}',
+    '{"api":"Test","query":"query Query($v0: String!) { f0: user(name: $v0) { name status } }","variables":{"v0":"ann"},"operationName":"Query"}',
+  ]
+}

@@ -1,0 +1,20 @@
+import Live
+import Test
+
+type Loaded {
+  count: Int!
+}
+
+type Failed {
+  message: String!
+}
+
+union Msg = Loaded | Failed
+
+# Only a method returning its receiver's type passes the type on: map makes
+# another type, so the chain before it is what it is, and rescuing's block
+# makes a Failed! where the query's data was expected.
+update: Int! emits Cmd[Msg!] {
+  emit fetch(users.{{name}}).rescuing { e => Failed(e.message) }.map { us => Loaded(1) }
+  1
+}

@@ -42,9 +42,9 @@ import (
 // same: tabs polling one dashboard share their queries. Responses with
 // errors are never kept.
 //
-// A mutation (a mutation block's request) is relayed, each request once:
-// its response is never kept, nor is a request for one ever answered from
-// what is kept (see onlyQueries), so every mutation a page posts reaches the import,
+// A mutation (Live's send) is relayed, each request once: its response is
+// never kept, nor is a request for one ever answered from what is kept
+// (see onlyQueries), so every mutation a page posts reaches the import,
 // and the same one posted twice reaches it twice. The proxy sends a
 // request on once and never again, whatever comes of it. Relaying one
 // forgets what is kept of that import's queries, so that a page reading

@@ -1,0 +1,10 @@
+Error: cannot encode Holder! as JSON: a query is opaque, a request rather than the data it would fetch
+  --> web/opaque_declared_type_encoded.dang:9:16
+     |
+   7 | # A declared type holding a Query, encoded as JSON.
+   8 | update(msg: String!): [String!]! {
+   9 |   [JSON.encode(Holder(serverName))]
+                      ^^^^^^^^^^^^^^^^^^
+  10 | }
+  11 | 
+     |

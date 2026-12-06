@@ -1,0 +1,8 @@
+import Live
+import Test
+
+# send refuses a query.
+update(msg: String!): String! emits Cmd[String!] {
+  emit send(users.{{name}}).map { us => us[0]!.name }
+  msg
+}

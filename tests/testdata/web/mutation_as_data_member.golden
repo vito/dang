@@ -1,0 +1,12 @@
+Error: field "name" not found in GraphQL.Mutation[{name: String!}!]
+  --> web/mutation_as_data_member.dang:6:3
+     |
+   4 | # used, with a hint of its own: its data's member.
+   5 | name: String! {
+   6 |   Mutation.addUser(name: "x").{{name}}.name
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   7 | }
+   8 | 
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a Live app imports Live and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations

@@ -1,0 +1,8 @@
+import Live
+import Test
+
+# A command a branch drops.
+update(msg: String!): String! emits Cmd[String!] {
+  if (msg != "") { send(Mutation.addUser(name: msg).{{name}}).map { u => u.name } }
+  msg
+}

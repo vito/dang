@@ -3,13 +3,13 @@ package dang
 // Must-use values. A GraphQL.Query, a GraphQL.Mutation and Live's Cmd only
 // describe what something else does: a query is fetched, a mutation sent, a
 // command emitted. Written where its value goes nowhere, one does nothing,
-// and says nothing about it, so that is an error:
+// and says nothing about it, so that is an error, on every target:
 //
 //	Mutation.deleteUser(id: id)              a statement
 //	if (c) { Mutation.deleteUser(id: id) }   the tail of a branch that is one
-//	ids.each { id => fetch(...) }            a block whose result each drops
+//	ids.each { id => send(...) }             a block whose result each drops
 //	let m = Mutation.deleteUser(id: id)      a local nothing reads
-//	fetch(q).map { r => Loaded(r) }          a command not emitted
+//	send(m).map { ok => Gone(id) }           a command not emitted
 //
 // A value goes nowhere when it is a statement: a form of a block other than
 // its last, or a module's top-level statement, except an interactive
@@ -161,7 +161,7 @@ func droppedValue(ctx context.Context, n Node, t hm.Type) error {
 	if kind == "" {
 		return nil
 	}
-	return droppedError(fmt.Errorf("%s: its value is dropped here; %s", neverUsed(kind), useIt(kind)), n)
+	return droppedError(fmt.Errorf("%s: its value is dropped here; %s", neverUsed(kind), useIt(ctx, kind, n)), n)
 }
 
 // droppedError is err on n, which says what to do itself: a value dropped
@@ -196,7 +196,7 @@ func unusedLocals(ctx context.Context, forms []Node, types []hm.Type, used bool)
 			}
 		}
 		if !read {
-			errs = append(errs, droppedError(fmt.Errorf("%s: nothing reads `%s`; %s", neverUsed(kind), name, useIt(kind)), decl))
+			errs = append(errs, droppedError(fmt.Errorf("%s: nothing reads `%s`; %s", neverUsed(kind), name, useIt(ctx, kind, decl)), decl))
 		}
 	}
 	return errs
@@ -271,11 +271,27 @@ func neverUsed(kind string) string {
 	return "this command is never performed"
 }
 
-// useIt says what to do with a value of kind: perform it.
-func useIt(kind string) string {
-	switch {
-	case kind == "command":
+// useIt says what to do with a value of kind, dropped at n: perform it. On
+// the web target, what performs it depends on where n is (see webAdvice).
+func useIt(ctx context.Context, kind string, n SourceLocatable) string {
+	if kind == "command" {
 		return "a command does nothing until it is emitted: `emit` it"
+	}
+	if isWebTarget(ctx) {
+		describes, live, perform := "a query only describes a read", "fetch it, `emit fetch(...).map { data => ... }`", "fetch"
+		if kind == "mutation" {
+			describes, live, perform = "a mutation only describes a change", "send it, `emit send(...).map { data => ... }`", "send"
+		}
+		switch a := adviceFor(ctx, n); {
+		case a.config != "":
+			return a.asScript(describes)
+		case a.live:
+			return "on the web target " + describes + ": " + live
+		default:
+			return "on the web target " + describes + ": return it, or pass it on, for the host to " + perform + liveAside(perform)
+		}
+	}
+	switch {
 	case kind == "query":
 		return "a query block only describes a read: run it, `GraphQL.run(...)`"
 	}

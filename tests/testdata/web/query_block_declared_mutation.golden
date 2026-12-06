@@ -1,0 +1,9 @@
+Error: cannot use GraphQL.Query[String!]! as GraphQL.Mutation[String!]!: a query is not a mutation: a query is fetched, by GraphQL.run or a host
+  --> web/query_block_declared_mutation.dang:4:33
+     |
+   2 | 
+   3 | # A query declared a Mutation.
+   4 | m: GraphQL.Mutation[String!]! = GraphQL.query { serverName }
+                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | 
+     |
