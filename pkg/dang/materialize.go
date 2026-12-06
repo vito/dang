@@ -671,19 +671,27 @@ func diagnoseAssignment(have, want hm.Type) error {
 			have, want, meta.Named)
 	}
 	haveMod, wantMod, issues, ok := walkAssignment(have, want)
+	if ok && haveMod != wantMod && haveMod.Named != "" && haveMod.String() == wantMod.String() &&
+		haveMod.SourceSchema != nil && wantMod.SourceSchema != nil && haveMod.SourceSchema != wantMod.SourceSchema {
+		// Two imports of one name whose schemas differ, so their types do
+		// too (see schemaModuleKey), though both print as Test.User.
+		return fmt.Errorf("cannot use %s as %s: the two %s types come from different schemas imported as %s; imports share types only when their schemas are the same",
+			have, want, haveMod.Named, haveMod.Qualifier)
+	}
 	if h, w := findTwins(have, want, 0); h != nil && (!ok || len(issues) == 0 || !wantMod.isStructural()) &&
 		(h != haveMod || w != wantMod) {
-		// Types that print alike, inside have and want, as a supertype of
-		// have, or as two instances of copies of one generic type. (A plain
-		// pair of copies is explained below. An interface taking types by
-		// shape could still take have, so its missing fields say more.)
+		// Types that print alike, declared by different modules, inside have
+		// and want, as a supertype of have, or as two instances of
+		// same-named generic types. (A plain pair is explained below. An
+		// interface taking types by shape could still take have, so its
+		// missing fields say more.)
 		haveStr, wantStr := twinStrings(have, want)
 		advice := "; share behavior through an interface instead"
 		if h.IsGeneric() {
 			// No interface takes an instance of a generic type by shape.
 			advice = ""
 		}
-		return fmt.Errorf("cannot use %s as %s: the two %s types come from different modules and do not unify across the module boundary%s",
+		return fmt.Errorf("cannot use %s as %s: the two %s types are declared by different modules%s",
 			haveStr, wantStr, h.Named, advice)
 	}
 	if !ok {
@@ -728,16 +736,13 @@ func diagnoseAssignment(have, want hm.Type) error {
 		}
 		haveHome, wantHome := haveMod.HomeModule(), wantMod.HomeModule()
 		if haveMod.Named == wantMod.Named && haveHome != nil && wantHome != nil && haveHome != wantHome {
-			// Same type name, distinct module identities. This is a nominal
-			// identity mismatch, not a missing `implements`: it happens when two
-			// modules each hold their own copy of a type (per-module import
-			// identity), and those copies never unify across the module boundary.
-			// Both sides stringify to the same "Widget!", so the usual
-			// "cannot use X as Y" head reads as a tautology — phrase it to make
-			// the two-different-types point explicit instead, and steer the author
-			// toward a shared interface rather than "declare an implementation",
-			// which cannot bridge the boundary.
-			return fmt.Errorf("the %q value here is a different type from the %q expected: they come from different modules and do not unify across the module boundary; share behavior through an interface instead",
+			// Same type name, distinct modules. This is a nominal identity
+			// mismatch, not a missing `implements`: two modules each declare a
+			// type of this name. Both sides stringify to the same "Widget!", so
+			// the usual "cannot use X as Y" head reads as a tautology — phrase
+			// it to make the two-different-types point explicit instead, and
+			// steer the author toward a shared interface.
+			return fmt.Errorf("the %q value here is a different type from the %q expected: they are declared by different modules; share behavior through an interface instead",
 				haveMod.Named, wantMod.Named)
 		}
 		return fmt.Errorf("cannot use %s as %s: %s is structurally compatible with %s but %s is not declared as an implementation",
@@ -1350,7 +1355,7 @@ func materializeNamedObject(ctx context.Context, scope ValueScope, raw any, mod 
 //
 //   - A schema input object's constructor is plain data, built from the type.
 //   - A top-level type of an imported Dang module was bound by that module's
-//     own evaluation, which runs once per module instance, so it is found
+//     own evaluation, which runs once per build, so it is found
 //     there, wherever (and whether) the importer's import has run. A decode
 //     that is part of that evaluation (the module's own top-level code) finds
 //     it through its scope chain instead, which reaches the module's root:
