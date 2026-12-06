@@ -459,12 +459,13 @@ Gotchas:
   refinement of the local in its own frame keeps that scheme in
   `Type.rootSchemes`, which `Type.Add` clears).
 - Expected types that depend on the callee's result (`resultHint`,
-  expected_type.go): `FunCall.Infer` hands a method's receiver what
+  expected_type.go): `emit` hands its operand "what values of this type
+  constructor go to here", and `FunCall.Infer` hands a method's receiver what
   is expected of the call when the method returns its receiver's own type
   and its parameters hold the type's parameters only contravariantly
   (`withReceiverHint`, `returnsReceiver`), so `x.map { … }.rescuing { … }`
   pins map's result.
-  `FunCall.pinToExpected` and `blockResultHint` resolve them through
+  `FunCall.pinResultToExpected` and `blockResultHint` resolve them through
   `expectedResultOf`; `expectedTypeOf` sees only plain ones.
 - `Coerce` wraps field values after inference; look through it
   (`FieldDecl.funDecl`) when you need the `FunDecl`.

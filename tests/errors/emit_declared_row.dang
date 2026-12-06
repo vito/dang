@@ -1,0 +1,14 @@
+# A function declaring its row may only emit what it declares.
+type Log {
+  msg: String!
+}
+
+type Tick {
+  n: Int!
+}
+
+let work(n: Int!): Int! emits Log {
+  emit Log("start")
+  emit Tick(n)
+  n
+}
