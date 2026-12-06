@@ -59,7 +59,8 @@ func (c *Case) Body() hm.Expression { return c }
 
 // clauseFacts returns the refinements a value clause implies for its body
 // (truthy) and for the clauses after it (falsy). Without an operand a
-// clause's value is a condition. With a bare name as operand, `null =>`
+// clause's value is a condition. With a bare name (or a path narrowPath
+// allows) as operand, `null =>`
 // leaves it non-null for the later clauses, and a non-null value matching
 // makes it non-null in that clause's body. The check is the clause's value
 // being inferred (noteCheck), so writes after it end the refinements.
@@ -67,16 +68,12 @@ func (c *Case) clauseFacts(ctx context.Context, env hm.Env, clause *CaseClause, 
 	if c.NoOperand {
 		return analyzeCondition(clause.Value, env)
 	}
-	sym, ok := c.Expr.(*Symbol)
-	if !ok {
-		return ConditionFacts{}
-	}
-	nonNull, ok := nonNullType(env, sym.Name)
+	narrowing, ok := nonNullNarrowing(env, c.Expr, clause.Value)
 	if !ok {
 		return ConditionFacts{}
 	}
 	noteCheck(ctx, clause.Value)
-	n := []Narrowing{{Symbol: sym.Name, Type: nonNull, check: clause.Value}}
+	n := []Narrowing{narrowing}
 	if _, isNull := clause.Value.(*Null); isNull {
 		return ConditionFacts{Falsy: n}
 	}

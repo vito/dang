@@ -1,0 +1,10 @@
+# Reads unannotated variables declared in a file inferred after this one.
+type Board {
+  cols: Int!
+
+  width: Int! {
+    widths.length * cols
+  }
+
+  pub defaults = [cols]
+}

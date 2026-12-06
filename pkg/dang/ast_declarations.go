@@ -418,6 +418,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	// method or constructor owns its receiver: its `self` writes are forks.
 	// Argument defaults are evaluated by the call too, so they count as well.
 	effCtx, effFr := withEffFrame(functionCtx, f.fnEffects().latent.reset(), newEnv, methodSelfFrame(env))
+	effFr.node = f.Body
 	if scalar := scalarBodyType(env); scalar != nil {
 		effFr.sealed = scalar
 	}
@@ -734,7 +735,9 @@ func (r *Reassignment) GetSourceLocation() *SourceLocation { return r.Loc }
 // compoundNullableAdvice is how to fix `x += v` on a nullable x: `!` and
 // rebinding to a local, the fixes for a nullable operand, don't apply to a
 // write target.
-const compoundNullableAdvice = "declare it non-null (with a default), or write `x = (x ?? default) + value`"
+func (r *Reassignment) compoundNullableAdvice() string {
+	return fmt.Sprintf("declare it non-null (with a default), or write `x = (x ?? default) %s value`", r.Modifier)
+}
 
 func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(r, func() (hm.Type, error) {
@@ -745,6 +748,7 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		if err := r.checkTargetShape(); err != nil {
 			return nil, err
 		}
+		markWrittenElements(r.Target)
 		// Infer the type of the target (left-hand side) as a storage location,
 		// without auto-calling zero-arity functions stored in that location.
 		// A location is not a function value escaping. A plain assignment's
@@ -784,7 +788,8 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 
 		// Infer the type of the value (right-hand side)
 		valueCtx := ctx
-		if r.Modifier == "=" {
+		if r.Modifier == "=" || (r.Modifier == "+" && isListType(targetType)) {
+			// `xs += v` appends a list of xs's elements.
 			valueCtx = withExpectedType(ctx, r.Value, targetType)
 		}
 		valueType, err := r.Value.Infer(valueCtx, env, fresh)
@@ -812,12 +817,12 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			// A possibly-null value ends any narrowing of the target.
 			noteAssignment(ctx, env, r.Target, valueType)
 			return targetType, nil
-		case "+":
+		case "+", "-", "*", "/":
 			// `x += v` reads x as an operand, so a nullable target is a
 			// nullable operand; say how to fix it as a target, which `!` and
 			// rebinding to a local can't.
 			if knownNullable(targetType) {
-				advice := compoundNullableAdvice
+				advice := r.compoundNullableAdvice()
 				// `self.b.c += 1` with a nullable `b`: c itself may be
 				// non-null, and it's the receiver that needs the check.
 				if sel, ok := r.Target.(*Select); ok {
@@ -829,15 +834,14 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 				}
 				return nil, NewInferError(fmt.Errorf("compound assignment needs a non-null target, got %s: %s", targetType, advice), r.Target)
 			}
-			// For compound assignment, check that it's compatible with addition
-			// Create a temporary Addition node to check type compatibility
-			tempAddition := NewAddition(r.Target, r.Value, r.Loc)
-			sumType, err := tempAddition.Infer(withWriteRoot(ctx, r.Target), env, fresh)
+			// `x op= v` is `x = x op v`: check it as that operator.
+			op := r.compoundOperator()
+			sumType, err := op.Infer(withExpectedType(withWriteRoot(ctx, r.Target), op, targetType), env, fresh)
 			if err != nil {
 				return nil, err
 			}
-			// The sum is what gets stored, so it must fit the target: Int! +
-			// Float! is a Float!, which an Int! can't hold.
+			// The result is what gets stored, so it must fit the target:
+			// Int! + Float! is a Float!, which an Int! can't hold.
 			if _, err := hm.Assignable(sumType, targetType); err != nil {
 				target := strings.TrimSpace(Format(r.Target))
 				return nil, fmt.Errorf("cannot assign the sum to `%s`: the sum is %s, but `%s` is %s", target, sumType, target, targetType)
@@ -850,17 +854,42 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 	})
 }
 
+// compoundOperator returns the operator a compound assignment applies to
+// its target and value: `x -= v` is `x - v`.
+func (r *Reassignment) compoundOperator() Node {
+	switch r.Modifier {
+	case "-":
+		return NewSubtraction(r.Target, r.Value, r.Loc)
+	case "*":
+		return NewMultiplication(r.Target, r.Value, r.Loc)
+	case "/":
+		return NewDivision(r.Target, r.Value, r.Loc)
+	default:
+		return NewAddition(r.Target, r.Value, r.Loc)
+	}
+}
+
+// compoundSymbol is how a compound assignment is written: `+=`, `-=`, ...
+func (r *Reassignment) compoundSymbol() string {
+	return r.Modifier + "="
+}
+
 // checkInterfaceFieldWrite rejects a field write whose path runs through an
 // interface-typed value (`a.x = 2` with `a: HasX!`, or `a.iface.y = 2`). An
 // interface only promises its fields can be read: an implementation may
 // provide one as a computed `{ }` member, which has nothing to store into, so
 // interface fields are read-only.
 func (r *Reassignment) checkInterfaceFieldWrite() error {
-	sel, ok := r.Target.(*Select)
-	if !ok {
+	switch r.Target.(type) {
+	case *Select, *Index:
+	default:
 		return nil
 	}
-	for ; sel != nil; sel, _ = pathLink(sel.Receiver).(*Select) {
+	for node, more := Node(r.Target), true; more; node, more = pathParent(node) {
+		sel, isSel := pathLink(node).(*Select)
+		if !isSel {
+			continue
+		}
 		holder, ok := sel.Receiver.(interface{ GetInferredType() hm.Type })
 		if !ok {
 			continue
@@ -938,27 +967,25 @@ func shadowsSelfField(env hm.Env, name string) bool {
 }
 
 // checkTargetShape rejects assignment targets evaluation can't write: only a
-// name (`x = v`) or a path of fields from a name or `self` (`x.a.b = v`,
-// `self.a = v`, with links asserted non-null like `a.b!.c = v`) can be
-// assigned. It runs before the target is inferred. Targets with a likely
-// intent get advice of their own: an assertion (`x! = v`), an index (`xs[0] =
-// v`; lists and maps are immutable), and a field path from anything but a
-// name or `self` (checkAssignmentPath). Whether each link of a path can be
-// written through (stored, non-null) is checkPathLinks', once it is inferred.
+// name (`x = v`) or a path of fields and elements from a name or `self`
+// (`x.a.b = v`, `self.a = v`, `xs[i].a = v`, `m[k] = v`, with links asserted
+// non-null like `a.b!.c = v`) can be assigned. It runs before the target is
+// inferred. Targets with a likely intent get advice of their own: an
+// assertion (`x! = v`), and a path from anything but a name or `self`
+// (checkAssignmentPath). Whether each link of a path can be written through
+// (stored, non-null) is checkPathLinks', once it is inferred.
 func (r *Reassignment) checkTargetShape() error {
 	switch t := r.Target.(type) {
 	case *Symbol:
 		return nil
 	case *NonNullAssert:
 		// `x! = v` / `x! += v` would assign to the assertion, not to x.
-		if r.Modifier == "+" {
-			return NewInferError(fmt.Errorf("cannot assign to a non-null assertion: drop the !, and if the target is nullable, %s", compoundNullableAdvice), t)
+		if r.Modifier != "=" {
+			return NewInferError(fmt.Errorf("cannot assign to a non-null assertion: drop the !, and if the target is nullable, %s", r.compoundNullableAdvice()), t)
 		}
 		return NewInferError(fmt.Errorf("cannot assign to a non-null assertion; assign to the expression without !"), t)
-	case *Index:
-		return NewInferError(fmt.Errorf("cannot assign to an index: lists and maps are immutable; build a new one (e.g. map.with(key, value)) and assign that"), t)
-	case *Select:
-		// A field write copies every link of its path back to a binding, so
+	case *Select, *Index:
+		// A path write copies every link of its path back to a binding, so
 		// the path must start at a name or `self`.
 		return checkAssignmentPath(t)
 	}
@@ -1010,9 +1037,9 @@ func (r *Reassignment) Eval(ctx context.Context, scope ValueScope) (Value, error
 			// Simple variable assignment: x = value or x += value
 			return r.evalVariableAssignment(ctx, scope, target.Name, value)
 
-		case *Select:
-			// Field assignment: obj.field = value or obj.field += value
-			return r.evalFieldAssignment(ctx, scope, target, value)
+		case *Select, *Index:
+			// Path assignment: obj.field = value, xs[i].field += value, ...
+			return r.evalPathAssignment(ctx, scope, target, value)
 
 		default:
 			return nil, fmt.Errorf("Reassignment.Eval: unsupported assignment target type %T", r.Target)
@@ -1029,7 +1056,7 @@ func (r *Reassignment) evalVariableAssignment(ctx context.Context, scope ValueSc
 		}
 		scope.Update(varName, value)
 		return value, nil
-	case "+":
+	case "+", "-", "*", "/":
 		// Compound assignment: x += value
 		currentValue, found, err := scope.Lookup(ctx, varName)
 		if err != nil {
@@ -1039,8 +1066,7 @@ func (r *Reassignment) evalVariableAssignment(ctx context.Context, scope ValueSc
 			return nil, fmt.Errorf("Reassignment.Eval: variable %q not found", varName)
 		}
 
-		// Perform addition using existing Addition logic
-		newValue, err := r.performAddition(currentValue, value, varName)
+		newValue, err := r.combine(currentValue, value, varName)
 		if err != nil {
 			return nil, err
 		}
@@ -1052,11 +1078,42 @@ func (r *Reassignment) evalVariableAssignment(ctx context.Context, scope ValueSc
 	}
 }
 
-func (r *Reassignment) evalFieldAssignment(ctx context.Context, scope ValueScope, selectNode *Select, value Value) (Value, error) {
-	// Traverse the nested Select nodes to find the final receiver and the field to modify
-	rootNode, path, asserted, err := r.getPath(selectNode)
+// combine applies a compound assignment's operator to the target's current
+// value and the assigned value.
+func (r *Reassignment) combine(current, value Value, name string) (Value, error) {
+	switch r.Modifier {
+	case "-":
+		return subtractionEval(current, value)
+	case "*":
+		return multiplicationEval(current, value)
+	case "/":
+		return divisionEval(current, value)
+	default:
+		return r.performAddition(current, value, name)
+	}
+}
+
+// evalPathAssignment writes through a path of fields and elements
+// (`obj.a.b = v`, `xs[i].a += v`, `m[k] = v`), copying each link of the
+// path on the way down and rebinding its root to the copy.
+func (r *Reassignment) evalPathAssignment(ctx context.Context, scope ValueScope, target Node, value Value) (Value, error) {
+	p, err := getPath(target)
 	if err != nil {
 		return nil, err
+	}
+
+	// Evaluate each index along the path, after the value and before the
+	// root is read, so a key that writes the root (`self.rows[take()] = v`
+	// with `take` bumping a field) writes it before the root is copied.
+	keys := make([]Value, len(p.links))
+	for d, link := range p.links {
+		if link.index == nil {
+			continue
+		}
+		keys[d], err = EvalNode(ctx, scope, link.index)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Get the root object from the environment or dynamic scope
@@ -1064,13 +1121,13 @@ func (r *Reassignment) evalFieldAssignment(ctx context.Context, scope ValueScope
 	var found bool
 	var rootSymbolName string
 
-	if _, isSelf := rootNode.(*SelfKeyword); isSelf {
+	if _, isSelf := p.root.(*SelfKeyword); isSelf {
 		rootObj, found = scope.Self()
 		if !found {
 			return nil, fmt.Errorf("'self' is not available in this context")
 		}
-	} else if rootSymbol, ok := rootNode.(*Symbol); ok {
-		rootSymbolName = rootSymbol.Name
+	} else {
+		rootSymbolName = p.root.(*Symbol).Name
 		rootObj, found, err = scope.Lookup(ctx, rootSymbolName)
 		if err != nil {
 			return nil, err
@@ -1078,101 +1135,138 @@ func (r *Reassignment) evalFieldAssignment(ctx context.Context, scope ValueScope
 		if !found {
 			return nil, fmt.Errorf("object %q not found", rootSymbolName)
 		}
-	} else {
-		return nil, fmt.Errorf("unexpected root node type: %T", rootNode)
 	}
 
-	// Every link on the path must be an object to copy. A nullable link that
-	// is null at runtime has nothing to write into, so report it as an error
-	// rather than panicking on the type assertion.
-	rootLabel := rootSymbolName
-	if rootLabel == "" {
-		rootLabel = "self"
-	}
-	asScope := func(v Value, depth int) (ValueScope, error) {
-		if vs, ok := v.(ValueScope); ok {
-			return vs, nil
-		}
-		link := strings.Join(append([]string{rootLabel}, path[:depth]...), ".")
-		target := strings.Join(append([]string{rootLabel}, path...), ".")
-		if _, isNull := v.(NullValue); isNull {
-			// A link asserted with ! raises like any other assertion.
-			if asserted[depth] {
-				return nil, fmt.Errorf("non-null assertion failed: value is null")
-			}
-			return nil, fmt.Errorf("cannot assign to %s: %s is null", target, link)
-		}
-		if _, isFn := v.(FunctionValue); isFn {
-			return nil, fmt.Errorf("cannot assign to %s: %s is computed, not a stored field", target, link)
-		}
-		return nil, fmt.Errorf("cannot assign to %s: %s is not an object", target, link)
-	}
-
-	// Clone the root object to begin the copy-on-write process
-	rootScope, err := asScope(rootObj, 0)
+	w := &pathWriter{r: r, path: p, keys: keys, value: value}
+	newRoot, err := w.through(ctx, rootObj, 0)
 	if err != nil {
 		return nil, err
-	}
-	newRoot := cowFork(rootScope)
-
-	// Traverse the path, cloning objects as we go
-	currentObj := newRoot
-	for i := range len(path) - 1 {
-		fieldName := path[i]
-		val, found, err := currentObj.Lookup(ctx, fieldName)
-		if err != nil {
-			return nil, err
-		}
-		if !found {
-			return nil, fmt.Errorf("field %q not found in object", fieldName)
-		}
-		link, err := asScope(val, i+1)
-		if err != nil {
-			return nil, err
-		}
-		clonedVal := cowFork(link)
-		cowBind(currentObj, fieldName, clonedVal.(Value))
-		currentObj = clonedVal
-	}
-
-	// Get the final field to modify
-	finalField := path[len(path)-1]
-
-	// Now that we have the final receiver, perform the assignment
-	switch r.Modifier {
-	case "=":
-		// Simple assignment: obj.field = value
-		cowBind(currentObj, finalField, value)
-	case "+":
-		// Compound assignment: obj.field += value
-		currentValue, found, err := currentObj.Lookup(ctx, finalField)
-		if err != nil {
-			return nil, err
-		}
-		if !found {
-			return nil, fmt.Errorf("field %q not found", finalField)
-		}
-
-		// Perform addition using existing Addition logic
-		newValue, err := r.performAddition(currentValue, value, finalField)
-		if err != nil {
-			return nil, err
-		}
-
-		cowBind(currentObj, finalField, newValue)
-	default:
-		return nil, fmt.Errorf("Reassignment.Eval: unsupported modifier %q", r.Modifier)
 	}
 
 	// Update the root object in the environment (respects sealed scope boundaries)
 	// For self, update the dynamic scope so subsequent references see the change
-	if _, isSelf := rootNode.(*SelfKeyword); isSelf {
-		scope.MutateSelf(newRoot.(Value))
+	if rootSymbolName == "" {
+		scope.MutateSelf(newRoot)
 	} else {
-		scope.Update(rootSymbolName, newRoot.(Value))
+		scope.Update(rootSymbolName, newRoot)
 	}
 
-	return newRoot.(Value), nil
+	// The write's value is what it stored at the end of the path, as its
+	// type says: `xs[0] += 1` is the new element, not the copied list.
+	return w.stored, nil
+}
+
+// pathWriter performs one path write: see evalPathAssignment.
+type pathWriter struct {
+	r      *Reassignment
+	path   *writePath
+	keys   []Value // keys[d]: the index or key of links[d], an element
+	value  Value
+	stored Value // the value written at the end of the path
+}
+
+// through returns cur, the value at depth d of the path, copied with the
+// rest of the path written.
+func (w *pathWriter) through(ctx context.Context, cur Value, d int) (Value, error) {
+	target, here := w.path.target(), w.path.labels[d]
+	if _, isNull := cur.(NullValue); isNull {
+		// A link asserted with ! raises like any other assertion.
+		if w.path.asserted[d] {
+			return nil, fmt.Errorf("non-null assertion failed: value is null")
+		}
+		return nil, fmt.Errorf("cannot assign to %s: %s is null", target, here)
+	}
+	link := w.path.links[d]
+	// A plain write of the last link doesn't read what it replaces: `m[k]
+	// = v` adds a missing key.
+	replaces := d == len(w.path.links)-1 && w.r.Modifier == "="
+
+	if link.index == nil {
+		obj, ok := cur.(ValueScope)
+		if !ok {
+			if _, isFn := cur.(FunctionValue); isFn {
+				return nil, fmt.Errorf("cannot assign to %s: %s is computed, not a stored field", target, here)
+			}
+			return nil, fmt.Errorf("cannot assign to %s: %s is not an object", target, here)
+		}
+		fork := cowFork(obj)
+		var child Value
+		if !replaces {
+			v, found, err := fork.Lookup(ctx, link.field)
+			if err != nil {
+				return nil, err
+			}
+			if !found {
+				return nil, fmt.Errorf("field %q not found", link.field)
+			}
+			child = v
+		}
+		next, err := w.next(ctx, child, d)
+		if err != nil {
+			return nil, err
+		}
+		cowBind(fork, link.field, next)
+		return fork.(Value), nil
+	}
+
+	// The element written may not fit the type the collection recorded for
+	// its elements (null in a [Int!] widened to [Int]), so each copy records
+	// what both fit, as Map.with does (see joinRecordedTypes).
+	key := w.keys[d]
+	switch c := cur.(type) {
+	case ListValue:
+		i, ok := key.(IntValue)
+		if !ok {
+			return nil, fmt.Errorf("index must be an integer, got %T", key)
+		}
+		if i.Val < 0 || i.Val >= len(c.Elements) {
+			return nil, indexOutOfRange(target, i.Val, len(c.Elements))
+		}
+		next, err := w.next(ctx, c.Elements[i.Val], d)
+		if err != nil {
+			return nil, err
+		}
+		elems := slices.Clone(c.Elements)
+		elems[i.Val] = next
+		elemType := joinRecordedTypes(c.ElemType, false, recordedValueType(next), false)
+		return ListValue{Elements: elems, ElemType: elemType}, nil
+	case MapValue:
+		k, ok := key.(StringValue)
+		if !ok {
+			return nil, fmt.Errorf("map key must be a string, got %T", key)
+		}
+		child, found := c.Get(k.Val)
+		if !found && !replaces {
+			return nil, missingKey(target, k.Val)
+		}
+		next, err := w.next(ctx, child, d)
+		if err != nil {
+			return nil, err
+		}
+		m := c.With(k.Val, next)
+		m.ValType = joinRecordedTypes(c.ValType, len(c.Keys) == 0, recordedValueType(next), false)
+		return m, nil
+	}
+	return nil, fmt.Errorf("cannot assign to %s: %s is not a list or map", target, here)
+}
+
+// next returns the new value of the link at depth d+1, which holds child:
+// the rest of the path written through it, or, at the end of the path, the
+// value assigned or combined with it.
+func (w *pathWriter) next(ctx context.Context, child Value, d int) (Value, error) {
+	if d < len(w.path.links)-1 {
+		return w.through(ctx, child, d+1)
+	}
+	if w.r.Modifier == "=" {
+		w.stored = w.value
+		return w.value, nil
+	}
+	combined, err := w.r.combine(child, w.value, w.path.target())
+	if err != nil {
+		return nil, err
+	}
+	w.stored = combined
+	return combined, nil
 }
 
 // cowFork copies one link of a copy-on-write path. Objects copy their top
@@ -1194,29 +1288,43 @@ func cowBind(v ValueScope, name string, value Value) {
 	v.Bind(name, value, v.Visibility(name))
 }
 
-// checkAssignmentPath rejects a field write whose path doesn't start at a
-// name or `self` (`xs[0].c = 1`, `f().c = 1`): there is no binding to copy
-// the updated value back to. A link of the path may be asserted non-null
+// markWrittenElements marks the elements a write path goes through
+// (`xs[i] = v`, `xs[i].a = v`, `m[k] += v`): they are typed as the
+// collection's elements, not as nullable reads, since a write raises where
+// a read would be null (an index out of range; a key missing, but for
+// `m[k] = v`, which adds it).
+func markWrittenElements(target Node) {
+	for node, more := target, true; more; node, more = pathParent(node) {
+		if ix, ok := pathLink(node).(*Index); ok {
+			ix.written = true
+		}
+	}
+}
+
+// checkAssignmentPath rejects a path write that doesn't start at a name or
+// `self` (`f().c = 1`, `f()[0] = 1`): there is no binding to copy the
+// updated value back to. A link of the path may be asserted non-null
 // (`a.b!.c = 1`): the write raises if it is null.
 func checkAssignmentPath(target Node) error {
-	sel, ok := target.(*Select)
-	if !ok {
-		return nil
-	}
-	var node Node = sel
+	node := target
+	what := "a field"
 	for {
-		s, ok := pathLink(node).(*Select)
+		parent, ok := pathParent(node)
 		if !ok {
 			break
 		}
-		node = s.Receiver
+		what = "a field"
+		if _, isIndex := pathLink(node).(*Index); isIndex {
+			what = "an element"
+		}
+		node = parent
 	}
-	switch pathLink(node).(type) {
+	root := pathLink(node)
+	switch root.(type) {
 	case *Symbol, *SelfKeyword:
 		return nil
 	}
-	root := pathLink(node)
-	return NewInferError(fmt.Errorf("cannot assign to a field of %s: a field write must start at a name or self, which is what it updates; copy the value to a local and assign to that", strings.TrimSpace(Format(root))), root)
+	return NewInferError(fmt.Errorf("cannot assign to %s of %s: %s write must start at a name or self, which is what it updates; copy the value to a local and assign to that", what, strings.TrimSpace(Format(root)), what), root)
 }
 
 // checkRootAfterValue rejects a field write whose root name was narrowed to
@@ -1226,7 +1334,9 @@ func checkAssignmentPath(target Node) error {
 // before the value, saw the narrowing still in force. A root asserted with
 // `!` is checked when the write runs.
 func checkRootAfterValue(ctx context.Context, env hm.Env, target Node) error {
-	if _, ok := target.(*Select); !ok {
+	switch target.(type) {
+	case *Select, *Index:
+	default:
 		return nil
 	}
 	var node Node = target
@@ -1235,6 +1345,9 @@ walk:
 	for {
 		switch n := node.(type) {
 		case *Select:
+			node = n.Receiver
+			asserted = false
+		case *Index:
 			node = n.Receiver
 			asserted = false
 		case *NonNullAssert:
@@ -1270,19 +1383,14 @@ walk:
 // links are reported first, anywhere on the path: asserting a link can't
 // make the write possible then.
 func checkPathLinks(env hm.Env, target Node) error {
-	sel, ok := target.(*Select)
-	if !ok {
-		return nil
-	}
 	var links []Node
-	for {
-		recv := sel.Receiver
-		links = append(links, recv)
-		next, ok := pathLink(recv).(*Select)
+	for node := target; ; {
+		recv, ok := pathParent(node)
 		if !ok {
 			break
 		}
-		sel = next
+		links = append(links, recv)
+		node = recv
 	}
 	for _, recv := range links {
 		if computedLink(env, pathLink(recv)) {
@@ -1295,7 +1403,12 @@ func checkPathLinks(env hm.Env, target Node) error {
 			if rt := typed.GetInferredType(); rt != nil && knownNullable(rt) {
 				link := strings.TrimSpace(Format(recv))
 				rest := strings.TrimPrefix(strings.TrimSpace(Format(target)), link)
-				return NewInferError(fmt.Errorf("cannot assign to %s: %s may be null; assert it with ! to raise if it is (`%s!%s = ...`), or check it for null first", strings.TrimSpace(Format(target)), link, link, rest), recv)
+				// An element read isn't narrowed by a null check.
+				check := ", or check it for null first"
+				if _, isIndex := recv.(*Index); isIndex {
+					check = ""
+				}
+				return NewInferError(fmt.Errorf("cannot assign to %s: %s may be null; assert it with ! to raise if it is (`%s!%s = ...`)%s", strings.TrimSpace(Format(target)), link, link, rest, check), recv)
 			}
 		}
 	}
@@ -1340,41 +1453,80 @@ func computedLink(env hm.Env, link Node) bool {
 	return fnTypeOf(t) != nil
 }
 
-// getPath returns a field write's root (a Symbol or self), its field path,
-// and the depths of the links asserted non-null: 0 for the root, i for the
-// value of path[i-1].
-func (r *Reassignment) getPath(selectNode *Select) (Node, []string, map[int]bool, error) {
-	var path []string
+// writeLink is one link of a write path: a field (`.a`), or an element
+// (`[i]`) at an index or key evaluated as the write walks the path.
+type writeLink struct {
+	field string
+	index Node
+}
+
+// writePath is a write target's path: its root (a Symbol or self), its
+// links from the root, the depths of the links asserted non-null (0 for the
+// root, d for the value of links[d-1]), and how each depth is written in
+// messages (labels[d]; labels[len(links)] is the whole target).
+type writePath struct {
+	root     Node
+	links    []writeLink
+	asserted map[int]bool
+	labels   []string
+}
+
+// getPath returns a path write's root, links and asserted depths.
+func getPath(target Node) (*writePath, error) {
+	p := &writePath{asserted: map[int]bool{}}
 	var assertedAbove []int
-	var currentNode Node = selectNode
-
-	// Traverse down the chain of Select nodes, collecting field names
+	node := target
+walk:
 	for {
-		if nn, ok := currentNode.(*NonNullAssert); ok {
-			assertedAbove = append(assertedAbove, len(path))
-			currentNode = nn.Expr
-			continue
-		}
-		if s, ok := currentNode.(*Select); ok {
-			path = append([]string{s.Field.Name}, path...)
-			currentNode = s.Receiver
-		} else {
-			break
+		switch n := node.(type) {
+		case *NonNullAssert:
+			assertedAbove = append(assertedAbove, len(p.links))
+			node = n.Expr
+		case *Select:
+			p.links = append([]writeLink{{field: n.Field.Name}}, p.links...)
+			node = n.Receiver
+		case *Index:
+			p.links = append([]writeLink{{index: n.Index}}, p.links...)
+			node = n.Receiver
+		default:
+			break walk
 		}
 	}
-	asserted := map[int]bool{}
 	for _, above := range assertedAbove {
-		asserted[len(path)-above] = true
+		p.asserted[len(p.links)-above] = true
 	}
+	switch root := node.(type) {
+	case *Symbol:
+		p.labels = []string{root.Name}
+	case *SelfKeyword:
+		p.labels = []string{"self"}
+	default:
+		return nil, fmt.Errorf("complex receivers must start with a symbol or self keyword")
+	}
+	p.root = node
+	for _, l := range p.links {
+		label := p.labels[len(p.labels)-1]
+		if l.index == nil {
+			label += "." + l.field
+		} else {
+			label += "[" + strings.TrimSpace(Format(l.index)) + "]"
+		}
+		p.labels = append(p.labels, label)
+	}
+	return p, nil
+}
 
-	// The final node in the chain should be a Symbol or SelfKeyword (the root object)
-	if _, ok := currentNode.(*Symbol); ok {
-		return currentNode, path, asserted, nil
-	}
-	if _, ok := currentNode.(*SelfKeyword); ok {
-		return currentNode, path, asserted, nil
-	}
-	return nil, nil, nil, fmt.Errorf("complex receivers must start with a symbol or self keyword")
+// target is how the whole write target is written, for messages.
+func (p *writePath) target() string { return p.labels[len(p.labels)-1] }
+
+// indexOutOfRange and missingKey are the errors of a write through an
+// element that isn't there: both backends raise them alike.
+func indexOutOfRange(target string, i, n int) error {
+	return fmt.Errorf("cannot assign to %s: index %d is out of range (length %d)", target, i, n)
+}
+
+func missingKey(target, key string) error {
+	return fmt.Errorf("cannot assign to %s: no key %q", target, key)
 }
 
 func (r *Reassignment) performAddition(left, right Value, varName string) (Value, error) {

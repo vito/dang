@@ -1,0 +1,8 @@
+# A write through an element that may be null is a type error, like one
+# through a nullable field: assert it with ! to write through it.
+type Item {
+  n: Int! = 0
+}
+
+let items: [Item]! = [Item, null]
+items[0].n = 1
