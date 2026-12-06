@@ -477,10 +477,14 @@ Gotchas:
 `Type.Eq` is plain equality: named types compare by pointer, anonymous
 records structurally — and only against other anonymous records (or a
 GraphQL input object, which is plain data). A record of a named type's
-shape is *not* that type. Subtyping lives in `hm.Assignable`
-(`hm/unify.go`): after `Eq` fails it walks `have.Supertypes()`, which for
-an object returns the interfaces it implements and the unions it belongs to
-(and for an interface, its parent interfaces). So a `User` passes where a
+shape is *not* that type. A record literal whose expected type is an input
+(`ObjectLiteral.expectedInput`) is typed as that input instead: each field
+checked against the input's (`FieldDecl.ContextInferredType`), required
+fields required, the rest absent, as the constructor's arguments are.
+Subtyping lives in `hm.Assignable` (`hm/unify.go`): after `Eq` fails it
+walks `have.Supertypes()`, which for an object returns the interfaces it
+implements and the unions it belongs to (and for an interface, its parent
+interfaces). So a `User` passes where a
 `Node` is expected, never the reverse. When adding a subtyping
 relationship, the *more specific* type lists the more general one among its
 `Supertypes()`.

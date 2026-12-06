@@ -157,9 +157,18 @@ func InferReceiverType(ctx context.Context, typeScope TypeScope, expr string) hm
 		return nil
 	}
 
+	// A selection or a call goes on from the expression, where the cursor
+	// is: `Mutation.addUser(name: n).` is on its way to its data, where the
+	// expression alone holds an object, and is refused (see
+	// held_mutation.go).
+	receiver := block.Forms[len(block.Forms)-1]
+	markSelectedThrough(receiver)
+	markCalled(receiver)
+
 	// Type-check the expression in a cloned env to avoid mutating the original
 	fresh := hm.NewSimpleFresher()
-	_, err = InferFormsWithPhases(ctx, block.Forms, typeScope.Clone(), fresh)
+	// The receiver's value is what is completed, not dropped (must_use.go).
+	_, err = InferFormsWithPhases(WithResultForms(ctx, receiver), block.Forms, typeScope.Clone(), fresh)
 	if err != nil {
 		return nil
 	}
