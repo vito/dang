@@ -1053,6 +1053,10 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	constructorScheme := hm.NewScheme(nil, constructorType)
 	env.Add(c.Name.Name, constructorScheme)
 	mod.SetVisibility(c.Name.Name, c.Visibility)
+	if len(c.Directives) > 0 {
+		// As a scalar's: the type's name carries them (@example, say).
+		mod.SetDirectives(c.Name.Name, c.Directives)
+	}
 
 	// Link the implementation after all interface type names have been
 	// registered by pass 0.

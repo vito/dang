@@ -1,0 +1,10 @@
+[1m[31mError:[0m "timePad" is a private static of DateTime and cannot be accessed from another module
+  [2m[34m--> errors/private_static_other_module.dang:4:1[0m
+ [2m    |[0m
+ [2m  2 | # declared in the prelude, so its helper timePad is reachable from DateTime and[0m
+ [2m  3 | # LocalDateTime but not from user code, which is a different module.[0m
+ [2m[34m[1m  4 | [0mDateTime.timePad(3, 2)
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  5 | [0m
+ [2m    |[0m
+

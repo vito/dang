@@ -18,14 +18,18 @@ var stdlibSkillDoc = filepath.Join("..", "..", ".agents", "skills", "dang-langua
 // so a Map method doesn't count as documented because List has one by the
 // same name. Free functions belong under the "" key.
 var stdlibSkillSections = map[string]string{
-	"":       "## Top-level functions",
-	"String": "## `String!` methods",
-	"Match":  "### `Match` object",
-	"Path":   "## `Path!` scalar",
-	"SemVer": "## `SemVer!` scalar",
-	"URL":    "## `URL!` scalar",
-	"List":   "## `[T]!` methods",
-	"Map":    "## `Map[T]!` methods",
+	"":         "## Top-level functions",
+	"String":   "## `String!` methods",
+	"Match":    "### `Match` object",
+	"Path":     "## `Path!` scalar",
+	"SemVer":   "## `SemVer!` scalar",
+	"URL":      "## `URL!` scalar",
+	"DateTime": "## `DateTime!` scalar",
+	"List":     "## `[T]!` methods",
+	"Map":      "## `Map[T]!` methods",
+
+	// The prelude's object types.
+	"LocalDateTime": "### `LocalDateTime` object",
 }
 
 // TestStdlibSkillCoversBuiltins fails when a builtin — a Go-registered
@@ -100,6 +104,12 @@ func TestStdlibSkillCoversBuiltins(t *testing.T) {
 		text := section(typeName)
 		for name := range mod.Bindings(PublicVisibility) {
 			check(typeName+"."+name, text, member(name))
+		}
+		// Statics, like DateTime.fromUnixMs, are written qualified, as Regexp's.
+		if meta := mod.ExistingMetaType(); meta != nil {
+			for name := range meta.Bindings(PublicVisibility) {
+				check(typeName+"."+name, text, regexp.QuoteMeta(typeName)+member(name))
+			}
 		}
 	}
 }
