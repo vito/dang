@@ -198,6 +198,13 @@ function $meta(C, name, fields, pub, floats) {
   C.prototype.$floats = floats;
 }
 
+// $instShapes records on an instance of a generic type the display shapes
+// of its fields, which its type's arguments decide, over its class's.
+function $instShapes(o, floats) {
+  Object.defineProperty(o, "$floats", { value: floats, enumerable: false, writable: true, configurable: true });
+  return o;
+}
+
 // $floatFields records the display shapes of a record's fields, like $meta
 // does for a class.
 function $floatFields(rec, floats) {

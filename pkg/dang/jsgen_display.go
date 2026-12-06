@@ -169,7 +169,8 @@ func (g *jsGen) varShape(sc *jsScope, t hm.Type) string {
 		case "false":
 			return `"f"`
 		case "":
-			return `"?"`
+			// A generic type's Numeric parameter: its factory's
+			// display shape, if sc sees one.
 		default:
 			return "$numShape(" + kind + ")"
 		}
@@ -185,6 +186,96 @@ func (g *jsGen) varShape(sc *jsScope, t hm.Type) string {
 		}
 	}
 	return `"?"`
+}
+
+// classDisplayParams are the type parameters of c's type, if it is
+// generic: its factory takes the display shape of each one's values after
+// its parameters, and records its fields' shapes on the instance it makes
+// (see instanceShapes), so that the instance displays by them wherever it
+// goes, as an interface's value too.
+func classDisplayParams(c *jsClass) []hm.TypeVariable {
+	if c == nil || c.od == nil || c.od.Inferred == nil || !c.od.Inferred.IsGeneric() {
+		return nil
+	}
+	return c.od.Inferred.TypeParams()
+}
+
+// bindClassDisplayParams binds the factory's parameters for c's type
+// parameters in sc, returning their JS names.
+func bindClassDisplayParams(fn *jsFn, sc *jsScope, c *jsClass) []string {
+	var names []string
+	for _, tv := range classDisplayParams(c) {
+		js := fn.local("$dsp")
+		sc.bind(displayKey(tv), js)
+		names = append(names, js)
+	}
+	return names
+}
+
+// instanceShapes wraps made, the JS making an instance of c in its factory
+// (sc), to record its fields' shapes as its type parameters' make them, or
+// returns it as it is when they say no more than the class's own.
+func (g *jsGen) instanceShapes(sc *jsScope, c *jsClass, made string) string {
+	if len(classDisplayParams(c)) == 0 {
+		return made
+	}
+	names := make([]string, len(c.stored))
+	for i, f := range c.stored {
+		names[i] = f.Name.Name
+	}
+	typeOf := func(name string) hm.Type { return memberType(c.od.Inferred, name) }
+	shapes := g.fieldShapes(sc, names, typeOf)
+	if shapes == g.fieldShapes(nil, names, typeOf) {
+		return made
+	}
+	return "$instShapes(" + made + ", " + shapes + ")"
+}
+
+// factoryWidth is how many parameters c's factory takes before the
+// display shapes of its type parameters.
+func factoryWidth(c *jsClass) int {
+	if c.ctor != nil {
+		n := len(c.ctor.Args)
+		if c.ctor.BlockParam != nil {
+			n++
+		}
+		return n
+	}
+	return len(c.od.extractConstructorParameters())
+}
+
+// ctorArgs compiles the arguments of call c of the factory of cls, with the
+// display shapes of what its type parameters stand for in the call, read
+// off the instance type it makes.
+func (g *jsGen) ctorArgs(fn *jsFn, sc *jsScope, c *FunCall, params []string, cls *jsClass) string {
+	vars := classDisplayParams(cls)
+	if len(vars) == 0 || c == nil {
+		return g.callArgs(fn, sc, c, params)
+	}
+	hidden := make([]string, len(vars))
+	inst := namedType(c.GetInferredType())
+	for i := range vars {
+		hidden[i] = "void 0"
+		if inst != nil && inst.Origin() == cls.od.Inferred && i < len(inst.TypeArgs()) {
+			if s := g.dispShape(sc, inst.TypeArgs()[i]); s != `"?"` {
+				hidden[i] = s
+			}
+		}
+	}
+	args := g.callArgSlots(fn, sc, c, params)
+	if c.BlockArg != nil {
+		args = append(args, g.blockArg(fn, sc, c.BlockArg))
+	}
+	for len(args) < factoryWidth(cls) {
+		args = append(args, "")
+	}
+	args = append(args, hidden...)
+	for i := range args {
+		if args[i] == "" {
+			args[i] = "void 0"
+		}
+	}
+	return strings.Join(args, ", ")
 }
 
 // typeVarOf returns the type variable t is, nullable or not.
