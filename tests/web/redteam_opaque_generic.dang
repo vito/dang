@@ -1,0 +1,18 @@
+import Test
+
+# Red team, round 7: a Query or Mutation is opaque (no text, == or JSON),
+# but only where its type says so: through a type variable it is text and
+# compares, and each backend prints what it holds.
+let show[a](x: a): String! { toString(x) }
+let same[a](x: a, y: a): Boolean! { x == y }
+
+let q = GraphQL.query { user(name: "ann").{{name}} }
+let r = GraphQL.query { user(name: "bo").{{name}} }
+let m = GraphQL.mutation { Mutation.removeUser(name: "ann") }
+
+print(show(q))
+print(show(m))
+print(same(q, q))
+print(same(q, r))
+print([q, r].contains(r))
+print([q, r].indexOf(r))

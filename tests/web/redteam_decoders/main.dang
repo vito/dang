@@ -1,0 +1,66 @@
+# Red team, round 7: responses the decoders case doesn't try. TestWeb runs
+# this under the interpreter and node; each line must print the same.
+
+import Decoders
+
+outcome(&block: String!): String! {
+  { block } rescue {
+    e: Error! => "raised: " + e.message
+  }
+}
+
+# Left out, since they don't agree (see TestRedteam7Agreement in
+# redteam7_test.go): an Int past 2^53, which JS refuses with an error a
+# rescue catches, and a response that isn't JSON, whose message differs
+# ("GraphQL response: invalid JSON: ..." under JS).
+let countQ = GraphQL.query { count }
+[
+  """{"data": {"f0": 1.0}}""",
+  """{"data": {"f0": 1e2}}""",
+  """{"data": {"f0": -0}}""",
+  """{"data": {"f0": 1, "f0": 2}}""",
+].each { r =>
+  print("count " + r + ": " + outcome { toString(countQ.decode(r)) })
+}
+
+let ratioQ = GraphQL.query { ratio }
+[
+  """{"data": {"f0": -0.0}}""",
+  """{"data": {"f0": 1}}""",
+  """{"data": {"f0": "1.5"}}""",
+  """{"data": {"f0": 1e21}}""",
+  """{"data": {"f0": 5e-324}}""",
+].each { r =>
+  print("ratio " + r + ": " + outcome { toString(ratioQ.decode(r)) })
+}
+
+let identQ = GraphQL.query { ident }
+[
+  """{"data": {"f0": "u1"}}""",
+  """{"data": {"f0": 7}}""",
+  """{"data": {"f0": 9007199254740993}}""",
+].each { r =>
+  print("ident " + r + ": " + outcome { toString(identQ.decode(r)) })
+}
+
+let whenQ = GraphQL.query { when }
+[
+  """{"data": {"f0": "2026-11-28T09:03:11-05:00"}}""",
+  """{"data": {"f0": "2026-02-30T00:00:00Z"}}""",
+  """{"data": {"f0": 1795000000000}}""",
+].each { r =>
+  print("when " + r + ": " + outcome { toString(whenQ.decode(r)) })
+}
+
+let blobQ = GraphQL.query { blob }
+[
+  """{"data": {"f0": "x"}}""",
+  """{"data": {"f0": {"a": [1, 2.0]}}}""",
+  """{"data": {"f0": null}}""",
+].each { r =>
+  print("blob " + r + ": " + outcome { toString(blobQ.decode(r)) })
+}
+
+let flagQ = GraphQL.query { flag }
+print("flag 1: " + outcome { toString(flagQ.decode("""{"data": {"f0": 1}}""")) })
+print("errors: " + outcome { toString(flagQ.decode("""{"errors": [{"message": "boom", "path": ["flag"]}], "data": null}""")) })
