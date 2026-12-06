@@ -1,0 +1,31 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m Mutation is the import's Mutation, which can't be held: a mutation is called, and its data selected, in one expression
+  [2m[34m--> errors/held_mutation_root.dang:6:9[0m
+ [2m    |[0m
+ [2m  4 | import Test[0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0mlet m = Mutation
+[2m               [31m^^^^^^^^[0m
+ [2m  7 | [0m
+ [2m  8 | let touch = Mutation.touchNode[0m
+ [2m    |[0m
+ [2m    =[0m [1mhint:[0m select the data where the mutation is called, `Mutation.f(...).{{ ... }}` or `.id`, or describe it and send it once, `GraphQL.send(GraphQL.mutation { ... })`
+ [2m    =[0m [1mdocs:[0m https://danglang.org/interop#graphql-mutations
+
+
+Error 2:
+[1m[31mError:[0m Mutation.touchNode is a mutation's field, which can't be held: call it, and select its data in the same expression
+  [2m[34m--> errors/held_mutation_root.dang:8:13[0m
+ [2m    |[0m
+ [2m  6 | let m = Mutation[0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0mlet touch = Mutation.touchNode
+[2m                   [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m  9 | [0m
+ [2m 10 | print(touch(id: "Post:1").id)[0m
+ [2m    |[0m
+ [2m    =[0m [1mhint:[0m select the data where the mutation is called, `Mutation.f(...).{{ ... }}` or `.id`, or describe it and send it once, `GraphQL.send(GraphQL.mutation { ... })`
+ [2m    =[0m [1mdocs:[0m https://danglang.org/interop#graphql-mutations
+

@@ -207,23 +207,29 @@ assert { node(id: "nope") == null }
 
 	t.Run("does not probe mutations", func(ctx context.Context, t *testctx.T) {
 		queries := run(t, `
-let u = Mutation.updateUser(id: "User:2", input: UpdateUserInput(name: "Jane Smith"))
-assert { u.name == "Jane Smith" }
+assert { Mutation.updateUser(id: "User:2", input: UpdateUserInput(name: "Jane Smith")).name == "Jane Smith" }
 `)
 		require.Len(t, queries, 1)
 		require.True(t, strings.HasPrefix(queries[0], "mutation "), queries[0])
 		require.NotContains(t, queries[0], "__typename")
 	})
 
-	t.Run("does not re-send a mutation to show its result", func(ctx context.Context, t *testctx.T) {
+	t.Run("sends a mutation once for an object it answers by ID", func(ctx context.Context, t *testctx.T) {
+		// An @expectedType ID is a leaf: the mutation answers it, and the
+		// object held is loaded by it, so reading it doesn't send the
+		// mutation again.
 		queries := run(t, `
-let n = Mutation.touchNode(id: "Post:1")
-print(n)
-print(`+"`shown: ${n}`"+`)
-assert { n.id == "Post:1" }
+let synced = Mutation.createUser(input: {{name: "Fay", email: "fay@example.com"}}).sync
+assert { synced.name == "Fay" }
+assert { synced.emails == ["fay@example.com"] }
 `)
-		require.Len(t, queries, 1)
+		require.Len(t, queries, 3)
 		require.True(t, strings.HasPrefix(queries[0], "mutation "), queries[0])
+		require.Contains(t, queries[0], "sync")
+		for _, q := range queries[1:] {
+			require.True(t, strings.HasPrefix(q, "query "), q)
+			require.Contains(t, q, "node(id:")
+		}
 	})
 }
 
@@ -314,33 +320,19 @@ assert { describe(node(id: "User:1")) == "user John Doe" }
 		}, queries)
 	})
 
-	t.Run("does not resolve a mutation-returned handle", func(ctx context.Context, t *testctx.T) {
+	t.Run("matches a mutation's union result by its selected data", func(ctx context.Context, t *testctx.T) {
+		// A mutation's result can't be held as a handle, so nothing is
+		// resolved: inline fragments select each member's data in the one
+		// request.
 		queries := run(t, `
-let r = case (Mutation.touchNode(id: "Post:1")) {
-  n: Node! => "node " + toString(n.id)
+let r = case (Mutation.touchResult(id: "Post:1").{{... on User {{ name }}, ... on Post {{ title }}}}) {
+  u: User! => "user " + u.name
+  p: Post! => "post " + p.title
 }
-assert { r == "node Post:1" }
+assert { r == "post First Post" }
 `)
 		require.Len(t, queries, 1)
 		require.True(t, strings.HasPrefix(queries[0], "mutation "), queries[0])
-		require.NotContains(t, queries[0], "__typename")
-	})
-
-	t.Run("raises for a concrete pattern on a mutation-returned handle", func(ctx context.Context, t *testctx.T) {
-		// Neither resolving the handle nor falling through to else. Nothing
-		// was forced off the mutation, so it isn't sent at all (see #193).
-		queries := run(t, `
-let r = {
-  case (Mutation.touchResult(id: "Post:1")) {
-    u: User! => "user " + u.name
-    else => "else"
-  }
-} rescue {
-  e: RuntimeError! => e.message
-}
-assert { r.contains("cannot match type pattern User") }
-`)
-		require.Empty(t, queries)
 	})
 }
 

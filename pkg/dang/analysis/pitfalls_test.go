@@ -20,6 +20,8 @@ func TestPitfalls(t *testing.T) {
 		"  docs: https://danglang.org/web-apps#graphql-on-the-web-target\n"
 	const mutationAsData = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`\n" +
 		"  docs: https://danglang.org/web-apps#web-mutations\n"
+	const heldMutation = "  hint: select the data where the mutation is called, `Mutation.f(...).{{ ... }}` or `.id`, or describe it and send it once, `GraphQL.send(GraphQL.mutation { ... })`\n" +
+		"  docs: https://danglang.org/interop#graphql-mutations\n"
 	for _, tt := range []struct {
 		name    string
 		src     string
@@ -398,6 +400,31 @@ func TestPitfalls(t *testing.T) {
 		// every target.
 		{name: "a script's mutation", imports: true, src: "import Test\n\npub gone: Boolean! {\n  Mutation.deleteUser(id: \"User:1\")\n}\n"},
 		{name: "a script's mutation block", imports: true, src: "import Test\n\npub gone = GraphQL.mutation { Mutation.deleteUser(id: \"User:1\") }\n"},
+
+		// held-mutation: a script selects a mutation's data where it calls
+		// it.
+		{
+			name:    "a mutation's object held",
+			imports: true,
+			src:     "import Test\n\npub touched = Mutation.touchNode(id: \"User:1\")\n",
+			want:    "main.dang:3:15: error: Mutation.touchNode(id: \"User:1\") is a Test.Node! reached through a mutation, which can't be held: each read of it would send the mutation again\n" + heldMutation,
+		},
+		{
+			name:    "a mutation's object selected without its fields",
+			imports: true,
+			src:     "import Test\n\npub r = Mutation.{{ touched: touchNode(id: \"User:1\") }}\n",
+			want:    "main.dang:3:21: error: touched is a Test.Node!, selected without its fields: a GraphQL object reached through a mutation can't be held, as each read of it would send the mutation again\n" + heldMutation,
+		},
+		{name: "a mutation's leaf", imports: true, src: "import Test\n\npub id = Mutation.touchNode(id: \"User:1\").id\n"},
+		{name: "a mutation's data selected", imports: true, src: "import Test\n\npub node = Mutation.touchNode(id: \"User:1\").{{ id }}\n"},
+		{name: "a query's object held", imports: true, src: "import Test\n\npub user = primaryUser\n"},
+		{
+			// The web target refuses any object held, mutation or not.
+			name:    "a web mutation's object held",
+			web:     true,
+			src:     "import Test\n\npub touched = Mutation.touchNode(id: \"User:1\")\n",
+			invalid: true,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			src := mapFS(map[string]string{"main.dang": tt.src})

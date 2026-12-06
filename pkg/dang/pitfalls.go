@@ -114,6 +114,16 @@ var (
 		Docs:    docsURL("web-apps", "web-mutations"),
 		typeErr: isMutationAsData,
 	}
+
+	// PitfallHeldMutation is the result of a mutation held as a value, as
+	// a script holds a query's: a GraphQL object reached through a
+	// mutation, which each read would send again (see held_mutation.go).
+	PitfallHeldMutation = &Pitfall{
+		ID:      "held-mutation",
+		Hint:    "select the data where the mutation is called, `Mutation.f(...).{{ ... }}` or `.id`, or describe it and send it once, `GraphQL.send(GraphQL.mutation { ... })`",
+		Docs:    docsURL("interop", "graphql-mutations"),
+		typeErr: isHeldMutation,
+	}
 )
 
 // Pitfalls are all the pitfalls Dang recognizes. A parse failure is checked
@@ -126,6 +136,7 @@ var Pitfalls = []*Pitfall{
 	// Before truthiness: a query used as a condition is this mistake.
 	PitfallQueryAsData,
 	PitfallMutationAsData,
+	PitfallHeldMutation,
 	PitfallTruthiness,
 }
 

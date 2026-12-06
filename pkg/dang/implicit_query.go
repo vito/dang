@@ -104,7 +104,9 @@ func inferImplicitQuery(ctx context.Context, env hm.Env, n Node, t hm.Type, cont
 		return nil, t, nil
 	}
 	if !describesGraphQL(ctx) {
-		return nil, t, nil
+		// It runs: a mutation's data is selected where it is called (see
+		// held_mutation.go).
+		return nil, t, checkHeldMutation(ctx, n, t)
 	}
 	plan, err := buildImplicitQueryPlan(env, n)
 	if err != nil {
