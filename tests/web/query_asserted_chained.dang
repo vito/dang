@@ -1,0 +1,4 @@
+import Test
+
+# A `!` in a query's chain, which asserts nothing.
+pub name = user(name: "x")!.name

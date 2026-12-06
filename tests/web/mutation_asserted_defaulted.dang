@@ -1,0 +1,4 @@
+import Test
+
+# Nor after a `!`, on the data: that is a mutation, never null.
+pub name: String! = Mutation.rename(from: "a", to: "b")!.name ?? "none"

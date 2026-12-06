@@ -1,0 +1,9 @@
+Error: on the web target a GraphQL object can't be held: select its fields, Mutation.rename(from: "a", to: "b").{{ ... }}
+  --> web/mutation_defaulted.dang:4:13
+     |
+   2 | 
+   3 | # `??` is no part of a mutation's expression: its operand is an object held.
+   4 | pub name = (Mutation.rename(from: "a", to: "b") ?? Mutation.addUser(name: "b")).name
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | 
+     |

@@ -1,0 +1,9 @@
+Error: cannot use String! as GraphQL.Mutation[String!]!
+  --> web/mutation_asserted_defaulted.dang:4:21
+     |
+   2 | 
+   3 | # Nor after a `!`, on the data: that is a mutation, never null.
+   4 | pub name: String! = Mutation.rename(from: "a", to: "b")!.name ?? "none"
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | 
+     |

@@ -1,0 +1,4 @@
+import Test
+
+# In a list literal where a declared list of its data goes.
+let names: [String!]! = [serverName]

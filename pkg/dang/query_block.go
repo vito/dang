@@ -104,6 +104,10 @@ type queryShape struct {
 	keys  []string
 	chain []*introspection.Field
 	sel   *ObjectSelection
+	// asserted is how many of the chain's fields, from the first, a `!` in an
+	// implicit mutation says aren't null: up to the last one it is written
+	// on, as what is reached through a null is null.
+	asserted int
 
 	// shapeRecord
 	names []string
@@ -130,20 +134,30 @@ type queryStep struct {
 	path, nonNull string
 }
 
+// typeRef is the GraphQL type decoding holds the i'th field of a root shape's
+// chain to: the schema's, non-null where the shape asserts it.
+func (s *queryShape) typeRef(i int) *introspection.TypeRef {
+	ref := s.chain[i].TypeRef
+	if i < s.asserted && ref.Kind != introspection.TypeKindNonNull {
+		return &introspection.TypeRef{Kind: introspection.TypeKindNonNull, OfType: ref}
+	}
+	return ref
+}
+
 // steps are a root shape's queryStep for each field of its chain before the
 // last. Decoding goes down the chain, each step an object: where a field
 // answers null, the data is null if its type allows it, as the shape's type
 // does then, and raises if not, as anything else there does.
 func (s *queryShape) steps() []queryStep {
 	steps := make([]queryStep, len(s.chain)-1)
-	for i, f := range s.chain[:len(s.chain)-1] {
+	for i := range steps {
 		names := make([]string, i+1)
 		for j, g := range s.chain[:i+1] {
 			names[j] = g.Name
 		}
 		steps[i].path = strings.Join(names, ".")
-		if f.TypeRef.Kind == introspection.TypeKindNonNull {
-			steps[i].nonNull = gqlTypeString(f.TypeRef)
+		if ref := s.typeRef(i); ref.Kind == introspection.TypeKindNonNull {
+			steps[i].nonNull = gqlTypeString(ref)
 		}
 	}
 	return steps
@@ -153,7 +167,7 @@ func (s *queryShape) steps() []queryStep {
 // response to: its last field's. The fields before it are single objects, as
 // a chain doesn't go through a list (see Select.infer).
 func (s *queryShape) ref() *introspection.TypeRef {
-	return s.chain[len(s.chain)-1].TypeRef
+	return s.typeRef(len(s.chain) - 1)
 }
 
 // queryError is a check error in a query block's body.
@@ -349,6 +363,15 @@ func (b *queryBuilder) build(body Node) (*queryPlan, error) {
 	return b.plan, nil
 }
 
+// assert asserts the plan's data (see assertImplicitQuery).
+func (p *queryPlan) assert() {
+	if p.shape.kind == shapeRoot {
+		p.shape.asserted = len(p.shape.chain)
+	}
+	p.shape.typ = hm.NonNull(p.shape.typ)
+	p.data = p.shape.typ
+}
+
 // typ is the type of the block's value: a Query of its data, or a Mutation.
 func (p *queryPlan) typ() hm.Type {
 	if p.mutation {
@@ -524,6 +547,8 @@ type chainStep struct {
 	node Node
 	name string
 	args Record
+	// asserted says a `!` is written on it (see queryShape.asserted).
+	asserted bool
 }
 
 // chainOf splits n, a chain from an import's root field, into its steps,
@@ -534,6 +559,8 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 	var steps []chainStep
 	top := n
 	cur := n
+	// asserted says a `!` is written on the step cur is.
+	asserted := false
 	for {
 		var args Record
 		node := cur
@@ -554,7 +581,7 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 		}
 		switch x := cur.(type) {
 		case *Symbol:
-			steps = append([]chainStep{{node, x.Name, args}}, steps...)
+			steps = append([]chainStep{{node, x.Name, args, asserted}}, steps...)
 			// What the name is bound to decides, not what it is or its
 			// type: a parameter named like a root field holds an object
 			// of its own.
@@ -570,7 +597,8 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 			}
 			return q, steps, nil
 		case *Select:
-			steps = append([]chainStep{{node, x.Field.Name, args}}, steps...)
+			steps = append([]chainStep{{node, x.Field.Name, args, asserted}}, steps...)
+			asserted = false
 			if q := importQueryRoot(x.Receiver.GetInferredType()); q != nil {
 				if b.plan.mutation {
 					return nil, nil, b.queryInMutation(x, shortSource(x, x.Field.Name))
@@ -585,8 +613,21 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 			}
 			cur = unwrapGrouped(x.Receiver)
 		case *NonNullAssert:
+			if b.implicit && !b.plan.mutation {
+				return nil, nil, assertedInQuery(x)
+			}
+			if b.implicit && !x.Callee {
+				// `Mutation.f(x)!.id` on the web target: decoding
+				// asserts f.
+				asserted = true
+				cur = unwrapGrouped(x.Expr)
+				continue
+			}
 			// The data is decoded as the schema says; what reads it
 			// asserts it.
+			if b.web {
+				return nil, nil, queryError(x, "a %s describes a request, and a `!` in it asserts nothing: assert the data where it is read, in .map", b.block())
+			}
 			run := "run"
 			if b.plan.mutation {
 				run = "send"
@@ -670,6 +711,9 @@ func (b *queryBuilder) rootShape(n Node, chainNode Node, sel *ObjectSelection) (
 			return nil, err
 		}
 		s.chain = append(s.chain, f)
+		if step.asserted {
+			s.asserted = len(s.chain)
+		}
 		named := gqlNamed(f.TypeRef)
 		last := i == len(steps)-1
 		leaf := gqlIsLeaf(schema, named)
@@ -1235,7 +1279,7 @@ func (n *queryBlockNode) convertRoot(s *queryShape, raw any) (Value, error) {
 	}
 	p, ref := n.plan, s.ref()
 	if s.sel != nil {
-		return s.sel.convertResult(raw, ref, gqlNamed(ref), s.sel.GetInferredType(), p.schema, p.types, nil, s.path())
+		return s.sel.convertResult(raw, ref, gqlNamed(ref), s.typ, p.schema, p.types, nil, s.path())
 	}
 	return graphQLResultToValue(raw, ref, "", p.schema, p.types, nil, s.path())
 }

@@ -1,0 +1,8 @@
+import Test
+
+# In a list literal where a list of its data goes.
+update(msg: String!): [String!]! {
+  let names: [String!]! = []
+  names = [serverName]
+  names
+}

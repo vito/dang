@@ -108,15 +108,35 @@ func checkHeldMutation(ctx context.Context, n Node, t hm.Type) error {
 	hint := ""
 	if assertedHeld(ctx, n) {
 		// `Mutation.f(…)!` with nothing selected after it.
-		if what == "the result" {
-			what = "the result asserted with `!`"
-		} else {
-			what = "`" + what + "!`"
-		}
-		hint = "select its data after the `!`, `Mutation.f(...)!.{{ ... }}` or `Mutation.f(...)!.id`, which asserts the object in the same request"
+		what, hint = assertedSource(what), assertedHeldHint
 	}
 	return NewInferError(&heldMutationError{hint: hint, msg: fmt.Sprintf(
 		"%s is a %s reached through a mutation, which can't be held: each read of it would send the mutation again", what, t)}, n)
+}
+
+// assertedHeldHint is the hint of a mutation's object asserted with `!` and
+// held, in a script or on the web target: where its data is selected.
+const assertedHeldHint = "select its data after the `!`, `Mutation.f(...)!.{{ ... }}` or `Mutation.f(...)!.id`, which asserts the object in the same request"
+
+// assertedSource is what, the source of an expression, asserted with `!`.
+func assertedSource(what string) string {
+	if what == "the result" {
+		return "the result asserted with `!`"
+	}
+	return "`" + what + "!`"
+}
+
+// assertedHeldOnWeb refuses n, of type t, a mutation's object that a `!`
+// asserts and nothing is selected from, on the web target: as in a script, the
+// hint says to select after the `!`. Any other object held there the planner
+// refuses (see queryBuilder.heldObject).
+func assertedHeldOnWeb(ctx context.Context, n Node, t hm.Type) error {
+	if !assertedHeld(ctx, n) || !startsAtMutation(n) || isGraphQLData(t) || endsAtSchemaLeaf(n) || mutationEntry(n) != nil || fnTypeOf(t) != nil {
+		return nil
+	}
+	return NewInferError(&heldMutationError{msg: fmt.Sprintf(
+		"on the web target a GraphQL object can't be held, and %s is a %s reached through a mutation", assertedSource(shortSource(n, "the result")), t),
+		hint: assertedHeldHint}, n)
 }
 
 // isGraphQLData reports whether a value of type t, read from GraphQL, is

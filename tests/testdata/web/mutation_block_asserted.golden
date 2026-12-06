@@ -1,0 +1,9 @@
+Error: a mutation block describes a request, and a `!` in it asserts nothing: assert the data where it is read, in .map
+  --> web/mutation_block_asserted.dang:4:31
+     |
+   2 | 
+   3 | # A `!` in a mutation block, written: as in a script, it asserts nothing there.
+   4 | pub name = GraphQL.mutation { Mutation.rename(from: "a", to: "b")!.name }
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | 
+     |

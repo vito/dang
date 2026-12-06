@@ -1,0 +1,4 @@
+import Test
+
+# A `!` in a mutation block, written: as in a script, it asserts nothing there.
+pub name = GraphQL.mutation { Mutation.rename(from: "a", to: "b")!.name }

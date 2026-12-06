@@ -1,0 +1,4 @@
+import Test
+
+# Asserted, it is a mutation all the same, not its data.
+let name: String! = Mutation.rename(from: "a", to: "b")!.name!

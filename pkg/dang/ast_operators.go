@@ -1672,6 +1672,12 @@ func (n *NonNullAssert) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 		if err != nil {
 			return nil, err
 		}
+		if plan := implicitPlanOf(unwrapGrouped(n.Expr)); plan != nil {
+			// On the web target the operand is a query of its data.
+			if t, err = assertImplicitQuery(n, plan); err != nil {
+				return nil, err
+			}
+		}
 
 		// Strip the outer nullability. If the type is already non-null the
 		// assertion is a no-op and we keep the type as-is. A function value

@@ -1,0 +1,9 @@
+Error: on the web target a GraphQL expression describes a query, and a `!` in it asserts nothing: assert the data where it is fetched, in .map
+  --> web/query_asserted_chained.dang:4:12
+     |
+   2 | 
+   3 | # A `!` in a query's chain, which asserts nothing.
+   4 | pub name = user(name: "x")!.name
+                  ^^^^^^^^^^^^^^^^
+   5 | 
+     |

@@ -1,0 +1,4 @@
+import Test
+
+# A `!` in a mutation's chain, before a selection.
+pub added = Mutation.addUser(name: "x")!.name

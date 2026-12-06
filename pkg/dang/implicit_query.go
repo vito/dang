@@ -41,6 +41,15 @@ package dang
 //	Mutation.addUser(name: n).{{id}}    one expression: a Mutation of an id
 //	Test.Mutation.deleteUser(id: x)     one expression: a Mutation of a Boolean
 //	Mutation.addUser(name: n)           one expression, of an object: refused
+//
+// A `!` in a mutation's expression is a part of it, and asserts the step it is
+// written on, as in a script: the data the host answers with is decoded so (see
+// queryShape.asserted), as nothing else can assert it before then. A query's
+// is refused, as in a query block: its data is asserted where it is read.
+//
+//	Mutation.rename(to: n)!.age         a Mutation of an Int, the user asserted
+//	Mutation.rename(to: n)!.age!        a Mutation of an Int!, both asserted
+//	Mutation.rename(to: n).{{name}}!    a Mutation of the record, asserted
 
 import (
 	"context"
@@ -90,6 +99,9 @@ func inferImplicitQuery(ctx context.Context, env hm.Env, n Node, t hm.Type, cont
 		// held_mutation.go).
 		return nil, t, checkHeldMutation(ctx, n, t)
 	}
+	if err := assertedHeldOnWeb(ctx, n, t); err != nil {
+		return nil, nil, err
+	}
 	plan, err := buildImplicitQueryPlan(ctx, env, n)
 	if err != nil {
 		return nil, nil, err
@@ -100,6 +112,34 @@ func inferImplicitQuery(ctx context.Context, env hm.Env, n Node, t hm.Type, cont
 		holder.SetInferredType(qt)
 	}
 	return plan, qt, nil
+}
+
+// assertImplicitQuery asserts the data of the implicit query block n's operand
+// is, with n's `!`, returning its type: the `!` would otherwise assert the
+// Query, which is never null, and say nothing of the data.
+func assertImplicitQuery(n *NonNullAssert, plan *queryPlan) (hm.Type, error) {
+	if !plan.mutation {
+		return nil, assertedInQuery(n)
+	}
+	plan.assert()
+	t := plan.typ()
+	for operand := n.Expr; operand != nil; {
+		if holder, ok := operand.(interface{ SetInferredType(hm.Type) }); ok {
+			holder.SetInferredType(t)
+		}
+		g, ok := operand.(*Grouped)
+		if !ok {
+			break
+		}
+		operand = g.Expr
+	}
+	return t, nil
+}
+
+// assertedInQuery is the error of a `!` in a query's expression on the web
+// target.
+func assertedInQuery(n *NonNullAssert) error {
+	return queryError(n, "on the web target a GraphQL expression describes a query, and a `!` in it asserts nothing: assert the data where it is fetched, in .map")
 }
 
 // implicitPlanOf returns the plan of the implicit query block n is, or nil.
@@ -116,6 +156,11 @@ func implicitPlanOf(n Node) *queryPlan {
 	case *FunCall:
 		if x != nil {
 			return x.implicit
+		}
+	case *NonNullAssert:
+		// Its operand's, which it asserts (see assertImplicitQuery).
+		if x != nil {
+			return implicitPlanOf(unwrapGrouped(x.Expr))
 		}
 	case *ObjectSelection:
 		if x != nil {
@@ -218,10 +263,11 @@ func queryNullTest(ctx context.Context, left Node, lt hm.Type, right Node, rt hm
 // Query or a Mutation on the web target: its data was wanted. Not where a
 // Query or a Mutation was wanted, of other data or of the other kind.
 func queryAsData(ctx context.Context, t hm.Type, err error) error {
-	if err == nil || !isGraphQLOperation(t) || !isWebTarget(ctx) || wantsQuery(err) {
+	op := operationHeld(t)
+	if err == nil || op == nil || !isWebTarget(ctx) || wantsQuery(err) {
 		return err
 	}
-	mutation := isGraphQLMutation(t)
+	mutation := isGraphQLMutation(op)
 	var located *InferError
 	if errors.As(err, &located) {
 		if located.Pitfall == nil {
@@ -230,6 +276,23 @@ func queryAsData(ctx context.Context, t hm.Type, err error) error {
 		return err
 	}
 	return &queryAsDataError{error: err, mutation: mutation, build: buildTargetOf(ctx)}
+}
+
+// operationHeld returns t when it is a Query or a Mutation, or the one a
+// list or map of t holds (`[serverName]`, a list of queries where a list
+// of their data goes), or else nil.
+func operationHeld(t hm.Type) hm.Type {
+	for t != nil {
+		if isGraphQLOperation(t) {
+			return t
+		}
+		elem, ok := collectionElem(unwrapNonNull(hm.ResolveWeak(t)))
+		if !ok {
+			break
+		}
+		t = elem
+	}
+	return nil
 }
 
 // asDataPitfall is PitfallQueryAsData, or with mutation set
@@ -274,7 +337,7 @@ func advisedPitfall(p *Pitfall, err error, node SourceLocatable) *Pitfall {
 			a = marked.build.adviceAt(node.GetSourceLocation())
 		}
 	} else if n, ok := node.(Node); ok && !isNilNode(node) {
-		if plan := implicitPlanOf(queryBody(n)); plan != nil {
+		if plan := implicitPlanIn(n); plan != nil {
 			a = plan.advice
 		}
 	}
@@ -305,6 +368,24 @@ func operationAsData(err error, node SourceLocatable, mutation bool) bool {
 	if !ok || isNilNode(node) || wantsQuery(err) {
 		return false
 	}
-	plan := implicitPlanOf(queryBody(n))
+	plan := implicitPlanIn(n)
 	return plan != nil && plan.mutation == mutation
+}
+
+// implicitPlanIn returns the plan of the implicit query block n is, or of
+// the first one an element of n holds, when n is a list literal of them
+// (`[serverName]` where a list of its data goes).
+func implicitPlanIn(n Node) *queryPlan {
+	body := queryBody(n)
+	if plan := implicitPlanOf(body); plan != nil {
+		return plan
+	}
+	if l, ok := body.(*List); ok {
+		for _, e := range l.Elements {
+			if plan := implicitPlanIn(e); plan != nil {
+				return plan
+			}
+		}
+	}
+	return nil
 }

@@ -1,0 +1,110 @@
+import People
+
+# A `!` in a mutation's expression asserts the step it is written on, when the
+# host's answer is decoded: a null there raises, naming where it is, and the
+# mutation's data has the type asserted. Without one, a null is null. TestWeb
+# runs this under both backends, and each line must print the same.
+
+# outcome is what block gives, or the message it raises.
+outcome(&block: String!): String! {
+  { block } rescue {
+    e: Error! => "raised: " + e.message
+  }
+}
+
+let nobody = """{"data": {"f0": null}}"""
+let nameless = """{"data": {"f0": {"name": null}}}"""
+let ann = """{"data": {"f0": {"name": "ann", "age": 41}}}"""
+let ageless = """{"data": {"f0": {"name": "ann", "age": null}}}"""
+
+# The object asserted, the field after it as the schema has it.
+let name: GraphQL.Mutation[String!]! = Mutation.rename(to: "x")!.name
+let named: GraphQL.Mutation[{{name: String!}}!]! = Mutation.rename(to: "x")!.{{name}}
+let age: GraphQL.Mutation[Int]! = Mutation.rename(to: "x")!.age
+
+# Both asserted.
+let bothAges: GraphQL.Mutation[Int!]! = Mutation.rename(to: "x")!.age!
+
+# The data asserted, which was reached through a null if the object was.
+let ageAsserted: GraphQL.Mutation[Int!]! = Mutation.rename(to: "x").age!
+let recordAsserted: GraphQL.Mutation[{{name: String!}}!]! = Mutation.rename(to: "x").{{name}}!
+let leafAsserted: GraphQL.Mutation[Int!]! = Mutation.birthday(name: "x")!
+let listAsserted: GraphQL.Mutation[[{{name: String!}}!]!]! = Mutation.everyone(status: "x")!.{{name}}
+
+# Parentheses change nothing.
+let grouped: GraphQL.Mutation[String!]! = (Mutation.rename(to: "x")!).name
+let groupedAge: GraphQL.Mutation[Int!]! = ((Mutation.rename(to: "x")).age)!
+
+# Nothing asserted.
+let maybeName: GraphQL.Mutation[String]! = Mutation.rename(to: "x").name
+let maybeNamed: GraphQL.Mutation[{{name: String!}}]! = Mutation.rename(to: "x").{{name}}
+
+# The document is the same: a `!` is only how the answer is read.
+assert { name.document == maybeName.document }
+assert { bothAges.document == age.document }
+assert { named.document == recordAsserted.document }
+
+let show(what: String!, got: String!, want: String!): String! {
+  print(what + ": " + got)
+  assert { got == want }
+  got
+}
+
+show("name, answered", outcome { name.decode(ann) }, "ann")
+show("name, of nobody", outcome { name.decode(nobody) }, "raised: rename: null is not allowed for User!")
+show("name, null", outcome { name.decode(nameless) }, "raised: rename.name: null is not allowed for String!")
+show("name, left out", outcome { name.decode("""{"data": {}}""") }, "raised: rename: null is not allowed for User!")
+show("record, answered", outcome { named.decode(ann).name }, "ann")
+show("record, of nobody", outcome { named.decode(nobody).name }, "raised: rename: null is not allowed for User!")
+show("grouped, of nobody", outcome { grouped.decode(nobody) }, "raised: rename: null is not allowed for User!")
+
+# The user's `!` says nothing of the age.
+show("age, answered", outcome { toString(age.decode(ann)) }, "41")
+show("age, null", outcome { toString(age.decode(ageless)) }, "null")
+show("age, of nobody", outcome { toString(age.decode(nobody)) }, "raised: rename: null is not allowed for User!")
+show("both, answered", outcome { toString(bothAges.decode(ann) + 1) }, "42")
+show("both, null age", outcome { toString(bothAges.decode(ageless) + 1) }, "raised: rename.age: null is not allowed for Int!")
+show("both, of nobody", outcome { toString(bothAges.decode(nobody) + 1) }, "raised: rename: null is not allowed for User!")
+
+# The end's `!` alone: a null on the way to it is one too.
+show("age!, answered", outcome { toString(ageAsserted.decode(ann) + 1) }, "42")
+show("age!, null", outcome { toString(ageAsserted.decode(ageless) + 1) }, "raised: rename.age: null is not allowed for Int!")
+show("age!, of nobody", outcome { toString(ageAsserted.decode(nobody) + 1) }, "raised: rename: null is not allowed for User!")
+show("grouped age!, null", outcome { toString(groupedAge.decode(ageless) + 1) }, "raised: rename.age: null is not allowed for Int!")
+show("record!, answered", outcome { recordAsserted.decode(ann).name }, "ann")
+show("record!, of nobody", outcome { recordAsserted.decode(nobody).name }, "raised: rename: null is not allowed for User!")
+show("leaf!, answered", outcome { toString(leafAsserted.decode("""{"data": {"f0": 7}}""") + 1) }, "8")
+show("leaf!, null", outcome { toString(leafAsserted.decode(nobody) + 1) }, "raised: birthday: null is not allowed for Int!")
+show("list!, answered", outcome { listAsserted.decode("""{"data": {"f0": [{"name": "ann"}]}}""").map { u => u.name }.join(", ") }, "ann")
+show("list!, null", outcome { toString(listAsserted.decode(nobody).length) }, "raised: everyone: null is not allowed for [User!]!")
+
+# Without a `!`, a null is null.
+show("unasserted name, of nobody", outcome { toString(maybeName.decode(nobody)) }, "null")
+show("unasserted record, of nobody", outcome { toString(maybeNamed.decode(nobody)) }, "null")
+show("unasserted name, null", outcome { toString(maybeName.decode(nameless)) }, "raised: rename.name: null is not allowed for String!")
+
+# Down a chain, an asserted step's nulls raise, and one before it is no way
+# around it. What comes after it is as the schema says.
+let friendName: GraphQL.Mutation[String!]! = Mutation.rename(to: "x").friend!.name
+let friendAge: GraphQL.Mutation[Int]! = Mutation.rename(to: "x").friend!.age
+let friendsFriend: GraphQL.Mutation[String]! = Mutation.rename(to: "x")!.friend.name
+let deep: GraphQL.Mutation[Int!]! = Mutation.rename(to: "x")!.friend!.boss.age!
+let friendless = """{"data": {"f0": {"friend": null}}}"""
+let befriended = """{"data": {"f0": {"friend": {"name": "bo", "age": null, "boss": {"age": 60}}}}}"""
+
+show("friend!, answered", outcome { friendName.decode(befriended) }, "bo")
+show("friend!, null", outcome { friendName.decode(friendless) }, "raised: rename.friend: null is not allowed for User!")
+show("friend!, of nobody", outcome { friendName.decode(nobody) }, "raised: rename: null is not allowed for User!")
+show("friend!'s age, null", outcome { toString(friendAge.decode(befriended)) }, "null")
+show("friend!'s age, of nobody", outcome { toString(friendAge.decode(nobody)) }, "raised: rename: null is not allowed for User!")
+show("friend after !, null", outcome { toString(friendsFriend.decode(friendless)) }, "null")
+show("friend after !, of nobody", outcome { toString(friendsFriend.decode(nobody)) }, "raised: rename: null is not allowed for User!")
+show("deep, answered", outcome { toString(deep.decode(befriended) + 1) }, "61")
+show("deep, friendless", outcome { toString(deep.decode(friendless) + 1) }, "raised: rename.friend: null is not allowed for User!")
+show("deep, no boss", outcome { toString(deep.decode("""{"data": {"f0": {"friend": {"boss": null}}}}""") + 1) }, "raised: rename.friend.boss: null is not allowed for User!")
+show("deep, ageless", outcome { toString(deep.decode("""{"data": {"f0": {"friend": {"boss": {"age": null}}}}}""") + 1) }, "raised: rename.friend.boss.age: null is not allowed for Int!")
+
+# On what is never null a `!` is no more than it is in a script.
+let added: GraphQL.Mutation[String!]! = Mutation.add(name: "x")!.name!
+
+show("already non-null", outcome { added.decode(ann) }, "ann")
