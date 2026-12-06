@@ -1,0 +1,207 @@
+{
+  "reviewer": "r4-builder",
+  "perspective": "someone building a small internal app with it: a newcomer who learns from the docs, ports a real app and reports where they got stuck",
+  "tip": "a94de03",
+  "scores": {
+    "overall": {"round6": 7, "round7": 8},
+    "tracks": {"language": 8, "web": 7},
+    "areas": {"language": 8, "graphql": 8, "js-backend": 8, "live-host": 7, "docs": 8, "landability": 7}
+  },
+  "verdict": "I would build on this: my round-6 app ported to the tip in one short sitting with three mechanical edits, each one prompted by a compiler message or the new tutorial, and both of the silent failures I ranked highest in round 6 are now refused at check time.",
+  "moved": "Up one: input constructors compile to JS and both hosts send the same variables, every built-and-dropped mutation or command I wrote is a framed error, the `:: Msg!` casts are gone, and the tutorial covers what I had to learn from source in round 6. Held below 9 by one silent runtime failure that is still there (a library's GraphQL import that the app doesn't repeat) and by misleading errors for a newcomer: `Node` shadowed by the schema, and a library's broken import cascading into the importer.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Refuse at load, in dang check, dang build and both serves, an app whose libraries query a GraphQL import that the app's dang.toml doesn't declare: `Users (./users) queries Test, which app/dang.toml doesn't declare: add [imports.Test]`. Or let the app inherit the library's entry.",
+      "why": "This is the one round-6 defect still open, and the only remaining way my app passes every check and then fails at run time. With main.dang naming no Test, check and build --target js pass, and the server's runtime renders `Failed: the app has no GraphQL import Test` on the first query. The first thing a team does with a shared query library is exactly this.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 8.4,
+      "size": "S",
+      "verify": "pkg/live: TestR4UndeclaredLibraryImport's variant (reviewapp with [imports.Test] removed from its dang.toml and no `import Test` in main.dang) is refused by dang check, build and LoadDir with that message.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Report an ambiguous type name as ambiguous. Where `Node` (or any type name) comes from both a std module and a schema import, say `Node is provided by Demo (a GraphQL interface) and HTML: write HTML.Node`. Rename HTML's to `View` as planned too, but the error is what matters.",
+      "why": "Going from tutorial step 1 to step 2 means adding `import Demo`, which sorts before HTML. Step 1's `view: Node[Msg!]!` then fails with `type Node does not take type arguments`, twice at the same position, and nothing points at Demo. The tutorial has a bullet about it, but someone porting their own app won't read that bullet.",
+      "area": "language",
+      "track": "web",
+      "overall_after": 8.3,
+      "size": "S",
+      "verify": "Tutorial step 2 with `view: Node[Msg!]!` gives one error that names both providers and HTML.Node, and so does my app with `import Test` placed before `import HTML`.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "When a library's own import fails to load (for example, a wrong schema path in users/dang.toml), give one error that names the library's dang.toml and the path it resolved, and stop the cascade of `type \"UserRow\" not found` / `\"allUsers\" not found` errors in the importer.",
+      "why": "I hit this by accident while probing. The app got 5 errors: the first is framed at `import Users` and says `import \"Test\": loading schema /src/nowhere/...` without naming users/dang.toml, and the other four are not-found errors for names the library does define. The round-9 fix stops the cascade from a failed check, but not from a failed import.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 8.2,
+      "size": "S",
+      "verify": "Probe 'library schema path wrong' in cmd/dang/r4_probe_test.go: a single error naming users/dang.toml, for both the app and the script.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Add a tutorial step (or a web-apps.md section) on sharing queries: a library module with fragments and GraphQL.query/mutation functions, the app's dang.toml repeating its import, a script beside the app with its own dang.toml using GraphQL.run/send, and a test with live.dispatch.",
+      "why": "The tutorial got me through component, query, mutation, emit, andThen, rescuing and the busy guard, which were most of my round-6 'read the source' list. My app's real shape is library + app + script, though, and every wrinkle in that shape (#1, the script's dang.toml, run vs send) is outside it.",
+      "area": "docs",
+      "track": "web",
+      "overall_after": 8.2,
+      "size": "S",
+      "verify": "demos/tutorial gains a step with users/ and cli/, which TestTutorialIsTheApps checks.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "Collapse nested error lists. `2 inference errors: Error 1: X; Error 2: 2 inference errors: Error 1: X; Error 2: Y` prints X twice. Flatten the list and drop errors with the same message at the same position.",
+      "why": "Every multi-error report I provoked was nested and repeated: the Node error, and the script under a web dang.toml (the send error is printed inside a second `2 inference errors` block). A newcomer counts errors to see whether a fix worked.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 8.1,
+      "size": "S",
+      "verify": "Golden error test: tutorial step 2 with `Node[Msg!]!` reports exactly 1 error.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "Warn (in dang check too) when a top-level `let` whose initializer has an effect (GraphQL.run/send, print, a function that calls one) comes after a top-level statement, since it will run before that statement.",
+      "why": "Carried over from round 6 and unchanged. My script still has to wrap its writes in a function. It is documented in nullability.md and mutation.md, but not where mutations are taught.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 8.1,
+      "size": "M",
+      "verify": "The say/let snippet below prints in source order, or dang check prints a warning on `let a = say(\"let a\")`.",
+      "evidence": "real"
+    },
+    {
+      "rank": 7,
+      "change": "Drive one GraphQL app (the tutorial's step 3) through a headless browser against dang serve in CI: page load, the query through the proxy, a mutation, and a reload.",
+      "why": "Everything I trust about the web track comes from the Go harness and node. I still haven't seen a browser hit the proxy's allow-list. This is what holds my ceiling.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 8.3,
+      "size": "M",
+      "verify": "A CI job that serves demos/tutorial/3-mutation, adds a name in a browser, reloads, and sees it.",
+      "evidence": "read"
+    }
+  ],
+  "lower": [
+    "Loosening held-mutation so a mutation's object can be held and read later: the re-send it prevents is exactly the bug I would not catch.",
+    "Typing record fields by the expected type in a way that turns a check-time refusal into a runtime decode error: I now write constructors, and I'd rather the record form stay strict than fail at run time.",
+    "Dropping the shorthand fetch/send in favour of only query { } / mutate { } blocks, or the reverse: my app uses both and the tutorial teaches both, so either removal is another re-port.",
+    "Inferring the target from imports again instead of the declared target = \"web\".",
+    "Growing the stack again before the language track lands: this round's re-port was cheap because nothing structural moved."
+  ],
+  "ceiling": {
+    "score": 9,
+    "blocked_by": "I have only driven apps through the Go harness and node, never a browser against an API with real auth. The web target is experimental by its own notice. And #1 means `dang check` passing is still not a promise that the first query works."
+  },
+  "round6_followup": [
+    {"item": "Defect + raise 1: input constructors pass the check, fail the JS build", "status": "fixed", "evidence": "real", "note": "CreateUserInput(name:, email:) in the library: check, build --target js, TestReviewapp and TestJSMatchesServer pass; the variables leave age out on both hosts."},
+    {"item": "Defect + raise 2: a mutation or command built and dropped compiles and does nothing", "status": "fixed", "evidence": "real", "note": "All four round-6 shapes, plus fetch as an arm's last expression and a library mutation as an arm, are framed errors: `this mutation is never sent` / `this command is never performed ... emit it`."},
+    {"item": "Defect + raise 3: an app not repeating its library's GraphQL import builds, then fails every query", "status": "open", "evidence": "real", "note": "check and build --target js pass; the server's runtime renders `Failed: the app has no GraphQL import Test`."},
+    {"item": "Raise 4: the missing page on writing a live component", "status": "partly", "evidence": "real", "note": "The tutorial covers emit, query/mutate, andThen, rescuing, the busy guard, input constructors and must-use. Libraries and scripts beside the app are not covered."},
+    {"item": "Defect 4 / raise 5b: age: null in an input record refused", "status": "fixed", "evidence": "real", "note": "{{name, email, age: null}} and {{name, email}} are both accepted."},
+    {"item": "Defect 5 / raise 5a: a script under a web dang.toml is told to emit", "status": "fixed", "evidence": "real", "note": "The error now names ../dang.toml and says to give the script its own dang.toml or use `dang check --target script`."},
+    {"item": "Raise 5c: a component field named like a root field", "status": "open", "evidence": "recalled", "note": "Not re-run."},
+    {"item": "Defect 6 / raise 6: top-level lets run before statements", "status": "open", "evidence": "real", "note": "Prints let a, let b, statement 1, statement 2."},
+    {"item": "Raise 7: `.map { Loaded(x) :: Msg! }` cast needed before .rescuing", "status": "fixed", "evidence": "real", "note": "All four casts removed from the app; it checks, builds and passes both hosts."},
+    {"item": "Defect 7: pkg/live/mutation_test.go not gofmt-clean", "status": "open", "evidence": "read", "note": "The TestOnlyQueries map literal still looks misaligned; gofmt not run."}
+  ],
+  "calls": {
+    "emit-track": {"pick": "keep in the language track", "why": "Every update I write uses emit, and the must-use rule that saved me applies on every target. Freezing its surface until a non-UI consumer exists costs me nothing."},
+    "js-track": {"pick": "keep", "why": "The web target refuses at check time what the JS backend lacks, so a language feature landing first can't silently break my app; my script ran on the language track alone (real)."},
+    "held-mutation": {"pick": "keep", "why": "Both refusals I provoked (a held updateUser result; `!` before the field) gave the exact rewrite in the hint, and `.name!` and `.name ?? \"gone\"` are accepted (real). The one-expression rule cost me nothing in the port."},
+    "record-fields": {"pick": "keep", "why": "Constructors now work on both hosts and are what the tutorial teaches, so the record form is the exception. I'd rather it stay strict than move a check-time refusal to run time."},
+    "sealing": null,
+    "node-view": {"pick": "agree, and the ambiguity error is the important half", "why": "I hit it going from tutorial step 1 to step 2: `type Node does not take type arguments`, printed twice, with nothing pointing at Demo. With HTML imported first my app gets HTML's Node. A rename alone just moves the collision to the next shared name."},
+    "land-as-cut": {"pick": "land as cut", "why": "On recut/l6-release-notes alone, my script (fragments, query/mutation blocks, run/send, input constructors) checks and prints the same five lines as at the tip (real). I'd only ask that the PR descriptions say which part of the large diffs (#363, #365, #366) is generated."}
+  },
+  "defects": [
+    {
+      "title": "An app not declaring its library's GraphQL import passes check and build, then fails every query",
+      "severity": "important",
+      "track": "web",
+      "evidence": "real",
+      "repro": "reviewapp with [imports.Test] removed from its dang.toml, and main.dang naming no Test (Remove sends the library's removeUser). Run dang check, dang build --target js, then serve.",
+      "expected": "A load-time error naming the missing [imports.Test].",
+      "actual": "check: OK. build --target js: OK. Server runtime, first command: `<p class=\"error\">Failed: the app has no GraphQL import Test</p>`."
+    },
+    {
+      "title": "A schema type shadowing HTML's Node gives a misleading error, printed twice",
+      "severity": "minor",
+      "track": "web",
+      "evidence": "real",
+      "repro": "demos/tutorial/2-query/main.dang with `view: HTML.Node[Msg!]!` written as step 1's `view: Node[Msg!]!`; dang check.",
+      "expected": "One error: Node is ambiguous (Demo's GraphQL interface and HTML's); write HTML.Node.",
+      "actual": "`2 inference errors`, both `type Node does not take type arguments` at main.dang:44:9."
+    },
+    {
+      "title": "A library whose GraphQL import fails to load cascades not-found errors into its importer",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "reviewapp with users/dang.toml's schema path wrong; dang check on the app, and on cli/list.dang.",
+      "expected": "One error naming users/dang.toml and the path it resolved.",
+      "actual": "App: 5 errors. The first, framed at `import Users`, says `import \"Test\": loading schema /src/nowhere/gqlserver/schema.graphqls: ... no such file`; the other four are `type \"UserRow\" not found` / `\"UserDetail\" not found`. The script gets `\"allUsers\"`, `\"addUser\"` and `\"removeUser\" not found` after the first."
+    },
+    {
+      "title": "Multi-error reports are nested and repeat errors",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "Any check with 2+ errors, e.g. cli/list.dang under the app's web dang.toml without its own.",
+      "expected": "A flat list, each error once.",
+      "actual": "`2 inference errors: Error 1: GraphQL.run ...; Error 2: 2 inference errors: Error 1: GraphQL.send ...; Error 2: GraphQL.send ...`. The Node case prints the same error twice."
+    },
+    {
+      "title": "Top-level lets with effects still run before the statements above them",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "See the snippet 'A script's top-level lets run before its statements'.",
+      "expected": "Source order, or a warning from dang check.",
+      "actual": "let a / let b / statement 1 / statement 2 / statement 3: 2"
+    }
+  ],
+  "snippets": [
+    {
+      "title": "The port: a constructor in the library, no casts before .rescuing (TestReviewapp, TestReviewappScript, TestJSMatchesServer pass)",
+      "label": "real",
+      "lang": "dang",
+      "code": "# users/users.dang\naddUser(name: String!, email: String!): GraphQL.Mutation[UserRow!]! {\n  GraphQL.mutation {\n    Mutation.createUser(input: CreateUserInput(name: name, email: email)).{{...UserRow}}\n  }\n}\n\n# main.dang, in update\nemit send(addUser(name, emailFor(name))).andThen { u =>\n  fetch(allUsers).map { us => Changed(us, \"Added ${u.name}\") }\n}.rescuing { e => Failed(e.message) }",
+      "output": "cmd graphql.mutation {\"api\":\"Test\",\"query\":\"mutation Mutation($v0: CreateUserInput!) { f0: createUser(input: $v0) { id name status } }\",\"variables\":{\"v0\":{\"name\":\"Ada Lovelace\",\"email\":\"ada.lovelace@example.com\"}},\"operationName\":\"Mutation\"}"
+    },
+    {
+      "title": "Still silent until run time: the library's import not repeated in the app's dang.toml",
+      "label": "real",
+      "lang": "text",
+      "code": "# app dang.toml: target = \"web\" + [imports.Users] path = \"./users\" only\n# main.dang: no `import Test`; users/ declares [imports.Test]",
+      "output": "### undeclared library import: check\nOK (no error)\n### undeclared library import: build js\nOK (no error)\n### server runtime, after the first command\n<p class=\"error\">Failed: the app has no GraphQL import Test</p><ul class=\"users\"></ul>"
+    },
+    {
+      "title": "Tutorial step 2 with step 1's view type",
+      "label": "real",
+      "lang": "text",
+      "code": "import Demo\nimport HTML\nimport Live\n...\n  view: Node[Msg!]! {",
+      "output": "2 inference errors:\n\nError 1:\nError: type Node does not take type arguments\n  --> main.dang:44:9\n 44 |   view: Node[Msg!]! {\n\nError 2:\nError: type Node does not take type arguments\n  --> main.dang:44:9"
+    },
+    {
+      "title": "Held-mutation: the `!` refusal and its hint",
+      "label": "real",
+      "lang": "dang",
+      "code": "let renamed(id: ID!): String! {\n  Mutation.updateUser(id: id, input: UpdateUserInput(name: \"Ada L\"))!.name\n}",
+      "output": "Error: the result asserted with `!` is a Test.User reached through a mutation, held before its data is selected: each read of it would send the mutation again\n  = hint: assert after the selection, `Mutation.f(...).{{ ... }}!`: a `!` before it ends the expression at the object, before its data is selected\n# `.name!` and `.name ?? \"gone\"` are accepted"
+    }
+  ],
+  "stuck_log": [
+    {"step": "TestReviewapp on the round-6 app, unchanged", "said": "nothing; passes as is (the record input with age: null :: Int still works)", "enough": "yes", "evidence": "real"},
+    {"step": "library mutation switched to CreateUserInput(...)", "said": "nothing; check, build --target js and both hosts accept it", "enough": "yes", "evidence": "real"},
+    {"step": "`:: Msg!` casts removed", "said": "nothing; accepted", "enough": "yes", "evidence": "real"},
+    {"step": "script still calling GraphQL.run on a library mutation", "said": "cannot use GraphQL.Mutation[UserRow!]! as GraphQL.Query[r]!: a mutation is not a query ... a mutation is sent once, by GraphQL.send or a host", "enough": "yes, from the message alone", "evidence": "real"},
+    {"step": "following the tutorial, step 1 to step 2 with the old view type", "said": "type Node does not take type arguments (twice)", "enough": "no from the message; yes from the tutorial's bullet", "evidence": "real"}
+  ]
+}
