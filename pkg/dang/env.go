@@ -1558,14 +1558,23 @@ func (t *Type) Supertypes() []hm.Type {
 		return nil
 	}
 	base := t.Origin()
-	if len(base.interfaces) == 0 && len(base.unions) == 0 && len(base.genericSupers) == 0 {
+	// An instance a union names with types for arguments (`union Msg = Add
+	// | Edit[Todos!]`) belongs to it on its own, apart from its origin.
+	var own []TypeScope
+	if base != t {
+		own = t.unions
+	}
+	if len(base.interfaces) == 0 && len(base.unions) == 0 && len(base.genericSupers) == 0 && len(own) == 0 {
 		return nil
 	}
-	result := make([]hm.Type, 0, len(base.interfaces)+len(base.unions)+len(base.genericSupers))
+	result := make([]hm.Type, 0, len(base.interfaces)+len(base.unions)+len(own)+len(base.genericSupers))
 	for _, iface := range base.interfaces {
 		result = append(result, iface.(hm.Type))
 	}
 	for _, union := range base.unions {
+		result = append(result, union.(hm.Type))
+	}
+	for _, union := range own {
 		result = append(result, union.(hm.Type))
 	}
 	return append(result, t.genericSupertypes()...)

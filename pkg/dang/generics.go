@@ -549,6 +549,20 @@ func (u *UnionDecl) linkGenericMember(ctx context.Context, env TypeScope, fresh 
 			return false, err
 		}
 		memberArgs = inst.(*Type).typeArgs
+		if concreteArgs(memberArgs) {
+			// An instance whose arguments are types, not parameters
+			// (`union Msg = Add | Edit[Todos!]`): only that instance
+			// belongs, and as the union's one instance of its origin, a
+			// value matched by its origin can only be that one.
+			im := inst.(*Type)
+			for _, m := range union.members {
+				if mt, ok := m.(*Type); ok && mt != im && mt.Origin() == member.Origin() {
+					return false, NewInferError(fmt.Errorf("union member %s: %s already has %s, and values don't carry their type arguments, so a union holds one instance of a generic type", im, union, mt), sym)
+				}
+			}
+			union.LinkMember(im)
+			return true, nil
+		}
 		seen := map[hm.TypeVariable]bool{}
 		for i, a := range memberArgs {
 			tv, ok := a.(hm.TypeVariable)
@@ -586,6 +600,17 @@ func (u *UnionDecl) linkGenericMember(ctx context.Context, env TypeScope, fresh 
 		member.addGenericSuper(union, superArgs)
 	}
 	return true, nil
+}
+
+// concreteArgs reports whether a member's type arguments are all types,
+// without a variable among them.
+func concreteArgs(args []hm.Type) bool {
+	for _, a := range args {
+		if len(a.FreeTypeVar()) > 0 {
+			return false
+		}
+	}
+	return len(args) > 0
 }
 
 func argNodeString(nodes []TypeNode, i int) string {
