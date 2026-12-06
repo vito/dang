@@ -29,8 +29,8 @@ fragment OpenPR on PullRequest {{
   mergeable,
   comments.{{totalCount}},
   labels(first: 6).{{nodes.{{name}}}},
-  # Every kind of reviewer: the interpreter raises on one that no
-  # fragment matches.
+  # Every kind of reviewer GitHub has: a kind it adds later reaches the
+  # else in shape.dang.
   reviewRequests(first: 6).{{
     nodes.{{
       requestedReviewer.{{

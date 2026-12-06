@@ -421,23 +421,28 @@ Where the JS backend stops as it runs:
 - a `case` whose operand or arms may be two types whose values are all
   strings in JS, such as `String!` and `ID!`
 
+A GraphQL response that breaks the schema the code was checked against
+decodes the same way in both. A schema grows, so what it adds is taken; a
+null where it promised none is the server breaking its word, so it raises:
+
+- a union or interface member no inline fragment is on (a reviewer kind
+  GitHub added, say) is a value no type pattern matches, which `case … else`
+  takes; a `case` without an `else` raises `no case matched`
+- an enum value the schema lacks is a value of the enum all the same, equal
+  to none of the others, and ordered after them
+- a null, or a field left out, where the schema allows none raises an error
+  naming where it is: `users[1].name: null is not allowed for String!`
+
+`TestJSDecodersAgree` holds both to it.
+
 The tests hold the backend to this: `tests/js_conformance.txt` lists every
 `tests/test_*.dang` and `tests/test_*` directory module with how it runs in
 JS, and `TestJSConformance` fails on one that gives another answer, or that
 the file doesn't list. The ones that don't compile to JS, or that query the
 test GraphQL server, aren't run. `hack/js-conformance` regenerates the file.
 
-**Known exceptions.** One waits on a rule for which answer is right, and
-`TestJSKnownDivergences` pins it down until one is chosen:
-
-- a GraphQL response that breaks the schema decodes differently: a union
-  member no inline fragment selects raises in the interpreter and reaches
-  `else` in JS; a null in a non-null field raises in the interpreter and is
-  kept in JS; an enum value the schema lacks is kept by the interpreter and
-  raises in JS
-
-The rest are JS numbers and lists knowing less than the interpreter's values,
-not yet fixed:
+**Known exceptions**, not yet fixed, are JS numbers and lists knowing less
+than the interpreter's values:
 
 - a list or map a builtin made (`filter`, `map`, `with`, decoding, …) or a
   generic function built, and a record, match a `case` pattern by what they
