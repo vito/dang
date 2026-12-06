@@ -1099,15 +1099,35 @@ function $reChar(c) {
   return "\\u{" + c.toString(16) + "}";
 }
 
-// The \p names Go's regexp takes: its Unicode categories (c) and scripts
-// (s), which the compiler fills in from Go's unicode package.
+// The \p names Go's regexp takes: its Unicode categories (c), scripts (s)
+// and category aliases (a), which the compiler fills in from Go's unicode
+// package. What a name matches is the JS engine's Unicode's, which may be
+// newer than Go's.
 const $reUnicodeNames = null;
-let $reCategories, $reScripts;
+let $reCategories, $reScripts, $reAliases;
 function $reUnicode() {
   if (!$reCategories) {
-    $reCategories = new Set($reUnicodeNames ? $reUnicodeNames.c : []);
-    $reScripts = new Set($reUnicodeNames ? $reUnicodeNames.s : []);
+    const u = $reUnicodeNames || { c: [], s: [], a: {} };
+    $reCategories = new Set(u.c);
+    $reScripts = new Set(u.s);
+    $reAliases = new Map(Object.entries(u.a).map(([k, v]) => [$reCanonicalName(k), v]));
   }
+}
+
+// $reCanonicalName is how Go's regexp reads a \p name: separators (_ - and
+// space) dropped, a leading capital, the rest lowercase.
+function $reCanonicalName(name) {
+  let out = "", first = true;
+  for (const ch of name) {
+    if (ch === "_" || ch === "-" || ch === " ") continue;
+    if (first) {
+      out += ch >= "a" && ch <= "z" ? ch.toUpperCase() : ch;
+      first = false;
+    } else {
+      out += ch >= "A" && ch <= "Z" ? ch.toLowerCase() : ch;
+    }
+  }
+  return out;
 }
 
 // $reTranslate translates an RE2 pattern (Go's regexp syntax) to the source
@@ -1122,7 +1142,7 @@ function $reUnicode() {
 //     \n only (JS's m flag takes \r too), so JS's m flag is never set;
 //   - \A and \z are JS's ^ and $; \Q…\E is quoted; \pN, \p{Greek} and
 //     \p{^Greek} are JS's \p{N}, \p{Script=Greek} and \P{Script=Greek}, for
-//     the names Go takes; Go's C leaves out unassigned code points;
+//     the names Go takes, spelled as loosely as Go takes them;
 //   - POSIX classes, negated ones too, are ranges; (?U) swaps greediness;
 //   - (?P<name>…) is a plain group: JS names must be identifiers;
 //   - case-insensitivity can't change after the start (JS's i flag is the
@@ -1139,7 +1159,7 @@ function $reTranslate(src) {
     if (refusal === null) refusal = why;
   };
   // What RE2 rejects: Go's code, and the text it names.
-  const bad = (code, what) => $runtimeError("invalid regexp " + $quote(src) + ": error parsing regexp: " + code + ": `" + what + "`");
+  const bad = (code, what) => $runtimeError("invalid regexp " + $goQuote(src) + ": error parsing regexp: " + code + ": `" + what + "`");
   $reUnicode();
   const cps = Array.from(src);
   const n = cps.length;
@@ -1166,7 +1186,7 @@ function $reTranslate(src) {
         malformed();
       }
     }
-    bad("missing closing )", src);
+    bad("invalid or unsupported Perl syntax", cps.slice(from - 2).join(""));
   };
   // A leading run of flag groups sets the JS flags.
   while (cps[i] === "(" && cps[i + 1] === "?" && /[imsU-]/.test(cps[i + 2] || "")) {
@@ -1225,11 +1245,18 @@ function $reTranslate(src) {
       neg = !neg;
       name = name.slice(1);
     }
+    // As Go's unicodeTable looks a name up.
+    const canon = $reCanonicalName(name);
     let body;
-    if (name === "Any") body = "\\u{0}-\\u{10ffff}";
-    else if (name === "C") body = "\\p{Cc}\\p{Cf}\\p{Co}\\p{Cs}";
-    else if ($reCategories.has(name)) body = "\\p{" + name + "}";
-    else if ($reScripts.has(name)) body = "\\p{Script=" + name + "}";
+    if (canon === "Any") body = "\\u{0}-\\u{10ffff}";
+    else if (canon === "Assigned") {
+      body = "\\p{Cn}";
+      neg = !neg;
+    } else if (canon === "Ascii") body = "\\u{0}-\\u{7f}";
+    else if (canon === "Lc") body = "\\p{LC}";
+    else if ($reCategories.has(canon)) body = "\\p{" + canon + "}";
+    else if ($reScripts.has(canon)) body = "\\p{Script=" + canon + "}";
+    else if ($reAliases.has(canon)) body = "\\p{" + $reAliases.get(canon) + "}";
     else bad("invalid character class range", written);
     return [body, neg, k];
   };
@@ -1253,22 +1280,26 @@ function $reTranslate(src) {
         const e = escapedChar(j + 1);
         return e;
       }
-      if (cps[j] === "[" && cps[j + 1] === ":") return null;
       return [cps[j].codePointAt(0), j + 1];
+    };
+    // Where the :] closing a POSIX class at j is, or -1: a [: without one
+    // later in the pattern is two characters, as in Go.
+    const posixEnd = () => {
+      if (!(cps[j] === "[" && cps[j + 1] === ":" && j + 2 < n)) return -1;
+      for (let k = j + 2; k + 1 < n; k++) if (cps[k] === ":" && cps[k + 1] === "]") return k;
+      return -1;
     };
     for (;;) {
       if (j >= n) bad("missing closing ]", cps.slice(i).join(""));
       const c = cps[j];
       if (c === "]" && !first) break;
       first = false;
-      if (c === "[" && cps[j + 1] === ":") {
-        let k = j + 2;
-        while (k + 1 < n && !(cps[k] === ":" && cps[k + 1] === "]")) k++;
+      const k = posixEnd();
+      if (k >= 0) {
         const body = cps.slice(j + 2, k).join("");
         const pneg = body.startsWith("^");
         const name = pneg ? body.slice(1) : body;
         const cls = Object.prototype.hasOwnProperty.call($rePosix, name) ? $rePosix[name] : undefined;
-        if (k + 1 >= n) bad("missing closing ]", cps.slice(i).join(""));
         if (cls === undefined) bad("invalid character class range", cps.slice(j, k + 2).join(""));
         if (pneg && ignoreCase && !["blank", "cntrl", "digit", "punct", "space"].includes(name)) {
           // JS would fold what the class leaves out (ſ is s, K is k).
@@ -1297,7 +1328,7 @@ function $reTranslate(src) {
             // which it folds case-insensitively before complementing,
             // where RE2 folds after.
             if (ignoreCase) refuse("a negated Unicode class inside brackets, case-insensitively");
-            if (body.includes("\\p{Cc}") || body.startsWith("\\u")) refuse("a negated \\pC or \\p{Any} inside brackets");
+            if (body.startsWith("\\u")) refuse("a negated \\p{Any} or \\p{ASCII} inside brackets");
           }
           items.push(pneg ? body.replace(/\\p\{/g, "\\P{") : body);
           j = k;
@@ -1327,8 +1358,9 @@ function $reTranslate(src) {
     let op, j = i + 1, min, max;
     if (c === "*" || c === "+" || c === "?") op = c;
     else if (c === "{") {
-      const m = /^\{(\d+)(,(\d*))?\}/.exec(cps.slice(i, i + 24).join(""));
-      if (!m) return null;
+      const m = /^\{([0-9]+)(,([0-9]*))?\}/.exec(cps.slice(i).join(""));
+      // A count with a leading zero makes { a literal, as in Go.
+      if (!m || [m[1], m[3] || ""].some((d) => d.length > 1 && d[0] === "0")) return null;
       const lo = Number(m[1]), hi = m[3] === undefined || m[3] === "" ? null : Number(m[3]);
       if (lo > 1000 || (hi !== null && (hi > 1000 || hi < lo))) bad("invalid repeat count", m[0]);
       op = m[0];
@@ -1354,20 +1386,26 @@ function $reTranslate(src) {
   // groups in it; unstable says one of them may take no part in a
   // repetition of it that matches (in an alternative, or repeated from
   // zero times), whose capture RE2 keeps from an earlier one and JS
-  // forgets; nullable says it can match empty.
-  const frames = [{ f, capture: false, caps: 0, unstable: false, alt: false, seqNullable: true, altNullable: false }];
+  // forgets; nullable says it can match empty. nodes are its atoms' {n,m}
+  // repetitions, as trees (rep: the counts, subs: those inside), for Go's
+  // limit on nested counts.
+  const frame = (capture) => ({ f, capture, caps: 0, unstable: false, alt: false, seqNullable: true, altNullable: false, nodes: [] });
+  const frames = [frame(false)];
   const cur = () => frames[frames.length - 1];
   // The last atom, which a repetition would repeat: null after an
   // assertion (assert), a group's start, a | or the pattern's start.
   let last = null, assert = false;
   const flush = () => {
-    if (last) cur().seqNullable = cur().seqNullable && last.nullable;
+    if (last) {
+      cur().seqNullable = cur().seqNullable && last.nullable;
+      cur().nodes.push(last.node);
+    }
     last = null;
     assert = false;
   };
-  const atom = (nullable, group) => {
+  const atom = (nullable, group, node) => {
     flush();
-    last = { nullable, group: group || null };
+    last = { nullable, group: group || null, node: node || { rep: null, subs: [] } };
   };
   const assertion = () => {
     flush();
@@ -1375,7 +1413,18 @@ function $reTranslate(src) {
   };
   const open = (capture) => {
     flush();
-    frames.push({ f, capture, caps: 0, unstable: false, alt: false, seqNullable: true, altNullable: false });
+    frames.push(frame(capture));
+  };
+  // Go's repeatIsValid: n copies at most of what is innermost.
+  const repeatIsValid = (node, n) => {
+    if (node.rep) {
+      let m = node.rep.max === Infinity ? -1 : node.rep.max;
+      if (m === 0) return true;
+      if (m < 0) m = node.rep.min;
+      if (m > n) return false;
+      if (m > 0) n = Math.floor(n / m);
+    }
+    return node.subs.every((s) => repeatIsValid(s, n));
   };
   while (i < n) {
     const c = cps[i];
@@ -1400,12 +1449,17 @@ function $reTranslate(src) {
         if (again !== null) bad("invalid nested repetition operator", rep.written + again.written);
         i = at;
       }
+      const brace = cps[save] === "{";
+      const node = { rep: brace ? rep : null, subs: [last.node] };
+      if (brace && (rep.min >= 2 || (rep.max >= 2 && rep.max !== Infinity)) && !repeatIsValid(node, 1000)) {
+        bad("invalid repeat count", rep.written);
+      }
       if (last.nullable) refuse("a repetition of what can match empty, which JS matches otherwise");
       const g = last.group;
       if (g && rep.max > 1 && g.unstable) refuse("a repeated group with a capture some repetitions skip, which JS forgets");
       if (g && rep.min === 0 && (g.caps > 0 || g.capture)) cur().unstable = true;
       out += rep.js;
-      last = { nullable: rep.min === 0, group: null };
+      last = { nullable: rep.min === 0, group: null, node };
       flush();
       continue;
     }
@@ -1486,39 +1540,33 @@ function $reTranslate(src) {
       }
       case "(": {
         if (cps[i + 1] === "?") {
-          if (cps[i + 2] === "P" || (cps[i + 2] === "<" && cps[i + 3] !== "=" && cps[i + 3] !== "!")) {
-            let k = i + (cps[i + 2] === "P" ? 3 : 2);
-            if (cps[k] !== "<") bad("invalid or unsupported Perl syntax", cps.slice(i, k + 1).join(""));
-            let name = "";
-            k++;
-            while (k < n && cps[k] !== ">") name += cps[k++];
-            if (k >= n || !/^[A-Za-z0-9_]+$/.test(name)) bad("invalid named capture", cps.slice(i, k + 1).join(""));
+          // As Go's parsePerlFlags reads it: (?P<name> or (?<name> (a
+          // lookbehind too, as a bad name), else flags.
+          const withP = n - i > 4 && cps[i + 2] === "P" && cps[i + 3] === "<";
+          if (withP || (n - i > 3 && cps[i + 2] === "<")) {
+            const from = i + (withP ? 4 : 3);
+            let k = from;
+            while (k < n && cps[k] !== ">") k++;
+            if (k >= n) bad("invalid named capture", cps.slice(i).join(""));
+            const name = cps.slice(from, k).join("");
+            if (!/^[A-Za-z0-9_]+$/.test(name)) bad("invalid named capture", cps.slice(i, k + 1).join(""));
             names.push(name);
             open(true);
             out += "(";
             i = k + 1;
             continue;
           }
-          if (cps[i + 2] === ":") {
+          const g = flagGroup(i + 2);
+          if (g.nf.i !== ignoreCase) refuse("case-insensitivity that changes after the start");
+          if (g.opens) {
             open(false);
             out += "(?:";
-            i += 3;
-            continue;
+          } else {
+            flush();
           }
-          if (/[imsU-]/.test(cps[i + 2] || "")) {
-            const g = flagGroup(i + 2);
-            if (g.nf.i !== ignoreCase) refuse("case-insensitivity that changes after the start");
-            if (g.opens) {
-              open(false);
-              out += "(?:";
-            } else {
-              flush();
-            }
-            f = g.nf;
-            i = g.end + 1;
-            continue;
-          }
-          bad("invalid or unsupported Perl syntax", cps.slice(i, i + 3).join(""));
+          f = g.nf;
+          i = g.end + 1;
+          continue;
         }
         names.push(null);
         open(true);
@@ -1537,7 +1585,7 @@ function $reTranslate(src) {
         f = g.f;
         out += ")";
         i++;
-        atom(g.altNullable || g.seqNullable, g);
+        atom(g.altNullable || g.seqNullable, g, { rep: null, subs: g.nodes });
         continue;
       }
       default:
