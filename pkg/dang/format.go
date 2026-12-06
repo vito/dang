@@ -1024,7 +1024,13 @@ func (f *Formatter) isTypeDecl(node Node) bool {
 	case *InterfaceDecl:
 		return n.DocString != "" || !f.inlineDeclBody(n.Value)
 	case *UnionDecl:
-		return n.DocString != ""
+		if n.DocString != "" {
+			return true
+		}
+		line := &Formatter{version: f.version, inTrial: true, indent: f.indent}
+		line.writeIndent()
+		line.formatUnionDecl(n)
+		return strings.Contains(line.buf.String(), "\n")
 	case *ScalarDecl:
 		// Only body-bearing scalars format like type declarations; a bare
 		// `scalar Name` reads as a simple one-line declaration.
@@ -1278,12 +1284,24 @@ func (f *Formatter) formatUnionDecl(u *UnionDecl) {
 	f.write(f.ident(u.Name.Name))
 	f.write(formatTypeParams(u.TypeParams))
 	f.write(" = ")
-	for i, member := range u.Members {
-		if i > 0 {
-			f.write(" | ")
+	// Members fill the line, a member that would pass its end starting the
+	// next, one step in: `| Member`.
+	f.indented(func() {
+		for i, member := range u.Members {
+			if i > 0 {
+				ref := &Formatter{version: f.version, inTrial: true}
+				ref.formatTypeRef(member, typeRefArgs(u.MemberArgs, i))
+				if f.col+len(" | ")+ref.buf.Len() > maxLineLength {
+					f.newline()
+					f.writeIndent()
+					f.write("| ")
+				} else {
+					f.write(" | ")
+				}
+			}
+			f.formatTypeRef(member, typeRefArgs(u.MemberArgs, i))
 		}
-		f.formatTypeRef(member, typeRefArgs(u.MemberArgs, i))
-	}
+	})
 }
 
 // formatTypeRef writes a type a declaration names, with its type arguments

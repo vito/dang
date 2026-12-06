@@ -1027,6 +1027,15 @@ func (FormatSuite) TestOneLineTypes(ctx context.Context, t *testctx.T) {
 			expected: "type Later {\n  # nothing yet\n}\n\nunion U = Later\n",
 		},
 		{
+			name:  "long union fills its lines",
+			input: "type T {}\nunion Msg = Begin | Tick | Ticked | AutoLoaded | SetAuto | Refresh | RefreshRepo | MinePage | HistoryPage | Failed | Pick | Search | PickRepo | ShowDrafts\n",
+			expected: `type T {}
+
+union Msg = Begin | Tick | Ticked | AutoLoaded | SetAuto | Refresh | RefreshRepo
+  | MinePage | HistoryPage | Failed | Pick | Search | PickRepo | ShowDrafts
+`,
+		},
+		{
 			name: "one-line declarations keep their spacing",
 			input: `type Add {}
 type Toggle { id: Int! }
