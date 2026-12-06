@@ -3,14 +3,11 @@ import Live
 
 # A counter: a component of its own, knowing nothing of where it's used. It
 # keeps its count in the host's storage, under its label.
-type Increment {
-}
+type Increment {}
 
-type Decrement {
-}
+type Decrement {}
 
-type Load {
-}
+type Load {}
 
 type Loaded {
   count: Int!
@@ -61,11 +58,9 @@ type Name {
   text: String!
 }
 
-type AddCounter {
-}
+type AddCounter {}
 
-type Start {
-}
+type Start {}
 
 union Msg = At | Name | AddCounter | Start
 

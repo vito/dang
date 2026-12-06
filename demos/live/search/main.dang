@@ -11,8 +11,7 @@ type Hit {
   label: String!
 }
 
-type Load {
-}
+type Load {}
 
 type Loaded {
   greeting: String!
@@ -24,16 +23,14 @@ type Draft {
   text: String!
 }
 
-type Search {
-}
+type Search {}
 
 type Found {
   total: Int!
   hits: [Hit!]!
 }
 
-type More {
-}
+type More {}
 
 type Page {
   titles: [String!]!
@@ -42,8 +39,7 @@ type Page {
 }
 
 # Asks for a field the server always fails, to show the error path.
-type Break {
-}
+type Break {}
 
 type Failed {
   message: String!

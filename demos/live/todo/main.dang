@@ -18,8 +18,7 @@ type Draft {
   text: String!
 }
 
-type Add {
-}
+type Add {}
 
 type Toggle {
   id: Int!
@@ -33,12 +32,10 @@ type Show {
   filter: Filter!
 }
 
-type ClearDone {
-}
+type ClearDone {}
 
 # The message the app starts with, and the stored todos it loads.
-type Load {
-}
+type Load {}
 
 type Loaded {
   saved: String

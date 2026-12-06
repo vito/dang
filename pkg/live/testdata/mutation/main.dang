@@ -6,14 +6,11 @@ import Test
 # command, and the view shows what came of it, the users counted by a query
 # chained on it: a mutation is sent once for each command, and were one sent
 # twice the counts would say so.
-type Add {
-}
+type Add {}
 
-type Rename {
-}
+type Rename {}
 
-type Remove {
-}
+type Remove {}
 
 type Added {
   id: ID!

@@ -95,14 +95,12 @@ type Load {
 """
 The message the app starts with.
 """
-type Begin {
-}
+type Begin {}
 
 """
 A timer went off: time to ask the time again.
 """
-type Tick {
-}
+type Tick {}
 
 """
 The host's answer to now: the time, and the visitor's UTC offset.
@@ -123,8 +121,7 @@ type SetAuto {
   on: Boolean!
 }
 
-type Refresh {
-}
+type Refresh {}
 
 type RefreshRepo {
   repo: String!

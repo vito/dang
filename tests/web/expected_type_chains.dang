@@ -8,8 +8,7 @@ import Test
 # rescuing's block may make any message, with no `:: Msg!`. Emitted from
 # update (the type its row has) or returned as a declared Cmd[Msg!]!.
 
-type Load {
-}
+type Load {}
 
 type Loaded {
   count: Int!

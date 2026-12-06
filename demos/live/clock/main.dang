@@ -5,12 +5,10 @@ import Live
 # asks the host for it with Live's now, and ticks with Live's after.
 
 # The message the app starts with.
-type Begin {
-}
+type Begin {}
 
 # A timer went off: time to ask the time again.
-type Tick {
-}
+type Tick {}
 
 # The host's answer to now: the time, and the visitor's UTC offset.
 type Ticked {
@@ -18,15 +16,13 @@ type Ticked {
   offsetMinutes: Int!
 }
 
-type Toggle {
-}
+type Toggle {}
 
 type ToggledAt {
   time: DateTime!
 }
 
-type Reset {
-}
+type Reset {}
 
 union Msg = Begin | Tick | Ticked | Toggle | ToggledAt | Reset
 

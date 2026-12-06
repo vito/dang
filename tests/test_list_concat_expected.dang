@@ -2,8 +2,7 @@
 # as it reaches a list literal's elements and an `if`'s arms; without one,
 # + joins the operands' element types as a list literal joins its elements'.
 
-type Add {
-}
+type Add {}
 
 type Toggle {
   id: Int!
