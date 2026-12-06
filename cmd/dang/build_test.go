@@ -68,6 +68,6 @@ func TestBuildTarget(t *testing.T) {
 
 func TestBuildWebRefuses(t *testing.T) {
 	assert.ErrorContains(t, build("--target", "web", "../../demos/live/todo"), "name it with -o")
-	assert.ErrorContains(t, build("--target", "web", "../../demos/live/search", "-o", t.TempDir()), "dang serve")
+	assert.ErrorContains(t, build("--target", "web", "../../demos/ghdash", "-o", t.TempDir()), "dang serve")
 	assert.ErrorContains(t, build("--target", "wasm", "../../demos/live/todo"), `unknown target "wasm"`)
 }

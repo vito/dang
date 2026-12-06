@@ -1,0 +1,152 @@
+import GitHub
+import Live
+
+# What the dashboard asks GitHub: ghdash's query.graphql (a page of my open
+# PRs, with who I am and what I merged lately) and history.graphql (a page of
+# my merge history), as Live queries. Each answers with a message holding the
+# page shaped into the view model (model.dang), or Failed.
+#
+# What a query selects of a PR is a named fragment, whose name is the type of
+# its data: shape.dang shapes it, as ghdash's shape() and shapeMine() do.
+
+"""
+What the dashboard shows of an open PR of mine: ghdash's `full` fragment.
+"""
+fragment OpenPR on PullRequest {{
+  number,
+  title,
+  url,
+  isDraft,
+  repository.{{nameWithOwner}},
+  baseRefName,
+  headRefName,
+  createdAt,
+  updatedAt,
+  additions,
+  deletions,
+  changedFiles,
+  reviewDecision,
+  mergeable,
+  comments.{{totalCount}},
+  labels(first: 6).{{nodes.{{name}}}},
+  # Every kind of reviewer GitHub has: a kind it adds later reaches the
+  # else in shape.dang.
+  reviewRequests(first: 6).{{
+    nodes.{{
+      requestedReviewer.{{
+        ... on User {{ login }}
+        ... on Bot {{ login }}
+        ... on Mannequin {{ login }}
+        ... on Team {{ slug }}
+        ... on EnterpriseTeam {{ slug }}
+      }}
+    }}
+  }},
+  reviews(last: 15, states: decisive).{{nodes.{{author.{{login}}, state}}}},
+  commits(last: 1).{{
+    nodes.{{
+      commit.{{
+        statusCheckRollup.{{
+          state,
+          contexts(first: 20).{{
+            totalCount,
+            nodes.{{
+              ... on CheckRun {{ name, status, conclusion, detailsUrl }}
+              ... on StatusContext {{ context, state, targetUrl }}
+            }}
+          }}
+        }}
+      }}
+    }}
+  }}
+}}
+
+"""
+What the dashboard shows of a PR I merged.
+"""
+fragment MergedPRFields on PullRequest {{
+  number,
+  title,
+  url,
+  headRefName,
+  repository.{{nameWithOwner}},
+  mergedAt
+}}
+
+# The reviews that decide something: the ones a PR's chips show.
+let decisive = [PullRequestReviewState.APPROVED, PullRequestReviewState.CHANGES_REQUESTED]
+
+"""
+The page of my open PRs (in repo, unless it's "") after cursor, the first if
+it's null. Who I am and what I merged lately come with it: the selection's
+three root fields are one query, sent as one request.
+"""
+let minePage(repo: String!, s: Searches!, cursor: String): Cmd[Msg!]! {
+  query {
+    GitHub.{{
+      viewer.{{login}},
+      mine: search(type: SearchType.ISSUE, query: s.mine, first: 15, after: cursor).{{
+        issueCount,
+        pageInfo.{{hasNextPage, endCursor}},
+        nodes.{{... on PullRequest {{ ...OpenPR }}}}
+      }},
+      merged: search(type: SearchType.ISSUE, query: s.merged, first: 30).{{
+        issueCount,
+        nodes.{{... on PullRequest {{ ...MergedPRFields }}}}
+      }}
+    }}
+  }.map { r =>
+    let mine = r.mine
+    MinePage(
+      repo: repo,
+      login: r.viewer.login,
+      total: mine.issueCount,
+      next: if (mine.pageInfo.hasNextPage) { mine.pageInfo.endCursor } else { null },
+      prs: present(mine.nodes).flatMap { n =>
+        case (n) {
+          pr: PullRequest! => [openPR(pr)]
+          else => []
+        }
+      },
+      merged: present(r.merged.nodes).flatMap { n =>
+        case (n) {
+          pr: PullRequest! => mergedPR(pr)
+          else => []
+        }
+      },
+      mergedTotal: r.merged.issueCount,
+    )
+  }.rescuing { e => Failed(repo, e.message) }
+}
+
+"""
+The page of my merge history after cursor, the first if it's null.
+"""
+let historyPage(s: Searches!, cursor: String): Cmd[Msg!]! {
+  query {
+    GitHub.{{
+      search(type: SearchType.ISSUE, query: s.history, first: 100, after: cursor).{{
+        issueCount,
+        pageInfo.{{hasNextPage, endCursor}},
+        nodes.{{
+          ... on PullRequest {{ mergedAt }}
+        }}
+      }}
+    }}
+  }.map { page =>
+    let r = page.search
+    HistoryPage(
+      total: r.issueCount,
+      next: if (r.pageInfo.hasNextPage) { r.pageInfo.endCursor } else { null },
+      merges: present(r.nodes).flatMap { n =>
+        case (n) {
+          pr: PullRequest! => {
+            let at = pr.mergedAt
+            if (at == null) { [] } else { [at :: DateTime!] }
+          }
+          else => []
+        }
+      },
+    )
+  }.rescuing { e => Failed("", e.message) }
+}

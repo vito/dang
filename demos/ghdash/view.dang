@@ -1,0 +1,571 @@
+import HTML
+
+# The dashboard's view, after ghdash's index.html: its classes are the ones
+# style.css styles.
+
+let histogramDays = 90
+
+"""
+The time the dashboard is viewed at, and the visitor's UTC offset, which
+times show on.
+"""
+type Clock {
+  now: DateTime!
+  offsetMinutes: Int!
+
+  """
+  How long before now t was, briefly: 42s, 5m, 3h, 2d, 1mo.
+  """
+  rel(t: DateTime!): String! { t.relative(now) }
+
+  ago(t: DateTime!): String! { "${rel(t)} ago" }
+
+  """
+  How recently t was: hot (a day), recent (3 days), aging (a week), or stale.
+  """
+  activity(t: DateTime!): String! {
+    let hours = now.since(t) / DateTime.hour
+    if (hours < 24) {
+      "hot"
+    } else if (hours < 72) {
+      "recent"
+    } else if (hours < 168) {
+      "aging"
+    } else {
+      "stale"
+    }
+  }
+
+  """
+  t in full, for tooltips: Dec 3, 2026, 04:59.
+  """
+  stamp(t: DateTime!): String! {
+    let l = t.local(offsetMinutes)
+    "${dayLabel(l)}, ${l.year}, ${two(l.hour)}:${two(l.minute)}"
+  }
+
+  """
+  The last n days, up to and including today, oldest first.
+  """
+  lastDays(n: Int!): [LocalDateTime!]! {
+    Int.range(0, n).reverse.map { i => now.add(-i * DateTime.day).local(offsetMinutes) }
+  }
+}
+
+# A day as the histogram labels it: Dec 3.
+let dayLabel(day: LocalDateTime!): String! { "${day.monthName.truncate(3)} ${day.day}" }
+
+let two(n: Int!): String! { toString(n).padLeft(2, "0") }
+
+let page(d: Dash!): Element[Msg!]! {
+  let f = d.filters
+  # There's a model only once there's a time, which loading needs.
+  let clock = Clock(d.time ?? DateTime.fromUnixMs(0), d.offsetMinutes)
+  let loading = d.load != null
+  div(class: "wrap") {[
+    header {[
+      h1("ghdash"),
+      span(
+        if (d.model != null and d.model.login != "") { "@${d.model.login}" } else { "" },
+        class: "who",
+      ),
+      span(class: "spacer"),
+      span(
+        if (d.loadedAt != null) { "updated ${clock.ago(d.loadedAt)}" } else { "" },
+        class: "fresh",
+      ),
+      label(class: "auto-refresh") {[
+        input(
+          type: InputType.CHECKBOX,
+          id: "auto-refresh",
+          checked: d.auto,
+          on: [onCheck { c => SetAuto(c) }],
+        ),
+        text(" Auto-refresh"),
+      ]},
+      button(
+        if (loading) { "↻ Refreshing…" } else { "↻ Refresh" },
+        class: "refresh",
+        id: "refresh-btn",
+        title: "Refresh now",
+        disabled: loading,
+        on: [onClick(Refresh)],
+      ),
+    ]},
+    div(id: "banner", hidden: d.banner == null) {
+      if (d.banner == null) {
+        []
+      } else if (d.banner.progress) {
+        [span("⟳", class: "ic accent"), text(d.banner.text)]
+      } else {
+        [span("✕", class: "ic"), text(d.banner.text)]
+      }
+    },
+    section(class: "kpis", id: "kpis") {
+      if (d.model == null) { [] } else { tiles(d.model.mine, f.state) }
+    },
+    filterBar(d.model, f),
+    section(class: "card", id: "mine-card") {[
+      h2 {[
+        text("My open pull requests "),
+        span(
+          if (d.model == null) { "" } else { "· ${visible(d.model, f).length}" },
+          class: "count",
+        ),
+        span(
+          if (d.model != null and d.model.totals.mine > d.model.mine.length) {
+            "showing first ${d.model.mine.length} of ${d.model.totals.mine}"
+          } else {
+            ""
+          },
+          class: "note",
+        ),
+      ]},
+      div(id: "mine") {
+        if (d.model != null) {
+          mine(d, d.model, clock)
+        } else if (loading or d.settledAt == null) {
+          [div("Loading…", class: "empty")]
+        } else {
+          [div("Could not load data.", class: "empty")]
+        }
+      },
+    ]},
+    section(class: "card", id: "merged-card", hidden: d.model == null or !f.merged) {
+      if (d.model == null or !f.merged) { [] } else { histogram(d.model, clock) }
+    },
+    section(class: "card", id: "merged-list-card", hidden: d.model == null or !f.merged) {
+      if (d.model == null or !f.merged) { [] } else {
+        recentlyMerged(d.model, f, clock)
+      }
+    },
+    footer("data via GitHub's GraphQL API · auto-refreshes every ${refreshEvery / DateTime.second}s"),
+  ]}
+}
+
+let tiles(mine: [PR!]!, state: StateFilter!): [Node[Msg!]!]! {
+  [
+    tile(StateFilter.ALL, null, "Open PRs", mine, state),
+    tile(StateFilter.ATTENTION, Icon.FAIL, "Needs attention", mine, state),
+    tile(StateFilter.AWAITING, Icon.REVIEW, "Awaiting review", mine, state),
+    tile(StateFilter.READY, Icon.OK, "Ready to merge", mine, state),
+    tile(StateFilter.DRAFTS, Icon.DRAFT, "Drafts", mine, state),
+  ]
+}
+
+let tile(
+  filter: StateFilter!,
+  ic: Icon,
+  label: String!,
+  mine: [PR!]!,
+  state: StateFilter!,
+): Element[Msg!]! {
+  button(
+    class: if (filter == state) { "tile active" } else { "tile" },
+    dataset: ["filter": toString(filter).toLower],
+    on: [onClick(Pick(filter))],
+  ) {[
+    span(class: "label") {
+      if (ic == null) { [text(label)] } else { [icon(ic), text(label)] }
+    },
+    span(toString(mine.filter { p => passes(p, filter) }.length), class: "value"),
+  ]}
+}
+
+let filterBar(model: Model, f: Filters!): Element[Msg!]! {
+  let repos = if (model == null) { [] } else { model.mine.map { p => p.repo }.uniq.sort }
+  div(class: "filters", id: "filters", hidden: model == null) {[
+    input(
+      type: InputType.SEARCH,
+      id: "q",
+      value: f.q,
+      placeholder: "Filter by title, repo, branch, #number…",
+      on: [onInput { v => Search(v) }],
+    ),
+    select(id: "repo", on: [onChange { v => PickRepo(v) }]) {
+      [option("All repositories", value: "", selected: f.repo == "")]
+        + repos.map { r => option(r, value: r, selected: f.repo == r) }
+    },
+    label {[
+      input(type: InputType.CHECKBOX, id: "drafts", checked: f.drafts, on: [onCheck { c => ShowDrafts(c) }]),
+      text(" Drafts"),
+    ]},
+    label {[
+      input(type: InputType.CHECKBOX, id: "show-merged", checked: f.merged, on: [onCheck { c => ShowMerged(c) }]),
+      text(" Merged"),
+    ]},
+  ]}
+}
+
+# Whether a PR is one a KPI tile's filter shows.
+let passes(p: PR!, filter: StateFilter!): Boolean! {
+  case (filter) {
+    StateFilter.ALL => true
+    StateFilter.ATTENTION => p.attention
+    StateFilter.AWAITING => p.awaiting
+    StateFilter.READY => p.ready
+    StateFilter.DRAFTS => p.draft
+  }
+}
+
+# Whether a haystack has every word of the search.
+let matches(haystack: String!, q: String!): Boolean! {
+  let words = q.trimSpace.toLower
+  words == "" or words.splitMatches(`\s+`).all { w => haystack.contains(w) }
+}
+
+let inRepo(repo: String!, f: Filters!): Boolean! { f.repo == "" or repo == f.repo }
+
+# The open PRs the filters let through.
+let visible(model: Model!, f: Filters!): [PR!]! {
+  model.mine.filter { p =>
+    matches(p.haystack, f.q)
+      and inRepo(p.repo, f)
+      and (f.drafts or !p.draft)
+      and passes(p, f.state)
+  }
+}
+
+let mine(d: Dash!, model: Model!, clock: Clock!): [Node[Msg!]!]! {
+  let shown = visible(model, d.filters)
+  if (shown.isEmpty) {
+    let why = if (model.mine.isEmpty) {
+      "No open pull requests. Enjoy the calm."
+    } else {
+      "No pull requests match the current filters."
+    }
+    return [div(why, class: "empty")]
+  }
+  let repos = shown.map { p => p.repo }.uniq.sortBy(descending: true) { r =>
+    shown.filter { p => p.repo == r }.map { p => p.created.unixMs }.max ?? 0
+  }
+  repos.flatMap { repo =>
+    let heading: Node[Msg!]! = div(class: "repo-h") {[
+      a(repo, href: "https://github.com/${repo}/pulls", target: "_blank", rel: "noopener"),
+    ]}
+    [heading] + unitsFor(shown.filter { p => p.repo == repo }).flatMap { u =>
+      let rows = u.members.map { m =>
+        prRow(m.pr, m.depth, u.isStack, d.expanded.contains(m.pr.key), clock)
+      }
+      if (u.isStack) {
+        let s: Node[Msg!]! = div(class: "stack") {
+          let base = u.members[0]!.pr.baseRef
+          let refreshing = d.refreshing(repo)
+          let head: Node[Msg!]! = div(class: "stack-h") {[
+            text("stack · ${u.members.length} PRs · base ${base} "),
+            button(
+              if (refreshing) { "↻ loading…" } else { "↻ refresh" },
+              class: "stack-refresh",
+              title: "Refresh this repository",
+              disabled: refreshing,
+              on: [onClick(RefreshRepo(repo))],
+            ),
+          ]}
+          [head] + rows
+        }
+        [s]
+      } else {
+        rows
+      }
+    }
+  }
+}
+
+let prRow(
+  pr: PR!,
+  depth: Int!,
+  inStack: Boolean!,
+  open: Boolean!,
+  clock: Clock!,
+): Node[Msg!]! {
+  let tree: [Node[Msg!]!]! = if (depth > 0) {
+    [span("└─", class: "tree", style: "padding-left:${(depth - 1) * 14}px")]
+  } else {
+    []
+  }
+  div(
+    class: "pr",
+    dataset: ["state": toString(pr.state).toLower, "activity": clock.activity(pr.updated), "key": pr.key],
+  ) {[
+    div(class: "body") {
+      # Clicking the row toggles its details, but not clicking the details:
+      # the row's padding is the head's, so the head is all there is to
+      # click.
+      let summary: Node[Msg!]! = div(class: "head", on: [onClick(Expand(pr.key))]) {[
+        div(class: "top") {
+          tree + [
+            a(pr.title, class: "title", href: pr.url, target: "_blank", rel: "noopener"),
+            span("#${pr.number}", class: "num"),
+            span(clock.rel(pr.updated), class: "when", title: clock.stamp(pr.updated)),
+          ]
+        },
+        div(class: "meta") { meta(pr, inStack) },
+      ]}
+      if (open) { [summary, details(pr, clock)] } else { [summary] }
+    },
+  ]}
+}
+
+let meta(pr: PR!, inStack: Boolean!): [Node[Msg!]!]! {
+  let chips: [Node[Msg!]!]! = []
+  if (pr.draft) { chips += [chip(Icon.DRAFT, "draft", dashed: true)] }
+  if (pr.conflicts) { chips += [chip(Icon.CONFLICT, "merge conflicts")] }
+  if (pr.ciFail) {
+    let more = if (pr.checksTruncated) { "+" } else { "" }
+    chips += [
+      chip(
+        Icon.FAIL,
+        "CI · ${pr.failing.length}${more} failing",
+        title: pr.failing.map { c => c.name }.join("\n"),
+      ),
+    ]
+  } else if (pr.ciPending) {
+    chips += [chip(Icon.PENDING, "CI running · ${pr.pendingChecks} left")]
+  } else if (pr.ciPassed) {
+    chips += [chip(Icon.OK, "CI")]
+  }
+  if (pr.changes) {
+    chips += [chip(Icon.CHANGES, "changes requested · ${orUnknown(pr.changesBy)}")]
+  } else if (pr.approved) {
+    chips += [chip(Icon.OK, "approved · ${orUnknown(pr.approvedBy)}")]
+  } else if (pr.reviewRequired) {
+    chips += [chip(Icon.REVIEW, awaitingText(pr.requested))]
+  }
+  let hints: [Node[Msg!]!]! = []
+  if (!inStack and pr.baseRef != "main" and pr.baseRef != "master") {
+    hints += [span("→ ${pr.baseRef}", class: "lbl")]
+  }
+  if (!pr.labels.isEmpty) {
+    hints += [span(firstFew(pr.labels, 3, " · "), class: "lbl")]
+  }
+  [branch(pr.headRef)]
+    + chips
+    + [diffStat(pr.additions, pr.deletions)]
+    + hints
+}
+
+let details(pr: PR!, clock: Clock!): Node[Msg!]! {
+  let rows: [Node[Msg!]!]! = [
+    row("branch", [code("${pr.headRef} → ${pr.baseRef}")]),
+    row(
+      "activity",
+      [
+        text(
+          "opened ${clock.ago(pr.created)} · updated ${clock.ago(pr.updated)} · ${commas(pr.files)} files · ${pr.comments} comments",
+        ),
+      ],
+    ),
+  ]
+  if (pr.checksTotal > 0) {
+    let s = "${pr.passingChecks} passing"
+    if (pr.pendingChecks > 0) { s += " · ${pr.pendingChecks} pending" }
+    if (!pr.failing.isEmpty) { s += " · ${pr.failing.length} failing" }
+    let shown = if (pr.checksTruncated) { ", first 20 shown" } else { "" }
+    s += " (of ${pr.checksTotal}${shown})"
+    rows += [row("checks", [text(s)])]
+    if (!pr.failing.isEmpty) {
+      let items: [Node[Msg!]!]! = pr.failing.takeFirst(15).map { c =>
+        li {[
+          if (c.url != null) {
+            a(c.name, href: c.url, target: "_blank", rel: "noopener")
+          } else {
+            text(c.name)
+          },
+          text(" "),
+          span(c.state.toLower, class: "lbl"),
+        ]}
+      }
+      let more: [Node[Msg!]!]! = if (pr.failing.length > 15) {
+        [li("+${pr.failing.length - 15} more", class: "lbl")]
+      } else {
+        []
+      }
+      rows += [row("failing", [ul { items + more }])]
+    }
+  }
+  let reviews: [[Node[Msg!]!]!]! = []
+  if (!pr.approvedBy.isEmpty) {
+    reviews += [[icon(Icon.OK), text(" approved: ${pr.approvedBy.join(", ")}")]]
+  }
+  if (!pr.changesBy.isEmpty) {
+    reviews += [[icon(Icon.CHANGES), text(" changes requested: ${pr.changesBy.join(", ")}")]]
+  }
+  if (!pr.requested.isEmpty) {
+    reviews += [[icon(Icon.REVIEW), text(" awaiting: ${pr.requested.join(", ")}")]]
+  }
+  if (!reviews.isEmpty) {
+    let spaced = reviews.flatMap { r, i =>
+      if (i == 0) { r } else { [text(" \u00a0 ")] + r }
+    }
+    rows += [row("reviews", [span { spaced }])]
+  }
+  if (!pr.labels.isEmpty) {
+    rows += [row("labels", [text(pr.labels.join(", "))])]
+  }
+  div(class: "details") { rows }
+}
+
+let row(key: String!, value: [Node[Msg!]!]!): Node[Msg!]! {
+  div(class: "row") { [span(key, class: "k")] + value }
+}
+
+let histogram(model: Model!, clock: Clock!): [Node[Msg!]!]! {
+  # By day on the visitor's clock.
+  let counts: Map[Int!]! = model.history.reduce([:]) { m, at =>
+    let k = at.local(clock.offsetMinutes).dayKey
+    m.with(k, (m[k] ?? 0) + 1)
+  }
+  let days = clock.lastDays(histogramDays)
+  let perDay = days.map { day => counts[day.dayKey] ?? 0 }
+  let most = perDay.reduce(1) { a, b => if (b > a) { b } else { a } }
+  let total = perDay.sum
+  let of = if (model.historyTotal > model.history.length) {
+    " of ${model.historyTotal}"
+  } else {
+    ""
+  }
+  [
+    h2 { [text("Merges over time "), span("· ${total} shown${of}", class: "count")] },
+    div(class: "histogram", id: "histogram") {[
+      div(
+        class: "histogram-bars",
+        role: "img",
+        aria: ["label": "${total} merges over the last ${histogramDays} days"],
+      ) {
+        days.map { day, i =>
+          let n = perDay[i]!
+          # As a percentage of the busiest day's, rounded, but tall enough to
+          # see; a day without merges gets a sliver.
+          let height = if (n == 0) {
+            2
+          } else {
+            let pct = (n * 200 + most) / (most * 2)
+            if (pct < 8) { 8 } else { pct }
+          }
+          let labelled = day.day == 1 or i == days.length - 1 or i % 14 == 0
+          div(
+            class: if (n == 0) { "histogram-day zero" } else { "histogram-day" },
+            title: "${dayLabel(day)}: ${n} merges",
+          ) {[
+            span(if (n == 0) { "" } else { toString(n) }, class: "histogram-count"),
+            span(class: "histogram-bar", style: "height:${height}%"),
+            span(if (labelled) { dayLabel(day) } else { "\u00a0" }, class: "histogram-label"),
+          ]}
+        }
+      },
+    ]},
+  ]
+}
+
+let recentlyMerged(model: Model!, f: Filters!, clock: Clock!): [Node[Msg!]!]! {
+  let shown = model.merged.filter { p =>
+    matches(p.haystack, f.q) and inRepo(p.repo, f)
+  }
+  [
+    h2 {[
+      text("Recently merged "),
+      span("· ${shown.length}", class: "count"),
+      span("last 14 days", class: "note"),
+    ]},
+    div(id: "merged") {
+      if (shown.isEmpty) {
+        [div("Nothing merged recently.", class: "empty")]
+      } else {
+        shown.map { p =>
+          div(class: "mrow") {[
+            icon(Icon.MERGED),
+            div(class: "body") {[
+              a(p.title, href: p.url, target: "_blank", rel: "noopener"),
+              text(" "),
+              span("${p.repo} #${p.number}", class: "repo"),
+              div(class: "meta") { [branch(p.headRef)] },
+            ]},
+            span("merged ${clock.ago(p.mergedAt)}", class: "when"),
+          ]}
+        }
+      }
+    },
+  ]
+}
+
+"""
+The icons of chips and tiles.
+"""
+enum Icon {
+  OK
+  FAIL
+  CONFLICT
+  CHANGES
+  PENDING
+  REVIEW
+  DRAFT
+  MERGED
+}
+
+let icon[m](kind: Icon!): Element[m]! {
+  let ic = case (kind) {
+    Icon.OK => {{class: "good", glyph: "✓"}}
+    Icon.FAIL => {{class: "critical", glyph: "✕"}}
+    Icon.CONFLICT => {{class: "critical", glyph: "⊘"}}
+    Icon.CHANGES => {{class: "serious", glyph: "✎"}}
+    Icon.PENDING => {{class: "warning", glyph: "◐"}}
+    Icon.REVIEW => {{class: "accent", glyph: "○"}}
+    Icon.DRAFT => {{class: "muted", glyph: "◇"}}
+    Icon.MERGED => {{class: "good", glyph: "✓"}}
+  }
+  span(ic.glyph, class: "ic ${ic.class}")
+}
+
+let chip[m](
+  kind: Icon!,
+  label: String!,
+  title: String = null,
+  dashed: Boolean! = false,
+): Element[m]! {
+  span(class: if (dashed) { "chip dashed" } else { "chip" }, title: title) {[
+    icon(kind),
+    text(label),
+  ]}
+}
+
+let branch[m](name: String!): Element[m]! {
+  code(name, class: "branch", title: "Source branch")
+}
+
+let diffStat[m](additions: Int!, deletions: Int!): Element[m]! {
+  span(class: "diff") {[
+    span("+${commas(additions)}", class: "adds"),
+    text(" "),
+    span("−${commas(deletions)}", class: "dels"),
+  ]}
+}
+
+# Who a review chip waits on: the first two asked, and how many more.
+let awaitingText(requested: [String!]!): String! {
+  if (requested.isEmpty) {
+    "review needed"
+  } else {
+    "awaiting ${firstFew(requested, 2, ", ")}"
+  }
+}
+
+# The first n of xs joined with sep, and how many more there are.
+let firstFew(xs: [String!]!, n: Int!, sep: String!): String! {
+  let more = if (xs.length > n) { " +${xs.length - n}" } else { "" }
+  "${xs.takeFirst(n).join(sep)}${more}"
+}
+
+let orUnknown(who: [String!]!): String! {
+  if (who.isEmpty) { "?" } else { who.join(", ") }
+}
+
+# An integer with thousands separators: 12,345.
+let commas(n: Int!): String! {
+  if (n < 0) {
+    "-${commas(-n)}"
+  } else if (n < 1000) {
+    toString(n)
+  } else {
+    "${commas(n / 1000)},${toString(n % 1000).padLeft(3, "0")}"
+  }
+}
