@@ -244,6 +244,12 @@ type jsGen struct {
 	elemTags []hm.Type
 	elemPats []hm.Type
 
+	// emitKeys name the types emits dispatch on, one string per type for
+	// the whole bundle (see emitKey), and emitNames count the types given
+	// each name so far.
+	emitKeys  map[*Type]string
+	emitNames map[string]int
+
 	out     strings.Builder
 	pending []*jsDecl
 	fnID    int
@@ -265,7 +271,31 @@ func newJSGen(opts JSOptions) *jsGen {
 		fragScopes:  map[*FragmentDecl]*jsScope{},
 
 		ifaceAliases: map[jsIfaceMember]string{},
+
+		emitKeys:  map[*Type]string{},
+		emitNames: map[string]int{},
 	}
+}
+
+// emitKey is the string the runtime dispatches an emit of the type t on
+// (see Emit.Key): a type is its declaration, not its name, so two modules'
+// `Note`s are `Note` and `Note$2`, numbered in the order the bundle first
+// names them, with no paths or pointers in the output.
+func (g *jsGen) emitKey(t *Type) string {
+	if key, ok := g.emitKeys[t]; ok {
+		return key
+	}
+	name := t.Named
+	if name == "" {
+		name = t.String()
+	}
+	g.emitNames[name]++
+	key := name
+	if n := g.emitNames[name]; n > 1 {
+		key = fmt.Sprintf("%s$%d", name, n)
+	}
+	g.emitKeys[t] = key
+	return key
 }
 
 func (g *jsGen) failAt(n SourceLocatable, format string, args ...any) string {
