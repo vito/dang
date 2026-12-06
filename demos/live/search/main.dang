@@ -163,7 +163,7 @@ type Finder implements Component[Msg!] {
     }
   }
 
-  view: Node[Msg!]! {
+  view: HTML.Node[Msg!]! {
     section(class: "search") {[
       h1(greeting),
       form(on: [onSubmit(Search)]) {[
