@@ -373,6 +373,10 @@ pass test_time.dang
 compile test_to_json_deprecated.dang: test_to_json_deprecated.dang:12:15: YAML encoding and decoding are not supported by the JS backend yet;
 pass test_toplevel_init.dang
 pass test_toplevel_narrowing.dang
+graphql test_toplevel_order.dang
+graphql test_toplevel_order_files
+pass test_toplevel_source_order.dang
+pass test_toplevel_source_order_dir
 pass test_tostring.dang
 pass test_triple_quote_strings.dang
 pass test_type_hints.dang
