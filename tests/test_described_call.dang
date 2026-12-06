@@ -1,0 +1,91 @@
+# `&m(args)` in a type's body, or `&T.m(args)` anywhere T's method m is
+# visible, describes calling m without calling it: a Call[T], data naming
+# the method and its arguments, whose apply makes the call on a T.
+type Note {
+  text: String!
+}
+
+type Counter {
+  count: Int! = 0
+
+  bump(by: Int! = 1): Counter! emits Note {
+    count += by
+    emit Note("bumped ${by}")
+    self
+  }
+
+  reset: Counter! {
+    count = 0
+    self
+  }
+
+  # Applying a call may emit what any of Counter's steps emits.
+  step(msg: Call[Counter]!): Counter! emits Note { msg.apply(self) }
+
+  # In the type's body, a bare name is one of its methods.
+  twice: Call[Counter]! { &bump(2) }
+}
+
+let two = Counter.twice
+assert { two.name == "bump" }
+assert { two.args == "{\"by\":2}" }
+
+# Data: equal when they name one method with the same arguments, however
+# they're written.
+assert { two == &Counter.bump(by: 2) }
+assert { two != &Counter.bump(3) }
+assert { &Counter.reset() != &Counter.bump() }
+# `&` applies to the whole chain after it: parenthesize to select from the
+# call described.
+assert { (&Counter.reset()).args == "{}" }
+print(toString(two))
+print(JSON.encode(two))
+
+# Applied, it is the call: what the method emits goes to the handler around
+# apply.
+let notes = collect Note! {
+  let c = Counter(count: 5).step(two)
+  assert { c.count == 7 }
+}
+assert { notes.map { n => n.text } == ["bumped 2"] }
+# What it may emit is what any of them does, whichever it names.
+let reset = (&Counter.reset()).apply(Counter(count: 3)) handle {
+  n: Note! => null
+}
+assert { reset.count == 0 }
+
+# A call can be an argument of another: a parent describes a call of its
+# own method carrying a child's.
+type Pair {
+  left: Counter! = Counter
+  right: Counter! = Counter
+
+  at(right: Boolean!, msg: Call[Counter]!): Pair! {
+    if (right) {
+      self.right = msg.apply(self.right) handle {
+        n: Note! => null
+      }
+    } else {
+      left = msg.apply(left) handle {
+        n: Note! => null
+      }
+    }
+    self
+  }
+}
+
+let nested = &Pair.at(true, &Counter.bump(4))
+print(nested.args)
+let p = nested.apply(Pair)
+assert { p.right.count == 4 and p.left.count == 0 }
+
+# The arguments are evaluated where the call is described.
+let made: [Call[Counter]!]! = [1, 2, 3].map { n => &Counter.bump(n) }
+assert { made.map { c => c.args } == ["{\"by\":1}", "{\"by\":2}", "{\"by\":3}"] }
+assert {
+  made.reduce(Counter) { c, m =>
+    c.step(m) handle {
+      n: Note! => null
+    }
+  }.count == 6
+}

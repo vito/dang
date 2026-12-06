@@ -91,6 +91,7 @@ pass test_default_field_ref.dang
 pass test_default_operator.dang
 pass test_default_simple.dang
 pass test_default_working.dang
+pass test_described_call.dang
 pass test_dir_module
 pass test_dir_order_independent
 pass test_dir_type_method_variables

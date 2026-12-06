@@ -61,7 +61,7 @@ func (e valueEncoder) encode(val Value) (any, error) {
 	case *Object:
 		obj := &dataObject{}
 		for _, kv := range objectBindings(v) {
-			if _, isFn := kv.Value.(FunctionValue); isFn {
+			if _, isFn := kv.Value.(Callable); isFn {
 				continue
 			}
 			opts := fieldOptions(e.naming, v.Mod, kv.Key)

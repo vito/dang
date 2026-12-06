@@ -452,6 +452,9 @@ func init() {
 	// module, so it is registered beside the Prelude's objects.
 	registerPreludeType(DecodedType{}, "decoded data not yet given a type: any shape, read at a type by a cast or a typed slot")
 
+	// Described calls (described_call.go).
+	Prelude.AddObject("Call", CallType)
+
 	// Install Error interface with message field
 	Prelude.AddObject("Error", ErrorType)
 	ErrorType.Add("message", hm.NewScheme(nil, hm.NewFnType(NewRecordType(""), hm.NonNullType{Type: StringType})))

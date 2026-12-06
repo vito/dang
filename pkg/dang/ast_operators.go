@@ -1785,6 +1785,10 @@ type FunctionRef struct {
 
 	// nullable is set by Infer when the referenced function may be null.
 	nullable bool
+
+	// described is set by Infer when the operand is a call, which `&`
+	// describes rather than makes (described_call.go).
+	described *describedCall
 }
 
 // notAFunctionError is the error for `&` applied to something other than a
@@ -1802,6 +1806,9 @@ var _ Evaluator = (*FunctionRef)(nil)
 
 func (f *FunctionRef) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(f, func() (hm.Type, error) {
+		if c, ok := f.Expr.(*FunCall); ok {
+			return f.inferDescribed(ctx, env, fresh, c)
+		}
 		// The reference itself is checked here, so its operand is not.
 		allowed := fnAllowedAt(ctx, f)
 		t, err := inferNodeWithoutAutoCall(withAllowedFn(ctx, f.Expr), env, fresh, f.Expr)
@@ -1846,6 +1853,9 @@ func (f *FunctionRef) GetSourceLocation() *SourceLocation { return f.Loc }
 
 func (f *FunctionRef) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 	return WithEvalErrorHandling(ctx, f, func() (Value, error) {
+		if f.described != nil {
+			return f.described.eval(ctx, scope)
+		}
 		val, err := evalNodeWithoutAutoCall(ctx, scope, f.Expr)
 		if err != nil {
 			return nil, err

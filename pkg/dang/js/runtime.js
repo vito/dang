@@ -344,6 +344,14 @@ function $call0(f) { return f == null ? null : f(); }
 function $bind(o, k) { return (...a) => o[k](...a); }
 function $bindBuiltin(f, r) { return (...a) => f(r, ...a); }
 
+// $call is a described call (`&m(args)`, a Call[T]): the method's name, its
+// arguments as a JSON object, in its parameters' order, and apply, making
+// the call on a target. Equality and text read name and args only.
+function $call(name, keys, vals, f) {
+  const args = "{" + keys.map((k, i) => $jsonStr(k, true) + ":" + $jsonEncode(name + "'s argument " + k, vals[i])).join(",") + "}";
+  return { name, args, apply: (target) => f(target, ...vals) };
+}
+
 // ---- enums ----
 
 class $Enum {
