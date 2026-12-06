@@ -1,0 +1,13 @@
+[1m[31mError:[0m `Mutation.touchNode(id: "Post:1")!` is a Test.Node! reached through a mutation, held before its data is selected: each read of it would send the mutation again
+  [2m[34m--> errors/held_mutation_asserted.dang:7:15[0m
+ [2m    |[0m
+ [2m  5 | import Test[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0mlet touched = Mutation.touchNode(id: "Post:1")!.{{id}}
+[2m                     [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  8 | [0m
+ [2m  9 | print(touched.id)[0m
+ [2m    |[0m
+ [2m    =[0m [1mhint:[0m drop the `!`, which ends the expression at the object before its data is selected: the result is non-null already
+ [2m    =[0m [1mdocs:[0m https://danglang.org/interop#graphql-mutations
+

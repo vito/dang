@@ -97,7 +97,10 @@ func writeRepr(b *strings.Builder, v Value) {
 		}
 		b.WriteString("]")
 	case *Object:
-		if mod, ok := v.Mod.(*Type); ok && (mod.IsMeta() || mod.Kind != ObjectKind) {
+		mod, _ := v.Mod.(*Type)
+		// A schema's input object is data, shown as the record it is.
+		input := mod != nil && !mod.IsMeta() && mod.Kind == InputKind
+		if mod != nil && (mod.IsMeta() || mod.Kind != ObjectKind) && !input {
 			// A type's own name or an enum's namespace, not a value.
 			b.WriteString(v.String())
 			return
@@ -116,8 +119,8 @@ func writeRepr(b *strings.Builder, v Value) {
 			}
 			fields = append(fields, kv)
 		}
-		if !hasData {
-			if mod, ok := v.Mod.(*Type); ok && mod.Named != "" {
+		if !hasData && !input {
+			if mod != nil && mod.Named != "" {
 				// A namespace or a type of methods only shows by name.
 				b.WriteString(v.String())
 				return

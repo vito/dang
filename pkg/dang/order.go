@@ -309,12 +309,19 @@ func (o *orderer) compareEnums(l, r EnumValue) int {
 		}
 		o.enums[enum] = ranks
 	}
+	// A value the enum doesn't declare (one a GraphQL schema grew) orders
+	// after those it does, by name.
 	lr, lok := ranks[l.Val]
 	rr, rok := ranks[r.Val]
-	if !lok || !rok {
-		return strings.Compare(l.Val, r.Val)
+	switch {
+	case lok && rok:
+		return cmp.Compare(lr, rr)
+	case lok:
+		return -1
+	case rok:
+		return 1
 	}
-	return cmp.Compare(lr, rr)
+	return strings.Compare(l.Val, r.Val)
 }
 
 // compareRecords orders two {{ }} records field by field, in the order

@@ -623,7 +623,21 @@ func (t *Template) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 				}
 			}
 		}
-		if _, err := p.Expr.Infer(ctx, env, fresh); err != nil {
+		pt, err := p.Expr.Infer(ctx, env, fresh)
+		if err != nil {
+			return nil, err
+		}
+		// Anything interpolates, as its text, but a Query or a Mutation,
+		// which is opaque (see opaqueRead): its text is never what was
+		// meant, its data was.
+		if isGraphQLOperation(pt) {
+			msg := fmt.Errorf("cannot interpolate %s: it is a query, not the text it would fetch", pt)
+			if isGraphQLMutation(pt) {
+				msg = fmt.Errorf("cannot interpolate %s: it is a mutation, not the text it would answer with", pt)
+			}
+			return nil, NewInferError(msg, p.Expr)
+		}
+		if err := opaqueRead(ctx, verbInterpolate, pt, p.Expr); err != nil {
 			return nil, err
 		}
 	}
