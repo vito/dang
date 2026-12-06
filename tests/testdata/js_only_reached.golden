@@ -1,0 +1,10 @@
+[1m[31mError:[0m this reaches `now` through `stamp` → `clock`, but `now` is a @js(only: true) binding: it runs only compiled to JS (dang build --target js), not in the interpreter
+  [2m[34m--> errors/js_only_reached.dang:14:7[0m
+ [2m    |[0m
+ [2m 12 | [0m
+ [2m 13 | print("never printed")[0m
+ [2m[34m[1m 14 | [0mprint(stamp("saved"))
+[2m             [31m^^^^^^^^^^^^^^[0m
+ [2m 15 | [0m
+ [2m    |[0m
+
