@@ -2412,21 +2412,30 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 		fn.emit(rootWrite + " = " + combine(rootRead) + ";")
 		return rootWrite
 	}
-	// Read each link down the path, evaluating each index as it is reached
-	// (after the value, as in the interpreter), then rebuild each link from
-	// the leaf up: root = $set(root, "a", $setAt(root.a, i, v)). Links
-	// written through with `!` raise when null; elements that aren't there
-	// raise too ($getAt, $setAt).
+	// Evaluate each index along the path, after the value and before the
+	// root is read, as in the interpreter (see evalPathAssignment). Then
+	// read each link down the path, and rebuild each link from the leaf up:
+	// root = $set(root, "a", $setAt(root.a, i, v)). Links written through
+	// with `!` raise when null; elements that aren't there raise too
+	// ($getAt, $setAt).
+	keys := make([]string, n)
+	for d, link := range p.links {
+		if link.index != nil {
+			// Hold the value read first, in case a key reassigns a name
+			// it reads.
+			val = g.spill(fn, val)
+			keys[d] = g.spill(fn, g.expr(fn, sc, link.index))
+		}
+	}
 	target := jsQuote(p.target())
 	reads := []string{rootRead}
-	keys := make([]string, n)
 	readLink := func(d int) string {
 		if p.links[d].index == nil {
 			return reads[d] + jsMember(p.links[d].field)
 		}
 		return "$getAt(" + reads[d] + ", " + keys[d] + ", " + target + ")"
 	}
-	for d, link := range p.links {
+	for d := range p.links {
 		checked := d > 0 && p.links[d-1].index != nil
 		if p.asserted[d] {
 			reads[d] = "$nn(" + reads[d] + ")"
@@ -2438,15 +2447,6 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 			t := fn.temp()
 			fn.emit(t + " = " + reads[d] + ";")
 			reads[d] = t
-		}
-		if link.index != nil {
-			k := g.expr(fn, sc, link.index)
-			if !pure(k) {
-				t := fn.temp()
-				fn.emit(t + " = " + k + ";")
-				k = t
-			}
-			keys[d] = k
 		}
 		if d < n-1 {
 			reads = append(reads, readLink(d))

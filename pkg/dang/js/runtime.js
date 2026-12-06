@@ -583,18 +583,19 @@ function $getAt(xs, i, target) {
 }
 
 // $setAt is a copy-on-write element write: list xs with element i set to v,
-// or map xs with key i set to v, which adds a missing key.
+// or map xs with key i set to v, which adds a missing key. The copy records
+// no element type ($tag): v may not fit xs's, so its elements decide, as
+// for $L.with.
 function $setAt(xs, i, v, target) {
-  let c;
   if (xs instanceof Map) {
-    c = new Map(xs);
+    const c = new Map(xs);
     c.set(i, v);
-  } else {
-    if (i < 0 || i >= xs.length) $getAt(xs, i, target);
-    c = xs.slice();
-    c[i] = v;
+    return c;
   }
-  return xs.$elem === undefined ? c : $tag(c, xs.$elem);
+  if (i < 0 || i >= xs.length) $getAt(xs, i, target);
+  const c = xs.slice();
+  c[i] = v;
+  return c;
 }
 
 function $cat(a, b) { return a.concat(b); }

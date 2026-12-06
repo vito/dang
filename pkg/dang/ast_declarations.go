@@ -1112,6 +1112,20 @@ func (r *Reassignment) evalPathAssignment(ctx context.Context, scope ValueScope,
 		return nil, err
 	}
 
+	// Evaluate each index along the path, after the value and before the
+	// root is read, so a key that writes the root (`self.rows[take()] = v`
+	// with `take` bumping a field) writes it before the root is copied.
+	keys := make([]Value, len(p.links))
+	for d, link := range p.links {
+		if link.index == nil {
+			continue
+		}
+		keys[d], err = EvalNode(ctx, scope, link.index)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Get the root object from the environment or dynamic scope
 	var rootObj Value
 	var found bool
@@ -1133,7 +1147,7 @@ func (r *Reassignment) evalPathAssignment(ctx context.Context, scope ValueScope,
 		}
 	}
 
-	w := &pathWriter{r: r, scope: scope, path: p, value: value}
+	w := &pathWriter{r: r, path: p, keys: keys, value: value}
 	newRoot, err := w.through(ctx, rootObj, 0)
 	if err != nil {
 		return nil, err
@@ -1153,8 +1167,8 @@ func (r *Reassignment) evalPathAssignment(ctx context.Context, scope ValueScope,
 // pathWriter performs one path write: see evalPathAssignment.
 type pathWriter struct {
 	r     *Reassignment
-	scope ValueScope
 	path  *writePath
+	keys  []Value // keys[d]: the index or key of links[d], an element
 	value Value
 }
 
@@ -1202,10 +1216,10 @@ func (w *pathWriter) through(ctx context.Context, cur Value, d int) (Value, erro
 		return fork.(Value), nil
 	}
 
-	key, err := EvalNode(ctx, w.scope, link.index)
-	if err != nil {
-		return nil, err
-	}
+	// The element written may not fit the type the collection recorded for
+	// its elements (null in a [Int!] widened to [Int]), so each copy records
+	// what both fit, as Map.with does (see joinRecordedTypes).
+	key := w.keys[d]
 	switch c := cur.(type) {
 	case ListValue:
 		i, ok := key.(IntValue)
@@ -1221,7 +1235,8 @@ func (w *pathWriter) through(ctx context.Context, cur Value, d int) (Value, erro
 		}
 		elems := slices.Clone(c.Elements)
 		elems[i.Val] = next
-		return ListValue{Elements: elems, ElemType: c.ElemType}, nil
+		elemType := joinRecordedTypes(c.ElemType, false, recordedValueType(next), false)
+		return ListValue{Elements: elems, ElemType: elemType}, nil
 	case MapValue:
 		k, ok := key.(StringValue)
 		if !ok {
@@ -1235,7 +1250,9 @@ func (w *pathWriter) through(ctx context.Context, cur Value, d int) (Value, erro
 		if err != nil {
 			return nil, err
 		}
-		return c.With(k.Val, next), nil
+		m := c.With(k.Val, next)
+		m.ValType = joinRecordedTypes(c.ValType, len(c.Keys) == 0, recordedValueType(next), false)
+		return m, nil
 	}
 	return nil, fmt.Errorf("cannot assign to %s: %s is not a list or map", target, here)
 }
@@ -1387,7 +1404,12 @@ func checkPathLinks(env hm.Env, target Node) error {
 			if rt := typed.GetInferredType(); rt != nil && knownNullable(rt) {
 				link := strings.TrimSpace(Format(recv))
 				rest := strings.TrimPrefix(strings.TrimSpace(Format(target)), link)
-				return NewInferError(fmt.Errorf("cannot assign to %s: %s may be null; assert it with ! to raise if it is (`%s!%s = ...`), or check it for null first", strings.TrimSpace(Format(target)), link, link, rest), recv)
+				// An element read isn't narrowed by a null check.
+				check := ", or check it for null first"
+				if _, isIndex := recv.(*Index); isIndex {
+					check = ""
+				}
+				return NewInferError(fmt.Errorf("cannot assign to %s: %s may be null; assert it with ! to raise if it is (`%s!%s = ...`)%s", strings.TrimSpace(Format(target)), link, link, rest, check), recv)
 			}
 		}
 	}

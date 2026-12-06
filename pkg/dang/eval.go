@@ -3041,7 +3041,7 @@ func (m *Object) updateFrom(name string, value Value, cell *DynamicScope) {
 
 // forkWithField returns a copy-on-write fork of obj with name set to value,
 // leaving obj itself untouched — the same result `self.x = v` produces in
-// evalFieldAssignment. The caller installs the result as the new `self`.
+// evalPathAssignment. The caller installs the result as the new `self`.
 func forkWithField(obj *Object, name string, value Value) *Object {
 	vis := obj.Visibility(name)
 	next := obj.cowCopy()
@@ -3063,7 +3063,7 @@ func (m *Object) bindOverPending(name string, value Value, vis Visibility) {
 
 // cowCopy returns a fresh copy of m for a copy-on-write write to bind on,
 // leaving m itself untouched. Every field write — bare (forkWithField) or
-// through a path (`a.x = v`, `self.a.b = v`, see evalFieldAssignment) — forks
+// through a path (`a.x = v`, `self.a.b = v`, see evalPathAssignment) — forks
 // through here.
 //
 // Deriving a child frame per write would make a loop of writes

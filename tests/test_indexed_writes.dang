@@ -163,6 +163,89 @@ let order: [String!]! {
 
 assert { order == ["v", "i", "j"] }
 
+# The indexes are evaluated before the root is read, so one that writes the
+# root writes it first, through `self.` as through a bare field.
+type Pool {
+  rows: [Int!]! = [0, 0, 0]
+  next: Int! = 0
+
+  put(v: Int!): Pool! {
+    let take: Int! {
+      next += 1
+      next - 1
+    }
+    self.rows[take] = v
+    self
+  }
+
+  putBare(v: Int!): Pool! {
+    let take: Int! {
+      next += 1
+      next - 1
+    }
+    rows[take] = v
+    self
+  }
+}
+
+let pool = Pool.put(5).put(6)
+assert { pool.rows == [5, 6, 0] }
+assert { pool.next == 2 }
+let bare = Pool.putBare(5).putBare(6)
+assert { bare.rows == [5, 6, 0] }
+assert { bare.next == 2 }
+
+# A written element that doesn't fit the type the list was built with
+# widens what it records: a case arm matches the elements it holds.
+type Cat {
+  name: String!
+}
+
+type Dog {
+  name: String!
+}
+
+union Pet = Cat | Dog
+
+let useCats = true
+let dogs: [Dog!]! = [Dog("x")]
+# A join of [Cat!]! and [Dog!]!, holding the list of cats as it was built.
+let pets = if (useCats) { [Cat("a"), Cat("b")] } else { dogs }
+pets[1] = Cat("c")
+assert {
+  case (pets) {
+    cs: [Cat!]! => true
+    ps: [Pet!]! => false
+  }
+}
+pets[0] = Dog("d")
+assert {
+  case (pets) {
+    cs: [Cat!]! => false
+    ps: [Pet!]! => true
+  }
+}
+
+let nulls: [Int]! = [null]
+let ints = if (useCats) { [1, 2] } else { nulls }
+ints[0] = null
+assert {
+  case (ints) {
+    ns: [Int!]! => false
+    ms: [Int]! => true
+  }
+}
+
+let dogMap: Map[Dog!]! = ["d": Dog("d")]
+let petMap = if (useCats) { ["a": Cat("a")] } else { dogMap }
+petMap["b"] = Dog("b")
+assert {
+  case (petMap) {
+    cs: Map[Cat!]! => false
+    ps: Map[Pet!]! => true
+  }
+}
+
 # findIndex finds what to update.
 let loads = [Row("a"), Row("b"), Row("c")]
 let found = loads.findIndex { l => l.name == "b" }
