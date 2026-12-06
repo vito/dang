@@ -13,38 +13,78 @@ enum Filter {
   DONE
 }
 
-# The messages the view sends: a closed union, so update must handle each.
-type Draft {
+# A message is a change to the app it knows how to make: each one applies
+# itself, and emits what else it calls for.
+interface Msg {
+  apply(app: Todos!): Todos! emits Cmd[Msg!]
+}
+
+type Draft implements Msg {
   text: String!
+
+  apply(app: Todos!): Todos! { app.draft = text; app }
 }
 
-type Add {
+type Add implements Msg {
+  apply(app: Todos!): Todos! {
+    emit focus(".new-todo")
+    let title = app.draft.trimSpace
+    if (title == "") { return app }
+    let todo = Todo(app.nextId, title)
+    app.nextId += 1
+    app.draft = ""
+    app.edit(app.todos + [todo])
+  }
 }
 
-type Toggle {
+type Toggle implements Msg {
   id: Int!
+
+  apply(app: Todos!): Todos! {
+    app.edit(
+      app.todos.map { x =>
+        if (x.id == id) { x.done = !x.done }
+        x
+      },
+    )
+  }
 }
 
-type Remove {
+type Remove implements Msg {
   id: Int!
+
+  apply(app: Todos!): Todos! { app.edit(app.todos.reject { x => x.id == id }) }
 }
 
-type Show {
+type Show implements Msg {
   filter: Filter!
+
+  apply(app: Todos!): Todos! { app.filter = filter; app }
 }
 
-type ClearDone {
+type ClearDone implements Msg {
+  apply(app: Todos!): Todos! { app.edit(app.todos.reject { x => x.done }) }
 }
 
 # The message the app starts with, and the stored todos it loads.
-type Load {
+type Load implements Msg {
+  apply(app: Todos!): Todos! {
+    emit loadItem("todos") { saved => Loaded(saved) }
+    app
+  }
 }
 
-type Loaded {
+type Loaded implements Msg {
   saved: String
-}
 
-union Msg = Draft | Add | Toggle | Remove | Show | ClearDone | Load | Loaded
+  apply(app: Todos!): Todos! {
+    if (saved != null) {
+      app.todos = JSON.decode(saved)
+      app.nextId = app.todos.reduce(0) { n, t => if (t.id > n) { t.id } else { n } } + 1
+    }
+    app
+  }
+}
 
 """
 A todo list that keeps its own state, and updates and views itself. It keeps
@@ -57,37 +97,14 @@ type Todos implements Component[Msg!] {
   nextId: Int! = 1
   filter: Filter! = ALL
 
-  update(msg: Msg!): Todos! {
-    let before = todos
-    case (msg) {
-      l: Load! => emit loadItem("todos") { saved => Loaded(saved) }
-      l: Loaded! => {
-        if (l.saved != null) {
-          todos = JSON.decode(l.saved)
-          nextId = todos.reduce(0) { n, t => if (t.id > n) { t.id } else { n } } + 1
-        }
-        return self
-      }
-      d: Draft! => { draft = d.text }
-      a: Add! => {
-        if (draft.trimSpace != "") {
-          todos += [Todo(nextId, draft.trimSpace)]
-          nextId += 1
-          draft = ""
-        }
-        emit focus(".new-todo")
-      }
-      t: Toggle! => {
-        todos = todos.map { x =>
-          if (x.id == t.id) { x.done = !x.done }
-          x
-        }
-      }
-      r: Remove! => { todos = todos.reject { x => x.id == r.id } }
-      s: Show! => { filter = s.filter }
-      c: ClearDone! => { todos = todos.reject { x => x.done } }
-    }
-    if (todos != before) {
+  update(msg: Msg!): Todos! { msg.apply(self) }
+
+  """
+  The todos set to ts, and stored if that changed them.
+  """
+  edit(ts: [Todo!]!): Todos! emits Cmd[Msg!] {
+    if (ts != todos) {
+      todos = ts
       emit saveItem("todos", JSON.encode(todos))
     }
     self
