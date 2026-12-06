@@ -36,11 +36,40 @@ import (
 
 // heldMutationError is the error of a GraphQL object reached through a
 // mutation that the expression doesn't select data from (see above).
+// hint, when set, replaces PitfallHeldMutation's: see
+// assertedBeforeSelection.
 type heldMutationError struct {
-	msg string
+	msg  string
+	hint string
 }
 
 func (e *heldMutationError) Error() string { return e.msg }
+
+type assertedKey struct{}
+
+// withAssertedBeforeSelection says, to the inference of n, that a `!`
+// asserts it and is selected from: `Mutation.f(…)!.{{ … }}`.
+func withAssertedBeforeSelection(ctx context.Context, n Node) context.Context {
+	return context.WithValue(ctx, assertedKey{}, unwrapGrouped(n))
+}
+
+// assertedBeforeSelection reports whether a `!` selected from asserts n
+// (see withAssertedBeforeSelection).
+func assertedBeforeSelection(ctx context.Context, n Node) bool {
+	a, _ := ctx.Value(assertedKey{}).(Node)
+	return sameNode(a, unwrapGrouped(n))
+}
+
+// heldMutationPitfall is PitfallHeldMutation, its hint fit to err.
+func heldMutationPitfall(err error) *Pitfall {
+	var held *heldMutationError
+	if !errors.As(err, &held) || held.hint == "" {
+		return PitfallHeldMutation
+	}
+	advised := *PitfallHeldMutation
+	advised.Hint = held.hint
+	return &advised
+}
 
 // isHeldMutation detects PitfallHeldMutation.
 func isHeldMutation(err error, _ SourceLocatable) bool {
@@ -65,13 +94,27 @@ func checkHeldMutation(ctx context.Context, n Node, t hm.Type) error {
 	what := shortSource(n, "the result")
 	switch {
 	case mutationEntry(n) != nil:
-		return NewInferError(&heldMutationError{fmt.Sprintf(
+		return NewInferError(&heldMutationError{msg: fmt.Sprintf(
 			"%s is the import's Mutation, which can't be held: a mutation is called, and its data selected, in one expression", what)}, n)
 	case fnTypeOf(t) != nil:
-		return NewInferError(&heldMutationError{fmt.Sprintf(
+		return NewInferError(&heldMutationError{msg: fmt.Sprintf(
 			"%s is a mutation's field, which can't be held: call it, and select its data in the same expression", what)}, n)
 	}
-	return NewInferError(&heldMutationError{fmt.Sprintf(
+	if assertedBeforeSelection(ctx, n) {
+		// `Mutation.f(…)!.{{ … }}`: the `!` holds the object, and the
+		// selection after it reads it again.
+		asserted := "the result asserted with `!`"
+		if what != "the result" {
+			asserted = "`" + what + "!`"
+		}
+		hint := "assert after the selection, `Mutation.f(...).{{ ... }}!`: a `!` before it ends the expression at the object, before its data is selected"
+		if _, nonNull := t.(hm.NonNullType); nonNull {
+			hint = "drop the `!`, which ends the expression at the object before its data is selected: the result is non-null already"
+		}
+		return NewInferError(&heldMutationError{msg: fmt.Sprintf(
+			"%s is a %s reached through a mutation, held before its data is selected: each read of it would send the mutation again", asserted, t), hint: hint}, n)
+	}
+	return NewInferError(&heldMutationError{msg: fmt.Sprintf(
 		"%s is a %s reached through a mutation, which can't be held: each read of it would send the mutation again", what, t)}, n)
 }
 
@@ -124,13 +167,13 @@ func heldInFields(schema *introspection.Schema, typeName string, fields []*Field
 			continue
 		}
 		if !gqlIsLeaf(schema, named) {
-			return NewInferError(&heldMutationError{fmt.Sprintf(
+			return NewInferError(&heldMutationError{msg: fmt.Sprintf(
 				"%s is a %s, selected without its fields: a GraphQL object reached through a mutation can't be held, as each read of it would send the mutation again", f.OutputKey(), f.GetInferredType())}, f)
 		}
 	}
 	for _, frag := range frags {
 		if len(frag.Fields) == 0 {
-			return NewInferError(&heldMutationError{fmt.Sprintf(
+			return NewInferError(&heldMutationError{msg: fmt.Sprintf(
 				"... on %s selects no fields: off a mutation a fragment selects data, as the object it narrows to can't be held, and finding its type would send the mutation again", frag.TypeName.Name)}, frag)
 		}
 		if err := heldInFields(schema, frag.TypeName.Name, frag.Fields, nil); err != nil {

@@ -259,8 +259,12 @@ func asDataPitfall(mutation bool, a webAdvice) *Pitfall {
 }
 
 // advisedPitfall is p, the pitfall err on node is, hinting as is advised
-// where it is, when p is PitfallQueryAsData or PitfallMutationAsData.
+// where it is, when p is PitfallQueryAsData or PitfallMutationAsData, or
+// as err says, when p is PitfallHeldMutation.
 func advisedPitfall(p *Pitfall, err error, node SourceLocatable) *Pitfall {
+	if p == PitfallHeldMutation {
+		return heldMutationPitfall(err)
+	}
 	if p != PitfallQueryAsData && p != PitfallMutationAsData {
 		return p
 	}

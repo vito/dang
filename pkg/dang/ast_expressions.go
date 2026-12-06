@@ -2516,6 +2516,9 @@ func markSelectedThrough(node Node) {
 		n.selectedThrough = true
 	case *Symbol:
 		n.selectedThrough = true
+	case *NonNullAssert:
+		// Not passed on: the assertion ends its operand's expression.
+		n.selectedThrough = true
 	}
 }
 

@@ -1618,6 +1618,10 @@ type NonNullAssert struct {
 	// function it holds at runtime takes no required arguments, as one
 	// accepting more than its static type may) and doesn't escape.
 	Callee bool
+
+	// selectedThrough marks an assertion selected from (`x!.f`,
+	// `x!.{{ … }}`): see markSelectedThrough.
+	selectedThrough bool
 }
 
 var _ Node = (*NonNullAssert)(nil)
@@ -1630,7 +1634,12 @@ func (n *NonNullAssert) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 		if n.Callee {
 			t, err = inferNodeWithoutAutoCall(withAllowedFn(ctx, unwrapGrouped(n.Expr)), env, fresh, n.Expr)
 		} else {
-			t, err = n.Expr.Infer(ctx, env, fresh)
+			exprCtx := ctx
+			if n.selectedThrough {
+				// `Mutation.f(…)!.{{ … }}` asserts before a selection.
+				exprCtx = withAssertedBeforeSelection(ctx, n.Expr)
+			}
+			t, err = n.Expr.Infer(exprCtx, env, fresh)
 		}
 		if err != nil {
 			return nil, err
