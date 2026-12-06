@@ -49,6 +49,9 @@ Unrelated to dang build --target js|web, which picks what to write.`,
 			if err != nil {
 				return fmt.Errorf("failed to access path %s: %w", args[0], err)
 			}
+			if target == "web" || (target == "" && declaresWebTarget(args[0])) {
+				noteWebTarget(cmd.ErrOrStderr())
+			}
 			if info.IsDir() {
 				return dang.CheckDir(ctx, args[0])
 			}
