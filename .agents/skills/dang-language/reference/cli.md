@@ -33,7 +33,7 @@ go install github.com/vito/dang/v2/cmd/dang@latest    # or: go install ./cmd/dan
 - `-h, --help`
 
 ## `dang check`
-- `dang check <path>` — type-check a script or a directory module as `dang <path>` would before running it, and run **nothing** (neither its top level nor an imported module's). Errors print as `dang <path>` prints them; any error exits 1; success prints nothing.
+- `dang check <path>` — type-check a script or a directory module as `dang <path>` would before running it, and run **nothing** (neither its top level nor an imported module's; a schema import still loads its schema, which may introspect its service). Errors print as `dang <path>` prints them; any error exits 1; success prints nothing. Errors only: a deprecated builtin's warning comes when the call runs, or from the editor.
 - Checks for the target `dang.toml` declares. `--target <web|script>` checks for another (the `dang.toml` is left unchanged): a library's author checks it for the web apps importing it with `dang check --target web <dir>`. `script` names no target (not a `dang.toml` value). Unrelated to `dang build --target js|web`, which picks the output.
 
 ## `dang fmt`

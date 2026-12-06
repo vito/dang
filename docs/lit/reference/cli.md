@@ -40,7 +40,7 @@ dang serve [flags] [directory]
 ## `dang check`
 
 - type-check a script, or a directory as one module, the way `dang <path>` checks it before running it, and run nothing: neither its top level nor an imported module's (a schema import still loads its schema, which may introspect its service)
-- errors are printed as `dang <path>` prints them; any error exits `1`, and success prints nothing
+- errors are printed as `dang <path>` prints them; any error exits `1`, and success prints nothing. It reports errors only: a deprecated builtin's warning comes when the call runs, or from the editor
 - the module is checked for the target its `dang.toml` declares (see [#web-target])
 - flags:
   - `--target <web|script>` — check for this target instead, leaving the `dang.toml` as it is and asking no module to declare it: e.g. a library's author checking it for the web apps that import it (see [#query-library]). `script` names no target, what a module whose `dang.toml` declares none is checked for (it isn't a `dang.toml` value). Not to be confused with `dang build --target`, which picks what to write and always builds for the web

@@ -49,7 +49,7 @@ type buildTarget struct {
 	target Target
 
 	// host is set when a host builds the module for target whatever its
-	// dang.toml declares (see ContextWithTarget), and not when one run
+	// dang.toml declares (see ContextWithTarget), and not when a check
 	// overrides it (ContextOverridingTarget).
 	host bool
 
@@ -71,7 +71,7 @@ type hostTargetKey struct{}
 // what their root module's dang.toml declares.
 type hostTarget struct {
 	target Target
-	// override is set for one run's choice (ContextOverridingTarget), and
+	// override is set for a check's choice (ContextOverridingTarget), and
 	// not for a host's (ContextWithTarget).
 	override bool
 }
@@ -100,7 +100,7 @@ func ContextOverridingTarget(ctx context.Context, target Target) context.Context
 }
 
 // TargetOf returns the target a build under ctx has: the one pinned for a
-// build in progress, else a host's or a run's (ContextWithTarget,
+// build in progress, else a host's or a check's (ContextWithTarget,
 // ContextOverridingTarget), else what the project config in ctx declares.
 func TargetOf(ctx context.Context) Target {
 	if bt, ok := ctx.Value(buildTargetKey{}).(*buildTarget); ok {
@@ -121,7 +121,7 @@ func isWebTarget(ctx context.Context) bool {
 
 // pinTarget pins the target of the build ctx starts, unless one is pinned
 // already: by the root module, whose imports are inferred under ctx too, so
-// under its target. The target is the host's or the run's
+// under its target. The target is the host's or the check's
 // (ContextWithTarget, ContextOverridingTarget), or else
 // what the dang.toml governing the root module declares: the project config
 // in ctx, or with none there, the one found from dir (empty to look for
