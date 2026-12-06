@@ -174,7 +174,7 @@ func TestProjectConfigImports(t *testing.T) {
 	configDir := filepath.Dir(configPath)
 	resolved, err := ResolveImportConfigs(ctx, config, configDir)
 	require.NoError(t, err)
-	require.Len(t, resolved, 19)
+	require.Len(t, resolved, 21)
 
 	// Verify we got schemas for both GraphQL imports, and a module dir for each
 	// native Dang import (Lib/Util/Calc/Enums), which carries no schema/client.
@@ -220,7 +220,7 @@ func TestLoadProjectConfig(t *testing.T) {
 	config, err := LoadProjectConfig("../../tests/dang.toml")
 	require.NoError(t, err)
 	require.NotNil(t, config)
-	require.Len(t, config.Imports, 19)
+	require.Len(t, config.Imports, 21)
 	require.NotNil(t, config.Imports["Test"])
 	require.Equal(t, "./gqlserver/schema.graphqls", config.Imports["Test"].Schema)
 	require.NotNil(t, config.Imports["Other"])
@@ -253,6 +253,9 @@ func TestLoadProjectConfig(t *testing.T) {
 	// Modules declaring the same name, for per-file imports.
 	require.Equal(t, "./importone", config.Imports["One"].Path)
 	require.Equal(t, "./importtwo", config.Imports["Two"].Path)
+	// Modules each declaring a type Note, which emits tell apart.
+	require.Equal(t, "./importnotesa", config.Imports["NotesA"].Path)
+	require.Equal(t, "./importnotesb", config.Imports["NotesB"].Path)
 }
 
 func TestDaggerImportSource(t *testing.T) {
