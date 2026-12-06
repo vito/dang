@@ -89,6 +89,11 @@ type Effect struct {
 	// (`&f(x: T): U emits A`): what its argument emits is part of its
 	// type, handled wherever it is called, so it may be stored.
 	rowDeclared bool
+	// noEmitWhy says why a parameter must be bound to a function that
+	// emits nothing: a block passed for a parameter declaring a row calls
+	// it, and what it emits was routed where its own argument was passed,
+	// while the block runs wherever its callee calls it.
+	noEmitWhy string
 }
 
 var _ hm.Effect = (*Effect)(nil)
@@ -681,6 +686,13 @@ func (s *effectSolver) solve() []error {
 				if b.param.concurrentWhy != "" && requirePure(q, true, fmt.Sprintf("`%s` passes `%s` to `%s`, where %s", q.owner.name, q.name, b.callee, b.param.concurrentWhy)) {
 					changed = true
 				}
+				// What q emits goes to the handlers where q's argument was
+				// passed; a function taking what its parameter emits may
+				// run it anywhere, under handlers of its own.
+				if !q.rowDeclared && q.noEmitWhy == "" && (b.param.rowDeclared || b.param.noEmitWhy != "") {
+					q.noEmitWhy = fmt.Sprintf("`%s` passes `%s` to `%s`, which takes what `%s` emits to wherever it calls it", q.owner.name, q.name, b.callee, b.param.name)
+					changed = true
+				}
 			}
 		}
 	}
@@ -699,7 +711,7 @@ func (s *effectSolver) solve() []error {
 				errs.add(b.argNode, fmt.Sprintf("%s, so %s must not write outer state, but it %s", why, subject, b.arg.describeWrites(self)))
 			}
 		}
-		for _, why := range []string{b.param.escapeWhy, b.param.concurrentWhy} {
+		for _, why := range []string{b.param.escapeWhy, b.param.concurrentWhy, b.param.noEmitWhy} {
 			if row := b.arg.emitRow(); why != "" && len(row) > 0 && !b.param.rowDeclared {
 				errs.add(b.argNode, fmt.Sprintf("%s, so %s runs outside any handler here and must not emit, but it emits %s", why, subject, showRow(row)))
 			}

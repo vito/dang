@@ -1,0 +1,22 @@
+# A block passed for a parameter declaring a row runs wherever its callee
+# calls it, under its callee's handlers: calling a parameter without a row
+# in it would take what that parameter's argument emits there, away from the
+# handlers where that argument was passed.
+type Msg {
+  v: Int!
+}
+
+let later(&f: Int! emits Msg): Int! {
+  f handle {
+    m: Msg! => null
+  }
+}
+
+let outer(&k: Int!): Int! { later { k } }
+
+let got = collect Msg! {
+  outer {
+    emit Msg(1)
+    0
+  }
+}

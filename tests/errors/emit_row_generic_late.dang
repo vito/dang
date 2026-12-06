@@ -1,0 +1,14 @@
+# A block passed for a generic row is checked against the row as the call
+# binds its type variables, even where the block binds them after the emit.
+type Box[a] {
+  v: a!
+}
+
+let w[c](&f(x: c): c emits Box[c]): Int! { 1 }
+
+let got = collect Box[Int!]! {
+  w { x =>
+    emit Box(v: "str")
+    x + 1
+  }
+}

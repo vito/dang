@@ -227,6 +227,13 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 			switch {
 			case sc.hasRow:
 				want := rowWant(sc.declared, el.key)
+				if want != nil && sc.eff != nil && sc.eff.block && hasFlexibleVars(want) {
+					// A block's row is its parameter's, whose type variables
+					// the call may bind only later, after this check.
+					report(el.node, fmt.Sprintf("%s but this block's row, %s, isn't known yet here: declare the type the block is for, e.g. on a `let`",
+						emitSubject(el), showEmit(want)))
+					return
+				}
 				switch {
 				case want == nil:
 					report(el.node, fmt.Sprintf("%s but %s may only emit %s: handle it (%s), or declare it",
@@ -254,6 +261,17 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 	}
 	report(el.node, fmt.Sprintf("%s which nothing handles: handle it (%s), or collect it (`collect %s { … }`)",
 		emitSubject(el), handleHint(el.typ), el.typ))
+}
+
+// hasFlexibleVars reports whether t holds a type variable inference may
+// still bind.
+func hasFlexibleVars(t hm.Type) bool {
+	for tv := range t.FreeTypeVar() {
+		if !tv.IsRigid() {
+			return true
+		}
+	}
+	return false
 }
 
 // emitTarget returns the type a value emitted at sc with the given key is

@@ -187,8 +187,9 @@ is used.
 
 ## Emitting from blocks
 
-Blocks declare no row. What a block emits counts against the function it is
-written in, and goes to the handlers around the call it's passed to:
+A block declares no row of its own. Unless the parameter it's passed for
+declares one (see below), what a block emits counts against the function it
+is written in, and goes to the handlers around the call it's passed to:
 
 ```dang
 validateTags(tags: [String!]!): Boolean! emits Invalid {

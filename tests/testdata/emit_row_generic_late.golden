@@ -1,0 +1,11 @@
+[1m[31mError:[0m this emits Box[_c], but this block's row, Box[_c], isn't known yet here: declare the type the block is for, e.g. on a `let`
+  [2m[34m--> errors/emit_row_generic_late.dang:11:5[0m
+ [2m    |[0m
+ [2m  9 | let got = collect Box[Int!]! {[0m
+ [2m 10 |   w { x =>[0m
+ [2m[34m[1m 11 | [0m    emit Box(v: "str")
+[2m           [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 12 |     x + 1[0m
+ [2m 13 |   }[0m
+ [2m    |[0m
+

@@ -1,0 +1,11 @@
+[1m[31mError:[0m `outer` passes `k` to `later`, which takes what `f` emits to wherever it calls it, so this block runs outside any handler here and must not emit, but it emits Msg
+  [2m[34m--> errors/emit_row_forwards_param.dang:18:9[0m
+ [2m    |[0m
+ [2m 16 | [0m
+ [2m 17 | let got = collect Msg! {[0m
+ [2m[34m[1m 18 | [0m  outer {
+[2m               [31m^[0m
+ [2m 19 |     emit Msg(1)[0m
+ [2m 20 |     0[0m
+ [2m    |[0m
+
