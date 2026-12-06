@@ -297,7 +297,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *Continue:
 		return g.continueExpr(fn, sc, n.Value, n.HasValue)
 	case *ImportDecl:
-		g.blockImport(sc, n)
+		g.blockImport(fn, sc, n)
 		return "null"
 	case *DirectiveDecl:
 		return "null"

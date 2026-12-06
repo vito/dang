@@ -137,10 +137,14 @@ type jsModule struct {
 	files  []*FileBlock
 	decls  map[string]*jsDecl
 	order  []*jsDecl
-	stmts  []jsStmt
 	// run is the module's top-level code in source order (files in name
 	// order, forms in file order): its statements and its computed `let`s.
 	run    []jsStmt
+	// deps are the native modules its files import, in the order they
+	// import them (files in name order), and load the function loading it
+	// (see emitLoad), once used.
+	deps   []*jsModule
+	load   *jsDecl
 	script bool
 }
 
@@ -187,6 +191,8 @@ const (
 	// and the class of an object type's fragments (see schemaTypeDecl).
 	jsDeclSchemaEnum
 	jsDeclSchemaClass
+	// jsDeclLoad is the function loading a module (see emitLoad).
+	jsDeclLoad
 )
 
 // jsDecl is a top-level declaration of a module.
@@ -406,6 +412,9 @@ func (g *jsGen) addForm(file *jsFile, form Node) {
 			sub = g.addModule(f.Name.Name, f.dangMod.blocks, false)
 			g.byDang[f.dangMod] = sub
 		}
+		if !slices.Contains(m.deps, sub) {
+			m.deps = append(m.deps, sub)
+		}
 		if _, ok := file.imports[f.Name.Name]; !ok {
 			file.impOrder = append(file.impOrder, f.Name.Name)
 		}
@@ -468,7 +477,6 @@ func (g *jsGen) addForm(file *jsFile, form Node) {
 			g.addStatics(d, f.Inferred, f.Value)
 		}
 	default:
-		m.stmts = append(m.stmts, jsStmt{file: file, node: form})
 		m.run = append(m.run, jsStmt{file: file, node: form})
 	}
 }
@@ -522,52 +530,10 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	for _, d := range main.order {
 		g.use(d)
 	}
+	// Loading the main module runs the program's top-level code (see
+	// emitLoad).
+	stmts := g.loadOf(main) + "();\n"
 	var body strings.Builder
-	for len(g.pending) > 0 {
-		d := g.pending[0]
-		g.pending = g.pending[1:]
-		body.WriteString(g.emitDecl(d))
-	}
-
-	// Top-level code runs as RunFile runs it: an imported module's when it
-	// is imported (dependencies first), then the main module's. Statics
-	// first, as the interpreter computes them with the types, then each
-	// computed `let` and each statement in source order (files in name
-	// order), so a `let` sees the statements above it. A `let` read from
-	// above has run already, and so has one a statement above assigned: the
-	// assignment sets its value, which its initializer then leaves alone.
-	var stmts strings.Builder
-	for i := len(g.modules) - 1; i >= 0; i-- {
-		m := g.modules[i]
-		if len(m.stmts) == 0 {
-			continue
-		}
-		fn := g.newFn(nil, m.stmts[0].file, false)
-		sc := newJSScope(nil)
-		for _, d := range m.order {
-			g.use(d)
-			if d.statics != nil {
-				// The interpreter computes statics as the type's
-				// declaration runs.
-				g.use(d.statics)
-				fn.emit(d.statics.js + "();")
-			}
-		}
-		for _, s := range m.run {
-			if s.lazy != nil {
-				if m.decls[s.lazy.name] == s.lazy {
-					fn.emit(s.lazy.js + "();")
-				}
-				continue
-			}
-			// One function runs the module's statements, each resolving
-			// names in its own file.
-			fn.file = s.file
-			g.stmt(fn, sc, s.node)
-		}
-		stmts.WriteString("{\n" + fn.body(1) + "}\n")
-	}
-	// Statements can reach new declarations.
 	for len(g.pending) > 0 {
 		d := g.pending[0]
 		g.pending = g.pending[1:]
@@ -584,7 +550,7 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	out.WriteString(g.ifaceAliasJS())
 	out.WriteString(g.elemTable())
 	out.WriteString(strings.Join(g.frags, ""))
-	out.WriteString(stmts.String())
+	out.WriteString(stmts)
 	// Exports: the main module's public declarations.
 	out.WriteString("return {\n")
 	names := make([]string, 0, len(main.order))
@@ -702,8 +668,58 @@ func (g *jsGen) emitDecl(d *jsDecl) string {
 		return fmt.Sprintf("const %s = new $NS(%s);\n", d.js, jsQuote(d.name))
 	case jsDeclSchemaEnum, jsDeclSchemaClass:
 		return g.emitSchemaDecl(d)
+	case jsDeclLoad:
+		return g.emitLoad(d)
 	}
 	return ""
+}
+
+// loadOf returns the function loading the module m, queueing it.
+func (g *jsGen) loadOf(m *jsModule) string {
+	if m.load == nil {
+		m.load = &jsDecl{mod: m, name: "$load", kind: jsDeclLoad, js: m.prefix + "$load"}
+	}
+	g.use(m.load)
+	return m.load.js
+}
+
+// emitLoad emits the function loading a module: running its top-level code,
+// once, as the interpreter does where it imports the module (see
+// dangModule.valueScope). Its imports load first, in the order its files
+// (in name order) import them. Then its statics, which the interpreter
+// computes with the types, then each computed `let` and each statement in
+// source order, so a `let` sees the statements above it, whether or not the
+// module has any. A `let` read from above has run already, and so has one a
+// statement above assigned: the assignment sets its value, which its
+// initializer then leaves alone.
+func (g *jsGen) emitLoad(d *jsDecl) string {
+	m := d.mod
+	fn := g.newFn(nil, &jsFile{mod: m}, false)
+	sc := newJSScope(nil)
+	for _, dep := range m.deps {
+		fn.emit(g.loadOf(dep) + "();")
+	}
+	for _, t := range m.order {
+		if t.statics != nil {
+			g.use(t)
+			g.use(t.statics)
+			fn.emit(t.statics.js + "();")
+		}
+	}
+	for _, s := range m.run {
+		if s.lazy != nil {
+			if m.decls[s.lazy.name] == s.lazy {
+				g.use(s.lazy)
+				fn.emit(s.lazy.js + "();")
+			}
+			continue
+		}
+		// Each statement resolves names in its own file.
+		fn.file = s.file
+		g.stmt(fn, sc, s.node)
+	}
+	return fmt.Sprintf("let %s$done = false;\nfunction %s() {\n  if (%s$done) return;\n  %s$done = true;\n%s}\n",
+		d.js, d.js, d.js, d.js, fn.body(1))
 }
 
 func (g *jsGen) topFunction(d *jsDecl, f *FunDecl) string {
