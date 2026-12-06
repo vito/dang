@@ -1,0 +1,9 @@
+[1m[31mError:[0m & needs a function or a place, got String!: `draft` is a local, not a field; a place is a path from a value, like `&draft.field`, or a field of self, like `&field`
+  [2m[34m--> errors/place_local.dang:2:10[0m
+ [2m    |[0m
+ [2m  1 | let draft = "x"[0m
+ [2m[34m[1m  2 | [0mlet p = &draft
+[2m                [31m^^^^^[0m
+ [2m  3 | [0m
+ [2m    |[0m
+

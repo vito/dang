@@ -13,6 +13,7 @@ The built-in surface of Dang itself (everything here is available without any
 - `SemVer(raw: String!) -> SemVer!` — validates a full semantic version and removes an optional leading `v` (see the `SemVer!` section below).
 - `DateTime(raw: String!) -> DateTime!` — parses an RFC 3339 date-time into an instant, normalized to UTC (see the `DateTime!` section below).
 - `LocalDateTime(dateTime: DateTime!, offsetMinutes: Int! = 0) -> LocalDateTime!` — a DateTime's calendar date and clock at a fixed UTC offset; usually written `t.local(offsetMinutes)` (see the `DateTime!` section below).
+- `Place(path: String!) -> Place[r, a]!` — a place whose get and set raise; made by `&path` instead (see the `Place` section below).
 - `Regexp(pattern: String!) -> Regexp!` — compiles a pattern from any String expression; raises `invalid regexp "...": ...` when it doesn't compile (see `String!` regex methods below).
 - `print(value: a) -> Null` — write a value to stdout (newline-terminated).
 - `toString(value: a) -> String!` — pass strings, enum values, and custom scalar values (Path, Regexp, URL, ...) through as their bare string; render everything else as the Dang literal it would be written as (`toString(["a", "b"])` → `["a", "b"]`, `toString({{a: 1}})` → `{{a: 1}}`, `toString(["k": 1])` → `["k": 1]`, Decoded data → the literal of its data, objects as map literals with sorted keys; floats always read as floats, `1.0`; an enum value inside a collection is `Color.RED`; a record shows its data fields, an object its public data fields (not methods or `let` fields; `{{}}` when all are `let`); a GraphQL object is the lazy query it is, `<Container: container.from(address: …)>`, sending nothing and showing argument names but never their values; select `.id` for the ID). String interpolation, `List.join` and `print` render values the same way. It is not an encoder: use `JSON.encode` for JSON.
@@ -260,6 +261,19 @@ raises unless the offset is within ±23:59 and the local time within 0000–9999
 
 With a fixed offset, a local day is exactly `DateTime.day` long, so the last 90
 local days are `[89, 88, ..., 0].map { i => now.add(-i * DateTime.day).local(offset).dayKey }`.
+
+### `Place` object
+
+`&path` for a path of stored fields and elements, not a function, is a
+`Place[r, a]!`: where a write to the path would go. r is the path's first
+name's type (`&todo.title` is a `Place[Todo!, String!]!`), or self's for a
+bare field of self (`&draft`, like `&self.draft`); a is the path's. Nothing
+is written: the methods take a root and return a copy.
+
+- `.path -> String!` — the path as written after the `&`
+- `.get(root: r) -> a` — the place's value in root
+- `.set(root: r, value: a) -> r` — root with the place written, as `root.path = value; root`
+- `.update(root: r) { v => ... } -> r` — root with the place set to the block of its value
 
 ## `[T]!` methods (lists)
 

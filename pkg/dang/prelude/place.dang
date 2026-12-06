@@ -1,0 +1,53 @@
+"""
+a place in a value of type r holding an a: where a write to a field path
+like `todo.title` would go, without writing it; `&` makes one of a path,
+rooted at its first name (`&todo.title` is a Place[Todo!, String!]) or, for
+a bare field of self, at self (`&title`); get reads it from a value, set and
+update return the value with it written
+"""
+@example(```dang
+type Todo { title: String! }
+let t = Todo("draft")
+(&t.title).set(Todo("old"), "new").title
+```)
+type Place[r, a] {
+  """
+  the path, as written after the &
+  """
+  @example(```dang
+  type Todo { title: String! }
+  let t = Todo("draft")
+  (&t.title).path
+  ```)
+  path: String!
+
+  """
+  the place's value in root
+  """
+  @example(```dang
+  type Todo { title: String! }
+  let t = Todo("draft")
+  (&t.title).get(Todo("old"))
+  ```)
+  get(root: r): a { raise "${path} has no getter" }
+
+  """
+  root with the place set to value
+  """
+  @example(```dang
+  type Todo { title: String! }
+  let t = Todo("draft")
+  (&t.title).set(Todo("old"), "new").title
+  ```)
+  set(root: r, value: a): r { raise "${path} has no setter" }
+
+  """
+  root with the place set to f of its value
+  """
+  @example(```dang
+  type Todo { title: String! }
+  let t = Todo("draft")
+  (&t.title).update(Todo("old")) { s => s.toUpper }.title
+  ```)
+  update(root: r, &f(value: a): a): r { set(root, f(get(root))) }
+}

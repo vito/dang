@@ -30,6 +30,7 @@ var stdlibSkillSections = map[string]string{
 
 	// The prelude's object types.
 	"LocalDateTime": "### `LocalDateTime` object",
+	"Place":         "### `Place` object",
 }
 
 // TestStdlibSkillCoversBuiltins fails when a builtin — a Go-registered

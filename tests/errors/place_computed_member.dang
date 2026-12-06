@@ -1,0 +1,9 @@
+type Todo {
+  title: String!
+  loud: String! { title.toUpper }
+}
+
+let write[a](place: Place[Todo!, a]!, value: a): Todo! { place.set(Todo("x"), value) }
+
+let t = Todo("x")
+write(&t.loud, "X")

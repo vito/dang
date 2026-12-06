@@ -1,0 +1,10 @@
+[1m[31mError:[0m &t.loud is the function (): String!, not a place: t.loud is computed (or a method), not a stored field, so there is nothing to write; bind a stored field instead
+  [2m[34m--> errors/place_computed_member.dang:9:7[0m
+ [2m    |[0m
+ [2m  7 | [0m
+ [2m  8 | let t = Todo("x")[0m
+ [2m[34m[1m  9 | [0mwrite(&t.loud, "X")
+[2m             [31m^^^^^^^[0m
+ [2m 10 | [0m
+ [2m    |[0m
+

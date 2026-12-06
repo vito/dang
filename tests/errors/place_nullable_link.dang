@@ -1,0 +1,10 @@
+type Inner {
+  q: String! = ""
+}
+
+type Outer {
+  inner: Inner = null
+}
+
+let o = Outer
+let p = &o.inner.q

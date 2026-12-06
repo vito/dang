@@ -305,6 +305,7 @@ pass test_parallel_selection.dang
 pass test_param_precedence.dang
 pass test_parameter_shadowing.dang
 graphql test_path.dang
+pass test_places.dang
 pass test_plus_equals.dang
 pass test_positional_args.dang
 pass test_prefix_directives.dang

@@ -1785,6 +1785,10 @@ type FunctionRef struct {
 
 	// nullable is set by Infer when the referenced function may be null.
 	nullable bool
+
+	// lowered is what the reference stands for when it names a place, not
+	// a function (see place.go).
+	lowered Node
 }
 
 // notAFunctionError is the error for `&` applied to something other than a
@@ -1818,8 +1822,20 @@ func (f *FunctionRef) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 		// A function read through a nullable receiver (`&t.foo`) is a
 		// possibly-null function: the reference is null when t is.
 		_, f.nullable = t.(hm.NullableFunctionType)
+		f.lowered = nil
 		if _, ok := t.(*hm.FunctionType); !ok && !f.nullable {
+			if _, doubled := f.Expr.(*FunctionRef); !doubled && isPlacePath(f.Expr) {
+				pt, err := f.lowerPlace(ctx, env, fresh, t)
+				if err != nil {
+					return nil, err
+				}
+				f.SetInferredType(pt)
+				return pt, nil
+			}
 			return nil, NewInferError(&notAFunctionError{typ: t.Name()}, f.Expr)
+		}
+		if err := computedPlaceError(ctx, f, t); err != nil {
+			return nil, err
 		}
 		if !allowed {
 			if err := checkEscape(ctx, f, calleeNameOf(f.Expr), t); err != nil {
@@ -1846,6 +1862,9 @@ func (f *FunctionRef) GetSourceLocation() *SourceLocation { return f.Loc }
 
 func (f *FunctionRef) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 	return WithEvalErrorHandling(ctx, f, func() (Value, error) {
+		if f.lowered != nil {
+			return EvalNode(ctx, scope, f.lowered)
+		}
 		val, err := evalNodeWithoutAutoCall(ctx, scope, f.Expr)
 		if err != nil {
 			return nil, err
@@ -1864,6 +1883,10 @@ func (f *FunctionRef) Eval(ctx context.Context, scope ValueScope) (Value, error)
 
 func (f *FunctionRef) Walk(fn func(Node) bool) {
 	if !fn(f) {
+		return
+	}
+	if f.lowered != nil {
+		f.lowered.Walk(fn)
 		return
 	}
 	f.Expr.Walk(fn)

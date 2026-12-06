@@ -1,0 +1,8 @@
+type Todo {
+  done: Boolean! = false
+}
+
+let write[a](place: Place[Todo!, a]!, value: a): Todo! { place.set(Todo, value) }
+
+let t = Todo
+write(&t.done, "yes")

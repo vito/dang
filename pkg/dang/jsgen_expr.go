@@ -190,6 +190,9 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *Select:
 		return g.selectExpr(fn, sc, n, auto)
 	case *FunctionRef:
+		if n.lowered != nil {
+			return g.expr(fn, sc, n.lowered)
+		}
 		return g.exprAuto(fn, sc, n.Expr, false)
 	case *FunCall:
 		return g.call(fn, sc, n)

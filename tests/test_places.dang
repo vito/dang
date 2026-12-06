@@ -1,0 +1,64 @@
+# &path, for a path of stored fields and elements, is a Place: where a write
+# to the path would go. Nothing is written; set returns a copy.
+
+type Filters {
+  q: String! = ""
+  drafts: Boolean! = true
+}
+
+type Dash {
+  filters: Filters! = Filters
+  draft: String! = ""
+  names: [String!]! = ["a", "b"]
+
+  # A bare field of self is rooted at self.
+  places: [Place[Dash!, String!]!]! { [&draft, &filters.q, &self.filters.q] }
+}
+
+# Rooted at a local: the place is in values of its type.
+let d = Dash
+let q = &d.filters.q
+assert { q.path == "d.filters.q" }
+assert { q.set(Dash, "hi").filters.q == "hi" }
+assert { q.get(q.set(Dash, "hi")) == "hi" }
+assert { q.update(Dash(filters: Filters(q: "x"))) { s => s + "!" }.filters.q == "x!" }
+assert { d.filters.q == "" }
+
+assert { Dash.places.map { p => p.path } == ["draft", "filters.q", "self.filters.q"] }
+assert { Dash.places[0]!.set(Dash, "drafty").draft == "drafty" }
+
+# An element: its index is taken where the place is made, and the place
+# holds what the list does.
+let value = 1
+let second = &d.names[value]
+assert { second.set(Dash, "B").names == ["a", "B"] }
+assert { second.get(Dash) == "b" }
+
+# A union may name an instance of a generic type with types for arguments:
+# its one instance of that type.
+type Edit[c] {
+  apply(app: c): c { app }
+}
+
+type Add {
+}
+
+union Msg = Add | Edit[Dash!]
+
+let edit(place: Place[Dash!, String!]!, v: String!): Edit[Dash!]! {
+  let e: Edit[Dash!]! = Edit
+  let write(app: Dash!): Dash! { place.set(app, v) }
+  e.apply = &write
+  e
+}
+
+let msgs: [Msg!]! = [Add, edit(&d.draft, "typed")]
+let applied = msgs.map { m =>
+  case (m) {
+    a: Add! => ""
+    e: Edit[Dash!]! => e.apply(Dash).draft
+  }
+}
+assert { applied == ["", "typed"] }
+
+print("places ok")
