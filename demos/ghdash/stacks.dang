@@ -1,0 +1,58 @@
+# Stacks: PRs whose base branch is another PR's head branch, shown together,
+# root to tip, as ghdash's unitsFor groups them.
+
+"""
+What the PR list shows as one: a PR alone, or a stack of them.
+"""
+type Unit {
+  """
+  The PRs, root first, each child after its parent (children by number).
+  """
+  members: [Member!]!
+
+  isStack: Boolean! { members.length > 1 }
+
+  """
+  When its newest PR was opened (milliseconds since the epoch): units list
+  newest first.
+  """
+  opened: Int! { members.map { m => m.pr.created.unixMs }.max ?? 0 }
+}
+
+"""
+A PR of a unit, and how deep in its stack it sits: its root is 0.
+"""
+type Member {
+  pr: PR!
+  depth: Int!
+}
+
+"""
+One repository's PRs as units, newest first.
+"""
+let unitsFor(prs: [PR!]!): [Unit!]! {
+  let byHead: Map[PR!]! = prs.reduce([:]) { m, p => m.with(p.headRef, p) }
+  let parentOf(p: PR!): PR {
+    let parent = byHead[p.baseRef]
+    if (parent != null and parent.key != p.key) { parent } else { null }
+  }
+  let roots = prs.filter { p => parentOf(p) == null }
+  let units = roots.map { root => Unit(walk(prs, byHead, root, 0)) }
+  # A PR its parent's walk can't reach (in a cycle of bases) is shown alone
+  # rather than dropped.
+  let reached = units.flatMap { u => u.members.map { m => m.pr.key } }
+  let strays = prs.filter { p => !reached.contains(p.key) }.map { p =>
+    Unit([Member(p, 0)])
+  }
+  (units + strays).sortBy(descending: true) { u => u.opened }
+}
+
+# The stack from p down: p at depth, then each of its children's stacks.
+let walk(prs: [PR!]!, byHead: Map[PR!]!, p: PR!, depth: Int!): [Member!]! {
+  let children = prs.filter { c =>
+    c.key != p.key and c.baseRef == p.headRef and byHead[c.baseRef]!.key == p.key
+  }
+  [Member(p, depth)] + children.sortBy { c => c.number }.flatMap { c =>
+    walk(prs, byHead, c, depth + 1)
+  }
+}
