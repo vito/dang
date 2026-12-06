@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,36 +33,25 @@ var ansiCodes = regexp.MustCompile("\x1b\\[[0-9;]*m")
 //   - any other is accepted by all three, and its JS, run under node, prints
 //     what the interpreter printed: its asserts hold in both.
 func TestWeb(t *testing.T) {
-	entries, err := os.ReadDir("web")
+	shared, cases := webCases(t)
+	// A golden is a case's: one left behind by a case renamed or deleted
+	// fails.
+	goldens, err := filepath.Glob(filepath.Join("testdata", "web", "*.golden"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var shared, cases []os.DirEntry
-	for _, entry := range entries {
-		_, err := os.Stat(filepath.Join("web", entry.Name(), "main.dang"))
-		if strings.HasSuffix(entry.Name(), ".dang") || err == nil {
-			cases = append(cases, entry)
-		} else {
-			shared = append(shared, entry)
+	for _, path := range goldens {
+		name := strings.TrimSuffix(filepath.Base(path), ".golden")
+		if !slices.ContainsFunc(cases, func(e os.DirEntry) bool { return caseName(e) == name }) {
+			t.Errorf("%s is no case's golden: delete it", path)
 		}
 	}
 	node, _ := exec.LookPath("node")
 	for _, entry := range cases {
-		name := strings.TrimSuffix(entry.Name(), ".dang")
+		name := caseName(entry)
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			// The case is built alone, in a copy of web/ holding the shared
-			// files and no other case: a file case is its module's only file.
-			root := t.TempDir()
-			web := filepath.Join(root, "web")
-			for _, file := range shared {
-				copyEntry(t, file, web)
-			}
-			copyEntry(t, entry, web)
-			dir := web
-			if entry.IsDir() {
-				dir = filepath.Join(web, name)
-			}
+			root, dir := stageWebCase(t, shared, entry)
 
 			ctx := context.Background()
 			var printed bytes.Buffer
@@ -88,6 +78,9 @@ func TestWeb(t *testing.T) {
 
 			goldenFile := filepath.Join("web", name+".golden")
 			if runErr != nil {
+				if _, err := os.Stat(filepath.Join("testdata", goldenFile)); err != nil && !golden.FlagUpdate() {
+					t.Fatalf("refused, and has no testdata/%s: if it should be, write it with -update\n%s", goldenFile, want)
+				}
 				golden.Assert(t, want, goldenFile)
 				return
 			}
@@ -112,6 +105,60 @@ func TestWeb(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The input objects of web/input_objects.dang are the same in a script,
+// which declares no target.
+func TestWebInputObjectsInAScript(t *testing.T) {
+	shared, cases := webCases(t)
+	i := slices.IndexFunc(cases, func(e os.DirEntry) bool { return caseName(e) == "input_objects" })
+	if i < 0 {
+		t.Fatal("no web/input_objects.dang")
+	}
+	_, dir := stageWebCase(t, shared, cases[i])
+	if _, err := dang.RunDir(dang.ContextOverridingTarget(context.Background(), ""), dir, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// webCases reads web/: the files every case shares, and the cases, each a
+// .dang file or a directory with a main.dang.
+func webCases(t *testing.T) (shared, cases []os.DirEntry) {
+	t.Helper()
+	entries, err := os.ReadDir("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		_, err := os.Stat(filepath.Join("web", entry.Name(), "main.dang"))
+		if strings.HasSuffix(entry.Name(), ".dang") || err == nil {
+			cases = append(cases, entry)
+		} else {
+			shared = append(shared, entry)
+		}
+	}
+	return shared, cases
+}
+
+func caseName(entry os.DirEntry) string {
+	return strings.TrimSuffix(entry.Name(), ".dang")
+}
+
+// stageWebCase copies the case alone into a copy of web/ holding the shared
+// files and no other case, so that a file case is its module's only file. It
+// returns the copy's root and the case's module directory.
+func stageWebCase(t *testing.T, shared []os.DirEntry, entry os.DirEntry) (root, dir string) {
+	t.Helper()
+	root = t.TempDir()
+	web := filepath.Join(root, "web")
+	for _, file := range shared {
+		copyEntry(t, file, web)
+	}
+	copyEntry(t, entry, web)
+	if entry.IsDir() {
+		return root, filepath.Join(web, entry.Name())
+	}
+	return root, web
 }
 
 // copyEntry copies the file or directory entry of web/ into dir.

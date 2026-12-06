@@ -3,7 +3,7 @@ import Test
 # An input object is the same value in both backends, whether its
 # constructor builds it or a record written where one is expected: a field
 # left out is absent from the variables, and a field written null is sent as
-# null.
+# null. The same in a script: see TestWebInputObjectsInAScript.
 
 let who = "ann"
 let none: String = null
