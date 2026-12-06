@@ -94,6 +94,14 @@ func TestR4Probes(t *testing.T) {
 	say("undeclared library import: build js", r4Say(js(dir)))
 	say("undeclared library import: build web", r4Say(build("--target", "web", dir, "-o", t.TempDir())))
 
+	// A library whose schema path is wrong (one ../ short), from the app and
+	// from the script.
+	dir = r4Copy(t, app, map[string]func(string) string{
+		"users/dang.toml": func(s string) string { return strings.ReplaceAll(s, "tests/gqlserver", "nowhere/gqlserver") },
+	})
+	say("library schema path wrong: app", r4Say(check(dir)))
+	say("library schema path wrong: script", r4Say(check(filepath.Join(dir, "cli", "list.dang"))))
+
 	// Round-6 defect 4: age: null in an input record.
 	dir = r4Copy(t, app, map[string]func(string) string{
 		"users/users.dang": r4Replace("CreateUserInput(name: name, email: email)", "{{name, email, age: null}}"),
