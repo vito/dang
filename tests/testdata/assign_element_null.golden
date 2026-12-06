@@ -1,4 +1,4 @@
-[1m[31mError:[0m Reassignment.Infer: cannot assign a? to Int!: cannot use a? as Int!
+[1m[31mError:[0m cannot use a? as Int!
   [2m[34m--> errors/assign_element_null.dang:4:1[0m
  [2m    |[0m
  [2m  2 | # a [Int!]! can't hold null.[0m
