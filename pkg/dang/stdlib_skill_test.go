@@ -26,6 +26,9 @@ var stdlibSkillSections = map[string]string{
 	"URL":    "## `URL!` scalar",
 	"List":   "## `[T]!` methods",
 	"Map":    "## `Map[T]!` methods",
+
+	// The prelude's error types.
+	"JSError": "## Error types",
 }
 
 // TestStdlibSkillCoversBuiltins fails when a builtin — a Go-registered
