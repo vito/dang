@@ -1,0 +1,130 @@
+package dang
+
+import (
+	"bytes"
+	"context"
+	"path/filepath"
+	"testing"
+
+	"github.com/vito/dang/v2/pkg/ioctx"
+)
+
+func r7run(t *testing.T, name string, files map[string]string, sub string) {
+	t.Helper()
+	dir := writeFiles(t, files)
+	if sub != "" {
+		dir = filepath.Join(dir, sub)
+	}
+	var out bytes.Buffer
+	_, err := RunDir(ioctx.StdoutToContext(context.Background(), &out), dir, false)
+	msg := "<nil>"
+	if err != nil {
+		msg = ansiCodes.ReplaceAllString(err.Error(), "")
+	}
+	_, jsErr := CompileJS(context.Background(), dir, JSOptions{})
+	jsMsg := "<nil>"
+	if jsErr != nil {
+		jsMsg = ansiCodes.ReplaceAllString(jsErr.Error(), "")
+	}
+	if jsMsg == msg {
+		jsMsg = "(same)"
+	}
+	t.Logf("R7 %s\n  RunDir err: %s\n  out: %q\n  CompileJS err: %s", name, msg, out.String(), jsMsg)
+}
+
+func r7check(t *testing.T, name string, files map[string]string, sub string, target Target, override bool) {
+	t.Helper()
+	dir := filepath.Join(writeFiles(t, files), sub)
+	ctx := context.Background()
+	if override {
+		ctx = ContextOverridingTarget(ctx, target)
+	}
+	err := CheckDir(ctx, dir)
+	msg := "<nil>"
+	if err != nil {
+		msg = ansiCodes.ReplaceAllString(err.Error(), "")
+	}
+	t.Logf("R7 %s\n  CheckDir err: %s", name, msg)
+}
+
+func r7app(update string) string {
+	return "import HTML\nimport Live\nimport Test\nimport Users\n\ntype App implements Component[String!] {\n  names: [String!]! = []\n\n  update(msg: String!): App! {\n    " + update + "\n    self\n  }\n\n  view: Node[String!]! {\n    p(names.join(\", \"))\n  }\n}\n\nlet live = start(App)\nprint(toString(live.dispatch(\"ann\").sent.length))\n"
+}
+
+func TestZZR7(t *testing.T) {
+	endpoint, requests := usersServer(t)
+
+	// A. One library source, two meanings.
+	lib := "import Test\n\npub everyone = users.{{name}}\n"
+	r7run(t, "A1 web app fetches Users.everyone", targetFiles("web", r7app("emit fetch(Users.everyone).map { us => us[0]!.name }"), lib, endpoint), "app")
+	r7run(t, "A2 script reads Users.everyone as data", targetFiles("", "import Users\n\nprint(Users.everyone.map { u => u.name }.join(\",\"))\n", lib, endpoint), "app")
+	t.Logf("R7 requests so far: %d", requests.Load())
+	lf := targetFiles("", "", lib, endpoint)
+	r7check(t, "A3 lib checked alone (no target)", lf, "users", "", false)
+	r7check(t, "A4 lib checked --target web", lf, "users", TargetWeb, true)
+	r7check(t, "A5 lib checked --target script", lf, "users", "", true)
+
+	// B. Opaque sinks.
+	for name, src := range map[string]string{
+		"B1 toString":    "print(toString(serverName))\n",
+		"B3 JSON.encode": "print(JSON.encode(users.{{name}}))\n",
+		"B9 generic id":  "let id[a](x: a): a { x }\nprint(toString(id(serverName)))\n",
+		"B10 list of q":  "let xs = [serverName]\nprint(toString(xs))\n",
+	} {
+		files := webFiles("import Test\n\n" + src)
+		files["schema.graphqls"] = webSchema
+		r7run(t, name, files, "")
+	}
+
+	// C. Discarded mutations and commands, incl. new shapes.
+	for name, update := range map[string]string{
+		"C1 send without emit":       "send(Mutation.addUser(name: msg).{{name}})",
+		"C3 mutation in if branch":   "if (msg == \"x\") { Mutation.addUser(name: msg).{{name}} }",
+		"C5 mutation let unused":     "let m = Mutation.addUser(name: msg).{{name}}",
+		"C6 mutation in each":        "names.each { n => Mutation.addUser(name: n).{{name}} }",
+		"C7 into a list, length":     "print(toString([Mutation.addUser(name: msg).{{name}}].length))",
+		"C8 passed to a swallower":   "let drop[a](x: a): Null { null }\n    drop(Mutation.addUser(name: msg).{{name}})",
+		"C9 record field unused":     "let r = {{m: Mutation.addUser(name: msg).{{name}}}}\n    print(toString(r.m == r.m))",
+		"C10 let read then dropped":  "let m = Mutation.addUser(name: msg).{{name}}\n    let k = m\n    print(\"x\")",
+		"C11 cmd in map then length": "print(toString([msg].map { n => send(Mutation.addUser(name: n).{{name}}) }.length))",
+	} {
+		r7run(t, name, targetFiles("web", r7app(update), queryLibrary, ""), "app")
+	}
+
+	// D. The library author: script-only function beside a query.
+	both := "import Test\n\npub usersQuery = GraphQL.query { users.{{name}} }\n\npub count: Int! {\n  GraphQL.run(usersQuery).length\n}\n"
+	lf2 := targetFiles("", "import Users\n\nprint(toString(Users.count))\n", both, endpoint)
+	r7check(t, "D1 lib alone, no target", lf2, "users", "", false)
+	r7check(t, "D1w lib alone, --target web", lf2, "users", TargetWeb, true)
+	r7run(t, "D2 script importing lib", lf2, "app")
+	wf := targetFiles("web", r7app("emit fetch(Users.usersQuery).map { us => us[0]!.name }"), both, endpoint)
+	r7run(t, "D3 web app importing same lib (uses only the query)", wf, "app")
+
+	// E. Library shaping: map on a Query?
+	shaped := "import Test\n\npub count = GraphQL.query { users.{{name}} }.map { us => us.length }\n"
+	r7check(t, "E1 Query.map in a library", targetFiles("", "", shaped, endpoint), "users", "", false)
+
+	// F. A library that hands out mutations.
+	mlib := "import Test\n\npub add(name: String!): GraphQL.Mutation[{{name: String!}}]! {\n  GraphQL.mutation { Mutation.addUser(name: name).{{name}} }\n}\n\npub addName(name: String!): String! {\n  Mutation.addUser(name: name)!.name\n}\n\npub addName2(name: String!): String! {\n  Mutation.addUser(name: name).name\n}\n"
+	r7check(t, "F1 mutation library, script", targetFiles("", "", mlib, endpoint), "users", "", false)
+}
+
+func TestZZR7Node(t *testing.T) {
+	schema := webSchema + "\ninterface Node {\n  id: ID!\n}\n"
+	for name, src := range map[string]string{
+		"N1 HTML then Test":  "import HTML\nimport Test\n\nlet v: Node[String!]! = p(\"hi\")\nprint(\"ok\")\n",
+		"N2 Test then HTML":  "import Test\nimport HTML\n\nlet v: Node[String!]! = p(\"hi\")\nprint(\"ok\")\n",
+		"N3 qualified HTML":  "import Test\nimport HTML\n\nlet v: HTML.Node[String!]! = p(\"hi\")\nprint(\"ok\")\n",
+	} {
+		files := queryBlockFiles(src)
+		files["schema.graphqls"] = schema
+		r7run(t, name, files, "")
+	}
+	lib := "type User {\n  pub nick: String!\n}\n"
+	for name, app := range map[string]string{
+		"N4 Test then Users": "import Test\nimport Users\n\nlet f(u: User!): String! { u.nick }\nprint(f(User(\"x\")))\n",
+		"N5 Users then Test": "import Users\nimport Test\n\nlet f(u: User!): String! { u.nick }\nprint(f(User(\"x\")))\n",
+	} {
+		r7run(t, name, targetFiles("", app, lib, ""), "app")
+	}
+}
