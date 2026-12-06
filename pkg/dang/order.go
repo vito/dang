@@ -184,6 +184,27 @@ func sortStable(elems, keys []Value, descending bool) ([]Value, error) {
 	return sorted, nil
 }
 
+// extreme returns the element of elems whose key (keys[i] is elems[i]'s)
+// is greatest (greatest true) or least, the first of equal ones, as sort
+// would put it first; null for no elements.
+func extreme(elems, keys []Value, greatest bool) (Value, error) {
+	if len(elems) == 0 {
+		return NullValue{}, nil
+	}
+	o := &orderer{}
+	best := 0
+	for i := 1; i < len(elems); i++ {
+		c, err := o.compare(keys[i], keys[best])
+		if err != nil {
+			return nil, err
+		}
+		if (greatest && c > 0) || (!greatest && c < 0) {
+			best = i
+		}
+	}
+	return elems[best], nil
+}
+
 // orderer compares values in the order sort and sortBy define: numbers
 // numerically, strings and scalars by their bytes, false before true, enum
 // values in declaration order, and lists and {{ }} records element by element
