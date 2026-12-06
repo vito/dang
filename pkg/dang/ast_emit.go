@@ -15,9 +15,9 @@ type Emit struct {
 	Value Node
 	Loc   *SourceLocation
 
-	// Key is what handlers dispatch on: the name of the value's type
-	// constructor, set by inference.
-	Key string
+	// Key is what handlers dispatch on: the value's type constructor, by
+	// identity (see emitKey), set by inference.
+	Key *Type
 }
 
 var _ Node = (*Emit)(nil)
@@ -82,7 +82,7 @@ func (e *Emit) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 // evaluation frame.
 type emitHandler struct {
 	parent *emitHandler
-	key    string
+	key    *Type
 	run    func(Value) error
 }
 
@@ -99,7 +99,11 @@ func (e *Emit) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			return NullValue{}, nil
 		}
 	}
-	return nil, CreateEvalError(ctx, fmt.Errorf("nothing handles the %s emitted here", e.Key), e)
+	what := "value"
+	if e.Key != nil {
+		what = e.Key.String()
+	}
+	return nil, CreateEvalError(ctx, fmt.Errorf("nothing handles the %s emitted here", what), e)
 }
 
 func (e *Emit) Walk(fn func(Node) bool) {
@@ -130,7 +134,7 @@ type HandleClause struct {
 
 	// Key and MatchType are set by inference: the key the clause handles, and
 	// the type its binding has.
-	Key       string
+	Key       *Type
 	MatchType hm.Type
 }
 
@@ -177,9 +181,9 @@ func bareGenericType(ctx context.Context, env hm.Env, fresh hm.Fresher, n TypeNo
 // inferHandled resolves the types handled by clauses, keyed, and the
 // clauses written without type arguments (`c: Cmd =>`), whose types are
 // what the handled code emits (see takeOpen).
-func inferHandled(ctx context.Context, env hm.Env, fresh hm.Fresher, clauses []*HandleClause) (map[string]hm.Type, map[string]*HandleClause, error) {
-	handles := map[string]hm.Type{}
-	open := map[string]*HandleClause{}
+func inferHandled(ctx context.Context, env hm.Env, fresh hm.Fresher, clauses []*HandleClause) (map[*Type]hm.Type, map[*Type]*HandleClause, error) {
+	handles := map[*Type]hm.Type{}
+	open := map[*Type]*HandleClause{}
 	for _, c := range clauses {
 		if generic, ok := bareGenericType(ctx, env, fresh, c.Type); ok {
 			key, _ := emitKey(generic)
@@ -305,7 +309,7 @@ func leavesClause(n Node) Node {
 }
 
 // pushHandler returns ctx with a handler for key running run.
-func pushHandler(ctx context.Context, key string, run func(Value) error) context.Context {
+func pushHandler(ctx context.Context, key *Type, run func(Value) error) context.Context {
 	f := deriveFrame(ctx)
 	f.handlers = &emitHandler{parent: f.handlers, key: key, run: run}
 	return withFrame(ctx, f)
@@ -348,7 +352,7 @@ type Collect struct {
 	Loc   *SourceLocation
 
 	// Key and ElemType are set by inference.
-	Key      string
+	Key      *Type
 	ElemType hm.Type
 }
 
@@ -377,7 +381,7 @@ func (c *Collect) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 		}
 		c.Key = key
 		c.ElemType = t
-		bodyCtx := withEmitScope(ctx, &emitScope{kind: esHandler, handles: map[string]hm.Type{key: t}})
+		bodyCtx := withEmitScope(ctx, &emitScope{kind: esHandler, handles: map[*Type]hm.Type{key: t}})
 		// The body's value is discarded: collect's is what it emits
 		// (must_use.go).
 		if _, err := c.Block.Infer(withDropped(bodyCtx, c.Block), env, fresh); err != nil {
