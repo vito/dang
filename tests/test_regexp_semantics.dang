@@ -58,6 +58,18 @@ print("ab".match(`(?P<1a>a)(?P<b>b)`)!.named)
 print("a b".splitMatches(`[\s]`))
 print("aS b".matchAll(`[\S]+`).map { m => m.string })
 
+# A count with a leading zero is no count, and [: with no :] is two
+# characters; \p names are as loose as Go takes them.
+print("aa".containsMatch(Regexp("^a{02}$")))
+print("a{02}".containsMatch(Regexp("^a{02}$")))
+print("a:".matchAll(Regexp("[[:]")).length)
+print("a".containsMatch(Regexp("\\p{Letter}")))
+print("α".containsMatch(Regexp("\\p{greek}")))
+print("é".containsMatch(Regexp("\\p{ASCII}")))
+print("a".containsMatch(Regexp("\\p{Assigned}")))
+print("\u0378".containsMatch(Regexp("\\pC")))
+print("a".containsMatch(Regexp("(?)a")))
+
 # A name two groups share is the last group's.
 print("b".match(`(?P<x>a)|(?P<x>b)`)!.named)
 print("a".match(`(?P<x>a)|(?P<x>b)`)!.named)
@@ -91,5 +103,14 @@ print(rejected("(?P<>a)"))
 print(rejected("(?z)a"))
 print(rejected("\\Q(?=\\E"))
 print(rejected("\\Q\\1\\E"))
+print(rejected("(?:a{100}){20}"))
+print(rejected("^(?:[a-z0-9-]{1,63}\\.){1,127}[a-z]{2,}$"))
+print(rejected("(?<=a)"))
+print(rejected("(?P=x)"))
+print(rejected("\${("))
+print(rejected("(?i-)a"))
+print(rejected("(?i"))
+print(rejected("a{1001}"))
+print(rejected("a{99999999999}"))
 
 print("Regexp semantics tests passed!")

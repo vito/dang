@@ -30,7 +30,8 @@ Where the JS backend stops as it runs:
   an interface (called directly, it's told which)
 - displaying a number whose type is a type variable's where JS can't tell
   what that stands for: in a generic function called through a function
-  value or an interface, in a generic type's own code, or of a generic
+  value or an interface (`toString` and `print` taken as function values,
+  `&toString`, among them), in a generic type's own code, or of a generic
   type's instance made where its type wasn't known (decoded, or made by a
   local type). Elsewhere a value displays by its static type, so a Float
   shows its `.0` (`[[1.0], [2.0]]`) however deep it is in lists, maps,
@@ -78,3 +79,6 @@ than the interpreter's values:
   generic function built, and a record, match a `case` pattern by what they
   hold, not by the types the interpreter records for them
 - an integral Float matches `Int!` in a `case`
+- a regexp's `\p{…}` classes and case-insensitive matching follow the
+  Unicode version of the JS engine, which may be newer than Go's: code
+  points and case pairs added since match only in JS
