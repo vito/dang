@@ -32,6 +32,7 @@
 
 ## Type variables
 - single lowercase letters (`a`, `b`), used in generic signatures, inferred at call sites.
+- Where a type is expected of a call (an argument, a typed `let`, a declared result, `emit`'s handler or row), it pins the variables its result holds as a generic type's arguments before the arguments and block are checked: `map[b](…): Cmd[b]!` where a `Cmd[Msg!]!` is expected maps to a `Msg!`. Through a chain too: a method returning its receiver's own type (`rescuing(…): Cmd[m]!` on `Cmd[m]`), whose parameters only take `m` from the caller (not `peek(&f(x: m): …)`, whose block gets one), passes what's expected of it on to its receiver, so `fetch(q).map { r => Loaded(r) }.rescuing { e => Failed(e.message) }` needs no `:: Msg!`.
 - Opaque in the body: pass, return, `==`/`!=` only (`x * 2` on an `a` is a definition-time error) — unless bounded (below).
 - **Explicit type parameters** (optional): `name[a, k: Ordered](...)` right after a function or method's name, and on an interface member header (`interface Ranker { best[a: Ordered](x: a!, y: a!): a! }`; see objects.md variance for implementing one). Without a list, variables are implicit; with one, it must declare every variable of the signature, each once, and use every one it declares (`type variable b is not declared`, `type parameter b is not used`).
 - **`Ordered` bound**: Ordered types are `Int!`, `Float!`, `String!`, `Boolean!`, enums (declaration order), custom scalars, and lists and `{{ }}` records of those (element by element) — exactly what `< <= > >=` compare and `.sort`/`.sortBy` order. Not objects, unions, decoded data or nullable types.
@@ -107,7 +108,7 @@ Two uses to keep distinct:
 
 ## Flow-sensitive typing (null narrowing)
 
-Narrowing applies to **bare symbols** (locals, and bare `self`-field references inside methods).
+Narrowing applies to **bare symbols** (locals, and bare `self`-field references inside methods), and to **paths of stored fields from an immutable local**: `d.model`, `d.model.owner`, where `d` is a parameter, `let`, block parameter or `case` binding that nothing in its scope assigns (`d = …`, `d.x = …`, `d.n += 1`, nested closures included). Values are copied on write, so such a path reads the same each time.
 
 ```dang
 if (x != null) { print("got " + x) }   # x is T! in the then-branch
@@ -122,7 +123,7 @@ loop { if (x == null) { break }; x = x.next }   # x is T! after the guard
 - `else if` chains: the outer guard's falsy facts still apply afterward.
 - Sequential guards accumulate, each narrowing independently in order.
 - At script top level, a guard narrows the later top-level *statements* only: declarations (`let`, functions) all run before the first statement, so `if (x == null) { raise … }; let y: Int! = x` is still an error.
-- `case` clauses narrow like guards: after `null => …`, later clauses see a bare-name operand as `T!`; in an operand-less `case`, later clauses see earlier conditions' falsy facts (`x == null => …` then `x` is `T!`), and each clause body its own condition's truthy facts. A clause matching a non-null value narrows the operand in its body.
+- `case` clauses narrow like guards: after `null => …`, later clauses see a bare-name (or immutable-local path) operand as `T!`; in an operand-less `case`, later clauses see earlier conditions' falsy facts (`x == null => …` then `x` is `T!`), and each clause body its own condition's truthy facts. A clause matching a non-null value narrows the operand in its body.
 
 ### Compound conditions
 - Guard with `or`: entering the diverging branch means *both* checks failed, so **both** narrow afterward:
@@ -144,7 +145,7 @@ loop { if (x == null) { break }; x = x.next }   # x is T! after the guard
 ### Limitations (the surprising gaps)
 - Narrowing is **intra-procedural** — calling a function doesn't carry narrowed types across.
 - **`and`-guard does NOT narrow**: `if (x == null and y == null) { raise … }` tells us only that *at least one* is non-null afterward, so neither narrows.
-- **Field accesses don't narrow**: a null check on `h.val` does not narrow later `h.val` accesses (each access could differ). Workaround: bind to a local first — `let v = h.val; if (v == null) { … }`. Same for a computed member (`text: String { … }`) used by its bare name: each read calls it again.
+- **Other field accesses don't narrow**: a null check on `h.val` narrows later `h.val` reads only as a path from an immutable local (above). Not when `h` is assigned anywhere in its scope, nor through a computed member or method (each read runs it again), a GraphQL object's field (each read may query), an interface-typed value's field, `self.x`, a top-level binding or a call. Workaround: bind to a local first — `let v = h.val; if (v == null) { … }`. Same for a computed member (`text: String { … }`) used by its bare name: each read calls it again.
 - In an `else` after a `== null` guard, the variable is known *null* (not `T!`) — using it as non-null there errors.
 
 ### Type narrowing via `case`
@@ -165,7 +166,7 @@ case (animal) {
 enum Color { RED GREEN BLUE }
 ```
 - Members are bare `CAPS` identifiers separated by whitespace/newlines — **NOT commas** (`RED, GREEN` is a syntax error).
-- Accessed as `Color.RED`. A bare `RED` is NOT in scope on its own (`let x = RED` → `"RED" not found`; imported enums' values are the exception, see graphql.md) — but **where a `Color` is expected** it is `Color.RED`: call/constructor/method and directive arguments (`paint(RED)`, `@cache(policy: NEVER)`), typed `let`/fields/defaults/reassignments (`let c: Color! = RED`), a declared result (`f(): Color! { RED }`, `return RED`), a block argument's result (`pick { RED }` with `pick(&f: Color!)`), a `::` hint (`RED :: Color!`), elements of an expected `[Color!]`, either side of `==`/`!=`/`<` against a `Color`, and `case` value patterns on a `Color` operand (`RED => ...`, exhaustive too).
+- Accessed as `Color.RED`. A bare `RED` is NOT in scope on its own (`let x = RED` → `"RED" not found`; imported enums' values are the exception, see graphql.md) — but **where a `Color` is expected** it is `Color.RED`: call/constructor/method and directive arguments (`paint(RED)`, `@cache(policy: NEVER)`), typed `let`/fields/defaults/reassignments (`let c: Color! = RED`), a declared result (`f(): Color! { RED }`, `return RED`), a block argument's result (`pick { RED }` with `pick(&f: Color!)`), a `::` hint (`RED :: Color!`), elements of an expected `[Color!]`, fields of an expected record (`let r: {{c: Color!}}! = {{c: RED}}`), either side of `==`/`!=`/`<` against a `Color`, and `case` value patterns on a `Color` operand (`RED => ...`, exhaustive too).
 - A binding of the same name wins: a local, param, field, declaration, or an unambiguous import of a non-enum value. Builtins (`JSON`, `URL`) and another enum's imported value never do; where it doesn't fit an argument or typed binding, the error hints `did you mean Color.RED?`. Two enums sharing a value name are told apart by the expected type. A CAPS name the expected enum lacks → `"PURPLE" is not a value of Color; expected one of RED, GREEN, BLUE` (or `did you mean …` when close).
 - `Color.values` → `[Color!]!` (a real list: `.length`, `.contains`, indexing).
 - Equality compares by value; values of different enums / different members are not equal.

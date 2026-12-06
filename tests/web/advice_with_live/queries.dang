@@ -1,0 +1,10 @@
+import Test
+
+# Without Live, a query is handed on, for the host to send.
+count: Int! {
+  users.{{name}}.length
+}
+
+counted: Int! {
+  GraphQL.run(GraphQL.query { users.{{name}} }).length
+}

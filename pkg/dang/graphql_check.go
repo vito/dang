@@ -2,7 +2,6 @@ package dang
 
 import (
 	"context"
-	"errors"
 	"runtime"
 	"sync"
 	"weak"
@@ -75,15 +74,14 @@ func inQueryBlock(ctx context.Context) bool {
 	return in
 }
 
-// errGraphQLRunOnWeb is GraphQL.run on the web target, where a host sends
-// the queries.
-var errGraphQLRunOnWeb = errors.New("GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch (a mutation with send) and compute with the data in .map: `emit fetch(q).map { data => ... }`")
-
-// checkGraphQLRun refuses GraphQL.run, d selecting it off recv, the builtin
-// import, on the web target.
-func checkGraphQLRun(ctx context.Context, recv hm.Type, d *Select) error {
-	if t, ok := unwrapNonNull(recv).(*Type); ok && t == GraphQLModule && d.Field.Name == "run" && isWebTarget(ctx) {
-		return NewInferError(errGraphQLRunOnWeb, d)
+// checkGraphQLRun refuses GraphQL.run and GraphQL.send, the member name
+// selected at n off recv, the builtin import, on the web target: by a
+// selection (`GraphQL.run`) or a field of a `{{ }}` one (`GraphQL.{{run}}`).
+func checkGraphQLRun(ctx context.Context, recv hm.Type, name string, n SourceLocatable) error {
+	if t, ok := unwrapNonNull(recv).(*Type); ok && t == GraphQLModule && isWebTarget(ctx) {
+		if err := errGraphQLOnWeb(name, adviceFor(ctx, n)); err != nil {
+			return NewInferError(err, n)
+		}
 	}
 	return nil
 }
@@ -142,7 +140,7 @@ func (d *Select) noteGraphQL(ctx context.Context, recv hm.Type) error {
 	if _, standIn := d.Receiver.(*typedNode); standIn {
 		return nil
 	}
-	if err := checkGraphQLRun(ctx, recv, d); err != nil {
+	if err := checkGraphQLRun(ctx, recv, d.Field.Name, d); err != nil {
 		return err
 	}
 	if q := importQueryRoot(recv); q != nil {

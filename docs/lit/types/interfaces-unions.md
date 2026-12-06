@@ -216,51 +216,10 @@ interface Keyed { key: String! }
 type Row implements Keyed { key: ID! }
 ```
 
-### Generic members
-
-An interface method can declare type parameters after its name, with
-bounds, as a function does (see [#type-params]). Callers through the
-interface pick its types within those bounds:
-
-```dang
-interface Ranker {
-  best[a: Ordered](x: a!, y: a!): a!
-}
-
-type Highest implements Ranker {
-  best[a: Ordered](x: a!, y: a!): a! {
-    if (x < y) { y } else { x }
-  }
-}
-
-pickBest(r: Ranker!): String! { r.best("ant", "bee") }
-
-pickBest(Highest)
-```
-
-An implementation declares the same bounds, or fewer: a method that takes
-any `a` takes the `Ordered` values the interface's callers pass. A bound the
-interface doesn't declare is an error, since its callers may pass types
-without it:
-
-```dang-failure
-type Total implements Ranker {
-  best[a: Ordered & Numeric](x: a!, y: a!): a! { x + y }
-}
-```
-
-So is an implementation that takes less than every type the callers may
-pick, with or without a type parameter list: a concrete type where the
-interface has a type variable, or one variable where it has two:
-
-```dang-failure
-type Initial implements Ranker {
-  best(x: String!, y: String!): String! { x }
-}
-```
-
-A member without arguments is read like a field, so it can't have type
-variables, declared or not.
+These rules are for implementing members. A generic type's parameters have
+a variance of their own, which they declare (see [#declared-variance]).
+Generic interfaces and unions, and interface methods with type parameters,
+are in [#generic-interfaces].
 
 ### Pattern-matching an interface
 
@@ -305,7 +264,7 @@ case (favoriteNode) {
 
 - a GraphQL value that only knows its declared type (like `favoriteNode` above) costs one small query: `case` asks the server for the object's `id` and `__typename`, and the arm binds a handle of the concrete type, loaded by that ID, just like a checked nullable field ([#nullable-object-fields]). `p.title` then selects through the loader
 - no query is sent when there's nothing to learn: without type patterns, for a value whose concrete type is already known (a checked nullable field, a `... on Post` narrowing), or when the first type pattern is satisfied by the declared type itself (`n: Node! =>` first)
-- the exception is a value reached through a **mutation**: asking would re-send the mutation, so it keeps its declared type. Only a pattern that type already satisfies (`n: Node!`) can match it; the first type pattern that isn't raises `cannot match type pattern Post against a Node reached through mutation …`, instead of falling through to a later arm or `else`. To discriminate a mutation result, select the fields of every type it may be on the mutation call, which sends it once: `Mutation.touchNode(id: "Post:1").{{ ... on Post {{ title }}, ... on User {{ name }} }}`, then `case` on that (a selection without a fragment for the value's actual type fails)
+- the exception is a **mutation**'s result: asking would re-send the mutation, so it can't be held as an object at all ([#graphql-mutations]). To discriminate one, select the fields of every type it may be on the mutation call, which sends it once: `Mutation.touchNode(id: "Post:1").{{ ... on Post {{ title }}, ... on User {{ name }} }}`, then `case` on that (a value of a type no fragment is on matches no type pattern, so `else` takes it)
 - value patterns still compare against the original handle, so `case (f) { f => … }` matches as `f == f` does ([#interop])
 - for when to reach for inline fragments instead, see [#discriminating]
 

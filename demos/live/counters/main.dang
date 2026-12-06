@@ -79,9 +79,7 @@ type Counters implements Component[Msg!] {
         counters = counters.map { c, i => child(i, c, Load) }
       }
       a: At! => {
-        counters = counters.map { c, i =>
-          if (i == a.index) { child(i, c, a.msg) } else { c }
-        }
+        counters[a.index] = child(a.index, counters[a.index]!, a.msg)
       }
       n: Name! => { name = n.text }
       a: AddCounter! => {

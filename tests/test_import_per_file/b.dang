@@ -1,0 +1,20 @@
+# See a.dang. This file imports Two, not One, so its greet is Two's, though
+# a.dang comes first.
+import Two
+
+fromB: String! = greet
+
+greetB: String! { greet }
+
+type Greeting {
+  text: String! { greet }
+}
+
+assert { greet == "two" }
+assert { fromA == "one" }
+assert { fromB == "two" }
+assert { greetA == "one" }
+assert { greetB == "two" }
+assert { Greeting.text == "two" }
+
+print(fromA + " " + fromB)

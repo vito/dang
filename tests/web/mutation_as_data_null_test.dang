@@ -1,0 +1,4 @@
+import Test
+
+# Tested for null.
+pub renamed = Mutation.rename(from: "a", to: "b").{{name}} != null

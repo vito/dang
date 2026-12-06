@@ -16,7 +16,7 @@ import (
 
 // queryBlock compiles a query block.
 func (g *jsGen) queryBlock(fn *jsFn, sc *jsScope, b *BlockArg) string {
-	bfn := g.newFn(fn, fn.mod, true)
+	bfn := g.newFn(fn, fn.file, true)
 	bsc := newJSScope(sc)
 	bfn.emit("return " + g.queryValue(bfn, bsc, b.query) + ";")
 	return arrow(nil, bfn)
@@ -58,7 +58,8 @@ func (g *jsGen) queryValue(fn *jsFn, sc *jsScope, p *queryPlan) string {
 
 // queryShapeJS writes a shape as the runtime's $gqQuery reads it:
 //
-//	["root", index of the root field, [keys after it], spec]
+//	["root", index of the root field, [keys after it], spec, its path,
+//	  [[path, type] of each non-null field it passes, null for a nullable one]]
 //	["rec", [[key, shape], ...], floats]
 func (g *jsGen) queryShapeJS(fn *jsFn, sc *jsScope, p *queryPlan, s *queryShape) string {
 	if s.kind == shapeRecord {
@@ -79,13 +80,18 @@ func (g *jsGen) queryShapeJS(fn *jsFn, sc *jsScope, p *queryPlan, s *queryShape)
 	named := gqlNamed(last.TypeRef)
 	var spec string
 	if s.sel != nil {
-		// A selection reaches into lists itself.
 		spec = g.gqlSelectionSet(s.sel, p.schema, named, s.sel.Fields, s.sel.InlineFragments)
 	} else {
-		spec = g.gqlWrapSpec(last.TypeRef, g.gqlLeafSpec(s.node, p.schema, named))
-		for range s.listed {
-			spec = "[\"l\", " + spec + "]"
+		spec = g.gqlLeafSpec(s.node, p.schema, named)
+	}
+	spec = g.gqlWrapSpec(s.ref(), spec)
+	var steps []string
+	for _, step := range s.steps() {
+		if step.nonNull == "" {
+			steps = append(steps, "null")
+		} else {
+			steps = append(steps, "["+jsQuote(step.path)+", "+jsQuote(step.nonNull)+"]")
 		}
 	}
-	return fmt.Sprintf("[\"root\", %d, [%s], %s]", s.root, strings.Join(keys, ", "), spec)
+	return fmt.Sprintf("[\"root\", %d, [%s], %s, %s, [%s]]", s.root, strings.Join(keys, ", "), spec, jsQuote(s.path()), strings.Join(steps, ", "))
 }

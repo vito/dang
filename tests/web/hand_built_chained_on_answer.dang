@@ -1,0 +1,26 @@
+import HTML
+import Live
+import Test
+
+# A hand-built command a query's answer makes is refused when the answer
+# makes it.
+type App implements Component[String!] {
+  names: [String!]! = []
+
+  update(msg: String!): App! {
+    emit fetch(serverName).andThen { s => Cmd("graphql", "query", args: Mutation.removeUser(name: s).request).decoding { r => r } }
+    self
+  }
+
+  view: Node[String!]! {
+    p(names.join(", "))
+  }
+}
+
+let live = start(App)
+
+let refused = live.dispatch("go").answer(1, "{\"data\": {\"f0\": \"srv\"}}").commands rescue {
+  e: Error! => e.message
+}
+print(refused)
+assert { refused == "graphql.query is not a command fetch or send made: a GraphQL query is sent with Live's fetch, a mutation with send, never with a Cmd built by hand" }

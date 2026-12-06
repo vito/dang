@@ -1,0 +1,10 @@
+Error: "request" is a private member of Cmd and cannot be accessed from another module
+  --> web/hand_built_request_read.dang:6:4
+     |
+   4 | # Nor read it.
+   5 | update(msg: String!): [String!]! {
+   6 |   [fetch(serverName).request ?? ""]
+          ^^^^^^^^^^^^^^^^^^^^^^^^^
+   7 | }
+   8 | 
+     |

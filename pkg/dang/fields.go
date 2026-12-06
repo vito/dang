@@ -26,7 +26,8 @@ type FieldDecl struct {
 	// value keeps its list on the FunDecl instead.
 	TypeParams []*TypeParam
 
-	// A type inferred from context, i.e. a lambda passed as a function argument.
+	// A type inferred from context: a record field's, from the input the
+	// record is written for (see ObjectLiteral.expectedInput).
 	ContextInferredType hm.Type
 
 	// defaultType is the inferred type of Value, when the field has both a
@@ -1249,12 +1250,6 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	}
 	object.orderBindings(declared)
 
-	// A parameter declared covariant or contravariant must be used so by
-	// every member, now that their types are known.
-	if err := checkDeclaredVariance(object, c.TypeParams, c.Name); err != nil {
-		return nil, err
-	}
-
 	// Infer static members (self { } blocks) against the meta-type.
 	if err := inferStatics(withoutTypeDeclParams(ctx, object, c.TypeParams), object, c.Value, env, fresh); err != nil {
 		return nil, err
@@ -1279,6 +1274,13 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	// its values are made and used, not here: check its reads of outer
 	// null narrowings like a nested function's.
 	exitNarrowBody(ctx, typeFr)
+
+	// A parameter declared covariant or contravariant must be used so by
+	// every member, now that their types are known: after new() and the
+	// methods, which may have pinned a field's weak parts to it.
+	if err := checkDeclaredVariance(object, c.TypeParams, c.Name); err != nil {
+		return nil, err
+	}
 
 	// Validate interface implementations after fields have been inferred
 	if len(c.Implements) > 0 {

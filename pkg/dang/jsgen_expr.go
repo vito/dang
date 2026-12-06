@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -152,7 +153,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *String:
 		return jsQuote(n.Value)
 	case *Int:
-		if n.Value > 1<<53-1 || n.Value < -(1<<53-1) {
+		if n.Value > jsMaxInt || n.Value < -jsMaxInt {
 			return g.failAt(n, "Int literal %d is outside the JS backend's 53-bit Int range", n.Value)
 		}
 		return strconv.FormatInt(n.Value, 10)
@@ -168,7 +169,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		return g.template(fn, sc, n)
 	case *List:
 		vals := g.exprs(fn, sc, n.Elements)
-		return "[" + strings.Join(vals, ", ") + "]"
+		return g.tagged("["+strings.Join(vals, ", ")+"]", n.GetInferredType())
 	case *MapLiteral:
 		var nodes []Node
 		for _, e := range n.Entries {
@@ -179,7 +180,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		for i := 0; i < len(vals); i += 2 {
 			pairs = append(pairs, "["+vals[i]+", "+vals[i+1]+"]")
 		}
-		return "new Map([" + strings.Join(pairs, ", ") + "])"
+		return g.tagged("new Map(["+strings.Join(pairs, ", ")+"])", n.GetInferredType())
 	case *ObjectLiteral:
 		return g.record(fn, sc, n)
 	case *Block:
@@ -194,10 +195,17 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		return g.call(fn, sc, n)
 	case *Index:
 		vals := g.exprs(fn, sc, []Node{n.Receiver, n.Index})
+		at := fmt.Sprintf("$at(%s, %s)", vals[0], vals[1])
 		if isMapType(n.Receiver.GetInferredType()) {
-			return fmt.Sprintf("$mget(%s, %s)", vals[0], vals[1])
+			at = fmt.Sprintf("$mget(%s, %s)", vals[0], vals[1])
 		}
-		return fmt.Sprintf("$at(%s, %s)", vals[0], vals[1])
+		if auto && indexAutoCalls(n) {
+			// A zero-arity function read out of a collection (`[&f][i]`)
+			// reads as its result, as inference typed it: a missing one is
+			// null.
+			return "$call0(" + at + ")"
+		}
+		return at
 	case *BlockArg:
 		return g.blockArg(fn, sc, n)
 	case *DotApply:
@@ -239,7 +247,8 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *UnaryMinus:
 		return "(-" + g.paren(g.expr(fn, sc, n.Expr)) + ")"
 	case *NonNullAssert:
-		return "$nn(" + g.expr(fn, sc, n.Expr) + ")"
+		// `f!(args)` calls the function: f isn't auto-called first.
+		return "$nn(" + g.exprAuto(fn, sc, n.Expr, auto) + ")"
 	case *Equality:
 		return g.equality(fn, sc, n.Left, n.Right, false)
 	case *Inequality:
@@ -318,6 +327,23 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		return g.selection(fn, sc, n, recv, n.Receiver.GetInferredType(), n.Fields)
 	}
 	return g.failAt(n, "unsupported node %T", n)
+}
+
+// indexAutoCalls reports whether reading n calls what it reads: a function
+// any call of which may pass no arguments, where inference auto-called it.
+func indexAutoCalls(n *Index) bool {
+	if !n.AutoCall || n.keepCallable {
+		return false
+	}
+	var elem hm.Type
+	switch recv := baseType(n.Receiver.GetInferredType()).(type) {
+	case ListType:
+		elem = recv.Type
+	case MapType:
+		elem = recv.Type
+	}
+	ft := jsFnType(elem)
+	return ft != nil && canAutoCallFunctionType(ft)
 }
 
 func (g *jsGen) paren(js string) string {
@@ -411,21 +437,6 @@ func jsFloat(f float64) string {
 
 // --- types ---
 
-func baseType(t hm.Type) hm.Type {
-	for {
-		if t == nil {
-			return nil
-		}
-		t = hm.ResolveWeak(t)
-		switch tt := t.(type) {
-		case hm.NonNullType:
-			t = tt.Type
-		default:
-			return t
-		}
-	}
-}
-
 func isNonNull(t hm.Type) bool {
 	_, ok := t.(hm.NonNullType)
 	return ok
@@ -438,11 +449,6 @@ func namedType(t hm.Type) *Type {
 
 func isMapType(t hm.Type) bool {
 	_, ok := baseType(t).(MapType)
-	return ok
-}
-
-func isListType(t hm.Type) bool {
-	_, ok := baseType(t).(ListType)
 	return ok
 }
 
@@ -520,7 +526,7 @@ func staticType(n Node) hm.Type {
 
 // display renders a value as interpolation and toString do, using its
 // static type where the runtime can't tell (a Float holding an integer).
-func (g *jsGen) display(js string, t hm.Type) string {
+func (g *jsGen) display(sc *jsScope, js string, t hm.Type) string {
 	nn := isNonNull(t)
 	switch {
 	case isType(t, StringType) && nn:
@@ -530,23 +536,19 @@ func (g *jsGen) display(js string, t hm.Type) string {
 	case isType(t, IntType) && nn:
 		return "String(" + js + ")"
 	}
+	if _, ok := numericVar(t); ok {
+		// A Numeric type parameter's value: which number it is comes
+		// with the call (see numericArgs).
+		kind := g.numericKind(sc, t)
+		if kind == "" {
+			kind = "void 0"
+		}
+		return "$dispNum(" + kind + ", " + js + ")"
+	}
 	if lt, ok := baseType(t).(ListType); ok && isType(lt.Type, FloatType) {
 		return "$dispFloats(" + js + ")"
 	}
 	return "$disp(" + js + ")"
-}
-
-// memberType is the declared type of a member of t, or nil.
-func memberType(t *Type, name string) hm.Type {
-	if t == nil {
-		return nil
-	}
-	scheme, ok := t.LocalSchemeOf(name)
-	if !ok {
-		return nil
-	}
-	mt, _ := scheme.Type()
-	return mt
 }
 
 // floatKind says how a field of type t displays when the runtime can't
@@ -578,7 +580,7 @@ func (g *jsGen) template(fn *jsFn, sc *jsScope, t *Template) string {
 			}
 			continue
 		}
-		parts = append(parts, g.display(vals[i], staticType(p.Expr)))
+		parts = append(parts, g.display(sc, vals[i], staticType(p.Expr)))
 		i++
 	}
 	if len(parts) == 0 {
@@ -641,11 +643,11 @@ func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
 		}
 	}
 	if _, ok := fn.mod.decls[name]; !ok {
-		if q := fn.mod.gql[name]; q != nil {
+		if q := fn.file.gql[name]; q != nil {
 			return jsRef{kind: refGQLNamespace, gql: q}
 		}
 	}
-	if d, ns, ok := g.lookupTop(fn.mod, name); ok && (d != nil || ns != nil) {
+	if d, ns, ok := g.lookupTop(fn.file, name); ok && (d != nil || ns != nil) {
 		if ns != nil {
 			return jsRef{kind: refNamespace, ns: ns}
 		}
@@ -655,14 +657,14 @@ func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
 		return jsRef{kind: refBuiltin, def: &def}
 	}
 	// Unqualified imports never shadow builtins.
-	if q, f := gqlRoot(fn.mod, name); f != nil {
+	if q, f := gqlRoot(fn.file, name); f != nil {
 		return jsRef{kind: refGQLRoot, gql: q, gqlField: f}
 	}
-	if d := g.gqlEnum(fn.mod, name); d != nil {
+	if d := g.gqlEnum(fn.file, name); d != nil {
 		return jsRef{kind: refTop, decl: d}
 	}
 	if name == "Mutation" {
-		if q := gqlMutationRoot(fn.mod); q != nil {
+		if q := gqlMutationRoot(fn.file); q != nil {
 			return jsRef{kind: refGQLMutation, gql: q}
 		}
 	}
@@ -712,6 +714,17 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 		return g.failAt(s, "module %s used as a value", s.Name)
 	case refGQLRoot, refGQLMutation:
 		return g.gqlOutsideQueryBlock(s)
+	case refNone:
+		if in := gqlInputRef(s.GetInferredType(), s.Name, called); in != "" {
+			return in
+		}
+		if enum := namedType(s.GetInferredType()); enum != nil && enum.Kind == EnumKind && enum.SourceSchema != nil && enumHasValue(enum, s.Name) {
+			// An import's enum value, bound unqualified where no enum
+			// was expected (`let f = NAME`).
+			if ref, ok := g.typeRef(enum); ok {
+				return ref + jsMember(s.Name)
+			}
+		}
 	}
 	if mod, ok := builtinImport(s.Name); ok {
 		if msg := jsUnsupportedStatic(mod); msg != "" {
@@ -819,6 +832,11 @@ func (g *jsGen) selectExpr(fn *jsFn, sc *jsScope, s *Select, auto bool) string {
 	if js, ok := g.builtinStatic(fn, sc, s, nil, called); ok {
 		return js
 	}
+	if g.gqlInputNamespace(fn, sc, s.Receiver) {
+		if in := gqlInputRef(s.GetInferredType(), s.Field.Name, called); in != "" {
+			return in
+		}
+	}
 	if g.selectsGraphQLJS(fn, sc, s) {
 		return g.gqlOutsideQueryBlock(s)
 	}
@@ -891,6 +909,9 @@ func (g *jsGen) objectMember(fn *jsFn, n SourceLocatable, recv string, recvType 
 	}
 	ft := jsFnType(memberType)
 	switch {
+	case ft == nil && tt != nil && tt.Kind == InputKind:
+		// An input object's field left out is absent, and reads as null.
+		return "(" + recv + jsMember(name) + " ?? null)"
 	case ft == nil:
 		return recv + jsMember(name)
 	case len(paramNames(ft)) == 0 && ft.Block() == nil:
@@ -907,6 +928,10 @@ func (g *jsGen) objectMember(fn *jsFn, n SourceLocatable, recv string, recvType 
 	case called:
 		return recv + jsMember(name) + "()"
 	default:
+		if tt != nil && tt.Kind == InterfaceKind {
+			// Called later in the interface's parameter order.
+			name = g.ifaceMethod(tt, name)
+		}
 		return "$bind(" + recv + ", " + jsQuote(name) + ")"
 	}
 }
@@ -970,6 +995,11 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			break
 		}
 		ref := g.resolve(fn, sc, f.Name)
+		if ref.kind == refNone {
+			if in := gqlInputType(c.Fun.GetInferredType(), f.Name); in != nil {
+				return g.gqlInput(fn, sc, c, in)
+			}
+		}
 		if ref.kind != refLocal && ref.kind != refMember && ref.kind != refTop {
 			if hook := builtinScalarCtor(f.Name, ft); hook != "" {
 				return hook + "(" + g.callArgs(fn, sc, c, paramNames(ft)) + ")"
@@ -982,45 +1012,48 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			}
 			if f.Name == "toString" && len(c.Args) == 1 && c.BlockArg == nil {
 				v := g.expr(fn, sc, c.Args[0].Value)
-				return g.display(v, staticType(c.Args[0].Value))
+				return g.display(sc, v, staticType(c.Args[0].Value))
 			}
 			if f.Name == "assert" {
 				return g.assertCall(fn, sc, c)
 			}
 			if f.Name == "print" && len(c.Args) == 1 && c.BlockArg == nil {
 				v := g.expr(fn, sc, c.Args[0].Value)
-				return "$print(" + g.display(v, staticType(c.Args[0].Value)) + ")"
+				return "$print(" + g.display(sc, v, staticType(c.Args[0].Value)) + ")"
 			}
 			return g.builtinCall(fn, sc, ref.def, "$fn."+ref.def.Name, "", c, nil)
 		case refMember:
 			if ref.class.scalar {
 				md := ref.class.methodDecls[ref.member]
 				g.use(md)
-				args := g.callArgs(fn, sc, c, paramNames(ft))
+				args := g.calleeArgs(fn, sc, c, paramNames(ft), funcBase(ref.class.methods[ref.member]))
 				return g.wrapBreak(fn, md.js+"("+joinArgs(ref.self, args)+")")
 			}
 			if ref.class.getter(ref.member) {
 				return ref.self + jsMember(ref.member)
 			}
-			args := g.callArgs(fn, sc, c, paramNames(ft))
+			args := g.calleeArgs(fn, sc, c, paramNames(ft), funcBase(ref.class.methods[ref.member]))
 			return g.wrapBreak(fn, ref.self+jsMember(ref.member)+"("+args+")")
 		case refTop:
 			d := ref.decl
 			g.use(d)
 			switch d.kind {
 			case jsDeclFunc:
-				return g.wrapBreak(fn, d.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+				return g.wrapBreak(fn, d.js+"("+g.calleeArgs(fn, sc, c, paramNames(ft), declFunc(d))+")")
 			case jsDeclClass:
 				return g.wrapBreak(fn, d.js+"$new("+g.callArgs(fn, sc, c, paramNames(ft))+")")
 			}
 		case refLocal:
-			return g.wrapBreak(fn, ref.v.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+			return g.wrapBreak(fn, ref.v.js+"("+g.calleeArgs(fn, sc, c, paramNames(ft), ref.v.fn)+")")
 		case refGQLRoot:
 			return g.gqlOutsideQueryBlock(c)
 		}
 	case *Select:
 		if f.staticOwner != nil {
 			return g.staticCall(fn, sc, f, c)
+		}
+		if in := gqlInputType(c.Fun.GetInferredType(), f.Field.Name); in != nil && g.gqlInputNamespace(fn, sc, f.Receiver) {
+			return g.gqlInput(fn, sc, c, in)
 		}
 		if g.selectsGraphQLJS(fn, sc, f) {
 			return g.gqlOutsideQueryBlock(c)
@@ -1036,7 +1069,7 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			g.use(d)
 			switch d.kind {
 			case jsDeclFunc:
-				return g.wrapBreak(fn, d.js+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+				return g.wrapBreak(fn, d.js+"("+g.calleeArgs(fn, sc, c, paramNames(ft), declFunc(d))+")")
 			case jsDeclClass:
 				return g.wrapBreak(fn, d.js+"$new("+g.callArgs(fn, sc, c, paramNames(ft))+")")
 			}
@@ -1046,7 +1079,7 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 		recvType := f.Receiver.GetInferredType()
 		if md := g.scalarMethod(recvType, f.Field.Name); md != nil {
 			recv := g.expr(fn, sc, f.Receiver)
-			args := g.argsAfter(fn, sc, c, paramNames(ft), &recv)
+			args := g.calleeArgsAfter(fn, sc, c, paramNames(ft), funcBase(md.class.methods[f.Field.Name]), &recv)
 			return g.wrapBreak(fn, g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
 				return md.js + "(" + joinArgs(r, args) + ")"
 			}))
@@ -1068,7 +1101,11 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 		}
 		recv := g.expr(fn, sc, f.Receiver)
 		var out string
-		args := g.argsAfter(fn, sc, c, paramNames(ft), &recv)
+		var callee *FunctionBase
+		if cls, _ := g.classForType(recvType); cls != nil {
+			callee = funcBase(cls.methods[f.Field.Name])
+		}
+		args := g.calleeArgsAfter(fn, sc, c, paramNames(ft), callee, &recv)
 		out = g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
 			if tt := namedType(recvType); tt != nil {
 				if cls := g.classOfType(tt); cls != nil {
@@ -1084,7 +1121,12 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 					return "$prop(" + r + ", " + jsQuote(f.Field.Name) + ")"
 				}
 			}
-			return r + jsMember(f.Field.Name) + "(" + args + ")"
+			member := f.Field.Name
+			if tt := namedType(recvType); tt != nil && tt.Kind == InterfaceKind {
+				// The arguments are in the interface's order.
+				member = g.ifaceMethod(tt, member)
+			}
+			return r + jsMember(member) + "(" + args + ")"
 		})
 		return g.wrapBreak(fn, out)
 	}
@@ -1109,15 +1151,29 @@ func (g *jsGen) wrapBreak(fn *jsFn, call string) string {
 	}
 	id := fn.pendingBreak
 	fn.pendingBreak = 0
-	return fmt.Sprintf("$catchBreak(%d, () => %s)", id, call)
+	// The block, written in the call, sees the token of this evaluation of
+	// it: its break exits this call, not a recursive one of the same code.
+	return fmt.Sprintf("$catchBreak((%s) => %s)", breakToken(id), call)
+}
+
+// breakToken names the object identifying one evaluation of the call a
+// block argument is passed to, which a `break` in the block throws.
+func breakToken(id int) string {
+	return fmt.Sprintf("$brk%d", id)
 }
 
 // argsAfter compiles a call's arguments after its callee or receiver: if
 // they need statements, those run before the call expression, so the
 // callee and receiver are evaluated into temporaries first.
 func (g *jsGen) argsAfter(fn *jsFn, sc *jsScope, c *FunCall, params []string, before ...*string) string {
+	return g.calleeArgsAfter(fn, sc, c, params, nil, before...)
+}
+
+// calleeArgsAfter is argsAfter for a call of the function callee declares
+// (see calleeArgs).
+func (g *jsGen) calleeArgsAfter(fn *jsFn, sc *jsScope, c *FunCall, params []string, callee *FunctionBase, before ...*string) string {
 	var args string
-	lines := fn.capture(func() { args = g.callArgs(fn, sc, c, params) })
+	lines := fn.capture(func() { args = g.calleeArgs(fn, sc, c, params, callee) })
 	if len(lines) > 0 {
 		for _, b := range before {
 			*b = g.spill(fn, *b)
@@ -1130,9 +1186,49 @@ func (g *jsGen) argsAfter(fn *jsFn, sc *jsScope, c *FunCall, params []string, be
 // callArgs compiles a call's arguments (and block) into the callee's
 // parameter order.
 func (g *jsGen) callArgs(fn *jsFn, sc *jsScope, c *FunCall, params []string) string {
+	return g.calleeArgs(fn, sc, c, params, nil)
+}
+
+// calleeArgs is callArgs for a call of the function callee declares, if
+// known: after its parameters come the arguments saying which numbers its
+// Numeric type parameters stand for (see numericArgs).
+func (g *jsGen) calleeArgs(fn *jsFn, sc *jsScope, c *FunCall, params []string, callee *FunctionBase) string {
 	if c == nil {
 		return ""
 	}
+	args := g.callArgSlots(fn, sc, c, params)
+	if c.BlockArg != nil {
+		args = append(args, g.blockArg(fn, sc, c.BlockArg))
+	}
+	if callee != nil {
+		if kinds := g.numericArgs(sc, callee, c); len(kinds) > 0 {
+			width := len(callee.Args)
+			if callee.BlockParam != nil {
+				width++
+			}
+			for len(args) < width {
+				args = append(args, "")
+			}
+			args = append(args, kinds...)
+		}
+	}
+	// Trim trailing missing arguments; fill gaps.
+	last := len(args) - 1
+	for last >= 0 && args[last] == "" {
+		last--
+	}
+	args = args[:last+1]
+	for i := range args {
+		if args[i] == "" {
+			args[i] = "void 0"
+		}
+	}
+	return strings.Join(args, ", ")
+}
+
+// callArgSlots compiles a call's arguments into the callee's parameter
+// order, one slot for each parameter at least: "" for one not passed.
+func (g *jsGen) callArgSlots(fn *jsFn, sc *jsScope, c *FunCall, params []string) []string {
 	slots := map[string]int{}
 	for i, p := range params {
 		slots[p] = i
@@ -1187,21 +1283,7 @@ func (g *jsGen) callArgs(fn *jsFn, sc *jsScope, c *FunCall, params []string) str
 	for i, idx := range at {
 		args[idx] = vals[i]
 	}
-	if c.BlockArg != nil {
-		args = append(args, g.blockArg(fn, sc, c.BlockArg))
-	}
-	// Trim trailing missing arguments; fill gaps.
-	last := len(args) - 1
-	for last >= 0 && args[last] == "" {
-		last--
-	}
-	args = args[:last+1]
-	for i := range args {
-		if args[i] == "" {
-			args[i] = "void 0"
-		}
-	}
-	return strings.Join(args, ", ")
+	return args
 }
 
 // builtinCall calls a runtime builtin: recv (for a method) first, then the
@@ -1229,7 +1311,7 @@ func (g *jsGen) staticCall(fn *jsFn, sc *jsScope, s *Select, c *FunCall) string 
 		if st.class.getter(s.Field.Name) {
 			return recv + jsMember(s.Field.Name)
 		}
-		args := g.callArgs(fn, sc, c, paramNames(jsFnType(s.GetInferredType())))
+		args := g.calleeArgs(fn, sc, c, paramNames(jsFnType(s.GetInferredType())), funcBase(st.class.methods[s.Field.Name]))
 		return g.wrapBreak(fn, recv+jsMember(s.Field.Name)+"("+args+")")
 	}
 	if def, ok := builtinStaticDef(s.staticOwner, s.Field.Name); ok {
@@ -1289,7 +1371,7 @@ func (g *jsGen) blockArgFn(fn *jsFn, sc *jsScope, b *BlockArg) string {
 	if b.query != nil {
 		return g.queryBlock(fn, sc, b)
 	}
-	bfn := g.newFn(fn, fn.mod, true)
+	bfn := g.newFn(fn, fn.file, true)
 	g.fnID++
 	bfn.breakID = g.fnID
 	bsc := newJSScope(sc)
@@ -1340,7 +1422,7 @@ func indent(s string, n int) string {
 
 // closure compiles a nested function declaration to an arrow function.
 func (g *jsGen) closure(fn *jsFn, sc *jsScope, fb *FunctionBase, name string) string {
-	cfn := g.newFn(fn, fn.mod, false)
+	cfn := g.newFn(fn, fn.file, false)
 	csc := newJSScope(sc)
 	params := g.params(cfn, csc, fb)
 	g.functionBody(cfn, csc, fb.Body)
@@ -1426,11 +1508,34 @@ func (g *jsGen) caseExpr(fn *jsFn, sc *jsScope, c *Case) string {
 		}
 	}
 	result := fn.temp()
+	// A String, an ID and a custom scalar are all strings at runtime: where
+	// the operand may be two of them, or the arms name two, the JS backend
+	// can't tell which a string is.
+	stringTypes := map[*Type]bool{}
+	if !c.NoOperand {
+		operand := baseType(c.Expr.GetInferredType())
+		members := []hm.Type{operand}
+		if opts, ok := unionOptions(operand); ok {
+			members = opts
+		}
+		for _, m := range members {
+			if tt := stringPatternType(m); tt != nil {
+				stringTypes[tt] = true
+			}
+		}
+	}
+	for _, clause := range c.Clauses {
+		if clause.IsTypePattern() && clause.decodedPatternType == nil {
+			if tt := stringPatternType(clause.matchType); tt != nil {
+				stringTypes[tt] = true
+			}
+		}
+	}
 	var emitClauses func(i int)
 	emitClauses = func(i int) {
 		if i >= len(c.Clauses) {
 			if c.exhaustive {
-				fn.emit("$raise(\"no case matched\");")
+				fn.emit("$runtimeError(\"no case matched\");")
 			} else {
 				fn.emit(result + " = null;")
 			}
@@ -1457,6 +1562,9 @@ func (g *jsGen) caseExpr(fn *jsFn, sc *jsScope, c *Case) string {
 				t = clause.resolvedMemberType
 			}
 			cond = g.typeTest(clause, subject, t)
+			if len(stringTypes) > 1 && stringPatternType(t) != nil {
+				cond = "$stringArm(" + subject + ")"
+			}
 		} else {
 			v := g.expr(fn, sc, clause.Value)
 			if c.NoOperand {
@@ -1485,6 +1593,22 @@ func (g *jsGen) caseExpr(fn *jsFn, sc *jsScope, c *Case) string {
 	return result
 }
 
+// stringPatternType returns the type a pattern of type t names when its
+// values are strings at runtime (String, ID, a custom scalar), or nil.
+func stringPatternType(t hm.Type) *Type {
+	tt := namedType(t)
+	if tt == nil || tt.SourceSchema != nil {
+		return nil
+	}
+	switch {
+	case tt == StringType, tt == IDType:
+		return tt
+	case tt.Kind == ScalarKind && !isPrimitiveScalar(tt) && tt != ListTypeModule && tt != MapTypeModule:
+		return tt
+	}
+	return nil
+}
+
 // typeTest is a JS test that subject's value has type t.
 func (g *jsGen) typeTest(n SourceLocatable, subject string, t hm.Type) string {
 	switch tt := t.(type) {
@@ -1494,13 +1618,13 @@ func (g *jsGen) typeTest(n SourceLocatable, subject string, t hm.Type) string {
 		// Every test below already fails for null.
 		return g.typeTest(n, subject, tt.Type)
 	case ListType:
-		// Values don't record element types: a list matches when its
-		// elements do (so an empty list matches the first list arm).
+		// A list matches by the element type it recorded (see elemTag),
+		// or, where it recorded none, by its elements.
 		el := g.elemTest(n, tt.Type)
 		if el == "true" {
 			return "Array.isArray(" + subject + ")"
 		}
-		return "(Array.isArray(" + subject + ") && " + subject + ".every(($e) => " + el + "))"
+		return fmt.Sprintf("(Array.isArray(%s) && $elemsAre(%s, %d, ($e) => %s))", subject, subject, g.elemPattern(tt.Type), el)
 	case GraphQLListType:
 		return "Array.isArray(" + subject + ")"
 	case hm.TypeVariable:
@@ -1510,13 +1634,113 @@ func (g *jsGen) typeTest(n SourceLocatable, subject string, t hm.Type) string {
 		if el == "true" {
 			return "(" + subject + " instanceof Map)"
 		}
-		return "(" + subject + " instanceof Map && [..." + subject + ".values()].every(($e) => " + el + "))"
+		return fmt.Sprintf("(%s instanceof Map && $elemsAre(%s, %d, ($e) => %s))", subject, subject, g.elemPattern(tt.Type), el)
 	case *RecordType:
-		return "$isRecord(" + subject + ")"
+		return g.recordTest(n, subject, tt)
 	case *Type:
+		if tt.Named == "" && isRecordModule(tt) {
+			return g.recordTest(n, subject, tt.AsRecord())
+		}
 		return g.namedTypeTest(n, subject, tt)
 	}
 	return g.failAt(n, "unsupported type pattern %s", t)
+}
+
+// recordTest tests that subject is a record of exactly rec's fields, each
+// holding a value of its type.
+func (g *jsGen) recordTest(n SourceLocatable, subject string, rec *RecordType) string {
+	keys := make([]string, len(rec.Fields))
+	tests := []string{"$isRecord(" + subject + ")"}
+	for i, f := range rec.Fields {
+		keys[i] = jsQuote(f.Key)
+	}
+	tests = append(tests, "$hasFields("+subject+", ["+strings.Join(keys, ", ")+"])")
+	for _, f := range rec.Fields {
+		ft, mono := f.Value.Type()
+		if !mono {
+			return g.failAt(n, "unsupported record pattern field %s", f.Key)
+		}
+		field := subject + jsMember(f.Key)
+		test := g.typeTest(n, field, ft)
+		if test == "true" {
+			continue
+		}
+		if !isNonNull(ft) {
+			test = "(" + field + " == null || " + test + ")"
+		}
+		tests = append(tests, test)
+	}
+	return "(" + strings.Join(tests, " && ") + ")"
+}
+
+// A list or map records the element type it is built with, as the
+// interpreter's do (see recordedElemType), so that `[1, x]`, with x an Int,
+// matches `[Int]!` and not `[Int!]!` whatever it holds. The JS backend
+// records it where it builds one from its static type: literals and
+// concatenations. Element types are numbered (elemTag), as are the element
+// types of list and map patterns (elemPattern); $ET says, per pattern,
+// which recorded types fit it (elemTable). A list built elsewhere, or with
+// type variables in its type, matches by its elements.
+
+// elemTag returns the number of the element type a list or map of static
+// type t records, or -1 where it records none.
+func (g *jsGen) elemTag(t hm.Type) int {
+	if t == nil {
+		return -1
+	}
+	// An empty literal's element type is fixed later, through a weak
+	// variable.
+	elem := recordedElemType(hm.ResolveWeak(t))
+	if elem != nil {
+		elem = hm.ResolveWeak(elem)
+	}
+	if holdsTypeVars(elem) {
+		return -1
+	}
+	return internType(&g.elemTags, elem)
+}
+
+// tagged is js, a list or map just built as a value of static type t, with
+// its element type recorded.
+func (g *jsGen) tagged(js string, t hm.Type) string {
+	if tag := g.elemTag(t); tag >= 0 {
+		return fmt.Sprintf("$tag(%s, %d)", js, tag)
+	}
+	return js
+}
+
+// elemPattern returns the number of a list or map pattern's element type.
+func (g *jsGen) elemPattern(t hm.Type) int {
+	return internType(&g.elemPats, t)
+}
+
+func internType(types *[]hm.Type, t hm.Type) int {
+	for i, have := range *types {
+		if have.Eq(t) {
+			return i
+		}
+	}
+	*types = append(*types, t)
+	return len(*types) - 1
+}
+
+// elemTable is $ET: for each pattern element type, the recorded element
+// types that fit it.
+func (g *jsGen) elemTable() string {
+	if len(g.elemPats) == 0 {
+		return ""
+	}
+	rows := make([]string, len(g.elemPats))
+	for p, want := range g.elemPats {
+		var fit []string
+		for t, have := range g.elemTags {
+			if typeFits(have, want) {
+				fit = append(fit, strconv.Itoa(t))
+			}
+		}
+		rows[p] = "new Set([" + strings.Join(fit, ", ") + "])"
+	}
+	return "const $ET = [" + strings.Join(rows, ", ") + "];\n"
 }
 
 // elemTest tests "$e", an element of a list or map, against t.
@@ -1658,7 +1882,7 @@ func (g *jsGen) rescue(fn *jsFn, sc *jsScope, r *RescueExpr) string {
 // value. It runs in the middle of the code that emitted, like a block called
 // there; inference keeps it from leaving with return, break or continue.
 func (g *jsGen) handlerFn(fn *jsFn, sc *jsScope, binding string, body Node) string {
-	hfn := g.newFn(fn, fn.mod, true)
+	hfn := g.newFn(fn, fn.file, true)
 	hsc := newJSScope(sc)
 	js := hfn.local(binding)
 	v := hsc.bind(binding, js)
@@ -1700,7 +1924,7 @@ func (g *jsGen) returnExpr(fn *jsFn, sc *jsScope, r *Return) string {
 		return g.failAt(r, "return outside a function")
 	}
 	target.catchReturn = true
-	fn.emit(fmt.Sprintf("throw new $Return(%d, %s);", target.id, v))
+	fn.emit(fmt.Sprintf("throw new $Return(%s, %s);", target.returnToken(), v))
 	return "null"
 }
 
@@ -1727,7 +1951,7 @@ func (g *jsGen) breakExpr(fn *jsFn, sc *jsScope, val Node, has bool) string {
 		return g.failAt(val, "break outside a block")
 	}
 	b.usedBreak = true
-	fn.emit(fmt.Sprintf("throw new $Break(%d, %s);", b.breakID, v))
+	fn.emit(fmt.Sprintf("throw new $Break(%s, %s);", breakToken(b.breakID), v))
 	return "null"
 }
 
@@ -1900,9 +2124,21 @@ func (g *jsGen) record(fn *jsFn, sc *jsScope, o *ObjectLiteral) string {
 		}
 		rsc.vars[f.Name.Name] = &jsVar{js: values[idx]}
 	}
+	fields := make([]int, len(o.Fields))
+	for i := range fields {
+		fields[i] = i
+	}
+	if o.input != nil {
+		// A value of the input, its fields in the input's order, as its
+		// constructor builds it.
+		slices.SortStableFunc(fields, func(a, b int) int {
+			return inputFieldIndex(o.input, o.Fields[a].Name.Name) - inputFieldIndex(o.input, o.Fields[b].Name.Name)
+		})
+	}
 	var parts []string
 	var floats []string
-	for i, f := range o.Fields {
+	for _, i := range fields {
+		f := o.Fields[i]
 		parts = append(parts, jsPropName(f.Name.Name)+": "+values[i])
 		if kind := floatKind(memberType(o.Mod, f.Name.Name)); kind != "" && f.funDecl() == nil {
 			floats = append(floats, jsQuote(f.Name.Name)+": "+jsQuote(kind))
@@ -1917,18 +2153,6 @@ func (g *jsGen) record(fn *jsFn, sc *jsScope, o *ObjectLiteral) string {
 }
 
 // --- operators ---
-
-func isNullLiteral(n Node) bool {
-	switch v := n.(type) {
-	case *Null:
-		return true
-	case *Grouped:
-		return isNullLiteral(v.Expr)
-	case *Coerce:
-		return isNullLiteral(v.Expr)
-	}
-	return false
-}
 
 func (g *jsGen) equality(fn *jsFn, sc *jsScope, left, right Node, negate bool) string {
 	for _, side := range []Node{left, right} {
@@ -1968,13 +2192,48 @@ func (g *jsGen) eqJS(l, r string, lt, rt hm.Type, rightNode Node) string {
 func (g *jsGen) arith(fn *jsFn, sc *jsScope, b *BinaryOperator, op string) string {
 	vals := g.exprs(fn, sc, []Node{b.Left, b.Right})
 	t := b.GetInferredType()
-	return arithJS(op, vals[0], vals[1], isListType(t) || isListType(b.Left.GetInferredType()),
-		isType(b.Left.GetInferredType(), IntType) && isType(b.Right.GetInferredType(), IntType))
+	lt, rt := b.Left.GetInferredType(), b.Right.GetInferredType()
+	if lt == nil || rt == nil {
+		// Without both types an Int division would silently divide as
+		// Floats (`-7 / 2` once did): refuse rather than guess.
+		return g.failAt(b, "internal error: an operand of %s has no inferred type", op)
+	}
+	if list := isListType(t) || isListType(lt); list {
+		// A concatenation records its static type, as a literal does.
+		return g.tagged(arithJS(op, vals[0], vals[1], true, "false"), t)
+	}
+	return arithJS(op, vals[0], vals[1], false, g.arithKind(sc, lt, rt))
+}
+
+// arithKind says which number `l op r` makes, for operands of types lt and
+// rt: "true" for an Int, "false" for a Float (or no number), or, for a
+// Numeric type parameter's values, the JS saying which it stands for in
+// this call ("void 0" where that isn't known; see numericArgs).
+func (g *jsGen) arithKind(sc *jsScope, lt, rt hm.Type) string {
+	if isType(lt, IntType) && isType(rt, IntType) {
+		return "true"
+	}
+	_, lv := numericVar(lt)
+	_, rv := numericVar(rt)
+	if !lv && !rv || isType(lt, FloatType) || isType(rt, FloatType) {
+		// Anything with a Float is a Float.
+		return "false"
+	}
+	vt := lt
+	if !lv {
+		vt = rt
+	}
+	if kind := g.numericKind(sc, vt); kind != "" {
+		return kind
+	}
+	return "void 0"
 }
 
 // arithJS is the JS of `l op r` for an arithmetic operator: list
-// concatenates lists, ints keeps two Ints' result an Int.
-func arithJS(op, l, r string, list, ints bool) string {
+// concatenates lists; kind (see arithKind) keeps an Int's result an Int.
+func arithJS(op, l, r string, list bool, kind string) string {
+	ints := kind == "true"
+	known := ints || kind == "false"
 	switch op {
 	case "+":
 		if list {
@@ -1983,24 +2242,37 @@ func arithJS(op, l, r string, list, ints bool) string {
 		if ints {
 			return "$int(" + l + " + " + r + ")"
 		}
+		if !known {
+			return "$nint(" + kind + ", " + l + " + " + r + ")"
+		}
 		return "(" + l + " + " + r + ")"
 	case "-":
 		if ints {
 			return "$int(" + l + " - " + r + ")"
 		}
+		if !known {
+			return "$nint(" + kind + ", " + l + " - " + r + ")"
+		}
 	case "*":
 		if ints {
 			return "$imul(" + l + ", " + r + ")"
 		}
+		if !known {
+			return "$nint(" + kind + ", " + l + " * " + r + ")"
+		}
 	case "/":
 		if ints {
 			return "$idiv(" + l + ", " + r + ")"
+		}
+		if !known {
+			return "$ndiv(" + kind + ", " + l + ", " + r + ")"
 		}
 		return "$fdiv(" + l + ", " + r + ")"
 	case "%":
 		if ints {
 			return "$imod(" + l + ", " + r + ")"
 		}
+		// The same remainder either way.
 		return "$fmod(" + l + ", " + r + ")"
 	}
 	return "(" + l + " " + op + " " + r + ")"
@@ -2036,31 +2308,24 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 			return val
 		}
 		// An Int target's value is an Int too: the result must fit it.
-		return arithJS(r.Modifier, cur, val, isListType(targetType), isType(targetType, IntType))
+		if isListType(targetType) {
+			// The list grown records the target's type.
+			return g.tagged(arithJS(r.Modifier, cur, val, true, "false"), targetType)
+		}
+		valType := r.Value.GetInferredType()
+		if valType == nil {
+			valType = targetType
+		}
+		return arithJS(r.Modifier, cur, val, false, g.arithKind(sc, targetType, valType))
 	}
 
 	// Walk the path down to its root.
-	var path []string
-	// asserted are the links written through with `!`, counted from the
-	// end of the path: they raise when null, once the value is computed.
-	asserted := map[int]bool{}
-	node := Node(r.Target)
-	for {
-		node = unwrapGrouped(node)
-		if nn, ok := node.(*NonNullAssert); ok {
-			asserted[len(path)] = true
-			node = nn.Expr
-			continue
-		}
-		sel, ok := node.(*Select)
-		if !ok {
-			break
-		}
-		path = append([]string{sel.Field.Name}, path...)
-		node = sel.Receiver
+	p, err := getPath(r.Target)
+	if err != nil {
+		return g.failAt(r, "unsupported assignment target %T", r.Target)
 	}
 	var rootRead, rootWrite string
-	switch root := node.(type) {
+	switch root := p.root.(type) {
 	case *SelfKeyword:
 		rootRead, rootWrite = "self", "self"
 	case *Symbol:
@@ -2070,7 +2335,16 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 			rootRead, rootWrite = ref.v.js, ref.v.js
 		case refMember:
 			// A bare field of self: write it through self.
-			path = append([]string{root.Name}, path...)
+			asserted := map[int]bool{}
+			for d := range p.asserted {
+				asserted[d+1] = true
+			}
+			p = &writePath{
+				root:     p.root,
+				links:    append([]writeLink{{field: root.Name}}, p.links...),
+				asserted: asserted,
+				labels:   append([]string{"self"}, p.labels...),
+			}
 			rootRead, rootWrite = "self", "self"
 		case refTop:
 			// Only top-level statements write top-level bindings.
@@ -2087,28 +2361,70 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 		default:
 			return g.failAt(r, "cannot assign %s", root.Name)
 		}
-	default:
-		return g.failAt(r, "unsupported assignment target %T", node)
 	}
-	if len(path) == 0 {
+	n := len(p.links)
+	if n == 0 {
 		fn.emit(rootWrite + " = " + combine(rootRead) + ";")
 		return rootWrite
 	}
-	// Rebuild each link: root = $set(root, a, $set(root.a, b, v)).
-	reads := []string{rootRead}
-	for i := 0; i < len(path)-1; i++ {
-		reads = append(reads, reads[i]+jsMember(path[i]))
-	}
-	for i := range reads {
-		if asserted[len(path)-i] {
-			reads[i] = "$nn(" + reads[i] + ")"
+	// Evaluate each index along the path, after the value and before the
+	// root is read, as in the interpreter (see evalPathAssignment). Then
+	// read each link down the path, and rebuild each link from the leaf up:
+	// root = $set(root, "a", $setAt(root.a, i, v)). Links written through
+	// with `!` raise when null; elements that aren't there raise too
+	// ($getAt, $setAt).
+	keys := make([]string, n)
+	for d, link := range p.links {
+		if link.index != nil {
+			// Hold the value read first, in case a key reassigns a name
+			// it reads.
+			val = g.spill(fn, val)
+			keys[d] = g.spill(fn, g.expr(fn, sc, link.index))
 		}
 	}
-	leafRead := reads[len(path)-1] + jsMember(path[len(path)-1])
-	expr := combine(leafRead)
-	for i := len(path) - 1; i >= 0; i-- {
-		expr = "$set(" + reads[i] + ", " + jsQuote(path[i]) + ", " + expr + ")"
+	target := jsQuote(p.target())
+	reads := []string{rootRead}
+	readLink := func(d int) string {
+		if p.links[d].index == nil {
+			return reads[d] + jsMember(p.links[d].field)
+		}
+		return "$getAt(" + reads[d] + ", " + keys[d] + ", " + target + ")"
+	}
+	for d := range p.links {
+		checked := d > 0 && p.links[d-1].index != nil
+		if p.asserted[d] {
+			reads[d] = "$nn(" + reads[d] + ")"
+			checked = true
+		}
+		if checked {
+			// A checked read is held, so the reads below it and the
+			// rebuild share it, and it raises here, in path order.
+			t := fn.temp()
+			fn.emit(t + " = " + reads[d] + ";")
+			reads[d] = t
+		}
+		if d < n-1 {
+			reads = append(reads, readLink(d))
+		}
+	}
+	// The write's value is the element it stores, as in the interpreter:
+	// for a compound write, the combined value, held to return it.
+	expr := val
+	if r.Modifier != "=" {
+		expr = g.spill(fn, combine(readLink(n-1)))
+	} else if val == rootWrite {
+		// `r.next = r`: the root is about to change under its name.
+		expr = g.spill(fn, val)
+	}
+	stored := expr
+	for d := n - 1; d >= 0; d-- {
+		if p.links[d].index == nil {
+			expr = "$set(" + reads[d] + ", " + jsQuote(p.links[d].field) + ", " + expr + ")"
+		} else {
+			expr = "$setAt(" + reads[d] + ", " + keys[d] + ", " + expr + ", " + target + ")"
+		}
 	}
 	fn.emit(rootWrite + " = " + expr + ";")
-	return val
+	return stored
 }
+

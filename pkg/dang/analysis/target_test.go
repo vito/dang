@@ -12,7 +12,9 @@ import (
 	"github.com/vito/dang/v2/pkg/dang/analysis"
 )
 
-const queryAsDataHint = "on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`"
+// The hint of names.dang, which imports no Live: main.dang's import of it
+// isn't names.dang's.
+const queryAsDataHint = "on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a Live app imports Live and emits `fetch(...)`)"
 
 // A directory is analysed for the target it declares: on the web target a
 // GraphQL expression is a query, and using one as its data is a type error
@@ -157,9 +159,10 @@ func TestTargetAcrossAnalyses(t *testing.T) {
 		require.Empty(t, analyze(t, "script", "main.dang"), "a script importing it, round %d", round)
 
 		// The library's error, where the app imports it: the editor shows
-		// the app's file.
+		// the app's file. Its use there fails quietly: listUsers isn't
+		// "not found".
 		diags := analyze(t, "app", "main.dang")
-		require.NotEmpty(t, diags, "round %d", round)
+		require.Len(t, diags, 1, "round %d", round)
 		require.Equal(t, "main.dang", diags[0].Path)
 		require.Equal(t, analysis.Pos{Line: 1, Column: 1}, diags[0].Range.Start)
 		require.Equal(t, filepath.Join(root, "users", "users.dang")+":4:3: `Users` (imported at app/main.dang:1) is checked for the web target: field \"map\" not found in GraphQL.Query[[{name: String!}!]!]", diags[0].Message)
@@ -167,7 +170,7 @@ func TestTargetAcrossAnalyses(t *testing.T) {
 
 		// Checking every file reports it in the library's.
 		diags = analyze(t, "app", "")
-		require.NotEmpty(t, diags)
+		require.Len(t, diags, 1)
 		require.Empty(t, diags[0].Path)
 		require.Contains(t, diags[0].Message, "`Users` (imported at app/main.dang:1) is checked for the web target: field \"map\" not found")
 	}

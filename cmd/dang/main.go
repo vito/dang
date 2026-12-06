@@ -52,7 +52,10 @@ step in between.`,
   dang
 
   # Run with debug logging enabled
-  dang --debug script.dang`,
+  dang --debug script.dang
+
+  # Type-check a module without running it
+  dang check ./my-module`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Start CPU profile if requested.
@@ -107,6 +110,7 @@ step in between.`,
 	rootCmd.Flags().StringVar(&cfg.CPUProfile, "cpuprofile", "", "Write CPU profile to file")
 
 	// Add subcommands
+	rootCmd.AddCommand(checkCmd())
 	rootCmd.AddCommand(fmtCmd())
 	rootCmd.AddCommand(initCmd())
 	rootCmd.AddCommand(migrateCmd())

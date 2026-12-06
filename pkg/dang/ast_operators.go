@@ -176,6 +176,9 @@ func (b *BinaryOperator) inferOperands(ctx context.Context, env hm.Env, fresh hm
 					return nil, err
 				}
 				b.Left, b.Right = left, right
+				if err := opaqueComparison(ctx, b.Left, lt, b.Right, rt); err != nil {
+					return nil, err
+				}
 			}
 			return NonNullTypeNode{&NamedTypeNode{nil, "Boolean", b.Loc}}.Infer(ctx, env, fresh)
 		default:
@@ -538,9 +541,9 @@ func knownNullable(t hm.Type) bool {
 }
 
 // nullableOperandError reports a nullable operand, located at the operand
-// itself. A null check only narrows a bare name holding a value (not a field,
-// call, index, or auto-called member), so for anything else the advice is to
-// bind it to a local first.
+// itself. A null check only narrows a bare name holding a value, or a stored
+// field of an immutable local (not a call, index, auto-called member or other
+// field), so for anything else the advice is to bind it to a local first.
 func (b *BinaryOperator) nullableOperandError(env hm.Env, operand Node, t hm.Type) error {
 	advice := "supply a default with ??, assert it with !, or bind it to a local with let and check that for null"
 	switch op := operand.(type) {
@@ -549,7 +552,10 @@ func (b *BinaryOperator) nullableOperandError(env hm.Env, operand Node, t hm.Typ
 			advice = "check it for null first, supply a default with ??, or assert it with !"
 		}
 	case *Select:
-		if _, onSelf := op.Receiver.(*SelfKeyword); onSelf {
+		if op.path != nil {
+			// A stored field of an immutable local narrows (narrowPath).
+			advice = "check it for null first, supply a default with ??, or assert it with !"
+		} else if _, onSelf := op.Receiver.(*SelfKeyword); onSelf {
 			advice += "; if it's a field with a default, declare it non-null (T! = default)"
 		}
 	}
@@ -1096,6 +1102,9 @@ func (e *Equality) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 			return nil, queryAsData(ctx, rt, queryAsData(ctx, lt, err))
 		}
 		e.Left, e.Right = left, right
+		if err := opaqueComparison(ctx, e.Left, lt, e.Right, rt); err != nil {
+			return nil, err
+		}
 
 		// Equality always returns a boolean
 		return NonNullTypeNode{&NamedTypeNode{nil, "Boolean", e.Loc}}.Infer(ctx, env, fresh)
@@ -1540,6 +1549,7 @@ func (u *UnaryMinus) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		}
 		if tv, ok := nonNull.Type.(hm.TypeVariable); ok && tv.IsRigid() && tv.Has(numericConstraint.Constraint) {
 			// a! from [a: Numeric]: a number, negated.
+			u.SetInferredType(exprType)
 			return exprType, nil
 		}
 		if tv, ok := nonNull.Type.(hm.TypeVariable); ok && tv.IsRigid() {
@@ -1552,6 +1562,9 @@ func (u *UnaryMinus) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		if nonNull.Type != IntType && nonNull.Type != FloatType {
 			return nil, fmt.Errorf("unary minus requires Int or Float, got %s", exprType)
 		}
+		// Typed like the operators are, so that what compiles from it
+		// knows its type: `-7 / 2` is an Int division.
+		u.SetInferredType(exprType)
 		return exprType, nil
 	})
 }
@@ -1605,6 +1618,10 @@ type NonNullAssert struct {
 	// function it holds at runtime takes no required arguments, as one
 	// accepting more than its static type may) and doesn't escape.
 	Callee bool
+
+	// selectedThrough marks an assertion selected from (`x!.f`,
+	// `x!.{{ … }}`): see markSelectedThrough.
+	selectedThrough bool
 }
 
 var _ Node = (*NonNullAssert)(nil)
@@ -1617,7 +1634,12 @@ func (n *NonNullAssert) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 		if n.Callee {
 			t, err = inferNodeWithoutAutoCall(withAllowedFn(ctx, unwrapGrouped(n.Expr)), env, fresh, n.Expr)
 		} else {
-			t, err = n.Expr.Infer(ctx, env, fresh)
+			exprCtx := ctx
+			if n.selectedThrough {
+				// `Mutation.f(…)!.{{ … }}` asserts before a selection.
+				exprCtx = withAssertedBeforeSelection(ctx, n.Expr)
+			}
+			t, err = n.Expr.Infer(exprCtx, env, fresh)
 		}
 		if err != nil {
 			return nil, err

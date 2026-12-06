@@ -449,6 +449,24 @@ Gotchas:
   `exitNarrowBody` checks them against the body's own writes (a re-run) and
   `solve` against later writes for nested functions (until their block
   scope ends) and escaping blocks.
+- A path of stored fields from an immutable local (`d.model`, narrowing.go
+  `narrowPath`) narrows without the log: `Select.infer` sets `Select.path`
+  when its receiver is such a local (no `Reassignment` rooted at its name in
+  the innermost `effFrame` body declaring it, `effFrame.node`) or path, and
+  the member is a stored field of a non-schema object; `applyNarrowings`
+  keeps a path's refinement in `Type.pathNarrowings`, keyed by path and the
+  local's declaring scheme (so a redeclaration doesn't inherit it; a
+  refinement of the local in its own frame keeps that scheme in
+  `Type.rootSchemes`, which `Type.Add` clears).
+- Expected types that depend on the callee's result (`resultHint`,
+  expected_type.go): `emit` hands its operand "what values of this type
+  constructor go to here", and `FunCall.Infer` hands a method's receiver what
+  is expected of the call when the method returns its receiver's own type
+  and its parameters hold the type's parameters only contravariantly
+  (`withReceiverHint`, `returnsReceiver`), so `x.map { … }.rescuing { … }`
+  pins map's result.
+  `FunCall.pinResultToExpected` and `blockResultHint` resolve them through
+  `expectedResultOf`; `expectedTypeOf` sees only plain ones.
 - `Coerce` wraps field values after inference; look through it
   (`FieldDecl.funDecl`) when you need the `FunDecl`.
 - Effects attach to fresh function types only (`attachEffects` on
@@ -460,10 +478,14 @@ Gotchas:
 `Type.Eq` is plain equality: named types compare by pointer, anonymous
 records structurally — and only against other anonymous records (or a
 GraphQL input object, which is plain data). A record of a named type's
-shape is *not* that type. Subtyping lives in `hm.Assignable`
-(`hm/unify.go`): after `Eq` fails it walks `have.Supertypes()`, which for
-an object returns the interfaces it implements and the unions it belongs to
-(and for an interface, its parent interfaces). So a `User` passes where a
+shape is *not* that type. A record literal whose expected type is an input
+(`ObjectLiteral.expectedInput`) is typed as that input instead: each field
+checked against the input's (`FieldDecl.ContextInferredType`), required
+fields required, the rest absent, as the constructor's arguments are.
+Subtyping lives in `hm.Assignable` (`hm/unify.go`): after `Eq` fails it
+walks `have.Supertypes()`, which for an object returns the interfaces it
+implements and the unions it belongs to (and for an interface, its parent
+interfaces). So a `User` passes where a
 `Node` is expected, never the reverse. When adding a subtyping
 relationship, the *more specific* type lists the more general one among its
 `Supertypes()`.

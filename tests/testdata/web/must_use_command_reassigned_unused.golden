@@ -1,0 +1,10 @@
+Error: this command is never performed: nothing reads `c`; a command does nothing until it is emitted: `emit` it
+  --> web/must_use_command_reassigned_unused.dang:7:3
+     |
+   5 | # replaces what the local held without reading it.
+   6 | update(msg: String!): String! emits Cmd[String!] {
+   7 |   let c = fetch(users.{{name}}).map { us => us[0]!.name }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   8 |   c = fetch(users.{{name}}).map { us => msg }
+   9 |   msg
+     |

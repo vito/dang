@@ -113,7 +113,13 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 		c.implicit = nil
 		// The callee is a call position: a function value here does not escape.
 		markCalled(c.Fun)
-		fun, err := c.Fun.Infer(withAllowedFn(ctx, unwrapGrouped(c.Fun)), env, fresh)
+		funCtx := withAllowedFn(ctx, unwrapGrouped(c.Fun))
+		if sel, ok := c.Fun.(*Select); ok {
+			// What's expected of a method returning its receiver's type
+			// is expected of the receiver.
+			funCtx = withReceiverHint(funCtx, c, sel)
+		}
+		fun, err := c.Fun.Infer(funCtx, env, fresh)
 		if err != nil {
 			return nil, err
 		}
@@ -169,6 +175,18 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 			return nil, notCallableError(c.Fun, fun)
 		}
 	})
+}
+
+// dataReaderOf is the verb of the builtin that reads any value as data
+// callee names (see dataReaders), or "".
+func dataReaderOf(callee Node) string {
+	switch f := unwrapGrouped(callee).(type) {
+	case *Symbol:
+		return f.readsData
+	case *Select:
+		return f.readsData
+	}
+	return ""
 }
 
 func allFunctionTypes(ts []hm.Type) bool {
@@ -279,14 +297,14 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.Fu
 // pinResultToExpected is pinToExpected for the type expected of the call's
 // result.
 func (c *FunCall) pinResultToExpected(ctx context.Context, ft *hm.FunctionType) *hm.FunctionType {
-	want := expectedTypeOf(ctx, c)
-	if !concreteHint(want) {
-		return nil
-	}
 	ret := ft.Ret(false)
 	if sel, ok := c.Fun.(*Select); ok && sel.NullableReceiver {
 		// The call's result is null when the receiver is.
 		ret, _ = stripNonNull(ret)
+	}
+	want := expectedResultOf(ctx, c, ret)
+	if !concreteHint(want) {
+		return nil
 	}
 	own := hm.TypeVarSet{}
 	for tv := range typeArgVars(ret) {
@@ -338,13 +356,13 @@ func (c *FunCall) blockResultHint(ctx context.Context, ft *hm.FunctionType) hm.T
 	if block == nil || concreteHint(block.Ret(false)) {
 		return nil
 	}
-	want := expectedTypeOf(ctx, c)
-	if !concreteHint(want) {
-		return nil
-	}
 	ret := ft.Ret(false)
 	if sel, ok := c.Fun.(*Select); ok && sel.NullableReceiver {
 		ret, _ = stripNonNull(ret)
+	}
+	want := expectedResultOf(ctx, c, ret)
+	if !concreteHint(want) {
+		return nil
 	}
 	subs, err := hm.AssignableUncommitted(ret, want)
 	if err != nil {
@@ -430,6 +448,11 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		if scheme, has := argRecord.SchemeOf(k); has {
 			paramType, _ := scheme.Type()
 			effectArg(ctx, calleeNameOf(c.Fun), paramType, argType, arg.Value)
+		}
+		if verb := dataReaderOf(c.Fun); verb != "" {
+			if err := opaqueRead(ctx, verb, argType, arg.Value); err != nil {
+				return nil, err
+			}
 		}
 		c.Args[i].Value = coerced
 		if subs != nil {
@@ -655,6 +678,12 @@ func (c *FunCall) inferBlockArg(ctx context.Context, env hm.Env, fresh hm.Freshe
 	// Set expected return type on the block arg
 	c.BlockArg.ExpectedReturnType = expectedFnType.Ret(false)
 	c.BlockArg.toDang = effectOf(ft) != nil
+
+	// A callee with nowhere to put the block's result drops it, as each
+	// does (must_use.go).
+	if dropsBlockResult(ft) {
+		ctx = withDropped(ctx, c.BlockArg.BodyNode)
+	}
 
 	// Now infer the block arg with these constraints
 	inferredType, err := c.BlockArg.Infer(ctx, env, fresh)
@@ -1132,6 +1161,10 @@ type Symbol struct {
 	// query block (see implicit_query.go).
 	called   bool
 	implicit *queryPlan
+
+	// readsData is the verb of a builtin that reads any value as data
+	// (toString, print), when the name is one (see dataReaders).
+	readsData string
 }
 
 var _ Node = (*Symbol)(nil)
@@ -1174,6 +1207,10 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if _, failed := t.(poisonType); failed {
 			// Its declaration failed, and said so.
 			return nil, &poisonedError{Name: s.Name}
+		}
+		s.readsData = dataReaders[scheme]
+		if err := webSymbol(ctx, s, scheme, t); err != nil {
+			return nil, err
 		}
 		// A way into a GraphQL import, unless this names a field of a
 		// selection, read off the selected type itself.
@@ -1316,6 +1353,13 @@ type Select struct {
 	// query block (see implicit_query.go).
 	called   bool
 	implicit *queryPlan
+
+	// readsData: see Symbol's (JSON.encode).
+	readsData string
+
+	// path is set when the selection reads a path of stored fields from an
+	// immutable local, which a null check narrows (see narrowPath).
+	path *narrowPath
 }
 
 var _ Node = (*Select)(nil)
@@ -1418,6 +1462,8 @@ func importedModuleDeclarations(t TypeScope) *Type {
 }
 
 func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	d.readsData = ""
+	d.path = nil
 	return WithInferErrorHandling(d, func() (hm.Type, error) {
 		// Every Select has a receiver: bare names are Symbols.
 		if d.Receiver == nil {
@@ -1443,6 +1489,10 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			// Outside that, resolution falls through to normal receiver
 			// inference.
 			if scheme, isStatic := owner.StaticScheme(d.Field.Name); isStatic && staticMemberAccessible(ctx, owner, d.Field.Name) {
+				d.readsData = dataReaders[scheme]
+				if err := webLacksMember(ctx, builtinNamespaceType(owner), d.Field.Name, d); err != nil {
+					return nil, err
+				}
 				t, mono := scheme.Type()
 				if !mono {
 					return nil, fmt.Errorf("Select.Infer: static %q of %s is not monomorphic", d.Field.Name, owner.Named)
@@ -1467,7 +1517,14 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 
 		// Handle normal receiver
 		markSelectedThrough(d.Receiver)
-		lt, err := d.Receiver.Infer(ctx, env, fresh)
+		recvCtx := ctx
+		if d.AutoCall {
+			// An auto-called method is a call: what's expected of a
+			// method returning its receiver's type is expected of the
+			// receiver, as for `x.f()` (see FunCall.Infer).
+			recvCtx = withReceiverHint(ctx, d, d)
+		}
+		lt, err := d.Receiver.Infer(recvCtx, env, fresh)
 		if err != nil {
 			return nil, err
 		}
@@ -1671,6 +1728,10 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if err := checkMemberAccessible(ctx, rec, d.Field.Name); err != nil {
 			return nil, err
 		}
+		d.readsData = dataReaders[scheme]
+		if err := webLacksMember(ctx, lt, d.Field.Name, d); err != nil {
+			return nil, err
+		}
 		noteDispatch(ctx, rec, d.Field.Name, d)
 		t, mono := scheme.Type()
 		if !mono {
@@ -1679,6 +1740,15 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if _, failed := t.(poisonType); failed {
 			// A member whose declaration failed, and said so.
 			return nil, &poisonedError{Name: d.Field.Name}
+		}
+		// A stored field of an immutable local's path reads the same each
+		// time, so a null check on it holds (see narrowPath).
+		if p := receiverPath(ctx, env, d.Receiver); p != nil && storedField(rec, t) {
+			d.path = &narrowPath{key: p.key + "." + d.Field.Name, root: p.root}
+			if n := activePathNarrowing(env, d.path); n != nil {
+				d.SetInferredType(n.Type)
+				return n.Type, nil
+			}
 		}
 		if d.AutoCall {
 			var err error
@@ -1791,6 +1861,13 @@ func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 						return BoundMethod{Method: fnVal, Receiver: rec}, nil
 					}
 					return val, nil
+				}
+				if obj, ok := rec.(*Object); ok {
+					if t, ok := obj.Mod.(*Type); ok && t.Kind == InputKind {
+						// An input object's field left out is absent,
+						// and reads as null.
+						return NullValue{}, nil
+					}
 				}
 				// this shouldn't happen (should be caught at type checking)
 				return nil, fmt.Errorf("module %q does not have a field %q", rec, d.Field.Name)
@@ -1927,6 +2004,11 @@ type Index struct {
 
 	// See Symbol.keepCallable: the collection's element signature governs reads.
 	keepCallable bool
+
+	// written is set on a link of a write path (see markWrittenElements):
+	// it is typed as the element itself, since the write raises where a
+	// read would be null.
+	written bool
 }
 
 var _ Node = (*Index)(nil)
@@ -1987,6 +2069,11 @@ func (i *Index) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 			if err != nil {
 				return nil, err
 			}
+		}
+
+		if i.written {
+			i.SetInferredType(elementType)
+			return elementType, nil
 		}
 
 		// Indexing can fail (out of bounds) and the receiver may be null, so
@@ -2350,7 +2437,10 @@ func (o *ObjectSelection) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 			return nil, queryAsData(outer, receiverType, err)
 		}
 		if gql {
-			// What it selects is data: nothing continues the query.
+			// What it selects is data: nothing continues the query. (A lazy
+			// inline fragment, `.{{ ... on Post }}`, narrows to an object,
+			// but checks the type with a request of its own: off a
+			// mutation, that is the mutation sent, so it ends there too.)
 			o.implicit, t, err = inferImplicitQuery(outer, env, o, t, false)
 			if err != nil {
 				return nil, err
@@ -2425,6 +2515,9 @@ func markSelectedThrough(node Node) {
 	case *Select:
 		n.selectedThrough = true
 	case *Symbol:
+		n.selectedThrough = true
+	case *NonNullAssert:
+		// Not passed on: the assertion ends its operand's expression.
 		n.selectedThrough = true
 	}
 }
@@ -2700,6 +2793,15 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 	var fieldType hm.Type
 	var err error
 
+	if t, ok := rec.(hm.Type); ok {
+		if err := checkGraphQLRun(ctx, t, field.Name, field); err != nil {
+			return nil, err
+		}
+		if err := webLacksMember(ctx, t, field.Name, field); err != nil {
+			return nil, err
+		}
+	}
+
 	if len(field.Args) > 0 {
 		// Field has arguments: infer it as the call evaluation makes,
 		// `<receiver>.field(args)`. Only the field name is looked up on the
@@ -2929,13 +3031,13 @@ func (o *ObjectSelection) evalGraphQLInlineFragments(gqlVal GraphQLValue, ctx co
 	// field, a resolved `case` operand, a `... on T` narrowing) has a chain
 	// scoped to that type, where a fragment on any other type is invalid
 	// GraphQL. Only its own fragment can match, so only that one is sent;
-	// with none, the selection fails the same way a server-reported type
-	// matching no fragment does, without a request.
+	// with none, the result is what a server-reported type matching no
+	// fragment gives (see unmatchedMember), without a request.
 	fragments := o.InlineFragments
 	if typeName, ok := gqlVal.concreteObjectTypeName(); ok && !o.IsList {
 		frag := o.fragmentFor(typeName)
 		if frag == nil {
-			return nil, fmt.Errorf("no inline fragment matched __typename %q", typeName)
+			return unmatchedMember(), nil
 		}
 		fragments = []*InlineFragment{frag}
 	}
@@ -2954,7 +3056,7 @@ func (o *ObjectSelection) evalGraphQLInlineFragments(gqlVal GraphQLValue, ctx co
 	}
 
 	// Convert results to properly-typed Objects
-	return o.convertInlineFragmentResult(result, gqlVal.Schema, gqlVal.TypeScope, gqlVal.Client)
+	return o.convertInlineFragmentResult(result, gqlVal.Schema, gqlVal.TypeScope, gqlVal.Client, gqlVal.fieldName())
 }
 
 // evalGraphQLLazyInlineFragments handles inline fragments with no field sub-selections.
@@ -3107,13 +3209,26 @@ func (o *ObjectSelection) inlineFragmentTypeNames() string {
 	return strings.Join(names, ", ")
 }
 
-// convertInlineFragmentResult converts a GraphQL response with __typename into typed Objects.
-func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *introspection.Schema, typeScope TypeScope, client graphql.Client) (Value, error) {
+// unmatchedType is the type of unmatchedMember's values.
+var unmatchedType = NewType("", ObjectKind)
+
+// unmatchedMember is a union or interface value of a type none of a
+// selection's inline fragments is on: a member the schema grew after the
+// code was checked, or one the code left out. It is an empty record, which
+// no type pattern matches, so `case … else` takes it, as under the JS
+// backend.
+func unmatchedMember() *Object {
+	return NewObject(unmatchedType)
+}
+
+// convertInlineFragmentResult converts a GraphQL response with __typename
+// into typed Objects. path is where result is in the response, for errors.
+func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *introspection.Schema, typeScope TypeScope, client graphql.Client, path string) (Value, error) {
 	// Handle list results
 	if resultSlice, ok := result.([]any); ok {
 		var elements []Value
-		for _, item := range resultSlice {
-			elem, err := o.convertInlineFragmentResult(item, schema, typeScope, client)
+		for i, item := range resultSlice {
+			elem, err := o.convertInlineFragmentResult(item, schema, typeScope, client, joinIndexPath(path, i))
 			if err != nil {
 				return nil, err
 			}
@@ -3128,12 +3243,12 @@ func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *intros
 		if result == nil {
 			return NullValue{}, nil
 		}
-		return nil, fmt.Errorf("expected map or slice from GraphQL inline fragment query, got %T", result)
+		return nil, materializeError(path, "expected object, got %s", decodedKind(result))
 	}
 
 	typeName, ok := resultMap["__typename"].(string)
 	if !ok {
-		return nil, fmt.Errorf("GraphQL inline fragment response missing __typename")
+		return nil, materializeError(path, "missing __typename")
 	}
 
 	// Find the matching fragment
@@ -3155,55 +3270,85 @@ func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *intros
 			resultObject := NewObject(resultMod)
 			concreteSchemaType := schema.Types.Get(typeName)
 			for _, field := range frag.Fields {
-				outKey := field.OutputKey()
-				if fieldValue, exists := resultMap[outKey]; exists {
-					var schemaField *introspection.Field
-					if concreteSchemaType != nil {
-						for _, candidate := range concreteSchemaType.Fields {
-							if candidate.Name == field.Name {
-								schemaField = candidate
-								break
-							}
+				var schemaField *introspection.Field
+				if concreteSchemaType != nil {
+					for _, candidate := range concreteSchemaType.Fields {
+						if candidate.Name == field.Name {
+							schemaField = candidate
+							break
 						}
 					}
-
-					// Nested selections convert as they do outside a
-					// fragment: lists, nulls, enums and further fragments
-					// included.
-					if field.Selection != nil {
-						var nestedVal Value
-						var err error
-						if len(field.Selection.InlineFragments) > 0 {
-							nestedVal, err = field.Selection.convertInlineFragmentResult(fieldValue, schema, typeScope, client)
-						} else {
-							nestedVal, err = field.Selection.convertGraphQLResultToModule(fieldValue, field.Selection.Fields, schema, schemaField, typeScope, client)
-						}
-						if err != nil {
-							return nil, fmt.Errorf("converting nested field %s: %w", field.Name, err)
-						}
-						resultObject.Bind(outKey, nestedVal, PublicVisibility)
-						continue
-					}
-
-					expectedType := ""
-					var typeRef *introspection.TypeRef
-					if schemaField != nil {
-						typeRef = schemaField.TypeRef
-						expectedType = schemaField.Directives.ExpectedType()
-					}
-					dangVal, err := graphQLResultToValue(fieldValue, typeRef, expectedType, schema, typeScope, client)
-					if err != nil {
-						return nil, fmt.Errorf("converting field %s: %w", field.Name, err)
-					}
-					resultObject.Bind(outKey, dangVal, PublicVisibility)
 				}
+				// Fields convert as they do outside a fragment: lists,
+				// nulls, enums and further fragments included.
+				val, err := field.convertResult(resultMap[field.OutputKey()], schemaField, schema, typeScope, client, path)
+				if err != nil {
+					return nil, err
+				}
+				resultObject.Bind(field.OutputKey(), val, PublicVisibility)
 			}
 
 			return resultObject, nil
 		}
 	}
 
-	return nil, fmt.Errorf("no inline fragment matched __typename %q", typeName)
+	return unmatchedMember(), nil
+}
+
+// convertResult converts the value of a selected field, raw, of the object
+// at path in a GraphQL response; schemaField is its schema field, if known.
+// A field the response leaves out is null, and a null where the field's
+// type allows none raises (see gqlCheckNulls).
+func (field *FieldSelection) convertResult(raw any, schemaField *introspection.Field, schema *introspection.Schema, typeScope TypeScope, client graphql.Client, path string) (Value, error) {
+	at := joinFieldPath(path, field.OutputKey())
+	var typeRef *introspection.TypeRef
+	expectedType := ""
+	if schemaField != nil {
+		typeRef = schemaField.TypeRef
+		expectedType = schemaField.Directives.ExpectedType()
+	}
+	if err := gqlCheckNulls(raw, typeRef, at); err != nil {
+		return nil, err
+	}
+	sel := field.Selection
+	switch {
+	case sel != nil && len(sel.InlineFragments) > 0:
+		return sel.convertInlineFragmentResult(raw, schema, typeScope, client, at)
+	case sel != nil:
+		// A list converts element by element (see
+		// convertGraphQLResultToModule).
+		return sel.convertGraphQLResultToModule(raw, sel.Fields, schema, schemaField, typeScope, client, at)
+	}
+	return graphQLResultToValue(raw, typeRef, expectedType, schema, typeScope, client, at)
+}
+
+// gqlCheckNulls raises a null at path in a GraphQL response where ref, the
+// type of the field there, allows none: the field's value, or an element of
+// its lists; and a value that isn't a list where ref is one. The response
+// broke the schema the code was checked against, so neither backend makes a
+// value of it (see docs/lit/web-apps.md).
+func gqlCheckNulls(raw any, ref *introspection.TypeRef, path string) error {
+	if ref == nil {
+		return nil
+	}
+	if ref.Kind == introspection.TypeKindNonNull {
+		if raw == nil {
+			return materializeError(path, "null is not allowed for %s", gqlTypeString(ref))
+		}
+		ref = ref.OfType
+	}
+	if ref.Kind == introspection.TypeKindList && raw != nil {
+		items, ok := raw.([]any)
+		if !ok {
+			return materializeError(path, "expected array, got %s", decodedKind(raw))
+		}
+		for i, item := range items {
+			if err := gqlCheckNulls(item, ref.OfType, joinIndexPath(path, i)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (o *ObjectSelection) evalSelectionOnValue(val Value, ctx context.Context, scope ValueScope) (Value, error) {
@@ -3348,7 +3493,7 @@ func (o *ObjectSelection) evalGraphQLSelection(gqlVal GraphQLValue, ctx context.
 	}
 
 	// Convert GraphQL result to Object
-	return o.convertGraphQLResultToModule(result, o.Fields, gqlVal.Schema, gqlVal.Field, gqlVal.TypeScope, gqlVal.Client)
+	return o.convertGraphQLResultToModule(result, o.Fields, gqlVal.Schema, gqlVal.Field, gqlVal.TypeScope, gqlVal.Client, gqlVal.fieldName())
 }
 
 // graphqlErrorFieldPath extracts the field path from a GraphQL execution error
@@ -3511,7 +3656,9 @@ func (o *ObjectSelection) buildInlineFragmentQuery(ctx context.Context, scope Va
 	return baseQuery.SelectAliased(entries), nil
 }
 
-func (o *ObjectSelection) convertGraphQLResultToModule(result any, fields []*FieldSelection, schema *introspection.Schema, parentField *introspection.Field, typeScope TypeScope, client graphql.Client) (Value, error) {
+// convertGraphQLResultToModule converts the selected fields of result, an
+// object or a list of them at path in a GraphQL response.
+func (o *ObjectSelection) convertGraphQLResultToModule(result any, fields []*FieldSelection, schema *introspection.Schema, parentField *introspection.Field, typeScope TypeScope, client graphql.Client, path string) (Value, error) {
 	// A nullable object (or list) field the server resolved to null stays
 	// null, rather than becoming an empty record that compares unequal to
 	// null and lacks every selected field. This covers the top-level result,
@@ -3524,8 +3671,8 @@ func (o *ObjectSelection) convertGraphQLResultToModule(result any, fields []*Fie
 	// Check if the result is a list/slice
 	if resultSlice, ok := result.([]any); ok {
 		var elements []Value
-		for _, item := range resultSlice {
-			itemValue, err := o.convertGraphQLResultToModule(item, fields, schema, parentField, typeScope, client)
+		for i, item := range resultSlice {
+			itemValue, err := o.convertGraphQLResultToModule(item, fields, schema, parentField, typeScope, client, joinIndexPath(path, i))
 			if err != nil {
 				return nil, err
 			}
@@ -3534,64 +3681,22 @@ func (o *ObjectSelection) convertGraphQLResultToModule(result any, fields []*Fie
 		return ListValue{Elements: elements, ElemType: recordedOr(recordedElemType(o.GetInferredType()))}, nil
 	}
 
-	resultObject := NewObject(o.Inferred)
-
-	// Convert GraphQL result to Dang values
-	if resultMap, ok := result.(map[string]any); ok {
-		for _, field := range fields {
-			// The response is keyed by the output name (alias when present),
-			// while schema lookups use the underlying field name.
-			outKey := field.OutputKey()
-			if fieldValue, exists := resultMap[outKey]; exists {
-				// Check if fieldValue is a list that needs selection applied to each element
-				// Get the field information for the nested selection
-				nestedField := o.getFieldFromParent(field.Name, parentField, schema)
-
-				// Handle nested selections
-				if field.Selection != nil {
-					if len(field.Selection.InlineFragments) > 0 {
-						// Nested inline fragments: dispatch to inline fragment result converter
-						nestedResult, err := field.Selection.convertInlineFragmentResult(fieldValue, schema, typeScope, client)
-						if err != nil {
-							return nil, fmt.Errorf("ObjectSelection.convertGraphQLResultToModule: nested field %q inline fragments: %w", field.Name, err)
-						}
-						resultObject.Bind(outKey, nestedResult, PublicVisibility)
-					} else if fieldSlice, isSlice := fieldValue.([]any); isSlice && field.Selection.IsList {
-						// Sub-selecting arrays
-						var elements []Value
-						for _, item := range fieldSlice {
-							itemResult, err := field.Selection.convertGraphQLResultToModule(item, field.Selection.Fields, schema, nestedField, typeScope, client)
-							if err != nil {
-								return nil, fmt.Errorf("ObjectSelection.convertGraphQLResultToModule: nested field %q item: %w", field.Name, err)
-							}
-							elements = append(elements, itemResult)
-						}
-						resultObject.Bind(outKey, ListValue{Elements: elements, ElemType: recordedOr(recordedElemType(field.Selection.GetInferredType()))}, PublicVisibility)
-					} else {
-						// Sub-selecting objects
-						nestedResult, err := field.Selection.convertGraphQLResultToModule(fieldValue, field.Selection.Fields, schema, nestedField, typeScope, client)
-						if err != nil {
-							return nil, fmt.Errorf("ObjectSelection.convertGraphQLResultToModule: nested field %q: %w", field.Name, err)
-						}
-						resultObject.Bind(outKey, nestedResult, PublicVisibility)
-					}
-				} else {
-					expectedType := ""
-					var typeRef *introspection.TypeRef
-					if nestedField != nil {
-						typeRef = nestedField.TypeRef
-						expectedType = nestedField.Directives.ExpectedType()
-					}
-					dangVal, err := graphQLResultToValue(fieldValue, typeRef, expectedType, schema, typeScope, client)
-					if err != nil {
-						return nil, fmt.Errorf("ObjectSelection.convertGraphQLResultToModule: converting field %q: %w", field.Name, err)
-					}
-					resultObject.Bind(outKey, dangVal, PublicVisibility)
-				}
-			}
-		}
+	resultMap, ok := result.(map[string]any)
+	if !ok {
+		return nil, materializeError(path, "expected object, got %s", decodedKind(result))
 	}
-
+	resultObject := NewObject(o.Inferred)
+	for _, field := range fields {
+		// The response is keyed by the output name (alias when present),
+		// while schema lookups use the underlying field name.
+		outKey := field.OutputKey()
+		nestedField := o.getFieldFromParent(field.Name, parentField, schema)
+		val, err := field.convertResult(resultMap[outKey], nestedField, schema, typeScope, client, path)
+		if err != nil {
+			return nil, err
+		}
+		resultObject.Bind(outKey, val, PublicVisibility)
+	}
 	return resultObject, nil
 }
 
@@ -3712,11 +3817,26 @@ func (c *Conditional) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 		// Apply flow-sensitive narrowings to each branch based on the condition.
 		facts := analyzeCondition(c.Condition, env)
 
+		// A conditional whose value goes nowhere hands that on to its
+		// branches (must_use.go).
+		dropped := isDropped(ctx, c)
+		branchCtx := func(branch Node) context.Context {
+			if dropped {
+				return withDropped(ctx, branch)
+			}
+			return ctx
+		}
+
 		thenEnv := withNarrowings(ctx, env, facts.Truthy)
 		thenStart := enterBranch(ctx)
-		thenType, err := c.Then.Infer(ctx, thenEnv, fresh)
+		thenType, err := c.Then.Infer(branchCtx(c.Then), thenEnv, fresh)
 		if err != nil {
 			return nil, err
+		}
+		if dropped {
+			if err := droppedValue(ctx, c.Then, thenType); err != nil {
+				return nil, err
+			}
 		}
 		thenEnd := enterBranch(ctx)
 		// Writes in a branch that returns never reach what follows.
@@ -3727,10 +3847,15 @@ func (c *Conditional) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 			// The else branch can't see the then branch's writes.
 			unskip := skipRange(ctx, thenStart, thenEnd)
 			elseStart := enterBranch(ctx)
-			elseType, err := c.Else.Infer(ctx, elseEnv, fresh)
+			elseType, err := c.Else.Infer(branchCtx(c.Else), elseEnv, fresh)
 			unskip()
 			if err != nil {
 				return nil, err
+			}
+			if dropped {
+				if err := droppedValue(ctx, c.Else, elseType); err != nil {
+					return nil, err
+				}
 			}
 			noteExclusive(ctx, []tickRange{{thenStart, thenEnd}, {elseStart, enterBranch(ctx)}})
 			skipBranch(ctx, c.Else, elseStart)
@@ -4464,6 +4589,7 @@ func (b *BlockArg) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		}
 		var fr *effFrame
 		bodyCtx, fr = withEffFrame(bodyCtx, b.effect.reset(), newEnv, nil)
+		fr.node = b.BodyNode
 		fr.block = true
 		fr.toDang = b.toDang
 		fr.entryBreak = currentInferBreakTarget(ctx)
@@ -4491,9 +4617,14 @@ func (b *BlockArg) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		if err != nil {
 			return nil, fmt.Errorf("BlockArg body: %w", err)
 		}
+		if isDropped(ctx, b.BodyNode) {
+			if err := droppedValue(ctx, b.BodyNode, bodyType); err != nil {
+				return nil, err
+			}
+		}
 		exitNarrowBody(bodyCtx, fr)
 		if isQuery {
-			plan, err := buildQueryPlan(newEnv, b.BodyNode, isMutation)
+			plan, err := buildQueryPlan(newEnv, b.BodyNode, isMutation, isWebTarget(ctx))
 			if err != nil {
 				return nil, err
 			}

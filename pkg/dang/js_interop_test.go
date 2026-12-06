@@ -58,13 +58,6 @@ func TestInlineESModule(t *testing.T) {
 	}
 }
 
-// A block parameter's directives are checked like an argument's.
-func TestBlockParamDirectivesChecked(t *testing.T) {
-	dir := writeFiles(t, map[string]string{"main.dang": "pub f(&q: Int! @bogus): Int! { q }\n\nprint(f { 1 })\n"})
-	err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
-	require.ErrorContains(t, err, "directive @bogus not declared")
-}
-
 // writeFiles writes files (path -> content) under a fresh directory.
 func writeFiles(t *testing.T, files map[string]string) string {
 	t.Helper()

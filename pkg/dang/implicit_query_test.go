@@ -105,68 +105,11 @@ func usersServer(t *testing.T) (string, *atomic.Int64) {
 	return server.URL, &requests
 }
 
-// liveApp is a live app: a component whose update and view run the given
-// statements, with rest declared beside it.
-func liveApp(update, view, rest string) string {
-	if view == "" {
-		view = `p(names.join(", "))`
-	}
-	return `import HTML
-import Live
-import Test
-import Users
-
-type App implements Component[String!] {
-  names: [String!]! = []
-
-  update(msg: String!): App! {
-    ` + update + `
-    self
-  }
-
-  view: Node[String!]! {
-    ` + view + `
-  }
-}
-
-let live = start(App)
-` + rest
-}
-
 var ansiCodes = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
-// checkEverywhere checks the module in dir as each command does: the
-// interpreter running it (dang <dir>), a host loading it to serve from the
-// server (dang serve --server), and the JS backend compiling it (dang
-// serve, dang build). They must agree: all accept it, or all refuse it with
-// the same text, which is returned without its colors.
-func checkEverywhere(t *testing.T, dir string) string {
-	t.Helper()
-	ctx := context.Background()
-	errs := map[string]error{}
-	_, errs["RunDir"] = RunDir(ctx, dir, false)
-	mod, err := LoadDir(ContextWithTarget(ctx, TargetWeb), dir, LoadOptions{})
-	if err == nil {
-		mod.Close()
-	}
-	errs["LoadDir"] = err
-	_, errs["CompileJS"] = CompileJS(ctx, dir, JSOptions{})
-
-	verdict := ""
-	if errs["RunDir"] != nil {
-		verdict = errs["RunDir"].Error()
-	}
-	for what, err := range errs {
-		got := ""
-		if err != nil {
-			got = err.Error()
-		}
-		require.Equal(t, verdict, got, "%s and RunDir disagree", what)
-	}
-	return ansiCodes.ReplaceAllString(verdict, "")
-}
-
-const queryAsDataHint = "hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`"
+// queryAsDataHint is the hint of a file that imports no Live, as a library
+// doesn't (see webAdvice).
+const queryAsDataHint = "hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a Live app imports Live and emits `fetch(...)`)"
 
 // On the web target a GraphQL expression outside a query block is one: the
 // same Query as the block with the same body, of the same type, in both
@@ -278,194 +221,10 @@ for (const k of process.argv.slice(2)) console.log(typeof D[k] === "function" ? 
 	require.Equal(t, want, strings.TrimSpace(string(got)))
 }
 
-// A web app fetches the queries its GraphQL expressions describe, written
-// as a block or not, held in a binding, or exported by a library.
-func TestWebTargetAccepts(t *testing.T) {
-	for name, tc := range map[string]struct{ update, view, rest string }{
-		"nothing fetched": {},
-		"an expression fetched": {
-			update: "emit fetch(users.{{name}}).map { us => us[0]!.name }",
-		},
-		"a query block": {
-			update: "emit query { users.{{name}} }.map { us => us[0]!.name }",
-		},
-		"a query held": {
-			update: "let q = user(name: msg).{{name}}\n    emit fetch(q).map { u => u!.name }",
-		},
-		"a function of a query": {
-			update: "emit fetch(named(msg)).map { u => u!.name }",
-			rest:   "\nlet named(name: String!): GraphQL.Query[{{name: String!}}]! {\n  user(name: name).{{name}}\n}\n",
-		},
-		"a leaf": {
-			update: "emit fetch(serverName).map { s => s }",
-		},
-		"a library's queries": {
-			update: "emit fetch(Users.usersQuery).map { us => us[0]!.name }\n    emit fetch(userQuery(msg)).map { u => shout(u!.name) }",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			files := targetFiles("web", liveApp(tc.update, tc.view, tc.rest), queryLibrary, "")
-			require.Empty(t, checkEverywhere(t, filepath.Join(writeFiles(t, files), "app")))
-		})
-	}
-}
-
-// A query used as its data is a type error where it is used, with a hint:
-// in update, in view, and the same from every command.
-func TestWebTargetQueryAsData(t *testing.T) {
-	for name, tc := range map[string]struct {
-		update, view string
-		want, at     string
-	}{
-		"computed with in update": {
-			update: "names = users.{{name}}.map { u => u.name }",
-			want:   `field "map" not found in GraphQL.Query[[{name: String!}!]!]`,
-			at:     "names = users.{{name}}.map { u => u.name }",
-		},
-		"assigned in update": {
-			update: "names = users.{{name}}",
-			want:   "cannot assign GraphQL.Query[[{name: String!}!]!]! to [String!]!",
-			at:     "names = users.{{name}}",
-		},
-		"computed with in view": {
-			view: `p(users.{{name}}.map { u => u.name }.join(", "))`,
-			want: `field "map" not found in GraphQL.Query[[{name: String!}!]!]`,
-			at:   `p(users.{{name}}.map { u => u.name }.join(", "))`,
-		},
-		"passed as text in view": {
-			view: "p(serverName)",
-			want: "GraphQL.Query[String!]!",
-			at:   "p(serverName)",
-		},
-		"interpolated in view": {
-			view: `p("on ${serverName}")`,
-			want: "cannot interpolate GraphQL.Query[String!]!: it is a query, not the text it would fetch",
-			at:   `p("on ${serverName}")`,
-		},
-		"indexed": {
-			update: "let first = users.{{name}}[0]",
-			want:   "cannot index non-collection type GraphQL.Query[[{name: String!}!]!]!",
-			at:     "let first = users.{{name}}[0]",
-		},
-		"compared": {
-			update: `let here = serverName == "test"`,
-			want:   "cannot compare GraphQL.Query[String!]! with String!",
-			at:     `let here = serverName == "test"`,
-		},
-		"a held query's member": {
-			update: "let q = users.{{name}}\n    names = q.map { u => u.name }",
-			want:   `field "map" not found in GraphQL.Query[[{name: String!}!]!]`,
-			at:     "names = q.map { u => u.name }",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			files := targetFiles("web", liveApp(tc.update, tc.view, ""), queryLibrary, "")
-			verdict := checkEverywhere(t, filepath.Join(writeFiles(t, files), "app"))
-			require.Contains(t, verdict, tc.want)
-			require.Contains(t, verdict, queryAsDataHint)
-			require.Contains(t, verdict, "app/main.dang")
-			require.Contains(t, verdict, tc.at)
-			t.Log(verdict)
-		})
-	}
-}
-
-// What can't be a query is refused on the web target, each form with what
-// is true of it there, and the same from every command.
-func TestWebTargetRefused(t *testing.T) {
-	for name, tc := range map[string]struct{ src, want string }{
-		"GraphQL.run": {
-			"pub names: [String!]! {\n  GraphQL.run(GraphQL.query { users.{{name}} }).map { u => u.name }\n}\n",
-			"GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch (a mutation with send) and compute with the data in .map: `emit fetch(q).map { data => ... }`",
-		},
-		"GraphQL.run of a mutation": {
-			"pub added: String! {\n  GraphQL.run(GraphQL.mutation { Mutation.addUser(name: \"x\").{{name}} }).name\n}\n",
-			"GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch (a mutation with send) and compute with the data in .map: `emit fetch(q).map { data => ... }`",
-		},
-		"a held handle": {
-			"let u = user(name: \"x\")\n",
-			"on the web target a GraphQL object can't be held: select its fields, user(name: \"x\").{{ ... }}",
-		},
-		"a held list": {
-			"let us = users\n",
-			"on the web target a GraphQL object can't be held: select its fields, users.{{ ... }}",
-		},
-		"a handle selected from": {
-			"let name(u: User!): GraphQL.Query[String!]! {\n  u.name\n}\n",
-			"on the web target a GraphQL object can't be held, and u holds one: a query starts at a root field of a GraphQL import and selects its data in the same expression",
-		},
-		"a handle in a selection": {
-			"let q = Test.{{ one: user(name: \"x\") }}\n",
-			"on the web target a GraphQL object can't be held: select its fields, user.{{ ... }}",
-		},
-		// A mutation is described like a query (see mutation_block_test.go),
-		// and its objects can't be held either.
-		"a mutation's handle": {
-			"let added = Mutation.addUser(name: \"x\")\n",
-			"on the web target a GraphQL object can't be held: select its fields, Mutation.addUser(name: \"x\").{{ ... }}",
-		},
-		"the Mutation": {
-			"let m = Test.Mutation\n",
-			"on the web target a GraphQL object can't be held: select its fields, Test.Mutation.{{ ... }}",
-		},
-		"a mutation's argument that queries": {
-			"let added = Mutation.addUser(name: serverName).{{name}}\n",
-			"an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs first, and chain the mutation on it (see Cmd.andThen)",
-		},
-		"a null check": {
-			"let known = user(name: \"x\") != null\n",
-			"on the web target a GraphQL object can't be held: select its fields, user(name: \"x\").{{ ... }}",
-		},
-		"a case": {
-			"let kind = case (search(query: \"x\")) {\n  else => \"some\"\n}\n",
-			"on the web target a GraphQL object can't be held: select its fields, search(query: \"x\").{{ ... }}",
-		},
-		"a list method": {
-			"let names = users.map { u => u.name }\n",
-			"on the web target a list of GraphQL objects can't be held, nor computed with (.map): select its elements' fields, users.{{ ... }}, and compute with the data where the query is fetched (.map)",
-		},
-		"an argument that queries": {
-			"let q = user(name: serverName).{{name}}\n",
-			"an argument is evaluated where the query is made, so it can't query GraphQL itself: fetch what it needs first, and chain the query on it (see Cmd.andThen)",
-		},
-		"a field uncalled": {
-			"let f = user\n",
-			"on the web target a GraphQL object can't be held: select its fields, user.{{ ... }}",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			files := webFiles("import Test\n\n" + tc.src)
-			files["schema.graphqls"] = webSchema
-			verdict := checkEverywhere(t, writeFiles(t, files))
-			require.Contains(t, verdict, "Error: "+tc.want+"\n")
-			// None is a query used as data: they aren't queries.
-			require.NotContains(t, verdict, "hint:")
-		})
-	}
-}
-
-// A library imported by a web-target module is checked for the web target,
-// used or not: a function of its own that reads GraphQL and computes with
-// it is an error in the library, which says why it is checked so. A script
-// runs the same library.
-func TestWebTargetLibrary(t *testing.T) {
-	files := targetFiles("web", liveApp("names = [shout(msg)]", "", ""), readingLibrary, "")
-	verdict := checkEverywhere(t, filepath.Join(writeFiles(t, files), "app"))
-	require.Contains(t, verdict, "Error: `Users` (imported at app/main.dang:4) is checked for the web target: field \"map\" not found in GraphQL.Query[[{name: String!}!]!]\n")
-	// The library's own source frame.
-	require.Contains(t, verdict, "users/users.dang:4:3")
-	require.Contains(t, verdict, "users.{{name}}.map { u => u.name }")
-	require.Contains(t, verdict, queryAsDataHint)
-	t.Log(verdict)
-
-	// A library declaring the target itself is checked for it as a matter
-	// of course.
-	files["users/dang.toml"] = "target = \"web\"\n\n" + files["users/dang.toml"]
-	verdict = checkEverywhere(t, filepath.Join(writeFiles(t, files), "app"))
-	require.Contains(t, verdict, "Error: field \"map\" not found in GraphQL.Query")
-	require.NotContains(t, verdict, "is checked for the web target")
-
-	// A script, which declares no target, reads through it.
+// A library imported by a script reads GraphQL through it. (Imported by a
+// web-target module it is checked for the web target: tests/web,
+// library_reads and library_declares_web.)
+func TestLibraryInScripts(t *testing.T) {
 	endpoint, requests := usersServer(t)
 	script := "import Users\n\nprint(listUsers.join(\", \"))\nprint(Users.shout(\"done\"))\n"
 	dir := filepath.Join(writeFiles(t, targetFiles("", script, readingLibrary, endpoint)), "app")
@@ -478,7 +237,7 @@ func TestWebTargetLibrary(t *testing.T) {
 	// The other way round: a library declaring the web target, whose
 	// GraphQL is queries, is checked for a script's build, where it runs,
 	// and says so.
-	files = targetFiles("", "import Users\n\nprint(Users.shout(\"done\"))\n",
+	files := targetFiles("", "import Users\n\nprint(Users.shout(\"done\"))\n",
 		"import Test\n\npub name(of: String!): GraphQL.Query[String]! {\n  user(name: of).name\n}\n\npub shout(s: String!): String! {\n  s.toUpper\n}\n", "")
 	files["users/dang.toml"] = "target = \"web\"\n\n" + files["users/dang.toml"]
 	_, err = RunDir(context.Background(), filepath.Join(writeFiles(t, files), "app"), false)
@@ -487,32 +246,19 @@ func TestWebTargetLibrary(t *testing.T) {
 		"Error: `Users` (imported at app/main.dang:1) declares the web target, but is checked for this build, which isn't for it: return type mismatch: declared GraphQL.Query[String]!, inferred String\n")
 }
 
-// A library exporting queries as data, in query blocks, is for both: a web
-// app fetches them, and a script sends them with GraphQL.run.
-func TestQueryLibraryForAppsAndScripts(t *testing.T) {
+// A library exporting queries as data, in query blocks, is for web apps
+// (tests/web, query_library_app.dang) and scripts alike: a script sends
+// them with GraphQL.run.
+func TestQueryLibraryInScripts(t *testing.T) {
 	endpoint, requests := usersServer(t)
-
-	app := liveApp("emit fetch(Users.usersQuery).map { us => us[0]!.name }\n    emit fetch(userQuery(msg)).map { u => shout(u!.name) }", "", "")
-	dir := filepath.Join(writeFiles(t, targetFiles("web", app, queryLibrary, endpoint)), "app")
-	require.Empty(t, checkEverywhere(t, dir))
-	// The app's commands hold the library's requests, for its host to send.
-	mod, err := LoadDir(ContextWithTarget(context.Background(), TargetWeb), dir, LoadOptions{})
-	require.NoError(t, err)
-	defer mod.Close()
-	val, _, err := mod.Eval(context.Background(), "", `live.dispatch("ann").sent.map { s => s.cmd.args }.join("\n")`)
-	require.NoError(t, err)
-	require.Equal(t, `{"api":"Test","query":"query Query { f0: users { name } }","variables":{},"operationName":"Query"}
-{"api":"Test","query":"query Query($v0: String!) { f0: user(name: $v0) { name status } }","variables":{"v0":"ann"},"operationName":"Query"}`, val.(StringValue).Val)
-	require.Zero(t, requests.Load(), "the app sent a query itself")
-
 	script := `import Users
 
 print(GraphQL.run(Users.usersQuery).map { u => u.name }.join(", "))
 print(GraphQL.run(userQuery("ann"))!.status)
 `
-	dir = filepath.Join(writeFiles(t, targetFiles("", script, queryLibrary, endpoint)), "app")
+	dir := filepath.Join(writeFiles(t, targetFiles("", script, queryLibrary, endpoint)), "app")
 	var out bytes.Buffer
-	_, err = RunDir(ioctx.StdoutToContext(context.Background(), &out), dir, false)
+	_, err := RunDir(ioctx.StdoutToContext(context.Background(), &out), dir, false)
 	require.NoError(t, err)
 	require.Equal(t, "ann, bo\nUP\n", out.String())
 	require.EqualValues(t, 2, requests.Load())
@@ -544,18 +290,6 @@ func TestTargetIsDeclared(t *testing.T) {
 			mod.Close()
 		})
 	}
-}
-
-// A module declaring the web target is checked for it whether or not it
-// defines a live app: a library for web apps.
-func TestWebTargetWithoutLive(t *testing.T) {
-	files := webFiles("import Test\n\npub names: [String!]! {\n  users.{{name}}.map { u => u.name }\n}\n")
-	verdict := checkEverywhere(t, writeFiles(t, files))
-	require.Contains(t, verdict, `Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]`)
-	require.Contains(t, verdict, queryAsDataHint)
-
-	files = webFiles("import Test\n\npub names = users.{{name}}\n\npub name(of: String!): GraphQL.Query[String]! {\n  user(name: of).name\n}\n")
-	require.Empty(t, checkEverywhere(t, writeFiles(t, files)))
 }
 
 // A host builds for the web whatever the module declares, so one that
@@ -647,6 +381,58 @@ func TestTargetUndeclared(t *testing.T) {
 	require.ErrorContains(t, err, "`target` is set in [imports.Test], which TOML reads any key below as part of: the module's target goes at the top level, above the first table")
 }
 
+// A module may be checked for a target its dang.toml doesn't declare
+// (dang check --target): a library's author sees what a build importing it for
+// that target sees, and is asked to declare nothing.
+func TestTargetOverridden(t *testing.T) {
+	web := ContextOverridingTarget(context.Background(), TargetWeb)
+	script := ContextOverridingTarget(context.Background(), "")
+	verdict := func(ctx context.Context, dir string) string {
+		t.Helper()
+		err := CheckDir(ctx, dir)
+		if err == nil {
+			return ""
+		}
+		return ansiCodes.ReplaceAllString(err.Error(), "")
+	}
+
+	// A library written as a script is: fine as it declares itself, and an
+	// error in its own source for the web.
+	root := writeFiles(t, targetFiles("", "", readingLibrary, ""))
+	library := filepath.Join(root, "users")
+	require.Empty(t, verdict(context.Background(), library))
+	got := verdict(web, library)
+	require.Contains(t, got, "Error: field \"map\" not found in GraphQL.Query[[{name: String!}!]!]")
+	require.Contains(t, got, "users/users.dang:4:3")
+	require.Contains(t, got, queryAsDataHint)
+	require.NotContains(t, got, "doesn't declare")
+	require.NotContains(t, got, "is checked for the web target")
+
+	// A library exporting queries in query blocks is for both.
+	root = writeFiles(t, targetFiles("", "", queryLibrary, ""))
+	library = filepath.Join(root, "users")
+	require.Empty(t, verdict(web, library))
+	require.Empty(t, verdict(script, library))
+
+	// The other way round: a library declaring the web target, checked for
+	// a script.
+	files := targetFiles("", "", "import Test\n\npub name(of: String!): GraphQL.Query[String]! {\n  user(name: of).name\n}\n", "")
+	files["users/dang.toml"] = "target = \"web\"\n\n" + files["users/dang.toml"]
+	library = filepath.Join(writeFiles(t, files), "users")
+	require.Empty(t, verdict(context.Background(), library))
+	require.Empty(t, verdict(web, library))
+	require.Contains(t, verdict(script, library), "Error: return type mismatch: declared GraphQL.Query[String]!, inferred String")
+
+	// The modules a library imports are checked for the check's target too,
+	// and say why.
+	files = targetFiles("", "", readingLibrary, "")
+	files["app/main.dang"] = "import Users\n\npub loud = shout(\"x\")\n"
+	app := filepath.Join(writeFiles(t, files), "app")
+	require.Empty(t, verdict(context.Background(), app))
+	require.Contains(t, verdict(web, app), "Error: `Users` (imported at app/main.dang:1) is checked for the web target: field \"map\" not found")
+	require.NotContains(t, verdict(web, app), "doesn't declare")
+}
+
 // A cache that outlives a build doesn't hand a library checked for one
 // target to a build for another.
 func TestTargetModuleCaches(t *testing.T) {
@@ -670,8 +456,8 @@ func TestTargetModuleCaches(t *testing.T) {
 }
 
 // Std modules are one module for every target (see loadStdModule): none
-// calls GraphQL.run, the one thing in them a target could change, and a
-// cache of them serves builds for both.
+// calls GraphQL.run or GraphQL.send, the things in them a target could
+// change, and a cache of them serves builds for both.
 func TestStdModulesHaveOneTarget(t *testing.T) {
 	require.NoError(t, fs.WalkDir(stdFS, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".dang") {
@@ -680,12 +466,13 @@ func TestStdModulesHaveOneTarget(t *testing.T) {
 		source, err := fs.ReadFile(stdFS, path)
 		require.NoError(t, err)
 		require.NotContains(t, string(source), "GraphQL.run", "%s: a std module is shared by builds for every target", path)
+		require.NotContains(t, string(source), "GraphQL.send", "%s: a std module is shared by builds for every target", path)
 		return nil
 	}))
 
 	endpoint, _ := usersServer(t)
 	script := "import HTML\nimport Live\nimport Test\n\nlet c = fetch(GraphQL.query { users.{{name}} })\nprint(users.{{name}}.length)\n"
-	app := liveApp("emit fetch(users.{{name}}).map { us => us[0]!.name }", "", "")
+	app := "import HTML\nimport Live\nimport Test\n\npub update(msg: String!): String! emits Cmd[String!] {\n  emit fetch(users.{{name}}).map { us => us[0]!.name }\n  msg\n}\n"
 	ctx := WithStdModuleCache(context.Background(), &sync.Map{})
 	for range 2 {
 		var out bytes.Buffer

@@ -37,6 +37,7 @@ func (g *jsGen) scalarClass(d *jsDecl, s *ScalarDecl) {
 			c.order = append(c.order, f.Name.Name)
 			c.methodDecls[f.Name.Name] = &jsDecl{
 				mod:   d.mod,
+				file:  d.file,
 				name:  d.name + "." + f.Name.Name,
 				node:  f,
 				kind:  jsDeclScalarMethod,
@@ -60,7 +61,7 @@ func (g *jsGen) addStatics(owner *jsDecl, t *Type, body *Block) {
 	if len(forms) == 0 || t == nil {
 		return
 	}
-	st := &jsDecl{mod: owner.mod, name: owner.name, kind: jsDeclStatics, js: owner.js + "$statics"}
+	st := &jsDecl{mod: owner.mod, file: owner.file, name: owner.name, kind: jsDeclStatics, js: owner.js + "$statics"}
 	c := &jsClass{decl: st, methods: map[string]*FunDecl{}}
 	for _, form := range forms {
 		f, ok := form.(*FieldDecl)
@@ -214,7 +215,7 @@ func (g *jsGen) emitScalarHook(d *jsDecl) string {
 	if nd == nil {
 		return ""
 	}
-	fn := g.newFn(nil, d.mod, false)
+	fn := g.newFn(nil, d.file, false)
 	fn.class = c
 	boundary := &jsScope{vars: map[string]*jsVar{}, class: c, self: "null"}
 	sc := newJSScope(boundary)
@@ -227,7 +228,7 @@ func (g *jsGen) emitScalarHook(d *jsDecl) string {
 // emitScalarMethod emits one scalar method as a function of its receiver.
 func (g *jsGen) emitScalarMethod(d *jsDecl) string {
 	f := d.node.(*FieldDecl).funDecl()
-	fn := g.newFn(nil, d.mod, false)
+	fn := g.newFn(nil, d.file, false)
 	fn.class = d.class
 	boundary := &jsScope{vars: map[string]*jsVar{}, class: d.class}
 	sc := newJSScope(boundary)
@@ -264,7 +265,7 @@ func (g *jsGen) emitStatics(d *jsDecl) string {
 	b.WriteString("}\n")
 	fmt.Fprintf(&b, "$meta(%s, %s, [%s], [%s]);\n", cls, jsQuote(d.name), strings.Join(fields, ", "), strings.Join(pub, ", "))
 
-	fn := g.newFn(c.outerFn, d.mod, false)
+	fn := g.newFn(c.outerFn, d.file, false)
 	fn.class = c
 	boundary := &jsScope{parent: c.outerSc, vars: map[string]*jsVar{}, class: c}
 	sc := newJSScope(boundary)

@@ -1,0 +1,10 @@
+Error: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet
+  --> web/lacks_js_yaml_decode.dang:5:3
+     |
+   3 | # alone: YAML.
+   4 | update(msg: String!): [String!]! {
+   5 |   YAML.decode(msg) :: [String!]!
+         ^^^^^^^^^^^^^^^^
+   6 | }
+   7 | 
+     |

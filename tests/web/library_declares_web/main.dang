@@ -1,0 +1,7 @@
+import Users
+
+# A library declaring the web target itself is checked for it as a matter of
+# course, and its error says nothing of why.
+loud(msg: String!): [String!]! {
+  [Users.shout(msg)]
+}

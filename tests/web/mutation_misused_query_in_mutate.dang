@@ -1,0 +1,8 @@
+import Live
+import Test
+
+# A query in Live's mutate block.
+update(msg: String!): String! emits Cmd[String!] {
+  emit mutate { users.{{name}} }.map { us => us[0]!.name }
+  msg
+}

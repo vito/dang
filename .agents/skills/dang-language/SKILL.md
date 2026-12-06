@@ -62,8 +62,12 @@ Four ideas the rest of the language hangs on:
   starts at `Mutation` describes a **mutation**, a `GraphQL.Mutation[…]` (a
   different type: never refetched), which the host sends **once** per command
   (`emit send(Mutation.deleteUser(id: x)).map { ok => … }`). Using one as
-  its data is a type error; a GraphQL object can't be held; `GraphQL.run` is
-  unavailable. Imported modules are checked for the importing build's target.
+  its data is a type error; a GraphQL object can't be held; `GraphQL.run` and
+  `GraphQL.send` are unavailable. Imported modules are checked for the
+  importing build's target.
+  A query, mutation or `Cmd` whose value goes nowhere (a statement, a `let`
+  nothing in its block reads, `send(...)` without `emit`) is an error, on
+  every target.
   See `reference/graphql.md`, "The web target".
 - **`#` comments, no `//`**; docstrings are real `"""..."""` strings before a
   declaration. Record literals use **double braces** `{{ ... }}`.

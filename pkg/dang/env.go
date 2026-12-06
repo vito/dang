@@ -209,6 +209,12 @@ type Type struct {
 	// narrowings holds the refinements applied in this frame, including of
 	// names it declares.
 	narrowings map[string]*Narrowing
+	// pathNarrowings holds the refinements of paths of stored fields from
+	// immutable locals applied in this frame, by key (see narrowPath).
+	pathNarrowings map[string]*Narrowing
+	// rootSchemes holds the declared schemes of the names a refinement in
+	// this frame, which declares them, replaced (see applyNarrowings).
+	rootSchemes map[string]*hm.Scheme
 
 	// weakDecls keeps alive the declarations of the bindings here whose
 	// types have weak variables, and so their cells (see keepWeakCells).
@@ -953,6 +959,7 @@ func (e *Type) Add(name string, s *hm.Scheme) hm.Env {
 	if _, exists := e.vars[name]; !exists {
 		e.varOrder = append(e.varOrder, name)
 	}
+	delete(e.rootSchemes, name)
 	setIn(&e.vars, name, s)
 	setIn(&e.valueOrigins, name, LocalBindingOrigin())
 	if _, ok := e.visibility[name]; !ok {
@@ -1175,7 +1182,9 @@ func registerBuiltinTypes() {
 	ForEachFunction(func(def BuiltinDef) {
 		fnType := createFunctionTypeFromDef(def)
 		for _, name := range builtinNames(def) {
-			Prelude.Add(name, hm.NewScheme(nil, fnType))
+			scheme := hm.NewScheme(nil, fnType)
+			noteDataReader(scheme, nil, def.Name)
+			Prelude.Add(name, scheme)
 		}
 	})
 
@@ -1196,7 +1205,9 @@ func registerBuiltinTypes() {
 		target := builtinNamespaceType(hostModule)
 		ForEachStaticMethod(hostModule, func(def BuiltinDef) {
 			fnType := createFunctionTypeFromDef(def)
-			target.Add(def.Name, hm.NewScheme(nil, fnType))
+			scheme := hm.NewScheme(nil, fnType)
+			noteDataReader(scheme, hostModule, def.Name)
+			target.Add(def.Name, scheme)
 			target.SetVisibility(def.Name, PublicVisibility)
 		})
 		if target != hostModule {

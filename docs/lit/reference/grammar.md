@@ -25,12 +25,17 @@ Reassignment := Term AssignOp Form
 Decl         := DocString? ( InterfaceDecl | UnionDecl | EnumDecl | ScalarDecl
                            | ObjectDecl | NewConstructorDecl | FragmentDecl
                            | FieldDecl | DirectiveDecl )
-Form         := Return | RescueExpr | Raise | Conditional
+Form         := Return | RescueExpr | Raise | Emit | Conditional
               | Case | Break | Continue | DefaultExpr | TypeHint | Term
 Term         := UnaryExpr | NonNullAssert | IndexOrCall | SelectOrCall | Literal
-              | MapLiteral | List | ObjectLiteral | Block | ParenForm | SymbolOrCall
+              | MapLiteral | List | ObjectLiteral | Block | ParenForm | Collect | SymbolOrCall
 NonNullAssert := Term '!'
 RescueExpr   := (RescueExpr | Term) 'rescue' (RescueClauses | Fallback)   # left-associative chaining; Fallback is any Term
+              | (RescueExpr | Term) 'handle' '{' HandleClause+ '}'        # postfix emit handling, at rescue's precedence
+HandleClause := Symbol ':' Type '=>' Form
+Emit         := 'emit' Form
+Collect      := 'collect' Type Block
+EmitsClause  := 'emits' Type ('|' Type)*      # after a function's result type: f(): T emits A | B
 RescueClauses := '{' RescueClause+ '}'    # a bare '{' after 'rescue' always starts clauses; a record fallback is '{{ ... }}'
 RescueClause := (Symbol ':' Type '!' | 'else') '=>' Form   # a type pattern, as in a case clause: any type, written non-null
 ```
@@ -67,21 +72,25 @@ ObjectType   := '{{' (ObjectTypeField Sep)* ObjectTypeField? '}}'
 TypeVariable := [a-z]                           # single lowercase letter
 ```
 
-> `[a]` is shorthand for `List[a]`. `Map[a]` is a string-keyed map of `a` values
-> (only the built-in `List` and `Map` accept type arguments today).
+> `[a]` is shorthand for `List[a]`. `Map[a]` is a string-keyed map of `a` values.
+> A `type`, `interface` or `union` declaring type parameters takes arguments
+> the same way: `Box[Int!]` (see [#generics]).
 
 A function or method declaration may list its type parameters right after
-its name (see [#type-params]):
+its name (see [#type-params]), and a `type`, `interface` or `union`
+declaration after its name, where a parameter may also be marked with a
+variance (see [#declared-variance]):
 
 ```
-TypeParamList := '[' TypeParam (Sep TypeParam)* Sep? ']'   # immediately after the name: f[a, k: Ordered](...), and on an interface member header
-TypeParam     := Word (':' Bound ('&' Bound)*)?           # a single lowercase letter
+TypeParamList := '[' TypeParam (Sep TypeParam)* Sep? ']'   # immediately after the name: f[a, k: Ordered](...), type Step[+s, m], and on an interface member header
+TypeParam     := ('+' | '-')? Word (':' Bound ('&' Bound)*)?   # a single lowercase letter
 Bound         := NamedType                                # Ordered or Numeric
 ```
 
 > The grammar reads a parameter as a word and a bound as a type name; a
 > parameter must be one lowercase letter, and the bounds are `Ordered` and
-> `Numeric`.
+> `Numeric`. Only a type's, interface's or union's parameters take `+`
+> (covariant) or `-` (contravariant).
 
 Each form in use:
 
@@ -115,6 +124,7 @@ largest[a: Ordered](xs: [a!]!): a { xs.sort(descending: true)[0] }
 - keyword tokens (each `!WordChar`-terminated): `and`, `break`, `case`, `continue`, `directive`, `else`, `enum`, `false`, `if`, `implements`, `import`, `interface`, `let`, `new`, `null`, `on`, `or`, `pub`, `raise`, `rescue`, `return`, `scalar`, `self`, `true`, `type`, `union` (`try` and `catch` are ordinary identifiers now; legacy `try`/`catch` blocks still parse but warn at type-check — see [#errors])
 - `fragment` and `depth` are keywords only in a fragment declaration (`fragment Name on Type depth 3 {{ ... }}`), and names everywhere else
 - of these, `null` and `rescue` are never identifiers (`WordToken` excludes them). Where only a name can go (`FieldId`, `KeyValue` keys, `FieldSelection`, object type keys), `rescue` is a name (`ReservedName`). Elsewhere, the rarely needed escape `$rescue` (`RawWordToken`) spells the identifier `rescue`; `dang migrate` writes it for names a newer version reserves
+- `emit`, `handle`, `collect` and `emits` are keywords only in their own productions (`Emit`, `RescueExpr`, `Collect`, `EmitsClause`), and names everywhere else; `emit` followed by a space and a form is always an `Emit` (see [#effects])
 - `pub` is optional — the visibility keyword is parsed but no longer required; declarations are public by default (see [#fields])
 - see [#syntax]
 

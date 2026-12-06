@@ -45,6 +45,9 @@ type dangModule struct {
 	// module's source or in a module it imports, noted while it compiles
 	// (see noteGraphQLImport).
 	gqlImport *ImportDecl
+	// unbound is set when the module fails its check: its public names, as
+	// far as the check got, which an import would have bound unqualified.
+	unbound []string
 
 	mu      sync.Mutex
 	running chan struct{} // closed when the run in progress ends (see valueScope)
@@ -132,11 +135,12 @@ type stdModuleKey struct{ dir string }
 // it, or per WithStdModuleCache cache.
 //
 // A std module is one module for every target, so builds for different
-// targets may share it. The target changes what two things mean: a GraphQL
-// expression, read from a schema import, and GraphQL.run. A std module has
-// no schema import, as it has no dang.toml (see parseStdModuleBlocks: its
-// imports are the builtin ones and other std modules), and none calls
-// GraphQL.run (TestStdModulesHaveOneTarget holds them to that).
+// targets may share it. The target changes what three things mean: a
+// GraphQL expression, read from a schema import, GraphQL.run and
+// GraphQL.send. A std module has no schema import, as it has no dang.toml
+// (see parseStdModuleBlocks: its imports are the builtin ones and other std
+// modules), and none calls GraphQL.run or GraphQL.send
+// (TestStdModulesHaveOneTarget holds them to that).
 func loadStdModule(ctx context.Context, name, dir string) (*dangModule, error) {
 	cache := dangModuleCacheFromContext(ctx)
 	if std, ok := ctx.Value(stdModuleCacheKey{}).(*sync.Map); ok {
@@ -159,7 +163,8 @@ func WithStdModuleCache(ctx context.Context, cache *sync.Map) context.Context {
 }
 
 // loadModule returns the module cached under key in cache, or compiles mod
-// and caches it there.
+// and caches it there. A mod that fails to compile is returned with the
+// error, uncached.
 func loadModule(ctx context.Context, cache *sync.Map, key any, mod *dangModule) (*dangModule, error) {
 	// Cycle detection against the active compile path. See compileStackFromContext.
 	stack := compileStackFromContext(ctx)
@@ -182,7 +187,8 @@ func loadModule(ctx context.Context, cache *sync.Map, key any, mod *dangModule) 
 
 	compileCtx := context.WithValue(pushCompileStack(ctx, mod.dir), compilingModuleKey{}, mod)
 	if err := mod.compile(compileCtx); err != nil {
-		return nil, err
+		// The module, uncompiled, still says what it declares (unbound).
+		return mod, err
 	}
 	// The module importing this one imports its GraphQL too.
 	noteGraphQLImport(ctx, mod.gqlImport)
@@ -228,6 +234,9 @@ func (m *dangModule) compile(ctx context.Context) error {
 	subCtx = withModuleScope(subCtx, &moduleScope{label: "module:" + m.dir, dang: m})
 
 	if err := InferDirectoryFiles(subCtx, blocks, typeScope, fresh); err != nil {
+		for name := range typeScope.primary.Bindings(PublicVisibility) {
+			m.unbound = append(m.unbound, name)
+		}
 		return withSourceText(ConvertInferError(err), m.sources)
 	}
 

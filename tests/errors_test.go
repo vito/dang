@@ -146,6 +146,8 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 		{"Gadgets", "importgadgets"},
 		// A binding module of @js functions.
 		{"Text", "importjs"},
+		// A module failing its own check.
+		{"Broken", "importbroken"},
 	} {
 		dir, err := filepath.Abs(native.dir)
 		require.NoError(t, err)
@@ -166,7 +168,11 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 	}
 	combined.Write(stderr.Bytes())
 
-	return combined.String()
+	// An error in an imported module names its file by absolute path:
+	// relative to tests/, as the fixtures' own are.
+	wd, err := os.Getwd()
+	require.NoError(t, err)
+	return strings.ReplaceAll(combined.String(), wd+string(filepath.Separator), "")
 }
 
 // The removed error forms (bare-binding catch-alls and legacy try/catch)

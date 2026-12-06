@@ -167,7 +167,8 @@ func InferReceiverType(ctx context.Context, typeScope TypeScope, expr string) hm
 
 	// Type-check the expression in a cloned env to avoid mutating the original
 	fresh := hm.NewSimpleFresher()
-	_, err = InferFormsWithPhases(ctx, block.Forms, typeScope.Clone(), fresh)
+	// The receiver's value is what is completed, not dropped (must_use.go).
+	_, err = InferFormsWithPhases(WithResultForms(ctx, receiver), block.Forms, typeScope.Clone(), fresh)
 	if err != nil {
 		return nil
 	}

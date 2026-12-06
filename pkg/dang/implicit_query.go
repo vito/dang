@@ -46,20 +46,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
-
-// shortSource is n as written, when that is short enough to quote in a
-// message, or else fallback.
-func shortSource(n Node, fallback string) string {
-	s := strings.TrimSpace(Format(n))
-	if s == "" || strings.Contains(s, "\n") || len(s) > 40 {
-		return fallback
-	}
-	return s
-}
 
 // describesGraphQL reports whether GraphQL inferred under ctx describes a
 // query of its own, rather than run or belong to a query being described:
@@ -85,15 +74,6 @@ func readsGraphQL(n Node) bool {
 	return false
 }
 
-// isGraphQLData reports whether a value of type t, read from GraphQL, is
-// data: not a GraphQL object, nor a field still to call.
-func isGraphQLData(t hm.Type) bool {
-	if _, nullableFn := t.(hm.NullableFunctionType); nullableFn {
-		return false
-	}
-	return gqlChainType(t) == nil && fnTypeOf(t) == nil
-}
-
 // inferImplicitQuery makes n, a node reading GraphQL whose type is t, an
 // implicit query block where it is one (see above): where GraphQL
 // describes queries, and n ends an expression. continued says a selection
@@ -104,12 +84,15 @@ func inferImplicitQuery(ctx context.Context, env hm.Env, n Node, t hm.Type, cont
 		return nil, t, nil
 	}
 	if !describesGraphQL(ctx) {
-		return nil, t, nil
+		// It runs: a mutation's data is selected where it is called (see
+		// held_mutation.go).
+		return nil, t, checkHeldMutation(ctx, n, t)
 	}
 	plan, err := buildImplicitQueryPlan(env, n)
 	if err != nil {
 		return nil, nil, err
 	}
+	plan.advice = adviceFor(ctx, n)
 	qt := plan.typ()
 	if holder, ok := n.(interface{ SetInferredType(hm.Type) }); ok {
 		holder.SetInferredType(qt)
@@ -152,6 +135,9 @@ func evalImplicitQuery(ctx context.Context, scope ValueScope, n Node, plan *quer
 type queryAsDataError struct {
 	error
 	mutation bool
+	// build is the build it is found in, which knows what its hint advises
+	// where it is reported (see advisedPitfall).
+	build *buildTarget
 }
 
 func (e *queryAsDataError) Unwrap() error { return e.error }
@@ -179,11 +165,11 @@ func wanting(want hm.Type, err error) error {
 func wantsQuery(err error) bool {
 	var wanted *wantedError
 	if errors.As(err, &wanted) {
-		return takesGraphQLOperation(wanted.want)
+		return isGraphQLOperation(wanted.want)
 	}
 	var mismatch hm.UnificationError
 	if errors.As(err, &mismatch) {
-		return takesGraphQLOperation(mismatch.Want)
+		return isGraphQLOperation(mismatch.Want)
 	}
 	return false
 }
@@ -201,32 +187,12 @@ func queryNullTest(ctx context.Context, left Node, lt hm.Type, right Node, rt hm
 	}{{lt, right}, {rt, left}} {
 		if _, null := unwrapGrouped(side.other).(*Null); null && isGraphQLOperation(side.t) {
 			if isGraphQLMutation(side.t) {
-				return &queryAsDataError{error: fmt.Errorf("cannot compare %s with null: it is a mutation, which never is, not the data it would answer with", side.t), mutation: true}
+				return &queryAsDataError{error: fmt.Errorf("cannot compare %s with null: it is a mutation, which never is, not the data it would answer with", side.t), mutation: true, build: buildTargetOf(ctx)}
 			}
-			return &queryAsDataError{error: fmt.Errorf("cannot compare %s with null: it is a query, which never is, not the data it would fetch", side.t)}
+			return &queryAsDataError{error: fmt.Errorf("cannot compare %s with null: it is a query, which never is, not the data it would fetch", side.t), build: buildTargetOf(ctx)}
 		}
 	}
 	return nil
-}
-
-// discardedMutation refuses n, a statement of type t whose value goes
-// nowhere, when it is an implicit mutation block: on the web target the
-// statement that sends a mutation in a script only describes one, and
-// nothing would ever perform it.
-func discardedMutation(ctx context.Context, n Node, t hm.Type) error {
-	if t == nil || !isGraphQLMutation(t) || !isWebTarget(ctx) {
-		return nil
-	}
-	plan := implicitPlanOf(queryBody(n))
-	if plan == nil || !plan.mutation {
-		return nil
-	}
-	err := NewInferError(errors.New("this mutation is never sent: on the web target the statement only describes it, and nothing performs what it describes"), n)
-	var located *InferError
-	if errors.As(err, &located) {
-		located.Pitfall = PitfallMutationAsData
-	}
-	return err
 }
 
 // queryAsData marks err, the error of using a value of type t, when t is a
@@ -240,14 +206,60 @@ func queryAsData(ctx context.Context, t hm.Type, err error) error {
 	var located *InferError
 	if errors.As(err, &located) {
 		if located.Pitfall == nil {
-			located.Pitfall = PitfallQueryAsData
-			if mutation {
-				located.Pitfall = PitfallMutationAsData
-			}
+			located.Pitfall = asDataPitfall(mutation, buildTargetOf(ctx).adviceAt(located.Location))
 		}
 		return err
 	}
-	return &queryAsDataError{error: err, mutation: mutation}
+	return &queryAsDataError{error: err, mutation: mutation, build: buildTargetOf(ctx)}
+}
+
+// asDataPitfall is PitfallQueryAsData, or with mutation set
+// PitfallMutationAsData, hinting as a advises (see webAdvice): its hint
+// names Live's fetch and send in a file that imports Live.
+func asDataPitfall(mutation bool, a webAdvice) *Pitfall {
+	p := PitfallQueryAsData
+	if mutation {
+		p = PitfallMutationAsData
+	}
+	if a.live {
+		return p
+	}
+	advised := *p
+	switch {
+	case a.config != "" && mutation:
+		advised.Hint = a.asScript("this is a mutation, not its data")
+	case a.config != "":
+		advised.Hint = a.asScript("this is a query, not its data")
+	case mutation:
+		advised.Hint = "on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent" + liveAside("send")
+	default:
+		advised.Hint = "on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched" + liveAside("fetch")
+	}
+	return &advised
+}
+
+// advisedPitfall is p, the pitfall err on node is, hinting as is advised
+// where it is, when p is PitfallQueryAsData or PitfallMutationAsData, or
+// as err says, when p is PitfallHeldMutation.
+func advisedPitfall(p *Pitfall, err error, node SourceLocatable) *Pitfall {
+	if p == PitfallHeldMutation {
+		return heldMutationPitfall(err)
+	}
+	if p != PitfallQueryAsData && p != PitfallMutationAsData {
+		return p
+	}
+	var a webAdvice
+	var marked *queryAsDataError
+	if errors.As(err, &marked) {
+		if node != nil && !isNilNode(node) {
+			a = marked.build.adviceAt(node.GetSourceLocation())
+		}
+	} else if n, ok := node.(Node); ok && !isNilNode(node) {
+		if plan := implicitPlanOf(queryBody(n)); plan != nil {
+			a = plan.advice
+		}
+	}
+	return asDataPitfall(p == PitfallMutationAsData, a)
 }
 
 // isQueryAsData detects PitfallQueryAsData: an error marked by queryAsData

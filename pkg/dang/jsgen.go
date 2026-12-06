@@ -134,14 +134,26 @@ type jsModule struct {
 	files  []*FileBlock
 	decls  map[string]*jsDecl
 	order  []*jsDecl
-	stmts  []Node
-	// imports are the native modules this one imports, by import name;
+	stmts  []jsStmt
+	script bool
+}
+
+// jsFile is one file of a module, with its imports: as in the interpreter,
+// a file's imports are its own, and its siblings don't see them.
+type jsFile struct {
+	mod *jsModule
+	// imports are the native modules the file imports, by import name;
 	// all of them are also visible unqualified.
 	imports  map[string]*jsModule
 	impOrder []string
-	script   bool
 	// gql are its GraphQL imports, by import name (see jsgen_graphql.go).
 	gql map[string]*jsGQL
+}
+
+// jsStmt is a top-level statement, with the file it resolves names in.
+type jsStmt struct {
+	file *jsFile
+	node Node
 }
 
 type jsDeclKind int
@@ -171,7 +183,9 @@ const (
 
 // jsDecl is a top-level declaration of a module.
 type jsDecl struct {
-	mod     *jsModule
+	mod *jsModule
+	// file is the file declaring it, whose imports its code sees.
+	file    *jsFile
 	name    string
 	node    Node
 	kind    jsDeclKind
@@ -233,11 +247,21 @@ type jsGen struct {
 	schemaDecls map[schemaKey]*jsDecl
 	schemaIDs   map[*introspection.Schema]int
 
-	// fragMods are the modules declaring top-level named fragments, and
+	// fragFiles are the files declaring top-level named fragments, and
 	// fragScopes the scopes local ones are declared in: where the
 	// arguments of their fields compile (see fragmentArgs).
-	fragMods   map[*FragmentDecl]*jsModule
+	fragFiles  map[*FragmentDecl]*jsFile
 	fragScopes map[*FragmentDecl]*jsScope
+
+	// ifaceAliases are the aliases calls through interfaces use, "" for a
+	// member called directly, in aliasOrder (see ifaceMethod).
+	ifaceAliases map[jsIfaceMember]string
+	aliasOrder   []jsIfaceMember
+
+	// elemTags are the element types lists and maps record, and elemPats
+	// those list and map patterns name (see elemTag).
+	elemTags []hm.Type
+	elemPats []hm.Type
 
 	out     strings.Builder
 	pending []*jsDecl
@@ -256,8 +280,10 @@ func newJSGen(opts JSOptions) *jsGen {
 		assigned:    map[string]bool{},
 		schemaDecls: map[schemaKey]*jsDecl{},
 		schemaIDs:   map[*introspection.Schema]int{},
-		fragMods:    map[*FragmentDecl]*jsModule{},
+		fragFiles:   map[*FragmentDecl]*jsFile{},
 		fragScopes:  map[*FragmentDecl]*jsScope{},
+
+		ifaceAliases: map[jsIfaceMember]string{},
 	}
 }
 
@@ -281,23 +307,23 @@ func isNilNode(n SourceLocatable) bool {
 // imports.
 func (g *jsGen) addModule(name string, files []*FileBlock, script bool) *jsModule {
 	m := &jsModule{
-		id:      len(g.modules),
-		name:    name,
-		files:   files,
-		decls:   map[string]*jsDecl{},
-		imports: map[string]*jsModule{},
-		gql:     map[string]*jsGQL{},
-		script:  script,
+		id:     len(g.modules),
+		name:   name,
+		files:  files,
+		decls:  map[string]*jsDecl{},
+		script: script,
 	}
 	m.prefix = fmt.Sprintf("m%d$", m.id)
 	g.modules = append(g.modules, m)
-	for _, f := range files {
+	jsFiles := make([]*jsFile, len(files))
+	for i, f := range files {
+		jsFiles[i] = &jsFile{mod: m, imports: map[string]*jsModule{}, gql: map[string]*jsGQL{}}
 		for _, form := range f.Forms {
-			g.addForm(m, form)
+			g.addForm(jsFiles[i], form)
 		}
 	}
-	for _, f := range files {
-		g.addLocalTypes(m, f)
+	for i, f := range files {
+		g.addLocalTypes(jsFiles[i], f)
 	}
 	return m
 }
@@ -306,7 +332,8 @@ func (g *jsGen) addModule(name string, files []*FileBlock, script bool) *jsModul
 // type bodies. Each evaluation of the declaring scope makes a class (see
 // localClass), but values of every evaluation are of one type: the base
 // class emitted here, which type tests use.
-func (g *jsGen) addLocalTypes(m *jsModule, f *FileBlock) {
+func (g *jsGen) addLocalTypes(file *jsFile, f *FileBlock) {
+	m := file.mod
 	f.Walk(func(n Node) bool {
 		od, ok := n.(*ObjectDecl)
 		if !ok || od.Inferred == nil {
@@ -318,7 +345,7 @@ func (g *jsGen) addLocalTypes(m *jsModule, f *FileBlock) {
 		js := fmt.Sprintf("%s%s$L%d", m.prefix, od.Name.Name, len(g.bases))
 		g.bases = append(g.bases, fmt.Sprintf("class %s {}\n", js))
 		// Emitted where it's declared, not as a top-level declaration.
-		d := &jsDecl{mod: m, name: od.Name.Name, node: od, kind: jsDeclClass, js: js, emitted: true, local: true}
+		d := &jsDecl{mod: m, file: file, name: od.Name.Name, node: od, kind: jsDeclClass, js: js, emitted: true, local: true}
 		g.types[od.Inferred] = d
 		g.addStatics(d, od.Inferred, od.Value)
 		if d.statics != nil {
@@ -329,17 +356,18 @@ func (g *jsGen) addLocalTypes(m *jsModule, f *FileBlock) {
 	})
 }
 
-func (g *jsGen) addForm(m *jsModule, form Node) {
+func (g *jsGen) addForm(file *jsFile, form Node) {
+	m := file.mod
 	switch f := form.(type) {
 	case *ImportDecl:
 		if f.dangMod == nil {
 			// A GraphQL import: its queries run in query blocks.
 			name := f.Name.Name
-			if _, ok := m.imports[name]; !ok {
-				m.imports[name] = nil
-				m.impOrder = append(m.impOrder, name)
+			if _, ok := file.imports[name]; !ok {
+				file.imports[name] = nil
+				file.impOrder = append(file.impOrder, name)
 			}
-			m.gql[name] = &jsGQL{name: name, schema: f.schema}
+			file.gql[name] = &jsGQL{name: name, schema: f.schema}
 			return
 		}
 		sub, ok := g.byDang[f.dangMod]
@@ -347,12 +375,12 @@ func (g *jsGen) addForm(m *jsModule, form Node) {
 			sub = g.addModule(f.Name.Name, f.dangMod.blocks, false)
 			g.byDang[f.dangMod] = sub
 		}
-		if _, ok := m.imports[f.Name.Name]; !ok {
-			m.impOrder = append(m.impOrder, f.Name.Name)
+		if _, ok := file.imports[f.Name.Name]; !ok {
+			file.impOrder = append(file.impOrder, f.Name.Name)
 		}
-		m.imports[f.Name.Name] = sub
+		file.imports[f.Name.Name] = sub
 	case *FieldDecl:
-		d := &jsDecl{mod: m, name: f.Name.Name, node: f}
+		d := &jsDecl{mod: m, file: file, name: f.Name.Name, node: f}
 		if b := jsBindingOf(f.Directives, f.Name.Name); b != nil && f.funDecl() == nil {
 			g.failAt(b.app, "@js binds functions, and %s is not one", f.Name.Name)
 		}
@@ -374,33 +402,33 @@ func (g *jsGen) addForm(m *jsModule, form Node) {
 		}
 		m.addDecl(d)
 	case *ObjectDecl:
-		d := &jsDecl{mod: m, name: f.Name.Name, node: f, kind: jsDeclClass, js: m.prefix + f.Name.Name}
+		d := &jsDecl{mod: m, file: file, name: f.Name.Name, node: f, kind: jsDeclClass, js: m.prefix + f.Name.Name}
 		m.addDecl(d)
 		if f.Inferred != nil {
 			g.types[f.Inferred] = d
 		}
 		g.addStatics(d, f.Inferred, f.Value)
 	case *EnumDecl:
-		d := &jsDecl{mod: m, name: f.Name.Name, node: f, kind: jsDeclEnum, js: m.prefix + f.Name.Name}
+		d := &jsDecl{mod: m, file: file, name: f.Name.Name, node: f, kind: jsDeclEnum, js: m.prefix + f.Name.Name}
 		m.addDecl(d)
 		if f.Inferred != nil {
 			g.types[f.Inferred] = d
 		}
 	case *InterfaceDecl:
-		m.addDecl(&jsDecl{mod: m, name: f.Name.Name, node: f, kind: jsDeclNS, js: m.prefix + f.Name.Name})
+		m.addDecl(&jsDecl{mod: m, file: file, name: f.Name.Name, node: f, kind: jsDeclNS, js: m.prefix + f.Name.Name})
 	case *UnionDecl:
-		m.addDecl(&jsDecl{mod: m, name: f.Name.Name, node: f, kind: jsDeclNS, js: m.prefix + f.Name.Name})
+		m.addDecl(&jsDecl{mod: m, file: file, name: f.Name.Name, node: f, kind: jsDeclNS, js: m.prefix + f.Name.Name})
 	case *DirectiveDecl:
 		// Directives have no runtime meaning here.
 	case *FragmentDecl:
 		// Expanded where it's spread; only its arguments are compiled,
-		// there, in this module's scope.
-		g.fragMods[f] = m
+		// there, in this file's scope.
+		g.fragFiles[f] = file
 	case *ScalarDecl:
 		// A scalar is a string at runtime. A body's methods are functions
 		// of it (see scalarClass), and its new() hook runs where a String
 		// becomes one (see materialize).
-		d := &jsDecl{mod: m, name: f.Name.Name, node: f, kind: jsDeclNone, js: m.prefix + f.Name.Name}
+		d := &jsDecl{mod: m, file: file, name: f.Name.Name, node: f, kind: jsDeclNone, js: m.prefix + f.Name.Name}
 		m.addDecl(d)
 		if f.Value != nil && len(f.Value.Forms) > 0 {
 			d.kind = jsDeclScalar
@@ -411,7 +439,7 @@ func (g *jsGen) addForm(m *jsModule, form Node) {
 			g.addStatics(d, f.Inferred, f.Value)
 		}
 	default:
-		m.stmts = append(m.stmts, form)
+		m.stmts = append(m.stmts, jsStmt{file, form})
 	}
 }
 
@@ -480,7 +508,7 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 		if len(m.stmts) == 0 {
 			continue
 		}
-		fn := g.newFn(nil, m, false)
+		fn := g.newFn(nil, m.stmts[0].file, false)
 		sc := newJSScope(nil)
 		for _, d := range m.order {
 			g.use(d)
@@ -495,7 +523,10 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 			}
 		}
 		for _, s := range m.stmts {
-			g.stmt(fn, sc, s)
+			// One function runs the module's statements, each resolving
+			// names in its own file.
+			fn.file = s.file
+			g.stmt(fn, sc, s.node)
 		}
 		stmts.WriteString("{\n" + fn.body(1) + "}\n")
 	}
@@ -514,6 +545,8 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	out.WriteString(strings.Join(g.bases, ""))
 	out.WriteString(g.descTable())
 	out.WriteString(body.String())
+	out.WriteString(g.ifaceAliasJS())
+	out.WriteString(g.elemTable())
 	out.WriteString(g.jsSetup())
 	out.WriteString(strings.Join(g.frags, ""))
 	out.WriteString(stmts.String())
@@ -595,7 +628,7 @@ func (g *jsGen) emitDecl(d *jsDecl) string {
 		return g.topFunction(d, f.funDecl())
 	case jsDeclConst:
 		f := d.node.(*FieldDecl)
-		fn := g.newFn(nil, d.mod, false)
+		fn := g.newFn(nil, d.file, false)
 		v := g.expr(fn, newJSScope(nil), f.Value)
 		decl := "const"
 		if d.mod.script {
@@ -605,7 +638,7 @@ func (g *jsGen) emitDecl(d *jsDecl) string {
 		return fmt.Sprintf("%s %s = %s;\n", decl, d.js, v)
 	case jsDeclLazy:
 		f := d.node.(*FieldDecl)
-		fn := g.newFn(nil, d.mod, false)
+		fn := g.newFn(nil, d.file, false)
 		var init string
 		if f.Value == nil {
 			init = "null"
@@ -642,24 +675,25 @@ func (g *jsGen) topFunction(d *jsDecl, f *FunDecl) string {
 	if b := jsBindingOf(f.Directives, d.name); b != nil {
 		return g.jsBindingFunction(d, f, b)
 	}
-	fn := g.newFn(nil, d.mod, false)
+	fn := g.newFn(nil, d.file, false)
 	sc := newJSScope(nil)
 	params := g.params(fn, sc, &f.FunctionBase)
 	g.functionBody(fn, sc, f.FunctionBase.Body)
 	return fmt.Sprintf("function %s(%s) {\n%s}\n", d.js, params, fn.body(1))
 }
 
-// lookupTop resolves a name at a module's top level: its own declarations,
-// then its imports, unqualified. ok is false for builtins.
-func (g *jsGen) lookupTop(m *jsModule, name string) (*jsDecl, *jsModule, bool) {
-	if d, ok := m.decls[name]; ok {
+// lookupTop resolves a name at the top level of a file: its module's
+// declarations, then the file's imports, unqualified. ok is false for
+// builtins.
+func (g *jsGen) lookupTop(file *jsFile, name string) (*jsDecl, *jsModule, bool) {
+	if d, ok := file.mod.decls[name]; ok {
 		return d, nil, true
 	}
-	if sub, ok := m.imports[name]; ok {
+	if sub, ok := file.imports[name]; ok {
 		return nil, sub, true
 	}
-	for _, imp := range m.impOrder {
-		sub := m.imports[imp]
+	for _, imp := range file.impOrder {
+		sub := file.imports[imp]
 		if sub == nil {
 			continue
 		}

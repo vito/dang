@@ -1,0 +1,9 @@
+import Live
+import Test
+
+# A GraphQL import held as a value.
+update(msg: String!): String! emits Cmd[String!] {
+  let t = Test
+  emit fetch(t.users.{{name}}).map { us => us[0]!.name }
+  msg
+}

@@ -131,9 +131,9 @@ type Runtime[m] {
         let following = c.next(result) rescue {
           e: Error! => return dispatch(c.fail(e))
         }
-        let s = Sent(nextId, following)
+        let s = Sent(nextId, hosted(following))
         sent = [s]
-        if (following.answers) { pending += [s] }
+        if (s.cmd.answers) { pending += [s] }
         nextId += 1
         self
       } else {
@@ -150,13 +150,7 @@ type Runtime[m] {
   """
   request(id: Int!): String {
     let s = pending.find { s => s.id == id }
-    if (s == null) {
-      null
-    } else if (s.cmd.module == "graphql" and (s.cmd.name == "query" or s.cmd.name == "mutation")) {
-      s.cmd.args
-    } else {
-      null
-    }
+    if (s == null) { null } else { s.cmd.request }
   }
 
   """
@@ -179,9 +173,9 @@ type Runtime[m] {
     sent = []
     app = app.update(msg) handle {
       c: Cmd[m]! => {
-        let s = Sent(nextId, c)
+        let s = Sent(nextId, hosted(c))
         sent += [s]
-        if (c.answers) { pending += [s] }
+        if (s.cmd.answers) { pending += [s] }
         nextId += 1
       }
     }
@@ -220,6 +214,26 @@ A command a runtime sent, and the id its answer comes back with.
 type Sent[m] {
   id: Int!
   cmd: Cmd[m]!
+}
+
+# c as the runtime sends it to its host. A query or a mutation command is
+# the request fetch or send put in it, answered, whatever its public fields
+# were set to since; a command claiming to be one (module "graphql") that
+# neither made is refused, so that no host sends a request no checker saw,
+# and both hosts read every command alike.
+let hosted[m](c: Cmd[m]!): Cmd[m]! {
+  let request = c.request
+  if (request != null) {
+    c.module = "graphql"
+    c.name = if (c.mutates) { "mutation" } else { "query" }
+    c.args = request
+    c.answers = true
+    c
+  } else if (c.module == "graphql") {
+    raise "${c.module}.${c.name} is not a command fetch or send made: a GraphQL query is sent with Live's fetch, a mutation with send, never with a Cmd built by hand"
+  } else {
+    c
+  }
 }
 
 # How many views a runtime keeps besides its newest.

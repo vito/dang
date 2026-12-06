@@ -30,13 +30,15 @@ for (const [c, n] of [[$BasicError, "BasicError"], [$RuntimeError, "RuntimeError
 }
 
 // Non-local control flow: a `return` from a block exits its function, and
-// a `break` exits the call the block was passed to.
+// a `break` exits the call the block was passed to. Each is keyed by a token
+// made per call, so that recursion through the same code exits the right one.
 class $Return { constructor(fn, value) { this.fn = fn; this.value = value; } }
 class $Break { constructor(id, value) { this.id = id; this.value = value; } }
 
-function $catchBreak(id, f) {
+function $catchBreak(f) {
+  const id = {};
   try {
-    return f();
+    return f(id);
   } catch (e) {
     if (e instanceof $Break && e.id === id) return e.value;
     throw e;
@@ -80,14 +82,19 @@ function $runtimeError(msg) {
   throw new $Raised(new $RuntimeError(msg));
 }
 
+// $Unsupported is where the JS backend can't give the interpreter's answer.
+// No rescue catches it ($rescued rethrows it), so that a program stops
+// rather than take a rescue's answer instead of the interpreter's.
+class $Unsupported extends Error {}
+
 function $unsupported(msg) {
-  $runtimeError("not supported by the JS backend: " + msg);
+  throw new $Unsupported("not supported by the JS backend: " + msg);
 }
 
 // $rescued turns a caught JS exception into the Dang error value a rescue
 // arm sees. Control flow passes through.
 function $rescued(e) {
-  if (e instanceof $Return || e instanceof $Break) throw e;
+  if (e instanceof $Return || e instanceof $Break || e instanceof $Unsupported) throw e;
   if (e instanceof $Raised) return e.value;
   if (e instanceof RangeError && /call stack/.test(e.message)) return new $RuntimeError("stack overflow");
   return new $RuntimeError(e && e.message !== undefined ? e.message : String(e));
@@ -120,11 +127,12 @@ function $truthy(v) {
 }
 
 // ---- numbers ----
-// Int is a JS number, exact up to 2^53; past that an Int operation raises
-// rather than silently losing precision (Dang's Int is 64-bit).
+// Int is a JS number, exact up to 2^53; past that an Int operation stops
+// the program ($Unsupported) rather than silently losing precision (Dang's
+// Int is 64-bit).
 
 function $int(n) {
-  if (!Number.isSafeInteger(n)) $runtimeError("integer overflow: " + n + " is outside the JS backend's 53-bit Int range");
+  if (!Number.isSafeInteger(n)) throw new $Unsupported("integer overflow: " + n + " is outside the JS backend's 53-bit Int range");
   return n;
 }
 function $imul(a, b) { return $int(a * b); }
@@ -145,6 +153,34 @@ function $fmod(a, b) {
   return a % b;
 }
 
+// Arithmetic on a Numeric type parameter's values: isInt is the argument
+// saying which number it stands for in the call (true for Int, false for
+// Float), undefined where the call couldn't say (through a function value).
+// Where the answer depends on it and it's unknown, they raise: the runtime
+// can't tell 7 from 7.0.
+function $numUnknown() {
+  $unsupported("telling whether a Numeric value is an Int or a Float, in a generic function called through a function value or an interface");
+}
+function $nint(isInt, n) {
+  if (isInt === false) return n;
+  if (isInt === true) return $int(n);
+  if (Number.isInteger(n) && !Number.isSafeInteger(n)) $numUnknown();
+  return n;
+}
+function $ndiv(isInt, a, b) {
+  if (isInt === true) return $idiv(a, b);
+  // A fraction is a Float's; an exact quotient is the same either way.
+  if (isInt === false || b === 0 || !Number.isInteger(a) || !Number.isInteger(b)) return $fdiv(a, b);
+  if (Number.isInteger(a / b)) return a / b;
+  $numUnknown();
+}
+function $dispNum(isInt, n) {
+  if (n == null) return "null";
+  if (isInt === false || !Number.isInteger(n)) return $dispFloat(n);
+  if (isInt === true) return String(n);
+  $numUnknown();
+}
+
 // ---- objects ----
 
 // $meta records a class's Dang name, its stored fields (for equality), its
@@ -162,6 +198,18 @@ function $meta(C, name, fields, pub, floats) {
 function $floatFields(rec, floats) {
   Object.defineProperty(rec, "$floats", { value: floats, enumerable: false, writable: true });
   return rec;
+}
+
+// $input is a GraphQL input type's constructor as a function value: a
+// record of the fields it is passed, in the input's order (names), its
+// Float fields marked as $floatFields does. A field not passed is absent,
+// and one passed null is null.
+function $input(names, floats) {
+  return (...a) => {
+    const o = {};
+    names.forEach((k, i) => { if (a[i] !== undefined) o[k] = a[i]; });
+    return $floatFields(o, floats);
+  };
 }
 
 function $reprField(v, k, floats) {
@@ -244,6 +292,37 @@ function $isRecord(x) {
   return x != null && typeof x === "object" && Object.getPrototypeOf(x) === Object.prototype;
 }
 
+// $stringArm is the test of a case arm naming one of several types whose
+// values are all strings here (String, ID, a custom scalar): a string could
+// be any of them, so it raises rather than pick one.
+function $stringArm(x) {
+  if (typeof x === "string") $unsupported("telling a String from an ID or a custom scalar in a case");
+  return false;
+}
+
+// $hasFields reports whether record x has exactly the fields keys.
+function $hasFields(x, keys) {
+  const have = Object.keys(x);
+  return have.length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(x, k));
+}
+
+// $tag records on a list or map the element type it was built with (a
+// number, see elemTag in jsgen_expr.go); $elemsAre matches it against a
+// pattern's element type p by that type, through the program's $ET table,
+// or, where it recorded none, by its elements.
+function $tag(xs, t) {
+  Object.defineProperty(xs, "$elem", { value: t, enumerable: false });
+  return xs;
+}
+function $retag(xs, t) {
+  if (xs == null || xs.$elem === t || !(Array.isArray(xs) || xs instanceof Map)) return xs;
+  return $tag(Array.isArray(xs) ? xs.slice() : new Map(xs), t);
+}
+function $elemsAre(xs, p, test) {
+  if (xs.$elem !== undefined) return $ET[p].has(xs.$elem);
+  return Array.isArray(xs) ? xs.every(test) : [...xs.values()].every(test);
+}
+
 // $set is a copy-on-write field write: the object with k set to v.
 function $set(o, k, v) {
   if (o == null) $runtimeError("cannot set " + k + " on null");
@@ -275,6 +354,20 @@ function $enum(name, names) {
   const values = names.map((n, i) => (ns[n] = new $Enum(ns, n, i)));
   ns.values = values;
   return ns;
+}
+
+// $enumValue is the value of enum ns named name. A GraphQL response may hold
+// one the schema the code was checked against lacks, as the schema grows:
+// it is a value of the enum all the same, made once, so that it equals
+// itself, and orders after the others (see $cmp), as in the interpreter.
+const $enumExtras = new WeakMap();
+function $enumValue(ns, name) {
+  const v = Object.prototype.hasOwnProperty.call(ns, name) ? ns[name] : undefined;
+  if (v instanceof $Enum) return v;
+  let extra = $enumExtras.get(ns);
+  if (!extra) $enumExtras.set(ns, (extra = new Map()));
+  if (!extra.has(name)) extra.set(name, new $Enum(ns, name, -1));
+  return extra.get(name);
 }
 
 // ---- equality and ordering ----
@@ -352,7 +445,12 @@ function $cmp(a, b) {
     case "string": return $strcmp(a, b);
     case "boolean": return a ? 1 : -1;
   }
-  if (a instanceof $Enum) return a.index - b.index;
+  if (a instanceof $Enum) {
+    // A value the enum doesn't declare (see $enumValue) orders after those
+    // it does, by name.
+    if (a.index < 0 && b.index < 0) return $strcmp(a.name, b.name);
+    return (a.index < 0 ? Infinity : a.index) - (b.index < 0 ? Infinity : b.index);
+  }
   if (Array.isArray(a)) {
     const n = Math.min(a.length, b.length);
     for (let i = 0; i < n; i++) {
@@ -468,6 +566,36 @@ function $mget(m, k) {
   if (m == null) return null;
   const v = m.get(k);
   return v === undefined ? null : v;
+}
+
+// $getAt reads the element a write goes through (`xs[i].a = v`, `m[k] +=
+// v`): one that isn't there raises, as in the interpreter (see
+// indexOutOfRange and missingKey). target is how the write is written.
+function $getAt(xs, i, target) {
+  if (xs instanceof Map) {
+    if (!xs.has(i)) $runtimeError("cannot assign to " + target + ": no key " + $goQuote(i));
+    return xs.get(i);
+  }
+  if (i < 0 || i >= xs.length) {
+    $runtimeError("cannot assign to " + target + ": index " + i + " is out of range (length " + xs.length + ")");
+  }
+  return xs[i];
+}
+
+// $setAt is a copy-on-write element write: list xs with element i set to v,
+// or map xs with key i set to v, which adds a missing key. The copy records
+// no element type ($tag): v may not fit xs's, so its elements decide, as
+// for $L.with.
+function $setAt(xs, i, v, target) {
+  if (xs instanceof Map) {
+    const c = new Map(xs);
+    c.set(i, v);
+    return c;
+  }
+  if (i < 0 || i >= xs.length) $getAt(xs, i, target);
+  const c = xs.slice();
+  c[i] = v;
+  return c;
 }
 
 function $cat(a, b) { return a.concat(b); }
@@ -831,6 +959,10 @@ const $L = {
   indexOf(xs, x) {
     const i = xs.findIndex((y) => $eq(x, y));
     return i < 0 ? null : i;
+  },
+  findIndex(xs, f) {
+    for (let i = 0; i < xs.length; i++) if (f(xs[i])) return i;
+    return null;
   },
   flatMap(xs, f) {
     const out = [];
@@ -1857,7 +1989,7 @@ function $ffi(f) {
   try {
     return f();
   } catch (e) {
-    if (e instanceof $Raised || e instanceof $Return || e instanceof $Break) throw e;
+    if (e instanceof $Raised || e instanceof $Return || e instanceof $Break || e instanceof $Unsupported) throw e;
     if (e instanceof Error) throw new $Raised($jsError($jsString(e.message), $jsString(e.name), e));
     throw new $Raised($jsError($jsString(e), "Error", e));
   }
@@ -2139,12 +2271,17 @@ function $prop(o, k) {
 // the compiler writes for its types:
 //   "i" Int, "f" Float, "s" String, ID and string scalars, "b" Boolean,
 //   "j" another scalar (JSON text), ["e", ns] an enum, ["l", s] a list,
+//   ["!", s, type] non-null, of the schema's type,
 //   ["r", [[key, s], ...], floats] a record of the selected fields,
 //   ["u", {Type: [class, fields, floats]}, fields, floats] an abstract
 //   type's inline fragments: the class of __typename's fragment holding its
 //   fields (and the common ones), else a record of the common ones.
 // Numbers keep their JSON text until they materialize, so an Int past 2^53
-// raises instead of rounding.
+// raises instead of rounding. Decoding agrees with the interpreter's where a
+// response breaks the schema the code was checked against: a field left out
+// is null, and a null where the schema allows none raises; an enum value the
+// schema lacks is a value of the enum all the same, and a union member no
+// fragment is on a record matching no type pattern.
 
 function $gqDig(v, key) {
   if (v == null) return null;
@@ -2153,6 +2290,10 @@ function $gqDig(v, key) {
 }
 
 function $gqMat(raw, s, path) {
+  if (s[0] === "!") {
+    if (raw == null) $runtimeError($matErr(path, "null is not allowed for " + s[2]));
+    return $gqMat(raw, s[1], path);
+  }
   if (raw == null) return null;
   if (Array.isArray(raw) && (s[0] === "r" || s[0] === "u")) {
     // A selection off a list reaches into each element.
@@ -2162,16 +2303,19 @@ function $gqMat(raw, s, path) {
   if (typeof s === "string") {
     switch (s) {
       case "i": {
-        const n = raw instanceof $Num ? $numInt(raw.s) : undefined;
+        if (!(raw instanceof $Num)) fail("expected int, got " + $dataKind(raw));
+        const n = $numInt(raw.s);
         if (n === undefined) {
-          if (raw instanceof $Num && $rat(raw.s) && $rat(raw.s).d === 1n) fail("integer " + raw.s + " is outside the JS backend's 53-bit Int range");
-          fail("expected int, got " + $dataKind(raw));
+          const r = $rat(raw.s);
+          if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) fail("integer " + raw.s + " is outside the JS backend's 53-bit Int range");
+          fail("expected integral number for Int, got " + $goQuote(raw.s));
         }
         return n;
       }
       case "f": {
-        const f = raw instanceof $Num ? $numFloat(raw.s) : undefined;
-        if (f === undefined) fail("expected number, got " + $dataKind(raw));
+        if (!(raw instanceof $Num)) fail("expected number, got " + $dataKind(raw));
+        const f = $numFloat(raw.s);
+        if (f === undefined || !Number.isFinite(f)) fail("invalid number " + $goQuote(raw.s));
         return f;
       }
       case "s":
@@ -2185,19 +2329,19 @@ function $gqMat(raw, s, path) {
     }
   }
   switch (s[0]) {
-    case "e": {
-      const x = typeof raw === "string" && Object.prototype.hasOwnProperty.call(s[1], raw) ? s[1][raw] : undefined;
-      if (!(x instanceof $Enum)) fail("invalid enum value " + $goQuote(String(raw)));
-      return x;
-    }
+    case "e":
+      if (typeof raw !== "string") fail("expected string for enum " + s[1].$name + ", got " + $dataKind(raw));
+      return $enumValue(s[1], raw);
     case "l":
       if (!Array.isArray(raw)) fail("expected array, got " + $dataKind(raw));
       return raw.map((x, i) => $gqMat(x, s[1], $joinIndex(path, i)));
     case "r":
       return $gqRec(raw, s[1], s[2], path);
     case "u": {
-      const t = raw instanceof Map ? raw.get("__typename") : undefined;
-      const frag = typeof t === "string" && Object.prototype.hasOwnProperty.call(s[1], t) ? s[1][t] : null;
+      if (!(raw instanceof Map)) fail("expected object, got " + $dataKind(raw));
+      const t = raw.get("__typename");
+      if (typeof t !== "string") fail("missing __typename");
+      const frag = Object.prototype.hasOwnProperty.call(s[1], t) ? s[1][t] : null;
       if (!frag) return $gqRec(raw, s[2], s[3], path);
       return $own(new frag[0](), $gqRec(raw, frag[1], null, path));
     }
@@ -2238,10 +2382,16 @@ function $gqOperation(name, api, document, values, shape) {
 // $gqShape makes a shape's data of a response's data.
 function $gqShape(shape, data) {
   if (shape[0] === "root") {
-    const [, i, keys, spec] = shape;
+    const [, i, keys, spec, path, steps] = shape;
     let v = data.has("f" + i) ? data.get("f" + i) : null;
-    for (const k of keys) v = $gqDig(v, k);
-    return $gqMat(v, spec, "");
+    for (let j = 0; j < keys.length; j++) {
+      // A field of the chain answered null: the data is null if its type
+      // allows it, as the shape's type does then.
+      if (v == null && steps[j]) $runtimeError(steps[j][0] + ": null is not allowed for " + steps[j][1]);
+      if (v == null) return null;
+      v = $gqDig(v, keys[j]);
+    }
+    return $gqMat(v, spec, path);
   }
   const o = {};
   for (const [k, s] of shape[1]) o[k] = $gqShape(s, data);

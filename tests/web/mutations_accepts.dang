@@ -1,0 +1,55 @@
+import Live
+import Test
+
+# A web app sends the mutations its GraphQL expressions describe, with
+# Live's send: written as a block (mutate) or not, held in a binding,
+# returned by a function, rescued, or chained with a query either way round.
+
+expression(msg: String!): String! emits Cmd[String!] {
+  emit send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }
+  msg
+}
+
+qualified(msg: String!): String! emits Cmd[String!] {
+  emit send(Test.Mutation.addUser(name: msg).name).map { name => name }
+  msg
+}
+
+block(msg: String!): String! emits Cmd[String!] {
+  emit mutate { Mutation.addUser(name: msg).{{name}} }.map { u => u.name }
+  msg
+}
+
+held(msg: String!): String! emits Cmd[String!] {
+  let m = Mutation.addUser(name: msg).{{name}}
+  emit send(m).map { u => u.name }
+  msg
+}
+
+let adding(name: String!): GraphQL.Mutation[{{name: String!}}!]! {
+  Mutation.addUser(name: name).{{name}}
+}
+
+ofAFunction(msg: String!): String! emits Cmd[String!] {
+  emit send(adding(msg)).map { u => u.name }
+  msg
+}
+
+rescued(msg: String!): String! emits Cmd[String!] {
+  emit send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }.rescuing { e => e.message }
+  msg
+}
+
+chainedOnAQuery(msg: String!): String! emits Cmd[String!] {
+  emit fetch(user(name: msg).{{name}}).andThen { u =>
+    send(Mutation.addUser(name: u!.name).{{name}})
+  }.map { u => u.name }
+  msg
+}
+
+aQueryChainedOnIt(msg: String!): String! emits Cmd[String!] {
+  emit send(Mutation.addUser(name: msg).{{name}}).andThen { u =>
+    fetch(users.{{name}})
+  }.map { us => us[0]!.name }
+  msg
+}

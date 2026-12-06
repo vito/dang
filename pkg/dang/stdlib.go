@@ -511,6 +511,45 @@ func registerStdlib() {
 			return NullValue{}, nil
 		})
 
+	// List.findIndex method: findIndex(fn: \(a) -> Boolean!) -> Int
+	Method(ListTypeModule, "findIndex").
+		Doc("returns the index of the first element for which the predicate returns true, or null if none match; with an indexed write it updates the element found, as in `xs[i].done = true`").
+		Example(`[3, 8, 5].findIndex { x => x > 4 }`).
+		Block(hm.NewFnType(
+			NewRecordType("", Keyed[*hm.Scheme]{
+				Key:   "item",
+				Value: hm.NewScheme(nil, TypeVar('a')),
+			}),
+			NonNull(BooleanType),
+		)).
+		Returns(IntType).
+		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+			list := self.(ListValue)
+
+			if args.Block == nil {
+				return nil, fmt.Errorf("findIndex requires a block argument")
+			}
+			fn := *args.Block
+
+			for i, item := range list.Elements {
+				res, err := callFunc(ctx, fn, item)
+				if err != nil {
+					return nil, fmt.Errorf("findIndex predicate: %w", err)
+				}
+
+				boolVal, ok := res.(BoolValue)
+				if !ok {
+					return nil, fmt.Errorf("findIndex predicate must return Boolean!, got %T", res)
+				}
+
+				if boolVal.Val {
+					return IntValue{Val: i}, nil
+				}
+			}
+
+			return NullValue{}, nil
+		})
+
 	// List.flatMap method: flatMap(fn: \(a, Int!) -> [b]!) -> [b]!
 	Method(ListTypeModule, "flatMap").
 		Doc("returns a new list concatenating the lists the block returns for each element").

@@ -205,7 +205,8 @@ let loud: String! = input.toUpper
 
 `case` clauses narrow too. A clause runs only when the clauses before it
 didn't match, so after a `null =>` clause the operand is non-null. This
-works when the operand is a bare name:
+works when the operand is a bare name (or a stored field of a local nothing
+assigns, see "Limitations" below):
 
 ```dang
 describe(n: Int): String! {
@@ -366,22 +367,51 @@ sumBoth(a: Int, b: Int): Int! {
 }
 ```
 
-**Field reads don't narrow.** Each `.field` read could return a different
-value, so checking `user.nickname` says nothing about the next read:
+**Field reads narrow only from a local nothing assigns.** A value never
+changes in place (a write makes a new one), so when nothing in its scope
+assigns `user` — not `user = …`, nor `user.nickname = …` — every read of
+its stored field `user.nickname` gives the same answer, and a check on it
+holds for the reads after it, deeper paths (`d.model.owner`) included:
 
-```dang-failure
+```dang
 loudNickname(user: User!): String! {
   if (user.nickname == null) { return user.name }
   user.nickname.toUpper
 }
+
+bossNickname(user: User!): String! {
+  if (user.manager != null and user.manager.nickname != null) {
+    user.manager.nickname
+  } else {
+    "none"
+  }
+}
+
+[loudNickname(User(name: "Ada", nickname: "countess")), bossNickname(ada)]
 ```
 
-Bind the field to a local first, and check that:
+Once the local is assigned anywhere in its scope, a read could see another
+value, so the check narrows nothing:
+
+```dang-failure
+loudNickname(user: User!): String! {
+  if (user.nickname == null) { return user.name }
+  let loud = user.nickname.toUpper
+  user = User(name: "Grace")
+  loud
+}
+```
+
+Nor does a check narrow a computed member or method, which runs again at
+each read, a GraphQL object's field, which may be queried again, a field
+read through `self.`, a top-level binding or a call. Bind the value to a
+local first, and check that:
 
 ```dang
 loudNickname(user: User!): String! {
   let nick = user.nickname
   if (nick == null) { return user.name }
+  user = User(name: "Grace")
   nick.toUpper
 }
 
@@ -390,7 +420,8 @@ loudNickname(User(name: "Ada", nickname: "countess"))
 
 The same applies to a computed member (`title: String { … }`) read by its
 bare name: each read calls it again. Narrowing does work on locals,
-parameters, and a method's bare reads of its own stored fields.
+parameters, a method's bare reads of its own stored fields, and stored
+fields of locals as above.
 
 When narrowing can't reach the value — a field or call result, or a spot where the checker just can't follow your reasoning — the postfix `!` operator is the explicit escape hatch: `expr!` narrows `T` to `T!` and raises at runtime if the value turns out to be null. See [#operators].
 
@@ -400,151 +431,14 @@ ada.manager!.name
 
 See also [#errors] (`raise`/`rescue` divergence) and [#control-flow] (guards, loops, `case`).
 
-> Meta: field-narrowing and the `and`-guard non-narrowing are the two most surprising gaps in practice. Both are documented above with the re-bind-to-a-local workaround.
+> Meta: field-narrowing (of assigned locals, computed members, GraphQL fields) and the `and`-guard non-narrowing are the two most surprising gaps in practice. Both are documented above with the re-bind-to-a-local workaround.
 
-## Type variables
+## Type variables and nullability
 
-A single lowercase letter (`a`, `b`) in a signature is a type variable. It
-stands for whatever type the caller passes, and is inferred at each call:
-
-```dang
-pair(x: a): [a]! { [x, x] }
-
-[pair(1), pair(2)]
-```
-
-```dang
-pair("hi")
-```
-
-A type variable is opaque. The function can pass the value along, return
-it, or compare it with `==` and `!=`, but nothing else:
-
-```dang-failure
-doubled(x: a): a { x * 2 }
-```
-
-Use a concrete type (here `Int!`) if the body needs to operate on the value,
-or bound the type variable: by `Ordered` to compare values, by `Numeric` to
-do arithmetic on them.
-
-### Type parameters, `Ordered` and `Numeric` {#type-params}
-
-A function or method may list its type parameters after its name. Without
-the list they are implicit, as above; with it, the list must declare every
-type variable the signature uses, each once, and use every one it declares:
-
-```dang
-second[a, b](x: a!, y: b!): b! { y }
-
-second(1, "two")
-```
-
-A parameter may be bounded by `Ordered`, the types whose values have an
-order: `Int!`, `Float!`, `String!`, `Boolean!`, enums (in declaration order),
-custom scalars, and lists and `{{ }}` records of those, compared element by
-element. These are exactly what `<`, `>`, `<=` and `>=` compare and what
-`.sort` and `.sortBy` order (see [#collections]). In the body, values of a
-bounded `a!` compare, and the function can pass them on to another
-`Ordered`-bounded one:
-
-```dang
-insert[a: Ordered](xs: [a!]!, x: a!): [a!]! {
-  xs.takeWhile { y => y <= x } + [x] + xs.dropWhile { y => y <= x }
-}
-
-insertionSort[a: Ordered](xs: [a!]!): [a!]! {
-  xs.reduce([]) { acc, x => insert(acc, x) }
-}
-
-{{ints: insertionSort([3, 1, 2]), lists: insertionSort([[2], [1, 9]])}}
-```
-
-The bound is on the type, not its nullability: `a: Ordered` stands for `T`
-or `T!` for any Ordered `T!`, so write `a!` for the values you compare. A
-bare `a` may be null, and `<` refuses it.
-
-Each call checks the bound where the type is supplied, so a key with no
-order is an error at the block returning it:
-
-```dang
-mySortBy[a, k: Ordered](xs: [a!]!, &key(item: a!): k!): [a!]! {
-  xs.sortBy { x => key(x) }
-}
-
-type Point {
-  x: Int!
-}
-```
-
-```dang
-mySortBy([Point(2), Point(1)]) { p => p.x }.map { p => p.x }
-```
-
-```dang-failure
-mySortBy([Point(2), Point(1)]) { p => p }
-```
-
-A call that leaves the type unknown (`insertionSort([])`) keeps the bound on
-it until something learns the type, and checks it there. Inside a generic
-body, an unbounded type variable has no order, and comparing its values is an
-error that says to declare the bound:
-
-```dang-failure
-smaller[a](x: a!, y: a!): a! {
-  if (x < y) { x } else { y }
-}
-```
-
-`Ordered` is a constraint, not a type: `x: Ordered!` is an error.
-
-The other bound is `Numeric`: the number types, `Int!` and `Float!`. Values
-of a `Numeric`-bounded `a!` take `+`, `-`, `*`, `/`, `%` and unary `-`, so
-you can write your own folds:
-
-```dang
-mySum[a: Numeric](xs: [a!]!, zero: a!): a! {
-  xs.reduce(zero) { acc, x => acc + x }
-}
-
-{{ints: mySum([1, 2, 3], 0), floats: mySum([0.5, 0.25], 0.0)}}
-```
-
-The result follows the numbers, as it does without a type variable: `a!`
-with `a!` or with an `Int!` is `a!` (Int with Int stays Int, so `/` divides
-Ints), and anything with a `Float!` is `Float!`:
-
-```dang
-mean[a: Numeric](xs: [a!]!): Float! {
-  xs.reduce(0.0) { acc, x => acc + x } / xs.length
-}
-
-mean([1, 2])
-```
-
-Only the numeric `+` applies — a `Numeric` value doesn't concatenate with a
-string — and two different `Numeric` parameters don't mix, since one might
-be an Int and the other a Float. An unbounded variable's arithmetic is an
-error that says to declare the bound:
-
-```dang-failure
-plus[a](x: a!, y: a!): a! { x + y }
-```
-
-Bounds combine with `&`: `[a: Ordered & Numeric]` both compares and adds,
-and compares with number literals the way it adds with them:
-
-```dang
-abs[a: Ordered & Numeric](x: a!): a! {
-  if (x < 0) { -x } else { x }
-}
-
-{{int: abs(-3), float: abs(-2.5)}}
-```
-
-`.sum` on lists is bounded by `Numeric` (see [#collections]). An interface
-method declares type parameters and bounds the same way (see
-[#interfaces-unions]).
+A lowercase letter in a signature (`pair(x: a): [a]!`) is a type variable,
+inferred at each call. `a` may stand for a nullable type, `a!` never does.
+Type variables, their bounds and generic types have a chapter of their own:
+see [#generics].
 
 ## Type hints / casts: `::`
 

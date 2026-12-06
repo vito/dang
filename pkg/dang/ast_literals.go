@@ -627,16 +627,19 @@ func (t *Template) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		if err != nil {
 			return nil, err
 		}
-		// Anything interpolates, as its text, a Query held in a name
-		// included, on every target; but on the web target a GraphQL
-		// expression written here is a query, whose text is never what
-		// was meant: its data was (see implicit_query.go).
-		if plan := implicitPlanOf(queryBody(p.Expr)); plan != nil {
+		// Anything interpolates, as its text, but a Query or a Mutation,
+		// which is opaque (see opaqueRead): on the web target a GraphQL
+		// expression written here is one, whose text is never what was
+		// meant: its data was (see implicit_query.go).
+		if isGraphQLOperation(pt) {
 			msg := fmt.Errorf("cannot interpolate %s: it is a query, not the text it would fetch", pt)
-			if plan.mutation {
+			if isGraphQLMutation(pt) {
 				msg = fmt.Errorf("cannot interpolate %s: it is a mutation, not the text it would answer with", pt)
 			}
 			return nil, NewInferError(queryAsData(ctx, pt, msg), p.Expr)
+		}
+		if err := opaqueRead(ctx, verbInterpolate, pt, p.Expr); err != nil {
+			return nil, err
 		}
 	}
 	tt := t.ConstantType()
@@ -754,6 +757,9 @@ func (i *Int) GetSourceLocation() *SourceLocation { return i.Loc }
 func (i *Int) ConstantType() hm.Type { return hm.NonNullType{Type: IntType} }
 
 func (i *Int) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	if err := webIntLiteral(ctx, i); err != nil {
+		return nil, err
+	}
 	t := i.ConstantType()
 	i.SetInferredType(t)
 	return t, nil

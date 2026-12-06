@@ -1,0 +1,56 @@
+import Live
+import Test
+import Users
+
+# What the JS backend has is not refused.
+
+# The largest Int it holds.
+largestInt: [String!]! {
+  [toString(9007199254740991), toString(-9007199254740991)]
+}
+
+# JSON.
+json(names: [String!]!): [String!]! {
+  [JSON.encode(names)]
+}
+
+# Imports selected from.
+selected(msg: String!): String! emits Cmd[String!] {
+  emit fetch(Test.users.{{name}}).map { us => Users.shout(us[0]!.name) }
+  msg
+}
+
+# A builtin import held.
+held(names: [String!]!): [String!]! {
+  let j = JSON
+  [j.encode(names)]
+}
+
+# GraphQL selected from.
+graphQL(msg: String!): String! emits Cmd[String!] {
+  emit fetch(GraphQL.query { users.{{name}} }).map { us => us[0]!.name }
+  msg
+}
+
+# An import in a query block.
+inQueryBlock(msg: String!): String! emits Cmd[String!] {
+  emit query { Test.{{all: users.{{name}}}} }.map { r => r.all[0]!.name }
+  msg
+}
+
+# A YAML literal.
+yamlLiteral: [String!]! {
+  let doc: YAML! = "a: 1"
+  [toString(doc)]
+}
+
+# YAML's and TOML's directives.
+type Saved {
+  name: String!
+  pub note @YAML.ignore @TOML.ignore = "x"
+}
+
+assert { largestInt == ["9007199254740991", "-9007199254740991"] }
+assert { json(["a"]) == ["[\"a\"]"] }
+assert { held(["a"]) == ["[\"a\"]"] }
+assert { yamlLiteral == ["a: 1"] }

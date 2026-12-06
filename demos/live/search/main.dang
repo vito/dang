@@ -114,7 +114,6 @@ type Finder implements Component[Msg!] {
             }}
           }}
         }.map { r =>
-          # Widened to Msg!, which rescuing's message must be too.
           Found(
             r.totalCount,
             r.edges.map { e =>
@@ -123,7 +122,7 @@ type Finder implements Component[Msg!] {
                 p: Post! => Hit("post", "${p.heading} by ${p.author.name}")
               }
             },
-          ) :: Msg!
+          )
         }.rescuing { e => Failed(e.message) }
       }
       f: Found! => {
@@ -141,7 +140,7 @@ type Finder implements Component[Msg!] {
         busy = true
         # The second query fails: the chain's rescuing makes the message.
         emit query { secondaryUser.{{id}} }.andThen { u =>
-          query { user(id: u.id).{{alwaysFails}} }.map { r => Found(0, []) :: Msg! }
+          query { user(id: u.id).{{alwaysFails}} }.map { r => Found(0, []) }
         }.rescuing { e => Failed(e.message) }
       }
       f: Failed! => {

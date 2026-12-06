@@ -1,0 +1,11 @@
+Error: condition must be Boolean!, got GraphQL.Mutation[Boolean!]!
+  --> web/mutation_as_data_condition.dang:4:5
+     |
+   2 | 
+   3 | # A condition.
+   4 | if (Mutation.removeUser(name: "x")) { print("gone") }
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | 
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a Live app imports Live and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations

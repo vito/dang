@@ -59,7 +59,8 @@ func (c *Case) Body() hm.Expression { return c }
 
 // clauseFacts returns the refinements a value clause implies for its body
 // (truthy) and for the clauses after it (falsy). Without an operand a
-// clause's value is a condition. With a bare name as operand, `null =>`
+// clause's value is a condition. With a bare name (or a path narrowPath
+// allows) as operand, `null =>`
 // leaves it non-null for the later clauses, and a non-null value matching
 // makes it non-null in that clause's body. The check is the clause's value
 // being inferred (noteCheck), so writes after it end the refinements.
@@ -67,16 +68,12 @@ func (c *Case) clauseFacts(ctx context.Context, env hm.Env, clause *CaseClause, 
 	if c.NoOperand {
 		return analyzeCondition(clause.Value, env)
 	}
-	sym, ok := c.Expr.(*Symbol)
-	if !ok {
-		return ConditionFacts{}
-	}
-	nonNull, ok := nonNullType(env, sym.Name)
+	narrowing, ok := nonNullNarrowing(env, c.Expr, clause.Value)
 	if !ok {
 		return ConditionFacts{}
 	}
 	noteCheck(ctx, clause.Value)
-	n := []Narrowing{{Symbol: sym.Name, Type: nonNull, check: clause.Value}}
+	n := []Narrowing{narrowing}
 	if _, isNull := clause.Value.(*Null); isNull {
 		return ConditionFacts{Falsy: n}
 	}
@@ -107,6 +104,15 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 		}
 
 		hasElse := false
+		// A case whose value goes nowhere hands that on to its arms
+		// (must_use.go).
+		dropped := isDropped(ctx, c)
+		armCtx := func(clause *CaseClause) context.Context {
+			if dropped {
+				return withDropped(ctx, clause.Expr)
+			}
+			return ctx
+		}
 		// Arms are exclusive: each arm's body skips the writes of the arms
 		// before it (narrowlog.go).
 		var arms []tickRange
@@ -123,6 +129,9 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			}
 			arms = append(arms, tickRange{start, end})
 			skipBranch(ctx, clause.Expr, start)
+			if err == nil && dropped {
+				err = droppedValue(ctx, clause.Expr, t)
+			}
 			return t, err
 		}
 		defer func() { noteExclusive(ctx, arms) }()
@@ -177,7 +186,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 							bound = clause.decodedPatternType
 						}
 						clauseEnv = clauseEnv.Add(clause.Binding, hm.NewScheme(nil, bound))
-						return clause.Expr.Infer(ctx, clauseEnv, fresh)
+						return clause.Expr.Infer(armCtx(clause), clauseEnv, fresh)
 					})
 				})
 			} else if !clause.IsElse {
@@ -208,7 +217,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 				bodyEnv := withNarrowings(ctx, env, facts.Truthy)
 				caseType, err = inferArm(clause, func() (hm.Type, error) {
 					return WithInferErrorHandling(clause, func() (hm.Type, error) {
-						return clause.Expr.Infer(ctx, bodyEnv, fresh)
+						return clause.Expr.Infer(armCtx(clause), bodyEnv, fresh)
 					})
 				})
 				armEnv = withNarrowings(ctx, armEnv, facts.Falsy)
@@ -221,7 +230,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 				elseClause = clause
 				caseType, err = inferArm(clause, func() (hm.Type, error) {
 					return WithInferErrorHandling(clause, func() (hm.Type, error) {
-						return clause.Expr.Infer(ctx, env, fresh)
+						return clause.Expr.Infer(armCtx(clause), env, fresh)
 					})
 				})
 			}
@@ -807,8 +816,10 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 					return EvalNode(ctx, childScope, clause.Expr)
 				}
 			}
-			// Falling through here is a compiler bug, not a user error.
-			return nil, fmt.Errorf("exhaustive case did not match the value: %v", exprVal)
+			// A value of none of the operand's type's members or values: a
+			// GraphQL response's union member or enum value the schema
+			// grew (see unmatchedMember), as under the JS backend.
+			return nil, fmt.Errorf("no case matched")
 		}
 
 		// No clause matched: the case's type is nullable to account for

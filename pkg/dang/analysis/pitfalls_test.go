@@ -16,10 +16,19 @@ import (
 // diagnostics may call one. It must have no diagnostics at all unless it's
 // marked invalid.
 func TestPitfalls(t *testing.T) {
-	const queryAsData = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`\n" +
+	// A file importing no Live is told to hand a query or a mutation on, for
+	// the host to send; one importing Live, to emit it with Live's fetch or
+	// send.
+	const queryAsData = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a Live app imports Live and emits `fetch(...)`)\n" +
 		"  docs: https://danglang.org/web-apps#graphql-on-the-web-target\n"
-	const mutationAsData = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`\n" +
+	const mutationAsData = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a Live app imports Live and emits `send(...)`)\n" +
 		"  docs: https://danglang.org/web-apps#web-mutations\n"
+	const queryAsDataWithLive = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`\n" +
+		"  docs: https://danglang.org/web-apps#graphql-on-the-web-target\n"
+	const mutationAsDataWithLive = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`\n" +
+		"  docs: https://danglang.org/web-apps#web-mutations\n"
+	const heldMutation = "  hint: select the data where the mutation is called, `Mutation.f(...).{{ ... }}` or `.id`, or describe it and send it once, `GraphQL.send(GraphQL.mutation { ... })`\n" +
+		"  docs: https://danglang.org/interop#graphql-mutations\n"
 	for _, tt := range []struct {
 		name    string
 		src     string
@@ -264,6 +273,18 @@ func TestPitfalls(t *testing.T) {
 			want: "main.dang:3:13: error: field \"map\" not found in GraphQL.Query[[{name: String!}!]!]\n" + queryAsData,
 		},
 		{
+			name: "a query computed with, beside Live",
+			web:  true,
+			src:  "import Live\nimport Test\n\npub names = users.{{name}}.map { u => u.name }\n",
+			want: "main.dang:4:13: error: field \"map\" not found in GraphQL.Query[[{name: String!}!]!]\n" + queryAsDataWithLive,
+		},
+		{
+			name: "a held query's data, beside Live",
+			web:  true,
+			src:  "import Live\nimport Test\n\nlet q = GraphQL.query { users.{{name}} }\npub first = q[0]\n",
+			want: "main.dang:5:13: error: cannot index non-collection type GraphQL.Query[[{name: String!}!]!]!\n" + queryAsDataWithLive,
+		},
+		{
 			name: "a query where its data is declared",
 			web:  true,
 			src:  "import Test\n\npub version: String! {\n  serverInfo.version\n}\n",
@@ -321,8 +342,19 @@ func TestPitfalls(t *testing.T) {
 			src:     "import Test\n\npub doc = users.{{name}}.documnt\n",
 			invalid: true,
 		},
-		// A held query interpolates as any value does, on every target.
-		{name: "a held query interpolated", web: true, src: "import Test\n\nlet q = GraphQL.query { users.{{name}} }\npub text = \"${q}\"\n"},
+		// A held query is opaque, as an expression is.
+		{
+			name: "a held query interpolated",
+			web:  true,
+			src:  "import Test\n\nlet q = GraphQL.query { users.{{name}} }\npub text = \"${q}\"\n",
+			want: "main.dang:4:15: error: cannot interpolate GraphQL.Query[[{name: String!}!]!]!: it is a query, not the text it would fetch\n" + queryAsData,
+		},
+		{
+			name: "a query to text",
+			web:  true,
+			src:  "import Test\n\npub text = toString(serverInfo.version)\n",
+			want: "main.dang:3:21: error: cannot convert GraphQL.Query[String!]! to text: a query is opaque, a request rather than the data it would fetch\n" + queryAsData,
+		},
 		{name: "a query fetched", web: true, src: "import Live\nimport Test\n\npub load = fetch(users.{{name}}).map { us => us.length }\n"},
 		{name: "a query's own members", web: true, src: "import Test\n\npub doc = users.{{name}}.document\n"},
 		// A script reads: the same code is its data.
@@ -349,6 +381,12 @@ func TestPitfalls(t *testing.T) {
 			web:  true,
 			src:  "import Test\n\npub gone = Mutation.deleteUser(id: \"User:1\") == true\n",
 			want: "main.dang:3:12: error: cannot compare GraphQL.Mutation[Boolean!]! with Boolean!: they are unrelated types\n" + mutationAsData,
+		},
+		{
+			name: "a mutation compared, beside Live",
+			web:  true,
+			src:  "import Live\nimport Test\n\npub gone = Mutation.deleteUser(id: \"User:1\") == true\n",
+			want: "main.dang:4:12: error: cannot compare GraphQL.Mutation[Boolean!]! with Boolean!: they are unrelated types\n" + mutationAsDataWithLive,
 		},
 		{
 			name: "a mutation where its data is declared",
@@ -387,6 +425,31 @@ func TestPitfalls(t *testing.T) {
 		// every target.
 		{name: "a script's mutation", imports: true, src: "import Test\n\npub gone: Boolean! {\n  Mutation.deleteUser(id: \"User:1\")\n}\n"},
 		{name: "a script's mutation block", imports: true, src: "import Test\n\npub gone = GraphQL.mutation { Mutation.deleteUser(id: \"User:1\") }\n"},
+
+		// held-mutation: a script selects a mutation's data where it calls
+		// it.
+		{
+			name:    "a mutation's object held",
+			imports: true,
+			src:     "import Test\n\npub touched = Mutation.touchNode(id: \"User:1\")\n",
+			want:    "main.dang:3:15: error: Mutation.touchNode(id: \"User:1\") is a Test.Node! reached through a mutation, which can't be held: each read of it would send the mutation again\n" + heldMutation,
+		},
+		{
+			name:    "a mutation's object selected without its fields",
+			imports: true,
+			src:     "import Test\n\npub r = Mutation.{{ touched: touchNode(id: \"User:1\") }}\n",
+			want:    "main.dang:3:21: error: touched is a Test.Node!, selected without its fields: a GraphQL object reached through a mutation can't be held, as each read of it would send the mutation again\n" + heldMutation,
+		},
+		{name: "a mutation's leaf", imports: true, src: "import Test\n\npub id = Mutation.touchNode(id: \"User:1\").id\n"},
+		{name: "a mutation's data selected", imports: true, src: "import Test\n\npub node = Mutation.touchNode(id: \"User:1\").{{ id }}\n"},
+		{name: "a query's object held", imports: true, src: "import Test\n\npub user = primaryUser\n"},
+		{
+			// The web target refuses any object held, mutation or not.
+			name:    "a web mutation's object held",
+			web:     true,
+			src:     "import Test\n\npub touched = Mutation.touchNode(id: \"User:1\")\n",
+			invalid: true,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			src := mapFS(map[string]string{"main.dang": tt.src})

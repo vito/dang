@@ -15,7 +15,7 @@ The built-in surface of Dang itself (everything here is available without any
 - `LocalDateTime(dateTime: DateTime!, offsetMinutes: Int! = 0) -> LocalDateTime!` — a DateTime's calendar date and clock at a fixed UTC offset; usually written `t.local(offsetMinutes)` (see the `DateTime!` section below).
 - `Regexp(pattern: String!) -> Regexp!` — compiles a pattern from any String expression; raises `invalid regexp "...": ...` when it doesn't compile (see `String!` regex methods below).
 - `print(value: a) -> Null` — write a value to stdout (newline-terminated).
-- `toString(value: a) -> String!` — pass strings, enum values, and custom scalar values (Path, Regexp, URL, ...) through as their bare string; render everything else as the Dang literal it would be written as (`toString(["a", "b"])` → `["a", "b"]`, `toString({{a: 1}})` → `{{a: 1}}`, `toString(["k": 1])` → `["k": 1]`, Decoded data → the literal of its data, objects as map literals with sorted keys; floats always read as floats, `1.0`; an enum value inside a collection is `Color.RED`; a record shows its data fields, an object its public data fields (not methods or `let` fields; `{{}}` when all are `let`); a GraphQL object is the lazy query it is, `<Container: container.from(address: …)>` (a mutation's result `<Type: mutation.field(…)>`), sending nothing and showing argument names but never their values; select `.id` for the ID). String interpolation, `List.join` and `print` render values the same way. It is not an encoder: use `JSON.encode` for JSON.
+- `toString(value: a) -> String!` — pass strings, enum values, and custom scalar values (Path, Regexp, URL, ...) through as their bare string; render everything else as the Dang literal it would be written as (`toString(["a", "b"])` → `["a", "b"]`, `toString({{a: 1}})` → `{{a: 1}}`, `toString(["k": 1])` → `["k": 1]`, Decoded data → the literal of its data, objects as map literals with sorted keys; floats always read as floats, `1.0`; an enum value inside a collection is `Color.RED`; a record shows its data fields, an object its public data fields (not methods or `let` fields; `{{}}` when all are `let`); a GraphQL object is the lazy query it is, `<Container: container.from(address: …)>`, sending nothing and showing argument names but never their values; select `.id` for the ID). String interpolation, `List.join` and `print` render values the same way. It is not an encoder: use `JSON.encode` for JSON.
 
 `print` and `assert` return `null` — there is no `Void` type.
 
@@ -271,6 +271,7 @@ Dang's collection types are lists and string-keyed maps (see [`Map[T]!` methods]
 - `Int.range(from: Int!, to: Int!) -> [Int!]!` — the integers from `from` up to but **not including** `to` (half-open, like `Random.int`), empty when `to <= from`: `Int.range(0, 3) == [0, 1, 2]`. Repeat something n times with `Int.range(0, n).map { i => ... }` rather than a `loop`/`break` with a counter
 - concatenation `[1, 2] + [3, 4]` — the result holds the join of both element types, as one literal of both lists' elements would (`[Cat()] + [Dog()]` → `[Animal!]!`); an expected list type (annotation, parameter, declared result) reaches both operands like a literal's elements and `if` branches, so `let hs: [H[Msg!]!]! = [click(A)] + [click(B)]` and `(if (c) { [] } else { [icon(x)] }) + [text(s)]` in a `[Node[Msg!]!]!` slot need no `::` cast. Elements with no common type (an invariant `H[A!]` and `H[B!]`) are an error suggesting the annotation that fits both
 - `xs[0]` — element access; **out-of-bounds yields `null`** (result is `T`, not `T!`); chained `matrix[0][1]`
+- `xs[i] = x`, `xs[i].done = true`, `xs[i] += 1`, `matrix[0][1] = x` — an **indexed write** rebinds `xs` to a copy with that element replaced, like a field path write (objects.md); a write through an index **out of range raises** (`cannot assign to xs[i]: index 5 is out of range (length 3)`) instead of reading null, so the element written is typed `T!` for a `[T!]!`
 - `.length -> Int!`, `.isEmpty -> Boolean!`
 
 ### Transform / select / aggregate
@@ -291,6 +292,7 @@ Dang's collection types are lists and string-keyed maps (see [`Map[T]!` methods]
 - `.any { x => Boolean! } -> Boolean!`, `.all { x => Boolean! } -> Boolean!`
 - `.contains(element: T) -> Boolean!`
 - `.indexOf(element: T) -> Int` — index of the first equal element (Dang equality), or **null** when absent (not `-1`)
+- `.findIndex { x => Boolean! } -> Int` — index of the first element the block accepts, or **null** when none does; with an indexed write it is find-and-update: `let i = xs.findIndex { l => l.id == id }; if (i != null) { xs[i].page += 1 }` — not `find`, update a copy, then `xs = xs.map { … }` to put it back
 
 ### Slice
 - `.takeFirst(count: Int = 1)`, `.takeLast(count: Int = 1)`, `.dropFirst(count: Int = 1)`, `.dropLast(count: Int = 1)`
@@ -320,6 +322,7 @@ Maps are immutable, keyed by `String!` (only the value type is a parameter: `Map
 - `.keys -> [String!]!`, `.values -> [T]!` — insertion order
 
 ### Update (each returns a new map)
+- `m[k] = v` rebinds `m` to a copy with `k` set (added if missing, else in its place); `m[k] += 1`, `m[k].f = x` update the value at `k` and **raise when `k` is missing** (`cannot assign to m[k]: no key "x"`)
 - `.with(key: String!, value: T) -> Map[T]!`, `.without(key: String!) -> Map[T]!`
 - `.merge(other: Map[T]!) -> Map[T]!` — `other` wins on conflicts; there is no `+` on maps
 
@@ -405,8 +408,9 @@ GraphQL queries and mutations as data (see reference/graphql.md, "Query blocks" 
 - `GraphQL.Mutation[+t]` — a mutation of one GraphQL import, as data, with the same members. A block whose value is declared one is a **mutation block**. A **different type** from `Query` on purpose: a query may be sent again (refetched, cached), a mutation is sent once by whoever performs it, so nothing that takes one accepts the other (`cannot use GraphQL.Mutation[…]! as GraphQL.Query[…]!: a mutation is not a query, …`).
 - `GraphQL.query { … } -> GraphQL.Query[t]!` — the Query its query block describes: `GraphQL.query { Test.{{ users.{{name}} }} }`.
 - `GraphQL.mutation { … } -> GraphQL.Mutation[t]!` — the Mutation its mutation block describes: `GraphQL.mutation { Mutation.deleteUser(id: x) }`, `GraphQL.mutation { Test.Mutation.createUser(input: i).{{id}} }`. Nothing is sent.
-- `GraphQL.Operation[+t]` — the interface both are (same members): what takes one takes a `Query` or a `Mutation`, as `GraphQL.run` does. Neither a `Query` nor a `Mutation` is the other, and an `Operation` is neither again.
-- `GraphQL.run(q: GraphQL.Operation[t]!) -> t` — sends `q`, a `Query` or a `Mutation`, from the interpreter, every root field in one request, and returns its data. **One request per call**: running a `Mutation` twice mutates twice. Unavailable on the web target (`target = "web"`, and anything compiled to JS), where a host sends them: a web app fetches a query with Live's `fetch`/`query` and sends a mutation with Live's `send`/`mutate` (graphql.md "The web target").
+- `GraphQL.run(q: GraphQL.Query[t]!) -> t` — sends the query `q` from the interpreter, every root field in one request, and returns its data. A `Mutation` is refused (`… a mutation is sent once, by GraphQL.send or a host`).
+- `GraphQL.send(m: GraphQL.Mutation[t]!) -> t` — sends the mutation `m` the same way. **One request per call**: sending a `Mutation` twice mutates twice. A `Query` is refused (`… a query is fetched, by GraphQL.run or a host`). No type is both a `Query` and a `Mutation`: a helper over one never takes the other.
+- `run` and `send` are unavailable on the web target (`target = "web"`, and anything compiled to JS), where a host sends them: a web app fetches a query with Live's `fetch`/`query` and sends a mutation with Live's `send`/`mutate` (graphql.md "The web target").
 
 ## Error types
 - `Error` — interface with `message: String!`

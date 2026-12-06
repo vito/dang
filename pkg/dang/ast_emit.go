@@ -30,7 +30,19 @@ func (e *Emit) GetSourceLocation() *SourceLocation { return e.Loc }
 
 func (e *Emit) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(e, func() (hm.Type, error) {
-		t, err := e.Value.Infer(ctx, env, fresh)
+		// The value is expected to be what values of its type constructor
+		// go to here, once a call's callee says what that is: `emit
+		// fetch(q).map { … }.rescuing { … }` going to a Cmd[Msg!] handler
+		// maps to a Msg!.
+		scope := emitScopeFrom(ctx)
+		valueCtx := withResultHint(ctx, e.Value, func(ret hm.Type) hm.Type {
+			key, ok := emitKey(ret)
+			if !ok {
+				return nil
+			}
+			return emitTarget(scope, key)
+		})
+		t, err := e.Value.Infer(valueCtx, env, fresh)
 		if err != nil {
 			return nil, err
 		}
@@ -241,7 +253,12 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			}
 			clauseEnv := env.Clone()
 			clauseEnv.Add(c.Binding.Name, hm.NewScheme(nil, c.MatchType))
-			if _, err := c.Expr.Infer(ctx, clauseEnv, fresh); err != nil {
+			// The clause's value is discarded (must_use.go).
+			t, err := c.Expr.Infer(withDropped(ctx, c.Expr), clauseEnv, fresh)
+			if err != nil {
+				return nil, err
+			}
+			if err := droppedValue(ctx, c.Expr, t); err != nil {
 				return nil, err
 			}
 		}
@@ -361,7 +378,9 @@ func (c *Collect) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 		c.Key = key
 		c.ElemType = t
 		bodyCtx := withEmitScope(ctx, &emitScope{kind: esHandler, handles: map[string]hm.Type{key: t}})
-		if _, err := c.Block.Infer(bodyCtx, env, fresh); err != nil {
+		// The body's value is discarded: collect's is what it emits
+		// (must_use.go).
+		if _, err := c.Block.Infer(withDropped(bodyCtx, c.Block), env, fresh); err != nil {
 			return nil, err
 		}
 		res := hm.NonNullType{Type: ListType{t}}

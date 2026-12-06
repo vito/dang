@@ -333,7 +333,7 @@ func (g GraphQLFunction) Call(ctx context.Context, scope ValueScope, args map[st
 			return NullValue{}, nil
 		}
 
-		return graphQLResultToValue(result, g.Field.TypeRef, g.Field.Directives.ExpectedType(), g.Schema, g.TypeScope, g.Client)
+		return graphQLResultToValue(result, g.Field.TypeRef, g.Field.Directives.ExpectedType(), g.Schema, g.TypeScope, g.Client, g.Field.Name)
 	}
 
 	// For non-scalar types, return a GraphQLValue that can be further selected
@@ -1304,6 +1304,14 @@ func (g GraphQLValue) knowsType(typeName string) bool {
 	return found
 }
 
+// fieldName is the name of the field g is the value of.
+func (g GraphQLValue) fieldName() string {
+	if g.Field != nil {
+		return g.Field.Name
+	}
+	return g.Name
+}
+
 // narrowTo retypes an interface- or union-typed handle as the concrete type
 // typeName it was found to have, selecting further fields through an inline
 // fragment. The handle is returned unchanged if the type is unknown.
@@ -1312,10 +1320,7 @@ func (g GraphQLValue) narrowTo(typeName string) GraphQLValue {
 		return g
 	}
 	concrete, _ := g.TypeScope.NamedType(typeName)
-	name := g.Name
-	if g.Field != nil {
-		name = g.Field.Name
-	}
+	name := g.fieldName()
 	g.TypeName = typeName
 	g.Field = concreteTypeField(name, g.Schema.Types.Get(typeName))
 	g.ValType = hm.NonNullType{Type: concrete}
@@ -1331,7 +1336,11 @@ func isListTypeRef(typeRef *introspection.TypeRef) bool {
 	return typeRef != nil && typeRef.Kind == introspection.TypeKindList
 }
 
-func graphQLResultToValue(raw any, typeRef *introspection.TypeRef, expectedType string, schema *introspection.Schema, typeScope TypeScope, client graphql.Client) (Value, error) {
+// graphQLResultToValue converts raw, the value at path in a GraphQL response
+// of a field of type typeRef. Its errors name path, worded as the JS
+// backend's decoder words them ($gqMat), and as decoding data words them
+// (materializeDecoded).
+func graphQLResultToValue(raw any, typeRef *introspection.TypeRef, expectedType string, schema *introspection.Schema, typeScope TypeScope, client graphql.Client, path string) (Value, error) {
 	if typeRef == nil {
 		return ToValue(raw)
 	}
@@ -1339,22 +1348,22 @@ func graphQLResultToValue(raw any, typeRef *introspection.TypeRef, expectedType 
 	switch typeRef.Kind {
 	case introspection.TypeKindNonNull:
 		if raw == nil {
-			return nil, fmt.Errorf("null is not allowed for %s", getTypeName(typeRef))
+			return nil, materializeError(path, "null is not allowed for %s", gqlTypeString(typeRef))
 		}
-		return graphQLResultToValue(raw, typeRef.OfType, expectedType, schema, typeScope, client)
+		return graphQLResultToValue(raw, typeRef.OfType, expectedType, schema, typeScope, client, path)
 	case introspection.TypeKindList:
 		if raw == nil {
 			return NullValue{}, nil
 		}
 		items, ok := raw.([]any)
 		if !ok {
-			return nil, fmt.Errorf("expected list for GraphQL %s, got %T", getTypeName(typeRef), raw)
+			return nil, materializeError(path, "expected array, got %s", decodedKind(raw))
 		}
 		values := make([]Value, len(items))
 		for i, item := range items {
-			converted, err := graphQLResultToValue(item, typeRef.OfType, expectedType, schema, typeScope, client)
+			converted, err := graphQLResultToValue(item, typeRef.OfType, expectedType, schema, typeScope, client, joinIndexPath(path, i))
 			if err != nil {
-				return nil, fmt.Errorf("converting list element %d: %w", i, err)
+				return nil, err
 			}
 			values[i] = converted
 		}
@@ -1375,7 +1384,7 @@ func graphQLResultToValue(raw any, typeRef *introspection.TypeRef, expectedType 
 	case "String", "ID":
 		str, ok := raw.(string)
 		if !ok {
-			return nil, fmt.Errorf("expected string for GraphQL %s, got %T", typeRef.Name, raw)
+			return nil, materializeError(path, "expected string, got %s", decodedKind(raw))
 		}
 		if typeRef.Name == "ID" && expectedType != "" {
 			// @expectedType makes an ID-returning field infer as the object it
@@ -1391,19 +1400,19 @@ func graphQLResultToValue(raw any, typeRef *introspection.TypeRef, expectedType 
 			if val == nil {
 				// The raw ID string is not a value of the object type the
 				// field is typed as, so don't pass it off as one.
-				return nil, fmt.Errorf("cannot load %s from ID %q: the schema has no node(id: ID!) field that can return it", expectedType, str)
+				return nil, materializeError(path, "cannot load %s from ID %q: the schema has no node(id: ID!) field that can return it", expectedType, str)
 			}
 			return val, nil
 		}
 		return StringValue{Val: str}, nil
 	case "Int":
-		return graphQLIntResultToValue(raw)
+		return graphQLIntResultToValue(raw, path)
 	case "Float":
-		return graphQLFloatResultToValue(raw)
+		return graphQLFloatResultToValue(raw, path)
 	case "Boolean":
 		b, ok := raw.(bool)
 		if !ok {
-			return nil, fmt.Errorf("expected boolean for GraphQL Boolean, got %T", raw)
+			return nil, materializeError(path, "expected boolean, got %s", decodedKind(raw))
 		}
 		return BoolValue{Val: b}, nil
 	}
@@ -1414,7 +1423,7 @@ func graphQLResultToValue(raw any, typeRef *introspection.TypeRef, expectedType 
 			case introspection.TypeKindEnum:
 				str, ok := raw.(string)
 				if !ok {
-					return nil, fmt.Errorf("expected string for enum %s, got %T", typeRef.Name, raw)
+					return nil, materializeError(path, "expected string for enum %s, got %s", typeRef.Name, decodedKind(raw))
 				}
 				if typeScope == nil {
 					return nil, fmt.Errorf("enum type %s not found", typeRef.Name)
@@ -1455,26 +1464,26 @@ func graphQLResultToValue(raw any, typeRef *introspection.TypeRef, expectedType 
 // number to a Dang value. GraphQL responses are decoded with UseNumber (see
 // querybuilder.unpack), so numbers arrive as json.Number, which converts to
 // DataNumber to share decodedNumberToInt with decoded data.
-func graphQLIntResultToValue(raw any) (Value, error) {
+func graphQLIntResultToValue(raw any, path string) (Value, error) {
 	num, ok := raw.(json.Number)
 	if !ok {
-		return nil, fmt.Errorf("expected number for GraphQL Int, got %T", raw)
+		return nil, materializeError(path, "expected int, got %s", decodedKind(raw))
 	}
 	val, err := decodedNumberToInt(DataNumber(num))
 	if err != nil {
-		return nil, fmt.Errorf("expected integral number for GraphQL Int, got %q", num.String())
+		return nil, materializeError(path, "expected integral number for Int, got %q", num.String())
 	}
 	return IntValue{Val: val}, nil
 }
 
-func graphQLFloatResultToValue(raw any) (Value, error) {
+func graphQLFloatResultToValue(raw any, path string) (Value, error) {
 	num, ok := raw.(json.Number)
 	if !ok {
-		return nil, fmt.Errorf("expected number for GraphQL Float, got %T", raw)
+		return nil, materializeError(path, "expected number, got %s", decodedKind(raw))
 	}
 	val, err := num.Float64()
 	if err != nil {
-		return nil, fmt.Errorf("invalid number %q", num.String())
+		return nil, materializeError(path, "invalid number %q", num.String())
 	}
 	return FloatValue{Val: val}, nil
 }
@@ -3036,7 +3045,7 @@ func (m *Object) updateFrom(name string, value Value, cell *DynamicScope) {
 
 // forkWithField returns a copy-on-write fork of obj with name set to value,
 // leaving obj itself untouched — the same result `self.x = v` produces in
-// evalFieldAssignment. The caller installs the result as the new `self`.
+// evalPathAssignment. The caller installs the result as the new `self`.
 func forkWithField(obj *Object, name string, value Value) *Object {
 	vis := obj.Visibility(name)
 	next := obj.cowCopy()
@@ -3058,7 +3067,7 @@ func (m *Object) bindOverPending(name string, value Value, vis Visibility) {
 
 // cowCopy returns a fresh copy of m for a copy-on-write write to bind on,
 // leaving m itself untouched. Every field write — bare (forkWithField) or
-// through a path (`a.x = v`, `self.a.b = v`, see evalFieldAssignment) — forks
+// through a path (`a.x = v`, `self.a.b = v`, see evalPathAssignment) — forks
 // through here.
 //
 // Deriving a child frame per write would make a loop of writes
@@ -3617,37 +3626,76 @@ func RunFile(ctx context.Context, filePath string, debug bool) error {
 		defer services.StopAll()
 	}
 
+	ctx, node, typeScope, source, err := checkFile(ctx, filePath, debug)
+	if err != nil {
+		return err
+	}
+
+	// Create evaluation context for enhanced error reporting
+	evalCtx := NewEvalContext(filePath, source)
+
+	// Now evaluate the program
+	valueScope := NewValueScope(typeScope)
+
+	result, err := EvalNodeWithContext(ctx, valueScope, node, evalCtx)
+	if err != nil {
+		if translated, ok := translateBoundaryEvalError(err, evalCtx); ok {
+			return translated
+		}
+		return fmt.Errorf("evaluation error: %w", err)
+	}
+
+	slog.Debug("evaluation completed", "result", result.String())
+
+	return nil
+}
+
+// CheckFile type-checks the .dang file at filePath as RunFile does before it
+// runs it, and runs nothing: `dang check <file>`. Its imports are loaded to
+// check against (a schema import may introspect its service), but no
+// imported module's code runs.
+func CheckFile(ctx context.Context, filePath string) error {
+	ctx, services := ensureServiceRegistry(ctx)
+	if services != nil {
+		defer services.StopAll()
+	}
+	_, _, _, _, err := checkFile(ctx, filePath, false)
+	return err
+}
+
+// checkFile parses and type-checks the file at filePath for RunFile and
+// CheckFile, returning the context to evaluate it under, its syntax, its
+// type scope and its source.
+func checkFile(ctx context.Context, filePath string, debug bool) (context.Context, *FileBlock, *OverlayTypeScope, string, error) {
 	// Load project config (dang.toml) if not already in context
 	ctx, err := ensureProjectImports(ctx, filepath.Dir(filePath))
 	if err != nil {
 		// Don't wrap SourceErrors — they already carry full context
 		var sourceErr *SourceError
 		if errors.As(err, &sourceErr) {
-			return err
+			return ctx, nil, nil, "", err
 		}
-		return fmt.Errorf("loading project config: %w", err)
+		return ctx, nil, nil, "", fmt.Errorf("loading project config: %w", err)
 	}
 	ctx = pinTarget(ctx, filepath.Dir(filePath))
+	noteScript(ctx, filePath)
 
 	// Read the source file for error reporting
 	sourceBytes, err := os.ReadFile(filePath)
 	if err != nil {
-		return fmt.Errorf("failed to read source file: %w", err)
+		return ctx, nil, nil, "", fmt.Errorf("failed to read source file: %w", err)
 	}
 	source := string(sourceBytes)
 
-	// Create evaluation context for enhanced error reporting
-	evalCtx := NewEvalContext(filePath, source)
-
 	version, err := VersionForDir(ctx, filepath.Dir(filePath))
 	if err != nil {
-		return fmt.Errorf("determining Dang version: %w", err)
+		return ctx, nil, nil, "", fmt.Errorf("determining Dang version: %w", err)
 	}
 	ctx = bindContextVersion(ctx, filepath.Dir(filePath))
 
 	parsed, err := ParseFileWithRecovery(filePath, GlobalStore("filePath", filePath), WithVersion(version))
 	if err != nil {
-		return err
+		return ctx, nil, nil, "", err
 	}
 
 	node := parsed.(*FileBlock)
@@ -3671,25 +3719,11 @@ func RunFile(ctx context.Context, filePath string, debug bool) error {
 	inferred, err := Infer(ctx, typeScope, node, true)
 	if err := inferFailure(ctx, err); err != nil {
 		// An InferError becomes a SourceError with full context
-		return err
+		return ctx, nil, nil, "", err
 	}
 
 	slog.Debug("type inference completed", "type", inferred)
-
-	// Now evaluate the program
-	valueScope := NewValueScope(typeScope)
-
-	result, err := EvalNodeWithContext(ctx, valueScope, node, evalCtx)
-	if err != nil {
-		if translated, ok := translateBoundaryEvalError(err, evalCtx); ok {
-			return translated
-		}
-		return fmt.Errorf("evaluation error: %w", err)
-	}
-
-	slog.Debug("evaluation completed", "result", result.String())
-
-	return nil
+	return ctx, node, typeScope, source, nil
 }
 
 func translateBoundaryEvalError(err error, evalCtx *EvalContext) (error, bool) {
@@ -4010,12 +4044,58 @@ func RunDir(ctx context.Context, dirPath string, isDebug bool) (ValueScope, erro
 		defer services.StopAll()
 	}
 
-	ctx, blocks, err := parseDirBlocks(ctx, dirPath)
+	ctx, blocks, typeScope, err := checkDir(ctx, dirPath, isDebug)
 	if err != nil {
 		return nil, err
 	}
+
+	valueScope := newDirectoryValueScope(typeScope)
+
+	if isDebug {
+		fmt.Println("Running phased evaluation...")
+	}
+
+	evalCtx := NewEvalContext(dirPath, "")
+	ctx = WithEvalContext(ctx, evalCtx)
+
+	// Per-file evaluation matches type inference: each file's imports populate
+	// a fresh per-file env, composed with the shared valueScope so cross-file
+	// declarations stay visible to siblings while imported names don't leak.
+	if err := evaluateDirectoryFiles(ctx, blocks, valueScope); err != nil {
+		if translated, ok := translateBoundaryEvalError(err, evalCtx); ok {
+			return nil, translated
+		}
+		return nil, err
+	}
+
+	slog.Debug("directory evaluation completed", "dir", dirPath)
+
+	return valueScope, nil
+}
+
+// CheckDir type-checks the .dang files of dirPath as one module, as RunDir
+// does before it runs them, and runs nothing: `dang check <dir>`. Its
+// imports are loaded to check against (a schema import may introspect its
+// service), but no imported module's code runs.
+func CheckDir(ctx context.Context, dirPath string) error {
+	ctx, services := ensureServiceRegistry(ctx)
+	if services != nil {
+		defer services.StopAll()
+	}
+	_, _, _, err := checkDir(ctx, dirPath, false)
+	return err
+}
+
+// checkDir parses and type-checks the module in dirPath for RunDir and
+// CheckDir, returning the context to evaluate it under, its files' syntax
+// and its type scope.
+func checkDir(ctx context.Context, dirPath string, isDebug bool) (context.Context, []*FileBlock, *OverlayTypeScope, error) {
+	ctx, blocks, err := parseDirBlocks(ctx, dirPath)
+	if err != nil {
+		return ctx, nil, nil, err
+	}
 	if len(blocks) == 0 {
-		return nil, fmt.Errorf("no .dang files found in directory: %s", dirPath)
+		return ctx, nil, nil, fmt.Errorf("no .dang files found in directory: %s", dirPath)
 	}
 
 	if isDebug {
@@ -4042,33 +4122,11 @@ func RunDir(ctx context.Context, dirPath string, isDebug bool) (ValueScope, erro
 	}
 
 	if err := inferFailure(ctx, InferDirectoryFiles(ctx, blocks, typeScope, fresh)); err != nil {
-		return nil, err
+		return ctx, nil, nil, err
 	}
 
 	slog.Debug("directory type inference completed", "dir", dirPath)
-
-	valueScope := newDirectoryValueScope(typeScope)
-
-	if isDebug {
-		fmt.Println("Running phased evaluation...")
-	}
-
-	evalCtx := NewEvalContext(dirPath, "")
-	ctx = WithEvalContext(ctx, evalCtx)
-
-	// Per-file evaluation matches type inference: each file's imports populate
-	// a fresh per-file env, composed with the shared valueScope so cross-file
-	// declarations stay visible to siblings while imported names don't leak.
-	if err := evaluateDirectoryFiles(ctx, blocks, valueScope); err != nil {
-		if translated, ok := translateBoundaryEvalError(err, evalCtx); ok {
-			return nil, translated
-		}
-		return nil, err
-	}
-
-	slog.Debug("directory evaluation completed", "dir", dirPath)
-
-	return valueScope, nil
+	return ctx, blocks, typeScope, nil
 }
 
 // DeclarationScope returns the scope the top-level declaration name of a

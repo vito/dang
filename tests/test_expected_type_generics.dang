@@ -177,6 +177,15 @@ mk[a](x: a): Box[a]! { Box(x) }
 let nullableBox: Box[Int]! = mk(1)
 assert { nullableBox.item == 1 }
 
+# A record's fields are expected to be of the record's fields' types, at
+# any depth.
+let boxedRecord: {{c: Box[Int]!}}! = {{c: mk(1)}}
+assert { boxedRecord.c.item == 1 }
+
+let nestedRecord: {{d: {{c: Box[Int]!}}!}}! { {{d: {{c: mk(2)}}}} }
+
+assert { nestedRecord.d.c.item == 2 }
+
 # collect's b need only be a subtype of Msg!, so its block's Box[b] says
 # nothing of the Box the body builds: mkWith's a is Toggle!, from its
 # argument, and its block reads Toggle's field.
@@ -196,6 +205,8 @@ enum Color {
 pick(&f: Color!): Color! { f }
 
 assert { pick { GREEN } == Color.GREEN }
+let colored: {{c: Color!}}! = {{c: GREEN}}
+assert { colored.c == Color.GREEN }
 assert { (RED :: Color!) == Color.RED }
 
 print("expected types reach generic calls")
