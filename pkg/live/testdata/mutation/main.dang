@@ -71,7 +71,7 @@ type Users implements Component[Msg!] {
     self
   }
 
-  view: Node[Msg!]! {
+  view: HTML.Node[Msg!]! {
     section {[
       button("Add", on: [onClick(Add)]),
       button("Rename", on: [onClick(Rename)]),
