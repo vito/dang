@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -95,4 +96,25 @@ func TestCheckTarget(t *testing.T) {
 	require.NoError(t, checkFor(library, "script"))
 
 	assert.ErrorContains(t, checkFor(library, "js"), `unknown target "js" (web and script are supported)`)
+}
+
+// Checking a module for the web target says the target is experimental.
+func TestCheckWebTargetNotice(t *testing.T) {
+	web, plain := t.TempDir(), t.TempDir()
+	writeFiles(t, web, map[string]string{"dang.toml": "target = \"web\"\n", "main.dang": "pub x = 1\n"})
+	writeFiles(t, plain, map[string]string{"main.dang": "pub x = 1\n"})
+	stderr := func(args ...string) string {
+		webTargetNoticeOnce = sync.Once{}
+		var out bytes.Buffer
+		cmd := checkCmd()
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&out)
+		cmd.SetArgs(args)
+		require.NoError(t, cmd.ExecuteContext(context.Background()))
+		return out.String()
+	}
+	assert.Equal(t, webTargetNotice+"\n", stderr(web))
+	assert.Equal(t, webTargetNotice+"\n", stderr("--target", "web", plain))
+	assert.Empty(t, stderr(plain))
+	assert.Empty(t, stderr("--target", "script", web))
 }

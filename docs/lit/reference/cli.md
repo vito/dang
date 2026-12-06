@@ -77,7 +77,7 @@ dang serve [flags] [directory]
 
 - compile a type-checked module (a directory, or a single script) and the native Dang modules it imports to JavaScript (experimental)
 - `--target js` (default) writes one JS file assigning the module's public declarations to a global (also `module.exports` under node)
-- `--target web` writes a web app as a static site, in the directory `-o` names: `index.html`, `app.js`, `client.js`, `style.css`. An app querying GraphQL is refused (it needs `dang serve`). See [#web-apps].
+- `--target web` (experimental, like the whole web target; it prints a notice saying so) writes a web app as a static site, in the directory `-o` names: `index.html`, `app.js`, `client.js`, `style.css`. An app querying GraphQL is refused (it needs `dang serve`). See [#web-apps].
 - either way the module is built for the web target, where a GraphQL expression describes a query rather than running one (see [#web-target]). A module importing GraphQL must declare `target = "web"` in its `dang.toml`, so that `dang <dir>` and the editor check it the same way; one importing none needs nothing
 - flags:
   - `--target <js|web>` — what to write (default `js`)
@@ -89,6 +89,7 @@ dang serve [flags] [directory]
 ## `dang serve`
 
 - serve the web app in a directory (default: `.`), a module defining `app`, over HTTP. See [#web-apps].
+- experimental, like the whole web target: it prints a notice saying so, as do `dang build --target web` and `dang <path>` or `dang check` on a module whose `dang.toml` declares `target = "web"`
 - by default the app is compiled to JS and runs in the browser, its GraphQL queries proxied by the server with the credentials `dang.toml` configures
 - in either mode the app is built for the web target (see [#web-target]); an app importing GraphQL must declare `target = "web"` in its `dang.toml`
 - flags:

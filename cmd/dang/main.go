@@ -151,6 +151,9 @@ func run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return fmt.Errorf("failed to access path %s: %w", cfg.File, err)
 	}
+	if declaresWebTarget(cfg.File) {
+		noteWebTarget(os.Stderr)
+	}
 
 	if fileInfo.IsDir() {
 		// Evaluate directory as a module
