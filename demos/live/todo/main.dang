@@ -13,97 +13,91 @@ enum Filter {
   DONE
 }
 
-# The messages the view sends: a closed union, so update must handle each.
-type Draft {
-  text: String!
-}
-
-type Add {
-}
-
-type Toggle {
-  id: Int!
-}
-
-type Remove {
-  id: Int!
-}
-
-type Show {
-  filter: Filter!
-}
-
-type ClearDone {
-}
-
-# The message the app starts with, and the stored todos it loads.
-type Load {
-}
-
-type Loaded {
-  saved: String
-}
-
-union Msg = Draft | Add | Toggle | Remove | Show | ClearDone | Load | Loaded
-
 """
 A todo list that keeps its own state, and updates and views itself. It keeps
 its todos in the host's storage: it loads them when it starts, and saves them
 after every change.
+
+Its messages are steps: each calls one of its methods below.
 """
-type Todos implements Component[Msg!] {
+type Todos implements Component[Step[Todos!]!] {
   todos: [Todo!]! = []
   draft: String! = ""
   nextId: Int! = 1
   filter: Filter! = ALL
 
-  update(msg: Msg!): Todos! {
-    let before = todos
-    case (msg) {
-      l: Load! => emit loadItem("todos") { saved => Loaded(saved) }
-      l: Loaded! => {
-        if (l.saved != null) {
-          todos = JSON.decode(l.saved)
-          nextId = todos.reduce(0) { n, t => if (t.id > n) { t.id } else { n } } + 1
-        }
-        return self
-      }
-      d: Draft! => { draft = d.text }
-      a: Add! => {
-        if (draft.trimSpace != "") {
-          todos += [Todo(nextId, draft.trimSpace)]
-          nextId += 1
-          draft = ""
-        }
-        emit focus(".new-todo")
-      }
-      t: Toggle! => {
-        todos = todos.map { x =>
-          if (x.id == t.id) { x.done = !x.done }
-          x
-        }
-      }
-      r: Remove! => { todos = todos.reject { x => x.id == r.id } }
-      s: Show! => { filter = s.filter }
-      c: ClearDone! => { todos = todos.reject { x => x.done } }
-    }
-    if (todos != before) {
-      emit saveItem("todos", JSON.encode(todos))
+  update(msg: Step[Todos!]!): Todos! { msg.apply(self) }
+
+  """
+  Loads the stored todos: the step the app starts with.
+  """
+  load: Todos! emits Cmd[Step[Todos!]!] {
+    emit loadItem("todos") { saved => step { t => t.loaded(saved) } }
+    self
+  }
+
+  loaded(saved: String): Todos! {
+    if (saved != null) {
+      todos = JSON.decode(saved)
+      nextId = todos.reduce(0) { n, t => if (t.id > n) { t.id } else { n } } + 1
     }
     self
   }
 
-  view: Node[Msg!]! {
+  edit(text: String!): Todos! {
+    draft = text
+    self
+  }
+
+  add: Todos! emits Cmd[Step[Todos!]!] {
+    emit focus(".new-todo")
+    if (draft.trimSpace == "") { return self }
+    todos += [Todo(nextId, draft.trimSpace)]
+    nextId += 1
+    draft = ""
+    saved
+  }
+
+  toggle(id: Int!): Todos! emits Cmd[Step[Todos!]!] {
+    todos = todos.map { x =>
+      if (x.id == id) { x.done = !x.done }
+      x
+    }
+    saved
+  }
+
+  remove(id: Int!): Todos! emits Cmd[Step[Todos!]!] {
+    todos = todos.reject { x => x.id == id }
+    saved
+  }
+
+  show(f: Filter!): Todos! {
+    filter = f
+    self
+  }
+
+  clearDone: Todos! emits Cmd[Step[Todos!]!] {
+    todos = todos.reject { x => x.done }
+    saved
+  }
+
+  # The todos stored, after a change.
+  let saved: Todos! emits Cmd[Step[Todos!]!] {
+    emit saveItem("todos", JSON.encode(todos))
+    self
+  }
+
+  view: Node[Step[Todos!]!]! {
     let left = todos.reject { t => t.done }.length
     section(class: "todoapp") {[
       h1("todos"),
-      form(on: [onSubmit(Add)]) {[
+      form(on: [onSubmit(step { t => t.add })]) {[
         input(
           class: "new-todo",
           value: draft,
           placeholder: "What needs doing?",
           autofocus: true,
-          on: [onInput { v => Draft(v) }],
+          on: [onInput { v => step { t => t.edit(v) } }],
         ),
       ]},
       ul(class: "todo-list") { shown.map { t => item(t) } },
@@ -113,7 +107,7 @@ type Todos implements Component[Msg!] {
         button(
           "Clear done",
           disabled: todos.all { t => !t.done },
-          on: [onClick(ClearDone)],
+          on: [onClick(step { t => t.clearDone })],
         ),
       ]},
     ]}
@@ -127,24 +121,33 @@ type Todos implements Component[Msg!] {
     }
   }
 
-  let filterButton(f: Filter!): Element[Msg!]! {
+  let filterButton(f: Filter!): Element[Step[Todos!]!]! {
     button(
       toString(f).toLower,
       class: if (f == filter) { "selected" } else { null },
-      on: [onClick(Show(f))],
+      on: [onClick(step { t => t.show(f) })],
     )
   }
 }
 
-let item(t: Todo!): Element[Msg!]! {
-  li(class: if (t.done) { "done" } else { null }) {[
-    input(type: CHECKBOX, checked: t.done, on: [onCheck { c => Toggle(t.id) }]),
-    label(t.title, on: [onDblclick(Toggle(t.id))]),
-    button("×", class: "destroy", on: [onClick(Remove(t.id))]),
+let item(todo: Todo!): Element[Step[Todos!]!]! {
+  li(class: if (todo.done) { "done" } else { null }) {[
+    input(
+      type: CHECKBOX,
+      checked: todo.done,
+      on: [onCheck { c => step { t => t.toggle(todo.id) } }],
+    ),
+    label(todo.title, on: [onDblclick(step { t => t.toggle(todo.id) })]),
+    button("×", class: "destroy", on: [onClick(step { t => t.remove(todo.id) })]),
   ]}
 }
 
 """
+The step the app starts with.
+"""
+let begin: Step[Todos!]! = step { t => t.load }
+
+"""
 The app the host serves: each visitor gets their own runtime, starting here.
 """
-let live = start(Todos, init: Load)
+let live = start(Todos, init: begin)
