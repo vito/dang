@@ -1387,7 +1387,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				return nil, ambiguousValueError(s.Name, conflicts)
 			}
 			if conflicts := typeScope.CheckTypeConflict(s.Name); len(conflicts) > 0 {
-				return nil, fmt.Errorf("ambiguous reference to %q: provided by imports %v", s.Name, conflicts)
+				return nil, ambiguousTypeError(s.Name, conflicts)
 			}
 		}
 

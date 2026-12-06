@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
@@ -114,8 +115,60 @@ func (t *NamedTypeNode) resolve(ctx context.Context, env hm.Env, fresh hm.Freshe
 			}
 			return nil, UnresolvedTypeError{Name: t.Name, Near: similarNames(t.Name, scopeTypeNames(typeScope))}
 		}
+		// A bare name two imports provide is ambiguous, as in value
+		// position, rather than the first import's: the imports' order
+		// (which `dang fmt` sorts) mustn't decide what it means.
+		if t.Base == nil {
+			if conflicts := typeConflicts(env, t.Name); len(conflicts) > 0 {
+				return nil, ambiguousTypeError(t.Name, conflicts)
+			}
+		}
 		return s, nil
 	})
+}
+
+// typeConflicts returns the imports providing the type a bare name looked up
+// in env resolves to, when more than one does. The scope whose own type of
+// that name the lookup finds decides, so a declaration shadows the imports.
+func typeConflicts(env hm.Env, name string) []string {
+	for depth := 0; env != nil && depth < 1024; depth++ {
+		switch e := env.(type) {
+		case *OverlayTypeScope:
+			if _, found := e.primary.NamedType(name); found {
+				env = e.primary
+			} else {
+				env = e.lexical
+			}
+		case *Type:
+			if _, found := e.LocalNamedType(name); found {
+				origin, _ := e.LocalTypeOrigin(name)
+				return origin.ConflictingImports()
+			}
+			if e.Parent == nil {
+				return nil
+			}
+			env = e.Parent
+		case TypeScope:
+			return e.CheckTypeConflict(name)
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// ambiguousTypeError reports a bare type name several imports provide (see
+// typeConflicts and CheckTypeConflict), with the qualified names to write
+// instead.
+func ambiguousTypeError(name string, imports []string) error {
+	// Sorted, so the imports' order doesn't change the message.
+	imports = slices.Sorted(slices.Values(imports))
+	qualified := make([]string, len(imports))
+	for i, imp := range imports {
+		qualified[i] = imp + "." + name
+	}
+	alternatives := strings.Join(qualified[:len(qualified)-1], ", ") + " or " + qualified[len(qualified)-1]
+	return fmt.Errorf("ambiguous reference to %q: provided by imports %v; qualify it: %s", name, imports, alternatives)
 }
 
 // AppliedTypeNode resolves a generic type application like List[a] or Map[a]
