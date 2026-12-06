@@ -78,6 +78,11 @@ let first(xs: [b!]!): String! { toString(xs[0]) }
 print(first([1.0]))
 print(first([1]))
 
+let gen[b](&f(y: Int!): b!): String! { toString([f(1)]) }
+
+print(gen { y => 3.0 })
+print(gen { y => y })
+
 let halve[a: Numeric](x: a!): String! { toString(x / 2) }
 
 print(halve(4.0))

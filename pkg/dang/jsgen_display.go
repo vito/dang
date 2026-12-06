@@ -360,6 +360,9 @@ func (g *jsGen) displayArgs(sc *jsScope, fb *FunctionBase, c *FunCall) []string 
 			}
 		}
 	}
+	if block := fb.Inferred.Block(); block != nil && c.BlockArg != nil {
+		bindDisplayVars(subs, block, c.BlockArg.GetInferredType(), 0)
+	}
 	bindDisplayVars(subs, fb.Inferred.Ret(false), c.GetInferredType(), 0)
 	args := make([]string, len(vars))
 	for i, tv := range vars {
