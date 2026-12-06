@@ -19,9 +19,10 @@ import (
 // implementing an interface member, takes from the member by declaring none.
 // Rows are checked by assignability, so variance applies: a Cmd[At!] fits
 // `emits Cmd[Msg!]` when Cmd is covariant. A row holds at most one
-// type per type constructor (its key, the name of the type's origin): that
-// key is what a handler dispatches on at runtime, so Cmd[A] and Cmd[B] can't
-// both flow past one handler for Cmd[A].
+// type per type constructor (its key, the type's origin itself, not its
+// name: two modules' `Note`s are two keys): that key is what a handler
+// dispatches on at runtime, so Cmd[A] and Cmd[B] can't both flow past one
+// handler for Cmd[A].
 //
 // As a body is inferred, an emit, or a call of a function or block that
 // emits, routes each type outward through the emit scopes enclosing it
@@ -38,7 +39,7 @@ import (
 
 // emitElem is one type in a row.
 type emitElem struct {
-	key string
+	key *Type
 	typ hm.Type // non-null
 	// via names the callee it comes from, for messages: "" for an `emit`.
 	via  string
@@ -69,8 +70,8 @@ type emitScope struct {
 
 	// esHandler: the types handled, by key, and the clauses written without
 	// type arguments (`c: Cmd =>`), which take what the handled code emits.
-	handles map[string]hm.Type
-	open    map[string]*HandleClause
+	handles map[*Type]hm.Type
+	open    map[*Type]*HandleClause
 	// watch watches the handled code for its clauses' writes (narrowlog.go).
 	watch *handleWatch
 
@@ -101,19 +102,21 @@ func declareEmitRow(ctx context.Context, name string, row []hm.Type) {
 	sc.hasRow = true
 }
 
-// emitKey returns the key handlers dispatch on for values of type t: the name
-// of its type constructor.
-func emitKey(t hm.Type) (string, bool) {
+// emitKey returns the key handlers dispatch on for values of type t: its
+// type constructor, by identity. Every declaration is its own *Type (one per
+// module per build: see dangModule), so two modules' types of one name are
+// two keys, and a generic type's instances share their origin's.
+func emitKey(t hm.Type) (*Type, bool) {
 	t, _ = stripNonNull(t)
 	ty, ok := t.(*Type)
 	if !ok || ty.Named == "" {
-		return "", false
+		return nil, false
 	}
 	o := ty.Origin()
 	if o.Canonical != nil {
 		o = o.Canonical
 	}
-	return o.Named, true
+	return o, true
 }
 
 // emitRowType normalizes a row or handler type to the non-null type values
@@ -164,7 +167,7 @@ func handleHint(t hm.Type) string {
 // hasEmitMap reports whether values of t, emitted with key, have a map
 // method taking a block and making another instance of their type, as the
 // hint `emit x.map { … }` needs.
-func hasEmitMap(t hm.Type, key string) bool {
+func hasEmitMap(t hm.Type, key *Type) bool {
 	inner, _ := stripNonNull(t)
 	ty, ok := inner.(*Type)
 	if !ok {
@@ -184,9 +187,9 @@ func hasEmitMap(t hm.Type, key string) bool {
 }
 
 // rowWant returns the type row has for key, or nil.
-func rowWant(row []hm.Type, key string) hm.Type {
+func rowWant(row []hm.Type, key *Type) hm.Type {
 	for _, t := range row {
-		if k, _ := emitKey(t); k == key {
+		if k, ok := emitKey(t); ok && k == key {
 			return emitRowType(t)
 		}
 	}
@@ -255,7 +258,7 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 
 // emitTarget returns the type a value emitted at sc with the given key is
 // known to go to: the type of the handler or declared row taking it.
-func emitTarget(sc *emitScope, key string) hm.Type {
+func emitTarget(sc *emitScope, key *Type) hm.Type {
 	for ; sc != nil; sc = sc.parent {
 		switch sc.kind {
 		case esHandler:
@@ -349,7 +352,7 @@ func (e *Effect) emitRow() []hm.Type {
 		}
 	}
 	els := append([]emitElem(nil), e.emits...)
-	sort.Slice(els, func(i, j int) bool { return els[i].key < els[j].key })
+	sort.SliceStable(els, func(i, j int) bool { return els[i].key.String() < els[j].key.String() })
 	row := make([]hm.Type, len(els))
 	for i, el := range els {
 		row[i] = el.typ
@@ -384,7 +387,7 @@ func (s *effectSolver) emitError(node Node, msg string) {
 }
 
 // routeDirect routes an `emit` of type t at node.
-func routeDirect(ctx context.Context, key string, t hm.Type, node Node) error {
+func routeDirect(ctx context.Context, key *Type, t hm.Type, node Node) error {
 	var errs []error
 	routeEmit(emitScopeFrom(ctx), emitElem{key: key, typ: t, node: node}, emitReporter(ctx, &errs))
 	if len(errs) > 0 {
@@ -561,7 +564,7 @@ func inferEmitRow(ctx context.Context, env hm.Env, fresh hm.Fresher, nodes []Typ
 		return nil, nil
 	}
 	row := make([]hm.Type, 0, len(nodes))
-	seen := map[string]bool{}
+	seen := map[*Type]bool{}
 	for _, n := range nodes {
 		t, err := n.Infer(ctx, env, fresh)
 		if err != nil {
