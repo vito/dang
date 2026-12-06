@@ -1594,9 +1594,71 @@ type NonNullAssert struct {
 	Callee bool
 
 	// selectedThrough marks an assertion selected from (`x!.f`,
-	// `x!.{{ … }}`): see markSelectedThrough.
-	selectedThrough bool
+	// `x!.{{ … }}`): see markSelectedThrough. selectedDirectly marks one
+	// selected from without parentheses between.
+	selectedThrough  bool
+	selectedDirectly bool
+
+	// chained marks an assertion inside a mutation's chain, `Mutation.f(x)!.id`,
+	// which asserts where the chain ends instead: it reads as
+	// `Mutation.f(x).id!`. The mutation's object can't be held to assert it
+	// (held_mutation.go), and the selection after it is the one request
+	// sending the mutation. Parentheses, `(Mutation.f(x)!).id`, end the
+	// chain at the `!` as they do elsewhere.
+	chained bool
 }
+
+// chainAssert returns the `!` the GraphQL chain ending at n asserts at its
+// end (see NonNullAssert.chained), or nil.
+func chainAssert(n Node) *NonNullAssert {
+	for n != nil {
+		switch x := n.(type) {
+		case *NonNullAssert:
+			if x.chained {
+				return x
+			}
+			return nil
+		case *Grouped:
+			// `(Mutation.f(x)!.friend).name`: the chain goes on through
+			// the parentheses (`(Mutation.f(x)!).id` has no chained `!`).
+			n = x.Expr
+		case *ObjectSelection:
+			n = x.Receiver
+		case *FunCall:
+			n = x.Fun
+		case *Select:
+			n = x.Receiver
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// endChain is t, the type of n, which ends a GraphQL chain, asserted by
+// the `!` the chain asserts at its end, if any (see NonNullAssert.chained),
+// and that `!`, for n's Eval to raise.
+func endChain(n Node, t hm.Type) (hm.Type, *NonNullAssert) {
+	a := chainAssert(n)
+	if a == nil {
+		return t, nil
+	}
+	return hm.NonNull(t), a
+}
+
+// assertChainEnd raises, at a, the `!` of a chain ending in val (see
+// NonNullAssert.chained), when val is null.
+func assertChainEnd(ctx context.Context, a *NonNullAssert, val Value, err error) (Value, error) {
+	if a == nil || err != nil {
+		return val, err
+	}
+	if _, isNull := val.(NullValue); isNull {
+		return nil, CreateEvalError(ctx, errNonNullAssertion, a)
+	}
+	return val, nil
+}
+
+var errNonNullAssertion = errors.New("non-null assertion failed: value is null")
 
 var _ Node = (*NonNullAssert)(nil)
 var _ Evaluator = (*NonNullAssert)(nil)
@@ -1609,14 +1671,35 @@ func (n *NonNullAssert) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 			t, err = inferNodeWithoutAutoCall(withAllowedFn(ctx, unwrapGrouped(n.Expr)), env, fresh, n.Expr)
 		} else {
 			exprCtx := ctx
-			if n.selectedThrough {
-				// `Mutation.f(…)!.{{ … }}` asserts before a selection.
+			// Selected from directly, the `!` may be inside a mutation's
+			// chain, which then goes on from its operand: so it does,
+			// until the operand turns out not to start at a Mutation.
+			chain := n.selectedDirectly && !inQueryBlock(ctx)
+			switch {
+			case chain:
+				markSelectedThrough(n.Expr)
+			case n.selectedThrough:
+				// `(Mutation.f(…)!).{{ … }}` asserts before a selection.
 				exprCtx = withAssertedBeforeSelection(ctx, n.Expr)
+			default:
+				// `Mutation.f(…)!` asserts a mutation's object.
+				exprCtx = withAssertedHeld(ctx, n.Expr)
 			}
 			t, err = n.Expr.Infer(exprCtx, env, fresh)
+			// A `!` after the data is selected (`….{{ name }}!.name`)
+			// asserts that data, as anywhere.
+			n.chained = chain && err == nil && startsAtMutation(n.Expr) && !isGraphQLData(t)
+			if chain && !n.chained {
+				unmarkSelectedThrough(n.Expr)
+			}
 		}
 		if err != nil {
 			return nil, err
+		}
+		if n.chained {
+			// The chain's end asserts instead (see chained).
+			n.SetInferredType(t)
+			return t, nil
 		}
 
 		// Strip the outer nullability. If the type is already non-null the

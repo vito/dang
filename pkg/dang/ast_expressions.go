@@ -69,6 +69,10 @@ type FunCall struct {
 	// GraphQL object fields to whatever runs the chain. See markSelectedThrough.
 	selectedThrough bool
 
+	// chainAssert is the `!` asserting where the call ends a mutation's
+	// chain (see NonNullAssert.chained).
+	chainAssert *NonNullAssert
+
 	// weakCells keeps alive the weak variables made for a call with a
 	// block (see inferFunctionType).
 	weakCells []*hm.WeakCell
@@ -149,9 +153,15 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 				}
 			}
 
+			ends := gql && (!c.selectedThrough || isGraphQLData(t))
+			c.chainAssert = nil
+			own := t
+			if ends {
+				t, c.chainAssert = endChain(c, t)
+			}
 			c.SetInferredType(t)
-			if gql && (!c.selectedThrough || isGraphQLData(t)) {
-				if err := checkHeldMutation(ctx, c, t); err != nil {
+			if ends {
+				if err := checkHeldMutation(ctx, c, own); err != nil {
 					return nil, err
 				}
 			}
@@ -811,6 +821,11 @@ var _ hm.Apply = (*FunCall)(nil)
 func (c *FunCall) Fn() hm.Expression { return c.Fun }
 
 func (c *FunCall) Eval(ctx context.Context, scope ValueScope) (Value, error) {
+	val, err := c.eval(ctx, scope)
+	return assertChainEnd(ctx, c.chainAssert, val, err)
+}
+
+func (c *FunCall) eval(ctx context.Context, scope ValueScope) (Value, error) {
 	return WithEvalErrorHandling(ctx, c, func() (Value, error) {
 		funVal, err := EvalNode(ctx, scope, c.Fun)
 		if err != nil {
@@ -1280,6 +1295,9 @@ type Select struct {
 	// called marks the callee of a call (see markCalled).
 	called bool
 
+	// chainAssert: see FunCall's.
+	chainAssert *NonNullAssert
+
 	// readsData: see Symbol's (JSON.encode).
 	readsData string
 
@@ -1362,8 +1380,13 @@ func (d *Select) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 	}
 	// A method taken as a value keeps its `a!` meaning (see fnValueType).
 	t = fnValueType(t)
+	d.chainAssert = nil
 	if d.staticOwner == nil && (d.gqlEntry != nil || d.gqlChain) && (!(d.selectedThrough || d.called) || isGraphQLData(t)) {
-		if err := checkHeldMutation(ctx, d, t); err != nil {
+		own := t
+		if t, d.chainAssert = endChain(d, t); d.chainAssert != nil {
+			d.SetInferredType(t)
+		}
+		if err := checkHeldMutation(ctx, d, own); err != nil {
 			return nil, WrapInferError(err, d)
 		}
 	}
@@ -1711,6 +1734,11 @@ func (d *Select) GetSourceLocation() *SourceLocation { return d.Loc }
 func (d *Select) StaticOwner() *Type { return d.staticOwner }
 
 func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
+	val, err := d.eval(ctx, scope)
+	return assertChainEnd(ctx, d.chainAssert, val, err)
+}
+
+func (d *Select) eval(ctx context.Context, scope ValueScope) (Value, error) {
 	return WithEvalErrorHandling(ctx, d, func() (Value, error) {
 		// Static member: Infer resolved this to a static of a named type. Read
 		// it from the type's statics namespace directly, without evaluating the
@@ -2264,6 +2292,9 @@ type ObjectSelection struct {
 	// spreads are the named fragments spread directly into this body, whose
 	// conditions the receiver must satisfy.
 	spreads []appliedSpread
+
+	// chainAssert: see FunCall's.
+	chainAssert *NonNullAssert
 }
 
 var _ Node = (*ObjectSelection)(nil)
@@ -2336,12 +2367,17 @@ func (o *ObjectSelection) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 		if err != nil {
 			return nil, err
 		}
+		o.chainAssert = nil
 		if gql {
+			own := t
+			if t, o.chainAssert = endChain(o, t); o.chainAssert != nil {
+				o.SetInferredType(t)
+			}
 			// What it selects is data: nothing continues the expression. (A
 			// lazy inline fragment, `.{{ ... on Post }}`, narrows to an
 			// object, but checks the type with a request of its own: off a
 			// mutation, that is the mutation sent, so it ends there too.)
-			if err := checkHeldMutation(ctx, o, t); err != nil {
+			if err := checkHeldMutation(ctx, o, own); err != nil {
 				return nil, err
 			}
 		}
@@ -2408,6 +2444,12 @@ func (o *ObjectSelection) inferOn(ctx context.Context, receiverType hm.Type, env
 func markSelectedThrough(node Node) {
 	switch n := node.(type) {
 	case *Grouped:
+		if a, ok := unwrapGrouped(n.Expr).(*NonNullAssert); ok {
+			// Parentheses end a mutation's chain at the `!` (see
+			// NonNullAssert.chained).
+			a.selectedThrough = true
+			return
+		}
 		markSelectedThrough(n.Expr)
 	case *FunCall:
 		n.selectedThrough = true
@@ -2416,8 +2458,27 @@ func markSelectedThrough(node Node) {
 	case *Symbol:
 		n.selectedThrough = true
 	case *NonNullAssert:
-		// Not passed on: the assertion ends its operand's expression.
+		// Not passed on here: the assertion decides (see
+		// NonNullAssert.chained).
 		n.selectedThrough = true
+		n.selectedDirectly = true
+	}
+}
+
+// unmarkSelectedThrough undoes markSelectedThrough of node.
+func unmarkSelectedThrough(node Node) {
+	switch n := node.(type) {
+	case *Grouped:
+		unmarkSelectedThrough(n.Expr)
+	case *FunCall:
+		n.selectedThrough = false
+	case *Select:
+		n.selectedThrough = false
+	case *Symbol:
+		n.selectedThrough = false
+	case *NonNullAssert:
+		n.selectedThrough = false
+		n.selectedDirectly = false
 	}
 }
 
@@ -2786,6 +2847,11 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 }
 
 func (o *ObjectSelection) Eval(ctx context.Context, scope ValueScope) (Value, error) {
+	val, err := o.eval(ctx, scope)
+	return assertChainEnd(ctx, o.chainAssert, val, err)
+}
+
+func (o *ObjectSelection) eval(ctx context.Context, scope ValueScope) (Value, error) {
 	return WithEvalErrorHandling(ctx, o, func() (Value, error) {
 		receiverVal, err := EvalNode(ctx, scope, o.Receiver)
 		if err != nil {
