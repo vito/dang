@@ -1,0 +1,210 @@
+import GitHub
+import Live
+
+# What the dashboard asks GitHub: ghdash's query.graphql (a page of my open
+# PRs, with who I am and what I merged lately) and history.graphql (a page of
+# my merge history), as Live queries. Each answers with a message holding the
+# page shaped into the view model (model.dang), or Failed.
+#
+# The shaping happens here, where a query's answer is narrowed to the PRs
+# among the search's results: a narrowed value can't leave the block it's
+# narrowed in, so shape.dang has the rest.
+#
+# GitHub.search is qualified for the JS backend, which resolves the module's
+# imports together rather than by file: there, Html's search element (which
+# main.dang and view.dang import) would shadow GitHub's.
+
+"""
+The page of my open PRs (in repo, unless it's "") after cursor, the first if
+it's null.
+"""
+let minePage(repo: String!, s: Searches!, cursor: String): Cmd[Msg!]! {
+  query {
+    {{
+      viewer: viewer.{{login}},
+      mine: GitHub.search(type: SearchType.ISSUE, query: s.mine, first: 15, after: cursor).{{
+        issueCount,
+        pageInfo.{{hasNextPage, endCursor}},
+        nodes.{{
+          ... on PullRequest {{
+            number,
+            title,
+            url,
+            isDraft,
+            repository.{{nameWithOwner}},
+            baseRefName,
+            headRefName,
+            createdAt,
+            updatedAt,
+            additions,
+            deletions,
+            changedFiles,
+            reviewDecision,
+            mergeable,
+            comments.{{totalCount}},
+            labels(first: 6).{{nodes.{{name}}}},
+            # Every kind of reviewer: the interpreter raises on one that no
+            # fragment matches.
+            reviewRequests(first: 6).{{
+              nodes.{{
+                requestedReviewer.{{
+                  ... on User {{ login }}
+                  ... on Bot {{ login }}
+                  ... on Mannequin {{ login }}
+                  ... on Team {{ slug }}
+                  ... on EnterpriseTeam {{ slug }}
+                }}
+              }}
+            }},
+            reviews(last: 15, states: decisive).{{nodes.{{author.{{login}}, state}}}},
+            commits(last: 1).{{
+              nodes.{{
+                commit.{{
+                  statusCheckRollup.{{
+                    state,
+                    contexts(first: 20).{{
+                      totalCount,
+                      nodes.{{
+                        ... on CheckRun {{ name, status, conclusion, detailsUrl }}
+                        ... on StatusContext {{ context, state, targetUrl }}
+                      }}
+                    }}
+                  }}
+                }}
+              }}
+            }}
+          }}
+        }}
+      }},
+
+      merged: GitHub.search(type: SearchType.ISSUE, query: s.merged, first: 30).{{
+        issueCount,
+        nodes.{{
+          ... on PullRequest {{
+            number,
+            title,
+            url,
+            headRefName,
+            repository.{{nameWithOwner}},
+            mergedAt
+          }}
+        }}
+      }}
+    }}
+  }.map { r =>
+    let mine = r.mine
+    MinePage(
+      repo: repo,
+      login: r.viewer.login,
+      total: mine.issueCount,
+      next: if (mine.pageInfo.hasNextPage) { mine.pageInfo.endCursor } else { null },
+      prs: present(mine.nodes).flatMap { n =>
+        case (n) {
+          pr: PullRequest! => {
+            let rollup = present(pr.commits.nodes)[0].commit.statusCheckRollup
+            let reviews = present(pr.reviews.nodes).map { r =>
+              {{login: r.author.login, state: r.state}}
+            }
+            [
+              PR(
+                repo: pr.repository.nameWithOwner,
+                number: pr.number,
+                title: pr.title,
+                url: pr.url,
+                draft: pr.isDraft,
+                baseRef: pr.baseRefName,
+                headRef: pr.headRefName,
+                created: pr.createdAt :: DateTime!,
+                updated: pr.updatedAt :: DateTime!,
+                additions: pr.additions,
+                deletions: pr.deletions,
+                files: pr.changedFiles,
+                comments: pr.comments.totalCount,
+                labels: present(pr.labels.nodes).map { l => l.name },
+                decision: pr.reviewDecision,
+                mergeable: pr.mergeable,
+                ci: rollup.state,
+                checksTotal: rollup.contexts.totalCount ?? 0,
+                checks: present(rollup.contexts.nodes).flatMap { c =>
+                  case (c) {
+                    run: CheckRun! => [checkRun(run.name, run.status, run.conclusion, run.detailsUrl)]
+                    status: StatusContext! => [statusContext(status.context, status.state, status.targetUrl)]
+                    else => []
+                  }
+                },
+                approvedBy: reviewers(reviews, PullRequestReviewState.APPROVED),
+                changesBy: reviewers(reviews, PullRequestReviewState.CHANGES_REQUESTED),
+                requested: present(pr.reviewRequests.nodes).flatMap { rr =>
+                  case (rr.requestedReviewer) {
+                    u: User! => [u.login]
+                    b: Bot! => [b.login]
+                    m: Mannequin! => [m.login]
+                    t: Team! => [t.slug]
+                    t: EnterpriseTeam! => [t.slug]
+                    else => []
+                  }
+                },
+              ),
+            ]
+          }
+          else => []
+        }
+      },
+      merged: present(r.merged.nodes).flatMap { n =>
+        case (n) {
+          pr: PullRequest! => {
+            let at = pr.mergedAt
+            if (at == null) {
+              []
+            } else {
+              [
+                MergedPR(
+                  repo: pr.repository.nameWithOwner,
+                  number: pr.number,
+                  title: pr.title,
+                  url: pr.url,
+                  headRef: pr.headRefName,
+                  mergedAt: at :: DateTime!,
+                ),
+              ]
+            }
+          }
+          else => []
+        }
+      },
+      mergedTotal: r.merged.issueCount,
+    ) :: Msg!
+  }.rescuing { e => Failed(repo, e.message) }
+}
+
+# The reviews that decide something: the ones a PR's chips show.
+let decisive = [PullRequestReviewState.APPROVED, PullRequestReviewState.CHANGES_REQUESTED]
+
+"""
+The page of my merge history after cursor, the first if it's null.
+"""
+let historyPage(s: Searches!, cursor: String): Cmd[Msg!]! {
+  query {
+    GitHub.search(type: SearchType.ISSUE, query: s.history, first: 100, after: cursor).{{
+      issueCount,
+      pageInfo.{{hasNextPage, endCursor}},
+      nodes.{{
+        ... on PullRequest {{ mergedAt }}
+      }}
+    }}
+  }.map { r =>
+    HistoryPage(
+      total: r.issueCount,
+      next: if (r.pageInfo.hasNextPage) { r.pageInfo.endCursor } else { null },
+      merges: present(r.nodes).flatMap { n =>
+        case (n) {
+          pr: PullRequest! => {
+            let at = pr.mergedAt
+            if (at == null) { [] } else { [at :: DateTime!] }
+          }
+          else => []
+        }
+      },
+    ) :: Msg!
+  }.rescuing { e => Failed("", e.message) }
+}

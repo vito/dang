@@ -1,0 +1,18 @@
+# A fragment without fields narrows a value on its own: beside fragments
+# that select fields, it would make data to select from later, which data
+# can't be, so the selection raises rather than running.
+
+import Test
+
+let msg = {
+  search(query: "First").{{
+    ... on User {{ name }}
+    ... on Post
+  }}
+  "no error"
+} rescue {
+  e: Error! => e.message
+}
+assert { msg.contains("... on Post selects no fields") }
+
+print("lazy fragment beside fields tests passed!")

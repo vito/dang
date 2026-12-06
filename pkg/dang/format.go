@@ -4025,8 +4025,12 @@ func (f *Formatter) formatObjectSelection(o *ObjectSelection) {
 					f.writeIndent()
 					f.formatInlineFragment(frag)
 					if frag.Loc != nil {
-						f.emitTrailingComment(frag.Loc.Line)
-						f.lastLine = frag.Loc.Line
+						endLine := frag.Loc.Line
+						if frag.Loc.End != nil {
+							endLine = frag.Loc.End.Line
+						}
+						f.emitTrailingComment(endLine)
+						f.lastLine = endLine
 					}
 					f.newline()
 				}
@@ -4119,6 +4123,40 @@ func (f *Formatter) formatInlineFragment(frag *InlineFragment) {
 	if len(frag.Fields) > 0 {
 		openBrace, closeBrace := f.version.fragmentBraces()
 		f.write(" " + openBrace)
+		// A fragment written over several lines keeps a field a line, as a
+		// selection does.
+		if frag.Loc != nil && frag.Loc.End != nil && frag.Loc.End.Line > frag.Loc.Line {
+			f.newline()
+			f.indented(func() {
+				if frag.Fields[0].Loc != nil {
+					f.lastLine = frag.Fields[0].Loc.Line - 1
+				}
+				for i, field := range frag.Fields {
+					if field.Loc != nil {
+						f.emitCommentsBeforeNode(field.Loc.Line, false)
+						f.lastLine = field.Loc.Line
+					}
+					f.writeIndent()
+					f.formatFieldSelection(field)
+					if i < len(frag.Fields)-1 {
+						f.write(",")
+					}
+					if field.Loc != nil {
+						f.emitTrailingComment(field.Loc.Line)
+						endLine := field.Loc.Line
+						if field.Selection != nil && field.Selection.Loc != nil && field.Selection.Loc.End != nil {
+							endLine = field.Selection.Loc.End.Line
+						}
+						f.lastLine = endLine
+					}
+					f.newline()
+				}
+				f.emitCommentsBeforeClose(frag.Loc.End.Line)
+			})
+			f.writeIndent()
+			f.write(closeBrace)
+			return
+		}
 		for i, field := range frag.Fields {
 			if i > 0 {
 				f.write(",")

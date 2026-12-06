@@ -42,13 +42,20 @@ func benchVisitor(b *testing.B, dir string) (func(version int, path, typ, value 
 	return fire, func() int { return version }
 }
 
+// benchApps are the apps benchmarked, by name, and their directories.
+var benchApps = []struct{ name, dir string }{
+	{"todo", "todo"},
+	{"counters", "counters"},
+	{"ghdash", "../ghdash"},
+}
+
 // BenchmarkLoad measures what a server pays once per app: loading and
 // type-checking it (and the Html and Live modules).
 func BenchmarkLoad(b *testing.B) {
-	for _, app := range []string{"todo", "counters"} {
-		b.Run(app, func(b *testing.B) {
+	for _, app := range benchApps {
+		b.Run(app.name, func(b *testing.B) {
 			for b.Loop() {
-				mod, err := dang.LoadDir(context.Background(), app, dang.LoadOptions{})
+				mod, err := dang.LoadDir(context.Background(), app.dir, dang.LoadOptions{})
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -60,10 +67,10 @@ func BenchmarkLoad(b *testing.B) {
 
 // BenchmarkCompileJS measures dang build --target js.
 func BenchmarkCompileJS(b *testing.B) {
-	for _, app := range []string{"todo", "counters"} {
-		b.Run(app, func(b *testing.B) {
+	for _, app := range benchApps {
+		b.Run(app.name, func(b *testing.B) {
 			for b.Loop() {
-				if _, err := dang.CompileJS(context.Background(), app, dang.JSOptions{}); err != nil {
+				if _, err := dang.CompileJS(context.Background(), app.dir, dang.JSOptions{}); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -102,6 +109,16 @@ func BenchmarkServerEvent(b *testing.B) {
 		for b.Loop() {
 			fire(version(), fmt.Sprintf("1.%d.0.2", i%2), "click", "", false)
 			i++
+		}
+	})
+	// Expanding and collapsing a PR's details, once the data is loaded
+	// (version 5, see ghdashSteps): the whole dashboard is viewed again.
+	b.Run("ghdash/expand", func(b *testing.B) {
+		r := startServer(b, jsScript{app: "../ghdash", github: true, clock: ghdashClock})
+		version := 5
+		for b.Loop() {
+			r.event(b, jsEvent{Version: version, Path: "4.1.15.0.0", Type: "click"})
+			version++
 		}
 	})
 }
