@@ -156,9 +156,9 @@ func oneOfArm(mod *Type, clause *CaseClause) (field, bind string, err error) {
 }
 
 // inferOneOfArm checks a case clause on mod, a @oneOf operand, after the
-// arms handling seen, and returns the type its body is checked with in
-// scope: the env the arm's binding, if any, is added to.
-func inferOneOfArm(ctx context.Context, env hm.Env, mod *Type, clause *CaseClause, seen map[string]*CaseClause) (hm.Env, error) {
+// arms in seen, and returns the env its body is checked in: env with the
+// arm's binding, if any, of its field's type made non-null.
+func inferOneOfArm(env hm.Env, mod *Type, clause *CaseClause, seen map[string]*CaseClause) (hm.Env, error) {
 	field, bind, err := oneOfArm(mod, clause)
 	if err != nil {
 		return nil, err

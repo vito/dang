@@ -160,7 +160,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 
 			var caseType hm.Type
 			if oneOf != nil && !clause.IsElse {
-				bodyEnv, err := inferOneOfArm(ctx, env, oneOf, clause, oneOfArms)
+				bodyEnv, err := inferOneOfArm(env, oneOf, clause, oneOfArms)
 				if err != nil {
 					return nil, err
 				}
