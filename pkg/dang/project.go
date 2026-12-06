@@ -626,9 +626,10 @@ type expandError struct {
 
 func (e *expandError) Error() string { return e.msg }
 
-// expandEnvVars expands ${VAR} references in a string using os.Getenv.
-// Returns an error if a referenced variable is not set, or if unsupported
-// syntax like $() command substitution is used.
+// expandEnvVars expands ${VAR} references in a string using os.Getenv, and
+// ${VAR:-default} ones to the default when VAR is unset or empty, as a shell
+// does. Returns an error if a referenced variable without a default is not
+// set, or if unsupported syntax like $() command substitution is used.
 func expandEnvVars(s string) (string, error) {
 	if idx := strings.Index(s, "$("); idx != -1 {
 		// Find the full $(...) expression for the error highlight
@@ -645,6 +646,12 @@ func expandEnvVars(s string) (string, error) {
 	result := os.Expand(s, func(key string) string {
 		if expandErr != nil {
 			return ""
+		}
+		if name, def, ok := strings.Cut(key, ":-"); ok {
+			if val := os.Getenv(name); val != "" {
+				return val
+			}
+			return def
 		}
 		val, ok := os.LookupEnv(key)
 		if !ok {

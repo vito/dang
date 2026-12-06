@@ -1,0 +1,11 @@
+[1m[31mError:[0m return type mismatch: declared String!, inferred String
+  [2m[34m--> errors/flow_narrowing_graphql_field.dang:5:29[0m
+ [2m    |[0m
+ [2m  3 | import Test[0m
+ [2m  4 | [0m
+ [2m[34m[1m  5 | [0mlet boss(u: User!): String! {
+[2m                                   [31m^[0m
+ [2m  6 |   if (u.manager == null) {[0m
+ [2m  7 |     return "nobody"[0m
+ [2m    |[0m
+

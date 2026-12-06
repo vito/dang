@@ -1,0 +1,15 @@
+# Int division truncates toward zero, negated operands included: a negated
+# Int is an Int.
+
+assert { -7 / 2 == -3 }
+assert { toString(-7 / 2) == "-3" }
+
+let n = 7
+assert { -n / 2 == -3 }
+assert { 7 / -2 == -3 }
+assert { -7 % 2 == -1 }
+
+# A negated Float stays a Float.
+assert { -7.0 / 2 == -3.5 }
+
+print("Negative division passed!")

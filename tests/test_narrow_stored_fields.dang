@@ -1,0 +1,116 @@
+# A null check narrows a path of stored fields from a local nothing assigns:
+# values are copied on write, so the path reads the same each time.
+type Owner {
+  name: String!
+}
+
+type Model {
+  login: String!
+  owner: Owner = null
+}
+
+type Dash {
+  model: Model = null
+  banner: String = null
+}
+
+# A guard narrows the rest of the body.
+let login(d: Dash!): String! {
+  if (d.model == null) { return "" }
+  d.model.login
+}
+
+assert { login(Dash(model: Model("ada"))) == "ada" }
+assert { login(Dash) == "" }
+
+# Each branch, a path through a nullable link, and `and`.
+let owner(d: Dash): String! {
+  if (d != null and d.model != null and d.model.owner != null) {
+    d.model.owner.name
+  } else {
+    "none"
+  }
+}
+
+assert { owner(Dash(model: Model("ada", owner: Owner("grace")))) == "grace" }
+assert { owner(Dash(model: Model("ada"))) == "none" }
+assert { owner(null) == "none" }
+
+# An `or` guard, and a let local.
+let both(make: Boolean!): String! {
+  let d = if (make) { Dash(model: Model("ada"), banner: "hi") } else { Dash }
+  if (d.model == null or d.banner == null) { return "missing" }
+  "${d.banner}, ${d.model.login}"
+}
+
+assert { both(true) == "hi, ada" }
+assert { both(false) == "missing" }
+
+# A nullable let, checked in the same guard as its field.
+let either(make: Boolean!): String! {
+  let d: Dash = if (make) { Dash(model: Model("ada")) } else { null }
+  if (d == null or d.model == null) { return "none" }
+  d.model.login
+}
+
+assert { either(true) == "ada" }
+assert { either(false) == "none" }
+
+# A case's operand, and a case without one.
+let described(d: Dash!): String! {
+  case (d.banner) {
+    null => "quiet"
+    else => d.banner.toUpper
+  }
+}
+
+assert { described(Dash(banner: "hi")) == "HI" }
+assert { described(Dash) == "quiet" }
+
+let sized(d: Dash!): Int! {
+  case {
+    d.banner == null => 0
+    else => d.banner.length
+  }
+}
+
+assert { sized(Dash(banner: "four")) == 4 }
+
+# A block parameter, and a nested function reading the narrowed path.
+let logins(ds: [Dash!]!): [String!]! {
+  ds.flatMap { d =>
+    if (d.model == null) {
+      []
+    } else {
+      let shout: String! { d.model.login.toUpper }
+      [shout]
+    }
+  }
+}
+
+assert { logins([Dash(model: Model("ada")), Dash]) == ["ADA"] }
+
+# Calling a method on the local changes the method's copy, not the local.
+type Holder {
+  value: String = "set"
+
+  cleared: Holder! { self.value = null; self }
+}
+
+let kept(h: Holder!): String! {
+  if (h.value == null) { return "none" }
+  h.cleared
+  h.value
+}
+
+assert { kept(Holder) == "set" }
+
+# A record's fields are stored too.
+let greeting(name: String): String! {
+  let r = {{name}}
+  if (r.name == null) { return "hello" }
+  "hello, ${r.name}"
+}
+
+assert { greeting("ada") == "hello, ada" }
+assert { greeting(null) == "hello" }

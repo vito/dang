@@ -1,0 +1,10 @@
+[1m[31mError:[0m cannot assign to items[0].n: items[0] may be null; assert it with ! to raise if it is (`items[0]!.n = ...`)
+  [2m[34m--> errors/assign_through_nullable_element.dang:8:1[0m
+ [2m    |[0m
+ [2m  6 | [0m
+ [2m  7 | let items: [Item]! = [Item, null][0m
+ [2m[34m[1m  8 | [0mitems[0].n = 1
+[2m       [31m^^^^^^^^[0m
+ [2m  9 | [0m
+ [2m    |[0m
+
