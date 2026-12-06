@@ -730,7 +730,9 @@ func diagnoseAssignment(have, want hm.Type) error {
 		switch {
 		case haveMod.Named == "" && wantMod.Named == "":
 			// Records unify only with records of the very same field types.
-			return fmt.Errorf("cannot use %s as %s: record fields must have exactly the same types", have, want)
+			// Each field matches on its own here (see diagnoseRecord), so
+			// the fields must share type variables differently.
+			return fmt.Errorf("cannot use %s as %s: record fields must have exactly the same types, and these fields' types share type variables differently", have, want)
 		case haveMod.Named == "" && wantMod.Kind == InputKind:
 			return fmt.Errorf("cannot use %s as %s: a record's fields and their types must match the input's exactly, nullability included", have, want)
 		case haveMod.Named == "":
@@ -836,20 +838,11 @@ func bestUnionMatch(have *Type, want *hm.UnionType) (*Type, *Type, []string, boo
 // terminology (the comparison runs in both object-implements-interface
 // and interface-vs-interface contexts).
 func diagnoseModule(have, want *Type) []string {
-	var issues []string
-	wantFields := want.Bindings(PublicVisibility)
 	if want.Named == "" && have.Named == "" {
-		// A record's fields are all its data; compare every one, whatever
-		// visibility the record type was built with.
-		wantFields = func(yield func(string, *hm.Scheme) bool) {
-			for _, field := range want.AsRecord().Fields {
-				if !yield(field.Key, field.Value) {
-					return
-				}
-			}
-		}
+		return diagnoseRecord(have, want)
 	}
-	for name, wantScheme := range wantFields {
+	var issues []string
+	for name, wantScheme := range want.Bindings(PublicVisibility) {
 		wantType, _ := wantScheme.Type()
 		haveScheme, found := have.LocalSchemeOf(name)
 		if !found {
@@ -862,6 +855,88 @@ func diagnoseModule(have, want *Type) []string {
 		}
 	}
 	return issues
+}
+
+// diagnoseRecord lists the differences between two anonymous records, which
+// are the same type only with the same fields of the very same types: a
+// field missing from have or extra in it, and each field whose types
+// differ, even where have's would fit want's elsewhere (an Int! for an
+// Int). It compares without binding anything, so a field whose type is not
+// yet known (`{{c: null}}` held in a `let`) prints as such rather than as
+// what the comparison would have made it.
+func diagnoseRecord(have, want *Type) []string {
+	var issues []string
+	haveRec, wantRec := have.AsRecord(), want.AsRecord()
+	for _, field := range wantRec.Fields {
+		haveScheme, found := haveRec.SchemeOf(field.Key)
+		if !found {
+			issues = append(issues, fmt.Sprintf("missing field %q", field.Key))
+			continue
+		}
+		haveType, _ := haveScheme.Type()
+		wantType, _ := field.Value.Type()
+		haveType, wantType = hm.ResolveWeak(haveType), hm.ResolveWeak(wantType)
+		if hm.EqIgnoringIDs(haveType, wantType) {
+			continue
+		}
+		haveStr, wantStr := twinStrings(haveType, wantType)
+		if haveStr == wantStr {
+			issues = append(issues, fmt.Sprintf("field %q: both print as %s, but %s", field.Key, haveStr, alikeReason(haveType, wantType)))
+			continue
+		}
+		if _, err := hm.AssignableUncommitted(haveType, wantType); err == nil {
+			issues = append(issues, fmt.Sprintf("field %q: type %s is not %s, and a record's field types must match exactly; give the field its type where the record is built (`%s: ... :: %s`)",
+				field.Key, haveStr, wantStr, field.Key, wantStr))
+			continue
+		}
+		issues = append(issues, fmt.Sprintf("field %q: type %s is not compatible with %s", field.Key, haveStr, wantStr))
+	}
+	for _, field := range haveRec.Fields {
+		if _, found := wantRec.SchemeOf(field.Key); !found {
+			issues = append(issues, fmt.Sprintf("unexpected field %q", field.Key))
+		}
+	}
+	return issues
+}
+
+// alikeReason says why have and want, two types that print alike, differ:
+// what kinds of type variables each holds, or that they are different
+// variables (or types) of one name.
+func alikeReason(have, want hm.Type) string {
+	kind := func(t hm.Type) string {
+		var rigid, weak, flexible bool
+		for tv := range t.FreeTypeVar() {
+			switch {
+			case tv.IsRigid():
+				rigid = true
+			case tv.IsWeak():
+				weak = true
+			default:
+				flexible = true
+			}
+		}
+		switch {
+		case weak:
+			return "not yet known: it is inferred from what the value holds, such as a null or an empty list"
+		case rigid && !flexible:
+			return "a type parameter of the generic function it is in, which its callers pick"
+		case flexible:
+			return "a type variable still to be inferred"
+		}
+		return ""
+	}
+	haveKind, wantKind := kind(have), kind(want)
+	switch {
+	case haveKind != wantKind && haveKind != "" && wantKind != "":
+		return fmt.Sprintf("the value's %s is %s, and the expected %s is %s", have, haveKind, want, wantKind)
+	case haveKind != wantKind && haveKind != "":
+		return fmt.Sprintf("the value's %s is %s", have, haveKind)
+	case haveKind != wantKind:
+		return fmt.Sprintf("the expected %s is %s", want, wantKind)
+	case haveKind != "":
+		return "they hold different type variables of the same name"
+	}
+	return "they are different types of the same name"
 }
 
 // diagnoseField compares a have-field against a want-field with the
