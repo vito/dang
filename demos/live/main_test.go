@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -35,8 +36,24 @@ func visit(t *testing.T, srv *server) (string, func(event string) string) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("event %s: %d %s", event, rec.Code, rec.Body)
 		}
-		return rec.Body.String()
+		return decodeResponse(t, rec).HTML
 	}
+}
+
+// decodeResponse decodes what the server answered an event or an answer
+// with, which is all in the body: no header carries anything for the client.
+func decodeResponse(t *testing.T, rec *httptest.ResponseRecorder) response {
+	t.Helper()
+	for name, values := range rec.Header() {
+		if name != "Content-Type" {
+			t.Errorf("unexpected header %s: %q", name, values)
+		}
+	}
+	var res response
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatalf("decoding %s: %v", rec.Body, err)
+	}
+	return res
 }
 
 func load(t *testing.T, dir string) *server {
@@ -122,6 +139,123 @@ func TestCounters(t *testing.T) {
 		`<span>plums: 1</span>`,
 		`<p>Total: 2</p>`,
 	)
+}
+
+// The server forwards the commands an app sends to the client, which
+// performs them and posts back the answers: the page carries the ones the
+// app starts with, and each response the ones its event or answer sent.
+func TestCommands(t *testing.T) {
+	srv := load(t, "todo")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	page := rec.Body.String()
+	contains(t, page, `data-commands="[{&#34;id&#34;:1,&#34;module&#34;:&#34;storage&#34;,&#34;name&#34;:&#34;load&#34;`)
+	id := visitorID.FindStringSubmatch(page)[1]
+	post := func(route string, body any) (string, string) {
+		t.Helper()
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest("POST", route+"?visitor="+id, strings.NewReader(string(b))))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", route, b, rec.Code, rec.Body)
+		}
+		res := decodeResponse(t, rec)
+		return res.HTML, string(res.Commands)
+	}
+
+	// The todos stored by an earlier visit come back as the answer to the
+	// load, JSON text holding the stored string.
+	stored, err := json.Marshal(`[{"id": 3, "title": "stored", "done": false}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, cmds := post("/answer", wireAnswer{ID: 1, Result: string(stored)})
+	contains(t, view, `data-version="1"`, `>stored</label>`, `<span>1 item left</span>`)
+	if cmds != "[]" {
+		t.Errorf("loading sent commands: %s", cmds)
+	}
+	// An answer to a command answered already changes nothing.
+	if again, _ := post("/answer", wireAnswer{ID: 1, Result: "null"}); again != view {
+		t.Errorf("a second answer changed the view:\n%s", again)
+	}
+
+	// Adding a todo saves the list, numbering on from the stored ones, and
+	// focuses the input.
+	post("/event", wireEvent{Version: 1, Path: "1.0", Type: "input", Value: "new"})
+	view, cmds = post("/event", wireEvent{Version: 2, Path: "1", Type: "submit"})
+	contains(t, view, `>new</label>`, `<span>2 items left</span>`)
+	contains(t, cmds,
+		`{"id":2,"module":"dom","name":"focus","args":"{\"selector\":\".new-todo\"}"}`,
+		`"module":"storage","name":"save","args":"{\"key\":\"todos\",\"value\":\"[{\\\"id\\\":3,\\\"title\\\":\\\"stored\\\",\\\"done\\\":false},{\\\"id\\\":4,\\\"title\\\":\\\"new\\\",\\\"done\\\":false}]\"}"`,
+	)
+
+	// What changes nothing sends nothing: the save and focus were performed
+	// already, and must not be again.
+	for _, noop := range []struct {
+		route string
+		body  any
+	}{
+		{"/answer", wireAnswer{ID: 1, Result: "null"}},
+		{"/event", wireEvent{Version: 3, Path: "9.9", Type: "click"}},
+		{"/event", wireEvent{Version: 99, Path: "1", Type: "submit"}},
+	} {
+		again, cmds := post(noop.route, noop.body)
+		if again != view {
+			t.Errorf("%s %+v changed the view:\n%s", noop.route, noop.body, again)
+		}
+		if cmds != "[]" {
+			t.Errorf("%s %+v sent commands again: %s", noop.route, noop.body, cmds)
+		}
+	}
+}
+
+// Commands carry the app's text as it is: a title beyond ASCII is saved
+// intact. (They once went in a header, which fetch reads as Latin-1.)
+func TestCommandsKeepUnicode(t *testing.T) {
+	srv := load(t, "todo")
+	page, send := visit(t, srv)
+	id := visitorID.FindStringSubmatch(page)[1]
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest("POST", "/answer?visitor="+id, strings.NewReader(`{"id": 1, "result": "null"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("answering the load: %d %s", rec.Code, rec.Body)
+	}
+
+	const title = "ünï 🎉"
+	send(`{"version": 1, "path": "1.0", "type": "input", "value": "` + title + `"}`)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest("POST", "/event?visitor="+id, strings.NewReader(`{"version": 2, "path": "1", "type": "submit"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit: %d %s", rec.Code, rec.Body)
+	}
+	res := decodeResponse(t, rec)
+	contains(t, res.HTML, ">"+title+"</label>")
+
+	var cmds []struct {
+		Module, Name, Args string
+	}
+	if err := json.Unmarshal(res.Commands, &cmds); err != nil {
+		t.Fatal(err)
+	}
+	var saved []struct{ Title string }
+	for _, c := range cmds {
+		if c.Module+"."+c.Name != "storage.save" {
+			continue
+		}
+		var args struct{ Value string }
+		if err := json.Unmarshal([]byte(c.Args), &args); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(args.Value), &saved); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(saved) != 1 || saved[0].Title != title {
+		t.Errorf("saved %+v, want one todo titled %q, from %s", saved, title, res.Commands)
+	}
 }
 
 func TestVisitorsAreIndependent(t *testing.T) {

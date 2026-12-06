@@ -297,6 +297,7 @@ func readNarrowed(ctx context.Context, env hm.Env, name string, node Node, t hm.
 			return n.declared
 		}
 	}
+	log.noteWatchedRead(n, node, reader)
 	// Record the read with every enclosing closure the refinement was made
 	// outside of.
 	for fr := reader; fr != nil; fr = fr.parent {

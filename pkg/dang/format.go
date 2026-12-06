@@ -759,6 +759,16 @@ func (f *Formatter) formatNode(node Node) {
 		f.formatRescueExpr(n)
 	case *Raise:
 		f.formatRaise(n)
+	case *Emit:
+		f.write("emit ")
+		f.formatNode(n.Value)
+	case *HandleExpr:
+		f.formatHandleExpr(n)
+	case *Collect:
+		f.write("collect ")
+		f.formatTypeNode(n.Type)
+		f.write(" ")
+		f.formatNode(n.Block)
 	case *Return:
 		f.formatReturn(n)
 	case *Conditional:
@@ -1490,9 +1500,13 @@ func (f *Formatter) formatFieldDecl(s *FieldDecl) {
 			}
 			f.write("): ")
 			f.formatTypeNode(ft.Ret)
+			f.formatEmitsRow(ft.Emits)
 		} else {
 			f.write(": ")
 			f.formatTypeNode(s.Type_)
+			if ft, ok := s.Type_.(FunTypeNode); ok {
+				f.formatEmitsRow(ft.Emits)
+			}
 		}
 	}
 
@@ -1571,6 +1585,7 @@ func (f *Formatter) formatFunDeclSignature(fn *FunDecl, fieldNameLine int) {
 		f.write(": ")
 		f.formatTypeNode(fn.Ret)
 	}
+	f.formatEmitsRow(fn.Emits)
 
 	// Directives (only suffix; prefix directives are emitted by formatFieldDecl)
 	// When args are multiline, the closing "): Type @directive" is on a later
@@ -3628,6 +3643,57 @@ func (f *Formatter) formatRescueExpr(t *RescueExpr) {
 	})
 	f.writeIndent()
 	f.write("}")
+}
+
+func (f *Formatter) formatHandleExpr(h *HandleExpr) {
+	f.formatNode(h.Operand)
+	f.write(" handle {")
+	if h.Loc != nil {
+		f.nl(h.Loc.Line)
+	} else {
+		f.newline()
+	}
+	f.indented(func() {
+		if len(h.Clauses) > 0 && h.Clauses[0].Loc != nil {
+			f.lastLine = h.Clauses[0].Loc.Line - 1
+		}
+		for _, clause := range h.Clauses {
+			if clause.Loc != nil {
+				f.emitCommentsBeforeNode(clause.Loc.Line, false)
+				f.lastLine = clause.Loc.Line
+			}
+			f.writeIndent()
+			f.write(f.ident(clause.Binding.Name))
+			f.write(": ")
+			f.formatTypeNode(clause.Type)
+			f.write(" => ")
+			f.formatNode(clause.Expr)
+			if clause.Loc != nil {
+				f.emitTrailingComment(clause.Loc.Line)
+			}
+			if end := nodeEndLine(clause.Expr); end > 0 {
+				f.emitTrailingComment(end)
+				f.lastLine = end
+			}
+			f.newline()
+		}
+	})
+	f.writeIndent()
+	f.write("}")
+}
+
+// formatEmitsRow writes a signature's declared emits row, if any.
+func (f *Formatter) formatEmitsRow(row []TypeNode) {
+	if len(row) == 0 {
+		return
+	}
+	f.write(" emits ")
+	for i, t := range row {
+		if i > 0 {
+			f.write(" | ")
+		}
+		f.formatTypeNode(t)
+	}
 }
 
 // formatTypePattern writes a case or rescue clause's type pattern: the

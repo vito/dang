@@ -262,6 +262,23 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		return "null"
 	case *RescueExpr:
 		return g.rescue(fn, sc, n)
+	case *Emit:
+		v := g.expr(fn, sc, n.Value)
+		fn.emit("$emit(" + jsQuote(n.Key) + ", " + v + ");")
+		return "null"
+	case *HandleExpr:
+		var pairs []string
+		for _, c := range n.Clauses {
+			pairs = append(pairs, "["+jsQuote(c.Key)+", "+g.handlerFn(fn, sc, c.Binding.Name, c.Expr)+"]")
+		}
+		return g.withHandlers(fn, pairs, func() string { return g.expr(fn, sc, n.Operand) })
+	case *Collect:
+		out := fn.temp()
+		fn.emit(out + " = [];")
+		v := fn.local("v")
+		pair := "[" + jsQuote(n.Key) + ", (" + v + ") => { " + out + ".push(" + v + "); }]"
+		g.withHandlers(fn, []string{pair}, func() string { return g.expr(fn, sc, n.Block) })
+		return out
 	case *Return:
 		return g.returnExpr(fn, sc, n)
 	case *Break:
@@ -1574,6 +1591,38 @@ func (g *jsGen) rescue(fn *jsFn, sc *jsScope, r *RescueExpr) string {
 		emitClauses(0)
 	})
 	fn.emitLines(arm, 1)
+	fn.emit("}")
+	return t
+}
+
+// handlerFn compiles a handle clause to an arrow function of the emitted
+// value. It runs in the middle of the code that emitted, like a block called
+// there; inference keeps it from leaving with return, break or continue.
+func (g *jsGen) handlerFn(fn *jsFn, sc *jsScope, binding string, body Node) string {
+	hfn := g.newFn(fn, fn.mod, true)
+	hsc := newJSScope(sc)
+	js := hfn.local(binding)
+	v := hsc.bind(binding, js)
+	v.ref = true
+	g.functionBody(hfn, hsc, body)
+	return arrow([]string{js}, hfn)
+}
+
+// withHandlers compiles operand with the handlers pairs (`[key, fn]` JS
+// expressions) installed around it, returning its value.
+func (g *jsGen) withHandlers(fn *jsFn, pairs []string, operand func() string) string {
+	saved := fn.temp()
+	t := fn.temp()
+	fn.emit(saved + " = $handlers;")
+	fn.emit("$handlers = $handler(" + saved + ", [" + strings.Join(pairs, ", ") + "]);")
+	fn.emit("try {")
+	lines := fn.capture(func() {
+		v := operand()
+		fn.emit(t + " = " + v + ";")
+	})
+	fn.emitLines(lines, 1)
+	fn.emit("} finally {")
+	fn.emit("  $handlers = " + saved + ";")
 	fn.emit("}")
 	return t
 }

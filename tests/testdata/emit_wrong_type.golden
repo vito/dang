@@ -1,0 +1,11 @@
+[1m[31mError:[0m Counter.update emits Cmd[CounterMsg!], but Counters.update may only emit Cmd[Msg!]: handle it, and emit it as a Cmd[Msg!] (`… handle { x: Cmd[CounterMsg!]! => emit x.map { … } }`)
+  [2m[34m--> errors/emit_wrong_type.dang:42:31[0m
+ [2m    |[0m
+ [2m 40 |       a: At! => {[0m
+ [2m 41 |         counters = counters.map { c, i =>[0m
+ [2m[34m[1m 42 | [0m          if (i == a.index) { c.update(a.msg) } else { c }
+[2m                                     [31m^^^^^^^^^^^^^^^[0m
+ [2m 43 |         }[0m
+ [2m 44 |       }[0m
+ [2m    |[0m
+
