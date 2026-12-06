@@ -1,4 +1,4 @@
-Error: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch (a mutation with Live's send) and compute with the data in .map: `emit fetch(q).map { data => ... }`
+Error: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send
   --> web/refused_graphql_run.dang:6:3
      |
    4 | # true of it there, none hinting it is a query used as data. GraphQL.run.

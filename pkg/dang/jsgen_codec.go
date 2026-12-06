@@ -575,7 +575,7 @@ func (g *jsGen) builtinStatic(fn *jsFn, sc *jsScope, s *Select, c *FunCall, call
 		return g.failAt(s, "%s", msg), true
 	}
 	if mod == GraphQLModule {
-		if err := errGraphQLOnWeb(def.Name); err != nil {
+		if err := errGraphQLOnWeb(def.Name, webAdvice{}); err != nil {
 			// A backstop: inference refuses it first, as CompileJS infers
 			// for the web target (see checkGraphQLRun).
 			return g.failAt(s, "%s", err), true

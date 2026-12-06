@@ -213,6 +213,14 @@ Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]
      = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
 ```
 
+The advice fits where the error is. A file that imports Live, as an app's
+does, is told to emit the query with Live's `fetch`; one that doesn't, such
+as a library's, can't, and is told to return the query or pass it on, for
+the host to send. A script under a web app's `dang.toml` is checked for the
+web target too, which is rarely what its author meant, and is told so: give
+it a directory with a `dang.toml` of its own, or check it with `dang check
+--target script`.
+
 - a `GraphQL.Query` is a value like any other: bind it, return it from a function (`GraphQL.Query[Greeting]!`), keep it in a field, pass it to `fetch`. It is opaque, a request rather than data, on every target: `toString`, `print`, `==` and `JSON.encode` refuse it (`cannot convert GraphQL.Query[String!]! to text: a query is opaque, …`), and its members (`document`, `request`) are its text. (The check is of the type where it is called: a function generic over its argument isn't refused.)
 - an expression inside a query block is the block's, not a query of its own
 - named fragments, the types they name and the data itself go anywhere; reuse a query's fields with a fragment on the import's `Query` type, as `Greeting` above, and name its data's type by it (`greet(g: Greeting!)`)
@@ -226,7 +234,7 @@ expression:
 - **a GraphQL object can't be held**: `let u = user(id: id)`, a null check or a `case` on one, an object passed to a function. A query selects data: `on the web target a GraphQL object can't be held: select its fields, user(id: id).{{ ... }}`. A function taking one (`f(u: User!)`) can't select from it either: a query starts at a root field, and selects its data in the same expression
 - **list methods on a list of GraphQL objects** (`users.map { … }`, `users.length`): select the elements' fields, and compute with the data where the query is fetched (`.map`)
 - **an argument that queries** (`user(id: viewer.id).{{ name }}`): an argument is evaluated where the query is made, so fetch what it needs first and chain the query on it with `andThen`
-- **`GraphQL.run`** and **`GraphQL.send`**, which send a query or a mutation and wait, however they are reached (`GraphQL.{{run}}` too): `GraphQL.run is unavailable on the web target … Emit it with Live's fetch (a mutation with Live's send)`, `GraphQL.send is unavailable on the web target … Emit it with Live's send`
+- **`GraphQL.run`** and **`GraphQL.send`**, which send a query or a mutation and wait, however they are reached (`GraphQL.{{run}}` too): `GraphQL.run is unavailable on the web target … Emit it with Live's fetch (a mutation with Live's send)`, `GraphQL.send is unavailable on the web target … Emit it with Live's send`, or in a file that doesn't import Live, `… Return the query, or pass it on, for the host to send`
 - an ID that Dang reads as an object (`@expectedType`), and a fragment selecting no fields (`... on User`), which is an object too
 
 ### Mutations {#web-mutations}
@@ -274,10 +282,10 @@ let removing(id: ID!): Cmd[Msg!]! {
 
 - the expression runs from `Mutation` (or `Test.Mutation`) through a field of it and whatever is selected after, to the `.{{ }}` selection or the leaf that ends it; a selection of several fields, `Mutation.{{ a: …, b: … }}`, is one request, which the server runs in order
 - a `GraphQL.Mutation` is **not** a `GraphQL.Query`, though it has the same members: a query may be sent again (refetched, polled, served from a cache) and a mutation may not, so nothing that takes one takes the other. `fetch` and `query { }` refuse a mutation, `send` and `mutate { }` a query, when the app is checked: `cannot use GraphQL.Mutation[…]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or Live's send`
-- used as its data, a mutation is the same type error a query is, with a hint of its own: `on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. emit send(...).map { data => ... }`
+- used as its data, a mutation is the same type error a query is, with a hint of its own: `on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. emit send(...).map { data => ... }`, where Live is imported
 - an argument can't read GraphQL itself: fetch what the mutation needs first, and chain it, `fetch(viewer.{{ id }}).andThen { v => send(Mutation.deleteUser(id: v.id)) }`. A query chains on a mutation the same way, to read what it changed
 - an input object is sent as a variable, built with its constructor, `UpdateUserInput(name: to)`, or as a record written where the input is expected, `{{name: to}}`, whose fields are typed by the input's (a bare `null`, a bare enum value). A field left out is left out of the variable; a field written `null` is sent as null, which an API may read as "clear this field"
-- a mutation, a query or a command whose value goes nowhere does nothing, so it is refused wherever it is written: a statement (`Mutation.deleteUser(id: id)` on a line of its own, which sends it in a script), the tail of an `if`, a `case` arm or a block used as one, a block `each` runs, a `let` nothing in its block reads, and `send(...)` or `fetch(...)` without `emit`: `this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: send it, emit send(...).map { data => ... }`, `this command is never performed: … emit it`. Emit it, or return it to a caller that does
+- a mutation, a query or a command whose value goes nowhere does nothing, so it is refused wherever it is written: a statement (`Mutation.deleteUser(id: id)` on a line of its own, which sends it in a script), the tail of an `if`, a `case` arm or a block used as one, a block `each` runs, a `let` nothing in its block reads, and `send(...)` or `fetch(...)` without `emit`: `this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: send it, emit send(...).map { data => ... }` (in a file that doesn't import Live, `… return it, or pass it on, for the host to send`), `this command is never performed: … emit it`. Emit it, or return it to a caller that does
 
 #### Exactly once {#exactly-once}
 
@@ -311,7 +319,7 @@ Error: `Users` (imported at app/main.dang:4) is checked for the web target: fiel
    4 |   users.{{name}}.map { u => u.name }
          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched
 ```
 
 The other way round is said too: a library declaring the web target itself,

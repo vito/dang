@@ -107,7 +107,9 @@ func usersServer(t *testing.T) (string, *atomic.Int64) {
 
 var ansiCodes = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
-const queryAsDataHint = "hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`"
+// queryAsDataHint is the hint of a file that imports no Live, as a library
+// doesn't (see webAdvice).
+const queryAsDataHint = "hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched"
 
 // On the web target a GraphQL expression outside a query block is one: the
 // same Query as the block with the same body, of the same type, in both

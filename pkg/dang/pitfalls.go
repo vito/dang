@@ -157,7 +157,7 @@ func PitfallOf(err error) *Pitfall {
 func typePitfall(err error, node SourceLocatable) *Pitfall {
 	for _, p := range Pitfalls {
 		if p.typeErr != nil && p.typeErr(err, node) {
-			return p
+			return advisedPitfall(p, err, node)
 		}
 	}
 	return nil

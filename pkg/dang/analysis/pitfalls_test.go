@@ -16,9 +16,16 @@ import (
 // diagnostics may call one. It must have no diagnostics at all unless it's
 // marked invalid.
 func TestPitfalls(t *testing.T) {
-	const queryAsData = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`\n" +
+	// A file importing no Live is told to hand a query or a mutation on, for
+	// the host to send; one importing Live, to emit it with Live's fetch or
+	// send.
+	const queryAsData = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched\n" +
 		"  docs: https://danglang.org/web-apps#graphql-on-the-web-target\n"
-	const mutationAsData = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`\n" +
+	const mutationAsData = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent\n" +
+		"  docs: https://danglang.org/web-apps#web-mutations\n"
+	const queryAsDataWithLive = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`\n" +
+		"  docs: https://danglang.org/web-apps#graphql-on-the-web-target\n"
+	const mutationAsDataWithLive = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`\n" +
 		"  docs: https://danglang.org/web-apps#web-mutations\n"
 	const heldMutation = "  hint: select the data where the mutation is called, `Mutation.f(...).{{ ... }}` or `.id`, or describe it and send it once, `GraphQL.send(GraphQL.mutation { ... })`\n" +
 		"  docs: https://danglang.org/interop#graphql-mutations\n"
@@ -266,6 +273,18 @@ func TestPitfalls(t *testing.T) {
 			want: "main.dang:3:13: error: field \"map\" not found in GraphQL.Query[[{name: String!}!]!]\n" + queryAsData,
 		},
 		{
+			name: "a query computed with, beside Live",
+			web:  true,
+			src:  "import Live\nimport Test\n\npub names = users.{{name}}.map { u => u.name }\n",
+			want: "main.dang:4:13: error: field \"map\" not found in GraphQL.Query[[{name: String!}!]!]\n" + queryAsDataWithLive,
+		},
+		{
+			name: "a held query's data, beside Live",
+			web:  true,
+			src:  "import Live\nimport Test\n\nlet q = GraphQL.query { users.{{name}} }\npub first = q[0]\n",
+			want: "main.dang:5:13: error: cannot index non-collection type GraphQL.Query[[{name: String!}!]!]!\n" + queryAsDataWithLive,
+		},
+		{
 			name: "a query where its data is declared",
 			web:  true,
 			src:  "import Test\n\npub version: String! {\n  serverInfo.version\n}\n",
@@ -362,6 +381,12 @@ func TestPitfalls(t *testing.T) {
 			web:  true,
 			src:  "import Test\n\npub gone = Mutation.deleteUser(id: \"User:1\") == true\n",
 			want: "main.dang:3:12: error: cannot compare GraphQL.Mutation[Boolean!]! with Boolean!: they are unrelated types\n" + mutationAsData,
+		},
+		{
+			name: "a mutation compared, beside Live",
+			web:  true,
+			src:  "import Live\nimport Test\n\npub gone = Mutation.deleteUser(id: \"User:1\") == true\n",
+			want: "main.dang:4:12: error: cannot compare GraphQL.Mutation[Boolean!]! with Boolean!: they are unrelated types\n" + mutationAsDataWithLive,
 		},
 		{
 			name: "a mutation where its data is declared",

@@ -1,4 +1,4 @@
-Error: this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: send it, `emit send(...).map { data => ... }`
+Error: this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: return it, or pass it on, for the host to send
   --> web/mutation_as_data_top_level_statement.dang:4:29
      |
    2 | 

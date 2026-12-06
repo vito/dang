@@ -2191,6 +2191,9 @@ func (i *ImportDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		if i.schema != nil {
 			noteGraphQLImport(ctx, i)
 		}
+		if importsLive(i) {
+			noteLiveImport(ctx, i)
+		}
 
 		if typeScope, ok := env.(TypeScope); ok {
 			installImportedTypeScope(typeScope, i.Name.Name, i.inferred, locallyDeclared(ctx))

@@ -3678,6 +3678,7 @@ func checkFile(ctx context.Context, filePath string, debug bool) (context.Contex
 		return ctx, nil, nil, "", fmt.Errorf("loading project config: %w", err)
 	}
 	ctx = pinTarget(ctx, filepath.Dir(filePath))
+	noteScript(ctx, filePath)
 
 	// Read the source file for error reporting
 	sourceBytes, err := os.ReadFile(filePath)

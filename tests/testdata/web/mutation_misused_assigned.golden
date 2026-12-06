@@ -8,5 +8,5 @@ Error: Reassignment.Infer: cannot assign GraphQL.Mutation[{name: String!}!]! to 
    7 |   names
    8 | }
      |
-     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent
      = docs: https://danglang.org/web-apps#web-mutations

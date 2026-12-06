@@ -1,4 +1,4 @@
-Error: this mutation is never sent: nothing reads `added`; on the web target a mutation only describes a change: send it, `emit send(...).map { data => ... }`
+Error: this mutation is never sent: nothing reads `added`; on the web target a mutation only describes a change: return it, or pass it on, for the host to send
   --> web/must_use_bound_unused.dang:5:3
      |
    3 | # A local nothing reads.

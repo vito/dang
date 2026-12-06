@@ -119,7 +119,7 @@ func droppedValue(ctx context.Context, n Node, t hm.Type) error {
 	if kind == "" {
 		return nil
 	}
-	return droppedError(fmt.Errorf("%s: its value is dropped here; %s", neverUsed(kind), useIt(ctx, kind)), n)
+	return droppedError(fmt.Errorf("%s: its value is dropped here; %s", neverUsed(kind), useIt(ctx, kind, n)), n)
 }
 
 // droppedError is err on n, which says what to do itself: a value dropped
@@ -154,7 +154,7 @@ func unusedLocals(ctx context.Context, forms []Node, types []hm.Type, used bool)
 			}
 		}
 		if !read {
-			errs = append(errs, droppedError(fmt.Errorf("%s: nothing reads `%s`; %s", neverUsed(kind), name, useIt(ctx, kind)), decl))
+			errs = append(errs, droppedError(fmt.Errorf("%s: nothing reads `%s`; %s", neverUsed(kind), name, useIt(ctx, kind, decl)), decl))
 		}
 	}
 	return errs
@@ -200,15 +200,27 @@ func neverUsed(kind string) string {
 	return "this command is never performed"
 }
 
-// useIt says what to do with a value of kind: perform it.
-func useIt(ctx context.Context, kind string) string {
-	switch {
-	case kind == "command":
+// useIt says what to do with a value of kind, dropped at n: perform it. On
+// the web target, what performs it depends on where n is (see webAdvice).
+func useIt(ctx context.Context, kind string, n SourceLocatable) string {
+	if kind == "command" {
 		return "a command does nothing until it is emitted: `emit` it"
-	case isWebTarget(ctx) && kind == "query":
-		return "on the web target a query only describes a read: fetch it, `emit fetch(...).map { data => ... }`"
-	case isWebTarget(ctx):
-		return "on the web target a mutation only describes a change: send it, `emit send(...).map { data => ... }`"
+	}
+	if isWebTarget(ctx) {
+		describes, live, perform := "a query only describes a read", "fetch it, `emit fetch(...).map { data => ... }`", "fetch"
+		if kind == "mutation" {
+			describes, live, perform = "a mutation only describes a change", "send it, `emit send(...).map { data => ... }`", "send"
+		}
+		switch a := adviceFor(ctx, n); {
+		case a.config != "":
+			return a.asScript(describes)
+		case a.live:
+			return "on the web target " + describes + ": " + live
+		default:
+			return "on the web target " + describes + ": return it, or pass it on, for the host to " + perform
+		}
+	}
+	switch {
 	case kind == "query":
 		return "a query block only describes a read: run it, `GraphQL.run(...)`"
 	}

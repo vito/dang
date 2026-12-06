@@ -8,5 +8,5 @@ Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]
    5 | }
    6 | 
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target

@@ -69,6 +69,9 @@ type queryPlan struct {
 	shape    *queryShape
 	// data is the data the body describes: the block is a Query of it.
 	data hm.Type
+	// advice, for an implicit block, is what its refusals as data advise
+	// where it is (see webAdvice).
+	advice webAdvice
 }
 
 type queryVar struct {

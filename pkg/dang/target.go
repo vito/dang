@@ -62,6 +62,14 @@ type buildTarget struct {
 	// gqlImport is the first import of a GraphQL schema written in the
 	// build's source, the root module's or an imported one's.
 	gqlImport *ImportDecl
+
+	// What the web target's refusals advise (see webAdvice): liveFiles are
+	// the files of the build that import Live, and script the file the
+	// build runs as a script under a web app's dang.toml, scriptConfig
+	// that dang.toml relative to it (see noteScript).
+	liveFiles    map[string]bool
+	script       string
+	scriptConfig string
 }
 
 type buildTargetKey struct{}
