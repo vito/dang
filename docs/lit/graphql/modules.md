@@ -174,6 +174,7 @@ let mine: User! = primaryUser
 
 - a local declaration also *resolves* an otherwise-ambiguous unqualified name (local wins)
 - without a local shadow, an unqualified name provided by two imports is an error: `ambiguous reference to "Status": provided by imports [Other Test]` — must qualify
+- that goes for a type name in an annotation too, whatever kind of import provides it (a schema, a Dang module): with two imports declaring `User`, `let f(u: User!)` is `ambiguous reference to "User": provided by imports [Demo Users]; qualify it: Demo.User or Users.User`, never the first import's `User`, so the imports' order (which `dang fmt` sorts) doesn't decide what a type means
 - likewise an enum value two enums provide, where no enum is expected: `ambiguous reference to "ACTIVE": provided by enums [Other.Status Test.Status]`
 - same for unqualified `Mutation` and directives (`ambiguous reference to directive @experimental`)
 
