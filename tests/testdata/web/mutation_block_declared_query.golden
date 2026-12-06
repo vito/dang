@@ -1,0 +1,9 @@
+Error: cannot use GraphQL.Mutation[Boolean!]! as GraphQL.Query[Boolean!]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or Live's send
+  --> web/mutation_block_declared_query.dang:5:31
+     |
+   3 | # A Mutation is no Query, nor a Query a Mutation, whatever made them:
+   4 | # nothing that takes one accepts the other. A mutation declared a Query.
+   5 | q: GraphQL.Query[Boolean!]! = GraphQL.mutation { Mutation.removeUser(name: "x") }
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   6 | 
+     |

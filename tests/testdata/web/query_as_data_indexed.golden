@@ -1,0 +1,12 @@
+Error: cannot index non-collection type GraphQL.Query[[{name: String!}!]!]!
+  --> web/query_as_data_indexed.dang:5:15
+     |
+   3 | # Indexed.
+   4 | update(msg: String!): String! {
+   5 |   let first = users.{{name}}[0]
+                     ^^^^^^^^^^^^^^^^^
+   6 |   msg
+   7 | }
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target

@@ -1,0 +1,10 @@
+Error: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet
+  --> web/lacks_js_yaml_held.dang:3:11
+     |
+   1 | # YAML held in a local.
+   2 | update(msg: String!): String! {
+   3 |   let y = YAML
+                 ^^^^
+   4 |   msg
+   5 | }
+     |

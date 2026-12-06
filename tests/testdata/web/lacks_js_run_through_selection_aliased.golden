@@ -1,0 +1,10 @@
+Error: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch (a mutation with Live's send) and compute with the data in .map: `emit fetch(q).map { data => ... }`
+  --> web/lacks_js_run_through_selection_aliased.dang:3:21
+     |
+   1 | # GraphQL.run selected under another name.
+   2 | update(msg: String!): String! {
+   3 |   let g = GraphQL.{{go: run}}
+                           ^^^^^^^
+   4 |   msg
+   5 | }
+     |

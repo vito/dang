@@ -1,0 +1,67 @@
+import HTML
+import Live
+import Test
+
+# What a command is expected to be reaches through its chain: a method
+# returning its receiver's own type (Cmd.rescuing) is expected to be called
+# on that type, so where a Cmd[Msg!] is expected, map makes a Msg! and
+# rescuing's block may make any message, with no `:: Msg!`. Emitted from
+# update (the type its row has) or returned as a declared Cmd[Msg!]!.
+
+type Load {
+}
+
+type Loaded {
+  count: Int!
+}
+
+type Failed {
+  message: String!
+}
+
+union Msg = Load | Loaded | Failed
+
+type App implements Component[Msg!] {
+  count: Int! = 0
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      l: Load! => {
+        emit fetch(users.{{name}}).map { us => Loaded(us.length) }.rescuing { e => Failed(e.message) }
+      }
+      l: Loaded! => { count = l.count }
+      f: Failed! => { count = -1 }
+    }
+    self
+  }
+
+  view: Node[Msg!]! {
+    p(toString(count))
+  }
+}
+
+let live = start(App, init: Load)
+
+mutationEmitted: Int! emits Cmd[Msg!] {
+  emit send(Mutation.addUser(name: "x").{{name}}).map { u => Loaded(1) }.rescuing { e => Failed(e.message) }
+  1
+}
+
+rescuedTwice: Int! emits Cmd[Msg!] {
+  emit query { users.{{name}} }.map { us => Loaded(us.length) }.rescuing { e => Failed(e.message) }.rescuing { e => Failed("again") }
+  1
+}
+
+chainedThenRescued: Int! emits Cmd[Msg!] {
+  emit fetch(users.{{name}}).andThen { us => fetch(users.{{name}}).map { more => Loaded(more.length) } }.rescuing { e => Failed(e.message) }
+  1
+}
+
+let loading: Cmd[Msg!]! {
+  fetch(users.{{name}}).map { us => Loaded(us.length) }.rescuing { e => Failed(e.message) }
+}
+
+returned: Int! emits Cmd[Msg!] {
+  emit loading
+  1
+}

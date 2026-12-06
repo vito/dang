@@ -372,7 +372,7 @@ func TestQueryBlockRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			// A script holds a GraphQL object; on the web target that is
-			// refused before the block is (see TestWebTargetRefused).
+			// refused before the block is (see tests/web/refused_held_list.dang).
 			held := "let held = users\n\n"
 			src := "import Test\n\nlet who = \"x\"\n\n%spub q = GraphQL.query {\n  " + tc.body + "\n}\n"
 			dir := writeFiles(t, queryBlockFiles(fmt.Sprintf(src, held)))

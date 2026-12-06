@@ -1,0 +1,10 @@
+Error: GraphQL.send is unavailable on the web target: it sends a mutation from where the program runs and waits for the response, and here a host sends the mutations. Emit it with Live's send and compute with the data in .map: `emit send(m).map { data => ... }`
+  --> web/lacks_js_send_through_selection.dang:5:21
+     |
+   3 | # GraphQL.send reached through a `{{ }}` selection.
+   4 | update(msg: String!): [String!]! {
+   5 |   let s = GraphQL.{{send}}
+                           ^^^^
+   6 |   [s.send(GraphQL.mutation { Mutation.addUser(name: msg).{{name}} }).name]
+   7 | }
+     |

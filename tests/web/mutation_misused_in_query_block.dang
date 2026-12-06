@@ -1,0 +1,8 @@
+import Live
+import Test
+
+# A mutation in Live's query block.
+update(msg: String!): String! emits Cmd[String!] {
+  emit query { Mutation.addUser(name: msg).{{name}} }.map { u => u.name }
+  msg
+}

@@ -1,0 +1,28 @@
+2 inference errors:
+
+Error 1:
+Error: `Users` (imported at library_reads/main.dang:1) is checked for the web target: field "map" not found in GraphQL.Query[[{name: String!}!]!]
+  --> web/library_reads/users/users.dang:4:3
+     |
+   2 | 
+   3 | listUsers: [String!]! {
+   4 |   users.{{name}}.map { u => u.name }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | }
+   6 | 
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target
+
+
+Error 2:
+Error: "Users" not found
+  --> web/library_reads/main.dang:8:4
+     |
+   6 | # runs the same library: see TestLibraryInScripts.)
+   7 | loud(msg: String!): [String!]! {
+   8 |   [Users.shout(msg)]
+          ^^^^^
+   9 | }
+  10 | 
+     |

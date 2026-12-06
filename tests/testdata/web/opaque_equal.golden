@@ -1,0 +1,12 @@
+Error: cannot compare GraphQL.Query[String!]! with GraphQL.Query[String!]!: a query is opaque, a request rather than the data it would fetch
+  --> web/opaque_equal.dang:5:7
+     |
+   3 | # Queries aren't compared: that would compare requests.
+   4 | update(msg: String!): [String!]! {
+   5 |   if (serverName == serverName) { [] } else { [msg] }
+             ^^^^^^^^^^
+   6 | }
+   7 | 
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target

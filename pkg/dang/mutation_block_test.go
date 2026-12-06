@@ -333,7 +333,8 @@ func TestRunAndSendTakeTheirOwn(t *testing.T) {
 
 // A mutation block holds a selection from the import's Mutation, and a
 // query block one from its root fields: each names the other where it
-// finds its fields, and the checker says so for both backends alike.
+// finds its fields. (The same on the web target: tests/web,
+// mutation_block_*.dang and query_block_*.dang.)
 func TestMutationBlockRefused(t *testing.T) {
 	const queryInMutation = " is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... }, or Live's query { ... })"
 	const mutationInQuery = "a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }, or Live's mutate { ... }), which is sent once"
@@ -414,95 +415,6 @@ func TestMutationBlockRefused(t *testing.T) {
 			dir := writeFiles(t, mutationFiles("", src))
 			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
 			require.ErrorContains(t, err, tc.want)
-			// On the web target, from every command, with no hint: none
-			// is a query or a mutation used as its data.
-			verdict := checkEverywhere(t, writeFiles(t, mutationFiles("web", src)))
-			require.Contains(t, verdict, "Error: "+tc.want)
-			require.NotContains(t, verdict, "hint:")
-		})
-	}
-}
-
-const mutationAsDataHint = "hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`"
-
-// On the web target a mutation used as its data is a type error where it
-// is used, with a hint of its own, the same from every command; where a
-// Query or a Mutation of other data was wanted, there is none.
-func TestMutationAsData(t *testing.T) {
-	for name, tc := range map[string]struct {
-		src, want string
-		hint      bool
-	}{
-		"its data's member": {
-			src:  "pub name: String! {\n  Mutation.addUser(name: \"x\").{{name}}.name\n}",
-			want: `field "name" not found in GraphQL.Mutation[{name: String!}!]`,
-			hint: true,
-		},
-		"declared as its data": {
-			src:  "pub gone: Boolean! {\n  Mutation.removeUser(name: \"x\")\n}",
-			want: "return type mismatch: declared Boolean!, inferred GraphQL.Mutation[Boolean!]!",
-			hint: true,
-		},
-		"a condition": {
-			src:  "if (Mutation.removeUser(name: \"x\")) { print(\"gone\") }",
-			want: "condition must be Boolean!, got GraphQL.Mutation[Boolean!]!",
-			hint: true,
-		},
-		"interpolated": {
-			src:  "pub said = \"removed: ${Mutation.removeUser(name: \"x\")}\"",
-			want: "cannot interpolate GraphQL.Mutation[Boolean!]!: it is a mutation, not the text it would answer with",
-			hint: true,
-		},
-		"tested for null": {
-			src:  "pub renamed = Mutation.rename(from: \"a\", to: \"b\").{{name}} != null",
-			want: "cannot compare GraphQL.Mutation[{name: String!}]! with null: it is a mutation, which never is, not the data it would answer with",
-			hint: true,
-		},
-		"a held mutation's member": {
-			src:  "let m = Mutation.addUser(name: \"x\").{{name}}\npub name = m.name",
-			want: `field "name" not found in GraphQL.Mutation[{name: String!}!]`,
-			hint: true,
-		},
-		// A statement sends a script's mutation; here it would describe
-		// one that nothing performs. Not data: its own error says what to
-		// do (must_use_test.go).
-		"a statement": {
-			src:  "pub remove(name: String!): String! {\n  Mutation.removeUser(name: name)\n  name\n}",
-			want: webMutationDropped,
-		},
-		"a top-level statement": {
-			src:  "Mutation.addUser(name: \"x\").{{name}}\nprint(\"added\")",
-			want: webMutationDropped,
-		},
-		// A mutation used as a query, or as a mutation of other data: no
-		// data was wanted.
-		"declared a Query": {
-			src:  "pub gone: GraphQL.Query[Boolean!]! {\n  Mutation.removeUser(name: \"x\")\n}",
-			want: "return type mismatch: declared GraphQL.Query[Boolean!]!, inferred GraphQL.Mutation[Boolean!]!",
-		},
-		"passed as a Query": {
-			src:  "let doc[r](q: GraphQL.Query[r]!): String! { q.document }\npub d = doc(Mutation.removeUser(name: \"x\"))",
-			want: "cannot use GraphQL.Mutation[Boolean!]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or Live's send",
-		},
-		"a query passed as a Mutation": {
-			src:  "let doc[r](m: GraphQL.Mutation[r]!): String! { m.document }\npub d = doc(serverName)",
-			want: "cannot use GraphQL.Query[String!]! as GraphQL.Mutation[r]!: a query is not a mutation: a query is fetched, by GraphQL.run or Live's fetch",
-		},
-		"of other data": {
-			src:  "pub gone: GraphQL.Mutation[String!]! {\n  Mutation.removeUser(name: \"x\")\n}",
-			want: "return type mismatch: declared GraphQL.Mutation[String!]!, inferred GraphQL.Mutation[Boolean!]!",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			verdict := checkEverywhere(t, writeFiles(t, mutationFiles("web", "import Test\n\n"+tc.src+"\n")))
-			require.Contains(t, verdict, "Error: "+tc.want)
-			if tc.hint {
-				require.Contains(t, verdict, mutationAsDataHint)
-				require.Contains(t, verdict, "docs: https://danglang.org/web-apps#web-mutations")
-			} else {
-				require.NotContains(t, verdict, "hint:")
-			}
-			require.NotContains(t, verdict, queryAsDataHint)
 		})
 	}
 }

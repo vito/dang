@@ -1,0 +1,11 @@
+Error: cannot compare GraphQL.Mutation[{name: String!}]! with null: it is a mutation, which never is, not the data it would answer with
+  --> web/mutation_as_data_null_test.dang:4:15
+     |
+   2 | 
+   3 | # Tested for null.
+   4 | pub renamed = Mutation.rename(from: "a", to: "b").{{name}} != null
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | 
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`
+     = docs: https://danglang.org/web-apps#web-mutations

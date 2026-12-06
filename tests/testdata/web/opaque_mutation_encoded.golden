@@ -1,0 +1,12 @@
+Error: cannot encode GraphQL.Mutation[Boolean!]! as JSON: a mutation is opaque, a request rather than the data it would answer with
+  --> web/opaque_mutation_encoded.dang:5:16
+     |
+   3 | # A Mutation encoded as JSON.
+   4 | update(msg: String!): [String!]! {
+   5 |   [JSON.encode(Mutation.removeUser(name: msg))]
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   6 | }
+   7 | 
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`
+     = docs: https://danglang.org/web-apps#web-mutations

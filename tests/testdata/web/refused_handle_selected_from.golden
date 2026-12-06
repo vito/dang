@@ -1,0 +1,10 @@
+Error: on the web target a GraphQL object can't be held, and u holds one: a query starts at a root field of a GraphQL import and selects its data in the same expression
+  --> web/refused_handle_selected_from.dang:5:3
+     |
+   3 | # A query selecting from a GraphQL object a parameter holds.
+   4 | let name(u: User!): GraphQL.Query[String!]! {
+   5 |   u.name
+         ^
+   6 | }
+   7 | 
+     |

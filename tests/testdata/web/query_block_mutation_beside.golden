@@ -1,0 +1,10 @@
+Error: a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }, or Live's mutate { ... }), which is sent once
+  --> web/query_block_mutation_beside.dang:5:33
+     |
+   3 | # A mutation beside a query field.
+   4 | pub q = GraphQL.query {
+   5 |   {{left: users.{{name}}, gone: Mutation.removeUser(name: "x")}}
+                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   6 | }
+   7 | 
+     |

@@ -1,0 +1,6 @@
+import Test
+
+# Nor a list of them made text.
+update(msg: String!): [String!]! {
+  [toString([serverName])]
+}

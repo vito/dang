@@ -1,0 +1,10 @@
+Error: this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: send it, `emit send(...).map { data => ... }`
+  --> web/must_use_in_if.dang:5:48
+     |
+   3 | # The tail of a branch whose value goes nowhere is dropped.
+   4 | update(msg: String!): String! {
+   5 |   if (msg != "") { Mutation.addUser(name: msg).{{name}} }
+                                                      ^^^^^^^^
+   6 |   msg
+   7 | }
+     |

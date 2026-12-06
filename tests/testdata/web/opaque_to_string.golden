@@ -1,0 +1,12 @@
+Error: cannot convert GraphQL.Query[String!]! to text: a query is opaque, a request rather than the data it would fetch
+  --> web/opaque_to_string.dang:6:13
+     |
+   4 | # text is made of it.
+   5 | update(msg: String!): [String!]! {
+   6 |   [toString(serverName)]
+                   ^^^^^^^^^^
+   7 | }
+   8 | 
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target

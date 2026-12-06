@@ -1,0 +1,12 @@
+Error: cannot convert GraphQL.Mutation[Boolean!]! to text: a mutation is opaque, a request rather than the data it would answer with
+  --> web/opaque_mutation_to_string.dang:5:13
+     |
+   3 | # A Mutation is opaque the same way.
+   4 | update(msg: String!): [String!]! {
+   5 |   [toString(Mutation.removeUser(name: msg))]
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   6 | }
+   7 | 
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`
+     = docs: https://danglang.org/web-apps#web-mutations
