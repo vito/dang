@@ -313,7 +313,8 @@ func (g *jsGen) namedDesc(t *Type) string {
 }
 
 func (g *jsGen) recordDesc(t *Type) string {
-	var fields, floats []string
+	var fields, names []string
+	types := map[string]hm.Type{}
 	// Fields in the order the type declares them, which is how the record
 	// displays and encodes (see objectBindings), not AsRecord's.
 	byName := map[string]Keyed[*hm.Scheme]{}
@@ -338,13 +339,12 @@ func (g *jsGen) recordDesc(t *Type) string {
 			continue
 		}
 		fields = append(fields, fmt.Sprintf("[%s, %d]", jsQuote(f.Key), g.typeDesc(ft)))
-		if kind := floatKind(ft); kind != "" {
-			floats = append(floats, jsQuote(f.Key)+": "+jsQuote(kind))
-		}
+		names = append(names, f.Key)
+		types[f.Key] = ft
 	}
 	fl := ""
-	if len(floats) > 0 {
-		fl = ", fl: {" + strings.Join(floats, ", ") + "}"
+	if shapes := g.fieldShapes(nil, names, func(name string) hm.Type { return types[name] }); shapes != "" {
+		fl = ", fl: " + shapes
 	}
 	return fmt.Sprintf(`{k: "rec", f: [%s]%s}`, strings.Join(fields, ", "), fl)
 }
