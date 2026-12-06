@@ -139,6 +139,10 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 		} else {
 			merged, _, err := hm.MergeTypes(t, et)
 			if err != nil {
+				if why := operationsDisjoint(t, et); why != "" {
+					// Nothing expected of the list could join them either.
+					return nil, NewInferError(fmt.Errorf("unify index %d: no common type between %s and %s: %s", i, et, t, why), l.Elements[i])
+				}
 				mergeErr := NewInferError(fmt.Errorf("unify index %d: no common type between %s and %s", i, et, t), l.Elements[i])
 				if want == nil {
 					if expectedTypeOf(ctx, l) == nil {
