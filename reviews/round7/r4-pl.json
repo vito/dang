@@ -1,0 +1,210 @@
+{
+  "reviewer": "r4-pl",
+  "perspective": "programming-languages researcher and type-system designer",
+  "tip": "a94de03",
+  "scores": {
+    "overall": {"round6": 6, "round7": 7},
+    "tracks": {"language": 7, "web": 6},
+    "areas": {"language": 7, "graphql": 8, "js-backend": 5, "live-host": null, "docs": 7, "landability": 7}
+  },
+  "verdict": "The GraphQL core is now a set of type rules rather than spellings (opaque requests, must-use on the type, a held-mutation rule I could not get around), and the language track is mergeable after fixing emit dispatch by bare type name; the web track is held back by a JS backend that still prints a different answer for Floats through generics and containers, which breaks the contract it now claims.",
+  "moved": "Up one: every round-6 defect of mine in the GraphQL boundary is fixed and holds under new attacks (run through a record or a generic, a mutation held through a module value, an identity function or an if arm: all refused), opacity makes a library mean the same under both targets, and the language half is split out with real docs. Not higher: the shared typed core is still missing, so the interpreter and JS disagree silently on Floats, and emit still dispatches on a type's bare name.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "Make the JS backend's contract true for Floats: decide display from the static type at the call site (toString/print/interpolation/JSON of a [Float], map of Float, [[Float]], a type-parameter instantiated at Float) instead of from per-record $floats metadata, or box Floats where they are erased; and run every accepted tests/*.dang and tests/web case through both backends as a differential test, not only the curated conformance list. Long term this is round 6's shared resolved core.",
+      "why": "'The interpreter's answer or a loud error' is the property that makes the web target the same language. It fails silently today on ordinary code: show[a](2.0) prints 2.0 vs 2, [\"a\": 2.0] vs [\"a\": 2], [[1.0]] vs [[1]].",
+      "area": "js-backend",
+      "track": "web",
+      "overall_after": 7.5,
+      "size": "M",
+      "verify": "experiments/round7-r4-pl/web/r7pl_js_agree.dang passes in tests/web; a test that every accepted tests/*.dang compiles and prints the same under node, or is in the refused list with a reason.",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "Key emit dispatch (checker rows, handler clauses, runtime routing) on type identity, module-qualified, instead of the constructor's bare name (emitKey in emits.go returns o.Named).",
+      "why": "Effects are a language-track feature landing on main, and their handler semantics currently depend on names being globally unique. Two modules each declaring `type Note` make valid programs unwritable, with messages that read as contradictions ('noisy emits Note, but the enclosing handler takes Note'; 'Note is handled twice').",
+      "area": "language",
+      "track": "language",
+      "overall_after": 7.4,
+      "size": "S",
+      "verify": "r7pl_emit_same_name prints 1 then 1, r7pl_emit_both_clauses prints both notes, in both backends; the 'one type per type constructor' limit in effects.md is restated per type, not per name.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "One join and a structural must-use: the conditional and the list literal use the same join (today `if` makes an anonymous Query|Mutation union, the list says 'no common type'); refuse the Query|Mutation join outright; and make must-use fire for any dropped value whose type contains a Query, Mutation or Cmd in a covariant position (list, record, union), not only at the top.",
+      "why": "Must-use is now a property of the type, which is the right design, but the type it inspects is only the outermost one. A dropped `names.map { n => Mutation.addUser(name: n).{{name}} }`, a dropped record of a mutation, and an unused `let op = if (c) { query } else { mutation }` are all accepted and send nothing.",
+      "area": "graphql",
+      "track": "language",
+      "overall_after": 7.3,
+      "size": "M",
+      "verify": "r7pl_must_use_list, r7pl_must_use_record and r7pl_join_if are refused with the 'never sent' message; r7pl_join_if and r7pl_join_list give the same error.",
+      "evidence": "real"
+    },
+    {
+      "rank": 4,
+      "change": "Check record literals against the expected record type bidirectionally (type `{{c: 1}}`, `{{c: null}}`, `{{xs: []}}` by it, as list literals already are), give records width and depth subtyping, which is sound because records are immutable values, and keep decoded data refused at check time.",
+      "why": "Lists are covariant ([Int!]! passes as [Int]!) and list literals take their expected element type, but records are invariant and their literals ignore it, so the language has two subtyping stories. The error even prints two identical types: 'cannot use {c: Int}! as {c: Int}!'.",
+      "area": "language",
+      "track": "language",
+      "overall_after": 7.2,
+      "size": "M",
+      "verify": "`let p: {{c: Int}}! = {{c: null}}`, `let r: {{xs: [Int!]!}}! = {{xs: []}}` and passing {{c: 1, d: \"x\"}} to a {{c: Int}}! parameter all check; a decoded record of the wrong shape is still a check-time error.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "Make a type name that two imports provide an ambiguity error at its use (and only then), with the qualified spellings as the fix; rename Node[m] to View[m] as well if wanted.",
+      "why": "Today the first import wins: with a schema declaring Node, `import Test` then `import HTML` gives Test.Node, the reverse gives HTML's Node[m]. Since `dang fmt` sorts imports, formatting can change a program's meaning or validity.",
+      "area": "language",
+      "track": "web",
+      "overall_after": 7.1,
+      "size": "S",
+      "verify": "Both import orders give the same 'Node is ambiguous: Test.Node or HTML.Node' error; dang fmt never changes a module's check result.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "Let a `!` inside a mutation chain continue it: elaborate `Mutation.f(x)!.id` to `Mutation.f(x).{{id}}!.id`, i.e. the assertion is checked on the response; keep `??` and everything else ending the expression.",
+      "why": "The held-mutation rule is the right rule and I could not bypass it, but treating a non-null assertion as an evaluation point is an artifact of the lazy interpreter, not of the semantics: asserting non-null needs the response, which the selected data already brings.",
+      "area": "graphql",
+      "track": "language",
+      "overall_after": 7.1,
+      "size": "S",
+      "verify": "`print(Mutation.rename(from: \"a\", to: \"b\")!.name)` sends one mutation and prints the name in a script; on the web target the same expression is a Mutation[String!].",
+      "evidence": "real"
+    },
+    {
+      "rank": 7,
+      "change": "Separate regenerated artifacts (dang.peg.go, tswasm/dang.wasm, generated docs) from the hand-written diff of each language PR, e.g. a mechanical 'regenerate' commit per PR that CI verifies, so #363 (+36964/-29771), #366 and #369 can be reviewed as the few thousand lines they are.",
+      "why": "The split is right, but a reviewer of main cannot read a 66k-line diff; the review is the landing.",
+      "area": "landability",
+      "track": "language",
+      "overall_after": 7.1,
+      "size": "S",
+      "verify": "gh pr diff of each language PR without generated files is under a few thousand lines; a CI job fails if regeneration changes anything.",
+      "evidence": "read"
+    }
+  ],
+  "lower": [
+    "Typing record fields by the expected type and then accepting decoded data of the wrong shape, turning a check-time refusal into a runtime decode error.",
+    "Moving emit/handle/collect into the web track: the docs already show a non-UI consumer (validation with collect/raise), and an effect system kept to the UI would harden around Cmd.",
+    "Landing the JS backend in the language track before the Float disagreement is closed: main would inherit a backend that is silently wrong.",
+    "Making methods immutable while unannotated function-valued fields stay typed by first use.",
+    "Resolving duplicate type names by import order or by a rule fmt can change.",
+    "Any implicit Query-to-data coercion, or making Mutation a subtype of Query."
+  ],
+  "ceiling": {
+    "score": 8.5,
+    "blocked_by": "Unchanged from round 6: GraphQL objects as lazy chainable values do not exist on the web target by design, so a web app is written in a restricted dialect with monadic plumbing, and emit is resume-once-with-null. Add that JS erases Int vs Float, so agreement needs static types at runtime boundaries forever."
+  },
+  "round6_followup": [
+    {"item": "Defect: GraphQL.run refusal bypassed by a {{ }} selection", "status": "fixed", "evidence": "real", "note": "Refused, and so are run reached through a record field ({{g: GraphQL}}.g.run) and a generic identity (pick(GraphQL).run)."},
+    {"item": "Defect: a discarded mutation only refused in bare statement position", "status": "fixed", "evidence": "real", "note": "if/else/case/each/nested blocks refused (tests/web must_use_* pass). New, smaller holes: inside a dropped list or record, and through the if join (raise 3)."},
+    {"item": "Defect: a module held as a value is accepted by the checker and refused by the JS build", "status": "fixed", "evidence": "real", "note": "lacks_js_dang_module_held passes with one verdict; in scripts a held module can't smuggle a held mutation (t.Mutation.addUser(...) refused)."},
+    {"item": "Defect: JSON.encode of a Query differs between backends", "status": "fixed", "evidence": "real", "note": "Opaque on every target; toString of a query block is refused in a script too."},
+    {"item": "Defect: the same library is accepted under both targets with different meanings", "status": "fixed", "evidence": "real", "note": "Opacity removes the observable difference; the remaining target dependence (a library checked for the web when a web app imports it) is loud."},
+    {"item": "Defect: Query and Mutation join in an if but not in a list literal", "status": "open", "evidence": "real", "note": "Operation is gone; the if now makes an anonymous Query|Mutation union, the list still says 'no common type'."},
+    {"item": "Defect: hand-built Cmd(\"graphql\", ...) puts a mutation in a query command", "status": "fixed", "evidence": "real", "note": "tests/web hand_built_* refuse it."},
+    {"item": "Rank 1: one resolved core for both backends", "status": "open", "evidence": "real", "note": "No fail rows in js_conformance.txt, and indexed writes, non-local return/break and integer division now agree, but round 6's erased_floats probe still disagrees silently."},
+    {"item": "Rank 2: opaque Query/Mutation and the elaboration stated in the docs", "status": "fixed", "evidence": "real", "note": "web-apps.md: 'a GraphQL expression is a query block without the block'."},
+    {"item": "Rank 3: split the stack, document variance and effects, key emit on type identity", "status": "partly", "evidence": "real", "note": "Split and docs (generics.md, effects.md) done; emit still keyed on the bare name (raise 2)."}
+  ],
+  "calls": {
+    "emit-track": {"pick": "Keep it in the language track, but fix dispatch by type identity before it lands, and freeze the surface (no multi-shot resumption, no inferred rows) until a second consumer exists.", "why": "It is a general typed effect with a documented non-UI use (validation); its one real defect is a language defect, and it should be fixed where it lands."},
+    "js-track": {"pick": "Keep the JS backend in the web track.", "why": "Main should not take a backend that still gives a different answer silently. Landing the language without JS is the honest order: the interpreter is the reference semantics."},
+    "held-mutation": {"pick": "Keep, and loosen `!` only: `e!.f` inside a mutation chain elaborates to `e.{{f}}!.f`. Keep `??` and everything else ending the expression.", "why": "The rule is a syntactic but complete approximation of 'no lazy object escapes a mutation': every route I tried (identity function, if arm, list index, module held in a binding or record) was refused. `!` is the one place where it rejects a program whose meaning is unambiguous."},
+    "record-fields": {"pick": "Type the fields by the expected record, and keep refusing decoded values at check time.", "why": "Bidirectional checking of record literals is standard and lists already do it; decoded data has a fixed runtime shape, so its refusal should stay static."},
+    "sealing": {"pick": "Keep sealing.", "why": "It is the textbook resolution (a variance-unsafe member is fine if no one can override it), and it is sound here because writes copy at the writer's static type. Immutable methods would only be better once function-valued fields need an annotation."},
+    "node-view": {"pick": "Agree, with the ambiguity error as the essential part.", "why": "Import order deciding a name's meaning, under a formatter that reorders imports, is the defect; the rename is cosmetic."},
+    "land-as-cut": {"pick": "Land as cut, with emit dispatch fixed in #369 first and generated files kept out of the reviewable diff.", "why": "The layering (generics, modules, papercuts, fragments, GraphQL core, emit, notes) follows real dependencies. I would not merge more: the GraphQL core depends on expected types from #363 and must-use, which already works on every target."}
+  },
+  "defects": [
+    {
+      "title": "The JS backend prints Floats as Ints through generics and containers",
+      "severity": "important",
+      "track": "web",
+      "evidence": "real",
+      "repro": "On the web target (tests/web harness):\nlet show[a](x: a!): String! { toString(x) }\nprint(show(2.0))\nprint([\"a\": 2.0])\nprint([[1.0, 2.0], [3.0]])",
+      "expected": "The interpreter's answer, or a loud error: 2.0 / [\"a\": 2.0] / [[1.0, 2.0], [3.0]].",
+      "actual": "JS prints 2 / [\"a\": 2] / [[1, 2], [3]]; also a field default ys: [[Float!]!]! = [[1.0]] shows as [[1]]."
+    },
+    {
+      "title": "Emit dispatch keys on a type's bare name: two modules' Note collide",
+      "severity": "important",
+      "track": "language",
+      "evidence": "real",
+      "repro": "other/other.dang: type Note { n: Int! }  pub noisy: Int! emits Note { emit Note(1); 1 }\nmain.dang: import Other\ntype Note { msg: String! }\nlet outer = collect Other.Note! {\n  let inner = collect Note! { emit Note(\"mine\"); Other.noisy }\n  print(toString(inner.length))\n}",
+      "expected": "Accepted: inner collects main's Note, Other.Note goes on to the outer collect.",
+      "actual": "Refused: 'noisy emits Note, but the enclosing handler takes Note; handle Note separately, closer in'. One handle with clauses for Note and Other.Note: 'Note is handled twice'."
+    },
+    {
+      "title": "if joins a Query and a Mutation into a union the list literal refuses, and must-use misses it",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "On the web target:\nupdate(c: Boolean!): Int! {\n  let op = if (c) { serverName } else { Mutation.addUser(name: \"x\").name }\n  1\n}",
+      "expected": "Refused, as [serverName, Mutation.addUser(name: \"x\").name] is.",
+      "actual": "Accepted by all three builds; op has type GraphQL.Query[String!]! | GraphQL.Mutation[String!]! and is never sent. The list says 'no common type'."
+    },
+    {
+      "title": "Must-use does not look inside lists or records",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "On the web target:\nupdate(names: [String!]!): [String!]! {\n  names.map { n => Mutation.addUser(name: n).{{name}} }\n  {{a: Mutation.addUser(name: \"x\").{{name}}}}\n  names\n}\n(each statement alone; in a script: let ms = [GraphQL.mutation { ... }] unused at top level)",
+      "expected": "'this mutation is never sent'.",
+      "actual": "Accepted; nothing is sent. (A test comment says lists are never refused, so this is known.)"
+    },
+    {
+      "title": "Record literals ignore the expected type, and the error shows two identical types",
+      "severity": "minor",
+      "track": "language",
+      "evidence": "real",
+      "repro": "let p: {{c: Int}}! = {{c: null}}\nlet r: {{xs: [Int!]!}}! = {{xs: []}}",
+      "expected": "Both check, as let q: [[Int!]!]! = [[]] does.",
+      "actual": "'cannot use {c: Int}! as {c: Int}!: record fields must have exactly the same types' and 'cannot use {xs: [Int!]!}! as {xs: [Int!]!}!'."
+    },
+    {
+      "title": "A type name provided by two imports resolves by import order",
+      "severity": "minor",
+      "track": "web",
+      "evidence": "real",
+      "repro": "Schema with interface Node. `import Test\\nimport HTML\\nlet f(n: Node!): Int! { 1 }` gives Test.Node; `import HTML\\nimport Test` gives 'type Node takes type arguments: write Node[m]'.",
+      "expected": "An ambiguity error in both orders.",
+      "actual": "The first import wins; dang fmt sorts imports (read), so formatting can change the verdict."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "Interpreter and JS disagree on Floats, silently",
+      "label": "real",
+      "lang": "dang",
+      "code": "let show[a](x: a!): String! { toString(x) }\nprint(show(2.0))\nprint(show([2.0, 3.5]))\nprint([\"a\": 2.0, \"b\": 1.5])\nprint([[1.0, 2.0], [3.0]])",
+      "output": "interpreter: 2.0 | [2.0, 3.5] | [\"a\": 2.0, \"b\": 1.5] | [[1.0, 2.0], [3.0]]\njs:          2   | [2, 3.5]   | [\"a\": 2, \"b\": 1.5]   | [[1, 2], [3]]"
+    },
+    {
+      "title": "Two types named Note, one handler",
+      "label": "real",
+      "lang": "dang",
+      "code": "import Other   # declares its own `type Note` and `noisy: Int! emits Note`\n\ntype Note { msg: String! }\n\nlet outer = collect Other.Note! {\n  let inner = collect Note! {\n    emit Note(\"mine\")\n    Other.noisy\n  }\n  print(toString(inner.length))\n}",
+      "output": "Error: noisy emits Note, but the enclosing handler takes Note; handle Note separately, closer in"
+    },
+    {
+      "title": "The held-mutation rule held against every route tried",
+      "label": "real",
+      "lang": "text",
+      "code": "pick(Mutation.addUser(name: \"x\")).name\n(if (true) { Mutation.addUser(name: \"x\") } else { ... }).name\n[Mutation.addUser(name: \"x\")][0]!.name\nlet t = Test; t.Mutation.addUser(name: \"x\")\npick(Test).Mutation.addUser(name: \"x\")\n{{t: Test}}.t.Mutation.addUser(name: \"x\")",
+      "output": "each: '… is a Test.User! reached through a mutation, which can't be held: each read of it would send the mutation again', 0 requests sent"
+    },
+    {
+      "title": "The joins still disagree",
+      "label": "real",
+      "lang": "dang",
+      "code": "let op = if (c) { serverName } else { Mutation.addUser(name: \"x\").name }\nlet ops = [serverName, Mutation.addUser(name: \"x\").name]",
+      "output": "if:   accepted, GraphQL.Query[String!]! | GraphQL.Mutation[String!]!, never sent\nlist: unify index 1: no common type between GraphQL.Mutation[String!]! and GraphQL.Query[String!]!"
+    }
+  ]
+}
