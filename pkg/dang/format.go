@@ -921,18 +921,8 @@ func (f *Formatter) needsBlankLineBetween(prev, next Node) bool {
 		return false
 	}
 
-	// Always add blank line before/after type declarations
-	if isTypeDecl(prev) || isTypeDecl(next) {
-		return true
-	}
-
-	// Always add blank line before/after interface declarations
-	if isInterfaceDecl(prev) || isInterfaceDecl(next) {
-		return true
-	}
-
-	// Always add blank line before/after union declarations
-	if isUnionDecl(prev) || isUnionDecl(next) {
+	// Always add blank line before/after multi-line type declarations
+	if f.isTypeDecl(prev) || f.isTypeDecl(next) {
 		return true
 	}
 
@@ -1023,10 +1013,18 @@ func nodeStartLine(node Node) int {
 	return 0
 }
 
-func isTypeDecl(node Node) bool {
+// isTypeDecl reports whether node is a declaration laid out over several
+// lines, which gets blank lines around it. A one-line declaration (a bare
+// scalar, an undocumented type whose body fits on its line) reads as a
+// simple one, keeping the blank lines written around it.
+func (f *Formatter) isTypeDecl(node Node) bool {
 	switch n := node.(type) {
 	case *ObjectDecl:
-		return true
+		return n.DocString != "" || !f.inlineDeclBody(n.Value)
+	case *InterfaceDecl:
+		return n.DocString != "" || !f.inlineDeclBody(n.Value)
+	case *UnionDecl:
+		return n.DocString != ""
 	case *ScalarDecl:
 		// Only body-bearing scalars format like type declarations; a bare
 		// `scalar Name` reads as a simple one-line declaration.
@@ -1036,14 +1034,37 @@ func isTypeDecl(node Node) bool {
 	}
 }
 
-func isInterfaceDecl(node Node) bool {
-	_, ok := node.(*InterfaceDecl)
-	return ok
-}
-
-func isUnionDecl(node Node) bool {
-	_, ok := node.(*UnionDecl)
-	return ok
+// inlineDeclBody reports whether a type's or interface's body prints on one
+// line, as any block's does (see formatBlockContents): when it is empty, or
+// was written on one line and all its forms render on it.
+func (f *Formatter) inlineDeclBody(b *Block) bool {
+	if b == nil {
+		return false
+	}
+	if len(b.Forms) == 0 {
+		// Look for comments in the source, not those pending: this is asked
+		// again once they are printed (see isTypeDecl).
+		if b.Loc != nil && b.Loc.End != nil {
+			for line := b.Loc.Line + 1; line < b.Loc.End.Line; line++ {
+				if _, ok := f.commentMap[line]; ok {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	if wasMultiline(b) {
+		return false
+	}
+	for _, form := range b.Forms {
+		if f.isMultilineNode(form) {
+			return false
+		}
+		if _, ok := f.renderInline(form, f.col); !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func isDirectiveDecl(node Node) bool {
@@ -1145,6 +1166,15 @@ func (f *Formatter) formatObjectDecl(c *ObjectDecl) {
 		}
 	}
 
+	if f.inlineDeclBody(c.Value) {
+		f.write(" ")
+		f.formatBlock(c.Value)
+		if c.Loc != nil && c.Loc.End != nil {
+			f.emitTrailingComment(c.Loc.End.Line)
+		}
+		return
+	}
+
 	f.write(" {")
 	// Emit trailing comment on the "type Foo {" line before the newline
 	if c.Name.Loc != nil {
@@ -1209,6 +1239,15 @@ func (f *Formatter) formatInterfaceDecl(i *InterfaceDecl) {
 			}
 			f.formatTypeRef(impl, typeRefArgs(i.ImplementsArgs, idx))
 		}
+	}
+
+	if f.inlineDeclBody(i.Value) {
+		f.write(" ")
+		f.formatBlock(i.Value)
+		if i.Loc != nil && i.Loc.End != nil {
+			f.emitTrailingComment(i.Loc.End.Line)
+		}
+		return
 	}
 
 	f.write(" {")

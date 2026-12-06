@@ -997,6 +997,78 @@ pub x = 1
 	}
 }
 
+// A type's body is laid out like any block: empty is `{}`, and written on
+// one line it stays there. A one-line declaration, like a bare scalar or a
+// union, keeps the blank lines written around it.
+func (FormatSuite) TestOneLineTypes(ctx context.Context, t *testctx.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "empty body",
+			input:    "type Add {\n}\n",
+			expected: "type Add {}\n",
+		},
+		{
+			name:     "one-line body stays",
+			input:    "type Show { filter: Filter!; n: Int! = 3 } # trailing\n",
+			expected: "type Show { filter: Filter!; n: Int! = 3 } # trailing\n",
+		},
+		{
+			name:     "multi-line body stays",
+			input:    "type Show {\n  filter: Filter!\n}\n",
+			expected: "type Show {\n  filter: Filter!\n}\n",
+		},
+		{
+			name:     "empty body with a comment stays open",
+			input:    "type Later {\n  # nothing yet\n}\nunion U = Later\n",
+			expected: "type Later {\n  # nothing yet\n}\n\nunion U = Later\n",
+		},
+		{
+			name: "one-line declarations keep their spacing",
+			input: `type Add {}
+type Toggle { id: Int! }
+union Msg = Add | Toggle
+interface Named {}
+type Big {
+  a: Int!
+}
+"""
+Documented.
+"""
+type Doc {}
+`,
+			expected: `type Add {}
+type Toggle { id: Int! }
+union Msg = Add | Toggle
+interface Named {}
+
+type Big {
+  a: Int!
+}
+
+"""
+Documented.
+"""
+type Doc {}
+`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(ctx context.Context, t *testctx.T) {
+			result, err := FormatFile([]byte(tt.input))
+			require.NoError(t, err)
+			require.Equal(t, tt.expected, result)
+			again, err := FormatFile([]byte(result))
+			require.NoError(t, err)
+			require.Equal(t, result, again)
+		})
+	}
+}
+
 func (FormatSuite) TestStringFormatting(ctx context.Context, t *testctx.T) {
 	tests := []struct {
 		name     string
