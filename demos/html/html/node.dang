@@ -1,0 +1,261 @@
+"""
+A node of an HTML document: an element, a run of text, or trusted markup.
+
+m is the type of the messages the node's event handlers send (see Handler). A
+node without handlers is a Node[m] for any m, so static markup fits in any
+view.
+"""
+interface Node[m] {
+  """
+  The node serialized as HTML.
+  """
+  render: String!
+
+  """
+  The node with the messages its handlers send turned into b's: how a
+  component's view becomes part of a view sending other messages.
+  """
+  map[b](&f(msg: m): b): Node[b]!
+}
+
+"""
+An HTML element. Build one with its tag's function (`div`, `a`, `input`, ...)
+rather than by hand: those know which attributes the tag takes and how to write
+them.
+"""
+type Element[m] implements Node[m] {
+  tag: String!
+
+  """
+  The element's attributes. When two share a name, the last one's value is
+  written, where the first one was.
+  """
+  attrs: [Attr!]! = []
+
+  """
+  The element's event handlers, which turn a DOM event into a message. They
+  aren't part of its HTML: a runtime that delivers events reads them.
+  """
+  on: [Handler[m]!]! = []
+
+  children: [Node[m]!]! = []
+
+  """
+  Void elements (`br`, `img`, `input`, ...) have no end tag and no children.
+  """
+  void: Boolean! = false
+
+  """
+  Raw text elements (`script`, `style`) hold only text, written unescaped:
+  browsers don't decode entities in them.
+  """
+  rawText: Boolean! = false
+
+  """
+  The element with an attribute set, replacing the one of that name if it has
+  one. A null value writes a boolean attribute, by name alone.
+  """
+  withAttr(name: String!, value: String = null): Element[m]! {
+    attrs += [Attr(name, value)]
+    self
+  }
+
+  """
+  The element with more children, after the ones it has.
+  """
+  append(nodes: [Node[m]!]!): Element[m]! {
+    children += nodes
+    self
+  }
+
+  map[b](&f(msg: m): b): Node[b]! {
+    Element(
+      tag,
+      attrs: attrs,
+      on: on.map { h => h.map { msg => f(msg) } },
+      children: children.map { c => c.map { msg => f(msg) } },
+      void: void,
+      rawText: rawText,
+    )
+  }
+
+  render: String! {
+    let open = "<${tag}${uniqueAttrs(attrs).map { a => " " + a.render }.join("")}>"
+    if (void) {
+      if (children.length > 0) {
+        raise "<${tag}> is a void element, so it can't have children"
+      }
+      open
+    } else if (rawText) {
+      "${open}${rawTextOf(tag, children)}</${tag}>"
+    } else {
+      "${open}${children.map { c => c.render }.join("")}</${tag}>"
+    }
+  }
+}
+
+"""
+An attribute of an element.
+"""
+type Attr {
+  name: String!
+
+  """
+  The attribute's value; null for a boolean attribute, written by name alone.
+  """
+  value: String = null
+
+  render: String! {
+    if (!validAttrName(name)) {
+      raise "invalid attribute name \"${name}\""
+    }
+    if (value == null) {
+      name
+    } else {
+      `${name}="${escapeAttr(value)}"`
+    }
+  }
+}
+
+"""
+Text, escaped when rendered.
+"""
+type Text[m] implements Node[m] {
+  value: String!
+
+  render: String! { escapeText(value) }
+
+  map[b](&f(msg: m): b): Node[b]! { Text(value) }
+}
+
+"""
+Markup rendered as is, never escaped: only for HTML you trust.
+"""
+type Raw[m] implements Node[m] {
+  markup: String!
+
+  render: String! { markup }
+
+  map[b](&f(msg: m): b): Node[b]! { Raw(markup) }
+}
+
+"""
+A text node: `p { [text("Hello, "), strong("world")] }`.
+"""
+text[m](value: String!): Text[m]! { Text(value) }
+
+"""
+Trusted markup, rendered without escaping.
+"""
+raw[m](markup: String!): Raw[m]! { Raw(markup) }
+
+"""
+Serializes a whole document: the doctype, then its root element.
+"""
+document[m](root: Node[m]!): String! { "<!DOCTYPE html>\n" + root.render }
+
+let escapeText(s: String!): String! {
+  s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+}
+
+let escapeAttr(s: String!): String! { escapeText(s).replace("\"", "&quot;") }
+
+# What the HTML syntax allows in an attribute name: no whitespace, quotes, `>`,
+# `/`, `=` or control characters, any of which would end it early.
+let attrNamePattern: Regexp! = `^[^\s"'>/=\x00-\x1f\x7f]+$`
+
+let validAttrName(name: String!): Boolean! { name.containsMatch(attrNamePattern) }
+
+# Attributes with the first one of each name in its place, holding the last
+# one's value. Names are compared as HTML does, ignoring case.
+let uniqueAttrs(attrs: [Attr!]!): [Attr!]! {
+  attrs.reduce([] :: [Attr!]!) { acc, a =>
+    let name = a.name.toLower
+    if (acc.any { b => b.name.toLower == name }) {
+      acc.map { b => if (b.name.toLower == name) { a } else { b } }
+    } else {
+      acc + [a]
+    }
+  }
+}
+
+# The text of a raw text element. It can't end the element early, so it can't
+# hold "</" and the tag name.
+let rawTextOf[m](tag: String!, children: [Node[m]!]!): String! {
+  let body = children.map { n =>
+    case (n) {
+      t: Text[m]! => t.value
+      r: Raw[m]! => r.markup
+      else => raise "<${tag}> holds only text, not elements"
+    }
+  }.join("")
+  if (body.toLower.contains("</" + tag)) {
+    raise "the text of <${tag}> can't contain \"</${tag}\": it would end the element"
+  }
+  body
+}
+
+# Helpers for the generated tag functions (elements.dang). Each turns one
+# parameter into the attribute it writes, or null when it writes none.
+
+let strAttr(name: String!, value: String): Attr {
+  if (value == null) { null } else { Attr(name, value) }
+}
+
+let flagAttr(name: String!, on: Boolean!): Attr {
+  if (on) { Attr(name) } else { null }
+}
+
+let boolAttr(name: String!, value: Boolean): Attr {
+  if (value == null) { null } else { Attr(name, toString(value)) }
+}
+
+let intAttr(name: String!, value: Int): Attr {
+  if (value == null) { null } else { Attr(name, toString(value)) }
+}
+
+let floatAttr(name: String!, value: Float): Attr {
+  if (value == null) { null } else { Attr(name, toString(value)) }
+}
+
+# Enum values are spelled in CAPS, with `_` for `-`: InputType.DATETIME_LOCAL
+# writes type="datetime-local".
+let enumAttr(name: String!, value: a): Attr {
+  if (value == null) {
+    null
+  } else {
+    Attr(name, toString(value).toLower.replace("_", "-"))
+  }
+}
+
+# A dataset key as its data-* attribute's suffix, as the DOM's dataset maps
+# them: userId is data-user-id.
+let dataName(key: String!): String! {
+  key.split("").map { c => if (c != c.toLower) { "-" + c.toLower } else { c } }.join("")
+}
+
+let mapAttrs(values: Map[String!], &name(key: String!): String!): [Attr!]! {
+  if (values == null) {
+    []
+  } else {
+    values.keys.map { k => Attr(name(k), values[k]) }
+  }
+}
+
+# The attributes of the typed parameters, then dataset, aria, and attrs, which
+# win over the typed ones they repeat.
+let attrList(
+  attrs: [Attr]!,
+  dataset: Map[String!],
+  aria: Map[String!],
+  extra: Map[String!],
+): [Attr!]! {
+  attrs.flatMap { a => if (a != null) { [a] } else { [] } }
+    + mapAttrs(dataset) { k => "data-" + dataName(k) }
+    + mapAttrs(aria) { k => "aria-" + k }
+    + mapAttrs(extra) { k => k }
+}
+
+let textContent[m](text: String, children: [Node[m]!]!): [Node[m]!]! {
+  if (text == null) { children } else { [Text(text) :: Node[m]!] + children }
+}
