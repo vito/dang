@@ -1,0 +1,43 @@
+# A value holding mutations goes nowhere as they do: a list of them, the
+# list a map makes, or a record of them, dropped or bound and never read,
+# sends none.
+
+import Test
+
+let names = ["Ada", "Bo"]
+
+statement: Int! {
+  [GraphQL.mutation { Mutation.deleteUser(id: "User:1") }]
+  1
+}
+
+mapped: Int! {
+  names.map { n =>
+    GraphQL.mutation {
+      Mutation.createUser(input: {{name: n, email: n + "@example.com"}}).{{id}}
+    }
+  }
+  1
+}
+
+unread: Int! {
+  let r = {{gone: GraphQL.mutation { Mutation.deleteUser(id: "User:1") }}}
+  1
+}
+
+copied: Int! {
+  let ms = [GraphQL.mutation { Mutation.deleteUser(id: "User:1") }]
+  ms.map { m => m }
+  1
+}
+
+shown: Int! {
+  names.map { n =>
+    GraphQL.mutation {
+      Mutation.createUser(input: {{name: n, email: n + "@example.com"}}).{{id}}
+    }
+  }.each { m => print(m.document) }
+  1
+}
+
+print(statement + mapped + unread + copied + shown)
