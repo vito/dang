@@ -15,6 +15,16 @@ type CompletionContext struct {
 	FuncText     string   // for Argument: normalized function expression
 	Partial      string   // prefix the user is typing
 	ProvidedArgs []string // for Argument: already-present named args
+
+	// For Selection: the item of a `{{ }}` selection body being typed.
+	// The values it selects from are ReceiverText's (a `.{{ }}`'s receiver)
+	// or SelectionType's (a fragment's type condition, or an inline
+	// fragment's type), then each field of SelectionPath's in turn, nested
+	// selections being from their fields. Spread is set after `...`, where a
+	// named fragment or `on` goes.
+	SelectionType string
+	SelectionPath []string
+	Spread        bool
 }
 
 // ContextKind classifies what kind of completion the cursor needs.
@@ -25,6 +35,7 @@ const (
 	ContextDotMember             // ctr.fr|  or  ctr.|
 	ContextArgument              // container.from(addr|
 	ContextBareIdent             // ct|  (no dot, no parens)
+	ContextSelection             // ctr.{{na|  or  ctr.{{...Fr|
 )
 
 // CompletionResult holds the completions and where to start replacing.
@@ -171,6 +182,97 @@ func InferReceiverType(ctx context.Context, typeScope TypeScope, expr string) hm
 	}
 
 	return t
+}
+
+// SelectionReceiverType returns the type of the values the selection item
+// cc completes selects from (see CompletionContext), or nil if it can't be
+// inferred. Lists stay as they are: a selection applies to their elements.
+func SelectionReceiverType(ctx context.Context, scope TypeScope, cc *CompletionContext) hm.Type {
+	var t hm.Type
+	if cc.SelectionType != "" {
+		named := scope
+		for _, part := range strings.Split(cc.SelectionType, ".") {
+			next, ok := named.NamedType(part)
+			if !ok {
+				return nil
+			}
+			named = next
+		}
+		t, _ = named.(hm.Type)
+	} else {
+		t = InferReceiverType(ctx, scope, cc.ReceiverText)
+	}
+	for _, field := range cc.SelectionPath {
+		if t == nil {
+			return nil
+		}
+		rec, ok := selectionElemType(t).(TypeScope)
+		if !ok {
+			return nil
+		}
+		scheme, ok := rec.SchemeOf(field)
+		if !ok {
+			return nil
+		}
+		t, _ = scheme.Type()
+		if fn, ok := t.(*hm.FunctionType); ok {
+			t = fn.Ret(false)
+		}
+	}
+	return t
+}
+
+// CompleteSelection completes an item of a selection body: a field of the
+// values it selects from, or after `...`, `on` and the named fragments that
+// can be spread there.
+func CompleteSelection(ctx context.Context, scope TypeScope, cc *CompletionContext) []Completion {
+	recv := SelectionReceiverType(ctx, scope, cc)
+	if !cc.Spread {
+		if recv == nil {
+			return nil
+		}
+		return MembersOf(selectionElemType(recv), cc.Partial)
+	}
+	var items []Completion
+	if strings.HasPrefix("on", strings.ToLower(cc.Partial)) {
+		items = append(items, Completion{Label: "on", Detail: "inline fragment: ... on Type {{ ... }}"})
+	}
+	for _, f := range FragmentsFor(scope, recv) {
+		if !strings.HasPrefix(strings.ToLower(f.Name.Name), strings.ToLower(cc.Partial)) {
+			continue
+		}
+		items = append(items, Completion{
+			Label:         f.Name.Name,
+			Detail:        f.Signature(),
+			Documentation: f.DocString,
+		})
+	}
+	return items
+}
+
+// FragmentsFor lists the named fragments scope sees that can be spread in
+// a selection from values of type recv, or all of them if recv is nil.
+func FragmentsFor(scope TypeScope, recv hm.Type) []*FragmentDecl {
+	var frags []*FragmentDecl
+	seen := map[string]bool{}
+	for _, name := range scopeTypeNames(scope) {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		named, ok := scope.NamedType(name)
+		if !ok {
+			continue
+		}
+		t, ok := named.(*Type)
+		if !ok || t.fragment == nil {
+			continue
+		}
+		if recv == nil || FragmentAppliesTo(t.fragment, recv) {
+			frags = append(frags, t.fragment)
+		}
+	}
+	return frags
 }
 
 // MembersOf returns completions for the public members of a type, filtered
