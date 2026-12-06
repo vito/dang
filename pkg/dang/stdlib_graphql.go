@@ -98,6 +98,42 @@ func isGraphQLOperation(t hm.Type) bool {
 	return isGraphQLQuery(t) || isGraphQLMutation(t)
 }
 
+// operationsDisjoint says why values of types a and b have no common type,
+// when one is or holds only queries and the other only mutations (see
+// mustUse), or returns "". No type is above both, so where they'd meet, as
+// the arms of an `if` or the elements of a list, they don't join into a
+// union either: what takes the union could only tell them apart again.
+func operationsDisjoint(a, b hm.Type) string {
+	kinds := func(t hm.Type) (query, mutation bool) {
+		mustUseWithin(t, func(kind string) bool {
+			query = query || kind == "query"
+			mutation = mutation || kind == "mutation"
+			return true
+		})
+		return query, mutation
+	}
+	aq, am := kinds(a)
+	bq, bm := kinds(b)
+	if aq && !am && bm && !bq || am && !aq && bq && !bm {
+		return "a query is run and a mutation sent, and no value is both"
+	}
+	return ""
+}
+
+// disjointArms refuses the arms of a control-flow expression, of types a
+// and b, joining a query and a mutation into a union (see
+// operationsDisjoint), at the arm of b.
+func disjointArms(a, b hm.Type, at Node) error {
+	why := operationsDisjoint(a, b)
+	if why == "" {
+		return nil
+	}
+	if _, _, err := hm.MergeTypes(a, b); err == nil {
+		return nil
+	}
+	return NewInferError(fmt.Errorf("no common type between %s and %s: %s", a, b, why), at)
+}
+
 // A Query or a Mutation is opaque: what it holds is a request, which says
 // nothing of the data it would answer with. So nothing reads one as data:
 // shows it as text (toString, print, interpolation), encodes it, or compares

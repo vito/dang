@@ -110,6 +110,9 @@ func (t *RescueExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 				return nil, err
 			}
 			checkRescueLaziness(ctx, env, t, bodyType)
+			if err := disjointArms(bodyType, fallbackType, t.Fallback); err != nil {
+				return nil, err
+			}
 			return mergeControlResultTypesTagged(
 				bodyType, nodeOrigin("rescue operand", t.Operand),
 				fallbackType, nodeOrigin("rescue fallback", t.Fallback),
@@ -232,7 +235,11 @@ func (t *RescueExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			// Arms that diverge from the body (or each other) widen to a
 			// union, same as if branches and case clauses. There is no null
 			// fallthrough to account for: a catch with no matching clause
-			// re-raises rather than yielding null.
+			// re-raises rather than yielding null. A query and a mutation
+			// don't join (see operationsDisjoint).
+			if err := disjointArms(resultType, clauseType, clause.Expr); err != nil {
+				return nil, err
+			}
 			resultType = mergeControlResultTypesTagged(
 				resultType, operandSrc,
 				clauseType, armOrigin("rescue clause", clause.Loc),
