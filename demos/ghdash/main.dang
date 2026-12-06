@@ -90,18 +90,40 @@ type Load {
   }
 }
 
-# The messages: the clock's, data arriving, and the view's.
+"""
+The messages: the clock's, data arriving, and the view's. Each is a field,
+carrying its value; a Msg sets exactly one.
+"""
+type Msg @oneOf {
+  """
+  The message the app starts with.
+  """
+  begin: Boolean
 
-"""
-The message the app starts with.
-"""
-type Begin {
-}
+  """
+  A timer went off: time to ask the time again.
+  """
+  tick: Boolean
 
-"""
-A timer went off: time to ask the time again.
-"""
-type Tick {
+  ticked: Ticked
+
+  """
+  The auto-refresh setting stored by an earlier visit, "" if none.
+  """
+  autoLoaded: String
+
+  setAuto: Boolean
+  refresh: Boolean
+  refreshRepo: String
+  minePage: MinePage
+  historyPage: HistoryPage
+  failed: Failed
+  pick: StateFilter
+  search: String
+  pickRepo: String
+  showDrafts: Boolean
+  showMerged: Boolean
+  expand: String
 }
 
 """
@@ -110,24 +132,6 @@ The host's answer to now: the time, and the visitor's UTC offset.
 type Ticked {
   time: DateTime!
   offsetMinutes: Int!
-}
-
-"""
-The auto-refresh setting stored by an earlier visit, if any.
-"""
-type AutoLoaded {
-  saved: String
-}
-
-type SetAuto {
-  on: Boolean!
-}
-
-type Refresh {
-}
-
-type RefreshRepo {
-  repo: String!
 }
 
 """
@@ -157,32 +161,6 @@ type Failed {
   repo: String!
   message: String!
 }
-
-type Pick {
-  filter: StateFilter!
-}
-
-type Search {
-  text: String!
-}
-
-type PickRepo {
-  repo: String!
-}
-
-type ShowDrafts {
-  on: Boolean!
-}
-
-type ShowMerged {
-  on: Boolean!
-}
-
-type Expand {
-  key: String!
-}
-
-union Msg = Begin | Tick | Ticked | AutoLoaded | SetAuto | Refresh | RefreshRepo | MinePage | HistoryPage | Failed | Pick | Search | PickRepo | ShowDrafts | ShowMerged | Expand
 
 """
 How long after a load the dashboard loads again, with auto-refresh on.
@@ -240,40 +218,40 @@ type Dash implements Component[Msg!] {
 
   update(msg: Msg!): Dash! {
     case (msg) {
-      b: Begin! => {
-        emit loadItem(autoRefreshKey) { saved => AutoLoaded(saved) }
-        emit now { at, offset => Ticked(at, offset) }
+      begin => {
+        emit loadItem(autoRefreshKey) { saved => Msg(autoLoaded: saved ?? "") }
+        emit now { at, offset => Msg(ticked: Ticked(at, offset)) }
       }
-      t: Tick! => emit now { at, offset => Ticked(at, offset) }
-      t: Ticked! => {
+      tick => emit now { at, offset => Msg(ticked: Ticked(at, offset)) }
+      ticked: t => {
         time = t.time
         offsetMinutes = t.offsetMinutes
         # Tick again on the next second.
-        emit after(DateTime.second - t.time.unixMs % DateTime.second, Tick)
+        emit after(DateTime.second - t.time.unixMs % DateTime.second, Msg(tick: true))
         let last = settledAt
         if (load == null and (last == null or auto and t.time.since(last) >= refreshEvery)) {
           return loading
         }
       }
-      a: AutoLoaded! => { auto = a.saved != "off" }
-      s: SetAuto! => {
-        auto = s.on
+      autoLoaded: saved => { auto = saved != "off" }
+      setAuto: on => {
+        auto = on
         # Count a minute from now, as ghdash does.
         if (auto and settledAt != null) { settledAt = time }
         emit saveItem(autoRefreshKey, if (auto) { "on" } else { "off" })
       }
-      r: Refresh! => {
+      refresh => {
         if (load == null) { return loading }
       }
-      r: RefreshRepo! => {
+      refreshRepo: repo => {
         let now = time
-        if (now != null and !refreshing(r.repo)) {
-          let l = Load(repo: r.repo, searches: searches(now, offsetMinutes, r.repo))
+        if (now != null and !refreshing(repo)) {
+          let l = Load(repo: repo, searches: searches(now, offsetMinutes, repo))
           repoLoads += [l]
           emit minePage(l.repo, l.searches, null)
         }
       }
-      p: MinePage! => {
+      minePage: p => {
         let l = if (p.repo == "") { load } else {
           repoLoads.find { l => l.repo == p.repo }
         }
@@ -310,7 +288,7 @@ type Dash implements Component[Msg!] {
           if (load == null) { banner = null }
         }
       }
-      h: HistoryPage! => {
+      historyPage: h => {
         let l = load
         if (l == null) { return self }
         l.history += h.merges
@@ -329,7 +307,7 @@ type Dash implements Component[Msg!] {
           banner = null
         }
       }
-      f: Failed! => {
+      failed: f => {
         if (f.repo == "") {
           load = null
           settledAt = time
@@ -340,22 +318,18 @@ type Dash implements Component[Msg!] {
           banner = Banner("Could not refresh ${f.repo}: ${f.message}")
         }
       }
-      p: Pick! => {
-        filters.state = if (filters.state == p.filter) {
-          StateFilter.ALL
-        } else {
-          p.filter
-        }
+      pick: state => {
+        filters.state = if (filters.state == state) { StateFilter.ALL } else { state }
       }
-      s: Search! => { filters.q = s.text }
-      r: PickRepo! => { filters.repo = r.repo }
-      d: ShowDrafts! => { filters.drafts = d.on }
-      m: ShowMerged! => { filters.merged = m.on }
-      e: Expand! => {
-        expanded = if (expanded.contains(e.key)) {
-          expanded.reject { k => k == e.key }
+      search: text => { filters.q = text }
+      pickRepo: repo => { filters.repo = repo }
+      showDrafts: on => { filters.drafts = on }
+      showMerged: on => { filters.merged = on }
+      expand: key => {
+        expanded = if (expanded.contains(key)) {
+          expanded.reject { k => k == key }
         } else {
-          expanded + [e.key]
+          expanded + [key]
         }
       }
     }
@@ -387,4 +361,4 @@ type Dash implements Component[Msg!] {
 """
 The app the host serves: each visitor gets their own dashboard.
 """
-let live = start(Dash, init: Begin)
+let live = start(Dash, init: Msg(begin: true))

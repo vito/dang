@@ -4,7 +4,7 @@ import Live
 # What the dashboard asks GitHub: ghdash's query.graphql (a page of my open
 # PRs, with who I am and what I merged lately) and history.graphql (a page of
 # my merge history), as Live queries. Each answers with a message holding the
-# page shaped into the view model (model.dang), or Failed.
+# page shaped into the view model (model.dang), or a failure.
 #
 # What a query selects of a PR is a named fragment, whose name is the type of
 # its data: shape.dang shapes it, as ghdash's shape() and shapeMine() do.
@@ -97,7 +97,7 @@ let minePage(repo: String!, s: Searches!, cursor: String): Cmd[Msg!]! {
     }}
   }.map { r =>
     let mine = r.mine
-    MinePage(
+    Msg(minePage: MinePage(
       repo: repo,
       login: r.viewer.login,
       total: mine.issueCount,
@@ -115,8 +115,8 @@ let minePage(repo: String!, s: Searches!, cursor: String): Cmd[Msg!]! {
         }
       },
       mergedTotal: r.merged.issueCount,
-    )
-  }.rescuing { e => Failed(repo, e.message) }
+    ))
+  }.rescuing { e => Msg(failed: Failed(repo, e.message)) }
 }
 
 """
@@ -135,7 +135,7 @@ let historyPage(s: Searches!, cursor: String): Cmd[Msg!]! {
     }}
   }.map { page =>
     let r = page.search
-    HistoryPage(
+    Msg(historyPage: HistoryPage(
       total: r.issueCount,
       next: if (r.pageInfo.hasNextPage) { r.pageInfo.endCursor } else { null },
       merges: present(r.nodes).flatMap { n =>
@@ -147,6 +147,6 @@ let historyPage(s: Searches!, cursor: String): Cmd[Msg!]! {
           else => []
         }
       },
-    )
-  }.rescuing { e => Failed("", e.message) }
+    ))
+  }.rescuing { e => Msg(failed: Failed("", e.message)) }
 }
