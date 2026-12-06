@@ -1,0 +1,6 @@
+# A record held in a binding keeps the field types its literal inferred: a
+# null's is not yet known, so it isn't the Int the declared record wants. The
+# error names the field and its type, rather than printing the same record
+# twice.
+let held = {{c: null}}
+let r: {{c: Int}}! = held

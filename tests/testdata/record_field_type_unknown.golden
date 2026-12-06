@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot use {c: _a?}! as {c: Int}!:
+  - field "c": type _a? is not Int, and a record's field types must match exactly; give the field its type where the record is built (`c: ... :: Int`)
+  [2m[34m--> errors/record_field_type_unknown.dang:6:22[0m
+ [2m    |[0m
+ [2m  4 | # twice.[0m
+ [2m  5 | let held = {{c: null}}[0m
+ [2m[34m[1m  6 | [0mlet r: {{c: Int}}! = held
+[2m                            [31m^^^^[0m
+ [2m  7 | [0m
+ [2m    |[0m
+

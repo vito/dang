@@ -152,6 +152,10 @@ func returnMismatch(declared, inferred hm.Type, cause error) error {
 	if errors.As(cause, &escape) || errors.As(cause, &nullable) {
 		return fmt.Errorf("return type mismatch: declared %s, inferred %s: %w", declared, inferred, cause)
 	}
+	if declared.String() == inferred.String() {
+		// Types that print alike: the cause says how they differ.
+		return fmt.Errorf("return type mismatch: %w", cause)
+	}
 	return fmt.Errorf("return type mismatch: declared %s, inferred %s", declared, inferred)
 }
 
