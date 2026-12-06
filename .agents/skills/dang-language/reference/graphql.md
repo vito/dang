@@ -77,8 +77,8 @@ users.{{ name }}[0].name   # index to force the query
 
 ## Mutations
 - Root `Mutation` fields are functions like queries; the result is whatever the schema declares.
-- Side effects happen when the call **executes**, which is when its value is **forced** (same laziness rules as queries). An object-returning mutation is re-sent by **every** forced selection off it: `let u = Mutation.createUser(…)` runs nothing, then `u.name` and `u.id` create two users. Select what you need in one `.{{ }}` on the call to run it once: `Mutation.createUser(…).{{ id, name }}`.
-- Values reached through a mutation are never checked for null (they stay lazy and never `== null`), and `case` can't match concrete type patterns on a mutation-returned interface/union: the first undecidable pattern raises `cannot match type pattern Post against a Node reached through mutation …`. Discriminate with fragments on the call instead: `Mutation.touchNode(id).{{ ... on Post {{ title }}, ... on User {{ name }} }}`.
+- **A mutation's data is selected where it is called**: an expression starting at `Mutation` ends in data, a leaf (`Mutation.deleteUser(id: x)`, `Mutation.createUser(…).id`) or a `.{{ }}` selection (`Mutation.createUser(…).{{ id, name }}`), which sends it exactly once. A lazy object would re-send the mutation on every read, so **holding one is a compile error on every target**: `let u = Mutation.createUser(…)`, passing or returning it, putting it in a list or record, `case` on it, `toString` of it — `Mutation.createUser(…) is a Test.User! reached through a mutation, which can't be held: each read of it would send the mutation again` (pitfall `held-mutation`, hint: select the data where it's called, or `GraphQL.send(GraphQL.mutation { … })`). Likewise a field of object type selected without its fields (`.{{ id, posts }}`, `Mutation.{{ t: touchNode(id: x) }}` — `posts is a Test.PostConnection!, selected without its fields: …`), a lazy `... on Post` that doesn't go on in the same expression, the bare `Mutation`, and an uncalled `Mutation.f`.
+- Select all the way down: `.{{ id, author.{{ name }} }}`. An interface/union result is discriminated with fragments on the call, then `case` on the data: `case (Mutation.touchNode(id).{{ ... on Post {{ title }}, ... on User {{ name }} }}) { … }`. `!` goes after the selection (`Mutation.updateUser(…).{{ name }}!`), not before it. An `@expectedType` ID result is a leaf: sent once, then loaded by ID, so it may be held. Nothing reached through a mutation is null-checked.
 - To hold a mutation **as data** and send it exactly once, describe it in a **mutation block** and send it: `let m = GraphQL.mutation { Mutation.createUser(input: i).{{id}} }` sends nothing, however `m` is read or passed; `GraphQL.send(m)` sends it, once per call. See "Mutation blocks" below. On the web target (`target = "web"`) every expression that starts at `Mutation` is one, and nothing in the module runs a mutation.
 
 ## Laziness / forcing
@@ -97,8 +97,8 @@ GraphQL field access is **lazy**. A GraphQL value accumulates a query chain (`.f
 ## Input types
 User-defined `type`s and imported GraphQL **input** types share the same `Type(args)` construction syntax:
 ```dang
-Mutation.createUser(input: CreateUserInput(name: "Alice", email: "..."))
-Mutation.createUser(input: {{name: "Alice", email: "..."}})   # the same: a record where an input is expected
+Mutation.createUser(input: CreateUserInput(name: "Alice", email: "...")).{{ id }}
+Mutation.createUser(input: {{name: "Alice", email: "..."}}).{{ id }}   # the same: a record where an input is expected
 ```
 - A record **written where an input is expected** (an argument, a typed binding, a function's declared result) is checked as the constructor's arguments are: each field typed by the input's (`String!` for a `String`, a bare `null`, a bare enum value), required fields required (`missing field "email", which Test.CreateUserInput requires`), errors naming the field (`field "age": cannot use String! as Int`). A record built elsewhere must match the input exactly.
 - **Absent vs null**, both forms, both backends: a field left out is left out of the encoded variables; a field written `null` is sent as null (which an API may read as "clear this field").
