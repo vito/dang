@@ -90,51 +90,97 @@ type Load {
   }
 }
 
-# The messages: the clock's, data arriving, and the view's.
+# The messages: the clock's, data arriving, and the view's. Each is a change
+# to the dashboard it knows how to make.
+interface Msg {
+  apply(app: Dash!): Dash! emits Cmd[Msg!]
+}
 
 """
 The message the app starts with.
 """
-type Begin {
+type Begin implements Msg {
+  apply(app: Dash!): Dash! {
+    emit loadItem(autoRefreshKey) { saved => AutoLoaded(saved) }
+    emit now { at, offset => Ticked(at, offset) }
+    app
+  }
 }
 
 """
 A timer went off: time to ask the time again.
 """
-type Tick {
+type Tick implements Msg {
+  apply(app: Dash!): Dash! {
+    emit now { at, offset => Ticked(at, offset) }
+    app
+  }
 }
 
 """
 The host's answer to now: the time, and the visitor's UTC offset.
 """
-type Ticked {
+type Ticked implements Msg {
   time: DateTime!
   offsetMinutes: Int!
+
+  apply(app: Dash!): Dash! {
+    app.time = time
+    app.offsetMinutes = offsetMinutes
+    # Tick again on the next second.
+    emit after(DateTime.second - time.unixMs % DateTime.second, Tick)
+    let last = app.settledAt
+    if (app.load == null and (last == null or app.auto and time.since(last) >= refreshEvery)) {
+      return app.loading
+    }
+    app
+  }
 }
 
 """
 The auto-refresh setting stored by an earlier visit, if any.
 """
-type AutoLoaded {
+type AutoLoaded implements Msg {
   saved: String
+
+  apply(app: Dash!): Dash! { app.auto = saved != "off"; app }
 }
 
-type SetAuto {
+type SetAuto implements Msg {
   on: Boolean!
+
+  apply(app: Dash!): Dash! {
+    app.auto = on
+    # Count a minute from now, as ghdash does.
+    if (on and app.settledAt != null) { app.settledAt = app.time }
+    emit saveItem(autoRefreshKey, if (on) { "on" } else { "off" })
+    app
+  }
 }
 
-type Refresh {
+type Refresh implements Msg {
+  apply(app: Dash!): Dash! { if (app.load == null) { app.loading } else { app } }
 }
 
-type RefreshRepo {
+type RefreshRepo implements Msg {
   repo: String!
+
+  apply(app: Dash!): Dash! {
+    let now = app.time
+    if (now != null and !app.refreshing(repo)) {
+      let l = Load(repo: repo, searches: searches(now, app.offsetMinutes, repo))
+      app.repoLoads += [l]
+      emit minePage(l.repo, l.searches, null)
+    }
+    app
+  }
 }
 
 """
 A page of my open PRs (in repo, or all of them if it's ""), with who I am
 and what I merged lately; next is the cursor of the page after, if any.
 """
-type MinePage {
+type MinePage implements Msg {
   repo: String!
   login: String!
   prs: [PR!]!
@@ -142,47 +188,140 @@ type MinePage {
   next: String
   merged: [MergedPR!]!
   mergedTotal: Int!
+
+  apply(app: Dash!): Dash! {
+    let l = if (repo == "") { app.load } else {
+      app.repoLoads.find { l => l.repo == repo }
+    }
+    # An answer for a load that ended already (it can't be cancelled).
+    if (l == null) { return app }
+    l.login = login
+    l.mine += prs
+    l.mineTotal = total
+    l.merged = merged
+    l.mergedTotal = mergedTotal
+    let cursor = next
+    if (cursor != null) {
+      l.page += 1
+      emit minePage(l.repo, l.searches, cursor)
+    } else if (l.repo == "") {
+      l.historyPage = 1
+      emit historyPage(l.searches, null)
+    }
+    if (l.repo == "") {
+      app.load = l
+      app.banner = Banner("Refreshing… ${l.progress}", progress: true)
+    } else if (cursor != null) {
+      app.repoLoads = app.repoLoads.map { o => if (o.repo == l.repo) { l } else { o } }
+    } else {
+      app.repoLoads = app.repoLoads.reject { o => o.repo == l.repo }
+      let m = app.model
+      if (m != null) {
+        let others = m.mine.reject { pr => pr.repo == l.repo }
+        # The total counts the repository's PRs anew too.
+        m.totals.mine += l.mineTotal - (m.mine.length - others.length)
+        m.mine = others + l.mine
+        app.model = m
+      }
+      if (app.load == null) { app.banner = null }
+    }
+    app
+  }
 }
 
-type HistoryPage {
+type HistoryPage implements Msg {
   merges: [DateTime!]!
   total: Int!
   next: String
+
+  apply(app: Dash!): Dash! {
+    let l = app.load
+    if (l == null) { return app }
+    l.history += merges
+    l.historyTotal = total
+    let cursor = next
+    if (cursor != null) {
+      l.historyPage += 1
+      app.load = l
+      app.banner = Banner("Refreshing… ${l.progress}", progress: true)
+      emit historyPage(l.searches, cursor)
+    } else {
+      app.model = l.model
+      app.load = null
+      app.loadedAt = app.time
+      app.settledAt = app.time
+      app.banner = null
+    }
+    app
+  }
 }
 
 """
 A load failed: of repo, or of everything if it's "".
 """
-type Failed {
+type Failed implements Msg {
   repo: String!
   message: String!
+
+  apply(app: Dash!): Dash! {
+    if (repo == "") {
+      app.load = null
+      app.settledAt = app.time
+      let stale = if (app.model != null) { " — showing last good data." } else { "" }
+      app.banner = Banner("${message}${stale}")
+    } else {
+      app.repoLoads = app.repoLoads.reject { o => o.repo == repo }
+      app.banner = Banner("Could not refresh ${repo}: ${message}")
+    }
+    app
+  }
 }
 
-type Pick {
+type Pick implements Msg {
   filter: StateFilter!
+
+  apply(app: Dash!): Dash! {
+    app.filters.state = if (app.filters.state == filter) { StateFilter.ALL } else { filter }
+    app
+  }
 }
 
-type Search {
+type Search implements Msg {
   text: String!
+
+  apply(app: Dash!): Dash! { app.filters.q = text; app }
 }
 
-type PickRepo {
+type PickRepo implements Msg {
   repo: String!
+
+  apply(app: Dash!): Dash! { app.filters.repo = repo; app }
 }
 
-type ShowDrafts {
+type ShowDrafts implements Msg {
   on: Boolean!
+
+  apply(app: Dash!): Dash! { app.filters.drafts = on; app }
 }
 
-type ShowMerged {
+type ShowMerged implements Msg {
   on: Boolean!
+
+  apply(app: Dash!): Dash! { app.filters.merged = on; app }
 }
 
-type Expand {
+type Expand implements Msg {
   key: String!
-}
 
-union Msg = Begin | Tick | Ticked | AutoLoaded | SetAuto | Refresh | RefreshRepo | MinePage | HistoryPage | Failed | Pick | Search | PickRepo | ShowDrafts | ShowMerged | Expand
+  apply(app: Dash!): Dash! {
+    app.expanded = if (app.expanded.contains(key)) {
+      app.expanded.reject { k => k == key }
+    } else {
+      app.expanded + [key]
+    }
+    app
+  }
+}
 
 """
 How long after a load the dashboard loads again, with auto-refresh on.
@@ -238,129 +377,7 @@ type Dash implements Component[Msg!] {
   """
   expanded: [String!]! = []
 
-  update(msg: Msg!): Dash! {
-    case (msg) {
-      b: Begin! => {
-        emit loadItem(autoRefreshKey) { saved => AutoLoaded(saved) }
-        emit now { at, offset => Ticked(at, offset) }
-      }
-      t: Tick! => emit now { at, offset => Ticked(at, offset) }
-      t: Ticked! => {
-        time = t.time
-        offsetMinutes = t.offsetMinutes
-        # Tick again on the next second.
-        emit after(DateTime.second - t.time.unixMs % DateTime.second, Tick)
-        let last = settledAt
-        if (load == null and (last == null or auto and t.time.since(last) >= refreshEvery)) {
-          return loading
-        }
-      }
-      a: AutoLoaded! => { auto = a.saved != "off" }
-      s: SetAuto! => {
-        auto = s.on
-        # Count a minute from now, as ghdash does.
-        if (auto and settledAt != null) { settledAt = time }
-        emit saveItem(autoRefreshKey, if (auto) { "on" } else { "off" })
-      }
-      r: Refresh! => {
-        if (load == null) { return loading }
-      }
-      r: RefreshRepo! => {
-        let now = time
-        if (now != null and !refreshing(r.repo)) {
-          let l = Load(repo: r.repo, searches: searches(now, offsetMinutes, r.repo))
-          repoLoads += [l]
-          emit minePage(l.repo, l.searches, null)
-        }
-      }
-      p: MinePage! => {
-        let l = if (p.repo == "") { load } else {
-          repoLoads.find { l => l.repo == p.repo }
-        }
-        # An answer for a load that ended already (it can't be cancelled).
-        if (l == null) { return self }
-        l.login = p.login
-        l.mine += p.prs
-        l.mineTotal = p.total
-        l.merged = p.merged
-        l.mergedTotal = p.mergedTotal
-        let cursor = p.next
-        if (cursor != null) {
-          l.page += 1
-          emit minePage(l.repo, l.searches, cursor)
-        } else if (l.repo == "") {
-          l.historyPage = 1
-          emit historyPage(l.searches, null)
-        }
-        if (l.repo == "") {
-          load = l
-          banner = Banner("Refreshing… ${l.progress}", progress: true)
-        } else if (cursor != null) {
-          repoLoads = repoLoads.map { o => if (o.repo == l.repo) { l } else { o } }
-        } else {
-          repoLoads = repoLoads.reject { o => o.repo == l.repo }
-          let m = model
-          if (m != null) {
-            let others = m.mine.reject { pr => pr.repo == l.repo }
-            # The total counts the repository's PRs anew too.
-            m.totals.mine += l.mineTotal - (m.mine.length - others.length)
-            m.mine = others + l.mine
-            model = m
-          }
-          if (load == null) { banner = null }
-        }
-      }
-      h: HistoryPage! => {
-        let l = load
-        if (l == null) { return self }
-        l.history += h.merges
-        l.historyTotal = h.total
-        let cursor = h.next
-        if (cursor != null) {
-          l.historyPage += 1
-          load = l
-          banner = Banner("Refreshing… ${l.progress}", progress: true)
-          emit historyPage(l.searches, cursor)
-        } else {
-          model = l.model
-          load = null
-          loadedAt = time
-          settledAt = time
-          banner = null
-        }
-      }
-      f: Failed! => {
-        if (f.repo == "") {
-          load = null
-          settledAt = time
-          let stale = if (model != null) { " — showing last good data." } else { "" }
-          banner = Banner("${f.message}${stale}")
-        } else {
-          repoLoads = repoLoads.reject { o => o.repo == f.repo }
-          banner = Banner("Could not refresh ${f.repo}: ${f.message}")
-        }
-      }
-      p: Pick! => {
-        filters.state = if (filters.state == p.filter) {
-          StateFilter.ALL
-        } else {
-          p.filter
-        }
-      }
-      s: Search! => { filters.q = s.text }
-      r: PickRepo! => { filters.repo = r.repo }
-      d: ShowDrafts! => { filters.drafts = d.on }
-      m: ShowMerged! => { filters.merged = m.on }
-      e: Expand! => {
-        expanded = if (expanded.contains(e.key)) {
-          expanded.reject { k => k == e.key }
-        } else {
-          expanded + [e.key]
-        }
-      }
-    }
-    self
-  }
+  update(msg: Msg!): Dash! { msg.apply(self) }
 
   """
   The dashboard loading everything, as of the last tick (the searches say
