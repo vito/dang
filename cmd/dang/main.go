@@ -110,6 +110,7 @@ step in between.`,
 	rootCmd.AddCommand(fmtCmd())
 	rootCmd.AddCommand(initCmd())
 	rootCmd.AddCommand(migrateCmd())
+	rootCmd.AddCommand(buildCmd())
 
 	// Use fang for styled execution with enhanced features
 	ctx := context.Background()
