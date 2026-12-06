@@ -127,7 +127,37 @@ func (ie *InferenceErrors) Add(err error) {
 		ie.poisoned = true
 		return
 	}
+	// A declaration's signature is resolved by one phase and again by the
+	// phase inferring its body (`showBox(b: Box!)`, `let two: Box! =
+	// Box(2)`): the same error at the same place is reported once.
+	if key, ok := inferErrorKey(err); ok {
+		for _, have := range ie.Errors {
+			if k, ok := inferErrorKey(have); ok && k == key {
+				return
+			}
+		}
+	}
 	ie.Errors = append(ie.Errors, ConvertInferError(err))
+}
+
+// inferErrorKey identifies an error found at a place in the source: its
+// location and message. A group of errors has none.
+func inferErrorKey(err error) (string, bool) {
+	for err != nil {
+		switch e := err.(type) {
+		case *InferError:
+			if e.Location == nil {
+				return "", false
+			}
+			loc := e.Location
+			return fmt.Sprintf("%s:%d:%d: %s", loc.Filename, loc.Line, loc.Column, e.Inner.Error()), true
+		case interface{ Unwrap() error }:
+			err = e.Unwrap()
+		default:
+			return "", false
+		}
+	}
+	return "", false
 }
 
 func (ie *InferenceErrors) Unwrap() []error {

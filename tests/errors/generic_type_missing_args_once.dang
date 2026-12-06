@@ -1,0 +1,12 @@
+# A generic type written without its arguments is reported once for each
+# place it's written, though a signature and an annotated let are resolved
+# both when declared and when inferred.
+type Box[a] {
+  value: a
+}
+
+showBox(b: Box!): String! { toString(b.value) }
+
+let one = Box(1)
+let two: Box! = Box(2)
+let b: Box! = one
