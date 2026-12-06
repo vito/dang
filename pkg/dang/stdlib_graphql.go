@@ -100,9 +100,10 @@ func isGraphQLOperation(t hm.Type) bool {
 
 // operationsDisjoint says why values of types a and b have no common type,
 // when one is or holds only queries and the other only mutations (see
-// mustUse), or returns "". No type is above both, so where they'd meet, as
-// the arms of an `if` or the elements of a list, they don't join into a
-// union either: what takes the union could only tell them apart again.
+// mustUseWithin), or returns "". No type is above both, so where they'd
+// meet, as the arms of an `if` or the elements of a list, they don't join
+// into a union either: what takes the union could only tell them apart
+// again.
 func operationsDisjoint(a, b hm.Type) string {
 	kinds := func(t hm.Type) (query, mutation bool) {
 		mustUseWithin(t, func(kind string) bool {

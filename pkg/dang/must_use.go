@@ -10,8 +10,6 @@ package dang
 //	ids.each { id => Mutation.deleteUser(id: id) }
 //	                                         a block whose result each drops
 //	let m = Mutation.deleteUser(id: id)      a local nothing reads
-//	let m = …; m = …                         a local assigned again unread
-//	ids.map { id => GraphQL.mutation { … } } a list of them, or a record
 //
 // A value goes nowhere when it is a statement: a form of a block other than
 // its last, or a module's top-level statement, except an interactive
@@ -19,8 +17,7 @@ package dang
 // `rescue` whose value goes nowhere passes that on to its tails. So does a
 // call whose callee can only drop its block's result: one whose result type
 // is an unbounded type variable nothing else in its signature has, as
-// `each`'s is. A value holding them goes nowhere as they do (see mustUse),
-// but for `each` handing its receiver back (see readOffHolder).
+// `each`'s is.
 
 import (
 	"context"
@@ -69,24 +66,21 @@ func sameNode(a, b Node) bool {
 	return a == b
 }
 
-// mustUse is what a value of type t is, or holds, if it must be used:
-// "query" or "mutation", or "" for any other value. A list, a map, a union
-// or a record holding one goes nowhere as the one it holds does: `ids.map {
-// id => GraphQL.mutation { … } }` dropped drops each mutation it made.
+// mustUse is what a value of type t is, if it must be used: "query" or
+// "mutation", or "" for any other value.
 //
-// A declared type holding one in a field isn't one: its value is the
-// object, which may be dropped for what made it, as an updated copy is.
+// Not a list of them: a list of mutations may be sent elsewhere, which a
+// statement's type can't tell from `ids.map { … }` dropping one.
 func mustUse(t hm.Type) string {
-	kind := ""
-	mustUseWithin(t, func(k string) bool {
-		kind = k
-		return false
-	})
-	return kind
+	x, ok := unwrapNonNull(hm.ResolveWeak(t)).(*Type)
+	if !ok {
+		return ""
+	}
+	return mustUseKind(x)
 }
 
-// mustUseKind is what a value of the type x is, if it must be used itself
-// (see mustUse): the kinds of value that only describe what something else
+// mustUseKind is what a value of the type x is, if it must be used (see
+// mustUse): the kinds of value that only describe what something else
 // does.
 func mustUseKind(x *Type) string {
 	switch {
@@ -99,8 +93,10 @@ func mustUseKind(x *Type) string {
 }
 
 // mustUseWithin calls yield with the kind of each must-use value t is or
-// holds (see mustUse), until yield returns false. It reports whether yield
-// never did.
+// holds, through lists, maps, unions and records' fields (see
+// mustUseKind), until yield returns false. It reports whether yield never
+// did. It says what a value holds (see operationsDisjoint), not whether
+// dropping it drops anything: that is mustUse, the value's own type.
 func mustUseWithin(t hm.Type, yield func(kind string) bool) bool {
 	switch v := hm.ResolveWeak(t).(type) {
 	case hm.NonNullType:
@@ -142,7 +138,7 @@ func passesDropOn(n Node) bool {
 }
 
 // droppedValue refuses n, of type t, whose value goes nowhere, when it is
-// or holds a query or a mutation. A declaration or an assignment keeps
+// a query or a mutation. A declaration or an assignment keeps
 // its value, and a block, an if or a case checked its tails itself.
 func droppedValue(ctx context.Context, n Node, t hm.Type) error {
 	if n == nil || t == nil || passesDropOn(n) || len(n.DeclaredSymbols()) > 0 {
@@ -152,59 +148,10 @@ func droppedValue(ctx context.Context, n Node, t hm.Type) error {
 		return nil
 	}
 	kind := mustUse(t)
-	if kind == "" || readOffHolder(n) {
+	if kind == "" {
 		return nil
 	}
 	return droppedError(fmt.Errorf("%s: its value is dropped here; %s", neverUsed(kind), useIt(kind)), n)
-}
-
-// readOffHolder reports whether n is a held value handed back, a named
-// list's or map's `each`, `ms.each { m => GraphQL.send(m) }`: what it holds
-// is still the receiver's, which says whether it is used. Anything else
-// made of a receiver's values, `ms.filter { … }`, is a value of its own,
-// and so is the `each` of a list made where it is called, `ids.map { …
-// }.each { … }`, which nothing else holds.
-func readOffHolder(n Node) bool {
-	call, ok := unwrapGrouped(n).(*FunCall)
-	if !ok {
-		return false
-	}
-	sel, ok := unwrapGrouped(call.Fun).(*Select)
-	if !ok || sel.staticOwner != nil || sel.Receiver == nil || sel.Field.Name != "each" {
-		return false
-	}
-	switch unwrapGrouped(sel.Receiver).(type) {
-	case *Symbol, *Select:
-	default:
-		return false
-	}
-	recv, _ := stripNonNull(sel.Receiver.GetInferredType())
-	switch recv.(type) {
-	case ListType, MapType:
-		return true
-	}
-	return false
-}
-
-// holdsNone reports whether v, a `let`'s value, is a literal holding no
-// value at all: `null`, `[]` or `[:]`, a must-use type declared for a
-// value assigned later.
-func holdsNone(v Node) bool {
-	if v == nil {
-		// `let ms: [GraphQL.Mutation[…]!]!`, assigned later.
-		return true
-	}
-	switch x := unwrapGrouped(v).(type) {
-	case *Coerce:
-		return holdsNone(x.Expr)
-	case *Null:
-		return true
-	case *List:
-		return len(x.Elements) == 0
-	case *MapLiteral:
-		return len(x.Entries) == 0
-	}
-	return false
 }
 
 // droppedError is err on n, which says what to do itself: a value dropped
@@ -240,39 +187,9 @@ func unusedLocals(ctx context.Context, forms []Node, types []hm.Type, used bool)
 		}
 		if !read {
 			errs = append(errs, droppedError(fmt.Errorf("%s: nothing reads `%s`; %s", neverUsed(kind), name, useIt(kind)), decl))
-		} else if overwritten := overwrittenFirst(forms[i+1:], name); overwritten != nil && !holdsNone(decl.Value) {
-			errs = append(errs, droppedError(fmt.Errorf("%s: `%s` is assigned again before anything reads it; %s", neverUsed(kind), name, useIt(kind)), decl))
 		}
 	}
 	return errs
-}
-
-// overwrittenFirst returns the first of forms that names name, when it is
-// a plain assignment of it, `name = v`, whose value doesn't read it: the
-// value name held before goes nowhere. An assignment inside another form
-// (a branch, a loop) may not run, and isn't one.
-func overwrittenFirst(forms []Node, name string) *Reassignment {
-	for _, form := range forms {
-		if !slices.Contains(form.ReferencedSymbols(), name) && !assignsName(form, name) {
-			continue
-		}
-		r, ok := form.(*Reassignment)
-		if ok && assignsName(r, name) && !slices.Contains(r.Value.ReferencedSymbols(), name) {
-			return r
-		}
-		return nil
-	}
-	return nil
-}
-
-// assignsName reports whether n is a plain assignment of name, `name = v`.
-func assignsName(n Node, name string) bool {
-	r, ok := n.(*Reassignment)
-	if !ok || r.Modifier != "=" {
-		return false
-	}
-	target, ok := r.Target.(*Symbol)
-	return ok && target.Name == name
 }
 
 // onlyAssigns reports whether n names name only as the target of plain
