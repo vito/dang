@@ -1,0 +1,7 @@
+# A fragment spread where its type condition doesn't hold.
+
+import Test
+
+fragment UserBits on User {{name}}
+
+let p = posts(limit: 1).{{...UserBits}}

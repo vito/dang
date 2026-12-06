@@ -124,6 +124,16 @@ union Pet = Cat | Dog
 Pet # test: K => hover: // Members:
 Pet # test: K => hover: //   Cat
 
+# fragment hover
+"""
+A user's name.
+"""
+fragment UserBits on User {{name}}
+
+users.{{...UserBits}} # test: ^fUK => hover: fragment UserBits on User
+users.{{...UserBits}} # test: ^fUK => hover: UserBits: {name: String!}
+users.{{...UserBits}} # test: ^fUK => hover: A user's name.
+
 # object with lexical scope
 let obj = {
   """
