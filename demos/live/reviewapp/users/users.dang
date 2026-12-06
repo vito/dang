@@ -1,0 +1,66 @@
+import Test
+
+# The users of the test suite's GraphQL server, as queries anyone can send:
+# a script runs one (GraphQL.run), a web app fetches it (Live's fetch). The
+# queries only describe what to select, so this module imports no Live, and
+# nothing here sends a request.
+
+"""
+What a list shows of a user.
+"""
+fragment UserRow on User {{id, name, status}}
+
+"""
+What there is to say about one user.
+"""
+fragment UserDetail on User {{
+  id,
+  name,
+  emails,
+  manager.{{name}},
+  posts(first: 3).{{posts.{{title}}}}
+}}
+
+"""
+Every user.
+"""
+allUsers: GraphQL.Query[[UserRow!]!]! {
+  GraphQL.query { users.{{...UserRow}} }
+}
+
+"""
+The user with an id a UserRow has. The server fails the query for an id it
+doesn't know.
+"""
+userById(id: ID!): GraphQL.Query[UserDetail]! {
+  GraphQL.query { user(id: id).{{...UserDetail}} }
+}
+
+"""
+Adds a user, answering with their row. Age is left out.
+"""
+addUser(name: String!, email: String!): GraphQL.Mutation[UserRow!]! {
+  GraphQL.mutation {
+    Mutation.createUser(input: CreateUserInput(name: name, email: email)).{{...UserRow}}
+  }
+}
+
+"""
+Removes the user with an id a UserRow has: true if there was one.
+"""
+removeUser(id: ID!): GraphQL.Mutation[Boolean!]! {
+  GraphQL.mutation { Mutation.deleteUser(id: id) }
+}
+
+"""
+A user's status, as a list shows it.
+"""
+statusOf(u: UserRow!): String! { toString(u.status).toLower }
+
+"""
+Who a user reports to, in words.
+"""
+reportsTo(u: UserDetail!): String! {
+  let boss = u.manager
+  if (boss == null) { "Reports to nobody" } else { "Reports to ${boss.name}" }
+}

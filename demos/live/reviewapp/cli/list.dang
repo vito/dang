@@ -1,0 +1,31 @@
+import Users
+
+# The list the app shows, printed: the same query, run by the interpreter
+# (dang demos/live/reviewapp/cli/list.dang). Then the first user's detail, a
+# second query with an id the first brought, and the library's mutations, a
+# user added and removed again.
+let rows = GraphQL.run(allUsers)
+
+rows.each { u => print("${u.name} (${statusOf(u)})") }
+
+let first = rows[0]
+
+if (first != null) {
+  let detail = GraphQL.run(userById(first.id))
+  if (detail != null) {
+    print("${detail.name}: ${detail.emails.join(", ")}. ${reportsTo(detail)}.")
+  }
+}
+
+# In a function, whose statements run in order: at the top level every `let`
+# is evaluated before the first statement, so `let ada = GraphQL.run(...)`
+# here would add (and a later `let` remove) the user before the list above
+# was printed.
+let addAndRemove(name: String!, email: String!): [String!]! {
+  let ada = GraphQL.send(addUser(name, email))
+  let added = "added ${ada.name} (${statusOf(ada)}): ${GraphQL.run(allUsers).length} users"
+  let gone = GraphQL.send(removeUser(ada.id))
+  [added, "removed ${ada.name}: ${gone}, ${GraphQL.run(allUsers).length} users"]
+}
+
+addAndRemove("Ada Lovelace", "ada@example.com").each { line => print(line) }

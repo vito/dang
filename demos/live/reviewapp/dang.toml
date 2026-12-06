@@ -1,0 +1,15 @@
+dang = "2.5"
+target = "web"
+
+# The queries the app and the script (cli/list.dang) share.
+[imports.Users]
+path = "./users"
+
+# The API those queries are of, the test suite's GraphQL server
+# (tests/gqlserver). main.dang never names it, but the host sends an app's
+# queries to the imports the app's own dang.toml declares: without this
+# entry, repeating users/dang.toml's, every query fails once the app runs
+# ("the app has no GraphQL import Test").
+[imports.Test]
+schema = "../../../tests/gqlserver/schema.graphqls"
+service = ["go", "run", "../../../tests/gqlserver/service"]
