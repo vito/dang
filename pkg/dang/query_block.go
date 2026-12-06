@@ -809,6 +809,82 @@ func gqlTypeString(r *introspection.TypeRef) string {
 	return r.Name
 }
 
+func gqlFieldOf(schema *introspection.Schema, typeName, field string) *introspection.Field {
+	t := schema.Types.Get(typeName)
+	if t == nil {
+		return nil
+	}
+	for _, f := range t.Fields {
+		if f.Name == field {
+			return f
+		}
+	}
+	return nil
+}
+
+func gqlNamed(r *introspection.TypeRef) string {
+	for r != nil && r.Name == "" {
+		r = r.OfType
+	}
+	if r == nil {
+		return ""
+	}
+	return r.Name
+}
+
+func gqlIsLeaf(schema *introspection.Schema, name string) bool {
+	t := schema.Types.Get(name)
+	return t == nil || t.Kind == introspection.TypeKindScalar || t.Kind == introspection.TypeKindEnum
+}
+
+func gqlIsListRef(r *introspection.TypeRef) bool {
+	for ; r != nil; r = r.OfType {
+		if r.Kind == introspection.TypeKindList {
+			return true
+		}
+	}
+	return false
+}
+
+// gqlChainType reports the schema type of a GraphQL object a value is a
+// chain of: a type of a schema that isn't a fragment's narrowed view (which
+// is data), through lists and nullability.
+func gqlChainType(t hm.Type) *Type {
+	for {
+		switch x := t.(type) {
+		case hm.NonNullType:
+			t = x.Type
+			continue
+		case GraphQLListType:
+			t = x.Type
+			continue
+		case ListType:
+			t = x.Type
+			continue
+		}
+		break
+	}
+	tt, ok := t.(*Type)
+	if !ok || tt.SourceSchema == nil || tt.Canonical != nil {
+		return nil
+	}
+	switch tt.Kind {
+	case ObjectKind, InterfaceKind, UnionKind:
+		return tt
+	}
+	return nil
+}
+
+// shortSource is n as written, when that is short enough to quote in a
+// message, or else fallback.
+func shortSource(n Node, fallback string) string {
+	s := strings.TrimSpace(Format(n))
+	if s == "" || strings.Contains(s, "\n") || len(s) > 40 {
+		return fallback
+	}
+	return s
+}
+
 // queryRequest writes the request a host sends for a query or a mutation:
 // {api, query, variables, operationName}, variables a JSON object and
 // operation the name of the document's operation.

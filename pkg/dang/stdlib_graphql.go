@@ -226,6 +226,19 @@ func opaqueComparison(ctx context.Context, left Node, lt hm.Type, right Node, rt
 	return nil
 }
 
+// isNullLiteral reports whether n is `null`, maybe grouped or coerced.
+func isNullLiteral(n Node) bool {
+	switch v := n.(type) {
+	case *Null:
+		return true
+	case *Grouped:
+		return isNullLiteral(v.Expr)
+	case *Coerce:
+		return isNullLiteral(v.Expr)
+	}
+	return false
+}
+
 // opaqueWhy says why op, an operation, can't be read as data.
 func opaqueWhy(op hm.Type) string {
 	if isGraphQLMutation(op) {

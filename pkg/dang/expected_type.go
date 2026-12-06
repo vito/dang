@@ -338,6 +338,19 @@ func collectExpectedTypes(value Node, want hm.Type, types map[Node]hm.Type) {
 	}
 }
 
+// memberType is the declared type of a member of t, or nil.
+func memberType(t *Type, name string) hm.Type {
+	if t == nil {
+		return nil
+	}
+	scheme, ok := t.LocalSchemeOf(name)
+	if !ok {
+		return nil
+	}
+	mt, _ := scheme.Type()
+	return mt
+}
+
 // typeArgVars returns the type variables t holds as the arguments of a
 // generic type, where t must have them exactly to be some other type: in
 // `[Handler[m]!]!`, m, but in `a` or `[a]!`, nothing.
@@ -387,4 +400,26 @@ func concreteHint(t hm.Type) bool {
 		}
 	}
 	return true
+}
+
+// baseType is t past weak variables and non-null.
+func baseType(t hm.Type) hm.Type {
+	for {
+		if t == nil {
+			return nil
+		}
+		t = hm.ResolveWeak(t)
+		switch tt := t.(type) {
+		case hm.NonNullType:
+			t = tt.Type
+		default:
+			return t
+		}
+	}
+}
+
+// isListType reports whether t is a list, non-null or not.
+func isListType(t hm.Type) bool {
+	_, ok := baseType(t).(ListType)
+	return ok
 }

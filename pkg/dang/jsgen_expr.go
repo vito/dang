@@ -437,21 +437,6 @@ func jsFloat(f float64) string {
 
 // --- types ---
 
-func baseType(t hm.Type) hm.Type {
-	for {
-		if t == nil {
-			return nil
-		}
-		t = hm.ResolveWeak(t)
-		switch tt := t.(type) {
-		case hm.NonNullType:
-			t = tt.Type
-		default:
-			return t
-		}
-	}
-}
-
 func isNonNull(t hm.Type) bool {
 	_, ok := t.(hm.NonNullType)
 	return ok
@@ -464,11 +449,6 @@ func namedType(t hm.Type) *Type {
 
 func isMapType(t hm.Type) bool {
 	_, ok := baseType(t).(MapType)
-	return ok
-}
-
-func isListType(t hm.Type) bool {
-	_, ok := baseType(t).(ListType)
 	return ok
 }
 
@@ -569,19 +549,6 @@ func (g *jsGen) display(sc *jsScope, js string, t hm.Type) string {
 		return "$dispFloats(" + js + ")"
 	}
 	return "$disp(" + js + ")"
-}
-
-// memberType is the declared type of a member of t, or nil.
-func memberType(t *Type, name string) hm.Type {
-	if t == nil {
-		return nil
-	}
-	scheme, ok := t.LocalSchemeOf(name)
-	if !ok {
-		return nil
-	}
-	mt, _ := scheme.Type()
-	return mt
 }
 
 // floatKind says how a field of type t displays when the runtime can't
@@ -2186,18 +2153,6 @@ func (g *jsGen) record(fn *jsFn, sc *jsScope, o *ObjectLiteral) string {
 }
 
 // --- operators ---
-
-func isNullLiteral(n Node) bool {
-	switch v := n.(type) {
-	case *Null:
-		return true
-	case *Grouped:
-		return isNullLiteral(v.Expr)
-	case *Coerce:
-		return isNullLiteral(v.Expr)
-	}
-	return false
-}
 
 func (g *jsGen) equality(fn *jsFn, sc *jsScope, left, right Node, negate bool) string {
 	for _, side := range []Node{left, right} {

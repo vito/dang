@@ -118,6 +118,15 @@ func checkHeldMutation(ctx context.Context, n Node, t hm.Type) error {
 		"%s is a %s reached through a mutation, which can't be held: each read of it would send the mutation again", what, t)}, n)
 }
 
+// isGraphQLData reports whether a value of type t, read from GraphQL, is
+// data: not a GraphQL object, nor a field still to call.
+func isGraphQLData(t hm.Type) bool {
+	if _, nullableFn := t.(hm.NullableFunctionType); nullableFn {
+		return false
+	}
+	return gqlChainType(t) == nil && fnTypeOf(t) == nil
+}
+
 // endsAtSchemaLeaf reports whether n ends at a field whose schema type is a
 // leaf, though Dang reads it as an object: an ID with @expectedType.
 func endsAtSchemaLeaf(n Node) bool {

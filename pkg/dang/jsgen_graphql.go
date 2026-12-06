@@ -72,63 +72,6 @@ func gqlMutationRoot(file *jsFile) *jsGQL {
 	return nil
 }
 
-func gqlFieldOf(schema *introspection.Schema, typeName, field string) *introspection.Field {
-	t := schema.Types.Get(typeName)
-	if t == nil {
-		return nil
-	}
-	for _, f := range t.Fields {
-		if f.Name == field {
-			return f
-		}
-	}
-	return nil
-}
-
-func gqlNamed(r *introspection.TypeRef) string {
-	for r != nil && r.Name == "" {
-		r = r.OfType
-	}
-	if r == nil {
-		return ""
-	}
-	return r.Name
-}
-
-func gqlIsLeaf(schema *introspection.Schema, name string) bool {
-	t := schema.Types.Get(name)
-	return t == nil || t.Kind == introspection.TypeKindScalar || t.Kind == introspection.TypeKindEnum
-}
-
-// gqlChainType reports the schema type of a GraphQL object a value is a
-// chain of: a type of a schema that isn't a fragment's narrowed view (which
-// is data), through lists and nullability.
-func gqlChainType(t hm.Type) *Type {
-	for {
-		switch x := t.(type) {
-		case hm.NonNullType:
-			t = x.Type
-			continue
-		case GraphQLListType:
-			t = x.Type
-			continue
-		case ListType:
-			t = x.Type
-			continue
-		}
-		break
-	}
-	tt, ok := t.(*Type)
-	if !ok || tt.SourceSchema == nil || tt.Canonical != nil {
-		return nil
-	}
-	switch tt.Kind {
-	case ObjectKind, InterfaceKind, UnionKind:
-		return tt
-	}
-	return nil
-}
-
 // selectsGraphQLJS reports whether s runs GraphQL: it selects a way into
 // an import off the import (`Test.users`, `Test.Mutation`), or a field of
 // a GraphQL object.
@@ -364,15 +307,6 @@ func (g *jsGen) gqlFields(schema *introspection.Schema, typeName string, fields 
 		}
 	}
 	return specs, floats
-}
-
-func gqlIsListRef(r *introspection.TypeRef) bool {
-	for ; r != nil; r = r.OfType {
-		if r.Kind == introspection.TypeKindList {
-			return true
-		}
-	}
-	return false
 }
 
 func gqlFloats(floats []string) string {

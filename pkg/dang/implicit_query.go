@@ -46,20 +46,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
-
-// shortSource is n as written, when that is short enough to quote in a
-// message, or else fallback.
-func shortSource(n Node, fallback string) string {
-	s := strings.TrimSpace(Format(n))
-	if s == "" || strings.Contains(s, "\n") || len(s) > 40 {
-		return fallback
-	}
-	return s
-}
 
 // describesGraphQL reports whether GraphQL inferred under ctx describes a
 // query of its own, rather than run or belong to a query being described:
@@ -83,15 +72,6 @@ func readsGraphQL(n Node) bool {
 		return x.Receiver != nil && selectsGraphQL(x.Receiver.GetInferredType())
 	}
 	return false
-}
-
-// isGraphQLData reports whether a value of type t, read from GraphQL, is
-// data: not a GraphQL object, nor a field still to call.
-func isGraphQLData(t hm.Type) bool {
-	if _, nullableFn := t.(hm.NullableFunctionType); nullableFn {
-		return false
-	}
-	return gqlChainType(t) == nil && fnTypeOf(t) == nil
 }
 
 // inferImplicitQuery makes n, a node reading GraphQL whose type is t, an
