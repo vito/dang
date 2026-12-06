@@ -3025,8 +3025,12 @@ func (m *Object) updateFrom(name string, value Value, cell *DynamicScope) {
 		}
 
 		// Variable doesn't exist anywhere (or we're a forked boundary): set it
-		// locally.
+		// locally. A pending initializer here (a top-level `let` assigned by
+		// a statement above it) is superseded, as bindOverPending does:
+		// Lookup prefers a pending entry, so leaving it would lose the write
+		// to the initializer's value on the next read.
 		o.mu.Lock()
+		delete(o.Pending, name)
 		o.Values[name] = value
 		o.Visibilities[name] = o.visibilityLocked(name, cell)
 		o.mu.Unlock()
