@@ -8,11 +8,13 @@ import (
 	"maps"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/BurntSushi/toml"
+	"github.com/Khan/genqlient/graphql"
 	"github.com/vito/dang/v2/pkg/hm"
 )
 
@@ -190,6 +192,31 @@ func LoadDir(ctx context.Context, dir string, opts LoadOptions) (*Module, error)
 	}
 	loaded = true
 	return m, nil
+}
+
+// GraphQLClients returns the clients of the GraphQL imports dir's dang.toml
+// configures, by import name: endpoint, credentials and service. A host
+// sends queries on with them for code compiled to JS, which can't hold the
+// credentials (see Live's query in demos/live). Nothing is type-checked or
+// run; services start when first queried, and stop calls them off.
+func GraphQLClients(ctx context.Context, dir string) (map[string]graphql.Client, func(), error) {
+	services := &ServiceRegistry{}
+	ctx = ContextWithServices(ctx, services)
+	clients := map[string]graphql.Client{}
+	path, config, err := FindProjectConfig(dir)
+	if err != nil || config == nil {
+		return clients, services.StopAll, err
+	}
+	configs, err := ResolveImportConfigs(ctx, config, filepath.Dir(path))
+	if err != nil {
+		return nil, services.StopAll, err
+	}
+	for _, c := range configs {
+		if c.DangModuleDir == "" && c.Client != nil {
+			clients[c.Name] = c.Client
+		}
+	}
+	return clients, services.StopAll, nil
 }
 
 // Close stops the import services the module started, if LoadDir created
@@ -497,6 +524,23 @@ func (sn *Snippet) Eval(ctx context.Context) (Value, error) {
 	s.values, s.importValues = values, importValues
 	s.sources[sn.filename] = sn.source
 	return result, nil
+}
+
+// Rebind sets name, a binding the session sees, to value for the session
+// only, as a snippet assigning it would: later snippets read value.
+//
+// It lets a host keep a value between sessions, such as one visitor's state,
+// and hand it to a fresh session rather than keep one session alive: every
+// snippet that joins a session adds a frame to it, so a session evaluating a
+// snippet per update holds on to every value it ever produced.
+//
+// value must be of the binding's declared type; Rebind doesn't check it.
+func (s *Session) Rebind(name string, value Value) error {
+	if !s.values.Has(name) {
+		return fmt.Errorf("%s is not bound in the session", name)
+	}
+	s.values.Update(name, value)
+	return nil
 }
 
 // assignsOutside reports whether r writes a binding the snippet didn't
