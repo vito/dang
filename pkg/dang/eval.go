@@ -1337,8 +1337,9 @@ func isListTypeRef(typeRef *introspection.TypeRef) bool {
 }
 
 // graphQLResultToValue converts raw, the value at path in a GraphQL response
-// of a field of type typeRef. Its errors name path, worded as decoding data
-// words them (materializeDecoded).
+// of a field of type typeRef. Its errors name path, worded as the JS
+// backend's decoder words them ($gqMat), and as decoding data words them
+// (materializeDecoded).
 func graphQLResultToValue(raw any, typeRef *introspection.TypeRef, expectedType string, schema *introspection.Schema, typeScope TypeScope, client graphql.Client, path string) (Value, error) {
 	if typeRef == nil {
 		return ToValue(raw)
