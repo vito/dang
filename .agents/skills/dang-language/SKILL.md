@@ -115,7 +115,7 @@ Load the reference file that matches the question:
 | `reference/control-flow.md` | `if`/`else`, `case` (value + type patterns), `loop`, `break`/`continue`/`return`, **errors** (`raise`, the postfix `rescue` operator, the `Error` interface, when to raise vs. return null) |
 | `reference/stdlib.md` | top-level builtins (`assert`/`print`/`loop`/`toString`/`Path`/`Regexp`), **`String!` methods** (incl. regex/`Match`, base64, `truncate`, `slice`, `padLeft(w, "0")`, `toInt`), **`Path` scalar + methods**, **list `[T]!` methods** (incl. `find`, `indexOf`, `flatMap`, `sum`, `max`/`maxBy`, `compact`, `Int.range`), **`Map[T]!` methods**, empty-literal inference, **`JSON`/`YAML`/`TOML` codec scalars** (validated text; `encode`/`decode`), `Random`, `UUID`, error types |
 | `reference/graphql.md` | **GraphQL interop** (selection, inline fragments, **named fragments** (`fragment … on … {{ }}`, `...Name`, `depth`), laziness/forcing, mutations), **query blocks** (`GraphQL.Query`), **mutation blocks** (`GraphQL.Mutation`, sent exactly once), **modules** & directory modules, **`dang.toml`**, `import`, shadowing, **directives** |
-| `reference/cli.md` | the `dang` CLI, `dang fmt`, the REPL and its `:` commands, exit codes, LSP/editor integration |
+| `reference/cli.md` | the `dang` CLI, `dang fmt`, `dang build` (the experimental JS backend), the REPL and its `:` commands, exit codes, LSP/editor integration |
 
 When writing non-trivial `.dang` code, the most load-bearing files are
 `objects.md` (CoW mutation is the #1 source of confusion) and `types.md`
