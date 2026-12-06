@@ -1,10 +1,11 @@
 \use-plugin{dang}
 
-# Web apps {#web-apps}
+# Web app reference {#web-apps}
 
-> Meta: how to run a live app, not how to write one: the HTML and Live
-> modules have their own docs in their source. Keep to the two commands, the
-> two modes, and what each needs to be deployed.
+> Meta: how to run a live app, not how to write one, which is
+> [#write-a-web-app]'s; the HTML and Live modules have their own docs in
+> their source. Keep to the two commands, the two modes, and what each needs
+> to be deployed.
 
 A *live app* is a directory module whose components update and view
 themselves Elm-style, with the standard modules `HTML` and `Live` (see
@@ -48,7 +49,7 @@ let live = start(Counter)
 
 More complete ones live in the repository: a todo list, counters, a clock, a
 search over GraphQL ([`demos/live`][live-demos]), and a GitHub dashboard
-([`demos/ghdash`][ghdash]).
+([`demos/ghdash`][ghdash]). [#write-a-web-app] builds one step by step.
 
 [live-demos]: https://github.com/vito/dang/tree/main/demos/live
 [ghdash]: https://github.com/vito/dang/tree/main/demos/ghdash

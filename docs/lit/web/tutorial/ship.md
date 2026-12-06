@@ -1,0 +1,37 @@
+\use-plugin{dang}
+
+# Check and ship {#web-app-ship}
+
+`dang check` type-checks the app for the target its `dang.toml` declares,
+as `dang serve` and the editor do, and runs nothing: no query or mutation is
+sent. It prints nothing when the app is fine, and exits `1` with the errors
+when it isn't (see [#cli]).
+
+```sh
+$ dang check people
+```
+
+An app that queries nothing needs no server, and builds as a static site:
+the first step's app does, finished in the repository.
+
+```sh
+$ dang build --target web demos/tutorial/1-component -o site
+$ ls site
+app.js  client.js  index.html  style.css
+```
+
+Any static file server can serve the directory. The app as it is now is
+refused:
+
+```sh
+$ dang build --target web people -o site
+people queries GraphQL (Demo) through a host holding the credentials: serve it with dang serve instead
+```
+
+A page can't hold an API's endpoint and credentials for itself: whoever
+loads it could read them, and send whatever they liked. `dang serve` holds
+them, and sends only the queries and mutations the app was compiled with
+(see [#web-graphql]). So deploy an app that uses GraphQL by running `dang
+serve` itself, on an address its visitors can reach, mindful of who can
+reach it, since it runs those queries and mutations for anyone who does
+(see [#web-apps] for `--addr`, and for a reverse proxy in front).
