@@ -3448,6 +3448,12 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 	frame.enterFunctionControlBoundary()
 	ctx = withFrame(ctx, frame)
 
+	if c.ObjectType.oneOf != nil {
+		if err := oneOfArgsError(c.ObjectType, args); err != nil {
+			return nil, err
+		}
+	}
+
 	// Create a new instance of the object
 	instance := NewObject(c.ObjectType)
 

@@ -1,0 +1,8 @@
+"""
+marks a type of nullable fields of which each value sets exactly one, as
+GraphQL's OneOf input objects: a tagged union, each field a variant
+carrying its value. A value names its field, `Msg(toggle: 3)`; a case on one
+takes an arm per field, `toggle: id => ...` binding its value, `add => ...`
+not
+"""
+directive @oneOf on OBJECT | INPUT_OBJECT

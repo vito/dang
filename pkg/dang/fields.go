@@ -1086,6 +1086,9 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	}
 	c.ConstructorFnType = constructorType
 	object.constructorType = constructorType
+	if err := c.declareOneOf(object, constructorParams); err != nil {
+		return err
+	}
 
 	// Add the constructor function type to the environment, carrying the
 	// declaration's visibility so the type name is exported (or kept private)

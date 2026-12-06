@@ -103,6 +103,13 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			return nil, NewInferError(fmt.Errorf("a case can't match %s, a union holding decoded data: separate the decoded data first, e.g. rescue to null rather than to a value of another type", exprType), c.Expr)
 		}
 
+		// A case on a @oneOf value takes an arm per field (see oneof.go).
+		oneOf := oneOfType(exprType)
+		if oneOf != nil && !isNonNull(exprType) {
+			return nil, NewInferError(fmt.Errorf("a case on a %s takes an arm per field, which a null has none of: check it for null first", oneOf.Named), c.Expr)
+		}
+		oneOfArms := map[string]*CaseClause{}
+
 		hasElse := false
 		// A case whose value goes nowhere hands that on to its arms
 		// (must_use.go).
@@ -152,7 +159,20 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			}
 
 			var caseType hm.Type
-			if clause.IsTypePattern() {
+			if oneOf != nil && !clause.IsElse {
+				bodyEnv, err := inferOneOfArm(ctx, env, oneOf, clause, oneOfArms)
+				if err != nil {
+					return nil, err
+				}
+				caseType, err = inferArm(clause, func() (hm.Type, error) {
+					return WithInferErrorHandling(clause, func() (hm.Type, error) {
+						return clause.Expr.Infer(armCtx(clause), bodyEnv, fresh)
+					})
+				})
+				if err != nil {
+					return nil, err
+				}
+			} else if clause.IsTypePattern() {
 				// Type pattern clause: binding: TypeName! => expr
 				if err := c.inferTypePatternClause(ctx, env, fresh, clause, exprType); err != nil {
 					return nil, err
@@ -253,7 +273,8 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			)
 		}
 
-		c.exhaustive = hasElse || c.coversOperand(env, exprType, valuePatterns)
+		c.exhaustive = hasElse || c.coversOperand(env, exprType, valuePatterns) ||
+			oneOf != nil && len(oneOfArms) == len(oneOf.oneOf)
 		inner, nullable := decodedOperand(exprType)
 		c.nullableDecoded = inner && nullable
 		if inner && !hasElse {
@@ -754,6 +775,17 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 				return EvalNode(ctx, scope, clause.Expr)
 			}
 
+			if clause.oneOfField != "" {
+				armScope, ok, err := evalOneOfArm(ctx, scope, clause, exprVal)
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					return EvalNode(ctx, armScope, clause.Expr)
+				}
+				continue
+			}
+
 			// Type pattern clauses: check against the resolved type
 			if clause.IsTypePattern() && clause.decodedPatternType != nil {
 				// Decoded data matches an arm by its shape alone, which runs
@@ -1165,6 +1197,11 @@ type CaseClause struct {
 	// decoded data: the non-null type whose shape the data must have for
 	// the clause to match, and which the matching data materializes at.
 	decodedPatternType hm.Type
+
+	// oneOfField is set during inference when the operand is a @oneOf
+	// type: the field the arm handles, and oneOfBind the name its value
+	// is bound to, if any (see oneOfArm).
+	oneOfField, oneOfBind string
 }
 
 var _ SourceLocatable = (*CaseClause)(nil)

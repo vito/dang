@@ -153,6 +153,11 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 			if err != nil {
 				return nil, err
 			}
+			if mod := oneOfConstructor(ft); mod != nil {
+				if err := checkOneOfCall(c, mod); err != nil {
+					return nil, err
+				}
+			}
 
 			// If the function came from a nullable receiver (e.g. t.foo()
 			// where t is nullable), taint the return type as nullable too.

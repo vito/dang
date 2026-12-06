@@ -1,0 +1,11 @@
+[1m[31mError:[0m Msg's toggle field is set to a value that may be null (Int): a Msg sets exactly one field, so check it for null first
+  [2m[34m--> errors/oneof_nullable_value.dang:7:15[0m
+ [2m    |[0m
+ [2m  5 | [0m
+ [2m  6 | let toggle(id: Int): Msg! {[0m
+ [2m[34m[1m  7 | [0m  Msg(toggle: id)
+[2m                     [31m^^[0m
+ [2m  8 | }[0m
+ [2m  9 | [0m
+ [2m    |[0m
+

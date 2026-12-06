@@ -1,0 +1,57 @@
+# A @oneOf type, as GraphQL's OneOf input objects: nullable fields, of which
+# each value sets exactly one. A tagged union, each field a variant.
+
+enum Filter {
+  ALL
+  DONE
+}
+
+type Moved {
+  from: Int!
+  to: Int!
+}
+
+type Msg @oneOf {
+  add: Boolean
+  toggle: Int
+  draft: String
+  show: Filter
+  moved: Moved
+}
+
+let describe(m: Msg!): String! {
+  case (m) {
+    add => "add"
+    toggle: id => "toggle ${id + 1}"
+    draft: text => "draft ${text.toUpper}"
+    show: f => "show ${toString(f)}"
+    moved: mv => "move ${mv.from} to ${mv.to}"
+  }
+}
+
+assert { describe(Msg(add: true)) == "add" }
+assert { describe(Msg(toggle: 1)) == "toggle 2" }
+assert { describe(Msg(draft: "hi")) == "draft HI" }
+assert { describe(Msg(show: DONE)) == "show DONE" }
+assert { describe(Msg(moved: Moved(1, 2))) == "move 1 to 2" }
+
+# A value reads as any other: the field set, the others null.
+let m = Msg(toggle: 3)
+assert { m.toggle == 3 }
+assert { m.add == null }
+assert { m == Msg(toggle: 3) }
+assert { m != Msg(toggle: 4) }
+
+# Without an arm per field, an else takes the rest.
+let isEdit(m: Msg!): Boolean! {
+  case (m) {
+    draft => true
+    toggle => true
+    else => false
+  }
+}
+
+assert { isEdit(Msg(draft: "x")) }
+assert { !isEdit(Msg(add: true)) }
+
+print(describe(Msg(moved: Moved(3, 4))))

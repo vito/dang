@@ -621,6 +621,11 @@ func (g *jsGen) emitFactory(c *jsClass) string {
 			fn.emitLines(lines, 0)
 		}
 	}
+	if t := c.od.Inferred; t != nil && t.oneOf != nil {
+		// As the interpreter's constructor checks (oneOfArgsError).
+		fn.emit(fmt.Sprintf("if ([%s].filter(($v) => $v != null).length !== 1) $runtimeError(%s);",
+			strings.Join(names[:len(params)], ", "), jsQuote(oneOfArgsMessage(t))))
+	}
 	args := make([]string, len(c.stored))
 	for i, f := range c.stored {
 		args[i] = values[f.Name.Name]

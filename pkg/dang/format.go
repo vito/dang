@@ -3709,7 +3709,9 @@ func (f *Formatter) formatTypePattern(clause *CaseClause) {
 	} else {
 		f.formatNamedPattern(clause)
 	}
-	if !f.version.barePatterns() || clause.PatternBang {
+	// A pattern written bare where that's no longer allowed stays bare: it
+	// is an error, but for an arm on a @oneOf value (`toggle: id =>`).
+	if !f.version.barePatterns() && !clause.BarePattern || clause.PatternBang {
 		f.write("!")
 	}
 }

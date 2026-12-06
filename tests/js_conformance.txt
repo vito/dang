@@ -297,6 +297,7 @@ pass test_object_mutation.dang
 graphql test_object_scoping.dang
 pass test_object_selection.dang
 pass test_object_shadowing.dang
+pass test_oneof.dang
 pass test_operator_nonnull_operands.dang
 pass test_operator_precedence.dang
 pass test_optional_pub.dang

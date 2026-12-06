@@ -292,6 +292,10 @@ type Type struct {
 	// fields decoding constructs), and decoding builds input objects from it.
 	constructorType *hm.FunctionType
 
+	// oneOf names the fields of a @oneOf type, in order: its variants, of
+	// which each value sets exactly one (see oneof.go). Nil for any other.
+	oneOf []string
+
 	// declaredInSource marks a type declared in Dang source (see
 	// declareLocalType), as opposed to a builtin or schema type. A declared
 	// object type always has a constructor, so the decode-target check never

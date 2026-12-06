@@ -1516,6 +1516,25 @@ func (g *jsGen) caseExpr(fn *jsFn, sc *jsScope, c *Case) string {
 		armScope := newJSScope(sc)
 		var cond string
 		bound := subject
+		if clause.oneOfField != "" {
+			// An arm on a @oneOf value takes it when its field is set.
+			field := subject + jsMember(clause.oneOfField)
+			fn.emit("if (" + field + " != null) {")
+			lines := fn.capture(func() {
+				if clause.oneOfBind != "" {
+					js := fn.local(clause.oneOfBind)
+					armScope.bind(clause.oneOfBind, js)
+					fn.emit("let " + js + " = " + field + ";")
+				}
+				v := g.expr(fn, armScope, clause.Expr)
+				fn.emit(result + " = " + v + ";")
+			})
+			fn.emitLines(lines, 1)
+			fn.emit("} else {")
+			fn.emitLines(fn.capture(func() { emitClauses(i + 1) }), 1)
+			fn.emit("}")
+			return
+		}
 		if clause.IsTypePattern() && clause.decodedPatternType != nil {
 			// Decoded data matches an arm by its shape; the arm's data
 			// then materializes like a cast.

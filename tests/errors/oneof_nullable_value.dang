@@ -1,0 +1,8 @@
+type Msg @oneOf {
+  add: Boolean
+  toggle: Int
+}
+
+let toggle(id: Int): Msg! {
+  Msg(toggle: id)
+}

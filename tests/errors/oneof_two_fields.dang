@@ -1,0 +1,6 @@
+type Msg @oneOf {
+  add: Boolean
+  toggle: Int
+}
+
+let m = Msg(add: true, toggle: 1)

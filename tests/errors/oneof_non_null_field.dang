@@ -1,0 +1,4 @@
+type Msg @oneOf {
+  add: Boolean
+  toggle: Int!
+}

@@ -1,0 +1,11 @@
+type Msg @oneOf {
+  add: Boolean
+  toggle: Int
+}
+
+let describe(m: Msg!): String! {
+  case (m) {
+    add => "add"
+    toggel: id => "toggle ${id}"
+  }
+}

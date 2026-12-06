@@ -1,0 +1,11 @@
+[1m[31mError:[0m field toggle of @oneOf type Msg must be nullable, `toggle: Int`: a value sets one field, so the others are null
+  [2m[34m--> errors/oneof_non_null_field.dang:3:3[0m
+ [2m    |[0m
+ [2m  1 | type Msg @oneOf {[0m
+ [2m  2 |   add: Boolean[0m
+ [2m[34m[1m  3 | [0m  toggle: Int!
+[2m         [31m^^^^^^^^^^^^[0m
+ [2m  4 | }[0m
+ [2m  5 | [0m
+ [2m    |[0m
+

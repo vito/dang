@@ -1,0 +1,11 @@
+[1m[31mError:[0m Msg has no field toggel; its fields are add and toggle; did you mean "toggle"?
+  [2m[34m--> errors/oneof_unknown_arm.dang:9:5[0m
+ [2m    |[0m
+ [2m  7 |   case (m) {[0m
+ [2m  8 |     add => "add"[0m
+ [2m[34m[1m  9 | [0m    toggel: id => "toggle ${id}"
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 10 |   }[0m
+ [2m 11 | }[0m
+ [2m    |[0m
+

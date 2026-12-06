@@ -113,6 +113,10 @@ func canAutoCallFunctionType(ft *hm.FunctionType) bool {
 	if ft == nil || ft.RequiresBlock() {
 		return false
 	}
+	if oneOfConstructor(ft) != nil {
+		// It sets exactly one of its fields, so it takes one argument.
+		return false
+	}
 	args, ok := ft.Arg().(*RecordType)
 	if !ok {
 		return false
