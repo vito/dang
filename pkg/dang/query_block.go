@@ -17,7 +17,7 @@ package dang
 // record of those), typed Mutation[T], its document a `mutation`. The two
 // don't mix: a block of one names the other where it finds its fields.
 // What a Mutation adds is a promise its type carries to whoever performs
-// it: it is sent once (see GraphQL.send, and Live's send).
+// it: it is sent once (see GraphQL.send).
 //
 // A query block's body is one of:
 //   - a selection from an import's root fields, its receiver the import:
@@ -172,19 +172,23 @@ type queryBuilder struct {
 	// on the web target (see implicit_query.go). What is refused is the
 	// same, said of the expression rather than of a block.
 	implicit bool
+	// web is set for a block checked for the web target, where a host
+	// performs it: its refusals name Live's commands.
+	web bool
 }
 
 // buildQueryPlan checks a query block's body, inferred already, and builds
-// its plan; mutation says the block is a mutation block.
-func buildQueryPlan(env hm.Env, body Node, mutation bool) (*queryPlan, error) {
-	return (&queryBuilder{plan: &queryPlan{mutation: mutation}, env: env}).build(body)
+// its plan; mutation says the block is a mutation block, and web that it is
+// checked for the web target.
+func buildQueryPlan(env hm.Env, body Node, mutation, web bool) (*queryPlan, error) {
+	return (&queryBuilder{plan: &queryPlan{mutation: mutation}, env: env, web: web}).build(body)
 }
 
 // buildImplicitQueryPlan is buildQueryPlan for an implicit query block,
 // whose body is the GraphQL expression n: a mutation block's, when the
 // expression starts at an import's Mutation.
 func buildImplicitQueryPlan(env hm.Env, n Node) (*queryPlan, error) {
-	return (&queryBuilder{plan: &queryPlan{mutation: startsAtMutation(n)}, env: env, implicit: true}).build(n)
+	return (&queryBuilder{plan: &queryPlan{mutation: startsAtMutation(n)}, env: env, implicit: true, web: true}).build(n)
 }
 
 // startsAtMutation reports whether n, a GraphQL expression, starts at an
@@ -275,13 +279,19 @@ func (b *queryBuilder) notFromRoot(n SourceLocatable, what string) error {
 // mutationInQuery is the error of a mutation in a query block: a mutation
 // block describes it.
 func (b *queryBuilder) mutationInQuery(n SourceLocatable) error {
-	return queryError(n, "a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }, or Live's mutate { ... }), which is sent once")
+	if b.web {
+		return queryError(n, "a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }, or Live's mutate { ... }), which is sent once")
+	}
+	return queryError(n, "a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }), which is sent once")
 }
 
 // queryInMutation is the error of a query's root field, name, in a
 // mutation block: a query block describes it.
 func (b *queryBuilder) queryInMutation(n SourceLocatable, name string) error {
-	return queryError(n, "a mutation block only mutates: %s is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... }, or Live's query { ... })", name)
+	if b.web {
+		return queryError(n, "a mutation block only mutates: %s is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... }, or Live's query { ... })", name)
+	}
+	return queryError(n, "a mutation block only mutates: %s is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... })", name)
 }
 
 // expectedTypeID is the error of an ID that Dang reads as an object.
@@ -305,10 +315,16 @@ func (b *queryBuilder) build(body Node) (*queryPlan, error) {
 	}
 	for _, v := range b.plan.vars {
 		if ref := graphQLRefIn(v.node); ref != nil {
-			if b.plan.mutation {
-				return nil, queryError(ref, "an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs first, and chain the mutation on it (see Cmd.andThen)")
+			if b.web {
+				if b.plan.mutation {
+					return nil, queryError(ref, "an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs first, and chain the mutation on it (see Cmd.andThen)")
+				}
+				return nil, queryError(ref, "an argument is evaluated where the query is made, so it can't query GraphQL itself: fetch what it needs first, and chain the query on it (see Cmd.andThen)")
 			}
-			return nil, queryError(ref, "an argument is evaluated where the query is made, so it can't query GraphQL itself: fetch what it needs first, and chain the query on it (see Cmd.andThen)")
+			if b.plan.mutation {
+				return nil, queryError(ref, "an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs in a query of its own first, and pass the data")
+			}
+			return nil, queryError(ref, "an argument is evaluated where the query is made, so it can't query GraphQL itself: fetch what it needs in a query of its own first, and pass the data")
 		}
 	}
 	b.plan.shape = shape
@@ -717,7 +733,10 @@ func (b *queryBuilder) fieldText(w *strings.Builder, n SourceLocatable, field *F
 			if b.implicit {
 				return queryError(v, "a GraphQL %s as an argument: on the web target a %s's arguments are data, so pass its id, from a query fetched before (see Cmd.andThen)", tt.Named, b.what())
 			}
-			return queryError(v, "a GraphQL %s as an argument: a %s's arguments are data, so pass its id, selected in a query before (see Cmd.andThen)", tt.Named, b.block())
+			if b.web {
+				return queryError(v, "a GraphQL %s as an argument: a %s's arguments are data, so pass its id, selected in a query before (see Cmd.andThen)", tt.Named, b.block())
+			}
+			return queryError(v, "a GraphQL %s as an argument: a %s's arguments are data, so pass its id, selected in a query before", tt.Named, b.block())
 		}
 		idx := len(b.plan.vars)
 		b.plan.vars = append(b.plan.vars, queryVar{node: v, field: field, typ: gqlTypeString(p.TypeRef)})

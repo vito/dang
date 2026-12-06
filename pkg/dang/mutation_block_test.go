@@ -298,11 +298,11 @@ func TestRunAndSendTakeTheirOwn(t *testing.T) {
 	for name, tc := range map[string]struct{ src, want string }{
 		"a mutation run": {
 			"print(GraphQL.run(GraphQL.mutation { Mutation.removeUser(name: \"x\") }))",
-			"cannot use GraphQL.Mutation[Boolean!]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or Live's send",
+			"cannot use GraphQL.Mutation[Boolean!]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or a host",
 		},
 		"a query sent": {
 			"print(GraphQL.send(GraphQL.query { serverName }))",
-			"cannot use GraphQL.Query[String!]! as GraphQL.Mutation[r]!: a query is not a mutation: a query is fetched, by GraphQL.run or Live's fetch",
+			"cannot use GraphQL.Query[String!]! as GraphQL.Mutation[r]!: a query is not a mutation: a query is fetched, by GraphQL.run or a host",
 		},
 		"a mutation run, held": {
 			"let m = GraphQL.mutation { Mutation.removeUser(name: \"x\") }\nprint(GraphQL.run(m))",
@@ -336,8 +336,8 @@ func TestRunAndSendTakeTheirOwn(t *testing.T) {
 // finds its fields. (The same on the web target: tests/web,
 // mutation_block_*.dang and query_block_*.dang.)
 func TestMutationBlockRefused(t *testing.T) {
-	const queryInMutation = " is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... }, or Live's query { ... })"
-	const mutationInQuery = "a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }, or Live's mutate { ... }), which is sent once"
+	const queryInMutation = " is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... })"
+	const mutationInQuery = "a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }), which is sent once"
 	for name, tc := range map[string]struct{ src, want string }{
 		"a query field in a mutation block": {
 			"pub m = GraphQL.mutation { users.{{name}} }",
@@ -389,13 +389,13 @@ func TestMutationBlockRefused(t *testing.T) {
 		},
 		"an argument reading GraphQL": {
 			"pub m = GraphQL.mutation { Mutation.addUser(name: serverName).{{name}} }",
-			"an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs first, and chain the mutation on it (see Cmd.andThen)",
+			"an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs in a query of its own first, and pass the data",
 		},
 		// A Mutation is no Query, nor a Query a Mutation, whatever made
 		// them: nothing that takes one accepts the other.
 		"a mutation declared a Query": {
 			"pub q: GraphQL.Query[Boolean!]! = GraphQL.mutation { Mutation.removeUser(name: \"x\") }",
-			"cannot use GraphQL.Mutation[Boolean!]! as GraphQL.Query[Boolean!]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or Live's send",
+			"cannot use GraphQL.Mutation[Boolean!]! as GraphQL.Query[Boolean!]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or a host",
 		},
 		"a mutation passed as a Query": {
 			"let doc[r](q: GraphQL.Query[r]!): String! { q.document }\npub d = doc(GraphQL.mutation { Mutation.removeUser(name: \"x\") })",
@@ -403,7 +403,7 @@ func TestMutationBlockRefused(t *testing.T) {
 		},
 		"a query declared a Mutation": {
 			"pub m: GraphQL.Mutation[String!]! = GraphQL.query { serverName }",
-			"cannot use GraphQL.Query[String!]! as GraphQL.Mutation[String!]!: a query is not a mutation: a query is fetched, by GraphQL.run or Live's fetch",
+			"cannot use GraphQL.Query[String!]! as GraphQL.Mutation[String!]!: a query is not a mutation: a query is fetched, by GraphQL.run or a host",
 		},
 		"a query passed as a Mutation": {
 			"let doc[r](m: GraphQL.Mutation[r]!): String! { m.document }\npub d = doc(GraphQL.query { serverName })",

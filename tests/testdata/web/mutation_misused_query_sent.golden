@@ -1,4 +1,4 @@
-Error: cannot use GraphQL.Query[[{name: String!}!]!]! as GraphQL.Mutation[r]!: a query is not a mutation: a query is fetched, by GraphQL.run or Live's fetch
+Error: cannot use GraphQL.Query[[{name: String!}!]!]! as GraphQL.Mutation[r]!: a query is not a mutation: a query is fetched, by GraphQL.run or a host
   --> web/mutation_misused_query_sent.dang:6:19
      |
    4 | # send refuses a query.

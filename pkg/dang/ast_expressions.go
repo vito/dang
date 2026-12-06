@@ -4624,7 +4624,7 @@ func (b *BlockArg) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		}
 		exitNarrowBody(bodyCtx, fr)
 		if isQuery {
-			plan, err := buildQueryPlan(newEnv, b.BodyNode, isMutation)
+			plan, err := buildQueryPlan(newEnv, b.BodyNode, isMutation, isWebTarget(ctx))
 			if err != nil {
 				return nil, err
 			}

@@ -35,7 +35,7 @@ var GraphQLMutationType = newGraphQLOperationType("Mutation", mutationTypeParam,
 	"a GraphQL mutation of one import, as data: its document and variables, and how its response decodes to a t. "+
 		"A block whose value is declared a Mutation is a mutation block: it describes the mutation, selected from the import's Mutation, rather than running it. "+
 		"On the web target (target = \"web\" in dang.toml) a GraphQL expression that starts at an import's Mutation is one too, with no block written. "+
-		"It is not a Query: a query may be sent again, and a mutation is sent once by whoever performs it (GraphQL.send, Live's send)",
+		"It is not a Query: a query may be sent again, and a mutation is sent once by whoever performs it (GraphQL.send, or a host)",
 	"the GraphQL import mutated, by name",
 	"the mutation's GraphQL document: its root fields aliased f0, f1, ..., which the server runs in that order, its arguments variables $v0, $v1, ...")
 
@@ -276,7 +276,7 @@ func registerGraphQL() {
 	StaticMethod(GraphQLModule, "mutation").
 		Doc("the Mutation its block describes: a mutation block, holding a chain from a field of a GraphQL import's Mutation to a selection or a leaf (`Mutation.addUser(name: n).{{id}}`), " +
 			"a selection of its fields (`Test.Mutation.{{ ... }}`), or a record of those, which the server runs in order, in one request. " +
-			"Arguments are evaluated when the block is, and sent as variables. Nothing is sent until it is performed: by GraphQL.send, or a host (Live's send)").
+			"Arguments are evaluated when the block is, and sent as variables. Nothing is sent until it is performed: by GraphQL.send, or by a host").
 		Block(hm.NewFnType(NewRecordType(""), mutationOf(r))).
 		Returns(mutationOf(r)).
 		Impl(block("mutation"))

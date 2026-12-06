@@ -716,9 +716,9 @@ func diagnoseAssignment(have, want hm.Type) error {
 		// A Query and a Mutation have the same members, and neither is the
 		// other: what takes a query may send it again.
 		if isGraphQLMutation(haveMod) {
-			return fmt.Errorf("cannot use %s as %s: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or Live's send", have, want)
+			return fmt.Errorf("cannot use %s as %s: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or a host", have, want)
 		}
-		return fmt.Errorf("cannot use %s as %s: a query is not a mutation: a query is fetched, by GraphQL.run or Live's fetch", have, want)
+		return fmt.Errorf("cannot use %s as %s: a query is not a mutation: a query is fetched, by GraphQL.run or a host", have, want)
 	}
 	if haveMod.Named == "" && wantMod.Kind == InputKind {
 		// A record written where the input is expected is typed as one
