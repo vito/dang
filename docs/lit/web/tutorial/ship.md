@@ -4,8 +4,11 @@
 
 `dang check` type-checks the app for the target its `dang.toml` declares,
 as `dang serve` and the editor do, and runs nothing: no query or mutation is
-sent. It prints nothing when the app is fine, and exits `1` with the errors
-when it isn't (see [#cli]).
+sent. It reads each GraphQL import's schema as the editor does, so an import
+with a `service` (or `dagger`) command and no `schema` file starts that
+command to introspect it; a `schema` file avoids that. It exits `1` with
+the errors when the app has any, and otherwise prints only warnings, if it
+finds code that likely doesn't do what was meant (see [#cli]).
 
 ```sh
 $ dang check people
