@@ -174,18 +174,6 @@ func assignFallbackType(decl Node, env hm.Env) {
 	if !ok {
 		return
 	}
-	if imp, ok := decl.(*ImportDecl); ok {
-		// A failed import binds its name, and those of the names it would
-		// have bound unqualified that nothing else binds here.
-		for _, name := range append([]string{imp.Name.Name}, imp.unbound...) {
-			if _, bound := typeScope.LocalSchemeOf(name); name != imp.Name.Name && (bound || isBuiltinValueName(name)) {
-				continue
-			}
-			typeScope.Add(name, hm.NewScheme(nil, poisonType{}))
-			typeScope.SetVisibility(name, importedBindingVisibility)
-		}
-		return
-	}
 	for _, name := range decl.DeclaredSymbols() {
 		var t hm.Type = poisonType{}
 		switch d := decl.(type) {

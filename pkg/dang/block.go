@@ -772,6 +772,7 @@ func (o *ObjectLiteral) Walk(fn func(Node) bool) {
 
 func inferImportsPhaseResilient(ctx context.Context, imports []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	var lastT hm.Type
+	var failed []*ImportDecl
 	for _, form := range imports {
 		if hoister, ok := form.(Hoister); ok {
 			if err := hoister.Hoist(ctx, env, fresh, 0); err != nil {
@@ -785,9 +786,27 @@ func inferImportsPhaseResilient(ctx context.Context, imports []Node, env hm.Env,
 			// Like a failed declaration: the import's uses fail quietly,
 			// rather than each adding `"Users" not found`.
 			assignFallbackType(form, env)
+			if imp, ok := form.(*ImportDecl); ok {
+				failed = append(failed, imp)
+			}
 			continue
 		}
 		lastT = t
+	}
+	// So do the uses of the names a failed module would have bound
+	// unqualified, once every import is in: a name another import binds, or
+	// a declaration beside the imports, keeps its type.
+	if typeScope, ok := env.(TypeScope); ok {
+		shadowed := locallyDeclared(ctx)
+		for _, imp := range failed {
+			for _, name := range imp.unbound {
+				if _, bound := typeScope.LocalSchemeOf(name); bound || isBuiltinValueName(name) || shadowed(name) || resolvesToImportNamespace(typeScope, name) {
+					continue
+				}
+				typeScope.Add(name, hm.NewScheme(nil, poisonType{}))
+				typeScope.SetVisibility(name, importedBindingVisibility)
+			}
+		}
 	}
 	return lastT, nil
 }

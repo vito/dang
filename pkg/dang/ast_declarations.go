@@ -1822,7 +1822,7 @@ type ImportDecl struct {
 
 	// unbound is set when the native module failed its check: the public
 	// names it declares, which the import would have bound unqualified, for
-	// their uses to fail quietly (see assignFallbackType).
+	// their uses to fail quietly (see inferImportsPhaseResilient).
 	unbound []string
 
 	// target is the target the import was resolved for: a native module is
