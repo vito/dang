@@ -138,6 +138,9 @@ type jsModule struct {
 	decls  map[string]*jsDecl
 	order  []*jsDecl
 	stmts  []jsStmt
+	// run is the module's top-level code in source order (files in name
+	// order, forms in file order): its statements and its computed `let`s.
+	run    []jsStmt
 	script bool
 }
 
@@ -153,10 +156,12 @@ type jsFile struct {
 	gql map[string]*jsGQL
 }
 
-// jsStmt is a top-level statement, with the file it resolves names in.
+// jsStmt is a top-level statement, with the file it resolves names in, or a
+// computed `let` to run where it is written (lazy).
 type jsStmt struct {
 	file *jsFile
 	node Node
+	lazy *jsDecl
 }
 
 type jsDeclKind int
@@ -422,6 +427,7 @@ func (g *jsGen) addForm(file *jsFile, form Node) {
 		default:
 			d.kind = jsDeclLazy
 			d.js = m.prefix + f.Name.Name
+			m.run = append(m.run, jsStmt{file: file, node: f, lazy: d})
 		}
 		m.addDecl(d)
 	case *ObjectDecl:
@@ -462,7 +468,8 @@ func (g *jsGen) addForm(file *jsFile, form Node) {
 			g.addStatics(d, f.Inferred, f.Value)
 		}
 	default:
-		m.stmts = append(m.stmts, jsStmt{file, form})
+		m.stmts = append(m.stmts, jsStmt{file: file, node: form})
+		m.run = append(m.run, jsStmt{file: file, node: form})
 	}
 }
 
@@ -522,9 +529,13 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 		body.WriteString(g.emitDecl(d))
 	}
 
-	// Top-level statements run after their module's declarations are
-	// initialized, as RunFile runs them: an imported module's when it is
-	// imported (dependencies first), then the main module's.
+	// Top-level code runs as RunFile runs it: an imported module's when it
+	// is imported (dependencies first), then the main module's. Statics
+	// first, as the interpreter computes them with the types, then each
+	// computed `let` and each statement in source order (files in name
+	// order), so a `let` sees the statements above it. A `let` read from
+	// above has run already, and so has one a statement above assigned: the
+	// assignment sets its value, which its initializer then leaves alone.
 	var stmts strings.Builder
 	for i := len(g.modules) - 1; i >= 0; i-- {
 		m := g.modules[i]
@@ -541,11 +552,14 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 				g.use(d.statics)
 				fn.emit(d.statics.js + "();")
 			}
-			if d.kind == jsDeclLazy {
-				fn.emit(d.js + "();")
-			}
 		}
-		for _, s := range m.stmts {
+		for _, s := range m.run {
+			if s.lazy != nil {
+				if m.decls[s.lazy.name] == s.lazy {
+					fn.emit(s.lazy.js + "();")
+				}
+				continue
+			}
 			// One function runs the module's statements, each resolving
 			// names in its own file.
 			fn.file = s.file

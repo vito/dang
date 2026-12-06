@@ -1,0 +1,31 @@
+# Top-level code runs in source order: each `let` runs where it is written,
+# between the statements around it. test_toplevel_order.dang covers the same
+# against the GraphQL test server; this needs none, so the JS backend runs it
+# too (js_conformance.txt).
+print("statement 1")
+let a = print("let a")
+print("statement 2")
+
+# A `let` read from above runs early, on that read.
+print(later)
+let later = {
+  print("let later")
+  "later"
+}
+
+# An assignment above a `let` supersedes its initializer, which never runs.
+replaced = 2
+assert { replaced == 2 }
+let replaced = {
+  print("never")
+  1
+}
+assert { replaced == 2 }
+
+# A guard runs before the `let`s below it.
+let token: String = "t"
+if (token == null) {
+  raise "no token"
+}
+let user = print("let user")
+print("done")
