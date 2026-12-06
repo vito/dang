@@ -8,8 +8,9 @@ import (
 )
 
 // GraphQLModule is the builtin import GraphQL: queries as data. Its type
-// Query[t] is what a query block (see query_block.go) describes, its query
-// makes one in a program, and its run sends one from the interpreter.
+// Query[t] is what a query block (see query_block.go) describes, written or
+// implicit (see implicit_query.go), its query makes one in a program, and
+// its run sends one from the interpreter, off the web target.
 var GraphQLModule = NewType("GraphQL", ObjectKind)
 
 // GraphQLQueryType is GraphQL.Query[+t]: a GraphQL query of one import, as
@@ -26,7 +27,8 @@ func newGraphQLQueryType() *Type {
 	q.typeParams = []hm.TypeVariable{queryTypeParam}
 	q.variances = []hm.Variance{hm.Covariant}
 	q.SetTypeDocString("a GraphQL query of one import, as data: its document and variables, and how its response decodes to a t. " +
-		"A block whose value is declared a Query is a query block: it describes the query, selected from the import's root fields, rather than running it")
+		"A block whose value is declared a Query is a query block: it describes the query, selected from the import's root fields, rather than running it. " +
+		"On the web target (target = \"web\" in dang.toml) a GraphQL expression is one too, with no block written")
 	str := NonNull(StringType)
 	member := func(name string, t hm.Type, doc string) {
 		q.Add(name, hm.NewScheme(nil, t))
@@ -77,7 +79,7 @@ func registerGraphQL() {
 
 	StaticMethod(GraphQLModule, "run").
 		Doc("sends q to its import and returns its data, in one request; a GraphQL error raises, a GraphQLError. " +
-			"The interpreter's only: a web app's queries are commands its host performs (see Live's query)").
+			"Unavailable on the web target, where nothing waits for a response: a web app's queries are commands its host performs (see Live's fetch)").
 		Params("q", queryOf(r)).
 		Returns(r).
 		Impl(func(ctx context.Context, args Args) (Value, error) {

@@ -26,8 +26,7 @@ import (
 // (cached schema/client) was populated here.
 func InferDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeScope, fresh hm.Fresher) error {
 	overall := &InferenceErrors{}
-	ctx = withTopLevelFrame(withImportCaches(ctx), dirScope)
-	ctx = withWebApp(ctx, files...)
+	ctx = withTopLevelFrame(withImportCaches(pinTarget(ctx, "")), dirScope)
 	ctx, solver, ownSolver := withEffectSolver(ctx)
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 	runDirectoryPhases(ctx, scopes, fresh, overall, inferencePhases)
@@ -185,8 +184,7 @@ var inferencePhases = slices.Concat(declarationPhases, bodyPhases)
 // declaration phases (plus variables across all scopes).
 func InferDirectoryFilesFocused(ctx context.Context, files []*FileBlock, active *FileBlock, dirScope TypeScope, fresh hm.Fresher) error {
 	overall := &InferenceErrors{}
-	ctx = withTopLevelFrame(withImportCaches(ctx), dirScope)
-	ctx = withWebApp(ctx, files...)
+	ctx = withTopLevelFrame(withImportCaches(pinTarget(ctx, "")), dirScope)
 	ctx, solver, ownSolver := withEffectSolver(ctx)
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 

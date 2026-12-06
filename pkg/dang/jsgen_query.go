@@ -15,31 +15,38 @@ import (
 
 // queryBlock compiles a query block.
 func (g *jsGen) queryBlock(fn *jsFn, sc *jsScope, b *BlockArg) string {
-	p := b.query
+	bfn := g.newFn(fn, fn.mod, true)
+	bsc := newJSScope(sc)
+	bfn.emit("return " + g.queryValue(bfn, bsc, b.query) + ";")
+	return arrow(nil, bfn)
+}
+
+// queryValue compiles the Query of plan p, evaluated in fn: a query
+// block's, or that of an implicit one (see implicit_query.go), a GraphQL
+// expression on the web target, which is the same Query where it is
+// written.
+func (g *jsGen) queryValue(fn *jsFn, sc *jsScope, p *queryPlan) string {
 	if m := g.opts.Queries; m != nil {
 		m.add(p.api, p.document)
 	}
-	bfn := g.newFn(fn, fn.mod, true)
-	bsc := newJSScope(sc)
 	// The variables' values, in order, each in its own temporary, so that
 	// what one argument's compiling emits runs before the next.
 	var vals []string
 	for _, v := range p.vars {
-		afn, asc := bfn, bsc
+		afn, asc := fn, sc
 		done := func() {}
 		if v.field != nil {
-			afn, asc, done = g.fragmentArgs(bfn, bsc, v.field)
+			afn, asc, done = g.fragmentArgs(fn, sc, v.field)
 		}
 		val := g.expr(afn, asc, v.node)
 		done()
-		t := bfn.temp()
-		bfn.emit(t + " = " + val + ";")
+		t := fn.temp()
+		fn.emit(t + " = " + val + ";")
 		vals = append(vals, t)
 	}
-	shape := g.queryShapeJS(bfn, bsc, p, p.shape)
-	bfn.emit(fmt.Sprintf("return $gqQuery(%s, %s, [%s], %s);",
-		jsQuote(p.api), g.gqlConst(jsQuote(p.document)), strings.Join(vals, ", "), shape))
-	return arrow(nil, bfn)
+	shape := g.queryShapeJS(fn, sc, p, p.shape)
+	return fmt.Sprintf("$gqQuery(%s, %s, [%s], %s)",
+		jsQuote(p.api), g.gqlConst(jsQuote(p.document)), strings.Join(vals, ", "), shape)
 }
 
 // queryShapeJS writes a shape as the runtime's $gqQuery reads it:

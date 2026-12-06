@@ -32,6 +32,12 @@ or a default. Any static file server can serve it, from any path. An app
 querying GraphQL is refused: its queries need dang serve, which holds the
 credentials.
 
+Either way the module is built for the web target: nothing compiled to JS
+waits for a response, so a GraphQL expression describes a query, which a
+host sends, instead of running one. A module that imports GraphQL must
+declare the target in its dang.toml (target = "web"), where dang <dir> and
+the editor read it.
+
 The JS backend is experimental: constructs it can't compile yet are
 reported, and with --allow-unsupported compiled to raise when reached.`,
 		Example: `  dang build --target js demos/live/todo -o todo.js
