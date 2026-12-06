@@ -854,16 +854,6 @@
             "named": true
           }
         ]
-      },
-      "suffix_directives": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "directive_application",
-            "named": true
-          }
-        ]
       }
     },
     "children": {
