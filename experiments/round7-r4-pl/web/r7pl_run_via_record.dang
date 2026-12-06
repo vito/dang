@@ -1,0 +1,7 @@
+import Test
+
+# GraphQL.run reached through a record field.
+update(msg: String!): Int! {
+  let r = {{g: GraphQL}}
+  r.g.run(users.{{name}}).length
+}

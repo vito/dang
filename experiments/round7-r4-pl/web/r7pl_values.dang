@@ -1,0 +1,34 @@
+type Row {
+  done: Boolean! = false
+  tags: [String!]! = []
+}
+
+let xs = [1, 2, 3]
+let ys = xs
+ys[0] = 9
+print(toString([xs, ys]))
+xs[1] += 10
+print(toString(xs))
+let rows = [Row, Row]
+let before = rows
+rows[1].done = true
+rows[0].tags += ["a"]
+print(toString([rows.map { r => r.done }, before.map { r => r.done }]))
+print(toString([rows[0]!.tags, before[0]!.tags]))
+let ms = ["a": 1]
+let ms2 = ms
+ms["b"] = 2
+ms["a"] += 4
+print(toString([ms, ms2]))
+let n = [[1, 2], [3]]
+n[0][1] = 20
+print(toString(n))
+let o: [Int]! = [1, null]
+o[1] = null
+print(toString(o))
+print(toString(xs[-1]))
+print(toString(7 / 2))
+print(toString(-7 / 2))
+print(toString(1.0))
+print(toString([1.5, 2.0]))
+print(toString(xs.findIndex { x => x > 5 }))

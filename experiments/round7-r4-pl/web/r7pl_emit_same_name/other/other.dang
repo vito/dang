@@ -1,0 +1,8 @@
+type Note {
+  n: Int!
+}
+
+pub noisy: Int! emits Note {
+  emit Note(1)
+  1
+}

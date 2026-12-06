@@ -1,0 +1,16 @@
+import Other
+
+type Note {
+  msg: String!
+}
+
+# Two types named Note, one per module. The inner collect takes this
+# module's Note only; Other's must go on out to the outer one.
+let outer = collect Other.Note! {
+  let inner = collect Note! {
+    emit Note("mine")
+    Other.noisy
+  }
+  print(toString(inner.length))
+}
+print(toString(outer.length))

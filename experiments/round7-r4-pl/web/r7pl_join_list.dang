@@ -1,0 +1,7 @@
+import Test
+
+# A query and a mutation joined in a list literal.
+update(c: Boolean!): Int! {
+  let ops = [serverName, Mutation.addUser(name: "x").name]
+  ops.length
+}

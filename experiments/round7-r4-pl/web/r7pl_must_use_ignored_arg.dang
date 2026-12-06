@@ -1,0 +1,8 @@
+import Test
+
+let ignore[a](x: a): Int! { 1 }
+
+# A mutation passed to a function that drops it.
+update(msg: String!): Int! {
+  ignore(Mutation.addUser(name: msg).{{name}})
+}

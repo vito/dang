@@ -1,0 +1,8 @@
+import Test
+
+let pick[a](x: a): a { x }
+
+# GraphQL.run reached through a generic identity.
+update(msg: String!): Int! {
+  pick(GraphQL).run(users.{{name}}).length
+}

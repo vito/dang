@@ -1,0 +1,108 @@
+package dang
+
+// Round 7 probes (r4-pl). Not part of the suite: verdicts are logged, never
+// asserted.
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/vito/dang/v2/pkg/ioctx"
+)
+
+func TestR7PLScripts(t *testing.T) {
+	var sent atomic.Int64
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		sent.Add(1)
+		bodies = append(bodies, string(b))
+		w.Header().Set("Content-Type", "application/json")
+		// Answer anything: a user named ann, under every alias the
+		// interpreter could use.
+		fmt.Fprint(w, `{"data": {"addUser": {"name": "ann", "status": "UP", "rating": 1}, "rename": {"name": "ann", "status": "UP", "rating": 1}}}`)
+	}))
+	defer srv.Close()
+
+	cases := map[string]string{
+		"bang_continues":      `print(Mutation.rename(from: "a", to: "b")!.name)`,
+		"bang_after":          `print(Mutation.rename(from: "a", to: "b").name!)`,
+		"passed_identity":     "let pick[a](x: a): a { x }\nprint(pick(Mutation.addUser(name: \"x\")).name)",
+		"if_arm":              `print((if (true) { Mutation.addUser(name: "x") } else { Mutation.addUser(name: "y") }).name)`,
+		"list_index":          `print([Mutation.addUser(name: "x")][0]!.name)`,
+		"data_ok":             `print(Mutation.addUser(name: "x").{{name}}.name)`,
+		"module_held":         "let t = Test\nlet u = t.Mutation.addUser(name: \"x\")\nprint(u.name)\nprint(toString(u.status))",
+		"module_via_identity": "let pick[a](x: a): a { x }\nlet u = pick(Test).Mutation.addUser(name: \"x\")\nprint(u.name)\nprint(toString(u.status))",
+		"mutation_root_held":  "let m = Mutation\nprint(m.addUser(name: \"x\").name)",
+		"record_of_module":    "let r = {{t: Test}}\nlet u = r.t.Mutation.addUser(name: \"x\")\nprint(u.name)\nprint(toString(u.status))",
+		"query_to_string":     `print(toString(GraphQL.query { users.{{name}} }))`,
+		"mutation_dropped_in_list": "let ms = [GraphQL.mutation { Mutation.addUser(name: \"x\").{{name}} }]\nprint(toString(ms.length))",
+		"query_mutation_if":   "let c = true\nlet op = if (c) { GraphQL.query { users.{{name}} } } else { GraphQL.mutation { Mutation.addUser(name: \"x\").{{name}} } }\nprint(\"ok\")",
+		"query_mutation_list": "let ops = [GraphQL.query { users.{{name}} }, GraphQL.mutation { Mutation.addUser(name: \"x\").{{name}} }]\nprint(toString(ops.length))",
+	}
+	names := make([]string, 0, len(cases))
+	for n := range cases {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var report strings.Builder
+	for _, name := range names {
+		sent.Store(0)
+		bodies = nil
+		files := mutationFiles("", "import Test\n\n"+cases[name]+"\n")
+		files["dang.toml"] = fmt.Sprintf("[imports.Test]\nschema = \"schema.graphqls\"\nendpoint = %q\n", srv.URL)
+		dir := writeFiles(t, files)
+		var out bytes.Buffer
+		err := RunFile(ioctx.StdoutToContext(context.Background(), &out), filepath.Join(dir, "main.dang"), false)
+		verdict := "accepted"
+		if err != nil {
+			verdict = "ERR " + r7plFirstLine(ansiCodes.ReplaceAllString(err.Error(), ""))
+		}
+		fmt.Fprintf(&report, "== %s: %s\n   out=%q sent=%d\n", name, verdict, out.String(), sent.Load())
+		for _, b := range bodies {
+			fmt.Fprintf(&report, "   body %s\n", b)
+		}
+	}
+	t.Error("REPORT\n" + report.String())
+}
+
+// Which Node does a module importing a schema with a Node and HTML get?
+func TestR7PLNodeOrder(t *testing.T) {
+	schema := "interface Node { id: ID! }\ntype User implements Node { id: ID!, name: String! }\ntype Query { node(id: ID!): Node }\n"
+	var report strings.Builder
+	for name, imports := range map[string]string{
+		"html_first": "import HTML\nimport Test\n",
+		"test_first": "import Test\nimport HTML\n",
+	} {
+		files := map[string]string{
+			"dang.toml":       "[imports.Test]\nschema = \"schema.graphqls\"\n",
+			"schema.graphqls": schema,
+			"main.dang":       imports + "\nlet f(n: Node!): Int! { 1 }\nlet z: String! = f\n",
+		}
+		dir := writeFiles(t, files)
+		err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+		msg := "accepted"
+		if err != nil {
+			msg = ansiCodes.ReplaceAllString(err.Error(), "")
+		}
+		fmt.Fprintf(&report, "== %s: %s\n", name, msg)
+	}
+	t.Error("REPORT\n" + report.String())
+}
+
+func r7plFirstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.Index(s, "\n"); i >= 0 {
+		return s[:i]
+	}
+	return s
+}

@@ -1,0 +1,8 @@
+import Test
+
+# What is the join of a query and a mutation?
+update(c: Boolean!): Int! {
+  let op = if (c) { serverName } else { Mutation.addUser(name: "x").name }
+  let n: Int! = op
+  n
+}

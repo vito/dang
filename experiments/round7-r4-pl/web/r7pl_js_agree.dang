@@ -1,0 +1,66 @@
+# Round 6's interpreter/JS disagreements, re-run.
+let f(n: Int!, &blk: String!): String! {
+  if (n == 0) {
+    blk
+    "inner fell through"
+  } else {
+    let r = f(n - 1) { return "returned from f(${n})" }
+    "f(${n}) continued after inner gave: ${r}"
+  }
+}
+
+print(f(1) { "top" })
+
+let show[a](x: a!): String! { toString(x) }
+
+print(show(2.0))
+print(show([2.0, 3.5]))
+
+let id[a](x: a!): a! { x }
+
+print(id(2.0))
+print("${id(4.0)}")
+
+let m = ["a": 2.0, "b": 1.5]
+print(m)
+print([[1.0, 2.0], [3.0]])
+print({{a: 2.0, b: [1.0]}})
+
+type P {
+  x: Float!
+  ys: [[Float!]!]! = [[1.0]]
+  z: Float = 4.0
+}
+
+print(P(2.0))
+
+let half[a: Numeric](x: a!): a! { x / 2 }
+
+print(half(7))
+print(half(8))
+
+let xs: [Float!]! = [1.0, 2.0]
+print(xs.map { x => x * 2 })
+print(xs.reduce(0.0) { acc, x => acc + x })
+print([1, 2, 3].map { x => x * 1.0 })
+let pair = {{n: 1, f: xs[0]}}
+print(pair)
+print(JSON.encode({{f: 2.0, g: xs}}))
+print(-7 / 2)
+print(-7 % 2)
+
+let firstBig(ys: [Int!]!): Int! {
+  ys.each { y => if (y > 2) { return y } }
+  0
+}
+print(firstBig([1, 5, 9]))
+
+let loopy: Int! {
+  let total = 0
+  [1, 2, 3, 4].each { y =>
+    if (y == 3) { break }
+    total += y
+  }
+  total
+}
+print(loopy)

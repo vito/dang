@@ -1,0 +1,7 @@
+import Test
+
+# A list of mutations dropped: is it refused?
+update(names: [String!]!): [String!]! {
+  names.map { n => Mutation.addUser(name: n).{{name}} }
+  names
+}

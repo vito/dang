@@ -1,0 +1,23 @@
+import Other
+
+type Note {
+  msg: String!
+}
+
+mine: Int! emits Note {
+  emit Note("mine")
+  2
+}
+
+# Both Notes handled by one handle, a clause each.
+let seen = {
+  let out: [String!]! = []
+  mine handle {
+    n: Note! => out += [n.msg]
+  }
+  Other.noisy handle {
+    o: Other.Note! => out += [toString(o.n)]
+  }
+  out
+}
+print(toString(seen))

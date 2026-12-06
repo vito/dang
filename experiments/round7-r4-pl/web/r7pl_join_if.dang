@@ -1,0 +1,7 @@
+import Test
+
+# A query and a mutation joined in an if.
+update(c: Boolean!): Int! {
+  let op = if (c) { serverName } else { Mutation.addUser(name: "x").name }
+  1
+}

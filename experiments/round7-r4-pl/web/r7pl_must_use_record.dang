@@ -1,0 +1,7 @@
+import Test
+
+# A record holding a mutation, dropped.
+update(msg: String!): String! {
+  {{a: Mutation.addUser(name: msg).{{name}}}}
+  msg
+}
