@@ -41,12 +41,15 @@ collect Log! { work(3) }.map { l => l.msg }
 ```
 
 `emit`'s own value is `null`. What it emits must be a non-null value of a
-named type: handlers match values by their type's name, so give each kind of
-thing emitted a type of its own:
+named type: handlers match values by their type, so give each kind of thing
+emitted a type of its own:
 
 ```dang-failure
 collect Log! { emit ["start", "done"] }
 ```
+
+A type is its declaration, not its name: two modules each declaring `type
+Note` declare two types, and a handler for one takes none of the other's.
 
 ## Declaring rows with `emits`
 
@@ -233,6 +236,8 @@ let logs = {{
   inside it can `break`)
 - a block parameter can't declare a row, so a function can't handle what its
   block emits
-- handlers match a value by its type's name, so a row or a `handle` takes one
-  type per type constructor: `emits Cmd[A!] | Cmd[B!]` is an error
+- handlers match a value by its type constructor, not its type arguments, so
+  a row or a `handle` takes one type per type constructor: `emits Cmd[A!] |
+  Cmd[B!]` is an error (`emits A.Note | B.Note`, two modules' types of one
+  name, is not)
 - nothing may emit past a field default or a `{{ }}` field

@@ -146,6 +146,9 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 		{"Gadgets", "importgadgets"},
 		// A module failing its own check.
 		{"Broken", "importbroken"},
+		// Modules each declaring a type Note.
+		{"NotesA", "importnotesa"},
+		{"NotesB", "importnotesb"},
 	} {
 		dir, err := filepath.Abs(native.dir)
 		require.NoError(t, err)
