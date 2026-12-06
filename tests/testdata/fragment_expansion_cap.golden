@@ -1,0 +1,11 @@
+[1m[31mError:[0m fragment Tree expands to more than 5000 fields at depth 16; lower its depth
+  [2m[34m--> errors/fragment_expansion_cap.dang:6:29[0m
+ [2m    |[0m
+ [2m  4 | import Test[0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0mfragment Tree on User depth 16 {{
+[2m                                   [31m^^[0m
+ [2m  7 |   name,[0m
+ [2m  8 |   manager.{{...Tree}},[0m
+ [2m    |[0m
+

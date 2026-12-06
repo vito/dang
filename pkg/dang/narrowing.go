@@ -329,7 +329,7 @@ func receiverPath(ctx context.Context, env hm.Env, receiver Node) *narrowPath {
 // that a path may go through (see narrowPath).
 func storedField(rec TypeScope, t hm.Type) bool {
 	mod, ok := rec.(*Type)
-	if !ok || mod.SourceSchema != nil || mod.IsMeta() {
+	if !ok || mod.SourceSchema != nil || mod.fragment != nil || mod.IsMeta() {
 		return false
 	}
 	if mod.Kind != ObjectKind && mod.Kind != InputKind {
