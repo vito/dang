@@ -1,0 +1,40 @@
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m ambiguous reference to "Node": provided by imports [Gadgets Test View]; qualify it: Gadgets.Node, Test.Node or View.Node
+  [2m[34m--> errors/ambiguous_type.dang:10:17[0m
+ [2m    |[0m
+ [2m  8 | import View[0m
+ [2m  9 | [0m
+ [2m[34m[1m 10 | [0mlet describe(n: Node!): String! { "a node" }
+[2m                       [31m^^^^[0m
+ [2m 11 | [0m
+ [2m 12 | let render(n: Node[String!]!): String! { n.render }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m ambiguous reference to "Node": provided by imports [Gadgets Test View]; qualify it: Gadgets.Node, Test.Node or View.Node
+  [2m[34m--> errors/ambiguous_type.dang:12:15[0m
+ [2m    |[0m
+ [2m 10 | let describe(n: Node!): String! { "a node" }[0m
+ [2m 11 | [0m
+ [2m[34m[1m 12 | [0mlet render(n: Node[String!]!): String! { n.render }
+[2m                     [31m^^^^[0m
+ [2m 13 | [0m
+ [2m 14 | let measure(w: Widget!): Int! { w.area }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m ambiguous reference to "Widget": provided by imports [Gadgets Util]; qualify it: Gadgets.Widget or Util.Widget
+  [2m[34m--> errors/ambiguous_type.dang:14:16[0m
+ [2m    |[0m
+ [2m 12 | let render(n: Node[String!]!): String! { n.render }[0m
+ [2m 13 | [0m
+ [2m[34m[1m 14 | [0mlet measure(w: Widget!): Int! { w.area }
+[2m                      [31m^^^^^^[0m
+ [2m 15 | [0m
+ [2m 16 | let qualified(n: Test.Node!, w: Util.Widget!, v: View.Node[String!]!): Int! {[0m
+ [2m    |[0m
+
