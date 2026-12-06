@@ -1,0 +1,12 @@
+# A null check doesn't narrow a GraphQL object's field: each read may query
+# it again. Bind it to a local to narrow it.
+import Test
+
+let boss(u: User!): String! {
+  if (u.manager == null) {
+    return "nobody"
+  }
+  u.manager.name
+}
+
+print(boss(primaryUser))

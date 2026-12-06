@@ -1,0 +1,16 @@
+# A null check doesn't narrow a computed member: each read runs it again,
+# and could return null the next time.
+type Holder {
+  let stored: String = null
+
+  computed: String { stored }
+}
+
+let f(h: Holder!): String! {
+  if (h.computed == null) {
+    raise "missing"
+  }
+  h.computed
+}
+
+print(f(Holder))

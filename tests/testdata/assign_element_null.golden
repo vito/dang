@@ -1,0 +1,10 @@
+[1m[31mError:[0m Reassignment.Infer: cannot assign a? to Int!: cannot use a? as Int!
+  [2m[34m--> errors/assign_element_null.dang:4:1[0m
+ [2m    |[0m
+ [2m  2 | # a [Int!]! can't hold null.[0m
+ [2m  3 | let xs = [1, 2, 3][0m
+ [2m[34m[1m  4 | [0mxs[0] = null
+[2m       [31m^^^^^^^^^^^^[0m
+ [2m  5 | [0m
+ [2m    |[0m
+
