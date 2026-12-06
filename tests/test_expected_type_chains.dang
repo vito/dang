@@ -15,6 +15,8 @@ type Box[+m] {
   andThen[b](&f(x: m): Box[b]!): Box[b]! { f(value) }
 
   peek(&f(x: m): Boolean!): Box[m]! { self }
+
+  same: Box[m]! { self }
 }
 
 type Loaded {
@@ -45,6 +47,11 @@ let load(fail: Boolean!): Box[Msg!]! {
 
 assert { describe(load(false)) == "loaded 2" }
 assert { describe(load(true)) == "failed: failed" }
+
+# A method called without parentheses (as `dang fmt` writes a call taking
+# no arguments) passes it on as a call with them does.
+let autoCalled: Box[Msg!]! = Box(9).map { n => Loaded(n) }.same.rescuing { e => Failed(e) }
+assert { describe(autoCalled) == "loaded 9" }
 
 # Through andThen's block, and an if's branches.
 let chained: Box[Msg!]! = Box(3).andThen { n => Box(n + 1).map { m => Loaded(m) } }.rescuing { e => Failed(e) }

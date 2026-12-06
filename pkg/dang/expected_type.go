@@ -151,19 +151,43 @@ func collectResultHints(value Node, hint resultHint, hints map[Node]resultHint) 
 // Cmd[m]), the receiver is expected to be of that type as well, so a chain
 // `fetch(q).map { … }.rescuing { … }` where a Cmd[Msg!]! is expected maps
 // to a Msg!, as `fetch(q).map { … }` alone would.
-func withReceiverHint(ctx context.Context, call *FunCall, sel *Select) context.Context {
+//
+// call is sel itself for a method auto-called (`Box(x).same`): then the
+// hint holds only for a method it calls, one taking no argument it needs.
+func withReceiverHint(ctx context.Context, call Node, sel *Select) context.Context {
 	expected, _ := ctx.Value(expectedTypesKey{}).(*expectedTypes)
 	if !expected.expects(call) {
 		return ctx
 	}
 	method := sel.Field.Name
+	auto := call == Node(sel)
 	return withResultHint(ctx, sel.Receiver, func(ret hm.Type) hm.Type {
 		if !returnsReceiver(ret, method) {
+			return nil
+		}
+		if auto && !autoCalls(ret, method) {
 			return nil
 		}
 		// The call's result is of the receiver's type, ret.
 		return expected.result(call, ret)
 	})
+}
+
+// autoCalls reports whether a bare reference to method, of values of type
+// t, calls it: it requires no argument (see autoCallFnType).
+func autoCalls(t hm.Type, method string) bool {
+	inner, _ := stripNonNull(t)
+	ty, ok := inner.(*Type)
+	if !ok {
+		return false
+	}
+	scheme, ok := ty.Origin().LocalSchemeOf(method)
+	if !ok || scheme == nil {
+		return false
+	}
+	mt, _ := scheme.Type()
+	_, called, err := autoCallFnType(mt)
+	return err == nil && called
 }
 
 // returnsReceiver reports whether method, of values of type t, returns

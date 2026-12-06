@@ -1517,7 +1517,14 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 
 		// Handle normal receiver
 		markSelectedThrough(d.Receiver)
-		lt, err := d.Receiver.Infer(ctx, env, fresh)
+		recvCtx := ctx
+		if d.AutoCall {
+			// An auto-called method is a call: what's expected of a
+			// method returning its receiver's type is expected of the
+			// receiver, as for `x.f()` (see FunCall.Infer).
+			recvCtx = withReceiverHint(ctx, d, d)
+		}
+		lt, err := d.Receiver.Infer(recvCtx, env, fresh)
 		if err != nil {
 			return nil, err
 		}
