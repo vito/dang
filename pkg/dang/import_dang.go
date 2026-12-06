@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -22,7 +23,10 @@ import (
 // The module is frozen once compiled: its top-level code runs at most once per
 // build (on first evaluation), exactly like the prelude.
 type dangModule struct {
+	// dir is the module's directory: an absolute path on the host, or for a
+	// std module (std is set), its directory in stdFS ("std/html").
 	dir       string
+	std       bool
 	name      string // the import that first loaded it (see loadDangModule)
 	typeScope TypeScope
 	// exportsType is the namespace importers see: the module's own top-level
@@ -34,6 +38,9 @@ type dangModule struct {
 	exportsType *OverlayTypeScope
 	namespaces  map[string]*OverlayTypeScope
 	blocks      []*FileBlock
+	// sources holds a std module's file texts by filename, for reporting
+	// errors in them: they are on no disk.
+	sources map[string]string
 	// unbound is set when the module fails its check: its public names, as
 	// far as the check got, which an import would have bound unqualified.
 	unbound []string
@@ -101,6 +108,34 @@ func loadDangModule(ctx context.Context, name, dir string) (*dangModule, error) 
 	return loadModule(ctx, dangModuleCacheFromContext(ctx), dir, &dangModule{dir: dir, name: name})
 }
 
+// stdModuleKey keys a std module in the Dang-module cache, apart from any
+// directory on the host.
+type stdModuleKey struct{ dir string }
+
+// loadStdModule is loadDangModule for the std module in dir, a directory of
+// stdFS (see std.go): one instance per build too, however many modules import
+// it, or per WithStdModuleCache cache.
+func loadStdModule(ctx context.Context, name, dir string) (*dangModule, error) {
+	cache := dangModuleCacheFromContext(ctx)
+	if std, ok := ctx.Value(stdModuleCacheKey{}).(*sync.Map); ok {
+		cache = std
+	}
+	return loadModule(ctx, cache, stdModuleKey{dir}, &dangModule{dir: dir, std: true, name: name})
+}
+
+type stdModuleCacheKey struct{}
+
+// WithStdModuleCache attaches a cache of compiled std modules to ctx, which
+// outlives builds: std modules never change, so an editor checking one
+// directory after another, or the same one again after an edit, compiles each
+// once, and the parses it keeps of unchanged files, which hold their imports'
+// types, keep agreeing with the files it parses again. For type checking: a
+// std module evaluated from it runs its top-level code once per cache, not
+// per build.
+func WithStdModuleCache(ctx context.Context, cache *sync.Map) context.Context {
+	return context.WithValue(ctx, stdModuleCacheKey{}, cache)
+}
+
 // loadModule returns the module cached under key in cache, or compiles mod
 // and caches it there. A mod that fails to compile is returned with the
 // error, uncached.
@@ -129,7 +164,8 @@ func loadModule(ctx context.Context, cache *sync.Map, key any, mod *dangModule) 
 	// later pass (e.g. the LSP re-inferring after an edit) retries from scratch.
 	// Imports infer sequentially, dependencies before dependents, so within a
 	// build there is no race here — the same discipline the schema-module
-	// cache relies on.
+	// cache relies on. A std module cache is shared across builds, which may
+	// run at once: the first module stored is the one every build gets.
 	if cache != nil {
 		if v, loaded := cache.LoadOrStore(key, mod); loaded {
 			return v.(*dangModule), nil
@@ -144,7 +180,14 @@ func loadModule(ctx context.Context, cache *sync.Map, key any, mod *dangModule) 
 // compiled under a different scope is rejected by Select.Infer when it touches a
 // `let` member (and permitted for a `pub` one). See moduleScope.
 func (m *dangModule) compile(ctx context.Context) error {
-	subCtx, blocks, err := parseModuleBlocks(ctx, m.dir)
+	var subCtx context.Context
+	var blocks []*FileBlock
+	var err error
+	if m.std {
+		subCtx, blocks, m.sources, err = parseStdModuleBlocks(ctx, m.dir)
+	} else {
+		subCtx, blocks, err = parseModuleBlocks(ctx, m.dir)
+	}
 	if err != nil {
 		return err
 	}
@@ -161,7 +204,7 @@ func (m *dangModule) compile(ctx context.Context) error {
 		for name := range typeScope.primary.Bindings(PublicVisibility) {
 			m.unbound = append(m.unbound, name)
 		}
-		return ConvertInferError(err)
+		return withSourceText(ConvertInferError(err), m.sources)
 	}
 
 	m.typeScope = typeScope
@@ -244,6 +287,7 @@ func (m *dangModule) valueScope(ctx context.Context) (ValueScope, error) {
 	// Give the module its own eval context so runtime errors point at the
 	// module's files rather than the importer's.
 	evalCtx := NewEvalContext(m.dir, "")
+	evalCtx.sources = m.sources
 	mctx := WithEvalContext(withEvaluatingModule(ctx, m), evalCtx)
 	if err = evaluateDirectoryFiles(mctx, m.blocks, vs); err != nil {
 		keep = !cutShort(ctx, err)
@@ -472,3 +516,25 @@ func moduleImportContext(ctx context.Context, dir string) (context.Context, erro
 	ctx = ContextWithProjectConfig(ctx, configPath, &ProjectConfig{})
 	return ctx, nil
 }
+
+// parseStdModuleBlocks is parseModuleBlocks for a std module, read from
+// stdFS: isolated from the importer like any module, with no dang.toml of its
+// own, so its imports are the builtin imports and other std modules, and its
+// source is the running Dang's version, whatever the importer's is or an
+// embedder pins.
+func parseStdModuleBlocks(ctx context.Context, dir string) (context.Context, []*FileBlock, map[string]string, error) {
+	ctx = context.WithValue(ctx, importConfigsKey{}, []ImportConfig(nil))
+	ctx = withoutContextVersion(ctx)
+	ctx = ContextWithProjectConfig(ctx, path.Join(dir, "dang.toml"), &ProjectConfig{})
+	if _, ok := ctx.Value(syntaxCacheKey{}).(*SyntaxCache); !ok {
+		ctx = WithSyntaxCache(ctx, stdSyntaxCache)
+	}
+	ctx, blocks, _, sources, err := parseFSBlocks(ctx, stdFS, dir)
+	return ctx, blocks, sources, err
+}
+
+// stdSyntaxCache keeps the parses of std module sources for the life of the
+// process. The sources are embedded and never change, so every build that
+// imports a std module copies its syntax instead of parsing it again: HTML's
+// generated elements are most of the cost of a build that imports it.
+var stdSyntaxCache = newSyntaxCache(64, 512<<20)
