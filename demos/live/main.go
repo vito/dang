@@ -12,13 +12,14 @@
 //
 //	go run ./demos/live -js demos/live/todo
 //
-// The app's directory is a Dang module defining `live`, a Runtime (see
-// demos/html/html/component.dang). The server keeps each visitor's runtime,
+// The app's directory is a Dang module defining `live`, a Runtime of the Live
+// module (demos/live/live), which runs components viewed with the Html module
+// (demos/html/html). The server keeps each visitor's runtime,
 // an immutable Dang value, and handles an event by binding it as `live` in a
 // fresh session of the module and evaluating `live.fire(...)` there: the
 // module, and every other visitor, keep their own.
 //
-// Components emit commands (Html's Cmd: storage, focus, ...) from update,
+// Components emit commands (Live's Cmd: storage, focus, ...) from update,
 // which the runtime collects as `live.commands`. The browser performs them
 // in either mode: the server forwards them in the page (data-commands) and
 // in each response (beside the view, see response), and the client posts

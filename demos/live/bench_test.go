@@ -43,7 +43,7 @@ func benchVisitor(b *testing.B, dir string) (func(version int, path, typ, value 
 }
 
 // BenchmarkLoad measures what a server pays once per app: loading and
-// type-checking it (and the Html module).
+// type-checking it (and the Html and Live modules).
 func BenchmarkLoad(b *testing.B) {
 	for _, app := range []string{"todo", "counters"} {
 		b.Run(app, func(b *testing.B) {

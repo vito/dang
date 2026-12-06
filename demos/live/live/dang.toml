@@ -1,0 +1,6 @@
+dang = "2.5"
+
+# Live's own import of Html: the same Html the apps import, so the Node a
+# component's view returns is the Node the runtime renders.
+[imports.Html]
+path = "../../html/html"

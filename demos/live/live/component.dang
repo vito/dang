@@ -1,3 +1,8 @@
+# Components and the runtime running one, over Html's nodes. Apps import Html
+# too, through their own dang.toml: a module directory is one instance per
+# build, so their views' Node[m] is the one this module renders.
+import Html
+
 """
 A piece of UI that holds its own state: it updates itself with each message
 its view sends, and views itself as HTML.
@@ -18,7 +23,7 @@ interface Component[m] {
   """
   The component as HTML. The declared Node[m] fixes the message type of the
   handlers in it (onClick, onInput, ...); a part of it bound to a local needs
-  that type declared too (see events.dang).
+  that type declared too (see Html's events.dang).
   """
   view: Node[m]!
 }

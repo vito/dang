@@ -851,6 +851,12 @@ func (e *ConstructorScope) String() string {
 type OverlayTypeScope struct {
 	primary TypeScope // First lookup + where new schemes are added
 	lexical TypeScope // Fallback lookup (closure / file imports / prelude)
+
+	// importedAs names a native module's namespace as the imports of one
+	// name see it (see dangModule.namespace): one module imported under
+	// two names is two namespaces over its one set of declarations, each
+	// named as written.
+	importedAs string
 }
 
 func (c *OverlayTypeScope) SchemeOf(name string) (*hm.Scheme, bool) {
@@ -930,8 +936,9 @@ func (c *OverlayTypeScope) Remove(name string) hm.Env {
 
 func (c *OverlayTypeScope) Apply(subs hm.Subs) hm.Substitutable {
 	return &OverlayTypeScope{
-		primary: c.primary.Apply(subs).(TypeScope),
-		lexical: c.lexical.Apply(subs).(TypeScope),
+		primary:    c.primary.Apply(subs).(TypeScope),
+		lexical:    c.lexical.Apply(subs).(TypeScope),
+		importedAs: c.importedAs,
 	}
 }
 
@@ -957,11 +964,17 @@ func (c *OverlayTypeScope) SetDynamicScopeType(t hm.Type) {
 var _ TypeScope = &OverlayTypeScope{}
 
 func (t *OverlayTypeScope) Eq(other hm.Type) bool                         { return other == t }
-func (t *OverlayTypeScope) Name() string                                  { return t.primary.Name() }
 func (t *OverlayTypeScope) Normalize(k, v hm.TypeVarSet) (hm.Type, error) { return t, nil }
 func (t *OverlayTypeScope) Types() hm.Types                               { return nil }
 func (t *OverlayTypeScope) Supertypes() []hm.Type                         { return t.primary.Supertypes() }
-func (t *OverlayTypeScope) String() string                                { return t.primary.String() }
+func (t *OverlayTypeScope) Name() string                                  { return t.primary.Name() }
+
+func (t *OverlayTypeScope) String() string {
+	if t.importedAs != "" {
+		return t.importedAs
+	}
+	return t.primary.String()
+}
 
 // NamedType looks up object types, needed for NamedTypeNode.Infer compatibility
 func (c *OverlayTypeScope) NamedType(name string) (TypeScope, bool) {
