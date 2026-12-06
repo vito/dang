@@ -1,0 +1,10 @@
+Error: cannot compare Secret! with Secret!: a query is opaque, a request rather than the data it would fetch
+  --> web/opaque_private_field_compared.dang:10:7
+     |
+   8 | 
+   9 | update(msg: String!): [String!]! {
+  10 |   if (Secret == Secret) { [msg] } else { [] }
+             ^^^^^^
+  11 | }
+  12 | 
+     |

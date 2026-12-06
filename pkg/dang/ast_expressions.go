@@ -72,6 +72,10 @@ type FunCall struct {
 	// weakCells keeps alive the weak variables made for a call with a
 	// block (see inferFunctionType).
 	weakCells []*hm.WeakCell
+
+	// implicit is the plan of the query the call describes, when it is an
+	// implicit query block (see implicit_query.go).
+	implicit *queryPlan
 }
 
 var _ Node = (*FunCall)(nil)
@@ -106,6 +110,7 @@ func (c *FunCall) GetSourceLocation() *SourceLocation { return c.Loc }
 
 func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(c, func() (hm.Type, error) {
+		c.implicit = nil
 		// The callee is a call position: a function value here does not escape.
 		markCalled(c.Fun)
 		funCtx := withAllowedFn(ctx, unwrapGrouped(c.Fun))
@@ -118,9 +123,13 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 		if err != nil {
 			return nil, err
 		}
-		// A call of a GraphQL field may end a GraphQL expression (see
-		// held_mutation.go).
+		// A call of a GraphQL field may be a query, or part of one, and its
+		// arguments then are the query's (see implicit_query.go).
 		gql := readsGraphQL(c.Fun)
+		outer := ctx
+		if gql && describesGraphQL(ctx) {
+			ctx = withinQueryBlock(ctx)
+		}
 
 		// A function read through a nullable receiver (`t.foo(...)`) calls
 		// through null propagation: the call is null when t is. Any other
@@ -150,8 +159,9 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 			}
 
 			c.SetInferredType(t)
-			if gql && (!c.selectedThrough || isGraphQLData(t)) {
-				if err := checkHeldMutation(ctx, c, t); err != nil {
+			if gql {
+				c.implicit, t, err = inferImplicitQuery(outer, env, c, t, c.selectedThrough)
+				if err != nil {
 					return nil, err
 				}
 			}
@@ -857,6 +867,9 @@ var _ hm.Apply = (*FunCall)(nil)
 func (c *FunCall) Fn() hm.Expression { return c.Fun }
 
 func (c *FunCall) Eval(ctx context.Context, scope ValueScope) (Value, error) {
+	if c.implicit != nil {
+		return evalImplicitQuery(ctx, scope, c, c.implicit)
+	}
 	return WithEvalErrorHandling(ctx, c, func() (Value, error) {
 		funVal, err := EvalNode(ctx, scope, c.Fun)
 		if err != nil {
@@ -1143,8 +1156,11 @@ type Symbol struct {
 	// its root fields, or its Mutation (see graphql_check.go).
 	gqlEntry *gqlEntry
 
-	// called marks the callee of a call (see markCalled).
-	called bool
+	// called marks the callee of a call (see markCalled), and implicit is
+	// the plan of the query the name describes, when it is an implicit
+	// query block (see implicit_query.go).
+	called   bool
+	implicit *queryPlan
 
 	// readsData is the verb of a builtin that reads any value as data
 	// (toString, print), when the name is one (see dataReaders).
@@ -1156,6 +1172,7 @@ var _ Evaluator = (*Symbol)(nil)
 
 func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(s, func() (hm.Type, error) {
+		s.implicit = nil
 		// A value of the enum expected here, unless the name is bound.
 		var err error
 		s.enumValue, err = contextualEnum(ctx, env, s)
@@ -1192,6 +1209,9 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			return nil, &poisonedError{Name: s.Name}
 		}
 		s.readsData = dataReaders[scheme]
+		if err := webSymbol(ctx, s, scheme, t); err != nil {
+			return nil, err
+		}
 		// A way into a GraphQL import, unless this names a field of a
 		// selection, read off the selected type itself.
 		s.gqlEntry = nil
@@ -1225,8 +1245,9 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		}
 		t = fnValueType(t)
 		s.SetInferredType(t)
-		if s.gqlEntry != nil && (!(s.selectedThrough || s.called) || isGraphQLData(t)) {
-			if err := checkHeldMutation(ctx, s, t); err != nil {
+		if s.gqlEntry != nil {
+			s.implicit, t, err = inferImplicitQuery(ctx, env, s, t, s.selectedThrough || s.called)
+			if err != nil {
 				return nil, err
 			}
 		}
@@ -1247,6 +1268,9 @@ func (s *Symbol) ReferencedSymbols() []string {
 }
 
 func (s *Symbol) Eval(ctx context.Context, scope ValueScope) (Value, error) {
+	if s.implicit != nil {
+		return evalImplicitQuery(ctx, scope, s, s.implicit)
+	}
 	return WithEvalErrorHandling(ctx, s, func() (Value, error) {
 		// A value of the enum inference resolved it to.
 		if s.enumValue != nil {
@@ -1324,8 +1348,11 @@ type Select struct {
 	gqlEntry *gqlEntry
 	gqlChain bool
 
-	// called marks the callee of a call (see markCalled).
-	called bool
+	// called marks the callee of a call (see markCalled), and implicit is
+	// the plan of the query the selection describes, when it is an implicit
+	// query block (see implicit_query.go).
+	called   bool
+	implicit *queryPlan
 
 	// readsData: see Symbol's (JSON.encode).
 	readsData string
@@ -1403,14 +1430,16 @@ func checkMemberAccessible(ctx context.Context, rec TypeScope, name string) erro
 }
 
 func (d *Select) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	d.implicit = nil
 	t, err := d.infer(ctx, env, fresh)
 	if err != nil {
 		return nil, err
 	}
 	// A method taken as a value keeps its `a!` meaning (see fnValueType).
 	t = fnValueType(t)
-	if d.staticOwner == nil && (d.gqlEntry != nil || d.gqlChain) && (!(d.selectedThrough || d.called) || isGraphQLData(t)) {
-		if err := checkHeldMutation(ctx, d, t); err != nil {
+	if d.staticOwner == nil && (d.gqlEntry != nil || d.gqlChain) {
+		d.implicit, t, err = inferImplicitQuery(ctx, env, d, t, d.selectedThrough || d.called)
+		if err != nil {
 			return nil, WrapInferError(err, d)
 		}
 	}
@@ -1461,6 +1490,9 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			// inference.
 			if scheme, isStatic := owner.StaticScheme(d.Field.Name); isStatic && staticMemberAccessible(ctx, owner, d.Field.Name) {
 				d.readsData = dataReaders[scheme]
+				if err := webLacksMember(ctx, builtinNamespaceType(owner), d.Field.Name, d); err != nil {
+					return nil, err
+				}
 				t, mono := scheme.Type()
 				if !mono {
 					return nil, fmt.Errorf("Select.Infer: static %q of %s is not monomorphic", d.Field.Name, owner.Named)
@@ -1610,6 +1642,10 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			_, gqlListReceiver = lt.(GraphQLListType)
 		}
 		if gqlListReceiver {
+			if describesGraphQL(ctx) {
+				// Nothing is fetched here to compute with.
+				return nil, fmt.Errorf("on the web target a list of GraphQL objects can't be held, nor computed with (.%s): select its elements' fields, %s.{{ ... }}, and compute with the data where the query is fetched (.map)", d.Field.Name, shortSource(d.Receiver, "it"))
+			}
 			if _, found := LookupMethod(ListTypeModule, d.Field.Name); found {
 				return nil, fmt.Errorf("cannot call list method %q directly on a GraphQL object list; select fields on its elements first, e.g. value.{{id}}.%s", d.Field.Name, d.Field.Name)
 			}
@@ -1682,12 +1718,20 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 					return tv, err
 				}
 			}
-			return tv, fieldNotFoundError(ctx, d.Field.Name, rec, receiverStaticNames(ctx, env, d.Receiver)...)
+			notFound := fieldNotFoundError(ctx, d.Field.Name, rec, receiverStaticNames(ctx, env, d.Receiver)...)
+			if len(similarNames(d.Field.Name, memberNames(ctx, rec))) > 0 {
+				// A member misspelled (`q.documnt`), of a Query too.
+				return tv, notFound
+			}
+			return tv, queryAsData(ctx, lt, notFound)
 		}
 		if err := checkMemberAccessible(ctx, rec, d.Field.Name); err != nil {
 			return nil, err
 		}
 		d.readsData = dataReaders[scheme]
+		if err := webLacksMember(ctx, lt, d.Field.Name, d); err != nil {
+			return nil, err
+		}
 		noteDispatch(ctx, rec, d.Field.Name, d)
 		t, mono := scheme.Type()
 		if !mono {
@@ -1755,6 +1799,9 @@ func (d *Select) GetSourceLocation() *SourceLocation { return d.Loc }
 func (d *Select) StaticOwner() *Type { return d.staticOwner }
 
 func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
+	if d.implicit != nil {
+		return evalImplicitQuery(ctx, scope, d, d.implicit)
+	}
 	return WithEvalErrorHandling(ctx, d, func() (Value, error) {
 		// Static member: Infer resolved this to a static of a named type. Read
 		// it from the type's statics namespace directly, without evaluating the
@@ -2010,7 +2057,7 @@ func (i *Index) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 			}
 			elementType = recv.Type
 		default:
-			return nil, fmt.Errorf("cannot index non-collection type %s", receiverType)
+			return nil, queryAsData(ctx, receiverType, fmt.Errorf("cannot index non-collection type %s", receiverType))
 		}
 
 		// Apply auto-call if needed
@@ -2308,6 +2355,10 @@ type ObjectSelection struct {
 	// spreads are the named fragments spread directly into this body, whose
 	// conditions the receiver must satisfy.
 	spreads []appliedSpread
+
+	// implicit is the plan of the query the selection describes, when it
+	// is an implicit query block (see implicit_query.go).
+	implicit *queryPlan
 }
 
 var _ Node = (*ObjectSelection)(nil)
@@ -2355,6 +2406,7 @@ func (o *ObjectSelection) GetSourceLocation() *SourceLocation { return o.Loc }
 
 func (o *ObjectSelection) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(o, func() (hm.Type, error) {
+		o.implicit = nil
 		markSelectedThrough(o.Receiver)
 
 		// Infer the type of the receiver
@@ -2362,9 +2414,13 @@ func (o *ObjectSelection) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 		if err != nil {
 			return nil, fmt.Errorf("ObjectSelection.Infer: %w", err)
 		}
-		// A selection of GraphQL ends a GraphQL expression (see
-		// held_mutation.go).
+		// A selection of GraphQL may be a query, and its fields' arguments
+		// then are the query's (see implicit_query.go).
 		gql := selectsGraphQL(receiverType)
+		outer := ctx
+		if gql && describesGraphQL(ctx) {
+			ctx = withinQueryBlock(ctx)
+		}
 		// A selection from an import selects from its root fields: its
 		// Query type's, which fragments on Query apply to.
 		if q := importQueryRoot(receiverType); q != nil {
@@ -2378,14 +2434,15 @@ func (o *ObjectSelection) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 		}
 		t, err := o.inferOn(ctx, receiverType, env, fresh)
 		if err != nil {
-			return nil, err
+			return nil, queryAsData(outer, receiverType, err)
 		}
 		if gql {
-			// What it selects is data: nothing continues the expression. (A
-			// lazy inline fragment, `.{{ ... on Post }}`, narrows to an
-			// object, but checks the type with a request of its own: off a
+			// What it selects is data: nothing continues the query. (A lazy
+			// inline fragment, `.{{ ... on Post }}`, narrows to an object,
+			// but checks the type with a request of its own: off a
 			// mutation, that is the mutation sent, so it ends there too.)
-			if err := checkHeldMutation(ctx, o, t); err != nil {
+			o.implicit, t, err = inferImplicitQuery(outer, env, o, t, false)
+			if err != nil {
 				return nil, err
 			}
 		}
@@ -2468,7 +2525,7 @@ func markSelectedThrough(node Node) {
 // markCalled flags the callee of a call: a name or a selection that the call
 // goes on from, as a selection goes on from its receiver (see
 // markSelectedThrough). A GraphQL field there is part of the call's
-// expression, not one of its own (see held_mutation.go).
+// expression, not one of its own (see implicit_query.go).
 func markCalled(node Node) {
 	switch n := node.(type) {
 	case *Grouped:
@@ -2736,6 +2793,15 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 	var fieldType hm.Type
 	var err error
 
+	if t, ok := rec.(hm.Type); ok {
+		if err := checkGraphQLRun(ctx, t, field.Name, field); err != nil {
+			return nil, err
+		}
+		if err := webLacksMember(ctx, t, field.Name, field); err != nil {
+			return nil, err
+		}
+	}
+
 	if len(field.Args) > 0 {
 		// Field has arguments: infer it as the call evaluation makes,
 		// `<receiver>.field(args)`. Only the field name is looked up on the
@@ -2830,6 +2896,9 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 }
 
 func (o *ObjectSelection) Eval(ctx context.Context, scope ValueScope) (Value, error) {
+	if o.implicit != nil {
+		return evalImplicitQuery(ctx, scope, o, o.implicit)
+	}
 	return WithEvalErrorHandling(ctx, o, func() (Value, error) {
 		receiverVal, err := EvalNode(ctx, scope, o.Receiver)
 		if err != nil {
@@ -4555,7 +4624,7 @@ func (b *BlockArg) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		}
 		exitNarrowBody(bodyCtx, fr)
 		if isQuery {
-			plan, err := buildQueryPlan(newEnv, b.BodyNode, isMutation)
+			plan, err := buildQueryPlan(newEnv, b.BodyNode, isMutation, isWebTarget(ctx))
 			if err != nil {
 				return nil, err
 			}

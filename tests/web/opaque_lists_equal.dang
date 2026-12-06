@@ -1,0 +1,6 @@
+import Test
+
+# Nor lists of them.
+update(msg: String!): [String!]! {
+  if ([serverName] == [serverName]) { [] } else { [msg] }
+}

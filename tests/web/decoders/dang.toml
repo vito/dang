@@ -1,0 +1,6 @@
+target = "web"
+
+# A schema alone, with no server: main.dang decodes responses written by
+# hand.
+[imports.Decoders]
+schema = "schema.graphqls"

@@ -1,0 +1,7 @@
+import Live
+import Test
+
+# Nor read it.
+update(msg: String!): [String!]! {
+  [fetch(serverName).request ?? ""]
+}

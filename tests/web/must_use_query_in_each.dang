@@ -1,0 +1,7 @@
+import Test
+
+# A query each drops.
+update(names: [String!]!): [String!]! {
+  names.each { n => user(name: n).{{name}} }
+  names
+}

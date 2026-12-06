@@ -1,0 +1,4 @@
+import Test
+
+# An object without a selection.
+pub m = GraphQL.mutation { Mutation.addUser(name: "x") }

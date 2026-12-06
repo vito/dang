@@ -54,8 +54,8 @@
   // The commands the app emitted (Live's Cmd), [{id, module, name, args}],
   // performed once the view they came with is rendered. A command that
   // answers calls answer(id, result), result JSON text. A query (Live's
-  // fetch) is sent from where the runtime is: query(cmd) sends it. So would
-  // a mutation be, the same way.
+  // fetch) is sent from where the runtime is: query(cmd) sends it. So is a
+  // mutation (Live's send), the same way.
   //
   // Each command is performed once: a runtime hands over the commands of
   // its last step only (an event or an answer that changes nothing hands

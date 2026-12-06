@@ -1,0 +1,14 @@
+import Test
+
+# Text shows an object's public fields only, so a `let` field holding a
+# Query doesn't keep the object from being shown.
+type Secret {
+  n: Int! = 1
+  let q: GraphQL.Query[String!]! = serverName
+}
+
+shown(msg: String!): [String!]! {
+  let s = Secret
+  print(s)
+  [toString(s), "${s}"]
+}

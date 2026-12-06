@@ -1,0 +1,9 @@
+Error: cannot use GraphQL.Query[String!]! as GraphQL.Mutation[r]!: a query is not a mutation: a query is fetched, by GraphQL.run or a host
+  --> web/mutation_as_data_query_passed_as_mutation.dang:6:13
+     |
+   4 | let doc[r](m: GraphQL.Mutation[r]!): String! { m.document }
+   5 | 
+   6 | pub d = doc(serverName)
+                   ^^^^^^^^^^
+   7 | 
+     |

@@ -133,6 +133,10 @@ func (g *jsGen) expr(fn *jsFn, sc *jsScope, n Node) string {
 // exprAuto compiles an expression; auto says whether a bare reference to a
 // zero-arity function calls it (false under `&`).
 func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
+	// A GraphQL expression on the web target is the Query it describes.
+	if p := implicitPlanOf(n); p != nil {
+		return g.queryValue(fn, sc, p)
+	}
 	switch n := n.(type) {
 	case nil:
 		return "null"
@@ -149,7 +153,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *String:
 		return jsQuote(n.Value)
 	case *Int:
-		if n.Value > 1<<53-1 || n.Value < -(1<<53-1) {
+		if n.Value > jsMaxInt || n.Value < -jsMaxInt {
 			return g.failAt(n, "Int literal %d is outside the JS backend's 53-bit Int range", n.Value)
 		}
 		return strconv.FormatInt(n.Value, 10)

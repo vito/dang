@@ -1,0 +1,4 @@
+# TOML.
+update(msg: String!): [String!]! {
+  [toString(TOML.decode(msg) :: {{a: Int!}}!)]
+}

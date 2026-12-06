@@ -1,0 +1,10 @@
+Error: this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: return it, or pass it on, for the host to send (a Live app imports Live and emits `send(...)`)
+  --> web/must_use_in_case_arm.dang:7:42
+     |
+   5 |   let names: [String!]! = [msg]
+   6 |   case (msg) {
+   7 |     "add" => Mutation.addUser(name: msg).{{name}}
+                                                ^^^^^^^^
+   8 |     else => { names = [] }
+   9 |   }
+     |

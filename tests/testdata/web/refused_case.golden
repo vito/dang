@@ -1,0 +1,10 @@
+Error: on the web target a GraphQL object can't be held: select its fields, search(query: "x").{{ ... }}
+  --> web/refused_case.dang:4:18
+     |
+   2 | 
+   3 | # GraphQL objects as a case's operand.
+   4 | let kind = case (search(query: "x")) {
+                        ^^^^^^^^^^^^^^^^^^
+   5 |   else => "some"
+   6 | }
+     |

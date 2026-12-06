@@ -1,0 +1,10 @@
+Error: this query is never fetched: its value is dropped here; on the web target a query only describes a read: return it, or pass it on, for the host to fetch (a Live app imports Live and emits `fetch(...)`)
+  --> web/must_use_query_statement.dang:5:9
+     |
+   3 | # A query whose value goes nowhere is never fetched.
+   4 | update(msg: String!): String! {
+   5 |   users.{{name}}
+               ^^^^^^^^
+   6 |   msg
+   7 | }
+     |

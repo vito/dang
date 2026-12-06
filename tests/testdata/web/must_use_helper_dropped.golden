@@ -1,0 +1,10 @@
+Error: this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: return it, or pass it on, for the host to send (a Live app imports Live and emits `send(...)`)
+  --> web/must_use_helper_dropped.dang:9:3
+     |
+   7 | # A helper's mutation, dropped where it is called.
+   8 | update(msg: String!): String! {
+   9 |   adding(msg)
+         ^^^^^^^^^^^
+  10 |   msg
+  11 | }
+     |
