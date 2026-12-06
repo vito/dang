@@ -1,4 +1,4 @@
-[1m[31mError:[0m Reassignment.Infer: cannot assign Int! to [Int]: cannot use Int! as [Int]
+[1m[31mError:[0m cannot use Int! as [Int]
   [2m[34m--> errors/list_vs_nonnull.dang:6:1[0m
  [2m    |[0m
  [2m  4 | let a: [Int] = [123][0m
