@@ -37,6 +37,46 @@ embedView[c, m](child: Component[c]!, &f(msg: c): m): Node[m]! {
 }
 
 """
+A write to a component of type c, as a message: what a view binding a place
+in its state sends (see set and change). A component whose view binds lists
+Edit[Its!] among its messages and applies it in update, whose other effects
+(storing, say) it may follow with: `e: Edit[Todos!]! => return e.apply(self)`.
+"""
+type Edit[c] {
+  """
+  The place written, as the view wrote it: `filters.q`.
+  """
+  path: String!
+
+  """
+  The component with the place written. A pure function, stored in the
+  message.
+  """
+  apply(app: c): c { app }
+}
+
+"""
+The message setting place to value: `onInput { v => set(&draft, v) }`.
+"""
+set[c, a](place: Place[c, a]!, value: a): Edit[c]! {
+  let e: Edit[c]! = Edit(place.path)
+  let write(app: c): c { place.set(app, value) }
+  e.apply = &write
+  e
+}
+
+"""
+The message setting place to f of its value, as it is when the message
+arrives: `onClick(change(&expanded) { ks => ks + [key] })`.
+"""
+change[c, a](place: Place[c, a]!, &f(value: a): a): Edit[c]! {
+  let e: Edit[c]! = Edit(place.path)
+  let write(app: c): c { place.update(app) { v => f(v) } }
+  e.apply = &write
+  e
+}
+
+"""
 A running component: the current one, and the views it rendered, whose
 handlers events go to.
 """
