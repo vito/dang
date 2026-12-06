@@ -508,8 +508,10 @@ func (g *jsGen) codecMeta(c *jsClass) string {
 }
 
 // blockImport binds a native module imported inside a block, for the rest of
-// the block. Its types belong to the module, so decoding finds them anywhere.
-func (g *jsGen) blockImport(sc *jsScope, n *ImportDecl) {
+// the block, and loads it there, as the interpreter runs a module's top-level
+// code where an import of it first runs. Its types belong to the module, so
+// decoding finds them anywhere.
+func (g *jsGen) blockImport(fn *jsFn, sc *jsScope, n *ImportDecl) {
 	if n.dangMod == nil {
 		return
 	}
@@ -517,10 +519,8 @@ func (g *jsGen) blockImport(sc *jsScope, n *ImportDecl) {
 	if !ok {
 		sub = g.addModule(n.Name.Name, n.dangMod.blocks, false)
 		g.byDang[n.dangMod] = sub
-		if len(sub.stmts) > 0 {
-			g.failAt(n, "a module with top-level statements imported in a block is not supported by the JS backend")
-		}
 	}
+	fn.emit(g.loadOf(sub) + "();")
 	sc.vars[n.Name.Name] = &jsVar{ns: sub}
 }
 
