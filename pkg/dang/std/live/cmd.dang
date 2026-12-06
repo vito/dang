@@ -1,3 +1,6 @@
+# Commands, @async for the queries the JS backend awaits.
+import JS
+
 """
 Something a component asks its host to do, emitted from update: call the
 export name of the host's module (storage, dom, ...) with args, a JSON

@@ -92,7 +92,8 @@ func TestJSBindingsDev(t *testing.T) {
 	}
 	files := map[string]string{
 		"dang.toml": "[imports.Text]\npath = " + strconv.Quote(filepath.ToSlash(rel)) + "\n",
-		"main.dang": `import Text
+		"main.dang": `import JS
+import Text
 
 print(sortInPlace([3, 1, 2]) rescue {
   e: JSError! => "${e.name}: ${e.message}"

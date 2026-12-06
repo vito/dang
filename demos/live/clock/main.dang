@@ -1,4 +1,4 @@
-import Html
+import HTML
 import Live
 
 # A clock and a stopwatch. The component never reads the time itself: it

@@ -20,10 +20,10 @@ func buildCmd() *cobra.Command {
 imports, to a single JavaScript file. The file assigns the module's public
 declarations to a global (Dang by default; also module.exports under node).
 
-Functions marked @js(module: ...) call the named export of that JS module,
-which is inlined into the output. The build is a production one by default;
---dev makes a development build, which deep-freezes the values handed to
-@js bindings, so a binding mutating its input throws.
+Functions marked @js(module: ...) (from import JS) call the named export of
+that JS module, which is inlined into the output. The build is a production
+one by default; --dev makes a development build, which deep-freezes the
+values handed to @js bindings, so a binding mutating its input throws.
 
 With --target web, the module is a live app (see dang serve), written to the
 directory -o names as a static site: index.html, the app compiled to JS as

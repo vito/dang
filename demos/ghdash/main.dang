@@ -1,4 +1,4 @@
-import Html
+import HTML
 import Live
 
 # ghdash (github.com/vito/ghdash) as a Dang component: a dashboard of my open

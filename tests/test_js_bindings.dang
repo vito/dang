@@ -1,5 +1,6 @@
 # @js bindings: Text's functions call text.mjs when compiled to JS, and run
 # their Dang fallbacks in the interpreter; both print the same.
+import JS
 import Text
 
 print(slug("Hello Big World"))

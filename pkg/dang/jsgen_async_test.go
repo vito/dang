@@ -11,7 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const asyncProgram = `type Task {
+const asyncProgram = `import JS
+
+type Task {
   label: String!
   run: String! @async { raise "${label} runs nothing" }
   perform: String! @async {

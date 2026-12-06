@@ -5,10 +5,10 @@ package dang
 // awaits them. GraphQL runs only there (see jsgen_graphql.go). What isn't
 // @async can't call @async code: a host calls it, waiting for its promise.
 
-// isAsyncDirective reports whether d, once inferred, applies the prelude's
-// @async, rather than one a program declares itself.
+// isAsyncDirective reports whether d, once inferred, applies std JS's
+// @async (or @JS.async), rather than one a program declares itself.
 func isAsyncDirective(d *DirectiveApplication) bool {
-	return d.Scope == nil && d.Name == "async" && isPreludeJSDirective(d.Decl())
+	return d.Name == "async" && isStdJSDirective(d.Decl())
 }
 
 // hasAsync reports whether a declaration's directives make it @async.

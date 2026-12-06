@@ -1,11 +1,5 @@
 dang = "2.5"
 
-[imports.Html]
-path = "../html/html"
-
-[imports.Live]
-path = "../live/live"
-
 # GitHub's GraphQL API, typed by its schema (github.graphqls), so the app
 # builds offline, token or not. Run it with one: GITHUB_TOKEN=$(gh auth
 # token); without, GitHub's refusal shows in the dashboard's banner. The

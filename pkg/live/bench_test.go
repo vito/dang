@@ -51,7 +51,7 @@ var benchApps = []struct{ name, dir string }{
 }
 
 // BenchmarkLoad measures what a server pays once per app: loading and
-// type-checking it (and the Html and Live modules).
+// type-checking it (and the HTML and Live modules).
 func BenchmarkLoad(b *testing.B) {
 	for _, app := range benchApps {
 		b.Run(app.name, func(b *testing.B) {

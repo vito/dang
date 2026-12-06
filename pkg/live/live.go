@@ -2,8 +2,8 @@
 // serve` and `dang build --target web` run.
 //
 // An app is a directory holding a Dang module that defines `live`, a
-// Runtime of the Live module, which runs components viewed with the Html
-// module:
+// Runtime of the std module Live (pkg/dang/std/live), which runs components
+// viewed with the std module HTML:
 //
 //	let live = start(Todos, init: Load)
 //

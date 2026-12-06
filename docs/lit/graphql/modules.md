@@ -103,9 +103,29 @@ path = "./lib/helpers"
 - a schema imported under the same name and with the same content (the same `.graphqls`, or the same API introspected from the same version) is likewise one set of types per build: a library's `Test.User` is yours. Each import's values keep talking to the endpoint that import configured, so an object one import made, passed to another import's query, is sent to that import's endpoint, which may not know its ID. Schemas that differ at all are different types, said so when they meet: `the two User types come from different schemas imported as Test`
 - two **different** modules declaring a type of one name declare two types, which don't unify even when structurally identical: `the "Widget" value here is a different type from the "Widget" expected: they are declared by different modules; share behavior through an interface instead`
 
+## Standard modules {#std-modules}
+
+Some Dang modules ship inside the `dang` binary. Import one by name, with no
+`dang.toml` entry, from a project or a single-file script alike:
+
+```dang-static
+import HTML
+
+print(p("Hello", class: "greeting").render)   # <p class="greeting">Hello</p>
+```
+
+- `HTML` — typed HTML: `Node[m]`, `Element[m]`, one function per tag (`div`, `a`, `input`, …) taking its attributes as parameters, and event handlers (`onClick`, `onInput`, …) sending messages of type `m`
+- `Live` — components over `HTML` (`Component[m]`, `Runtime[m]`, `start`, `embedView`), and the commands they emit for their host (`Cmd[m]`: `loadItem`/`saveItem`, `focus`, `now`/`after`, `query`)
+- `JS` — JavaScript interop for `dang build --target js`: the `@js` directive binding a function to a JavaScript export, `@async` for code awaiting I/O there, and `JSError`, what a binding's JavaScript raises; without `import JS`, `@js` isn't declared, and a module's own `directive @js` is plain metadata
+- a std module is loaded only when imported: a program that imports none pays nothing for them
+- like a `path` module, a std module is **one instance per build**, shared by every module that imports it: `Live` imports `HTML` too, so the `Node` your view returns is the `Node` `Live` renders
+- an `[imports.<Name>]` entry of the same name in `dang.toml` (or an import an embedder supplies) overrides the std module for the modules it governs; std modules keep importing each other, so overriding `HTML` while importing `Live` gives two different `HTML`s
+- std modules are written in the running Dang's version, whatever version your project declares
+
 ## `import` declarations
 
-An `import` names one of the `[imports.<Name>]` entries. These docs come with
+An `import` names one of the `[imports.<Name>]` entries, or else a standard
+module (see [#std-modules]). These docs come with
 one called `Demo`, a small GraphQL schema served in-process (see
 [#interop]); each request it receives is printed as `→ query …`:
 

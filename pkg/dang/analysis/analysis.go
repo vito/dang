@@ -59,7 +59,8 @@ type Options struct {
 	//
 	// They are used as given. In particular a DangModuleDir import (a
 	// dang.toml `path =` import) is compiled from the host file system, not
-	// the Source, along with whatever its own dang.toml imports.
+	// the Source, along with whatever its own dang.toml imports. A std module
+	// (`import HTML`) needs no config: it's embedded in the binary.
 	ImportConfigs []dang.ImportConfig
 
 	// ResolveImports, when set, is called for more import configs, only once
@@ -75,6 +76,13 @@ type Options struct {
 	// re-analyzes a directory, or analyzes files of it one at a time, must
 	// pass the same cache each time. Nil uses a fresh one.
 	SchemaModuleCache *sync.Map
+
+	// StdModuleCache shares compiled std modules (`import HTML`) across
+	// analyses (see dang.WithStdModuleCache): they never change, so a caller
+	// re-analyzing passes the same cache to compile each once, and to keep
+	// their types unifying with those that the Parses of unchanged files
+	// hold. Nil compiles them per analysis.
+	StdModuleCache *sync.Map
 
 	// Version is the Dang version the source is parsed as. Zero means
 	// dang.VersionFromContext.
@@ -213,6 +221,9 @@ func Analyze(ctx context.Context, src Source, dir string, opts Options) (*Analys
 		// Attached before the import configs, so that they find it instead
 		// of making a fresh one.
 		ctx = dang.WithSchemaModuleCache(ctx, opts.SchemaModuleCache)
+	}
+	if opts.StdModuleCache != nil {
+		ctx = dang.WithStdModuleCache(ctx, opts.StdModuleCache)
 	}
 	if len(imports) > 0 {
 		ctx = dang.ContextWithImportConfigs(ctx, imports...)

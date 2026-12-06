@@ -2,16 +2,17 @@
 
 # Web apps {#web-apps}
 
-> Meta: how to run a live app, not how to write one: the Html and Live
+> Meta: how to run a live app, not how to write one: the HTML and Live
 > modules have their own docs in their source. Keep to the two commands, the
 > two modes, and what each needs to be deployed.
 
 A *live app* is a directory module whose components update and view
-themselves Elm-style, with the `Html` and `Live` modules, and which defines
-`live`: the runtime to serve, made by Live's `start`.
+themselves Elm-style, with the standard modules `HTML` and `Live` (see
+[#std-modules]; they need no `dang.toml`), and which defines `live`: the
+runtime to serve, made by Live's `start`.
 
 ```dang
-import Html
+import HTML
 import Live
 
 type Increment {

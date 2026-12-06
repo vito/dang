@@ -1,4 +1,4 @@
-import Html
+import HTML
 
 type Post {
   title: String!

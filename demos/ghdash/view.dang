@@ -1,4 +1,4 @@
-import Html
+import HTML
 
 # The dashboard's view, after ghdash's index.html: its classes are the ones
 # style.css styles.

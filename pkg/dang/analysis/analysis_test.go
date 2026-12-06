@@ -170,6 +170,47 @@ func TestErrorsOfImportedModulesAreReported(t *testing.T) {
 	}
 }
 
+// A std module needs no import config: editors check, hover and complete its
+// names like any import's.
+func TestStdModuleImports(t *testing.T) {
+	text := "import HTML\nimport Live\n\npub page: String! { p(\"hi\").render + HTML.br.render }\n"
+	src := mapFS(map[string]string{"main.dang": text})
+	a, err := analysis.Analyze(context.Background(), src, ".", analysis.Options{Focus: "main.dang"})
+	require.NoError(t, err)
+	require.Empty(t, a.Diagnostics())
+
+	sym, err := a.Inspect("main.dang", at(t, text, "br.render", 0, 0))
+	require.NoError(t, err)
+	require.Equal(t, "br", sym.Name)
+	require.Contains(t, sym.Doc, "line break")
+
+	broken := mapFS(map[string]string{"main.dang": "import HTML\n\npub page: String! { p(42).render }\n"})
+	a, err = analysis.Analyze(context.Background(), broken, ".", analysis.Options{Focus: "main.dang"})
+	require.NoError(t, err)
+	require.Len(t, a.Diagnostics(), 1)
+	require.Equal(t, "main.dang", a.Diagnostics()[0].Path)
+}
+
+// An editor re-analyzing after an edit reuses the parses of unchanged files,
+// which hold the std module types they were checked with: with a shared
+// StdModuleCache, the edited file's import is the same module.
+func TestStdModuleCacheAcrossEdits(t *testing.T) {
+	ctx := context.Background()
+	src := fstest.MapFS{
+		"lib.dang":  &fstest.MapFile{Data: []byte("import HTML\n\npub hello: Node[String!]! { p(\"hi\") }\n")},
+		"main.dang": &fstest.MapFile{Data: []byte("import HTML\n\npub page: Node[String!]! { hello }\n")},
+	}
+	opts := analysis.Options{Focus: "main.dang", Parses: &analysis.ParseCache{}, StdModuleCache: &sync.Map{}}
+	a, err := analysis.Analyze(ctx, src, ".", opts)
+	require.NoError(t, err)
+	require.Empty(t, a.Diagnostics())
+
+	src["main.dang"] = &fstest.MapFile{Data: []byte("import HTML\n\npub page: Node[String!]! { div { [hello] } }\n")}
+	a, err = analysis.Analyze(ctx, src, ".", opts)
+	require.NoError(t, err)
+	require.Empty(t, a.Diagnostics())
+}
+
 func TestResolveImportsAddsImports(t *testing.T) {
 	schema, err := dang.SchemaFromSDLFile(filepath.Join("..", "..", "..", "tests", "gqlserver", "schema.graphqls"))
 	require.NoError(t, err)

@@ -1,4 +1,4 @@
-import Html
+import HTML
 import Live
 
 # A counter: a component of its own, knowing nothing of where it's used. It
