@@ -1,0 +1,150 @@
+import HTML
+import Live
+
+type Todo {
+  id: Int!
+  title: String!
+  done: Boolean! = false
+}
+
+enum Filter {
+  ALL
+  ACTIVE
+  DONE
+}
+
+# The messages the view sends: a closed union, so update must handle each.
+type Draft {
+  text: String!
+}
+
+type Add {
+}
+
+type Toggle {
+  id: Int!
+}
+
+type Remove {
+  id: Int!
+}
+
+type Show {
+  filter: Filter!
+}
+
+type ClearDone {
+}
+
+# The message the app starts with, and the stored todos it loads.
+type Load {
+}
+
+type Loaded {
+  saved: String
+}
+
+union Msg = Draft | Add | Toggle | Remove | Show | ClearDone | Load | Loaded
+
+"""
+A todo list that keeps its own state, and updates and views itself. It keeps
+its todos in the host's storage: it loads them when it starts, and saves them
+after every change.
+"""
+type Todos implements Component[Msg!] {
+  todos: [Todo!]! = []
+  draft: String! = ""
+  nextId: Int! = 1
+  filter: Filter! = ALL
+
+  update(msg: Msg!): Todos! {
+    let before = todos
+    case (msg) {
+      l: Load! => emit loadItem("todos") { saved => Loaded(saved) }
+      l: Loaded! => {
+        if (l.saved != null) {
+          todos = JSON.decode(l.saved)
+          nextId = todos.reduce(0) { n, t => if (t.id > n) { t.id } else { n } } + 1
+        }
+        return self
+      }
+      d: Draft! => { draft = d.text }
+      a: Add! => {
+        if (draft.trimSpace != "") {
+          todos += [Todo(nextId, draft.trimSpace)]
+          nextId += 1
+          draft = ""
+        }
+        emit focus(".new-todo")
+      }
+      t: Toggle! => {
+        todos = todos.map { x =>
+          if (x.id == t.id) { x.done = !x.done }
+          x
+        }
+      }
+      r: Remove! => { todos = todos.reject { x => x.id == r.id } }
+      s: Show! => { filter = s.filter }
+      c: ClearDone! => { todos = todos.reject { x => x.done } }
+    }
+    if (todos != before) {
+      emit saveItem("todos", JSON.encode(todos))
+    }
+    self
+  }
+
+  view: Node[Msg!]! {
+    let left = todos.reject { t => t.done }.length
+    section(class: "todoapp") {[
+      h1("todos"),
+      form(onSubmit: Add) {[
+        input(
+          class: "new-todo",
+          value: draft,
+          placeholder: "What needs doing?",
+          autofocus: true,
+          onInput: { v => Draft(v) },
+        ),
+      ]},
+      ul(class: "todo-list") { shown.map { t => item(t) } },
+      footer(class: "footer") {[
+        span("${left} ${if (left == 1) { "item" } else { "items" }} left"),
+        nav { Filter.values.map { f => filterButton(f) } },
+        button(
+          "Clear done",
+          disabled: todos.all { t => !t.done },
+          onClick: ClearDone,
+        ),
+      ]},
+    ]}
+  }
+
+  shown: [Todo!]! {
+    case (filter) {
+      ALL => todos
+      ACTIVE => todos.reject { t => t.done }
+      DONE => todos.filter { t => t.done }
+    }
+  }
+
+  let filterButton(f: Filter!): Element[Msg!]! {
+    button(
+      toString(f).toLower,
+      class: if (f == filter) { "selected" } else { null },
+      onClick: Show(f),
+    )
+  }
+}
+
+let item(t: Todo!): Element[Msg!]! {
+  li(class: if (t.done) { "done" } else { null }) {[
+    input(type: CHECKBOX, checked: t.done, onCheck: { c => Toggle(t.id) }),
+    label(t.title, onDblclick: Toggle(t.id)),
+    button("×", class: "destroy", onClick: Remove(t.id)),
+  ]}
+}
+
+"""
+The app the host serves: each visitor gets their own runtime, starting here.
+"""
+let live = start(Todos, init: Load)

@@ -1,0 +1,297 @@
+# Components and the runtime running one, over HTML's nodes. Apps import HTML
+# too: a std module is one instance per build, shared by every importer, so
+# their views' Node[m] is the one this module renders.
+import HTML
+
+"""
+A piece of UI that holds its own state: it updates itself with each message
+its view sends, and views itself as HTML.
+
+Its state is an immutable value, so update returns the next component rather
+than changing this one; the runtime keeps whichever is current. Where that
+runtime lives (a server per visitor, or a browser) is up to the host: the
+component can't tell.
+"""
+interface Component[m] {
+  """
+  The component after msg. Whatever else msg calls for (storing something,
+  focusing an input, ...) it emits as commands for the host to perform; a
+  command's answer comes back as another message.
+  """
+  update(msg: m): Component[m]! emits Cmd[m]
+
+  """
+  The component as HTML. The declared Node[m] fixes the message type of the
+  handlers in it (onClick, onInput, ...); a part of it bound to a local needs
+  that type declared too (see HTML's events.dang).
+  """
+  view: Node[m]!
+}
+
+"""
+A child component's view, its messages wrapped by f into the parent's:
+`embedView(counter) { msg => At(i, msg) }`. (`embed` is the <embed> tag.)
+"""
+embedView[c, m](child: Component[c]!, &f(msg: c): m): Node[m]! {
+  child.view.map { msg => f(msg) }
+}
+
+"""
+A running component: the current one, and the views it rendered, whose
+handlers events go to.
+"""
+type Runtime[m] {
+  app: Component[m]!
+  tree: Node[m]!
+
+  """
+  How many messages the runtime has dispatched: the version of tree.
+  """
+  version: Int! = 0
+
+  """
+  The views before tree, newest first. A client sends events from the view
+  it shows, which may be a few versions old when events come quickly: their
+  handlers are found in that view, not in whatever sits at the same place
+  now.
+  """
+  past: [Node[m]!]! = []
+
+  """
+  The commands the last message emitted, for the host to perform, each with
+  the id its answer goes back with (see answer).
+  """
+  sent: [Sent[m]!]! = []
+
+  """
+  The commands sent that the host is to answer, until it does.
+  """
+  pending: [Sent[m]!]! = []
+
+  """
+  The id of the next command sent.
+  """
+  nextId: Int! = 1
+
+  """
+  The runtime after a DOM event in the view of the given version, at path:
+  the child indexes from the view's root to the element with the handler,
+  joined with ".". An event nothing handles, or from a view too old to
+  remember, leaves it as it is, sending nothing.
+  """
+  fire(
+    version: Int!,
+    path: String!,
+    type: String!,
+    value: String! = "",
+    checked: Boolean! = false,
+    key: String! = "",
+  ): Runtime[m]! {
+    let e = Event(type, value: value, checked: checked, key: key)
+    let seen = viewAt(version)
+    let el = if (seen == null) { null } else { elementAt(seen, parsePath(path)) }
+    let h = if (el == null) { null } else { el.on.find { h => h.takes(e) } }
+    if (h == null) {
+      # The last step's commands were performed already.
+      sent = []
+      self
+    } else {
+      dispatch(h.decode(e))
+    }
+  }
+
+  """
+  The runtime after msg: the component updated, and viewed again.
+  """
+  dispatch(msg: m): Runtime[m]! {
+    past = ([tree] + past).takeFirst(remembered)
+    let next = step(msg)
+    next.version += 1
+    next
+  }
+
+  """
+  The runtime after the host performed the command sent with id: its answer,
+  result, dispatched as the message the command makes of it. An answer to a
+  command not pending (answered already) leaves it as it is, sending
+  nothing.
+  """
+  answer(id: Int!, result: String!): Runtime[m]! {
+    let s = pending.find { s => s.id == id }
+    if (s == null) {
+      # The last step's commands were performed already.
+      sent = []
+      self
+    } else {
+      pending = pending.reject { p => p.id == id }
+      let c = s.cmd
+      if (c.chained) {
+        # The answer makes the next command (see Cmd.andThen), sent as if
+        # update had emitted it; the view stays as it is.
+        let following = c.next(result) rescue {
+          e: Error! => return dispatch(c.fail(e))
+        }
+        let s = Sent(nextId, hosted(following))
+        sent = [s]
+        if (s.cmd.answers) { pending += [s] }
+        nextId += 1
+        self
+      } else {
+        dispatch(c.respond(result))
+      }
+    }
+  }
+
+  """
+  The request of the query command (see fetch) sent with id, while the host
+  is to answer it, or null for any other: a server performing a query reads
+  its request here, rather than trusting the client's.
+  """
+  request(id: Int!): String {
+    let s = pending.find { s => s.id == id }
+    if (s == null) { null } else { s.cmd.request }
+  }
+
+  """
+  The commands sent, as JSON for the host: [{id, module, name, args}], args
+  a JSON object.
+  """
+  commands: String! {
+    JSON.encode(
+      sent.map { s =>
+        {{id: s.id, module: s.cmd.module, name: s.cmd.name, args: s.cmd.args}}
+      },
+    )
+  }
+
+  """
+  The component updated with msg and viewed again, with the commands it
+  emitted sent.
+  """
+  step(msg: m): Runtime[m]! {
+    sent = []
+    app = app.update(msg) handle {
+      c: Cmd[m]! => {
+        let s = Sent(nextId, hosted(c))
+        sent += [s]
+        if (s.cmd.answers) { pending += [s] }
+        nextId += 1
+      }
+    }
+    tree = app.view
+    self
+  }
+
+  """
+  The view as HTML for a client runtime: the root says which version it is,
+  and each element with handlers which events it takes and where it is.
+  """
+  html: String! {
+    case (tree) {
+      e: Element[m]! => liveHtml(
+        e.withAttr("data-version", toString(version)),
+        [],
+      )
+      else => liveHtml(tree, [])
+    }
+  }
+
+  let viewAt(v: Int!): Node[m] {
+    if (v == version) {
+      tree
+    } else if (v < version) {
+      past[version - v - 1]
+    } else {
+      null
+    }
+  }
+}
+
+"""
+A command a runtime sent, and the id its answer comes back with.
+"""
+type Sent[m] {
+  id: Int!
+  cmd: Cmd[m]!
+}
+
+# c as the runtime sends it to its host. A query command is the request
+# fetch put in it, answered, whatever its public fields were set to since; a
+# command claiming to be one (module "graphql") that fetch didn't make is
+# refused, so that no host sends a request no checker saw, and both hosts
+# read every command alike.
+let hosted[m](c: Cmd[m]!): Cmd[m]! {
+  let request = c.request
+  if (request != null) {
+    c.module = "graphql"
+    c.name = "query"
+    c.args = request
+    c.answers = true
+    c
+  } else if (c.module == "graphql") {
+    raise "${c.module}.${c.name} is not a command fetch made: a GraphQL query is sent with Live's fetch, never with a Cmd built by hand"
+  } else {
+    c
+  }
+}
+
+# How many views a runtime keeps besides its newest.
+let remembered = 16
+
+"""
+Starts a component; with init, updated with it first, for the commands it
+starts with (loading what it stored, say), at version 0.
+"""
+start[m](app: Component[m]!, init: m = null): Runtime[m]! {
+  let r = Runtime(app, app.view)
+  if (init == null) { r } else { r.step(init!) }
+}
+
+let parsePath(path: String!): [Int!]! {
+  if (path == "") { [] } else { path.split(".").map { s => s.toInt } }
+}
+
+let elementAt[m](n: Node[m]!, path: [Int!]!): Element[m] {
+  case (n) {
+    e: Element[m]! => {
+      if (path.isEmpty) {
+        e
+      } else {
+        let child = e.children[path[0]!]
+        if (child == null) { null } else { elementAt(child, path.dropFirst) }
+      }
+    }
+    else => null
+  }
+}
+
+# A handler as the client matches it: its event, and for a keydown its key.
+# Tokens are separated by spaces, so the space bar's key is spelled Space.
+let handlerToken[m](h: Handler[m]!): String! {
+  if (h.key == null) {
+    h.event
+  } else if (h.key == " ") {
+    "${h.event}:Space"
+  } else {
+    "${h.event}:${h.key}"
+  }
+}
+
+let liveHtml[m](n: Node[m]!, path: [Int!]!): String! {
+  case (n) {
+    e: Element[m]! => {
+      let tagged = if (e.on.isEmpty) {
+        e
+      } else {
+        e
+          .withAttr("data-on", e.on.map { h => handlerToken(h) }.join(" "))
+          .withAttr("data-path", path.map { i => toString(i) }.join("."))
+      }
+      if (!e.rawText) {
+        tagged.children = e.children.map { c, i => Raw(liveHtml(c, path + [i])) }
+      }
+      tagged.render
+    }
+    else => n.render
+  }
+}
