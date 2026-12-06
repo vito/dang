@@ -158,31 +158,7 @@ type Failed {
   message: String!
 }
 
-type Pick {
-  filter: StateFilter!
-}
-
-type Search {
-  text: String!
-}
-
-type PickRepo {
-  repo: String!
-}
-
-type ShowDrafts {
-  on: Boolean!
-}
-
-type ShowMerged {
-  on: Boolean!
-}
-
-type Expand {
-  key: String!
-}
-
-union Msg = Begin | Tick | Ticked | AutoLoaded | SetAuto | Refresh | RefreshRepo | MinePage | HistoryPage | Failed | Pick | Search | PickRepo | ShowDrafts | ShowMerged | Expand
+union Msg = Begin | Tick | Ticked | AutoLoaded | SetAuto | Refresh | RefreshRepo | MinePage | HistoryPage | Failed | Edit[Dash!]
 
 """
 How long after a load the dashboard loads again, with auto-refresh on.
@@ -340,24 +316,7 @@ type Dash implements Component[Msg!] {
           banner = Banner("Could not refresh ${f.repo}: ${f.message}")
         }
       }
-      p: Pick! => {
-        filters.state = if (filters.state == p.filter) {
-          StateFilter.ALL
-        } else {
-          p.filter
-        }
-      }
-      s: Search! => { filters.q = s.text }
-      r: PickRepo! => { filters.repo = r.repo }
-      d: ShowDrafts! => { filters.drafts = d.on }
-      m: ShowMerged! => { filters.merged = m.on }
-      e: Expand! => {
-        expanded = if (expanded.contains(e.key)) {
-          expanded.reject { k => k == e.key }
-        } else {
-          expanded + [e.key]
-        }
-      }
+      e: Edit[Dash!]! => return e.apply(self)
     }
     self
   }

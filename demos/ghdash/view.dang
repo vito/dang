@@ -1,4 +1,5 @@
 import HTML
+import Live
 
 # The dashboard's view, after ghdash's index.html: its classes are the ones
 # style.css styles.
@@ -102,9 +103,9 @@ let page(d: Dash!): Element[Msg!]! {
       }
     },
     section(class: "kpis", id: "kpis") {
-      if (d.model == null) { [] } else { tiles(d.model.mine, f.state) }
+      if (d.model == null) { [] } else { tiles(d.model.mine, d) }
     },
-    filterBar(d.model, f),
+    filterBar(d),
     section(class: "card", id: "mine-card") {[
       h2 {[
         text("My open pull requests "),
@@ -143,13 +144,13 @@ let page(d: Dash!): Element[Msg!]! {
   ]}
 }
 
-let tiles(mine: [PR!]!, state: StateFilter!): [Node[Msg!]!]! {
+let tiles(mine: [PR!]!, d: Dash!): [Node[Msg!]!]! {
   [
-    tile(StateFilter.ALL, null, "Open PRs", mine, state),
-    tile(StateFilter.ATTENTION, Icon.FAIL, "Needs attention", mine, state),
-    tile(StateFilter.AWAITING, Icon.REVIEW, "Awaiting review", mine, state),
-    tile(StateFilter.READY, Icon.OK, "Ready to merge", mine, state),
-    tile(StateFilter.DRAFTS, Icon.DRAFT, "Drafts", mine, state),
+    tile(StateFilter.ALL, null, "Open PRs", mine, d),
+    tile(StateFilter.ATTENTION, Icon.FAIL, "Needs attention", mine, d),
+    tile(StateFilter.AWAITING, Icon.REVIEW, "Awaiting review", mine, d),
+    tile(StateFilter.READY, Icon.OK, "Ready to merge", mine, d),
+    tile(StateFilter.DRAFTS, Icon.DRAFT, "Drafts", mine, d),
   ]
 }
 
@@ -158,12 +159,14 @@ let tile(
   ic: Icon,
   label: String!,
   mine: [PR!]!,
-  state: StateFilter!,
+  d: Dash!,
 ): Element[Msg!]! {
+  # Picking the tile picked already shows them all again.
+  let pick = change(&d.filters.state) { s => if (s == filter) { StateFilter.ALL } else { filter } }
   button(
-    class: if (filter == state) { "tile active" } else { "tile" },
+    class: if (filter == d.filters.state) { "tile active" } else { "tile" },
     dataset: ["filter": toString(filter).toLower],
-    on: [onClick(Pick(filter))],
+    on: [onClick(pick)],
   ) {[
     span(class: "label") {
       if (ic == null) { [text(label)] } else { [icon(ic), text(label)] }
@@ -172,7 +175,9 @@ let tile(
   ]}
 }
 
-let filterBar(model: Model, f: Filters!): Element[Msg!]! {
+let filterBar(d: Dash!): Element[Msg!]! {
+  let model = d.model
+  let f = d.filters
   let repos = if (model == null) { [] } else { model.mine.map { p => p.repo }.uniq.sort }
   div(class: "filters", id: "filters", hidden: model == null) {[
     input(
@@ -180,18 +185,28 @@ let filterBar(model: Model, f: Filters!): Element[Msg!]! {
       id: "q",
       value: f.q,
       placeholder: "Filter by title, repo, branch, #number…",
-      on: [onInput { v => Search(v) }],
+      on: [onInput { v => set(&d.filters.q, v) }],
     ),
-    select(id: "repo", on: [onChange { v => PickRepo(v) }]) {
+    select(id: "repo", on: [onChange { v => set(&d.filters.repo, v) }]) {
       [option("All repositories", value: "", selected: f.repo == "")]
         + repos.map { r => option(r, value: r, selected: f.repo == r) }
     },
     label {[
-      input(type: InputType.CHECKBOX, id: "drafts", checked: f.drafts, on: [onCheck { c => ShowDrafts(c) }]),
+      input(
+        type: InputType.CHECKBOX,
+        id: "drafts",
+        checked: f.drafts,
+        on: [onCheck { c => set(&d.filters.drafts, c) }],
+      ),
       text(" Drafts"),
     ]},
     label {[
-      input(type: InputType.CHECKBOX, id: "show-merged", checked: f.merged, on: [onCheck { c => ShowMerged(c) }]),
+      input(
+        type: InputType.CHECKBOX,
+        id: "show-merged",
+        checked: f.merged,
+        on: [onCheck { c => set(&d.filters.merged, c) }],
+      ),
       text(" Merged"),
     ]},
   ]}
@@ -245,7 +260,14 @@ let mine(d: Dash!, model: Model!, clock: Clock!): [Node[Msg!]!]! {
     ]}
     [heading] + unitsFor(shown.filter { p => p.repo == repo }).flatMap { u =>
       let rows = u.members.map { m =>
-        prRow(m.pr, m.depth, u.isStack, d.expanded.contains(m.pr.key), clock)
+        prRow(
+          m.pr,
+          m.depth,
+          u.isStack,
+          &d.expanded,
+          d.expanded.contains(m.pr.key),
+          clock,
+        )
       }
       if (u.isStack) {
         let s: Node[Msg!]! = div(class: "stack") {
@@ -275,6 +297,7 @@ let prRow(
   pr: PR!,
   depth: Int!,
   inStack: Boolean!,
+  expanded: Place[Dash!, [String!]!]!,
   open: Boolean!,
   clock: Clock!,
 ): Node[Msg!]! {
@@ -291,7 +314,10 @@ let prRow(
       # Clicking the row toggles its details, but not clicking the details:
       # the row's padding is the head's, so the head is all there is to
       # click.
-      let summary: Node[Msg!]! = div(class: "head", on: [onClick(Expand(pr.key))]) {[
+      let toggle = change(expanded) { keys =>
+        if (keys.contains(pr.key)) { keys.reject { k => k == pr.key } } else { keys + [pr.key] }
+      }
+      let summary: Node[Msg!]! = div(class: "head", on: [onClick(toggle)]) {[
         div(class: "top") {
           tree + [
             a(pr.title, class: "title", href: pr.url, target: "_blank", rel: "noopener"),

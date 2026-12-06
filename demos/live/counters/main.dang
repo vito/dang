@@ -57,17 +57,13 @@ type At {
   msg: CounterMsg!
 }
 
-type Name {
-  text: String!
-}
-
 type AddCounter {
 }
 
 type Start {
 }
 
-union Msg = At | Name | AddCounter | Start
+union Msg = At | AddCounter | Start | Edit[Counters!]
 
 type Counters implements Component[Msg!] {
   counters: [Counter!]! = [Counter("apples"), Counter("pears")]
@@ -81,7 +77,7 @@ type Counters implements Component[Msg!] {
       a: At! => {
         counters[a.index] = child(a.index, counters[a.index]!, a.msg)
       }
-      n: Name! => { name = n.text }
+      e: Edit[Counters!]! => return e.apply(self)
       a: AddCounter! => {
         if (name.trimSpace != "") {
           counters += [child(counters.length, Counter(name.trimSpace), Load)]
@@ -110,7 +106,11 @@ type Counters implements Component[Msg!] {
         counters.map { c, i => li { [embedView(c) { msg => At(i, msg) }] } }
       },
       form(on: [onSubmit(AddCounter)]) {[
-        input(value: name, placeholder: "New counter", on: [onInput { v => Name(v) }]),
+        input(
+          value: name,
+          placeholder: "New counter",
+          on: [onInput { v => set(&name, v) }],
+        ),
       ]},
       p("Total: ${total}"),
     ]}
