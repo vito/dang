@@ -98,6 +98,18 @@ func TestStdModuleLazy(t *testing.T) {
 	require.Equal(t, []string{"std/html"}, stdLoaded(cache))
 }
 
+// Builds that don't share a cache still parse each std source once per
+// process: the second build copies the first one's syntax.
+func TestStdModuleParsedOnce(t *testing.T) {
+	dir := writeFiles(t, map[string]string{"main.dang": "import HTML\n\nprint(br.render)\n"})
+	require.Equal(t, "<br>\n", runScript(t, dir, nil))
+	before := stdSyntaxCache.Stats()
+	require.Equal(t, "<br>\n", runScript(t, dir, nil))
+	after := stdSyntaxCache.Stats()
+	require.Equal(t, before.Misses, after.Misses, "no std source parsed again")
+	require.Greater(t, after.Hits, before.Hits)
+}
+
 // An error raised in a std module's code shows the module's embedded source.
 func TestStdModuleErrorSource(t *testing.T) {
 	dir := writeFiles(t, map[string]string{

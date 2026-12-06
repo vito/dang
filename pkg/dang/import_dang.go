@@ -518,6 +518,15 @@ func parseStdModuleBlocks(ctx context.Context, dir string) (context.Context, []*
 	ctx = context.WithValue(ctx, importConfigsKey{}, []ImportConfig(nil))
 	ctx = withoutContextVersion(ctx)
 	ctx = ContextWithProjectConfig(ctx, path.Join(dir, "dang.toml"), &ProjectConfig{})
+	if _, ok := ctx.Value(syntaxCacheKey{}).(*SyntaxCache); !ok {
+		ctx = WithSyntaxCache(ctx, stdSyntaxCache)
+	}
 	ctx, blocks, _, sources, err := parseFSBlocks(ctx, stdFS, dir)
 	return ctx, blocks, sources, err
 }
+
+// stdSyntaxCache keeps the parses of std module sources for the life of the
+// process. The sources are embedded and never change, so every build that
+// imports a std module copies its syntax instead of parsing it again: HTML's
+// generated elements are most of the cost of a build that imports it.
+var stdSyntaxCache = newSyntaxCache(64, 512<<20)
