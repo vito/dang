@@ -1,7 +1,7 @@
 # The DateTime scalar and its LocalDateTime view, self-hosted: an instant,
 # held as its canonical RFC 3339 text in UTC with milliseconds. Written in
-# Dang so the interpreter and the JS backend share one implementation, and
-# give the same answers by construction.
+# Dang so every backend shares one implementation, and gives the same
+# answers by construction.
 
 """
 an instant in time, with millisecond precision, from 0000-01-01 to 9999-12-31
@@ -20,14 +20,14 @@ scalar DateTime {
       raise 'invalid DateTime "' + raw + '": expected an RFC 3339 date-time like 2006-01-02T15:04:05Z'
     }
     let c = m.captures
-    let year = timeDigits(c[0]!)
-    let month = timeDigits(c[1]!)
-    let day = timeDigits(c[2]!)
-    let hour = timeDigits(c[3]!)
-    let minute = timeDigits(c[4]!)
-    let second = timeDigits(c[5]!)
+    let year = DateTime.timeDigits(c[0]!)
+    let month = DateTime.timeDigits(c[1]!)
+    let day = DateTime.timeDigits(c[2]!)
+    let hour = DateTime.timeDigits(c[3]!)
+    let minute = DateTime.timeDigits(c[4]!)
+    let second = DateTime.timeDigits(c[5]!)
     if (month < 1 or month > 12) { raise "invalid DateTime: month ${month} out of range" }
-    if (day < 1 or day > timeDaysIn(year, month)) {
+    if (day < 1 or day > DateTime.timeDaysIn(year, month)) {
       raise "invalid DateTime: day ${day} out of range"
     }
     if (hour > 23) { raise "invalid DateTime: hour ${hour} out of range" }
@@ -36,20 +36,20 @@ scalar DateTime {
     # Digits past milliseconds are dropped: the fraction rounds down.
     let fraction = c[6]!.trimPrefix(".")
     let millis = if (fraction == "") { 0 } else {
-      timeDigits((fraction + "00").truncate(3))
+      DateTime.timeDigits((fraction + "00").truncate(3))
     }
     let zone = c[7]!
     let offset = 0
     if (zone != "Z" and zone != "z") {
-      let oh = timeDigits(zone.split(":")[0]!.trimLeft("+-"))
-      let om = timeDigits(zone.split(":")[1]!)
+      let oh = DateTime.timeDigits(zone.split(":")[0]!.trimLeft("+-"))
+      let om = DateTime.timeDigits(zone.split(":")[1]!)
       if (oh > 23 or om > 59) { raise "invalid DateTime: offset ${zone} out of range" }
       offset = oh * 60 + om
       if (zone.hasPrefix("-")) { offset = -offset }
     }
-    let days = timeDaysFromCivil(year, month, day)
+    let days = DateTime.timeDaysFromCivil(year, month, day)
     let ms = ((days * 24 + hour) * 60 + minute - offset) * 60000 + second * 1000 + millis
-    timeFormat(ms)
+    DateTime.timeFormat(ms)
   }
 
   self {
@@ -60,7 +60,7 @@ scalar DateTime {
     @example(```dang
     DateTime.fromUnixMs(1795000000000)
     ```)
-    fromUnixMs(ms: Int!): DateTime! { DateTime(timeFormat(ms)) }
+    fromUnixMs(ms: Int!): DateTime! { DateTime(DateTime.timeFormat(ms)) }
 
     """
     a second, in milliseconds: the unit of DateTime's durations
@@ -103,16 +103,16 @@ scalar DateTime {
   ```)
   unixMs: Int! {
     let s = self :: String!
-    let days = timeDaysFromCivil(
-      timeDigits(s.split("-")[0]!),
-      timeDigits(s.split("-")[1]!),
-      timeDigits(s.split("-")[2]!.truncate(2)),
+    let days = DateTime.timeDaysFromCivil(
+      DateTime.timeDigits(s.split("-")[0]!),
+      DateTime.timeDigits(s.split("-")[1]!),
+      DateTime.timeDigits(s.split("-")[2]!.truncate(2)),
     )
     let clock = s.split("T")[1]!.trimSuffix("Z").split(":")
-    let hour = timeDigits(clock[0]!)
-    let minute = timeDigits(clock[1]!)
+    let hour = DateTime.timeDigits(clock[0]!)
+    let minute = DateTime.timeDigits(clock[1]!)
     let seconds = clock[2]!.split(".")
-    ((days * 24 + hour) * 60 + minute) * 60000 + timeDigits(seconds[0]!) * 1000 + timeDigits(
+    ((days * 24 + hour) * 60 + minute) * 60000 + DateTime.timeDigits(seconds[0]!) * 1000 + DateTime.timeDigits(
       seconds[1]!,
     )
   }
@@ -178,6 +178,101 @@ scalar DateTime {
     if (s < 86400 * 30) { return "${s / 86400}d" }
     "${s / 86400 / 30}mo"
   }
+
+  # Private helpers: `let` statics stay with the prelude module, so user code
+  # can't reach them (a top-level `let` would type-check there, then be
+  # missing at runtime). Write them DateTime.timePad(...) outside this block.
+  self {
+    let timeFloorDiv(a: Int!, b: Int!): Int! {
+      let q = a / b
+      if (a % b != 0 and (a < 0) != (b < 0)) { q - 1 } else { q }
+    }
+
+    let timeFloorMod(a: Int!, b: Int!): Int! { a - timeFloorDiv(a, b) * b }
+
+    # Decimal digits as an Int; the patterns above only hand it digits.
+    let timeDigits(s: String!): Int! { s.toInt }
+
+    let timePad(n: Int!, width: Int!): String! {
+      let s = toString(n)
+      loop {
+        if (s.length >= width) { break }
+        s = "0" + s
+      }
+      s
+    }
+
+    let timeLeap(year: Int!): Boolean! {
+      year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    }
+
+    let timeDaysIn(year: Int!, month: Int!): Int! {
+      if (month == 2) {
+        if (timeLeap(year)) { 29 } else { 28 }
+      } else if (month == 4 or month == 6 or month == 9 or month == 11) {
+        30
+      } else {
+        31
+      }
+    }
+
+    # Days since 1970-01-01 of a proleptic Gregorian date, and back: Howard
+    # Hinnant's days_from_civil and civil_from_days.
+    let timeDaysFromCivil(year: Int!, month: Int!, day: Int!): Int! {
+      let y = if (month <= 2) { year - 1 } else { year }
+      let era = timeFloorDiv(y, 400)
+      let yoe = y - era * 400
+      let mp = (month + 9) % 12
+      let doy = (153 * mp + 2) / 5 + day - 1
+      let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+      era * 146097 + doe - 719468
+    }
+
+    let timeCivilFromDays(days: Int!): [Int!]! {
+      let z = days + 719468
+      let era = timeFloorDiv(z, 146097)
+      let doe = z - era * 146097
+      let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+      let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+      let mp = (5 * doy + 2) / 153
+      let day = doy - (153 * mp + 2) / 5 + 1
+      let month = if (mp < 10) { mp + 3 } else { mp - 9 }
+      let year = yoe + era * 400 + (if (month <= 2) { 1 } else { 0 })
+      [year, month, day]
+    }
+
+    # Whether ms since the epoch is in DateTime's range:
+    # 0000-01-01T00:00:00.000Z through 9999-12-31T23:59:59.999Z.
+    let timeInRange(ms: Int!): Boolean! {
+      ms >= -62167219200000 and ms <= 253402300799999
+    }
+
+    # The local ms of time on a clock offsetMinutes ahead of UTC: ms since the
+    # epoch, as if the local time were UTC. Raises unless both are in range.
+    let timeLocalMs(time: DateTime!, offsetMinutes: Int!): Int! {
+      if (offsetMinutes <= -1440 or offsetMinutes >= 1440) {
+        raise "invalid UTC offset: ${offsetMinutes} minutes is not within ±23:59"
+      }
+      let ms = time.unixMs + offsetMinutes * 60000
+      if (!timeInRange(ms)) {
+        raise "LocalDateTime out of range: ${time} at ${offsetMinutes} minutes from UTC falls outside the years 0000 through 9999"
+      }
+      ms
+    }
+
+    # The canonical text of the instant ms after the epoch.
+    let timeFormat(ms: Int!): String! {
+      if (!timeInRange(ms)) {
+        raise "DateTime out of range: ${ms}ms since the epoch is outside the years 0000 through 9999"
+      }
+      let days = timeFloorDiv(ms, 86400000)
+      let rem = ms - days * 86400000
+      let c = timeCivilFromDays(days)
+      let date = "${timePad(c[0]!, 4)}-${timePad(c[1]!, 2)}-${timePad(c[2]!, 2)}"
+      let clock = "${timePad(rem / 3600000, 2)}:${timePad(rem / 60000 % 60, 2)}:${timePad(rem / 1000 % 60, 2)}"
+      "${date}T${clock}.${timePad(rem % 1000, 3)}Z"
+    }
+  }
 }
 
 """
@@ -207,7 +302,7 @@ type LocalDateTime {
   offsetMinutes: Int! = 0
 
   new(dateTime: DateTime!, offsetMinutes: Int! = 0) {
-    timeLocalMs(dateTime, offsetMinutes)
+    DateTime.timeLocalMs(dateTime, offsetMinutes)
     self.dateTime = dateTime
     self.offsetMinutes = offsetMinutes
     self
@@ -243,7 +338,9 @@ type LocalDateTime {
   @example(```dang
   DateTime("2026-11-28T14:03:11Z").local.weekday
   ```)
-  weekday: Int! { timeFloorMod(timeFloorDiv(localMs, 86400000) + 4, 7) }
+  weekday: Int! {
+    DateTime.timeFloorMod(DateTime.timeFloorDiv(localMs, 86400000) + 4, 7)
+  }
 
   """
   the hour, 0 through 23
@@ -251,7 +348,7 @@ type LocalDateTime {
   @example(```dang
   DateTime("2026-11-28T14:03:11Z").local(-300).hour
   ```)
-  hour: Int! { timeFloorMod(localMs, 86400000) / 3600000 }
+  hour: Int! { DateTime.timeFloorMod(localMs, 86400000) / 3600000 }
 
   """
   the minute, 0 through 59
@@ -259,7 +356,7 @@ type LocalDateTime {
   @example(```dang
   DateTime("2026-11-28T14:03:11Z").local(30).minute
   ```)
-  minute: Int! { timeFloorMod(localMs, 3600000) / 60000 }
+  minute: Int! { DateTime.timeFloorMod(localMs, 3600000) / 60000 }
 
   """
   the second, 0 through 59
@@ -267,7 +364,7 @@ type LocalDateTime {
   @example(```dang
   DateTime("2026-11-28T14:03:11Z").local.second
   ```)
-  second: Int! { timeFloorMod(localMs, 60000) / 1000 }
+  second: Int! { DateTime.timeFloorMod(localMs, 60000) / 1000 }
 
   """
   the millisecond, 0 through 999
@@ -275,7 +372,7 @@ type LocalDateTime {
   @example(```dang
   DateTime("2026-11-28T14:03:11.25Z").local.millisecond
   ```)
-  millisecond: Int! { timeFloorMod(localMs, 1000) }
+  millisecond: Int! { DateTime.timeFloorMod(localMs, 1000) }
 
   """
   the month's English name, January through December
@@ -318,7 +415,7 @@ type LocalDateTime {
   ```)
   dayKey: String! {
     let c = civil
-    "${timePad(c[0]!, 4)}-${timePad(c[1]!, 2)}-${timePad(c[2]!, 2)}"
+    "${DateTime.timePad(c[0]!, 4)}-${DateTime.timePad(c[1]!, 2)}-${DateTime.timePad(c[2]!, 2)}"
   }
 
   """
@@ -329,12 +426,12 @@ type LocalDateTime {
   DateTime("2026-11-28T14:03:11Z").local(-300).string
   ```)
   string: String! {
-    let text = "${dayKey}T${timePad(hour, 2)}:${timePad(minute, 2)}:${timePad(second, 2)}"
-    if (millisecond != 0) { text += ".${timePad(millisecond, 3)}" }
+    let text = "${dayKey}T${DateTime.timePad(hour, 2)}:${DateTime.timePad(minute, 2)}:${DateTime.timePad(second, 2)}"
+    if (millisecond != 0) { text += ".${DateTime.timePad(millisecond, 3)}" }
     if (offsetMinutes == 0) { return text + "Z" }
     let sign = if (offsetMinutes < 0) { "-" } else { "+" }
     let abs = if (offsetMinutes < 0) { -offsetMinutes } else { offsetMinutes }
-    "${text}${sign}${timePad(abs / 60, 2)}:${timePad(abs % 60, 2)}"
+    "${text}${sign}${DateTime.timePad(abs / 60, 2)}:${DateTime.timePad(abs % 60, 2)}"
   }
 
   """
@@ -344,103 +441,13 @@ type LocalDateTime {
   DateTime("2026-11-28T14:03:11Z").local(-300).startOfDay.string
   ```)
   startOfDay: LocalDateTime! {
-    LocalDateTime(dateTime.add(-timeFloorMod(localMs, 86400000)), offsetMinutes)
+    LocalDateTime(dateTime.add(-DateTime.timeFloorMod(localMs, 86400000)), offsetMinutes)
   }
 
   # Checked here too, not only in new(): the fields can be set afterwards.
-  let localMs: Int! { timeLocalMs(dateTime, offsetMinutes) }
+  let localMs: Int! { DateTime.timeLocalMs(dateTime, offsetMinutes) }
 
-  let civil: [Int!]! { timeCivilFromDays(timeFloorDiv(localMs, 86400000)) }
-}
-
-# Private helpers belong to the prelude module, not the public namespace.
-
-let timeFloorDiv(a: Int!, b: Int!): Int! {
-  let q = a / b
-  if (a % b != 0 and (a < 0) != (b < 0)) { q - 1 } else { q }
-}
-
-let timeFloorMod(a: Int!, b: Int!): Int! { a - timeFloorDiv(a, b) * b }
-
-# Decimal digits as an Int; the patterns above only hand it digits.
-let timeDigits(s: String!): Int! { s.toInt }
-
-let timePad(n: Int!, width: Int!): String! {
-  let s = toString(n)
-  loop {
-    if (s.length >= width) { break }
-    s = "0" + s
+  let civil: [Int!]! {
+    DateTime.timeCivilFromDays(DateTime.timeFloorDiv(localMs, 86400000))
   }
-  s
-}
-
-let timeLeap(year: Int!): Boolean! {
-  year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
-}
-
-let timeDaysIn(year: Int!, month: Int!): Int! {
-  if (month == 2) {
-    if (timeLeap(year)) { 29 } else { 28 }
-  } else if (month == 4 or month == 6 or month == 9 or month == 11) {
-    30
-  } else {
-    31
-  }
-}
-
-# Days since 1970-01-01 of a proleptic Gregorian date, and back: Howard
-# Hinnant's days_from_civil and civil_from_days.
-let timeDaysFromCivil(year: Int!, month: Int!, day: Int!): Int! {
-  let y = if (month <= 2) { year - 1 } else { year }
-  let era = timeFloorDiv(y, 400)
-  let yoe = y - era * 400
-  let mp = (month + 9) % 12
-  let doy = (153 * mp + 2) / 5 + day - 1
-  let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-  era * 146097 + doe - 719468
-}
-
-let timeCivilFromDays(days: Int!): [Int!]! {
-  let z = days + 719468
-  let era = timeFloorDiv(z, 146097)
-  let doe = z - era * 146097
-  let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
-  let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
-  let mp = (5 * doy + 2) / 153
-  let day = doy - (153 * mp + 2) / 5 + 1
-  let month = if (mp < 10) { mp + 3 } else { mp - 9 }
-  let year = yoe + era * 400 + (if (month <= 2) { 1 } else { 0 })
-  [year, month, day]
-}
-
-# Whether ms since the epoch is in DateTime's range: 0000-01-01T00:00:00.000Z
-# through 9999-12-31T23:59:59.999Z.
-let timeInRange(ms: Int!): Boolean! {
-  ms >= -62167219200000 and ms <= 253402300799999
-}
-
-# The local ms of time on a clock offsetMinutes ahead of UTC: ms since the
-# epoch, as if the local time were UTC. Raises unless both are in range.
-let timeLocalMs(time: DateTime!, offsetMinutes: Int!): Int! {
-  if (offsetMinutes <= -1440 or offsetMinutes >= 1440) {
-    raise "invalid UTC offset: ${offsetMinutes} minutes is not within ±23:59"
-  }
-  let ms = time.unixMs + offsetMinutes * 60000
-  if (!timeInRange(ms)) {
-    raise "LocalDateTime out of range: ${time} at ${offsetMinutes} minutes from UTC falls outside the years 0000 through 9999"
-  }
-  ms
-}
-
-# The canonical text of the instant ms after the epoch.
-let timeFormat(ms: Int!): String! {
-  if (!timeInRange(ms)) {
-    raise "DateTime out of range: ${ms}ms since the epoch is outside the years 0000 through 9999"
-  }
-  let days = timeFloorDiv(ms, 86400000)
-  let rem = ms - days * 86400000
-  let c = timeCivilFromDays(days)
-  let date = "${timePad(c[0]!, 4)}-${timePad(c[1]!, 2)}-${timePad(c[2]!, 2)}"
-  let clock = "${timePad(rem / 3600000, 2)}:${timePad(rem / 60000 % 60, 2)}:${timePad(rem / 1000 % 60, 2)}"
-  "${date}T${clock}.${timePad(rem % 1000, 3)}Z"
 }

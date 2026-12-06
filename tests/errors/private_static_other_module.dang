@@ -1,0 +1,4 @@
+# A `let` static is private to the module that declares its type. DateTime is
+# declared in the prelude, so its helper timePad is reachable from DateTime and
+# LocalDateTime but not from user code, which is a different module.
+DateTime.timePad(3, 2)

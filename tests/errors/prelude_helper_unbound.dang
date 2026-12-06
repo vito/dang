@@ -1,0 +1,4 @@
+# The prelude's private helpers are not in user code's scope at all: DateTime
+# keeps timePad as a private static, so a bare call is an unknown name, caught
+# when the script is checked rather than when it runs.
+let pad: String! { timePad(3, 2) }
