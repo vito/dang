@@ -173,7 +173,7 @@ func TestErrorsOfImportedModulesAreReported(t *testing.T) {
 // A std module needs no import config: editors check, hover and complete its
 // names like any import's.
 func TestStdModuleImports(t *testing.T) {
-	text := "import HTML\n\npub page: String! { p(\"hi\").render + HTML.br.render }\n"
+	text := "import HTML\nimport Live\n\npub page: String! { p(\"hi\").render + HTML.br.render }\n"
 	src := mapFS(map[string]string{"main.dang": text})
 	a, err := analysis.Analyze(context.Background(), src, ".", analysis.Options{Focus: "main.dang"})
 	require.NoError(t, err)

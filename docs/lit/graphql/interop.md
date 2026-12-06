@@ -244,8 +244,9 @@ q.document
 GraphQL.run(q).users.map { u => u.name }
 ```
 
-Compiled to JS (see [#js-contract]), a program never runs a query itself: its
-host sends them.
+A web app can't wait for a response, so it never runs a query itself: its
+host sends them, as commands Live's `fetch` makes of query blocks. See
+[#web-graphql].
 
 ## Lists of objects
 
@@ -335,7 +336,7 @@ touch.document
 - a `GraphQL.Mutation` has a `GraphQL.Query`'s members (`api`, `document`, `variables`, `request`, `decode`) and is a **different type**: a query may be sent again, refetched or cached, and a mutation may not, so nothing that takes a `Query` accepts a `Mutation`, nor the reverse
 - the two blocks don't mix: a query's root field in a mutation block, and a mutation in a query block, are compile errors that name the other block
 - no type is both: `GraphQL.run` takes a `Query` and `GraphQL.send` a `Mutation`, and each refuses the other's, naming the one to use: `GraphQL.run(touch)` is `cannot use GraphQL.Mutation[…]! as GraphQL.Query[r]!: a mutation is not a query, … a mutation is sent once, by GraphQL.send or a host`. Nor do they join into a union: a list literal of a query and a mutation, and an `if`, `case` or `rescue` whose arms are one and the other, are compile errors, `no common type between …`
-- a `Query` or a `Mutation` whose value goes nowhere does nothing, so it is a compile error: a statement, the tail of an `if`, `case`, `rescue` or block used as one, a block `each` runs, a `let` nothing in its block reads. `GraphQL.mutation { ... }` on a line of its own is `this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, GraphQL.send(...)`. What the REPL shows is used: each form of an entry at the prompt, the last of a docs example
+- a `Query` or a `Mutation` whose value goes nowhere does nothing, so it is a compile error: a statement, the tail of an `if`, `case`, `rescue` or block used as one, a block `each` runs, a `let` nothing in its block reads. `GraphQL.mutation { ... }` on a line of its own is `this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, GraphQL.send(...)`. Live's `Cmd` is held to the same rule. What the REPL shows is used: each form of an entry at the prompt, the last of a docs example
 
 `GraphQL.send` sends one, **once**, and returns its data. Holding the
 `Mutation`, reading its members, or passing it around sends nothing, unlike
