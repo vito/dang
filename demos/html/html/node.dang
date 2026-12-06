@@ -250,12 +250,12 @@ let attrList(
   aria: Map[String!],
   extra: Map[String!],
 ): [Attr!]! {
-  attrs.flatMap { a => if (a != null) { [a] } else { [] } }
+  attrs.compact
     + mapAttrs(dataset) { k => "data-" + dataName(k) }
     + mapAttrs(aria) { k => "aria-" + k }
     + mapAttrs(extra) { k => k }
 }
 
 let textContent[m](text: String, children: [Node[m]!]!): [Node[m]!]! {
-  if (text == null) { children } else { [Text(text) :: Node[m]!] + children }
+  if (text == null) { children } else { [Text(text)] + children }
 }

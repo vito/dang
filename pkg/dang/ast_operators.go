@@ -91,6 +91,12 @@ func unconstrainedVar(t hm.Type) (hm.Type, bool) {
 
 // Common type inference based on operator type
 func (b *BinaryOperator) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	return b.infer(ctx, env, fresh, nil)
+}
+
+// infer infers the operator, where want is the type expected of it, if
+// any (see Addition.Infer).
+func (b *BinaryOperator) infer(ctx context.Context, env hm.Env, fresh hm.Fresher, want hm.Type) (hm.Type, error) {
 	return WithInferErrorHandling(b, func() (hm.Type, error) {
 		var lt, rt hm.Type
 		var err error
@@ -113,7 +119,15 @@ func (b *BinaryOperator) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 
 		switch b.OpType {
 		case ArithmeticOp:
-			t, err := b.resolveOperands(env, lt, rt)
+			t, err := b.resolveOperands(env, lt, rt, want)
+			if err != nil {
+				// Lists that don't concatenate as they are may still both
+				// be lists of the elements expected: `[Text(s)] + nodes`
+				// where [Node[m]!]! is.
+				if fit, ok := b.fitExpectedList(want, lt, rt); ok {
+					t, err = fit, nil
+				}
+			}
 			if err == nil {
 				// A concatenated list records its element type from it.
 				b.SetInferredType(t)
@@ -133,7 +147,7 @@ func (b *BinaryOperator) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 					return nil, err
 				}
 			} else if b.Operands != 0 {
-				if _, err := b.resolveOperands(env, lt, rt); err != nil {
+				if _, err := b.resolveOperands(env, lt, rt, nil); err != nil {
 					return nil, err
 				}
 			} else if err := checkDecodedComparison(b.Left, lt, b.Right, rt); err != nil {
@@ -179,7 +193,19 @@ func checkDecodedComparison(left Node, lt hm.Type, right Node, rt hm.Type) error
 // rejects operands outside the domain (e.g. `"a" * "b"` or `"a" < "b"`) and
 // allows Int and Float to mix, widening to Float when either side is Float —
 // something the old "assign right to left" check rejected.
-func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt hm.Type) (hm.Type, error) {
+//
+// want is the type expected of the result, if any. Lists whose element
+// types differ join (see joinListTypes) only where no list type is
+// expected: one that is decides instead (see fitExpectedList), so a
+// mismatch is reported as the operands' rather than as a joined list that
+// doesn't fit.
+func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt, want hm.Type) (hm.Type, error) {
+	join := func(l, r hm.Type) (hm.Type, bool) {
+		if _, ok := listElem(want); ok && concreteHint(want) {
+			return nil, false
+		}
+		return joinListTypes(l, r)
+	}
 	// A type variable bounded by Numeric supports the numeric operators.
 	if b.Operands.has(numericOperand) {
 		if t, ok, err := b.resolveNumericVars(env, lt, rt); ok {
@@ -215,6 +241,14 @@ func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt hm.Type) (hm.Type, e
 		}
 		subs, err := hm.Assignable(rt, lt)
 		if err != nil {
+			// Two non-null lists may still join (see below).
+			lb, lNonNull := stripNonNull(lt)
+			rb, rNonNull := stripNonNull(rt)
+			if b.Operands.has(listOperand) && lNonNull && rNonNull {
+				if joined, ok := join(lb, rb); ok {
+					return joined, nil
+				}
+			}
 			return nil, err
 		}
 		return lt.Apply(subs).(hm.Type), nil
@@ -251,6 +285,18 @@ func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt hm.Type) (hm.Type, e
 		// Both sides are lists; unify their element types.
 		subs, err := hm.Assignable(rt, lt)
 		if err != nil {
+			// Or join them, as a list literal joins its elements': lists
+			// are immutable, so `[cat] + [dog]` is a fine [Animal!]!.
+			if joined, ok := join(lb, rb); ok {
+				return joined, nil
+			}
+			if le, ok := listElem(lb); ok {
+				if re, ok := listElem(rb); ok {
+					if hint := annotateListHint(le, re); hint != "" {
+						return nil, fmt.Errorf("%w%s", err, hint)
+					}
+				}
+			}
 			return nil, err
 		}
 		return lt.Apply(subs).(hm.Type), nil
@@ -262,6 +308,52 @@ func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt hm.Type) (hm.Type, e
 	}
 	return nil, withUnionProvenance(
 		fmt.Errorf("operator %s is not defined for type %s", b.OpName, lt), lt)
+}
+
+// fitExpectedList returns want, a list type expected of a list operator,
+// as non-null, when both operand types lt and rt fit it, committing what
+// fitting them binds.
+func (b *BinaryOperator) fitExpectedList(want, lt, rt hm.Type) (hm.Type, bool) {
+	if !b.Operands.has(listOperand) || !concreteHint(want) {
+		return nil, false
+	}
+	inner, _ := stripNonNull(want)
+	if _, ok := inner.(ListType); !ok {
+		return nil, false
+	}
+	want = hm.NonNullType{Type: inner}
+	all := hm.NewSubs()
+	for _, t := range []hm.Type{lt, rt} {
+		subs, err := hm.AssignableUncommitted(t, want)
+		if err != nil {
+			return nil, false
+		}
+		if all, err = all.Compose(subs); err != nil {
+			return nil, false
+		}
+	}
+	if err := hm.CommitWeak(all); err != nil {
+		return nil, false
+	}
+	return want, true
+}
+
+// joinListTypes returns the non-null list of the least element type taking
+// the elements of both lists l and r (see hm.MergeTypes).
+func joinListTypes(l, r hm.Type) (hm.Type, bool) {
+	ll, ok := l.(ListType)
+	if !ok {
+		return nil, false
+	}
+	rl, ok := r.(ListType)
+	if !ok {
+		return nil, false
+	}
+	merged, _, err := hm.MergeTypes(ll.Type, rl.Type)
+	if err != nil {
+		return nil, false
+	}
+	return hm.NonNullType{Type: ListType{merged}}, true
 }
 
 // checkConstrainedOperands validates the operands of an operator whose
@@ -1048,6 +1140,12 @@ func NewAddition(left, right Node, loc *SourceLocation) *Addition {
 			EvalFunc: additionEval,
 		},
 	}
+}
+
+// Infer infers a + b, which, concatenating lists, may be a list of the
+// elements expected of it when its operands are (see fitExpectedList).
+func (a *Addition) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	return a.infer(ctx, env, fresh, expectedTypeOf(ctx, a))
 }
 
 func (a *Addition) Walk(fn func(Node) bool) {

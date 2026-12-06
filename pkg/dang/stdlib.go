@@ -158,6 +158,28 @@ func registerStdlib() {
 			return ToValue(string(bytes))
 		})
 
+	// Int.range static: range(from: Int!, to: Int!) -> [Int!]!
+	//
+	// Half-open, like Random.int's min and max, so Int.range(0, xs.length)
+	// is xs's indexes and Int.range(0, n) has n elements.
+	StaticMethod(IntType, "range").
+		Doc("returns the integers from `from` up to but not including `to`, in order; empty when `to` is not greater than `from`. `Int.range(0, n).map { i => ... }` repeats something n times").
+		Example(`Int.range(1, 5)`).
+		Params(
+			"from", NonNull(IntType),
+			"to", NonNull(IntType),
+		).
+		Returns(NonNull(ListOf(NonNull(IntType)))).
+		Impl(func(ctx context.Context, args Args) (Value, error) {
+			from, to := args.GetInt("from"), args.GetInt("to")
+			// (Preallocating at most so much: to - from may be huge.)
+			elems := make([]Value, 0, min(max(to-from, 0), 1<<16))
+			for i := from; i < to; i++ {
+				elems = append(elems, IntValue{Val: i})
+			}
+			return ListValue{Elements: elems, ElemType: NonNull(IntType)}, nil
+		})
+
 	// String.toBase64 method: toBase64() -> String!
 	Method(StringType, "toBase64").
 		Doc("encodes the string's bytes as a standard (padded) base64 string").
@@ -331,71 +353,77 @@ func registerStdlib() {
 		})
 
 	// String.padRight method: padRight(width: Int!) -> String!
-	Method(StringType, "padRight").
-		Doc("pads the string with spaces on the right to reach the specified width, counted in characters (Unicode code points)").
-		Example(`"hé".padRight(5) + "|"`).
-		Params("width", NonNull(IntType)).
+	// String.padRight / padLeft / center: pad(width: Int!, fill: String! = " ") -> String!
+	//
+	// The width counts characters (Unicode code points), like length; fill
+	// is the one character padding is made of: `toString(n).padLeft(2, "0")`
+	// zero-pads a number.
+	for _, m := range []struct {
+		name, doc, example string
+		// left is how much of the padding goes on the left.
+		left func(total int) int
+	}{
+		{"padRight", "pads the string on the right with fill (a space by default) to reach the specified width, counted in characters (Unicode code points)", `"hé".padRight(5) + "|"`, func(int) int { return 0 }},
+		{"padLeft", "pads the string on the left with fill (a space by default) to reach the specified width, counted in characters (Unicode code points); `toString(7).padLeft(2, \"0\")` zero-pads a number", `toString(7).padLeft(3, "0")`, func(total int) int { return total }},
+		{"center", "centers the string within the specified width, counted in characters (Unicode code points), by padding with fill (a space by default) on both sides; an odd remainder goes on the right", `"hé".center(7) + "|"`, func(total int) int { return total / 2 }},
+	} {
+		Method(StringType, m.name).
+			Doc(m.doc).
+			Example(m.example).
+			Params(
+				"width", NonNull(IntType),
+				"fill", NonNull(StringType), StringValue{Val: " "},
+			).
+			Returns(NonNull(StringType)).
+			Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+				str := self.(StringValue).Val
+				width := args.GetInt("width")
+				fill := args.GetString("fill")
+				if utf8.RuneCountInString(fill) != 1 {
+					return nil, fmt.Errorf("%s: fill must be a single character, got %q", m.name, fill)
+				}
+				total := width - utf8.RuneCountInString(str)
+				// Already at or past the width: as it is.
+				if total <= 0 {
+					return ToValue(str)
+				}
+				left := m.left(total)
+				return ToValue(strings.Repeat(fill, left) + str + strings.Repeat(fill, total-left))
+			})
+	}
+
+	// String.slice method: slice(start: Int!, end: Int = null) -> String!
+	//
+	// By characters (code points), like length and truncate, so a slice
+	// never splits one.
+	Method(StringType, "slice").
+		Doc("returns the characters (Unicode code points) from start up to but not including end (the end of the string when null); a negative index counts back from the end, and indexes outside the string are clamped to it, so a slice is never an error: `\"hello\".slice(1, 3)` is \"el\", `\"hello\".slice(-3)` is \"llo\"").
+		Example(`"hello world".slice(6)`).
+		Params(
+			"start", NonNull(IntType),
+			"end", IntType, NullValue{},
+		).
 		Returns(NonNull(StringType)).
 		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
-			str := self.(StringValue).Val
-			width := args.GetInt("width")
-			count := utf8.RuneCountInString(str)
-
-			// If the string is already at or longer than the target width, return as-is
-			if count >= width {
-				return ToValue(str)
+			runes := []rune(self.(StringValue).Val)
+			n := len(runes)
+			clamp := func(i int) int {
+				if i < 0 {
+					i += n
+				}
+				return min(max(i, 0), n)
 			}
-
-			// Pad with spaces to reach the target width
-			padded := str + strings.Repeat(" ", width-count)
-			return ToValue(padded)
-		})
-
-	// String.padLeft method: padLeft(width: Int!) -> String!
-	Method(StringType, "padLeft").
-		Doc("pads the string with spaces on the left to reach the specified width, counted in characters (Unicode code points)").
-		Example(`"hé".padLeft(5) + "|"`).
-		Params("width", NonNull(IntType)).
-		Returns(NonNull(StringType)).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
-			str := self.(StringValue).Val
-			width := args.GetInt("width")
-			count := utf8.RuneCountInString(str)
-
-			// If the string is already at or longer than the target width, return as-is
-			if count >= width {
-				return ToValue(str)
+			start := clamp(args.GetInt("start"))
+			end := n
+			if v, ok := args.Get("end"); ok {
+				if iv, ok := v.(IntValue); ok {
+					end = clamp(iv.Val)
+				}
 			}
-
-			// Pad with spaces to reach the target width
-			padded := strings.Repeat(" ", width-count) + str
-			return ToValue(padded)
-		})
-
-	// String.center method: center(width: Int!) -> String!
-	Method(StringType, "center").
-		Doc("centers the string within the specified width, counted in characters (Unicode code points), by padding with spaces on both sides; an odd remainder goes on the right").
-		Example(`"hé".center(7) + "|"`).
-		Params("width", NonNull(IntType)).
-		Returns(NonNull(StringType)).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
-			str := self.(StringValue).Val
-			width := args.GetInt("width")
-			count := utf8.RuneCountInString(str)
-
-			// If the string is already at or longer than the target width, return as-is
-			if count >= width {
-				return ToValue(str)
+			if start >= end {
+				return ToValue("")
 			}
-
-			// Calculate padding needed
-			totalPad := width - count
-			leftPad := totalPad / 2
-			rightPad := totalPad - leftPad
-
-			// Center the string
-			centered := strings.Repeat(" ", leftPad) + str + strings.Repeat(" ", rightPad)
-			return ToValue(centered)
+			return ToValue(string(runes[start:end]))
 		})
 
 	// String.truncate method: truncate(length: Int!) -> String!
@@ -672,6 +700,99 @@ func registerStdlib() {
 			return ListValue{
 				Elements: sorted,
 				ElemType: list.ElemType,
+			}, nil
+		})
+
+	// List.max / List.min: max[a: Ordered] -> a?
+	//
+	// Bounded like sort: the elements must be orderable and non-null. An
+	// empty list has none, so the result is nullable, as find's is.
+	for _, m := range []struct {
+		name, doc, example string
+		greatest           bool
+	}{
+		{"max", "returns the greatest element, ordered as sort orders them (the first of equal ones), or null for an empty list", `[3, 1, 2].max`, true},
+		{"min", "returns the least element, ordered as sort orders them (the first of equal ones), or null for an empty list", `["b", "a", "c"].min`, false},
+	} {
+		Method(ListTypeModule, m.name).
+			Doc(m.doc).
+			Example(m.example).
+			Returns(Nullable(OrderedVar('a'))).
+			Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+				list := self.(ListValue)
+				v, err := extreme(list.Elements, list.Elements, m.greatest)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", m.name, err)
+				}
+				return v, nil
+			})
+	}
+
+	// List.maxBy / List.minBy: maxBy[k: Ordered](fn: \(a) -> k!) -> a?
+	//
+	// Keyed like sortBy: the block runs once per element, in order.
+	for _, m := range []struct {
+		name, doc, example string
+		greatest           bool
+	}{
+		{"maxBy", "returns the element whose key, computed by the block, is greatest (the first of equal ones), or null for an empty list; keys order like sortBy's", `["ccc", "a", "bb"].maxBy { s => s.length }`, true},
+		{"minBy", "returns the element whose key, computed by the block, is least (the first of equal ones), or null for an empty list; keys order like sortBy's", `["ccc", "a", "bb"].minBy { s => s.length }`, false},
+	} {
+		Method(ListTypeModule, m.name).
+			Doc(m.doc).
+			Example(m.example).
+			Block(hm.NewFnType(
+				NewRecordType("", Keyed[*hm.Scheme]{
+					Key:   "item",
+					Value: hm.NewScheme(nil, TypeVar('a')),
+				}),
+				NonNull(OrderedVar('k')),
+			)).
+			Returns(Nullable(TypeVar('a'))).
+			Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+				list := self.(ListValue)
+				if args.Block == nil {
+					return nil, fmt.Errorf("%s requires a block argument", m.name)
+				}
+				fn := *args.Block
+				keys := make([]Value, len(list.Elements))
+				for i, item := range list.Elements {
+					key, err := callFunc(ctx, fn, item)
+					if err != nil {
+						return nil, fmt.Errorf("%s key: %w", m.name, err)
+					}
+					keys[i] = key
+				}
+				v, err := extreme(list.Elements, keys, m.greatest)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", m.name, err)
+				}
+				return v, nil
+			})
+	}
+
+	// List.compact method: compact -> [a!]!
+	Method(ListTypeModule, "compact").
+		Doc("returns a new list without the null elements, whose elements are therefore non-null").
+		Example(`[1, null, 2].compact`).
+		Returns(NonNull(ListOf(NonNull(TypeVar('a'))))).
+		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+			list := self.(ListValue)
+			result := make([]Value, 0, len(list.Elements))
+			for _, item := range list.Elements {
+				if _, isNull := item.(NullValue); !isNull {
+					result = append(result, item)
+				}
+			}
+			elemType := list.ElemType
+			if elemType != nil {
+				if _, ok := elemType.(hm.NonNullType); !ok {
+					elemType = hm.NonNullType{Type: elemType}
+				}
+			}
+			return ListValue{
+				Elements: result,
+				ElemType: elemType,
 			}, nil
 		})
 

@@ -807,7 +807,9 @@ func (r *Reassignment) GetSourceLocation() *SourceLocation { return r.Loc }
 // compoundNullableAdvice is how to fix `x += v` on a nullable x: `!` and
 // rebinding to a local, the fixes for a nullable operand, don't apply to a
 // write target.
-const compoundNullableAdvice = "declare it non-null (with a default), or write `x = (x ?? default) + value`"
+func (r *Reassignment) compoundNullableAdvice() string {
+	return fmt.Sprintf("declare it non-null (with a default), or write `x = (x ?? default) %s value`", r.Modifier)
+}
 
 func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(r, func() (hm.Type, error) {
@@ -854,7 +856,8 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 
 		// Infer the type of the value (right-hand side)
 		valueCtx := ctx
-		if r.Modifier == "=" {
+		if r.Modifier == "=" || (r.Modifier == "+" && isListType(targetType)) {
+			// `xs += v` appends a list of xs's elements.
 			valueCtx = withExpectedType(ctx, r.Value, targetType)
 		}
 		valueType, err := r.Value.Infer(valueCtx, env, fresh)
@@ -880,12 +883,12 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			// A possibly-null value ends any narrowing of the target.
 			noteAssignment(ctx, env, r.Target, valueType)
 			return targetType, nil
-		case "+":
+		case "+", "-", "*", "/":
 			// `x += v` reads x as an operand, so a nullable target is a
 			// nullable operand; say how to fix it as a target, which `!` and
 			// rebinding to a local can't.
 			if knownNullable(targetType) {
-				advice := compoundNullableAdvice
+				advice := r.compoundNullableAdvice()
 				// `self.b.c += 1` with a nullable `b`: c itself may be
 				// non-null, and it's the receiver that needs the check.
 				if sel, ok := r.Target.(*Select); ok {
@@ -897,15 +900,14 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 				}
 				return nil, NewInferError(fmt.Errorf("compound assignment needs a non-null target, got %s: %s", targetType, advice), r.Target)
 			}
-			// For compound assignment, check that it's compatible with addition
-			// Create a temporary Addition node to check type compatibility
-			tempAddition := NewAddition(r.Target, r.Value, r.Loc)
-			sumType, err := tempAddition.Infer(withWriteRoot(ctx, r.Target), env, fresh)
+			// `x op= v` is `x = x op v`: check it as that operator.
+			op := r.compoundOperator()
+			sumType, err := op.Infer(withExpectedType(withWriteRoot(ctx, r.Target), op, targetType), env, fresh)
 			if err != nil {
 				return nil, fmt.Errorf("Reassignment.Infer: compound assignment: %w", err)
 			}
-			// The sum is what gets stored, so it must fit the target: Int! +
-			// Float! is a Float!, which an Int! can't hold.
+			// The result is what gets stored, so it must fit the target:
+			// Int! + Float! is a Float!, which an Int! can't hold.
 			if _, err := hm.Assignable(sumType, targetType); err != nil {
 				return nil, fmt.Errorf("Reassignment.Infer: cannot assign %s to %s: %w", sumType, targetType, err)
 			}
@@ -915,6 +917,26 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			return nil, fmt.Errorf("Reassignment.Infer: unsupported modifier %q", r.Modifier)
 		}
 	})
+}
+
+// compoundOperator returns the operator a compound assignment applies to
+// its target and value: `x -= v` is `x - v`.
+func (r *Reassignment) compoundOperator() Node {
+	switch r.Modifier {
+	case "-":
+		return NewSubtraction(r.Target, r.Value, r.Loc)
+	case "*":
+		return NewMultiplication(r.Target, r.Value, r.Loc)
+	case "/":
+		return NewDivision(r.Target, r.Value, r.Loc)
+	default:
+		return NewAddition(r.Target, r.Value, r.Loc)
+	}
+}
+
+// compoundSymbol is how a compound assignment is written: `+=`, `-=`, ...
+func (r *Reassignment) compoundSymbol() string {
+	return r.Modifier + "="
 }
 
 // checkInterfaceFieldWrite rejects a field write whose path runs through an
@@ -961,8 +983,8 @@ func (r *Reassignment) checkTargetShape() error {
 		return nil
 	case *NonNullAssert:
 		// `x! = v` / `x! += v` would assign to the assertion, not to x.
-		if r.Modifier == "+" {
-			return NewInferError(fmt.Errorf("cannot assign to a non-null assertion: drop the !, and if the target is nullable, %s", compoundNullableAdvice), t)
+		if r.Modifier != "=" {
+			return NewInferError(fmt.Errorf("cannot assign to a non-null assertion: drop the !, and if the target is nullable, %s", r.compoundNullableAdvice()), t)
 		}
 		return NewInferError(fmt.Errorf("cannot assign to a non-null assertion; assign to the expression without !"), t)
 	case *Index:
@@ -1039,7 +1061,7 @@ func (r *Reassignment) evalVariableAssignment(ctx context.Context, scope ValueSc
 		}
 		scope.Update(varName, value)
 		return value, nil
-	case "+":
+	case "+", "-", "*", "/":
 		// Compound assignment: x += value
 		currentValue, found, err := scope.Lookup(ctx, varName)
 		if err != nil {
@@ -1049,8 +1071,7 @@ func (r *Reassignment) evalVariableAssignment(ctx context.Context, scope ValueSc
 			return nil, fmt.Errorf("Reassignment.Eval: variable %q not found", varName)
 		}
 
-		// Perform addition using existing Addition logic
-		newValue, err := r.performAddition(currentValue, value, varName)
+		newValue, err := r.combine(currentValue, value, varName)
 		if err != nil {
 			return nil, err
 		}
@@ -1059,6 +1080,21 @@ func (r *Reassignment) evalVariableAssignment(ctx context.Context, scope ValueSc
 		return newValue, nil
 	default:
 		return nil, fmt.Errorf("Reassignment.Eval: unsupported modifier %q", r.Modifier)
+	}
+}
+
+// combine applies a compound assignment's operator to the target's current
+// value and the assigned value.
+func (r *Reassignment) combine(current, value Value, name string) (Value, error) {
+	switch r.Modifier {
+	case "-":
+		return subtractionEval(current, value)
+	case "*":
+		return multiplicationEval(current, value)
+	case "/":
+		return divisionEval(current, value)
+	default:
+		return r.performAddition(current, value, name)
 	}
 }
 
@@ -1153,7 +1189,7 @@ func (r *Reassignment) evalFieldAssignment(ctx context.Context, scope ValueScope
 	case "=":
 		// Simple assignment: obj.field = value
 		cowBind(currentObj, finalField, value)
-	case "+":
+	case "+", "-", "*", "/":
 		// Compound assignment: obj.field += value
 		currentValue, found, err := currentObj.Lookup(ctx, finalField)
 		if err != nil {
@@ -1163,8 +1199,7 @@ func (r *Reassignment) evalFieldAssignment(ctx context.Context, scope ValueScope
 			return nil, fmt.Errorf("field %q not found", finalField)
 		}
 
-		// Perform addition using existing Addition logic
-		newValue, err := r.performAddition(currentValue, value, finalField)
+		newValue, err := r.combine(currentValue, value, finalField)
 		if err != nil {
 			return nil, err
 		}

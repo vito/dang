@@ -91,10 +91,19 @@ func prepareFileScopes(ctx context.Context, files []*FileBlock, dirScope TypeSco
 type directoryPhase struct {
 	name string
 	fn   func(ctx context.Context, classified ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error)
+	// all, when set, runs the phase once across every file instead, for a
+	// phase that orders forms across files.
+	all func(ctx context.Context, scopes []fileScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error)
 }
 
 func runDirectoryPhases(ctx context.Context, scopes []fileScope, fresh hm.Fresher, errs *InferenceErrors, phases []directoryPhase) {
 	for _, phase := range phases {
+		if phase.all != nil {
+			if _, err := phase.all(ctx, scopes, fresh, errs); err != nil {
+				errs.Add(fmt.Errorf("%s phase failed: %w", phase.name, err))
+			}
+			continue
+		}
 		for _, scope := range scopes {
 			if _, err := phase.fn(ctx, scope.classified, scope.typeScope, fresh, errs); err != nil {
 				errs.Add(fmt.Errorf("%s phase failed: %w", phase.name, err))
@@ -107,58 +116,59 @@ func runDirectoryPhases(ctx context.Context, scopes []fileScope, fresh hm.Freshe
 // API. Body inference is skipped, matching DeclareFormsWithPhases. Phase order
 // is critical: type names → signatures.
 var declarationPhases = []directoryPhase{
-	{"type names", func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+	{name: "type names", fn: func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 		return inferTypeNamesPhaseResilient(ctx, c.Types, env, fresh, errs)
 	}},
-	{"directives", func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+	{name: "directives", fn: func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 		return inferDirectivesPhaseResilient(ctx, c.Directives, env, fresh, errs)
 	}},
-	{"constants", func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+	{name: "constants", fn: func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 		return inferConstantsPhaseResilient(ctx, c.Constants, env, fresh, errs)
 	}},
-	{"variable signatures", func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+	{name: "variable signatures", fn: func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 		return declareVariableSignaturesPhaseResilient(ctx, c.Variables, env, fresh, errs)
 	}},
-	{"type signatures", func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+	{name: "type signatures", fn: func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 		return declareTypeSignaturesPhaseResilient(ctx, c.Types, env, fresh, errs)
 	}},
-	{"function signatures", func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+	{name: "function signatures", fn: func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 		return declareFunctionSignaturesPhaseResilient(ctx, c.Functions, env, fresh, errs)
 	}},
 }
 
-// variablePhase is broken out (rather than living inline in bodyPhases) so
-// the LSP focused path can run it for sibling files without paying for the
-// rest of body inference. Siblings need it because declaration-phase
+// variablePhase lets the LSP focused path infer sibling files' variables
+// without paying for the rest of body inference (bodyPhases infers them
+// together with type bodies). Siblings need it because declaration-phase
 // signatures don't cover `pub answer = expr` (no annotation) — without the
 // variables phase, the active file's references to such a sibling export
 // show up as "not found".
 var variablePhase = []directoryPhase{
-	{"variables", func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+	{name: "variables", fn: func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 		return inferVariablesPhaseResilient(ctx, c.Variables, env, fresh, errs)
 	}},
 }
 
 // bodyPhases are the post-declaration phases that walk into bodies. Order
-// matters: type bodies first (so method return types are pinned), then
-// variables (which may reference method types), then function bodies, then
-// non-declarations.
-var bodyPhases = slices.Concat(
-	[]directoryPhase{
-		{"type bodies", func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
-			return inferTypeBodiesPhaseResilient(ctx, c.Types, env, fresh, errs)
-		}},
-	},
-	variablePhase,
-	[]directoryPhase{
-		{"function bodies", func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
-			return inferFunctionBodiesPhaseResilient(ctx, c.Functions, env, fresh, errs)
-		}},
-		{"non-declarations", func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
-			return inferNonDeclarationsPhaseResilient(ctx, c.NonDeclarations, env, fresh, errs)
-		}},
-	},
-)
+// matters: type bodies and variables first, together in dependency order
+// across files (a method may read an unannotated variable, and a variable an
+// unannotated field; see inferTypeBodiesAndVariablesResilient), then function
+// bodies, then non-declarations.
+var bodyPhases = []directoryPhase{
+	{name: "types and variables", all: func(ctx context.Context, scopes []fileScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+		var types, variables []scopedForm
+		for _, scope := range scopes {
+			types = append(types, scopedForms(scope.classified.Types, scope.typeScope)...)
+			variables = append(variables, scopedForms(scope.classified.Variables, scope.typeScope)...)
+		}
+		return inferTypeBodiesAndVariablesResilient(ctx, types, variables, fresh, errs)
+	}},
+	{name: "function bodies", fn: func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+		return inferFunctionBodiesPhaseResilient(ctx, c.Functions, env, fresh, errs)
+	}},
+	{name: "non-declarations", fn: func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+		return inferNonDeclarationsPhaseResilient(ctx, c.NonDeclarations, env, fresh, errs)
+	}},
+}
 
 // inferencePhases mirrors InferFormsWithPhases but with each phase reachable
 // per-file. Phase order is critical: declarations before bodies.
