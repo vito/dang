@@ -1,0 +1,227 @@
+import HTML
+import Live
+import Test
+
+# r4-web's round-6 probe: the users admin a web developer would write first.
+# A list that loads (loading and error states), a form that creates a user
+# (an input record, an optimistic row, rolled back on failure), a rename
+# (a partial update input), and a remove that refetches the list after the
+# write and ignores a second click while the first is pending.
+
+"""
+What the app shows of a user: the type of a row's data too.
+"""
+fragment Row on User {{ id, name, age }}
+
+"""
+The list, as data: nothing sent until it is fetched.
+"""
+let everyone: GraphQL.Query[[Row!]!]! { users.{{ ...Row }} }
+
+enum Phase {
+  LOADING
+  READY
+  FAILED
+}
+
+type Item {
+  id: ID!
+  name: String!
+  age: Int = null
+
+  """
+  An optimistic row, or one a write is pending on.
+  """
+  pending: Boolean! = false
+}
+
+let item(r: Row!): Item! { Item(r.id, r.name, age: r.age) }
+
+type Load {
+}
+
+type Loaded {
+  rows: [Row!]!
+}
+
+type LoadFailed {
+  reason: String!
+}
+
+type Name {
+  text: String!
+}
+
+type Email {
+  text: String!
+}
+
+type Age {
+  text: String!
+}
+
+type Submit {
+}
+
+type Created {
+  temp: ID!
+  row: Row!
+}
+
+type CreateFailed {
+  temp: ID!
+  name: String!
+  reason: String!
+}
+
+type Rename {
+  id: ID!
+}
+
+type Renamed {
+  id: ID!
+  name: String!
+}
+
+type Remove {
+  id: ID!
+}
+
+type Removed {
+  rows: [Row!]!
+}
+
+type WriteFailed {
+  id: ID!
+  reason: String!
+}
+
+union Msg = Load | Loaded | LoadFailed | Name | Email | Age | Submit | Created | CreateFailed | Rename | Renamed | Remove | Removed | WriteFailed
+
+type Admin implements Component[Msg!] {
+  phase: Phase! = Phase.LOADING
+  items: [Item!]! = []
+  error: String = null
+  name: String! = ""
+  email: String! = ""
+  age: String! = ""
+  temps: Int! = 0
+
+  update(msg: Msg!): Admin! {
+    case (msg) {
+      l: Load! => {
+        phase = Phase.LOADING
+        emit fetch(everyone).map { rows => Loaded(rows) }.rescuing { e => LoadFailed(e.message) }
+      }
+      l: Loaded! => {
+        phase = Phase.READY
+        items = l.rows.map { r => item(r) }
+      }
+      f: LoadFailed! => {
+        phase = Phase.FAILED
+        error = f.reason
+      }
+      n: Name! => { name = n.text }
+      e: Email! => { email = e.text }
+      a: Age! => { age = a.text }
+      s: Submit! => {
+        if (name.trimSpace == "") { return self }
+        # Optimistic: the row shows at once, pending, under a temporary id.
+        temps += 1
+        let temp = "temp:${temps}" :: ID!
+        let years = if (age == "") { null } else { age.toInt rescue null }
+        let wanted = name.trimSpace
+        items += [Item(temp, wanted, age: years, pending: true)]
+        error = null
+        emit send(
+          Mutation.createUser(input: {{name: wanted, email: email, age: years}}).{{ ...Row }},
+        ).map { u => Created(temp, u) }.rescuing { e => CreateFailed(temp, wanted, e.message) }
+        name = ""
+        email = ""
+        age = ""
+      }
+      c: Created! => {
+        items = items.map { i => if (i.id == c.temp) { item(c.row) } else { i } }
+      }
+      c: CreateFailed! => {
+        # Rolled back: the row goes, the form gets its name back.
+        items = items.reject { i => i.id == c.temp }
+        name = c.name
+        error = "could not add ${c.name}: ${c.reason}"
+      }
+      r: Rename! => {
+        if (busy(r.id) or name.trimSpace == "") { return self }
+        let to = name.trimSpace
+        items = marked(r.id)
+        emit send(
+          Mutation.updateUser(id: r.id, input: UpdateUserInput(name: to)).{{ name }},
+        ).map { u => Renamed(r.id, u!.name) }.rescuing { e => WriteFailed(r.id, e.message) }
+      }
+      r: Renamed! => {
+        items = items.map { i =>
+          if (i.id == r.id) { Item(i.id, r.name, age: i.age) } else { i }
+        }
+        name = ""
+      }
+      r: Remove! => {
+        # A second click while the first is pending is ignored.
+        if (busy(r.id)) { return self }
+        items = marked(r.id)
+        # Refetch after the write: the list as the server has it.
+        emit send(Mutation.deleteUser(id: r.id)).andThen { gone => fetch(everyone) }.map { rows =>
+          Removed(rows)
+        }.rescuing { e => WriteFailed(r.id, e.message) }
+      }
+      r: Removed! => { items = r.rows.map { x => item(x) } }
+      w: WriteFailed! => {
+        items = items.map { i => if (i.id == w.id) { Item(i.id, i.name, age: i.age) } else { i } }
+        error = "${w.id}: ${w.reason}"
+      }
+    }
+    self
+  }
+
+  busy(id: ID!): Boolean! { items.any { i => i.id == id and i.pending } }
+
+  # The items with a write pending on one. (First written as a method that
+  # set items and returned self, called as a statement, `mark(r.id)`: that
+  # changes a copy, silently, so nothing was ever pending.)
+  let marked(id: ID!): [Item!]! {
+    items.map { i =>
+      if (i.id == id) { Item(i.id, i.name, age: i.age, pending: true) } else { i }
+    }
+  }
+
+  view: Node[Msg!]! {
+    section {[
+      p(
+        case (phase) {
+          LOADING => "loading…"
+          READY => "${items.length} users"
+          FAILED => "could not load"
+        },
+        class: "status",
+      ),
+      form(on: [onSubmit(Submit)]) {[
+        input(value: name, placeholder: "name", on: [onInput { v => Name(v) }]),
+        input(value: email, placeholder: "email", on: [onInput { v => Email(v) }]),
+        input(value: age, placeholder: "age", on: [onInput { v => Age(v) }]),
+        button("Add"),
+      ]},
+      ul { items.map { i => row(i) } },
+      button("Remove a user who isn't there", type: BUTTON, on: [onClick(Remove("User:404"))]),
+      p(error ?? "", class: "error"),
+    ]}
+  }
+}
+
+let row(i: Item!): Element[Msg!]! {
+  let years = i.age
+  li(class: if (i.pending) { "pending" } else { null }) {[
+    span(if (years == null) { i.name } else { "${i.name} (${years})" }),
+    button("Rename", disabled: i.pending, on: [onClick(Rename(i.id))]),
+    button("Remove", disabled: i.pending, on: [onClick(Remove(i.id))]),
+  ]}
+}
+
+let live = start(Admin, init: Load)

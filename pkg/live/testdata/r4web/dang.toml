@@ -1,0 +1,8 @@
+dang = "2.5"
+
+target = "web"
+
+# The test suite's GraphQL server (tests/gqlserver), started for the app.
+[imports.Test]
+schema = "../../../../tests/gqlserver/schema.graphqls"
+service = ["go", "run", "../../../../tests/gqlserver/service"]
