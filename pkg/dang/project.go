@@ -425,6 +425,12 @@ func (s *serviceProcess) MakeRequest(ctx context.Context, req *graphql.Request, 
 	return s.delegate.MakeRequest(ctx, req, resp)
 }
 
+// serviceStartTimeout bounds how long a `service` import may take to print
+// its configuration. It includes building the command when it is a `go run`,
+// which on a loaded machine (CI running test packages in parallel) can take
+// well over 30 seconds.
+const serviceStartTimeout = 2 * time.Minute
+
 func (s *serviceProcess) start(ctx context.Context) (graphql.Client, error) {
 	if s.depth >= maxServiceDepth {
 		return nil, fmt.Errorf("service recursion depth exceeded (%d)", maxServiceDepth)
@@ -504,9 +510,9 @@ func (s *serviceProcess) start(ctx context.Context) (graphql.Client, error) {
 	case err := <-errCh:
 		_ = killProcessGroup(cmd)
 		return nil, err
-	case <-time.After(30 * time.Second):
+	case <-time.After(serviceStartTimeout):
 		_ = killProcessGroup(cmd)
-		return nil, fmt.Errorf("timed out waiting for service configuration")
+		return nil, fmt.Errorf("timed out after %s waiting for service configuration", serviceStartTimeout)
 	}
 
 	return s.resolve(ctx, source)
