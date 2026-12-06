@@ -3233,7 +3233,7 @@ func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *intros
 		if result == nil {
 			return NullValue{}, nil
 		}
-		return nil, fmt.Errorf("expected map or slice from GraphQL inline fragment query, got %T", result)
+		return nil, materializeError(path, "expected object, got %s", decodedKind(result))
 	}
 
 	typeName, ok := resultMap["__typename"].(string)
@@ -3309,11 +3309,7 @@ func (field *FieldSelection) convertResult(raw any, schemaField *introspection.F
 		// convertGraphQLResultToModule).
 		return sel.convertGraphQLResultToModule(raw, sel.Fields, schema, schemaField, typeScope, client, at)
 	}
-	val, err := graphQLResultToValue(raw, typeRef, expectedType, schema, typeScope, client)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", at, err)
-	}
-	return val, nil
+	return graphQLResultToValue(raw, typeRef, expectedType, schema, typeScope, client, at)
 }
 
 // gqlCheckNulls raises a null at path in a GraphQL response where ref, the
@@ -3675,23 +3671,22 @@ func (o *ObjectSelection) convertGraphQLResultToModule(result any, fields []*Fie
 		return ListValue{Elements: elements, ElemType: recordedOr(recordedElemType(o.GetInferredType()))}, nil
 	}
 
-	resultObject := NewObject(o.Inferred)
-
-	// Convert GraphQL result to Dang values
-	if resultMap, ok := result.(map[string]any); ok {
-		for _, field := range fields {
-			// The response is keyed by the output name (alias when present),
-			// while schema lookups use the underlying field name.
-			outKey := field.OutputKey()
-			nestedField := o.getFieldFromParent(field.Name, parentField, schema)
-			val, err := field.convertResult(resultMap[outKey], nestedField, schema, typeScope, client, path)
-			if err != nil {
-				return nil, err
-			}
-			resultObject.Bind(outKey, val, PublicVisibility)
-		}
+	resultMap, ok := result.(map[string]any)
+	if !ok {
+		return nil, materializeError(path, "expected object, got %s", decodedKind(result))
 	}
-
+	resultObject := NewObject(o.Inferred)
+	for _, field := range fields {
+		// The response is keyed by the output name (alias when present),
+		// while schema lookups use the underlying field name.
+		outKey := field.OutputKey()
+		nestedField := o.getFieldFromParent(field.Name, parentField, schema)
+		val, err := field.convertResult(resultMap[outKey], nestedField, schema, typeScope, client, path)
+		if err != nil {
+			return nil, err
+		}
+		resultObject.Bind(outKey, val, PublicVisibility)
+	}
 	return resultObject, nil
 }
 

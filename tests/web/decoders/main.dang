@@ -7,7 +7,8 @@
 #     type pattern, which `case … else` takes;
 #   - an enum value the schema lacks is a value of the enum all the same;
 #   - a null where the schema allows none raises, naming where it is in the
-#     response, and a field the response leaves out is null.
+#     response, and a field the response leaves out is null;
+#   - a value of the wrong kind raises, naming where it is too.
 #
 # A schema grows: code checked against today's shouldn't break on the union
 # members and enum values of tomorrow's. A null where the schema promised
@@ -203,3 +204,106 @@ let tagAt = outcome {
 }
 print("maybe.tags: " + tagAt)
 assert { tagAt == "raised: maybe.tags[1]: null is not allowed for String!" }
+
+# Values of the wrong kind: a root field's, a list element's, a selected
+# field's, each raising worded alike in both backends, naming where it is.
+let countQ = GraphQL.query { count }
+[
+  {{
+    response: """{"data": {"f0": 99999999999999999999}}""",
+    want: "raised: count: expected integral number for Int, got \"99999999999999999999\""
+  }},
+  {{
+    response: """{"data": {"f0": 1.5}}""",
+    want: "raised: count: expected integral number for Int, got \"1.5\""
+  }},
+  {{
+    response: """{"data": {"f0": "7"}}""",
+    want: "raised: count: expected int, got string"
+  }},
+].each { c =>
+  let got = outcome { toString(countQ.decode(c.response)) }
+  print("count: " + got)
+  assert { got == c.want }
+}
+
+let countsQ = GraphQL.query { counts }
+let countAt = outcome {
+  toString(countsQ.decode("""{"data": {"f0": [1, "x"]}}"""))
+}
+print("counts: " + countAt)
+assert { countAt == "raised: counts[1]: expected int, got string" }
+
+let ratioQ = GraphQL.query { ratio }
+[
+  {{
+    response: """{"data": {"f0": "x"}}""",
+    want: "raised: ratio: expected number, got string"
+  }},
+  {{
+    response: """{"data": {"f0": 1e400}}""",
+    want: "raised: ratio: invalid number \"1e400\""
+  }},
+].each { c =>
+  let got = outcome { toString(ratioQ.decode(c.response)) }
+  print("ratio: " + got)
+  assert { got == c.want }
+}
+
+let flagQ = GraphQL.query { flag }
+let flagKind = outcome {
+  toString(flagQ.decode("""{"data": {"f0": "yes"}}"""))
+}
+print("flag: " + flagKind)
+assert { flagKind == "raised: flag: expected boolean, got string" }
+
+let statusKind = outcome {
+  toString(statusQuery.decode("""{"data": {"f0": 3}}"""))
+}
+print("status: " + statusKind)
+assert { statusKind == "raised: status: expected string for enum Status, got number" }
+
+let statusesKind = outcome {
+  toString(statusesQuery.decode("""{"data": {"f0": ["UP", 3]}}"""))
+}
+print("statuses: " + statusesKind)
+assert { statusesKind == "raised: statuses[1]: expected string for enum Status, got number" }
+
+[
+  {{
+    response: """{"data": {"f0": [{"name": 3, "tags": []}]}}""",
+    want: "raised: users[0].name: expected string, got number"
+  }},
+  {{
+    response: """{"data": {"f0": [{"name": "a", "nick": true, "tags": []}]}}""",
+    want: "raised: users[0].nick: expected string, got boolean"
+  }},
+  {{
+    response: """{"data": {"f0": [{"name": "a", "tags": ["a", 3]}]}}""",
+    want: "raised: users[0].tags[1]: expected string, got number"
+  }},
+  {{
+    response: """{"data": {"f0": [3]}}""",
+    want: "raised: users[0]: expected object, got number"
+  }},
+].each { c =>
+  let got = outcome { toString(usersQuery.decode(c.response)) }
+  print("users, wrong kind: " + got)
+  assert { got == c.want }
+}
+
+let hitKind = outcome { toString(hits.decode("""{"data": {"f0": [3]}}""")) }
+print("union member, wrong kind: " + hitKind)
+assert { hitKind == "raised: search[0]: expected object, got number" }
+
+let titleKind = outcome {
+  toString(maybeTitle.decode("""{"data": {"f0": {"best": {"title": 3}}}}"""))
+}
+print("maybe.best.title, wrong kind: " + titleKind)
+assert { titleKind == "raised: maybe.best.title: expected string, got number" }
+
+let tagKind = outcome {
+  toString(maybeTags.decode("""{"data": {"f0": {"tags": ["a", 3]}}}"""))
+}
+print("maybe.tags, wrong kind: " + tagKind)
+assert { tagKind == "raised: maybe.tags[1]: expected string, got number" }

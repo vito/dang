@@ -5,6 +5,10 @@ type Query {
   status: Status!
   statuses: [Status!]!
   search: [Result!]!
+  count: Int!
+  counts: [Int!]!
+  ratio: Float!
+  flag: Boolean!
 }
 
 type User {

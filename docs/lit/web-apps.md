@@ -432,9 +432,10 @@ so it raises:
   to none of the others, and ordered after them
 - a null, or a field left out, where the schema allows none raises an error
   naming where it is: `users[1].name: null is not allowed for String!`; so
-  does a value that isn't a list where the schema says one is. Down a chain
-  like `maybe.best.title`, a nullable field answering null makes the data
-  null.
+  does a value of the wrong kind, such as a string where an Int is due
+  (`count: expected int, got string`) or a value that isn't a list where the
+  schema says one is. Down a chain like `maybe.best.title`, a nullable field
+  answering null makes the data null.
 
 The web suite's `tests/web/decoders` holds both to it.
 

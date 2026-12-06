@@ -2303,16 +2303,19 @@ function $gqMat(raw, s, path) {
   if (typeof s === "string") {
     switch (s) {
       case "i": {
-        const n = raw instanceof $Num ? $numInt(raw.s) : undefined;
+        if (!(raw instanceof $Num)) fail("expected int, got " + $dataKind(raw));
+        const n = $numInt(raw.s);
         if (n === undefined) {
-          if (raw instanceof $Num && $rat(raw.s) && $rat(raw.s).d === 1n) fail("integer " + raw.s + " is outside the JS backend's 53-bit Int range");
-          fail("expected int, got " + $dataKind(raw));
+          const r = $rat(raw.s);
+          if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) fail("integer " + raw.s + " is outside the JS backend's 53-bit Int range");
+          fail("expected integral number for Int, got " + $goQuote(raw.s));
         }
         return n;
       }
       case "f": {
-        const f = raw instanceof $Num ? $numFloat(raw.s) : undefined;
-        if (f === undefined) fail("expected number, got " + $dataKind(raw));
+        if (!(raw instanceof $Num)) fail("expected number, got " + $dataKind(raw));
+        const f = $numFloat(raw.s);
+        if (f === undefined || !Number.isFinite(f)) fail("invalid number " + $goQuote(raw.s));
         return f;
       }
       case "s":
@@ -2327,7 +2330,7 @@ function $gqMat(raw, s, path) {
   }
   switch (s[0]) {
     case "e":
-      if (typeof raw !== "string") fail("expected string, got " + $dataKind(raw));
+      if (typeof raw !== "string") fail("expected string for enum " + s[1].$name + ", got " + $dataKind(raw));
       return $enumValue(s[1], raw);
     case "l":
       if (!Array.isArray(raw)) fail("expected array, got " + $dataKind(raw));
@@ -2335,7 +2338,8 @@ function $gqMat(raw, s, path) {
     case "r":
       return $gqRec(raw, s[1], s[2], path);
     case "u": {
-      const t = raw instanceof Map ? raw.get("__typename") : undefined;
+      if (!(raw instanceof Map)) fail("expected object, got " + $dataKind(raw));
+      const t = raw.get("__typename");
       if (typeof t !== "string") fail("missing __typename");
       const frag = Object.prototype.hasOwnProperty.call(s[1], t) ? s[1][t] : null;
       if (!frag) return $gqRec(raw, s[2], s[3], path);

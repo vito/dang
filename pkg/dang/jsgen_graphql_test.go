@@ -137,7 +137,7 @@ func TestJSGraphQL(t *testing.T) {
 		`"names":["ann","bo"]`,
 		`"both":"hi DOWN true"`,
 		`"kinds":["user ann 2.0","post news"]`,
-		`integer 9007199254740993 is outside the JS backend's 53-bit Int range"`,
+		`"huge":"raised: big: integer 9007199254740993 is outside the JS backend's 53-bit Int range"`,
 		`"failing":"nope at f0.0: {\"a\":1,\"code\":\"NOPE\"}"`,
 	} {
 		require.Contains(t, got, want)

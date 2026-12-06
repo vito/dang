@@ -1045,12 +1045,12 @@ func (n *queryBlockNode) decodeRoot(ctx context.Context, s *queryShape, raw any)
 	case s.sel != nil:
 		v, err = s.sel.convertGraphQLResultToModule(raw, s.sel.Fields, p.schema, last, p.types, nil, path)
 	default:
-		v, err = queryMapLists(raw, s.listed, func(raw any) (Value, error) {
+		v, err = queryMapLists(raw, s.listed, path, func(raw any, path string) (Value, error) {
 			if raw == nil {
 				// Where its type allows it (see gqlCheckNulls).
 				return NullValue{}, nil
 			}
-			return graphQLResultToValue(raw, last.TypeRef, "", p.schema, p.types, nil)
+			return graphQLResultToValue(raw, last.TypeRef, "", p.schema, p.types, nil, path)
 		})
 	}
 	if err != nil {
@@ -1074,21 +1074,22 @@ func queryDig(v any, key string) any {
 	return nil
 }
 
-// queryMapLists applies conv under depth levels of lists.
-func queryMapLists(raw any, depth int, conv func(any) (Value, error)) (Value, error) {
+// queryMapLists applies conv under depth levels of lists, raw being at path
+// in the response.
+func queryMapLists(raw any, depth int, path string, conv func(raw any, path string) (Value, error)) (Value, error) {
 	if depth == 0 {
-		return conv(raw)
+		return conv(raw, path)
 	}
 	if raw == nil {
 		return NullValue{}, nil
 	}
 	items, ok := raw.([]any)
 	if !ok {
-		return nil, fmt.Errorf("expected a list, got %T", raw)
+		return nil, materializeError(path, "expected array, got %s", decodedKind(raw))
 	}
 	vals := make([]Value, len(items))
 	for i, item := range items {
-		v, err := queryMapLists(item, depth-1, conv)
+		v, err := queryMapLists(item, depth-1, joinIndexPath(path, i), conv)
 		if err != nil {
 			return nil, err
 		}

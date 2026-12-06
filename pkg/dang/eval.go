@@ -333,7 +333,7 @@ func (g GraphQLFunction) Call(ctx context.Context, scope ValueScope, args map[st
 			return NullValue{}, nil
 		}
 
-		return graphQLResultToValue(result, g.Field.TypeRef, g.Field.Directives.ExpectedType(), g.Schema, g.TypeScope, g.Client)
+		return graphQLResultToValue(result, g.Field.TypeRef, g.Field.Directives.ExpectedType(), g.Schema, g.TypeScope, g.Client, g.Field.Name)
 	}
 
 	// For non-scalar types, return a GraphQLValue that can be further selected
@@ -1336,7 +1336,11 @@ func isListTypeRef(typeRef *introspection.TypeRef) bool {
 	return typeRef != nil && typeRef.Kind == introspection.TypeKindList
 }
 
-func graphQLResultToValue(raw any, typeRef *introspection.TypeRef, expectedType string, schema *introspection.Schema, typeScope TypeScope, client graphql.Client) (Value, error) {
+// graphQLResultToValue converts raw, the value at path in a GraphQL response
+// of a field of type typeRef. Its errors name path, worded as the JS
+// backend's decoder words them ($gqMat), and as decoding data words them
+// (materializeDecoded).
+func graphQLResultToValue(raw any, typeRef *introspection.TypeRef, expectedType string, schema *introspection.Schema, typeScope TypeScope, client graphql.Client, path string) (Value, error) {
 	if typeRef == nil {
 		return ToValue(raw)
 	}
@@ -1344,22 +1348,22 @@ func graphQLResultToValue(raw any, typeRef *introspection.TypeRef, expectedType 
 	switch typeRef.Kind {
 	case introspection.TypeKindNonNull:
 		if raw == nil {
-			return nil, fmt.Errorf("null is not allowed for %s", getTypeName(typeRef))
+			return nil, materializeError(path, "null is not allowed for %s", gqlTypeString(typeRef))
 		}
-		return graphQLResultToValue(raw, typeRef.OfType, expectedType, schema, typeScope, client)
+		return graphQLResultToValue(raw, typeRef.OfType, expectedType, schema, typeScope, client, path)
 	case introspection.TypeKindList:
 		if raw == nil {
 			return NullValue{}, nil
 		}
 		items, ok := raw.([]any)
 		if !ok {
-			return nil, fmt.Errorf("expected list for GraphQL %s, got %T", getTypeName(typeRef), raw)
+			return nil, materializeError(path, "expected array, got %s", decodedKind(raw))
 		}
 		values := make([]Value, len(items))
 		for i, item := range items {
-			converted, err := graphQLResultToValue(item, typeRef.OfType, expectedType, schema, typeScope, client)
+			converted, err := graphQLResultToValue(item, typeRef.OfType, expectedType, schema, typeScope, client, joinIndexPath(path, i))
 			if err != nil {
-				return nil, fmt.Errorf("converting list element %d: %w", i, err)
+				return nil, err
 			}
 			values[i] = converted
 		}
@@ -1380,7 +1384,7 @@ func graphQLResultToValue(raw any, typeRef *introspection.TypeRef, expectedType 
 	case "String", "ID":
 		str, ok := raw.(string)
 		if !ok {
-			return nil, fmt.Errorf("expected string for GraphQL %s, got %T", typeRef.Name, raw)
+			return nil, materializeError(path, "expected string, got %s", decodedKind(raw))
 		}
 		if typeRef.Name == "ID" && expectedType != "" {
 			// @expectedType makes an ID-returning field infer as the object it
@@ -1396,19 +1400,19 @@ func graphQLResultToValue(raw any, typeRef *introspection.TypeRef, expectedType 
 			if val == nil {
 				// The raw ID string is not a value of the object type the
 				// field is typed as, so don't pass it off as one.
-				return nil, fmt.Errorf("cannot load %s from ID %q: the schema has no node(id: ID!) field that can return it", expectedType, str)
+				return nil, materializeError(path, "cannot load %s from ID %q: the schema has no node(id: ID!) field that can return it", expectedType, str)
 			}
 			return val, nil
 		}
 		return StringValue{Val: str}, nil
 	case "Int":
-		return graphQLIntResultToValue(raw)
+		return graphQLIntResultToValue(raw, path)
 	case "Float":
-		return graphQLFloatResultToValue(raw)
+		return graphQLFloatResultToValue(raw, path)
 	case "Boolean":
 		b, ok := raw.(bool)
 		if !ok {
-			return nil, fmt.Errorf("expected boolean for GraphQL Boolean, got %T", raw)
+			return nil, materializeError(path, "expected boolean, got %s", decodedKind(raw))
 		}
 		return BoolValue{Val: b}, nil
 	}
@@ -1419,7 +1423,7 @@ func graphQLResultToValue(raw any, typeRef *introspection.TypeRef, expectedType 
 			case introspection.TypeKindEnum:
 				str, ok := raw.(string)
 				if !ok {
-					return nil, fmt.Errorf("expected string for enum %s, got %T", typeRef.Name, raw)
+					return nil, materializeError(path, "expected string for enum %s, got %s", typeRef.Name, decodedKind(raw))
 				}
 				if typeScope == nil {
 					return nil, fmt.Errorf("enum type %s not found", typeRef.Name)
@@ -1460,26 +1464,26 @@ func graphQLResultToValue(raw any, typeRef *introspection.TypeRef, expectedType 
 // number to a Dang value. GraphQL responses are decoded with UseNumber (see
 // querybuilder.unpack), so numbers arrive as json.Number, which converts to
 // DataNumber to share decodedNumberToInt with decoded data.
-func graphQLIntResultToValue(raw any) (Value, error) {
+func graphQLIntResultToValue(raw any, path string) (Value, error) {
 	num, ok := raw.(json.Number)
 	if !ok {
-		return nil, fmt.Errorf("expected number for GraphQL Int, got %T", raw)
+		return nil, materializeError(path, "expected int, got %s", decodedKind(raw))
 	}
 	val, err := decodedNumberToInt(DataNumber(num))
 	if err != nil {
-		return nil, fmt.Errorf("expected integral number for GraphQL Int, got %q", num.String())
+		return nil, materializeError(path, "expected integral number for Int, got %q", num.String())
 	}
 	return IntValue{Val: val}, nil
 }
 
-func graphQLFloatResultToValue(raw any) (Value, error) {
+func graphQLFloatResultToValue(raw any, path string) (Value, error) {
 	num, ok := raw.(json.Number)
 	if !ok {
-		return nil, fmt.Errorf("expected number for GraphQL Float, got %T", raw)
+		return nil, materializeError(path, "expected number, got %s", decodedKind(raw))
 	}
 	val, err := num.Float64()
 	if err != nil {
-		return nil, fmt.Errorf("invalid number %q", num.String())
+		return nil, materializeError(path, "invalid number %q", num.String())
 	}
 	return FloatValue{Val: val}, nil
 }
