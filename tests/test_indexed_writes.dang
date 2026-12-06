@@ -256,4 +256,41 @@ assert { loads.map { l => l.hits } == [0, 1, 0] }
 assert { loads.findIndex { l => l.name == "z" } == null }
 assert { [3, 8, 5].findIndex { x => x > 4 } == 1 }
 
+# A write used as a value is the value it stored, as its type says: the
+# element or field written, not the copy of the root.
+type Counter {
+  n: Int! = 1
+}
+
+let setAt: Int! {
+  let ws = [1, 2]
+  ws[0] = 5
+}
+
+let bumpAt: Int! {
+  let ws = [1, 2]
+  ws[1] += 4
+}
+
+let bumpKey: Int! {
+  let m = ["a": 1]
+  m["a"] *= 3
+}
+
+let setField: Int! {
+  let c = Counter
+  c.n = 7
+}
+
+let bumpField: Int! {
+  let cs = [Counter]
+  cs[0].n += 7
+}
+
+assert { setAt == 5 }
+assert { bumpAt == 6 }
+assert { bumpKey == 3 }
+assert { setField == 7 }
+assert { bumpField == 8 }
+
 print("Indexed write tests passed!")

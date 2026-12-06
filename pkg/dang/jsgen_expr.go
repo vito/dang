@@ -2452,10 +2452,16 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 			reads = append(reads, readLink(d))
 		}
 	}
+	// The write's value is the element it stores, as in the interpreter:
+	// for a compound write, the combined value, held to return it.
 	expr := val
 	if r.Modifier != "=" {
-		expr = combine(readLink(n - 1))
+		expr = g.spill(fn, combine(readLink(n-1)))
+	} else if val == rootWrite {
+		// `r.next = r`: the root is about to change under its name.
+		expr = g.spill(fn, val)
 	}
+	stored := expr
 	for d := n - 1; d >= 0; d-- {
 		if p.links[d].index == nil {
 			expr = "$set(" + reads[d] + ", " + jsQuote(p.links[d].field) + ", " + expr + ")"
@@ -2464,6 +2470,6 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 		}
 	}
 	fn.emit(rootWrite + " = " + expr + ";")
-	return val
+	return stored
 }
 

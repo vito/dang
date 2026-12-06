@@ -1161,15 +1161,18 @@ func (r *Reassignment) evalPathAssignment(ctx context.Context, scope ValueScope,
 		scope.Update(rootSymbolName, newRoot)
 	}
 
-	return newRoot, nil
+	// The write's value is what it stored at the end of the path, as its
+	// type says: `xs[0] += 1` is the new element, not the copied list.
+	return w.stored, nil
 }
 
 // pathWriter performs one path write: see evalPathAssignment.
 type pathWriter struct {
-	r     *Reassignment
-	path  *writePath
-	keys  []Value // keys[d]: the index or key of links[d], an element
-	value Value
+	r      *Reassignment
+	path   *writePath
+	keys   []Value // keys[d]: the index or key of links[d], an element
+	value  Value
+	stored Value // the value written at the end of the path
 }
 
 // through returns cur, the value at depth d of the path, copied with the
@@ -1265,9 +1268,15 @@ func (w *pathWriter) next(ctx context.Context, child Value, d int) (Value, error
 		return w.through(ctx, child, d+1)
 	}
 	if w.r.Modifier == "=" {
+		w.stored = w.value
 		return w.value, nil
 	}
-	return w.r.combine(child, w.value, w.path.target())
+	combined, err := w.r.combine(child, w.value, w.path.target())
+	if err != nil {
+		return nil, err
+	}
+	w.stored = combined
+	return combined, nil
 }
 
 // cowFork copies one link of a copy-on-write path. Objects copy their top
