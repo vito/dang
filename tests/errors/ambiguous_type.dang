@@ -1,0 +1,18 @@
+# A bare type name two imports provide is ambiguous in a type annotation, as
+# in value position (ambiguous_import), whatever the imports' order: Node is
+# the Test schema's interface, Gadgets' Node[m] and View's Node[m], and Widget
+# is Gadgets' and Util's. Qualified names still reach each import's type.
+import Gadgets
+import Test
+import Util
+import View
+
+let describe(n: Node!): String! { "a node" }
+
+let render(n: Node[String!]!): String! { n.render }
+
+let measure(w: Widget!): Int! { w.area }
+
+let qualified(n: Test.Node!, w: Util.Widget!, v: View.Node[String!]!): Int! {
+  w.size
+}
