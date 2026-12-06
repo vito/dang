@@ -45,7 +45,8 @@ type Failed {
   message: String!
 }
 
-union Msg = Load | Loaded | Draft | Search | Found | More | Page | Break | Failed
+union Msg = Load | Loaded | Draft | Search | Found | More | Page | Break
+  | Failed
 
 """
 Who the app greets, and on what: root fields of the import, which a query
