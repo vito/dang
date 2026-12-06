@@ -104,6 +104,16 @@ var (
 		Docs:    docsURL("web-apps", "graphql-on-the-web-target"),
 		typeErr: isQueryAsData,
 	}
+
+	// PitfallMutationAsData is the same mistake with a mutation: on the
+	// web target `Mutation.addUser(...).{{id}}` describes one, which
+	// changes nothing until a host performs it.
+	PitfallMutationAsData = &Pitfall{
+		ID:      "mutation-as-data",
+		Hint:    "on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. `emit send(...).map { data => ... }`",
+		Docs:    docsURL("web-apps", "web-mutations"),
+		typeErr: isMutationAsData,
+	}
 )
 
 // Pitfalls are all the pitfalls Dang recognizes. A parse failure is checked
@@ -115,6 +125,7 @@ var Pitfalls = []*Pitfall{
 	PitfallSingleBraceRecord,
 	// Before truthiness: a query used as a condition is this mistake.
 	PitfallQueryAsData,
+	PitfallMutationAsData,
 	PitfallTruthiness,
 }
 

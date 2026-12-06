@@ -77,7 +77,7 @@ func inQueryBlock(ctx context.Context) bool {
 
 // errGraphQLRunOnWeb is GraphQL.run on the web target, where a host sends
 // the queries.
-var errGraphQLRunOnWeb = errors.New("GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch and compute with the data in .map: `emit fetch(q).map { data => ... }`")
+var errGraphQLRunOnWeb = errors.New("GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Emit it with Live's fetch (a mutation with send) and compute with the data in .map: `emit fetch(q).map { data => ... }`")
 
 // checkGraphQLRun refuses GraphQL.run, d selecting it off recv, the builtin
 // import, on the web target.

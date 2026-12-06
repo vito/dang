@@ -143,15 +143,20 @@ type Runtime[m] {
   }
 
   """
-  The request of the query command (see fetch) sent with id, while the host
-  is to answer it, or null for any other: a server performing a query reads
-  its request here, rather than trusting the client's.
+  The request of the query command (see fetch) or the mutation command (see
+  send) sent with id, while the host is to answer it, or null for any other:
+  a server performing one reads its request here, rather than trusting the
+  client's.
   """
   request(id: Int!): String {
     let s = pending.find { s => s.id == id }
     if (s == null) {
       null
-    } else if (s.cmd.module == "graphql" and s.cmd.name == "query") { s.cmd.args } else { null }
+    } else if (s.cmd.module == "graphql" and (s.cmd.name == "query" or s.cmd.name == "mutation")) {
+      s.cmd.args
+    } else {
+      null
+    }
   }
 
   """

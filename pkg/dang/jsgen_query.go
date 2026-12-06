@@ -6,7 +6,8 @@ package dang
 // its argument is written (a named fragment's scope, for a copy of one of
 // its fields), and a decoder of the response made of specs, as the
 // runtime's $gqMat reads them. Nothing in it waits: a host sends the query,
-// and answers with the response.
+// and answers with the response. A mutation block compiles the same way, to
+// a function building its GraphQL.Mutation.
 
 import (
 	"fmt"
@@ -45,8 +46,14 @@ func (g *jsGen) queryValue(fn *jsFn, sc *jsScope, p *queryPlan) string {
 		vals = append(vals, t)
 	}
 	shape := g.queryShapeJS(fn, sc, p, p.shape)
-	return fmt.Sprintf("$gqQuery(%s, %s, [%s], %s)",
-		jsQuote(p.api), g.gqlConst(jsQuote(p.document)), strings.Join(vals, ", "), shape)
+	// A mutation block's Mutation is built the same, under its own name:
+	// what a host reads of a program to know it mutates.
+	build := "$gqQuery"
+	if p.mutation {
+		build = "$gqMutation"
+	}
+	return fmt.Sprintf("%s(%s, %s, [%s], %s)",
+		build, jsQuote(p.api), g.gqlConst(jsQuote(p.document)), strings.Join(vals, ", "), shape)
 }
 
 // queryShapeJS writes a shape as the runtime's $gqQuery reads it:

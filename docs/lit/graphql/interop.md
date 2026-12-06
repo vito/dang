@@ -248,7 +248,8 @@ A web app can't wait for a response, so it never runs a query itself: its
 host sends them. In a module declaring `target = "web"` every GraphQL
 expression is a query block, written or not (`users.{{ name }}` there is a
 `GraphQL.Query`, and sends nothing), which Live's `fetch` makes a command
-of; `GraphQL.run` is unavailable. See [#graphql-on-the-web-target].
+of, or, when it starts at `Mutation`, a mutation block ([#mutation-blocks]);
+`GraphQL.run` is unavailable. See [#graphql-on-the-web-target].
 
 ## Lists of objects
 
@@ -310,6 +311,42 @@ once:
 ```dang
 Mutation.touchNode(id: "User:1").{{ id }}.id
 ```
+
+### Mutation blocks {#mutation-blocks}
+
+A mutation can be **data** too, as a query can ([#query-blocks]). A block
+whose expected type is the builtin `GraphQL.Mutation[t]` is a **mutation
+block**: it describes one mutation, selected from the import's `Mutation`,
+and sends nothing. `GraphQL.mutation` makes one anywhere:
+
+```dang
+let touch = GraphQL.mutation {
+  Mutation.touchNode(id: "User:1").{{ id }}
+}
+
+touch.document
+```
+
+- the body is a **chain** from a field of the import's `Mutation` to a selection or a leaf, `Mutation.deleteUser(id: x)`; a **selection** of its fields, `Demo.Mutation.{{ ... }}`; or a **record** of those. Several fields are one document and one request, which the server runs in order
+- arguments are ordinary expressions, evaluated when the block is, and sent as **variables**, as a query block's are
+- a `GraphQL.Mutation` has a `GraphQL.Query`'s members (`api`, `document`, `variables`, `request`, `decode`) and is a **different type**: a query may be sent again, refetched or cached, and a mutation may not, so nothing that takes a `Query` accepts a `Mutation`, nor the reverse
+- the two blocks don't mix: a query's root field in a mutation block, and a mutation in a query block, are compile errors that name the other block
+- both are a `GraphQL.Operation[t]`, the interface of their members, which is what `GraphQL.run` takes: a function written to take an `Operation` takes either, and says so
+
+`GraphQL.run` sends one, **once**, and returns its data. Holding the
+`Mutation`, reading its members, or passing it around sends nothing, unlike
+the handle of an ordinary mutation above; only `run` does, once each time it
+is called:
+
+```dang
+GraphQL.run(touch).id
+```
+
+Ordinary mutations, read as they go, work as they always did. A web app
+never runs one: in a module declaring `target = "web"` an expression that
+starts at `Mutation` is a mutation block, written or not, which Live's
+`send` makes a command of, and the app's host sends once. See
+[#web-mutations].
 
 > Laziness: GraphQL field access in Dang is lazy. A `GraphQLValue` accumulates a query chain (`.field`, `.{{...}}` selections, args); no request is sent until the value is **forced** — i.e. materialized at an expected-type boundary (assertion, `print`, assignment to a typed field, indexing into a result, etc.). Forcing runs the built-up selection as a single `Execute` against the endpoint. This is the desugaring that makes `user.{{ name, posts.{{ title }} }}` one round-trip. Two exceptions send a small query early: a handle that may be `null` is checked when it escapes the chain (see [#nullable-object-fields]), and `case` asks for the concrete type of an interface or union value it matches type patterns against (see [#interfaces-unions]). See [#mutation] for how forcing interacts with side effects. Showing an object handle (`print`, `toString`, interpolation, `List.join`, the REPL) doesn't force it: it renders the lazy query it is, its type and the chain it holds, `<Container: container.from(address: …).withEnv(name: …, value: …)>`; a mutation's result shows as `<Type: mutation.field(…)>`. Argument values are never shown, only their names, since any of them could be a secret. Select `.id` for the ID.
 

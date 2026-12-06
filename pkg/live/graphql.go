@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/Khan/genqlient/graphql"
+	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/gqlerror"
+	"github.com/vektah/gqlparser/v2/parser"
 	"github.com/vito/dang/v2/pkg/dang"
 )
 
@@ -32,16 +34,26 @@ import (
 // host also refuses a Host header naming another, see allowHosts.) Like any
 // server holding credentials, it answers whatever else can reach its port,
 // but only with what the app itself may ask (allow): queries made of its
-// query blocks' root fields, whose arguments are variables.
+// query blocks' root fields, and mutations of its mutation blocks', whose
+// arguments are variables.
 //
 // With a ttl, a query's response is kept that long, keyed by its import
 // and request (query and variables), and served to every page asking the
-// same: tabs polling one dashboard share their queries. Mutations, and
-// responses with errors, are never kept.
+// same: tabs polling one dashboard share their queries. Responses with
+// errors are never kept.
+//
+// A mutation (Live's send) is relayed, each request once: its response is
+// never kept, nor is a request for one ever answered from what is kept
+// (see onlyQueries), so every mutation a page posts reaches the import,
+// and the same one posted twice reaches it twice. The proxy sends a
+// request on once and never again, whatever comes of it. Relaying one
+// forgets what is kept of that import's queries, so that a page reading
+// after it writes reads what it wrote.
 type graphqlProxy struct {
 	clients map[string]graphql.Client
-	// allow, if set, is what the app may query: the documents of its query
-	// blocks, which their arguments don't change, being variables.
+	// allow, if set, is what the app may send: the documents of its query
+	// blocks and mutation blocks, which their arguments don't change,
+	// being variables.
 	allow *dang.QueryManifest
 	ttl   time.Duration
 	// logf logs failing to reach an import; nil logs nothing.
@@ -49,6 +61,9 @@ type graphqlProxy struct {
 
 	mu    sync.Mutex
 	cache map[string]cachedResponse
+	// written counts, by import, the times a mutation relayed to it made
+	// the proxy forget its queries (see forget).
+	written map[string]int
 }
 
 type cachedResponse struct {
@@ -105,13 +120,20 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	key := imp + "\x00" + string(body)
-	cacheable := p.ttl > 0 && !strings.HasPrefix(strings.TrimSpace(req.Query), "mutation")
+	// Only what is known to be a query: a mutation is sent, every time.
+	cacheable := p.ttl > 0 && onlyQueries(req.Query)
 	if cacheable {
 		if res, ok := p.cached(key); ok {
 			writeJSON(w, res)
 			return
 		}
+	} else if p.ttl > 0 {
+		// What is kept of the import's queries was answered before this
+		// mutation, and so is what answers one while it is on its way.
+		p.forget(imp)
+		defer p.forget(imp)
 	}
+	written := p.writes(imp)
 
 	out, ok, err := runGraphQL(r.Context(), client, req)
 	if err != nil {
@@ -123,25 +145,72 @@ func (p *graphqlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if cacheable && ok {
 		p.mu.Lock()
-		if p.cache == nil {
-			p.cache = map[string]cachedResponse{}
-		}
-		now := time.Now()
-		// Drop what expired, so the cache holds only live responses.
-		for k, c := range p.cache {
-			if now.After(c.expires) {
-				delete(p.cache, k)
+		// Unless a mutation went to the import meanwhile.
+		if p.written[imp] == written {
+			if p.cache == nil {
+				p.cache = map[string]cachedResponse{}
 			}
+			now := time.Now()
+			// Drop what expired, so the cache holds only live responses.
+			for k, c := range p.cache {
+				if now.After(c.expires) {
+					delete(p.cache, k)
+				}
+			}
+			p.cache[key] = cachedResponse{body: out, expires: now.Add(p.ttl)}
 		}
-		p.cache[key] = cachedResponse{body: out, expires: now.Add(p.ttl)}
 		p.mu.Unlock()
 	}
 	writeJSON(w, out)
 }
 
-// runGraphQL sends req with client, returning the response as JSON, and
-// whether it has no errors. Errors the server answered with are part of the
-// response (the app raises them); failing to reach the server is err.
+// forget drops what is kept of imp's queries, and of those on their way:
+// a mutation is relayed to it, which may change what they answer. A page
+// that reads after it writes reads what it wrote.
+func (p *graphqlProxy) forget(imp string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.written == nil {
+		p.written = map[string]int{}
+	}
+	p.written[imp]++
+	for k := range p.cache {
+		if strings.HasPrefix(k, imp+"\x00") {
+			delete(p.cache, k)
+		}
+	}
+}
+
+// writes counts the times imp's queries were forgotten (see forget).
+func (p *graphqlProxy) writes(imp string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.written[imp]
+}
+
+// onlyQueries reports whether document holds queries and nothing else:
+// what a response may be kept for, and answered from. It is read as the
+// import will read it, not by how it begins: a mutation after a comment, or
+// beside a query in one document (picked by operationName), is a mutation,
+// and a document that doesn't parse is nothing to keep.
+func onlyQueries(document string) bool {
+	doc, err := parser.ParseQuery(&ast.Source{Input: document})
+	if err != nil || doc == nil || len(doc.Operations) == 0 {
+		return false
+	}
+	for _, op := range doc.Operations {
+		if op.Operation != ast.Query {
+			return false
+		}
+	}
+	return true
+}
+
+// runGraphQL sends req with client, in one request, returning the response
+// as JSON, and whether it has no errors. Errors the server answered with
+// are part of the response (the app raises them); failing to reach the
+// server is err. It never sends req again: a request that failed may have
+// reached the server all the same, and a mutation is not to be repeated.
 func runGraphQL(ctx context.Context, client graphql.Client, req graphqlRequest) ([]byte, bool, error) {
 	var res graphqlResponse
 	gres := &graphql.Response{Data: &res.Data}
@@ -187,11 +256,12 @@ func (p *graphqlProxy) cached(key string) ([]byte, bool) {
 }
 
 // gqlRoot is where a program compiled to JS builds a query block's Query
-// of a GraphQL import (see dang's jsgen_query.go): $gqQuery("Import", ...).
-var gqlRoot = regexp.MustCompile(`\$gqQuery\("([^"\\]+)"`)
+// of a GraphQL import, or a mutation block's Mutation (see dang's
+// jsgen_query.go): $gqQuery("Import", ...), $gqMutation("Import", ...).
+var gqlRoot = regexp.MustCompile(`\$gq(?:Query|Mutation)\("([^"\\]+)"`)
 
-// queriedImports are the GraphQL imports js, an app compiled to JS, queries,
-// its own or those of the native modules it imports, sorted.
+// queriedImports are the GraphQL imports js, an app compiled to JS, queries
+// or mutates, its own or those of the native modules it imports, sorted.
 func queriedImports(js string) []string {
 	var imports []string
 	for _, m := range gqlRoot.FindAllStringSubmatch(js, -1) {

@@ -62,6 +62,6 @@ writes it as a static site.`,
 	cmd.Flags().StringVar(&opts.Addr, "addr", "localhost:8080", "address to listen on")
 	cmd.Flags().BoolVar(&opts.Server, "server", false, "run each visitor's runtime on the server instead of compiling the app to JS")
 	cmd.Flags().BoolVar(&opts.Dev, "dev", false, "development build: deep-freeze the values passed to @js bindings, and log every event")
-	cmd.Flags().DurationVar(&opts.GraphQLTTL, "graphql-ttl", 0, "how long to keep a GraphQL query's response for every page asking the same (compiled to JS)")
+	cmd.Flags().DurationVar(&opts.GraphQLTTL, "graphql-ttl", 0, "how long to keep a GraphQL query's response for every page asking the same (compiled to JS); a mutation's is never kept")
 	return cmd
 }
