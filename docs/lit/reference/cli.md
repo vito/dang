@@ -2,7 +2,7 @@
 
 # CLI reference {#cli}
 
-> Meta: enumerated from `cmd/dang/` (root `main.go`, `repl_commands.go`). The binary is a single Cobra command (`dang`) with five subcommands (`fmt`, `init`, `migrate`, `build`, `serve`); running scripts, directory modules, the REPL, and LSP are all modes of the root command — there is no `run`/`check` subcommand.
+> Meta: enumerated from `cmd/dang/` (root `main.go`, `repl_commands.go`). The binary is a single Cobra command (`dang`) with six subcommands (`check`, `fmt`, `init`, `migrate`, `build`, `serve`); running scripts, directory modules, the REPL, and LSP are all modes of the root command — there is no `run` subcommand.
 
 ## Synopsis
 
@@ -11,6 +11,7 @@ dang [flags] [file|directory]
 dang <file.dang>     # run a single script
 dang <directory>     # run a directory as a module
 dang                 # no path -> interactive REPL
+dang check [--target web|script] <file|directory>
 dang fmt [flags] [path...]
 dang init [dir]
 dang migrate [flags] [path...]
@@ -33,9 +34,16 @@ dang serve [flags] [directory]
 - `--lsp` — run as a Language Server (JSON-RPC over stdio)
 - `--lsp-log-file <path>` — LSP log file (defaults to stderr)
 - `--cpuprofile <file>` — write a CPU profile to file
-- `--target <web|script>` — check and run the file or directory for this target instead of the one its `dang.toml` declares, which stays as it is: e.g. a library's author checking it for the web apps that import it (see [#query-library]). It asks no module to declare the target. `script` names no target, what a module whose `dang.toml` declares none is checked for (it isn't a `dang.toml` value). The module still runs, as without the flag: for `script`, its top-level queries and mutations are sent. Not to be confused with `dang build --target`, which picks what to write and always builds for the web
 - `--version` — print version (`v0.1.0`, commit `dev`) — provided by the `fang` wrapper
 - `-h, --help`
+
+## `dang check`
+
+- type-check a script, or a directory as one module, the way `dang <path>` checks it before running it, and run nothing: neither its top level nor an imported module's (a schema import still loads its schema, which may introspect its service)
+- errors are printed as `dang <path>` prints them; any error exits `1`, and success prints nothing
+- the module is checked for the target its `dang.toml` declares (see [#web-target])
+- flags:
+  - `--target <web|script>` — check for this target instead, leaving the `dang.toml` as it is and asking no module to declare it: e.g. a library's author checking it for the web apps that import it (see [#query-library]). `script` names no target, what a module whose `dang.toml` declares none is checked for (it isn't a `dang.toml` value). Not to be confused with `dang build --target`, which picks what to write and always builds for the web
 
 ## `dang fmt`
 

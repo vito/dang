@@ -1,6 +1,6 @@
 # CLI and REPL
 
-The `dang` binary is a single command with five subcommands (`fmt`, `init`, `migrate`, `build`, `serve`). Running scripts, directory modules, the REPL, and the LSP are all modes of the root command — there is **no** `run`/`check` subcommand.
+The `dang` binary is a single command with six subcommands (`check`, `fmt`, `init`, `migrate`, `build`, `serve`). Running scripts, directory modules, the REPL, and the LSP are all modes of the root command — there is **no** `run` subcommand.
 
 ## Synopsis
 ```
@@ -8,6 +8,7 @@ dang [flags] [file|directory]
 dang <file.dang>     # run a single script
 dang <directory>     # run all .dang files in the dir as one module
 dang                 # no path -> interactive REPL (TUI)
+dang check [--target web|script] <file|directory>
 dang fmt [flags] [path...]
 dang init [dir]
 dang migrate [flags] [path...]
@@ -28,9 +29,12 @@ go install github.com/vito/dang/v2/cmd/dang@latest    # or: go install ./cmd/dan
 - `--lsp` — run as a Language Server (JSON-RPC over stdio)
 - `--lsp-log-file <path>` — LSP log file (defaults to stderr)
 - `--cpuprofile <file>` — write a CPU profile
-- `--target <web|script>` — check and run the path for this target instead of the one its `dang.toml` declares (left unchanged): a library's author checks it for the web apps importing it with `dang --target web <dir>`. `script` names no target (not a `dang.toml` value). The module still runs as without the flag: for `script`, its top-level queries and mutations are sent. Unrelated to `dang build --target js|web`, which picks the output
 - `--version` — print version
 - `-h, --help`
+
+## `dang check`
+- `dang check <path>` — type-check a script or a directory module as `dang <path>` would before running it, and run **nothing** (neither its top level nor an imported module's). Errors print as `dang <path>` prints them; any error exits 1; success prints nothing.
+- Checks for the target `dang.toml` declares. `--target <web|script>` checks for another (the `dang.toml` is left unchanged): a library's author checks it for the web apps importing it with `dang check --target web <dir>`. `script` names no target (not a `dang.toml` value). Unrelated to `dang build --target js|web`, which picks the output.
 
 ## `dang fmt`
 - Format Dang source to the canonical style. Args: files/directories (directories scanned for `*.dang`, non-recursively).
@@ -47,7 +51,7 @@ The formatter: ends every line of a multi-line list with a comma (a newline alon
 ## `dang build` / `dang serve` (live apps, experimental JS backend)
 - `dang build --target js <path> [-o out.js]` — compile a module (or script) and its native imports to one JS file; exports go to a global (`--global`, default `Dang`; also `module.exports` under node). `--dev` deep-freezes values handed to `@js` bindings; `--allow-unsupported` compiles what the backend can't to raise when reached.
 - A **live app** is a directory module defining `live` (`let live = start(App, init: Load)`, Live's Runtime); examples in `demos/live/*`, `demos/ghdash`.
-- **The target.** `dang build` and `dang serve` (both modes) always build for the **web target** (graphql.md "The web target"); `dang <dir>` and the editor read the target from `dang.toml` (`target = "web"`; `dang --target web|script <dir>` picks another for one run). So a module that imports GraphQL must declare it, or build/serve refuse: `` Test is a GraphQL import in a build for the web target (dang serve, dang build), which …/dang.toml doesn't declare: add `target = "web"` at its top level … ``. A module importing none needs no `dang.toml`. Every command then reports the same errors for the same module.
+- **The target.** `dang build` and `dang serve` (both modes) always build for the **web target** (graphql.md "The web target"); `dang <dir>`, `dang check` and the editor read the target from `dang.toml` (`target = "web"`; `dang check --target web|script <dir>` checks for another). So a module that imports GraphQL must declare it, or build/serve refuse: `` Test is a GraphQL import in a build for the web target (dang serve, dang build), which …/dang.toml doesn't declare: add `target = "web"` at its top level … ``. A module importing none needs no `dang.toml`. Every command then reports the same errors for the same module.
 - `dang serve [dir]` — serve a live app (default `localhost:8080`, `--addr`). Default: compiled to JS (production build; `--dev` for a dev one), the page loading `app.js` + `client.js` + `style.css` (the app's own `style.css`, else a default); GraphQL queries and mutations (every GraphQL expression is one or the other on the web target, see graphql.md "The web target") go through the server's proxy at `POST /graphql/<Import>`, which adds `dang.toml`'s endpoint/credentials and takes only the documents the app's queries and mutations make (`--graphql-ttl` caches queries' responses, never a mutation's: each mutation command is sent exactly once, see graphql.md "Mutation blocks"). `--server`: each visitor's runtime runs on the server instead (sessions expire after an hour idle, at most 1000 kept).
 - `dang build --target web <dir> -o <outdir>` — the same page as a static site (`index.html`, `app.js`, `client.js`, `style.css`), no server needed; refuses apps querying GraphQL (they need `dang serve`'s proxy).
 - Host code: `pkg/live` (Go); its tests drive the demo apps.
