@@ -33,10 +33,12 @@ var jsRuntime string
 
 func init() {
 	// The regexp translation ($reTranslate) takes the \p names Go's regexp
-	// does: the Unicode categories and scripts of this Go.
-	cats := slices.Sorted(maps.Keys(unicode.Categories))
-	scripts := slices.Sorted(maps.Keys(unicode.Scripts))
-	names, _ := json.Marshal(map[string][]string{"c": cats, "s": scripts})
+	// does: the Unicode categories, scripts and category aliases of this Go.
+	names, _ := json.Marshal(map[string]any{
+		"c": slices.Sorted(maps.Keys(unicode.Categories)),
+		"s": slices.Sorted(maps.Keys(unicode.Scripts)),
+		"a": unicode.CategoryAliases,
+	})
 	jsRuntime = strings.Replace(jsRuntime, "const $reUnicodeNames = null;", "const $reUnicodeNames = "+string(names)+";", 1)
 }
 
