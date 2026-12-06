@@ -12,6 +12,8 @@ package dang
 import (
 	"fmt"
 	"strings"
+
+	"github.com/vito/dang/v2/pkg/hm"
 )
 
 // queryBlock compiles a query block.
@@ -60,14 +62,15 @@ func (g *jsGen) queryValue(fn *jsFn, sc *jsScope, p *queryPlan) string {
 //	["rec", [[key, shape], ...], floats]
 func (g *jsGen) queryShapeJS(fn *jsFn, sc *jsScope, p *queryPlan, s *queryShape) string {
 	if s.kind == shapeRecord {
-		var parts, floats []string
+		var parts []string
 		for i, name := range s.names {
 			parts = append(parts, "["+jsQuote(name)+", "+g.queryShapeJS(fn, sc, p, s.parts[i])+"]")
-			if kind := floatKind(memberType(s.rec, name)); kind != "" {
-				floats = append(floats, jsQuote(name)+": "+jsQuote(kind))
-			}
 		}
-		return g.gqlConst("[\"rec\", [" + strings.Join(parts, ", ") + "], " + gqlFloats(floats) + "]")
+		shapes := g.fieldShapes(nil, s.names, func(name string) hm.Type { return memberType(s.rec, name) })
+		if shapes == "" {
+			shapes = "null"
+		}
+		return g.gqlConst("[\"rec\", [" + strings.Join(parts, ", ") + "], " + shapes + "]")
 	}
 	var keys []string
 	for _, k := range s.keys {

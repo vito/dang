@@ -505,20 +505,20 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 
 	// Metadata for equality and display: the stored fields, and which of
 	// them are public.
-	var fields, pub, floats []string
+	var fields, pub, names []string
 	for _, f := range c.stored {
 		fields = append(fields, jsQuote(f.Name.Name))
 		if f.Visibility == PublicVisibility {
 			pub = append(pub, jsQuote(f.Name.Name))
 		}
-		if kind := floatKind(memberType(c.od.Inferred, f.Name.Name)); kind != "" {
-			floats = append(floats, jsQuote(f.Name.Name)+": "+jsQuote(kind))
-		}
+		names = append(names, f.Name.Name)
 	}
 	floatArg := ""
-	if len(floats) > 0 {
-		// Float fields display as floats (2.0, not 2).
-		floatArg = ", {" + strings.Join(floats, ", ") + "}"
+	if shapes := g.fieldShapes(nil, names, func(name string) hm.Type { return memberType(c.od.Inferred, name) }); shapes != "" {
+		// Fields display by their types' shapes: Floats as floats (2.0,
+		// not 2), and a type parameter's values as only an instance's
+		// type says.
+		floatArg = ", " + shapes
 	}
 	fmt.Fprintf(&b, "$meta(%s, %s, [%s], [%s]%s);\n", name, jsQuote(c.od.Name.Name), strings.Join(fields, ", "), strings.Join(pub, ", "), floatArg)
 	b.WriteString(g.codecMeta(c))
@@ -735,6 +735,13 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase) string {
 		// after the parameters (see numericArgs).
 		js := fn.local("$num")
 		sc.bind(numericKey(tv), js)
+		names = append(names, js)
+	}
+	for _, tv := range displayParams(fb) {
+		// The display shape of each other type variable's values, after
+		// those (see displayArgs).
+		js := fn.local("$dsp")
+		sc.bind(displayKey(tv), js)
 		names = append(names, js)
 	}
 	// A default sees the parameters before its own, not its own or later

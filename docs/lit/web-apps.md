@@ -28,6 +28,12 @@ Where the JS backend stops as it runs:
 - arithmetic or display that depends on whether a `[a: Numeric]` value is an
   Int or a Float, in a generic function called through a function value or
   an interface (called directly, it's told which)
+- displaying a number whose type is a type variable's where JS can't tell
+  what that stands for: in a generic function called through a function
+  value or an interface, or in a generic type's own code. Elsewhere a value
+  displays by its static type, so a Float shows its `.0` (`[[1.0], [2.0]]`)
+  however deep it is in lists, maps, records and objects, and through a
+  generic function called directly or a generic type's instance (`Box(1.0)`)
 - a `case` whose operand or arms may be two types whose values are all
   strings in JS, such as `String!` and `ID!`
 
@@ -60,5 +66,4 @@ than the interpreter's values:
 - a list or map a builtin made (`filter`, `map`, `with`, decoding, …) or a
   generic function built, and a record, match a `case` pattern by what they
   hold, not by the types the interpreter records for them
-- an integral Float matches `Int!` in a `case`, and displays without its `.0`
-  where its type doesn't say it's a Float, such as in a Map
+- an integral Float matches `Int!` in a `case`

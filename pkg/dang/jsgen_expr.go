@@ -520,45 +520,6 @@ func staticType(n Node) hm.Type {
 	return nil
 }
 
-// display renders a value as interpolation and toString do, using its
-// static type where the runtime can't tell (a Float holding an integer).
-func (g *jsGen) display(sc *jsScope, js string, t hm.Type) string {
-	nn := isNonNull(t)
-	switch {
-	case isType(t, StringType) && nn:
-		return js
-	case isType(t, FloatType):
-		return "$dispFloat(" + js + ")"
-	case isType(t, IntType) && nn:
-		return "String(" + js + ")"
-	}
-	if _, ok := numericVar(t); ok {
-		// A Numeric type parameter's value: which number it is comes
-		// with the call (see numericArgs).
-		kind := g.numericKind(sc, t)
-		if kind == "" {
-			kind = "void 0"
-		}
-		return "$dispNum(" + kind + ", " + js + ")"
-	}
-	if lt, ok := baseType(t).(ListType); ok && isType(lt.Type, FloatType) {
-		return "$dispFloats(" + js + ")"
-	}
-	return "$disp(" + js + ")"
-}
-
-// floatKind says how a field of type t displays when the runtime can't
-// tell: "f" for a Float, "F" for a list of Floats, "" otherwise.
-func floatKind(t hm.Type) string {
-	if isType(t, FloatType) {
-		return "f"
-	}
-	if lt, ok := baseType(t).(ListType); ok && isType(lt.Type, FloatType) {
-		return "F"
-	}
-	return ""
-}
-
 func (g *jsGen) template(fn *jsFn, sc *jsScope, t *Template) string {
 	var nodes []Node
 	for _, p := range t.Parts {
@@ -711,7 +672,7 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 	case refGQLRoot, refGQLMutation:
 		return g.gqlOutsideQueryBlock(s)
 	case refNone:
-		if in := gqlInputRef(s.GetInferredType(), s.Name, called); in != "" {
+		if in := g.gqlInputRef(s.GetInferredType(), s.Name, called); in != "" {
 			return in
 		}
 		if enum := namedType(s.GetInferredType()); enum != nil && enum.Kind == EnumKind && enum.SourceSchema != nil && enumHasValue(enum, s.Name) {
@@ -829,7 +790,7 @@ func (g *jsGen) selectExpr(fn *jsFn, sc *jsScope, s *Select, auto bool) string {
 		return js
 	}
 	if g.gqlInputNamespace(fn, sc, s.Receiver) {
-		if in := gqlInputRef(s.GetInferredType(), s.Field.Name, called); in != "" {
+		if in := g.gqlInputRef(s.GetInferredType(), s.Field.Name, called); in != "" {
 			return in
 		}
 	}
@@ -1083,13 +1044,17 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 		if def, ok := g.builtinMethod(recvType, f.Field.Name); ok {
 			recv := g.expr(fn, sc, f.Receiver)
 			helper := builtinHelper(def)
-			if lt, ok := baseType(recvType).(ListType); ok && def.Name == "join" && isType(lt.Type, FloatType) {
-				// Floats join as floats (2.0, not 2): the runtime can't
-				// tell.
-				helper = "$L.joinFloats"
+			var extra []string
+			if lt, ok := baseType(recvType).(ListType); ok && def.Name == "join" {
+				// Elements join as they display: by their type's shape
+				// where it has Floats (2.0, not 2), which the runtime
+				// can't tell.
+				if s := g.dispShape(sc, lt.Type); s != "0" {
+					helper, extra = "$L.joinAs", []string{s}
+				}
 			}
 			return g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
-				return g.builtinCall(fn, sc, def, helper, r, c, nil)
+				return g.builtinCall(fn, sc, def, helper, r, c, extra)
 			})
 		}
 		if cls, _ := g.classForType(recvType); cls != nil && namedType(recvType).Canonical == nil && cls.isNested(f.Field.Name) {
@@ -1197,7 +1162,8 @@ func (g *jsGen) calleeArgs(fn *jsFn, sc *jsScope, c *FunCall, params []string, c
 		args = append(args, g.blockArg(fn, sc, c.BlockArg))
 	}
 	if callee != nil {
-		if kinds := g.numericArgs(sc, callee, c); len(kinds) > 0 {
+		kinds := append(g.numericArgs(sc, callee, c), g.displayArgs(sc, callee, c)...)
+		if len(kinds) > 0 {
 			width := len(callee.Args)
 			if callee.BlockParam != nil {
 				width++
@@ -2071,15 +2037,17 @@ func (g *jsGen) fragments(fn *jsFn, sc *jsScope, o *ObjectSelection, recv string
 			if !ok {
 				return g.failAt(frag, "selection arguments that need statements are not supported yet")
 			}
-			var keys, floats []string
+			var keys, names []string
 			for _, f := range frag.Fields {
 				keys = append(keys, jsQuote(f.OutputKey()))
-				if kind := floatKind(memberType(frag.Inferred, f.OutputKey())); kind != "" {
-					floats = append(floats, jsQuote(f.OutputKey())+": "+jsQuote(kind))
-				}
+				names = append(names, f.OutputKey())
+			}
+			shapes := g.fieldShapes(nil, names, func(name string) hm.Type { return memberType(frag.Inferred, name) })
+			if shapes == "" {
+				shapes = "{}"
 			}
 			cls := fmt.Sprintf("$F%d", len(g.frags))
-			g.frags = append(g.frags, fmt.Sprintf("const %s = $fragment(%s, [%s], {%s});\n", cls, ref, strings.Join(keys, ", "), strings.Join(floats, ", ")))
+			g.frags = append(g.frags, fmt.Sprintf("const %s = $fragment(%s, [%s], %s);\n", cls, ref, strings.Join(keys, ", "), shapes))
 			v = "$own(new " + cls + "(), {" + strings.Join(parts, ", ") + "})"
 		}
 		result = test + " ? " + v + " : " + result
@@ -2131,19 +2099,19 @@ func (g *jsGen) record(fn *jsFn, sc *jsScope, o *ObjectLiteral) string {
 			return inputFieldIndex(o.input, o.Fields[a].Name.Name) - inputFieldIndex(o.input, o.Fields[b].Name.Name)
 		})
 	}
-	var parts []string
-	var floats []string
+	var parts, names []string
 	for _, i := range fields {
 		f := o.Fields[i]
 		parts = append(parts, jsPropName(f.Name.Name)+": "+values[i])
-		if kind := floatKind(memberType(o.Mod, f.Name.Name)); kind != "" && f.funDecl() == nil {
-			floats = append(floats, jsQuote(f.Name.Name)+": "+jsQuote(kind))
+		if f.funDecl() == nil {
+			names = append(names, f.Name.Name)
 		}
 	}
 	rec := "{" + strings.Join(parts, ", ") + "}"
-	if len(floats) > 0 {
-		// The record displays its Float fields as floats.
-		return "$floatFields(" + rec + ", {" + strings.Join(floats, ", ") + "})"
+	if shapes := g.fieldShapes(sc, names, func(name string) hm.Type { return memberType(o.Mod, name) }); shapes != "" {
+		// The record displays its fields by their types' shapes: its
+		// Floats as floats.
+		return "$floatFields(" + rec + ", " + shapes + ")"
 	}
 	return rec
 }
