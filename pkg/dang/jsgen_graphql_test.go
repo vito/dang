@@ -193,6 +193,30 @@ pub hits(response: String!): [String!]! {
 	}
 }
 
+// A file's imports are its own, a GraphQL import's names too: a sibling
+// file's import declaring Status doesn't hide the schema's enum from a file
+// importing only the schema.
+func TestJSGraphQLImportsPerFile(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		"dang.toml":          "target = \"web\"\n\n[imports.Test]\nschema = \"schema.graphqls\"\n\n[imports.Native]\npath = \"native\"\n",
+		"schema.graphqls":    gqlTestSchema,
+		"native/native.dang": "pub Status: String! = \"native\"\n",
+		"a.dang":             "import Test\n\npub state: String! = toString(Status.DOWN)\n",
+		"b.dang":             "import Native\n\npub native: String! = Status\n",
+	})
+	js, err := CompileJS(context.Background(), dir, JSOptions{})
+	require.NoError(t, err)
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	bundle := filepath.Join(dir, "main.js")
+	require.NoError(t, os.WriteFile(bundle, []byte(js), 0o644))
+	out, err := exec.Command(node, "-e", `const D = require(process.argv[1]); console.log(D.state, D.native)`, bundle).CombinedOutput()
+	require.NoError(t, err, string(out))
+	require.Equal(t, "DOWN native", strings.TrimSpace(string(out)))
+}
+
 // Nothing compiled to JS runs GraphQL: outside a query block too, a GraphQL
 // expression is the query it describes (see implicit_query.go), so code
 // computing with it as a script would doesn't check, and never reaches the
