@@ -128,6 +128,7 @@ pass test_expected_type_chains.dang
 pass test_expected_type_generics.dang
 pass test_explicit_constructor.dang
 pass test_field_defaults.dang
+pass test_float_display.dang
 pass test_float_literals.dang
 pass test_flow_narrowing.dang
 pass test_flow_sensitive_null.dang
