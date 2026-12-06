@@ -1,0 +1,77 @@
+import Live
+import Test
+
+# What uses a query's, a mutation's or a command's value is accepted.
+
+# Emitted.
+emitted(msg: String!): String! emits Cmd[String!] {
+  emit send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }
+  msg
+}
+
+# Bound, then emitted.
+boundThenEmitted(msg: String!): String! emits Cmd[String!] {
+  let c = send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }
+  emit c
+  msg
+}
+
+# Reassigned, then emitted; or reassigned from what it held.
+reassignedThenEmitted(msg: String!): String! emits Cmd[String!] {
+  let c = fetch(users.{{name}}).map { us => msg }
+  c = send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }
+  emit c
+  msg
+}
+
+reassignedFromItself(msg: String!): String! emits Cmd[String!] {
+  let c = fetch(users.{{name}}).map { us => msg }
+  c = c.map { s => s + "!" }
+  emit c
+  msg
+}
+
+# Emitted in an if.
+emittedInIf(msg: String!): String! emits Cmd[String!] {
+  if (msg != "") { emit send(Mutation.addUser(name: msg).{{name}}).map { u => u.name } }
+  msg
+}
+
+# Emitted in each.
+emittedInEach(names: [String!]!): [String!]! emits Cmd[String!] {
+  names.each { n => emit send(Mutation.addUser(name: n).{{name}}).map { u => u.name } }
+  names
+}
+
+# A branch's value emitted.
+branchEmitted(msg: String!): String! emits Cmd[String!] {
+  emit if (msg == "") { fetch(users.{{name}}).map { us => msg } } else {
+    send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }
+  }
+  msg
+}
+
+# Returned by a helper.
+let adding(name: String!): Cmd[String!]! {
+  if (name == "") {
+    fetch(users.{{name}}).map { us => name }
+  } else {
+    send(Mutation.addUser(name: name).{{name}}).map { u => u.name }
+  }
+}
+
+returnedByHelper(msg: String!): String! emits Cmd[String!] {
+  emit adding(msg)
+  msg
+}
+
+# each's value, the list, is dropped: it is a list of commands, but each
+# emitted them. A list is never refused, so neither is `names.map { ... }`
+# dropping its commands.
+mappedAndEmitted(names: [String!]!): [String!]! emits Cmd[String!] {
+  names.map { n => send(Mutation.addUser(name: n).{{name}}).map { u => u.name } }.each { c => emit c }
+  names
+}
+
+# A module's query, bound.
+let everyone = users.{{name}}

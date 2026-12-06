@@ -1,0 +1,4 @@
+import Test
+
+# The Mutation itself, unselected.
+pub m = GraphQL.mutation { Mutation }

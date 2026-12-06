@@ -158,9 +158,9 @@ func InferReceiverType(ctx context.Context, typeScope TypeScope, expr string) hm
 	}
 
 	// A selection or a call goes on from the expression, where the cursor
-	// is: `Mutation.addUser(name: n).` is on its way to its data, where the
-	// expression alone holds an object, and is refused (see
-	// held_mutation.go).
+	// is. On the web target that decides what a GraphQL expression is (see
+	// implicit_query.go): `serverInfo.` is on its way to a field, where
+	// `serverInfo` alone holds an object, and is refused.
 	receiver := block.Forms[len(block.Forms)-1]
 	markSelectedThrough(receiver)
 	markCalled(receiver)

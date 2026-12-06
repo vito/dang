@@ -41,6 +41,10 @@ type dangModule struct {
 	// sources holds a std module's file texts by filename, for reporting
 	// errors in them: they are on no disk.
 	sources map[string]string
+	// gqlImport is the first import of a GraphQL schema written in the
+	// module's source or in a module it imports, noted while it compiles
+	// (see noteGraphQLImport).
+	gqlImport *ImportDecl
 	// unbound is set when the module fails its check: its public names, as
 	// far as the check got, which an import would have bound unqualified.
 	unbound []string
@@ -55,17 +59,18 @@ type dangModule struct {
 
 type dangModuleCacheKey struct{}
 
-// WithDangModuleCache attaches a dir-keyed cache of compiled Dang modules to
-// ctx. Consulted by loadDangModule so every importer of a module directory, in
-// any module of the build, reuses a single compiled *dangModule (and thus one
-// set of *Type identities). Mirrors WithSchemaModuleCache.
-// ContextWithImportConfigs auto-creates one when none is attached, and the
-// modules a build compiles inherit it.
+// WithDangModuleCache attaches a cache of compiled Dang modules to ctx, keyed
+// by directory and target (see dangModuleKey). Consulted by loadDangModule so
+// every importer of a module directory, in any module of the build, reuses a
+// single compiled *dangModule (and thus one set of *Type identities). Mirrors
+// WithSchemaModuleCache. ContextWithImportConfigs auto-creates one when none
+// is attached, and the modules a build compiles inherit it.
 //
-// Imports are local paths today, so the resolved directory is the whole
-// identity. Remote imports should key by (source, resolved version): two
-// versions of one module are then two modules with distinct types, side by
-// side, with no version reconciliation needed.
+// Imports are local paths today, so within a build, which has one target,
+// the resolved directory is the whole identity. Remote imports should key by
+// (source, resolved version) too: two versions of one module are then two
+// modules with distinct types, side by side, with no version reconciliation
+// needed.
 func WithDangModuleCache(ctx context.Context, cache *sync.Map) context.Context {
 	return context.WithValue(ctx, dangModuleCacheKey{}, cache)
 }
@@ -95,8 +100,9 @@ func pushCompileStack(ctx context.Context, dir string) context.Context {
 }
 
 // loadDangModule returns the compiled module rooted at dir, compiling it on a
-// cache miss. The result is cached (keyed by resolved absolute dir) for the
-// whole build, so every import of that directory, from any module, unifies.
+// cache miss. The result is cached (keyed by resolved absolute dir, and the
+// build's target) for the whole build, so every import of that directory,
+// from any module, unifies.
 // Import cycles are reported via the ctx compile-stack. name is the import
 // loading it, which names the module's namespace in messages (the first
 // import's, when several load the same directory under different names).
@@ -105,7 +111,19 @@ func loadDangModule(ctx context.Context, name, dir string) (*dangModule, error) 
 	if err != nil {
 		return nil, err
 	}
-	return loadModule(ctx, dangModuleCacheFromContext(ctx), dir, &dangModule{dir: dir, name: name})
+	key := dangModuleKey{dir: dir, target: TargetOf(ctx)}
+	return loadModule(ctx, dangModuleCacheFromContext(ctx), key, &dangModule{dir: dir, name: name})
+}
+
+// dangModuleKey keys a module in the Dang-module cache: its directory, and
+// the target it was checked for. A build has one target, so within a build
+// the directory is the whole identity; a cache an embedder keeps across
+// builds (WithDangModuleCache) must not hand a module checked for one
+// target, where its GraphQL runs, to a build for another, where it
+// describes queries.
+type dangModuleKey struct {
+	dir    string
+	target Target
 }
 
 // stdModuleKey keys a std module in the Dang-module cache, apart from any
@@ -115,6 +133,14 @@ type stdModuleKey struct{ dir string }
 // loadStdModule is loadDangModule for the std module in dir, a directory of
 // stdFS (see std.go): one instance per build too, however many modules import
 // it, or per WithStdModuleCache cache.
+//
+// A std module is one module for every target, so builds for different
+// targets may share it. The target changes what three things mean: a
+// GraphQL expression, read from a schema import, GraphQL.run and
+// GraphQL.send. A std module has no schema import, as it has no dang.toml
+// (see parseStdModuleBlocks: its imports are the builtin ones and other std
+// modules), and none calls GraphQL.run or GraphQL.send
+// (TestStdModulesHaveOneTarget holds them to that).
 func loadStdModule(ctx context.Context, name, dir string) (*dangModule, error) {
 	cache := dangModuleCacheFromContext(ctx)
 	if std, ok := ctx.Value(stdModuleCacheKey{}).(*sync.Map); ok {
@@ -151,14 +177,21 @@ func loadModule(ctx context.Context, cache *sync.Map, key any, mod *dangModule) 
 
 	if cache != nil {
 		if v, ok := cache.Load(key); ok {
-			return v.(*dangModule), nil
+			found := v.(*dangModule)
+			// A build that infers none of the module's imports still
+			// imports the GraphQL they do (see noteGraphQLImport).
+			noteGraphQLImport(ctx, found.gqlImport)
+			return found, nil
 		}
 	}
 
-	if err := mod.compile(pushCompileStack(ctx, mod.dir)); err != nil {
+	compileCtx := context.WithValue(pushCompileStack(ctx, mod.dir), compilingModuleKey{}, mod)
+	if err := mod.compile(compileCtx); err != nil {
 		// The module, uncompiled, still says what it declares (unbound).
 		return mod, err
 	}
+	// The module importing this one imports its GraphQL too.
+	noteGraphQLImport(ctx, mod.gqlImport)
 
 	// Store only after a successful compile: a failed load leaves no marker, so a
 	// later pass (e.g. the LSP re-inferring after an edit) retries from scratch.

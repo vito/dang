@@ -1,0 +1,10 @@
+Error: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send (a Live app imports Live and emits `fetch(...)`)
+  --> web/lacks_js_run_through_selection_aliased.dang:3:21
+     |
+   1 | # GraphQL.run selected under another name.
+   2 | update(msg: String!): String! {
+   3 |   let g = GraphQL.{{go: run}}
+                           ^^^^^^^
+   4 |   msg
+   5 | }
+     |

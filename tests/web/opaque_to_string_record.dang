@@ -1,0 +1,6 @@
+import Test
+
+# A record's fields are all shown, so one holding a Query is refused.
+update(msg: String!): [String!]! {
+  [toString({{n: 1, q: serverName}})]
+}

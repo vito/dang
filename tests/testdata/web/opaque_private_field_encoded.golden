@@ -1,0 +1,10 @@
+Error: cannot encode Secret! as JSON: a query is opaque, a request rather than the data it would fetch
+  --> web/opaque_private_field_encoded.dang:10:16
+     |
+   8 | 
+   9 | update(msg: String!): [String!]! {
+  10 |   [JSON.encode(Secret)]
+                      ^^^^^^
+  11 | }
+  12 | 
+     |

@@ -1,0 +1,9 @@
+Error: a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }, or Live's mutate { ... }), which is sent once
+  --> web/query_block_mutation.dang:4:25
+     |
+   2 | 
+   3 | # A mutation in a query block.
+   4 | pub q = GraphQL.query { Mutation.addUser(name: "x").{{name}} }
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | 
+     |

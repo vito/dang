@@ -1,0 +1,7 @@
+import Test
+
+# On the web target a mutation used as its data is a type error where it is
+# used, with a hint of its own: its data's member.
+name: String! {
+  Mutation.addUser(name: "x").{{name}}.name
+}

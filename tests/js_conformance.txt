@@ -15,7 +15,7 @@ pass test_break_continue.dang
 pass test_builtin_null_defaults.dang
 pass test_case_complex.dang
 pass test_case_comprehensive.dang
-compile test_case_decoded.dang: test_case_decoded.dang:16:19: YAML encoding and decoding are not supported by the JS backend yet;
+compile test_case_decoded.dang: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet (test_case_decoded.dang:16:19)
 pass test_case_else.dang
 graphql test_case_exhaustive.dang
 raises test_case_id_string.dang: not supported by the JS backend: telling a String from an ID or a custom scalar in a case
@@ -27,10 +27,10 @@ pass test_case_type_switch.dang
 pass test_case_unused.dang
 pass test_case_widen_nullable.dang
 pass test_closure_lexical_self.dang
-compile test_codec.dang: test_codec.dang:16:13: YAML encoding and decoding are not supported by the JS backend yet;test_codec.dang:26:11: TOML encoding and decoding are not supported by the JS backend yet;test_codec.dang:48:21: TOML encoding and decoding are not supported by the JS backend yet;
-compile test_codec_field_directives.dang: test_codec_field_directives.dang:26:10: YAML encoding and decoding are not supported by the JS backend yet;test_codec_field_directives.dang:27:10: YAML encoding and decoding are not supported by the JS backend yet;test_codec_field_directives.dang:30:10: TOML encoding and decoding are not supported b
-compile test_codec_scalars.dang: test_codec_scalars.dang:13:6: YAML encoding and decoding are not supported by the JS backend yet;test_codec_scalars.dang:21:11: YAML encoding and decoding are not supported by the JS backend yet;test_codec_scalars.dang:22:11: YAML encoding and decoding are not supported by the JS backend yet;
-compile test_codec_strict.dang: test_codec_strict.dang:25:24: YAML encoding and decoding are not supported by the JS backend yet;test_codec_strict.dang:37:23: YAML encoding and decoding are not supported by the JS backend yet;test_codec_strict.dang:43:23: TOML encoding and decoding are not supported by the JS backend yet;
+compile test_codec.dang: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet (test_codec.dang:16:13)
+compile test_codec_field_directives.dang: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet (test_codec_field_directives.dang:26:10)
+compile test_codec_scalars.dang: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet (test_codec_scalars.dang:13:6)
+compile test_codec_strict.dang: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet (test_codec_strict.dang:25:24)
 graphql test_comments_standalone_stress.dang
 pass test_comments_trailing_stress.dang
 pass test_comparisons.dang
@@ -79,11 +79,11 @@ pass test_decode_across_files
 pass test_decode_block_import.dang
 pass test_decode_constructor_identity.dang
 graphql test_decode_input_object.dang
-compile test_decoded_encode.dang: test_decoded_encode.dang:36:16: TOML encoding and decoding are not supported by the JS backend yet;test_decoded_encode.dang:41:11: TOML encoding and decoding are not supported by the JS backend yet;test_decoded_encode.dang:47:25: TOML encoding and decoding are not supported by the JS backend yet;
-compile test_decoded_equality.dang: test_decoded_equality.dang:30:9: YAML encoding and decoding are not supported by the JS backend yet;test_decoded_equality.dang:4:20: YAML encoding and decoding are not supported by the JS backend yet;test_decoded_equality.dang:5:20: TOML encoding and decoding are not supported by the JS backend yet;
-compile test_decoded_name.dang: test_decoded_name.dang:26:10: YAML encoding and decoding are not supported by the JS backend yet;
+compile test_decoded_encode.dang: TOML is unavailable on the web target: compiled to JS, there is no TOML encoding or decoding yet (test_decoded_encode.dang:36:16)
+compile test_decoded_equality.dang: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet (test_decoded_equality.dang:30:9)
+compile test_decoded_name.dang: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet (test_decoded_name.dang:26:10)
 pass test_decoded_shadow.dang
-compile test_decoded_strict.dang: test_decoded_strict.dang:21:16: YAML encoding and decoding are not supported by the JS backend yet;
+compile test_decoded_strict.dang: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet (test_decoded_strict.dang:21:16)
 pass test_default_arg_forward_ref.dang
 pass test_default_args.dang
 pass test_default_block.dang
@@ -136,7 +136,7 @@ pass test_flow_sensitive_null.dang
 pass test_for_loops.dang
 graphql test_for_loops_graphql.dang
 pass test_from_json.dang
-compile test_from_yaml.dang: test_from_yaml.dang:17:41: YAML encoding and decoding are not supported by the JS backend yet;test_from_yaml.dang:19:15: YAML encoding and decoding are not supported by the JS backend yet;test_from_yaml.dang:22:24: YAML encoding and decoding are not supported by the JS backend yet;
+compile test_from_yaml.dang: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet (test_from_yaml.dang:19:15)
 pass test_function_arg_docstrings.dang
 pass test_function_param_names.dang
 pass test_function_ref.dang
@@ -252,7 +252,7 @@ pass test_local_constructor_decode.dang
 pass test_logical_operators.dang
 pass test_loop.dang
 pass test_loop_guarded.dang
-compile test_maps.dang: test_maps.dang:117:19: YAML encoding and decoding are not supported by the JS backend yet;test_maps.dang:125:35: TOML encoding and decoding are not supported by the JS backend yet;
+compile test_maps.dang: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet (test_maps.dang:117:19)
 pass test_method_loop_mutation.dang
 pass test_minimal.dang
 pass test_modulo.dang
@@ -317,7 +317,7 @@ graphql test_qualified_import_with_conflict.dang
 graphql test_qualified_inline_fragment.dang
 pass test_qualified_type_pattern.dang
 pass test_quoted_strings.dang
-compile test_random.dang: test_random.dang:9:29: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;test_random.dang:9:59: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;test_random.dang:10:17: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range
+compile test_random.dang: Int literal 9223372036854775807 is outside the web target's 53-bit Int range: compiled to JS, an Int is a number, exact to ±2^53 (test_random.dang:9:29)
 pass test_reassignment.dang
 pass test_record_expected_field_types.dang
 pass test_regexp.dang
@@ -348,7 +348,7 @@ pass test_self_method_execution.dang
 pass test_self_mirror.dang
 pass test_self_object_evaluation.dang
 pass test_self_vs_no_self.dang
-compile test_semver.dang: test_semver.dang:52:22: YAML encoding and decoding are not supported by the JS backend yet;test_semver.dang:53:22: TOML encoding and decoding are not supported by the JS backend yet;test_semver.dang:130:53: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;
+compile test_semver.dang: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet (test_semver.dang:52:22)
 pass test_semver_shadowing.dang
 pass test_shadowing.dang
 pass test_simple_blocks.dang
@@ -372,7 +372,7 @@ pass test_strings.dang
 pass test_subtraction.dang
 pass test_symbol_block_arg.dang
 pass test_time.dang
-compile test_to_json_deprecated.dang: test_to_json_deprecated.dang:12:15: YAML encoding and decoding are not supported by the JS backend yet;
+compile test_to_json_deprecated.dang: YAML is unavailable on the web target: compiled to JS, there is no YAML encoding or decoding yet (test_to_json_deprecated.dang:12:15)
 pass test_toplevel_init.dang
 pass test_toplevel_narrowing.dang
 graphql test_toplevel_order.dang
@@ -388,7 +388,7 @@ pass test_type_method_top_level_function.dang
 pass test_type_method_top_level_variable.dang
 pass test_type_name_values.dang
 pass test_type_params.dang
-compile test_unary_minus.dang: test_unary_minus.dang:20:14: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;test_unary_minus.dang:21:15: Int literal 9223372036854775807 is outside the JS backend's 53-bit Int range;
+compile test_unary_minus.dang: Int literal 9223372036854775807 is outside the web target's 53-bit Int range: compiled to JS, an Int is a number, exact to ±2^53 (test_unary_minus.dang:20:14)
 pass test_unary_negation.dang
 pass test_union_case.dang
 pass test_union_dang.dang

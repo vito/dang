@@ -1,0 +1,8 @@
+import Test
+
+# A statement sends a script's mutation; here it would describe one that
+# nothing performs. Not data: its own error says what to do.
+remove(name: String!): String! {
+  Mutation.removeUser(name: name)
+  name
+}

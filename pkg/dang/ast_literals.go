@@ -632,14 +632,15 @@ func (t *Template) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 			return nil, err
 		}
 		// Anything interpolates, as its text, but a Query or a Mutation,
-		// which is opaque (see opaqueRead): its text is never what was
-		// meant, its data was.
+		// which is opaque (see opaqueRead): on the web target a GraphQL
+		// expression written here is one, whose text is never what was
+		// meant: its data was (see implicit_query.go).
 		if isGraphQLOperation(pt) {
 			msg := fmt.Errorf("cannot interpolate %s: it is a query, not the text it would fetch", pt)
 			if isGraphQLMutation(pt) {
 				msg = fmt.Errorf("cannot interpolate %s: it is a mutation, not the text it would answer with", pt)
 			}
-			return nil, NewInferError(msg, p.Expr)
+			return nil, NewInferError(queryAsData(ctx, pt, msg), p.Expr)
 		}
 		if err := opaqueRead(ctx, verbInterpolate, pt, p.Expr); err != nil {
 			return nil, err
@@ -760,6 +761,9 @@ func (i *Int) GetSourceLocation() *SourceLocation { return i.Loc }
 func (i *Int) ConstantType() hm.Type { return hm.NonNullType{Type: IntType} }
 
 func (i *Int) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	if err := webIntLiteral(ctx, i); err != nil {
+		return nil, err
+	}
 	t := i.ConstantType()
 	i.SetInferredType(t)
 	return t, nil

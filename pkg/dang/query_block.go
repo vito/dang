@@ -8,6 +8,9 @@ package dang
 // the document, written when the block is checked, the variables' values,
 // and a decoder of the response. Nothing in such a block runs a query.
 //
+// On the web target a GraphQL expression is a query block with no block
+// written, read by the same planner (see implicit_query.go).
+//
 // A mutation block is the same for a mutation: a block whose value is
 // declared a GraphQL.Mutation, its body selected from the import's Mutation
 // (`Mutation.addUser(name: n).{{id}}`, `Test.Mutation.{{ ... }}`, or a
@@ -66,6 +69,9 @@ type queryPlan struct {
 	shape    *queryShape
 	// data is the data the body describes: the block is a Query of it.
 	data hm.Type
+	// advice, for an implicit block, is what its refusals as data advise
+	// where it is (see webAdvice).
+	advice webAdvice
 }
 
 type queryVar struct {
@@ -162,12 +168,27 @@ func queryError(n SourceLocatable, format string, args ...any) error {
 type queryBuilder struct {
 	plan *queryPlan
 	env  hm.Env
+	// implicit is set for an implicit query block: a GraphQL expression
+	// on the web target (see implicit_query.go). What is refused is the
+	// same, said of the expression rather than of a block.
+	implicit bool
+	// web is set for a block checked for the web target, where a host
+	// performs it: its refusals name Live's commands.
+	web bool
 }
 
 // buildQueryPlan checks a query block's body, inferred already, and builds
-// its plan; mutation says the block is a mutation block.
-func buildQueryPlan(env hm.Env, body Node, mutation bool) (*queryPlan, error) {
-	return (&queryBuilder{plan: &queryPlan{mutation: mutation}, env: env}).build(body)
+// its plan; mutation says the block is a mutation block, and web that it is
+// checked for the web target.
+func buildQueryPlan(env hm.Env, body Node, mutation, web bool) (*queryPlan, error) {
+	return (&queryBuilder{plan: &queryPlan{mutation: mutation}, env: env, web: web}).build(body)
+}
+
+// buildImplicitQueryPlan is buildQueryPlan for an implicit query block,
+// whose body is the GraphQL expression n: a mutation block's, when the
+// expression starts at an import's Mutation.
+func buildImplicitQueryPlan(env hm.Env, n Node) (*queryPlan, error) {
+	return (&queryBuilder{plan: &queryPlan{mutation: startsAtMutation(n)}, env: env, implicit: true, web: true}).build(n)
 }
 
 // startsAtMutation reports whether n, a GraphQL expression, starts at an
@@ -240,12 +261,18 @@ func (b *queryBuilder) rootType(schema *introspection.Schema) string {
 // heldObject is the error of a GraphQL object that is the query's value, or
 // one of its fields': what names it, and the field to select from.
 func (b *queryBuilder) heldObject(n SourceLocatable, name, field string) error {
+	if b.implicit {
+		return queryError(n, "on the web target a GraphQL object can't be held: select its fields, %s.{{ ... }}", field)
+	}
 	return queryError(n, "%s is a GraphQL object, not data: select its fields, %s.{{ ... }}", name, field)
 }
 
 // notFromRoot is the error of GraphQL selected from a value at n, described
 // by what, rather than from a root field of an import.
 func (b *queryBuilder) notFromRoot(n SourceLocatable, what string) error {
+	if b.implicit {
+		return queryError(n, "on the web target a GraphQL object can't be held, and %s holds one: a query starts at a root field of a GraphQL import and selects its data in the same expression", what)
+	}
 	if b.plan.mutation {
 		return queryError(n, "%s is not a field of a GraphQL import's Mutation: a mutation block selects from the import's Mutation", what)
 	}
@@ -255,17 +282,26 @@ func (b *queryBuilder) notFromRoot(n SourceLocatable, what string) error {
 // mutationInQuery is the error of a mutation in a query block: a mutation
 // block describes it.
 func (b *queryBuilder) mutationInQuery(n SourceLocatable) error {
+	if b.web {
+		return queryError(n, "a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }, or Live's mutate { ... }), which is sent once")
+	}
 	return queryError(n, "a query block only queries: a mutation is described in a mutation block (GraphQL.mutation { ... }), which is sent once")
 }
 
 // queryInMutation is the error of a query's root field, name, in a
 // mutation block: a query block describes it.
 func (b *queryBuilder) queryInMutation(n SourceLocatable, name string) error {
+	if b.web {
+		return queryError(n, "a mutation block only mutates: %s is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... }, or Live's query { ... })", name)
+	}
 	return queryError(n, "a mutation block only mutates: %s is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... })", name)
 }
 
 // expectedTypeID is the error of an ID that Dang reads as an object.
 func (b *queryBuilder) expectedTypeID(n SourceLocatable, name string) error {
+	if b.implicit {
+		return queryError(n, "%s is an ID that Dang reads as an object (@expectedType): on the web target a %s could only select it as data, which isn't supported yet", name, b.what())
+	}
 	return queryError(n, "%s is an ID that Dang reads as an object (@expectedType): a %s selects it as data only, which isn't supported yet", name, b.block())
 }
 
@@ -282,6 +318,12 @@ func (b *queryBuilder) build(body Node) (*queryPlan, error) {
 	}
 	for _, v := range b.plan.vars {
 		if ref := graphQLRefIn(v.node); ref != nil {
+			if b.web {
+				if b.plan.mutation {
+					return nil, queryError(ref, "an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs first, and chain the mutation on it (see Cmd.andThen)")
+				}
+				return nil, queryError(ref, "an argument is evaluated where the query is made, so it can't query GraphQL itself: fetch what it needs first, and chain the query on it (see Cmd.andThen)")
+			}
 			if b.plan.mutation {
 				return nil, queryError(ref, "an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs in a query of its own first, and pass the data")
 			}
@@ -518,6 +560,9 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 				return q, steps, nil
 			}
 			if gqlChainType(x.Receiver.GetInferredType()) == nil {
+				if b.implicit {
+					return nil, nil, b.notFromRoot(x, shortSource(x, "."+x.Field.Name))
+				}
 				return nil, nil, queryError(x, "a %s only describes what to %s, and .%s computes with the data (a %s): compute with it in .map", b.block(), b.verb(), x.Field.Name, FormatType(x.Receiver.GetInferredType()))
 			}
 			cur = unwrapGrouped(x.Receiver)
@@ -531,6 +576,9 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 			}
 			return nil, nil, queryError(x, "a %s describes a request, and a `!` in it asserts nothing: assert the data where it is read, `GraphQL.%s(...).field!`", b.block(), run)
 		default:
+			if b.implicit {
+				return nil, nil, b.notFromRoot(cur, shortSource(cur, "this"))
+			}
 			if b.plan.mutation {
 				return nil, nil, queryError(cur, "a mutation block selects GraphQL from an import's Mutation")
 			}
@@ -694,6 +742,12 @@ func (b *queryBuilder) fieldText(w *strings.Builder, n SourceLocatable, field *F
 			continue
 		}
 		if tt := gqlChainType(v.GetInferredType()); tt != nil {
+			if b.implicit {
+				return queryError(v, "a GraphQL %s as an argument: on the web target a %s's arguments are data, so pass its id, from a query fetched before (see Cmd.andThen)", tt.Named, b.what())
+			}
+			if b.web {
+				return queryError(v, "a GraphQL %s as an argument: a %s's arguments are data, so pass its id, selected in a query before (see Cmd.andThen)", tt.Named, b.block())
+			}
 			return queryError(v, "a GraphQL %s as an argument: a %s's arguments are data, so pass its id, selected in a query before", tt.Named, b.block())
 		}
 		idx := len(b.plan.vars)
@@ -724,6 +778,9 @@ func (b *queryBuilder) selectionSet(w *strings.Builder, n SourceLocatable, schem
 	w.WriteString("__typename")
 	for _, frag := range frags {
 		if len(frag.Fields) == 0 {
+			if b.implicit {
+				return queryError(n, "... on %s selects no fields: on the web target a fragment selects data, as a GraphQL object can't be held", frag.TypeName.Name)
+			}
 			return queryError(n, "... on %s selects no fields: in a %s, a fragment selects data", frag.TypeName.Name, b.block())
 		}
 		name := frag.TypeName.Name

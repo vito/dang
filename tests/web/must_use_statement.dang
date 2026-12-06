@@ -1,0 +1,7 @@
+import Test
+
+# A mutation whose value goes nowhere does nothing: a statement is refused.
+update(msg: String!): String! {
+  Mutation.addUser(name: msg).{{name}}
+  msg
+}
