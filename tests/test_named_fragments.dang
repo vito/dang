@@ -142,4 +142,16 @@ type Pet {
 
 assert { petLine(rex) == "Rex says woof" }
 
+# A type declared above a fragment reads its record through a function's
+# declared result: the fragment is checked first all the same.
+type Badge {
+  label: String! { badgeOf.who }
+}
+
+fragment BadgeBits on User {{who: name}}
+
+let badgeOf: BadgeBits! { primaryUser.{{...BadgeBits}} }
+
+assert { Badge.label == "John Doe" }
+
 print("named fragments tests passed!")
