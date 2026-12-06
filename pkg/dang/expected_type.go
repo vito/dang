@@ -11,8 +11,9 @@ import (
 // Where a value is checked against a known type, the site hands that type
 // down to the parts of the value it reaches (withExpectedType): through
 // groups, coercions, blocks' tails, `??` fallbacks, `if`/`case` arms,
-// list/map elements and the operands of a list concatenation (`+`). Sites:
-// call and directive arguments, typed bindings and field (defaults),
+// list/map elements, a record's fields and the operands of a list
+// concatenation (`+`). Sites: call and directive arguments, typed bindings
+// and field (defaults),
 // reassignments, a function's declared result (its body's
 // tail and its `return`s) and a block argument's, and a `::` hint. Two
 // sites expect a type only once a call's callee says what it returns
@@ -294,6 +295,20 @@ func collectExpectedTypes(value Node, want hm.Type, types map[Node]hm.Type) {
 		if mt, ok := inner.(MapType); ok {
 			for _, entry := range v.Entries {
 				collectExpectedTypes(entry.Value, mt.Type, types)
+			}
+		}
+	case *ObjectLiteral:
+		// A record: each field written without a type is expected to be of
+		// the record's field of its name. (An input's fields are typed by
+		// the input itself: see ObjectLiteral.expectedInput.)
+		if rec, ok := inner.(*Type); ok && isRecordModule(rec) {
+			for _, field := range v.Fields {
+				if field.Value == nil || field.Type_ != nil || field.funDecl() != nil {
+					continue
+				}
+				if ft := memberType(rec, field.Name.Name); ft != nil {
+					collectExpectedTypes(field.Value, ft, types)
+				}
 			}
 		}
 	}

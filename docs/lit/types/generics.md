@@ -211,7 +211,8 @@ static's type variables are its own.
 
 A call infers its type arguments from its arguments. Where a type is
 expected of the call — a typed `let`, a parameter, a declared result, an
-element of a list or an arm of an `if` or `case` that has one, a `::` hint —
+element of a list, a field of a record or an arm of an `if` or `case` that
+has one, a `::` hint —
 it pins the arguments first. That is how calls building different members of
 a union all make one type. Here `Note` is invariant (see
 [#declared-variance]), so a `Note[Add!]` is no `Note[Msg!]`, and the
