@@ -14,6 +14,11 @@ package dang
 // GraphQL ends it unless a selection or a call goes on from it (see
 // markSelectedThrough, markCalled), and is checked then (checkHeldMutation).
 //
+// A `!` directly before a selection doesn't end it: `Mutation.f(x)!.id`
+// reads as `Mutation.f(x).id!`, asserting where the chain ends (see
+// NonNullAssert.chained). A `!` with nothing selected after it, or in
+// parentheses, `(Mutation.f(x)!).id`, ends it at the object, as `??` does.
+//
 // A lazy inline fragment (`.{{ ... on Post }}`) ends the expression even
 // when it is selected from: it asks for the object's type with a request of
 // its own, which off a mutation sends the mutation, and the selection after
@@ -48,8 +53,11 @@ func (e *heldMutationError) Error() string { return e.msg }
 
 type assertedKey struct{}
 
+type assertedHeldKey struct{}
+
 // withAssertedBeforeSelection says, to the inference of n, that a `!`
-// asserts it and is selected from: `Mutation.f(…)!.{{ … }}`.
+// asserts it and is selected from, through parentheses that end the
+// expression there: `(Mutation.f(…)!).{{ … }}` (see NonNullAssert.chained).
 func withAssertedBeforeSelection(ctx context.Context, n Node) context.Context {
 	return context.WithValue(ctx, assertedKey{}, unwrapGrouped(n))
 }
@@ -58,6 +66,19 @@ func withAssertedBeforeSelection(ctx context.Context, n Node) context.Context {
 // (see withAssertedBeforeSelection).
 func assertedBeforeSelection(ctx context.Context, n Node) bool {
 	a, _ := ctx.Value(assertedKey{}).(Node)
+	return sameNode(a, unwrapGrouped(n))
+}
+
+// withAssertedHeld says, to the inference of n, that a `!` asserts it and
+// nothing is selected from it: `Mutation.f(…)!`.
+func withAssertedHeld(ctx context.Context, n Node) context.Context {
+	return context.WithValue(ctx, assertedHeldKey{}, unwrapGrouped(n))
+}
+
+// assertedHeld reports whether a `!` nothing is selected from asserts n
+// (see withAssertedHeld).
+func assertedHeld(ctx context.Context, n Node) bool {
+	a, _ := ctx.Value(assertedHeldKey{}).(Node)
 	return sameNode(a, unwrapGrouped(n))
 }
 
@@ -101,19 +122,23 @@ func checkHeldMutation(ctx context.Context, n Node, t hm.Type) error {
 		return NewInferError(&heldMutationError{msg: fmt.Sprintf(
 			"%s is a mutation's field, which can't be held: call it, and select its data in the same expression", what)}, n)
 	}
-	if assertedBeforeSelection(ctx, n) {
-		// `Mutation.f(…)!.{{ … }}`: the `!` holds the object, and the
-		// selection after it reads it again.
-		asserted := "the result asserted with `!`"
-		if what != "the result" {
-			asserted = "`" + what + "!`"
-		}
-		hint := "assert after the selection, `Mutation.f(...).{{ ... }}!`: a `!` before it ends the expression at the object, before its data is selected"
-		if _, nonNull := t.(hm.NonNullType); nonNull {
-			hint = "drop the `!`, which ends the expression at the object before its data is selected: the result is non-null already"
-		}
+	asserted := "the result asserted with `!`"
+	if what != "the result" {
+		asserted = "`" + what + "!`"
+	}
+	switch {
+	case assertedBeforeSelection(ctx, n):
+		// `(Mutation.f(…)!).{{ … }}`: the parentheses end the expression
+		// at the object the `!` holds, and the selection after them
+		// reads it again.
 		return NewInferError(&heldMutationError{msg: fmt.Sprintf(
-			"%s is a %s reached through a mutation, held before its data is selected: each read of it would send the mutation again", asserted, t), hint: hint}, n)
+			"%s is a %s reached through a mutation, held before its data is selected: each read of it would send the mutation again", asserted, t),
+			hint: "drop the parentheses, `Mutation.f(...)!.{{ ... }}`: a `!` directly before a selection asserts the data selected, but in parentheses it ends the expression at the object"}, n)
+	case assertedHeld(ctx, n):
+		// `Mutation.f(…)!` with nothing selected after it.
+		return NewInferError(&heldMutationError{msg: fmt.Sprintf(
+			"%s is a %s reached through a mutation, which can't be held: each read of it would send the mutation again", asserted, t),
+			hint: "select its data after the `!`, `Mutation.f(...)!.{{ ... }}` or `Mutation.f(...)!.id`: a `!` directly before a selection asserts the data selected"}, n)
 	}
 	return NewInferError(&heldMutationError{msg: fmt.Sprintf(
 		"%s is a %s reached through a mutation, which can't be held: each read of it would send the mutation again", what, t)}, n)
