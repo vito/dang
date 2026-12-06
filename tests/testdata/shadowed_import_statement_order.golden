@@ -1,4 +1,4 @@
-[1m[31mError:[0m `seen`'s initializer reads `postTitles`, which a top-level statement writes (line 7), but top-level declarations run before top-level statements, so it would see the value from before the write; read `postTitles` in a top-level statement instead, or compute it in a declaration rather than writing it from statements
+[1m[31mError:[0m `seen`'s initializer reads `postTitles`, which a top-level statement writes (line 7), but a top-level declaration may run before the statements above it, wherever something reads it first, so it could see the value from before the write; read `postTitles` in a top-level statement instead, or compute it in a declaration rather than writing it from statements
   [2m[34m--> errors/shadowed_import_statement_order.dang:8:12[0m
  [2m    |[0m
  [2m  6 | let postTitles = ["local"][0m

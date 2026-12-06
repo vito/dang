@@ -95,42 +95,66 @@ type ClassifiedForms struct {
 	NonDeclarations []Node // Everything else (assignments, expressions, etc.)
 }
 
+// formPhase is the compilation phase of a form (see ClassifiedForms).
+type formPhase int
+
+const (
+	phaseImport formPhase = iota
+	phaseDirective
+	phaseConstant
+	phaseType
+	phaseVariable
+	phaseFunction
+	phaseNonDeclaration
+)
+
+// classifyForm returns the compilation phase of form.
+func classifyForm(form Node) formPhase {
+	switch f := form.(type) {
+	case *ImportDecl:
+		return phaseImport
+	case *DirectiveDecl:
+		return phaseDirective
+	case *InterfaceDecl, *UnionDecl, *ObjectDecl, *EnumDecl, *ScalarDecl:
+		return phaseType
+	case *FieldDecl:
+		if isConstantValue(f.Value) {
+			return phaseConstant
+		} else if f.funDecl() != nil {
+			// Treat FieldDecl with function bodies as functions for proper
+			// hoisting. Inference wraps a typed field's value in a Coerce, so
+			// look through it: evaluation must classify the forms as
+			// inference did.
+			return phaseFunction
+		}
+		return phaseVariable
+	case *FunDecl:
+		return phaseFunction
+	default:
+		// All non-declarations (assignments, expressions, assertions, etc.)
+		return phaseNonDeclaration
+	}
+}
+
 // classifyForms separates forms by their compilation phase requirements
 func classifyForms(forms []Node) ClassifiedForms {
 	var classified ClassifiedForms
 
 	for _, form := range forms {
-		switch f := form.(type) {
-		case *ImportDecl:
-			classified.Imports = append(classified.Imports, f)
-		case *DirectiveDecl:
-			classified.Directives = append(classified.Directives, f)
-		case *InterfaceDecl:
-			classified.Types = append(classified.Types, f)
-		case *UnionDecl:
-			classified.Types = append(classified.Types, f)
-		case *ObjectDecl:
-			classified.Types = append(classified.Types, f)
-		case *EnumDecl:
-			classified.Types = append(classified.Types, f)
-		case *ScalarDecl:
-			classified.Types = append(classified.Types, f)
-		case *FieldDecl:
-			if isConstantValue(f.Value) {
-				classified.Constants = append(classified.Constants, f)
-			} else if f.funDecl() != nil {
-				// Treat FieldDecl with function bodies as functions for proper
-				// hoisting. Inference wraps a typed field's value in a Coerce, so
-				// look through it: evaluation must classify the forms as
-				// inference did.
-				classified.Functions = append(classified.Functions, f)
-			} else {
-				classified.Variables = append(classified.Variables, f)
-			}
-		case *FunDecl:
-			classified.Functions = append(classified.Functions, f)
+		switch classifyForm(form) {
+		case phaseImport:
+			classified.Imports = append(classified.Imports, form)
+		case phaseDirective:
+			classified.Directives = append(classified.Directives, form)
+		case phaseConstant:
+			classified.Constants = append(classified.Constants, form)
+		case phaseType:
+			classified.Types = append(classified.Types, form)
+		case phaseVariable:
+			classified.Variables = append(classified.Variables, form)
+		case phaseFunction:
+			classified.Functions = append(classified.Functions, form)
 		default:
-			// All non-declarations (assignments, expressions, assertions, etc.)
 			classified.NonDeclarations = append(classified.NonDeclarations, form)
 		}
 	}
@@ -333,8 +357,29 @@ func isConstantValue(value Node) bool {
 // EvaluateFormsWithPhases evaluates forms using the same phased approach as
 // inference. Computed variables are installed as lazy fields, forced on first
 // read, and then forced in source order before non-declarations run. This is
-// used for both module top-levels and object bodies.
+// how type bodies run; a module's top level runs in source order instead (see
+// evaluateTopLevelForms).
 func EvaluateFormsWithPhases(ctx context.Context, forms []Node, scope ValueScope) (Value, error) {
+	return evaluateForms(ctx, forms, scope, false)
+}
+
+// evaluateTopLevelForms evaluates a module's top-level forms: imports,
+// directives, constants, types and functions are established first, in that
+// order, and computed variables are bound as lazy fields, forced on first
+// read, so that forward references work. Then the computed variables and the
+// statements run in source order: each variable is forced where it is
+// written, unless a read above it forced it already, and each statement runs
+// where it is written. So a `let` below a statement sees what the statement
+// did, a guard stops the `let`s below it, and reading a later `let` from above
+// runs it early, visibly in the source.
+func evaluateTopLevelForms(ctx context.Context, forms []Node, scope ValueScope) (Value, error) {
+	return evaluateForms(ctx, forms, scope, true)
+}
+
+// evaluateForms is evaluateTopLevelForms with sourceOrder set, and
+// EvaluateFormsWithPhases without: every computed variable, in source order,
+// then every statement.
+func evaluateForms(ctx context.Context, forms []Node, scope ValueScope, sourceOrder bool) (Value, error) {
 	// An entry point: look through a context without a frame once, rather
 	// than in every EvalNode below.
 	ctx, _ = ensureFrame(ctx)
@@ -387,17 +432,32 @@ func EvaluateFormsWithPhases(ctx context.Context, forms []Node, scope ValueScope
 		}
 	}
 
-	// Phase 6: Install lazy fields for computed variables, then force them in
-	// source order. Forward references hidden behind constructors or function
-	// calls are resolved by the force-on-read mechanism; the source-order pass
-	// guarantees side effects still happen.
-	if len(classified.Variables) > 0 {
-		if err := installAndForceLazyVariables(ctx, classified.Variables, scope); err != nil {
-			return nil, fmt.Errorf("variable evaluation failed: %w", err)
+	// Phase 6: Install lazy fields for computed variables. Forward references
+	// hidden behind constructors or function calls are resolved by the
+	// force-on-read mechanism; forcing every variable below guarantees side
+	// effects still happen.
+	bindLazyVariables(classified.Variables, scope)
+
+	if sourceOrder {
+		// Phase 7: Force each variable and run each statement where it is
+		// written.
+		ran, err := runInSourceOrder(ctx, forms, scope)
+		if err != nil {
+			return nil, err
 		}
+		if ran != nil {
+			result = ran
+		}
+		return result, nil
 	}
 
-	// Phase 7: Evaluate non-declarations in original order (assignments, expressions, etc.)
+	// Phase 7: Force the variables in source order, then evaluate
+	// non-declarations in original order (assignments, expressions, etc.)
+	for _, form := range classified.Variables {
+		if err := forceVariable(ctx, form, scope); err != nil {
+			return nil, err
+		}
+	}
 	for _, form := range classified.NonDeclarations {
 		result, err = EvalNode(ctx, scope, form)
 		if err != nil {
@@ -408,7 +468,9 @@ func EvaluateFormsWithPhases(ctx context.Context, forms []Node, scope ValueScope
 	return result, nil
 }
 
-func installAndForceLazyVariables(ctx context.Context, variables []Node, scope ValueScope) error {
+// bindLazyVariables binds each computed variable among variables as a lazy
+// field of scope, which runs its initializer on first read.
+func bindLazyVariables(variables []Node, scope ValueScope) {
 	for _, form := range variables {
 		field, ok := form.(*FieldDecl)
 		if !ok {
@@ -420,18 +482,43 @@ func installAndForceLazyVariables(ctx context.Context, variables []Node, scope V
 			})
 		}, field.Visibility)
 	}
+}
 
-	for _, form := range variables {
-		field, ok := form.(*FieldDecl)
-		if !ok {
-			continue
-		}
-		if _, _, err := scope.Lookup(ctx, field.Name.Name); err != nil {
-			return err
+// forceVariable runs the initializer of computed variable form, bound lazily
+// in scope, unless a read already has.
+func forceVariable(ctx context.Context, form Node, scope ValueScope) error {
+	field, ok := form.(*FieldDecl)
+	if !ok {
+		return nil
+	}
+	if _, _, err := scope.Lookup(ctx, field.Name.Name); err != nil {
+		return fmt.Errorf("variable evaluation failed: %w", err)
+	}
+	return nil
+}
+
+// runInSourceOrder runs the top-level code among forms in source order: it
+// forces each computed variable (already bound lazily in scope) and evaluates
+// each statement where it is written. It skips the other declarations, which
+// are established before. It returns the value of the last statement, or nil
+// when there is none.
+func runInSourceOrder(ctx context.Context, forms []Node, scope ValueScope) (Value, error) {
+	var result Value
+	for _, form := range forms {
+		switch classifyForm(form) {
+		case phaseVariable:
+			if err := forceVariable(ctx, form, scope); err != nil {
+				return nil, err
+			}
+		case phaseNonDeclaration:
+			val, err := EvalNode(ctx, scope, form)
+			if err != nil {
+				return nil, fmt.Errorf("non-declaration evaluation failed: %w", err)
+			}
+			result = val
 		}
 	}
-
-	return nil
+	return result, nil
 }
 
 var _ hm.Inferer = (*Block)(nil)

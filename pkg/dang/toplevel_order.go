@@ -11,11 +11,12 @@ import (
 // Top-level initialization.
 //
 // A module's top-level declarations (`let x = ...`, `pub x = ...`) are lazy
-// fields: EvaluateFormsWithPhases installs them all, then forces them in
-// source order, and only then runs the top-level statements. A declaration
-// read before its turn is forced on that read, wherever it happens, including
-// inside a `{{ }}` field, whose fields run concurrently. Two rules make that
-// safe without following function values anywhere:
+// fields: evaluateTopLevelForms installs them all, then walks the top level in
+// source order, forcing each declaration where it is written and running each
+// statement where it is written. A declaration read before its turn is forced
+// on that read, wherever it happens, including inside a `{{ }}` field, whose
+// fields run concurrently. Two rules make that safe without following
+// function values anywhere:
 //
 //  1. Initializers write only locals. A declaration's initializer, including
 //     the blocks and `{{ }}` fields written in it, may not write any
@@ -26,9 +27,10 @@ import (
 //  2. Statement-written state stays in statements. Let W be the top-level
 //     bindings some top-level statement writes (in a block written in one
 //     too; `box.n = v` writes `box`). Only statement code may read W: a
-//     declaration ran before every statement, and a function's, method's or
-//     type's code may run while declarations are initialized, so either could
-//     see a value from before the write. One exception: a declaration's
+//     declaration may run before the statements above it (when something
+//     reads it first), and a function's, method's or type's code may run
+//     while declarations are initialized, so either could see a value from
+//     before the write. One exception: a declaration's
 //     initializer may read a binding of W directly (not in a block argument,
 //     `{{ }}` field, or function or type body written in it) when the read
 //     comes before every write of the binding, all in its own file. It sees
@@ -41,8 +43,7 @@ import (
 // is inferred with a solver of its own, one entry. Those sessions evaluate
 // each entry's forms eagerly, in source order, so neither hazard arises
 // there; the rules still apply, so what a session accepts, a script accepts
-// too, and runs to the same values: a snapshot reads before every write in
-// either order.
+// too, and runs to the same values.
 
 // topForm is the top-level form being inferred: a declaration's initializer
 // (decl is its name) or a statement (decl == ""), of the module whose
@@ -268,15 +269,15 @@ func outsideReadMessage(r outsideRead, write Node) string {
 	switch r.kind {
 	case readerDecl:
 		return fmt.Sprintf(
-			"`%s`'s initializer reads `%s`, which a top-level statement writes (%s), but top-level declarations run before top-level statements, so it would see the value from before the write; read `%s` in a top-level statement instead, or compute it in a declaration rather than writing it from statements",
+			"`%s`'s initializer reads `%s`, which a top-level statement writes (%s), but a top-level declaration may run before the statements above it, wherever something reads it first, so it could see the value from before the write; read `%s` in a top-level statement instead, or compute it in a declaration rather than writing it from statements",
 			r.reader, name, at, name)
 	case readerType:
 		return fmt.Sprintf(
-			"the body of `%s` reads `%s`, which a top-level statement writes (%s), but field defaults may run while top-level declarations are initialized, before any statement, so they could see the value from before the write; pass `%s` in as an argument instead",
+			"the body of `%s` reads `%s`, which a top-level statement writes (%s), but field defaults may run while top-level declarations are initialized, before that statement, so they could see the value from before the write; pass `%s` in as an argument instead",
 			r.reader, name, at, name)
 	default:
 		return fmt.Sprintf(
-			"`%s` reads `%s`, which a top-level statement writes (%s), but functions may be called while top-level declarations are initialized, before any statement, so it could see the value from before the write; pass `%s` as an argument instead",
+			"`%s` reads `%s`, which a top-level statement writes (%s), but functions may be called while top-level declarations are initialized, before that statement, so it could see the value from before the write; pass `%s` as an argument instead",
 			r.reader, name, at, name)
 	}
 }
