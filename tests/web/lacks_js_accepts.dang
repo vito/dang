@@ -15,7 +15,7 @@ json(names: [String!]!): [String!]! {
 }
 
 # Imports selected from.
-selected(msg: String!): String! emits Cmd[String!] {
+selected(msg: String!): String! emits Cmd[String!]! {
   emit fetch(Test.users.{{name}}).map { us => Users.shout(us[0]!.name) }
   msg
 }
@@ -27,13 +27,13 @@ held(names: [String!]!): [String!]! {
 }
 
 # GraphQL selected from.
-graphQL(msg: String!): String! emits Cmd[String!] {
+graphQL(msg: String!): String! emits Cmd[String!]! {
   emit fetch(GraphQL.query { users.{{name}} }).map { us => us[0]!.name }
   msg
 }
 
 # An import in a query block.
-inQueryBlock(msg: String!): String! emits Cmd[String!] {
+inQueryBlock(msg: String!): String! emits Cmd[String!]! {
   emit query { Test.{{all: users.{{name}}}} }.map { r => r.all[0]!.name }
   msg
 }

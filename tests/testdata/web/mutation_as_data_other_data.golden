@@ -1,4 +1,4 @@
-Error: return type mismatch: declared GraphQL.Mutation[String!]!, inferred GraphQL.Mutation[Boolean!]!
+Error: return type mismatch: declared GraphQL.Mutation[String!]!, inferred GraphQL.Mutation[Boolean!]!: its type argument t is Boolean!, which is no String!, and GraphQL.Mutation is covariant in t: only String! or a subtype of it will do
   --> web/mutation_as_data_other_data.dang:4:34
      |
    2 | 

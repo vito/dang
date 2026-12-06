@@ -42,17 +42,17 @@ type App implements Component[Msg!] {
 
 let app = start(App, init: Load)
 
-mutationEmitted: Int! emits Cmd[Msg!] {
+mutationEmitted: Int! emits Cmd[Msg!]! {
   emit send(Mutation.addUser(name: "x").{{name}}).map { u => Loaded(1) }.rescuing { e => Failed(e.message) }
   1
 }
 
-rescuedTwice: Int! emits Cmd[Msg!] {
+rescuedTwice: Int! emits Cmd[Msg!]! {
   emit query { users.{{name}} }.map { us => Loaded(us.length) }.rescuing { e => Failed(e.message) }.rescuing { e => Failed("again") }
   1
 }
 
-chainedThenRescued: Int! emits Cmd[Msg!] {
+chainedThenRescued: Int! emits Cmd[Msg!]! {
   emit fetch(users.{{name}}).andThen { us => fetch(users.{{name}}).map { more => Loaded(more.length) } }.rescuing { e => Failed(e.message) }
   1
 }
@@ -61,7 +61,7 @@ let loading: Cmd[Msg!]! {
   fetch(users.{{name}}).map { us => Loaded(us.length) }.rescuing { e => Failed(e.message) }
 }
 
-returned: Int! emits Cmd[Msg!] {
+returned: Int! emits Cmd[Msg!]! {
   emit loading
   1
 }

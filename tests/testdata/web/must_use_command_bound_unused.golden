@@ -2,7 +2,7 @@ Error: this command is never performed: nothing reads `c`; a command does nothin
   --> web/must_use_command_bound_unused.dang:6:3
      |
    4 | # A command bound to a local nothing reads.
-   5 | update(msg: String!): String! emits Cmd[String!] {
+   5 | update(msg: String!): String! emits Cmd[String!]! {
    6 |   let c = fetch(users.{{name}}).map { us => us[0]!.name }
          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    7 |   msg

@@ -2,7 +2,7 @@ Error: a query block only queries: a mutation is described in a mutation block (
   --> web/mutation_misused_in_query_block.dang:6:16
      |
    4 | # A mutation in Web's query block.
-   5 | update(msg: String!): String! emits Cmd[String!] {
+   5 | update(msg: String!): String! emits Cmd[String!]! {
    6 |   emit query { Mutation.addUser(name: msg).{{name}} }.map { u => u.name }
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^
    7 |   msg

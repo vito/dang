@@ -2,7 +2,7 @@ Error: cannot use GraphQL.Mutation[{name: String!}!]! as GraphQL.Query[r]!: a mu
   --> web/mutation_misused_fetched.dang:7:42
      |
    5 | # send a query again can be handed one: fetch refuses a mutation.
-   6 | update(msg: String!): String! emits Cmd[String!] {
+   6 | update(msg: String!): String! emits Cmd[String!]! {
    7 |   emit fetch(Mutation.addUser(name: msg).{{name}}).map { u => u.name }
                                                 ^^^^^^^^
    8 |   msg

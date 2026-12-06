@@ -2,7 +2,7 @@ Error: cannot use GraphQL.Query[[{name: String!}!]!]! as GraphQL.Mutation[r]!: a
   --> web/mutation_misused_query_sent.dang:6:19
      |
    4 | # send refuses a query.
-   5 | update(msg: String!): String! emits Cmd[String!] {
+   5 | update(msg: String!): String! emits Cmd[String!]! {
    6 |   emit send(users.{{name}}).map { us => us[0]!.name }
                          ^^^^^^^^
    7 |   msg

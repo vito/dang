@@ -211,7 +211,7 @@ let countQ = GraphQL.query { count }
 [
   {{
     response: """{"data": {"f0": 99999999999999999999}}""",
-    want: "raised: count: expected integral number for Int, got \"99999999999999999999\""
+    want: "raised: count: integer 99999999999999999999 is out of range for Int"
   }},
   {{
     response: """{"data": {"f0": 1.5}}""",
