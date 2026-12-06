@@ -114,19 +114,17 @@ func (g *jsGen) gqlInputNamespace(fn *jsFn, sc *jsScope, recv Node) bool {
 func (g *jsGen) gqlInput(fn *jsFn, sc *jsScope, c *FunCall, in *Type) string {
 	names := paramNames(jsFnType(c.Fun.GetInferredType()))
 	slots := g.callArgSlots(fn, sc, c, names)
-	var parts, floats []string
+	var parts, passed []string
 	for i, name := range names {
 		if i >= len(slots) || slots[i] == "" {
 			continue
 		}
 		parts = append(parts, jsPropName(name)+": "+slots[i])
-		if kind := floatKind(memberType(in, name)); kind != "" {
-			floats = append(floats, jsQuote(name)+": "+jsQuote(kind))
-		}
+		passed = append(passed, name)
 	}
 	rec := "{" + strings.Join(parts, ", ") + "}"
-	if len(floats) > 0 {
-		return "$floatFields(" + rec + ", {" + strings.Join(floats, ", ") + "})"
+	if shapes := g.fieldShapes(nil, passed, func(name string) hm.Type { return memberType(in, name) }); shapes != "" {
+		return "$floatFields(" + rec + ", " + shapes + ")"
 	}
 	return rec
 }
@@ -147,7 +145,7 @@ func inputFieldIndex(input *Type, name string) int {
 // it is written, read as t: auto-called (every field nullable), the empty
 // input, or else a function value building one of what it is given. It is
 // "" if name isn't one.
-func gqlInputRef(t hm.Type, name string, called bool) string {
+func (g *jsGen) gqlInputRef(t hm.Type, name string, called bool) string {
 	if called {
 		if in := namedType(t); in != nil && in.Kind == InputKind && in.SourceSchema != nil && in.Named == name {
 			return "{}"
@@ -158,14 +156,15 @@ func gqlInputRef(t hm.Type, name string, called bool) string {
 	if in == nil {
 		return ""
 	}
-	var names, floats []string
+	var names []string
 	for _, name := range paramNames(jsFnType(t)) {
 		names = append(names, jsQuote(name))
-		if kind := floatKind(memberType(in, name)); kind != "" {
-			floats = append(floats, jsQuote(name)+": "+jsQuote(kind))
-		}
 	}
-	return "$input([" + strings.Join(names, ", ") + "], {" + strings.Join(floats, ", ") + "})"
+	shapes := g.fieldShapes(nil, paramNames(jsFnType(t)), func(name string) hm.Type { return memberType(in, name) })
+	if shapes == "" {
+		shapes = "{}"
+	}
+	return "$input([" + strings.Join(names, ", ") + "], " + shapes + ")"
 }
 
 // errGraphQLNotCompiled is GraphQL the JS backend was given to run.
@@ -296,14 +295,25 @@ func (g *jsGen) gqlFields(schema *introspection.Schema, typeName string, fields 
 			inner = g.failAt(fs, "%s is a GraphQL object: select its fields, %s.{{ ... }}, as a query's result is data under the JS backend", key, key)
 		}
 		specs = append(specs, "["+jsQuote(key)+", "+g.gqlWrapSpec(f.TypeRef, inner)+"]")
-		switch {
-		case named == "Float" && !gqlIsListRef(f.TypeRef):
-			floats = append(floats, jsQuote(key)+": \"f\"")
-		case named == "Float":
-			floats = append(floats, jsQuote(key)+": \"F\"")
+		if named == "Float" {
+			floats = append(floats, jsQuote(key)+": "+gqlFloatShape(f.TypeRef))
 		}
 	}
 	return specs, floats
+}
+
+// gqlFloatShape is the display shape (see dispShape) of a Float field's
+// values, through the lists of its type: [[Float!]!]! is ["l", ["l", "f"]].
+func gqlFloatShape(r *introspection.TypeRef) string {
+	switch {
+	case r == nil:
+		return `"f"`
+	case r.Kind == introspection.TypeKindNonNull:
+		return gqlFloatShape(r.OfType)
+	case r.Kind == introspection.TypeKindList:
+		return `["l", ` + gqlFloatShape(r.OfType) + `]`
+	}
+	return `"f"`
 }
 
 func gqlFloats(floats []string) string {
