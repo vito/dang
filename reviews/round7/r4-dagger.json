@@ -1,0 +1,211 @@
+{
+  "reviewer": "r4-dagger",
+  "perspective": "Dagger maintainer and author of Dagger modules and scripts in Dang",
+  "tip": "a94de03",
+  "scores": {
+    "overall": {"round6": 6, "round7": 7},
+    "tracks": {"language": 8, "web": 5},
+    "areas": {"language": 8, "graphql": 6, "js-backend": null, "live-host": 5, "docs": 6, "landability": 7}
+  },
+  "verdict": "Merge the language track: it carries no target, and a Dagger script's statements and handles run as before; the web track is still no place for a Dagger UI, and it now reaches back into Dagger modules through a parent dang.toml.",
+  "moved": "Up one, almost all from the re-cut: the language track lands without the target, the JS backend or Live, which was my landability complaint, and a discarded effectful query and a broken library's error are fixed. Held back: none of my three top web changes (ids as object arguments, calls over two minutes, a host-run block) moved, and an embedder that supplies its own imports still inherits the web target from a parent directory, which I have now reproduced.",
+  "raise": [
+    {
+      "rank": 1,
+      "change": "When an embedder supplies the imports (ContextWithImportConfigs, as the Dagger SDK does), pin the script target unless the module's own directory has a dang.toml declaring another: in pinTarget (pkg/dang/target.go:141) don't call FindProjectConfig's walk-up for an embedder, or stop it at the module directory. Where the target is inherited, every refusal names the dang.toml that set it, as scripts' already do.",
+      "why": "Dagger's convention is a CI module in .dagger/ at the repository root. A web app whose dang.toml sits at that root turns the Dagger module's `pub greeting: String! { base.stdout }` into a type error advising Live. 'Dagger modules are untouched' must not depend on where the repository keeps its UI.",
+      "area": "graphql",
+      "track": "web",
+      "overall_after": 7.5,
+      "size": "S",
+      "verify": "A pkg/dang test: root dang.toml with target = \"web\", module in ci/ with no dang.toml, loaded with LoadDir under ContextWithImportConfigs; it loads as a script and sends `base{stdout}` (snippet 2 is the failing form).",
+      "evidence": "real"
+    },
+    {
+      "rank": 2,
+      "change": "In query and mutation blocks and web-target expressions, accept an ID! where an @expectedType argument wants an object, and let an @expectedType ID leaf such as `sync` be selected as a plain ID. Change the object-argument refusal to show the id form it then accepts.",
+      "why": "This is Dagger composition without handles: an id fetched as data already re-enters through node(id:) on both backends (r7_publish_fetch), the one missing step is passing it as an argument. `sync`, Dagger's way to force a pipeline, is refused outright.",
+      "area": "graphql",
+      "track": "web",
+      "overall_after": 7.5,
+      "size": "M",
+      "verify": "tests/web cases r7_id_argument and r7_sync_leaf (in this commit) are accepted and TestWeb's interpreter and JS outputs agree; r7_object_argument's golden shows the id form.",
+      "evidence": "real"
+    },
+    {
+      "rank": 3,
+      "change": "Let a fetch outlive two minutes and stop it blocking the visitor: under --server send outside visitor.mu and answer when the import does; replace performTimeout (pkg/live/server.go:241) and the WriteTimeout (pkg/live/live.go:231) with a --request-timeout flag, unlimited by default; add a way to cancel a pending command.",
+      "why": "Dagger calls take minutes. Both hosts still fail any call over two minutes while the engine keeps working, and every click waits behind it.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 7.5,
+      "size": "M",
+      "verify": "A pkg/live test whose import answers after three minutes (fake clock): answered with data on both hosts, and an event posted meanwhile is handled first under --server.",
+      "evidence": "read"
+    },
+    {
+      "rank": 4,
+      "change": "A host-run block for ordinary Dang, e.g. Live's `task { ... }: Cmd[r]`, checked for the script target and run in the interpreter on the host; its captures and result are data, its body registered by index like the query manifest.",
+      "why": "Existing Dagger helpers take and return handles (`withTools(ctr: Container!): Container!`), so a library of them can't even be imported into a web app (r7_lib_error). Without this every Dagger UI rewrites its pipeline as id round trips.",
+      "area": "graphql",
+      "track": "web",
+      "overall_after": 7.5,
+      "size": "L",
+      "verify": "r7_lib_error's main emits task { Helpers.version } and passes TestWeb, with Helpers also run by a script.",
+      "evidence": "real"
+    },
+    {
+      "rank": 5,
+      "change": "Give an effectful query a once-only path: let Live's send (or a separate `perform`) take a Query, never answer it from the --graphql-ttl cache, and word the must-use refusal for a dropped query as 'never fetched' without calling it a read.",
+      "why": "Dagger has no Mutation type; publish, export and up are query fields. Today a publish can only be fetched, which the host may cache and resend, and send refuses it: `a query is not a mutation`.",
+      "area": "live-host",
+      "track": "web",
+      "overall_after": 7,
+      "size": "S",
+      "verify": "r7_publish_send is accepted and its command is a send; a proxy test with a TTL forwards two sends of the same document twice.",
+      "evidence": "real"
+    },
+    {
+      "rank": 6,
+      "change": "Rename HTML's Node[m] to View[m] and report a type name two imports provide as ambiguous; report it once.",
+      "why": "Dagger's schema has a Relay `interface Node`. Beside it the documented `view: Node[Msg!]!` fails with `type Node does not take type arguments`, printed twice; `HTML.Node[...]` works but nothing says so.",
+      "area": "language",
+      "track": "web",
+      "overall_after": 7,
+      "size": "S",
+      "verify": "r7_node_clash is accepted after the rename; a golden for the ambiguity error with a schema Node and HTML both imported.",
+      "evidence": "real"
+    },
+    {
+      "rank": 7,
+      "change": "Add a 'Dagger module authors' section to the v2.6 notes, as v2.4 has: what changes for an SDK-embedded module (decode errors that name a path, duplicate selection keys, must-use for explicit query blocks only), and that ordinary GraphQL statements still run. Pin the latter with a language-track test over an @expectedType schema.",
+      "why": "The notes say everything applies 'whatever its dang.toml pins', which includes every Dagger module, yet never mention them. I checked it at the language track's top (statements, and a handle passed as an argument, run as before); a test should keep it so.",
+      "area": "docs",
+      "track": "language",
+      "overall_after": 7,
+      "size": "S",
+      "verify": "The section exists; a test in pkg/dang evaluates `file(name: \"a\").sync` and `base.stdout` as statements and asserts both requests are sent.",
+      "evidence": "real"
+    }
+  ],
+  "lower": [
+    "Moving the target (dang.toml target, implicit queries) down into the language track: Dagger modules would carry it from main.",
+    "Letting handles flow on the web target through a JS chain runtime and giving up the proxy's exact-document allow-list: a Dagger host's variables can run commands.",
+    "Guessing the target from an import, a name or a parent directory more than today.",
+    "Putting web-only code into the prelude every Dagger function call pays for at startup.",
+    "Extending emit/handle's surface for Live before a second consumer exists: it lands on main, where Dagger modules can write `emits` on a function the engine calls."
+  ],
+  "ceiling": {
+    "score": 8.5,
+    "blocked_by": "No progress or log streaming for long calls (Dagger reports progress as telemetry, not as GraphQL responses), no authentication story for a host whose variables run commands, and nothing here has run against a live engine: every probe of mine uses a Dagger-shaped stand-in schema."
+  },
+  "round6_followup": [
+    {"item": "Defect: an effectful query written as a statement on the web target does nothing, silently", "status": "fixed", "evidence": "real", "note": "Refused by all three builds: `this query is never fetched: its value is dropped here`. The message calls publish 'a read'."},
+    {"item": "Defect: the object-argument error advises a fix that doesn't type-check", "status": "open", "evidence": "real", "note": "Same advice; the id form still fails with `cannot use ID! as Dag.Directory!`."},
+    {"item": "Defect: both hosts fail a call over two minutes, and --server holds events behind it", "status": "open", "evidence": "read", "note": "performTimeout = 2 * time.Minute under v.mu (server.go:241,295); WriteTimeout 2m (live.go:231)."},
+    {"item": "Defect: a script under a web dang.toml is refused without being told why", "status": "partly", "evidence": "real", "note": "A script's refusals now name ../dang.toml (TestWebAdviceForAScript, read). A module directory without its own dang.toml, loaded by an embedder, still gets app advice and no dang.toml named."},
+    {"item": "Defect: a type name two imports provide is reported as a wrong use", "status": "open", "evidence": "real", "note": "Still `type Node does not take type arguments`, now listed twice."},
+    {"item": "Defect: an imported library's error wrapped in two counts and an absolute path", "status": "fixed", "evidence": "real", "note": "One list, `helpers/helpers.dang`, prefixed `Helpers (imported at main.dang:1) is checked for the web target`."},
+    {"item": "Ranked 1: fetches outliving two minutes, not blocking the visitor", "status": "open", "evidence": "read", "note": "Unchanged code."},
+    {"item": "Ranked 2: a host-run task block", "status": "open", "evidence": "real", "note": "A handle-taking helper library still can't be imported into a web app."},
+    {"item": "Ranked 3: ids as object arguments, sync as a plain ID", "status": "open", "evidence": "real", "note": "Both refused."},
+    {"item": "Ranked 4: refuse a discarded query on the web target", "status": "fixed", "evidence": "real", "note": "The must-use rule, on every target for explicit blocks; scripts' ordinary statements still run."},
+    {"item": "Ranked 5: embedders pin the script target", "status": "open", "evidence": "real", "note": "Reproduced: LoadDir under ContextWithImportConfigs inherits target = \"web\" from a parent dang.toml."},
+    {"item": "Ranked 6: send takes any operation", "status": "moot", "evidence": "real", "note": "Operation is gone; send takes a Mutation only, so a Dagger effect still has no once-only path (raise #5)."}
+  ],
+  "calls": {
+    "emit-track": {"pick": "Keep it in the language track, and freeze its surface until a non-UI consumer exists.", "why": "It is target-independent and small, and nothing in it touches Dagger modules unless they write `emits`; growing it for Live's sake on main is the risk, not landing it."},
+    "js-track": {"pick": "Keep the JS backend in the web track.", "why": "Dagger modules and scripts never run JS; the language features are complete for them in the interpreter, and main shouldn't carry a backend that only the experimental track uses."},
+    "held-mutation": {"pick": "Keep; loosen only to let `!` and `??` sit inside a chain that still ends in data.", "why": "Dagger has no mutations, so it costs me nothing, and re-sending on every read is the worst failure GraphQL-as-lazy-objects has. `Mutation.f(x)!.id` is still one expression ending in data."},
+    "record-fields": null,
+    "sealing": null,
+    "node-view": {"pick": "Agree: View[m], plus the ambiguity error, reported once.", "why": "Dagger's schema has a Relay Node interface; at the tip the clash breaks every documented view signature with a misleading error."},
+    "land-as-cut": {"pick": "Land as cut; add a Dagger section to the v2.6 notes and a test pinning that a Dagger-shaped script's statements and handle arguments are unchanged.", "why": "The split keeps the target out of main, which is what protects Dagger modules. Within #367 the decode strictness is the one change an SDK-embedded module can observe; it deserves its line in the notes rather than its own PR."}
+  },
+  "defects": [
+    {
+      "title": "A module loaded by an embedder inherits the web target from a parent directory's dang.toml",
+      "severity": "important",
+      "track": "web",
+      "evidence": "real",
+      "repro": "root/dang.toml: `target = \"web\"`; root/ci/main.dang: `pub greeting: String! { base.stdout }`; LoadDir(ContextWithImportConfigs(ctx, ImportConfig{Name: \"Test\", Schema: s, Client: c, AutoImport: true}), \"root/ci\", LoadOptions{}).",
+      "expected": "It loads as a script, as the Dagger SDK expects, or the error names root/dang.toml.",
+      "actual": "`return type mismatch: declared String!, inferred GraphQL.Query[String!]!` with a hint to import Live and emit fetch; no dang.toml is named."
+    },
+    {
+      "title": "An id can't be passed where an object argument is wanted, and the refusal still advises doing so",
+      "severity": "important",
+      "track": "web",
+      "evidence": "real",
+      "repro": "target = \"web\", Dagger-shaped schema: `container.from(\"alpine\").withDirectory(\"/src\", git(\"x\").head.tree).stdout`, then the advised form `let build(src: ID!): GraphQL.Query[String!]! { container.from(\"alpine\").withDirectory(\"/src\", src).stdout }`.",
+      "expected": "The id is accepted as the argument.",
+      "actual": "First `fetch what it needs first, and chain the query on it (see Cmd.andThen)`, then `cannot use ID! as Dag.Directory!`."
+    },
+    {
+      "title": "Dagger's `sync` can't be selected on the web target",
+      "severity": "minor",
+      "track": "web",
+      "evidence": "real",
+      "repro": "`GraphQL.query { container.from(\"alpine\").withExec([\"true\"]).sync }` under target = \"web\".",
+      "expected": "An ID! leaf.",
+      "actual": "`sync is an ID that Dang reads as an object (@expectedType): a query block selects it as data only, which isn't supported yet`"
+    },
+    {
+      "title": "A Dagger effect has no once-only path on the web target",
+      "severity": "minor",
+      "track": "web",
+      "evidence": "real",
+      "repro": "`send(container.from(\"alpine\").publish(ref))` in a Live app; the alternative `fetch(...)` makes a `query` command.",
+      "expected": "A way to send an effectful query once, never answered from the --graphql-ttl cache.",
+      "actual": "`cannot use GraphQL.Query[String!]! as GraphQL.Mutation[r]!: a query is not a mutation`; fetch's command is name `query`, which the proxy caches under a TTL (graphql.go:124)."
+    },
+    {
+      "title": "A schema's Node beside HTML's Node is a wrong use, reported twice",
+      "severity": "minor",
+      "track": "web",
+      "evidence": "real",
+      "repro": "Import Dag (with `interface Node`), HTML and Live; `view: Node[String!]! { p(\"x\") }`.",
+      "expected": "`ambiguous reference to \"Node\"`, once; HTML.Node suggested.",
+      "actual": "`2 inference errors`, both `type Node does not take type arguments`. `HTML.Node[String!]!` works."
+    },
+    {
+      "title": "Both hosts fail an import call over two minutes, and --server queues events behind it",
+      "severity": "important",
+      "track": "web",
+      "evidence": "read",
+      "repro": "pkg/live/server.go:241,295 (performTimeout under v.mu), pkg/live/live.go:231 (WriteTimeout).",
+      "expected": "A long call is answered when it finishes; other events are handled meanwhile.",
+      "actual": "Answered with a failure at two minutes while the engine keeps working."
+    }
+  ],
+  "snippets": [
+    {
+      "title": "A Dagger module under a web app's dang.toml, loaded the way an embedder does: checked for the web",
+      "label": "real",
+      "lang": "text",
+      "code": "# root/dang.toml: target = \"web\"\n# root/ci/main.dang, loaded by LoadDir under ContextWithImportConfigs:\npub greeting: String! {\n  base.stdout\n}",
+      "output": "Error: return type mismatch: declared String!, inferred GraphQL.Query[String!]!\n  --> /tmp/TestR7EmbedderUnderWebToml2955581810/001/ci/main.dang:1:23\n   = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a Live app imports Live and emits `fetch(...)`)"
+    },
+    {
+      "title": "Fixed since round 6: a Dagger effect as a statement in update is refused",
+      "label": "real",
+      "lang": "dang",
+      "code": "update(msg: String!): App! {\n  container.from(\"alpine\").publish(\"registry.example.com/app:latest\")\n  done = true\n  self\n}",
+      "output": "Error: this query is never fetched: its value is dropped here; on the web target a query only describes a read: fetch it, `emit fetch(...).map { data => ... }`\n  --> web/r7_publish_statement/main.dang:10:5"
+    },
+    {
+      "title": "Still open: the id can't be passed where Dagger wants an object",
+      "label": "real",
+      "lang": "dang",
+      "code": "let build(src: ID!): GraphQL.Query[String!]! {\n  container.from(\"alpine\").withDirectory(\"/src\", src).stdout\n}",
+      "output": "Error: cannot use ID! as Dag.Directory!\n  --> web/r7_id_argument/main.dang:5:50"
+    },
+    {
+      "title": "What works: a publish fetched as a query command, and an id re-entered through node(id:)",
+      "label": "real",
+      "lang": "dang",
+      "code": "let publish(ref: String!): Cmd[String!]! {\n  fetch(container.from(\"alpine\").publish(ref)).map { r => \"published ${r}\" }\n}\nlet test(url: String!): Cmd[String!]! {\n  fetch(git(url).head.tree.id).andThen { src =>\n    fetch(node(id: src).{{ ... on Directory {{ entries }} }}).map { n =>\n      case (n) {\n        d: Directory! => d.entries.join(\",\")\n        else => \"?\"\n      }\n    }\n  }\n}\nprint(publish(\"r\").name)\nprint(publish(\"r\").args)\nprint(test(\"u\").args)",
+      "output": "query\n{\"api\":\"Dag\",\"query\":\"query Query($v0: String!, $v1: String!) { f0: container { from(address: $v0) { publish(address: $v1) } } }\",\"variables\":{\"v0\":\"alpine\",\"v1\":\"r\"},\"operationName\":\"Query\"}\n{\"api\":\"Dag\",\"query\":\"query Query($v0: String!) { f0: git(url: $v0) { head { tree { id } } } }\",\"variables\":{\"v0\":\"u\"},\"operationName\":\"Query\"}"
+    }
+  ]
+}
