@@ -2352,11 +2352,6 @@ type ObjectSelection struct {
 	// implicit is the plan of the query the selection describes, when it
 	// is an implicit query block (see implicit_query.go).
 	implicit *queryPlan
-
-	// selectedThrough marks a selection whose result is immediately
-	// selected from (see markSelectedThrough): an object a lazy inline
-	// fragment narrowed, which the expression goes on from.
-	selectedThrough bool
 }
 
 var _ Node = (*ObjectSelection)(nil)
@@ -2435,11 +2430,11 @@ func (o *ObjectSelection) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 			return nil, queryAsData(outer, receiverType, err)
 		}
 		if gql {
-			// What it selects is data: nothing continues the query. Where
-			// GraphQL runs, a lazy inline fragment (`.{{ ... on Post }}`)
-			// is an object a selection may go on from, in one expression.
-			continued := o.selectedThrough && !describesGraphQL(outer)
-			o.implicit, t, err = inferImplicitQuery(outer, env, o, t, continued)
+			// What it selects is data: nothing continues the query. (A lazy
+			// inline fragment, `.{{ ... on Post }}`, narrows to an object,
+			// but checks the type with a request of its own: off a
+			// mutation, that is the mutation sent, so it ends there too.)
+			o.implicit, t, err = inferImplicitQuery(outer, env, o, t, false)
 			if err != nil {
 				return nil, err
 			}
@@ -2513,8 +2508,6 @@ func markSelectedThrough(node Node) {
 	case *Select:
 		n.selectedThrough = true
 	case *Symbol:
-		n.selectedThrough = true
-	case *ObjectSelection:
 		n.selectedThrough = true
 	}
 }

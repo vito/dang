@@ -315,7 +315,7 @@ let touched = Mutation.touchNode(id: "User:1")
 
 - what a selection off a mutation selects is data all the way down: a field of an object type needs a selection of its own (`.{{ id, author.{{ name }} }}`), and an interface or union result selects each type's fields with inline fragments (`.{{ ... on User {{ name }}, ... on Post {{ title }} }}`), which `case` then matches
 - the same holds for a selection of the `Mutation`'s fields, `Demo.Mutation.{{ ... }}`; the import's `Mutation` itself, and a field of it not called, can't be held either
-- a lazy inline fragment may go on in the same expression: `Mutation.f(x).{{ ... on Post! }}.title`
+- a lazy inline fragment (`... on Post`, no fields) narrows to an object, so it can't be used off a mutation, even selected from: it asks for the type with a request of its own, which would send the mutation. Select the fields it needs, `.{{ ... on Post {{ title }} }}`
 - a result that is null, or a nullable field selected through, makes the data selected `null`, as a query's does; `!` asserts it after the selection, `Mutation.f(x).{{ name }}!`, not before it
 - an `ID` that the schema reads as an object (`@expectedType`) is a leaf: the mutation answers it once, and the object is loaded by that ID, so it may be held
 - to describe a mutation now and send it later, once, use a mutation block, below

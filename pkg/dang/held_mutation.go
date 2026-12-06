@@ -13,6 +13,11 @@ package dang
 // query_block.go). Nothing is inferred backwards: the expression alone
 // decides.
 //
+// A lazy inline fragment (`.{{ ... on Post }}`) ends the expression even
+// when it is selected from: it asks for the object's type with a request of
+// its own, which off a mutation sends the mutation, and the selection after
+// it sends it again.
+//
 // A mutation block's body is a description, checked by its planner, so the
 // rule doesn't apply in one (see inQueryBlock).
 //
@@ -126,7 +131,7 @@ func heldInFields(schema *introspection.Schema, typeName string, fields []*Field
 	for _, frag := range frags {
 		if len(frag.Fields) == 0 {
 			return NewInferError(&heldMutationError{fmt.Sprintf(
-				"... on %s selects no fields: a GraphQL object reached through a mutation can't be held, as each read of it would send the mutation again", frag.TypeName.Name)}, frag)
+				"... on %s selects no fields: off a mutation a fragment selects data, as the object it narrows to can't be held, and finding its type would send the mutation again", frag.TypeName.Name)}, frag)
 		}
 		if err := heldInFields(schema, frag.TypeName.Name, frag.Fields, nil); err != nil {
 			return err

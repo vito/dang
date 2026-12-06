@@ -1,12 +1,12 @@
-[1m[31mError:[0m ... on Post selects no fields: a GraphQL object reached through a mutation can't be held, as each read of it would send the mutation again
-  [2m[34m--> errors/held_mutation_lazy_fragment.dang:6:49[0m
+[1m[31mError:[0m ... on Post selects no fields: off a mutation a fragment selects data, as the object it narrows to can't be held, and finding its type would send the mutation again
+  [2m[34m--> errors/held_mutation_lazy_fragment.dang:7:50[0m
  [2m    |[0m
- [2m  4 | import Test[0m
- [2m  5 | [0m
- [2m[34m[1m  6 | [0mlet post = Mutation.touchResult(id: "Post:1").{{... on Post}}
-[2m                                                       [31m^^^^^^^^^^^[0m
- [2m  7 | [0m
- [2m  8 | print(post.title)[0m
+ [2m  5 | import Test[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0mlet title = Mutation.touchResult(id: "Post:1").{{... on Post!}}.title
+[2m                                                        [31m^^^^^^^^^^^^[0m
+ [2m  8 | [0m
+ [2m  9 | print(title)[0m
  [2m    |[0m
  [2m    =[0m [1mhint:[0m select the data where the mutation is called, `Mutation.f(...).{{ ... }}` or `.id`, or describe it and send it once, `GraphQL.send(GraphQL.mutation { ... })`
  [2m    =[0m [1mdocs:[0m https://danglang.org/interop#graphql-mutations

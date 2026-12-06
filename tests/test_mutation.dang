@@ -50,9 +50,6 @@ let kind = case (touched) {
 }
 assert { kind == "post First Post" }
 
-# A lazy inline fragment narrows to an object the expression goes on from
-assert { Mutation.touchResult(id: "Post:1").{{... on Post!}}.title == "First Post" }
-
 # A selection of the Mutation's own fields, data in each
 let both = Mutation.{{
   touched: touchNode(id: "Post:1").{{id}},
