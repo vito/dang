@@ -30,3 +30,18 @@ parseExplicit(data: String!): String! {
 }
 
 assert { parseExplicit("{\"input\":\"hello\"}") == "hello!" }
+
+# A case arm on Decoded data materializes into a local type too.
+matchLocal(data: String!): String! {
+  type Rec {
+    v: String!
+  }
+  case (JSON.decode(data)) {
+    r: Rec! => r.v
+    else => "other"
+  }
+}
+
+assert { matchLocal("{\"v\":\"hi\"}") == "hi" }
+assert { matchLocal("[1]") == "other" }
+print(matchLocal("{\"v\":\"hi\"}"))
