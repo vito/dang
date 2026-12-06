@@ -1,0 +1,13 @@
+import Test
+
+pub usersQuery = GraphQL.query { users.{{name}} }
+
+fragment Named on User {{name, status}}
+
+userQuery(name: String!): GraphQL.Query[Named]! {
+  GraphQL.query { user(name: name).{{...Named}} }
+}
+
+shout(s: String!): String! {
+  s.toUpper
+}
