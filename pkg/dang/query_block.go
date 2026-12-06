@@ -184,6 +184,9 @@ func startsAtMutation(n Node) bool {
 				return x.gqlEntry.mutation
 			}
 			n = x.Receiver
+		case *NonNullAssert:
+			// `Mutation.f(x)!.id` (see NonNullAssert.chained).
+			n = x.Expr
 		case *Symbol:
 			return x.gqlEntry != nil && x.gqlEntry.mutation
 		default:
@@ -518,6 +521,15 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 				return nil, nil, queryError(x, "a %s only describes what to %s, and .%s computes with the data (a %s): compute with it in .map", b.block(), b.verb(), x.Field.Name, FormatType(x.Receiver.GetInferredType()))
 			}
 			cur = unwrapGrouped(x.Receiver)
+		case *NonNullAssert:
+			// The data is decoded as the schema says; what reads it
+			// asserts it (outside a block, a `!` in a mutation's chain
+			// asserts its end: NonNullAssert.chained).
+			run := "run"
+			if b.plan.mutation {
+				run = "send"
+			}
+			return nil, nil, queryError(x, "a %s describes a request, and a `!` in it asserts nothing: assert the data where it is read, `GraphQL.%s(...).field!`", b.block(), run)
 		default:
 			if b.plan.mutation {
 				return nil, nil, queryError(cur, "a mutation block selects GraphQL from an import's Mutation")

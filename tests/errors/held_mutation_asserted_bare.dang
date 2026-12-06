@@ -1,5 +1,5 @@
 # A `!` with no selection after it holds the mutation's result like any
-# binding of it.
+# binding of it: the selection goes after the `!`.
 
 import Test
 
