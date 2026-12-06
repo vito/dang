@@ -277,7 +277,7 @@ func (f *FragmentDecl) declare(env hm.Env) error {
 		}
 		return NewInferError(fmt.Errorf("fragment %s conflicts with type %s: a fragment's name is a type too", name, name), f.Name)
 	}
-	alias := NewType("", ObjectKind)
+	alias := newRecordType()
 	alias.fragment = f
 	if f.DocString != "" {
 		alias.SetTypeDocString(f.DocString)
