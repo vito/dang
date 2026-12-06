@@ -65,18 +65,6 @@ func usersServer(t *testing.T) (string, *atomic.Int64) {
 
 var ansiCodes = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
-// writeFiles writes files (path -> content) under a fresh directory.
-func writeFiles(t *testing.T, files map[string]string) string {
-	t.Helper()
-	dir := t.TempDir()
-	for path, content := range files {
-		full := filepath.Join(dir, path)
-		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
-		require.NoError(t, os.WriteFile(full, []byte(content), 0o644))
-	}
-	return dir
-}
-
 // runMain runs the script in dir with the interpreter, and returns what
 // it printed.
 func runMain(ctx context.Context, t *testing.T, dir string) string {

@@ -1,0 +1,783 @@
+"""
+What an attribute's parameter takes, and so how it's written.
+"""
+enum Kind {
+  # Any text.
+  STRING
+  # A boolean attribute: present, by name alone, when true; absent otherwise.
+  FLAG
+  # An enumerated true/false attribute, written as "true" or "false".
+  BOOL
+  # An integer.
+  INT
+  # A floating-point number.
+  FLOAT
+  # One of an enum's values.
+  ENUM
+}
+
+type AttrSpec {
+  """
+  The attribute's name in HTML.
+  """
+  name: String!
+  kind: Kind! = Kind.STRING
+
+  """
+  For Kind.ENUM, the enum it takes a value of.
+  """
+  enumName: String = null
+
+  """
+  Whether the parameter is required.
+  """
+  required: Boolean! = false
+}
+
+type EnumSpec {
+  name: String!
+  doc: String!
+
+  """
+  The HTML values, as written in HTML.
+  """
+  values: [String!]!
+}
+
+type ElementSpec {
+  tag: String!
+  doc: String!
+  attrs: [AttrSpec!]! = []
+
+  """
+  No end tag and no content.
+  """
+  void: Boolean! = false
+
+  """
+  Raw text content (script, style), written unescaped.
+  """
+  raw: Boolean! = false
+}
+
+let str(name: String!): AttrSpec! { AttrSpec(name) }
+
+let flag(name: String!): AttrSpec! { AttrSpec(name, kind: Kind.FLAG) }
+
+let bool(name: String!): AttrSpec! { AttrSpec(name, kind: Kind.BOOL) }
+
+let int(name: String!): AttrSpec! { AttrSpec(name, kind: Kind.INT) }
+
+let float(name: String!): AttrSpec! { AttrSpec(name, kind: Kind.FLOAT) }
+
+let required(name: String!): AttrSpec! { AttrSpec(name, required: true) }
+
+let oneOf(name: String!, enumName: String!): AttrSpec! {
+  AttrSpec(name, kind: Kind.ENUM, enumName: enumName)
+}
+
+let el(
+  tag: String!,
+  doc: String!,
+  attrs: [AttrSpec!]! = [],
+  void: Boolean! = false,
+  raw: Boolean! = false,
+): ElementSpec! {
+  ElementSpec(tag, doc, attrs: attrs, void: void, raw: raw)
+}
+
+"""
+Enumerated attribute values.
+"""
+enums: [EnumSpec!]! = [
+  EnumSpec(
+    "Autocapitalize",
+    "How text typed into an element is capitalized.",
+    ["off", "none", "on", "sentences", "words", "characters"],
+  ),
+
+  EnumSpec(
+    "ButtonType",
+    "What a button does.",
+    ["submit", "reset", "button"],
+  ),
+
+  EnumSpec(
+    "ClosedBy",
+    "Which user actions close a dialog.",
+    ["any", "closerequest", "none"],
+  ),
+
+  EnumSpec(
+    "ContentEditable",
+    "Whether the user can edit an element's content.",
+    ["true", "false", "plaintext-only"],
+  ),
+
+  EnumSpec(
+    "CrossOrigin",
+    "How a cross-origin request for a resource is made.",
+    ["anonymous", "use-credentials"],
+  ),
+
+  EnumSpec(
+    "Decoding",
+    "How an image is decoded.",
+    ["sync", "async", "auto"],
+  ),
+
+  EnumSpec(
+    "Dir",
+    "The direction of an element's text.",
+    ["ltr", "rtl", "auto"],
+  ),
+
+  EnumSpec(
+    "EnterKeyHint",
+    "The label of the enter key on virtual keyboards.",
+    ["enter", "done", "go", "next", "previous", "search", "send"],
+  ),
+
+  EnumSpec(
+    "FetchPriority",
+    "The priority of fetching a resource, relative to others.",
+    ["high", "low", "auto"],
+  ),
+
+  EnumSpec(
+    "FormMethod",
+    "The HTTP method a form submits with.",
+    ["get", "post", "dialog"],
+  ),
+
+  EnumSpec(
+    "InputMode",
+    "The kind of virtual keyboard to show for an element.",
+    ["none", "text", "decimal", "numeric", "tel", "search", "email", "url"],
+  ),
+
+  EnumSpec(
+    "InputType",
+    "The kind of an input control.",
+    [
+      "hidden", "text", "search", "tel", "url", "email", "password", "date",
+      "month", "week", "time", "datetime-local", "number", "range", "color",
+      "checkbox", "radio", "file", "submit", "image", "reset", "button",
+    ],
+  ),
+
+  EnumSpec(
+    "Loading",
+    "When to load a resource.",
+    ["eager", "lazy"],
+  ),
+
+  EnumSpec(
+    "OnOff",
+    "Whether a feature is on.",
+    ["on", "off"],
+  ),
+
+  EnumSpec(
+    "Popover",
+    "How a popover behaves.",
+    ["auto", "manual", "hint"],
+  ),
+
+  EnumSpec(
+    "PopoverTargetAction",
+    "What a button does to its popover target.",
+    ["toggle", "show", "hide"],
+  ),
+
+  EnumSpec(
+    "Preload",
+    "How much of a media resource to load before it plays.",
+    ["none", "metadata", "auto"],
+  ),
+
+  EnumSpec(
+    "ReferrerPolicy",
+    "Which referrer to send when fetching a resource.",
+    [
+      "no-referrer", "no-referrer-when-downgrade", "origin",
+      "origin-when-cross-origin", "same-origin", "strict-origin",
+      "strict-origin-when-cross-origin", "unsafe-url",
+    ],
+  ),
+
+  EnumSpec(
+    "Scope",
+    "The cells a header cell applies to.",
+    ["row", "col", "rowgroup", "colgroup"],
+  ),
+
+  EnumSpec(
+    "ShadowRootMode",
+    "Whether a declarative shadow root is open or closed.",
+    ["open", "closed"],
+  ),
+
+  EnumSpec(
+    "Shape",
+    "The shape of an image map area.",
+    ["circle", "default", "poly", "rect"],
+  ),
+
+  EnumSpec(
+    "TrackKind",
+    "What a media text track is for.",
+    ["subtitles", "captions", "descriptions", "chapters", "metadata"],
+  ),
+
+  EnumSpec(
+    "Wrap",
+    "How a textarea's value wraps when submitted.",
+    ["soft", "hard"],
+  ),
+
+  EnumSpec(
+    "YesNo",
+    "Whether a feature is enabled.",
+    ["yes", "no"],
+  ),
+]
+
+"""
+Attributes every element takes.
+"""
+globalAttrs: [AttrSpec!]! = [
+  str("id"),
+  str("class"),
+  str("style"),
+  str("title"),
+  str("lang"),
+  oneOf("dir", "Dir"),
+  # Also takes "until-found", which needs attrs: ["hidden": "until-found"].
+  flag("hidden"),
+  int("tabindex"),
+  str("role"),
+  str("accesskey"),
+  oneOf("autocapitalize", "Autocapitalize"),
+  oneOf("autocorrect", "OnOff"),
+  flag("autofocus"),
+  oneOf("contenteditable", "ContentEditable"),
+  bool("draggable"),
+  oneOf("enterkeyhint", "EnterKeyHint"),
+  str("exportparts"),
+  flag("inert"),
+  oneOf("inputmode", "InputMode"),
+  str("is"),
+  str("itemid"),
+  str("itemprop"),
+  str("itemref"),
+  flag("itemscope"),
+  str("itemtype"),
+  str("nonce"),
+  str("part"),
+  oneOf("popover", "Popover"),
+  str("slot"),
+  bool("spellcheck"),
+  oneOf("translate", "YesNo"),
+  bool("writingsuggestions"),
+]
+
+let linkAttrs: [AttrSpec!]! = [
+  str("href"),
+  str("target"),
+  str("download"),
+  str("ping"),
+  str("rel"),
+  oneOf("referrerpolicy", "ReferrerPolicy"),
+]
+
+let mediaAttrs: [AttrSpec!]! = [
+  str("src"),
+  oneOf("crossorigin", "CrossOrigin"),
+  oneOf("preload", "Preload"),
+  flag("autoplay"),
+  flag("loop"),
+  flag("muted"),
+  flag("controls"),
+]
+
+let formSubmitAttrs: [AttrSpec!]! = [
+  str("formaction"),
+  str("formenctype"),
+  oneOf("formmethod", "FormMethod"),
+  flag("formnovalidate"),
+  str("formtarget"),
+  str("popovertarget"),
+  oneOf("popovertargetaction", "PopoverTargetAction"),
+]
+
+let cellAttrs: [AttrSpec!]! = [int("colspan"), int("rowspan"), str("headers")]
+
+let editAttrs: [AttrSpec!]! = [str("cite"), str("datetime")]
+
+"""
+The elements of the HTML living standard, in its order, without the obsolete
+ones.
+"""
+elements: [ElementSpec!]! = [
+  # The document element and metadata.
+  el("html", "The root of an HTML document."),
+  el("head", "Metadata about the document: its title, scripts, styles, ..."),
+  el("title", "The document's title, shown in the browser's title bar or tab."),
+  el(
+    "base",
+    "The base URL for the document's relative URLs.",
+    [str("href"), str("target")],
+    void: true,
+  ),
+
+  el(
+    "link",
+    "A relationship between the document and an external resource, such as a stylesheet.",
+    [
+      str("href"),
+      str("rel"),
+      str("as"),
+      str("type"),
+      str("media"),
+      str("sizes"),
+      str("hreflang"),
+      str("integrity"),
+      str("blocking"),
+      str("color"),
+      oneOf("crossorigin", "CrossOrigin"),
+      flag("disabled"),
+      oneOf("fetchpriority", "FetchPriority"),
+      str("imagesizes"),
+      str("imagesrcset"),
+      oneOf("referrerpolicy", "ReferrerPolicy"),
+    ],
+    void: true,
+  ),
+
+  el(
+    "meta",
+    "Metadata that other metadata elements can't represent.",
+    [
+      str("name"),
+      str("content"),
+      str("charset"),
+      str("http-equiv"),
+      str("media"),
+    ],
+    void: true,
+  ),
+
+  el(
+    "style",
+    "CSS for the document.",
+    [str("media"), str("blocking")],
+    raw: true,
+  ),
+
+  # Sections.
+  el("body", "The document's content."),
+  el("article", "A self-contained composition: a post, an article, a comment, ..."),
+  el("section", "A generic section of a document, usually with a heading."),
+  el("nav", "A section of navigation links."),
+  el("aside", "Content tangentially related to the content around it."),
+  el("h1", "A section heading, of the highest rank."),
+  el("h2", "A section heading, of the second rank."),
+  el("h3", "A section heading, of the third rank."),
+  el("h4", "A section heading, of the fourth rank."),
+  el("h5", "A section heading, of the fifth rank."),
+  el("h6", "A section heading, of the lowest rank."),
+  el("hgroup", "A heading grouped with secondary content, like a subtitle."),
+  el("header", "Introductory content for its nearest section, or the page."),
+  el("footer", "A footer for its nearest section, or the page."),
+  el("address", "Contact information for its nearest article, or the page."),
+  el("main", "The dominant content of the document."),
+  el("search", "A part of the document for searching or filtering."),
+
+  # Grouping content.
+  el("p", "A paragraph."),
+  el("hr", "A thematic break between paragraphs.", void: true),
+  el("pre", "Preformatted text, displayed as written."),
+  el("blockquote", "A quotation from another source.", [str("cite")]),
+  el(
+    "ol",
+    "An ordered list.",
+    [flag("reversed"), int("start"), str("type")],
+  ),
+
+  el("ul", "An unordered list."),
+  el("menu", "A toolbar: an unordered list of commands."),
+  el("li", "An item of a list.", [int("value")]),
+  el("dl", "A description list: terms (dt) and their descriptions (dd)."),
+  el("dt", "A term of a description list."),
+  el("dd", "A description of the preceding term of a description list."),
+  el("figure", "Self-contained content, like an image, with an optional caption."),
+  el("figcaption", "The caption of a figure."),
+  el("div", "A generic container, with no meaning of its own."),
+
+  # Text-level semantics.
+  el(
+    "a",
+    "A hyperlink, or a placeholder for one.",
+    linkAttrs + [str("hreflang"), str("type")],
+  ),
+
+  el("em", "Stress emphasis."),
+  el("strong", "Strong importance, seriousness or urgency."),
+  el("small", "Side comments, like small print."),
+  el("s", "Content that is no longer accurate or relevant."),
+  el("cite", "The title of a work."),
+  el("q", "An inline quotation.", [str("cite")]),
+  el("dfn", "The defining instance of a term."),
+  el("abbr", "An abbreviation or acronym; its title can expand it."),
+  el("ruby", "Ruby annotations, for pronunciation of East Asian characters."),
+  el("rt", "The text of a ruby annotation."),
+  el("rp", "Fallback parentheses around a ruby annotation."),
+  el("data", "Content with a machine-readable value.", [str("value")]),
+  el(
+    "time",
+    "A date or time, with a machine-readable form in datetime.",
+    [str("datetime")],
+  ),
+
+  el("code", "A fragment of computer code."),
+  el("var", "A variable, in math or programming."),
+  el("samp", "Sample output of a program."),
+  el("kbd", "User input, like keys to press."),
+  el("sub", "A subscript."),
+  el("sup", "A superscript."),
+  el("i", "Text in an alternate voice or mood, like a technical term."),
+  el("b", "Text drawn attention to, without extra importance."),
+  el("u", "Text with an unarticulated annotation, like a misspelling."),
+  el("mark", "Text marked or highlighted for reference."),
+  el("bdi", "Text isolated from its surroundings for bidirectional formatting."),
+  el("bdo", "Text with its direction overridden by dir."),
+  el("span", "A generic inline container, with no meaning of its own."),
+  el("br", "A line break.", void: true),
+  el("wbr", "A line break opportunity.", void: true),
+
+  # Edits.
+  el("ins", "An addition to the document.", editAttrs),
+  el("del", "A removal from the document.", editAttrs),
+
+  # Embedded content.
+  el("picture", "Several image sources, for the browser to choose among."),
+  el(
+    "source",
+    "A media resource for a picture, video or audio element.",
+    [
+      str("src"),
+      str("srcset"),
+      str("sizes"),
+      str("media"),
+      str("type"),
+      int("width"),
+      int("height"),
+    ],
+    void: true,
+  ),
+
+  el(
+    "img",
+    "An image.",
+    [
+      required("src"),
+      required("alt"),
+      str("srcset"),
+      str("sizes"),
+      int("width"),
+      int("height"),
+      oneOf("loading", "Loading"),
+      oneOf("decoding", "Decoding"),
+      oneOf("fetchpriority", "FetchPriority"),
+      oneOf("crossorigin", "CrossOrigin"),
+      oneOf("referrerpolicy", "ReferrerPolicy"),
+      str("usemap"),
+      flag("ismap"),
+    ],
+    void: true,
+  ),
+
+  el(
+    "iframe",
+    "A nested browsing context: another document, embedded.",
+    [
+      str("src"),
+      str("srcdoc"),
+      str("name"),
+      str("sandbox"),
+      str("allow"),
+      flag("allowfullscreen"),
+      int("width"),
+      int("height"),
+      oneOf("loading", "Loading"),
+      oneOf("referrerpolicy", "ReferrerPolicy"),
+    ],
+  ),
+
+  el(
+    "embed",
+    "An external application or interactive content, like a plugin.",
+    [str("src"), str("type"), int("width"), int("height")],
+    void: true,
+  ),
+
+  el(
+    "object",
+    "An external resource: an image, a nested document, or a plugin.",
+    [
+      str("data"),
+      str("type"),
+      str("name"),
+      str("form"),
+      int("width"),
+      int("height"),
+    ],
+  ),
+
+  el(
+    "video",
+    "A video player.",
+    mediaAttrs + [
+      str("poster"),
+      flag("playsinline"),
+      int("width"),
+      int("height"),
+    ],
+  ),
+
+  el("audio", "A sound or audio stream player.", mediaAttrs),
+  el(
+    "track",
+    "A timed text track for a video or audio element, like subtitles.",
+    [
+      oneOf("kind", "TrackKind"),
+      str("src"),
+      str("srclang"),
+      str("label"),
+      flag("default"),
+    ],
+    void: true,
+  ),
+
+  el("map", "An image map, with area elements.", [str("name")]),
+  el(
+    "area",
+    "A region of an image map, as a hyperlink.",
+    [str("alt"), str("coords"), oneOf("shape", "Shape")] + linkAttrs,
+    void: true,
+  ),
+
+  # Tabular data.
+  el("table", "A table: data in rows and columns."),
+  el("caption", "The title of a table."),
+  el("colgroup", "A group of columns of a table.", [int("span")]),
+  el("col", "A column of a table.", [int("span")], void: true),
+  el("tbody", "A block of rows of a table's data."),
+  el("thead", "The rows of a table's column headers."),
+  el("tfoot", "The rows of a table's column summaries."),
+  el("tr", "A row of table cells."),
+  el("td", "A table data cell.", cellAttrs),
+  el(
+    "th",
+    "A table header cell.",
+    cellAttrs + [oneOf("scope", "Scope"), str("abbr")],
+  ),
+
+  # Forms.
+  el(
+    "form",
+    "A form: a set of controls to submit.",
+    [
+      str("action"),
+      oneOf("method", "FormMethod"),
+      str("enctype"),
+      str("name"),
+      str("target"),
+      str("rel"),
+      str("accept-charset"),
+      oneOf("autocomplete", "OnOff"),
+      flag("novalidate"),
+    ],
+  ),
+
+  el("label", "The caption of a form control.", [str("for")]),
+  el(
+    "input",
+    "A form control, of the kind its type says.",
+    [
+      oneOf("type", "InputType"),
+      str("name"),
+      str("value"),
+      str("placeholder"),
+      flag("required"),
+      flag("disabled"),
+      flag("readonly"),
+      flag("checked"),
+      flag("multiple"),
+      str("accept"),
+      str("alt"),
+      str("autocomplete"),
+      str("dirname"),
+      str("form"),
+      str("list"),
+      str("min"),
+      str("max"),
+      str("step"),
+      int("minlength"),
+      int("maxlength"),
+      str("pattern"),
+      int("size"),
+      str("src"),
+      int("width"),
+      int("height"),
+    ] + formSubmitAttrs,
+    void: true,
+  ),
+
+  el(
+    "button",
+    "A button.",
+    [
+      oneOf("type", "ButtonType"),
+      str("name"),
+      str("value"),
+      flag("disabled"),
+      str("form"),
+      str("command"),
+      str("commandfor"),
+    ] + formSubmitAttrs,
+  ),
+
+  el(
+    "select",
+    "A control for choosing among options.",
+    [
+      str("name"),
+      flag("multiple"),
+      flag("required"),
+      flag("disabled"),
+      int("size"),
+      str("autocomplete"),
+      str("form"),
+    ],
+  ),
+
+  el("datalist", "Predefined options for other controls."),
+  el(
+    "optgroup",
+    "A group of options of a select.",
+    [str("label"), flag("disabled")],
+  ),
+
+  el(
+    "option",
+    "An option of a select or datalist.",
+    [str("value"), str("label"), flag("selected"), flag("disabled")],
+  ),
+
+  el(
+    "textarea",
+    "A multi-line text editing control.",
+    [
+      str("name"),
+      int("rows"),
+      int("cols"),
+      str("placeholder"),
+      flag("required"),
+      flag("disabled"),
+      flag("readonly"),
+      int("minlength"),
+      int("maxlength"),
+      oneOf("wrap", "Wrap"),
+      str("autocomplete"),
+      str("dirname"),
+      str("form"),
+    ],
+  ),
+
+  el(
+    "output",
+    "The result of a calculation or a user action.",
+    [str("for"), str("form"), str("name")],
+  ),
+
+  el(
+    "progress",
+    "The completion progress of a task.",
+    [float("value"), float("max")],
+  ),
+
+  el(
+    "meter",
+    "A scalar measurement within a known range, like disk usage.",
+    [
+      float("value"),
+      float("min"),
+      float("max"),
+      float("low"),
+      float("high"),
+      float("optimum"),
+    ],
+  ),
+
+  el(
+    "fieldset",
+    "A group of form controls, with a legend.",
+    [flag("disabled"), str("form"), str("name")],
+  ),
+
+  el("legend", "The caption of a fieldset."),
+
+  # Interactive elements.
+  el(
+    "details",
+    "A disclosure widget: a summary, and details shown on demand.",
+    [flag("open"), str("name")],
+  ),
+
+  el("summary", "The summary of a details element, which toggles it."),
+  el(
+    "dialog",
+    "A dialog box or other interactive component.",
+    [flag("open"), oneOf("closedby", "ClosedBy")],
+  ),
+
+  # Scripting.
+  el(
+    "script",
+    "A script, or a data block.",
+    [
+      str("src"),
+      str("type"),
+      flag("async"),
+      flag("defer"),
+      flag("nomodule"),
+      oneOf("crossorigin", "CrossOrigin"),
+      str("integrity"),
+      oneOf("referrerpolicy", "ReferrerPolicy"),
+      str("blocking"),
+      oneOf("fetchpriority", "FetchPriority"),
+    ],
+    raw: true,
+  ),
+
+  el("noscript", "Content for when scripting is disabled."),
+  el(
+    "template",
+    "A fragment of HTML for scripts to clone, or a declarative shadow root.",
+    [
+      oneOf("shadowrootmode", "ShadowRootMode"),
+      flag("shadowrootdelegatesfocus"),
+      flag("shadowrootclonable"),
+      flag("shadowrootserializable"),
+    ],
+  ),
+
+  el("slot", "A slot in a shadow tree, filled by the host's children.", [str("name")]),
+  el(
+    "canvas",
+    "A bitmap canvas for scripts to draw on.",
+    [int("width"), int("height")],
+  ),
+]

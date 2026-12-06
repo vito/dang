@@ -3711,6 +3711,8 @@ func checkFile(ctx context.Context, filePath string, debug bool) (context.Contex
 	// private to it (and prelude `let` members stay invisible here). See
 	// moduleScope.
 	ctx = withModuleScope(ctx, &moduleScope{label: "file:" + filePath})
+	// The interpreter runs the program: it may not reach JS-only code.
+	ctx = withJSOnlyCheck(ctx, false)
 
 	inferred, err := Infer(ctx, typeScope, node, true)
 	if err != nil {
@@ -4017,6 +4019,7 @@ func DeclareDir(ctx context.Context, dirPath string, isDebug bool) (ValueScope, 
 // *ImportDecl nodes inferred here.
 func declareDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeScope, fresh hm.Fresher) error {
 	overall := &InferenceErrors{}
+	ctx = withImportCaches(ctx)
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 	runDirectoryPhases(ctx, scopes, fresh, overall, declarationPhases)
 
@@ -4106,6 +4109,8 @@ func checkDir(ctx context.Context, dirPath string, isDebug bool) (context.Contex
 	// declared in any file is reachable from its siblings but not from another
 	// module (or from user code touching a prelude type). See moduleScope.
 	ctx = withModuleScope(ctx, &moduleScope{label: "dir:" + dirPath})
+	// The interpreter runs the module: it may not reach JS-only code.
+	ctx = withJSOnlyCheck(ctx, false)
 
 	if isDebug {
 		fmt.Println("Running phased inference...")
