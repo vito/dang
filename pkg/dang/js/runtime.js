@@ -179,19 +179,18 @@ function $ndiv(isInt, a, b) {
   if (Number.isInteger(a / b)) return a / b;
   $numUnknown();
 }
-function $dispNum(isInt, n) {
-  if (n == null) return "null";
-  if (isInt === false || !Number.isInteger(n)) return $dispFloat(n);
-  if (isInt === true) return String(n);
-  $numUnknown();
+// $numShape is the display shape (see $reprAs) of a Numeric type
+// parameter's values, given which number it stands for.
+function $numShape(isInt) {
+  return isInt === true ? 0 : isInt === false ? "f" : "?";
 }
 
 // ---- objects ----
 
 // $meta records a class's Dang name, its stored fields (for equality), its
-// public ones (for display), and which hold Floats ("f") or lists of Floats
-// ("F"), which display as floats though the runtime can't tell them from
-// Ints.
+// public ones (for display), and the display shapes of those whose values
+// the runtime can't tell how to show (see $reprAs): Floats, which it can't
+// tell from Ints, lists or maps of them, and a type parameter's values.
 function $meta(C, name, fields, pub, floats) {
   C.prototype.$name = name;
   C.$fields = fields;
@@ -199,7 +198,8 @@ function $meta(C, name, fields, pub, floats) {
   C.prototype.$floats = floats;
 }
 
-// $floatFields marks a record's Float fields, like $meta does for a class.
+// $floatFields records the display shapes of a record's fields, like $meta
+// does for a class.
 function $floatFields(rec, floats) {
   Object.defineProperty(rec, "$floats", { value: floats, enumerable: false, writable: true });
   return rec;
@@ -215,15 +215,6 @@ function $input(names, floats) {
     names.forEach((k, i) => { if (a[i] !== undefined) o[k] = a[i]; });
     return $floatFields(o, floats);
   };
-}
-
-function $reprField(v, k, floats) {
-  const x = v[k];
-  if (floats) {
-    if (floats[k] === "f") return $dispFloat(x);
-    if (floats[k] === "F") return $dispFloats(x);
-  }
-  return $repr(x);
 }
 
 // $localClass links the class one evaluation of a local type declaration
@@ -498,15 +489,16 @@ function $dispFloat(f) {
   return s.includes(".") ? s : s + ".0";
 }
 
-function $dispFloats(xs) {
-  return xs == null ? "null" : "[" + xs.map($dispFloat).join(", ") + "]";
-}
-
 // $disp renders a value as toString and interpolation do.
 function $disp(v) {
+  return $dispAs(0, v);
+}
+
+// $dispAs is $disp for a value of the display shape s (see $reprAs).
+function $dispAs(s, v) {
   if (typeof v === "string") return v;
   if (v instanceof $Enum) return v.name;
-  return $repr(v);
+  return $reprAs(s, v);
 }
 
 // $quote quotes a string as Go's strconv.Quote does, with `${` escaped as
@@ -534,29 +526,68 @@ function $quote(s, plain) {
 function $goQuote(s) { return $quote(s, true); }
 
 function $repr(v) {
+  return $reprAs(0, v);
+}
+
+// $reprAs renders a value of the display shape s, which the compiler builds
+// from the value's static type (see jsgen_display.go), saying what the
+// runtime can't tell: whether a number holding an integer is an Int or a
+// Float. A shape is
+//   0             the value as it is: a number is an Int; a record or class
+//                 instance shows its fields by the shapes it carries
+//                 ($floatFields, $meta)
+//   "f"           a Float
+//   ["l", s]      a list of values of shape s; ["m", s] a map of them
+//   {k: s, ...}   a record or class instance, its field k shown as s
+//   "?" (or undefined) a value of a type not known here, such as a type
+//                 parameter's in a generic function called through a
+//                 function value: a number holding an integer stops the
+//                 program, as either answer may be wrong.
+function $reprAs(s, v) {
   if (v === null || v === undefined) return "null";
   switch (typeof v) {
     case "string": return $quote(v);
-    case "number": return Number.isInteger(v) ? String(v) : $dispFloat(v);
+    case "number":
+      if (s === "f" || !Number.isInteger(v)) return $dispFloat(v);
+      if (s === "?" || s === undefined) $dispUnknown();
+      return String(v);
     case "boolean": return String(v);
     case "function": return "<function>";
   }
-  if (Array.isArray(v)) return "[" + v.map($repr).join(", ") + "]";
+  const unknown = s === "?" || s === undefined;
+  if (Array.isArray(v)) {
+    const e = unknown ? "?" : Array.isArray(s) && s[0] === "l" ? s[1] : 0;
+    return "[" + v.map((x) => $reprAs(e, x)).join(", ") + "]";
+  }
   if (v instanceof $Decoded) return $dataRepr(v.raw);
   if (v instanceof Map) {
     if (v.size === 0) return "[:]";
-    return "[" + [...v].map(([k, x]) => $quote(k) + ": " + $repr(x)).join(", ") + "]";
+    const e = unknown ? "?" : Array.isArray(s) && s[0] === "m" ? s[1] : 0;
+    return "[" + [...v].map(([k, x]) => $quote(k) + ": " + $reprAs(e, x)).join(", ") + "]";
   }
   if (v instanceof $Enum) return v.$enum.$name + "." + v.name;
+  const fs = s !== null && typeof s === "object" && !Array.isArray(s) ? s : null;
   if ($isRecord(v)) {
-    return "{{" + Object.keys(v).filter((k) => typeof v[k] !== "function").map((k) => k + ": " + $reprField(v, k, v.$floats)).join(", ") + "}}";
+    return "{{" + Object.keys(v).filter((k) => typeof v[k] !== "function").map((k) => k + ": " + $reprField(v, k, fs)).join(", ") + "}}";
   }
   const C = v.constructor;
   if (C && C.$fields) {
     if (C.$fields.length === 0) return v.$name;
-    return "{{" + C.$pub.map((k) => k + ": " + $reprField(v, k, v.$floats)).join(", ") + "}}";
+    return "{{" + C.$pub.map((k) => k + ": " + $reprField(v, k, fs)).join(", ") + "}}";
   }
   return String(v);
+}
+
+// $reprField renders field k of a record or class instance v: as the shape
+// its type's says (fs), else as the shape v carries for it.
+function $reprField(v, k, fs) {
+  const own = v.$floats;
+  const s = fs && k in fs ? fs[k] : own && k in own ? own[k] : 0;
+  return $reprAs(s, v[k]);
+}
+
+function $dispUnknown() {
+  $unsupported("displaying a number of a type parameter's type, which may be an Int or a Float, where the type isn't known: in a generic function called through a function value or an interface, or in a generic type's own code");
 }
 
 // ---- collections ----
@@ -1085,7 +1116,8 @@ const $L = {
     return xs.slice(i);
   },
   join(xs, sep) { return xs.map($disp).join(sep); },
-  joinFloats(xs, sep) { return xs.map($dispFloat).join(sep); },
+  // joinAs joins elements of the display shape s (see $reprAs).
+  joinAs(xs, sep, s) { return xs.map((x) => $dispAs(s, x)).join(sep); },
 };
 
 // ---- maps ----
@@ -2146,8 +2178,10 @@ function $gqData(response) {
 }
 
 const $fn = {
-  print(v) { $stdout($disp(v)); return null; },
-  toString(v) { return $disp(v); },
+  // Called through a function value: the value's type isn't known here
+  // (the compiler displays a direct call's argument by its type).
+  print(v) { $stdout($dispAs("?", v)); return null; },
+  toString(v) { return $dispAs("?", v); },
   loop(f) { for (;;) f(); },
   // The deprecated predecessors of JSON.encode and JSON.decode.
   toJSON(v) { return $jsonEncode("toJSON", v); },

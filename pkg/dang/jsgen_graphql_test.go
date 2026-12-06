@@ -22,6 +22,7 @@ const gqlTestSchema = `type Query {
 type User {
   name: String!
   rating: Float!
+  grid: [[Float!]!]!
   greet(prefix: String!): String!
 }
 
@@ -69,6 +70,10 @@ pub kinds(response: String!): [String!]! {
     }
   }
 }
+
+let gridsQ = GraphQL.query { users.{{ grid }} }
+pub gridsDoc: String! { gridsQ.document }
+pub grids(response: String!): String! { toString(gridsQ.decode(response)) }
 
 let hugeQ = GraphQL.query { big }
 pub hugeDoc: String! { hugeQ.document }
@@ -133,14 +138,17 @@ func TestJSGraphQL(t *testing.T) {
   "query Query { f0: users { name } }": "{\"data\": {\"f0\": [{\"name\": \"ann\"}, {\"name\": \"bo\"}]}}",
   "query Query($v0: String!, $v1: Int) { f0: hello(name: $v0, times: $v1) f1: status }": "{\"data\": {\"f0\": \"hi\", \"f1\": \"DOWN\"}}",
   "query Query($v0: String!, $v1: Status) { f0: search(query: $v0, status: $v1) { __typename ... on User { who: name rating } ... on Post { title } } }": "{\"data\": {\"f0\": [{\"__typename\": \"User\", \"who\": \"ann\", \"rating\": 2}, {\"__typename\": \"Post\", \"title\": \"news\"}]}}",
+  "query Query { f0: users { grid } }": "{\"data\": {\"f0\": [{\"grid\": [[1, 2.5], [3]]}]}}",
   "query Query { f0: big }": "{\"data\": {\"f0\": 9007199254740993}}",
   "query Query($v0: String!) { f0: hello(name: $v0) }": "{\"data\": null, \"errors\": [{\"message\": \"nope\", \"path\": [\"f0\", 0], \"extensions\": {\"code\": \"NOPE\", \"a\": 1}}]}"
 }`
-	got := runGQLTestJS(t, gqlTestProgram, answers, "names", "both", "kinds", "huge", "hugeRescued", "failing")
+	got := runGQLTestJS(t, gqlTestProgram, answers, "names", "both", "kinds", "grids", "huge", "hugeRescued", "failing")
 	for _, want := range []string{
 		`"names":["ann","bo"]`,
 		`"both":"hi DOWN true"`,
 		`"kinds":["user ann 2.0","post news"]`,
+		// Floats display as floats however deep their lists nest.
+		`"grids":"[{{grid: [[1.0, 2.5], [3.0]]}}]"`,
 		`"huge":"raised: big: integer 9007199254740993 is outside the JS backend's 53-bit Int range"`,
 		// The refusal is the JS backend's: no rescue catches it.
 		`"hugeRescued":"raised: big: integer 9007199254740993 is outside the JS backend's 53-bit Int range"`,
