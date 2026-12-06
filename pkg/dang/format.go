@@ -1020,17 +1020,17 @@ func nodeStartLine(node Node) int {
 func (f *Formatter) isTypeDecl(node Node) bool {
 	switch n := node.(type) {
 	case *ObjectDecl:
-		return n.DocString != "" || !f.inlineDeclBody(n.Value)
-	case *InterfaceDecl:
-		return n.DocString != "" || !f.inlineDeclBody(n.Value)
-	case *UnionDecl:
-		if n.DocString != "" {
+		if len(n.Value.Forms) > 0 && wasMultiline(n.Value) {
 			return true
 		}
-		line := &Formatter{version: f.version, inTrial: true, indent: f.indent}
-		line.writeIndent()
-		line.formatUnionDecl(n)
-		return strings.Contains(line.buf.String(), "\n")
+		return f.spansLines(n)
+	case *InterfaceDecl:
+		if len(n.Value.Forms) > 0 && wasMultiline(n.Value) {
+			return true
+		}
+		return f.spansLines(n)
+	case *UnionDecl:
+		return f.spansLines(n)
 	case *ScalarDecl:
 		// Only body-bearing scalars format like type declarations; a bare
 		// `scalar Name` reads as a simple one-line declaration.
@@ -1040,10 +1040,21 @@ func (f *Formatter) isTypeDecl(node Node) bool {
 	}
 }
 
+// spansLines reports whether node, a declaration, prints over several lines,
+// docs and prefix directives included, by printing it where it would go.
+func (f *Formatter) spansLines(node Node) bool {
+	t := f.trial(node, 0)
+	t.inTrial = false
+	t.writeIndent()
+	t.formatNode(node)
+	return strings.Contains(strings.TrimRight(t.buf.String(), "\n"), "\n")
+}
+
 // inlineDeclBody reports whether a type's or interface's body prints on one
 // line, as any block's does (see formatBlockContents): when it is empty, or
-// was written on one line and all its forms render on it.
-func (f *Formatter) inlineDeclBody(b *Block) bool {
+// was written on one line and all its forms render on it, its `{` at column
+// col, within maxLineLength.
+func (f *Formatter) inlineDeclBody(b *Block, col int) bool {
 	if b == nil {
 		return false
 	}
@@ -1062,15 +1073,21 @@ func (f *Formatter) inlineDeclBody(b *Block) bool {
 	if wasMultiline(b) {
 		return false
 	}
-	for _, form := range b.Forms {
+	col += len("{ ")
+	for i, form := range b.Forms {
+		if i > 0 {
+			col += len("; ")
+		}
 		if f.isMultilineNode(form) {
 			return false
 		}
-		if _, ok := f.renderInline(form, f.col); !ok {
+		width, ok := f.renderInline(form, col)
+		if !ok {
 			return false
 		}
+		col += width
 	}
-	return true
+	return col+len(" }") <= maxLineLength
 }
 
 func isDirectiveDecl(node Node) bool {
@@ -1172,7 +1189,7 @@ func (f *Formatter) formatObjectDecl(c *ObjectDecl) {
 		}
 	}
 
-	if f.inlineDeclBody(c.Value) {
+	if f.inlineDeclBody(c.Value, f.col+len(" ")) {
 		f.write(" ")
 		f.formatBlock(c.Value)
 		if c.Loc != nil && c.Loc.End != nil {
@@ -1247,7 +1264,7 @@ func (f *Formatter) formatInterfaceDecl(i *InterfaceDecl) {
 		}
 	}
 
-	if f.inlineDeclBody(i.Value) {
+	if f.inlineDeclBody(i.Value, f.col+len(" ")) {
 		f.write(" ")
 		f.formatBlock(i.Value)
 		if i.Loc != nil && i.Loc.End != nil {

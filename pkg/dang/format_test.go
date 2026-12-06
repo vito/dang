@@ -1027,6 +1027,16 @@ func (FormatSuite) TestOneLineTypes(ctx context.Context, t *testctx.T) {
 			expected: "type Later {\n  # nothing yet\n}\n\nunion U = Later\n",
 		},
 		{
+			name:     "one-line body too long expands",
+			input:    "type MinePage { repo: String!; login: String!; prs: [PR!]!; total: Int!; next: String }\n",
+			expected: "type MinePage {\n  repo: String!\n  login: String!\n  prs: [PR!]!\n  total: Int!\n  next: String\n}\n",
+		},
+		{
+			name:     "prefix directive spans lines",
+			input:    "type A {}\n@deprecated\ntype B {}\ntype C {}\n",
+			expected: "type A {}\n\n@deprecated\ntype B {}\n\ntype C {}\n",
+		},
+		{
 			name:  "long union fills its lines",
 			input: "type T {}\nunion Msg = Begin | Tick | Ticked | AutoLoaded | SetAuto | Refresh | RefreshRepo | MinePage | HistoryPage | Failed | Pick | Search | PickRepo | ShowDrafts\n",
 			expected: `type T {}
