@@ -319,6 +319,7 @@ compile test_random.dang: test_random.dang:9:29: Int literal 9223372036854775807
 pass test_reassignment.dang
 pass test_record_expected_field_types.dang
 pass test_regexp.dang
+pass test_regexp_semantics.dang
 pass test_rescue_arm_writes.dang
 pass test_rescue_basic.dang
 pass test_rescue_computed_message.dang

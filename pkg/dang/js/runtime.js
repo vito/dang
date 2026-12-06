@@ -863,52 +863,51 @@ const $S = {
     const r = $re(re, "g");
     r.lastIndex = 0;
     const m = r.exec(s);
-    return m ? $match(s, m) : null;
+    return m ? $match(s, m, r.$names) : null;
   },
   matchAll(s, re) {
-    return Array.from(s.matchAll($re(re, "g")), (m) => $match(s, m));
+    const r = $re(re, "g");
+    return $reAll(s, r, -1).map((m) => $match(s, m, r.$names));
   },
   replaceMatches(s, re, tpl, count) {
     if (count == null) count = -1;
-    // Go's $1, ${1}, $name expansion; JS uses $<name> for names.
-    const jsTpl = tpl.replace(/\$\$|\$\{(\w+)\}|\$(\w+)/g, (all, braced, bare) => {
-      if (all === "$$") return "$$";
-      const name = braced || bare;
-      return /^\d+$/.test(name) ? (name === "0" ? "$&" : "$" + name) : "$<" + name + ">";
-    });
-    if (count < 0) return s.replace($re(re, "g"), jsTpl);
-    let n = 0;
-    return s.replace($re(re, "g"), (...args) => (n++ < count ? args[0].replace(new RegExp($re(re).source, $re(re).flags), jsTpl) : args[0]));
+    const r = $re(re, "g");
+    if (count < 0) return $reReplaceAll(s, r, (m) => $reExpand(tpl, m, r.$names));
+    let out = "", last = 0;
+    for (const m of $reAll(s, r, count)) {
+      out += s.slice(last, m.index) + $reExpand(tpl, m, r.$names);
+      last = m.index + m[0].length;
+    }
+    return out + s.slice(last);
   },
   rewriteMatches(s, re, count, f) {
     if (count == null) count = -1;
-    let n = 0;
-    return s.replace($re(re, "g"), (...args) => {
-      if (count >= 0 && n >= count) return args[0];
-      n++;
-      const groups = typeof args[args.length - 1] === "object" ? args[args.length - 1] : undefined;
-      const offset = groups ? args[args.length - 3] : args[args.length - 2];
-      const m = args.slice(0, groups ? args.length - 3 : args.length - 2);
-      m.index = offset;
-      m.groups = groups;
-      return f($match(s, m));
-    });
+    const r = $re(re, "g");
+    // Every match is found before the block runs, as in Go: the block may
+    // use the same pattern.
+    const all = $reAll(s, r, -1);
+    let out = "", last = 0;
+    for (let i = 0; i < all.length && (count < 0 || i < count); i++) {
+      const m = all[i];
+      out += s.slice(last, m.index) + f($match(s, m, r.$names));
+      last = m.index + m[0].length;
+    }
+    return out + s.slice(last);
   },
+  // Go's regexp.Split.
   splitMatches(s, re, limit) {
     if (limit == null || limit <= 0) limit = -1;
-    const parts = [];
     const r = $re(re, "g");
-    let last = 0, m;
-    while ((limit < 0 || parts.length < limit - 1) && (m = r.exec(s)) !== null) {
-      if (m[0] === "" ) {
-        if (m.index >= s.length) break;
-        if (m.index === 0 && last === 0) { r.lastIndex++; continue; }
-      }
-      parts.push(s.slice(last, m.index));
-      last = m.index + m[0].length;
-      if (m[0] === "") r.lastIndex++;
+    if (re.length > 0 && s.length === 0) return [""];
+    const parts = [];
+    let beg = 0, end = 0;
+    for (const m of $reAll(s, r, limit)) {
+      if (limit > 0 && parts.length === limit - 1) break;
+      end = m.index;
+      if (m.index + m[0].length !== 0) parts.push(s.slice(beg, end));
+      beg = m.index + m[0].length;
     }
-    parts.push(s.slice(last));
+    if (end !== s.length) parts.push(s.slice(beg));
     return parts;
   },
 };
@@ -919,9 +918,13 @@ function $byteOffset(s, i) {
   return $utf8.encode(s.slice(0, i)).length;
 }
 
-function $match(s, m) {
+// $match is a Match of m, a match of a pattern whose capturing groups are
+// named as names says (see $reTranslate).
+function $match(s, m, names) {
   const named = new Map();
-  if (m.groups) for (const k of Object.keys(m.groups)) named.set(k, m.groups[k] === undefined ? null : m.groups[k]);
+  for (let i = 1; i < names.length; i++) {
+    if (names[i] !== null && !named.has(names[i])) named.set(names[i], m[i] === undefined ? null : m[i]);
+  }
   return {
     string: m[0],
     start: $byteOffset(s, m.index),
@@ -931,9 +934,102 @@ function $match(s, m) {
   };
 }
 
-// $re compiles a Go (RE2) pattern to a JS RegExp, cached. Covers the
-// syntax that differs: (?P<name>), leading flag groups, \A \z, \Q..\E,
-// POSIX classes, \pL.
+// $cpWidth is the UTF-16 width of the code point at i, which Go's matching
+// steps over as one rune.
+function $cpWidth(s, i) {
+  const c = s.charCodeAt(i);
+  return c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00 ? 2 : 1;
+}
+
+// $reAll is Go's iteration over successive matches (regexp's allMatches),
+// at most n of them unless n < 0: an empty match right after the previous
+// match is skipped, and the search moves on a rune past an empty match.
+function $reAll(s, r, n) {
+  const out = [];
+  let pos = 0, prevEnd = -1;
+  while ((n < 0 || out.length < n) && pos <= s.length) {
+    r.lastIndex = pos;
+    const m = r.exec(s);
+    if (m === null) break;
+    const end = m.index + m[0].length;
+    let accept = true;
+    if (end === pos) {
+      if (m.index === prevEnd) accept = false;
+      pos += pos < s.length ? $cpWidth(s, pos) : 1;
+    } else {
+      pos = end;
+    }
+    prevEnd = end;
+    if (accept) out.push(m);
+  }
+  return out;
+}
+
+// $reReplaceAll is Go's regexp.ReplaceAllString with repl making each
+// replacement: an empty match right after a match isn't replaced.
+function $reReplaceAll(s, r, repl) {
+  let out = "", lastEnd = 0, pos = 0;
+  while (pos <= s.length) {
+    r.lastIndex = pos;
+    const m = r.exec(s);
+    if (m === null) break;
+    const a0 = m.index, a1 = a0 + m[0].length;
+    out += s.slice(lastEnd, a0);
+    if (a1 > lastEnd || a0 === 0) out += repl(m);
+    lastEnd = a1;
+    const width = pos < s.length ? $cpWidth(s, pos) : 0;
+    if (pos + width > a1) pos += width;
+    else if (pos + 1 > a1) pos++;
+    else pos = a1;
+  }
+  return out + s.slice(lastEnd);
+}
+
+// $reExpand is Go's Regexp.Expand of template tpl for match m: $name or
+// ${name} is the longest name of letters, digits and _, a group's number or
+// name; one that isn't a group's, or didn't take part, is empty; $$ is $,
+// and a $ starting no name is itself.
+function $reExpand(tpl, m, names) {
+  let out = "", i = 0;
+  for (;;) {
+    const j = tpl.indexOf("$", i);
+    if (j < 0) break;
+    out += tpl.slice(i, j);
+    i = j + 1;
+    if (tpl[i] === "$") {
+      out += "$";
+      i++;
+      continue;
+    }
+    let k = i, brace = false;
+    if (tpl[k] === "{") {
+      brace = true;
+      k++;
+    }
+    const word = /^[\p{L}\p{Nd}_]+/u.exec(tpl.slice(k));
+    if (!word || (brace && tpl[k + word[0].length] !== "}")) {
+      out += "$";
+      continue;
+    }
+    const name = word[0];
+    i = k + name.length + (brace ? 1 : 0);
+    let num = /^[0-9]+$/.test(name) && !(name[0] === "0" && name.length > 1) && name.length <= 8 ? Number(name) : -1;
+    if (num >= 0) {
+      if (num < m.length && m[num] !== undefined) out += m[num];
+      continue;
+    }
+    for (let g = 1; g < names.length; g++) {
+      if (names[g] === name && m[g] !== undefined) {
+        out += m[g];
+        break;
+      }
+    }
+  }
+  return out + tpl.slice(i);
+}
+
+// $re compiles a Go (RE2) pattern to a JS RegExp (see $reTranslate),
+// cached; its $names name its capturing groups.
 const $reCache = new Map();
 function $re(src, extra = "") {
   const key = src + "\u0000" + extra;
@@ -942,39 +1038,411 @@ function $re(src, extra = "") {
     r.lastIndex = 0;
     return r;
   }
-  let flags = "u" + extra;
-  let p = src;
-  const lead = /^\(\?([imsU]+)\)/.exec(p);
-  if (lead) {
-    p = p.slice(lead[0].length);
-    for (const f of lead[1]) if (f !== "U" && !flags.includes(f)) flags += f;
-  }
-  p = p
-    .replace(/\\Q(.*?)(\\E|$)/g, (_, lit) => lit.replace(/[.*+?^${}()|[\]\\\/-]/g, "\\$&"))
-    .replace(/\(\?P</g, "(?<")
-    .replace(/\\A/g, "^")
-    .replace(/\\z/g, "$")
-    .replace(/\\p([A-Z])/g, "\\p{$1}")
-    .replace(/\\P([A-Z])/g, "\\P{$1}")
-    .replace(/\[:(\^?)(\w+):\]/g, (all, neg, cls) => {
-      const classes = {
-        alpha: "a-zA-Z", digit: "0-9", alnum: "a-zA-Z0-9", upper: "A-Z", lower: "a-z",
-        space: "\\t\\n\\v\\f\\r ", xdigit: "0-9A-Fa-f", punct: "!-\\/:-@\\[-`{-~", word: "\\w",
-        blank: " \\t", cntrl: "\\x00-\\x1f\\x7f", print: " -~", graph: "!-~", ascii: "\\x00-\\x7f",
-      };
-      return classes[cls] !== undefined && !neg ? classes[cls] : all;
-    });
+  const t = $reTranslate(src);
   try {
-    r = new RegExp(p, flags);
+    r = new RegExp(t.source, t.flags + extra);
   } catch (e) {
-    try {
-      r = new RegExp(p, flags.replace("u", ""));
-    } catch (e2) {
-      $runtimeError("invalid regexp " + $quote(src) + ": " + e2.message);
-    }
+    $reRefuse(src, "JS reads it as no regexp (" + e.message + ")");
   }
+  r.$names = t.names;
   $reCache.set(key, r);
   return r;
+}
+
+function $reRefuse(src, why) {
+  $unsupported("the regexp " + $goQuote(src) + ": " + why);
+}
+
+// The POSIX classes, as ASCII ranges.
+const $rePosix = {
+  alnum: [[0x30, 0x39], [0x41, 0x5a], [0x61, 0x7a]],
+  alpha: [[0x41, 0x5a], [0x61, 0x7a]],
+  ascii: [[0x00, 0x7f]],
+  blank: [[0x09, 0x09], [0x20, 0x20]],
+  cntrl: [[0x00, 0x1f], [0x7f, 0x7f]],
+  digit: [[0x30, 0x39]],
+  graph: [[0x21, 0x7e]],
+  lower: [[0x61, 0x7a]],
+  print: [[0x20, 0x7e]],
+  punct: [[0x21, 0x2f], [0x3a, 0x40], [0x5b, 0x60], [0x7b, 0x7e]],
+  space: [[0x09, 0x0d], [0x20, 0x20]],
+  upper: [[0x41, 0x5a]],
+  word: [[0x30, 0x39], [0x41, 0x5a], [0x5f, 0x5f], [0x61, 0x7a]],
+  xdigit: [[0x30, 0x39], [0x41, 0x46], [0x61, 0x66]],
+};
+// \s in RE2: [\t\n\f\r ], not JS's Unicode spaces.
+const $reSpace = [[0x09, 0x0a], [0x0c, 0x0d], [0x20, 0x20]];
+
+function $reRanges(ranges, negate) {
+  if (negate) {
+    const out = [];
+    let next = 0;
+    for (const [lo, hi] of ranges) {
+      if (lo > next) out.push([next, lo - 1]);
+      next = hi + 1;
+    }
+    if (next <= 0x10ffff) out.push([next, 0x10ffff]);
+    ranges = out;
+  }
+  return ranges.map(([lo, hi]) => (lo === hi ? $reChar(lo) : $reChar(lo) + "-" + $reChar(hi))).join("");
+}
+
+function $reChar(c) {
+  return "\\u{" + c.toString(16) + "}";
+}
+
+// Go's Unicode general categories; any other \p name is a script.
+const $reCategories = new Set(("C Cc Cf Co Cs L Ll Lm Lo Lt Lu M Mc Me Mn N Nd Nl No P Pc Pd Pe Pf Pi Po Ps S Sc Sk Sm So Z Zl Zp Zs").split(" "));
+
+// $reTranslate translates an RE2 pattern (Go's regexp syntax) to the source
+// and flags of a JS RegExp (with the u flag) that matches exactly the same,
+// and the names of its capturing groups (names[i] for group i, null when
+// unnamed). What it can't translate exactly, or doesn't know, it refuses
+// with the JS backend's error, which no rescue catches:
+//   - `.` is [^\n] (JS's also leaves out \r, U+2028 and U+2029); \s is
+//     [\t\n\f\r ] (JS's takes Unicode spaces); ^ and $ under (?m) look for
+//     \n only (JS's m flag takes \r too), so JS's m flag is never set;
+//   - \A and \z are JS's ^ and $; \Q…\E is quoted; \pN, \p{Greek} and
+//     \p{^Greek} are JS's \p{N}, \p{Script=Greek} and \P{Script=Greek}; Go's
+//     C leaves out unassigned code points;
+//   - POSIX classes, negated ones too, are ranges; (?U) swaps greediness;
+//   - (?P<name>…) is a plain group: JS names must be identifiers;
+//   - case-insensitivity can't change after the start: JS's i flag is the
+//     whole pattern's.
+function $reTranslate(src) {
+  const refuse = (why) => $reRefuse(src, why);
+  const cps = Array.from(src);
+  const n = cps.length;
+  let i = 0;
+  const names = [null];
+  let out = "";
+  let f = { i: false, m: false, s: false, U: false };
+  const stack = [];
+  // Flags: (?flags) and (?flags:, from i, returning the new flags and
+  // whether it opens a group.
+  const flagGroup = (from) => {
+    let j = from, neg = false, sawNeg = false, nf = Object.assign({}, f);
+    for (; j < n; j++) {
+      const c = cps[j];
+      if (c === "-") {
+        if (neg) refuse("a malformed flag group");
+        neg = sawNeg = true;
+      } else if (c === "i" || c === "m" || c === "s" || c === "U") {
+        nf[c] = !neg;
+      } else if (c === ")" || c === ":") {
+        return { nf, end: j, opens: c === ":" };
+      } else {
+        refuse("an unknown flag group");
+      }
+    }
+    refuse("an unclosed flag group");
+  };
+  // A leading run of flag groups sets the JS flags.
+  while (cps[i] === "(" && cps[i + 1] === "?" && /[imsU-]/.test(cps[i + 2] || "")) {
+    const g = flagGroup(i + 2);
+    if (g.opens) break;
+    f = g.nf;
+    i = g.end + 1;
+  }
+  const ignoreCase = f.i;
+  const isOct = (c) => c !== undefined && c >= "0" && c <= "7";
+  const isHex = (c) => c !== undefined && /[0-9A-Fa-f]/.test(c);
+  // An escape's code point (a literal), or null if it isn't one; j is just
+  // past the backslash; returns [code, next].
+  const escapedChar = (j) => {
+    const c = cps[j];
+    if (c === undefined) refuse("a trailing backslash");
+    const simple = { a: 7, f: 12, t: 9, n: 10, r: 13, v: 11 };
+    if (simple[c] !== undefined) return [simple[c], j + 1];
+    if (isOct(c) && (c === "0" || isOct(cps[j + 1]))) {
+      let k = j, v = 0;
+      while (k < j + 3 && isOct(cps[k])) v = v * 8 + Number(cps[k++]);
+      return [v, k];
+    }
+    if (c === "x") {
+      if (cps[j + 1] === "{") {
+        let k = j + 2, h = "";
+        while (isHex(cps[k])) h += cps[k++];
+        if (cps[k] !== "}" || h === "" || parseInt(h, 16) > 0x10ffff) refuse("a malformed \\x{…} escape");
+        return [parseInt(h, 16), k + 1];
+      }
+      if (isHex(cps[j + 1]) && isHex(cps[j + 2])) return [parseInt(cps[j + 1] + cps[j + 2], 16), j + 3];
+      refuse("a malformed \\x escape");
+    }
+    // Any other ASCII but a letter or digit is itself.
+    if (c.codePointAt(0) < 0x80 && !/[0-9A-Za-z]/.test(c)) return [c.codePointAt(0), j + 1];
+    return null;
+  };
+  // A \p or \P class at j (just past the backslash): [JS class body
+  // inside brackets, negated], next.
+  const unicodeClass = (j) => {
+    let neg = cps[j] === "P";
+    let name, k;
+    if (cps[j + 1] === "{") {
+      k = j + 2;
+      name = "";
+      while (k < n && cps[k] !== "}") name += cps[k++];
+      if (k >= n) refuse("an unclosed \\p{");
+      k++;
+    } else {
+      if (cps[j + 1] === undefined) refuse("a malformed \\p");
+      name = cps[j + 1];
+      k = j + 2;
+    }
+    if (name.startsWith("^")) {
+      neg = !neg;
+      name = name.slice(1);
+    }
+    let body;
+    if (name === "Any") body = "\\u{0}-\\u{10ffff}";
+    else if (name === "C") body = "\\p{Cc}\\p{Cf}\\p{Co}\\p{Cs}";
+    else if ($reCategories.has(name)) body = "\\p{" + name + "}";
+    else if (/^[A-Za-z_]+$/.test(name)) body = "\\p{Script=" + name + "}";
+    else refuse("an unknown Unicode class \\p{" + name + "}");
+    return [body, neg, k];
+  };
+  const literal = (code) => {
+    const ch = String.fromCodePoint(code);
+    return /[\^$\\.*+?()[\]{}|\/]/.test(ch) ? "\\" + ch : code < 0x20 || code === 0x7f ? $reChar(code) : ch;
+  };
+  // A character class at i (on its [): the JS class.
+  const charClass = () => {
+    let j = i + 1;
+    let neg = false;
+    if (cps[j] === "^") {
+      neg = true;
+      j++;
+    }
+    const items = [];
+    let first = true;
+    const single = () => {
+      // One character of a range: [code, next], or null.
+      if (cps[j] === "\\") {
+        const e = escapedChar(j + 1);
+        return e;
+      }
+      if (cps[j] === "[" && cps[j + 1] === ":") return null;
+      return [cps[j].codePointAt(0), j + 1];
+    };
+    for (;;) {
+      if (j >= n) refuse("an unclosed character class");
+      const c = cps[j];
+      if (c === "]" && !first) break;
+      first = false;
+      if (c === "[" && cps[j + 1] === ":") {
+        let k = j + 2;
+        while (k + 1 < n && !(cps[k] === ":" && cps[k + 1] === "]")) k++;
+        const body = cps.slice(j + 2, k).join("");
+        const pneg = body.startsWith("^");
+        const name = pneg ? body.slice(1) : body;
+        const cls = Object.prototype.hasOwnProperty.call($rePosix, name) ? $rePosix[name] : undefined;
+        if (k + 1 >= n || cls === undefined) refuse("an unknown POSIX class");
+        if (pneg && ignoreCase && !["blank", "cntrl", "digit", "punct", "space"].includes(name)) {
+          // JS would fold what the class leaves out (ſ is s, K is k).
+          refuse("a negated POSIX class of letters, case-insensitively");
+        }
+        items.push($reRanges(cls, pneg));
+        j = k + 2;
+        continue;
+      }
+      if (c === "\\") {
+        const e = cps[j + 1];
+        if (e === "d" || e === "D" || e === "w" || e === "W") {
+          items.push("\\" + e);
+          j += 2;
+          continue;
+        }
+        if (e === "s" || e === "S") {
+          items.push($reRanges($reSpace, e === "S"));
+          j += 2;
+          continue;
+        }
+        if (e === "p" || e === "P") {
+          const [body, pneg, k] = unicodeClass(j + 1);
+          if (pneg && body.includes("\\p{Cc}")) refuse("\\PC in a class");
+          items.push(pneg ? body.replace(/\\p\{/g, "\\P{") : body);
+          if (pneg && body.startsWith("\\u")) refuse("\\P{Any} in a class");
+          j = k;
+          continue;
+        }
+      }
+      const lo = single();
+      if (lo === null) refuse("an escape it doesn't know in a class");
+      j = lo[1];
+      if (cps[j] === "-" && cps[j + 1] !== "]" && j + 1 < n) {
+        j++;
+        const hi = single();
+        if (hi === null || hi[0] < lo[0]) refuse("a bad range in a class");
+        j = hi[1];
+        items.push($reChar(lo[0]) + "-" + $reChar(hi[0]));
+      } else {
+        items.push($reChar(lo[0]));
+      }
+    }
+    i = j + 1;
+    return "[" + (neg ? "^" : "") + items.join("") + "]";
+  };
+  // A repetition at i: its JS, or null if what's at i isn't one.
+  const repetition = () => {
+    const c = cps[i];
+    let op, j = i + 1;
+    if (c === "*" || c === "+" || c === "?") op = c;
+    else if (c === "{") {
+      const m = /^\{(\d+)(,(\d*))?\}/.exec(cps.slice(i, i + 24).join(""));
+      if (!m) return null;
+      const lo = Number(m[1]), hi = m[3] === undefined || m[3] === "" ? null : Number(m[3]);
+      if (lo > 1000 || (hi !== null && (hi > 1000 || hi < lo))) refuse("a bad repetition count");
+      op = m[0];
+      j = i + m[0].length;
+    } else return null;
+    let lazy = false;
+    if (cps[j] === "?") {
+      lazy = true;
+      j++;
+    }
+    if (f.U) lazy = !lazy;
+    i = j;
+    return op + (lazy ? "?" : "");
+  };
+  let atom = false; // whether what's before can be repeated
+  while (i < n) {
+    const c = cps[i];
+    if (c === "*" || c === "+" || c === "?" || c === "{") {
+      const save = i;
+      const rep = repetition();
+      if (rep !== null) {
+        if (!atom) refuse("a repetition of nothing");
+        if (/^[*+?{]/.test(cps[i] || "") && repetition() !== null) refuse("a repeated repetition");
+        out += rep;
+        atom = false;
+        continue;
+      }
+      i = save + 1;
+      out += "\\{";
+      atom = true;
+      continue;
+    }
+    atom = true;
+    switch (c) {
+      case "\\": {
+        const e = cps[i + 1];
+        if (e === "Q") {
+          let k = i + 2;
+          while (k < n && !(cps[k] === "\\" && cps[k + 1] === "E")) out += literal(cps[k++].codePointAt(0));
+          i = k < n ? k + 2 : k;
+          continue;
+        }
+        if (e === "E") {
+          i += 2;
+          atom = false;
+          continue;
+        }
+        if (e === "A") { out += "^"; i += 2; atom = false; continue; }
+        if (e === "z") { out += "$"; i += 2; atom = false; continue; }
+        if (e === "b" || e === "B") {
+          // RE2's word boundaries are ASCII's; JS's, case-insensitively,
+          // take ſ and K for s and k, as does every JS class then.
+          if (ignoreCase) refuse("\\" + e + " case-insensitively");
+          out += "\\" + e;
+          i += 2;
+          atom = false;
+          continue;
+        }
+        if (e === "d" || e === "D" || e === "w" || e === "W") { out += "\\" + e; i += 2; continue; }
+        if (e === "s" || e === "S") { out += "[" + $reRanges($reSpace, e === "S") + "]"; i += 2; continue; }
+        if (e === "p" || e === "P") {
+          const [body, neg, k] = unicodeClass(i + 1);
+          out += "[" + (neg ? "^" : "") + body + "]";
+          i = k;
+          continue;
+        }
+        const lit = escapedChar(i + 1);
+        if (lit === null) refuse("the escape \\" + e);
+        out += literal(lit[0]);
+        i = lit[1];
+        continue;
+      }
+      case ".":
+        out += f.s ? "[^]" : "[^\\n]";
+        i++;
+        continue;
+      case "^":
+        out += f.m ? "(?<![^\\n])" : "^";
+        i++;
+        atom = false;
+        continue;
+      case "$":
+        out += f.m ? "(?![^\\n])" : "$";
+        i++;
+        atom = false;
+        continue;
+      case "[":
+        out += charClass();
+        continue;
+      case "|":
+        out += "|";
+        i++;
+        atom = false;
+        continue;
+      case "(": {
+        if (cps[i + 1] === "?") {
+          const rest = cps.slice(i + 2, i + 4).join("");
+          if (cps[i + 2] === "P" || (cps[i + 2] === "<" && cps[i + 3] !== "=" && cps[i + 3] !== "!")) {
+            let k = i + (cps[i + 2] === "P" ? 3 : 2);
+            if (cps[k] !== "<") refuse("a malformed named group");
+            let name = "";
+            k++;
+            while (k < n && cps[k] !== ">") name += cps[k++];
+            if (k >= n || !/^[A-Za-z0-9_]+$/.test(name)) refuse("a malformed group name");
+            names.push(name);
+            stack.push(f);
+            out += "(";
+            i = k + 1;
+            atom = false;
+            continue;
+          }
+          if (cps[i + 2] === ":") {
+            stack.push(f);
+            out += "(?:";
+            i += 3;
+            atom = false;
+            continue;
+          }
+          if (/[imsU-]/.test(cps[i + 2] || "")) {
+            const g = flagGroup(i + 2);
+            if (g.nf.i !== ignoreCase) refuse("case-insensitivity that changes after the start");
+            if (g.opens) {
+              stack.push(f);
+              out += "(?:";
+            }
+            f = g.nf;
+            i = g.end + 1;
+            atom = false;
+            continue;
+          }
+          refuse("the group (?" + rest);
+        }
+        names.push(null);
+        stack.push(f);
+        out += "(";
+        i++;
+        atom = false;
+        continue;
+      }
+      case ")":
+        if (stack.length === 0) refuse("an unopened )");
+        f = stack.pop();
+        out += ")";
+        i++;
+        continue;
+      default:
+        out += literal(c.codePointAt(0));
+        i++;
+        continue;
+    }
+  }
+  if (stack.length > 0) refuse("an unclosed (");
+  return { source: out, flags: "u" + (ignoreCase ? "i" : ""), names };
 }
 
 // ---- lists ----
@@ -1692,7 +2160,8 @@ const $hooks = {
     for (let i = 0; i < s.length; i++) {
       const c = s[i];
       if (c === "\\") {
-        if (/[1-9]/.test(s[i + 1] || "")) {
+        // A backreference; \1 to \7 before an octal digit are octal.
+        if (/[1-9]/.test(s[i + 1] || "") && !/^[1-7][0-7]/.test(s.slice(i + 1, i + 3))) {
           $runtimeError("invalid regexp " + $quote(s) + ": error parsing regexp: invalid escape sequence: `\\" + s[i + 1] + "`");
         }
         i++;
