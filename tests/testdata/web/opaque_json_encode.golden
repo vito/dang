@@ -8,5 +8,5 @@ Error: cannot encode GraphQL.Query[[{name: String!}!]!]! as JSON: a query is opa
    6 | }
    7 | 
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a Live app imports Live and emits `fetch(...)`)
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target

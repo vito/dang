@@ -1,4 +1,4 @@
-Error: GraphQL.send is unavailable on the web target: it sends a mutation from where the program runs and waits for the response, and here a host sends the mutations. Return the mutation, or pass it on, for the host to send
+Error: GraphQL.send is unavailable on the web target: it sends a mutation from where the program runs and waits for the response, and here a host sends the mutations. Return the mutation, or pass it on, for the host to send (a Live app imports Live and emits `send(...)`)
   --> web/lacks_js_send_through_selection_aliased.dang:3:21
      |
    1 | # GraphQL.send selected under another name.

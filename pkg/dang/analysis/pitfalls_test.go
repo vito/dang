@@ -19,9 +19,9 @@ func TestPitfalls(t *testing.T) {
 	// A file importing no Live is told to hand a query or a mutation on, for
 	// the host to send; one importing Live, to emit it with Live's fetch or
 	// send.
-	const queryAsData = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched\n" +
+	const queryAsData = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a Live app imports Live and emits `fetch(...)`)\n" +
 		"  docs: https://danglang.org/web-apps#graphql-on-the-web-target\n"
-	const mutationAsData = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent\n" +
+	const mutationAsData = "  hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a Live app imports Live and emits `send(...)`)\n" +
 		"  docs: https://danglang.org/web-apps#web-mutations\n"
 	const queryAsDataWithLive = "  hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`\n" +
 		"  docs: https://danglang.org/web-apps#graphql-on-the-web-target\n"

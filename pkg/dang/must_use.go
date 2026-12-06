@@ -217,7 +217,7 @@ func useIt(ctx context.Context, kind string, n SourceLocatable) string {
 		case a.live:
 			return "on the web target " + describes + ": " + live
 		default:
-			return "on the web target " + describes + ": return it, or pass it on, for the host to " + perform
+			return "on the web target " + describes + ": return it, or pass it on, for the host to " + perform + liveAside(perform)
 		}
 	}
 	switch {

@@ -30,13 +30,17 @@ Mutation.addUser(name: "x").{{name}}
 		"this mutation is never sent: its value is dropped here; " + fmt.Sprintf(asScript, "a mutation only describes a change"),
 	}
 	module := []string{
-		"= hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched",
-		"GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send",
-		"this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: return it, or pass it on, for the host to send",
+		"= hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a Live app imports Live and emits `fetch(...)`)",
+		"GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send (a Live app imports Live and emits `fetch(...)`)",
+		"this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: return it, or pass it on, for the host to send (a Live app imports Live and emits `send(...)`)",
 	}
 
 	files := mutationFiles("web", code)
 	files["scripts/seed.dang"] = code
+	// A library of the app's, which its dang.toml imports by path, is no
+	// script either.
+	files["dang.toml"] += "\n[imports.Lib]\npath = \"lib\"\n"
+	files["lib/lib.dang"] = code
 	dir := writeFiles(t, files)
 	seed := filepath.Join(dir, "scripts", "seed.dang")
 	verdict := func(err error) string {
@@ -56,8 +60,9 @@ Mutation.addUser(name: "x").{{name}}
 	}
 
 	for name, got := range map[string]string{
-		"checked for the web": verdict(CheckFile(ContextOverridingTarget(context.Background(), TargetWeb), seed)),
+		"checked for the web":  verdict(CheckFile(ContextOverridingTarget(context.Background(), TargetWeb), seed)),
 		"beside the dang.toml": verdict(RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)),
+		"a library's":          verdict(CheckFile(context.Background(), filepath.Join(dir, "lib", "lib.dang"))),
 	} {
 		for _, want := range module {
 			require.Contains(t, got, want, name)

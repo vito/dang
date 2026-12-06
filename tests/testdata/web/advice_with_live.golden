@@ -96,12 +96,12 @@ Error: field "length" not found in GraphQL.Query[[{name: String!}!]!]
    6 | }
    7 | 
      |
-     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a Live app imports Live and emits `fetch(...)`)
      = docs: https://danglang.org/web-apps#graphql-on-the-web-target
 
 
 Error 7:
-Error: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send
+Error: GraphQL.run is unavailable on the web target: it sends a query from where the program runs and waits for the response, and here a host sends the queries. Return the query, or pass it on, for the host to send (a Live app imports Live and emits `fetch(...)`)
   --> web/advice_with_live/queries.dang:9:3
      |
    7 | 

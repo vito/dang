@@ -109,7 +109,7 @@ var ansiCodes = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 // queryAsDataHint is the hint of a file that imports no Live, as a library
 // doesn't (see webAdvice).
-const queryAsDataHint = "hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched"
+const queryAsDataHint = "hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a Live app imports Live and emits `fetch(...)`)"
 
 // On the web target a GraphQL expression outside a query block is one: the
 // same Query as the block with the same body, of the same type, in both

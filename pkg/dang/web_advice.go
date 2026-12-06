@@ -15,7 +15,9 @@ import (
 //     component's host performs commands;
 //   - in a file that doesn't (a library for web apps, a helper beside the
 //     app), Live's functions aren't in scope, and what the code can do is
-//     return the query or pass it on, for a host to send;
+//     return the query or pass it on, for a host to send; an aside says
+//     where fetch and send come from, for a component that hasn't imported
+//     Live yet;
 //   - in a script that a web app's dang.toml governs, the web target is the
 //     surprise: the script wants a dang.toml of its own, or to be checked as
 //     a script.
@@ -81,8 +83,9 @@ func importsLive(imp *ImportDecl) bool {
 
 // noteScript notes that the build under ctx runs or checks file as a
 // script, when the web target is what a dang.toml in a directory above it
-// declares: not a host's, nor a check's choice, and not a dang.toml beside
-// it, whose module the file is one of.
+// declares: not a host's, nor a check's choice. A file of a module the
+// dang.toml governs is no script: one beside it, the app's own, or one in a
+// directory it imports by path, a library of the app's.
 func noteScript(ctx context.Context, file string) {
 	bt := buildTargetOf(ctx)
 	if bt == nil || bt.target != TargetWeb || bt.declared != TargetWeb || bt.configPath == "" {
@@ -98,6 +101,20 @@ func noteScript(ctx context.Context, file string) {
 	config, err := filepath.Abs(bt.configPath)
 	if err != nil || filepath.Dir(config) == dir {
 		return
+	}
+	if cfg, err := LoadProjectConfig(config); err == nil {
+		for _, imp := range cfg.Imports {
+			if imp == nil || imp.Path == "" {
+				continue
+			}
+			path := imp.Path
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(filepath.Dir(config), path)
+			}
+			if filepath.Clean(path) == dir {
+				return
+			}
+		}
 	}
 	rel, err := filepath.Rel(dir, config)
 	if err != nil {
@@ -137,5 +154,16 @@ func errGraphQLOnWeb(name string, a webAdvice) error {
 	case a.live:
 		return fmt.Errorf("%s, and here a host sends the %s. %s", why, ops, live)
 	}
-	return fmt.Errorf("%s, and here a host sends the %s. Return the %s, or pass it on, for the host to send", why, ops, what)
+	perform := "fetch"
+	if name == "send" {
+		perform = "send"
+	}
+	return fmt.Errorf("%s, and here a host sends the %s. Return the %s, or pass it on, for the host to send%s", why, ops, what, liveAside(perform))
+}
+
+// liveAside is what a file without Live is told of Live's fetch or send,
+// perform: not that they are in scope, but where they come from, for a
+// component that hasn't imported Live yet.
+func liveAside(perform string) string {
+	return fmt.Sprintf(" (a Live app imports Live and emits `%s(...)`)", perform)
 }

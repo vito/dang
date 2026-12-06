@@ -1,4 +1,4 @@
-Error: this query is never fetched: its value is dropped here; on the web target a query only describes a read: return it, or pass it on, for the host to fetch
+Error: this query is never fetched: its value is dropped here; on the web target a query only describes a read: return it, or pass it on, for the host to fetch (a Live app imports Live and emits `fetch(...)`)
   --> web/must_use_query_in_each.dang:5:35
      |
    3 | # A query each drops.

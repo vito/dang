@@ -1,4 +1,4 @@
-Error: this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: return it, or pass it on, for the host to send
+Error: this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: return it, or pass it on, for the host to send (a Live app imports Live and emits `send(...)`)
   --> web/must_use_in_if.dang:5:48
      |
    3 | # The tail of a branch whose value goes nowhere is dropped.

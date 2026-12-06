@@ -14,7 +14,7 @@ import (
 
 // The hint of names.dang, which imports no Live: main.dang's import of it
 // isn't names.dang's.
-const queryAsDataHint = "on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched"
+const queryAsDataHint = "on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a Live app imports Live and emits `fetch(...)`)"
 
 // A directory is analysed for the target it declares: on the web target a
 // GraphQL expression is a query, and using one as its data is a type error

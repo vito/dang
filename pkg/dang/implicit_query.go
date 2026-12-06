@@ -251,9 +251,9 @@ func asDataPitfall(mutation bool, a webAdvice) *Pitfall {
 	case a.config != "":
 		advised.Hint = a.asScript("this is a query, not its data")
 	case mutation:
-		advised.Hint = "on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent"
+		advised.Hint = "on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent" + liveAside("send")
 	default:
-		advised.Hint = "on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched"
+		advised.Hint = "on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched" + liveAside("fetch")
 	}
 	return &advised
 }
