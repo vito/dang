@@ -73,6 +73,10 @@ pub kinds(response: String!): [String!]! {
 let hugeQ = GraphQL.query { big }
 pub hugeDoc: String! { hugeQ.document }
 pub huge(response: String!): Int! { hugeQ.decode(response) }
+pub hugeRescued(response: String!): String! {
+  toString(hugeQ.decode(response)) rescue { e: Error! => "rescued" }
+}
+pub hugeRescuedDoc: String! { hugeQ.document }
 
 let failingQ = GraphQL.query { hello(name: "x") }
 pub failingDoc: String! { failingQ.document }
@@ -132,12 +136,14 @@ func TestJSGraphQL(t *testing.T) {
   "query Query { f0: big }": "{\"data\": {\"f0\": 9007199254740993}}",
   "query Query($v0: String!) { f0: hello(name: $v0) }": "{\"data\": null, \"errors\": [{\"message\": \"nope\", \"path\": [\"f0\", 0], \"extensions\": {\"code\": \"NOPE\", \"a\": 1}}]}"
 }`
-	got := runGQLTestJS(t, gqlTestProgram, answers, "names", "both", "kinds", "huge", "failing")
+	got := runGQLTestJS(t, gqlTestProgram, answers, "names", "both", "kinds", "huge", "hugeRescued", "failing")
 	for _, want := range []string{
 		`"names":["ann","bo"]`,
 		`"both":"hi DOWN true"`,
 		`"kinds":["user ann 2.0","post news"]`,
 		`"huge":"raised: big: integer 9007199254740993 is outside the JS backend's 53-bit Int range"`,
+		// The refusal is the JS backend's: no rescue catches it.
+		`"hugeRescued":"raised: big: integer 9007199254740993 is outside the JS backend's 53-bit Int range"`,
 		`"failing":"nope at f0.0: {\"a\":1,\"code\":\"NOPE\"}"`,
 	} {
 		require.Contains(t, got, want)

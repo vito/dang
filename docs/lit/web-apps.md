@@ -23,7 +23,8 @@ backend.
 
 Where the JS backend stops as it runs:
 
-- an Int past 2^53, which JS numbers can't hold exactly
+- an Int past 2^53, which JS numbers can't hold exactly, whether computed or
+  decoded from JSON or a GraphQL response
 - arithmetic or display that depends on whether a `[a: Numeric]` value is an
   Int or a Float, in a generic function called through a function value or
   an interface (called directly, it's told which)

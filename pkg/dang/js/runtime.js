@@ -135,6 +135,11 @@ function $int(n) {
   if (!Number.isSafeInteger(n)) throw new $Unsupported("integer overflow: " + n + " is outside the JS backend's 53-bit Int range");
   return n;
 }
+// $intRange refuses an Int decoded from data that the interpreter holds and
+// JS can't: unrescuable, like an Int operation's overflow.
+function $intRange(path, s) {
+  throw new $Unsupported($matErr(path, "integer " + s + " is outside the JS backend's 53-bit Int range"));
+}
 function $imul(a, b) { return $int(a * b); }
 function $idiv(a, b) {
   if (b === 0) $runtimeError("division by zero");
@@ -1824,7 +1829,7 @@ function $matRaw(raw, t, path, naming, strict) {
       const n = $numInt(raw.s);
       if (n === undefined) {
         const r = $rat(raw.s);
-        if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) fail("integer " + raw.s + " is outside the JS backend's 53-bit Int range");
+        if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) $intRange(path, raw.s);
         fail("expected integral number for Int, got " + $goQuote(raw.s));
       }
       return n;
@@ -2024,7 +2029,7 @@ function $gqMat(raw, s, path) {
         const n = $numInt(raw.s);
         if (n === undefined) {
           const r = $rat(raw.s);
-          if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) fail("integer " + raw.s + " is outside the JS backend's 53-bit Int range");
+          if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) $intRange(path, raw.s);
           fail("expected integral number for Int, got " + $goQuote(raw.s));
         }
         return n;
