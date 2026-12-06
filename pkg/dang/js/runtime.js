@@ -356,6 +356,20 @@ function $enum(name, names) {
   return ns;
 }
 
+// $enumValue is the value of enum ns named name. A GraphQL response may hold
+// one the schema the code was checked against lacks, as the schema grows:
+// it is a value of the enum all the same, made once, so that it equals
+// itself, and orders after the others (see $cmp), as in the interpreter.
+const $enumExtras = new WeakMap();
+function $enumValue(ns, name) {
+  const v = Object.prototype.hasOwnProperty.call(ns, name) ? ns[name] : undefined;
+  if (v instanceof $Enum) return v;
+  let extra = $enumExtras.get(ns);
+  if (!extra) $enumExtras.set(ns, (extra = new Map()));
+  if (!extra.has(name)) extra.set(name, new $Enum(ns, name, -1));
+  return extra.get(name);
+}
+
 // ---- equality and ordering ----
 
 function $eq(a, b) {
@@ -431,7 +445,12 @@ function $cmp(a, b) {
     case "string": return $strcmp(a, b);
     case "boolean": return a ? 1 : -1;
   }
-  if (a instanceof $Enum) return a.index - b.index;
+  if (a instanceof $Enum) {
+    // A value the enum doesn't declare (see $enumValue) orders after those
+    // it does, by name.
+    if (a.index < 0 && b.index < 0) return $strcmp(a.name, b.name);
+    return (a.index < 0 ? Infinity : a.index) - (b.index < 0 ? Infinity : b.index);
+  }
   if (Array.isArray(a)) {
     const n = Math.min(a.length, b.length);
     for (let i = 0; i < n; i++) {
@@ -2218,12 +2237,17 @@ function $prop(o, k) {
 // the compiler writes for its types:
 //   "i" Int, "f" Float, "s" String, ID and string scalars, "b" Boolean,
 //   "j" another scalar (JSON text), ["e", ns] an enum, ["l", s] a list,
+//   ["!", s, type] non-null, of the schema's type,
 //   ["r", [[key, s], ...], floats] a record of the selected fields,
 //   ["u", {Type: [class, fields, floats]}, fields, floats] an abstract
 //   type's inline fragments: the class of __typename's fragment holding its
 //   fields (and the common ones), else a record of the common ones.
 // Numbers keep their JSON text until they materialize, so an Int past 2^53
-// raises instead of rounding.
+// raises instead of rounding. Decoding agrees with the interpreter's where a
+// response breaks the schema the code was checked against: a field left out
+// is null, and a null where the schema allows none raises; an enum value the
+// schema lacks is a value of the enum all the same, and a union member no
+// fragment is on a record matching no type pattern.
 
 function $gqDig(v, key) {
   if (v == null) return null;
@@ -2232,6 +2256,10 @@ function $gqDig(v, key) {
 }
 
 function $gqMat(raw, s, path) {
+  if (s[0] === "!") {
+    if (raw == null) $runtimeError($matErr(path, "null is not allowed for " + s[2]));
+    return $gqMat(raw, s[1], path);
+  }
   if (raw == null) return null;
   if (Array.isArray(raw) && (s[0] === "r" || s[0] === "u")) {
     // A selection off a list reaches into each element.
@@ -2264,11 +2292,9 @@ function $gqMat(raw, s, path) {
     }
   }
   switch (s[0]) {
-    case "e": {
-      const x = typeof raw === "string" && Object.prototype.hasOwnProperty.call(s[1], raw) ? s[1][raw] : undefined;
-      if (!(x instanceof $Enum)) fail("invalid enum value " + $goQuote(String(raw)));
-      return x;
-    }
+    case "e":
+      if (typeof raw !== "string") fail("expected string, got " + $dataKind(raw));
+      return $enumValue(s[1], raw);
     case "l":
       if (!Array.isArray(raw)) fail("expected array, got " + $dataKind(raw));
       return raw.map((x, i) => $gqMat(x, s[1], $joinIndex(path, i)));
@@ -2317,10 +2343,10 @@ function $gqOperation(name, api, document, values, shape) {
 // $gqShape makes a shape's data of a response's data.
 function $gqShape(shape, data) {
   if (shape[0] === "root") {
-    const [, i, keys, spec] = shape;
+    const [, i, keys, spec, path] = shape;
     let v = data.has("f" + i) ? data.get("f" + i) : null;
     for (const k of keys) v = $gqDig(v, k);
-    return $gqMat(v, spec, "");
+    return $gqMat(v, spec, path);
   }
   const o = {};
   for (const [k, s] of shape[1]) o[k] = $gqShape(s, data);

@@ -111,6 +111,34 @@ type queryShape struct {
 	typ hm.Type
 }
 
+// path is where a root shape's data is in the response, as decoding errors
+// name it: the fields of its chain.
+func (s *queryShape) path() string {
+	names := make([]string, len(s.chain))
+	for i, f := range s.chain {
+		names[i] = f.Name
+	}
+	return strings.Join(names, ".")
+}
+
+// ref is the GraphQL type of a root shape's data, which decoding holds a
+// response to (see gqlCheckNulls): its last field's, in a list for each
+// list field the chain passes through. Past a nullable field, the last
+// field is null when that one is, as its type says, so a null answered
+// partway along is no error.
+func (s *queryShape) ref() *introspection.TypeRef {
+	ref := s.chain[len(s.chain)-1].TypeRef
+	for _, f := range s.chain[:len(s.chain)-1] {
+		if f.TypeRef.Kind != introspection.TypeKindNonNull && ref.Kind == introspection.TypeKindNonNull {
+			ref = ref.OfType
+		}
+	}
+	for range s.listed {
+		ref = &introspection.TypeRef{Kind: introspection.TypeKindList, OfType: ref}
+	}
+	return ref
+}
+
 // queryError is a check error in a query block's body.
 func queryError(n SourceLocatable, format string, args ...any) error {
 	return NewInferError(fmt.Errorf(format, args...), n)
@@ -981,28 +1009,20 @@ func (n *queryBlockNode) decodeRoot(ctx context.Context, s *queryShape, raw any)
 		raw = queryDig(raw, key)
 	}
 	last := s.chain[len(s.chain)-1]
+	path := s.path()
+	err := gqlCheckNulls(raw, s.ref(), path)
 	var v Value
-	var err error
 	switch {
+	case err != nil:
 	case s.sel != nil && len(s.sel.InlineFragments) > 0:
 		// A selection reaches into lists itself.
-		v, err = s.sel.convertInlineFragmentResult(raw, p.schema, p.types, nil)
+		v, err = s.sel.convertInlineFragmentResult(raw, p.schema, p.types, nil, path)
 	case s.sel != nil:
-		v, err = s.sel.convertGraphQLResultToModule(raw, s.sel.Fields, p.schema, last, p.types, nil)
+		v, err = s.sel.convertGraphQLResultToModule(raw, s.sel.Fields, p.schema, last, p.types, nil, path)
 	default:
-		// A leaf past a nullable field of the chain is null when that field
-		// is, as its type says: a null answered partway along is no error.
-		throughNullable := false
-		for _, f := range s.chain[:len(s.chain)-1] {
-			if f.TypeRef.Kind != introspection.TypeKindNonNull {
-				throughNullable = true
-			}
-		}
-		if raw == nil && !isNonNull(s.typ) {
-			return NullValue{}, nil
-		}
 		v, err = queryMapLists(raw, s.listed, func(raw any) (Value, error) {
-			if raw == nil && throughNullable {
+			if raw == nil {
+				// Where its type allows it (see gqlCheckNulls).
 				return NullValue{}, nil
 			}
 			return graphQLResultToValue(raw, last.TypeRef, "", p.schema, p.types, nil)

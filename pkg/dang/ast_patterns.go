@@ -816,8 +816,10 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 					return EvalNode(ctx, childScope, clause.Expr)
 				}
 			}
-			// Falling through here is a compiler bug, not a user error.
-			return nil, fmt.Errorf("exhaustive case did not match the value: %v", exprVal)
+			// A value of none of the operand's type's members or values: a
+			// GraphQL response's union member or enum value the schema
+			// grew (see unmatchedMember), as under the JS backend.
+			return nil, fmt.Errorf("no case matched")
 		}
 
 		// No clause matched: the case's type is nullable to account for

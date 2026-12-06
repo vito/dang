@@ -1,4 +1,0 @@
-target = "web"
-
-[imports.Test]
-schema = "schema.graphqls"

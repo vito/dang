@@ -191,69 +191,6 @@ func readConformance(path string) (map[string]conformanceLine, error) {
 	return lines, scanner.Err()
 }
 
-// TestJSKnownDivergences pins down where the JS backend still gives another
-// answer than the interpreter without failing loudly: the contract's known
-// exceptions (docs/lit/web-apps.md#js-contract), each waiting on a rule for
-// which answer is right. Each fixture under js_divergences runs on both and
-// must print today's two answers, so that a fix shows up here: when one
-// fails, require agreement instead (a test_*.dang does) and drop the
-// exception from the docs.
-func TestJSKnownDivergences(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
-	for _, tc := range []struct {
-		name, dir   string
-		interpreter string
-		js          string
-	}{
-		{
-			// Q-33: the response decoders, on responses that break the
-			// schema.
-			name: "decoders",
-			dir:  "js_divergences/decoders",
-			interpreter: `unmatched union member: raised: no inline fragment matched __typename "Comment"
-null in a non-null field: raised: ObjectSelection.convertGraphQLResultToModule: converting field "name": null is not allowed for String
-unknown enum value: SIDEWAYS
-`,
-			js: `unmatched union member: neither
-null in a non-null field: [null]
-unknown enum value: raised: invalid enum value "SIDEWAYS"
-`,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
-			var interp bytes.Buffer
-			if _, err := dang.RunDir(ioctx.StdoutToContext(ctx, &interp), tc.dir, false); err != nil {
-				t.Fatalf("interpreter: %v", err)
-			}
-			js, err := dang.CompileJS(ctx, tc.dir, dang.JSOptions{})
-			if err != nil {
-				t.Fatalf("compiling to JS: %v", err)
-			}
-			bundle := filepath.Join(t.TempDir(), "main.js")
-			if err := os.WriteFile(bundle, []byte(js), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			out, err := exec.Command(node, bundle).CombinedOutput()
-			if err != nil {
-				t.Fatalf("node: %v\n%s", err, out)
-			}
-			if interp.String() == string(out) {
-				t.Fatalf("the backends agree now:\n%s\nthe divergence is fixed: require agreement, and drop it from the contract's known exceptions", out)
-			}
-			if interp.String() != tc.interpreter {
-				t.Errorf("the interpreter's answer changed\nwant:\n%s\ngot:\n%s", tc.interpreter, interp.String())
-			}
-			if string(out) != tc.js {
-				t.Errorf("the JS backend's answer changed\nwant:\n%s\ngot:\n%s", tc.js, out)
-			}
-		})
-	}
-}
-
 // TestJSBindingsDev: a development build (dang build --dev) deep-freezes
 // what @js bindings receive, so a binding mutating its argument throws,
 // which raises a JSError; a production build hands it a copy to mutate.

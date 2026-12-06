@@ -386,14 +386,14 @@ func gqlRecSpec(fields, floats []string) string {
 	return "[\"r\", [" + strings.Join(fields, ", ") + "], " + gqlFloats(floats) + "]"
 }
 
-// gqlWrapSpec wraps a spec in the lists of a field's type.
+// gqlWrapSpec wraps a spec in the lists and non-nulls of a field's type.
 func (g *jsGen) gqlWrapSpec(r *introspection.TypeRef, inner string) string {
 	if r == nil {
 		return inner
 	}
 	switch r.Kind {
 	case introspection.TypeKindNonNull:
-		return g.gqlWrapSpec(r.OfType, inner)
+		return "[\"!\", " + g.gqlWrapSpec(r.OfType, inner) + ", " + jsQuote(gqlTypeString(r)) + "]"
 	case introspection.TypeKindList:
 		return "[\"l\", " + g.gqlWrapSpec(r.OfType, inner) + "]"
 	}

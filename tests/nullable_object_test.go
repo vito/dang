@@ -380,17 +380,14 @@ assert { n.{{... on User}} == null }
 		}, queries)
 	})
 
-	t.Run("fails a selection with no matching fragment without a query", func(ctx context.Context, t *testctx.T) {
+	t.Run("gives else a selection with no matching fragment without a query", func(ctx context.Context, t *testctx.T) {
 		queries := run(t, `
 let n = node(id: "Post:1")
-let r = {
-  case (n.{{... on User {{ name }}}}) {
-    u: User! => u.name
-  }
-} rescue {
-  e: RuntimeError! => e.message
+let r = case (n.{{... on User {{ name }}}}) {
+  u: User! => u.name
+  else => "neither"
 }
-assert { r == "no inline fragment matched __typename \"Post\"" }
+assert { r == "neither" }
 `)
 		require.Equal(t, []string{
 			`query Query {node(id:"Post:1"){id __typename}}`,

@@ -1568,7 +1568,7 @@ func (g *jsGen) caseExpr(fn *jsFn, sc *jsScope, c *Case) string {
 	emitClauses = func(i int) {
 		if i >= len(c.Clauses) {
 			if c.exhaustive {
-				fn.emit("$raise(\"no case matched\");")
+				fn.emit("$runtimeError(\"no case matched\");")
 			} else {
 				fn.emit(result + " = null;")
 			}

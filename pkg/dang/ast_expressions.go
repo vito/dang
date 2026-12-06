@@ -3008,13 +3008,13 @@ func (o *ObjectSelection) evalGraphQLInlineFragments(gqlVal GraphQLValue, ctx co
 	// field, a resolved `case` operand, a `... on T` narrowing) has a chain
 	// scoped to that type, where a fragment on any other type is invalid
 	// GraphQL. Only its own fragment can match, so only that one is sent;
-	// with none, the selection fails the same way a server-reported type
-	// matching no fragment does, without a request.
+	// with none, the result is what a server-reported type matching no
+	// fragment gives (see unmatchedMember), without a request.
 	fragments := o.InlineFragments
 	if typeName, ok := gqlVal.concreteObjectTypeName(); ok && !o.IsList {
 		frag := o.fragmentFor(typeName)
 		if frag == nil {
-			return nil, fmt.Errorf("no inline fragment matched __typename %q", typeName)
+			return unmatchedMember(), nil
 		}
 		fragments = []*InlineFragment{frag}
 	}
@@ -3033,7 +3033,7 @@ func (o *ObjectSelection) evalGraphQLInlineFragments(gqlVal GraphQLValue, ctx co
 	}
 
 	// Convert results to properly-typed Objects
-	return o.convertInlineFragmentResult(result, gqlVal.Schema, gqlVal.TypeScope, gqlVal.Client)
+	return o.convertInlineFragmentResult(result, gqlVal.Schema, gqlVal.TypeScope, gqlVal.Client, "")
 }
 
 // evalGraphQLLazyInlineFragments handles inline fragments with no field sub-selections.
@@ -3186,13 +3186,26 @@ func (o *ObjectSelection) inlineFragmentTypeNames() string {
 	return strings.Join(names, ", ")
 }
 
-// convertInlineFragmentResult converts a GraphQL response with __typename into typed Objects.
-func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *introspection.Schema, typeScope TypeScope, client graphql.Client) (Value, error) {
+// unmatchedType is the type of unmatchedMember's values.
+var unmatchedType = NewType("", ObjectKind)
+
+// unmatchedMember is a union or interface value of a type none of a
+// selection's inline fragments is on: a member the schema grew after the
+// code was checked, or one the code left out. It is an empty record, which
+// no type pattern matches, so `case … else` takes it, as under the JS
+// backend.
+func unmatchedMember() *Object {
+	return NewObject(unmatchedType)
+}
+
+// convertInlineFragmentResult converts a GraphQL response with __typename
+// into typed Objects. path is where result is in the response, for errors.
+func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *introspection.Schema, typeScope TypeScope, client graphql.Client, path string) (Value, error) {
 	// Handle list results
 	if resultSlice, ok := result.([]any); ok {
 		var elements []Value
-		for _, item := range resultSlice {
-			elem, err := o.convertInlineFragmentResult(item, schema, typeScope, client)
+		for i, item := range resultSlice {
+			elem, err := o.convertInlineFragmentResult(item, schema, typeScope, client, joinIndexPath(path, i))
 			if err != nil {
 				return nil, err
 			}
@@ -3234,55 +3247,85 @@ func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *intros
 			resultObject := NewObject(resultMod)
 			concreteSchemaType := schema.Types.Get(typeName)
 			for _, field := range frag.Fields {
-				outKey := field.OutputKey()
-				if fieldValue, exists := resultMap[outKey]; exists {
-					var schemaField *introspection.Field
-					if concreteSchemaType != nil {
-						for _, candidate := range concreteSchemaType.Fields {
-							if candidate.Name == field.Name {
-								schemaField = candidate
-								break
-							}
+				var schemaField *introspection.Field
+				if concreteSchemaType != nil {
+					for _, candidate := range concreteSchemaType.Fields {
+						if candidate.Name == field.Name {
+							schemaField = candidate
+							break
 						}
 					}
-
-					// Nested selections convert as they do outside a
-					// fragment: lists, nulls, enums and further fragments
-					// included.
-					if field.Selection != nil {
-						var nestedVal Value
-						var err error
-						if len(field.Selection.InlineFragments) > 0 {
-							nestedVal, err = field.Selection.convertInlineFragmentResult(fieldValue, schema, typeScope, client)
-						} else {
-							nestedVal, err = field.Selection.convertGraphQLResultToModule(fieldValue, field.Selection.Fields, schema, schemaField, typeScope, client)
-						}
-						if err != nil {
-							return nil, fmt.Errorf("converting nested field %s: %w", field.Name, err)
-						}
-						resultObject.Bind(outKey, nestedVal, PublicVisibility)
-						continue
-					}
-
-					expectedType := ""
-					var typeRef *introspection.TypeRef
-					if schemaField != nil {
-						typeRef = schemaField.TypeRef
-						expectedType = schemaField.Directives.ExpectedType()
-					}
-					dangVal, err := graphQLResultToValue(fieldValue, typeRef, expectedType, schema, typeScope, client)
-					if err != nil {
-						return nil, fmt.Errorf("converting field %s: %w", field.Name, err)
-					}
-					resultObject.Bind(outKey, dangVal, PublicVisibility)
 				}
+				// Fields convert as they do outside a fragment: lists,
+				// nulls, enums and further fragments included.
+				val, err := field.convertResult(resultMap[field.OutputKey()], schemaField, schema, typeScope, client, path)
+				if err != nil {
+					return nil, err
+				}
+				resultObject.Bind(field.OutputKey(), val, PublicVisibility)
 			}
 
 			return resultObject, nil
 		}
 	}
 
-	return nil, fmt.Errorf("no inline fragment matched __typename %q", typeName)
+	return unmatchedMember(), nil
+}
+
+// convertResult converts the value of a selected field, raw, of the object
+// at path in a GraphQL response; schemaField is its schema field, if known.
+// A field the response leaves out is null, and a null where the field's
+// type allows none raises (see gqlCheckNulls).
+func (field *FieldSelection) convertResult(raw any, schemaField *introspection.Field, schema *introspection.Schema, typeScope TypeScope, client graphql.Client, path string) (Value, error) {
+	at := joinFieldPath(path, field.OutputKey())
+	var typeRef *introspection.TypeRef
+	expectedType := ""
+	if schemaField != nil {
+		typeRef = schemaField.TypeRef
+		expectedType = schemaField.Directives.ExpectedType()
+	}
+	if err := gqlCheckNulls(raw, typeRef, at); err != nil {
+		return nil, err
+	}
+	sel := field.Selection
+	switch {
+	case sel != nil && len(sel.InlineFragments) > 0:
+		return sel.convertInlineFragmentResult(raw, schema, typeScope, client, at)
+	case sel != nil:
+		// A list converts element by element (see
+		// convertGraphQLResultToModule).
+		return sel.convertGraphQLResultToModule(raw, sel.Fields, schema, schemaField, typeScope, client, at)
+	}
+	val, err := graphQLResultToValue(raw, typeRef, expectedType, schema, typeScope, client)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", at, err)
+	}
+	return val, nil
+}
+
+// gqlCheckNulls raises a null at path in a GraphQL response where ref, the
+// type of the field there, allows none: the field's value, or an element of
+// its lists. The response broke the schema the code was checked against,
+// so neither backend makes a value of it (see docs/lit/web-apps.md).
+func gqlCheckNulls(raw any, ref *introspection.TypeRef, path string) error {
+	if ref == nil {
+		return nil
+	}
+	if ref.Kind == introspection.TypeKindNonNull {
+		if raw == nil {
+			return materializeError(path, "null is not allowed for %s", gqlTypeString(ref))
+		}
+		ref = ref.OfType
+	}
+	if ref.Kind == introspection.TypeKindList {
+		items, _ := raw.([]any)
+		for i, item := range items {
+			if err := gqlCheckNulls(item, ref.OfType, joinIndexPath(path, i)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (o *ObjectSelection) evalSelectionOnValue(val Value, ctx context.Context, scope ValueScope) (Value, error) {
@@ -3427,7 +3470,7 @@ func (o *ObjectSelection) evalGraphQLSelection(gqlVal GraphQLValue, ctx context.
 	}
 
 	// Convert GraphQL result to Object
-	return o.convertGraphQLResultToModule(result, o.Fields, gqlVal.Schema, gqlVal.Field, gqlVal.TypeScope, gqlVal.Client)
+	return o.convertGraphQLResultToModule(result, o.Fields, gqlVal.Schema, gqlVal.Field, gqlVal.TypeScope, gqlVal.Client, "")
 }
 
 // graphqlErrorFieldPath extracts the field path from a GraphQL execution error
@@ -3590,7 +3633,9 @@ func (o *ObjectSelection) buildInlineFragmentQuery(ctx context.Context, scope Va
 	return baseQuery.SelectAliased(entries), nil
 }
 
-func (o *ObjectSelection) convertGraphQLResultToModule(result any, fields []*FieldSelection, schema *introspection.Schema, parentField *introspection.Field, typeScope TypeScope, client graphql.Client) (Value, error) {
+// convertGraphQLResultToModule converts the selected fields of result, an
+// object or a list of them at path in a GraphQL response.
+func (o *ObjectSelection) convertGraphQLResultToModule(result any, fields []*FieldSelection, schema *introspection.Schema, parentField *introspection.Field, typeScope TypeScope, client graphql.Client, path string) (Value, error) {
 	// A nullable object (or list) field the server resolved to null stays
 	// null, rather than becoming an empty record that compares unequal to
 	// null and lacks every selected field. This covers the top-level result,
@@ -3603,8 +3648,8 @@ func (o *ObjectSelection) convertGraphQLResultToModule(result any, fields []*Fie
 	// Check if the result is a list/slice
 	if resultSlice, ok := result.([]any); ok {
 		var elements []Value
-		for _, item := range resultSlice {
-			itemValue, err := o.convertGraphQLResultToModule(item, fields, schema, parentField, typeScope, client)
+		for i, item := range resultSlice {
+			itemValue, err := o.convertGraphQLResultToModule(item, fields, schema, parentField, typeScope, client, joinIndexPath(path, i))
 			if err != nil {
 				return nil, err
 			}
@@ -3621,53 +3666,12 @@ func (o *ObjectSelection) convertGraphQLResultToModule(result any, fields []*Fie
 			// The response is keyed by the output name (alias when present),
 			// while schema lookups use the underlying field name.
 			outKey := field.OutputKey()
-			if fieldValue, exists := resultMap[outKey]; exists {
-				// Check if fieldValue is a list that needs selection applied to each element
-				// Get the field information for the nested selection
-				nestedField := o.getFieldFromParent(field.Name, parentField, schema)
-
-				// Handle nested selections
-				if field.Selection != nil {
-					if len(field.Selection.InlineFragments) > 0 {
-						// Nested inline fragments: dispatch to inline fragment result converter
-						nestedResult, err := field.Selection.convertInlineFragmentResult(fieldValue, schema, typeScope, client)
-						if err != nil {
-							return nil, fmt.Errorf("ObjectSelection.convertGraphQLResultToModule: nested field %q inline fragments: %w", field.Name, err)
-						}
-						resultObject.Bind(outKey, nestedResult, PublicVisibility)
-					} else if fieldSlice, isSlice := fieldValue.([]any); isSlice && field.Selection.IsList {
-						// Sub-selecting arrays
-						var elements []Value
-						for _, item := range fieldSlice {
-							itemResult, err := field.Selection.convertGraphQLResultToModule(item, field.Selection.Fields, schema, nestedField, typeScope, client)
-							if err != nil {
-								return nil, fmt.Errorf("ObjectSelection.convertGraphQLResultToModule: nested field %q item: %w", field.Name, err)
-							}
-							elements = append(elements, itemResult)
-						}
-						resultObject.Bind(outKey, ListValue{Elements: elements, ElemType: recordedOr(recordedElemType(field.Selection.GetInferredType()))}, PublicVisibility)
-					} else {
-						// Sub-selecting objects
-						nestedResult, err := field.Selection.convertGraphQLResultToModule(fieldValue, field.Selection.Fields, schema, nestedField, typeScope, client)
-						if err != nil {
-							return nil, fmt.Errorf("ObjectSelection.convertGraphQLResultToModule: nested field %q: %w", field.Name, err)
-						}
-						resultObject.Bind(outKey, nestedResult, PublicVisibility)
-					}
-				} else {
-					expectedType := ""
-					var typeRef *introspection.TypeRef
-					if nestedField != nil {
-						typeRef = nestedField.TypeRef
-						expectedType = nestedField.Directives.ExpectedType()
-					}
-					dangVal, err := graphQLResultToValue(fieldValue, typeRef, expectedType, schema, typeScope, client)
-					if err != nil {
-						return nil, fmt.Errorf("ObjectSelection.convertGraphQLResultToModule: converting field %q: %w", field.Name, err)
-					}
-					resultObject.Bind(outKey, dangVal, PublicVisibility)
-				}
+			nestedField := o.getFieldFromParent(field.Name, parentField, schema)
+			val, err := field.convertResult(resultMap[outKey], nestedField, schema, typeScope, client, path)
+			if err != nil {
+				return nil, err
 			}
+			resultObject.Bind(outKey, val, PublicVisibility)
 		}
 	}
 

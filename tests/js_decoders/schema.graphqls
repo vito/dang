@@ -1,11 +1,17 @@
 type Query {
   users: [User!]!
+  maybe: User
   status: Status!
+  statuses: [Status!]!
   search: [Result!]!
 }
 
 type User {
   name: String!
+  nick: String
+  tags: [String!]!
+  best: Post!
+  posts: [Post!]!
 }
 
 type Post {
