@@ -259,10 +259,10 @@ collect Cmd[Increment!]! { Counter.update(Increment) }.map { c => c.args }
 ```
 
 A row's type arguments are checked by assignability, so `Cmd`'s `+m`
-(covariant) lets a `Cmd[Saved!]` go where a `Cmd[Msg!]` is declared, when
-`Saved` is a member of the union `Msg`. A parent component's `update` may only
-emit commands for its own messages, so a child's commands are an error there,
-with a hint:
+(covariant, see [#declared-variance]) lets a `Cmd[Saved!]` go where a
+`Cmd[Msg!]` is declared, when `Saved` is a member of the union `Msg`. A parent
+component's `update` may only emit commands for its own messages, so a child's
+commands are an error there, with a hint:
 
 ```dang-failure
 type At {
