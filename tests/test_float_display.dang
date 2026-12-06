@@ -102,4 +102,37 @@ type Tree[a] {
 print(Tree(1.0, [Tree(2.0, [Tree(3.0)])]))
 print(Tree(1, [Tree(2)]))
 
+# An instance of a generic type displays by its type's arguments wherever
+# it goes, as an interface's value too.
+interface Named {
+  name: String!
+}
+
+type Tagged[a] implements Named {
+  v: a!
+  name: String! = "tagged"
+}
+
+let named: [Named!]! = [Tagged(2), Tagged(2.0), Tagged([1.0])]
+print(named)
+
+let one: Named! = Tagged(3.0)
+print("${one}")
+
+type Pair[a] implements Named {
+  left: a!
+  right: a!
+  name: String! = "pair"
+
+  new(x: a!) {
+    self.left = x
+    self.right = x
+    self
+  }
+}
+
+let pairs: [Named!]! = [Pair(1), Pair(1.0)]
+print(pairs)
+print(pairs.map { p => p })
+
 print("Float display tests passed!")

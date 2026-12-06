@@ -499,6 +499,10 @@ func (g *jsGen) emitClass(d *jsDecl) string {
 	if len(c.nested) > 0 {
 		b.WriteString("    c.$init = this.$init;\n")
 	}
+	if len(classDisplayParams(c)) > 0 {
+		// The field shapes its type's arguments made (see instanceShapes).
+		b.WriteString("    if (Object.prototype.hasOwnProperty.call(this, \"$floats\")) $instShapes(c, this.$floats);\n")
+	}
 	b.WriteString("    return c;\n  }\n")
 	g.emitMethods(&b, d, c)
 	b.WriteString("}\n")
@@ -575,6 +579,7 @@ func (g *jsGen) emitFactory(c *jsClass) string {
 		isParam[p.Name.Name] = true
 		names = append(names, js)
 	}
+	names = append(names, bindClassDisplayParams(fn, sc, c)...)
 	// Fields that aren't parameters are locals too, so defaults can read
 	// them.
 	values := map[string]string{}
@@ -620,7 +625,7 @@ func (g *jsGen) emitFactory(c *jsClass) string {
 	for i, f := range c.stored {
 		args[i] = values[f.Name.Name]
 	}
-	fn.emit(fmt.Sprintf("return new %s(%s);", name, strings.Join(args, ", ")))
+	fn.emit("return " + g.instanceShapes(sc, c, fmt.Sprintf("new %s(%s)", name, strings.Join(args, ", "))) + ";")
 	return fmt.Sprintf("function %s$new(%s) {\n%s}\n", name, strings.Join(names, ", "), fn.body(1))
 }
 
@@ -663,6 +668,7 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 	// both see: one evaluation of them per construction, as in the
 	// interpreter.
 	typeScope := newJSScope(c.outerSc)
+	shapeParams := bindClassDisplayParams(fn, typeScope, c)
 	// Field defaults see each other, but not the parameters.
 	fieldScope := newJSScope(typeScope)
 	values := map[string]string{}
@@ -682,7 +688,7 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 	for i, f := range c.stored {
 		args[i] = values[f.Name.Name]
 	}
-	made := fmt.Sprintf("new %s(%s)", name, strings.Join(args, ", "))
+	made := g.instanceShapes(typeScope, c, fmt.Sprintf("new %s(%s)", name, strings.Join(args, ", ")))
 	letSelf := "let self = " + made + ";"
 	if len(c.nested) > 0 {
 		// Their code sees the instance as it was made, once it is; while
@@ -710,6 +716,17 @@ func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) s
 	fn.emit(fmt.Sprintf("const $r = %s;", last))
 	// Any instance of the type, a local type's from any evaluation.
 	fn.emit(fmt.Sprintf("return $r instanceof %s ? $r : self;", c.decl.js))
+	if len(shapeParams) > 0 {
+		// After the parameters, and the block's slot.
+		all := make([]string, 0, factoryWidth(c)+len(shapeParams))
+		if params != "" {
+			all = append(all, strings.Split(params, ", ")...)
+		}
+		for len(all) < factoryWidth(c) {
+			all = append(all, fn.local("$unused"))
+		}
+		params = strings.Join(append(all, shapeParams...), ", ")
+	}
 	return fmt.Sprintf("function %s$new(%s) {\n%s}\n", name, params, fn.body(1))
 }
 

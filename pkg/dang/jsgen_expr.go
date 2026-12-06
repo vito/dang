@@ -998,7 +998,7 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			case jsDeclFunc:
 				return g.wrapBreak(fn, d.js+"("+g.calleeArgs(fn, sc, c, paramNames(ft), declFunc(d))+")")
 			case jsDeclClass:
-				return g.wrapBreak(fn, d.js+"$new("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+				return g.wrapBreak(fn, d.js+"$new("+g.ctorArgs(fn, sc, c, paramNames(ft), g.classOf(d))+")")
 			}
 		case refLocal:
 			return g.wrapBreak(fn, ref.v.js+"("+g.calleeArgs(fn, sc, c, paramNames(ft), ref.v.fn)+")")
@@ -1028,7 +1028,7 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			case jsDeclFunc:
 				return g.wrapBreak(fn, d.js+"("+g.calleeArgs(fn, sc, c, paramNames(ft), declFunc(d))+")")
 			case jsDeclClass:
-				return g.wrapBreak(fn, d.js+"$new("+g.callArgs(fn, sc, c, paramNames(ft))+")")
+				return g.wrapBreak(fn, d.js+"$new("+g.ctorArgs(fn, sc, c, paramNames(ft), g.classOf(d))+")")
 			}
 			v := g.topRef(fn, f, d, false)
 			return g.wrapBreak(fn, v+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
