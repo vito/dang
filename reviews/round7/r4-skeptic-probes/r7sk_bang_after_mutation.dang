@@ -1,0 +1,24 @@
+import HTML
+import Live
+import Test
+
+# Open call held-mutation: ! ends the expression.
+type App implements Component[String!] {
+  names: [String!]! = []
+
+  update(msg: String!): App! {
+    names += [msg]
+    self
+  }
+
+  view: Node[String!]! {
+    p(names.join(", "))
+  }
+}
+
+let live = start(App)
+
+renamed(msg: String!): String! emits Cmd[String!] {
+  emit send(Mutation.rename(from: msg, to: "b")!.name)
+  msg
+}

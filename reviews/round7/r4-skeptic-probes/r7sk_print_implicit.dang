@@ -1,0 +1,4 @@
+import Test
+
+# Round-6 snippet 1: a script under a web dang.toml printed a query.
+print(serverName)

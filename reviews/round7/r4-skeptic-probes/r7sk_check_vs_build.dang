@@ -1,0 +1,7 @@
+import Test
+
+# Round-6 defect 2: checks and runs, then the build refuses all three.
+let big = 9223372036854775807
+let text = YAML.encode({{a: 1}})
+let input = CreateUserInput(name: "Ada", email: "a@b.c")
+print(text)

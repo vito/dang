@@ -1,0 +1,11 @@
+import Test
+
+# Round-6 defect 1: three mutations that were never sent.
+let go(name: String!): String! {
+  let m = Mutation.removeUser(name: name)
+  "done"
+}
+
+if (true) { Mutation.removeUser(name: "a") }
+["a"].each { i => Mutation.removeUser(name: i) }
+print(go("a"))

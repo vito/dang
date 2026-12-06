@@ -1,0 +1,5 @@
+import Test
+
+# A mutation passed to a function that ignores it.
+let ignore(m: GraphQL.Mutation[Boolean!]!): Int! { 1 }
+print(ignore(Mutation.removeUser(name: "a")))

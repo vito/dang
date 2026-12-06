@@ -1,0 +1,5 @@
+import Test
+
+# A mutation held in a list that is only counted.
+let xs = [Mutation.removeUser(name: "a")]
+print(xs.length)

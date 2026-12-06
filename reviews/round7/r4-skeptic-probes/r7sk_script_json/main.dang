@@ -1,0 +1,5 @@
+import Test
+
+# Round-6 defect 3, in a script: JSON.encode of a Query.
+let q = GraphQL.query { serverName }
+print(JSON.encode(q))
