@@ -108,6 +108,17 @@ func (s *FieldDecl) funDecl() *FunDecl {
 	return fd
 }
 
+// uncoerced looks through the Coerce inference wraps a value in.
+func uncoerced(n Node) Node {
+	for {
+		c, ok := n.(*Coerce)
+		if !ok {
+			return n
+		}
+		n = c.Expr
+	}
+}
+
 // withTypeParams brings the declared type parameters of the function s
 // declares, if any, into scope for its annotation, which is the function's
 // signature: the FunDecl's, or a member header's own.
@@ -455,6 +466,11 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 		if !isParam {
 			definedType = s.weaken(ctx, definedType)
 		}
+		if _, isNull := uncoerced(s.Value).(*Null); isNull && s.IsBlockParam {
+			// A named block parameter defaulting to null may be null in
+			// the body too.
+			definedType = hm.MakeNullable(definedType)
+		}
 		s.annotated = definedType
 	}
 
@@ -469,7 +485,11 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 	}
 
 	var inferredType hm.Type
-	if s.Value != nil {
+	if _, isBlock := s.Value.(*BlockArg); isBlock && s.IsBlockParam {
+		// A named block parameter's default block is checked with the
+		// function's signature (FunctionBase.inferBlockDefaults), like a
+		// trailing block's.
+	} else if s.Value != nil {
 		valueCtx := ctx
 		if definedType != nil {
 			valueCtx = withExpectedEnums(ctx, s.Value, definedType)
@@ -1397,6 +1417,7 @@ func (c *ObjectDecl) buildConstructorType(ctx context.Context, env hm.Env, param
 	argsRec.Directives = directives
 	argsRec.DocStrings = docStrings
 	argsRec.Defaulted = defaultedParams(params)
+	markBlockParams(argsRec, params, blockParam)
 
 	constructorType := hm.NewFnType(argsRec, hm.NonNullType{Type: objectType})
 	if blockParam != nil {
@@ -1459,6 +1480,14 @@ func (c *ObjectDecl) inferNewConstructor(ctx context.Context, newDecl *NewConstr
 		effCtx, _ = withEffFrame(effCtx, c.ctorFn.fnEffects().latent.reset(), newEnv, c.Inferred)
 	}
 
+	ctor := c.ctorFn
+	if ctor == nil {
+		ctor = &FunctionBase{Args: newDecl.Args, BlockParam: newDecl.BlockParam, EffectName: c.Name.Name}
+	}
+	defCtx := withNewParams(effCtx, c.Inferred, unavailableInDefaults(c.bodyFormsWithoutNew(), true))
+	if err := ctor.inferNamedBlockDefaults(defCtx, env, newEnv, fresh); err != nil {
+		return err
+	}
 	if newDecl.BlockParam != nil {
 		var blockType hm.Type
 		if c.ConstructorFnType != nil && c.ConstructorFnType.Block() != nil {
@@ -1473,13 +1502,11 @@ func (c *ObjectDecl) inferNewConstructor(ctx context.Context, newDecl *NewConstr
 		// The default block runs with the parameter defaults, and is
 		// scoped like them.
 		if want, ok := blockType.(*hm.FunctionType); ok {
-			ctor := c.ctorFn
-			if ctor == nil {
-				ctor = &FunctionBase{BlockParam: newDecl.BlockParam, EffectName: c.Name.Name}
-			}
-			defCtx := withNewParams(effCtx, c.Inferred, unavailableInDefaults(c.bodyFormsWithoutNew(), true))
 			if err := ctor.inferBlockDefault(defCtx, newEnv, fresh, want); err != nil {
 				return err
+			}
+			if ctor.blockNullable() {
+				blockType = hm.MakeNullable(want)
 			}
 		}
 		newEnv.Add(newDecl.BlockParam.Name.Name, hm.NewScheme(nil, blockType))

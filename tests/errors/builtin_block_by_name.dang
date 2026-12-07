@@ -1,0 +1,2 @@
+# A builtin's block has no name to pass it by: it goes after the call.
+[1, 2].reduce(0, f: { acc, x => acc + x })

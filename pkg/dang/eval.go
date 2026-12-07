@@ -1888,6 +1888,10 @@ type FunctionValue struct {
 	Directives     []*DirectiveApplication
 	IsDynamic      bool // True if this function has access to dynamic scope
 
+	// NamedDefaultBlocks is set when a named block parameter has a default
+	// block (in Defaults), which is made like DefaultBlock.
+	NamedDefaultBlocks bool
+
 	// SelfScope is the scope a dynamic (method-like) function was referenced
 	// from by bare name (`helper(1)`, `&helper`); see bindLexicalSelf. Its
 	// `self` is the receiver the function runs against, wherever the value
@@ -2067,9 +2071,25 @@ func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args ma
 	var bound []Keyed[Value]
 	bind := func(local string, val Value) {
 		fnScope.Bind(local, val, PrivateVisibility)
-		if f.DefaultBlock != nil {
+		if f.DefaultBlock != nil || f.NamedDefaultBlocks {
 			bound = append(bound, Keyed[Value]{Key: local, Value: val})
 		}
+	}
+	// evalDefault evaluates a parameter's default. A default block is made
+	// like the trailing block's default (see below): over the arguments as
+	// bound so far, not the body's later writes to them.
+	evalDefault := func(expr Node) (Value, error) {
+		if _, isBlock := uncoerced(expr).(*BlockArg); !isBlock {
+			// Evaluate in fnScope so earlier args are visible to the default expression
+			return EvalNode(ctx, fnScope, expr)
+		}
+		defScope := forkTaskScope(fnScope)
+		for _, arg := range bound {
+			defScope.Bind(arg.Key, arg.Value, PrivateVisibility)
+		}
+		val, err := EvalNode(ctx, defScope, expr)
+		fnScope = fnScope.Derive(false)
+		return val, err
 	}
 
 	// Bind arguments to the function environment
@@ -2082,8 +2102,7 @@ func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args ma
 			// Handle null values with defaults
 			if _, isNull := val.(NullValue); isNull {
 				if defaultExpr, hasDefault := f.Defaults[argName]; hasDefault {
-					// Evaluate in fnScope so earlier args are visible to the default expression
-					defaultVal, err := EvalNode(ctx, fnScope, defaultExpr)
+					defaultVal, err := evalDefault(defaultExpr)
 					if err != nil {
 						return nil, fmt.Errorf("evaluating default value for argument %q: %w", argName, err)
 					}
@@ -2096,8 +2115,7 @@ func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args ma
 			}
 		} else if defaultExpr, hasDefault := f.Defaults[argName]; hasDefault {
 			// Use default value when argument not provided.
-			// Evaluate in fnScope so earlier args are visible to the default expression.
-			defaultVal, err := EvalNode(ctx, fnScope, defaultExpr)
+			defaultVal, err := evalDefault(defaultExpr)
 			if err != nil {
 				return nil, fmt.Errorf("evaluating default value for argument %q: %w", argName, err)
 			}
@@ -2132,6 +2150,9 @@ func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args ma
 		}
 		if block != nil {
 			fnScope.Bind(f.BlockParamName, block, PrivateVisibility)
+		} else if f.FnType != nil && f.FnType.BlockOptional() {
+			// A block defaulting to null.
+			fnScope.Bind(f.BlockParamName, NullValue{}, PrivateVisibility)
 		}
 	}
 
@@ -2152,7 +2173,9 @@ func (f FunctionValue) ParameterNames() []string {
 }
 
 func (f FunctionValue) IsAutoCallable() bool {
-	return (f.BlockParamName == "" || f.DefaultBlock != nil) && canAutoCallFunctionType(f.FnType)
+	// canAutoCallFunctionType rules out a required block; an optional one
+	// has a default block, or defaults to null.
+	return canAutoCallFunctionType(f.FnType)
 }
 
 // pendingInit is a deferred initializer registered via BindLazy. It runs at
@@ -3513,7 +3536,11 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 				}
 			}
 			if block == nil {
-				return nil, fmt.Errorf("missing block argument for constructor %s", c.ObjectName)
+				if c.FnType == nil || !c.FnType.BlockOptional() {
+					return nil, fmt.Errorf("missing block argument for constructor %s", c.ObjectName)
+				}
+				// A block defaulting to null.
+				block = NullValue{}
 			}
 			argScope.Bind(c.BlockParamName, block, PrivateVisibility)
 		}
@@ -3611,7 +3638,9 @@ func (c *ConstructorFunction) ParameterNames() []string {
 }
 
 func (c *ConstructorFunction) IsAutoCallable() bool {
-	return (c.BlockParamName == "" || c.DefaultBlock != nil) && canAutoCallFunctionType(c.FnType)
+	// canAutoCallFunctionType rules out a required block; an optional one
+	// has a default block, or defaults to null.
+	return canAutoCallFunctionType(c.FnType)
 }
 
 func RunFile(ctx context.Context, filePath string, debug bool) error {

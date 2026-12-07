@@ -1,0 +1,40 @@
+===
+Block with parameters passed by name
+===
+
+input(onInput: { v => Draft(v) })
+
+---
+
+(dang
+  (symbol_or_call
+    (call
+      (symbol
+        (id
+          (word_token)))
+      (arg_values
+        (immediate_paren)
+        (argument
+          (key_value
+            (word_token)
+            (colon_token)
+            (param_block_arg
+              (block_params
+                (block_param
+                  (symbol
+                    (id
+                      (word_token)))))
+              (arrow_token)
+              (symbol_or_call
+                (call
+                  (symbol
+                    (id
+                      (word_token)))
+                  (arg_values
+                    (immediate_paren)
+                    (argument
+                      (positional_value
+                        (symbol_or_call
+                          (auto_call_symbol
+                            (id
+                              (word_token))))))))))))))))
