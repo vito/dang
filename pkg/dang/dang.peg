@@ -444,7 +444,7 @@ ScalarDecl <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, nil }
 ScalarToken <- "scalar" !WordChar
 
 NewConstructorDecl <- NewToken _ args:ArgTypes _ block:Block {
-  // A block parameter ending the list is the trailing block; others are named.
+  // The last block parameter is the trailing block; others are named.
   regularArgs, blockParam := splitBlockParams(args.([]*FieldDecl))
 
   return &NewConstructorDecl{
@@ -535,7 +535,7 @@ TypeAndBlockField <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d
 }
 
 TypeAndArgsAndBlockField <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, nil })* vis:Visibility? _ name:Symbol params:TypeParamList? _ args:ArgTypes _ ColonToken _ type_:Type emits:EmitsClause? suffixDirectives:DirectiveApplication* _ block:Block {
-  // A block parameter ending the list is the trailing block; others are named.
+  // The last block parameter is the trailing block; others are named.
   allArgs := args.([]*FieldDecl)
   regularArgs, blockParam := splitBlockParams(allArgs)
 

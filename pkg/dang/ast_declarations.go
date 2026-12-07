@@ -203,7 +203,7 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 	argsRec.Directives = directives
 	argsRec.DocStrings = docStrings
 	argsRec.Defaulted = defaultedParams(f.Args)
-	argsRec.Blocks = namedBlockParams(f.Args, f.BlockParam)
+	markBlockParams(argsRec, f.Args, f.BlockParam)
 
 	var blockType *hm.FunctionType
 	if f.BlockParam != nil {
@@ -521,7 +521,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	argsRec.Directives = directives
 	argsRec.DocStrings = docStrings
 	argsRec.Defaulted = defaultedParams(f.Args)
-	argsRec.Blocks = namedBlockParams(f.Args, f.BlockParam)
+	markBlockParams(argsRec, f.Args, f.BlockParam)
 
 	// Process block parameter if present
 	var blockType *hm.FunctionType

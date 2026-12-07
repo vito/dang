@@ -1,4 +1,4 @@
-# The last block parameter is the trailing block: it isn't passed by name.
+# The last block parameter goes by name or after the call, not both.
 field(
   label: String!,
   &onChange(value: String!): String! = null,
@@ -7,4 +7,4 @@ field(
   render
 }
 
-field("x", render: { "r" })
+field("x", render: { "a" }) { "b" }

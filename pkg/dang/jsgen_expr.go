@@ -1201,6 +1201,11 @@ func (g *jsGen) callArgSlots(fn *jsFn, sc *jsScope, c *FunCall, params []string)
 	for i, p := range params {
 		slots[p] = i
 	}
+	if c.blockKey != "" {
+		// The trailing block passed by name: in its slot, after the
+		// parameters.
+		slots[c.blockKey] = len(params)
+	}
 	var nodes []Node
 	var at []int
 	// Blocks passed by name are made after the other arguments: making one

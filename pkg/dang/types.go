@@ -509,6 +509,11 @@ type RecordType struct {
 	// Blocks names the fields, as a function's parameters, that are named
 	// block parameters: passed by name only, and as a block literal.
 	Blocks map[string]bool
+	// Trailing names the function's trailing block parameter, which is no
+	// field of the record (it's the function type's Block) but may be
+	// passed by name all the same. Empty when the function has none, or
+	// its name isn't known (a builtin's).
+	Trailing string
 }
 
 var _ hm.Type = (*RecordType)(nil)
@@ -522,22 +527,24 @@ func NewRecordType(name string, fields ...Keyed[*hm.Scheme]) *RecordType {
 }
 
 // trailingBlockParam returns the block parameter among a declaration's
-// parameters that is its trailing block: the last parameter, when it is a
-// block parameter. Any others are named block parameters, ordinary
-// parameters of a function type. A declaration ending in another parameter
-// has no trailing block, so all of its block parameters are passed by name.
+// parameters that is its trailing block: the last block parameter, wherever
+// it is in the list. A block written after a call's parentheses is for it,
+// as positional arguments are for the parameters in order; it may be passed
+// by name too. Any others are named block parameters, ordinary parameters of
+// a function type, passed by name only.
 func trailingBlockParam(args []*FieldDecl) *FieldDecl {
-	if len(args) > 0 && args[len(args)-1].IsBlockParam {
-		return args[len(args)-1]
+	for i := len(args) - 1; i >= 0; i-- {
+		if args[i].IsBlockParam {
+			return args[i]
+		}
 	}
 	return nil
 }
 
-// splitBlockParams separates a declaration's block parameters: the one
-// ending the parameter list is its trailing block, passed after the call's
-// parentheses, and the others are named block parameters, which stay among
-// the regular arguments (they are passed by name, as a block literal or a
-// function).
+// splitBlockParams separates a declaration's block parameters: the last is
+// its trailing block, and the others are named block parameters, which stay
+// among the regular arguments (they are passed by name, as a block literal
+// or a function).
 func splitBlockParams(args []*FieldDecl) (regular []*FieldDecl, block *FieldDecl) {
 	block = trailingBlockParam(args)
 	for _, arg := range args {
@@ -563,6 +570,17 @@ func paramSignatureType(a *FieldDecl, t hm.Type) hm.Type {
 		return hm.MakeNullable(tt)
 	}
 	return t
+}
+
+// markBlockParams records on rec, the argument record of a function
+// declaring args with the trailing block trailing (nil for none), which of
+// its parameters are blocks.
+func markBlockParams(rec *RecordType, args []*FieldDecl, trailing *FieldDecl) {
+	rec.Blocks = namedBlockParams(args, trailing)
+	rec.Trailing = ""
+	if trailing != nil {
+		rec.Trailing = trailing.Name.Name
+	}
 }
 
 // namedBlockParams names the block parameters among args other than
@@ -618,6 +636,7 @@ func (t *RecordType) Clone() hm.Env {
 	retVal.Directives = t.Directives
 	retVal.Defaulted = t.Defaulted
 	retVal.Blocks = t.Blocks
+	retVal.Trailing = t.Trailing
 	// Clone doc strings map
 	if t.DocStrings != nil {
 		retVal.DocStrings = make(map[string]string, len(t.DocStrings))
@@ -651,6 +670,7 @@ func (t *RecordType) Apply(subs hm.Subs) hm.Substitutable {
 	dup.DocStrings = t.DocStrings
 	dup.Defaulted = t.Defaulted
 	dup.Blocks = t.Blocks
+	dup.Trailing = t.Trailing
 	return dup
 }
 
@@ -1007,7 +1027,7 @@ func (t FunTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	argsRec.Directives = directives
 	argsRec.DocStrings = docStrings
 	argsRec.Defaulted = defaultedParams(t.Args)
-	argsRec.Blocks = namedBlockParams(t.Args, trailing)
+	markBlockParams(argsRec, t.Args, trailing)
 
 	// Create function type with optional block parameter
 	fnType := hm.NewFnType(argsRec, ret)

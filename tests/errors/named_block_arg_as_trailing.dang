@@ -1,4 +1,4 @@
-# Only the last block parameter is passed after the call; the others go by
+# A block after the call is for the last block parameter; the others go by
 # name.
 field(
   label: String!,

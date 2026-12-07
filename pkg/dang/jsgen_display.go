@@ -364,6 +364,9 @@ func (g *jsGen) displayArgs(sc *jsScope, fb *FunctionBase, c *FunCall) []string 
 			if scheme, ok := rec.SchemeOf(key); ok {
 				declared, _ := scheme.Type()
 				bindDisplayVars(subs, declared, staticType(a.Value), 0)
+			} else if block := fb.Inferred.Block(); block != nil && key == c.blockKey {
+				// The trailing block, by name.
+				bindDisplayVars(subs, block, staticType(a.Value), 0)
 			}
 		}
 	}

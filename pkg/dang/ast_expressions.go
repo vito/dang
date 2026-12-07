@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -80,6 +81,11 @@ type FunCall struct {
 	// implicit is the plan of the query the call describes, when it is an
 	// implicit query block (see implicit_query.go).
 	implicit *queryPlan
+
+	// blockKey names the callee's trailing block when the call passes it
+	// by name, among Args, rather than after its parentheses (see
+	// findBlockByName). Evaluation hands that argument over as the block.
+	blockKey string
 }
 
 var _ Node = (*FunCall)(nil)
@@ -446,9 +452,12 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	// (a, a) becomes Int). The final substitutions are then available before we
 	// infer a block arg, which may depend on those type variables.
 	var argSubs hm.Subs
-	argRecord, ok := ft.Arg().(*RecordType)
-	if !ok {
-		return nil, fmt.Errorf("internal error: expected a record type for the arguments of %s, got %T", calleeNameOf(c.Fun), ft.Arg())
+	if err := c.findBlockByName(ft); err != nil {
+		return nil, err
+	}
+	argRecord, err := c.argRecordOf(ft)
+	if err != nil {
+		return nil, err
 	}
 	// Blocks passed for named block parameters are checked after the other
 	// arguments, as the trailing block is, against the signature those
@@ -521,8 +530,8 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	if argSubs != nil {
 		ft = ft.Apply(argSubs).(*hm.FunctionType)
 		// Blocks passed by name see those too.
-		if argRecord, ok = ft.Arg().(*RecordType); !ok {
-			return nil, fmt.Errorf("internal error: expected a record type for the arguments of %s, got %T", calleeNameOf(c.Fun), ft.Arg())
+		if argRecord, err = c.argRecordOf(ft); err != nil {
+			return nil, err
 		}
 	}
 
@@ -546,8 +555,8 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 			}
 			if subs != nil {
 				ft = ft.Apply(subs).(*hm.FunctionType)
-				if argRecord, ok = ft.Arg().(*RecordType); !ok {
-					return nil, fmt.Errorf("internal error: expected a record type for the arguments of %s, got %T", calleeNameOf(c.Fun), ft.Arg())
+				if argRecord, err = c.argRecordOf(ft); err != nil {
+					return nil, err
 				}
 				if blockArgSubs == nil {
 					blockArgSubs = subs
@@ -606,7 +615,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 
 	// Check that a block arg is provided if the function requires one (has
 	// no default block)
-	if ft.RequiresBlock() && c.BlockArg == nil {
+	if ft.RequiresBlock() && c.BlockArg == nil && c.blockKey == "" {
 		return nil, NewInferError(fmt.Errorf("function requires a block argument"), c)
 	}
 
@@ -662,6 +671,56 @@ func (c *FunCall) namedBlockArg(value Node, rec *RecordType, key string) (*Block
 		return &BlockArg{BodyNode: v, Loc: v.Loc}, nil
 	}
 	return nil, nil
+}
+
+// findBlockByName records in c.blockKey whether the call passes the trailing
+// block of ft, its callee, by name. It may pass it either way, by name or
+// after the parentheses, but not both.
+func (c *FunCall) findBlockByName(ft *hm.FunctionType) error {
+	c.blockKey = ""
+	rec, ok := ft.Arg().(*RecordType)
+	if !ok || rec.Trailing == "" || ft.Block() == nil {
+		return nil
+	}
+	for _, arg := range c.Args {
+		if arg.Positional || arg.Key != rec.Trailing {
+			continue
+		}
+		if c.BlockArg != nil {
+			return NewInferError(fmt.Errorf(
+				"%s takes its last block parameter, %s, by name or after the call, not both",
+				calleeOrFunction(c.Fun), rec.Trailing), c.BlockArg)
+		}
+		c.blockKey = rec.Trailing
+	}
+	return nil
+}
+
+// argRecordOf returns the record of the parameters of ft, the callee, that
+// the call's arguments are checked against: with the trailing block as one
+// more named block parameter when the call passes it by name. It is
+// optional, so may be null, when the callee has a default for it.
+func (c *FunCall) argRecordOf(ft *hm.FunctionType) (*RecordType, error) {
+	rec, ok := ft.Arg().(*RecordType)
+	if !ok {
+		return nil, fmt.Errorf("internal error: expected a record type for the arguments of %s, got %T", calleeNameOf(c.Fun), ft.Arg())
+	}
+	if c.blockKey == "" || ft.Block() == nil {
+		return rec, nil
+	}
+	var block hm.Type = ft.Block()
+	if ft.BlockOptional() {
+		block = hm.MakeNullable(block)
+	}
+	ext := rec.Clone().(*RecordType)
+	ext.Named = rec.Named
+	ext.Fields = append(ext.Fields, Keyed[*hm.Scheme]{Key: c.blockKey, Value: hm.NewScheme(nil, block)})
+	ext.Blocks = maps.Clone(rec.Blocks)
+	if ext.Blocks == nil {
+		ext.Blocks = map[string]bool{}
+	}
+	ext.Blocks[c.blockKey] = true
+	return ext, nil
 }
 
 // calleeOrFunction names the function a call calls, for messages, or says
@@ -720,6 +779,10 @@ func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.F
 		return nil, false, err
 	}
 	block.toDang = effectOf(ft) != nil
+	if key == c.blockKey && dropsBlockResult(ft) {
+		// The trailing block, by name: see inferBlockArg.
+		ctx = withDropped(ctx, block.BodyNode)
+	}
 	have, err := block.Infer(ctx, env, fresh)
 	if err != nil {
 		return nil, block.resultMisfit, err
@@ -838,16 +901,6 @@ func (c *FunCall) inferBlockArg(ctx context.Context, env hm.Env, fresh hm.Freshe
 
 	// If there's no block type, the function doesn't accept a block argument
 	if expectedFnType == nil {
-		if rec, ok := ft.Arg().(*RecordType); ok {
-			for _, f := range rec.Fields {
-				if rec.Blocks[f.Key] {
-					// Its block parameters don't end its parameter list.
-					return nil, false, NewInferError(fmt.Errorf(
-						"%s takes no block after the call: its block parameters are passed by name, like %s: { ... }",
-						calleeOrFunction(c.Fun), f.Key), c.BlockArg)
-				}
-			}
-		}
 		return nil, false, fmt.Errorf("function does not accept a block argument")
 	}
 
@@ -991,24 +1044,15 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 		for i, f := range recordType.Fields {
 			params[i] = f.Key
 		}
-		// A block (or a function) for the trailing block, given by name?
-		// Not one with more parameters than the trailing block takes.
-		forTrailing := false
-		if trailing := callee.Block(); trailing != nil {
-			switch v := unwrapGrouped(value).(type) {
-			case *FunctionRef, *Block:
-				forTrailing = true
-			case *BlockArg:
-				rec, _ := trailing.Arg().(*RecordType)
-				forTrailing = rec != nil && len(v.Args) <= len(rec.Fields)
-			}
+		if recordType.Trailing != "" && callee.Block() != nil && !slices.Contains(params, recordType.Trailing) {
+			// The trailing block may be passed by name too.
+			params = append(params, recordType.Trailing)
 		}
 		return value, nil, nil, false, c.unknownArgInferError(&unknownArgError{
 			Callee:    calleeDisplayName(c.Fun),
 			Name:      key,
 			Params:    params,
 			BlockOnly: callee.Block() != nil,
-			Block:     forTrailing,
 		}, value)
 	}
 
@@ -1103,8 +1147,24 @@ func (c *FunCall) eval(ctx context.Context, scope ValueScope) (Value, error) {
 			return nil, err
 		}
 
+		// The trailing block passed by name is the call's block: or no
+		// block, when it's null.
+		var byName Value
+		if c.blockKey != "" {
+			byName = argValues[c.blockKey]
+			delete(argValues, c.blockKey)
+			if _, isNull := byName.(NullValue); isNull {
+				byName = nil
+			}
+		}
+
 		// Evaluate block arg if present and add to context.
-		if c.BlockArg != nil {
+		if byName != nil {
+			frame := deriveFrame(ctx)
+			frame.blockCallFrame = blockCallFrame
+			frame.blockArg = byName
+			ctx = withFrame(ctx, frame)
+		} else if c.BlockArg != nil {
 			frame := deriveFrame(ctx)
 			frame.blockCallFrame = blockCallFrame
 			blockVal, err := c.BlockArg.Eval(withFrame(ctx, frame), scope)

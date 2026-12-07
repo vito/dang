@@ -1,7 +1,8 @@
-# A function may declare several block parameters. The last is its trailing
-# block, passed after the call's parentheses; the others are named block
-# parameters, passed by name: a block literal, typed by the parameter's
-# signature as a trailing block is, or a function.
+# A function may declare several block parameters, passed by name: a block
+# literal, typed by the parameter's signature as a trailing block is, or a
+# function. The last is its trailing block, which may also be passed after
+# the call's parentheses, as positional arguments are passed for the
+# parameters in order.
 
 field(
   label: String!,
@@ -111,12 +112,14 @@ labelled(
 assert { labelled("hi", fmt: { s => `[${s}]` }) == "[hi]" }
 assert { labelled("hi", fmt: { s => s }) { "!" } == "hi!" }
 
-# Only a block parameter that ends the parameter list goes after the call: a
-# function ending in another parameter passes all its blocks by name.
-checked(&check(v: String!): Boolean!, label: String! = "x"): String! {
+# The last block parameter is the trailing block wherever it is in the list,
+# and goes after the call or by name.
+checked(label: String! = "x", &check(v: String!): Boolean!): String! {
   if (check(label)) { label } else { "no" }
 }
 
+assert { checked { v => v == "x" } == "x" }
+assert { checked("y") { v => v == "x" } == "no" }
 assert { checked(check: { v => v == "x" }) == "x" }
 assert { checked("y", check: { v => v == "x" }) == "no" }
 
@@ -223,5 +226,47 @@ maybe(&body: Int! = null): Int! { if (body == null) { -1 } else { body } }
 
 assert { maybe == -1 }
 assert { maybe { 3 } == 3 }
+
+# By name, the trailing block is anything a named block parameter takes: a
+# block with or without parameters, a function, or null when it may be
+# null, which is the same as leaving it out.
+assert { field("t", render: { t => `(${t})` }) == "(t:-:-)" }
+assert { field("u", onFocus: { "f" }, render: { t => t.toUpper }) == "U:-:F" }
+assert { labelled("hi", fmt: { s => s }, suffix: { "?" }) == "hi?" }
+
+bracket(text: String!): String! { `[${text}]` }
+
+assert { field("v", render: &bracket) == "[v:-:-]" }
+assert { maybe(body: { 4 }) == 4 }
+assert { maybe(body: null) == -1 }
+assert { Counter(step: { n => n - 1 }, init: { 5 }).value == 4 }
+assert { Button("y").click(label: { "by name" }) == "by name:0" }
+assert { b.click(label: { "iface" }) == "iface:0" }
+assert { both(a: { 1 }, b: { 2 }) == [1, 2] }
+
+# A trailing block taken by one function may be passed on by name to
+# another.
+relay(&body: Int! = null): Int! { maybe(body: &body) }
+
+assert { relay == -1 }
+assert { relay { 7 } == 7 }
+
+# A `break` in the trailing block by name leaves the call, as ever.
+assert {
+  checked(
+    check: { v =>
+      if (v == "x") { break "broke" }
+      false
+    },
+  ) == "broke"
+}
+
+# A `return` in it returns from the function it's written in.
+firstX(xs: [String!]!): String! {
+  xs.map { x => checked(x, check: { v => if (v == "x") { return "found" } else { false } }) }.join(",")
+}
+
+assert { firstX(["a", "x"]) == "found" }
+assert { firstX(["a", "b"]) == "no,no" }
 
 print("Named block argument tests passed!")

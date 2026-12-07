@@ -1498,7 +1498,7 @@ func (c *ObjectDecl) buildConstructorType(ctx context.Context, env hm.Env, param
 	argsRec.Directives = directives
 	argsRec.DocStrings = docStrings
 	argsRec.Defaulted = defaultedParams(params)
-	argsRec.Blocks = namedBlockParams(params, blockParam)
+	markBlockParams(argsRec, params, blockParam)
 
 	constructorType := hm.NewFnType(argsRec, hm.NonNullType{Type: objectType.selfInstance()})
 	if blockParam != nil {

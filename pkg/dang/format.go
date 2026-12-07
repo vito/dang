@@ -1787,8 +1787,17 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 		if parentLine > 0 {
 			f.lastLine = parentLine
 		}
+		// The trailing block parameter moves to the end of the list; where
+		// it was, the args around it are as close as they were to it.
+		movedFrom := 0
+		if blockParam != nil {
+			movedFrom = nodeEffectiveStartLine(blockParam)
+		}
 		f.indented(func() {
 			for _, arg := range args {
+				if movedFrom > f.lastLine && movedFrom < nodeEffectiveStartLine(arg) {
+					f.lastLine = movedFrom
+				}
 				f.emitCommentsForNode(arg)
 				f.writeIndent()
 				f.formatArgDecl(arg)
