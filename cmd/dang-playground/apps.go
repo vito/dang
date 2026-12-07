@@ -80,9 +80,10 @@ func appFailure(err error, stage, log string) map[string]any {
 var ansi = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 // plainError is err as the CLI shows it, the source line quoted and marked,
-// without the terminal's colors.
+// without the terminal's colors, or the "Error: " the page's label says.
 func plainError(err error) string {
-	return strings.TrimRight(ansi.ReplaceAllString(err.Error()+dang.PitfallNotes(err), ""), "\n")
+	msg := ansi.ReplaceAllString(err.Error()+dang.PitfallNotes(err), "")
+	return strings.TrimRight(strings.TrimPrefix(msg, "Error: "), "\n")
 }
 
 // capture returns a context whose stdout and stderr go to the returned
