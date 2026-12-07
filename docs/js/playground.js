@@ -377,6 +377,19 @@
   window.addEventListener("resize", autosizeAll);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(autosizeAll);
 
+  // fitEditor makes an editor's textarea as tall as its code, with no cap,
+  // as every editor is (the highlight layer under it fills its box, so the
+  // two stay aligned at any height). Measuring takes its height off for a
+  // moment, which would shrink the page and, near its end, scroll it: the
+  // editor's box keeps its height while the textarea is measured.
+  function fitEditor(textarea) {
+    var box = textarea.parentNode;
+    box.style.minHeight = box.offsetHeight + "px";
+    textarea.style.height = "auto";
+    textarea.style.height = textarea.scrollHeight + "px";
+    box.style.minHeight = "";
+  }
+
   // ── output rendering ──────────────────────────────────────────────────────
 
   var STAGE_LABEL = { parse: "Parse error", type: "Type error", eval: "Runtime error", auth: "GitHub error" };
@@ -502,10 +515,7 @@
     function rehighlight() {
       highlight.innerHTML = highlightHtml(editor.value);
     }
-    function autosize() {
-      editor.style.height = "auto";
-      editor.style.height = editor.scrollHeight + "px";
-    }
+    function autosize() { fitEditor(editor); }
     autosizers.push(autosize);
     if (seedHtml && !ts) {
       highlight.innerHTML = seedHtml;
@@ -745,10 +755,7 @@
         hls[i].innerHTML = highlightHtml(hls[i].textContent);
       }
     }
-    function autosize() {
-      input.style.height = "auto";
-      input.style.height = input.scrollHeight + "px";
-    }
+    function autosize() { fitEditor(input); }
     autosizers.push(autosize);
     if (seedHtml && !ts) {
       highlight.innerHTML = seedHtml;
@@ -1108,10 +1115,7 @@
       function rehighlight() {
         highlight.innerHTML = highlightHtml(editor.value);
       }
-      function autosize() {
-        editor.style.height = "auto";
-        editor.style.height = editor.scrollHeight + "px";
-      }
+      function autosize() { fitEditor(editor); }
       autosizers.push(autosize);
       if (seedHtml && !ts) {
         highlight.innerHTML = seedHtml;
@@ -1260,8 +1264,7 @@
     var storePrefix = "dang-app:" + location.pathname + ":" + index + ":";
     var frame = pane.querySelector("iframe");
 
-    // Editor: the playground's overlay editor, in a scroller, so a long app
-    // keeps its running app in view.
+    // Editor: the playground's overlay editor, as tall as the app's code.
     var code = document.createElement("div");
     code.className = "dang-app-code";
     var editorWrap = document.createElement("div");
@@ -1307,10 +1310,7 @@
     container.appendChild(log);
 
     function rehighlight() { highlight.innerHTML = highlightHtml(editor.value); }
-    function autosize() {
-      editor.style.height = "auto";
-      editor.style.height = editor.scrollHeight + "px";
-    }
+    function autosize() { fitEditor(editor); }
     autosizers.push(autosize);
     if (seedHtml && !ts) highlight.innerHTML = seedHtml;
     else rehighlight();
