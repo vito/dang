@@ -112,8 +112,7 @@ type Sealed {
   let n: Int! = 5
 }
 
-type Empty {
-}
+type Empty {}
 
 assert { toString(Sealed) == "Sealed()" }
 assert { toString(Empty) == "Empty()" }
