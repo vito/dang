@@ -4,11 +4,9 @@ type Box[m] {
   v: m
 }
 
-type A {
-}
+type A {}
 
-type B {
-}
+type B {}
 
 union AB = A | B
 
