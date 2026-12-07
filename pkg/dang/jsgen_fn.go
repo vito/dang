@@ -776,6 +776,13 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase) string {
 			continue
 		}
 		js := sc.vars[a.Name.Name].js
+		if _, isBlock := a.Value.(*BlockArg); isBlock {
+			// A named block parameter's default block, made like the
+			// trailing block's (below).
+			g.defaultBlock(fn, dsc, a.Value, js)
+			dsc.vars[a.Name.Name] = sc.vars[a.Name.Name]
+			continue
+		}
 		var v string
 		lines := fn.capture(func() {
 			v = g.expr(fn, dsc, a.Value)
@@ -790,37 +797,42 @@ func (g *jsGen) params(fn *jsFn, sc *jsScope, fb *FunctionBase) string {
 		fn.emit("  " + js + " = " + v + ";")
 		fn.emit("}")
 	}
-	if fb.BlockParam != nil && fb.BlockParam.Value != nil {
-		// The default block is made at call entry: it sees the parameters
-		// as passed, not the body's later writes to them.
-		bsc := newJSScope(dsc)
-		var snaps []string
-		if c := classBoundary(dsc); c != nil && fn.names["self"] > 0 {
-			// self as of the call's entry too.
-			snap := fn.local("self")
-			snaps = append(snaps, "const "+snap+" = self;")
-			bsc = &jsScope{parent: dsc, vars: map[string]*jsVar{}, class: c, self: snap}
-		}
-		for _, ref := range fb.BlockParam.Value.ReferencedSymbols() {
-			if v, ok := dsc.vars[ref]; ok {
-				if _, done := bsc.vars[ref]; !done {
-					snap := fn.local(ref)
-					snaps = append(snaps, "const "+snap+" = "+v.js+";")
-					bsc.vars[ref] = &jsVar{js: snap, ref: v.ref}
-				}
-			}
-		}
-		js := sc.vars[fb.BlockParam.Name.Name].js
-		lines := fn.capture(func() {
-			v := g.expr(fn, bsc, fb.BlockParam.Value)
-			fn.emit(js + " = " + v + ";")
-		})
-		lines = append(snaps, lines...)
-		fn.emit(fmt.Sprintf("if (%s == null) {", js))
-		fn.emitLines(lines, 1)
-		fn.emit("}")
+	if fb.BlockParam != nil && fb.BlockParam.Value != nil && !isNullLiteral(fb.BlockParam.Value) {
+		g.defaultBlock(fn, dsc, fb.BlockParam.Value, sc.vars[fb.BlockParam.Name.Name].js)
 	}
 	return strings.Join(names, ", ")
+}
+
+// defaultBlock emits the default block def of the block parameter js, made
+// when the call passes none. It is made at call entry: it sees the
+// parameters before it (in dsc) as passed, not the body's later writes to
+// them.
+func (g *jsGen) defaultBlock(fn *jsFn, dsc *jsScope, def Node, js string) {
+	bsc := newJSScope(dsc)
+	var snaps []string
+	if c := classBoundary(dsc); c != nil && fn.names["self"] > 0 {
+		// self as of the call's entry too.
+		snap := fn.local("self")
+		snaps = append(snaps, "const "+snap+" = self;")
+		bsc = &jsScope{parent: dsc, vars: map[string]*jsVar{}, class: c, self: snap}
+	}
+	for _, ref := range def.ReferencedSymbols() {
+		if v, ok := dsc.vars[ref]; ok {
+			if _, done := bsc.vars[ref]; !done {
+				snap := fn.local(ref)
+				snaps = append(snaps, "const "+snap+" = "+v.js+";")
+				bsc.vars[ref] = &jsVar{js: snap, ref: v.ref}
+			}
+		}
+	}
+	lines := fn.capture(func() {
+		v := g.expr(fn, bsc, def)
+		fn.emit(js + " = " + v + ";")
+	})
+	lines = append(snaps, lines...)
+	fn.emit(fmt.Sprintf("if (%s == null) {", js))
+	fn.emitLines(lines, 1)
+	fn.emit("}")
 }
 
 // Calls through an interface pass arguments in the interface's parameter
@@ -940,7 +952,9 @@ func (g *jsGen) ifaceAliasJS() string {
 					}
 				}
 				if f.BlockParam != nil && block {
-					args = append(args, "$blk")
+					// Named as in params: "$" + "$blk", which no parameter
+					// "$name" can be.
+					args = append(args, "$$blk")
 				}
 			} else {
 				// A stored function, or a method of another shape: called
