@@ -97,7 +97,9 @@ func TestDangAppFromFences(t *testing.T) {
 	if got := appSource(t, content); got != counterHead+"\n"+counterTail {
 		t.Errorf("source:\n%s", got)
 	}
-	if content.(booklit.Styled).Partials["FromFences"] == nil {
+	// dang-app.tmpl hides the source if the partial is content that isn't
+	// empty, as a template's if reads it.
+	if p := content.(booklit.Styled).Partials["FromFences"]; p == nil || p.String() == "" {
 		t.Error("the page's code is shown twice without JavaScript")
 	}
 	if _, err := (Plugin{section: other}).DangAppFromFences(); err == nil {
