@@ -1,0 +1,16 @@
+# An interface member that declares no row emits nothing: an implementation
+# that emits would surprise every caller going through the interface.
+type Log {
+  msg: String!
+}
+
+interface Step {
+  run(n: Int!): Int!
+}
+
+type Loud implements Step {
+  run(n: Int!): Int! emits Log {
+    emit Log("running")
+    n
+  }
+}

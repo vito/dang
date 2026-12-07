@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot use Loud! as Runner!: field "run": type (n: Int!): Int! emits Log doesn't fit (n: Int!): Int!
+  [2m[34m--> errors/emit_structural_row.dang:19:18[0m
+ [2m    |[0m
+ [2m 17 | }[0m
+ [2m 18 | [0m
+ [2m[34m[1m 19 | [0mlet r: Runner! = Loud
+[2m                        [31m^^^^[0m
+ [2m 20 | print(r.run(1))[0m
+ [2m 21 | [0m
+ [2m    |[0m
+

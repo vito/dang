@@ -1,0 +1,19 @@
+# A handle clause can't leave: the code that emitted carries on after it.
+type Found {
+  n: Int!
+}
+
+let search(xs: [Int!]!): Int! emits Found {
+  xs.each { x =>
+    if (x > 2) {
+      emit Found(x)
+    }
+  }
+  0
+}
+
+let first(xs: [Int!]!): Int! {
+  search(xs) handle {
+    f: Found! => return f.n
+  }
+}

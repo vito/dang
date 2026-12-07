@@ -1,0 +1,11 @@
+[1m[31mError:[0m this emits Box[B!], but the handled code also emits Box[A!], so the type of `b: Box` is ambiguous: write its type arguments
+  [2m[34m--> errors/emit_open_clause_ambiguous.dang:18:5[0m
+ [2m    |[0m
+ [2m 16 |     let y: Box[B!]! = Box(B)[0m
+ [2m 17 |     emit x[0m
+ [2m[34m[1m 18 | [0m    emit y
+[2m           [31m^^^^^^[0m
+ [2m 19 |   } handle {[0m
+ [2m 20 |     b: Box => null[0m
+ [2m    |[0m
+

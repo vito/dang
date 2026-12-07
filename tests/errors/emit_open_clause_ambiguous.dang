@@ -1,0 +1,23 @@
+# A clause without type arguments takes them from what the handled code
+# emits; two instances of an invariant type have no one type to take.
+type Box[m] {
+  v: m
+}
+
+type A {
+}
+
+type B {
+}
+
+let mixed: Int! {
+  {
+    let x: Box[A!]! = Box(A)
+    let y: Box[B!]! = Box(B)
+    emit x
+    emit y
+  } handle {
+    b: Box => null
+  }
+  1
+}

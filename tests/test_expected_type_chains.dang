@@ -66,3 +66,9 @@ assert { describe(either) == "loaded 5" }
 # passes nothing on: the block sees the receiver's own type.
 let peeked: Box[Msg!]! = Box(Loaded(7)).peek { l => l.n > 0 }
 assert { describe(peeked) == "loaded 7" }
+
+# Where an emit goes.
+let emitted = collect Box[Msg!]! {
+  emit Box(6).map { n => Loaded(n) }.rescuing { e => Failed(e) }
+}
+assert { describe(emitted[0]!) == "loaded 6" }
