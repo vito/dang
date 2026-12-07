@@ -2130,8 +2130,39 @@
           "type": "FIELD",
           "name": "name",
           "content": {
-            "type": "SYMBOL",
-            "name": "word_token"
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "word_token"
+              },
+              {
+                "type": "PREC",
+                "value": -1,
+                "content": {
+                  "type": "ALIAS",
+                  "value": "word_token",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "raise_token"
+                  },
+                  "named": true
+                }
+              },
+              {
+                "type": "PREC",
+                "value": -1,
+                "content": {
+                  "type": "ALIAS",
+                  "value": "word_token",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "return_token"
+                  },
+                  "named": true
+                }
+              }
+            ]
           }
         },
         {
@@ -2457,8 +2488,39 @@
           "name": "raw_word_token"
         },
         {
-          "type": "SYMBOL",
-          "name": "word_token"
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "word_token"
+            },
+            {
+              "type": "PREC",
+              "value": -1,
+              "content": {
+                "type": "ALIAS",
+                "value": "word_token",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "raise_token"
+                },
+                "named": true
+              }
+            },
+            {
+              "type": "PREC",
+              "value": -1,
+              "content": {
+                "type": "ALIAS",
+                "value": "word_token",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "return_token"
+                },
+                "named": true
+              }
+            }
+          ]
         }
       ]
     },
@@ -3055,8 +3117,351 @@
                 "name": "raw_word_token"
               },
               {
-                "type": "SYMBOL",
-                "name": "word_token"
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "word_token"
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "raise_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "return_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "interface_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "union_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "type_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "implements_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "enum_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "scalar_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "new_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "pub_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "let_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "true_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "false_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "self_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "try_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "catch_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "if_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "else_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "or_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "and_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "case_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "break_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "continue_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "directive_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "on_token"
+                      },
+                      "named": true
+                    }
+                  },
+                  {
+                    "type": "PREC",
+                    "value": -1,
+                    "content": {
+                      "type": "ALIAS",
+                      "value": "word_token",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "import_token"
+                      },
+                      "named": true
+                    }
+                  }
+                ]
               },
               {
                 "type": "SYMBOL",

@@ -33,7 +33,7 @@ pub f: Int! {
                 (non_zero_decimal_digit)))))))))
 
 ===
-Multiline return value is not accepted
+A return without a same-line value is a name
 ===
 
 pub f: Int! {
@@ -61,8 +61,11 @@ pub f: Int! {
                   (upper_token))))
             (bang_token)))
         block: (block
-          (ERROR
-            (return_token))
+          e: (symbol_or_call
+            (auto_call_symbol
+              name: (id
+                (word_token))))
+          eles: (form_sep)
           last: (literal
             (int
               (non_zero_decimal_digit))))))))

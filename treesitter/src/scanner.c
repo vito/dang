@@ -78,6 +78,19 @@ static bool is_hex_digit(int32_t c) {
          (c >= 'A' && c <= 'F');
 }
 
+// Returns true if no value can start with `c`: a closer, a separator, or a
+// binary operator (`-` and `!` are also prefix operators, so they may).
+static bool starts_no_value(int32_t c) {
+  switch (c) {
+  case '}': case ')': case ']': case ',': case ';':
+  case '+': case '*': case '/': case '%': case '=': case '<': case '>':
+  case '|': case '?': case '.': case ':':
+    return true;
+  default:
+    return false;
+  }
+}
+
 // Checks if the upcoming characters form the keyword `and` or `or` followed by
 // a non-word character (space, newline, paren, etc.). This is used to treat
 // leading `and`/`or` on a new line as expression continuation.
@@ -547,15 +560,15 @@ bool tree_sitter_dang_external_scanner_scan(
   // `_inlineSpace` is used before required same-line values. Do not let
   // comments or newlines be consumed as extras before the value. The spaces
   // were skipped above, so the token is zero-width at the value's position.
-  // A closer or comma can never start a value either — refusing those lets
-  // the parser take the no-value branch of `break`/`return` (the PEG
-  // backtracks out of `_inlineSpace Form`, but tree-sitter commits once the
-  // token is emitted, turning `for { break }` into an error).
+  // A closer, separator or binary operator can never start a value either —
+  // refusing those lets the parser take the no-value branch of
+  // `break`/`return`, or read the keyword as a name (`return + 1`), as the
+  // PEG does by backtracking out of `_inlineSpace Form` (tree-sitter commits
+  // once the token is emitted, turning `for { break }` into an error).
   if (valid_symbols[INLINE_SPACE] && saw_inline_space &&
       lexer->lookahead != '\n' && lexer->lookahead != '\r' &&
-      lexer->lookahead != '#' && lexer->lookahead != '}' &&
-      lexer->lookahead != ')' && lexer->lookahead != ']' &&
-      lexer->lookahead != ',' && !lexer->eof(lexer)) {
+      lexer->lookahead != '#' && !starts_no_value(lexer->lookahead) &&
+      !lexer->eof(lexer)) {
     lexer->result_symbol = INLINE_SPACE;
     return true;
   }

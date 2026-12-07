@@ -280,6 +280,208 @@ func patchPrecRight(rule treesitter.Rule) treesitter.Rule {
 	}
 }
 
+// tsKeywordWords names the keyword tokens that tree-sitter must also accept
+// as words. Only null and rescue are reserved (WordToken refuses them); every
+// other keyword (`XToken <- "x" !WordChar`) is a name wherever the construct
+// it starts doesn't match, since the PEG then backtracks and reads the word
+// as a name: `let r = raise`, `f(if: 1)`. Tree-sitter can't backtrack into
+// the lexer: with `word_token` as the grammar's word, a word spelled like a
+// keyword lexes as the keyword wherever the keyword is valid, so with no way
+// to read the keyword token as a word, those parse as errors.
+//
+// anywhere holds the keywords whose every construct takes its operand on the
+// same line, after `_inlineSpace` (`raise`, `emit`, `return`): the
+// scanner only offers that space before a value, so whatever else follows
+// one of these keywords (a newline, `(`, `.`) can only continue a name, and
+// it may be read as one wherever a word goes. keys holds every other keyword,
+// read as a word only as a key (`f(if: 1)`): their constructs continue after
+// any whitespace, newlines included, or with `(` (`if(x)`), and as names
+// anywhere else they would cut such a construct short.
+func tsKeywordWords() (anywhere, keys []treesitter.RuleName) {
+	reserved := map[string]bool{}
+	if act, ok := tsGrammarRule("WordToken").expr.(*actionExpr); ok {
+		if seq, ok := act.expr.(*seqExpr); ok {
+			for _, e := range seq.exprs {
+				if not, ok := e.(*notExpr); ok {
+					if ref, ok := not.expr.(*ruleRefExpr); ok {
+						reserved[ref.name] = true
+					}
+				}
+			}
+		}
+	}
+	keywords := map[string]bool{}
+	for _, r := range g.rules {
+		if strings.HasSuffix(r.name, "Token") && !reserved[r.name] &&
+			!tsVersionOnly(r.name) && !skipTS(r.name) && tsIsKeywordToken(r.expr) {
+			keywords[r.name] = true
+		}
+	}
+	// Count each keyword's uses, and those followed by `_inlineSpace`.
+	uses := map[string]int{}
+	inline := map[string]int{}
+	for _, r := range g.rules {
+		tsWalkExpr(r.expr, func(expr any) {
+			switch t := expr.(type) {
+			case *ruleRefExpr:
+				if keywords[t.name] {
+					uses[t.name]++
+				}
+			case *seqExpr:
+				for i, e := range t.exprs {
+					ref, ok := e.(*ruleRefExpr)
+					if ok && keywords[ref.name] && i+1 < len(t.exprs) && tsStartsWithInlineSpace(t.exprs[i+1]) {
+						inline[ref.name]++
+					}
+				}
+			}
+		})
+	}
+	for _, r := range g.rules {
+		if !keywords[r.name] {
+			continue
+		}
+		if uses[r.name] > 0 && inline[r.name] == uses[r.name] {
+			anywhere = append(anywhere, treesitter.Name(r.name))
+		} else {
+			keys = append(keys, treesitter.Name(r.name))
+		}
+	}
+	return anywhere, keys
+}
+
+// tsIsKeywordToken reports whether a token rule spells a keyword:
+// `"word" !WordChar`.
+func tsIsKeywordToken(expr any) bool {
+	seq, ok := expr.(*seqExpr)
+	if !ok || len(seq.exprs) < 2 {
+		return false
+	}
+	lit, ok := seq.exprs[0].(*litMatcher)
+	if !ok || lit.val == "" || strings.Trim(lit.val, "abcdefghijklmnopqrstuvwxyz") != "" {
+		return false
+	}
+	not, ok := seq.exprs[1].(*notExpr)
+	if !ok {
+		return false
+	}
+	ref, ok := not.expr.(*ruleRefExpr)
+	return ok && ref.name == "WordChar"
+}
+
+// tsStartsWithInlineSpace reports whether expr must begin with
+// `_inlineSpace`. An optional one (`break`'s `value:(_inlineSpace v:Form)?`)
+// doesn't count: the keyword alone is then a whole construct, which the PEG
+// takes wherever the keyword is valid, never reading it as a name.
+func tsStartsWithInlineSpace(expr any) bool {
+	switch t := expr.(type) {
+	case *ruleRefExpr:
+		return t.name == "_inlineSpace"
+	case *labeledExpr:
+		return tsStartsWithInlineSpace(t.expr)
+	case *actionExpr:
+		return tsStartsWithInlineSpace(t.expr)
+	case *seqExpr:
+		return len(t.exprs) > 0 && tsStartsWithInlineSpace(t.exprs[0])
+	}
+	return false
+}
+
+// tsWalkExpr calls visit on expr and everything in it, except what a `!` or
+// `&` lookahead tests, which matches nothing.
+func tsWalkExpr(expr any, visit func(any)) {
+	visit(expr)
+	switch t := expr.(type) {
+	case *choiceExpr:
+		for _, alt := range t.alternatives {
+			tsWalkExpr(alt, visit)
+		}
+	case *seqExpr:
+		for _, e := range t.exprs {
+			tsWalkExpr(e, visit)
+		}
+	case *actionExpr:
+		tsWalkExpr(t.expr, visit)
+	case *labeledExpr:
+		tsWalkExpr(t.expr, visit)
+	case *zeroOrOneExpr:
+		tsWalkExpr(t.expr, visit)
+	case *zeroOrMoreExpr:
+		tsWalkExpr(t.expr, visit)
+	case *oneOrMoreExpr:
+		tsWalkExpr(t.expr, visit)
+	}
+}
+
+// patchKeywordWords lets the words the grammar reads (identifiers, keys,
+// type parameters) also be keyword tokens from tsKeywordWords, aliased to
+// word_token so the tree looks the same as for any other name: the anywhere
+// keywords in every word, the others in a key alone. The name reading has a
+// lower precedence, so where the next token could continue the keyword's
+// construct the keyword wins, as it does first in the PEG's ordered choice;
+// where it can't (`raise` before a newline, `if` before `:`), the word is a
+// name.
+func patchKeywordWords(ts treesitter.Grammar) {
+	anywhere, keys := tsKeywordWords()
+	words := tsKeywordWordChoice(ts, anywhere)
+	keyWords := tsKeywordWordChoice(ts, append(append([]treesitter.RuleName(nil), anywhere...), keys...))
+	for _, name := range ts.Rules.Keys() {
+		if name == ts.Word {
+			continue
+		}
+		choice := words
+		if name == treesitter.Name("KeyValue") {
+			choice = keyWords
+		}
+		rule, _ := ts.Rules.Get(name)
+		ts.Rules.Set(name, replaceTSSymbolRule(rule, ts.Word, choice))
+	}
+}
+
+// tsKeywordWordChoice is the grammar's word, or any of keywords read as it.
+func tsKeywordWordChoice(ts treesitter.Grammar, keywords []treesitter.RuleName) treesitter.Rule {
+	word := treesitter.Rule{Type: treesitter.RuleTypeSymbol, Name: ts.Word}
+	choice := treesitter.Rule{Type: treesitter.RuleTypeChoice, Members: []treesitter.Rule{word}}
+	for _, kw := range keywords {
+		if _, ok := ts.Rules.Get(kw); !ok {
+			continue
+		}
+		kwSym := treesitter.Rule{Type: treesitter.RuleTypeSymbol, Name: kw}
+		alias := treesitter.Rule{
+			Type:    treesitter.RuleTypeAlias,
+			Value:   string(ts.Word),
+			Named:   true,
+			Content: &kwSym,
+		}
+		choice.Members = append(choice.Members, treesitter.Rule{
+			Type:    treesitter.RuleTypePrec,
+			Value:   -1,
+			Content: &alias,
+		})
+	}
+	return choice
+}
+
+// replaceTSSymbolRule returns rule with every SYMBOL reference named from
+// replaced by to, recursing through Content and Members.
+func replaceTSSymbolRule(rule treesitter.Rule, from treesitter.RuleName, to treesitter.Rule) treesitter.Rule {
+	if rule.Type == treesitter.RuleTypeSymbol && rule.Name == from {
+		return to
+	}
+	if rule.Content != nil {
+		patched := replaceTSSymbolRule(*rule.Content, from, to)
+		rule.Content = &patched
+	}
+	if len(rule.Members) > 0 {
+		members := make([]treesitter.Rule, len(rule.Members))
+		for i, m := range rule.Members {
+			members[i] = replaceTSSymbolRule(m, from, to)
+		}
+		rule.Members = members
+	}
+	return rule
+}
+
 func tsExternalSymbol(name treesitter.RuleName) treesitter.Rule {
 	return treesitter.Rule{
 		Type: treesitter.RuleTypeSymbol,
@@ -472,6 +674,8 @@ func TreesitterGrammar() treesitter.Grammar {
 			ts.Rules.Add(ruleName, patchTSRule(ruleName, *tsRule))
 		}
 	}
+
+	patchKeywordWords(ts)
 
 	return ts
 }
