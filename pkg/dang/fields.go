@@ -1571,7 +1571,7 @@ func (c *ObjectDecl) inferNewConstructor(ctx context.Context, newDecl *NewConstr
 		ctor = &FunctionBase{Args: newDecl.Args, BlockParam: newDecl.BlockParam, EffectName: c.Name.Name}
 	}
 	defCtx := withNewParams(effCtx, c.Inferred, unavailableInDefaults(c.bodyFormsWithoutNew(), true))
-	if err := ctor.inferNamedBlockDefaults(defCtx, newEnv, fresh); err != nil {
+	if err := ctor.inferNamedBlockDefaults(defCtx, env, newEnv, fresh); err != nil {
 		return err
 	}
 	if newDecl.BlockParam != nil {

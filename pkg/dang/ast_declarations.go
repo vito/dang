@@ -314,14 +314,17 @@ func (f *FunctionBase) inferBlockDefault(ctx context.Context, env hm.Env, fresh 
 
 // inferNamedBlockDefaults checks the default blocks of the named block
 // parameters, as inferBlockDefault does the trailing block's, against their
-// types in the body, env.
-func (f *FunctionBase) inferNamedBlockDefaults(ctx context.Context, env hm.Env, fresh hm.Fresher) error {
-	for _, arg := range f.Args {
+// types in the body, env. Like any argument default, one sees the
+// parameters before it (as body binds them) over outer, the function's
+// enclosing scope, not its own parameter or later ones: they aren't bound
+// yet when it is made.
+func (f *FunctionBase) inferNamedBlockDefaults(ctx context.Context, outer, body hm.Env, fresh hm.Fresher) error {
+	for i, arg := range f.Args {
 		def, ok := arg.Value.(*BlockArg)
 		if !ok || !arg.IsBlockParam {
 			continue
 		}
-		scheme, found := env.SchemeOf(arg.Name.Name)
+		scheme, found := body.SchemeOf(arg.Name.Name)
 		if !found {
 			continue
 		}
@@ -330,7 +333,13 @@ func (f *FunctionBase) inferNamedBlockDefaults(ctx context.Context, env hm.Env, 
 		if want == nil {
 			continue
 		}
-		if err := f.inferDefaultBlock(ctx, env, fresh, arg.Name.Name, def, want); err != nil {
+		defEnv := outer.Clone()
+		for _, earlier := range f.Args[:i] {
+			if s, ok := body.SchemeOf(earlier.Name.Name); ok {
+				defEnv.Add(earlier.Name.Name, s)
+			}
+		}
+		if err := f.inferDefaultBlock(ctx, defEnv, fresh, arg.Name.Name, def, want); err != nil {
 			return err
 		}
 	}
@@ -620,7 +629,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		}
 		declareEmitRow(effCtx, emitName, rigidRow)
 	}
-	if err := f.inferNamedBlockDefaults(effCtx, newEnv, fresh); err != nil {
+	if err := f.inferNamedBlockDefaults(effCtx, env, newEnv, fresh); err != nil {
 		return nil, err
 	}
 	if bodyBlockType != nil {

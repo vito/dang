@@ -1855,8 +1855,7 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 		_, found := ifaceArgs.SchemeOf(objectArg.Key)
 		if !found {
 			// Additional argument - must be optional (nullable or has default)
-			objectArgType, _ := objectArg.Value.Type()
-			if _, isNonNull := objectArgType.(hm.NonNullType); isNonNull {
+			if requiredCallArgument(objectArgs, objectArg) {
 				return fmt.Errorf("field %q, argument %q: additional arguments not in interface must be optional (nullable or have default)",
 					fieldName, objectArg.Key)
 			}

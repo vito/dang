@@ -184,22 +184,30 @@ func innermostBinding(env hm.Env, name string) (TypeScope, BindingOrigin, bool) 
 // of its enum on either side: a bare name that is not otherwise bound is
 // inferred after the other operand.
 func inferComparisonOperands(ctx context.Context, env hm.Env, fresh hm.Fresher, left, right Node) (hm.Type, hm.Type, error) {
+	// A function compared with null (an optional block parameter, say) is
+	// only looked at, not stored: it doesn't escape.
+	lctx, rctx := ctx, ctx
+	if isNullLiteral(right) {
+		lctx = withAllowedFn(ctx, unwrapGrouped(left))
+	} else if isNullLiteral(left) {
+		rctx = withAllowedFn(ctx, unwrapGrouped(right))
+	}
 	if unboundSymbol(env, left) && !unboundSymbol(env, right) {
-		rt, err := right.Infer(ctx, env, fresh)
+		rt, err := right.Infer(rctx, env, fresh)
 		if err != nil {
 			return nil, nil, err
 		}
-		lt, err := left.Infer(withComparedType(ctx, left, rt), env, fresh)
+		lt, err := left.Infer(withComparedType(lctx, left, rt), env, fresh)
 		if err != nil {
 			return nil, nil, err
 		}
 		return lt, rt, nil
 	}
-	lt, err := left.Infer(ctx, env, fresh)
+	lt, err := left.Infer(lctx, env, fresh)
 	if err != nil {
 		return nil, nil, err
 	}
-	rt, err := right.Infer(withComparedType(ctx, right, lt), env, fresh)
+	rt, err := right.Infer(withComparedType(rctx, right, lt), env, fresh)
 	if err != nil {
 		return nil, nil, err
 	}

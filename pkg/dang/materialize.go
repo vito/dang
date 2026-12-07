@@ -1011,8 +1011,7 @@ func diagnoseField(name string, have, want hm.Type) error {
 		if _, found := wantArgs.SchemeOf(haveArg.Key); found {
 			continue
 		}
-		haveArgType, _ := haveArg.Value.Type()
-		if _, isNonNull := haveArgType.(hm.NonNullType); isNonNull {
+		if requiredCallArgument(haveArgs, haveArg) {
 			return fmt.Errorf("field %q: extra required argument %q (must be optional)", name, haveArg.Key)
 		}
 	}

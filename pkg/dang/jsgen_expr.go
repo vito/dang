@@ -1203,8 +1203,21 @@ func (g *jsGen) callArgSlots(fn *jsFn, sc *jsScope, c *FunCall, params []string)
 	}
 	var nodes []Node
 	var at []int
+	// Blocks passed by name are made after the other arguments: making one
+	// has no effect, so the order is free, and none of the others' calls
+	// then takes their pending break. They and the trailing block share one
+	// break id: a `break` in any of them exits this call.
+	var blocks []*BlockArg
+	var blockAt []int
 	pos := 0
 	for _, a := range c.Args {
+		if b, ok := a.Value.(*BlockArg); ok && b.query == nil {
+			if i, ok := slots[a.Key]; ok && !a.Positional {
+				blocks = append(blocks, b)
+				blockAt = append(blockAt, i)
+				continue
+			}
+		}
 		key := a.Key
 		idx := -1
 		if key != "" {
@@ -1239,6 +1252,22 @@ func (g *jsGen) callArgSlots(fn *jsFn, sc *jsScope, c *FunCall, params []string)
 				}
 			}
 			break
+		}
+	}
+	if len(blocks) > 0 {
+		shared := new(int)
+		if g.callBreaks == nil {
+			g.callBreaks = map[*BlockArg]*int{}
+		}
+		for _, b := range blocks {
+			g.callBreaks[b] = shared
+		}
+		if c.BlockArg != nil {
+			g.callBreaks[c.BlockArg] = shared
+		}
+		for i, b := range blocks {
+			vals = append(vals, g.blockArg(fn, sc, b))
+			at = append(at, blockAt[i])
 		}
 	}
 	n := len(params)
@@ -1340,8 +1369,18 @@ func (g *jsGen) blockArgFn(fn *jsFn, sc *jsScope, b *BlockArg) string {
 		return g.queryBlock(fn, sc, b)
 	}
 	bfn := g.newFn(fn, fn.file, true)
-	g.fnID++
-	bfn.breakID = g.fnID
+	if shared := g.callBreaks[b]; shared != nil {
+		// One of several blocks passed to a call: they break out of it
+		// with one id.
+		if *shared == 0 {
+			g.fnID++
+			*shared = g.fnID
+		}
+		bfn.breakID = *shared
+	} else {
+		g.fnID++
+		bfn.breakID = g.fnID
+	}
 	bsc := newJSScope(sc)
 	var params []string
 	names := make([]string, 0, len(b.Args))

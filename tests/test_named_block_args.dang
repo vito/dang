@@ -64,6 +64,41 @@ both(&a: x, &b: x = null): [x]! { if (b == null) { [a] } else { [a, b] } }
 assert { both(a: { 1 }) { 2 } == [1, 2] }
 assert { both(a: { "s" }) == ["s"] }
 
+# A named block sees the type variables the other arguments pin, as the
+# trailing block does.
+pass(x: a, &f(v: a): a, &body: Int! = { 0 }): a { f(x) }
+
+assert { pass("s", f: { v => v.toUpper }) == "S" }
+
+# A named block parameter's default sees the parameters before it, and the
+# enclosing scope's bindings for the names of later ones.
+let later = 100
+
+laterDefault(&k: Int! = { later * 2 }, later: Int!, &body: Int! = { 0 }): Int! {
+  k + later
+}
+
+assert { laterDefault(5) == 205 }
+
+# Comparing an optional block with null doesn't store it: it may still take
+# a block writing outer state.
+tally(&onCount(n: Int!): Int! = null, &body: Int! = { 0 }): Int! {
+  if (onCount != null) { onCount(1) + onCount(2) } else { 0 }
+}
+
+counted: Int! {
+  let total = 0
+  let sum = tally(
+    onCount: { n =>
+      total += n
+      n
+    },
+  )
+  total + sum
+}
+
+assert { counted == 6 }
+
 # Positional arguments skip block parameters, which go by name only.
 labelled(
   &fmt(s: String!): String!,
@@ -77,10 +112,12 @@ assert { labelled("hi", fmt: { s => `[${s}]` }) == "[hi]" }
 assert { labelled("hi", fmt: { s => s }) { "!" } == "hi!" }
 
 # A block without parameters, passed for a parameter that isn't a block
-# parameter, is an expression run in place, as ever.
+# parameter, is an expression run in place, as ever, seeing the enclosing
+# block's `_`.
 plain(n: Int!): Int! { n }
 
 assert { plain(n: { let a = 20; a + 1 }) == 21 }
+assert { [1, 2, 3].map { plain(n: { _ * 2 }) } == [2, 4, 6] }
 
 # A `break` in a named block leaves the call it's passed to, as one in the
 # trailing block does.
@@ -97,6 +134,29 @@ assert {
   ) == 99
 }
 assert { each(visit: { n => n }) == 6 }
+
+# Any of the blocks passed to a call breaks out of it, whatever else the
+# call's arguments do.
+twoBlocks(&a(n: Int!): Int!, label: String!, &b(n: Int!): Int!): String! {
+  `${label}:${a(1) + b(2)}`
+}
+
+assert {
+  twoBlocks(
+    a: { n =>
+      if (n == 1) { break "a" }
+      n
+    },
+    label: [1].map { x => toString(x) }.join(""),
+  ) { n => n } == "a"
+}
+assert {
+  twoBlocks(label: "l", a: { n => n }) { n =>
+    if (n == 2) { break "b" }
+    n
+  } == "b"
+}
+assert { twoBlocks(a: { n => n }, label: "l") { n => n } == "l:3" }
 
 # A `return` in a named block returns from the function it's written in.
 firstBig(xs: [Int!]!): Int! {

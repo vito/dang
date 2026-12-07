@@ -520,6 +520,10 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	// reduce's initial arg) are concrete in the block's expected param types.
 	if argSubs != nil {
 		ft = ft.Apply(argSubs).(*hm.FunctionType)
+		// Blocks passed by name see those too.
+		if argRecord, ok = ft.Arg().(*RecordType); !ok {
+			return nil, fmt.Errorf("internal error: expected a record type for the arguments of %s, got %T", calleeNameOf(c.Fun), ft.Arg())
+		}
 	}
 
 	// Handle block arg if present (needs special bidirectional inference).
@@ -667,7 +671,10 @@ func (c *FunCall) namedBlockArg(value Node, rec *RecordType, key string) (*Block
 // passed by name: a block meant for one of them doesn't go after the call.
 func (c *FunCall) hintNamedBlocks(err error, rec *RecordType) {
 	var ie *InferError
-	if !errors.As(err, &ie) || (ie.Node != c.BlockArg && ie.Node != c.BlockArg.BodyNode) {
+	if !errors.As(err, &ie) || ie.Node != c.BlockArg ||
+		len(c.BlockArg.Args) <= len(c.BlockArg.ExpectedParamTypes) {
+		// Only a block with more parameters than the trailing block
+		// takes looks meant for another block parameter.
 		return
 	}
 	var named []string
@@ -4664,6 +4671,10 @@ type BlockArg struct {
 	// ImplicitUnderscore is set during Infer when the block declares no explicit
 	// parameters but references `_`, giving it a single implicit parameter `_`.
 	ImplicitUnderscore bool
+	// namedUnderscore is set when the block's `_` is used only in braces
+	// passed by name that turned out to be an expression run in place (see
+	// blockArgUsesImplicitUnderscore).
+	namedUnderscore bool
 
 	// effect is the block's closure effect (see effects.go).
 	effect *Effect
@@ -4692,10 +4703,22 @@ type BlockArg struct {
 // that inner block (it shadows), so descent stops there; blocks with explicit
 // parameters are descended into, since `_` inside them refers outward.
 func blockArgUsesImplicitUnderscore(body Node) bool {
+	return usesUnderscore(body, true)
+}
+
+// blockUsesUnderscoreInNamedBraces reports whether body references `_`
+// once braces passed by name are known to be blocks (a BlockArg, whose `_`
+// is its own) or expressions (still a Block, whose `_` is the enclosing
+// block's).
+func blockUsesUnderscoreInNamedBraces(body Node) bool {
+	return usesUnderscore(body, false)
+}
+
+func usesUnderscore(body Node, namedOwn bool) bool {
 	found := false
 	// Braces passed by name are a block of their own when the parameter is
-	// a block parameter, which isn't known yet: either way, their `_` is
-	// theirs.
+	// a block parameter, which isn't known yet: until it is, their `_` is
+	// taken for theirs (see BlockArg.Infer).
 	var named map[*Block]bool
 	body.Walk(func(node Node) bool {
 		if found {
@@ -4712,6 +4735,9 @@ func blockArgUsesImplicitUnderscore(body Node) bool {
 				return false
 			}
 		case *FunCall:
+			if !namedOwn {
+				break
+			}
 			for _, arg := range n.Args {
 				if b, ok := arg.Value.(*Block); ok && !arg.Positional {
 					if named == nil {
@@ -4780,6 +4806,22 @@ func (b *BlockArg) Body() hm.Expression { return b }
 func (b *BlockArg) GetSourceLocation() *SourceLocation { return b.Loc }
 
 func (b *BlockArg) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	b.namedUnderscore = false
+	undo := snapshotEffectSolver(ctx)
+	t, err := b.inferOnce(ctx, env, fresh)
+	var nf *nameNotFoundError
+	if err != nil && len(b.Args) == 0 && !b.ImplicitUnderscore &&
+		errors.As(err, &nf) && nf.Name == "_" && blockUsesUnderscoreInNamedBraces(b.BodyNode) {
+		// Braces passed by name that turned out to be an expression for an
+		// ordinary parameter, not a block, use this block's `_` after all.
+		undo()
+		b.namedUnderscore = true
+		return b.inferOnce(ctx, env, fresh)
+	}
+	return t, err
+}
+
+func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(b, func() (hm.Type, error) {
 		// Check if block has too many parameters
 		if len(b.Args) > len(b.ExpectedParamTypes) {
@@ -4810,7 +4852,7 @@ func (b *BlockArg) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		// takes a single implicit parameter named `_` (Kotlin `it`-style). Every
 		// `_` in the block refers to that same single argument; a nested
 		// param-less block shadows it.
-		b.ImplicitUnderscore = len(b.Args) == 0 && blockArgUsesImplicitUnderscore(b.BodyNode)
+		b.ImplicitUnderscore = len(b.Args) == 0 && (b.namedUnderscore || blockArgUsesImplicitUnderscore(b.BodyNode))
 
 		// Clone environment for closure semantics
 		newEnv := env.Clone()
