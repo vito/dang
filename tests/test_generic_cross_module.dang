@@ -5,11 +5,9 @@
 # for values built here.
 import View
 
-type Increment {
-}
+type Increment {}
 
-type Decrement {
-}
+type Decrement {}
 
 union CounterMsg = Increment | Decrement
 

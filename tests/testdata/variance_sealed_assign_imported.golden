@@ -1,11 +1,11 @@
 [1m[31mError:[0m cannot assign to h.decoding: Handler.decoding is sealed: it takes an m, and Handler is covariant in m, so reassigning it could see a wider m than it was written for
-  [2m[34m--> errors/variance_sealed_assign_imported.dang:12:3[0m
+  [2m[34m--> errors/variance_sealed_assign_imported.dang:11:3[0m
  [2m    |[0m
- [2m 10 | let replaced = {[0m
- [2m 11 |   let h = Events.click(Ping)[0m
- [2m[34m[1m 12 | [0m  h.decoding = &noDecoding
+ [2m  9 | let replaced = {[0m
+ [2m 10 |   let h = Events.click(Ping)[0m
+ [2m[34m[1m 11 | [0m  h.decoding = &noDecoding
 [2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^[0m
- [2m 13 |   h[0m
- [2m 14 | }[0m
+ [2m 12 |   h[0m
+ [2m 13 | }[0m
  [2m    |[0m
 
