@@ -270,16 +270,17 @@ pre code{display:block}
 
 /* ── live web apps (\dang-app, playground.js) ────────────────────────── */
 /* An app's source over the app, which runs in a frame: baked at build time
-   as its first view, then live once the wasm runs it. The source scrolls,
-   so a long app keeps the app in view. The frame's page is the app's, styled
-   by its own stylesheet, so its pane keeps the default stylesheet's paper. */
+   as its first view, then live once the wasm runs it. The source is as tall
+   as its code, like every other code block, and grows and shrinks with it
+   as it's edited. The frame's page is the app's, styled by its own
+   stylesheet, so its pane keeps the default stylesheet's paper. */
 .dang-app{background:var(--code-bg);border:1px solid var(--code-border);border-radius:6px;margin:1rem 0;overflow:hidden}
 .dang-app-fallback{
   background:var(--code-bg);color:var(--base05);font-family:'JetBrains Mono',monospace;
-  font-size:.8rem;line-height:var(--code-line-height);padding:1rem 1.25rem;margin:0;white-space:pre;overflow:auto;max-height:26rem;
+  font-size:.8rem;line-height:var(--code-line-height);padding:1rem 1.25rem;margin:0;white-space:pre;overflow-x:auto;
   border:0;border-radius:0;
 }
-.dang-app-code{max-height:26rem;overflow-y:auto;background:var(--base00)}
+.dang-app-code{background:var(--base00)}
 .dang-app-bar{
   display:flex;align-items:center;justify-content:space-between;gap:.5rem;
   padding:.35rem .5rem .35rem 1.25rem;background:var(--bg2);border-top:1px solid var(--code-border);
