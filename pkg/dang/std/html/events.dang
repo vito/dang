@@ -87,13 +87,13 @@ type Handler[m] {
 # in the messages of the markup it makes writes them m! too:
 # `card[m](post: Post!): Element[m!]!`.
 let handlers[m](
-  &onInput(value: String!): m! = null,
   &onChange(value: String!): m! = null,
   &onCheck(checked: Boolean!): m! = null,
   onClick: m = null,
   onDblclick: m = null,
   onSubmit: m = null,
   onKeydown: Map[m!] = null,
+  &onInput(value: String!): m! = null,
 ): [Handler[m!]!]! {
   let hs: [Handler[m!]!]! = []
   if (onInput != null) {

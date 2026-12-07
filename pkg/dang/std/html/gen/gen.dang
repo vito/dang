@@ -60,6 +60,14 @@ let events(tag: String!): [EventSpec!]! {
   fields + check + submit + globalEvents
 }
 
+# The handler a tag without children takes as its trailing block, the one
+# written most: input(value: d) { v => Draft(v) }. A tag with children takes
+# those after the call, and only a block parameter can trail (onClick and
+# onSubmit are messages), so the others have none.
+let trailingEvent(tag: String!): String {
+  if (tag == "input" or tag == "textarea") { "onInput" } else { null }
+}
+
 let docQuotes = "\"\"\""
 
 let capitalize(s: String!): String! {
@@ -132,22 +140,27 @@ let genElement(e: ElementSpec!): String! {
   let ordered = attrs.filter { a => a.required }
     + attrs.filter { a => !a.required }
 
-  # The event handlers come before dataset, aria and attrs, so that only
-  # children, which void elements lack, is passed after the call: the
-  # handlers are passed by name.
+  # The last block parameter is passed after the call, and goes last: the
+  # children, or, for a tag without children, its trailing event's handler.
+  # The other handlers are passed by name.
+  let hasChildren = !e.void and !e.textOnly
+  let trails = if (hasChildren) { null } else { trailingEvent(e.tag) }
   let params = []
     + (if (e.void) { [] } else { ["text: String = null"] })
     + ordered.map { a => "${declName(a.name)}: ${paramType(a)}" }
-    + tagEvents.map { ev => ev.decl }
+    + tagEvents.filter { ev => ev.name != trails }.map { ev => ev.decl }
     + [
       "dataset: Map[String!] = null",
       "aria: Map[String!] = null",
       "attrs: Map[String!] = null",
     ]
-    + (if (e.void) { [] } else { ["&children: [Node[m!]!]! = { [] }"] })
+    + (if (hasChildren) { ["&children: [Node[m!]!]! = { [] }"] } else { [] })
+    + tagEvents.filter { ev => ev.name == trails }.map { ev => ev.decl }
 
   let tail = if (e.void) {
     ["    void: true,"]
+  } else if (e.textOnly) {
+    ["    children: textContent(text, []),"]
   } else if (e.raw) {
     ["    children: textContent(text, children),", "    rawText: true,"]
   } else {
@@ -200,7 +213,9 @@ let header = [
   "#",
   "# Event handlers are passed by name too: the message an event sends",
   "# (onClick: Increment), or a block making it of what the event carries",
-  "# (onInput: { v => Draft(v) }). See events.dang.",
+  "# (onInput: { v => Draft(v) }). See events.dang. A tag's last block",
+  "# parameter may go after the call: its children, or, for input and",
+  "# textarea, which have none, onInput: input(value: d) { v => Draft(v) }.",
 ].join("\n")
 
 print(

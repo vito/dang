@@ -10,7 +10,9 @@
 #
 # Event handlers are passed by name too: the message an event sends
 # (onClick: Increment), or a block making it of what the event carries
-# (onInput: { v => Draft(v) }). See events.dang.
+# (onInput: { v => Draft(v) }). See events.dang. A tag's last block
+# parameter may go after the call: its children, or, for input and
+# textarea, which have none, onInput: input(value: d) { v => Draft(v) }.
 
 """
 How text typed into an element is capitalized.
@@ -9515,7 +9517,6 @@ input[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
-  &onInput(value: String!): m! = null,
   &onChange(value: String!): m! = null,
   &onCheck(checked: Boolean!): m! = null,
   onClick: m = null,
@@ -9524,6 +9525,7 @@ input[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
+  &onInput(value: String!): m! = null,
 ): Element[m!]! {
   Element(
     "input",
@@ -10205,7 +10207,6 @@ textarea[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
-  &onInput(value: String!): m! = null,
   &onChange(value: String!): m! = null,
   onClick: m = null,
   onDblclick: m = null,
@@ -10213,7 +10214,7 @@ textarea[m](
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m!]!]! = { [] },
+  &onInput(value: String!): m! = null,
 ): Element[m!]! {
   Element(
     "textarea",
@@ -10276,7 +10277,7 @@ textarea[m](
       onDblclick: onDblclick,
       onKeydown: onKeydown,
     ),
-    children: textContent(text, children),
+    children: textContent(text, []),
   )
 }
 

@@ -25,6 +25,15 @@ let events(n: Node[Msg!]!): [String!]! {
 let field: Node[Msg!]! = input(value: "x", onInput: { v => Draft(v) })
 assert { decoded(field, Event("input", value: "hi")) == [Draft("hi")] }
 
+# A tag without children, input or textarea, takes its onInput as its
+# trailing block, after the call.
+let typed: Node[Msg!]! = input(value: "x") { v => Draft(v) }
+assert { decoded(typed, Event("input", value: "hi")) == [Draft("hi")] }
+
+let note: Node[Msg!]! = textarea("draft", rows: 3) { v => Draft(v + "!") }
+assert { decoded(note, Event("input", value: "hi")) == [Draft("hi!")] }
+assert { note.render == "<textarea rows=\"3\">draft</textarea>" }
+
 let box: Node[Msg!]! = input(type: CHECKBOX, onCheck: { c => if (c) { Add } else { Cancel } })
 assert { decoded(box, Event("change", checked: true)) == [Add] }
 
