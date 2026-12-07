@@ -51,6 +51,10 @@
 //   - dangReplReset(sessionID) discards a session's accumulated state, so the
 //     next dangReplEval starts from fresh standard-library scopes.
 //
+//   - dangAppLoad, dangAppEvent, dangAppAnswer, dangAppPerform, dangAppReset
+//     and dangAppAssets run the live web app demos (\dang-app blocks): see
+//     apps.go.
+//
 // docs/build.sh builds it and ships it gzipped, as docs/js/dang.wasm.gz:
 //
 //	GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o docs/js/dang.wasm ./cmd/dang-playground
