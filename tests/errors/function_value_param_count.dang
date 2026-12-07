@@ -1,0 +1,13 @@
+# A function value stands in for another taking as many parameters: callers
+# of `onInput` pass one argument, and `both` needs two.
+
+type Pair {
+  a: String!
+  b: String!
+}
+
+field[m](&onInput(value: String!): m = null): [m]! { [] }
+
+both(a: String!, b: String!): Pair! { Pair(a, b) }
+
+print(field(onInput: &both))

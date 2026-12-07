@@ -815,11 +815,15 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 		return value, nil, nil, err
 	}
 
-	subs, err := assignableForValue(env, it, dt, value)
+	subs, rename, err := assignableFnValue(env, it, dt, value)
 	if err != nil {
 		return value, it, nil, NewInferError(err, value)
 	}
-	return wrapCoerce(value, dt, key), it, subs, nil
+	if rename != nil {
+		// A function value takes on the parameter's parameter names.
+		it, _, _ = relabelFn(it, dt)
+	}
+	return wrapCoerceRelabel(value, dt, key, rename), it, subs, nil
 }
 
 // unwrapGrouped strips parentheses around an expression.
@@ -4331,15 +4335,16 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		// (see paramKey below), so one reusing a signature name in another
 		// position would be reached by callers naming the other parameter.
 		// (len(b.Args) <= len(b.ExpectedParamNames) whenever any are set.)
-		for i, arg := range b.Args {
-			for j, name := range b.ExpectedParamNames {
-				if j != i && name == arg.Name.Name {
-					return nil, NewInferError(
-						fmt.Errorf("block parameter %q takes the signature's %q; %q is a different parameter of the signature, so name this one differently",
-							arg.Name.Name, b.ExpectedParamNames[i], name),
-						arg,
-					)
-				}
+		if len(b.ExpectedParamNames) > 0 {
+			own := make([]string, len(b.Args))
+			for i, arg := range b.Args {
+				own[i] = arg.Name.Name
+			}
+			if i, ok := crossedParam(own, b.ExpectedParamNames); ok {
+				return nil, NewInferError(
+					crossedParamError("block parameter", own[i], b.ExpectedParamNames[i], "name this one differently"),
+					b.Args[i],
+				)
 			}
 		}
 

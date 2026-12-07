@@ -1,0 +1,10 @@
+# A function value takes on the slot's parameter names by position, so a
+# parameter named like another of the slot's would be reached by callers
+# naming that other one: `diff`'s `to` would take `from`. As with a block
+# literal's parameters, that is an error.
+
+span(&f(from: Int!, to: Int!): Int!): Int! { f(from: 1, to: 10) }
+
+diff(to: Int!, from: Int!): Int! { to - from }
+
+print(span(f: &diff))

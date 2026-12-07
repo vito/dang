@@ -1,0 +1,10 @@
+[1m[31mError:[0m cannot use (a: String!, b: String!): Pair! as (value: String!): Pair!: it takes 2 parameters, not 1
+  [2m[34m--> errors/function_value_param_count.dang:13:22[0m
+ [2m    |[0m
+ [2m 11 | both(a: String!, b: String!): Pair! { Pair(a, b) }[0m
+ [2m 12 | [0m
+ [2m[34m[1m 13 | [0mprint(field(onInput: &both))
+[2m                            [31m^^^^^[0m
+ [2m 14 | [0m
+ [2m    |[0m
+

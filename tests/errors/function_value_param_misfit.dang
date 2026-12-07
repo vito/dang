@@ -1,0 +1,12 @@
+# A function value takes on the parameter names of the slot it's passed
+# for, by position, but its parameters must still take what the slot's are
+# given: Count's `n` would be given a String. The slot's `m` is shown as
+# what Count's result makes it.
+
+type Count {
+  n: Int!
+}
+
+field[m](&onInput(value: String!): m = null): [m]! { [] }
+
+print(field(onInput: Count))

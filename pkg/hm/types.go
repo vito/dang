@@ -406,6 +406,13 @@ func (ft *FunctionType) WithEffect(e Effect) *FunctionType {
 	return &cp
 }
 
+// WithArg returns a shallow copy of the function type taking arg.
+func (ft *FunctionType) WithArg(arg Type) *FunctionType {
+	cp := *ft
+	cp.arg = arg
+	return &cp
+}
+
 func (ft *FunctionType) Name() string {
 	return ft.String()
 }

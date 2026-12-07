@@ -833,7 +833,13 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			recordEffectWrite(ctx, env, r, name, isSelf, first)
 		}
 
-		// Infer the type of the value (right-hand side)
+		// Infer the type of the value (right-hand side). Inferred again (a
+		// field initializer is), the value is checked afresh, not as the
+		// Coerce an earlier pass wrapped it in for the target, which may
+		// have renamed a function value's parameters (see relabelFn).
+		if co, ok := r.Value.(*Coerce); ok && r.Modifier == "=" {
+			r.Value = co.Expr
+		}
 		valueCtx := ctx
 		if r.Modifier == "=" {
 			valueCtx = withExpectedEnums(ctx, r.Value, targetType)
@@ -851,13 +857,16 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		// For simple assignment, check compatibility
 		switch r.Modifier {
 		case "=":
-			if _, err := assignableForValue(env, valueType, targetType, r.Value); err != nil {
+			_, rename, err := assignableFnValue(env, valueType, targetType, r.Value)
+			if err != nil {
 				if refErr := r.functionRefAssignmentError(ctx, env, fresh, targetType, valueType); refErr != nil {
 					return nil, refErr
 				}
 				return nil, fmt.Errorf("Reassignment.Infer: cannot assign %s to %s: %w", valueType, targetType, err)
 			}
-			r.Value = wrapCoerce(r.Value, targetType, materializePathForNode(r.Target))
+			// A function value assigned to a function slot takes on the
+			// slot's parameter names.
+			r.Value = wrapCoerceRelabel(r.Value, targetType, materializePathForNode(r.Target), rename)
 			// A possibly-null value ends any narrowing of the target.
 			noteAssignment(ctx, env, r.Target, valueType)
 			return targetType, nil
@@ -1020,6 +1029,10 @@ func (r *Reassignment) functionRefAssignmentError(ctx context.Context, env hm.En
 	if _, targetIsFn := targetType.(*hm.FunctionType); !targetIsFn {
 		return nil
 	}
+	if fnTypeOf(valueType) != nil {
+		// The value is a function already: nothing was called.
+		return nil
+	}
 
 	valueFnType, err := inferNodeWithoutAutoCall(ctx, env, fresh, r.Value)
 	if err != nil {
@@ -1027,6 +1040,10 @@ func (r *Reassignment) functionRefAssignmentError(ctx context.Context, env hm.En
 	}
 	if _, valueIsFn := valueFnType.(*hm.FunctionType); !valueIsFn {
 		return nil
+	}
+	// The function itself would take on the target's parameter names.
+	if relabeled, _, ok := relabelFn(valueFnType, targetType); ok {
+		valueFnType = relabeled
 	}
 	if _, err := hm.Assignable(valueFnType, targetType); err != nil {
 		return nil

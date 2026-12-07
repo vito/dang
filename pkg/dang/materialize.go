@@ -28,6 +28,11 @@ type Coerce struct {
 	// (scalarCastable): their values become Target's scalars first (see
 	// convertScalars).
 	ConvertScalars bool
+
+	// Relabel renames the parameters of a function value handed to a slot
+	// of a function type naming them otherwise (see relabelFn): its own
+	// name to the slot's.
+	Relabel map[string]string
 }
 
 var _ Node = (*Coerce)(nil)
@@ -64,6 +69,9 @@ func (c *Coerce) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			if err != nil {
 				return nil, err
 			}
+		}
+		if c.Relabel != nil {
+			val = relabelValue(val, c.Relabel)
 		}
 		return materializeValue(ctx, scope, val, c.Target, c.Path)
 	})
@@ -897,6 +905,16 @@ func wrapCoerce(node Node, target hm.Type, path string) Node {
 		return c
 	}
 	return &Coerce{Expr: node, Target: target, Path: path}
+}
+
+// wrapCoerceRelabel is wrapCoerce for a value that may be a function value
+// taking the target's parameter names: rename, from assignableFnValue.
+func wrapCoerceRelabel(node Node, target hm.Type, path string, rename map[string]string) Node {
+	wrapped := wrapCoerce(node, target, path)
+	if c, ok := wrapped.(*Coerce); ok {
+		c.Relabel = rename
+	}
+	return wrapped
 }
 
 // materializeValue resolves deferred decoded values at expected-type boundaries.
