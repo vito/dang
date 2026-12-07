@@ -1419,6 +1419,10 @@ func (c *ObjectDecl) validateInterfaceImplementations(objectMod *Type, env TypeS
 		if err := validateFieldImplementation(field, ifaceFieldType, objectFieldType, ifaceMod.String(), objectMod.String()); err != nil {
 			return WrapInferError(err, ifaceSym)
 		}
+		if err := checkImplEmits(fnTypeOf(objectFieldType), fnTypeOf(ifaceFieldType),
+			objectMod.String()+"."+field, ifaceMod.String()+"."+field, false); err != nil {
+			return WrapInferError(err, ifaceSym)
+		}
 	}
 
 	if len(missingFields) > 0 {
@@ -2545,6 +2549,12 @@ func validateInterfaceExtension(child *Type, env TypeScope, parentSym *Symbol) e
 		parentFieldType, _ := fieldScheme.Type()
 		childFieldType, _ := childScheme.Type()
 		if err := validateFieldImplementation(field, parentFieldType, childFieldType, parentMod.String(), child.String()); err != nil {
+			return WrapInferError(err, parentSym)
+		}
+		// A child's member may emit no more than its parent's: callers
+		// through the parent handle only the parent's row.
+		if err := checkImplEmits(fnTypeOf(childFieldType), fnTypeOf(parentFieldType),
+			child.String()+"."+field, parentMod.String()+"."+field, true); err != nil {
 			return WrapInferError(err, parentSym)
 		}
 	}
