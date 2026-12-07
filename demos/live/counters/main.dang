@@ -3,19 +3,10 @@ import Live
 
 # A counter: a component of its own, knowing nothing of where it's used. It
 # keeps its count in the host's storage, under its label.
-type Increment {
-}
-
-type Decrement {
-}
-
-type Load {
-}
-
-type Loaded {
-  count: Int!
-}
-
+type Increment {}
+type Decrement {}
+type Load {}
+type Loaded { count: Int! }
 union CounterMsg = Increment | Decrement | Load | Loaded
 
 type Counter implements Component[CounterMsg!] {
@@ -52,21 +43,10 @@ type Counter implements Component[CounterMsg!] {
 
 # A list of counters, embedding each one's view and routing its messages
 # back to it, and its commands out as its own.
-type At {
-  index: Int!
-  msg: CounterMsg!
-}
-
-type Name {
-  text: String!
-}
-
-type AddCounter {
-}
-
-type Start {
-}
-
+type At { index: Int!; msg: CounterMsg! }
+type Name { text: String! }
+type AddCounter {}
+type Start {}
 union Msg = At | Name | AddCounter | Start
 
 type Counters implements Component[Msg!] {
