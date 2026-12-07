@@ -35,9 +35,9 @@ type Counter implements Component[Msg!] {
 
   view: Node[Msg!]! {
     div(class: "counter") {[
-      button("−", on: [onClick(Decrement)]),
+      button("−", onClick: Decrement),
       span("${count}"),
-      button("+", on: [onClick(Increment)]),
+      button("+", onClick: Increment),
     ]}
   }
 }

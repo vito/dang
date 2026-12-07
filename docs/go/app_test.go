@@ -27,7 +27,7 @@ const counterTail = `type Counter implements Component[Msg!] {
   }
 
   view: Node[Msg!]! {
-    button("${count}", on: [onClick(Increment)])
+    button("${count}", onClick: Increment)
   }
 }
 

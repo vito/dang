@@ -12,8 +12,48 @@ let keywords = [
   "raise", "if", "else", "pub", "let",
 ]
 
-# Parameters every tag function has besides its attributes'.
-let reserved = ["text", "dataset", "aria", "attrs", "on", "children"]
+# Parameters every tag function has besides its attributes' and events'.
+let reserved = ["text", "dataset", "aria", "attrs", "children"]
+
+# An event a tag function takes a handler for: name: the message to send, or
+# &name(...): a block making it of what the event carries (see HTML's
+# events.dang).
+type EventSpec {
+  name: String!
+  decl: String!
+}
+
+let message(name: String!): EventSpec! { EventSpec(name, "${name}: m = null") }
+
+let valued(name: String!, param: String!): EventSpec! {
+  EventSpec(name, "&${name}(${param}): m = null")
+}
+
+# Every element's events: they bubble, so a container may handle its
+# children's.
+let globalEvents = [
+  message("onClick"),
+  message("onDblclick"),
+  EventSpec("onKeydown", "onKeydown: Map[m] = null"),
+]
+
+# The events only some elements take.
+let events(tag: String!): [EventSpec!]! {
+  let fields = ["input", "textarea", "select"]
+  let own = if (tag == "form") {
+    [message("onSubmit")]
+  } else if (fields.contains(tag)) {
+    [valued("onInput", "value: String!"), valued("onChange", "value: String!")]
+  } else {
+    []
+  }
+  let check = if (tag == "input") {
+    [valued("onCheck", "checked: Boolean!")]
+  } else {
+    []
+  }
+  own + check + globalEvents
+}
 
 let docQuotes = "\"\"\""
 
@@ -74,7 +114,10 @@ let genEnum(e: EnumSpec!): String! {
 
 let genElement(e: ElementSpec!): String! {
   let attrs = e.attrs + globalAttrs
-  let names = attrs.map { a => paramName(a.name) } + reserved
+  let tagEvents = events(e.tag)
+  let names = attrs.map { a => paramName(a.name) }
+    + tagEvents.map { ev => ev.name }
+    + reserved
   let dup = names.find { n => names.filter { m => m == n }.length > 1 }
   if (dup != null) {
     raise "<${e.tag}>: two parameters named ${dup}"
@@ -84,14 +127,17 @@ let genElement(e: ElementSpec!): String! {
   let ordered = attrs.filter { a => a.required }
     + attrs.filter { a => !a.required }
 
+  # The event handlers come before dataset, aria and attrs, so that only
+  # children, which void elements lack, is passed after the call: the
+  # handlers are passed by name.
   let params = []
     + (if (e.void) { [] } else { ["text: String = null"] })
     + ordered.map { a => "${declName(a.name)}: ${paramType(a)}" }
+    + tagEvents.map { ev => ev.decl }
     + [
       "dataset: Map[String!] = null",
       "aria: Map[String!] = null",
       "attrs: Map[String!] = null",
-      "on: [Handler[m]!]! = []",
     ]
     + (if (e.void) { [] } else { ["&children: [Node[m]!]! = { [] }"] })
 
@@ -127,8 +173,10 @@ let genElement(e: ElementSpec!): String! {
       "      aria,",
       "      attrs,",
       "    ),",
-      "    on: on,",
+      "    on: handlers(",
     ]
+    + tagEvents.map { ev => "      ${ev.name}: ${ev.name}," }
+    + ["    ),"]
     + tail
     + ["  )", "}"]
   lines.join("\n")
@@ -144,6 +192,10 @@ let header = [
   "# position, and every other attribute by name: the order of the rest follows",
   "# spec.dang and isn't part of the API. A void element takes no text, so",
   "# br(\"x\") would set its first attribute.",
+  "#",
+  "# Event handlers are passed by name too: the message an event sends",
+  "# (onClick: Increment), or a block making it of what the event carries",
+  "# (onInput: { v => Draft(v) }). See events.dang.",
 ].join("\n")
 
 print(

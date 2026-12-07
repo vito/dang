@@ -36,9 +36,9 @@ type Pair implements Component[Msg!] {
 
   view: HTML.Node[Msg!]! {
     section {[
-      button("Implicit", on: [onClick(Implicit)]),
-      button("Explicit", on: [onClick(Explicit)]),
-      button("Version", on: [onClick(Version)]),
+      button("Implicit", onClick: Implicit),
+      button("Explicit", onClick: Explicit),
+      button("Version", onClick: Version),
       ul { lines.map { l => li(l) } },
     ]}
   }

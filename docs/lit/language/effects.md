@@ -259,7 +259,7 @@ type Counter implements Component[Increment!] {
     self
   }
 
-  view: Node[Increment!]! { button(`${count}`, on: [onClick(Increment)]) }
+  view: Node[Increment!]! { button(`${count}`, onClick: Increment) }
 }
 
 collect Cmd[Increment!]! { Counter.update(Increment) }.map { c => c.args }

@@ -25,7 +25,7 @@ type Event {
 
 """
 What an element does with one kind of DOM event: turns it into a message.
-Build one with onClick, onInput, ...
+A tag function makes one of each handler it's passed (onClick, onInput, ...).
 """
 type Handler[m] {
   """
@@ -64,60 +64,53 @@ type Handler[m] {
   }
 }
 
-# Handlers are free functions generic in the message type m. An element's
-# `on:` list fixes m from the type the view declares, so each message passed
-# in only needs to be an m: sibling elements sending different members of a
-# union are all Node[m]s. They're named on<Event> so they can't clash with
-# the tag functions (input, select, ...) or the `on:` parameter.
+# The handlers a tag function (elements.dang) is passed, by name: the message
+# a click, double click or submission sends; the block making the message of
+# a field's value (onInput, onChange) or a checkbox's state (onCheck), which
+# is stored in the view, so it must write nothing outside itself; and, for
+# keydown, the message each key sends: onKeydown: ["Escape": Cancel].
 #
 # m reaches a handler only through a declared type: a view's, a function's
 # result, or a list literal's element. A subtree bound to an unannotated
-# local is typed by its own messages (`let h = onClick(Add)` is a
-# Handler[Add!]), and so are the operands of `+`. Give such a local the
-# view's type, e.g. `let controls: Element[Msg!]! = div {[...]}`, or write
-# one list literal instead of joining two.
-
-"""
-A click: `button("+", on: [onClick(Increment)])`.
-"""
-onClick[m](msg: m): Handler[m]! { Handler("click").decoding { e => msg } }
-
-"""
-A double click.
-"""
-onDblclick[m](msg: m): Handler[m]! {
-  Handler("dblclick").decoding { e => msg }
+# local is typed by its own messages (`let b = button(onClick: Add)` is an
+# Element[Add!]), and so are the operands of `+`. Give such a local the view's
+# type, e.g. `let controls: Element[Msg!]! = div {[...]}`, or write one list
+# literal instead of joining two.
+let handlers[m](
+  &onInput(value: String!): m = null,
+  &onChange(value: String!): m = null,
+  &onCheck(checked: Boolean!): m = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onSubmit: m = null,
+  onKeydown: Map[m] = null,
+): [Handler[m]!]! {
+  let hs: [Handler[m]!]! = []
+  if (onInput != null) {
+    hs += [Handler("input").decoding { e => onInput(e.value) }]
+  }
+  if (onChange != null) {
+    hs += [Handler("change").decoding { e => onChange(e.value) }]
+  }
+  if (onCheck != null) {
+    hs += [Handler("change").decoding { e => onCheck(e.checked) }]
+  }
+  if (onClick != null) {
+    hs += [sending("click", onClick)]
+  }
+  if (onDblclick != null) {
+    hs += [sending("dblclick", onDblclick)]
+  }
+  if (onSubmit != null) {
+    hs += [sending("submit", onSubmit)]
+  }
+  if (onKeydown != null) {
+    hs += onKeydown.keys.map { k => sending("keydown", onKeydown[k]!, key: k) }
+  }
+  hs
 }
 
-"""
-A form's submission. Runtimes prevent the browser's own.
-"""
-onSubmit[m](msg: m): Handler[m]! { Handler("submit").decoding { e => msg } }
-
-"""
-Every edit of a field, with its new value: `onInput { v => Draft(v) }`.
-"""
-onInput[m](&f(value: String!): m): Handler[m]! {
-  Handler("input").decoding { e => f(e.value) }
-}
-
-"""
-A committed change of a field, with its value.
-"""
-onChange[m](&f(value: String!): m): Handler[m]! {
-  Handler("change").decoding { e => f(e.value) }
-}
-
-"""
-A checkbox's change, with whether it's now checked.
-"""
-onCheck[m](&f(checked: Boolean!): m): Handler[m]! {
-  Handler("change").decoding { e => f(e.checked) }
-}
-
-"""
-One key pressed in an element, e.g. `onKeydown("Escape", Cancel)`.
-"""
-onKeydown[m](key: String!, msg: m): Handler[m]! {
-  Handler("keydown", key: key).decoding { e => msg }
+# The handler of event sending msg.
+let sending[m](event: String!, msg: m, key: String = null): Handler[m]! {
+  Handler(event, key: key).decoding { e => msg }
 }

@@ -138,10 +138,10 @@ type Finder implements Component[Msg!] {
   view: HTML.Node[Msg!]! {
     section(class: "search") {[
       h1(greeting),
-      form(on: [onSubmit(Search)]) {[
-        input(value: draft, placeholder: "Search users and posts", on: [onInput { v => Draft(v) }]),
+      form(onSubmit: Search) {[
+        input(value: draft, placeholder: "Search users and posts", onInput: { v => Draft(v) }),
         button("Search", disabled: busy),
-        button("Break", type: BUTTON, on: [onClick(Break)]),
+        button("Break", type: BUTTON, onClick: Break),
       ]},
       p(
         if (error != null) {
@@ -156,7 +156,7 @@ type Finder implements Component[Msg!] {
       ul(class: "hits") { hits.map { h => li("${h.kind}: ${h.label}") } },
       h2("Posts"),
       ul(class: "posts") { titles.map { t => li(t) } },
-      button("More", disabled: !hasMore, on: [onClick(More)]),
+      button("More", disabled: !hasMore, onClick: More),
       p(team, class: "team"),
     ]}
   }

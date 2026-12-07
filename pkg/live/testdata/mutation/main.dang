@@ -60,9 +60,9 @@ type Users implements Component[Msg!] {
 
   view: HTML.Node[Msg!]! {
     section {[
-      button("Add", on: [onClick(Add)]),
-      button("Rename", on: [onClick(Rename)]),
-      button("Remove", on: [onClick(Remove)]),
+      button("Add", onClick: Add),
+      button("Rename", onClick: Rename),
+      button("Remove", onClick: Remove),
       ul { lines.map { l => li(l) } },
     ]}
   }

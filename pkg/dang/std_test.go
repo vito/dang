@@ -67,7 +67,7 @@ type Hi {
 type App implements Component[Hi!] {
   update(msg: Hi!): App! { self }
 
-  view: Node[Hi!]! { p("hi", on: [onClick(Hi)]) }
+  view: Node[Hi!]! { p("hi", onClick: Hi) }
 }
 
 print(start(App()).tree.render)

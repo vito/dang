@@ -60,8 +60,8 @@ type People implements Component[Msg!] {
 
   view: Node[Msg!]! {
     section {[
-      form(on: [onSubmit(Add)]) {[
-        input(value: draft, placeholder: "Name", on: [onInput { v => Draft(v) }]),
+      form(onSubmit: Add) {[
+        input(value: draft, placeholder: "Name", onInput: { v => Draft(v) }),
         button("Add"),
       ]},
       ul { names.map { n => li(n) } },
@@ -80,8 +80,9 @@ type People implements Component[Msg!] {
   host performs; one that answers (storage, a query) answers with a
   message, which comes back to `update`
 - `view` is a `Node[Msg!]!` of HTML's elements, one function per tag.
-  Handlers send messages: `onSubmit(Add)` sends `Add` when the form is
-  submitted, `onInput { v => Draft(v) }` makes a `Draft` of the input's text
+  Its event handlers, passed by name, send messages: `onSubmit: Add` sends
+  `Add` when the form is submitted, `onInput: { v => Draft(v) }` makes a
+  `Draft` of the input's text
 
 Last, `live` is what a host serves: Live's `start`, running the component.
 

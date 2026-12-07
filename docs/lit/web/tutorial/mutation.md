@@ -70,8 +70,8 @@ type People implements Component[Msg!] {
 
   view: HTML.Node[Msg!]! {
     section {[
-      form(on: [onSubmit(Add)]) {[
-        input(value: draft, placeholder: "Name", on: [onInput { v => Draft(v) }]),
+      form(onSubmit: Add) {[
+        input(value: draft, placeholder: "Name", onInput: { v => Draft(v) }),
         button("Add", disabled: busy),
       ]},
       p(error),

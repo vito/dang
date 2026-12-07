@@ -67,8 +67,8 @@ type Clock implements Component[Msg!] {
       face,
       div(class: "stopwatch") {[
         span(stopwatch, class: "elapsed"),
-        button(if (running) { "stop" } else { "start" }, on: [onClick(Toggle)]),
-        button("reset", disabled: running or elapsed == 0, on: [onClick(Reset)]),
+        button(if (running) { "stop" } else { "start" }, onClick: Toggle),
+        button("reset", disabled: running or elapsed == 0, onClick: Reset),
       ]},
       p(started, class: "started"),
     ]}

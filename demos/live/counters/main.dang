@@ -34,9 +34,9 @@ type Counter implements Component[CounterMsg!] {
 
   view: Node[CounterMsg!]! {
     div(class: "counter") {[
-      button("−", on: [onClick(Decrement)]),
+      button("−", onClick: Decrement),
       span("${label}: ${count}"),
-      button("+", on: [onClick(Increment)]),
+      button("+", onClick: Increment),
     ]}
   }
 }
@@ -89,8 +89,8 @@ type Counters implements Component[Msg!] {
       ul {
         counters.map { c, i => li { [embedView(c) { msg => At(i, msg) }] } }
       },
-      form(on: [onSubmit(AddCounter)]) {[
-        input(value: name, placeholder: "New counter", on: [onInput { v => Name(v) }]),
+      form(onSubmit: AddCounter) {[
+        input(value: name, placeholder: "New counter", onInput: { v => Name(v) }),
       ]},
       p("Total: ${total}"),
     ]}

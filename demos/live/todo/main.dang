@@ -76,13 +76,13 @@ type Todos implements Component[Msg!] {
     let left = todos.reject { t => t.done }.length
     section(class: "todoapp") {[
       h1("todos"),
-      form(on: [onSubmit(Add)]) {[
+      form(onSubmit: Add) {[
         input(
           class: "new-todo",
           value: draft,
           placeholder: "What needs doing?",
           autofocus: true,
-          on: [onInput { v => Draft(v) }],
+          onInput: { v => Draft(v) },
         ),
       ]},
       ul(class: "todo-list") { shown.map { t => item(t) } },
@@ -92,7 +92,7 @@ type Todos implements Component[Msg!] {
         button(
           "Clear done",
           disabled: todos.all { t => !t.done },
-          on: [onClick(ClearDone)],
+          onClick: ClearDone,
         ),
       ]},
     ]}
@@ -110,16 +110,16 @@ type Todos implements Component[Msg!] {
     button(
       toString(f).toLower,
       class: if (f == filter) { "selected" } else { null },
-      on: [onClick(Show(f))],
+      onClick: Show(f),
     )
   }
 }
 
 let item(t: Todo!): Element[Msg!]! {
   li(class: if (t.done) { "done" } else { null }) {[
-    input(type: CHECKBOX, checked: t.done, on: [onCheck { c => Toggle(t.id) }]),
-    label(t.title, on: [onDblclick(Toggle(t.id))]),
-    button("×", class: "destroy", on: [onClick(Remove(t.id))]),
+    input(type: CHECKBOX, checked: t.done, onCheck: { c => Toggle(t.id) }),
+    label(t.title, onDblclick: Toggle(t.id)),
+    button("×", class: "destroy", onClick: Remove(t.id)),
   ]}
 }
 

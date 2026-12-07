@@ -79,7 +79,7 @@ let page(d: Dash!): Element[Msg!]! {
           type: InputType.CHECKBOX,
           id: "auto-refresh",
           checked: d.auto,
-          on: [onCheck { c => SetAuto(c) }],
+          onCheck: { c => SetAuto(c) },
         ),
         text(" Auto-refresh"),
       ]},
@@ -89,7 +89,7 @@ let page(d: Dash!): Element[Msg!]! {
         id: "refresh-btn",
         title: "Refresh now",
         disabled: loading,
-        on: [onClick(Refresh)],
+        onClick: Refresh,
       ),
     ]},
     div(id: "banner", hidden: d.banner == null) {
@@ -163,7 +163,7 @@ let tile(
   button(
     class: if (filter == state) { "tile active" } else { "tile" },
     dataset: ["filter": toString(filter).toLower],
-    on: [onClick(Pick(filter))],
+    onClick: Pick(filter),
   ) {[
     span(class: "label") {
       if (ic == null) { [text(label)] } else { [icon(ic), text(label)] }
@@ -180,18 +180,18 @@ let filterBar(model: Model, f: Filters!): Element[Msg!]! {
       id: "q",
       value: f.q,
       placeholder: "Filter by title, repo, branch, #number…",
-      on: [onInput { v => Search(v) }],
+      onInput: { v => Search(v) },
     ),
-    select(id: "repo", on: [onChange { v => PickRepo(v) }]) {
+    select(id: "repo", onChange: { v => PickRepo(v) }) {
       [option("All repositories", value: "", selected: f.repo == "")]
         + repos.map { r => option(r, value: r, selected: f.repo == r) }
     },
     label {[
-      input(type: InputType.CHECKBOX, id: "drafts", checked: f.drafts, on: [onCheck { c => ShowDrafts(c) }]),
+      input(type: InputType.CHECKBOX, id: "drafts", checked: f.drafts, onCheck: { c => ShowDrafts(c) }),
       text(" Drafts"),
     ]},
     label {[
-      input(type: InputType.CHECKBOX, id: "show-merged", checked: f.merged, on: [onCheck { c => ShowMerged(c) }]),
+      input(type: InputType.CHECKBOX, id: "show-merged", checked: f.merged, onCheck: { c => ShowMerged(c) }),
       text(" Merged"),
     ]},
   ]}
@@ -258,7 +258,7 @@ let mine(d: Dash!, model: Model!, clock: Clock!): [Node[Msg!]!]! {
               class: "stack-refresh",
               title: "Refresh this repository",
               disabled: refreshing,
-              on: [onClick(RefreshRepo(repo))],
+              onClick: RefreshRepo(repo),
             ),
           ]}
           [head] + rows
@@ -291,7 +291,7 @@ let prRow(
       # Clicking the row toggles its details, but not clicking the details:
       # the row's padding is the head's, so the head is all there is to
       # click.
-      let summary: Node[Msg!]! = div(class: "head", on: [onClick(Expand(pr.key))]) {[
+      let summary: Node[Msg!]! = div(class: "head", onClick: Expand(pr.key)) {[
         div(class: "top") {
           tree + [
             a(pr.title, class: "title", href: pr.url, target: "_blank", rel: "noopener"),
