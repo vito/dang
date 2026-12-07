@@ -295,18 +295,23 @@ func (d *describer) describeList(elems []Value, depth int) describeDoc {
 	return doc
 }
 
-// describeObject renders a type instance as `Name {field: value, ...}` and
-// a record as `{{field: value, ...}}`, with the data fields its type
-// declares, in declaration order. Methods and computed members are behavior,
-// not state, and are left out; a field not initialized yet is `<lazy>`.
+// describeObject renders a type instance as Repr does, a call to its type,
+// `Name(field: value, ...)`, and a record as `{{field: value, ...}}`, with
+// the data fields its type declares, in declaration order. Methods and
+// computed members are behavior, not state, and are left out; a field not
+// initialized yet is `<lazy>`. A namespace (an import, a type's statics),
+// which Repr shows only by name, lists what it binds: `Name {field: ...}`.
 func (d *describer) describeObject(o *Object, depth int) describeDoc {
 	open, close := "{{", "}}"
-	name := ""
-	if t, ok := o.Mod.(*Type); ok && t.Named != "" {
-		name = t.String()
-		open, close = name+" {", "}"
-	} else if o.Mod != nil && o.Mod.Name() != "" {
+	name, isNamespace := objectReprName(o)
+	switch {
+	case name != "":
+		open, close = name+"(", ")"
+	case isNamespace && o.Mod != nil && o.Mod.Name() != "":
 		name = o.Mod.Name()
+		if t, ok := o.Mod.(*Type); ok && t.Named != "" {
+			name = t.String()
+		}
 		open, close = name+" {", "}"
 	}
 
@@ -329,10 +334,7 @@ func (d *describer) describeObject(o *Object, depth int) describeDoc {
 	}
 
 	if depth >= d.opts.MaxDepth {
-		if name != "" {
-			return leafDoc(fmt.Sprintf("%s {…}", name))
-		}
-		return leafDoc("{{…}}")
+		return leafDoc(open + "…" + close)
 	}
 
 	// The data fields, without running anything: a field still pending is

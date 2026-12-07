@@ -61,7 +61,7 @@ func registerStdlib() {
 
 	// toString function: toString(value: b) -> String!
 	Builtin("toString").
-		Doc("converts a value to a string: strings, enum values, and custom scalar values as-is, other values as the Dang literal they would be written as (nested strings quoted, records as {{a: 1}})").
+		Doc("converts a value to a string: strings, enum values, and custom scalar values as-is, other values as the Dang literal they would be written as (nested strings quoted, records as {{a: 1}}, objects as a call to their type, Point(x: 1, y: 2))").
 		Example(`toString(["a": [1, 2]])`).
 		Params("value", TypeVar('b')).
 		Returns(NonNull(StringType)).

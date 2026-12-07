@@ -13,3 +13,11 @@ let sortedByRecord = sortedUsers(sort: {{
 }}).{{name}}
 
 assert { sortedByRecord[0].name == "Jane Smith" }
+
+# An input object shows as the call that builds it; the schema's
+# Mutation and the import itself are modules.
+assert {
+  toString(UserSort(field: UserSortField.NAME, direction: SortDirection.DESC)) == "UserSort(field: UserSortField.NAME, direction: SortDirection.DESC)"
+}
+assert { toString(Mutation) == "module Test.Mutation" }
+assert { toString(Test) == "module Test" }
