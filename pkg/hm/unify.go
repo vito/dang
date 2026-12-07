@@ -112,7 +112,10 @@ func assignableAssuming(have, want Type, allowCoercion bool, assumed *assumption
 	// Handle nullable type variables first (before regular TypeVariable,
 	// since NullableTypeVariable embeds TypeVariable)
 	if haveNTV, ok := have.(NullableTypeVariable); ok {
-		if _, wantNonNull := want.(NonNullType); wantNonNull {
+		switch want.(type) {
+		case NonNullType, *FunctionType:
+			// A function type is non-null as is: a required block
+			// parameter can't be passed null.
 			return nil, UnificationError{have, want}
 		}
 		// A rigid variable stands for whatever type the caller picks, which
@@ -122,9 +125,30 @@ func assignableAssuming(have, want Type, allowCoercion bool, assumed *assumption
 		if wantTV, ok := want.(TypeVariable); ok && wantTV.IsRigid() {
 			return nil, UnificationError{have, want}
 		}
+		if wantNTV, ok := want.(NullableTypeVariable); ok && haveNTV.IsRigid() &&
+			!wantNTV.IsRigid() && !wantNTV.IsWeak() {
+			// A rigid a? where a flexible b? is wanted: b is a, as a value
+			// of T makes b T! below. (An optional `x: a = null` passed on
+			// to another.)
+			subs := NewSubs()
+			if err := bind(subs, wantNTV.TypeVariable, haveNTV.TypeVariable); err != nil {
+				return nil, err
+			}
+			return subs, nil
+		}
 		return bindNullableVar(haveNTV, want)
 	}
 	if wantNTV, ok := want.(NullableTypeVariable); ok {
+		if !wantNTV.IsRigid() && varOf(have) < 0 && !occursCheck(wantNTV.TypeVariable, have) {
+			// A value of T where an a? is wanted: a is T!, the most a
+			// can be. A parameter `x: a = null` (an a or nothing) is a?,
+			// so an argument that may be null doesn't make a nullable.
+			subs := NewSubs()
+			if err := bind(subs, wantNTV.TypeVariable, NonNull(have)); err != nil {
+				return nil, err
+			}
+			return subs, nil
+		}
 		subs, err := bindNullableVar(wantNTV, have)
 		if _, ok := err.(UnificationError); ok {
 			// bindNullableVar reports the variable as the value; it is the

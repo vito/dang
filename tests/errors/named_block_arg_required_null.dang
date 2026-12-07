@@ -1,0 +1,4 @@
+# A required block parameter can't be passed null by name.
+need(label: String!, &body: Int!): Int! { body }
+
+need("x", body: null)

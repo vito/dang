@@ -470,6 +470,9 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 			// A named block parameter defaulting to null may be null in
 			// the body too.
 			definedType = hm.MakeNullable(definedType)
+		} else if isParam && optionalVarParam(s) {
+			// So may `x: a = null`, an a or nothing: a?.
+			definedType = hm.MakeNullable(definedType)
 		}
 		s.annotated = definedType
 	}
