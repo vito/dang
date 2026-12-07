@@ -85,9 +85,9 @@ assert {
   vars(GraphQL.mutation { Mutation.createUser(input: typed).{{name}} }) == '{"v0":{"name":"n","email":"e","tags":["x"]}}'
 }
 
-# Shown as the records they are.
+# Shown as the calls that build them, a record written for one too.
 assert {
-  "${toString(UpdateUserInput(email: none, rating: 2.0))} ${toString(renameInput("cy"))} ${toString(UpdateUserInput)}" == '{{email: null, rating: 2.0}} {{name: "cy"}} {{}}'
+  "${toString(UpdateUserInput(email: none, rating: 2.0))} ${toString(renameInput("cy"))} ${toString(UpdateUserInput)}" == 'UpdateUserInput(email: null, rating: 2.0) UpdateUserInput(name: "cy") UpdateUserInput()'
 }
 
 shownHeld: String! {
@@ -95,7 +95,7 @@ shownHeld: String! {
   toString(make(name: "a", email: "b", score: 2.0))
 }
 
-assert { shownHeld == '{{name: "a", email: "b", score: 2.0}}' }
+assert { shownHeld == 'CreateUserInput(name: "a", email: "b", score: 2.0)' }
 
 # A field left out reads as null; a record and the constructor's input of
 # the same fields are equal.
