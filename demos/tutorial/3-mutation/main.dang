@@ -2,24 +2,11 @@ import Demo
 import HTML
 import Live
 
-type Draft {
-  name: String!
-}
-
-type Add {
-}
-
-type Load {
-}
-
-type Loaded {
-  names: [String!]!
-}
-
-type Failed {
-  message: String!
-}
-
+type Draft { name: String! }
+type Add {}
+type Load {}
+type Loaded { names: [String!]! }
+type Failed { message: String! }
 union Msg = Draft | Add | Load | Loaded | Failed
 
 # Everyone's names, as a command: the data arrives as a Loaded message.
