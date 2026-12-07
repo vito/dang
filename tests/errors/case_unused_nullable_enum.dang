@@ -1,0 +1,17 @@
+# A statement case on a nullable enum names the values it leaves out, null
+# among them.
+
+enum Light {
+  RED
+  AMBER
+  GREEN
+}
+
+let light: Light = null
+let stops = 0
+
+case (light) {
+  Light.RED => { stops += 1 }
+}
+
+print(stops)
