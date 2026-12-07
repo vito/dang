@@ -34,7 +34,8 @@ type Handler[m] {
   event: String!
 
   """
-  For keydown: the one key handled. Null handles every key.
+  For keydown: the one key handled. Null handles every key (a handler a tag
+  function's onKeydown makes always names its key).
   """
   key: String = null
 
@@ -65,29 +66,42 @@ type Handler[m] {
 }
 
 # The handlers a tag function (elements.dang) is passed, by name: the message
-# a click, double click or submission sends; the block making the message of
-# a field's value (onInput, onChange) or a checkbox's state (onCheck), which
-# is stored in the view, so it must write nothing outside itself; and, for
-# keydown, the message each key sends: onKeydown: ["Escape": Cancel].
+# a click, double click or submission sends, if any (onClick: if (open) {
+# Close } else { null } handles clicks only while open); the block making the
+# message of a field's value (onInput, onChange) or a checkbox's state
+# (onCheck), which is stored in the view, so it must write nothing outside
+# itself; and, for keydown, the message each key sends: onKeydown: ["Escape":
+# Cancel]. Anything else (a keydown handler for every key, say) is a Handler
+# put in an element's `on` by hand.
 #
 # m reaches a handler only through a declared type: a view's, a function's
 # result, or a list literal's element. A subtree bound to an unannotated
 # local is typed by its own messages (`let b = button(onClick: Add)` is an
 # Element[Add!]), and so are the operands of `+`. Give such a local the view's
 # type, e.g. `let controls: Element[Msg!]! = div {[...]}`, or write one list
-# literal instead of joining two.
+# literal instead of joining two. Markup without handlers fits any view.
+#
+# A tag function is generic in m, and its element's messages are m!: m may
+# be nullable, so that leaving a message out, or passing one that may be
+# null, still makes an element sending non-null messages. A function generic
+# in the messages of the markup it makes writes them m! too:
+# `card[m](post: Post!): Element[m!]!`.
 let handlers[m](
-  &onInput(value: String!): m = null,
-  &onChange(value: String!): m = null,
-  &onCheck(checked: Boolean!): m = null,
+  &onInput(value: String!): m! = null,
+  &onChange(value: String!): m! = null,
+  &onCheck(checked: Boolean!): m! = null,
   onClick: m = null,
   onDblclick: m = null,
   onSubmit: m = null,
-  onKeydown: Map[m] = null,
-): [Handler[m]!]! {
-  let hs: [Handler[m]!]! = []
+  onKeydown: Map[m!] = null,
+): [Handler[m!]!]! {
+  let hs: [Handler[m!]!]! = []
   if (onInput != null) {
     hs += [Handler("input").decoding { e => onInput(e.value) }]
+  }
+  if (onChange != null and onCheck != null) {
+    # Both would handle the change event: only the first would run.
+    raise "an element takes onChange or onCheck, not both: both handle its change event"
   }
   if (onChange != null) {
     hs += [Handler("change").decoding { e => onChange(e.value) }]

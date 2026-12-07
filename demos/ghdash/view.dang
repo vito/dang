@@ -502,7 +502,7 @@ enum Icon {
   MERGED
 }
 
-let icon[m](kind: Icon!): Element[m]! {
+let icon[m](kind: Icon!): Element[m!]! {
   let ic = case (kind) {
     Icon.OK => {{class: "good", glyph: "✓"}}
     Icon.FAIL => {{class: "critical", glyph: "✕"}}
@@ -521,18 +521,18 @@ let chip[m](
   label: String!,
   title: String = null,
   dashed: Boolean! = false,
-): Element[m]! {
+): Element[m!]! {
   span(class: if (dashed) { "chip dashed" } else { "chip" }, title: title) {[
     icon(kind),
     text(label),
   ]}
 }
 
-let branch[m](name: String!): Element[m]! {
+let branch[m](name: String!): Element[m!]! {
   code(name, class: "branch", title: "Source branch")
 }
 
-let diffStat[m](additions: Int!, deletions: Int!): Element[m]! {
+let diffStat[m](additions: Int!, deletions: Int!): Element[m!]! {
   span(class: "diff") {[
     span("+${commas(additions)}", class: "adds"),
     text(" "),

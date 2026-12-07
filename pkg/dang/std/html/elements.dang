@@ -303,12 +303,12 @@ html[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "html",
     attrs: attrList(
@@ -400,12 +400,12 @@ head[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "head",
     attrs: attrList(
@@ -497,12 +497,12 @@ title[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "title",
     attrs: attrList(
@@ -595,11 +595,11 @@ base[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element[m]! {
+): Element[m!]! {
   Element(
     "base",
     attrs: attrList(
@@ -708,11 +708,11 @@ link[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element[m]! {
+): Element[m!]! {
   Element(
     "link",
     attrs: attrList(
@@ -824,11 +824,11 @@ meta[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element[m]! {
+): Element[m!]! {
   Element(
     "meta",
     attrs: attrList(
@@ -927,12 +927,12 @@ style[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "style",
     attrs: attrList(
@@ -1027,12 +1027,12 @@ body[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "body",
     attrs: attrList(
@@ -1124,12 +1124,12 @@ article[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "article",
     attrs: attrList(
@@ -1221,12 +1221,12 @@ section[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "section",
     attrs: attrList(
@@ -1318,12 +1318,12 @@ nav[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "nav",
     attrs: attrList(
@@ -1415,12 +1415,12 @@ aside[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "aside",
     attrs: attrList(
@@ -1512,12 +1512,12 @@ h1[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "h1",
     attrs: attrList(
@@ -1609,12 +1609,12 @@ h2[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "h2",
     attrs: attrList(
@@ -1706,12 +1706,12 @@ h3[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "h3",
     attrs: attrList(
@@ -1803,12 +1803,12 @@ h4[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "h4",
     attrs: attrList(
@@ -1900,12 +1900,12 @@ h5[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "h5",
     attrs: attrList(
@@ -1997,12 +1997,12 @@ h6[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "h6",
     attrs: attrList(
@@ -2094,12 +2094,12 @@ hgroup[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "hgroup",
     attrs: attrList(
@@ -2191,12 +2191,12 @@ header[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "header",
     attrs: attrList(
@@ -2288,12 +2288,12 @@ footer[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "footer",
     attrs: attrList(
@@ -2385,12 +2385,12 @@ address[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "address",
     attrs: attrList(
@@ -2482,12 +2482,12 @@ main[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "main",
     attrs: attrList(
@@ -2579,12 +2579,12 @@ search[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "search",
     attrs: attrList(
@@ -2676,12 +2676,12 @@ p[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "p",
     attrs: attrList(
@@ -2772,11 +2772,11 @@ hr[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element[m]! {
+): Element[m!]! {
   Element(
     "hr",
     attrs: attrList(
@@ -2868,12 +2868,12 @@ pre[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "pre",
     attrs: attrList(
@@ -2966,12 +2966,12 @@ blockquote[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "blockquote",
     attrs: attrList(
@@ -3067,12 +3067,12 @@ ol[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "ol",
     attrs: attrList(
@@ -3167,12 +3167,12 @@ ul[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "ul",
     attrs: attrList(
@@ -3264,12 +3264,12 @@ menu[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "menu",
     attrs: attrList(
@@ -3362,12 +3362,12 @@ li[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "li",
     attrs: attrList(
@@ -3460,12 +3460,12 @@ dl[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "dl",
     attrs: attrList(
@@ -3557,12 +3557,12 @@ dt[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "dt",
     attrs: attrList(
@@ -3654,12 +3654,12 @@ dd[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "dd",
     attrs: attrList(
@@ -3751,12 +3751,12 @@ figure[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "figure",
     attrs: attrList(
@@ -3848,12 +3848,12 @@ figcaption[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "figcaption",
     attrs: attrList(
@@ -3945,12 +3945,12 @@ div[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "div",
     attrs: attrList(
@@ -4050,12 +4050,12 @@ a[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "a",
     attrs: attrList(
@@ -4155,12 +4155,12 @@ em[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "em",
     attrs: attrList(
@@ -4252,12 +4252,12 @@ strong[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "strong",
     attrs: attrList(
@@ -4349,12 +4349,12 @@ small[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "small",
     attrs: attrList(
@@ -4446,12 +4446,12 @@ s[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "s",
     attrs: attrList(
@@ -4543,12 +4543,12 @@ cite[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "cite",
     attrs: attrList(
@@ -4641,12 +4641,12 @@ q[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "q",
     attrs: attrList(
@@ -4739,12 +4739,12 @@ dfn[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "dfn",
     attrs: attrList(
@@ -4836,12 +4836,12 @@ abbr[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "abbr",
     attrs: attrList(
@@ -4933,12 +4933,12 @@ ruby[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "ruby",
     attrs: attrList(
@@ -5030,12 +5030,12 @@ rt[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "rt",
     attrs: attrList(
@@ -5127,12 +5127,12 @@ rp[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "rp",
     attrs: attrList(
@@ -5225,12 +5225,12 @@ data[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "data",
     attrs: attrList(
@@ -5324,12 +5324,12 @@ time[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "time",
     attrs: attrList(
@@ -5422,12 +5422,12 @@ code[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "code",
     attrs: attrList(
@@ -5519,12 +5519,12 @@ var[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "var",
     attrs: attrList(
@@ -5616,12 +5616,12 @@ samp[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "samp",
     attrs: attrList(
@@ -5713,12 +5713,12 @@ kbd[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "kbd",
     attrs: attrList(
@@ -5810,12 +5810,12 @@ sub[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "sub",
     attrs: attrList(
@@ -5907,12 +5907,12 @@ sup[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "sup",
     attrs: attrList(
@@ -6004,12 +6004,12 @@ i[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "i",
     attrs: attrList(
@@ -6101,12 +6101,12 @@ b[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "b",
     attrs: attrList(
@@ -6198,12 +6198,12 @@ u[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "u",
     attrs: attrList(
@@ -6295,12 +6295,12 @@ mark[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "mark",
     attrs: attrList(
@@ -6392,12 +6392,12 @@ bdi[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "bdi",
     attrs: attrList(
@@ -6489,12 +6489,12 @@ bdo[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "bdo",
     attrs: attrList(
@@ -6586,12 +6586,12 @@ span[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "span",
     attrs: attrList(
@@ -6682,11 +6682,11 @@ br[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element[m]! {
+): Element[m!]! {
   Element(
     "br",
     attrs: attrList(
@@ -6777,11 +6777,11 @@ wbr[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element[m]! {
+): Element[m!]! {
   Element(
     "wbr",
     attrs: attrList(
@@ -6875,12 +6875,12 @@ ins[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "ins",
     attrs: attrList(
@@ -6976,12 +6976,12 @@ del[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "del",
     attrs: attrList(
@@ -7075,12 +7075,12 @@ picture[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "picture",
     attrs: attrList(
@@ -7178,11 +7178,11 @@ source[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element[m]! {
+): Element[m!]! {
   Element(
     "source",
     attrs: attrList(
@@ -7293,11 +7293,11 @@ img[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element[m]! {
+): Element[m!]! {
   Element(
     "img",
     attrs: attrList(
@@ -7412,12 +7412,12 @@ iframe[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "iframe",
     attrs: attrList(
@@ -7522,11 +7522,11 @@ embed[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element[m]! {
+): Element[m!]! {
   Element(
     "embed",
     attrs: attrList(
@@ -7628,12 +7628,12 @@ object[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "object",
     attrs: attrList(
@@ -7742,12 +7742,12 @@ video[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "video",
     attrs: attrList(
@@ -7857,12 +7857,12 @@ audio[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "audio",
     attrs: attrList(
@@ -7965,11 +7965,11 @@ track[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element[m]! {
+): Element[m!]! {
   Element(
     "track",
     attrs: attrList(
@@ -8067,12 +8067,12 @@ map[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "map",
     attrs: attrList(
@@ -8173,11 +8173,11 @@ area[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element[m]! {
+): Element[m!]! {
   Element(
     "area",
     attrs: attrList(
@@ -8278,12 +8278,12 @@ table[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "table",
     attrs: attrList(
@@ -8375,12 +8375,12 @@ caption[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "caption",
     attrs: attrList(
@@ -8473,12 +8473,12 @@ colgroup[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "colgroup",
     attrs: attrList(
@@ -8571,11 +8571,11 @@ col[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element[m]! {
+): Element[m!]! {
   Element(
     "col",
     attrs: attrList(
@@ -8668,12 +8668,12 @@ tbody[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "tbody",
     attrs: attrList(
@@ -8765,12 +8765,12 @@ thead[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "thead",
     attrs: attrList(
@@ -8862,12 +8862,12 @@ tfoot[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "tfoot",
     attrs: attrList(
@@ -8959,12 +8959,12 @@ tr[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "tr",
     attrs: attrList(
@@ -9059,12 +9059,12 @@ td[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "td",
     attrs: attrList(
@@ -9164,12 +9164,12 @@ th[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "th",
     attrs: attrList(
@@ -9273,15 +9273,17 @@ form[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  &onInput(value: String!): m! = null,
+  &onChange(value: String!): m! = null,
   onSubmit: m = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "form",
     attrs: attrList(
@@ -9333,6 +9335,8 @@ form[m](
       attrs,
     ),
     on: handlers(
+      onInput: onInput,
+      onChange: onChange,
       onSubmit: onSubmit,
       onClick: onClick,
       onDblclick: onDblclick,
@@ -9384,12 +9388,12 @@ label[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "label",
     attrs: attrList(
@@ -9511,16 +9515,16 @@ input[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
-  &onInput(value: String!): m = null,
-  &onChange(value: String!): m = null,
-  &onCheck(checked: Boolean!): m = null,
+  &onInput(value: String!): m! = null,
+  &onChange(value: String!): m! = null,
+  &onCheck(checked: Boolean!): m! = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-): Element[m]! {
+): Element[m!]! {
   Element(
     "input",
     attrs: attrList(
@@ -9661,12 +9665,12 @@ button[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "button",
     attrs: attrList(
@@ -9777,16 +9781,16 @@ select[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
-  &onInput(value: String!): m = null,
-  &onChange(value: String!): m = null,
+  &onInput(value: String!): m! = null,
+  &onChange(value: String!): m! = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "select",
     attrs: attrList(
@@ -9887,12 +9891,12 @@ datalist[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "datalist",
     attrs: attrList(
@@ -9986,12 +9990,12 @@ optgroup[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "optgroup",
     attrs: attrList(
@@ -10089,12 +10093,12 @@ option[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "option",
     attrs: attrList(
@@ -10201,16 +10205,16 @@ textarea[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
-  &onInput(value: String!): m = null,
-  &onChange(value: String!): m = null,
+  &onInput(value: String!): m! = null,
+  &onChange(value: String!): m! = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "textarea",
     attrs: attrList(
@@ -10320,12 +10324,12 @@ output[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "output",
     attrs: attrList(
@@ -10422,12 +10426,12 @@ progress[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "progress",
     attrs: attrList(
@@ -10527,12 +10531,12 @@ meter[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "meter",
     attrs: attrList(
@@ -10631,14 +10635,16 @@ fieldset[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  &onInput(value: String!): m! = null,
+  &onChange(value: String!): m! = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "fieldset",
     attrs: attrList(
@@ -10684,6 +10690,8 @@ fieldset[m](
       attrs,
     ),
     on: handlers(
+      onInput: onInput,
+      onChange: onChange,
       onClick: onClick,
       onDblclick: onDblclick,
       onKeydown: onKeydown,
@@ -10733,12 +10741,12 @@ legend[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "legend",
     attrs: attrList(
@@ -10832,12 +10840,12 @@ details[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "details",
     attrs: attrList(
@@ -10931,12 +10939,12 @@ summary[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "summary",
     attrs: attrList(
@@ -11030,12 +11038,12 @@ dialog[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "dialog",
     attrs: attrList(
@@ -11139,12 +11147,12 @@ script[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "script",
     attrs: attrList(
@@ -11247,12 +11255,12 @@ noscript[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "noscript",
     attrs: attrList(
@@ -11348,12 +11356,12 @@ template[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "template",
     attrs: attrList(
@@ -11450,12 +11458,12 @@ slot[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "slot",
     attrs: attrList(
@@ -11550,12 +11558,12 @@ canvas[m](
   writingsuggestions: Boolean = null,
   onClick: m = null,
   onDblclick: m = null,
-  onKeydown: Map[m] = null,
+  onKeydown: Map[m!] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  &children: [Node[m]!]! = { [] },
-): Element[m]! {
+  &children: [Node[m!]!]! = { [] },
+): Element[m!]! {
   Element(
     "canvas",
     attrs: attrList(
