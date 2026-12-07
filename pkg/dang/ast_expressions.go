@@ -991,15 +991,24 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 		for i, f := range recordType.Fields {
 			params[i] = f.Key
 		}
-		_, isRef := unwrapGrouped(value).(*FunctionRef)
-		_, isBlock := value.(*BlockArg)
-		_, isBlockExpr := value.(*Block)
+		// A block (or a function) for the trailing block, given by name?
+		// Not one with more parameters than the trailing block takes.
+		forTrailing := false
+		if trailing := callee.Block(); trailing != nil {
+			switch v := unwrapGrouped(value).(type) {
+			case *FunctionRef, *Block:
+				forTrailing = true
+			case *BlockArg:
+				rec, _ := trailing.Arg().(*RecordType)
+				forTrailing = rec != nil && len(v.Args) <= len(rec.Fields)
+			}
+		}
 		return value, nil, nil, false, c.unknownArgInferError(&unknownArgError{
 			Callee:    calleeDisplayName(c.Fun),
 			Name:      key,
 			Params:    params,
 			BlockOnly: callee.Block() != nil,
-			Block:     callee.Block() != nil && (isRef || isBlock || isBlockExpr),
+			Block:     forTrailing,
 		}, value)
 	}
 
