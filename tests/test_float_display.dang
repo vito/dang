@@ -36,7 +36,7 @@ type Grid {
 }
 
 let decoded = JSON.decode("{\"grid\": [[1, 2.5], [3]]}") :: Grid!
-assert { toString(decoded) == "{{grid: [[1.0, 2.5], [3.0]]}}" }
+assert { toString(decoded) == "Grid(grid: [[1.0, 2.5], [3.0]])" }
 print(decoded)
 print(JSON.decode("[[1, 2]]") :: [[Float!]!]!)
 

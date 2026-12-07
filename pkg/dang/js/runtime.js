@@ -259,6 +259,7 @@ function $fragment(C, keys, floats) {
   N.prototype.$clone = function () { return $own(new N(), this); };
   N.$fields = keys;
   N.$pub = keys;
+  N.$fragment = true;
   return N;
 }
 
@@ -540,12 +541,13 @@ function $repr(v) {
 // from the value's static type (see jsgen_display.go), saying what the
 // runtime can't tell: whether a number holding an integer is an Int or a
 // Float. A shape is
-//   0             the value as it is: a number is an Int; a record or class
-//                 instance shows its fields by the shapes it carries
-//                 ($floatFields, $meta)
+//   0             the value as it is: a number is an Int; a record, or a
+//                 class instance (as a call to its type), shows its fields
+//                 by the shapes it carries ($floatFields, $meta)
 //   "f"           a Float
 //   ["l", s]      a list of values of shape s; ["m", s] a map of them
-//   {k: s, ...}   a record or class instance, its field k shown as s
+//   {k: s, ...}   a record or class instance, its field k shown as s; with
+//                 $n, a GraphQL input object of the type $n names
 //   "?" (or undefined) a value of a type not known here, such as a type
 //                 parameter's in a generic function called through a
 //                 function value: a number holding an integer stops the
@@ -575,12 +577,20 @@ function $reprAs(s, v) {
   if (v instanceof $Enum) return v.$enum.$name + "." + v.name;
   const fs = s !== null && typeof s === "object" && !Array.isArray(s) ? s : null;
   if ($isRecord(v)) {
-    return "{{" + Object.keys(v).filter((k) => typeof v[k] !== "function").map((k) => k + ": " + $reprField(v, k, fs)).join(", ") + "}}";
+    const fields = Object.keys(v).filter((k) => typeof v[k] !== "function").map((k) => k + ": " + $reprField(v, k, fs)).join(", ");
+    // A GraphQL input object is a record here, but shows as the call to its
+    // type, as the interpreter shows it: its shape names the type.
+    if (fs && typeof fs.$n === "string") return fs.$n + "(" + fields + ")";
+    return "{{" + fields + "}}";
   }
   const C = v.constructor;
   if (C && C.$fields) {
-    if (C.$fields.length === 0) return v.$name;
-    return "{{" + C.$pub.map((k) => k + ": " + $reprField(v, k, fs)).join(", ") + "}}";
+    // An instance is the call to its type that builds it, `Point(x: 1)`, or
+    // `Add()` with no fields shown; a fragment's projection holds only the
+    // fields it selected, so it is the record it is.
+    const fields = C.$pub.map((k) => k + ": " + $reprField(v, k, fs)).join(", ");
+    if (C.$fragment) return "{{" + fields + "}}";
+    return v.$name + "(" + fields + ")";
   }
   return String(v);
 }
