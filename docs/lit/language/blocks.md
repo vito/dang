@@ -112,9 +112,30 @@ leaves the call the block is passed to). A block parameter also takes a
 function, by reference:
 
 ```dang
-short(value: String!): Boolean! { value.length < 4 }
+short(text: String!): Boolean! { text.length < 4 }
 
 field("abc", check: &short)
+```
+
+Like a block, the function takes on the block parameter's names, matched by
+position: `short` calls its parameter `text`, and `field` may call
+`check(v)` or `check(value: v)` all the same, so `check: &short` means
+`check: { v => short(v) }`. Its types are checked position by position, and
+it must take as many parameters as the block parameter does. Positions
+decide, not names: a function taking `(to: Int!, from: Int!)` passed for
+`&f(from: Int!, to: Int!)` gets the `from` as its `to`.
+
+A constructor is a function too, so `make: Label` here means `make: { v =>
+Label(v) }`:
+
+```dang
+type Label { text: String! }
+
+labels(words: [String!]!, &make(value: String!): Label!): [String!]! {
+  words.map { w => make(value: w).text.toUpper }
+}
+
+labels(["a", "b"], make: Label)
 ```
 
 Braces without parameters passed by name are a block when the parameter is
