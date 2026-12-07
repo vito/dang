@@ -1774,7 +1774,7 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 		if len(args) > 0 {
 			totalLen += 2
 		}
-		totalLen += f.estimateArgLength(blockParam) + 1 // +1 for &
+		totalLen += f.estimateArgLength(blockParam)
 	}
 
 	multiline := hasDocString || wasMultiline || f.col+totalLen > maxLineLength
@@ -1798,7 +1798,6 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 			if blockParam != nil {
 				f.emitCommentsForNode(blockParam)
 				f.writeIndent()
-				f.write("&")
 				f.formatArgDecl(blockParam)
 				f.write(",")
 				f.newline()
@@ -1816,7 +1815,6 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 			if len(args) > 0 {
 				f.write(", ")
 			}
-			f.write("&")
 			f.formatArgDecl(blockParam)
 		}
 	}
@@ -1824,6 +1822,9 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 
 func (f *Formatter) estimateArgLength(arg *FieldDecl) int {
 	length := len(f.ident(arg.Name.Name))
+	if arg.IsBlockParam {
+		length++ // &
+	}
 	if arg.Type_ != nil {
 		length += 2 + f.estimateTypeLength(arg.Type_)
 	}
@@ -1848,6 +1849,9 @@ func (f *Formatter) formatArgDecl(arg *FieldDecl) {
 		}
 	}
 
+	if arg.IsBlockParam {
+		f.write("&")
+	}
 	f.write(f.ident(arg.Name.Name))
 
 	if arg.Type_ != nil {
@@ -2538,8 +2542,16 @@ func (f *Formatter) shouldSplitArgs(args Record, callLoc *SourceLocation) bool {
 		}
 	}
 
-	// Check if any arg spans multiple lines (e.g., a multiline chain)
+	// Check if any arg spans multiple lines (e.g., a multiline chain). A
+	// block passed by name (for a named block parameter, usually) stays on
+	// the call's line when it was written on one, as a trailing block does.
 	for _, arg := range args {
+		if isBlockLiteral(arg.Value) && !arg.Positional {
+			if wasMultiline(arg.Value) {
+				return true
+			}
+			continue
+		}
 		if f.isMultilineNode(arg.Value) {
 			return true
 		}
@@ -2565,6 +2577,16 @@ func (f *Formatter) shouldSplitArgs(args Record, callLoc *SourceLocation) bool {
 	}
 
 	// All args were on the same line - keep them that way
+	return false
+}
+
+// isBlockLiteral reports whether n is braces around code: a block, or a
+// block with parameters.
+func isBlockLiteral(n Node) bool {
+	switch n.(type) {
+	case *Block, *BlockArg:
+		return true
+	}
 	return false
 }
 

@@ -436,9 +436,25 @@ type unknownArgError struct {
 	// BlockOnly is set when the callee takes a block argument besides
 	// Params.
 	BlockOnly bool
+	// Block is set when the argument named is a block (or a function
+	// reference) and the callee has a trailing block, which isn't passed by
+	// name.
+	Block bool
 }
 
 func (e *unknownArgError) Error() string {
+	msg := e.message()
+	if e.Block && didYouMean(similarNames(e.Name, e.Params)) == "" {
+		call := "f(...) { ... }"
+		if name := strings.TrimSuffix(e.Callee, "()"); name != e.Callee && name != "" {
+			call = name + "(...) { ... }"
+		}
+		msg += fmt.Sprintf(" (its trailing block isn't passed by name, but after the parentheses: %s)", call)
+	}
+	return msg
+}
+
+func (e *unknownArgError) message() string {
 	callee := e.Callee
 	if callee == "" {
 		callee = "the function"

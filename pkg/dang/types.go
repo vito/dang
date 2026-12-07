@@ -506,6 +506,9 @@ type RecordType struct {
 	// Defaulted names the fields, as a function's parameters, that have a
 	// default value.
 	Defaulted map[string]bool
+	// Blocks names the fields, as a function's parameters, that are named
+	// block parameters: passed by name only, and as a block literal.
+	Blocks map[string]bool
 }
 
 var _ hm.Type = (*RecordType)(nil)
@@ -518,11 +521,71 @@ func NewRecordType(name string, fields ...Keyed[*hm.Scheme]) *RecordType {
 	}
 }
 
-// defaultedParams names the parameters among args that have a default.
+// trailingBlockParam returns the block parameter among a declaration's
+// parameters that is its trailing block: the last one. Any others are named
+// block parameters, ordinary parameters of a function type.
+func trailingBlockParam(args []*FieldDecl) *FieldDecl {
+	for i := len(args) - 1; i >= 0; i-- {
+		if args[i].IsBlockParam {
+			return args[i]
+		}
+	}
+	return nil
+}
+
+// splitBlockParams separates a declaration's block parameters: the last one
+// is its trailing block, passed after the call's parentheses, and the others
+// are named block parameters, which stay among the regular arguments (they
+// are passed by name, as a block literal or a function).
+func splitBlockParams(args []*FieldDecl) (regular []*FieldDecl, block *FieldDecl) {
+	block = trailingBlockParam(args)
+	for _, arg := range args {
+		if arg != block {
+			regular = append(regular, arg)
+		}
+	}
+	return regular, block
+}
+
+// paramSignatureType is the type callers see of a parameter whose type in
+// the body is t: nullable when it has a default, so callers may omit it or
+// pass null.
+func paramSignatureType(a *FieldDecl, t hm.Type) hm.Type {
+	if a.Value == nil {
+		return t
+	}
+	switch tt := t.(type) {
+	case hm.NonNullType:
+		return tt.Type
+	case *hm.FunctionType:
+		// A named block parameter's: a function type is non-null as is.
+		return hm.MakeNullable(tt)
+	}
+	return t
+}
+
+// namedBlockParams names the block parameters among args other than
+// trailing, the trailing block.
+func namedBlockParams(args []*FieldDecl, trailing *FieldDecl) map[string]bool {
+	var out map[string]bool
+	for _, a := range args {
+		if a.IsBlockParam && a != trailing {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[a.Name.Name] = true
+		}
+	}
+	return out
+}
+
+// defaultedParams names the parameters among args that have a default (a
+// trailing block's default, if args has it, is named too, harmlessly: it is
+// no field of the argument record).
 func defaultedParams(args []*FieldDecl) map[string]bool {
 	var out map[string]bool
 	for _, a := range args {
-		if a.Value != nil && !a.IsBlockParam {
+		if a.Value != nil {
 			if out == nil {
 				out = map[string]bool{}
 			}
@@ -553,6 +616,7 @@ func (t *RecordType) Clone() hm.Env {
 	retVal.Fields = ts
 	retVal.Directives = t.Directives
 	retVal.Defaulted = t.Defaulted
+	retVal.Blocks = t.Blocks
 	// Clone doc strings map
 	if t.DocStrings != nil {
 		retVal.DocStrings = make(map[string]string, len(t.DocStrings))
@@ -585,6 +649,7 @@ func (t *RecordType) Apply(subs hm.Subs) hm.Substitutable {
 	dup.Directives = t.Directives
 	dup.DocStrings = t.DocStrings
 	dup.Defaulted = t.Defaulted
+	dup.Blocks = t.Blocks
 	return dup
 }
 
@@ -890,8 +955,9 @@ func (t FunTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	var blockType *hm.FunctionType
 	blockOptional := false
 
+	trailing := trailingBlockParam(t.Args)
 	for _, a := range t.Args {
-		if a.IsBlockParam {
+		if a == trailing {
 			blockOptional = a.Value != nil
 			// This is a block parameter - infer it as a function type
 			blockFnType, err := a.Type_.Infer(ctx, env, fresh)
@@ -911,14 +977,7 @@ func (t FunTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			}
 
 			// Apply the same nullable transformation as in inferFunctionArguments
-			// For arguments with defaults, make them nullable in the function signature
-			signatureType := dt
-			if a.Value != nil {
-				// Argument has a default value - make it nullable in the function signature
-				if nonNullType, isNonNull := dt.(hm.NonNullType); isNonNull {
-					signatureType = nonNullType.Type
-				}
-			}
+			signatureType := paramSignatureType(a, dt)
 
 			regularArgs = append(regularArgs, Keyed[*hm.Scheme]{
 				Key:   a.Name.Name,
@@ -947,6 +1006,7 @@ func (t FunTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	argsRec.Directives = directives
 	argsRec.DocStrings = docStrings
 	argsRec.Defaulted = defaultedParams(t.Args)
+	argsRec.Blocks = namedBlockParams(t.Args, trailing)
 
 	// Create function type with optional block parameter
 	fnType := hm.NewFnType(argsRec, ret)

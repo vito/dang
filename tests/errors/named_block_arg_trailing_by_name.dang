@@ -1,0 +1,10 @@
+# The last block parameter is the trailing block: it isn't passed by name.
+field(
+  label: String!,
+  &onChange(value: String!): String! = null,
+  &render: String! = { label },
+): String! {
+  render
+}
+
+field("x", render: { "r" })

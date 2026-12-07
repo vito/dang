@@ -1,0 +1,10 @@
+[1m[31mError:[0m block has 1 parameters but expected at most 0; the block after the call is for the last block parameter, and &onChange is passed by name: onChange: { ... }
+  [2m[34m--> errors/named_block_arg_as_trailing.dang:11:12[0m
+ [2m    |[0m
+ [2m  9 | }[0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0mfield("x") { v => v.toUpper }
+[2m                  [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 12 | [0m
+ [2m    |[0m
+

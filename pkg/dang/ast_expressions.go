@@ -450,8 +450,19 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	if !ok {
 		return nil, fmt.Errorf("internal error: expected a record type for the arguments of %s, got %T", calleeNameOf(c.Fun), ft.Arg())
 	}
+	// Blocks passed for named block parameters are checked after the other
+	// arguments, as the trailing block is, against the signature those
+	// pinned.
+	var namedBlocks []int
 	for i, arg := range c.Args {
 		k := c.getArgumentKey(arg, argMapping, i)
+		if block, err := c.namedBlockArg(arg.Value, argRecord, k); err != nil {
+			return nil, err
+		} else if block != nil {
+			c.Args[i].Value = block
+			namedBlocks = append(namedBlocks, i)
+			continue
+		}
 		coerced, argType, subs, misfit, err := c.checkArgumentTypeWithSubs(ctx, env, fresh, ft, arg.Value, argRecord, k)
 		if err != nil {
 			err = fmt.Errorf("argument %q: %w", k, err)
@@ -512,9 +523,36 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	}
 
 	// Handle block arg if present (needs special bidirectional inference).
-	// The block body sees this call as its break target.
+	// The block body sees this call as its break target, as do the blocks
+	// passed for named block parameters.
 	var blockArgSubs hm.Subs
 	var blockBreakTarget *InferControlTarget
+	if len(namedBlocks) > 0 {
+		blockBreakTarget = NewInferControlTarget(BlockCallFrame)
+		blockCtx := contextWithInferBreakTarget(ctx, blockBreakTarget)
+		for _, i := range namedBlocks {
+			k := c.getArgumentKey(c.Args[i], argMapping, i)
+			subs, misfit, err := c.inferNamedBlockArg(blockCtx, env, fresh, ft, c.Args[i].Value.(*BlockArg), argRecord, k)
+			if err != nil {
+				err = fmt.Errorf("argument %q: %w", k, err)
+				if misfit {
+					err = pin.fail(err)
+				}
+				return nil, err
+			}
+			if subs != nil {
+				ft = ft.Apply(subs).(*hm.FunctionType)
+				if argRecord, ok = ft.Arg().(*RecordType); !ok {
+					return nil, fmt.Errorf("internal error: expected a record type for the arguments of %s, got %T", calleeNameOf(c.Fun), ft.Arg())
+				}
+				if blockArgSubs == nil {
+					blockArgSubs = subs
+				} else if blockArgSubs, err = blockArgSubs.Compose(subs); err != nil {
+					return nil, pin.fail(NewInferError(err, c.Args[i].Value))
+				}
+			}
+		}
+	}
 	if c.BlockArg != nil {
 		// A block is checked once but may run many times, each run seeing
 		// what the last one left through its parameters (reduce's
@@ -528,18 +566,27 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 				ft = ft.Apply(own).(*hm.FunctionType)
 			}
 		}
-		blockBreakTarget = NewInferControlTarget(BlockCallFrame)
+		if blockBreakTarget == nil {
+			blockBreakTarget = NewInferControlTarget(BlockCallFrame)
+		}
 		blockCtx := contextWithInferBreakTarget(ctx, blockBreakTarget)
 		c.BlockArg.resultHint = c.blockResultHint(ctx, ft)
 		subs, misfit, err := c.inferBlockArg(blockCtx, env, fresh, ft)
 		if err != nil {
+			c.hintNamedBlocks(err, argRecord)
 			err = fmt.Errorf("block argument: %w", err)
 			if misfit {
 				err = pin.fail(err)
 			}
 			return nil, err
 		}
-		blockArgSubs = subs
+		if blockArgSubs == nil {
+			blockArgSubs = subs
+		} else if subs != nil {
+			if blockArgSubs, err = blockArgSubs.Compose(subs); err != nil {
+				return nil, pin.fail(NewInferError(err, c.BlockArg))
+			}
+		}
 		if ft.Block() != nil && c.BlockArg.Inferred != nil {
 			effectArg(ctx, calleeNameOf(c.Fun), ft.Block(), c.BlockArg.Inferred, c.BlockArg)
 		}
@@ -570,9 +617,115 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		retType = retType.Apply(blockArgSubs).(hm.Type)
 	}
 	if blockBreakTarget != nil {
-		retType = mergeCallBreakTypes(retType, c.BlockArg.BodyNode, blockBreakTarget, blockArgSubs, fresh)
+		for _, i := range namedBlocks {
+			retType = mergeCallBreakTypes(retType, c.Args[i].Value.(*BlockArg).BodyNode, blockBreakTarget, blockArgSubs, fresh)
+		}
+		if c.BlockArg != nil {
+			retType = mergeCallBreakTypes(retType, c.BlockArg.BodyNode, blockBreakTarget, blockArgSubs, fresh)
+		}
 	}
 	return retType, nil
+}
+
+// namedBlockArg returns the block value passes for the parameter key, when
+// it is one, or nil: a block with parameters (`{ v => ... }`), which only a
+// named block parameter takes, or one without, which is a block for such a
+// parameter and an expression run in place for any other.
+func (c *FunCall) namedBlockArg(value Node, rec *RecordType, key string) (*BlockArg, error) {
+	var paramType hm.Type
+	if scheme, ok := rec.SchemeOf(key); ok {
+		paramType, _ = scheme.Type()
+	}
+	takesBlock := rec.Blocks[key] && paramType != nil && fnTypeOf(paramType) != nil
+	switch v := uncoerced(value).(type) {
+	case *BlockArg:
+		if !takesBlock && paramType != nil {
+			who := "the function"
+			if name := calleeDisplayName(c.Fun); name != "" {
+				who = name
+			}
+			return nil, NewInferError(fmt.Errorf(
+				"argument %q of %s is a %s, not a block parameter, so it can't take a block with parameters",
+				key, who, paramType), v)
+		}
+		if paramType == nil {
+			// An unknown name: reported as one.
+			return nil, nil
+		}
+		return v, nil
+	case *Block:
+		if !takesBlock {
+			return nil, nil
+		}
+		return &BlockArg{BodyNode: v, Loc: v.Loc}, nil
+	}
+	return nil, nil
+}
+
+// hintNamedBlocks adds to err, the trailing block not fitting the callee's
+// trailing block, that the callee's other block parameters, in rec, are
+// passed by name: a block meant for one of them doesn't go after the call.
+func (c *FunCall) hintNamedBlocks(err error, rec *RecordType) {
+	var ie *InferError
+	if !errors.As(err, &ie) || (ie.Node != c.BlockArg && ie.Node != c.BlockArg.BodyNode) {
+		return
+	}
+	var named []string
+	for _, f := range rec.Fields {
+		if rec.Blocks[f.Key] {
+			named = append(named, f.Key)
+		}
+	}
+	switch len(named) {
+	case 0:
+		return
+	case 1:
+		ie.Inner = fmt.Errorf("%w; the block after the call is for the last block parameter, and &%s is passed by name: %s: { ... }",
+			ie.Inner, named[0], named[0])
+	default:
+		ie.Inner = fmt.Errorf("%w; the block after the call is for the last block parameter, and the others are passed by name, like %s: { ... }",
+			ie.Inner, named[0])
+	}
+}
+
+// inferNamedBlockArg checks block, passed for the named block parameter
+// key, as inferBlockArg does the trailing block.
+func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.Fresher, ft *hm.FunctionType, block *BlockArg, rec *RecordType, key string) (_ hm.Subs, misfit bool, _ error) {
+	scheme, _ := rec.SchemeOf(key)
+	paramType, _ := scheme.Type()
+	want := fnTypeOf(paramType)
+	// The block's own unknowns are one type for all its runs (see the
+	// trailing block's in inferCallChecked).
+	own := hm.NewSubs()
+	weakenVars(ctx, want.Arg(), own, &c.weakCells)
+	if len(own) > 0 {
+		want = want.Apply(own).(*hm.FunctionType)
+		paramType = paramType.Apply(own).(hm.Type)
+	}
+	if err := block.expect(want); err != nil {
+		return nil, false, err
+	}
+	block.toDang = effectOf(ft) != nil
+	have, err := block.Infer(ctx, env, fresh)
+	if err != nil {
+		return nil, block.resultMisfit, err
+	}
+	subs, err := hm.Assignable(have, want)
+	if err != nil {
+		return nil, true, NewInferError(
+			boundErrorOr(err, fmt.Errorf("block has type %s but expected %s", have, want)),
+			block,
+		)
+	}
+	effectArg(ctx, calleeNameOf(c.Fun), paramType, have, block)
+	if len(own) > 0 {
+		if subs == nil {
+			subs = own
+		} else if subs, err = own.Compose(subs); err != nil {
+			return nil, true, NewInferError(err, block)
+		}
+	}
+	return subs, false, nil
 }
 
 // instantiateCallee gives a callee's flexible type variables new identities
@@ -674,24 +827,10 @@ func (c *FunCall) inferBlockArg(ctx context.Context, env hm.Env, fresh hm.Freshe
 		return nil, false, fmt.Errorf("function does not accept a block argument")
 	}
 
-	// Extract expected parameter types from the function type
-	expectedArgRecord, ok := expectedFnType.Arg().(*RecordType)
-	if !ok {
-		return nil, false, fmt.Errorf("expected record type for block arg parameters, got %T", expectedFnType.Arg())
+	// The block's parameters and result are the signature's.
+	if err := c.BlockArg.expect(expectedFnType); err != nil {
+		return nil, false, err
 	}
-
-	// Set expected parameter types on the block arg
-	c.BlockArg.ExpectedParamTypes = make([]hm.Type, len(expectedArgRecord.Fields))
-	c.BlockArg.ExpectedParamNames = make([]string, len(expectedArgRecord.Fields))
-	for i := range expectedArgRecord.Fields {
-		expectedField := expectedArgRecord.Fields[i]
-		expectedType, _ := expectedField.Value.Type()
-		c.BlockArg.ExpectedParamTypes[i] = expectedType
-		c.BlockArg.ExpectedParamNames[i] = expectedField.Key
-	}
-
-	// Set expected return type on the block arg
-	c.BlockArg.ExpectedReturnType = expectedFnType.Ret(false)
 	c.BlockArg.toDang = effectOf(ft) != nil
 
 	// A callee with nowhere to put the block's result drops it, as each
@@ -828,11 +967,15 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 		for i, f := range recordType.Fields {
 			params[i] = f.Key
 		}
+		_, isRef := unwrapGrouped(value).(*FunctionRef)
+		_, isBlock := value.(*BlockArg)
+		_, isBlockExpr := value.(*Block)
 		return value, nil, nil, false, c.unknownArgInferError(&unknownArgError{
 			Callee:    calleeDisplayName(c.Fun),
 			Name:      key,
 			Params:    params,
 			BlockOnly: callee.Block() != nil,
+			Block:     callee.Block() != nil && (isRef || isBlock || isBlockExpr),
 		}, value)
 	}
 
@@ -910,18 +1053,25 @@ func (c *FunCall) eval(ctx context.Context, scope ValueScope) (Value, error) {
 			WarnAtSource(ctx, c.Loc, fmt.Sprintf("%s is deprecated: %s", fn.Name, fn.Deprecated))
 		}
 
+		// A break in a block passed to this call, trailing or named, exits
+		// the whole call expression: the blocks capture its frame.
+		var blockCallFrame *ControlFrame
+		blockCtx := ctx
+		if c.BlockArg != nil || c.hasNamedBlocks() {
+			blockCallFrame = NewControlFrame(BlockCallFrame)
+			frame := deriveFrame(ctx)
+			frame.blockCallFrame = blockCallFrame
+			blockCtx = withFrame(ctx, frame)
+		}
+
 		// Evaluate arguments and handle positional/named argument mapping
-		argValues, err := c.evaluateArguments(ctx, scope, funVal)
+		argValues, err := c.evaluateArguments(ctx, blockCtx, scope, funVal)
 		if err != nil {
 			return nil, err
 		}
 
-		var blockCallFrame *ControlFrame
-		// Evaluate block arg if present and add to context. The frame is captured
-		// by the block so a break can exit this whole call expression.
+		// Evaluate block arg if present and add to context.
 		if c.BlockArg != nil {
-			blockCallFrame = NewControlFrame(BlockCallFrame)
-
 			frame := deriveFrame(ctx)
 			frame.blockCallFrame = blockCallFrame
 			blockVal, err := c.BlockArg.Eval(withFrame(ctx, frame), scope)
@@ -963,8 +1113,21 @@ func (c *FunCall) callFunction(ctx context.Context, scope ValueScope, funVal Val
 	return callable.Call(ctx, scope, argValues)
 }
 
-// evaluateArguments handles both positional and named arguments
-func (c *FunCall) evaluateArguments(ctx context.Context, scope ValueScope, funVal Value) (map[string]Value, error) {
+// hasNamedBlocks reports whether a block is passed for a named block
+// parameter (see namedBlockArg).
+func (c *FunCall) hasNamedBlocks() bool {
+	for _, arg := range c.Args {
+		if _, ok := arg.Value.(*BlockArg); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// evaluateArguments handles both positional and named arguments. Blocks
+// passed for named block parameters are made in blockCtx, whose frame is the
+// call's.
+func (c *FunCall) evaluateArguments(ctx, blockCtx context.Context, scope ValueScope, funVal Value) (map[string]Value, error) {
 	// Validate argument order first
 	if err := c.validateArgumentOrder(); err != nil {
 		return nil, err
@@ -979,7 +1142,11 @@ func (c *FunCall) evaluateArguments(ctx context.Context, scope ValueScope, funVa
 	// materialization happens during EvalNode.
 	positionalIndex := 0
 	for _, arg := range c.Args {
-		val, err := EvalNode(ctx, scope, arg.Value)
+		argCtx := ctx
+		if _, ok := arg.Value.(*BlockArg); ok {
+			argCtx = blockCtx
+		}
+		val, err := EvalNode(argCtx, scope, arg.Value)
 		if err != nil {
 			return nil, err
 		}
@@ -1067,12 +1234,17 @@ func (c *FunCall) getParameterNames(funVal Value) []string {
 func (c *FunCall) mapArgumentsForInference(ft *hm.FunctionType) (map[int]string, error) {
 	argMapping := make(map[int]string)
 
-	// Get parameter names from the function type
+	// Get parameter names from the function type. Named block parameters
+	// (function-typed) are passed by name only, so positions skip them.
 	paramNames := []string{}
+	var blockParams []string
 	if rt, ok := ft.Arg().(*RecordType); ok {
-		paramNames = make([]string, len(rt.Fields))
-		for i, field := range rt.Fields {
-			paramNames[i] = field.Key
+		for _, field := range rt.Fields {
+			if rt.Blocks[field.Key] {
+				blockParams = append(blockParams, field.Key)
+				continue
+			}
+			paramNames = append(paramNames, field.Key)
 		}
 	}
 
@@ -1092,8 +1264,12 @@ func (c *FunCall) mapArgumentsForInference(ft *hm.FunctionType) (map[int]string,
 	for i, arg := range c.Args {
 		if arg.Positional {
 			if positionalIndex >= len(paramNames) {
-				return nil, fmt.Errorf("too many positional arguments: got %d, expected at most %d",
+				err := fmt.Errorf("too many positional arguments: got %d, expected at most %d",
 					positionalIndex+1, len(paramNames))
+				if len(blockParams) > 0 {
+					err = fmt.Errorf("%w; a block parameter is passed by name, like %s: { ... }", err, blockParams[0])
+				}
+				return nil, err
 			}
 			argMapping[i] = paramNames[positionalIndex]
 			positionalIndex++
@@ -4517,6 +4693,10 @@ type BlockArg struct {
 // parameters are descended into, since `_` inside them refers outward.
 func blockArgUsesImplicitUnderscore(body Node) bool {
 	found := false
+	// Braces passed by name are a block of their own when the parameter is
+	// a block parameter, which isn't known yet: either way, their `_` is
+	// theirs.
+	var named map[*Block]bool
 	body.Walk(func(node Node) bool {
 		if found {
 			return false
@@ -4531,6 +4711,19 @@ func blockArgUsesImplicitUnderscore(body Node) bool {
 				// Nested param-less block captures its own `_`; don't descend.
 				return false
 			}
+		case *FunCall:
+			for _, arg := range n.Args {
+				if b, ok := arg.Value.(*Block); ok && !arg.Positional {
+					if named == nil {
+						named = map[*Block]bool{}
+					}
+					named[b] = true
+				}
+			}
+		case *Block:
+			if named[n] {
+				return false
+			}
 		}
 		return true
 	})
@@ -4539,6 +4732,24 @@ func blockArgUsesImplicitUnderscore(body Node) bool {
 
 var _ Node = &BlockArg{}
 var _ Evaluator = &BlockArg{}
+
+// expect sets what the block is checked against: the parameter types,
+// parameter names and result of want, the signature it is passed for.
+func (b *BlockArg) expect(want *hm.FunctionType) error {
+	rec, ok := want.Arg().(*RecordType)
+	if !ok {
+		return fmt.Errorf("expected record type for block parameters, got %T", want.Arg())
+	}
+	b.ExpectedParamTypes = make([]hm.Type, len(rec.Fields))
+	b.ExpectedParamNames = make([]string, len(rec.Fields))
+	for i, field := range rec.Fields {
+		t, _ := field.Value.Type()
+		b.ExpectedParamTypes[i] = t
+		b.ExpectedParamNames[i] = field.Key
+	}
+	b.ExpectedReturnType = want.Ret(false)
+	return nil
+}
 
 func (b *BlockArg) DeclaredSymbols() []string {
 	return nil // BlockArgs don't declare symbols in the global scope

@@ -1,0 +1,11 @@
+# Only the last block parameter is passed after the call; the others go by
+# name.
+field(
+  label: String!,
+  &onChange(value: String!): String! = null,
+  &render: String! = { label },
+): String! {
+  render
+}
+
+field("x") { v => v.toUpper }

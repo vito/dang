@@ -102,7 +102,9 @@ func requiredCallArgument(args *RecordType, field Keyed[*hm.Scheme]) bool {
 	}
 	t, mono := field.Value.Type()
 	_, nonNull := t.(hm.NonNullType)
-	return mono && nonNull
+	// A named block parameter's function type is non-null as is.
+	_, isFn := t.(*hm.FunctionType)
+	return mono && (nonNull || (isFn && args.Blocks[field.Key]))
 }
 
 // canAutoCallFunctionType reports whether the signature accepts an empty call.

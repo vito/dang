@@ -150,8 +150,13 @@ func effectOf(t hm.Type) *Effect {
 }
 
 func fnTypeOf(t hm.Type) *hm.FunctionType {
-	if nn, ok := t.(hm.NonNullType); ok {
-		t = nn.Type
+	switch tt := t.(type) {
+	case hm.NonNullType:
+		t = tt.Type
+	case hm.NullableFunctionType:
+		// A function that may be null, like a named block parameter
+		// defaulting to null: the same function when it isn't.
+		return tt.Fn
 	}
 	ft, _ := t.(*hm.FunctionType)
 	return ft

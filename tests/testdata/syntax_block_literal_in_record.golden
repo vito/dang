@@ -1,0 +1,10 @@
+[1m[31mError:[0m syntax error: a block with parameters is only an argument for a block parameter, not a record's field
+  [2m[34m--> errors/syntax_block_literal_in_record.dang:3:27[0m
+ [2m    |[0m
+ [2m  1 | # There are no standalone function literals: a block with parameters is[0m
+ [2m  2 | # only an argument.[0m
+ [2m[34m[1m  3 | [0mlet handlers = {{onInput: { v => v }}}
+[2m                                 [31m^^^^^^^^^^[0m
+ [2m  4 | [0m
+ [2m    |[0m
+

@@ -1,0 +1,10 @@
+# A misspelled named block parameter.
+field(
+  label: String!,
+  &onChange(value: String!): String! = null,
+  &render: String! = { label },
+): String! {
+  render
+}
+
+field("x", onChnage: { v => v })
