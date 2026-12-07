@@ -58,6 +58,12 @@ type ElementSpec {
   Raw text content (script, style), written unescaped.
   """
   raw: Boolean! = false
+
+  """
+  Text content only (textarea, whose text is its initial value): its text,
+  and no children.
+  """
+  textOnly: Boolean! = false
 }
 
 let str(name: String!): AttrSpec! { AttrSpec(name) }
@@ -82,8 +88,9 @@ let el(
   attrs: [AttrSpec!]! = [],
   void: Boolean! = false,
   raw: Boolean! = false,
+  textOnly: Boolean! = false,
 ): ElementSpec! {
-  ElementSpec(tag, doc, attrs: attrs, void: void, raw: raw)
+  ElementSpec(tag, doc, attrs: attrs, void: void, raw: raw, textOnly: textOnly)
 }
 
 """
@@ -694,6 +701,7 @@ elements: [ElementSpec!]! = [
       str("dirname"),
       str("form"),
     ],
+    textOnly: true,
   ),
 
   el(
