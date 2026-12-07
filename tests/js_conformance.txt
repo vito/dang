@@ -172,6 +172,7 @@ pass test_import_dang_enum_order.dang
 pass test_import_dang_enum_shadowed.dang
 pass test_import_dang_enum_values.dang
 pass test_import_dang_module.dang
+compile test_import_dang_module_shown.dang: Lib is an import, which on the web target can't be held as a value: select from it where it is used, Lib.<name> (test_import_dang_module_shown.dang:6:19)
 pass test_import_diamond.dang
 graphql test_import_function_shadowing.dang
 graphql test_import_namespace.dang
