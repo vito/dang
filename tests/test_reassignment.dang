@@ -31,6 +31,22 @@ assert { fs.a.b.c == 100 }
 fs.a.b.c += 50
 assert { fs.a.b.c == 150 }
 
+# A compound assignment from itself is not a self-assignment: it doubles.
+fs.a.b.c += fs.a.b.c
+assert { fs.a.b.c == 300 }
+
+# Neither is a write of the field a same-named parameter shadows.
+type Box {
+  filter: String! = "all"
+
+  setFilter(filter: String!): Box! {
+    self.filter = filter
+    self
+  }
+}
+
+assert { Box.setFilter("done").filter == "done" }
+
 # Test copy-on-write semantics
 let original = {{a: {{b: {{c: 1}}}}}}
 let modified = original

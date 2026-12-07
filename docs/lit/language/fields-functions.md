@@ -108,6 +108,27 @@ total = "six"
   nothing shadows it; if a parameter (or local) shadows the field name,
   **field** mutation requires `self.name = ...` — see [#lexical-scope]
 - the type body itself can't reassign the type's fields — see [#field-defaults]
+- assigning a name or path to itself (`x = x`, `a.b = a.b`) does nothing, so
+  it is an error; `x += x` is not one
+
+The usual way to write one is a parameter named like the field it should set:
+the bare name is the parameter, so the field is left as it was.
+
+```dang-failure
+type Box {
+  filter: String! = "all"
+  setFilter(filter: String!): Box! { filter = filter; self }
+}
+```
+
+```dang
+type Box {
+  filter: String! = "all"
+  setFilter(filter: String!): Box! { self.filter = filter; self }
+}
+
+Box.setFilter("done").filter
+```
 
 Assigning a bare function name to a function-valued field *calls* the
 function. Use `&name` to assign the function itself (see *Function

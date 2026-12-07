@@ -1,0 +1,11 @@
+[1m[31mError:[0m assigns self.inner.n to itself, which does nothing
+  [2m[34m--> errors/assign_path_to_itself.dang:10:5[0m
+ [2m    |[0m
+ [2m  8 | [0m
+ [2m  9 |   touch: Box! {[0m
+ [2m[34m[1m 10 | [0m    self.inner.n = self.inner.n
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 11 |     self[0m
+ [2m 12 |   }[0m
+ [2m    |[0m
+

@@ -1,0 +1,10 @@
+# A parameter named like a field shadows it: the bare name assigns the
+# parameter to itself, and the field is left as it was.
+type Box {
+  filter: String! = "all"
+
+  setFilter(filter: String!): Box! {
+    filter = filter
+    self
+  }
+}

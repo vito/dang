@@ -1,0 +1,11 @@
+[1m[31mError:[0m assigning `label` calls it and produces String!; use `&label` to assign the function itself ((): String!)
+  [2m[34m--> errors/assign_block_param_to_itself.dang:7:13[0m
+ [2m    |[0m
+ [2m  5 | [0m
+ [2m  6 |   withLabel(&label: String!): Btn! {[0m
+ [2m[34m[1m  7 | [0m    label = label
+[2m                   [31m^^^^^[0m
+ [2m  8 |     self[0m
+ [2m  9 |   }[0m
+ [2m    |[0m
+
