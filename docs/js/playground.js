@@ -1326,22 +1326,24 @@
       log.textContent = lines.join("\n");
       log.classList.remove("is-empty");
     }
-    // runtimeError is whether the error shown is the running app's, which
-    // its next step that goes well clears, rather than the code's.
-    var runtimeError = false;
-    function showError(label, msg, fromApp) {
-      runtimeError = !!fromApp;
-      errors.className = "dang-playground-output is-error";
+    // The errors to show: the code's (an edit that doesn't load), until the
+    // code loads, and the running app's (a step of it that failed), until
+    // its next step goes well. The app's shows over the code's while both
+    // stand.
+    var codeError = null;
+    var appError = null;
+    function showErrors() {
+      var msg = appError || codeError;
       errors.innerHTML = "";
+      if (!msg) {
+        errors.className = "dang-playground-output is-empty";
+        return;
+      }
+      errors.className = "dang-playground-output is-error";
       var line = document.createElement("div");
       line.className = "dang-playground-error";
-      line.textContent = label + ": " + msg;
+      line.textContent = msg;
       errors.appendChild(line);
-    }
-    function clearError() {
-      runtimeError = false;
-      errors.className = "dang-playground-output is-empty";
-      errors.innerHTML = "";
     }
 
     function storeSnapshot() {
@@ -1375,10 +1377,14 @@
       }
       note(res.log);
       if (res.ok) {
-        if (runtimeError) clearError();
+        if (appError) {
+          appError = null;
+          showErrors();
+        }
         return { status: 200, body: JSON.stringify({ html: res.html, commands: JSON.parse(res.commands) }) };
       }
-      showError("Runtime error", res.error, true);
+      appError = "Runtime error: " + res.error;
+      showErrors();
       return { status: 500, body: res.error };
     }
 
@@ -1421,8 +1427,11 @@
     function load() {
       if (!dang) return;
       var res = dang.appLoad(demoId, editor.value);
+      // What the edit did is the news, not the old app's error.
+      appError = null;
+      codeError = res.ok ? null : (STAGE_LABEL[res.stage] || "Error") + ": " + res.error;
+      showErrors();
       if (res.ok) {
-        clearError();
         pane.classList.remove("is-stale");
         state.textContent = "Running: edit the code to run it again";
         lines = [];
@@ -1431,7 +1440,6 @@
         note(res.log);
         mount(res);
       } else {
-        showError(STAGE_LABEL[res.stage] || "Error", res.error);
         if (running) {
           pane.classList.add("is-stale");
           state.textContent = "Running the last version that ran";
