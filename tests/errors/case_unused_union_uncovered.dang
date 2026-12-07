@@ -1,0 +1,28 @@
+# A case whose value goes nowhere must cover its operand or have an else: a
+# message no arm takes would do nothing, and nothing would say so.
+
+type Add {
+  text: String!
+}
+
+type Toggle {
+  index: Int!
+}
+
+type Rename {
+  index: Int!
+  text: String!
+}
+
+union Msg = Add | Toggle | Rename
+
+type Todos {
+  toggled: Int! = 0
+
+  update(msg: Msg!): Todos! {
+    case (msg) {
+      t: Toggle! => { toggled += 1 }
+    }
+    self
+  }
+}

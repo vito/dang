@@ -18,6 +18,12 @@ package dang
 // call whose callee can only drop its block's result: one whose result type
 // is an unbounded type variable nothing else in its signature has, as
 // `each`'s is.
+//
+// A `case` whose value goes nowhere must also take every value of its
+// operand, or have an else (see Case.uncoveredError): a value no arm takes
+// makes it yield null, which is caught where the result is used, but a
+// statement's result is used nowhere, so the value would silently do
+// nothing. `else => {}` ignores the rest on purpose.
 
 import (
 	"context"
@@ -249,6 +255,127 @@ func dropsBlockResult(ft *hm.FunctionType) bool {
 		}
 	}
 	return true
+}
+
+// uncoveredError refuses c, a case whose value goes nowhere and whose arms
+// may take none of its operand's values (it isn't exhaustive): it names the
+// values they leave out, which would do nothing.
+func (c *Case) uncoveredError(env hm.Env, exprType hm.Type, values []Node) error {
+	missing, closed := c.uncovered(env, exprType, values)
+	if !closed || len(missing) == 0 {
+		return NewInferError(fmt.Errorf("this case on %s has no else, and its value is unused, so a value no arm takes does nothing: add `else => {}` to ignore the rest", exprType), c)
+	}
+	what, ignore := "those do nothing: add arms", "them"
+	if len(missing) == 1 {
+		what, ignore = "it does nothing: add an arm", "it"
+	}
+	return NewInferError(fmt.Errorf("this case covers no %s (of %s), and its value is unused, so %s, or `else => {}` to ignore %s", joinProse(missing, "or"), exprType, what, ignore), c)
+}
+
+// uncovered lists the values of a case's operand, of type exprType, that
+// none of its arms take: the members of a union (by type patterns), the
+// values of an enum or a Boolean (by value patterns, values), and null for
+// a nullable operand without a `null` arm. closed is false for an operand
+// whose values can't all be listed, such as a String or an interface.
+func (c *Case) uncovered(env hm.Env, exprType hm.Type, values []Node) (missing []string, closed bool) {
+	inner, nullable := exprType, true
+	if nn, ok := exprType.(hm.NonNullType); ok {
+		inner, nullable = nn.Type, false
+	}
+	var patterns []hm.Type
+	for _, clause := range c.Clauses {
+		if clause.IsTypePattern() && clause.matchType != nil {
+			patterns = append(patterns, clause.matchType)
+		}
+	}
+	add := func(names ...string) {
+		for _, name := range names {
+			if !slices.Contains(missing, name) {
+				missing = append(missing, name)
+			}
+		}
+	}
+	mod, _ := inner.(*Type)
+	if mod != nil {
+		mod = canonicalModule(mod)
+	}
+	switch {
+	case isUnionType(inner):
+		// An inline union carries nullability on its options.
+		if _, ok := inner.(*hm.UnionType); ok {
+			nullable = false
+		}
+		add(uncoveredMembers(inner, patterns)...)
+	case mod == BooleanType:
+		seen := map[bool]bool{}
+		for _, v := range values {
+			if b, ok := unwrapGrouped(v).(*Boolean); ok {
+				seen[b.Value] = true
+			}
+		}
+		for _, b := range []bool{true, false} {
+			if !seen[b] {
+				add(fmt.Sprint(b))
+			}
+		}
+	case mod != nil && mod.Kind == EnumKind && !mod.IsMeta() && len(enumValueNames(mod)) > 0:
+		seen := map[string]bool{}
+		for _, v := range values {
+			if name, ok := enumPatternValue(env, mod, v); ok {
+				seen[name] = true
+			}
+		}
+		for _, name := range enumValueNames(mod) {
+			if !seen[name] {
+				add(name)
+			}
+		}
+	default:
+		return nil, false
+	}
+	if nullable && !hasNullPattern(values) {
+		add("null")
+	}
+	return missing, true
+}
+
+// isUnionType reports whether t, not null, is an inline or a named union.
+func isUnionType(t hm.Type) bool {
+	if _, ok := unionOptions(t); ok {
+		return true
+	}
+	mod, ok := t.(*Type)
+	return ok && canonicalModule(mod).Kind == UnionKind
+}
+
+// uncoveredMembers names the members of t, a union or one of its members,
+// that the type patterns don't cover (see typeCoveredBy), and null for a
+// nullable option of an inline union.
+func uncoveredMembers(t hm.Type, patterns []hm.Type) []string {
+	if opts, ok := unionOptions(t); ok {
+		var names []string
+		for _, o := range opts {
+			if _, nn := o.(hm.NonNullType); !nn {
+				names = append(names, "null")
+			}
+			names = append(names, uncoveredMembers(hm.NonNullType{Type: unwrapNonNull(o)}, patterns)...)
+		}
+		return names
+	}
+	if typeCoveredBy(t, patterns) {
+		return nil
+	}
+	inner := unwrapNonNull(t)
+	if mod, ok := inner.(*Type); ok && canonicalModule(mod).Kind == UnionKind {
+		var names []string
+		for _, m := range canonicalModule(mod).GetMembers() {
+			names = append(names, uncoveredMembers(m, patterns)...)
+		}
+		if len(names) > 0 {
+			return names
+		}
+	}
+	return []string{inner.String()}
 }
 
 func neverUsed(kind string) string {

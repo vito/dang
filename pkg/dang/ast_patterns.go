@@ -282,6 +282,11 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			}
 		}
 		if !c.exhaustive {
+			if dropped && !c.NoOperand {
+				// Its value goes nowhere, so a value no arm takes does
+				// nothing, and nothing says so (must_use.go).
+				return nil, c.uncoveredError(env, exprType, valuePatterns)
+			}
 			// Nothing guarantees a clause matches, so the case can fall
 			// through and evaluate to null.
 			resultType = nullableControlResultType(resultType)
