@@ -320,7 +320,7 @@ type narrowPath struct {
 // localPath returns the path a read of s starts, when s names an immutable
 // local holding a value.
 func localPath(ctx context.Context, env hm.Env, s *Symbol) *narrowPath {
-	if s.enumValue != nil {
+	if s.enumValue != nil || s.gqlEntry != nil {
 		return nil
 	}
 	frame, ok := resolveBinding(env, s.Name).(*Type)

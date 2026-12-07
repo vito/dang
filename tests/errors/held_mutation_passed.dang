@@ -1,0 +1,9 @@
+# Passing a mutation's object result holds it as well.
+
+import Test
+
+let describe(n: Node!): String! {
+  toString(n.id)
+}
+
+print(describe(Mutation.touchNode(id: "Post:1")))

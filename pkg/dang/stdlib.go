@@ -19,6 +19,7 @@ import (
 func registerStdlib() {
 	registerRandomAndUUID()
 	registerCodecs()
+	registerGraphQL()
 	registerAssert()
 	registerRegexp()
 

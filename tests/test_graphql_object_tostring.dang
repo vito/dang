@@ -8,10 +8,6 @@ assert { toString([primaryUser, secondaryUser]) == "[<User: primaryUser>, <User:
 assert { [primaryUser, secondaryUser].join(" & ") == "<User: primaryUser> & <User: secondaryUser>" }
 assert { `${primaryUser}` == "<User: primaryUser>" }
 
-# A mutation's result isn't sent to be shown; an interface handle shows its
-# declared type.
-assert { toString(Mutation.touchNode(id: "Post:1")) == "<Node: mutation.touchNode(id: …)>" }
-
 # A handle loaded by ID shows the loader's chain.
 assert { toString(favoriteUserID) == "<User: node(id: …)>" }
 

@@ -1,0 +1,283 @@
+package dang
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Khan/genqlient/graphql"
+	"github.com/stretchr/testify/require"
+	"github.com/vito/dang/v2/pkg/ioctx"
+)
+
+const queryTestSchema = `type Query {
+  users(first: Int): [User!]!
+  user(name: String!): User
+  search(query: String!, status: Status): [Result!]!
+}
+
+type User {
+  name: String!
+  rating: Float!
+  status: Status!
+}
+
+type Post {
+  title: String!
+}
+
+union Result = User | Post
+
+enum Status {
+  UP
+  DOWN
+}
+`
+
+// A query block's Query, as the interpreter builds it from a program: its
+// document, its request, and its data decoded from a canned response.
+const queryBlockProgram = `import Test
+
+let who = "a \"b\" <c>"
+
+# Reuse is named fragments: on the import's Query type, spread at the root
+# of a block's selection, and on any other type, anywhere.
+fragment People on Query {{ people: users(first: 2).{{ name, rating }} }}
+fragment Named on User {{ name, status }}
+
+let both = GraphQL.query {
+  Test.{{
+    ...People,
+    one: user(name: who).{{ ...Named }},
+    found: search(query: "z", status: Status.UP).{{ ... on User {{ who: name }}, ... on Post {{ title }} }}
+  }}
+}
+
+let response = "{\"data\": {\"f0\": [{\"name\": \"ann\", \"rating\": 2}], \"f1\": {\"name\": \"bo\", \"status\": \"DOWN\"}, \"f2\": [{\"__typename\": \"User\", \"who\": \"cy\"}, {\"__typename\": \"Post\", \"title\": \"news\"}]}}"
+
+pub doc: String! { both.document }
+
+pub request: String! { both.request }
+
+# The type of a fragment's data is the fragment's name.
+let describe(u: Named!): String! { "${u.name} is ${toString(u.status)}" }
+
+pub decoded: String! {
+  let r = both.decode(response)
+  let kinds = r.found.map { x =>
+    case (x) {
+      u: User! => "user ${u.who}"
+      p: Post! => "post ${p.title}"
+    }
+  }
+  let one = r.one
+  let status = if (one == null) { "none" } else { describe(one) }
+  "${r.people[0]!.name} ${toString(r.people[0]!.rating)}; ${status}; ${kinds.join(", ")}"
+}
+
+# A record of chains is a query too.
+let chained = GraphQL.query { {{ first: user(name: "x").{{ name }}, all: users.{{ name }} }} }
+
+pub chainedDoc: String! { chained.document }
+
+pub failing: String! {
+  let bad = "{\"data\": null, \"errors\": [{\"message\": \"nope\", \"path\": [\"f0\", 0], \"extensions\": {\"code\": \"NOPE\"}}]}"
+  toString(both.decode(bad).people.length) rescue {
+    e: GraphQLError! => "${e.message} at ${e.path.join(".")}: ${e.extensions}"
+  }
+}
+`
+
+const queryBlockWant = `query Query($v0: Int, $v1: String!, $v2: String!, $v3: Status) { f0: users(first: $v0) { name rating } f1: user(name: $v1) { name status } f2: search(query: $v2, status: $v3) { __typename ... on User { who: name } ... on Post { title } } }
+{"api":"Test","query":"query Query($v0: Int, $v1: String!, $v2: String!, $v3: Status) { f0: users(first: $v0) { name rating } f1: user(name: $v1) { name status } f2: search(query: $v2, status: $v3) { __typename ... on User { who: name } ... on Post { title } } }","variables":{"v0":2,"v1":"a \"b\" \u003cc\u003e","v2":"z","v3":"UP"},"operationName":"Query"}
+ann 2.0; bo is DOWN; user cy, post news
+query Query($v0: String!) { f0: user(name: $v0) { name } f1: users { name } }
+nope at f0.0: {"code":"NOPE"}`
+
+// queryBlockFiles are the files of a script, main, importing Test.
+func queryBlockFiles(main string) map[string]string {
+	return map[string]string{
+		"dang.toml":       "[imports.Test]\nschema = \"schema.graphqls\"\n",
+		"schema.graphqls": queryTestSchema,
+		"main.dang":       main,
+	}
+}
+
+// A query block is a Query: its document and variables, named fragments
+// expanded in it, and its data decoded from a response, GraphQL errors
+// raised.
+func TestQueryBlock(t *testing.T) {
+	prints := "\nprint(doc)\nprint(request)\nprint(decoded)\nprint(chainedDoc)\nprint(failing)\n"
+	dir := writeFiles(t, queryBlockFiles(queryBlockProgram+prints))
+	var out bytes.Buffer
+	ctx := ioctx.StdoutToContext(context.Background(), &out)
+	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
+	require.Equal(t, queryBlockWant, strings.TrimSpace(out.String()))
+}
+
+// A fragment's name is the type of what spreading it selects, narrowed by
+// a case or holding narrowed unions of its own.
+func TestQueryBlockFragmentTypes(t *testing.T) {
+	program := `import Test
+
+fragment Named on User {{ name, status }}
+fragment Hits on Query {{ search(query: "z").{{ ... on User {{ name }}, ... on Post {{ title }} }} }}
+
+let describe(u: Named!): String! { "${u.name} is ${toString(u.status)}" }
+let count(h: Hits!): Int! { h.search.length }
+
+let q = GraphQL.query {
+  {{
+    found: search(query: "z").{{ ... on User {{ ...Named }}, ... on Post {{ title }} }},
+    hits: Test.{{ ...Hits }}
+  }}
+}
+
+let response = "{\"data\": {\"f0\": [{\"__typename\": \"User\", \"name\": \"ann\", \"status\": \"UP\"}, {\"__typename\": \"Post\", \"title\": \"news\"}], \"f1\": [{\"__typename\": \"Post\", \"title\": \"x\"}]}}"
+
+pub out: String! {
+  let r = q.decode(response)
+  let found = r.found.map { x =>
+    case (x) {
+      u: User! => describe(u)
+      p: Post! => p.title
+    }
+  }
+  "${found.join(", ")}; ${toString(count(r.hits))}"
+}
+`
+	want := "ann is UP, news; 1"
+	dir := writeFiles(t, queryBlockFiles(program+"\nprint(out)\n"))
+	var out bytes.Buffer
+	ctx := ioctx.StdoutToContext(context.Background(), &out)
+	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
+	require.Equal(t, want, strings.TrimSpace(out.String()))
+}
+
+// A fragment's name is a projection of its condition's type only: another
+// type's data with the same fields isn't one.
+func TestQueryBlockFragmentCondition(t *testing.T) {
+	program := `import Test
+
+fragment UserName on User {{ name }}
+
+let who(u: UserName!): String! { u.name }
+
+let q = GraphQL.query { search(query: "z").{{ ... on User {{ name }}, ... on Post {{ name: title }} }} }
+
+pub out: [String!]! {
+  q.decode("{\"data\": {\"f0\": []}}").map { x =>
+    case (x) {
+      u: User! => who(u)
+      p: Post! => who(p)
+    }
+  }
+}
+`
+	dir := writeFiles(t, queryBlockFiles(program))
+	err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+	require.ErrorContains(t, err, "cannot use Test.Post! as UserName!")
+}
+
+// A chain to a leaf through a nullable field is null when the field is.
+func TestQueryBlockNullChain(t *testing.T) {
+	program := `import Test
+
+let q = GraphQL.query { user(name: "x").status }
+
+pub out: String! { toString(q.decode("{\"data\": {\"f0\": null}}")) }
+`
+	dir := writeFiles(t, queryBlockFiles(program+"\nprint(out)\n"))
+	var out bytes.Buffer
+	ctx := ioctx.StdoutToContext(context.Background(), &out)
+	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
+	require.Equal(t, "null", strings.TrimSpace(out.String()))
+}
+
+// cannedClient answers each query with the data canned for its document,
+// recording the requests.
+type cannedClient struct {
+	mu       sync.Mutex
+	data     map[string]string
+	requests []*graphql.Request
+}
+
+func (c *cannedClient) MakeRequest(ctx context.Context, req *graphql.Request, resp *graphql.Response) error {
+	c.mu.Lock()
+	c.requests = append(c.requests, req)
+	c.mu.Unlock()
+	*resp.Data.(*json.RawMessage) = json.RawMessage(c.data[req.Query])
+	return nil
+}
+
+// GraphQL.run sends a Query from the interpreter, every root field in one
+// request, and returns its data.
+func TestQueryBlockRun(t *testing.T) {
+	schema, err := SchemaFromSDL(queryTestSchema, "schema.graphqls")
+	require.NoError(t, err)
+	client := &cannedClient{data: map[string]string{
+		`query Query($v0: Int, $v1: String!) { f0: users(first: $v0) { name } f1: user(name: $v1) { status } }`: `{"f0": [{"name": "ann"}, {"name": "bo"}], "f1": {"status": "UP"}}`,
+	}}
+	ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Test", Schema: schema, Client: client})
+	var out bytes.Buffer
+	ctx = ioctx.StdoutToContext(ctx, &out)
+	dir := writeFiles(t, map[string]string{"main.dang": `import Test
+
+let n = 2
+let r = GraphQL.run(GraphQL.query {
+  Test.{{ users(first: n).{{ name }}, ann: user(name: "ann").{{ status }} }}
+})
+print(r.users.map { u => u.name }.join(", "))
+print(r.ann!.status)
+`})
+	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
+	require.Equal(t, "ann, bo\nUP\n", out.String())
+	require.Len(t, client.requests, 1)
+	require.Equal(t, map[string]any{"v0": json.Number("2"), "v1": "ann"}, client.requests[0].Variables)
+
+	// An import with a schema and no endpoint has nothing to send it with.
+	dir = writeFiles(t, queryBlockFiles("import Test\n\nprint(GraphQL.run(GraphQL.query { users.{{ name }} }))\n"))
+	err = RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+	require.ErrorContains(t, err, "the GraphQL import Test has no endpoint to send the query to")
+}
+
+// A query block holds a selection, and the checker says so.
+func TestQueryBlockRefused(t *testing.T) {
+	for name, tc := range map[string]struct{ body, want string }{
+		"computing with the data": {
+			"users.{{name}}.length",
+			"a query block only describes what to fetch, and .length computes with the data",
+		},
+		"computing a record field": {
+			"{{ n: \"${who}!\" }}",
+			"a query block only describes what to fetch",
+		},
+		"statements": {
+			"let n = \"x\"\n  users.{{name}}",
+			"a query block holds one selection, not statements",
+		},
+		"an object without a selection": {
+			"{{ us: users }}",
+			"users is a GraphQL object, not data: select its fields",
+		},
+		"a local GraphQL value": {
+			"held.{{name}}",
+			"held is not a root field of a GraphQL import",
+		},
+		"an argument querying GraphQL": {
+			"user(name: users.{{name}}[0]!.name).{{status}}",
+			"an argument is evaluated where the query is made, so it can't query GraphQL itself",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := "import Test\n\nlet who = \"x\"\n\nlet held = users\n\npub q = GraphQL.query {\n  " + tc.body + "\n}\n"
+			dir := writeFiles(t, queryBlockFiles(src))
+			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}

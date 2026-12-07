@@ -1,0 +1,8 @@
+# A `!` before a mutation's selection holds its nullable result: the
+# assertion goes after the selection.
+
+import Test
+
+let updated = Mutation.updateUser(id: "User:1", input: UpdateUserInput)!.{{name}}
+
+print(updated.name)

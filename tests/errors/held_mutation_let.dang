@@ -1,0 +1,8 @@
+# A mutation's object result can't be held: each read of the handle would
+# send the mutation again. Its data is selected where it is called.
+
+import Test
+
+let touched = Mutation.touchNode(id: "Post:1")
+
+print(touched.id)

@@ -1,0 +1,9 @@
+# A `!` before a mutation's selection asserts the object, which ends the
+# expression there: the mutation's result is held. touchNode's is non-null
+# already, so the `!` is dropped.
+
+import Test
+
+let touched = Mutation.touchNode(id: "Post:1")!.{{id}}
+
+print(touched.id)
