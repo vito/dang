@@ -2,8 +2,7 @@
 # Handler is covariant in m, and decoding takes an m.
 import View
 
-type Ping {
-}
+type Ping {}
 
 let noDecoding(&f(e: String!): Ping!): Handler[Ping!]! { Handler("never") }
 
