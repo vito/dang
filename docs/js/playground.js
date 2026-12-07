@@ -1326,7 +1326,11 @@
       log.textContent = lines.join("\n");
       log.classList.remove("is-empty");
     }
-    function showError(label, msg) {
+    // runtimeError is whether the error shown is the running app's, which
+    // its next step that goes well clears, rather than the code's.
+    var runtimeError = false;
+    function showError(label, msg, fromApp) {
+      runtimeError = !!fromApp;
       errors.className = "dang-playground-output is-error";
       errors.innerHTML = "";
       var line = document.createElement("div");
@@ -1335,6 +1339,7 @@
       errors.appendChild(line);
     }
     function clearError() {
+      runtimeError = false;
       errors.className = "dang-playground-output is-empty";
       errors.innerHTML = "";
     }
@@ -1370,9 +1375,10 @@
       }
       note(res.log);
       if (res.ok) {
+        if (runtimeError) clearError();
         return { status: 200, body: JSON.stringify({ html: res.html, commands: JSON.parse(res.commands) }) };
       }
-      showError("Runtime error", res.error);
+      showError("Runtime error", res.error, true);
       return { status: 500, body: res.error };
     }
 
