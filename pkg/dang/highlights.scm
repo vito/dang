@@ -25,6 +25,10 @@
   (catch_token)
   (rescue_token)
   (raise_token)
+  (emit_token)
+  (emits_token)
+  (handle_token)
+  (collect_token)
   (return_token)
 
   (and_token)
