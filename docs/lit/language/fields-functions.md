@@ -220,8 +220,10 @@ Arguments can be named, positional, or both:
 [add(a: 10, b: 20), add(10, 20), add(10, b: 20)]
 ```
 
-Positional arguments come first, then named ones. The same rule applies to
-directive applications:
+Positional arguments come first, then named ones. A block parameter other
+than the last (a named block parameter, see [#named-block-params]) is passed
+by name only, as a block or a `&fn` reference: positions skip it. The same
+ordering rule applies to directive applications:
 
 ```dang-failure
 add(a: 10, 20)

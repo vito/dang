@@ -184,5 +184,6 @@ Notable productions:
 - `Emit`: `'emit' Form` is a `Form`; `Collect`: `'collect' Type Block` is a `Term`. A signature's row follows its result type: `f(...): T emits A | B` (types.md "Emits").
 - `SelectOrCall`: `Term '.' (ObjectSelection | FieldId ArgValues? BlockArg?)` — field path; zero-arg fields auto-call.
 - `BlockArg`: `'{' (BlockParams '=>')? Expr (Sep Expr)* '}'` — trailing block on a call; params optional.
+- `KeyValue`: `key ':' (ParamBlockArg / Form)` — a named argument; `ParamBlockArg` is a block with params (`{ v => ... }`), for a named block parameter.
 - `ObjectSelection`: `'{{' ... '}}'` after a `.` — a `FieldSelection` list (`user.{{name, posts.{{title}}}}`) or a list of `InlineFragment`s for unions/interfaces. A field may carry a GraphQL-style alias (`user.{{full: name}}`); a bare field is shorthand for `name: name`.
 - `InlineFragment`: `'...' 'on' Symbol ('{{' FieldSelection* '}}' | '!'?)` — type-narrowing in a selection; the field set uses double braces like any selection.
