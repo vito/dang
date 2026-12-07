@@ -95,40 +95,26 @@ type Load {
 """
 The message the app starts with.
 """
-type Begin {
-}
+type Begin {}
 
 """
 A timer went off: time to ask the time again.
 """
-type Tick {
-}
+type Tick {}
 
 """
 The host's answer to now: the time, and the visitor's UTC offset.
 """
-type Ticked {
-  time: DateTime!
-  offsetMinutes: Int!
-}
+type Ticked { time: DateTime!; offsetMinutes: Int! }
 
 """
 The auto-refresh setting stored by an earlier visit, if any.
 """
-type AutoLoaded {
-  saved: String
-}
+type AutoLoaded { saved: String }
 
-type SetAuto {
-  on: Boolean!
-}
-
-type Refresh {
-}
-
-type RefreshRepo {
-  repo: String!
-}
+type SetAuto { on: Boolean! }
+type Refresh {}
+type RefreshRepo { repo: String! }
 
 """
 A page of my open PRs (in repo, or all of them if it's ""), with who I am
@@ -144,43 +130,19 @@ type MinePage {
   mergedTotal: Int!
 }
 
-type HistoryPage {
-  merges: [DateTime!]!
-  total: Int!
-  next: String
-}
+type HistoryPage { merges: [DateTime!]!; total: Int!; next: String }
 
 """
 A load failed: of repo, or of everything if it's "".
 """
-type Failed {
-  repo: String!
-  message: String!
-}
+type Failed { repo: String!; message: String! }
 
-type Pick {
-  filter: StateFilter!
-}
-
-type Search {
-  text: String!
-}
-
-type PickRepo {
-  repo: String!
-}
-
-type ShowDrafts {
-  on: Boolean!
-}
-
-type ShowMerged {
-  on: Boolean!
-}
-
-type Expand {
-  key: String!
-}
+type Pick { filter: StateFilter! }
+type Search { text: String! }
+type PickRepo { repo: String! }
+type ShowDrafts { on: Boolean! }
+type ShowMerged { on: Boolean! }
+type Expand { key: String! }
 
 union Msg = Begin | Tick | Ticked | AutoLoaded | SetAuto | Refresh | RefreshRepo | MinePage | HistoryPage | Failed | Pick | Search | PickRepo | ShowDrafts | ShowMerged | Expand
 
