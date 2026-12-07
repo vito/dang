@@ -5,24 +5,11 @@ import Test
 # An app fetching the same query written two ways: as a GraphQL expression,
 # which on the web target is the query it describes, and as the query block
 # of the same body.
-type Implicit {
-}
-
-type Explicit {
-}
-
-type Version {
-}
-
-type Named {
-  by: String!
-  name: String!
-}
-
-type Versioned {
-  version: String!
-}
-
+type Implicit {}
+type Explicit {}
+type Version {}
+type Named { by: String!; name: String! }
+type Versioned { version: String! }
 union Msg = Implicit | Explicit | Version | Named | Versioned
 
 type Pair implements Component[Msg!] {

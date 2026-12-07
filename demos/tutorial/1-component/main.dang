@@ -1,13 +1,8 @@
 import HTML
 import Live
 
-type Draft {
-  name: String!
-}
-
-type Add {
-}
-
+type Draft { name: String! }
+type Add {}
 union Msg = Draft | Add
 
 type People implements Component[Msg!] {

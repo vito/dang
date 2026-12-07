@@ -26,16 +26,12 @@ import Live
 
 The messages are types, one for each thing that can happen, joined in a
 union (see [#interfaces-unions]): the name being typed, and asking to add
-it.
+it. Each is short enough to declare on one line, with what it carries
+between the braces, or nothing:
 
 ```dang
-type Draft {
-  name: String!
-}
-
-type Add {
-}
-
+type Draft { name: String! }
+type Add {}
 union Msg = Draft | Add
 ```
 

@@ -155,9 +155,7 @@ import Test
 
 fragment Greeting on Query {{ me: primaryUser.{{ name }} }}
 
-type Greeted {
-  text: String!
-}
+type Greeted { text: String! }
 
 let greeting = Test.{{ ...Greeting }}   # GraphQL.Query[Greeting]!: nothing sent
 
@@ -246,18 +244,9 @@ response; `.map`, `.rescuing` and `.andThen` work as they do for a query.
 import Live
 import Test
 
-type Renamed {
-  name: String!
-}
-
-type Removed {
-  id: ID!
-}
-
-type Failed {
-  reason: String!
-}
-
+type Renamed { name: String! }
+type Removed { id: ID! }
+type Failed { reason: String! }
 union Msg = Renamed | Removed | Failed
 
 # A GraphQL.Mutation, of the renamed user's name: nothing is sent here.
