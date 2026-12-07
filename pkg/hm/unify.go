@@ -125,6 +125,16 @@ func assignableAssuming(have, want Type, allowCoercion bool, assumed *assumption
 		return bindNullableVar(haveNTV, want)
 	}
 	if wantNTV, ok := want.(NullableTypeVariable); ok {
+		if !wantNTV.IsRigid() && varOf(have) < 0 && !occursCheck(wantNTV.TypeVariable, have) {
+			// A value of T where an a? is wanted: a is T!, the most a
+			// can be. A parameter `x: a = null` (an a or nothing) is a?,
+			// so an argument that may be null doesn't make a nullable.
+			subs := NewSubs()
+			if err := bind(subs, wantNTV.TypeVariable, NonNull(have)); err != nil {
+				return nil, err
+			}
+			return subs, nil
+		}
 		subs, err := bindNullableVar(wantNTV, have)
 		if _, ok := err.(UnificationError); ok {
 			// bindNullableVar reports the variable as the value; it is the

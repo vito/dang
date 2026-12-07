@@ -48,3 +48,20 @@ func TestRigidVariablesStayNonNullable(t *testing.T) {
 		}
 	}
 }
+
+// A value where a flexible variable's nullable form a? is wanted makes a
+// its non-null form: a parameter `x: a = null` takes an a or nothing, so an
+// argument that may be null says a is what it is when it isn't.
+func TestNullableFormBindsNonNull(t *testing.T) {
+	a := FreshVar(0)
+	intType := simpleType("Int")
+	for _, have := range []Type{intType, NonNullType{Type: intType}} {
+		subs, err := Assignable(have, NullableTypeVariable{TypeVariable: a})
+		if err != nil {
+			t.Fatalf("%s as a?: %v", have, err)
+		}
+		if got, ok := subs[a]; !ok || !got.Eq(NonNullType{Type: intType}) {
+			t.Errorf("%s as a?: a should be Int!, got %v", have, subs)
+		}
+	}
+}
