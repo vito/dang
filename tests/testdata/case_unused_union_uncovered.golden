@@ -1,0 +1,11 @@
+[1m[31mError:[0m this case covers no Add or Rename (of Msg!), and its value is unused, so those do nothing: add arms, or `else => {}` to ignore them
+  [2m[34m--> errors/case_unused_union_uncovered.dang:23:5[0m
+ [2m    |[0m
+ [2m 21 | [0m
+ [2m 22 |   update(msg: Msg!): Todos! {[0m
+ [2m[34m[1m 23 | [0m    case (msg) {
+[2m           [31m^^^^^^^^^^^^[0m
+ [2m 24 |       t: Toggle! => { toggled += 1 }[0m
+ [2m 25 |     }[0m
+ [2m    |[0m
+
