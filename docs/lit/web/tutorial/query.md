@@ -92,6 +92,14 @@ The app starts with `Load`:
 let live = start(People, init: Load)
 ```
 
+In this page the app's `Demo` is the same server, run in the page: the app
+starts, sends its query, and lists the two users the server answers with.
+Beneath it are the requests the server took. The editor checks the query
+against `Demo`'s schema, as `dang check` does: select a field it lacks,
+`users.{{nam}}`, and the error says so.
+
+\dang-app-from-fences
+
 Serve it again. `dang serve people` starts the server, and the page shows
 its two users. Compiled to JS, the page posts the query to `dang serve`,
 which sends it on with the endpoint and credentials `dang.toml` configures,

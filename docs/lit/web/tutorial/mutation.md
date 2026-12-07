@@ -103,5 +103,12 @@ type People implements Component[Msg!] {
 let live = start(People, init: Load)
 ```
 
+Add a name below: the mutation goes to the server, then the query chained
+on it, as the requests beneath the app show, and the list has the new name.
+The server keeps it while you edit the app, as a server keeps running while
+its app changes; Reset starts both over.
+
+\dang-app-from-fences
+
 Serve it again, and add a name: it stays when the page reloads, and every
 visitor sees it, until the server stops (it keeps its users in memory).

@@ -99,6 +99,16 @@ print(after.html)
 after.commands
 }}}
 
+Here it is: Run runs it in this page. Type a name and add it. The editor
+holds the whole of `main.dang`, the code above. Edit it and the app runs
+again as you type, or says why it can't, running the last version that did
+until the code checks again. Make the list greet, `li("Hello, ${n}!")`, or
+start it with someone in it, `names: [String!]! = ["Ada"]`. Each run starts
+the app over: the list is kept nowhere but in its state. Reset puts the code
+back.
+
+\dang-app-from-fences
+
 ## Serve it {#web-app-serve}
 
 ```sh
