@@ -4,7 +4,7 @@
 
 \dang-app-file{../../../../demos/tutorial/1-component/main.dang}
 
-Type a name and add it. Try greeting each one, `li("Hello, ${n}!")`.
+Type a name and add it. Try greeting each one, `li("Hello, ${name}!")`.
 
 The app is a *component*, from the standard module `Web`: its fields are
 its state, `update` makes the next state from each message, and `view`
@@ -15,7 +15,9 @@ renders the state with `HTML`'s elements, one function per tag (see
   [#interfaces-unions]), which `Component[Msg!]` is generic in (see
   [#generics]).
 - The view's handlers send them: `onSubmit: Add` when the form is
-  submitted, and `onInput: { v => Draft(v) }` with the input's text.
+  submitted, and `onInput: Draft` with the input's text. A handler takes a
+  block, `{ text => Draft(text) }`, or a function in its place, like
+  `Draft`'s constructor.
 - `update` changes a copy of the state, which it returns as `self`: values
   are immutable (see [#mutation]).
 - `emit focus("input")` asks the host to focus the input. It's a

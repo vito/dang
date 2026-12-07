@@ -12,7 +12,7 @@ step's.
 - `mutate { Mutation.createUser(...).{{id}} }` is a command sending what
   its block, a *mutation block*, describes, the input built with
   `CreateUserInput(...)` (see [#mutation-blocks]).
-- `.andThen { u => everyone }` sends the query once the mutation has
+- `.andThen { created => everyone }` sends the query once the mutation has
   answered, so it reads what the mutation wrote, and `.rescuing` makes
   `Failed` of an error in either.
 - `everyone` makes `Loaded`, yet is a `Cmd[Msg!]`: `Cmd` is covariant (see
