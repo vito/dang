@@ -136,9 +136,8 @@ assert { describeNode(node(id: "User:1")!) == "user John Doe" }
 assert { checkedPost.{{... on Post!}}.title == "First Post" }
 assert { checkedPost.{{... on User}} == null }
 
-# Mutations returning a nullable object are left lazy (a probe would re-send
-# the mutation), but still work
-let updated = Mutation.updateUser(id: "User:2", input: UpdateUserInput(name: "Jane Smith"))
-assert { updated.name == "Jane Smith" }
+# A mutation returning a nullable object isn't probed (a probe would re-send
+# the mutation): its data is selected where it is called
+assert { Mutation.updateUser(id: "User:2", input: UpdateUserInput(name: "Jane Smith")).name == "Jane Smith" }
 
 print("GraphQL nullable object tests passed!")

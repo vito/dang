@@ -78,8 +78,24 @@ func (t *RescueExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			EmitInferWarning(ctx, t, "try/catch was replaced by postfix `rescue`; attach `rescue` to an expression or block — run `dang fmt -w` to migrate")
 		}
 
+		// A rescue whose value goes nowhere hands that on to its operand
+		// and its clauses (must_use.go).
+		dropped := isDropped(ctx, t)
+		tail := func(n Node, infer func(context.Context) (hm.Type, error)) (hm.Type, error) {
+			if !dropped {
+				return infer(ctx)
+			}
+			typ, err := infer(withDropped(ctx, n))
+			if err == nil {
+				err = droppedValue(ctx, n, typ)
+			}
+			return typ, err
+		}
+
 		// Writes before a raise in the operand reach the code after it.
-		bodyType, err := t.Operand.Infer(withinRescue(ctx), env, fresh)
+		bodyType, err := tail(t.Operand, func(ctx context.Context) (hm.Type, error) {
+			return t.Operand.Infer(withinRescue(ctx), env, fresh)
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -87,7 +103,9 @@ func (t *RescueExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		// Fallback form: `expr rescue fallback` merges the two types the
 		// same way an else clause would.
 		if t.Fallback != nil {
-			fallbackType, err := t.Fallback.Infer(ctx, env, fresh)
+			fallbackType, err := tail(t.Fallback, func(ctx context.Context) (hm.Type, error) {
+				return t.Fallback.Infer(ctx, env, fresh)
+			})
 			if err != nil {
 				return nil, err
 			}
@@ -156,7 +174,9 @@ func (t *RescueExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 				clauseType, err = WithInferErrorHandling(clause, func() (hm.Type, error) {
 					clauseEnv := env.Clone()
 					clauseEnv = clauseEnv.Add(clause.Binding, hm.NewScheme(nil, clause.matchType))
-					return clause.Expr.Infer(ctx, clauseEnv, fresh)
+					return tail(clause.Expr, func(ctx context.Context) (hm.Type, error) {
+						return clause.Expr.Infer(ctx, clauseEnv, fresh)
+					})
 				})
 				if err != nil {
 					return nil, err
@@ -198,7 +218,9 @@ func (t *RescueExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 					if clause.Binding != "" {
 						clauseEnv = clauseEnv.Add(clause.Binding, hm.NewScheme(nil, errorType))
 					}
-					return clause.Expr.Infer(ctx, clauseEnv, fresh)
+					return tail(clause.Expr, func(ctx context.Context) (hm.Type, error) {
+						return clause.Expr.Infer(ctx, clauseEnv, fresh)
+					})
 				})
 				if err != nil {
 					return nil, err

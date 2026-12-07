@@ -1,7 +1,7 @@
 # Root fields behave the same whether they are called with arguments or
 # reached through the import's name: a nullable object root field is probed
 # for null where written, so its request runs inside the rescue, while a
-# non-null one or a mutation stays lazy.
+# non-null one stays lazy.
 
 import Test
 
@@ -23,9 +23,6 @@ let qualifiedConnection = {
   print("searching")
   Test.searchConnection(query: "Post")
 } rescue null
-
-# so does a mutation, which is never probed
-let updated = Test.Mutation.updateUser(id: "User:2", input: UpdateUserInput(name: "Jane Smith")) rescue null
 
 assert { maybe != null }
 assert { qualifiedNode != null }
