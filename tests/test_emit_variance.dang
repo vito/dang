@@ -65,8 +65,7 @@ type At {
   msg: CMsg!
 }
 
-type Reset {
-}
+type Reset {}
 
 union PMsg = At | Reset
 
