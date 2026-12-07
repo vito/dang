@@ -200,16 +200,17 @@ c = c.withEnv(name: "A", value: "b")`))
 	require.Zero(t, client.count())
 }
 
+// A mutation's object result can't be held, so an entry can't show one
+// (forcing it would send the mutation again): it is refused before it runs.
 func TestDescribeNeverForcesMutations(t *testing.T) {
 	ctx, client := fakeGraphQLContext(t, true)
 	m, err := LoadDir(ctx, t.TempDir(), LoadOptions{})
 	require.NoError(t, err)
 	defer m.Close()
 
-	val, typ, err := m.Eval(ctx, "", `Mutation.createContainer(name: "a")`)
-	require.NoError(t, err)
-	require.Equal(t, `Test.Container! = <Container: mutation.createContainer(name: …)> (not forced: it would send the mutation again)`,
-		Describe(ctx, val, typ, DescribeOptions{Force: true}))
+	_, _, err = m.Eval(ctx, "", `Mutation.createContainer(name: "a")`)
+	require.Error(t, err)
+	require.Equal(t, PitfallHeldMutation, PitfallOf(err))
 	require.Zero(t, client.count())
 }
 

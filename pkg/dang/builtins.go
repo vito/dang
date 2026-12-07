@@ -458,6 +458,12 @@ func (b *StaticMethodBuilder) Params(pairs ...any) *StaticMethodBuilder {
 	return b
 }
 
+// Block sets the expected block argument type
+func (b *StaticMethodBuilder) Block(fnType *hm.FunctionType) *StaticMethodBuilder {
+	b.def.BlockType = fnType
+	return b
+}
+
 // Returns sets the return type
 func (b *StaticMethodBuilder) Returns(typ hm.Type) *StaticMethodBuilder {
 	b.def.ReturnType = typ

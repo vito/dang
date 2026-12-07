@@ -712,6 +712,21 @@ func diagnoseAssignment(have, want hm.Type) error {
 			}
 		}
 	}
+	if isGraphQLOperation(haveMod) && isGraphQLOperation(wantMod) && haveMod.Origin() != wantMod.Origin() {
+		// A Query and a Mutation have the same members, and neither is the
+		// other: what takes a query may send it again.
+		if isGraphQLMutation(haveMod) {
+			return fmt.Errorf("cannot use %s as %s: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or a host", have, want)
+		}
+		return fmt.Errorf("cannot use %s as %s: a query is not a mutation: a query is fetched, by GraphQL.run or a host", have, want)
+	}
+	if haveMod.Named == "" && wantMod.Kind == InputKind {
+		// A record written where the input is expected is typed as one
+		// (see ObjectLiteral.expectedInput); this one was made elsewhere,
+		// as a record of its own, which must match the input exactly.
+		return fmt.Errorf("cannot use %s as %s: %s; a record is checked as the input only where it is written as one, so write it there, or with %s(...)",
+			have, want, inputMismatch(haveMod, wantMod), wantMod.Named)
+	}
 	if len(issues) == 0 && wantMod.isStructural() && haveMod.Named != "" {
 		// An interface declared in Dang takes a type of its shape, which
 		// this one isn't, though no public field says why (see
@@ -727,8 +742,6 @@ func diagnoseAssignment(have, want hm.Type) error {
 			// Each field matches on its own here (see diagnoseRecord), so
 			// the fields must share type variables differently.
 			return fmt.Errorf("cannot use %s as %s: record fields must have exactly the same types, and these fields' types share type variables differently", have, want)
-		case haveMod.Named == "" && wantMod.Kind == InputKind:
-			return fmt.Errorf("cannot use %s as %s: a record's fields and their types must match the input's exactly, nullability included", have, want)
 		case haveMod.Named == "":
 			// Named types are nominal; a record never stands in for one.
 			return fmt.Errorf("cannot use %s as %s: a record can't stand in for %s, even with the same fields",
@@ -750,6 +763,26 @@ func diagnoseAssignment(have, want hm.Type) error {
 	}
 	haveStr, wantStr := twinStrings(have, want)
 	return fmt.Errorf("cannot use %s as %s:\n  - %s", haveStr, wantStr, strings.Join(issues, "\n  - "))
+}
+
+// inputMismatch names the first field record differs from input in.
+func inputMismatch(record, input *Type) string {
+	for name, scheme := range input.Bindings(PublicVisibility) {
+		want, _ := scheme.Type()
+		s, ok := record.LocalSchemeOf(name)
+		if !ok {
+			return fmt.Sprintf("it has no field %q", name)
+		}
+		if have, _ := s.Type(); !have.Eq(want) {
+			return fmt.Sprintf("its field %q is %s, the input's %s", name, have, want)
+		}
+	}
+	for name := range record.Bindings(PublicVisibility) {
+		if _, ok := input.LocalSchemeOf(name); !ok {
+			return fmt.Sprintf("%s has no field %q", input, name)
+		}
+	}
+	return "its fields differ from the input's"
 }
 
 // walkAssignment unwraps matched NonNull/List wrappers and, when it
@@ -1745,7 +1778,7 @@ func decodedKind(raw any) string {
 		return "null"
 	case string:
 		return "string"
-	case DataNumber:
+	case DataNumber, json.Number:
 		return "number"
 	case bool:
 		return "boolean"

@@ -70,42 +70,8 @@ let unmatched = case (favoriteNode) {
 }
 assert { unmatched == "not a user" }
 
-# A handle reached through a mutation keeps its interface type: resolving it
-# would re-send the mutation. A pattern its interface type satisfies still
-# matches...
-let touched = Mutation.touchNode(id: "Post:1")
-let touchedNode = case (touched) {
-  n: Node! => "node " + toString(n.id)
-}
-assert { touchedNode == "node Post:1" }
-
-# ...but a concrete pattern can't be decided, so it raises rather than
-# falling through to a later arm or else: the value may well be a Post.
-let touchedPost = {
-  case (touched) {
-    p: Post! => p.title
-    else => "unresolved"
-  }
-} rescue {
-  e: RuntimeError! => e.message
-}
-assert { touchedPost.contains("cannot match type pattern Post against a Node reached through mutation touchNode") }
-
-# Patterns covering every member of a mutation-returned union type-check as
-# exhaustive, and raise the same way instead of matching nothing.
-let touchedKind = {
-  case (Mutation.touchResult(id: "Post:1")) {
-    u: User! => "user " + u.name
-    p: Post! => "post " + p.title
-  }
-} rescue {
-  e: RuntimeError! => e.message
-}
-assert { touchedKind.contains("cannot match type pattern User against a SearchResult reached through mutation touchResult") }
-# The hint names a fragment for every type pattern.
-assert { touchedKind.contains(".{{ ... on User {{ ... }}, ... on Post {{ ... }} }}") }
-
-# An inline fragment selection on the mutation call discriminates it in the
+# A mutation's result can't be held as a handle, so `case` matches its data:
+# an inline fragment selection on the mutation call discriminates it in the
 # one request.
 let selected = case (Mutation.touchResult(id: "Post:1").{{... on User {{ name }}, ... on Post {{ title }}}}) {
   u: User! => "user " + u.name

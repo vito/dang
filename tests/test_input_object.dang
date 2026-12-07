@@ -21,3 +21,9 @@ assert {
 }
 assert { toString(Mutation) == "module Test.Mutation" }
 assert { toString(Test) == "module Test" }
+
+# Written where the input is expected, a record is checked as one, so its
+# enum values may be bare.
+let sortedByName = sortedUsers(sort: {{field: NAME, direction: ASC}}).{{name}}
+
+assert { sortedByName[0].name == "John Doe" }
