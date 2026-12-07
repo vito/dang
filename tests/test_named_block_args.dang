@@ -269,4 +269,38 @@ firstX(xs: [String!]!): String! {
 assert { firstX(["a", "x"]) == "found" }
 assert { firstX(["a", "b"]) == "no,no" }
 
+# By name, the trailing block's result is typed by what the call is expected
+# to give, as after the call.
+type Box[t] { v: t }
+type Left {}
+type Right {}
+union Side = Left | Right
+
+many[b](n: Int!, &f: b): [b]! { [f, f] }
+
+let after: [Box[Side!]!]! = many(2) { Box(Left) }
+let named: [Box[Side!]!]! = many(2, f: { Box(Left) })
+
+assert { after.length == named.length }
+
+# Through an interface whose implementation orders its parameters otherwise.
+interface Clicker {
+  click(n: Int!, m: Int!, &label: String!): String!
+}
+
+type Reordered implements Clicker {
+  click(m: Int!, n: Int!, &label: String!): String! { `${label}:${n}:${m}` }
+}
+
+let rc: Clicker! = Reordered
+assert { rc.click(1, 2) { "x" } == "x:1:2" }
+assert { rc.click(1, 2, label: { "y" }) == "y:1:2" }
+
+# The trailing block's default sees every parameter: wherever it's declared,
+# `dang fmt` puts it last. (A named block parameter's sees the ones before
+# it, and outer bindings for the names of later ones: see laterDefault.)
+blockFirst(later: Int!, &k: Int! = { later * 2 }): Int! { k + later }
+
+assert { blockFirst(5) == 15 }
+
 print("Named block argument tests passed!")

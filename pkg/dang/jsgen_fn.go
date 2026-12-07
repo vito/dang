@@ -952,7 +952,9 @@ func (g *jsGen) ifaceAliasJS() string {
 					}
 				}
 				if f.BlockParam != nil && block {
-					args = append(args, "$blk")
+					// Named as in params: "$" + "$blk", which no parameter
+					// "$name" can be.
+					args = append(args, "$$blk")
 				}
 			} else {
 				// A stored function, or a method of another shape: called

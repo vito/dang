@@ -779,9 +779,13 @@ func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.F
 		return nil, false, err
 	}
 	block.toDang = effectOf(ft) != nil
-	if key == c.blockKey && dropsBlockResult(ft) {
-		// The trailing block, by name: see inferBlockArg.
-		ctx = withDropped(ctx, block.BodyNode)
+	if key == c.blockKey {
+		// The trailing block, by name: checked as after the call (see
+		// inferCallChecked and inferBlockArg).
+		block.resultHint = c.blockResultHint(ctx, ft)
+		if dropsBlockResult(ft) {
+			ctx = withDropped(ctx, block.BodyNode)
+		}
 	}
 	have, err := block.Infer(ctx, env, fresh)
 	if err != nil {
@@ -1044,15 +1048,32 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 		for i, f := range recordType.Fields {
 			params[i] = f.Key
 		}
-		if recordType.Trailing != "" && callee.Block() != nil && !slices.Contains(params, recordType.Trailing) {
-			// The trailing block may be passed by name too.
-			params = append(params, recordType.Trailing)
+		// A block (or a function) for a builtin's trailing block, which has
+		// no name to pass it by? Not one with more parameters than the
+		// trailing block takes.
+		forTrailing := false
+		if trailing := callee.Block(); trailing != nil {
+			if recordType.Trailing != "" {
+				// The trailing block may be passed by name.
+				if !slices.Contains(params, recordType.Trailing) {
+					params = append(params, recordType.Trailing)
+				}
+			} else {
+				switch v := unwrapGrouped(value).(type) {
+				case *FunctionRef, *Block:
+					forTrailing = true
+				case *BlockArg:
+					rec, _ := trailing.Arg().(*RecordType)
+					forTrailing = rec != nil && len(v.Args) <= len(rec.Fields)
+				}
+			}
 		}
 		return value, nil, nil, false, c.unknownArgInferError(&unknownArgError{
 			Callee:    calleeDisplayName(c.Fun),
 			Name:      key,
 			Params:    params,
 			BlockOnly: callee.Block() != nil,
+			Block:     forTrailing,
 		}, value)
 	}
 
