@@ -220,6 +220,7 @@ pass test_graphql_scalar_data.dang
 compile test_graphql_selection_aliases.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
 pass test_greater_equal.dang
 pass test_greater_than.dang
+pass test_html_handlers.dang
 pass test_implicit_underscore.dang
 pass test_import_builtin_names.dang
 pass test_import_dang_enum_names.dang

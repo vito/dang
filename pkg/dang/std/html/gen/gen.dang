@@ -12,8 +12,61 @@ let keywords = [
   "raise", "if", "else", "pub", "let",
 ]
 
-# Parameters every tag function has besides its attributes'.
-let reserved = ["text", "dataset", "aria", "attrs", "on", "children"]
+# Parameters every tag function has besides its attributes' and events'.
+let reserved = ["text", "dataset", "aria", "attrs", "children"]
+
+# An event a tag function takes a handler for: name: the message to send, or
+# &name(...): a block making it of what the event carries (see HTML's
+# events.dang). A tag is generic in m, the messages of its element: a
+# message `name: m = null` is an m or nothing, so leaving it out, or passing
+# one that may be null, says nothing of m.
+type EventSpec {
+  name: String!
+  decl: String!
+}
+
+let message(name: String!): EventSpec! { EventSpec(name, "${name}: m = null") }
+
+let valued(name: String!, param: String!): EventSpec! {
+  EventSpec(name, "&${name}(${param}): m = null")
+}
+
+# The events every element takes: a click, a double click or a key pressed
+# in it or in what it holds (they bubble).
+let globalEvents = [
+  message("onClick"),
+  message("onDblclick"),
+  EventSpec("onKeydown", "onKeydown: Map[m] = null"),
+]
+
+# The fields, which have a value, and the elements grouping them, which their
+# input and change events bubble to.
+let fieldEvents = ["input", "textarea", "select", "form", "fieldset"]
+
+# The events only some elements take.
+let events(tag: String!): [EventSpec!]! {
+  let submit = if (tag == "form") { [message("onSubmit")] } else { [] }
+  let fields = if (fieldEvents.contains(tag)) {
+    [valued("onInput", "value: String!"), valued("onChange", "value: String!")]
+  } else {
+    []
+  }
+  # A checkbox's own: a group's handler couldn't tell which one changed.
+  let check = if (tag == "input") {
+    [valued("onCheck", "checked: Boolean!")]
+  } else {
+    []
+  }
+  fields + check + submit + globalEvents
+}
+
+# The handler a tag without children takes as its trailing block, the one
+# written most: input(value: d) { v => Draft(v) }. A tag with children takes
+# those after the call, and only a block parameter can trail (onClick and
+# onSubmit are messages), so the others have none.
+let trailingEvent(tag: String!): String {
+  if (tag == "input" or tag == "textarea") { "onInput" } else { null }
+}
 
 let docQuotes = "\"\"\""
 
@@ -74,7 +127,10 @@ let genEnum(e: EnumSpec!): String! {
 
 let genElement(e: ElementSpec!): String! {
   let attrs = e.attrs + globalAttrs
-  let names = attrs.map { a => paramName(a.name) } + reserved
+  let tagEvents = events(e.tag)
+  let names = attrs.map { a => paramName(a.name) }
+    + tagEvents.map { ev => ev.name }
+    + reserved
   let dup = names.find { n => names.filter { m => m == n }.length > 1 }
   if (dup != null) {
     raise "<${e.tag}>: two parameters named ${dup}"
@@ -84,19 +140,27 @@ let genElement(e: ElementSpec!): String! {
   let ordered = attrs.filter { a => a.required }
     + attrs.filter { a => !a.required }
 
+  # The last block parameter is passed after the call, and goes last: the
+  # children, or, for a tag without children, its trailing event's handler.
+  # The other handlers are passed by name.
+  let hasChildren = !e.void and !e.textOnly
+  let trails = if (hasChildren) { null } else { trailingEvent(e.tag) }
   let params = []
     + (if (e.void) { [] } else { ["text: String = null"] })
     + ordered.map { a => "${declName(a.name)}: ${paramType(a)}" }
+    + tagEvents.filter { ev => ev.name != trails }.map { ev => ev.decl }
     + [
       "dataset: Map[String!] = null",
       "aria: Map[String!] = null",
       "attrs: Map[String!] = null",
-      "on: [Handler[m]!]! = []",
     ]
-    + (if (e.void) { [] } else { ["&children: [Node[m]!]! = { [] }"] })
+    + (if (hasChildren) { ["&children: [Node[m]!]! = { [] }"] } else { [] })
+    + tagEvents.filter { ev => ev.name == trails }.map { ev => ev.decl }
 
   let tail = if (e.void) {
     ["    void: true,"]
+  } else if (e.textOnly) {
+    ["    children: textContent(text, []),"]
   } else if (e.raw) {
     ["    children: textContent(text, children),", "    rawText: true,"]
   } else {
@@ -127,8 +191,10 @@ let genElement(e: ElementSpec!): String! {
       "      aria,",
       "      attrs,",
       "    ),",
-      "    on: on,",
+      "    on: handlers(",
     ]
+    + tagEvents.map { ev => "      ${ev.name}: ${ev.name}," }
+    + ["    ),"]
     + tail
     + ["  )", "}"]
   lines.join("\n")
@@ -144,6 +210,12 @@ let header = [
   "# position, and every other attribute by name: the order of the rest follows",
   "# spec.dang and isn't part of the API. A void element takes no text, so",
   "# br(\"x\") would set its first attribute.",
+  "#",
+  "# Event handlers are passed by name too: the message an event sends",
+  "# (onClick: Increment), or a block making it of what the event carries",
+  "# (onInput: { v => Draft(v) }). See events.dang. A tag's last block",
+  "# parameter may go after the call: its children, or, for input and",
+  "# textarea, which have none, onInput: input(value: d) { v => Draft(v) }.",
 ].join("\n")
 
 print(
