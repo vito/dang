@@ -71,11 +71,9 @@ assert { (halveBy(1, 0) rescue -1) == -1 }
 
 # += on a list expects a list of the target's elements, so a generic
 # value fits it.
-type Add {
-}
+type Add {}
 
-type Remove {
-}
+type Remove {}
 
 union Op = Add | Remove
 
