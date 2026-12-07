@@ -1,0 +1,161 @@
+===
+Emits row and emit
+===
+
+work(n: Int!): Int! emits Tick | Log {
+  emit Tick(n)
+  n
+}
+
+---
+
+(dang
+  (decl
+    (field_decl
+      (type_and_args_and_block_field
+        (symbol
+          (id
+            (word_token)))
+        (arg_types
+          (immediate_paren)
+          (arg_type
+            (arg_with_type
+              (symbol
+                (id
+                  (word_token)))
+              (colon_token)
+              (type
+                (non_null
+                  (type
+                    (named_type
+                      (upper_id
+                        (upper_token))))
+                  (bang_token))))))
+        (colon_token)
+        (type
+          (non_null
+            (type
+              (named_type
+                (upper_id
+                  (upper_token))))
+            (bang_token)))
+        (emits_clause
+          (emits_token)
+          (type
+            (named_type
+              (upper_id
+                (upper_token))))
+          (type
+            (named_type
+              (upper_id
+                (upper_token)))))
+        (block
+          (emit
+            (emit_token)
+            (symbol_or_call
+              (call
+                (symbol
+                  (id
+                    (word_token)))
+                (arg_values
+                  (immediate_paren)
+                  (argument
+                    (positional_value
+                      (symbol_or_call
+                        (auto_call_symbol
+                          (id
+                            (word_token))))))))))
+          (form_sep)
+          (symbol_or_call
+            (auto_call_symbol
+              (id
+                (word_token)))))))))
+
+===
+Handle clauses
+===
+
+work(1) handle {
+  l: Log! => print(l.msg)
+}
+
+---
+
+(dang
+  (default_expr
+    (rescue_expr
+      (symbol_or_call
+        (call
+          (symbol
+            (id
+              (word_token)))
+          (arg_values
+            (immediate_paren)
+            (argument
+              (positional_value
+                (literal
+                  (int
+                    (non_zero_decimal_digit))))))))
+      (handle_token)
+      (handle_clauses
+        (handle_clause
+          (symbol
+            (id
+              (word_token)))
+          (colon_token)
+          (type
+            (non_null
+              (type
+                (named_type
+                  (upper_id
+                    (upper_token))))
+              (bang_token)))
+          (arrow_token)
+          (symbol_or_call
+            (call
+              (symbol
+                (id
+                  (word_token)))
+              (arg_values
+                (immediate_paren)
+                (argument
+                  (positional_value
+                    (select_or_call
+                      (symbol_or_call
+                        (auto_call_symbol
+                          (id
+                            (word_token))))
+                      (dot_token)
+                      (field_id))))))))))))
+
+===
+Collect
+===
+
+collect Log! { work(3) }
+
+---
+
+(dang
+  (collect
+    (collect_token)
+    (type
+      (non_null
+        (type
+          (named_type
+            (upper_id
+              (upper_token))))
+        (bang_token)))
+    (block
+      (symbol_or_call
+        (call
+          (symbol
+            (id
+              (word_token)))
+          (arg_values
+            (immediate_paren)
+            (argument
+              (positional_value
+                (literal
+                  (int
+                    (non_zero_decimal_digit)))))))))))

@@ -1,0 +1,114 @@
+===
+emits rows and emit
+===
+
+work(n: Int!): Int! emits Tick | Log {
+  emit Tick(n)
+  n
+}
+
+---
+
+(highlights
+  (@variable @function.method "work")
+  (@punctuation.bracket "(")
+  (@variable @variable.parameter "n")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Int")
+  (@operator "!")
+  (@punctuation.bracket ")")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Int")
+  (@operator "!")
+  " "
+  (@keyword "emits")
+  " "
+  (@type "Tick")
+  " "
+  (@punctuation.special "|")
+  " "
+  (@type "Log")
+  " "
+  (@punctuation.bracket "{")
+  "\n  "
+  (@keyword "emit")
+  " "
+  (@variable @function.call "Tick")
+  (@punctuation.bracket "(")
+  (@variable "n")
+  (@punctuation.bracket ")")
+  "\n  "
+  (@variable "n")
+  "\n"
+  (@punctuation.bracket "}")
+)
+
+===
+handle clauses
+===
+
+let result = work(1) handle {
+  l: Log! => print(l.msg)
+}
+
+---
+
+(highlights
+  (@keyword "let")
+  " "
+  (@variable @function.method "result")
+  " "
+  (@operator "=")
+  " "
+  (@variable @function.call "work")
+  (@punctuation.bracket "(")
+  (@number "1")
+  (@punctuation.bracket ")")
+  " "
+  (@keyword "handle")
+  " "
+  (@punctuation.bracket "{")
+  "\n  "
+  (@variable "l")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Log")
+  (@operator "!")
+  " "
+  (@operator "=>")
+  " "
+  (@variable @function.call @function.builtin "print")
+  (@punctuation.bracket "(")
+  (@variable "l")
+  (@punctuation.delimiter ".")
+  (@function.method.call "msg")
+  (@punctuation.bracket ")")
+  "\n"
+  (@punctuation.bracket "}")
+)
+
+===
+collect
+===
+
+collect Log! { work(3) }
+
+---
+
+(highlights
+  (@keyword "collect")
+  " "
+  (@type "Log")
+  (@operator "!")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@variable @function.call "work")
+  (@punctuation.bracket "(")
+  (@number "3")
+  (@punctuation.bracket ")")
+  " "
+  (@punctuation.bracket "}")
+)
