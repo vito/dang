@@ -1,0 +1,131 @@
+===
+nested field selections
+===
+
+node.{{ id, author.{{ name }} }}
+
+---
+
+(highlights
+  (@variable "node")
+  (@punctuation.delimiter ".")
+  (@punctuation.bracket "{{")
+  " "
+  (@property "id")
+  (@punctuation.delimiter ",")
+  " "
+  (@property "author")
+  (@punctuation.delimiter ".")
+  (@punctuation.bracket "{{")
+  " "
+  (@property "name")
+  " "
+  (@punctuation.bracket "}}")
+  " "
+  (@punctuation.bracket "}}")
+)
+
+===
+inline fragments
+===
+
+node.{{ ... on User {{ email }}, ... on Admin! }}
+
+---
+
+(highlights
+  (@variable "node")
+  (@punctuation.delimiter ".")
+  (@punctuation.bracket "{{")
+  " "
+  (@punctuation.special "...")
+  " "
+  (@keyword "on")
+  " "
+  (@variable @type "User")
+  " "
+  (@punctuation.bracket "{{")
+  " "
+  (@property "email")
+  " "
+  (@punctuation.bracket "}}")
+  (@punctuation.delimiter ",")
+  " "
+  (@punctuation.special "...")
+  " "
+  (@keyword "on")
+  " "
+  (@variable @type "Admin")
+  (@operator "!")
+  " "
+  (@punctuation.bracket "}}")
+)
+
+===
+reserved words as names
+===
+
+inc($rescue: 1, rescue: 2)
+thing.{{rescue}}
+let o: {{ name: String!, rescue: Int! }} = {{name: "x", rescue: 4}}
+
+---
+
+(highlights
+  (@variable @function.call "inc")
+  (@punctuation.bracket "(")
+  (@property "$rescue")
+  (@punctuation.delimiter ":")
+  " "
+  (@number "1")
+  (@punctuation.delimiter ",")
+  " "
+  (@keyword @property "rescue")
+  (@punctuation.delimiter ":")
+  " "
+  (@number "2")
+  (@punctuation.bracket ")")
+  "\n"
+  (@variable "thing")
+  (@punctuation.delimiter ".")
+  (@punctuation.bracket "{{")
+  (@keyword @property "rescue")
+  (@punctuation.bracket "}}")
+  "\n"
+  (@keyword "let")
+  " "
+  (@variable @function.method "o")
+  (@punctuation.delimiter ":")
+  " "
+  (@punctuation.bracket "{{")
+  " "
+  (@property "name")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "String")
+  (@operator "!")
+  (@punctuation.delimiter ",")
+  " "
+  (@keyword @property "rescue")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Int")
+  (@operator "!")
+  " "
+  (@punctuation.bracket "}}")
+  " "
+  (@operator "=")
+  " "
+  (@punctuation.bracket "{{")
+  (@property "name")
+  (@punctuation.delimiter ":")
+  " "
+  (@string "\"x\"")
+  (@punctuation.delimiter ",")
+  " "
+  (@keyword @property "rescue")
+  (@punctuation.delimiter ":")
+  " "
+  (@number "4")
+  (@punctuation.bracket "}}")
+)
