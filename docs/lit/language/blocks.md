@@ -66,8 +66,7 @@ id(&yield: b): b { yield }
 id { "anything" }
 ```
 
-Regular args and a block param can mix; the block param comes last, and a
-function or constructor may have at most one:
+Regular args and a block param can mix; the block param comes last:
 
 ```dang
 greet(name: String!, &style(s: String!): String!): String! {
@@ -75,6 +74,64 @@ greet(name: String!, &style(s: String!): String!): String! {
 }
 
 greet("Dang") { s => s.toUpper }
+```
+
+### Named block parameters {#named-block-params}
+
+A function (or constructor, or method) may declare several block
+parameters, and any of them may be passed by name, never by position. The
+last is its *trailing* block, which may also be passed after the call, as
+positional arguments are passed for the parameters in order; the others
+are *named* block parameters, passed by name only:
+
+```dang
+field(
+  label: String!,
+  &check(value: String!): Boolean!,
+  &format(value: String!): String! = { v => v },
+): String! {
+  let v = format(label)
+  if (check(v)) { v } else { "invalid" }
+}
+
+[
+  field("ok", check: { v => v.length > 1 }),
+  field("ok", check: { v => v.length > 1 }) { v => v.toUpper },
+  field("ok", check: { v => v.length > 1 }, format: { v => v.toUpper }),
+]
+```
+
+A block after the call is always for the last block parameter (`dang fmt`
+moves it to the end of the list), and passing that one both ways is an
+error.
+
+A block passed by name is typed by its parameter's signature exactly as a
+trailing block is: its parameters need no annotations, `_` works, and its
+`return`, `break`, purity and `emits` rules are a trailing block's (a `break`
+leaves the call the block is passed to). A block parameter also takes a
+function, by reference:
+
+```dang
+short(value: String!): Boolean! { value.length < 4 }
+
+field("abc", check: &short)
+```
+
+Braces without parameters passed by name are a block when the parameter is
+a block parameter, and an expression run in place otherwise, as they always
+were. A block with parameters (`{ v => ... }`) is only ever an argument for a
+block parameter: there are no standalone function literals.
+
+Any block parameter, trailing or named, may default to `null` instead of a
+block, which makes it optional and lets the body ask whether the caller
+passed one:
+
+```dang
+labelled(text: String!, &onClick: String! = null): String! {
+  if (onClick == null) { text } else { `${text} -> ${onClick}` }
+}
+
+[labelled("plain"), labelled("link") { "clicked" }]
 ```
 
 A block's parameter list can take multiple args when the call supplies them —
@@ -92,8 +149,8 @@ chain even when the block is pure side effect.)
 ### Default blocks {#default-blocks}
 
 A block parameter may declare a default after `=`: a block literal, like a
-caller's. Callers may then leave the block out, and the body gets the
-default:
+caller's (or `null`, see [#named-block-params]). Callers may then leave the
+block out, and the body gets the default:
 
 ```dang
 tag(name: String!, &children: String! = { "" }): String! {

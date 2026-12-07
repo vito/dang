@@ -136,8 +136,13 @@ func effectOf(t hm.Type) *Effect {
 }
 
 func fnTypeOf(t hm.Type) *hm.FunctionType {
-	if nn, ok := t.(hm.NonNullType); ok {
-		t = nn.Type
+	switch tt := t.(type) {
+	case hm.NonNullType:
+		t = tt.Type
+	case hm.NullableFunctionType:
+		// A function that may be null, like a named block parameter
+		// defaulting to null: the same function when it isn't.
+		return tt.Fn
 	}
 	ft, _ := t.(*hm.FunctionType)
 	return ft
@@ -507,6 +512,22 @@ func reportEffectError(ctx context.Context, err error) error {
 		return nil
 	}
 	return err
+}
+
+// snapshotEffectSolver returns a function undoing what inference queues on
+// ctx's solver from now on: errors, bindings and top-level reads, for an
+// inference that is tried and then retried.
+func snapshotEffectSolver(ctx context.Context) func() {
+	s, ok := ctx.Value(effSolverKey{}).(*effectSolver)
+	if !ok {
+		return func() {}
+	}
+	errs, bindings, reads := len(s.errs), len(s.bindings), len(s.top.reads)
+	return func() {
+		s.errs = s.errs[:errs]
+		s.bindings = s.bindings[:bindings]
+		s.top.reads = s.top.reads[:reads]
+	}
 }
 
 // Deferred checks of arguments against parameter requirements.

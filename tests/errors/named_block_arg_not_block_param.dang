@@ -1,0 +1,10 @@
+# A block with parameters is only an argument for a block parameter.
+field(
+  label: String!,
+  &onChange(value: String!): String! = null,
+  &render: String! = { label },
+): String! {
+  render
+}
+
+field(label: { v => v }, onChange: { v => v })

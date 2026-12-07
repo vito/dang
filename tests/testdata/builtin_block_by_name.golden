@@ -1,0 +1,9 @@
+[1m[31mError:[0m [1, 2].reduce() has no argument "f"; its only argument is initial (its block isn't passed by name, but after the parentheses: [1, 2].reduce(...) { ... })
+  [2m[34m--> errors/builtin_block_by_name.dang:2:21[0m
+ [2m    |[0m
+ [2m  1 | # A builtin's block has no name to pass it by: it goes after the call.[0m
+ [2m[34m[1m  2 | [0m[1, 2].reduce(0, f: { acc, x => acc + x })
+[2m                           [31m^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  3 | [0m
+ [2m    |[0m
+

@@ -802,6 +802,10 @@
           {
             "type": "block_arg",
             "named": true
+          },
+          {
+            "type": "null",
+            "named": true
           }
         ]
       },
@@ -2345,6 +2349,10 @@
           {
             "type": "form",
             "named": true
+          },
+          {
+            "type": "param_block_arg",
+            "named": true
           }
         ]
       }
@@ -3317,6 +3325,66 @@
       "types": [
         {
           "type": "colon_token",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "param_block_arg",
+    "named": true,
+    "fields": {
+      "e": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "expr",
+            "named": true
+          }
+        ]
+      },
+      "node": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "expr",
+            "named": true
+          }
+        ]
+      },
+      "params": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "block_params",
+            "named": true
+          }
+        ]
+      },
+      "rest": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "expr",
+            "named": true
+          },
+          {
+            "type": "form_sep",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "arrow_token",
           "named": true
         }
       ]

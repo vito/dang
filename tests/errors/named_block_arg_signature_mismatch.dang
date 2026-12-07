@@ -1,0 +1,10 @@
+# A block passed by name is checked against its parameter's signature.
+field(
+  label: String!,
+  &onChange(value: String!): String! = null,
+  &render: String! = { label },
+): String! {
+  render
+}
+
+field("x", onChange: { v => v.length })
