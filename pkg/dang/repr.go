@@ -15,10 +15,12 @@ import (
 // highlight under the same grammar), and, through Display, how toString,
 // List.join, interpolation and print render a value.
 //
-//   - a record or object is a record literal of its public data fields,
-//     `{{a: 1}}`, in the order encoding uses (see objectBindings), `{{}}`
-//     when all of them are private; one with no data fields at all (a
-//     namespace, a type of methods only) shows by name;
+//   - an object is a call to its type with its public data fields,
+//     `Point(x: 1, y: 2)`, `Point()` when it shows none, and a
+//     record the record literal of its fields, `{{a: 1}}`, both in the
+//     order encoding uses (see objectBindings); a namespace (an import, a
+//     builtin module, a type's statics) is `module X` (see
+//     writeObjectRepr);
 //   - decoded data is the literal of the data it holds: an object is a map
 //     literal with sorted keys, `["a": 1]`;
 //   - a float always reads back as a float (`1.0`), an enum value nested in
@@ -97,42 +99,7 @@ func writeRepr(b *strings.Builder, v Value) {
 		}
 		b.WriteString("]")
 	case *Object:
-		if mod, ok := v.Mod.(*Type); ok && (mod.IsMeta() || mod.Kind != ObjectKind) {
-			// A type's own name or an enum's namespace, not a value.
-			b.WriteString(v.String())
-			return
-		}
-		// Data fields only: methods and builtins are not data, and a private
-		// (`let`) field is the type's own business.
-		var fields []Keyed[Value]
-		hasData := false
-		for _, kv := range objectBindings(v) {
-			if _, isCallable := kv.Value.(Callable); isCallable {
-				continue
-			}
-			hasData = true
-			if fieldVisibility(v, kv.Key) == PrivateVisibility {
-				continue
-			}
-			fields = append(fields, kv)
-		}
-		if !hasData {
-			if mod, ok := v.Mod.(*Type); ok && mod.Named != "" {
-				// A namespace or a type of methods only shows by name.
-				b.WriteString(v.String())
-				return
-			}
-		}
-		b.WriteString("{{")
-		for i, kv := range fields {
-			if i > 0 {
-				b.WriteString(", ")
-			}
-			b.WriteString(kv.Key)
-			b.WriteString(": ")
-			writeRepr(b, kv.Value)
-		}
-		b.WriteString("}}")
+		writeObjectRepr(b, v)
 	case EnumValue:
 		if t, ok := unwrapNonNull(v.EnumType).(*Type); ok && t.Named != "" {
 			b.WriteString(t.Named)
@@ -157,6 +124,81 @@ func writeRepr(b *strings.Builder, v Value) {
 	default:
 		b.WriteString(v.String())
 	}
+}
+
+// writeObjectRepr writes an object: an instance of a named type in the form
+// of a call to its type, `Point(x: 1, y: 2)`, or `Point()` when it shows no
+// fields; a record (a `{{ }}` literal, a selection, an inline
+// fragment's projection) as a record literal, `{{x: 1}}`; and a namespace —
+// an import, a builtin module like JSON or Random, a type's statics, an
+// enum's values, a schema's Mutation — as `module X`.
+//
+// The fields shown, in either form, are the public data fields, in the
+// order encoding uses (see objectBindings): methods and builtins are not
+// data, and a private (`let`) field is the type's own business. The call
+// names the type and its fields; it rebuilds the value only when the
+// type's constructor takes those fields as they are (the default one does),
+// not through a custom `new` or for a builtin type without a constructor.
+func writeObjectRepr(b *strings.Builder, v *Object) {
+	name, isNamespace := objectReprName(v)
+	if isNamespace {
+		b.WriteString(v.String())
+		return
+	}
+	var fields []Keyed[Value]
+	for _, kv := range objectBindings(v) {
+		if _, isCallable := kv.Value.(Callable); isCallable {
+			continue
+		}
+		if fieldVisibility(v, kv.Key) == PrivateVisibility {
+			continue
+		}
+		fields = append(fields, kv)
+	}
+	open, close := "{{", "}}"
+	if name != "" {
+		open, close = name+"(", ")"
+	}
+	b.WriteString(open)
+	for i, kv := range fields {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(kv.Key)
+		b.WriteString(": ")
+		writeRepr(b, kv.Value)
+	}
+	b.WriteString(close)
+}
+
+// objectReprName returns the type name an object shows with (see
+// writeObjectRepr): the bare name of its type when it is an instance of a
+// named object or input type, "" for a record, and isNamespace for anything
+// that is not a value of its type at all. The name is bare, as enum values
+// (`Color.RED`) and GraphQL handles (`<Container: …>`) show theirs, even for
+// a type a schema import qualifies in type errors.
+func objectReprName(v *Object) (name string, isNamespace bool) {
+	switch mod := v.Mod.(type) {
+	case *OverlayTypeScope:
+		// An import's namespace (`Lib`, a schema's `Test`).
+		return "", true
+	case *Type:
+		switch {
+		case mod.IsMeta(), mod.Kind != ObjectKind && mod.Kind != InputKind:
+			// A type's statics, or an enum's, interface's or union's
+			// namespace.
+			return "", true
+		case mod.Kind == ObjectKind && (mod.SourceSchema != nil && mod.Canonical == nil || builtins.staticModuleSeen[mod]):
+			// A schema's Mutation, whose objects are otherwise GraphQL
+			// handles, or a builtin import such as Random.
+			return "", true
+		case mod.Named != "" && mod.Canonical == nil:
+			return mod.Named, false
+		}
+	}
+	// A record: an anonymous record type, or an inline fragment's
+	// projection, which holds only the fields it selected.
+	return "", false
 }
 
 // fieldVisibility is a field's visibility as the object's type declares it

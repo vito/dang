@@ -68,11 +68,14 @@ func TestDescribeObjects(t *testing.T) {
 }
 User(name: "alice", tags: ["admin"])
 `
-	require.Equal(t, `User! = User {name: "alice", secret: 3, tags: ["admin"]}`, describeEval(t, ctx, source, DescribeOptions{}))
-	require.Equal(t, `User! = User {name: "alice", tags: ["admin"]}`, describeEval(t, ctx, source, DescribeOptions{PublicOnly: true}))
-	require.Equal(t, `User! = User {name: "alice", … (2 more)}`, describeEval(t, ctx, source, DescribeOptions{MaxItems: 1}))
+	require.Equal(t, `User! = User(name: "alice", secret: 3, tags: ["admin"])`, describeEval(t, ctx, source, DescribeOptions{}))
+	require.Equal(t, `User! = User(name: "alice", tags: ["admin"])`, describeEval(t, ctx, source, DescribeOptions{PublicOnly: true}))
+	require.Equal(t, `User! = User(name: "alice", … (2 more))`, describeEval(t, ctx, source, DescribeOptions{MaxItems: 1}))
 	listed := strings.Replace(source, `User(name: "alice", tags: ["admin"])`, `[User(name: "alice", tags: ["admin"])]`, 1)
-	require.Equal(t, `[User!]! = [User {…}]`, describeEval(t, ctx, listed, DescribeOptions{MaxDepth: 1}))
+	require.Equal(t, `[User!]! = [User(…)]`, describeEval(t, ctx, listed, DescribeOptions{MaxDepth: 1}))
+
+	// A fieldless object is still a value of its type, as Repr shows it.
+	require.Equal(t, `Empty! = Empty()`, describeEval(t, ctx, "type Empty {}\nEmpty", DescribeOptions{}))
 }
 
 func TestDescribeLayout(t *testing.T) {

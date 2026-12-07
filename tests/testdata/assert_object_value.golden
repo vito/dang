@@ -1,0 +1,16 @@
+[1m[31mError:[0m Assertion failed
+  Expression: t == Toggle(3, on: true)
+  Values:
+    left: Toggle(id: 3, on: false)
+    right: Toggle(id: 3, on: true)
+
+  Location: errors/assert_object_value.dang:9:10
+  [2m[34m--> errors/assert_object_value.dang:9:1[0m
+ [2m    |[0m
+ [2m  7 | [0m
+ [2m  8 | let t = Toggle(3)[0m
+ [2m[34m[1m  9 | [0massert { t == Toggle(3, on: true) }
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 10 | [0m
+ [2m    |[0m
+

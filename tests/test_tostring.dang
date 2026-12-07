@@ -45,8 +45,8 @@ assert { toString(1234567.5) == "1234567.5" }
 assert { toString([1.0, 2.5]) == "[1.0, 2.5]" }
 assert { `${0.0000001}` == "1e-07" }
 
-# An object shows its public data fields, not its methods or private (`let`)
-# fields, and a namespace shows by name
+# An object is a call to its type with its public data fields, not its
+# methods or private (`let`) fields, and a namespace shows by name
 type Doubler {
   a: Int! = 1
   let secret: String! = "hidden"
@@ -54,10 +54,39 @@ type Doubler {
   twice: Int! { a * 2 }
 }
 
-assert { toString(Doubler) == "{{a: 1}}" }
-assert { `${Doubler}` == "{{a: 1}}" }
-assert { [Doubler].join(" ") == "{{a: 1}}" }
+assert { toString(Doubler) == "Doubler(a: 1)" }
+assert { `${Doubler}` == "Doubler(a: 1)" }
+assert { [Doubler].join(" ") == "Doubler(a: 1)" }
 assert { toString(JSON) == "module JSON" }
+assert { toString(Random) == "module Random" }
+assert { toString(Color) == "module Color" }
+
+# Nested objects, lists of them and null fields read the same way, as does a
+# decoded object
+type Toggle {
+  id: Int!
+  on: Boolean! = false
+}
+
+type Panel {
+  title: String
+  toggles: [Toggle!]!
+  main: Toggle
+}
+
+assert { toString(Toggle(3)) == "Toggle(id: 3, on: false)" }
+assert { toString([Toggle(1)]) == "[Toggle(id: 1, on: false)]" }
+assert {
+  toString(Panel(toggles: [Toggle(1)], main: Toggle(2, on: true))) == "Panel(title: null, toggles: [Toggle(id: 1, on: false)], main: Toggle(id: 2, on: true))"
+}
+assert { toString({{t: Toggle(4)}}) == "{{t: Toggle(id: 4, on: false)}}" }
+assert { toString(JSON.decode("{\"id\": 5}") :: Toggle!) == "Toggle(id: 5, on: false)" }
+
+# An error is an object too
+let boom = { raise "boom" } rescue {
+  e: Error! => e
+}
+assert { toString(boom) == "BasicError(message: \"boom\")" }
 
 # Records are data: literals, selections and decoded records show every field
 assert { toString(Doubler.{{a}}) == "{{a: 1}}" }
@@ -77,12 +106,16 @@ union Side = Left | Right
 let sides: [Side!]! = [Left, Right]
 assert { toString(sides.{{... on Left {{ x }}, ... on Right {{ y }}}}) == "[{{x: 1}}, {{y: 2}}]" }
 
-# An object whose data is all private shows no fields
+# An object whose data is all private, or that has none, shows no fields: it
+# is still a value of its type, not the type
 type Sealed {
   let n: Int! = 5
 }
 
-assert { toString(Sealed) == "{{}}" }
+type Empty {}
+
+assert { toString(Sealed) == "Sealed()" }
+assert { toString(Empty) == "Empty()" }
 
 # Interpolation, join and toString agree
 let things = [{{n: 1, s: "x"}}]

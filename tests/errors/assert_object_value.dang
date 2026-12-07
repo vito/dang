@@ -1,0 +1,9 @@
+# A failed assertion shows the objects it compared as calls to their types,
+# naming them.
+type Toggle {
+  id: Int!
+  on: Boolean! = false
+}
+
+let t = Toggle(3)
+assert { t == Toggle(3, on: true) }
