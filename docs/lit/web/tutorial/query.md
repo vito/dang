@@ -29,20 +29,10 @@ Two messages more: `Load`, which the app starts with, and `Loaded`, which
 the query's answer makes.
 
 ```dang
-type Draft {
-  name: String!
-}
-
-type Add {
-}
-
-type Load {
-}
-
-type Loaded {
-  names: [String!]!
-}
-
+type Draft { name: String! }
+type Add {}
+type Load {}
+type Loaded { names: [String!]! }
 union Msg = Draft | Add | Load | Loaded
 ```
 

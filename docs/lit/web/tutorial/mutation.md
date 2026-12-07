@@ -15,24 +15,11 @@ import Web
 `Failed` carries an error the server answers with.
 
 ```dang
-type Draft {
-  name: String!
-}
-
-type Add {
-}
-
-type Load {
-}
-
-type Loaded {
-  names: [String!]!
-}
-
-type Failed {
-  message: String!
-}
-
+type Draft { name: String! }
+type Add {}
+type Load {}
+type Loaded { names: [String!]! }
+type Failed { message: String! }
 union Msg = Draft | Add | Load | Loaded | Failed
 ```
 

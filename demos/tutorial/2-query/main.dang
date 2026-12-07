@@ -2,20 +2,10 @@ import Demo
 import HTML
 import Web
 
-type Draft {
-  name: String!
-}
-
-type Add {
-}
-
-type Load {
-}
-
-type Loaded {
-  names: [String!]!
-}
-
+type Draft { name: String! }
+type Add {}
+type Load {}
+type Loaded { names: [String!]! }
 union Msg = Draft | Add | Load | Loaded
 
 type People implements Component[Msg!] {
