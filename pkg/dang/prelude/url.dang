@@ -552,7 +552,7 @@ scalar URL {
         parents += 1
         []
       } else if (parents > 0) {
-        parents = parents - 1
+        parents -= 1
         []
       } else {
         [part]
