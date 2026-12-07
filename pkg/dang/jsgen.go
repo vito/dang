@@ -280,6 +280,10 @@ type jsGen struct {
 	pending []*jsDecl
 	fnID    int
 	errs    []string
+
+	// callBreaks gives the blocks passed to one call, by name and trailing,
+	// one break id: a `break` in any of them exits that call.
+	callBreaks map[*BlockArg]*int
 }
 
 func newJSGen(opts JSOptions) *jsGen {

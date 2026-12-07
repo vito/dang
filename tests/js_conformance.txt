@@ -263,6 +263,7 @@ pass test_multiselect_args_simple.dang
 pass test_multiselect_args_subselect.dang
 graphql test_mutation.dang
 graphql test_mutation_conflict.dang
+pass test_named_block_args.dang
 graphql test_named_fragments.dang
 graphql test_named_fragments_import.dang
 pass test_named_fragments_native.dang
