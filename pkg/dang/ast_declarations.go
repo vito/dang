@@ -755,6 +755,9 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		if err := r.checkInterfaceFieldWrite(); err != nil {
 			return nil, err
 		}
+		if err := r.checkSelfAssignment(env, targetType); err != nil {
+			return nil, err
+		}
 		if err := checkStaticWrite(r); err != nil {
 			return nil, err
 		}
@@ -863,6 +866,63 @@ func (r *Reassignment) checkInterfaceFieldWrite() error {
 		}
 	}
 	return nil
+}
+
+// checkSelfAssignment rejects `x = x` and `a.b = a.b`: assigning a location
+// what it already holds does nothing. Its usual cause is a parameter named
+// like a field of self, which the bare name reads and writes instead of the
+// field; then it says how to set the field. A target holding a function is
+// left to the other checks: reading it calls it, so the value isn't what the
+// target holds.
+func (r *Reassignment) checkSelfAssignment(env hm.Env, targetType hm.Type) error {
+	if r.Modifier != "=" || !samePath(r.Target, unwrapGrouped(r.Value)) {
+		return nil
+	}
+	if _, fn := unwrapNonNull(targetType).(*hm.FunctionType); fn {
+		return nil
+	}
+	err := fmt.Errorf("assigns %s to itself, which does nothing", strings.TrimSpace(Format(r.Target)))
+	if sym, ok := r.Target.(*Symbol); ok && shadowsSelfField(env, sym.Name) {
+		err = fmt.Errorf("%w: to set the field, write `self.%s = %s`", err, sym.Name, sym.Name)
+	}
+	return NewInferError(err, r)
+}
+
+// samePath reports whether a and b spell the same assignable location: the
+// same name, or the same fields read off the same root, `!` and all.
+func samePath(a, b Node) bool {
+	switch x := a.(type) {
+	case *Symbol:
+		y, ok := b.(*Symbol)
+		return ok && x.Name == y.Name
+	case *SelfKeyword:
+		_, ok := b.(*SelfKeyword)
+		return ok
+	case *Select:
+		y, ok := b.(*Select)
+		return ok && x.Field.Name == y.Field.Name && samePath(x.Receiver, y.Receiver)
+	case *NonNullAssert:
+		y, ok := b.(*NonNullAssert)
+		return ok && samePath(x.Expr, y.Expr)
+	case *Grouped:
+		return samePath(unwrapGrouped(x), unwrapGrouped(b))
+	}
+	return false
+}
+
+// shadowsSelfField reports whether name, in env, is bound to something other
+// than the field of self it is also the name of: a parameter or a local.
+func shadowsSelfField(env hm.Env, name string) bool {
+	self, ok := unwrapNonNull(env.GetDynamicScopeType()).(*Type)
+	if !ok || self == nil {
+		return false
+	}
+	field, ok := self.LocalSchemeOf(name)
+	if !ok {
+		return false
+	}
+	bound, ok := env.SchemeOf(name)
+	return ok && bound != field
 }
 
 // checkTargetShape rejects assignment targets evaluation can't write: only a

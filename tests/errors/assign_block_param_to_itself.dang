@@ -1,0 +1,10 @@
+# Reading a function-valued name calls it, so `label = label` isn't a
+# self-assignment: it assigns the call's result, and says to use `&label`.
+type Btn {
+  label: String! { "x" }
+
+  withLabel(&label: String!): Btn! {
+    label = label
+    self
+  }
+}

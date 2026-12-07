@@ -150,7 +150,8 @@ type Guest {
 They see that scope as it is when they run, not a snapshot: a ref or block
 created in a method sees the method's later writes. Within a scope, a name
 resolves to its nearest declaration, so when a parameter or local shadows a
-field, write the field as `self.name = …`.
+field, write the field as `self.name = …`: `name = name` would assign the
+parameter to itself, which does nothing and is an error.
 
 ## Functions return, they don't write {#top-level-bindings}
 

@@ -1,0 +1,13 @@
+# Assigning a path what it already holds does nothing.
+type Inner {
+  n: Int! = 1
+}
+
+type Box {
+  inner: Inner! = Inner
+
+  touch: Box! {
+    self.inner.n = self.inner.n
+    self
+  }
+}
