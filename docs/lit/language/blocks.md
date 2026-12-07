@@ -79,10 +79,10 @@ greet("Dang") { s => s.toUpper }
 ### Named block parameters {#named-block-params}
 
 A function (or constructor, or method) may declare several block
-parameters. One that ends the parameter list is its *trailing* block, passed
-after the call; the others are *named* block parameters, passed by name,
-never by position (a function ending in another parameter has no trailing
-block, and passes all its blocks by name):
+parameters, and any of them may be passed by name, never by position. The
+last is its *trailing* block, which may also be passed after the call, as
+positional arguments are passed for the parameters in order; the others
+are *named* block parameters, passed by name only:
 
 ```dang
 field(
@@ -97,14 +97,19 @@ field(
 [
   field("ok", check: { v => v.length > 1 }),
   field("ok", check: { v => v.length > 1 }) { v => v.toUpper },
+  field("ok", check: { v => v.length > 1 }, format: { v => v.toUpper }),
 ]
 ```
+
+A block after the call is always for the last block parameter (`dang fmt`
+moves it to the end of the list), and passing that one both ways is an
+error.
 
 A block passed by name is typed by its parameter's signature exactly as a
 trailing block is: its parameters need no annotations, `_` works, and its
 `return`, `break`, purity and `emits` rules are a trailing block's (a `break`
-leaves the call the block is passed to). A named block parameter also takes
-a function, by reference:
+leaves the call the block is passed to). A block parameter also takes a
+function, by reference:
 
 ```dang
 short(value: String!): Boolean! { value.length < 4 }
