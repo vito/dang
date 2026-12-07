@@ -13,7 +13,7 @@ z: Int!                   # declaration without value
 ```
 
 - A field is **public** (exported — visible to importers and outside the type) when it declares a type, an arg list, or a block body. This is the default; a `type`'s members are public unless marked `let`.
-- `let` — local/unexported. At **top level** it is *module*-scoped, not file-scoped: a directory is one module/scope, so a top-level `let` in one `.dang` file is visible (callable, referenceable) from every other file in the same directory — it just isn't part of the module's exported surface. At **type level** it is readable only inside that type's own methods/defaults. A `let` field may be untyped (`let x = 42`). (Use a top-level `let` helper in its own file to share private logic across a directory module without exporting it.)
+- `let` — local/unexported. At **top level** it is *module*-scoped, not file-scoped: a directory is one module/scope, so a top-level `let` in one `.dang` file is visible (callable, referenceable) from every other file in the same directory — it just isn't part of the module's exported surface. At **type level** (instance or static) it is private to the *module* that declares the type: readable anywhere in that module — other types, other files in the directory, through `self`, any value of the type, or `Type.member` for a static — and refused across a module boundary. A `let` field may be untyped (`let x = 42`). (Use a top-level `let` helper in its own file to share private logic across a directory module without exporting it.)
 - A field **without a value** (`name: Type`) acts as a required constructor parameter (in objects) or an unresolved declaration. A `let` required field with no default is *also* a required constructor param; a `let` field *with* a default is not.
 - A public field always carries a type — there is no untyped public field. A bare `name = value` (no type, no `let`) is a **reassignment**, not a declaration (see below).
 - Private fields with defaults are preferred over outer-scope bindings of the same name inside the type.
@@ -127,7 +127,7 @@ type Person {
 }
 ```
 - Members are fields or methods, indistinguishable in syntax (name + a type, `= default`, and/or `{ body }`, optionally prefixed with `let`).
-- A typed member is readable outside the type (the default); `let` makes a member readable only inside the type's own methods/defaults.
+- A typed member is readable outside the type (the default); `let` makes a member (instance or static) private to the module declaring the type: reachable anywhere in that module, refused from code that imports it.
 
 ### Constructor parameters
 Whether a member is a constructor param depends on having **NO default**, not on visibility:
