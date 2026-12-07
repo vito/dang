@@ -39,6 +39,22 @@ would be written as, its strings quoted. Interpolation, `List.join` and
 [toString(42), toString(["one", "two"]), toString({{ a: 1 }}), toString("plain")]
 ```
 
+An object is written as a call to its type with its public data fields,
+which is how it was built unless its type has a `new` of its own; its methods
+and `let` fields stay out:
+
+```dang
+type Toggle {
+  id: Int!
+  on: Boolean! = false
+  let clicks = 0
+}
+
+type Reset {}
+
+"${[Toggle(3), Toggle(4, on: true)]} after ${Reset}"
+```
+
 `value :: String!` turns a custom scalar back into a string (see
 [#nullability]):
 
