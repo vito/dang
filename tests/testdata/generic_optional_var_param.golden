@@ -1,0 +1,11 @@
+[1m[31mError:[0m return type mismatch: declared a, inferred a?: cannot use a possibly-null value as a: callers may pick a non-null type for a; check it for null first (`if (v == null) { raise ... }`), assert it with `v!`, or fall back with `v ?? other` where `other` is itself an a
+  [2m[34m--> errors/generic_optional_var_param.dang:3:21[0m
+ [2m    |[0m
+ [2m  1 | # `v: a = null` is an a or nothing: leaving it out says nothing of a, so the[0m
+ [2m  2 | # body can't return it as an a.[0m
+ [2m[34m[1m  3 | [0mopt(v: a = null): a { v }
+[2m                           [31m^^^^^[0m
+ [2m  4 | [0m
+ [2m  5 | let n: Int! = opt[0m
+ [2m    |[0m
+

@@ -1,0 +1,10 @@
+[1m[31mError:[0m cannot use a? as (): Int!
+  [2m[34m--> errors/named_block_arg_required_null.dang:4:17[0m
+ [2m    |[0m
+ [2m  2 | need(label: String!, &body: Int!): Int! { body }[0m
+ [2m  3 | [0m
+ [2m[34m[1m  4 | [0mneed("x", body: null)
+[2m                       [31m^^^^[0m
+ [2m  5 | [0m
+ [2m    |[0m
+

@@ -145,6 +145,11 @@ func (f *FunctionBase) inferFunctionArgumentsWith(ctx context.Context, env hm.En
 		// For arguments with defaults, make them nullable in the function signature
 		// This allows callers to pass null or omit the argument
 		signatureType := paramSignatureType(arg, finalArgType)
+		if f.paramsAreFields && optionalVarParam(arg) {
+			// A constructor's parameter is the field it's stored in, of
+			// type a: left out, it makes a nullable, as ever.
+			signatureType = finalArgType
+		}
 
 		// Add to function signature with the appropriate type
 		signatureScheme := hm.NewScheme(nil, signatureType)

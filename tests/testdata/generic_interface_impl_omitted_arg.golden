@@ -5,7 +5,7 @@
  [2m  5 | # Callers through Getter leave y out, so it is null, and so would be get's result.[0m
  [2m[34m[1m  6 | [0mtype Sneaky implements Getter {
 [2m                              [31m^^^^^^[0m
- [2m  7 |   get(x: a!, y: b = null): b { y }[0m
+ [2m  7 |   get(x: a!, y: b): b { y }[0m
  [2m  8 | }[0m
  [2m    |[0m
 

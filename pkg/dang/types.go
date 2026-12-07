@@ -479,8 +479,25 @@ func paramSignatureType(a *FieldDecl, t hm.Type) hm.Type {
 	case *hm.FunctionType:
 		// A named block parameter's: a function type is non-null as is.
 		return hm.MakeNullable(tt)
+	case hm.TypeVariable:
+		if optionalVarParam(a) {
+			return hm.MakeNullable(tt)
+		}
 	}
 	return t
+}
+
+// optionalVarParam reports whether a is a parameter `x: a = null` of a type
+// variable: it takes an a, or nothing. Its type, in the signature and the
+// body, is a?, so leaving it out or passing null says nothing of a, and an
+// argument that may be null makes a what it is when it isn't (a value of T
+// fits a? with a := T!; see hm's assignableAssuming).
+func optionalVarParam(a *FieldDecl) bool {
+	if _, isNull := uncoerced(a.Value).(*Null); !isNull || a.IsBlockParam {
+		return false
+	}
+	_, isVar := a.Type_.(VariableTypeNode)
+	return isVar
 }
 
 // markBlockParams records on rec, the argument record of a function
