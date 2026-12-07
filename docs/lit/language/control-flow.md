@@ -325,7 +325,7 @@ friends (see [#collections] and [#blocks]), and a conditional loop is a
 let n = 1
 loop {
   if (n >= 100) { break }
-  n = n * 2
+  n *= 2
 }
 
 n
