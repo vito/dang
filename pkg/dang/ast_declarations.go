@@ -1135,6 +1135,10 @@ func (r *Reassignment) functionRefAssignmentError(ctx context.Context, env hm.En
 	if _, targetIsFn := targetType.(*hm.FunctionType); !targetIsFn {
 		return nil
 	}
+	if fnTypeOf(valueType) != nil {
+		// The value is a function already: nothing was called.
+		return nil
+	}
 
 	valueFnType, err := inferNodeWithoutAutoCall(ctx, env, fresh, r.Value)
 	if err != nil {

@@ -525,7 +525,9 @@ of as many parameters is expected (`assignableFnValue` in fn_relabel.go):
 its type is relabeled with the expected names by position (`relabelFn`)
 before the strict check, and the handoff's `Coerce.Relabel` renames it at
 runtime (`relabelValue`: a `FunctionValue` gets new `Args` with its own as
-`LocalArgs`; any other callable is wrapped in `relabeledCallable`). The JS
+`LocalArgs`; any other callable is wrapped in `relabeledCallable`). Blocks
+and function values share one name rule (`crossedParam`,
+`crossedParamError`): a name the slot has must be in its place. The JS
 backend passes arguments positionally, so it needs nothing. Interface
 conformance stays name-based.
 

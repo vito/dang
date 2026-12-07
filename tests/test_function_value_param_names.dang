@@ -73,15 +73,16 @@ tag(count: Int!, label: String!): String! { label + toString(count) }
 
 assert { pairUp(f: &tag) == "s1t2" }
 
-# Positions decide, even when the names are the slot's own in another order:
-# `diff`'s `to` takes `from` here. The types can't tell them apart, so this
-# is accepted silently. (A block literal written `{ to, from => ... }` is an
-# error instead: its names are written for this very slot.)
-span(&f(from: Int!, to: Int!): Int!): Int! { f(from: 1, to: 10) }
+# Names the slot shares must be in place, and the others bind by position:
+# `i` takes `index`. (A name the slot has in another position is an error,
+# as in a block: see tests/errors/function_value_param_swap.dang.)
+each2(&f(value: String!, index: Int!): String!): String! {
+  f("a", 1) + f(index: 2, value: "b")
+}
 
-diff(to: Int!, from: Int!): Int! { to - from }
+pair(value: String!, i: Int!): String! { value + toString(i) }
 
-assert { span(f: &diff) == -9 }
+assert { each2(f: &pair) == "a1b2" }
 
 # A parameter with a default takes null, and the default, through a slot's
 # nullable parameter.
@@ -113,10 +114,10 @@ type Host {
   fire: String! { hook(a: 1, b: "x") + hook(2, "y") }
 }
 
-flipped(b: Int!, a: String!): String! { a + toString(b) }
+counted(n: Int!, s: String!): String! { s + toString(n) }
 
 let host = Host
-host.hook = &flipped
+host.hook = &counted
 
 assert { host.fire == "x1y2" }
 
@@ -124,7 +125,7 @@ assert { host.fire == "x1y2" }
 type Wrapped {
   host: Host! = {
     let h = Host
-    h.hook = &flipped
+    h.hook = &counted
     h
   }
 }

@@ -296,9 +296,11 @@ polite.hello = &wave
 polite.greet("ada")
 ```
 
-Positions decide, not names: a function taking `(to: Int!, from: Int!)`
-where `(from: Int!, to: Int!)` is expected gets the `from` as its `to`. What
-a parameter is given must still fit it, and the counts must match:
+A parameter named like none of the target's binds by position, but one
+named like one of them must be in that one's place, as for a block's
+parameters: a function taking `(to: Int!, from: Int!)` where `(from: Int!,
+to: Int!)` is expected is an error, since callers naming `from` would reach
+its `to`. What a parameter is given must fit it, and the counts must match:
 
 ```dang
 count(n: Int!): String! { `${n} times` }

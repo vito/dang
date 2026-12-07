@@ -3,6 +3,7 @@ package dang
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
@@ -103,6 +104,43 @@ func relabelRecord(rec *RecordType, rename map[string]string) *RecordType {
 	return out
 }
 
+// crossedParam finds a parameter that, taking on the slot's names by
+// position, would be reached by callers naming another parameter: one
+// whose own name is the slot's name for a different position. It returns
+// its position. Blocks and function values share this rule: names the slot
+// doesn't have bind by position, and names it has must be in place.
+func crossedParam(own, slot []string) (int, bool) {
+	for i, name := range own {
+		for j, s := range slot {
+			if j != i && s == name && i < len(slot) {
+				return i, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// crossedParamError reports what crossedParam found: the parameter what
+// called own, which takes the slot's name at its position, and fix, how to
+// say which is which.
+func crossedParamError(what, own, slot, fix string) error {
+	return fmt.Errorf("%s %q takes the signature's %q; %q is a different parameter of the signature, so %s",
+		what, own, slot, own, fix)
+}
+
+// paramNamesOf lists a function type's parameter names in order.
+func paramNamesOf(ft *hm.FunctionType) []string {
+	rec, ok := ft.Arg().(*RecordType)
+	if !ok {
+		return nil
+	}
+	names := make([]string, len(rec.Fields))
+	for i, f := range rec.Fields {
+		names[i] = f.Key
+	}
+	return names
+}
+
 // assignableFnValue is assignableForValue for a value handed off where a
 // function may be expected: a function value meeting a function type with
 // other parameter names is checked with those names (see relabelFn). It
@@ -120,6 +158,14 @@ func assignableFnValue(env hm.Env, have, want hm.Type, value Node) (hm.Subs, map
 			}
 		}
 		return subs, nil, err
+	}
+	// A parameter named like another of the slot's is an error, as in a
+	// block: `(to:, from:)` for `(from:, to:)` would silently take `from`
+	// as its `to`.
+	own, slot := paramNamesOf(fnTypeOf(have)), paramNamesOf(fnTypeOf(want))
+	if i, crossed := crossedParam(own, slot); crossed {
+		return nil, nil, crossedParamError("function parameter", own[i], slot[i],
+			fmt.Sprintf("say which is which with a block, `{ %s => … }`, or a function of your own", strings.Join(slot, ", ")))
 	}
 	subs, err := assignableForValue(env, relabeled, want, value)
 	if err == nil {

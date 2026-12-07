@@ -1,0 +1,16 @@
+# A function stored in a function-typed field takes on the field's
+# parameter names by position, so one naming its parameters like the
+# field's in another order is an error: calling `hook(a: 1, b: "x")` would
+# bind its `a` to "x".
+
+type Host {
+  hook(a: Int!, b: String!): String! { b }
+
+  fire: String! { hook(a: 1, b: "x") }
+}
+
+f(b: Int!, a: String!): String! { a + "!" }
+
+let h = Host
+h.hook = &f
+print(h.fire)
