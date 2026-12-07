@@ -114,7 +114,7 @@ import HTML
 print(p("Hello", class: "greeting").render)   # <p class="greeting">Hello</p>
 ```
 
-- `HTML` — typed HTML: `Node[m]`, `Element[m]`, one function per tag (`div`, `a`, `input`, …) taking its attributes as parameters, and event handlers (`onClick`, `onInput`, …) sending messages of type `m`
+- `HTML` — typed HTML: `Node[m]`, `Element[m]`, one function per tag (`div`, `a`, `input`, …) taking its attributes as parameters, and its event handlers, passed by name (`onClick: Increment`, `onInput: { v => Draft(v) }`, …), sending messages of type `m`; a tag's last block parameter may go after the call: its children, or an input's or textarea's `onInput` (`input(value: d) { v => Draft(v) }`)
 - `JS` — JavaScript interop for `dang build --target js`: the `@js` directive binding a function to a JavaScript export, and `JSError`, what a binding's JavaScript raises; without `import JS`, `@js` isn't declared, and a module's own `directive @js` is plain metadata
 - a std module is loaded only when imported: a program that imports none pays nothing for them
 - like a `path` module, a std module is **one instance per build**, shared by every module that imports it: an app and a module it imports, both importing `HTML`, get one `HTML`, whose `Node` is the same type in both

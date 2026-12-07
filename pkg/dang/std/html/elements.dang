@@ -7,6 +7,12 @@
 # position, and every other attribute by name: the order of the rest follows
 # spec.dang and isn't part of the API. A void element takes no text, so
 # br("x") would set its first attribute.
+#
+# Event handlers are passed by name too: the message an event sends
+# (onClick: Increment), or a block making it of what the event carries
+# (onInput: { v => Draft(v) }). See events.dang. A tag's last block
+# parameter may go after the call: its children, or, for input and
+# textarea, which have none, onInput: input(value: d) { v => Draft(v) }.
 
 """
 How text typed into an element is capitalized.
@@ -297,10 +303,12 @@ html[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -344,7 +352,11 @@ html[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -388,10 +400,12 @@ head[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -435,7 +449,11 @@ head[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -479,10 +497,12 @@ title[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -526,7 +546,11 @@ title[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -571,10 +595,12 @@ base[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
 ): Element[m]! {
   Element(
     "base",
@@ -619,7 +645,11 @@ base[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     void: true,
   )
 }
@@ -678,10 +708,12 @@ link[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
 ): Element[m]! {
   Element(
     "link",
@@ -740,7 +772,11 @@ link[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     void: true,
   )
 }
@@ -788,10 +824,12 @@ meta[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
 ): Element[m]! {
   Element(
     "meta",
@@ -839,7 +877,11 @@ meta[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     void: true,
   )
 }
@@ -885,10 +927,12 @@ style[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -934,7 +978,11 @@ style[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
     rawText: true,
   )
@@ -979,10 +1027,12 @@ body[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -1026,7 +1076,11 @@ body[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -1070,10 +1124,12 @@ article[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -1117,7 +1173,11 @@ article[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -1161,10 +1221,12 @@ section[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -1208,7 +1270,11 @@ section[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -1252,10 +1318,12 @@ nav[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -1299,7 +1367,11 @@ nav[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -1343,10 +1415,12 @@ aside[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -1390,7 +1464,11 @@ aside[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -1434,10 +1512,12 @@ h1[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -1481,7 +1561,11 @@ h1[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -1525,10 +1609,12 @@ h2[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -1572,7 +1658,11 @@ h2[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -1616,10 +1706,12 @@ h3[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -1663,7 +1755,11 @@ h3[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -1707,10 +1803,12 @@ h4[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -1754,7 +1852,11 @@ h4[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -1798,10 +1900,12 @@ h5[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -1845,7 +1949,11 @@ h5[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -1889,10 +1997,12 @@ h6[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -1936,7 +2046,11 @@ h6[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -1980,10 +2094,12 @@ hgroup[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -2027,7 +2143,11 @@ hgroup[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -2071,10 +2191,12 @@ header[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -2118,7 +2240,11 @@ header[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -2162,10 +2288,12 @@ footer[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -2209,7 +2337,11 @@ footer[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -2253,10 +2385,12 @@ address[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -2300,7 +2434,11 @@ address[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -2344,10 +2482,12 @@ main[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -2391,7 +2531,11 @@ main[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -2435,10 +2579,12 @@ search[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -2482,7 +2628,11 @@ search[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -2526,10 +2676,12 @@ p[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -2573,7 +2725,11 @@ p[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -2616,10 +2772,12 @@ hr[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
 ): Element[m]! {
   Element(
     "hr",
@@ -2662,7 +2820,11 @@ hr[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     void: true,
   )
 }
@@ -2706,10 +2868,12 @@ pre[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -2753,7 +2917,11 @@ pre[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -2798,10 +2966,12 @@ blockquote[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -2846,7 +3016,11 @@ blockquote[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -2893,10 +3067,12 @@ ol[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -2943,7 +3119,11 @@ ol[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -2987,10 +3167,12 @@ ul[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -3034,7 +3216,11 @@ ul[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -3078,10 +3264,12 @@ menu[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -3125,7 +3313,11 @@ menu[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -3170,10 +3362,12 @@ li[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -3218,7 +3412,11 @@ li[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -3262,10 +3460,12 @@ dl[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -3309,7 +3509,11 @@ dl[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -3353,10 +3557,12 @@ dt[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -3400,7 +3606,11 @@ dt[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -3444,10 +3654,12 @@ dd[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -3491,7 +3703,11 @@ dd[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -3535,10 +3751,12 @@ figure[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -3582,7 +3800,11 @@ figure[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -3626,10 +3848,12 @@ figcaption[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -3673,7 +3897,11 @@ figcaption[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -3717,10 +3945,12 @@ div[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -3764,7 +3994,11 @@ div[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -3816,10 +4050,12 @@ a[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -3871,7 +4107,11 @@ a[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -3915,10 +4155,12 @@ em[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -3962,7 +4204,11 @@ em[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -4006,10 +4252,12 @@ strong[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -4053,7 +4301,11 @@ strong[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -4097,10 +4349,12 @@ small[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -4144,7 +4398,11 @@ small[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -4188,10 +4446,12 @@ s[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -4235,7 +4495,11 @@ s[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -4279,10 +4543,12 @@ cite[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -4326,7 +4592,11 @@ cite[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -4371,10 +4641,12 @@ q[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -4419,7 +4691,11 @@ q[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -4463,10 +4739,12 @@ dfn[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -4510,7 +4788,11 @@ dfn[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -4554,10 +4836,12 @@ abbr[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -4601,7 +4885,11 @@ abbr[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -4645,10 +4933,12 @@ ruby[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -4692,7 +4982,11 @@ ruby[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -4736,10 +5030,12 @@ rt[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -4783,7 +5079,11 @@ rt[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -4827,10 +5127,12 @@ rp[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -4874,7 +5176,11 @@ rp[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -4919,10 +5225,12 @@ data[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -4967,7 +5275,11 @@ data[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -5012,10 +5324,12 @@ time[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -5060,7 +5374,11 @@ time[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -5104,10 +5422,12 @@ code[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -5151,7 +5471,11 @@ code[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -5195,10 +5519,12 @@ var[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -5242,7 +5568,11 @@ var[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -5286,10 +5616,12 @@ samp[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -5333,7 +5665,11 @@ samp[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -5377,10 +5713,12 @@ kbd[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -5424,7 +5762,11 @@ kbd[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -5468,10 +5810,12 @@ sub[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -5515,7 +5859,11 @@ sub[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -5559,10 +5907,12 @@ sup[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -5606,7 +5956,11 @@ sup[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -5650,10 +6004,12 @@ i[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -5697,7 +6053,11 @@ i[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -5741,10 +6101,12 @@ b[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -5788,7 +6150,11 @@ b[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -5832,10 +6198,12 @@ u[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -5879,7 +6247,11 @@ u[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -5923,10 +6295,12 @@ mark[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -5970,7 +6344,11 @@ mark[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -6014,10 +6392,12 @@ bdi[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -6061,7 +6441,11 @@ bdi[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -6105,10 +6489,12 @@ bdo[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -6152,7 +6538,11 @@ bdo[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -6196,10 +6586,12 @@ span[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -6243,7 +6635,11 @@ span[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -6286,10 +6682,12 @@ br[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
 ): Element[m]! {
   Element(
     "br",
@@ -6332,7 +6730,11 @@ br[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     void: true,
   )
 }
@@ -6375,10 +6777,12 @@ wbr[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
 ): Element[m]! {
   Element(
     "wbr",
@@ -6421,7 +6825,11 @@ wbr[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     void: true,
   )
 }
@@ -6467,10 +6875,12 @@ ins[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -6516,7 +6926,11 @@ ins[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -6562,10 +6976,12 @@ del[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -6611,7 +7027,11 @@ del[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -6655,10 +7075,12 @@ picture[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -6702,7 +7124,11 @@ picture[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -6752,10 +7178,12 @@ source[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
 ): Element[m]! {
   Element(
     "source",
@@ -6805,7 +7233,11 @@ source[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     void: true,
   )
 }
@@ -6861,10 +7293,12 @@ img[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
 ): Element[m]! {
   Element(
     "img",
@@ -6920,7 +7354,11 @@ img[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     void: true,
   )
 }
@@ -6974,10 +7412,12 @@ iframe[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -7031,7 +7471,11 @@ iframe[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -7078,10 +7522,12 @@ embed[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
 ): Element[m]! {
   Element(
     "embed",
@@ -7128,7 +7574,11 @@ embed[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     void: true,
   )
 }
@@ -7178,10 +7628,12 @@ object[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -7231,7 +7683,11 @@ object[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -7286,10 +7742,12 @@ video[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -7344,7 +7802,11 @@ video[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -7395,10 +7857,12 @@ audio[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -7449,7 +7913,11 @@ audio[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -7497,10 +7965,12 @@ track[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
 ): Element[m]! {
   Element(
     "track",
@@ -7548,7 +8018,11 @@ track[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     void: true,
   )
 }
@@ -7593,10 +8067,12 @@ map[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -7641,7 +8117,11 @@ map[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -7693,10 +8173,12 @@ area[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
 ): Element[m]! {
   Element(
     "area",
@@ -7748,7 +8230,11 @@ area[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     void: true,
   )
 }
@@ -7792,10 +8278,12 @@ table[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -7839,7 +8327,11 @@ table[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -7883,10 +8375,12 @@ caption[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -7930,7 +8424,11 @@ caption[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -7975,10 +8473,12 @@ colgroup[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -8023,7 +8523,11 @@ colgroup[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -8067,10 +8571,12 @@ col[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
 ): Element[m]! {
   Element(
     "col",
@@ -8114,7 +8620,11 @@ col[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     void: true,
   )
 }
@@ -8158,10 +8668,12 @@ tbody[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -8205,7 +8717,11 @@ tbody[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -8249,10 +8765,12 @@ thead[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -8296,7 +8814,11 @@ thead[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -8340,10 +8862,12 @@ tfoot[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -8387,7 +8911,11 @@ tfoot[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -8431,10 +8959,12 @@ tr[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -8478,7 +9008,11 @@ tr[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -8525,10 +9059,12 @@ td[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -8575,7 +9111,11 @@ td[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -8624,10 +9164,12 @@ th[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -8676,7 +9218,11 @@ th[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -8729,10 +9275,15 @@ form[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  &onInput(value: String!): m = null,
+  &onChange(value: String!): m = null,
+  onSubmit: m = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -8785,7 +9336,14 @@ form[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onInput: onInput,
+      onChange: onChange,
+      onSubmit: onSubmit,
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -8830,10 +9388,12 @@ label[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -8878,7 +9438,11 @@ label[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -8953,10 +9517,15 @@ input[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  &onChange(value: String!): m = null,
+  &onCheck(checked: Boolean!): m = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
+  &onInput(value: String!): m = null,
 ): Element[m]! {
   Element(
     "input",
@@ -9031,7 +9600,14 @@ input[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onInput: onInput,
+      onChange: onChange,
+      onCheck: onCheck,
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     void: true,
   )
 }
@@ -9089,10 +9665,12 @@ button[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -9150,7 +9728,11 @@ button[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -9201,10 +9783,14 @@ select[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  &onInput(value: String!): m = null,
+  &onChange(value: String!): m = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -9255,7 +9841,13 @@ select[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onInput: onInput,
+      onChange: onChange,
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -9299,10 +9891,12 @@ datalist[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -9346,7 +9940,11 @@ datalist[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -9392,10 +9990,12 @@ optgroup[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -9441,7 +10041,11 @@ optgroup[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -9489,10 +10093,12 @@ option[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -9540,7 +10146,11 @@ option[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -9597,11 +10207,14 @@ textarea[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  &onChange(value: String!): m = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
-  &children: [Node[m]!]! = { [] },
+  &onInput(value: String!): m = null,
 ): Element[m]! {
   Element(
     "textarea",
@@ -9657,8 +10270,14 @@ textarea[m](
       aria,
       attrs,
     ),
-    on: on,
-    children: textContent(text, children),
+    on: handlers(
+      onInput: onInput,
+      onChange: onChange,
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
+    children: textContent(text, []),
   )
 }
 
@@ -9704,10 +10323,12 @@ output[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -9754,7 +10375,11 @@ output[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -9800,10 +10425,12 @@ progress[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -9849,7 +10476,11 @@ progress[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -9899,10 +10530,12 @@ meter[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -9952,7 +10585,11 @@ meter[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -9999,10 +10636,14 @@ fieldset[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  &onInput(value: String!): m = null,
+  &onChange(value: String!): m = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -10049,7 +10690,13 @@ fieldset[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onInput: onInput,
+      onChange: onChange,
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -10093,10 +10740,12 @@ legend[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -10140,7 +10789,11 @@ legend[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -10186,10 +10839,12 @@ details[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -10235,7 +10890,11 @@ details[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -10279,10 +10938,12 @@ summary[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -10326,7 +10987,11 @@ summary[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -10372,10 +11037,12 @@ dialog[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -10421,7 +11088,11 @@ dialog[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -10475,10 +11146,12 @@ script[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -10532,7 +11205,11 @@ script[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
     rawText: true,
   )
@@ -10577,10 +11254,12 @@ noscript[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -10624,7 +11303,11 @@ noscript[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -10672,10 +11355,12 @@ template[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -10723,7 +11408,11 @@ template[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -10768,10 +11457,12 @@ slot[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -10816,7 +11507,11 @@ slot[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
@@ -10862,10 +11557,12 @@ canvas[m](
   spellcheck: Boolean = null,
   translate: YesNo = null,
   writingsuggestions: Boolean = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onKeydown: Map[m] = null,
   dataset: Map[String!] = null,
   aria: Map[String!] = null,
   attrs: Map[String!] = null,
-  on: [Handler[m]!]! = [],
   &children: [Node[m]!]! = { [] },
 ): Element[m]! {
   Element(
@@ -10911,7 +11608,11 @@ canvas[m](
       aria,
       attrs,
     ),
-    on: on,
+    on: handlers(
+      onClick: onClick,
+      onDblclick: onDblclick,
+      onKeydown: onKeydown,
+    ),
     children: textContent(text, children),
   )
 }
