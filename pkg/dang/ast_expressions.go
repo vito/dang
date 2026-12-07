@@ -722,6 +722,9 @@ func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.F
 		// The trailing block, by name: checked as after the call (see
 		// inferCallChecked and inferBlockArg).
 		block.resultHint = c.blockResultHint(ctx, ft)
+		if dropsBlockResult(ft) {
+			ctx = withDropped(ctx, block.BodyNode)
+		}
 	}
 	have, err := block.Infer(ctx, env, fresh)
 	if err != nil {
