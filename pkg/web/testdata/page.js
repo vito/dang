@@ -2,7 +2,7 @@
 // they are served, in a DOM just big enough for them: what client_test.go
 // drives, one line of JS at a time.
 //
-//   node page.js http://localhost:8080/
+//   node page.js http://localhost:8080/ [embed]
 //
 // Each line of stdin is the body of an async function, JSON text, run in the
 // page; its result is printed as a line of JSON, {"value": ...} or {"error":
@@ -276,6 +276,16 @@ const storage = {};
       if (version !== undefined && app.firstElementChild.dataset.version === String(version)) app.firstElementChild.dataset.version = now;
     },
   };
+  if (process.argv[3] === "embed") {
+    // An embedder stands in for the server and storage (window.dangEmbed):
+    // the page itself reaches neither, as in a sandboxed frame.
+    page.dangEmbed = { fetch: page.fetch, storage: page.localStorage };
+    const past = () => {
+      throw new Error("the page reached past its embedder");
+    };
+    page.fetch = past;
+    Object.defineProperty(page, "localStorage", { get: past });
+  }
   page.window = page;
   vm.createContext(page);
   for (const el of [...root.descendants()]) {
