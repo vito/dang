@@ -24,6 +24,7 @@ graphql test_case_scalar_coercion.dang
 pass test_case_simple.dang
 pass test_case_type_pattern_writes.dang
 pass test_case_type_switch.dang
+pass test_case_unused.dang
 pass test_case_widen_nullable.dang
 pass test_closure_lexical_self.dang
 compile test_codec.dang: test_codec.dang:16:13: YAML encoding and decoding are not supported by the JS backend yet;test_codec.dang:26:11: TOML encoding and decoding are not supported by the JS backend yet;test_codec.dang:48:21: TOML encoding and decoding are not supported by the JS backend yet;
