@@ -11,44 +11,16 @@ type Hit {
   label: String!
 }
 
-type Load {
-}
-
-type Loaded {
-  greeting: String!
-  users: Int!
-  team: String!
-}
-
-type Draft {
-  text: String!
-}
-
-type Search {
-}
-
-type Found {
-  total: Int!
-  hits: [Hit!]!
-}
-
-type More {
-}
-
-type Page {
-  titles: [String!]!
-  cursor: String
-  more: Boolean!
-}
-
+type Load {}
+type Loaded { greeting: String!; users: Int!; team: String! }
+type Draft { text: String! }
+type Search {}
+type Found { total: Int!; hits: [Hit!]! }
+type More {}
+type Page { titles: [String!]!; cursor: String; more: Boolean! }
 # Asks for a field the server always fails, to show the error path.
-type Break {
-}
-
-type Failed {
-  message: String!
-}
-
+type Break {}
+type Failed { message: String! }
 union Msg = Load | Loaded | Draft | Search | Found | More | Page | Break | Failed
 
 """
