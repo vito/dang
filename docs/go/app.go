@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing/fstest"
@@ -53,6 +55,26 @@ func (p Plugin) DangAppFromFences() (booklit.Content, error) {
 		return nil, fmt.Errorf(`\dang-app-from-fences in %s: no `+"```dang"+` fences above it`, p.section.FilePath())
 	}
 	return p.appBlock(strings.Join(fences, "\n"), true, `\dang-app-from-fences block`)
+}
+
+// DangAppFile renders an app's main.dang, read from a file, as a \dang-app
+// block: the page runs the app in the repository as it is, so the two can't
+// differ. The path is relative to the page's source file, as
+// \include-section's is.
+//
+//	\dang-app-file{../../demos/tutorial/1-component/main.dang}
+func (p Plugin) DangAppFile(path string) (booklit.Content, error) {
+	label := fmt.Sprintf(`\dang-app-file{%s}`, path)
+	source, err := os.ReadFile(appFilePath(p.section, path))
+	if err != nil {
+		return nil, fmt.Errorf("%s in %s: %w", label, p.section.FilePath(), err)
+	}
+	return p.appBlock(string(source), false, label)
+}
+
+// appFilePath is where \dang-app-file in section finds path.
+func appFilePath(section *booklit.Section, path string) string {
+	return filepath.Join(filepath.Dir(section.FilePath()), path)
 }
 
 // appBlock loads source as an app, to bake its first view, and renders the

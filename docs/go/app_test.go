@@ -107,6 +107,30 @@ func TestDangAppFromFences(t *testing.T) {
 	}
 }
 
+// \dang-app-file runs the file it names, found from the page's own file.
+func TestDangAppFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "app", "main.dang"), []byte(counterHead+"\n"+counterTail), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	page := &booklit.Section{Path: filepath.Join(dir, "lit", "page.md")}
+	sub := &booklit.Section{Parent: page}
+	content, err := Plugin{section: sub}.DangAppFile("../app/main.dang")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := appSource(t, content); got != counterHead+"\n"+counterTail {
+		t.Errorf("source:\n%s", got)
+	}
+	_, err = Plugin{section: sub}.DangAppFile("../app/nope.dang")
+	if err == nil || !strings.Contains(err.Error(), `\dang-app-file{../app/nope.dang} in `) {
+		t.Errorf("got %v, want a build error naming the block", err)
+	}
+}
+
 // Each tutorial step's app is its demos/tutorial app: the page's fences,
 // run by \dang-app-from-fences, are its main.dang.
 func TestTutorialApps(t *testing.T) {
