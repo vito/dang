@@ -43,8 +43,7 @@ button[m](label: String!, on: [Handler[m]!]! = []): Element[m]! {
   Element("button", on: on, children: [Text(label)])
 }
 
-type Add {
-}
+type Add {}
 
 type Toggle {
   index: Int!
