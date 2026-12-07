@@ -1,14 +1,8 @@
 import Test
 import Web
 
-type Loaded {
-  count: Int!
-}
-
-type Failed {
-  message: String!
-}
-
+type Loaded { count: Int! }
+type Failed { message: String! }
 union Msg = Loaded | Failed
 
 # Only a method returning its receiver's type passes the type on: map makes

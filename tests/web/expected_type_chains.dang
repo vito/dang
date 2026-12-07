@@ -8,17 +8,9 @@ import Web
 # rescuing's block may make any message, with no `:: Msg!`. Emitted from
 # update (the type its row has) or returned as a declared Cmd[Msg!]!.
 
-type Load {
-}
-
-type Loaded {
-  count: Int!
-}
-
-type Failed {
-  message: String!
-}
-
+type Load {}
+type Loaded { count: Int! }
+type Failed { message: String! }
 union Msg = Load | Loaded | Failed
 
 type App implements Component[Msg!] {
