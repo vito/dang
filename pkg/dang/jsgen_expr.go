@@ -668,7 +668,9 @@ func (g *jsGen) symbol(fn *jsFn, sc *jsScope, s *Symbol, auto bool) string {
 		}
 		return "$fn." + ref.def.Name
 	case refNamespace, refGQLNamespace:
-		return g.failAt(s, "module %s used as a value", s.Name)
+		// An import used as a value, rather than to reach its members, is
+		// one shown: a namespace, `module Lib`, as the interpreter shows it.
+		return "new $NS(" + jsQuote(s.Name) + ")"
 	case refGQLRoot, refGQLMutation:
 		return g.gqlOutsideQueryBlock(s)
 	case refNone:

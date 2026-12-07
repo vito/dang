@@ -19,7 +19,8 @@ import (
 //	             ($floatFields, $meta)
 //	"f"          a Float
 //	["l", s]     a list of values of shape s; ["m", s] a map
-//	{k: s, ...}  a record or class instance, field k shown as s
+//	{k: s, ...}  a record or class instance, field k shown as s; with "$n",
+//	             a GraphQL input object, shown as a call to the type it names
 //	"?"          a value whose type isn't known here: a number holding an
 //	             integer stops the program rather than guess
 //
@@ -108,6 +109,12 @@ func wrapShape(kind, elem string) string {
 func (g *jsGen) namedShape(sc *jsScope, t *Type, ctx *shapeCtx) string {
 	if t == FloatType {
 		return `"f"`
+	}
+	if t.Kind == InputKind && t.Named != "" && !t.IsMeta() {
+		// An input object is a record here (see $input), which shows as
+		// the call to its type, as the interpreter shows it; its fields
+		// show by the shapes it carries.
+		return `{"$n": ` + jsQuote(t.Named) + `}`
 	}
 	if t.Kind != ObjectKind {
 		return "0"
