@@ -682,6 +682,11 @@ func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.F
 		return nil, false, err
 	}
 	block.toDang = effectOf(ft) != nil
+	if key == c.blockKey {
+		// The trailing block, by name: checked as after the call (see
+		// inferCallChecked and inferBlockArg).
+		block.resultHint = c.blockResultHint(ctx, ft)
+	}
 	have, err := block.Infer(ctx, env, fresh)
 	if err != nil {
 		return nil, block.resultMisfit, err
