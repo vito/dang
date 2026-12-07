@@ -84,6 +84,10 @@ var styleCSS string
 // commands it sends.
 func ClientJS() string { return clientJS }
 
+// DefaultStyle is the stylesheet of an app's page when its directory has
+// no style.css (see Style).
+func DefaultStyle() string { return styleCSS }
+
 // Options configures a Host.
 type Options struct {
 	// Server runs each visitor's runtime on the server, instead of
