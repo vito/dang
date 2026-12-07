@@ -131,39 +131,43 @@ func TestDangAppFile(t *testing.T) {
 	}
 }
 
-// Each tutorial step's app is its demos/tutorial app: the page's fences,
-// run by \dang-app-from-fences, are its main.dang.
+// Each tutorial step's page runs its demos/tutorial app, which the pkg/web
+// tests run on both hosts: the page's one \dang-app-file is its main.dang.
 func TestTutorialApps(t *testing.T) {
-	fence := regexp.MustCompile("(?ms)^```dang\n(.*?)^```$")
+	appFile := regexp.MustCompile(`\\dang-app-file\{([^}]*)\}`)
 	for page, app := range map[string]string{
 		"component.md": "1-component",
 		"query.md":     "2-query",
 		"mutation.md":  "3-mutation",
 	} {
 		t.Run(page, func(t *testing.T) {
-			doc, err := os.ReadFile(filepath.Join("..", "lit", "web", "tutorial", page))
+			path := filepath.Join("..", "lit", "web", "tutorial", page)
+			doc, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(string(doc), `\dang-app-from-fences`) {
-				t.Errorf("%s runs no app", page)
+			blocks := appFile.FindAllStringSubmatch(string(doc), -1)
+			if len(blocks) != 1 {
+				t.Fatalf("%s runs %d apps, want 1", page, len(blocks))
 			}
-			sec := &booklit.Section{Path: page}
-			for _, m := range fence.FindAllStringSubmatch(string(doc), -1) {
-				if _, err := (Plugin{section: sec}).CodeBlock("dang", booklit.Preformatted{booklit.String(m[1])}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			content, err := Plugin{section: sec}.DangAppFromFences()
+			sec := &booklit.Section{Path: path}
+			got, err := filepath.Abs(appFilePath(sec, blocks[0][1]))
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, err := os.ReadFile(filepath.Join("..", "..", "demos", "tutorial", app, "main.dang"))
+			want, err := filepath.Abs(filepath.Join("..", "..", "demos", "tutorial", app, "main.dang"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := appSource(t, content); got != string(want) {
-				t.Errorf("the app run isn't demos/tutorial/%s/main.dang:\n%s", app, got)
+			if got != want {
+				t.Errorf("%s runs %s, want %s", page, got, want)
+			}
+			if _, err := (Plugin{section: sec}).DangAppFile(blocks[0][1]); err != nil {
+				t.Error(err)
+			}
+			// The app is the page's code: it isn't run again in pieces.
+			if strings.Contains(string(doc), `\literate-fences`) {
+				t.Errorf("%s runs its fences besides its app", page)
 			}
 		})
 	}
