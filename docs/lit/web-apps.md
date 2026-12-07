@@ -10,9 +10,11 @@
 A *live app* is a directory module whose components update and view
 themselves Elm-style, with the standard modules `HTML` and `Live` (see
 [#std-modules]; they need no `dang.toml`), and which defines `live`: the
-runtime to serve, made by Live's `start`.
+runtime to serve, made by Live's `start`. This one runs in the page, beneath
+its code, once you Run it: click it, then edit the code, and the app runs
+again as you type (make it count by tens, or add a reset button).
 
-```dang
+```dang-app
 import HTML
 import Live
 
@@ -43,9 +45,13 @@ type Counter implements Component[Msg!] {
 let live = start(Counter)
 ```
 
-More complete ones live in the repository: a todo list, counters, a clock, a
-search over GraphQL ([`demos/live`][live-demos]), and a GitHub dashboard
-([`demos/ghdash`][ghdash]). [#write-a-web-app] builds one step by step.
+The apps in these pages run in the page itself: Dang, compiled to
+WebAssembly, runs each as `dang serve --server` would (see below), and the
+GraphQL server the tutorial's apps query (`Demo`) too, and `client.js`
+renders it in a frame. More complete ones live in the repository: a todo
+list, counters, a clock, a search over GraphQL ([`demos/live`][live-demos]),
+and a GitHub dashboard ([`demos/ghdash`][ghdash]). [#write-a-web-app] builds
+one step by step.
 
 [live-demos]: https://github.com/vito/dang/tree/main/demos/live
 [ghdash]: https://github.com/vito/dang/tree/main/demos/ghdash
