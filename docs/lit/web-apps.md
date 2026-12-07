@@ -15,12 +15,8 @@ runtime to serve, made by Web's `start`.
 import HTML
 import Web
 
-type Increment {
-}
-
-type Decrement {
-}
-
+type Increment {}
+type Decrement {}
 union Msg = Increment | Decrement
 
 type Counter implements Component[Msg!] {
