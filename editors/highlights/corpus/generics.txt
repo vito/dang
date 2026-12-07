@@ -1,0 +1,87 @@
+===
+generic type with a variance mark
+===
+
+type Box[+a] {
+  value: a!
+}
+
+---
+
+(highlights
+  (@keyword "type")
+  " "
+  (@variable @type "Box")
+  (@punctuation.bracket "[")
+  (@operator "+")
+  (@type "a")
+  (@punctuation.bracket "]")
+  " "
+  (@punctuation.bracket "{")
+  "\n  "
+  (@variable @function.method "value")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "a")
+  (@operator "!")
+  "\n"
+  (@punctuation.bracket "}")
+)
+
+===
+generic function with type parameters and arguments
+===
+
+second[a, k: Ordered](xs: [a!]!, key: k!): Box[a]! { Box(value: xs[0]) }
+
+---
+
+(highlights
+  (@variable @function.method "second")
+  (@punctuation.bracket "[")
+  (@type "a")
+  (@punctuation.delimiter ",")
+  " "
+  (@type "k")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Ordered")
+  (@punctuation.bracket "](")
+  (@variable @variable.parameter "xs")
+  (@punctuation.delimiter ":")
+  " "
+  (@punctuation.bracket "[")
+  (@type "a")
+  (@operator "!")
+  (@punctuation.bracket "]")
+  (@operator "!")
+  (@punctuation.delimiter ",")
+  " "
+  (@variable @variable.parameter "key")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "k")
+  (@operator "!")
+  (@punctuation.bracket ")")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Box")
+  (@punctuation.bracket "[")
+  (@type "a")
+  (@punctuation.bracket "]")
+  (@operator "!")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@variable @function.call "Box")
+  (@punctuation.bracket "(")
+  (@property "value")
+  (@punctuation.delimiter ":")
+  " "
+  (@variable "xs")
+  (@punctuation.bracket "[")
+  (@number "0")
+  (@punctuation.bracket "])")
+  " "
+  (@punctuation.bracket "}")
+)
