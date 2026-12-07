@@ -664,6 +664,12 @@ func (FormatSuite) TestVisibilityFormatting(ctx context.Context, t *testctx.T) {
 			input:    "f(\n  # x is first\n  x: Int!,\n  # b is the block\n  &b: Int!,\n  # y is last\n  y: Int!,\n): Int! { b + x + y }",
 			expected: "f(\n  # x is first\n  x: Int!,\n  # y is last\n  y: Int!,\n  # b is the block\n  &b: Int!,\n): Int! { b + x + y }\n",
 		},
+		{
+			// So do those in its default block.
+			name:     "trailing block param moves with its default's comments",
+			input:    "f(\n  # about k\n  &k: Int! = {\n    # inside k's default\n    let z = 1\n    z + 1\n  },\n  n: Int! = 2,\n): Int! { k + n }",
+			expected: "f(\n  n: Int! = 2,\n  # about k\n  &k: Int! = {\n    # inside k's default\n    let z = 1\n    z + 1\n  },\n): Int! { k + n }\n",
+		},
 	}
 
 	for _, tt := range tests {

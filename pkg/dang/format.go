@@ -1800,17 +1800,30 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 		if blockParam != nil {
 			movedFrom = nodeEffectiveStartLine(blockParam)
 		}
-		var moved []Comment
+		movedTo := movedFrom
+		if blockParam != nil && blockParam.Loc != nil && blockParam.Loc.End != nil {
+			movedTo = blockParam.Loc.End.Line
+		}
+		// The comments above it, and those within it (in a default block),
+		// which formatting it emits.
+		var moved, within []Comment
 		f.indented(func() {
 			for _, arg := range args {
 				if movedFrom > f.lastLine && movedFrom < nodeEffectiveStartLine(arg) {
+					var rest []Comment
 					for _, c := range f.comments {
-						if c.Line > f.lastLine && c.Line < movedFrom && !c.IsTrailing && !f.emittedComments[c.Line] {
+						switch {
+						case c.Line > f.lastLine && c.Line < movedFrom && !c.IsTrailing && !f.emittedComments[c.Line]:
 							moved = append(moved, c)
 							f.emittedComments[c.Line] = true
+						case c.Line >= movedFrom && c.Line <= movedTo:
+							within = append(within, c)
+						default:
+							rest = append(rest, c)
 						}
 					}
-					f.lastLine = movedFrom
+					f.comments = rest
+					f.lastLine = movedTo
 				}
 				f.emitCommentsForNode(arg)
 				f.writeIndent()
@@ -1824,6 +1837,7 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 					f.write(c.Text)
 					f.newline()
 				}
+				f.comments = append(within, f.comments...)
 				f.emitCommentsForNode(blockParam)
 				f.writeIndent()
 				f.formatArgDecl(blockParam)
