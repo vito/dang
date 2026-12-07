@@ -27,8 +27,7 @@ import (
 // just highlight as Dang.
 //
 // A ```dang-app fence is a live web app, running in the page beneath its
-// editable source (see DangApp). Every ```dang fence's code is also kept,
-// for \dang-app-from-fences to run the app the page's fences make.
+// editable source (see DangApp).
 //
 // ```output and ```error fences quote what a program printed or failed with,
 // verbatim (see release.go): the release notes quote older Dangs' output,
@@ -40,9 +39,8 @@ func (p Plugin) CodeBlock(language string, code booklit.Content, styleName ...st
 
 	switch language {
 	case "dang-app":
-		return p.appBlock(strings.TrimRight(code.String(), "\n")+"\n", false, "```dang-app fence")
+		return p.appBlock(strings.TrimRight(code.String(), "\n")+"\n", "```dang-app fence")
 	case "dang":
-		p.noteFence(code.String())
 		if literateFencesEnabled(p.section) {
 			return p.literateBlock(code, "```dang fence")
 		}

@@ -38,23 +38,7 @@ import (
 // the frame, and re-runs it as the source is edited, keeping the last
 // version that ran while the edit doesn't check.
 func (p Plugin) DangApp(code booklit.Content) (booklit.Content, error) {
-	return p.appBlock(strings.TrimRight(code.String(), "\n")+"\n", false, `\dang-app block`)
-}
-
-// DangAppFromFences renders the app the page's ```dang fences make, joined
-// in order, as a \dang-app block: the fences so far in the source file,
-// each followed by a blank line, as TestTutorialIsTheApps (pkg/web) joins
-// a tutorial step's fences into its demos/tutorial app. The page already
-// shows the code, fence by fence, so the block shows it only once
-// playground.js makes it an editor.
-//
-//	\dang-app-from-fences
-func (p Plugin) DangAppFromFences() (booklit.Content, error) {
-	fences := pageFencesFor(p.section).fences
-	if len(fences) == 0 {
-		return nil, fmt.Errorf(`\dang-app-from-fences in %s: no `+"```dang"+` fences above it`, p.section.FilePath())
-	}
-	return p.appBlock(strings.Join(fences, "\n"), true, `\dang-app-from-fences block`)
+	return p.appBlock(strings.TrimRight(code.String(), "\n")+"\n", `\dang-app block`)
 }
 
 // DangAppFile renders an app's main.dang, read from a file, as a \dang-app
@@ -69,7 +53,7 @@ func (p Plugin) DangAppFile(path string) (booklit.Content, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s in %s: %w", label, p.section.FilePath(), err)
 	}
-	return p.appBlock(string(source), false, label)
+	return p.appBlock(string(source), label)
 }
 
 // appFilePath is where \dang-app-file in section finds path.
@@ -78,24 +62,19 @@ func appFilePath(section *booklit.Section, path string) string {
 }
 
 // appBlock loads source as an app, to bake its first view, and renders the
-// block; fromFences hides the source until it is an editor.
-func (p Plugin) appBlock(source string, fromFences bool, label string) (booklit.Content, error) {
+// block.
+func (p Plugin) appBlock(source string, label string) (booklit.Content, error) {
 	view, err := appView(source, appStdModulesFor(p.section))
 	if err != nil {
 		return nil, fmt.Errorf("%s in %s: %w", label, p.section.FilePath(), err)
 	}
-	partials := booklit.Partials{
-		"Frame": booklit.Styled{Style: "raw-html", Content: booklit.String(appFrame(view))},
-	}
-	if fromFences {
-		// Not Empty: a template's if takes empty content for false.
-		partials["FromFences"] = booklit.String("true")
-	}
 	return booklit.Styled{
-		Style:    "dang-app",
-		Content:  p.highlightDang(source),
-		Partials: partials,
-		Block:    true,
+		Style:   "dang-app",
+		Content: p.highlightDang(source),
+		Partials: booklit.Partials{
+			"Frame": booklit.Styled{Style: "raw-html", Content: booklit.String(appFrame(view))},
+		},
+		Block: true,
 	}, nil
 }
 
@@ -157,36 +136,4 @@ func appStdModulesFor(section *booklit.Section) *sync.Map {
 	c := appStdModules{Content: booklit.Empty, cache: &sync.Map{}}
 	root.SetPartial(appStdModulesPartial, c)
 	return c.cache
-}
-
-// pageFencesPartial is the section partial under which a source file's
-// ```dang fences are kept, in order, for \dang-app-from-fences, on the
-// section carrying the file (as literateSessionPartial is).
-const pageFencesPartial = "DangFences"
-
-type pageFences struct {
-	booklit.Content
-	fences []string
-}
-
-// pageFencesFor returns the ```dang fences seen so far in section's source
-// file.
-func pageFencesFor(section *booklit.Section) *pageFences {
-	file := section
-	for file.Path == "" && file.Parent != nil {
-		file = file.Parent
-	}
-	if c, ok := file.Partial(pageFencesPartial).(*pageFences); ok {
-		return c
-	}
-	c := &pageFences{Content: booklit.Empty}
-	file.SetPartial(pageFencesPartial, c)
-	return c
-}
-
-// noteFence keeps a ```dang fence's code for \dang-app-from-fences, ending
-// in one newline, as the fence's text does.
-func (p Plugin) noteFence(code string) {
-	f := pageFencesFor(p.section)
-	f.fences = append(f.fences, strings.TrimRight(code, "\n")+"\n")
 }
