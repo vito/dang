@@ -81,21 +81,20 @@ type Handler[m] {
 # type, e.g. `let controls: Element[Msg!]! = div {[...]}`, or write one list
 # literal instead of joining two. Markup without handlers fits any view.
 #
-# A tag function is generic in m, and its element's messages are m!: m may
-# be nullable, so that leaving a message out, or passing one that may be
-# null, still makes an element sending non-null messages. A function generic
-# in the messages of the markup it makes writes them m! too:
-# `card[m](post: Post!): Element[m!]!`.
+# A message parameter, `onClick: m = null`, takes an m or nothing: leaving it
+# out, or passing one that may be null (null when the handler shouldn't be
+# attached), says nothing of m, so the element's messages are what the
+# messages passed are when they aren't null.
 let handlers[m](
-  &onChange(value: String!): m! = null,
-  &onCheck(checked: Boolean!): m! = null,
+  &onChange(value: String!): m = null,
+  &onCheck(checked: Boolean!): m = null,
   onClick: m = null,
   onDblclick: m = null,
   onSubmit: m = null,
-  onKeydown: Map[m!] = null,
-  &onInput(value: String!): m! = null,
-): [Handler[m!]!]! {
-  let hs: [Handler[m!]!]! = []
+  onKeydown: Map[m] = null,
+  &onInput(value: String!): m = null,
+): [Handler[m]!]! {
+  let hs: [Handler[m]!]! = []
   if (onInput != null) {
     hs += [Handler("input").decoding { e => onInput(e.value) }]
   }
@@ -125,6 +124,6 @@ let handlers[m](
 }
 
 # The handler of event sending msg.
-let sending[m](event: String!, msg: m, key: String = null): Handler[m]! {
+let sending[m](event: String!, msg: m!, key: String = null): Handler[m]! {
   Handler(event, key: key).decoding { e => msg }
 }

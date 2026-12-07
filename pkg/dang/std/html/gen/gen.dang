@@ -17,9 +17,9 @@ let reserved = ["text", "dataset", "aria", "attrs", "children"]
 
 # An event a tag function takes a handler for: name: the message to send, or
 # &name(...): a block making it of what the event carries (see HTML's
-# events.dang). A tag is generic in m, written m! where it's the elements'
-# messages: m itself may be nullable, so that leaving a message out, or
-# passing one that may be null, leaves the element's messages non-null.
+# events.dang). A tag is generic in m, the messages of its element: a
+# message `name: m = null` is an m or nothing, so leaving it out, or passing
+# one that may be null, says nothing of m.
 type EventSpec {
   name: String!
   decl: String!
@@ -28,7 +28,7 @@ type EventSpec {
 let message(name: String!): EventSpec! { EventSpec(name, "${name}: m = null") }
 
 let valued(name: String!, param: String!): EventSpec! {
-  EventSpec(name, "&${name}(${param}): m! = null")
+  EventSpec(name, "&${name}(${param}): m = null")
 }
 
 # The events every element takes: a click, a double click or a key pressed
@@ -36,7 +36,7 @@ let valued(name: String!, param: String!): EventSpec! {
 let globalEvents = [
   message("onClick"),
   message("onDblclick"),
-  EventSpec("onKeydown", "onKeydown: Map[m!] = null"),
+  EventSpec("onKeydown", "onKeydown: Map[m] = null"),
 ]
 
 # The fields, which have a value, and the elements grouping them, which their
@@ -154,7 +154,7 @@ let genElement(e: ElementSpec!): String! {
       "aria: Map[String!] = null",
       "attrs: Map[String!] = null",
     ]
-    + (if (hasChildren) { ["&children: [Node[m!]!]! = { [] }"] } else { [] })
+    + (if (hasChildren) { ["&children: [Node[m]!]! = { [] }"] } else { [] })
     + tagEvents.filter { ev => ev.name == trails }.map { ev => ev.decl }
 
   let tail = if (e.void) {
@@ -178,7 +178,7 @@ let genElement(e: ElementSpec!): String! {
   ]
     + params.map { p => "  ${p}," }
     + [
-      "): Element[m!]! {",
+      "): Element[m]! {",
       "  Element(",
       "    \"${e.tag}\",",
       "    attrs: attrList(",

@@ -49,7 +49,7 @@ assert { decoded(keys, Event("keydown", key: "a")) == [] }
 # function generic in its messages.
 let still = p("static")
 
-card[m](title: String!): Element[m!]! { article { [h2(title)] } }
+card[m](title: String!): Element[m]! { article { [h2(title)] } }
 
 let page: Node[Msg!]! = div { [still, card("t"), button("+", onClick: Add)] }
 assert { events(page) == [] }

@@ -24,10 +24,9 @@ let posts = [
 
 """
 A post's preview. A component is a function returning an element: one with
-no event handlers is an Element[m!] for any message type m! (a tag's
-messages are its m!: m itself may be nullable, as an optional handler is).
+no event handlers is an Element[m] for any message type m.
 """
-card[m](post: Post!): Element[m!]! {
+card[m](post: Post!): Element[m]! {
   article(class: "card", dataset: ["slug": post.slug]) {[
     h2 { [a(post.title, href: "/posts/${post.slug}")] },
     p(post.summary),
