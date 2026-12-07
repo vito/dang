@@ -41,6 +41,28 @@ Use a concrete type (here `Int!`) if the body needs to operate on the value,
 or bound the type variable: by `Ordered` to compare values, by `Numeric` to
 do arithmetic on them.
 
+### An `a`, or nothing {#optional-type-variable}
+
+A parameter `x: a` left out is null, and so `a` may be null. A parameter
+`x: a = null` instead takes an `a`, or nothing: leaving it out, or passing
+`null`, says nothing of `a`, and an argument that may be null makes `a` what
+it is when it isn't null. The body sees `x` as possibly null, so it checks
+it before using it as an `a`:
+
+```dang
+listed(x: a = null): [a]! { if (x == null) { [] } else { [x!] } }
+
+let none: [Int!]! = listed
+[none, listed(1)]
+```
+
+Returning `x` itself as an `a` is an error: a caller leaving it out may pick
+a non-null `a`.
+
+```dang-failure
+opt(x: a = null): a { x }
+```
+
 ### Type parameters, `Ordered` and `Numeric` {#type-params}
 
 A function or method may list its type parameters after its name. Without
