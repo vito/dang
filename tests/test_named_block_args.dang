@@ -111,6 +111,15 @@ labelled(
 assert { labelled("hi", fmt: { s => `[${s}]` }) == "[hi]" }
 assert { labelled("hi", fmt: { s => s }) { "!" } == "hi!" }
 
+# Only a block parameter that ends the parameter list goes after the call: a
+# function ending in another parameter passes all its blocks by name.
+checked(&check(v: String!): Boolean!, label: String! = "x"): String! {
+  if (check(label)) { label } else { "no" }
+}
+
+assert { checked(check: { v => v == "x" }) == "x" }
+assert { checked("y", check: { v => v == "x" }) == "no" }
+
 # A block without parameters, passed for a parameter that isn't a block
 # parameter, is an expression run in place, as ever, seeing the enclosing
 # block's `_`.

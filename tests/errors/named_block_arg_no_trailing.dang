@@ -1,0 +1,7 @@
+# A function whose parameters don't end in a block parameter takes no block
+# after the call.
+checked(&check(v: String!): Boolean!, label: String! = "x"): String! {
+  if (check(label)) { label } else { "no" }
+}
+
+checked { v => v == "x" }

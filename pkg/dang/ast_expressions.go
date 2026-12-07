@@ -577,7 +577,9 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		c.BlockArg.resultHint = c.blockResultHint(ctx, ft)
 		subs, misfit, err := c.inferBlockArg(blockCtx, env, fresh, ft)
 		if err != nil {
-			c.hintNamedBlocks(err, argRecord)
+			if ft.Block() != nil {
+				c.hintNamedBlocks(err, argRecord)
+			}
 			err = fmt.Errorf("block argument: %w", err)
 			if misfit {
 				err = pin.fail(err)
@@ -644,13 +646,9 @@ func (c *FunCall) namedBlockArg(value Node, rec *RecordType, key string) (*Block
 	switch v := uncoerced(value).(type) {
 	case *BlockArg:
 		if !takesBlock && paramType != nil {
-			who := "the function"
-			if name := calleeDisplayName(c.Fun); name != "" {
-				who = name
-			}
 			return nil, NewInferError(fmt.Errorf(
 				"argument %q of %s is a %s, not a block parameter, so it can't take a block with parameters",
-				key, who, paramType), v)
+				key, calleeOrFunction(c.Fun), paramType), v)
 		}
 		if paramType == nil {
 			// An unknown name: reported as one.
@@ -664,6 +662,15 @@ func (c *FunCall) namedBlockArg(value Node, rec *RecordType, key string) (*Block
 		return &BlockArg{BodyNode: v, Loc: v.Loc}, nil
 	}
 	return nil, nil
+}
+
+// calleeOrFunction names the function a call calls, for messages, or says
+// "the function".
+func calleeOrFunction(fun Node) string {
+	if name := calleeDisplayName(fun); name != "" {
+		return name
+	}
+	return "the function"
 }
 
 // hintNamedBlocks adds to err, the trailing block not fitting the callee's
@@ -831,6 +838,16 @@ func (c *FunCall) inferBlockArg(ctx context.Context, env hm.Env, fresh hm.Freshe
 
 	// If there's no block type, the function doesn't accept a block argument
 	if expectedFnType == nil {
+		if rec, ok := ft.Arg().(*RecordType); ok {
+			for _, f := range rec.Fields {
+				if rec.Blocks[f.Key] {
+					// Its block parameters don't end its parameter list.
+					return nil, false, NewInferError(fmt.Errorf(
+						"%s takes no block after the call: its block parameters are passed by name, like %s: { ... }",
+						calleeOrFunction(c.Fun), f.Key), c.BlockArg)
+				}
+			}
+		}
 		return nil, false, fmt.Errorf("function does not accept a block argument")
 	}
 

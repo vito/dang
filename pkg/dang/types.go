@@ -522,21 +522,22 @@ func NewRecordType(name string, fields ...Keyed[*hm.Scheme]) *RecordType {
 }
 
 // trailingBlockParam returns the block parameter among a declaration's
-// parameters that is its trailing block: the last one. Any others are named
-// block parameters, ordinary parameters of a function type.
+// parameters that is its trailing block: the last parameter, when it is a
+// block parameter. Any others are named block parameters, ordinary
+// parameters of a function type. A declaration ending in another parameter
+// has no trailing block, so all of its block parameters are passed by name.
 func trailingBlockParam(args []*FieldDecl) *FieldDecl {
-	for i := len(args) - 1; i >= 0; i-- {
-		if args[i].IsBlockParam {
-			return args[i]
-		}
+	if len(args) > 0 && args[len(args)-1].IsBlockParam {
+		return args[len(args)-1]
 	}
 	return nil
 }
 
-// splitBlockParams separates a declaration's block parameters: the last one
-// is its trailing block, passed after the call's parentheses, and the others
-// are named block parameters, which stay among the regular arguments (they
-// are passed by name, as a block literal or a function).
+// splitBlockParams separates a declaration's block parameters: the one
+// ending the parameter list is its trailing block, passed after the call's
+// parentheses, and the others are named block parameters, which stay among
+// the regular arguments (they are passed by name, as a block literal or a
+// function).
 func splitBlockParams(args []*FieldDecl) (regular []*FieldDecl, block *FieldDecl) {
 	block = trailingBlockParam(args)
 	for _, arg := range args {

@@ -79,8 +79,10 @@ greet("Dang") { s => s.toUpper }
 ### Named block parameters {#named-block-params}
 
 A function (or constructor, or method) may declare several block
-parameters. The last is its *trailing* block, passed after the call; the
-others are *named* block parameters, passed by name, never by position:
+parameters. One that ends the parameter list is its *trailing* block, passed
+after the call; the others are *named* block parameters, passed by name,
+never by position (a function ending in another parameter has no trailing
+block, and passes all its blocks by name):
 
 ```dang
 field(
