@@ -82,7 +82,9 @@ type People implements Component[Msg!] {
 - `view` is a `Node[Msg!]!` of HTML's elements, one function per tag.
   Its event handlers, passed by name, send messages: `onSubmit: Add` sends
   `Add` when the form is submitted, `onInput: { v => Draft(v) }` makes a
-  `Draft` of the input's text
+  `Draft` of the input's text. An input has no children, so its `onInput`
+  is its last block parameter, which may also go after the call:
+  `input(value: draft) { v => Draft(v) }`
 
 Last, `live` is what a host serves: Live's `start`, running the component.
 
