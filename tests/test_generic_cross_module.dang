@@ -20,7 +20,7 @@ type Counter implements Component[CounterMsg!] {
   update(msg: CounterMsg!): Counter! {
     case (msg) {
       i: Increment! => { count += 1 }
-      d: Decrement! => { count = count - 1 }
+      d: Decrement! => { count -= 1 }
     }
     self
   }
