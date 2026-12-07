@@ -44,7 +44,7 @@ type Doug {
   " "
   (@punctuation.special "@")
   (@function.macro "defaultPath")
-  "("
+  (@punctuation.bracket "(")
   (@property "path")
   (@punctuation.delimiter ":")
   " "
@@ -54,7 +54,8 @@ type Doug {
   (@string "\"\"\"\n  A CLI friendly entrypoint for starting a coding agent developing in a workdir.\n  \"\"\"")
   "\n  "
   (@variable @function.method "dev")
-  "(\n    "
+  (@punctuation.bracket "(")
+  "\n    "
   (@variable @variable.parameter "source")
   (@punctuation.delimiter ":")
   " "
@@ -85,7 +86,7 @@ type Doug {
   (@variable "env")
   (@punctuation.delimiter ".")
   (@function.method.call "withWorkspace")
-  "("
+  (@punctuation.bracket "(")
   (@variable "source")
   (@punctuation.bracket ")")
   "\n    "
@@ -108,21 +109,21 @@ type Doug {
   (@variable "e")
   (@punctuation.delimiter ".")
   (@function.method.call "withModule")
-  "("
+  (@punctuation.bracket "(")
   (@variable "module")
   (@punctuation.bracket ")")
   "\n    "
   (@punctuation.bracket "}")
   "\n    "
   (@variable @function.call "agent")
-  "("
+  (@punctuation.bracket "(")
   (@property "base")
   (@punctuation.delimiter ":")
   " "
   (@variable "llm")
   (@punctuation.delimiter ".")
   (@function.method.call "withEnv")
-  "("
+  (@punctuation.bracket "(")
   (@variable "e")
   (@punctuation.bracket "))")
   "\n  "
