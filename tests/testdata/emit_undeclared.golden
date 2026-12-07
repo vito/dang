@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m `work` emits Log here, but declares no emits: add `emits Log` to its signature, or handle it (`… handle { x: Log! => … }`)
+  [2m[34m--> errors/emit_undeclared.dang:8:3[0m
+ [2m    |[0m
+ [2m  6 | [0m
+ [2m  7 | let work(n: Int!): Int! {[0m
+ [2m[34m[1m  8 | [0m  emit Log("working on ${n}")
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  9 |   n[0m
+ [2m 10 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `caller` calls declared, which emits Log, but declares no emits: add `emits Log` to its signature, or handle it (`… handle { x: Log! => … }`)
+  [2m[34m--> errors/emit_undeclared.dang:18:17[0m
+ [2m    |[0m
+ [2m 16 | [0m
+ [2m 17 | let caller(xs: [Int!]!): [Int!]! {[0m
+ [2m[34m[1m 18 | [0m  xs.map { x => declared(x) }
+[2m                       [31m^^^^^^^^^^^[0m
+ [2m 19 | }[0m
+ [2m 20 | [0m
+ [2m    |[0m
+

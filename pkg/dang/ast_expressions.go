@@ -241,6 +241,45 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 // `a` may be any subtype of what is expected (`unbox(Box(Toggle(1)))` as a
 // Msg!), so it is left to the arguments.
 func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.FunctionType {
+	pinned := c.pinResultToExpected(ctx, ft)
+	// Where the callee's declared emits go pins their type arguments the
+	// same way: `forward(cmd)` inside a Cmd[Msg!] handler forwards a
+	// Cmd[Msg!].
+	if row := ft.Emits(); row != nil {
+		base := ft
+		if pinned != nil {
+			base = pinned
+		}
+		pin := hm.NewSubs()
+		for _, t := range base.Emits() {
+			key, ok := emitKey(t)
+			if !ok {
+				continue
+			}
+			want := emitTarget(emitScopeFrom(ctx), key)
+			if want == nil {
+				continue
+			}
+			subs, err := hm.AssignableUncommitted(emitRowType(t), want)
+			if err != nil {
+				continue
+			}
+			for _, s := range subs.Iter() {
+				if !s.Tv.IsRigid() && !s.Tv.IsWeak() && concreteHint(s.T) {
+					pin.Add(s.Tv, s.T)
+				}
+			}
+		}
+		if len(pin) > 0 {
+			return base.Apply(pin).(*hm.FunctionType)
+		}
+	}
+	return pinned
+}
+
+// pinResultToExpected is pinToExpected for the type expected of the call's
+// result.
+func (c *FunCall) pinResultToExpected(ctx context.Context, ft *hm.FunctionType) *hm.FunctionType {
 	ret := ft.Ret(false)
 	if sel, ok := c.Fun.(*Select); ok && sel.NullableReceiver {
 		// The call's result is null when the receiver is.
@@ -577,6 +616,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	if blockArgSubs != nil {
 		ft = ft.Apply(blockArgSubs).(*hm.FunctionType)
 	}
+	absorbEmits(ctx, ft, c, emitCalleeName(c.Fun))
 	open := c.recordCall(ft)
 	// A function passed for a parameter and the parameter need not have
 	// the same type. Keep what checking the whole call decided of both: a
@@ -1520,6 +1560,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			}
 			if called && fnTypeOf(before) != nil {
 				absorbCall(ctx, effectOf(before), s, s.Name)
+				absorbEmits(ctx, fnTypeOf(before), s, s.Name)
 			}
 		}
 		// A function value outside a call position escapes.
@@ -2046,6 +2087,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			}
 			if called && fnTypeOf(before) != nil {
 				absorbCall(ctx, effectOf(before), d, d.Field.Name)
+				absorbEmits(ctx, fnTypeOf(before), d, emitCalleeName(d))
 			}
 		}
 

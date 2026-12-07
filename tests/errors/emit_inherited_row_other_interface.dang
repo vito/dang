@@ -1,0 +1,24 @@
+# A method declaring no row takes it from the interface member that has one,
+# and must still fit every other interface it implements: through Q, nothing
+# would handle the Log.
+type Log {
+  msg: String!
+}
+
+interface I {
+  run: Int! emits Log
+}
+
+interface Q {
+  run: Int!
+}
+
+type Both implements I & Q {
+  run: Int! {
+    emit Log("x")
+    1
+  }
+}
+
+let q: Q! = Both
+print(q.run)

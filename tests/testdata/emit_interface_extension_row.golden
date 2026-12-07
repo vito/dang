@@ -1,0 +1,11 @@
+[1m[31mError:[0m J.run emits Log, but I.run emits nothing: callers through the interface won't handle it; declare it there (`emits Log`), or drop it from J.run
+  [2m[34m--> errors/emit_interface_extension_row.dang:11:24[0m
+ [2m    |[0m
+ [2m  9 | }[0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0minterface J implements I {
+[2m                              [31m^[0m
+ [2m 12 |   run: Int! emits Log[0m
+ [2m 13 | }[0m
+ [2m    |[0m
+

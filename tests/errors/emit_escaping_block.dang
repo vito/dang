@@ -1,0 +1,23 @@
+# A block that is stored runs after any handler around it is gone, so it
+# may not emit.
+type Log {
+  msg: String!
+}
+
+type Button {
+  label: String!
+
+  click(n: Int!): Int! { n }
+
+  onClick(&f(n: Int!): Int!): Button! {
+    self.click = f
+    self
+  }
+}
+
+let logs = collect Log! {
+  Button("ok").onClick { n =>
+    emit Log("clicked")
+    n
+  }
+}

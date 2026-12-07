@@ -1,0 +1,11 @@
+[1m[31mError:[0m Both.run emits Log, but Q.run emits nothing: callers through the interface won't handle it; declare it there (`emits Log`), or handle it in Both.run
+  [2m[34m--> errors/emit_inherited_row_other_interface.dang:16:26[0m
+ [2m    |[0m
+ [2m 14 | }[0m
+ [2m 15 | [0m
+ [2m[34m[1m 16 | [0mtype Both implements I & Q {
+[2m                                [31m^[0m
+ [2m 17 |   run: Int! {[0m
+ [2m 18 |     emit Log("x")[0m
+ [2m    |[0m
+

@@ -196,8 +196,30 @@ func fieldFitsStructurally(field string, want, have hm.Type, fits func(have, wan
 	if haveFn.RequiresBlock() && !wantFn.RequiresBlock() {
 		return false
 	}
-	_, err := solveImplementation(field, wantFn, haveFn, fits, false)
-	return err == nil
+	solved, err := solveImplementation(field, wantFn, haveFn, fits, false)
+	return err == nil && solved != nil && rowFitsStructurally(solved, wantFn, own, fits)
+}
+
+// rowFitsStructurally reports whether what a method of type have may emit,
+// by the row it declares or inherits, fits the row of want, the interface
+// member it stands in for: callers through the interface handle only that
+// row, as checkImplEmits requires of a declared implementation.
+func rowFitsStructurally(have, want *hm.FunctionType, own hm.TypeVarSet, fits func(have, want hm.Type) (hm.Subs, error)) bool {
+	row := have.Emits()
+	if row == nil {
+		row = effectOf(have).emitRow()
+	}
+	for _, t := range row {
+		key, ok := emitKey(t)
+		if !ok {
+			return false
+		}
+		w := rowWant(want.Emits(), key)
+		if w == nil || !fitsOwn(emitRowType(t), w, own, fits) {
+			return false
+		}
+	}
+	return true
 }
 
 // fitsOwn asks fits whether have fits want, and accepts the answer only

@@ -66,6 +66,8 @@ type FunctionBase struct {
 	// typeParams are the declared type parameters of a function with an
 	// explicit list (see FunDecl.TypeParams), checked against its signature.
 	typeParams []*TypeParam
+	// emitsNodes is the row a function declares (FunDecl.Emits).
+	emitsNodes []TypeNode
 	// declName names the function in errors about them.
 	declName string
 }
@@ -242,15 +244,44 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 		retType = fresh.Fresh()
 	}
 
+	row, _, err := f.emitRow(signatureCtx, env, fresh)
+	if err != nil {
+		return nil, fmt.Errorf("%s.Declare: %w", contextName, err)
+	}
+
 	f.Inferred = hm.NewFnType(argsRec, retType)
 	if blockType != nil {
 		f.Inferred.SetBlock(blockType)
 		f.Inferred.SetBlockOptional(f.blockOptional())
 	}
+	f.Inferred.SetEmits(row)
 	f.generic = isGenericSignature(f.Inferred)
 	f.attachEffects(f.Inferred)
 	f.SetInferredType(f.Inferred)
 	return f.Inferred, nil
+}
+
+// emitRow returns the row a function declares (nil without one), and the
+// name the row is the function's in messages. A method declaring none takes
+// the row of the interface member it implements, looked up by name.
+func (f *FunctionBase) emitRow(ctx context.Context, env hm.Env, fresh hm.Fresher) ([]hm.Type, string, error) {
+	latent := f.fnEffects().latent
+	if f.emitsNodes == nil {
+		if self := methodSelfFrame(env); self != nil && f.declName != "" {
+			name := f.declName
+			latent.inheritEmits = func() []hm.Type {
+				row, _ := inheritedEmitRow(self, name)
+				return row
+			}
+			if row, from := inheritedEmitRow(self, name); row != nil {
+				return row, fmt.Sprintf("%s (as %s)", f.EffectName, from), nil
+			}
+		}
+		return nil, f.EffectName, nil
+	}
+	row, err := inferEmitRow(ctx, env, fresh, f.emitsNodes)
+	latent.declaredEmits = row
+	return row, f.EffectName, err
 }
 
 // blockDefault returns the default block of the function's block parameter,
@@ -551,6 +582,11 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	// checked (and before skolemization copies them below).
 	f.attachParamEffects(argsRec, blockType)
 
+	emitRow, emitName, err := f.emitRow(functionCtx, env, fresh)
+	if err != nil {
+		return nil, fmt.Errorf("%s.Infer: %w", contextName, err)
+	}
+
 	if definedRet != nil {
 		f.declared = hm.NewFnType(argsRec, definedRet)
 		if blockType != nil {
@@ -558,6 +594,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 			f.declared.SetBlockOptional(f.blockOptional())
 		}
 		f.declared.SetEffect(f.fnEffects().latent)
+		f.declared.SetEmits(emitRow)
 	}
 
 	// Skolemize the function's own signature type variables for the duration of
@@ -620,6 +657,16 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 			definedRet = definedRet.Apply(skolem).(hm.Type)
 		}
 		effCtx = withScopedTypeVars(effCtx, f.declName, skolem)
+	}
+	if emitRow != nil {
+		rigidRow := emitRow
+		if len(skolem) > 0 {
+			rigidRow = make([]hm.Type, len(emitRow))
+			for i, t := range emitRow {
+				rigidRow[i] = t.Apply(skolem).(hm.Type)
+			}
+		}
+		declareEmitRow(effCtx, emitName, rigidRow)
 	}
 	if err := f.inferNamedBlockDefaults(effCtx, env, newEnv, fresh); err != nil {
 		return nil, err
@@ -697,6 +744,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		f.Inferred.SetBlock(blockType)
 		f.Inferred.SetBlockOptional(f.blockOptional())
 	}
+	f.Inferred.SetEmits(emitRow)
 	f.generic = isGenericSignature(f.Inferred)
 	// A sibling called by bare name is still a method on self. A write
 	// through any alias of the receiver can replace its body.
@@ -734,6 +782,9 @@ type FunDecl struct {
 	// may bound them.
 	TypeParams []*TypeParam
 	Visibility Visibility
+	// Emits is the row the function declares (`f(): T emits A | B`), or
+	// nil.
+	Emits []TypeNode
 }
 
 // withTypeParams brings f's declared type parameters into scope, and has
@@ -741,6 +792,7 @@ type FunDecl struct {
 func (f *FunDecl) withTypeParams(ctx context.Context) context.Context {
 	f.typeParams = f.TypeParams
 	f.declName = f.Named
+	f.emitsNodes = f.Emits
 	return withTypeParams(ctx, f.TypeParams)
 }
 
