@@ -62,6 +62,18 @@ let toggle(open: Boolean!): Node[Msg!]! {
 assert { events(toggle(true)) == ["click"] }
 assert { events(toggle(false)) == [] }
 
+# A component may take an optional message of its own and pass it on.
+let closer[m](onClose: m = null): Node[m]! {
+  let b = button("x", onClick: onClose)
+  div { [b] }
+}
+
+let closable: Node[Msg!]! = closer(onClose: Cancel)
+let plain: Node[Msg!]! = closer
+
+assert { plain.render == "<div><button>x</button></div>" }
+assert { closable.render == plain.render }
+
 # Field events bubble: a group of fields may handle them.
 let group: Node[Msg!]! = fieldset(onChange: { v => Draft(v) }) { [input(type: RADIO, value: "a")] }
 assert { decoded(group, Event("change", value: "a")) == [Draft("a")] }
