@@ -1,10 +1,8 @@
 # Concatenating lists of an invariant generic type with different arguments:
 # the error suggests the annotation that makes both operands fit.
-type A {
-}
+type A {}
 
-type B {
-}
+type B {}
 
 union Msg = A | B
 
