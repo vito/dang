@@ -997,6 +997,98 @@ pub x = 1
 	}
 }
 
+// A type's body is laid out like any block: empty is `{}`, and written on
+// one line it stays there. A one-line declaration, like a bare scalar or a
+// union, keeps the blank lines written around it.
+func (FormatSuite) TestOneLineTypes(ctx context.Context, t *testctx.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "empty body",
+			input:    "type Add {\n}\n",
+			expected: "type Add {}\n",
+		},
+		{
+			name:     "one-line body stays",
+			input:    "type Show { filter: Filter!; n: Int! = 3 } # trailing\n",
+			expected: "type Show { filter: Filter!; n: Int! = 3 } # trailing\n",
+		},
+		{
+			name:     "multi-line body stays",
+			input:    "type Show {\n  filter: Filter!\n}\n",
+			expected: "type Show {\n  filter: Filter!\n}\n",
+		},
+		{
+			name:     "empty body with a comment stays open",
+			input:    "type Later {\n  # nothing yet\n}\nunion U = Later\n",
+			expected: "type Later {\n  # nothing yet\n}\n\nunion U = Later\n",
+		},
+		{
+			name:     "empty interface with a comment stays open",
+			input:    "interface Later {\n  # nothing yet\n}\nlet x = 1\n",
+			expected: "interface Later {\n  # nothing yet\n}\n\nlet x = 1\n",
+		},
+		{
+			name:     "one-line body too long expands",
+			input:    "type MinePage { repo: String!; login: String!; prs: [PR!]!; total: Int!; next: String }\n",
+			expected: "type MinePage {\n  repo: String!\n  login: String!\n  prs: [PR!]!\n  total: Int!\n  next: String\n}\n",
+		},
+		{
+			name:     "prefix directive spans lines",
+			input:    "type A {}\n@deprecated\ntype B {}\ntype C {}\n",
+			expected: "type A {}\n\n@deprecated\ntype B {}\n\ntype C {}\n",
+		},
+		{
+			name:     "comment above a one-line type adds no blank line",
+			input:    "type Add { id: Int! }\n# Toggle flips.\ntype Toggle { id: Int! }\npub y = 1\n# about B\ntype B { y: Int! }\n",
+			expected: "type Add { id: Int! }\n# Toggle flips.\ntype Toggle { id: Int! }\npub y = 1\n# about B\ntype B { y: Int! }\n",
+		},
+		{
+			name: "one-line declarations keep their spacing",
+			input: `type Add {}
+type Toggle { id: Int! }
+union Msg = Add | Toggle
+interface Named {}
+type Big {
+  a: Int!
+}
+"""
+Documented.
+"""
+type Doc {}
+`,
+			expected: `type Add {}
+type Toggle { id: Int! }
+union Msg = Add | Toggle
+interface Named {}
+
+type Big {
+  a: Int!
+}
+
+"""
+Documented.
+"""
+type Doc {}
+`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(ctx context.Context, t *testctx.T) {
+			result, err := FormatFile([]byte(tt.input))
+			require.NoError(t, err)
+			require.Equal(t, tt.expected, result)
+			again, err := FormatFile([]byte(result))
+			require.NoError(t, err)
+			require.Equal(t, result, again)
+		})
+	}
+}
+
 func (FormatSuite) TestStringFormatting(ctx context.Context, t *testctx.T) {
 	tests := []struct {
 		name     string
