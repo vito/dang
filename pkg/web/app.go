@@ -21,12 +21,17 @@ func CheckApp(dir string) func(*dang.CheckedModule) error {
 		if err := checkDir(dir); err != nil {
 			return err
 		}
-		err := m.CheckWebApp()
-		if errors.Is(err, dang.ErrNoWebApp) {
-			return fmt.Errorf("%s doesn't define app: a web app's module defines the Runtime to serve, e.g.\n\n\tlet app = start(App, init: Load)", dir)
-		}
-		return err
+		return checkDefinesApp(dir, m)
 	}
+}
+
+// checkDefinesApp checks that m, the module in dir, defines `app`, a Runtime.
+func checkDefinesApp(dir string, m *dang.CheckedModule) error {
+	err := m.CheckWebApp()
+	if errors.Is(err, dang.ErrNoWebApp) {
+		return fmt.Errorf("%s doesn't define app: a web app's module defines the Runtime to serve, e.g.\n\n\tlet app = start(App, init: Load)", dir)
+	}
+	return err
 }
 
 // errSendsGraphQL is a web app's code sending GraphQL itself.
