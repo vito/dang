@@ -653,6 +653,17 @@ func (FormatSuite) TestVisibilityFormatting(ctx context.Context, t *testctx.T) {
 			input:    "f(\n  &a: Int!,\n  &b: Int!,\n  x: Int!,\n  y: Int!,\n): Int! { a + b + x + y }",
 			expected: "f(\n  &a: Int!,\n  x: Int!,\n  y: Int!,\n  &b: Int!,\n): Int! { a + b + x + y }\n",
 		},
+		{
+			name:     "interface trailing block param moves last",
+			input:    "interface I {\n  run(&g: Int!, x: Int!): Int!\n}",
+			expected: "interface I {\n  run(x: Int!, &g: Int!): Int!\n}\n",
+		},
+		{
+			// Its comments go with it.
+			name:     "trailing block param moves with its comment",
+			input:    "f(\n  # x is first\n  x: Int!,\n  # b is the block\n  &b: Int!,\n  # y is last\n  y: Int!,\n): Int! { b + x + y }",
+			expected: "f(\n  # x is first\n  x: Int!,\n  # y is last\n  y: Int!,\n  # b is the block\n  &b: Int!,\n): Int! { b + x + y }\n",
+		},
 	}
 
 	for _, tt := range tests {

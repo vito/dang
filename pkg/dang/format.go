@@ -1552,8 +1552,14 @@ func (f *Formatter) formatFieldDecl(s *FieldDecl) {
 		// For FunTypeNode with args, output as method signature: name(args): ret
 		// For other types or FunTypeNode without args, output as: name: type
 		if ft, ok := s.Type_.(FunTypeNode); ok && len(ft.Args) > 0 {
+			// The trailing block parameter goes last, as in a declaration
+			// with a body (see formatFunctionArgs).
+			ordered := ft.Args
+			if regular, block := splitBlockParams(ft.Args); block != nil {
+				ordered = append(regular, block)
+			}
 			f.write("(")
-			for i, arg := range ft.Args {
+			for i, arg := range ordered {
 				if i > 0 {
 					f.write(", ")
 				}
@@ -1789,13 +1795,21 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 		}
 		// The trailing block parameter moves to the end of the list; where
 		// it was, the args around it are as close as they were to it.
+		// Its comments go with it.
 		movedFrom := 0
 		if blockParam != nil {
 			movedFrom = nodeEffectiveStartLine(blockParam)
 		}
+		var moved []Comment
 		f.indented(func() {
 			for _, arg := range args {
 				if movedFrom > f.lastLine && movedFrom < nodeEffectiveStartLine(arg) {
+					for _, c := range f.comments {
+						if c.Line > f.lastLine && c.Line < movedFrom && !c.IsTrailing && !f.emittedComments[c.Line] {
+							moved = append(moved, c)
+							f.emittedComments[c.Line] = true
+						}
+					}
 					f.lastLine = movedFrom
 				}
 				f.emitCommentsForNode(arg)
@@ -1805,6 +1819,11 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 				f.newline()
 			}
 			if blockParam != nil {
+				for _, c := range moved {
+					f.writeIndent()
+					f.write(c.Text)
+					f.newline()
+				}
 				f.emitCommentsForNode(blockParam)
 				f.writeIndent()
 				f.formatArgDecl(blockParam)
