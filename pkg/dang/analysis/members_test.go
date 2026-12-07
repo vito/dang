@@ -457,6 +457,21 @@ pub twice(n: Int!, &f(x: Int!): Int! = { x => x * 2 }): Int! { f(n) }
 	require.Equal(t, "(n: Int!, &block: (x: Int!): Int! = …): Int!", twice.Detail())
 }
 
+func TestMembersShowNamedBlockParams(t *testing.T) {
+	ctx := context.Background()
+	scope := testScope(t, membersSource+`
+pub field(label: String!, &onChange(value: String!): String! = null, &check(v: Int!): Boolean!, &render: String! = { label }): String! { render }
+`)
+
+	field, err := analysis.Doc(ctx, scope, "field")
+	require.NoError(t, err)
+	require.Len(t, field.Args, 3)
+	require.NotNil(t, field.Args[1].Block)
+	require.True(t, field.Args[1].Block.Optional)
+	require.False(t, field.Args[2].Block.Optional)
+	require.Equal(t, "field(label: String!, &onChange(value: String!): String! = …, &check(v: Int!): Boolean!) { => String! } = …: String!", field.Signature())
+}
+
 func TestMembersShowInterfaceHeaderBounds(t *testing.T) {
 	ctx := context.Background()
 	scope := testScope(t, membersSource+`
