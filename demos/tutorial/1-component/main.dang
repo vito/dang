@@ -1,6 +1,7 @@
 import HTML
 import Web
 
+# What can happen: the name is typed, and the form is submitted.
 type Draft { name: String! }
 type Add {}
 union Msg = Draft | Add
@@ -13,11 +14,12 @@ type People implements Component[Msg!] {
     case (msg) {
       d: Draft! => { draft = d.name }
       a: Add! => {
-        let n = draft.trimSpace
-        if (n != "") {
-          names += [n]
+        let name = draft.trimSpace
+        if (name != "") {
+          names += [name]
           draft = ""
         }
+        # Put the cursor back in the input, for the next name.
         emit focus("input")
       }
     }
@@ -27,10 +29,10 @@ type People implements Component[Msg!] {
   view: Node[Msg!]! {
     section {[
       form(onSubmit: Add) {[
-        input(value: draft, placeholder: "Name", onInput: { v => Draft(v) }),
+        input(value: draft, placeholder: "Name", onInput: Draft),
         button("Add"),
       ]},
-      ul { names.map { n => li(n) } },
+      ul { names.map { name => li(name) } },
     ]}
   }
 }

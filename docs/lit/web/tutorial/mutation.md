@@ -15,6 +15,8 @@ import Web
 `Failed` carries an error the server answers with.
 
 ```dang
+# What can happen: the name is typed, the form is submitted, the list is
+# asked for, and the server answers, or fails.
 type Draft { name: String! }
 type Add {}
 type Load {}
@@ -28,9 +30,9 @@ a `Loaded` is a `Cmd[Msg!]` too, since `Cmd` is covariant (see
 [#declared-variance]):
 
 ```dang
-# Everyone's names, as a command: the data arrives as a Loaded message.
+# Everyone's names, as a command: the answer comes back as Loaded.
 let everyone: Cmd[Msg!]! {
-  query { users.{{name}} }.map { us => Loaded(us.map { u => u.name }) }
+  query { users.{{name}} }.map { users => Loaded(users.map { u => u.name }) }
 }
 ```
 
@@ -45,14 +47,17 @@ type People implements Component[Msg!] {
     case (msg) {
       d: Draft! => { draft = d.name }
       a: Add! => {
-        let n = draft.trimSpace
-        if (!busy and n != "") {
+        let name = draft.trimSpace
+        # Every mutation emitted is sent: wait for one to answer before
+        # sending the next.
+        if (!busy and name != "") {
           busy = true
           draft = ""
           error = ""
+          # Create the user, then load the list again to show it.
           emit mutate {
-            Mutation.createUser(input: CreateUserInput(name: n, email: "${n.toLower}@example.com")).{{id}}
-          }.andThen { u => everyone }.rescuing { e => Failed(e.message) }
+            Mutation.createUser(input: CreateUserInput(name: name, email: "${name.toLower}@example.com")).{{id}}
+          }.andThen { created => everyone }.rescuing { err => Failed(err.message) }
         }
       }
       l: Load! => { emit everyone }
@@ -68,14 +73,15 @@ type People implements Component[Msg!] {
     self
   }
 
+  # HTML's Node, not Demo's: the schema has a Node type too.
   view: HTML.Node[Msg!]! {
     section {[
       form(onSubmit: Add) {[
-        input(value: draft, placeholder: "Name", onInput: { v => Draft(v) }),
+        input(value: draft, placeholder: "Name", onInput: Draft),
         button("Add", disabled: busy),
       ]},
       p(error),
-      ul { names.map { n => li(n) } },
+      ul { names.map { name => li(name) } },
     ]}
   }
 }
@@ -87,7 +93,7 @@ type People implements Component[Msg!] {
   variable. On the web target the block can be left out here too:
   `send(Mutation.createUser(...).{{id}})` is the same command (see
   [#web-mutations])
-- `.andThen { u => everyone }` sends the query once the mutation has
+- `.andThen { created => everyone }` sends the query once the mutation has
   answered, so it reads what the mutation wrote; `.rescuing` makes `Failed`
   of an error in either
 - the host sends each mutation command once: never again, whatever comes
@@ -100,6 +106,7 @@ type People implements Component[Msg!] {
   performed`, saying to emit it (see [#web-mutations])
 
 ```dang
+# Start by loading the list.
 let app = start(People, init: Load)
 ```
 

@@ -29,6 +29,8 @@ Two messages more: `Load`, which the app starts with, and `Loaded`, which
 the query's answer makes.
 
 ```dang
+# What can happen: the name is typed, the form is submitted, the list is
+# asked for, and the server answers.
 type Draft { name: String! }
 type Add {}
 type Load {}
@@ -45,28 +47,32 @@ type People implements Component[Msg!] {
     case (msg) {
       d: Draft! => { draft = d.name }
       a: Add! => {
-        let n = draft.trimSpace
-        if (n != "") {
-          names += [n]
+        let name = draft.trimSpace
+        if (name != "") {
+          names += [name]
           draft = ""
         }
         emit focus("input")
       }
       l: Load! => {
-        emit query { users.{{name}} }.map { us => Loaded(us.map { u => u.name }) }
+        # The host sends the query; its answer comes back as Loaded.
+        emit query { users.{{name}} }.map { users =>
+          Loaded(users.map { u => u.name })
+        }
       }
       l: Loaded! => { names = l.names }
     }
     self
   }
 
+  # HTML's Node, not Demo's: the schema has a Node type too.
   view: HTML.Node[Msg!]! {
     section {[
       form(onSubmit: Add) {[
-        input(value: draft, placeholder: "Name", onInput: { v => Draft(v) }),
+        input(value: draft, placeholder: "Name", onInput: Draft),
         button("Add"),
       ]},
-      ul { names.map { n => li(n) } },
+      ul { names.map { name => li(name) } },
     ]}
   }
 }
@@ -89,6 +95,7 @@ type People implements Component[Msg!] {
 The app starts with `Load`:
 
 ```dang
+# Start by loading the list.
 let app = start(People, init: Load)
 ```
 
