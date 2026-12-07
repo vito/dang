@@ -196,4 +196,17 @@ func TestArgsOf(t *testing.T) {
 			t.Fatalf("got %d completions, want 2", len(completions))
 		}
 	})
+
+	t.Run("trailing block by name", func(t *testing.T) {
+		withBlock := hm.NewFnType(args.Clone().(*RecordType), containerType)
+		withBlock.Arg().(*RecordType).Trailing = "body"
+		withBlock.SetBlock(hm.NewFnType(NewRecordType(""), hm.NonNullType{Type: StringType}))
+		completions := ArgsOf(withBlock, "bo", nil)
+		if len(completions) != 1 || completions[0].Label != "body" {
+			t.Fatalf("got %v, want the trailing block, body", completions)
+		}
+		if len(args.Fields) != 2 {
+			t.Fatalf("the record grew: %v", args)
+		}
+	})
 }

@@ -2,6 +2,7 @@ package dang
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -117,7 +118,16 @@ func ArgsOf(t hm.Type, partial string, alreadyProvided []string) []Completion {
 	partialLower := strings.ToLower(partial)
 	var completions []Completion
 
-	for _, field := range record.Fields {
+	fields := record.Fields
+	if record.Trailing != "" && ft.Block() != nil {
+		// The trailing block may be passed by name too.
+		var block hm.Type = ft.Block()
+		if ft.BlockOptional() {
+			block = hm.MakeNullable(block)
+		}
+		fields = append(slices.Clip(fields), Keyed[*hm.Scheme]{Key: record.Trailing, Value: hm.NewScheme(nil, block)})
+	}
+	for _, field := range fields {
 		if provided[field.Key] {
 			continue
 		}
