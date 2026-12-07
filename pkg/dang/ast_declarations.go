@@ -913,7 +913,13 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			recordEffectWrite(ctx, env, r, name, isSelf, first)
 		}
 
-		// Infer the type of the value (right-hand side)
+		// Infer the type of the value (right-hand side). Inferred again (a
+		// field initializer is), the value is checked afresh, not as the
+		// Coerce an earlier pass wrapped it in for the target, which may
+		// have renamed a function value's parameters (see relabelFn).
+		if co, ok := r.Value.(*Coerce); ok && r.Modifier == "=" {
+			r.Value = co.Expr
+		}
 		valueCtx := ctx
 		if r.Modifier == "=" || (r.Modifier == "+" && isListType(targetType)) {
 			// `xs += v` appends a list of xs's elements.
@@ -1136,6 +1142,10 @@ func (r *Reassignment) functionRefAssignmentError(ctx context.Context, env hm.En
 	}
 	if _, valueIsFn := valueFnType.(*hm.FunctionType); !valueIsFn {
 		return nil
+	}
+	// The function itself would take on the target's parameter names.
+	if relabeled, _, ok := relabelFn(valueFnType, targetType); ok {
+		valueFnType = relabeled
 	}
 	if _, err := hm.Assignable(valueFnType, targetType); err != nil {
 		return nil

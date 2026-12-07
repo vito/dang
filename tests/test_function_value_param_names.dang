@@ -120,4 +120,31 @@ host.hook = &flipped
 
 assert { host.fire == "x1y2" }
 
+# The same in a field's initializer, which is checked twice.
+type Wrapped {
+  host: Host! = {
+    let h = Host
+    h.hook = &flipped
+    h
+  }
+}
+
+assert { Wrapped.host.fire == "x1y2" }
+
+# A generic callee learns its type arguments from a function value's result
+# as from a block's: `n` is Float! here, so the empty sum is 0.0.
+type Conv {
+  toF(s: String!): Float! { 1.5 }
+}
+
+let conv = Conv
+
+sumOf[n: Numeric](&f(value: String!): n!): n! {
+  let xs: [n!]! = []
+  xs.sum
+}
+
+assert { toString(sumOf(f: &conv.toF)) == toString(sumOf { v => conv.toF(v) }) }
+assert { toString(sumOf(f: &conv.toF)) == "0.0" }
+
 print("Function value parameter name tests passed!")

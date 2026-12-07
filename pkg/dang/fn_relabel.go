@@ -128,6 +128,10 @@ func assignableFnValue(env hm.Env, have, want hm.Type, value Node) (hm.Subs, map
 	if misfit := fnValueMisfit(have, want); misfit != nil {
 		return nil, nil, misfit
 	}
+	// Say what doesn't fit in the value's own terms, not the slot's names.
+	if _, ownErr := assignableForValue(env, have, want, value); ownErr != nil {
+		err = ownErr
+	}
 	return nil, nil, err
 }
 
@@ -138,8 +142,18 @@ func assignableFnValue(env hm.Env, have, want hm.Type, value Node) (hm.Subs, map
 // type variables its result shares with have's bound, so `onInput: Count`
 // reads as not fitting a (value: String!): Count!, not an unknown `m`.
 func fnValueMisfit(have, want hm.Type) error {
-	haveFn, ok := have.(*hm.FunctionType)
-	if !ok {
+	var haveFn *hm.FunctionType
+	switch t := have.(type) {
+	case *hm.FunctionType:
+		haveFn = t
+	case hm.NullableFunctionType:
+		// A possibly-null function into a slot that may be null: what
+		// doesn't fit is the function.
+		if _, slotNullable := want.(hm.NullableFunctionType); !slotNullable {
+			return nil
+		}
+		haveFn = t.Fn
+	default:
 		return nil
 	}
 	wantFn := fnTypeOf(want)
