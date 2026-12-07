@@ -32,7 +32,7 @@
 
 ## Type variables
 - single lowercase letters (`a`, `b`), used in generic signatures, inferred at call sites.
-- Where a type is expected of a call (an argument, a typed `let`, a declared result), it pins the variables its result holds as a generic type's arguments before the arguments and block are checked: `map[b](…): Cmd[b]!` where a `Cmd[Msg!]!` is expected maps to a `Msg!`. Through a chain too: a method returning its receiver's own type (`rescuing(…): Cmd[m]!` on `Cmd[m]`), whose parameters only take `m` from the caller (not `peek(&f(x: m): …)`, whose block gets one), passes what's expected of it on to its receiver, so `fetch(q).map { r => Loaded(r) }.rescuing { e => Failed(e.message) }` needs no `:: Msg!`.
+- Where a type is expected of a call (an argument, a typed `let`, a declared result, `emit`'s handler or row), it pins the variables its result holds as a generic type's arguments before the arguments and block are checked: `map[b](…): Cmd[b]!` where a `Cmd[Msg!]!` is expected maps to a `Msg!`. Through a chain too: a method returning its receiver's own type (`rescuing(…): Cmd[m]!` on `Cmd[m]`), whose parameters only take `m` from the caller (not `peek(&f(x: m): …)`, whose block gets one), passes what's expected of it on to its receiver, so `fetch(q).map { r => Loaded(r) }.rescuing { e => Failed(e.message) }` needs no `:: Msg!`.
 - Opaque in the body: pass, return, `==`/`!=` only (`x * 2` on an `a` is a definition-time error) — unless bounded (below).
 - **Explicit type parameters** (optional): `name[a, k: Ordered](...)` right after a function or method's name, and on an interface member header (`interface Ranker { best[a: Ordered](x: a!, y: a!): a! }`; see objects.md variance for implementing one). Without a list, variables are implicit; with one, it must declare every variable of the signature, each once, and use every one it declares (`type variable b is not declared`, `type parameter b is not used`).
 - **`Ordered` bound**: Ordered types are `Int!`, `Float!`, `String!`, `Boolean!`, enums (declaration order), custom scalars, and lists and `{{ }}` records of those (element by element) — exactly what `< <= > >=` compare and `.sort`/`.sortBy` order. Not objects, unions, decoded data or nullable types.
@@ -52,6 +52,39 @@ mySortBy[a, k: Ordered](xs: [a!]!, &key(item: a!): k!): [a!]! {
 largest[a: Ordered](x: a!, y: a!): a! { if (x < y) { y } else { x } }
 mySum[a: Numeric](xs: [a!]!, zero: a!): a! { xs.reduce(zero) { acc, x => acc + x } }
 mean[a: Numeric](xs: [a!]!): Float! { xs.reduce(0.0) { acc, x => acc + x } / xs.length }
+```
+
+## Emits: `emit`, `handle`, `collect`
+- `emit v` hands `v` to the nearest dynamically enclosing handler for its type and **carries on** (unlike `raise`, it doesn't unwind); its value is `null`. `v` must be non-null and of a named type, not a list or record (`emit needs a value of a named type, got [Int!]!; wrap it in a type of its own, so handlers can tell it apart`). Where it goes pins its type arguments, like a declared result: `emit load("x") { r => Loaded(r) }` under a `Cmd[Msg!]` handler or row is a `Cmd[Msg!]`.
+- `expr handle { x: T! => … }` runs a clause for each value of `T` that `expr` emits, synchronously, in the middle of the code that emitted; the result is `expr`'s value. One `handle` takes several types (one clause each); others pass on outward. A clause may write the enclosing code's locals — at each emit it takes, so writing one null ends a null check made before the emit (`` `x` is checked for null before something is emitted to a handle whose clause may set it to null … ``), and a clause can't rely on a check outside it that it undoes itself — `raise` (which unwinds, stopping at the first), or `emit` (to the handlers around the `handle`, not itself). It can't `return`, `break` or `continue` out of itself (``a handle clause runs in the middle of the code that emitted, which carries on afterwards, so it can't `return` ``). Postfix, at `rescue`'s precedence.
+- `collect T! { … }` is the `[T!]!` of the values of `T` its block emits, in order.
+- **Rows are required**: a function or method that lets an emit out declares it on its signature, `f(n: Int!): Int! emits Log | Tick`; otherwise `` `f` emits Log here, but declares no emits: add `emits Log` to its signature, or handle it ``. Calls route the callee's row, instantiated for the call (`forward[m](c: Cmd[m]!): Int! emits Cmd[m]`). An emit reaching the top level is an error (`… which nothing handles: handle it …, or collect it`).
+- A row holds **one type per type constructor** (`emits Cmd[A!] | Cmd[B!]` is an error): the constructor's name is the key handlers dispatch on at runtime, so `Cmd[A!]` and `Cmd[B!]` are told apart by the checker, not by the handler.
+- **Inherited from interface members**: an interface member declares what implementations may emit (`update(msg: m): Comp[m]! emits Cmd[m]`), so callers through the interface know what to handle. A method declaring no `emits` takes its member's row — a lookup, not inference, so the method emits it even when called on the concrete type. A method's row, declared or inherited, must be part of every member it implements, in each interface (`Loud.run emits Log, but Step.run emits nothing: …; declare it there`); an interface extending another can't widen a member's row either. A type satisfying an interface structurally, without `implements`, is held to the same rule: `cannot use Loud! as Runner!: field "run": type (n: Int!): Int! emits Log doesn't fit (n: Int!): Int!`.
+- **Variance**: rows are checked by assignability, so `Cmd[+m]` makes a `Cmd[At!]` fit `emits Cmd[Msg!]` (with `union Msg = At | …`); an invariant `Box[A!]` is no `Box[AB!]`. Two instances of one type a block emits join (`Cmd[At!]` and `Cmd[Reset!]` → `Cmd[PMsg!]`); types that don't join are an error. A wrong instance is reported with how to fix it: handle it and emit the row's type in its place — `emit x.map { … }` when the type has a `map` returning another instance of itself.
+- **Open clauses**: `cmd: Cmd =>` leaves the type arguments to what the handled code emits, joined (here a `Cmd[CMsg!]`, so `cmd.decode(…)` is a `CMsg`). An error when it emits no `Cmd` (``… nothing to infer `c: Cmd`'s type arguments from; write them (`c: Cmd[…]! =>`), or drop the clause``) or ones that don't join (`… is ambiguous: write its type arguments`). Typical forwarding: `child.update(msg) handle { cmd: Cmd => emit cmd.map { m => At(i, m) } }`.
+- **Blocks count against their enclosing function**: blocks declare no row; what a block emits is routed where it is passed, through the handlers around that call, against the function it's written in (`xs.each { x => check(x) }` in a function that `emits Invalid`). So a function can't call its own block parameter inside a `handle` of its own (`` `body` is called inside a handle in `quietly`, … ``), and a function value that emits can only be called or passed to be called — not stored, returned or put in a collection (`Button.onClick` storing a block that emits is an error: it would run outside any handler).
+- **No emits from field defaults, `{{ }}` or concurrent code**: a type's field defaults and statics run whenever its values are made (`Thing's field defaults and statics run whenever its values are made or used, outside any handler around this; handle it here`), and `{{ }}` fields run concurrently (`{{ }} fields run concurrently, so nothing in a field may emit; handle it inside the field`). Handle inside instead: `{{ a: collect Log! { work(1) } }}`.
+
+```dang
+type Invalid implements Error {
+  field: String!
+  message: String!
+}
+
+check(field: String!, ok: Boolean!, message: String!): Boolean! emits Invalid {
+  if (!ok) { emit Invalid(field, "${field} ${message}") }
+  ok
+}
+
+validate(s: Signup!): Signup! emits Invalid {
+  check("name", s.name != "", "is required")
+  s.tags.each { t => check("tags", t == t.toLower, "must be lowercase") }
+  s
+}
+
+let problems = collect Invalid! { validate(bad) }        # every problem, in order
+let strict = validate(s) handle { e: Invalid! => raise e }   # or stop at the first
 ```
 
 ## Type hints / casts: `::`

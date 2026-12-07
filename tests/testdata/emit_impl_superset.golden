@@ -1,0 +1,11 @@
+[1m[31mError:[0m Counter.update emits Log, but Comp[Msg!].update may only emit Cmd[Msg!]
+  [2m[34m--> errors/emit_impl_superset.dang:20:25[0m
+ [2m    |[0m
+ [2m 18 | union Msg = Inc[0m
+ [2m 19 | [0m
+ [2m[34m[1m 20 | [0mtype Counter implements Comp[Msg!] {
+[2m                               [31m^^^^[0m
+ [2m 21 |   update(msg: Msg!): Counter! emits Cmd[Msg!] | Log {[0m
+ [2m 22 |     emit Log("updated")[0m
+ [2m    |[0m
+
