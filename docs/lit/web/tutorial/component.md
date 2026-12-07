@@ -61,7 +61,7 @@ type People implements Component[Msg!] {
   view: Node[Msg!]! {
     section {[
       form(onSubmit: Add) {[
-        input(value: draft, placeholder: "Name", onInput: { v => Draft(v) }),
+        input(value: draft, placeholder: "Name", onInput: Draft),
         button("Add"),
       ]},
       ul { names.map { n => li(n) } },
@@ -81,9 +81,10 @@ type People implements Component[Msg!] {
   message, which comes back to `update`
 - `view` is a `Node[Msg!]!` of HTML's elements, one function per tag.
   Its event handlers, passed by name, send messages: `onSubmit: Add` sends
-  `Add` when the form is submitted, `onInput: { v => Draft(v) }` makes a
-  `Draft` of the input's text. An input has no children, so its `onInput`
-  is its last block parameter, which may also go after the call:
+  `Add` when the form is submitted, `onInput: Draft` makes a `Draft` of the
+  input's text. `onInput` takes a block, `{ v => Draft(v) }`, or a function
+  in its place, like `Draft`'s constructor. An input has no children, so its
+  `onInput` is its last block parameter, which may also go after the call:
   `input(value: draft) { v => Draft(v) }`
 
 Last, `live` is what a host serves: Live's `start`, running the component.

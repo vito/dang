@@ -25,6 +25,17 @@ let events(n: Node[Msg!]!): [String!]! {
 let field: Node[Msg!]! = input(value: "x", onInput: { v => Draft(v) })
 assert { decoded(field, Event("input", value: "hi")) == [Draft("hi")] }
 
+# A constructor (or any function) for a handler takes the handler's
+# parameter names: `onInput: Draft` is `onInput: { v => Draft(v) }`.
+let made: Node[Msg!]! = input(value: "x", onInput: Draft)
+assert { decoded(made, Event("input", value: "hi")) == [Draft("hi")] }
+
+# Without an expected type, the constructor's result is the element's
+# message type.
+let alone = input(value: "x", onInput: Draft)
+let drafts: Element[Draft!]! = alone
+assert { drafts.on.map { h => h.decode(Event("input", value: "yo")) } == [Draft("yo")] }
+
 # A tag without children, input or textarea, takes its onInput as its
 # trailing block, after the call.
 let typed: Node[Msg!]! = input(value: "x") { v => Draft(v) }

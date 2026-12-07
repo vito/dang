@@ -34,7 +34,7 @@ type People implements Component[Msg!] {
   view: HTML.Node[Msg!]! {
     section {[
       form(onSubmit: Add) {[
-        input(value: draft, placeholder: "Name", onInput: { v => Draft(v) }),
+        input(value: draft, placeholder: "Name", onInput: Draft),
         button("Add"),
       ]},
       ul { names.map { n => li(n) } },
