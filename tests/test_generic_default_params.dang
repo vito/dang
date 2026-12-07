@@ -49,3 +49,14 @@ let some: [String!]! = opt(if (none.isEmpty) { "s" } else { null })
 
 assert { none == [] }
 assert { some == ["s"] }
+
+# Passed on to another, it's the same a or nothing.
+relay(y: a = null): [a]! {
+  let l = opt(y)
+  l
+}
+
+let relayed: [Int!]! = relay(3)
+
+assert { relayed == [3] }
+assert { relay == [] }
