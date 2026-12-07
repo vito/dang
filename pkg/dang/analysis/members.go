@@ -103,6 +103,38 @@ type Arg struct {
 	// Default is the argument's default value, when known.
 	Default string `json:"default,omitempty"`
 	Doc     string `json:"doc,omitempty"`
+	// Block, for a named block parameter (`&onInput(value: String!): m`),
+	// describes the block it takes; Type is then its function type.
+	Block *Block `json:"block,omitempty"`
+}
+
+// String renders the argument as declared: `name: Type = default`, or a
+// named block parameter's `&name(params): Type`.
+func (a Arg) String() string {
+	var s strings.Builder
+	if a.Block != nil {
+		s.WriteString("&" + a.Name)
+		if len(a.Block.Args) > 0 {
+			s.WriteString("(")
+			for i, p := range a.Block.Args {
+				if i > 0 {
+					s.WriteString(", ")
+				}
+				s.WriteString(p.Name + ": " + p.Type)
+			}
+			s.WriteString(")")
+		}
+		s.WriteString(": " + a.Block.Type)
+		if a.Block.Optional && a.Default == "" {
+			s.WriteString(" = …")
+		}
+	} else {
+		s.WriteString(a.Name + ": " + a.Type)
+	}
+	if a.Default != "" {
+		s.WriteString(" = " + a.Default)
+	}
+	return s.String()
 }
 
 // Block describes the block a function takes.
@@ -142,10 +174,7 @@ func (m Member) Signature() string {
 				if i > 0 {
 					sig.WriteString(", ")
 				}
-				sig.WriteString(arg.Name + ": " + arg.Type)
-				if arg.Default != "" {
-					sig.WriteString(" = " + arg.Default)
-				}
+				sig.WriteString(arg.String())
 			}
 			sig.WriteString(")")
 		}
@@ -825,6 +854,19 @@ func fnArgs(fn *hm.FunctionType) []Arg {
 		arg := Arg{Name: field.Key, Type: typeString(t)}
 		if rec.DocStrings != nil {
 			arg.Doc = rec.DocStrings[field.Key]
+		}
+		if rec.Blocks[field.Key] {
+			var block *hm.FunctionType
+			optional := false
+			switch bt := t.(type) {
+			case *hm.FunctionType:
+				block = bt
+			case hm.NullableFunctionType:
+				block, optional = bt.Fn, true
+			}
+			if block != nil {
+				arg.Block = &Block{Args: fnArgs(block), Type: typeString(block.Ret(true)), Optional: optional}
+			}
 		}
 		args = append(args, arg)
 	}
