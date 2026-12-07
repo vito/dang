@@ -287,7 +287,8 @@ written in. Such a closure can only run while that scope does: it can be
 called or passed as an argument, but storing it, returning it, or putting it
 in a list or record is a compile error. A closure that writes nothing outside
 itself can go anywhere, and so can named functions and methods, and refs to
-them, since they only write their own locals and their own copy of `self`.
+them, since they only write their own locals and their own copy of `self`
+(unless they emit: see [#effects]).
 
 ```dang-failure
 counter: Int! {

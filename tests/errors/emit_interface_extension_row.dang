@@ -1,0 +1,24 @@
+# An interface extending another may not widen a member's row: a value of
+# the child passes as the parent, whose callers handle only the parent's.
+type Log {
+  msg: String!
+}
+
+interface I {
+  run: Int!
+}
+
+interface J implements I {
+  run: Int! emits Log
+}
+
+type T implements J {
+  run: Int! {
+    emit Log("x")
+    1
+  }
+}
+
+let use(i: I!): Int! { i.run }
+
+print(use(T))
