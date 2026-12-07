@@ -36,11 +36,10 @@ assert { LibPoint.origin.y == 0 }
 
 print(Lib.Greeter("Dang").greeting)
 
-# An imported type's values show by the type's name, like a local type's; the
-# import itself is a module.
+# An imported type's values show by the type's name, like a local type's (the
+# import itself shows as a module: see test_import_dang_module_shown).
 assert { toString(Lib.LibPoint.origin) == "LibPoint(x: 0, y: 0)" }
 assert { toString(Lib.Greeter("Dang")) == "Greeter(name: \"Dang\")" }
-assert { toString(Lib) == "module Lib" }
 
 # The module's namespace holds only its own declarations; Dang's builtins and
 # prelude stay unqualified here (see errors/import_dang_qualified_*), while the
