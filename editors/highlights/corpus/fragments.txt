@@ -1,0 +1,97 @@
+===
+named fragment declaration
+===
+
+fragment TypeRef on TypeDef depth 3 {{ kind, asList.{{elementTypeDef.{{...TypeRef}}}} }}
+
+---
+
+(highlights
+  (@keyword "fragment")
+  " "
+  (@variable @type "TypeRef")
+  " "
+  (@keyword "on")
+  " "
+  (@variable @type "TypeDef")
+  " "
+  (@keyword "depth")
+  " "
+  (@number "3")
+  " "
+  (@punctuation.bracket "{{")
+  " "
+  (@property "kind")
+  (@punctuation.delimiter ",")
+  " "
+  (@property "asList")
+  (@punctuation.delimiter ".")
+  (@punctuation.bracket "{{")
+  (@property "elementTypeDef")
+  (@punctuation.delimiter ".")
+  (@punctuation.bracket "{{")
+  (@punctuation.special "...")
+  (@variable @type "TypeRef")
+  (@punctuation.bracket "}}}}")
+  " "
+  (@punctuation.bracket "}}")
+)
+
+===
+named fragment spreads and inline fragments
+===
+
+user.{{ ...UserBits, ...Lib.PostBits, ... on Admin {{ level }}, name }}
+
+---
+
+(highlights
+  (@variable "user")
+  (@punctuation.delimiter ".")
+  (@punctuation.bracket "{{")
+  " "
+  (@punctuation.special "...")
+  (@variable @type "UserBits")
+  (@punctuation.delimiter ",")
+  " "
+  (@punctuation.special "...")
+  "Lib"
+  (@punctuation.delimiter ".")
+  (@variable @type "PostBits")
+  (@punctuation.delimiter ",")
+  " "
+  (@punctuation.special "...")
+  " "
+  (@keyword "on")
+  " "
+  (@variable @type "Admin")
+  " "
+  (@punctuation.bracket "{{")
+  " "
+  (@property "level")
+  " "
+  (@punctuation.bracket "}}")
+  (@punctuation.delimiter ",")
+  " "
+  (@property "name")
+  " "
+  (@punctuation.bracket "}}")
+)
+
+===
+fragment and depth stay names
+===
+
+let fragment = depth
+
+---
+
+(highlights
+  (@keyword "let")
+  " "
+  (@variable @function.method "fragment")
+  " "
+  (@operator "=")
+  " "
+  (@variable "depth")
+)
