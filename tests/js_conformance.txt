@@ -140,6 +140,7 @@ compile test_from_yaml.dang: YAML is unavailable on the web target: compiled to 
 pass test_function_arg_docstrings.dang
 pass test_function_param_names.dang
 pass test_function_ref.dang
+pass test_function_value_param_names.dang
 pass test_function_variance.dang
 pass test_functions.dang
 pass test_generic_argument_inference.dang

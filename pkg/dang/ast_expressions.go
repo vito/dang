@@ -1100,11 +1100,15 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 		return value, nil, nil, false, err
 	}
 
-	subs, err := assignableForValue(env, it, dt, value)
+	subs, rename, err := assignableFnValue(env, it, dt, value)
 	if err != nil {
 		return value, it, nil, true, NewInferError(err, value)
 	}
-	return wrapCoerce(value, dt, key), it, subs, false, nil
+	if rename != nil {
+		// A function value takes on the parameter's parameter names.
+		it, _, _ = relabelFn(it, dt)
+	}
+	return wrapCoerceRelabel(value, dt, key, rename), it, subs, false, nil
 }
 
 // unwrapGrouped strips parentheses around an expression.

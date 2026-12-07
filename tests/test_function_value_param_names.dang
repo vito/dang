@@ -1,0 +1,123 @@
+# A function value handed where a function type is expected (a block
+# parameter, a function-typed field) takes on that type's parameter names,
+# matched by position, as a block literal does: `onInput: Draft` is
+# `onInput: { v => Draft(v) }`. Its types are checked by position, and calls
+# through the slot, by name or positionally, reach the parameter in the same
+# position.
+
+apply(&f(value: String!): String!): String! { f("a") + "," + f(value: "b") }
+
+# A function reference.
+shout(text: String!): String! { text.toUpper + "!" }
+
+assert { apply(f: &shout) == "A!,B!" }
+
+# A function value bound to a name.
+let loud = &shout
+
+assert { apply(f: loud) == "A!,B!" }
+
+# A constructor, bare or by reference.
+type Draft {
+  text: String!
+}
+
+make(&f(value: String!): Draft!): [Draft!]! { [f("x"), f(value: "y")] }
+
+assert { make(f: Draft).map { d => d.text } == ["x", "y"] }
+assert { make(f: &Draft).map { d => d.text } == ["x", "y"] }
+
+# A slot's type variables are bound by the function's types, as by a block's:
+# `onInput: Draft` makes `m` a Draft!.
+type Field[m] {
+  value: String!
+  handlers: [m]!
+}
+
+field[m](value: String!, &onInput(value: String!): m = null): Field[m]! {
+  Field(value, if (onInput != null) { [onInput(value: value)] } else { [] })
+}
+
+let inferred = field("z", onInput: Draft)
+let drafted: Field[Draft!]! = inferred
+
+assert { drafted.handlers[0]!.text == "z" }
+
+# A method, through its receiver.
+type Greeter {
+  greeting: String! = "hi"
+
+  greet(who: String!): String! { greeting + " " + who }
+}
+
+let greeter = Greeter
+
+assert { apply(f: &greeter.greet) == "hi a,hi b" }
+
+# A generic function: its variables are bound as for any argument.
+identity(x: a): a { x }
+
+assert { apply(f: &identity) == "a,b" }
+
+# A block parameter passed on: the block takes `f`'s names, then `value`.
+relay(&f(v: String!): String!): String! { apply(f: &f) }
+
+assert { relay { q => q + q } == "aa,bb" }
+assert { relay(f: &shout) == "A!,B!" }
+
+# Several parameters pair up by position, whatever they're called, so a call
+# through the slot naming them in any order binds them consistently.
+pairUp(&f(x: Int!, y: String!): String!): String! { f(1, "s") + f(y: "t", x: 2) }
+
+tag(count: Int!, label: String!): String! { label + toString(count) }
+
+assert { pairUp(f: &tag) == "s1t2" }
+
+# Positions decide, even when the names are the slot's own in another order:
+# `diff`'s `to` takes `from` here. The types can't tell them apart, so this
+# is accepted silently. (A block literal written `{ to, from => ... }` is an
+# error instead: its names are written for this very slot.)
+span(&f(from: Int!, to: Int!): Int!): Int! { f(from: 1, to: 10) }
+
+diff(to: Int!, from: Int!): Int! { to - from }
+
+assert { span(f: &diff) == -9 }
+
+# A parameter with a default takes null, and the default, through a slot's
+# nullable parameter.
+pad(text: String!, width: Int! = 3): String! { text + toString(width) }
+
+fill(&f(s: String!, n: Int): String!): String! { f("x", null) + f(s: "y", n: 5) }
+
+assert { fill(f: &pad) == "x3y5" }
+
+# An interface's method, whose implementation orders its parameters
+# otherwise, takes the slot's names by the interface's positions.
+interface Tagger {
+  tag(count: Int!, label: String!): String!
+}
+
+type Reversed implements Tagger {
+  tag(label: String!, count: Int!): String! { label + toString(count) }
+}
+
+let tagger: Tagger! = Reversed
+
+assert { pairUp(f: &tagger.tag) == "s1t2" }
+
+# A function stored in a function-typed field takes the field's names, so
+# its callers' arguments reach the parameters in the same positions.
+type Host {
+  hook(a: Int!, b: String!): String! { b }
+
+  fire: String! { hook(a: 1, b: "x") + hook(2, "y") }
+}
+
+flipped(b: Int!, a: String!): String! { a + toString(b) }
+
+let host = Host
+host.hook = &flipped
+
+assert { host.fire == "x1y2" }
+
+print("Function value parameter name tests passed!")

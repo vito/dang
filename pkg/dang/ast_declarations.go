@@ -932,7 +932,8 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		// For simple assignment, check compatibility
 		switch r.Modifier {
 		case "=":
-			if _, err := assignableForValue(env, valueType, targetType, r.Value); err != nil {
+			_, rename, err := assignableFnValue(env, valueType, targetType, r.Value)
+			if err != nil {
 				if refErr := r.functionRefAssignmentError(ctx, env, fresh, targetType, valueType); refErr != nil {
 					return nil, refErr
 				}
@@ -940,7 +941,9 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 				// for a `let` with a declared type.
 				return nil, queryAsData(ctx, valueType, err)
 			}
-			r.Value = wrapCoerce(r.Value, targetType, materializePathForNode(r.Target))
+			// A function value assigned to a function slot takes on the
+			// slot's parameter names.
+			r.Value = wrapCoerceRelabel(r.Value, targetType, materializePathForNode(r.Target), rename)
 			// A possibly-null value ends any narrowing of the target.
 			noteAssignment(ctx, env, r.Target, valueType)
 			return targetType, nil
