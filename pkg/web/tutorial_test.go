@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -19,8 +18,9 @@ import (
 )
 
 // The tutorial (docs/lit/web/tutorial) builds an app step by step. Each
-// step's app is in demos/tutorial: the page's ```dang fences, in order, are
-// its main.dang, so the code a reader copies is the code these tests run.
+// step's page runs its app's main.dang, from demos/tutorial (docs/go's
+// TestTutorialApps), so the code a reader edits is the code these tests
+// run.
 var tutorialSteps = []struct {
 	page string // in docs/lit/web/tutorial
 	app  string // by its path from demos/web (see appDir)
@@ -253,30 +253,6 @@ func TestTutorialAddsOneAtATime(t *testing.T) {
 	})
 }
 
-// The tutorial's code is its apps' code.
-func TestTutorialIsTheApps(t *testing.T) {
-	fence := regexp.MustCompile("(?ms)^```dang\n(.*?)^```$")
-	for _, step := range tutorialSteps {
-		t.Run(step.page, func(t *testing.T) {
-			doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "lit", "web", "tutorial", step.page))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var parts []string
-			for _, m := range fence.FindAllStringSubmatch(string(doc), -1) {
-				parts = append(parts, m[1])
-			}
-			app, err := os.ReadFile(filepath.Join(appDir(step.app), "main.dang"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := strings.Join(parts, "\n"); got != string(app) {
-				t.Errorf("the page's ```dang fences, joined by blank lines, aren't %s/main.dang:\n%s", step.app, got)
-			}
-		})
-	}
-}
-
 // The first step needs no host, and builds as a static site; the steps
 // querying GraphQL are refused one, the last as the page on shipping shows.
 func TestTutorialSites(t *testing.T) {
@@ -292,7 +268,7 @@ func TestTutorialSites(t *testing.T) {
 			}
 		} else if err == nil || !strings.Contains(err.Error(), "the app queries ") || !strings.Contains(err.Error(), "dang serve") {
 			t.Errorf("%s: got %v, want a refusal pointing at dang serve", step.app, err)
-		} else if said := strings.Replace(err.Error(), appDir(step.app), "people", 1); step.page == "mutation.md" && !strings.Contains(string(ship), said) {
+		} else if said := strings.Replace(err.Error(), appDir(step.app), "demos/tutorial/3-mutation", 1); step.page == "mutation.md" && !strings.Contains(string(ship), said) {
 			t.Errorf("ship.md doesn't show the refusal: %s", said)
 		}
 	}
