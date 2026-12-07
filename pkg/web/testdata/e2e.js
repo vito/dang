@@ -5,7 +5,10 @@
 //   dang serve demos/web/todo &
 //   node e2e.js http://localhost:8080 todo
 //
-// (todo, counters, or search, which queries tests/gqlserver.)
+// (todo, counters, ghdash, or search, which queries tests/gqlserver.) ghdash
+// expects the fake GitHub's data: serve it with demos/web/fakegithub/serve,
+// and point the app at it (GITHUB_GRAPHQL_URL=http://localhost:8081/graphql
+// GITHUB_TOKEN=fake-token).
 //
 // Prints JSON: startup timings and per-update latencies (event dispatched to
 // DOM updated). Needs playwright (npm i playwright@1.49.0).
@@ -65,6 +68,9 @@ const summarize = (xs) => {
     if (app === "search") {
       // Its first queries answered, so that leaving cancels none.
       await page.waitForSelector(".posts li");
+    } else if (app === "ghdash") {
+      // Its data loaded: two pages of open PRs, then the merge history.
+      await page.waitForSelector(".histogram-day");
     }
     loads.push(
       await page.evaluate(() => {
@@ -134,6 +140,54 @@ const summarize = (xs) => {
     );
     result.type100 = summarize(
       await measure(page, 200, `const el = document.querySelector(".new-todo"); el.value = "draft " + i; el.dispatchEvent(new Event("input", { bubbles: true }));`),
+    );
+  } else if (app === "ghdash") {
+    const count = () => page.textContent("#mine-card h2 .count");
+    assert((await count()) === "· 27", "27 open PRs");
+    // A stack's refresh button reloads its repository; the refresh button
+    // everything.
+    await page.click(".stack-refresh >> nth=0");
+    await page.waitForSelector(".stack-refresh:not([disabled]) >> nth=0");
+    assert((await count()) === "· 27", "27 open PRs after a repository's refresh");
+    await page.click("#refresh-btn");
+    await page.waitForSelector("#refresh-btn:not([disabled])");
+    assert((await count()) === "· 27", "27 open PRs after a refresh");
+    await page.click(".tile[data-filter=attention]");
+    await page.waitForSelector(".tile.active[data-filter=attention]");
+    assert((await count()) === "· 8", "8 need attention");
+    await page.click(".tile[data-filter=attention]");
+    await page.waitForSelector(".tile.active[data-filter=all]");
+    await page.fill("#q", "dang js");
+    await page.waitForFunction(() => document.querySelector("#mine-card h2 .count").textContent === "· 4");
+    await page.fill("#q", "");
+    await page.waitForFunction(() => document.querySelector("#mine-card h2 .count").textContent === "· 27");
+    // Clicking a row shows its details; clicking them doesn't hide them,
+    // and clicking its link doesn't either.
+    // (The version moves on anyway: the clock ticks every second.)
+    const row = ".pr[data-key='dagger/dagger#11482']";
+    await page.click(`${row} .num`);
+    await page.waitForSelector(`${row} .details`);
+    await page.click(`${row} .details .k`);
+    await page.evaluate((row) => document.querySelector(`${row} a.title`).addEventListener("click", (e) => e.preventDefault()), row);
+    await page.click(`${row} a.title`);
+    await page.waitForTimeout(1500);
+    assert((await page.$(`${row} .details`)) !== null, "clicking the details or the link keeps them shown");
+    await page.click(`${row} .num`);
+    await page.waitForFunction(() => !document.querySelector(".pr[data-key='dagger/dagger#11482'] .details"));
+    await page.uncheck("#show-merged");
+    await page.waitForSelector("#merged-card[hidden]", { state: "attached" });
+    await page.check("#show-merged");
+    await page.waitForSelector("#merged-card:not([hidden])");
+    result.flow = "ok";
+
+    // Per-update latency: expanding and collapsing a row, toggling a tile,
+    // and typing a search.
+    result.expand = summarize(
+      await measure(page, 100, `document.querySelector(".pr[data-key='dagger/dagger#11482'] .num").click();`),
+    );
+    result.tile = summarize(await measure(page, 100, `document.querySelector(".tile[data-filter=ready]").click();`));
+    result.search = summarize(
+      await measure(page, 100, `const el = document.querySelector("#q"); el.value = ["dang", "js", ""][i % 3]; el.dispatchEvent(new Event("input", { bubbles: true }));`),
     );
   } else if (app === "search") {
     // Queries: on the server, or posted to the host's proxy from the page.
