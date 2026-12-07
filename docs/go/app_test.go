@@ -1,0 +1,144 @@
+package dangdocs
+
+import (
+	"html"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/vito/booklit"
+)
+
+const counterHead = `import HTML
+import Live
+
+type Increment {}
+union Msg = Increment
+`
+
+const counterTail = `type Counter implements Component[Msg!] {
+  count: Int! = 0
+
+  update(msg: Msg!): Counter! {
+    count += 1
+    self
+  }
+
+  view: Node[Msg!]! {
+    button("${count}", onClick: Increment)
+  }
+}
+
+let live = start(Counter)
+`
+
+// appSource is the source a rendered app block holds, as its editor will.
+func appSource(t *testing.T, c booklit.Content) string {
+	t.Helper()
+	styled, ok := c.(booklit.Styled)
+	if !ok || styled.Style != "dang-app" {
+		t.Fatalf("got %#v, want a dang-app block", c)
+	}
+	return html.UnescapeString(htmlTagRE.ReplaceAllString(styled.Content.String(), ""))
+}
+
+// A ```dang-app fence is an app: its first view is baked into the page, in
+// a frame that runs no script.
+func TestDangAppFence(t *testing.T) {
+	sec := &booklit.Section{Path: "app-test.md"}
+	content, err := Plugin{section: sec}.CodeBlock("dang-app", booklit.Preformatted{booklit.String(counterHead + "\n" + counterTail)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := appSource(t, content); got != counterHead+"\n"+counterTail {
+		t.Errorf("source:\n%s", got)
+	}
+	frame := content.(booklit.Styled).Partials["Frame"].String()
+	for _, want := range []string{
+		`sandbox srcdoc="`,
+		html.EscapeString(`>0</button>`),
+	} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("frame lacks %q:\n%s", want, frame)
+		}
+	}
+	if strings.Contains(frame, "<script") || strings.Contains(frame, html.EscapeString("<script")) {
+		t.Errorf("the baked frame runs a script:\n%s", frame)
+	}
+}
+
+// An app that doesn't check fails the build.
+func TestDangAppBroken(t *testing.T) {
+	sec := &booklit.Section{Path: "app-test.md"}
+	broken := strings.Replace(counterTail, "count += 1", `count += "1"`, 1)
+	_, err := Plugin{section: sec}.CodeBlock("dang-app", booklit.Preformatted{booklit.String(counterHead + "\n" + broken)})
+	if err == nil || !strings.Contains(err.Error(), "```dang-app fence in app-test.md") {
+		t.Errorf("got %v, want a build error naming the fence", err)
+	}
+}
+
+// \dang-app-from-fences runs the ```dang fences above it, in its own file
+// only, joined as TestTutorialIsTheApps (pkg/live) joins a step's.
+func TestDangAppFromFences(t *testing.T) {
+	root := &booklit.Section{Path: "fences-test.md"}
+	sub := &booklit.Section{Parent: root}
+	other := &booklit.Section{Path: "other.md"}
+	for _, part := range []string{counterHead, counterTail} {
+		if _, err := (Plugin{section: sub}).CodeBlock("dang", booklit.Preformatted{booklit.String(part)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	content, err := Plugin{section: root}.DangAppFromFences()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := appSource(t, content); got != counterHead+"\n"+counterTail {
+		t.Errorf("source:\n%s", got)
+	}
+	if content.(booklit.Styled).Partials["FromFences"] == nil {
+		t.Error("the page's code is shown twice without JavaScript")
+	}
+	if _, err := (Plugin{section: other}).DangAppFromFences(); err == nil {
+		t.Error("another file's fences ran")
+	}
+}
+
+// Each tutorial step's app is its demos/tutorial app: the page's fences,
+// run by \dang-app-from-fences, are its main.dang.
+func TestTutorialApps(t *testing.T) {
+	fence := regexp.MustCompile("(?ms)^```dang\n(.*?)^```$")
+	for page, app := range map[string]string{
+		"component.md": "1-component",
+		"query.md":     "2-query",
+		"mutation.md":  "3-mutation",
+	} {
+		t.Run(page, func(t *testing.T) {
+			doc, err := os.ReadFile(filepath.Join("..", "lit", "web", "tutorial", page))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(doc), `\dang-app-from-fences`) {
+				t.Errorf("%s runs no app", page)
+			}
+			sec := &booklit.Section{Path: page}
+			for _, m := range fence.FindAllStringSubmatch(string(doc), -1) {
+				if _, err := (Plugin{section: sec}).CodeBlock("dang", booklit.Preformatted{booklit.String(m[1])}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			content, err := Plugin{section: sec}.DangAppFromFences()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := os.ReadFile(filepath.Join("..", "..", "demos", "tutorial", app, "main.dang"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := appSource(t, content); got != string(want) {
+				t.Errorf("the app run isn't demos/tutorial/%s/main.dang:\n%s", app, got)
+			}
+		})
+	}
+}
