@@ -1,0 +1,58 @@
+===
+compound assignment operators
+===
+
+count += 1
+count -= 1
+count *= 2
+count /= 2
+
+---
+
+(highlights
+  (@variable "count")
+  " "
+  (@operator "+=")
+  " "
+  (@number "1")
+  "\n"
+  (@variable "count")
+  " "
+  (@operator "-=")
+  " "
+  (@number "1")
+  "\n"
+  (@variable "count")
+  " "
+  (@operator "*=")
+  " "
+  (@number "2")
+  "\n"
+  (@variable "count")
+  " "
+  (@operator "/=")
+  " "
+  (@number "2")
+)
+
+===
+unary minus and call parens
+===
+
+let x = -abs(n)
+
+---
+
+(highlights
+  (@keyword "let")
+  " "
+  (@variable @function.method "x")
+  " "
+  (@operator "=")
+  " "
+  (@operator "-")
+  (@variable @function.call "abs")
+  (@punctuation.bracket "(")
+  (@variable "n")
+  (@punctuation.bracket ")")
+)

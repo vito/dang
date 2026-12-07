@@ -1,0 +1,55 @@
+===
+Compound assignment operators
+===
+
+count += 1
+count -= 1
+count *= 2
+count /= 2
+
+---
+
+(dang
+  (reassignment
+    (symbol_or_call
+      (auto_call_symbol
+        (id
+          (word_token))))
+    (assign_op
+      (plus_equal_token))
+    (literal
+      (int
+        (non_zero_decimal_digit))))
+  (form_sep)
+  (reassignment
+    (symbol_or_call
+      (auto_call_symbol
+        (id
+          (word_token))))
+    (assign_op
+      (minus_equal_token))
+    (literal
+      (int
+        (non_zero_decimal_digit))))
+  (form_sep)
+  (reassignment
+    (symbol_or_call
+      (auto_call_symbol
+        (id
+          (word_token))))
+    (assign_op
+      (star_equal_token))
+    (literal
+      (int
+        (non_zero_decimal_digit))))
+  (form_sep)
+  (reassignment
+    (symbol_or_call
+      (auto_call_symbol
+        (id
+          (word_token))))
+    (assign_op
+      (slash_equal_token))
+    (literal
+      (int
+        (non_zero_decimal_digit)))))
