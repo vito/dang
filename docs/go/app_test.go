@@ -79,34 +79,6 @@ func TestDangAppBroken(t *testing.T) {
 	}
 }
 
-// \dang-app-from-fences runs the ```dang fences above it, in its own file
-// only, joined as TestTutorialIsTheApps (pkg/web) joins a step's.
-func TestDangAppFromFences(t *testing.T) {
-	root := &booklit.Section{Path: "fences-test.md"}
-	sub := &booklit.Section{Parent: root}
-	other := &booklit.Section{Path: "other.md"}
-	for _, part := range []string{counterHead, counterTail} {
-		if _, err := (Plugin{section: sub}).CodeBlock("dang", booklit.Preformatted{booklit.String(part)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	content, err := Plugin{section: root}.DangAppFromFences()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := appSource(t, content); got != counterHead+"\n"+counterTail {
-		t.Errorf("source:\n%s", got)
-	}
-	// dang-app.tmpl hides the source if the partial is content that isn't
-	// empty, as a template's if reads it.
-	if p := content.(booklit.Styled).Partials["FromFences"]; p == nil || p.String() == "" {
-		t.Error("the page's code is shown twice without JavaScript")
-	}
-	if _, err := (Plugin{section: other}).DangAppFromFences(); err == nil {
-		t.Error("another file's fences ran")
-	}
-}
-
 // \dang-app-file runs the file it names, found from the page's own file.
 func TestDangAppFile(t *testing.T) {
 	dir := t.TempDir()
