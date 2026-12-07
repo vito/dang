@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"html"
 	"strings"
+	"sync"
 	"testing/fstest"
 
 	"github.com/vito/booklit"
+	"github.com/vito/dang/v2/pkg/dang"
 	"github.com/vito/dang/v2/pkg/web"
 	"github.com/vito/dang/v2/tests/gqlserver"
 )
@@ -56,7 +58,7 @@ func (p Plugin) DangAppFromFences() (booklit.Content, error) {
 // appBlock loads source as an app, to bake its first view, and renders the
 // block; fromFences hides the source until it is an editor.
 func (p Plugin) appBlock(source string, fromFences bool, label string) (booklit.Content, error) {
-	view, err := appView(source)
+	view, err := appView(source, appStdModulesFor(p.section))
 	if err != nil {
 		return nil, fmt.Errorf("%s in %s: %w", label, p.section.FilePath(), err)
 	}
@@ -64,7 +66,8 @@ func (p Plugin) appBlock(source string, fromFences bool, label string) (booklit.
 		"Frame": booklit.Styled{Style: "raw-html", Content: booklit.String(appFrame(view))},
 	}
 	if fromFences {
-		partials["FromFences"] = booklit.Empty
+		// Not Empty: a template's if takes empty content for false.
+		partials["FromFences"] = booklit.String("true")
 	}
 	return booklit.Styled{
 		Style:    "dang-app",
@@ -75,13 +78,14 @@ func (p Plugin) appBlock(source string, fromFences bool, label string) (booklit.
 }
 
 // appView loads source as an app's main.dang, as the playground does
-// (dangAppLoad), and returns the view it starts with.
-func appView(source string) (string, error) {
+// (dangAppLoad), and returns the view it starts with. std caches the std
+// modules apps import (HTML, Web), most of what loading one takes.
+func appView(source string, std *sync.Map) (string, error) {
 	demo, err := gqlserver.ImportConfig("Demo")
 	if err != nil {
 		return "", fmt.Errorf("building bundled GraphQL import: %w", err)
 	}
-	ctx := context.Background()
+	ctx := dang.WithStdModuleCache(context.Background(), std)
 	app, err := web.LoadApp(ctx, fstest.MapFS{"main.dang": {Data: []byte(source)}}, ".", demo)
 	if err != nil {
 		return "", err
@@ -105,6 +109,32 @@ func appFrame(view string) string {
 	doc := `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><style>` +
 		web.DefaultStyle() + appFrameStyle + `</style></head><body><div id="app">` + view + `</div></body></html>`
 	return `<iframe class="dang-app-frame" title="The app, as it starts" sandbox srcdoc="` + html.EscapeString(doc) + `"></iframe>`
+}
+
+// appStdModulesPartial is the partial of the book's root section under
+// which one load of the book keeps the std modules its apps import. Like a
+// literate session (see literateSessionPartial), it lives as long as the
+// load, which runs on one goroutine: the dev server loads the book again,
+// concurrently, for each request, and a compiled module is no more safe for
+// concurrent use than a scope.
+const appStdModulesPartial = "DangAppStdModules"
+
+type appStdModules struct {
+	booklit.Content
+	cache *sync.Map
+}
+
+func appStdModulesFor(section *booklit.Section) *sync.Map {
+	root := section
+	for root.Parent != nil {
+		root = root.Parent
+	}
+	if c, ok := root.Partial(appStdModulesPartial).(appStdModules); ok {
+		return c.cache
+	}
+	c := appStdModules{Content: booklit.Empty, cache: &sync.Map{}}
+	root.SetPartial(appStdModulesPartial, c)
+	return c.cache
 }
 
 // pageFencesPartial is the section partial under which a source file's
