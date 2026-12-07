@@ -16,7 +16,7 @@ type Counter implements Component[CounterMsg!] {
   update(msg: CounterMsg!): Counter! {
     case (msg) {
       i: Increment! => { count += 1 }
-      d: Decrement! => { count = count - 1 }
+      d: Decrement! => { count -= 1 }
       l: Load! => {
         emit loadItem("counter:${label}") { saved =>
           Loaded(if (saved == null) { 0 } else { saved.toInt })
