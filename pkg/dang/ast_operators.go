@@ -158,6 +158,9 @@ func (b *BinaryOperator) infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 					return nil, err
 				}
 				b.Left, b.Right = left, right
+				if err := opaqueComparison(ctx, b.Left, lt, b.Right, rt); err != nil {
+					return nil, err
+				}
 			}
 			return NonNullTypeNode{&NamedTypeNode{nil, "Boolean", b.Loc}}.Infer(ctx, env, fresh)
 		default:
@@ -1074,6 +1077,9 @@ func (e *Equality) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 			return nil, err
 		}
 		e.Left, e.Right = left, right
+		if err := opaqueComparison(ctx, e.Left, lt, e.Right, rt); err != nil {
+			return nil, err
+		}
 
 		// Equality always returns a boolean
 		return NonNullTypeNode{&NamedTypeNode{nil, "Boolean", e.Loc}}.Infer(ctx, env, fresh)
@@ -1586,6 +1592,10 @@ type NonNullAssert struct {
 	// function it holds at runtime takes no required arguments, as one
 	// accepting more than its static type may) and doesn't escape.
 	Callee bool
+
+	// selectedThrough marks an assertion selected from (`x!.f`,
+	// `x!.{{ … }}`): see markSelectedThrough.
+	selectedThrough bool
 }
 
 var _ Node = (*NonNullAssert)(nil)
@@ -1598,7 +1608,12 @@ func (n *NonNullAssert) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 		if n.Callee {
 			t, err = inferNodeWithoutAutoCall(withAllowedFn(ctx, unwrapGrouped(n.Expr)), env, fresh, n.Expr)
 		} else {
-			t, err = n.Expr.Infer(ctx, env, fresh)
+			exprCtx := ctx
+			if n.selectedThrough {
+				// `Mutation.f(…)!.{{ … }}` asserts before a selection.
+				exprCtx = withAssertedBeforeSelection(ctx, n.Expr)
+			}
+			t, err = n.Expr.Infer(exprCtx, env, fresh)
 		}
 		if err != nil {
 			return nil, err

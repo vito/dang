@@ -214,19 +214,6 @@ func inferComparisonOperands(ctx context.Context, env hm.Env, fresh hm.Fresher, 
 	return lt, rt, nil
 }
 
-// isNullLiteral reports whether n is `null`, maybe grouped or coerced.
-func isNullLiteral(n Node) bool {
-	switch v := n.(type) {
-	case *Null:
-		return true
-	case *Grouped:
-		return isNullLiteral(v.Expr)
-	case *Coerce:
-		return isNullLiteral(v.Expr)
-	}
-	return false
-}
-
 // unboundSymbol reports whether n is a bare name with no unambiguous binding
 // in env, which only an expected enum can resolve.
 func unboundSymbol(env hm.Env, n Node) bool {

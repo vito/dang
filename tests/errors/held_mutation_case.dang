@@ -1,0 +1,11 @@
+# Matching on a mutation's union result holds it: select each member's data
+# with inline fragments on the call instead.
+
+import Test
+
+let kind = case (Mutation.touchResult(id: "Post:1")) {
+  u: User! => "user " + u.name
+  p: Post! => "post " + p.title
+}
+
+print(kind)

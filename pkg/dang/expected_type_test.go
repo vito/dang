@@ -132,7 +132,7 @@ func TestExpectedTypeDirectivePromotesIDResultToObjectValue(t *testing.T) {
 	env := requireTypeScopeFromSchema(t, "Dagger", schema)
 	client := graphql.NewClient("http://dang.test/query", nil)
 
-	val, err := graphQLResultToValue("cv-id", idTypeRef(), "CacheVolume", schema, env, client)
+	val, err := graphQLResultToValue("cv-id", idTypeRef(), "CacheVolume", schema, env, client, "")
 	require.NoError(t, err)
 
 	gqlVal, ok := val.(GraphQLValue)
@@ -160,7 +160,7 @@ func TestExpectedTypeDirectiveIDResultWithoutNodeFieldErrors(t *testing.T) {
 	env := requireTypeScopeFromSchema(t, "Dagger", schema)
 	client := graphql.NewClient("http://dang.test/query", nil)
 
-	_, err := graphQLResultToValue("cv-id", idTypeRef(), "CacheVolume", schema, env, client)
+	_, err := graphQLResultToValue("cv-id", idTypeRef(), "CacheVolume", schema, env, client, "")
 	require.ErrorContains(t, err, `cannot load CacheVolume from ID "cv-id": the schema has no node(id: ID!) field`)
 }
 
