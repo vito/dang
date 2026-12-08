@@ -157,8 +157,11 @@ validate(name: String!, age: Int!): String! emits Invalid {
   name
 }
 
-let every: [String!]! = []
-validate("", 9) handle { e: Invalid! => every += [e.message] }
+let every = {
+  let messages: [String!]! = []
+  validate("", 9) handle { e: Invalid! => messages += [e.message] }
+  messages
+}
 
 let first = validate("", 9) handle {
   e: Invalid! => raise e
