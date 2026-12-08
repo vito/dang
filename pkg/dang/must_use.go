@@ -16,8 +16,8 @@ package dang
 // entry's result (see WithResultForms). A block, an `if`, a `case` or a
 // `rescue` whose value goes nowhere passes that on to its tails. So does a
 // call of a builtin that throws its block's result away without reading it,
-// each or loop (see BuiltinDef.DiscardsBlock). And so do a `handle` clause
-// and a `collect` body, whose values are discarded.
+// each or loop (see BuiltinDef.DiscardsBlock). A `handle` clause's value is
+// discarded too.
 //
 // Any other callee may read what its block returns, whatever its signature
 // says of it: assert tests it, and `show[r](&b: r)` shows it. Reading a query

@@ -78,8 +78,7 @@ func (e *Emit) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 	})
 }
 
-// emitHandler is a handler installed by `handle` or `collect`, in the
-// evaluation frame.
+// emitHandler is a handler installed by `handle` in the evaluation frame.
 type emitHandler struct {
 	parent *emitHandler
 	key    *Type
@@ -341,78 +340,4 @@ func (h *HandleExpr) Walk(fn func(Node) bool) {
 	for _, c := range h.Clauses {
 		c.Expr.Walk(fn)
 	}
-}
-
-// Collect is `collect T! { body }`: the list of values of type T! emitted
-// while body runs, in order.
-type Collect struct {
-	InferredTypeHolder
-	Type  TypeNode
-	Block *Block
-	Loc   *SourceLocation
-
-	// Key and ElemType are set by inference.
-	Key      *Type
-	ElemType hm.Type
-}
-
-var _ Node = (*Collect)(nil)
-var _ Evaluator = (*Collect)(nil)
-
-func (c *Collect) DeclaredSymbols() []string { return nil }
-
-func (c *Collect) ReferencedSymbols() []string {
-	return append(c.Type.ReferencedSymbols(), c.Block.ReferencedSymbols()...)
-}
-
-func (c *Collect) Body() hm.Expression                { return c }
-func (c *Collect) GetSourceLocation() *SourceLocation { return c.Loc }
-
-func (c *Collect) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	return WithInferErrorHandling(c, func() (hm.Type, error) {
-		t, err := c.Type.Infer(ctx, env, fresh)
-		if err != nil {
-			return nil, err
-		}
-		t = emitRowType(t)
-		key, ok := emitKey(t)
-		if !ok {
-			return nil, NewInferError(fmt.Errorf("collect takes values of a named type, got %s", showEmit(t)), c)
-		}
-		c.Key = key
-		c.ElemType = t
-		bodyCtx := withEmitScope(ctx, &emitScope{kind: esHandler, handles: map[*Type]hm.Type{key: t}})
-		// The body's value is discarded: collect's is what it emits
-		// (must_use.go).
-		if _, err := c.Block.Infer(withDropped(bodyCtx, c.Block), env, fresh); err != nil {
-			return nil, err
-		}
-		res := hm.NonNullType{Type: ListType{t}}
-		c.SetInferredType(res)
-		return res, nil
-	})
-}
-
-func (c *Collect) Eval(ctx context.Context, scope ValueScope) (Value, error) {
-	return WithEvalErrorHandling(ctx, c, func() (Value, error) {
-		var out []Value
-		bodyCtx := pushHandler(ctx, c.Key, func(v Value) error {
-			out = append(out, v)
-			return nil
-		})
-		if _, err := EvalNode(bodyCtx, scope, c.Block); err != nil {
-			return nil, err
-		}
-		if out == nil {
-			out = []Value{}
-		}
-		return ListValue{Elements: out, ElemType: recordedRuntimeType(ctx, c.ElemType)}, nil
-	})
-}
-
-func (c *Collect) Walk(fn func(Node) bool) {
-	if !fn(c) {
-		return
-	}
-	c.Block.Walk(fn)
 }
