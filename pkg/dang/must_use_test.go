@@ -48,8 +48,8 @@ func TestMustUseInScripts(t *testing.T) {
 			src:  "pub add(n: String!): String! {\n  { raise \"no\" } rescue { e: Error! => GraphQL.mutation { Mutation.addUser(name: e.message).{{name}} } }\n  n\n}",
 			want: "this mutation is never sent: its value is dropped here",
 		},
-		"a command not emitted in collect": {
-			src:  "import Web\n\npub cmds = collect Cmd[String!]! {\n  emit saveItem(\"k\", \"a\")\n  saveItem(\"k\", \"b\")\n}",
+		"a command not emitted before another command": {
+			src:  "import Web\n\npub save: Int! emits Cmd[String!] {\n  saveItem(\"k\", \"a\")\n  emit saveItem(\"k\", \"b\")\n  1\n}",
 			want: commandDropped,
 		},
 		"a command forwarded without emit": {

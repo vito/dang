@@ -263,7 +263,7 @@ type Counter implements Component[Increment!] {
   view: Node[Increment!]! { button(`${count}`, onClick: Increment) }
 }
 
-collect Cmd[Increment!]! { Counter.update(Increment) }.map { c => c.args }
+start(Counter, init: Increment).sent.map { s => s.cmd.args }
 ```
 
 A row's type arguments are checked by assignability, so `Cmd`'s `+m`
@@ -319,7 +319,7 @@ type Pair implements Component[At!] {
   view: Node[At!]! { div { kids.map { k, i => embedView(k) { m => At(i, m) } } } }
 }
 
-collect Cmd[At!]! { Pair.update(At(1, Increment)) }.length
+start(Pair, init: At(1, Increment)).sent.length
 ```
 
 The runtime that `start` makes handles what the app's `update` emits, and
