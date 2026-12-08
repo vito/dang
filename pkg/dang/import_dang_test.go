@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"sync"
 	"testing"
+	"weak"
 
 	"github.com/Khan/genqlient/graphql"
 	"github.com/stretchr/testify/require"
@@ -94,6 +97,60 @@ func TestIntrospectedImportSharedAcrossFiles(t *testing.T) {
 	_, err = RunDir(ctx, dir, false)
 	require.NoError(t, err)
 	require.Equal(t, 1, client.calls)
+}
+
+// Repeated builds can share an import's schema without sharing their type
+// graphs. Its lifetime must not extend the lifetime of any build's cache.
+func TestSchemaModuleCacheLifetime(t *testing.T) {
+	schema := expectedTypeTestSchema()
+	var caches []weak.Pointer[sync.Map]
+	for range 3 {
+		ctx := ContextWithImportConfigs(t.Context())
+		_, err := sharedImportModule(ctx, "X", schema)
+		require.NoError(t, err)
+		caches = append(caches, weak.Make(ctx.Value(schemaModuleCacheKey{}).(*sync.Map)))
+	}
+	runtime.GC()
+	for _, cache := range caches {
+		require.Nil(t, cache.Value(), "discarded build's cache is still live")
+	}
+	runtime.KeepAlive(schema)
+}
+
+func TestSchemaModuleCacheDoesNotRootSchema(t *testing.T) {
+	schema := expectedTypeTestSchema()
+	ref := weak.Make(schema)
+	_, err := sharedImportModule(ContextWithImportConfigs(t.Context()), "X", schema)
+	require.NoError(t, err)
+	runtime.GC()
+	require.Nil(t, ref.Value(), "neither the schema nor its type graph has an owner")
+}
+
+// LSP passes and import retries may supply fresh copies of the same schema.
+// Keep the shared module but not all those copies or memo entries for them.
+func TestSchemaModuleCacheAcrossPasses(t *testing.T) {
+	cache := &sync.Map{}
+	entries := func() int {
+		var n int
+		cache.Range(func(_, _ any) bool { n++; return true })
+		return n
+	}
+	ctx := WithSchemaModuleCache(t.Context(), cache)
+	first, err := sharedImportModule(ContextWithImportConfigs(ctx), "X", expectedTypeTestSchema())
+	require.NoError(t, err)
+	initial := entries()
+	pass := ContextWithImportConfigs(ctx)
+	for range 3 {
+		schema := expectedTypeTestSchema()
+		ref := weak.Make(schema)
+		second, err := sharedImportModule(pass, "X", schema)
+		require.NoError(t, err)
+		require.Same(t, first, second)
+		require.Equal(t, initial, entries(), "cache grew for an equivalent schema")
+		runtime.GC()
+		require.Nil(t, ref.Value(), "cache retained a duplicate schema")
+	}
+	runtime.KeepAlive(pass)
 }
 
 // Two modules with the same public shape are still different imports: their

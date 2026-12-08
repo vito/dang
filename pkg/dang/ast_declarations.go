@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1944,20 +1943,24 @@ type schemaModuleKey struct {
 	schema string // schemaFingerprint
 }
 
-// schemaFingerprintKey keys a schema's memoized fingerprint in the cache. The
-// pointer is weak, and the entry goes with the schema: a cache can outlive
-// many schemas (the LSP keeps one per directory, and re-resolves imported
-// modules' dang.toml every pass), and must not keep them alive.
-type schemaFingerprintKey struct {
+type schemaFingerprintKey string // import name
+
+type lastSchemaFingerprint struct {
 	schema weak.Pointer[introspection.Schema]
+	digest string
 }
 
-// schemaFingerprint returns a digest of schema's content, memoized per
-// schema in cache, since a module's imports of one schema share its pointer.
-func schemaFingerprint(cache *sync.Map, schema *introspection.Schema) string {
-	key := schemaFingerprintKey{weak.Make(schema)}
+// A module's files generally share a schema pointer, as do repeated LSP
+// passes. Remember the last pointer per name so those hits don't rehash the
+// schema. Re-resolving an import replaces the entry; a long-lived cache
+// neither accumulates pointers nor keeps duplicate schemas alive.
+func schemaFingerprint(cache *sync.Map, name string, schema *introspection.Schema) string {
+	key := schemaFingerprintKey(name)
+	ptr := weak.Make(schema)
 	if v, ok := cache.Load(key); ok {
-		return v.(string)
+		if last := v.(lastSchemaFingerprint); last.schema == ptr {
+			return last.digest
+		}
 	}
 	// Schemas are plain data: ParentObject, the one back-pointer, isn't
 	// marshaled.
@@ -1968,9 +1971,7 @@ func schemaFingerprint(cache *sync.Map, schema *introspection.Schema) string {
 	}
 	sum := sha256.Sum256(data)
 	fp := hex.EncodeToString(sum[:])
-	if _, loaded := cache.LoadOrStore(key, fp); !loaded {
-		runtime.AddCleanup(schema, func(key schemaFingerprintKey) { cache.Delete(key) }, key)
-	}
+	cache.Store(key, lastSchemaFingerprint{schema: ptr, digest: fp})
 	return fp
 }
 
@@ -2011,7 +2012,7 @@ func sharedImportModule(ctx context.Context, name string, schema *introspection.
 	if cache == nil {
 		return TypeScopeFromSchema(name, schema)
 	}
-	key := schemaModuleKey{name: name, schema: schemaFingerprint(cache, schema)}
+	key := schemaModuleKey{name: name, schema: schemaFingerprint(cache, name, schema)}
 	if v, ok := cache.Load(key); ok {
 		return v.(TypeScope), nil
 	}
