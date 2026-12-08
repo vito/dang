@@ -1,15 +1,14 @@
 \use-plugin{dang}
 \literate-fences
 
-# Effects: `emit`, `handle` and `collect` {#effects}
+# Effects: `emit` and `handle` {#effects}
 
 `raise` stops a computation to report a failure (see [#errors]). `emit`
 reports something and carries on: `emit v` hands `v` to the nearest
 enclosing handler for its type, which runs right there, in the middle of the
-emitting code, and then that code continues. A handler is a `handle`, which
-runs a clause for each value, or a `collect`, which gathers the values into a
-list. What a function lets out without handling it, it declares on its
-signature with `emits`, so every emit is known to reach a handler.
+emitting code, and then that code continues. A function declares the types
+it emits without handling on its signature with `emits`, so every emit is
+known to reach a handler.
 
 Use it for what a function reports on the side while it computes its result:
 every problem a validation finds, or progress and log lines.
@@ -24,10 +23,10 @@ every problem a validation finds, or progress and log lines.
 > your browser. Blocks that show an error are *supposed* to fail: the build
 > verifies the failure the same way it verifies the results.
 
-## Emitting and collecting
+## Emitting a value
 
-`collect T! { body }` runs `body` and is the `[T!]!` of the values of `T` it
-emits, in order; the body's own value is dropped:
+`work` emits two log messages and returns a number. Its caller prints each
+message as it arrives, without changing the result:
 
 ```dang
 type Log {
@@ -41,7 +40,7 @@ work(n: Int!): Int! emits Log {
   doubled
 }
 
-collect Log! { work(3) }.map { l => l.msg }
+work(3) handle { l: Log! => print(l.msg) }
 ```
 
 `emit`'s own value is `null`. What it emits must be a non-null value of a
@@ -49,7 +48,7 @@ named type: handlers match values by their type, so give each kind of thing
 emitted a type of its own:
 
 ```dang-failure
-collect Log! { emit ["start", "done"] }
+emit ["start", "done"]
 ```
 
 A type is its declaration, not its name: two modules each declaring `type
@@ -116,11 +115,11 @@ both(n: Int!): Int! emits Tick | Log {
   work(n)
 }
 
-collect Log! {
-  both(1) handle {
-    t: Tick! => print(`tick ${t.n}`)
-  }
-}.length
+both(1) handle {
+  t: Tick! => print(`tick ${t.n}`)
+} handle {
+  l: Log! => print(l.msg)
+}
 ```
 
 `handle` is postfix, at `rescue`'s precedence (see [#errors]), and the two
@@ -158,7 +157,8 @@ validate(name: String!, age: Int!): String! emits Invalid {
   name
 }
 
-let every = collect Invalid! { validate("", 9) }.map { e => e.message }
+let every: [String!]! = []
+validate("", 9) handle { e: Invalid! => every += [e.message] }
 
 let first = validate("", 9) handle {
   e: Invalid! => raise e
@@ -196,7 +196,7 @@ validateTags(tags: [String!]!): Boolean! emits Invalid {
   true
 }
 
-collect Invalid! { validateTags(["ok", "Loud"]) }.map { e => e.message }
+validateTags(["ok", "Loud"]) handle { e: Invalid! => print(e.message) }
 ```
 
 That holds only while the call runs. A function value that emits can only be
@@ -226,12 +226,10 @@ are made, or a `{{ }}` field, which runs concurrently with the others (see
 [#concurrent-fields]). Handle inside the field instead:
 
 ```dang
-let logs = {{
-  a: collect Log! { work(1) },
-  b: collect Log! { work(2) },
+{{
+  a: work(1) handle { l: Log! => null },
+  b: work(2) handle { l: Log! => null },
 }}
-
-[logs.a.length, logs.b.length]
 ```
 
 ## Current limits
