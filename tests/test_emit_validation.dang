@@ -35,9 +35,26 @@ let bad = Signup("", "ada@", 9, tags: ["ok", "Loud", "Also"])
 let good = Signup("Ada", "ada@example.com", 36)
 
 # Every problem, in order.
-let problems = collect Invalid! { validate(bad) }
-print(problems.map { p => p.message })
-assert { collect Invalid! { validate(good) } == [] }
+let problems(s: Signup!): [Invalid!]! {
+  let found: [Invalid!]! = []
+  validate(s) handle {
+    e: Invalid! => found += [e]
+  }
+  found
+}
+
+let messages = problems(bad).map { p => p.message }
+assert {
+  messages == [
+    "name is required",
+    "email needs a domain",
+    "age must be at least 13",
+    "tags must be lowercase: Loud",
+    "tags must be lowercase: Also",
+  ]
+}
+print(messages)
+assert { problems(good) == [] }
 
 # Or handle them as they come, in the caller's own locals; validate's value
 # is still there at the end.

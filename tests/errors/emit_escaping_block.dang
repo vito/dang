@@ -15,9 +15,9 @@ type Button {
   }
 }
 
-let logs = collect Log! {
-  Button("ok").onClick { n =>
-    emit Log("clicked")
-    n
-  }
+Button("ok").onClick { n =>
+  emit Log("clicked")
+  n
+} handle {
+  l: Log! => print(l.msg)
 }

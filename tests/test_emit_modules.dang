@@ -14,14 +14,20 @@ let mine: Int! emits Note {
   3
 }
 
-# The inner collect takes this module's Note only; NotesA's goes on out to
+# The inner handler takes this module's Note only; NotesA's goes on out to
 # the outer one.
-let outer = collect NotesA.Note! {
-  let inner = collect Note! {
+let outer: [NotesA.Note!]! = []
+{
+  let inner: [Note!]! = []
+  {
     mine
     NotesA.noisy
+  } handle {
+    n: Note! => inner += [n]
   }
   assert { inner.map { n => n.text } == ["mine"] }
+} handle {
+  a: NotesA.Note! => outer += [a]
 }
 assert { outer.map { n => n.n } == [1] }
 
@@ -44,10 +50,14 @@ let all: Int! emits NotesA.Note | NotesB.Note {
   NotesA.noisy + NotesB.chatty
 }
 
-let bs = collect NotesB.Note! {
-  let as = collect NotesA.Note! { all }
-  assert { as.length == 1 }
+let bs: [NotesB.Note!]! = []
+let as: [NotesA.Note!]! = []
+all handle {
+  a: NotesA.Note! => as += [a]
+} handle {
+  b: NotesB.Note! => bs += [b]
 }
+assert { as.length == 1 }
 assert { bs.map { b => b.msg } == ["b"] }
 
 print(seen)

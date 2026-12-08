@@ -1,11 +1,11 @@
 [1m[31mError:[0m `Button.onClick` stores, returns, or collects `f`, so this block runs outside any handler here and must not emit, but it emits Log
-  [2m[34m--> errors/emit_escaping_block.dang:19:24[0m
+  [2m[34m--> errors/emit_escaping_block.dang:18:22[0m
  [2m    |[0m
+ [2m 16 | }[0m
  [2m 17 | [0m
- [2m 18 | let logs = collect Log! {[0m
- [2m[34m[1m 19 | [0m  Button("ok").onClick { n =>
-[2m                              [31m^^^^^^[0m
- [2m 20 |     emit Log("clicked")[0m
- [2m 21 |     n[0m
+ [2m[34m[1m 18 | [0mButton("ok").onClick { n =>
+[2m                            [31m^^^^^^[0m
+ [2m 19 |   emit Log("clicked")[0m
+ [2m 20 |   n[0m
  [2m    |[0m
 

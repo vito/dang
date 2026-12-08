@@ -1,4 +1,4 @@
-[1m[31mError:[0m work emits Log, which nothing handles: handle it (`… handle { x: Log! => … }`), or collect it (`collect Log! { … }`)
+[1m[31mError:[0m work emits Log, which nothing handles: handle it (`… handle { x: Log! => … }`)
   [2m[34m--> errors/emit_unhandled.dang:11:7[0m
  [2m    |[0m
  [2m  9 | }[0m

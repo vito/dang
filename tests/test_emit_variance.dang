@@ -57,7 +57,10 @@ type Counter implements Comp[CMsg!] {
 
 # Called on a Counter, not through the interface, it emits its row all the
 # same.
-let saved = collect Cmd[CMsg!]! { Counter.update(Inc(2)) }
+let saved: [Cmd[CMsg!]!]! = []
+Counter.update(Inc(2)) handle {
+  c: Cmd[CMsg!]! => saved += [c]
+}
 assert { saved.map { c => c.name } == ["save:2"] }
 
 type At {
@@ -95,9 +98,15 @@ type Parent implements Comp[PMsg!] {
   }
 }
 
-let fromParent = collect Cmd[PMsg!]! {
-  Parent.update(At(1, Inc(5)))
-  Parent.update(Reset)
+let fromParent = {
+  let cmds: [Cmd[PMsg!]!]! = []
+  {
+    Parent.update(At(1, Inc(5)))
+    Parent.update(Reset)
+  } handle {
+    c: Cmd[PMsg!]! => cmds += [c]
+  }
+  cmds
 }
 assert { fromParent.map { c => c.name } == ["save:5", "reset"] }
 let decodedAt = case (fromParent[0]!.decode("7")) {
@@ -112,18 +121,22 @@ let one(i: Int!): Int! emits Cmd[At!] {
   i
 }
 
-let taken = collect Cmd[PMsg!]! { one(3) }
-assert { taken.length == 1 }
+let taken = 0
+one(3) handle {
+  c: Cmd[PMsg!]! => taken += 1
+}
+assert { taken == 1 }
 
 # A block emitting commands for two members emits commands for their union.
-let both = collect Cmd[PMsg!]! {
-  [true, false].each { b =>
-    if (b) {
-      emit load("at") { r => At(0, Inc(1)) }
-    } else {
-      emit load("reset") { r => Reset }
-    }
+let both: [Cmd[PMsg!]!]! = []
+[true, false].each { b =>
+  if (b) {
+    emit load("at") { r => At(0, Inc(1)) }
+  } else {
+    emit load("reset") { r => Reset }
   }
+} handle {
+  c: Cmd[PMsg!]! => both += [c]
 }
 assert { both.map { c => c.name } == ["at", "reset"] }
 

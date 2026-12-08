@@ -16,9 +16,11 @@ let work(n: Int!): Int! emits Log {
   r
 }
 
-# `collect T! { ... }` is the list of values of type T! emitted by its body,
-# in the order they were emitted.
-let logs = collect Log! { work(3) }
+# A handler can save the emitted values in order.
+let logs: [Log!]! = []
+work(3) handle {
+  l: Log! => logs += [l]
+}
 assert { logs.map { l => l.msg } == ["start 3", "done 3"] }
 
 # A handler's clause runs for each value, synchronously, and may write the
@@ -37,7 +39,10 @@ assert { run == "10: start 5, done 5" }
 # given to builtins that call them as they go.
 let twice(n: Int!): Int! emits Log { work(n) + work(n + 1) }
 
-let all = collect Log! { [1, 2].map { x => twice(x) } }
+let all: [Log!]! = []
+[1, 2].map { x => twice(x) } handle {
+  l: Log! => all += [l]
+}
 assert {
   all.map { l => l.msg } == [
     "start 1",
@@ -59,13 +64,16 @@ let both(n: Int!): Int! emits Tick | Log {
 
 let mixed: String! {
   let ticks = 0
-  let msgs = collect Log! {
+  let msgs: [Log!]! = []
+  {
     both(1) handle {
       t: Tick! => ticks += t.n
     }
     both(2) handle {
       t: Tick! => ticks += t.n
     }
+  } handle {
+    l: Log! => msgs += [l]
   }
   "${ticks} ${msgs.length}"
 }
@@ -87,26 +95,35 @@ assert { tally == "4 2" }
 
 # A clause can emit too: that goes to the handlers around the handle, not to
 # itself.
-let relayed = collect Log! {
-  both(7) handle {
-    t: Tick! => emit Log("tick ${t.n}")
-  }
+let relayed: [Log!]! = []
+both(7) handle {
+  t: Tick! => emit Log("tick ${t.n}")
+} handle {
+  l: Log! => relayed += [l]
 }
 assert { relayed.map { l => l.msg } == ["tick 7", "start 7", "done 7"] }
 
 # Nested handlers for the same type: the innermost wins.
-let inner = collect Log! {
+let outer: [Log!]! = []
+{
   emit Log("outer")
-  let innerOnes = collect Log! { emit Log("inner") }
-  assert { innerOnes.length == 1 }
+  let innerOnes: [Log!]! = []
+  { emit Log("inner") } handle {
+    l: Log! => innerOnes += [l]
+  }
+  assert { innerOnes.map { l => l.msg } == ["inner"] }
+} handle {
+  l: Log! => outer += [l]
 }
-assert { inner.map { l => l.msg } == ["outer"] }
+assert { outer.map { l => l.msg } == ["outer"] }
 
 # `emit` is null, and still a name elsewhere.
 let emit = 1
 assert { emit == 1 }
-let quiet = collect Tick! { emit Tick(1) }
-assert { quiet.length == 1 }
+let quiet = { emit Tick(1) } handle {
+  t: Tick! => null
+}
+assert { quiet == null }
 
 print(logs)
 print(run)
