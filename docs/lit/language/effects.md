@@ -416,7 +416,7 @@ type Counter implements Component[Increment!] {
   view: View[Increment!]! { button(`${count}`, onClick: Increment) }
 }
 
-collect Cmd[Increment!]! { Counter.update(Increment) }.map { c => c.args }
+start(Counter, init: Increment).sent.map { s => s.cmd.args }
 ```
 
 A `Cmd[m]` only gives an `m`, so it is covariant (see [#declared-variance]): a
@@ -471,7 +471,7 @@ type Pair implements Component[At!] {
   view: View[At!]! { div { kids.map { k, i => embedView(k) { m => At(i, m) } } } }
 }
 
-collect Cmd[At!]! { Pair.update(At(1, Increment)) }.length
+start(Pair, init: At(1, Increment)).sent.length
 ```
 
 The runtime that `start` makes handles what the app's `update` emits, and
