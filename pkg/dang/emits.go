@@ -252,8 +252,11 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 			return
 		}
 	}
-	report(el.node, fmt.Sprintf("%s which nothing handles: handle it (%s)",
-		emitSubject(el), handleHint(el.typ)))
+	hint := handleHint(el.typ)
+	if _, direct := el.node.(*Emit); direct {
+		hint = fmt.Sprintf("`(emit …) handle { x: %s => … }`", el.typ)
+	}
+	report(el.node, fmt.Sprintf("%s which nothing handles: handle it (%s)", emitSubject(el), hint))
 }
 
 // emitTarget returns the type a value emitted at sc with the given key is
