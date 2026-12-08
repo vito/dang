@@ -1,0 +1,9 @@
+Error: field "name": cannot use Int! as String!
+  --> web/input_field_of_another_type.dang:4:44
+     |
+   2 | 
+   3 | # A field of another type.
+   4 | pub m = Mutation.createUser(input: {{name: 3, email: "b"}}).{{name}}
+                                                  ^
+   5 | 
+     |

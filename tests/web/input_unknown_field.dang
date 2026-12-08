@@ -1,0 +1,4 @@
+import Test
+
+# A field the input hasn't.
+pub m = Mutation.createUser(input: {{name: "a", email: "b", nmae: "c"}}).{{name}}

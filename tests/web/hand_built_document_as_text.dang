@@ -1,0 +1,32 @@
+import HTML
+import Test
+import Web
+
+# A document written as text, in a hand-built "graphql" command.
+type App implements Component[String!] {
+  names: [String!]! = []
+
+  update(msg: String!): App! {
+    emit Cmd(
+      "graphql",
+      "query",
+      args: JSON.encode({{
+        api: "Test",
+        query: "mutation { removeUser(name: \"x\") }"
+      }}),
+    ).decoding { r => r }
+    self
+  }
+
+  view: Node[String!]! {
+    p(names.join(", "))
+  }
+}
+
+let app = start(App)
+
+let refused = app.dispatch("go").commands rescue {
+  e: Error! => e.message
+}
+print(refused)
+assert { refused == "graphql.query is not a command fetch or send made: a GraphQL query is sent with Web's fetch, a mutation with send, never with a Cmd built by hand" }

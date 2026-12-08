@@ -1,0 +1,6 @@
+import Test
+
+# Nor found unequal.
+update(msg: String!): [String!]! {
+  if (user(name: "a").{{name}} != user(name: "b").{{name}}) { [] } else { [msg] }
+}

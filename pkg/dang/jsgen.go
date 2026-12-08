@@ -60,9 +60,10 @@ type JSOptions struct {
 }
 
 // QueryManifest is what a program compiled to JS may query: the documents
-// of its query blocks (see GraphQL.Query), each fixed when the block is
-// checked, which a host relaying its queries can hold them to, as persisted
-// queries. Compiled to JS, a program queries in query blocks only.
+// of its query blocks (see GraphQL.Query), written or implicit (a GraphQL
+// expression on the web target, see implicit_query.go), each fixed when it
+// is checked, which a host relaying its queries can hold them to, as
+// persisted queries. Compiled to JS, a program queries no other way.
 type QueryManifest struct {
 	// Documents are the queries' documents, by import.
 	Documents map[string]map[string]bool
@@ -85,11 +86,17 @@ func (m *QueryManifest) Allows(api, document string) bool {
 
 // CompileJS compiles the Dang module at path (a directory, or a single
 // .dang script) to JavaScript.
+//
+// The module is built for the web target, whatever its dang.toml declares:
+// compiled to JS, nothing waits for a response, so GraphQL is only ever a
+// query a host sends. A module importing GraphQL must declare the target
+// (see ContextWithTarget).
 func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return "", err
 	}
+	ctx = ContextWithTarget(ctx, TargetWeb)
 	var blocks []*FileBlock
 	if info.IsDir() {
 		ctx, blocks, err = parseDirBlocks(ctx, path)
@@ -101,14 +108,15 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 		}
 		ctx = withModuleScope(ctx, &moduleScope{label: "dir:" + path})
 		types := NewPreludeTypeScope("")
-		if err := InferDirectoryFiles(ctx, blocks, types, hm.NewSimpleFresher()); err != nil {
-			return "", ConvertInferError(err)
+		if err := inferFailure(ctx, InferDirectoryFiles(ctx, blocks, types, hm.NewSimpleFresher())); err != nil {
+			return "", err
 		}
 	} else {
 		ctx, err = ensureProjectImports(ctx, filepath.Dir(path))
 		if err != nil {
 			return "", err
 		}
+		ctx = pinTarget(ctx, filepath.Dir(path))
 		version, err := VersionForDir(ctx, filepath.Dir(path))
 		if err != nil {
 			return "", err
@@ -121,8 +129,9 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 		node := parsed.(*FileBlock)
 		node.Forms = InjectAutoImports(ctx, node.Forms)
 		ctx = withModuleScope(ctx, &moduleScope{label: "file:" + path})
-		if _, err := Infer(ctx, NewPreludeTypeScope(""), node, true); err != nil {
-			return "", ConvertInferError(err)
+		_, err = Infer(ctx, NewPreludeTypeScope(""), node, true)
+		if err := inferFailure(ctx, err); err != nil {
+			return "", err
 		}
 		blocks = []*FileBlock{node}
 	}

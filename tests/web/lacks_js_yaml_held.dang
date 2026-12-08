@@ -1,0 +1,5 @@
+# YAML held in a local.
+update(msg: String!): String! {
+  let y = YAML
+  msg
+}

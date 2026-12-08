@@ -1,0 +1,7 @@
+import Test
+import Web
+
+# Nor read it.
+update(msg: String!): [String!]! {
+  [fetch(serverName).request ?? ""]
+}

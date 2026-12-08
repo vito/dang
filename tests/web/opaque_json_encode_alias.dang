@@ -1,0 +1,7 @@
+import Test
+
+# Nor through JSON held in a local.
+update(msg: String!): [String!]! {
+  let j = JSON
+  [j.encode([serverName])]
+}

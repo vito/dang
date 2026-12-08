@@ -1,0 +1,8 @@
+import Test
+
+# GraphQL.run reached through a `{{ }}` selection, which sent and waited in
+# the interpreter.
+update(msg: String!): [String!]! {
+  let r = GraphQL.{{run}}
+  r.run(users.{{name}}).map { u => u.name }
+}

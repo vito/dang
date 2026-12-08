@@ -1,0 +1,9 @@
+Error: on the web target a list of GraphQL objects can't be held, nor computed with (.map): select its elements' fields, users.{{ ... }}, and compute with the data where the query is fetched (.map)
+  --> web/refused_list_method.dang:4:13
+     |
+   2 | 
+   3 | # A list method on GraphQL objects.
+   4 | let names = users.map { u => u.name }
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | 
+     |

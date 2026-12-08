@@ -1,0 +1,9 @@
+Error: on the web target a GraphQL object can't be held: select its fields, user(name: "x").{{ ... }}
+  --> web/refused_held_handle.dang:4:9
+     |
+   2 | 
+   3 | # A GraphQL object held.
+   4 | let u = user(name: "x")
+               ^^^^^^^^^^^^^^^
+   5 | 
+     |

@@ -1,0 +1,6 @@
+import Test
+
+# Passed as a Query.
+let doc[r](q: GraphQL.Query[r]!): String! { q.document }
+
+pub d = doc(Mutation.removeUser(name: "x"))

@@ -1,0 +1,7 @@
+import Test
+
+# A record made elsewhere, of another type: a record is checked as the input
+# only where it is written as one.
+let r = {{name: "a"}}
+
+pub m = Mutation.updateUser(id: "1", input: r).{{name}}

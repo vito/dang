@@ -1,0 +1,7 @@
+import Test
+
+# Nor is it printed.
+update(msg: String!): String! {
+  print(users.{{name}})
+  msg
+}

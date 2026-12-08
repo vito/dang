@@ -1,0 +1,12 @@
+Error: cannot compare GraphQL.Query[{name: String!}]! with GraphQL.Query[{name: String!}]!: a query is opaque, a request rather than the data it would fetch
+  --> web/opaque_unequal.dang:5:23
+     |
+   3 | # Nor found unequal.
+   4 | update(msg: String!): [String!]! {
+   5 |   if (user(name: "a").{{name}} != user(name: "b").{{name}}) { [] } else { [msg] }
+                             ^^^^^^^^
+   6 | }
+   7 | 
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target

@@ -1,0 +1,5 @@
+import Test
+
+# A mutation is described like a query, and its objects can't be held
+# either.
+let added = Mutation.addUser(name: "x")

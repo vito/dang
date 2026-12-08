@@ -1,0 +1,4 @@
+import Test
+
+# A list method on GraphQL objects.
+let names = users.map { u => u.name }

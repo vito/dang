@@ -27,6 +27,11 @@ credentials its dang.toml configures, so the browser never sees them.
 With --server, each visitor's runtime runs on the server instead: the
 browser sends it each event, and it answers with the new view.
 
+In both modes the app is built for the web target: a GraphQL expression in
+it describes a query, which the server sends, rather than running one. An
+app that imports GraphQL must declare the target in its dang.toml
+(target = "web"), where dang <dir> and the editor read it.
+
 The page is styled with the directory's style.css, or a default.
 
 The build is a production one by default; --dev makes a development build,

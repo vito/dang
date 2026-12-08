@@ -1,0 +1,6 @@
+import Test
+
+# Nor encoded as JSON.
+update(msg: String!): [String!]! {
+  [JSON.encode(users.{{name}})]
+}

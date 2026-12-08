@@ -1,0 +1,5 @@
+# GraphQL.send selected under another name.
+update(msg: String!): String! {
+  let g = GraphQL.{{run: send}}
+  msg
+}

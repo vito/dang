@@ -1,0 +1,10 @@
+Error: cannot convert [GraphQL.Query[String!]!]! to text: a query is opaque, a request rather than the data it would fetch
+  --> web/opaque_to_string_list.dang:5:13
+     |
+   3 | # Nor a list of them made text.
+   4 | update(msg: String!): [String!]! {
+   5 |   [toString([serverName])]
+                   ^^^^^^^^^^^^
+   6 | }
+   7 | 
+     |

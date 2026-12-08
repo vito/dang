@@ -1,0 +1,7 @@
+import Test
+
+# A Query is opaque: a request rather than the data it would fetch, so no
+# text is made of it.
+update(msg: String!): [String!]! {
+  [toString(serverName)]
+}

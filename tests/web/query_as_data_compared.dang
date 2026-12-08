@@ -1,0 +1,7 @@
+import Test
+
+# Compared with its data.
+update(msg: String!): String! {
+  let here = serverName == "test"
+  msg
+}

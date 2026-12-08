@@ -1,0 +1,10 @@
+Error: block argument body has type Failed! but expected type [{name: String!}!]!
+  --> web/expected_type_not_through_map.dang:18:39
+     |
+  16 | # makes a Failed! where the query's data was expected.
+  17 | update: Int! emits Cmd[Msg!] {
+  18 |   emit fetch(users.{{name}}).rescuing { e => Failed(e.message) }.map { us => Loaded(1) }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  19 |   1
+  20 | }
+     |

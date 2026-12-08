@@ -1,0 +1,10 @@
+Error: this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: return it, or pass it on, for the host to send (a web app imports Web and emits `send(...)`)
+  --> web/mutation_as_data_top_level_statement.dang:4:29
+     |
+   2 | 
+   3 | # A top-level statement.
+   4 | Mutation.addUser(name: "x").{{name}}
+                                   ^^^^^^^^
+   5 | print("added")
+   6 | 
+     |

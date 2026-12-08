@@ -1,0 +1,75 @@
+import Demo
+import HTML
+import Web
+
+type Draft {
+  name: String!
+}
+
+type Add {
+}
+
+type Load {
+}
+
+type Loaded {
+  names: [String!]!
+}
+
+type Failed {
+  message: String!
+}
+
+union Msg = Draft | Add | Load | Loaded | Failed
+
+# Everyone's names, as a command: the data arrives as a Loaded message.
+let everyone: Cmd[Msg!]! {
+  query { users.{{name}} }.map { us => Loaded(us.map { u => u.name }) }
+}
+
+type People implements Component[Msg!] {
+  names: [String!]! = []
+  draft: String! = ""
+  busy: Boolean! = false
+  error: String! = ""
+
+  update(msg: Msg!): People! {
+    case (msg) {
+      d: Draft! => { draft = d.name }
+      a: Add! => {
+        let n = draft.trimSpace
+        if (!busy and n != "") {
+          busy = true
+          draft = ""
+          error = ""
+          emit mutate {
+            Mutation.createUser(input: CreateUserInput(name: n, email: "${n.toLower}@example.com")).{{id}}
+          }.andThen { u => everyone }.rescuing { e => Failed(e.message) }
+        }
+      }
+      l: Load! => { emit everyone }
+      l: Loaded! => {
+        names = l.names
+        busy = false
+      }
+      f: Failed! => {
+        error = f.message
+        busy = false
+      }
+    }
+    self
+  }
+
+  view: HTML.Node[Msg!]! {
+    section {[
+      form(onSubmit: Add) {[
+        input(value: draft, placeholder: "Name", onInput: { v => Draft(v) }),
+        button("Add", disabled: busy),
+      ]},
+      p(error),
+      ul { names.map { n => li(n) } },
+    ]}
+  }
+}
+
+let app = start(People, init: Load)

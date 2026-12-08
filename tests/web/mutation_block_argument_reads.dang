@@ -1,0 +1,4 @@
+import Test
+
+# An argument reading GraphQL.
+pub m = GraphQL.mutation { Mutation.addUser(name: serverName).{{name}} }

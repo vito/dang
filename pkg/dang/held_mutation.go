@@ -8,11 +8,10 @@ package dang
 // a field still to call: such a handle is lazy, and each read of it would
 // build a query on the mutation's chain and send the mutation again. So
 // holding one in any way, by binding it, passing it, returning it, storing
-// it or showing it, is a compile error at the end of the expression.
-// Nothing is inferred backwards: the expression alone decides. Where the
-// expression ends is decided by each node as it is inferred: a node reading
-// GraphQL ends it unless a selection or a call goes on from it (see
-// markSelectedThrough, markCalled), and is checked then (checkHeldMutation).
+// it or showing it, is a compile error at the end of the expression, on
+// every target (the web target's planner refuses it first, see
+// query_block.go). Nothing is inferred backwards: the expression alone
+// decides.
 //
 // A `!` directly before a selection doesn't end it: `Mutation.f(x)!.id`
 // reads as `Mutation.f(x).id!`, asserting where the chain ends (see
@@ -101,10 +100,10 @@ func isHeldMutation(err error, _ SourceLocatable) bool {
 
 // checkHeldMutation refuses n, the end of a GraphQL expression whose type
 // is t, when the expression starts at an import's Mutation and n doesn't
-// end it in data. Where GraphQL describes queries and mutations (a query or
-// mutation block) the planner decides instead.
+// end it in data. Where GraphQL describes queries and mutations (the web
+// target, a query or mutation block) the planner decides instead.
 func checkHeldMutation(ctx context.Context, n Node, t hm.Type) error {
-	if inQueryBlock(ctx) || !startsAtMutation(n) {
+	if isWebTarget(ctx) || inQueryBlock(ctx) || !startsAtMutation(n) {
 		return nil
 	}
 	if o, ok := unwrapGrouped(n).(*ObjectSelection); ok {

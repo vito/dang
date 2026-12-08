@@ -1,0 +1,10 @@
+Error: this command is never performed: its value is dropped here; a command does nothing until it is emitted: `emit` it
+  --> web/must_use_send_map_without_emit.dang:6:3
+     |
+   4 | # Web's send, mapped, without emit.
+   5 | update(msg: String!): String! emits Cmd[String!] {
+   6 |   send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   7 |   msg
+   8 | }
+     |

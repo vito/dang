@@ -1,0 +1,7 @@
+import Test
+
+# A query whose value goes nowhere is never fetched.
+update(msg: String!): String! {
+  users.{{name}}
+  msg
+}

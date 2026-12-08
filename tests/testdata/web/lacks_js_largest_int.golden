@@ -1,0 +1,10 @@
+Error: Int literal 9223372036854775807 is outside the web target's 53-bit Int range: compiled to JS, an Int is a number, exact to ±2^53
+  --> web/lacks_js_largest_int.dang:3:13
+     |
+   1 | # The largest Int literal.
+   2 | update(msg: String!): [String!]! {
+   3 |   [toString(9223372036854775807)]
+                   ^^^^^^^^^^^^^^^^^^^
+   4 | }
+   5 | 
+     |

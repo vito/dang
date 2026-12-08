@@ -1,0 +1,6 @@
+import Test
+
+# A held mutation's member.
+let m = Mutation.addUser(name: "x").{{name}}
+
+pub name = m.name

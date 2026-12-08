@@ -1,0 +1,7 @@
+import Test
+
+# A dropped mutation in parentheses is still dropped.
+update(msg: String!): String! {
+  (Mutation.addUser(name: msg).{{name}})
+  msg
+}

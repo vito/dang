@@ -139,6 +139,17 @@ func errorDiagnostics(err error, code Code, fallback string, pathOf func(filenam
 		if loc.Filename != "" {
 			path, ok := pathOf(loc.Filename)
 			if !ok {
+				// An error in an imported module is its importer's too:
+				// with nowhere of its own to show, it is reported where a
+				// wanted file imports the module. (An editor checking one
+				// file would otherwise show only what follows from it, the
+				// names the failed import didn't bring.)
+				if at, path := importedAt(err, pathOf); at != nil {
+					d.Path = path
+					d.Range = locRange(at)
+					d.Message = foreignMessage(loc, d.Message)
+					return []Diagnostic{d}
+				}
 				return nil
 			}
 			if path == "" {
@@ -163,6 +174,24 @@ func errorDiagnostics(err error, code Code, fallback string, pathOf func(filenam
 	}
 
 	return []Diagnostic{d}
+}
+
+// importedAt finds where a wanted file of the Source imports the module err
+// is in (see dang.ImportedError): the outermost such import, for a module
+// imported through others. It returns nil for an error of no import there.
+func importedAt(err error, pathOf func(filename string) (string, bool)) (*dang.SourceLocation, string) {
+	for {
+		var imported *dang.ImportedError
+		if !errors.As(err, &imported) {
+			return nil, ""
+		}
+		if imported.Import != nil && imported.Import.Filename != "" {
+			if path, ok := pathOf(imported.Import.Filename); ok && path != "" {
+				return imported.Import, path
+			}
+		}
+		err = imported.Unwrap()
+	}
 }
 
 // foreignMessage prefixes a message about a file outside the Source with

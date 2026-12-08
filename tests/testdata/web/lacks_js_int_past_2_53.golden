@@ -1,0 +1,10 @@
+Error: Int literal 9007199254740993 is outside the web target's 53-bit Int range: compiled to JS, an Int is a number, exact to ±2^53
+  --> web/lacks_js_int_past_2_53.dang:3:13
+     |
+   1 | # An Int literal JS can't hold exactly.
+   2 | update(msg: String!): [String!]! {
+   3 |   [toString(9007199254740993)]
+                   ^^^^^^^^^^^^^^^^
+   4 | }
+   5 | 
+     |

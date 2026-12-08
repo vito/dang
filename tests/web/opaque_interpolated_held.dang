@@ -1,0 +1,7 @@
+import Test
+
+# Nor interpolated, held in a local.
+update(msg: String!): [String!]! {
+  let q = serverName
+  ["on ${q}"]
+}

@@ -10,7 +10,8 @@ description: How to run tests, add error tests, update golden files, report nice
 Test standard-library behavior in `tests/test_*.dang`, not Go tests wrapping
 Dang snippets. Use `tests/errors/*.dang` and golden files for compile-time
 failures; use `rescue` assertions for recoverable runtime errors. These fixtures
-exercise both execution and formatter round-tripping. Keep Go tests only
+exercise both execution and formatter round-tripping. What is true of the web
+target (`target = "web"`) goes in `tests/web` (see below). Keep Go tests only
 for things that genuinely require Go, such as benchmarks, runtime/concurrency
 internals, hosts (HTTP servers, caches, the CLI, the LSP), or differential
 checks against an independent Go implementation; state that reason beside the
@@ -37,6 +38,30 @@ The `DangSuite` (in `tests/integration_test.go`) has three sub-suites:
 - **TestLanguage**: Runs each `tests/test_*.dang` file and expects it to succeed.
 - **TestFormatLanguage**: Formats each `tests/test_*.dang` file, re-parses the formatted output, runs it, and checks it still produces the same result.
 - **TestErrorMessages**: Runs each `tests/errors/*.dang` file, expects an error, and compares the output against `tests/testdata/<name>.golden`.
+
+## Web Target Tests
+
+`TestWeb` (`tests/web_test.go`) runs the web target's cases, `tests/web/`:
+each a `.dang` file, or a directory with a `main.dang` for a case that needs a
+`dang.toml` or a library of its own. The rest of `tests/web/` is shared:
+`dang.toml` declares `target = "web"` and imports `Test` (`schema.graphqls`, a
+schema with no endpoint) and `Users` (`users/`, a library of query blocks).
+
+Each case is built alone, as every command builds it: run by the interpreter
+(`dang <dir>`), loaded by a host for the web (`dang serve --server`), and
+compiled to JS (`dang serve`, `dang build`). The three must agree:
+
+- a case with a golden, `tests/testdata/web/<case>.golden`, is refused by all
+  three with that text (colors stripped, paths as `web/<case>.dang`);
+- any other is accepted by all three, and its JS, run under node, prints what
+  the interpreter printed. Assert what a case computes (`assert { ... }`), and
+  use `rescue` for what it raises: both backends run it.
+
+Import HTML and Web only where a case uses them: a function declaring
+`emits Cmd[String!]` emits Web's commands without a component. To add a case,
+write it and run `go test ./tests/ -run TestWeb/my_case -update` (or the
+`update` Dagger function) for its golden. Comments near the error are in the
+golden's snippet.
 
 ## Editor Highlight Tests
 

@@ -1,0 +1,5 @@
+import Test
+
+# A Mutation is no Query, nor a Query a Mutation, whatever made them:
+# nothing that takes one accepts the other. A mutation declared a Query.
+q: GraphQL.Query[Boolean!]! = GraphQL.mutation { Mutation.removeUser(name: "x") }

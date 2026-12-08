@@ -1,0 +1,6 @@
+import Test
+
+pub n = 1
+
+# A module's last statement is a statement like any other.
+Mutation.addUser(name: "x").{{name}}

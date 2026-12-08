@@ -1,0 +1,6 @@
+import Test
+
+# Declared as its data.
+gone: Boolean! {
+  Mutation.removeUser(name: "x")
+}

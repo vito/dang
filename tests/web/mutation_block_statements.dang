@@ -1,0 +1,7 @@
+import Test
+
+# A mutation block holds one selection, not statements.
+pub m = GraphQL.mutation {
+  let n = "x"
+  Mutation.removeUser(name: n)
+}

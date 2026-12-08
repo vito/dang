@@ -1,0 +1,6 @@
+dang = "2.5"
+target = "web"
+
+[imports.Demo]
+schema = "../../../tests/gqlserver/schema.graphqls"
+service = ["go", "run", "../../../tests/gqlserver/service"]

@@ -1,0 +1,6 @@
+import Test
+
+# A record made elsewhere, short a field.
+let r = {{name: "a", email: "b", age: null :: Int}}
+
+pub m = Mutation.createUser(input: r).{{name}}

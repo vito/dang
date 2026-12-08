@@ -1,0 +1,10 @@
+import Test
+
+type Holder {
+  q: GraphQL.Query[String!]!
+}
+
+# A declared type holding a Query, compared.
+update(msg: String!): [String!]! {
+  if (Holder(serverName) == Holder(serverName)) { [] } else { [msg] }
+}
