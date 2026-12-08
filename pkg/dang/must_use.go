@@ -14,10 +14,10 @@ package dang
 // A value goes nowhere when it is a statement: a form of a block other than
 // its last, or a module's top-level statement, except an interactive
 // entry's result (see WithResultForms). A block, an `if`, a `case` or a
-// `rescue` whose value goes nowhere passes that on to its tails. So does a
-// call of a builtin that throws its block's result away without reading it,
-// each or loop (see BuiltinDef.DiscardsBlock). A `handle` clause's value is
-// discarded too.
+// `rescue` whose value goes nowhere passes that on to its tails, and a
+// `handle` to its operand; a `handle` clause's value always goes nowhere. So
+// does the block's result in a call of a builtin that throws it away without
+// reading it, each or loop (see BuiltinDef.DiscardsBlock).
 //
 // Any other callee may read what its block returns, whatever its signature
 // says of it: assert tests it, and `show[r](&b: r)` shows it. Reading a query
@@ -148,7 +148,7 @@ func mustUse(t hm.Type) string {
 // own tails (see withDropped), which are checked instead of n.
 func passesDropOn(n Node) bool {
 	switch n.(type) {
-	case *Block, *Conditional, *Case, *RescueExpr:
+	case *Block, *Conditional, *Case, *RescueExpr, *HandleExpr:
 		return true
 	}
 	return false
