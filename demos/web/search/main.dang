@@ -1,0 +1,196 @@
+import HTML
+import Test
+import Web
+
+# A search over the test suite's GraphQL server (tests/gqlserver), querying
+# it with Web's query commands, Queries as data: on a server, the server
+# sends them; in a browser, the page posts them to its host, which holds the
+# credentials.
+type Hit {
+  kind: String!
+  label: String!
+}
+
+type Load {
+}
+
+type Loaded {
+  greeting: String!
+  users: Int!
+  team: String!
+}
+
+type Draft {
+  text: String!
+}
+
+type Search {
+}
+
+type Found {
+  total: Int!
+  hits: [Hit!]!
+}
+
+type More {
+}
+
+type Page {
+  titles: [String!]!
+  cursor: String
+  more: Boolean!
+}
+
+# Asks for a field the server always fails, to show the error path.
+type Break {
+}
+
+type Failed {
+  message: String!
+}
+
+union Msg = Load | Loaded | Draft | Search | Found | More | Page | Break | Failed
+
+"""
+Who the app greets, and on what: root fields of the import, which a query
+spreads (see Load). Its name is the type of its data too.
+"""
+fragment Greeting on Query {{
+  me: primaryUser.{{name}},
+  info: serverInfo.{{version, users: totalUsers}}
+}}
+
+let greet(g: Greeting!): String! { "${g.me.name} on ${g.info.version}" }
+
+type Finder implements Component[Msg!] {
+  greeting: String! = ""
+  team: String! = ""
+  draft: String! = ""
+  busy: Boolean! = false
+  total: Int = null
+  hits: [Hit!]! = []
+  titles: [String!]! = []
+  cursor: String = null
+  hasMore: Boolean! = true
+  error: String = null
+
+  update(msg: Msg!): Finder! {
+    case (msg) {
+      l: Load! => {
+        # One query, one request, of every root field it selects, the
+        # fragment's included. Then, with an id it brought, a second query
+        # (andThen), its answer the message.
+        emit query {
+          {{greeting: Test.{{...Greeting}}, other: secondaryUser.{{id}}}}
+        }.andThen { r =>
+          query { user(id: r.other.id).{{name, manager.{{name}}}} }.map { u =>
+            let team = if (u == null) {
+              ""
+            } else {
+              let boss = u.manager
+              if (boss == null) { "${u.name} leads" } else { "${u.name} reports to ${boss.name}" }
+            }
+            Loaded(greet(r.greeting), r.greeting.info.users, team)
+          }
+        }
+      }
+      l: Loaded! => {
+        greeting = l.greeting
+        team = l.team
+        emit nextPage
+      }
+      d: Draft! => { draft = d.text }
+      s: Search! => {
+        busy = true
+        error = null
+        emit query {
+          searchConnection(query: draft.trimSpace).{{
+            totalCount,
+            edges.{{
+              node.{{
+                ... on User {{ name, status }}
+                ... on Post {{ heading: title, author.{{name}} }}
+              }}
+            }}
+          }}
+        }.map { r =>
+          Found(
+            r.totalCount,
+            r.edges.map { e =>
+              case (e.node) {
+                u: User! => Hit("user", "${u.name} (${toString(u.status).toLower})")
+                p: Post! => Hit("post", "${p.heading} by ${p.author.name}")
+              }
+            },
+          )
+        }.rescuing { e => Failed(e.message) }
+      }
+      f: Found! => {
+        busy = false
+        total = f.total
+        hits = f.hits
+      }
+      m: More! => { emit nextPage }
+      p: Page! => {
+        titles += p.titles
+        cursor = p.cursor
+        hasMore = p.more
+      }
+      b: Break! => {
+        busy = true
+        # The second query fails: the chain's rescuing makes the message.
+        emit query { secondaryUser.{{id}} }.andThen { u =>
+          query { user(id: u.id).{{alwaysFails}} }.map { r => Found(0, []) }
+        }.rescuing { e => Failed(e.message) }
+      }
+      f: Failed! => {
+        busy = false
+        error = f.message
+      }
+    }
+    self
+  }
+
+  # The primary user's next page of posts, after the cursor.
+  let nextPage: Cmd[Msg!]! {
+    query {
+      primaryUser.posts(first: 1, after: cursor).{{
+        posts.{{title}},
+        pageInfo.{{hasNextPage, endCursor}}
+      }}
+    }.map { r =>
+      Page(r.posts.map { p => p.title }, r.pageInfo.endCursor, r.pageInfo.hasNextPage)
+    }
+  }
+
+  view: Node[Msg!]! {
+    section(class: "search") {[
+      h1(greeting),
+      form(onSubmit: Search) {[
+        input(value: draft, placeholder: "Search users and posts", onInput: { v => Draft(v) }),
+        button("Search", disabled: busy),
+        button("Break", type: BUTTON, onClick: Break),
+      ]},
+      p(
+        if (error != null) {
+          "Failed: ${error}"
+        } else if (total == null) {
+          ""
+        } else {
+          "${total} found"
+        },
+        class: if (error != null) { "error" } else { null },
+      ),
+      ul(class: "hits") { hits.map { h => li("${h.kind}: ${h.label}") } },
+      h2("Posts"),
+      ul(class: "posts") { titles.map { t => li(t) } },
+      button("More", disabled: !hasMore, onClick: More),
+      p(team, class: "team"),
+    ]}
+  }
+}
+
+"""
+The app the host serves: each visitor gets their own runtime, starting here.
+"""
+let app = start(Finder, init: Load)

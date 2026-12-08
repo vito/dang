@@ -57,8 +57,9 @@ Four ideas the rest of the language hangs on:
 - **Queries and mutations as data** — a query block (`GraphQL.query { … }`)
   describes a query instead of running it, a `GraphQL.Query[…]`, and a
   mutation block a `GraphQL.Mutation[…]` (a different type: never refetched);
-  `GraphQL.run`/`GraphQL.send` send them. A query or mutation whose value
-  goes nowhere (a statement, a `let` nothing in its block reads) is an
+  `GraphQL.run`/`GraphQL.send` send them, and a web app's host does (Web's
+  `fetch`). A query, mutation or `Cmd` whose value goes nowhere (a statement,
+  a `let` nothing in its block reads, `fetch(...)` without `emit`) is an
   error. See `reference/graphql.md`, "Query blocks".
 - **`#` comments, no `//`**; docstrings are real `"""..."""` strings before a
   declaration. Record literals use **double braces** `{{ ... }}`.
@@ -114,8 +115,8 @@ Load the reference file that matches the question:
 | `reference/objects.md` | **fields** & `let`, **functions** & `&fn` refs, **blocks** & control-flow handoff, **`type` objects** & constructors (`new`), `self`, computed fields, **mutation / copy-on-write** and its compile-time rules (immutable top-level bindings and statics, closures that write their scope can't escape, `{{ }}` fields can't write outside themselves, defaults see only values), **interfaces** & **unions** + variance |
 | `reference/control-flow.md` | `if`/`else`, `case` (value + type patterns), `loop`, `break`/`continue`/`return`, **errors** (`raise`, the postfix `rescue` operator, the `Error` interface, when to raise vs. return null) |
 | `reference/stdlib.md` | top-level builtins (`assert`/`print`/`loop`/`toString`/`Path`/`Regexp`), **`String!` methods** (incl. regex/`Match`, base64, `truncate`, `slice`, `padLeft(w, "0")`, `toInt`), **`Path` scalar + methods**, **list `[T]!` methods** (incl. `find`, `indexOf`, `flatMap`, `sum`, `max`/`maxBy`, `compact`, `Int.range`), **`Map[T]!` methods**, empty-literal inference, **`JSON`/`YAML`/`TOML` codec scalars** (validated text; `encode`/`decode`), `Random`, `UUID`, error types |
-| `reference/graphql.md` | **GraphQL interop** (selection, inline fragments, **named fragments** (`fragment … on … {{ }}`, `...Name`, `depth`), laziness/forcing, mutations), **query blocks** (`GraphQL.Query`), **mutation blocks** (`GraphQL.Mutation`, sent exactly once), **modules** & directory modules, **`dang.toml`**, `import`, **standard modules** (`import HTML`/`JS`, no `dang.toml` needed), shadowing, **directives** (incl. `@js` from `import JS`) |
-| `reference/cli.md` | the `dang` CLI, `dang fmt`, `dang build` (the experimental JS backend), the REPL and its `:` commands, exit codes, LSP/editor integration |
+| `reference/graphql.md` | **GraphQL interop** (selection, inline fragments, **named fragments** (`fragment … on … {{ }}`, `...Name`, `depth`), laziness/forcing, mutations), **query blocks** (`GraphQL.Query`), **mutation blocks** (`GraphQL.Mutation`, sent exactly once), **modules** & directory modules, **`dang.toml`**, `import`, **standard modules** (`import HTML`/`Web`/`JS`, no `dang.toml` needed), shadowing, **directives** (incl. `@js` from `import JS`) |
+| `reference/cli.md` | the `dang` CLI, `dang fmt`, `dang build`/`dang serve` (live web apps), the REPL and its `:` commands, exit codes, LSP/editor integration |
 
 When writing non-trivial `.dang` code, the most load-bearing files are
 `objects.md` (CoW mutation is the #1 source of confusion) and `types.md`
