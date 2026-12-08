@@ -129,33 +129,23 @@ work(1) handle {
                       (field_id))))))))))))
 
 ===
-Collect
+collect is a function name
 ===
 
-collect Log! { work(3) }
+collect(3)
 
 ---
 
 (dang
-  (collect
-    (collect_token)
-    (type
-      (non_null
-        (type
-          (named_type
-            (upper_id
-              (upper_token))))
-        (bang_token)))
-    (block
-      (symbol_or_call
-        (call
-          (symbol
-            (id
-              (word_token)))
-          (arg_values
-            (immediate_paren)
-            (argument
-              (positional_value
-                (literal
-                  (int
-                    (non_zero_decimal_digit)))))))))))
+  (symbol_or_call
+    (call
+      (symbol
+        (id
+          (word_token)))
+      (arg_values
+        (immediate_paren)
+        (argument
+          (positional_value
+            (literal
+              (int
+                (non_zero_decimal_digit)))))))))
