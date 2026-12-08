@@ -36,8 +36,22 @@ const methodDispatchSource = `type Greeter {
   }
 }
 
+type Mute {
+  pub name: String! = "mute"
+}
+
+union Speaker = Greeter | Mute
+
 type Caller {
   pub other: Greeter! = Greeter()
+
+  pub throughFragment: [String!]! {
+    let speaker: Speaker! = other
+    case (speaker.{{... on Greeter {{plain, greeting: greet("fragment"), name}}, ... on Mute {{name}}}}) {
+      g: Greeter! => [g.plain, g.greeting, g.name]
+      m: Mute! => [m.name]
+    }
+  }
 
   pub fromOutside: [String!]! {
     let picked = other.{{plain, greeting: greet("selected")}}
@@ -99,17 +113,23 @@ func TestMethodDispatchFromOutside(t *testing.T) {
 
 	for name, ctx := range map[string]context.Context{"dispatched": dispatching, "no dispatch": ctx} {
 		t.Run(name, func(t *testing.T) {
-			val, _, err := m.Eval(ctx, "", `Caller().fromOutside`)
-			require.NoError(t, err)
-			var got []string
-			for _, elem := range val.(ListValue).Elements {
-				got = append(got, elem.(StringValue).Val)
+			eval := func(source string) []string {
+				val, _, err := m.Eval(ctx, "", source)
+				require.NoError(t, err)
+				var got []string
+				for _, elem := range val.(ListValue).Elements {
+					got = append(got, elem.(StringValue).Val)
+				}
+				return got
 			}
+			got, fragment := eval(`Caller().fromOutside`), eval(`Caller().throughFragment`)
 			if name == "dispatched" {
 				// A field is read here, whoever's object it is.
 				require.Equal(t, []string{"elsewhere", "elsewhere call", "elsewhere reference", "elsewhere", "elsewhere selected", "here"}, got)
+				require.Equal(t, []string{"elsewhere", "elsewhere fragment", "here"}, fragment)
 			} else {
 				require.Equal(t, []string{"here", "here call", "here reference", "here", "here selected", "here"}, got)
+				require.Equal(t, []string{"here", "here fragment", "here"}, fragment)
 			}
 		})
 	}

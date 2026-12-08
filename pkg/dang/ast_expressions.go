@@ -2436,7 +2436,7 @@ func (o *ObjectSelection) nullResult() (Value, error) {
 
 // evalInlineFragmentOnValue handles inline fragment selection on a Dang-native value.
 // The value passes through with its original type identity — fragments just validate at compile time.
-func (o *ObjectSelection) evalInlineFragmentOnValue(val Value, ctx context.Context, _ ValueScope) (Value, error) {
+func (o *ObjectSelection) evalInlineFragmentOnValue(val Value, ctx context.Context, scope ValueScope) (Value, error) {
 	modVal, ok := val.(*Object)
 	if !ok {
 		return nil, fmt.Errorf("inline fragment selection requires an object value, got %T", val)
@@ -2457,12 +2457,11 @@ func (o *ObjectSelection) evalInlineFragmentOnValue(val Value, ctx context.Conte
 			// Build a result with the selected fields, preserving the concrete type
 			resultObject := NewObject(frag.Inferred)
 			for _, field := range frag.Fields {
-				fieldVal, exists, err := modVal.Lookup(ctx, field.Name)
+				// Each field is selected as `val.field` is, calling a method
+				// with the field's arguments.
+				fieldVal, err := o.evalFieldSelection(modVal, field, ctx, forkTaskScope(scope))
 				if err != nil {
 					return nil, err
-				}
-				if !exists {
-					return nil, fmt.Errorf("field %s not found on %s", field.Name, mod)
 				}
 				resultObject.Bind(field.OutputKey(), fieldVal, PublicVisibility)
 			}
