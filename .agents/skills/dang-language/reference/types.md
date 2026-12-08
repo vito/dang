@@ -83,8 +83,11 @@ validate(s: Signup!): Signup! emits Invalid {
   s
 }
 
-let problems: [Invalid!]! = []
-validate(bad) handle { e: Invalid! => problems += [e] }      # every problem, in order
+let problems = {                                             # every problem, in order
+  let found: [Invalid!]! = []
+  validate(bad) handle { e: Invalid! => found += [e] }
+  found
+}
 let strict = validate(s) handle { e: Invalid! => raise e }   # or stop at the first
 ```
 
