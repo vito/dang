@@ -2,6 +2,7 @@ package dang
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -38,12 +39,15 @@ type dataEntry struct {
 // when null or empty, @FORMAT.ignore drops it entirely). Renames belong to
 // the format only — Object.MarshalJSON, used for internal state retention,
 // keeps canonical field names.
-func encodeValue(val Value, naming FieldNaming) (any, error) {
-	return valueEncoder{naming: naming}.encode(val)
+func encodeValue(ctx context.Context, val Value, naming FieldNaming) (any, error) {
+	return valueEncoder{ctx: ctx, naming: naming}.encode(val)
 }
 
 // valueEncoder is encodeValue with its options.
 type valueEncoder struct {
+	// ctx is the encoding call's, with which an engine object's ID is asked
+	// for.
+	ctx context.Context
 	// naming names objects' fields; nil writes each under its own name.
 	naming FieldNaming
 }
@@ -116,6 +120,11 @@ func (e valueEncoder) encode(val Value) (any, error) {
 		return DataNumber(strconv.Itoa(v.Val)), nil
 	case FloatValue:
 		return floatData(v.Val)
+	case GraphQLValue:
+		// An engine object encodes as its ID, which asking for it may take a
+		// request: made with this call's context, which MarshalJSON has none
+		// of.
+		return v.ID(e.ctx)
 	case ScalarValue:
 		if v.Encoded {
 			// A schema scalar holding a non-string value keeps it as the
@@ -124,8 +133,8 @@ func (e valueEncoder) encode(val Value) (any, error) {
 		}
 		return v.Val, nil
 	default:
-		// A value with no data form of its own (a GraphQL object, by its ID)
-		// encodes as what it marshals to.
+		// A value with no data form of its own encodes as what it marshals
+		// to.
 		jsonBytes, err := json.Marshal(val)
 		if err != nil {
 			return nil, err
