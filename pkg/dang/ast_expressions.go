@@ -1044,6 +1044,10 @@ type Select struct {
 	// selectedThrough marks an auto-called selection whose result is
 	// immediately selected from. See markSelectedThrough.
 	selectedThrough bool
+
+	// fromSelf marks a selection a `self.{{ }}` makes on self's value, which
+	// is a selection through `self` like one that names it as its receiver.
+	fromSelf bool
 }
 
 var _ Node = (*Select)(nil)
@@ -1488,8 +1492,14 @@ func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 						// must read it when called, exactly like `&helper`.
 						// Any other receiver is an immutable value, so
 						// binding it now is equivalent.
-						if _, isSelf := d.Receiver.(*SelfKeyword); isSelf && fnVal.IsDynamic && !fnVal.IsBlockArg {
+						_, isSelf := d.Receiver.(*SelfKeyword)
+						if isSelf && fnVal.IsDynamic && !fnVal.IsBlockArg {
 							return fnVal.bindLexicalSelf(scope), nil
+						}
+						if !isSelf && !d.fromSelf {
+							if dispatched, ok := dispatchMethod(ctx, rec, d.Field.Name, fnVal); ok {
+								return dispatched, nil
+							}
 						}
 						return BoundMethod{Method: fnVal, Receiver: rec}, nil
 					}
@@ -2887,6 +2897,7 @@ func (o *ObjectSelection) evalFieldsBySelection(recv Value, ctx context.Context,
 // reusing the Select/FunCall evaluation path so the result matches what the
 // equivalent standalone selection would produce.
 func (o *ObjectSelection) evalFieldSelection(recv Value, field *FieldSelection, ctx context.Context, scope ValueScope) (Value, error) {
+	_, fromSelf := o.Receiver.(*SelfKeyword)
 	selectNode := &Select{
 		Receiver: createValueNode(recv),
 		Field:    &Symbol{Name: field.Name, Loc: field.Loc},
@@ -2895,6 +2906,7 @@ func (o *ObjectSelection) evalFieldSelection(recv Value, field *FieldSelection, 
 		AutoCall:     len(field.Args) == 0,
 		Loc:          field.Loc,
 		keepCallable: field.keepCallable,
+		fromSelf:     fromSelf,
 	}
 	// A nested selection selects through the field's result right away.
 	selectedThrough := field.Selection != nil
