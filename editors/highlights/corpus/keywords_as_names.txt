@@ -1,0 +1,73 @@
+===
+a keyword whose value must follow on its line is a name without one
+===
+
+let r = raise
+print(return.x, raise + 1)
+f(if: 1, type: 2)
+
+---
+
+(highlights
+  (@keyword "let")
+  " "
+  (@variable @function.method "r")
+  " "
+  (@operator "=")
+  " "
+  (@variable "raise")
+  "\n"
+  (@variable @function.call @function.builtin "print")
+  "("
+  (@variable "return")
+  (@punctuation.delimiter ".")
+  (@function.method.call "x")
+  (@punctuation.delimiter ",")
+  " "
+  (@variable "raise")
+  " "
+  (@operator "+")
+  " "
+  (@number "1")
+  (@punctuation.bracket ")")
+  "\n"
+  (@variable @function.call "f")
+  "("
+  (@property "if")
+  (@punctuation.delimiter ":")
+  " "
+  (@number "1")
+  (@punctuation.delimiter ",")
+  " "
+  (@property "type")
+  (@punctuation.delimiter ":")
+  " "
+  (@number "2")
+  (@punctuation.bracket ")")
+)
+
+===
+a keyword before what continues it stays a keyword
+===
+
+raise "boom"
+if(c) { 1 }
+
+---
+
+(highlights
+  (@keyword "raise")
+  " "
+  (@string "\"boom\"")
+  "\n"
+  (@keyword "if")
+  (@punctuation.bracket "(")
+  (@variable "c")
+  (@punctuation.bracket ")")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@number "1")
+  " "
+  (@punctuation.bracket "}")
+)

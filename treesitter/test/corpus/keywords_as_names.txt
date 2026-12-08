@@ -1,0 +1,244 @@
+===
+A keyword whose value must follow on its line is a name without one
+===
+
+let r = raise
+let t = return
+print(raise.x, return(1), return + 1)
+
+---
+
+(dang
+  (decl
+    (field_decl
+      (value_only_field
+        (visibility
+          (let_token))
+        (symbol
+          (id
+            (word_token)))
+        (equal_token)
+        (symbol_or_call
+          (auto_call_symbol
+            (id
+              (word_token)))))))
+  (form_sep)
+  (decl
+    (field_decl
+      (value_only_field
+        (visibility
+          (let_token))
+        (symbol
+          (id
+            (word_token)))
+        (equal_token)
+        (symbol_or_call
+          (auto_call_symbol
+            (id
+              (word_token)))))))
+  (form_sep)
+  (symbol_or_call
+    (call
+      (symbol
+        (id
+          (word_token)))
+      (arg_values
+        (immediate_paren)
+        (argument
+          (positional_value
+            (select_or_call
+              (symbol_or_call
+                (auto_call_symbol
+                  (id
+                    (word_token))))
+              (dot_token)
+              (field_id))))
+        (sep
+          (comma_token))
+        (argument
+          (positional_value
+            (symbol_or_call
+              (call
+                (symbol
+                  (id
+                    (word_token)))
+                (arg_values
+                  (immediate_paren)
+                  (argument
+                    (positional_value
+                      (literal
+                        (int
+                          (non_zero_decimal_digit))))))))))
+        (sep
+          (comma_token))
+        (argument
+          (positional_value
+            (default_expr
+              (rescue_expr
+                (logical_or_expr
+                  (logical_and_expr
+                    (equality_expr
+                      (relational_expr
+                        (additive_expr
+                          (symbol_or_call
+                            (auto_call_symbol
+                              (id
+                                (word_token))))
+                          (additive_op)
+                          (literal
+                            (int
+                              (non_zero_decimal_digit))))))))))))))))
+
+===
+Keywords as argument names
+===
+
+f(if: 1, true: 2, type: 3, raise: 4)
+
+---
+
+(dang
+  (symbol_or_call
+    (call
+      (symbol
+        (id
+          (word_token)))
+      (arg_values
+        (immediate_paren)
+        (argument
+          (key_value
+            (word_token)
+            (colon_token)
+            (literal
+              (int
+                (non_zero_decimal_digit)))))
+        (sep
+          (comma_token))
+        (argument
+          (key_value
+            (word_token)
+            (colon_token)
+            (literal
+              (int
+                (non_zero_decimal_digit)))))
+        (sep
+          (comma_token))
+        (argument
+          (key_value
+            (word_token)
+            (colon_token)
+            (literal
+              (int
+                (non_zero_decimal_digit)))))
+        (sep
+          (comma_token))
+        (argument
+          (key_value
+            (word_token)
+            (colon_token)
+            (literal
+              (int
+                (non_zero_decimal_digit)))))))))
+
+===
+A keyword before what continues it stays a keyword
+===
+
+raise "boom"
+let b = true.x
+
+---
+
+(dang
+  (raise
+    (raise_token)
+    (literal
+      (string
+        (string_content)
+        (immediate_quote_token))))
+  (form_sep)
+  (decl
+    (field_decl
+      (value_only_field
+        (visibility
+          (let_token))
+        (symbol
+          (id
+            (word_token)))
+        (equal_token)
+        (select_or_call
+          (literal
+            (boolean
+              (true_token)))
+          (dot_token)
+          (field_id))))))
+
+===
+A keyword whose construct continues on the next line stays a keyword
+===
+
+let x = if
+  (c) 1 else 2
+
+---
+
+(dang
+  (decl
+    (field_decl
+      (value_only_field
+        (visibility
+          (let_token))
+        (symbol
+          (id
+            (word_token)))
+        (equal_token)
+        (conditional
+          (if_token)
+          (symbol_or_call
+            (auto_call_symbol
+              (id
+                (word_token))))
+          (literal
+            (int
+              (non_zero_decimal_digit)))
+          (else_clause
+            (else_token)
+            (literal
+              (int
+                (non_zero_decimal_digit)))))))))
+
+===
+A keyword whose construct continues with a paren stays a keyword
+===
+
+if(c) { 1 }
+case(x) { 1 => 2 }
+
+---
+
+(dang
+  (conditional
+    (if_token)
+    (symbol_or_call
+      (auto_call_symbol
+        (id
+          (word_token))))
+    (block
+      (literal
+        (int
+          (non_zero_decimal_digit)))))
+  (form_sep)
+  (case
+    (case_token)
+    (symbol_or_call
+      (auto_call_symbol
+        (id
+          (word_token))))
+    (case_clause
+      (literal
+        (int
+          (non_zero_decimal_digit)))
+      (arrow_token)
+      (literal
+        (int
+          (non_zero_decimal_digit))))))

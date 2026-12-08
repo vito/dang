@@ -88,6 +88,11 @@ func (o *OrderedMap[K, T]) Get(key K) (T, bool) {
 	return v, ok
 }
 
+// Keys returns the keys in the order they were added.
+func (o *OrderedMap[K, T]) Keys() []K {
+	return append([]K(nil), o.keys...)
+}
+
 func (o *OrderedMap[K, T]) Set(key K, value T) {
 	o.values[key] = value
 }
