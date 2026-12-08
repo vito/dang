@@ -283,13 +283,6 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 			pairs = append(pairs, "["+jsQuote(g.emitKey(c.Key))+", "+g.handlerFn(fn, sc, c.Binding.Name, c.Expr)+"]")
 		}
 		return g.withHandlers(fn, pairs, func() string { return g.expr(fn, sc, n.Operand) })
-	case *Collect:
-		out := fn.temp()
-		fn.emit(out + " = [];")
-		v := fn.local("v")
-		pair := "[" + jsQuote(g.emitKey(n.Key)) + ", (" + v + ") => { " + out + ".push(" + v + "); }]"
-		g.withHandlers(fn, []string{pair}, func() string { return g.expr(fn, sc, n.Block) })
-		return out
 	case *Return:
 		return g.returnExpr(fn, sc, n)
 	case *Break:
