@@ -90,25 +90,16 @@ let result = work(1) handle {
 )
 
 ===
-collect
+collect is a function name
 ===
 
-collect Log! { work(3) }
+collect(3)
 
 ---
 
 (highlights
-  (@keyword "collect")
-  " "
-  (@type "Log")
-  (@operator "!")
-  " "
-  (@punctuation.bracket "{")
-  " "
-  (@variable @function.call "work")
+  (@variable @function.call "collect")
   (@punctuation.bracket "(")
   (@number "3")
   (@punctuation.bracket ")")
-  " "
-  (@punctuation.bracket "}")
 )

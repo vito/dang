@@ -80,10 +80,6 @@
         "named": true
       },
       {
-        "type": "collect",
-        "named": true
-      },
-      {
         "type": "index_or_call",
         "named": true
       },
@@ -1189,42 +1185,6 @@
         },
         {
           "type": "else_token",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "collect",
-    "named": true,
-    "fields": {
-      "body": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "block",
-            "named": true
-          }
-        ]
-      },
-      "type_": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "type",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": false,
-      "required": true,
-      "types": [
-        {
-          "type": "collect_token",
           "named": true
         }
       ]
@@ -5922,10 +5882,6 @@
   },
   {
     "type": "catch_token",
-    "named": true
-  },
-  {
-    "type": "collect_token",
     "named": true
   },
   {
