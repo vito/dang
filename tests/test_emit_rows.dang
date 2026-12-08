@@ -114,7 +114,10 @@ let forward[m](c: Cmd[m]!): Int! emits Cmd[m] {
   1
 }
 
-let fwd = collect Cmd[CMsg!]! { forward(load("x") { r => Inc(1) }) }
+let fwd: [Cmd[CMsg!]!]! = []
+forward(load("x") { r => Inc(1) }) handle {
+  c: Cmd[CMsg!]! => fwd += [c]
+}
 assert { fwd.length == 1 }
 
 # A function calling its block: the block's emits are the caller's, routed
@@ -127,12 +130,15 @@ let around(label: String!, &body: Int!): Int! {
   body + label.length
 }
 
-let noted = collect Note! {
+let noted: [Note!]! = []
+{
   let n = around("abc") {
     emit Note("in the block")
     1
   }
   emit Note("after ${n}")
+} handle {
+  x: Note! => noted += [x]
 }
 assert { noted.map { x => x.text } == ["in the block", "after 4"] }
 
@@ -147,10 +153,15 @@ let work(n: Int!): Int! emits Log {
   n
 }
 
-let rec = {{
-  a: collect Log! { work(1); work(2) },
-  b: collect Log! { work(3) }
-}}
+let logs(ns: [Int!]!): [Log!]! {
+  let out: [Log!]! = []
+  ns.each { n => work(n) } handle {
+    l: Log! => out += [l]
+  }
+  out
+}
+
+let rec = {{a: logs([1, 2]), b: logs([3])}}
 assert { rec.a.map { l => l.msg } == ["1", "2"] }
 assert { rec.b.map { l => l.msg } == ["3"] }
 

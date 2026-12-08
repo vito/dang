@@ -14,6 +14,11 @@ type Thing {
 }
 
 let both: Int! {
-  let r = {{a: work(1), b: collect Log! { work(2) }}}
+  let r = {{
+    a: work(1),
+    b: work(2) handle {
+      l: Log! => null
+    }
+  }}
   r.a
 }

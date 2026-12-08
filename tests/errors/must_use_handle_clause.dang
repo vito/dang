@@ -1,5 +1,5 @@
-# A handle clause's value is discarded, and so is a collect body's: a
-# mutation made there is never sent.
+# A handle clause's value is discarded. The handled expression's value
+# is also discarded if the handle is used as a statement.
 
 import Test
 
@@ -18,12 +18,14 @@ clause: Int! {
   }
 }
 
-collected: Int! {
-  let gone = collect Gone! {
+discarded: Int! {
+  {
     work("User:1")
     GraphQL.mutation { Mutation.deleteUser(id: "User:2") }
+  } handle {
+    g: Gone! => null
   }
-  gone.length
+  0
 }
 
-print(clause + collected)
+print(clause + discarded)
