@@ -172,7 +172,7 @@
     "keyword-control": {
       "patterns": [
         {
-          "match": "\\b(type|interface|union|implements|enum|scalar|fragment|if|else|break|continue|case|assert|directive|on|import|new|and|or|rescue|raise|return|emit|emits|handle|collect)\\b",
+          "match": "\\b(type|interface|union|implements|enum|scalar|fragment|if|else|break|continue|case|assert|directive|on|import|new|and|or|rescue|raise|return|emit|emits|handle)\\b",
           "name": "keyword.control.dang"
         },
         {
