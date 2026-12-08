@@ -1,0 +1,4 @@
+# An Int literal JS can't hold exactly.
+update(msg: String!): [String!]! {
+  [toString(9007199254740993)]
+}

@@ -1,0 +1,8 @@
+import Test
+
+# The tail of an else whose value goes nowhere is dropped.
+update(msg: String!): [String!]! {
+  let names: [String!]! = [msg]
+  if (msg == "") { names = [] } else { Mutation.addUser(name: msg).{{name}} }
+  names
+}

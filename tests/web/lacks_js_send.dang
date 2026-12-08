@@ -1,0 +1,6 @@
+import Test
+
+# GraphQL.send, which sends a mutation and waits.
+update(msg: String!): [String!]! {
+  [GraphQL.send(GraphQL.mutation { Mutation.addUser(name: msg).{{name}} }).name]
+}

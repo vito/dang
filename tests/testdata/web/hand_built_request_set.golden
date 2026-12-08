@@ -1,0 +1,10 @@
+Error: "request" is a private member of Cmd and cannot be accessed from another module
+  --> web/hand_built_request_set.dang:8:3
+     |
+   6 | update(msg: String!): String! emits Cmd[String!] {
+   7 |   let c = fetch(serverName)
+   8 |   c.request = Mutation.removeUser(name: msg).request
+         ^^^^^^^^^
+   9 |   emit c
+  10 |   msg
+     |

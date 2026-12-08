@@ -1,0 +1,9 @@
+Error: on the web target a GraphQL object can't be held: select its fields, user.{{ ... }}
+  --> web/refused_field_uncalled.dang:4:9
+     |
+   2 | 
+   3 | # A field taking arguments, uncalled.
+   4 | let f = user
+               ^^^^
+   5 | 
+     |

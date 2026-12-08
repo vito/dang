@@ -1,0 +1,9 @@
+Error: an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs first, and chain the mutation on it (see Cmd.andThen)
+  --> web/refused_mutation_argument_queries.dang:4:36
+     |
+   2 | 
+   3 | # A mutation's argument that queries.
+   4 | let added = Mutation.addUser(name: serverName).{{name}}
+                                          ^^^^^^^^^^
+   5 | 
+     |

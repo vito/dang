@@ -1,0 +1,8 @@
+import Test
+import Web
+
+# Web's send, mapped, without emit.
+update(msg: String!): String! emits Cmd[String!] {
+  send(Mutation.addUser(name: msg).{{name}}).map { u => u.name }
+  msg
+}

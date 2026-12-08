@@ -1,0 +1,9 @@
+import Test
+
+# A query used as its data is a type error where it is used, with a hint:
+# computed with.
+update(msg: String!): [String!]! {
+  let names: [String!]! = []
+  names = users.{{name}}.map { u => u.name }
+  names
+}

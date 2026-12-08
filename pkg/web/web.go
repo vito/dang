@@ -7,12 +7,15 @@
 //
 //	let app = start(Todos, init: Load)
 //
-// A host runs it in one of two modes.
+// A host runs it in one of two modes, and builds it for the web target (see
+// dang.Target) in both: the app's GraphQL describes queries, which the host
+// sends, and no code of the app's ever waits for one. An app that imports
+// GraphQL declares the target in its dang.toml (target = "web").
 //
 // Compiled to JS (the default): the host compiles the app to JavaScript
 // (dang.CompileJS) and serves a page loading it as app.js beside client.js,
 // which fires the page's DOM events on the runtime there, with no round trip
-// per event. A query command (Web's fetch) posts its
+// per event. A query command (Web's fetch, a Query as data) posts its
 // request to /graphql/<import>, which the host sends on with the import's
 // credentials (see graphqlProxy), and the response answers it. An app
 // querying no GraphQL needs no host at all: WriteSite writes it as a static
@@ -49,6 +52,15 @@
 // (see checkClients). Its code never sends one itself: the JS backend doesn't
 // compile code that would, and on the server it is refused too (see
 // checkSends).
+//
+// A mutation (Web's send, a Mutation as data) is a command performed the
+// same way, and exactly once per command emitted: the page performs the
+// commands of each step once; on the server a command's request is sent
+// once however often its id is posted (see visitor.perform), and compiled
+// to JS the proxy relays each request it is posted, keeping no mutation's
+// response (see graphqlProxy). No part of a host sends a request again.
+// What a host can't know is whether a mutation whose response never
+// arrived ran: it answers with an error, as for any request that failed.
 //
 // The page is styled with the app directory's style.css, or else a default
 // (style.css here).
@@ -101,7 +113,8 @@ type Options struct {
 	Addr string
 
 	// GraphQLTTL is how long the GraphQL proxy keeps a query's response,
-	// for every page asking the same; zero keeps none.
+	// for every page asking the same; zero keeps none. A mutation's is
+	// never kept.
 	GraphQLTTL time.Duration
 
 	// Logf logs what the host does; nil logs with the log package.
@@ -149,8 +162,12 @@ func NewHost(ctx context.Context, dir string, opts Options) (*Host, error) {
 	services := context.WithoutCancel(ctx)
 	start := time.Now()
 	if opts.Server {
+		// Either way of serving it, the app is built for the web target
+		// (see dang.Target): the interpreter checks and evaluates it as the
+		// JS backend compiles it, a GraphQL expression a query to send,
+		// never a request made where it is evaluated.
 		var refused error
-		mod, err := dang.LoadDir(dang.ContextRefusingGraphQL(services, errSendsGraphQL), dir, dang.LoadOptions{Checked: func(m *dang.CheckedModule) error {
+		mod, err := dang.LoadDir(dang.ContextRefusingGraphQL(dang.ContextWithTarget(services, dang.TargetWeb), errSendsGraphQL), dir, dang.LoadOptions{Checked: func(m *dang.CheckedModule) error {
 			if refused = CheckApp(dir)(m); refused == nil {
 				refused = checkSends(m)
 			}

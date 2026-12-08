@@ -1,0 +1,58 @@
+import Test
+
+# A Query or a Mutation is a value as any other, an expression's as a block's,
+# compiled to JS as in the interpreter: showing it shows the document and never
+# its arguments' values, == compares what is requested, and encoding it writes
+# the request, arguments included. None of it sends anything.
+type Holder {
+  q: GraphQL.Query[String!]!
+}
+
+type Secret {
+  n: Int! = 1
+  let q: GraphQL.Query[String!]! = serverName
+}
+
+let named(n: String!): GraphQL.Query[{{name: String!}}]! { user(name: n).{{name}} }
+
+let q = serverName
+let gone = Mutation.removeUser(name: "ann")
+
+# Text.
+print(q)
+print(users.{{name}})
+print([q])
+print({{n: 1, q: q}})
+print(Holder(q))
+print(Secret)
+print(gone)
+print("on ${q}, ${gone}")
+assert { toString(q) == "${q}" }
+assert { toString(gone) == toString(Mutation.removeUser(name: "bob")) }
+assert { !toString(gone).contains("ann") }
+
+# Equality.
+assert { q == serverName }
+assert { q == GraphQL.query { serverName } }
+assert { named("a") == named("a") }
+assert { named("a") != named("b") }
+assert { toString(named("a")) == toString(named("b")) }
+assert { gone == GraphQL.mutation { Mutation.removeUser(name: "ann") } }
+assert { gone != Mutation.removeUser(name: "bob") }
+assert { [q] == [serverName] }
+assert { [named("a"), named("b")].contains(named("b")) }
+assert { Holder(q) == Holder(serverName) }
+assert { Secret == Secret }
+
+# Encoding.
+let json = JSON
+print(JSON.encode(named("a")))
+print(json.encode([q]))
+print(JSON.encode({{n: 1, q: gone}}))
+print(JSON.encode(Holder(q)))
+print(JSON.encode(Secret))
+assert { q.request == serverName.request }
+assert { q.api == "Test" }
+
+# Its data, once decoded, is data.
+print(serverName.decode("{\"data\": {\"f0\": \"here\"}}"))

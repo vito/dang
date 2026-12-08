@@ -1,0 +1,4 @@
+import Test
+
+# A field taking arguments, uncalled.
+let f = user

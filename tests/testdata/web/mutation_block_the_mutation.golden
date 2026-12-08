@@ -1,0 +1,9 @@
+Error: Mutation is a GraphQL object, not data: select its fields, Mutation.{{ ... }}
+  --> web/mutation_block_the_mutation.dang:4:28
+     |
+   2 | 
+   3 | # The Mutation itself, unselected.
+   4 | pub m = GraphQL.mutation { Mutation }
+                                  ^^^^^^^^
+   5 | 
+     |

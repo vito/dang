@@ -1,0 +1,10 @@
+Error: this command is never performed: its value is dropped here; a command does nothing until it is emitted: `emit` it
+  --> web/must_use_command_in_if.dang:6:20
+     |
+   4 | # A command a branch drops.
+   5 | update(msg: String!): String! emits Cmd[String!] {
+   6 |   if (msg != "") { send(Mutation.addUser(name: msg).{{name}}).map { u => u.name } }
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   7 |   msg
+   8 | }
+     |

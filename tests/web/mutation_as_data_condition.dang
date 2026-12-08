@@ -1,0 +1,4 @@
+import Test
+
+# A condition.
+if (Mutation.removeUser(name: "x")) { print("gone") }

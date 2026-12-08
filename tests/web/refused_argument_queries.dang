@@ -1,0 +1,4 @@
+import Test
+
+# A query's argument that queries.
+let q = user(name: serverName).{{name}}

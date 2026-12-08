@@ -1,0 +1,7 @@
+import Test
+
+# What can't be a query is refused on the web target, each form with what is
+# true of it there, none hinting it is a query used as data. GraphQL.run.
+names: [String!]! {
+  GraphQL.run(GraphQL.query { users.{{name}} }).map { u => u.name }
+}

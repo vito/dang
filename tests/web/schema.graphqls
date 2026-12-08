@@ -1,0 +1,61 @@
+type Query {
+  users(first: Int, sort: UserSort): [User!]!
+  user(name: String!): User
+  search(query: String!, status: Status): [Result!]!
+  serverName: String!
+}
+
+type User {
+  name: String!
+  rating: Float!
+  status: Status!
+}
+
+type Post {
+  title: String!
+}
+
+union Result = User | Post
+
+enum Status {
+  UP
+  DOWN
+}
+
+type Mutation {
+  addUser(name: String!): User!
+  removeUser(name: String!): Boolean!
+  rename(from: String!, to: String!): User
+  createUser(input: CreateUserInput!): User!
+  updateUser(id: ID!, input: UpdateUserInput!): User
+}
+
+input CreateUserInput {
+  name: String!
+  email: String!
+  age: Int
+  tags: [String!]
+  score: Float
+}
+
+input UpdateUserInput {
+  name: String
+  email: String
+  age: Int
+  rating: Float
+}
+
+input UserSort {
+  field: UserSortField!
+  direction: SortDirection = ASC
+}
+
+enum UserSortField {
+  NAME
+  AGE
+}
+
+enum SortDirection {
+  ASC
+  DESC
+}

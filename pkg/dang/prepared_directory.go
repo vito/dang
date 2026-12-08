@@ -51,8 +51,8 @@ func PrepareDir(ctx context.Context, dir string) (*PreparedDirectory, error) {
 	module := &moduleScope{label: "dir:" + dir}
 	types := NewPreludeTypeScope("")
 	ctx = withModuleScope(ctx, module)
-	if err := InferDirectoryFiles(ctx, blocks, types, hm.NewSimpleFresher()); err != nil {
-		return nil, ConvertInferError(err)
+	if err := inferFailure(ctx, InferDirectoryFiles(ctx, blocks, types, hm.NewSimpleFresher())); err != nil {
+		return nil, err
 	}
 	// Inference injects automatic imports and resolves native module imports.
 	if err := checkPreparable(blocks); err != nil {

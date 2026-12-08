@@ -314,9 +314,13 @@ That goes for whatever holds a query, too: encoding the object writes the
 arguments that printing it leaves out. `batch.map { _.document }` has none of
 them.
 
-Compiled to JS (see [#js-contract]), a program never runs a query itself: its
-host sends them. Nor does a web app, which can't wait for a response: Web's
-`fetch` makes a command of a query, which its host sends. See [#web-graphql].
+A web app can't wait for a response, so it never runs a query itself: its
+host sends them. In a module declaring `target = "web"` every GraphQL
+expression is a query block, written or not (`users.{{ name }}` there is a
+`GraphQL.Query`, and sends nothing), which Web's `fetch` makes a command
+of, or, when it starts at `Mutation`, a mutation block ([#mutation-blocks]);
+`GraphQL.run` and `GraphQL.send` are unavailable. See
+[#graphql-on-the-web-target].
 
 ## Lists of objects
 
@@ -385,7 +389,7 @@ once. Demo's `touchNode` changes nothing, so it's safe to watch:
 Mutation.touchNode(id: "User:1").{{ id }}.id
 ```
 
-Holding the object instead is a compile error: binding it
+Holding the object instead is a compile error, on every target: binding it
 with `let`, passing it as an argument, returning it, storing it in a list or
 a record, matching it with `case`, or showing it:
 
@@ -420,7 +424,7 @@ touch.document
 - a `GraphQL.Mutation` has a `GraphQL.Query`'s members (`api`, `document`, `variables`, `request`, `decode`), shows, compares and encodes as one does, and is a **different type**: a query may be sent again, refetched or cached, and a mutation may not, so nothing that takes a `Query` accepts a `Mutation`, nor the reverse
 - the two blocks don't mix: a query's root field in a mutation block, and a mutation in a query block, are compile errors that name the other block
 - no type is both: `GraphQL.run` takes a `Query` and `GraphQL.send` a `Mutation`, and each refuses the other's, naming the one to use: `GraphQL.run(touch)` is `cannot use GraphQL.Mutation[…]! as GraphQL.Query[r]!: a mutation is not a query, … a mutation is sent once, by GraphQL.send or a host`. An `if`, `case` or `rescue` whose arms are one and the other is a union, as of any two types, which neither takes until a `case` tells them apart: `case (op) { q: GraphQL.Query[String!]! => GraphQL.run(q), m: GraphQL.Mutation[Boolean!]! => GraphQL.send(m) }`
-- a `Query` or a `Mutation` whose value goes nowhere does nothing, so it is a compile error: a statement, the tail of an `if`, `case`, `rescue` or block used as one, the block of `each`, `loop` or any function that ignores what its block gives (see [#dropped-results]), a `let` nothing in its block reads. Reading one in any way uses it: printing or comparing it, or handing it to a function. `GraphQL.mutation { ... }` on a line of its own is `this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, GraphQL.send(...)`. Web's `Cmd` is held to the same rule. What the REPL shows is used: each form of an entry at the prompt, the last of a docs example
+- a `Query` or a `Mutation` whose value goes nowhere does nothing, so it is a compile error, on every target: a statement, the tail of an `if`, `case`, `rescue` or block used as one, the block of `each`, `loop` or any function that ignores what its block gives (see [#dropped-results]), a `let` nothing in its block reads. Reading one in any way uses it: printing or comparing it, or handing it to a function. `GraphQL.mutation { ... }` on a line of its own is `this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, GraphQL.send(...)`. Web's `Cmd` is held to the same rule ([#web-mutations]). What the REPL shows is used: each form of an entry at the prompt, the last of a docs example
 
 `GraphQL.send` sends one, **once**, and returns its data. Holding the
 `Mutation`, reading its members, or passing it around sends nothing, unlike
@@ -431,7 +435,10 @@ does, once each time it is called:
 GraphQL.send(touch).id
 ```
 
-Ordinary mutations are sent where they are called.
+Ordinary mutations are sent where they are called. A web app never runs
+one: in a module declaring `target = "web"` an expression that starts at
+`Mutation` is a mutation block, written or not, which Web's `send` makes a
+command of, and the app's host sends once. See [#web-mutations].
 
 > Laziness: GraphQL field access in Dang is lazy. A `GraphQLValue` accumulates a query chain (`.field`, `.{{...}}` selections, args); no request is sent until the value is **forced** — i.e. materialized at an expected-type boundary (assertion, `print`, assignment to a typed field, indexing into a result, etc.). Forcing runs the built-up selection as a single `Execute` against the endpoint. This is the desugaring that makes `user.{{ name, posts.{{ title }} }}` one round-trip. Two exceptions send a small query early: a handle that may be `null` is checked when it escapes the chain (see [#nullable-object-fields]), and `case` asks for the concrete type of an interface or union value it matches type patterns against (see [#interfaces-unions]). See [#graphql-mutations] for why a mutation's result is never a lazy object. Showing an object handle (`print`, `toString`, interpolation, `List.join`, the REPL) doesn't force it: it renders the lazy query it is, its type and the chain it holds, `<Container: container.from(address: …).withEnv(name: …, value: …)>`. Argument values are never shown, only their names, since any of them could be a secret. Select `.id` for the ID.
 

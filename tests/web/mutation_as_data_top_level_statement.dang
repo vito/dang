@@ -1,0 +1,5 @@
+import Test
+
+# A top-level statement.
+Mutation.addUser(name: "x").{{name}}
+print("added")

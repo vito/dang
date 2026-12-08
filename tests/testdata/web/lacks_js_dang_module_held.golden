@@ -1,0 +1,10 @@
+Error: Users is an import, which on the web target can't be held as a value: select from it where it is used, Users.<name>
+  --> web/lacks_js_dang_module_held.dang:5:11
+     |
+   3 | # A Dang module held as a value.
+   4 | update(msg: String!): [String!]! {
+   5 |   let u = Users
+                 ^^^^^
+   6 |   [u.shout(msg)]
+   7 | }
+     |

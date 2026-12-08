@@ -1,0 +1,4 @@
+import Test
+
+# A field of another type.
+pub m = Mutation.createUser(input: {{name: 3, email: "b"}}).{{name}}

@@ -1,0 +1,309 @@
+# The two response decoders, the interpreter's and the JS backend's, agree
+# on responses that break the schema a query was checked against (see
+# docs/lit/web-apps.md, "The JS backend's contract"). TestWeb runs this
+# under both, and each line must print the same:
+#
+#   - a union member no inline fragment is on is a value that matches no
+#     type pattern, which `case … else` takes;
+#   - an enum value the schema lacks is a value of the enum all the same;
+#   - a null where the schema allows none raises, naming where it is in the
+#     response, and a field the response leaves out is null;
+#   - a value of the wrong kind raises, naming where it is too.
+#
+# A schema grows: code checked against today's shouldn't break on the union
+# members and enum values of tomorrow's. A null where the schema promised
+# none is the server breaking its own contract.
+
+import Decoders
+
+# outcome is what block gives, or the message it raises.
+outcome(&block: String!): String! {
+  { block } rescue {
+    e: Error! => "raised: " + e.message
+  }
+}
+
+# Union members.
+let hits = GraphQL.query {
+  search.{{
+    ... on User {{ name }}
+    ... on Post {{ title }}
+  }}
+}
+let mixed = """{"data": {"f0": [{"__typename": "User", "name": "ann"}, {"__typename": "Comment", "body": "hi"}, {"__typename": "Post", "title": "news"}]}}"""
+
+let kinds = outcome {
+  hits.decode(mixed).map { r =>
+    case (r) {
+      u: User! => "user " + u.name
+      p: Post! => "post " + p.title
+      else => "neither"
+    }
+  }.join(", ")
+}
+print("union members: " + kinds)
+assert { kinds == "user ann, neither, post news" }
+
+let shown = outcome { toString(hits.decode(mixed)) }
+print("union members shown: " + shown)
+assert { shown == "[{{name: \"ann\"}}, {{}}, {{title: \"news\"}}]" }
+
+# Without an else, the patterns cover the members the fragments select, and
+# the one they don't is no case of them.
+let noElse = outcome {
+  hits.decode(mixed).map { r =>
+    case (r) {
+      u: User! => "user"
+      p: Post! => "post"
+    }
+  }.join(", ")
+}
+print("union member, no else: " + noElse)
+assert { noElse == "raised: no case matched" }
+
+let untyped = outcome {
+  toString(hits.decode("""{"data": {"f0": [{"name": "ann"}]}}"""))
+}
+print("union member without __typename: " + untyped)
+assert { untyped == "raised: search[0]: missing __typename" }
+
+# Enum values.
+let statusQuery = GraphQL.query { status }
+let sideways = statusQuery.decode("""{"data": {"f0": "SIDEWAYS"}}""")
+print("unknown enum value: ${sideways}")
+assert { toString(sideways) == "SIDEWAYS" }
+assert { sideways != Status.UP }
+assert { sideways == statusQuery.decode("""{"data": {"f0": "SIDEWAYS"}}""") }
+
+let which = case (sideways) {
+  Status.UP => "up"
+  else => "other"
+}
+print("unknown enum value, case: " + which)
+assert { which == "other" }
+
+let noEnumElse = outcome {
+  case (sideways) {
+    Status.UP => "up"
+    Status.DOWN => "down"
+  }
+}
+print("unknown enum value, no else: " + noEnumElse)
+assert { noEnumElse == "raised: no case matched" }
+
+let statusesQuery = GraphQL.query { statuses }
+let sorted = statusesQuery.decode("""{"data": {"f0": ["SIDEWAYS", "DOWN", "ASKEW", "UP"]}}""").sort
+print("unknown enum values, sorted: ${sorted}")
+assert { toString(sorted) == "[Status.UP, Status.DOWN, Status.ASKEW, Status.SIDEWAYS]" }
+
+# Nulls.
+let usersQuery = GraphQL.query { users.{{name, nick, tags}} }
+[
+  {{
+    response: """{"data": {"f0": [{"name": "ann", "nick": null, "tags": ["a"]}]}}""",
+    want: "[{{name: \"ann\", nick: null, tags: [\"a\"]}}]"
+  }},
+  {{
+    response: """{"data": {"f0": [{"name": "ann", "tags": []}]}}""",
+    want: "[{{name: \"ann\", nick: null, tags: []}}]"
+  }},
+  {{
+    response: """{"data": {"f0": [{"name": "ann", "tags": []}, {"name": null, "tags": []}]}}""",
+    want: "raised: users[1].name: null is not allowed for String!"
+  }},
+  {{
+    response: """{"data": {"f0": [{"tags": []}]}}""",
+    want: "raised: users[0].name: null is not allowed for String!"
+  }},
+  {{
+    response: """{"data": {"f0": [{"name": "ann", "tags": ["a", null]}]}}""",
+    want: "raised: users[0].tags[1]: null is not allowed for String!"
+  }},
+  {{
+    response: """{"data": {"f0": [null]}}""",
+    want: "raised: users[0]: null is not allowed for User!"
+  }},
+  {{
+    response: """{"data": {"f0": null}}""",
+    want: "raised: users: null is not allowed for [User!]!"
+  }},
+  {{
+    response: """{"data": {}}""",
+    want: "raised: users: null is not allowed for [User!]!"
+  }},
+  {{
+    response: """{"data": {"f0": {"name": "ann", "tags": []}}}""",
+    want: "raised: users: expected array, got object"
+  }},
+  {{
+    response: """{"data": {"f0": [{"name": "ann", "tags": "a"}]}}""",
+    want: "raised: users[0].tags: expected array, got string"
+  }},
+].each { c =>
+  let got = outcome { toString(usersQuery.decode(c.response)) }
+  print("users: " + got)
+  assert { got == c.want }
+}
+
+let postsQuery = GraphQL.query { users.{{best.{{title}}, posts.{{title}}}} }
+[
+  {{
+    response: """{"data": {"f0": [{"best": null, "posts": []}]}}""",
+    want: "raised: users[0].best: null is not allowed for Post!"
+  }},
+  {{
+    response: """{"data": {"f0": [{"best": {"title": "a"}, "posts": [{"title": "b"}, {"title": null}]}]}}""",
+    want: "raised: users[0].posts[1].title: null is not allowed for String!"
+  }},
+].each { c =>
+  let got = outcome { toString(postsQuery.decode(c.response)) }
+  print("posts: " + got)
+  assert { got == c.want }
+}
+
+let missing = outcome {
+  toString(statusQuery.decode("""{"data": {"f0": null}}"""))
+}
+print("root leaf: " + missing)
+assert { missing == "raised: status: null is not allowed for Status!" }
+
+# A chain of fields: where one answers null, the data is null if its type
+# allows it, and raises if not.
+let maybeTitle = GraphQL.query { maybe.best.title }
+[
+  {{response: """{"data": {"f0": null}}""", want: "null"}},
+  {{
+    response: """{"data": {"f0": {"best": null}}}""",
+    want: "raised: maybe.best: null is not allowed for Post!"
+  }},
+].each { c =>
+  let got = outcome { toString(maybeTitle.decode(c.response)) }
+  print("maybe.best.title: " + got)
+  assert { got == c.want }
+}
+
+let meTitle = GraphQL.query { me.best.title }
+[
+  {{
+    response: """{"data": {"f0": null}}""",
+    want: "raised: me: null is not allowed for User!"
+  }},
+  {{
+    response: """{"data": {"f0": {"best": {"title": null}}}}""",
+    want: "raised: me.best.title: null is not allowed for String!"
+  }},
+].each { c =>
+  let got = outcome { toString(meTitle.decode(c.response)) }
+  print("me.best.title: " + got)
+  assert { got == c.want }
+}
+
+let maybeTags = GraphQL.query { maybe.tags }
+let tagAt = outcome {
+  toString(maybeTags.decode("""{"data": {"f0": {"tags": ["a", null]}}}"""))
+}
+print("maybe.tags: " + tagAt)
+assert { tagAt == "raised: maybe.tags[1]: null is not allowed for String!" }
+
+# Values of the wrong kind: a root field's, a list element's, a selected
+# field's, each raising worded alike in both backends, naming where it is.
+let countQ = GraphQL.query { count }
+[
+  {{
+    response: """{"data": {"f0": 99999999999999999999}}""",
+    want: "raised: count: expected integral number for Int, got \"99999999999999999999\""
+  }},
+  {{
+    response: """{"data": {"f0": 1.5}}""",
+    want: "raised: count: expected integral number for Int, got \"1.5\""
+  }},
+  {{
+    response: """{"data": {"f0": "7"}}""",
+    want: "raised: count: expected int, got string"
+  }},
+].each { c =>
+  let got = outcome { toString(countQ.decode(c.response)) }
+  print("count: " + got)
+  assert { got == c.want }
+}
+
+let countsQ = GraphQL.query { counts }
+let countAt = outcome {
+  toString(countsQ.decode("""{"data": {"f0": [1, "x"]}}"""))
+}
+print("counts: " + countAt)
+assert { countAt == "raised: counts[1]: expected int, got string" }
+
+let ratioQ = GraphQL.query { ratio }
+[
+  {{
+    response: """{"data": {"f0": "x"}}""",
+    want: "raised: ratio: expected number, got string"
+  }},
+  {{
+    response: """{"data": {"f0": 1e400}}""",
+    want: "raised: ratio: invalid number \"1e400\""
+  }},
+].each { c =>
+  let got = outcome { toString(ratioQ.decode(c.response)) }
+  print("ratio: " + got)
+  assert { got == c.want }
+}
+
+let flagQ = GraphQL.query { flag }
+let flagKind = outcome {
+  toString(flagQ.decode("""{"data": {"f0": "yes"}}"""))
+}
+print("flag: " + flagKind)
+assert { flagKind == "raised: flag: expected boolean, got string" }
+
+let statusKind = outcome {
+  toString(statusQuery.decode("""{"data": {"f0": 3}}"""))
+}
+print("status: " + statusKind)
+assert { statusKind == "raised: status: expected string for enum Status, got number" }
+
+let statusesKind = outcome {
+  toString(statusesQuery.decode("""{"data": {"f0": ["UP", 3]}}"""))
+}
+print("statuses: " + statusesKind)
+assert { statusesKind == "raised: statuses[1]: expected string for enum Status, got number" }
+
+[
+  {{
+    response: """{"data": {"f0": [{"name": 3, "tags": []}]}}""",
+    want: "raised: users[0].name: expected string, got number"
+  }},
+  {{
+    response: """{"data": {"f0": [{"name": "a", "nick": true, "tags": []}]}}""",
+    want: "raised: users[0].nick: expected string, got boolean"
+  }},
+  {{
+    response: """{"data": {"f0": [{"name": "a", "tags": ["a", 3]}]}}""",
+    want: "raised: users[0].tags[1]: expected string, got number"
+  }},
+  {{
+    response: """{"data": {"f0": [3]}}""",
+    want: "raised: users[0]: expected object, got number"
+  }},
+].each { c =>
+  let got = outcome { toString(usersQuery.decode(c.response)) }
+  print("users, wrong kind: " + got)
+  assert { got == c.want }
+}
+
+let hitKind = outcome { toString(hits.decode("""{"data": {"f0": [3]}}""")) }
+print("union member, wrong kind: " + hitKind)
+assert { hitKind == "raised: search[0]: expected object, got number" }
+
+let titleKind = outcome {
+  toString(maybeTitle.decode("""{"data": {"f0": {"best": {"title": 3}}}}"""))
+}
+print("maybe.best.title, wrong kind: " + titleKind)
+assert { titleKind == "raised: maybe.best.title: expected string, got number" }
+
+let tagKind = outcome {
+  toString(maybeTags.decode("""{"data": {"f0": {"tags": ["a", 3]}}}"""))
+}
+print("maybe.tags, wrong kind: " + tagKind)
+assert { tagKind == "raised: maybe.tags[1]: expected string, got number" }

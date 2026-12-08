@@ -1,0 +1,7 @@
+import HTML
+import Test
+
+# Passed as text in a view.
+view: View[String!]! {
+  p(serverName)
+}

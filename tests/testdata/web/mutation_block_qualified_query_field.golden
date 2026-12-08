@@ -1,0 +1,9 @@
+Error: a mutation block only mutates: Test.serverName is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... }, or Web's query { ... })
+  --> web/mutation_block_qualified_query_field.dang:4:28
+     |
+   2 | 
+   3 | # A qualified query field in a mutation block.
+   4 | pub m = GraphQL.mutation { Test.serverName }
+                                  ^^^^^^^^^^^^^^^
+   5 | 
+     |

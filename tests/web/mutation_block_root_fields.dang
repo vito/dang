@@ -1,0 +1,4 @@
+import Test
+
+# The import's root fields in a mutation block.
+pub m = GraphQL.mutation { Test.{{users.{{name}}}} }

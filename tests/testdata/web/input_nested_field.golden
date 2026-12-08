@@ -1,0 +1,9 @@
+Error: field "direction": cannot use Int! as Test.SortDirection
+  --> web/input_nested_field.dang:4:49
+     |
+   2 | 
+   3 | # A nested input's field.
+   4 | pub q = users(sort: {{field: "NAME", direction: 1}}).{{name}}
+                                                       ^
+   5 | 
+     |

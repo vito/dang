@@ -9,9 +9,10 @@ import (
 
 // GraphQLModule is the builtin import GraphQL: GraphQL operations as data.
 // Its type Query[t] is what a query block (see query_block.go) describes,
-// and Mutation[t] what a mutation block does; its query and mutation make
-// one in a program, and its run sends a Query and its send a Mutation from
-// the interpreter.
+// written or implicit (see implicit_query.go), and Mutation[t] what a
+// mutation block does; its query and mutation make one in a program, and
+// its run sends a Query and its send a Mutation from the interpreter, off
+// the web target.
 var GraphQLModule = NewType("GraphQL", ObjectKind)
 
 // GraphQLQueryType is GraphQL.Query[+t]: a GraphQL query of one import, as
@@ -19,7 +20,8 @@ var GraphQLModule = NewType("GraphQL", ObjectKind)
 // is a query block, which describes the query rather than running it.
 var GraphQLQueryType = newGraphQLOperationType("Query", queryTypeParam,
 	"a GraphQL query of one import, as data: its document and variables, and how its response decodes to a t. "+
-		"A block whose value is declared a Query is a query block: it describes the query, selected from the import's root fields, rather than running it",
+		"A block whose value is declared a Query is a query block: it describes the query, selected from the import's root fields, rather than running it. "+
+		"On the web target (target = \"web\" in dang.toml) a GraphQL expression is one too, with no block written",
 	"the GraphQL import queried, by name",
 	"the query's GraphQL document: its root fields aliased f0, f1, ..., its arguments variables $v0, $v1, ...")
 
@@ -32,6 +34,7 @@ var GraphQLQueryType = newGraphQLOperationType("Query", queryTypeParam,
 var GraphQLMutationType = newGraphQLOperationType("Mutation", mutationTypeParam,
 	"a GraphQL mutation of one import, as data: its document and variables, and how its response decodes to a t. "+
 		"A block whose value is declared a Mutation is a mutation block: it describes the mutation, selected from the import's Mutation, rather than running it. "+
+		"On the web target (target = \"web\" in dang.toml) a GraphQL expression that starts at an import's Mutation is one too, with no block written. "+
 		"It is not a Query: a query may be sent again, and a mutation is sent once by whoever performs it (GraphQL.send, or a host)",
 	"the GraphQL import mutated, by name",
 	"the mutation's GraphQL document: its root fields aliased f0, f1, ..., which the server runs in that order, its arguments variables $v0, $v1, ...")
@@ -168,14 +171,16 @@ func registerGraphQL() {
 
 	StaticMethod(GraphQLModule, "run").
 		Doc("sends q, a Query, to its import and returns its data, in one request; a GraphQL error raises, a GraphQLError. "+
-			"A Mutation is sent with GraphQL.send").
+			"A Mutation is sent with GraphQL.send. "+
+			"Unavailable on the web target, where nothing waits for a response: a web app's queries are commands its host performs (see Web's fetch)").
 		Params("q", queryOf(r)).
 		Returns(r).
 		Impl(sendOperation("run", "q"))
 
 	StaticMethod(GraphQLModule, "send").
 		Doc("sends m, a Mutation, to its import and returns its data, in one request; a GraphQL error raises, a GraphQLError. "+
-			"Each call sends m once: a Mutation sent twice mutates twice. A Query is sent with GraphQL.run").
+			"Each call sends m once: a Mutation sent twice mutates twice. A Query is sent with GraphQL.run. "+
+			"Unavailable on the web target, where nothing waits for a response: a web app's mutations are commands its host performs (see Web's send)").
 		Params("m", mutationOf(r)).
 		Returns(r).
 		Impl(sendOperation("send", "m"))

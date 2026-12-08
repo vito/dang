@@ -1,0 +1,11 @@
+Error: cannot interpolate GraphQL.Mutation[Boolean!]!: it is a mutation, not the text it would answer with
+  --> web/mutation_as_data_interpolated.dang:4:24
+     |
+   2 | 
+   3 | # Interpolated.
+   4 | pub said = "removed: ${Mutation.removeUser(name: "x")}"
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | 
+     |
+     = hint: on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, so return the mutation or pass it on, and use its data where it is sent (a web app imports Web and emits `send(...)`)
+     = docs: https://danglang.org/web-apps#web-mutations

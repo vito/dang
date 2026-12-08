@@ -1,0 +1,4 @@
+import Test
+
+# A GraphQL object in a selection, unselected.
+let q = Test.{{one: user(name: "x")}}

@@ -1,0 +1,6 @@
+import Test
+
+# A block parameter declared a Query is a query block.
+let doc[r](&q: GraphQL.Query[r]!): String! { q.document }
+
+pub d = doc { Mutation.removeUser(name: "x") }

@@ -1,0 +1,7 @@
+import Test
+
+# GraphQL.send reached through a `{{ }}` selection.
+update(msg: String!): [String!]! {
+  let s = GraphQL.{{send}}
+  [s.send(GraphQL.mutation { Mutation.addUser(name: msg).{{name}} }).name]
+}

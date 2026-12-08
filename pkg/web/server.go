@@ -373,10 +373,10 @@ func (v *visitor) requestLocked(ctx context.Context, mod *dang.Module, id int) (
 	return s.Val, isQuery, nil
 }
 
-// wirePerform is what the client sends for a query command (Web's fetch):
-// its id. The request is sent from here, where the runtime is, with the
-// app's imports' credentials: the runtime says what it is (app.request), not
-// the client.
+// wirePerform is what the client sends for a query command (Web's fetch)
+// or a mutation command (Web's send): its id. The request is sent from
+// here, where the runtime is, with the app's imports' credentials: the
+// runtime says what it is (app.request), not the client.
 type wirePerform struct {
 	ID int `json:"id"`
 }
@@ -464,9 +464,9 @@ func (v *visitor) perform(ctx context.Context, mod *dang.Module, clients map[str
 	return p.err
 }
 
-// sendQuery sends a query command's request (a Query's request, see Web's
-// fetch), with the client of the import it names, in one request,
-// returning the response.
+// sendQuery sends a query or mutation command's request (a Query's or a
+// Mutation's request, see Web's fetch and send), with the client of the
+// import it names, in one request, returning the response.
 func sendQuery(ctx context.Context, clients map[string]graphql.Client, request string) string {
 	var req struct {
 		graphqlRequest
