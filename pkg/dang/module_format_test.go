@@ -59,7 +59,7 @@ func TestFormatPublicTypeShapePreservesGraphQLFieldOrder(t *testing.T) {
 	}
 	schema.QueryType.Name = "Query"
 
-	env := TypeScopeFromSchema("Test", schema)
+	env := requireTypeScopeFromSchema(t, "Test", schema)
 	thing, found := env.NamedType("Thing")
 	require.True(t, found)
 	thingMod, ok := thing.(*Type)

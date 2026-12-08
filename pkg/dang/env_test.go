@@ -19,11 +19,18 @@ func requireEvalGet(t *testing.T, scope ValueScope, name string) (Value, bool) {
 	return val, found
 }
 
+func requireTypeScopeFromSchema(t *testing.T, name string, schema *introspection.Schema) TypeScope {
+	t.Helper()
+	env, err := TypeScopeFromSchema(name, schema)
+	require.NoError(t, err)
+	return env
+}
+
 func TestNewEnvSchemaTypeShadowsPreludeType(t *testing.T) {
 	_, found := ErrorType.LocalSchemeOf("id")
 	require.False(t, found)
 
-	env := TypeScopeFromSchema("Dagger", schemaWithErrorObject())
+	env := requireTypeScopeFromSchema(t, "Dagger", schemaWithErrorObject())
 
 	schemaString, found := env.NamedType("String")
 	require.True(t, found)
@@ -57,7 +64,11 @@ func TestConcurrentNewEnvWithPreludeTypeCollision(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			env := TypeScopeFromSchema("Dagger", schema)
+			env, err := TypeScopeFromSchema("Dagger", schema)
+			if err != nil {
+				errs <- false
+				return
+			}
 			schemaError, found := env.NamedType("Error")
 			errs <- found && schemaError != ErrorType
 		}()
@@ -144,7 +155,7 @@ scalar Error
 }
 
 func TestImportedTypeDisplayNamesAreQualified(t *testing.T) {
-	env := TypeScopeFromSchema("Dagger", schemaWithCoreShadowTypes())
+	env := requireTypeScopeFromSchema(t, "Dagger", schemaWithCoreShadowTypes())
 
 	container, found := env.NamedType("Container")
 	require.True(t, found)
@@ -239,6 +250,69 @@ func TestDeclareLocalTypeRejectsQualifiedImportAlias(t *testing.T) {
 	qualifiedContainer, found := aliasAfter.NamedType("Container")
 	require.True(t, found)
 	require.Same(t, importedContainer, qualifiedContainer)
+}
+
+// A schema that names a type it doesn't define, as Dagger can serve a module
+// whose dependency takes a type newer than the module, fails the import.
+func TestRunDirImportWithUndefinedType(t *testing.T) {
+	nonNull := func(ref introspection.TypeRef) *introspection.TypeRef {
+		return &introspection.TypeRef{Kind: introspection.TypeKindNonNull, OfType: &ref}
+	}
+	id := introspection.TypeRef{Kind: introspection.TypeKindScalar, Name: "ID"}
+	str := introspection.TypeRef{Kind: introspection.TypeKindScalar, Name: "String"}
+	gitCommit := introspection.TypeRef{Kind: introspection.TypeKindObject, Name: "GitCommit"}
+	expectedType := `"GitCommit"`
+	gitCommitID := introspection.InputValue{
+		Name:    "commit",
+		TypeRef: nonNull(id),
+		Directives: introspection.Directives{{
+			Name: "expectedType",
+			Args: []*introspection.DirectiveArg{{Name: "name", Value: &expectedType}},
+		}},
+	}
+
+	for _, tc := range []struct {
+		name    string
+		typ     *introspection.Type
+		wantErr string
+	}{
+		{
+			name: "argument",
+			typ: &introspection.Type{Kind: introspection.TypeKindObject, Name: "Taker", Fields: []*introspection.Field{
+				{Name: "of", TypeRef: nonNull(str), Args: introspection.InputValues{gitCommitID}},
+			}},
+			wantErr: `import Dagger: Taker.of(commit:): expected type "GitCommit" not found`,
+		},
+		{
+			name: "return",
+			typ: &introspection.Type{Kind: introspection.TypeKindObject, Name: "Taker", Fields: []*introspection.Field{
+				{Name: "head", TypeRef: nonNull(gitCommit)},
+			}},
+			wantErr: `import Dagger: Taker.head: OBJECT "GitCommit" not found`,
+		},
+		{
+			name:    "input field",
+			typ:     &introspection.Type{Kind: introspection.TypeKindInputObject, Name: "TakerInput", InputFields: []introspection.InputValue{gitCommitID}},
+			wantErr: `import Dagger: TakerInput.commit: expected type "GitCommit" not found`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schema := schemaWithErrorObject()
+			schema.Types = append(schema.Types, tc.typ)
+			ctx := ContextWithImportConfigs(context.Background(), ImportConfig{
+				Name:       "Dagger",
+				Schema:     schema,
+				AutoImport: true,
+			})
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "main.dang"), []byte(`type App { hello: String! { "hi" } }`), 0o600))
+
+			_, err := RunDir(ctx, dir, false)
+			require.EqualError(t, err, tc.wantErr)
+			_, err = DeclareDir(ctx, dir, false)
+			require.EqualError(t, err, tc.wantErr)
+		})
+	}
 }
 
 func TestRunDirDeclarationShadowsImportAlias(t *testing.T) {

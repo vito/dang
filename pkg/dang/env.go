@@ -319,7 +319,7 @@ func gqlOutputTypeRefToTypeNode(mod TypeScope, ref *introspection.TypeRef, expec
 	case introspection.TypeKindList:
 		inner, err := gqlOutputTypeRefToTypeNode(mod, ref.OfType, expectedType)
 		if err != nil {
-			return nil, fmt.Errorf("gqlOutputTypeRefToTypeNode List: %w", err)
+			return nil, err
 		}
 		// Lists of objects use GraphQLListType (not directly iterable)
 		// Lists of scalars use regular ListType (iterable)
@@ -330,14 +330,14 @@ func gqlOutputTypeRefToTypeNode(mod TypeScope, ref *introspection.TypeRef, expec
 	case introspection.TypeKindNonNull:
 		inner, err := gqlOutputTypeRefToTypeNode(mod, ref.OfType, expectedType)
 		if err != nil {
-			return nil, fmt.Errorf("gqlOutputTypeRefToTypeNode NonNull: %w", err)
+			return nil, err
 		}
 		return hm.NonNullType{Type: inner}, nil
 	case introspection.TypeKindScalar:
 		if ref.Name == "ID" && expectedType != "" {
 			t, found := mod.NamedType(expectedType)
 			if !found {
-				return nil, fmt.Errorf("gqlOutputTypeRefToTypeNode: expected type %q not found", expectedType)
+				return nil, fmt.Errorf("expected type %q not found", expectedType)
 			}
 			return t, nil
 		}
@@ -345,7 +345,7 @@ func gqlOutputTypeRefToTypeNode(mod TypeScope, ref *introspection.TypeRef, expec
 	default:
 		t, found := mod.NamedType(ref.Name)
 		if !found {
-			return nil, fmt.Errorf("gqlOutputTypeRefToTypeNode: %s %q not found", ref.Kind, ref.Name)
+			return nil, fmt.Errorf("%s %q not found", ref.Kind, ref.Name)
 		}
 		return t, nil
 	}
@@ -360,20 +360,20 @@ func gqlInputTypeRefToTypeNode(mod TypeScope, ref *introspection.TypeRef, expect
 	case introspection.TypeKindList:
 		inner, err := gqlInputTypeRefToTypeNode(mod, ref.OfType, expectedType)
 		if err != nil {
-			return nil, fmt.Errorf("gqlInputTypeRefToTypeNode List: %w", err)
+			return nil, err
 		}
 		return ListType{inner}, nil
 	case introspection.TypeKindNonNull:
 		inner, err := gqlInputTypeRefToTypeNode(mod, ref.OfType, expectedType)
 		if err != nil {
-			return nil, fmt.Errorf("gqlInputTypeRefToTypeNode NonNull: %w", err)
+			return nil, err
 		}
 		return hm.NonNullType{Type: inner}, nil
 	case introspection.TypeKindScalar:
 		if expectedType != "" && ref.Name == "ID" {
 			t, found := mod.NamedType(expectedType)
 			if !found {
-				return nil, fmt.Errorf("gqlInputTypeRefToTypeNode: expected type %q not found", expectedType)
+				return nil, fmt.Errorf("expected type %q not found", expectedType)
 			}
 			return t, nil
 		}
@@ -381,7 +381,7 @@ func gqlInputTypeRefToTypeNode(mod TypeScope, ref *introspection.TypeRef, expect
 	default:
 		t, found := mod.NamedType(ref.Name)
 		if !found {
-			return nil, fmt.Errorf("gqlInputTypeRefToTypeNode: %s %q not found", ref.Kind, ref.Name)
+			return nil, fmt.Errorf("%s %q not found", ref.Kind, ref.Name)
 		}
 		return t, nil
 	}
@@ -466,7 +466,9 @@ var graphQLBuiltinScalars = func() *Type {
 	return scope
 }()
 
-func TypeScopeFromSchema(name string, schema *introspection.Schema) TypeScope {
+// TypeScopeFromSchema builds the type scope of the schema import name. It fails
+// on a schema that names a type it doesn't define.
+func TypeScopeFromSchema(name string, schema *introspection.Schema) (TypeScope, error) {
 	env := &OverlayTypeScope{NewType(name, ObjectKind), graphQLBuiltinScalars}
 
 	isBuiltinScalar := func(t *introspection.Type) bool {
@@ -668,7 +670,7 @@ func TypeScopeFromSchema(name string, schema *introspection.Schema) TypeScope {
 			for _, f := range t.InputFields {
 				fieldType, err := gqlInputToTypeNode(env, f)
 				if err != nil {
-					panic(err)
+					return nil, fmt.Errorf("%s.%s: %w", t.Name, f.Name, err)
 				}
 				if f.DefaultValue != nil {
 					// Optional field: make nullable in the type
@@ -708,14 +710,14 @@ func TypeScopeFromSchema(name string, schema *introspection.Schema) TypeScope {
 		for _, f := range t.Fields {
 			ret, err := gqlFieldToTypeNode(env, f)
 			if err != nil {
-				panic(err)
+				return nil, fmt.Errorf("%s.%s: %w", t.Name, f.Name, err)
 			}
 
 			args := NewRecordType("")
 			for _, arg := range f.Args {
 				argType, err := gqlInputToTypeNode(env, arg)
 				if err != nil {
-					panic(err)
+					return nil, fmt.Errorf("%s.%s(%s:): %w", t.Name, f.Name, arg.Name, err)
 				}
 				if arg.DefaultValue != nil {
 					// If an argument has a default, make sure it's nullable in the
@@ -800,7 +802,7 @@ func TypeScopeFromSchema(name string, schema *introspection.Schema) TypeScope {
 		}
 	}
 
-	return env
+	return env, nil
 }
 
 func introspectionTypeRefToTypeNode(ref *introspection.TypeRef) TypeNode {
