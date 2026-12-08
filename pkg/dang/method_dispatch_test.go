@@ -2,10 +2,12 @@ package dang
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/vito/dang/v2/pkg/hm"
@@ -133,4 +135,67 @@ func TestMethodDispatchFromOutside(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A fragment's fields run together, like any other selection's: one that fails
+// cancels the rest.
+func TestMethodDispatchFragmentFailsFast(t *testing.T) {
+	const source = `type Worker {
+  pub slow: String! { "slow" }
+  pub fail: String! { "fail" }
+}
+
+type Idle {
+  pub name: String! = "idle"
+}
+
+union Either = Worker | Idle
+
+let either: Either! = Worker()
+
+pub both: String! {
+  case (either.{{... on Worker {{slow, fail}}, ... on Idle {{name}}}}) {
+    w: Worker! => w.slow + w.fail
+    i: Idle! => i.name
+  }
+}
+`
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "main.dang"), []byte(source), 0o600))
+	ctx := context.Background()
+	m, err := LoadDir(ctx, dir, LoadOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { m.Close() })
+
+	canceled := make(chan bool, 1)
+	failure := errors.New("failed at once")
+	dispatching := ContextWithMethodDispatch(ctx, func(_ *Object, name string, method FunctionValue) (Callable, bool) {
+		return elsewhere{dispatchedCall{method}, func(ctx context.Context) (Value, error) {
+			if name == "fail" {
+				return nil, failure
+			}
+			select {
+			case <-ctx.Done():
+				canceled <- true
+				return nil, ctx.Err()
+			case <-time.After(5 * time.Second):
+				canceled <- false
+				return StringValue{Val: "never canceled"}, nil
+			}
+		}}, true
+	})
+
+	_, _, err = m.Eval(dispatching, "", `both`)
+	require.ErrorContains(t, err, failure.Error())
+	require.True(t, <-canceled, "the waiting field is canceled by the failing one")
+}
+
+// elsewhere is a dispatched method that runs call.
+type elsewhere struct {
+	dispatchedCall
+	call func(context.Context) (Value, error)
+}
+
+func (e elsewhere) Call(ctx context.Context, _ ValueScope, _ map[string]Value) (Value, error) {
+	return e.call(ctx)
 }

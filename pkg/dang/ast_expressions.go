@@ -2454,18 +2454,8 @@ func (o *ObjectSelection) evalInlineFragmentOnValue(val Value, ctx context.Conte
 				// Lazy inline fragment: return the value as-is (type assertion only)
 				return val, nil
 			}
-			// Build a result with the selected fields, preserving the concrete type
-			resultObject := NewObject(frag.Inferred)
-			for _, field := range frag.Fields {
-				// Each field is selected as `val.field` is, calling a method
-				// with the field's arguments.
-				fieldVal, err := o.evalFieldSelection(modVal, field, ctx, forkTaskScope(scope))
-				if err != nil {
-					return nil, err
-				}
-				resultObject.Bind(field.OutputKey(), fieldVal, PublicVisibility)
-			}
-			return resultObject, nil
+			// The result keeps the concrete type.
+			return o.evalFields(modVal, frag.Fields, frag.Inferred, ctx, scope)
 		}
 	}
 
@@ -2872,21 +2862,26 @@ func (o *ObjectSelection) evalFieldsBySelection(recv Value, ctx context.Context,
 	if o.Inferred == nil {
 		return nil, fmt.Errorf("ObjectSelection.evalFieldsBySelection: inferred type is nil")
 	}
+	return o.evalFields(recv, o.Fields, o.Inferred, ctx, scope)
+}
 
+// evalFields selects fields off recv into an object of type result: the whole
+// selection's fields, or those of an inline fragment of it.
+func (o *ObjectSelection) evalFields(recv Value, fields []*FieldSelection, result *Type, ctx context.Context, scope ValueScope) (Value, error) {
 	// `{{ }}` is always parallel: selected fields are independent reads off the
 	// same receiver, so evaluate them concurrently and fail fast. Each field
 	// forks the scope so its incidental local writes stay private — the receiver
 	// and lexical scope are only read. Results are bound in source order, so the
 	// record layout is deterministic regardless of completion order.
-	vals, err := evalParallel(ctx, len(o.Fields), func(ctx context.Context, i int) (Value, error) {
-		return o.evalFieldSelection(recv, o.Fields[i], ctx, forkTaskScope(scope))
+	vals, err := evalParallel(ctx, len(fields), func(ctx context.Context, i int) (Value, error) {
+		return o.evalFieldSelection(recv, fields[i], ctx, forkTaskScope(scope))
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	resultObject := NewObject(o.Inferred)
-	for i, field := range o.Fields {
+	resultObject := NewObject(result)
+	for i, field := range fields {
 		resultObject.Bind(field.OutputKey(), vals[i], PublicVisibility)
 	}
 	return resultObject, nil
