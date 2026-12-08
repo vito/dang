@@ -1,0 +1,59 @@
+import HTML
+import Test
+import Users
+import Web
+
+# A web app fetches the queries its GraphQL expressions describe, written as
+# a block or not, held in a binding, or exported by a library.
+
+# An app that fetches nothing.
+type App implements Component[String!] {
+  names: [String!]! = []
+
+  update(msg: String!): App! {
+    names += [msg]
+    self
+  }
+
+  view: Node[String!]! {
+    p(names.join(", "))
+  }
+}
+
+let app = start(App)
+
+expression(msg: String!): String! emits Cmd[String!] {
+  emit fetch(users.{{name}}).map { us => us[0]!.name }
+  msg
+}
+
+block(msg: String!): String! emits Cmd[String!] {
+  emit query { users.{{name}} }.map { us => us[0]!.name }
+  msg
+}
+
+held(msg: String!): String! emits Cmd[String!] {
+  let q = user(name: msg).{{name}}
+  emit fetch(q).map { u => u!.name }
+  msg
+}
+
+let named(name: String!): GraphQL.Query[{{name: String!}}]! {
+  user(name: name).{{name}}
+}
+
+ofAFunction(msg: String!): String! emits Cmd[String!] {
+  emit fetch(named(msg)).map { u => u!.name }
+  msg
+}
+
+leaf(msg: String!): String! emits Cmd[String!] {
+  emit fetch(serverName).map { s => s }
+  msg
+}
+
+library(msg: String!): String! emits Cmd[String!] {
+  emit fetch(Users.usersQuery).map { us => us[0]!.name }
+  emit fetch(userQuery(msg)).map { u => shout(u!.name) }
+  msg
+}

@@ -39,6 +39,11 @@ type parsedFile struct {
 	mtime   time.Time
 	size    int64
 	version dang.Version // Dang version the block was parsed as
+	// target is the target the block was inferred for. Inference annotates
+	// a block in place, and what a file's imports resolved to stays on it:
+	// a native module checked for one target isn't the module to import
+	// for another (see dang.Target), so a block is not reused across them.
+	target dang.Target
 }
 
 func (c *ParseCache) load(name string) (parsedFile, bool) {
@@ -58,12 +63,12 @@ func (c *ParseCache) store(name string, entry parsedFile) {
 }
 
 // parse returns the parsed block and text of the file at path in src, named
-// name in positions, parsed as version. With a cache, an unchanged file's
-// cached block is reused.
+// name in positions, parsed as version, to infer for target. With a cache, an
+// unchanged file's cached block is reused.
 //
 // Read errors are returned as is (an *fs.PathError, from the Source); a parse
 // error is returned wrapped in a parseError.
-func parse(src Source, path, name string, version dang.Version, cache *ParseCache) (*dang.FileBlock, string, error) {
+func parse(src Source, path, name string, version dang.Version, target dang.Target, cache *ParseCache) (*dang.FileBlock, string, error) {
 	info, err := fs.Stat(src, path)
 	if err != nil {
 		return nil, "", err
@@ -73,7 +78,7 @@ func parse(src Source, path, name string, version dang.Version, cache *ParseCach
 	var hit bool
 	if cache != nil {
 		cached, hit = cache.load(name)
-		hit = hit && cached.version == version
+		hit = hit && cached.version == version && cached.target == target
 	}
 
 	mtime := info.ModTime()
@@ -105,6 +110,7 @@ func parse(src Source, path, name string, version dang.Version, cache *ParseCach
 			mtime:   mtime,
 			size:    info.Size(),
 			version: version,
+			target:  target,
 		})
 	}
 	return block, text, nil

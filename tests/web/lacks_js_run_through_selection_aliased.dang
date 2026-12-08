@@ -1,0 +1,5 @@
+# GraphQL.run selected under another name.
+update(msg: String!): String! {
+  let g = GraphQL.{{go: run}}
+  msg
+}

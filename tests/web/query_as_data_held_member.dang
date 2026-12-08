@@ -1,0 +1,9 @@
+import Test
+
+# A held query's member: the error is where it is used.
+update(msg: String!): [String!]! {
+  let names: [String!]! = []
+  let q = users.{{name}}
+  names = q.map { u => u.name }
+  names
+}

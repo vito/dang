@@ -12,9 +12,10 @@ import (
 // What reads GraphQL. Inference marks the names and selections that do: a
 // way into an import (one of its root fields, its Mutation) and a field or
 // a `{{ }}` selection of a GraphQL object. A query block refuses them in
-// its arguments (see query_block.go). Anywhere else they run as they always
-// did: a script, a Dagger module or any other program reads GraphQL
-// anywhere, and each read sends a request.
+// its arguments (see query_block.go), and on the web target they are what
+// make an expression a query (see implicit_query.go). Off it, they run as
+// they always did: a script, a Dagger module or any other program reads
+// GraphQL anywhere, and each read sends a request.
 
 // gqlEntry is a way into a GraphQL import: one of its root Query fields, or
 // its Mutation.
@@ -61,7 +62,9 @@ func gqlEntryOf(s *hm.Scheme) *gqlEntry {
 type queryBlockKey struct{}
 
 // withinQueryBlock marks ctx for inferring what a query describes: a query
-// block's body. The GraphQL in it is the query's, not a query of its own.
+// block's body, or the arguments of an implicit one (see
+// implicit_query.go). The GraphQL in it is the query's, not a query of its
+// own.
 func withinQueryBlock(ctx context.Context) context.Context {
 	return context.WithValue(ctx, queryBlockKey{}, true)
 }
@@ -71,21 +74,16 @@ func inQueryBlock(ctx context.Context) bool {
 	return in
 }
 
-// readsGraphQL reports whether n, inferred, reads GraphQL: a way into an
-// import, a field of a GraphQL object, a call of either, or a `{{ }}`
-// selection from an object or an import.
-func readsGraphQL(n Node) bool {
-	switch x := unwrapGrouped(n).(type) {
-	case *Symbol:
-		return x.gqlEntry != nil
-	case *Select:
-		return x.staticOwner == nil && (x.gqlEntry != nil || x.gqlChain)
-	case *FunCall:
-		return readsGraphQL(x.Fun)
-	case *ObjectSelection:
-		return x.Receiver != nil && selectsGraphQL(x.Receiver.GetInferredType())
+// checkGraphQLRun refuses GraphQL.run and GraphQL.send, the member name
+// selected at n off recv, the builtin import, on the web target: by a
+// selection (`GraphQL.run`) or a field of a `{{ }}` one (`GraphQL.{{run}}`).
+func checkGraphQLRun(ctx context.Context, recv hm.Type, name string, n SourceLocatable) error {
+	if t, ok := unwrapNonNull(recv).(*Type); ok && t == GraphQLModule && isWebTarget(ctx) {
+		if err := errGraphQLOnWeb(name, adviceFor(ctx, n)); err != nil {
+			return NewInferError(err, n)
+		}
 	}
-	return false
+	return nil
 }
 
 // graphQLRootOf returns the import's Query type when n reaches one of its
@@ -141,6 +139,9 @@ func (d *Select) noteGraphQL(ctx context.Context, recv hm.Type) error {
 	d.gqlEntry, d.gqlChain = nil, false
 	if _, standIn := d.Receiver.(*typedNode); standIn {
 		return nil
+	}
+	if err := checkGraphQLRun(ctx, recv, d.Field.Name, d); err != nil {
+		return err
 	}
 	if q := importQueryRoot(recv); q != nil {
 		switch {

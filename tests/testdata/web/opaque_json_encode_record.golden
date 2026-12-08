@@ -1,0 +1,10 @@
+Error: cannot encode {n: Int!, q: GraphQL.Query[String!]!}! as JSON: a query is opaque, a request rather than the data it would fetch
+  --> web/opaque_json_encode_record.dang:5:16
+     |
+   3 | # Nor a record holding one.
+   4 | update(msg: String!): [String!]! {
+   5 |   [JSON.encode({{q: serverName, n: 1}})]
+                      ^^^^^^^^^^^^^^^^^^^^^^^
+   6 | }
+   7 | 
+     |

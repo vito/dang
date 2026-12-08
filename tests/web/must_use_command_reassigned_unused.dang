@@ -1,0 +1,10 @@
+import Test
+import Web
+
+# A command bound to a local that is only reassigned: a reassignment
+# replaces what the local held without reading it.
+update(msg: String!): String! emits Cmd[String!] {
+  let c = fetch(users.{{name}}).map { us => us[0]!.name }
+  c = fetch(users.{{name}}).map { us => msg }
+  msg
+}

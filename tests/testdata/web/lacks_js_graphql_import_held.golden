@@ -1,0 +1,10 @@
+Error: Test is an import, which on the web target can't be held as a value: select from it where it is used, Test.<name>
+  --> web/lacks_js_graphql_import_held.dang:6:11
+     |
+   4 | # A GraphQL import held as a value.
+   5 | update(msg: String!): String! emits Cmd[String!] {
+   6 |   let t = Test
+                 ^^^^
+   7 |   emit fetch(t.users.{{name}}).map { us => us[0]!.name }
+   8 |   msg
+     |

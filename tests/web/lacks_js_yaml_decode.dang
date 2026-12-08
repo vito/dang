@@ -1,0 +1,6 @@
+# What the JS backend lacks is refused on the web target where the module is
+# checked, by every command in the same words, rather than by the JS build
+# alone: YAML.
+update(msg: String!): [String!]! {
+  YAML.decode(msg) :: [String!]!
+}

@@ -1,0 +1,10 @@
+Error: this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: return it, or pass it on, for the host to send (a web app imports Web and emits `send(...)`)
+  --> web/must_use_statement.dang:5:31
+     |
+   3 | # A mutation whose value goes nowhere does nothing: a statement is refused.
+   4 | update(msg: String!): String! {
+   5 |   Mutation.addUser(name: msg).{{name}}
+                                     ^^^^^^^^
+   6 |   msg
+   7 | }
+     |

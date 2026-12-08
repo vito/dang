@@ -1,10 +1,11 @@
 \use-plugin{dang}
 
-# Web apps {#web-apps}
+# Web app reference {#web-apps}
 
-> Meta: how to run a web app, not how to write one; the HTML and Web
-> modules have their own docs in their source. Keep to the two commands, the
-> two modes, and what each needs to be deployed.
+> Meta: how to run a web app, not how to write one, which is
+> [#write-a-web-app]'s; the HTML and Web modules have their own docs in
+> their source. Keep to the two commands, the two modes, and what each needs
+> to be deployed.
 
 A *web app* is a directory module whose components update and view
 themselves Elm-style, with the standard modules `HTML` and `Web` (see
@@ -43,7 +44,8 @@ let app = start(Counter)
 ```
 
 More complete ones live in the repository: a todo list, counters, a clock, a
-search over GraphQL ([`demos/web`][web-demos]).
+search over GraphQL ([`demos/web`][web-demos]). [#write-a-web-app] builds
+one step by step.
 
 [web-demos]: https://github.com/vito/dang/tree/main/demos/web
 
@@ -85,31 +87,308 @@ Flags:
 - `--graphql-ttl <duration>` — how long the GraphQL proxy keeps a query's
   response, for every page asking the same (e.g. `30s`: tabs polling one
   dashboard share their queries). A mutation's response is never kept, nor
-  is a mutation ever answered from what is kept
+  is a mutation ever answered from what is kept (see [#web-mutations])
 
-## GraphQL from the browser {#web-graphql}
+## The web target {#web-target}
 
-An app queries GraphQL with Web's commands: `fetch(q)` makes a command of a
-query block's `GraphQL.Query` (see [#query-blocks]), and `query { … }` of the
-block it is given, which the host sends, answering with the response.
+A module that queries or mutates GraphQL from the web says so in its
+[#dang.toml]:
+
+```toml
+dang = "2.5"
+target = "web"
+
+[imports.GitHub]
+schema = "github.graphqls"
+endpoint = "https://api.github.com/graphql"
+```
+
+The target decides what GraphQL means in the module. A script, which
+declares none, reads GraphQL as it runs: each read sends a request and waits
+for it. Nothing in a browser can wait, so **on the web target a GraphQL
+expression describes a query instead** (see [#graphql-on-the-web-target]),
+or a mutation (see [#web-mutations]), which the app's host sends.
+
+- the target is declared, never guessed: what a module imports or names
+  (`Web`, `app`) decides nothing. A script may import `Web` to build a
+  command or test a component, and keeps reading GraphQL where it likes
+- `target` goes at the top level of `dang.toml`, above its first table: TOML
+  reads a key below `[imports.GitHub]` as that import's, which Dang refuses
+- a build has one target, its **root module's**: the one being run, served,
+  built or opened in the editor. The modules it imports are checked for that
+  target too, whatever their own `dang.toml` says (see [#query-library])
+- everything a `dang.toml` declaring the web target governs is checked for
+  it: a script in a directory under it, and the REPL started there, describe
+  queries too, and can't send one. Keep the scripts that read GraphQL in a
+  directory with a `dang.toml` of their own
+- `dang <dir>`, `dang check <dir>` and the editor read the target from
+  `dang.toml` (`dang check --target web|script <dir>` checks for another:
+  see [#query-library]). `dang serve`
+  (either mode) and `dang build --target js|web` always build for the web, so
+  an app that imports no GraphQL needs no `dang.toml` for it; one that does
+  import GraphQL must declare the target, or those commands refuse it,
+  saying so: otherwise the editor and `dang <dir>` would check the same code
+  differently
+- what the JS backend lacks is refused on the web target by every command,
+  not by `dang serve` alone: `YAML`'s and `TOML`'s `encode` and `decode`, an
+  Int literal past 2^53, and an import held as a value (`let t = Test`;
+  select from it instead)
+
+```
+Error: GitHub is a GraphQL import in a build for the web target (dang serve, dang build), which app/dang.toml doesn't declare: add `target = "web"` at its top level, so that `dang` and the editor check this GraphQL the way it is served
+  --> app/main.dang:3:1
+```
+
+## GraphQL on the web target {#graphql-on-the-web-target}
+
+On the web target a GraphQL expression is a **query block without the block**
+(see [#query-blocks]): its type is `GraphQL.Query[T]`, `T` the data it
+selects, and nothing is sent where it is evaluated. Web's `fetch` makes a
+command of a query, which the host sends, every root field in one request,
+answering with the response; `.map` makes the message of the data,
+`.rescuing` of an error, and `.andThen` sends another query with what the
+first brought:
+
+```dang
+import Test
+import Web
+
+fragment Greeting on Query {{ me: primaryUser.{{ name }} }}
+
+type Greeted {
+  text: String!
+}
+
+let greeting = Test.{{ ...Greeting }}   # GraphQL.Query[Greeting]!: nothing sent
+
+let greet: Cmd[Greeted!]! {
+  fetch(greeting).map { r => Greeted(r.me.name) }
+}
+
+# The same, with the block written: Web's query fetches what its block describes.
+let greetAgain: Cmd[Greeted!]! {
+  query { Test.{{ ...Greeting }} }.map { r => Greeted(r.me.name) }
+}
+```
+
+The two are one `Query`: the same type, document and variables, in the
+interpreter (`dang serve --server`) and compiled to JS alike.
+
+Where the command goes says what message it makes: emitted from a
+component's `update`, or returned as a declared `Cmd[Msg!]!`, the chain
+`fetch(q).map { r => Loaded(r) }.rescuing { e => Failed(e.message) }` maps to
+a `Msg!`, so `.rescuing` may make any message of the union. `.rescuing`
+returns its receiver's type, which is therefore expected to be a `Cmd[Msg!]`
+too.
+
+The expression is the whole of it: from a root field of the import (by its
+name, or off the import), through every field selected and called after it,
+to the `.{{ }}` selection or the leaf that ends it. Its arguments are the
+query's variables, evaluated where it is written.
+
+```dang
+users.{{ name }}                      # one query, of names
+user(id: id).manager.{{ name }}       # one query, id its variable
+Test.{{ all: users.{{ name }}, info: serverInfo.{{ version }} }}   # one query, two root fields
+serverInfo.version                    # one query, of a String
+users.{{ name }}.length               # the selection is the query: .length is selected on it
+```
+
+Using a query as its data is an ordinary type error, where it is used, with a
+hint. It is the same error from everything that checks the module: `dang
+<dir>`, the editor, `dang serve` in either mode, and `dang build`.
+
+```
+Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]
+  --> app/main.dang:10:13
+     |
+  10 |     names = users.{{name}}.map { u => u.name }
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, e.g. `emit fetch(...).map { data => ... }`
+```
+
+The advice fits where the error is. A file that imports Web, as an app's
+does, is told to emit the query with Web's `fetch`; one that doesn't, such
+as a library's, can't, and is told to return the query or pass it on, for
+the host to send, and where `fetch` comes from, for a component that hasn't
+imported Web yet. A script in a directory below a web app's `dang.toml` is
+checked for the web target too, which is rarely what its author meant, and
+`dang <file>` and `dang check <file>` tell it so: give it a directory with a
+`dang.toml` of its own, or check it with `dang check --target script`.
+
+- a `GraphQL.Query` is a value like any other: bind it, return it from a function (`GraphQL.Query[Greeting]!`), keep it in a field, pass it to `fetch`. It is opaque, a request rather than data, on every target: `toString`, `print`, `==` and `JSON.encode` refuse it (`cannot convert GraphQL.Query[String!]! to text: a query is opaque, …`), and its members (`document`, `request`) are its text. (The check is of the type where it is called: a function generic over its argument isn't refused.)
+- an expression inside a query block is the block's, not a query of its own
+- named fragments, the types they name and the data itself go anywhere; reuse a query's fields with a fragment on the import's `Query` type, as `Greeting` above, and name its data's type by it (`greet(g: Greeting!)`)
+- interpolating a query (`"${serverInfo.version}"`) is an error too: a query has no text worth showing. So is testing a query for null (`user(id: id).{{ name }} != null`): it is the query, which never is, so test the data where it is fetched
+
+### What can't be a query {#web-refused}
+
+What a query block refuses, an expression is refused for, in terms of the
+expression:
+
+- **a GraphQL object can't be held**: `let u = user(id: id)`, a null check or a `case` on one, an object passed to a function. A query selects data: `on the web target a GraphQL object can't be held: select its fields, user(id: id).{{ ... }}`. A function taking one (`f(u: User!)`) can't select from it either: a query starts at a root field, and selects its data in the same expression
+- **list methods on a list of GraphQL objects** (`users.map { … }`, `users.length`): select the elements' fields, and compute with the data where the query is fetched (`.map`)
+- **an argument that queries** (`user(id: viewer.id).{{ name }}`): an argument is evaluated where the query is made, so fetch what it needs first and chain the query on it with `andThen`
+- **`GraphQL.run`** and **`GraphQL.send`**, which send a query or a mutation and wait, however they are reached (`GraphQL.{{run}}` too): `GraphQL.run is unavailable on the web target … Emit it with Web's fetch (a mutation with Web's send)`, `GraphQL.send is unavailable on the web target … Emit it with Web's send`, or in a file that doesn't import Web, `… Return the query, or pass it on, for the host to send (a web app imports Web and emits fetch(...))`
+- an ID that Dang reads as an object (`@expectedType`), and a fragment selecting no fields (`... on User`), which is an object too
+
+### Mutations {#web-mutations}
+
+A GraphQL expression that starts at an import's `Mutation` is a **mutation
+block without the block** (see [#mutation-blocks]), as one that starts at a
+root field is a query block: its type is `GraphQL.Mutation[T]`, `T` the data
+it selects, and it changes nothing where it is evaluated. Web's `send` makes
+a command of a mutation, which the host performs, answering with the
+response; `.map`, `.rescuing` and `.andThen` work as they do for a query.
+
+```dang
+import Test
+import Web
+
+type Renamed {
+  name: String!
+}
+
+type Removed {
+  id: ID!
+}
+
+type Failed {
+  reason: String!
+}
+
+union Msg = Renamed | Removed | Failed
+
+# A GraphQL.Mutation, of the renamed user's name: nothing is sent here.
+let rename(id: ID!, to: String): GraphQL.Mutation[{{name: String!}}]! {
+  Mutation.updateUser(id: id, input: UpdateUserInput(name: to)).{{ name }}
+}
+
+# What update emits for a click: one command, which the host sends once.
+let renaming(id: ID!): Cmd[Msg!]! {
+  send(rename(id, "Grace")).map { u => Renamed(u!.name) }.rescuing { e => Failed(e.message) }
+}
+
+# The same, with the block written: Web's mutate sends what its block describes.
+let removing(id: ID!): Cmd[Msg!]! {
+  mutate { Mutation.deleteUser(id: id) }.map { gone => Removed(id) }
+}
+```
+
+- the expression runs from `Mutation` (or `Test.Mutation`) through a field of it and whatever is selected after, to the `.{{ }}` selection or the leaf that ends it; a selection of several fields, `Mutation.{{ a: …, b: … }}`, is one request, which the server runs in order
+- a `GraphQL.Mutation` is **not** a `GraphQL.Query`, though it has the same members: a query may be sent again (refetched, polled, served from a cache) and a mutation may not, so nothing that takes one takes the other. `fetch` and `query { }` refuse a mutation, `send` and `mutate { }` a query, when the app is checked: `cannot use GraphQL.Mutation[…]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or a host`
+- used as its data, a mutation is the same type error a query is, with a hint of its own: `on the web target this is a mutation, not its data: nothing is sent until a host performs it, once, e.g. emit send(...).map { data => ... }`, where Web is imported
+- an argument can't read GraphQL itself: fetch what the mutation needs first, and chain it, `fetch(viewer.{{ id }}).andThen { v => send(Mutation.deleteUser(id: v.id)) }`. A query chains on a mutation the same way, to read what it changed
+- an input object is sent as a variable, built with its constructor, `UpdateUserInput(name: to)`, or as a record written where the input is expected, `{{name: to}}`, whose fields are typed by the input's (a bare `null`, a bare enum value). A field left out is left out of the variable; a field written `null` is sent as null, which an API may read as "clear this field"
+- a mutation, a query or a command whose value goes nowhere does nothing, so it is refused wherever it is written: a statement (`Mutation.deleteUser(id: id)` on a line of its own, which sends it in a script), the tail of an `if`, a `case` arm or a block used as one, a block `each` runs, a `let` nothing in its block reads, and `send(...)` or `fetch(...)` without `emit`: `this mutation is never sent: its value is dropped here; on the web target a mutation only describes a change: send it, emit send(...).map { data => ... }` (in a file that doesn't import Web, `… return it, or pass it on, for the host to send (a web app imports Web and emits send(...))`), `this command is never performed: … emit it`. Emit it, or return it to a caller that does
+
+#### Exactly once {#exactly-once}
+
+**The host sends a mutation command's request to the import once.** That is
+a property of the hosts, which the app can't lose:
+
+- a runtime hands its host each command once, with the step that emitted it, and the page performs it once: re-rendering a view performs nothing
+- compiled to JS, the page posts the request to the proxy in one `fetch`, never tried again, and the proxy relays every mutation it is posted: it keeps no mutation's response, whatever `--graphql-ttl` says, and answers none from what it keeps. Relaying one makes it forget what it keeps of that import's queries, so a query chained on a mutation reads what it wrote
+- with `--server`, the client posts the command's id and the server sends the request the runtime holds for it. Asked for the same id again (a page restored from the browser's cache asks for the commands it came with), the server sends nothing: the command is answered already, or its request went and its answer failed, which is an error. A request that went has its answer dispatched even if the page left meanwhile, so the visitor's runtime knows what came of it. A client can't answer a mutation itself
+- nothing in Web sends a request again, and nothing that refetches could be given a mutation: `fetch` takes no `Mutation`, and only `fetch` and `send` make a GraphQL command. The runtime refuses a `graphql` command built by hand (`Cmd("graphql", "query", args: m.request)`), the same on both hosts, and a host sends the request `fetch` or `send` put in a command, whatever its `args` say
+- no host retries a failed request. The only re-sending underneath is HTTP's own, of a request the import provably never received
+
+What it does **not** cover:
+
+- **a lost response.** If the import's response never arrives (the connection drops after the request left, or it takes minutes), the host answers the command with an error (`GraphQL request to Test failed: …`), which `.rescuing` sees, and can't know whether the mutation ran. Nothing retries it; an app that must know asks (a query chained after, or on the next load), or the API takes an idempotency key as an argument. With `--server` there is a second hop, from the page to the server: if that response is lost, the server's runtime has the answer, but the page shows it only with its next event, and a command chained on the answer isn't performed
+- **a command emitted twice.** A button clicked twice sends its message twice, and `update` emits two commands: two requests. Guard in `update`, by ignoring the message while one is pending: disabling the button isn't enough, since a second click can arrive from the view before it was disabled. A mutation emitted when the app starts (`start(app, init: …)`) is emitted on every page load
+- **`GraphQL.send` in a script**, which sends once per call: call it twice, and it mutates twice
+- **several fields in one mutation**: the server runs them in order, and an error in a later one fails the whole response though the earlier ones ran
+
+### A library for apps and scripts {#query-library}
+
+A library a web app imports is checked for the web target, like the app:
+all of it, used or not. A function of the library's that reads GraphQL and
+computes with it, as a script's does, is a type error in the library there,
+and the report says why it is checked so:
+
+```
+Error: `Users` (imported at app/main.dang:4) is checked for the web target: field "map" not found in GraphQL.Query[[{name: String!}!]!]
+  --> users/users.dang:4:3
+     |
+   4 |   users.{{name}}.map { u => u.name }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+```
+
+The other way round is said too: a library declaring the web target itself,
+imported by a script, is checked as part of the script's build, where its
+GraphQL runs (`` `Users` (imported at …) declares the web target, but is
+checked for this build, which isn't for it: … ``).
+
+A library's author needn't write an app to find out: `dang check --target
+web <dir>` checks the library for the web target, and `dang check --target
+script <dir>` for a script's build, whatever its `dang.toml` declares, which
+stays as it is. `dang check` runs nothing, so no query or mutation is sent.
+
+```
+$ dang check --target web users
+Error: field "map" not found in GraphQL.Query[[{name: String!}!]!]
+  --> users/users.dang:4:3
+```
+
+A library for both exports its queries as data, in query blocks written out
+(`GraphQL.query { … }`), which mean the same under every target. A top-level
+one takes its type from its block; a function's return type names the data,
+with a named fragment (or a record type, `GraphQL.Query[{{name:
+String!}}]!`):
+
+```dang
+# users/users.dang
+import Test
+
+fragment Person on User {{ name }}
+
+pub everyone = GraphQL.query { users.{{ ...Person }} }
+
+pub userQuery(id: ID!): GraphQL.Query[Person]! {
+  GraphQL.query { user(id: id).{{ ...Person }} }
+}
+```
+
+An app sends one with Web's `fetch`, and a script with `GraphQL.run`, which
+waits for the data:
+
+```dang
+# in an app's update
+emit fetch(Users.userQuery(id)).map { u => Loaded(u!.name) }
+
+# in a script
+print(GraphQL.run(Users.everyone).map { u => u.name })
+```
+
+The host sends an app's queries with the app's own imports, whichever module
+wrote them: the app's `dang.toml` declares the library's GraphQL import too,
+under the same name, with the endpoint and credentials to use. A script's
+`GraphQL.run` sends a query with the import of the module that wrote it.
+
+### Who sends the queries {#web-graphql}
 
 An app compiled to JS sends its queries through the server: the page posts a
 query's request to `/graphql/<Import>`, and the server sends it on with the
 endpoint and credentials the app's [#dang.toml] configures, which the browser
 never sees. The proxy reaches the app's own imports (those its `dang.toml`
-declares), takes only the queries the app's blocks describe (their documents
-are fixed when the app is compiled, their arguments variables), and answers
-pages of its own origin only. Like any server holding credentials, it still
-runs those queries, with whatever arguments, for anything that reaches its
-port: mind who can reach it before listening beyond `localhost`.
+declares), takes only the queries and mutations the app describes, in blocks
+or as expressions (their documents are fixed when the app is compiled, their
+arguments variables), and answers pages of its own origin only. Like any
+server holding credentials, it still runs those queries and mutations, with
+whatever arguments, for anything that reaches its port: mind who can reach it
+before listening beyond `localhost`, the more so for an app that mutates.
 
 ```sh
 $ dang serve demos/web/search
 ```
 
-On the server (`--server`), queries are sent from where the runtime is, with
-no proxy: the client asks the server to perform each query command, by its
-id, and no code of the app's ever sends one itself.
+On the server (`--server`), queries and mutations are sent from where the
+runtime is, with no proxy: the client asks the server to perform each such
+command, by its id, and no code of the app's ever sends one itself.
 
 ## Static sites: `dang build --target web`
 
@@ -131,10 +410,10 @@ module it imports, is refused, since its requests need `dang serve`'s proxy.
 `dang serve` and `dang build` compile a module to JS; `dang` and
 `dang serve --server` run it in the interpreter. The two keep to one rule:
 **compiled to JS, a program gives the interpreter's answer, or fails
-loudly.** It fails at build time, refused by the JS backend, or as it runs,
-stopping with an error that names the JS backend. No `rescue` catches that
-error: a rescue's answer would be another answer. A program that gives
-another answer in JS, without failing, is a bug in the JS backend.
+loudly.** It fails at build time, refused as above (see [#web-target]), or as
+it runs, stopping with an error that names the JS backend. No `rescue`
+catches that error: a rescue's answer would be another answer. A program that
+gives another answer in JS, without failing, is a bug in the JS backend.
 
 Where the JS backend stops as it runs:
 
@@ -180,6 +459,8 @@ so it raises:
   (`count: expected int, got string`) or a value that isn't a list where the
   schema says one is. Down a chain like `maybe.best.title`, a nullable field
   answering null makes the data null.
+
+The web suite's `tests/web/decoders` holds both to it.
 
 The tests hold the backend to this: `tests/js_conformance.txt` lists every
 `tests/test_*.dang` and `tests/test_*` directory module with how it runs in

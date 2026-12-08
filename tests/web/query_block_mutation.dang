@@ -1,0 +1,4 @@
+import Test
+
+# A mutation in a query block.
+pub q = GraphQL.query { Mutation.addUser(name: "x").{{name}} }

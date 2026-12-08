@@ -1,0 +1,10 @@
+Error: return type mismatch: declared GraphQL.Query[Boolean!]!, inferred GraphQL.Mutation[Boolean!]!
+  --> web/mutation_as_data_declared_query.dang:5:32
+     |
+   3 | # A mutation used as a query, or as a mutation of other data, isn't hinted
+   4 | # at as data, since no data was wanted. Declared a Query.
+   5 | gone: GraphQL.Query[Boolean!]! {
+                                      ^
+   6 |   Mutation.removeUser(name: "x")
+   7 | }
+     |

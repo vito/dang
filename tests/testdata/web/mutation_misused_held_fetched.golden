@@ -1,0 +1,10 @@
+Error: cannot use GraphQL.Mutation[{name: String!}!]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or a host
+  --> web/mutation_misused_held_fetched.dang:7:14
+     |
+   5 | update(msg: String!): String! emits Cmd[String!] {
+   6 |   let m = GraphQL.mutation { Mutation.addUser(name: msg).{{name}} }
+   7 |   emit fetch(m).map { u => u.name }
+                    ^
+   8 |   msg
+   9 | }
+     |

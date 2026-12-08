@@ -1,0 +1,7 @@
+import HTML
+import Test
+
+# Interpolated in a view.
+view: Node[String!]! {
+  p("on ${serverName}")
+}

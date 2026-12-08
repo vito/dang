@@ -1,0 +1,28 @@
+import Test
+import Web
+
+# What the web target's refusals advise depends on where they are: in a file
+# that imports Web, its fetch and send, which emit a query or a mutation for
+# the host to send. The file beside this one doesn't import Web, and is
+# advised to hand them on instead.
+ran: [String!]! {
+  GraphQL.run(GraphQL.query { users.{{name}} }).map { u => u.name }
+}
+
+sent: String! {
+  GraphQL.send(GraphQL.mutation { Mutation.addUser(name: "x").{{name}} }).name
+}
+
+names: [String!]! {
+  users.{{name}}.map { u => u.name }
+}
+
+added: String! {
+  Mutation.addUser(name: "x").{{name}}.name
+}
+
+update(msg: String!): String! {
+  users.{{name}}
+  Mutation.addUser(name: msg).{{name}}
+  msg
+}

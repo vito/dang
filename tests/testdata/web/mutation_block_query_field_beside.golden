@@ -1,0 +1,10 @@
+Error: a mutation block only mutates: users is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... }, or Web's query { ... })
+  --> web/mutation_block_query_field_beside.dang:5:49
+     |
+   3 | # A query field beside a mutation.
+   4 | pub m = GraphQL.mutation {
+   5 |   {{gone: Mutation.removeUser(name: "x"), left: users.{{name}}}}
+                                                       ^^^^^
+   6 | }
+   7 | 
+     |

@@ -1,0 +1,8 @@
+import Test
+import Web
+
+# Web's fetch without emit.
+update(msg: String!): String! emits Cmd[String!] {
+  fetch(users.{{name}}).map { us => us[0]!.name }
+  msg
+}

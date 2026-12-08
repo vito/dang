@@ -1,0 +1,28 @@
+import HTML
+import Test
+import Web
+
+# A "graphql" command is made by Web's fetch or send, which hold the request
+# a checked query or mutation made: the runtime refuses one built by hand,
+# the same on both hosts, so that no host sends what no checker saw. Here, a
+# mutation's request in a "query" command.
+type App implements Component[String!] {
+  names: [String!]! = []
+
+  update(msg: String!): App! {
+    emit Cmd("graphql", "query", args: Mutation.removeUser(name: msg).request).decoding { r => r }
+    self
+  }
+
+  view: Node[String!]! {
+    p(names.join(", "))
+  }
+}
+
+let app = start(App)
+
+let refused = app.dispatch("go").commands rescue {
+  e: Error! => e.message
+}
+print(refused)
+assert { refused == "graphql.query is not a command fetch or send made: a GraphQL query is sent with Web's fetch, a mutation with send, never with a Cmd built by hand" }
