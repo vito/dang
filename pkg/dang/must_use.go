@@ -17,8 +17,7 @@ package dang
 // `rescue` whose value goes nowhere passes that on to its tails. So does a
 // call whose callee can only drop its block's result: one whose result type
 // is an unbounded type variable nothing else in its signature has, as
-// `each`'s is. And so do a `handle` clause and a `collect` body, whose
-// values are discarded.
+// `each`'s is. A `handle` clause also discards its result.
 //
 // A `case` whose value goes nowhere must also take every value of its
 // operand, or have an else (see Case.uncoveredError): a value no arm takes

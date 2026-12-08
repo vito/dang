@@ -90,7 +90,7 @@ Decl <- docstring:DocString? decl:(InterfaceDecl / UnionDecl / EnumDecl / Scalar
 
 Form <- Return / LegacyTryCatch / Raise / Emit / Conditional / ForLoop / Case / Break / Continue / DefaultExpr / TypeHint / Term
 
-Term <- UnaryExpr / NonNullAssert / IndexOrCall / SelectOrCall / Literal / MapLiteral / List / ObjectLiteral / Block / ParenForm / Collect / SymbolOrCall
+Term <- UnaryExpr / NonNullAssert / IndexOrCall / SelectOrCall / Literal / MapLiteral / List / ObjectLiteral / Block / ParenForm / SymbolOrCall
 
 // Postfix `!` asserts that the operand is non-null, narrowing its type from
 // `T` to `T!` and raising at runtime if the value turns out to be null. The
@@ -1446,17 +1446,6 @@ Emit <- EmitToken _inlineSpace value:Form {
 }
 
 EmitToken <- "emit" !WordChar
-
-// `collect T! { body }` is the list of values of type T! that body emits.
-Collect <- CollectToken _ type_:Type _ body:Block {
-  return &Collect{
-    Type: type_.(TypeNode),
-    Block: body.(*Block),
-    Loc: c.Loc(),
-  }, nil
-}
-
-CollectToken <- "collect" !WordChar
 
 // A function signature's declared emits row: `f(): T emits A | B`.
 EmitsClause <- _ EmitsToken _ first:Type rest:(_ '|' _ t:Type { return t, nil })* {
