@@ -225,10 +225,19 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		}
 		watch, unwatch := watchHandle(ctx)
 		bodyCtx := withEmitScope(ctx, &emitScope{kind: esHandler, handles: handles, open: open, watch: watch})
+		dropped := isDropped(ctx, h)
+		if dropped {
+			bodyCtx = withDropped(bodyCtx, h.Operand)
+		}
 		t, err := h.Operand.Infer(bodyCtx, env, fresh)
 		unwatch()
 		if err != nil {
 			return nil, err
+		}
+		if dropped {
+			if err := droppedValue(ctx, h.Operand, t); err != nil {
+				return nil, err
+			}
 		}
 		for _, c := range h.Clauses {
 			if open[c.Key] == c && c.MatchType == nil {

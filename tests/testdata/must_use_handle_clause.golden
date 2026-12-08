@@ -15,13 +15,13 @@ Error 1:
 
 Error 2:
 [1m[31mError:[0m this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, `GraphQL.send(...)`
-  [2m[34m--> errors/must_use_handle_clause.dang:22:3[0m
+  [2m[34m--> errors/must_use_handle_clause.dang:24:5[0m
  [2m    |[0m
- [2m 20 | [0m
- [2m 21 | discarded: Int! {[0m
- [2m[34m[1m 22 | [0m  {
-[2m         [31m^[0m
+ [2m 22 |   {[0m
  [2m 23 |     work("User:1")[0m
- [2m 24 |     GraphQL.mutation { Mutation.deleteUser(id: "User:2") }[0m
+ [2m[34m[1m 24 | [0m    GraphQL.mutation { Mutation.deleteUser(id: "User:2") }
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 25 |   } handle {[0m
+ [2m 26 |     g: Gone! => null[0m
  [2m    |[0m
 

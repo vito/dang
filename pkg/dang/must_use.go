@@ -14,7 +14,8 @@ package dang
 // A value goes nowhere when it is a statement: a form of a block other than
 // its last, or a module's top-level statement, except an interactive
 // entry's result (see WithResultForms). A block, an `if`, a `case` or a
-// `rescue` whose value goes nowhere passes that on to its tails. So does a
+// `rescue` whose value goes nowhere passes that on to its tails; a `handle`
+// passes it on to its operand. A block's result also goes nowhere in a
 // call whose callee can only drop its block's result: one whose result type
 // is an unbounded type variable nothing else in its signature has, as
 // `each`'s is. A `handle` clause also discards its result.
@@ -137,7 +138,7 @@ func mustUseWithin(t hm.Type, yield func(kind string) bool) bool {
 // own tails (see withDropped), which are checked instead of n.
 func passesDropOn(n Node) bool {
 	switch n.(type) {
-	case *Block, *Conditional, *Case, *RescueExpr:
+	case *Block, *Conditional, *Case, *RescueExpr, *HandleExpr:
 		return true
 	}
 	return false
