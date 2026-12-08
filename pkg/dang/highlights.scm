@@ -28,7 +28,6 @@
   (emit_token)
   (emits_token)
   (handle_token)
-  (collect_token)
   (return_token)
 
   (and_token)
