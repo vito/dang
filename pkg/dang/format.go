@@ -768,11 +768,6 @@ func (f *Formatter) formatNode(node Node) {
 		f.formatNode(n.Value)
 	case *HandleExpr:
 		f.formatHandleExpr(n)
-	case *Collect:
-		f.write("collect ")
-		f.formatTypeNode(n.Type)
-		f.write(" ")
-		f.formatNode(n.Block)
 	case *Return:
 		f.formatReturn(n)
 	case *Conditional:

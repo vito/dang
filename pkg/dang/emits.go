@@ -12,8 +12,8 @@ import (
 // Emits rows.
 //
 // `emit v` hands v to the nearest dynamically enclosing handler for v's type
-// and carries on; `expr handle { x: T! => ... }` and `collect T! { ... }`
-// install handlers around expr. What a function may emit without handling it
+// and carries on; `expr handle { x: T! => ... }` installs a handler
+// around expr. What a function may emit without handling it
 // is its row, which every function and method that lets anything out
 // declares on its signature (`f(): T emits A | B`), or, for a method
 // implementing an interface member, takes from the member by declaring none.
@@ -252,8 +252,8 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 			return
 		}
 	}
-	report(el.node, fmt.Sprintf("%s which nothing handles: handle it (%s), or collect it (`collect %s { … }`)",
-		emitSubject(el), handleHint(el.typ), el.typ))
+	report(el.node, fmt.Sprintf("%s which nothing handles: handle it (%s)",
+		emitSubject(el), handleHint(el.typ)))
 }
 
 // emitTarget returns the type a value emitted at sc with the given key is
