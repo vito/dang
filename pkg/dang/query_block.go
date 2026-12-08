@@ -1169,7 +1169,7 @@ func (n *queryBlockNode) convertRoot(s *queryShape, raw any) (Value, error) {
 	return graphQLResultToValue(raw, ref, "", p.schema, p.types, nil, s.path())
 }
 
-// queryResponse is a GraphQL response as a host answers a query.
+// queryResponse is a GraphQL response as a host answers a query command.
 type queryResponse struct {
 	Data   json.RawMessage `json:"data"`
 	Errors gqlerror.List   `json:"errors,omitempty"`

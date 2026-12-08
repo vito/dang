@@ -1,15 +1,15 @@
 package dang
 
-// Must-use values. A GraphQL.Query and a GraphQL.Mutation only describe
-// what something else does: a query is fetched, a mutation sent. Written
-// where its value goes nowhere, one does nothing, and says nothing about
-// it, so that is an error:
+// Must-use values. A GraphQL.Query, a GraphQL.Mutation and Web's Cmd only
+// describe what something else does: a query is fetched, a mutation sent, a
+// command emitted. Written where its value goes nowhere, one does nothing,
+// and says nothing about it, so that is an error:
 //
 //	Mutation.deleteUser(id: id)              a statement
 //	if (c) { Mutation.deleteUser(id: id) }   the tail of a branch that is one
-//	ids.each { id => Mutation.deleteUser(id: id) }
-//	                                         a block whose result each drops
+//	ids.each { id => fetch(...) }            a block whose result each drops
 //	let m = Mutation.deleteUser(id: id)      a local nothing reads
+//	fetch(q).map { r => Loaded(r) }          a command not emitted
 //
 // A value goes nowhere when it is a statement: a form of a block other than
 // its last, or a module's top-level statement, except an interactive
@@ -213,9 +213,10 @@ func sameNode(a, b Node) bool {
 	return a == b
 }
 
-// mustUse is what a value of type t is, if it must be used: "query" or
-// "mutation", "request" for either (`if (c) { fetch } else { save }`), or ""
-// for any other value.
+// mustUse is what a value of type t is, if it must be used: "query",
+// "mutation" or "command", "request" for either of the first two
+// (`if (c) { fetch } else { save }`), "effect" for a command or one of them,
+// or "" for any other value.
 //
 // Not a list of them: a list of mutations may be sent elsewhere, which a
 // statement's type can't tell from `ids.map { … }` dropping one.
@@ -229,7 +230,10 @@ func mustUse(t hm.Type) string {
 				return ""
 			case i == 0:
 				kind = k
-			case k != kind:
+			case k == kind:
+			case k == "command" || k == "effect" || kind == "command" || kind == "effect":
+				kind = "effect"
+			default:
 				kind = "request"
 			}
 		}
@@ -240,9 +244,18 @@ func mustUse(t hm.Type) string {
 			return "query"
 		case isGraphQLMutation(x):
 			return "mutation"
+		case isWebCmd(x):
+			return "command"
 		}
 	}
 	return ""
+}
+
+// isWebCmd reports whether t is the Cmd of std Web.
+func isWebCmd(t *Type) bool {
+	o := t.Origin()
+	m := o.homeModule
+	return o.Named == "Cmd" && m != nil && m.dang != nil && m.dang.std && m.dang.dir == "std/web"
 }
 
 // passesDropOn reports whether n hands its value going nowhere on to its
@@ -256,7 +269,7 @@ func passesDropOn(n Node) bool {
 }
 
 // droppedValue refuses n, of type t, whose value goes nowhere, when it is
-// a query or a mutation. A declaration or an assignment keeps
+// a query, a mutation or a command. A declaration or an assignment keeps
 // its value, and a block, an if or a case checked its tails itself.
 func droppedValue(ctx context.Context, n Node, t hm.Type) error {
 	if n == nil || t == nil || passesDropOn(n) || len(n.DeclaredSymbols()) > 0 || inferringProvisionally(ctx) {
@@ -371,11 +384,11 @@ func noteLocalRead(ctx context.Context, env hm.Env, s *Symbol) {
 	}
 }
 
-// unusedLocals refuses each `let` of forms, a block's, holding a query or a
-// mutation that no form below it reads, going by reads. types are the forms'
-// types, nil for a form that failed. A `let` that is the last form is the
-// block's value, so it is used unless the block's is dropped (by is as in
-// dropped).
+// unusedLocals refuses each `let` of forms, a block's, holding a query, a
+// mutation or a command that no form below it reads, going by reads. types
+// are the forms' types, nil for a form that failed. A `let` that is the last
+// form is the block's value, so it is used unless the block's is dropped (by
+// is as in dropped).
 //
 // A `let` of a name the block has declared already is skipped when the block
 // runs (see FieldDecl.Eval): the name keeps its first value, which is what
@@ -560,6 +573,10 @@ func neverUsed(kind string) string {
 		return "this query is never fetched"
 	case "mutation":
 		return "this mutation is never sent"
+	case "command":
+		return "this command is never performed"
+	case "effect":
+		return "this command, query or mutation is never performed"
 	}
 	return "this query or mutation is never run or sent"
 }
@@ -567,6 +584,10 @@ func neverUsed(kind string) string {
 // useIt says what to do with a value of kind: perform it.
 func useIt(kind string) string {
 	switch kind {
+	case "command":
+		return "a command does nothing until it is emitted: `emit` it"
+	case "effect":
+		return "it only describes what to do: match which it is with `case`, and `emit` the command, or fetch or send the request"
 	case "query":
 		return "a query block only describes a read: run it, `GraphQL.run(...)`"
 	case "mutation":

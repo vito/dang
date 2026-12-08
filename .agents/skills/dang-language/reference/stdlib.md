@@ -231,8 +231,9 @@ where an import has a `DateTime` of its own (GitHub's schema declares
 `scalar DateTime`): reach that one qualified, `GitHub.DateTime`; a
 declaration of your own shadows it.
 
-There is no "now": the current time is impure, so it arrives from outside,
-like any input; a script gets one from whatever it talks to.
+There is no "now": the current time is impure. A web app's component asks its host
+for it with a command (see the std module Web's `now`); a script gets one from
+whatever it talks to.
 
 - `DateTime.fromUnixMs(ms: Int!) -> DateTime!` — the instant `ms` milliseconds after 1970-01-01T00:00:00Z (before it when negative); raises outside the range
 - `DateTime.second`, `DateTime.minute`, `DateTime.hour`, `DateTime.day -> Int!` — durations in milliseconds (1000, 60000, 3600000, 86400000): `t.add(90 * DateTime.day)`
@@ -409,7 +410,7 @@ GraphQL queries and mutations as data (see reference/graphql.md, "Query blocks" 
 - `GraphQL.mutation { … } -> GraphQL.Mutation[t]!` — the Mutation its mutation block describes: `GraphQL.mutation { Mutation.deleteUser(id: x) }`, `GraphQL.mutation { Test.Mutation.createUser(input: i).{{id}} }`. Nothing is sent.
 - `GraphQL.run(q: GraphQL.Query[t]!) -> t` — sends the query `q` from the interpreter, every root field in one request, and returns its data. A `Mutation` is refused (`… a mutation is sent once, by GraphQL.send or a host`).
 - `GraphQL.send(m: GraphQL.Mutation[t]!) -> t` — sends the mutation `m` the same way. **One request per call**: sending a `Mutation` twice mutates twice. A `Query` is refused (`… a query is fetched, by GraphQL.run or a host`). No type is both a `Query` and a `Mutation`: a helper over one never takes the other.
-- `run` and `send` don't compile to JS, where a host sends the requests.
+- `run` and `send` don't compile to JS, where a host sends the requests: a web app fetches a query with Web's `fetch`/`query`.
 
 ## Error types
 - `Error` — interface with `message: String!`

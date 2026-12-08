@@ -7,14 +7,15 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/vito/dang/v2/pkg/dang"
+	"github.com/vito/dang/v2/pkg/web"
 )
 
 func buildCmd() *cobra.Command {
 	var target, out, global string
 	var allowUnsupported, dev bool
 	cmd := &cobra.Command{
-		Use:   "build --target js [flags] <file|directory>",
-		Short: "Compile a Dang module to another target (experimental: js)",
+		Use:   "build --target js|web [flags] <file|directory>",
+		Short: "Compile a Dang module to another target (experimental: js, web)",
 		Long: `Compile a type-checked Dang module, and the native Dang modules it
 imports, to a single JavaScript file. The file assigns the module's public
 declarations to a global (Dang by default; also module.exports under node).
@@ -24,13 +25,28 @@ that JS module, which is inlined into the output. The build is a production
 one by default; --dev makes a development build, which deep-freezes the
 values handed to @js bindings, so a binding mutating its input throws.
 
+With --target web, the module is a web app (see dang serve), written to the
+directory -o names as a static site: index.html, the app compiled to JS as
+app.js, the script running it as client.js, and the directory's style.css,
+or a default. Any static file server can serve it, from any path. An app
+querying or mutating GraphQL is refused: its requests need dang serve,
+which holds the credentials.
+
 The JS backend is experimental: constructs it can't compile yet are
 reported, and with --allow-unsupported compiled to raise when reached.`,
-		Example: `  dang build --target js tests/test_numeric.dang -o numeric.js`,
-		Args:    cobra.ExactArgs(1),
+		Example: `  dang build --target js demos/web/todo -o todo.js
+  dang build --target web demos/web/todo -o site`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if target != "js" {
-				return fmt.Errorf("unknown target %q (js is supported)", target)
+			site := target == "web"
+			if target != "js" && !site {
+				return fmt.Errorf("unknown target %q (js and web are supported)", target)
+			}
+			if site && (out == "" || out == "-") {
+				return fmt.Errorf("--target web writes a directory: name it with -o")
+			}
+			if site && global != "Dang" {
+				return fmt.Errorf("--target web needs the global Dang, which the page's script runs")
 			}
 			js, err := dang.CompileJS(cmd.Context(), args[0], dang.JSOptions{Global: global, Dev: dev})
 			var unsupported *dang.JSCompileError
@@ -41,6 +57,9 @@ reported, and with --allow-unsupported compiled to raise when reached.`,
 			if err != nil {
 				return err
 			}
+			if site {
+				return web.WriteSite(args[0], js, out)
+			}
 			if out == "" || out == "-" {
 				_, err = fmt.Fprint(cmd.OutOrStdout(), js)
 				return err
@@ -48,8 +67,8 @@ reported, and with --allow-unsupported compiled to raise when reached.`,
 			return os.WriteFile(out, []byte(js), 0o644)
 		},
 	}
-	cmd.Flags().StringVar(&target, "target", "js", "compilation target: js (a JavaScript file)")
-	cmd.Flags().StringVarP(&out, "output", "o", "", "output file (default stdout)")
+	cmd.Flags().StringVar(&target, "target", "js", "compilation target: js (a JavaScript file) or web (a web app's static site)")
+	cmd.Flags().StringVarP(&out, "output", "o", "", "output file (default stdout); with --target web, the site's directory")
 	cmd.Flags().StringVar(&global, "global", "Dang", "global variable the exports are assigned to")
 	cmd.Flags().BoolVar(&allowUnsupported, "allow-unsupported", false, "emit code raising at runtime for unsupported constructs instead of failing")
 	cmd.Flags().BoolVar(&dev, "dev", false, "development build: deep-freeze the values passed to @js bindings")

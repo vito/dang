@@ -2,7 +2,7 @@
 
 # CLI reference {#cli}
 
-> Meta: enumerated from `cmd/dang/` (root `main.go`, `repl_commands.go`). The binary is a single Cobra command (`dang`) with five subcommands (`check`, `fmt`, `init`, `migrate`, `build`); running scripts, directory modules, the REPL, and LSP are all modes of the root command — there is no `run` subcommand.
+> Meta: enumerated from `cmd/dang/` (root `main.go`, `repl_commands.go`). The binary is a single Cobra command (`dang`) with six subcommands (`check`, `fmt`, `init`, `migrate`, `build`, `serve`); running scripts, directory modules, the REPL, and LSP are all modes of the root command — there is no `run` subcommand.
 
 ## Synopsis
 
@@ -11,11 +11,12 @@ dang [flags] [file|directory]
 dang <file.dang>     # run a single script
 dang <directory>     # run a directory as a module
 dang                 # no path -> interactive REPL
-dang check <file|directory>
+dang check [--target web|script] <file|directory>
 dang fmt [flags] [path...]
 dang init [dir]
 dang migrate [flags] [path...]
-dang build --target js [flags] <file|directory>
+dang build --target js|web [flags] <file|directory>
+dang serve [flags] [directory]
 ```
 
 ## Root command
@@ -72,13 +73,25 @@ dang build --target js [flags] <file|directory>
 ## `dang build`
 
 - compile a type-checked module (a directory, or a single script) and the native Dang modules it imports to JavaScript (experimental)
-- `--target js` (default) writes one JS file assigning the module's public declarations to a global (also `module.exports` under node). See [#js-contract].
+- `--target js` (default) writes one JS file assigning the module's public declarations to a global (also `module.exports` under node)
+- `--target web` writes a web app as a static site, in the directory `-o` names: `index.html`, `app.js`, `client.js`, `style.css`. An app querying GraphQL is refused (it needs `dang serve`). See [#web-apps].
 - flags:
-  - `--target js` — what to write (default `js`)
-  - `-o, --output <path>` — output file (default stdout)
-  - `--global <name>` — global the exports are assigned to (default `Dang`)
+  - `--target <js|web>` — what to write (default `js`)
+  - `-o, --output <path>` — output file (default stdout); with `--target web`, the site's directory (required)
+  - `--global <name>` — global the exports are assigned to (default `Dang`; `web` needs `Dang`)
   - `--dev` — development build: deep-freeze the values passed to `@js` bindings
   - `--allow-unsupported` — emit code raising at runtime for constructs the backend can't compile, instead of failing
+
+## `dang serve`
+
+- serve the web app in a directory (default: `.`), a module defining `app`, over HTTP. See [#web-apps].
+- by default the app is compiled to JS and runs in the browser, its GraphQL queries proxied by the server with the credentials `dang.toml` configures
+- flags:
+  - `--addr <host:port>` — address to listen on (default `localhost:8080`)
+  - `--server` — run each visitor's runtime on the server instead
+  - `--dev` — development build: deep-freeze the values passed to `@js` bindings, and log every event
+  - `--graphql-ttl <duration>` — how long the GraphQL proxy keeps a query's response for every page asking the same (default: none); a mutation's is never kept
+- stops on SIGINT/SIGTERM, letting requests in flight finish
 
 ## REPL
 
