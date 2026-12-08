@@ -2956,6 +2956,392 @@ func (FormatSuite) TestMultilineDirectives(ctx context.Context, t *testctx.T) {
 	}
 }
 
+// An interface member is a signature with no body, written from its type
+// rather than from a function declaration: its parameters keep their
+// directives all the same.
+func (FormatSuite) TestInterfaceMemberParamDirectives(ctx context.Context, t *testctx.T) {
+	decl := "directive @tag(name: String! = \"\") on ARGUMENT_DEFINITION\n\n"
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{
+			name:  "on a parameter",
+			input: "interface Thing {\n  go(x: Int! @tag): Int!\n}\n",
+		},
+		{
+			name:  "with arguments, and several",
+			input: "interface Thing {\n  go(x: Int! @tag(name: \"a\") @tag, y: Int!): Int!\n}\n",
+		},
+		{
+			name:  "beside a block parameter",
+			input: "interface Thing {\n  go(x: Int! @tag, &f(y: Int!): Int! = { y => y }): Int!\n}\n",
+		},
+		{
+			name:  "before a parameter",
+			input: "interface Thing {\n  go(@tag x: Int!): Int!\n}\n",
+		},
+		{
+			name:  "same as on a method",
+			input: "type Thing {\n  go(@tag x: Int! @tag, &f(y: Int!): Int!): Int! { x }\n}\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(ctx context.Context, t *testctx.T) {
+			result, err := FormatFile([]byte(decl + tt.input))
+			require.NoError(t, err)
+			require.Equal(t, decl+tt.input, result)
+		})
+	}
+}
+
+// An interface member's parameters are written as a method's are: whatever a
+// parameter carries is kept where it was written, and the list is laid out
+// the same way, in the member and in the method that implements it.
+func (FormatSuite) TestInterfaceMemberParams(ctx context.Context, t *testctx.T) {
+	decl := "directive @tag(name: String! = \"\") on ARGUMENT_DEFINITION | FIELD_DEFINITION\n\n"
+	long := "aLongParameterName: String!, anotherLongParameterName: String!, andAThird: Int!"
+	tests := []struct {
+		name string
+		// what is between the parentheses, and what follows them
+		params, rest string
+		// the same two as they are formatted, when not as written
+		expectedParams, expectedRest string
+	}{
+		{
+			name:   "a default",
+			params: "x: Int! = 1, y: String! = \"a\"",
+		},
+		{
+			name:   "a default after a directive",
+			params: "x: Int! @tag = 1",
+		},
+		{
+			name:   "a doc string",
+			params: "\n    \"\"\"\n    How far to go.\n    \"\"\"\n    x: Int!,\n    y: Int!,\n  ",
+		},
+		{
+			name:   "a doc string on a block parameter",
+			params: "\n    x: Int!,\n    \"\"\"\n    Called at each step.\n    \"\"\"\n    &f(y: Int!): Int!,\n  ",
+		},
+		{
+			name:   "a comment above a parameter",
+			params: "\n    # how far\n    x: Int!,\n    y: Int!,\n  ",
+		},
+		{
+			name:   "a comment above a lone block parameter",
+			params: "\n    # each step\n    &f(y: Int!): Int!,\n  ",
+		},
+		{
+			name:   "a comment after a parameter",
+			params: "\n    x: Int!, # how far\n    y: Int! = 2, # how wide\n  ",
+		},
+		{
+			name:           "a comment after the only parameter",
+			params:         "x: Int! # how far\n  ",
+			expectedParams: "\n    x: Int!, # how far\n  ",
+		},
+		{
+			name:   "a comment after the opening parenthesis",
+			params: " # how to go\n    x: Int!,\n  ",
+		},
+		{
+			name:   "a comment after the last parameter",
+			params: "\n    x: Int!,\n    # y: Int!,\n  ",
+		},
+		{
+			name:           "a comment after the last parameter of a list on one line",
+			params:         "x: Int!, y: Int!\n    # z: Int!,\n  ",
+			expectedParams: "\n    x: Int!,\n    y: Int!,\n    # z: Int!,\n  ",
+		},
+		{
+			name:   "comments in a block's own parameters",
+			params: "\n    &f(\n      x: Int!, # how far\n      # y: Int!,\n    ): Int!, # each step\n  ",
+		},
+		{
+			name:   "a parameter on several lines before another",
+			params: "\n    x: [Int!]! = [\n      1,\n      2,\n    ],\n    y: Int!,\n  ",
+		},
+		{
+			name:   "a list written over several lines",
+			params: "\n    x: Int!,\n    y: Int!,\n  ",
+		},
+		{
+			name:           "a list too long for one line",
+			params:         long,
+			expectedParams: "\n    aLongParameterName: String!,\n    anotherLongParameterName: String!,\n    andAThird: Int!,\n  ",
+		},
+		{
+			// The names and types alone would fit on the line.
+			name:           "a list too long for one line with its directives",
+			params:         "first: String! @tag(name: \"the first one\"), second: String! @tag(name: \"the second one\")",
+			expectedParams: "\n    first: String! @tag(name: \"the first one\"),\n    second: String! @tag(name: \"the second one\"),\n  ",
+		},
+		{
+			name:           "a list too long for one line with directives before its names",
+			params:         "@tag(name: \"the first one\") first: String!, @tag(name: \"the second one\") second: String!",
+			expectedParams: "\n    @tag(name: \"the first one\") first: String!,\n    @tag(name: \"the second one\") second: String!,\n  ",
+		},
+		{
+			name:           "a block's own list too long for one line with its directives",
+			params:         "&each(first: String! @tag(name: \"the first one\"), second: String! @tag(name: \"the second\")): Int!",
+			expectedParams: "\n    &each(\n      first: String! @tag(name: \"the first one\"),\n      second: String! @tag(name: \"the second\"),\n    ): Int!,\n  ",
+		},
+		{
+			name:   "a list that fits on one line with its directives",
+			params: "first: String! @tag(name: \"one\"), second: String! @tag(name: \"two\")",
+		},
+		{
+			name:   "a directive after a list on several lines",
+			params: "\n    x: Int!,\n    y: Int!,\n  ",
+			rest:   " @tag",
+		},
+		{
+			name:   "a block's own parameters",
+			params: "&f(x: Int! @tag = 1, @tag y: Int!): Int!",
+		},
+		{
+			name:   "a block's own block parameter",
+			params: "&f(x: Int!, &g(y: Int!): Int!): Int!",
+		},
+		{
+			// The block parameter isn't a positional one: it goes last.
+			name:           "a block parameter written first",
+			params:         "&f(y: Int!): Int!, x: Int!",
+			expectedParams: "x: Int!, &f(y: Int!): Int!",
+		},
+		{
+			name:   "a block's own parameters over several lines",
+			params: "\n    &f(\n      # which\n      x: Int!,\n      \"\"\"\n      How many.\n      \"\"\"\n      y: Int! = 2,\n    ): Int!,\n  ",
+		},
+	}
+
+	for _, tt := range tests {
+		expectedParams, expectedRest := tt.params, tt.rest
+		if tt.expectedParams != "" {
+			expectedParams = tt.expectedParams
+		}
+		if tt.expectedRest != "" {
+			expectedRest = tt.expectedRest
+		}
+		for _, form := range []struct{ name, head, tail string }{
+			{"an interface member", "interface Thing {\n  go(", "\n}\n"},
+			{"a method", "type Thing {\n  go(", " { 1 }\n}\n"},
+		} {
+			t.Run(tt.name+" in "+form.name, func(ctx context.Context, t *testctx.T) {
+				input := decl + form.head + tt.params + "): Int!" + tt.rest + form.tail
+				expected := decl + form.head + expectedParams + "): Int!" + expectedRest + form.tail
+				result, err := FormatFile([]byte(input))
+				require.NoError(t, err)
+				require.Equal(t, expected, result)
+			})
+		}
+	}
+}
+
+// The comments of a parameter list stay in it, and what follows the list
+// stays where it was: no comment moves past the closing parenthesis, and no
+// blank line appears after it.
+func (FormatSuite) TestParamListCommentsAmongMembers(ctx context.Context, t *testctx.T) {
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{
+			name: "interface members",
+			input: `interface Thing {
+  go(
+    x: Int!,
+  ): Int!
+  stop: Int!
+
+  """
+  Doc.
+  """
+  wait(
+    x: Int!,
+    # y: Int!,
+  ): Int! # done
+  # then
+  rest(x: Int!): Int!
+}
+`,
+		},
+		{
+			name: "methods and a constructor",
+			input: `type Thing {
+  go(
+    x: Int!,
+  ): Int! {
+    x
+  }
+
+  wait(
+    x: Int!,
+    # y: Int!,
+  ): Int! { # done
+    # then
+    x
+  }
+
+  new(
+    x: Int!, # how far
+    # y: Int!,
+  ) {
+    self
+  }
+}
+`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(ctx context.Context, t *testctx.T) {
+			result, err := FormatFile([]byte(tt.input))
+			require.NoError(t, err)
+			require.Equal(t, tt.input, result)
+		})
+	}
+}
+
+// A directive declaration's parameters are laid out as a function's are:
+// written below the opening parenthesis, they stay below it, with the
+// comments above them.
+func (FormatSuite) TestDirectiveDeclParams(ctx context.Context, t *testctx.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "on the declaration's line",
+			input:    "directive @d(a: Int!, b: Int!) on FIELD_DEFINITION\n",
+			expected: "directive @d(a: Int!, b: Int!) on FIELD_DEFINITION\n",
+		},
+		{
+			name:     "on the declaration's line, below its doc string",
+			input:    "\"\"\"\nWhat it marks.\n\"\"\"\ndirective @d(a: Int!, b: Int!) on FIELD_DEFINITION\n",
+			expected: "\"\"\"\nWhat it marks.\n\"\"\"\ndirective @d(a: Int!, b: Int!) on FIELD_DEFINITION\n",
+		},
+		{
+			name:     "sharing the line below",
+			input:    "directive @d(\n  a: Int!, b: Int!\n) on FIELD_DEFINITION\n",
+			expected: "directive @d(\n  a: Int!,\n  b: Int!,\n) on FIELD_DEFINITION\n",
+		},
+		{
+			name:     "one on the line below",
+			input:    "directive @d(\n  a: Int!\n) on FIELD_DEFINITION\n",
+			expected: "directive @d(\n  a: Int!,\n) on FIELD_DEFINITION\n",
+		},
+		{
+			name:     "a comment above parameters sharing a line",
+			input:    "directive @d(\n  # which and how many\n  a: Int!, b: Int!\n) on FIELD_DEFINITION\n",
+			expected: "directive @d(\n  # which and how many\n  a: Int!,\n  b: Int!,\n) on FIELD_DEFINITION\n",
+		},
+		{
+			name:     "a comment after the opening parenthesis",
+			input:    "directive @d( # which and how many\n  a: Int!, b: Int!\n) on FIELD_DEFINITION\n",
+			expected: "directive @d( # which and how many\n  a: Int!,\n  b: Int!,\n) on FIELD_DEFINITION\n",
+		},
+		{
+			name:     "comments around parameters a line each",
+			input:    "directive @d(\n  # which\n  a: Int!, # how many\n  b: Int!,\n  # c: Int!,\n) on FIELD_DEFINITION\n",
+			expected: "directive @d(\n  # which\n  a: Int!, # how many\n  b: Int!,\n  # c: Int!,\n) on FIELD_DEFINITION\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(ctx context.Context, t *testctx.T) {
+			result, err := FormatFile([]byte(tt.input))
+			require.NoError(t, err)
+			require.Equal(t, tt.expected, result)
+			again, err := FormatFile([]byte(result))
+			require.NoError(t, err)
+			require.Equal(t, result, again)
+		})
+	}
+}
+
+// A body's brace is written after its signature. A comment ending the
+// signature, when the brace was on a line below it, follows the brace then:
+// it isn't dropped, and what is written formats to itself.
+func (FormatSuite) TestCommentBeforeBodyBrace(ctx context.Context, t *testctx.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "a method",
+			input:    "type Thing {\n  wait(x: Int!, y: Int!): Int! # why\n  {\n    1\n  }\n}\n",
+			expected: "type Thing {\n  wait(x: Int!, y: Int!): Int! { # why\n    1\n  }\n}\n",
+		},
+		{
+			name:     "a function",
+			input:    "wait(x: Int!): Int! # why\n{\n  1\n}\n",
+			expected: "wait(x: Int!): Int! { # why\n  1\n}\n",
+		},
+		{
+			name:     "a computed field",
+			input:    "type Thing {\n  a: Int! # why\n  {\n    1\n  }\n}\n",
+			expected: "type Thing {\n  a: Int! { # why\n    1\n  }\n}\n",
+		},
+		{
+			name:     "a constructor",
+			input:    "type Thing {\n  new(x: Int!) # why\n  {\n    self\n  }\n}\n",
+			expected: "type Thing {\n  new(x: Int!) { # why\n    self\n  }\n}\n",
+		},
+		{
+			name:     "a constructor without parameters",
+			input:    "type Thing {\n  new # why\n  {\n    self\n  }\n}\n",
+			expected: "type Thing {\n  new { # why\n    self\n  }\n}\n",
+		},
+		{
+			name:     "after parameters on several lines",
+			input:    "wait(\n  x: Int!, # how long\n): Int! # why\n{\n  1\n}\n",
+			expected: "wait(\n  x: Int!, # how long\n): Int! { # why\n  1\n}\n",
+		},
+		{
+			// The line has room for one comment: the brace's own goes below.
+			name:     "the brace has a comment too",
+			input:    "wait(x: Int!): Int! # why\n{ # how\n  1\n}\n",
+			expected: "wait(x: Int!): Int! { # why\n  # how\n  1\n}\n",
+		},
+		{
+			name:     "comments between the two keep their order",
+			input:    "wait(x: Int!): Int! # why\n# and\n{ # how\n  1\n}\n",
+			expected: "wait(x: Int!): Int! { # why\n  # and\n  # how\n  1\n}\n",
+		},
+		{
+			name:     "a body holding only a comment",
+			input:    "wait(x: Int!): Int! # why\n{\n  # nothing yet\n}\n",
+			expected: "wait(x: Int!): Int! { # why\n  # nothing yet\n}\n",
+		},
+		{
+			name:     "a body on one line",
+			input:    "wait(x: Int!): Int! # why\n{ 1 }\n",
+			expected: "wait(x: Int!): Int! { 1 } # why\n",
+		},
+		{
+			name:     "the next declaration keeps its own",
+			input:    "wait(x: Int!): Int! # why\n{\n  1\n}\n\nnext(x: Int!): Int! { # how\n  1\n}\n",
+			expected: "wait(x: Int!): Int! { # why\n  1\n}\n\nnext(x: Int!): Int! { # how\n  1\n}\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(ctx context.Context, t *testctx.T) {
+			result, err := FormatFile([]byte(tt.input))
+			require.NoError(t, err)
+			require.Equal(t, tt.expected, result)
+			again, err := FormatFile([]byte(result))
+			require.NoError(t, err)
+			require.Equal(t, result, again)
+		})
+	}
+}
+
 func (FormatSuite) TestLegacyTryCatchMigration(ctx context.Context, t *testctx.T) {
 	tests := []struct {
 		name     string
