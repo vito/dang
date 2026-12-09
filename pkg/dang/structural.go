@@ -159,8 +159,7 @@ func fieldFitsStructurally(want, have hm.Type, fits func(have, want hm.Type) (hm
 		if _, found := wantArgs.SchemeOf(arg.Key); found {
 			continue
 		}
-		argType, _ := arg.Value.Type()
-		if _, required := argType.(hm.NonNullType); required {
+		if requiredCallArgument(haveArgs, arg) {
 			return false
 		}
 	}

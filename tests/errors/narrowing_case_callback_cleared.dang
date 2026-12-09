@@ -1,0 +1,9 @@
+# The case operand was read before the clause cleared f. Matching its
+# value isn't a fresh null check on the function binding.
+clearedInPattern(&f(n: Int): Int! = null): Int! {
+  if (f == null) { return -1 }
+  case (f) {
+    { f = null; 1 } => f(0)
+    else => 0
+  }
+}

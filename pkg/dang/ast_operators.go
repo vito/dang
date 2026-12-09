@@ -885,7 +885,7 @@ var _ Evaluator = (*Default)(nil)
 
 func (d *Default) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(d, func() (hm.Type, error) {
-		lt, err := d.Left.Infer(ctx, env, fresh)
+		lt, err := d.Left.Infer(withNullableOperand(ctx, d.Left), env, fresh)
 		if err != nil {
 			return nil, err
 		}

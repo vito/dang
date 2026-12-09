@@ -51,6 +51,28 @@ func (f FunctionValue) resultType() hm.Type {
 	return runtimeTypeIn(f.TypeArgs, f.FnType.ReturnType())
 }
 
+// blockResultType is the runtime type of what block, the block a call is
+// handed, returns: a block or Dang function's (resultType), or what the
+// signature of any other function passed for it (a constructor, a bound
+// method) says, when that names no type variable; nil when unknown.
+func blockResultType(block Value) hm.Type {
+	switch b := block.(type) {
+	case nil:
+		return nil
+	case FunctionValue:
+		return b.resultType()
+	case Callable:
+		ft := fnTypeOf(b.Type())
+		if ft == nil {
+			return nil
+		}
+		if rt := hm.ResolveWeak(ft.ReturnType()); len(rt.FreeTypeVar()) == 0 {
+			return rt
+		}
+	}
+	return nil
+}
+
 // callTypeArgs returns the type arguments f's body runs with when called
 // with args (and the block ctx hands the call, if any): those of the scope f
 // was created in (an enclosing generic call's, for a block or nested
@@ -81,10 +103,8 @@ func (f FunctionValue) callTypeArgs(ctx context.Context, args map[string]Value) 
 			}
 		}
 		if bt := f.FnType.Block(); bt != nil {
-			if block, ok := currentBlockArg(ctx).(FunctionValue); ok {
-				if rt := block.resultType(); rt != nil {
-					bindTypeType(own, bt.ReturnType(), rt)
-				}
+			if rt := blockResultType(currentBlockArg(ctx)); rt != nil {
+				bindTypeType(own, bt.ReturnType(), rt)
 			}
 		}
 	}

@@ -1,0 +1,441 @@
+# A function may declare several block parameters, passed by name: a block
+# literal, typed by the parameter's signature as a trailing block is, or a
+# function. The last is its trailing block, which may also be passed after
+# the call's parentheses, as positional arguments are passed for the
+# parameters in order.
+
+field(
+  label: String!,
+  &onChange(value: String!): String! = null,
+  &onFocus: String! = null,
+  &render(text: String!): String! = { text => text },
+): String! {
+  let changed = if (onChange != null) { onChange("x") } else { "-" }
+  let focused = if (onFocus != null) { onFocus } else { "-" }
+  render(`${label}:${changed}:${focused}`)
+}
+
+# Left out, a named block parameter is its default: here, null.
+assert { field("a") == "a:-:-" }
+
+# A block literal by name, with or without parameters, and the trailing block.
+assert { field("b", onChange: { v => v.toUpper }) == "b:X:-" }
+assert { field("c", onFocus: { "f" }) == "c:-:f" }
+assert { field("d", onChange: { v => v + "!" }, onFocus: { "f" }) { t => `<${t}>` } == "<d:x!:f>" }
+
+# A block of several lines.
+let multi = field(
+  "g",
+  onChange: { v =>
+    let up = v.toUpper
+    up + up
+  },
+)
+
+assert { multi == "g:XX:-" }
+
+# The implicit `_` works as in a trailing block.
+assert { field("e", onChange: { _ + _ }) == "e:xx:-" }
+
+# A function, by reference.
+shout(value: String!): String! { value.toUpper + "!" }
+
+assert { field("f", onChange: &shout) == "f:X!:-" }
+
+# A block parameter may be required, and its default may be a block.
+apply(n: Int!, &f(x: Int!): Int!, &g(x: Int!): Int! = { x => x }): Int! {
+  g(f(n))
+}
+
+assert { apply(2, f: { x => x * 10 }) == 20 }
+assert { apply(2, f: { x => x * 10 }) { x => x + 1 } == 21 }
+
+# A named block parameter's default block, like the trailing block's, sees
+# the arguments as passed, not the body's later writes to them.
+late(n: Int!, &k: Int! = { n }, &body: Int! = { 0 }): Int! {
+  n = 10
+  k + body
+}
+
+assert { late(1) == 1 }
+
+# Generic: the blocks' results pin the signature's variables.
+both(&a: x, &b: x = null): [x]! { if (b == null) { [a] } else { [a, b] } }
+
+assert { both(a: { 1 }) { 2 } == [1, 2] }
+assert { both(a: { "s" }) == ["s"] }
+
+# A named block sees the type variables the other arguments pin, as the
+# trailing block does.
+pass(x: a, &f(v: a): a, &body: Int! = { 0 }): a { f(x) }
+
+assert { pass("s", f: { v => v.toUpper }) == "S" }
+
+# A named block parameter's default sees the parameters before it, and the
+# enclosing scope's bindings for the names of later ones.
+let later = 100
+
+laterDefault(&k: Int! = { later * 2 }, later: Int!, &body: Int! = { 0 }): Int! {
+  k + later
+}
+
+assert { laterDefault(5) == 205 }
+
+# Comparing an optional block with null doesn't store it: it may still take
+# a block writing outer state.
+tally(&onCount(n: Int!): Int! = null, &body: Int! = { 0 }): Int! {
+  if (onCount != null) { onCount(1) + onCount(2) } else { 0 }
+}
+
+counted: Int! {
+  let total = 0
+  let sum = tally(
+    onCount: { n =>
+      total += n
+      n
+    },
+  )
+  total + sum
+}
+
+assert { counted == 6 }
+
+# Positional arguments skip block parameters, which go by name only.
+labelled(
+  &fmt(s: String!): String!,
+  text: String!,
+  &suffix: String! = { "" },
+): String! {
+  fmt(text) + suffix
+}
+
+assert { labelled("hi", fmt: { s => `[${s}]` }) == "[hi]" }
+assert { labelled("hi", fmt: { s => s }) { "!" } == "hi!" }
+
+# The last block parameter is the trailing block wherever it is in the list,
+# and goes after the call or by name.
+checked(label: String! = "x", &check(v: String!): Boolean!): String! {
+  if (check(label)) { label } else { "no" }
+}
+
+assert { checked { v => v == "x" } == "x" }
+assert { checked("y") { v => v == "x" } == "no" }
+assert { checked(check: { v => v == "x" }) == "x" }
+assert { checked("y", check: { v => v == "x" }) == "no" }
+
+# A block without parameters, passed for a parameter that isn't a block
+# parameter, is an expression run in place, as ever, seeing the enclosing
+# block's `_`.
+plain(n: Int!): Int! { n }
+
+assert { plain(n: { let a = 20; a + 1 }) == 21 }
+assert { [1, 2, 3].map { plain(n: { _ * 2 }) } == [2, 4, 6] }
+
+# A `break` in a named block leaves the call it's passed to, as one in the
+# trailing block does.
+each(&visit(n: Int!): Int!, &after: Int! = { 0 }): Int! {
+  [1, 2, 3].reduce(0) { acc, n => acc + visit(n) }
+}
+
+assert {
+  each(
+    visit: { n =>
+      if (n == 2) { break 99 }
+      n
+    },
+  ) == 99
+}
+assert { each(visit: { n => n }) == 6 }
+
+# Any of the blocks passed to a call breaks out of it, whatever else the
+# call's arguments do.
+twoBlocks(&a(n: Int!): Int!, label: String!, &b(n: Int!): Int!): String! {
+  `${label}:${a(1) + b(2)}`
+}
+
+assert {
+  twoBlocks(
+    a: { n =>
+      if (n == 1) { break "a" }
+      n
+    },
+    label: [1].map { x => toString(x) }.join(""),
+  ) { n => n } == "a"
+}
+assert {
+  twoBlocks(label: "l", a: { n => n }) { n =>
+    if (n == 2) { break "b" }
+    n
+  } == "b"
+}
+assert { twoBlocks(a: { n => n }, label: "l") { n => n } == "l:3" }
+
+# A `return` in a named block returns from the function it's written in.
+firstBig(xs: [Int!]!): Int! {
+  each(
+    visit: { n =>
+      if (xs.contains(n * 100)) { return n }
+      0
+    },
+  )
+  0
+}
+
+assert { firstBig([200]) == 2 }
+assert { firstBig([]) == 0 }
+
+# Methods, constructors and interfaces.
+interface Clicks {
+  click(&onClick(n: Int!): Int! = null, &label: String! = { "" }): String!
+}
+
+type Button implements Clicks {
+  name: String!
+
+  click(&onClick(n: Int!): Int! = null, &label: String! = { name }): String! {
+    let n = if (onClick != null) { onClick(1) } else { 0 }
+    `${label}:${n}`
+  }
+}
+
+let b: Clicks! = Button("ok")
+assert { b.click == "ok:0" }
+assert { b.click(onClick: { n => n + 1 }) { "go" } == "go:2" }
+assert { Button("x").click(onClick: { n => n * 5 }) == "x:5" }
+
+type Counter {
+  value: Int!
+
+  new(
+    start: Int! = 0,
+    &step(n: Int!): Int! = { n => n + 1 },
+    &init: Int! = null,
+  ) {
+    let base = if (init != null) { init } else { start }
+    self.value = step(base)
+    self
+  }
+}
+
+assert { Counter.value == 1 }
+assert { Counter(10, step: { n => n * 2 }).value == 20 }
+assert { Counter(step: { n => n - 1 }) { 5 }.value == 4 }
+
+# The trailing block may default to null too.
+maybe(&body: Int! = null): Int! { if (body == null) { -1 } else { body } }
+
+assert { maybe == -1 }
+assert { maybe { 3 } == 3 }
+
+# By name, the trailing block is anything a named block parameter takes: a
+# block with or without parameters, a function, or null when it may be
+# null, which is the same as leaving it out.
+assert { field("t", render: { t => `(${t})` }) == "(t:-:-)" }
+assert { field("u", onFocus: { "f" }, render: { t => t.toUpper }) == "U:-:F" }
+assert { labelled("hi", fmt: { s => s }, suffix: { "?" }) == "hi?" }
+
+bracket(text: String!): String! { `[${text}]` }
+
+assert { field("v", render: &bracket) == "[v:-:-]" }
+assert { maybe(body: { 4 }) == 4 }
+assert { maybe(body: null) == -1 }
+assert { Counter(step: { n => n - 1 }, init: { 5 }).value == 4 }
+assert { Button("y").click(label: { "by name" }) == "by name:0" }
+assert { b.click(label: { "iface" }) == "iface:0" }
+assert { both(a: { 1 }, b: { 2 }) == [1, 2] }
+
+# A trailing block taken by one function may be passed on by name to
+# another.
+relay(&body: Int! = null): Int! { maybe(body: &body) }
+
+assert { relay == -1 }
+assert { relay { 7 } == 7 }
+
+# A `break` in the trailing block by name leaves the call, as ever.
+assert {
+  checked(
+    check: { v =>
+      if (v == "x") { break "broke" }
+      false
+    },
+  ) == "broke"
+}
+
+# A `return` in it returns from the function it's written in.
+firstX(xs: [String!]!): String! {
+  xs.map { x => checked(x, check: { v => if (v == "x") { return "found" } else { false } }) }.join(",")
+}
+
+assert { firstX(["a", "x"]) == "found" }
+assert { firstX(["a", "b"]) == "no,no" }
+
+# Through an interface whose implementation orders its parameters otherwise.
+interface Clicker {
+  click(n: Int!, m: Int!, &label: String!): String!
+}
+
+type Reordered implements Clicker {
+  click(m: Int!, n: Int!, &label: String!): String! { `${label}:${n}:${m}` }
+}
+
+let rc: Clicker! = Reordered
+assert { rc.click(1, 2) { "x" } == "x:1:2" }
+assert { rc.click(1, 2, label: { "y" }) == "y:1:2" }
+
+# A selected call uses the same signature as a direct call, even when its
+# receiver is an interface and the implementation reorders the arguments.
+assert { rc.{{v: click(1, 2, label: { "y" })}}.v == rc.click(1, 2, label: { "y" }) }
+
+labelText: String! { "by reference" }
+
+let clicks = b.{{
+  defaulted: click,
+  literal: click(onClick: { n => n + 2 }, label: { "selected" }),
+  reference: click(label: &labelText),
+  omitted: click(label: null)
+}}
+assert { clicks.defaulted == "ok:0" }
+assert { clicks.literal == "selected:3" }
+assert { clicks.reference == "by reference:0" }
+assert { clicks.omitted == b.click(label: null) }
+
+# The inferred call is shared by the list elements, but each has its own
+# receiver. The same dispatch applies inside a nested selection.
+let buttons = [Button("one"), Button("two")]
+let rows = {{buttons}}.{{
+  buttons.{{
+    value: click(label: { "ok" }),
+    original: click(onClick: { 1 })
+  }}
+}}
+assert { rows.buttons[0].value == "ok:0" }
+assert { rows.buttons[0].original == "one:1" }
+assert { rows.buttons[1].original == "two:1" }
+
+# The trailing block's default sees every parameter: wherever it's declared,
+# `dang fmt` puts it last. (A named block parameter's sees the ones before
+# it, and outer bindings for the names of later ones: see laterDefault.)
+blockFirst(later: Int!, &k: Int! = { later * 2 }): Int! { k + later }
+
+assert { blockFirst(5) == 15 }
+
+# The callee chooses when to invoke each callback. A read may take a
+# snapshot, recheck inside the block, or rely on a sibling writing non-null.
+clearThenRead(&read: Int!, &clear: Int!): Int! { clear; read }
+
+safeRead(x: Int): [Int!]! {
+  if (x == null) { return [] }
+  let updated = clearThenRead(read: { x + 1 }) {
+    x = 4
+    0
+  }
+  let snapshot = x
+  let readSnapshot: Int! { snapshot + 1 }
+  let saved = clearThenRead(read: &readSnapshot) {
+    x = null
+    0
+  }
+  x = 2
+  if (x == null) { return [] }
+  let checked = clearThenRead(read: { if (x != null) { x + 1 } else { -1 } }, clear: { x = null; 0 })
+  [updated, saved, checked]
+}
+
+assert { safeRead(1) == [5, 5, -1] }
+
+# Returning x as Int doesn't use the guard's promise that x is non-null.
+clearThenMaybeRead(&read: Int, &clear: Int!): Int { clear; read }
+
+maybeRead(x: Int, readerFirst: Boolean!): Int {
+  if (x == null) { return -1 }
+  if (readerFirst) {
+    clearThenMaybeRead(read: { (x) }, clear: { x = null; 0 })
+  } else {
+    clearThenMaybeRead(clear: { x = null; 0 }, read: { x })
+  }
+}
+
+assert { maybeRead(1, true) == null }
+assert { maybeRead(1, false) == null }
+
+# An ignored block argument has no local name, not even _unused0.
+clearThenReadIgnoring(&read(v: String!): Int, &clear: Int!): Int {
+  clear
+  read("ignored")
+}
+
+captureIgnored(_unused0: Int): Int {
+  if (_unused0 == null) { return -1 }
+  clearThenReadIgnoring(read: { _unused0 }, clear: { _unused0 = null; 0 })
+}
+
+assert { captureIgnored(1) == null }
+
+# Checking a block result must not pin an inferred list element to Int!.
+readMaybe(&read: Int): Int { read }
+
+appendMaybe(y: Int): [Int]! {
+  let xs = []
+  let x = xs[0]
+  if (x != null) { readMaybe { x } }
+  xs += [y]
+  xs
+}
+
+assert { appendMaybe(null) == [null] }
+
+# A continue result can share an inferred type with another binding.
+appendAfterContinue(x: Int, flag: Boolean!): [Int!]! {
+  let xs = []
+  if (x != null) {
+    xs.each { w =>
+      readMaybe {
+        if (flag) { continue w }
+        x
+      }
+    }
+  }
+  xs += [1]
+  xs
+}
+
+assert { appendAfterContinue(1, true) == [1] }
+
+# A fallback needs no outer refinement, regardless of argument order.
+useFallback(x: Int, readerFirst: Boolean!): Int! {
+  if (x == null) { return -1 }
+  if (readerFirst) {
+    clearThenRead(read: { (x) ?? 42 }, clear: { x = null; 0 })
+  } else {
+    clearThenRead(clear: { x = null; 0 }, read: { (x) ?? 42 })
+  }
+}
+
+assert { useFallback(1, true) == 42 }
+assert { useFallback(1, false) == 42 }
+
+# Null-checking a function that needs an argument reads the function, not
+# its result. The parenthesized inner check, not the outer one, guards f(1).
+recheckFunction(readerFirst: Boolean!, &f(n: Int!): Int! = null): Int! {
+  if (f == null) { return -1 }
+  if (readerFirst) {
+    clearThenRead(read: { if ((f) != (null)) { f(1) } else { 7 } }, clear: { f = null; 0 })
+  } else {
+    clearThenRead(clear: { f = null; 0 }, read: { if ((null) != (f)) { f(1) } else { 7 } })
+  }
+}
+
+assert { recheckFunction(true) { n => n } == 7 }
+assert { recheckFunction(false) { n => n } == 7 }
+
+# A definite function reference replaces f without clearing it.
+inc(n: Int!): Int! { n + 1 }
+
+replaceFunction(&f(n: Int!): Int! = null): Int! {
+  if (f == null) { return -1 }
+  clearThenRead(read: { f(1) }, clear: { f = &inc; 0 })
+}
+
+assert { replaceFunction { n => n } == 2 }
+
+print("Named block argument tests passed!")

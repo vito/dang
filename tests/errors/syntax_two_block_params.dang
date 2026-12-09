@@ -1,3 +1,0 @@
-type Repeater {
-  pub twice(&a: Int!, &b: Int!): Int! { 1 }
-}

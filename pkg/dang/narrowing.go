@@ -83,7 +83,7 @@ func equalityFacts(check, left, right Node, env hm.Env, isEquality bool) Conditi
 	if sym == "" {
 		return ConditionFacts{}
 	}
-	nonNull, ok := nonNullType(env, sym)
+	nonNull, ok := nullCheckedType(env, sym)
 	if !ok {
 		return ConditionFacts{}
 	}
@@ -108,6 +108,7 @@ func equalityFacts(check, left, right Node, env hm.Env, isEquality bool) Conditi
 // call might return non-null and the next might return null. To narrow a
 // field or call result, bind it to a local variable first.
 func nullCheckSymbol(a, b Node) string {
+	a, b = unwrapGrouped(a), unwrapGrouped(b)
 	if sym, ok := a.(*Symbol); ok {
 		if _, isNull := b.(*Null); isNull {
 			return sym.Name
@@ -119,6 +120,18 @@ func nullCheckSymbol(a, b Node) string {
 		}
 	}
 	return ""
+}
+
+// A direct comparison with null can renew a refinement of an optional
+// function that takes arguments: it checks the binding itself, not a call's
+// result. A case value arm, by contrast, matches a previously read operand.
+func nullCheckedType(env hm.Env, sym string) (hm.Type, bool) {
+	if prev := activeNarrowing(env, sym); prev != nil {
+		if nfn, ok := prev.declared.(hm.NullableFunctionType); ok && !canAutoCallFunctionType(nfn.Fn) {
+			return nfn.Fn, true
+		}
+	}
+	return nonNullType(env, sym)
 }
 
 // nonNullType returns the NonNull version of a symbol's current type, or
@@ -227,6 +240,39 @@ func activeNarrowing(env hm.Env, name string) *Narrowing {
 	return nil
 }
 
+// For { x } at a concrete nullable result slot, use x as declared if it
+// already fits. Neither side should need inference: widening an unresolved
+// type can change which constraints a later read or write contributes. A
+// longer body may merge its tail with another result (continue value).
+func withBlockResult(ctx context.Context, env hm.Env, body Node, want hm.Type) context.Context {
+	b, ok := body.(*Block)
+	if !ok || len(b.Forms) != 1 {
+		return ctx
+	}
+	sym, ok := unwrapGrouped(b.Forms[0]).(*Symbol)
+	if !ok || want == nil || !knownNullable(want) || len(want.FreeTypeVar()) != 0 {
+		return ctx
+	}
+	if n := activeNarrowing(env, sym.Name); n != nil && n.declared != nil {
+		t := hm.ResolveWeak(n.declared)
+		if len(t.FreeTypeVar()) == 0 && hm.IsSubtypeOf(t, want) {
+			return withNullableOperand(ctx, sym)
+		}
+	}
+	return ctx
+}
+
+type nullableOperandKey struct{}
+
+// A direct read for a null comparison or the left side of ?? need not use
+// the refinement. Reads *within* the operand may still need it: (x + 1) ?? 0.
+func withNullableOperand(ctx context.Context, operand Node) context.Context {
+	if sym, ok := unwrapGrouped(operand).(*Symbol); ok {
+		return context.WithValue(ctx, nullableOperandKey{}, sym)
+	}
+	return ctx
+}
+
 type assignTargetKey struct{}
 
 // withAssignTarget marks node as the target of a plain assignment.
@@ -243,7 +289,10 @@ func noteAssignment(ctx context.Context, env hm.Env, target Node, valueType hm.T
 	if log == nil {
 		return
 	}
-	if _, nonNull := valueType.(hm.NonNullType); nonNull {
+	// Function values are non-null without an explicit NonNullType wrapper;
+	// a function that may be null has a distinct NullableFunctionType.
+	switch valueType.(type) {
+	case hm.NonNullType, *hm.FunctionType:
 		return
 	}
 	var frame TypeScope
@@ -282,6 +331,11 @@ func readNarrowed(ctx context.Context, env hm.Env, name string, node Node, t hm.
 		return t
 	}
 	if target, _ := ctx.Value(assignTargetKey{}).(Node); target == node {
+		return n.declared
+	}
+	// A comparison with null or a fallback can use the value as declared.
+	// An auto-callable name may be a call rather than a read of the value.
+	if operand, _ := ctx.Value(nullableOperandKey{}).(*Symbol); operand == node && !canAutoCallFunctionType(fnTypeOf(t)) {
 		return n.declared
 	}
 	if n.pos == 0 {
@@ -356,6 +410,47 @@ func exitNarrowBody(ctx context.Context, fr *effFrame) {
 		eff: fr.eff, reads: reads, start: fr.logStart, end: end,
 		block: fr.block, sealed: fr.sealed != nil, parent: fr.parent, scope: scope,
 	})
+}
+
+type callbackEffect struct {
+	key string
+	eff *Effect
+}
+
+// A callee chooses the invocation order, whether the callbacks are block
+// literals or function references. Compare their captured refinements and
+// possible writes at the call, independent of where their bodies were inferred.
+func checkSiblingCallbacks(ctx context.Context, callbacks []callbackEffect) {
+	log := narrowLogFrom(ctx)
+	if log == nil {
+		return
+	}
+	frame := effFrameFrom(ctx)
+	for i, reader := range callbacks {
+		for _, r := range reader.eff.narrowReads {
+			for j, writer := range callbacks {
+				if i != j && writer.eff.mayNull(r.n, frame) {
+					log.errs = append(log.errs, narrowError{node: r.node, msg: fmt.Sprintf(
+						"`%s` is checked for null outside callback `%s`, but callback `%s` may set it to null first; check it inside the callback or capture the checked value with let",
+						r.n.Symbol, reader.key, writer.key)})
+					break
+				}
+			}
+		}
+	}
+}
+
+func (e *Effect) mayNull(n *Narrowing, frame *effFrame) bool {
+	if e.nullTargets[n.target] {
+		return true
+	}
+	for _, p := range forwardedParams(e) {
+		w := narrowWrite{wild: true, owner: ownerFrame(frame, p.owner), frame: frame}
+		if w.hits(n, frame) {
+			return true
+		}
+	}
+	return false
 }
 
 func writeDesc(w narrowWrite) string {

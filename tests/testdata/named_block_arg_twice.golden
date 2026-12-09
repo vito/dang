@@ -1,0 +1,10 @@
+[1m[31mError:[0m field() takes its last block parameter, render, by name or after the call, not both
+  [2m[34m--> errors/named_block_arg_twice.dang:10:29[0m
+ [2m    |[0m
+ [2m  8 | }[0m
+ [2m  9 | [0m
+ [2m[34m[1m 10 | [0mfield("x", render: { "a" }) { "b" }
+[2m                                   [31m^^^^^^^[0m
+ [2m 11 | [0m
+ [2m    |[0m
+

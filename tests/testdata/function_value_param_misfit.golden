@@ -1,0 +1,10 @@
+[1m[31mError:[0m cannot use (n: Int!): Count! as (value: String!): Count!: its parameter n takes Int!, but is given String! (passed as value)
+  [2m[34m--> errors/function_value_param_misfit.dang:12:22[0m
+ [2m    |[0m
+ [2m 10 | field[m](&onInput(value: String!): m = null): [m]! { [] }[0m
+ [2m 11 | [0m
+ [2m[34m[1m 12 | [0mprint(field(onInput: Count))
+[2m                            [31m^^^^^[0m
+ [2m 13 | [0m
+ [2m    |[0m
+

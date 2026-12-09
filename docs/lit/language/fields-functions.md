@@ -219,8 +219,10 @@ Arguments can be named, positional, or both:
 [add(a: 10, b: 20), add(10, 20), add(10, b: 20)]
 ```
 
-Positional arguments come first, then named ones. The same rule applies to
-directive applications:
+Positional arguments come first, then named ones. A block parameter is
+passed by name, as a block or a `&fn` reference, or, the last one, as a
+block after the call (see [#named-block-params]): positions skip it. The
+same ordering rule applies to directive applications:
 
 ```dang-failure
 add(a: 10, 20)
@@ -278,22 +280,35 @@ loud.hello = &shout
 loud.greet("ada")
 ```
 
-A function stored where another function type is expected must accept every
-argument that type promises (parameters are contravariant, results
-covariant), and name its parameters the same, in the same order: callers
-name arguments by the target's signature. `wave` takes `who`, not `name`:
+A function stored or passed where another function type is expected must
+accept every argument that type promises, position by position (parameters
+are contravariant, results covariant). It takes on that type's parameter
+names, as a block does, so callers naming arguments by the target's
+signature reach the parameter in the same position. `wave` takes `who`,
+which `greet` passes as `name`:
 
 ```dang
 wave(who: String!): String! { `*waves at ${who}*` }
+
+let polite = Greeter
+polite.hello = &wave
+polite.greet("ada")
+```
+
+A parameter named like none of the target's binds by position, but one
+named like one of them must be in that one's place, as for a block's
+parameters: a function taking `(to: Int!, from: Int!)` where `(from: Int!,
+to: Int!)` is expected is an error, since callers naming `from` would reach
+its `to`. What a parameter is given must fit it, and the counts must match:
+
+```dang
+count(n: Int!): String! { `${n} times` }
 ```
 
 ```dang-failure
-let polite = Greeter
-polite.hello = &wave
+let counted = Greeter
+counted.hello = &count
 ```
-
-Blocks are the exception: a block takes on the parameter names of the
-signature it's passed for.
 
 - `&greet` captures a zero-arity function/method without auto-calling it; it stays live and re-reads its closure each call
 - combined with `.method` selection: `&user.greet`

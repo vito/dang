@@ -1518,8 +1518,14 @@ func (f *Formatter) formatFieldDecl(s *FieldDecl) {
 		// For FunTypeNode with args, output as method signature: name(args): ret
 		// For other types or FunTypeNode without args, output as: name: type
 		if ft, ok := s.Type_.(FunTypeNode); ok && len(ft.Args) > 0 {
+			// The trailing block parameter goes last, as in a declaration
+			// with a body (see formatFunctionArgs).
+			ordered := ft.Args
+			if regular, block := splitBlockParams(ft.Args); block != nil {
+				ordered = append(regular, block)
+			}
 			f.write("(")
-			for i, arg := range ft.Args {
+			for i, arg := range ordered {
 				if i > 0 {
 					f.write(", ")
 				}
@@ -1735,7 +1741,7 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 		if len(args) > 0 {
 			totalLen += 2
 		}
-		totalLen += f.estimateArgLength(blockParam) + 1 // +1 for &
+		totalLen += f.estimateArgLength(blockParam)
 	}
 
 	multiline := hasDocString || wasMultiline || f.col+totalLen > maxLineLength
@@ -1748,8 +1754,38 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 		if parentLine > 0 {
 			f.lastLine = parentLine
 		}
+		// The trailing block parameter moves to the end of the list; where
+		// it was, the args around it are as close as they were to it.
+		// Its comments go with it.
+		movedFrom := 0
+		if blockParam != nil {
+			movedFrom = nodeEffectiveStartLine(blockParam)
+		}
+		movedTo := movedFrom
+		if blockParam != nil && blockParam.Loc != nil && blockParam.Loc.End != nil {
+			movedTo = blockParam.Loc.End.Line
+		}
+		// The comments above it, and those within it (in a default block),
+		// which formatting it emits.
+		var moved, within []Comment
 		f.indented(func() {
 			for _, arg := range args {
+				if movedFrom > f.lastLine && movedFrom < nodeEffectiveStartLine(arg) {
+					var rest []Comment
+					for _, c := range f.comments {
+						switch {
+						case c.Line > f.lastLine && c.Line < movedFrom && !c.IsTrailing && !f.emittedComments[c.Line]:
+							moved = append(moved, c)
+							f.emittedComments[c.Line] = true
+						case c.Line >= movedFrom && c.Line <= movedTo:
+							within = append(within, c)
+						default:
+							rest = append(rest, c)
+						}
+					}
+					f.comments = rest
+					f.lastLine = movedTo
+				}
 				f.emitCommentsForNode(arg)
 				f.writeIndent()
 				f.formatArgDecl(arg)
@@ -1757,9 +1793,14 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 				f.newline()
 			}
 			if blockParam != nil {
+				for _, c := range moved {
+					f.writeIndent()
+					f.write(c.Text)
+					f.newline()
+				}
+				f.comments = append(within, f.comments...)
 				f.emitCommentsForNode(blockParam)
 				f.writeIndent()
-				f.write("&")
 				f.formatArgDecl(blockParam)
 				f.write(",")
 				f.newline()
@@ -1777,7 +1818,6 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 			if len(args) > 0 {
 				f.write(", ")
 			}
-			f.write("&")
 			f.formatArgDecl(blockParam)
 		}
 	}
@@ -1785,6 +1825,9 @@ func (f *Formatter) formatFunctionArgs(args []*FieldDecl, blockParam *FieldDecl,
 
 func (f *Formatter) estimateArgLength(arg *FieldDecl) int {
 	length := len(f.ident(arg.Name.Name))
+	if arg.IsBlockParam {
+		length++ // &
+	}
 	if arg.Type_ != nil {
 		length += 2 + f.estimateTypeLength(arg.Type_)
 	}
@@ -1809,6 +1852,9 @@ func (f *Formatter) formatArgDecl(arg *FieldDecl) {
 		}
 	}
 
+	if arg.IsBlockParam {
+		f.write("&")
+	}
 	f.write(f.ident(arg.Name.Name))
 
 	if arg.Type_ != nil {
@@ -2499,8 +2545,16 @@ func (f *Formatter) shouldSplitArgs(args Record, callLoc *SourceLocation) bool {
 		}
 	}
 
-	// Check if any arg spans multiple lines (e.g., a multiline chain)
+	// Check if any arg spans multiple lines (e.g., a multiline chain). A
+	// block passed by name (for a named block parameter, usually) stays on
+	// the call's line when it was written on one, as a trailing block does.
 	for _, arg := range args {
+		if isBlockLiteral(arg.Value) && !arg.Positional {
+			if wasMultiline(arg.Value) {
+				return true
+			}
+			continue
+		}
 		if f.isMultilineNode(arg.Value) {
 			return true
 		}
@@ -2526,6 +2580,16 @@ func (f *Formatter) shouldSplitArgs(args Record, callLoc *SourceLocation) bool {
 	}
 
 	// All args were on the same line - keep them that way
+	return false
+}
+
+// isBlockLiteral reports whether n is braces around code: a block, or a
+// block with parameters.
+func isBlockLiteral(n Node) bool {
+	switch n.(type) {
+	case *Block, *BlockArg:
+		return true
+	}
 	return false
 }
 

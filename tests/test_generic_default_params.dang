@@ -35,8 +35,28 @@ id(v: a): a { v }
 assert { id == null }
 assert { id(1) == 1 }
 
-# so null is a default for a bare `a`
-opt(v: a = null): a { v }
+# `v: a = null` is an a, or nothing: the body sees an a?, and leaving it out,
+# or passing null, says nothing of a. A non-null argument, or one that may be
+# null, makes a what it is when it isn't null.
+opt(v: a = null): [a]! { if (v == null) { [] } else { [v!] } }
 
-assert { opt == null }
-assert { opt(1) == 1 }
+assert { opt == [] }
+assert { opt(1) == [1] }
+assert { opt(null) == [] }
+
+let none: [Int!]! = opt
+let some: [String!]! = opt(if (none.isEmpty) { "s" } else { null })
+
+assert { none == [] }
+assert { some == ["s"] }
+
+# Passed on to another, it's the same a or nothing.
+relay(y: a = null): [a]! {
+  let l = opt(y)
+  l
+}
+
+let relayed: [Int!]! = relay(3)
+
+assert { relayed == [3] }
+assert { relay == [] }

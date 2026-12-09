@@ -1,0 +1,11 @@
+[1m[31mError:[0m field "click", argument "onClick": additional arguments not in interface must be optional (nullable or have default)
+  [2m[34m--> errors/named_block_arg_interface_extra_required.dang:7:24[0m
+ [2m    |[0m
+ [2m  5 | }[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0mtype Button implements Clicks {
+[2m                              [31m^^^^^^[0m
+ [2m  8 |   click(x: Int!, &onClick(n: Int!): Int!, &label: String! = { "" }): String! {[0m
+ [2m  9 |     label + toString(onClick(x))[0m
+ [2m    |[0m
+

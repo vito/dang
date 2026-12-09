@@ -1,0 +1,11 @@
+# An implementation can't require a block parameter its interface's callers
+# don't pass.
+interface Clicks {
+  click(x: Int!): String!
+}
+
+type Button implements Clicks {
+  click(x: Int!, &onClick(n: Int!): Int!, &label: String! = { "" }): String! {
+    label + toString(onClick(x))
+  }
+}

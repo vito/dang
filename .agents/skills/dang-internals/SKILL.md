@@ -492,7 +492,17 @@ may name arguments and arguments bind by name (a positional argument binds
 by the name inference resolved against the callee's static type). A block
 takes on the names of the signature it's passed for (`BlockArg`
 `ExpectedParamNames`, bound to its own names through
-`FunctionValue.LocalArgs`).
+`FunctionValue.LocalArgs`). So does a function value (`&fn`, a constructor,
+a method ref) handed to a call argument or assigned where a function type
+of as many parameters is expected (`assignableFnValue` in fn_relabel.go):
+its type is relabeled with the expected names by position (`relabelFn`)
+before the strict check, and the handoff's `Coerce.Relabel` renames it at
+runtime (`relabelValue`: a `FunctionValue` gets new `Args` with its own as
+`LocalArgs`; any other callable is wrapped in `relabeledCallable`). Blocks
+and function values share one name rule (`crossedParam`,
+`crossedParamError`): a name the slot has must be in its place. The JS
+backend passes arguments positionally, so it needs nothing. Interface
+conformance stays name-based.
 
 A type's *name* used as a value is typed as its meta-type
 (`Type.MetaType()`, `typeNameValueType`/`enumNamespaceType`), never as an

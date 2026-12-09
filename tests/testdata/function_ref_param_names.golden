@@ -1,11 +1,11 @@
-[1m[31mError:[0m Reassignment.Infer: cannot assign (b: Int!, a: String!): String! to (a: Int!, b: String!): String!: cannot use (b: Int!, a: String!): String! as (a: Int!, b: String!): String!
-  [2m[34m--> errors/function_ref_param_names.dang:14:1[0m
+[1m[31mError:[0m Reassignment.Infer: cannot assign (b: Int!, a: String!): String! to (a: Int!, b: String!): String!: function parameter "b" takes the signature's "a"; "b" is a different parameter of the signature, so say which is which with a block, `{ a, b => … }`, or a function of your own
+  [2m[34m--> errors/function_ref_param_names.dang:15:1[0m
  [2m    |[0m
- [2m 12 | [0m
- [2m 13 | let h = Host[0m
- [2m[34m[1m 14 | [0mh.hook = &f
+ [2m 13 | [0m
+ [2m 14 | let h = Host[0m
+ [2m[34m[1m 15 | [0mh.hook = &f
 [2m       [31m^^^^^^^^^^^[0m
- [2m 15 | print(h.fire)[0m
- [2m 16 | [0m
+ [2m 16 | print(h.fire)[0m
+ [2m 17 | [0m
  [2m    |[0m
 

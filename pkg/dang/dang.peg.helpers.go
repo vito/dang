@@ -136,6 +136,22 @@ func (c *current) reject(loc *SourceLocation, msg string) {
 	panic(&rejectedSyntax{msg: msg, loc: loc})
 }
 
+// declarationParams checks names before any block parameter is split off.
+// Check in a matched declaration, not in ArgTypes: the parser also tries
+// ArgTypes speculatively for what may turn out to be a call.
+func (c *current) declarationParams(val any) []*FieldDecl {
+	args := sliceOf[*FieldDecl](val)
+	seen := make(map[string]bool, len(args))
+	for _, arg := range args {
+		name := arg.Name.Name
+		if seen[name] {
+			c.reject(arg.Name.Loc, fmt.Sprintf("duplicate parameter %q", name))
+		}
+		seen[name] = true
+	}
+	return args
+}
+
 // rejectSecondBlockParam rejects args declaring more than one block
 // parameter, at the second; what names the declaration, as in "function can
 // only have one block parameter".

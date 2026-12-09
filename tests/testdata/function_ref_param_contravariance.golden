@@ -1,4 +1,4 @@
-[1m[31mError:[0m Reassignment.Infer: cannot assign (a: Dog!): String! to (a: Animal!): String!: cannot use (a: Dog!): String! as (a: Animal!): String!
+[1m[31mError:[0m Reassignment.Infer: cannot assign (a: Dog!): String! to (a: Animal!): String!: cannot use (a: Dog!): String! as (a: Animal!): String!: its parameter a takes Dog!, but is given Animal!
   [2m[34m--> errors/function_ref_param_contravariance.dang:29:1[0m
  [2m    |[0m
  [2m 27 | [0m

@@ -1,0 +1,10 @@
+# The last block parameter goes by name or after the call, not both.
+field(
+  label: String!,
+  &onChange(value: String!): String! = null,
+  &render: String! = { label },
+): String! {
+  render
+}
+
+field("x", render: { "a" }) { "b" }

@@ -144,12 +144,11 @@ func (f *FunctionBase) inferFunctionArgumentsWith(ctx context.Context, env hm.En
 
 		// For arguments with defaults, make them nullable in the function signature
 		// This allows callers to pass null or omit the argument
-		signatureType := finalArgType
-		if arg.Value != nil {
-			// Argument has a default value - make it nullable in the function signature
-			if nonNullType, isNonNull := finalArgType.(hm.NonNullType); isNonNull {
-				signatureType = nonNullType.Type
-			}
+		signatureType := paramSignatureType(arg, finalArgType)
+		if f.paramsAreFields && optionalVarParam(arg) {
+			// A constructor's parameter is the field it's stored in, of
+			// type a: left out, it makes a nullable, as ever.
+			signatureType = finalArgType
 		}
 
 		// Add to function signature with the appropriate type
@@ -192,6 +191,7 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 	argsRec.Directives = directives
 	argsRec.DocStrings = docStrings
 	argsRec.Defaulted = defaultedParams(f.Args)
+	markBlockParams(argsRec, f.Args, f.BlockParam)
 
 	var blockType *hm.FunctionType
 	if f.BlockParam != nil {
@@ -219,7 +219,7 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 	f.Inferred = hm.NewFnType(argsRec, retType)
 	if blockType != nil {
 		f.Inferred.SetBlock(blockType)
-		f.Inferred.SetBlockOptional(f.blockDefault() != nil)
+		f.Inferred.SetBlockOptional(f.blockOptional())
 	}
 	f.generic = isGenericSignature(f.Inferred)
 	f.attachEffects(f.Inferred)
@@ -238,6 +238,22 @@ func (f *FunctionBase) blockDefault() *BlockArg {
 	return b
 }
 
+// blockOptional reports whether callers may leave out the trailing block:
+// it has a default, a block or null.
+func (f *FunctionBase) blockOptional() bool {
+	return f.BlockParam != nil && f.BlockParam.Value != nil
+}
+
+// blockNullable reports whether the trailing block defaults to null, so the
+// body sees it as a function that may be null.
+func (f *FunctionBase) blockNullable() bool {
+	if f.BlockParam == nil {
+		return false
+	}
+	_, isNull := f.BlockParam.Value.(*Null)
+	return isNull
+}
+
 // inferBlockDefault checks the block parameter's default block, if any,
 // against want, the parameter's type as the body sees it. It is inferred
 // like a block passed to the function, in the function's own effect frame
@@ -252,18 +268,49 @@ func (f *FunctionBase) inferBlockDefault(ctx context.Context, env hm.Env, fresh 
 	if def == nil {
 		return nil
 	}
-	expectedArgs, ok := want.Arg().(*RecordType)
-	if !ok {
-		return fmt.Errorf("expected record type for block parameters, got %T", want.Arg())
+	return f.inferDefaultBlock(ctx, env, fresh, f.BlockParam.Name.Name, def, want)
+}
+
+// inferNamedBlockDefaults checks the default blocks of the named block
+// parameters, as inferBlockDefault does the trailing block's, against their
+// types in the body, env. Like any argument default, one sees the
+// parameters before it (as body binds them) over outer, the function's
+// enclosing scope, not its own parameter or later ones: they aren't bound
+// yet when it is made.
+func (f *FunctionBase) inferNamedBlockDefaults(ctx context.Context, outer, body hm.Env, fresh hm.Fresher) error {
+	for i, arg := range f.Args {
+		def, ok := arg.Value.(*BlockArg)
+		if !ok || !arg.IsBlockParam {
+			continue
+		}
+		scheme, found := body.SchemeOf(arg.Name.Name)
+		if !found {
+			continue
+		}
+		t, _ := scheme.Type()
+		want := fnTypeOf(t)
+		if want == nil {
+			continue
+		}
+		defEnv := outer.Clone()
+		for _, earlier := range f.Args[:i] {
+			if s, ok := body.SchemeOf(earlier.Name.Name); ok {
+				defEnv.Add(earlier.Name.Name, s)
+			}
+		}
+		if err := f.inferDefaultBlock(ctx, defEnv, fresh, arg.Name.Name, def, want); err != nil {
+			return err
+		}
 	}
-	def.ExpectedParamTypes = make([]hm.Type, len(expectedArgs.Fields))
-	def.ExpectedParamNames = make([]string, len(expectedArgs.Fields))
-	for i, field := range expectedArgs.Fields {
-		t, _ := field.Value.Type()
-		def.ExpectedParamTypes[i] = t
-		def.ExpectedParamNames[i] = field.Key
+	return nil
+}
+
+// inferDefaultBlock checks def, the default block of the block parameter
+// named name, against want (see inferBlockDefault).
+func (f *FunctionBase) inferDefaultBlock(ctx context.Context, env hm.Env, fresh hm.Fresher, name string, def *BlockArg, want *hm.FunctionType) error {
+	if err := def.expect(want); err != nil {
+		return err
 	}
-	def.ExpectedReturnType = want.Ret(false)
 	def.toDang = true
 	have, err := def.Infer(ctx, env, fresh)
 	if err != nil {
@@ -271,7 +318,7 @@ func (f *FunctionBase) inferBlockDefault(ctx context.Context, env hm.Env, fresh 
 	}
 	if _, err := hm.Assignable(have, want); err != nil {
 		return NewInferError(
-			boundErrorOr(err, fmt.Errorf("default block has type %s but block parameter %q expects %s", have, f.BlockParam.Name.Name, want)),
+			boundErrorOr(err, fmt.Errorf("default block has type %s but block parameter %q expects %s", have, name, want)),
 			def,
 		)
 	}
@@ -281,7 +328,7 @@ func (f *FunctionBase) inferBlockDefault(ctx context.Context, env hm.Env, fresh 
 	if def.effect.impure() {
 		return NewInferError(
 			fmt.Errorf("the default block of &%s %s, which is declared outside it; a default block can't write outer state",
-				f.BlockParam.Name.Name, def.effect.describeWrites(def.effect.name)),
+				name, def.effect.describeWrites(def.effect.name)),
 			def,
 		)
 	}
@@ -295,6 +342,7 @@ func (f *FunctionBase) createFunctionValue(scope ValueScope, fnType *hm.Function
 	// Defaults is only read, so a function without any can share the nil
 	// map instead of allocating an empty one for every value of it.
 	var defaults map[string]Node
+	namedDefaultBlocks := false
 
 	for i, arg := range f.Args {
 		argNames[i] = arg.Name.Name
@@ -303,6 +351,9 @@ func (f *FunctionBase) createFunctionValue(scope ValueScope, fnType *hm.Function
 				defaults = make(map[string]Node)
 			}
 			defaults[arg.Name.Name] = arg.Value
+			if _, isBlock := arg.Value.(*BlockArg); isBlock {
+				namedDefaultBlocks = true
+			}
 		}
 	}
 
@@ -315,18 +366,19 @@ func (f *FunctionBase) createFunctionValue(scope ValueScope, fnType *hm.Function
 	_, hasDynamicScope := scope.Self()
 
 	return FunctionValue{
-		Args:           argNames,
-		Body:           f.Body,
-		Closure:        scope,
-		FnType:         fnType,
-		Defaults:       defaults,
-		ArgDecls:       f.Args, // Preserve original argument declarations with directives
-		Directives:     f.Directives,
-		BlockParamName: blockParamName,
-		DefaultBlock:   f.blockDefault(),
-		IsDynamic:      hasDynamicScope,
-		Nested:         hasDynamicScope && inMethodBody(scope),
-		Generic:        f.generic && fnType == f.Inferred,
+		Args:               argNames,
+		Body:               f.Body,
+		Closure:            scope,
+		FnType:             fnType,
+		Defaults:           defaults,
+		ArgDecls:           f.Args, // Preserve original argument declarations with directives
+		Directives:         f.Directives,
+		BlockParamName:     blockParamName,
+		DefaultBlock:       f.blockDefault(),
+		NamedDefaultBlocks: namedDefaultBlocks,
+		IsDynamic:          hasDynamicScope,
+		Nested:             hasDynamicScope && inMethodBody(scope),
+		Generic:            f.generic && fnType == f.Inferred,
 	}
 }
 
@@ -427,6 +479,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	argsRec.Directives = directives
 	argsRec.DocStrings = docStrings
 	argsRec.Defaulted = defaultedParams(f.Args)
+	markBlockParams(argsRec, f.Args, f.BlockParam)
 
 	// Process block parameter if present
 	var blockType *hm.FunctionType
@@ -464,7 +517,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		f.declared = hm.NewFnType(argsRec, definedRet)
 		if blockType != nil {
 			f.declared.SetBlock(blockType)
-			f.declared.SetBlockOptional(f.blockDefault() != nil)
+			f.declared.SetBlockOptional(f.blockOptional())
 		}
 		f.declared.SetEffect(f.fnEffects().latent)
 	}
@@ -518,11 +571,18 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		}
 		effCtx = withNullableOnlyVars(effCtx, rigidSig)
 	}
+	if err := f.inferNamedBlockDefaults(effCtx, env, newEnv, fresh); err != nil {
+		return nil, err
+	}
 	if bodyBlockType != nil {
 		if err := f.inferBlockDefault(effCtx, newEnv, fresh, bodyBlockType); err != nil {
 			return nil, err
 		}
-		newEnv.Add(f.BlockParam.Name.Name, hm.NewScheme(nil, bodyBlockType))
+		var bodyType hm.Type = bodyBlockType
+		if f.blockNullable() {
+			bodyType = hm.MakeNullable(bodyBlockType)
+		}
+		newEnv.Add(f.BlockParam.Name.Name, hm.NewScheme(nil, bodyType))
 	}
 
 	// Infer return type from function body. A fresh return target lets
@@ -567,7 +627,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	f.Inferred = hm.NewFnType(argsRec, inferredRet)
 	if blockType != nil {
 		f.Inferred.SetBlock(blockType)
-		f.Inferred.SetBlockOptional(f.blockDefault() != nil)
+		f.Inferred.SetBlockOptional(f.blockOptional())
 	}
 	f.generic = isGenericSignature(f.Inferred)
 	f.Inferred.SetEffect(f.fnEffects().latent)
@@ -773,7 +833,13 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			recordEffectWrite(ctx, env, r, name, isSelf, first)
 		}
 
-		// Infer the type of the value (right-hand side)
+		// Infer the type of the value (right-hand side). Inferred again (a
+		// field initializer is), the value is checked afresh, not as the
+		// Coerce an earlier pass wrapped it in for the target, which may
+		// have renamed a function value's parameters (see relabelFn).
+		if co, ok := r.Value.(*Coerce); ok && r.Modifier == "=" {
+			r.Value = co.Expr
+		}
 		valueCtx := ctx
 		if r.Modifier == "=" {
 			valueCtx = withExpectedEnums(ctx, r.Value, targetType)
@@ -791,13 +857,16 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		// For simple assignment, check compatibility
 		switch r.Modifier {
 		case "=":
-			if _, err := assignableForValue(env, valueType, targetType, r.Value); err != nil {
+			_, rename, err := assignableFnValue(env, valueType, targetType, r.Value)
+			if err != nil {
 				if refErr := r.functionRefAssignmentError(ctx, env, fresh, targetType, valueType); refErr != nil {
 					return nil, refErr
 				}
 				return nil, fmt.Errorf("Reassignment.Infer: cannot assign %s to %s: %w", valueType, targetType, err)
 			}
-			r.Value = wrapCoerce(r.Value, targetType, materializePathForNode(r.Target))
+			// A function value assigned to a function slot takes on the
+			// slot's parameter names.
+			r.Value = wrapCoerceRelabel(r.Value, targetType, materializePathForNode(r.Target), rename)
 			// A possibly-null value ends any narrowing of the target.
 			noteAssignment(ctx, env, r.Target, valueType)
 			return targetType, nil
@@ -960,6 +1029,10 @@ func (r *Reassignment) functionRefAssignmentError(ctx context.Context, env hm.En
 	if _, targetIsFn := targetType.(*hm.FunctionType); !targetIsFn {
 		return nil
 	}
+	if fnTypeOf(valueType) != nil {
+		// The value is a function already: nothing was called.
+		return nil
+	}
 
 	valueFnType, err := inferNodeWithoutAutoCall(ctx, env, fresh, r.Value)
 	if err != nil {
@@ -967,6 +1040,10 @@ func (r *Reassignment) functionRefAssignmentError(ctx context.Context, env hm.En
 	}
 	if _, valueIsFn := valueFnType.(*hm.FunctionType); !valueIsFn {
 		return nil
+	}
+	// The function itself would take on the target's parameter names.
+	if relabeled, _, ok := relabelFn(valueFnType, targetType); ok {
+		valueFnType = relabeled
 	}
 	if _, err := hm.Assignable(valueFnType, targetType); err != nil {
 		return nil

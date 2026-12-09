@@ -646,6 +646,30 @@ func (FormatSuite) TestVisibilityFormatting(ctx context.Context, t *testctx.T) {
 			input:    "interface I {\n  visit(x: Int!, &f(a: Int!): String!): String!\n  run(&g: Int!): Int!\n}",
 			expected: "interface I {\n  visit(x: Int!, &f(a: Int!): String!): String!\n  run(&g: Int!): Int!\n}\n",
 		},
+		{
+			// The last block parameter is the trailing block: it moves to
+			// the end, leaving no gap where it was.
+			name:     "trailing block param moves last",
+			input:    "f(\n  &a: Int!,\n  &b: Int!,\n  x: Int!,\n  y: Int!,\n): Int! { a + b + x + y }",
+			expected: "f(\n  &a: Int!,\n  x: Int!,\n  y: Int!,\n  &b: Int!,\n): Int! { a + b + x + y }\n",
+		},
+		{
+			name:     "interface trailing block param moves last",
+			input:    "interface I {\n  run(&g: Int!, x: Int!): Int!\n}",
+			expected: "interface I {\n  run(x: Int!, &g: Int!): Int!\n}\n",
+		},
+		{
+			// Its comments go with it.
+			name:     "trailing block param moves with its comment",
+			input:    "f(\n  # x is first\n  x: Int!,\n  # b is the block\n  &b: Int!,\n  # y is last\n  y: Int!,\n): Int! { b + x + y }",
+			expected: "f(\n  # x is first\n  x: Int!,\n  # y is last\n  y: Int!,\n  # b is the block\n  &b: Int!,\n): Int! { b + x + y }\n",
+		},
+		{
+			// So do those in its default block.
+			name:     "trailing block param moves with its default's comments",
+			input:    "f(\n  # about k\n  &k: Int! = {\n    # inside k's default\n    let z = 1\n    z + 1\n  },\n  n: Int! = 2,\n): Int! { k + n }",
+			expected: "f(\n  n: Int! = 2,\n  # about k\n  &k: Int! = {\n    # inside k's default\n    let z = 1\n    z + 1\n  },\n): Int! { k + n }\n",
+		},
 	}
 
 	for _, tt := range tests {
