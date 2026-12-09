@@ -227,6 +227,13 @@ func activeNarrowing(env hm.Env, name string) *Narrowing {
 	return nil
 }
 
+type nullCheckOperandKey struct{}
+
+func comparingWithNull(ctx context.Context, operand Node) context.Context {
+	operand = unwrapGrouped(operand)
+	return context.WithValue(withAllowedFn(ctx, operand), nullCheckOperandKey{}, operand)
+}
+
 type assignTargetKey struct{}
 
 // withAssignTarget marks node as the target of a plain assignment.
@@ -282,6 +289,11 @@ func readNarrowed(ctx context.Context, env hm.Env, name string, node Node, t hm.
 		return t
 	}
 	if target, _ := ctx.Value(assignTargetKey{}).(Node); target == node {
+		return n.declared
+	}
+	// Rechecking the value against null doesn't rely on the old check.
+	// A function-valued name is different: reading it may call it.
+	if operand, _ := ctx.Value(nullCheckOperandKey{}).(Node); operand == node && fnTypeOf(t) == nil {
 		return n.declared
 	}
 	if n.pos == 0 {
@@ -356,6 +368,23 @@ func exitNarrowBody(ctx context.Context, fr *effFrame) {
 		eff: fr.eff, reads: reads, start: fr.logStart, end: end,
 		block: fr.block, sealed: fr.sealed != nil, parent: fr.parent, scope: scope,
 	})
+}
+
+// checkSiblingWrites checks an argument block's captured refinements against
+// writes logged while inferring the remaining blocks of the same call. The
+// callee may run these first. Other arguments (including function references)
+// have their effects logged before the block bodies are inferred.
+func (l *narrowLog) checkSiblingWrites(reads []narrowRead, parent *effFrame, from int) {
+	for _, r := range reads {
+		for _, w := range l.writes[from:] {
+			if w.hits(r.n, parent) && !l.excluded(w.at) {
+				l.errs = append(l.errs, narrowError{node: r.node, msg: fmt.Sprintf(
+					"`%s` is checked for null outside this block, but another callback may set it to null first (%s); check it inside the block or capture the checked value with let",
+					r.n.Symbol, writeDesc(w))})
+				break
+			}
+		}
+	}
 }
 
 func writeDesc(w narrowWrite) string {

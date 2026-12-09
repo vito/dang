@@ -1,0 +1,10 @@
+# Argument order is not invocation order: clear can run before read.
+reverse(&read: Int!, &clear: Int!): Int! { clear; read }
+
+unsafeRead(x: Int): Int! {
+  if (x == null) { return 0 }
+  reverse(read: { x + 1 }) {
+    x = null
+    0
+  }
+}

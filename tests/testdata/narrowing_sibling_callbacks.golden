@@ -1,0 +1,11 @@
+[1m[31mError:[0m `x` is checked for null outside this block, but another callback may set it to null first (by assigning it at line 7); check it inside the block or capture the checked value with let
+  [2m[34m--> errors/narrowing_sibling_callbacks.dang:6:19[0m
+ [2m    |[0m
+ [2m  4 | unsafeRead(x: Int): Int! {[0m
+ [2m  5 |   if (x == null) { return 0 }[0m
+ [2m[34m[1m  6 | [0m  reverse(read: { x + 1 }) {
+[2m                         [31m^[0m
+ [2m  7 |     x = null[0m
+ [2m  8 |     0[0m
+ [2m    |[0m
+

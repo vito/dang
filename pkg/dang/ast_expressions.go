@@ -300,9 +300,15 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 		blockCtx := contextWithInferBreakTarget(ctx, blockBreakTarget)
 		for _, i := range namedBlocks {
 			k := c.getArgumentKey(c.Args[i], argMapping, i)
-			subs, err := c.inferNamedBlockArg(blockCtx, env, fresh, ft, c.Args[i].Value.(*BlockArg), argRecord, k)
+			block := c.Args[i].Value.(*BlockArg)
+			subs, err := c.inferNamedBlockArg(blockCtx, env, fresh, ft, block, argRecord, k)
 			if err != nil {
 				return nil, fmt.Errorf("argument %q: %w", k, err)
+			}
+			// Earlier arguments' writes were visible during inference. The
+			// callee may also run a later sibling before this block.
+			if log := narrowLogFrom(ctx); log != nil && len(block.effect.narrowReads) != 0 {
+				defer log.checkSiblingWrites(block.effect.narrowReads, effFrameFrom(ctx), len(log.writes))
 			}
 			if subs != nil {
 				ft = ft.Apply(subs).(*hm.FunctionType)

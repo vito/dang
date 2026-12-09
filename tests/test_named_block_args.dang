@@ -319,4 +319,28 @@ blockFirst(later: Int!, &k: Int! = { later * 2 }): Int! { k + later }
 
 assert { blockFirst(5) == 15 }
 
+# The callee chooses when to invoke each callback. A read may take a
+# snapshot, recheck inside the block, or rely on a sibling writing non-null.
+clearThenRead(&read: Int!, &clear: Int!): Int! { clear; read }
+
+safeRead(x: Int): [Int!]! {
+  if (x == null) { return [] }
+  let updated = clearThenRead(read: { x + 1 }) {
+    x = 4
+    0
+  }
+  let snapshot = x
+  let readSnapshot: Int! { snapshot + 1 }
+  let saved = clearThenRead(read: &readSnapshot) {
+    x = null
+    0
+  }
+  x = 2
+  if (x == null) { return [] }
+  let checked = clearThenRead(read: { if (x != null) { x + 1 } else { -1 } }, clear: { x = null; 0 })
+  [updated, saved, checked]
+}
+
+assert { safeRead(1) == [5, 5, -1] }
+
 print("Named block argument tests passed!")
