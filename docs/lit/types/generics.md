@@ -428,6 +428,17 @@ let crates: [Container[Int!]!]! = [Crate(1), IntCrate(2)]
 crates.map { c => c.item }
 ```
 
+An `implements` clause doesn't introduce type variables. Even inside a
+function with parameter `a`, use `type Local[t] implements Container[t]`,
+not `type Local implements Container[a]`: a value can outlive the call,
+so `Local` alone can't determine which `a` it implements.
+
+An implemented interface must also respect the implementer's declared
+variance. With the invariant `Container[a]` above, `Crate[+a]` couldn't
+implement `Container[a]`: widening a `Crate` would give the same value
+two different `Container` arguments. This rule applies even to empty
+interfaces.
+
 A union's generic members take the union's own parameters as their
 arguments (`Some[a]`, not `Some[Int!]`):
 

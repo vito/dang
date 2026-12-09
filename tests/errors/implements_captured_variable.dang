@@ -1,0 +1,22 @@
+interface Marker { mark: Int! }
+
+interface Slot[t] implements Marker {
+  mark: Int!
+  value: t
+}
+
+exchange[a](x: a, prev: Marker): Slot[a]! {
+  type Local implements Slot[a] {
+    value: a
+    mark: Int! = 1
+  }
+  case (prev) {
+    l: Local! => l
+    else => Local(x)
+  }
+}
+
+# Local has the same runtime origin across calls. If its interface
+# captured a, this would return a Slot[String!] containing 7.
+let ints: Slot[Int!]! = exchange(7, null)
+let strings: Slot[String!]! = exchange("abc", ints)

@@ -21,6 +21,17 @@ assert { viewStr.item == "hello" }
 let ib: Container[Int!]! = IntBox(99)
 assert { ib.item == 99 }
 
+# A local declaration's own parameter determines its interface instance.
+boxed[a](x: a): Container[a]! {
+  type Local[t] implements Container[t] {
+    item: t
+  }
+  Local(x)
+}
+
+assert { boxed(7).item == 7 }
+assert { boxed("seven").item == "seven" }
+
 # A list of different implementations of one instance.
 let xs: [Container[Int!]!]! = [Box(1), IntBox(2)]
 assert { xs.map { x => x.item } == [1, 2] }
