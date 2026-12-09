@@ -128,7 +128,8 @@ type Feed[+a] implements Consumer[Sink[a]!] & Tag[Int!] {
   accept(x: Sink[a]!): String! { x.take(value) }
 }
 
-let feed: Feed[Animal!]! = Feed(Cat("kit"))
+let catsFeed = Feed(Cat("kit"))
+let feed: Feed[Animal!]! = catsFeed
 let consumer: Consumer[Sink[Animal!]!]! = feed
 assert { consumer.accept(anySink) == "took kit" }
 
