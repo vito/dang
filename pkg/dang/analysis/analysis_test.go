@@ -380,6 +380,22 @@ func TestParseCacheReusesUnchangedFiles(t *testing.T) {
 	require.NotSame(t, third.File("disk.dang").Block, fourth.File("disk.dang").Block)
 }
 
+// Reusing a parsed fragment still creates a new alias for each analysis.
+func TestFragmentImplementsWithParseCache(t *testing.T) {
+	src := mapFS(map[string]string{"main.dang": `interface Slot[t] {}
+type Cell implements Slot[Shape!] {}
+type Row { empty[t](n: Int!): [t]! { [] } }
+fragment Shape on Row {{v: empty(1)}}`})
+	cache := &analysis.ParseCache{}
+	for range 2 {
+		a, err := analysis.Analyze(context.Background(), src, ".", analysis.Options{Parses: cache})
+		require.NoError(t, err)
+		ds := a.Diagnostics()
+		require.Len(t, ds, 1)
+		require.Contains(t, ds[0].Message, "Cell can't implement Slot[Shape!]")
+	}
+}
+
 func TestSchemaModuleCacheUnifiesImportedTypes(t *testing.T) {
 	// Two files exchanging an imported type must agree on its identity, even
 	// when they are analyzed one at a time, as an editor does.

@@ -63,6 +63,22 @@ let hidden: String! = "h"
 	}
 }
 
+// Failed checks on fragment fields must not let an import enter the cache.
+func TestFragmentImplementsWithImportCache(t *testing.T) {
+	lib := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(lib, "lib.dang"), []byte(`interface Slot[t] {}
+type Cell implements Slot[Shape!] {}
+type Row { empty[t](n: Int!): [t]! { [] } }
+fragment Shape on Row {{v: empty(1)}}`), 0o600))
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "main.dang"), []byte("import Lib\n"), 0o600))
+	ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Lib", DangModuleDir: lib})
+	for range 2 {
+		_, err := RunDir(ctx, dir, false)
+		require.ErrorContains(t, err, "Cell can't implement Slot[Shape!]")
+	}
+}
+
 // reorderingClient serves a schema for introspection, listing its types in
 // reverse on every other request, as a server may list them in any order.
 type reorderingClient struct {
