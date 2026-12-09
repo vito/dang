@@ -64,7 +64,7 @@ func registerCodecs() {
 		Returns(NonNull(StringType)).
 		Impl(func(ctx context.Context, args Args) (Value, error) {
 			val, _ := args.Get("value")
-			out, err := encodeJSON(val, jsonOptions{
+			out, err := encodeJSON(ctx, val, jsonOptions{
 				indent:     args.GetString("indent"),
 				escapeHTML: args.GetBool("escapeHTML"),
 				sortKeys:   args.GetBool("sortKeys"),
@@ -109,7 +109,7 @@ func registerCodecs() {
 		Returns(NonNull(StringType)).
 		Impl(func(ctx context.Context, args Args) (Value, error) {
 			val, _ := args.Get("value")
-			out, err := encodeJSON(val, defaultJSONOptions)
+			out, err := encodeJSON(ctx, val, defaultJSONOptions)
 			if err != nil {
 				return nil, fmt.Errorf("toJSON: %w", err)
 			}
@@ -149,7 +149,7 @@ func registerCodecs() {
 		Returns(NonNull(StringType)).
 		Impl(func(ctx context.Context, args Args) (Value, error) {
 			val, _ := args.Get("value")
-			out, err := encodeYAML(val, args.GetBool("sortKeys"))
+			out, err := encodeYAML(ctx, val, args.GetBool("sortKeys"))
 			if err != nil {
 				return nil, fmt.Errorf("YAML.encode: %w", err)
 			}
@@ -204,7 +204,7 @@ func registerCodecs() {
 		Returns(NonNull(StringType)).
 		Impl(func(ctx context.Context, args Args) (Value, error) {
 			val, _ := args.Get("value")
-			out, err := encodeTOML(val, args.GetString("indent"))
+			out, err := encodeTOML(ctx, val, args.GetString("indent"))
 			if err != nil {
 				return nil, fmt.Errorf("TOML.encode: %w", err)
 			}
@@ -265,13 +265,13 @@ func marshalOrderedJSON(e valueEncoder, val Value, sortKeys bool) ([]byte, error
 	return buf.Bytes(), nil
 }
 
-func encodeJSON(val Value, opts jsonOptions) (string, error) {
+func encodeJSON(ctx context.Context, val Value, opts jsonOptions) (string, error) {
 	if strings.Trim(opts.indent, " \t") != "" {
 		return "", fmt.Errorf("indent must contain only spaces and tabs, got %q", opts.indent)
 	}
 	// The encoder applies @JSON.field / @JSON.ignore at object boundaries
 	// and keeps objects in order; the renderer writes compact output.
-	jsonBytes, err := marshalOrderedJSON(valueEncoder{naming: jsonNaming}, val, opts.sortKeys)
+	jsonBytes, err := marshalOrderedJSON(valueEncoder{ctx: ctx, naming: jsonNaming}, val, opts.sortKeys)
 	if err != nil {
 		return "", err
 	}
@@ -411,8 +411,8 @@ func checkJSONValueDuplicateKeys(decoder *json.Decoder, data, path string) error
 
 // --- YAML ---
 
-func encodeYAML(val Value, sortKeys bool) (string, error) {
-	tree, err := encodeValue(val, yamlNaming)
+func encodeYAML(ctx context.Context, val Value, sortKeys bool) (string, error) {
+	tree, err := encodeValue(ctx, val, yamlNaming)
 	if err != nil {
 		return "", err
 	}
@@ -460,11 +460,11 @@ func validateYAML(data string) error {
 
 // --- TOML ---
 
-func encodeTOML(val Value, indent string) (string, error) {
+func encodeTOML(ctx context.Context, val Value, indent string) (string, error) {
 	if strings.Trim(indent, " \t") != "" {
 		return "", fmt.Errorf("indent must contain only spaces and tabs, got %q", indent)
 	}
-	tree, err := encodeValue(val, tomlNaming)
+	tree, err := encodeValue(ctx, val, tomlNaming)
 	if err != nil {
 		return "", err
 	}

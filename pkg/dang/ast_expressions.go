@@ -1044,6 +1044,10 @@ type Select struct {
 	// selectedThrough marks an auto-called selection whose result is
 	// immediately selected from. See markSelectedThrough.
 	selectedThrough bool
+
+	// fromSelf marks a selection a `self.{{ }}` makes on self's value, which
+	// is a selection through `self` like one that names it as its receiver.
+	fromSelf bool
 }
 
 var _ Node = (*Select)(nil)
@@ -1488,8 +1492,14 @@ func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 						// must read it when called, exactly like `&helper`.
 						// Any other receiver is an immutable value, so
 						// binding it now is equivalent.
-						if _, isSelf := d.Receiver.(*SelfKeyword); isSelf && fnVal.IsDynamic && !fnVal.IsBlockArg {
+						_, isSelf := d.Receiver.(*SelfKeyword)
+						if isSelf && fnVal.IsDynamic && !fnVal.IsBlockArg {
 							return fnVal.bindLexicalSelf(scope), nil
+						}
+						if !isSelf && !d.fromSelf {
+							if dispatched, ok := dispatchMethod(ctx, rec, d.Field.Name, fnVal); ok {
+								return dispatched, nil
+							}
 						}
 						return BoundMethod{Method: fnVal, Receiver: rec}, nil
 					}
@@ -2426,7 +2436,7 @@ func (o *ObjectSelection) nullResult() (Value, error) {
 
 // evalInlineFragmentOnValue handles inline fragment selection on a Dang-native value.
 // The value passes through with its original type identity — fragments just validate at compile time.
-func (o *ObjectSelection) evalInlineFragmentOnValue(val Value, ctx context.Context, _ ValueScope) (Value, error) {
+func (o *ObjectSelection) evalInlineFragmentOnValue(val Value, ctx context.Context, scope ValueScope) (Value, error) {
 	modVal, ok := val.(*Object)
 	if !ok {
 		return nil, fmt.Errorf("inline fragment selection requires an object value, got %T", val)
@@ -2444,19 +2454,8 @@ func (o *ObjectSelection) evalInlineFragmentOnValue(val Value, ctx context.Conte
 				// Lazy inline fragment: return the value as-is (type assertion only)
 				return val, nil
 			}
-			// Build a result with the selected fields, preserving the concrete type
-			resultObject := NewObject(frag.Inferred)
-			for _, field := range frag.Fields {
-				fieldVal, exists, err := modVal.Lookup(ctx, field.Name)
-				if err != nil {
-					return nil, err
-				}
-				if !exists {
-					return nil, fmt.Errorf("field %s not found on %s", field.Name, mod)
-				}
-				resultObject.Bind(field.OutputKey(), fieldVal, PublicVisibility)
-			}
-			return resultObject, nil
+			// The result keeps the concrete type.
+			return o.evalFields(modVal, frag.Fields, frag.Inferred, ctx, scope)
 		}
 	}
 
@@ -2863,21 +2862,26 @@ func (o *ObjectSelection) evalFieldsBySelection(recv Value, ctx context.Context,
 	if o.Inferred == nil {
 		return nil, fmt.Errorf("ObjectSelection.evalFieldsBySelection: inferred type is nil")
 	}
+	return o.evalFields(recv, o.Fields, o.Inferred, ctx, scope)
+}
 
+// evalFields selects fields off recv into an object of type result: the whole
+// selection's fields, or those of an inline fragment of it.
+func (o *ObjectSelection) evalFields(recv Value, fields []*FieldSelection, result *Type, ctx context.Context, scope ValueScope) (Value, error) {
 	// `{{ }}` is always parallel: selected fields are independent reads off the
 	// same receiver, so evaluate them concurrently and fail fast. Each field
 	// forks the scope so its incidental local writes stay private — the receiver
 	// and lexical scope are only read. Results are bound in source order, so the
 	// record layout is deterministic regardless of completion order.
-	vals, err := evalParallel(ctx, len(o.Fields), func(ctx context.Context, i int) (Value, error) {
-		return o.evalFieldSelection(recv, o.Fields[i], ctx, forkTaskScope(scope))
+	vals, err := evalParallel(ctx, len(fields), func(ctx context.Context, i int) (Value, error) {
+		return o.evalFieldSelection(recv, fields[i], ctx, forkTaskScope(scope))
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	resultObject := NewObject(o.Inferred)
-	for i, field := range o.Fields {
+	resultObject := NewObject(result)
+	for i, field := range fields {
 		resultObject.Bind(field.OutputKey(), vals[i], PublicVisibility)
 	}
 	return resultObject, nil
@@ -2887,6 +2891,7 @@ func (o *ObjectSelection) evalFieldsBySelection(recv Value, ctx context.Context,
 // reusing the Select/FunCall evaluation path so the result matches what the
 // equivalent standalone selection would produce.
 func (o *ObjectSelection) evalFieldSelection(recv Value, field *FieldSelection, ctx context.Context, scope ValueScope) (Value, error) {
+	_, fromSelf := o.Receiver.(*SelfKeyword)
 	selectNode := &Select{
 		Receiver: createValueNode(recv),
 		Field:    &Symbol{Name: field.Name, Loc: field.Loc},
@@ -2895,6 +2900,7 @@ func (o *ObjectSelection) evalFieldSelection(recv Value, field *FieldSelection, 
 		AutoCall:     len(field.Args) == 0,
 		Loc:          field.Loc,
 		keepCallable: field.keepCallable,
+		fromSelf:     fromSelf,
 	}
 	// A nested selection selects through the field's result right away.
 	selectedThrough := field.Selection != nil
