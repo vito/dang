@@ -227,6 +227,7 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 	// arguments, as the trailing block is, against the signature those
 	// pinned.
 	var namedBlocks []int
+	var callbacks []callbackEffect
 	for i, arg := range c.Args {
 		k := c.getArgumentKey(arg, argMapping, i)
 		if block, err := c.namedBlockArg(arg.Value, argRecord, k); err != nil {
@@ -239,6 +240,9 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 		coerced, argType, subs, err := c.checkArgumentTypeWithSubs(ctx, env, fresh, ft, arg.Value, argRecord, k)
 		if err != nil {
 			return nil, fmt.Errorf("argument %q: %w", k, err)
+		}
+		if eff := effectOf(argType); eff != nil {
+			callbacks = append(callbacks, callbackEffect{key: k, eff: eff})
 		}
 		if scheme, has := argRecord.SchemeOf(k); has {
 			paramType, _ := scheme.Type()
@@ -305,11 +309,7 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 			if err != nil {
 				return nil, fmt.Errorf("argument %q: %w", k, err)
 			}
-			// Earlier arguments' writes were visible during inference. The
-			// callee may also run a later sibling before this block.
-			if log := narrowLogFrom(ctx); log != nil && len(block.effect.narrowReads) != 0 {
-				defer log.checkSiblingWrites(block.effect.narrowReads, effFrameFrom(ctx), len(log.writes))
-			}
+			callbacks = append(callbacks, callbackEffect{key: k, eff: block.effect})
 			if subs != nil {
 				ft = ft.Apply(subs).(*hm.FunctionType)
 				if argRecord, err = c.argRecordOf(ft); err != nil {
@@ -356,7 +356,11 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 		}
 		if ft.Block() != nil && c.BlockArg.Inferred != nil {
 			effectArg(ctx, calleeNameOf(c.Fun), ft.Block(), c.BlockArg.Inferred, c.BlockArg)
+			callbacks = append(callbacks, callbackEffect{key: argRecord.Trailing, eff: c.BlockArg.effect})
 		}
+	}
+	if len(callbacks) > 1 {
+		checkSiblingCallbacks(ctx, callbacks)
 	}
 
 	// Check that all required arguments are provided

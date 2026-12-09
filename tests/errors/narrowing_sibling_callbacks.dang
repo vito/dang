@@ -8,3 +8,27 @@ unsafeRead(x: Int): Int! {
     0
   }
 }
+
+# Returning after the call doesn't protect a function reference: both
+# callbacks run before the enclosing branch returns.
+unsafeRef(x: Int, enabled: Boolean!): Int! {
+  if (x == null) { return 0 }
+  let readX: Int! { x + 1 }
+  if (enabled) { return reverse(clear: { x = null; 0 }, read: &readX) }
+  1
+}
+
+# An interface implementation may rescue a raise and carry on to read.
+interface Runner { both(&read: Int!, &clear: Int!): Int! }
+
+unsafeRescue(x: Int, runner: Runner!, enabled: Boolean!): Int! {
+  if (x == null) { return 0 }
+  runner.both(read: { x + 1 }) {
+    if (enabled) {
+      x = null
+      raise "stop"
+      return 4
+    }
+    0
+  }
+}

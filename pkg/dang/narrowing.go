@@ -370,21 +370,45 @@ func exitNarrowBody(ctx context.Context, fr *effFrame) {
 	})
 }
 
-// checkSiblingWrites checks an argument block's captured refinements against
-// writes logged while inferring the remaining blocks of the same call. The
-// callee may run these first. Other arguments (including function references)
-// have their effects logged before the block bodies are inferred.
-func (l *narrowLog) checkSiblingWrites(reads []narrowRead, parent *effFrame, from int) {
-	for _, r := range reads {
-		for _, w := range l.writes[from:] {
-			if w.hits(r.n, parent) && !l.excluded(w.at) {
-				l.errs = append(l.errs, narrowError{node: r.node, msg: fmt.Sprintf(
-					"`%s` is checked for null outside this block, but another callback may set it to null first (%s); check it inside the block or capture the checked value with let",
-					r.n.Symbol, writeDesc(w))})
-				break
+type callbackEffect struct {
+	key string
+	eff *Effect
+}
+
+// A callee chooses the invocation order, whether the callbacks are block
+// literals or function references. Compare their captured refinements and
+// possible writes at the call, independent of where their bodies were inferred.
+func checkSiblingCallbacks(ctx context.Context, callbacks []callbackEffect) {
+	log := narrowLogFrom(ctx)
+	if log == nil {
+		return
+	}
+	frame := effFrameFrom(ctx)
+	for i, reader := range callbacks {
+		for _, r := range reader.eff.narrowReads {
+			for j, writer := range callbacks {
+				if i != j && writer.eff.mayNull(r.n, frame) {
+					log.errs = append(log.errs, narrowError{node: r.node, msg: fmt.Sprintf(
+						"`%s` is checked for null outside callback `%s`, but callback `%s` may set it to null first; check it inside the callback or capture the checked value with let",
+						r.n.Symbol, reader.key, writer.key)})
+					break
+				}
 			}
 		}
 	}
+}
+
+func (e *Effect) mayNull(n *Narrowing, frame *effFrame) bool {
+	if e.nullTargets[n.target] {
+		return true
+	}
+	for _, p := range forwardedParams(e) {
+		w := narrowWrite{wild: true, owner: ownerFrame(frame, p.owner), frame: frame}
+		if w.hits(n, frame) {
+			return true
+		}
+	}
+	return false
 }
 
 func writeDesc(w narrowWrite) string {
