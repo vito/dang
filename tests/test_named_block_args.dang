@@ -300,6 +300,18 @@ assert { rc.click(1, 2, label: { "y" }) == "y:1:2" }
 # receiver is an interface and the implementation reorders the arguments.
 assert { rc.{{v: click(1, 2, label: { "y" })}}.v == rc.click(1, 2, label: { "y" }) }
 
+# A concrete method can have an optional parameter the interface lacks.
+# Both calls must leave that slot empty before passing the trailing block.
+interface Choice { pick(&body: Int!): Int! }
+
+type Extra implements Choice {
+  pick(n: Int! = 7, &body: Int! = { 0 }): Int! { n + body }
+}
+
+let choice: Choice! = Extra
+assert { choice.pick(body: { 9 }) == 16 }
+assert { choice.{{pick(body: { 9 })}}.pick == 16 }
+
 labelText: String! { "by reference" }
 
 let clicks = b.{{
