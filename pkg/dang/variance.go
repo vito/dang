@@ -266,7 +266,7 @@ func variancePositions(t hm.Type, p hm.TypeVariable, start hm.Variance, visit fu
 // walkVariance visits every variable occurrence along with its composed
 // variance, stopping at the first one visit rejects. It reports whether
 // the walk met a fragment whose record has not been populated yet.
-func walkVariance(t hm.Type, start hm.Variance, visit func(hm.TypeVariable, varianceUse) bool) (pendingFragment bool) {
+func walkVariance(t hm.Type, start hm.Variance, visit func(hm.TypeVariable, varianceUse) bool) (pendingFragment *Type) {
 	done := false
 	type recordPosition struct {
 		record *Type
@@ -324,8 +324,9 @@ func walkVariance(t hm.Type, start hm.Variance, visit func(hm.TypeVariable, vari
 			}
 			// An anonymous record type is read for its fields; a named
 			// type's members are its own.
-			if f := v.fragment; f != nil && !f.inferred {
-				pendingFragment = true
+			if v.pendingImplements != nil {
+				pendingFragment = v
+				return
 			}
 			key := recordPosition{v, pos}
 			if v.Named == "" && v.metaOf == nil && v.importedAs == "" && !seen[key] {

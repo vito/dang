@@ -303,6 +303,9 @@ type Type struct {
 	// as its name, a structural alias: it shows as the fragment's name and
 	// is equal to any record of its shape (see FragmentDecl.declare).
 	fragment *FragmentDecl
+	// Non-nil only on a fragment alias awaiting its inferred fields:
+	// implements clauses to recheck once the record is known.
+	pendingImplements []implementsCheck
 
 	// Generic types (see generics.go). typeParams are a generic type's
 	// parameters; origin and typeArgs make an instance of one, whose

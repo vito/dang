@@ -279,6 +279,7 @@ func (f *FragmentDecl) declare(env hm.Env) error {
 	}
 	alias := NewType("", ObjectKind)
 	alias.fragment = f
+	alias.pendingImplements = []implementsCheck{}
 	if f.DocString != "" {
 		alias.SetTypeDocString(f.DocString)
 	}
@@ -401,6 +402,19 @@ func (f *FragmentDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		}
 		ok = true
 		f.SetInferredType(f.Alias)
+		// Check the implements clauses that saw this alias empty, in the
+		// module that owns it, before a successful import can be cached.
+		checks := f.Alias.pendingImplements
+		f.Alias.pendingImplements = nil
+		errs := &InferenceErrors{}
+		for _, check := range checks {
+			if err := check.validate(); err != nil {
+				errs.Add(err)
+			}
+		}
+		if errs.HasErrors() {
+			return nil, errs
+		}
 		// As a block's last form, the declaration is null, as Eval says.
 		return hm.NullableTypeVariable{TypeVariable: fresh.Fresh()}, nil
 	})

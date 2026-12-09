@@ -424,17 +424,8 @@ func linkGenericSuper(ctx context.Context, env hm.Env, fresh hm.Fresher, sub, su
 		return err
 	}
 	check := implementsCheck{sub: sub, inst: inst.(*Type), sym: sym}
-	pending, err := check.validate()
-	if err != nil {
+	if err := check.validate(); err != nil {
 		return err
-	}
-	if pending {
-		// A fragment's name is hoisted as an empty record. Recheck its
-		// fields once all fragment bodies have been inferred, even when
-		// this edge was linked from another file or inside a type body.
-		if s, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
-			s.fragmentImplements = append(s.fragmentImplements, check)
-		}
 	}
 	sub.addGenericSuper(super, check.inst.typeArgs)
 	return nil
@@ -448,7 +439,7 @@ type implementsCheck struct {
 // Widening or narrowing sub must preserve this interface view. Even
 // an empty interface is nominal in its arguments; its members alone
 // cannot tell us whether the declaration is sound.
-func (c implementsCheck) validate() (bool, error) {
+func (c implementsCheck) validate() error {
 	sub, inst, sym := c.sub, c.inst, c.sym
 	var err error
 	pending := walkVariance(inst, hm.Covariant, func(v hm.TypeVariable, use varianceUse) bool {
@@ -464,7 +455,12 @@ func (c implementsCheck) validate() (bool, error) {
 		}
 		return true
 	})
-	return pending, err
+	if err == nil && pending != nil {
+		// One unknown record is enough: its completion rechecks the
+		// whole clause and may wait on the next record in turn.
+		pending.pendingImplements = append(pending.pendingImplements, c)
+	}
+	return err
 }
 
 // checkGenericSupersAgree rejects a type that reaches one generic interface

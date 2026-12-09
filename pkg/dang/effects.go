@@ -560,9 +560,6 @@ type effectSolver struct {
 	// top holds the top-level initialization rules' state
 	// (toplevel_order.go).
 	top topOrder
-	// Implements clauses that refer to a fragment whose body was not
-	// inferred when the clause was hoisted.
-	fragmentImplements []implementsCheck
 }
 
 // escapes reports whether closure eff is bound to a parameter that escapes.
@@ -660,11 +657,6 @@ func (s *effectSolver) solve() []error {
 	}
 	s.narrow.checkCaptures(s, errs)
 	s.top.check(errs)
-	for _, check := range s.fragmentImplements {
-		if _, err := check.validate(); err != nil {
-			errs.errs = append(errs.errs, err)
-		}
-	}
 	return errs.errs
 }
 
