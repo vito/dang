@@ -4423,14 +4423,13 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		// but NOT to the environment (they will be ignored by the block)
 		for i := consumed; i < len(b.ExpectedParamTypes); i++ {
 			paramType := b.ExpectedParamTypes[i]
-			// Bind it under a placeholder, not the signature's name, so it
-			// doesn't shadow an outer binding the body uses.
-			localName := fmt.Sprintf("_unused%d", i)
+			// Keep its public key, but give it no local binding. Even a
+			// synthesized name like _unused0 can shadow a real capture.
 			argSchemes = append(argSchemes, Keyed[*hm.Scheme]{
-				Key:   paramKey(i, localName),
+				Key:   paramKey(i, fmt.Sprintf("_unused%d", i)),
 				Value: hm.NewScheme(nil, paramType),
 			})
-			localNames = append(localNames, localName)
+			localNames = append(localNames, "")
 		}
 
 		// Infer the body with parameters in scope. A block invocation target makes

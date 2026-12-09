@@ -2101,6 +2101,9 @@ func (f FunctionValue) BindArgs(ctx context.Context, fnScope ValueScope, args ma
 		local := argName
 		if i < len(f.LocalArgs) {
 			local = f.LocalArgs[i]
+			if local == "" { // a block argument the body ignores
+				continue
+			}
 		}
 		if val, exists := args[argName]; exists {
 			// Handle null values with defaults

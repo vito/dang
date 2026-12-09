@@ -358,6 +358,19 @@ maybeRead(x: Int, readerFirst: Boolean!): Int {
 assert { maybeRead(1, true) == null }
 assert { maybeRead(1, false) == null }
 
+# An ignored block argument has no local name, not even _unused0.
+clearThenReadIgnoring(&read(v: String!): Int, &clear: Int!): Int {
+  clear
+  read("ignored")
+}
+
+captureIgnored(_unused0: Int): Int {
+  if (_unused0 == null) { return -1 }
+  clearThenReadIgnoring(read: { _unused0 }, clear: { _unused0 = null; 0 })
+}
+
+assert { captureIgnored(1) == null }
+
 # Checking a block result must not pin an inferred list element to Int!.
 readMaybe(&read: Int): Int { read }
 
