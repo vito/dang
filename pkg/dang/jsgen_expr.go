@@ -1028,67 +1028,70 @@ func (g *jsGen) call(fn *jsFn, sc *jsScope, c *FunCall) string {
 			v := g.topRef(fn, f, d, false)
 			return g.wrapBreak(fn, v+"("+g.callArgs(fn, sc, c, paramNames(ft))+")")
 		}
-		recvType := f.Receiver.GetInferredType()
-		if md := g.scalarMethod(recvType, f.Field.Name); md != nil {
-			recv := g.expr(fn, sc, f.Receiver)
-			args := g.calleeArgsAfter(fn, sc, c, paramNames(ft), funcBase(md.class.methods[f.Field.Name]), &recv)
-			return g.wrapBreak(fn, g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
-				return md.js + "(" + joinArgs(r, args) + ")"
-			}))
-		}
-		if def, ok := g.builtinMethod(recvType, f.Field.Name); ok {
-			recv := g.expr(fn, sc, f.Receiver)
-			helper := builtinHelper(def)
-			var extra []string
-			if lt, ok := baseType(recvType).(ListType); ok && def.Name == "join" {
-				// Elements join as they display: by their type's shape
-				// where it has Floats (2.0, not 2), which the runtime
-				// can't tell.
-				if s := g.dispShape(sc, lt.Type); s != "0" {
-					helper, extra = "$L.joinAs", []string{s}
-				}
-			}
-			return g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
-				return g.builtinCall(fn, sc, def, helper, r, c, extra)
-			})
-		}
-		if cls, _ := g.classForType(recvType); cls != nil && namedType(recvType).Canonical == nil && cls.isNested(f.Field.Name) {
-			return g.failAt(f, "type %s declared in %s's body, through a value: not supported by the JS backend", f.Field.Name, namedType(recvType).Named)
-		}
-		recv := g.expr(fn, sc, f.Receiver)
-		var out string
-		var callee *FunctionBase
-		if cls, _ := g.classForType(recvType); cls != nil {
-			callee = funcBase(cls.methods[f.Field.Name])
-		}
-		args := g.calleeArgsAfter(fn, sc, c, paramNames(ft), callee, &recv)
-		out = g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
-			if tt := namedType(recvType); tt != nil {
-				if cls := g.classOfType(tt); cls != nil {
-					if cls.getter(f.Field.Name) {
-						return r + jsMember(f.Field.Name)
-					}
-				}
-			}
-			if ft != nil && len(paramNames(ft)) == 0 && ft.Block() == nil && c.BlockArg == nil {
-				if _, isClass := g.classForType(recvType); !isClass {
-					// A zero-parameter interface member is a getter, or a
-					// method whose parameters all have defaults.
-					return "$prop(" + r + ", " + jsQuote(f.Field.Name) + ")"
-				}
-			}
-			member := f.Field.Name
-			if tt := namedType(recvType); tt != nil && tt.Kind == InterfaceKind {
-				// The arguments are in the interface's order.
-				member = g.ifaceMethod(tt, member)
-			}
-			return r + jsMember(member) + "(" + args + ")"
-		})
-		return g.wrapBreak(fn, out)
+		return g.methodCall(fn, sc, c, f, g.expr(fn, sc, f.Receiver))
 	}
 	callee2 := g.exprAuto(fn, sc, c.Fun, false)
 	args := g.argsAfter(fn, sc, c, paramNames(ft), &callee2)
 	return g.wrapBreak(fn, g.paren(callee2)+"("+args+")")
+}
+
+// methodCall lowers an inferred call on an instance. A selection supplies
+// its current element as recv, but uses the very same call as direct syntax.
+func (g *jsGen) methodCall(fn *jsFn, sc *jsScope, c *FunCall, f *Select, recv string) string {
+	recvType := f.Receiver.GetInferredType()
+	ft := jsFnType(c.Fun.GetInferredType())
+	if md := g.scalarMethod(recvType, f.Field.Name); md != nil {
+		args := g.calleeArgsAfter(fn, sc, c, paramNames(ft), funcBase(md.class.methods[f.Field.Name]), &recv)
+		return g.wrapBreak(fn, g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
+			return md.js + "(" + joinArgs(r, args) + ")"
+		}))
+	}
+	if def, ok := g.builtinMethod(recvType, f.Field.Name); ok {
+		helper := builtinHelper(def)
+		var extra []string
+		if lt, ok := baseType(recvType).(ListType); ok && def.Name == "join" {
+			// Elements join as they display: by their type's shape
+			// where it has Floats (2.0, not 2), which the runtime
+			// can't tell.
+			if s := g.dispShape(sc, lt.Type); s != "0" {
+				helper, extra = "$L.joinAs", []string{s}
+			}
+		}
+		return g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
+			return g.builtinCall(fn, sc, def, helper, r, c, extra)
+		})
+	}
+	if cls, _ := g.classForType(recvType); cls != nil && namedType(recvType).Canonical == nil && cls.isNested(f.Field.Name) {
+		return g.failAt(f, "type %s declared in %s's body, through a value: not supported by the JS backend", f.Field.Name, namedType(recvType).Named)
+	}
+	var callee *FunctionBase
+	if cls, _ := g.classForType(recvType); cls != nil {
+		callee = funcBase(cls.methods[f.Field.Name])
+	}
+	args := g.calleeArgsAfter(fn, sc, c, paramNames(ft), callee, &recv)
+	out := g.nullSafe(fn, recv, f.NullableReceiver, func(r string) string {
+		if tt := namedType(recvType); tt != nil {
+			if cls := g.classOfType(tt); cls != nil {
+				if cls.getter(f.Field.Name) {
+					return r + jsMember(f.Field.Name)
+				}
+			}
+		}
+		if ft != nil && len(paramNames(ft)) == 0 && ft.Block() == nil && c.BlockArg == nil {
+			if _, isClass := g.classForType(recvType); !isClass {
+				// A zero-parameter interface member is a getter, or a
+				// method whose parameters all have defaults.
+				return "$prop(" + r + ", " + jsQuote(f.Field.Name) + ")"
+			}
+		}
+		member := f.Field.Name
+		if tt := namedType(recvType); tt != nil && tt.Kind == InterfaceKind {
+			// The arguments are in the interface's order.
+			member = g.ifaceMethod(tt, member)
+		}
+		return r + jsMember(member) + "(" + args + ")"
+	})
+	return g.wrapBreak(fn, out)
 }
 
 func (g *jsGen) classForType(t hm.Type) (*jsClass, bool) {
@@ -2005,23 +2008,19 @@ func (g *jsGen) selectFields(fn *jsFn, sc *jsScope, n SourceLocatable, x string,
 			// A named fragment's field's arguments compile in its
 			// declaration's scope.
 			afn, asc, done := g.fragmentArgs(fn, sc, f)
-			if def, ok := g.builtinMethod(elem, f.Name); ok {
-				v = g.builtinCall(afn, asc, def, builtinHelper(def), x, &FunCall{Args: f.Args}, nil)
+			if call := f.InferredCall; call != nil {
+				v = g.methodCall(afn, asc, call, call.Fun.(*Select), x)
+				memberType = call.GetInferredType()
+			} else if def, ok := g.builtinMethod(elem, f.Name); ok {
+				v = g.builtinCall(afn, asc, def, builtinHelper(def), x, nil, nil)
 				memberType = def.ReturnType
-				ft = nil
-			}
-			switch {
-			case v != "":
-			case len(f.Args) > 0:
-				args := g.callArgs(afn, asc, &FunCall{Args: f.Args}, paramNames(ft))
-				v = x + jsMember(f.Name) + "(" + args + ")"
-			default:
+			} else {
 				v = g.objectMember(fn, n, x, elem, f.Name, true)
+				if ft != nil {
+					memberType = ft.Ret(false)
+				}
 			}
 			done()
-			if ft != nil {
-				memberType = ft.Ret(false)
-			}
 			if f.Selection != nil {
 				if len(f.Selection.InlineFragments) > 0 {
 					v = g.failAt(f.Selection, "nested inline fragments (... on T) on values are not supported")
@@ -2430,4 +2429,3 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 	fn.emit(rootWrite + " = " + expr + ";")
 	return stored
 }
-

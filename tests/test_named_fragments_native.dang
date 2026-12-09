@@ -36,6 +36,19 @@ let shortest(excerptWords: Int!): String! {
 
 assert { shortest(5) == "Hello" }
 
+# A selected call keeps both the named block's slot and the fragment's
+# argument scope. A break in that block exits the call, not the selection.
+type Picker {
+  pick(&body: Int! = { 1 }): Int! { body }
+}
+
+fragment Choice on Picker {{v: pick(body: { break excerptWords + 8 })}}
+
+selected(excerptWords: Int!): Int! { Picker.{{...Choice}}.v }
+
+assert { Picker.pick(body: { 9 }) == 9 }
+assert { selected(100) == 9 }
+
 # Down to the depth, and no further.
 let l = bo.{{...Lineage}}
 print(l)
