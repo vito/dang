@@ -2,10 +2,30 @@ package dang
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestDuplicateDeclarationParameter(t *testing.T) {
+	for _, src := range []string{
+		`f(&x: Int!, &x: String!): String! { x }`,
+		`f(x: Int!, &x: Int!, &body: Int!): Int! { x }`,
+		`type T { new(&x: Int!, x: Int!) { x } }`,
+		`interface I { f(x: Int!, x: Int!): Int! }`,
+		`f(&body(x: Int!, x: Int!): Int!): Int! { 0 }`,
+		`directive @d(x: Int!, x: Int!) on FIELD_DEFINITION`,
+	} {
+		t.Run(src, func(t *testing.T) {
+			_, err := ParseWithRecovery("main.dang", []byte(src))
+			var sourceErr *SourceError
+			require.ErrorAs(t, err, &sourceErr)
+			require.EqualError(t, sourceErr.Inner, `syntax error: duplicate parameter "x"`)
+			require.Equal(t, strings.LastIndex(src, "x:")+1, sourceErr.Location.Column)
+		})
+	}
+}
 
 // TestUnexpectedSyntaxError checks the diagnosis of last resort for a parse
 // failure: the token the parser failed at. It's what a parse error says

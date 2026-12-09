@@ -398,7 +398,7 @@ ScalarToken <- "scalar" !WordChar
 
 NewConstructorDecl <- NewToken _ args:ArgTypes _ block:Block {
   // The last block parameter is the trailing block; others are named.
-  regularArgs, blockParam := splitBlockParams(args.([]*FieldDecl))
+  regularArgs, blockParam := splitBlockParams(c.declarationParams(args))
 
   return &NewConstructorDecl{
     Args: regularArgs,
@@ -488,7 +488,7 @@ TypeAndBlockField <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d
 
 TypeAndArgsAndBlockField <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, nil })* vis:Visibility? _ name:Symbol params:TypeParamList? _ args:ArgTypes _ ColonToken _ type_:Type suffixDirectives:DirectiveApplication* _ block:Block {
   // The last block parameter is the trailing block; others are named.
-  allArgs := args.([]*FieldDecl)
+  allArgs := c.declarationParams(args)
   regularArgs, blockParam := splitBlockParams(allArgs)
 
   allDirectives := append(sliceOf[*DirectiveApplication](prefixDirectives), sliceOf[*DirectiveApplication](suffixDirectives)...)
@@ -545,7 +545,7 @@ HeaderField <- docstring:DocString? field:(TypeAndArgsField / TypeOnlyFunField) 
 TypeAndArgsField <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, nil })* vis:Visibility? _ name:Symbol params:TypeParamList? _ args:ArgTypes _ ColonToken _ type_:Type suffixDirectives:DirectiveApplication* {
   return &FieldDecl{
     Name: name.(*Symbol),
-    Type_: FunTypeNode{args.([]*FieldDecl), type_.(TypeNode)},
+    Type_: FunTypeNode{c.declarationParams(args), type_.(TypeNode)},
     TypeParams: sliceOf[*TypeParam](params),
     Visibility: visOrPublic(vis),
     Directives: append(sliceOf[*DirectiveApplication](prefixDirectives), sliceOf[*DirectiveApplication](suffixDirectives)...),
@@ -679,10 +679,7 @@ ArgWithType <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, nil 
 // omitted by callers; the default is a block literal, like a caller's, or
 // null, which the body checks for.
 BlockParamDecl <- AmpersandToken name:Symbol _ args:ArgTypes? _ ColonToken _ ret:Type def:(_ EqualToken _ b:(BlockArg / Null) { return b, nil })? {
-  var argTypes []*FieldDecl
-  if args != nil {
-    argTypes = args.([]*FieldDecl)
-  }
+  argTypes := c.declarationParams(args)
   c.rejectSecondBlockParam(argTypes, "block")
   var value Node
   if def != nil {
@@ -1537,10 +1534,7 @@ TypeHint <- expr:Term _ DoubleColonToken _ type_:Type {
 DoubleColonToken <- "::"
 
 DirectiveDecl <- DirectiveToken _ name:DirectiveName _ args:ArgTypes? _ OnToken _ locations:DirectiveLocations {
-  var argTypes []*FieldDecl
-  if args != nil {
-    argTypes = args.([]*FieldDecl)
-  }
+  argTypes := c.declarationParams(args)
   return &DirectiveDecl{
     Name: name.(string),
     Args: argTypes,
