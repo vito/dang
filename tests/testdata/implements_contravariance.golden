@@ -1,0 +1,10 @@
+[1m[31mError:[0m Child can't be contravariant in a: it implements Source[[a]!], where a occurs in a covariant position
+  [2m[34m--> errors/implements_contravariance.dang:3:32[0m
+ [2m    |[0m
+ [2m  1 | interface Source[+a] {}[0m
+ [2m  2 | [0m
+ [2m[34m[1m  3 | [0minterface Child[-a] implements Source[[a]!] {}
+[2m                                      [31m^^^^^^[0m
+ [2m  4 | [0m
+ [2m    |[0m
+

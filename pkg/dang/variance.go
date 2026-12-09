@@ -258,8 +258,20 @@ func varianceViolation(t hm.Type, p hm.TypeVariable, declared hm.Variance) *vari
 // variancePositions visits each position of p in t, itself in a position
 // of variance start, until visit returns false.
 func variancePositions(t hm.Type, p hm.TypeVariable, start hm.Variance, visit func(varianceUse) bool) {
+	walkVariance(t, start, func(v hm.TypeVariable, u varianceUse) bool {
+		return v != p || visit(u)
+	})
+}
+
+// walkVariance visits every variable occurrence along with its composed
+// variance, stopping at the first one visit rejects.
+func walkVariance(t hm.Type, start hm.Variance, visit func(hm.TypeVariable, varianceUse) bool) {
 	done := false
-	seen := map[*Type]bool{}
+	type recordPosition struct {
+		record *Type
+		pos    hm.Variance
+	}
+	seen := map[recordPosition]bool{}
 	var walk func(t hm.Type, pos hm.Variance, inside string)
 	walk = func(t hm.Type, pos hm.Variance, inside string) {
 		if done || t == nil {
@@ -267,7 +279,7 @@ func variancePositions(t hm.Type, p hm.TypeVariable, start hm.Variance, visit fu
 		}
 		switch v := t.(type) {
 		case hm.TypeVariable:
-			if v == p && !visit(varianceUse{pos: pos, inside: inside}) {
+			if !visit(v, varianceUse{pos: pos, inside: inside}) {
 				done = true
 			}
 		case hm.NullableTypeVariable:
@@ -311,8 +323,9 @@ func variancePositions(t hm.Type, p hm.TypeVariable, start hm.Variance, visit fu
 			}
 			// An anonymous record type is read for its fields; a named
 			// type's members are its own.
-			if v.Named == "" && v.metaOf == nil && v.importedAs == "" && !seen[v] {
-				seen[v] = true
+			key := recordPosition{v, pos}
+			if v.Named == "" && v.metaOf == nil && v.importedAs == "" && !seen[key] {
+				seen[key] = true
 				walk(v.AsRecord(), pos, inside)
 			}
 		default:

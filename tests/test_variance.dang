@@ -114,6 +114,24 @@ let matched = case (src) {
 }
 assert { matched == "c" }
 
+# A consumed sink consumes its argument, so the two reversals make a
+# covariant interface view. A concrete argument doesn't constrain a at all.
+interface Consumer[-x] {
+  accept(x: x): String!
+}
+
+interface Tag[t] {}
+
+type Feed[+a] implements Consumer[Sink[a]!] & Tag[Int!] {
+  value: a
+
+  accept(x: Sink[a]!): String! { x.take(value) }
+}
+
+let feed: Feed[Animal!]! = Feed(Cat("kit"))
+let consumer: Consumer[Sink[Animal!]!]! = feed
+assert { consumer.accept(anySink) == "took kit" }
+
 # A covariant union of covariant members.
 type Lft[+a] {
   value: a

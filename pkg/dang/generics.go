@@ -392,11 +392,9 @@ func withoutTypeDeclParams(ctx context.Context, t *Type, params []*TypeParam) co
 	return context.WithValue(ctx, scopedTypeVarsKey{}, scoped)
 }
 
-// linkGenericSuper records that sub has super, a generic interface or
-// union, as a supertype for the arguments written (argNodes), which may
-// mention sub's own parameters. It checks that super takes the arguments
-// it's given; a non-generic super takes none, and is linked as before by
-// the caller.
+// linkGenericSuper links an implemented interface for the arguments
+// written, in terms of sub's own parameters. A non-generic interface
+// takes no arguments and is linked by the caller.
 func linkGenericSuper(ctx context.Context, env hm.Env, fresh hm.Fresher, sub, super *Type, sym *Symbol, argNodes []TypeNode) error {
 	if !super.IsGeneric() {
 		if len(argNodes) > 0 {
@@ -422,6 +420,25 @@ func linkGenericSuper(ctx context.Context, env hm.Env, fresh hm.Fresher, sub, su
 		return NewInferError(fmt.Errorf("%s can't implement %s, which implements %s already", sub, super, sub), sym)
 	}
 	inst, err := instantiateNamed(super, args, sym)
+	if err != nil {
+		return err
+	}
+	// Widening or narrowing sub must preserve this interface view. Even
+	// an empty interface is nominal in its arguments; its members alone
+	// cannot tell us whether the declaration is sound.
+	walkVariance(inst, hm.Covariant, func(v hm.TypeVariable, use varianceUse) bool {
+		i := slices.Index(sub.typeParams, v)
+		if i < 0 {
+			err = NewInferError(fmt.Errorf("%s can't implement %s: %s is not a type parameter of %s", sub, inst, v, sub), sym)
+			return false
+		}
+		declared := hm.VarianceAt(sub.variances, i)
+		if declared != hm.Invariant && use.pos != declared {
+			err = NewInferError(fmt.Errorf("%s can't be %s in %s: it implements %s, where %s occurs in %s position", sub, declared, v, inst, v, withArticle(use.pos.String())), sym)
+			return false
+		}
+		return true
+	})
 	if err != nil {
 		return err
 	}
