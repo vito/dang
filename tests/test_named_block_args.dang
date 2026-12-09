@@ -282,6 +282,36 @@ let rc: Clicker! = Reordered
 assert { rc.click(1, 2) { "x" } == "x:1:2" }
 assert { rc.click(1, 2, label: { "y" }) == "y:1:2" }
 
+# A selected call uses the same signature as a direct call, even when its
+# receiver is an interface and the implementation reorders the arguments.
+assert { rc.{{v: click(1, 2, label: { "y" })}}.v == rc.click(1, 2, label: { "y" }) }
+
+labelText: String! { "by reference" }
+
+let clicks = b.{{
+  defaulted: click,
+  literal: click(onClick: { n => n + 2 }, label: { "selected" }),
+  reference: click(label: &labelText),
+  omitted: click(label: null)
+}}
+assert { clicks.defaulted == "ok:0" }
+assert { clicks.literal == "selected:3" }
+assert { clicks.reference == "by reference:0" }
+assert { clicks.omitted == b.click(label: null) }
+
+# The inferred call is shared by the list elements, but each has its own
+# receiver. The same dispatch applies inside a nested selection.
+let buttons = [Button("one"), Button("two")]
+let rows = {{buttons}}.{{
+  buttons.{{
+    value: click(label: { "ok" }),
+    original: click(onClick: { 1 })
+  }}
+}}
+assert { rows.buttons[0].value == "ok:0" }
+assert { rows.buttons[0].original == "one:1" }
+assert { rows.buttons[1].original == "two:1" }
+
 # The trailing block's default sees every parameter: wherever it's declared,
 # `dang fmt` puts it last. (A named block parameter's sees the ones before
 # it, and outer bindings for the names of later ones: see laterDefault.)

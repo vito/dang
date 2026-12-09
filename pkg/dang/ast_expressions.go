@@ -2192,7 +2192,12 @@ type FieldSelection struct {
 	Selection *ObjectSelection // For nested selections like profile.{{bio, avatar}}
 	Loc       *SourceLocation
 
-	// Passed to the synthetic Select used to evaluate this field.
+	// InferredCall is the call resolved against the receiver's static type,
+	// or nil for a field without arguments. Its Select has a type-only
+	// receiver: evaluation supplies the current value in its place.
+	InferredCall *FunCall
+
+	// Passed to the synthetic Select used to evaluate an argumentless field.
 	keepCallable bool
 }
 
@@ -2581,16 +2586,17 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 			Fun: &Select{
 				Receiver: &typedNode{Type: hm.NonNullType{Type: rec}, Loc: field.Loc},
 				Field:    &Symbol{Name: field.Name, Loc: field.Loc},
-				AutoCall: false,
 				Loc:      field.Loc,
 			},
-			Args: field.Args,
-			Loc:  field.Loc,
+			Args:            field.Args,
+			Loc:             field.Loc,
+			selectedThrough: field.Selection != nil,
 		}
 		fieldType, err = funCall.Infer(ctx, env, fresh)
 		if err != nil {
 			return nil, err
 		}
+		field.InferredCall = funCall
 	} else {
 		// No arguments - use symbol directly as before. The name is the
 		// receiver's field, not one in scope, so no type body's field-default
@@ -3175,27 +3181,25 @@ func (o *ObjectSelection) evalFields(recv Value, fields []*FieldSelection, resul
 // equivalent standalone selection would produce.
 func (o *ObjectSelection) evalFieldSelection(recv Value, field *FieldSelection, ctx context.Context, scope ValueScope) (Value, error) {
 	_, fromSelf := o.Receiver.(*SelfKeyword)
-	selectNode := &Select{
-		Receiver: createValueNode(recv),
-		Field:    &Symbol{Name: field.Name, Loc: field.Loc},
-		// With no arguments the field is auto-called when it resolves to a
-		// zero-arity function, mirroring how the type was inferred.
-		AutoCall:     len(field.Args) == 0,
-		Loc:          field.Loc,
-		keepCallable: field.keepCallable,
-		fromSelf:     fromSelf,
-	}
-	// A nested selection selects through the field's result right away.
-	selectedThrough := field.Selection != nil
-	selectNode.selectedThrough = selectedThrough
-
-	var node Node = selectNode
-	if len(field.Args) > 0 {
-		node = &FunCall{
-			Fun:             selectNode,
-			Args:            field.Args,
+	var node Node
+	if field.InferredCall != nil {
+		// List elements evaluate the same field concurrently. Bind the
+		// receiver on local copies, keeping inference's dispatch decisions.
+		call := *field.InferredCall
+		sel := *call.Fun.(*Select)
+		sel.Receiver = createValueNode(recv)
+		sel.fromSelf = fromSelf
+		call.Fun = &sel
+		node = &call
+	} else {
+		node = &Select{
+			Receiver:        createValueNode(recv),
+			Field:           &Symbol{Name: field.Name, Loc: field.Loc},
+			AutoCall:        true,
+			fromSelf:        fromSelf,
 			Loc:             field.Loc,
-			selectedThrough: selectedThrough,
+			keepCallable:    field.keepCallable,
+			selectedThrough: field.Selection != nil,
 		}
 	}
 
