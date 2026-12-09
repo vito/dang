@@ -534,10 +534,34 @@ func planGenericSuper(ctx context.Context, env hm.Env, fresh hm.Fresher, sub, su
 	if err != nil {
 		return nil, err
 	}
-	// Widening or narrowing sub must preserve this interface view. Even
-	// an empty interface is nominal in its arguments; its members alone
-	// cannot tell us whether the declaration is sound.
-	walkVariance(inst, hm.Covariant, func(v hm.TypeVariable, use varianceUse) bool {
+	check := implementsCheck{sub: sub, inst: inst.(*Type), sym: sym}
+	pending, err := check.validate()
+	if err != nil {
+		return nil, err
+	}
+	if pending {
+		// A fragment's name is hoisted as an empty record. Recheck its
+		// fields once all fragment bodies have been inferred, even when
+		// this edge was linked from another file or inside a type body.
+		if s, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
+			s.fragmentImplements = append(s.fragmentImplements, check)
+		}
+	}
+	return check.inst.typeArgs, nil
+}
+
+type implementsCheck struct {
+	sub, inst *Type
+	sym       *Symbol
+}
+
+// Widening or narrowing sub must preserve this interface view. Even
+// an empty interface is nominal in its arguments; its members alone
+// cannot tell us whether the declaration is sound.
+func (c implementsCheck) validate() (bool, error) {
+	sub, inst, sym := c.sub, c.inst, c.sym
+	var err error
+	pending := walkVariance(inst, hm.Covariant, func(v hm.TypeVariable, use varianceUse) bool {
 		i := slices.Index(sub.typeParams, v)
 		if i < 0 {
 			err = NewInferError(fmt.Errorf("%s can't implement %s: %s is not a type parameter of %s", sub, inst, v, sub), sym)
@@ -550,10 +574,7 @@ func planGenericSuper(ctx context.Context, env hm.Env, fresh hm.Fresher, sub, su
 		}
 		return true
 	})
-	if err != nil {
-		return nil, err
-	}
-	return inst.(*Type).typeArgs, nil
+	return pending, err
 }
 
 // inferTypeArgs resolves the type arguments written for a type reference,
