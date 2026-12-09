@@ -343,4 +343,31 @@ safeRead(x: Int): [Int!]! {
 
 assert { safeRead(1) == [5, 5, -1] }
 
+# A fallback needs no outer refinement, regardless of argument order.
+useFallback(x: Int, readerFirst: Boolean!): Int! {
+  if (x == null) { return -1 }
+  if (readerFirst) {
+    clearThenRead(read: { (x) ?? 42 }, clear: { x = null; 0 })
+  } else {
+    clearThenRead(clear: { x = null; 0 }, read: { (x) ?? 42 })
+  }
+}
+
+assert { useFallback(1, true) == 42 }
+assert { useFallback(1, false) == 42 }
+
+# Null-checking a function that needs an argument reads the function, not
+# its result. The parenthesized inner check, not the outer one, guards f(1).
+recheckFunction(readerFirst: Boolean!, &f(n: Int!): Int! = null): Int! {
+  if (f == null) { return -1 }
+  if (readerFirst) {
+    clearThenRead(read: { if ((f) != (null)) { f(1) } else { 7 } }, clear: { f = null; 0 })
+  } else {
+    clearThenRead(clear: { f = null; 0 }, read: { if ((null) != (f)) { f(1) } else { 7 } })
+  }
+}
+
+assert { recheckFunction(true) { n => n } == 7 }
+assert { recheckFunction(false) { n => n } == 7 }
+
 print("Named block argument tests passed!")

@@ -249,9 +249,9 @@ func inferComparisonOperands(ctx context.Context, env hm.Env, fresh hm.Fresher, 
 	// only looked at, not stored: it doesn't escape.
 	lctx, rctx := ctx, ctx
 	if isNullLiteral(right) {
-		lctx = comparingWithNull(ctx, left)
+		lctx = withNullableOperand(withAllowedFn(ctx, unwrapGrouped(left)), left)
 	} else if isNullLiteral(left) {
-		rctx = comparingWithNull(ctx, right)
+		rctx = withNullableOperand(withAllowedFn(ctx, unwrapGrouped(right)), right)
 	}
 	if unboundSymbol(env, left) && !unboundSymbol(env, right) {
 		rt, err := right.Infer(rctx, env, fresh)

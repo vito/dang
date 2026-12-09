@@ -108,6 +108,7 @@ func equalityFacts(check, left, right Node, env hm.Env, isEquality bool) Conditi
 // call might return non-null and the next might return null. To narrow a
 // field or call result, bind it to a local variable first.
 func nullCheckSymbol(a, b Node) string {
+	a, b = unwrapGrouped(a), unwrapGrouped(b)
 	if sym, ok := a.(*Symbol); ok {
 		if _, isNull := b.(*Null); isNull {
 			return sym.Name
@@ -133,6 +134,12 @@ func nonNullType(env hm.Env, sym string) (hm.Type, bool) {
 	t, mono := scheme.Type()
 	if !mono {
 		return nil, false
+	}
+	// A fresh null check on a previously refined name starts a new
+	// refinement of its binding, not of the refined type (which may
+	// already be a non-null function).
+	if prev := activeNarrowing(env, sym); prev != nil && prev.declared != nil {
+		t = prev.declared
 	}
 	// A binding pinned since it was declared narrows from what it is now,
 	// and a? (a possibly-null a) narrows to a!, not a?!.
@@ -227,11 +234,15 @@ func activeNarrowing(env hm.Env, name string) *Narrowing {
 	return nil
 }
 
-type nullCheckOperandKey struct{}
+type nullableOperandKey struct{}
 
-func comparingWithNull(ctx context.Context, operand Node) context.Context {
-	operand = unwrapGrouped(operand)
-	return context.WithValue(withAllowedFn(ctx, operand), nullCheckOperandKey{}, operand)
+// A direct read for a null comparison or the left side of ?? need not use
+// the refinement. Reads *within* the operand may still need it: (x + 1) ?? 0.
+func withNullableOperand(ctx context.Context, operand Node) context.Context {
+	if sym, ok := unwrapGrouped(operand).(*Symbol); ok {
+		return context.WithValue(ctx, nullableOperandKey{}, sym)
+	}
+	return ctx
 }
 
 type assignTargetKey struct{}
@@ -291,9 +302,9 @@ func readNarrowed(ctx context.Context, env hm.Env, name string, node Node, t hm.
 	if target, _ := ctx.Value(assignTargetKey{}).(Node); target == node {
 		return n.declared
 	}
-	// Rechecking the value against null doesn't rely on the old check.
-	// A function-valued name is different: reading it may call it.
-	if operand, _ := ctx.Value(nullCheckOperandKey{}).(Node); operand == node && fnTypeOf(t) == nil {
+	// A comparison with null or a fallback can use the value as declared.
+	// An auto-callable name may be a call rather than a read of the value.
+	if operand, _ := ctx.Value(nullableOperandKey{}).(*Symbol); operand == node && !canAutoCallFunctionType(fnTypeOf(t)) {
 		return n.declared
 	}
 	if n.pos == 0 {
