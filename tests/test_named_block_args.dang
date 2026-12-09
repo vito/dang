@@ -343,6 +343,21 @@ safeRead(x: Int): [Int!]! {
 
 assert { safeRead(1) == [5, 5, -1] }
 
+# Returning x as Int doesn't use the guard's promise that x is non-null.
+clearThenMaybeRead(&read: Int, &clear: Int!): Int { clear; read }
+
+maybeRead(x: Int, readerFirst: Boolean!): Int {
+  if (x == null) { return -1 }
+  if (readerFirst) {
+    clearThenMaybeRead(read: { (x) }, clear: { x = null; 0 })
+  } else {
+    clearThenMaybeRead(clear: { x = null; 0 }, read: { x })
+  }
+}
+
+assert { maybeRead(1, true) == null }
+assert { maybeRead(1, false) == null }
+
 # A fallback needs no outer refinement, regardless of argument order.
 useFallback(x: Int, readerFirst: Boolean!): Int! {
   if (x == null) { return -1 }

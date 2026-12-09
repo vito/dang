@@ -242,11 +242,29 @@ func activeNarrowing(env hm.Env, name string) *Narrowing {
 
 type nullableOperandKey struct{}
 
+type nullableOperand struct {
+	sym  *Symbol
+	want hm.Type // nil for a null test or fallback, which accepts any declared type
+}
+
+// A block returning a bare name can pass the binding through as declared if
+// its result slot accepts that type. Do not widen a generic result that the
+// block is itself being used to infer, or reads inside a result expression.
+func withBlockResult(ctx context.Context, body Node, want hm.Type) context.Context {
+	if b, ok := body.(*Block); ok && len(b.Forms) > 0 {
+		if sym, ok := unwrapGrouped(b.Forms[len(b.Forms)-1]).(*Symbol); ok &&
+			want != nil && knownNullable(want) && len(want.FreeTypeVar()) == 0 {
+			return context.WithValue(ctx, nullableOperandKey{}, nullableOperand{sym, want})
+		}
+	}
+	return ctx
+}
+
 // A direct read for a null comparison or the left side of ?? need not use
 // the refinement. Reads *within* the operand may still need it: (x + 1) ?? 0.
 func withNullableOperand(ctx context.Context, operand Node) context.Context {
 	if sym, ok := unwrapGrouped(operand).(*Symbol); ok {
-		return context.WithValue(ctx, nullableOperandKey{}, sym)
+		return context.WithValue(ctx, nullableOperandKey{}, nullableOperand{sym: sym})
 	}
 	return ctx
 }
@@ -311,9 +329,10 @@ func readNarrowed(ctx context.Context, env hm.Env, name string, node Node, t hm.
 	if target, _ := ctx.Value(assignTargetKey{}).(Node); target == node {
 		return n.declared
 	}
-	// A comparison with null or a fallback can use the value as declared.
-	// An auto-callable name may be a call rather than a read of the value.
-	if operand, _ := ctx.Value(nullableOperandKey{}).(*Symbol); operand == node && !canAutoCallFunctionType(fnTypeOf(t)) {
+	// Do not record a refinement the operand doesn't need. An auto-callable
+	// name may be a call rather than a read of the binding itself.
+	if op, _ := ctx.Value(nullableOperandKey{}).(nullableOperand); op.sym == node &&
+		!canAutoCallFunctionType(fnTypeOf(t)) && (op.want == nil || hm.IsSubtypeOf(n.declared, op.want)) {
 		return n.declared
 	}
 	if n.pos == 0 {

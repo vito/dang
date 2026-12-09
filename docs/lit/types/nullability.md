@@ -263,8 +263,9 @@ The same goes for writes the checker sees less directly:
   Check `x` inside it, or bind the checked value to a local
 - when two callbacks are passed to one call, the callee chooses which runs
   first. If one may set `x` to null, the other can't rely on a check made
-  before the call: check `x` again or use a fallback like `x ?? 42`. The
-  checker counts the write even if the callback immediately breaks
+  before the call: check `x` again or use a fallback like `x ?? 42`. A
+  callback declared `&read: Int` can be passed as `read: { x }`: its caller
+  accepts null. The write counts even if the writing callback immediately breaks
 - a field write evaluates its value before it walks the target's path, so in
   `x.n = v` a value that may set `x` to null (calling such a closure, or a
   block parameter) ends the narrowing of `x` for the write: compute the value

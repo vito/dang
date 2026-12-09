@@ -1,4 +1,4 @@
-3 inference errors:
+5 inference errors:
 
 Error 1:
 [1m[31mError:[0m `x` is checked for null outside callback `read`, but callback `clear` may set it to null first; check it inside the callback or capture the checked value with let
@@ -15,26 +15,52 @@ Error 1:
 
 Error 2:
 [1m[31mError:[0m `x` is checked for null outside callback `read`, but callback `clear` may set it to null first; check it inside the callback or capture the checked value with let
-  [2m[34m--> errors/narrowing_sibling_callbacks.dang:16:21[0m
+  [2m[34m--> errors/narrowing_sibling_callbacks.dang:15:19[0m
  [2m    |[0m
- [2m 14 | unsafeRef(x: Int, enabled: Boolean!): Int! {[0m
- [2m 15 |   if (x == null) { return 0 }[0m
- [2m[34m[1m 16 | [0m  let readX: Int! { x + 1 }
-[2m                           [31m^[0m
- [2m 17 |   if (enabled) { return reverse(clear: { x = null; 0 }, read: &readX) }[0m
- [2m 18 |   1[0m
+ [2m 13 | unsafeResult(x: Int): Int! {[0m
+ [2m 14 |   if (x == null) { return 0 }[0m
+ [2m[34m[1m 15 | [0m  reverse(read: { x }, clear: { x = null; 0 })
+[2m                         [31m^[0m
+ [2m 16 | }[0m
+ [2m 17 | [0m
  [2m    |[0m
 
 
 Error 3:
 [1m[31mError:[0m `x` is checked for null outside callback `read`, but callback `clear` may set it to null first; check it inside the callback or capture the checked value with let
-  [2m[34m--> errors/narrowing_sibling_callbacks.dang:26:23[0m
+  [2m[34m--> errors/narrowing_sibling_callbacks.dang:23:24[0m
  [2m    |[0m
- [2m 24 | unsafeRescue(x: Int, runner: Runner!, enabled: Boolean!): Int! {[0m
- [2m 25 |   if (x == null) { return 0 }[0m
- [2m[34m[1m 26 | [0m  runner.both(read: { x + 1 }) {
+ [2m 21 | unsafeSum(x: Int): Int {[0m
+ [2m 22 |   if (x == null) { return 0 }[0m
+ [2m[34m[1m 23 | [0m  maybeReverse(read: { x + 1 }, clear: { x = null; 0 })
+[2m                              [31m^[0m
+ [2m 24 | }[0m
+ [2m 25 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m `x` is checked for null outside callback `read`, but callback `clear` may set it to null first; check it inside the callback or capture the checked value with let
+  [2m[34m--> errors/narrowing_sibling_callbacks.dang:30:21[0m
+ [2m    |[0m
+ [2m 28 | unsafeRef(x: Int, enabled: Boolean!): Int! {[0m
+ [2m 29 |   if (x == null) { return 0 }[0m
+ [2m[34m[1m 30 | [0m  let readX: Int! { x + 1 }
+[2m                           [31m^[0m
+ [2m 31 |   if (enabled) { return reverse(clear: { x = null; 0 }, read: &readX) }[0m
+ [2m 32 |   1[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m `x` is checked for null outside callback `read`, but callback `clear` may set it to null first; check it inside the callback or capture the checked value with let
+  [2m[34m--> errors/narrowing_sibling_callbacks.dang:40:23[0m
+ [2m    |[0m
+ [2m 38 | unsafeRescue(x: Int, runner: Runner!, enabled: Boolean!): Int! {[0m
+ [2m 39 |   if (x == null) { return 0 }[0m
+ [2m[34m[1m 40 | [0m  runner.both(read: { x + 1 }) {
 [2m                             [31m^[0m
- [2m 27 |     if (enabled) {[0m
- [2m 28 |       x = null[0m
+ [2m 41 |     if (enabled) {[0m
+ [2m 42 |       x = null[0m
  [2m    |[0m
 
