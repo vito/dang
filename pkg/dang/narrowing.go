@@ -83,7 +83,7 @@ func equalityFacts(check, left, right Node, env hm.Env, isEquality bool) Conditi
 	if sym == "" {
 		return ConditionFacts{}
 	}
-	nonNull, ok := nonNullType(env, sym)
+	nonNull, ok := nullCheckedType(env, sym)
 	if !ok {
 		return ConditionFacts{}
 	}
@@ -122,6 +122,18 @@ func nullCheckSymbol(a, b Node) string {
 	return ""
 }
 
+// A direct comparison with null can renew a refinement of an optional
+// function that takes arguments: it checks the binding itself, not a call's
+// result. A case value arm, by contrast, matches a previously read operand.
+func nullCheckedType(env hm.Env, sym string) (hm.Type, bool) {
+	if prev := activeNarrowing(env, sym); prev != nil {
+		if nfn, ok := prev.declared.(hm.NullableFunctionType); ok && !canAutoCallFunctionType(nfn.Fn) {
+			return nfn.Fn, true
+		}
+	}
+	return nonNullType(env, sym)
+}
+
 // nonNullType returns the NonNull version of a symbol's current type, or
 // false if the symbol isn't in scope or its type can't be narrowed. A
 // function-typed symbol (e.g. a zero-arity computed member, auto-called on
@@ -134,12 +146,6 @@ func nonNullType(env hm.Env, sym string) (hm.Type, bool) {
 	t, mono := scheme.Type()
 	if !mono {
 		return nil, false
-	}
-	// A fresh null check on a previously refined name starts a new
-	// refinement of its binding, not of the refined type (which may
-	// already be a non-null function).
-	if prev := activeNarrowing(env, sym); prev != nil && prev.declared != nil {
-		t = prev.declared
 	}
 	// A binding pinned since it was declared narrows from what it is now,
 	// and a? (a possibly-null a) narrows to a!, not a?!.
@@ -261,7 +267,10 @@ func noteAssignment(ctx context.Context, env hm.Env, target Node, valueType hm.T
 	if log == nil {
 		return
 	}
-	if _, nonNull := valueType.(hm.NonNullType); nonNull {
+	// Function values are non-null without an explicit NonNullType wrapper;
+	// a function that may be null has a distinct NullableFunctionType.
+	switch valueType.(type) {
+	case hm.NonNullType, *hm.FunctionType:
 		return
 	}
 	var frame TypeScope

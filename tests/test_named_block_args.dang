@@ -370,4 +370,14 @@ recheckFunction(readerFirst: Boolean!, &f(n: Int!): Int! = null): Int! {
 assert { recheckFunction(true) { n => n } == 7 }
 assert { recheckFunction(false) { n => n } == 7 }
 
+# A definite function reference replaces f without clearing it.
+inc(n: Int!): Int! { n + 1 }
+
+replaceFunction(&f(n: Int!): Int! = null): Int! {
+  if (f == null) { return -1 }
+  clearThenRead(read: { f(1) }, clear: { f = &inc; 0 })
+}
+
+assert { replaceFunction { n => n } == 2 }
+
 print("Named block argument tests passed!")
