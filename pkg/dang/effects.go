@@ -573,6 +573,9 @@ type effectSolver struct {
 	// Direct declarations whose bodies need no numeric choice. A write
 	// rules out that proof for this binding, even if checked first.
 	numberIndependent map[effTarget]numericProof
+	// Implements clauses that refer to a fragment whose body was not
+	// inferred when the clause was hoisted.
+	fragmentImplements []implementsCheck
 }
 
 // escapes reports whether closure eff is bound to a parameter that escapes.
@@ -671,6 +674,11 @@ func (s *effectSolver) solve() []error {
 	s.narrow.checkCaptures(s, errs)
 	s.top.check(errs)
 	s.checkNumericCalls(errs)
+	for _, check := range s.fragmentImplements {
+		if _, err := check.validate(); err != nil {
+			errs.errs = append(errs.errs, err)
+		}
+	}
 	return errs.errs
 }
 

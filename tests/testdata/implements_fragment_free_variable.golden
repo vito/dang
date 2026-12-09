@@ -1,0 +1,11 @@
+[1m[31mError:[0m Top can't implement Slot[Shape!]: t is not a type parameter of Top
+  [2m[34m--> errors/implements_fragment_free_variable.dang:8:21[0m
+ [2m    |[0m
+ [2m  6 | [0m
+ [2m  7 | # The shape is still empty when this implements clause is hoisted.[0m
+ [2m[34m[1m  8 | [0mtype Top implements Slot[Shape!] {}
+[2m                           [31m^^^^[0m
+ [2m  9 | [0m
+ [2m 10 | fragment Shape on Row {{v: empty(1)}}[0m
+ [2m    |[0m
+
