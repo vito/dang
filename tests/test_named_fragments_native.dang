@@ -49,6 +49,21 @@ let byline(x: AuthorBits!): String! { x.name + " wrote " + toString(x.posts.leng
 
 assert { byline(a) == "Ann wrote 1" }
 
+# A hoisted implementation may use a fragment whose selection resolves
+# a generic method's argument and result to a concrete type.
+interface Slot[t] { value: t }
+
+type Cell implements Slot[Shape!] { value: Shape! }
+
+type Row {
+  echo[t](x: t): t { x }
+}
+
+fragment Shape on Row {{v: echo(7)}}
+
+let cell: Slot[Shape!]! = Cell(Row.{{...Shape}})
+assert { cell.value.v == 7 }
+
 # A fragment in a function sees its locals.
 let excerpts(n: Int!): [String!]! {
   fragment Short on Post {{short: excerpt(n)}}
