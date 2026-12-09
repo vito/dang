@@ -859,11 +859,13 @@ func (g *jsGen) ifaceMethod(tt *Type, name string) string {
 		}
 		return alias
 	}
-	want := paramNames(jsFnType(memberType(iface, name)))
+	ft := jsFnType(memberType(iface, name))
+	want := paramNames(ft)
+	block := ft != nil && ft.Block() != nil
 	alias := ""
-	if len(want) > 1 {
+	if len(want) != 0 || block {
 		for _, d := range g.ifaceClasses(iface) {
-			if f := declMethod(d, name); f != nil && !sameParamOrder(f, want) {
+			if f := declMethod(d, name); f != nil && !sameParamOrder(f, want, block) {
 				alias = fmt.Sprintf("$%s$i%d", name, len(g.aliasOrder))
 				g.aliasOrder = append(g.aliasOrder, key)
 				break
@@ -907,10 +909,10 @@ func declMethod(d *jsDecl, name string) *FunDecl {
 	return nil
 }
 
-// sameParamOrder reports whether f takes the parameters want names first,
-// in that order.
-func sameParamOrder(f *FunDecl, want []string) bool {
-	if len(f.Args) < len(want) {
+// sameParamOrder reports whether each argument the interface can pass is
+// already in its implementation slot, including the block after want.
+func sameParamOrder(f *FunDecl, want []string, block bool) bool {
+	if len(f.Args) < len(want) || (block && len(f.Args) != len(want)) {
 		return false
 	}
 	for i, name := range want {
