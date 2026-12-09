@@ -358,6 +358,19 @@ maybeRead(x: Int, readerFirst: Boolean!): Int {
 assert { maybeRead(1, true) == null }
 assert { maybeRead(1, false) == null }
 
+# Checking a block result must not pin an inferred list element to Int!.
+readMaybe(&read: Int): Int { read }
+
+appendMaybe(y: Int): [Int]! {
+  let xs = []
+  let x = xs[0]
+  if (x != null) { readMaybe { x } }
+  xs += [y]
+  xs
+}
+
+assert { appendMaybe(null) == [null] }
+
 # A fallback needs no outer refinement, regardless of argument order.
 useFallback(x: Int, readerFirst: Boolean!): Int! {
   if (x == null) { return -1 }

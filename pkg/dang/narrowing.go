@@ -247,6 +247,17 @@ type nullableOperand struct {
 	want hm.Type // nil for a null test or fallback, which accepts any declared type
 }
 
+// acceptsDeclared asks about a type that's already known. Widening a read
+// whose source is still being inferred could pin a shared weak variable
+// differently at the handoff (for instance the element of an empty list).
+func (op nullableOperand) acceptsDeclared(t hm.Type) bool {
+	if op.want == nil {
+		return true
+	}
+	t = hm.ResolveWeak(t)
+	return len(t.FreeTypeVar()) == 0 && hm.IsSubtypeOf(t, op.want)
+}
+
 // A block returning a bare name can pass the binding through as declared if
 // its result slot accepts that type. Do not widen a generic result that the
 // block is itself being used to infer, or reads inside a result expression.
@@ -332,7 +343,7 @@ func readNarrowed(ctx context.Context, env hm.Env, name string, node Node, t hm.
 	// Do not record a refinement the operand doesn't need. An auto-callable
 	// name may be a call rather than a read of the binding itself.
 	if op, _ := ctx.Value(nullableOperandKey{}).(nullableOperand); op.sym == node &&
-		!canAutoCallFunctionType(fnTypeOf(t)) && (op.want == nil || hm.IsSubtypeOf(n.declared, op.want)) {
+		!canAutoCallFunctionType(fnTypeOf(t)) && op.acceptsDeclared(n.declared) {
 		return n.declared
 	}
 	if n.pos == 0 {
