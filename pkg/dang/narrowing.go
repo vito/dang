@@ -240,42 +240,35 @@ func activeNarrowing(env hm.Env, name string) *Narrowing {
 	return nil
 }
 
-type nullableOperandKey struct{}
-
-type nullableOperand struct {
-	sym  *Symbol
-	want hm.Type // nil for a null test or fallback, which accepts any declared type
-}
-
-// acceptsDeclared asks about a type that's already known. Widening a read
-// whose source is still being inferred could pin a shared weak variable
-// differently at the handoff (for instance the element of an empty list).
-func (op nullableOperand) acceptsDeclared(t hm.Type) bool {
-	if op.want == nil {
-		return true
+// For { x } at a concrete nullable result slot, use x as declared if it
+// already fits. Neither side should need inference: widening an unresolved
+// type can change which constraints a later read or write contributes. A
+// longer body may merge its tail with another result (continue value).
+func withBlockResult(ctx context.Context, env hm.Env, body Node, want hm.Type) context.Context {
+	b, ok := body.(*Block)
+	if !ok || len(b.Forms) != 1 {
+		return ctx
 	}
-	t = hm.ResolveWeak(t)
-	return len(t.FreeTypeVar()) == 0 && hm.IsSubtypeOf(t, op.want)
-}
-
-// A block returning a bare name can pass the binding through as declared if
-// its result slot accepts that type. Do not widen a generic result that the
-// block is itself being used to infer, or reads inside a result expression.
-func withBlockResult(ctx context.Context, body Node, want hm.Type) context.Context {
-	if b, ok := body.(*Block); ok && len(b.Forms) > 0 {
-		if sym, ok := unwrapGrouped(b.Forms[len(b.Forms)-1]).(*Symbol); ok &&
-			want != nil && knownNullable(want) && len(want.FreeTypeVar()) == 0 {
-			return context.WithValue(ctx, nullableOperandKey{}, nullableOperand{sym, want})
+	sym, ok := unwrapGrouped(b.Forms[0]).(*Symbol)
+	if !ok || want == nil || !knownNullable(want) || len(want.FreeTypeVar()) != 0 {
+		return ctx
+	}
+	if n := activeNarrowing(env, sym.Name); n != nil && n.declared != nil {
+		t := hm.ResolveWeak(n.declared)
+		if len(t.FreeTypeVar()) == 0 && hm.IsSubtypeOf(t, want) {
+			return withNullableOperand(ctx, sym)
 		}
 	}
 	return ctx
 }
 
+type nullableOperandKey struct{}
+
 // A direct read for a null comparison or the left side of ?? need not use
 // the refinement. Reads *within* the operand may still need it: (x + 1) ?? 0.
 func withNullableOperand(ctx context.Context, operand Node) context.Context {
 	if sym, ok := unwrapGrouped(operand).(*Symbol); ok {
-		return context.WithValue(ctx, nullableOperandKey{}, nullableOperand{sym: sym})
+		return context.WithValue(ctx, nullableOperandKey{}, sym)
 	}
 	return ctx
 }
@@ -340,10 +333,9 @@ func readNarrowed(ctx context.Context, env hm.Env, name string, node Node, t hm.
 	if target, _ := ctx.Value(assignTargetKey{}).(Node); target == node {
 		return n.declared
 	}
-	// Do not record a refinement the operand doesn't need. An auto-callable
-	// name may be a call rather than a read of the binding itself.
-	if op, _ := ctx.Value(nullableOperandKey{}).(nullableOperand); op.sym == node &&
-		!canAutoCallFunctionType(fnTypeOf(t)) && op.acceptsDeclared(n.declared) {
+	// A comparison with null or a fallback can use the value as declared.
+	// An auto-callable name may be a call rather than a read of the value.
+	if operand, _ := ctx.Value(nullableOperandKey{}).(*Symbol); operand == node && !canAutoCallFunctionType(fnTypeOf(t)) {
 		return n.declared
 	}
 	if n.pos == 0 {

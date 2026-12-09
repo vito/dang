@@ -371,6 +371,23 @@ appendMaybe(y: Int): [Int]! {
 
 assert { appendMaybe(null) == [null] }
 
+# A continue result can share an inferred type with another binding.
+appendAfterContinue(x: Int, flag: Boolean!): [Int!]! {
+  let xs = []
+  if (x != null) {
+    xs.each { w =>
+      readMaybe {
+        if (flag) { continue w }
+        x
+      }
+    }
+  }
+  xs += [1]
+  xs
+}
+
+assert { appendAfterContinue(1, true) == [1] }
+
 # A fallback needs no outer refinement, regardless of argument order.
 useFallback(x: Int, readerFirst: Boolean!): Int! {
   if (x == null) { return -1 }

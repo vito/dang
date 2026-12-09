@@ -4450,7 +4450,8 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		fr.block = true
 		fr.toDang = b.toDang
 		fr.entryBreak = currentInferBreakTarget(ctx)
-		bodyType, err := b.BodyNode.Infer(withBlockResult(bodyCtx, b.BodyNode, b.ExpectedReturnType), newEnv, fresh)
+		bodyCtx = withBlockResult(bodyCtx, newEnv, b.BodyNode, b.ExpectedReturnType)
+		bodyType, err := b.BodyNode.Infer(bodyCtx, newEnv, fresh)
 		endBlockSkips(fr)
 		if err != nil {
 			return nil, fmt.Errorf("BlockArg body: %w", err)
