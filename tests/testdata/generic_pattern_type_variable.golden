@@ -1,0 +1,11 @@
+[1m[31mError:[0m pattern Box[String!]! can't be told apart from other Box values: a value of type a may be a Box of any type arguments, and values don't carry them
+  [2m[34m--> errors/generic_pattern_type_variable.dang:9:8[0m
+ [2m    |[0m
+ [2m  7 |   let v = if (flag) { Box("hi") } else { x }[0m
+ [2m  8 |   case (v) {[0m
+ [2m[34m[1m  9 | [0m    b: Box[String!]! => b.value
+[2m              [31m^^^^^^^^^^^^^[0m
+ [2m 10 |     else => "other"[0m
+ [2m 11 |   }[0m
+ [2m    |[0m
+

@@ -100,4 +100,28 @@ itemOf(s: Sized[Int!]!): Int! {
 
 assert { itemOf(Single(3)) == 3 }
 
+# An option that may share values with a generic interface, without saying
+# its arguments, is taken by an earlier arm.
+interface Labeled {
+  label: String!
+}
+
+type Tagged implements Container[String!] & Labeled {
+  item: String!
+  label: String!
+}
+
+itemOrLabel(flag: Boolean!): String! {
+  let c: Container[Int!]! = IntBox(5)
+  let l: Labeled! = Tagged("item", "label")
+  let v = if (flag) { c } else { l }
+  case (v) {
+    l: Labeled! => l.label
+    c: Container[Int!]! => toString(c.item + 1)
+  }
+}
+
+assert { itemOrLabel(true) == "6" }
+assert { itemOrLabel(false) == "label" }
+
 print("generic interfaces ok")

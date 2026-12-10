@@ -682,42 +682,32 @@ func instantiateNamed(t *Type, args []hm.Type, node SourceLocatable) (hm.Type, e
 // Node[Int!] that any Const[x] implements, `Const[String!]` would also
 // match a Const[Int!].
 //
+// operands lists the types the operand's values may have where the pattern
+// is tried (see patternOperandLeaves).
+//
 // A list, map or record pattern holds to the same rule for what it holds.
 // Such a value matches by the element types it recorded where it was built,
-// but one built where they weren't known (in a generic body, say) matches by
-// its elements, each by its origin (see recordedFits): `[Box[String!]!]!`
-// would take a list of Box[Int!] that a `[Box[String!]!]! | [Box[Int!]!]!`
-// operand may hold. So each element pattern is checked against the element
-// types of every list, map or record the operand may be.
-func checkPatternArgsDetermined(pattern, operand hm.Type) error {
+// but where those don't settle it (they still hold type variables, or fit
+// no arm of an exhaustive case: see recordedFits and Case.Eval) it matches
+// by its elements, each by its origin: `[Box[String!]!]!` would take a list
+// of Box[Int!] that a `[Box[String!]!]! | [Box[Int!]!]!` operand may hold.
+// So each element pattern is checked against the element types of every
+// list, map or record the operand may be.
+func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type) error {
 	if opts, ok := unionOptions(pattern); ok {
 		// An inline union pattern takes what any of its options does.
 		for _, p := range opts {
-			if err := checkPatternArgsDetermined(p, operand); err != nil {
+			if err := checkPatternArgsDetermined(p, operands); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
 	if elem, ok := listElementTarget(pattern); ok {
-		for _, o := range patternOperandLeaves(operand) {
-			if oe, ok := listElementTarget(o); ok {
-				if err := checkPatternArgsDetermined(elem, oe); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+		return checkElementPatternArgs(elem, operands, listElementTarget)
 	}
 	if val, ok := mapValueTarget(pattern); ok {
-		for _, o := range patternOperandLeaves(operand) {
-			if ov, ok := mapValueTarget(o); ok {
-				if err := checkPatternArgsDetermined(val, ov); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+		return checkElementPatternArgs(val, operands, mapValueTarget)
 	}
 	pmod, ok := unwrapNonNull(pattern).(*Type)
 	if !ok {
@@ -725,23 +715,30 @@ func checkPatternArgsDetermined(pattern, operand hm.Type) error {
 	}
 	if isRecordModule(pmod) {
 		want := canonicalModule(pmod).AsRecord().Fields
-		for _, o := range patternOperandLeaves(operand) {
-			om, ok := unwrapNonNull(o).(*Type)
-			if !ok || !isRecordModule(om) {
-				continue
-			}
-			// Only a record of the pattern's fields can match it.
-			have := canonicalModule(om).AsRecord().Fields
-			if !slices.EqualFunc(want, have, func(w, h Keyed[*hm.Scheme]) bool { return w.Key == h.Key }) {
+		for _, o := range operands {
+			var have []Keyed[*hm.Scheme]
+			if om, ok := unwrapNonNull(o).(*Type); ok && isRecordModule(om) {
+				// Only a record of the pattern's fields can match it.
+				have = canonicalModule(om).AsRecord().Fields
+				if !slices.EqualFunc(want, have, func(w, h Keyed[*hm.Scheme]) bool { return w.Key == h.Key }) {
+					continue
+				}
+			} else if !isRigidTypeVar(o) {
 				continue
 			}
 			for i := range want {
-				wt, wmono := want[i].Value.Type()
-				ht, hmono := have[i].Value.Type()
-				if !wmono || !hmono {
+				wt, mono := want[i].Value.Type()
+				if !mono {
 					continue
 				}
-				if err := checkPatternArgsDetermined(wt, ht); err != nil {
+				// A value of a type variable may be a record of any fields.
+				ht := o
+				if have != nil {
+					if ht, mono = have[i].Value.Type(); !mono {
+						continue
+					}
+				}
+				if err := checkPatternArgsDetermined(wt, patternOperandLeaves(ht)); err != nil {
 					return err
 				}
 			}
@@ -756,7 +753,7 @@ func checkPatternArgsDetermined(pattern, operand hm.Type) error {
 		// A union pattern matches its members' values, each by its own
 		// origin: each must be told apart.
 		for _, m := range pmod.GetMembers() {
-			if err := checkPatternArgsDetermined(m.(hm.Type), operand); err != nil {
+			if err := checkPatternArgsDetermined(m.(hm.Type), operands); err != nil {
 				return err
 			}
 		}
@@ -769,8 +766,11 @@ func checkPatternArgsDetermined(pattern, operand hm.Type) error {
 		fresh[i] = vars[i]
 	}
 	erased := hm.NonNullType{Type: origin.Instantiate(fresh)}
-	for _, o := range patternOperandLeaves(operand) {
+	for _, o := range operands {
 		o = hm.NonNullType{Type: unwrapNonNull(o)}
+		if isRigidTypeVar(o) {
+			return fmt.Errorf("pattern %s can't be told apart from other %s values: a value of type %s may be a %s of any type arguments, and values don't carry them", pattern, origin, unwrapNonNull(o), origin)
+		}
 		// What a value of the option that has the pattern's origin says
 		// of its arguments: the option is a supertype of the origin's
 		// instances (an Either[String!, Int!] of Lft[String!]), or, for an
@@ -785,7 +785,7 @@ func checkPatternArgsDetermined(pattern, operand hm.Type) error {
 			// match, whatever the arguments. One that might, by origin,
 			// without saying what its arguments are, can.
 			if om, ok := unwrapNonNull(o).(*Type); ok && mayHoldOrigin(om, origin) {
-				return fmt.Errorf("pattern %s can't be told apart from other %s values: a %s doesn't say what %s's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic", pattern, origin, o, origin)
+				return fmt.Errorf("pattern %s can't be told apart from other %s values: a %s may be a %s too, without saying what its type arguments are, and values don't carry them; match %s in an earlier arm, or match a type that isn't generic", pattern, origin, o, origin, o)
 			}
 			continue
 		}
@@ -814,6 +814,38 @@ func checkPatternArgsDetermined(pattern, operand hm.Type) error {
 		}
 	}
 	return nil
+}
+
+// checkElementPatternArgs checks elem, the element pattern of a list or map
+// pattern, against the elements of each of the operands that elementOf says
+// is such a list or map (see checkPatternArgsDetermined).
+func checkElementPatternArgs(elem hm.Type, operands []hm.Type, elementOf func(hm.Type) (hm.Type, bool)) error {
+	for _, o := range operands {
+		oe, ok := elementOf(o)
+		if !ok {
+			if !isRigidTypeVar(o) {
+				continue
+			}
+			// A value of a type variable may hold elements of any type.
+			oe = o
+		}
+		if err := checkPatternArgsDetermined(elem, patternOperandLeaves(oe)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// isRigidTypeVar reports whether t is a type variable of the generic
+// declaration being checked: a type its callers pick, so any type at all.
+func isRigidTypeVar(t hm.Type) bool {
+	switch v := unwrapNonNull(t).(type) {
+	case hm.TypeVariable:
+		return v.IsRigid()
+	case hm.NullableTypeVariable:
+		return v.TypeVariable.IsRigid()
+	}
+	return false
 }
 
 // mayHoldOrigin reports whether a value of o, an operand option that isn't
@@ -854,6 +886,25 @@ func patternOperandLeaves(operand hm.Type) []hm.Type {
 		return out
 	}
 	return []hm.Type{operand}
+}
+
+// patternOperandLeavesPast is patternOperandLeaves for an arm tried after
+// the prior ones: without the options an earlier arm names itself, whose
+// values that arm takes, every one. Only named types are left out: a list,
+// map or record matches an arm by the type it recorded, which its static
+// type doesn't promise.
+func patternOperandLeavesPast(operand hm.Type, prior []*CaseClause) []hm.Type {
+	return slices.DeleteFunc(patternOperandLeaves(operand), func(o hm.Type) bool {
+		om, ok := unwrapNonNull(o).(*Type)
+		if !ok || isRecordModule(om) {
+			return false
+		}
+		o = hm.NonNullType{Type: om}
+		return slices.ContainsFunc(prior, func(p *CaseClause) bool {
+			pm, ok := unwrapNonNull(p.matchType).(*Type)
+			return ok && !isRecordModule(pm) && typeFits(o, p.matchType) && typeFits(p.matchType, o)
+		})
+	})
 }
 
 func applyAll(ts []hm.Type, subs hm.Subs) []hm.Type {

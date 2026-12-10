@@ -145,7 +145,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			var caseType hm.Type
 			if clause.IsTypePattern() {
 				// Type pattern clause: binding: TypeName! => expr
-				if err := c.inferTypePatternClause(ctx, env, fresh, clause, exprType); err != nil {
+				if err := c.inferTypePatternClause(ctx, env, fresh, clause, exprType, priorPatterns); err != nil {
 					return nil, err
 				}
 				if err := checkClauseReachable(clause, nil, priorPatterns); err != nil {
@@ -400,8 +400,9 @@ func (c *Case) coversAllMembers(exprType hm.Type) bool {
 // type and resolves the type the arm matches and binds: on decoded data, the
 // type whose shape the data must have (decodedPatternType); on anything
 // else, a type that some value of the operand's type may inhabit
-// (matchType), such as a member of a union operand.
-func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.Fresher, clause *CaseClause, exprType hm.Type) error {
+// (matchType), such as a member of a union operand. prior holds the type
+// pattern clauses tried before this one.
+func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.Fresher, clause *CaseClause, exprType hm.Type, prior []*CaseClause) error {
 	if _, ok := env.(TypeScope); !ok {
 		return NewInferError(fmt.Errorf("type patterns require a module environment"), clause)
 	}
@@ -494,7 +495,7 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 		}
 		return NewInferError(fmt.Errorf("pattern %s can't match a value of type %s", t, exprType), clause.patternNode())
 	}
-	if err := checkPatternArgsDetermined(t, exprType); err != nil {
+	if err := checkPatternArgsDetermined(t, patternOperandLeavesPast(exprType, prior)); err != nil {
 		return NewInferError(err, clause.patternNode())
 	}
 	if mod, ok := unwrapNonNull(t).(*Type); ok && !isRecordModule(mod) {

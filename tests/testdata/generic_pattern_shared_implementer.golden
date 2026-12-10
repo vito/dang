@@ -1,4 +1,4 @@
-[1m[31mError:[0m pattern Read[Int!]! can't be told apart from other Read values: a Named! doesn't say what Read's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic
+[1m[31mError:[0m pattern Read[Int!]! can't be told apart from other Read values: a Named! may be a Read too, without saying what its type arguments are, and values don't carry them; match Named! in an earlier arm, or match a type that isn't generic
   [2m[34m--> errors/generic_pattern_shared_implementer.dang:24:8[0m
  [2m    |[0m
  [2m 22 |   let v = if (flag) { r } else { n }[0m

@@ -539,6 +539,24 @@ pick(flag: Boolean!): Int! {
 }
 ```
 
+The same goes for a generic type named inside a list, map or record
+pattern, checked against what the operand's lists, maps and records hold:
+
+```dang-failure
+pickAll(flag: Boolean!): Int! {
+  let v = if (flag) { [Box(1)] } else { [Box("s")] }
+  case (v) {
+    bs: [Box[Int!]!]! => 1
+    else => 0
+  }
+}
+```
+
+A pattern on a generic interface is also refused while the operand may be
+of another interface, as a type can implement both without the operand's
+type saying for which arguments. Match that interface in an earlier arm
+first.
+
 Variance doesn't let a pattern pick out a narrower instance. A `Cmd[Msg!]`
 may hold a `Cmd[Add!]`, but nothing at runtime says so:
 

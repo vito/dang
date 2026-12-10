@@ -4,8 +4,8 @@ type Box[a] {
 
 wrap[a](v: a): [Box[a]!]! { [Box(v)] }
 
-# A list built in a generic body is matched by its elements, which don't
-# tell a Box[String!] from a Box[Int!].
+# Where the element type a list recorded doesn't settle an arm, its elements
+# do, and they don't tell a Box[String!] from a Box[Int!].
 describe(flag: Boolean!): String! {
   let v = if (flag) { wrap("hi") } else { wrap(4) }
   case (v) {

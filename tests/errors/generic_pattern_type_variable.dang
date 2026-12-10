@@ -1,0 +1,12 @@
+type Box[a] {
+  value: a
+}
+
+# A value of the function's type variable may be a Box of anything.
+pick[a](x: a!, flag: Boolean!): String! {
+  let v = if (flag) { Box("hi") } else { x }
+  case (v) {
+    b: Box[String!]! => b.value
+    else => "other"
+  }
+}
