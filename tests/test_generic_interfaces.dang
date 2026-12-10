@@ -124,4 +124,29 @@ itemOrLabel(flag: Boolean!): String! {
 assert { itemOrLabel(true) == "6" }
 assert { itemOrLabel(false) == "label" }
 
+# So is one that has the shape of the earlier arm's interface.
+interface Titled {
+  label: String!
+  title: String!
+}
+
+type Chapter implements Container[String!] & Titled {
+  item: String!
+  label: String!
+  title: String!
+}
+
+itemOrTitle(flag: Boolean!): String! {
+  let c: Container[Int!]! = IntBox(5)
+  let t: Titled! = Chapter("item", "label", "title")
+  let v = if (flag) { c } else { t }
+  case (v) {
+    l: Labeled! => l.label
+    c: Container[Int!]! => toString(c.item + 1)
+  }
+}
+
+assert { itemOrTitle(true) == "6" }
+assert { itemOrTitle(false) == "label" }
+
 print("generic interfaces ok")

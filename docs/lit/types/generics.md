@@ -555,7 +555,7 @@ pickAll(flag: Boolean!): Int! {
 A pattern on a generic interface is also refused while the operand may be
 of another interface, as a type can implement both without the operand's
 type saying for which arguments. Match that interface in an earlier arm
-first.
+first; if it is generic too, no pattern tells the two apart.
 
 Variance doesn't let a pattern pick out a narrower instance. A `Cmd[Msg!]`
 may hold a `Cmd[Add!]`, but nothing at runtime says so:

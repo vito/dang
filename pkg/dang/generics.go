@@ -692,12 +692,13 @@ func instantiateNamed(t *Type, args []hm.Type, node SourceLocatable) (hm.Type, e
 // by its elements, each by its origin: `[Box[String!]!]!` would take a list
 // of Box[Int!] that a `[Box[String!]!]! | [Box[Int!]!]!` operand may hold.
 // So each element pattern is checked against the element types of every
-// list, map or record the operand may be.
-func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type) error {
+// list, map or record the operand may be; nested is set for those, which no
+// arm of their own can take first.
+func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type, nested bool) error {
 	if opts, ok := unionOptions(pattern); ok {
 		// An inline union pattern takes what any of its options does.
 		for _, p := range opts {
-			if err := checkPatternArgsDetermined(p, operands); err != nil {
+			if err := checkPatternArgsDetermined(p, operands, nested); err != nil {
 				return err
 			}
 		}
@@ -738,7 +739,7 @@ func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type) error {
 						continue
 					}
 				}
-				if err := checkPatternArgsDetermined(wt, patternOperandLeaves(ht)); err != nil {
+				if err := checkPatternArgsDetermined(wt, patternOperandLeaves(ht), true); err != nil {
 					return err
 				}
 			}
@@ -753,7 +754,7 @@ func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type) error {
 		// A union pattern matches its members' values, each by its own
 		// origin: each must be told apart.
 		for _, m := range pmod.GetMembers() {
-			if err := checkPatternArgsDetermined(m.(hm.Type), operands); err != nil {
+			if err := checkPatternArgsDetermined(m.(hm.Type), operands, nested); err != nil {
 				return err
 			}
 		}
@@ -785,7 +786,15 @@ func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type) error {
 			// match, whatever the arguments. One that might, by origin,
 			// without saying what its arguments are, can.
 			if om, ok := unwrapNonNull(o).(*Type); ok && mayHoldOrigin(om, origin) {
-				return fmt.Errorf("pattern %s can't be told apart from other %s values: a %s may be a %s too, without saying what its type arguments are, and values don't carry them; match %s in an earlier arm, or match a type that isn't generic", pattern, origin, o, origin, o)
+				hint := "match a type that isn't generic"
+				if !nested && om.origin == nil {
+					// An earlier arm can take the option's values first
+					// (see patternOperandLeavesPast), unless it is of a
+					// generic type itself, where this pattern's own
+					// option would refuse it the same way.
+					hint = fmt.Sprintf("match %s in an earlier arm, or %s", o, hint)
+				}
+				return fmt.Errorf("pattern %s can't be told apart from other %s values: a %s may be a %s too, without saying what its type arguments are, and values don't carry them; %s", pattern, origin, o, origin, hint)
 			}
 			continue
 		}
@@ -829,7 +838,7 @@ func checkElementPatternArgs(elem hm.Type, operands []hm.Type, elementOf func(hm
 			// A value of a type variable may hold elements of any type.
 			oe = o
 		}
-		if err := checkPatternArgsDetermined(elem, patternOperandLeaves(oe)); err != nil {
+		if err := checkPatternArgsDetermined(elem, patternOperandLeaves(oe), true); err != nil {
 			return err
 		}
 	}
@@ -889,10 +898,13 @@ func patternOperandLeaves(operand hm.Type) []hm.Type {
 }
 
 // patternOperandLeavesPast is patternOperandLeaves for an arm tried after
-// the prior ones: without the options an earlier arm names itself, whose
-// values that arm takes, every one. Only named types are left out: a list,
-// map or record matches an arm by the type it recorded, which its static
-// type doesn't promise.
+// the prior ones: without the options whose values an earlier arm takes,
+// every one. That is an arm naming the option itself, or an interface that
+// takes values by their shape (see structural.go), which the option's all
+// have. An arm on any other supertype doesn't count: it takes the types
+// declared to implement it, which a value that has the option's shape alone
+// isn't. Nor does a list, map or record option: it matches an arm by the
+// type it recorded, which its static type doesn't promise.
 func patternOperandLeavesPast(operand hm.Type, prior []*CaseClause) []hm.Type {
 	return slices.DeleteFunc(patternOperandLeaves(operand), func(o hm.Type) bool {
 		om, ok := unwrapNonNull(o).(*Type)
@@ -902,7 +914,8 @@ func patternOperandLeavesPast(operand hm.Type, prior []*CaseClause) []hm.Type {
 		o = hm.NonNullType{Type: om}
 		return slices.ContainsFunc(prior, func(p *CaseClause) bool {
 			pm, ok := unwrapNonNull(p.matchType).(*Type)
-			return ok && !isRecordModule(pm) && typeFits(o, p.matchType) && typeFits(p.matchType, o)
+			return ok && !isRecordModule(pm) && typeFits(o, p.matchType) &&
+				(pm.isStructural() || typeFits(p.matchType, o))
 		})
 	})
 }
