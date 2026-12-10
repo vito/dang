@@ -681,9 +681,74 @@ func instantiateNamed(t *Type, args []hm.Type, node SourceLocatable) (hm.Type, e
 // qualifies (an Lft[x] is an Either[x, ...] only for x = String!), but on a
 // Node[Int!] that any Const[x] implements, `Const[String!]` would also
 // match a Const[Int!].
+//
+// A list, map or record pattern holds to the same rule for what it holds.
+// Such a value matches by the element types it recorded where it was built,
+// but one built where they weren't known (in a generic body, say) matches by
+// its elements, each by its origin (see recordedFits): `[Box[String!]!]!`
+// would take a list of Box[Int!] that a `[Box[String!]!]! | [Box[Int!]!]!`
+// operand may hold. So each element pattern is checked against the element
+// types of every list, map or record the operand may be.
 func checkPatternArgsDetermined(pattern, operand hm.Type) error {
+	if opts, ok := unionOptions(pattern); ok {
+		// An inline union pattern takes what any of its options does.
+		for _, p := range opts {
+			if err := checkPatternArgsDetermined(p, operand); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if elem, ok := listElementTarget(pattern); ok {
+		for _, o := range patternOperandLeaves(operand) {
+			if oe, ok := listElementTarget(o); ok {
+				if err := checkPatternArgsDetermined(elem, oe); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if val, ok := mapValueTarget(pattern); ok {
+		for _, o := range patternOperandLeaves(operand) {
+			if ov, ok := mapValueTarget(o); ok {
+				if err := checkPatternArgsDetermined(val, ov); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
 	pmod, ok := unwrapNonNull(pattern).(*Type)
-	if !ok || pmod.origin == nil {
+	if !ok {
+		return nil
+	}
+	if isRecordModule(pmod) {
+		want := canonicalModule(pmod).AsRecord().Fields
+		for _, o := range patternOperandLeaves(operand) {
+			om, ok := unwrapNonNull(o).(*Type)
+			if !ok || !isRecordModule(om) {
+				continue
+			}
+			// Only a record of the pattern's fields can match it.
+			have := canonicalModule(om).AsRecord().Fields
+			if !slices.EqualFunc(want, have, func(w, h Keyed[*hm.Scheme]) bool { return w.Key == h.Key }) {
+				continue
+			}
+			for i := range want {
+				wt, wmono := want[i].Value.Type()
+				ht, hmono := have[i].Value.Type()
+				if !wmono || !hmono {
+					continue
+				}
+				if err := checkPatternArgsDetermined(wt, ht); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if pmod.origin == nil {
 		return nil
 	}
 	origin := pmod.origin
@@ -719,7 +784,7 @@ func checkPatternArgsDetermined(pattern, operand hm.Type) error {
 			// An option that holds none of the origin's values can't
 			// match, whatever the arguments. One that might, by origin,
 			// without saying what its arguments are, can.
-			if om, ok := unwrapNonNull(o).(*Type); ok && om.Kind != ObjectKind && (reachesOrigin(origin, om, map[*Type]bool{}) || reachesOrigin(om, origin, map[*Type]bool{})) {
+			if om, ok := unwrapNonNull(o).(*Type); ok && mayHoldOrigin(om, origin) {
 				return fmt.Errorf("pattern %s can't be told apart from other %s values: a %s doesn't say what %s's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic", pattern, origin, o, origin)
 			}
 			continue
@@ -749,6 +814,23 @@ func checkPatternArgsDetermined(pattern, operand hm.Type) error {
 		}
 	}
 	return nil
+}
+
+// mayHoldOrigin reports whether a value of o, an operand option that isn't
+// related to origin's instances by subtyping, may have origin all the same.
+// An object's values have its own origin and no other. An interface's or
+// union's may when it is related to origin by declaration, for arguments
+// that just don't line up. And any two interfaces may share a value, neither
+// extending the other: a type implementing both a Read[String!] and Named is
+// a Named that `Read[Int!]!` would match.
+func mayHoldOrigin(o, origin *Type) bool {
+	if o.Kind == ObjectKind {
+		return false
+	}
+	if o.Kind == InterfaceKind && origin.Kind == InterfaceKind {
+		return true
+	}
+	return reachesOrigin(origin, o, map[*Type]bool{}) || reachesOrigin(o, origin, map[*Type]bool{})
 }
 
 // patternOperandLeaves lists the types a value of operand may have, as far
