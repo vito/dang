@@ -121,11 +121,48 @@ func (s *FieldDecl) nullableRecordHint(have hm.Type) (hm.Type, bool) {
 	return nullableFieldType(have, s.recordHint)
 }
 
-// sameFieldNames reports whether two anonymous records have the same
-// fields, by name.
-func sameFieldNames(a, b *Type) bool {
+// fitsAsIs reports whether a record literal's field whose value is of type
+// have may take hint, an expected field type with unknowns, as its type:
+// when have is a hint already, binding nothing, as `x` of type a! is an a
+// where the default `{{v: x}}` of `r: {{v: a}}!` is checked. Then the field
+// is what `v: x :: a` would make it; anything that binds a variable is left
+// to unification, which checks it against the rest of the record.
+func fitsAsIs(have, hint hm.Type) bool {
+	if assignableDecoded(have, hint) {
+		return false
+	}
+	subs, err := hm.AssignableUncommitted(have, hint)
+	return err == nil && len(subs) == 0
+}
+
+// recordValuesComparable reports whether values of the anonymous records a
+// and b, the types two record values recorded where they were built, may be
+// equal: they have the same fields, and each field's types are the same
+// type. A field whose recorded type still holds a variable (a record built
+// in a generic body records its `a`; a `{{c: null}}` its null's unknown)
+// says nothing of what its values are, so the values decide for it, as
+// they do for a function field, which is behavior rather than data.
+func recordValuesComparable(a, b *Type) bool {
 	af, bf := a.AsRecord().Fields, b.AsRecord().Fields
-	return slices.EqualFunc(af, bf, func(x, y Keyed[*hm.Scheme]) bool { return x.Key == y.Key })
+	if len(af) != len(bf) {
+		return false
+	}
+	for i := range af {
+		if af[i].Key != bf[i].Key {
+			return false
+		}
+		at, _ := af[i].Value.Type()
+		bt, _ := bf[i].Value.Type()
+		at, bt = hm.ResolveWeak(at), hm.ResolveWeak(bt)
+		if isMethodType(at) || isMethodType(bt) ||
+			len(at.FreeTypeVar()) > 0 || len(bt.FreeTypeVar()) > 0 {
+			continue
+		}
+		if !at.Eq(bt) || !bt.Eq(at) {
+			return false
+		}
+	}
+	return true
 }
 
 // isRecordFrame reports whether bindings in env are a record literal's

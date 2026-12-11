@@ -1,0 +1,12 @@
+[1m[31mError:[0m default {v: a?}! doesn't fit every type the caller may pick for {v: a}!: cannot use {v: a?}! as {v: a}!:
+  - field "v": type a? is not compatible with a
+  [2m[34m--> errors/generic_record_null_default.dang:4:34[0m
+ [2m    |[0m
+ [2m  2 | # field may be non-null, so `{{v: null}}` is no `{{v: a}}`, or recNull(1)[0m
+ [2m  3 | # would read null as an Int!.[0m
+ [2m[34m[1m  4 | [0mrecNull[a](x: a!, r: {{v: a}}! = {{v: null}}): a { r.v }
+[2m                                        [31m^^^^^^^^^^^[0m
+ [2m  5 | [0m
+ [2m  6 | print(recNull(1))[0m
+ [2m    |[0m
+

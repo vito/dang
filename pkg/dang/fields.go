@@ -520,7 +520,8 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 			// Int, as if written `c: 1 :: Int`.
 			definedType = nullable
 			s.Value = wrapCoerce(s.Value, definedType, s.Name.Name)
-		} else if s.recordHint != nil && fitsRecordHint(env, inferredType, s.recordHint, s.Value) {
+		} else if s.recordHint != nil && (concreteHint(s.recordHint) && fitsRecordHint(env, inferredType, s.recordHint, s.Value) ||
+			!concreteHint(s.recordHint) && fitsAsIs(inferredType, s.recordHint)) {
 			// `{{c: 1}}` where a `{{c: Int}}` is expected: the field is
 			// an Int, as if written `c: 1 :: Int`.
 			definedType = s.recordHint

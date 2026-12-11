@@ -311,4 +311,20 @@ bOr[a](x: a!, r: {{b: a!}}! = {{b: x}}): a! { r.b }
 assert { bOr("s") + "!" == "s!" }
 assert { bOr("s", {{b: "t"}}) == "t" }
 
+# Also for a field typed by the bare `a`: x, an a!, is an a.
+recOpt[a](x: a!, r: {{v: a}}! = {{v: x}}): a { r.v }
+
+assert { recOpt(1) == 1 }
+assert { recOpt("s", {{v: "t"}}) == "t" }
+
+# Records whose fields' recorded types differ are unequal, as values of
+# different types are; a field typed by a variable lets its values decide.
+eqAny[a, b](x: a!, y: b!): Boolean! { x == y }
+
+assert { !eqAny({{v: 1}}, {{v: 1.0}}) }
+assert { !eqAny({{v: null :: Int}}, {{v: null :: String}}) }
+assert { !eqAny({{v: [1]}}, {{v: ["1"]}}) }
+assert { eqAny({{v: 1}}, {{v: 1}}) }
+assert { eqAny(mkV(1), {{v: 1}}) }
+
 print("generic types ok")
