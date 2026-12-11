@@ -207,6 +207,10 @@ const maxSettleRounds = 8
 // fitArgs checks that every argument fits its parameter under subs, and
 // returns subs with whatever fitting them there still binds.
 func fitArgs(fits []argFit, subs hm.Subs) (hm.Subs, *argMisfit) {
+	subs, err := resolveSubs(subs)
+	if err != nil {
+		return nil, &argMisfit{fit: &fits[0], err: err}
+	}
 	for range maxSettleRounds {
 		var more hm.Subs
 		for i := range fits {
@@ -238,6 +242,19 @@ func fitArgs(fits []argFit, subs hm.Subs) (hm.Subs, *argMisfit) {
 		subs = next
 	}
 	return nil, &argMisfit{fit: &fits[0], err: fmt.Errorf("the arguments don't settle what the type variables of the call are")}
+}
+
+// resolveSubs returns subs with each binding rewritten in terms of the
+// others' (see hm.Subs.Compose), so that applying it once leaves none of
+// the variables it binds. Candidates are bound one variable at a time, and a
+// variable's may mention another's: a generic function value's own `a :=
+// b` beside `b := Int!`. Applied once, that would leave b in the function's
+// type, for fitting it to bind b again.
+func resolveSubs(subs hm.Subs) (hm.Subs, error) {
+	if len(subs) == 0 {
+		return subs, nil
+	}
+	return hm.NewSubs().Compose(subs)
 }
 
 // settleArgs returns the substitution a call's arguments make together:
@@ -326,8 +343,12 @@ func solveArgs(fits []argFit) (hm.Subs, *argMisfit) {
 				return nil, false
 			}
 			pins[tv] = c.t
+			resolved, err := resolveSubs(pins)
+			if err != nil {
+				continue
+			}
 			for _, f := range readyAt[i] {
-				if _, err := f.fit(pins); err != nil {
+				if _, err := f.fit(resolved); err != nil {
 					continue next
 				}
 			}

@@ -249,6 +249,18 @@ assert { putIn(Cell(Cat("a")), Dog("d")).value!.name == "a" }
 assert { intCells(Cell(null), Cell(1)) == [null, 1] }
 assert { intCells(Cell(Cat("a")), Cell(Dog("b"))).map { a => a!.name } == ["a", "b"] }
 
+# A generic function value's own variable stands for the call's, which an
+# invariant argument fixes.
+let refId[a](x: a!): a! { x }
+
+let through2[b](c: Cell[b]!, v: b!, &f(x: b!): b!): b! { f(v) }
+
+let exactInts: Cell[Int!]! = Cell(1)
+assert { through2(exactInts, 2, f: &refId) + 1 == 3 }
+
+let exactAnimals: Cell[Animal!]! = Cell(Cat("x"))
+assert { through2(exactAnimals, Cat("c"), f: &refId).name == "c" }
+
 # Upper bounds with no common supertype may still meet at the argument.
 interface Pet {
   owner: String!
