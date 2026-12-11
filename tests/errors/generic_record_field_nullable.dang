@@ -1,0 +1,7 @@
+# A variable written `a!` in a generic signature stands for nullable types
+# only: the `h: a` of the record headRec returns may be null (xs[0] of an
+# empty list), so the record is no {{h: Int!}}.
+let headRec[a](xs: [a!]!): {{h: a}}! { {{h: xs[0]}} }
+
+let rr: {{h: Int!}}! = headRec([])
+print(rr.h + 1)

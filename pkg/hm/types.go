@@ -315,7 +315,7 @@ func NonNullVars(t Type) TypeVarSet {
 	applied := TypeVarSet{}
 	var walk func(Type)
 	walk = func(t Type) {
-		if ctor, args := appliedOf(t); ctor != nil {
+		if ctor, args := appliedOf(t); ctor != nil && !isComposite(t) {
 			for _, a := range args {
 				for tv := range a.FreeTypeVar() {
 					applied.Add(tv)

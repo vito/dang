@@ -726,7 +726,7 @@ func (o *ObjectLiteral) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 // fitsRecordHint).
 func (o *ObjectLiteral) hintFields(want hm.Type) {
 	var rec *Type
-	if want != nil && concreteHint(want) {
+	if want != nil {
 		if t, ok := baseType(want).(*Type); ok && isRecordModule(t) {
 			rec = t
 		}
@@ -736,7 +736,12 @@ func (o *ObjectLiteral) hintFields(want hm.Type) {
 		if rec == nil || field.Value == nil || field.Type_ != nil || field.funDecl() != nil {
 			continue
 		}
-		field.recordHint = memberType(rec, field.Name.Name)
+		// Each field by its own type: a field of the expected record whose
+		// type is still unknown (a generic parameter's `a`, a weak
+		// variable) says nothing of the others.
+		if hint := memberType(rec, field.Name.Name); concreteHint(hint) {
+			field.recordHint = hint
+		}
 	}
 }
 

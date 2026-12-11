@@ -83,6 +83,24 @@ func (t *Type) withFields(vars map[string]*hm.Scheme) *Type {
 	return &cp
 }
 
+// isRecordFrame reports whether bindings in env are a record literal's
+// fields.
+func isRecordFrame(env hm.Env) bool {
+	frame, ok := envFrame(env).(*Type)
+	return ok && frame.record
+}
+
+// identical reports whether a and b are the very same type value, as
+// hm.ResolveWeak returns a type that has nothing to resolve.
+func identical(a, b hm.Type) (same bool) {
+	defer func() {
+		if recover() != nil {
+			same = false
+		}
+	}()
+	return a == b
+}
+
 // sameTypeFor reports whether have and want are the same type for some
 // types of their unknowns, as two records' fields of one name must be to
 // unify: each fits the other. It is a question: it binds nothing.
@@ -97,17 +115,20 @@ func sameTypeFor(have, want hm.Type) bool {
 
 // recordApply substitutes into the record's field types. It returns t
 // itself when that changes nothing, so a record with nothing to substitute
-// keeps its identity.
+// keeps its identity. Bound weak variables are resolved, as hm.ResolveWeak
+// asks with an empty substitution: they are Eq to what they are bound to,
+// but a pattern check reads the binding.
 func (t *Type) recordApply(subs hm.Subs) *Type {
-	if len(subs) == 0 {
-		return t
-	}
 	var vars map[string]*hm.Scheme
 	for name, scheme := range t.vars {
 		before, _ := scheme.Type()
+		weakBound := !identical(hm.ResolveWeak(before), before)
+		if len(subs) == 0 && !weakBound {
+			continue
+		}
 		applied := scheme.Apply(subs).(*hm.Scheme)
 		after, _ := applied.Type()
-		if before.Eq(after) && after.Eq(before) {
+		if !weakBound && before.Eq(after) && after.Eq(before) {
 			continue
 		}
 		if vars == nil {

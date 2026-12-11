@@ -301,6 +301,21 @@ type Applied interface {
 	TypeConstructor() (ctor any, args []Type)
 }
 
+// Composite is implemented by applied types (see Applied) that are made of
+// their arguments, the way an anonymous record is of its fields' types,
+// rather than a declared generic type applied to them. They unify as any
+// applied type does, but a variable among their arguments is read where it
+// occurs in them (see NonNullVars), as in a list's element type.
+type Composite interface {
+	Applied
+	IsComposite() bool
+}
+
+func isComposite(t Type) bool {
+	c, ok := t.(Composite)
+	return ok && c.IsComposite()
+}
+
 func appliedOf(t Type) (any, []Type) {
 	if a, ok := t.(Applied); ok {
 		return a.TypeConstructor()

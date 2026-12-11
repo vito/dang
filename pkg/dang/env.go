@@ -1451,6 +1451,10 @@ func (t *Type) TypeConstructor() (any, []hm.Type) {
 	return t.origin, t.typeArgs
 }
 
+// IsComposite implements hm.Composite: a record is made of its fields'
+// types, which NonNullVars reads as they occur.
+func (t *Type) IsComposite() bool { return t.record }
+
 // ArgVariances implements hm.Variant: an instance varies with its
 // arguments as its origin declares. (A record's fields are invariant.)
 func (t *Type) ArgVariances() []hm.Variance { return t.Origin().variances }

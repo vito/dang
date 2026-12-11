@@ -456,6 +456,9 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 	// type: neither is a binding that holds one type.
 	isParam := inParamDecl(ctx) || isInterfaceField(env)
 	ctx = withParamDecl(ctx, false)
+	// Nor is a record literal's field: its type is part of the record's,
+	// which a binding holding the record weakens as a whole.
+	weakens := !isParam && !isRecordFrame(env)
 
 	var definedType hm.Type
 	s.annotated = nil
@@ -467,7 +470,7 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 		if err := s.checkHeaderTypeParams(definedType); err != nil {
 			return nil, err
 		}
-		if !isParam {
+		if weakens {
 			definedType = s.weaken(ctx, definedType)
 		}
 		if _, isNull := uncoerced(s.Value).(*Null); isNull && s.IsBlockParam {
@@ -526,7 +529,7 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 			definedType = s.declaredType
 		} else {
 			definedType = inferredType
-			if !isParam {
+			if weakens {
 				definedType = s.weaken(ctx, definedType)
 			}
 		}
@@ -537,12 +540,12 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 			definedType = s.declaredType
 		} else {
 			definedType = fresh.Fresh()
-			if !isParam {
+			if weakens {
 				definedType = s.weaken(ctx, definedType)
 			}
 		}
 	}
-	if !isParam {
+	if weakens {
 		keepWeakCells(env, s)
 	}
 	// A function field's annotation is built fresh: give it the function's

@@ -238,8 +238,35 @@ let wrappedAll: [{{v: String!}}!]! = wrapAll(["a"])
 assert { wrappedAll[0]!.v + "!" == "a!" }
 
 # A record held in a binding whose field type is still unknown is pinned by
-# its first use, as an empty list is.
+# its first use, as an empty list is, and matches patterns as pinned.
 let pending = {{xs: []}}
 assert { pending.xs + [1] == [1] }
+assert {
+  case (pending) {
+    p: {{xs: [Int!]!}}! => true
+  }
+}
+
+let rebound = {{n: 1 :: Int, xs: []}}
+rebound = {{n: 2, xs: [1]}}
+assert { rebound.xs == [1] }
+
+# A record's fields of known type take the expected types where its other
+# fields' types are a call's own unknowns.
+withCount[a](y: {{n: Int, v: a!}}!): a! { y.v }
+
+assert { withCount({{n: 1, v: 2}}) == 2 }
+
+# A variable written `a!` in a record stands for nullable types only, as it
+# does in a list.
+secondOr[a](xs: [a!]!, opts: {{fallback: a!}}!): a { xs[1] }
+
+assert { secondOr([1], {{fallback: 0}}) == null }
+
+# A record default may be built from earlier parameters.
+bOr[a](x: a!, r: {{b: a!}}! = {{b: x}}): a! { r.b }
+
+assert { bOr("s") + "!" == "s!" }
+assert { bOr("s", {{b: "t"}}) == "t" }
 
 print("generic types ok")
