@@ -1,0 +1,163 @@
+# Rows meet variance, interfaces and handlers: implementations take their
+# interface member's row, a covariant command for one message goes where
+# the union's do, and a clause can leave its type arguments to what the
+# handled code emits.
+
+# A covariant command: decoding takes an m (as its block's result), so it is
+# sealed, and builds a new command.
+type Cmd[+m] {
+  name: String!
+
+  decode(result: String!): m { raise "${name} has no decoder" }
+
+  decoding(&f(result: String!): m): Cmd[m]! {
+    self.decode = f
+    self
+  }
+
+  map[b](&f(msg: m): b): Cmd[b]! {
+    let c: Cmd[b]! = Cmd(name)
+    c.decoding { r => f(decode(r)) }
+  }
+}
+
+let load[m](name: String!, &f(result: String!): m): Cmd[m]! {
+  Cmd(name).decoding { r => f(r) }
+}
+
+interface Comp[m] {
+  update(msg: m): Comp[m]! emits Cmd[m]
+}
+
+type Inc {
+  by: Int!
+}
+
+type Loaded {
+  v: Int!
+}
+
+union CMsg = Inc | Loaded
+
+# No emits clause: update takes Comp[CMsg!].update's row, Cmd[CMsg!].
+type Counter implements Comp[CMsg!] {
+  count: Int! = 0
+
+  update(msg: CMsg!): Counter! {
+    case (msg) {
+      i: Inc! => {
+        count += i.by
+        emit load("save:${count}") { r => Loaded(r.toInt) }
+      }
+      l: Loaded! => { count = l.v }
+    }
+    self
+  }
+}
+
+# Called on a Counter, not through the interface, it emits its row all the
+# same.
+let saved: [Cmd[CMsg!]!]! = []
+Counter.update(Inc(2)) handle {
+  c: Cmd[CMsg!]! => saved += [c]
+}
+assert { saved.map { c => c.name } == ["save:2"] }
+
+type At {
+  i: Int!
+  msg: CMsg!
+}
+
+type Reset {}
+
+union PMsg = At | Reset
+
+type Parent implements Comp[PMsg!] {
+  kids: [Counter!]! = [Counter, Counter]
+
+  update(msg: PMsg!): Parent! {
+    case (msg) {
+      a: At! => {
+        kids = kids.map { k, i => if (i == a.i) { child(i, k, a.msg) } else { k } }
+      }
+      r: Reset! => {
+        # A Cmd[Reset!] is a Cmd[PMsg!]: Cmd is covariant.
+        let again: Cmd[Reset!]! = load("reset") { r => Reset }
+        emit again
+      }
+    }
+    self
+  }
+
+  # The clause's Cmd is what child.update emits, a Cmd[CMsg!]; the Cmd[At!]
+  # it makes is a Cmd[PMsg!].
+  let child(i: Int!, k: Counter!, msg: CMsg!): Counter! emits Cmd[PMsg!] {
+    k.update(msg) handle {
+      cmd: Cmd => emit cmd.map { m => At(i, m) }
+    }
+  }
+}
+
+let fromParent = {
+  let cmds: [Cmd[PMsg!]!]! = []
+  {
+    Parent.update(At(1, Inc(5)))
+    Parent.update(Reset)
+  } handle {
+    c: Cmd[PMsg!]! => cmds += [c]
+  }
+  cmds
+}
+assert { fromParent.map { c => c.name } == ["save:5", "reset"] }
+let decodedAt = case (fromParent[0]!.decode("7")) {
+  a: At! => "at ${a.i}"
+  r: Reset! => "reset"
+}
+assert { decodedAt == "at 1" }
+
+# A handler for Cmd[PMsg!] takes a Cmd[At!] a function declares it emits.
+let one(i: Int!): Int! emits Cmd[At!] {
+  emit load("one") { r => At(i, Inc(1)) }
+  i
+}
+
+let taken = 0
+one(3) handle {
+  c: Cmd[PMsg!]! => taken += 1
+}
+assert { taken == 1 }
+
+# A block emitting commands for two members emits commands for their union.
+let both: [Cmd[PMsg!]!]! = []
+[true, false].each { b =>
+  if (b) {
+    emit load("at") { r => At(0, Inc(1)) }
+  } else {
+    emit load("reset") { r => Reset }
+  }
+} handle {
+  c: Cmd[PMsg!]! => both += [c]
+}
+assert { both.map { c => c.name } == ["at", "reset"] }
+
+# An inferred clause binds the type the handled code emits: here a
+# Cmd[CMsg!], whose decode is a CMsg.
+let incs = {
+  let n = 0
+  Counter.update(Inc(4)) handle {
+    cmd: Cmd => {
+      n = case (cmd.decode("9")) {
+        l: Loaded! => l.v
+        i: Inc! => i.by
+      }
+    }
+  }
+  n
+}
+assert { incs == 9 }
+
+print(saved.map { c => c.name })
+print(fromParent.map { c => c.name })
+print(decodedAt)
+print(both.map { c => c.name })
+print(incs)

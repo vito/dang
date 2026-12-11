@@ -1,0 +1,12 @@
+# Handlers dispatch on a type, not its name: NotesA and NotesB each declare
+# a type Note, and a handler for NotesA's takes none of NotesB's, which then
+# reaches the top level with nothing to handle it.
+import NotesA
+import NotesB
+
+{
+  NotesA.noisy
+  NotesB.chatty
+} handle {
+  a: NotesA.Note! => null
+}

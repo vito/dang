@@ -2,6 +2,8 @@ package dang
 
 import (
 	"context"
+	"fmt"
+	"slices"
 )
 
 // Invalidating narrowings.
@@ -91,6 +93,9 @@ type narrowLog struct {
 	// exclusive are groups of tick ranges of which one runs per run of the
 	// code around them: the branches of an `if`, the arms of a `case`.
 	exclusive [][]tickRange
+	// watches are the handles whose operands or clauses are being
+	// inferred (see handleWatch).
+	watches []*handleWatch
 }
 
 // noteExclusive records that one of ranges runs per run.
@@ -368,6 +373,155 @@ func (l *narrowLog) noteCall(ctx context.Context, callee *Effect, node Node) {
 		}
 		for p := range callee.params {
 			l.writes = append(l.writes, narrowWrite{at: l.tick(), wild: true, owner: ownerFrame(frame, p.owner), frame: frame, node: node})
+		}
+	}
+}
+
+// Handle clauses.
+//
+// A handle's clauses are inferred after its operand, since an open clause's
+// type is what the operand emits, but they run in the middle of it, at each
+// emit they take: a clause writing a binding null nulls it there. So the
+// reads of refinements in the operand are watched (handleWatch), as are the
+// ticks of the emits (and emitting calls) routed to the handle, and once the
+// clauses are inferred, a read following an emit after its check is checked
+// against the clauses' writes. In a block within the operand, which may run
+// again, any emit after the check counts. Likewise a clause runs once per
+// emit, so its reads of refinements made outside it are checked against all
+// of its writes, as a block's are.
+
+// handleWatch watches the inference of a handle's operand or clauses.
+type handleWatch struct {
+	log   *narrowLog
+	frame *effFrame
+	// emits are the ticks of the emits routed to the handle.
+	emits []int
+	reads []watchedRead
+}
+
+type watchedRead struct {
+	n      *Narrowing
+	node   Node
+	at     int
+	reader *effFrame
+}
+
+// watchHandle starts watching reads at ctx, returning the watch (nil
+// without a log) and a function ending it.
+func watchHandle(ctx context.Context) (*handleWatch, func()) {
+	l := narrowLogFrom(ctx)
+	if l == nil {
+		return nil, func() {}
+	}
+	w := &handleWatch{log: l, frame: effFrameFrom(ctx)}
+	l.watches = append(l.watches, w)
+	return w, func() {
+		for i, o := range l.watches {
+			if o == w {
+				l.watches = append(l.watches[:i:i], l.watches[i+1:]...)
+				return
+			}
+		}
+	}
+}
+
+// noteEmit records an emit routed to the watched handle, now.
+func (w *handleWatch) noteEmit() {
+	if w != nil {
+		w.emits = append(w.emits, w.log.tick())
+	}
+}
+
+// noteWatchedRead records a read of refinement n with the watches.
+func (l *narrowLog) noteWatchedRead(n *Narrowing, node Node, reader *effFrame) {
+	if len(l.watches) == 0 {
+		return
+	}
+	at := l.tick()
+	for _, w := range l.watches {
+		w.reads = append(w.reads, watchedRead{n: n, node: node, at: at, reader: reader})
+	}
+}
+
+// forgetWatchedReads stops watching the reads at nodes, whose values are
+// used where null is fine too.
+func forgetWatchedReads(ctx context.Context, nodes ...Node) {
+	l := narrowLogFrom(ctx)
+	if l == nil {
+		return
+	}
+	for _, w := range l.watches {
+		kept := w.reads[:0]
+		for _, r := range w.reads {
+			if !slices.Contains(nodes, r.node) {
+				kept = append(kept, r)
+			}
+		}
+		w.reads = kept
+	}
+}
+
+// checkClauseWrites checks the reads operand watched against the writes the
+// handle's clauses made in ticks (from, to), which also happen at each of
+// operand's emits; and the reads the clauses made, clauses watched, against
+// the same writes, which a later emit's run of a clause may follow.
+func checkClauseWrites(operand, clauses *handleWatch, from, to int) {
+	if operand == nil {
+		return
+	}
+	l := operand.log
+	var writes []narrowWrite
+	for _, w := range l.writes {
+		if w.at > from && w.at < to {
+			writes = append(writes, w)
+		}
+	}
+	if len(writes) == 0 {
+		return
+	}
+	for _, r := range operand.reads {
+		inBlock := r.reader != operand.frame
+		var emit int
+		for _, e := range operand.emits {
+			if e > r.n.pos && (inBlock || e < r.at && !l.exclusiveOf(e, r.at)) {
+				emit = e
+				break
+			}
+		}
+		if emit == 0 {
+			continue
+		}
+		for _, w := range writes {
+			if w.hits(r.n, r.reader) {
+				l.errs = append(l.errs, narrowError{node: r.node, msg: fmt.Sprintf(
+					"`%s` is checked for null before something is emitted to a handle whose clause may set it to null (%s), and the clause runs where it's emitted; check it again after, or bind the checked value to a local with let and use that instead",
+					r.n.Symbol, writeDesc(w))})
+				break
+			}
+		}
+	}
+	if clauses == nil || len(operand.emits) == 0 {
+		return
+	}
+	for _, r := range clauses.reads {
+		if r.n.pos > from {
+			continue
+		}
+		for _, w := range writes {
+			if w.hits(r.n, r.reader) {
+				l.errs = append(l.errs, narrowError{node: r.node, msg: fmt.Sprintf(
+					"`%s` is checked for null outside this handle clause, but the clause may set it to null (%s), so it may be null here when the clause runs again; check it inside the clause",
+					r.n.Symbol, writeDesc(w))})
+				break
+			}
+		}
+	}
+	// The clauses' writes happen at each emit too, for the reads (in
+	// closures) checked against writes later on.
+	for _, e := range operand.emits {
+		for _, w := range writes {
+			w.at = e
+			l.writes = append(l.writes, w)
 		}
 	}
 }

@@ -1,0 +1,11 @@
+[1m[31mError:[0m this emits Log, but Counter.update (as Comp[Msg!].update) may only emit Cmd[Msg!]: handle it (`… handle { x: Log! => … }`), or declare it
+  [2m[34m--> errors/emit_inherited_row.dang:22:5[0m
+ [2m    |[0m
+ [2m 20 |   update(msg: Msg!): Counter! {[0m
+ [2m 21 |     emit Cmd("save")[0m
+ [2m[34m[1m 22 | [0m    emit Log("updated")
+[2m           [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 23 |     self[0m
+ [2m 24 |   }[0m
+ [2m    |[0m
+

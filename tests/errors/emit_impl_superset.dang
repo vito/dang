@@ -1,0 +1,24 @@
+# An implementation may declare its own row, but only a part of its
+# interface member's: callers through the interface handle no more.
+type Cmd[+m] {
+  name: String!
+}
+
+type Log {
+  msg: String!
+}
+
+interface Comp[m] {
+  update(msg: m): Comp[m]! emits Cmd[m]
+}
+
+type Inc {}
+
+union Msg = Inc
+
+type Counter implements Comp[Msg!] {
+  update(msg: Msg!): Counter! emits Cmd[Msg!] | Log {
+    emit Log("updated")
+    self
+  }
+}

@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m work emits Log, but Thing's field defaults and statics run whenever its values are made or used, outside any handler around this; handle it here
+  [2m[34m--> errors/emit_lazy.dang:13:16[0m
+ [2m    |[0m
+ [2m 11 | [0m
+ [2m 12 | type Thing {[0m
+ [2m[34m[1m 13 | [0m  size: Int! = work(3)
+[2m                      [31m^^^^^^^[0m
+ [2m 14 | }[0m
+ [2m 15 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m work emits Log, but {{ }} fields run concurrently, so nothing in a field may emit; handle it inside the field
+  [2m[34m--> errors/emit_lazy.dang:18:8[0m
+ [2m    |[0m
+ [2m 16 | let both: Int! {[0m
+ [2m 17 |   let r = {{[0m
+ [2m[34m[1m 18 | [0m    a: work(1),
+[2m              [31m^^^^^^^[0m
+ [2m 19 |     b: work(2) handle {[0m
+ [2m 20 |       l: Log! => null[0m
+ [2m    |[0m
+

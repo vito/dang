@@ -1,0 +1,24 @@
+# Field defaults run whenever values are made, and `{{ }}` fields run
+# concurrently: neither may emit past a handler of its own.
+type Log {
+  msg: String!
+}
+
+let work(n: Int!): Int! emits Log {
+  emit Log("${n}")
+  n
+}
+
+type Thing {
+  size: Int! = work(3)
+}
+
+let both: Int! {
+  let r = {{
+    a: work(1),
+    b: work(2) handle {
+      l: Log! => null
+    }
+  }}
+  r.a
+}

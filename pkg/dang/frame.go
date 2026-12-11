@@ -70,6 +70,10 @@ type evalFrame struct {
 	// typeArgs are what the type variables of the generic calls being
 	// evaluated stand for (see runtime_types.go).
 	typeArgs hm.Subs
+
+	// handlers are the emit handlers enclosing the code being evaluated,
+	// innermost first (see ast_emit.go).
+	handlers *emitHandler
 }
 
 // rootFrame is the state of an evaluation before anything has been set.

@@ -1,0 +1,131 @@
+# `emit` hands a value to the nearest enclosing handler for its type, and
+# carries on: unlike `raise`, it doesn't unwind.
+type Log {
+  msg: String!
+}
+
+type Tick {
+  n: Int!
+}
+
+# What a function lets out, it declares.
+let work(n: Int!): Int! emits Log {
+  emit Log("start ${n}")
+  let r = n * 2
+  emit Log("done ${n}")
+  r
+}
+
+# A handler can save the emitted values in order.
+let logs: [Log!]! = []
+work(3) handle {
+  l: Log! => logs += [l]
+}
+assert { logs.map { l => l.msg } == ["start 3", "done 3"] }
+
+# A handler's clause runs for each value, synchronously, and may write the
+# enclosing code's locals; the handled expression's value is the result.
+let run: String! {
+  let seen: [String!]! = []
+  let r = work(5) handle {
+    l: Log! => seen += [l.msg]
+  }
+  "${r}: ${seen.join(", ")}"
+}
+
+assert { run == "10: start 5, done 5" }
+
+# Emits pass through any number of calls, each declaring them, and blocks
+# given to builtins that call them as they go.
+let twice(n: Int!): Int! emits Log { work(n) + work(n + 1) }
+
+let all: [Log!]! = []
+[1, 2].map { x => twice(x) } handle {
+  l: Log! => all += [l]
+}
+assert {
+  all.map { l => l.msg } == [
+    "start 1",
+    "done 1",
+    "start 2",
+    "done 2",
+    "start 2",
+    "done 2",
+    "start 3",
+    "done 3",
+  ]
+}
+
+# A handler takes only its own types; the others go on outward.
+let both(n: Int!): Int! emits Tick | Log {
+  emit Tick(n)
+  work(n)
+}
+
+let mixed: String! {
+  let ticks = 0
+  let msgs: [Log!]! = []
+  {
+    both(1) handle {
+      t: Tick! => ticks += t.n
+    }
+    both(2) handle {
+      t: Tick! => ticks += t.n
+    }
+  } handle {
+    l: Log! => msgs += [l]
+  }
+  "${ticks} ${msgs.length}"
+}
+
+assert { mixed == "3 4" }
+
+# One handle can take several types.
+let tally: String! {
+  let ticks = 0
+  let logged = 0
+  both(4) handle {
+    t: Tick! => ticks += t.n
+    l: Log! => logged += 1
+  }
+  "${ticks} ${logged}"
+}
+
+assert { tally == "4 2" }
+
+# A clause can emit too: that goes to the handlers around the handle, not to
+# itself.
+let relayed: [Log!]! = []
+both(7) handle {
+  t: Tick! => emit Log("tick ${t.n}")
+} handle {
+  l: Log! => relayed += [l]
+}
+assert { relayed.map { l => l.msg } == ["tick 7", "start 7", "done 7"] }
+
+# Nested handlers for the same type: the innermost wins.
+let outer: [Log!]! = []
+{
+  emit Log("outer")
+  let innerOnes: [Log!]! = []
+  { emit Log("inner") } handle {
+    l: Log! => innerOnes += [l]
+  }
+  assert { innerOnes.map { l => l.msg } == ["inner"] }
+} handle {
+  l: Log! => outer += [l]
+}
+assert { outer.map { l => l.msg } == ["outer"] }
+
+# `emit` is null, and still a name elsewhere.
+let emit = 1
+assert { emit == 1 }
+let quiet = { emit Tick(1) } handle {
+  t: Tick! => null
+}
+assert { quiet == null }
+
+print(logs)
+print(run)
+print(all.map { l => l.msg }.join(" "))
+print(relayed)

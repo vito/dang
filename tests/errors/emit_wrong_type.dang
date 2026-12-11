@@ -1,0 +1,47 @@
+# A child's commands are of the wrong type to emit as the parent's, even with
+# Cmd covariant: a CounterMsg is no Msg. They must be mapped to the parent's
+# first, which Cmd's map does, so the error suggests it.
+type Cmd[+m] {
+  name: String!
+
+  map[b](&f(msg: m): b): Cmd[b]! {
+    Cmd(name)
+  }
+}
+
+interface Comp[m] {
+  update(msg: m): Comp[m]! emits Cmd[m]
+}
+
+type Inc {}
+
+union CounterMsg = Inc
+
+type Counter implements Comp[CounterMsg!] {
+  update(msg: CounterMsg!): Counter! emits Cmd[CounterMsg!] {
+    emit Cmd("save")
+    self
+  }
+}
+
+type At {
+  index: Int!
+  msg: CounterMsg!
+}
+
+union Msg = At
+
+type Counters implements Comp[Msg!] {
+  counters: [Counter!]! = [Counter]
+
+  update(msg: Msg!): Counters! emits Cmd[Msg!] {
+    case (msg) {
+      a: At! => {
+        counters = counters.map { c, i =>
+          if (i == a.index) { c.update(a.msg) } else { c }
+        }
+      }
+    }
+    self
+  }
+}
