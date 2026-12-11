@@ -1,0 +1,11 @@
+interface Maker[a] {
+  make(x: Int!): a
+}
+
+# The interface's callers leave extra out: null, as the type's a, which an
+# Imp[Int!] holds non-null.
+type Imp[a] implements Maker[a] {
+  held: a
+
+  make(x: Int!, extra: a): a { extra }
+}

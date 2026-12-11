@@ -452,7 +452,11 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	}
 
 	// An omitted argument is null or its default; see omittedParamSubs.
-	if omittedSubs := c.omittedArgSubs(argRecord, argMapping); omittedSubs != nil {
+	omittedSubs, err := c.omittedArgSubs(argRecord, argMapping)
+	if err != nil {
+		return nil, pin.fail(err)
+	}
+	if omittedSubs != nil {
 		if argSubs == nil {
 			argSubs = omittedSubs
 		} else if argSubs, err = c.composeOmitted(fits, argSubs, omittedSubs, argRecord, argMapping, signature); err != nil {
@@ -811,6 +815,9 @@ func autoCallInstantiated(t hm.Type) (hm.Type, bool, error) {
 	if ft, ok := t.(*hm.FunctionType); ok {
 		ft = instantiateCallee(ft)
 		if rec, ok := ft.Arg().(*RecordType); ok {
+			if err := omittedRigidParam(rec, nil); err != nil {
+				return nil, false, err
+			}
 			if subs := omittedParamSubs(rec, nil); subs != nil {
 				ft = ft.Apply(subs).(*hm.FunctionType)
 			}
@@ -913,12 +920,15 @@ func boundMismatch(have, want hm.Type) (hm.ConstraintError, bool) {
 
 // omittedArgSubs makes nullable each flexible variable that types a
 // parameter the call leaves out.
-func (c *FunCall) omittedArgSubs(rec *RecordType, argMapping map[int]string) hm.Subs {
+func (c *FunCall) omittedArgSubs(rec *RecordType, argMapping map[int]string) (hm.Subs, error) {
 	provided := map[string]bool{}
 	for i, arg := range c.Args {
 		provided[c.getArgumentKey(arg, argMapping, i)] = true
 	}
-	return omittedParamSubs(rec, provided)
+	if err := omittedRigidParam(rec, provided); err != nil {
+		return nil, NewInferError(err, c)
+	}
+	return omittedParamSubs(rec, provided), nil
 }
 
 // omittedParamSubs makes nullable each flexible variable that types a
@@ -936,24 +946,42 @@ func omittedParamSubs(rec *RecordType, provided map[string]bool) hm.Subs {
 			continue
 		}
 		tv, ok := t.(hm.TypeVariable)
-		if !ok {
+		// An enclosing generic function's (or type's) own a can't be made
+		// nullable for one call: leaving out a parameter it types is an
+		// error (see omittedRigidParam).
+		if !ok || tv.IsRigid() {
 			continue
 		}
 		if subs == nil {
 			subs = hm.NewSubs()
 		}
-		if tv.IsRigid() {
-			// An enclosing generic function's (or type's) own a, which may
-			// stand for a non-null type: the call's a is its nullable form,
-			// unless the parameter has a default, checked to be an a.
-			if !rec.Defaulted[field.Key] {
-				subs.Add(tv, hm.NullableTypeVariable{TypeVariable: tv})
-			}
-			continue
-		}
 		subs.Add(tv, hm.NullableTypeVariable{TypeVariable: hm.Freshen(tv)})
 	}
 	return subs
+}
+
+// omittedRigidParam returns an error when a parameter in rec not provided
+// has no default and is typed by a bare rigid variable: an enclosing generic
+// function's or type's own a, called from its body (a nested function, a
+// method of the type). That a may stand for a non-null type, and the
+// callee's body takes the parameter for an a, so it can't be handed null:
+// not even by making this call's a nullable, since the body may pass the
+// value to whatever else it closes over that takes an a. A variable that
+// stands for nullable types only is a? there, and may be left out.
+func omittedRigidParam(rec *RecordType, provided map[string]bool) error {
+	for _, field := range rec.Fields {
+		if provided[field.Key] || rec.Defaulted[field.Key] {
+			continue
+		}
+		t, ok := field.Value.Type()
+		if !ok {
+			continue
+		}
+		if tv, ok := t.(hm.TypeVariable); ok && tv.IsRigid() {
+			return fmt.Errorf("missing argument %q: it is an %s, a type the enclosing generic declaration's caller picks, which may be non-null, so it can't be left out as null; pass it, or declare it `%s: %s = null`", field.Key, tv, field.Key, writtenName(tv))
+		}
+	}
+	return nil
 }
 
 // getArgumentKey determines the argument key for positional or named arguments

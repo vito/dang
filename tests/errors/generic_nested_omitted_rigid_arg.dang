@@ -1,6 +1,6 @@
-# g's v, left out, is null: g() is the enclosing a's nullable form, which a
-# caller picking String! for a doesn't take.
-outer[a](x: a): [a]! {
-  g(v: a): a { v }
-  [g]
+# g's v, left out, would be null, but it is outer's a, which a caller may
+# pick non-null: g passes it to f as an a. Leaving it out is an error.
+outer[a](x: a, &f(y: a): Int!): Int! {
+  g(v: a): Int! { f(v) }
+  g
 }

@@ -63,10 +63,10 @@ a non-null `a`.
 opt(x: a = null): a { x }
 ```
 
-A signature that writes `a!` somewhere (outside a generic type's arguments,
-like `Box[a]`) has `a!` for the non-null values, so its bare `a` may be null,
-for the caller and in the body alike. The body may then produce null where
-an `a` is wanted, and callers get a possibly-null result:
+A signature that writes `a!` somewhere has `a!` for the non-null values, so
+its bare `a` may be null, for the caller and in the body alike. The body may
+then produce null where an `a` is wanted, and callers get a possibly-null
+result:
 
 ```dang
 firstOf(xs: [a!]!): a { if (xs.length > 0) { xs[0] } else { null } }
@@ -79,6 +79,22 @@ Otherwise a bare `a` may be a non-null type, and nothing possibly null is an
 
 ```dang-failure
 withNull(x: a): [a]! { if (x != null) { [x, null] } else { [x] } }
+```
+
+That includes a signature that writes `a!` but also uses `a` where it must
+be exactly the type the caller picks: in a generic type's arguments, in any
+form (`Wrap[a]`, `Wrap[a!]`), or bare anywhere in a `{{ }}` record's fields
+(`{{v: a}}`, `{{vs: [a]!}}`; a field written `a!` still writes `a!`). There
+`a` may be non-null, so nothing possibly null is an `a`:
+
+```dang-failure
+type Wrap[a] {
+  value: a
+}
+
+firstOr(xs: [a!]!, w: Wrap[a]!): a {
+  if (xs.length > 0) { xs[0] } else { null }
+}
 ```
 
 This holds across an interface too: an implementation whose signature

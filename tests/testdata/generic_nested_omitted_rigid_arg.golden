@@ -1,11 +1,11 @@
-[1m[31mError:[0m return type mismatch: declared [a]!, inferred [a?]!
-  [2m[34m--> errors/generic_nested_omitted_rigid_arg.dang:3:22[0m
+[1m[31mError:[0m missing argument "v": it is an a, a type the enclosing generic declaration's caller picks, which may be non-null, so it can't be left out as null; pass it, or declare it `v: a = null`
+  [2m[34m--> errors/generic_nested_omitted_rigid_arg.dang:5:3[0m
  [2m    |[0m
- [2m  1 | # g's v, left out, is null: g() is the enclosing a's nullable form, which a[0m
- [2m  2 | # caller picking String! for a doesn't take.[0m
- [2m[34m[1m  3 | [0mouter[a](x: a): [a]! {
-[2m                            [31m^[0m
- [2m  4 |   g(v: a): a { v }[0m
- [2m  5 |   [g][0m
+ [2m  3 | outer[a](x: a, &f(y: a): Int!): Int! {[0m
+ [2m  4 |   g(v: a): Int! { f(v) }[0m
+ [2m[34m[1m  5 | [0m  g
+[2m         [31m^[0m
+ [2m  6 | }[0m
+ [2m  7 | [0m
  [2m    |[0m
 

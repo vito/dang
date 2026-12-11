@@ -673,6 +673,9 @@ func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionTy
 	for _, arg := range ifaceArgs.Fields {
 		provided[arg.Key] = true
 	}
+	if err := omittedRigidParam(implArgs, provided); err != nil {
+		return fmt.Errorf("field %q: the interface's callers leave out its extra arguments: %w", fieldName, err)
+	}
 	if omitted := omittedParamSubs(implArgs, provided); omitted != nil {
 		implFn = implFn.Apply(omitted).(*hm.FunctionType)
 	}
