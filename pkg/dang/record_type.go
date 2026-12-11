@@ -101,6 +101,13 @@ func nullableFieldType(have, hint hm.Type) (hm.Type, bool) {
 	if _, err := hm.AssignableUncommitted(have, hint); err != nil || assignableDecoded(have, hint) {
 		return nil, false
 	}
+	if nn, ok := have.(hm.NonNullType); ok {
+		if tv, ok := nn.Type.(hm.TypeVariable); ok {
+			// b! is b's non-null form: its nullable form is b?, as `x ::
+			// b` makes it, not the bare b, which may be non-null.
+			return hm.NullableTypeVariable{TypeVariable: tv}, true
+		}
+	}
 	return hm.Nullable(have), true
 }
 

@@ -269,6 +269,10 @@ fallbackOr[a](xs: [a!]!, opts: {{fallback: a}}!): a { xs[1] ?? opts.fallback }
 
 assert { fallbackOr([1], {{fallback: 2}}) == 2 }
 
+fallbackOf[b](x: b!): b! { fallbackOr([x], {{fallback: x}})! }
+
+assert { fallbackOf(1) == 1 }
+
 let unknownField = {{c: null}}
 unknownField = {{c: 1}}
 assert { unknownField.c == 1 }
@@ -280,6 +284,15 @@ mkV[a](x: a!): {{v: a!}}! { {{v: x}} }
 assert { mkV(1) == {{v: 1}} }
 assert { {{c: null}} == {{c: null :: Int}} }
 assert { [unknownField, {{c: 1 :: Int}}].uniq.length == 1 }
+
+# Function fields are behavior, not data, whichever side says so.
+mkF[a](x: a): {{v: a}}! { {{v: x}} }
+
+inc(n: Int!): Int! { n + 1 }
+
+dec(n: Int!): Int! { n - 1 }
+
+assert { (mkF(&inc) == {{v: &dec}}) == ({{v: &dec}} == mkF(&inc)) }
 
 # A record default may be built from earlier parameters.
 bOr[a](x: a!, r: {{b: a!}}! = {{b: x}}): a! { r.b }
