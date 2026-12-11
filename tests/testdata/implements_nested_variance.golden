@@ -1,0 +1,10 @@
+[1m[31mError:[0m Child can't be covariant in a: it implements Source[Sink[a]!], where a occurs in a contravariant position
+  [2m[34m--> errors/implements_nested_variance.dang:5:32[0m
+ [2m    |[0m
+ [2m  3 | type Sink[-a] {}[0m
+ [2m  4 | [0m
+ [2m[34m[1m  5 | [0minterface Child[+a] implements Source[Sink[a]!] {}
+[2m                                      [31m^^^^^^[0m
+ [2m  6 | [0m
+ [2m    |[0m
+

@@ -593,7 +593,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	returnTarget := NewInferControlTarget(ReturnFrame)
 	returnTarget.Declared = definedRet
 	bodyCtx := contextWithInferReturnTarget(effCtx, returnTarget)
-	inferredRet, err := f.Body.Infer(withExpectedEnums(bodyCtx, f.Body, definedRet), newEnv, fresh)
+	inferredRet, err := f.Body.Infer(withExpectedType(bodyCtx, f.Body, definedRet), newEnv, fresh)
 	if err != nil {
 		return nil, fmt.Errorf("%s.Infer body: %w", contextName, err)
 	}
@@ -810,7 +810,7 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		}
 		targetType, err := inferNodeWithoutAutoCall(targetCtx, env, fresh, r.Target)
 		if err != nil {
-			return nil, fmt.Errorf("Reassignment.Infer: target: %w", err)
+			return nil, err
 		}
 		if err := r.checkInterfaceFieldWrite(); err != nil {
 			return nil, err
@@ -819,6 +819,9 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			return nil, err
 		}
 		if err := checkStaticWrite(r); err != nil {
+			return nil, err
+		}
+		if err := checkSealedWrite(env, r); err != nil {
 			return nil, err
 		}
 		// Every link must be stored (not computed) and non-null (or
@@ -842,11 +845,11 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		}
 		valueCtx := ctx
 		if r.Modifier == "=" {
-			valueCtx = withExpectedEnums(ctx, r.Value, targetType)
+			valueCtx = withExpectedType(ctx, r.Value, targetType)
 		}
 		valueType, err := r.Value.Infer(valueCtx, env, fresh)
 		if err != nil {
-			return nil, fmt.Errorf("Reassignment.Infer: value: %w", err)
+			return nil, err
 		}
 		// The value is evaluated before the target's path is walked, so a
 		// value that may null the path's root ends its narrowing first.
@@ -862,7 +865,9 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 				if refErr := r.functionRefAssignmentError(ctx, env, fresh, targetType, valueType); refErr != nil {
 					return nil, refErr
 				}
-				return nil, fmt.Errorf("Reassignment.Infer: cannot assign %s to %s: %w", valueType, targetType, err)
+				// err already says which types (`cannot use X as Y`), as
+				// for a `let` with a declared type.
+				return nil, err
 			}
 			// A function value assigned to a function slot takes on the
 			// slot's parameter names.
@@ -892,17 +897,18 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			tempAddition := NewAddition(r.Target, r.Value, r.Loc)
 			sumType, err := tempAddition.Infer(withWriteRoot(ctx, r.Target), env, fresh)
 			if err != nil {
-				return nil, fmt.Errorf("Reassignment.Infer: compound assignment: %w", err)
+				return nil, err
 			}
 			// The sum is what gets stored, so it must fit the target: Int! +
 			// Float! is a Float!, which an Int! can't hold.
 			if _, err := hm.Assignable(sumType, targetType); err != nil {
-				return nil, fmt.Errorf("Reassignment.Infer: cannot assign %s to %s: %w", sumType, targetType, err)
+				target := strings.TrimSpace(Format(r.Target))
+				return nil, fmt.Errorf("cannot assign the sum to `%s`: the sum is %s, but `%s` is %s", target, sumType, target, targetType)
 			}
 			r.targetType = targetType
 			return targetType, nil
 		default:
-			return nil, fmt.Errorf("Reassignment.Infer: unsupported modifier %q", r.Modifier)
+			return nil, fmt.Errorf("unsupported assignment modifier %q", r.Modifier)
 		}
 	})
 }
@@ -1794,7 +1800,7 @@ func (d *DirectiveApplication) validateArguments(ctx context.Context, decl *Dire
 
 			// A bare enum value resolves against the parameter's type, as in
 			// a call: @cache(policy: NEVER).
-			argCtx := withExpectedEnums(ctx, providedArg, expectedType)
+			argCtx := withExpectedType(ctx, providedArg, expectedType)
 			providedType, err := providedArg.Infer(argCtx, env, fresh)
 			if err != nil {
 				return fmt.Errorf("failed to infer type for provided argument %q: %w", declArg.Name.Name, err)

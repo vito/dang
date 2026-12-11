@@ -22,6 +22,8 @@ import (
 //     and a `[Animal!]!` list matches `[Cat!]!` only if it was built as one,
 //     whatever it holds. Where that type still has type variables (a list
 //     built in a generic body, or an empty literal), the elements decide.
+//     They also do where it fits but for the arguments of a generic type,
+//     which no value carries (see recordedFits).
 //   - Records match by their field set and the fields' types, the same way.
 //   - Null never matches: every pattern is non-null.
 //
@@ -126,20 +128,32 @@ func typeFits(have, want hm.Type) bool {
 	if holdsTypeVars(have) || holdsTypeVars(want) {
 		return false
 	}
-	return fits(have, want)
+	return fits(have, want, false)
 }
 
-func fits(have, want hm.Type) bool {
+// typeFitsByOrigin is typeFits with instances of a generic type compared by
+// their origin, whatever their arguments: what the types say of values that
+// don't carry them (see recordedFits).
+func typeFitsByOrigin(have, want hm.Type) bool {
+	if holdsTypeVars(have) || holdsTypeVars(want) {
+		return false
+	}
+	return fits(have, want, true)
+}
+
+// fits is typeFits past its check for type variables. byOrigin compares
+// instances of generic types by their origin alone (see typeFitsByOrigin).
+func fits(have, want hm.Type, byOrigin bool) bool {
 	if opts, ok := unionOptions(have); ok {
 		for _, o := range opts {
-			if !fits(o, want) {
+			if !fits(o, want, byOrigin) {
 				return false
 			}
 		}
 		return len(opts) > 0
 	}
 	if opts, ok := unionOptions(want); ok {
-		return slices.ContainsFunc(opts, func(o hm.Type) bool { return fits(have, o) })
+		return slices.ContainsFunc(opts, func(o hm.Type) bool { return fits(have, o, byOrigin) })
 	}
 	_, haveNonNull := have.(hm.NonNullType)
 	_, wantNonNull := want.(hm.NonNullType)
@@ -150,16 +164,16 @@ func fits(have, want hm.Type) bool {
 	switch w := want.(type) {
 	case ListType:
 		h, ok := have.(ListType)
-		return ok && fits(h.Type, w.Type)
+		return ok && fits(h.Type, w.Type, byOrigin)
 	case GraphQLListType:
 		h, ok := have.(GraphQLListType)
-		return ok && fits(h.Type, w.Type)
+		return ok && fits(h.Type, w.Type, byOrigin)
 	case MapType:
 		h, ok := have.(MapType)
-		return ok && fits(h.Type, w.Type)
+		return ok && fits(h.Type, w.Type, byOrigin)
 	case *Type:
 		h, ok := have.(*Type)
-		return ok && moduleFits(h, w)
+		return ok && moduleFitsVia(h, w, byOrigin, map[*Type]bool{})
 	}
 	return have.Eq(want)
 }
@@ -169,14 +183,15 @@ func fits(have, want hm.Type) bool {
 // it (transitively), a union all of whose members fit, or a record with the
 // same fields, each fitting.
 func moduleFits(have, want *Type) bool {
-	return moduleFitsVia(have, want, map[*Type]bool{})
+	return moduleFitsVia(have, want, false, map[*Type]bool{})
 }
 
 // moduleFitsVia is moduleFits, skipping the types in progress: an object's
 // supertypes include the unions it belongs to, whose members include it.
-func moduleFitsVia(have, want *Type, inProgress map[*Type]bool) bool {
+// byOrigin takes instances of one generic type for the same type.
+func moduleFitsVia(have, want *Type, byOrigin bool, inProgress map[*Type]bool) bool {
 	h, w := canonicalModule(have), canonicalModule(want)
-	if h == w {
+	if h == w || byOrigin && h.Origin() == w.Origin() {
 		return true
 	}
 	if inProgress[h] {
@@ -186,10 +201,10 @@ func moduleFitsVia(have, want *Type, inProgress map[*Type]bool) bool {
 	defer delete(inProgress, h)
 	if isRecordModule(h) || isRecordModule(w) {
 		return isRecordModule(h) && isRecordModule(w) &&
-			recordFieldsMatch(h, w, fits)
+			recordFieldsMatch(h, w, func(a, b hm.Type) bool { return fits(a, b, byOrigin) })
 	}
 	for _, super := range h.Supertypes() {
-		if sm, ok := super.(*Type); ok && moduleFitsVia(sm, w, inProgress) {
+		if sm, ok := super.(*Type); ok && moduleFitsVia(sm, w, byOrigin, inProgress) {
 			return true
 		}
 	}
@@ -203,7 +218,7 @@ func moduleFitsVia(have, want *Type, inProgress map[*Type]bool) bool {
 		members := h.GetMembers()
 		for _, m := range members {
 			mm, ok := m.(*Type)
-			if !ok || !moduleFitsVia(mm, w, inProgress) {
+			if !ok || !moduleFitsVia(mm, w, byOrigin, inProgress) {
 				return false
 			}
 		}
@@ -438,16 +453,32 @@ func valueInhabits(val Value, t hm.Type, how matchMode) bool {
 // recordedFits decides whether a list or map that recorded the element type
 // recorded holds values of want: by that type, unless it still holds type
 // variables (or the mode is byContents), where elementwise decides.
+//
+// The arguments of a generic type are not for the recorded type to say.
+// Where the list was built may not know them: one of Box[a] built in a
+// generic type's method, where nothing says what a is, or of Box[String] in a
+// generic function given a String! for a bare `a`, is a `[Box[String!]!]!`
+// by its static type. So a recorded type that fits but for such arguments
+// leaves it to the elements, each matched by its origin like any value of a
+// generic type. The checker answers for their arguments: it only takes a
+// pattern naming an instance where the operand's type says what the
+// arguments of its origin's values are (see checkPatternArgsDetermined).
+// Only for a pattern of concrete arguments, though: one naming a type
+// variable (`[Box[a!]!]!` in a generic body) keeps to what was recorded.
 func recordedFits(recorded, want hm.Type, how matchMode, elementwise func() bool) bool {
 	if how.byContents || holdsTypeVars(recorded) {
 		return elementwise()
 	}
-	return typeFits(recorded, want)
+	if typeFits(recorded, want) {
+		return true
+	}
+	return len(want.FreeTypeVar()) == 0 && typeFitsByOrigin(recorded, want) && elementwise()
 }
 
 // recordInhabits reports whether val is a record with the fields of want,
-// each of a type that fits (or, where its type holds type variables, a
-// value that inhabits) the pattern's field type.
+// each of a type that fits (or, where its type holds type variables or
+// differs in a generic type's arguments, a value that inhabits) the
+// pattern's field type: see recordedFits.
 func recordInhabits(val Value, want *Type, how matchMode) bool {
 	obj, ok := val.(*Object)
 	if !ok {

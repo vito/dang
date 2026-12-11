@@ -1,0 +1,13 @@
+type Box[a] {
+  value: a
+}
+
+# The operand may hold a Box[Int!] or a Box[String!], which values don't
+# tell apart.
+pick(flag: Boolean!): Int! {
+  let v = if (flag) { Box(1) } else { Box("s") }
+  case (v) {
+    b: Box[Int!]! => b.value + 1
+    else => 0
+  }
+}

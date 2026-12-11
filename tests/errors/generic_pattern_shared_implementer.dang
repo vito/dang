@@ -1,0 +1,27 @@
+interface Read[a] {
+  read: a
+}
+
+interface Named {
+  name: String!
+}
+
+type IntReader implements Read[Int!] {
+  read: Int!
+}
+
+# A Named that is a Read[String!] too: neither interface extends the other.
+type Both implements Read[String!] & Named {
+  read: String!
+  name: String!
+}
+
+next(flag: Boolean!): Int! {
+  let r: Read[Int!]! = IntReader(1)
+  let n: Named! = Both("s", "n")
+  let v = if (flag) { r } else { n }
+  case (v) {
+    r: Read[Int!]! => r.read + 1
+    else => 0
+  }
+}

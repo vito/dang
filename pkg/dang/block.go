@@ -696,6 +696,7 @@ func (o *ObjectLiteral) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 	if err != nil {
 		return nil, err
 	}
+	o.hintFields(expectedTypeOf(ctx, o))
 	// Infer in dependency order so a field can reference siblings that are
 	// declared later in source order.
 	for _, idx := range order {
@@ -714,6 +715,45 @@ func (o *ObjectLiteral) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 	mod.orderBindings(written)
 	o.Mod = mod
 	return hm.NonNullType{Type: mod}, nil
+}
+
+// hintFields gives each field written without a type the type of the field
+// of its name in want, when want is a record known enough to decide by: so
+// `{{c: 1}}` is a `{{c: Int}}` where one is expected, as `{{c: 1 :: Int}}`
+// would be, though a record's field types must otherwise match exactly.
+// The field keeps its value's own type when the value doesn't fit (the
+// record is then refused as a whole) or is decoded data (see
+// fitsRecordHint).
+func (o *ObjectLiteral) hintFields(want hm.Type) {
+	var rec *Type
+	if want != nil && concreteHint(want) {
+		if t, ok := baseType(want).(*Type); ok && isRecordModule(t) {
+			rec = t
+		}
+	}
+	for _, field := range o.Fields {
+		field.recordHint = nil
+		if rec == nil || field.Value == nil || field.Type_ != nil || field.funDecl() != nil {
+			continue
+		}
+		field.recordHint = memberType(rec, field.Name.Name)
+	}
+}
+
+// fitsRecordHint reports whether a record literal's field, whose value is of
+// type have, may take the type hint the expected record gives it. Decoded
+// data never does, though a typed binding would take it: a record literal's
+// fields aren't materialized as they're built, so decoding into one is
+// refused at check time rather than raising later.
+func fitsRecordHint(env hm.Env, have, hint hm.Type, value Node) bool {
+	if _, err := hm.Assignable(have, hint); err == nil {
+		return true
+	}
+	if assignableDecoded(have, hint) {
+		return false
+	}
+	_, err := assignableForValue(env, have, hint, value)
+	return err == nil
 }
 
 var _ Evaluator = &ObjectLiteral{}

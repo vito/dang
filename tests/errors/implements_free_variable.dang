@@ -1,0 +1,7 @@
+interface Slot[a] {
+  value: a
+}
+
+type Cell implements Slot[b] {
+  value: Int!
+}

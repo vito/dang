@@ -1,0 +1,20 @@
+interface Container[a] {
+  item: a
+}
+
+type IntItem implements Container[Int!] {
+  item: Int!
+}
+
+type StringItem implements Container[String!] {
+  item: String!
+}
+
+union Item = IntItem | StringItem
+
+next(e: Item!): Int! {
+  case (e) {
+    c: Container[Int!]! => c.item + 1
+    else => 0
+  }
+}

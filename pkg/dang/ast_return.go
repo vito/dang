@@ -41,7 +41,7 @@ func (r *Return) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		r.TargetKind = target.Kind
 		markNonLocalReturn(ctx, r)
 
-		valueType, err := r.Value.Infer(withExpectedEnums(ctx, r.Value, target.Declared), env, fresh)
+		valueType, err := r.Value.Infer(withExpectedType(ctx, r.Value, target.Declared), env, fresh)
 		if err != nil {
 			return nil, err
 		}
@@ -151,6 +151,10 @@ func returnMismatch(declared, inferred hm.Type, cause error) error {
 	var nullable *nullableRigidError
 	if errors.As(cause, &escape) || errors.As(cause, &nullable) {
 		return fmt.Errorf("return type mismatch: declared %s, inferred %s: %w", declared, inferred, cause)
+	}
+	if declared.String() == inferred.String() {
+		// Types that print alike: the cause says how they differ.
+		return fmt.Errorf("return type mismatch: %w", cause)
 	}
 	return fmt.Errorf("return type mismatch: declared %s, inferred %s", declared, inferred)
 }
