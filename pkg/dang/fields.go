@@ -275,16 +275,15 @@ func weakenVars(ctx context.Context, t hm.Type, vars hm.Subs, cells *[]*hm.WeakC
 
 // weakScope returns the rigid variables a weak variable made here may be
 // bound to mention: the enclosing generic functions' own (see
-// hm.NewWeakVar).
+// hm.NewWeakVar), whether or not their letters still name them there (see
+// rigidVars).
 func weakScope(ctx context.Context) hm.TypeVarSet {
 	var scope hm.TypeVarSet
-	for _, r := range scopedTypeVars(ctx) {
-		if rv, ok := r.(hm.TypeVariable); ok {
-			if scope == nil {
-				scope = hm.NewTypeVarSet()
-			}
-			scope.Add(rv)
+	for _, rv := range rigidVars(ctx) {
+		if scope == nil {
+			scope = hm.NewTypeVarSet()
 		}
+		scope.Add(rv.tv)
 	}
 	return scope
 }

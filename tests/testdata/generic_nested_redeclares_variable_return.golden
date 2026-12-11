@@ -1,0 +1,12 @@
+[1m[31mError:[0m return type mismatch: declared inner.a!, inferred a!
+  - inner.a is inner's own type parameter a, which shadows h's a: the two are different types
+  [2m[34m--> errors/generic_nested_redeclares_variable_return.dang:7:27[0m
+ [2m    |[0m
+ [2m  5 | [0m
+ [2m  6 | let h[a](xs: [Box[a!]!]!): Int! {[0m
+ [2m[34m[1m  7 | [0m  let inner[a](z: a!): a! {
+[2m                                 [31m^[0m
+ [2m  8 |     xs[0]!.value[0m
+ [2m  9 |   }[0m
+ [2m    |[0m
+

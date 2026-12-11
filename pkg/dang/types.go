@@ -813,13 +813,15 @@ type scopedTypeVarsKey struct{}
 // scope for its body, as the rigid variables skolem maps them to: there, an
 // `a` written in an annotation (`let r: a = v`, `v :: a`, a nested function's
 // signature) is the function's `a`, which stands for whatever type the caller
-// picks, not a new variable free to unify with anything.
-func withScopedTypeVars(ctx context.Context, skolem hm.Subs) context.Context {
+// picks, not a new variable free to unify with anything. owner names the
+// function (see rigidVars).
+func withScopedTypeVars(ctx context.Context, owner string, skolem hm.Subs) context.Context {
 	outer := scopedTypeVars(ctx)
 	scoped := make(hm.Subs, len(outer)+len(skolem))
 	for tv, t := range outer {
 		scoped[tv] = t
 	}
+	var own []rigidVar
 	for tv, t := range skolem {
 		// Only written variables can be written again; fresh ones (from an
 		// inferred default, say) have no name to write.
@@ -827,13 +829,66 @@ func withScopedTypeVars(ctx context.Context, skolem hm.Subs) context.Context {
 			continue
 		}
 		scoped[tv] = t
+		if rv, ok := t.(hm.TypeVariable); ok {
+			own = append(own, rigidVar{tv: rv, letter: tv.Unbounded().String(), owner: owner})
+		}
 	}
+	ctx = withRigidVars(ctx, own...)
 	return context.WithValue(ctx, scopedTypeVarsKey{}, scoped)
 }
 
 func scopedTypeVars(ctx context.Context) hm.Subs {
 	s, _ := ctx.Value(scopedTypeVarsKey{}).(hm.Subs)
 	return s
+}
+
+type rigidVarsKey struct{}
+
+// rigidVar is a rigid type variable in scope, the letter it is declared
+// with, and the name of the generic function or type it belongs to.
+type rigidVar struct {
+	tv     hm.TypeVariable
+	letter string
+	owner  string
+}
+
+// rigidVars returns the rigid type variables in scope: those of the generic
+// functions and types ctx is written in, outermost first. scopedTypeVars
+// says which of them a written letter names; an inner declaration may take
+// a letter for a variable of its own (`inner[a]` in `outer[a]`), and the
+// enclosing variable, though it can't be written there any more, is still
+// the type of the values the inner code sees, so it stays listed here.
+func rigidVars(ctx context.Context) []rigidVar {
+	s, _ := ctx.Value(rigidVarsKey{}).([]rigidVar)
+	return s
+}
+
+// withRigidVars brings rigid type variables into scope.
+func withRigidVars(ctx context.Context, vars ...rigidVar) context.Context {
+	if len(vars) == 0 {
+		return ctx
+	}
+	outer := rigidVars(ctx)
+	scope := make([]rigidVar, len(outer), len(outer)+len(vars))
+	copy(scope, outer)
+	for _, v := range vars {
+		if !slices.ContainsFunc(outer, func(rv rigidVar) bool { return rv.tv == v.tv }) {
+			scope = append(scope, v)
+		}
+	}
+	return context.WithValue(ctx, rigidVarsKey{}, scope)
+}
+
+// withoutRigidVars takes rigid type variables back out of scope.
+func withoutRigidVars(ctx context.Context, vars ...hm.TypeVariable) context.Context {
+	outer := rigidVars(ctx)
+	scope := make([]rigidVar, 0, len(outer))
+	for _, rv := range outer {
+		if !slices.Contains(vars, rv.tv) {
+			scope = append(scope, rv)
+		}
+	}
+	return context.WithValue(ctx, rigidVarsKey{}, scope)
 }
 
 type nullableOnlyVarsKey struct{}

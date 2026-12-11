@@ -1,0 +1,12 @@
+[1m[31mError:[0m return type mismatch: declared m.a!, inferred a!
+  - m.a is m's own type parameter a, which shadows Box's a: the two are different types
+  [2m[34m--> errors/generic_method_redeclares_type_variable.dang:6:19[0m
+ [2m    |[0m
+ [2m  4 |   value: a![0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0m  m[a](x: a!): a! { self.value }
+[2m                         [31m^^^^^^^^^^^^^^[0m
+ [2m  7 | }[0m
+ [2m  8 | [0m
+ [2m    |[0m
+

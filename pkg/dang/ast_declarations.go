@@ -32,6 +32,14 @@ type FunctionBase struct {
 	// function is written in, whose calls' type arguments its values see
 	// (captureTypeArgs).
 	enclosingVars hm.TypeVarSet
+	// ownVars are the rigid variables the body has for the signature's
+	// written variables, with shadowNotes saying what each that shadows an
+	// enclosing declaration's is, and what the variable it shadows is, by
+	// name, and shadowedBy which of its own shadows each of those (see
+	// bodyVars).
+	ownVars     hm.Subs
+	shadowNotes map[string]string
+	shadowedBy  map[string]string
 
 	InferredScope TypeScope
 
@@ -365,7 +373,7 @@ func (f *FunctionBase) createFunctionValue(scope ValueScope, fnType *hm.Function
 	// Check if this function has access to dynamic scope
 	_, hasDynamicScope := scope.Self()
 
-	return FunctionValue{
+	fv := FunctionValue{
 		Args:               argNames,
 		Body:               f.Body,
 		Closure:            scope,
@@ -380,6 +388,10 @@ func (f *FunctionBase) createFunctionValue(scope ValueScope, fnType *hm.Function
 		Nested:             hasDynamicScope && inMethodBody(scope),
 		Generic:            f.generic && fnType == f.Inferred,
 	}
+	if fv.Generic {
+		fv.OwnVars = f.ownVars
+	}
+	return fv
 }
 
 // skolemSubs builds a pair of substitutions over the free (flexible) type
@@ -540,6 +552,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		return nil, err
 	}
 	skolem, unskolem := skolemSubs(sigTypes...)
+	f.bodyVars(ctx, skolem, unskolem)
 	bodyBlockType := blockType
 	if len(skolem) > 0 {
 		// Rebind each argument from its body binding, not its signature type:
@@ -564,7 +577,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		if definedRet != nil {
 			definedRet = definedRet.Apply(skolem).(hm.Type)
 		}
-		effCtx = withScopedTypeVars(effCtx, skolem)
+		effCtx = withScopedTypeVars(effCtx, f.declName, skolem)
 		rigidSig := make([]hm.Type, len(sigTypes))
 		for i, t := range sigTypes {
 			rigidSig[i] = t.Apply(skolem).(hm.Type)
@@ -728,7 +741,11 @@ func (f *FunDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 	f.nameEffect(env)
 	ctx = f.withTypeParams(ctx)
 	return WithInferErrorHandling(f, func() (hm.Type, error) {
-		return f.inferFunctionType(ctx, env, fresh, f.Ret, fmt.Sprintf("FuncDecl(%s)", f.Named))
+		t, err := f.inferFunctionType(ctx, env, fresh, f.Ret, fmt.Sprintf("FuncDecl(%s)", f.Named))
+		if err != nil {
+			return nil, f.explainShadowing(ctx, err)
+		}
+		return t, nil
 	})
 }
 

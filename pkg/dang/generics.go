@@ -362,6 +362,11 @@ func withTypeDeclParams(ctx context.Context, t *Type, params []*TypeParam) conte
 		scoped[name] = t.typeParams[i]
 	}
 	ctx = context.WithValue(ctx, typeParamsKey{}, vars)
+	own := make([]rigidVar, len(params))
+	for i, p := range params {
+		own[i] = rigidVar{tv: t.typeParams[i], letter: p.Name, owner: t.Named}
+	}
+	ctx = withRigidVars(ctx, own...)
 	return context.WithValue(ctx, scopedTypeVarsKey{}, scoped)
 }
 
@@ -389,6 +394,7 @@ func withoutTypeDeclParams(ctx context.Context, t *Type, params []*TypeParam) co
 		}
 	}
 	ctx = context.WithValue(ctx, typeParamsKey{}, vars)
+	ctx = withoutRigidVars(ctx, t.typeParams...)
 	return context.WithValue(ctx, scopedTypeVarsKey{}, scoped)
 }
 

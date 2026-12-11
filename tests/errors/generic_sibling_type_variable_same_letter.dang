@@ -1,0 +1,18 @@
+# Two generic functions' `a`s are different types, even when a value of one
+# reaches the other without their being nested: g can't return f's `a` as
+# its own, which g(1) would make an Int! holding "s".
+let h: Int! {
+  let stash = []
+  let f[a](x: a!): Int! {
+    type T {
+      item: a!
+    }
+    stash += [T(x)]
+    1
+  }
+  f("s")
+  let g[a](y: a!): a! { stash[0]!.item }
+  g(1) + 1
+}
+
+print(h)

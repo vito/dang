@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
@@ -239,6 +242,233 @@ func withTypeParams(ctx context.Context, params []*TypeParam) context.Context {
 		ctx = context.WithValue(ctx, scopedTypeVarsKey{}, kept)
 	}
 	return ctx
+}
+
+// bodyVars gives each of the written variables of a generic function's
+// signature a rigid variable of the function's own for the body, in skolem
+// and unskolem, in place of the rigid form of its letter (see skolemSubs).
+//
+// Variables written with one letter are that letter, so the rigid form of
+// one generic function's `a` would be every other's: a nested `inner[a]`'s
+// body would take a value of the enclosing `outer[a]`'s type for one of its
+// own (`inner[a](y: a!): [a!]! { [x, y] }` with outer's x), as would any
+// generic function's a value of another's that got to it some other way (a
+// local type's field, say), and its callers would then get it as whatever
+// type they picked. With variables of its own, the body takes only values of
+// its own types.
+//
+// A variable written like one of an enclosing generic function or type in
+// scope (`inner[a]` in `outer[a]`, a method's `m[a]` in `type Box[a]`, a
+// static's `a` in a generic type declared in a generic function, whose
+// letters the statics don't see) shadows it. Its body variable is named
+// after the function, `inner.a`, so that an error can tell the two apart;
+// callers still see the signature's `a`.
+func (f *FunctionBase) bodyVars(ctx context.Context, skolem, unskolem hm.Subs) {
+	prev := f.ownVars
+	f.ownVars, f.shadowNotes, f.shadowedBy = nil, nil, nil
+	inScope := rigidVars(ctx)
+	name := f.declName
+	if name == "" {
+		name = "function"
+	}
+	kind := "type variable"
+	if len(f.typeParams) > 0 {
+		kind = "type parameter"
+	}
+	for tv, r := range skolem {
+		rigid, ok := r.(hm.TypeVariable)
+		if !ok || !tv.IsWritten() {
+			// A variable that isn't written is new already.
+			continue
+		}
+		letter := tv.Unbounded().String()
+		// The nearest declaration's is the one it shadows.
+		var shadowed *rigidVar
+		for i := len(inScope) - 1; i >= 0 && shadowed == nil; i-- {
+			if inScope[i].letter == letter {
+				shadowed = &inScope[i]
+			}
+		}
+		// Inferred again, the body keeps the variables it had.
+		own, ok := prev[tv]
+		if !ok {
+			named := tv
+			if shadowed != nil {
+				named = hm.NamedVar(name + "." + letter)
+				for _, c := range tv.Bounds() {
+					named = hm.Bound(named, c)
+				}
+			}
+			own = hm.Rigid(hm.Freshen(named))
+		}
+		if f.ownVars == nil {
+			f.ownVars = hm.NewSubs()
+		}
+		f.ownVars[tv] = own
+		skolem[tv] = own
+		delete(unskolem, rigid)
+		unskolem[own.(hm.TypeVariable)] = tv
+		if shadowed != nil {
+			if f.shadowNotes == nil {
+				f.shadowNotes = map[string]string{}
+			}
+			f.shadowNotes[own.String()] = fmt.Sprintf("%s is %s's own %s %s, which shadows %s's %s: the two are different types",
+				own, name, kind, letter, ownerName(shadowed.owner), letter)
+			// The body may still have values of the shadowed variable,
+			// which what it declares of its own doesn't apply to.
+			// When an error names both, the note on its own says it all.
+			outer := shadowed.tv.String()
+			f.shadowNotes[outer] = fmt.Sprintf("%s here is %s's %s, not %s's own %s %s (%s), which shadows it",
+				outer, ownerName(shadowed.owner), letter, name, kind, letter, own)
+			if f.shadowedBy == nil {
+				f.shadowedBy = map[string]string{}
+			}
+			f.shadowedBy[outer] = own.String()
+		}
+	}
+}
+
+// writtenName is the name a rigid variable's declaration writes it with: a
+// function's own variable that shadows another is `inner.a` in errors (see
+// bodyVars), and declared `inner[a]`.
+func writtenName(tv hm.TypeVariable) string {
+	name := tv.Unbounded().String()
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		return name[i+1:]
+	}
+	return name
+}
+
+// ownerName is how a note names the declaration a rigid variable belongs to.
+func ownerName(owner string) string {
+	if owner == "" {
+		return "an enclosing function"
+	}
+	return owner
+}
+
+// explainShadowing adds, to each error of the function's body that mentions
+// a variable of its own that shadows an enclosing declaration's, which of the
+// two that is (see bodyVars). A generic type declared in a generic
+// function may take one of its letters too (`type Local[a]` in `f[a]`); its
+// parameter keeps the letter as its name, so an error mentioning the letter
+// in its methods, which ctx is the scope of, says it stands for two types.
+func (f *FunctionBase) explainShadowing(ctx context.Context, err error) error {
+	notes := maps.Clone(f.shadowNotes)
+	// A letter alone may be a word of the message too (`a value`), so a
+	// note on one needs it written as a type.
+	letters := map[string]bool{}
+	for name := range notes {
+		letters[name] = !strings.Contains(name, ".")
+	}
+	inScope := rigidVars(ctx)
+	for i := len(inScope) - 1; i >= 0; i-- {
+		inner := inScope[i]
+		name := inner.tv.String()
+		for j := i - 1; j >= 0; j-- {
+			if outer := inScope[j]; outer.tv.String() == name {
+				if _, done := notes[name]; !done {
+					if notes == nil {
+						notes = map[string]string{}
+					}
+					notes[name] = fmt.Sprintf("%s here may be either of two different types: %s's %s, or %s's %s, which it shadows",
+						name, ownerName(inner.owner), name, ownerName(outer.owner), name)
+					letters[name] = true
+				}
+				break
+			}
+		}
+	}
+	if len(notes) == 0 {
+		return err
+	}
+	names := slices.Sorted(maps.Keys(notes))
+	noted := noteInferErrors(err, func(msg string) string {
+		var lines strings.Builder
+		for _, name := range names {
+			if own, ok := f.shadowedBy[name]; ok && mentionsTypeVar(msg, own, false) {
+				continue
+			}
+			if note := notes[name]; mentionsTypeVar(msg, name, letters[name]) && !strings.Contains(msg, note) {
+				lines.WriteString("\n  - " + note)
+			}
+		}
+		return lines.String()
+	})
+	if noted == nil {
+		return err
+	}
+	return noted
+}
+
+// mentionsTypeVar reports whether msg names the type variable name, not
+// merely something longer that holds its name. asType has it count only
+// where it reads as a type: `a!`, `[a]`, `(a)`, `a, ...`, `type a: ...`.
+func mentionsTypeVar(msg, name string, asType bool) bool {
+	isWord := func(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+	for at := 0; ; {
+		i := strings.Index(msg[at:], name)
+		if i < 0 {
+			return false
+		}
+		start, end := at+i, at+i+len(name)
+		before, _ := utf8.DecodeLastRuneInString(msg[:start])
+		after, _ := utf8.DecodeRuneInString(msg[end:])
+		if (start == 0 || !(isWord(before) || before == '.')) && (end == len(msg) || !isWord(after)) {
+			// `[a: Numeric]` is a hint's declaration, not a type.
+			declared := before == '[' && after == ':'
+			if !asType || !declared && (before == '[' || strings.ContainsRune("!]),:", after)) {
+				return true
+			}
+		}
+		at = end
+	}
+}
+
+// noteInferErrors appends note's lines for each error err reports, given
+// its message, keeping where it was found: err may be one located error or
+// the several a block collected. It returns nil when there is nothing to
+// note.
+func noteInferErrors(err error, note func(msg string) string) error {
+	var many *InferenceErrors
+	var source *SourceError
+	var located *InferError
+	switch {
+	case errors.As(err, &many):
+		cp := *many
+		cp.Errors = slices.Clone(many.Errors)
+		changed := false
+		for i, e := range many.Errors {
+			if noted := noteInferErrors(e, note); noted != nil {
+				cp.Errors[i] = noted
+				changed = true
+			}
+		}
+		if !changed {
+			return nil
+		}
+		return &cp
+	case errors.As(err, &source):
+		inner := noteInferErrors(source.Inner, note)
+		if inner == nil {
+			return nil
+		}
+		cp := *source
+		cp.Inner = inner
+		return &cp
+	case errors.As(err, &located):
+		lines := note(located.Inner.Error())
+		if lines == "" {
+			return nil
+		}
+		cp := *located
+		cp.Inner = fmt.Errorf("%w%s", located.Inner, lines)
+		return &cp
+	}
+	if lines := note(err.Error()); lines != "" {
+		return fmt.Errorf("%w%s", err, lines)
+	}
+	return nil
 }
 
 // typeParamVars maps each declared type parameter in scope, by its letter,

@@ -1,0 +1,14 @@
+# A method of a type declared in a generic function, with a type parameter
+# of its own written like the function's, can't return the function's
+# values as its own: T.m(1) would return the String f was called with.
+let f[a](x: a!): Int! {
+  type T {
+    v: Int!
+    self {
+      m[a](y: a!): a! { x }
+    }
+  }
+  T.m(1) + 1
+}
+
+print(f("s"))

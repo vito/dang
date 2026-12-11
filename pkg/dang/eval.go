@@ -1920,6 +1920,9 @@ type FunctionValue struct {
 	// Generic reports whether the function's signature has type variables
 	// of its own, which each call's arguments give types (callTypeArgs).
 	Generic bool
+	// OwnVars maps the signature's written variables to the rigid
+	// variables the body has for them (see FunctionBase.bodyVars).
+	OwnVars hm.Subs
 }
 
 func (f FunctionValue) Type() hm.Type {

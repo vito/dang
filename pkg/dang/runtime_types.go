@@ -99,12 +99,18 @@ func (f FunctionValue) callTypeArgs(ctx context.Context, args map[string]Value) 
 				if len(declared.FreeTypeVar()) == 0 {
 					continue
 				}
-				bindValueType(own, declared, val)
+				bindValueType(own, f.bodyType(declared), val)
 			}
 		}
 		if bt := f.FnType.Block(); bt != nil {
 			if rt := blockResultType(currentBlockArg(ctx)); rt != nil {
-				bindTypeType(own, bt.ReturnType(), rt)
+				bindTypeType(own, f.bodyType(bt.ReturnType()), rt)
+			}
+		}
+		// The flexible form too, as bindVar binds it (see bodyType).
+		for tv, body := range f.OwnVars {
+			if t, ok := own[body.(hm.TypeVariable)]; ok {
+				own[tv] = t
 			}
 		}
 	}
@@ -115,11 +121,24 @@ func (f FunctionValue) callTypeArgs(ctx context.Context, args map[string]Value) 
 	for tv, t := range f.TypeArgs {
 		merged[tv] = t
 	}
-	// Its own variables shadow any of the same name it closes over.
+	// Its own variables are none of those it closes over: one written like
+	// an enclosing function's is another variable in its body (OwnVars), as
+	// the checker has it, so each keeps its own type argument.
 	for tv, t := range own {
 		merged[tv] = t
 	}
 	return merged
+}
+
+// bodyType is a type of f's signature with the variables that shadow an
+// enclosing declaration's as f's body has them (OwnVars): rigid, and none of
+// the enclosing ones, so what they stand for is bound to the body's
+// variable rather than to the enclosing one's.
+func (f FunctionValue) bodyType(t hm.Type) hm.Type {
+	if len(f.OwnVars) == 0 {
+		return t
+	}
+	return t.Apply(f.OwnVars).(hm.Type)
 }
 
 // captureTypeArgs returns the type arguments of the generic calls ctx is in
@@ -171,7 +190,9 @@ func isGenericSignature(ft *hm.FunctionType) bool {
 
 // rigidKey is the variable a function body sees for a signature variable:
 // the signature keeps them flexible for callers, the body has them rigid
-// (skolemSubs).
+// (skolemSubs). A written variable comes here as the body's own already
+// (FunctionValue.bodyType); only one the signature made up, like an
+// inferred default's, is the rigid form of itself.
 func rigidKey(tv hm.TypeVariable) hm.TypeVariable {
 	if tv.IsRigid() {
 		return tv
@@ -260,6 +281,8 @@ func bindVar(subs hm.Subs, tv hm.TypeVariable, t hm.Type) {
 	if !tv.IsRigid() {
 		// The flexible form too: the body's return coercion targets the
 		// caller-facing signature, which keeps the variable flexible.
+		// (callTypeArgs does this for the written variables, which come
+		// here rigid.)
 		subs[tv] = t
 	}
 }
