@@ -20,4 +20,65 @@ acceptNullable(value: Int): Int { value }
 assert { acceptNullable(nullThenInt) == null }
 assert { acceptNullable(intThenNull) == 1 }
 
+# A generic function passed by reference takes the types of the call it is
+# passed to: what one argument says of its variables reaches the result
+# through the others.
+refId[a](x: a!): a! { x }
+
+refNullableId[a](x: a): a { x }
+
+refDouble[a: Numeric](x: a!): a! { x + x }
+
+refEach[b, c](v: b, &f(x: b): c): [c]! { [f(v)] }
+
+refThen[b, c](v: b, &g(x: b): c, &f(x: c): c): [c]! { [f(g(v))] }
+
+refVia[b, c](v: b, &f(x: b): c): [c]! { refEach(v, f: &f) }
+
+refSameLetters[a, c](v: a, &f(x: a): c): [c]! { [f(v)] }
+
+refOuter[a](v: a!): [a!]! { refEach(v, f: &refId) }
+
+type RefHost {
+  n: Int! = 1
+
+  ident[a](x: a!): a! { x }
+
+  self {
+    ident[a](x: a!): a! { x }
+  }
+}
+
+let refStrings: [String!]! = refEach("s", f: &refId)
+let refInts: [Int!]! = refEach(1, f: &refId)
+let refByName: [String!]! = refEach(f: &refId, v: "s")
+let refBare: [String!]! = refEach("s", f: refId)
+let refTrailing: [String!]! = refThen("s", g: &refId) { x => x + "!" }
+let refBothNamed: [String!]! = refThen("s", g: &refId, f: &refId)
+let refMethod: [String!]! = refEach("s", f: &RefHost.ident)
+let refStatic: [String!]! = refEach("s", f: RefHost.ident)
+let refDoubled: [Int!]! = refEach(2, f: &refDouble)
+let refDoubledFloat: [Float!]! = refEach(1.5, f: &refDouble)
+let refNested: [[String!]!]! = refEach(refEach("s", f: &refId), f: &refId)
+let refForwarded: [String!]! = refVia("s", f: &refId)
+let refLetters: [String!]! = refSameLetters("s", f: &refId)
+let refInOuter: [String!]! = refOuter("s")
+let refNullable: [String]! = refEach("s", f: &refNullableId)
+
+assert { refStrings == ["s"] }
+assert { refInts == [1] }
+assert { refByName == ["s"] }
+assert { refBare == ["s"] }
+assert { refTrailing == ["s!"] }
+assert { refBothNamed == ["s"] }
+assert { refMethod == ["s"] }
+assert { refStatic == ["s"] }
+assert { refDoubled == [4] }
+assert { refDoubledFloat == [3.0] }
+assert { refNested == [["s"]] }
+assert { refForwarded == ["s"] }
+assert { refLetters == ["s"] }
+assert { refInOuter == ["s"] }
+assert { refNullable == ["s"] }
+
 print("Generic argument inference tests passed!")
