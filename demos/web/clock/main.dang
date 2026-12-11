@@ -1,0 +1,127 @@
+import HTML
+import Web
+
+# A clock and a stopwatch. The component never reads the time itself: it
+# asks the host for it with Web's now, and ticks with Web's after.
+
+# The message the app starts with.
+type Begin {}
+# A timer went off: time to ask the time again.
+type Tick {}
+# The host's answer to now: the time, and the visitor's UTC offset.
+type Ticked { time: DateTime!; offsetMinutes: Int! }
+type Toggle {}
+type ToggledAt { time: DateTime! }
+type Reset {}
+union Msg = Begin | Tick | Ticked | Toggle | ToggledAt | Reset
+
+type Clock implements Component[Msg!] {
+  """
+  The time at the last tick, null until the host first answers.
+  """
+  time: DateTime
+
+  offsetMinutes: Int! = 0
+
+  """
+  When the stopwatch started, null while it is stopped.
+  """
+  startedAt: DateTime
+
+  """
+  The milliseconds the stopwatch ran before startedAt.
+  """
+  elapsed: Int! = 0
+
+  update(msg: Msg!): Clock! {
+    case (msg) {
+      b: Begin! => emit now { at, offset => Ticked(at, offset) }
+      t: Tick! => emit now { at, offset => Ticked(at, offset) }
+      t: Ticked! => {
+        time = t.time
+        offsetMinutes = t.offsetMinutes
+        # Tick again on the next second.
+        emit after(DateTime.second - t.time.unixMs % DateTime.second, Tick)
+      }
+      # A click doesn't say when it happened: ask, without ticking again.
+      t: Toggle! => emit now { at, offset => ToggledAt(at) }
+      t: ToggledAt! => {
+        let since = startedAt
+        if (since == null) {
+          startedAt = t.time
+        } else {
+          elapsed += t.time.since(since)
+          startedAt = null
+        }
+        time = t.time
+      }
+      r: Reset! => { elapsed = 0 }
+    }
+    self
+  }
+
+  view: Node[Msg!]! {
+    let running = startedAt != null
+    section(class: "clock") {[
+      h1("clock"),
+      face,
+      div(class: "stopwatch") {[
+        span(stopwatch, class: "elapsed"),
+        button(if (running) { "stop" } else { "start" }, onClick: Toggle),
+        button("reset", disabled: running or elapsed == 0, onClick: Reset),
+      ]},
+      p(started, class: "started"),
+    ]}
+  }
+
+  """
+  The time and date on the visitor's clock.
+  """
+  face: Element[Msg!]! {
+    let t = time
+    if (t == null) { return p("…", class: "face") }
+    let at = t.local(offsetMinutes)
+    div(class: "face") {[
+      p("${two(at.hour)}:${two(at.minute)}:${two(at.second)}", class: "time"),
+      p(
+        "${at.weekdayName}, ${at.monthName} ${at.day}, ${at.year} (UTC${offsetText})",
+        class: "date",
+      ),
+    ]}
+  }
+
+  """
+  The stopwatch's time, as of the last tick: m:ss.
+  """
+  stopwatch: String! {
+    let ms = elapsed
+    let since = startedAt
+    let t = time
+    if (since != null and t != null and t > since) { ms += t.since(since) }
+    let s = ms / DateTime.second
+    "${s / 60}:${two(s % 60)}"
+  }
+
+  started: String! {
+    let since = startedAt
+    let t = time
+    if (since == null or t == null) { "stopped" } else {
+      "started ${since.relative(t)} ago"
+    }
+  }
+
+  offsetText: String! {
+    let sign = if (offsetMinutes < 0) { "-" } else { "+" }
+    let abs = if (offsetMinutes < 0) { -offsetMinutes } else { offsetMinutes }
+    "${sign}${two(abs / 60)}:${two(abs % 60)}"
+  }
+}
+
+let two(n: Int!): String! {
+  if (n < 10) { "0${n}" } else { "${n}" }
+}
+
+"""
+The app the host serves: each visitor gets their own clock.
+"""
+let app = start(Clock, init: Begin)
