@@ -299,6 +299,9 @@ type Type struct {
 	// unions a type belongs to, and memberArgs a generic union's members'
 	// arguments, in terms of the declaring type's parameters.
 	typeParams []hm.TypeVariable
+	// paramOwners say whose typeParams are, for as long as the type is
+	// held (see noteRigidOwner).
+	paramOwners []*rigidOwner
 	// variances are a generic type's parameters' declared variances (see
 	// variance.go), nil when all are invariant.
 	variances []hm.Variance

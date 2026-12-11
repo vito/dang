@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"unicode"
 	"unicode/utf8"
+	"weak"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
@@ -265,8 +267,10 @@ func withTypeParams(ctx context.Context, params []*TypeParam) context.Context {
 // after the function, `inner.a`, so that an error can tell the two apart;
 // callers still see the signature's `a`.
 func (f *FunctionBase) bodyVars(ctx context.Context, skolem, unskolem hm.Subs) {
-	prev := f.ownVars
+	prev, prevOwners := f.ownVars, f.owners
 	f.ownVars, f.shadowNotes, f.shadowedBy = nil, nil, nil
+	var owners map[hm.TypeVariable]*rigidOwner
+	defer func() { f.owners = owners }()
 	inScope := rigidVars(ctx)
 	name := f.declName
 	if name == "" {
@@ -306,7 +310,11 @@ func (f *FunctionBase) bodyVars(ctx context.Context, skolem, unskolem hm.Subs) {
 			f.ownVars = hm.NewSubs()
 		}
 		f.ownVars[tv] = own
-		noteRigidOwner(own.(hm.TypeVariable), name, kind, letter)
+		ownTV := own.(hm.TypeVariable)
+		if owners == nil {
+			owners = map[hm.TypeVariable]*rigidOwner{}
+		}
+		owners[ownTV] = noteRigidOwner(prevOwners[ownTV], ownTV, name, kind, letter)
 		skolem[tv] = own
 		delete(unskolem, rigid)
 		unskolem[own.(hm.TypeVariable)] = tv
@@ -330,14 +338,55 @@ func (f *FunctionBase) bodyVars(ctx context.Context, skolem, unskolem hm.Subs) {
 	}
 }
 
-// rigidOwners says, for each rigid variable a generic function or type
-// declares, whose it is (`f's type parameter a`), for errors where two of
-// them print alike (see alikeVarsNote).
-var rigidOwners sync.Map // hm.TypeVariable (unbounded) -> string
+// rigidOwner says whose a rigid variable a generic function or type
+// declares is (`f's type parameter a`), for errors where two of them print
+// alike (see alikeVarsNote).
+type rigidOwner struct {
+	desc string
+}
 
-// noteRigidOwner records whose tv is.
-func noteRigidOwner(tv hm.TypeVariable, owner, kind, letter string) {
-	rigidOwners.Store(tv.Unbounded(), fmt.Sprintf("%s's %s %s", ownerName(owner), kind, letter))
+// rigidOwners finds each rigid variable's rigidOwner. Its declaration keeps
+// the rigidOwner alive (FunctionBase.owners, Type.paramOwners), and the
+// entry goes when it does, as a weak variable's cell does (hm.NewWeakVar):
+// re-checking code, as an editor does on every change, mints new variables
+// each time, and the ones of code no longer held aren't kept.
+var rigidOwners sync.Map // hm.TypeVariable (unbounded) -> weak.Pointer[rigidOwner]
+
+// rigidOwnerKey is what removes a rigidOwners entry once its rigidOwner is
+// gone, unless the variable has been given another since.
+type rigidOwnerKey struct {
+	tv hm.TypeVariable
+	wp weak.Pointer[rigidOwner]
+}
+
+// noteRigidOwner records whose tv is, reusing prev when it says so already.
+// The caller keeps what it returns as long as tv may be reported.
+func noteRigidOwner(prev *rigidOwner, tv hm.TypeVariable, owner, kind, letter string) *rigidOwner {
+	desc := fmt.Sprintf("%s's %s %s", ownerName(owner), kind, letter)
+	if prev != nil && prev.desc == desc {
+		return prev
+	}
+	key := tv.Unbounded()
+	e := &rigidOwner{desc: desc}
+	wp := weak.Make(e)
+	rigidOwners.Store(key, wp)
+	runtime.AddCleanup(e, func(k rigidOwnerKey) {
+		rigidOwners.CompareAndDelete(k.tv, k.wp)
+	}, rigidOwnerKey{key, wp})
+	return e
+}
+
+// ownerOf says whose the rigid variable tv is, if its declaration is held.
+func ownerOf(tv hm.TypeVariable) (string, bool) {
+	p, ok := rigidOwners.Load(tv.Unbounded())
+	if !ok {
+		return "", false
+	}
+	e := p.(weak.Pointer[rigidOwner]).Value()
+	if e == nil {
+		return "", false
+	}
+	return e.desc, true
 }
 
 // alikeVarsNote is a note, to append to an error about types, for when
@@ -372,8 +421,8 @@ func alikeVarsNote(types ...hm.Type) string {
 		owners := make([]string, len(vars))
 		for i, tv := range vars {
 			owners[i] = "another generic declaration's " + name
-			if o, ok := rigidOwners.Load(tv); ok {
-				owners[i] = o.(string)
+			if o, ok := ownerOf(tv); ok {
+				owners[i] = o
 			}
 		}
 		// The same note however the types are passed, so that it is given

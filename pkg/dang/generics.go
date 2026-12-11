@@ -309,9 +309,10 @@ func declareTypeParams(t *Type, params []*TypeParam) error {
 	var err error
 	seen := map[string]bool{}
 	vars := make([]hm.TypeVariable, len(params))
+	owners := make([]*rigidOwner, len(params))
 	for i, p := range params {
 		vars[i] = hm.Rigid(hm.Freshen(p.variable()))
-		noteRigidOwner(vars[i], t.Named, "type parameter", p.Name)
+		owners[i] = noteRigidOwner(nil, vars[i], t.Named, "type parameter", p.Name)
 		if err != nil {
 			continue
 		}
@@ -328,6 +329,7 @@ func declareTypeParams(t *Type, params []*TypeParam) error {
 		}
 	}
 	t.typeParams = vars
+	t.paramOwners = owners
 	for i, p := range params {
 		if p.Variance != hm.Invariant {
 			if t.variances == nil {

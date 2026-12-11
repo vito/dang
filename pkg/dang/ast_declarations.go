@@ -40,6 +40,9 @@ type FunctionBase struct {
 	ownVars     hm.Subs
 	shadowNotes map[string]string
 	shadowedBy  map[string]string
+	// owners say whose each of ownVars' variables is, for as long as the
+	// declaration is held (see noteRigidOwner).
+	owners map[hm.TypeVariable]*rigidOwner
 
 	InferredScope TypeScope
 
