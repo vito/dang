@@ -117,6 +117,32 @@ func TestComposeIsIdempotent(t *testing.T) {
 	}
 }
 
+// Merging a repeated binding may learn bindings whose own merges learn more:
+// none of what the first merge learned is lost on the way. x is (a): b and
+// ((String!): String!): Int!, so a is (String!): String!, which merged with
+// a's (c): c makes c String!, and b is Int!.
+func TestComposeKeepsEveryLearnedBinding(t *testing.T) {
+	str := NonNullType{Type: simpleType("String")}
+	integer := NonNullType{Type: simpleType("Int")}
+	a, b, c, x := TypeVariable('a'), TypeVariable('b'), TypeVariable('c'), TypeVariable('x')
+	for range 200 {
+		got, err := Subs{
+			x: NewFnType(a, b),
+			a: NewFnType(c, c),
+		}.Compose(Subs{
+			x: NewFnType(NewFnType(str, str), integer),
+		})
+		if err != nil {
+			t.Fatalf("compose failed: %v", err)
+		}
+		for tv, want := range map[TypeVariable]Type{b: integer, c: str, a: NewFnType(str, str)} {
+			if have, ok := got.Get(tv); !ok || !have.Eq(want) {
+				t.Fatalf("%s := %v, want %s (all: %v)", tv, have, want, got)
+			}
+		}
+	}
+}
+
 func TestComposeRejectsIncompatibleRepeatedBinding(t *testing.T) {
 	left := Subs{
 		TypeVariable('a'): NonNullType{Type: simpleType("Int")},

@@ -31,7 +31,9 @@ func (s Subs) Compose(other Subs) (Subs, error) {
 		result[tv] = t.Apply(other).(Type)
 	}
 
-	for tv, t := range other {
+	// In a fixed order, so the outcome doesn't depend on the map's.
+	for _, tv := range sortedVars(other) {
+		t := other[tv]
 		if existing, exists := result[tv]; exists {
 			merged, extraSubs, err := mergeTypes(existing, t)
 			if err != nil {
@@ -172,12 +174,20 @@ func composeExtra(a, b Subs) (Subs, error) {
 	return a.Compose(b)
 }
 
+// mergeIn adds extra, what merging a repeated binding learned, to s,
+// merging each of its bindings with the one s has for the same variable.
+// Such a merge may learn more in turn, which is merged in too, before the
+// rest of extra (under what it learned), so no binding of extra is lost.
+// extra is visited in a fixed order, so the outcome doesn't depend on the
+// map's.
 func (s Subs) mergeIn(extra Subs) (Subs, error) {
 	result := make(Subs, len(s)+len(extra))
 	for tv, t := range s {
 		result[tv] = t.Apply(extra).(Type)
 	}
-	for tv, t := range extra {
+	pending := maps.Clone(extra)
+	for _, tv := range sortedVars(extra) {
+		t := pending[tv]
 		if existing, exists := result[tv]; exists {
 			merged, moreSubs, err := mergeTypes(existing, t)
 			if err != nil {
@@ -193,7 +203,12 @@ func (s Subs) mergeIn(extra Subs) (Subs, error) {
 			}
 			result[tv] = merged
 			if len(moreSubs) > 0 {
-				return result.mergeIn(moreSubs)
+				if result, err = result.mergeIn(moreSubs); err != nil {
+					return nil, err
+				}
+				for v, rest := range pending {
+					pending[v] = rest.Apply(moreSubs).(Type)
+				}
 			}
 			continue
 		}
