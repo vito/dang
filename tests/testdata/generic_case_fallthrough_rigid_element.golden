@@ -1,0 +1,10 @@
+[1m[31mError:[0m return type mismatch: declared [a]!, inferred [a?]!
+  [2m[34m--> errors/generic_case_fallthrough_rigid_element.dang:2:34[0m
+ [2m    |[0m
+ [2m  1 | # a `case` that may match nothing is null then, which is no a.[0m
+ [2m[34m[1m  2 | [0mpick[a](v: a, c: Boolean!): [a]! {
+[2m                                        [31m^[0m
+ [2m  3 |   if (v != null) {[0m
+ [2m  4 |     [case (c) {[0m
+ [2m    |[0m
+

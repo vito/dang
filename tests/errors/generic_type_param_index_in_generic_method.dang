@@ -1,0 +1,6 @@
+type Holder[a] {
+  held: a
+
+  # A method's own variable b doesn't make the type's a nullable.
+  pick[b](x: a!, y: b): a { [x][5] }
+}

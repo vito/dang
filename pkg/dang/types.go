@@ -772,6 +772,11 @@ func (t NonNullTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 	if err != nil {
 		return nil, fmt.Errorf("NonNullType.Infer: %w", err)
 	}
+	if ntv, ok := e.(hm.NullableTypeVariable); ok {
+		// A generic body's `a` for a variable standing for nullable types
+		// only is its a?, whose non-null form is a!.
+		return hm.NonNullType{Type: ntv.TypeVariable}, nil
+	}
 	return hm.NonNullType{Type: e}, nil
 }
 
@@ -829,6 +834,11 @@ func withScopedTypeVars(ctx context.Context, owner string, skolem hm.Subs) conte
 			continue
 		}
 		scoped[tv] = t
+		if ntv, ok := t.(hm.NullableTypeVariable); ok {
+			// A variable standing for nullable types only, `a?` in the
+			// body (see inferFunctionType).
+			t = ntv.TypeVariable
+		}
 		if rv, ok := t.(hm.TypeVariable); ok {
 			own = append(own, rigidVar{tv: rv, letter: tv.Unbounded().String(), owner: owner})
 		}
@@ -889,33 +899,6 @@ func withoutRigidVars(ctx context.Context, vars ...hm.TypeVariable) context.Cont
 		}
 	}
 	return context.WithValue(ctx, rigidVarsKey{}, scope)
-}
-
-type nullableOnlyVarsKey struct{}
-
-// withNullableOnlyVars records the rigid variables a generic function's
-// signature (sig, already skolemized) writes `a!`. Such a variable stands for
-// nullable types only (see instantiateCallee), so in the body a bare `a` may
-// already be null; any other rigid `a` may stand for a non-null type.
-func withNullableOnlyVars(ctx context.Context, sig []hm.Type) context.Context {
-	outer := nullableOnlyVars(ctx)
-	vars := hm.TypeVarSet{}
-	for tv := range outer {
-		vars.Add(tv)
-	}
-	for _, t := range sig {
-		for tv := range hm.NonNullVars(t) {
-			if tv.IsRigid() {
-				vars.Add(tv)
-			}
-		}
-	}
-	return context.WithValue(ctx, nullableOnlyVarsKey{}, vars)
-}
-
-func nullableOnlyVars(ctx context.Context) hm.TypeVarSet {
-	s, _ := ctx.Value(nullableOnlyVarsKey{}).(hm.TypeVarSet)
-	return s
 }
 
 type ObjectTypeField struct {

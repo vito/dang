@@ -607,6 +607,11 @@ func bindNullableVar(tv NullableTypeVariable, t Type) (Subs, error) {
 
 	// Strip NonNull — null is inherently nullable.
 	t = makeNullable(t)
+	if _, ok := t.(NullableTypeVariable); ok {
+		// b! was wanted, whose nullable form is b?: the two nullable
+		// variables meet as above.
+		return bindNullableVar(tv, t)
+	}
 	if tv.IsWeak() && varOf(t) < 0 && !occursCheck(tv.TypeVariable, t) {
 		// A weak variable is bound for good, so bind it as precisely as
 		// this allows: its nullable form a? fits T exactly when a is T!,

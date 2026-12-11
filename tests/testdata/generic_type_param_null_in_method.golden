@@ -1,0 +1,11 @@
+[1m[31mError:[0m return type mismatch: declared [a]!, inferred [a?]!
+  [2m[34m--> errors/generic_type_param_null_in_method.dang:6:25[0m
+ [2m    |[0m
+ [2m  4 |   # The type's a is its instance's argument, String! for Nuller("q"):[0m
+ [2m  5 |   # writing a! in a method doesn't make it nullable.[0m
+ [2m[34m[1m  6 | [0m  withNone(x: a!): [a]! { [x, null] }
+[2m                               [31m^^^^^^^^^^^^^[0m
+ [2m  7 | }[0m
+ [2m  8 | [0m
+ [2m    |[0m
+

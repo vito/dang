@@ -298,8 +298,8 @@ func (ntv NullableTypeVariable) Apply(subs Subs) Substitutable {
 	return ntv
 }
 
-// Nullable returns the nullable form of t: T for T!, a? for a variable a, and
-// t itself when it is already nullable.
+// Nullable returns the nullable form of t: T for T!, a? for a variable a or
+// its non-null form a!, and t itself when it is already nullable.
 func Nullable(t Type) Type { return makeNullable(t) }
 
 // NonNullVars returns the variables t writes non-null, as `a!`. Such a
@@ -378,6 +378,13 @@ func makeNullable(t Type) Type {
 	case NonNullType:
 		if fn, ok := tt.Type.(*FunctionType); ok {
 			return NullableFunctionType{Fn: fn}
+		}
+		if tv, ok := tt.Type.(TypeVariable); ok {
+			// The nullable form of a! is a?, never a itself: a may stand
+			// for a non-null type (a rigid one for whatever its caller
+			// picks, a flexible or weak one for whatever it is bound to
+			// later), and a possibly-null value is no value of that.
+			return NullableTypeVariable{TypeVariable: tv}
 		}
 		return tt.Type
 	case TypeVariable:

@@ -1,0 +1,2 @@
+# an `if` without `else` may be null, so its a! is an a? there.
+maybe[a](v: a, c: Boolean!): [a]! { [if (c) { v! }] }

@@ -553,6 +553,25 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	}
 	skolem, unskolem := skolemSubs(sigTypes...)
 	f.bodyVars(ctx, skolem, unskolem)
+	// The return type as written, which the stored signature keeps.
+	writtenRet := definedRet
+	if f.declared != nil {
+		// A variable the signature writes `a!` stands for nullable types
+		// only, as its callers have it (see instantiateCallee): in the body
+		// its bare occurrences are the nullable form of its body variable,
+		// `a?`, which null and a possibly-null a are values of. Any other
+		// variable may stand for a non-null type, and takes neither. Only a
+		// declared return type says the same to the body as to the
+		// callers: an inferred one may name the variable in a way that
+		// makes it stand for any type (as a generic type's argument), so
+		// without one no variable is taken as nullable, and the inferred
+		// result says `a?` where it may be null.
+		for tv := range hm.NonNullVars(f.declared) {
+			if r, ok := skolem[tv]; ok {
+				skolem[tv] = hm.Nullable(r)
+			}
+		}
+	}
 	bodyBlockType := blockType
 	if len(skolem) > 0 {
 		// Rebind each argument from its body binding, not its signature type:
@@ -578,11 +597,6 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 			definedRet = definedRet.Apply(skolem).(hm.Type)
 		}
 		effCtx = withScopedTypeVars(effCtx, f.declName, skolem)
-		rigidSig := make([]hm.Type, len(sigTypes))
-		for i, t := range sigTypes {
-			rigidSig[i] = t.Apply(skolem).(hm.Type)
-		}
-		effCtx = withNullableOnlyVars(effCtx, rigidSig)
 	}
 	if err := f.inferNamedBlockDefaults(effCtx, env, newEnv, fresh); err != nil {
 		return nil, err
@@ -618,9 +632,15 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	}
 
 	// Return to flexible variables for the stored signature so callers remain
-	// fully generic; rigidity is confined to the body check above.
+	// fully generic; rigidity is confined to the body check above. A declared
+	// return type is stored as written: the body's `a?` for a variable that
+	// stands for nullable types only is the signature's bare `a`.
 	if len(unskolem) > 0 {
-		inferredRet = inferredRet.Apply(unskolem).(hm.Type)
+		if writtenRet != nil {
+			inferredRet = writtenRet
+		} else {
+			inferredRet = inferredRet.Apply(unskolem).(hm.Type)
+		}
 	}
 
 	// When the function has an explicit return type, wrap the body and any

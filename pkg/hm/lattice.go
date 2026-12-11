@@ -88,9 +88,9 @@ func mergeTypes(current, next Type) (Type, Subs, error) {
 	if err == nil {
 		merged := current.Apply(subs).(Type)
 		resolvedNext := next.Apply(subs).(Type)
-		if mergedNonNull, ok := merged.(NonNullType); ok {
+		if _, ok := merged.(NonNullType); ok {
 			if _, nextNonNull := resolvedNext.(NonNullType); !nextNonNull {
-				merged = mergedNonNull.Type
+				merged = makeNullable(merged)
 			}
 		}
 		merged = keepNullableFn(merged, resolvedNext)
@@ -106,9 +106,9 @@ func mergeTypes(current, next Type) (Type, Subs, error) {
 	if err == nil {
 		merged := next.Apply(subs).(Type)
 		resolvedCurrent := current.Apply(subs).(Type)
-		if mergedNonNull, ok := merged.(NonNullType); ok {
+		if _, ok := merged.(NonNullType); ok {
 			if _, currentNonNull := resolvedCurrent.(NonNullType); !currentNonNull {
-				merged = mergedNonNull.Type
+				merged = makeNullable(merged)
 			}
 		}
 		merged = keepNullableFn(merged, resolvedCurrent)

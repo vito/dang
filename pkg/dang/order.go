@@ -32,8 +32,10 @@ func whyUnordered(c *BuiltinConstraint, t hm.Type, what string, needs *[]hm.Need
 		if nonNull {
 			return unorderedVar(c, tv.TypeVariable, true, what, needs)
 		}
-		if tv.IsRigid() && !tv.Has(c.Constraint) {
-			return unorderedVar(c, tv.TypeVariable, true, what, needs)
+		if tv.IsRigid() {
+			// A generic body's bare a, for a variable that stands for
+			// nullable types only.
+			return unorderedVar(c, tv.TypeVariable, false, what, needs)
 		}
 		return fmt.Sprintf("%s may be null; supply a default with ??", what)
 	}

@@ -1,0 +1,2 @@
+# a list of a! and null holds a?s, not as: a caller may pick Int! for a.
+pairNull[a](v: a): [a]! { [v!, null] }
