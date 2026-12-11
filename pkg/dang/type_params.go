@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -305,6 +306,7 @@ func (f *FunctionBase) bodyVars(ctx context.Context, skolem, unskolem hm.Subs) {
 			f.ownVars = hm.NewSubs()
 		}
 		f.ownVars[tv] = own
+		noteRigidOwner(own.(hm.TypeVariable), name, kind, letter)
 		skolem[tv] = own
 		delete(unskolem, rigid)
 		unskolem[own.(hm.TypeVariable)] = tv
@@ -326,6 +328,75 @@ func (f *FunctionBase) bodyVars(ctx context.Context, skolem, unskolem hm.Subs) {
 			f.shadowedBy[outer] = own.String()
 		}
 	}
+}
+
+// rigidOwners says, for each rigid variable a generic function or type
+// declares, whose it is (`f's type parameter a`), for errors where two of
+// them print alike (see alikeVarsNote).
+var rigidOwners sync.Map // hm.TypeVariable (unbounded) -> string
+
+// noteRigidOwner records whose tv is.
+func noteRigidOwner(tv hm.TypeVariable, owner, kind, letter string) {
+	rigidOwners.Store(tv.Unbounded(), fmt.Sprintf("%s's %s %s", ownerName(owner), kind, letter))
+}
+
+// alikeVarsNote is a note, to append to an error about types, for when
+// they mention distinct rigid variables that print alike: two generic
+// functions' `a`s are different types (see bodyVars), which `cannot use a!
+// as a!` alone doesn't say. It is "" when there are none.
+func alikeVarsNote(types ...hm.Type) string {
+	byName := map[string][]hm.TypeVariable{}
+	var names []string
+	for _, t := range types {
+		typeVarsOf(t, func(tv hm.TypeVariable) {
+			if !tv.IsRigid() {
+				return
+			}
+			tv = tv.Unbounded()
+			name := tv.String()
+			if slices.Contains(byName[name], tv) {
+				return
+			}
+			if len(byName[name]) == 0 {
+				names = append(names, name)
+			}
+			byName[name] = append(byName[name], tv)
+		})
+	}
+	var notes strings.Builder
+	for _, name := range names {
+		vars := byName[name]
+		if len(vars) < 2 {
+			continue
+		}
+		owners := make([]string, len(vars))
+		for i, tv := range vars {
+			owners[i] = "another generic declaration's " + name
+			if o, ok := rigidOwners.Load(tv); ok {
+				owners[i] = o.(string)
+			}
+		}
+		// The same note however the types are passed, so that it is given
+		// once where two checks both see them.
+		slices.Sort(owners)
+		count := "two"
+		if len(vars) > 2 {
+			count = fmt.Sprint(len(vars))
+		}
+		fmt.Fprintf(&notes, "\n  - %s here is %s different types that print alike: %s", name, count, strings.Join(owners, ", and "))
+	}
+	return notes.String()
+}
+
+// withAlikeVars appends alikeVarsNote's note on types to err, if any.
+func withAlikeVars(err error, types ...hm.Type) error {
+	if err == nil {
+		return nil
+	}
+	if note := alikeVarsNote(types...); note != "" && !strings.Contains(err.Error(), note) {
+		return fmt.Errorf("%w%s", err, note)
+	}
+	return err
 }
 
 // writtenName is the name a rigid variable's declaration writes it with: a
@@ -387,6 +458,10 @@ func (f *FunctionBase) explainShadowing(ctx context.Context, err error) error {
 		var lines strings.Builder
 		for _, name := range names {
 			if own, ok := f.shadowedBy[name]; ok && mentionsTypeVar(msg, own, false) {
+				continue
+			}
+			if letters[name] && strings.Contains(msg, "\n  - "+name+" here is ") && strings.Contains(msg, "different types that print alike") {
+				// alikeVarsNote said whose each is already.
 				continue
 			}
 			if note := notes[name]; mentionsTypeVar(msg, name, letters[name]) && !strings.Contains(msg, note) {

@@ -147,6 +147,10 @@ func returnValueType(ret *Return) hm.Type {
 // keeping the cause when it is a generic type escaping into a binding, or a
 // possibly-null value for a generic one (which says how to fix it).
 func returnMismatch(declared, inferred hm.Type, cause error) error {
+	return withAlikeVars(returnMismatchError(declared, inferred, cause), declared, inferred)
+}
+
+func returnMismatchError(declared, inferred hm.Type, cause error) error {
 	var escape hm.EscapeError
 	var nullable *nullableRigidError
 	if errors.As(cause, &escape) || errors.As(cause, &nullable) {

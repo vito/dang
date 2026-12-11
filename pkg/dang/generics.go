@@ -311,6 +311,7 @@ func declareTypeParams(t *Type, params []*TypeParam) error {
 	vars := make([]hm.TypeVariable, len(params))
 	for i, p := range params {
 		vars[i] = hm.Rigid(hm.Freshen(p.variable()))
+		noteRigidOwner(vars[i], t.Named, "type parameter", p.Name)
 		if err != nil {
 			continue
 		}

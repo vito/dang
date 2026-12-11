@@ -1,4 +1,5 @@
 [1m[31mError:[0m return type mismatch: cannot use a! as a!
+  - a here is two different types that print alike: f's type parameter a, and g's type parameter a
   [2m[34m--> errors/generic_sibling_type_variable_same_letter.dang:14:23[0m
  [2m    |[0m
  [2m 12 |   }[0m
