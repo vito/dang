@@ -1,0 +1,119 @@
+import Test
+
+# An input object is the same value in both backends, whether its
+# constructor builds it or a record written where one is expected: a field
+# left out is absent from the variables, and a field written null is sent as
+# null. The same in a script: see TestWebInputObjectsInAScript.
+
+let who = "ann"
+let none: String = null
+
+let vars[r](m: GraphQL.Mutation[r]!): String! { m.variables }
+
+# The constructor: what isn't passed is left out, and null is sent.
+assert {
+  vars(
+    GraphQL.mutation { Mutation.createUser(input: CreateUserInput(name: who, email: "e")).{{name}} },
+  ) == '{"v0":{"name":"ann","email":"e"}}'
+}
+assert {
+  vars(
+    GraphQL.mutation {
+      Mutation.createUser(input: CreateUserInput(email: "e", name: who, age: null)).{{name}}
+    },
+  ) == '{"v0":{"name":"ann","email":"e","age":null}}'
+}
+assert {
+  vars(
+    GraphQL.mutation {
+      Mutation.updateUser(id: "1", input: UpdateUserInput(email: none, rating: 2.0)).{{name}}
+    },
+  ) == '{"v0":"1","v1":{"email":null,"rating":2}}'
+}
+assert {
+  vars(
+    GraphQL.mutation {
+      Mutation.createUser(input: Test.CreateUserInput("cy", "e", tags: ["x"])).{{name}}
+    },
+  ) == '{"v0":{"name":"cy","email":"e","tags":["x"]}}'
+}
+assert {
+  vars(
+    GraphQL.mutation { Mutation.updateUser(id: "1", input: UpdateUserInput).{{name}} },
+  ) == '{"v0":"1","v1":{}}'
+}
+
+held: String! {
+  let make = CreateUserInput
+  vars(
+    GraphQL.mutation { Mutation.createUser(input: make(name: "dee", email: "e")).{{name}} },
+  )
+}
+
+assert { held == '{"v0":{"name":"dee","email":"e"}}' }
+
+# Enums, qualified or bare, and a field with a default left out.
+assert { GraphQL.query { users(sort: UserSort(field: NAME)).{{name}} }.variables == '{"v0":{"field":"NAME"}}' }
+assert {
+  GraphQL.query { users(sort: Test.UserSort(field: UserSortField.AGE, direction: DESC)).{{name}} }.variables == '{"v0":{"field":"AGE","direction":"DESC"}}'
+}
+
+# A record where an input is expected is one: its fields are the input's,
+# a String! for a String, a bare null, a bare enum, the rest left out.
+assert {
+  vars(
+    GraphQL.mutation {
+      Mutation.updateUser(id: "1", input: {{name: who, age: null}}).{{name}}
+    },
+  ) == '{"v0":"1","v1":{"name":"ann","age":null}}'
+}
+assert {
+  GraphQL.query { users(sort: {{field: NAME, direction: DESC}}).{{name}} }.variables == '{"v0":{"field":"NAME","direction":"DESC"}}'
+}
+
+let renameInput(to: String!): UpdateUserInput! { {{name: to}} }
+
+assert {
+  vars(
+    GraphQL.mutation { Mutation.updateUser(id: "1", input: renameInput("bo")).{{name}} },
+  ) == '{"v0":"1","v1":{"name":"bo"}}'
+}
+
+let typed: CreateUserInput! = {{email: "e", name: "n", tags: ["x"]}}
+
+assert {
+  vars(GraphQL.mutation { Mutation.createUser(input: typed).{{name}} }) == '{"v0":{"name":"n","email":"e","tags":["x"]}}'
+}
+
+# Shown as the calls that build them, a record written for one too.
+assert {
+  "${toString(UpdateUserInput(email: none, rating: 2.0))} ${toString(renameInput("cy"))} ${toString(UpdateUserInput)}" == 'UpdateUserInput(email: null, rating: 2.0) UpdateUserInput(name: "cy") UpdateUserInput()'
+}
+
+shownHeld: String! {
+  let make = CreateUserInput
+  toString(make(name: "a", email: "b", score: 2.0))
+}
+
+assert { shownHeld == 'CreateUserInput(name: "a", email: "b", score: 2.0)' }
+
+# A field left out reads as null; a record and the constructor's input of
+# the same fields are equal.
+read: String! {
+  let u = renameInput("a")
+  "${toString(u.age)} ${toString(u.age == null)} ${toString(UpdateUserInput(name: "a").rating)}"
+}
+
+assert { read == "null true null" }
+
+equal: String! {
+  let u = renameInput("a")
+  "${toString(u == UpdateUserInput(name: "a"))} ${toString([UpdateUserInput(name: "a")].contains(u))} ${toString(u == UpdateUserInput(name: "b"))}"
+}
+
+assert { equal == "true true false" }
+
+# An import's enum value, bound unqualified with no enum expected.
+let n = NAME
+
+assert { "${toString(n)} ${toString(n == UserSortField.NAME)}" == "NAME true" }

@@ -1,0 +1,6 @@
+# An import, held as a value, shows as the module it is. The web target
+# refuses holding an import, so the JS track doesn't run this; the rest of
+# test_import_dang_module runs there.
+import Lib
+
+assert { toString(Lib) == "module Lib" }

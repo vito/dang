@@ -1,0 +1,11 @@
+Error: on the web target a GraphQL object can't be held, and `Mutation.addUser(name: "x")!` is a Test.User! reached through a mutation
+  --> web/held_mutation_asserted_bare.dang:4:13
+     |
+   2 | 
+   3 | # A `!` asserting a mutation's object, with nothing selected after it.
+   4 | pub added = Mutation.addUser(name: "x")!
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | 
+     |
+     = hint: select its data after the `!`, `Mutation.f(...)!.{{ ... }}` or `Mutation.f(...)!.id`: a `!` directly before a selection asserts the data selected
+     = docs: https://danglang.org/interop#graphql-mutations

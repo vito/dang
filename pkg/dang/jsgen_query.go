@@ -24,7 +24,10 @@ func (g *jsGen) queryBlock(fn *jsFn, sc *jsScope, b *BlockArg) string {
 	return arrow(nil, bfn)
 }
 
-// queryValue compiles the Query of plan p, a query block's, evaluated in fn.
+// queryValue compiles the Query of plan p, evaluated in fn: a query
+// block's, or that of an implicit one (see implicit_query.go), a GraphQL
+// expression on the web target, which is the same Query where it is
+// written.
 func (g *jsGen) queryValue(fn *jsFn, sc *jsScope, p *queryPlan) string {
 	if m := g.opts.Queries; m != nil {
 		m.add(p.api, p.document)

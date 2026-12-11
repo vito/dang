@@ -110,6 +110,14 @@ func queryBlockFiles(main string) map[string]string {
 	}
 }
 
+// webFiles are queryBlockFiles for a module declaring the web target, as
+// one compiled to JS must (see ContextWithTarget).
+func webFiles(main string) map[string]string {
+	files := queryBlockFiles(main)
+	files["dang.toml"] = "target = \"web\"\n\n" + files["dang.toml"]
+	return files
+}
+
 // A query block is the same Query in both backends: the same document and
 // variables, named fragments expanded in it, and the same data decoded from
 // a response, GraphQL errors raised.
@@ -121,7 +129,7 @@ func TestQueryBlock(t *testing.T) {
 	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
 	require.Equal(t, queryBlockWant, strings.TrimSpace(out.String()))
 
-	jsDir := writeFiles(t, queryBlockFiles(queryBlockProgram))
+	jsDir := writeFiles(t, webFiles(queryBlockProgram))
 	js, err := CompileJS(context.Background(), filepath.Join(jsDir, "main.dang"), JSOptions{})
 	require.NoError(t, err)
 	node, err := exec.LookPath("node")
@@ -174,7 +182,7 @@ pub out: String! {
 	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
 	require.Equal(t, want, strings.TrimSpace(out.String()))
 
-	jsDir := writeFiles(t, queryBlockFiles(program))
+	jsDir := writeFiles(t, webFiles(program))
 	js, err := CompileJS(context.Background(), filepath.Join(jsDir, "main.dang"), JSOptions{})
 	require.NoError(t, err)
 	node, err := exec.LookPath("node")
@@ -228,7 +236,7 @@ pub out: String! { toString(q.decode("{\"data\": {\"f0\": null}}")) }
 	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
 	require.Equal(t, "null", strings.TrimSpace(out.String()))
 
-	jsDir := writeFiles(t, queryBlockFiles(program))
+	jsDir := writeFiles(t, webFiles(program))
 	js, err := CompileJS(context.Background(), filepath.Join(jsDir, "main.dang"), JSOptions{})
 	require.NoError(t, err)
 	node, err := exec.LookPath("node")
@@ -363,8 +371,8 @@ func TestQueryBlockRefused(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			// A script holds a GraphQL object, which compiled to JS can't
-			// be: the JS build is checked without it.
+			// A script holds a GraphQL object; on the web target that is
+			// refused before the block is (see tests/web/refused_held_list.dang).
 			held := "let held = users\n\n"
 			src := "import Test\n\nlet who = \"x\"\n\n%spub q = GraphQL.query {\n  " + tc.body + "\n}\n"
 			dir := writeFiles(t, queryBlockFiles(fmt.Sprintf(src, held)))
@@ -373,7 +381,7 @@ func TestQueryBlockRefused(t *testing.T) {
 			if strings.Contains(tc.body, "held") {
 				return
 			}
-			dir = writeFiles(t, queryBlockFiles(fmt.Sprintf(src, "")))
+			dir = writeFiles(t, webFiles(fmt.Sprintf(src, "")))
 			err = RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
 			require.ErrorContains(t, err, tc.want)
 			_, err = CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})

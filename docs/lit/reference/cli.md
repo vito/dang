@@ -42,6 +42,9 @@ dang serve [flags] [directory]
 - type-check a script, or a directory as one module, the way `dang <path>` checks it before running it, and run nothing: neither its top level nor an imported module's
 - its `dang.toml` imports are resolved as the editor resolves them, to read their schemas: an import with a `service` (or `dagger`) command and no `schema` file starts that command and introspects it. Give the import a `schema` file to check without starting anything
 - errors are printed as `dang <path>` prints them, and any error exits `1`. Warnings found while checking (a `rescue` that can never fire, for one) are printed too, to stderr, and don't fail the check; a deprecated builtin's warning comes when the call runs, or from the editor
+- the module is checked for the target its `dang.toml` declares (see [#web-target])
+- flags:
+  - `--target <web|script>` — check for this target instead, leaving the `dang.toml` as it is and asking no module to declare it: e.g. a library's author checking it for the web apps that import it (see [#query-library]). `script` names no target, what a module whose `dang.toml` declares none is checked for (it isn't a `dang.toml` value). Not to be confused with `dang build --target`, which picks what to write and always builds for the web
 
 ## `dang fmt`
 
@@ -74,7 +77,8 @@ dang serve [flags] [directory]
 
 - compile a type-checked module (a directory, or a single script) and the native Dang modules it imports to JavaScript (experimental)
 - `--target js` (default) writes one JS file assigning the module's public declarations to a global (also `module.exports` under node)
-- `--target web` writes a web app as a static site, in the directory `-o` names: `index.html`, `app.js`, `client.js`, `style.css`. An app querying GraphQL is refused (it needs `dang serve`). See [#web-apps].
+- `--target web` (experimental, like the whole web target; it prints a notice saying so) writes a web app as a static site, in the directory `-o` names: `index.html`, `app.js`, `client.js`, `style.css`. An app querying GraphQL is refused (it needs `dang serve`). See [#web-apps].
+- either way the module is built for the web target, where a GraphQL expression describes a query rather than running one (see [#web-target]). A module importing GraphQL must declare `target = "web"` in its `dang.toml`, so that `dang <dir>` and the editor check it the same way; one importing none needs nothing
 - flags:
   - `--target <js|web>` — what to write (default `js`)
   - `-o, --output <path>` — output file (default stdout); with `--target web`, the site's directory (required)
@@ -85,7 +89,9 @@ dang serve [flags] [directory]
 ## `dang serve`
 
 - serve the web app in a directory (default: `.`), a module defining `app`, over HTTP. See [#web-apps].
+- experimental, like the whole web target: it prints a notice saying so, as do `dang build --target web` and `dang <path>` or `dang check` on a module whose `dang.toml` declares `target = "web"`
 - by default the app is compiled to JS and runs in the browser, its GraphQL queries proxied by the server with the credentials `dang.toml` configures
+- in either mode the app is built for the web target (see [#web-target]); an app importing GraphQL must declare `target = "web"` in its `dang.toml`
 - flags:
   - `--addr <host:port>` — address to listen on (default `localhost:8080`)
   - `--server` — run each visitor's runtime on the server instead

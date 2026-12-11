@@ -1,0 +1,29 @@
+import HTML
+import Test
+import Web
+
+# A hand-built command made by a helper over Mutations.
+let viaHelper[r](m: GraphQL.Mutation[r]!): Cmd[r]! {
+  Cmd("graphql", "query", args: m.request).decoding { res => m.decode(res) }
+}
+
+type App implements Component[String!] {
+  names: [String!]! = []
+
+  update(msg: String!): App! {
+    emit viaHelper(Mutation.removeUser(name: msg)).map { gone => msg }
+    self
+  }
+
+  view: HTML.Node[String!]! {
+    p(names.join(", "))
+  }
+}
+
+let app = start(App)
+
+let refused = app.dispatch("go").commands rescue {
+  e: Error! => e.message
+}
+print(refused)
+assert { refused == "graphql.query is not a command fetch or send made: a GraphQL query is sent with Web's fetch, a mutation with send, never with a Cmd built by hand" }

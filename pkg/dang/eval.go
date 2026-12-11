@@ -3717,6 +3717,8 @@ func checkFile(ctx context.Context, filePath string, debug bool) (context.Contex
 		}
 		return ctx, nil, nil, "", fmt.Errorf("loading project config: %w", err)
 	}
+	ctx = pinTarget(ctx, filepath.Dir(filePath))
+	noteScript(ctx, filePath)
 
 	// Read the source file for error reporting
 	sourceBytes, err := os.ReadFile(filePath)
@@ -3755,9 +3757,9 @@ func checkFile(ctx context.Context, filePath string, debug bool) (context.Contex
 	ctx = withJSOnlyCheck(ctx, false)
 
 	inferred, err := Infer(ctx, typeScope, node, true)
-	if err != nil {
-		// Convert InferError to SourceError with full context
-		return ctx, nil, nil, "", ConvertInferError(err)
+	if err := inferFailure(ctx, err); err != nil {
+		// An InferError becomes a SourceError with full context
+		return ctx, nil, nil, "", err
 	}
 
 	slog.Debug("type inference completed", "type", inferred)
@@ -3932,6 +3934,9 @@ func parseDirBlocks(ctx context.Context, dirPath string) (context.Context, []*Fi
 	if err != nil {
 		return ctx, nil, fmt.Errorf("loading project config: %w", err)
 	}
+	// The module's target, unless it is being parsed for a build, whose
+	// root module pinned its own.
+	ctx = pinTarget(ctx, dirPath)
 
 	dangFiles, err := filepath.Glob(filepath.Join(dirPath, "*.dang"))
 	if err != nil {
@@ -4059,7 +4064,7 @@ func DeclareDir(ctx context.Context, dirPath string, isDebug bool) (ValueScope, 
 // *ImportDecl nodes inferred here.
 func declareDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeScope, fresh hm.Fresher) error {
 	overall := &InferenceErrors{}
-	ctx = withImportCaches(ctx)
+	ctx = withImportCaches(pinTarget(ctx, ""))
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 	runDirectoryPhases(ctx, scopes, fresh, overall, declarationPhases)
 
@@ -4156,8 +4161,8 @@ func checkDir(ctx context.Context, dirPath string, isDebug bool) (context.Contex
 		fmt.Println("Running phased inference...")
 	}
 
-	if err := InferDirectoryFiles(ctx, blocks, typeScope, fresh); err != nil {
-		return ctx, nil, nil, ConvertInferError(err)
+	if err := inferFailure(ctx, InferDirectoryFiles(ctx, blocks, typeScope, fresh)); err != nil {
+		return ctx, nil, nil, err
 	}
 
 	slog.Debug("directory type inference completed", "dir", dirPath)

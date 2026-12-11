@@ -1,0 +1,6 @@
+import Test
+
+# A Mutation encoded as JSON.
+update(msg: String!): [String!]! {
+  [JSON.encode(Mutation.removeUser(name: msg))]
+}

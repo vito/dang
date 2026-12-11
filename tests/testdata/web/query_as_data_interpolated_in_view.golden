@@ -1,0 +1,12 @@
+Error: cannot interpolate GraphQL.Query[String!]!: it is a query, not the text it would fetch
+  --> web/query_as_data_interpolated_in_view.dang:6:11
+     |
+   4 | # Interpolated in a view.
+   5 | view: HTML.Node[String!]! {
+   6 |   p("on ${serverName}")
+                 ^^^^^^^^^^
+   7 | }
+   8 | 
+     |
+     = hint: on the web target this is a query, not its data: nothing is sent until a host fetches it, so return the query or pass it on, and compute with its data where it is fetched (a web app imports Web and emits `fetch(...)`)
+     = docs: https://danglang.org/web-apps#graphql-on-the-web-target

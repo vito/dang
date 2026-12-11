@@ -143,9 +143,10 @@ type Runtime[m] {
   }
 
   """
-  The request of the query command (see fetch) sent with id, while the host
-  is to answer it, or null for any other: a server performing a query reads
-  its request here, rather than trusting the client's.
+  The request of the query command (see fetch) or the mutation command (see
+  send) sent with id, while the host is to answer it, or null for any other:
+  a server performing one reads its request here, rather than trusting the
+  client's.
   """
   request(id: Int!): String {
     let s = pending.find { s => s.id == id }
@@ -215,21 +216,21 @@ type Sent[m] {
   cmd: Cmd[m]!
 }
 
-# c as the runtime sends it to its host. A query command is the request
-# fetch put in it, answered, whatever its public fields were set to since; a
-# command claiming to be one (module "graphql") that fetch didn't make is
-# refused, so that no host sends a request no checker saw, and both hosts
-# read every command alike.
+# c as the runtime sends it to its host. A query or a mutation command is
+# the request fetch or send put in it, answered, whatever its public fields
+# were set to since; a command claiming to be one (module "graphql") that
+# neither made is refused, so that no host sends a request no checker saw,
+# and both hosts read every command alike.
 let hosted[m](c: Cmd[m]!): Cmd[m]! {
   let request = c.request
   if (request != null) {
     c.module = "graphql"
-    c.name = "query"
+    c.name = if (c.mutates) { "mutation" } else { "query" }
     c.args = request
     c.answers = true
     c
   } else if (c.module == "graphql") {
-    raise "${c.module}.${c.name} is not a command fetch made: a GraphQL query is sent with Web's fetch, never with a Cmd built by hand"
+    raise "${c.module}.${c.name} is not a command fetch or send made: a GraphQL query is sent with Web's fetch, a mutation with send, never with a Cmd built by hand"
   } else {
     c
   }

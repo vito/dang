@@ -1,0 +1,52 @@
+import Demo
+import HTML
+import Web
+
+# What can happen: the name is typed, the form is submitted, the list is
+# asked for, and the server answers.
+type Draft { name: String! }
+type Add {}
+type Load {}
+type Loaded { names: [String!]! }
+union Msg = Draft | Add | Load | Loaded
+
+type People implements Component[Msg!] {
+  names: [String!]! = []
+  draft: String! = ""
+
+  update(msg: Msg!): People! {
+    case (msg) {
+      d: Draft! => { draft = d.name }
+      a: Add! => {
+        let name = draft.trimSpace
+        if (name != "") {
+          names += [name]
+          draft = ""
+        }
+        emit focus("input")
+      }
+      l: Load! => {
+        # The host sends the query; its answer comes back as Loaded.
+        emit query { users.{{name}} }.map { users =>
+          Loaded(users.map { u => u.name })
+        }
+      }
+      l: Loaded! => { names = l.names }
+    }
+    self
+  }
+
+  # HTML's Node, not Demo's: the schema has a Node type too.
+  view: HTML.Node[Msg!]! {
+    section {[
+      form(onSubmit: Add) {[
+        input(value: draft, placeholder: "Name", onInput: Draft),
+        button("Add"),
+      ]},
+      ul { names.map { name => li(name) } },
+    ]}
+  }
+}
+
+# Start by loading the list.
+let app = start(People, init: Load)
