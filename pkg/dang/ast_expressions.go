@@ -379,6 +379,8 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	// pinned.
 	var namedBlocks []int
 	var callbacks []callbackEffect
+	var fits []argFit
+	var joinErr error
 	for i, arg := range c.Args {
 		k := c.getArgumentKey(arg, argMapping, i)
 		if block, err := c.namedBlockArg(arg.Value, argRecord, k); err != nil {
@@ -402,18 +404,43 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		if scheme, has := argRecord.SchemeOf(k); has {
 			paramType, _ := scheme.Type()
 			effectArg(ctx, calleeNameOf(c.Fun), paramType, argType, arg.Value)
+			fits = append(fits, argFit{key: k, value: uncoerced(arg.Value), have: argType, want: paramType, subs: subs})
 		}
 		c.Args[i].Value = coerced
-		if subs != nil {
+		if subs != nil && joinErr == nil {
 			if argSubs == nil {
 				argSubs = subs
+			} else if joined, err := argSubs.Compose(subs); err != nil {
+				joinErr = NewInferError(err, arg.Value)
 			} else {
-				argSubs, err = argSubs.Compose(subs)
-				if err != nil {
-					return nil, pin.fail(NewInferError(err, arg.Value))
-				}
+				argSubs = joined
 			}
 		}
+	}
+
+	// Merging widens a variable two arguments bind differently to a common
+	// supertype, which only an argument producing into the variable takes:
+	// every argument must fit the signature the arguments make together
+	// (see settleArgs). Two that have no common supertype may still have a
+	// common subtype both take (a function of Animals and one of Pets).
+	if joinErr != nil {
+		solved, misfit := solveArgs(fits)
+		if misfit != nil {
+			solved, misfit = reinferMisfits(ctx, env, fresh, fits, misfit, nil)
+		}
+		if misfit != nil {
+			return nil, pin.fail(joinErr)
+		}
+		argSubs = solved
+	} else if len(argSubs) > 0 {
+		settled, misfit := settleArgs(fits, argSubs)
+		if misfit != nil {
+			settled, misfit = reinferMisfits(ctx, env, fresh, fits, misfit, argSubs)
+		}
+		if misfit != nil {
+			return nil, pin.fail(misfit.inferError())
+		}
+		argSubs = settled
 	}
 
 	// Required arguments are judged once the given arguments have pinned the
@@ -428,8 +455,8 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	if omittedSubs := c.omittedArgSubs(argRecord, argMapping); omittedSubs != nil {
 		if argSubs == nil {
 			argSubs = omittedSubs
-		} else if argSubs, err = argSubs.Compose(omittedSubs); err != nil {
-			return nil, pin.fail(NewInferError(err, c))
+		} else if argSubs, err = c.composeOmitted(fits, argSubs, omittedSubs, argRecord, argMapping, signature); err != nil {
+			return nil, pin.fail(err)
 		}
 	}
 	// Merging the arguments' constraints may pin weak variables (the

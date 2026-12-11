@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot use Decoded as Cat!
+  [2m[34m--> errors/generic_merged_decoded_value.dang:17:22[0m
+ [2m    |[0m
+ [2m 15 | [0m
+ [2m 16 | let cats: Cell[Cat!]! = Cell(Cat("c"))[0m
+ [2m[34m[1m 17 | [0mlet got = pick(cats, JSON.decode("{\"name\":\"kit\"}"))
+[2m                            [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 18 | print(got!.meow)[0m
+ [2m 19 | [0m
+ [2m    |[0m
+
