@@ -1,0 +1,6 @@
+# Only `let`s, no statements: importing the module still runs them, in source
+# order, though nothing reads them (see test_toplevel_source_order_lets and
+# test_toplevel_source_order_block_import).
+let first = print("Loads: let first")
+
+let second = print("Loads: let second")

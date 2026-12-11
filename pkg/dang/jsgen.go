@@ -1,0 +1,805 @@
+package dang
+
+// A JavaScript backend for Dang: compiles a type-checked module (a directory
+// or a single script) and the native Dang modules it imports to one JS file,
+// with the runtime prelude in js/runtime.js.
+//
+// The generator works from the inferred AST: hm types are on the nodes, bare
+// enum values and type patterns record what they resolved to, and auto-calls
+// are decided. Names are not resolved by inference (Symbol.Eval looks them
+// up at runtime), so the generator keeps a compile-time scope chain that
+// mirrors Dang's lexical rules (see jsScope).
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"sort"
+	"strings"
+	"unicode"
+
+	"github.com/vito/dang/v2/pkg/hm"
+	"github.com/vito/dang/v2/pkg/introspection"
+)
+
+//go:embed js/runtime.js
+var jsRuntime string
+
+func init() {
+	// The regexp translation ($reTranslate) takes the \p names Go's regexp
+	// does: the Unicode categories, scripts and category aliases of this Go.
+	names, _ := json.Marshal(map[string]any{
+		"c": slices.Sorted(maps.Keys(unicode.Categories)),
+		"s": slices.Sorted(maps.Keys(unicode.Scripts)),
+		"a": unicode.CategoryAliases,
+	})
+	jsRuntime = strings.Replace(jsRuntime, "const $reUnicodeNames = null;", "const $reUnicodeNames = "+string(names)+";", 1)
+}
+
+// JSRuntime returns the JS runtime prelude every compiled program starts
+// with.
+func JSRuntime() string { return jsRuntime }
+
+// JSOptions configures CompileJS.
+type JSOptions struct {
+	// Global names the variable the program's exports are assigned to.
+	// Defaults to "Dang".
+	Global string
+	// Queries, if set, collects what the program may query (see
+	// QueryManifest).
+	Queries *QueryManifest
+}
+
+// QueryManifest is what a program compiled to JS may query: the documents
+// of its query blocks (see GraphQL.Query), each fixed when the block is
+// checked, which a host relaying its queries can hold them to, as persisted
+// queries. Compiled to JS, a program queries in query blocks only.
+type QueryManifest struct {
+	// Documents are the queries' documents, by import.
+	Documents map[string]map[string]bool
+}
+
+func (m *QueryManifest) add(api, document string) {
+	if m.Documents == nil {
+		m.Documents = map[string]map[string]bool{}
+	}
+	if m.Documents[api] == nil {
+		m.Documents[api] = map[string]bool{}
+	}
+	m.Documents[api][document] = true
+}
+
+// Allows reports whether document is a query of api the program may send.
+func (m *QueryManifest) Allows(api, document string) bool {
+	return m != nil && m.Documents[api][document]
+}
+
+// CompileJS compiles the Dang module at path (a directory, or a single
+// .dang script) to JavaScript.
+func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	var blocks []*FileBlock
+	if info.IsDir() {
+		ctx, blocks, err = parseDirBlocks(ctx, path)
+		if err != nil {
+			return "", err
+		}
+		if len(blocks) == 0 {
+			return "", fmt.Errorf("no .dang files in %s", path)
+		}
+		ctx = withModuleScope(ctx, &moduleScope{label: "dir:" + path})
+		types := NewPreludeTypeScope("")
+		if err := InferDirectoryFiles(ctx, blocks, types, hm.NewSimpleFresher()); err != nil {
+			return "", ConvertInferError(err)
+		}
+	} else {
+		ctx, err = ensureProjectImports(ctx, filepath.Dir(path))
+		if err != nil {
+			return "", err
+		}
+		version, err := VersionForDir(ctx, filepath.Dir(path))
+		if err != nil {
+			return "", err
+		}
+		ctx = bindContextVersion(ctx, filepath.Dir(path))
+		parsed, err := ParseFileWithRecovery(path, GlobalStore("filePath", path), WithVersion(version))
+		if err != nil {
+			return "", err
+		}
+		node := parsed.(*FileBlock)
+		node.Forms = InjectAutoImports(ctx, node.Forms)
+		ctx = withModuleScope(ctx, &moduleScope{label: "file:" + path})
+		if _, err := Infer(ctx, NewPreludeTypeScope(""), node, true); err != nil {
+			return "", ConvertInferError(err)
+		}
+		blocks = []*FileBlock{node}
+	}
+	g := newJSGen(opts)
+	return g.program(blocks, !info.IsDir())
+}
+
+// jsModule is one compiled module: the main module, or a native Dang module
+// import, emitted once however many modules import it, as the interpreter
+// instantiates it once per build (see dangModule).
+type jsModule struct {
+	id     int
+	prefix string
+	name   string
+	files  []*FileBlock
+	decls  map[string]*jsDecl
+	order  []*jsDecl
+	// run is the module's top-level code in source order (files in name
+	// order, forms in file order): its statements and its computed `let`s.
+	run    []jsStmt
+	// deps are the native modules its files import, in the order they
+	// import them (files in name order), and load the function loading it
+	// (see emitLoad), once used.
+	deps   []*jsModule
+	load   *jsDecl
+	script bool
+}
+
+// jsFile is one file of a module, with its imports: as in the interpreter,
+// a file's imports are its own, and its siblings don't see them.
+type jsFile struct {
+	mod *jsModule
+	// imports are the native modules the file imports, by import name;
+	// all of them are also visible unqualified.
+	imports  map[string]*jsModule
+	impOrder []string
+	// gql are its GraphQL imports, by import name (see jsgen_graphql.go).
+	gql map[string]*jsGQL
+}
+
+// jsStmt is a top-level statement, with the file it resolves names in, or a
+// computed `let` to run where it is written (lazy).
+type jsStmt struct {
+	file *jsFile
+	node Node
+	lazy *jsDecl
+}
+
+type jsDeclKind int
+
+const (
+	jsDeclFunc jsDeclKind = iota
+	jsDeclConst
+	jsDeclLazy
+	jsDeclClass
+	jsDeclEnum
+	jsDeclNS   // interfaces and unions: a namespace value
+	jsDeclNone // directives, body-less scalars: no runtime form
+	// jsDeclScalar is a scalar with a body: its js names the new() hook,
+	// which is also its constructor.
+	jsDeclScalar
+	// jsDeclScalarMethod is one method of a scalar, a function of the
+	// receiver (a string) and the method's parameters.
+	jsDeclScalarMethod
+	// jsDeclStatics is a type's self { } members: a singleton namespace
+	// object, initialized on first use.
+	jsDeclStatics
+	// jsDeclSchemaEnum and jsDeclSchemaClass are a GraphQL schema's enum,
+	// and the class of an object type's fragments (see schemaTypeDecl).
+	jsDeclSchemaEnum
+	jsDeclSchemaClass
+	// jsDeclLoad is the function loading a module (see emitLoad).
+	jsDeclLoad
+)
+
+// jsDecl is a top-level declaration of a module.
+type jsDecl struct {
+	mod *jsModule
+	// file is the file declaring it, whose imports its code sees.
+	file    *jsFile
+	name    string
+	node    Node
+	kind    jsDeclKind
+	js      string
+	class   *jsClass
+	emitted bool
+	// written marks a lazy binding top-level statements assign.
+	written bool
+	// statics is a type's self { } namespace, if it declares one.
+	statics *jsDecl
+	// local marks a type declared in a function, block or type body: js
+	// names its base class.
+	local bool
+	// schemaType is the GraphQL type of a schema declaration.
+	schemaType *introspection.Type
+}
+
+type jsGen struct {
+	opts    JSOptions
+	modules []*jsModule
+	prelude *jsModule
+	byDang  map[*dangModule]*jsModule
+	types   map[*Type]*jsDecl
+	// assigned are the member names any assignment in the program writes:
+	// a method of one of those names is stored on instances, so that writing
+	// it keeps the object's shape.
+	assigned map[string]bool
+	// preludeAssigned are those the prelude writes, which only its own
+	// types' methods could be.
+	preludeAssigned map[string]bool
+
+	// descs are the type descriptors materialization reads, by $D index
+	// (see typeDesc).
+	descs   []string
+	descIDs map[string]int
+	// descDeps are the descriptors each one names, and descLocal the local
+	// type each one decodes into, if any: what $withLocal must set for it.
+	descDeps  [][]int
+	descLocal []*jsDecl
+	// descBuilding are the descriptors being built, innermost last.
+	descBuilding []int
+	// descAt is the code a descriptor is being built for, which errors
+	// name.
+	descAt SourceLocatable
+	// bases are the base classes of local types (see localClass).
+	bases []string
+	// frags are the classes of inline fragments' results (see fragments).
+	frags []string
+
+	// schemaDecls are the GraphQL schema types declared, and schemaIDs
+	// number the schemas (see schemaTypeDecl).
+	schemaDecls map[schemaKey]*jsDecl
+	schemaIDs   map[*introspection.Schema]int
+
+	// fragFiles are the files declaring top-level named fragments, and
+	// fragScopes the scopes local ones are declared in: where the
+	// arguments of their fields compile (see fragmentArgs).
+	fragFiles  map[*FragmentDecl]*jsFile
+	fragScopes map[*FragmentDecl]*jsScope
+
+	// ifaceAliases are the aliases calls through interfaces use, "" for a
+	// member called directly, in aliasOrder (see ifaceMethod).
+	ifaceAliases map[jsIfaceMember]string
+	aliasOrder   []jsIfaceMember
+
+	// elemTags are the element types lists and maps record, and elemPats
+	// those list and map patterns name (see elemTag).
+	elemTags []hm.Type
+	elemPats []hm.Type
+
+	// emitKeys name the types emits dispatch on, one string per type for
+	// the whole bundle (see emitKey), and emitNames count the types given
+	// each name so far.
+	emitKeys  map[*Type]string
+	emitNames map[string]int
+
+	out     strings.Builder
+	pending []*jsDecl
+	fnID    int
+	errs    []string
+
+	// callBreaks gives the blocks passed to one call, by name and trailing,
+	// one break id: a `break` in any of them exits that call.
+	callBreaks map[*BlockArg]*int
+}
+
+func newJSGen(opts JSOptions) *jsGen {
+	if opts.Global == "" {
+		opts.Global = "Dang"
+	}
+	return &jsGen{
+		opts:        opts,
+		byDang:      map[*dangModule]*jsModule{},
+		types:       map[*Type]*jsDecl{},
+		assigned:    map[string]bool{},
+		schemaDecls: map[schemaKey]*jsDecl{},
+		schemaIDs:   map[*introspection.Schema]int{},
+		fragFiles:   map[*FragmentDecl]*jsFile{},
+		fragScopes:  map[*FragmentDecl]*jsScope{},
+
+		ifaceAliases: map[jsIfaceMember]string{},
+
+		emitKeys:  map[*Type]string{},
+		emitNames: map[string]int{},
+	}
+}
+
+// emitKey is the string the runtime dispatches an emit of the type t on
+// (see Emit.Key): a type is its declaration, not its name, so two modules'
+// `Note`s are `Note` and `Note$2`, numbered in the order the bundle first
+// names them, with no paths or pointers in the output.
+func (g *jsGen) emitKey(t *Type) string {
+	if key, ok := g.emitKeys[t]; ok {
+		return key
+	}
+	name := t.Named
+	if name == "" {
+		name = t.String()
+	}
+	g.emitNames[name]++
+	key := name
+	if n := g.emitNames[name]; n > 1 {
+		key = fmt.Sprintf("%s$%d", name, n)
+	}
+	g.emitKeys[t] = key
+	return key
+}
+
+func (g *jsGen) failAt(n SourceLocatable, format string, args ...any) string {
+	msg := fmt.Sprintf(format, args...)
+	if n != nil && !isNilNode(n) {
+		if loc := n.GetSourceLocation(); loc != nil {
+			msg = fmt.Sprintf("%s:%d:%d: %s", filepath.Base(loc.Filename), loc.Line, loc.Column, msg)
+		}
+	}
+	g.errs = append(g.errs, msg)
+	return fmt.Sprintf("$unsupported(%s)", jsQuote(msg))
+}
+
+func isNilNode(n SourceLocatable) bool {
+	v := reflect.ValueOf(n)
+	return v.Kind() == reflect.Pointer && v.IsNil()
+}
+
+// addModule registers a module and, recursively, the native modules it
+// imports.
+func (g *jsGen) addModule(name string, files []*FileBlock, script bool) *jsModule {
+	m := &jsModule{
+		id:     len(g.modules),
+		name:   name,
+		files:  files,
+		decls:  map[string]*jsDecl{},
+		script: script,
+	}
+	m.prefix = fmt.Sprintf("m%d$", m.id)
+	g.modules = append(g.modules, m)
+	jsFiles := make([]*jsFile, len(files))
+	for i, f := range files {
+		jsFiles[i] = &jsFile{mod: m, imports: map[string]*jsModule{}, gql: map[string]*jsGQL{}}
+		for _, form := range f.Forms {
+			g.addForm(jsFiles[i], form)
+		}
+	}
+	for i, f := range files {
+		g.addLocalTypes(jsFiles[i], f)
+	}
+	return m
+}
+
+// addLocalTypes registers the types declared in function bodies, blocks and
+// type bodies. Each evaluation of the declaring scope makes a class (see
+// localClass), but values of every evaluation are of one type: the base
+// class emitted here, which type tests use.
+func (g *jsGen) addLocalTypes(file *jsFile, f *FileBlock) {
+	m := file.mod
+	f.Walk(func(n Node) bool {
+		od, ok := n.(*ObjectDecl)
+		if !ok || od.Inferred == nil {
+			return true
+		}
+		if _, top := g.types[od.Inferred]; top {
+			return true
+		}
+		js := fmt.Sprintf("%s%s$L%d", m.prefix, od.Name.Name, len(g.bases))
+		g.bases = append(g.bases, fmt.Sprintf("class %s {}\n", js))
+		// Emitted where it's declared, not as a top-level declaration.
+		d := &jsDecl{mod: m, file: file, name: od.Name.Name, node: od, kind: jsDeclClass, js: js, emitted: true, local: true}
+		g.types[od.Inferred] = d
+		g.addStatics(d, od.Inferred, od.Value)
+		if d.statics != nil {
+			// Emitted with the class, per evaluation.
+			d.statics.emitted = true
+		}
+		return true
+	})
+}
+
+func (g *jsGen) addForm(file *jsFile, form Node) {
+	m := file.mod
+	switch f := form.(type) {
+	case *ImportDecl:
+		if f.dangMod == nil {
+			// A GraphQL import: its queries run in query blocks.
+			name := f.Name.Name
+			if _, ok := file.imports[name]; !ok {
+				file.imports[name] = nil
+				file.impOrder = append(file.impOrder, name)
+			}
+			file.gql[name] = &jsGQL{name: name, schema: f.schema}
+			return
+		}
+		sub, ok := g.byDang[f.dangMod]
+		if !ok {
+			sub = g.addModule(f.Name.Name, f.dangMod.blocks, false)
+			g.byDang[f.dangMod] = sub
+		}
+		if !slices.Contains(m.deps, sub) {
+			m.deps = append(m.deps, sub)
+		}
+		if _, ok := file.imports[f.Name.Name]; !ok {
+			file.impOrder = append(file.impOrder, f.Name.Name)
+		}
+		file.imports[f.Name.Name] = sub
+	case *FieldDecl:
+		d := &jsDecl{mod: m, file: file, name: f.Name.Name, node: f}
+		switch {
+		case f.funDecl() != nil:
+			d.kind = jsDeclFunc
+			d.js = m.prefix + f.Name.Name
+		case f.Value == nil:
+			// A declared but unassigned binding: null until a statement
+			// writes it.
+			d.kind = jsDeclLazy
+			d.js = m.prefix + f.Name.Name
+		case isJSConstant(f.Value):
+			d.kind = jsDeclConst
+			d.js = m.prefix + f.Name.Name
+		default:
+			d.kind = jsDeclLazy
+			d.js = m.prefix + f.Name.Name
+			m.run = append(m.run, jsStmt{file: file, node: f, lazy: d})
+		}
+		m.addDecl(d)
+	case *ObjectDecl:
+		d := &jsDecl{mod: m, file: file, name: f.Name.Name, node: f, kind: jsDeclClass, js: m.prefix + f.Name.Name}
+		m.addDecl(d)
+		if f.Inferred != nil {
+			g.types[f.Inferred] = d
+		}
+		g.addStatics(d, f.Inferred, f.Value)
+	case *EnumDecl:
+		d := &jsDecl{mod: m, file: file, name: f.Name.Name, node: f, kind: jsDeclEnum, js: m.prefix + f.Name.Name}
+		m.addDecl(d)
+		if f.Inferred != nil {
+			g.types[f.Inferred] = d
+		}
+	case *InterfaceDecl:
+		m.addDecl(&jsDecl{mod: m, file: file, name: f.Name.Name, node: f, kind: jsDeclNS, js: m.prefix + f.Name.Name})
+	case *UnionDecl:
+		m.addDecl(&jsDecl{mod: m, file: file, name: f.Name.Name, node: f, kind: jsDeclNS, js: m.prefix + f.Name.Name})
+	case *DirectiveDecl:
+		// Directives have no runtime meaning here.
+	case *FragmentDecl:
+		// Expanded where it's spread; only its arguments are compiled,
+		// there, in this file's scope.
+		g.fragFiles[f] = file
+	case *ScalarDecl:
+		// A scalar is a string at runtime. A body's methods are functions
+		// of it (see scalarClass), and its new() hook runs where a String
+		// becomes one (see materialize).
+		d := &jsDecl{mod: m, file: file, name: f.Name.Name, node: f, kind: jsDeclNone, js: m.prefix + f.Name.Name}
+		m.addDecl(d)
+		if f.Value != nil && len(f.Value.Forms) > 0 {
+			d.kind = jsDeclScalar
+			g.scalarClass(d, f)
+			if f.Inferred != nil {
+				g.types[f.Inferred] = d
+			}
+			g.addStatics(d, f.Inferred, f.Value)
+		}
+	default:
+		m.run = append(m.run, jsStmt{file: file, node: form})
+	}
+}
+
+func (m *jsModule) addDecl(d *jsDecl) {
+	if _, dup := m.decls[d.name]; dup {
+		// A later declaration rebinds the name (interactive entries do
+		// this); keep the last.
+		for i, prev := range m.order {
+			if prev.name == d.name {
+				m.order = append(m.order[:i], m.order[i+1:]...)
+				break
+			}
+		}
+	}
+	m.decls[d.name] = d
+	m.order = append(m.order, d)
+}
+
+// isJSConstant reports whether a top-level value can be a plain JS const:
+// a literal that runs no code.
+func isJSConstant(n Node) bool {
+	switch v := n.(type) {
+	case *Coerce:
+		if t := namedType(v.Target); t != nil && t.Kind == ScalarKind && !isPrimitiveScalar(t) {
+			// A custom scalar's new() hook may run.
+			return false
+		}
+		return !v.ConvertScalars && !coerceAtRuntime(v) && isJSConstant(v.Expr)
+	case *String, *Int, *Float, *Boolean, *Null:
+		return true
+	case *Template:
+		return v.IsLiteralOnly()
+	}
+	return false
+}
+
+// program compiles the main module (and what it imports).
+func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
+	main := g.addModule("main", blocks, script)
+	g.collectAssignments(g.modules, g.assigned)
+	// The Dang-source prelude (Path, URL, ...) is a module every other one
+	// sees; like an import, it contributes what is used. What it assigns
+	// only concerns its own types.
+	g.prelude = g.addModule("prelude", []*FileBlock{PreludeFile()}, false)
+	g.preludeAssigned = map[string]bool{}
+	g.collectAssignments([]*jsModule{g.prelude}, g.preludeAssigned)
+
+	// Everything the main module declares is reachable (it's the API the
+	// host calls); imported modules contribute what is used.
+	for _, d := range main.order {
+		g.use(d)
+	}
+	// Loading the main module runs the program's top-level code (see
+	// emitLoad).
+	stmts := g.loadOf(main) + "();\n"
+	var body strings.Builder
+	for len(g.pending) > 0 {
+		d := g.pending[0]
+		g.pending = g.pending[1:]
+		body.WriteString(g.emitDecl(d))
+	}
+
+	var out strings.Builder
+	fmt.Fprintf(&out, "var %s = (() => {\n\"use strict\";\n", g.opts.Global)
+	out.WriteString(jsRuntime)
+	out.WriteString("\n// ---- compiled Dang ----\n")
+	out.WriteString(strings.Join(g.bases, ""))
+	out.WriteString(g.descTable())
+	out.WriteString(body.String())
+	out.WriteString(g.ifaceAliasJS())
+	out.WriteString(g.elemTable())
+	out.WriteString(strings.Join(g.frags, ""))
+	out.WriteString(stmts)
+	// Exports: the main module's public declarations.
+	out.WriteString("return {\n")
+	names := make([]string, 0, len(main.order))
+	for _, d := range main.order {
+		names = append(names, d.name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		d := main.decls[name]
+		switch d.kind {
+		case jsDeclLazy:
+			fmt.Fprintf(&out, "  get %s() { return %s(); },\n", jsPropName(name), d.js)
+		case jsDeclConst, jsDeclFunc, jsDeclEnum:
+			fmt.Fprintf(&out, "  %s: %s,\n", jsPropName(name), d.js)
+		case jsDeclClass:
+			fmt.Fprintf(&out, "  %s: %s$new,\n", jsPropName(name), d.js)
+		case jsDeclScalar:
+			if d.class.ctor != nil {
+				fmt.Fprintf(&out, "  %s: %s,\n", jsPropName(name), d.js)
+			}
+		}
+	}
+	out.WriteString("  $rt: $rt,\n};\n})();\n")
+	out.WriteString("if (typeof module !== \"undefined\") module.exports = " + g.opts.Global + ";\n")
+
+	if len(g.errs) > 0 {
+		return out.String(), &JSCompileError{Errors: g.errs, Output: out.String()}
+	}
+	return out.String(), nil
+}
+
+// JSCompileError lists the constructs the JS backend could not compile.
+// Output holds the program anyway, with those spots raising at runtime.
+type JSCompileError struct {
+	Errors []string
+	Output string
+}
+
+func (e *JSCompileError) Error() string {
+	return "js: unsupported:\n  " + strings.Join(e.Errors, "\n  ")
+}
+
+// use marks a declaration reachable, queueing it to be emitted.
+func (g *jsGen) use(d *jsDecl) {
+	if d.emitted || d.kind == jsDeclNone {
+		return
+	}
+	d.emitted = true
+	g.pending = append(g.pending, d)
+}
+
+// collectAssignments records in assigned every member name the modules
+// assign.
+func (g *jsGen) collectAssignments(modules []*jsModule, assigned map[string]bool) {
+	for _, m := range modules {
+		for _, f := range m.files {
+			f.Walk(func(n Node) bool {
+				if r, ok := n.(*Reassignment); ok {
+					switch t := r.Target.(type) {
+					case *Select:
+						assigned[t.Field.Name] = true
+					case *Symbol:
+						assigned[t.Name] = true
+					}
+				}
+				return true
+			})
+		}
+	}
+}
+
+func (g *jsGen) emitDecl(d *jsDecl) string {
+	switch d.kind {
+	case jsDeclFunc:
+		f := d.node.(*FieldDecl)
+		return g.topFunction(d, f.funDecl())
+	case jsDeclConst:
+		f := d.node.(*FieldDecl)
+		fn := g.newFn(nil, d.file, false)
+		v := g.expr(fn, newJSScope(nil), f.Value)
+		decl := "const"
+		if d.mod.script {
+			// A script's statements may reassign it.
+			decl = "let"
+		}
+		return fmt.Sprintf("%s %s = %s;\n", decl, d.js, v)
+	case jsDeclLazy:
+		f := d.node.(*FieldDecl)
+		fn := g.newFn(nil, d.file, false)
+		var init string
+		if f.Value == nil {
+			init = "null"
+		} else {
+			init = g.expr(fn, newJSScope(nil), f.Value)
+		}
+		fn.emit("return " + init + ";")
+		return fmt.Sprintf("let %s$v = $UNSET;\nfunction %s() {\n  if (%s$v === $UNSET) {\n    %s$v = $INIT;\n    %s$v = (() => {\n%s    })();\n  } else if (%s$v === $INIT) {\n    $raise(%s);\n  }\n  return %s$v;\n}\n",
+			d.js, d.js, d.js, d.js, d.js, fn.body(3), d.js, jsQuote("cycle initializing "+d.name), d.js)
+	case jsDeclClass:
+		return g.emitClass(d)
+	case jsDeclEnum:
+		e := d.node.(*EnumDecl)
+		vals := make([]string, len(e.Values))
+		for i, v := range e.Values {
+			vals[i] = jsQuote(v.Name)
+		}
+		return fmt.Sprintf("const %s = $enum(%s, [%s]);\n", d.js, jsQuote(e.Name.Name), strings.Join(vals, ", "))
+	case jsDeclScalar:
+		return g.emitScalarHook(d)
+	case jsDeclScalarMethod:
+		return g.emitScalarMethod(d)
+	case jsDeclStatics:
+		return g.emitStatics(d)
+	case jsDeclNS:
+		return fmt.Sprintf("const %s = new $NS(%s);\n", d.js, jsQuote(d.name))
+	case jsDeclSchemaEnum, jsDeclSchemaClass:
+		return g.emitSchemaDecl(d)
+	case jsDeclLoad:
+		return g.emitLoad(d)
+	}
+	return ""
+}
+
+// loadOf returns the function loading the module m, queueing it.
+func (g *jsGen) loadOf(m *jsModule) string {
+	if m.load == nil {
+		m.load = &jsDecl{mod: m, name: "$load", kind: jsDeclLoad, js: m.prefix + "$load"}
+	}
+	g.use(m.load)
+	return m.load.js
+}
+
+// emitLoad emits the function loading a module: running its top-level code,
+// once, as the interpreter does where it imports the module (see
+// dangModule.valueScope). Its imports load first, in the order its files
+// (in name order) import them. Then its statics, which the interpreter
+// computes with the types, then each computed `let` and each statement in
+// source order, so a `let` sees the statements above it, whether or not the
+// module has any. A `let` read from above has run already, and so has one a
+// statement above assigned: the assignment sets its value, which its
+// initializer then leaves alone.
+func (g *jsGen) emitLoad(d *jsDecl) string {
+	m := d.mod
+	fn := g.newFn(nil, &jsFile{mod: m}, false)
+	sc := newJSScope(nil)
+	for _, dep := range m.deps {
+		fn.emit(g.loadOf(dep) + "();")
+	}
+	for _, t := range m.order {
+		if t.statics != nil {
+			g.use(t)
+			g.use(t.statics)
+			fn.emit(t.statics.js + "();")
+		}
+	}
+	for _, s := range m.run {
+		if s.lazy != nil {
+			if m.decls[s.lazy.name] == s.lazy {
+				g.use(s.lazy)
+				fn.emit(s.lazy.js + "();")
+			}
+			continue
+		}
+		// Each statement resolves names in its own file.
+		fn.file = s.file
+		g.stmt(fn, sc, s.node)
+	}
+	return fmt.Sprintf("let %s$done = false;\nfunction %s() {\n  if (%s$done) return;\n  %s$done = true;\n%s}\n",
+		d.js, d.js, d.js, d.js, fn.body(1))
+}
+
+func (g *jsGen) topFunction(d *jsDecl, f *FunDecl) string {
+	fn := g.newFn(nil, d.file, false)
+	sc := newJSScope(nil)
+	params := g.params(fn, sc, &f.FunctionBase)
+	g.functionBody(fn, sc, f.FunctionBase.Body)
+	return fmt.Sprintf("function %s(%s) {\n%s}\n", d.js, params, fn.body(1))
+}
+
+// lookupTop resolves a name at the top level of a file: its module's
+// declarations, then the file's imports, unqualified. ok is false for
+// builtins.
+func (g *jsGen) lookupTop(file *jsFile, name string) (*jsDecl, *jsModule, bool) {
+	if d, ok := file.mod.decls[name]; ok {
+		return d, nil, true
+	}
+	if sub, ok := file.imports[name]; ok {
+		return nil, sub, true
+	}
+	for _, imp := range file.impOrder {
+		sub := file.imports[imp]
+		if sub == nil {
+			continue
+		}
+		if d, ok := sub.decls[name]; ok && isPublicDecl(d) {
+			return d, nil, true
+		}
+	}
+	if g.prelude != nil {
+		if d, ok := g.prelude.decls[name]; ok && isPublicDecl(d) {
+			return d, nil, true
+		}
+	}
+	return nil, nil, false
+}
+
+func isPublicDecl(d *jsDecl) bool {
+	switch n := d.node.(type) {
+	case *FieldDecl:
+		return n.Visibility == PublicVisibility
+	case *ObjectDecl:
+		return n.Visibility == PublicVisibility
+	case *EnumDecl:
+		return n.Visibility == PublicVisibility
+	case *InterfaceDecl, *UnionDecl, *ScalarDecl:
+		return true
+	}
+	return true
+}
+
+// declOfType finds the declaration of a named type (an object or an enum),
+// looking through generic instances.
+func (g *jsGen) declOfType(t *Type) *jsDecl {
+	if t == nil {
+		return nil
+	}
+	if d, ok := g.types[t]; ok {
+		return d
+	}
+	c := canonicalModule(t).Origin()
+	if d, ok := g.types[c]; ok {
+		return d
+	}
+	if c.SourceSchema != nil && (c.Kind == EnumKind || c.Kind == ObjectKind) {
+		return g.schemaTypeDecl(c.SourceSchema, c.Named)
+	}
+	return nil
+}
+
+// typeRef returns the JS name of a named type's class or enum, emitting it.
+func (g *jsGen) typeRef(t *Type) (string, bool) {
+	d := g.declOfType(t)
+	if d == nil {
+		return "", false
+	}
+	g.use(d)
+	return d.js, true
+}

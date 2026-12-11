@@ -1,0 +1,143 @@
+# A Float displays with its fraction (2.0, not 2) however it is reached:
+# nested in lists, maps, records and objects, decoded, through a generic
+# function or a generic type, and joined. Compiled to JS, where a number
+# can't say whether it is an Int or a Float, display follows the static type.
+
+let grid: [[Float!]!]! = [[1.0, 2.5], [3.0]]
+assert { toString(grid) == "[[1.0, 2.5], [3.0]]" }
+assert { "${grid}" == "[[1.0, 2.5], [3.0]]" }
+print(grid)
+print(grid[1])
+print(grid.map { row => row.map { x => x * 2 } })
+
+let byName: Map[Float!]! = ["a": 2.0, "b": 1.5]
+assert { toString(byName) == "[\"a\": 2.0, \"b\": 1.5]" }
+print(byName)
+print(["k": [1.0, 2.0]])
+
+let rec = {{ok: [[1.0]], n: 1}}
+assert { toString(rec) == "{{ok: [[1.0]], n: 1}}" }
+print(rec)
+print([rec])
+print({{a: {{b: [1.0]}}}})
+
+type Point {
+  x: Float!
+  ys: [[Float!]!]! = [[1.0]]
+  z: Float = 4.0
+}
+
+print(Point(2.0))
+print([Point(3.0)])
+print(["p": Point(1.0, [])])
+
+type Grid {
+  grid: [[Float!]!]!
+}
+
+let decoded = JSON.decode("{\"grid\": [[1, 2.5], [3]]}") :: Grid!
+assert { toString(decoded) == "Grid(grid: [[1.0, 2.5], [3.0]])" }
+print(decoded)
+print(JSON.decode("[[1, 2]]") :: [[Float!]!]!)
+
+# Joined, elements display as toString shows them.
+assert { [1.0, 2.0].join(", ") == "1.0, 2.0" }
+print([[1.0], [2.5]].join("; "))
+
+# Through a generic function: each call says what its type variables
+# stand for.
+let show[a](x: a!): String! { toString(x) }
+
+assert { show(2.0) == "2.0" }
+assert { show(2) == "2" }
+assert { show([2.0, 3.5]) == "[2.0, 3.5]" }
+print(show(["a": 1.0]))
+print(show({{f: 1.0}}))
+
+let wrap[a](x: a!): [a!]! { [x] }
+
+print(wrap(2.0))
+print(wrap([2.0]))
+
+let pick[a](xs: [a!]!): a! { xs[0]! }
+
+print(pick([[1.0, 2.0]]))
+
+let id[a](x: a!): a! { x }
+
+print("${id(4.0)}")
+
+let describe[a](x: a!): String! { "${x} ${wrap(x)} ${show(x)} ${toString({{v: x, w: [x]}})}" }
+
+print(describe(1.0))
+print(describe(1))
+
+# A type variable written without a list is generic all the same.
+let first(xs: [b!]!): String! { toString(xs[0]) }
+
+print(first([1.0]))
+print(first([1]))
+
+let gen[b](&f(y: Int!): b!): String! { toString([f(1)]) }
+
+print(gen { y => 3.0 })
+print(gen { y => y })
+
+let halve[a: Numeric](x: a!): String! { toString(x / 2) }
+
+print(halve(4.0))
+print(halve(4))
+
+# Through a generic type: its instance's type says what its fields hold.
+type Box[a] {
+  v: a!
+}
+
+print(Box(1.0))
+print(Box(1))
+print([Box(2.0)])
+print(Box([1.0]).v)
+print(Box(Box(1.0)))
+
+type Tree[a] {
+  v: a!
+  kids: [Tree[a]!]! = []
+}
+
+print(Tree(1.0, [Tree(2.0, [Tree(3.0)])]))
+print(Tree(1, [Tree(2)]))
+
+# An instance of a generic type displays by its type's arguments wherever
+# it goes, as an interface's value too.
+interface Named {
+  name: String!
+}
+
+type Tagged[a] implements Named {
+  v: a!
+  name: String! = "tagged"
+}
+
+let named: [Named!]! = [Tagged(2), Tagged(2.0), Tagged([1.0])]
+print(named)
+
+let one: Named! = Tagged(3.0)
+print("${one}")
+
+type Pair[a] implements Named {
+  left: a!
+  right: a!
+  name: String! = "pair"
+
+  new(x: a!) {
+    self.left = x
+    self.right = x
+    self
+  }
+}
+
+let pairs: [Named!]! = [Pair(1), Pair(1.0)]
+print(pairs)
+print(pairs.map { p => p })
+
+print("Float display tests passed!")

@@ -1,6 +1,6 @@
 # CLI and REPL
 
-The `dang` binary is a single command with four subcommands (`check`, `fmt`, `init`, `migrate`). Running scripts, directory modules, the REPL, and the LSP are all modes of the root command — there is **no** `run` subcommand.
+The `dang` binary is a single command with five subcommands (`check`, `fmt`, `init`, `migrate`, `build`). Running scripts, directory modules, the REPL, and the LSP are all modes of the root command — there is **no** `run` subcommand.
 
 ## Synopsis
 ```
@@ -12,6 +12,7 @@ dang check <file|directory>
 dang fmt [flags] [path...]
 dang init [dir]
 dang migrate [flags] [path...]
+dang build --target js [flags] <file|directory>
 ```
 Accepts at most one positional path argument.
 
@@ -44,6 +45,10 @@ The formatter: ends every line of a multi-line list with a comma (a newline alon
 - `dang init [dir]` — create a `dang.toml` declaring the running Dang's version (`dang = "X.Y"`).
 - `dang migrate [dir...]` — move projects to a newer Dang version: rewrites their `.dang` files in the new syntax and updates the `dang` key. Dry run unless `-w`. `--to X.Y` (default: running version); `--from X.Y` for source whose version isn't declared. Rewrites syntax only: code the new version is stricter about is left for you to fix.
 - `dang migrate <file.dang>` — print one file's migration without writing.
+
+## `dang build` (experimental JS backend)
+- `dang build --target js <path> [-o out.js]` — compile a module (or script) and its native imports to one JS file; exports go to a global (`--global`, default `Dang`; also `module.exports` under node). `--allow-unsupported` compiles what the backend can't to raise when reached.
+- **The JS backend's contract** (docs: web-apps "The JS backend's contract"): compiled to JS, a program gives the interpreter's answer or fails loudly — refused at build time, or stopped by an error naming the JS backend, which no `rescue` catches (an Int past 2^53; a `[a: Numeric]` value's Int-or-Float question in a generic function called through a function value or an interface; a `case` whose operand or arms may be two of `String!`, `ID!`, a custom scalar). Another answer without failing is a bug: `TestJSConformance` fails on it, and on any `tests/test_*.dang` or `tests/test_*` directory module missing from `tests/js_conformance.txt` (regenerate with `hack/js-conformance`). GraphQL responses that break the schema decode alike: an unselected union member reaches `else`, an unknown enum value is kept, a null in a non-null field raises naming its path. Known exceptions: lists and maps a builtin or a generic function built, and records, match `case` patterns by what they hold; an integral Float matches `Int!` and loses its `.0` in a Map.
 
 ## REPL
 Started by running `dang` with no path. Imports configured in `dang.toml` are loaded.

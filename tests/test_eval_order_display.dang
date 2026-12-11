@@ -1,0 +1,34 @@
+# Printed output that depends on evaluation order and static types: operands
+# read before a later operand writes them, Floats holding whole numbers,
+# quoting, per-rune case mapping, and an interface value provided by a
+# method whose parameters all have defaults. The JS backend's conformance
+# test compares this output with the interpreter's.
+type Item {
+  price: Float!
+}
+
+interface Greeter {
+  greet: String!
+}
+
+type Polite implements Greeter {
+  greet(prefix: String! = "hello"): String! { prefix + "!" }
+}
+
+let pick(a: Int!, b: Int!): Int! { a * 10 + b }
+
+let n = 1
+print([n, if (true) { n += 1; n } else { 0 }])
+print(pick(n, if (true) { n += 1; n } else { 0 }))
+print("${n} ${if (true) { n += 1; n } else { 0 }}")
+print(2.0)
+print(-0.0)
+print([1.0, 2.5])
+print({{x: 1.0}})
+print([1.0, 2.0].join(", "))
+print(toString(Item(3.0)))
+print("${Item(3.0)}")
+print(["a\x01b", "tab\there", "del\x7f"])
+print("straße".toUpper)
+let g: Greeter! = Polite
+print(g.greet)

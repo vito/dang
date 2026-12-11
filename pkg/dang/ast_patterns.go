@@ -827,7 +827,7 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			}
 			// A value of none of the operand's type's members or values: a
 			// GraphQL response's union member or enum value the schema
-			// grew (see unmatchedMember).
+			// grew (see unmatchedMember), as under the JS backend.
 			return nil, fmt.Errorf("no case matched")
 		}
 

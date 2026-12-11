@@ -2,7 +2,7 @@
 
 # CLI reference {#cli}
 
-> Meta: enumerated from `cmd/dang/` (root `main.go`, `repl_commands.go`). The binary is a single Cobra command (`dang`) with four subcommands (`check`, `fmt`, `init`, `migrate`); running scripts, directory modules, the REPL, and LSP are all modes of the root command — there is no `run` subcommand.
+> Meta: enumerated from `cmd/dang/` (root `main.go`, `repl_commands.go`). The binary is a single Cobra command (`dang`) with five subcommands (`check`, `fmt`, `init`, `migrate`, `build`); running scripts, directory modules, the REPL, and LSP are all modes of the root command — there is no `run` subcommand.
 
 ## Synopsis
 
@@ -15,6 +15,7 @@ dang check <file|directory>
 dang fmt [flags] [path...]
 dang init [dir]
 dang migrate [flags] [path...]
+dang build --target js [flags] <file|directory>
 ```
 
 ## Root command
@@ -67,6 +68,16 @@ dang migrate [flags] [path...]
   - `--to <X.Y>` — version to migrate to (default: the running Dang's version)
   - `--from <X.Y>` — version of source whose version no `dang.toml` declares: source no `dang.toml` governs (e.g. a Dagger module pinned by its engine version), or a project from an older Dang whose `dang.toml` predates the `dang` key; migrating records the new version, creating a `dang.toml` if there is none. It applies to all such source under the given directories, nested projects without a `dang` key included; projects whose `dang.toml` declares a version migrate from it. Without it, `migrate` lists the projects that declare no version, read as the running Dang's
   - `--skip-unparseable` — leave files that don't parse in their version as they are (otherwise `-w` refuses to write)
+
+## `dang build`
+
+- compile a type-checked module (a directory, or a single script) and the native Dang modules it imports to JavaScript (experimental)
+- `--target js` (default) writes one JS file assigning the module's public declarations to a global (also `module.exports` under node). See [#js-contract].
+- flags:
+  - `--target js` — what to write (default `js`)
+  - `-o, --output <path>` — output file (default stdout)
+  - `--global <name>` — global the exports are assigned to (default `Dang`)
+  - `--allow-unsupported` — emit code raising at runtime for constructs the backend can't compile, instead of failing
 
 ## REPL
 
