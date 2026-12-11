@@ -310,12 +310,25 @@ func Nullable(t Type) Type { return makeNullable(t) }
 // `Box[a]`) is left out: an argument is invariant, so taking it as nullable
 // would make `Stack[a]`'s constructor build a Stack[Int] where a Stack[Int!]
 // is wanted. Such a variable stands for whatever type it is.
+//
+// So is a variable written bare somewhere in a Composite type's parts (the a
+// of `{{v: a}}`, or of `{{vs: [a]!}}`): those are invariant too, and a
+// nullable a would make the part a type no value of a non-null one fits. A
+// part written `a!` still counts, as anywhere else.
 func NonNullVars(t Type) TypeVarSet {
 	set := TypeVarSet{}
 	applied := TypeVarSet{}
-	var walk func(Type)
-	walk = func(t Type) {
-		if ctor, args := appliedOf(t); ctor != nil && !isComposite(t) {
+	var walk func(t Type, invariant bool)
+	walk = func(t Type, invariant bool) {
+		if ctor, args := appliedOf(t); ctor != nil {
+			if isComposite(t) {
+				for _, a := range args {
+					if a != nil {
+						walk(a, true)
+					}
+				}
+				return
+			}
 			for _, a := range args {
 				for tv := range a.FreeTypeVar() {
 					applied.Add(tv)
@@ -324,31 +337,39 @@ func NonNullVars(t Type) TypeVarSet {
 			return
 		}
 		switch v := t.(type) {
+		case TypeVariable:
+			if invariant {
+				applied.Add(v)
+			}
+		case NullableTypeVariable:
+			if invariant {
+				applied.Add(v.TypeVariable)
+			}
 		case NonNullType:
 			if tv, ok := v.Type.(TypeVariable); ok {
 				set.Add(tv)
 				return
 			}
-			walk(v.Type)
+			walk(v.Type, invariant)
 		case *FunctionType:
-			walk(v.arg)
-			walk(v.ret)
+			walk(v.arg, invariant)
+			walk(v.ret, invariant)
 			if v.block != nil {
-				walk(v.block)
+				walk(v.block, invariant)
 			}
 		case *UnionType:
 			for _, o := range v.Options {
-				walk(o)
+				walk(o, invariant)
 			}
 		default:
 			for _, c := range t.Types() {
 				if c != nil {
-					walk(c)
+					walk(c, invariant)
 				}
 			}
 		}
 	}
-	walk(t)
+	walk(t, false)
 	for tv := range applied {
 		delete(set, tv)
 	}

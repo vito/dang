@@ -305,7 +305,8 @@ type Applied interface {
 // their arguments, the way an anonymous record is of its fields' types,
 // rather than a declared generic type applied to them. They unify as any
 // applied type does, but a variable among their arguments is read where it
-// occurs in them (see NonNullVars), as in a list's element type.
+// occurs in them (see NonNullVars): `a!` there is a's non-null form, and a
+// bare `a` an invariant use of a, as a generic type's argument is.
 type Composite interface {
 	Applied
 	IsComposite() bool

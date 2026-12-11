@@ -1,6 +1,7 @@
-# A variable written `a!` in a generic signature stands for nullable types
-# only: the `h: a` of the record headRec returns may be null (xs[0] of an
-# empty list), so the record is no {{h: Int!}}.
+# A bare `a` in a record's field is an invariant use of a, as a generic
+# type's argument is: a stands for whatever type the caller picks, which may
+# be non-null, so the body can't put a possibly-null xs[0] there (or
+# headRec([]) would be a {{h: Int!}} holding null).
 let headRec[a](xs: [a!]!): {{h: a}}! { {{h: xs[0]}} }
 
 let rr: {{h: Int!}}! = headRec([])
