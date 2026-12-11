@@ -1387,7 +1387,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				return nil, ambiguousValueError(s.Name, conflicts)
 			}
 			if conflicts := typeScope.CheckTypeConflict(s.Name); len(conflicts) > 0 {
-				return nil, fmt.Errorf("ambiguous reference to %q: provided by imports %v", s.Name, conflicts)
+				return nil, ambiguousTypeError(s.Name, conflicts)
 			}
 		}
 
@@ -1555,7 +1555,7 @@ func checkMemberAccessible(ctx context.Context, rec TypeScope, name string) erro
 		// A native module's namespace, seen from an importer: its top-level
 		// `let`s stay with the module.
 		if declared.Visibility(name) != PublicVisibility {
-			return fmt.Errorf("%q is private to module %s and cannot be accessed from another module", name, declared.importedAs)
+			return fmt.Errorf("%q is private to module %s and cannot be accessed from another module", name, rec)
 		}
 		return nil
 	}

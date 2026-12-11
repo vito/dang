@@ -1,7 +1,10 @@
 # Local type declarations shadow unqualified imported types before constant
 # annotations are resolved. The Test schema also exports User; this nullable
-# field must use the local User declared below, not Test.User.
+# field must use the local User declared below, not Test.User. Other exports
+# User too, which would make a bare User ambiguous (errors/ambiguous_type), but
+# the local declaration wins over both imports.
 
+import Other
 import Test
 
 maybe: User = null

@@ -437,6 +437,12 @@ type versionPin struct {
 	// dang.toml governs, including the modules it imports by path.
 	bound  bool
 	config string
+	// elsewhere marks a bound pin carried into a module its dang.toml doesn't
+	// govern: the pin doesn't apply there, but still does to the modules
+	// that one imports which the dang.toml governs, so a module's version
+	// doesn't depend on which importer reaches it first (see
+	// importContextVersion).
+	elsewhere bool
 }
 
 // ContextWithVersion sets the version of the source evaluated directly with
@@ -450,8 +456,9 @@ type versionPin struct {
 //
 // It never overrides a version a dang.toml declares (see VersionForDir). It
 // reaches the modules that source imports only if the same dang.toml without
-// a `dang` key governs them: otherwise an imported module's version depends
-// only on its own path, so an import whose version nothing declares is
+// a `dang` key governs them, however they are reached (through a module it
+// doesn't govern too): otherwise an imported module's version depends only on
+// its own path, so an import whose version nothing declares is
 // CurrentVersion.
 func ContextWithVersion(ctx context.Context, v Version) context.Context {
 	return context.WithValue(ctx, versionKey{}, versionPin{version: v})
@@ -480,25 +487,29 @@ func bindContextVersion(ctx context.Context, dir string) context.Context {
 }
 
 // importContextVersion returns ctx with the ContextWithVersion pin it should
-// carry into the module imported from dir: kept if the pin is bound to the
-// dang.toml without a `dang` key that governs dir too, cleared otherwise.
+// carry into the module imported from dir: applying if the pin is bound to the
+// dang.toml without a `dang` key that governs dir too, not applying otherwise
+// (but still bound, for the modules dir imports in turn), cleared if it is
+// bound to no dang.toml. A module is one instance per build, so its version
+// must not depend on the path that first reaches it.
 func importContextVersion(ctx context.Context, dir string) context.Context {
 	pin, ok := ctx.Value(versionKey{}).(versionPin)
 	if !ok || pin.version.IsZero() {
 		return ctx
 	}
-	if pin.bound && pin.config != "" {
-		if configPath, _, err := FindProjectConfig(dir); err == nil && configPath == pin.config {
-			return ctx
-		}
+	if !pin.bound || pin.config == "" {
+		return withoutContextVersion(ctx)
 	}
-	return withoutContextVersion(ctx)
+	configPath, _, err := FindProjectConfig(dir)
+	pin.elsewhere = err != nil || configPath != pin.config
+	return context.WithValue(ctx, versionKey{}, pin)
 }
 
-// contextVersion returns the version set by ContextWithVersion, if any.
+// contextVersion returns the version set by ContextWithVersion, if any applies
+// to the source ctx is for.
 func contextVersion(ctx context.Context) (Version, bool) {
 	pin, ok := ctx.Value(versionKey{}).(versionPin)
-	if !ok || pin.version.IsZero() {
+	if !ok || pin.version.IsZero() || pin.elsewhere {
 		return Version{}, false
 	}
 	return pin.version, true
