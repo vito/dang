@@ -67,7 +67,7 @@ Leaving out a parameter `x: a` makes `a` nullable only where the call picks
 `a`. A function nested in a generic body, or a method called from its own
 generic type's body, may take a parameter typed by the enclosing `a`, which
 that declaration's caller picks and may be non-null; leaving it out is an
-error. Declare it `x: a = null` to make it optional:
+error:
 
 ```dang-failure
 type Countdown[t] {
@@ -77,6 +77,22 @@ type Countdown[t] {
     if (n > 0) { again(n: n - 1) } else { v }
   }
 }
+```
+
+Pass it on (`again(n: n - 1, v: v)`), or declare it `v: t = null` to make it
+optional. The body then sees it as possibly null, as above, so it falls back
+on a `t` it has where it needs one:
+
+```dang
+type Countdown[t] {
+  held: t
+
+  again(n: Int!, v: t = null): t {
+    if (n > 0) { again(n: n - 1) } else { v ?? held }
+  }
+}
+
+Countdown(1).again(3)
 ```
 
 A signature that writes `a!` somewhere has `a!` for the non-null values, so

@@ -205,7 +205,7 @@ func nullIntoRigid(have, want hm.Type, value Node) error {
 			expr = ""
 		}
 	}
-	fallback := fmt.Sprintf("where `other` is itself an %s", want)
+	fallback := fmt.Sprintf("where `other` is itself %s", withArticle(want.String()))
 	var hint string
 	switch {
 	case isNullNode(value):
