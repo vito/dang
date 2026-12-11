@@ -745,31 +745,20 @@ func instantiateCallee(ft *hm.FunctionType) *hm.FunctionType {
 }
 
 // fnValueType gives a function taken as a value (`&first`, a bare `first`
-// or `T.m` not called) a type that keeps what instantiateCallee keeps for
-// a call: a variable its signature writes `a!` stands for nullable types
-// only, so its bare occurrences are nullable, `a?`. Otherwise `let f =
-// &first` with `first(xs: [a!]!): a` would give `f([])` an `a` some use
-// could take for an Int!. Rigid variables are the enclosing body's own,
-// already nullable-only by its callers; weak ones are pinned as they are.
+// or `T.m` not called) the type instantiateCallee gives a call's callee: a
+// copy of its flexible variables of its own, so that each use of it picks
+// its own types (`two(1, "s", f: &id, g: &id)`), and a variable its
+// signature writes `a!` stands for nullable types only, so its bare
+// occurrences are nullable, `a?`. Otherwise `let f = &first` with
+// `first(xs: [a!]!): a` would give `f([])` an `a` some use could take for
+// an Int!. Rigid variables are the enclosing body's own, already
+// nullable-only by its callers; weak ones are pinned as they are.
 func fnValueType(t hm.Type) hm.Type {
 	ft, ok := t.(*hm.FunctionType)
 	if !ok {
 		return t
 	}
-	var subs hm.Subs
-	for tv := range hm.NonNullVars(ft) {
-		if tv.IsRigid() || tv.IsWeak() {
-			continue
-		}
-		if subs == nil {
-			subs = hm.NewSubs()
-		}
-		subs.Add(tv, hm.Nullable(tv))
-	}
-	if subs == nil {
-		return t
-	}
-	return ft.Apply(subs).(*hm.FunctionType)
+	return instantiateCallee(ft)
 }
 
 // freshenSubs maps each flexible variable in tvs to a new one of its name.

@@ -81,4 +81,10 @@ assert { refLetters == ["s"] }
 assert { refInOuter == ["s"] }
 assert { refNullable == ["s"] }
 
+# Each reference to a generic function picks its own types.
+refBoth[b, c](v: b, w: c, &f(x: b): b, &g(y: c): c): [c]! { [g(w)] }
+
+let refTwice: [String!]! = refBoth(1, "s", f: &refId, g: &refId)
+assert { refTwice == ["s"] }
+
 print("Generic argument inference tests passed!")
