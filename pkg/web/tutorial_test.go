@@ -2,9 +2,6 @@ package web
 
 import (
 	"context"
-	"os"
-	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -12,8 +9,9 @@ import (
 )
 
 // The tutorial (docs/lit/web/tutorial) builds an app step by step. Each
-// step's app is in demos/tutorial: the page's ```dang fences, in order, are
-// its main.dang, so the code a reader copies is the code these tests run.
+// step's page runs its app's main.dang, from demos/tutorial (docs/go's
+// TestTutorialApps), so the code a reader edits is the code these tests
+// run.
 var tutorialSteps = []struct {
 	page string // in docs/lit/web/tutorial
 	app  string // by its path from demos/web (see appDir)
@@ -88,30 +86,6 @@ func TestTutorial(t *testing.T) {
 			t.Errorf("sent %d GraphQL requests, want 3", total)
 		}
 	})
-}
-
-// The tutorial's code is its apps' code.
-func TestTutorialIsTheApps(t *testing.T) {
-	fence := regexp.MustCompile("(?ms)^```dang\n(.*?)^```$")
-	for _, step := range tutorialSteps {
-		t.Run(step.page, func(t *testing.T) {
-			doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "lit", "web", "tutorial", step.page))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var parts []string
-			for _, m := range fence.FindAllStringSubmatch(string(doc), -1) {
-				parts = append(parts, m[1])
-			}
-			app, err := os.ReadFile(filepath.Join(appDir(step.app), "main.dang"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := strings.Join(parts, "\n"); got != string(app) {
-				t.Errorf("the page's ```dang fences, joined by blank lines, aren't %s/main.dang:\n%s", step.app, got)
-			}
-		})
-	}
 }
 
 // The first step needs no host, and builds as a static site; the steps

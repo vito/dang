@@ -80,32 +80,39 @@ type visitor struct {
 }
 
 func (srv *server) page(w http.ResponseWriter, r *http.Request) {
-	session, err := srv.mod.NewSession(r.Context())
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	runtime, err := eval(r.Context(), session, "app")
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	view, err := evalString(r.Context(), session, "app.html")
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	cmds, err := evalString(r.Context(), session, "app.commands")
+	v, view, cmds, err := startVisitor(r.Context(), srv.mod)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	id := newID()
-	srv.add(id, &visitor{runtime: runtime})
+	srv.add(id, v)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	attrs := fmt.Sprintf(` data-visitor="%s" data-commands="%s"`, html.EscapeString(id), html.EscapeString(cmds))
 	_, _ = fmt.Fprint(w, page(srv.title, attrs, view, "client.js"))
+}
+
+// startVisitor starts a page load's runtime, the one the module's `app`
+// is, returning it with its view and the commands it starts with.
+func startVisitor(ctx context.Context, mod *dang.Module) (*visitor, string, string, error) {
+	session, err := mod.NewSession(ctx)
+	if err != nil {
+		return nil, "", "", err
+	}
+	runtime, err := eval(ctx, session, "app")
+	if err != nil {
+		return nil, "", "", err
+	}
+	view, err := evalString(ctx, session, "app.html")
+	if err != nil {
+		return nil, "", "", err
+	}
+	cmds, err := evalString(ctx, session, "app.commands")
+	if err != nil {
+		return nil, "", "", err
+	}
+	return &visitor{runtime: runtime}, view, cmds, nil
 }
 
 // add keeps v as the visitor id, forgetting the visitors idle too long, and
