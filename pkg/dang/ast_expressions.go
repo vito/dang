@@ -916,10 +916,12 @@ func omittedParamSubs(rec *RecordType, provided map[string]bool) hm.Subs {
 			subs = hm.NewSubs()
 		}
 		if tv.IsRigid() {
-			// An enclosing generic function's own a (a function nested in
-			// its body), which may stand for a non-null type: the call's
-			// a is its nullable form.
-			subs.Add(tv, hm.NullableTypeVariable{TypeVariable: tv})
+			// An enclosing generic function's (or type's) own a, which may
+			// stand for a non-null type: the call's a is its nullable form,
+			// unless the parameter has a default, checked to be an a.
+			if !rec.Defaulted[field.Key] {
+				subs.Add(tv, hm.NullableTypeVariable{TypeVariable: tv})
+			}
 			continue
 		}
 		subs.Add(tv, hm.NullableTypeVariable{TypeVariable: hm.Freshen(tv)})

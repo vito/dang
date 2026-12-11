@@ -30,7 +30,7 @@ func whyNotNumeric(c *BuiltinConstraint, t hm.Type, what string, needs *[]hm.Nee
 		if tv.IsRigid() {
 			// A generic body's bare a, for a variable that stands for
 			// nullable types only, or a possibly-null a.
-			return fmt.Sprintf("%s may be null; supply a default with ??, or write %s! for the generic type's non-null values", what, writtenName(tv.TypeVariable))
+			return fmt.Sprintf("%s may be null; supply a default with ??, assert it with !, or declare a parameter %s! for the generic type's non-null values", what, writtenName(tv.TypeVariable))
 		}
 		return fmt.Sprintf("%s may be null; supply a default with ??", what)
 	}

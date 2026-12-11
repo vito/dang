@@ -63,6 +63,28 @@ a non-null `a`.
 opt(x: a = null): a { x }
 ```
 
+A signature that writes `a!` somewhere (outside a generic type's arguments,
+like `Box[a]`) has `a!` for the non-null values, so its bare `a` may be null,
+for the caller and in the body alike. The body may then produce null where
+an `a` is wanted, and callers get a possibly-null result:
+
+```dang
+firstOf(xs: [a!]!): a { if (xs.length > 0) { xs[0] } else { null } }
+
+[firstOf([1]), firstOf([] :: [Int!]!)]
+```
+
+Otherwise a bare `a` may be a non-null type, and nothing possibly null is an
+`a`, however it was built:
+
+```dang-failure
+withNull(x: a): [a]! { if (x != null) { [x, null] } else { [x] } }
+```
+
+This holds across an interface too: an implementation whose signature
+writes `b!` (even in an extra optional parameter) only implements an
+interface method that writes its variable non-null as well.
+
 ### Type parameters, `Ordered` and `Numeric` {#type-params}
 
 A function or method may list its type parameters after its name. Without

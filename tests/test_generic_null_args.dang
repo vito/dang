@@ -197,3 +197,14 @@ orFallback[a](x: a!): a! {
 }
 
 assert { orFallback(3) == 3 }
+
+# a defaulted parameter typed by the type's own t, left out, is a t
+type Holder[t] {
+  held: t
+
+  pick(v: t = held): t { v }
+
+  get: t { pick }
+}
+
+assert { Holder(1).get == 1 }
