@@ -109,4 +109,72 @@ type Cell[a] {
 assert { Cell.of(1).value == 1 }
 assert { Cell.of("s").value == "s" }
 
+# A list of a generic type's values matches a pattern on its own type
+# wherever it was built: where what it recorded differs only in a generic
+# type's arguments, its elements decide, and the checker only takes a pattern
+# whose arguments the operand's type decides.
+boxesOf[a](v: a): [Box[a]!]! { [Box(v)] }
+
+type Boxer[a] {
+  item: a
+
+  boxes: [Box[a]!]! { [Box(item)] }
+}
+
+listKind(which: Int!): String! {
+  let v = case (which) {
+    0 => boxesOf("hi")
+    1 => Boxer("hi").boxes
+    2 => [Box("hi")]
+    else => 1
+  }
+  case (v) {
+    bs: [Box[String!]!]! => "boxes"
+    else => "other"
+  }
+}
+
+assert { listKind(0) == "boxes" }
+assert { listKind(1) == "boxes" }
+assert { listKind(2) == "boxes" }
+assert { listKind(3) == "other" }
+
+# So does a pattern naming a generic function's own variable.
+countBoxes[a](xs: [Box[a!]!]!): Int! {
+  case (xs) {
+    bs: [Box[a!]!]! => bs.length
+    else => -1
+  }
+}
+
+assert { countBoxes([Box(1), Box(2)]) == 2 }
+
+# The elements do decide: a list that recorded one generic type for a
+# variable, while holding values of another, is no list of the first.
+interface Slot[a] {
+  item: a
+}
+
+type Open[a] implements Slot[a] {
+  item: a
+}
+
+type Shut implements Slot[Int!] {
+  item: Int!
+}
+
+twoSlots[a](x: a!, held: Box[a!]!): [a!]! { [x, held.value] }
+
+slotKind(shut: Boolean!): String! {
+  let open: Slot[Int!]! = Open(1)
+  let other: Slot[Int!]! = if (shut) { Shut(2) } else { Open(2) }
+  case (twoSlots(open, Box(other))) {
+    os: [Open[Int!]!]! => "open"
+    else => "slots"
+  }
+}
+
+assert { slotKind(false) == "open" }
+assert { slotKind(true) == "slots" }
+
 print("generic types ok")

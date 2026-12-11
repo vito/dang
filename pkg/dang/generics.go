@@ -687,10 +687,11 @@ func instantiateNamed(t *Type, args []hm.Type, node SourceLocatable) (hm.Type, e
 //
 // A list, map or record pattern holds to the same rule for what it holds.
 // Such a value matches by the element types it recorded where it was built,
-// but where those don't settle it (they still hold type variables, or fit
-// no arm of an exhaustive case: see recordedFits and Case.Eval) it matches
-// by its elements, each by its origin: `[Box[String!]!]!` would take a list
-// of Box[Int!] that a `[Box[String!]!]! | [Box[Int!]!]!` operand may hold.
+// but where those don't settle it (they still hold type variables, differ
+// from the pattern's in a generic type's arguments, or fit no arm of an
+// exhaustive case: see recordedFits and Case.Eval) it matches by its
+// elements, each by its origin: `[Box[String!]!]!` would take a list of
+// Box[Int!] that a `[Box[String!]!]! | [Box[Int!]!]!` operand may hold.
 // So each element pattern is checked against the element types of every
 // list, map or record the operand may be; nested is set for those, which no
 // arm of their own can take first.
