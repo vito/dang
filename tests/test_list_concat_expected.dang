@@ -1,0 +1,76 @@
+# The element type expected of a list concatenation reaches both operands,
+# as it reaches a list literal's elements and an `if`'s arms; without one,
+# + joins the operands' element types as a list literal joins its elements'.
+
+type Add {}
+
+type Toggle {
+  id: Int!
+}
+
+union Msg = Add | Toggle
+
+# Invariant in m: an H[Add!] is no H[Msg!].
+type H[m] {
+  msg: m
+}
+
+click[m](msg: m): H[m]! {
+  H(msg)
+}
+
+count(hs: [H[Msg!]!]!): Int! {
+  hs.length
+}
+
+let both: [H[Msg!]!]! = [click(Add)] + [click(Toggle(1))]
+assert { both.length == 2 }
+
+# Through grouping and an `if`'s arms, one of them empty.
+let flag = false
+let picked: [H[Msg!]!]! = (if (flag) { [] } else { [click(Add)] }) + [click(Toggle(2))]
+assert { picked.length == 2 }
+
+# As an argument, chained.
+assert { count([click(Add)] + [click(Toggle(1))] + [click(Add)]) == 3 }
+
+# In a function's result.
+handlers(extra: Boolean!): [H[Msg!]!]! {
+  [click(Add)] + (if (extra) { [click(Toggle(3))] } else { [] })
+}
+
+assert { handlers(true).length == 2 }
+assert { handlers(false).length == 1 }
+
+# No expected type: the element types join.
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+type Dog implements Animal {
+  name: String!
+}
+
+let pets = [Cat("tom")] + [Dog("rex")]
+assert { pets.map { p => p.name } == ["tom", "rex"] }
+
+let maybe: [Int]! = [1, null]
+assert { ([2] + maybe) == [2, 1, null] }
+
+# Covariant in m: instances join at the union.
+type Cmd[+m] {
+  msg: m
+}
+
+send[m](msg: m): Cmd[m]! {
+  Cmd(msg)
+}
+
+let cmds = [send(Add)] + [send(Toggle(1))]
+assert { cmds.length == 2 }
+
+print("List concatenation expected-type tests passed!")

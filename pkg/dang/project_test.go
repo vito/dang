@@ -385,6 +385,25 @@ func TestExpandEnvVars(t *testing.T) {
 		assert.Equal(t, "foo/bar", result)
 	})
 
+	t.Run("default", func(t *testing.T) {
+		_ = os.Unsetenv("DANG_TEST_UNDEFINED")
+		t.Setenv("DANG_TEST_EMPTY", "")
+		t.Setenv("DANG_TEST_VAR", "http://localhost:8080/graphql")
+		result, err := expandEnvVars("${DANG_TEST_UNDEFINED:-https://api.github.com/graphql}")
+		require.NoError(t, err)
+		assert.Equal(t, "https://api.github.com/graphql", result)
+		// Empty counts as unset, as in a shell.
+		result, err = expandEnvVars("${DANG_TEST_EMPTY:-fallback}")
+		require.NoError(t, err)
+		assert.Equal(t, "fallback", result)
+		result, err = expandEnvVars("${DANG_TEST_VAR:-https://api.github.com/graphql}")
+		require.NoError(t, err)
+		assert.Equal(t, "http://localhost:8080/graphql", result)
+		result, err = expandEnvVars("Bearer ${DANG_TEST_UNDEFINED:-}")
+		require.NoError(t, err)
+		assert.Equal(t, "Bearer ", result)
+	})
+
 	t.Run("undefined variable", func(t *testing.T) {
 		_ = os.Unsetenv("DANG_TEST_UNDEFINED")
 		_, err := expandEnvVars("Bearer ${DANG_TEST_UNDEFINED}")

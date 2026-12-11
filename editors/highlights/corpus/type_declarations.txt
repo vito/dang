@@ -1,0 +1,79 @@
+===
+union declaration names are types
+===
+
+union Shape = Circle | Square
+
+---
+
+(highlights
+  (@keyword "union")
+  " "
+  (@variable @type "Shape")
+  " "
+  (@operator "=")
+  " "
+  (@variable @type "Circle")
+  " "
+  (@punctuation.special "|")
+  " "
+  (@variable @type "Square")
+)
+
+===
+self block groups static members
+===
+
+type Color {
+  r: Int! = 0
+
+  self {
+    white: Color! { Color(r: 255) }
+  }
+}
+
+---
+
+(highlights
+  (@keyword "type")
+  " "
+  (@variable @type "Color")
+  " "
+  (@punctuation.bracket "{")
+  "\n  "
+  (@variable @function.method "r")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Int")
+  (@operator "!")
+  " "
+  (@operator "=")
+  " "
+  (@number "0")
+  "\n\n  "
+  (@keyword "self")
+  " "
+  (@punctuation.bracket "{")
+  "\n    "
+  (@variable @function.method "white")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Color")
+  (@operator "!")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@variable @function.call "Color")
+  (@punctuation.bracket "(")
+  (@property "r")
+  (@punctuation.delimiter ":")
+  " "
+  (@number "255")
+  (@punctuation.bracket ")")
+  " "
+  (@punctuation.bracket "}")
+  "\n  "
+  (@punctuation.bracket "}")
+  "\n"
+  (@punctuation.bracket "}")
+)
