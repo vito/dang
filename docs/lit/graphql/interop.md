@@ -155,6 +155,60 @@ node(id: "Post:1").{{ ... on User! }}.name
 - works on a single value or a list (`pets.{{ ... on Cat, ... on Dog }}` — comma- or newline-separated); multiple lazy fragments narrow a union
 - on a value already known to be of a concrete type (a checked nullable field, a `case` binding), a narrowing is matched without a request
 
+## Named fragments {#named-fragments}
+
+A **named fragment** declares a selection body once, to spread into any
+selection with `...Name`, as in GraphQL:
+
+```dang
+fragment UserBits on User {{ name, handle: id }}
+
+users.{{ ...UserBits, age }}
+```
+
+- a spread stands for the fields of the fragment, written in its place. It is **expanded at compile time**, so a selection spreading fragments still sends one query, the one you'd get writing the fields out (the `→ query` line above). No GraphQL `fragment` is sent
+- a spread goes anywhere a field may: beside fields, in nested selections, in other fragments' bodies, and in inline fragments' (`... on User {{ ...UserBits }}`)
+- the values selected from must satisfy the fragment's **type condition**: be of the type, implement it (an interface) or be one of its members (a union). Narrowing stays explicit: a fragment on `User` doesn't spread on a `Node`; spread it in `... on User {{ ...UserBits }}`
+- **arguments are the declaration's**: the names a fragment's field arguments read are the ones in scope where it is declared, like a function body's, not where it is spread
+- fragments work on Dang values too, with the same results
+- a fragment is declared at the top level, where it is hoisted like a type and can be used before its declaration, or in a block, where it is local like a local type. An imported module's fragments spread as `...Lib.Name`
+
+The fragment's name is also a **type**: the record it selects, as a
+structural alias, so a function over selected data doesn't spell the record
+out:
+
+```dang
+let handleOf(u: UserBits!): String! { `${u.name} is ${u.handle}` }
+
+users.{{ ...UserBits }}.map { u => handleOf(u) }
+```
+
+Fields that land under one key **merge**, as a GraphQL server merges them:
+the same field with the same arguments is selected once, with its nested
+selections merged. Anything else under one key is a compile error, in any
+selection; alias one of the fields apart:
+
+```dang-failure
+primaryUser.{{ name, name: id }}
+```
+
+### Recursive fragments {#recursive-fragments}
+
+A fragment may spread itself, through its fields, with a **depth**: the most
+times its body appears along any path. Past it, the self-spread selects
+nothing, and a field left with nothing to select is dropped. The record type
+is that finite unrolling:
+
+```dang
+fragment Chain on User depth 3 {{ name, manager.{{ ...Chain }} }}
+
+secondaryUser.{{ ...Chain }}
+```
+
+A self-spread without a depth, a depth on a fragment that doesn't spread
+itself, fragments spreading each other in a cycle, and an expansion past
+5,000 fields are compile errors.
+
 ## Lists of objects
 
 A selection on a list **distributes over its elements**. This is the shape

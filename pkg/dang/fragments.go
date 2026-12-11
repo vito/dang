@@ -1,0 +1,1227 @@
+package dang
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"unicode"
+
+	"github.com/vito/dang/v2/pkg/hm"
+)
+
+// Named fragments (vito/dang#262): `fragment Name on Type {{ ... }}` declares
+// a selection body, and `...Name` in a `{{ }}` selection stands for its
+// fields. Spreads are expanded at compile time, while the selection is
+// inferred (expandSelection): each spread becomes copies of the fragment's
+// fields, so query building and result conversion only ever see ordinary
+// fields, and a selection using fragments sends the query its
+// hand-expanded form would.
+//
+// A copy remembers where it came from (spreadOrigin): its arguments are
+// expressions of the fragment's declaration, inferred in its environment and
+// evaluated in its scope, which the declaration binds, as a value no
+// identifier can name, where it is declared (see FragmentDecl.Eval).
+
+// SelectionItem is an item of a selection body as written: a
+// *FieldSelection, an *InlineFragment or a *FragmentSpread.
+type SelectionItem interface {
+	GetSourceLocation() *SourceLocation
+	selectionItem()
+}
+
+func (*FieldSelection) selectionItem() {}
+func (*InlineFragment) selectionItem() {}
+func (*FragmentSpread) selectionItem() {}
+
+// newObjectSelection builds a selection body from its items, as parsed: its
+// fields and inline fragments are the ones written, until inference expands
+// its spreads.
+func newObjectSelection(items []SelectionItem, loc *SourceLocation) *ObjectSelection {
+	o := &ObjectSelection{Items: items, Loc: loc}
+	for _, item := range items {
+		switch it := item.(type) {
+		case *FieldSelection:
+			o.Fields = append(o.Fields, it)
+		case *InlineFragment:
+			o.InlineFragments = append(o.InlineFragments, it)
+		}
+	}
+	return o
+}
+
+// selectionItemFields returns the fields among items.
+func selectionItemFields(items []SelectionItem) []*FieldSelection {
+	var fields []*FieldSelection
+	for _, item := range items {
+		if f, ok := item.(*FieldSelection); ok {
+			fields = append(fields, f)
+		}
+	}
+	return fields
+}
+
+// sourceItems returns the body as written. A selection built by code rather
+// than parsed has no Items: its fields and inline fragments are its items.
+func (o *ObjectSelection) sourceItems() []SelectionItem {
+	if o.Items != nil {
+		return o.Items
+	}
+	items := make([]SelectionItem, 0, len(o.Fields)+len(o.InlineFragments))
+	for _, f := range o.Fields {
+		items = append(items, f)
+	}
+	for _, f := range o.InlineFragments {
+		items = append(items, f)
+	}
+	return items
+}
+
+// sourceItems returns the fragment's body as written (see
+// ObjectSelection.sourceItems).
+func (f *InlineFragment) sourceItems() []SelectionItem {
+	if f.Items != nil {
+		return f.Items
+	}
+	items := make([]SelectionItem, len(f.Fields))
+	for i, field := range f.Fields {
+		items[i] = field
+	}
+	return items
+}
+
+// FragmentSpread is `...Name` (or `...Lib.Name`) in a selection body: the
+// fields of the named fragment, written in its place.
+type FragmentSpread struct {
+	InferredTypeHolder
+	// Qualifier is the import the fragment is reached through ("Lib" in
+	// `...Lib.Name`), dot-separated; empty for a fragment in scope.
+	Qualifier string
+	Name      *Symbol
+	Loc       *SourceLocation
+
+	// Fragment is the declaration the spread names, once inferred.
+	Fragment *FragmentDecl
+}
+
+var _ Node = (*FragmentSpread)(nil)
+
+func (s *FragmentSpread) DeclaredSymbols() []string { return nil }
+
+func (s *FragmentSpread) ReferencedSymbols() []string {
+	if s.Qualifier != "" {
+		return []string{strings.Split(s.Qualifier, ".")[0]}
+	}
+	return []string{s.Name.Name}
+}
+
+func (s *FragmentSpread) Body() hm.Expression                { return s }
+func (s *FragmentSpread) GetSourceLocation() *SourceLocation { return s.Loc }
+
+// Spelling is the spread's fragment name as written, qualifier included.
+func (s *FragmentSpread) Spelling() string {
+	if s.Qualifier != "" {
+		return s.Qualifier + "." + s.Name.Name
+	}
+	return s.Name.Name
+}
+
+// Infer is never reached: a spread is expanded by the selection holding it.
+func (s *FragmentSpread) Infer(context.Context, hm.Env, hm.Fresher) (hm.Type, error) {
+	return nil, NewInferError(fmt.Errorf("...%s is only valid in a selection", s.Spelling()), s)
+}
+
+func (s *FragmentSpread) Walk(fn func(Node) bool) { fn(s) }
+
+// FragmentDecl is a named fragment: `fragment TypeRef on TypeDef depth 3 {{
+// ... }}`. Its name is also a type, the record a selection of its body
+// produces (a structural alias, not a nominal type).
+type FragmentDecl struct {
+	InferredTypeHolder
+	Name *Symbol
+	// TypeName and Qualifier are the type condition, as written.
+	TypeName  *Symbol
+	Qualifier string
+	// Depth bounds a fragment that spreads itself: its body appears at most
+	// this many times along any path. Nil without `depth`.
+	Depth *Int
+	// Selection is the body: a selection with no receiver.
+	Selection  *ObjectSelection
+	DocString  string
+	Directives []*DirectiveApplication
+	Loc        *SourceLocation
+
+	// Alias is the type the fragment's name stands for: the record its body
+	// selects from its condition, filled in once the body is inferred.
+	Alias *Type
+	// Condition is the type condition, resolved.
+	Condition *Type
+
+	// env is the environment the fragment is declared in, where its
+	// arguments and spreads are resolved.
+	env hm.Env
+	// inferred is set once the body has been inferred, and failed if that
+	// failed: its spreads then fail quietly, the error reported once.
+	inferred, failed bool
+	// selectsFragments is set when the body selects inline fragments rather
+	// than fields: its name is then not a type.
+	selectsFragments bool
+	// hoistErr is the error declaring its name when it was hoisted, which
+	// Infer doesn't report again.
+	hoistErr error
+	// beforeCondition is set to the type declaration naming the fragment
+	// when it is also the fragment's condition (or on the way to it), so
+	// that the fragment is inferred before the type's body: it then sees
+	// only the members hoisting declared (see
+	// inferTypeBodiesAndVariablesResilient).
+	beforeCondition Node
+}
+
+var _ Node = (*FragmentDecl)(nil)
+var _ Evaluator = (*FragmentDecl)(nil)
+var _ Hoister = (*FragmentDecl)(nil)
+
+func (f *FragmentDecl) DeclaredSymbols() []string { return []string{f.Name.Name} }
+
+func (f *FragmentDecl) ReferencedSymbols() []string {
+	syms := []string{f.conditionRoot()}
+	syms = append(syms, f.Selection.bodySymbols()...)
+	// Its arguments may read top-level bindings, which must be inferred
+	// first.
+	f.Selection.Walk(func(n Node) bool {
+		switch n.(type) {
+		case nil, *ObjectSelection:
+			return true
+		case *FragmentSpread:
+			return false
+		}
+		syms = append(syms, n.ReferencedSymbols()...)
+		return false
+	})
+	for _, d := range f.Directives {
+		syms = append(syms, d.ReferencedSymbols()...)
+	}
+	return syms
+}
+
+// conditionRoot is the first name the type condition is spelled with.
+func (f *FragmentDecl) conditionRoot() string {
+	if f.Qualifier != "" {
+		return strings.Split(f.Qualifier, ".")[0]
+	}
+	return f.TypeName.Name
+}
+
+// conditionSpelling is the type condition as written.
+func (f *FragmentDecl) conditionSpelling() string {
+	if f.Qualifier != "" {
+		return f.Qualifier + "." + f.TypeName.Name
+	}
+	return f.TypeName.Name
+}
+
+// Signature is the declaration's head, `fragment Name on Type depth N`, as
+// hover shows it.
+func (f *FragmentDecl) Signature() string {
+	sig := "fragment " + f.Name.Name + " on " + f.conditionSpelling()
+	if f.Depth != nil {
+		sig += fmt.Sprintf(" depth %d", f.Depth.Value)
+	}
+	return sig
+}
+
+func (f *FragmentDecl) Body() hm.Expression                { return f }
+func (f *FragmentDecl) GetSourceLocation() *SourceLocation { return f.Loc }
+
+func (f *FragmentDecl) Walk(fn func(Node) bool) {
+	if !fn(f) {
+		return
+	}
+	for _, d := range f.Directives {
+		d.Walk(fn)
+	}
+	f.Selection.Walk(fn)
+}
+
+// namedTypeNode is the type condition as a type reference.
+func (f *FragmentDecl) namedTypeNode() *NamedTypeNode {
+	var base *NamedTypeNode
+	if f.Qualifier != "" {
+		for _, seg := range strings.Split(f.Qualifier, ".") {
+			base = &NamedTypeNode{Base: base, Name: seg, Loc: f.TypeName.Loc}
+		}
+	}
+	return &NamedTypeNode{Base: base, Name: f.TypeName.Name, Loc: f.TypeName.Loc}
+}
+
+// declare registers the fragment's name as a type in env: its alias, an
+// anonymous record filled in when the body is inferred. A fragment and a
+// type of one name in one scope are a redeclaration.
+func (f *FragmentDecl) declare(env hm.Env) error {
+	scope, ok := env.(TypeScope)
+	if !ok {
+		return fmt.Errorf("FragmentDecl: environment does not support types")
+	}
+	name := f.Name.Name
+	if r, _ := utf8First(name); !unicode.IsUpper(r) {
+		return NewInferError(fmt.Errorf("fragment names start with an upper-case letter, like types: %s", upperFirst(name)), f.Name)
+	}
+	f.env = env
+	if existing, found := scope.LocalNamedType(name); found && !localTypeShadowsImport(scope, name) {
+		if f.Alias != nil && existing == TypeScope(f.Alias) {
+			return nil
+		}
+		if t, ok := existing.(*Type); ok && t.fragment != nil {
+			return NewInferError(fmt.Errorf("fragment %s is already declared", name), f.Name)
+		}
+		return NewInferError(fmt.Errorf("fragment %s conflicts with type %s: a fragment's name is a type too", name, name), f.Name)
+	}
+	alias := NewType("", ObjectKind)
+	alias.fragment = f
+	alias.pendingImplements = []implementsCheck{}
+	if f.DocString != "" {
+		alias.SetTypeDocString(f.DocString)
+	}
+	scope.AddObject(name, alias)
+	f.Alias = alias
+	return nil
+}
+
+func utf8First(s string) (rune, int) {
+	for i, r := range s {
+		return r, i
+	}
+	return 0, 0
+}
+
+func upperFirst(s string) string {
+	r, _ := utf8First(s)
+	return string(unicode.ToUpper(r)) + s[len(string(r)):]
+}
+
+func (f *FragmentDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pass int) error {
+	if pass == 0 {
+		f.hoistErr = f.declare(env)
+		return f.hoistErr
+	}
+	return nil
+}
+
+// condition resolves the type condition in the declaration's environment.
+func (f *FragmentDecl) condition(ctx context.Context, fresh hm.Fresher) (*Type, error) {
+	if f.Condition != nil {
+		return f.Condition, nil
+	}
+	if f.env == nil {
+		return nil, &poisonedError{Name: f.Name.Name}
+	}
+	t, err := f.namedTypeNode().Infer(ctx, f.env, fresh)
+	if err != nil {
+		return nil, err
+	}
+	cond, ok := t.(*Type)
+	if !ok || cond.fragment != nil {
+		return nil, NewInferError(fmt.Errorf("fragment %s: %s is not a type a selection can be made from", f.Name.Name, f.conditionSpelling()), f.TypeName)
+	}
+	if cond.IsMeta() {
+		cond = cond.InstanceType()
+	}
+	f.Condition = cond
+	return cond, nil
+}
+
+// maxFragmentFields bounds the fields one selection's fragments expand to,
+// so that several self-spreads, whose expansion multiplies, fail to compile
+// rather than build a query of millions of fields.
+const maxFragmentFields = 5000
+
+func (f *FragmentDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	return WithInferErrorHandling(f, func() (hm.Type, error) {
+		if typeBodyFrom(ctx) != nil {
+			return nil, NewInferError(fmt.Errorf("fragments are declared at the top level or in a block, not in a type's body"), f.Name)
+		}
+		if err := f.declare(env); err != nil {
+			if f.hoistErr != nil {
+				// Reported when it was hoisted.
+				return nil, &poisonedError{Name: f.Name.Name}
+			}
+			return nil, err
+		}
+		// Spreads of a fragment that failed fail quietly: its error is
+		// reported here, once.
+		f.failed = false
+		ok := false
+		defer func() { f.inferred, f.failed = true, !ok }()
+		f.Condition = nil
+		for _, d := range f.Directives {
+			if _, err := d.Infer(ctx, env, fresh); err != nil {
+				return nil, err
+			}
+		}
+		cond, err := f.condition(ctx, fresh)
+		if err != nil {
+			return nil, err
+		}
+		if f.Depth != nil && f.Depth.Value < 1 {
+			return nil, NewInferError(fmt.Errorf("fragment %s: depth must be at least 1", f.Name.Name), f.Depth)
+		}
+		if len(f.Selection.sourceItems()) == 0 {
+			return nil, NewInferError(fmt.Errorf("fragment %s selects nothing", f.Name.Name), f.Selection)
+		}
+
+		// The body is inferred as the outermost spread of the fragment would
+		// be: its own level is the first.
+		x := newFragmentExpander(ctx, env)
+		x.push(f)
+		if err := x.selection(f.Selection, nil); err != nil {
+			return nil, err
+		}
+		if f.Depth != nil && !x.recursed[f] {
+			return nil, NewInferError(fmt.Errorf("fragment %s does not spread itself, so it takes no depth", f.Name.Name), f.Depth)
+		}
+		if len(f.Selection.Fields) == 0 && len(f.Selection.InlineFragments) == 0 {
+			if f.Depth == nil {
+				return nil, NewInferError(fmt.Errorf("fragment %s selects nothing", f.Name.Name), f.Selection)
+			}
+			// Every field selected only its spread beyond the depth.
+			return nil, NewInferError(fmt.Errorf("fragment %s selects nothing at depth %d: select a field beside its spread of itself", f.Name.Name, f.Depth.Value), f.Depth)
+		}
+
+		t, err := f.Selection.inferOn(ctx, hm.NonNullType{Type: cond}, env, fresh)
+		if err != nil {
+			return nil, f.explainBeforeCondition(err)
+		}
+		f.selectsFragments = len(f.Selection.InlineFragments) > 0
+		if rec, ok := unwrapNonNull(t).(*Type); ok && !f.selectsFragments {
+			f.Alias.vars, f.Alias.varOrder, f.Alias.visibility = nil, nil, nil
+			for name, scheme := range rec.Bindings(PrivateVisibility) {
+				f.Alias.Add(name, scheme)
+				f.Alias.SetVisibility(name, PublicVisibility)
+			}
+		}
+		ok = true
+		f.SetInferredType(f.Alias)
+		// Check the implements clauses that saw this alias empty, in the
+		// module that owns it, before a successful import can be cached.
+		checks := f.Alias.pendingImplements
+		f.Alias.pendingImplements = nil
+		errs := &InferenceErrors{}
+		for _, check := range checks {
+			if err := check.validate(); err != nil {
+				errs.Add(err)
+			}
+		}
+		if errs.HasErrors() {
+			return nil, errs
+		}
+		// As a block's last form, the declaration is null, as Eval says.
+		return hm.NullableTypeVariable{TypeVariable: fresh.Fresh()}, nil
+	})
+}
+
+// explainBeforeCondition says why a member the fragment's body selects may
+// be missing when the fragment was inferred before its condition's body
+// (see beforeCondition): the member's type is inferred only with the body.
+func (f *FragmentDecl) explainBeforeCondition(err error) error {
+	ie, ok := err.(*InferError)
+	if f.beforeCondition == nil || !ok || !strings.Contains(ie.Inner.Error(), "not found") {
+		return err
+	}
+	typ := "its type"
+	if names := f.beforeCondition.DeclaredSymbols(); len(names) > 0 {
+		typ = names[0]
+	}
+	c := *ie
+	c.Inner = fmt.Errorf("%w (%s names %s in its body, so %s is checked first, seeing only the members of %s whose types are written out)",
+		ie.Inner, typ, f.Name.Name, f.Name.Name, typ)
+	return &c
+}
+
+// Fragment returns the named fragment t is the type of (see FragmentDecl), or
+// nil if it is no fragment's.
+func (t *Type) Fragment() *FragmentDecl {
+	return t.fragment
+}
+
+// FragmentAppliesTo reports whether f can be spread in a selection from
+// values of type t (lists of them included): whether they satisfy its
+// condition. Unresolved conditions and types say no.
+func FragmentAppliesTo(f *FragmentDecl, t hm.Type) bool {
+	if f == nil || f.Condition == nil || t == nil {
+		return false
+	}
+	have, ok := selectionElemType(t).(*Type)
+	return ok && fragmentConditionHolds(have, f.Condition)
+}
+
+// selectionElemType is the type a selection from values of type t selects
+// from: t without non-null and list wrappers.
+func selectionElemType(t hm.Type) hm.Type {
+	for {
+		switch inner := t.(type) {
+		case hm.NonNullType:
+			t = inner.Type
+		case ListType:
+			t = inner.Type
+		case GraphQLListType:
+			t = inner.Type
+		default:
+			if mod, ok := t.(*Type); ok && mod.IsMeta() {
+				return mod.InstanceType()
+			}
+			return t
+		}
+	}
+}
+
+// RecordString shows the record the fragment's name stands for, its fields
+// in the order selected.
+func (f *FragmentDecl) RecordString() string {
+	if f.Alias == nil || f.selectsFragments {
+		return ""
+	}
+	var fields []string
+	for name, scheme := range f.Alias.Bindings(PublicVisibility) {
+		t, _ := scheme.Type()
+		fields = append(fields, name+": "+FormatType(t))
+	}
+	return "{" + strings.Join(fields, ", ") + "}"
+}
+
+// fragmentValueName is the name a fragment's declaration binds its scope to:
+// no identifier spells it (see IsInternalName). It names the declaration
+// itself, not just its name, so that a spread finds the declaration
+// inference resolved it to, even where a later one of the same name is in
+// scope (a closure called after a local fragment shadows a top-level one).
+func fragmentValueName(f *FragmentDecl) string {
+	return fmt.Sprintf("$fragment.%s@%p", f.Name.Name, f)
+}
+
+// fragmentValue is a fragment's declaration as a value: the scope its
+// arguments are evaluated in.
+type fragmentValue struct {
+	decl  *FragmentDecl
+	scope ValueScope
+}
+
+func (v fragmentValue) Type() hm.Type  { return v.decl.Alias }
+func (v fragmentValue) String() string { return "fragment " + v.decl.Name.Name }
+
+func (f *FragmentDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) {
+	// Public, so that a module's namespace carries it to its importers.
+	v := fragmentValue{decl: f, scope: scope}
+	scope.Bind(fragmentValueName(f), v, PublicVisibility)
+	return NullValue{}, nil
+}
+
+// spreadOrigin says where a copy of a fragment's field comes from: the body
+// of fragment, spread by spread, which was itself written in the body of
+// outer's fragment, or in the selection being expanded when outer is nil.
+type spreadOrigin struct {
+	spread   *FragmentSpread
+	fragment *FragmentDecl
+	outer    *spreadOrigin
+}
+
+// argEnv is the environment the field's arguments are inferred in: the
+// fragment's declaration's, or site, the selection's, for a field written in
+// the selection.
+func (o *spreadOrigin) argEnv(site hm.Env) hm.Env {
+	if o == nil || o.fragment.env == nil {
+		return site
+	}
+	return o.fragment.env
+}
+
+// scope finds the scope the field's arguments are evaluated in, from the
+// scope the selection is evaluated in: the fragment's declaration's, reached
+// by the names its spreads are written with, as they were resolved.
+func (o *spreadOrigin) scope(ctx context.Context, site ValueScope) (ValueScope, error) {
+	if o == nil {
+		return site, nil
+	}
+	outer, err := o.outer.scope(ctx, site)
+	if err != nil {
+		return nil, err
+	}
+	scope := outer
+	if o.spread.Qualifier != "" {
+		for _, seg := range strings.Split(o.spread.Qualifier, ".") {
+			v, found, err := scope.Lookup(ctx, seg)
+			if err != nil {
+				return nil, err
+			}
+			ns, ok := v.(ValueScope)
+			if !found || !ok {
+				return nil, fmt.Errorf("...%s: %s is not a module", o.spread.Spelling(), seg)
+			}
+			scope = ns
+		}
+	}
+	v, found, err := scope.Lookup(ctx, fragmentValueName(o.fragment))
+	if err != nil {
+		return nil, err
+	}
+	fv, ok := v.(fragmentValue)
+	if !found || !ok {
+		return nil, fmt.Errorf("...%s: fragment %s is not declared here", o.spread.Spelling(), o.spread.Name.Name)
+	}
+	return fv.scope, nil
+}
+
+// argScope is the scope the field's arguments are evaluated in, given the
+// scope the selection is evaluated in (see spreadOrigin.scope). A fragment's
+// declaration scope is shared, so the field gets a fork of it, as a `{{ }}`
+// field does of its own.
+func (f *FieldSelection) argScope(ctx context.Context, site ValueScope) (ValueScope, error) {
+	if f.origin == nil {
+		return site, nil
+	}
+	scope, err := f.origin.scope(ctx, site)
+	if err != nil {
+		return nil, err
+	}
+	return forkTaskScope(scope), nil
+}
+
+// declaration is the fragment whose scope the field's arguments are
+// evaluated in, or nil for a field written in the selection. Two fields
+// spread from one declaration, by whatever path, are evaluated in one scope:
+// every path reaches the declaration's nearest evaluation, since the
+// selection sees each fragment it spreads.
+func (o *spreadOrigin) declaration() *FragmentDecl {
+	if o == nil {
+		return nil
+	}
+	return o.fragment
+}
+
+// root is the spread written in the selection itself that the field comes
+// through.
+func (o *spreadOrigin) root() *FragmentSpread {
+	for o.outer != nil {
+		o = o.outer
+	}
+	return o.spread
+}
+
+// describe says where a field of this origin comes from, for messages.
+func (o *spreadOrigin) describe() string {
+	return fmt.Sprintf("in fragment %s spread at %s", o.fragment.Name.Name, shortLoc(o.root().Loc))
+}
+
+func shortLoc(loc *SourceLocation) string {
+	if loc == nil {
+		return "?"
+	}
+	if loc.Filename == "" {
+		return fmt.Sprintf("%d:%d", loc.Line, loc.Column)
+	}
+	return fmt.Sprintf("%s:%d:%d", filepath.Base(loc.Filename), loc.Line, loc.Column)
+}
+
+// errorNode is where an error about the field is reported: the field, or
+// for a copy of a fragment's field, the spread in the selection it comes
+// through, whose source is the selection's.
+func (f *FieldSelection) errorNode() SourceLocatable {
+	if f.origin != nil {
+		return f.origin.root()
+	}
+	return f
+}
+
+// fieldInferError locates an error inferring the field: at the field, or
+// for a copy of a fragment's field, at the spread it comes through, naming
+// the fragment.
+func fieldInferError(err error, f *FieldSelection) error {
+	if f.origin == nil || isPoisoned(err) {
+		return WrapInferError(err, f)
+	}
+	inner := err
+	var ie *InferError
+	if errors.As(err, &ie) {
+		inner = ie.Inner
+	}
+	return NewInferError(fmt.Errorf("fragment %s: %w (at %s)", f.origin.fragment.Name.Name, inner, shortLoc(f.Loc)), f.origin.root())
+}
+
+// setMergedTypes gives the fields a merged field stands for its type, for
+// the editor tooling, which finds them where they are written.
+func (f *FieldSelection) setMergedTypes(t hm.Type) {
+	f.SetInferredType(t)
+	for _, m := range f.merged {
+		m.SetInferredType(t)
+	}
+}
+
+// appliedSpread is a fragment spread into a selection body, whose condition
+// the body's receiver must satisfy.
+type appliedSpread struct {
+	spread   *FragmentSpread
+	fragment *FragmentDecl
+	origin   *spreadOrigin // the origin of the fragment's fields
+}
+
+// checkSpreads checks that a selection's receiver, of type rec, satisfies
+// the conditions of the fragments spread into it: it is the condition,
+// implements it, or is a member of it. Narrowing stays explicit: a spread
+// on an interface whose condition is an implementer is an error.
+func checkSpreads(ctx context.Context, spreads []appliedSpread, rec TypeScope) error {
+	for _, sp := range spreads {
+		cond, err := sp.fragment.condition(ctx, hm.NewSimpleFresher())
+		if err != nil {
+			return &poisonedError{Name: sp.fragment.Name.Name}
+		}
+		have, _ := rec.(*Type)
+		if have != nil && fragmentConditionHolds(have, cond) {
+			continue
+		}
+		var msg string
+		switch {
+		case have != nil && fragmentConditionHolds(cond, have):
+			msg = fmt.Sprintf("fragment %s is on %s, which is narrower than %s; narrow it first: ... on %s {{ ...%s }}",
+				sp.spread.Spelling(), cond, have, cond, sp.spread.Spelling())
+		default:
+			msg = fmt.Sprintf("fragment %s is on %s, but this selects from %s", sp.spread.Spelling(), cond, rec)
+		}
+		at := SourceLocatable(sp.spread)
+		if sp.origin.outer != nil {
+			msg += " (" + sp.origin.outer.describe() + ")"
+			at = sp.origin.root()
+		}
+		return NewInferError(errors.New(msg), at)
+	}
+	return nil
+}
+
+// fragmentConditionHolds reports whether a value of type have satisfies a
+// fragment condition cond. A schema's types match by name, so a fragment on
+// a schema type works on the same type imported anywhere.
+func fragmentConditionHolds(have, cond *Type) bool {
+	have = canonicalModule(have)
+	if have == cond {
+		return true
+	}
+	if cond.SourceSchema != nil {
+		return schemaTypeSatisfies(have, cond.Named, 0)
+	}
+	return satisfies(have, cond)
+}
+
+func schemaTypeSatisfies(have *Type, name string, depth int) bool {
+	if have.SourceSchema == nil || depth > 32 {
+		return false
+	}
+	if have.Named == name {
+		return true
+	}
+	for _, s := range have.Supertypes() {
+		if st, ok := s.(*Type); ok && schemaTypeSatisfies(st, name, depth+1) {
+			return true
+		}
+	}
+	return false
+}
+
+// fragmentExpander expands the named fragments of a selection.
+type fragmentExpander struct {
+	ctx  context.Context
+	site hm.Env
+	// stack holds the fragments being expanded, outermost first, and marks
+	// the length of path where each was entered.
+	stack []*FragmentDecl
+	marks []int
+	// path holds the keys of the fields from the selection to the item
+	// being expanded.
+	path []string
+	// fields counts the fields expanded so far.
+	fields int
+	// recursed records the fragments that spread themselves.
+	recursed map[*FragmentDecl]bool
+}
+
+func newFragmentExpander(ctx context.Context, site hm.Env) *fragmentExpander {
+	return &fragmentExpander{ctx: ctx, site: site, recursed: map[*FragmentDecl]bool{}}
+}
+
+func (x *fragmentExpander) push(f *FragmentDecl) {
+	x.stack = append(x.stack, f)
+	x.marks = append(x.marks, len(x.path))
+}
+
+func (x *fragmentExpander) pop() {
+	x.stack = x.stack[:len(x.stack)-1]
+	x.marks = x.marks[:len(x.marks)-1]
+}
+
+// expandSelection computes o's fields and inline fragments from its items:
+// named fragments expanded, same-keyed fields merged.
+func expandSelection(ctx context.Context, o *ObjectSelection, env hm.Env) error {
+	return newFragmentExpander(ctx, env).selection(o, nil)
+}
+
+// selection expands o's items, written in the body of origin's fragment (in
+// the selection being expanded, when nil), into its Fields and
+// InlineFragments.
+func (x *fragmentExpander) selection(o *ObjectSelection, origin *spreadOrigin) error {
+	fields, frags, spreads, err := x.items(o.sourceItems(), origin)
+	if err != nil {
+		return err
+	}
+	fields, err = mergeSelectionFields(fields)
+	if err != nil {
+		return err
+	}
+	frags, err = mergeInlineFragments(frags)
+	if err != nil {
+		return err
+	}
+	if len(fields) > 0 && len(frags) > 0 {
+		at := SourceLocatable(o)
+		if len(spreads) > 0 {
+			at = spreads[0].spread
+		}
+		return NewInferError(fmt.Errorf("a selection selects either fields or inline fragments, not both: select the fields in each fragment"), at)
+	}
+	o.Fields, o.InlineFragments, o.spreads = fields, frags, spreads
+	return nil
+}
+
+func (x *fragmentExpander) items(items []SelectionItem, origin *spreadOrigin) (fields []*FieldSelection, frags []*InlineFragment, spreads []appliedSpread, err error) {
+	for _, item := range items {
+		switch it := item.(type) {
+		case *FieldSelection:
+			f, keep, err := x.field(it, origin)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			if keep {
+				fields = append(fields, f)
+			}
+		case *InlineFragment:
+			fr, keep, err := x.inlineFragment(it, origin)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			if keep {
+				frags = append(frags, fr)
+			}
+		case *FragmentSpread:
+			fs, frs, sps, err := x.spread(it, origin)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			fields = append(fields, fs...)
+			frags = append(frags, frs...)
+			spreads = append(spreads, sps...)
+		}
+	}
+	return fields, frags, spreads, nil
+}
+
+// field expands a field: itself, written in the selection, or a copy of a
+// fragment's field. A field whose nested selection was all a fragment's
+// self-spread beyond its depth is dropped, as it selects nothing.
+func (x *fragmentExpander) field(f *FieldSelection, origin *spreadOrigin) (*FieldSelection, bool, error) {
+	x.fields++
+	if x.fields > maxFragmentFields {
+		return nil, false, x.capError(f)
+	}
+	nf := f
+	if origin != nil {
+		c := *f
+		c.InferredTypeHolder = InferredTypeHolder{}
+		c.keepCallable = false
+		c.origin = origin
+		c.merged = nil
+		nf = &c
+	}
+	if f.Selection == nil {
+		return nf, true, nil
+	}
+	sel := f.Selection
+	if origin != nil {
+		sel = &ObjectSelection{Items: f.Selection.sourceItems(), Loc: f.Selection.Loc}
+	}
+	x.path = append(x.path, f.OutputKey())
+	err := x.selection(sel, origin)
+	x.path = x.path[:len(x.path)-1]
+	if err != nil {
+		return nil, false, err
+	}
+	if len(sel.Fields) == 0 && len(sel.InlineFragments) == 0 && len(sel.sourceItems()) > 0 {
+		return nil, false, nil
+	}
+	nf.Selection = sel
+	return nf, true, nil
+}
+
+func (x *fragmentExpander) inlineFragment(fr *InlineFragment, origin *spreadOrigin) (*InlineFragment, bool, error) {
+	items := fr.sourceItems()
+	nf := fr
+	if origin != nil {
+		c := *fr
+		c.Inferred = nil
+		nf = &c
+	}
+	if len(items) == 0 {
+		// A lazy fragment (`... on User`) selects no fields.
+		return nf, true, nil
+	}
+	fields, frags, spreads, err := x.items(items, origin)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(frags) > 0 {
+		at := SourceLocatable(fr)
+		if len(spreads) > 0 {
+			at = spreads[0].spread
+		}
+		return nil, false, NewInferError(fmt.Errorf("... on %s selects inline fragments, which only a selection's body may hold", fr.TypeName.Name), at)
+	}
+	fields, err = mergeSelectionFields(fields)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(fields) == 0 {
+		return nil, false, nil
+	}
+	nf.Fields, nf.spreads = fields, spreads
+	return nf, true, nil
+}
+
+// resolve finds the fragment a spread names, in the scope it is written in.
+func (x *fragmentExpander) resolve(s *FragmentSpread, origin *spreadOrigin) (*FragmentDecl, error) {
+	env := origin.argEnv(x.site)
+	var base *NamedTypeNode
+	if s.Qualifier != "" {
+		for _, seg := range strings.Split(s.Qualifier, ".") {
+			base = &NamedTypeNode{Base: base, Name: seg, Loc: s.Loc}
+		}
+	}
+	node := &NamedTypeNode{Base: base, Name: s.Name.Name, Loc: s.Name.Loc}
+	t, err := node.resolve(x.ctx, env, hm.NewSimpleFresher())
+	var unresolved UnresolvedTypeError
+	if errors.As(err, &unresolved) {
+		msg := fmt.Sprintf("fragment %s not found", s.Spelling())
+		if s.Qualifier != "" {
+			msg = fmt.Sprintf("fragment %s not found in %s", s.Name.Name, s.Qualifier)
+		}
+		if q := didYouMean(fragmentNames(env, s.Qualifier, s.Name.Name)); q != "" {
+			msg += "; " + q
+		}
+		return nil, NewInferError(errors.New(msg), s.Name)
+	}
+	if err != nil {
+		return nil, NewInferError(err, s.Name)
+	}
+	alias, ok := t.(*Type)
+	if !ok || alias.fragment == nil {
+		return nil, NewInferError(fmt.Errorf("%s is a type, not a fragment: spread a fragment, or narrow with ... on %s {{ ... }}", s.Spelling(), s.Spelling()), s.Name)
+	}
+	return alias.fragment, nil
+}
+
+// fragmentNames lists the fragments env (or the import qualifier names)
+// declares, spelled like name, closest first.
+func fragmentNames(env hm.Env, qualifier, name string) []string {
+	scope, ok := env.(TypeScope)
+	if !ok {
+		return nil
+	}
+	if qualifier != "" {
+		for _, seg := range strings.Split(qualifier, ".") {
+			t, found := scope.NamedType(seg)
+			if !found {
+				return nil
+			}
+			scope = t
+		}
+	}
+	var names []string
+	for _, n := range scopeTypeNames(scope) {
+		if t, ok := scope.NamedType(n); ok {
+			if tt, ok := t.(*Type); ok && tt.fragment != nil {
+				names = append(names, n)
+			}
+		}
+	}
+	return similarNames(name, names)
+}
+
+// spread expands `...Name` into the fields of the fragment's body. A
+// fragment spreading itself (through its fields) expands its body again,
+// down to its depth, where the spread expands to nothing.
+func (x *fragmentExpander) spread(s *FragmentSpread, origin *spreadOrigin) ([]*FieldSelection, []*InlineFragment, []appliedSpread, error) {
+	decl, err := x.resolve(s, origin)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	s.Fragment = decl
+	if decl.failed {
+		return nil, nil, nil, &poisonedError{Name: decl.Name.Name}
+	}
+	if decl.env == nil {
+		decl.env = x.site
+	}
+
+	level := 0
+	first := -1
+	for i, d := range x.stack {
+		if d == decl {
+			level++
+			if first < 0 {
+				first = i
+			}
+		}
+	}
+	if level > 0 {
+		top := x.stack[len(x.stack)-1]
+		if top != decl {
+			names := []string{}
+			for _, d := range x.stack[first:] {
+				names = append(names, d.Name.Name)
+			}
+			names = append(names, decl.Name.Name)
+			return nil, nil, nil, NewInferError(fmt.Errorf("fragment cycle: %s; a fragment may spread itself, but not through other fragments", strings.Join(names, " -> ")), s)
+		}
+		x.recursed[decl] = true
+		if decl.Depth == nil {
+			through := strings.Join(x.path[x.marks[len(x.marks)-1]:], ".")
+			if through == "" {
+				return nil, nil, nil, NewInferError(fmt.Errorf("fragment %s spreads itself directly, which selects nothing new", decl.Name.Name), s)
+			}
+			return nil, nil, nil, NewInferError(fmt.Errorf("fragment %s spreads itself (through %s); recursive fragments need a bound: fragment %s on %s depth 3 {{ ... }}",
+				decl.Name.Name, through, decl.Name.Name, decl.conditionSpelling()), s)
+		}
+		if int64(level) >= decl.Depth.Value {
+			// Beyond the depth: nothing.
+			return nil, nil, nil, nil
+		}
+	}
+
+	inner := &spreadOrigin{spread: s, fragment: decl, outer: origin}
+	x.push(decl)
+	fields, frags, spreads, err := x.items(decl.Selection.sourceItems(), inner)
+	x.pop()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	applied := append([]appliedSpread{{spread: s, fragment: decl, origin: inner}}, spreads...)
+	return fields, frags, applied, nil
+}
+
+func (x *fragmentExpander) capError(f *FieldSelection) error {
+	var outer *FragmentDecl
+	for _, d := range x.stack {
+		if d.Depth != nil {
+			outer = d
+			break
+		}
+	}
+	if outer == nil && len(x.stack) > 0 {
+		outer = x.stack[0]
+	}
+	var at SourceLocatable = f
+	if outer == nil {
+		return NewInferError(fmt.Errorf("selection expands to more than %d fields", maxFragmentFields), at)
+	}
+	msg := fmt.Sprintf("fragment %s expands to more than %d fields", outer.Name.Name, maxFragmentFields)
+	if outer.Depth != nil {
+		msg += fmt.Sprintf(" at depth %d", outer.Depth.Value)
+		at = outer.Depth
+	}
+	return NewInferError(errors.New(msg+"; lower its depth"), at)
+}
+
+// mergeSelectionFields merges the fields of one selection body that have one
+// output key, as a GraphQL server merges them: the same field with the same
+// arguments is selected once, with its nested selections merged. Anything
+// else under one key is an error. Keys stay in order of first occurrence.
+func mergeSelectionFields(fields []*FieldSelection) ([]*FieldSelection, error) {
+	if len(fields) < 2 {
+		return fields, nil
+	}
+	byKey := make(map[string]int, len(fields))
+	out := make([]*FieldSelection, 0, len(fields))
+	for _, f := range fields {
+		key := f.OutputKey()
+		i, dup := byKey[key]
+		if !dup {
+			byKey[key] = len(out)
+			out = append(out, f)
+			continue
+		}
+		merged, err := mergeField(out[i], f)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = merged
+	}
+	return out, nil
+}
+
+func mergeField(a, b *FieldSelection) (*FieldSelection, error) {
+	switch {
+	case a.Name != b.Name:
+		return nil, selectionConflict(a, b, fmt.Sprintf("key %q selects two fields, %s and %s", a.OutputKey(), a.Name, b.Name))
+	case !sameFieldArgs(a, b):
+		if argsWrittenSame(a, b, true) {
+			return nil, selectionConflict(a, b, fmt.Sprintf("field %q is selected twice with its arguments read in %s and in %s", a.OutputKey(), argScopeName(b), argScopeName(a)))
+		}
+		return nil, selectionConflict(a, b, fmt.Sprintf("field %q is selected twice with different arguments", a.OutputKey()))
+	case (a.Selection == nil) != (b.Selection == nil):
+		return nil, selectionConflict(a, b, fmt.Sprintf("field %q is selected both with and without a selection", a.OutputKey()))
+	}
+	c := *a
+	c.InferredTypeHolder = InferredTypeHolder{}
+	c.merged = append(mergedSources(a), mergedSources(b)...)
+	if a.Selection != nil {
+		fields, err := mergeSelectionFields(append(append([]*FieldSelection{}, a.Selection.Fields...), b.Selection.Fields...))
+		if err != nil {
+			return nil, err
+		}
+		frags, err := mergeInlineFragments(append(append([]*InlineFragment{}, a.Selection.InlineFragments...), b.Selection.InlineFragments...))
+		if err != nil {
+			return nil, err
+		}
+		if len(fields) > 0 && len(frags) > 0 {
+			return nil, selectionConflict(a, b, fmt.Sprintf("field %q is selected with fields and with inline fragments", a.OutputKey()))
+		}
+		c.Selection = &ObjectSelection{
+			Fields:          fields,
+			InlineFragments: frags,
+			Loc:             a.Selection.Loc,
+			spreads:         append(append([]appliedSpread{}, a.Selection.spreads...), b.Selection.spreads...),
+		}
+	}
+	return &c, nil
+}
+
+func mergedSources(f *FieldSelection) []*FieldSelection {
+	if len(f.merged) > 0 {
+		return f.merged
+	}
+	return []*FieldSelection{f}
+}
+
+// mergeInlineFragments merges the inline fragments on one type.
+func mergeInlineFragments(frags []*InlineFragment) ([]*InlineFragment, error) {
+	if len(frags) < 2 {
+		return frags, nil
+	}
+	byType := map[string]int{}
+	out := make([]*InlineFragment, 0, len(frags))
+	for _, fr := range frags {
+		// By name alone, as members are resolved (see
+		// resolveInlineFragmentMemberType): an imported fragment's
+		// `... on Cat` is the importer's `... on Lib.Cat`.
+		key := fr.TypeName.Name
+		i, dup := byType[key]
+		if !dup || len(fr.Fields) == 0 || len(out[i].Fields) == 0 {
+			if !dup {
+				byType[key] = len(out)
+			}
+			out = append(out, fr)
+			continue
+		}
+		fields, err := mergeSelectionFields(append(append([]*FieldSelection{}, out[i].Fields...), fr.Fields...))
+		if err != nil {
+			return nil, err
+		}
+		c := *out[i]
+		c.Inferred = nil
+		c.Fields = fields
+		c.spreads = append(append([]appliedSpread{}, out[i].spreads...), fr.spreads...)
+		out[i] = &c
+	}
+	return out, nil
+}
+
+// sameFieldArgs reports whether two fields' arguments are the same, so that
+// merging them selects the same thing: the same expressions, which, when
+// they name anything, are written in the same scope.
+func sameFieldArgs(a, b *FieldSelection) bool {
+	return argsWrittenSame(a, b, a.origin.declaration() == b.origin.declaration())
+}
+
+// argScopeName names the scope a field's arguments are read in, for
+// messages.
+func argScopeName(f *FieldSelection) string {
+	if d := f.origin.declaration(); d != nil {
+		return "fragment " + d.Name.Name + "'s scope"
+	}
+	return "the selection's scope"
+}
+
+// argsWrittenSame reports whether two fields' arguments are written the
+// same, and, unless sameScope, name nothing.
+func argsWrittenSame(a, b *FieldSelection, sameScope bool) bool {
+	if len(a.Args) != len(b.Args) {
+		return false
+	}
+	same := func(x, y Keyed[Node]) bool {
+		return Format(x.Value) == Format(y.Value) &&
+			(sameScope || !dependsOnScope(x.Value) && !dependsOnScope(y.Value))
+	}
+	// Positional arguments match by position, keyword arguments by key, in
+	// any order. A positional argument's Key is filled in once its field is
+	// inferred, so it isn't compared.
+	var aPos, bPos []Keyed[Node]
+	aKw := map[string]Keyed[Node]{}
+	for _, x := range a.Args {
+		if x.Positional {
+			aPos = append(aPos, x)
+		} else {
+			aKw[x.Key] = x
+		}
+	}
+	for _, y := range b.Args {
+		if y.Positional {
+			bPos = append(bPos, y)
+			continue
+		}
+		x, ok := aKw[y.Key]
+		if !ok || !same(x, y) {
+			return false
+		}
+	}
+	if len(aPos) != len(bPos) {
+		return false
+	}
+	for i := range aPos {
+		if !same(aPos[i], bPos[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// dependsOnScope reports whether an expression names anything, so that its
+// value depends on where it is written.
+func dependsOnScope(n Node) bool {
+	found := false
+	n.Walk(func(n Node) bool {
+		switch n.(type) {
+		case *Symbol, *SelfKeyword:
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// selectionConflict reports two fields under one key that can't be merged,
+// at the second, saying where the first is.
+func selectionConflict(a, b *FieldSelection, what string) error {
+	here := "here"
+	if b.origin != nil {
+		here = "here, " + b.origin.describe()
+	}
+	there := "at " + shortLoc(a.Loc)
+	if a.origin != nil {
+		there = a.origin.describe()
+	}
+	return NewInferError(fmt.Errorf("%s (%s, and %s); alias one of them", what, here, there), b.errorNode())
+}

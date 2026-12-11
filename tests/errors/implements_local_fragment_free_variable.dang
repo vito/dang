@@ -1,0 +1,13 @@
+interface Slot[t] {}
+
+type Row {
+  empty[t](n: Int!): [t]! { [] }
+}
+
+fragment Shape on Row {{v: empty(1)}}
+
+# The same shape is already inferred when this clause is read.
+probe: Int! {
+  type Local implements Slot[Shape!] {}
+  1
+}

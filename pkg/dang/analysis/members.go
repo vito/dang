@@ -31,6 +31,9 @@ const (
 	KindScalar    MemberKind = "scalar"
 	KindUnion     MemberKind = "union"
 	KindInput     MemberKind = "input"
+	// KindFragment is a named fragment, whose name is also the type of the
+	// record it selects.
+	KindFragment MemberKind = "fragment"
 )
 
 // Member is something that can be named on a value or type, or in a scope.
@@ -709,6 +712,10 @@ func namedTypeMember(name string, named dang.TypeScope) Member {
 		Doc:   named.GetTypeDocString(),
 		Scope: named,
 	}
+	if t, ok := named.(*dang.Type); ok && t.Fragment() != nil {
+		// A fragment's name names the record it selects.
+		m.Type = t.Fragment().RecordString()
+	}
 	return m
 }
 
@@ -889,6 +896,9 @@ func typeKind(scope dang.TypeScope) MemberKind {
 	if mod.IsMeta() {
 		mod = mod.InstanceType()
 	}
+	if mod.Fragment() != nil {
+		return KindFragment
+	}
 	switch mod.Kind {
 	case dang.EnumKind:
 		return KindEnum
@@ -950,6 +960,7 @@ var kindOrder = map[MemberKind]int{
 	KindScalar:    4,
 	KindUnion:     5,
 	KindInput:     6,
+	KindFragment:  7,
 }
 
 // sortMembers sorts members by kind, then case-insensitively by name.

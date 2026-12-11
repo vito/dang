@@ -94,6 +94,10 @@ func classifyForm(form Node) formPhase {
 		return phaseDirective
 	case *InterfaceDecl, *UnionDecl, *ObjectDecl, *EnumDecl, *ScalarDecl:
 		return phaseType
+	case *FragmentDecl:
+		// A fragment's name is a type, and its body is inferred with the
+		// type bodies, which may spread it.
+		return phaseType
 	case *FieldDecl:
 		if isConstantValue(f.Value) {
 			return phaseConstant
@@ -991,8 +995,25 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		nodes[i] = f.node
 	}
 	isVar := func(i int) bool { return i >= len(types) }
+	isFragment := func(i int) bool {
+		_, ok := nodes[i].(*FragmentDecl)
+		return ok
+	}
+	for _, n := range nodes {
+		if f, ok := n.(*FragmentDecl); ok {
+			f.beforeCondition = nil
+		}
+	}
 	graph := newFilteredSlotDepGraph(nodes, func(i, dep int) bool {
 		if isVar(i) {
+			return true
+		}
+		// A fragment's body needs the types and variables it selects
+		// from and reads, and a type body naming a fragment as a type needs
+		// the record it stands for, which its body infers. A fragment
+		// spreading another goes after it, so that one failing fails the
+		// other quietly.
+		if isFragment(i) || isFragment(dep) {
 			return true
 		}
 		// Types infer in source order; a type body needs a variable inferred
@@ -1019,6 +1040,26 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 				break
 			}
 		}
+		// A cycle through a fragment and a type is cut at the fragment's
+		// edge to the type: a fragment selects only the type's members,
+		// which hoisting declared, while the type's methods may read the
+		// fields of the fragment's record, which only its body infers.
+		for k := 0; !cut && k+1 < len(cycle); k++ {
+			if isFragment(cycle[k]) && !isVar(cycle[k+1]) && !isFragment(cycle[k+1]) {
+				graph.removeEdge(cycle[k], cycle[k+1])
+				nodes[cycle[k]].(*FragmentDecl).beforeCondition = nodes[cycle[k+1]]
+				cut = true
+			}
+		}
+		// Otherwise it is cut at an edge into the fragment: spreading a
+		// fragment needs only its declaration. A cycle of fragments alone
+		// is the fragments' to report.
+		for k := 0; !cut && k+1 < len(cycle); k++ {
+			if !isVar(cycle[k]) && isFragment(cycle[k+1]) {
+				graph.removeEdge(cycle[k], cycle[k+1])
+				cut = true
+			}
+		}
 		if !cut {
 			err := fmt.Errorf("circular module variable initializer: %s", strings.Join(graph.CycleNames(cycle), " -> "))
 			node := nodes[cycle[0]]
@@ -1035,6 +1076,8 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		for i := range types {
 			order[i] = i
 		}
+	} else {
+		order = hoistFragmentsReadBySignature(ctx, order, graph, forms)
 	}
 
 	// typesAfter[k] counts the type bodies after position k of the order.
@@ -1125,6 +1168,218 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 			field.Name.Name, strings.Join(readBy[i], ", "), hint), node))
 	}
 	return lastT, cycleErr
+}
+
+// hoistFragmentsReadBySignature moves fragments up the order, ahead of the
+// type bodies and variables that read their records through the declared
+// types of what they name: a function returning or taking a fragment's
+// record (in a list, say, or as a type argument), an annotated variable, a
+// type's constructor, or the members and statics of a type declared in
+// Dang. Such a reference names the function, not the fragment, so no edge
+// orders the two, yet reading the record's fields needs the fragment's body
+// inferred first, wherever it is declared.
+//
+// The fragment moves with what it needs that is placed after the reader
+// (its condition, say), in their order, and only when none of them may
+// need what they would move ahead of: a form one of them names, as a type
+// body naming another type reads its members with no edge recording it, or
+// a Dang type a fragment's condition reaches through declared members,
+// whose inferred members a nested selection may read. That rules out a
+// type's own fragment, which only naming it puts first (see the cycle cuts
+// above), and a name that a parameter or local of the reader shadows, as
+// references are names, not resolved bindings. Everything else keeps its
+// place.
+func hoistFragmentsReadBySignature(ctx context.Context, order []int, graph *slotDepGraph, forms []scopedForm) []int {
+	fragments := map[*Type]int{}
+	for i, f := range forms {
+		if d, ok := f.node.(*FragmentDecl); ok && d.Alias != nil {
+			fragments[d.Alias] = i
+		}
+	}
+	if len(fragments) == 0 {
+		return order
+	}
+	// declaredAt maps the types the forms declare to their forms.
+	declaredAt := map[*Type]int{}
+	for i, f := range forms {
+		if _, ok := f.node.(*FragmentDecl); ok {
+			continue
+		}
+		scope, ok := f.env.(TypeScope)
+		if !ok {
+			continue
+		}
+		for _, name := range f.node.DeclaredSymbols() {
+			if t, found := scope.LocalNamedType(name); found {
+				if mod, ok := t.(*Type); ok {
+					declaredAt[mod] = i
+				}
+			}
+		}
+	}
+
+	order = slices.Clone(order)
+	pos := make([]int, len(forms))
+	place := func() {
+		for k, i := range order {
+			pos[i] = k
+		}
+	}
+	place()
+
+	declared := map[string]int{}
+	for i, f := range forms {
+		for _, name := range f.node.DeclaredSymbols() {
+			if _, dup := declared[name]; !dup {
+				declared[name] = i
+			}
+		}
+	}
+
+	// moving returns fragment f and what it needs that is placed at or
+	// after position at, in order, when they can all move ahead of it; nil
+	// when one of them may need something they would move ahead of: a form
+	// it names (a type body naming another type, which no edge records), or
+	// a Dang type that what it names, or a fragment's condition, reaches
+	// through declared types.
+	moving := func(f, at int) []int {
+		set := map[int]bool{f: true}
+		needs := []int{f}
+		for k := 0; k < len(needs); k++ {
+			for _, dep := range graph.deps[needs[k]] {
+				if !set[dep] && pos[dep] >= at {
+					set[dep] = true
+					needs = append(needs, dep)
+				}
+			}
+		}
+		for _, n := range needs {
+			// A fragment already put before its condition's body doesn't
+			// need it (see beforeCondition).
+			var before Node
+			d, isFragment := forms[n].node.(*FragmentDecl)
+			if isFragment {
+				before = d.beforeCondition
+			}
+			left := func(i int) bool {
+				return pos[i] >= at && !set[i] && (before == nil || forms[i].node != before)
+			}
+			reached := false
+			seen := map[*Type]bool{}
+			reach := func(t hm.Type) {
+				walkDeclaredTypes(t, seen, func(t *Type) {
+					if i, ok := declaredAt[t]; ok && left(i) {
+						reached = true
+					}
+				})
+			}
+			for _, ref := range forms[n].node.ReferencedSymbols() {
+				if i, ok := declared[ref]; ok && left(i) {
+					return nil
+				}
+				if forms[n].env == nil {
+					continue
+				}
+				if scheme, found := forms[n].env.SchemeOf(ref); found && scheme != nil {
+					t, _ := scheme.Type()
+					reach(t)
+				}
+			}
+			if isFragment {
+				cond, err := d.condition(ctx, hm.NewSimpleFresher())
+				if err != nil {
+					return nil
+				}
+				reach(cond)
+			}
+			if reached {
+				return nil
+			}
+		}
+		slices.SortFunc(needs, func(a, b int) int { return pos[a] - pos[b] })
+		return needs
+	}
+
+	for _, i := range slices.Clone(order) {
+		f := forms[i]
+		if _, ok := f.node.(*FragmentDecl); ok || f.env == nil {
+			continue
+		}
+		var read []int
+		seen := map[*Type]bool{}
+		for _, ref := range f.node.ReferencedSymbols() {
+			scheme, found := f.env.SchemeOf(ref)
+			if !found || scheme == nil {
+				continue
+			}
+			t, _ := scheme.Type()
+			walkDeclaredTypes(t, seen, func(t *Type) {
+				if dep, ok := fragments[t]; ok && !slices.Contains(read, dep) {
+					read = append(read, dep)
+				}
+			})
+		}
+		slices.SortFunc(read, func(a, b int) int { return pos[a] - pos[b] })
+		for _, dep := range read {
+			at := pos[i]
+			if pos[dep] < at {
+				continue
+			}
+			moved := moving(dep, at)
+			if moved == nil {
+				continue
+			}
+			order = slices.DeleteFunc(order, func(n int) bool { return slices.Contains(moved, n) })
+			order = slices.Insert(order, at, moved...)
+			place()
+		}
+	}
+	return order
+}
+
+// walkDeclaredTypes calls fn with each named type or record t holds: as
+// itself, or within a function's parameters or result, a list, a map, a
+// union, a type argument, an anonymous record's fields, or the members and
+// statics of a type declared in Dang. A fragment's record is not walked
+// into, nor are a schema's types and builtins, which can't hold one.
+func walkDeclaredTypes(t hm.Type, seen map[*Type]bool, fn func(*Type)) {
+	if t == nil {
+		return
+	}
+	if mod, ok := t.(*Type); ok {
+		if seen[mod] {
+			return
+		}
+		seen[mod] = true
+		fn(mod)
+		if mod.fragment != nil {
+			return
+		}
+		walkMembers := func(m *Type) {
+			for _, scheme := range m.Bindings(PrivateVisibility) {
+				st, _ := scheme.Type()
+				walkDeclaredTypes(st, seen, fn)
+			}
+		}
+		switch {
+		case mod.IsMeta():
+			walkMembers(mod)
+			walkDeclaredTypes(mod.InstanceType(), seen, fn)
+		case mod.Named == "" && mod.Kind == ObjectKind:
+			for _, field := range mod.AsRecord().Fields {
+				ft, _ := field.Value.Type()
+				walkDeclaredTypes(ft, seen, fn)
+			}
+		case mod.homeModule != nil && mod.SourceSchema == nil:
+			walkMembers(mod)
+			if meta := mod.ExistingMetaType(); meta != nil {
+				walkDeclaredTypes(meta, seen, fn)
+			}
+		}
+	}
+	for _, sub := range t.Types() {
+		walkDeclaredTypes(sub, seen, fn)
+	}
 }
 
 func declareFunctionSignaturesPhaseResilient(ctx context.Context, functions []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
