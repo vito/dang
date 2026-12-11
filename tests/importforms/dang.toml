@@ -1,6 +1,7 @@
 dang = "2.5"
 
-# Forms' own copy of Widgets, and so of View: with an importer that imports
-# Widgets too, a diamond (see errors/generic_foreign_twin).
+# Forms' own import of Widgets, and so of View: with an importer that imports
+# them too, a diamond, sharing one Widgets and one View (see
+# test_import_diamond).
 [imports.Widgets]
 path = "../importwidgets"
