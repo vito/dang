@@ -175,3 +175,25 @@ type Picker {
 }
 
 assert { Picker.pickFirst([] :: [Int!]!) == null }
+
+# an interface method whose variable is nullable-only, implemented alike
+interface Firster {
+  first[a](xs: [a!]!): a
+}
+
+type ByIndex implements Firster {
+  first[b](xs: [b!]!): b { xs[0] }
+}
+
+let firster: Firster! = ByIndex
+let noneFirst: Int = firster.first([] :: [Int!]!)
+assert { noneFirst == null }
+
+# a nested function's omitted argument typed by the enclosing a
+orFallback[a](x: a!): a! {
+  g(v: a): a { v }
+  let y = g
+  if (y != null) { y } else { x }
+}
+
+assert { orFallback(3) == 3 }

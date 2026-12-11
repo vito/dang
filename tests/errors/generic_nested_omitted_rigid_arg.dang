@@ -1,0 +1,6 @@
+# g's v, left out, is null: g() is the enclosing a's nullable form, which a
+# caller picking String! for a doesn't take.
+outer[a](x: a): [a]! {
+  g(v: a): a { v }
+  [g]
+}

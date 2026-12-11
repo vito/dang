@@ -24,10 +24,13 @@ func whyNotNumeric(c *BuiltinConstraint, t hm.Type, what string, needs *[]hm.Nee
 		if nonNull {
 			return notNumericVar(c, tv.TypeVariable, true, what, needs)
 		}
+		if tv.IsRigid() && !tv.Has(c.Constraint) {
+			return notNumericVar(c, tv.TypeVariable, true, what, needs)
+		}
 		if tv.IsRigid() {
 			// A generic body's bare a, for a variable that stands for
-			// nullable types only.
-			return notNumericVar(c, tv.TypeVariable, false, what, needs)
+			// nullable types only, or a possibly-null a.
+			return fmt.Sprintf("%s may be null; supply a default with ??, or write %s! for the generic type's non-null values", what, writtenName(tv.TypeVariable))
 		}
 		return fmt.Sprintf("%s may be null; supply a default with ??", what)
 	}

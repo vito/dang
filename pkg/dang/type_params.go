@@ -572,6 +572,16 @@ func (l typeParamList) GetSourceLocation() *SourceLocation {
 // field's, a function-valued field's type is pinned by conforming.
 func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType) error {
 	skolem, _ := skolemSubs(ifaceFn)
+	// A variable written `a!` stands for nullable types only, for the
+	// interface's callers as for the implementation's (see
+	// instantiateCallee): its bare occurrences are the nullable a?, in both
+	// signatures, so an implementation whose own `b!` makes its result
+	// possibly null fits only an interface result that may be null too.
+	for tv := range hm.NonNullVars(ifaceFn) {
+		if r, ok := skolem[tv]; ok {
+			skolem[tv] = hm.Nullable(r)
+		}
+	}
 	rigid := ifaceFn.Apply(skolem).(*hm.FunctionType)
 	ifaceArgs, ok := rigid.Arg().(*RecordType)
 	if !ok {
@@ -590,8 +600,9 @@ func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionTy
 	}
 	if omitted := omittedParamSubs(implArgs, provided); omitted != nil {
 		implFn = implFn.Apply(omitted).(*hm.FunctionType)
-		implArgs = implFn.Arg().(*RecordType)
 	}
+	implFn = fnValueType(implFn).(*hm.FunctionType)
+	implArgs = implFn.Arg().(*RecordType)
 	// Why a type doesn't fit: the interface's callers pick its variables.
 	forEvery := ""
 	if len(skolem) > 0 {

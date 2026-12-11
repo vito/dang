@@ -560,12 +560,9 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		// only, as its callers have it (see instantiateCallee): in the body
 		// its bare occurrences are the nullable form of its body variable,
 		// `a?`, which null and a possibly-null a are values of. Any other
-		// variable may stand for a non-null type, and takes neither. Only a
-		// declared return type says the same to the body as to the
-		// callers: an inferred one may name the variable in a way that
-		// makes it stand for any type (as a generic type's argument), so
-		// without one no variable is taken as nullable, and the inferred
-		// result says `a?` where it may be null.
+		// variable may stand for a non-null type, and takes neither. (Every
+		// declaration declares its return type, so the whole signature is
+		// known here.)
 		for tv := range hm.NonNullVars(f.declared) {
 			if r, ok := skolem[tv]; ok {
 				skolem[tv] = hm.Nullable(r)
