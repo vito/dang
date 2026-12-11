@@ -934,7 +934,9 @@ func (c *FunCall) omittedArgSubs(rec *RecordType, argMapping map[int]string) (hm
 // omittedParamSubs makes nullable each flexible variable that types a
 // parameter in rec not provided: the parameter is then null (or its default,
 // which fits any type the call picks). Without it, `id(v: a): a` called as
-// `id()` would hand null to any a the result is put to, Int! included.
+// `id()` would hand null to any a the result is put to, Int! included. Only
+// the callee's own variables are flexible: leaving out a parameter typed by
+// an enclosing declaration's rigid a is an error instead (omittedRigidParam).
 func omittedParamSubs(rec *RecordType, provided map[string]bool) hm.Subs {
 	var subs hm.Subs
 	for _, field := range rec.Fields {
@@ -978,7 +980,7 @@ func omittedRigidParam(rec *RecordType, provided map[string]bool) error {
 			continue
 		}
 		if tv, ok := t.(hm.TypeVariable); ok && tv.IsRigid() {
-			return fmt.Errorf("missing argument %q: it is an %s, a type the enclosing generic declaration's caller picks, which may be non-null, so it can't be left out as null; pass it, or declare it `%s: %s = null`", field.Key, tv, field.Key, writtenName(tv))
+			return fmt.Errorf("missing argument %q: it is %s, a type the enclosing generic declaration's caller picks, which may be non-null, so it can't be left out as null; pass it, or declare it `%s: %s = null`", field.Key, withArticle(tv.String()), field.Key, writtenName(tv))
 		}
 	}
 	return nil

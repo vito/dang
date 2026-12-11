@@ -63,6 +63,22 @@ a non-null `a`.
 opt(x: a = null): a { x }
 ```
 
+Leaving out a parameter `x: a` makes `a` nullable only where the call picks
+`a`. A function nested in a generic body, or a method called from its own
+generic type's body, may take a parameter typed by the enclosing `a`, which
+that declaration's caller picks and may be non-null; leaving it out is an
+error. Declare it `x: a = null` to make it optional:
+
+```dang-failure
+type Countdown[t] {
+  held: t
+
+  again(n: Int!, v: t): t {
+    if (n > 0) { again(n: n - 1) } else { v }
+  }
+}
+```
+
 A signature that writes `a!` somewhere has `a!` for the non-null values, so
 its bare `a` may be null, for the caller and in the body alike. The body may
 then produce null where an `a` is wanted, and callers get a possibly-null
