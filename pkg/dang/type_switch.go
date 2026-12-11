@@ -463,6 +463,8 @@ func valueInhabits(val Value, t hm.Type, how matchMode) bool {
 // generic type. The checker answers for their arguments: it only takes a
 // pattern naming an instance where the operand's type says what the
 // arguments of its origin's values are (see checkPatternArgsDetermined).
+// Only for a pattern of concrete arguments, though: one naming a type
+// variable (`[Box[a!]!]!` in a generic body) keeps to what was recorded.
 func recordedFits(recorded, want hm.Type, how matchMode, elementwise func() bool) bool {
 	if how.byContents || holdsTypeVars(recorded) {
 		return elementwise()
@@ -470,12 +472,13 @@ func recordedFits(recorded, want hm.Type, how matchMode, elementwise func() bool
 	if typeFits(recorded, want) {
 		return true
 	}
-	return typeFitsByOrigin(recorded, want) && elementwise()
+	return len(want.FreeTypeVar()) == 0 && typeFitsByOrigin(recorded, want) && elementwise()
 }
 
 // recordInhabits reports whether val is a record with the fields of want,
-// each of a type that fits (or, where its type holds type variables, a
-// value that inhabits) the pattern's field type.
+// each of a type that fits (or, where its type holds type variables or
+// differs in a generic type's arguments, a value that inhabits) the
+// pattern's field type: see recordedFits.
 func recordInhabits(val Value, want *Type, how matchMode) bool {
 	obj, ok := val.(*Object)
 	if !ok {

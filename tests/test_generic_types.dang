@@ -109,10 +109,11 @@ type Cell[a] {
 assert { Cell.of(1).value == 1 }
 assert { Cell.of("s").value == "s" }
 
-# A list of a generic type's values matches a pattern on its own type
-# wherever it was built: where what it recorded differs only in a generic
-# type's arguments, its elements decide, and the checker only takes a pattern
-# whose arguments the operand's type decides.
+# A list built where a generic type's arguments aren't known (a generic
+# function, a generic type's method) matches a pattern on its own type:
+# where what it recorded differs only in those arguments, its elements
+# decide, and the checker only takes a pattern whose arguments the operand's
+# type decides.
 boxesOf[a](v: a): [Box[a]!]! { [Box(v)] }
 
 type Boxer[a] {
@@ -138,16 +139,6 @@ assert { listKind(0) == "boxes" }
 assert { listKind(1) == "boxes" }
 assert { listKind(2) == "boxes" }
 assert { listKind(3) == "other" }
-
-# So does a pattern naming a generic function's own variable.
-countBoxes[a](xs: [Box[a!]!]!): Int! {
-  case (xs) {
-    bs: [Box[a!]!]! => bs.length
-    else => -1
-  }
-}
-
-assert { countBoxes([Box(1), Box(2)]) == 2 }
 
 # The elements do decide: a list that recorded one generic type for a
 # variable, while holding values of another, is no list of the first.
