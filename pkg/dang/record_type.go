@@ -135,34 +135,15 @@ func fitsAsIs(have, hint hm.Type) bool {
 	return err == nil && len(subs) == 0
 }
 
-// recordValuesComparable reports whether values of the anonymous records a
-// and b, the types two record values recorded where they were built, may be
-// equal: they have the same fields, and each field's types are the same
-// type. A field whose recorded type still holds a variable (a record built
-// in a generic body records its `a`; a `{{c: null}}` its null's unknown)
-// says nothing of what its values are, so the values decide for it, as
-// they do for a function field, which is behavior rather than data.
-func recordValuesComparable(a, b *Type) bool {
+// sameFieldNames reports whether the anonymous records a and b, the types
+// two record values recorded where they were built, have the same fields,
+// by name. Record `==` is decided by values from there, as scalar `==` is
+// (`1 == 1.0`): the types a record recorded may be stale (a `{{c: null}}`'s
+// null's unknown, pinned since) or say less than its values (a generic
+// body's `a`), so they can't decide consistently.
+func sameFieldNames(a, b *Type) bool {
 	af, bf := a.AsRecord().Fields, b.AsRecord().Fields
-	if len(af) != len(bf) {
-		return false
-	}
-	for i := range af {
-		if af[i].Key != bf[i].Key {
-			return false
-		}
-		at, _ := af[i].Value.Type()
-		bt, _ := bf[i].Value.Type()
-		at, bt = hm.ResolveWeak(at), hm.ResolveWeak(bt)
-		if isMethodType(at) || isMethodType(bt) ||
-			len(at.FreeTypeVar()) > 0 || len(bt.FreeTypeVar()) > 0 {
-			continue
-		}
-		if !at.Eq(bt) || !bt.Eq(at) {
-			return false
-		}
-	}
-	return true
+	return slices.EqualFunc(af, bf, func(x, y Keyed[*hm.Scheme]) bool { return x.Key == y.Key })
 }
 
 // isRecordFrame reports whether bindings in env are a record literal's

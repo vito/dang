@@ -281,7 +281,7 @@ person.name
 
 - the same `{{ ... }}` syntax is also a record *type* annotation: `x :: {{foo: Int!, bar: Status!}}!`
 - nestable: `{{user: {{id: 1, active: true}}, count: 100}}`
-- compared by **value** — two records with the same fields and equal values are equal, `{{a: 1}} == {{a: 1}}` (see [#operators]); this is the structural cousin of a named `type`, which compares by type identity
+- compared by **value** — two records with the same field names and equal values are equal, `{{a: 1}} == {{a: 1}}`, each pair of values compared as `==` compares them anywhere (see [#operators]); this is the structural cousin of a named `type`, which compares by type identity
 - serialized to JSON with its fields in the order written; `JSON.encode(value, sortKeys: true)` sorts them (see [#json-yaml])
 
 ```dang

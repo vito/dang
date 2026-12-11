@@ -372,8 +372,8 @@ func valuesEqual(left, right Value) bool {
 // for named types. See issue #150.
 //
 // A "type/shape gate" decides whether two objects are even comparable: both
-// anonymous requires the same field names, of the same types where both
-// recorded types say what they are (see recordValuesComparable); either named
+// anonymous requires the same field names, and the values decide, as they
+// do for scalars (`1 == 1.0`; see sameFieldNames); either named
 // requires the *Types to be the same pointer (a Rabbit is only ever
 // comparable to that same Rabbit type — not to another type, not across
 // namespaces, not to an anonymous record of the same shape). Pointer equality
@@ -405,9 +405,9 @@ func objectsEqual(l, r *Object) bool {
 		if lt != rt {
 			return false
 		}
-	} else if !recordValuesComparable(lt, rt) {
-		// Both anonymous: the same fields, of the same types where they
-		// recorded them (see recordValuesComparable).
+	} else if !sameFieldNames(lt, rt) {
+		// Both anonymous: the same fields, whose values decide (see
+		// sameFieldNames).
 		return false
 	}
 	// Shapes match (so both modules declare the same fields). Compare each

@@ -317,13 +317,21 @@ recOpt[a](x: a!, r: {{v: a}}! = {{v: x}}): a { r.v }
 assert { recOpt(1) == 1 }
 assert { recOpt("s", {{v: "t"}}) == "t" }
 
-# Records whose fields' recorded types differ are unequal, as values of
-# different types are; a field typed by a variable lets its values decide.
+# Records compare by their field names and values, as the values themselves
+# compare (1 == 1.0, a null is a null), whatever field types each record
+# was built with.
 eqAny[a, b](x: a!, y: b!): Boolean! { x == y }
 
-assert { !eqAny({{v: 1}}, {{v: 1.0}}) }
-assert { !eqAny({{v: null :: Int}}, {{v: null :: String}}) }
+eqN[a, b](x: a, y: b): Boolean! { x == y }
+
+assert { eqAny({{v: 1}}, {{v: 1.0}}) == eqN(1, 1.0) }
+assert { eqAny({{v: 1}}, {{v: 1.0}}) }
+assert { eqAny({{v: null :: Int}}, {{v: null :: String}}) }
+assert { eqAny({{v: 1}}, {{v: 1 :: Int}}) }
+assert { eqAny([{{w: 1}}], [{{w: 1 :: Int}}]) }
+assert { eqAny(mkV(1), {{v: 1.0}}) }
 assert { !eqAny({{v: [1]}}, {{v: ["1"]}}) }
+assert { !eqAny({{v: 1}}, {{w: 1}}) }
 assert { eqAny({{v: 1}}, {{v: 1}}) }
 assert { eqAny(mkV(1), {{v: 1}}) }
 
