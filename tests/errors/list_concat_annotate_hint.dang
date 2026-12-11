@@ -1,0 +1,17 @@
+# Concatenating lists of an invariant generic type with different arguments:
+# the error suggests the annotation that makes both operands fit.
+type A {}
+
+type B {}
+
+union Msg = A | B
+
+type H[m] {
+  msg: m
+}
+
+click[m](msg: m): H[m]! {
+  H(msg)
+}
+
+let local = [click(A)] + [click(B)]

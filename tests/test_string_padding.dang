@@ -57,4 +57,17 @@ assert { "naïve".center(9).length == 9 }
 assert { "日本語".padLeft(3) == "日本語" }
 assert { "日本語".center(4) == "日本語 " }
 
+# fill pads with another character: zero-padded numbers
+assert { toString(7).padLeft(2, "0") == "07" }
+assert { toString(42).padLeft(2, "0") == "42" }
+assert { toString(123).padLeft(2, "0") == "123" }
+assert { "ab".padRight(5, ".") == "ab..." }
+assert { "ab".center(7, fill: "*") == "**ab***" }
+assert { "x".padLeft(3, "é") == "ééx" }
+assert { "x".padLeft(3, "日") == "日日x" }
+# fill must be one character
+assert { ("x".padLeft(3, "ab") rescue "bad") == "bad" }
+assert { ("x".padRight(3, "") rescue "bad") == "bad" }
+assert { ("x".center(3, "--") rescue "bad") == "bad" }
+
 print("All String padding tests passed!")

@@ -8,7 +8,7 @@ print("hi")
 
 (highlights
   (@variable @function.call @function.builtin "print")
-  "("
+  (@punctuation.bracket "(")
   (@string "\"hi\"")
   (@punctuation.bracket ")")
 )
@@ -29,7 +29,7 @@ pub j = toJSON(42)
   (@operator "=")
   " "
   (@variable @function.call @function.builtin "toJSON")
-  "("
+  (@punctuation.bracket "(")
   (@number "42")
   (@punctuation.bracket ")")
 )
@@ -50,7 +50,7 @@ pub s = toString(42)
   (@operator "=")
   " "
   (@variable @function.call @function.builtin "toString")
-  "("
+  (@punctuation.bracket "(")
   (@number "42")
   (@punctuation.bracket ")")
 )
@@ -65,7 +65,7 @@ assert("must equal") { 1 == 1 }
 
 (highlights
   (@variable @function.call @function.builtin "assert")
-  "("
+  (@punctuation.bracket "(")
   (@string "\"must equal\"")
   (@punctuation.bracket ")")
   " "
