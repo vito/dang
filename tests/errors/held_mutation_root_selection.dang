@@ -1,0 +1,8 @@
+# A selection of the Mutation's fields holds an object field selected without
+# its fields, as a selection off a mutation does.
+
+import Test
+
+let r = Mutation.{{touched: touchNode(id: "Post:1")}}
+
+print(r.touched.id)

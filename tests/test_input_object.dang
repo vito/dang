@@ -14,10 +14,15 @@ let sortedByRecord = sortedUsers(sort: {{
 
 assert { sortedByRecord[0].name == "Jane Smith" }
 
-# An input object shows as the call that builds it; the schema's
-# Mutation and the import itself are modules.
+# An input object shows as the call that builds it; the import itself is a
+# module. (The schema's Mutation can't be held, so it isn't shown.)
 assert {
   toString(UserSort(field: UserSortField.NAME, direction: SortDirection.DESC)) == "UserSort(field: UserSortField.NAME, direction: SortDirection.DESC)"
 }
-assert { toString(Mutation) == "module Test.Mutation" }
 assert { toString(Test) == "module Test" }
+
+# Written where the input is expected, a record is checked as one, so its
+# enum values may be bare.
+let sortedByName = sortedUsers(sort: {{field: NAME, direction: ASC}}).{{name}}
+
+assert { sortedByName[0].name == "John Doe" }

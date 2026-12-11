@@ -244,6 +244,10 @@ type Type struct {
 	// with a subset of fields.  Canonical points back to the full type
 	// so that runtime type matching can use identity instead of names.
 	Canonical *Type
+	// narrowedFrom is the union or interface a selection's inline
+	// fragments narrowed into this union of projections (see
+	// sameProjection).
+	narrowedFrom *Type
 
 	// Union tracking
 	members []TypeScope // Member types of this union (for union modules)
@@ -552,6 +556,15 @@ func TypeScopeFromSchema(name string, schema *introspection.Schema) (TypeScope, 
 	// built-in scalars as a lexical fallback, which must not participate in
 	// schema declaration ownership.
 	schemaTypes := map[string]TypeScope{}
+	var mutationSchemes []*hm.Scheme
+	defer func() {
+		// The Mutation is a way into the import (see graphql_check.go).
+		if q, ok := schemaTypes[schema.QueryType.Name].(*Type); ok {
+			for _, s := range mutationSchemes {
+				markGQLEntry(s, q, true)
+			}
+		}
+	}()
 
 	for _, t := range schema.Types {
 		var sub TypeScope
@@ -591,8 +604,10 @@ func TypeScopeFromSchema(name string, schema *introspection.Schema) (TypeScope, 
 		// Expose the Mutation type as a named value (not lexical) so fields
 		// are accessed via Mutation.fieldName rather than bare names.
 		if schema.MutationType != nil && t.Name == schema.MutationType.Name {
-			env.Add(t.Name, hm.NewScheme(nil, NonNull(sub)))
+			scheme := hm.NewScheme(nil, NonNull(sub))
+			env.Add(t.Name, scheme)
 			env.SetVisibility(t.Name, PublicVisibility)
+			mutationSchemes = append(mutationSchemes, scheme)
 		}
 	}
 
@@ -775,7 +790,14 @@ func TypeScopeFromSchema(name string, schema *introspection.Schema) (TypeScope, 
 					args.DocStrings[arg.Name] = arg.Description
 				}
 			}
-			install.Add(f.Name, hm.NewScheme(nil, hm.NewFnType(args, ret)))
+			scheme := hm.NewScheme(nil, hm.NewFnType(args, ret))
+			install.Add(f.Name, scheme)
+			if t.Name == schema.QueryType.Name {
+				// A way into the import (see graphql_check.go).
+				if q, ok := install.(*Type); ok {
+					markGQLEntry(scheme, q, false)
+				}
+			}
 			// GraphQL schema fields are public by default
 			install.SetVisibility(f.Name, PublicVisibility)
 			// Store field description as documentation
@@ -1165,7 +1187,9 @@ func registerBuiltinTypes() {
 	ForEachFunction(func(def BuiltinDef) {
 		fnType := createFunctionTypeFromDef(def)
 		for _, name := range builtinNames(def) {
-			Prelude.Add(name, hm.NewScheme(nil, fnType))
+			scheme := hm.NewScheme(nil, fnType)
+			noteDataReader(scheme, nil, def.Name)
+			Prelude.Add(name, scheme)
 		}
 	})
 
@@ -1186,7 +1210,9 @@ func registerBuiltinTypes() {
 		target := builtinNamespaceType(hostModule)
 		ForEachStaticMethod(hostModule, func(def BuiltinDef) {
 			fnType := createFunctionTypeFromDef(def)
-			target.Add(def.Name, hm.NewScheme(nil, fnType))
+			scheme := hm.NewScheme(nil, fnType)
+			noteDataReader(scheme, hostModule, def.Name)
+			target.Add(def.Name, scheme)
 			target.SetVisibility(def.Name, PublicVisibility)
 		})
 		if target != hostModule {
@@ -1504,6 +1530,9 @@ func (t *Type) Eq(other hm.Type) bool {
 		// Instances of one generic type with equal arguments are the same
 		// type, interned or not (a weak variable may have been bound since).
 		return t == otherMod || t.origin == otherMod.origin && typeArgsEq(t.typeArgs, otherMod.typeArgs)
+	}
+	if (t.Named != "" || otherMod.Named != "") && sameProjection(t, otherMod) {
+		return true
 	}
 	if t.Named != "" {
 		// Named modules are only equal if they're the exact same instance (pointer equality)

@@ -1,13 +1,89 @@
 import Test
 
-# Create a user via mutation and verify the result
-let alice = Mutation.createUser(input: CreateUserInput(name: "Alice", email: "alice@example.com"))
+# A mutation's data is selected where it is called: a selection sends it
+# once, and the record it makes can be held
+let alice = Mutation.createUser(input: CreateUserInput(name: "Alice", email: "alice@example.com")).{{
+  id,
+  name,
+  emails,
+  status
+}}
 assert { alice.name == "Alice" }
 assert { alice.emails == ["alice@example.com"] }
 assert { alice.status == Status.ACTIVE }
 
 # Create another user and select a scalar field directly
 assert { Mutation.createUser(input: CreateUserInput(name: "Bob", email: "bob@example.com")).name == "Bob" }
+
+# A record written where the input is expected is one, its nullable fields
+# left out as the constructor leaves them out
+assert {
+  Mutation.createUser(input: {{name: "Carol", email: "carol@example.com"}}).name == "Carol"
+}
+
+# Nested selections select data all the way down, lists of objects included
+let dee = Mutation.createUser(input: {{name: "Dee", email: "dee@example.com"}}).{{
+  id,
+  posts.{{posts.{{title}}, pageInfo.{{hasNextPage}}}}
+}}
+assert { dee.posts.posts == [] }
+assert { dee.posts.pageInfo.hasNextPage == false }
+
+# A nullable result's data is nullable
+let renamed = Mutation.updateUser(id: dee.id, input: UpdateUserInput(name: "Deirdre")).{{name}}
+assert { renamed!.name == "Deirdre" }
+assert { Mutation.updateUser(id: dee.id, input: {{age: 40}}).age == 40 }
+
+# A `!` directly before the selection asserts the data selected, in the
+# same one request: `Mutation.f(x)!.name` reads as `Mutation.f(x).name!`
+let asserted = Mutation.updateUser(id: dee.id, input: {{age: 41}})!.{{name, age}}
+assert { asserted.name == "Deirdre" }
+assert { asserted.age == 41 }
+let assertedName: String! = Mutation.updateUser(id: dee.id, input: {{age: 42}})!.name
+assert { assertedName == "Deirdre" }
+assert { Mutation.touchNode(id: "Post:1")!.{{id}}.id == ("Post:1" :: ID!) }
+let noNextPage: Boolean! = (Mutation.updateUser(id: dee.id, input: {{age: 43}})!.posts).pageInfo.hasNextPage
+assert { noNextPage == false }
+
+# An interface result: a leaf, or a selection
+assert { Mutation.touchNode(id: "Post:1").id == ("Post:1" :: ID!) }
+assert { (Mutation.touchNode(id: "Post:1")).{{id}}.id == ("Post:1" :: ID!) }
+
+# A union result: inline fragments select each member's data, which `case`
+# matches
+let touched = Mutation.touchResult(id: "Post:1").{{
+  ... on User {{ name }}
+  ... on Post {{ title }}
+}}
+let kind = case (touched) {
+  u: User! => "user " + u.name
+  p: Post! => "post " + p.title
+}
+assert { kind == "post First Post" }
+
+# A selection of the Mutation's own fields, data in each
+let both = Mutation.{{
+  touched: touchNode(id: "Post:1").{{id}},
+  made: createUser(input: {{name: "Eve", email: "eve@example.com"}}).{{id, name}}
+}}
+assert { both.touched.id == ("Post:1" :: ID!) }
+assert { both.made.name == "Eve" }
+
+# An ID Dang reads as an object (@expectedType) is answered once, and the
+# object is loaded by it, so it can be held
+let synced = Mutation.createUser(input: {{
+  name: "Fay",
+  email: "fay@example.com"
+}}).sync
+assert { synced.name == "Fay" }
+
+# A mutation block describes one, and GraphQL.send sends it, once
+let made = GraphQL.send(
+  GraphQL.mutation {
+    Mutation.createUser(input: {{name: "Gus", email: "gus@example.com"}}).{{id, name}}
+  },
+)
+assert { made.name == "Gus" }
 
 # Delete a created user (returns scalar directly)
 # Use alice's id to avoid mutating seed data used by other tests

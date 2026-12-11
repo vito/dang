@@ -147,6 +147,34 @@ below.)
 case (7) { 1 => "one" }
 ```
 
+That `null` is caught wherever the result goes on to need a value. A `case`
+whose value goes *nowhere* — a statement, or the body of an `each` — has no
+such check, so there a value no clause takes would silently do nothing. Such
+a `case` must cover its operand (see below) or have an `else`:
+
+```dang-failure
+[1, 2, 1].each { n =>
+  case (n) {
+    1 => print("one")
+  }
+}
+```
+
+`else => {}` ignores the rest on purpose:
+
+```dang
+let ones = 0
+
+[1, 2, 1].each { n =>
+  case (n) {
+    1 => { ones += 1 }
+    else => {}
+  }
+}
+
+ones
+```
+
 ### Value patterns
 
 A value pattern is a literal scalar — an int, float, string, boolean, enum
@@ -207,6 +235,15 @@ usual nullable fallthrough applies — `pet` is a `Cat`, so this is `null`:
 
 ```dang
 case (pet) { d: Dog! => d.name }
+```
+
+Where the case's value goes nowhere, leaving a member out is an error that
+names it, since a `Cat` would do nothing there:
+
+```dang-failure
+[pet].each { p =>
+  case (p) { d: Dog! => print(d.name) }
+}
 ```
 
 Value patterns are exhaustive the same way when they name every value the
@@ -308,6 +345,9 @@ case {
   else => "mild"
 }
 ```
+
+Like a chain of `if`s, a `case` without an operand needs no `else` even
+where its value goes nowhere: it has no operand to cover.
 
 ## `loop` {#loop}
 

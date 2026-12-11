@@ -1,0 +1,9 @@
+# A lazy inline fragment narrows a mutation's union result to an object, and
+# asks for its type with a request of its own: even selected from, it would
+# send the mutation twice.
+
+import Test
+
+let title = Mutation.touchResult(id: "Post:1").{{... on Post!}}.title
+
+print(title)

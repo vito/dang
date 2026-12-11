@@ -19,6 +19,8 @@ import (
 // value, a lazy result, or a goroutine). If it must do either, its parameter
 // needs an effect variable that requires a pure argument instead.
 var builtinsCallingFunctions = []string{
+	"GraphQL::mutation",
+	"GraphQL::query",
 	"List.all",
 	"List.any",
 	"List.dropWhile",

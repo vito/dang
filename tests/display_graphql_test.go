@@ -9,8 +9,8 @@ import (
 )
 
 // Showing a GraphQL object — toString, List.join, interpolation, print —
-// renders the query chain the handle holds, so it sends nothing, not even
-// for a mutation's result.
+// renders the query chain the handle holds, so it sends nothing. (A
+// mutation's result can't be held as a handle, so it isn't shown as one.)
 func (DangSuite) TestDisplayGraphQLSendsNoQueries(ctx context.Context, t *testctx.T) {
 	run := func(t *testctx.T, source string) []string {
 		return runRecordingQueries(ctx, t, source)
@@ -23,17 +23,6 @@ print(u)
 print(`+"`shown: ${u}`"+`)
 print([u, secondaryUser].join(", "))
 assert { toString(u) == "<User: primaryUser>" }
-`)
-		require.Empty(t, queries)
-	})
-
-	t.Run("shows a mutation's result without sending it", func(ctx context.Context, t *testctx.T) {
-		queries := run(t, `
-let n = Mutation.touchNode(id: "Post:1")
-print(n)
-print(`+"`shown: ${n}`"+`)
-print([n].join(", "))
-assert { toString(n) == "<Node: mutation.touchNode(id: …)>" }
 `)
 		require.Empty(t, queries)
 	})

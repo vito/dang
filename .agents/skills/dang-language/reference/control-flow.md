@@ -26,6 +26,7 @@ case (value) {
 - Clauses tried top-to-bottom; first match wins. Duplicate **value** clauses are legal (first wins), but provably-dead clauses are **compile errors**: any clause after an `else` (`unreachable clause: follows the else catch-all on line N`), a duplicate type pattern, or a type pattern an earlier one covers (an interface pattern its type implements, `[Animal!]!` before `[Cat!]!`) (`unreachable clause: X! is already matched by the Y! clause on line N`). A trailing `else` after type patterns stays legal — a nullable operand falls through every type pattern.
 - Clause bodies merge to a common type when they can; diverging bodies widen to a union, like `if` branches.
 - If nothing matches and there's no `else`, the case is `null` — its result type is **nullable**. An `else` keeps it non-null, as do type patterns covering every possibility of the operand (**exhaustive**: each member of a union, each option of an inline union like `[Int!]! | [String!]!`, or a pattern the operand's type fits), value patterns naming every member of an enum (`Color.RED`, a bare `RED`, or `"RED"`), or `true` and `false` for a `Boolean`. An interface operand is exhaustive only via an interface catch-all pattern (its implementer set is open); a nullable operand is exhaustive only with a `null` pattern as well.
+- A `case` whose **value is unused** (a statement in a block, a non-last top-level form, the body of `each`, a branch tail of an unused `if`/`case`) must be exhaustive or have an `else` — a value no arm takes would silently do nothing: `this case covers no Add or Rename (of Msg!), and its value is unused, so those do nothing: add arms, or \`else => {}\` to ignore them` (an open operand like `String!`: `this case on String! has no else, ...`). Write `else => {}` to ignore the rest on purpose. A case whose value is used keeps the nullable fallthrough; an operand-less `case { ... }` is exempt, like an `if` chain. Typical spot: an Elm-style `update(msg)` that handles one message and then returns `self`.
 
 ### Value patterns
 - Literal scalars: ints `1`, floats `3.14`, strings `"foo"`, booleans, `null`, enum values.
@@ -49,7 +50,7 @@ case (animal) {
 - Also used in `rescue` clauses over `Error` subtypes.
 
 ### Optional operand
-- `case { x > 0 => "+", x < 0 => "-", else => "0" }` — omitting the operand desugars to `case (true)`; clauses are `Boolean!` conditions.
+- `case { x > 0 => "+", x < 0 => "-", else => "0" }` — omitting the operand desugars to `case (true)`; clauses are `Boolean!` conditions. Unlike a case with an operand, it needs no `else` when its value is unused.
 
 ## `loop` (builtin)
 ```dang
@@ -135,7 +136,7 @@ validate(name) rescue {
 - Re-raise inside a clause with `raise err` (or a new error); it propagates to the next enclosing `rescue`.
 
 ### Laziness warnings (non-fatal)
-GraphQL failures happen at **execution points** — a leaf field call (scalar/enum underneath, incl. `@expectedType`-mapped fields like Dagger's `sync`), a `.{{ }}` selection, or a nullable object field (or anything selected off one) **escaping the chain**, where it is checked for null (`maybeUser(id: x) rescue null` runs the check inside the rescue; `me.parent.name` checks nothing, the leaf runs the chain) — not where an object-typed chain is built. Mutation results are never checked, so they stay lazy. The compiler warns (never errors) when a rescue is disconnected from them; warnings print to stderr on CLI runs and appear as Warning-severity LSP diagnostics:
+GraphQL failures happen at **execution points** — a leaf field call (scalar/enum underneath, incl. `@expectedType`-mapped fields like Dagger's `sync`), a `.{{ }}` selection, or a nullable object field (or anything selected off one) **escaping the chain**, where it is checked for null (`maybeUser(id: x) rescue null` runs the check inside the rescue; `me.parent.name` checks nothing, the leaf runs the chain) — not where an object-typed chain is built. (A mutation's result is never a lazy handle: its data is selected where it is called, graphql.md "Mutations".) The compiler warns (never errors) when a rescue is disconnected from them; warnings print to stderr on CLI runs and appear as Warning-severity LSP diagnostics:
 - **`this rescue can never fire`** — the operand is provably infallible: only literals, plain reads, and GraphQL chain-building (`dir.file("x") rescue null` — `file` builds a query; nothing runs). Fix: rescue at the leaf (`.contents`, `.sync`, `.{{ }}`).
 - **`a lazy T leaves this rescue without executing`** — the operand can fail, but its result is a still-unexecuted handle; the pipeline's failures surface where the handle is later forced, outside the rescue. Tails that ARE execution points (`.sync`, `.stdout`, `.{{ }}`) are exempt.
 - **`a lazy T is assigned to X, declared outside this rescue`** — a handle assigned to an outer binding escapes the handler the same way.
