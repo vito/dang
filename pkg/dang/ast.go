@@ -404,8 +404,11 @@ func objectsEqual(l, r *Object) bool {
 		if lt != rt {
 			return false
 		}
-	} else if !hm.EqIgnoringIDs(lt.AsRecord(), rt.AsRecord()) {
-		// Both anonymous: structural type match.
+	} else if !sameFieldNames(lt, rt) {
+		// Both anonymous: the same fields. Their types are the checker's
+		// to compare (`==` takes only records that may be one type), and a
+		// record's recorded field types may still hold variables its
+		// binding pinned since (`{{c: null}}`'s), so the values decide.
 		return false
 	}
 	// Shapes match (so both modules declare the same fields). Compare each

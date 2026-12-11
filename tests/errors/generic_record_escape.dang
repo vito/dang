@@ -1,0 +1,14 @@
+# A record holding a generic function's own type variable can't escape into
+# a binding declared outside that function: each call's `a` is another
+# type, so the stash would hand out a String as an Int.
+let h: Int! {
+  let stash = []
+  let f[a](x: a!): a! {
+    stash += [{{item: x}}]
+    stash[0]!.item
+  }
+  f("s")
+  f(1) + 1
+}
+
+print(h)

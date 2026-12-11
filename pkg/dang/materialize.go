@@ -861,9 +861,10 @@ func diagnoseModule(have, want *Type) []string {
 // are the same type only with the same fields of the very same types: a
 // field missing from have or extra in it, and each field whose types
 // differ, even where have's would fit want's elsewhere (an Int! for an
-// Int). It compares without binding anything, so a field whose type is not
-// yet known (`{{c: null}}` held in a `let`) prints as such rather than as
-// what the comparison would have made it.
+// Int). It compares without binding anything: a field whose unknowns (a
+// null's or an empty list's, held in a `let`) could still make it want's
+// type is no issue, and one that differs whatever they are prints as it is,
+// not as what the comparison would have made it.
 func diagnoseRecord(have, want *Type) []string {
 	var issues []string
 	haveRec, wantRec := have.AsRecord(), want.AsRecord()
@@ -887,6 +888,13 @@ func diagnoseRecord(have, want *Type) []string {
 			continue
 		}
 		if _, err := hm.AssignableUncommitted(haveType, wantType); err == nil {
+			if !concreteHint(wantType) {
+				// A type with unknowns of its own (a generic call's a?) is
+				// no type to write.
+				issues = append(issues, fmt.Sprintf("field %q: type %s is not %s, and a record's field types must match exactly",
+					field.Key, haveStr, wantStr))
+				continue
+			}
 			issues = append(issues, fmt.Sprintf("field %q: type %s is not %s, and a record's field types must match exactly; give the field its type where the record is built (`%s: ... :: %s`)",
 				field.Key, haveStr, wantStr, field.Key, wantStr))
 			continue

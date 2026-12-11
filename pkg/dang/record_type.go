@@ -83,6 +83,44 @@ func (t *Type) withFields(vars map[string]*hm.Scheme) *Type {
 	return &cp
 }
 
+// openNullableVar reports whether t, the type of an expected record's
+// field, is the nullable form of a variable still to be learned: a generic
+// call's `a` that stands for nullable types only, or a held record's field
+// a null left unknown. A value of T fits it as a T without its `!` (see
+// nullableFieldType).
+func openNullableVar(t hm.Type) bool {
+	v, ok := hm.ResolveWeak(t).(hm.NullableTypeVariable)
+	return ok && !v.IsRigid()
+}
+
+// nullableFieldType is the type a record literal's field of type have takes
+// where the expected record's field is an open nullable variable, hint: the
+// nullable form of have, as `c: 1 :: Int` would be, when have fits hint.
+// Field types must otherwise match exactly, and no Int! is an a?.
+func nullableFieldType(have, hint hm.Type) (hm.Type, bool) {
+	if _, err := hm.AssignableUncommitted(have, hint); err != nil || assignableDecoded(have, hint) {
+		return nil, false
+	}
+	return hm.Nullable(have), true
+}
+
+// nullableRecordHint is the type s, a record literal's field whose value
+// is of type have, takes where its expected type is an open nullable
+// variable (see nullableFieldType).
+func (s *FieldDecl) nullableRecordHint(have hm.Type) (hm.Type, bool) {
+	if s.recordHint == nil || !openNullableVar(s.recordHint) {
+		return nil, false
+	}
+	return nullableFieldType(have, s.recordHint)
+}
+
+// sameFieldNames reports whether two anonymous records have the same
+// fields, by name.
+func sameFieldNames(a, b *Type) bool {
+	af, bf := a.AsRecord().Fields, b.AsRecord().Fields
+	return slices.EqualFunc(af, bf, func(x, y Keyed[*hm.Scheme]) bool { return x.Key == y.Key })
+}
+
 // isRecordFrame reports whether bindings in env are a record literal's
 // fields.
 func isRecordFrame(env hm.Env) bool {

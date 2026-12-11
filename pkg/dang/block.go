@@ -739,7 +739,7 @@ func (o *ObjectLiteral) hintFields(want hm.Type) {
 		// Each field by its own type: a field of the expected record whose
 		// type is still unknown (a generic parameter's `a`, a weak
 		// variable) says nothing of the others.
-		if hint := memberType(rec, field.Name.Name); concreteHint(hint) {
+		if hint := memberType(rec, field.Name.Name); concreteHint(hint) || openNullableVar(hint) {
 			field.recordHint = hint
 		}
 	}

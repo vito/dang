@@ -263,6 +263,24 @@ secondOr[a](xs: [a!]!, opts: {{fallback: a!}}!): a { xs[1] }
 
 assert { secondOr([1], {{fallback: 0}}) == null }
 
+# There a record literal's field takes the nullable form of its value's
+# type, as where an Int is expected.
+fallbackOr[a](xs: [a!]!, opts: {{fallback: a}}!): a { xs[1] ?? opts.fallback }
+
+assert { fallbackOr([1], {{fallback: 2}}) == 2 }
+
+let unknownField = {{c: null}}
+unknownField = {{c: 1}}
+assert { unknownField.c == 1 }
+
+# Records compare by their fields' values, whatever their fields' types
+# were when they were built.
+mkV[a](x: a!): {{v: a!}}! { {{v: x}} }
+
+assert { mkV(1) == {{v: 1}} }
+assert { {{c: null}} == {{c: null :: Int}} }
+assert { [unknownField, {{c: 1 :: Int}}].uniq.length == 1 }
+
 # A record default may be built from earlier parameters.
 bOr[a](x: a!, r: {{b: a!}}! = {{b: x}}): a! { r.b }
 
