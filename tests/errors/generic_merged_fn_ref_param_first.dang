@@ -1,0 +1,20 @@
+# The same, with the function passed before the value: the order of the
+# arguments doesn't matter.
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+type Dog implements Animal {
+  name: String!
+  bark: String! = "woof"
+}
+
+let barks(d: Dog!): String! { d.bark }
+
+let feed[b](v: b!, &f(x: b!): String!): String! { f(v) }
+
+print(feed(f: &barks, v: Cat("c")))

@@ -27,6 +27,11 @@ func whyNotNumeric(c *BuiltinConstraint, t hm.Type, what string, needs *[]hm.Nee
 		if tv.IsRigid() && !tv.Has(c.Constraint) {
 			return notNumericVar(c, tv.TypeVariable, true, what, needs)
 		}
+		if tv.IsRigid() {
+			// A generic body's bare a, for a variable that stands for
+			// nullable types only, or a possibly-null a.
+			return fmt.Sprintf("%s may be null; supply a default with ??, assert it with !, or declare a parameter %s! for the generic type's non-null values", what, writtenName(tv.TypeVariable))
+		}
 		return fmt.Sprintf("%s may be null; supply a default with ??", what)
 	}
 	if _, decoded := inner.(DecodedType); decoded {
@@ -61,12 +66,12 @@ func notNumericVar(c *BuiltinConstraint, tv hm.TypeVariable, nonNull bool, what 
 		}
 		return ""
 	}
-	name := tv.Unbounded()
+	name, written := tv.Unbounded(), writtenName(tv)
 	if !tv.Has(c.Constraint) {
-		return fmt.Sprintf("%s is of the generic type %s, which isn't known to be a number; declare it `[%s: %s]`", what, name, name, c.Name)
+		return fmt.Sprintf("%s is of the generic type %s, which isn't known to be a number; declare it `[%s: %s]`", what, name, written, c.Name)
 	}
 	if !nonNull {
-		return fmt.Sprintf("%s is of the generic type %s, which may be null; write %s! for its non-null values", what, name, name)
+		return fmt.Sprintf("%s is of the generic type %s, which may be null; write %s! for its non-null values", what, name, written)
 	}
 	return ""
 }

@@ -372,9 +372,10 @@ func valuesEqual(left, right Value) bool {
 // for named types. See issue #150.
 //
 // A "type/shape gate" decides whether two objects are even comparable: both
-// anonymous requires a matching structural shape (same field names + types);
-// either named requires the *Types to be the same pointer (a Rabbit is only
-// ever comparable to that same Rabbit type — not to another type, not across
+// anonymous requires the same field names, and the values decide, as they
+// do for scalars (`1 == 1.0`; see sameFieldNames); either named
+// requires the *Types to be the same pointer (a Rabbit is only ever
+// comparable to that same Rabbit type — not to another type, not across
 // namespaces, not to an anonymous record of the same shape). Pointer equality
 // is written out explicitly rather than delegated to Type.Eq, which keys off
 // the receiver's name and would make the result order-dependent — == must be
@@ -404,8 +405,9 @@ func objectsEqual(l, r *Object) bool {
 		if lt != rt {
 			return false
 		}
-	} else if !hm.EqIgnoringIDs(lt.AsRecord(), rt.AsRecord()) {
-		// Both anonymous: structural type match.
+	} else if !sameFieldNames(lt, rt) {
+		// Both anonymous: the same fields, whose values decide (see
+		// sameFieldNames).
 		return false
 	}
 	// Shapes match (so both modules declare the same fields). Compare each
@@ -413,6 +415,13 @@ func objectsEqual(l, r *Object) bool {
 	for name, scheme := range lt.Bindings(PrivateVisibility) {
 		if t, _ := scheme.Type(); isMethodType(t) {
 			continue
+		}
+		if rs, ok := rt.LocalSchemeOf(name); ok && rs != nil {
+			// Either side's say: a record built in a generic body may
+			// record a function field as its `a`.
+			if t, _ := rs.Type(); isMethodType(t) {
+				continue
+			}
 		}
 		lv, lfound := l.lookupValue(name)
 		rv, rfound := r.lookupValue(name)

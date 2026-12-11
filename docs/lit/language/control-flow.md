@@ -284,7 +284,9 @@ annotation or a parameter of a concrete list type — not by what it happens to 
 nullable `x` is an `[Int]!`, so it doesn't match `[Int!]!` even while `x`
 isn't null, and a list typed `[Animal!]!` doesn't match `[Cat!]!` even when
 every animal in it is a cat. Only where that type isn't known (a list built
-in a generic function, from a type variable) do the elements decide.
+in a generic function, from a type variable) do the elements decide, as they
+do where it differs from the pattern only in a generic type's arguments,
+which values don't carry (see [#generic-patterns]).
 
 Decoded data matches by its shape instead, and there `else` is required (see
 [#decoded-values]).

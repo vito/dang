@@ -1,0 +1,9 @@
+# A method's own type parameter is not its generic type's, even written with
+# the same letter: Box("s").m(1) would return the String as an Int!.
+type Box[a] {
+  value: a!
+
+  m[a](x: a!): a! { self.value }
+}
+
+print(Box("s").m(1) + 1)

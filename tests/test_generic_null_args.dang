@@ -123,3 +123,88 @@ assert {
     acc + "!"
   } == "!"
 }
+
+# a variable written a! stands for nullable types only, so its body may
+# produce null where a bare a is wanted
+firstOrNull[a](xs: [a!]!): a {
+  if (xs.length > 0) { xs[0] } else { null }
+}
+
+assert { firstOrNull([1]) == 1 }
+assert { firstOrNull([] :: [Int!]!) == null }
+
+let noFirst: Int = firstOrNull([] :: [Int!]!)
+assert { noFirst == null }
+
+withNull[a](x: a!): [a]! { [x, null] }
+
+let withNulls: [Int]! = withNull(1)
+assert { withNulls == [1, null] }
+
+headAndNull[a](xs: [a!]!): [a]! { [xs[0], null] }
+
+assert { headAndNull([2]) == [2, null] }
+
+nullLocal[a](x: a!): a {
+  let y: a = null
+  y
+}
+
+assert { nullLocal(1) == null }
+
+orNull[a](xs: [a!]!): a { xs[0] ?? null }
+
+assert { orNull([3]) == 3 }
+
+maybeFirst[a](xs: [a!]!, c: Boolean!): a { if (c) { xs[0]! } }
+
+assert { maybeFirst([4], true) == 4 }
+assert { maybeFirst([4], false) == null }
+
+# narrowing a bare a still makes it non-null
+nonNullOr[a](v: a, fallback: a!): a! {
+  if (v != null) { v } else { fallback }
+}
+
+assert { nonNullOr(null, 5) == 5 }
+assert { nonNullOr(6, 5) == 6 }
+
+# a generic method's own variable written b! is nullable-only too
+type Picker {
+  pickFirst[b](xs: [b!]!): b { xs[0] }
+}
+
+assert { Picker.pickFirst([] :: [Int!]!) == null }
+
+# an interface method whose variable is nullable-only, implemented alike
+interface Firster {
+  first[a](xs: [a!]!): a
+}
+
+type ByIndex implements Firster {
+  first[b](xs: [b!]!): b { xs[0] }
+}
+
+let firster: Firster! = ByIndex
+let noneFirst: Int = firster.first([] :: [Int!]!)
+assert { noneFirst == null }
+
+# a nested function's omitted argument typed by the enclosing a
+orFallback[a](x: a!): a! {
+  g(v: a): a { v }
+  let y = g
+  if (y != null) { y } else { x }
+}
+
+assert { orFallback(3) == 3 }
+
+# a defaulted parameter typed by the type's own t, left out, is a t
+type Holder[t] {
+  held: t
+
+  pick(v: t = held): t { v }
+
+  get: t { pick }
+}
+
+assert { Holder(1).get == 1 }

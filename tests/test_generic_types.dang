@@ -1,0 +1,338 @@
+# Generic types: a type declared with type parameters, used with type
+# arguments, which its constructor infers.
+
+type Box[a] {
+  value: a
+
+  map[b](&fn(value: a): b): Box[b]! {
+    Box(fn(value))
+  }
+}
+
+let intBox = Box(1)
+let strBox: Box[String!]! = Box("x")
+assert { intBox.value == 1 }
+assert { strBox.value == "x" }
+
+# A method's own type parameters are picked per call.
+assert { intBox.map { n => toString(n) + "!" }.value == "1!" }
+assert { intBox.map { n => n * 10 }.value == 10 }
+assert { Box(1).map { n => toString(n) }.map { s => s + "?" }.value == "1?" }
+let annotated: Box[String!]! = Box(42).map { n => "n=" + toString(n) }
+assert { annotated.value == "n=42" }
+
+# Nested applications.
+let nested: Box[Box[Int!]!]! = Box(Box(42))
+assert { nested.value.value == 42 }
+let deep: Box[Box[Box[Int!]!]!]! = Box(Box(Box(7)))
+assert { deep.value.value.value == 7 }
+assert { Box(5).map { n => Box(n + 1) }.value.value == 6 }
+
+type Pair[a, b] {
+  first: a
+  second: b
+
+  swap: Pair[b, a]! { Pair(second, first) }
+}
+
+let mixed: Pair[Box[Int!]!, Box[String!]!]! = Pair(Box(1), Box("two"))
+assert { mixed.second.value == "two" }
+let swapped: Pair[String!, Int!]! = Pair(1, "one").swap
+assert { swapped.first == "one" }
+
+# Recursive generic types, with a nullable child.
+type Tree[a] {
+  value: a
+  child: Box[Tree[a]!]
+}
+
+let leaf = Tree(3, null)
+let root = Tree(1, Box(Tree(2, Box(leaf))))
+assert { root.value == 1 }
+assert { root.child!.value.value == 2 }
+assert { root.child!.value.child!.value.value == 3 }
+
+# Methods returning the type itself, through `self`.
+type Stack[a] {
+  items: [a!]! = []
+
+  push(x: a!): Stack[a]! {
+    items += [x]
+    self
+  }
+
+  top(default: a!): a! { items[items.length - 1] ?? default }
+
+  size: Int! { items.length }
+}
+
+let s = Stack.push(1).push(2)
+assert { s.top(0) == 2 }
+assert { s.size == 2 }
+let strings: Stack[String!]! = Stack
+assert { strings.push("x").top("") == "x" }
+
+# Generic functions over generic types.
+unbox[a](b: Box[a]!): a { b.value }
+
+assert { unbox(Box("hi")) == "hi" }
+
+wrap[a](x: a!): Box[a!]! { Box(x) }
+
+let wrapped: Box[Int!]! = wrap(1)
+assert { wrapped.value == 1 }
+
+# A null argument makes the argument type nullable.
+let maybe: Box[Int]! = Box(null)
+assert { maybe.value == null }
+
+# Equality compares the type and the stored fields, as for any type.
+assert { Box(1) == Box(1) }
+assert { Box(1) != Box(2) }
+
+# Decoding builds an instance with its arguments' field types.
+let decoded = JSON.decode(`{"value": 3}`) :: Box[Int!]!
+assert { decoded.value + 1 == 4 }
+assert { ((JSON.decode(`{"value": "x"}`) :: Box[Int!]!) rescue null) == null }
+assert { JSON.encode(Box("x")) == `{"value":"x"}` }
+
+# Statics belong to the type's name: its parameters aren't in scope there,
+# so a static's type variables are its own.
+type Cell[a] {
+  value: a
+
+  self {
+    of(x: a): Cell[a]! { Cell(x) }
+  }
+}
+
+assert { Cell.of(1).value == 1 }
+assert { Cell.of("s").value == "s" }
+
+# A list built where a generic type's arguments aren't known (a generic
+# function, a generic type's method) matches a pattern on its own type:
+# where what it recorded differs only in those arguments, its elements
+# decide, and the checker only takes a pattern whose arguments the operand's
+# type decides.
+boxesOf[a](v: a): [Box[a]!]! { [Box(v)] }
+
+type Boxer[a] {
+  item: a
+
+  boxes: [Box[a]!]! { [Box(item)] }
+}
+
+listKind(which: Int!): String! {
+  let v = case (which) {
+    0 => boxesOf("hi")
+    1 => Boxer("hi").boxes
+    2 => [Box("hi")]
+    else => 1
+  }
+  case (v) {
+    bs: [Box[String!]!]! => "boxes"
+    else => "other"
+  }
+}
+
+assert { listKind(0) == "boxes" }
+assert { listKind(1) == "boxes" }
+assert { listKind(2) == "boxes" }
+assert { listKind(3) == "other" }
+
+# The elements do decide: a list that recorded one generic type for a
+# variable, while holding values of another, is no list of the first.
+interface Slot[a] {
+  item: a
+}
+
+type Open[a] implements Slot[a] {
+  item: a
+}
+
+type Shut implements Slot[Int!] {
+  item: Int!
+}
+
+twoSlots[a](x: a!, held: Box[a!]!): [a!]! { [x, held.value] }
+
+slotKind(shut: Boolean!): String! {
+  let open: Slot[Int!]! = Open(1)
+  let other: Slot[Int!]! = if (shut) { Shut(2) } else { Open(2) }
+  case (twoSlots(open, Box(other))) {
+    os: [Open[Int!]!]! => "open"
+    else => "slots"
+  }
+}
+
+assert { slotKind(false) == "open" }
+assert { slotKind(true) == "slots" }
+
+# An anonymous record's field types are part of the signature that writes
+# them: each call instantiates their variables with the rest.
+rec2[a](v: a!): {{b: a!}}! { {{b: v}} }
+
+pickB[a](x: a!, y: {{b: a!}}!): a! { y.b }
+
+let viaRec: {{b: String!}}! = rec2("hi")
+assert { viaRec.b + "!" == "hi!" }
+assert { pickB(1, rec2(2)) + 1 == 3 }
+assert { pickB("x", {{b: "y"}}) == "y" }
+
+# A generic type's method returning a record reads for the instance.
+type Maker[a] {
+  item: a
+
+  rec: {{b: Box[a]!}}! { {{b: Box(item)}} }
+
+  pairWith[b](p: {{other: b!, mine: a}}!): {{l: a, r: b!}}! {
+    {{l: p.mine, r: p.other}}
+  }
+}
+
+let made = Maker("hi").rec
+assert {
+  case (made) {
+    r: {{b: Box[String!]!}}! => r.b.value == "hi"
+  }
+}
+let paired: {{l: Int!, r: String!}}! = Maker(1).pairWith({{other: "s", mine: 2}})
+assert { paired.r + toString(paired.l) == "s2" }
+
+type Kitten {
+  name: String! = "tom"
+}
+
+recOf[a](x: a!): {{items: [a!]!}}! { {{items: [x]}} }
+
+assert {
+  case (recOf(Kitten).items) {
+    ks: [Kitten!]! => ks[0]!.name == "tom"
+  }
+}
+
+# Records in lists, maps, other records and a block's parameters.
+firstB[a](rs: [{{b: a!}}!]!, d: a!): a! { (rs[0] ?? {{b: d}}).b }
+
+assert { firstB([{{b: 1}}, {{b: 2}}], 0) == 1 }
+assert { firstB([], 7) == 7 }
+
+innerB[a](r: {{o: {{b: a!}}!}}!): a! { r.o.b }
+
+assert { innerB({{o: {{b: "deep"}}}}) + "!" == "deep!" }
+
+mapB[a](m: Map[{{b: a!}}!]!, d: a!): a! { (m["k"] ?? {{b: d}}).b }
+
+assert { mapB(["k": {{b: 3}}], 0) + 1 == 4 }
+
+eachRec[a, b](xs: [a!]!, &f(r: {{item: a!, idx: Int!}}!): b!): [b!]! {
+  xs.map { x => f({{item: x, idx: 0}}) }
+}
+
+assert { eachRec([1, 2]) { r => r.item + 1 } == [2, 3] }
+assert { eachRec(["a"]) { r => r.item + "!" } == ["a!"] }
+
+wrapAll[a](xs: [a!]!): [{{v: a!}}!]! { xs.map { x => {{v: x}} } }
+
+let wrappedAll: [{{v: String!}}!]! = wrapAll(["a"])
+assert { wrappedAll[0]!.v + "!" == "a!" }
+
+# A record held in a binding whose field type is still unknown is pinned by
+# its first use, as an empty list is, and matches patterns as pinned.
+let pending = {{xs: []}}
+assert { pending.xs + [1] == [1] }
+assert {
+  case (pending) {
+    p: {{xs: [Int!]!}}! => true
+  }
+}
+
+let rebound = {{n: 1 :: Int, xs: []}}
+rebound = {{n: 2, xs: [1]}}
+assert { rebound.xs == [1] }
+
+# A record's fields of known type take the expected types where its other
+# fields' types are a call's own unknowns.
+withCount[a](y: {{n: Int, v: a!}}!): a! { y.v }
+
+assert { withCount({{n: 1, v: 2}}) == 2 }
+
+# A variable written `a!` in a record stands for nullable types only, as it
+# does in a list.
+secondOr[a](xs: [a!]!, opts: {{fallback: a!}}!): a { xs[1] }
+
+assert { secondOr([1], {{fallback: 0}}) == null }
+
+# A bare `a` in a record's field is an invariant use of a, as a generic
+# type's argument is: there a stands for whatever type it is, non-null too,
+# so a held record of a non-null field fits.
+fallbackOr[a](xs: [a!]!, opts: {{fallback: a}}!): a { xs[1] ?? opts.fallback }
+
+assert { fallbackOr([1], {{fallback: 2}}) == 2 }
+
+fallbackOf[b](x: b!): b! { fallbackOr([x], {{fallback: x}})! }
+
+assert { fallbackOf(1) == 1 }
+
+valueOr[a](r: {{v: a}}!, d: a!): a! { r.v ?? d }
+
+let heldValue: {{v: Int!}}! = {{v: 1}}
+assert { valueOr(heldValue, 0) == 1 }
+assert { valueOr({{v: null}}, 3) == 3 }
+
+countFallbacks[a](xs: [a!]!, opts: {{fb: [a]!}}!): Int! { opts.fb.length }
+
+assert { countFallbacks([1], {{fb: [2]}}) == 1 }
+
+let unknownField = {{c: null}}
+unknownField = {{c: 1}}
+assert { unknownField.c == 1 }
+
+# Records compare by their fields' values, whatever their fields' types
+# were when they were built.
+mkV[a](x: a!): {{v: a!}}! { {{v: x}} }
+
+assert { mkV(1) == {{v: 1}} }
+assert { {{c: null}} == {{c: null :: Int}} }
+assert { [unknownField, {{c: 1 :: Int}}].uniq.length == 1 }
+
+# Function fields are behavior, not data, whichever side says so.
+mkF[a](x: a): {{v: a}}! { {{v: x}} }
+
+inc(n: Int!): Int! { n + 1 }
+
+dec(n: Int!): Int! { n - 1 }
+
+assert { (mkF(&inc) == {{v: &dec}}) == ({{v: &dec}} == mkF(&inc)) }
+
+# A record default may be built from earlier parameters.
+bOr[a](x: a!, r: {{b: a!}}! = {{b: x}}): a! { r.b }
+
+assert { bOr("s") + "!" == "s!" }
+assert { bOr("s", {{b: "t"}}) == "t" }
+
+# Also for a field typed by the bare `a`: x, an a!, is an a.
+recOpt[a](x: a!, r: {{v: a}}! = {{v: x}}): a { r.v }
+
+assert { recOpt(1) == 1 }
+assert { recOpt("s", {{v: "t"}}) == "t" }
+
+# Records compare by their field names and values, as the values themselves
+# compare (1 == 1.0, a null is a null), whatever field types each record
+# was built with.
+eqAny[a, b](x: a!, y: b!): Boolean! { x == y }
+
+eqN[a, b](x: a, y: b): Boolean! { x == y }
+
+assert { eqAny({{v: 1}}, {{v: 1.0}}) == eqN(1, 1.0) }
+assert { eqAny({{v: 1}}, {{v: 1.0}}) }
+assert { eqAny({{v: null :: Int}}, {{v: null :: String}}) }
+assert { eqAny({{v: 1}}, {{v: 1 :: Int}}) }
+assert { eqAny([{{w: 1}}], [{{w: 1 :: Int}}]) }
+assert { eqAny(mkV(1), {{v: 1.0}}) }
+assert { !eqAny({{v: [1]}}, {{v: ["1"]}}) }
+assert { !eqAny({{v: 1}}, {{w: 1}}) }
+assert { eqAny({{v: 1}}, {{v: 1}}) }
+assert { eqAny(mkV(1), {{v: 1}}) }
+
+print("generic types ok")

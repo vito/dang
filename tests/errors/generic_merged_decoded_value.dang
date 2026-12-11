@@ -1,0 +1,18 @@
+# Decoded data materializes into the type its parameter has where it is
+# passed, here `b`; a Cell[Cat!] fixing b as Cat! doesn't make the data a
+# Cat.
+type Cat {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Cell[a] {
+  value: a
+}
+
+let pick[b](x: Cell[b]!, v: b): b { v }
+
+let cats: Cell[Cat!]! = Cell(Cat("c"))
+let got = pick(cats, JSON.decode("{\"name\":\"kit\"}"))
+print(got!.meow)

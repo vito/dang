@@ -1,0 +1,11 @@
+[1m[31mError:[0m return type mismatch: declared {h: a}!, inferred {h: a?}!
+  [2m[34m--> errors/generic_record_field_nullable.dang:5:38[0m
+ [2m    |[0m
+ [2m  3 | # be non-null, so the body can't put a possibly-null xs[0] there (or[0m
+ [2m  4 | # headRec([]) would be a {{h: Int!}} holding null).[0m
+ [2m[34m[1m  5 | [0mlet headRec[a](xs: [a!]!): {{h: a}}! { {{h: xs[0]}} }
+[2m                                            [31m^^^^^^^^^^^^^^^^[0m
+ [2m  6 | [0m
+ [2m  7 | let rr: {{h: Int!}}! = headRec([])[0m
+ [2m    |[0m
+

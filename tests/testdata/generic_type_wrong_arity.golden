@@ -1,0 +1,10 @@
+[1m[31mError:[0m type Box takes 1 type argument (a), got 2
+  [2m[34m--> errors/generic_type_wrong_arity.dang:5:8[0m
+ [2m    |[0m
+ [2m  3 | }[0m
+ [2m  4 | [0m
+ [2m[34m[1m  5 | [0mlet b: Box[Int!, String!]! = 1
+[2m              [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m  6 | [0m
+ [2m    |[0m
+

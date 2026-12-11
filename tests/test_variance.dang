@@ -1,0 +1,288 @@
+# Declared variance: a generic type's parameter marked + is covariant, one
+# marked - contravariant, and a bare one invariant.
+
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Animal {
+  name: String!
+}
+
+# A covariant parameter is only produced: by fields, by method results, and
+# by the argument of a block a method takes (an argument of an argument).
+type Src[+a] {
+  value: a
+
+  map[b](&fn(x: a): b): Src[b]! { Src(fn(value)) }
+
+  each(&fn(x: a): Boolean!): Boolean! { fn(value) }
+
+  both: [a!]! { [value!, value!] }
+}
+
+let cats: Src[Cat!]! = Src(Cat("tom"))
+let animals: Src[Animal!]! = cats
+assert { animals.value.name == "tom" }
+assert { animals.map { a => a.name }.value == "tom" }
+assert { animals.each { a => a.name == "tom" } }
+assert { animals.both.length == 2 }
+
+# Nullability varies too: a Src[Cat!] is a Src[Cat].
+let maybe: Src[Cat]! = cats
+assert { maybe.value!.meow == "meow" }
+
+# Writing a field through the wider type copies the value at that type, and
+# leaves the narrower one alone.
+let widened = { let w: Src[Animal!]! = cats; w.value = Dog("rex"); w }
+assert { widened.value.name == "rex" }
+assert { cats.value.meow == "meow" }
+
+# Joins: instances of a covariant type for different arguments meet at
+# their arguments' common supertype.
+let pair = [Src(Cat("a")), Src(Dog("b"))]
+let pairAsAnimals: [Src[Animal!]!]! = pair
+assert { pairAsAnimals.map { s => s.value.name } == ["a", "b"] }
+let either = if (cats.value.name == "tom") { Src(Dog("d")) } else { cats }
+assert { either.value.name == "d" }
+
+# Generic functions take the covariant instances as they are.
+names[a](srcs: [Src[a]!]!, &name(x: a): String!): [String!]! {
+  srcs.map { s => name(s.value) }
+}
+
+assert { names([Src(Cat("x")), Src(Dog("y"))]) { a => a.name } == ["x", "y"] }
+
+# A contravariant parameter is only consumed.
+type Sink[-a] {
+  take(x: a): String! { raise "unset" }
+
+  # The block gives an a: produced inside an argument, consumed overall.
+  takeFrom(&give: a): String! { take(give) }
+}
+
+let animalSink(&f(x: Animal!): String!): Sink[Animal!]! {
+  let s: Sink[Animal!]! = Sink
+  s.take = &f
+  s
+}
+
+let anySink = animalSink { a => "took ${a.name}" }
+let catSink: Sink[Cat!]! = anySink
+assert { catSink.take(Cat("felix")) == "took felix" }
+assert { catSink.takeFrom { Cat("kit") } == "took kit" }
+
+# Both at once, and a parameter that stays invariant.
+type Fn[-a, +b, c] {
+  tag: c
+
+  run(x: a): b { raise "unset" }
+}
+
+let lengthOf(&f(x: Animal!): Cat!): Fn[Animal!, Cat!, Int!]! {
+  let fn: Fn[Animal!, Cat!, Int!]! = Fn(1)
+  fn.run = &f
+  fn
+}
+
+let narrowed: Fn[Dog!, Animal!, Int!]! = lengthOf { a => Cat(a.name + "!") }
+assert { narrowed.run(Dog("rex")).name == "rex!" }
+
+# A covariant interface, and an implementation that is covariant too, so
+# that a pattern on it can tell its values apart by origin.
+interface Source[+a] {
+  get: a
+}
+
+type Const[+a] implements Source[a] {
+  value: a
+
+  get: a { value }
+}
+
+let src: Source[Animal!]! = Const(Cat("c"))
+assert { src.get.name == "c" }
+let matched = case (src) {
+  c: Const[Animal!]! => c.value.name
+  else => "?"
+}
+assert { matched == "c" }
+
+# A consumed sink consumes its argument, so the two reversals make a
+# covariant interface view. A concrete argument doesn't constrain a at all.
+interface Consumer[-x] {
+  accept(x: x): String!
+}
+
+interface Tag[t] {}
+
+type Feed[+a] implements Consumer[Sink[a]!] & Tag[Int!] {
+  value: a
+
+  accept(x: Sink[a]!): String! { x.take(value) }
+}
+
+let catsFeed = Feed(Cat("kit"))
+let feed: Feed[Animal!]! = catsFeed
+let consumer: Consumer[Sink[Animal!]!]! = feed
+assert { consumer.accept(anySink) == "took kit" }
+
+# A covariant union of covariant members.
+type Lft[+a] {
+  value: a
+}
+
+type Rgt[+b] {
+  value: b
+}
+
+union Either[+a, +b] = Lft[a] | Rgt[b]
+
+let eithers: [Either[Animal!, Int!]!]! = [Lft(Cat("l")), Lft(Dog("m")), Rgt(3)]
+let described = eithers.map { e =>
+  case (e) {
+    l: Lft[Animal!]! => l.value.name
+    r: Rgt[Int!]! => toString(r.value)
+  }
+}
+assert { described == ["l", "m", "3"] }
+
+# Recursive covariant types.
+type Chain[+a] {
+  head: a
+  rest: Chain[a] = null
+}
+
+let catChain = Chain(Cat("one"), rest: Chain(Cat("two")))
+let animalChain: Chain[Animal!]! = catChain
+assert { animalChain.rest!.head.name == "two" }
+
+# A call's arguments decide a type variable together. Where they produce
+# it, they join; a generic type's invariant argument must be exactly it, a
+# contravariant one only bounds it from above, and so does a function
+# parameter's parameter.
+type Cell[a] {
+  value: a
+}
+
+let pairOf[a](x: a!, y: a!): [a!]! { [x, y] }
+
+let mixedPair: [Animal!]! = pairOf(Cat("p"), Dog("q"))
+assert { mixedPair.map { a => a.name } == ["p", "q"] }
+
+let srcsOf[b](x: Src[b]!, y: Src[b]!): [b]! { [x.value, y.value] }
+
+let joinedSrcs: [Animal]! = srcsOf(cats, Src(Dog("s")))
+assert { joinedSrcs.map { a => a!.name } == ["tom", "s"] }
+
+let nameOf(a: Animal!): String! { a.name }
+
+let meowOf(c: Cat!): String! { c.meow }
+
+let feedTo[b](v: b!, &f(x: b!): String!): String! { f(v) }
+
+assert { feedTo(Cat("f"), f: &nameOf) == "f" }
+assert { feedTo(Cat("f"), f: &meowOf) == "meow" }
+
+let bothOf[b](v: b!, &f(x: b!): String!, &g(x: b!): String!): String! { f(v) + g(v) }
+
+assert { bothOf(Cat("m"), f: &nameOf, g: &meowOf) == "mmeow" }
+
+let giveTo[b](x: Sink[b]!, y: Sink[b]!, v: b!): String! { x.take(v) + ", " + y.take(v) }
+
+assert { giveTo(catSink, anySink, Cat("k")) == "took k, took k" }
+
+# A function both taking and returning b bounds it from both sides, which
+# leaves the others room to decide it; non-null upper bounds meet too.
+let catOf(a: Animal!): Cat! { Cat(a.name) }
+
+let through[b](v: b!, &f(x: b!): b!, &g(x: b!): String!): String! { g(f(v)) }
+
+assert { through(Cat("c"), f: &catOf, g: &meowOf) == "meow" }
+
+let sinkAndFn[b](s: Sink[b]!, v: b!, &f(x: b!): String!): String! { s.take(v) + ", " + f(v) }
+
+assert { sinkAndFn(anySink, f: &meowOf, v: Cat("g")) == "took g, meow" }
+
+# Each variable is decided on its own: b by f's range, c by u.
+let animalId(a: Animal!): Animal! { a }
+
+let twoVars[b, c](
+  v: b!,
+  &f(x: b!): b!,
+  u: c!,
+  &h(x: c!): c!,
+  &k(x: c!): String!,
+): String! { k(h(u)) }
+
+assert { twoVars(Cat("b"), f: &animalId, u: Cat("c"), h: &catOf, k: &meowOf) == "meow" }
+
+let sameCells[b](x: Cell[b]!, y: Cell[b]!): [b!]! { [x.value!, y.value!] }
+
+let cell1: Cell[Cat!]! = Cell(Cat("one"))
+let cell2: Cell[Cat!]! = Cell(Cat("two"))
+assert { sameCells(cell1, cell2).map { c => c.meow } == ["meow", "meow"] }
+
+# Invariant arguments fixing b in either nullability agree on the non-null
+# one, whichever comes first.
+let copyInto[b](src: Cell[b!]!, dst: Cell[b]!): [b]! { [src.value, dst.value] }
+
+assert { copyInto(cell1, cell2).map { c => c!.meow } == ["meow", "meow"] }
+
+# A fresh instance takes the type the others settle, as if expected of it.
+let intCells[b](x: Cell[b]!, y: Cell[b]!): [b]! { [x.value, y.value] }
+
+let maybeInts: Cell[Int]! = Cell(2)
+assert { intCells(maybeInts, Cell(3)) == [2, 3] }
+assert { intCells(Cell(3), maybeInts) == [3, 2] }
+
+let putIn[b](cell: Cell[b]!, v: b): Cell[b]! { cell }
+
+assert { putIn(Cell(1), null).value == 1 }
+assert { putIn(Cell(Cat("a")), Dog("d")).value!.name == "a" }
+assert { intCells(Cell(null), Cell(1)) == [null, 1] }
+assert { intCells(Cell(Cat("a")), Cell(Dog("b"))).map { a => a!.name } == ["a", "b"] }
+
+# A generic function value's own variable stands for the call's, which an
+# invariant argument fixes.
+let refId[a](x: a!): a! { x }
+
+let through2[b](c: Cell[b]!, v: b!, &f(x: b!): b!): b! { f(v) }
+
+let exactInts: Cell[Int!]! = Cell(1)
+assert { through2(exactInts, 2, f: &refId) + 1 == 3 }
+
+let exactAnimals: Cell[Animal!]! = Cell(Cat("x"))
+assert { through2(exactAnimals, Cat("c"), f: &refId).name == "c" }
+
+# Upper bounds with no common supertype may still meet at the argument.
+interface Pet {
+  owner: String!
+}
+
+type Kitten implements Animal & Pet {
+  name: String!
+  owner: String! = "ann"
+}
+
+let ownerOf(p: Pet!): String! { p.owner }
+
+let twoFns[b](v: b!, &f(x: b!): String!, &g(x: b!): String!): String! { f(v) + "/" + g(v) }
+
+assert { twoFns(Kitten("k"), f: &nameOf, g: &ownerOf) == "k/ann" }
+
+# An invariant argument keeps the variable exactly what it is, nullability
+# included: a non-null value for `b!` doesn't make it nullable.
+let keep[b](cell: Cell[b]!, v: b!): Cell[b]! { cell }
+
+let kept = keep(cell1, Cat("three"))
+let keptCats: Cell[Cat!]! = kept
+assert { keptCats.value.meow == "meow" }
+
+print("variance ok")

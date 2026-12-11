@@ -1,0 +1,9 @@
+[1m[31mError:[0m return type mismatch: declared [a]!, inferred [a?]!
+  [2m[34m--> errors/generic_null_beside_asserted_rigid.dang:2:25[0m
+ [2m    |[0m
+ [2m  1 | # a list of a! and null holds a?s, not as: a caller may pick Int! for a.[0m
+ [2m[34m[1m  2 | [0mpairNull[a](v: a): [a]! { [v!, null] }
+[2m                               [31m^^^^^^^^^^^^^^[0m
+ [2m  3 | [0m
+ [2m    |[0m
+

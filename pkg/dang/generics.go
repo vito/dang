@@ -1,0 +1,983 @@
+package dang
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/vito/dang/v2/pkg/hm"
+)
+
+// Generic types: a `type`, `interface` or `union` declared with type
+// parameters (`type Box[a] { value: a }`) is a generic type, its *origin*,
+// and each use of it with type arguments (`Box[Int!]`) is an *instance*.
+//
+// An origin's members are typed in terms of its parameters, each a rigid
+// variable of the declaration's own (rigid, like a generic function's
+// variables in its body: the type's code can't assume anything of them). An
+// instance is a *Type of its own that reads the origin's members with the
+// parameters replaced by its arguments, so the code that handles named types
+// (member lookup, supertypes, union members, case patterns) handles instances
+// as it does any type. Instances are interned per origin, so two uses with
+// equal arguments are the same *Type, and pointer identity keeps meaning
+// "the same type".
+//
+// Type arguments are invariant unless the type declares a parameter's
+// variance (see variance.go): a Box[Cat!] is no Box[Animal!]. Values are
+// erased at runtime: an object built by a generic type's constructor has the
+// origin as its type, and a case pattern on an instance matches by origin
+// (sound because a pattern must overlap the operand's static type).
+
+// genericSuper is a supertype a type declares that is an instance of a
+// generic interface or union: `implements Container[a]`, or membership of a
+// `union Either[a, b] = Lft[a] | Rgt[b]`. Args are the supertype's
+// arguments in terms of the declaring type's own parameters. A union
+// parameter its member doesn't determine (Lft says nothing of Either's b)
+// is left as the union's own parameter, and stands for any type: each read
+// of the supertypes gives it a fresh variable.
+type genericSuper struct {
+	super *Type
+	args  []hm.Type
+}
+
+// typeRef is a type a declaration names (an interface it implements, a
+// union's member), with its type arguments when it is generic.
+type typeRef struct {
+	Name *Symbol
+	Args []TypeNode
+}
+
+// splitTypeRefs splits parsed typeRefs into their names and their argument
+// lists, which are nil altogether when none has arguments.
+func splitTypeRefs(val any) ([]*Symbol, [][]TypeNode) {
+	refs := sliceOf[typeRef](val)
+	if refs == nil {
+		return nil, nil
+	}
+	names := make([]*Symbol, len(refs))
+	var args [][]TypeNode
+	for i, r := range refs {
+		names[i] = r.Name
+		if len(r.Args) > 0 {
+			if args == nil {
+				args = make([][]TypeNode, len(refs))
+			}
+			args[i] = r.Args
+		}
+	}
+	return names, args
+}
+
+// typeRefArgs returns the type arguments written for the ith of a
+// declaration's type references, or nil.
+func typeRefArgs(args [][]TypeNode, i int) []TypeNode {
+	if i < len(args) {
+		return args[i]
+	}
+	return nil
+}
+
+// instanceTable interns a generic type's instances.
+type instanceTable struct {
+	mu   sync.Mutex
+	byKey map[string][]*Type
+}
+
+// IsGeneric reports whether t is a generic type's origin: declared with
+// type parameters, used only through its instances.
+func (t *Type) IsGeneric() bool {
+	return t.origin == nil && len(t.typeParams) > 0
+}
+
+// Origin returns the generic type t is an instance of, or t itself.
+func (t *Type) Origin() *Type {
+	if t.origin != nil {
+		return t.origin
+	}
+	return t
+}
+
+// TypeArgs returns an instance's type arguments, or nil.
+func (t *Type) TypeArgs() []hm.Type { return t.typeArgs }
+
+// TypeParams returns a generic type's parameters, rigid variables of its own.
+func (t *Type) TypeParams() []hm.TypeVariable { return t.Origin().typeParams }
+
+// Instantiate returns the instance of the generic type t with the given
+// arguments, one per parameter, interned: equal arguments give the same
+// *Type.
+func (t *Type) Instantiate(args []hm.Type) *Type {
+	origin := t.Origin()
+	key := typeArgsKey(args)
+	origin.ensureInstances()
+	origin.instances.mu.Lock()
+	defer origin.instances.mu.Unlock()
+	for _, inst := range origin.instances.byKey[key] {
+		if typeArgsEq(inst.typeArgs, args) {
+			return inst
+		}
+	}
+	inst := origin.newInstance(args)
+	origin.instances.byKey[key] = append(origin.instances.byKey[key], inst)
+	return inst
+}
+
+// newInstance makes an instance of the origin t without interning it: for
+// one whose arguments hold variables made for a single use, which no other
+// use could share.
+func (t *Type) newInstance(args []hm.Type) *Type {
+	origin := t
+	return &Type{
+		Named:            origin.Named,
+		Kind:             origin.Kind,
+		Qualifier:        origin.Qualifier,
+		SourceSchema:     origin.SourceSchema,
+		homeModule:       origin.homeModule,
+		localFrame:       origin.localFrame,
+		declaredInSource: origin.declaredInSource,
+		origin:           origin,
+		typeArgs:         append([]hm.Type(nil), args...),
+	}
+}
+
+var instancesInit sync.Mutex
+
+func (t *Type) ensureInstances() {
+	instancesInit.Lock()
+	defer instancesInit.Unlock()
+	if t.instances == nil {
+		t.instances = &instanceTable{byKey: map[string][]*Type{}}
+	}
+}
+
+func typeArgsKey(args []hm.Type) string {
+	parts := make([]string, len(args))
+	for i, a := range args {
+		parts[i] = a.String()
+	}
+	return strings.Join(parts, ", ")
+}
+
+func typeArgsEq(a, b []hm.Type) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !a[i].Eq(b[i]) || !b[i].Eq(a[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// selfInstance is a generic type as its own code sees it: the instance whose
+// arguments are its parameters (`Box[a]` in Box's body). For any other type
+// it is the type itself.
+func (t *Type) selfInstance() *Type {
+	if !t.IsGeneric() {
+		return t
+	}
+	args := make([]hm.Type, len(t.typeParams))
+	for i, p := range t.typeParams {
+		args[i] = p
+	}
+	return t.Instantiate(args)
+}
+
+// argSubs maps an instance's origin's parameters to its arguments.
+func (t *Type) argSubs() hm.Subs {
+	if t.origin == nil {
+		return nil
+	}
+	subs := hm.NewSubs()
+	for i, p := range t.origin.typeParams {
+		if i < len(t.typeArgs) {
+			subs.Add(p, t.typeArgs[i])
+		}
+	}
+	return subs
+}
+
+// instScheme reads one of the origin's member schemes as a member of the
+// instance t.
+func (t *Type) instScheme(s *hm.Scheme) *hm.Scheme {
+	if s == nil {
+		return nil
+	}
+	subs := t.argSubs()
+	if len(subs) == 0 {
+		return s
+	}
+	return s.Apply(subs).(*hm.Scheme)
+}
+
+// instanceApply substitutes into an instance's arguments.
+func (t *Type) instanceApply(subs hm.Subs) *Type {
+	changed := false
+	args := make([]hm.Type, len(t.typeArgs))
+	for i, a := range t.typeArgs {
+		args[i] = a.Apply(subs).(hm.Type)
+		if !changed && !(args[i].Eq(a) && a.Eq(args[i])) {
+			changed = true
+		}
+	}
+	if !changed {
+		return t
+	}
+	return t.origin.Instantiate(args)
+}
+
+// genericSupertypes returns the instances of generic interfaces and unions
+// t declares as supertypes, read for t's arguments when it is an instance.
+func (t *Type) genericSupertypes() []hm.Type {
+	origin := t.Origin()
+	if len(origin.genericSupers) == 0 {
+		return nil
+	}
+	subs := t.argSubs()
+	out := make([]hm.Type, 0, len(origin.genericSupers))
+	for _, gs := range origin.genericSupers {
+		args := make([]hm.Type, len(gs.args))
+		// The supertype's own parameters left in its arguments stand for
+		// any type: a fresh variable each time.
+		free := hm.NewSubs()
+		usesFree := false
+		for i, a := range gs.args {
+			if len(subs) > 0 {
+				a = a.Apply(subs).(hm.Type)
+			}
+			for _, p := range gs.super.typeParams {
+				if a.FreeTypeVar().Contains(p) {
+					usesFree = true
+					if _, ok := free[p]; !ok {
+						free.Add(p, hm.Freshen(p))
+					}
+				}
+			}
+			args[i] = a
+		}
+		if !usesFree {
+			out = append(out, gs.super.Instantiate(args))
+			continue
+		}
+		// Variables made for this one read aren't worth interning: no
+		// other read could share them.
+		for i, a := range args {
+			args[i] = a.Apply(free).(hm.Type)
+		}
+		out = append(out, gs.super.newInstance(args))
+	}
+	return out
+}
+
+// instanceMembers returns a union instance's members, each member read for
+// the union's arguments.
+func (t *Type) instanceMembers() []TypeScope {
+	origin := t.Origin()
+	subs := t.argSubs()
+	members := make([]TypeScope, 0, len(origin.members))
+	for _, m := range origin.members {
+		mm, ok := m.(*Type)
+		if !ok {
+			members = append(members, m)
+			continue
+		}
+		args, generic := origin.memberArgs[mm]
+		if !generic {
+			members = append(members, m)
+			continue
+		}
+		applied := make([]hm.Type, len(args))
+		for i, a := range args {
+			applied[i] = a.Apply(subs).(hm.Type)
+		}
+		members = append(members, mm.Instantiate(applied))
+	}
+	return members
+}
+
+// declareTypeParams gives a generic type declaration its parameters: a
+// rigid variable of its own for each, bounded as declared.
+func declareTypeParams(t *Type, params []*TypeParam) error {
+	if len(params) == 0 || len(t.typeParams) > 0 {
+		return nil
+	}
+	// The parameters are declared even when the list is wrong, so that the
+	// error is reported once, by the first hoisting pass.
+	var err error
+	seen := map[string]bool{}
+	vars := make([]hm.TypeVariable, len(params))
+	owners := make([]*rigidOwner, len(params))
+	for i, p := range params {
+		vars[i] = hm.Rigid(hm.Freshen(p.variable()))
+		owners[i] = noteRigidOwner(nil, vars[i], t.Named, "type parameter", p.Name)
+		if err != nil {
+			continue
+		}
+		if !validTypeParamName(p.Name) {
+			err = NewInferError(fmt.Errorf("type parameter %s: a type parameter is a single lowercase letter, like `a`", p.Name), p)
+		} else if seen[p.Name] {
+			err = NewInferError(fmt.Errorf("type parameter %s is declared twice", p.Name), p)
+		}
+		seen[p.Name] = true
+		for _, b := range p.Bounds {
+			if _, ok := lookupConstraint(b); !ok && err == nil {
+				err = NewInferError(fmt.Errorf("unknown bound %s on type parameter %s: known bounds: %s", namedTypeString(b), p.Name, constraintNames()), b)
+			}
+		}
+	}
+	t.typeParams = vars
+	t.paramOwners = owners
+	for i, p := range params {
+		if p.Variance != hm.Invariant {
+			if t.variances == nil {
+				t.variances = make([]hm.Variance, len(params))
+			}
+			t.variances[i] = p.Variance
+		}
+	}
+	return err
+}
+
+// withTypeDeclParams brings a generic type's parameters into scope for its
+// declaration: there, a written `a` is the type's own parameter, rigid.
+func withTypeDeclParams(ctx context.Context, t *Type, params []*TypeParam) context.Context {
+	if len(t.typeParams) == 0 || len(params) != len(t.typeParams) {
+		return ctx
+	}
+	outer := scopedTypeVars(ctx)
+	scoped := make(hm.Subs, len(outer)+len(params))
+	for tv, s := range outer {
+		scoped[tv] = s
+	}
+	declared := typeParamVars(ctx)
+	vars := make(map[hm.TypeVariable]hm.TypeVariable, len(declared)+len(params))
+	for tv, d := range declared {
+		vars[tv] = d
+	}
+	for i, p := range params {
+		name := hm.NamedVar(p.Name)
+		// The written name is declared (a longer name needs that), and
+		// stands for the type's rigid parameter.
+		vars[name] = name
+		scoped[name] = t.typeParams[i]
+	}
+	ctx = context.WithValue(ctx, typeParamsKey{}, vars)
+	own := make([]rigidVar, len(params))
+	for i, p := range params {
+		own[i] = rigidVar{tv: t.typeParams[i], letter: p.Name, owner: t.Named}
+	}
+	ctx = withRigidVars(ctx, own...)
+	return context.WithValue(ctx, scopedTypeVarsKey{}, scoped)
+}
+
+// withoutTypeDeclParams takes a generic type's parameters back out of scope:
+// for its statics, which belong to the type's name, not to an instance, so
+// no argument says what the parameters are there.
+func withoutTypeDeclParams(ctx context.Context, t *Type, params []*TypeParam) context.Context {
+	if len(t.typeParams) == 0 {
+		return ctx
+	}
+	names := map[hm.TypeVariable]bool{}
+	for _, p := range params {
+		names[hm.NamedVar(p.Name)] = true
+	}
+	scoped := hm.NewSubs()
+	for tv, s := range scopedTypeVars(ctx) {
+		if !names[tv] {
+			scoped[tv] = s
+		}
+	}
+	vars := map[hm.TypeVariable]hm.TypeVariable{}
+	for tv, d := range typeParamVars(ctx) {
+		if !names[tv] {
+			vars[tv] = d
+		}
+	}
+	ctx = context.WithValue(ctx, typeParamsKey{}, vars)
+	ctx = withoutRigidVars(ctx, t.typeParams...)
+	return context.WithValue(ctx, scopedTypeVarsKey{}, scoped)
+}
+
+// linkGenericSuper links an implemented interface for the arguments
+// written, in terms of sub's own parameters. A non-generic interface
+// takes no arguments and is linked by the caller.
+func linkGenericSuper(ctx context.Context, env hm.Env, fresh hm.Fresher, sub, super *Type, sym *Symbol, argNodes []TypeNode) error {
+	if !super.IsGeneric() {
+		if len(argNodes) > 0 {
+			return NewInferError(fmt.Errorf("type %s does not take type arguments", super), sym)
+		}
+		return nil
+	}
+	if len(argNodes) == 0 {
+		return NewInferError(genericTypeNeedsArgsError(super), sym)
+	}
+	args := make([]hm.Type, len(argNodes))
+	for i, n := range argNodes {
+		t, err := n.Infer(ctx, env, fresh)
+		if err != nil {
+			return err
+		}
+		args[i] = t
+	}
+	if super.Origin() == sub.Origin() {
+		return NewInferError(fmt.Errorf("%s can't implement itself", sub), sym)
+	}
+	if reachesOrigin(super, sub, map[*Type]bool{}) {
+		return NewInferError(fmt.Errorf("%s can't implement %s, which implements %s already", sub, super, sub), sym)
+	}
+	inst, err := instantiateNamed(super, args, sym)
+	if err != nil {
+		return err
+	}
+	// Widening or narrowing sub must preserve this interface view. Even
+	// an empty interface is nominal in its arguments; its members alone
+	// cannot tell us whether the declaration is sound.
+	walkVariance(inst, hm.Covariant, func(v hm.TypeVariable, use varianceUse) bool {
+		i := slices.Index(sub.typeParams, v)
+		if i < 0 {
+			err = NewInferError(fmt.Errorf("%s can't implement %s: %s is not a type parameter of %s", sub, inst, v, sub), sym)
+			return false
+		}
+		declared := hm.VarianceAt(sub.variances, i)
+		if declared != hm.Invariant && use.pos != declared {
+			err = NewInferError(fmt.Errorf("%s can't be %s in %s: it implements %s, where %s occurs in %s position", sub, declared, v, inst, v, withArticle(use.pos.String())), sym)
+			return false
+		}
+		return true
+	})
+	if err != nil {
+		return err
+	}
+	sub.addGenericSuper(super, inst.(*Type).typeArgs)
+	return nil
+}
+
+// checkGenericSupersAgree rejects a type that reaches one generic interface
+// for two different arguments through the interfaces it implements:
+// `Const[a] implements Node[a] & IntNode[a]` with `IntNode[z] implements
+// Node[Int!]` would make a Const[String!] both a Node[String!] and a
+// Node[Int!], so a pattern couldn't tell its values apart by origin.
+func checkGenericSupersAgree(t *Type, node SourceLocatable) error {
+	reached := map[*Type]*Type{}
+	seen := map[*Type]bool{}
+	queue := t.selfInstance().Supertypes()
+	for len(queue) > 0 {
+		s, ok := queue[0].(*Type)
+		queue = queue[1:]
+		if !ok || s.Kind != InterfaceKind || seen[s] {
+			continue
+		}
+		seen[s] = true
+		if s.origin != nil {
+			if prev, ok := reached[s.origin]; ok && !prev.Eq(s) {
+				return NewInferError(fmt.Errorf("%s implements %s twice, as %s and as %s: a type implements one instance of a generic interface", t, s.origin, prev, s), node)
+			}
+			reached[s.origin] = s
+		}
+		queue = append(queue, s.Supertypes()...)
+	}
+	return nil
+}
+
+// checkImplementsOnce rejects the idx-th interface of an implements clause
+// when an earlier one names the same generic interface: a type implements
+// one instance of it, as its supertypes keep one per generic interface.
+func checkImplementsOnce(impls []*Symbol, idx int, env TypeScope) error {
+	t, found := env.NamedType(impls[idx].Name)
+	if !found {
+		return nil
+	}
+	tt, ok := t.(*Type)
+	if !ok || !tt.IsGeneric() {
+		return nil
+	}
+	for _, prev := range impls[:idx] {
+		if p, found := env.NamedType(prev.Name); found && p == t {
+			return NewInferError(fmt.Errorf("%s is implemented twice: a type implements one instance of a generic interface", tt), impls[idx])
+		}
+	}
+	return nil
+}
+
+// reachesOrigin reports whether from is target, or has it among its
+// supertypes, by origin: a generic interface implementing an instance of
+// itself (`interface A[a] implements A[[a]!]`) would have supertypes
+// without end.
+func reachesOrigin(from, target *Type, seen map[*Type]bool) bool {
+	from = from.Origin()
+	if from == target.Origin() {
+		return true
+	}
+	if seen[from] {
+		return false
+	}
+	seen[from] = true
+	for _, gs := range from.genericSupers {
+		if reachesOrigin(gs.super, target, seen) {
+			return true
+		}
+	}
+	for _, i := range from.interfaces {
+		if it, ok := i.(*Type); ok && reachesOrigin(it, target, seen) {
+			return true
+		}
+	}
+	return false
+}
+
+// addGenericSuper records super[args] among t's supertypes, replacing what
+// an earlier hoisting pass recorded for super.
+func (t *Type) addGenericSuper(super *Type, args []hm.Type) {
+	for i, gs := range t.genericSupers {
+		if gs.super == super {
+			t.genericSupers[i].args = args
+			return
+		}
+	}
+	t.genericSupers = append(t.genericSupers, genericSuper{super: super, args: args})
+}
+
+// linkGenericMember links member, the idx-th member of the union u
+// declares, when either is generic, and reports whether it did. A generic
+// member's arguments must be distinct parameters of the union (`union
+// Either[a, b] = Lft[a] | Rgt[b]`): then each of the member's instances
+// belongs to exactly one family of the union's instances, so matching a
+// value of the union by its runtime type (its member's origin) is sound.
+// The member gets the union as a supertype, its parameters standing for the
+// union's ones its arguments name, and the union's others for any type.
+func (u *UnionDecl) linkGenericMember(ctx context.Context, env TypeScope, fresh hm.Fresher, union, member *Type, idx int) (bool, error) {
+	sym := u.Members[idx]
+	argNodes := typeRefArgs(u.MemberArgs, idx)
+	if !union.IsGeneric() && !member.IsGeneric() {
+		if len(argNodes) > 0 {
+			return false, NewInferError(fmt.Errorf("type %s does not take type arguments", member), sym)
+		}
+		return false, nil
+	}
+	var memberArgs []hm.Type
+	if member.IsGeneric() {
+		if len(argNodes) == 0 {
+			return false, NewInferError(genericTypeNeedsArgsError(member), sym)
+		}
+		args := make([]hm.Type, len(argNodes))
+		for i, n := range argNodes {
+			t, err := n.Infer(ctx, env, fresh)
+			if err != nil {
+				return false, err
+			}
+			args[i] = t
+		}
+		inst, err := instantiateNamed(member, args, sym)
+		if err != nil {
+			return false, err
+		}
+		memberArgs = inst.(*Type).typeArgs
+		seen := map[hm.TypeVariable]bool{}
+		for i, a := range memberArgs {
+			tv, ok := a.(hm.TypeVariable)
+			if !ok || !slices.Contains(union.typeParams, tv) || seen[tv] {
+				return false, NewInferError(fmt.Errorf("union member %s: type argument %s must be one of %s's own type parameters (%s), each used once", inst, argNodeString(argNodes, i), union, union.typeParamNames()), sym)
+			}
+			seen[tv] = true
+		}
+	} else if len(argNodes) > 0 {
+		return false, NewInferError(fmt.Errorf("type %s does not take type arguments", member), sym)
+	}
+	if !union.IsGeneric() {
+		// Only one of the member's instances would be of the union, and
+		// values can't be told apart by their arguments at runtime.
+		return false, NewInferError(fmt.Errorf("union member %s: a union that isn't generic can't have a generic member; declare %s[%s]", sym.Name, union, member.typeParamNames()), sym)
+	}
+	union.AddMember(member)
+	if memberArgs != nil {
+		if union.memberArgs == nil {
+			union.memberArgs = map[*Type][]hm.Type{}
+		}
+		union.memberArgs[member] = memberArgs
+	}
+	// The union, seen from the member: its parameters the member's
+	// arguments name are the member's corresponding parameters.
+	toMember := hm.NewSubs()
+	for i, a := range memberArgs {
+		toMember.Add(a.(hm.TypeVariable), member.typeParams[i])
+	}
+	superArgs := make([]hm.Type, len(union.typeParams))
+	for i, p := range union.typeParams {
+		superArgs[i] = hm.Type(p).Apply(toMember).(hm.Type)
+	}
+	if local, found := env.LocalNamedType(sym.Name); found && local == TypeScope(member) {
+		member.addGenericSuper(union, superArgs)
+	}
+	return true, nil
+}
+
+func argNodeString(nodes []TypeNode, i int) string {
+	if i < len(nodes) {
+		return typeNodeString(nodes[i])
+	}
+	return "?"
+}
+
+// genericSuperInstance returns the instance of super that t (an origin)
+// declares it implements, in terms of t's own parameters, if it does.
+func (t *Type) genericSuperInstance(super *Type) (*Type, bool) {
+	for _, gs := range t.Origin().genericSupers {
+		if gs.super == super {
+			return super.Instantiate(gs.args), true
+		}
+	}
+	return nil, false
+}
+
+// flexibleParams maps a generic type's rigid parameters to flexible
+// variables of the same names and bounds: its constructor's, which each
+// call instantiates. They are recorded, so that a type of the constructor's
+// signature can be read for an instance (ctorTypeFor).
+func flexibleParams(t *Type) hm.Subs {
+	subs := hm.NewSubs()
+	t.ctorVars = make([]hm.TypeVariable, len(t.typeParams))
+	for i, p := range t.typeParams {
+		t.ctorVars[i] = hm.Freshen(p)
+		subs.Add(p, t.ctorVars[i])
+	}
+	return subs
+}
+
+// ctorTypeFor reads a type from a generic type's constructor signature for
+// the instance t: what decoding into a Box[Int!] passes for `value: a`.
+func (t *Type) ctorTypeFor(ct hm.Type) hm.Type {
+	if t.origin == nil || ct == nil {
+		return ct
+	}
+	subs := hm.NewSubs()
+	for i, v := range t.origin.ctorVars {
+		if i < len(t.typeArgs) {
+			subs.Add(v, t.typeArgs[i])
+		}
+	}
+	return ct.Apply(subs).(hm.Type)
+}
+
+// instantiateNamed resolves a generic type applied to arguments in source,
+// `Box[Int!]`.
+func instantiateNamed(t *Type, args []hm.Type, node SourceLocatable) (hm.Type, error) {
+	origin := t.Origin()
+	if !origin.IsGeneric() {
+		return nil, NewInferError(fmt.Errorf("type %s does not take type arguments", origin), node)
+	}
+	if len(args) != len(origin.typeParams) {
+		return nil, NewInferError(fmt.Errorf("type %s takes %s (%s), got %d", origin, plural(len(origin.typeParams), "type argument"), origin.typeParamNames(), len(args)), node)
+	}
+	for i, p := range origin.typeParams {
+		for _, c := range p.Bounds() {
+			if _, err := hm.Assignable(args[i], hm.Bound(hm.Freshen(p.Unbounded()), c)); err != nil {
+				return nil, NewInferError(fmt.Errorf("type argument %s of %s: %w", args[i], origin, err), node)
+			}
+		}
+	}
+	return origin.Instantiate(args), nil
+}
+
+// checkPatternArgsDetermined rejects a type pattern on an instance of a
+// generic type (`c: Const[String!]!`) whose arguments the operand's type
+// doesn't determine. Values don't carry their type arguments, so such a
+// pattern matches by its origin at runtime; that is only sound when every
+// value of the operand's type that has the pattern's origin has the
+// pattern's arguments too. `l: Lft[String!]!` on an Either[String!, Int!]
+// qualifies (an Lft[x] is an Either[x, ...] only for x = String!), but on a
+// Node[Int!] that any Const[x] implements, `Const[String!]` would also
+// match a Const[Int!].
+//
+// operands lists the types the operand's values may have where the pattern
+// is tried (see patternOperandLeaves).
+//
+// A list, map or record pattern holds to the same rule for what it holds.
+// Such a value matches by the element types it recorded where it was built,
+// but where those don't settle it (they still hold type variables, differ
+// from the pattern's in a generic type's arguments, or fit no arm of an
+// exhaustive case: see recordedFits and Case.Eval) it matches by its
+// elements, each by its origin: `[Box[String!]!]!` would take a list of
+// Box[Int!] that a `[Box[String!]!]! | [Box[Int!]!]!` operand may hold.
+// So each element pattern is checked against the element types of every
+// list, map or record the operand may be; nested is set for those, which no
+// arm of their own can take first.
+func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type, nested bool) error {
+	if opts, ok := unionOptions(pattern); ok {
+		// An inline union pattern takes what any of its options does.
+		for _, p := range opts {
+			if err := checkPatternArgsDetermined(p, operands, nested); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if elem, ok := listElementTarget(pattern); ok {
+		return checkElementPatternArgs(elem, operands, listElementTarget)
+	}
+	if val, ok := mapValueTarget(pattern); ok {
+		return checkElementPatternArgs(val, operands, mapValueTarget)
+	}
+	pmod, ok := unwrapNonNull(pattern).(*Type)
+	if !ok {
+		return nil
+	}
+	if isRecordModule(pmod) {
+		want := canonicalModule(pmod).AsRecord().Fields
+		for _, o := range operands {
+			var have []Keyed[*hm.Scheme]
+			if om, ok := unwrapNonNull(o).(*Type); ok && isRecordModule(om) {
+				// Only a record of the pattern's fields can match it.
+				have = canonicalModule(om).AsRecord().Fields
+				if !slices.EqualFunc(want, have, func(w, h Keyed[*hm.Scheme]) bool { return w.Key == h.Key }) {
+					continue
+				}
+			} else if !isRigidTypeVar(o) {
+				continue
+			}
+			for i := range want {
+				wt, mono := want[i].Value.Type()
+				if !mono {
+					continue
+				}
+				// A value of a type variable may be a record of any fields.
+				ht := o
+				if have != nil {
+					if ht, mono = have[i].Value.Type(); !mono {
+						continue
+					}
+				}
+				if err := checkPatternArgsDetermined(wt, patternOperandLeaves(ht), true); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if pmod.origin == nil {
+		return nil
+	}
+	origin := pmod.origin
+	if origin.Kind == UnionKind {
+		// A union pattern matches its members' values, each by its own
+		// origin: each must be told apart.
+		for _, m := range pmod.GetMembers() {
+			if err := checkPatternArgsDetermined(m.(hm.Type), operands, nested); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	fresh := make([]hm.Type, len(origin.typeParams))
+	vars := make([]hm.TypeVariable, len(origin.typeParams))
+	for i, p := range origin.typeParams {
+		vars[i] = hm.Freshen(p.Unbounded())
+		fresh[i] = vars[i]
+	}
+	erased := hm.NonNullType{Type: origin.Instantiate(fresh)}
+	for _, o := range operands {
+		o = hm.NonNullType{Type: unwrapNonNull(o)}
+		if isRigidTypeVar(o) {
+			return fmt.Errorf("pattern %s can't be told apart from other %s values: a value of type %s may be a %s of any type arguments, and values don't carry them", pattern, origin, unwrapNonNull(o), origin)
+		}
+		// What a value of the option that has the pattern's origin says
+		// of its arguments: the option is a supertype of the origin's
+		// instances (an Either[String!, Int!] of Lft[String!]), or, for an
+		// interface or union pattern, one of them is its supertype (a
+		// Box[Int!] of Container[Int!]).
+		subs, err := hm.AssignableUncommitted(erased, o)
+		if err != nil {
+			subs, err = hm.AssignableUncommitted(o, erased)
+		}
+		if err != nil {
+			// An option that holds none of the origin's values can't
+			// match, whatever the arguments. One that might, by origin,
+			// without saying what its arguments are, can.
+			if om, ok := unwrapNonNull(o).(*Type); ok && mayHoldOrigin(om, origin) {
+				hint := "match a type that isn't generic"
+				if !nested && om.origin == nil {
+					// An earlier arm can take the option's values first
+					// (see patternOperandLeavesPast), unless it is of a
+					// generic type itself, where this pattern's own
+					// option would refuse it the same way.
+					hint = fmt.Sprintf("match %s in an earlier arm, or %s", o, hint)
+				}
+				return fmt.Errorf("pattern %s can't be told apart from other %s values: a %s may be a %s too, without saying what its type arguments are, and values don't carry them; %s", pattern, origin, o, origin, hint)
+			}
+			continue
+		}
+		for _, tv := range vars {
+			bound, ok := subs[tv]
+			determined := ok
+			for _, other := range vars {
+				if ok && bound.FreeTypeVar().Contains(other) {
+					determined = false
+				}
+			}
+			if !determined {
+				return fmt.Errorf("pattern %s can't be told apart from other %s values: a %s doesn't say what %s's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic", pattern, origin, o, origin)
+			}
+		}
+		// The values have the arguments o says, or, by o's variance,
+		// others in their place (see checkPatternVariance); either way
+		// the pattern must take them: name the same ones, or, by its own
+		// variance, wider ones.
+		said := origin.Instantiate(applyAll(fresh, subs))
+		if !hm.IsSubtypeOf(said, pmod) {
+			return fmt.Errorf("pattern %s can't tell its values from the %s values the operand may hold: values don't carry their type arguments, so a pattern on %s must name the ones the operand's type says", pattern, said, origin)
+		}
+		if err := checkPatternVariance(pattern, pmod, origin, erased, vars, o); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkElementPatternArgs checks elem, the element pattern of a list or map
+// pattern, against the elements of each of the operands that elementOf says
+// is such a list or map (see checkPatternArgsDetermined).
+func checkElementPatternArgs(elem hm.Type, operands []hm.Type, elementOf func(hm.Type) (hm.Type, bool)) error {
+	for _, o := range operands {
+		oe, ok := elementOf(o)
+		if !ok {
+			if !isRigidTypeVar(o) {
+				continue
+			}
+			// A value of a type variable may hold elements of any type.
+			oe = o
+		}
+		if err := checkPatternArgsDetermined(elem, patternOperandLeaves(oe), true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// isRigidTypeVar reports whether t is a type variable of the generic
+// declaration being checked: a type its callers pick, so any type at all.
+func isRigidTypeVar(t hm.Type) bool {
+	switch v := unwrapNonNull(t).(type) {
+	case hm.TypeVariable:
+		return v.IsRigid()
+	case hm.NullableTypeVariable:
+		return v.TypeVariable.IsRigid()
+	}
+	return false
+}
+
+// mayHoldOrigin reports whether a value of o, an operand option that isn't
+// related to origin's instances by subtyping, may have origin all the same.
+// An object's values have its own origin and no other. An interface's or
+// union's may when it is related to origin by declaration, for arguments
+// that just don't line up. And any two interfaces may share a value, neither
+// extending the other: a type implementing both a Read[String!] and Named is
+// a Named that `Read[Int!]!` would match.
+func mayHoldOrigin(o, origin *Type) bool {
+	if o.Kind == ObjectKind {
+		return false
+	}
+	if o.Kind == InterfaceKind && origin.Kind == InterfaceKind {
+		return true
+	}
+	return reachesOrigin(origin, o, map[*Type]bool{}) || reachesOrigin(o, origin, map[*Type]bool{})
+}
+
+// patternOperandLeaves lists the types a value of operand may have, as far
+// as matching goes: an inline union's options and a named union's members,
+// recursively.
+func patternOperandLeaves(operand hm.Type) []hm.Type {
+	if opts, ok := unionOptions(operand); ok {
+		var out []hm.Type
+		for _, o := range opts {
+			out = append(out, patternOperandLeaves(o)...)
+		}
+		return out
+	}
+	if mod, ok := unwrapNonNull(operand).(*Type); ok && mod.Kind == UnionKind && mod.SourceSchema == nil {
+		var out []hm.Type
+		for _, m := range mod.GetMembers() {
+			if mt, ok := m.(hm.Type); ok {
+				out = append(out, patternOperandLeaves(hm.NonNullType{Type: mt})...)
+			}
+		}
+		return out
+	}
+	return []hm.Type{operand}
+}
+
+// patternOperandLeavesPast is patternOperandLeaves for an arm tried after
+// the prior ones: without the options whose values an earlier arm takes,
+// every one. That is an arm naming the option itself, or an interface that
+// takes values by their shape (see structural.go), which the option's all
+// have. An arm on any other supertype doesn't count: it takes the types
+// declared to implement it, which a value that has the option's shape alone
+// isn't. Nor does a list, map or record option: it matches an arm by the
+// type it recorded, which its static type doesn't promise.
+func patternOperandLeavesPast(operand hm.Type, prior []*CaseClause) []hm.Type {
+	return slices.DeleteFunc(patternOperandLeaves(operand), func(o hm.Type) bool {
+		om, ok := unwrapNonNull(o).(*Type)
+		if !ok || isRecordModule(om) {
+			return false
+		}
+		o = hm.NonNullType{Type: om}
+		return slices.ContainsFunc(prior, func(p *CaseClause) bool {
+			pm, ok := unwrapNonNull(p.matchType).(*Type)
+			return ok && !isRecordModule(pm) && typeFits(o, p.matchType) &&
+				(pm.isStructural() || typeFits(p.matchType, o))
+		})
+	})
+}
+
+func applyAll(ts []hm.Type, subs hm.Subs) []hm.Type {
+	out := make([]hm.Type, len(ts))
+	for i, t := range ts {
+		out[i] = t.Apply(subs).(hm.Type)
+	}
+	return out
+}
+
+// typeArgsMismatch says why two instances of one generic type differ: the
+// first pair of arguments that aren't the same type.
+func typeArgsMismatch(have, want *Type) string {
+	for i := range have.typeArgs {
+		if i >= len(want.typeArgs) {
+			break
+		}
+		h, w := have.typeArgs[i], want.typeArgs[i]
+		if h.Eq(w) && w.Eq(h) {
+			continue
+		}
+		p := have.origin.typeParams[i]
+		switch hm.VarianceAt(have.origin.variances, i) {
+		case hm.Covariant:
+			if hm.IsSubtypeOf(h, w) {
+				continue
+			}
+			return fmt.Sprintf("its type argument %s is %s, which is no %s, and %s is covariant in %s: only %s or a subtype of it will do", p, h, w, have.origin, p, w)
+		case hm.Contravariant:
+			if hm.IsSubtypeOf(w, h) {
+				continue
+			}
+			return fmt.Sprintf("its type argument %s is %s, of which %s is no subtype, and %s is contravariant in %s: only %s or a supertype of it will do", p, h, w, have.origin, p, w)
+		}
+		return fmt.Sprintf("its type argument %s is %s, not %s, and a generic type's arguments must match exactly", p, h, w)
+	}
+	return ""
+}
+
+// typeParamNames lists a generic type's parameters as declared, `a, b`.
+func (t *Type) typeParamNames() string {
+	names := make([]string, len(t.typeParams))
+	for i, p := range t.typeParams {
+		names[i] = p.String()
+	}
+	return strings.Join(names, ", ")
+}
+
+// genericTypeNeedsArgsError reports a generic type named without arguments
+// where a type is expected.
+func genericTypeNeedsArgsError(t *Type) error {
+	return fmt.Errorf("type %s takes type arguments: write %s[%s]", t, t, t.typeParamNames())
+}

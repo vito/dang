@@ -1,0 +1,30 @@
+# A contravariant generic type's argument bounds `b` from above: Sink[Dog!]
+# and Sink[Animal!] both take Dogs, but not a Cat.
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+type Dog implements Animal {
+  name: String!
+  bark: String! = "woof"
+}
+
+type Sink[-a] {
+  take(x: a): String! { raise "unset" }
+}
+
+let dogSink(&f(x: Dog!): String!): Sink[Dog!]! {
+  let s: Sink[Dog!]! = Sink
+  s.take = &f
+  s
+}
+
+let anySink: Sink[Animal!]! = Sink
+
+let give[b](x: Sink[b]!, y: Sink[b]!, v: b!): String! { x.take(v) }
+
+print(give(dogSink { d => d.bark }, anySink, Cat("c")))

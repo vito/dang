@@ -62,6 +62,18 @@ func (t *NamedTypeNode) GetSourceLocation() *SourceLocation {
 }
 
 func (t *NamedTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	typ, err := t.resolve(ctx, env, fresh)
+	if err != nil {
+		return nil, err
+	}
+	if mod, ok := typ.(*Type); ok && mod.IsGeneric() {
+		return nil, NewInferError(genericTypeNeedsArgsError(mod), t)
+	}
+	return typ, nil
+}
+
+// resolve finds the type t names, a generic type's origin included.
+func (t *NamedTypeNode) resolve(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(t, func() (hm.Type, error) {
 		if t.Name == "" {
 			return nil, fmt.Errorf("NamedType.Infer: empty name")
@@ -144,7 +156,23 @@ func (t *AppliedTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 				return MapType{val}, nil
 			}
 		}
-		return nil, fmt.Errorf("type %s does not take type arguments", t.Base.Name)
+		base, err := t.Base.resolve(ctx, env, fresh)
+		if err != nil {
+			return nil, err
+		}
+		mod, ok := base.(*Type)
+		if !ok || !mod.IsGeneric() {
+			return nil, fmt.Errorf("type %s does not take type arguments", t.Base.Name)
+		}
+		args := make([]hm.Type, len(t.Args))
+		for i, a := range t.Args {
+			at, err := a.Infer(ctx, env, fresh)
+			if err != nil {
+				return nil, err
+			}
+			args[i] = at
+		}
+		return instantiateNamed(mod, args, t)
 	})
 }
 
@@ -744,11 +772,19 @@ func (t NonNullTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 	if err != nil {
 		return nil, fmt.Errorf("NonNullType.Infer: %w", err)
 	}
+	if ntv, ok := e.(hm.NullableTypeVariable); ok {
+		// A generic body's `a` for a variable standing for nullable types
+		// only is its a?, whose non-null form is a!.
+		return hm.NonNullType{Type: ntv.TypeVariable}, nil
+	}
 	return hm.NonNullType{Type: e}, nil
 }
 
 type VariableTypeNode struct {
-	Name byte
+	// Name is the variable as written: one letter (`a`), or a longer
+	// lowercase name (`msg`) that a type parameter list declares.
+	Name string
+	Loc  *SourceLocation
 }
 
 var _ TypeNode = VariableTypeNode{}
@@ -757,13 +793,21 @@ func (t VariableTypeNode) ReferencedSymbols() []string {
 	return nil // Type variables don't reference other symbols
 }
 
+func (t VariableTypeNode) GetSourceLocation() *SourceLocation { return t.Loc }
+
 func (t VariableTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	tv := hm.TypeVariable(t.Name)
-	if declared, ok := typeParamVars(ctx)[tv]; ok {
+	tv := hm.NamedVar(t.Name)
+	declared, isDeclared := typeParamVars(ctx)[tv]
+	if isDeclared {
 		tv = declared
 	}
 	if scoped, ok := scopedTypeVars(ctx)[tv]; ok {
 		return scoped, nil
+	}
+	if !isDeclared && len(t.Name) > 1 {
+		// Only one letter makes a variable by being written: a longer
+		// name is a type parameter, declared by a list in scope.
+		return nil, NewInferError(fmt.Errorf("type variable %s is not declared: a type variable named with more than one letter must be a type parameter, like the `%s` of `type Box[%s]`", t.Name, t.Name, t.Name), t)
 	}
 	return tv, nil
 }
@@ -774,13 +818,15 @@ type scopedTypeVarsKey struct{}
 // scope for its body, as the rigid variables skolem maps them to: there, an
 // `a` written in an annotation (`let r: a = v`, `v :: a`, a nested function's
 // signature) is the function's `a`, which stands for whatever type the caller
-// picks, not a new variable free to unify with anything.
-func withScopedTypeVars(ctx context.Context, skolem hm.Subs) context.Context {
+// picks, not a new variable free to unify with anything. owner names the
+// function (see rigidVars).
+func withScopedTypeVars(ctx context.Context, owner string, skolem hm.Subs) context.Context {
 	outer := scopedTypeVars(ctx)
 	scoped := make(hm.Subs, len(outer)+len(skolem))
 	for tv, t := range outer {
 		scoped[tv] = t
 	}
+	var own []rigidVar
 	for tv, t := range skolem {
 		// Only written variables can be written again; fresh ones (from an
 		// inferred default, say) have no name to write.
@@ -788,7 +834,16 @@ func withScopedTypeVars(ctx context.Context, skolem hm.Subs) context.Context {
 			continue
 		}
 		scoped[tv] = t
+		if ntv, ok := t.(hm.NullableTypeVariable); ok {
+			// A variable standing for nullable types only, `a?` in the
+			// body (see inferFunctionType).
+			t = ntv.TypeVariable
+		}
+		if rv, ok := t.(hm.TypeVariable); ok {
+			own = append(own, rigidVar{tv: rv, letter: tv.Unbounded().String(), owner: owner})
+		}
 	}
+	ctx = withRigidVars(ctx, own...)
 	return context.WithValue(ctx, scopedTypeVarsKey{}, scoped)
 }
 
@@ -797,31 +852,53 @@ func scopedTypeVars(ctx context.Context) hm.Subs {
 	return s
 }
 
-type nullableOnlyVarsKey struct{}
+type rigidVarsKey struct{}
 
-// withNullableOnlyVars records the rigid variables a generic function's
-// signature (sig, already skolemized) writes `a!`. Such a variable stands for
-// nullable types only (see instantiateCallee), so in the body a bare `a` may
-// already be null; any other rigid `a` may stand for a non-null type.
-func withNullableOnlyVars(ctx context.Context, sig []hm.Type) context.Context {
-	outer := nullableOnlyVars(ctx)
-	vars := hm.TypeVarSet{}
-	for tv := range outer {
-		vars.Add(tv)
-	}
-	for _, t := range sig {
-		for tv := range hm.NonNullVars(t) {
-			if tv.IsRigid() {
-				vars.Add(tv)
-			}
-		}
-	}
-	return context.WithValue(ctx, nullableOnlyVarsKey{}, vars)
+// rigidVar is a rigid type variable in scope, the letter it is declared
+// with, and the name of the generic function or type it belongs to.
+type rigidVar struct {
+	tv     hm.TypeVariable
+	letter string
+	owner  string
 }
 
-func nullableOnlyVars(ctx context.Context) hm.TypeVarSet {
-	s, _ := ctx.Value(nullableOnlyVarsKey{}).(hm.TypeVarSet)
+// rigidVars returns the rigid type variables in scope: those of the generic
+// functions and types ctx is written in, outermost first. scopedTypeVars
+// says which of them a written letter names; an inner declaration may take
+// a letter for a variable of its own (`inner[a]` in `outer[a]`), and the
+// enclosing variable, though it can't be written there any more, is still
+// the type of the values the inner code sees, so it stays listed here.
+func rigidVars(ctx context.Context) []rigidVar {
+	s, _ := ctx.Value(rigidVarsKey{}).([]rigidVar)
 	return s
+}
+
+// withRigidVars brings rigid type variables into scope.
+func withRigidVars(ctx context.Context, vars ...rigidVar) context.Context {
+	if len(vars) == 0 {
+		return ctx
+	}
+	outer := rigidVars(ctx)
+	scope := make([]rigidVar, len(outer), len(outer)+len(vars))
+	copy(scope, outer)
+	for _, v := range vars {
+		if !slices.ContainsFunc(outer, func(rv rigidVar) bool { return rv.tv == v.tv }) {
+			scope = append(scope, v)
+		}
+	}
+	return context.WithValue(ctx, rigidVarsKey{}, scope)
+}
+
+// withoutRigidVars takes rigid type variables back out of scope.
+func withoutRigidVars(ctx context.Context, vars ...hm.TypeVariable) context.Context {
+	outer := rigidVars(ctx)
+	scope := make([]rigidVar, 0, len(outer))
+	for _, rv := range outer {
+		if !slices.Contains(vars, rv.tv) {
+			scope = append(scope, rv)
+		}
+	}
+	return context.WithValue(ctx, rigidVarsKey{}, scope)
 }
 
 type ObjectTypeField struct {
@@ -844,7 +921,7 @@ func (t ObjectTypeNode) ReferencedSymbols() []string {
 }
 
 func (t ObjectTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	mod := NewType("", ObjectKind)
+	mod := newRecordType()
 	for _, field := range t.Fields {
 		fieldType, err := field.Type.Infer(ctx, env, fresh)
 		if err != nil {

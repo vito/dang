@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot assign to echo: Source.echo is sealed: it returns an a, and Source is contravariant in a, so reassigning it could see a narrower a than it was written for
+  [2m[34m--> errors/variance_sealed_assign_bare.dang:7:5[0m
+ [2m    |[0m
+ [2m  5 | [0m
+ [2m  6 |   echoing(&f(x: a): a): Source[a]! {[0m
+ [2m[34m[1m  7 | [0m    echo = &f
+[2m           [31m^^^^^^^^^[0m
+ [2m  8 |     self[0m
+ [2m  9 |   }[0m
+ [2m    |[0m
+

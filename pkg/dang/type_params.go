@@ -4,8 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"unicode"
+	"unicode/utf8"
+	"weak"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
@@ -13,17 +19,42 @@ import (
 // TypeParam is a type parameter a function declares in its explicit list,
 // `name[a, k: Ordered](...)`, with the bounds its type must satisfy.
 type TypeParam struct {
-	Name   string
-	Bounds []*NamedTypeNode
-	Loc    *SourceLocation
+	Name string
+	// Variance is what a generic type's parameter is marked with: `+a`
+	// covariant, `-a` contravariant, bare `a` invariant. A function's
+	// parameters are never marked.
+	Variance hm.Variance
+	Bounds   []*NamedTypeNode
+	Loc      *SourceLocation
 }
 
 func (p *TypeParam) GetSourceLocation() *SourceLocation { return p.Loc }
 
+// varianceOf reads a parsed variance mark.
+func varianceOf(mark any) hm.Variance {
+	switch mark {
+	case "+":
+		return hm.Covariant
+	case "-":
+		return hm.Contravariant
+	}
+	return hm.Invariant
+}
+
+// validTypeParamName reports whether name may name a type parameter: a
+// single lowercase letter, like the type variables written in types. (The
+// grammar takes a word, so longer names can come; hm.NamedVar already
+// interns them. What holds them back is that a lowercase word in a type
+// position would then parse, turning the single-brace record pitfall, `{
+// name: value }`, from a syntax error into a type error.)
+func validTypeParamName(name string) bool {
+	return len(name) == 1 && name[0] >= 'a' && name[0] <= 'z'
+}
+
 // variable returns the type variable p declares: its letter, bounded as p
 // is (by the bounds checkTypeParams finds; others it reports).
 func (p *TypeParam) variable() hm.TypeVariable {
-	tv := hm.TypeVariable([]rune(p.Name)[0])
+	tv := hm.NamedVar(p.Name)
 	for _, b := range p.Bounds {
 		if c, ok := lookupConstraint(b); ok {
 			tv = hm.Bound(tv, c.Constraint)
@@ -40,7 +71,7 @@ func formatTypeParams(params []*TypeParam) string {
 	}
 	parts := make([]string, len(params))
 	for i, p := range params {
-		parts[i] = p.Name
+		parts[i] = p.Variance.Mark() + p.Name
 		if len(p.Bounds) > 0 {
 			bounds := make([]string, len(p.Bounds))
 			for j, b := range p.Bounds {
@@ -138,8 +169,8 @@ func TypeParamsOf(types ...hm.Type) string {
 }
 
 // typeVarsOf visits the type variables t mentions, as its FreeTypeVar would,
-// but also inside an anonymous record type (`{{x: xs}}`'s), whose fields
-// FreeTypeVar doesn't look into. A bound weak variable is followed to its
+// inside anonymous record types (`{{x: xs}}`'s) too, guarding against a
+// record that holds itself. A bound weak variable is followed to its
 // binding.
 func typeVarsOf(t hm.Type, visit func(hm.TypeVariable)) {
 	seen := map[*Type]bool{}
@@ -196,7 +227,7 @@ func withTypeParams(ctx context.Context, params []*TypeParam) context.Context {
 	}
 	names := map[hm.TypeVariable]bool{}
 	for _, p := range params {
-		if r := []rune(p.Name); len(r) != 1 || r[0] < 'a' || r[0] > 'z' {
+		if !validTypeParamName(p.Name) {
 			continue // rejected by checkTypeParams
 		}
 		tv := p.variable()
@@ -214,6 +245,354 @@ func withTypeParams(ctx context.Context, params []*TypeParam) context.Context {
 		ctx = context.WithValue(ctx, scopedTypeVarsKey{}, kept)
 	}
 	return ctx
+}
+
+// bodyVars gives each of the written variables of a generic function's
+// signature a rigid variable of the function's own for the body, in skolem
+// and unskolem, in place of the rigid form of its letter (see skolemSubs).
+//
+// Variables written with one letter are that letter, so the rigid form of
+// one generic function's `a` would be every other's: a nested `inner[a]`'s
+// body would take a value of the enclosing `outer[a]`'s type for one of its
+// own (`inner[a](y: a!): [a!]! { [x, y] }` with outer's x), as would any
+// generic function's a value of another's that got to it some other way (a
+// local type's field, say), and its callers would then get it as whatever
+// type they picked. With variables of its own, the body takes only values of
+// its own types.
+//
+// A variable written like one of an enclosing generic function or type in
+// scope (`inner[a]` in `outer[a]`, a method's `m[a]` in `type Box[a]`, a
+// static's `a` in a generic type declared in a generic function, whose
+// letters the statics don't see) shadows it. Its body variable is named
+// after the function, `inner.a`, so that an error can tell the two apart;
+// callers still see the signature's `a`.
+func (f *FunctionBase) bodyVars(ctx context.Context, skolem, unskolem hm.Subs) {
+	prev, prevOwners := f.ownVars, f.owners
+	f.ownVars, f.shadowNotes, f.shadowedBy = nil, nil, nil
+	var owners map[hm.TypeVariable]*rigidOwner
+	defer func() { f.owners = owners }()
+	inScope := rigidVars(ctx)
+	name := f.declName
+	if name == "" {
+		name = "function"
+	}
+	kind := "type variable"
+	if len(f.typeParams) > 0 {
+		kind = "type parameter"
+	}
+	for tv, r := range skolem {
+		rigid, ok := r.(hm.TypeVariable)
+		if !ok || !tv.IsWritten() {
+			// A variable that isn't written is new already.
+			continue
+		}
+		letter := tv.Unbounded().String()
+		// The nearest declaration's is the one it shadows.
+		var shadowed *rigidVar
+		for i := len(inScope) - 1; i >= 0 && shadowed == nil; i-- {
+			if inScope[i].letter == letter {
+				shadowed = &inScope[i]
+			}
+		}
+		// Inferred again, the body keeps the variables it had.
+		own, ok := prev[tv]
+		if !ok {
+			named := tv
+			if shadowed != nil {
+				named = hm.NamedVar(name + "." + letter)
+				for _, c := range tv.Bounds() {
+					named = hm.Bound(named, c)
+				}
+			}
+			own = hm.Rigid(hm.Freshen(named))
+		}
+		if f.ownVars == nil {
+			f.ownVars = hm.NewSubs()
+		}
+		f.ownVars[tv] = own
+		ownTV := own.(hm.TypeVariable)
+		if owners == nil {
+			owners = map[hm.TypeVariable]*rigidOwner{}
+		}
+		owners[ownTV] = noteRigidOwner(prevOwners[ownTV], ownTV, name, kind, letter)
+		skolem[tv] = own
+		delete(unskolem, rigid)
+		unskolem[own.(hm.TypeVariable)] = tv
+		if shadowed != nil {
+			if f.shadowNotes == nil {
+				f.shadowNotes = map[string]string{}
+			}
+			f.shadowNotes[own.String()] = fmt.Sprintf("%s is %s's own %s %s, which shadows %s's %s: the two are different types",
+				own, name, kind, letter, ownerName(shadowed.owner), letter)
+			// The body may still have values of the shadowed variable,
+			// which what it declares of its own doesn't apply to.
+			// When an error names both, the note on its own says it all.
+			outer := shadowed.tv.String()
+			f.shadowNotes[outer] = fmt.Sprintf("%s here is %s's %s, not %s's own %s %s (%s), which shadows it",
+				outer, ownerName(shadowed.owner), letter, name, kind, letter, own)
+			if f.shadowedBy == nil {
+				f.shadowedBy = map[string]string{}
+			}
+			f.shadowedBy[outer] = own.String()
+		}
+	}
+}
+
+// rigidOwner says whose a rigid variable a generic function or type
+// declares is (`f's type parameter a`), for errors where two of them print
+// alike (see alikeVarsNote).
+type rigidOwner struct {
+	desc string
+}
+
+// rigidOwners finds each rigid variable's rigidOwner. Its declaration keeps
+// the rigidOwner alive (FunctionBase.owners, Type.paramOwners), and the
+// entry goes when it does, as a weak variable's cell does (hm.NewWeakVar):
+// re-checking code, as an editor does on every change, mints new variables
+// each time, and the ones of code no longer held aren't kept.
+var rigidOwners sync.Map // hm.TypeVariable (unbounded) -> weak.Pointer[rigidOwner]
+
+// rigidOwnerKey is what removes a rigidOwners entry once its rigidOwner is
+// gone, unless the variable has been given another since.
+type rigidOwnerKey struct {
+	tv hm.TypeVariable
+	wp weak.Pointer[rigidOwner]
+}
+
+// noteRigidOwner records whose tv is, reusing prev when it says so already.
+// The caller keeps what it returns as long as tv may be reported.
+func noteRigidOwner(prev *rigidOwner, tv hm.TypeVariable, owner, kind, letter string) *rigidOwner {
+	desc := fmt.Sprintf("%s's %s %s", ownerName(owner), kind, letter)
+	if prev != nil && prev.desc == desc {
+		return prev
+	}
+	key := tv.Unbounded()
+	e := &rigidOwner{desc: desc}
+	wp := weak.Make(e)
+	rigidOwners.Store(key, wp)
+	runtime.AddCleanup(e, func(k rigidOwnerKey) {
+		rigidOwners.CompareAndDelete(k.tv, k.wp)
+	}, rigidOwnerKey{key, wp})
+	return e
+}
+
+// ownerOf says whose the rigid variable tv is, if its declaration is held.
+func ownerOf(tv hm.TypeVariable) (string, bool) {
+	p, ok := rigidOwners.Load(tv.Unbounded())
+	if !ok {
+		return "", false
+	}
+	e := p.(weak.Pointer[rigidOwner]).Value()
+	if e == nil {
+		return "", false
+	}
+	return e.desc, true
+}
+
+// alikeVarsNote is a note, to append to an error about types, for when
+// they mention distinct rigid variables that print alike: two generic
+// functions' `a`s are different types (see bodyVars), which `cannot use a!
+// as a!` alone doesn't say. It is "" when there are none.
+func alikeVarsNote(types ...hm.Type) string {
+	byName := map[string][]hm.TypeVariable{}
+	var names []string
+	for _, t := range types {
+		typeVarsOf(t, func(tv hm.TypeVariable) {
+			if !tv.IsRigid() {
+				return
+			}
+			tv = tv.Unbounded()
+			name := tv.String()
+			if slices.Contains(byName[name], tv) {
+				return
+			}
+			if len(byName[name]) == 0 {
+				names = append(names, name)
+			}
+			byName[name] = append(byName[name], tv)
+		})
+	}
+	var notes strings.Builder
+	for _, name := range names {
+		vars := byName[name]
+		if len(vars) < 2 {
+			continue
+		}
+		owners := make([]string, len(vars))
+		for i, tv := range vars {
+			owners[i] = "another generic declaration's " + name
+			if o, ok := ownerOf(tv); ok {
+				owners[i] = o
+			}
+		}
+		// The same note however the types are passed, so that it is given
+		// once where two checks both see them.
+		slices.Sort(owners)
+		count := "two"
+		if len(vars) > 2 {
+			count = fmt.Sprint(len(vars))
+		}
+		fmt.Fprintf(&notes, "\n  - %s here is %s different types that print alike: %s", name, count, strings.Join(owners, ", and "))
+	}
+	return notes.String()
+}
+
+// withAlikeVars appends alikeVarsNote's note on types to err, if any.
+func withAlikeVars(err error, types ...hm.Type) error {
+	if err == nil {
+		return nil
+	}
+	if note := alikeVarsNote(types...); note != "" && !strings.Contains(err.Error(), note) {
+		return fmt.Errorf("%w%s", err, note)
+	}
+	return err
+}
+
+// writtenName is the name a rigid variable's declaration writes it with: a
+// function's own variable that shadows another is `inner.a` in errors (see
+// bodyVars), and declared `inner[a]`.
+func writtenName(tv hm.TypeVariable) string {
+	name := tv.Unbounded().String()
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		return name[i+1:]
+	}
+	return name
+}
+
+// ownerName is how a note names the declaration a rigid variable belongs to.
+func ownerName(owner string) string {
+	if owner == "" {
+		return "an enclosing function"
+	}
+	return owner
+}
+
+// explainShadowing adds, to each error of the function's body that mentions
+// a variable of its own that shadows an enclosing declaration's, which of the
+// two that is (see bodyVars). A generic type declared in a generic
+// function may take one of its letters too (`type Local[a]` in `f[a]`); its
+// parameter keeps the letter as its name, so an error mentioning the letter
+// in its methods, which ctx is the scope of, says it stands for two types.
+func (f *FunctionBase) explainShadowing(ctx context.Context, err error) error {
+	notes := maps.Clone(f.shadowNotes)
+	// A letter alone may be a word of the message too (`a value`), so a
+	// note on one needs it written as a type.
+	letters := map[string]bool{}
+	for name := range notes {
+		letters[name] = !strings.Contains(name, ".")
+	}
+	inScope := rigidVars(ctx)
+	for i := len(inScope) - 1; i >= 0; i-- {
+		inner := inScope[i]
+		name := inner.tv.String()
+		for j := i - 1; j >= 0; j-- {
+			if outer := inScope[j]; outer.tv.String() == name {
+				if _, done := notes[name]; !done {
+					if notes == nil {
+						notes = map[string]string{}
+					}
+					notes[name] = fmt.Sprintf("%s here may be either of two different types: %s's %s, or %s's %s, which it shadows",
+						name, ownerName(inner.owner), name, ownerName(outer.owner), name)
+					letters[name] = true
+				}
+				break
+			}
+		}
+	}
+	if len(notes) == 0 {
+		return err
+	}
+	names := slices.Sorted(maps.Keys(notes))
+	noted := noteInferErrors(err, func(msg string) string {
+		var lines strings.Builder
+		for _, name := range names {
+			if own, ok := f.shadowedBy[name]; ok && mentionsTypeVar(msg, own, false) {
+				continue
+			}
+			if letters[name] && strings.Contains(msg, "\n  - "+name+" here is ") && strings.Contains(msg, "different types that print alike") {
+				// alikeVarsNote said whose each is already.
+				continue
+			}
+			if note := notes[name]; mentionsTypeVar(msg, name, letters[name]) && !strings.Contains(msg, note) {
+				lines.WriteString("\n  - " + note)
+			}
+		}
+		return lines.String()
+	})
+	if noted == nil {
+		return err
+	}
+	return noted
+}
+
+// mentionsTypeVar reports whether msg names the type variable name, not
+// merely something longer that holds its name. asType has it count only
+// where it reads as a type: `a!`, `[a]`, `(a)`, `a, ...`, `type a: ...`.
+func mentionsTypeVar(msg, name string, asType bool) bool {
+	isWord := func(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+	for at := 0; ; {
+		i := strings.Index(msg[at:], name)
+		if i < 0 {
+			return false
+		}
+		start, end := at+i, at+i+len(name)
+		before, _ := utf8.DecodeLastRuneInString(msg[:start])
+		after, _ := utf8.DecodeRuneInString(msg[end:])
+		if (start == 0 || !(isWord(before) || before == '.')) && (end == len(msg) || !isWord(after)) {
+			// `[a: Numeric]` is a hint's declaration, not a type.
+			declared := before == '[' && after == ':'
+			if !asType || !declared && (before == '[' || strings.ContainsRune("!]),:", after)) {
+				return true
+			}
+		}
+		at = end
+	}
+}
+
+// noteInferErrors appends note's lines for each error err reports, given
+// its message, keeping where it was found: err may be one located error or
+// the several a block collected. It returns nil when there is nothing to
+// note.
+func noteInferErrors(err error, note func(msg string) string) error {
+	var many *InferenceErrors
+	var source *SourceError
+	var located *InferError
+	switch {
+	case errors.As(err, &many):
+		cp := *many
+		cp.Errors = slices.Clone(many.Errors)
+		changed := false
+		for i, e := range many.Errors {
+			if noted := noteInferErrors(e, note); noted != nil {
+				cp.Errors[i] = noted
+				changed = true
+			}
+		}
+		if !changed {
+			return nil
+		}
+		return &cp
+	case errors.As(err, &source):
+		inner := noteInferErrors(source.Inner, note)
+		if inner == nil {
+			return nil
+		}
+		cp := *source
+		cp.Inner = inner
+		return &cp
+	case errors.As(err, &located):
+		lines := note(located.Inner.Error())
+		if lines == "" {
+			return nil
+		}
+		cp := *located
+		cp.Inner = fmt.Errorf("%w%s", located.Inner, lines)
+		return &cp
+	}
+	if lines := note(err.Error()); lines != "" {
+		return fmt.Errorf("%w%s", err, lines)
+	}
+	return nil
 }
 
 // typeParamVars maps each declared type parameter in scope, by its letter,
@@ -234,11 +613,14 @@ func checkTypeParams(name string, params []*TypeParam, sig ...hm.Type) error {
 	}
 	declared := map[string]*TypeParam{}
 	for _, p := range params {
-		if r := []rune(p.Name); len(r) != 1 || r[0] < 'a' || r[0] > 'z' {
+		if !validTypeParamName(p.Name) {
 			return NewInferError(fmt.Errorf("type parameter %s: a type parameter is a single lowercase letter, like `a`", p.Name), p)
 		}
 		if _, dup := declared[p.Name]; dup {
 			return NewInferError(fmt.Errorf("type parameter %s is declared twice", p.Name), p)
+		}
+		if p.Variance != hm.Invariant {
+			return NewInferError(fmt.Errorf("type parameter %s%s: only a generic type's parameters have a variance; %s's are picked per call, so write %s", p.Variance.Mark(), p.Name, name, p.Name), p)
 		}
 		declared[p.Name] = p
 		for _, b := range p.Bounds {
@@ -314,6 +696,16 @@ func (l typeParamList) GetSourceLocation() *SourceLocation {
 // field's, a function-valued field's type is pinned by conforming.
 func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType) error {
 	skolem, _ := skolemSubs(ifaceFn)
+	// A variable written `a!` stands for nullable types only, for the
+	// interface's callers as for the implementation's (see
+	// instantiateCallee): its bare occurrences are the nullable a?, in both
+	// signatures, so an implementation whose own `b!` makes its result
+	// possibly null fits only an interface result that may be null too.
+	for tv := range hm.NonNullVars(ifaceFn) {
+		if r, ok := skolem[tv]; ok {
+			skolem[tv] = hm.Nullable(r)
+		}
+	}
 	rigid := ifaceFn.Apply(skolem).(*hm.FunctionType)
 	ifaceArgs, ok := rigid.Arg().(*RecordType)
 	if !ok {
@@ -330,10 +722,14 @@ func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionTy
 	for _, arg := range ifaceArgs.Fields {
 		provided[arg.Key] = true
 	}
+	if err := omittedRigidParam(implArgs, provided); err != nil {
+		return fmt.Errorf("field %q: the interface's callers leave out its extra arguments: %w", fieldName, err)
+	}
 	if omitted := omittedParamSubs(implArgs, provided); omitted != nil {
 		implFn = implFn.Apply(omitted).(*hm.FunctionType)
-		implArgs = implFn.Arg().(*RecordType)
 	}
+	implFn = fnValueType(implFn).(*hm.FunctionType)
+	implArgs = implFn.Arg().(*RecordType)
 	// Why a type doesn't fit: the interface's callers pick its variables.
 	forEvery := ""
 	if len(skolem) > 0 {

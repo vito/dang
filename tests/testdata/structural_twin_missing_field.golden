@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot use Square! (Shape from Lib as imported by the main program) as Shape! (Shape declared in the main program):
+  - missing field "perimeter"
+  [2m[34m--> errors/structural_twin_missing_field.dang:11:17[0m
+ [2m    |[0m
+ [2m  9 | }[0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0mlet s: Shape! = Lib.Square
+[2m                       [31m^^^^^^^^^^[0m
+ [2m 12 | [0m
+ [2m    |[0m
+

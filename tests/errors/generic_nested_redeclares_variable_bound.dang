@@ -1,0 +1,12 @@
+# A nested function's bound on its own `a` says nothing of the enclosing
+# function's `a`, which it shadows: x is of outer's `a`, and may be any
+# type, so it can't be doubled.
+let outer[a](x: a!): Int! {
+  let inner[a: Numeric](y: a!): Int! {
+    let z = x * 2
+    1
+  }
+  inner(1)
+}
+
+print(outer("s"))

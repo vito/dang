@@ -66,21 +66,25 @@ ObjectType   := '{{' (ObjectTypeField Sep)* ObjectTypeField? '}}'
 TypeVariable := [a-z]                           # single lowercase letter
 ```
 
-> `[a]` is shorthand for `List[a]`. `Map[a]` is a string-keyed map of `a` values
-> (only the built-in `List` and `Map` accept type arguments today).
+> `[a]` is shorthand for `List[a]`. `Map[a]` is a string-keyed map of `a` values.
+> A `type`, `interface` or `union` declaring type parameters takes arguments
+> the same way: `Box[Int!]` (see [#generics]).
 
 A function or method declaration may list its type parameters right after
-its name (see [#type-params]):
+its name (see [#type-params]), and a `type`, `interface` or `union`
+declaration after its name, where a parameter may also be marked with a
+variance (see [#declared-variance]):
 
 ```
-TypeParamList := '[' TypeParam (Sep TypeParam)* Sep? ']'   # immediately after the name: f[a, k: Ordered](...), and on an interface member header
-TypeParam     := Word (':' Bound ('&' Bound)*)?           # a single lowercase letter
+TypeParamList := '[' TypeParam (Sep TypeParam)* Sep? ']'   # immediately after the name: f[a, k: Ordered](...), type Step[+s, m], and on an interface member header
+TypeParam     := ('+' | '-')? Word (':' Bound ('&' Bound)*)?   # a single lowercase letter
 Bound         := NamedType                                # Ordered or Numeric
 ```
 
 > The grammar reads a parameter as a word and a bound as a type name; a
 > parameter must be one lowercase letter, and the bounds are `Ordered` and
-> `Numeric`.
+> `Numeric`. Only a type's, interface's or union's parameters take `+`
+> (covariant) or `-` (contravariant).
 
 Each form in use:
 

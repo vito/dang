@@ -1,0 +1,13 @@
+# A type's own parameter bound is checked where the type is built: a P has
+# no order, so it can't be a Ranked's value.
+type Ranked[a: Ordered] {
+  value: a!
+
+  above(other: a!): Boolean! { value > other }
+}
+
+type P {
+  n: Int!
+}
+
+let r = Ranked(P(1))

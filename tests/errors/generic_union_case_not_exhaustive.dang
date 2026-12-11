@@ -1,0 +1,15 @@
+type Lft[a] {
+  value: a
+}
+
+type Rgt[b] {
+  value: b
+}
+
+union Either[a, b] = Lft[a] | Rgt[b]
+
+describe(r: Either[String!, Int!]!): String! {
+  case (r) {
+    rt: Rgt[Int!]! => "right"
+  }
+}

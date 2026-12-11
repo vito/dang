@@ -1,0 +1,10 @@
+# a `case` that may match nothing is null then, which is no a.
+pick[a](v: a, c: Boolean!): [a]! {
+  if (v != null) {
+    [case (c) {
+      true => v
+    }]
+  } else {
+    [v]
+  }
+}

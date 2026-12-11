@@ -1,0 +1,8 @@
+# `v` narrowed to a!, merged with null, is no a: a caller may pick String!.
+single[a](v: a): [a]! {
+  if (v != null) {
+    [v, null]
+  } else {
+    [v]
+  }
+}

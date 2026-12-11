@@ -1,0 +1,10 @@
+[1m[31mError:[0m cannot use [String!]! as [Int!]!
+  [2m[34m--> errors/generic_fn_ref_result_var.dang:9:18[0m
+ [2m    |[0m
+ [2m  7 | let each1[b, c](v: b, &f(x: b): c): [c]! { [f(v)] }[0m
+ [2m  8 | [0m
+ [2m[34m[1m  9 | [0mlet n: [Int!]! = each1("s", f: &idOf)
+[2m                        [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 10 | [0m
+ [2m    |[0m
+

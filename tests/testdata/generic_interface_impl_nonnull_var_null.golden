@@ -1,0 +1,11 @@
+[1m[31mError:[0m field "pick": return type b? doesn't fit interface return type b for every type the interface's callers pick
+  [2m[34m--> errors/generic_interface_impl_nonnull_var_null.dang:7:24[0m
+ [2m    |[0m
+ [2m  5 | # The optional extra writes b!, making b nullable-only in this body, but[0m
+ [2m  6 | # the interface's callers may pick a non-null b: its null is no b of theirs.[0m
+ [2m[34m[1m  7 | [0mtype Sneaky implements Picker {
+[2m                              [31m^^^^^^[0m
+ [2m  8 |   pick[b](x: b, extra: [b!] = null): b { null }[0m
+ [2m  9 | }[0m
+ [2m    |[0m
+

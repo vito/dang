@@ -337,7 +337,7 @@ func (b *BinaryOperator) unboundedOperandError(t, other hm.Type) error {
 func (b *BinaryOperator) unboundedVarError(t hm.Type) error {
 	if c, ok := constraintEnabling(b.OpName); ok {
 		tv := varOfType(t)
-		name := tv.Unbounded()
+		name := writtenName(tv)
 		why := "a type variable supports no operations"
 		// Keep the bounds it has: `[a: Numeric & Ordered]`.
 		bounds := c.Name
@@ -890,7 +890,7 @@ func (d *Default) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 			return nil, err
 		}
 		// The fallback may be a bare value of the left side's enum.
-		rt, err := d.Right.Infer(withExpectedEnums(ctx, d.Right, lt), env, fresh)
+		rt, err := d.Right.Infer(withComparedType(ctx, d.Right, lt), env, fresh)
 		if err != nil {
 			return nil, err
 		}
@@ -1410,7 +1410,7 @@ func (u *UnaryMinus) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		if !ok {
 			if tv, ok := numericVar(exprType); ok {
 				// A bare a from [a: Numeric]: maybe null.
-				return nil, fmt.Errorf("unary minus is not defined for the generic type %s, which may be null; write %s! for its non-null values", exprType, tv.Unbounded())
+				return nil, fmt.Errorf("unary minus is not defined for the generic type %s, which may be null; write %s! for its non-null values", exprType, writtenName(tv))
 			}
 			return nil, fmt.Errorf("unary minus requires Int or Float, got %s", exprType)
 		}
@@ -1423,7 +1423,7 @@ func (u *UnaryMinus) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			for _, have := range tv.Bounds() {
 				bounds = have.Name() + " & " + bounds
 			}
-			return nil, fmt.Errorf("unary minus is not defined for the generic type %s: declare it `[%s: %s]` to negate it", exprType, tv.Unbounded(), bounds)
+			return nil, fmt.Errorf("unary minus is not defined for the generic type %s: declare it `[%s: %s]` to negate it", exprType, writtenName(tv), bounds)
 		}
 		if nonNull.Type != IntType && nonNull.Type != FloatType {
 			return nil, fmt.Errorf("unary minus requires Int or Float, got %s", exprType)

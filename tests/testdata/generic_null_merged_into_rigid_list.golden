@@ -1,0 +1,10 @@
+[1m[31mError:[0m return type mismatch: declared [a]!, inferred [a?]!
+  [2m[34m--> errors/generic_null_merged_into_rigid_list.dang:2:23[0m
+ [2m    |[0m
+ [2m  1 | # `v` narrowed to a!, merged with null, is no a: a caller may pick String!.[0m
+ [2m[34m[1m  2 | [0msingle[a](v: a): [a]! {
+[2m                             [31m^[0m
+ [2m  3 |   if (v != null) {[0m
+ [2m  4 |     [v, null][0m
+ [2m    |[0m
+

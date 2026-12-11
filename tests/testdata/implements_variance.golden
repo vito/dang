@@ -1,0 +1,10 @@
+[1m[31mError:[0m Cell can't be covariant in a: it implements Slot[a], where a occurs in an invariant position
+  [2m[34m--> errors/implements_variance.dang:3:26[0m
+ [2m    |[0m
+ [2m  1 | interface Slot[a] {}[0m
+ [2m  2 | [0m
+ [2m[34m[1m  3 | [0mtype Cell[+a] implements Slot[a] {}
+[2m                                [31m^^^^[0m
+ [2m  4 | [0m
+ [2m    |[0m
+

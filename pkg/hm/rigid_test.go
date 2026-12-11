@@ -49,6 +49,28 @@ func TestRigidVariablesStayNonNullable(t *testing.T) {
 	}
 }
 
+// The nullable form of a! is a?, not a: merging a value of a! with null
+// gives an a?, which is no a, as a may stand for a non-null type.
+func TestNullableFormOfNonNullVariable(t *testing.T) {
+	a := Rigid(TypeVariable('a'))
+	if got := Nullable(NonNullType{Type: a}); !got.Eq(NullableTypeVariable{TypeVariable: a}) {
+		t.Errorf("Nullable(a!) = %s, want a?", got)
+	}
+	null := NullableTypeVariable{TypeVariable: FreshVar(0)}
+	for _, pair := range [][2]Type{{NonNullType{Type: a}, null}, {null, NonNullType{Type: a}}} {
+		merged, _, err := MergeTypes(pair[0], pair[1])
+		if err != nil {
+			t.Fatalf("merging %s and %s: %v", pair[0], pair[1], err)
+		}
+		if !merged.Eq(NullableTypeVariable{TypeVariable: a}) {
+			t.Errorf("merging %s and %s = %s, want a?", pair[0], pair[1], merged)
+		}
+		if IsSubtypeOf(merged, a) {
+			t.Errorf("merging %s and %s gave %s, which fits a", pair[0], pair[1], merged)
+		}
+	}
+}
+
 // A value where a flexible variable's nullable form a? is wanted makes a
 // its non-null form: a parameter `x: a = null` takes an a or nothing, so an
 // argument that may be null says a is what it is when it isn't.

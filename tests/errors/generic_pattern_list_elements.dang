@@ -1,0 +1,15 @@
+type Box[a] {
+  value: a
+}
+
+wrap[a](v: a): [Box[a]!]! { [Box(v)] }
+
+# Where the element type a list recorded doesn't settle an arm, its elements
+# do, and they don't tell a Box[String!] from a Box[Int!].
+describe(flag: Boolean!): String! {
+  let v = if (flag) { wrap("hi") } else { wrap(4) }
+  case (v) {
+    xs: [Box[String!]!]! => "strings"
+    xs: [Box[Int!]!]! => "ints"
+  }
+}

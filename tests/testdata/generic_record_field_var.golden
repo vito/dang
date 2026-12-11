@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot use String as Int
+  [2m[34m--> errors/generic_record_field_var.dang:9:21[0m
+ [2m    |[0m
+ [2m  7 | let g2[a](x: a!, y: {{b: a!}}!): a! { y.b }[0m
+ [2m  8 | [0m
+ [2m[34m[1m  9 | [0mlet n: Int! = g2(1, rec2("hi"))
+[2m                           [31m^^^^^^^^^^[0m
+ [2m 10 | print(n + 1)[0m
+ [2m 11 | [0m
+ [2m    |[0m
+

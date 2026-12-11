@@ -3,7 +3,9 @@ package dang
 import (
 	"bytes"
 	"context"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/vito/dang/v2/pkg/hm"
@@ -121,6 +123,25 @@ func TestFreshVarsAcrossFreshers(t *testing.T) {
 		}
 	}
 	require.Equal(t, "0\n1\n", out.String())
+}
+
+// TestRigidOwnersGoWithTheirDeclarations checks that what is noted of a
+// generic declaration's rigid variables, for errors, is dropped once the
+// declaration is: an editor checks code again on every change, minting new
+// variables each time.
+func TestRigidOwnersGoWithTheirDeclarations(t *testing.T) {
+	tv := hm.Rigid(hm.Freshen(hm.NamedVar("a")))
+	owner := noteRigidOwner(nil, tv, "f", "type parameter", "a")
+	desc, ok := ownerOf(tv)
+	require.True(t, ok)
+	require.Equal(t, "f's type parameter a", desc)
+	require.Same(t, owner, noteRigidOwner(owner, tv, "f", "type parameter", "a"))
+	// owner isn't used past here, so nothing holds it any more.
+	require.Eventually(t, func() bool {
+		runtime.GC()
+		_, held := rigidOwners.Load(tv.Unbounded())
+		return !held
+	}, 5*time.Second, 10*time.Millisecond)
 }
 
 // TestAnonymousRecordsCompareUpToRenaming pins down anonymous record types,

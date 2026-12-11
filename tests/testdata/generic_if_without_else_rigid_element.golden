@@ -1,0 +1,9 @@
+[1m[31mError:[0m return type mismatch: declared [a]!, inferred [a?]!
+  [2m[34m--> errors/generic_if_without_else_rigid_element.dang:2:35[0m
+ [2m    |[0m
+ [2m  1 | # an `if` without `else` may be null, so its a! is an a? there.[0m
+ [2m[34m[1m  2 | [0mmaybe[a](v: a, c: Boolean!): [a]! { [if (c) { v! }] }
+[2m                                         [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m  3 | [0m
+ [2m    |[0m
+
