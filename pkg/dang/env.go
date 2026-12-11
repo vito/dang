@@ -315,6 +315,13 @@ type Type struct {
 	// ctorVars are the flexible variables a generic type's constructor
 	// signature has for its parameters.
 	ctorVars []hm.TypeVariable
+
+	// record marks an anonymous record type: a `{{ }}` literal's or
+	// selection's, or one written `{{b: Int!}}`. It is its fields' types
+	// and nothing else, so they are part of it for substitution and
+	// unification (see record_type.go). No other unnamed *Type is: a
+	// scope's bindings are not what the scope is.
+	record bool
 }
 
 func NewType(name string, kind Kind) *Type {
@@ -902,14 +909,12 @@ func (e *Type) Apply(subs hm.Subs) hm.Substitutable {
 	if e.origin != nil {
 		return e.instanceApply(subs)
 	}
-	if len(subs) == 0 || len(e.FreeTypeVar()) == 0 {
-		return e
+	if e.record {
+		return e.recordApply(subs)
 	}
-	retVal := e.Clone().(*Type)
-	for _, v := range retVal.vars {
-		v.Apply(subs)
-	}
-	return retVal
+	// A named type's members, like a scope's bindings, are its own: no
+	// substitution reaches them.
+	return e
 }
 
 func (e *Type) FreeTypeVar() hm.TypeVarSet {
@@ -917,9 +922,12 @@ func (e *Type) FreeTypeVar() hm.TypeVarSet {
 	for _, a := range e.typeArgs {
 		retVal = a.FreeTypeVar().Union(retVal)
 	}
-	// for _, v := range e.vars {
-	// 	retVal = v.FreeTypeVar().Union(retVal)
-	// }
+	if e.record {
+		// An anonymous record is its fields' types.
+		for _, v := range e.vars {
+			retVal = v.FreeTypeVar().Union(retVal)
+		}
+	}
 	return retVal
 }
 
@@ -1419,26 +1427,42 @@ var _ hm.Type = (*Type)(nil)
 func (t *Type) Name() string                                  { return t.Named }
 func (t *Type) Normalize(k, v hm.TypeVarSet) (hm.Type, error) { return t, nil }
 
-// Types returns an instance's type arguments, so that walks over a type's
-// components (free variables, canonical renaming) reach them. Unification
-// never pairs them up by position: it handles instances itself (see
-// hm.Applied).
-func (t *Type) Types() hm.Types { return t.typeArgs }
+// Types returns an instance's type arguments, or an anonymous record's field
+// types, so that walks over a type's components (free variables, canonical
+// renaming) reach them. Unification never pairs them up by position: it
+// handles instances and records itself (see hm.Applied).
+func (t *Type) Types() hm.Types {
+	if t.record {
+		_, fields := t.recordConstructor()
+		return fields
+	}
+	return t.typeArgs
+}
 
-// TypeConstructor implements hm.Applied for generic instances.
+// TypeConstructor implements hm.Applied for generic instances, and for
+// anonymous records (see recordConstructor).
 func (t *Type) TypeConstructor() (any, []hm.Type) {
 	if t.origin == nil {
+		if t.record {
+			return t.recordConstructor()
+		}
 		return nil, nil
 	}
 	return t.origin, t.typeArgs
 }
 
 // ArgVariances implements hm.Variant: an instance varies with its
-// arguments as its origin declares.
+// arguments as its origin declares. (A record's fields are invariant.)
 func (t *Type) ArgVariances() []hm.Variance { return t.Origin().variances }
 
-// Reapply implements hm.Reapplied: the instance of t's origin for args.
-func (t *Type) Reapply(args []hm.Type) hm.Type { return t.Origin().Instantiate(args) }
+// Reapply implements hm.Reapplied: the instance of t's origin for args, or
+// the record of t's fields with args for their types.
+func (t *Type) Reapply(args []hm.Type) hm.Type {
+	if t.record {
+		return t.recordOf(args)
+	}
+	return t.Origin().Instantiate(args)
+}
 
 func (t *Type) String() string {
 	if t.origin != nil {
@@ -1498,13 +1522,13 @@ func (t *Type) Eq(other hm.Type) bool {
 			return false
 		}
 	}
-	// Unnamed modules (anonymous record-like modules) use structural equality
-	// up to a renaming of their variables: two `{{xs: []}}`s, or a `{{x: []}}`
-	// and a `{{x: [a]!}}` parameter, are typed with variables of their own.
-	// Anonymous record types hold no free variables to substitute (see
-	// FreeTypeVar), so this is also what lets such an argument meet such a
-	// parameter.
-	return hm.EqIgnoringIDs(t.AsRecord(), otherMod.AsRecord())
+	// Unnamed modules (anonymous record-like modules) use structural
+	// equality: the same fields, of the very same types. Two records typed
+	// with variables of their own (two `{{xs: []}}`s, or a `{{x: []}}` and a
+	// `{{x: [a]!}}` parameter) are not equal, but unify, field by field (see
+	// record_type.go): a variable in a record's field is bound like any
+	// other, never taken for another just because the shapes agree.
+	return t.AsRecord().Eq(otherMod.AsRecord())
 }
 
 func (t *Type) Supertypes() []hm.Type {

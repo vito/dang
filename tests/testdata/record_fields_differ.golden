@@ -1,7 +1,6 @@
 [1m[31mError:[0m cannot use {c: Int!, d: Boolean!, xs: [_a]!}! as {c: Int, e: String!, xs: [Int!]!}!:
   - field "c": type Int! is not Int, and a record's field types must match exactly; give the field its type where the record is built (`c: ... :: Int`)
   - missing field "e"
-  - field "xs": type [_a]! is not [Int!]!, and a record's field types must match exactly; give the field its type where the record is built (`xs: ... :: [Int!]!`)
   - unexpected field "d"
   [2m[34m--> errors/record_fields_differ.dang:4:47[0m
  [2m    |[0m

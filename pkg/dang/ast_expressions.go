@@ -2726,7 +2726,7 @@ func (o *ObjectSelection) inferSelectionType(ctx context.Context, receiverType h
 		return nil, fmt.Errorf("ObjectSelection.inferSelectionType: expected NonNullType or TypeScope, got %T", receiverType)
 	}
 
-	mod := NewType("", ObjectKind)
+	mod := newRecordType()
 	for _, field := range o.Fields {
 		// Selected fields (and list elements) evaluate concurrently.
 		fieldType, err := o.inferFieldType(withFieldFrame(ctx, nil), field, rec, env, fresh)

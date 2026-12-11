@@ -687,7 +687,7 @@ func objectFieldOrder(o *ObjectLiteral) ([]int, error) {
 }
 
 func (o *ObjectLiteral) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	mod := NewType("", ObjectKind)
+	mod := newRecordType()
 	inferTypeScope := &OverlayTypeScope{
 		primary: mod,
 		lexical: env.(TypeScope),

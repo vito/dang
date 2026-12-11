@@ -166,8 +166,8 @@ func TypeParamsOf(types ...hm.Type) string {
 }
 
 // typeVarsOf visits the type variables t mentions, as its FreeTypeVar would,
-// but also inside an anonymous record type (`{{x: xs}}`'s), whose fields
-// FreeTypeVar doesn't look into. A bound weak variable is followed to its
+// inside anonymous record types (`{{x: xs}}`'s) too, guarding against a
+// record that holds itself. A bound weak variable is followed to its
 // binding.
 func typeVarsOf(t hm.Type, visit func(hm.TypeVariable)) {
 	seen := map[*Type]bool{}

@@ -1,6 +1,7 @@
-# A record held in a binding keeps the field types its literal inferred: a
-# null's is not yet known, so it isn't the Int the declared record wants. The
-# error names the field and its type, rather than printing the same record
-# twice.
+# A record held in a binding has one type. A field whose type its literal
+# left unknown (a null's) is pinned by the first use that says what it is, as
+# an empty list's elements are, and is that type from then on: the record is
+# no record of another field type too.
 let held = {{c: null}}
 let r: {{c: Int}}! = held
+let s: {{c: String}}! = held

@@ -876,7 +876,9 @@ func diagnoseRecord(have, want *Type) []string {
 		haveType, _ := haveScheme.Type()
 		wantType, _ := field.Value.Type()
 		haveType, wantType = hm.ResolveWeak(haveType), hm.ResolveWeak(wantType)
-		if hm.EqIgnoringIDs(haveType, wantType) {
+		if hm.EqIgnoringIDs(haveType, wantType) || sameTypeFor(haveType, wantType) {
+			// The same type, or one for what the field's unknowns may
+			// still be (an empty list's elements): not this field's fault.
 			continue
 		}
 		haveStr, wantStr := twinStrings(haveType, wantType)

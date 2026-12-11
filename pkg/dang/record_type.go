@@ -1,0 +1,125 @@
+package dang
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/vito/dang/v2/pkg/hm"
+)
+
+// Anonymous record types, `{{b: Int!}}`.
+//
+// A record type is a *Type with no name (see Type.record) whose bindings
+// are its fields. Unlike a named type's members, which belong to the type's
+// declaration, a record's field types are the record type: `{{b: a!}}` in a
+// generic signature holds the signature's `a`. So they take part wherever a
+// type's variables do:
+//
+//   - FreeTypeVar reports the fields' variables, so a call instantiates
+//     them with the rest of the callee's signature (instantiateCallee), the
+//     body sees them rigid (skolemSubs), and a binding makes them weak;
+//   - Apply substitutes into the fields, giving a new record type when that
+//     changes any (and the same one otherwise);
+//   - unification pairs two records of the same field names field by field
+//     (hm.Applied), each pair the same type: a record's field types must
+//     match exactly, as a generic type's arguments must.
+//
+// Without that, a variable in a record's field was never bound: `g(x: a!,
+// y: {{b: a!}}!): a!` took a `{{b: a!}}` built for a String! along with an
+// Int!, and returned the String! as an Int!.
+
+// newRecordType returns an anonymous record type with no fields yet.
+func newRecordType() *Type {
+	return &Type{Kind: ObjectKind, record: true}
+}
+
+// recordShape is what two anonymous records must share to be the same type
+// for some field types: their field names. It is the records' type
+// constructor (see hm.Applied), with the field types as its arguments.
+type recordShape string
+
+// recordConstructor returns the record's shape and its field types, in the
+// order of the field names: the same order for every record of the shape.
+func (t *Type) recordConstructor() (any, []hm.Type) {
+	names := make([]string, 0, len(t.vars))
+	for name := range t.vars {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	var fields []hm.Type
+	if len(names) > 0 {
+		fields = make([]hm.Type, len(names))
+	}
+	for i, name := range names {
+		fields[i], _ = t.vars[name].Type()
+	}
+	return recordShape(strings.Join(names, "\x00")), fields
+}
+
+// recordOf returns the record of t's fields with types for their types,
+// given in the order recordConstructor lists them.
+func (t *Type) recordOf(types []hm.Type) *Type {
+	names := make([]string, 0, len(t.vars))
+	for name := range t.vars {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	vars := make(map[string]*hm.Scheme, len(names))
+	for i, name := range names {
+		vars[name] = t.vars[name]
+		if i < len(types) {
+			vars[name] = hm.NewScheme(t.vars[name].TypeVars(), types[i])
+		}
+	}
+	return t.withFields(vars)
+}
+
+// withFields returns a copy of the record t whose fields are typed by
+// vars: the same fields, in the same order, as public and as documented.
+func (t *Type) withFields(vars map[string]*hm.Scheme) *Type {
+	cp := *t
+	cp.vars = vars
+	cp.varOrder = slices.Clone(t.varOrder)
+	return &cp
+}
+
+// sameTypeFor reports whether have and want are the same type for some
+// types of their unknowns, as two records' fields of one name must be to
+// unify: each fits the other. It is a question: it binds nothing.
+func sameTypeFor(have, want hm.Type) bool {
+	subs, err := hm.AssignableUncommitted(have, want)
+	if err != nil {
+		return false
+	}
+	_, err = hm.AssignableUncommitted(want.Apply(subs).(hm.Type), have.Apply(subs).(hm.Type))
+	return err == nil
+}
+
+// recordApply substitutes into the record's field types. It returns t
+// itself when that changes nothing, so a record with nothing to substitute
+// keeps its identity.
+func (t *Type) recordApply(subs hm.Subs) *Type {
+	if len(subs) == 0 {
+		return t
+	}
+	var vars map[string]*hm.Scheme
+	for name, scheme := range t.vars {
+		before, _ := scheme.Type()
+		applied := scheme.Apply(subs).(*hm.Scheme)
+		after, _ := applied.Type()
+		if before.Eq(after) && after.Eq(before) {
+			continue
+		}
+		if vars == nil {
+			vars = make(map[string]*hm.Scheme, len(t.vars))
+			for n, s := range t.vars {
+				vars[n] = s
+			}
+		}
+		vars[name] = applied
+	}
+	if vars == nil {
+		return t
+	}
+	return t.withFields(vars)
+}

@@ -168,4 +168,78 @@ slotKind(shut: Boolean!): String! {
 assert { slotKind(false) == "open" }
 assert { slotKind(true) == "slots" }
 
+# An anonymous record's field types are part of the signature that writes
+# them: each call instantiates their variables with the rest.
+rec2[a](v: a!): {{b: a!}}! { {{b: v}} }
+
+pickB[a](x: a!, y: {{b: a!}}!): a! { y.b }
+
+let viaRec: {{b: String!}}! = rec2("hi")
+assert { viaRec.b + "!" == "hi!" }
+assert { pickB(1, rec2(2)) + 1 == 3 }
+assert { pickB("x", {{b: "y"}}) == "y" }
+
+# A generic type's method returning a record reads for the instance.
+type Maker[a] {
+  item: a
+
+  rec: {{b: Box[a]!}}! { {{b: Box(item)}} }
+
+  pairWith[b](p: {{other: b!, mine: a}}!): {{l: a, r: b!}}! {
+    {{l: p.mine, r: p.other}}
+  }
+}
+
+let made = Maker("hi").rec
+assert {
+  case (made) {
+    r: {{b: Box[String!]!}}! => r.b.value == "hi"
+  }
+}
+let paired: {{l: Int!, r: String!}}! = Maker(1).pairWith({{other: "s", mine: 2}})
+assert { paired.r + toString(paired.l) == "s2" }
+
+type Kitten {
+  name: String! = "tom"
+}
+
+recOf[a](x: a!): {{items: [a!]!}}! { {{items: [x]}} }
+
+assert {
+  case (recOf(Kitten).items) {
+    ks: [Kitten!]! => ks[0]!.name == "tom"
+  }
+}
+
+# Records in lists, maps, other records and a block's parameters.
+firstB[a](rs: [{{b: a!}}!]!, d: a!): a! { (rs[0] ?? {{b: d}}).b }
+
+assert { firstB([{{b: 1}}, {{b: 2}}], 0) == 1 }
+assert { firstB([], 7) == 7 }
+
+innerB[a](r: {{o: {{b: a!}}!}}!): a! { r.o.b }
+
+assert { innerB({{o: {{b: "deep"}}}}) + "!" == "deep!" }
+
+mapB[a](m: Map[{{b: a!}}!]!, d: a!): a! { (m["k"] ?? {{b: d}}).b }
+
+assert { mapB(["k": {{b: 3}}], 0) + 1 == 4 }
+
+eachRec[a, b](xs: [a!]!, &f(r: {{item: a!, idx: Int!}}!): b!): [b!]! {
+  xs.map { x => f({{item: x, idx: 0}}) }
+}
+
+assert { eachRec([1, 2]) { r => r.item + 1 } == [2, 3] }
+assert { eachRec(["a"]) { r => r.item + "!" } == ["a!"] }
+
+wrapAll[a](xs: [a!]!): [{{v: a!}}!]! { xs.map { x => {{v: x}} } }
+
+let wrappedAll: [{{v: String!}}!]! = wrapAll(["a"])
+assert { wrappedAll[0]!.v + "!" == "a!" }
+
+# A record held in a binding whose field type is still unknown is pinned by
+# its first use, as an empty list is.
+let pending = {{xs: []}}
+assert { pending.xs + [1] == [1] }
+
 print("generic types ok")
