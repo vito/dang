@@ -1,0 +1,97 @@
+# HTML's tag functions take their event handlers by name.
+import HTML
+
+type Draft { text: String! }
+type Add {}
+type Cancel {}
+union Msg = Draft | Add | Cancel
+
+# What an element's handlers make of an event of each type, in order.
+let decoded(n: Node[Msg!]!, e: Event!): [Msg!]! {
+  case (n) {
+    el: Element[Msg!]! => el.on.filter { h => h.takes(e) }.map { h => h.decode(e) }
+    else => []
+  }
+}
+
+let events(n: Node[Msg!]!): [String!]! {
+  case (n) {
+    el: Element[Msg!]! => el.on.map { h => h.event }
+    else => []
+  }
+}
+
+# A message, or a block making one of what the event carries.
+let field: Node[Msg!]! = input(value: "x", onInput: { v => Draft(v) })
+assert { decoded(field, Event("input", value: "hi")) == [Draft("hi")] }
+
+# A constructor (or any function) for a handler takes the handler's
+# parameter names: `onInput: Draft` is `onInput: { v => Draft(v) }`.
+let made: Node[Msg!]! = input(value: "x", onInput: Draft)
+assert { decoded(made, Event("input", value: "hi")) == [Draft("hi")] }
+
+# Without an expected type, the constructor's result is the element's
+# message type.
+let alone = input(value: "x", onInput: Draft)
+let drafts: Element[Draft!]! = alone
+assert { drafts.on.map { h => h.decode(Event("input", value: "yo")) } == [Draft("yo")] }
+
+# A tag without children, input or textarea, takes its onInput as its
+# trailing block, after the call.
+let typed: Node[Msg!]! = input(value: "x") { v => Draft(v) }
+assert { decoded(typed, Event("input", value: "hi")) == [Draft("hi")] }
+
+let note: Node[Msg!]! = textarea("draft", rows: 3) { v => Draft(v + "!") }
+assert { decoded(note, Event("input", value: "hi")) == [Draft("hi!")] }
+assert { note.render == "<textarea rows=\"3\">draft</textarea>" }
+
+let box: Node[Msg!]! = input(type: CHECKBOX, onCheck: { c => if (c) { Add } else { Cancel } })
+assert { decoded(box, Event("change", checked: true)) == [Add] }
+
+let form1: Node[Msg!]! = form(onSubmit: Add) { [] }
+assert { decoded(form1, Event("submit")) == [Add] }
+
+# Keydown takes a message per key.
+let keys: Node[Msg!]! = input(onKeydown: ["Escape": Cancel, "Enter": Add])
+assert { decoded(keys, Event("keydown", key: "Enter")) == [Add] }
+assert { decoded(keys, Event("keydown", key: "a")) == [] }
+
+# Markup without handlers fits any view, bound to a local or made by a
+# function generic in its messages.
+let still = p("static")
+
+card[m](title: String!): Element[m]! { article { [h2(title)] } }
+
+let page: Node[Msg!]! = div { [still, card("t"), button("+", onClick: Add)] }
+assert { events(page) == [] }
+
+# A message that may be null attaches a handler only when it isn't.
+let toggle(open: Boolean!): Node[Msg!]! {
+  button("x", onClick: if (open) { Cancel } else { null })
+}
+
+assert { events(toggle(true)) == ["click"] }
+assert { events(toggle(false)) == [] }
+
+# A component may take an optional message of its own and pass it on.
+let closer[m](onClose: m = null): Node[m]! {
+  let b = button("x", onClick: onClose)
+  div { [b] }
+}
+
+let closable: Node[Msg!]! = closer(onClose: Cancel)
+let plain: Node[Msg!]! = closer
+
+assert { plain.render == "<div><button>x</button></div>" }
+assert { closable.render == plain.render }
+
+# Field events bubble: a group of fields may handle them.
+let group: Node[Msg!]! = fieldset(onChange: { v => Draft(v) }) { [input(type: RADIO, value: "a")] }
+assert { decoded(group, Event("change", value: "a")) == [Draft("a")] }
+
+# onChange and onCheck would both handle a change: an element takes one.
+let both: Node[Msg!]! { input(onChange: { v => Draft(v) }, onCheck: { c => Add }) }
+
+assert { (both rescue null) == null }
+
+print("HTML handler tests passed!")
