@@ -434,6 +434,9 @@ func assertNodeString(node Node) (string, bool) {
 		b.WriteString(delim)
 		return b.String(), true
 	case *Int:
+		if n.Text != "" {
+			return n.Text, true
+		}
 		return fmt.Sprintf("%d", n.Value), true
 	case *Float:
 		if n.Text != "" {

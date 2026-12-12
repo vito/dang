@@ -2254,6 +2254,10 @@
         {
           "type": "non_zero_decimal_digit",
           "named": true
+        },
+        {
+          "type": "octal_int_token",
+          "named": true
         }
       ]
     }
@@ -5491,6 +5495,10 @@
   },
   {
     "type": "null_token",
+    "named": true
+  },
+  {
+    "type": "octal_int_token",
     "named": true
   },
   {

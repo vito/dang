@@ -1,0 +1,17 @@
+# Octal Int literals: 0o followed by octal digits
+
+assert { 0o755 == 493 }
+assert { 0o644 == 420 }
+assert { 0o0 == 0 }
+assert { 0o0600 == 384 }
+assert { 0o17 + 1 == 16 }
+assert { -0o10 == -8 }
+
+# The largest Int
+assert { 0o777777777777777777777 == 9223372036854775807 }
+
+let mode: Int! = 0o700
+assert { mode == 448 }
+assert { [0o1, 0o2, 0o4] == [1, 2, 4] }
+
+print("Octal literal tests passed!")

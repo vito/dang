@@ -996,16 +996,29 @@ Float <- ((('0' / NonZeroDecimalDigit DecimalDigit*) '.' DecimalDigit+ Exponent?
   }, nil
 }
 
-Int <- ('0' / NonZeroDecimalDigit DecimalDigit*) {
-  value, err := strconv.ParseInt(string(c.text), 10, 64)
+Int <- (OctalIntToken / '0' / NonZeroDecimalDigit DecimalDigit*) {
+  text := string(c.text)
+  digits, base := text, 10
+  if octal, ok := strings.CutPrefix(text, "0o"); ok {
+    digits, base = octal, 8
+    if i := strings.IndexAny(digits, "89"); i >= 0 {
+      c.reject(c.Loc(), fmt.Sprintf("invalid digit %q in octal literal", digits[i]))
+    }
+  }
+  value, err := strconv.ParseInt(digits, base, 64)
   if err != nil {
     c.reject(c.Loc(), "integer literal out of range")
   }
   return &Int{
     Value: value,
+    Text:  text,
     Loc: c.Loc(),
   }, nil
 }
+
+// An octal Int, e.g. 0o755. It takes the decimal digits 8 and 9 too, so that
+// Int can reject them with a pointed error rather than stop the literal short.
+OctalIntToken <- "0o" [0-9]+
 
 NonZeroDecimalDigit <- [1-9]
 

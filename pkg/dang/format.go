@@ -3325,6 +3325,11 @@ func (f *Formatter) writeTripleQuoted(value, delim string, escape bool, lang str
 }
 
 func (f *Formatter) formatInt(i *Int) {
+	// Use original text if available, keeping an octal literal octal
+	if i.Text != "" {
+		f.write(i.Text)
+		return
+	}
 	f.write(strconv.FormatInt(i.Value, 10))
 }
 

@@ -6,6 +6,7 @@ null
 true
 false
 123
+0o755
 "foo"
 "foo \" bar"
 "octal \123 esc"
@@ -40,6 +41,10 @@ false
       (non_zero_decimal_digit)
       (decimal_digit)
       (decimal_digit)))
+  (form_sep)
+  (literal
+    (int
+      (octal_int_token)))
   (form_sep)
   (literal
     (string

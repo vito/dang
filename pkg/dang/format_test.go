@@ -1234,6 +1234,43 @@ func (FormatSuite) TestFloatFormatting(ctx context.Context, t *testctx.T) {
 	}
 }
 
+func (FormatSuite) TestIntFormatting(ctx context.Context, t *testctx.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "decimal",
+			input:    `pub x = 493`,
+			expected: "pub x = 493\n",
+		},
+		{
+			name:     "preserves octal notation",
+			input:    `pub x = 0o755`,
+			expected: "pub x = 0o755\n",
+		},
+		{
+			name:     "preserves octal leading zeros",
+			input:    `pub x = 0o0644`,
+			expected: "pub x = 0o0644\n",
+		},
+		{
+			name:     "negative octal",
+			input:    `pub x = -0o10`,
+			expected: "pub x = -0o10\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(ctx context.Context, t *testctx.T) {
+			result, err := FormatFile([]byte(tt.input))
+			require.NoError(t, err)
+			require.Equal(t, tt.expected, result)
+		})
+	}
+}
+
 func (FormatSuite) TestUnaryMinusFormatting(ctx context.Context, t *testctx.T) {
 	tests := []struct {
 		name     string

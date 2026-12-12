@@ -611,6 +611,7 @@ func (b *Boolean) Walk(fn func(Node) bool) {
 type Int struct {
 	InferredTypeHolder
 	Value int64
+	Text  string // original source text, to preserve formatting (e.g. 0o755)
 	Loc   *SourceLocation
 }
 
