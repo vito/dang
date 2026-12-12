@@ -95,15 +95,21 @@ items {[
 
 ### Numbers
 
-`Int!` literals are decimal, signed 64-bit. A `Float!` literal has a
-fraction (a digit on both sides of the `.`), an exponent (`e` or `E`, with an
-optional sign), or both:
+`Int!` literals are signed 64-bit, written in decimal or, after `0o`, in
+octal, as file modes usually are:
+
+```dang
+[493, 0o755]
+```
+
+A `Float!` literal has a fraction (a digit on both sides of the `.`), an
+exponent (`e` or `E`, with an optional sign), or both:
 
 ```dang
 [3.14, 1e5, 2.5e-3]
 ```
 
-There are no hex, octal, or binary literals:
+There are no hex or binary literals:
 
 ```dang-failure
 0x1F
