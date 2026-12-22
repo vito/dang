@@ -468,7 +468,30 @@ type FunctionType struct {
 	// function has a default block of its own.
 	blockOptional bool
 	effect        Effect // Optional latent effect; nil means "unknown to hm"
+
+	// Evidence for evaluation, not part of equality or free variables.
+	// Each entry tracks the original binders of one possible callee.
+	instances []Instantiation
 }
+
+type Instantiation struct {
+	Declaration *FunctionType
+	Args        Subs
+}
+
+// Instantiate starts tracking the substitution for a declaration. Further
+// freshening (e.g. calling a saved function value) substitutes through the
+// same evidence rather than replacing its declaration keys.
+func (ft *FunctionType) Instantiate(subs Subs) *FunctionType {
+	result := ft.Apply(subs).(*FunctionType)
+	if len(result.instances) == 0 && len(subs) != 0 {
+		result.instances = []Instantiation{{Declaration: ft, Args: subs}}
+	}
+	return result
+}
+
+// Instantiations returns the declaration substitutions, read-only.
+func (ft *FunctionType) Instantiations() []Instantiation { return ft.instances }
 
 func NewFnType(arg, ret Type) *FunctionType {
 	return &FunctionType{arg: arg, ret: ret}
@@ -510,6 +533,13 @@ func (ft *FunctionType) Apply(subs Subs) Substitutable {
 		blockOptional: ft.blockOptional,
 		effect:        ft.effect,
 	}
+	for _, inst := range ft.instances {
+		args := NewSubs()
+		for tv, t := range inst.Args {
+			args[tv] = t.Apply(subs).(Type)
+		}
+		result.instances = append(result.instances, Instantiation{inst.Declaration, args})
+	}
 	if ft.block != nil {
 		result.block = ft.block.Apply(subs).(*FunctionType)
 	}
@@ -533,7 +563,7 @@ func (ft *FunctionType) Normalize(k, v TypeVarSet) (Type, error) {
 	if err != nil {
 		return nil, err
 	}
-	result := &FunctionType{arg: arg, ret: ret, blockOptional: ft.blockOptional, effect: ft.effect}
+	result := &FunctionType{arg: arg, ret: ret, blockOptional: ft.blockOptional, effect: ft.effect, instances: ft.instances}
 	if ft.block != nil {
 		block, err := ft.block.Normalize(k, v)
 		if err != nil {

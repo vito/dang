@@ -254,10 +254,27 @@ func appliedSupertypes(t Type) []Type {
 // (or null) nullable: the function is assignable to it, but the merge is not
 // a callable function.
 func keepNullableFn(merged, other Type) Type {
-	if fn, ok := merged.(*FunctionType); ok {
-		if _, nullable := other.(NullableFunctionType); nullable {
+	fn, _ := merged.(*FunctionType)
+	nullable := false
+	if n, ok := merged.(NullableFunctionType); ok {
+		fn, nullable = n.Fn, true
+	}
+	alt, _ := other.(*FunctionType)
+	if n, ok := other.(NullableFunctionType); ok {
+		alt, nullable = n.Fn, true
+	}
+	if fn != nil && alt != nil {
+		// Either branch may run. Both have already received the merge's
+		// substitution; keep both sets of declaration binders for calls.
+		if len(alt.instances) != 0 {
+			cp := *fn
+			cp.instances = append(append([]Instantiation(nil), fn.instances...), alt.instances...)
+			fn = &cp
+		}
+		if nullable {
 			return NullableFunctionType{Fn: fn}
 		}
+		return fn
 	}
 	return merged
 }
