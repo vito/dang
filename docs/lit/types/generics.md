@@ -362,6 +362,29 @@ declared inside doesn't show, so:
 All of this holds whether or not the type's fields mention a type variable:
 its methods may use the call's values all the same.
 
+For now, a type declared in a generic type can't have statics (a `self { … }`
+block), and a scalar declared in one can't have a body. Those are kept once
+for the declared type, where each instance of the generic type declares its
+own, so one instance would read what another stored:
+
+```dang-failure
+type Vault[t] {
+  held: t!
+
+  type Slot {
+    self {
+      pub first = held
+    }
+  }
+
+  first: t! { Slot.first }
+}
+```
+
+Declare such a type outside the generic one, or make what it shares members
+of the generic type. The generic type's own statics are fine: they belong to
+its name, not to an instance.
+
 ## Inference, and when to annotate {#generic-inference}
 
 A call infers its type arguments from its arguments. Where a type is

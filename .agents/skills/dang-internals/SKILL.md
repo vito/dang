@@ -529,7 +529,14 @@ Things that follow, and are easy to get wrong:
   its unknowns to the slot's stand-ins, which would run it with a type no
   call decided.
 - A `case` pattern naming a body variable (`[Box[a]!]!`) is resolved like
-  the lists the body builds (`CaseClause.matches`).
+  the lists the body builds (`CaseClause.matches`). A call that leaves the
+  variable open (`passed([])`, `passed([Box(null)])`) leaves a variable in
+  the pattern, which no recorded type compares with: `recordedFits` then
+  goes by origin and elements, as it does for concrete arguments, on the
+  same warrant (`checkPatternArgsDetermined` holds the operand's type to the
+  pattern's arguments either way). Don't special-case patterns that still
+  hold variables there: taking such a list for no match sent it to `else`,
+  or to whichever arm of an exhaustive case an empty list fit first.
 
 An undecided `Numeric` variable is refused statically (`numeric.go`,
 `checkNumericCalls`): a body's independence of it counts only for a call
@@ -577,6 +584,22 @@ A new way for a value to change static type (a new pattern form, a new
 subtyping rule) must keep a capturing type from being reached through a type
 that captures less. A new place that fixes an unknown type outside
 `hm.CommitWeak` must make the same check.
+
+None of that covers state the runtime keeps **once per declared `*Type`**: a
+type's statics (`SetStatics`) and a scalar's methods and `new()` hook
+(`SetScalarMethods`, `SetScalarHook`). A type declared in a generic type's
+body or methods is declared again by every instance and call, so the latest
+evaluation overwrites what the others read, and between a `Host[Int!]` and a
+`Host[String!]` that is a value of the wrong type with nothing having left
+its instance. Until that state is kept per evaluation, `sharedStateError`
+(captures.go) refuses a `self { }` block on a type, and any body on a scalar,
+declared where a generic *type's* parameter is in scope (`rigidVar.ofType`,
+set by `withTypeDeclParams`; the type's own statics are out of that scope).
+It is reported at the end of `ObjectDecl.Infer` / `ScalarDecl.Infer`, after
+the members are typed, so code reading them isn't in error too. Generic
+functions' local types have the same fault and are deliberately left alone:
+they were accepted before generic types existed. Remove the refusal when the
+runtime repair lands, not before.
 
 ## Subtyping via `Supertypes` and `hm.Assignable`
 
