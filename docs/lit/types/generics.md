@@ -340,11 +340,13 @@ remember: Int! {
 }
 ```
 
-A value can still leave its call as an interface or union declared outside
-the function: returned as one, say. It can't be matched back, though. A
-`case` or `rescue` pattern on the function's own type is refused where the
-operand's type is declared outside it, since an earlier call may have left
-one of its values there, and a value doesn't carry the call that made it.
+A value can still leave its call as an interface declared outside the
+function: returned as one, say. (A union declared outside can't list the
+type, which is only in scope in the function.) It can't be matched back,
+though. A `case` or `rescue` pattern on the function's own type is refused
+where the operand's type is declared outside it, since an earlier call may
+have left one of its values there, and a value doesn't carry the call that
+made it.
 
 The same goes for a type declared in a generic type's body or methods: it is
 a different type for each choice of the generic type's parameters. The
