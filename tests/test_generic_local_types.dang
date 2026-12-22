@@ -226,3 +226,58 @@ plain: Int! {
 }
 
 assert { plain == 2 }
+
+# A type that needn't be the call's own is declared outside the generic
+# function. Its values may then be kept anywhere, and a `rescue` may take it
+# back out of an error, which it can't for a type declared in the body,
+# whether or not that type mentions `a` (errors/generic_local_type_rescue.dang).
+type Missing {
+  message: String!
+}
+
+firstIndex[a](xs: [a!]!, want: a!): Int! {
+  at(i: Int!): Int! {
+    if (xs[i] == want) { i } else { raise Missing("missing") }
+  }
+  at(0) rescue {
+    m: Missing! => -1
+  }
+}
+
+assert { firstIndex(["a", "b"], "a") == 0 }
+assert { firstIndex([1, 2], 3) == -1 }
+
+# A generic type's method taking or returning a type declared in its body is
+# used on an instance for the type's own parameters. A new instance whose
+# arguments nothing has decided yet isn't known to be one, so `Lockers([])`
+# says which it is: by an annotation, or by typing what it is given.
+type Lockers[t] {
+  type Cell {
+    item: t!
+  }
+
+  items: [t!]!
+
+  cell(x: t!): Cell! { Cell(x) }
+
+  open(c: Cell!): t! { c.item }
+
+  seeded(x: t!): t! {
+    let q = Lockers([x])
+    q.open(q.cell(x))
+  }
+
+  annotated(x: t!): t! {
+    let q: Lockers[t]! = Lockers([])
+    q.open(q.cell(x))
+  }
+
+  hinted(x: t!): t! {
+    let q = Lockers([] :: [t!]!)
+    q.open(q.cell(x))
+  }
+}
+
+assert { Lockers([1]).seeded(2) == 2 }
+assert { Lockers([1]).annotated(2) == 2 }
+assert { Lockers(["a"]).hinted("b") == "b" }
