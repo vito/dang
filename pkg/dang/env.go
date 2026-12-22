@@ -231,11 +231,16 @@ type Type struct {
 	// check). Registered once at stdlib init.
 	goScalarHook func(raw string) (string, error)
 
-	// Method substitutions established at interface conformance. Declared
-	// implementations are checked once; structural checks can run concurrently.
-	receiverPlans     map[*Type]receiverPlan
-	methodsFor        map[interfaceMethod]hm.Subs
-	structuralMethods *sync.Map
+	// How the type stands in for the interfaces it implements (see
+	// runtime_types.go). receiverPlans read its parameters off an
+	// interface's arguments, and methodsFor are its methods as their
+	// declaration fitted them to an interface's: both written once, when
+	// the declaration is checked. fits caches the same for interfaces it
+	// only has the shape of, asked for when a method is first read through
+	// one; made on first use (see fitCache).
+	receiverPlans map[*Type]receiverPlan
+	methodsFor    map[interfaceMethod]fnHandoff
+	fits          *sync.Map
 
 	// Interface tracking
 	interfaces   []TypeScope // Interfaces this type implements
@@ -338,11 +343,10 @@ func NewType(name string, kind Kind) *Type {
 	// The maps are made on first write (see setIn): most types, such as the
 	// scope built for each builtin method call, never bind anything, and
 	// reading a nil map is the same as reading an empty one.
-	t := &Type{Named: name, Kind: kind}
-	if kind == InterfaceKind {
-		t.structuralMethods = new(sync.Map)
+	return &Type{
+		Named: name,
+		Kind:  kind,
 	}
-	return t
 }
 
 // setIn sets m[k] = v, making the map first if it is nil.
@@ -1758,7 +1762,7 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 	if objectIsFn {
 		// The method's type variables are its own, whatever their letters:
 		// `count(xs: a!)` implements `count(xs: [a]!)`.
-		objectFn = objectFn.Instantiate(freshenSubs(objectFn.FreeTypeVar()))
+		objectFn = objectFn.Apply(freshenSubs(objectFn.FreeTypeVar())).(*hm.FunctionType)
 	}
 
 	// If interface field is not a function, object field must match exactly

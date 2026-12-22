@@ -113,7 +113,7 @@ func structuralMismatch(mod, iface *Type, fits func(have, want hm.Type) (hm.Subs
 		}
 		ifaceType, _ := ifaceScheme.Type()
 		modType, _ := modScheme.Type()
-		if !fieldFitsStructurally(iface, interfaceMethod{mod, field}, ifaceType, modType, fits) {
+		if !fieldFitsStructurally(field, ifaceType, modType, fits) {
 			return fmt.Sprintf("field %q: type %s doesn't fit %s", field, FormatType(modType), FormatType(ifaceType))
 		}
 	}
@@ -127,7 +127,12 @@ func structuralMismatch(mod, iface *Type, fits func(have, want hm.Type) (hm.Subs
 // as well as optional ones of its own. The interface's type variables are
 // rigid, since its callers pick them; the field's own are fresh, and may be
 // bound, but nothing else may: the check pins no type.
-func fieldFitsStructurally(iface *Type, method interfaceMethod, want, have hm.Type, fits func(have, want hm.Type) (hm.Subs, error)) bool {
+//
+// A method is fitted as a declared implementation's is (solveImplementation),
+// so that a value reaching the interface by its shape runs as one declared
+// to implement it does: a method read through the interface asks the same
+// question again (Type.implementedAs), and gets the same answer.
+func fieldFitsStructurally(field string, want, have hm.Type, fits func(have, want hm.Type) (hm.Subs, error)) bool {
 	have, own := freshVars(have)
 	wantFn, wantIsFn := want.(*hm.FunctionType)
 	haveFn, haveIsFn := have.(*hm.FunctionType)
@@ -175,16 +180,8 @@ func fieldFitsStructurally(iface *Type, method interfaceMethod, want, have hm.Ty
 	if haveFn.RequiresBlock() && !wantFn.RequiresBlock() {
 		return false
 	}
-	args, err := solveImplementation(method.name, wantFn, haveFn, fits, false)
-	if err != nil {
-		return false
-	}
-	// A concrete-to-concrete interface edge has an empty substitution,
-	// but still passes on the preceding implementation's solution.
-	if iface.structuralMethods != nil && (args != nil || method.owner.Kind == InterfaceKind) {
-		iface.structuralMethods.Store(method, args)
-	}
-	return true
+	_, err := solveImplementation(field, wantFn, haveFn, fits, false)
+	return err == nil
 }
 
 // fitsOwn asks fits whether have fits want, and accepts the answer only
@@ -218,9 +215,6 @@ func freshVars(t hm.Type) (hm.Type, hm.TypeVarSet) {
 	}
 	if len(subs) == 0 {
 		return t, own
-	}
-	if ft, ok := t.(*hm.FunctionType); ok {
-		return ft.Instantiate(subs), own
 	}
 	return t.Apply(subs).(hm.Type), own
 }

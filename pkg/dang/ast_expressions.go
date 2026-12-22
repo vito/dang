@@ -577,18 +577,25 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		ft = ft.Apply(blockArgSubs).(*hm.FunctionType)
 	}
 	open := c.recordCall(ft)
-	// The callback's implementation and its slot need not have the same
-	// type. Keep what checking the whole call decided for the former: a
+	// A function passed for a parameter and the parameter need not have
+	// the same type. Keep what checking the whole call decided of both: a
 	// pair(a, a) passed for (String!, String) takes two nullable Strings.
+	settled := func(t hm.Type) hm.Type {
+		t, _ = applyTouched(t, argSubs)
+		t, _ = applyTouched(t, blockArgSubs)
+		t, _ = applyTouched(t, open)
+		return t
+	}
 	for _, fit := range fits {
-		if fn := fnTypeOf(fit.have); fn != nil && fit.coerce != nil && fnTypeOf(fit.want) != nil {
-			impl, _ := applyTouched(fn, argSubs)
-			impl, _ = applyTouched(impl, blockArgSubs)
-			impl, _ = applyTouched(impl, open)
-			fit.coerce.implementation = impl.(*hm.FunctionType)
-			// The slot itself might have no numeric bound. Check the
-			// implementation at the handoff while it is still visible.
-			callback := callSite{checked: fit.coerce.implementation}
+		if fit.coerce == nil || !holdsFnType(fit.have) {
+			continue
+		}
+		have := settled(fit.have)
+		handsOff(fit.coerce, have, settled(fit.want))
+		// The slot itself might have no numeric bound. Check the
+		// implementation at the handoff while it is still visible.
+		if fn := fnTypeOf(fit.have); fn != nil && fnTypeOf(fit.want) != nil {
+			callback := callSite{checked: fnTypeOf(have)}
 			callback.noteNumeric(ctx, env, fit.value, fit.value, fn)
 		}
 	}
@@ -790,7 +797,7 @@ func instantiateCallee(ft *hm.FunctionType) *hm.FunctionType {
 			subs[tv] = hm.Nullable(fresh)
 		}
 	}
-	return ft.Instantiate(subs)
+	return ft.Apply(subs).(*hm.FunctionType)
 }
 
 // fnValueType gives a function taken as a value (`&first`, a bare `first`
@@ -2086,17 +2093,19 @@ func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 				if val, found, err := rec.Lookup(ctx, d.Field.Name); err != nil {
 					return nil, err
 				} else if found {
-					// All implementations see the selected contract, including
-					// already-bound replacements that retain their own self.
-					if fn, ok := val.(Callable); ok {
-						val = mapFunction(fn, func(f FunctionValue) FunctionValue {
-							if d.receiverType != nil && d.receiverType.Kind == InterfaceKind {
-								f.contract = fnTypeOf(d.GetInferredType())
-							}
-							return f.withReceiverType(ctx, d.receiverType, receiverVal, d.Field.Name)
-						})
+					// Whatever function the slot holds, read through an
+					// interface it is typed as the interface's member: the
+					// step its type's conformance was checked with.
+					if fn, ok := val.(Callable); ok && d.receiverType != nil && d.receiverType.Kind == InterfaceKind {
+						val = throughInterface(fn, receiverVal, d.receiverType, d.Field.Name)
 					}
 					if fnVal, isFunctionValue := val.(FunctionValue); isFunctionValue {
+						// A method bound here sees the receiver as this
+						// selection's type has it. A delegate the slot was
+						// assigned keeps the receiver it was taken from.
+						if fnVal.isOwnMethod() {
+							fnVal = fnVal.withReceiverType(ctx, d.receiverType, receiverVal)
+						}
 						// Through `self` itself, bind like a bare reference
 						// instead (see bindLexicalSelf): `self` can change
 						// generations within a method, and `&self.helper`
@@ -3929,6 +3938,10 @@ type Conditional struct {
 	Then      Node
 	Else      Node
 	Loc       *SourceLocation
+
+	// thenAs and elseAs are set where merging the branches' types made
+	// one branch's functions another function type's (see mergeHandoff).
+	thenAs, elseAs *typeHandoff
 }
 
 var _ Node = (*Conditional)(nil)
@@ -3962,6 +3975,8 @@ func (c *Conditional) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 		if _, err := hm.Assignable(condType, hm.NonNullType{Type: BooleanType}); err != nil {
 			return nil, NewInferError(notBooleanError("condition", condType, c.Condition), c.Condition)
 		}
+
+		c.thenAs, c.elseAs = nil, nil
 
 		// Apply flow-sensitive narrowings to each branch based on the condition.
 		facts := analyzeCondition(c.Condition, env)
@@ -4008,6 +4023,8 @@ func (c *Conditional) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 				// Propagate substitutions backwards to the 'then' branch without
 				// widening the branch itself to the merged conditional result.
 				c.Then.SetInferredType(thenType.Apply(subs).(hm.Type))
+				c.thenAs = mergeHandoff(applied(thenType, subs), mergedType)
+				c.elseAs = mergeHandoff(applied(elseType, subs), mergedType)
 				thenType = mergedType
 			}
 		}
@@ -4036,9 +4053,11 @@ func (c *Conditional) Eval(ctx context.Context, scope ValueScope) (Value, error)
 		}
 
 		if boolVal.Val {
-			return EvalNode(ctx, scope, c.Then)
+			val, err := EvalNode(ctx, scope, c.Then)
+			return c.thenAs.apply(ctx, val), err
 		} else if c.Else != nil {
-			return EvalNode(ctx, scope, c.Else)
+			val, err := EvalNode(ctx, scope, c.Else)
+			return c.elseAs.apply(ctx, val), err
 		} else {
 			return NullValue{}, nil
 		}
@@ -4464,6 +4483,7 @@ func (t *TypeHint) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		} else {
 			t.Expr = &Coerce{Expr: expr, Target: result, ConvertScalars: convertScalars}
 		}
+		handsOff(t.Expr, applied(exprType, subs), result)
 		return result, nil
 	})
 }

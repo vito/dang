@@ -500,6 +500,12 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 		// function's signature (FunctionBase.inferBlockDefaults), like a
 		// trailing block's.
 	} else if s.Value != nil {
+		// Inferred again, a function value is checked afresh against the
+		// annotation, not as the type an earlier pass handed it off as:
+		// what that check makes of its own variables is what it runs with.
+		if definedType != nil {
+			s.Value = unwrapHandoff(s.Value)
+		}
 		valueCtx := ctx
 		if definedType != nil {
 			valueCtx = withExpectedType(ctx, s.Value, definedType)
@@ -510,11 +516,17 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 		}
 
 		if definedType != nil {
-			if _, err := assignableForValue(env, inferredType, definedType, s.Value); err != nil {
+			subs, err := assignableForValue(env, inferredType, definedType, s.Value)
+			if err != nil {
 				return nil, WrapInferError(err, s.Value)
 			}
 			s.defaultType = inferredType
 			s.Value = wrapCoerce(s.Value, definedType, s.Name.Name)
+			if s.funDecl() == nil {
+				// A function declaration's annotation is its own
+				// signature: there is nothing it is handed off as.
+				handsOff(s.Value, applied(inferredType, subs), applied(definedType, subs))
+			}
 		} else if nullable, ok := s.nullableRecordHint(inferredType); ok {
 			// `{{c: 1}}` where a `{{c: a?}}` is expected: the field is an
 			// Int, as if written `c: 1 :: Int`.

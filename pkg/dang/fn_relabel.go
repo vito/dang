@@ -181,32 +181,6 @@ func assignableFnValue(env hm.Env, have, want hm.Type, value Node) (hm.Subs, map
 	return nil, nil, err
 }
 
-// assignedFunction keeps the solution for the new implementation, not
-// the function previously in the slot. A mutable local has one (weak)
-// instantiation. For a generic method, express the shared fresh variables
-// in terms of the slot's declaration so each invocation can supply them.
-func assignedFunction(impl, slot *hm.FunctionType, subs hm.Subs) *hm.FunctionType {
-	impl = impl.Apply(subs).(*hm.FunctionType)
-	original := hm.NewSubs()
-	for _, inst := range slot.Instantiations() {
-		for tv, fresh := range inst.Args {
-			var v hm.TypeVariable
-			switch t := fresh.Apply(subs).(type) {
-			case hm.TypeVariable:
-				v = t
-			case hm.NullableTypeVariable:
-				v = t.TypeVariable
-			default:
-				continue
-			}
-			if !v.IsWeak() && !v.IsRigid() {
-				original[v] = tv
-			}
-		}
-	}
-	return impl.Apply(original).(*hm.FunctionType)
-}
-
 // fnValueMisfit explains a function value of type have not fitting want, a
 // function type, or returns nil when either isn't a function. It says why:
 // the parameter counts differ, a parameter can't take what is passed in its

@@ -1913,20 +1913,20 @@ type FunctionValue struct {
 	CapturedReturnFrame *ControlFrame
 	CapturedBreakFrame  *ControlFrame
 
-	// TypeArgs holds captured type arguments plus, on the copy used for
-	// one invocation, the call's own (see specializeCallable).
+	// TypeArgs are the type arguments of the generic call the function was
+	// created in (see runtime_types.go), and of the receiver it is bound
+	// to: a block or nested function in a generic body sees that call's
+	// type variables, whoever calls it.
 	TypeArgs hm.Subs
 	// Generic reports whether the function's signature has type variables.
 	Generic bool
 	// OwnVars maps the signature's written variables to the rigid
 	// variables the body has for them (see FunctionBase.bodyVars).
 	OwnVars hm.Subs
-	// Implementation binders expressed in terms of a slot (e.g. an
-	// interface method or reassignment target) and the receiver.
-	methodArgs hm.Subs
-	// The selected interface signature, before freshening. Two merged
-	// references to the same body can have different contract binders.
-	contract *hm.FunctionType
+	// view is what the checked steps the value has been through (handoffs,
+	// an interface it was read through, the call running it) make of the
+	// signature's own variables; nil before any. See fnView.
+	view *fnView
 }
 
 func (f FunctionValue) Type() hm.Type {
@@ -1954,7 +1954,7 @@ func (f FunctionValue) bindLexicalSelf(ctx context.Context, scope ValueScope) Fu
 		// A sibling sees self at this call's type, just like self.method.
 		// Capture that view here, before a reference can escape.
 		if mod, ok := unwrapNonNull(self.Type()).(*Type); ok && mod.IsGeneric() && !f.Nested {
-			f = f.withReceiverType(ctx, mod.selfInstance(), self, "")
+			f = f.withReceiverType(ctx, mod.selfInstance(), self)
 		}
 		f.SelfScope = scope
 	}
@@ -2036,7 +2036,7 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 		frame.returnFrame = f.CapturedReturnFrame
 		frame.breakFrame = f.CapturedBreakFrame
 		frame.continueFrame = invocationFrame
-		frame.typeArgs = f.TypeArgs
+		frame.typeArgs = f.callTypeArgs()
 		blockCtx := withFrame(ctx, frame)
 
 		bodyScope, err := f.BindArgs(blockCtx, fnScope, args, block)
@@ -2061,7 +2061,7 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 	returnFrame := NewControlFrame(ReturnFrame)
 	frame.enterFunctionControlBoundary()
 	frame.returnFrame = returnFrame
-	frame.typeArgs = f.TypeArgs
+	frame.typeArgs = f.callTypeArgs()
 	fnCtx := withFrame(ctx, frame)
 
 	bodyScope, err := f.BindArgs(fnCtx, fnScope, args, block)
@@ -2510,10 +2510,6 @@ type Object struct {
 	Parent       *Object                 // For hierarchical scoping
 	IsForked     bool                    // Sealed scopes keep Update local (no walk into Parent)
 	dynamicScope *DynamicScope           // Shared cell for 'self' in this scope
-
-	// dispatch is the immutable method adapter for an interface handoff.
-	// It never changes Mod or the fields visible through the object.
-	dispatch *interfaceDispatch
 
 	// constructors holds the constructors of the types declared in this
 	// frame, keyed by canonical type; nil until one is bound. Guarded by mu.
@@ -3291,7 +3287,7 @@ func (b BoundMethod) Call(ctx context.Context, scope ValueScope, args map[string
 
 	returnFrame := NewControlFrame(ReturnFrame)
 	frame.returnFrame = returnFrame
-	frame.typeArgs = b.Method.TypeArgs
+	frame.typeArgs = b.Method.callTypeArgs()
 	methodCtx := withFrame(ctx, frame)
 
 	bodyScope, err := b.Method.BindArgs(methodCtx, fnScope, args, block)
@@ -3352,7 +3348,7 @@ func (b BoundScalarMethod) Call(ctx context.Context, scope ValueScope, args map[
 
 	returnFrame := NewControlFrame(ReturnFrame)
 	frame.returnFrame = returnFrame
-	frame.typeArgs = b.Method.TypeArgs
+	frame.typeArgs = b.Method.callTypeArgs()
 	methodCtx := withFrame(ctx, frame)
 
 	bodyScope, err := b.Method.BindArgs(methodCtx, fnScope, args, block)
@@ -3466,6 +3462,11 @@ type ConstructorFunction struct {
 	FnType          *hm.FunctionType
 	ObjectBodyForms []Node // Field declarations to evaluate (excluding NewConstructorDecl)
 	NewBody         *Block // Explicit new() body, if present
+
+	// view is what the checked steps a generic type's constructor has been
+	// through make of its signature's variables, as for a function (see
+	// fnView): the type arguments of the objects it builds.
+	view *fnView
 }
 
 func (c *ConstructorFunction) Type() hm.Type {
@@ -3487,7 +3488,11 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 	// functions. This works even through an interface that doesn't expose
 	// the receiver's parameters. The object itself still has its origin.
 	if c.ObjectType.IsGeneric() && c.FnType != nil {
-		if inst, ok := unwrapNonNull(c.FnType.ReturnType()).(*Type); ok && inst.origin == c.ObjectType {
+		built := c.FnType.ReturnType()
+		if c.view != nil {
+			built = runtimeTypeIn(c.view.args, built)
+		}
+		if inst, ok := unwrapNonNull(built).(*Type); ok && inst.origin == c.ObjectType {
 			args := inst.argSubs()
 			for tv, t := range frame.typeArgs {
 				if _, own := args[tv]; !own {

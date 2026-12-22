@@ -53,6 +53,11 @@ type List struct {
 	// elemCell keeps alive the cell of an empty literal's element type
 	// (see emptyElemType).
 	elemCell *hm.WeakCell
+
+	// elemAs has, for each element whose functions merging the elements'
+	// types made another function type's, that handoff (see mergeHandoff);
+	// nil when there is none.
+	elemAs []*typeHandoff
 }
 
 var _ Node = (*List)(nil)
@@ -126,7 +131,10 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 	if !concreteHint(want) {
 		want = nil
 	}
+	l.elemAs = nil
 	ets := make([]hm.Type, 0, len(l.Elements))
+	// The elements' types as the merges so far have them, for elemAs.
+	var settled []hm.Type
 	var t hm.Type
 	for i, el := range l.Elements {
 		et, err := el.Infer(ctx, env, f)
@@ -134,10 +142,11 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 			return nil, err
 		}
 		ets = append(ets, et)
+		settled = append(settled, et)
 		if t == nil {
 			t = et
 		} else {
-			merged, _, err := hm.MergeTypes(t, et)
+			merged, subs, err := hm.MergeTypes(t, et)
 			if err != nil {
 				mergeErr := NewInferError(fmt.Errorf("unify index %d: no common type between %s and %s", i, et, t), l.Elements[i])
 				if want == nil {
@@ -146,6 +155,19 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 				return l.inferAsExpected(ctx, env, f, want, ets, mergeErr)
 			}
 			t = merged
+			for j := range settled {
+				settled[j] = applied(settled[j], subs)
+			}
+		}
+	}
+	if holdsFnType(t) {
+		for i, et := range settled {
+			if as := mergeHandoff(et, t); as != nil {
+				if l.elemAs == nil {
+					l.elemAs = make([]*typeHandoff, len(l.Elements))
+				}
+				l.elemAs[i] = as
+			}
 		}
 	}
 	if want != nil {
@@ -233,6 +255,9 @@ func (l *List) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		val, err := EvalNode(ctx, scope, elem)
 		if err != nil {
 			return nil, fmt.Errorf("evaluating list element %d: %w", i, err)
+		}
+		if i < len(l.elemAs) {
+			val = l.elemAs[i].apply(ctx, val)
 		}
 		values[i] = val
 	}

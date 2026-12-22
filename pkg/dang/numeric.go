@@ -41,8 +41,11 @@ func unresolvedNumeric(vars hm.TypeVarSet, subs hm.Subs) bool {
 // A declaration can prove that no choice of numeric zero is needed. The
 // zero value marks a binding that was written and can't supply that proof.
 type numericProof struct {
-	body       *Effect
-	uses       []*hm.FunctionType
+	body *Effect
+	uses []*hm.FunctionType
+	// sig is the declaration's signature, and own the body's variables
+	// for the ones it writes.
+	sig        *hm.FunctionType
 	own        hm.Subs
 	collection bool
 }
@@ -87,6 +90,9 @@ func (site *callSite) noteNumeric(ctx context.Context, env hm.Env, node, callee 
 // independent proves that the particular unresolved variable is not
 // needed, not that the body contains no arithmetic. A call on concrete
 // fees, for example, doesn't use the type of a separate empty list.
+//
+// The call's signature is the declaration's with types for its variables,
+// so which of them the unknown is part of is read off the two.
 func (p numericProof) independent(ft *hm.FunctionType, unknown hm.TypeVariable) bool {
 	if p.collection {
 		return true
@@ -94,26 +100,24 @@ func (p numericProof) independent(ft *hm.FunctionType, unknown hm.TypeVariable) 
 	if p.body == nil || p.body != effectOf(ft) || ft.ReturnType().FreeTypeVar().Contains(unknown) {
 		return false
 	}
-	if len(ft.Instantiations()) != 1 {
-		return false
-	}
-	found := false
-	for tv, arg := range ft.Instantiations()[0].Args {
+	found, unused := false, true
+	hm.MatchInstance(p.sig, ft, func(tv hm.TypeVariable, arg hm.Type) {
 		if !arg.FreeTypeVar().Contains(unknown) {
-			continue
+			return
 		}
 		found = true
 		bodyVar, ok := p.own[tv].(hm.TypeVariable)
 		if !ok {
-			return false
+			unused = false
+			return
 		}
 		for _, use := range p.uses {
 			if use.FreeTypeVar().Contains(bodyVar) {
-				return false
+				unused = false
 			}
 		}
-	}
-	return found
+	})
+	return found && unused
 }
 
 func (s *effectSolver) checkNumericCalls(errs *effErrors) {

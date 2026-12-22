@@ -695,12 +695,14 @@ func (l typeParamList) GetSourceLocation() *SourceLocation {
 // names (`pick(x: Int!)`) satisfies a bound as usual. Like a stored
 // field's, a function-valued field's type is pinned by conforming.
 func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, iface, object *Type) error {
-	args, err := solveImplementation(fieldName, ifaceFn, implFn, hm.AssignableUncommitted, true)
+	solved, err := solveImplementation(fieldName, ifaceFn, implFn, hm.AssignableUncommitted, true)
 	if err != nil {
 		return err
 	}
-	// Even a concrete method can be an intermediate interface edge.
-	setIn(&object.methodsFor, interfaceMethod{iface.Origin(), fieldName}, args)
+	if solved != nil {
+		// Even a concrete method can be an intermediate interface edge.
+		setIn(&object.methodsFor, interfaceMethod{iface.Origin(), fieldName}, fnHandoff{from: solved, to: ifaceFn})
+	}
 	return nil
 }
 
@@ -708,7 +710,12 @@ func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionTy
 // Structural fits keep the caller's recursion assumptions and cannot pin
 // weak variables. Both must account for omissions before solving the inputs
 // and checking the result, or the same method would get two meanings.
-func solveImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, fits func(hm.Type, hm.Type) (hm.Subs, error), commit bool) (hm.Subs, error) {
+//
+// It returns the implementation's signature as it was fitted: its own
+// variables are what the interface's signature makes them, in terms of the
+// interface's variables, which each call through the interface picks. That
+// is the step a method read through the interface takes (see fnHandoff).
+func solveImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, fits func(hm.Type, hm.Type) (hm.Subs, error), commit bool) (*hm.FunctionType, error) {
 	skolem, unskolem := skolemSubs(ifaceFn)
 	// A variable written `a!` stands for nullable types only, for the
 	// interface's callers as for the implementation's (see
@@ -880,26 +887,14 @@ func solveImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, fit
 			}
 		}
 	}
-	return implementationArgs(implFn, subs, unskolem), nil
-}
-
-type interfaceMethod struct {
-	owner *Type
-	name  string
-}
-
-// Write the winning substitution in terms of the interface's original
-// variables. A call through the interface supplies those; any rigid
-// variables of the receiver are already in the method's lexical scope.
-func implementationArgs(impl *hm.FunctionType, solved, unskolem hm.Subs) hm.Subs {
-	if len(impl.Instantiations()) == 0 {
-		return nil
+	// The winning substitution, in the interface's original variables: a
+	// call through the interface supplies those, and any rigid variable of
+	// the receiver is already in the method's lexical scope.
+	solved := implFn.Apply(subs).(*hm.FunctionType)
+	if len(unskolem) > 0 {
+		solved = solved.Apply(unskolem).(*hm.FunctionType)
 	}
-	args := hm.NewSubs()
-	for tv, fresh := range impl.Instantiations()[0].Args {
-		args[tv] = fresh.Apply(solved).(hm.Type).Apply(unskolem).(hm.Type)
-	}
-	return args
+	return solved, nil
 }
 
 // boundError recognizes an implementation's bound that the interface's

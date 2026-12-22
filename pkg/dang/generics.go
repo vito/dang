@@ -207,17 +207,32 @@ func (t *Type) argSubs() hm.Subs {
 // the interface was declared or the selection was checked.
 type receiverPlan map[hm.TypeVariable]func(hm.Type) hm.Type
 
+// receiverUnknown is what a receiverPlan reads for a parameter the
+// interface's arguments say unrelated things of: a variable nothing binds.
+var receiverUnknown hm.Type = hm.Freshen(hm.NamedVar("unknown"))
+
 func (plan receiverPlan) project(t hm.Type, read func(hm.Type) hm.Type) {
 	switch x := t.(type) {
 	case hm.TypeVariable:
 		if prev := plan[x]; prev != nil {
-			// A repeated parameter is exposed only if the views agree.
+			// A parameter the interface is given twice (`implements
+			// Pair[a, a]`) is whatever both arguments allow: each says
+			// the receiver's values are its own, so they are the
+			// narrower's (a Pair[Named!, Named] of it holds Named!s).
+			// Two that say unrelated things say nothing: the parameter
+			// is unknown, never what the constructor was given, which a
+			// wider view of the object may since have written past.
 			plan[x] = func(v hm.Type) hm.Type {
 				a, b := prev(v), read(v)
-				if a != nil && b != nil && a.Eq(b) {
+				switch {
+				case a == nil || b == nil:
+					return nil
+				case typeFits(a, b):
 					return a
+				case typeFits(b, a):
+					return b
 				}
-				return nil
+				return receiverUnknown
 			}
 		} else {
 			plan[x] = read

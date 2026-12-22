@@ -34,12 +34,74 @@ type Coerce struct {
 	// name to the slot's.
 	Relabel map[string]string
 
-	// A function value's own signature after solving the call or
-	// assignment, before widening to the slot's return type.
-	implementation *hm.FunctionType
-	// A replacement will be called with the original slot's binders,
-	// including when a later branch merges it with a different function.
-	slot *hm.FunctionType
+	// handoff is set where the value is, or holds, functions: the type it
+	// has and the type it is handed off as, both as the check that related
+	// them left them. A generic function value takes on the second, with
+	// what that check made of its own variables (see fnView).
+	handoff *typeHandoff
+}
+
+// typeHandoff is the two types a value handoff's check related: the value's
+// own, and the slot's, under the substitution the check (and whatever it is
+// part of, a call's other arguments say) settled on.
+type typeHandoff struct {
+	from, to hm.Type
+}
+
+// mergeHandoff is the handoff a merge of alternatives (an if's branches, a
+// list's elements) makes of one whose type is from, the merged type being
+// to, both under the merge's substitution: nil when its values hold no
+// functions, or the merge left its type as it was. Where one function type
+// only fits the other, the values of the first are handed off as the
+// second like any others, so they run as the merge checked them, not by
+// which alternative gave the merged type its shape.
+func mergeHandoff(from, to hm.Type) *typeHandoff {
+	if from == nil || to == nil || !holdsFnType(from) || from.Eq(to) && to.Eq(from) {
+		return nil
+	}
+	return &typeHandoff{from: from, to: to}
+}
+
+// apply hands val off as the merge checked it; a nil handoff does nothing.
+func (h *typeHandoff) apply(ctx context.Context, val Value) Value {
+	if h == nil || val == nil {
+		return val
+	}
+	return handOff(ctx, val, h.from, h.to)
+}
+
+// unwrapHandoff returns the value a handoff of functions wrapped, for a
+// site about to check it again: what a function value runs with is what
+// that check makes of it, which checking the Coerce (already the slot's
+// type) would not say.
+func unwrapHandoff(node Node) Node {
+	if co, ok := node.(*Coerce); ok && co != nil && co.handoff != nil {
+		return co.Expr
+	}
+	return node
+}
+
+// applied is t under subs, the substitution a check of it returned.
+func applied(t hm.Type, subs hm.Subs) hm.Type {
+	if t == nil || len(subs) == 0 {
+		return t
+	}
+	t, _ = applyTouched(t, subs)
+	return t
+}
+
+// handsOff records on node, the Coerce a handoff wrapped its value in, that
+// the value of type from is handed off as to. It does nothing for a value
+// that holds no functions, which no generic body runs for.
+func handsOff(node Node, from, to hm.Type) {
+	co, ok := node.(*Coerce)
+	if !ok {
+		return
+	}
+	co.handoff = nil
+	if from != nil && to != nil && holdsFnType(from) {
+		co.handoff = &typeHandoff{from: from, to: to}
+	}
 }
 
 var _ Node = (*Coerce)(nil)
@@ -91,18 +153,11 @@ func (c *Coerce) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 				return nil, err
 			}
 		}
+		if c.handoff != nil {
+			val = handOff(ctx, val, c.handoff.from, c.handoff.to)
+		}
 		if c.Relabel != nil {
 			val = relabelValue(val, c.Relabel)
-		}
-		if fn, ok := val.(Callable); ok && c.implementation != nil {
-			fn = specializeCallable(ctx, fn, c.implementation)
-			if c.slot != nil {
-				fn = mapFunction(fn, func(f FunctionValue) FunctionValue {
-					f.contract = c.slot
-					return f
-				})
-			}
-			val = fn
 		}
 		return materializeValue(ctx, scope, val, c.Target, c.Path)
 	})
@@ -1095,11 +1150,6 @@ func materializeValue(ctx context.Context, scope ValueScope, val Value, target h
 			return StringValue{Val: v.Val}, nil
 		}
 		return val, nil
-	case *Object:
-		if iface, ok := unwrapNonNull(target).(*Type); ok && iface.Kind == InterfaceKind {
-			return v.asInterface(iface.Origin()), nil
-		}
-		return v, nil
 	case ListValue:
 		elemTarget, ok := listElementTarget(target)
 		if !ok {

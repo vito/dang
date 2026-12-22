@@ -3,6 +3,7 @@ package dang
 import (
 	"context"
 	"maps"
+	"sync"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
@@ -10,6 +11,15 @@ import (
 // A generic body is checked once, with rigid variables. Each evaluation
 // sees what the caller picked for them, so even an empty list the body
 // builds has the right element type.
+//
+// The checker decides what they are, never the values passed: every call
+// keeps its checked signature (callSite), every handoff of a function value
+// to a slot of another function type keeps the two types it related
+// (Coerce.handoff), and every interface a type implements keeps how each
+// method was fitted to it (methodsFor). A function value carries what those
+// make of its declaration's variables (fnView), wherever it is stored, and a
+// call reads the rest off its own signature. Nothing is recorded on the
+// types themselves, so no merge, interning or rebuilt container can drop it.
 func typeArgs(ctx context.Context) hm.Subs {
 	return currentFrame(ctx).typeArgs
 }
@@ -29,6 +39,39 @@ func runtimeTypeIn(args hm.Subs, t hm.Type) hm.Type {
 	return t.Apply(args).(hm.Type)
 }
 
+// checkedType is t, a type the checker settled on for a call or a handoff
+// in the code running, as that code's own call has it: its rigid variables
+// are the enclosing declarations', which the frame says. Its flexible ones
+// are left alone: they are a slot's own, for each later call to pick, even
+// when written with the letter of an enclosing function's (whose frame has
+// that letter too, for its return type as written).
+func checkedType(ctx context.Context, t hm.Type) hm.Type {
+	if t == nil {
+		return nil
+	}
+	t = hm.ResolveWeak(t)
+	args := typeArgs(ctx)
+	if len(args) == 0 {
+		return t
+	}
+	var rigid hm.Subs
+	for tv := range t.FreeTypeVar() {
+		if !tv.IsRigid() {
+			continue
+		}
+		if arg, ok := args[tv]; ok {
+			if rigid == nil {
+				rigid = hm.NewSubs()
+			}
+			rigid[tv] = arg
+		}
+	}
+	if rigid == nil {
+		return t
+	}
+	return t.Apply(rigid).(hm.Type)
+}
+
 // resultType is the runtime type of what f returns, which its signature says
 // in terms of the generic call it was created in, if any: a block's result
 // in a generic body (`xs.map { x => x * 2 }`) is the call's a!, not `a!`.
@@ -36,86 +79,222 @@ func (f FunctionValue) resultType() hm.Type {
 	if f.FnType == nil {
 		return nil
 	}
-	return runtimeTypeIn(f.TypeArgs, f.FnType.ReturnType())
+	return runtimeTypeIn(f.callTypeArgs(), f.FnType.ReturnType())
 }
 
-// A merge can carry several declarations. Hoisting and checking the body
-// produce distinct signatures but share the declaration's latent effect.
-func callArgs(ctx context.Context, checked, declaration *hm.FunctionType) hm.Subs {
-	effect := effectOf(declaration)
-	for _, inst := range checked.Instantiations() {
-		if inst.Declaration != declaration && (effect == nil || effectOf(inst.Declaration) != effect) {
-			continue
-		}
-		args := hm.NewSubs()
-		for tv, t := range inst.Args {
-			args[tv] = runtimeType(ctx, t)
-		}
-		return args
+// fnHandoff is one checked step in a function value's life: used as from,
+// an instance of the signature it had, it is from there on a function of
+// type to. The checker made both from one substitution, so the variables
+// left in from are to's: the ones each later call picks.
+type fnHandoff struct {
+	from, to *hm.FunctionType
+}
+
+// fnView is how a generic function value is typed where it is now: the
+// signature of the slot it was last handed to, and what the declaration's
+// own type variables are in terms of that signature's. A function nothing
+// has converted has none: its signature is its declaration's.
+type fnView struct {
+	// sig is nil once a call has picked every variable.
+	sig  *hm.FunctionType
+	args hm.Subs
+}
+
+// retype takes the function through one checked step: used as from, an
+// instance of the signature it has (decl, for a function without a view),
+// and from then on typed to. What its signature's variables are in from is
+// read off from, which the checker made from that signature by
+// substitution; nothing is inferred here.
+func (v *fnView) retype(decl, from, to *hm.FunctionType) *fnView {
+	pattern := decl
+	if v != nil {
+		pattern = v.sig
 	}
-	return nil
+	if pattern == nil || from == nil {
+		return v
+	}
+	read := hm.NewSubs()
+	hm.MatchInstance(pattern, from, func(tv hm.TypeVariable, t hm.Type) {
+		if _, seen := read[tv]; !seen {
+			read[tv] = t
+		}
+	})
+	if v == nil {
+		if len(read) == 0 {
+			return nil
+		}
+		return &fnView{sig: to, args: read}
+	}
+	args := make(hm.Subs, len(v.args))
+	for tv, t := range v.args {
+		args[tv] = runtimeTypeIn(read, t)
+	}
+	return &fnView{sig: to, args: args}
 }
 
-// mapFunction changes the method's type evidence without rebinding a
-// delegated method to the object that happens to hold it.
-func mapFunction(fn Callable, adapt func(FunctionValue) FunctionValue) Callable {
+func (f FunctionValue) retype(from, to *hm.FunctionType) FunctionValue {
+	if f.Generic || f.view != nil {
+		f.view = f.view.retype(f.FnType, from, to)
+	}
+	return f
+}
+
+// callTypeArgs returns the type arguments f's body runs with: those of the
+// scope it was created in, and its own as its view has them. The body has
+// its own rigid variables for the signature's; return coercions use the
+// flexible ones as written.
+func (f FunctionValue) callTypeArgs() hm.Subs {
+	if f.view == nil || len(f.view.args) == 0 {
+		return f.TypeArgs
+	}
+	args := make(hm.Subs, len(f.TypeArgs)+2*len(f.view.args))
+	maps.Copy(args, f.TypeArgs)
+	for tv, t := range f.view.args {
+		// The view may name the receiver's or an enclosing function's
+		// variables (an implementation fitted to an interface does).
+		t = runtimeTypeIn(f.TypeArgs, t)
+		key := hm.Rigid(tv)
+		if own, ok := f.OwnVars[tv].(hm.TypeVariable); ok {
+			key = own
+		}
+		args[tv], args[key] = t, t
+	}
+	return args
+}
+
+// isGenericCallable reports whether fn runs a body that a checked step
+// could say anything about.
+func isGenericCallable(fn Callable) bool {
 	switch f := fn.(type) {
 	case FunctionValue:
-		return adapt(f)
+		return f.Generic || f.view != nil
 	case BoundMethod:
-		f.Method = adapt(f.Method)
+		return f.Method.Generic || f.Method.view != nil
+	case BoundScalarMethod:
+		return f.Method.Generic || f.Method.view != nil
+	case relabeledCallable:
+		return isGenericCallable(f.Callable)
+	case *ConstructorFunction:
+		return f.ObjectType.IsGeneric()
+	}
+	return false
+}
+
+// retypeCallable takes the function fn runs through one checked step,
+// whatever binds or renames it. It returns a copy: the same value can be
+// handed to many slots, and called at many types.
+func retypeCallable(fn Callable, from, to *hm.FunctionType) Callable {
+	switch f := fn.(type) {
+	case FunctionValue:
+		return f.retype(from, to)
+	case BoundMethod:
+		f.Method = f.Method.retype(from, to)
 		return f
 	case BoundScalarMethod:
-		f.Method = adapt(f.Method)
+		f.Method = f.Method.retype(from, to)
 		return f
 	case relabeledCallable:
-		f.Callable = mapFunction(f.Callable, adapt)
+		// Relabeling renames parameters, which are read by position.
+		f.Callable = retypeCallable(f.Callable, from, to)
 		return f
+	case *ConstructorFunction:
+		if f.ObjectType.IsGeneric() {
+			cp := *f
+			cp.view = f.view.retype(f.FnType, from, to)
+			return &cp
+		}
 	}
 	return fn
 }
 
-// Specialize a copy: the same value can be called at many different types.
-// A callback is specialized at handoff, before it loses its own signature.
+// specializeCallable gives fn the types a call checked as checked picked.
 func specializeCallable(ctx context.Context, fn Callable, checked *hm.FunctionType) Callable {
-	if checked == nil {
+	if checked == nil || !isGenericCallable(fn) {
 		return fn
 	}
-	switch f := fn.(type) {
-	case relabeledCallable:
-		// Relabeling does not change declaration binders.
-		f.Callable = specializeCallable(ctx, f.Callable, checked)
-		return f
-	case *ConstructorFunction:
-		if f.ObjectType.IsGeneric() {
-			// Apply to the constructor, not the factory slot, retaining
-			// the concrete origin even for a slot returning an interface.
-			cp := *f
-			cp.FnType = f.FnType.Apply(callArgs(ctx, checked, f.FnType)).(*hm.FunctionType)
-			return &cp
-		}
-	}
-	return mapFunction(fn, func(f FunctionValue) FunctionValue { return f.specialize(ctx, checked) })
+	return retypeCallable(fn, fnTypeOf(checkedType(ctx, checked)), nil)
 }
 
-// Bind the receiver at selection, even if the method is saved for later.
-// Its type arguments may occur only inside the body, not in the signature.
-func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, value Value, field string) FunctionValue {
+// handOff takes the function values in val, a value of type from, through
+// the conversion to type to that the checker made of it at a handoff, in
+// the types the code running has for both.
+func handOff(ctx context.Context, val Value, from, to hm.Type) Value {
+	switch v := val.(type) {
+	case Callable:
+		if !isGenericCallable(v) {
+			return val
+		}
+		have := fnTypeOf(checkedType(ctx, from))
+		if have == nil {
+			return val
+		}
+		// A slot that is no function type (a type variable, say) leaves
+		// the function typed as it was used.
+		want := fnTypeOf(checkedType(ctx, to))
+		if want == nil {
+			want = have
+		}
+		return retypeCallable(v, have, want)
+	case ListValue:
+		fromElem, ok := listElem(from)
+		toElem, toOk := listElem(to)
+		if !ok || !toOk || !holdsFnType(fromElem) {
+			return val
+		}
+		elements := make([]Value, len(v.Elements))
+		for i, elem := range v.Elements {
+			elements[i] = handOff(ctx, elem, fromElem, toElem)
+		}
+		v.Elements = elements
+		return v
+	case MapValue:
+		fromVal, ok := mapValue(from)
+		toVal, toOk := mapValue(to)
+		if !ok || !toOk || !holdsFnType(fromVal) {
+			return val
+		}
+		entries := make(map[string]Value, len(v.Entries))
+		for k, entry := range v.Entries {
+			entries[k] = handOff(ctx, entry, fromVal, toVal)
+		}
+		v.Entries = entries
+		return v
+	}
+	return val
+}
+
+// holdsFnType reports whether values of type t are, or are collections of,
+// functions.
+func holdsFnType(t hm.Type) bool {
+	if t == nil {
+		return false
+	}
+	if fnTypeOf(t) != nil {
+		return true
+	}
+	if elem, ok := listElem(t); ok {
+		return holdsFnType(elem)
+	}
+	if val, ok := mapValue(t); ok {
+		return holdsFnType(val)
+	}
+	return false
+}
+
+// withReceiverType binds a method to the receiver's type arguments as the
+// selection's static type has them, even if the method is saved for later:
+// they may occur only inside the body, not in the signature. It is for a
+// method about to be bound to that receiver. A function already bound to
+// another (a delegate stored in the slot) keeps the receiver it has.
+func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, value Value) FunctionValue {
 	if receiver == nil {
 		return f
 	}
 	view := receiver.argSubs()
 	if receiver.Kind == InterfaceKind {
+		view = nil
 		if impl, ok := unwrapNonNull(value.Type()).(*Type); ok {
-			iface := receiver.Origin()
-			impl = impl.Origin()
-			if o, ok := value.(*Object); ok && o.dispatch != nil && o.dispatch.iface == iface {
-				f.methodArgs = applySolution(f.methodArgs, o.dispatch.methods[field])
-			} else if plan, ok := impl.methodSolution(interfaceMethod{iface, field}, map[*Type]bool{}); ok {
-				f.methodArgs = applySolution(f.methodArgs, plan)
-			}
-			view = nil
-			if plan := impl.receiverPlans[iface]; len(plan) != 0 {
+			if plan := impl.Origin().receiverPlans[receiver.Origin()]; len(plan) != 0 {
 				actual := runtimeType(ctx, receiver)
 				view = hm.NewSubs()
 				for tv, read := range plan {
@@ -132,6 +311,12 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 	args := hm.NewSubs()
 	maps.Copy(args, f.TypeArgs)
 	for tv, t := range view {
+		if t == receiverUnknown {
+			// The interface's arguments disagree on it (see
+			// receiverPlan): unknown, whatever was captured.
+			args[tv] = t
+			continue
+		}
 		t = runtimeType(ctx, t)
 		// A contravariant view may restrict inputs but cannot narrow
 		// values already held by the implementation.
@@ -143,123 +328,127 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 	return f
 }
 
-// Structural conformance is local to a handoff. In Calc -> General ->
-// Specific the last check is against General, not Calc. Keep the actual
-// path on a private view, composing once per handoff rather than searching
-// for a path through unrelated structural checks at selection time.
-type interfaceDispatch struct {
-	iface   *Type
-	methods map[string]hm.Subs
+// isOwnMethod reports whether f, read from an object's slot, is a method
+// that selecting it binds to that object: not a block or nested function,
+// which keep the `self` they closed over, nor a function referenced under
+// another receiver.
+func (f FunctionValue) isOwnMethod() bool {
+	return f.IsDynamic && !f.IsBlockArg && !f.Nested && f.SelfScope == nil
 }
 
-func (o *Object) asInterface(iface *Type) *Object {
-	impl, ok := o.Mod.(*Type)
-	if !ok || o.dispatch != nil && o.dispatch.iface == iface {
-		return o
-	}
-	view := &interfaceDispatch{iface: iface}
-	for name := range iface.Bindings(PrivateVisibility) {
-		method := interfaceMethod{iface, name}
-		var args hm.Subs
-		if prev := o.dispatch; prev != nil && prev.methods[name] != nil {
-			if outer, ok := prev.iface.methodSolution(method, map[*Type]bool{}); ok {
-				args = applySolution(prev.methods[name], outer)
-			}
-		}
-		if args == nil {
-			args, _ = impl.Origin().methodSolution(method, map[*Type]bool{})
-		}
-		if len(args) != 0 {
-			setIn(&view.methods, name, args)
-		}
-	}
-	if len(view.methods) == 0 {
-		return o
-	}
-	copy := o.cowCopy()
-	copy.dispatch = view
-	return copy
+type interfaceMethod struct {
+	owner *Type
+	name  string
 }
 
-// An interface may itself implement another. Follow the checked edges
-// and substitute the intermediate interface's binders out of the plan.
-func (impl *Type) methodSolution(method interfaceMethod, seen map[*Type]bool) (hm.Subs, bool) {
-	if solution, ok := impl.methodsFor[method]; ok {
-		return solution, true
+var fitsInit sync.Mutex
+
+func (t *Type) fitCache() *sync.Map {
+	fitsInit.Lock()
+	defer fitsInit.Unlock()
+	if t.fits == nil {
+		t.fits = new(sync.Map)
 	}
-	if methods := method.owner.structuralMethods; methods != nil {
-		if plan, ok := methods.Load(interfaceMethod{impl, method.name}); ok {
-			return plan.(hm.Subs), true
-		}
+	return t.fits
+}
+
+// implementedAs returns the checked steps by which the member name of impl,
+// a type's origin, stands in for iface's: none when it needs no conversion.
+//
+// It depends on the two types alone, never on how a value came to be typed
+// as the interface: a value cast through another interface on the way, held
+// in a container converted as a whole, or returned where the interface was
+// expected runs the same as one handed over directly. A declared
+// implementation has the fit its declaration was checked with. A structural
+// one is fitted by the same check the first time it is asked for; that asks
+// the checker's question of the same two signatures, so every site gets the
+// answer a direct handoff does, whether or not the program has one.
+func (impl *Type) implementedAs(iface *Type, name string) []fnHandoff {
+	if step, ok := impl.methodsFor[interfaceMethod{iface, name}]; ok {
+		return []fnHandoff{step}
+	}
+	if impl == iface {
+		return nil
+	}
+	key := interfaceMethod{iface, name}
+	cache := impl.fitCache()
+	if steps, ok := cache.Load(key); ok {
+		return steps.([]fnHandoff)
+	}
+	steps := impl.fitTo(iface, name, map[*Type]bool{})
+	cache.Store(key, steps)
+	return steps
+}
+
+func (impl *Type) fitTo(iface *Type, name string, seen map[*Type]bool) []fnHandoff {
+	if step, ok := impl.methodsFor[interfaceMethod{iface, name}]; ok {
+		return []fnHandoff{step}
 	}
 	if seen[impl] {
-		return nil, false
+		return nil
 	}
 	seen[impl] = true
+	if iface.isStructural() && !impl.IsGeneric() && impl.origin == nil {
+		if want, have := memberFnType(iface, name), memberFnType(impl, name); want != nil && have != nil {
+			solved, err := solveImplementation(name, want, have, hm.AssignableUncommitted, false)
+			if err == nil && solved != nil {
+				return []fnHandoff{{from: solved, to: want}}
+			}
+		}
+	}
+	// An interface may itself implement another: follow the declared
+	// edges, reading the intermediate interface's parameters as the
+	// implementation's declaration has them.
 	for _, super := range impl.Supertypes() {
 		mid, ok := super.(*Type)
 		if !ok || mid.Kind != InterfaceKind {
 			continue
 		}
-		solution, ok := impl.methodsFor[interfaceMethod{mid.Origin(), method.name}]
+		first, ok := impl.methodsFor[interfaceMethod{mid.Origin(), name}]
 		if !ok {
 			continue
 		}
-		outer, ok := mid.Origin().methodSolution(method, seen)
-		if !ok {
+		rest := mid.Origin().fitTo(iface, name, seen)
+		if rest == nil {
 			continue
 		}
-		receiver := mid.argSubs()
-		args := hm.NewSubs()
-		for tv, t := range solution {
-			args[tv] = runtimeTypeIn(receiver, runtimeTypeIn(outer, t))
+		steps := []fnHandoff{first}
+		params := mid.argSubs()
+		for _, step := range rest {
+			steps = append(steps, fnHandoff{
+				from: fnTypeOf(runtimeTypeIn(params, step.from)),
+				to:   fnTypeOf(runtimeTypeIn(params, step.to)),
+			})
 		}
-		return args, true
+		return steps
 	}
-	return nil, false
+	return nil
 }
 
-// An implementation may be adapted more than once (e.g. a reassigned
-// method selected through an interface). Each step just substitutes the
-// slot's arguments into the preceding solution.
-func applySolution(solution, slot hm.Subs) hm.Subs {
-	if solution == nil {
-		return slot
+func memberFnType(t *Type, name string) *hm.FunctionType {
+	scheme, found := t.LocalSchemeOf(name)
+	if !found {
+		return nil
 	}
-	impl := hm.NewSubs()
-	for tv, t := range solution {
-		impl[tv] = runtimeTypeIn(slot, t)
-	}
-	return impl
+	mt, _ := scheme.Type()
+	ft, _ := mt.(*hm.FunctionType)
+	return ft
 }
 
-func (f FunctionValue) specialize(ctx context.Context, checked *hm.FunctionType) FunctionValue {
-	if !f.Generic {
-		return f
+// throughInterface gives fn, read from the slot name of an object and
+// selected through the interface iface, the interface's signature.
+func throughInterface(fn Callable, value Value, iface *Type, name string) Callable {
+	if !isGenericCallable(fn) {
+		return fn
 	}
-	decl := f.FnType
-	if f.contract != nil {
-		decl = f.contract
+	impl, ok := unwrapNonNull(value.Type()).(*Type)
+	if !ok {
+		return fn
 	}
-	solution := applySolution(f.methodArgs, callArgs(ctx, checked, decl))
-	if len(solution) == 0 {
-		return f
+	for _, step := range impl.Origin().implementedAs(iface.Origin(), name) {
+		fn = retypeCallable(fn, step.from, step.to)
 	}
-	args := hm.NewSubs()
-	maps.Copy(args, f.TypeArgs)
-	f.methodArgs = solution
-	for tv, t := range solution {
-		t = runtimeTypeIn(f.TypeArgs, t)
-		// The body uses its own rigid variables; return coercions use
-		// the flexible ones as written.
-		key := hm.Rigid(tv)
-		if own, ok := f.OwnVars[tv]; ok {
-			key = own.(hm.TypeVariable)
-		}
-		args[tv], args[key] = t, t
-	}
-	f.TypeArgs = args
-	return f
+	return fn
 }
 
 // captureTypeArgs returns the type arguments of the generic calls ctx is in

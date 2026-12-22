@@ -1,10 +1,6 @@
 package hm
 
-import (
-	"fmt"
-	"reflect"
-	"slices"
-)
+import "fmt"
 
 // IsSubtypeOf checks whether sub is a true subtype of super, ignoring
 // value-level Coercible relationships. It is a question, not a constraint:
@@ -97,7 +93,7 @@ func mergeTypes(current, next Type) (Type, Subs, error) {
 				merged = makeNullable(merged)
 			}
 		}
-		merged = mergeFunctionEvidence(merged, resolvedNext)
+		merged = keepNullableFn(merged, resolvedNext)
 		return merged, subs, nil
 	}
 	if ce, ok := err.(ConstraintError); ok {
@@ -115,7 +111,7 @@ func mergeTypes(current, next Type) (Type, Subs, error) {
 				merged = makeNullable(merged)
 			}
 		}
-		merged = mergeFunctionEvidence(merged, resolvedCurrent)
+		merged = keepNullableFn(merged, resolvedCurrent)
 		return merged, subs, nil
 	}
 	if ce, ok := err.(ConstraintError); ok {
@@ -254,90 +250,16 @@ func appliedSupertypes(t Type) []Type {
 	return out
 }
 
-// mergeFunctionEvidence keeps the substitutions of either possible
-// implementation, even when the functions are reached by indexing a
-// collection or selecting a record field. Both sides already have the
-// merge's substitution; this walk makes no new type choices.
-func mergeFunctionEvidence(merged, other Type) Type {
-	if t := withOtherInstances(merged, other); t != nil {
-		return t
+// keepNullableFn keeps a merge of a function with a possibly-null function
+// (or null) nullable: the function is assignable to it, but the merge is not
+// a callable function.
+func keepNullableFn(merged, other Type) Type {
+	if fn, ok := merged.(*FunctionType); ok {
+		if _, nullable := other.(NullableFunctionType); nullable {
+			return NullableFunctionType{Fn: fn}
+		}
 	}
 	return merged
-}
-
-// Return nil when nothing changes. Equality ignores instantiations and
-// host types need not be comparable, so don't compare the reconstructed
-// parts to decide whether to keep them.
-func withOtherInstances(merged, other Type) Type {
-	if n, ok := other.(NonNullType); ok {
-		other = n.Type
-	}
-	if n, ok := merged.(NonNullType); ok {
-		if inner := withOtherInstances(n.Type, other); inner != nil {
-			return NonNullType{Type: inner}
-		}
-		return nil
-	}
-	if ctor, ok := merged.(Reapplied); ok && reflect.TypeOf(merged) == reflect.TypeOf(other) {
-		// As in assignableAssuming, check the applied constructor (a
-		// record's field names) as well as the host type (list vs map).
-		left, args := appliedOf(merged)
-		right, alts := appliedOf(other)
-		if left != right {
-			return nil
-		}
-		if left == nil {
-			args, alts = merged.Types(), other.Types()
-		}
-		if len(args) == 0 || len(args) != len(alts) {
-			return nil
-		}
-		var changed []Type
-		for i, arg := range args {
-			if combined := withOtherInstances(arg, alts[i]); combined != nil {
-				if changed == nil {
-					changed = append([]Type(nil), args...)
-				}
-				changed[i] = combined
-			}
-		}
-		if changed != nil {
-			return ctor.Reapply(changed)
-		}
-		return nil
-	}
-	// A function merged with a possibly-null one remains nullable.
-	fn, _ := merged.(*FunctionType)
-	nullable := false
-	if n, ok := merged.(NullableFunctionType); ok {
-		fn, nullable = n.Fn, true
-	}
-	alt, _ := other.(*FunctionType)
-	if n, ok := other.(NullableFunctionType); ok {
-		alt, nullable = n.Fn, true
-	}
-	if fn == nil || alt == nil {
-		return nil
-	}
-	// Repeatedly merging a saved function with itself must not double
-	// the evidence on every merge. Dispatch keys on the declaration.
-	instances := fn.instances[:len(fn.instances):len(fn.instances)]
-	for _, next := range alt.instances {
-		if !slices.ContainsFunc(instances, func(i Instantiation) bool { return i.Declaration == next.Declaration }) {
-			instances = append(instances, next)
-		}
-	}
-	if len(instances) != len(fn.instances) {
-		cp := *fn
-		cp.instances = instances
-		fn = &cp
-	} else if _, alreadyNullable := merged.(NullableFunctionType); alreadyNullable || !nullable {
-		return nil
-	}
-	if nullable {
-		return NullableFunctionType{Fn: fn}
-	}
-	return fn
 }
 
 func buildSupertypeSet(t Type) map[Type]bool {

@@ -174,8 +174,15 @@ func rejectedLiteral(err error) error {
 	return nil
 }
 
+// returnHandoffs are the types a function's results were checked to have
+// against its declared return type: its body's, and each early return's.
+type returnHandoffs struct {
+	body    typeHandoff
+	returns map[*Return]typeHandoff
+}
+
 // env is the function body's environment, where its result materializes.
-func inferReturnTypeWithEarlyReturns(env hm.Env, body Node, bodyType hm.Type, declaredType hm.Type, target *InferControlTarget) (hm.Type, error) {
+func inferReturnTypeWithEarlyReturns(env hm.Env, body Node, bodyType hm.Type, declaredType hm.Type, target *InferControlTarget, handoffs *returnHandoffs) (hm.Type, error) {
 	returns := collectReturnStatements(body, target)
 
 	if declaredType != nil {
@@ -192,6 +199,7 @@ func inferReturnTypeWithEarlyReturns(env hm.Env, body Node, bodyType hm.Type, de
 		// The declared type wins: user asked for it, and a literal-coercion
 		// fallback produces an empty substitution against bodyType anyway.
 		effectiveType := declaredType.Apply(subs).(hm.Type)
+		handoffs.body = typeHandoff{from: applied(bodyType, subs), to: effectiveType}
 
 		for _, ret := range returns {
 			retType := returnValueType(ret)
@@ -209,6 +217,10 @@ func inferReturnTypeWithEarlyReturns(env hm.Env, body Node, bodyType hm.Type, de
 				)
 			}
 			effectiveType = effectiveType.Apply(retSubs).(hm.Type)
+			if handoffs.returns == nil {
+				handoffs.returns = map[*Return]typeHandoff{}
+			}
+			handoffs.returns[ret] = typeHandoff{from: applied(retType, retSubs), to: applied(declaredType, retSubs)}
 		}
 
 		return effectiveType, nil

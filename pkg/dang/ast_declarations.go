@@ -620,13 +620,21 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	returnTarget := NewInferControlTarget(ReturnFrame)
 	returnTarget.Declared = definedRet
 	bodyCtx := contextWithInferReturnTarget(effCtx, returnTarget)
+	// Inferred again, a function the body returns is checked afresh
+	// against the declared type, not as the type an earlier pass handed
+	// it off as (see Coerce.handoff).
+	f.Body = unwrapHandoff(f.Body)
+	for _, ret := range collectReturnStatements(f.Body, nil) {
+		ret.Value = unwrapHandoff(ret.Value)
+	}
 	inferredRet, err := f.Body.Infer(withExpectedType(bodyCtx, f.Body, definedRet), newEnv, fresh)
 	if err != nil {
 		return nil, fmt.Errorf("%s.Infer body: %w", contextName, err)
 	}
 	exitNarrowBody(bodyCtx, effFr)
 
-	inferredRet, err = inferReturnTypeWithEarlyReturns(newEnv, f.Body, inferredRet, definedRet, returnTarget)
+	var results returnHandoffs
+	inferredRet, err = inferReturnTypeWithEarlyReturns(newEnv, f.Body, inferredRet, definedRet, returnTarget, &results)
 	if err != nil {
 		return nil, err
 	}
@@ -651,9 +659,13 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		for _, ret := range collectReturnStatements(f.Body, returnTarget) {
 			if ret.Value != nil {
 				ret.Value = wrapCoerce(ret.Value, inferredRet, "")
+				handsOff(ret.Value, results.returns[ret].from, results.returns[ret].to)
 			}
 		}
 		f.Body = wrapCoerce(f.Body, inferredRet, "")
+		// A generic function returned as the declared type is typed as it
+		// from there on, in the body's own (rigid) terms.
+		handsOff(f.Body, results.body.from, results.body.to)
 	}
 
 	// Create function type with optional block parameter
@@ -669,7 +681,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		if solver, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
 			target := effTarget{envFrame(env), f.declName}
 			if _, written := solver.numberIndependent[target]; !written {
-				solver.numberIndependent[target] = numericProof{body: effFr.eff, uses: effFr.numericUses, own: f.ownVars}
+				solver.numberIndependent[target] = numericProof{body: effFr.eff, uses: effFr.numericUses, sig: f.Inferred, own: f.ownVars}
 			}
 		}
 	}
@@ -919,13 +931,10 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			// A function value assigned to a function slot takes on the
 			// slot's parameter names.
 			r.Value = wrapCoerceRelabel(r.Value, targetType, materializePathForNode(r.Target), rename)
-			if impl, slot := fnTypeOf(valueType), fnTypeOf(targetType); impl != nil && slot != nil {
-				co := r.Value.(*Coerce)
-				co.implementation = assignedFunction(impl, slot, subs)
-				if instances := slot.Instantiations(); len(instances) == 1 {
-					co.slot = instances[0].Declaration
-				}
-			}
+			// A generic function assigned to a slot is typed as the slot
+			// from here on: a method's variables are each call's to pick,
+			// a local's are whatever the binding's one type has them be.
+			handsOff(r.Value, applied(valueType, subs), applied(targetType, subs))
 			// A possibly-null value ends any narrowing of the target.
 			noteAssignment(ctx, env, r.Target, valueType)
 			return targetType, nil
