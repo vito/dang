@@ -25,6 +25,21 @@ import "reflect"
 // what an enclosing declaration's caller picked, the second for one type
 // wherever they are.
 func MatchInstance(pattern, actual Type, visit func(tv TypeVariable, t Type)) bool {
+	return MatchOccurrences(pattern, actual, func(tv TypeVariable, t Type, _ bool) {
+		visit(tv, t)
+	})
+}
+
+// MatchOccurrences is MatchInstance, telling visit of each occurrence
+// whether it reads the whole of what the variable stands for: a bare `a`
+// does, nullability included (`a` in `String!` is String!, in `String` the
+// nullable String). An occurrence written `a!`, or the nullable form `a?`,
+// reads the type only: `a!` is String! whether a is String or String!.
+func MatchOccurrences(pattern, actual Type, visit func(tv TypeVariable, t Type, whole bool)) bool {
+	return matchOccurrences(pattern, actual, true, visit)
+}
+
+func matchOccurrences(pattern, actual Type, whole bool, visit func(tv TypeVariable, t Type, whole bool)) bool {
 	if pattern == nil || actual == nil {
 		return pattern == nil || !holdsPatternVar(pattern)
 	}
@@ -32,21 +47,21 @@ func MatchInstance(pattern, actual Type, visit func(tv TypeVariable, t Type)) bo
 	switch p := pattern.(type) {
 	case TypeVariable:
 		if !p.IsRigid() && !p.IsWeak() {
-			visit(p, actual)
+			visit(p, actual, whole)
 		}
 		return true
 	case NullableTypeVariable:
 		if !p.IsRigid() && !p.IsWeak() {
-			visit(p.TypeVariable, actual)
+			visit(p.TypeVariable, actual, false)
 		}
 		return true
 	case NonNullType:
 		if a, ok := actual.(NonNullType); ok {
 			actual = a.Type
 		}
-		return MatchInstance(p.Type, actual, visit)
+		return matchOccurrences(p.Type, actual, false, visit)
 	case NullableFunctionType:
-		return MatchInstance(p.Fn, actual, visit)
+		return matchOccurrences(p.Fn, actual, true, visit)
 	case *FunctionType:
 		var a *FunctionType
 		switch at := actual.(type) {
@@ -58,15 +73,15 @@ func MatchInstance(pattern, actual Type, visit func(tv TypeVariable, t Type)) bo
 		if a == nil {
 			return !holdsPatternVar(p)
 		}
-		ok := MatchInstance(p.ret, a.ret, visit)
+		ok := matchOccurrences(p.ret, a.ret, true, visit)
 		if p.block != nil {
 			if a.block != nil {
-				ok = MatchInstance(p.block, a.block, visit) && ok
+				ok = matchOccurrences(p.block, a.block, true, visit) && ok
 			} else if holdsPatternVar(p.block) {
 				ok = false
 			}
 		}
-		return MatchInstance(p.arg, a.arg, visit) && ok
+		return matchOccurrences(p.arg, a.arg, true, visit) && ok
 	case *UnionType:
 		return !holdsPatternVar(p)
 	}
@@ -93,7 +108,7 @@ func MatchInstance(pattern, actual Type, visit func(tv TypeVariable, t Type)) bo
 			}
 			continue
 		}
-		ok = MatchInstance(parg, aargs[i], visit) && ok
+		ok = matchOccurrences(parg, aargs[i], true, visit) && ok
 	}
 	return ok
 }

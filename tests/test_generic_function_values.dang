@@ -378,4 +378,70 @@ fills(c: Cat!, d: Dog!): Boolean! {
 
 assert { fills(Cat("c"), Dog("d")) }
 
+# Nullability is settled the same way: a variable that types a non-null
+# parameter and a nullable one is the nullable type, whichever parameter is
+# written first, so a list of both is never one of non-null elements holding
+# null.
+interface StringTaker[-a] {
+  take(xs: [a]!): String!
+}
+
+type AnyStrings implements StringTaker[String] {
+  take(xs: [String]!): String! {
+    case (xs) {
+      ss: [String!]! => "non-null"
+      else => "nullable"
+    }
+  }
+}
+
+into[a](x: a, y: a, t: StringTaker[a]!): String! { t.take([x, y]) }
+
+flipped[a](t: StringTaker[a]!, y: a, x: a): String! { t.take([x, y]) }
+
+concInto(x: String!, y: String, t: StringTaker[String]!): String! { "concrete" }
+
+concFlipped(t: StringTaker[String]!, y: String, x: String!): String! {
+  "concrete"
+}
+
+concBoth(x: String!, y: String!, t: StringTaker[String!]!): String! {
+  "concrete"
+}
+
+nulls: Boolean! {
+  let t = AnyStrings
+  assert { into("a", null, t) == "nullable" }
+  assert { [&concInto, &into][1]!("a", null, t) == "nullable" }
+  assert { ([&concInto] + [&into])[1]!("a", null, t) == "nullable" }
+  let appended = [&concInto]
+  appended += [&into]
+  assert { appended[1]!("a", null, t) == "nullable" }
+  let rescued = { broken; &concInto } rescue &into
+  assert { rescued("a", null, t) == "nullable" }
+  let matched = { broken; &concInto } rescue {
+    else => &into
+  }
+  assert { matched("a", null, t) == "nullable" }
+  let reduced = [1].reduce(&concInto) { acc, i => &into }
+  assert { reduced("a", null, t) == "nullable" }
+  let broke = [1].reduce(&concInto) { acc, i =>
+    if (i == 1) { break &into }
+    acc
+  }
+  assert { broke("a", null, t) == "nullable" }
+  # The same with the nullable parameter first.
+  assert { [&concFlipped, &flipped][1]!(t, null, "a") == "nullable" }
+  let flippedRescue = { broken; &concFlipped } rescue &flipped
+  assert { flippedRescue(t, null, "a") == "nullable" }
+  let flippedReduce = [1].reduce(&concFlipped) { acc, i => &flipped }
+  assert { flippedReduce(t, null, "a") == "nullable" }
+  # Where every use is non-null, so is the list.
+  assert { [&concBoth, &into][1]!("a", "b", t) == "non-null" }
+  let both = { broken; &concBoth } rescue &into
+  both("a", "b", t) == "non-null"
+}
+
+assert { nulls }
+
 print("Generic function value tests passed!")

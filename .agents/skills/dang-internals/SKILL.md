@@ -489,7 +489,7 @@ is dropped or shared by accident. `runtime_types.go` has the model:
 A function value carries a `fnView`: the signature of the slot it is typed
 as, and its declaration's variables in terms of that signature's. Every step
 above is `fnView.retype(from, to)`: the variables of the signature it has are
-read off `from` with `hm.MatchInstance` (one-way: `from` was made from that
+read off `from` with `hm.MatchOccurrences` (one-way: `from` was made from that
 signature by substitution, so nothing is solved), composed, and `to` becomes
 the signature. `callTypeArgs` turns the view into the frame's type arguments.
 Invariant: **the static type of an expression is an instance of the view's
@@ -498,12 +498,16 @@ signature of any function value it evaluates to**; a step that only *fits*
 
 A site that keeps nothing (`rescue`'s alternatives, a block's result, a
 `break` value) doesn't guess: `readInstance` notices that `from` is no
-instance of the signature (a variable reads two types, or the shapes differ
-where the signature has one), and `fitInstance` asks the question a recorded
+instance of the signature (a variable reads two types, two bare occurrences
+of it read `String!` and `String`, or the shapes differ where the signature
+has one), and `fitInstance` asks the question a recorded
 handoff answers, `hm.Assignable` of the function's type against the type it
 is used as, when the function is first used that way. Readings that
 disagree are never an answer in themselves: recording the step at the site
 (as the list `+` does) is still better, since it costs nothing at runtime.
+Nullability is part of a reading: a bare `a` reads all of what the variable
+is, an `a!` only its type, so what the variable is comes from a bare
+occurrence when there is one, never from whichever parameter came first.
 
 Things that follow, and are easy to get wrong:
 

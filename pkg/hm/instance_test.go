@@ -75,6 +75,40 @@ func TestMatchInstanceReportsShape(t *testing.T) {
 	}
 }
 
+func TestMatchOccurrencesSaysWhatReadsNullability(t *testing.T) {
+	cat := &testNamed{name: "Cat"}
+	a := TypeVariable('a')
+	box := func(arg Type) Type { return &testApplied{ctor: "Box", args: []Type{arg}} }
+	type reading struct {
+		t     Type
+		whole bool
+	}
+	var got []reading
+	// (x: a, y: a!, z: a?, b: Box[a]!)  at  (x: Cat!, y: Cat!, z: Cat, b: Box[Cat]!)
+	pattern := &testApplied{ctor: "args", args: []Type{a, NonNullType{a}, NullableTypeVariable{a}, NonNullType{box(a)}}}
+	actual := &testApplied{ctor: "args", args: []Type{NonNullType{cat}, NonNullType{cat}, cat, NonNullType{box(cat)}}}
+	MatchOccurrences(pattern, actual, func(_ TypeVariable, t Type, whole bool) {
+		got = append(got, reading{t, whole})
+	})
+	want := []reading{
+		// A bare a is all of what it stands for, non-null here.
+		{NonNullType{cat}, true},
+		// `a!` and `a?` say the type, not whether a may be null.
+		{cat, false},
+		{cat, false},
+		// A type's argument is a bare a again, whatever wraps the type.
+		{cat, true},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("expected %d readings, got %v", len(want), got)
+	}
+	for i, w := range want {
+		if !got[i].t.Eq(w.t) || got[i].whole != w.whole {
+			t.Errorf("reading %d: expected %v, got %v", i, w, got[i])
+		}
+	}
+}
+
 func TestMatchInstanceLeavesOtherVariablesAlone(t *testing.T) {
 	cat := &testNamed{name: "Cat"}
 	a := TypeVariable('a')

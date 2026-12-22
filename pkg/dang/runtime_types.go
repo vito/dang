@@ -23,7 +23,8 @@ import (
 //
 // A step is read, not solved, when the type the function is used as is an
 // instance of the one it has. Where it only fits one, and no site kept how
-// (a `rescue`'s alternatives, a block's result), the readings disagree, and
+// (a `rescue`'s alternatives, a block's result, a `break` value), the
+// readings disagree, in type or only in nullability (readInstance), and
 // the step is the answer of the check such a site makes: the same question
 // (hm.Assignable, of the same two types) a handoff's Coerce records the
 // answer to, asked when the function is first used that way (fitInstance).
@@ -147,22 +148,40 @@ func (v *fnView) retype(decl, from, to *hm.FunctionType) *fnView {
 
 // readInstance reads what pattern's variables are in from, and reports
 // whether from is an instance of pattern: it has pattern's shape, and every
-// occurrence of a variable reads the same type. An occurrence written `a!`
-// reads no nullability, so that is left to the first one that does.
+// occurrence of a variable reads the same type. A bare `a` reads all of it,
+// so two of them must agree on nullability too (`a` as String! in one
+// parameter and String in another is no instance). An occurrence written
+// `a!` reads no nullability: it only has to agree on the type, and what the
+// variable is comes from a bare occurrence when there is one.
 func readInstance(pattern, from *hm.FunctionType) (hm.Subs, bool) {
 	read := hm.NewSubs()
+	whole := hm.NewTypeVarSet()
 	exact := true
-	shaped := hm.MatchInstance(pattern, from, func(tv hm.TypeVariable, t hm.Type) {
+	shaped := hm.MatchOccurrences(pattern, from, func(tv hm.TypeVariable, t hm.Type, all bool) {
 		prev, seen := read[tv]
-		if !seen {
+		switch {
+		case !seen:
 			read[tv] = t
+		case !sameType(bareReading(prev), bareReading(t)):
+			exact = false
+			return
+		case !all:
+			return
+		case !whole.Contains(tv):
+			read[tv] = t
+		case !sameType(prev, t):
+			exact = false
 			return
 		}
-		if p, q := bareReading(prev), bareReading(t); !p.Eq(q) || !q.Eq(p) {
-			exact = false
+		if all {
+			whole.Add(tv)
 		}
 	})
 	return read, exact && shaped
+}
+
+func sameType(a, b hm.Type) bool {
+	return a.Eq(b) && b.Eq(a)
 }
 
 // fitInstance returns the instance of pattern that checking a function of
