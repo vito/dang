@@ -803,11 +803,16 @@ func instantiateCallee(ft *hm.FunctionType) *hm.FunctionType {
 // an Int!. Rigid variables are the enclosing body's own, already
 // nullable-only by its callers; weak ones are pinned as they are.
 func fnValueType(t hm.Type) hm.Type {
-	ft, ok := t.(*hm.FunctionType)
-	if !ok {
+	switch ft := t.(type) {
+	case *hm.FunctionType:
+		return instantiateCallee(ft)
+	case hm.NullableFunctionType:
+		// A nullable receiver changes whether we have a function,
+		// not whether a reference needs its own binder identities.
+		return hm.NullableFunctionType{Fn: instantiateCallee(ft.Fn)}
+	default:
 		return t
 	}
-	return instantiateCallee(ft)
 }
 
 // freshenSubs maps each flexible variable in tvs to a new one of its name.
@@ -829,7 +834,6 @@ func freshenSubs(tvs hm.TypeVarSet) hm.Subs {
 type callSite struct {
 	checked   *hm.FunctionType
 	weakCells []*hm.WeakCell
-	views     map[*Type]hm.Subs // receiver substitutions for interface dispatch
 }
 
 // A call's result can still be refined by its use. Keep those variables
@@ -1935,7 +1939,6 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		}
 
 		d.receiverType, _ = rec.(*Type)
-		d.views = receiverViews(d.receiverType)
 		scheme, found := rec.SchemeOf(d.Field.Name)
 		if mod, ok := rec.(*Type); ok && mod.Kind == EnumKind {
 			// An enum value has no members: the enum's values (and
@@ -2083,12 +2086,17 @@ func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 				if val, found, err := rec.Lookup(ctx, d.Field.Name); err != nil {
 					return nil, err
 				} else if found {
-					// If this is a FunctionValue accessed from a module, bind it to the receiver
+					// All implementations see the selected contract, including
+					// already-bound replacements that retain their own self.
+					if fn, ok := val.(Callable); ok {
+						val = mapFunction(fn, func(f FunctionValue) FunctionValue {
+							if d.receiverType != nil && d.receiverType.Kind == InterfaceKind {
+								f.contract = fnTypeOf(d.GetInferredType())
+							}
+							return f.withReceiverType(ctx, d.receiverType, receiverVal, d.Field.Name)
+						})
+					}
 					if fnVal, isFunctionValue := val.(FunctionValue); isFunctionValue {
-						fnVal = fnVal.withReceiverType(ctx, d.receiverType, receiverVal, d.Field.Name, d.views)
-						if d.receiverType != nil && d.receiverType.Kind == InterfaceKind {
-							fnVal.contract = fnTypeOf(d.GetInferredType())
-						}
 						// Through `self` itself, bind like a bare reference
 						// instead (see bindLexicalSelf): `self` can change
 						// generations within a method, and `&self.helper`
@@ -2948,7 +2956,6 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 		field.receiverType, _ = rec.(*Type)
 		field.keepCallable = symbol.keepCallable
 		field.callSite = symbol.callSite
-		field.views = receiverViews(field.receiverType)
 	}
 
 	// Symbol.Infer and FunCall.Infer already account for the invocation

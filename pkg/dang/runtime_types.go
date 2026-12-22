@@ -42,22 +42,37 @@ func (f FunctionValue) resultType() hm.Type {
 // A merge can carry several declarations. Hoisting and checking the body
 // produce distinct signatures but share the declaration's latent effect.
 func callArgs(ctx context.Context, checked, declaration *hm.FunctionType) hm.Subs {
-	instances := checked.Instantiations()
-	if len(instances) == 0 {
-		return nil
-	}
-	chosen := instances[0]
-	for _, inst := range instances {
-		if inst.Declaration == declaration || (effectOf(declaration) != nil && effectOf(inst.Declaration) == effectOf(declaration)) {
-			chosen = inst
-			break
+	effect := effectOf(declaration)
+	for _, inst := range checked.Instantiations() {
+		if inst.Declaration != declaration && (effect == nil || effectOf(inst.Declaration) != effect) {
+			continue
 		}
+		args := hm.NewSubs()
+		for tv, t := range inst.Args {
+			args[tv] = runtimeType(ctx, t)
+		}
+		return args
 	}
-	args := hm.NewSubs()
-	for tv, t := range chosen.Args {
-		args[tv] = runtimeType(ctx, t)
+	return nil
+}
+
+// mapFunction changes the method's type evidence without rebinding a
+// delegated method to the object that happens to hold it.
+func mapFunction(fn Callable, adapt func(FunctionValue) FunctionValue) Callable {
+	switch f := fn.(type) {
+	case FunctionValue:
+		return adapt(f)
+	case BoundMethod:
+		f.Method = adapt(f.Method)
+		return f
+	case BoundScalarMethod:
+		f.Method = adapt(f.Method)
+		return f
+	case relabeledCallable:
+		f.Callable = mapFunction(f.Callable, adapt)
+		return f
 	}
-	return args
+	return fn
 }
 
 // Specialize a copy: the same value can be called at many different types.
@@ -67,14 +82,6 @@ func specializeCallable(ctx context.Context, fn Callable, checked *hm.FunctionTy
 		return fn
 	}
 	switch f := fn.(type) {
-	case FunctionValue:
-		return f.specialize(ctx, checked)
-	case BoundMethod:
-		f.Method = f.Method.specialize(ctx, checked)
-		return f
-	case BoundScalarMethod:
-		f.Method = f.Method.specialize(ctx, checked)
-		return f
 	case relabeledCallable:
 		// Relabeling does not change declaration binders.
 		f.Callable = specializeCallable(ctx, f.Callable, checked)
@@ -88,12 +95,12 @@ func specializeCallable(ctx context.Context, fn Callable, checked *hm.FunctionTy
 			return &cp
 		}
 	}
-	return fn
+	return mapFunction(fn, func(f FunctionValue) FunctionValue { return f.specialize(ctx, checked) })
 }
 
 // Bind the receiver at selection, even if the method is saved for later.
 // Its type arguments may occur only inside the body, not in the signature.
-func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, value Value, field string, views map[*Type]hm.Subs) FunctionValue {
+func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, value Value, field string) FunctionValue {
 	if receiver == nil {
 		return f
 	}
@@ -107,7 +114,16 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 			} else if plan, ok := impl.methodSolution(interfaceMethod{iface, field}, map[*Type]bool{}); ok {
 				f.methodArgs = applySolution(f.methodArgs, plan)
 			}
-			view = views[impl]
+			view = nil
+			if plan := impl.receiverPlans[iface]; len(plan) != 0 {
+				actual := runtimeType(ctx, receiver)
+				view = hm.NewSubs()
+				for tv, read := range plan {
+					if t := read(actual); t != nil {
+						view[tv] = t
+					}
+				}
+			}
 		}
 	}
 	if len(view) == 0 {

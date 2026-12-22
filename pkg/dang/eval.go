@@ -1954,7 +1954,7 @@ func (f FunctionValue) bindLexicalSelf(ctx context.Context, scope ValueScope) Fu
 		// A sibling sees self at this call's type, just like self.method.
 		// Capture that view here, before a reference can escape.
 		if mod, ok := unwrapNonNull(self.Type()).(*Type); ok && mod.IsGeneric() && !f.Nested {
-			f = f.withReceiverType(ctx, mod.selfInstance(), self, "", nil)
+			f = f.withReceiverType(ctx, mod.selfInstance(), self, "")
 		}
 		f.SelfScope = scope
 	}

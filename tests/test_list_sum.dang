@@ -261,6 +261,65 @@ assert { validator.run([]) }
 assert { !validator.check([1]) }
 assert { validator.check([1.5]) }
 
+# Bound replacements retain both the original receiver and the numeric
+# choice made through the slot (including a concrete interface).
+type Delegate {
+  bump: Int!
+
+  value[c: Numeric](x: c!): Float! {
+    let extras: [c!]! = []
+    (extras.sum + bump) / 2 + 0.0
+  }
+}
+
+type Worker implements Estimate {
+  value[a: Numeric](x: a!): Float! {
+    let extras: [a!]! = []
+    (extras.sum + 1) / 2 + 0.0
+  }
+}
+
+delegated: Boolean! {
+  let w = Worker
+  w.value = &Delegate(3).value
+  let via: Estimate! = w
+  let saved = &via.value
+  assert { w.value(1.5) == 1.5 }
+  assert { saved(1.5) == 1.5 }
+  via.value(1.5) == 1.5
+}
+
+assert { delegated }
+
+# Taking a reference through a nullable receiver still instantiates it.
+let maybeWorker: Worker = Worker
+let savedWorker = &maybeWorker.value
+assert { maybeWorker.value(1.5) == 0.5 }
+assert { savedWorker!(1.5) == 0.5 }
+let absent: Worker = null
+let missing = &absent.value
+assert { missing == null }
+
+second[b: Numeric](x: b!): Float! {
+  let xs: [b!]! = []
+  (xs.sum + 1) / 2 + 0.0
+}
+
+third[c: Numeric](x: c!): Float! { 1.0 }
+
+selectReplacement(useThird: Boolean!): Boolean! {
+  let w = Worker
+  w.value = &second
+  let left = if (useThird) { &third } else { &w.value }
+  let right = if (!useThird) { &w.value } else { &third }
+  let expected = if (useThird) { 1.0 } else { 0.5 }
+  assert { w.value(1.5) == 0.5 }
+  left(1.5) == expected and right(1.5) == expected
+}
+
+assert { selectReplacement(true) }
+assert { selectReplacement(false) }
+
 # The helper has already been instantiated at Int. It needs no information
 # about the unrelated list whose length is being read.
 withFee[a: Numeric](xs: [a!]!, fees: [Int!]!): Int! { xs.length + genericSum(fees) }

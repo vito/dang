@@ -200,53 +200,47 @@ func (t *Type) argSubs() hm.Subs {
 	return subs
 }
 
-// receiverViews solves the receiver part of an interface selection at
-// check time. E.g. for Source[Animal!] and Bag[a] implements Source[a],
-// the selected method sees Bag's a as Animal!, even on a Bag[Cat!].
-// Parameters not exposed through this view retain their captured types.
-func receiverViews(receiver *Type) map[*Type]hm.Subs {
-	if receiver == nil || receiver.origin == nil || receiver.Kind != InterfaceKind {
-		return nil
-	}
-	var views map[*Type]hm.Subs
-	seen := map[*Type]bool{}
-	var visit func(*Type)
-	visit = func(iface *Type) {
-		if seen[iface] {
-			return
-		}
-		seen[iface] = true
-		for _, member := range iface.GetImplementers() {
-			impl, ok := member.(*Type)
-			if !ok {
-				continue
-			}
-			if impl.Kind == InterfaceKind {
-				visit(impl)
-				continue
-			}
-			if !impl.IsGeneric() {
-				continue
-			}
-			fresh := hm.NewSubs()
-			for _, p := range impl.typeParams {
-				fresh[p] = hm.Freshen(p)
-			}
-			solved, err := hm.AssignableUncommitted(impl.selfInstance().Apply(fresh).(hm.Type), receiver)
-			if err != nil {
-				continue
-			}
-			args := hm.NewSubs()
-			for p, v := range fresh {
-				if t, ok := solved[v.(hm.TypeVariable)]; ok {
-					args[p] = t
+// receiverPlan compiles projections from an implemented interface's
+// arguments to the receiver's binders. For Bag[a] implements Source[[a]!],
+// read the element of Source's first argument. The implementation owns
+// these projections: a local or imported type needn't be visible where
+// the interface was declared or the selection was checked.
+type receiverPlan map[hm.TypeVariable]func(hm.Type) hm.Type
+
+func (plan receiverPlan) project(t hm.Type, read func(hm.Type) hm.Type) {
+	switch x := t.(type) {
+	case hm.TypeVariable:
+		if prev := plan[x]; prev != nil {
+			// A repeated parameter is exposed only if the views agree.
+			plan[x] = func(v hm.Type) hm.Type {
+				a, b := prev(v), read(v)
+				if a != nil && b != nil && a.Eq(b) {
+					return a
 				}
+				return nil
 			}
-			setIn(&views, impl, args)
+		} else {
+			plan[x] = read
+		}
+	case hm.NonNullType:
+		plan.project(x.Type, func(v hm.Type) hm.Type { return unwrapNonNull(read(v)) })
+	case ListType:
+		plan.project(x.Type, func(v hm.Type) hm.Type { elem, _ := listElem(read(v)); return elem })
+	case MapType:
+		plan.project(x.Type, func(v hm.Type) hm.Type { elem, _ := mapValue(read(v)); return elem })
+	case *Type:
+		ctor, args := x.TypeConstructor()
+		for i, arg := range args {
+			plan.project(arg, func(v hm.Type) hm.Type {
+				if actual, ok := read(v).(*Type); ok {
+					if c, values := actual.TypeConstructor(); c == ctor && i < len(values) {
+						return values[i]
+					}
+				}
+				return nil
+			})
 		}
 	}
-	visit(receiver.origin)
-	return views
 }
 
 // instScheme reads one of the origin's member schemes as a member of the
@@ -527,6 +521,13 @@ func checkGenericSupersAgree(t *Type, node SourceLocatable) error {
 			reached[s.origin] = s
 		}
 		queue = append(queue, s.Supertypes()...)
+	}
+	if t.IsGeneric() {
+		for iface, view := range reached {
+			plan := receiverPlan{}
+			plan.project(view, func(t hm.Type) hm.Type { return t })
+			setIn(&t.receiverPlans, iface, plan)
+		}
 	}
 	return nil
 }

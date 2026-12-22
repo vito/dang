@@ -920,7 +920,11 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			// slot's parameter names.
 			r.Value = wrapCoerceRelabel(r.Value, targetType, materializePathForNode(r.Target), rename)
 			if impl, slot := fnTypeOf(valueType), fnTypeOf(targetType); impl != nil && slot != nil {
-				r.Value.(*Coerce).implementation = assignedFunction(impl, slot, subs)
+				co := r.Value.(*Coerce)
+				co.implementation = assignedFunction(impl, slot, subs)
+				if instances := slot.Instantiations(); len(instances) == 1 {
+					co.slot = instances[0].Declaration
+				}
 			}
 			// A possibly-null value ends any narrowing of the target.
 			noteAssignment(ctx, env, r.Target, valueType)

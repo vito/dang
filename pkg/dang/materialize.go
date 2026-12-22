@@ -37,6 +37,9 @@ type Coerce struct {
 	// A function value's own signature after solving the call or
 	// assignment, before widening to the slot's return type.
 	implementation *hm.FunctionType
+	// A replacement will be called with the original slot's binders,
+	// including when a later branch merges it with a different function.
+	slot *hm.FunctionType
 }
 
 var _ Node = (*Coerce)(nil)
@@ -92,7 +95,14 @@ func (c *Coerce) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			val = relabelValue(val, c.Relabel)
 		}
 		if fn, ok := val.(Callable); ok && c.implementation != nil {
-			val = specializeCallable(ctx, fn, c.implementation)
+			fn = specializeCallable(ctx, fn, c.implementation)
+			if c.slot != nil {
+				fn = mapFunction(fn, func(f FunctionValue) FunctionValue {
+					f.contract = c.slot
+					return f
+				})
+			}
+			val = fn
 		}
 		return materializeValue(ctx, scope, val, c.Target, c.Path)
 	})

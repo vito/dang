@@ -233,6 +233,7 @@ type Type struct {
 
 	// Method substitutions established at interface conformance. Declared
 	// implementations are checked once; structural checks can run concurrently.
+	receiverPlans     map[*Type]receiverPlan
 	methodsFor        map[interfaceMethod]hm.Subs
 	structuralMethods *sync.Map
 

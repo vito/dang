@@ -418,4 +418,44 @@ assert {
   }
 }
 
+# The implementation need not be visible where the interface is
+# declared or selected. A widened write must not narrow again at get.
+wide(s: Supply[String]!): Boolean! {
+  case (s.get) {
+    xs: [String!]! => true
+    else => false
+  }
+}
+
+interface LocalSupply[+a] implements Supply[a] {
+  get: [a]!
+}
+
+localSupply: Boolean! {
+  type Boxed[+a] implements Supply[a] {
+    value: a
+
+    get: [a]! { [value] }
+  }
+
+  type Indirect[+a] implements LocalSupply[a] {
+    value: a
+
+    get: [a]! { [value] }
+  }
+
+  let b = Boxed("hi")
+  let w: Boxed[String]! = b
+  w.value = null
+  assert { w.get == [null] }
+  assert { !wide(w) }
+  assert { !wide(Indirect("hi")) }
+  case (b.get) {
+    xs: [String!]! => true
+    else => false
+  }
+}
+
+assert { localSupply }
+
 print("Generic argument inference tests passed!")
