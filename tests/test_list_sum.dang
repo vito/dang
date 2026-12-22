@@ -195,12 +195,24 @@ interface GenericEstimate implements Estimate {
   value[a: Numeric](x: a!): Float!
 }
 
-type Chained implements GenericEstimate {
+interface AnotherEstimate {
+  value[n: Numeric](x: n!): Float!
+}
+
+type Chained implements GenericEstimate & AnotherEstimate {
   value[b: Numeric](x: b!, extras: [b!]! = []): Float! { (extras.sum + 1) / 2 + 0.0 }
 }
 
 let chained: Estimate! = Chained
 assert { chained.value(1.5) == 0.5 }
+
+# The same body can be reached through two different sets of binders.
+let firstView: GenericEstimate! = Chained
+let secondView: AnotherEstimate! = Chained
+let selectedValue = if (flag) { &secondView.value } else { &firstView.value }
+let otherValue = if (!flag) { &secondView.value } else { &firstView.value }
+assert { selectedValue(1.5) == 0.5 }
+assert { otherValue(1.5) == 0.5 }
 
 # A different declaration can spell its parameter differently. Build a
 # fresh list so the value passed for xs cannot supply the answer.

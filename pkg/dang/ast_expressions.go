@@ -2086,6 +2086,9 @@ func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 					// If this is a FunctionValue accessed from a module, bind it to the receiver
 					if fnVal, isFunctionValue := val.(FunctionValue); isFunctionValue {
 						fnVal = fnVal.withReceiverType(ctx, d.receiverType, receiverVal, d.Field.Name, d.views)
+						if d.receiverType != nil && d.receiverType.Kind == InterfaceKind {
+							fnVal.contract = fnTypeOf(d.GetInferredType())
+						}
 						// Through `self` itself, bind like a bare reference
 						// instead (see bindLexicalSelf): `self` can change
 						// generations within a method, and `&self.helper`

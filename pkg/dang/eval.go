@@ -1924,6 +1924,9 @@ type FunctionValue struct {
 	// Implementation binders expressed in terms of a slot (e.g. an
 	// interface method or reassignment target) and the receiver.
 	methodArgs hm.Subs
+	// The selected interface signature, before freshening. Two merged
+	// references to the same body can have different contract binders.
+	contract *hm.FunctionType
 }
 
 func (f FunctionValue) Type() hm.Type {

@@ -47,8 +47,8 @@ func callArgs(ctx context.Context, checked, declaration *hm.FunctionType) hm.Sub
 		return nil
 	}
 	chosen := instances[0]
-	for _, inst := range instances[1:] {
-		if effectOf(inst.Declaration) == effectOf(declaration) {
+	for _, inst := range instances {
+		if inst.Declaration == declaration || (effectOf(declaration) != nil && effectOf(inst.Declaration) == effectOf(declaration)) {
 			chosen = inst
 			break
 		}
@@ -181,7 +181,11 @@ func (f FunctionValue) specialize(ctx context.Context, checked *hm.FunctionType)
 	if !f.Generic {
 		return f
 	}
-	solution := f.adapt(callArgs(ctx, checked, f.FnType))
+	decl := f.FnType
+	if f.contract != nil {
+		decl = f.contract
+	}
+	solution := f.adapt(callArgs(ctx, checked, decl))
 	if len(solution) == 0 {
 		return f
 	}
