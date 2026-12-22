@@ -919,10 +919,34 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		// For simple assignment, check compatibility
 		switch r.Modifier {
 		case "=":
-			subs, rename, err := assignableFnValue(env, valueType, targetType, r.Value)
+			// A generic method's type variables are each caller's to
+			// pick, whatever function its slot holds by then: what is
+			// assigned must take them all, as an implementation takes an
+			// interface's (see solveImplementation). So they are rigid for
+			// the check. (A local's unknowns are weak: one type, which
+			// the assignment may settle.)
+			slotType := targetType
+			skolem, unskolem := skolemSubs(targetType)
+			if len(skolem) > 0 && fnTypeOf(targetType) != nil {
+				for tv := range hm.NonNullVars(targetType) {
+					if rigid, ok := skolem[tv]; ok {
+						skolem[tv] = hm.Nullable(rigid)
+					}
+				}
+				slotType = targetType.Apply(skolem).(hm.Type)
+			} else {
+				unskolem = nil
+			}
+			subs, rename, err := assignableFnValue(env, valueType, slotType, r.Value)
 			if err != nil {
 				if refErr := r.functionRefAssignmentError(ctx, env, fresh, targetType, valueType); refErr != nil {
 					return nil, refErr
+				}
+				if unskolem != nil {
+					if _, lessGeneral := hm.AssignableUncommitted(valueType, targetType); lessGeneral == nil {
+						return nil, fmt.Errorf("cannot use %s as %s: every call of `%s` picks its type variables, so the function assigned must take whatever they pick",
+							valueType, targetType, strings.TrimSpace(Format(r.Target)))
+					}
 				}
 				// err already says which types (`cannot use X as Y`), as
 				// for a `let` with a declared type.
@@ -934,7 +958,11 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			// A generic function assigned to a slot is typed as the slot
 			// from here on: a method's variables are each call's to pick,
 			// a local's are whatever the binding's one type has them be.
-			handsOff(r.Value, applied(valueType, subs), applied(targetType, subs))
+			from, to := applied(valueType, subs), applied(targetType, subs)
+			if unskolem != nil {
+				from, to = applied(from, unskolem), targetType
+			}
+			handsOff(r.Value, from, to)
 			// A possibly-null value ends any narrowing of the target.
 			noteAssignment(ctx, env, r.Target, valueType)
 			return targetType, nil
