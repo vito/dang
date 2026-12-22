@@ -79,7 +79,7 @@ func specializeCallable(ctx context.Context, fn Callable, checked *hm.FunctionTy
 
 // Bind the receiver at selection, even if the method is saved for later.
 // Its type arguments may occur only inside the body, not in the signature.
-func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type) FunctionValue {
+func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, value Value) FunctionValue {
 	if receiver == nil || receiver.origin == nil {
 		return f
 	}
@@ -87,8 +87,24 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type) Fun
 	for tv, t := range args {
 		args[tv] = runtimeType(ctx, t)
 	}
+	// An interface has its own variables. For a method selected through
+	// Source[Animal!], read `implements Source[a]` as a := Animal!, not
+	// the narrower type the constructor may have seen. Keep captured
+	// arguments the interface doesn't expose.
+	if receiver.Kind == InterfaceKind {
+		if impl, ok := unwrapNonNull(value.Type()).(*Type); ok && impl.IsGeneric() {
+			for _, view := range appliedSupertypesOf(impl.selfInstance()) {
+				if view.origin == receiver.origin {
+					bindSignature(args, view, runtimeType(ctx, receiver))
+					break
+				}
+			}
+		}
+	}
 	for tv, t := range f.TypeArgs {
-		if holdsTypeVars(args[tv]) {
+		// A contravariant view can accept fewer inputs, but it doesn't
+		// narrow values already held by the implementation.
+		if view := args[tv]; holdsTypeVars(view) || (!holdsTypeVars(t) && !typeFits(t, view)) {
 			args[tv] = t
 		}
 	}

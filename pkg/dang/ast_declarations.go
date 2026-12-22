@@ -663,6 +663,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		f.Inferred.SetBlockOptional(f.blockOptional())
 	}
 	f.generic = isGenericSignature(f.Inferred)
+	effFr.eff.numberIndependent = !effFr.numericCall
 	f.Inferred.SetEffect(f.fnEffects().latent)
 	return f.Inferred, nil
 }

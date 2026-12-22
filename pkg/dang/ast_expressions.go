@@ -812,6 +812,45 @@ type callSite struct {
 	weakCells []*hm.WeakCell
 }
 
+// A call's result can still be refined by its use. Keep those variables
+// linked to the signature, like an empty literal's element (emptyElemType),
+// rather than letting a later binding make an unrelated weak copy.
+func (site *callSite) recordCall(ctx context.Context, node Node, ft *hm.FunctionType) hm.Type {
+	var open hm.Subs
+	for tv := range ft.ReturnType().FreeTypeVar() {
+		if tv.IsRigid() || tv.IsWeak() {
+			continue
+		}
+		if open == nil {
+			open = hm.NewSubs()
+		}
+		w, cell := hm.NewOpenWeakVar(tv)
+		open[tv] = w
+		site.weakCells = append(site.weakCells, cell)
+	}
+	if open != nil {
+		ft = ft.Apply(open).(*hm.FunctionType)
+	}
+	site.checked = ft
+	for tv := range ft.FreeTypeVar() {
+		if !tv.Has(numericConstraint.Constraint) {
+			continue
+		}
+		// A nested function or block may use an enclosing parameter
+		// for sum, directly or through another generic call.
+		for fr := effFrameFrom(ctx); fr != nil && !fr.numericCall; fr = fr.parent {
+			fr.numericCall = true
+		}
+		if !tv.IsRigid() {
+			if solver, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
+				solver.numeric = append(solver.numeric, numericCall{node, site})
+			}
+			break
+		}
+	}
+	return ft.ReturnType()
+}
+
 // autoCallInstantiated is autoCallFnType for a reference being inferred: an
 // auto-call is a call too, so its result comes from an instantiated callee.
 func (site *callSite) autoCallInstantiated(ctx context.Context, node Node, t hm.Type) (hm.Type, bool, error) {
@@ -2043,7 +2082,7 @@ func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 				} else if found {
 					// If this is a FunctionValue accessed from a module, bind it to the receiver
 					if fnVal, isFunctionValue := val.(FunctionValue); isFunctionValue {
-						fnVal = fnVal.withReceiverType(ctx, d.receiverType)
+						fnVal = fnVal.withReceiverType(ctx, d.receiverType, receiverVal)
 						// Through `self` itself, bind like a bare reference
 						// instead (see bindLexicalSelf): `self` can change
 						// generations within a method, and `&self.helper`

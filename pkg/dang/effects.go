@@ -53,6 +53,9 @@ type Effect struct {
 	// the closure writing it directly), and outer parameters it may call.
 	targets map[effTarget]string
 	params  map[*Effect]bool
+	// numberIndependent is set only for a checked body that makes no
+	// calls needing a numeric type argument (see checkNumericCalls).
+	numberIndependent bool
 	// nonLocal is a `return`/`break` in a block that leaves the block.
 	nonLocal Node
 	// createdIn is the frame the closure was created in.
@@ -92,6 +95,7 @@ func newClosureEffect(name string) *Effect {
 func (e *Effect) reset() *Effect {
 	e.targets = nil
 	e.params = nil
+	e.numberIndependent = false
 	e.nonLocal = nil
 	e.nullTargets = nil
 	e.narrowReads = nil
@@ -182,6 +186,8 @@ type effFrame struct {
 	// may not write, or call anything that writes, outside the type, and an
 	// outer parameter it calls must be pure.
 	sealed *Type
+	// numericCall records a possible use of a generic number for sum.
+	numericCall bool
 	// typeBody marks a type's body (field defaults, statics), as opposed
 	// to its methods and constructor.
 	typeBody bool

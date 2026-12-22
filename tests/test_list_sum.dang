@@ -107,6 +107,11 @@ zeroFor[a: Numeric](s: Source[a!]!): a! {
 let source: Source[Float!]! = Bag([])
 assert { (zeroFor(source) + 1) / 2 == 0.5 }
 
+# An unused numeric type doesn't require a choice of zero.
+countNumbers[a: Numeric](xs: [a!]!): Int! { xs.length }
+
+assert { countNumbers([]) == 0 }
+
 # The element type may be learned after sum is called.
 let later = []
 later += [3, 4]

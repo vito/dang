@@ -454,11 +454,9 @@ func valueInhabits(val Value, t hm.Type, how matchMode) bool {
 // recorded holds values of want: by that type, unless it still holds type
 // variables (or the mode is byContents), where elementwise decides.
 //
-// The arguments of a generic type are not for the recorded type to say.
-// Where the list was built may not know them: one of Box[a] built in a
-// generic type's method, where nothing says what a is, or of Box[String] in a
-// generic function given a String! for a bare `a`, is a `[Box[String!]!]!`
-// by its static type. So a recorded type that fits but for such arguments
+// A generic call records its inferred arguments, but a recorded type can
+// still have unknowns inside generic instances (e.g. Box(null)). Objects
+// themselves carry only their origin. A type that fits but for such arguments
 // leaves it to the elements, each matched by its origin like any value of a
 // generic type. The checker answers for their arguments: it only takes a
 // pattern naming an instance where the operand's type says what the

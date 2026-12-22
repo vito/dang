@@ -149,6 +149,33 @@ assert {
   }
 }
 
+# An interface can widen the receiver after construction. Calling through
+# it doesn't change a subsequent call on the original receiver.
+interface Supply[+a] {
+  get: [a]!
+}
+
+type Supplier[+a] implements Supply[a] {
+  value: a
+
+  get: [a]! { [value] }
+}
+
+let cats = Supplier(Cat("c"))
+let animals: Supply[Animal!]! = cats
+assert {
+  case (animals.get) {
+    cs: [Cat!]! => false
+    else => true
+  }
+}
+assert {
+  case (cats.get) {
+    cs: [Cat!]! => true
+    else => false
+  }
+}
+
 # Bare a keeps the caller's nullability, through a generic body too.
 single[a](v: a): [a]! { [v] }
 
@@ -171,6 +198,19 @@ assert {
   case (forward("hi")) {
     strings: [String!]! => true
     else => false
+  }
+}
+
+# Even an empty result can get its type from a later use. The original
+# binding, not just a copy coerced to the annotation, must see that type.
+empty[a]: [a]! { [] }
+
+let names = empty
+let asNullable: [String]! = names
+assert {
+  case (names) {
+    strings: [String!]! => false
+    else => true
   }
 }
 
