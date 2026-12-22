@@ -615,7 +615,7 @@ func (b *BinaryOperator) Eval(ctx context.Context, scope ValueScope) (Value, err
 		if list, ok := result.(ListValue); ok && err == nil {
 			// Like a list literal, a concatenation records its static
 			// element type (see recordedElemType).
-			if elem := recordedElemType(b.GetInferredType()); !holdsTypeVars(elem) {
+			if elem := runtimeType(ctx, recordedElemType(b.GetInferredType())); !holdsTypeVars(elem) {
 				list.ElemType = elem
 				result = list
 			}

@@ -1,6 +1,7 @@
 package dang
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -10,6 +11,55 @@ import (
 // (+ - * / %) take, sum adds up, and a type parameter bounded by Numeric
 // stands for.
 const numericKinds = "Numeric types are Int! and Float!"
+
+// A Numeric parameter may be used for sum in the body, even if it only
+// occurs nested inside another type in the signature. An empty sum needs
+// a particular zero. Like an empty literal's element, the type may only
+// become known at a later use, so keep it open until inference finishes.
+func (site *callSite) recordCall(ctx context.Context, node Node, ft *hm.FunctionType) hm.Type {
+	var open hm.Subs
+	pending := false
+	for tv := range ft.FreeTypeVar() {
+		if tv.IsRigid() || !tv.Has(numericConstraint.Constraint) {
+			continue
+		}
+		pending = true
+		if !tv.IsWeak() {
+			if open == nil {
+				open = hm.NewSubs()
+			}
+			w, cell := hm.NewOpenWeakVar(tv)
+			open[tv] = w
+			site.weakCells = append(site.weakCells, cell)
+		}
+	}
+	if open != nil {
+		ft = ft.Apply(open).(*hm.FunctionType)
+	}
+	site.checked = ft
+	if solver, ok := ctx.Value(effSolverKey{}).(*effectSolver); pending && ok {
+		solver.numeric = append(solver.numeric, numericCall{node, site})
+	}
+	return ft.ReturnType()
+}
+
+type numericCall struct {
+	node Node
+	site *callSite
+}
+
+func checkNumericCalls(calls []numericCall, errs *effErrors) {
+	// Report the call introducing the unknown, not every use of it.
+	seen := hm.NewTypeVarSet()
+	for _, c := range calls {
+		for tv := range c.site.checked.FreeTypeVar() {
+			if !tv.IsRigid() && tv.Has(numericConstraint.Constraint) && !seen.Contains(tv) {
+				seen.Add(tv)
+				errs.add(c.node, "cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type")
+			}
+		}
+	}
+}
 
 // whyNotNumeric is Numeric's predicate (see BuiltinConstraint.Why): it
 // explains why values of type t aren't numbers, or returns "" when they are,

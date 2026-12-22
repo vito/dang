@@ -70,9 +70,7 @@ type FunCall struct {
 	// GraphQL object fields to whatever runs the chain. See markSelectedThrough.
 	selectedThrough bool
 
-	// weakCells keeps alive the weak variables made for a call with a
-	// block (see inferFunctionType).
-	weakCells []*hm.WeakCell
+	callSite
 
 	// blockKey names the callee's trailing block when the call passes it
 	// by name, among Args, rather than after its parentheses (see
@@ -570,11 +568,12 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		return nil, NewInferError(fmt.Errorf("function requires a block argument"), c)
 	}
 
-	// Apply block arg substitutions to the return type
-	retType := ft.Ret(false)
+	// Keep the whole signature, before a break or nullable receiver
+	// changes the expression's result but not the call itself.
 	if blockArgSubs != nil {
-		retType = retType.Apply(blockArgSubs).(hm.Type)
+		ft = ft.Apply(blockArgSubs).(*hm.FunctionType)
 	}
+	retType := c.recordCall(ctx, c, ft)
 	if blockBreakTarget != nil {
 		for _, i := range namedBlocks {
 			retType = mergeCallBreakTypes(retType, c.Args[i].Value.(*BlockArg).BodyNode, blockBreakTarget, blockArgSubs, fresh)
@@ -805,9 +804,17 @@ func freshenSubs(tvs hm.TypeVarSet) hm.Subs {
 	return subs
 }
 
+// callSite keeps the signature after all arguments (including blocks and
+// omissions) and expected-result pins have been applied. Its weak variables
+// may still be determined by later uses.
+type callSite struct {
+	checked   *hm.FunctionType
+	weakCells []*hm.WeakCell
+}
+
 // autoCallInstantiated is autoCallFnType for a reference being inferred: an
 // auto-call is a call too, so its result comes from an instantiated callee.
-func autoCallInstantiated(t hm.Type) (hm.Type, bool, error) {
+func (site *callSite) autoCallInstantiated(ctx context.Context, node Node, t hm.Type) (hm.Type, bool, error) {
 	ret, called, err := autoCallFnType(t)
 	if err != nil || !called {
 		return ret, called, err
@@ -822,7 +829,7 @@ func autoCallInstantiated(t hm.Type) (hm.Type, bool, error) {
 				ft = ft.Apply(subs).(*hm.FunctionType)
 			}
 		}
-		return ft.Ret(false), true, nil
+		return site.recordCall(ctx, node, ft), true, nil
 	}
 	return ret, called, nil
 }
@@ -1128,6 +1135,11 @@ func (c *FunCall) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		var byName Value
 		if c.blockKey != "" {
 			byName = argValues[c.blockKey]
+			// A builtin invokes a function passed as its block directly,
+			// without another FunCall to supply this instantiation.
+			if fn, ok := byName.(Callable); ok && c.checked != nil {
+				byName = specializeCallable(ctx, fn, c.checked.Block())
+			}
 			delete(argValues, c.blockKey)
 			if _, isNull := byName.(NullValue); isNull {
 				byName = nil
@@ -1179,7 +1191,7 @@ func (c *FunCall) callFunction(ctx context.Context, scope ValueScope, funVal Val
 	if !ok {
 		return nil, fmt.Errorf("FunCall.Eval: %T is not callable", funVal)
 	}
-	return callable.Call(ctx, scope, argValues)
+	return specializeCallable(ctx, callable, c.checked).Call(ctx, scope, argValues)
 }
 
 // hasNamedBlocks reports whether a block is passed for a named block
@@ -1408,6 +1420,7 @@ type Symbol struct {
 	// auto-calling it. Its runtime implementation may accept a wider range of
 	// arguments (including none) than the signature through which it was read.
 	keepCallable bool
+	callSite
 
 	// selectedThrough marks an auto-called symbol whose result is immediately
 	// selected from. See markSelectedThrough.
@@ -1467,7 +1480,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			var err error
 			var called bool
 			before := t
-			t, called, err = autoCallInstantiated(t)
+			t, called, err = s.autoCallInstantiated(ctx, s, t)
 			s.keepCallable = !called
 			if err != nil {
 				return nil, err
@@ -1535,7 +1548,7 @@ func (s *Symbol) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 
 		// Auto-call zero-arity functions when accessed as symbols
 		if s.AutoCall && !s.keepCallable && isAutoCallableFn(val) {
-			return autoCallFn(ctx, scope, withSelectedThrough(val, s.selectedThrough))
+			return s.autoCallFn(ctx, scope, withSelectedThrough(val, s.selectedThrough))
 		}
 
 		return val, nil
@@ -1565,8 +1578,12 @@ type Select struct {
 	// binding must use this same signature to decide which arguments are optional.
 	builtinMethodType *hm.FunctionType
 
+	// The receiver as the caller sees it, possibly widened since construction.
+	receiverType *Type
+
 	// See Symbol.keepCallable: the declared member signature governs this read.
 	keepCallable bool
+	callSite
 
 	// selectedThrough marks an auto-called selection whose result is
 	// immediately selected from. See markSelectedThrough.
@@ -1704,7 +1721,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				if d.AutoCall {
 					var err error
 					var called bool
-					t, called, err = autoCallInstantiated(t)
+					t, called, err = d.autoCallInstantiated(ctx, d, t)
 					d.keepCallable = !called
 					if err != nil {
 						return nil, err
@@ -1758,6 +1775,11 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				return nil, err
 			}
 			methodType := instantiateListMethod(def, listElemType)
+			if def.Name == "sum" {
+				// Even a bound reference needs a type for the empty zero.
+				d.recordCall(ctx, d, methodType.(*hm.FunctionType))
+				methodType = d.checked
+			}
 			d.builtinMethodType = methodType.(*hm.FunctionType)
 
 			if d.AutoCall {
@@ -1871,6 +1893,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			return nil, cannotSelectError(ctx, env, d.Receiver, d.Field.Name, lt)
 		}
 
+		d.receiverType, _ = rec.(*Type)
 		scheme, found := rec.SchemeOf(d.Field.Name)
 		if mod, ok := rec.(*Type); ok && mod.Kind == EnumKind {
 			// An enum value has no members: the enum's values (and
@@ -1929,7 +1952,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			var err error
 			var called bool
 			before := t
-			t, called, err = autoCallInstantiated(t)
+			t, called, err = d.autoCallInstantiated(ctx, d, t)
 			d.keepCallable = !called
 			if err != nil {
 				return nil, err
@@ -1997,7 +2020,7 @@ func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			}
 			// Zero-arg statics auto-call, matching the normal selection path.
 			if d.AutoCall && !d.keepCallable && isAutoCallableFn(val) {
-				return autoCallFn(ctx, scope, val)
+				return d.autoCallFn(ctx, scope, val)
 			}
 			return val, nil
 		}
@@ -2020,6 +2043,7 @@ func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 				} else if found {
 					// If this is a FunctionValue accessed from a module, bind it to the receiver
 					if fnVal, isFunctionValue := val.(FunctionValue); isFunctionValue {
+						fnVal = fnVal.withReceiverType(ctx, d.receiverType)
 						// Through `self` itself, bind like a bare reference
 						// instead (see bindLexicalSelf): `self` can change
 						// generations within a method, and `&self.helper`
@@ -2138,7 +2162,7 @@ func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 
 		// Auto-call zero-arity functions when accessed as symbols
 		if d.AutoCall && !d.keepCallable && isAutoCallableFn(val) {
-			return autoCallFn(ctx, scope, withSelectedThrough(val, d.selectedThrough))
+			return d.autoCallFn(ctx, scope, withSelectedThrough(val, d.selectedThrough))
 		}
 
 		return val, nil
@@ -2151,6 +2175,14 @@ func (d *Select) bindBuiltinMethod(ctx context.Context, fn BuiltinFunction, rece
 		// Use the signature checked at this selection, resolving variables from
 		// an enclosing generic call without modifying the shared builtin value.
 		fn.FnType = runtimeType(ctx, d.builtinMethodType).(*hm.FunctionType)
+		// The receiver might come from an abstract source that didn't know
+		// the element type. The checked sum signature knows which zero to use.
+		if list, ok := receiver.(ListValue); ok && d.Field.Name == "sum" && len(list.Elements) == 0 {
+			if t := fn.FnType.ReturnType(); isNumeric(unwrapNonNull(t)) {
+				list.ElemType = t
+				receiver = list
+			}
+		}
 	}
 	return BoundBuiltinMethod{Method: fn, Receiver: receiver}
 }
@@ -2174,6 +2206,7 @@ type Index struct {
 
 	// See Symbol.keepCallable: the collection's element signature governs reads.
 	keepCallable bool
+	callSite
 }
 
 var _ Node = (*Index)(nil)
@@ -2229,7 +2262,7 @@ func (i *Index) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 		if i.AutoCall {
 			var err error
 			var called bool
-			elementType, called, err = autoCallInstantiated(elementType)
+			elementType, called, err = i.autoCallInstantiated(ctx, i, elementType)
 			i.keepCallable = !called
 			if err != nil {
 				return nil, err
@@ -2291,7 +2324,7 @@ func (i *Index) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 				return NullValue{}, nil
 			}
 			if i.AutoCall && !i.keepCallable && isAutoCallableFn(element) {
-				return autoCallFn(ctx, scope, element)
+				return i.autoCallFn(ctx, scope, element)
 			}
 			return element, nil
 		}
@@ -2320,7 +2353,7 @@ func (i *Index) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 
 		// Auto-call zero-arity functions when accessed
 		if i.AutoCall && !i.keepCallable && isAutoCallableFn(element) {
-			return autoCallFn(ctx, scope, element)
+			return i.autoCallFn(ctx, scope, element)
 		}
 
 		return element, nil
@@ -2443,7 +2476,9 @@ type FieldSelection struct {
 	InferredCall *FunCall
 
 	// Passed to the synthetic Select used to evaluate an argumentless field.
+	receiverType *Type
 	keepCallable bool
+	callSite
 }
 
 func (f *FieldSelection) GetSourceLocation() *SourceLocation { return f.Loc }
@@ -2865,7 +2900,9 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 			}
 			return nil, err
 		}
+		field.receiverType, _ = rec.(*Type)
 		field.keepCallable = symbol.keepCallable
+		field.callSite = symbol.callSite
 	}
 
 	// Symbol.Infer and FunCall.Infer already account for the invocation
@@ -3443,7 +3480,9 @@ func (o *ObjectSelection) evalFieldSelection(recv Value, field *FieldSelection, 
 			AutoCall:        true,
 			fromSelf:        fromSelf,
 			Loc:             field.Loc,
+			receiverType:    field.receiverType,
 			keepCallable:    field.keepCallable,
+			callSite:        field.callSite,
 			selectedThrough: field.Selection != nil,
 		}
 	}

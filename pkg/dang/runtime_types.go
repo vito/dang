@@ -2,34 +2,22 @@ package dang
 
 import (
 	"context"
+	"maps"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
 
-// Runtime type arguments: what a generic function's type variables stand for
-// in one call. A generic body is checked once, with its signature's variables
-// rigid, so values it builds from nothing (an empty `[]`, a `.map` result)
-// would carry those variables as their element types. A call's arguments say
-// what the variables are this time: `[a: Numeric](xs: [a!]!)` called with a
-// [Float!]! has a stand for Float, so an empty list the body builds is a
-// [Float!]!, whose sum is 0.0. The body runs with them in its context, and
-// runtimeType resolves a type through them.
-
-// typeArgs returns the type arguments of the generic calls ctx is in: each
-// rigid variable (as the body sees it) bound to the type it stands for. A
-// call's frame carries them (see FunctionValue.Call).
+// A generic body is checked once, with rigid variables. Each evaluation
+// sees what the caller picked for them, so even an empty list the body
+// builds has the right element type.
 func typeArgs(ctx context.Context) hm.Subs {
 	return currentFrame(ctx).typeArgs
 }
 
-// runtimeType returns t as a value built where ctx is has it: its bound weak
-// variables resolved, and the type variables of the generic calls ctx is in
-// replaced by what they stand for in them.
 func runtimeType(ctx context.Context, t hm.Type) hm.Type {
 	return runtimeTypeIn(typeArgs(ctx), t)
 }
 
-// runtimeTypeIn is runtimeType under the type arguments args.
 func runtimeTypeIn(args hm.Subs, t hm.Type) hm.Type {
 	if t == nil {
 		return nil
@@ -51,101 +39,148 @@ func (f FunctionValue) resultType() hm.Type {
 	return runtimeTypeIn(f.TypeArgs, f.FnType.ReturnType())
 }
 
-// blockResultType is the runtime type of what block, the block a call is
-// handed, returns: a block or Dang function's (resultType), or what the
-// signature of any other function passed for it (a constructor, a bound
-// method) says, when that names no type variable; nil when unknown.
-func blockResultType(block Value) hm.Type {
-	switch b := block.(type) {
-	case nil:
-		return nil
+// specializeCallable connects a call's checked signature to the declaration
+// actually called, which may have come through a function value or interface.
+// Specialize a copy: the same value can be called at many different types.
+func specializeCallable(ctx context.Context, fn Callable, checked *hm.FunctionType) Callable {
+	if checked == nil {
+		return fn
+	}
+	switch f := fn.(type) {
 	case FunctionValue:
-		return b.resultType()
-	case Callable:
-		ft := fnTypeOf(b.Type())
-		if ft == nil {
-			return nil
+		if f.Generic {
+			return f.specialize(ctx, checked)
 		}
-		if rt := hm.ResolveWeak(ft.ReturnType()); len(rt.FreeTypeVar()) == 0 {
-			return rt
+	case BoundMethod:
+		if f.Method.Generic {
+			f.Method = f.Method.specialize(ctx, checked)
+			return f
+		}
+	case BoundScalarMethod:
+		if f.Method.Generic {
+			f.Method = f.Method.specialize(ctx, checked)
+			return f
+		}
+	case relabeledCallable:
+		if rec, ok := checked.Arg().(*RecordType); ok {
+			checked = checked.WithArg(relabelRecord(rec, f.inverse))
+		}
+		f.Callable = specializeCallable(ctx, f.Callable, checked)
+		return f
+	case *ConstructorFunction:
+		if f.ObjectType.IsGeneric() {
+			cp := *f
+			cp.FnType = runtimeType(ctx, checked).(*hm.FunctionType)
+			return &cp
 		}
 	}
-	return nil
+	return fn
 }
 
-// callTypeArgs returns the type arguments f's body runs with when called
-// with args (and the block ctx hands the call, if any): those of the scope f
-// was created in (an enclosing generic call's, for a block or nested
-// function), plus, for a generic function, what its own signature variables
-// stand for, read off the arguments' runtime types and the block's result
-// type. A variable only the call's expected result fixes stays unknown at
-// runtime. A block is never generic itself: its parameters are typed by the
-// enclosing call's variables or concrete types.
-func (f FunctionValue) callTypeArgs(ctx context.Context, args map[string]Value) hm.Subs {
-	var own hm.Subs
-	if f.Generic {
-		own = hm.NewSubs()
-		if rec, ok := f.FnType.Arg().(*RecordType); ok {
-			for _, name := range f.Args {
-				val, ok := args[name]
-				if !ok {
-					continue
-				}
-				scheme, found := rec.SchemeOf(name)
-				if !found {
-					continue
-				}
-				declared, _ := scheme.Type()
-				if len(declared.FreeTypeVar()) == 0 {
-					continue
-				}
-				bindValueType(own, f.bodyType(declared), val)
-			}
-		}
-		if bt := f.FnType.Block(); bt != nil {
-			if rt := blockResultType(currentBlockArg(ctx)); rt != nil {
-				bindTypeType(own, f.bodyType(bt.ReturnType()), rt)
-			}
-		}
-		// The flexible form too, as bindVar binds it (see bodyType).
-		for tv, body := range f.OwnVars {
-			if t, ok := own[body.(hm.TypeVariable)]; ok {
-				own[tv] = t
-			}
-		}
+// Bind the receiver at selection, even if the method is saved for later.
+// Its type arguments may occur only inside the body, not in the signature.
+func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type) FunctionValue {
+	if receiver == nil || receiver.origin == nil {
+		return f
 	}
-	if len(own) == 0 {
-		return f.TypeArgs
+	args := receiver.argSubs()
+	for tv, t := range args {
+		args[tv] = runtimeType(ctx, t)
 	}
-	merged := make(hm.Subs, len(f.TypeArgs)+len(own))
 	for tv, t := range f.TypeArgs {
-		merged[tv] = t
+		if holdsTypeVars(args[tv]) {
+			args[tv] = t
+		}
 	}
-	// Its own variables are none of those it closes over: one written like
-	// an enclosing function's is another variable in its body (OwnVars), as
-	// the checker has it, so each keeps its own type argument.
-	for tv, t := range own {
-		merged[tv] = t
-	}
-	return merged
+	f.TypeArgs = args
+	return f
 }
 
-// bodyType is a type of f's signature with the variables that shadow an
-// enclosing declaration's as f's body has them (OwnVars): rigid, and none of
-// the enclosing ones, so what they stand for is bound to the body's
-// variable rather than to the enclosing one's.
-func (f FunctionValue) bodyType(t hm.Type) hm.Type {
-	if len(f.OwnVars) == 0 {
-		return t
+func (f FunctionValue) specialize(ctx context.Context, checked *hm.FunctionType) FunctionValue {
+	args := hm.NewSubs()
+	maps.Copy(args, f.TypeArgs)
+	bindSignature(args, f.FnType, runtimeType(ctx, checked))
+	// The body uses its own rigid variables; return coercions use the
+	// flexible ones as written. Neither is the fresh copy at the call.
+	for tv, t := range args {
+		if tv.IsRigid() {
+			continue
+		}
+		key := hm.Rigid(tv)
+		if own, ok := f.OwnVars[tv]; ok {
+			key = own.(hm.TypeVariable)
+		}
+		args[key] = t
 	}
-	return t.Apply(f.OwnVars).(hm.Type)
+	f.TypeArgs = args
+	return f
+}
+
+// bindSignature reads the type arguments from corresponding positions in
+// the declaration and its instantiation. Unlike the supplied values, every
+// occurrence in the checked signature already reflects the whole call.
+// In particular, a bare a takes the entire type (possibly String!), whereas
+// for a! the ! belongs to the declaration, not to a.
+func bindSignature(args hm.Subs, declared, checked hm.Type) {
+	if declared == nil || checked == nil || len(declared.FreeTypeVar()) == 0 {
+		return
+	}
+	switch d := declared.(type) {
+	case hm.TypeVariable:
+		if !d.IsWeak() && !holdsTypeVars(checked) && holdsTypeVars(args[d]) {
+			args[d] = checked
+		}
+	case hm.NullableTypeVariable:
+		bindSignature(args, d.TypeVariable, hm.Nullable(checked))
+	case hm.NonNullType:
+		inner, _ := stripNonNull(checked)
+		bindSignature(args, d.Type, inner)
+	case ListType:
+		if elem, ok := listElem(checked); ok {
+			bindSignature(args, d.Type, elem)
+		}
+	case MapType:
+		if elem, ok := mapValue(checked); ok {
+			bindSignature(args, d.Type, elem)
+		}
+	case *hm.FunctionType:
+		if ft := fnTypeOf(checked); ft != nil {
+			bindSignature(args, d.Arg(), ft.Arg())
+			if d.Block() != nil && ft.Block() != nil {
+				bindSignature(args, d.Block(), ft.Block())
+			}
+			bindSignature(args, d.ReturnType(), ft.ReturnType())
+		}
+	case hm.NullableFunctionType:
+		bindSignature(args, d.Fn, checked)
+	case *RecordType:
+		// Implementations may order their parameters differently.
+		if rec, ok := checked.(*RecordType); ok {
+			for _, field := range d.Fields {
+				if scheme, ok := rec.SchemeOf(field.Key); ok {
+					from, _ := field.Value.Type()
+					to, _ := scheme.Type()
+					bindSignature(args, from, to)
+				}
+			}
+		}
+	case *Type:
+		if inst, ok := unwrapNonNull(checked).(*Type); ok {
+			origin, from := d.TypeConstructor()
+			other, to := inst.TypeConstructor()
+			if origin != nil && origin == other && len(from) == len(to) {
+				for i, t := range from {
+					bindSignature(args, t, to[i])
+				}
+			}
+		}
+	}
 }
 
 // captureTypeArgs returns the type arguments of the generic calls ctx is in
 // that a function or block declared there sees: those of the enclosing
-// generic functions whose type variables were in scope where it is written
-// (scope, recorded at inference), and nothing of a call that merely happens
-// to be running when it is created (an object's method made during one).
+// generic functions and types whose variables were in scope where it is
+// written, not a call that merely happens to be running when it is created.
 func captureTypeArgs(ctx context.Context, scope hm.TypeVarSet) hm.Subs {
 	args := typeArgs(ctx)
 	if len(args) == 0 || len(scope) == 0 {
@@ -164,149 +199,13 @@ func captureTypeArgs(ctx context.Context, scope hm.TypeVarSet) hm.Subs {
 	return captured
 }
 
-// isGenericSignature reports whether a function type's parameters mention
-// type variables (not weak ones, which are a binding's single type): only a
-// generic function's calls have type arguments of their own.
 func isGenericSignature(ft *hm.FunctionType) bool {
-	if ft == nil {
-		return false
-	}
-	types := []hm.Type{ft.Arg()}
-	if bt := ft.Block(); bt != nil {
-		types = append(types, bt)
-	}
-	for _, t := range types {
-		if t == nil {
-			continue
-		}
-		for tv := range t.FreeTypeVar() {
+	if ft != nil {
+		for tv := range ft.FreeTypeVar() {
 			if !tv.IsWeak() {
 				return true
 			}
 		}
 	}
 	return false
-}
-
-// rigidKey is the variable a function body sees for a signature variable:
-// the signature keeps them flexible for callers, the body has them rigid
-// (skolemSubs). A written variable comes here as the body's own already
-// (FunctionValue.bodyType); only one the signature made up, like an
-// inferred default's, is the rigid form of itself.
-func rigidKey(tv hm.TypeVariable) hm.TypeVariable {
-	if tv.IsRigid() {
-		return tv
-	}
-	return hm.Rigid(tv)
-}
-
-// bindValueType records in subs what the type variables of declared stand
-// for, given a value of it: `a!` and an Int is a := Int; `[a!]!` and a list
-// is a := its element type. A variable stands for a nullable type (the a of
-// `[a!]!` is Int for [Int!]!), so it is bound to the type without its `!`.
-// Values that don't say (null, a list whose element type isn't known) bind
-// nothing.
-func bindValueType(subs hm.Subs, declared hm.Type, val Value) {
-	inner, _ := stripNonNull(declared)
-	switch d := inner.(type) {
-	case hm.TypeVariable:
-		bindVar(subs, d, valueRuntimeType(val))
-	case hm.NullableTypeVariable:
-		bindVar(subs, d.TypeVariable, valueRuntimeType(val))
-	case ListType:
-		lv, ok := val.(ListValue)
-		if !ok {
-			return
-		}
-		if lv.ElemType != nil && len(lv.ElemType.FreeTypeVar()) == 0 {
-			bindTypeType(subs, d.Type, lv.ElemType)
-			return
-		}
-		for _, elem := range lv.Elements {
-			if _, isNull := elem.(NullValue); !isNull {
-				bindValueType(subs, d.Type, elem)
-				return
-			}
-		}
-	case MapType:
-		mv, ok := val.(MapValue)
-		if !ok {
-			return
-		}
-		if mv.ValType != nil && len(mv.ValType.FreeTypeVar()) == 0 {
-			bindTypeType(subs, d.Type, mv.ValType)
-			return
-		}
-		for _, k := range mv.Keys {
-			if v := mv.Entries[k]; v != nil {
-				if _, isNull := v.(NullValue); !isNull {
-					bindValueType(subs, d.Type, v)
-					return
-				}
-			}
-		}
-	}
-}
-
-// bindTypeType is bindValueType for a type of values.
-func bindTypeType(subs hm.Subs, declared, actual hm.Type) {
-	d, _ := stripNonNull(declared)
-	a, _ := stripNonNull(actual)
-	switch dt := d.(type) {
-	case hm.TypeVariable:
-		bindVar(subs, dt, a)
-	case hm.NullableTypeVariable:
-		bindVar(subs, dt.TypeVariable, a)
-	case ListType:
-		if at, ok := a.(ListType); ok {
-			bindTypeType(subs, dt.Type, at.Type)
-		}
-	case MapType:
-		if at, ok := a.(MapType); ok {
-			bindTypeType(subs, dt.Type, at.Type)
-		}
-	}
-}
-
-func bindVar(subs hm.Subs, tv hm.TypeVariable, t hm.Type) {
-	if t == nil || tv.IsWeak() || len(t.FreeTypeVar()) > 0 {
-		return
-	}
-	key := rigidKey(tv)
-	if _, done := subs[key]; done {
-		return
-	}
-	t, _ = stripNonNull(t)
-	subs[key] = t
-	if !tv.IsRigid() {
-		// The flexible form too: the body's return coercion targets the
-		// caller-facing signature, which keeps the variable flexible.
-		// (callTypeArgs does this for the written variables, which come
-		// here rigid.)
-		subs[tv] = t
-	}
-}
-
-// valueRuntimeType is the type val has at runtime, when it says: nil for
-// null, and for a list or map whose element type isn't known.
-func valueRuntimeType(val Value) hm.Type {
-	switch v := val.(type) {
-	case nil, NullValue:
-		return nil
-	case ListValue:
-		if v.ElemType == nil || len(v.ElemType.FreeTypeVar()) > 0 {
-			return nil
-		}
-		return ListType{v.ElemType}
-	case MapValue:
-		if v.ValType == nil || len(v.ValType.FreeTypeVar()) > 0 {
-			return nil
-		}
-		return MapType{v.ValType}
-	}
-	t := val.Type()
-	if t == nil || len(t.FreeTypeVar()) > 0 {
-		return nil
-	}
-	return t
 }

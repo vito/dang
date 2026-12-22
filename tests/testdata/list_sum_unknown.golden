@@ -1,0 +1,26 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type
+  [2m[34m--> errors/list_sum_unknown.dang:3:14[0m
+ [2m    |[0m
+ [2m  1 | total[a: Numeric](xs: [a!]!): a! { xs.sum }[0m
+ [2m  2 | [0m
+ [2m[34m[1m  3 | [0mlet direct = [].sum
+[2m                    [31m^^^^^^[0m
+ [2m  4 | let indirect = total([])[0m
+ [2m  5 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type
+  [2m[34m--> errors/list_sum_unknown.dang:4:16[0m
+ [2m    |[0m
+ [2m  2 | [0m
+ [2m  3 | let direct = [].sum[0m
+ [2m[34m[1m  4 | [0mlet indirect = total([])
+[2m                      [31m^^^^^^^^^[0m
+ [2m  5 | [0m
+ [2m    |[0m
+

@@ -38,6 +38,10 @@ func TestTypeCommandShowsWeakBounds(t *testing.T) {
 	_, err := s.enter("let xs = []")
 	require.NoError(t, err)
 	_, err = s.enter("let total = xs.sum")
+	require.ErrorContains(t, err, "Int or Float")
+	_, err = s.enter("let ys = []")
+	require.NoError(t, err)
+	_, err = s.enter("let sorted = ys.sort")
 	require.NoError(t, err)
 
 	r := &replComponent{ctx: context.Background(), typeScope: s.typeScope}
@@ -46,9 +50,9 @@ func TestTypeCommandShowsWeakBounds(t *testing.T) {
 		r.typeCommand(e, []string{expr})
 		return e.logs.String()
 	}
-	// xs's elements aren't known yet, but must be Numeric.
-	require.Contains(t, typeOf("xs"), "Numeric")
-	require.Contains(t, typeOf("{{x: xs}}"), "Numeric")
+	// Sorting, unlike summing, can leave the element type open.
+	require.Contains(t, typeOf("ys"), "Ordered")
+	require.Contains(t, typeOf("{{x: ys}}"), "Ordered")
 	// The binding's scheme reads the same as its type, so it isn't repeated.
-	require.NotContains(t, typeOf("xs"), "Scheme:")
+	require.NotContains(t, typeOf("ys"), "Scheme:")
 }

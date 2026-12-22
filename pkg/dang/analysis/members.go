@@ -628,7 +628,7 @@ func inferExpr(ctx context.Context, scope dang.TypeScope, expr string) (hm.Type,
 	}
 	// Infer in a clone, so that declarations in expr don't leak into scope.
 	ctx, _ = dang.WithInferWarningSink(ctx)
-	if _, err := dang.InferFormsWithPhases(ctx, block.Forms, scope.Clone(), hm.NewSimpleFresher()); err != nil {
+	if _, err := dang.InspectType(ctx, scope.Clone(), block); err != nil {
 		return nil, inferErrorMessage(err)
 	}
 	t := block.Forms[len(block.Forms)-1].GetInferredType()

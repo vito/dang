@@ -76,6 +76,37 @@ passOn[a: Numeric](x: a!): [a!]! { noneOf }
 
 assert { (passOn(1.5).sum + 1) / 2 == 0.5 }
 
+# A numeric type argument can be determined by the use of the result
+# alone, including when the zero is computed inside the generic body.
+zero[a: Numeric]: a! {
+  let xs: [a!]! = []
+  xs.sum
+}
+
+let zeroFloat: Float! = zero
+let zeroInt: Int! = zero
+assert { (zeroFloat + 1) / 2 == 0.5 }
+assert { (zeroInt + 1) / 2 == 0 }
+let fromEmpty: Float! = noneOf.sum
+assert { (fromEmpty + 1) / 2 == 0.5 }
+
+# The argument's static interface supplies a even with no elements to read.
+interface Source[+a] {
+  items: [a]!
+}
+
+type Bag[+a] implements Source[a] {
+  items: [a]!
+}
+
+zeroFor[a: Numeric](s: Source[a!]!): a! {
+  let empty: [a!]! = []
+  empty.sum
+}
+
+let source: Source[Float!]! = Bag([])
+assert { (zeroFor(source) + 1) / 2 == 0.5 }
+
 # The element type may be learned after sum is called.
 let later = []
 later += [3, 4]

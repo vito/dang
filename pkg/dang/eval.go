@@ -1913,12 +1913,10 @@ type FunctionValue struct {
 	CapturedReturnFrame *ControlFrame
 	CapturedBreakFrame  *ControlFrame
 
-	// TypeArgs are the type arguments of the generic call the function was
-	// created in (see runtime_types.go): a block or nested function in a
-	// generic body sees that call's type variables, whoever calls it.
+	// TypeArgs holds captured type arguments plus, on the copy used for
+	// one invocation, the call's own (see specializeCallable).
 	TypeArgs hm.Subs
-	// Generic reports whether the function's signature has type variables
-	// of its own, which each call's arguments give types (callTypeArgs).
+	// Generic reports whether the function's signature has type variables.
 	Generic bool
 	// OwnVars maps the signature's written variables to the rigid
 	// variables the body has for them (see FunctionBase.bodyVars).
@@ -2027,7 +2025,7 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 		frame.returnFrame = f.CapturedReturnFrame
 		frame.breakFrame = f.CapturedBreakFrame
 		frame.continueFrame = invocationFrame
-		frame.typeArgs = f.callTypeArgs(ctx, args)
+		frame.typeArgs = f.TypeArgs
 		blockCtx := withFrame(ctx, frame)
 
 		bodyScope, err := f.BindArgs(blockCtx, fnScope, args, block)
@@ -2052,7 +2050,7 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 	returnFrame := NewControlFrame(ReturnFrame)
 	frame.enterFunctionControlBoundary()
 	frame.returnFrame = returnFrame
-	frame.typeArgs = f.callTypeArgs(ctx, args)
+	frame.typeArgs = f.TypeArgs
 	fnCtx := withFrame(ctx, frame)
 
 	bodyScope, err := f.BindArgs(fnCtx, fnScope, args, block)
@@ -3278,7 +3276,7 @@ func (b BoundMethod) Call(ctx context.Context, scope ValueScope, args map[string
 
 	returnFrame := NewControlFrame(ReturnFrame)
 	frame.returnFrame = returnFrame
-	frame.typeArgs = b.Method.callTypeArgs(ctx, args)
+	frame.typeArgs = b.Method.TypeArgs
 	methodCtx := withFrame(ctx, frame)
 
 	bodyScope, err := b.Method.BindArgs(methodCtx, fnScope, args, block)
@@ -3339,7 +3337,7 @@ func (b BoundScalarMethod) Call(ctx context.Context, scope ValueScope, args map[
 
 	returnFrame := NewControlFrame(ReturnFrame)
 	frame.returnFrame = returnFrame
-	frame.typeArgs = b.Method.callTypeArgs(ctx, args)
+	frame.typeArgs = b.Method.TypeArgs
 	methodCtx := withFrame(ctx, frame)
 
 	bodyScope, err := b.Method.BindArgs(methodCtx, fnScope, args, block)
@@ -3470,6 +3468,20 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 	}
 	block := takeBlockArg(&frame)
 	frame.enterFunctionControlBoundary()
+	// Methods close over the constructor's type arguments just like nested
+	// functions. This works even through an interface that doesn't expose
+	// the receiver's parameters. The object itself still has its origin.
+	if c.ObjectType.IsGeneric() && c.FnType != nil {
+		if inst, ok := unwrapNonNull(c.FnType.ReturnType()).(*Type); ok && inst.origin == c.ObjectType {
+			args := inst.argSubs()
+			for tv, t := range frame.typeArgs {
+				if _, own := args[tv]; !own {
+					args[tv] = t
+				}
+			}
+			frame.typeArgs = args
+		}
+	}
 	ctx = withFrame(ctx, frame)
 
 	// Create a new instance of the object

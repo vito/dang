@@ -527,10 +527,12 @@ func snapshotEffectSolver(ctx context.Context) func() {
 		return func() {}
 	}
 	errs, bindings, reads := len(s.errs), len(s.bindings), len(s.top.reads)
+	numeric := len(s.numeric)
 	return func() {
 		s.errs = s.errs[:errs]
 		s.bindings = s.bindings[:bindings]
 		s.top.reads = s.top.reads[:reads]
+		s.numeric = s.numeric[:numeric]
 	}
 }
 
@@ -553,6 +555,8 @@ type effectSolver struct {
 	// top holds the top-level initialization rules' state
 	// (toplevel_order.go).
 	top topOrder
+	// Calls whose numeric type arguments may be settled by later uses.
+	numeric []numericCall
 }
 
 // escapes reports whether closure eff is bound to a parameter that escapes.
@@ -650,6 +654,7 @@ func (s *effectSolver) solve() []error {
 	}
 	s.narrow.checkCaptures(s, errs)
 	s.top.check(errs)
+	checkNumericCalls(s.numeric, errs)
 	return errs.errs
 }
 

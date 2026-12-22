@@ -10,6 +10,16 @@ import (
 )
 
 func Infer(ctx context.Context, env hm.Env, expr hm.Expression, hoist bool) (*hm.Scheme, error) {
+	return inferExpr(ctx, env, expr, false)
+}
+
+// InspectType is like Infer for type queries that won't evaluate expr.
+// Show bounds even when execution would require a concrete numeric type.
+func InspectType(ctx context.Context, env hm.Env, expr hm.Expression) (*hm.Scheme, error) {
+	return inferExpr(ctx, env, expr, true)
+}
+
+func inferExpr(ctx context.Context, env hm.Env, expr hm.Expression, inspect bool) (*hm.Scheme, error) {
 	if expr == nil {
 		return nil, errors.Errorf("Cannot infer a nil expression")
 	}
@@ -24,6 +34,9 @@ func Infer(ctx context.Context, env hm.Env, expr hm.Expression, hoist bool) (*hm
 		return nil, err
 	}
 	if ownSolver {
+		if inspect {
+			solver.numeric = nil
+		}
 		if errs := solver.solve(); len(errs) > 0 {
 			all := &InferenceErrors{}
 			for _, err := range errs {

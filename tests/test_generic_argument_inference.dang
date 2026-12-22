@@ -87,4 +87,100 @@ refBoth[b, c](v: b, w: c, &f(x: b): b, &g(y: c): c): [c]! { [g(w)] }
 let refTwice: [String!]! = refBoth(1, "s", f: &refId, g: &refId)
 assert { refTwice == ["s"] }
 
+# A new list records the type inferred for the whole call. Neither the
+# first argument nor even all the values agreeing makes it more specific.
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+type Dog implements Animal {
+  name: String!
+}
+
+pair[a](x: a!, y: a!): [a!]! { [x, y] }
+
+assert {
+  case (pair(Cat("c"), Dog("d"))) {
+    cats: [Cat!]! => false
+    else => true
+  }
+}
+let asAnimal: Animal! = Cat("c")
+let makePair = &pair
+assert {
+  case (makePair(y: asAnimal, x: Cat("c"))) {
+    cats: [Cat!]! => false
+    else => true
+  }
+}
+
+type Box[a] {
+  item: a
+
+  withOther(other: a): [a]! { [other, item] }
+
+  items: [a]! { [item] }
+}
+
+let box: Box[Animal!]! = Box(Cat("c"))
+assert {
+  case (box.withOther(Dog("d"))) {
+    dogs: [Dog!]! => false
+    else => true
+  }
+}
+assert {
+  case (box.items) {
+    cats: [Cat!]! => false
+    else => true
+  }
+}
+
+fromNested[a](b: Box[Box[a]!]!, x: a): [a]! { [x, b.item.item] }
+
+assert {
+  case (fromNested(Box(box), Dog("d"))) {
+    dogs: [Dog!]! => false
+    else => true
+  }
+}
+
+# Bare a keeps the caller's nullability, through a generic body too.
+single[a](v: a): [a]! { [v] }
+
+forward[a](v: a): [a]! { single(v) }
+
+assert {
+  case (single("hi")) {
+    strings: [String!]! => true
+    else => false
+  }
+}
+let maybe: String = "hi"
+assert {
+  case (forward(maybe)) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+assert {
+  case (forward("hi")) {
+    strings: [String!]! => true
+    else => false
+  }
+}
+
+nullablePair[a](x: a, y: a): [a]! { [x, y] }
+
+assert {
+  case (nullablePair("hi", null)) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+
 print("Generic argument inference tests passed!")

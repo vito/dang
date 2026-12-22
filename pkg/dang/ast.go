@@ -155,13 +155,11 @@ func hasZeroRequiredArgs(field *introspection.Field) bool {
 
 // autoCallFn calls a zero-arity function with empty arguments
 func autoCallFn(ctx context.Context, scope ValueScope, val Value) (Value, error) {
-	// Create a FunCall with empty arguments and delegate to FunCall.Eval
-	emptyRecord := Record{}
-	funCall := FunCall{
-		Fun:  createValueNode(val),
-		Args: emptyRecord,
-		Loc:  nil,
-	}
+	return callSite{}.autoCallFn(ctx, scope, val)
+}
+
+func (site callSite) autoCallFn(ctx context.Context, scope ValueScope, val Value) (Value, error) {
+	funCall := FunCall{Fun: createValueNode(val), callSite: site}
 	return funCall.Eval(ctx, scope)
 }
 
