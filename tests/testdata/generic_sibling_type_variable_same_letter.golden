@@ -1,12 +1,27 @@
-[1m[31mError:[0m return type mismatch: cannot use a! as a!
-  - a here is two different types that print alike: f's type parameter a, and g's type parameter a
-  [2m[34m--> errors/generic_sibling_type_variable_same_letter.dang:14:23[0m
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use T! here: T is declared in the scope of the type variable a, so it is a different type for each a, and this binding is declared outside that scope
+  [2m[34m--> errors/generic_sibling_type_variable_same_letter.dang:11:5[0m
  [2m    |[0m
- [2m 12 |   }[0m
- [2m 13 |   f("s")[0m
- [2m[34m[1m 14 | [0m  let g[a](y: a!): a! { stash[0]!.item }
-[2m                             [31m^^^^^^^^^^^^^^^^^^[0m
- [2m 15 |   g(1) + 1[0m
- [2m 16 | }[0m
+ [2m  9 |       item: a![0m
+ [2m 10 |     }[0m
+ [2m[34m[1m 11 | [0m    stash += [T(x)]
+[2m           [31m^^^^^^^^^^^^^^^[0m
+ [2m 12 |     1[0m
+ [2m 13 |   }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot select "item" from a value whose type isn't known yet; annotate it where it starts out, e.g. `reduce([] :: [T!]!)` for an empty list
+  [2m[34m--> errors/generic_sibling_type_variable_same_letter.dang:15:25[0m
+ [2m    |[0m
+ [2m 13 |   }[0m
+ [2m 14 |   f("s")[0m
+ [2m[34m[1m 15 | [0m  let g[a](y: a!): a! { stash[0]!.item }
+[2m                               [31m^^^^^^^^^^^^^^[0m
+ [2m 16 |   g(1) + 1[0m
+ [2m 17 | }[0m
  [2m    |[0m
 

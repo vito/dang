@@ -287,6 +287,11 @@ type Type struct {
 	// into it: see checkDecodeTarget. Stamped once at declareLocalType.
 	localFrame TypeScope
 
+	// captured are the rigid type variables in scope where the type is
+	// declared: those of the generic functions and types whose bodies
+	// enclose it (see captures.go). Stamped at declareLocalType.
+	captured hm.TypeVarSet
+
 	// constructorType is an object type's constructor signature, recorded
 	// when its declaration is hoisted, or a schema input object's, recorded
 	// when its schema is loaded. checkDecodeTarget reads its parameters (the

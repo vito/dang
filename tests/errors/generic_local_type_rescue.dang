@@ -1,0 +1,20 @@
+# A rescue clause can't take a generic function's own type out of the error
+# it rescues: the call that raised it may be the same function's, for
+# another `a`. f(1, false) would return the "s" its inner call raised.
+f[a](x: a!, inner: Boolean!): a! {
+  type Found {
+    message: String!
+    item: a!
+  }
+  if (inner) {
+    raise Found("found", x)
+  }
+  {
+    f("s", true)
+    x
+  } rescue {
+    found: Found! => found.item
+  }
+}
+
+print(f(1, false) + 1)

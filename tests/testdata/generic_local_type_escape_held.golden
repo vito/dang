@@ -1,0 +1,79 @@
+6 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use {t: T!}! here: T is declared in the scope of the type variable a, so it is a different type for each a, and this binding is declared outside that scope
+  [2m[34m--> errors/generic_local_type_escape_held.dang:30:5[0m
+ [2m    |[0m
+ [2m 28 |     }[0m
+ [2m 29 |     count(t: T!): Int! { 1 }[0m
+ [2m[34m[1m 30 | [0m    records += [{{t: T(x)}}]
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 31 |     functions += [&count][0m
+ [2m 32 |     wrapped += [Wrapper(T(x))][0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use (t: T!): Int! here: T is declared in the scope of the type variable a, so it is a different type for each a, and this binding is declared outside that scope
+  [2m[34m--> errors/generic_local_type_escape_held.dang:31:5[0m
+ [2m    |[0m
+ [2m 29 |     count(t: T!): Int! { 1 }[0m
+ [2m 30 |     records += [{{t: T(x)}}][0m
+ [2m[34m[1m 31 | [0m    functions += [&count]
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 32 |     wrapped += [Wrapper(T(x))][0m
+ [2m 33 |     let mine = [][0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use Wrapper! here: Wrapper is declared in the scope of the type variable a, so it is a different type for each a, and this binding is declared outside that scope
+  [2m[34m--> errors/generic_local_type_escape_held.dang:32:5[0m
+ [2m    |[0m
+ [2m 30 |     records += [{{t: T(x)}}][0m
+ [2m 31 |     functions += [&count][0m
+ [2m[34m[1m 32 | [0m    wrapped += [Wrapper(T(x))]
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 33 |     let mine = [][0m
+ [2m 34 |     later = mine[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot use T! here: T is declared in the scope of the type variable a, so it is a different type for each a, and this binding is declared outside that scope
+  [2m[34m--> errors/generic_local_type_escape_held.dang:35:5[0m
+ [2m    |[0m
+ [2m 33 |     let mine = [][0m
+ [2m 34 |     later = mine[0m
+ [2m[34m[1m 35 | [0m    mine += [T(x)]
+[2m           [31m^^^^^^^^^^^^^^[0m
+ [2m 36 |     shelf.held += [T(x)][0m
+ [2m 37 |     quiet += [Quiet(1)][0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot use T here: T is declared in the scope of the type variable a, so it is a different type for each a, and this binding is declared outside that scope
+  [2m[34m--> errors/generic_local_type_escape_held.dang:36:5[0m
+ [2m    |[0m
+ [2m 34 |     later = mine[0m
+ [2m 35 |     mine += [T(x)][0m
+ [2m[34m[1m 36 | [0m    shelf.held += [T(x)]
+[2m           [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 37 |     quiet += [Quiet(1)][0m
+ [2m 38 |     1[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot use Quiet! here: Quiet is declared in the scope of the type variable a, so it is a different type for each a, and this binding is declared outside that scope
+  [2m[34m--> errors/generic_local_type_escape_held.dang:37:5[0m
+ [2m    |[0m
+ [2m 35 |     mine += [T(x)][0m
+ [2m 36 |     shelf.held += [T(x)][0m
+ [2m[34m[1m 37 | [0m    quiet += [Quiet(1)]
+[2m           [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 38 |     1[0m
+ [2m 39 |   }[0m
+ [2m    |[0m
+

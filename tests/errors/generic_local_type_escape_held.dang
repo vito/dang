@@ -1,0 +1,43 @@
+# However a type declared in a generic function is held, it can't be kept
+# outside the function: in a record, by a function taking it, in another of
+# the function's types, in a local that an outer binding takes the type of,
+# or as a generic type's argument. Nor can a type that doesn't mention `a`:
+# it is the call's all the same, and its methods use the call's values.
+type Shelf[t] {
+  held: [t!]!
+}
+
+let h: Int! {
+  let records = []
+  let functions = []
+  let wrapped = []
+  let later = []
+  let shelf = Shelf([])
+  let quiet = []
+  let f[a](x: a!): Int! {
+    type T {
+      item: a!
+    }
+    type Wrapper {
+      inner: T!
+    }
+    type Quiet {
+      n: Int!
+
+      twice: Int! { [x, x].length * n }
+    }
+    count(t: T!): Int! { 1 }
+    records += [{{t: T(x)}}]
+    functions += [&count]
+    wrapped += [Wrapper(T(x))]
+    let mine = []
+    later = mine
+    mine += [T(x)]
+    shelf.held += [T(x)]
+    quiet += [Quiet(1)]
+    1
+  }
+  f("s") + f(1)
+}
+
+print(h)

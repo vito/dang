@@ -522,7 +522,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		// for each use. (Its result alone carries nothing back.)
 		if block := ft.Block(); block != nil {
 			own := hm.NewSubs()
-			weakenVars(ctx, block.Arg(), own, &c.weakCells)
+			weakenVars(ctx, block.Arg(), own, &c.weakCells, nil)
 			if len(own) > 0 {
 				ft = ft.Apply(own).(*hm.FunctionType)
 			}
@@ -739,7 +739,7 @@ func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.F
 	// The block's own unknowns are one type for all its runs (see the
 	// trailing block's in inferCallChecked).
 	own := hm.NewSubs()
-	weakenVars(ctx, want.Arg(), own, &c.weakCells)
+	weakenVars(ctx, want.Arg(), own, &c.weakCells, nil)
 	if len(own) > 0 {
 		want = want.Apply(own).(*hm.FunctionType)
 		paramType = paramType.Apply(own).(hm.Type)
@@ -1522,6 +1522,9 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			// Its declaration failed, and said so.
 			return nil, &poisonedError{Name: s.Name}
 		}
+		if err := foreignMemberError(s.Name, t); err != nil {
+			return nil, err
+		}
 		// A refinement the read can't trust gives way to the declared type,
 		// which, for a mutable binding, is pinned to what it is now.
 		t = readNarrowed(ctx, env, s.Name, s, t)
@@ -1999,6 +2002,9 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if _, failed := t.(poisonType); failed {
 			// A member whose declaration failed, and said so.
 			return nil, &poisonedError{Name: d.Field.Name}
+		}
+		if err := foreignMemberError(d.Field.Name, t); err != nil {
+			return nil, err
 		}
 		if d.AutoCall {
 			var err error

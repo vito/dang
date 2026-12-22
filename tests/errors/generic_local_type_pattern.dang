@@ -1,0 +1,34 @@
+# A type pattern can't take a generic function's own type out of a value
+# typed by an interface declared outside it: an earlier call may have kept
+# one of its own there, whose `a` was another type, and a value doesn't
+# carry the call that made it. f(1) would read f("s")'s item as an Int!.
+# The same goes for the type inside a list pattern.
+interface Thing {
+  n: Int!
+}
+
+let h: Int! {
+  let things: [Thing!]! = []
+  let lists: [[Thing!]!]! = []
+  let f[a](x: a!): a! {
+    type T implements Thing {
+      n: Int!
+      item: a!
+    }
+    things += [T(1, x)]
+    let mine = [T(1, x)]
+    lists += [mine]
+    let one = case (things[0]!) {
+      t: T! => t.item
+      else => x
+    }
+    case (lists[0]!) {
+      ts: [T!]! => ts[0]!.item
+      else => one
+    }
+  }
+  f("s")
+  f(1) + 1
+}
+
+print(h)

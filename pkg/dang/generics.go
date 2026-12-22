@@ -268,6 +268,9 @@ func (t *Type) instScheme(s *hm.Scheme) *hm.Scheme {
 	if len(subs) == 0 {
 		return s
 	}
+	if foreign, ok := t.foreignMember(s); ok {
+		return hm.NewScheme(nil, foreign)
+	}
 	return s.Apply(subs).(*hm.Scheme)
 }
 

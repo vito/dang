@@ -1,0 +1,228 @@
+# A type declared in a generic function's body may use the function's type
+# variables. It is a different type for each choice of them, so its values
+# stay with the call that made them (see errors/generic_local_type_*.dang);
+# within one call it works like any other type.
+boxed[a](x: a!): a! {
+  type T {
+    item: a!
+  }
+  let stash = []
+  stash += [T(x)]
+  stash[0]!.item
+}
+
+assert { boxed("s") == "s" }
+assert { boxed(1) + 1 == 2 }
+
+# Its methods and constructor are the call's too.
+paired[a](x: a!, y: a!): [a!]! {
+  type Pair {
+    left: a!
+    right: a!
+
+    swap: Pair! { Pair(right, left) }
+
+    both: [a!]! { [left, right] }
+  }
+  let kept = [Pair(x, y)]
+  kept += [kept[0]!.swap]
+  kept[1]!.both
+}
+
+assert { paired(1, 2) == [2, 1] }
+assert { paired("a", "b") == ["b", "a"] }
+
+# Nested functions and blocks of the call share the type.
+tagged[a](xs: [a!]!): [a!]! {
+  type Tagged {
+    n: Int!
+    item: a!
+  }
+  wrap(x: a!, n: Int!): Tagged! { Tagged(n, x) }
+  let all = []
+  xs.each { x => all += [wrap(x, all.length)] }
+  all.filter { t => t.n > 0 }.map { t => t.item }
+}
+
+assert { tagged(["a", "b", "c"]) == ["b", "c"] }
+assert { tagged([1.5, 2.5]) == [2.5] }
+
+# A nested generic function's own type may hold both functions' variables.
+zipped[a](x: a!): String! {
+  inner[b](y: b!): String! {
+    type Both {
+      first: a!
+      second: b!
+    }
+    let held = [Both(x, y)]
+    toString(held[0]!.first) + toString(held[0]!.second)
+  }
+  inner(1) + inner("s")
+}
+
+assert { zipped(true) == "true1trues" }
+
+# One of the call's types may hold another, in a field whose type its uses
+# pin down too.
+nested[a](x: a!): a! {
+  type Inner {
+    item: a!
+  }
+  type Outer {
+    inner: Inner!
+    pub more = []
+  }
+  let o = Outer(Inner(x))
+  o.more += [o.inner]
+  o.more[0]!.item
+}
+
+assert { nested("s") == "s" }
+assert { nested(2) * 2 == 4 }
+
+# Each call of a recursion has its own.
+depth[a](x: a!, n: Int!): Int! {
+  type Level {
+    item: a!
+    n: Int!
+  }
+  let here = [Level(x, n)]
+  if (n > 0) { depth([x], n - 1) + here[0]!.n } else { here[0]!.n }
+}
+
+assert { depth("s", 3) == 6 }
+
+# A pattern takes its values out of an operand typed by the call's own
+# types.
+picked[a](x: a!, n: Int!): String! {
+  type Has {
+    item: a!
+  }
+  type Not {
+    n: Int!
+  }
+  let v = if (n > 0) { Has(x) } else { Not(n) }
+  let maybe: Has = if (n > 1) { Has(x) }
+  let first = case (v) {
+    h: Has! => toString(h.item)
+    m: Not! => toString(m.n)
+  }
+  let second = case (maybe) {
+    h: Has! => toString(h.item)
+    else => "none"
+  }
+  first + " " + second
+}
+
+assert { picked("s", 2) == "s s" }
+assert { picked(1.5, 1) == "1.5 none" }
+assert { picked(true, 0) == "0 none" }
+
+# A value may leave its call as an interface declared outside it: whoever
+# gets it sees the interface, whatever type made it.
+interface Shown {
+  show: String!
+}
+
+shown[a](x: a!): Shown! {
+  type Wrapped implements Shown {
+    item: a!
+
+    show: String! { "<" + toString(item) + ">" }
+  }
+  Wrapped(x)
+}
+
+let showns: [Shown!]! = [shown(1), shown("s")]
+assert { showns.map { s => s.show } == ["<1>", "<s>"] }
+
+# So may one that only has the interface's shape.
+shaped[a](x: a!): Shown! {
+  type Shaped {
+    item: a!
+
+    show: String! { toString([item, item]) }
+  }
+  Shaped(x)
+}
+
+assert { shaped(1).show == "[1, 1]" }
+
+# A method of a generic type may declare types holding the type's
+# parameters, for its own use.
+type Queue[t] {
+  items: [t!]! = []
+
+  push(x: t!): Queue[t]! {
+    self.items += [x]
+    self
+  }
+
+  reversed: [t!]! {
+    type Cell {
+      item: t!
+    }
+    let cells = []
+    items.each { x => cells = [Cell(x)] + cells }
+    cells.map { c => c.item }
+  }
+}
+
+assert { Queue([1]).push(2).reversed == [2, 1] }
+assert { Queue(["a"]).push("b").reversed == ["b", "a"] }
+
+# Types declared in a generic type's body are each instance's own.
+type Shapes[t] {
+  interface Shape {
+    area: Int!
+  }
+
+  type Square implements Shape {
+    side: Int!
+    tag: t!
+
+    area: Int! { side * side }
+  }
+
+  type Dot implements Shape {
+    area: Int! { 0 }
+  }
+
+  tag: t!
+
+  # Its own code may pass them between its methods, and between instances
+  # of the same arguments.
+  square(side: Int!): Square! { Square(side, tag) }
+
+  bigger(a: Shape!, b: Shape!): Shape! { if (b.area > a.area) { b } else { a } }
+
+  largest(sides: [Int!]!, other: Shapes[t]!): t! {
+    let shapes: [Shape!]! = [Dot]
+    sides.each { side => shapes += [square(side), other.square(side + 1)] }
+    let best = shapes.reduce(shapes[0]!) { acc, s => other.bigger(acc, s) }
+    case (best) {
+      sq: Square! => sq.tag
+      else => tag
+    }
+  }
+}
+
+assert { Shapes("big").largest([1, 3, 2], Shapes("bigger")) == "bigger" }
+assert { Shapes(7).largest([], Shapes(8)) + 1 == 8 }
+
+# A function that isn't generic has no type variables for its types to
+# hold: their values may be kept anywhere.
+plain: Int! {
+  let stash = []
+  keep(x: Int!): Int! {
+    type Kept {
+      item: Int!
+    }
+    stash += [Kept(x)]
+    stash.length
+  }
+  keep(1)
+  keep(2)
+}
+
+assert { plain == 2 }

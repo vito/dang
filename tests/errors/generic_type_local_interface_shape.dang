@@ -1,0 +1,33 @@
+# An interface declared in a generic type's body is each instance's own, so
+# it doesn't take, by its shape, the values of an interface declared
+# outside: one of them may be an Entry that another instance made, which
+# the pattern below would then take for this one's, reading a Reg[String!]'s
+# item as an Int!.
+interface Named {
+  name: String!
+}
+
+type Reg[t] {
+  interface Tagged {
+    name: String!
+  }
+
+  type Entry {
+    name: String!
+    item: t!
+  }
+
+  v: t!
+
+  made: Named! { Entry("e", v) }
+
+  take(other: Named!): t! {
+    let mine: Tagged! = other
+    case (mine) {
+      e: Entry! => e.item
+      else => v
+    }
+  }
+}
+
+print(Reg(1).take(Reg("s").made) + 1)

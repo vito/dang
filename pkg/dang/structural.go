@@ -98,7 +98,20 @@ func conformsStructurally(mod, iface *Type, fits func(have, want hm.Type) (hm.Su
 // structuralMismatch says why mod doesn't have the shape of iface: the
 // first field of iface it lacks, hides, or has a type of that doesn't fit.
 // It is empty when mod has the shape.
+//
+// An interface that captures type variables (see captures.go) doesn't take
+// another interface that captures fewer, whatever its shape. An interface's
+// values are of types declared anywhere, so one of them may be of a type
+// made for another choice of those variables, which a pattern on iface
+// would then take for this one's. An object's values are its own: the one
+// at hand was made where its type says.
 func structuralMismatch(mod, iface *Type, fits func(have, want hm.Type) (hm.Subs, error)) string {
+	if mod.Kind == InterfaceKind {
+		if missing := missingCapture(mod, iface); missing != nil {
+			return fmt.Sprintf("%s is declared in the scope of %s, so it is a different type for each %s, and a value of type %s may be of a type made for another",
+				iface, capturedVarOwner(*missing), writtenName(*missing), mod)
+		}
+	}
 	for field, ifaceScheme := range iface.Bindings(PrivateVisibility) {
 		// Only the type's own members: a name its declaring scope binds is
 		// no field of its values. Every field counts, `id` included: Dagger

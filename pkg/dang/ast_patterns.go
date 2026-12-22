@@ -472,6 +472,9 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 			return err
 		}
 		if ok {
+			if err := checkPatternCaptures(hm.NonNullType{Type: memberMod}, patternOperandLeavesPast(exprType, prior)); err != nil {
+				return NewInferError(err, clause.patternNode())
+			}
 			// Store the resolved member type for use when inferring the
 			// clause body
 			clause.resolvedMemberType = memberMod
@@ -508,6 +511,9 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 		return NewInferError(fmt.Errorf("pattern %s can't match a value of type %s", t, exprType), clause.patternNode())
 	}
 	if err := checkPatternArgsDetermined(t, patternOperandLeavesPast(exprType, prior), false); err != nil {
+		return NewInferError(err, clause.patternNode())
+	}
+	if err := checkPatternCaptures(t, patternOperandLeavesPast(exprType, prior)); err != nil {
 		return NewInferError(err, clause.patternNode())
 	}
 	if mod, ok := unwrapNonNull(t).(*Type); ok && !isRecordModule(mod) {

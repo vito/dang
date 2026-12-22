@@ -37,6 +37,10 @@ type FieldDecl struct {
 	// counterparts, whose cells weakCells keeps alive (see weaken).
 	weakVars  hm.Subs
 	weakCells []*hm.WeakCell
+	// fieldOf is the type a field, or a parameter of its new(), is
+	// declared by: each instance of a generic one reads the binding's
+	// type for its own arguments (see ObjectDecl.markFields).
+	fieldOf *Type
 	// declaredType is the (weakened) type a declaration pass gave a field
 	// without an annotation, which Infer keeps.
 	declaredType hm.Type
@@ -228,18 +232,46 @@ func (s *FieldDecl) weaken(ctx context.Context, t hm.Type) hm.Type {
 	if s.weakVars == nil {
 		s.weakVars = hm.NewSubs()
 	}
-	t = weakenVars(ctx, t, s.weakVars, &s.weakCells)
+	t = weakenVars(ctx, t, s.weakVars, &s.weakCells, s.fieldTypeParams())
 	// Weak variables of other bindings, now part of this one's type, live
 	// as long as it does too.
 	s.weakCells = append(s.weakCells, hm.WeakCells(t)...)
 	return t
 }
 
+// fieldTypeParams returns the parameters of the generic type s is a field
+// of, or nil: each of its instances reads the field's type for its own
+// arguments (see hm.WeakCell.ReadPerInstance).
+func (s *FieldDecl) fieldTypeParams() hm.TypeVarSet {
+	if s.fieldOf == nil || len(s.fieldOf.typeParams) == 0 {
+		return nil
+	}
+	return hm.NewTypeVarSet(s.fieldOf.typeParams...)
+}
+
+// markFields marks the type's fields, and the parameters of its new(), as
+// object's (see FieldDecl.fieldOf): bindings whose types every instance
+// shares, unlike the locals of its methods.
+func (c *ObjectDecl) markFields(object *Type) {
+	for _, form := range c.bodyFormsWithoutNew() {
+		if field, ok := form.(*FieldDecl); ok {
+			field.fieldOf = object
+		}
+	}
+	if newDecl := c.findNewConstructor(); newDecl != nil {
+		for _, arg := range newDecl.Args {
+			arg.fieldOf = object
+		}
+	}
+}
+
 // weakenVars makes t's flexible variables weak, reusing (and adding to) the
 // ones vars already maps them to, and appends the new ones' cells to cells.
 // The weak variables may hold the enclosing generic functions' own
-// variables, but no other function's.
-func weakenVars(ctx context.Context, t hm.Type, vars hm.Subs, cells *[]*hm.WeakCell) hm.Type {
+// variables, but no other function's. perInstance are the ones among them
+// that the binding's type is read with other types in place of (see
+// FieldDecl.fieldTypeParams), or nil.
+func weakenVars(ctx context.Context, t hm.Type, vars hm.Subs, cells *[]*hm.WeakCell, perInstance hm.TypeVarSet) hm.Type {
 	scope := weakScope(ctx)
 	var opened hm.Subs
 	for tv := range t.FreeTypeVar() {
@@ -250,6 +282,7 @@ func weakenVars(ctx context.Context, t hm.Type, vars hm.Subs, cells *[]*hm.WeakC
 			continue
 		}
 		w, cell := hm.NewWeakVar(tv, scope)
+		cell.ReadPerInstance(perInstance)
 		vars[tv] = w
 		*cells = append(*cells, cell)
 		if tv.IsWeak() {
@@ -864,6 +897,7 @@ func declareLocalType(ctx context.Context, env TypeScope, name string, kind Kind
 		} else if localTypeIsQualifiedImport(env, name) {
 			return nil, fmt.Errorf("type %q conflicts with import alias", name)
 		} else if mod, ok := existing.(*Type); ok {
+			mod.capture(ctx)
 			return mod, nil
 		} else {
 			return nil, fmt.Errorf("type %q conflicts with existing type", name)
@@ -884,6 +918,7 @@ func declareLocalType(ctx context.Context, env TypeScope, name string, kind Kind
 			mod.localFrame = frame
 		}
 	}
+	mod.capture(ctx)
 	env.AddObject(name, mod)
 	return mod, nil
 }
@@ -1096,6 +1131,7 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	if err := declareTypeParams(object, c.TypeParams); err != nil {
 		return err
 	}
+	c.markFields(object)
 	object.methods = c.methodNames()
 	c.Inferred = object
 	c.SetInferredType(object)
