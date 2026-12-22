@@ -200,6 +200,55 @@ func (t *Type) argSubs() hm.Subs {
 	return subs
 }
 
+// receiverViews solves the receiver part of an interface selection at
+// check time. E.g. for Source[Animal!] and Bag[a] implements Source[a],
+// the selected method sees Bag's a as Animal!, even on a Bag[Cat!].
+// Parameters not exposed through this view retain their captured types.
+func receiverViews(receiver *Type) map[*Type]hm.Subs {
+	if receiver == nil || receiver.origin == nil || receiver.Kind != InterfaceKind {
+		return nil
+	}
+	var views map[*Type]hm.Subs
+	seen := map[*Type]bool{}
+	var visit func(*Type)
+	visit = func(iface *Type) {
+		if seen[iface] {
+			return
+		}
+		seen[iface] = true
+		for _, member := range iface.GetImplementers() {
+			impl, ok := member.(*Type)
+			if !ok {
+				continue
+			}
+			if impl.Kind == InterfaceKind {
+				visit(impl)
+				continue
+			}
+			if !impl.IsGeneric() {
+				continue
+			}
+			fresh := hm.NewSubs()
+			for _, p := range impl.typeParams {
+				fresh[p] = hm.Freshen(p)
+			}
+			solved, err := hm.AssignableUncommitted(impl.selfInstance().Apply(fresh).(hm.Type), receiver)
+			if err != nil {
+				continue
+			}
+			args := hm.NewSubs()
+			for p, v := range fresh {
+				if t, ok := solved[v.(hm.TypeVariable)]; ok {
+					args[p] = t
+				}
+			}
+			setIn(&views, impl, args)
+		}
+	}
+	visit(receiver.origin)
+	return views
+}
+
 // instScheme reads one of the origin's member schemes as a member of the
 // instance t.
 func (t *Type) instScheme(s *hm.Scheme) *hm.Scheme {

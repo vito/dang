@@ -113,7 +113,7 @@ func structuralMismatch(mod, iface *Type, fits func(have, want hm.Type) (hm.Subs
 		}
 		ifaceType, _ := ifaceScheme.Type()
 		modType, _ := modScheme.Type()
-		if !fieldFitsStructurally(ifaceType, modType, fits) {
+		if !fieldFitsStructurally(iface, interfaceMethod{mod, field}, ifaceType, modType, fits) {
 			return fmt.Sprintf("field %q: type %s doesn't fit %s", field, FormatType(modType), FormatType(ifaceType))
 		}
 	}
@@ -127,9 +127,9 @@ func structuralMismatch(mod, iface *Type, fits func(have, want hm.Type) (hm.Subs
 // as well as optional ones of its own. The interface's type variables are
 // rigid, since its callers pick them; the field's own are fresh, and may be
 // bound, but nothing else may: the check pins no type.
-func fieldFitsStructurally(want, have hm.Type, fits func(have, want hm.Type) (hm.Subs, error)) bool {
+func fieldFitsStructurally(iface *Type, method interfaceMethod, want, have hm.Type, fits func(have, want hm.Type) (hm.Subs, error)) bool {
 	have, own := freshVars(have)
-	skolem, _ := skolemSubs(want)
+	skolem, unskolem := skolemSubs(want)
 	want = want.Apply(skolem).(hm.Type)
 
 	wantFn, wantIsFn := want.(*hm.FunctionType)
@@ -187,7 +187,14 @@ func fieldFitsStructurally(want, have hm.Type, fits func(have, want hm.Type) (hm
 		callers.SetBlock(wantBlock)
 		callers.SetBlockOptional(wantFn.BlockOptional())
 	}
-	return fitsOwn(called, callers, own, fits)
+	subs, err := fits(called, callers)
+	if !onlyOwn(subs, err, own) {
+		return false
+	}
+	if args := implementationArgs(haveFn, subs, unskolem); args != nil && iface.structuralMethods != nil {
+		iface.structuralMethods.Store(method, args)
+	}
+	return true
 }
 
 // fitsOwn asks fits whether have fits want, and accepts the answer only
@@ -196,6 +203,10 @@ func fieldFitsStructurally(want, have hm.Type, fits func(have, want hm.Type) (hm
 // check needs it to be, and this check pins nothing.
 func fitsOwn(have, want hm.Type, own hm.TypeVarSet, fits func(have, want hm.Type) (hm.Subs, error)) bool {
 	subs, err := fits(have, want)
+	return onlyOwn(subs, err, own)
+}
+
+func onlyOwn(subs hm.Subs, err error, own hm.TypeVarSet) bool {
 	// asCalled omits the implementation's extra parameters. Check all
 	// its own variables, not just those left visible in called.
 	if err != nil || unresolvedNumeric(own, subs) {
@@ -209,8 +220,7 @@ func fitsOwn(have, want hm.Type, own hm.TypeVarSet, fits func(have, want hm.Type
 	return true
 }
 
-// freshVars gives t's flexible type variables new identities, as
-// freshenTypeVars does, and returns them.
+// freshVars gives t's flexible type variables new identities and returns them.
 func freshVars(t hm.Type) (hm.Type, hm.TypeVarSet) {
 	subs := hm.NewSubs()
 	own := hm.NewTypeVarSet()
@@ -224,6 +234,9 @@ func freshVars(t hm.Type) (hm.Type, hm.TypeVarSet) {
 	}
 	if len(subs) == 0 {
 		return t, own
+	}
+	if ft, ok := t.(*hm.FunctionType); ok {
+		return ft.Instantiate(subs), own
 	}
 	return t.Apply(subs).(hm.Type), own
 }

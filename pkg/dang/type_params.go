@@ -694,8 +694,8 @@ func (l typeParamList) GetSourceLocation() *SourceLocation {
 // String where callers expect an Int, while a concrete type the interface
 // names (`pick(x: Int!)`) satisfies a bound as usual. Like a stored
 // field's, a function-valued field's type is pinned by conforming.
-func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType) error {
-	skolem, _ := skolemSubs(ifaceFn)
+func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, iface, object *Type) error {
+	skolem, unskolem := skolemSubs(ifaceFn)
 	// A variable written `a!` stands for nullable types only, for the
 	// interface's callers as for the implementation's (see
 	// instantiateCallee): its bare occurrences are the nullable a?, in both
@@ -858,24 +858,29 @@ func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionTy
 	if err := hm.CommitWeak(subs); err != nil {
 		return fmt.Errorf("field %q: %w", fieldName, err)
 	}
+	// Keep the edge even for a concrete method: an interface can be
+	// an intermediate step between another interface and the body.
+	setIn(&object.methodsFor, interfaceMethod{iface.Origin(), fieldName}, implementationArgs(implFn, subs, unskolem))
 	return nil
 }
 
-// freshenTypeVars gives t's flexible type variables new identities, keeping
-// their names and bounds, so that they can't coincide with another type's
-// variables by being written with the same letter.
-func freshenTypeVars(t hm.Type) hm.Type {
-	subs := hm.NewSubs()
-	for tv := range t.FreeTypeVar() {
-		if tv.IsRigid() || tv.IsWeak() {
-			continue
-		}
-		subs.Add(tv, hm.Freshen(tv))
+type interfaceMethod struct {
+	owner *Type
+	name  string
+}
+
+// Write the winning substitution in terms of the interface's original
+// variables. A call through the interface supplies those; any rigid
+// variables of the receiver are already in the method's lexical scope.
+func implementationArgs(impl *hm.FunctionType, solved, unskolem hm.Subs) hm.Subs {
+	if len(impl.Instantiations()) == 0 {
+		return nil
 	}
-	if len(subs) == 0 {
-		return t
+	args := hm.NewSubs()
+	for tv, fresh := range impl.Instantiations()[0].Args {
+		args[tv] = fresh.Apply(solved).(hm.Type).Apply(unskolem).(hm.Type)
 	}
-	return t.Apply(subs).(hm.Type)
+	return args
 }
 
 // boundError recognizes an implementation's bound that the interface's

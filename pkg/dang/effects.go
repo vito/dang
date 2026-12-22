@@ -182,8 +182,8 @@ type effFrame struct {
 	// may not write, or call anything that writes, outside the type, and an
 	// outer parameter it calls must be pure.
 	sealed *Type
-	// numericCall records a possible use of a generic number for sum.
-	numericCall bool
+	// Numeric dependencies may still be refined by later weak bindings.
+	numericUses []*hm.FunctionType
 	// typeBody marks a type's body (field defaults, statics), as opposed
 	// to its methods and constructor.
 	typeBody bool

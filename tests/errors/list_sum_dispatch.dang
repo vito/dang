@@ -13,3 +13,16 @@ check([])
 reverse([])
 saved([])
 apply([], f: &checkSum)
+
+type Validator {
+  check[a: Numeric](xs: [a!]!): Boolean! { xs.filter { x => x == 0 }.length == 0 }
+
+  run: Boolean! { check([]) }
+
+  explicit: Boolean! { self.check([]) }
+}
+
+let v = Validator
+print(v.run)
+v.check = &checkSum
+print(v.run)

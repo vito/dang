@@ -319,4 +319,63 @@ assert {
   }
 }
 
+# The implementation's solution accounts for both the projected and
+# bare inputs. A Cat in the second slot doesn't make the Dog a Cat.
+type HouseCat implements Animal {
+  name: String!
+  lives: Int!
+}
+
+interface Maker {
+  make(x: Animal!, y: HouseCat!): [Animal!]!
+}
+
+type Factory implements Maker {
+  make[a](x: a!, y: a): [a!]! { [x, y!] }
+}
+
+let maker: Maker! = Factory
+let lives = case (maker.make(Dog("dog"), HouseCat("cat", 9))) {
+  s: [HouseCat!]! => s[0]!.lives
+  else => 0
+}
+assert { lives == 0 }
+
+# A block that can take null doesn't supply null to make. Check the
+# original result, not a copy coerced to the annotated type.
+interface StringMaker {
+  make(x: String!, &f(y: String): Boolean!): [String!]!
+  one(x: String!): [String]!
+}
+
+type Strings implements StringMaker {
+  make[a](x: a, &f(y: a): Boolean!): [a]! { if (f(x)) { [x] } else { [] } }
+
+  one[a](x: a): [a]! { [x] }
+}
+
+let strings: StringMaker! = Strings
+let viaMaker = strings.make("hi") { y => true }
+let checkedStrings: [String!]! = viaMaker
+let directStrings = Strings.make("hi") { y => true }
+assert {
+  case (viaMaker) {
+    xs: [String!]! => true
+    else => false
+  }
+}
+assert {
+  case (directStrings) {
+    xs: [String!]! => true
+    else => false
+  }
+}
+let savedOne = &strings.one
+assert {
+  case (savedOne("hi")) {
+    xs: [String!]! => true
+    else => false
+  }
+}
+
 print("Generic argument inference tests passed!")

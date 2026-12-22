@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/vito/dang/v2/pkg/hm"
 	"github.com/vito/dang/v2/pkg/introspection"
@@ -230,6 +231,11 @@ type Type struct {
 	// check). Registered once at stdlib init.
 	goScalarHook func(raw string) (string, error)
 
+	// Method substitutions established at interface conformance. Declared
+	// implementations are checked once; structural checks can run concurrently.
+	methodsFor        map[interfaceMethod]hm.Subs
+	structuralMethods *sync.Map
+
 	// Interface tracking
 	interfaces   []TypeScope // Interfaces this type implements
 	implementers []TypeScope // Types that implement this interface (for interface modules)
@@ -331,10 +337,11 @@ func NewType(name string, kind Kind) *Type {
 	// The maps are made on first write (see setIn): most types, such as the
 	// scope built for each builtin method call, never bind anything, and
 	// reading a nil map is the same as reading an empty one.
-	return &Type{
-		Named: name,
-		Kind:  kind,
+	t := &Type{Named: name, Kind: kind}
+	if kind == InterfaceKind {
+		t.structuralMethods = new(sync.Map)
 	}
+	return t
 }
 
 // setIn sets m[k] = v, making the map first if it is nil.
@@ -1741,7 +1748,7 @@ func (m *Type) CheckDirectiveConflict(directiveName string) []string {
 // - Argument types must be contravariant (implementation can be more general)
 // - All interface arguments must be present
 // - Additional arguments must be optional
-func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldType hm.Type, ifaceName, objectName string) error {
+func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldType hm.Type, iface, object *Type) error {
 	// This is schema-level compatibility, not a value handoff, so use pure
 	// subtyping (no value-level scalar coercions such as String -> ID).
 	// Both must be function types (fields in GraphQL are represented as functions)
@@ -1750,7 +1757,7 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 	if objectIsFn {
 		// The method's type variables are its own, whatever their letters:
 		// `count(xs: a!)` implements `count(xs: [a]!)`.
-		objectFn = freshenTypeVars(objectFn).(*hm.FunctionType)
+		objectFn = objectFn.Instantiate(freshenSubs(objectFn.FreeTypeVar()))
 	}
 
 	// If interface field is not a function, object field must match exactly
@@ -1887,7 +1894,7 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 			}
 		}
 	}
-	return checkGenericImplementation(fieldName, ifaceFn, objectFn)
+	return checkGenericImplementation(fieldName, ifaceFn, objectFn, iface, object)
 }
 
 // sameParamNames reports whether two function types name their parameters

@@ -1431,7 +1431,7 @@ func (c *ObjectDecl) validateInterfaceImplementations(objectMod *Type, env TypeS
 		objectFieldType, _ := objectFieldScheme.Type()
 
 		// Validate field type compatibility
-		if err := validateFieldImplementation(field, ifaceFieldType, objectFieldType, ifaceMod.String(), objectMod.String()); err != nil {
+		if err := validateFieldImplementation(field, ifaceFieldType, objectFieldType, ifaceMod, objectMod); err != nil {
 			return WrapInferError(err, ifaceSym)
 		}
 	}
@@ -2559,7 +2559,7 @@ func validateInterfaceExtension(child *Type, env TypeScope, parentSym *Symbol) e
 		}
 		parentFieldType, _ := fieldScheme.Type()
 		childFieldType, _ := childScheme.Type()
-		if err := validateFieldImplementation(field, parentFieldType, childFieldType, parentMod.String(), child.String()); err != nil {
+		if err := validateFieldImplementation(field, parentFieldType, childFieldType, parentMod, child); err != nil {
 			return WrapInferError(err, parentSym)
 		}
 	}

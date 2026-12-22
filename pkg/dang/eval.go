@@ -1921,6 +1921,9 @@ type FunctionValue struct {
 	// OwnVars maps the signature's written variables to the rigid
 	// variables the body has for them (see FunctionBase.bodyVars).
 	OwnVars hm.Subs
+	// Implementation binders expressed in terms of a slot (e.g. an
+	// interface method or reassignment target) and the receiver.
+	methodArgs hm.Subs
 }
 
 func (f FunctionValue) Type() hm.Type {
@@ -1948,7 +1951,7 @@ func (f FunctionValue) bindLexicalSelf(ctx context.Context, scope ValueScope) Fu
 		// A sibling sees self at this call's type, just like self.method.
 		// Capture that view here, before a reference can escape.
 		if mod, ok := unwrapNonNull(self.Type()).(*Type); ok && mod.IsGeneric() && !f.Nested {
-			f = f.withReceiverType(ctx, mod.selfInstance(), self)
+			f = f.withReceiverType(ctx, mod.selfInstance(), self, "", nil)
 		}
 		f.SelfScope = scope
 	}

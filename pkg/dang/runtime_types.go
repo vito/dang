@@ -39,42 +39,52 @@ func (f FunctionValue) resultType() hm.Type {
 	return runtimeTypeIn(f.TypeArgs, f.FnType.ReturnType())
 }
 
-// specializeCallable connects a call's checked signature to the declaration
-// actually called, which may have come through a function value or interface.
+// A merge can carry several declarations. Hoisting and checking the body
+// produce distinct signatures but share the declaration's latent effect.
+func callArgs(ctx context.Context, checked, declaration *hm.FunctionType) hm.Subs {
+	instances := checked.Instantiations()
+	if len(instances) == 0 {
+		return nil
+	}
+	chosen := instances[0]
+	for _, inst := range instances[1:] {
+		if effectOf(inst.Declaration) == effectOf(declaration) {
+			chosen = inst
+			break
+		}
+	}
+	args := hm.NewSubs()
+	for tv, t := range chosen.Args {
+		args[tv] = runtimeType(ctx, t)
+	}
+	return args
+}
+
 // Specialize a copy: the same value can be called at many different types.
+// A callback is specialized at handoff, before it loses its own signature.
 func specializeCallable(ctx context.Context, fn Callable, checked *hm.FunctionType) Callable {
 	if checked == nil {
 		return fn
 	}
 	switch f := fn.(type) {
 	case FunctionValue:
-		if f.Generic {
-			return f.specialize(ctx, checked)
-		}
+		return f.specialize(ctx, checked)
 	case BoundMethod:
-		if f.Method.Generic {
-			f.Method = f.Method.specialize(ctx, checked)
-			return f
-		}
+		f.Method = f.Method.specialize(ctx, checked)
+		return f
 	case BoundScalarMethod:
-		if f.Method.Generic {
-			f.Method = f.Method.specialize(ctx, checked)
-			return f
-		}
+		f.Method = f.Method.specialize(ctx, checked)
+		return f
 	case relabeledCallable:
-		if rec, ok := checked.Arg().(*RecordType); ok {
-			checked = checked.WithArg(relabelRecord(rec, f.inverse))
-		}
+		// Relabeling does not change declaration binders.
 		f.Callable = specializeCallable(ctx, f.Callable, checked)
 		return f
 	case *ConstructorFunction:
 		if f.ObjectType.IsGeneric() {
-			// A factory slot may return an interface. Substitute into the
-			// constructor, not the slot, to retain its concrete origin.
-			args := hm.NewSubs()
-			bindSignature(args, f.FnType, runtimeType(ctx, checked))
+			// Apply to the constructor, not the factory slot, retaining
+			// the concrete origin even for a slot returning an interface.
 			cp := *f
-			cp.FnType = f.FnType.Apply(args).(*hm.FunctionType)
+			cp.FnType = f.FnType.Apply(callArgs(ctx, checked, f.FnType)).(*hm.FunctionType)
 			return &cp
 		}
 	}
@@ -83,32 +93,31 @@ func specializeCallable(ctx context.Context, fn Callable, checked *hm.FunctionTy
 
 // Bind the receiver at selection, even if the method is saved for later.
 // Its type arguments may occur only inside the body, not in the signature.
-func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, value Value) FunctionValue {
-	if receiver == nil || receiver.origin == nil {
+func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, value Value, field string, views map[*Type]hm.Subs) FunctionValue {
+	if receiver == nil {
 		return f
 	}
-	args := receiver.argSubs()
-	for tv, t := range args {
-		args[tv] = runtimeType(ctx, t)
-	}
-	// An interface has its own variables. For a method selected through
-	// Source[Animal!], read `implements Source[a]` as a := Animal!, not
-	// the narrower type the constructor may have seen. Keep captured
-	// arguments the interface doesn't expose.
+	view := receiver.argSubs()
 	if receiver.Kind == InterfaceKind {
-		if impl, ok := unwrapNonNull(value.Type()).(*Type); ok && impl.IsGeneric() {
-			for _, view := range appliedSupertypesOf(impl.selfInstance()) {
-				if view.origin == receiver.origin {
-					bindSignature(args, view, runtimeType(ctx, receiver))
-					break
-				}
+		if impl, ok := unwrapNonNull(value.Type()).(*Type); ok {
+			iface := receiver.Origin()
+			impl = impl.Origin()
+			if plan, ok := impl.methodSolution(interfaceMethod{iface, field}, map[*Type]bool{}); ok {
+				f.methodArgs = f.adapt(plan)
 			}
+			view = views[impl]
 		}
 	}
-	for tv, t := range f.TypeArgs {
-		// A contravariant view can accept fewer inputs, but it doesn't
-		// narrow values already held by the implementation.
-		if view := args[tv]; holdsTypeVars(view) || (!holdsTypeVars(t) && !typeFits(t, view)) {
+	if len(view) == 0 {
+		return f
+	}
+	args := hm.NewSubs()
+	maps.Copy(args, f.TypeArgs)
+	for tv, t := range view {
+		t = runtimeType(ctx, t)
+		// A contravariant view may restrict inputs but cannot narrow
+		// values already held by the implementation.
+		if captured := args[tv]; holdsTypeVars(captured) || (!holdsTypeVars(t) && typeFits(captured, t)) {
 			args[tv] = t
 		}
 	}
@@ -116,128 +125,81 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 	return f
 }
 
-func (f FunctionValue) specialize(ctx context.Context, checked *hm.FunctionType) FunctionValue {
-	args := hm.NewSubs()
-	maps.Copy(args, f.TypeArgs)
-	bindSignature(args, f.FnType, runtimeType(ctx, checked))
-	// The body uses its own rigid variables; return coercions use the
-	// flexible ones as written. Neither is the fresh copy at the call.
-	for tv, t := range args {
-		if tv.IsRigid() {
+// An interface may itself implement another. Follow the checked edges
+// and substitute the intermediate interface's binders out of the plan.
+func (impl *Type) methodSolution(method interfaceMethod, seen map[*Type]bool) (hm.Subs, bool) {
+	if solution, ok := impl.methodsFor[method]; ok {
+		return solution, true
+	}
+	if methods := method.owner.structuralMethods; methods != nil {
+		if plan, ok := methods.Load(interfaceMethod{impl, method.name}); ok {
+			return plan.(hm.Subs), true
+		}
+	}
+	if seen[impl] {
+		return nil, false
+	}
+	seen[impl] = true
+	for _, super := range impl.Supertypes() {
+		mid, ok := super.(*Type)
+		if !ok || mid.Kind != InterfaceKind {
 			continue
 		}
+		solution, ok := impl.methodsFor[interfaceMethod{mid.Origin(), method.name}]
+		if !ok {
+			continue
+		}
+		outer, ok := mid.Origin().methodSolution(method, seen)
+		if !ok {
+			continue
+		}
+		receiver := mid.argSubs()
+		args := hm.NewSubs()
+		for tv, t := range solution {
+			args[tv] = runtimeTypeIn(receiver, runtimeTypeIn(outer, t))
+		}
+		return args, true
+	}
+	return nil, false
+}
+
+// An implementation may be adapted more than once (e.g. a reassigned
+// method selected through an interface). Each step just substitutes the
+// slot's arguments into the preceding solution.
+func (f FunctionValue) adapt(slot hm.Subs) hm.Subs {
+	if f.methodArgs == nil {
+		return slot
+	}
+	impl := hm.NewSubs()
+	for tv, t := range f.methodArgs {
+		impl[tv] = runtimeTypeIn(slot, t)
+	}
+	return impl
+}
+
+func (f FunctionValue) specialize(ctx context.Context, checked *hm.FunctionType) FunctionValue {
+	if !f.Generic {
+		return f
+	}
+	solution := f.adapt(callArgs(ctx, checked, f.FnType))
+	if len(solution) == 0 {
+		return f
+	}
+	args := hm.NewSubs()
+	maps.Copy(args, f.TypeArgs)
+	f.methodArgs = solution
+	for tv, t := range solution {
+		t = runtimeTypeIn(f.TypeArgs, t)
+		// The body uses its own rigid variables; return coercions use
+		// the flexible ones as written.
 		key := hm.Rigid(tv)
 		if own, ok := f.OwnVars[tv]; ok {
 			key = own.(hm.TypeVariable)
 		}
-		args[key] = t
+		args[tv], args[key] = t, t
 	}
 	f.TypeArgs = args
 	return f
-}
-
-// Read the declaration's variables from the instantiated signature. A bare
-// occurrence (including Box[a]) preserves the whole type. The projections
-// a! and a? lose nullability, so they only decide a in the absence of an
-// exact occurrence. Neither replaces a binding captured at handoff.
-func bindSignature(args hm.Subs, declared, checked hm.Type) {
-	var b signatureBindings
-	b.collect(declared, checked)
-	for tv, t := range b.projected {
-		if _, exact := b.exact[tv]; !exact && t != nil && holdsTypeVars(args[tv]) {
-			args[tv] = t
-		}
-	}
-	for tv, t := range b.exact {
-		if t != nil && holdsTypeVars(args[tv]) {
-			args[tv] = t
-		}
-	}
-}
-
-type signatureBindings struct {
-	exact, projected hm.Subs
-}
-
-func (b *signatureBindings) add(tv hm.TypeVariable, t hm.Type, projected bool) {
-	if tv.IsWeak() || holdsTypeVars(t) {
-		return
-	}
-	bindings := &b.exact
-	if projected {
-		bindings = &b.projected
-	}
-	if *bindings == nil {
-		*bindings = hm.NewSubs()
-	}
-	// An interface or function slot may expose different types at two
-	// occurrences of one implementation parameter. Never narrow to one
-	// of them when the implementation must accept both.
-	if prev, ok := (*bindings)[tv]; ok {
-		if prev == nil || prev.Eq(t) {
-			return
-		}
-		t = hm.CommonSupertype(prev, t)
-	}
-	(*bindings)[tv] = t
-}
-
-func (b *signatureBindings) collect(declared, checked hm.Type) {
-	if declared == nil || checked == nil || len(declared.FreeTypeVar()) == 0 {
-		return
-	}
-	switch d := declared.(type) {
-	case hm.TypeVariable:
-		b.add(d, checked, false)
-	case hm.NullableTypeVariable:
-		b.add(d.TypeVariable, hm.Nullable(checked), true)
-	case hm.NonNullType:
-		inner, _ := stripNonNull(checked)
-		if tv, ok := d.Type.(hm.TypeVariable); ok {
-			b.add(tv, inner, true)
-		} else {
-			b.collect(d.Type, inner)
-		}
-	case ListType:
-		if elem, ok := listElem(checked); ok {
-			b.collect(d.Type, elem)
-		}
-	case MapType:
-		if elem, ok := mapValue(checked); ok {
-			b.collect(d.Type, elem)
-		}
-	case *hm.FunctionType:
-		if ft := fnTypeOf(checked); ft != nil {
-			b.collect(d.Arg(), ft.Arg())
-			if d.Block() != nil && ft.Block() != nil {
-				b.collect(d.Block(), ft.Block())
-			}
-			b.collect(d.ReturnType(), ft.ReturnType())
-		}
-	case hm.NullableFunctionType:
-		b.collect(d.Fn, checked)
-	case *RecordType:
-		// Implementations may order their parameters differently.
-		if rec, ok := checked.(*RecordType); ok {
-			for _, field := range d.Fields {
-				if scheme, ok := rec.SchemeOf(field.Key); ok {
-					from, _ := field.Value.Type()
-					to, _ := scheme.Type()
-					b.collect(from, to)
-				}
-			}
-		}
-	case *Type:
-		if inst, ok := unwrapNonNull(checked).(*Type); ok {
-			origin, from := d.TypeConstructor()
-			other, to := inst.TypeConstructor()
-			if origin != nil && origin == other && len(from) == len(to) {
-				for i, t := range from {
-					b.collect(t, to[i])
-				}
-			}
-		}
-	}
 }
 
 // captureTypeArgs returns the type arguments of the generic calls ctx is in

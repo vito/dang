@@ -663,12 +663,14 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		f.Inferred.SetBlockOptional(f.blockOptional())
 	}
 	f.generic = isGenericSignature(f.Inferred)
-	if solver, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok && f.generic && f.declName != "" {
-		target := effTarget{envFrame(env), f.declName}
-		if effFr.numericCall {
-			solver.numberIndependent[target] = numericProof{}
-		} else if _, written := solver.numberIndependent[target]; !written {
-			solver.numberIndependent[target] = numericProof{body: effFr.eff}
+	// A sibling called by bare name is still a method on self. A write
+	// through any alias of the receiver can replace its body.
+	if f.generic && f.declName != "" && methodSelfFrame(env) == nil {
+		if solver, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
+			target := effTarget{envFrame(env), f.declName}
+			if _, written := solver.numberIndependent[target]; !written {
+				solver.numberIndependent[target] = numericProof{body: effFr.eff, uses: effFr.numericUses, own: f.ownVars}
+			}
 		}
 	}
 	f.Inferred.SetEffect(f.fnEffects().latent)
@@ -905,7 +907,7 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		// For simple assignment, check compatibility
 		switch r.Modifier {
 		case "=":
-			_, rename, err := assignableFnValue(env, valueType, targetType, r.Value)
+			subs, rename, err := assignableFnValue(env, valueType, targetType, r.Value)
 			if err != nil {
 				if refErr := r.functionRefAssignmentError(ctx, env, fresh, targetType, valueType); refErr != nil {
 					return nil, refErr
@@ -917,6 +919,9 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			// A function value assigned to a function slot takes on the
 			// slot's parameter names.
 			r.Value = wrapCoerceRelabel(r.Value, targetType, materializePathForNode(r.Target), rename)
+			if impl, slot := fnTypeOf(valueType), fnTypeOf(targetType); impl != nil && slot != nil {
+				r.Value.(*Coerce).implementation = assignedFunction(impl, slot, subs)
+			}
 			// A possibly-null value ends any narrowing of the target.
 			noteAssignment(ctx, env, r.Target, valueType)
 			return targetType, nil

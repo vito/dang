@@ -42,6 +42,8 @@ func unresolvedNumeric(vars hm.TypeVarSet, subs hm.Subs) bool {
 // zero value marks a binding that was written and can't supply that proof.
 type numericProof struct {
 	body       *Effect
+	uses       []*hm.FunctionType
+	own        hm.Subs
 	collection bool
 }
 
@@ -58,7 +60,9 @@ func (site *callSite) noteNumeric(ctx context.Context, env hm.Env, node, callee 
 	if ref, ok := unwrapGrouped(callee).(*FunctionRef); ok {
 		callee = ref.Expr
 	}
-	if collectionWithoutSum(callee) {
+	// A helper instantiated entirely at concrete types (e.g. sum on
+	// Int fees) makes no demand on the enclosing function's parameters.
+	if collectionWithoutSum(callee) || len(site.checked.FreeTypeVar()) == 0 {
 		return
 	}
 	for tv := range declared.FreeTypeVar() {
@@ -66,8 +70,8 @@ func (site *callSite) noteNumeric(ctx context.Context, env hm.Env, node, callee 
 			continue
 		}
 		// A nested function or block may use an enclosing parameter.
-		for fr := effFrameFrom(ctx); fr != nil && !fr.numericCall; fr = fr.parent {
-			fr.numericCall = true
+		for fr := effFrameFrom(ctx); fr != nil; fr = fr.parent {
+			fr.numericUses = append(fr.numericUses, site.checked)
 		}
 		if solver, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok && unresolvedNumeric(site.checked.FreeTypeVar(), nil) {
 			call := numericCall{node: node, site: site}
@@ -80,6 +84,38 @@ func (site *callSite) noteNumeric(ctx context.Context, env hm.Env, node, callee 
 	}
 }
 
+// independent proves that the particular unresolved variable is not
+// needed, not that the body contains no arithmetic. A call on concrete
+// fees, for example, doesn't use the type of a separate empty list.
+func (p numericProof) independent(ft *hm.FunctionType, unknown hm.TypeVariable) bool {
+	if p.collection {
+		return true
+	}
+	if p.body == nil || p.body != effectOf(ft) || ft.ReturnType().FreeTypeVar().Contains(unknown) {
+		return false
+	}
+	if len(ft.Instantiations()) != 1 {
+		return false
+	}
+	found := false
+	for tv, arg := range ft.Instantiations()[0].Args {
+		if !arg.FreeTypeVar().Contains(unknown) {
+			continue
+		}
+		found = true
+		bodyVar, ok := p.own[tv].(hm.TypeVariable)
+		if !ok {
+			return false
+		}
+		for _, use := range p.uses {
+			if use.FreeTypeVar().Contains(bodyVar) {
+				return false
+			}
+		}
+	}
+	return found
+}
+
 func (s *effectSolver) checkNumericCalls(errs *effErrors) {
 	// Report the call introducing the unknown, not every use of it.
 	seen := hm.NewTypeVarSet()
@@ -88,11 +124,8 @@ func (s *effectSolver) checkNumericCalls(errs *effErrors) {
 		// function type can carry the effect of just one alternative.
 		ft := c.site.checked
 		proof := s.numberIndependent[c.direct]
-		if proof.collection || (proof.body != nil && proof.body == effectOf(ft) && len(ft.ReturnType().FreeTypeVar()) == 0) {
-			continue
-		}
 		for tv := range ft.FreeTypeVar() {
-			if !tv.IsRigid() && tv.Has(numericConstraint.Constraint) && !seen.Contains(tv) {
+			if !tv.IsRigid() && tv.Has(numericConstraint.Constraint) && !seen.Contains(tv) && !proof.independent(ft, tv) {
 				seen.Add(tv)
 				errs.add(c.node, "cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type")
 			}

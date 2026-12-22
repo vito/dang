@@ -165,6 +165,83 @@ sumCheck[a: Numeric](xs: [a!]!): Boolean! { (xs.sum + 1) / 2 == 0.5 }
 let check = if (flag) { &sumCheck } else { &emptyCheck }
 assert { check(annotated) }
 
+# The implementation sees Source[Float!] via the argument's implemented
+# interface, including when no element is available at runtime.
+interface BagReport {
+  value(x: Bag[Float!]!): Float!
+}
+
+type Reporter implements BagReport {
+  value[a: Numeric](x: Source[a!]!, extra: [a!]! = []): Float! { (extra.sum + 1) / 2 + 0.0 }
+}
+
+let bag: Bag[Float!]! = Bag([])
+let report: BagReport! = Reporter
+assert { Reporter.value(bag) == 0.5 }
+assert { report.value(bag) == 0.5 }
+let savedReport = &report.value
+assert { savedReport(bag) == 0.5 }
+
+# A structural implementation and a chain of two declared interfaces
+# must keep their respective conformance solutions too.
+type OtherReporter {
+  value[b: Numeric](x: Source[b!]!, extra: [b!]! = []): Float! { (extra.sum + 1) / 2 + 0.0 }
+}
+
+let otherReport: BagReport! = OtherReporter
+assert { otherReport.value(bag) == 0.5 }
+
+interface GenericEstimate implements Estimate {
+  value[a: Numeric](x: a!): Float!
+}
+
+type Chained implements GenericEstimate {
+  value[b: Numeric](x: b!, extras: [b!]! = []): Float! { (extras.sum + 1) / 2 + 0.0 }
+}
+
+let chained: Estimate! = Chained
+assert { chained.value(1.5) == 0.5 }
+
+# A different declaration can spell its parameter differently. Build a
+# fresh list so the value passed for xs cannot supply the answer.
+usesZero[b: Numeric](xs: [b!]!): Boolean! {
+  let other: [b!]! = []
+  (other.sum + 1) / 2 == 0.5
+}
+
+let selected = if (!flag) { &emptyCheck } else { &usesZero }
+let alternate = if (flag) { &usesZero } else { &emptyCheck }
+assert { selected(annotated) }
+assert { alternate(annotated) }
+let changed = &emptyCheck
+changed = &usesZero
+assert { changed(annotated) }
+
+type Validator {
+  check[a: Numeric](xs: [a!]!): Boolean! { xs.length == 0 }
+
+  run(xs: [Float!]!): Boolean! { check(xs) }
+}
+
+let validator = Validator
+validator.check = &usesZero
+assert { validator.run([]) }
+assert { !validator.check([1]) }
+assert { validator.check([1.5]) }
+
+# The helper has already been instantiated at Int. It needs no information
+# about the unrelated list whose length is being read.
+withFee[a: Numeric](xs: [a!]!, fees: [Int!]!): Int! { xs.length + genericSum(fees) }
+
+withInlineFee[a: Numeric](xs: [a!]!, fees: [Int!]!): Int! { xs.length + fees.sum }
+
+assert { withFee([], [1, 2]) == 3 }
+assert { withInlineFee([], [1, 2]) == 3 }
+
+separateFees[a: Numeric, b: Numeric](xs: [a!]!, fees: [b!]!): b! { xs.length + fees.sum }
+
+assert { separateFees([], [1, 2]) == 3 }
+
 # The element type may be learned after sum is called.
 let later = []
 later += [3, 4]

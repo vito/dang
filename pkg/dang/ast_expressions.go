@@ -790,7 +790,7 @@ func instantiateCallee(ft *hm.FunctionType) *hm.FunctionType {
 			subs[tv] = hm.Nullable(fresh)
 		}
 	}
-	return ft.Apply(subs).(*hm.FunctionType)
+	return ft.Instantiate(subs)
 }
 
 // fnValueType gives a function taken as a value (`&first`, a bare `first`
@@ -829,6 +829,7 @@ func freshenSubs(tvs hm.TypeVarSet) hm.Subs {
 type callSite struct {
 	checked   *hm.FunctionType
 	weakCells []*hm.WeakCell
+	views     map[*Type]hm.Subs // receiver substitutions for interface dispatch
 }
 
 // A call's result can still be refined by its use. Keep those variables
@@ -1934,6 +1935,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		}
 
 		d.receiverType, _ = rec.(*Type)
+		d.views = receiverViews(d.receiverType)
 		scheme, found := rec.SchemeOf(d.Field.Name)
 		if mod, ok := rec.(*Type); ok && mod.Kind == EnumKind {
 			// An enum value has no members: the enum's values (and
@@ -2083,7 +2085,7 @@ func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 				} else if found {
 					// If this is a FunctionValue accessed from a module, bind it to the receiver
 					if fnVal, isFunctionValue := val.(FunctionValue); isFunctionValue {
-						fnVal = fnVal.withReceiverType(ctx, d.receiverType, receiverVal)
+						fnVal = fnVal.withReceiverType(ctx, d.receiverType, receiverVal, d.Field.Name, d.views)
 						// Through `self` itself, bind like a bare reference
 						// instead (see bindLexicalSelf): `self` can change
 						// generations within a method, and `&self.helper`
@@ -2943,6 +2945,7 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 		field.receiverType, _ = rec.(*Type)
 		field.keepCallable = symbol.keepCallable
 		field.callSite = symbol.callSite
+		field.views = receiverViews(field.receiverType)
 	}
 
 	// Symbol.Infer and FunCall.Infer already account for the invocation

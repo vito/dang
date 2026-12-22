@@ -34,8 +34,8 @@ type Coerce struct {
 	// name to the slot's.
 	Relabel map[string]string
 
-	// A function argument's own signature after solving the call, with
-	// the slot's labels but not its potentially wider return type.
+	// A function value's own signature after solving the call or
+	// assignment, before widening to the slot's return type.
 	implementation *hm.FunctionType
 }
 
