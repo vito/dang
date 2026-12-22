@@ -1,0 +1,105 @@
+8 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use (x: b!): Float! as (x: a!): Float!: every call of `w.value` picks its type variables, but the value assigned is one function of one type (its b is decided once, for all its calls), as a local or a call's result is; assign a generic function or method itself, like `&name` or `&object.method`
+  [2m[34m--> errors/generic_slot_one_type.dang:34:3[0m
+ [2m    |[0m
+ [2m 32 | replace(flag: Boolean!): Float! {[0m
+ [2m 33 |   let w = Worker[0m
+ [2m[34m[1m 34 | [0m  w.value = keep(&half)
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 35 |   w.value = pick(&first, &half, flag)[0m
+ [2m 36 |   w.value = Box(&half).data[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use (x: b!): Float! as (x: a!): Float!: every call of `w.value` picks its type variables, but the value assigned is one function of one type (its b is decided once, for all its calls), as a local or a call's result is; assign a generic function or method itself, like `&name` or `&object.method`
+  [2m[34m--> errors/generic_slot_one_type.dang:35:3[0m
+ [2m    |[0m
+ [2m 33 |   let w = Worker[0m
+ [2m 34 |   w.value = keep(&half)[0m
+ [2m[34m[1m 35 | [0m  w.value = pick(&first, &half, flag)
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 36 |   w.value = Box(&half).data[0m
+ [2m 37 |   w.value = if (flag) { keep(&half) } else { &first }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use (x: b!): Float! as (x: a!): Float!: every call of `w.value` picks its type variables, but the value assigned is one function of one type (its b is decided once, for all its calls), as a local or a call's result is; assign a generic function or method itself, like `&name` or `&object.method`
+  [2m[34m--> errors/generic_slot_one_type.dang:36:3[0m
+ [2m    |[0m
+ [2m 34 |   w.value = keep(&half)[0m
+ [2m 35 |   w.value = pick(&first, &half, flag)[0m
+ [2m[34m[1m 36 | [0m  w.value = Box(&half).data
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 37 |   w.value = if (flag) { keep(&half) } else { &first }[0m
+ [2m 38 |   w.value = if (flag) { &first } else { keep(&half) }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot use (x: b!): Float! as (x: a!): Float!: every call of `w.value` picks its type variables, but the value assigned is one function of one type (its b is decided once, for all its calls), as a local or a call's result is; assign a generic function or method itself, like `&name` or `&object.method`
+  [2m[34m--> errors/generic_slot_one_type.dang:37:3[0m
+ [2m    |[0m
+ [2m 35 |   w.value = pick(&first, &half, flag)[0m
+ [2m 36 |   w.value = Box(&half).data[0m
+ [2m[34m[1m 37 | [0m  w.value = if (flag) { keep(&half) } else { &first }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 38 |   w.value = if (flag) { &first } else { keep(&half) }[0m
+ [2m 39 |   let kept = keep(&half)[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot use (x: b!): Float! as (x: a!): Float!: every call of `w.value` picks its type variables, but the value assigned is one function of one type (its b is decided once, for all its calls), as a local or a call's result is; assign a generic function or method itself, like `&name` or `&object.method`
+  [2m[34m--> errors/generic_slot_one_type.dang:38:3[0m
+ [2m    |[0m
+ [2m 36 |   w.value = Box(&half).data[0m
+ [2m 37 |   w.value = if (flag) { keep(&half) } else { &first }[0m
+ [2m[34m[1m 38 | [0m  w.value = if (flag) { &first } else { keep(&half) }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 39 |   let kept = keep(&half)[0m
+ [2m 40 |   w.value = &kept[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot use (x: _b!): Float! as (x: a!): Float!: every call of `w.value` picks its type variables, but the value assigned is one function of one type (its _b is decided once, for all its calls), as a local or a call's result is; assign a generic function or method itself, like `&name` or `&object.method`
+  [2m[34m--> errors/generic_slot_one_type.dang:40:3[0m
+ [2m    |[0m
+ [2m 38 |   w.value = if (flag) { &first } else { keep(&half) }[0m
+ [2m 39 |   let kept = keep(&half)[0m
+ [2m[34m[1m 40 | [0m  w.value = &kept
+[2m         [31m^^^^^^^^^^^^^^^[0m
+ [2m 41 |   let saved = &other[0m
+ [2m 42 |   w.ident = &saved[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot use (x: _q!): _q! as (x: a!): a!: every call of `w.ident` picks its type variables, but the value assigned is one function of one type (its _q is decided once, for all its calls), as a local or a call's result is; assign a generic function or method itself, like `&name` or `&object.method`
+  [2m[34m--> errors/generic_slot_one_type.dang:42:3[0m
+ [2m    |[0m
+ [2m 40 |   w.value = &kept[0m
+ [2m 41 |   let saved = &other[0m
+ [2m[34m[1m 42 | [0m  w.ident = &saved
+[2m         [31m^^^^^^^^^^^^^^^^[0m
+ [2m 43 |   let original = &w.ident[0m
+ [2m 44 |   w.ident = &other[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m cannot use (x: _a!): _a! as (x: a!): a!: every call of `w.ident` picks its type variables, but the value assigned is one function of one type (its _a is decided once, for all its calls), as a local or a call's result is; assign a generic function or method itself, like `&name` or `&object.method`
+  [2m[34m--> errors/generic_slot_one_type.dang:45:3[0m
+ [2m    |[0m
+ [2m 43 |   let original = &w.ident[0m
+ [2m 44 |   w.ident = &other[0m
+ [2m[34m[1m 45 | [0m  w.ident = &original
+[2m         [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 46 |   w.value(1.5)[0m
+ [2m 47 | }[0m
+ [2m    |[0m
+

@@ -941,6 +941,11 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			} else {
 				unskolem = nil
 			}
+			if unskolem != nil {
+				if err := r.checkOneTypeFn(valueType, slotType, targetType, unskolem); err != nil {
+					return nil, err
+				}
+			}
 			subs, rename, err := assignableFnValue(env, valueType, slotType, r.Value)
 			if err != nil {
 				if refErr := r.functionRefAssignmentError(ctx, env, fresh, targetType, valueType); refErr != nil {
@@ -1009,6 +1014,47 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			return nil, fmt.Errorf("unsupported assignment modifier %q", r.Modifier)
 		}
 	})
+}
+
+// checkOneTypeFn rejects a function assigned to a generic method's slot
+// when it is one function of one type: a local's, or a call's result, whose
+// unknowns (weak variables) are decided once, for all its uses, and which
+// was made once, with them undecided or decided already. It could only fit
+// the slot by taking the slot's variables for its own, and no single type
+// is every type a call of the method picks: bound to the check's stand-ins
+// for them, the function would run with a type no call decided. slotType is
+// the slot's type with its variables rigid, and rigid lists those.
+//
+// The fit is tried without committing, so a value that doesn't pass leaves
+// its unknowns as they were.
+func (r *Reassignment) checkOneTypeFn(valueType, slotType, targetType hm.Type, rigid hm.Subs) error {
+	have := valueType
+	if relabeled, _, ok := relabelFn(valueType, slotType); ok {
+		have = relabeled
+	}
+	subs, err := hm.AssignableUncommitted(have, slotType)
+	if err != nil {
+		// Reported as any function that doesn't fit.
+		return nil
+	}
+	var decided []string
+	for tv, t := range subs {
+		if !tv.IsWeak() {
+			continue
+		}
+		for fv := range applied(t, subs).FreeTypeVar() {
+			if _, slotVar := rigid[fv]; slotVar {
+				decided = append(decided, tv.String())
+				break
+			}
+		}
+	}
+	if len(decided) == 0 {
+		return nil
+	}
+	slices.Sort(decided)
+	return fmt.Errorf("cannot use %s as %s: every call of `%s` picks its type variables, but the value assigned is one function of one type (its %s is decided once, for all its calls), as a local or a call's result is; assign a generic function or method itself, like `&name` or `&object.method`",
+		valueType, targetType, strings.TrimSpace(Format(r.Target)), decided[0])
 }
 
 // checkInterfaceFieldWrite rejects a field write whose path runs through an
