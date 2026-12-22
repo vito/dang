@@ -130,6 +130,8 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 		var priorPatterns []*CaseClause
 		var valuePatterns []Node
 		var resultType hm.Type
+		// The arms' types as the merges so far have them.
+		var armTypes []hm.Type
 		// Later clauses run only when the earlier ones didn't match, so they
 		// see the earlier clauses' falsy refinements: after `null =>`, the
 		// operand is non-null.
@@ -229,16 +231,26 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 				return nil, err
 			}
 
+			armTypes = append(armTypes, caseType)
 			if i == 0 {
 				resultType = caseType
 				continue
 			}
 			// Clause bodies that diverge widen to a union, same as if/else
 			// branches.
-			resultType = mergeControlResultTypesTagged(
+			var subs hm.Subs
+			resultType, subs = mergeControlResults(
 				resultType, armOrigin("case clause", c.Clauses[0].Loc),
 				caseType, armOrigin("case clause", clause.Loc),
 			)
+			for j := range armTypes {
+				armTypes[j] = applied(armTypes[j], subs)
+			}
+		}
+		// An arm whose functions the merge made another function type's
+		// hands them off as it (see mergeHandoff).
+		for i, clause := range c.Clauses {
+			clause.resultAs = mergeHandoff(armTypes[i], resultType)
 		}
 
 		c.exhaustive = hasElse || c.coversOperand(env, exprType, valuePatterns)
@@ -746,7 +758,7 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		for i, clause := range c.Clauses {
 			// Else clauses always match
 			if clause.IsElse {
-				return EvalNode(ctx, scope, clause.Expr)
+				return clause.evalArm(ctx, scope)
 			}
 
 			// Type pattern clauses: check against the resolved type
@@ -766,7 +778,7 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 				}
 				childScope := scope.Derive(false)
 				childScope.Bind(clause.Binding, matched, PrivateVisibility)
-				return EvalNode(ctx, childScope, clause.Expr)
+				return clause.evalArm(ctx, childScope)
 			}
 			if clause.IsTypePattern() {
 				if clause.matches(ctx, typedVal, false) {
@@ -775,7 +787,7 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 					// bindings (e.g. loop state) the same way.
 					childScope := scope.Derive(false)
 					childScope.Bind(clause.Binding, typedVal, PrivateVisibility)
-					return EvalNode(ctx, childScope, clause.Expr)
+					return clause.evalArm(ctx, childScope)
 				}
 				if unresolvedMutation != nil {
 					// Falling through to a later arm or else would silently
@@ -795,7 +807,7 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			// Check for equality
 			if valuesEqual(clauseVal, exprVal) {
 				// Evaluate and return the clause expression
-				return EvalNode(ctx, scope, clause.Expr)
+				return clause.evalArm(ctx, scope)
 			}
 		}
 
@@ -811,7 +823,7 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 					clause.matches(ctx, typedVal, true) {
 					childScope := scope.Derive(false)
 					childScope.Bind(clause.Binding, typedVal, PrivateVisibility)
-					return EvalNode(ctx, childScope, clause.Expr)
+					return clause.evalArm(ctx, childScope)
 				}
 			}
 			// Falling through here is a compiler bug, not a user error.
@@ -1158,9 +1170,22 @@ type CaseClause struct {
 	// decoded data: the non-null type whose shape the data must have for
 	// the clause to match, and which the matching data materializes at.
 	decodedPatternType hm.Type
+
+	// resultAs is set by a `case` whose arms' merge made this arm's
+	// functions another function type's (see mergeHandoff).
+	resultAs *typeHandoff
 }
 
 var _ SourceLocatable = (*CaseClause)(nil)
+
+// evalArm evaluates the clause's body as the case's result.
+func (c *CaseClause) evalArm(ctx context.Context, scope ValueScope) (Value, error) {
+	val, err := EvalNode(ctx, scope, c.Expr)
+	if err != nil {
+		return nil, err
+	}
+	return c.resultAs.apply(ctx, val), nil
+}
 
 func (c *CaseClause) IsTypePattern() bool {
 	return c.TypePattern != nil || c.PatternType != nil

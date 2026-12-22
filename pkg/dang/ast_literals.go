@@ -290,6 +290,9 @@ type MapLiteral struct {
 	// valCell keeps alive the cell of an empty literal's value type (see
 	// emptyElemType).
 	valCell *hm.WeakCell
+
+	// valAs is List.elemAs for the entries' values.
+	valAs []*typeHandoff
 }
 
 var _ Node = (*MapLiteral)(nil)
@@ -305,6 +308,8 @@ func (m *MapLiteral) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Ty
 	}
 
 	wantKey := hm.NonNullType{Type: StringType}
+	m.valAs = nil
+	var settled []hm.Type
 	var valType hm.Type
 	for i, entry := range m.Entries {
 		kt, err := entry.Key.Infer(ctx, env, f)
@@ -319,14 +324,28 @@ func (m *MapLiteral) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Ty
 		if err != nil {
 			return nil, err
 		}
+		settled = append(settled, vt)
 		if valType == nil {
 			valType = vt
 		} else {
-			merged, _, err := hm.MergeTypes(valType, vt)
+			merged, subs, err := hm.MergeTypes(valType, vt)
 			if err != nil {
 				return nil, NewInferError(fmt.Errorf("unify entry %d: no common value type between %s and %s", i, vt, valType), m.Entries[i].Value)
 			}
 			valType = merged
+			for j := range settled {
+				settled[j] = applied(settled[j], subs)
+			}
+		}
+	}
+	if holdsFnType(valType) {
+		for i, vt := range settled {
+			if as := mergeHandoff(vt, valType); as != nil {
+				if m.valAs == nil {
+					m.valAs = make([]*typeHandoff, len(m.Entries))
+				}
+				m.valAs[i] = as
+			}
 		}
 	}
 	mapType := hm.NonNullType{Type: MapType{valType}}
@@ -368,6 +387,9 @@ func (m *MapLiteral) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 		val, err := EvalNode(ctx, scope, entry.Value)
 		if err != nil {
 			return nil, fmt.Errorf("evaluating map value for key %q: %w", keyStr.Val, err)
+		}
+		if i < len(m.valAs) {
+			val = m.valAs[i].apply(ctx, val)
 		}
 		if _, exists := entries[keyStr.Val]; !exists {
 			keys = append(keys, keyStr.Val)

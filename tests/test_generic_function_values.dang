@@ -273,8 +273,14 @@ handoffs(pickPair: Boolean!): Boolean! {
   local = &pair
   let branch = if (pickPair) { &pair } else { &twoCats }
   let reversed = if (!pickPair) { &twoCats } else { &pair }
+  let chosen = case (pickPair) {
+    true => &pair
+    else => &twoCats
+  }
   let listed = [&twoCats, &pair]
   let listedFirst = [&pair, &twoCats]
+  let mapped = ["cats": &twoCats, "pair": &pair]
+  assert { asCats(f: mapped["pair"]!) == viaParameter }
   assert { asCats(f: &slot.make) == viaParameter }
   assert { asCats(f: &local) == viaParameter }
   assert { asCats(f: listed[1]!) == viaParameter }
@@ -282,6 +288,7 @@ handoffs(pickPair: Boolean!): Boolean! {
   if (pickPair) {
     assert { asCats(f: &branch) == viaParameter }
     assert { asCats(f: &reversed) == viaParameter }
+    assert { asCats(f: &chosen) == viaParameter }
   }
   # A dog in the pair is never a cat's, whoever built the list.
   let mixed = if (pickPair) { &pair } else { &catAndDog }

@@ -477,9 +477,9 @@ is dropped or shared by accident. `runtime_types.go` has the model:
 - **A handoff** of a value that is or holds functions keeps the two types
   the check related, under the substitution the whole check settled on
   (`Coerce.handoff`, set by `handsOff`: arguments, assignments, annotated
-  bindings, returns, `::`; `mergeHandoff` for an `if`'s branches and a
-  list's elements). A new place a function value changes type without a
-  `Coerce` needs one of these.
+  bindings, returns, `::`; `mergeHandoff` for an `if`'s branches, a `case`'s
+  arms and a list's or map's elements). A new place a function value changes
+  type without a `Coerce` needs one of these.
 - **An implementation** keeps each method as its declaration fitted it to
   the interface (`Type.methodsFor`, from `solveImplementation`). A structural
   one is fitted by the same function the first time a method is read through
