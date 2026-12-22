@@ -49,6 +49,10 @@ type BinaryOperator struct {
 	OpName   string
 	Operands operandClass // accepted operand categories (arithmetic + ordering comparisons)
 	EvalFunc BinaryOperatorEvaluator
+
+	// rightAs is set where concatenating two lists made the right one's
+	// functions the left one's function type (see mergeHandoff).
+	rightAs *typeHandoff
 }
 
 // Common interface implementations
@@ -111,6 +115,7 @@ func (b *BinaryOperator) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 			}
 		}
 
+		b.rightAs = nil
 		switch b.OpType {
 		case ArithmeticOp:
 			t, err := b.resolveOperands(env, lt, rt)
@@ -136,6 +141,8 @@ func (b *BinaryOperator) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 				if _, err := b.resolveOperands(env, lt, rt); err != nil {
 					return nil, err
 				}
+				// Compared, not kept: nothing is handed off.
+				b.rightAs = nil
 			} else if err := checkDecodedComparison(b.Left, lt, b.Right, rt); err != nil {
 				return nil, err
 			} else {
@@ -213,11 +220,7 @@ func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt hm.Type) (hm.Type, e
 		if knownNullable(rt) {
 			return nil, b.nullableOperandError(env, b.Right, rt)
 		}
-		subs, err := hm.Assignable(rt, lt)
-		if err != nil {
-			return nil, err
-		}
-		return lt.Apply(subs).(hm.Type), nil
+		return b.fitRight(lt, rt)
 	}
 
 	lb, lNonNull := stripNonNull(lt)
@@ -249,11 +252,7 @@ func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt hm.Type) (hm.Type, e
 		return hm.NonNullType{Type: StringType}, nil
 	case list:
 		// Both sides are lists; unify their element types.
-		subs, err := hm.Assignable(rt, lt)
-		if err != nil {
-			return nil, err
-		}
-		return lt.Apply(subs).(hm.Type), nil
+		return b.fitRight(lt, rt)
 	}
 
 	if !lt.Eq(rt) {
@@ -262,6 +261,21 @@ func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt hm.Type) (hm.Type, e
 	}
 	return nil, withUnionProvenance(
 		fmt.Errorf("operator %s is not defined for type %s", b.OpName, lt), lt)
+}
+
+// fitRight is the type of two operands that must be one type, the left
+// one's: the right one's has to fit it. Where they are lists of functions
+// and the right one's function type only fits the left one's (`[&twoCats] +
+// [&pair]`), its functions are the left one's type from there on, which the
+// evaluation hands them off as (rightAs), like a list literal's elements.
+func (b *BinaryOperator) fitRight(lt, rt hm.Type) (hm.Type, error) {
+	subs, err := hm.Assignable(rt, lt)
+	if err != nil {
+		return nil, err
+	}
+	t := lt.Apply(subs).(hm.Type)
+	b.rightAs = mergeHandoff(applied(rt, subs), t)
+	return t, nil
 }
 
 // checkConstrainedOperands validates the operands of an operator whose
@@ -611,7 +625,7 @@ func (b *BinaryOperator) Eval(ctx context.Context, scope ValueScope) (Value, err
 			return nil, fmt.Errorf("evaluating right side: %w", err)
 		}
 
-		result, err := b.EvalFunc(leftVal, rightVal)
+		result, err := b.EvalFunc(leftVal, b.rightAs.apply(ctx, rightVal))
 		if list, ok := result.(ListValue); ok && err == nil {
 			// Like a list literal, a concatenation records its static
 			// element type (see recordedElemType).

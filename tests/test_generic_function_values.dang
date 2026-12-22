@@ -149,8 +149,11 @@ unbounded[z](x: z!): Float! { 2.0 }
 
 otherIdent[q](x: q!): q! { x }
 
+keep[t](x: t): t { x }
+
 slots: Boolean! {
   let w = Slots
+  let before = w
   w.value = &unbounded
   assert { w.value(1) == 2.0 }
   w.value = &half
@@ -158,6 +161,25 @@ slots: Boolean! {
   assert { w.value(1.5) == 0.5 }
   w.ident = &otherIdent
   assert { w.ident("s") + "t" == "st" }
+  # References picked out of a literal are as general as written.
+  w.value = [&first, &half][1]!
+  assert { w.value(1) == 0.0 and w.value(1.5) == 0.5 }
+  w.value = {{f: &half}}.f
+  assert { w.value(1) == 0.0 and w.value(1.5) == 0.5 }
+  w.value = if (w.value(1) == 0.0) { &half } else { &first }
+  assert { w.value(1) == 0.0 and w.value(1.5) == 0.5 }
+  # A method is put back from an object that still has it.
+  w.value = &before.value
+  assert { w.value(1) == 1.0 and w.value(1.5) == 1.0 }
+  # A call's result is one function of one type, which a slot of one type
+  # takes (a generic one doesn't: errors/generic_slot_one_type.dang).
+  w.plain = keep(&half)
+  assert { w.plain(1.5) == 0.5 }
+  w.plain = Box(&half).data
+  assert { w.plain(1.5) == 0.5 }
+  let kept = keep(&half)
+  w.plain = &kept
+  assert { w.plain(1.5) == 0.5 and kept(1.5) == 0.5 }
   w.plain = &half
   w.plain(1.5) == 0.5
 }
@@ -297,5 +319,63 @@ handoffs(pickPair: Boolean!): Boolean! {
 
 assert { handoffs(true) }
 assert { handoffs(false) }
+
+# The same goes for a list built by concatenation, and for the sites that
+# merge alternatives without a list: a `rescue`, a block's result. A
+# function whose one variable types both elements and what takes them is
+# checked there with the variable as Animal, so a Cat and a Dog are a list
+# of animals, never a list of cats holding a Dog.
+interface Taker[-a] {
+  take(xs: [a!]!): String!
+}
+
+type AnimalTaker implements Taker[Animal] {
+  take(xs: [Animal!]!): String! {
+    case (xs) {
+      cs: [Cat!]! => "cats"
+      else => "animals"
+    }
+  }
+}
+
+fill[a](x: a!, y: a!, into: Taker[a]!): String! { into.take([x, y]) }
+
+concrete(x: Cat!, y: Dog!, into: Taker[Animal]!): String! { "concrete" }
+
+broken: Int! { raise "broken" }
+
+fills(c: Cat!, d: Dog!): Boolean! {
+  let t = AnimalTaker
+  assert { fill(c, d, t) == "animals" }
+  assert { [&concrete, &fill][1]!(c, d, t) == "animals" }
+  assert { ([&concrete] + [&fill])[1]!(c, d, t) == "animals" }
+  assert { ([&concrete] + [&fill])[0]!(c, d, t) == "concrete" }
+  let appended = [&concrete]
+  appended += [&fill]
+  assert { appended[1]!(c, d, t) == "animals" }
+  let joined = [&concrete]
+  joined = joined + [&fill]
+  assert { joined[1]!(c, d, t) == "animals" }
+  let nested = [[&concrete]]
+  nested += [[&fill]]
+  assert { nested[1]![0]!(c, d, t) == "animals" }
+  let record = {{fs: [&concrete]}}
+  record.fs += [&fill]
+  assert { record.fs[1]!(c, d, t) == "animals" }
+  let rescued = { broken; &concrete } rescue &fill
+  assert { rescued(c, d, t) == "animals" }
+  let matched = { broken; &concrete } rescue {
+    else => &fill
+  }
+  assert { matched(c, d, t) == "animals" }
+  let reduced = [1].reduce(&concrete) { acc, i => &fill }
+  assert { reduced(c, d, t) == "animals" }
+  # Two cats are animals too, where the list is one of animals.
+  assert { asCats(f: ([&twoCats] + [&pair])[1]!) == asCats(f: &pair) }
+  let cats = { broken; &twoCats } rescue &pair
+  asCats(f: &cats) == asCats(f: &pair)
+}
+
+assert { fills(Cat("c"), Dog("d")) }
 
 print("Generic function value tests passed!")

@@ -824,6 +824,10 @@ type Reassignment struct {
 	// targetType is set during inference to the static type of the target,
 	// which a list built by `+=` records its element type from.
 	targetType hm.Type
+
+	// addendAs is set where `+=` made the functions of the list added the
+	// target's function type (see BinaryOperator.rightAs).
+	addendAs *typeHandoff
 }
 
 var _ Node = (*Reassignment)(nil)
@@ -997,6 +1001,9 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 				return nil, fmt.Errorf("cannot assign the sum to `%s`: the sum is %s, but `%s` is %s", target, sumType, target, targetType)
 			}
 			r.targetType = targetType
+			// Functions the value holds are the target's function type
+			// from here on, as in the sum itself.
+			r.addendAs = tempAddition.rightAs
 			return targetType, nil
 		default:
 			return nil, fmt.Errorf("unsupported assignment modifier %q", r.Modifier)
@@ -1165,6 +1172,7 @@ func (r *Reassignment) Eval(ctx context.Context, scope ValueScope) (Value, error
 		if err != nil {
 			return nil, fmt.Errorf("Reassignment.Eval: evaluating value: %w", err)
 		}
+		value = r.addendAs.apply(ctx, value)
 
 		// Handle different assignment types based on target
 		switch target := r.Target.(type) {

@@ -20,6 +20,14 @@ import (
 // make of its declaration's variables (fnView), wherever it is stored, and a
 // call reads the rest off its own signature. Nothing is recorded on the
 // types themselves, so no merge, interning or rebuilt container can drop it.
+//
+// A step is read, not solved, when the type the function is used as is an
+// instance of the one it has. Where it only fits one, and no site kept how
+// (a `rescue`'s alternatives, a block's result), the readings disagree, and
+// the step is the answer of the check such a site makes: the same question
+// (hm.Assignable, of the same two types) a handoff's Coerce records the
+// answer to, asked when the function is first used that way (fitInstance).
+// So a site that keeps nothing runs its functions as one that does.
 func typeArgs(ctx context.Context) hm.Subs {
 	return currentFrame(ctx).typeArgs
 }
@@ -104,7 +112,7 @@ type fnView struct {
 // instance of the signature it has (decl, for a function without a view),
 // and from then on typed to. What its signature's variables are in from is
 // read off from, which the checker made from that signature by
-// substitution; nothing is inferred here.
+// substitution.
 func (v *fnView) retype(decl, from, to *hm.FunctionType) *fnView {
 	pattern := decl
 	if v != nil {
@@ -113,12 +121,17 @@ func (v *fnView) retype(decl, from, to *hm.FunctionType) *fnView {
 	if pattern == nil || from == nil {
 		return v
 	}
-	read := hm.NewSubs()
-	hm.MatchInstance(pattern, from, func(tv hm.TypeVariable, t hm.Type) {
-		if _, seen := read[tv]; !seen {
-			read[tv] = t
+	read, exact := readInstance(pattern, from)
+	if !exact {
+		// No site kept this step: the function is used as a type that
+		// only fits an instance of its signature, which one reading
+		// can't say. The check that related the two types does.
+		if solved := fitInstance(pattern, from); solved != nil {
+			if fitted, ok := readInstance(pattern, solved); ok {
+				read = fitted
+			}
 		}
-	})
+	}
 	if v == nil {
 		if len(read) == 0 {
 			return nil
@@ -130,6 +143,54 @@ func (v *fnView) retype(decl, from, to *hm.FunctionType) *fnView {
 		args[tv] = runtimeTypeIn(read, t)
 	}
 	return &fnView{sig: to, args: args}
+}
+
+// readInstance reads what pattern's variables are in from, and reports
+// whether from is an instance of pattern: it has pattern's shape, and every
+// occurrence of a variable reads the same type. An occurrence written `a!`
+// reads no nullability, so that is left to the first one that does.
+func readInstance(pattern, from *hm.FunctionType) (hm.Subs, bool) {
+	read := hm.NewSubs()
+	exact := true
+	shaped := hm.MatchInstance(pattern, from, func(tv hm.TypeVariable, t hm.Type) {
+		prev, seen := read[tv]
+		if !seen {
+			read[tv] = t
+			return
+		}
+		if p, q := bareReading(prev), bareReading(t); !p.Eq(q) || !q.Eq(p) {
+			exact = false
+		}
+	})
+	return read, exact && shaped
+}
+
+// fitInstance returns the instance of pattern that checking a function of
+// that type against want, the type it is used as, settles on: what a
+// handoff recording the step would have kept as its `from`. It is nil when
+// the check fails. want's own variables are each later call's to pick, so
+// they are rigid for the check, as a generic slot's are.
+func fitInstance(pattern, want *hm.FunctionType) *hm.FunctionType {
+	skolem, unskolem := skolemSubs(want)
+	var slot hm.Type = want
+	if len(skolem) > 0 {
+		slot = want.Apply(skolem).(hm.Type)
+	}
+	subs, err := hm.AssignableUncommitted(pattern, slot)
+	if err != nil {
+		return nil
+	}
+	solved := applied(applied(pattern, subs), unskolem)
+	return fnTypeOf(solved)
+}
+
+// bareReading is a reading without its nullability.
+func bareReading(t hm.Type) hm.Type {
+	t = unwrapNonNull(t)
+	if n, ok := t.(hm.NullableTypeVariable); ok {
+		return n.TypeVariable
+	}
+	return t
 }
 
 func (f FunctionValue) retype(from, to *hm.FunctionType) FunctionValue {
