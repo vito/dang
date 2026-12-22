@@ -1,0 +1,15 @@
+empty[a: Numeric](xs: [a!]!): Boolean! { xs.length == 0 }
+
+checkSum[a: Numeric](xs: [a!]!): Boolean! { (xs.sum + 1) / 2 == 0.5 }
+
+apply[b](xs: [b!]!, &f(xs: [b!]!): Boolean!): Boolean! { f(xs) }
+
+let useEmpty = false
+let check = if (useEmpty) { &empty } else { &checkSum }
+let reverse = if (useEmpty) { &checkSum } else { &empty }
+let saved = &empty
+saved = &checkSum
+check([])
+reverse([])
+saved([])
+apply([], f: &checkSum)

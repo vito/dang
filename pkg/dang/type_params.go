@@ -850,6 +850,11 @@ func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionTy
 	if err != nil {
 		return err
 	}
+	// The interface must determine the implementation's numeric choices,
+	// including parameters occurring only in omitted arguments or blocks.
+	if unresolvedNumeric(implFn.FreeTypeVar(), subs) {
+		return fmt.Errorf("field %q: the interface does not determine whether the implementation needs Int or Float", fieldName)
+	}
 	if err := hm.CommitWeak(subs); err != nil {
 		return fmt.Errorf("field %q: %w", fieldName, err)
 	}

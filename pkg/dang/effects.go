@@ -53,9 +53,6 @@ type Effect struct {
 	// the closure writing it directly), and outer parameters it may call.
 	targets map[effTarget]string
 	params  map[*Effect]bool
-	// numberIndependent is set only for a checked body that makes no
-	// calls needing a numeric type argument (see checkNumericCalls).
-	numberIndependent bool
 	// nonLocal is a `return`/`break` in a block that leaves the block.
 	nonLocal Node
 	// createdIn is the frame the closure was created in.
@@ -95,7 +92,6 @@ func newClosureEffect(name string) *Effect {
 func (e *Effect) reset() *Effect {
 	e.targets = nil
 	e.params = nil
-	e.numberIndependent = false
 	e.nonLocal = nil
 	e.nullTargets = nil
 	e.narrowReads = nil
@@ -437,7 +433,11 @@ func recordEffectWrite(ctx context.Context, env hm.Env, node Node, name string, 
 	if frame == nil {
 		return
 	}
-	absorbWrite(ctx, effTarget{frame: frame, name: name}, node)
+	target := effTarget{frame: frame, name: name}
+	if s, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
+		s.numberIndependent[target] = numericProof{}
+	}
+	absorbWrite(ctx, target, node)
 }
 
 // markNonLocal records a `return`/`break` leaving the enclosing block(s): a
@@ -563,6 +563,9 @@ type effectSolver struct {
 	top topOrder
 	// Calls whose numeric type arguments may be settled by later uses.
 	numeric []numericCall
+	// Direct declarations whose bodies need no numeric choice. A write
+	// rules out that proof for this binding, even if checked first.
+	numberIndependent map[effTarget]numericProof
 }
 
 // escapes reports whether closure eff is bound to a parameter that escapes.
@@ -584,7 +587,7 @@ func withEffectSolver(ctx context.Context) (context.Context, *effectSolver, bool
 	if s, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
 		return ctx, s, false
 	}
-	s := &effectSolver{}
+	s := &effectSolver{numberIndependent: make(map[effTarget]numericProof)}
 	return context.WithValue(ctx, effSolverKey{}, s), s, true
 }
 
@@ -660,7 +663,7 @@ func (s *effectSolver) solve() []error {
 	}
 	s.narrow.checkCaptures(s, errs)
 	s.top.check(errs)
-	checkNumericCalls(s.numeric, errs)
+	s.checkNumericCalls(errs)
 	return errs.errs
 }
 

@@ -1,0 +1,52 @@
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type
+  [2m[34m--> errors/list_sum_dispatch.dang:12:1[0m
+ [2m    |[0m
+ [2m 10 | let saved = &empty[0m
+ [2m 11 | saved = &checkSum[0m
+ [2m[34m[1m 12 | [0mcheck([])
+[2m       [31m^^^^^^^^^[0m
+ [2m 13 | reverse([])[0m
+ [2m 14 | saved([])[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type
+  [2m[34m--> errors/list_sum_dispatch.dang:13:1[0m
+ [2m    |[0m
+ [2m 11 | saved = &checkSum[0m
+ [2m 12 | check([])[0m
+ [2m[34m[1m 13 | [0mreverse([])
+[2m       [31m^^^^^^^^^^^[0m
+ [2m 14 | saved([])[0m
+ [2m 15 | apply([], f: &checkSum)[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type
+  [2m[34m--> errors/list_sum_dispatch.dang:14:1[0m
+ [2m    |[0m
+ [2m 12 | check([])[0m
+ [2m 13 | reverse([])[0m
+ [2m[34m[1m 14 | [0msaved([])
+[2m       [31m^^^^^^^^^[0m
+ [2m 15 | apply([], f: &checkSum)[0m
+ [2m 16 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type
+  [2m[34m--> errors/list_sum_dispatch.dang:15:14[0m
+ [2m    |[0m
+ [2m 13 | reverse([])[0m
+ [2m 14 | saved([])[0m
+ [2m[34m[1m 15 | [0mapply([], f: &checkSum)
+[2m                    [31m^^^^^^^^^[0m
+ [2m 16 | [0m
+ [2m    |[0m
+

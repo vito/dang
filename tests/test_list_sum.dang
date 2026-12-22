@@ -134,6 +134,36 @@ assert { makeInt(f: &Num).value == 0.0 }
 countNumbers[a: Numeric](xs: [a!]!): Int! { xs.length }
 
 assert { countNumbers([]) == 0 }
+let countedFirst = []
+assert { countNumbers(countedFirst) == 0 }
+assert { countedFirst.filter { x => true }.length == 0 }
+let savedFilter = &countedFirst.filter
+assert { savedFilter { x => true }.length == 0 }
+let filteredFirst = []
+assert { filteredFirst.filter { x => true }.length == 0 }
+assert { countNumbers(filteredFirst) == 0 }
+
+# The interface can omit an implementation parameter when the visible
+# arguments determine its numeric type.
+interface Estimate {
+  value(x: Float!): Float!
+}
+
+type EstimateImpl implements Estimate {
+  value[a: Numeric](x: a!, extras: [a!]! = []): Float! { (extras.sum + 1) / 2 + 0.0 }
+}
+
+let estimate: Estimate! = EstimateImpl
+assert { estimate.value(1.5) == 0.5 }
+
+# Even a dynamically selected function can sum an empty list whose type
+# is known at the call.
+emptyCheck[a: Numeric](xs: [a!]!): Boolean! { xs.length == 0 }
+
+sumCheck[a: Numeric](xs: [a!]!): Boolean! { (xs.sum + 1) / 2 == 0.5 }
+
+let check = if (flag) { &sumCheck } else { &emptyCheck }
+assert { check(annotated) }
 
 # The element type may be learned after sum is called.
 let later = []

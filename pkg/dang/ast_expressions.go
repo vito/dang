@@ -141,6 +141,8 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 				return nil, err
 			}
 
+			c.noteNumeric(ctx, env, c, c.Fun, ft)
+
 			// If the function came from a nullable receiver (e.g. t.foo()
 			// where t is nullable), taint the return type as nullable too.
 			if sel, ok := c.Fun.(*Select); ok && sel.NullableReceiver {
@@ -574,6 +576,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	if blockArgSubs != nil {
 		ft = ft.Apply(blockArgSubs).(*hm.FunctionType)
 	}
+	open := c.recordCall(ft)
 	// The callback's implementation and its slot need not have the same
 	// type. Keep what checking the whole call decided for the former: a
 	// pair(a, a) passed for (String!, String) takes two nullable Strings.
@@ -581,10 +584,15 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		if fn := fnTypeOf(fit.have); fn != nil && fit.coerce != nil && fnTypeOf(fit.want) != nil {
 			impl, _ := applyTouched(fn, argSubs)
 			impl, _ = applyTouched(impl, blockArgSubs)
+			impl, _ = applyTouched(impl, open)
 			fit.coerce.implementation = impl.(*hm.FunctionType)
+			// The slot itself might have no numeric bound. Check the
+			// implementation at the handoff while it is still visible.
+			callback := callSite{checked: fit.coerce.implementation}
+			callback.noteNumeric(ctx, env, fit.value, fit.value, fn)
 		}
 	}
-	retType := c.recordCall(ctx, c, ft)
+	retType := c.checked.ReturnType()
 	if blockBreakTarget != nil {
 		for _, i := range namedBlocks {
 			retType = mergeCallBreakTypes(retType, c.Args[i].Value.(*BlockArg).BodyNode, blockBreakTarget, blockArgSubs, fresh)
@@ -826,7 +834,7 @@ type callSite struct {
 // A call's result can still be refined by its use. Keep those variables
 // linked to the signature, like an empty literal's element (emptyElemType),
 // rather than letting a later binding make an unrelated weak copy.
-func (site *callSite) recordCall(ctx context.Context, node Node, ft *hm.FunctionType) hm.Type {
+func (site *callSite) recordCall(ft *hm.FunctionType) hm.Subs {
 	var open hm.Subs
 	for tv := range ft.ReturnType().FreeTypeVar() {
 		if tv.IsRigid() || tv.IsWeak() {
@@ -843,28 +851,12 @@ func (site *callSite) recordCall(ctx context.Context, node Node, ft *hm.Function
 		ft = ft.Apply(open).(*hm.FunctionType)
 	}
 	site.checked = ft
-	for tv := range ft.FreeTypeVar() {
-		if !tv.Has(numericConstraint.Constraint) {
-			continue
-		}
-		// A nested function or block may use an enclosing parameter
-		// for sum, directly or through another generic call.
-		for fr := effFrameFrom(ctx); fr != nil && !fr.numericCall; fr = fr.parent {
-			fr.numericCall = true
-		}
-		if !tv.IsRigid() {
-			if solver, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
-				solver.numeric = append(solver.numeric, numericCall{node, site})
-			}
-			break
-		}
-	}
-	return ft.ReturnType()
+	return open
 }
 
 // autoCallInstantiated is autoCallFnType for a reference being inferred: an
 // auto-call is a call too, so its result comes from an instantiated callee.
-func (site *callSite) autoCallInstantiated(ctx context.Context, node Node, t hm.Type) (hm.Type, bool, error) {
+func (site *callSite) autoCallInstantiated(ctx context.Context, env hm.Env, node Node, t hm.Type) (hm.Type, bool, error) {
 	ret, called, err := autoCallFnType(t)
 	if err != nil || !called {
 		return ret, called, err
@@ -879,7 +871,9 @@ func (site *callSite) autoCallInstantiated(ctx context.Context, node Node, t hm.
 				ft = ft.Apply(subs).(*hm.FunctionType)
 			}
 		}
-		return site.recordCall(ctx, node, ft), true, nil
+		site.recordCall(ft)
+		site.noteNumeric(ctx, env, node, node, t)
+		return site.checked.ReturnType(), true, nil
 	}
 	return ret, called, nil
 }
@@ -1525,7 +1519,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			var err error
 			var called bool
 			before := t
-			t, called, err = s.autoCallInstantiated(ctx, s, t)
+			t, called, err = s.autoCallInstantiated(ctx, env, s, t)
 			s.keepCallable = !called
 			if err != nil {
 				return nil, err
@@ -1766,7 +1760,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				if d.AutoCall {
 					var err error
 					var called bool
-					t, called, err = d.autoCallInstantiated(ctx, d, t)
+					t, called, err = d.autoCallInstantiated(ctx, env, d, t)
 					d.keepCallable = !called
 					if err != nil {
 						return nil, err
@@ -1822,7 +1816,8 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			methodType := instantiateListMethod(def, listElemType)
 			if def.Name == "sum" {
 				// Even a bound reference needs a type for the empty zero.
-				d.recordCall(ctx, d, methodType.(*hm.FunctionType))
+				d.recordCall(methodType.(*hm.FunctionType))
+				d.noteNumeric(ctx, env, d, d, methodType)
 				methodType = d.checked
 			}
 			d.builtinMethodType = methodType.(*hm.FunctionType)
@@ -1997,7 +1992,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			var err error
 			var called bool
 			before := t
-			t, called, err = d.autoCallInstantiated(ctx, d, t)
+			t, called, err = d.autoCallInstantiated(ctx, env, d, t)
 			d.keepCallable = !called
 			if err != nil {
 				return nil, err
@@ -2307,7 +2302,7 @@ func (i *Index) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 		if i.AutoCall {
 			var err error
 			var called bool
-			elementType, called, err = i.autoCallInstantiated(ctx, i, elementType)
+			elementType, called, err = i.autoCallInstantiated(ctx, env, i, elementType)
 			i.keepCallable = !called
 			if err != nil {
 				return nil, err

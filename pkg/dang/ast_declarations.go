@@ -663,7 +663,14 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		f.Inferred.SetBlockOptional(f.blockOptional())
 	}
 	f.generic = isGenericSignature(f.Inferred)
-	effFr.eff.numberIndependent = !effFr.numericCall
+	if solver, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok && f.generic && f.declName != "" {
+		target := effTarget{envFrame(env), f.declName}
+		if effFr.numericCall {
+			solver.numberIndependent[target] = numericProof{}
+		} else if _, written := solver.numberIndependent[target]; !written {
+			solver.numberIndependent[target] = numericProof{body: effFr.eff}
+		}
+	}
 	f.Inferred.SetEffect(f.fnEffects().latent)
 	return f.Inferred, nil
 }

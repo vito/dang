@@ -1,0 +1,26 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m field "value": the interface does not determine whether the implementation needs Int or Float
+  [2m[34m--> errors/list_sum_interface.dang:5:26[0m
+ [2m    |[0m
+ [2m  3 | }[0m
+ [2m  4 | [0m
+ [2m[34m[1m  5 | [0mtype Declared implements Report {
+[2m                                [31m^^^^^^[0m
+ [2m  6 |   value[a: Numeric](x: Int!, extras: [a!]! = []): Float! { (extras.sum + x) / 2 + 0.0 }[0m
+ [2m  7 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use Structural! as Report!: field "value": type [a: Numeric](x: Int!, extras: [a!]): Float! doesn't fit (x: Int!): Float!
+  [2m[34m--> errors/list_sum_interface.dang:13:18[0m
+ [2m    |[0m
+ [2m 11 | }[0m
+ [2m 12 | [0m
+ [2m[34m[1m 13 | [0mlet r: Report! = Structural
+[2m                        [31m^^^^^^^^^^[0m
+ [2m 14 | [0m
+ [2m    |[0m
+

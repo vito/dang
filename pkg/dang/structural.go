@@ -196,7 +196,9 @@ func fieldFitsStructurally(want, have hm.Type, fits func(have, want hm.Type) (hm
 // check needs it to be, and this check pins nothing.
 func fitsOwn(have, want hm.Type, own hm.TypeVarSet, fits func(have, want hm.Type) (hm.Subs, error)) bool {
 	subs, err := fits(have, want)
-	if err != nil {
+	// asCalled omits the implementation's extra parameters. Check all
+	// its own variables, not just those left visible in called.
+	if err != nil || unresolvedNumeric(own, subs) {
 		return false
 	}
 	for tv := range subs {

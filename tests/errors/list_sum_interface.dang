@@ -1,0 +1,13 @@
+interface Report {
+  value(x: Int!): Float!
+}
+
+type Declared implements Report {
+  value[a: Numeric](x: Int!, extras: [a!]! = []): Float! { (extras.sum + x) / 2 + 0.0 }
+}
+
+type Structural {
+  value[a: Numeric](x: Int!, extras: [a!]! = []): Float! { (extras.sum + x) / 2 + 0.0 }
+}
+
+let r: Report! = Structural

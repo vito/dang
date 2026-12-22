@@ -1,6 +1,7 @@
 package dang
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -15,18 +16,79 @@ const numericKinds = "Numeric types are Int! and Float!"
 // occurs nested inside another type in the signature. An empty sum needs
 // a particular zero. Check after inference so later uses can determine it.
 type numericCall struct {
-	node Node
-	site *callSite
+	node   Node
+	site   *callSite
+	direct effTarget
 }
 
-func checkNumericCalls(calls []numericCall, errs *effErrors) {
+// unresolvedNumeric checks the variables of the implementation after
+// fitting it to a contract. A rigid Numeric belongs to the caller, whose
+// own call site will be checked in turn.
+func unresolvedNumeric(vars hm.TypeVarSet, subs hm.Subs) bool {
+	for tv := range vars {
+		if tv.IsRigid() || !tv.Has(numericConstraint.Constraint) {
+			continue
+		}
+		for v := range tv.Apply(subs).(hm.Type).FreeTypeVar() {
+			if !v.IsRigid() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A declaration can prove that no choice of numeric zero is needed. The
+// zero value marks a binding that was written and can't supply that proof.
+type numericProof struct {
+	body       *Effect
+	collection bool
+}
+
+func collectionWithoutSum(n Node) bool {
+	sel, ok := unwrapGrouped(n).(*Select)
+	return ok && sel.builtinMethodType != nil && sel.Field.Name != "sum"
+}
+
+func (site *callSite) noteNumeric(ctx context.Context, env hm.Env, node, callee Node, declared hm.Type) {
+	// A number passed through an unconstrained variable (e.g. print's)
+	// doesn't make a choice necessary. Collection methods already have
+	// the receiver substituted, so check sum at selection, not filter,
+	// map, etc. at each use of a receiver that happens to be Numeric.
+	if ref, ok := unwrapGrouped(callee).(*FunctionRef); ok {
+		callee = ref.Expr
+	}
+	if collectionWithoutSum(callee) {
+		return
+	}
+	for tv := range declared.FreeTypeVar() {
+		if !tv.Has(numericConstraint.Constraint) {
+			continue
+		}
+		// A nested function or block may use an enclosing parameter.
+		for fr := effFrameFrom(ctx); fr != nil && !fr.numericCall; fr = fr.parent {
+			fr.numericCall = true
+		}
+		if solver, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok && unresolvedNumeric(site.checked.FreeTypeVar(), nil) {
+			call := numericCall{node: node, site: site}
+			if sym, ok := unwrapGrouped(callee).(*Symbol); ok {
+				call.direct = effTarget{resolveBinding(env, sym.Name), sym.Name}
+			}
+			solver.numeric = append(solver.numeric, call)
+		}
+		return
+	}
+}
+
+func (s *effectSolver) checkNumericCalls(errs *effErrors) {
 	// Report the call introducing the unknown, not every use of it.
 	seen := hm.NewTypeVarSet()
-	for _, c := range calls {
-		// A fixed result and a body that never uses the numeric type in
-		// a call need no choice of zero, e.g. returning xs.length.
+	for _, c := range s.numeric {
+		// Trust a body only when calling that very declaration. A merged
+		// function type can carry the effect of just one alternative.
 		ft := c.site.checked
-		if eff := effectOf(ft); eff != nil && eff.numberIndependent && len(ft.ReturnType().FreeTypeVar()) == 0 {
+		proof := s.numberIndependent[c.direct]
+		if proof.collection || (proof.body != nil && proof.body == effectOf(ft) && len(ft.ReturnType().FreeTypeVar()) == 0) {
 			continue
 		}
 		for tv := range ft.FreeTypeVar() {
