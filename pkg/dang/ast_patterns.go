@@ -544,9 +544,15 @@ func mentionsModule(t hm.Type, mod *Type) bool {
 }
 
 // matches reports whether val, the operand, takes the clause's type pattern
-// arm (see valueInhabits).
-func (c *CaseClause) matches(val Value, byContents bool) bool {
-	return valueInhabits(val, c.matchType, matchMode{byContents: byContents, idStrings: c.idTakesStrings})
+// arm (see valueInhabits). A pattern naming a type variable of the generic
+// body it is written in (`[Box[a]!]!`) is that body's type for this call,
+// as the lists the body builds record it.
+func (c *CaseClause) matches(ctx context.Context, val Value, byContents bool) bool {
+	want := c.matchType
+	if want != nil && len(want.FreeTypeVar()) > 0 {
+		want = runtimeType(ctx, want)
+	}
+	return valueInhabits(val, want, matchMode{byContents: byContents, idStrings: c.idTakesStrings})
 }
 
 // resolveMemberPattern resolves a named type pattern on a union, interface
@@ -763,7 +769,7 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 				return EvalNode(ctx, childScope, clause.Expr)
 			}
 			if clause.IsTypePattern() {
-				if clause.matches(typedVal, false) {
+				if clause.matches(ctx, typedVal, false) {
 					// Create a child scope with the binding. It is unsealed, like
 					// a value clause's scope, so the clause can update enclosing
 					// bindings (e.g. loop state) the same way.
@@ -802,7 +808,7 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			// failing.
 			for _, clause := range c.Clauses {
 				if clause.IsTypePattern() && clause.matchType != nil &&
-					clause.matches(typedVal, true) {
+					clause.matches(ctx, typedVal, true) {
 					childScope := scope.Derive(false)
 					childScope.Bind(clause.Binding, typedVal, PrivateVisibility)
 					return EvalNode(ctx, childScope, clause.Expr)

@@ -458,4 +458,79 @@ localSupply: Boolean! {
 
 assert { localSupply }
 
+# A block calling the function inline runs it as a reference passed for the
+# parameter does, whatever the parameter calls its arguments.
+assert { applyPair { x, y => nullablePair(x, y) } }
+assert { applyReversed { first, second => nullablePair(first, second) } }
+
+# A pattern naming the body's own type variable is the call's type for it,
+# as the list the body builds records it: in a function or a method, a list
+# that is there matches and null doesn't.
+boxesPresent[a](b: Box[a]!, present: Boolean!): Boolean! {
+  let got = if (present) { [b] } else { null }
+  case (got) {
+    boxes: [Box[a]!]! => true
+    else => false
+  }
+}
+
+type BoxHost[a] {
+  held: Box[a]!
+
+  present(present: Boolean!): Boolean! {
+    let got = if (present) { [held] } else { null }
+    case (got) {
+      boxes: [Box[a]!]! => true
+      else => false
+    }
+  }
+}
+
+assert { boxesPresent(Box("s"), true) }
+assert { !boxesPresent(Box("s"), false) }
+assert { boxesPresent(Box(maybe), true) }
+assert { BoxHost(Box(1)).present(true) }
+assert { !BoxHost(Box(1)).present(false) }
+
+# A dog added through a widened view is no cat, by a bare sibling call, one
+# through self or a saved reference; the original keeps its cats.
+type Kennel[+a] {
+  pets: [a]!
+
+  add(x: a): Kennel[a]! { Kennel(pets + [x]) }
+
+  bare(x: a): Kennel[a]! { add(x) }
+
+  named(x: a): Kennel[a]! { self.add(x) }
+
+  saved(x: a): Kennel[a]! {
+    let f = &add
+    f(x)
+  }
+}
+
+kennels: Boolean! {
+  let cats = Kennel([Cat("c")])
+  let animals: Kennel[Animal!]! = cats
+  let bare = case (animals.bare(Dog("d")).pets) {
+    cs: [Cat!]! => "cats"
+    else => "animals"
+  }
+  let named = case (animals.named(Dog("d")).pets) {
+    cs: [Cat!]! => "cats"
+    else => "animals"
+  }
+  let saved = case (animals.saved(Dog("d")).pets) {
+    cs: [Cat!]! => "cats"
+    else => "animals"
+  }
+  let original = case (cats.bare(Cat("e")).pets) {
+    cs: [Cat!]! => "cats"
+    else => "animals"
+  }
+  bare == "animals" and named == "animals" and saved == "animals" and original == "cats"
+}
+
+assert { kennels }
+
 print("Generic argument inference tests passed!")
