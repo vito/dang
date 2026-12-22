@@ -378,4 +378,44 @@ assert {
   }
 }
 
+# Structural and declared contracts specialize the same way: the block
+# is an input and a wider return type does not widen the solution.
+type StructuralStrings {
+  make[a](x: a, &f(y: a): Boolean!): [a]! { if (f(x)) { [x] } else { [] } }
+
+  one[a](x: a): [a]! { [x] }
+}
+
+let structural: StringMaker! = StructuralStrings
+assert {
+  case (structural.one("hi")) {
+    xs: [String!]! => true
+    else => false
+  }
+}
+assert {
+  case (structural.make("hi") { y => true }) {
+    xs: [String!]! => true
+    else => false
+  }
+}
+
+interface OptionalPair {
+  make(x: String!): [String]!
+}
+
+type ExtraArgument {
+  make[a](x: a, y: a): [a]! { [x, y] }
+}
+
+let optional: OptionalPair! = ExtraArgument
+let result = optional.make("hi")
+assert { result == ["hi", null] }
+assert {
+  case (result) {
+    xs: [String!]! => false
+    else => true
+  }
+}
+
 print("Generic argument inference tests passed!")

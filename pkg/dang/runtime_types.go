@@ -102,8 +102,10 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 		if impl, ok := unwrapNonNull(value.Type()).(*Type); ok {
 			iface := receiver.Origin()
 			impl = impl.Origin()
-			if plan, ok := impl.methodSolution(interfaceMethod{iface, field}, map[*Type]bool{}); ok {
-				f.methodArgs = f.adapt(plan)
+			if o, ok := value.(*Object); ok && o.dispatch != nil && o.dispatch.iface == iface {
+				f.methodArgs = applySolution(f.methodArgs, o.dispatch.methods[field])
+			} else if plan, ok := impl.methodSolution(interfaceMethod{iface, field}, map[*Type]bool{}); ok {
+				f.methodArgs = applySolution(f.methodArgs, plan)
 			}
 			view = views[impl]
 		}
@@ -123,6 +125,44 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 	}
 	f.TypeArgs = args
 	return f
+}
+
+// Structural conformance is local to a handoff. In Calc -> General ->
+// Specific the last check is against General, not Calc. Keep the actual
+// path on a private view, composing once per handoff rather than searching
+// for a path through unrelated structural checks at selection time.
+type interfaceDispatch struct {
+	iface   *Type
+	methods map[string]hm.Subs
+}
+
+func (o *Object) asInterface(iface *Type) *Object {
+	impl, ok := o.Mod.(*Type)
+	if !ok || o.dispatch != nil && o.dispatch.iface == iface {
+		return o
+	}
+	view := &interfaceDispatch{iface: iface}
+	for name := range iface.Bindings(PrivateVisibility) {
+		method := interfaceMethod{iface, name}
+		var args hm.Subs
+		if prev := o.dispatch; prev != nil && prev.methods[name] != nil {
+			if outer, ok := prev.iface.methodSolution(method, map[*Type]bool{}); ok {
+				args = applySolution(prev.methods[name], outer)
+			}
+		}
+		if args == nil {
+			args, _ = impl.Origin().methodSolution(method, map[*Type]bool{})
+		}
+		if len(args) != 0 {
+			setIn(&view.methods, name, args)
+		}
+	}
+	if len(view.methods) == 0 {
+		return o
+	}
+	copy := o.cowCopy()
+	copy.dispatch = view
+	return copy
 }
 
 // An interface may itself implement another. Follow the checked edges
@@ -166,12 +206,12 @@ func (impl *Type) methodSolution(method interfaceMethod, seen map[*Type]bool) (h
 // An implementation may be adapted more than once (e.g. a reassigned
 // method selected through an interface). Each step just substitutes the
 // slot's arguments into the preceding solution.
-func (f FunctionValue) adapt(slot hm.Subs) hm.Subs {
-	if f.methodArgs == nil {
+func applySolution(solution, slot hm.Subs) hm.Subs {
+	if solution == nil {
 		return slot
 	}
 	impl := hm.NewSubs()
-	for tv, t := range f.methodArgs {
+	for tv, t := range solution {
 		impl[tv] = runtimeTypeIn(slot, t)
 	}
 	return impl
@@ -185,7 +225,7 @@ func (f FunctionValue) specialize(ctx context.Context, checked *hm.FunctionType)
 	if f.contract != nil {
 		decl = f.contract
 	}
-	solution := f.adapt(callArgs(ctx, checked, decl))
+	solution := applySolution(f.methodArgs, callArgs(ctx, checked, decl))
 	if len(solution) == 0 {
 		return f
 	}

@@ -1,3 +1,18 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use Calc! as Specific!: field "make": type (x: a, y: a): [a]! doesn't fit (x: String!): [String!]!
+  [2m[34m--> errors/structural_interface_less_general.dang:24:27[0m
+ [2m    |[0m
+ [2m 22 | }[0m
+ [2m 23 | [0m
+ [2m[34m[1m 24 | [0mlet specific: Specific! = Calc
+[2m                                 [31m^^^^[0m
+ [2m 25 | [0m
+ [2m    |[0m
+
+
+Error 2:
 [1m[31mError:[0m cannot use OnlyStrings! as Picker!: field "pick": type (x: String!): String! doesn't fit (x: a!): a!
   [2m[34m--> errors/structural_interface_less_general.dang:13:11[0m
  [2m    |[0m
@@ -6,5 +21,6 @@
  [2m[34m[1m 13 | [0mprint(use(OnlyStrings))
 [2m                 [31m^^^^^^^^^^^[0m
  [2m 14 | [0m
+ [2m 15 | # Omitting y passes null. The visible x cannot make both elements non-null.[0m
  [2m    |[0m
 

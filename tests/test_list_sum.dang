@@ -206,6 +206,26 @@ type Chained implements GenericEstimate & AnotherEstimate {
 let chained: Estimate! = Chained
 assert { chained.value(1.5) == 0.5 }
 
+# Neither structural hop can rely on a direct fit between Calc and
+# Estimate. A separate implementation also has a direct binding.
+type Calc {
+  value[b: Numeric](x: b!, extras: [b!]! = []): Float! { (extras.sum + 1) / 2 + 0.0 }
+}
+
+type AlsoDirect {
+  value[c: Numeric](x: c!, extras: [c!]! = []): Float! { (extras.sum + 1) / 2 + 0.0 }
+}
+
+let general: AnotherEstimate! = Calc
+let specific: Estimate! = general
+let unrelated: Estimate! = AlsoDirect
+let alsoGeneral: AnotherEstimate! = AlsoDirect
+let alsoSpecific: Estimate! = alsoGeneral
+assert { general.value(1.5) == 0.5 }
+assert { specific.value(1.5) == 0.5 }
+assert { general.value(1) == 0.0 }
+assert { alsoSpecific.value(1.5) == 0.5 }
+
 # The same body can be reached through two different sets of binders.
 let firstView: GenericEstimate! = Chained
 let secondView: AnotherEstimate! = Chained

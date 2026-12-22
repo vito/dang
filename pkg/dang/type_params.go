@@ -695,6 +695,20 @@ func (l typeParamList) GetSourceLocation() *SourceLocation {
 // names (`pick(x: Int!)`) satisfies a bound as usual. Like a stored
 // field's, a function-valued field's type is pinned by conforming.
 func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, iface, object *Type) error {
+	args, err := solveImplementation(fieldName, ifaceFn, implFn, hm.AssignableUncommitted, true)
+	if err != nil {
+		return err
+	}
+	// Even a concrete method can be an intermediate interface edge.
+	setIn(&object.methodsFor, interfaceMethod{iface.Origin(), fieldName}, args)
+	return nil
+}
+
+// solveImplementation is shared by declared and structural conformance.
+// Structural fits keep the caller's recursion assumptions and cannot pin
+// weak variables. Both must account for omissions before solving the inputs
+// and checking the result, or the same method would get two meanings.
+func solveImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, fits func(hm.Type, hm.Type) (hm.Subs, error), commit bool) (hm.Subs, error) {
 	skolem, unskolem := skolemSubs(ifaceFn)
 	// A variable written `a!` stands for nullable types only, for the
 	// interface's callers as for the implementation's (see
@@ -709,11 +723,11 @@ func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionTy
 	rigid := ifaceFn.Apply(skolem).(*hm.FunctionType)
 	ifaceArgs, ok := rigid.Arg().(*RecordType)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	implArgs, ok := implFn.Arg().(*RecordType)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	// Callers through the interface leave the implementation's extra
 	// (optional) arguments out, so those are null: a variable typing one
@@ -723,7 +737,7 @@ func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionTy
 		provided[arg.Key] = true
 	}
 	if err := omittedRigidParam(implArgs, provided); err != nil {
-		return fmt.Errorf("field %q: the interface's callers leave out its extra arguments: %w", fieldName, err)
+		return nil, fmt.Errorf("field %q: the interface's callers leave out its extra arguments: %w", fieldName, err)
 	}
 	if omitted := omittedParamSubs(implArgs, provided); omitted != nil {
 		implFn = implFn.Apply(omitted).(*hm.FunctionType)
@@ -800,7 +814,7 @@ func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionTy
 	attempt := func(first, then []part) (hm.Subs, error) {
 		subs := hm.NewSubs()
 		fit := func(p part, from, to hm.Type) error {
-			s, err := hm.AssignableUncommitted(from, to)
+			s, err := fits(from, to)
 			if err != nil {
 				return p.report(err, subs)
 			}
@@ -822,7 +836,7 @@ func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionTy
 			}
 		}
 		for _, p := range append(append([]part{}, first...), then...) {
-			if _, err := hm.AssignableUncommitted(p.from.Apply(subs).(hm.Type), p.to.Apply(subs).(hm.Type)); err != nil {
+			if _, err := fits(p.from.Apply(subs).(hm.Type), p.to.Apply(subs).(hm.Type)); err != nil {
 				return nil, p.report(err, subs)
 			}
 		}
@@ -848,20 +862,25 @@ func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionTy
 		}
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	// The interface must determine the implementation's numeric choices,
-	// including parameters occurring only in omitted arguments or blocks.
-	if unresolvedNumeric(implFn.FreeTypeVar(), subs) {
-		return fmt.Errorf("field %q: the interface does not determine whether the implementation needs Int or Float", fieldName)
+	// Include parameters occurring only in omitted arguments or blocks.
+	vars := implFn.FreeTypeVar()
+	if unresolvedNumeric(vars, subs) {
+		return nil, fmt.Errorf("field %q: the interface does not determine whether the implementation needs Int or Float", fieldName)
 	}
-	if err := hm.CommitWeak(subs); err != nil {
-		return fmt.Errorf("field %q: %w", fieldName, err)
+	if commit {
+		if err := hm.CommitWeak(subs); err != nil {
+			return nil, fmt.Errorf("field %q: %w", fieldName, err)
+		}
+	} else {
+		for v := range subs {
+			if v.IsWeak() || v.IsRigid() || !vars.Contains(v) {
+				return nil, fmt.Errorf("field %q: structural conformance would bind %s", fieldName, v)
+			}
+		}
 	}
-	// Keep the edge even for a concrete method: an interface can be
-	// an intermediate step between another interface and the body.
-	setIn(&object.methodsFor, interfaceMethod{iface.Origin(), fieldName}, implementationArgs(implFn, subs, unskolem))
-	return nil
+	return implementationArgs(implFn, subs, unskolem), nil
 }
 
 type interfaceMethod struct {

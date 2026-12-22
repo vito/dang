@@ -1085,6 +1085,11 @@ func materializeValue(ctx context.Context, scope ValueScope, val Value, target h
 			return StringValue{Val: v.Val}, nil
 		}
 		return val, nil
+	case *Object:
+		if iface, ok := unwrapNonNull(target).(*Type); ok && iface.Kind == InterfaceKind {
+			return v.asInterface(iface.Origin()), nil
+		}
+		return v, nil
 	case ListValue:
 		elemTarget, ok := listElementTarget(target)
 		if !ok {

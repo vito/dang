@@ -129,11 +129,13 @@ func structuralMismatch(mod, iface *Type, fits func(have, want hm.Type) (hm.Subs
 // bound, but nothing else may: the check pins no type.
 func fieldFitsStructurally(iface *Type, method interfaceMethod, want, have hm.Type, fits func(have, want hm.Type) (hm.Subs, error)) bool {
 	have, own := freshVars(have)
-	skolem, unskolem := skolemSubs(want)
-	want = want.Apply(skolem).(hm.Type)
-
 	wantFn, wantIsFn := want.(*hm.FunctionType)
 	haveFn, haveIsFn := have.(*hm.FunctionType)
+	if !haveIsFn {
+		skolem, _ := skolemSubs(want)
+		want = want.Apply(skolem).(hm.Type)
+		wantFn, _ = want.(*hm.FunctionType)
+	}
 	switch {
 	case !wantIsFn && !haveIsFn:
 		return fitsOwn(have, want, own, fits)
@@ -157,13 +159,10 @@ func fieldFitsStructurally(iface *Type, method interfaceMethod, want, have hm.Ty
 	if !ok {
 		return false
 	}
-	asCalled := NewRecordType("")
 	for _, arg := range wantArgs.Fields {
-		scheme, found := haveArgs.SchemeOf(arg.Key)
-		if !found {
+		if _, found := haveArgs.SchemeOf(arg.Key); !found {
 			return false
 		}
-		asCalled.Fields = append(asCalled.Fields, Keyed[*hm.Scheme]{Key: arg.Key, Value: scheme})
 	}
 	for _, arg := range haveArgs.Fields {
 		if _, found := wantArgs.SchemeOf(arg.Key); found {
@@ -173,25 +172,14 @@ func fieldFitsStructurally(iface *Type, method interfaceMethod, want, have hm.Ty
 			return false
 		}
 	}
-	called := hm.NewFnType(asCalled, haveFn.Ret(false))
-	wantBlock := wantFn.Block()
-	if haveFn.Block() != nil {
-		called.SetBlock(haveFn.Block())
-		called.SetBlockOptional(haveFn.BlockOptional())
-	} else {
-		// The method ignores any block the interface's callers pass.
-		wantBlock = nil
-	}
-	callers := hm.NewFnType(wantArgs, wantFn.Ret(false))
-	if wantBlock != nil {
-		callers.SetBlock(wantBlock)
-		callers.SetBlockOptional(wantFn.BlockOptional())
-	}
-	subs, err := fits(called, callers)
-	if !onlyOwn(subs, err, own) {
+	if haveFn.RequiresBlock() && !wantFn.RequiresBlock() {
 		return false
 	}
-	if args := implementationArgs(haveFn, subs, unskolem); args != nil && iface.structuralMethods != nil {
+	args, err := solveImplementation(method.name, wantFn, haveFn, fits, false)
+	if err != nil {
+		return false
+	}
+	if args != nil && iface.structuralMethods != nil {
 		iface.structuralMethods.Store(method, args)
 	}
 	return true
@@ -203,12 +191,6 @@ func fieldFitsStructurally(iface *Type, method interfaceMethod, want, have hm.Ty
 // check needs it to be, and this check pins nothing.
 func fitsOwn(have, want hm.Type, own hm.TypeVarSet, fits func(have, want hm.Type) (hm.Subs, error)) bool {
 	subs, err := fits(have, want)
-	return onlyOwn(subs, err, own)
-}
-
-func onlyOwn(subs hm.Subs, err error, own hm.TypeVarSet) bool {
-	// asCalled omits the implementation's extra parameters. Check all
-	// its own variables, not just those left visible in called.
 	if err != nil || unresolvedNumeric(own, subs) {
 		return false
 	}

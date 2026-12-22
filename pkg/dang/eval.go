@@ -2511,6 +2511,10 @@ type Object struct {
 	IsForked     bool                    // Sealed scopes keep Update local (no walk into Parent)
 	dynamicScope *DynamicScope           // Shared cell for 'self' in this scope
 
+	// dispatch is the immutable method adapter for an interface handoff.
+	// It never changes Mod or the fields visible through the object.
+	dispatch *interfaceDispatch
+
 	// constructors holds the constructors of the types declared in this
 	// frame, keyed by canonical type; nil until one is bound. Guarded by mu.
 	// Imported types are not bound here: constructorFor finds them in their
