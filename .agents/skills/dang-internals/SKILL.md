@@ -478,8 +478,9 @@ is dropped or shared by accident. `runtime_types.go` has the model:
   the check related, under the substitution the whole check settled on
   (`Coerce.handoff`, set by `handsOff`: arguments, assignments, annotated
   bindings, returns, `::`; `mergeHandoff` for an `if`'s branches, a `case`'s
-  arms and a list's or map's elements). A new place a function value changes
-  type without a `Coerce` needs one of these.
+  arms, a list's or map's elements and the right side of a list `+` / `+=`).
+  A new place a function value changes type without a `Coerce` should keep
+  one of these.
 - **An implementation** keeps each method as its declaration fitted it to
   the interface (`Type.methodsFor`, from `solveImplementation`). A structural
   one is fitted by the same function the first time a method is read through
@@ -493,7 +494,16 @@ signature by substitution, so nothing is solved), composed, and `to` becomes
 the signature. `callTypeArgs` turns the view into the frame's type arguments.
 Invariant: **the static type of an expression is an instance of the view's
 signature of any function value it evaluates to**; a step that only *fits*
-(function subtyping, an interface) must be a recorded step.
+(function subtyping, an interface) should be a recorded step.
+
+A site that keeps nothing (`rescue`'s alternatives, a block's result, a
+`break` value) doesn't guess: `readInstance` notices that `from` is no
+instance of the signature (a variable reads two types, or the shapes differ
+where the signature has one), and `fitInstance` asks the question a recorded
+handoff answers, `hm.Assignable` of the function's type against the type it
+is used as, when the function is first used that way. Readings that
+disagree are never an answer in themselves: recording the step at the site
+(as the list `+` does) is still better, since it costs nothing at runtime.
 
 Things that follow, and are easy to get wrong:
 
@@ -509,7 +519,11 @@ Things that follow, and are easy to get wrong:
   a nested generic declaration's signature uses the same letters.
 - A slot whose type has flexible variables (a generic method) is called at
   types each call picks, so `Reassignment.Infer` checks the assigned
-  function against it with those variables rigid.
+  function against it with those variables rigid. A function whose type has
+  weak variables (a local's, a call's result) is one function of one type,
+  made once: it is refused there (`checkOneTypeFn`), not fitted by binding
+  its unknowns to the slot's stand-ins, which would run it with a type no
+  call decided.
 - A `case` pattern naming a body variable (`[Box[a]!]!`) is resolved like
   the lists the body builds (`CaseClause.matches`).
 

@@ -578,9 +578,6 @@ type Initial implements Ranker {
 }
 ```
 
-A member without arguments is read like a field, so it can't have type
-variables, declared or not.
-
 The same goes for a function assigned to a generic method: every call of the
 method picks its types, whatever function it holds by then, so the function
 must take them all.
@@ -594,6 +591,40 @@ quiet: Highest! {
   h
 }
 ```
+
+A reference to a generic function or method takes them all. A function held
+in a local, or returned by a call, doesn't: it is one function of one type,
+decided once for all its calls. To put a generic method back, keep the
+object it came from and assign its method:
+
+```dang
+lowest[a: Ordered](x: a!, y: a!): a! {
+  if (x < y) { x } else { y }
+}
+
+restored: String! {
+  let h = Highest
+  let before = h
+  h.best = &lowest
+  h.best = &before.best
+  h.best("ant", "bee")
+}
+
+restored
+```
+
+```dang-failure
+swapped: Highest! {
+  let h = Highest
+  let saved = &h.best
+  h.best = &lowest
+  h.best = &saved
+  h
+}
+```
+
+A member without arguments is read like a field, so it can't have type
+variables, declared or not.
 
 ## Patterns on generic types {#generic-patterns}
 
