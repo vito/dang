@@ -1445,6 +1445,14 @@ func materializeNamedObject(ctx context.Context, scope ValueScope, raw any, mod 
 		return NullValue{}, nil
 	}
 
+	// Decoding into an instance of a generic type builds that instance, as
+	// a constructor call checked to return it would: its methods see the
+	// instance's type arguments, even through an interface that hides them.
+	if constructor, ok := callable.(*ConstructorFunction); ok && mod.origin != nil && constructor.FnType != nil {
+		built := fnTypeOf(checkedType(ctx, mod.ctorTypeFor(constructor.FnType)))
+		callable = retypeCallable(constructor, built, nil)
+	}
+
 	return callable.Call(ctx, scope, args)
 }
 

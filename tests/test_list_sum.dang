@@ -396,6 +396,20 @@ assert { (floatBags.make.items.sum + 1) / 2 == 0.5 }
 let floatBag: Source[Float!]! = EmptyBags.make
 assert { (floatBag.items.sum + 1) / 2 == 0.5 }
 
+# An object decoded into an instance of a generic type is that instance, as
+# one its constructor was called for is, through an interface that hides
+# the parameter too.
+let decodedNum: Num[Float!]! = JSON.decode(JSON.encode({{x: 1.5}}))
+let decodedReport: Report! = decodedNum
+let decodedNums: [Num[Float!]!]! = JSON.decode(JSON.encode([{{x: 1.5}}]))
+let decodedReports: [Report!]! = decodedNums
+let decodedInt: Num[Int!]! = JSON.decode(JSON.encode({{x: 1}}))
+let decodedIntReport: Report! = decodedInt
+assert { decodedNum.value == 0.5 }
+assert { decodedReport.value == 0.5 }
+assert { decodedReports[0]!.value == 0.5 }
+assert { decodedIntReport.value == 0.0 }
+
 # A reference taken through a receiver that may be null, used once a check
 # says it isn't.
 guardedEstimate(w: Worker): Float! {
