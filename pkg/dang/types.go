@@ -215,6 +215,8 @@ func (t ListType) Apply(subs hm.Subs) hm.Substitutable {
 	return ListType{t.Type.Apply(subs).(hm.Type)}
 }
 
+func (t ListType) Reapply(args []hm.Type) hm.Type { return ListType{args[0]} }
+
 func (t ListType) Normalize(k, v hm.TypeVarSet) (hm.Type, error) {
 	normalized, err := t.Type.Normalize(k, v)
 	if err != nil {
@@ -268,6 +270,8 @@ func (t MapType) Name() string {
 func (t MapType) Apply(subs hm.Subs) hm.Substitutable {
 	return MapType{t.Type.Apply(subs).(hm.Type)}
 }
+
+func (t MapType) Reapply(args []hm.Type) hm.Type { return MapType{args[0]} }
 
 func (t MapType) Normalize(k, v hm.TypeVarSet) (hm.Type, error) {
 	normalized, err := t.Type.Normalize(k, v)

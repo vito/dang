@@ -320,6 +320,23 @@ selectReplacement(useThird: Boolean!): Boolean! {
 assert { selectReplacement(true) }
 assert { selectReplacement(false) }
 
+# Merging a container must preserve the declarations of the functions
+# inside it, not just the branch that supplied its static type.
+selectHandlers(useThird: Boolean!): Boolean! {
+  let fs = if (useThird) { [&third] } else { [&second] }
+  let record = if (useThird) { {{f: &third}} } else { {{f: &second}} }
+  let handlers = if (!useThird) { ["f": &second] } else { ["f": &third] }
+  let nested = if (!useThird) { [{{f: &second}}] } else { [{{f: &third}}] }
+  let expected = if (useThird) { 1.0 } else { 0.5 }
+  assert { fs[0]!(1.5) == expected }
+  assert { record.f(1.5) == expected }
+  assert { handlers["f"]!(1.5) == expected }
+  nested[0]!.f(1.5) == expected
+}
+
+assert { selectHandlers(true) }
+assert { selectHandlers(false) }
+
 # The helper has already been instantiated at Int. It needs no information
 # about the unrelated list whose length is being read.
 withFee[a: Numeric](xs: [a!]!, fees: [Int!]!): Int! { xs.length + genericSum(fees) }
