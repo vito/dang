@@ -860,6 +860,9 @@ type rigidVar struct {
 	tv     hm.TypeVariable
 	letter string
 	owner  string
+	// ofType is set for a generic type's parameter, in scope in the type's
+	// body and methods, as opposed to a generic function's.
+	ofType bool
 }
 
 // rigidVars returns the rigid type variables in scope: those of the generic

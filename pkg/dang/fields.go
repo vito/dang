@@ -1349,6 +1349,16 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	if err := inferStatics(withoutTypeDeclParams(ctx, object, c.TypeParams), object, c.Value, env, fresh); err != nil {
 		return nil, err
 	}
+	// Statics are kept once per declared type, which a type declared in a
+	// generic type is not (see sharedStateError). It is reported once the
+	// rest of the type is checked, so that code reading the statics isn't
+	// in error as well.
+	var sharedErr error
+	if len(staticForms(c.Value)) > 0 {
+		if err := sharedStateError(withoutTypeDeclParams(ctx, object, c.TypeParams), object, "a self { } block", "statics"); err != nil {
+			sharedErr = NewInferError(err, selfBlocksIn(c.Value)[0])
+		}
+	}
 
 	// Run the checks of the directives applied to fields (@JSON.field,
 	// @YAML.ignore, ...) now that every field's type and directives are
@@ -1390,6 +1400,9 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		}
 	}
 
+	if newBodyErr == nil {
+		newBodyErr = sharedErr
+	}
 	return c.ConstructorFnType, newBodyErr
 }
 
@@ -2226,6 +2239,15 @@ func (s *ScalarDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	}
 	// Check the scalar's reads of outer null narrowings (see ObjectDecl.Infer).
 	exitNarrowBody(ctx, typeFr)
+
+	// A scalar's methods, new() hook and statics are kept once per declared
+	// type, which a scalar declared in a generic type is not (see
+	// sharedStateError). Reported last, like an object type's statics.
+	if len(s.Value.Forms) > 0 {
+		if err := sharedStateError(ctx, scalarType, "a body", "methods, new() and statics"); err != nil {
+			return scalarType, NewInferError(err, s.Value.Forms[0])
+		}
+	}
 
 	return scalarType, nil
 }

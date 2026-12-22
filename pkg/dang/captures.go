@@ -361,3 +361,47 @@ func mayHoldValueOf(o hm.Type, pattern *Type) bool {
 func isOpenKind(t *Type) bool {
 	return t.Kind == InterfaceKind || t.Kind == UnionKind
 }
+
+// State the runtime keeps once per declared type.
+//
+// A type's statics (`self { }`) and a scalar's methods and new() hook hang
+// off the one *Type (SetStatics, SetScalarMethods, SetScalarHook). A type
+// declared in a generic type's body or methods is declared again for every
+// instance, and by every call of the method, so each evaluation overwrites
+// what the others, still alive, go on to read. Between two instances for
+// the same arguments that is a wrong value. Between a Host[Int!] and a
+// Host[String!] it is a value of the wrong type: each instance's code is
+// checked against its own `t`, and reads what the other's stored.
+//
+// No rule about where values go catches this: nothing leaves its instance.
+// So until the runtime keeps that state per evaluation, a type declared in
+// the scope of a generic type's parameter can have none (sharedStateError).
+// A generic function's local types have the same fault, as plain functions'
+// do in values only; those forms were accepted before generic types
+// existed and are left as they were.
+
+// enclosingTypeParam returns the innermost parameter of a generic type in
+// scope in ctx: of a type whose body or methods ctx is written in. A type's
+// own statics are out of its parameters' scope (withoutTypeDeclParams).
+func enclosingTypeParam(ctx context.Context) (rigidVar, bool) {
+	vars := rigidVars(ctx)
+	for i := len(vars) - 1; i >= 0; i-- {
+		if vars[i].ofType {
+			return vars[i], true
+		}
+	}
+	return rigidVar{}, false
+}
+
+// sharedStateError refuses a declaration of t, in ctx, that has state the
+// runtime would share between a generic type's instances (see above): has
+// names what t declares (`a self { } block`) and state what would be shared
+// (`statics`). It is nil where no generic type's parameter is in scope.
+func sharedStateError(ctx context.Context, t *Type, has, state string) error {
+	rv, ok := enclosingTypeParam(ctx)
+	if !ok {
+		return nil
+	}
+	return fmt.Errorf("%s can't have %s: it is declared in the scope of %s, so it is a different type for each %s, but its %s would be shared by them all; declare %s outside %s",
+		t.Named, has, capturedVarOwner(rv.tv), rv.letter, state, t.Named, rv.owner)
+}

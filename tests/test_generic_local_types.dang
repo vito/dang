@@ -281,3 +281,46 @@ type Lockers[t] {
 assert { Lockers([1]).seeded(2) == 2 }
 assert { Lockers([1]).annotated(2) == 2 }
 assert { Lockers(["a"]).hinted("b") == "b" }
+
+# A type declared in a generic type can't have statics, nor a scalar there a
+# body (errors/generic_type_local_type_statics.dang). The generic type's own
+# statics are no instance's, and a scalar or enum that only names its values
+# keeps nothing per instance.
+type Ledger[t] {
+  scalar Ref
+
+  enum Side {
+    DEBIT
+    CREDIT
+  }
+
+  type Entry {
+    item: t!
+    side: Side!
+  }
+
+  held: t!
+
+  entry: Entry! { Entry(held, DEBIT) }
+
+  item: t! { entry.item }
+
+  label: String! {
+    let ref: Ref! = "r1"
+    toString(ref) + ":" + toString(entry.side) + ":" + toString(entry.item)
+  }
+
+  self {
+    pub opening = 100
+
+    twice(n: Int!): Int! { n * 2 }
+  }
+}
+
+let ints = Ledger(1)
+let strings = Ledger("s")
+
+assert { ints.label == "r1:DEBIT:1" }
+assert { strings.label == "r1:DEBIT:s" }
+assert { ints.item + 1 == 2 }
+assert { Ledger.twice(Ledger.opening) == 200 }

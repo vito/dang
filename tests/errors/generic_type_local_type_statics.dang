@@ -1,0 +1,59 @@
+# A type's statics, and a scalar's methods and new(), are kept once for the
+# declared type. A type declared in a generic type's body or methods is
+# declared again for every instance and call, so each would overwrite what
+# the others still read: after `Host("s")`, `Host(1).first` would return a
+# String! as its Int!. Until each evaluation keeps its own, such a type
+# can't have statics, nor such a scalar a body. A type nested deeper, or
+# one with parameters of its own, is in the same scope.
+type Host[t] {
+  held: t!
+
+  type Inner {
+    self {
+      pub first = held
+    }
+  }
+
+  scalar Tag {
+    got: t! { held }
+  }
+
+  scalar Stamp {
+    new(raw: String!) { raw + toString(held) }
+  }
+
+  type Outer {
+    type Leaf[u] {
+      item: u!
+
+      self {
+        pub one = 1
+      }
+    }
+  }
+
+  first: t! { Inner.first }
+
+  tagged: t! {
+    let tag: Tag! = "t"
+    tag.got
+  }
+
+  inMethod(other: Host[String!]!, again: Boolean!): t! {
+    type Local {
+      self {
+        pub first = held
+      }
+    }
+    scalar LocalTag {
+      got: t! { held }
+    }
+    let tag: LocalTag! = "t"
+    if (again) { other.inMethod(other, false) }
+    [Local.first, tag.got][0]!
+  }
+}
+
+let a = Host(1)
+let b = Host("s")
+print(a.first + 1)
