@@ -537,6 +537,47 @@ that names the declaration directly (`numberIndependent`, cleared by any
 write to the binding), never for a method, a function value or an
 implementation behind an interface.
 
+## Types that capture type variables
+
+A type declared where rigid variables are in scope (in a generic function's
+body, or a generic type's body or methods) *captures* all of them
+(`Type.captured`, stamped by `declareLocalType`; `captures.go` has the
+model): it is a different type for each choice of them, but its name doesn't
+say so, so substitution and comparison can't tell one call's from another's.
+Enums capture nothing. Capture is by scope, never by what the members
+mention: methods close over the call regardless, and an unannotated field's
+type isn't known when the question is asked.
+
+Values carry neither type arguments nor the call that made them, so a value
+of a capturing type is kept with its choice of variables statically:
+
+- `hm.CommitWeak` refuses to pin a binding's weak variable to a type holding
+  one that captures a variable out of the binding's scope (`hm.Capturing`,
+  `hm.Captured` walks a type for them), as it refuses the variable itself.
+  A generic type's own fields and `new()` parameters are read for each
+  instance's arguments, which reaches what a type mentions but not what it
+  captures: their cells are marked `ReadPerInstance` (`FieldDecl.fieldOf`,
+  set by `ObjectDecl.markFields`) and hold no type capturing the type's
+  parameters.
+- `Type.instScheme` gives a member no type where it is read through an
+  instance for other arguments than the origin's own parameters and its
+  type holds one capturing them (a method taking or returning a type
+  declared in the generic type's body, or that type's constructor): it reads
+  as a `foreignMemberType`, which fits nothing, and `Symbol.Infer` /
+  `Select.infer` report it (`foreignMemberError`). Read through `Box[t]` in
+  Box's own code, it is as declared.
+- `checkPatternCaptures` refuses a `case`/`rescue` type pattern whose type
+  captures a variable that an operand option it may match doesn't (an
+  interface declared outside the function), next to
+  `checkPatternArgsDetermined`.
+- `structuralMismatch` refuses an interface, as `have`, for an interface
+  that captures more: its values may be of a type made for another choice.
+
+A new way for a value to change static type (a new pattern form, a new
+subtyping rule) must keep a capturing type from being reached through a type
+that captures less. A new place that fixes an unknown type outside
+`hm.CommitWeak` must make the same check.
+
 ## Subtyping via `Supertypes` and `hm.Assignable`
 
 `Type.Eq` is plain equality: named types compare by pointer, anonymous

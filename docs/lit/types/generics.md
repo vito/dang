@@ -299,6 +299,67 @@ Ranked("b").above("a")
 A type's parameters aren't in scope in its statics (`self { … }`): a
 static's type variables are its own.
 
+## Types declared in generic code {#generic-local-types}
+
+A type declared in a generic function's body may use the function's type
+variables. It is then a different type for each choice of them, as if it
+took them as parameters of its own, and within one call it works like any
+other type:
+
+```dang
+labelled[a](xs: [a!]!): [String!]! {
+  type Numbered {
+    n: Int!
+    item: a!
+
+    label: String! { `${n}: ${item}` }
+  }
+  let rows = []
+  xs.each { x => rows += [Numbered(rows.length + 1, x)] }
+  rows.map { r => r.label }
+}
+
+[labelled(["a", "b"]), labelled([1.5])]
+```
+
+Its values belong to the call that made them. A binding declared outside the
+function can't hold one, however it is held (in a list, a record, a function
+taking it), since another call, with another `a`, would read it as its own:
+
+```dang-failure
+remember: Int! {
+  let seen = []
+  keep[a](x: a!): Int! {
+    type Seen {
+      item: a!
+    }
+    seen += [Seen(x)]
+    seen.length
+  }
+  keep(1) + keep("s")
+}
+```
+
+A value can still leave its call as an interface or union declared outside
+the function: returned as one, say. It can't be matched back, though. A
+`case` or `rescue` pattern on the function's own type is refused where the
+operand's type is declared outside it, since an earlier call may have left
+one of its values there, and a value doesn't carry the call that made it.
+
+The same goes for a type declared in a generic type's body or methods: it is
+a different type for each choice of the generic type's parameters. The
+generic type's own code may use it freely, on its own instance: a `Box[t]`,
+in `Box`'s methods. An instance for other arguments reads its members' types
+for those arguments (`[t!]!` is a `Box[Int!]`'s `[Int!]!`), which a type
+declared inside doesn't show, so:
+
+- a field of the generic type can't hold one;
+- a method that takes or returns one can't be used through an instance for
+  other arguments, or from outside the generic type at all.
+
+All of this holds whether or not the type's fields mention a type variable:
+its methods may use the call's values all the same.
+
 ## Inference, and when to annotate {#generic-inference}
 
 A call infers its type arguments from its arguments. Where a type is
