@@ -221,6 +221,13 @@ let specific: Estimate! = general
 let unrelated: Estimate! = AlsoDirect
 let alsoGeneral: AnotherEstimate! = AlsoDirect
 let alsoSpecific: Estimate! = alsoGeneral
+
+interface ConcreteAgain {
+  value(x: Float!): Float!
+}
+
+let again: ConcreteAgain! = specific
+assert { again.value(1.5) == 0.5 }
 assert { general.value(1.5) == 0.5 }
 assert { specific.value(1.5) == 0.5 }
 assert { general.value(1) == 0.0 }

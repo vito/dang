@@ -179,7 +179,9 @@ func fieldFitsStructurally(iface *Type, method interfaceMethod, want, have hm.Ty
 	if err != nil {
 		return false
 	}
-	if args != nil && iface.structuralMethods != nil {
+	// A concrete-to-concrete interface edge has an empty substitution,
+	// but still passes on the preceding implementation's solution.
+	if iface.structuralMethods != nil && (args != nil || method.owner.Kind == InterfaceKind) {
 		iface.structuralMethods.Store(method, args)
 	}
 	return true
