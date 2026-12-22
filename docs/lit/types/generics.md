@@ -581,6 +581,20 @@ type Initial implements Ranker {
 A member without arguments is read like a field, so it can't have type
 variables, declared or not.
 
+The same goes for a function assigned to a generic method: every call of the
+method picks its types, whatever function it holds by then, so the function
+must take them all.
+
+```dang-failure
+shout(x: String!, y: String!): String! { x + "!" }
+
+quiet: Highest! {
+  let h = Highest
+  h.best = &shout
+  h
+}
+```
+
 ## Patterns on generic types {#generic-patterns}
 
 Type arguments are erased: at runtime a `Crate` doesn't know what its `a`

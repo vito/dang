@@ -462,6 +462,63 @@ Gotchas:
   `FunTypeNode` results and freshly built signatures); never `SetEffect` a
   shared type — use `WithEffect` for a copy.
 
+## Runtime type arguments (generic bodies)
+
+A generic body is checked once, with rigid variables; each call runs it with
+`evalFrame.typeArgs` saying what they are (`runtimeType`), so the lists it
+builds record the call's types and an empty sum has the right zero. Those
+types are always **the checker's, never read off the values passed**, and
+**nothing about them is kept on `hm` types**: types are compared, merged,
+interned and rebuilt without regard for annotations, so evidence stored there
+is dropped or shared by accident. `runtime_types.go` has the model:
+
+- **A call** keeps its checked signature (`callSite.checked`, set by
+  `recordCall`). `specializeCallable` reads the callee's variables off it.
+- **A handoff** of a value that is or holds functions keeps the two types
+  the check related, under the substitution the whole check settled on
+  (`Coerce.handoff`, set by `handsOff`: arguments, assignments, annotated
+  bindings, returns, `::`; `mergeHandoff` for an `if`'s branches and a
+  list's elements). A new place a function value changes type without a
+  `Coerce` needs one of these.
+- **An implementation** keeps each method as its declaration fitted it to
+  the interface (`Type.methodsFor`, from `solveImplementation`). A structural
+  one is fitted by the same function the first time a method is read through
+  the interface (`Type.implementedAs`), from the two declarations alone.
+
+A function value carries a `fnView`: the signature of the slot it is typed
+as, and its declaration's variables in terms of that signature's. Every step
+above is `fnView.retype(from, to)`: the variables of the signature it has are
+read off `from` with `hm.MatchInstance` (one-way: `from` was made from that
+signature by substitution, so nothing is solved), composed, and `to` becomes
+the signature. `callTypeArgs` turns the view into the frame's type arguments.
+Invariant: **the static type of an expression is an instance of the view's
+signature of any function value it evaluates to**; a step that only *fits*
+(function subtyping, an interface) must be a recorded step.
+
+Things that follow, and are easy to get wrong:
+
+- An object keeps no interface adapter. A method read through an interface
+  is fitted at the selection, from the receiver's static type
+  (`Select.receiverType`, `throughInterface`), so the route a value took to
+  that type can't matter. Don't cache a fit on a value.
+- Receiver type arguments (`withReceiverType`) go only to a method being
+  bound to that receiver (`isOwnMethod`), never to a delegate already bound
+  to another object that the slot happens to hold.
+- `checkedType` resolves only *rigid* variables through the frame: a frame
+  also has the function's variables as written (for its return type), and
+  a nested generic declaration's signature uses the same letters.
+- A slot whose type has flexible variables (a generic method) is called at
+  types each call picks, so `Reassignment.Infer` checks the assigned
+  function against it with those variables rigid.
+- A `case` pattern naming a body variable (`[Box[a]!]!`) is resolved like
+  the lists the body builds (`CaseClause.matches`).
+
+An undecided `Numeric` variable is refused statically (`numeric.go`,
+`checkNumericCalls`): a body's independence of it counts only for a call
+that names the declaration directly (`numberIndependent`, cleared by any
+write to the binding), never for a method, a function value or an
+implementation behind an interface.
+
 ## Subtyping via `Supertypes` and `hm.Assignable`
 
 `Type.Eq` is plain equality: named types compare by pointer, anonymous
