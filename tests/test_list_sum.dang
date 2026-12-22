@@ -107,6 +107,29 @@ zeroFor[a: Numeric](s: Source[a!]!): a! {
 let source: Source[Float!]! = Bag([])
 assert { (zeroFor(source) + 1) / 2 == 0.5 }
 
+# A constructor passed as a callback keeps its own result type even if the
+# slot returns an interface that doesn't expose the numeric parameter.
+interface Report {
+  value: Float!
+}
+
+type Num[a: Numeric] implements Report {
+  x: a!
+
+  value: Float! {
+    let empty: [a!]! = []
+    (empty.sum + 1) / 2 + 0.0
+  }
+}
+
+make(&f(x: Float!): Report!): Report! { f(1.5) }
+
+makeInt(&f(input: Int!): Report!): Report! { f(1) }
+
+assert { make(f: &Num).value == 0.5 }
+assert { make { x => Num(x) }.value == 0.5 }
+assert { makeInt(f: &Num).value == 0.0 }
+
 # An unused numeric type doesn't require a choice of zero.
 countNumbers[a: Numeric](xs: [a!]!): Int! { xs.length }
 

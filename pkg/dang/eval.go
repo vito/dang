@@ -1940,11 +1940,16 @@ func (f FunctionValue) MarshalJSON() ([]byte, error) {
 // call happens, like any closure variable) rather than the caller's. Blocks
 // already close over their scope, and an already-bound value keeps its
 // original binding however far it travels.
-func (f FunctionValue) bindLexicalSelf(scope ValueScope) FunctionValue {
+func (f FunctionValue) bindLexicalSelf(ctx context.Context, scope ValueScope) FunctionValue {
 	if !f.IsDynamic || f.IsBlockArg || f.SelfScope != nil {
 		return f
 	}
-	if _, ok := scope.Self(); ok {
+	if self, ok := scope.Self(); ok {
+		// A sibling sees self at this call's type, just like self.method.
+		// Capture that view here, before a reference can escape.
+		if mod, ok := unwrapNonNull(self.Type()).(*Type); ok && mod.IsGeneric() && !f.Nested {
+			f = f.withReceiverType(ctx, mod.selfInstance(), self)
+		}
 		f.SelfScope = scope
 	}
 	return f

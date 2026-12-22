@@ -33,6 +33,10 @@ type Coerce struct {
 	// of a function type naming them otherwise (see relabelFn): its own
 	// name to the slot's.
 	Relabel map[string]string
+
+	// A function argument's own signature after solving the call, with
+	// the slot's labels but not its potentially wider return type.
+	implementation *hm.FunctionType
 }
 
 var _ Node = (*Coerce)(nil)
@@ -86,6 +90,9 @@ func (c *Coerce) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		}
 		if c.Relabel != nil {
 			val = relabelValue(val, c.Relabel)
+		}
+		if fn, ok := val.(Callable); ok && c.implementation != nil {
+			val = specializeCallable(ctx, fn, c.implementation)
 		}
 		return materializeValue(ctx, scope, val, c.Target, c.Path)
 	})

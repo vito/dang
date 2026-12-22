@@ -69,8 +69,12 @@ func specializeCallable(ctx context.Context, fn Callable, checked *hm.FunctionTy
 		return f
 	case *ConstructorFunction:
 		if f.ObjectType.IsGeneric() {
+			// A factory slot may return an interface. Substitute into the
+			// constructor, not the slot, to retain its concrete origin.
+			args := hm.NewSubs()
+			bindSignature(args, f.FnType, runtimeType(ctx, checked))
 			cp := *f
-			cp.FnType = runtimeType(ctx, checked).(*hm.FunctionType)
+			cp.FnType = f.FnType.Apply(args).(*hm.FunctionType)
 			return &cp
 		}
 	}
@@ -132,43 +136,86 @@ func (f FunctionValue) specialize(ctx context.Context, checked *hm.FunctionType)
 	return f
 }
 
-// bindSignature reads the type arguments from corresponding positions in
-// the declaration and its instantiation. Unlike the supplied values, every
-// occurrence in the checked signature already reflects the whole call.
-// In particular, a bare a takes the entire type (possibly String!), whereas
-// for a! the ! belongs to the declaration, not to a.
+// Read the declaration's variables from the instantiated signature. A bare
+// occurrence (including Box[a]) preserves the whole type. The projections
+// a! and a? lose nullability, so they only decide a in the absence of an
+// exact occurrence. Neither replaces a binding captured at handoff.
 func bindSignature(args hm.Subs, declared, checked hm.Type) {
+	var b signatureBindings
+	b.collect(declared, checked)
+	for tv, t := range b.projected {
+		if _, exact := b.exact[tv]; !exact && t != nil && holdsTypeVars(args[tv]) {
+			args[tv] = t
+		}
+	}
+	for tv, t := range b.exact {
+		if t != nil && holdsTypeVars(args[tv]) {
+			args[tv] = t
+		}
+	}
+}
+
+type signatureBindings struct {
+	exact, projected hm.Subs
+}
+
+func (b *signatureBindings) add(tv hm.TypeVariable, t hm.Type, projected bool) {
+	if tv.IsWeak() || holdsTypeVars(t) {
+		return
+	}
+	bindings := &b.exact
+	if projected {
+		bindings = &b.projected
+	}
+	if *bindings == nil {
+		*bindings = hm.NewSubs()
+	}
+	// An interface or function slot may expose different types at two
+	// occurrences of one implementation parameter. Never narrow to one
+	// of them when the implementation must accept both.
+	if prev, ok := (*bindings)[tv]; ok {
+		if prev == nil || prev.Eq(t) {
+			return
+		}
+		t = hm.CommonSupertype(prev, t)
+	}
+	(*bindings)[tv] = t
+}
+
+func (b *signatureBindings) collect(declared, checked hm.Type) {
 	if declared == nil || checked == nil || len(declared.FreeTypeVar()) == 0 {
 		return
 	}
 	switch d := declared.(type) {
 	case hm.TypeVariable:
-		if !d.IsWeak() && !holdsTypeVars(checked) && holdsTypeVars(args[d]) {
-			args[d] = checked
-		}
+		b.add(d, checked, false)
 	case hm.NullableTypeVariable:
-		bindSignature(args, d.TypeVariable, hm.Nullable(checked))
+		b.add(d.TypeVariable, hm.Nullable(checked), true)
 	case hm.NonNullType:
 		inner, _ := stripNonNull(checked)
-		bindSignature(args, d.Type, inner)
+		if tv, ok := d.Type.(hm.TypeVariable); ok {
+			b.add(tv, inner, true)
+		} else {
+			b.collect(d.Type, inner)
+		}
 	case ListType:
 		if elem, ok := listElem(checked); ok {
-			bindSignature(args, d.Type, elem)
+			b.collect(d.Type, elem)
 		}
 	case MapType:
 		if elem, ok := mapValue(checked); ok {
-			bindSignature(args, d.Type, elem)
+			b.collect(d.Type, elem)
 		}
 	case *hm.FunctionType:
 		if ft := fnTypeOf(checked); ft != nil {
-			bindSignature(args, d.Arg(), ft.Arg())
+			b.collect(d.Arg(), ft.Arg())
 			if d.Block() != nil && ft.Block() != nil {
-				bindSignature(args, d.Block(), ft.Block())
+				b.collect(d.Block(), ft.Block())
 			}
-			bindSignature(args, d.ReturnType(), ft.ReturnType())
+			b.collect(d.ReturnType(), ft.ReturnType())
 		}
 	case hm.NullableFunctionType:
-		bindSignature(args, d.Fn, checked)
+		b.collect(d.Fn, checked)
 	case *RecordType:
 		// Implementations may order their parameters differently.
 		if rec, ok := checked.(*RecordType); ok {
@@ -176,7 +223,7 @@ func bindSignature(args hm.Subs, declared, checked hm.Type) {
 				if scheme, ok := rec.SchemeOf(field.Key); ok {
 					from, _ := field.Value.Type()
 					to, _ := scheme.Type()
-					bindSignature(args, from, to)
+					b.collect(from, to)
 				}
 			}
 		}
@@ -186,7 +233,7 @@ func bindSignature(args hm.Subs, declared, checked hm.Type) {
 			other, to := inst.TypeConstructor()
 			if origin != nil && origin == other && len(from) == len(to) {
 				for i, t := range from {
-					bindSignature(args, t, to[i])
+					b.collect(t, to[i])
 				}
 			}
 		}

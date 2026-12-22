@@ -402,7 +402,8 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		if scheme, has := argRecord.SchemeOf(k); has {
 			paramType, _ := scheme.Type()
 			effectArg(ctx, calleeNameOf(c.Fun), paramType, argType, arg.Value)
-			fits = append(fits, argFit{key: k, value: uncoerced(arg.Value), have: argType, want: paramType, subs: subs})
+			co, _ := coerced.(*Coerce)
+			fits = append(fits, argFit{key: k, value: uncoerced(arg.Value), have: argType, want: paramType, coerce: co, subs: subs})
 		}
 		c.Args[i].Value = coerced
 		if subs != nil && joinErr == nil {
@@ -572,6 +573,16 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	// changes the expression's result but not the call itself.
 	if blockArgSubs != nil {
 		ft = ft.Apply(blockArgSubs).(*hm.FunctionType)
+	}
+	// The callback's implementation and its slot need not have the same
+	// type. Keep what checking the whole call decided for the former: a
+	// pair(a, a) passed for (String!, String) takes two nullable Strings.
+	for _, fit := range fits {
+		if fn := fnTypeOf(fit.have); fn != nil && fit.coerce != nil && fnTypeOf(fit.want) != nil {
+			impl, _ := applyTouched(fn, argSubs)
+			impl, _ = applyTouched(impl, blockArgSubs)
+			fit.coerce.implementation = impl.(*hm.FunctionType)
+		}
 	}
 	retType := c.recordCall(ctx, c, ft)
 	if blockBreakTarget != nil {
@@ -1174,11 +1185,6 @@ func (c *FunCall) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		var byName Value
 		if c.blockKey != "" {
 			byName = argValues[c.blockKey]
-			// A builtin invokes a function passed as its block directly,
-			// without another FunCall to supply this instantiation.
-			if fn, ok := byName.(Callable); ok && c.checked != nil {
-				byName = specializeCallable(ctx, fn, c.checked.Block())
-			}
 			delete(argValues, c.blockKey)
 			if _, isNull := byName.(NullValue); isNull {
 				byName = nil
@@ -1582,7 +1588,7 @@ func (s *Symbol) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		// scope's `self`, so it keeps that receiver even if it escapes (e.g.
 		// `&helper` stored on another object and called from its methods).
 		if fn, ok := val.(FunctionValue); ok {
-			val = fn.bindLexicalSelf(scope)
+			val = fn.bindLexicalSelf(ctx, scope)
 		}
 
 		// Auto-call zero-arity functions when accessed as symbols
@@ -2091,7 +2097,7 @@ func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 						// binding it now is equivalent.
 						_, isSelf := d.Receiver.(*SelfKeyword)
 						if isSelf && fnVal.IsDynamic && !fnVal.IsBlockArg {
-							return fnVal.bindLexicalSelf(scope), nil
+							return fnVal.bindLexicalSelf(ctx, scope), nil
 						}
 						if !isSelf && !d.fromSelf {
 							if dispatched, ok := dispatchMethod(ctx, rec, d.Field.Name, fnVal); ok {

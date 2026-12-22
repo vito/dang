@@ -223,4 +223,100 @@ assert {
   }
 }
 
+# The two parameters in a callback slot need not have the same type.
+# The implementation must use the solution for both, in either order.
+applyPair(&f(x: String!, y: String): [String]!): Boolean! {
+  case (f("hi", null)) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+
+applyReversed(&f(first: String, second: String!): [String]!): Boolean! {
+  case (f(null, "hi")) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+
+assert { applyPair(f: &nullablePair) }
+assert { applyReversed(f: &nullablePair) }
+
+# Neither the projection a! nor a defaulted a? determines the nullability
+# of a when another occurrence carries the exact type.
+fromBox[a](x: a!, b: Box[a]!): [a]! { [b.item] }
+
+boxFirst[a](b: Box[a]!, x: a!): [a]! { [b.item] }
+
+listed(x: a = null): [a]! { if (x == null) { [] } else { [x!] } }
+
+assert {
+  case (fromBox("hi", Box("ok"))) {
+    strings: [String!]! => true
+    else => false
+  }
+}
+assert {
+  case (boxFirst(Box("ok"), "hi")) {
+    strings: [String!]! => true
+    else => false
+  }
+}
+assert {
+  case (fromBox("hi", Box(maybe))) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+assert {
+  case (listed("hi")) {
+    strings: [String!]! => true
+    else => false
+  }
+}
+
+# A bare sibling and a saved reference see the same widened self as an
+# explicit selection. None changes the original receiver.
+type Bag[+a] {
+  xs: [a]!
+
+  add(x: a): Bag[a]! { Bag(xs + [x]) }
+
+  bare(x: a): Bag[a]! { add(x) }
+
+  named(x: a): Bag[a]! { self.add(x) }
+
+  saved(x: a): Bag[a]! {
+    let f = &add
+    f(x)
+  }
+}
+
+let original = Bag(["hi"])
+let widened: Bag[String]! = original
+assert {
+  case (widened.bare(null).xs) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+assert {
+  case (widened.named(null).xs) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+assert {
+  case (widened.saved(null).xs) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+assert {
+  case (original.bare("ok").xs) {
+    strings: [String!]! => true
+    else => false
+  }
+}
+
 print("Generic argument inference tests passed!")

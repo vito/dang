@@ -26,10 +26,11 @@ import (
 // argFit is an argument a call passes, with the type it was inferred to
 // have and its parameter's type, in the callee's own variables.
 type argFit struct {
-	key   string
-	value Node
-	have  hm.Type
-	want  hm.Type
+	key    string
+	value  Node
+	have   hm.Type
+	want   hm.Type
+	coerce *Coerce
 	// subs is what checking the argument when it was inferred bound.
 	subs hm.Subs
 }
