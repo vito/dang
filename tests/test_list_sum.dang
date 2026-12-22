@@ -381,6 +381,31 @@ deferredZero: Float! {
 
 assert { deferredZero == 0.5 }
 
+# A numeric variable only the result names is whatever the interface the
+# method is read through says the result is.
+type EmptyBags {
+  make[a: Numeric]: Bag[a!]! { Bag([]) }
+}
+
+interface FloatBags {
+  make: Source[Float!]!
+}
+
+let floatBags: FloatBags! = EmptyBags
+assert { (floatBags.make.items.sum + 1) / 2 == 0.5 }
+let floatBag: Source[Float!]! = EmptyBags.make
+assert { (floatBag.items.sum + 1) / 2 == 0.5 }
+
+# A reference taken through a receiver that may be null, used once a check
+# says it isn't.
+guardedEstimate(w: Worker): Float! {
+  let f = &w.value
+  if (f != null) { f(1.5) } else { -1.0 }
+}
+
+assert { guardedEstimate(Worker) == 0.5 }
+assert { guardedEstimate(null) == -1.0 }
+
 # Nullable list receivers propagate null.
 let nullableInts: [Int!] = null
 assert { nullableInts.sum == null }

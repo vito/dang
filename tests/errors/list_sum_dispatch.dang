@@ -26,3 +26,14 @@ let v = Validator
 print(v.run)
 v.check = &checkSum
 print(v.run)
+
+# A function passed for a parameter is as unknown as what it is given: the
+# callback sums an empty list of whatever show's caller left undecided.
+total[a: Numeric](xs: [a!]!): a! { xs.sum }
+
+floatTotal(xs: [Float!]!): Float! { xs.sum }
+
+show[a](&f(xs: [a!]!): a!): String! { toString(f([])) }
+
+print(show(f: &floatTotal))
+print(show(f: &total))

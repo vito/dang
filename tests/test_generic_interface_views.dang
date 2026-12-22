@@ -1,0 +1,340 @@
+# A method read through an interface runs as the receiver's type implements
+# that interface, decided by the two types alone: how the value came to be
+# typed as the interface (cast through another on the way, narrowed back,
+# held in a container converted as a whole, returned where it was expected)
+# changes nothing, and neither does a conversion written somewhere else.
+
+interface Named {
+  name: String!
+}
+
+type Cat implements Named {
+  name: String!
+  lives: Int!
+}
+
+type Dog implements Named {
+  name: String!
+}
+
+# An interface given a type's parameter twice sees it as both arguments
+# allow. Widening a copy and writing through it must not leave the method
+# building lists of what the constructor was first given.
+interface Pair[+a, +b] {
+  left: [a]!
+  right: [b]!
+}
+
+type Both[+a] implements Pair[a, a] {
+  value: a
+
+  left: [a]! { [value] }
+
+  right: [a]! { [value] }
+}
+
+interface Holds[+a] implements Pair[a, a] {
+  left: [a]!
+  right: [a]!
+}
+
+type Boxed[+a] implements Holds[a] {
+  value: a
+
+  left: [a]! { [value] }
+
+  right: [a]! { [value] }
+}
+
+leftLives(p: Pair[Named!, Named]!): Int! {
+  case (p.left) {
+    cs: [Cat!]! => cs[0]!.lives
+    else => 0
+  }
+}
+
+rightLives(p: Pair[Named!, Named]!): Int! {
+  case (p.right) {
+    cs: [Cat!]! => cs[0]!.lives
+    else => 0
+  }
+}
+
+swappedLives(p: Pair[Named, Named!]!): Int! {
+  let l = case (p.left) {
+    cs: [Cat!]! => cs[0]!.lives
+    else => 0
+  }
+  let r = case (p.right) {
+    cs: [Cat!]! => cs[0]!.lives
+    else => 0
+  }
+  l + r
+}
+
+nonNullLeft(p: Pair[Named!, Named]!): Boolean! {
+  case (p.left) {
+    ns: [Named!]! => true
+    else => false
+  }
+}
+
+nullableLeft(p: Pair[Named, Named]!): Boolean! {
+  case (p.left) {
+    ns: [Named!]! => false
+    else => true
+  }
+}
+
+widened: Boolean! {
+  let b = Both(Cat("hi", 9))
+  let w: Both[Named!]! = b
+  w.value = Dog("d")
+  assert { leftLives(w) == 0 }
+  assert { rightLives(w) == 0 }
+  assert { swappedLives(w) == 0 }
+  # Both arguments say the values are Named; one says they aren't null.
+  assert { nonNullLeft(w) }
+  assert { nullableLeft(w) }
+  # The original still holds its cat, and says so.
+  let lives = case (b.left) {
+    cs: [Cat!]! => cs[0]!.lives
+    else => 0
+  }
+  assert { lives == 9 }
+  # Through an interface that implements the other, too.
+  let viaHolds = Boxed(Cat("hi", 9))
+  let wide: Boxed[Named!]! = viaHolds
+  wide.value = Dog("d")
+  leftLives(wide) == 0 and rightLives(wide) == 0 and swappedLives(wide) == 0
+}
+
+assert { widened }
+
+# The interface a value was cast through on the way doesn't decide what a
+# later one runs its methods at, for a declared implementation or one that
+# only has the interface's shape.
+interface Wide {
+  make(x: String): [String]!
+}
+
+interface Narrow {
+  make(x: String!): [String]!
+}
+
+type Maker implements Wide {
+  make[a](x: a): [a]! { [x] }
+}
+
+type Shaped {
+  make[a](x: a): [a]! { [x] }
+}
+
+strings(n: Narrow!): Boolean! {
+  case (n.make("hi")) {
+    xs: [String!]! => true
+    else => false
+  }
+}
+
+nullables(w: Wide!): Boolean! {
+  case (w.make("hi")) {
+    xs: [String!]! => false
+    else => true
+  }
+}
+
+recovered(w: Wide!): Boolean! {
+  case (w) {
+    m: Maker! => strings(m)
+    s: Shaped! => strings(s)
+    else => false
+  }
+}
+
+# Never called: converting a Wide to a Narrow says nothing of a Maker.
+viaWide(w: Wide!): Narrow! { w }
+
+assert { strings(Maker) }
+assert { strings(Shaped) }
+assert { nullables(Maker) }
+assert { nullables(Shaped) }
+assert { recovered(Maker) }
+assert { recovered(Shaped) }
+
+interface AnimalsIn {
+  both(x: Named!, y: Named!): [Named!]!
+}
+
+interface CatsOnly {
+  both(x: Cat!, y: Cat!): [Named!]!
+}
+
+type Join {
+  both[a](x: a!, y: a!): [a!]! { [x, y] }
+}
+
+# Never called either.
+unrelated(x: AnimalsIn!): CatsOnly! { x }
+
+catsOf(c: CatsOnly!): Boolean! {
+  case (c.both(Cat("a", 1), Cat("b", 2))) {
+    cs: [Cat!]! => true
+    else => false
+  }
+}
+
+animalsOf(a: AnimalsIn!): Boolean! {
+  case (a.both(Cat("a", 1), Cat("b", 2))) {
+    cs: [Cat!]! => false
+    else => true
+  }
+}
+
+rejoined(a: AnimalsIn!): Boolean! {
+  case (a) {
+    j: Join! => catsOf(j)
+    else => false
+  }
+}
+
+assert { catsOf(Join) }
+assert { animalsOf(Join) }
+assert { rejoined(Join) }
+
+# A numeric choice an interface's callers make reaches the implementation
+# through every route to that interface.
+interface General {
+  value[n: Numeric](x: n!): Float!
+}
+
+interface Specific {
+  value(x: Float!): Float!
+}
+
+interface Returning {
+  value(x: Float!): Float!
+  same: Calc!
+  bump: Calc!
+}
+
+type Calc {
+  count: Int! = 0
+
+  value[b: Numeric](x: b!, extras: [b!]! = []): Float! { (extras.sum + 1) / 2 + 0.0 }
+
+  same: Calc! { self }
+
+  bump: Calc! {
+    self.count += 1
+    self
+  }
+}
+
+type Inner[+a] {
+  inner: a
+}
+
+viaInner(r: Inner[Specific!]!): Float! { r.inner.value(1.5) }
+
+makeGeneral(i: Int!): General! { Calc }
+
+generalOnly(g: General!): General! { g }
+
+useSpecific(&f(i: Int!): Specific!): Float! { f(1).value(1.5) }
+
+routes(pickFirst: Boolean!): Boolean! {
+  let g: General! = Calc
+  let direct: Specific! = Calc
+  let s: Specific! = g
+  assert { g.value(1.5) == 0.5 }
+  assert { g.value(1) == 0.0 }
+  assert { direct.value(1.5) == 0.5 }
+  assert { s.value(1.5) == 0.5 }
+  # Either branch, either order, of an `if` or a list.
+  let merged = if (pickFirst) { s } else { g }
+  let reversed = if (!pickFirst) { g } else { s }
+  assert { merged.value(1.5) == 0.5 }
+  assert { reversed.value(1.5) == 0.5 }
+  assert { [s, g][1]!.value(1.5) == 0.5 }
+  assert { [g, s][0]!.value(1.5) == 0.5 }
+  assert { [s, g][0]!.value(1.5) == 0.5 }
+  assert { [g, s][1]!.value(1.5) == 0.5 }
+  # Back to the concrete type, by a method returning it.
+  let r: Returning! = Calc
+  assert { r.same.value(1.5) == 0.5 }
+  assert { r.bump.value(1.5) == 0.5 }
+  assert { r.same.value(1) == 0.0 }
+  # Inside a container, converted with it or built around the interface.
+  assert { viaInner(Inner(g)) == 0.5 }
+  assert { viaInner(Inner(s)) == 0.5 }
+  let generals: Inner[General!]! = Inner(g)
+  let specifics: Inner[Specific!]! = generals
+  assert { specifics.inner.value(1.5) == 0.5 }
+  # Returned where the interface is expected, by a block or a function.
+  assert { useSpecific { i => makeGeneral(i) } == 0.5 }
+  assert { useSpecific(f: &makeGeneral) == 0.5 }
+  let unused: Specific! = Calc
+  makeGeneral(1).value(1.5) == 0.5 and generalOnly(Calc).value(1.5) == 0.5
+}
+
+assert { routes(true) }
+assert { routes(false) }
+
+# One structural interface reached through another.
+interface Chained {
+  value[m: Numeric](x: m!): Float!
+}
+
+chain: Boolean! {
+  let g: General! = Calc
+  let c: Chained! = g
+  let again: General! = c
+  let viaList = [g, again]
+  c.value(1.5) == 0.5 and again.value(1.5) == 0.5 and viaList[1]!.value(1.5) == 0.5 and c.value(1) == 0.0
+}
+
+assert { chain }
+
+# An interface's own parameters and its method's are told apart: the
+# receiver's come from the interface's arguments, the method's from the call.
+interface Mapper[+a] {
+  each[b](&f(x: a): b): [b]!
+  zeroOf[n: Numeric](x: n!): [n!]!
+}
+
+type Bag[+a] implements Mapper[a] {
+  items: [a]!
+
+  each[c](&f(x: a): c): [c]! {
+    let out: [c]! = []
+    items.reduce(out) { acc, x => acc + [f(x)] }
+  }
+
+  zeroOf[m: Numeric](x: m!): [m!]! { [] }
+}
+
+mapped: Boolean! {
+  let empty: Bag[String!]! = Bag([])
+  let m: Mapper[String]! = empty
+  assert { (m.each { x => 1.5 }.sum + 1) / 2 == 0.5 }
+  assert { (m.zeroOf(1.5).sum + 1) / 2 == 0.5 }
+  assert { (m.zeroOf(1).sum + 1) / 2 == 0 }
+  let saved = &m.zeroOf
+  assert { (saved(1.5).sum + 1) / 2 == 0.5 }
+  let cats: Bag[Cat!]! = Bag([Cat("c", 9)])
+  let named: Mapper[Named!]! = cats
+  let same = case (named.each { x => x }) {
+    cs: [Cat!]! => false
+    else => true
+  }
+  let own = case (cats.each { x => x }) {
+    cs: [Cat!]! => true
+    else => false
+  }
+  same and own
+}
+
+assert { mapped }
+
+print("Generic interface view tests passed!")
