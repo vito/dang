@@ -461,8 +461,17 @@ func valueInhabits(val Value, t hm.Type, how matchMode) bool {
 // generic type. The checker answers for their arguments: it only takes a
 // pattern naming an instance where the operand's type says what the
 // arguments of its origin's values are (see checkPatternArgsDetermined).
-// Only for a pattern of concrete arguments, though: one naming a type
-// variable (`[Box[a!]!]!` in a generic body) keeps to what was recorded.
+//
+// That holds for a pattern naming a type variable of the generic body it is
+// written in (`[Box[a]!]!`) as for one of concrete arguments: the operand's
+// type must say its Boxes are Box[a]s, the body's own `a` (a nested
+// declaration's `a` is another variable, and refused). A call that decides
+// `a` has made the pattern concrete by now (see CaseClause.matches). One
+// that leaves it open (`passed([])`, `passed([Box(null)])`) has not: want
+// still holds a variable there, and no type a list recorded can be compared
+// with a variable, so the origin and the elements decide there too. Taking
+// such a list for no Box list at all sent it to `else`, or to whichever arm
+// of an exhaustive case its contents happened to fit first.
 func recordedFits(recorded, want hm.Type, how matchMode, elementwise func() bool) bool {
 	if how.byContents || holdsTypeVars(recorded) {
 		return elementwise()
@@ -470,7 +479,7 @@ func recordedFits(recorded, want hm.Type, how matchMode, elementwise func() bool
 	if typeFits(recorded, want) {
 		return true
 	}
-	return len(want.FreeTypeVar()) == 0 && typeFitsByOrigin(recorded, want) && elementwise()
+	return typeFitsByOrigin(recorded, want) && elementwise()
 }
 
 // recordInhabits reports whether val is a record with the fields of want,

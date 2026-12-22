@@ -492,6 +492,156 @@ assert { boxesPresent(Box(maybe), true) }
 assert { BoxHost(Box(1)).present(true) }
 assert { !BoxHost(Box(1)).present(false) }
 
+# So does a list the caller passed, when its call leaves the variable open:
+# an empty list, or one of boxes holding only null, says nothing of `a`, and
+# is a list of boxes all the same. Only null is none.
+boxesGiven[a](got: [Box[a]!]): Boolean! {
+  case (got) {
+    boxes: [Box[a]!]! => true
+    else => false
+  }
+}
+
+boxesOrNull[a](got: [Box[a]!]): Boolean! {
+  case (got) {
+    null => false
+    boxes: [Box[a]!]! => true
+  }
+}
+
+type BoxesHost[a] {
+  held: [Box[a]!]
+
+  given: Boolean! {
+    case (held) {
+      boxes: [Box[a]!]! => true
+      else => false
+    }
+  }
+
+  orNull: Boolean! {
+    case (held) {
+      null => false
+      boxes: [Box[a]!]! => true
+    }
+  }
+}
+
+let typedEmptyBoxes: [Box[Int!]!]! = []
+let typedNullBoxes: [Box[Int!]!] = null
+
+assert { boxesGiven([]) }
+assert { boxesGiven([Box(null)]) }
+assert { boxesGiven([Box(1)]) }
+assert { boxesGiven(typedEmptyBoxes) }
+assert { !boxesGiven(null) }
+assert { !boxesGiven(typedNullBoxes) }
+assert { boxesOrNull([]) and boxesOrNull([Box(null)]) and boxesOrNull([Box(1)]) }
+assert { !boxesOrNull(null) }
+assert { BoxesHost([]).given }
+assert { BoxesHost([Box(null)]).given }
+assert { BoxesHost([Box(1)]).given }
+assert { BoxesHost(typedEmptyBoxes).given }
+assert { !BoxesHost(null).given }
+assert { !BoxesHost(typedNullBoxes).given }
+assert { BoxesHost([]).orNull and BoxesHost([Box(null)]).orNull }
+assert { !BoxesHost(null).orNull }
+
+# Open or not, the arm is still only for lists of boxes: beside another list
+# the operand may be, each goes to its own arm, whichever is written first,
+# and an empty one by the type it was built with, not to the first arm an
+# empty list would fit.
+type Tin[a] {
+  item: a
+}
+
+boxesOrInts[a](got: [Box[a]!]!, boxes: Boolean!): String! {
+  let v = if (boxes) { got } else { [1] }
+  case (v) {
+    ns: [Int!]! => "ints"
+    bs: [Box[a]!]! => "boxes"
+  }
+}
+
+boxesElse[a](got: [Box[a]!]!, boxes: Boolean!): String! {
+  let v = if (boxes) { got } else { [1] }
+  case (v) {
+    bs: [Box[a]!]! => "boxes"
+    else => "other"
+  }
+}
+
+boxesOrTins[a](got: [Box[a]!]!, alt: [Tin[a]!]!, boxes: Boolean!): String! {
+  let v = if (boxes) { got } else { alt }
+  case (v) {
+    bs: [Box[a]!]! => "boxes"
+    ts: [Tin[a]!]! => "tins"
+  }
+}
+
+tinsElse[a](got: [Box[a]!]!, alt: [Tin[a]!]!, boxes: Boolean!): String! {
+  let v = if (boxes) { got } else { alt }
+  case (v) {
+    ts: [Tin[a]!]! => "tins"
+    else => "other"
+  }
+}
+
+assert { boxesOrInts([], true) == "boxes" }
+assert { boxesOrInts([Box(null)], true) == "boxes" }
+assert { boxesOrInts([Box(1)], true) == "boxes" }
+assert { boxesOrInts([], false) == "ints" }
+assert { boxesElse([], true) == "boxes" }
+assert { boxesElse([Box(null)], true) == "boxes" }
+assert { boxesElse([], false) == "other" }
+assert { boxesOrTins([], [], true) == "boxes" }
+assert { boxesOrTins([], [], false) == "tins" }
+assert { boxesOrTins([Box(null)], [], true) == "boxes" }
+assert { boxesOrTins([], [Tin(null)], false) == "tins" }
+assert { boxesOrTins([Box(1)], [], false) == "tins" }
+assert { tinsElse([], [], true) == "other" }
+assert { tinsElse([], [], false) == "tins" }
+assert { tinsElse([Box(null)], [], true) == "other" }
+assert { tinsElse([], [Tin(null)], false) == "tins" }
+
+# The same goes for a map, for a type of two parameters with one left open,
+# and for a function nested in the generic one.
+type Duo[a, b] {
+  left: a
+  right: b
+}
+
+boxMap[a](got: Map[Box[a]!]): Boolean! {
+  case (got) {
+    m: Map[Box[a]!]! => true
+    else => false
+  }
+}
+
+duos[a, b](got: [Duo[a, b]!], x: a!): Boolean! {
+  case (got) {
+    ds: [Duo[a, b]!]! => true
+    else => false
+  }
+}
+
+boxesWithin[a](got: [Box[a]!]): Boolean! {
+  inner(yes: Boolean!): Boolean! {
+    case (got) {
+      boxes: [Box[a]!]! => yes
+      else => false
+    }
+  }
+  inner(true)
+}
+
+assert { boxMap([:]) and boxMap(["k": Box(null)]) and boxMap(["k": Box(1)]) }
+assert { !boxMap(null) }
+assert { duos([], 1) and duos([Duo(1, null)], 1) and duos([Duo(1, "s")], 1) }
+assert { !duos(null, 1) }
+assert { boxesWithin([]) and boxesWithin([Box(null)]) and boxesWithin([Box(1)]) }
+assert { !boxesWithin(null) }
+
 # A dog added through a widened view is no cat, by a bare sibling call, one
 # through self or a saved reference; the original keeps its cats.
 type Kennel[+a] {
