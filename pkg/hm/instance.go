@@ -12,17 +12,21 @@ import "reflect"
 // read, and an occurrence is reported as it is found, the result's before
 // the block's and the arguments'. Substitution gives every occurrence of a
 // variable the same type, so a caller that keeps the first reading keeps
-// the only one; a type that is only a supertype of an instance (what a
-// function is used as, past a conversion nothing recorded) can read
-// differently in its arguments, and there the result's reading is the one
-// that holds for every value the function returns.
+// the only one.
+//
+// It reports whether actual has pattern's shape wherever pattern holds one
+// of those variables. A type that is not an instance of pattern, only a
+// supertype of one (what a function is used as, past a conversion nothing
+// recorded), may not, or may read one variable differently in two places:
+// either says the readings are not what a check of the two types settled
+// on, which is then for that check to say.
 //
 // Rigid and weak variables are not pattern variables: the first stand for
 // what an enclosing declaration's caller picked, the second for one type
 // wherever they are.
-func MatchInstance(pattern, actual Type, visit func(tv TypeVariable, t Type)) {
+func MatchInstance(pattern, actual Type, visit func(tv TypeVariable, t Type)) bool {
 	if pattern == nil || actual == nil {
-		return
+		return pattern == nil || !holdsPatternVar(pattern)
 	}
 	pattern, actual = prune(pattern), prune(actual)
 	switch p := pattern.(type) {
@@ -30,21 +34,19 @@ func MatchInstance(pattern, actual Type, visit func(tv TypeVariable, t Type)) {
 		if !p.IsRigid() && !p.IsWeak() {
 			visit(p, actual)
 		}
-		return
+		return true
 	case NullableTypeVariable:
 		if !p.IsRigid() && !p.IsWeak() {
 			visit(p.TypeVariable, actual)
 		}
-		return
+		return true
 	case NonNullType:
 		if a, ok := actual.(NonNullType); ok {
 			actual = a.Type
 		}
-		MatchInstance(p.Type, actual, visit)
-		return
+		return MatchInstance(p.Type, actual, visit)
 	case NullableFunctionType:
-		MatchInstance(p.Fn, actual, visit)
-		return
+		return MatchInstance(p.Fn, actual, visit)
 	case *FunctionType:
 		var a *FunctionType
 		switch at := actual.(type) {
@@ -54,16 +56,19 @@ func MatchInstance(pattern, actual Type, visit func(tv TypeVariable, t Type)) {
 			a = at.Fn
 		}
 		if a == nil {
-			return
+			return !holdsPatternVar(p)
 		}
-		MatchInstance(p.ret, a.ret, visit)
-		if p.block != nil && a.block != nil {
-			MatchInstance(p.block, a.block, visit)
+		ok := MatchInstance(p.ret, a.ret, visit)
+		if p.block != nil {
+			if a.block != nil {
+				ok = MatchInstance(p.block, a.block, visit) && ok
+			} else if holdsPatternVar(p.block) {
+				ok = false
+			}
 		}
-		MatchInstance(p.arg, a.arg, visit)
-		return
+		return MatchInstance(p.arg, a.arg, visit) && ok
 	case *UnionType:
-		return
+		return !holdsPatternVar(p)
 	}
 	if a, ok := actual.(NonNullType); ok {
 		actual = prune(a.Type)
@@ -72,15 +77,36 @@ func MatchInstance(pattern, actual Type, visit func(tv TypeVariable, t Type)) {
 	actor, aargs := appliedOf(actual)
 	if pctor != nil || actor != nil {
 		if pctor != actor {
-			return
+			return !holdsPatternVar(pattern)
 		}
 	} else {
 		if reflect.TypeOf(pattern) != reflect.TypeOf(actual) {
-			return
+			return !holdsPatternVar(pattern)
 		}
 		pargs, aargs = pattern.Types(), actual.Types()
 	}
-	for i := 0; i < len(pargs) && i < len(aargs); i++ {
-		MatchInstance(pargs[i], aargs[i], visit)
+	ok := true
+	for i, parg := range pargs {
+		if i >= len(aargs) {
+			if holdsPatternVar(parg) {
+				ok = false
+			}
+			continue
+		}
+		ok = MatchInstance(parg, aargs[i], visit) && ok
 	}
+	return ok
+}
+
+// holdsPatternVar reports whether t holds a variable MatchInstance reads.
+func holdsPatternVar(t Type) bool {
+	if t == nil {
+		return false
+	}
+	for tv := range t.FreeTypeVar() {
+		if !tv.IsRigid() && !tv.IsWeak() {
+			return true
+		}
+	}
+	return false
 }

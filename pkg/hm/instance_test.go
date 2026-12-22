@@ -46,6 +46,35 @@ func TestMatchInstanceReadsTheResultFirst(t *testing.T) {
 	}
 }
 
+func TestMatchInstanceReportsShape(t *testing.T) {
+	cat := &testNamed{name: "Cat"}
+	a := TypeVariable('a')
+	box := func(arg Type) Type { return &testApplied{ctor: "Box", args: []Type{arg}} }
+	crate := &testApplied{ctor: "Crate", args: []Type{cat}}
+	shaped := func(pattern, actual Type) bool {
+		return MatchInstance(pattern, actual, func(TypeVariable, Type) {})
+	}
+	if !shaped(NewFnType(box(a), a), NewFnType(box(cat), cat)) {
+		t.Error("expected an instance to have its pattern's shape")
+	}
+	// Another constructor where the pattern holds a variable is no
+	// instance; where it holds none, there was nothing to read.
+	if shaped(NewFnType(box(a), cat), NewFnType(crate, cat)) {
+		t.Error("expected another constructor in a variable's place to be reported")
+	}
+	if !shaped(NewFnType(box(cat), a), NewFnType(crate, cat)) {
+		t.Error("expected a part without variables not to count")
+	}
+	if shaped(NewFnType(box(a), a), cat) {
+		t.Error("expected a non-function for a function holding variables to be reported")
+	}
+	// Rigid and weak variables are not read, so they are no shape to miss.
+	rigid := Rigid(TypeVariable('r'))
+	if !shaped(box(rigid), crate) {
+		t.Error("expected a part holding only rigid variables not to count")
+	}
+}
+
 func TestMatchInstanceLeavesOtherVariablesAlone(t *testing.T) {
 	cat := &testNamed{name: "Cat"}
 	a := TypeVariable('a')
