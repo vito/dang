@@ -1,0 +1,181 @@
+body {
+  font: 16px/1.4 system-ui, sans-serif;
+  background: #f5f5f5;
+  color: #222;
+  margin: 0;
+  padding: 3rem 1rem;
+}
+
+.todoapp,
+.counters,
+.clock {
+  max-width: 32rem;
+  margin: 0 auto;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 10%);
+  overflow: hidden;
+}
+
+h1 {
+  margin: 0;
+  padding: 1rem 1.25rem 0;
+  font-weight: 300;
+  font-size: 2.5rem;
+  color: #b83f45;
+}
+
+.new-todo {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 1rem 1.25rem;
+  border: 0;
+  border-bottom: 1px solid #eee;
+  font: inherit;
+  font-size: 1.25rem;
+  outline: none;
+}
+
+.todo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.todo-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid #eee;
+}
+
+.todo-list label {
+  flex: 1;
+  user-select: none;
+}
+
+.todo-list li.done label {
+  color: #aaa;
+  text-decoration: line-through;
+}
+
+.destroy {
+  border: 0;
+  background: none;
+  color: #b83f45;
+  font-size: 1.25rem;
+  cursor: pointer;
+  visibility: hidden;
+}
+
+.todo-list li:hover .destroy {
+  visibility: visible;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 1.25rem;
+  font-size: 0.875rem;
+  color: #777;
+}
+
+.footer button {
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  padding: 0.125rem 0.5rem;
+}
+
+.footer button.selected {
+  border-color: #e0b4b6;
+}
+
+.footer button:disabled {
+  visibility: hidden;
+}
+
+.counters ul {
+  list-style: none;
+  margin: 0;
+  padding: 0.5rem 1.25rem;
+}
+
+.counter {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.25rem 0;
+}
+
+.counter button {
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.counters input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.75rem 1.25rem;
+  border: 0;
+  border-top: 1px solid #eee;
+  font: inherit;
+  outline: none;
+}
+
+.counters p {
+  margin: 0;
+  padding: 0.75rem 1.25rem;
+  color: #777;
+}
+
+.clock p {
+  margin: 0;
+  padding: 0 1.25rem;
+}
+
+.clock .time {
+  padding-top: 0.5rem;
+  font-size: 3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock .date,
+.clock .started {
+  padding-bottom: 0.75rem;
+  color: #777;
+}
+
+.stopwatch {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1.25rem;
+  border-top: 1px solid #eee;
+}
+
+.stopwatch .elapsed {
+  flex: 1;
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.stopwatch button {
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+  padding: 0.25rem 0.75rem;
+  cursor: pointer;
+}
