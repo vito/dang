@@ -530,13 +530,16 @@ union Result[a] = Alt[Box] | Unknown
 // TestAmbiguousQualifiedRefs checks a qualifier naming a type whose body
 // imports two providers of a name: it names that scope, not a provider, so
 // the name is as ambiguous there as unqualified within the body, in type
-// and value position, whatever the imports' order.
+// and value position, whatever the imports' order. So is a type name that
+// owns a static selected from it (`Box.which`), bare or qualified.
 func (DangSuite) TestAmbiguousQualifiedRefs(ctx context.Context, t *testctx.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
-		"dang.toml":    "[imports.Alpha]\npath = \"./a\"\n[imports.Beta]\npath = \"./b\"\n",
-		"a/types.dang": "type Box { value: Int! = 1 }\n",
-		"b/types.dang": "type Box { value: Int! = 2 }\n",
+		"dang.toml":      "[imports.Alpha]\npath = \"./a\"\n[imports.Beta]\npath = \"./b\"\n[imports.Left]\npath = \"./left\"\n",
+		"a/types.dang":   "type Box {\n  value: Int! = 1\n  self {\n    which: Int! { 1 }\n  }\n}\n",
+		"b/types.dang":   "type Box {\n  value: Int! = 2\n  self {\n    which: Int! { 2 }\n  }\n}\n",
+		"left/dang.toml": "[imports.Alpha]\npath = \"../a\"\n",
+		"left/left.dang": "import Alpha\n\npub getBox: Box! { Box }\n",
 	})
 	const ambiguous = `type Namespace {
   import Beta
@@ -561,6 +564,7 @@ type Reader {
 let box = Namespace.Box
 let made = Namespace.Box().value
 let static = Statics.Box
+let which = Namespace.Box.which
 `
 	// An explicit provider, a single one or a declaration of the body's
 	// own resolve as before.
@@ -574,7 +578,12 @@ type One { import Beta }
 type Local {
   import Beta
   import Alpha
-  type Box { value: Int! = 3 }
+  type Box {
+    value: Int! = 3
+    self {
+      which: Int! { 3 }
+    }
+  }
 }
 
 type Reader {
@@ -588,6 +597,10 @@ print(Reader.alpha(Namespace.Alpha.Box))
 print(Reader.beta(Namespace.Beta.Box))
 print(Reader.one(One.Box))
 print(Reader.local(Local.Box))
+print(Namespace.Alpha.Box.which)
+print(Namespace.Beta.Box.which)
+print(One.Box.which)
+print(Local.Box.which)
 `
 	// Both orders, and formatted (which leaves a body's imports in place
 	// and must keep a qualifier whole).
@@ -615,9 +628,11 @@ print(Reader.local(Local.Box))
 		require.Error(t, err)
 		msg := err.Error()
 		require.Equal(t, 2, strings.Count(msg, annotation), msg)
-		// And each value read, with no qualification to suggest.
-		require.Equal(t, 4, strings.Count(msg, `ambiguous reference to "Box" in Namespace: provided by imports [Alpha Beta]`), msg)
+		// And each value read, with no qualification to suggest, including
+		// the owner of a static, which neither import's static answers.
+		require.Equal(t, 5, strings.Count(msg, `ambiguous reference to "Box" in Namespace: provided by imports [Alpha Beta]`), msg)
 		require.Equal(t, 1, strings.Count(msg, `ambiguous reference to "Box" in Statics: provided by imports [Alpha Beta]`), msg)
+		require.NotContains(t, msg, `"which"`)
 	}
 	for _, src := range sources(valid) {
 		writeTree(t, root, map[string]string{"main.dang": src})
@@ -626,7 +641,69 @@ print(Reader.local(Local.Box))
 		var stdout bytes.Buffer
 		_, err = dang.RunDir(ioctx.StdoutToContext(ctx, &stdout), root, false)
 		require.NoError(t, err)
-		require.Equal(t, "1\n2\n2\n3\n", stdout.String())
+		require.Equal(t, "1\n2\n2\n3\n1\n2\n2\n3\n", stdout.String())
+	}
+
+	// A bare type name two imports provide is as ambiguous as the owner of
+	// a static: the imports' order mustn't pick the static that runs.
+	run := func(t *testctx.T, src string) (string, []error) {
+		path := filepath.Join(root, "main.dang")
+		require.NoError(t, os.WriteFile(path, []byte(src), 0644))
+		var errs []error
+		var dirOut, fileOut bytes.Buffer
+		_, err := dang.RunDir(ioctx.StdoutToContext(ctx, &dirOut), root, false)
+		errs = append(errs, err)
+		err = dang.RunFile(ioctx.StdoutToContext(ctx, &fileOut), path, false)
+		errs = append(errs, err)
+		require.Equal(t, dirOut.String(), fileOut.String())
+		return dirOut.String(), errs
+	}
+	bare := func(body string) []string {
+		var all []string
+		for _, imports := range []string{"import Alpha\nimport Beta\n", "import Beta\nimport Alpha\n"} {
+			src := imports + "\n" + body
+			formatted, err := dang.FormatFile([]byte(src))
+			require.NoError(t, err)
+			require.Contains(t, formatted, "import Alpha\nimport Beta\n")
+			all = append(all, src, formatted)
+		}
+		return all
+	}
+	for _, src := range bare("print(Box.which)\nlet w: Int! = Box.which\n") {
+		_, errs := run(t, src)
+		for _, err := range errs {
+			require.Error(t, err)
+			msg := err.Error()
+			require.Equal(t, 2, strings.Count(msg, `ambiguous reference to "Box": provided by imports [Alpha Beta]`), msg)
+			require.NotContains(t, msg, `"which"`)
+		}
+	}
+	// Each provider, qualified, still answers with its own static.
+	for _, src := range bare("print(Alpha.Box.which)\nprint(Beta.Box.which)\n") {
+		out, errs := run(t, src)
+		for _, err := range errs {
+			require.NoError(t, err)
+		}
+		require.Equal(t, "1\n2\n", out)
+	}
+	// So does a declaration shadowing both.
+	for _, src := range bare("type Box {\n  self {\n    which: Int! { 3 }\n  }\n}\n\nprint(Box.which)\n") {
+		out, errs := run(t, src)
+		for _, err := range errs {
+			require.NoError(t, err)
+		}
+		require.Equal(t, "3\n", out)
+	}
+	// One import, and a diamond whose two paths reach one declaration.
+	for _, c := range [][2]string{
+		{"import Beta\n\nprint(Box.which)\n", "2\n"},
+		{"import Alpha\nimport Left\n\nlet b: Box! = Left.getBox\nprint(Box.which)\nprint(b.value)\n", "1\n1\n"},
+	} {
+		out, errs := run(t, c[0])
+		for _, err := range errs {
+			require.NoError(t, err)
+		}
+		require.Equal(t, c[1], out)
 	}
 }
 
