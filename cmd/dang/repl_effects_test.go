@@ -198,22 +198,21 @@ func TestReplFailedEntryDeclaresNothing(t *testing.T) {
 // Inline fragments look up the implementer by name; a stale Square would
 // give the corrected Square's label the type of the rejected declaration.
 func TestReplFailedEntryRollsBackImplementers(t *testing.T) {
+	for _, clause := range []string{"Missing & Sized", "Sized & Missing"} {
+		t.Run(clause, func(t *testing.T) {
+			checkRejectedImplementer(t, clause)
+		})
+	}
+}
+
+func checkRejectedImplementer(t *testing.T, clause string) {
 	s := newTestReplSession(t)
 	_, err := s.enter("interface Sized { side: Int! }")
 	require.NoError(t, err)
-	_, err = s.enter("type Square implements Missing & Sized { side: Int! = 1; label: Int! = 2 }")
+	_, err = s.enter("type Square implements " + clause + " { side: Int! = 1; label: Int! = 2 }")
 	require.ErrorContains(t, err, "interface Missing not found")
 	_, err = s.enter(`type Square implements Sized { side: Int! = 1; label: String! = "ok" }`)
 	require.NoError(t, err)
-	// A failed extension, even in the other order, must leave exactly the
-	// successful implementer in the index.
-	_, err = s.enter("interface Polygon implements Sized & Missing { side: Int! }")
-	require.ErrorContains(t, err, "interface Missing not found")
-	sized, _ := s.typeScope.NamedType("Sized")
-	square, _ := s.typeScope.NamedType("Square")
-	impls := sized.(*dang.Type).GetImplementers()
-	require.Len(t, impls, 1)
-	require.Same(t, square, impls[0])
 	_, err = s.enter("let s: Sized! = Square")
 	require.NoError(t, err)
 	_, err = s.enter("let n: Int! = s.{{... on Square!}}.label")
@@ -221,6 +220,15 @@ func TestReplFailedEntryRollsBackImplementers(t *testing.T) {
 	v, err := s.enter(`let text: String! = s.{{... on Square!}}.label; text`)
 	require.NoError(t, err)
 	require.Equal(t, `"ok"`, dang.Repr(v))
+
+	// A failed extension must leave exactly the successful implementer.
+	_, err = s.enter("interface Polygon implements " + clause + " { side: Int! }")
+	require.ErrorContains(t, err, "interface Missing not found")
+	sized, _ := s.typeScope.NamedType("Sized")
+	square, _ := s.typeScope.NamedType("Square")
+	impls := sized.(*dang.Type).GetImplementers()
+	require.Len(t, impls, 1)
+	require.Same(t, square, impls[0])
 }
 
 func TestReplFailedEntryRollsBackWeakBindings(t *testing.T) {
