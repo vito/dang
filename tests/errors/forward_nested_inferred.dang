@@ -1,0 +1,24 @@
+# Like a top-level type's, a nested type's inferred members are known once
+# its declaring body is checked, so an earlier reader can't see them. The
+# outer Box's label must not stand in for the nested one.
+type Box { label: String! = "outer" }
+
+type Reader {
+  read(o: Outer!): String! { o.make.label }
+
+  fromStatic: String! { Outer.create.label }
+}
+
+type Outer {
+  make: Box! { Box }
+
+  type Box { pub label = 1 + 1 }
+
+  self {
+    create: Box! { Box }
+
+    type Box { pub label = 1 + 1 }
+  }
+}
+
+print(Reader.read(Outer).length)

@@ -6,6 +6,8 @@ type Outer {
       let x = 1
       x + 1
     }
+
+    pub extra = label + 1
   }
 
   self {
@@ -38,17 +40,6 @@ type Argument {
     type Box {
       withDefault(x: Later.Item = null): Int! { 2 }
     }
-  }
-}
-
-# The inferred default needs an intervening declaration's own inference.
-type Middle { pub value = 1 + 1 }
-
-type Computed {
-  self {
-    create: Box! { Box }
-
-    type Box { pub label = Middle.value }
   }
 }
 

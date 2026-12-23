@@ -15,5 +15,9 @@ type Before {
 
   laterArg: Int! { Argument.create.withDefault }
 
-  computed: Int! { Computed.create.label }
+  self { pub inferred = 1 + 1 }
 }
+
+# Reading through Outer's nested Box checks no later body early, so Before's
+# inferred statics are in place by the time Mid is checked.
+type Mid { get: Int! { Before.inferred } }

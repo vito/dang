@@ -1031,7 +1031,11 @@ func hoistMembers(ctx context.Context, forms []Node, scope TypeScope, fresh hm.F
 		if iface, ok := form.(*InterfaceDecl); ok {
 			ifaceCtx := withTypeDeclParams(ctx, iface.Inferred, iface.TypeParams)
 			if err := iface.hoistFields(ifaceCtx, scope, fresh); err != nil {
-				deferNestedType(ctx, iface.Inferred)
+				// Until then the contract stays incomplete, so nothing
+				// conforms to it by shape.
+				retryNestedPreview(ctx, func() error {
+					return iface.hoistFields(ifaceCtx, scope, fresh)
+				})
 			}
 		}
 	}
@@ -1040,20 +1044,15 @@ func hoistMembers(ctx context.Context, forms []Node, scope TypeScope, fresh hm.F
 		if !ok || classifyForm(form) == phaseType {
 			continue
 		}
-		err := h.Hoist(ctx, scope, fresh, 0)
-		if !preview {
-			if err != nil {
+		if err := h.Hoist(ctx, scope, fresh, 0); err != nil {
+			if !preview {
 				return err
 			}
-			continue
-		}
-		// A signature may need a later sibling's types (Later.Item), or
-		// the field may have no annotation. In either case a reader must
-		// wait for the normal pass, which reports any remaining errors.
-		for _, name := range form.DeclaredSymbols() {
-			if _, known := scope.LocalSchemeOf(name); err != nil || !known {
-				deferNestedType(ctx, envFrame(scope).(*Type))
-			}
+			// A signature may name a later sibling's types (Later.Item).
+			// Anything still unresolved is reported by the normal pass.
+			retryNestedPreview(ctx, func() error {
+				return h.Hoist(ctx, scope, fresh, 0)
+			})
 		}
 	}
 
