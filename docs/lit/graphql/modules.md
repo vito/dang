@@ -185,6 +185,12 @@ not `union Parcel = Alpha.Box`. If two imports provide the name, move the
 declaration to a sibling file that imports only the intended provider.
 Files in a directory module share declarations, not imports.
 
+This resolves the name in the declaration. Assignment has a separate
+limitation in directory mode: if `Alpha` exports `type Box {}`, Dang accepts
+`union Parcel = Box` in the file importing only `Alpha`, but still rejects
+`let parcel: Parcel! = Alpha.Box` in the file importing both modules with
+`cannot use Box! as Parcel!`.
+
 ## Ordering and cycles
 
 - forward references across files work
