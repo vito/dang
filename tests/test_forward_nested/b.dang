@@ -1,0 +1,23 @@
+type Outer {
+  make: Box! { Box }
+
+  type Box { label: Int! = 2 }
+
+  self {
+    create: Box! { Box }
+
+    type Box { label: Int! = 2 }
+  }
+}
+
+type Reversed {
+  type Box { label: Int! = 2 }
+
+  make: Box! { Box }
+
+  self {
+    type Box { label: Int! = 2 }
+
+    create: Box! { Box }
+  }
+}

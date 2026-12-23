@@ -1,0 +1,18 @@
+# Publishing Outer's members for readers must not make its own nested
+# Box visible to the constructor. It captures a different t for each call.
+type Nest {
+  type Outer[t] {
+    x: t!
+    box: Box! = Box
+    type Box { value: t! = x }
+
+    read: t! { box.value }
+  }
+
+  test: String! {
+    let box = Outer(1).box
+    Outer("hello", box).read
+  }
+}
+
+print(Nest.test.length)

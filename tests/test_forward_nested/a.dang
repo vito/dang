@@ -1,0 +1,11 @@
+type Box { label: Int! = 1 }
+
+type Before {
+  read(o: Outer!): Int! { o.make.label }
+
+  reversed(o: Reversed!): Int! { o.make.label }
+
+  fromStatic: Int! { Outer.create.label }
+
+  reversedStatic: Int! { Reversed.create.label }
+}

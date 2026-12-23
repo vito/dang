@@ -18,4 +18,50 @@ type Greeter {
 assert("forward-referenced object") { App.greet == "Hello, world!" }
 assert("direct usage still works") { Greeter("dang").hello == "Hello, dang!" }
 
+# Publishing nested members must not run constructors early. Inner's
+# default needs the later enclosing field; Deferred needs Later's types.
+type Enclosing {
+  type Inner { pub y = x }
+  type Deferred { item: Later.Item! }
+  x: Int! = 42
+
+  get: Int! { Inner.y }
+}
+
+type Later { type Item {} }
+
+assert { Enclosing.get == 42 }
+
+# Imports in either member scope are in scope for nested declarations.
+type Shapes {
+  import Lib
+
+  type Tile implements Shape {
+    square: Lib.Square! = Lib.Square
+
+    area: Int! { square.area }
+  }
+
+  union Choice = Tile | Square
+
+  self {
+    import Lib
+
+    type Tile implements Shape {
+      square: Lib.Square! = Lib.Square(3)
+
+      area: Int! { square.area }
+    }
+
+    union Choice = Tile | Square
+
+    staticArea: Int! { Tile.area }
+  }
+
+  instanceArea: Int! { Tile.area }
+}
+
+assert { Shapes.instanceArea == 4 }
+assert { Shapes.staticArea == 9 }
+
 print("Object forward reference test passed!")

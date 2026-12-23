@@ -1,0 +1,11 @@
+[1m[31mError:[0m type "Box" not found
+  [2m[34m--> errors/forward_nested_capture.dang:6:10[0m
+ [2m    |[0m
+ [2m  4 |   type Outer[t] {[0m
+ [2m  5 |     x: t![0m
+ [2m[34m[1m  6 | [0m    box: Box! = Box
+[2m                [31m^^^[0m
+ [2m  7 |     type Box { value: t! = x }[0m
+ [2m  8 | [0m
+ [2m    |[0m
+
