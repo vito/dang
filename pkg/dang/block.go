@@ -1361,8 +1361,21 @@ func hoistFragmentsReadBySignature(ctx context.Context, order []int, graph *slot
 	moving := func(f, at int) []int {
 		set := map[int]bool{f: true}
 		needs := []int{f}
+		// A later condition's signature is already available. Use it
+		// without moving the type body (and its source-order predecessors)
+		// ahead of the reader. Keep the checks for other types reached
+		// through that signature, and for the reader's own condition.
+		beforeBody := map[int]Node{}
 		for k := 0; k < len(needs); k++ {
-			for _, dep := range graph.deps[needs[k]] {
+			n := needs[k]
+			for _, dep := range graph.deps[n] {
+				if pos[dep] == at {
+					return nil
+				}
+				if d, ok := forms[n].node.(*FragmentDecl); ok && pos[dep] > at && graph.names[dep] == d.conditionRoot() {
+					beforeBody[n] = forms[dep].node
+					continue
+				}
 				if !set[dep] && pos[dep] >= at {
 					set[dep] = true
 					needs = append(needs, dep)
@@ -1372,9 +1385,9 @@ func hoistFragmentsReadBySignature(ctx context.Context, order []int, graph *slot
 		for _, n := range needs {
 			// A fragment already put before its condition's body doesn't
 			// need it (see beforeCondition).
-			var before Node
+			before := beforeBody[n]
 			d, isFragment := forms[n].node.(*FragmentDecl)
-			if isFragment {
+			if isFragment && before == nil {
 				before = d.beforeCondition
 			}
 			left := func(i int) bool {
