@@ -1,0 +1,7 @@
+let greeting = {
+  print("b: let greeting")
+  "hello"
+}
+
+print("b: statement")
+let b = print("b: let b")

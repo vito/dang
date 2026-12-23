@@ -1,0 +1,7 @@
+# A directory module's files run in name order, each in source order, without
+# the GraphQL test server (see test_toplevel_order_files), so the JS backend
+# runs it too.
+print("a: statement")
+
+# A `let` of a later file read from here runs early, on that read.
+print(greeting)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -85,6 +86,25 @@ func runMain(ctx context.Context, t *testing.T, dir string) string {
 	return strings.TrimSpace(out.String())
 }
 
+// nodeExports compiles the module in dir to JS and prints its exports
+// under node, returning what it printed, or skips the test without node.
+func nodeExports(t *testing.T, dir string, opts JSOptions, exports ...string) string {
+	t.Helper()
+	js, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), opts)
+	require.NoError(t, err)
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	bundle := filepath.Join(dir, "main.js")
+	require.NoError(t, os.WriteFile(bundle, []byte(js), 0o644))
+	args := append([]string{"-e", `const D = require(process.argv[1]);
+for (const k of process.argv.slice(2)) console.log(typeof D[k] === "function" ? D[k]() : D[k]);`, bundle}, exports...)
+	got, err := exec.Command(node, args...).CombinedOutput()
+	require.NoError(t, err, string(got))
+	return strings.TrimSpace(string(got))
+}
+
 func printsOf(exports []string) string {
 	prints := "\n"
 	for _, name := range exports {
@@ -93,9 +113,10 @@ func printsOf(exports []string) string {
 	return prints
 }
 
-// A mutation block is a Mutation: one document, a mutation, its arguments
-// variables, named fragments expanded in it, and its data decoded from a
-// response, GraphQL errors raised. Nothing in it is sent.
+// A mutation block is the same Mutation in both backends: one document, a
+// mutation, its arguments variables, named fragments expanded in it, and
+// the same data decoded from a response, GraphQL errors raised. Nothing in
+// it is sent.
 func TestMutationBlock(t *testing.T) {
 	program := `import Test
 
@@ -168,6 +189,13 @@ taken at f0: {"code":"TAKEN"}`
 	files["dang.toml"] += "endpoint = \"" + endpoint + "\"\n"
 	require.Equal(t, want, runMain(context.Background(), t, writeFiles(t, files)))
 	require.Zero(t, requests.Load(), "a mutation block sent a request")
+
+	// The JS backend: the same, each document one the host's proxy relays.
+	queries := &QueryManifest{}
+	got := nodeExports(t, writeFiles(t, mutationFiles(program)), JSOptions{Queries: queries}, exports...)
+	require.True(t, queries.Allows("Test", "mutation Mutation($v0: String!) { f0: addUser(name: $v0) { name status } }"))
+	require.False(t, queries.Allows("Test", "mutation Mutation($v0: String!) { f0: addUser(name: $v0) { name } }"))
+	require.Equal(t, want, got)
 }
 
 // GraphQL.send sends a Mutation from the interpreter once, every field in

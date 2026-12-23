@@ -398,5 +398,6 @@ print(```ruby
 \include-section{./types.md}
 \include-section{./graphql.md}
 \include-section{./data.md}
+\include-section{./web-apps.md}
 \include-section{./reference.md}
 \include-section{./releases.md}

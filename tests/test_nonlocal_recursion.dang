@@ -1,0 +1,30 @@
+# A `return` in a block exits the call of the function the block was written
+# in, and a `break` exits the call the block was passed to: the very call it
+# was made in, even when a recursive call of the same code runs the block.
+
+# returnOuter(1)'s block returns 10 from returnOuter(1), though
+# returnOuter(0), deeper, calls it.
+returnOuter(d: Int!, &k: Int!): Int! {
+  if (d == 0) {
+    return k + 1000
+  }
+  let r = returnOuter(d - 1) { return d * 10 }
+  r + 1
+}
+
+assert { returnOuter(2) { 5 } == 11 }
+
+# breakOuter(1)'s block breaks out of the call it was passed to there,
+# though breakOuter(0)'s call of the same code is the innermost one running.
+breakOuter(d: Int!, &k: Int!): Int! {
+  if (d < 0) {
+    return k
+  }
+  breakOuter(d - 1) {
+    if (d == 0) { k } else { break d * 10 }
+  } + d + 100
+}
+
+assert { breakOuter(1) { 5 } == 111 }
+
+print("Non-local exits through recursion passed!")

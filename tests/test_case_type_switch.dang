@@ -155,6 +155,18 @@ grownKind: String! {
 
 assert { grownKind == "animals" }
 
+# An empty literal records the element type it is given: here, that of
+# the other branch.
+emptyKind(empty: Boolean!): String! {
+  let xs = if (empty) { [] } else { [whiskers, rex] }
+  case (xs) {
+    cs: [Cat!]! => "cats"
+    else => "other"
+  }
+}
+
+assert { emptyKind(true) == "other" }
+
 let catsAgain = cats + [Cat(name: "Tom")]
 let catsKind = case (catsAgain) {
   cs: [Cat!]! => "cats"
@@ -208,15 +220,4 @@ let lcKind = case (lc) {
 }
 assert { lcKind == "lowercase 1" }
 
-# An ID and a String are told apart by type, even though a GraphQL ID is a
-# plain string at runtime.
-idOrString(plain: Boolean!): String! {
-  let v = if (plain) { "s" } else { "x" :: ID! }
-  case (v) {
-    i: ID! => "id"
-    s: String! => "string"
-  }
-}
-
-assert { idOrString(true) == "string" }
-assert { idOrString(false) == "id" }
+# An ID and a String are told apart by type: see test_case_id_string.dang.
