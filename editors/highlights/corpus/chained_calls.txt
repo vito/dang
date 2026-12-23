@@ -10,7 +10,7 @@ foo.fizz(arg: 1).buzz
   (@variable "foo")
   (@punctuation.delimiter ".")
   (@function.method.call "fizz")
-  "("
+  (@punctuation.bracket "(")
   (@property "arg")
   (@punctuation.delimiter ":")
   " "
@@ -35,7 +35,7 @@ foo
   "\n  "
   (@punctuation.delimiter ".")
   (@function.method.call "fizz")
-  "("
+  (@punctuation.bracket "(")
   (@property "arg")
   (@punctuation.delimiter ":")
   " "
@@ -58,7 +58,7 @@ foo.fizz(arg: 1).buzz.bar(x: 2).baz
   (@variable "foo")
   (@punctuation.delimiter ".")
   (@function.method.call "fizz")
-  "("
+  (@punctuation.bracket "(")
   (@property "arg")
   (@punctuation.delimiter ":")
   " "
@@ -68,7 +68,7 @@ foo.fizz(arg: 1).buzz.bar(x: 2).baz
   (@function.method.call "buzz")
   (@punctuation.delimiter ".")
   (@function.method.call "bar")
-  "("
+  (@punctuation.bracket "(")
   (@property "x")
   (@punctuation.delimiter ":")
   " "

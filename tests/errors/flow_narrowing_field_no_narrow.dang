@@ -1,7 +1,6 @@
-# Narrowing applies to bare symbols only. A null check on a field access
-# does not narrow subsequent accesses, because each `.field` access could
-# in principle return a different value (the first call non-null, the next
-# null). To narrow, bind the field to a local variable first.
+# A null check on a field narrows it only when the field's path starts at a
+# local nothing assigns, anywhere in its scope. Here `h` is reassigned, so
+# `h.val` isn't narrowed: bind the field to a local to narrow it.
 type Holder {
   let val: String = null
 }
@@ -10,8 +9,9 @@ let f(h: Holder!): String! {
   if (h.val == null) {
     raise "missing"
   }
-  # h.val is still nullable here — null check on a field access does not narrow.
-  h.val
+  let v = h.val
+  h = Holder
+  v
 }
 
 print(f(Holder))

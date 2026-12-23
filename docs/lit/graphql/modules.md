@@ -61,7 +61,9 @@ authorization = "Bearer ${API_TOKEN}"
 ```
 
 The `endpoint`, `authorization`, and `headers` values support `${VAR}`
-environment expansion; `$(...)` command substitution is not supported.
+environment expansion, and `${VAR:-default}` for a value used when `VAR` is
+unset or empty (`endpoint = "${GITHUB_GRAPHQL_URL:-https://api.github.com/graphql}"`);
+`$(...)` command substitution is not supported.
 
 - `dang = "X.Y"` — the Dang version the project's source is written for (its release's major.minor). A leading `v` and a patch are accepted (`"v2.1.4"` means `"2.1"`: patch releases don't change the language). Newer Dang releases keep parsing older versions' syntax, so a project keeps working until you move it forward with `dang migrate` (see [#cli]). A version newer than the running Dang is an error asking you to upgrade. Left out, the project follows the running Dang's version, like source no `dang.toml` governs, and moves with each release; declare it (`dang init` writes it for you) to keep a version.
 - one `[imports.<Name>]` per imported source; `<Name>` is the qualifier (`MyApi.User`)
@@ -72,7 +74,7 @@ environment expansion; `$(...)` command substitution is not supported.
 - `dagger = "X.Y.Z"` — connect to a Dagger Engine session, written against that Dagger version's API: like a Dagger module's `engineVersion` (copy it verbatim; a prerelease such as `v1.0.0-beta.21` is kept and gets that prerelease's API; build metadata such as `+abc` is dropped), written like `dang = "..."` (`v` and patch optional). `service` defaults to `["dagger", "session"]`; Dang appends `--version vX.Y.Z` (e.g. `--version v1.0.0-beta.21`) to it, so newer engines keep serving that API, and introspects a Dagger module's schema at it. An engine of an older release than the version (e.g. a `v1.0.0` engine for `v1.0.1`) is an error asking you to upgrade Dagger; as in Dagger, a later prerelease of the engine's own release, or that release itself (e.g. `v1.0.0` on a `v1.0.0-beta.22` engine), is not, and gets the engine's newest API; a version older than the engine still supports (`v0.19.0` as of Dagger 0.19) fails to start the session. Can't be combined with `endpoint`. In a Dagger module, keep it equal to the module's `engineVersion`: Dagger runs the module's functions at that version. `dagger = true` (the older form) connects without a version, so the API follows the `dagger` CLI and a module's schema its `engineVersion`; it's the form to use with `endpoint`
 - `authorization = "..."` — value for the `Authorization` header
 - `[imports.<Name>.headers]` — extra HTTP headers (table of key = value)
-- `authorization` / `endpoint` / `headers` values support `${ENV_VAR}` expansion (note: the old `DANG_GRAPHQL_*` env-var config was dropped)
+- `authorization` / `endpoint` / `headers` values support `${ENV_VAR}` expansion, and `${ENV_VAR:-default}` (note: the old `DANG_GRAPHQL_*` env-var config was dropped)
 - runtime queries are GraphQL interop; see [#interop]
 
 ## Importing another Dang module {#dang-imports}

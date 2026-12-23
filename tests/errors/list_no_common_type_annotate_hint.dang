@@ -1,0 +1,18 @@
+# Elements of an invariant generic type with different arguments have no
+# common type, but annotating the binding with the union makes the literal
+# fit: the error says so.
+type A {}
+
+type B {}
+
+union Msg = A | B
+
+type H[m] {
+  msg: m
+}
+
+click[m](msg: m): H[m]! {
+  H(msg)
+}
+
+let local = [click(A), click(B)]

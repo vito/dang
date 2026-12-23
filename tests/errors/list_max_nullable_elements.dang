@@ -1,0 +1,3 @@
+# max orders its elements as sort does: they must be non-null.
+let scores: [Int]! = [3, null, 5]
+let best = scores.max

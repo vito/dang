@@ -1,0 +1,5 @@
+# An indexed write must start at a name or self: a call's result has no
+# binding to copy the update back to.
+let items(n: Int!): [Int!]! { [n, n] }
+
+items(2)[0] = 3
