@@ -1,12 +1,54 @@
 type Outer {
   make: Box! { Box }
 
-  type Box { label: Int! = 2 }
+  type Box {
+    label: Int! = {
+      let x = 1
+      x + 1
+    }
+  }
 
   self {
     create: Box! { Box }
 
     type Box { label: Int! = 2 }
+  }
+}
+
+type Contract {
+  make: Box! { Impl }
+
+  interface Box { label: Int! }
+  type Impl implements Box { label: Int! = 2 }
+}
+
+# Both results and arguments can depend on a later file's nested type.
+type Result {
+  make: Box! { Box }
+
+  type Box {
+    item: Later.Item! { Later.item }
+  }
+}
+
+type Argument {
+  self {
+    create: Box! { Box }
+
+    type Box {
+      withDefault(x: Later.Item = null): Int! { 2 }
+    }
+  }
+}
+
+# The inferred default needs an intervening declaration's own inference.
+type Middle { pub value = 1 + 1 }
+
+type Computed {
+  self {
+    create: Box! { Box }
+
+    type Box { pub label = Middle.value }
   }
 }
 

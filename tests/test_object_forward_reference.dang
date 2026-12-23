@@ -20,7 +20,15 @@ assert("direct usage still works") { Greeter("dang").hello == "Hello, dang!" }
 
 # Publishing nested members must not run constructors early. Inner's
 # default needs the later enclosing field; Deferred needs Later's types.
+type Inner { y: Int! = 1 }
+
+type Reader {
+  read(o: Enclosing!): Int! { o.make.y }
+}
+
 type Enclosing {
+  make: Inner! { Inner }
+
   type Inner { pub y = x }
   type Deferred { item: Later.Item! }
   x: Int! = 42
@@ -30,6 +38,7 @@ type Enclosing {
 
 type Later { type Item {} }
 
+assert { Reader.read(Enclosing) == 42 }
 assert { Enclosing.get == 42 }
 
 # Imports in either member scope are in scope for nested declarations.

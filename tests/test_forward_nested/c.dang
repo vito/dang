@@ -1,3 +1,14 @@
+type Later {
+  type Item { label: Int! = 2 }
+
+  item: Item! { Item }
+}
+
+assert { Before.fromInterface(Contract) == 2 }
+assert { Before.later(Result) == 2 }
+assert { Before.laterArg == 2 }
+assert { Before.computed == 2 }
+
 type After {
   read(o: Outer!): Int! { o.make.label }
 

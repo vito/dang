@@ -177,9 +177,8 @@ func (s *FieldDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pas
 		}
 		return nil
 	}
-	if hoister, ok := s.Value.(Hoister); ok {
-		return hoister.Hoist(ctx, env, fresh, pass)
-	}
+	// A block initializer may itself implement Hoister, but the names in
+	// that block are not the field's signature. Leave it to body inference.
 
 	// For non-function fields, register the type during pass 0 so that
 	// sibling declarations (e.g. method default-value expressions) can
@@ -1026,13 +1025,34 @@ func hoistMembers(ctx context.Context, forms []Node, scope TypeScope, fresh hm.F
 	if errs.HasErrors() {
 		return &errs
 	}
+	// Structural assignability needs the contract even when the only
+	// mention of a nested interface is in a method parameter.
+	for _, form := range classified.Types {
+		if iface, ok := form.(*InterfaceDecl); ok {
+			ifaceCtx := withTypeDeclParams(ctx, iface.Inferred, iface.TypeParams)
+			if err := iface.hoistFields(ifaceCtx, scope, fresh); err != nil {
+				deferNestedType(ctx, iface.Inferred)
+			}
+		}
+	}
 	for _, form := range forms {
-		if h, ok := form.(Hoister); ok && classifyForm(form) != phaseType {
-			// A nested annotation (e.g. Later.Inner) may itself need
-			// a later declaration's members. Leave unavailable signatures
-			// to the nested object's own Hoist, which checks them all.
-			if err := h.Hoist(ctx, scope, fresh, 0); err != nil && !preview {
+		h, ok := form.(Hoister)
+		if !ok || classifyForm(form) == phaseType {
+			continue
+		}
+		err := h.Hoist(ctx, scope, fresh, 0)
+		if !preview {
+			if err != nil {
 				return err
+			}
+			continue
+		}
+		// A signature may need a later sibling's types (Later.Item), or
+		// the field may have no annotation. In either case a reader must
+		// wait for the normal pass, which reports any remaining errors.
+		for _, name := range form.DeclaredSymbols() {
+			if _, known := scope.LocalSchemeOf(name); err != nil || !known {
+				deferNestedType(ctx, envFrame(scope).(*Type))
 			}
 		}
 	}
@@ -1204,7 +1224,6 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 		return err
 	}
 	c.ConstructorFnType = constructorType
-	object.constructorType = constructorType
 
 	// Add the constructor function type to the environment, carrying the
 	// declaration's visibility so the type name is exported (or kept private)
@@ -1264,6 +1283,9 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 		}
 	}
 
+	// Only now is the whole header resolved, including implements arguments.
+	// Qualified lookup can expose the body's types (NamedTypeNode.resolve).
+	object.constructorType = constructorType
 	if err := c.hoistInstanceMembers(headerCtx, mod, fresh, false); err != nil {
 		return err
 	}
@@ -2470,20 +2492,23 @@ func (i *InterfaceDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 		}
 	}
 
-	// Pass 1: Declare interface field and method signatures without inferring
-	// implementation bodies. Interface bodies only describe the public shape.
-	inferTypeScope := &OverlayTypeScope{
-		primary: iface,
-		lexical: mod,
-	}
+	return i.hoistFields(ctx, mod, fresh)
+}
+
+// The interface's fields describe its public shape independently of its
+// implements links. Never let a partial preview stand for an empty contract.
+func (i *InterfaceDecl) hoistFields(ctx context.Context, mod TypeScope, fresh hm.Fresher) error {
+	iface := i.Inferred
+	iface.incompleteContract = true
+	scope := &OverlayTypeScope{primary: iface, lexical: mod}
 	for _, form := range i.Value.Forms {
 		if hoister, ok := form.(Hoister); ok {
-			if err := hoister.Hoist(ctx, inferTypeScope, fresh, 0); err != nil {
+			if err := hoister.Hoist(ctx, scope, fresh, 0); err != nil {
 				return err
 			}
 		}
 	}
-
+	iface.incompleteContract = false
 	return nil
 }
 

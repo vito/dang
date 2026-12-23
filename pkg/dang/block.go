@@ -941,8 +941,12 @@ func inferTypeNamesPhaseResilient(ctx context.Context, types []Node, env hm.Env,
 func declareTypeSignaturesPhaseResilient(ctx context.Context, types []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	// Pass 1: Declare type signatures (constructors, fields, methods,
 	// interface members, union members) without inferring executable bodies.
+	checks := typeChecksFrom(ctx)
 	for _, form := range types {
 		if hoister, ok := form.(Hoister); ok {
+			if checks != nil {
+				checks.declaring = form
+			}
 			if err := hoister.Hoist(ctx, env, fresh, 1); err != nil {
 				errs.Add(err)
 				// Continue to try other types.
@@ -953,26 +957,110 @@ func declareTypeSignaturesPhaseResilient(ctx context.Context, types []Node, env 
 }
 
 func inferTypesPhaseResilient(ctx context.Context, types []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+	if len(types) == 0 {
+		return nil, nil
+	}
+	ctx, checks := withTypeChecks(ctx)
 	if _, err := declareTypeSignaturesPhaseResilient(ctx, types, env, fresh, errs); err != nil {
 		return nil, err
 	}
-	return inferTypeBodiesPhaseResilient(ctx, types, env, fresh, errs)
+	checks.addBodies(ctx, types, env, fresh, errs)
+	return checks.run(), nil
 }
 
-func inferTypeBodiesPhaseResilient(ctx context.Context, types []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
-	var lastT hm.Type
+// typeChecks belongs to one group of sibling types (across all files in a
+// directory). Nested signatures may need a later sibling's type names, and
+// nested fields without annotations may need their declaring body's inference.
+// Neither should be checked in the reader's scope.
+type typeChecks struct {
+	outer     *typeChecks
+	declaring Node
+	deferred  map[*Type]Node
+	bodies    []func() hm.Type
+	positions map[Node]int
+	next      int
+	last      int
+	lastType  hm.Type
+}
+
+type typeChecksKey struct{}
+
+func typeChecksFrom(ctx context.Context) *typeChecks {
+	checks, _ := ctx.Value(typeChecksKey{}).(*typeChecks)
+	return checks
+}
+
+func withTypeChecks(ctx context.Context) (context.Context, *typeChecks) {
+	checks := &typeChecks{outer: typeChecksFrom(ctx)}
+	return context.WithValue(ctx, typeChecksKey{}, checks), checks
+}
+
+func (checks *typeChecks) addBodies(ctx context.Context, types []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) {
 	for _, form := range types {
-		t, err := form.Infer(ctx, env, fresh)
-		if err != nil {
-			errs.Add(err)
-			if t == nil {
-				assignFallbackType(form, env)
+		setIn(&checks.positions, form, len(checks.bodies))
+		checks.bodies = append(checks.bodies, func() hm.Type {
+			t, err := form.Infer(ctx, env, fresh)
+			if err != nil {
+				errs.Add(err)
+				if t == nil {
+					assignFallbackType(form, env)
+				}
+				return nil
 			}
-			continue
-		}
-		lastT = t
+			return t
+		})
 	}
-	return lastT, nil
+}
+
+func deferNestedType(ctx context.Context, t *Type) {
+	if checks := typeChecksFrom(ctx); checks != nil && checks.declaring != nil {
+		setIn(&checks.deferred, t, checks.declaring)
+	}
+}
+
+func (checks *typeChecks) run() hm.Type {
+	checks.declaring = nil
+	checks.through(len(checks.bodies) - 1)
+	return checks.lastType
+}
+
+// Advance in source order even on demand: the requested body may rely on
+// intervening declarations. Advance before checking so cycles never reenter
+// a body. The group's result is still the last successful type in source order.
+func (checks *typeChecks) through(pos int) {
+	for checks.next <= pos {
+		i := checks.next
+		checks.next++
+		if t := checks.bodies[i](); t != nil && i >= checks.last {
+			checks.last, checks.lastType = i, t
+		}
+	}
+}
+
+// Finish the nested types in a selected signature before a reader can use
+// the result or check the arguments structurally. Only the declaring body
+// owns the imports, type parameters, default restrictions and effect frame.
+func finishNestedTypes(ctx context.Context, t hm.Type) {
+	for checks := typeChecksFrom(ctx); checks != nil; checks = checks.outer {
+		if len(checks.deferred) != 0 && checks.next < len(checks.bodies) {
+			checks.finishSignature(t)
+		}
+	}
+}
+
+func (checks *typeChecks) finishSignature(t hm.Type) {
+	if t == nil {
+		return
+	}
+	if object, ok := t.(*Type); ok {
+		if pos, ok := checks.positions[checks.deferred[object.Origin()]]; ok {
+			checks.through(pos)
+		}
+	}
+	// A nested result may itself be wrapped, e.g. [Box!]!.
+	for _, part := range t.Types() {
+		checks.finishSignature(part)
+	}
 }
 
 func declareFunctionSignaturesPhaseResilient(ctx context.Context, functions []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {

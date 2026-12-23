@@ -29,7 +29,13 @@ func InferDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeS
 	ctx = withTopLevelFrame(ctx, dirScope)
 	ctx, solver, ownSolver := withEffectSolver(ctx)
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
-	runDirectoryPhases(ctx, scopes, fresh, overall, inferencePhases)
+	ctx, checks := withTypeChecks(ctx)
+	runDirectoryPhases(ctx, scopes, fresh, overall, declarationPhases)
+	for _, scope := range scopes {
+		checks.addBodies(ctx, scope.classified.Types, scope.typeScope, fresh, overall)
+	}
+	checks.run()
+	runDirectoryPhases(ctx, scopes, fresh, overall, bodyPhases)
 	if ownSolver {
 		for _, err := range solver.solve() {
 			overall.Add(err)
@@ -139,16 +145,9 @@ var variablePhase = []directoryPhase{
 	}},
 }
 
-// bodyPhases are the post-declaration phases that walk into bodies. Order
-// matters: type bodies first (so method return types are pinned), then
-// variables (which may reference method types), then function bodies, then
-// non-declarations.
+// bodyPhases follow the type bodies (so method return types are pinned):
+// variables, then function bodies, then non-declarations.
 var bodyPhases = slices.Concat(
-	[]directoryPhase{
-		{"type bodies", func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
-			return inferTypeBodiesPhaseResilient(ctx, c.Types, env, fresh, errs)
-		}},
-	},
 	variablePhase,
 	[]directoryPhase{
 		{"function bodies", func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
@@ -159,10 +158,6 @@ var bodyPhases = slices.Concat(
 		}},
 	},
 )
-
-// inferencePhases mirrors InferFormsWithPhases but with each phase reachable
-// per-file. Phase order is critical: declarations before bodies.
-var inferencePhases = slices.Concat(declarationPhases, bodyPhases)
 
 // InferDirectoryFilesFocused runs phased inference with full body checks only
 // for the active file. Sibling files run the declaration phases plus the
@@ -178,6 +173,7 @@ func InferDirectoryFilesFocused(ctx context.Context, files []*FileBlock, active 
 	ctx, solver, ownSolver := withEffectSolver(ctx)
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 
+	ctx, checks := withTypeChecks(ctx)
 	runDirectoryPhases(ctx, scopes, fresh, overall, declarationPhases)
 
 	// Identify the active scope (if any) so we can run variable inference for
@@ -200,6 +196,9 @@ func InferDirectoryFilesFocused(ctx context.Context, files []*FileBlock, active 
 	}
 
 	if activeIdx >= 0 {
+		scope := scopes[activeIdx]
+		checks.addBodies(ctx, scope.classified.Types, scope.typeScope, fresh, overall)
+		checks.run()
 		runDirectoryPhases(ctx, scopes[activeIdx:activeIdx+1], fresh, overall, bodyPhases)
 	}
 	if ownSolver {

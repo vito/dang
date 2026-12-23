@@ -1720,6 +1720,7 @@ func (d *Select) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 	if err != nil {
 		return nil, err
 	}
+	finishNestedTypes(ctx, t)
 	// A method taken as a value keeps its `a!` meaning (see fnValueType).
 	return fnValueType(t), nil
 }

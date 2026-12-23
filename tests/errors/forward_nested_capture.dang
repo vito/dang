@@ -15,10 +15,19 @@ type Nest {
     type Box {}
   }
 
+  # The implements arguments are still part of the header.
+  type Obj implements Show[Obj.Box] {
+    type Box {}
+
+    show: Box! { Box }
+  }
+
   test: String! {
     let box = Outer(1).box
     Outer("hello", box).read
   }
 }
+
+interface Show[t] { show: t! }
 
 print(Nest.test.length)

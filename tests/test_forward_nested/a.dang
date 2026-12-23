@@ -8,4 +8,12 @@ type Before {
   fromStatic: Int! { Outer.create.label }
 
   reversedStatic: Int! { Reversed.create.label }
+
+  fromInterface(o: Contract!): Int! { o.make.label }
+
+  later(o: Result!): Int! { o.make.item.label }
+
+  laterArg: Int! { Argument.create.withDefault }
+
+  computed: Int! { Computed.create.label }
 }
