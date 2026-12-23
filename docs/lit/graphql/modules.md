@@ -187,9 +187,16 @@ Files in a directory module share declarations, not imports.
 
 This resolves the name in the declaration. Assignment has a separate
 limitation in directory mode: if `Alpha` exports `type Box {}`, Dang accepts
-`union Parcel = Box` in the file importing only `Alpha`, but still rejects
-`let parcel: Parcel! = Alpha.Box` in the file importing both modules with
-`cannot use Box! as Parcel!`.
+`union Parcel = Box` in the file importing only `Alpha`, but currently
+rejects assigning an imported object to the union in any file of the
+directory, including that one: `let parcel: Parcel! = Box` fails there with
+`cannot use Box! as Parcel!`, as does `Alpha.Box` in the file importing both
+modules. The same file run alone as a script (`dang a.dang`) accepts it.
+
+A qualifier that names a type whose body imports both providers names that
+type, not a provider: with `type Outer { import Alpha; import Beta }`,
+`Outer.Box` is ambiguous as a type and as a value. Name the provider through
+it instead, `Outer.Alpha.Box`.
 
 ## Ordering and cycles
 
