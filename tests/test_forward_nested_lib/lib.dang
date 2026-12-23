@@ -1,0 +1,22 @@
+# A library whose nested signature names a later sibling's nested type
+# (Later.Item). It must check the same wherever it is compiled: standalone as
+# this directory, imported at the top level (test_forward_nested_import), and
+# imported inside a type body (test_forward_nested_block_import) or its self
+# block (test_forward_nested_static_import).
+type Before {
+  later(o: Result!): Int! { o.make.item.label }
+}
+
+type Result {
+  make: Box! { Box }
+
+  type Box { item: Later.Item! { Later.item } }
+}
+
+type Later {
+  type Item { label: Int! = 2 }
+
+  item: Item! { Item }
+}
+
+assert { Before.later(Result) == 2 }

@@ -1006,8 +1006,17 @@ func withNestedPreviews(ctx context.Context) (context.Context, *nestedPreviews, 
 	if previews := nestedPreviewsFrom(ctx); previews != nil && !previews.settled {
 		return ctx, previews, false
 	}
+	ctx, previews := newNestedPreviews(ctx)
+	return ctx, previews, true
+}
+
+// newNestedPreviews starts a group of its own even while another is being
+// declared, for a module compiled from inside an importer's declarations
+// (`type Uses { import Lib }`). The module's signatures name only its own
+// types, and its bodies must not run before they are settled.
+func newNestedPreviews(ctx context.Context) (context.Context, *nestedPreviews) {
 	previews := &nestedPreviews{}
-	return context.WithValue(ctx, nestedPreviewsKey{}, previews), previews, true
+	return context.WithValue(ctx, nestedPreviewsKey{}, previews), previews
 }
 
 func retryNestedPreview(ctx context.Context, retry func() error) {

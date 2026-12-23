@@ -1,0 +1,28 @@
+# Imported while Uses is being declared, the library still settles its own
+# nested signatures before checking its bodies, not after Uses' group.
+type Reader {
+  get(u: Uses!): Int! { u.inner.item.label }
+}
+
+type Uses {
+  import ForwardNested
+
+  read: Int! { ForwardNested.Before.later(ForwardNested.Result) }
+
+  unqualified: Int! { Before.later(Result) }
+
+  # Uses' own pending signature is still retried once Afterwards is declared.
+  inner: Inner! { Inner }
+
+  type Inner { item: Afterwards.Thing! { Afterwards.thing } }
+}
+
+type Afterwards {
+  type Thing { label: Int! = 3 }
+
+  thing: Thing! { Thing }
+}
+
+assert { Uses.read == 2 }
+assert { Uses.unqualified == 2 }
+assert { Reader.get(Uses) == 3 }

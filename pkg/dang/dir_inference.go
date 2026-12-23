@@ -28,8 +28,9 @@ func InferDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeS
 	overall := &InferenceErrors{}
 	ctx = withTopLevelFrame(ctx, dirScope)
 	ctx, solver, ownSolver := withEffectSolver(ctx)
+	ctx, previews := newNestedPreviews(ctx)
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
-	declareDirectory(ctx, scopes, fresh, overall)
+	declareDirectory(ctx, previews, scopes, fresh, overall)
 	runDirectoryPhases(ctx, scopes, fresh, overall, bodyPhases)
 	if ownSolver {
 		for _, err := range solver.solve() {
@@ -163,13 +164,17 @@ var bodyPhases = slices.Concat(
 
 // declareDirectory runs the declaration phases across every file as one
 // group of siblings, so a nested signature in one file can name a type
-// declared later in another (see nestedPreviews).
-func declareDirectory(ctx context.Context, scopes []fileScope, fresh hm.Fresher, errs *InferenceErrors) {
-	ctx, previews, own := withNestedPreviews(ctx)
+// declared later in another, then settles the group before any body is
+// checked.
+//
+// The group is the directory's own (newNestedPreviews), started before its
+// imports. A directory compiled as an import never joins its importer's
+// group, which settles only after the importer's declarations: long after
+// this directory's bodies are checked. The importer's pending retries stay
+// with the importer.
+func declareDirectory(ctx context.Context, previews *nestedPreviews, scopes []fileScope, fresh hm.Fresher, errs *InferenceErrors) {
 	runDirectoryPhases(ctx, scopes, fresh, errs, declarationPhases)
-	if own {
-		previews.settle()
-	}
+	previews.settle()
 }
 
 // InferDirectoryFilesFocused runs phased inference with full body checks only
@@ -184,9 +189,10 @@ func InferDirectoryFilesFocused(ctx context.Context, files []*FileBlock, active 
 	overall := &InferenceErrors{}
 	ctx = withTopLevelFrame(ctx, dirScope)
 	ctx, solver, ownSolver := withEffectSolver(ctx)
+	ctx, previews := newNestedPreviews(ctx)
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 
-	declareDirectory(ctx, scopes, fresh, overall)
+	declareDirectory(ctx, previews, scopes, fresh, overall)
 
 	// Identify the active scope (if any) so we can run variable inference for
 	// siblings only and run the rest of body inference for the active scope.
