@@ -381,16 +381,31 @@ func (DangSuite) TestAmbiguousTypeRefs(ctx context.Context, t *testctx.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
 		"dang.toml":    "[imports.Alpha]\npath = \"./a\"\n[imports.Beta]\npath = \"./b\"\n",
-		"a/types.dang": "interface Shape { side: Int! }\ntype Box {}\n",
-		"b/types.dang": "interface Shape { edge: Int! }\ntype Box {}\n",
+		"a/types.dang": "interface Shape { side: Int! }\ntype Box {}\ntype Bin {}\n",
+		"b/types.dang": "interface Shape { edge: Int! }\ntype Box {}\ntype Bin {}\n",
 	})
 	const source = `import Beta
 import Alpha
 
-type Square implements Shape { side: Int! = 3 }
-interface Polygon implements Shape { side: Int! }
-union Parcel = Box
+# Both the fields and the other supertype must be visible to earlier readers.
+type Reader {
+  square(s: Square!): Int! { s.side }
+  polygon(p: Polygon!): Int! { p.side }
+  asSized(p: Polygon!): Sized! { p }
+}
+interface Sized { side: Int! }
+type Square implements Shape & Sized { side: Int! = 3 }
+interface Polygon implements Shape & Sized { side: Int! }
+let sized: Sized! = Square
 let describe(x: Shape!): Int! { 1 }
+
+type Ok {}
+union Result = Box | Ok
+union Reverse = Ok | Box
+union Parcel = Box | Ok | Bin
+let success: Result! = Ok
+let reversed: Reverse! = Ok
+let parcel: Parcel! = Ok
 `
 	formatted, err := dang.FormatFile([]byte(source))
 	require.NoError(t, err)
@@ -401,12 +416,29 @@ let describe(x: Shape!): Int! { 1 }
 			_, err := check(ctx, root, false)
 			require.Error(t, err)
 			msg := err.Error()
-			require.Contains(t, msg, "4 inference errors:")
+			require.Contains(t, msg, "7 inference errors:")
 			require.Equal(t, 3, strings.Count(msg, `ambiguous reference to "Shape": provided by imports [Alpha Beta]`), msg)
-			require.Contains(t, msg, `ambiguous reference to "Box": provided by imports [Alpha Beta]`)
+			require.Equal(t, 3, strings.Count(msg, `ambiguous reference to "Box": provided by imports [Alpha Beta]`), msg)
+			require.Contains(t, msg, `ambiguous reference to "Bin": provided by imports [Alpha Beta]`)
 			require.Equal(t, 1, strings.Count(msg, "qualify it:"), msg)
 		}
 	}
+
+	// A bad reference alongside the ambiguity must still be diagnosed, even
+	// when (like a missing union member) it's only checked by Infer.
+	writeTree(t, root, map[string]string{"main.dang": `import Alpha
+import Beta
+interface Polygon implements Shape & Missing { side: Nope! }
+union Parcel = Box | Unknown
+`})
+	_, err = dang.RunDir(ctx, root, false)
+	require.Error(t, err)
+	msg := err.Error()
+	require.Contains(t, msg, "5 inference errors:")
+	require.Equal(t, 2, strings.Count(msg, "ambiguous reference"), msg)
+	require.Contains(t, msg, "interface Missing not found")
+	require.Contains(t, msg, `type "Nope" not found`)
+	require.Contains(t, msg, "union member Unknown not found")
 }
 
 // TestDangModuleRunsOncePerBuild checks that a module directory imported by

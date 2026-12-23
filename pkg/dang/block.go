@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -960,13 +961,26 @@ func inferTypeNamesPhaseResilient(ctx context.Context, types []Node, env hm.Env,
 	return nil, nil
 }
 
+// A type declaration can report several independent errors. Add them one
+// at a time so a signature error found again during inference is counted
+// only once, even when the body also reports other errors.
+func (errs *InferenceErrors) addTypeErrors(err error) {
+	if group, ok := err.(*InferenceErrors); ok && len(group.Errors) > 0 {
+		for _, e := range group.Errors {
+			errs.Add(e)
+		}
+		return
+	}
+	errs.Add(err)
+}
+
 func declareTypeSignaturesPhaseResilient(ctx context.Context, types []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	// Pass 1: Declare type signatures (constructors, fields, methods,
 	// interface members, union members) without inferring executable bodies.
 	for _, form := range types {
 		if hoister, ok := form.(Hoister); ok {
 			if err := hoister.Hoist(ctx, env, fresh, 1); err != nil {
-				errs.Add(err)
+				errs.addTypeErrors(err)
 				// Continue to try other types.
 			}
 		}
@@ -986,7 +1000,12 @@ func inferTypeBodiesPhaseResilient(ctx context.Context, types []Node, env hm.Env
 	for _, form := range types {
 		t, err := form.Infer(ctx, env, fresh)
 		if err != nil {
-			errs.Add(err)
+			// Keep body errors grouped unless they repeat signature errors.
+			if group, ok := err.(*InferenceErrors); ok && slices.ContainsFunc(group.Errors, errs.contains) {
+				errs.addTypeErrors(err)
+			} else {
+				errs.Add(err)
+			}
 			if t == nil {
 				assignFallbackType(form, env)
 			}

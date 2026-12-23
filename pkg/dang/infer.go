@@ -137,14 +137,20 @@ func (ie *InferenceErrors) Add(err error) {
 	// A declaration's signature is resolved by one phase and again by the
 	// phase inferring its body (`showBox(b: Box!)`, `let two: Box! =
 	// Box(2)`): the same error at the same place is reported once.
+	if !ie.contains(err) {
+		ie.Errors = append(ie.Errors, ConvertInferError(err))
+	}
+}
+
+func (ie *InferenceErrors) contains(err error) bool {
 	if key, ok := inferErrorKey(err); ok {
 		for _, have := range ie.Errors {
 			if k, ok := inferErrorKey(have); ok && k == key {
-				return
+				return true
 			}
 		}
 	}
-	ie.Errors = append(ie.Errors, ConvertInferError(err))
+	return false
 }
 
 // inferErrorKey identifies an error found at a place in the source: its
