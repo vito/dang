@@ -1014,52 +1014,29 @@ func validateStaticForms(block *Block) error {
 	return nil
 }
 
-// Nested types shadow outer names throughout the body, including in the
-// constructor signature derived from the fields. Register them directly in
-// the member scope (Block.Hoist would clone it).
-func hoistMemberTypeNames(ctx context.Context, forms []Node, scope TypeScope, fresh hm.Fresher, errs *InferenceErrors) {
-	for _, form := range forms {
-		if classifyForm(form) == phaseType {
-			errs.Add(form.(Hoister).Hoist(ctx, scope, fresh, 0))
-		}
-	}
-}
-
-// A forward reader can select through a method returning a nested type, so
-// declare its members too. Only type declarations need the second pass.
-func hoistMemberSignatures(ctx context.Context, forms []Node, scope TypeScope, fresh hm.Fresher, errs *InferenceErrors) {
-	for _, form := range forms {
-		if h, ok := form.(Hoister); ok {
-			if classifyForm(form) == phaseType {
-				errs.addTypeErrors(h.Hoist(ctx, scope, fresh, 1))
-			} else {
-				errs.Add(h.Hoist(ctx, scope, fresh, 0))
-			}
-		}
-	}
-}
-
 // hoistStatics registers the schemes of a type's static members (declared in
 // self { } blocks) onto its meta-type. The meta scope's lexical fallback is the
 // enclosing scope, so statics may reference outer types and the type's own name
 // (its constructor), but not its instance members — those live on a separate
 // table. Runs during the enclosing declaration's Hoist, pass 1.
 func hoistStatics(ctx context.Context, instanceType *Type, block *Block, env hm.Env, fresh hm.Fresher) error {
-	validationErr := validateStaticForms(block)
+	if err := validateStaticForms(block); err != nil {
+		return err
+	}
 	forms := staticForms(block)
 	if len(forms) == 0 {
-		return validationErr
+		return nil
 	}
 	meta := instanceType.MetaType()
 	// self inside a static resolves to the type-object (the statics namespace).
 	meta.SetDynamicScopeType(hm.NonNullType{Type: meta})
 	metaScope := &OverlayTypeScope{primary: meta, lexical: env.(TypeScope)}
-	var errs InferenceErrors
-	errs.Add(validationErr)
-	hoistMemberTypeNames(ctx, forms, metaScope, fresh, &errs)
-	hoistMemberSignatures(ctx, forms, metaScope, fresh, &errs)
-	if errs.HasErrors() {
-		return &errs
+	for _, form := range forms {
+		if hoister, ok := form.(Hoister); ok {
+			if err := hoister.Hoist(ctx, metaScope, fresh, 0); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -1082,7 +1059,7 @@ func inferStatics(ctx context.Context, instanceType *Type, block *Block, env hm.
 		keepReads = len(typeFr.reads)
 	}
 	ctx = withTypeBodyEffFrame(ctx, instanceType, meta, metaScope)
-	_, err := inferFormsWithPhases(withStaticsBody(ctx, meta), forms, metaScope, fresh, true)
+	_, err := InferFormsWithPhases(withStaticsBody(ctx, meta), forms, metaScope, fresh)
 	// Static fields are computed once, as the declaration runs, so their
 	// reads of outer null narrowings are ordinary reads, not the type's
 	// deferred code (see ObjectDecl.Infer); static methods are checked in
@@ -1179,10 +1156,6 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 		lexical: env.(TypeScope),
 	}
 
-	var errs InferenceErrors
-	bodyForms := c.bodyFormsWithoutNew()
-	hoistMemberTypeNames(ctx, bodyForms, inferTypeScope, fresh, &errs)
-
 	// Build constructor type: use explicit new() if present, otherwise derive from fields
 	newDecl := c.findNewConstructor()
 	var constructorParams []*FieldDecl
@@ -1213,62 +1186,78 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 		mod.SetDirectives(c.Name.Name, c.Directives)
 	}
 
-	linkInterfaces(ctx, mod, fresh, object, c.Implements, c.ImplementsArgs, &errs)
+	// Link the implementation after all interface type names have been
+	// registered by pass 0.
+	if len(c.Implements) > 0 {
+		objectMod := object
+		for idx, ifaceSym := range c.Implements {
+			ifaceType, err := lookupTypeRef(mod, ifaceSym)
+			if err != nil {
+				return err
+			}
+			if ifaceType == nil {
+				return WrapInferError(
+					fmt.Errorf("interface %s not found", ifaceSym.Name),
+					ifaceSym,
+				)
+			}
+
+			ifaceMod, ok := ifaceType.(*Type)
+			if !ok || ifaceMod.Kind != InterfaceKind {
+				return WrapInferError(
+					fmt.Errorf("%s is not an interface", ifaceSym.Name),
+					ifaceSym,
+				)
+			}
+
+			if err := checkImplementsOnce(c.Implements, idx, mod); err != nil {
+				return err
+			}
+			if err := linkGenericSuper(ctx, inferTypeScope, fresh, objectMod, ifaceMod, ifaceSym, typeRefArgs(c.ImplementsArgs, idx)); err != nil {
+				return err
+			}
+			if ifaceMod.IsGeneric() {
+				if localIface, found := mod.LocalNamedType(ifaceSym.Name); found && localIface == ifaceType {
+					ifaceMod.AddImplementer(objectMod)
+				}
+				continue
+			}
+
+			// Add "blindly" initially, we'll validate later. The reverse
+			// implementer index is only maintained for locally owned interfaces;
+			// Prelude interfaces are shared process-wide and must not be mutated
+			// by per-module declarations.
+			objectMod.AddInterface(ifaceType)
+			if localIface, found := mod.LocalNamedType(ifaceSym.Name); found && localIface == ifaceType {
+				ifaceMod.AddImplementer(objectMod)
+			}
+		}
+	}
 
 	// Set dynamic scope type to the object type
 	selfType := hm.NonNullType{Type: object.selfInstance()}
 	object.SetDynamicScopeType(selfType)
 
-	hoistMemberSignatures(ctx, bodyForms, inferTypeScope, fresh, &errs)
+	// Hoist body forms directly (not via Block.Hoist which clones the env)
+	// to register method signatures on the object module. This enables
+	// forward references between types defined in any order. We hoist at
+	// pass 0 so that FunDecl.Hoist registers signatures and
+	// FieldDecl.Hoist registers typed field declarations.
+	bodyForms := c.bodyFormsWithoutNew()
+	for _, form := range bodyForms {
+		if hoister, ok := form.(Hoister); ok {
+			if err := hoister.Hoist(ctx, inferTypeScope, fresh, 0); err != nil {
+				return err
+			}
+		}
+	}
 
 	// Hoist static members (self { } blocks) onto the object's meta-type.
-	errs.addTypeErrors(hoistStatics(withoutTypeDeclParams(ctx, object, c.TypeParams), object, c.Value, env, fresh))
-	if errs.HasErrors() {
-		return &errs
+	if err := hoistStatics(withoutTypeDeclParams(ctx, object, c.TypeParams), object, c.Value, env, fresh); err != nil {
+		return err
 	}
-	return nil
-}
 
-// Link each implements reference independently after pass 0. A bad reference
-// must not hide other supertypes or the declaration's fields from forward
-// readers. Conformance is checked later, once the fields have been inferred.
-// The header (including type arguments) is outside the nested types' scope.
-func linkInterfaces(ctx context.Context, mod TypeScope, fresh hm.Fresher, sub *Type, refs []*Symbol, args [][]TypeNode, errs *InferenceErrors) {
-	for idx, sym := range refs {
-		t, err := lookupTypeRef(mod, sym)
-		if err != nil {
-			errs.Add(err)
-			continue
-		}
-		if t == nil {
-			errs.Add(NewInferError(fmt.Errorf("interface %s not found", sym.Name), sym))
-			continue
-		}
-		iface, ok := t.(*Type)
-		if !ok || iface.Kind != InterfaceKind {
-			errs.Add(NewInferError(fmt.Errorf("%s is not an interface", sym.Name), sym))
-			continue
-		}
-		if err := checkImplementsOnce(refs, idx, mod); err != nil {
-			errs.Add(err)
-			continue
-		}
-		if err := linkGenericSuper(ctx, mod, fresh, sub, iface, sym, typeRefArgs(args, idx)); err != nil {
-			errs.Add(err)
-			continue
-		}
-		if !iface.IsGeneric() {
-			sub.AddInterface(iface)
-		} else if sub.Kind == InterfaceKind {
-			continue
-		}
-		// Only maintain the reverse index on locally owned interfaces:
-		// Prelude interfaces, for example, are shared process-wide.
-		if local, found := mod.LocalNamedType(sym.Name); found && local == iface {
-			saveSessionLinks(ctx, mod, iface)
-			iface.AddImplementer(sub)
-		}
-	}
+	return nil
 }
 
 func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
@@ -1346,7 +1335,7 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	typeFr := effFrameFrom(ctx)
 	bodyForms := c.bodyFormsWithoutNew()
 	unavailable := unavailableInDefaults(bodyForms, c.findNewConstructor() != nil)
-	if _, err := inferFormsWithPhases(withTypeBody(ctx, object, unavailable), bodyForms, inferTypeScope, fresh, true); err != nil {
+	if _, err := InferFormsWithPhases(withTypeBody(ctx, object, unavailable), bodyForms, inferTypeScope, fresh); err != nil {
 		return nil, err
 	}
 	// Members are bound as inference reaches them, which puts annotated
@@ -2436,8 +2425,43 @@ func (i *InterfaceDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 
 	ctx = withTypeDeclParams(ctx, iface, i.TypeParams)
 
-	var errs InferenceErrors
-	linkInterfaces(ctx, mod, fresh, iface, i.Implements, i.ImplementsArgs, &errs)
+	// Link parent interfaces after all type names have been registered by
+	// pass 0. Reuse the implementers index used by objects so inline
+	// fragments and downstream subtyping see this interface as well.
+	if len(i.Implements) > 0 {
+		for idx, parentSym := range i.Implements {
+			parentType, err := lookupTypeRef(mod, parentSym)
+			if err != nil {
+				return err
+			}
+			if parentType == nil {
+				return WrapInferError(
+					fmt.Errorf("interface %s not found", parentSym.Name),
+					parentSym,
+				)
+			}
+			parentMod, ok := parentType.(*Type)
+			if !ok || parentMod.Kind != InterfaceKind {
+				return WrapInferError(
+					fmt.Errorf("%s is not an interface", parentSym.Name),
+					parentSym,
+				)
+			}
+			if err := checkImplementsOnce(i.Implements, idx, mod); err != nil {
+				return err
+			}
+			if err := linkGenericSuper(ctx, mod, fresh, iface, parentMod, parentSym, typeRefArgs(i.ImplementsArgs, idx)); err != nil {
+				return err
+			}
+			if parentMod.IsGeneric() {
+				continue
+			}
+			iface.AddInterface(parentType)
+			if localParent, found := mod.LocalNamedType(parentSym.Name); found && localParent == parentType {
+				parentMod.AddImplementer(iface)
+			}
+		}
+	}
 
 	// Pass 1: Declare interface field and method signatures without inferring
 	// implementation bodies. Interface bodies only describe the public shape.
@@ -2447,12 +2471,12 @@ func (i *InterfaceDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 	}
 	for _, form := range i.Value.Forms {
 		if hoister, ok := form.(Hoister); ok {
-			errs.Add(hoister.Hoist(ctx, inferTypeScope, fresh, 0))
+			if err := hoister.Hoist(ctx, inferTypeScope, fresh, 0); err != nil {
+				return err
+			}
 		}
 	}
-	if errs.HasErrors() {
-		return &errs
-	}
+
 	return nil
 }
 
@@ -2719,35 +2743,32 @@ func (u *UnionDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pas
 	// Pass 1: Link member names. This is still signature information; no
 	// expression bodies are inferred.
 	ctx = withTypeDeclParams(ctx, unionMod, u.TypeParams)
-	var errs InferenceErrors
 	for idx, memberSym := range u.Members {
 		memberType, err := lookupTypeRef(mod, memberSym)
 		if err != nil {
-			errs.Add(err)
+			return err
+		}
+		if memberType == nil {
 			continue
 		}
-		// As before, Infer diagnoses missing or invalid members.
-		if member, ok := memberType.(*Type); ok && member.Kind == ObjectKind {
-			_ = u.linkMember(ctx, mod, fresh, unionMod, member, idx)
+
+		memberMod, ok := memberType.(*Type)
+		if !ok || memberMod.Kind != ObjectKind {
+			continue
+		}
+
+		// A member that can't be linked is reported once, by Infer.
+		if generic, err := u.linkGenericMember(ctx, mod, fresh, unionMod, memberMod, idx); err != nil || generic {
+			continue
+		}
+
+		if localMember, found := mod.LocalNamedType(memberSym.Name); found && localMember == memberType {
+			unionMod.LinkMember(memberType)
+		} else {
+			unionMod.AddMember(memberType)
 		}
 	}
 
-	if errs.HasErrors() {
-		return &errs
-	}
-	return nil
-}
-
-func (u *UnionDecl) linkMember(ctx context.Context, mod TypeScope, fresh hm.Fresher, union, member *Type, idx int) error {
-	if generic, err := u.linkGenericMember(ctx, mod, fresh, union, member, idx); err != nil || generic {
-		return err
-	}
-	if local, found := mod.LocalNamedType(u.Members[idx].Name); found && local == member {
-		saveSessionLinks(ctx, mod, member)
-		union.LinkMember(member)
-	} else {
-		union.AddMember(member)
-	}
 	return nil
 }
 
@@ -2766,25 +2787,45 @@ func (u *UnionDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 		unionMod := unionType.(*Type)
 		ctx = withTypeDeclParams(ctx, unionMod, u.TypeParams)
 
-		var errs InferenceErrors
-		for idx, sym := range u.Members {
-			t, err := lookupTypeRef(mod, sym)
-			member, ok := t.(*Type)
-			switch {
-			case err != nil:
-				errs.Add(err)
-			case t == nil:
-				errs.Add(NewInferError(fmt.Errorf("union member %s not found", sym.Name), sym))
-			case !ok:
-				errs.Add(NewInferError(fmt.Errorf("union member %s is not a type", sym.Name), sym))
-			case member.Kind != ObjectKind:
-				errs.Add(NewInferError(fmt.Errorf("union member %s must be an object type, got %s", sym.Name, member.Kind), sym))
-			default:
-				errs.Add(u.linkMember(ctx, mod, fresh, unionMod, member, idx))
+		// Resolve and link each member type
+		for idx, memberSym := range u.Members {
+			memberType, err := lookupTypeRef(mod, memberSym)
+			if err != nil {
+				return nil, err
 			}
-		}
-		if errs.HasErrors() {
-			return nil, &errs
+			if memberType == nil {
+				return nil, NewInferError(
+					fmt.Errorf("union member %s not found", memberSym.Name),
+					memberSym,
+				)
+			}
+
+			memberMod, ok := memberType.(*Type)
+			if !ok {
+				return nil, NewInferError(
+					fmt.Errorf("union member %s is not a type", memberSym.Name),
+					memberSym,
+				)
+			}
+
+			if memberMod.Kind != ObjectKind {
+				return nil, NewInferError(
+					fmt.Errorf("union member %s must be an object type, got %s", memberSym.Name, memberMod.Kind),
+					memberSym,
+				)
+			}
+
+			if generic, err := u.linkGenericMember(ctx, mod, fresh, unionMod, memberMod, idx); err != nil {
+				return nil, err
+			} else if generic {
+				continue
+			}
+
+			if localMember, found := mod.LocalNamedType(memberSym.Name); found && localMember == memberType {
+				unionMod.LinkMember(memberType)
+			} else {
+				unionMod.AddMember(memberType)
+			}
 		}
 
 		u.Inferred = unionMod

@@ -208,46 +208,6 @@ func WeakCells(t Type) []*WeakCell {
 	return cells
 }
 
-// WeakSnapshot lets an interactive checker discard tentative bindings when
-// a whole entry fails after some unifications succeeded. The caller must
-// have exclusive use of the saved variables until it commits or restores.
-type WeakSnapshot struct {
-	unbound map[*WeakCell]weakState
-}
-
-type weakState struct {
-	scope, perInstance TypeVarSet
-	open               bool
-}
-
-// Save records only the still-undecided parts of t. FreeTypeVar follows
-// earlier bindings, so a list pinned to a list of unknowns keeps its shape.
-func (s *WeakSnapshot) Save(t Type) {
-	for _, c := range WeakCells(t) {
-		if _, saved := s.unbound[c]; saved || c.bound.Load() != nil {
-			continue
-		}
-		if s.unbound == nil {
-			s.unbound = make(map[*WeakCell]weakState)
-		}
-		c.mu.Lock()
-		s.unbound[c] = weakState{c.scope, c.perInstance, c.open}
-		c.mu.Unlock()
-	}
-}
-
-// Restore also undoes scope restrictions from linking two variables and
-// releases any children created for the discarded binding.
-func (s *WeakSnapshot) Restore() {
-	for c, old := range s.unbound {
-		c.mu.Lock()
-		c.bound.Store(nil)
-		c.children = nil
-		c.scope, c.perInstance, c.open = old.scope, old.perInstance, old.open
-		c.mu.Unlock()
-	}
-}
-
 func (tv TypeVariable) cell() *WeakCell {
 	if !tv.IsWeak() {
 		return nil

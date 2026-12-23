@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -269,12 +268,6 @@ func EvaluateDeclaredFormsWithPhases(ctx context.Context, forms []Node, scope Va
 // This function collects all errors instead of failing fast, allowing partial inference
 // to succeed and providing better error messages showing all problems at once.
 func InferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	return inferFormsWithPhases(ctx, forms, env, fresh, false)
-}
-
-// Object and static member scopes have already declared nested types for
-// forward readers. Infer their bodies without rebuilding their signatures.
-func inferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh hm.Fresher, typesDeclared bool) (hm.Type, error) {
 	errs := &InferenceErrors{}
 	classified := classifyForms(forms)
 	// Unqualified imports don't claim the names these forms declare.
@@ -293,9 +286,6 @@ func inferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh h
 			return inferImportsPhaseResilient(ctx, classified.Imports, env, fresh, errs)
 		}},
 		{"type names", func(errs *InferenceErrors) (hm.Type, error) {
-			if typesDeclared {
-				return nil, nil
-			}
 			return inferTypeNamesPhaseResilient(ctx, classified.Types, env, fresh, errs)
 		}},
 		{"directives", func(errs *InferenceErrors) (hm.Type, error) {
@@ -311,9 +301,6 @@ func inferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh h
 			return declareFunctionSignaturesPhaseResilient(ctx, classified.Functions, env, fresh, errs)
 		}},
 		{"types", func(errs *InferenceErrors) (hm.Type, error) {
-			if typesDeclared {
-				return inferTypeBodiesPhaseResilient(ctx, classified.Types, env, fresh, errs)
-			}
 			return inferTypesPhaseResilient(ctx, classified.Types, env, fresh, errs)
 		}},
 		{"variables", func(errs *InferenceErrors) (hm.Type, error) {
@@ -973,26 +960,13 @@ func inferTypeNamesPhaseResilient(ctx context.Context, types []Node, env hm.Env,
 	return nil, nil
 }
 
-// A type declaration can report several independent errors. Add them one
-// at a time so a signature error found again during inference is counted
-// only once, even when the body also reports other errors.
-func (errs *InferenceErrors) addTypeErrors(err error) {
-	if group, ok := err.(*InferenceErrors); ok && len(group.Errors) > 0 {
-		for _, e := range group.Errors {
-			errs.Add(e)
-		}
-		return
-	}
-	errs.Add(err)
-}
-
 func declareTypeSignaturesPhaseResilient(ctx context.Context, types []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	// Pass 1: Declare type signatures (constructors, fields, methods,
 	// interface members, union members) without inferring executable bodies.
 	for _, form := range types {
 		if hoister, ok := form.(Hoister); ok {
 			if err := hoister.Hoist(ctx, env, fresh, 1); err != nil {
-				errs.addTypeErrors(err)
+				errs.Add(err)
 				// Continue to try other types.
 			}
 		}
@@ -1012,12 +986,7 @@ func inferTypeBodiesPhaseResilient(ctx context.Context, types []Node, env hm.Env
 	for _, form := range types {
 		t, err := form.Infer(ctx, env, fresh)
 		if err != nil {
-			// Keep body errors grouped unless they repeat signature errors.
-			if group, ok := err.(*InferenceErrors); ok && slices.ContainsFunc(group.Errors, errs.contains) {
-				errs.addTypeErrors(err)
-			} else {
-				errs.Add(err)
-			}
+			errs.Add(err)
 			if t == nil {
 				assignFallbackType(form, env)
 			}
