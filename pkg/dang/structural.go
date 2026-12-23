@@ -106,6 +106,9 @@ func conformsStructurally(mod, iface *Type, fits func(have, want hm.Type) (hm.Su
 // would then take for this one's. An object's values are its own: the one
 // at hand was made where its type says.
 func structuralMismatch(mod, iface *Type, fits func(have, want hm.Type) (hm.Subs, error)) string {
+	if iface.Origin().incompleteContract {
+		return fmt.Sprintf("%s's field signatures are not yet known", iface)
+	}
 	if mod.Kind == InterfaceKind {
 		if missing := missingCapture(mod, iface); missing != nil {
 			return fmt.Sprintf("%s is declared in the scope of %s, so it is a different type for each %s, and a value of type %s may be of a type made for another",

@@ -1,0 +1,20 @@
+# Even matching fields don't make either nested Box the outer one.
+type Box { label: Int! = 1 }
+
+type Reader {
+  read(o: Outer!): Box! { o.make }
+
+  fromStatic: Box! { Outer.create }
+}
+
+type Outer {
+  make: Box! { Box }
+
+  type Box { label: Int! = 2 }
+
+  self {
+    create: Box! { Box }
+
+    type Box { label: Int! = 2 }
+  }
+}

@@ -1,0 +1,23 @@
+type Box { label: Int! = 1 }
+
+type Before {
+  read(o: Outer!): Int! { o.make.label }
+
+  reversed(o: Reversed!): Int! { o.make.label }
+
+  fromStatic: Int! { Outer.create.label }
+
+  reversedStatic: Int! { Reversed.create.label }
+
+  fromInterface(o: Contract!): Int! { o.make.label }
+
+  later(o: Result!): Int! { o.make.item.label }
+
+  laterArg: Int! { Argument.create.withDefault }
+
+  self { pub inferred = 1 + 1 }
+}
+
+# Reading through Outer's nested Box checks no later body early, so Before's
+# inferred statics are in place by the time Mid is checked.
+type Mid { get: Int! { Before.inferred } }

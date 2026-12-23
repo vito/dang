@@ -941,6 +941,7 @@ func inferTypeNamesPhaseResilient(ctx context.Context, types []Node, env hm.Env,
 func declareTypeSignaturesPhaseResilient(ctx context.Context, types []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	// Pass 1: Declare type signatures (constructors, fields, methods,
 	// interface members, union members) without inferring executable bodies.
+	ctx, previews, own := withNestedPreviews(ctx)
 	for _, form := range types {
 		if hoister, ok := form.(Hoister); ok {
 			if err := hoister.Hoist(ctx, env, fresh, 1); err != nil {
@@ -948,6 +949,9 @@ func declareTypeSignaturesPhaseResilient(ctx context.Context, types []Node, env 
 				// Continue to try other types.
 			}
 		}
+	}
+	if own {
+		previews.settle()
 	}
 	return nil, nil
 }
@@ -973,6 +977,71 @@ func inferTypeBodiesPhaseResilient(ctx context.Context, types []Node, env hm.Env
 		lastT = t
 	}
 	return lastT, nil
+}
+
+// nestedPreviews belongs to one group of sibling type declarations (across
+// all files of a directory). A nested member's signature may name a later
+// sibling's types (Later.Item), which exist once the whole group is
+// declared. Retry those signatures then, before any body is checked.
+//
+// Members without an annotation are not retried: like a top-level type's
+// inferred members, they become visible as their declaring body is checked,
+// so an earlier body cannot read them. Checking a later body on demand
+// would run it while the reader's own body is half done.
+type nestedPreviews struct {
+	retries []func() error
+	settled bool
+}
+
+type nestedPreviewsKey struct{}
+
+func nestedPreviewsFrom(ctx context.Context) *nestedPreviews {
+	previews, _ := ctx.Value(nestedPreviewsKey{}).(*nestedPreviews)
+	return previews
+}
+
+// withNestedPreviews joins the group being declared, or starts one (own)
+// that the caller settles once all of its signatures are declared.
+func withNestedPreviews(ctx context.Context) (context.Context, *nestedPreviews, bool) {
+	if previews := nestedPreviewsFrom(ctx); previews != nil && !previews.settled {
+		return ctx, previews, false
+	}
+	ctx, previews := newNestedPreviews(ctx)
+	return ctx, previews, true
+}
+
+// newNestedPreviews starts a group of its own even while another is being
+// declared, for a module compiled from inside an importer's declarations
+// (`type Uses { import Lib }`). The module's signatures name only its own
+// types, and its bodies must not run before they are settled.
+func newNestedPreviews(ctx context.Context) (context.Context, *nestedPreviews) {
+	previews := &nestedPreviews{}
+	return context.WithValue(ctx, nestedPreviewsKey{}, previews), previews
+}
+
+func retryNestedPreview(ctx context.Context, retry func() error) {
+	if previews := nestedPreviewsFrom(ctx); previews != nil && !previews.settled {
+		previews.retries = append(previews.retries, retry)
+	}
+}
+
+// settle retries until no more signatures resolve. What still fails is left
+// to the declaring body's own pass, which reports it.
+func (previews *nestedPreviews) settle() {
+	pending := previews.retries
+	previews.retries, previews.settled = nil, true
+	for progress := true; progress && len(pending) > 0; {
+		progress = false
+		var failed []func() error
+		for _, retry := range pending {
+			if retry() != nil {
+				failed = append(failed, retry)
+			} else {
+				progress = true
+			}
+		}
+		pending = failed
+	}
 }
 
 func declareFunctionSignaturesPhaseResilient(ctx context.Context, functions []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {

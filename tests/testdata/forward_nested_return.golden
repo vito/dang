@@ -1,0 +1,111 @@
+2 inference errors:
+
+Error 1:
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m return type mismatch: declared String!, inferred Int!
+  [2m[34m--> errors/forward_nested_return.dang:4:28[0m
+ [2m    |[0m
+ [2m  2 | [0m
+ [2m  3 | type Before {[0m
+ [2m[34m[1m  4 | [0m  read(o: Outer!): String! { o.make.label }
+[2m                                  [31m^^^^^^^^^^^^^^^^[0m
+ [2m  5 | [0m
+ [2m  6 |   reversed(o: Reversed!): String! { o.make.label }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m return type mismatch: declared String!, inferred Int!
+  [2m[34m--> errors/forward_nested_return.dang:6:35[0m
+ [2m    |[0m
+ [2m  4 |   read(o: Outer!): String! { o.make.label }[0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0m  reversed(o: Reversed!): String! { o.make.label }
+[2m                                         [31m^^^^^^^^^^^^^^^^[0m
+ [2m  7 | [0m
+ [2m  8 |   fromStatic: String! { Outer.create.label }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m return type mismatch: declared String!, inferred Int!
+  [2m[34m--> errors/forward_nested_return.dang:8:23[0m
+ [2m    |[0m
+ [2m  6 |   reversed(o: Reversed!): String! { o.make.label }[0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0m  fromStatic: String! { Outer.create.label }
+[2m                             [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  9 | [0m
+ [2m 10 |   reversedStatic: String! { Reversed.create.label }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m return type mismatch: declared String!, inferred Int!
+  [2m[34m--> errors/forward_nested_return.dang:10:27[0m
+ [2m    |[0m
+ [2m  8 |   fromStatic: String! { Outer.create.label }[0m
+ [2m  9 | [0m
+ [2m[34m[1m 10 | [0m  reversedStatic: String! { Reversed.create.label }
+[2m                                 [31m^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 11 | }[0m
+ [2m 12 | [0m
+ [2m    |[0m
+
+
+Error 2:
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m return type mismatch: declared String!, inferred Int!
+  [2m[34m--> errors/forward_nested_return.dang:38:28[0m
+ [2m    |[0m
+ [2m 36 | [0m
+ [2m 37 | type After {[0m
+ [2m[34m[1m 38 | [0m  read(o: Outer!): String! { o.make.label }
+[2m                                  [31m^^^^^^^^^^^^^^^^[0m
+ [2m 39 | [0m
+ [2m 40 |   reversed(o: Reversed!): String! { o.make.label }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m return type mismatch: declared String!, inferred Int!
+  [2m[34m--> errors/forward_nested_return.dang:40:35[0m
+ [2m    |[0m
+ [2m 38 |   read(o: Outer!): String! { o.make.label }[0m
+ [2m 39 | [0m
+ [2m[34m[1m 40 | [0m  reversed(o: Reversed!): String! { o.make.label }
+[2m                                         [31m^^^^^^^^^^^^^^^^[0m
+ [2m 41 | [0m
+ [2m 42 |   fromStatic: String! { Outer.create.label }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m return type mismatch: declared String!, inferred Int!
+  [2m[34m--> errors/forward_nested_return.dang:42:23[0m
+ [2m    |[0m
+ [2m 40 |   reversed(o: Reversed!): String! { o.make.label }[0m
+ [2m 41 | [0m
+ [2m[34m[1m 42 | [0m  fromStatic: String! { Outer.create.label }
+[2m                             [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 43 | [0m
+ [2m 44 |   reversedStatic: String! { Reversed.create.label }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m return type mismatch: declared String!, inferred Int!
+  [2m[34m--> errors/forward_nested_return.dang:44:27[0m
+ [2m    |[0m
+ [2m 42 |   fromStatic: String! { Outer.create.label }[0m
+ [2m 43 | [0m
+ [2m[34m[1m 44 | [0m  reversedStatic: String! { Reversed.create.label }
+[2m                                 [31m^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 45 | }[0m
+ [2m 46 | [0m
+ [2m    |[0m
+

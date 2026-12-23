@@ -1,0 +1,11 @@
+# Imported while Uses' statics are being declared, the library still settles
+# its own nested signatures before checking its bodies.
+type Uses {
+  self {
+    import ForwardNested
+
+    read: Int! { Before.later(Result) }
+  }
+}
+
+assert { Uses.read == 2 }

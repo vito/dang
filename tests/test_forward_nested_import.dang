@@ -1,0 +1,4 @@
+# The library's nested signatures are checked with its own declarations.
+import ForwardNested
+
+assert { ForwardNested.Before.later(ForwardNested.Result) == 2 }

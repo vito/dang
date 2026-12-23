@@ -177,9 +177,8 @@ func (s *FieldDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pas
 		}
 		return nil
 	}
-	if hoister, ok := s.Value.(Hoister); ok {
-		return hoister.Hoist(ctx, env, fresh, pass)
-	}
+	// A block initializer may itself implement Hoister, but the names in
+	// that block are not the field's signature. Leave it to body inference.
 
 	// For non-function fields, register the type during pass 0 so that
 	// sibling declarations (e.g. method default-value expressions) can
@@ -1014,6 +1013,70 @@ func validateStaticForms(block *Block) error {
 	return nil
 }
 
+// hoistMembers publishes the signatures a forward reader can see. Resolve
+// annotations in the same scope as InferFormsWithPhases: imports and local
+// type names first, regardless of where a method occurs in the block.
+func hoistMembers(ctx context.Context, forms []Node, scope TypeScope, fresh hm.Fresher, preview bool) error {
+	ctx = withLocalDecls(ctx, forms)
+	classified := classifyForms(forms)
+	var errs InferenceErrors
+	inferImportsPhaseResilient(ctx, classified.Imports, scope, fresh, &errs)
+	inferTypeNamesPhaseResilient(ctx, classified.Types, scope, fresh, &errs)
+	if errs.HasErrors() {
+		return &errs
+	}
+	// Structural assignability needs the contract even when the only
+	// mention of a nested interface is in a method parameter.
+	for _, form := range classified.Types {
+		if iface, ok := form.(*InterfaceDecl); ok {
+			ifaceCtx := withTypeDeclParams(ctx, iface.Inferred, iface.TypeParams)
+			if err := iface.hoistFields(ifaceCtx, scope, fresh); err != nil {
+				// Until then the contract stays incomplete, so nothing
+				// conforms to it by shape.
+				retryNestedPreview(ctx, func() error {
+					return iface.hoistFields(ifaceCtx, scope, fresh)
+				})
+			}
+		}
+	}
+	for _, form := range forms {
+		h, ok := form.(Hoister)
+		if !ok || classifyForm(form) == phaseType {
+			continue
+		}
+		if err := h.Hoist(ctx, scope, fresh, 0); err != nil {
+			if !preview {
+				return err
+			}
+			// A signature may name a later sibling's types (Later.Item).
+			// Anything still unresolved is reported by the normal pass.
+			retryNestedPreview(ctx, func() error {
+				return h.Hoist(ctx, scope, fresh, 0)
+			})
+		}
+	}
+
+	// A reader can select through the result, too. Publish just the nested
+	// object's members, not its constructor or implements links. Those need
+	// the normal body phases (e.g. a default may read an enclosing field).
+	for _, form := range classified.Types {
+		if nested, ok := form.(*ObjectDecl); ok {
+			nestedCtx := withTypeDeclParams(ctx, nested.Inferred, nested.TypeParams)
+			if err := nested.hoistInstanceMembers(nestedCtx, scope, fresh, true); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (c *ObjectDecl) hoistInstanceMembers(ctx context.Context, env TypeScope, fresh hm.Fresher, preview bool) error {
+	object := c.Inferred
+	object.SetDynamicScopeType(hm.NonNullType{Type: object.selfInstance()})
+	scope := &OverlayTypeScope{primary: object, lexical: env}
+	return hoistMembers(ctx, c.bodyFormsWithoutNew(), scope, fresh, preview)
+}
+
 // hoistStatics registers the schemes of a type's static members (declared in
 // self { } blocks) onto its meta-type. The meta scope's lexical fallback is the
 // enclosing scope, so statics may reference outer types and the type's own name
@@ -1031,14 +1094,7 @@ func hoistStatics(ctx context.Context, instanceType *Type, block *Block, env hm.
 	// self inside a static resolves to the type-object (the statics namespace).
 	meta.SetDynamicScopeType(hm.NonNullType{Type: meta})
 	metaScope := &OverlayTypeScope{primary: meta, lexical: env.(TypeScope)}
-	for _, form := range forms {
-		if hoister, ok := form.(Hoister); ok {
-			if err := hoister.Hoist(ctx, metaScope, fresh, 0); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	return hoistMembers(ctx, forms, metaScope, fresh, false)
 }
 
 // inferStatics infers the bodies of a type's static members against its
@@ -1148,13 +1204,9 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 		return nil
 	}
 
-	// A generic type's parameters are in scope throughout its declaration.
-	ctx = withTypeDeclParams(ctx, object, c.TypeParams)
-
-	inferTypeScope := &OverlayTypeScope{
-		primary: object,
-		lexical: env.(TypeScope),
-	}
+	// The header sees the type parameters and the enclosing scope, not
+	// members that may already be visible to forward readers.
+	headerCtx := withTypeDeclParams(ctx, object, c.TypeParams)
 
 	// Build constructor type: use explicit new() if present, otherwise derive from fields
 	newDecl := c.findNewConstructor()
@@ -1166,12 +1218,11 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	} else {
 		constructorParams = c.extractConstructorParameters()
 	}
-	constructorType, err := c.buildConstructorType(ctx, inferTypeScope, constructorParams, constructorBlockParam, object, fresh)
+	constructorType, err := c.buildConstructorType(headerCtx, env, constructorParams, constructorBlockParam, object, fresh)
 	if err != nil {
 		return err
 	}
 	c.ConstructorFnType = constructorType
-	object.constructorType = constructorType
 
 	// Add the constructor function type to the environment, carrying the
 	// declaration's visibility so the type name is exported (or kept private)
@@ -1210,7 +1261,7 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 			if err := checkImplementsOnce(c.Implements, idx, mod); err != nil {
 				return err
 			}
-			if err := linkGenericSuper(ctx, inferTypeScope, fresh, objectMod, ifaceMod, ifaceSym, typeRefArgs(c.ImplementsArgs, idx)); err != nil {
+			if err := linkGenericSuper(headerCtx, mod, fresh, objectMod, ifaceMod, ifaceSym, typeRefArgs(c.ImplementsArgs, idx)); err != nil {
 				return err
 			}
 			if ifaceMod.IsGeneric() {
@@ -1231,30 +1282,13 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 		}
 	}
 
-	// Set dynamic scope type to the object type
-	selfType := hm.NonNullType{Type: object.selfInstance()}
-	object.SetDynamicScopeType(selfType)
-
-	// Hoist body forms directly (not via Block.Hoist which clones the env)
-	// to register method signatures on the object module. This enables
-	// forward references between types defined in any order. We hoist at
-	// pass 0 so that FunDecl.Hoist registers signatures and
-	// FieldDecl.Hoist registers typed field declarations.
-	bodyForms := c.bodyFormsWithoutNew()
-	for _, form := range bodyForms {
-		if hoister, ok := form.(Hoister); ok {
-			if err := hoister.Hoist(ctx, inferTypeScope, fresh, 0); err != nil {
-				return err
-			}
-		}
-	}
-
-	// Hoist static members (self { } blocks) onto the object's meta-type.
-	if err := hoistStatics(withoutTypeDeclParams(ctx, object, c.TypeParams), object, c.Value, env, fresh); err != nil {
+	// Only now is the whole header resolved, including implements arguments.
+	// Qualified lookup can expose the body's types (NamedTypeNode.resolve).
+	object.constructorType = constructorType
+	if err := c.hoistInstanceMembers(headerCtx, mod, fresh, false); err != nil {
 		return err
 	}
-
-	return nil
+	return hoistStatics(withoutTypeDeclParams(headerCtx, object, c.TypeParams), object, c.Value, env, fresh)
 }
 
 func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
@@ -2457,20 +2491,23 @@ func (i *InterfaceDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 		}
 	}
 
-	// Pass 1: Declare interface field and method signatures without inferring
-	// implementation bodies. Interface bodies only describe the public shape.
-	inferTypeScope := &OverlayTypeScope{
-		primary: iface,
-		lexical: mod,
-	}
+	return i.hoistFields(ctx, mod, fresh)
+}
+
+// The interface's fields describe its public shape independently of its
+// implements links. Never let a partial preview stand for an empty contract.
+func (i *InterfaceDecl) hoistFields(ctx context.Context, mod TypeScope, fresh hm.Fresher) error {
+	iface := i.Inferred
+	iface.incompleteContract = true
+	scope := &OverlayTypeScope{primary: iface, lexical: mod}
 	for _, form := range i.Value.Forms {
 		if hoister, ok := form.(Hoister); ok {
-			if err := hoister.Hoist(ctx, inferTypeScope, fresh, 0); err != nil {
+			if err := hoister.Hoist(ctx, scope, fresh, 0); err != nil {
 				return err
 			}
 		}
 	}
-
+	iface.incompleteContract = false
 	return nil
 }
 

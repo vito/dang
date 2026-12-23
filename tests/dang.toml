@@ -55,6 +55,11 @@ path = "./importforms"
 [imports.Levels]
 path = "./importlevels"
 
+# A directory test whose nested signatures name a later sibling's types, also
+# imported at the top level and inside a type body.
+[imports.ForwardNested]
+path = "./test_forward_nested_lib"
+
 [imports.ZKinds]
 path = "./importkinds"
 

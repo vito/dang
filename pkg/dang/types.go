@@ -89,6 +89,13 @@ func (t *NamedTypeNode) resolve(ctx context.Context, env hm.Env, fresh hm.Freshe
 			if !ok {
 				return nil, fmt.Errorf("%s has no member types", base)
 			}
+			// hoistMembers may have prepared a nested object's member
+			// signatures for forward reads. Its body is not yet a type
+			// namespace for other declarations (including its own
+			// constructor, which could otherwise name Outer.Box).
+			if obj, ok := scope.(*Type); ok && obj.Kind == ObjectKind && obj.declaredInSource && obj.constructorType == nil {
+				return nil, UnresolvedTypeError{Name: t.Name, Qualifier: t.Base.spelling()}
+			}
 			typeScope = scope
 		}
 

@@ -1,0 +1,31 @@
+interface Box { label: String! }
+
+type Bad { label: Int! = 2 }
+
+type Reader {
+  read(o: Outer!): String! { o.use(Bad) }
+
+  viaResult(o: Outer!): String! { o.make.read(Bad) }
+
+  fromStatic: String! { Outer.useStatic(Bad) }
+}
+
+type Outer {
+  use(b: Box!): String! { b.label }
+
+  make: Helper! { Helper }
+
+  type Helper {
+    read(b: Box!): String! { b.label }
+  }
+
+  interface Box { label: String! }
+
+  self {
+    interface Box { label: String! }
+
+    useStatic(b: Box!): String! { b.label }
+  }
+}
+
+print(Reader.read(Outer).length)
