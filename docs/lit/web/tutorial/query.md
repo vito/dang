@@ -1,107 +1,37 @@
 \use-plugin{dang}
-\literate-fences
 
 # Load with a query {#web-app-query}
 
-Import the server's schema as `Demo`, in `people/dang.toml`:
+\dang-app-file{../../../../demos/tutorial/2-query/main.dang}
+
+The list now starts with the users of a GraphQL server: the one Dang's
+tests use, imported as `Demo` (see [#interop]), and run here in the page.
+Beneath the app are the requests it took. The editor checks the query
+against `Demo`'s schema, as `dang check` does: misspell a field,
+`users.{{nam}}`, and it says so.
+
+- `start(People, init: Load)` sends `Load` first.
+- `query { users.{{name}} }` is a command fetching what its block
+  describes, in one request: the block, a *query block*, sends nothing
+  where it's written (see [#query-blocks]). `update` emits it and returns;
+  `.map` makes the answer a `Loaded` message, which `update` handles like
+  any other.
+- Using a query as data, say `names = users.{{name}}.map { u => u.name }`,
+  is a type error on the web target (see [#graphql-on-the-web-target]).
+
+The app's `dang.toml` imports the server's schema:
 
 ```toml
 dang = "2.5"
 target = "web"
 
 [imports.Demo]
-schema = "../tests/gqlserver/schema.graphqls"
-service = ["go", "run", "../tests/gqlserver/service"]
+schema = "../../../tests/gqlserver/schema.graphqls"
+service = ["go", "run", "../../../tests/gqlserver/service"]
 ```
 
 `schema` is what the app is checked against; `service` starts the server
-when the app is served, and says where it listens (see [#dang.toml]). An
-app importing GraphQL must declare `target = "web"`: `dang serve` refuses it
-otherwise, so that the editor and `dang check` check it as it is served.
-
-```dang
-import Demo
-import HTML
-import Web
-```
-
-Two messages more: `Load`, which the app starts with, and `Loaded`, which
-the query's answer makes.
-
-```dang
-# What can happen: the name is typed, the form is submitted, the list is
-# asked for, and the server answers.
-type Draft { name: String! }
-type Add {}
-type Load {}
-type Loaded { names: [String!]! }
-union Msg = Draft | Add | Load | Loaded
-```
-
-```dang
-type People implements Component[Msg!] {
-  names: [String!]! = []
-  draft: String! = ""
-
-  update(msg: Msg!): People! {
-    case (msg) {
-      d: Draft! => { draft = d.name }
-      a: Add! => {
-        let name = draft.trimSpace
-        if (name != "") {
-          names += [name]
-          draft = ""
-        }
-        emit focus("input")
-      }
-      l: Load! => {
-        # The host sends the query; its answer comes back as Loaded.
-        emit query { users.{{name}} }.map { users =>
-          Loaded(users.map { u => u.name })
-        }
-      }
-      l: Loaded! => { names = l.names }
-    }
-    self
-  }
-
-  # HTML's Node, not Demo's: the schema has a Node type too.
-  view: HTML.Node[Msg!]! {
-    section {[
-      form(onSubmit: Add) {[
-        input(value: draft, placeholder: "Name", onInput: Draft),
-        button("Add"),
-      ]},
-      ul { names.map { name => li(name) } },
-    ]}
-  }
-}
-```
-
-- `query { users.{{name}} }` is a command fetching what its block
-  describes: every user's name, in one request. The block is a *query
-  block*: it describes the query as data, and sends nothing where it is
-  written (see [#query-blocks])
-- `update` can't wait for the data: it emits the command and returns. The
-  host sends the query, and `.map` makes the message of its data once it
-  arrives: `Loaded`, which `update` handles like any other
-- on the web target the block can be left out: `fetch(users.{{name}})` is the
-  same command. Using a query as its data instead, say `names =
-  users.{{name}}.map { u => u.name }`, is a type error saying so (see
-  [#graphql-on-the-web-target])
-- `Demo`'s schema has a `Node` type too (a GraphQL interface), so the view's
-  type names `HTML`'s
-
-The app starts with `Load`:
-
-```dang
-# Start by loading the list.
-let app = start(People, init: Load)
-```
-
-Serve it again. `dang serve people` starts the server, and the page shows
-its two users. Compiled to JS, the page posts the query to `dang serve`,
-which sends it on with the endpoint and credentials `dang.toml` configures,
-and only the queries the app was compiled with (see [#web-graphql]); with
-`--server` the server sends it from the visitor's runtime. Adding a name
-still only changes the page.
+when the app is served (see [#dang.toml]). `dang serve
+demos/tutorial/2-query` sends the app's queries on to it, with the
+credentials `dang.toml` configures, and only the queries the app was
+compiled with (see [#web-graphql]).
