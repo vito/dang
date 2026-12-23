@@ -1,0 +1,11 @@
+[1m[31mError:[0m this case on String! has no else, and its value is unused, so a value no arm takes does nothing: add `else => {}` to ignore the rest
+  [2m[34m--> errors/case_unused_open_operand.dang:7:3[0m
+ [2m    |[0m
+ [2m  5 | [0m
+ [2m  6 | ["hello", "bye"].each { word =>[0m
+ [2m[34m[1m  7 | [0m  case (word) {
+[2m         [31m^^^^^^^^^^^^^[0m
+ [2m  8 |     "hello" => { greeted += 1 }[0m
+ [2m  9 |   }[0m
+ [2m    |[0m
+

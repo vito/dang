@@ -129,7 +129,13 @@ func newBuiltinImportValue(hostModule *Type) *Object {
 			Deprecated:   def.Deprecated,
 			CallFn: func(ctx context.Context, scope ValueScope, args map[string]Value) (Value, error) {
 				argsWithDefaults := applyDefaults(args, def)
-				return def.Impl(ctx, nil, Args{Values: argsWithDefaults})
+				var block *FunctionValue
+				if def.BlockType != nil {
+					if fnVal, ok := currentBlockArg(ctx).(FunctionValue); ok {
+						block = &fnVal
+					}
+				}
+				return def.Impl(ctx, nil, Args{Values: argsWithDefaults, Block: block})
 			},
 		}
 		modValue.Bind(def.Name, builtinFn, PublicVisibility)

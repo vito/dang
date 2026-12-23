@@ -27,5 +27,6 @@ assert { last == "c" }
 let c = "outer"
 case (Cat("inner") :: Pet!) {
   c: Cat! => c.name
+  else => {}
 }
 assert { c == "outer" }

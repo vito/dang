@@ -1,0 +1,11 @@
+[1m[31mError:[0m this case covers no AMBER, GREEN or null (of Light), and its value is unused, so those do nothing: add arms, or `else => {}` to ignore them
+  [2m[34m--> errors/case_unused_nullable_enum.dang:13:1[0m
+ [2m    |[0m
+ [2m 11 | let stops = 0[0m
+ [2m 12 | [0m
+ [2m[34m[1m 13 | [0mcase (light) {
+[2m       [31m^^^^^^^^^^^^^^[0m
+ [2m 14 |   Light.RED => { stops += 1 }[0m
+ [2m 15 | }[0m
+ [2m    |[0m
+

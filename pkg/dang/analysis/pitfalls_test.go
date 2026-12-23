@@ -2,6 +2,7 @@ package analysis_test
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,12 +16,16 @@ import (
 // diagnostics may call one. It must have no diagnostics at all unless it's
 // marked invalid.
 func TestPitfalls(t *testing.T) {
+	const heldMutation = "  hint: select the data where the mutation is called, `Mutation.f(...).{{ ... }}` or `.id`, or describe it and send it once, `GraphQL.send(GraphQL.mutation { ... })`\n" +
+		"  docs: https://danglang.org/interop#graphql-mutations\n"
 	for _, tt := range []struct {
 		name    string
 		src     string
 		version dang.Version
 		want    string
 		invalid bool
+		// imports gives the source the Test import.
+		imports bool
 	}{
 		// line-comment
 		{
@@ -246,10 +251,49 @@ func TestPitfalls(t *testing.T) {
 			src:     "positive(x: Int!): Boolean! { x > 0 }\nif (&positive) { print(\"yes\") }\n",
 			invalid: true,
 		},
+
+		// A script reads GraphQL where it is written: the same code is its
+		// data.
+		{name: "a script's read", imports: true, src: "import Test\n\npub names: [String!]! {\n  users.{{name}}.map { u => u.name }\n}\n"},
+		{
+			// A query block's Query is no list, and no pitfall.
+			name:    "a script's query",
+			imports: true,
+			src:     "import Test\n\nlet q = GraphQL.query { users.{{name}} }\npub first = q[0]\n",
+			invalid: true,
+		},
+
+		// A script's mutation runs, and a mutation block describes one.
+		{name: "a script's mutation", imports: true, src: "import Test\n\npub gone: Boolean! {\n  Mutation.deleteUser(id: \"User:1\")\n}\n"},
+		{name: "a script's mutation block", imports: true, src: "import Test\n\npub gone = GraphQL.mutation { Mutation.deleteUser(id: \"User:1\") }\n"},
+
+		// held-mutation: a script selects a mutation's data where it calls
+		// it.
+		{
+			name:    "a mutation's object held",
+			imports: true,
+			src:     "import Test\n\npub touched = Mutation.touchNode(id: \"User:1\")\n",
+			want:    "main.dang:3:15: error: Mutation.touchNode(id: \"User:1\") is a Test.Node! reached through a mutation, which can't be held: each read of it would send the mutation again\n" + heldMutation,
+		},
+		{
+			name:    "a mutation's object selected without its fields",
+			imports: true,
+			src:     "import Test\n\npub r = Mutation.{{ touched: touchNode(id: \"User:1\") }}\n",
+			want:    "main.dang:3:21: error: touched is a Test.Node!, selected without its fields: a GraphQL object reached through a mutation can't be held, as each read of it would send the mutation again\n" + heldMutation,
+		},
+		{name: "a mutation's leaf", imports: true, src: "import Test\n\npub id = Mutation.touchNode(id: \"User:1\").id\n"},
+		{name: "a mutation's data selected", imports: true, src: "import Test\n\npub node = Mutation.touchNode(id: \"User:1\").{{ id }}\n"},
+		{name: "a query's object held", imports: true, src: "import Test\n\npub user = primaryUser\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			src := mapFS(map[string]string{"main.dang": tt.src})
-			a, err := analysis.Analyze(context.Background(), src, ".", analysis.Options{Version: tt.version})
+			opts := analysis.Options{Version: tt.version}
+			if tt.imports {
+				schema, err := dang.SchemaFromSDLFile(filepath.Join("..", "..", "..", "tests", "gqlserver", "schema.graphqls"))
+				require.NoError(t, err)
+				opts.ImportConfigs = []dang.ImportConfig{{Name: "Test", Schema: schema}}
+			}
+			a, err := analysis.Analyze(context.Background(), src, ".", opts)
 			require.NoError(t, err)
 			diags := a.Diagnostics()
 			rendered := analysis.Render(diags, analysis.RenderOptions{})

@@ -1,0 +1,11 @@
+[1m[31mError:[0m no common type between GraphQL.Query[[{name: String!}!]!]! and GraphQL.Mutation[Boolean!]!: a query is run and a mutation sent, and no value is both
+  [2m[34m--> errors/must_use_joined.dang:9:10[0m
+ [2m    |[0m
+ [2m  7 |   let op = if (read) {[0m
+ [2m  8 |     GraphQL.query { users.{{name}} }[0m
+ [2m[34m[1m  9 | [0m  } else {
+[2m                [31m^[0m
+ [2m 10 |     GraphQL.mutation { Mutation.deleteUser(id: "User:1") }[0m
+ [2m 11 |   }[0m
+ [2m    |[0m
+
