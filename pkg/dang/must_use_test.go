@@ -11,9 +11,11 @@ import (
 const commandDropped = "this command is never performed: its value is dropped here; a command does nothing until it is emitted: `emit` it"
 
 // A query, a mutation or a command whose value goes nowhere does nothing,
-// so it is refused wherever it is written: a script's query and mutation
-// blocks only describe, and a dropped one does nothing. Its ordinary
-// GraphQL runs where it is written, a statement included.
+// so it is refused wherever it is written. The web target's cases are in
+// tests/web (must_use_*.dang). Off the web target the rule is the same: a
+// script's query and mutation blocks only describe, and a dropped one does
+// nothing. Its ordinary GraphQL runs where it is written, a statement
+// included.
 func TestMustUseInScripts(t *testing.T) {
 	for name, tc := range map[string]struct{ src, want string }{
 		"a mutation block statement": {
@@ -72,7 +74,7 @@ pub forward(c: Child!): Child! emits Cmd[String!] {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := writeFiles(t, mutationFiles("import Test\n\n"+tc.src+"\n"))
+			dir := writeFiles(t, mutationFiles("", "import Test\n\n"+tc.src+"\n"))
 			err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
 			require.Error(t, err)
 			require.Contains(t, ansiCodes.ReplaceAllString(err.Error(), ""), "Error: "+tc.want)
@@ -89,14 +91,14 @@ func TestMustUseInScriptsAccepts(t *testing.T) {
 		"a rescue bound": "let q = GraphQL.query { users.{{name}} } rescue null\nprint(toString(q != null))",
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := writeFiles(t, mutationFiles("import Test\n\n"+src+"\n"))
+			dir := writeFiles(t, mutationFiles("", "import Test\n\n"+src+"\n"))
 			require.NoError(t, RunFile(context.Background(), filepath.Join(dir, "main.dang"), false))
 		})
 	}
 
 	// A callee reading the block's result keeps its own error: sortBy's
 	// key is Ordered, which a command isn't.
-	dir := writeFiles(t, mutationFiles("import Web\nimport Test\n\nlet sorted = [\"a\"].sortBy { s => saveItem(s, \"v\") }\n"))
+	dir := writeFiles(t, mutationFiles("", "import Web\nimport Test\n\nlet sorted = [\"a\"].sortBy { s => saveItem(s, \"v\") }\n"))
 	err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "never performed")
@@ -107,17 +109,21 @@ func TestMustUseInScriptsAccepts(t *testing.T) {
 // What comes before it is a statement as anywhere.
 func TestMustUseEntryResult(t *testing.T) {
 	ctx := context.Background()
-	dir := writeFiles(t, mutationFiles("import Test\n\npub n = 1\n"))
-	mod, err := LoadDir(ctx, dir, LoadOptions{})
-	require.NoError(t, err)
-	defer mod.Close()
-	session, err := mod.NewSession(ctx)
-	require.NoError(t, err)
+	for name, target := range map[string]string{"a script": "", "the web target": "web"} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeFiles(t, mutationFiles(target, "import Test\n\npub n = 1\n"))
+			mod, err := LoadDir(ctx, dir, LoadOptions{})
+			require.NoError(t, err)
+			defer mod.Close()
+			session, err := mod.NewSession(ctx)
+			require.NoError(t, err)
 
-	snippet, err := session.Check(ctx, "", "import Test\n\nGraphQL.mutation { Mutation.addUser(name: \"x\").{{name}} }")
-	require.NoError(t, err)
-	require.Contains(t, snippet.Type.String(), "GraphQL.Mutation")
+			snippet, err := session.Check(ctx, "", "import Test\n\nGraphQL.mutation { Mutation.addUser(name: \"x\").{{name}} }")
+			require.NoError(t, err)
+			require.Contains(t, snippet.Type.String(), "GraphQL.Mutation")
 
-	_, err = session.Check(ctx, "", "import Test\n\nGraphQL.mutation { Mutation.addUser(name: \"x\").{{name}} }\nn")
-	require.ErrorContains(t, err, "this mutation is never sent: its value is dropped here")
+			_, err = session.Check(ctx, "", "import Test\n\nGraphQL.mutation { Mutation.addUser(name: \"x\").{{name}} }\nn")
+			require.ErrorContains(t, err, "this mutation is never sent: its value is dropped here")
+		})
+	}
 }

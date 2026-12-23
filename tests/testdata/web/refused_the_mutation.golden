@@ -1,0 +1,9 @@
+Error: on the web target a GraphQL object can't be held: select its fields, Test.Mutation.{{ ... }}
+  --> web/refused_the_mutation.dang:4:9
+     |
+   2 | 
+   3 | # The import's Mutation held.
+   4 | let m = Test.Mutation
+               ^^^^^^^^^^^^^
+   5 | 
+     |

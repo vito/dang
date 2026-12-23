@@ -1,0 +1,9 @@
+import Test
+
+listUsers: [String!]! {
+  users.{{name}}.map { u => u.name }
+}
+
+shout(s: String!): String! {
+  s.toUpper
+}

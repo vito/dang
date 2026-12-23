@@ -1,0 +1,10 @@
+Error: cannot convert {n: Int!, q: GraphQL.Query[String!]!}! to text: a query is opaque, a request rather than the data it would fetch
+  --> web/opaque_to_string_record.dang:5:13
+     |
+   3 | # A record's fields are all shown, so one holding a Query is refused.
+   4 | update(msg: String!): [String!]! {
+   5 |   [toString({{n: 1, q: serverName}})]
+                   ^^^^^^^^^^^^^^^^^^^^^^^
+   6 | }
+   7 | 
+     |

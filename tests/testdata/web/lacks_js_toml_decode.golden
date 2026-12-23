@@ -1,0 +1,10 @@
+Error: TOML is unavailable on the web target: compiled to JS, there is no TOML encoding or decoding yet
+  --> web/lacks_js_toml_decode.dang:3:13
+     |
+   1 | # TOML.
+   2 | update(msg: String!): [String!]! {
+   3 |   [toString(TOML.decode(msg) :: {{a: Int!}}!)]
+                   ^^^^^^^^^^^^^^^^
+   4 | }
+   5 | 
+     |

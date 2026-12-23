@@ -1,0 +1,10 @@
+Error: this command is never performed: its value is dropped here; a command does nothing until it is emitted: `emit` it
+  --> web/must_use_fetch_without_emit.dang:6:3
+     |
+   4 | # Web's fetch without emit.
+   5 | update(msg: String!): String! emits Cmd[String!] {
+   6 |   fetch(users.{{name}}).map { us => us[0]!.name }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   7 |   msg
+   8 | }
+     |

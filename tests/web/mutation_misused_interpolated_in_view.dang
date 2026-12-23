@@ -1,0 +1,7 @@
+import HTML
+import Test
+
+# Interpolated in a view.
+view: HTML.Node[String!]! {
+  p("added ${Mutation.addUser(name: "x").name}")
+}

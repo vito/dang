@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -56,4 +57,64 @@ func TestCheck(t *testing.T) {
 
 	assert.ErrorContains(t, check(filepath.Join(root, "missing")), "failed to access path")
 	assert.Error(t, check())
+}
+
+// dang check --target checks a module for a target its dang.toml doesn't
+// declare, and asks it to declare nothing: a library's author sees what a
+// build importing it for that target sees.
+func TestCheckTarget(t *testing.T) {
+	schema, err := filepath.Abs("../../tests/gqlserver/schema.graphqls")
+	require.NoError(t, err)
+	module := func(config string) string {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{
+			"dang.toml": config + "\n[imports.Test]\nschema = \"" + filepath.ToSlash(schema) + "\"\n",
+			"main.dang": "import Test\n\npub who: String! {\n  primaryUser.{{name}}.name\n}\n",
+		})
+		return dir
+	}
+	checkFor := func(dir, target string) error {
+		if target == "" {
+			return check(dir)
+		}
+		return check("--target", target, dir)
+	}
+	const queryAsData = "on the web target this is a query, not its data"
+
+	// A script's library, checked for the web.
+	library := module("")
+	require.NoError(t, checkFor(library, ""))
+	require.NoError(t, checkFor(library, "script"))
+	err = checkFor(library, "web")
+	require.ErrorContains(t, err, queryAsData)
+	assert.NotContains(t, err.Error(), "doesn't declare")
+
+	// A web library, checked for a script.
+	library = module("target = \"web\"\n")
+	assert.ErrorContains(t, checkFor(library, ""), queryAsData)
+	assert.ErrorContains(t, checkFor(library, "web"), queryAsData)
+	require.NoError(t, checkFor(library, "script"))
+
+	assert.ErrorContains(t, checkFor(library, "js"), `unknown target "js" (web and script are supported)`)
+}
+
+// Checking a module for the web target says the target is experimental.
+func TestCheckWebTargetNotice(t *testing.T) {
+	web, plain := t.TempDir(), t.TempDir()
+	writeFiles(t, web, map[string]string{"dang.toml": "target = \"web\"\n", "main.dang": "pub x = 1\n"})
+	writeFiles(t, plain, map[string]string{"main.dang": "pub x = 1\n"})
+	stderr := func(args ...string) string {
+		webTargetNoticeOnce = sync.Once{}
+		var out bytes.Buffer
+		cmd := checkCmd()
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&out)
+		cmd.SetArgs(args)
+		require.NoError(t, cmd.ExecuteContext(context.Background()))
+		return out.String()
+	}
+	assert.Equal(t, webTargetNotice+"\n", stderr(web))
+	assert.Equal(t, webTargetNotice+"\n", stderr("--target", "web", plain))
+	assert.Empty(t, stderr(plain))
+	assert.Empty(t, stderr("--target", "script", web))
 }

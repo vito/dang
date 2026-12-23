@@ -1,0 +1,10 @@
+Error: a mutation block holds one selection, not statements: compute what its arguments need outside it
+  --> web/mutation_block_statements.dang:5:3
+     |
+   3 | # A mutation block holds one selection, not statements.
+   4 | pub m = GraphQL.mutation {
+   5 |   let n = "x"
+         ^^^^^^^^^^^
+   6 |   Mutation.removeUser(name: n)
+   7 | }
+     |

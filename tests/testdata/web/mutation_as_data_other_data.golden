@@ -1,0 +1,10 @@
+Error: return type mismatch: declared GraphQL.Mutation[String!]!, inferred GraphQL.Mutation[Boolean!]!
+  --> web/mutation_as_data_other_data.dang:4:34
+     |
+   2 | 
+   3 | # A Mutation of other data.
+   4 | gone: GraphQL.Mutation[String!]! {
+                                        ^
+   5 |   Mutation.removeUser(name: "x")
+   6 | }
+     |

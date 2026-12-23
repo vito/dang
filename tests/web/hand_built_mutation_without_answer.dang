@@ -1,0 +1,25 @@
+import HTML
+import Test
+import Web
+
+# A hand-built "mutation" command that takes no answer.
+type App implements Component[String!] {
+  names: [String!]! = []
+
+  update(msg: String!): App! {
+    emit Cmd("graphql", "mutation", args: Mutation.removeUser(name: msg).request)
+    self
+  }
+
+  view: HTML.Node[String!]! {
+    p(names.join(", "))
+  }
+}
+
+let app = start(App)
+
+let refused = app.dispatch("go").commands rescue {
+  e: Error! => e.message
+}
+print(refused)
+assert { refused == "graphql.mutation is not a command fetch or send made: a GraphQL query is sent with Web's fetch, a mutation with send, never with a Cmd built by hand" }

@@ -1,0 +1,7 @@
+import Test
+
+# A mutation used as a query, or as a mutation of other data, isn't hinted
+# at as data, since no data was wanted. Declared a Query.
+gone: GraphQL.Query[Boolean!]! {
+  Mutation.removeUser(name: "x")
+}

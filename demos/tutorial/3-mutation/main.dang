@@ -1,0 +1,69 @@
+import Demo
+import HTML
+import Web
+
+# What can happen: the name is typed, the form is submitted, the list is
+# asked for, and the server answers, or fails.
+type Draft { name: String! }
+type Add {}
+type Load {}
+type Loaded { names: [String!]! }
+type Failed { message: String! }
+union Msg = Draft | Add | Load | Loaded | Failed
+
+# Everyone's names, as a command: the answer comes back as Loaded.
+let everyone: Cmd[Msg!]! {
+  query { users.{{name}} }.map { users => Loaded(users.map { u => u.name }) }
+}
+
+type People implements Component[Msg!] {
+  names: [String!]! = []
+  draft: String! = ""
+  busy: Boolean! = false
+  error: String! = ""
+
+  update(msg: Msg!): People! {
+    case (msg) {
+      d: Draft! => { draft = d.name }
+      a: Add! => {
+        let name = draft.trimSpace
+        # Every mutation emitted is sent: wait for one to answer before
+        # sending the next.
+        if (!busy and name != "") {
+          busy = true
+          draft = ""
+          error = ""
+          # Create the user, then load the list again to show it.
+          emit mutate {
+            Mutation.createUser(input: CreateUserInput(name: name, email: "${name.toLower}@example.com")).{{id}}
+          }.andThen { created => everyone }.rescuing { err => Failed(err.message) }
+        }
+      }
+      l: Load! => { emit everyone }
+      l: Loaded! => {
+        names = l.names
+        busy = false
+      }
+      f: Failed! => {
+        error = f.message
+        busy = false
+      }
+    }
+    self
+  }
+
+  # HTML's Node, not Demo's: the schema has a Node type too.
+  view: HTML.Node[Msg!]! {
+    section {[
+      form(onSubmit: Add) {[
+        input(value: draft, placeholder: "Name", onInput: Draft),
+        button("Add", disabled: busy),
+      ]},
+      p(error),
+      ul { names.map { name => li(name) } },
+    ]}
+  }
+}
+
+# Start by loading the list.
+let app = start(People, init: Load)

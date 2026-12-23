@@ -1,0 +1,7 @@
+import Test
+
+# run is refused before its argument is checked, so its advice says where a
+# mutation goes too.
+added: String! {
+  GraphQL.run(GraphQL.mutation { Mutation.addUser(name: "x").{{name}} }).name
+}

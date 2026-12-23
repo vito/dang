@@ -1,0 +1,4 @@
+import Test
+
+# Interpolated.
+pub said = "removed: ${Mutation.removeUser(name: "x")}"

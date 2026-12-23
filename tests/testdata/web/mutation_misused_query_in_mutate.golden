@@ -1,0 +1,10 @@
+Error: a mutation block only mutates: users is a query's root field, not a field of the import's Mutation, and is described in a query block (GraphQL.query { ... }, or Web's query { ... })
+  --> web/mutation_misused_query_in_mutate.dang:6:17
+     |
+   4 | # A query in Web's mutate block.
+   5 | update(msg: String!): String! emits Cmd[String!] {
+   6 |   emit mutate { users.{{name}} }.map { us => us[0]!.name }
+                       ^^^^^
+   7 |   msg
+   8 | }
+     |

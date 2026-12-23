@@ -1,0 +1,11 @@
+import Test
+
+# A case arm of a case whose value goes nowhere is dropped.
+update(msg: String!): [String!]! {
+  let names: [String!]! = [msg]
+  case (msg) {
+    "add" => Mutation.addUser(name: msg).{{name}}
+    else => { names = [] }
+  }
+  names
+}

@@ -1,0 +1,12 @@
+target = "web"
+
+# The web target's cases (see TestWeb in web_test.go): a schema to describe
+# queries and mutations of, with no endpoint. Nothing is sent: on the web
+# target a host sends them.
+[imports.Test]
+schema = "./schema.graphqls"
+
+# A library for web apps and scripts alike, declaring no target: it exports
+# queries as data, in query blocks. Dormant unless a case imports it.
+[imports.Users]
+path = "./users"

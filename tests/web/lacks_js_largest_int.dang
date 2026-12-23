@@ -1,0 +1,4 @@
+# The largest Int literal.
+update(msg: String!): [String!]! {
+  [toString(9223372036854775807)]
+}

@@ -1,0 +1,5 @@
+# YAML's encode, selected.
+update(msg: String!): String! {
+  let y = YAML.{{encode}}
+  msg
+}

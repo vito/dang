@@ -1,0 +1,6 @@
+import Test
+
+# A query field beside a mutation.
+pub m = GraphQL.mutation {
+  {{gone: Mutation.removeUser(name: "x"), left: users.{{name}}}}
+}

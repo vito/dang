@@ -1,0 +1,6 @@
+import Test
+
+# Nor a record holding one.
+update(msg: String!): [String!]! {
+  [JSON.encode({{q: serverName, n: 1}})]
+}

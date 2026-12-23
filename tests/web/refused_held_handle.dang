@@ -1,0 +1,4 @@
+import Test
+
+# A GraphQL object held.
+let u = user(name: "x")

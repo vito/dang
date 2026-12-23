@@ -1,0 +1,6 @@
+import Test
+
+# A mutation block holds a selection from the import's Mutation, and a query
+# block one from its root fields: each names the other where it finds its
+# fields. A query field in a mutation block.
+pub m = GraphQL.mutation { users.{{name}} }

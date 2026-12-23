@@ -1,0 +1,50 @@
+import HTML
+import Test
+import Web
+
+# A web app's mutation command holds the Mutation's request, for its host to
+# send, and makes its message of the response; the runtime gives a host the
+# request of a pending one as it does a query's, and nothing in the app sends
+# anything.
+type App implements Component[String!] {
+  names: [String!]! = []
+
+  update(msg: String!): App! {
+    if (msg == "add") {
+      emit send(Mutation.addUser(name: msg).{{name}}).map { u => "added ${u.name}" }.rescuing { e => "failed: ${e.message}" }
+    } else {
+      names += [msg]
+    }
+    self
+  }
+
+  view: HTML.Node[String!]! {
+    p(names.join(", "))
+  }
+}
+
+let app = start(App)
+
+let request = '{"api":"Test","query":"mutation Mutation($v0: String!) { f0: addUser(name: $v0) { name } }","variables":{"v0":"add"},"operationName":"Mutation"}'
+
+assert {
+  app.dispatch("add").commands == '[{"id":1,"module":"graphql","name":"mutation","args":"{\"api\":\"Test\",\"query\":\"mutation Mutation($v0: String!) { f0: addUser(name: $v0) { name } }\",\"variables\":{\"v0\":\"add\"},\"operationName\":\"Mutation\"}"}]'
+}
+
+# Pending, its request is the host's to read; answered, it is gone, and a
+# second answer changes nothing and sends nothing.
+assert { app.dispatch("add").request(1) == request }
+
+let answered = app.dispatch("add").answer(1, "{\"data\": {\"f0\": {\"name\": \"ann\"}}}")
+
+assert { answered.request(1) == null }
+assert { answered.html.contains(">added ann</p>") }
+
+let again = answered.answer(1, "{\"data\": {\"f0\": {\"name\": \"bo\"}}}")
+
+assert { again.html.contains(">added ann</p>") }
+assert { again.commands == "[]" }
+
+let failed = app.dispatch("add").answer(1, "{\"data\": null, \"errors\": [{\"message\": \"taken\"}]}")
+
+assert { failed.html.contains(">failed: taken</p>") }

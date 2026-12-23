@@ -1,0 +1,11 @@
+Error: on the web target a GraphQL object can't be held, and `Mutation.addUser(name: "x")!` is a Test.User! reached through a mutation, held before its data is selected
+  --> web/held_mutation_asserted_parenthesized.dang:4:14
+     |
+   2 | 
+   3 | # A `!` in parentheses of its own, selected from after them.
+   4 | pub added = (Mutation.addUser(name: "x")!).name
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | 
+     |
+     = hint: drop the parentheses, `Mutation.f(...)!.{{ ... }}`: a `!` directly before a selection asserts the data selected, but in parentheses it ends the expression at the object
+     = docs: https://danglang.org/interop#graphql-mutations

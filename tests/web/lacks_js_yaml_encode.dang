@@ -1,0 +1,4 @@
+# YAML, encoding.
+update(msg: String!): [String!]! {
+  [YAML.encode({{a: 1}})]
+}

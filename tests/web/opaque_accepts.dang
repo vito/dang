@@ -1,0 +1,22 @@
+import Test
+import Web
+
+# What an operation holds is read through its members, which are text, and
+# its data once decoded.
+
+request(msg: String!): [String!]! {
+  [users.{{name}}.request, toString(serverName.document)]
+}
+
+decoded(msg: String!): [String!]! {
+  [toString(serverName.decode(msg))]
+}
+
+fetched(msg: String!): String! emits Cmd[String!] {
+  emit fetch(serverName).map { s => toString(s) }
+  msg
+}
+
+apiCompared(msg: String!): [String!]! {
+  if (serverName.api == "Test") { [] } else { [msg] }
+}

@@ -1,0 +1,9 @@
+Error: a mutation block only describes what to change, and .name computes with the data (a {name: String!}!): compute with it in .map
+  --> web/mutation_block_computes.dang:5:28
+     |
+   3 | # A mutation block only describes what to change, not what to compute with
+   4 | # the data.
+   5 | pub m = GraphQL.mutation { Mutation.addUser(name: "x").{{name}}.name }
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   6 | 
+     |

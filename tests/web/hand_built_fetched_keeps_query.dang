@@ -1,0 +1,32 @@
+import HTML
+import Test
+import Web
+
+# A command fetch made stays the query it was made of, whatever its public
+# fields are set to after: both hosts are handed that query's request, and
+# the runtime waits for its answer.
+type App implements Component[String!] {
+  names: [String!]! = []
+
+  update(msg: String!): App! {
+    let c = fetch(serverName).map { s => s }
+    c.args = Mutation.removeUser(name: msg).request
+    c.name = "mutation"
+    c.module = "storage"
+    c.answers = false
+    emit c
+    self
+  }
+
+  view: HTML.Node[String!]! {
+    p(names.join(", "))
+  }
+}
+
+let app = start(App)
+
+let query = '{"api":"Test","query":"query Query { f0: serverName }","variables":{},"operationName":"Query"}'
+let r = app.dispatch("go")
+print(r.commands)
+assert { r.commands == '[{"id":1,"module":"graphql","name":"query","args":"{\"api\":\"Test\",\"query\":\"query Query { f0: serverName }\",\"variables\":{},\"operationName\":\"Query\"}"}]' }
+assert { r.request(1) == query }

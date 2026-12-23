@@ -1,0 +1,9 @@
+Error: Test.CreateUserInput has no field "nmae"
+  --> web/input_unknown_field.dang:4:67
+     |
+   2 | 
+   3 | # A field the input hasn't.
+   4 | pub m = Mutation.createUser(input: {{name: "a", email: "b", nmae: "c"}}).{{name}}
+                                                                         ^^^
+   5 | 
+     |

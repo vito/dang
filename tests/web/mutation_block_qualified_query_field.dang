@@ -1,0 +1,4 @@
+import Test
+
+# A qualified query field in a mutation block.
+pub m = GraphQL.mutation { Test.serverName }

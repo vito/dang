@@ -1,0 +1,9 @@
+Error: addUser is a GraphQL object, not data: select its fields, Mutation.addUser(name: "x").{{ ... }}
+  --> web/mutation_block_unselected_object.dang:4:28
+     |
+   2 | 
+   3 | # An object without a selection.
+   4 | pub m = GraphQL.mutation { Mutation.addUser(name: "x") }
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | 
+     |
