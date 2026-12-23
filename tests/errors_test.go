@@ -410,9 +410,10 @@ let parcel: Parcel! = Ok
 	formatted, err := dang.FormatFile([]byte(source))
 	require.NoError(t, err)
 	require.Contains(t, formatted, "import Alpha\nimport Beta")
+	checks := []func(context.Context, string, bool) (dang.ValueScope, error){dang.DeclareDir, dang.RunDir}
 	for _, src := range []string{source, formatted} {
 		writeTree(t, root, map[string]string{"main.dang": src})
-		for _, check := range []func(context.Context, string, bool) (dang.ValueScope, error){dang.DeclareDir, dang.RunDir} {
+		for _, check := range checks {
 			_, err := check(ctx, root, false)
 			require.Error(t, err)
 			msg := err.Error()
@@ -423,6 +424,31 @@ let parcel: Parcel! = Ok
 			require.Equal(t, 1, strings.Count(msg, "qualify it:"), msg)
 		}
 	}
+
+	// A nested type shadows both imports throughout the body, including
+	// the signatures of methods that precede it.
+	const method = "  use(b: Box!): Box! { b }\n"
+	const nested = "  type Box {}\n"
+	for _, body := range []string{method + nested, nested + method, "self {\n" + method + nested + "}\n"} {
+		writeTree(t, root, map[string]string{"main.dang": "import Alpha\nimport Beta\ntype Square implements Shape {\n" + body + "}\n"})
+		for _, check := range checks {
+			_, err := check(ctx, root, false)
+			require.ErrorContains(t, err, `ambiguous reference to "Shape"`)
+			require.NotContains(t, err.Error(), "inference errors:")
+		}
+	}
+
+	// A real typo should see the same suggestion at both phases.
+	writeTree(t, root, map[string]string{"main.dang": `import Beta
+import Alpha
+type Square implements Shape {
+  use(b: Innr!): Int! { 1 }
+  type Inner {}
+}
+`})
+	_, err = dang.RunDir(ctx, root, false)
+	require.ErrorContains(t, err, `did you mean "Inner"?`)
+	require.Equal(t, 1, strings.Count(err.Error(), `type "Innr" not found`))
 
 	// A bad reference alongside the ambiguity must still be diagnosed, even
 	// when (like a missing union member) it's only checked by Infer.

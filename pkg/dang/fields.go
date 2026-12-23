@@ -1014,6 +1014,23 @@ func validateStaticForms(block *Block) error {
 	return nil
 }
 
+// Hoist directly into the member scope (Block.Hoist would clone it).
+// As in InferFormsWithPhases, nested types shadow imports throughout the
+// body. Register all their names before resolving any field or method, even
+// when recovering from an error in the enclosing declaration.
+func hoistMemberSignatures(ctx context.Context, forms []Node, scope TypeScope, fresh hm.Fresher, errs *InferenceErrors) {
+	for _, typesFirst := range []bool{true, false} {
+		for _, form := range forms {
+			if (classifyForm(form) == phaseType) != typesFirst {
+				continue
+			}
+			if h, ok := form.(Hoister); ok {
+				errs.Add(h.Hoist(ctx, scope, fresh, 0))
+			}
+		}
+	}
+}
+
 // hoistStatics registers the schemes of a type's static members (declared in
 // self { } blocks) onto its meta-type. The meta scope's lexical fallback is the
 // enclosing scope, so statics may reference outer types and the type's own name
@@ -1031,12 +1048,10 @@ func hoistStatics(ctx context.Context, instanceType *Type, block *Block, env hm.
 	// self inside a static resolves to the type-object (the statics namespace).
 	meta.SetDynamicScopeType(hm.NonNullType{Type: meta})
 	metaScope := &OverlayTypeScope{primary: meta, lexical: env.(TypeScope)}
-	for _, form := range forms {
-		if hoister, ok := form.(Hoister); ok {
-			if err := hoister.Hoist(ctx, metaScope, fresh, 0); err != nil {
-				return err
-			}
-		}
+	var errs InferenceErrors
+	hoistMemberSignatures(ctx, forms, metaScope, fresh, &errs)
+	if errs.HasErrors() {
+		return &errs
 	}
 	return nil
 }
@@ -1193,20 +1208,10 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	selfType := hm.NonNullType{Type: object.selfInstance()}
 	object.SetDynamicScopeType(selfType)
 
-	// Hoist body forms directly (not via Block.Hoist which clones the env)
-	// to register method signatures on the object module. This enables
-	// forward references between types defined in any order. We hoist at
-	// pass 0 so that FunDecl.Hoist registers signatures and
-	// FieldDecl.Hoist registers typed field declarations.
-	bodyForms := c.bodyFormsWithoutNew()
-	for _, form := range bodyForms {
-		if hoister, ok := form.(Hoister); ok {
-			errs.Add(hoister.Hoist(ctx, inferTypeScope, fresh, 0))
-		}
-	}
+	hoistMemberSignatures(ctx, c.bodyFormsWithoutNew(), inferTypeScope, fresh, &errs)
 
 	// Hoist static members (self { } blocks) onto the object's meta-type.
-	errs.Add(hoistStatics(withoutTypeDeclParams(ctx, object, c.TypeParams), object, c.Value, env, fresh))
+	errs.addTypeErrors(hoistStatics(withoutTypeDeclParams(ctx, object, c.TypeParams), object, c.Value, env, fresh))
 	if errs.HasErrors() {
 		return &errs
 	}
