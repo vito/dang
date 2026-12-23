@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m return type mismatch: cannot use Box! as Box!: Box is structurally compatible with Box but Box is not declared as an implementation
+  [2m[34m--> errors/forward_nested_identity.dang:5:25[0m
+ [2m    |[0m
+ [2m  3 | [0m
+ [2m  4 | type Reader {[0m
+ [2m[34m[1m  5 | [0m  read(o: Outer!): Box! { o.make }
+[2m                               [31m^^^^^^^^^^[0m
+ [2m  6 | [0m
+ [2m  7 |   fromStatic: Box! { Outer.create }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m return type mismatch: cannot use Box! as Box!: Box is structurally compatible with Box but Box is not declared as an implementation
+  [2m[34m--> errors/forward_nested_identity.dang:7:20[0m
+ [2m    |[0m
+ [2m  5 |   read(o: Outer!): Box! { o.make }[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0m  fromStatic: Box! { Outer.create }
+[2m                          [31m^^^^^^^^^^^^^^^^[0m
+ [2m  8 | }[0m
+ [2m  9 | [0m
+ [2m    |[0m
+

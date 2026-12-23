@@ -1,0 +1,43 @@
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use Bad! as Box!:
+  - field "label": type Int! is not compatible with String!
+  [2m[34m--> errors/forward_nested_interface.dang:6:36[0m
+ [2m    |[0m
+ [2m  4 | [0m
+ [2m  5 | type Reader {[0m
+ [2m[34m[1m  6 | [0m  read(o: Outer!): String! { o.use(Bad) }
+[2m                                          [31m^^^[0m
+ [2m  7 | [0m
+ [2m  8 |   viaResult(o: Outer!): String! { o.make.read(Bad) }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use Bad! as Box!:
+  - field "label": type Int! is not compatible with String!
+  [2m[34m--> errors/forward_nested_interface.dang:8:47[0m
+ [2m    |[0m
+ [2m  6 |   read(o: Outer!): String! { o.use(Bad) }[0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0m  viaResult(o: Outer!): String! { o.make.read(Bad) }
+[2m                                                     [31m^^^[0m
+ [2m  9 | [0m
+ [2m 10 |   fromStatic: String! { Outer.useStatic(Bad) }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use Bad! as Box!:
+  - field "label": type Int! is not compatible with String!
+  [2m[34m--> errors/forward_nested_interface.dang:10:41[0m
+ [2m    |[0m
+ [2m  8 |   viaResult(o: Outer!): String! { o.make.read(Bad) }[0m
+ [2m  9 | [0m
+ [2m[34m[1m 10 | [0m  fromStatic: String! { Outer.useStatic(Bad) }
+[2m                                               [31m^^^[0m
+ [2m 11 | }[0m
+ [2m 12 | [0m
+ [2m    |[0m
+

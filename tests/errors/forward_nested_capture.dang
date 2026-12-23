@@ -1,0 +1,33 @@
+# Publishing Outer's members for readers must not make its own nested
+# Box visible to the constructor. It captures a different t for each call.
+type Nest {
+  type Outer[t] {
+    x: t!
+    box: Box! = Box
+    type Box { value: t! = x }
+
+    read: t! { box.value }
+  }
+
+  # Qualification must not expose a constructor's own member types either.
+  type Qualified {
+    box: Qualified.Box!
+    type Box {}
+  }
+
+  # The implements arguments are still part of the header.
+  type Obj implements Show[Obj.Box] {
+    type Box {}
+
+    show: Box! { Box }
+  }
+
+  test: String! {
+    let box = Outer(1).box
+    Outer("hello", box).read
+  }
+}
+
+interface Show[t] { show: t! }
+
+print(Nest.test.length)

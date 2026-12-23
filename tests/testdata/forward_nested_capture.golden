@@ -1,0 +1,40 @@
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m type "Box" not found
+  [2m[34m--> errors/forward_nested_capture.dang:6:10[0m
+ [2m    |[0m
+ [2m  4 |   type Outer[t] {[0m
+ [2m  5 |     x: t![0m
+ [2m[34m[1m  6 | [0m    box: Box! = Box
+[2m                [31m^^^[0m
+ [2m  7 |     type Box { value: t! = x }[0m
+ [2m  8 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m type "Box" not found in Qualified
+  [2m[34m--> errors/forward_nested_capture.dang:14:10[0m
+ [2m    |[0m
+ [2m 12 |   # Qualification must not expose a constructor's own member types either.[0m
+ [2m 13 |   type Qualified {[0m
+ [2m[34m[1m 14 | [0m    box: Qualified.Box!
+[2m                [31m^^^^^^^^^^^^^[0m
+ [2m 15 |     type Box {}[0m
+ [2m 16 |   }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m type "Box" not found in Obj
+  [2m[34m--> errors/forward_nested_capture.dang:19:28[0m
+ [2m    |[0m
+ [2m 17 | [0m
+ [2m 18 |   # The implements arguments are still part of the header.[0m
+ [2m[34m[1m 19 | [0m  type Obj implements Show[Obj.Box] {
+[2m                                  [31m^^^^^^^[0m
+ [2m 20 |     type Box {}[0m
+ [2m 21 | [0m
+ [2m    |[0m
+

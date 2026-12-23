@@ -18,4 +18,92 @@ type Greeter {
 assert("forward-referenced object") { App.greet == "Hello, world!" }
 assert("direct usage still works") { Greeter("dang").hello == "Hello, dang!" }
 
+# Publishing nested members must not run constructors early. The defaults
+# need the later enclosing field; Deferred needs Later's types.
+type Annotated { y: Int! = 1 }
+
+type Reader {
+  read(o: Enclosing!): Int! { o.make.y }
+}
+
+type Enclosing {
+  make: Annotated! { Annotated }
+
+  type Inner { pub y = x }
+  type Annotated { y: Int! = x }
+  type Deferred { item: Later.Item! }
+  x: Int! = 42
+
+  get: Int! { Inner.y }
+}
+
+type Later { type Item {} }
+
+assert { Reader.read(Enclosing) == 42 }
+assert { Enclosing.get == 42 }
+
+# A forward read of a nested result checks no later body early. Mid reads
+# Early's inferred statics, which exist only once Early's body is checked.
+type Early {
+  read(o: Late!): Int! { o.make.label }
+
+  limit: Int! = 1
+
+  self {
+    pub limit = 1 + 1
+    pub sv = 1 + 1
+  }
+}
+
+type Mid {
+  sv: Int! { Early.sv }
+
+  limit: Int! { Early.limit }
+}
+
+type Late {
+  make: Annotated! { Annotated }
+
+  type Annotated {
+    label: Int! = 2
+    pub extra = 1 + 1
+  }
+}
+
+assert { Early.read(Late) == 2 }
+assert { Mid.sv == 2 }
+assert { Mid.limit == 2 }
+
+# Imports in either member scope are in scope for nested declarations.
+type Shapes {
+  import Lib
+
+  type Tile implements Shape {
+    square: Lib.Square! = Lib.Square
+
+    area: Int! { square.area }
+  }
+
+  union Choice = Tile | Square
+
+  self {
+    import Lib
+
+    type Tile implements Shape {
+      square: Lib.Square! = Lib.Square(3)
+
+      area: Int! { square.area }
+    }
+
+    union Choice = Tile | Square
+
+    staticArea: Int! { Tile.area }
+  }
+
+  instanceArea: Int! { Tile.area }
+}
+
+assert { Shapes.instanceArea == 4 }
+assert { Shapes.staticArea == 9 }
+
 print("Object forward reference test passed!")

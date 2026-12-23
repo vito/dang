@@ -1,0 +1,30 @@
+type Later {
+  type Item { label: Int! = 2 }
+
+  item: Item! { Item }
+}
+
+assert { Before.fromInterface(Contract) == 2 }
+assert { Before.later(Result) == 2 }
+assert { Before.laterArg == 2 }
+assert { Mid.get == 2 }
+
+type After {
+  read(o: Outer!): Int! { o.make.label }
+
+  reversed(o: Reversed!): Int! { o.make.label }
+
+  fromStatic: Int! { Outer.create.label }
+
+  reversedStatic: Int! { Reversed.create.label }
+}
+
+assert { Box.label == 1 }
+assert { Before.read(Outer) == 2 }
+assert { After.read(Outer) == 2 }
+assert { Before.reversed(Reversed) == 2 }
+assert { After.reversed(Reversed) == 2 }
+assert { Before.fromStatic == 2 }
+assert { After.fromStatic == 2 }
+assert { Before.reversedStatic == 2 }
+assert { After.reversedStatic == 2 }

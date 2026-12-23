@@ -246,6 +246,10 @@ type Type struct {
 	interfaces   []TypeScope // Interfaces this type implements
 	implementers []TypeScope // Types that implement this interface (for interface modules)
 
+	// An interface with outstanding field signatures cannot be satisfied
+	// by shape until they resolve (see InterfaceDecl.hoistFields).
+	incompleteContract bool
+
 	// Narrowed projections (inline fragment selections) create modules
 	// with a subset of fields.  Canonical points back to the full type
 	// so that runtime type matching can use identity instead of names.
