@@ -44,7 +44,8 @@ the server handles.
 An app that queries no GraphQL needs no server: dang build --target web
 writes it as a static site.`,
 		Example: `  dang serve demos/web/todo
-  dang serve --server --addr :8080 demos/web/counters`,
+  dang serve --server --addr :8080 demos/web/counters
+  GITHUB_TOKEN=$(gh auth token) dang serve demos/ghdash`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			noteWebTarget(cmd.ErrOrStderr())

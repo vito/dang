@@ -78,28 +78,13 @@ func TestHostServer(t *testing.T) {
 
 // An app's own style.css replaces the default.
 func TestHostAppStyle(t *testing.T) {
-	// The todo app, with a style.css of its own.
-	dir := t.TempDir()
-	for _, name := range []string{"dang.toml", "main.dang"} {
-		src, err := os.ReadFile(filepath.Join(appDir("todo"), name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), src, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	const want = "body { color: rebeccapurple; }\n"
-	if err := os.WriteFile(filepath.Join(dir, "style.css"), []byte(want), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	host, err := NewHost(context.Background(), dir, Options{Server: true, Logf: t.Logf})
+	host := newHost(t, "../ghdash", Options{Server: true})
+	want, err := os.ReadFile(filepath.Join(appDir("../ghdash"), "style.css"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(host.Close)
-	if got := get(t, host, "/style.css", "text/css"); got != want {
-		t.Errorf("style.css isn't the app's")
+	if got := get(t, host, "/style.css", "text/css"); got != string(want) {
+		t.Errorf("style.css isn't ghdash's")
 	}
 }
 

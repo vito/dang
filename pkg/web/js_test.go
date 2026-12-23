@@ -37,6 +37,10 @@ type jsScript struct {
 	// clock is when the host's clock starts, in unix ms, if not at
 	// fakeClockStart.
 	clock int64
+	// github says the app queries GitHub, which a fakeGitHub answers;
+	// githubFail is a search it fails (see fakeGitHub.fail).
+	github     bool
+	githubFail string
 
 	// maxRequests, if set, is how many GraphQL requests the script's
 	// queries may send in all.
@@ -318,6 +322,9 @@ func (cc countingClient) MakeRequest(ctx context.Context, req *graphql.Request, 
 // commands it starts with.
 func startServer(t testing.TB, script jsScript) *serverRun {
 	t.Helper()
+	if script.github {
+		useFakeGitHub(t, script.githubFail)
+	}
 	ctx := context.Background()
 	mod, err := dang.LoadDir(ctx, appDir(script.app), dang.LoadOptions{})
 	if err != nil {
@@ -437,6 +444,9 @@ func jsLog(t *testing.T, node string, script jsScript) ([]string, int) {
 // proxy itself.
 func jsRun(t *testing.T, node string, script jsScript) ([]string, *requestCounter) {
 	t.Helper()
+	if script.github {
+		useFakeGitHub(t, script.githubFail)
+	}
 	queries := &dang.QueryManifest{}
 	js, err := dang.CompileJS(context.Background(), appDir(script.app), dang.JSOptions{Queries: queries})
 	if err != nil {

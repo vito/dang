@@ -47,6 +47,7 @@ func benchVisitor(b *testing.B, dir string) (func(version int, path, typ, value 
 var benchApps = []struct{ name, dir string }{
 	{"todo", "todo"},
 	{"counters", "counters"},
+	{"ghdash", "../ghdash"},
 }
 
 // BenchmarkLoad measures what a server pays once per app: loading and
@@ -109,6 +110,16 @@ func BenchmarkServerEvent(b *testing.B) {
 		for b.Loop() {
 			fire(version(), fmt.Sprintf("1.%d.0.2", i%2), "click", "", false)
 			i++
+		}
+	})
+	// Expanding and collapsing a PR's details, once the data is loaded
+	// (version 5, see ghdashSteps): the whole dashboard is viewed again.
+	b.Run("ghdash/expand", func(b *testing.B) {
+		r := startServer(b, jsScript{app: "../ghdash", github: true, clock: ghdashClock})
+		version := 5
+		for b.Loop() {
+			r.event(b, jsEvent{Version: version, Path: "4.1.15.0.0", Type: "click"})
+			version++
 		}
 	})
 }

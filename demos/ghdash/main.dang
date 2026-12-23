@@ -1,0 +1,352 @@
+import HTML
+import Web
+
+# ghdash (github.com/vito/ghdash) as a Dang component: a dashboard of my open
+# pull requests, grouped by repository and stack, with what each needs, and
+# what I merged lately, from GitHub's GraphQL API (github.dang). It keeps
+# itself fresh: it asks for the time every second, and loads again a minute
+# after the last load, unless told not to.
+
+"""
+Which PRs the KPI tiles filter the list to.
+"""
+enum StateFilter {
+  ALL
+  ATTENTION
+  AWAITING
+  READY
+  DRAFTS
+}
+
+type Filters {
+  """
+  Words a PR's title, repository, #number or branches must all contain, as
+  typed (trimmed when matched).
+  """
+  q: String! = ""
+
+  """
+  The one repository to show, or "" for all of them.
+  """
+  repo: String! = ""
+
+  drafts: Boolean! = true
+  merged: Boolean! = true
+  state: StateFilter! = StateFilter.ALL
+}
+
+"""
+A notice above the dashboard: an error, or progress while loading.
+"""
+type Banner {
+  text: String!
+  progress: Boolean! = false
+}
+
+"""
+A load in progress: my open PRs (in repo, or all of them if it's ""), page
+by page, then for all of them, the merge history, page by page. What the
+pages brought so far adds up here until the last one.
+"""
+type Load {
+  repo: String! = ""
+  searches: Searches!
+
+  """
+  The page of open PRs loading, or the last of them once history is.
+  """
+  page: Int! = 1
+
+  """
+  The page of the merge history loading, or 0 before it is.
+  """
+  historyPage: Int! = 0
+
+  login: String! = ""
+  mine: [PR!]! = []
+  mineTotal: Int! = 0
+  merged: [MergedPR!]! = []
+  mergedTotal: Int! = 0
+  history: [DateTime!]! = []
+  historyTotal: Int! = 0
+
+  progress: String! {
+    if (historyPage == 0) {
+      "loading open PRs · page ${page}"
+    } else {
+      "loading merge history · page ${historyPage}"
+    }
+  }
+
+  model: Model! {
+    Model(
+      login: login,
+      mine: mine,
+      merged: merged,
+      history: history,
+      historyTotal: orElse(historyTotal, history.length),
+      totals: Totals(mine: mineTotal, merged: mergedTotal),
+    )
+  }
+}
+
+# The messages: the clock's, data arriving, and the view's.
+
+"""
+The message the app starts with.
+"""
+type Begin {}
+
+"""
+A timer went off: time to ask the time again.
+"""
+type Tick {}
+
+"""
+The host's answer to now: the time, and the visitor's UTC offset.
+"""
+type Ticked { time: DateTime!; offsetMinutes: Int! }
+
+"""
+The auto-refresh setting stored by an earlier visit, if any.
+"""
+type AutoLoaded { saved: String }
+
+type SetAuto { on: Boolean! }
+type Refresh {}
+type RefreshRepo { repo: String! }
+
+"""
+A page of my open PRs (in repo, or all of them if it's ""), with who I am
+and what I merged lately; next is the cursor of the page after, if any.
+"""
+type MinePage {
+  repo: String!
+  login: String!
+  prs: [PR!]!
+  total: Int!
+  next: String
+  merged: [MergedPR!]!
+  mergedTotal: Int!
+}
+
+type HistoryPage { merges: [DateTime!]!; total: Int!; next: String }
+
+"""
+A load failed: of repo, or of everything if it's "".
+"""
+type Failed { repo: String!; message: String! }
+
+type Pick { filter: StateFilter! }
+type Search { text: String! }
+type PickRepo { repo: String! }
+type ShowDrafts { on: Boolean! }
+type ShowMerged { on: Boolean! }
+type Expand { key: String! }
+
+union Msg = Begin | Tick | Ticked | AutoLoaded | SetAuto | Refresh | RefreshRepo | MinePage | HistoryPage | Failed | Pick | Search | PickRepo | ShowDrafts | ShowMerged | Expand
+
+"""
+How long after a load the dashboard loads again, with auto-refresh on.
+"""
+let refreshEvery = 60 * DateTime.second
+
+"""
+Where the auto-refresh setting is stored, as ghdash stores it.
+"""
+let autoRefreshKey = "ghdash-auto-refresh"
+
+type Dash implements Component[Msg!] {
+  """
+  The data shown, once loaded.
+  """
+  model: Model = null
+
+  """
+  The time at the last tick, null until the host first answers, and the
+  visitor's UTC offset.
+  """
+  time: DateTime = null
+  offsetMinutes: Int! = 0
+
+  """
+  When the data shown was loaded.
+  """
+  loadedAt: DateTime = null
+
+  """
+  When the last load of everything ended, loaded or failed: the next starts
+  a minute after, with auto-refresh on.
+  """
+  settledAt: DateTime = null
+
+  auto: Boolean! = true
+
+  """
+  The load of everything in progress, if any.
+  """
+  load: Load = null
+
+  """
+  The loads of single repositories in progress (a stack's refresh button).
+  """
+  repoLoads: [Load!]! = []
+
+  banner: Banner = null
+  filters: Filters! = Filters
+
+  """
+  The keys of the PRs showing their details.
+  """
+  expanded: [String!]! = []
+
+  update(msg: Msg!): Dash! {
+    case (msg) {
+      b: Begin! => {
+        emit loadItem(autoRefreshKey) { saved => AutoLoaded(saved) }
+        emit now { at, offset => Ticked(at, offset) }
+      }
+      t: Tick! => emit now { at, offset => Ticked(at, offset) }
+      t: Ticked! => {
+        time = t.time
+        offsetMinutes = t.offsetMinutes
+        # Tick again on the next second.
+        emit after(DateTime.second - t.time.unixMs % DateTime.second, Tick)
+        let last = settledAt
+        if (load == null and (last == null or auto and t.time.since(last) >= refreshEvery)) {
+          return loading
+        }
+      }
+      a: AutoLoaded! => { auto = a.saved != "off" }
+      s: SetAuto! => {
+        auto = s.on
+        # Count a minute from now, as ghdash does.
+        if (auto and settledAt != null) { settledAt = time }
+        emit saveItem(autoRefreshKey, if (auto) { "on" } else { "off" })
+      }
+      r: Refresh! => {
+        if (load == null) { return loading }
+      }
+      r: RefreshRepo! => {
+        let now = time
+        if (now != null and !refreshing(r.repo)) {
+          let l = Load(repo: r.repo, searches: searches(now, offsetMinutes, r.repo))
+          repoLoads += [l]
+          emit minePage(l.repo, l.searches, null)
+        }
+      }
+      p: MinePage! => {
+        let l = if (p.repo == "") { load } else {
+          repoLoads.find { l => l.repo == p.repo }
+        }
+        # An answer for a load that ended already (it can't be cancelled).
+        if (l == null) { return self }
+        l.login = p.login
+        l.mine += p.prs
+        l.mineTotal = p.total
+        l.merged = p.merged
+        l.mergedTotal = p.mergedTotal
+        let cursor = p.next
+        if (cursor != null) {
+          l.page += 1
+          emit minePage(l.repo, l.searches, cursor)
+        } else if (l.repo == "") {
+          l.historyPage = 1
+          emit historyPage(l.searches, null)
+        }
+        if (l.repo == "") {
+          load = l
+          banner = Banner("Refreshing… ${l.progress}", progress: true)
+        } else if (cursor != null) {
+          repoLoads = repoLoads.map { o => if (o.repo == l.repo) { l } else { o } }
+        } else {
+          repoLoads = repoLoads.reject { o => o.repo == l.repo }
+          let m = model
+          if (m != null) {
+            let others = m.mine.reject { pr => pr.repo == l.repo }
+            # The total counts the repository's PRs anew too.
+            m.totals.mine += l.mineTotal - (m.mine.length - others.length)
+            m.mine = others + l.mine
+            model = m
+          }
+          if (load == null) { banner = null }
+        }
+      }
+      h: HistoryPage! => {
+        let l = load
+        if (l == null) { return self }
+        l.history += h.merges
+        l.historyTotal = h.total
+        let cursor = h.next
+        if (cursor != null) {
+          l.historyPage += 1
+          load = l
+          banner = Banner("Refreshing… ${l.progress}", progress: true)
+          emit historyPage(l.searches, cursor)
+        } else {
+          model = l.model
+          load = null
+          loadedAt = time
+          settledAt = time
+          banner = null
+        }
+      }
+      f: Failed! => {
+        if (f.repo == "") {
+          load = null
+          settledAt = time
+          let stale = if (model != null) { " — showing last good data." } else { "" }
+          banner = Banner("${f.message}${stale}")
+        } else {
+          repoLoads = repoLoads.reject { o => o.repo == f.repo }
+          banner = Banner("Could not refresh ${f.repo}: ${f.message}")
+        }
+      }
+      p: Pick! => {
+        filters.state = if (filters.state == p.filter) {
+          StateFilter.ALL
+        } else {
+          p.filter
+        }
+      }
+      s: Search! => { filters.q = s.text }
+      r: PickRepo! => { filters.repo = r.repo }
+      d: ShowDrafts! => { filters.drafts = d.on }
+      m: ShowMerged! => { filters.merged = m.on }
+      e: Expand! => {
+        expanded = if (expanded.contains(e.key)) {
+          expanded.reject { k => k == e.key }
+        } else {
+          expanded + [e.key]
+        }
+      }
+    }
+    self
+  }
+
+  """
+  The dashboard loading everything, as of the last tick (the searches say
+  since when merges count).
+  """
+  let loading: Dash! emits Cmd[Msg!] {
+    let now = time
+    if (now == null) { return self }
+    let l = Load(searches: searches(now, offsetMinutes, ""))
+    load = l
+    banner = Banner("Refreshing… ${l.progress}", progress: true)
+    emit minePage("", l.searches, null)
+    self
+  }
+
+  """
+  Whether repo's refresh button was pressed and it hasn't loaded yet.
+  """
+  refreshing(repo: String!): Boolean! { repoLoads.any { l => l.repo == repo } }
+
+  view: Node[Msg!]! { page(self) }
+}
+
+"""
+The app the host serves: each visitor gets their own dashboard.
+"""
+let app = start(Dash, init: Begin)
