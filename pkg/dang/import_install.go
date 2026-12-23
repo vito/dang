@@ -196,12 +196,23 @@ func enumValueProvider(importName, enumName string) string {
 // names provide (see CheckValueConflict). Each provider is an import, or, for
 // an enum value, its enum (see enumValueProvider).
 func ambiguousValueError(name string, providers []string) error {
+	return ambiguousValueErrorIn("", name, providers)
+}
+
+// ambiguousValueErrorIn is ambiguousValueError for a member name selected
+// from receiver (see selectedValueConflicts): the receiver names the scope
+// the imports were made in, not one of them.
+func ambiguousValueErrorIn(receiver, name string, providers []string) error {
 	what := "imports"
 	if !slices.ContainsFunc(providers, func(p string) bool { return !strings.Contains(p, ".") }) {
 		what = "enums"
 	}
+	in := ""
+	if receiver != "" {
+		in = " in " + receiver
+	}
 	// Sorted, so the imports' order doesn't change the message.
-	return fmt.Errorf("ambiguous reference to %q: provided by %s %v", name, what, slices.Sorted(slices.Values(providers)))
+	return fmt.Errorf("ambiguous reference to %q%s: provided by %s %v", name, in, what, slices.Sorted(slices.Values(providers)))
 }
 
 // isUnqualifiedEnumValue reports whether name, a public binding of an enum,

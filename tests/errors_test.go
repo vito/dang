@@ -527,6 +527,109 @@ union Result[a] = Alt[Box] | Unknown
 	}
 }
 
+// TestAmbiguousQualifiedRefs checks a qualifier naming a type whose body
+// imports two providers of a name: it names that scope, not a provider, so
+// the name is as ambiguous there as unqualified within the body, in type
+// and value position, whatever the imports' order.
+func (DangSuite) TestAmbiguousQualifiedRefs(ctx context.Context, t *testctx.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"dang.toml":    "[imports.Alpha]\npath = \"./a\"\n[imports.Beta]\npath = \"./b\"\n",
+		"a/types.dang": "type Box { value: Int! = 1 }\n",
+		"b/types.dang": "type Box { value: Int! = 2 }\n",
+	})
+	const ambiguous = `type Namespace {
+  import Beta
+  import Alpha
+}
+
+type Statics {
+  self {
+    import Beta
+    import Alpha
+  }
+}
+
+type Client {
+  item: Namespace.Box!
+}
+
+type Reader {
+  get(b: Namespace.Box!): Int! { b.value }
+}
+
+let box = Namespace.Box
+let made = Namespace.Box().value
+let static = Statics.Box
+`
+	// An explicit provider, a single one or a declaration of the body's
+	// own resolve as before.
+	const valid = `type Namespace {
+  import Beta
+  import Alpha
+}
+
+type One { import Beta }
+
+type Local {
+  import Beta
+  import Alpha
+  type Box { value: Int! = 3 }
+}
+
+type Reader {
+  alpha(b: Namespace.Alpha.Box!): Int! { b.value }
+  beta(b: Namespace.Beta.Box!): Int! { b.value }
+  one(b: One.Box!): Int! { b.value }
+  local(b: Local.Box!): Int! { b.value }
+}
+
+print(Reader.alpha(Namespace.Alpha.Box))
+print(Reader.beta(Namespace.Beta.Box))
+print(Reader.one(One.Box))
+print(Reader.local(Local.Box))
+`
+	// Both orders, and formatted (which leaves a body's imports in place
+	// and must keep a qualifier whole).
+	sources := func(src string) []string {
+		reversed := strings.ReplaceAll(src, "import Beta\n", "import Gamma\n")
+		reversed = strings.ReplaceAll(reversed, "import Alpha\n", "import Beta\n")
+		reversed = strings.ReplaceAll(reversed, "import Gamma\n", "import Alpha\n")
+		require.Contains(t, reversed, "import Alpha\n  import Beta")
+		all := []string{src, reversed}
+		for _, s := range []string{src, reversed} {
+			formatted, err := dang.FormatFile([]byte(s))
+			require.NoError(t, err)
+			all = append(all, formatted)
+		}
+		return all
+	}
+	for _, src := range sources(ambiguous) {
+		writeTree(t, root, map[string]string{"main.dang": src})
+		_, err := dang.DeclareDir(ctx, root, false)
+		require.Error(t, err)
+		// Both annotations, though no body or value is checked.
+		const annotation = `ambiguous reference to "Box" in Namespace: provided by imports [Alpha Beta]; qualify it: Namespace.Alpha.Box or Namespace.Beta.Box`
+		require.Equal(t, 2, strings.Count(err.Error(), annotation), err.Error())
+		_, err = dang.RunDir(ctx, root, false)
+		require.Error(t, err)
+		msg := err.Error()
+		require.Equal(t, 2, strings.Count(msg, annotation), msg)
+		// And each value read, with no qualification to suggest.
+		require.Equal(t, 4, strings.Count(msg, `ambiguous reference to "Box" in Namespace: provided by imports [Alpha Beta]`), msg)
+		require.Equal(t, 1, strings.Count(msg, `ambiguous reference to "Box" in Statics: provided by imports [Alpha Beta]`), msg)
+	}
+	for _, src := range sources(valid) {
+		writeTree(t, root, map[string]string{"main.dang": src})
+		_, err := dang.DeclareDir(ctx, root, false)
+		require.NoError(t, err)
+		var stdout bytes.Buffer
+		_, err = dang.RunDir(ioctx.StdoutToContext(ctx, &stdout), root, false)
+		require.NoError(t, err)
+		require.Equal(t, "1\n2\n2\n3\n", stdout.String())
+	}
+}
+
 // TestDangModuleRunsOncePerBuild checks that a module directory imported by
 // several modules of a build, here the program and a library it imports, is
 // one instance: its top-level code runs once.

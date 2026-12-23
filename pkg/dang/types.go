@@ -122,13 +122,17 @@ func (t *NamedTypeNode) resolve(ctx context.Context, env hm.Env, fresh hm.Freshe
 			}
 			return nil, UnresolvedTypeError{Name: t.Name, Near: similarNames(t.Name, scopeTypeNames(typeScope))}
 		}
-		// A bare name two imports provide is ambiguous, as in value
-		// position, rather than the first import's: the imports' order
-		// (which `dang fmt` sorts) mustn't decide what it means.
-		if t.Base == nil {
-			if conflicts := typeConflicts(env, t.Name); len(conflicts) > 0 {
-				return nil, ambiguousTypeError(t.Name, conflicts, true)
+		// A name two imports provide is ambiguous, as in value position,
+		// rather than the first import's: the imports' order (which `dang
+		// fmt` sorts) mustn't decide what it means. That holds in a scope
+		// a qualifier names, too (`Outer.Box` for a body importing both),
+		// since the qualifier names that scope, not an import.
+		if conflicts := typeConflicts(typeScope, t.Name); len(conflicts) > 0 {
+			qualifier := ""
+			if t.Base != nil {
+				qualifier = t.Base.spelling()
 			}
+			return nil, ambiguousTypeError(qualifier, t.Name, conflicts, true)
 		}
 		return s, nil
 	})
@@ -164,12 +168,53 @@ func typeConflicts(env hm.Env, name string) []string {
 	return nil
 }
 
+// selectedValueConflicts returns the imports providing the member name a
+// selection from rec reads, when more than one does: the receiver's own
+// binding decides, as typeConflicts does for a qualified type name.
+func selectedValueConflicts(rec TypeScope, name string) []string {
+	var env hm.Env = rec
+	for depth := 0; env != nil && depth < 1024; depth++ {
+		switch e := env.(type) {
+		case *OverlayTypeScope:
+			if _, found := e.primary.SchemeOf(name); found {
+				env = e.primary
+			} else {
+				env = e.lexical
+			}
+		case *Type:
+			if _, found := e.LocalSchemeOf(name); found {
+				origin, _ := e.LocalValueOrigin(name)
+				return origin.ConflictingImports()
+			}
+			if e.Parent == nil {
+				return nil
+			}
+			env = e.Parent
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// staticValueConflicts is selectedValueConflicts for a static of owner,
+// such as a name a `self { }` block imports.
+func staticValueConflicts(owner *Type, name string) []string {
+	for owner.origin != nil {
+		owner = owner.origin
+	}
+	if owner.meta == nil {
+		return nil
+	}
+	return selectedValueConflicts(owner.meta, name)
+}
+
 // lookupTypeRef resolves an implements or union member name, returning nil
 // for a missing name (each caller diagnoses that separately). Unlike an
 // annotation, TypeRef only accepts a symbol, not a qualified name.
 func lookupTypeRef(env TypeScope, sym *Symbol) (TypeScope, error) {
 	if conflicts := typeConflicts(env, sym.Name); len(conflicts) > 0 {
-		return nil, NewInferError(ambiguousTypeError(sym.Name, conflicts, false), sym)
+		return nil, NewInferError(ambiguousTypeError("", sym.Name, conflicts, false), sym)
 	}
 	t, _ := env.NamedType(sym.Name)
 	return t, nil
@@ -208,16 +253,23 @@ func resolveTypeRefs(env TypeScope, names []*Symbol, want Kind, errs *InferenceE
 	return refs
 }
 
-func ambiguousTypeError(name string, imports []string, canQualify bool) error {
+// ambiguousTypeError reports a type name that imports provide, looked up in
+// the scope qualifier spells (empty for a bare name). Qualifying it with an
+// import reaches each one: `Alpha.Box`, or `Outer.Alpha.Box` in Outer.
+func ambiguousTypeError(qualifier, name string, imports []string, canQualify bool) error {
 	// Sorted, so the imports' order doesn't change the message.
 	imports = slices.Sorted(slices.Values(imports))
-	err := fmt.Errorf("ambiguous reference to %q: provided by imports %v", name, imports)
+	in, prefix := "", ""
+	if qualifier != "" {
+		in, prefix = " in "+qualifier, qualifier+"."
+	}
+	err := fmt.Errorf("ambiguous reference to %q%s: provided by imports %v", name, in, imports)
 	if !canQualify {
 		return err
 	}
 	qualified := make([]string, len(imports))
 	for i, imp := range imports {
-		qualified[i] = imp + "." + name
+		qualified[i] = prefix + imp + "." + name
 	}
 	alternatives := strings.Join(qualified[:len(qualified)-1], ", ") + " or " + qualified[len(qualified)-1]
 	return fmt.Errorf("%w; qualify it: %s", err, alternatives)

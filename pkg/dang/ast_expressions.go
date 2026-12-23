@@ -1506,7 +1506,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				return nil, ambiguousValueError(s.Name, conflicts)
 			}
 			if conflicts := typeScope.CheckTypeConflict(s.Name); len(conflicts) > 0 {
-				return nil, ambiguousTypeError(s.Name, conflicts, true)
+				return nil, ambiguousTypeError("", s.Name, conflicts, true)
 			}
 		}
 
@@ -1765,6 +1765,9 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			// Outside that, resolution falls through to normal receiver
 			// inference.
 			if scheme, isStatic := owner.StaticScheme(d.Field.Name); isStatic && staticMemberAccessible(ctx, owner, d.Field.Name) {
+				if conflicts := staticValueConflicts(owner, d.Field.Name); len(conflicts) > 0 {
+					return nil, ambiguousValueErrorIn(owner.Named, d.Field.Name, conflicts)
+				}
 				t, mono := scheme.Type()
 				if !mono {
 					return nil, fmt.Errorf("Select.Infer: static %q of %s is not monomorphic", d.Field.Name, owner.Named)
@@ -1994,6 +1997,9 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		}
 		if err := checkMemberAccessible(ctx, rec, d.Field.Name); err != nil {
 			return nil, err
+		}
+		if conflicts := selectedValueConflicts(rec, d.Field.Name); len(conflicts) > 0 {
+			return nil, ambiguousValueErrorIn(fmt.Sprint(rec), d.Field.Name, conflicts)
 		}
 		t, mono := scheme.Type()
 		if !mono {
