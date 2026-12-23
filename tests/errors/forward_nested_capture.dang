@@ -9,6 +9,12 @@ type Nest {
     read: t! { box.value }
   }
 
+  # Qualification must not expose a constructor's own member types either.
+  type Qualified {
+    box: Qualified.Box!
+    type Box {}
+  }
+
   test: String! {
     let box = Outer(1).box
     Outer("hello", box).read
