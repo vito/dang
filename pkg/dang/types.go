@@ -175,12 +175,14 @@ func lookupTypeRef(env TypeScope, sym *Symbol) (TypeScope, error) {
 	return t, nil
 }
 
-// Resolve the whole clause before linking any of it. A reverse link on an
+// resolveTypeRefs resolves each name of an implements clause or a union's
+// members, adding an error for each that doesn't resolve to a type of kind
+// want to errs and leaving its ref nil. Callers check the whole clause,
+// arguments included, before linking any of it: a reverse link on an
 // earlier declaration can outlive a rejected REPL entry, making a failed
 // union a common type or a rejected implementer visible to a fragment.
-func resolveTypeRefs(env TypeScope, names []*Symbol, want Kind) ([]*Type, error) {
+func resolveTypeRefs(env TypeScope, names []*Symbol, want Kind, errs *InferenceErrors) []*Type {
 	refs := make([]*Type, len(names))
-	var errs InferenceErrors
 	for idx, name := range names {
 		ref, err := lookupTypeRef(env, name)
 		if err != nil {
@@ -203,10 +205,7 @@ func resolveTypeRefs(env TypeScope, names []*Symbol, want Kind) ([]*Type, error)
 			errs.Add(NewInferError(fmt.Errorf("union member %s must be an object type, got %s", name.Name, typ.Kind), name))
 		}
 	}
-	if errs.HasErrors() {
-		return nil, &errs
-	}
-	return refs, nil
+	return refs
 }
 
 func ambiguousTypeError(name string, imports []string, canQualify bool) error {

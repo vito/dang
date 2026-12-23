@@ -1244,34 +1244,23 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	// Link the implementation after all interface type names have been
 	// registered by pass 0.
 	if len(c.Implements) > 0 {
-		objectMod := object
-		interfaces, err := resolveTypeRefs(mod, c.Implements, InterfaceKind)
+		links, err := planImplements(headerCtx, mod, fresh, object, c.Implements, c.ImplementsArgs)
 		if err != nil {
 			return err
 		}
-		for idx, ifaceMod := range interfaces {
-			ifaceSym := c.Implements[idx]
-
-			if err := checkImplementsOnce(c.Implements, idx, mod); err != nil {
-				return err
+		for _, link := range links {
+			if link.super.IsGeneric() {
+				object.addGenericSuper(link.super, link.args)
+			} else {
+				// Add "blindly" initially, we'll validate later.
+				object.AddInterface(link.super)
 			}
-			if err := linkGenericSuper(headerCtx, mod, fresh, objectMod, ifaceMod, ifaceSym, typeRefArgs(c.ImplementsArgs, idx)); err != nil {
-				return err
-			}
-			if ifaceMod.IsGeneric() {
-				if localIface, found := mod.LocalNamedType(ifaceSym.Name); found && localIface == ifaceMod {
-					ifaceMod.AddImplementer(objectMod)
-				}
-				continue
-			}
-
-			// Add "blindly" initially, we'll validate later. The reverse
-			// implementer index is only maintained for locally owned interfaces;
-			// Prelude interfaces are shared process-wide and must not be mutated
-			// by per-module declarations.
-			objectMod.AddInterface(ifaceMod)
-			if localIface, found := mod.LocalNamedType(ifaceSym.Name); found && localIface == ifaceMod {
-				ifaceMod.AddImplementer(objectMod)
+			// The reverse implementer index is only maintained for
+			// locally owned interfaces; Prelude interfaces are shared
+			// process-wide and must not be mutated by per-module
+			// declarations.
+			if link.local {
+				link.super.AddImplementer(object)
 			}
 		}
 	}
@@ -2460,24 +2449,18 @@ func (i *InterfaceDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 	// pass 0. Reuse the implementers index used by objects so inline
 	// fragments and downstream subtyping see this interface as well.
 	if len(i.Implements) > 0 {
-		parents, err := resolveTypeRefs(mod, i.Implements, InterfaceKind)
+		links, err := planImplements(ctx, mod, fresh, iface, i.Implements, i.ImplementsArgs)
 		if err != nil {
 			return err
 		}
-		for idx, parentMod := range parents {
-			parentSym := i.Implements[idx]
-			if err := checkImplementsOnce(i.Implements, idx, mod); err != nil {
-				return err
-			}
-			if err := linkGenericSuper(ctx, mod, fresh, iface, parentMod, parentSym, typeRefArgs(i.ImplementsArgs, idx)); err != nil {
-				return err
-			}
-			if parentMod.IsGeneric() {
+		for _, link := range links {
+			if link.super.IsGeneric() {
+				iface.addGenericSuper(link.super, link.args)
 				continue
 			}
-			iface.AddInterface(parentMod)
-			if localParent, found := mod.LocalNamedType(parentSym.Name); found && localParent == parentMod {
-				parentMod.AddImplementer(iface)
+			iface.AddInterface(link.super)
+			if link.local {
+				link.super.AddImplementer(iface)
 			}
 		}
 	}
@@ -2765,31 +2748,33 @@ func (u *UnionDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pas
 	// Pass 1: Link member names. This is still signature information; no
 	// expression bodies are inferred.
 	ctx = withTypeDeclParams(ctx, unionMod, u.TypeParams)
-	return u.linkMembers(ctx, mod, fresh, unionMod, true)
+	return u.linkMembers(ctx, mod, fresh, unionMod)
 }
 
-func (u *UnionDecl) linkMembers(ctx context.Context, mod TypeScope, fresh hm.Fresher, unionMod *Type, hoisting bool) error {
-	members, err := resolveTypeRefs(mod, u.Members, ObjectKind)
-	if err != nil {
-		return err
-	}
-	for idx, memberType := range members {
-		// Generic argument errors are reported by Infer.
-		generic, err := u.linkGenericMember(ctx, mod, fresh, unionMod, memberType, idx)
-		if err != nil && !hoisting {
-			return err
-		}
-		if err != nil || generic {
+// linkMembers checks every member, arguments included, before linking any:
+// a rejected union must not become a supertype of its valid members.
+func (u *UnionDecl) linkMembers(ctx context.Context, mod TypeScope, fresh hm.Fresher, unionMod *Type) error {
+	var errs InferenceErrors
+	members := resolveTypeRefs(mod, u.Members, ObjectKind, &errs)
+	links := make([]unionMemberLink, 0, len(members))
+	for idx, member := range members {
+		if member == nil {
 			continue
 		}
-
-		if localMember, found := mod.LocalNamedType(u.Members[idx].Name); found && localMember == memberType {
-			unionMod.LinkMember(memberType)
-		} else {
-			unionMod.AddMember(memberType)
+		link, err := u.planUnionMember(ctx, mod, fresh, unionMod, member, idx)
+		if err != nil {
+			errs.addTypeErrors(err)
+			continue
 		}
+		links = append(links, link)
 	}
-
+	// Infer checks the members again, and reports the same errors once.
+	if errs.HasErrors() {
+		return &errs
+	}
+	for _, link := range links {
+		link.apply(unionMod)
+	}
 	return nil
 }
 
@@ -2808,7 +2793,7 @@ func (u *UnionDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 		unionMod := unionType.(*Type)
 		ctx = withTypeDeclParams(ctx, unionMod, u.TypeParams)
 
-		if err := u.linkMembers(ctx, mod, fresh, unionMod, false); err != nil {
+		if err := u.linkMembers(ctx, mod, fresh, unionMod); err != nil {
 			return nil, err
 		}
 

@@ -505,6 +505,26 @@ union Parcel = Box | Unknown
 	require.Contains(t, msg, "interface Missing not found")
 	require.Contains(t, msg, `type "Nope" not found`)
 	require.Contains(t, msg, "union member Unknown not found")
+
+	// A clause whose names fail still has its type arguments checked,
+	// though none of it is linked.
+	for _, imports := range []string{"import Alpha\nimport Beta\n", "import Beta\nimport Alpha\n"} {
+		writeTree(t, root, map[string]string{"main.dang": imports + `interface Check[t] {}
+type Alt[a] { x: a }
+type Square implements Check[Box] & Shape { side: Int! = 1 }
+interface Polygon implements Check[Box] & Shape { side: Int! }
+union Result[a] = Alt[Box] | Unknown
+`})
+		for _, check := range checks {
+			_, err := check(ctx, root, false)
+			require.Error(t, err)
+			msg := err.Error()
+			require.Contains(t, msg, "6 inference errors:")
+			require.Equal(t, 3, strings.Count(msg, `ambiguous reference to "Box": provided by imports [Alpha Beta]; qualify it: Alpha.Box or Beta.Box`), msg)
+			require.Equal(t, 2, strings.Count(msg, `ambiguous reference to "Shape": provided by imports [Alpha Beta]`), msg)
+			require.Equal(t, 1, strings.Count(msg, "union member Unknown not found"), msg)
+		}
+	}
 }
 
 // TestDangModuleRunsOncePerBuild checks that a module directory imported by
