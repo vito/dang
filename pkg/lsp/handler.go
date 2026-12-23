@@ -558,6 +558,17 @@ func (h *langHandler) collectSymbols(uri DocumentURI, nodes []dang.Node, st *Sym
 				Kind: h.symbolKind(node),
 				Node: node,
 			}
+		} else if frag, ok := node.(*dang.FragmentDecl); ok && frag.Name != nil && frag.Name.Loc != nil {
+			// A fragment's name follows its keyword.
+			st.Definitions[frag.Name.Name] = &SymbolInfo{
+				Name: frag.Name.Name,
+				Location: &Location{
+					URI:   uri,
+					Range: nameRange(frag.Name.Loc, frag.Name.Name),
+				},
+				Kind: StructCompletion,
+				Node: node,
+			}
 		} else if objectDecl, ok := node.(*dang.ObjectDecl); ok && objectDecl.Name != nil && objectDecl.Name.Loc != nil {
 			// For ObjectDecl, use the precise location from the Symbol itself
 			loc := objectDecl.Name.Loc

@@ -1,0 +1,11 @@
+# A fragment of inline fragments spreads where inline fragments go, not
+# beside fields.
+
+import Test
+
+fragment Hit on SearchResult {{
+  ... on User {{ name }}
+  ... on Post {{ title }}
+}}
+
+let hits = search(query: "John").{{...Hit, id}}

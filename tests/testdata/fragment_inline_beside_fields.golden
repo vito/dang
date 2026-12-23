@@ -1,0 +1,10 @@
+[1m[31mError:[0m a selection selects either fields or inline fragments, not both: select the fields in each fragment
+  [2m[34m--> errors/fragment_inline_beside_fields.dang:11:36[0m
+ [2m    |[0m
+ [2m  9 | }}[0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0mlet hits = search(query: "John").{{...Hit, id}}
+[2m                                          [31m^^^^^^[0m
+ [2m 12 | [0m
+ [2m    |[0m
+

@@ -1,0 +1,10 @@
+interface Slot[t] {}
+
+type Row {
+  empty[t](n: Int!): [t]! { [] }
+}
+
+# The shape is still empty when this implements clause is hoisted.
+type Top implements Slot[Shape!] {}
+
+fragment Shape on Row {{v: empty(1)}}

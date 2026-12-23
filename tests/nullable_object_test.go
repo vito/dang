@@ -364,7 +364,7 @@ assert { r == "First Post" }
 `)
 		require.Equal(t, []string{
 			`query Query {node(id:"Post:1"){id __typename}}`,
-			`query Query {node(id:"Post:1"){... on Post{__typename ... on Post { title }}}}`,
+			`query Query {node(id:"Post:1"){... on Post{__typename ... on Post{title}}}}`,
 		}, queries)
 	})
 

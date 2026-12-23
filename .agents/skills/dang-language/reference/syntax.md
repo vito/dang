@@ -32,13 +32,14 @@ and or
 self
 ```
 
+- `fragment` and `depth` are keywords only in a named fragment's declaration (`fragment Name on Type depth 3 {{ ... }}`); elsewhere they are ordinary names, with no `$` needed.
 - There is no `try`/`catch`, `for` or `while`: use postfix `rescue` and `loop`/`.each` (see control-flow.md).
 - To name something like a keyword, write `$name`: `pub $type: String!`, `let $rescue = 1`. It is still named `type`, so `x.type` and `f(type: ...)` need no `$`.
 
 ## Docstrings
 
 - A **triple-quoted** `"""..."""` string placed immediately before a declaration attaches as documentation. Docstrings are always verbatim (no escapes, no interpolation, no language tag), and may start on the opening line.
-- Works on: modules, types, fields, functions, function parameters, directives, directive args.
+- Works on: modules, types, fields, functions, function parameters, directives, directive args, named fragments.
 - This is the only docstring mechanism — there is no `///`.
 
 ```dang

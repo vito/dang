@@ -1,0 +1,15 @@
+# A fragment that fails is reported once: a type declared above it, reading
+# its record through a function's result, isn't told the record lacks the
+# fields the fragment meant to select.
+
+type Card {
+  title: String! { briefOf("Ann").name }
+}
+
+fragment Brief on Person {{name, age}}
+
+type Person {
+  name: String!
+}
+
+let briefOf(n: String!): Brief! { Person(name: n).{{...Brief}} }

@@ -1,0 +1,6 @@
+# One key selected twice, as different fields: a GraphQL server can't merge
+# them, so neither does Dang, fragments or not.
+
+import Test
+
+let u = primaryUser.{{name, name: id}}

@@ -59,6 +59,11 @@ func (h *langHandler) handleTextDocumentHover(ctx context.Context, req *jrpc2.Re
 		return nil, nil
 	}
 
+	// A named fragment, declared or spread: its head and what it selects.
+	if frag := fragmentAtNode(node, symbolName); frag != nil {
+		return h.hoverResultWithDocBelow(frag.DocString, formatFragmentForHover(frag))
+	}
+
 	// For type/interface definitions, show the full declaration body rather than
 	// just the inferred type name.
 	if codeBlock, docString := formatTypeDefinitionForHover(f, node, symbolName); codeBlock != "" {
@@ -331,6 +336,10 @@ func formatNamedTypeForHover(f *File, pos Position, symbolName string) (codeBloc
 	if !ok {
 		return "", ""
 	}
+	if frag := mod.Fragment(); frag != nil {
+		// A fragment's name as a type.
+		return formatFragmentForHover(frag), frag.DocString
+	}
 
 	codeBlock, docString = formatModuleForHover(mod, "")
 	if codeBlock == "" {
@@ -454,6 +463,32 @@ func qualifiedNameAtPosition(f *File, pos Position) []string {
 		return nil
 	}
 	return parts
+}
+
+// fragmentAtNode returns the named fragment the name at node names: the one
+// a spread spreads, or a declaration's own.
+func fragmentAtNode(node dang.Node, name string) *dang.FragmentDecl {
+	switch n := node.(type) {
+	case *dang.FragmentSpread:
+		if n.Name != nil && n.Name.Name == name {
+			return n.Fragment
+		}
+	case *dang.FragmentDecl:
+		if n.Name != nil && n.Name.Name == name {
+			return n
+		}
+	}
+	return nil
+}
+
+// formatFragmentForHover shows a fragment's head, `fragment TypeRef on
+// TypeDef depth 3`, and the record its name stands for as a type.
+func formatFragmentForHover(frag *dang.FragmentDecl) string {
+	code := frag.Signature()
+	if rec := frag.RecordString(); rec != "" {
+		code += "\n\n// " + frag.Name.Name + ": " + rec
+	}
+	return code
 }
 
 func formatModuleForHover(mod *dang.Type, fallbackDoc string) (codeBlock string, docString string) {
