@@ -151,7 +151,9 @@ let searches(now: DateTime!, offsetMinutes: Int!, repo: String!): Searches! {
 }
 
 # The elements of xs that aren't null, if xs isn't.
-let present[a](xs: [a]): [a!]! { (xs ?? []).compact }
+let present[a](xs: [a]): [a!]! {
+  (xs ?? []).flatMap { x => if (x == null) { [] } else { [x] } }
+}
 
 # n, or fallback if n is 0: JS's `n || fallback`.
 let orElse(n: Int!, fallback: Int!): Int! { if (n == 0) { fallback } else { n } }
