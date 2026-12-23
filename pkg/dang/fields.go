@@ -1248,6 +1248,7 @@ func linkInterfaces(ctx context.Context, mod, argScope TypeScope, fresh hm.Fresh
 		// Only maintain the reverse index on locally owned interfaces:
 		// Prelude interfaces, for example, are shared process-wide.
 		if local, found := mod.LocalNamedType(sym.Name); found && local == iface {
+			saveSessionLinks(ctx, mod, iface)
 			iface.AddImplementer(sub)
 		}
 	}
@@ -2725,6 +2726,7 @@ func (u *UnionDecl) linkMember(ctx context.Context, mod TypeScope, fresh hm.Fres
 		return err
 	}
 	if local, found := mod.LocalNamedType(u.Members[idx].Name); found && local == member {
+		saveSessionLinks(ctx, mod, member)
 		union.LinkMember(member)
 	} else {
 		union.AddMember(member)

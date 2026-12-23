@@ -67,6 +67,7 @@ func InferTopLevel(ctx context.Context, forms []Node, env hm.Env, fresh hm.Fresh
 	if err != nil {
 		return nil, err
 	}
+	ctx = context.WithValue(ctx, sessionEntryKey{}, entry)
 	t, err := InferFormsWithPhases(withTopLevelFrame(ctx, env), forms, env, fresh)
 	if err == nil {
 		err = entry.finish()

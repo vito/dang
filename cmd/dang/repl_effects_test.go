@@ -194,6 +194,66 @@ func TestReplFailedEntryDeclaresNothing(t *testing.T) {
 	require.Equal(t, "1", dang.Repr(v))
 }
 
+// A failed entry must also take back the links it added to earlier types.
+// Inline fragments look up the implementer by name; a stale Square would
+// give the corrected Square's label the type of the rejected declaration.
+func TestReplFailedEntryRollsBackImplementers(t *testing.T) {
+	s := newTestReplSession(t)
+	_, err := s.enter("interface Sized { side: Int! }")
+	require.NoError(t, err)
+	_, err = s.enter("type Square implements Missing & Sized { side: Int! = 1; label: Int! = 2 }")
+	require.ErrorContains(t, err, "interface Missing not found")
+	_, err = s.enter(`type Square implements Sized { side: Int! = 1; label: String! = "ok" }`)
+	require.NoError(t, err)
+	// A failed extension, even in the other order, must leave exactly the
+	// successful implementer in the index.
+	_, err = s.enter("interface Polygon implements Sized & Missing { side: Int! }")
+	require.ErrorContains(t, err, "interface Missing not found")
+	sized, _ := s.typeScope.NamedType("Sized")
+	square, _ := s.typeScope.NamedType("Square")
+	impls := sized.(*dang.Type).GetImplementers()
+	require.Len(t, impls, 1)
+	require.Same(t, square, impls[0])
+	_, err = s.enter("let s: Sized! = Square")
+	require.NoError(t, err)
+	_, err = s.enter("let n: Int! = s.{{... on Square!}}.label")
+	require.ErrorContains(t, err, "cannot use String! as Int!")
+	v, err := s.enter(`let text: String! = s.{{... on Square!}}.label; text`)
+	require.NoError(t, err)
+	require.Equal(t, `"ok"`, dang.Repr(v))
+}
+
+func TestReplFailedEntryRollsBackUnionMembership(t *testing.T) {
+	s := newTestReplSession(t)
+	s.typeScope.AddObject("Box", dang.NewType("Box", dang.ObjectKind))
+	s.typeScope.SetTypeOrigin("Box", dang.ImportedBindingOrigin("Alpha", false).AddImportProvider("Beta"))
+	_, err := s.enter("type Cat {}\ntype Dog {}")
+	require.NoError(t, err)
+	_, err = s.enter("union Pet = Box | Cat | Dog\nlet pet: Pet! = Cat")
+	require.ErrorContains(t, err, `ambiguous reference to "Box"`)
+	require.NotContains(t, err.Error(), "cannot use Cat!")
+	_, err = s.enter("[Cat, Dog]")
+	require.ErrorContains(t, err, "no common type")
+	_, err = s.enter("union Pet = Cat | Dog")
+	require.NoError(t, err)
+	_, err = s.enter("union Other = Cat | Box | Dog")
+	require.ErrorContains(t, err, `ambiguous reference to "Box"`)
+	_, err = s.enter("let pets: [Pet!]! = [Cat, Dog]")
+	require.NoError(t, err)
+
+	// A generic union records the relationship as a generic supertype.
+	_, err = s.enter("type Left[a] { x: a }\ntype Right[a] { x: a }")
+	require.NoError(t, err)
+	_, err = s.enter("union Either[a] = Box | Left[a] | Right[a]")
+	require.ErrorContains(t, err, `ambiguous reference to "Box"`)
+	_, err = s.enter("[Left(1), Right(2)]")
+	require.ErrorContains(t, err, "no common type")
+	_, err = s.enter("union Either[a] = Left[a] | Right[a]")
+	require.NoError(t, err)
+	_, err = s.enter("[Left(1), Right(2)]")
+	require.NoError(t, err)
+}
+
 // Redefining a declaration in a later entry rebinds it: calls run the new
 // body, as the checker types them.
 func TestReplRedefinitions(t *testing.T) {

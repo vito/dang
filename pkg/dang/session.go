@@ -1,7 +1,9 @@
 package dang
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -44,6 +46,35 @@ type sessionEntry struct {
 	// those it did.
 	fresh, freshTypes map[string]bool
 	old               map[string]*hm.Scheme
+	// Reverse links on types that survive rollback, before their first edit.
+	links map[*Type]sessionLinks
+}
+
+type sessionEntryKey struct{}
+
+type sessionLinks struct {
+	implementers  []TypeScope
+	unions        []TypeScope
+	genericSupers []genericSuper
+}
+
+// A new declaration can also change an earlier type: an interface gains an
+// implementer, or an object gains a union supertype. Keep those links visible
+// throughout inference, but undo them if the entry fails. Generic supertype
+// arguments can be replaced in place, so saving slice lengths isn't enough.
+func saveSessionLinks(ctx context.Context, scope TypeScope, t *Type) {
+	e, _ := ctx.Value(sessionEntryKey{}).(*sessionEntry)
+	if e == nil || envFrame(scope) != e.frame {
+		return
+	}
+	if _, saved := e.links[t]; saved {
+		return
+	}
+	setIn(&e.links, t, sessionLinks{
+		implementers:  slices.Clone(t.implementers),
+		unions:        slices.Clone(t.unions),
+		genericSupers: slices.Clone(t.genericSupers),
+	})
 }
 
 // beginSessionEntry prepares forms, an entry of the session whose top-level
@@ -175,6 +206,11 @@ func (e *sessionEntry) record(forms []Node) {
 func (e *sessionEntry) rollback() {
 	if e == nil {
 		return
+	}
+	for t, old := range e.links {
+		t.implementers = old.implementers
+		t.unions = old.unions
+		t.genericSupers = old.genericSupers
 	}
 	for name, scheme := range e.old {
 		e.frame.Add(name, scheme)

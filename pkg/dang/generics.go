@@ -677,6 +677,7 @@ func (u *UnionDecl) linkGenericMember(ctx context.Context, env TypeScope, fresh 
 		superArgs[i] = hm.Type(p).Apply(toMember).(hm.Type)
 	}
 	if local, found := env.LocalNamedType(sym.Name); found && local == TypeScope(member) {
+		saveSessionLinks(ctx, env, member)
 		member.addGenericSuper(union, superArgs)
 	}
 	return true, nil
