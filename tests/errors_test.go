@@ -387,7 +387,7 @@ func (DangSuite) TestAmbiguousTypeRefs(ctx context.Context, t *testctx.T) {
 	const source = `import Beta
 import Alpha
 
-# Both the fields and the other supertype must be visible to earlier readers.
+# Check the primary errors even with earlier readers of the invalid types.
 type Reader {
   square(s: Square!): Int! { s.side }
   polygon(p: Polygon!): Int! { p.side }
@@ -417,7 +417,9 @@ let parcel: Parcel! = Ok
 			_, err := check(ctx, root, false)
 			require.Error(t, err)
 			msg := err.Error()
-			require.Contains(t, msg, "7 inference errors:")
+			// A rejected clause publishes no partial links. Uses of those
+			// types may fail too; count each primary diagnostic exactly once.
+			require.Equal(t, 7, strings.Count(msg, "ambiguous reference"), msg)
 			require.Equal(t, 3, strings.Count(msg, `ambiguous reference to "Shape": provided by imports [Alpha Beta]`), msg)
 			require.Equal(t, 3, strings.Count(msg, `ambiguous reference to "Box": provided by imports [Alpha Beta]`), msg)
 			require.Contains(t, msg, `ambiguous reference to "Bin": provided by imports [Alpha Beta]`)
@@ -450,8 +452,46 @@ type Square implements Shape {
 	require.ErrorContains(t, err, `did you mean "Inner"?`)
 	require.Equal(t, 1, strings.Count(err.Error(), `type "Innr" not found`))
 
-	// A bad reference alongside the ambiguity must still be diagnosed, even
-	// when (like a missing union member) it's only checked by Infer.
+	// A block's imports apply to its own nested declarations, not to
+	// the enclosing header. Both implementations and members need them.
+	for _, static := range []bool{false, true} {
+		for _, imports := range []string{"import Alpha", "import Alpha\nimport Beta", "import Beta\nimport Alpha"} {
+			body := imports + `
+  type Square implements Shape { side: Int! = 3 }
+  interface Polygon implements Shape { side: Int! }
+  union Parcel = Box
+  use(b: Alpha.Box!): Alpha.Box! { b }
+`
+			if static {
+				body = "self {\n" + body + "}\n"
+			}
+			writeTree(t, root, map[string]string{"main.dang": "type Outer {\n" + body + "}\n"})
+			_, err = dang.RunDir(ctx, root, false)
+			if imports == "import Alpha" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, "3 inference errors:")
+				require.Equal(t, 2, strings.Count(err.Error(), `ambiguous reference to "Shape": provided by imports [Alpha Beta]`))
+				require.Equal(t, 1, strings.Count(err.Error(), `ambiguous reference to "Box": provided by imports [Alpha Beta]`))
+			}
+		}
+	}
+
+	// Keep distinct errors even when a nested signature repeats in the body.
+	writeTree(t, root, map[string]string{"main.dang": `import Alpha
+import Beta
+type Outer {
+  union U = Box
+  use(b: Box!): Int! { 1 }
+  bad: Int! { "oops" }
+}
+`})
+	_, err = dang.RunDir(ctx, root, false)
+	require.ErrorContains(t, err, "3 inference errors:")
+	require.Equal(t, 2, strings.Count(err.Error(), `ambiguous reference to "Box"`))
+	require.ErrorContains(t, err, "String!")
+
+	// A bad reference alongside the ambiguity must still be diagnosed.
 	writeTree(t, root, map[string]string{"main.dang": `import Alpha
 import Beta
 interface Polygon implements Shape & Missing { side: Nope! }

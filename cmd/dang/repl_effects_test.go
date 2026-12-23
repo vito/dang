@@ -194,7 +194,7 @@ func TestReplFailedEntryDeclaresNothing(t *testing.T) {
 	require.Equal(t, "1", dang.Repr(v))
 }
 
-// A failed entry must also take back the links it added to earlier types.
+// A failed implements clause must not add links to earlier types.
 // Inline fragments look up the implementer by name; a stale Square would
 // give the corrected Square's label the type of the rejected declaration.
 func TestReplFailedEntryRollsBackImplementers(t *testing.T) {
@@ -233,15 +233,27 @@ func TestReplFailedEntryRollsBackWeakBindings(t *testing.T) {
 	// inner element of rows and the element of xs are still undecided.
 	_, err = s.enter("rows += [[]]\npinned += [1]")
 	require.NoError(t, err)
-	_, err = s.enter("union Pet = Missing | Cat | Dog\nxs += [Cat, Dog]\nrows += [[Cat, Dog]]")
+	// Keep an instance of the old Bag across a redefinition. Its field
+	// must not be pinned to a rejected Pet either.
+	_, err = s.enter("type Bag { pub pets = []; new() { self } }\nlet bag = Bag")
+	require.NoError(t, err)
+	_, err = s.enter("type Bag { x: Int! = 123 }")
+	require.NoError(t, err)
+	_, err = s.enter("union Pet = Missing | Cat | Dog\nxs += [Cat, Dog]\nrows += [[Cat, Dog]]\nbag.pets += [Cat, Dog]")
 	require.ErrorContains(t, err, "union member Missing not found")
-	require.NotContains(t, err.Error(), "inference errors:")
+	// The invalid union is not even a temporary common type.
+	require.ErrorContains(t, err, "no common type")
+	_, err = s.enter("[Cat, Dog]")
+	require.ErrorContains(t, err, "no common type")
 
 	// Neither element type may retain the rejected Pet. The retry pins
 	// them to Cat, not the new Pet either.
-	_, err = s.enter("union Pet = Cat | Dog\nxs += [Cat]\nrows += [[Cat]]")
+	_, err = s.enter("union Pet = Cat | Dog\nxs += [Cat]\nrows += [[Cat]]\nbag.pets += [Cat]")
 	require.NoError(t, err)
-	v, err := s.enter("let cats: [Cat!]! = xs\ncats.length")
+	v, err := s.enter("let old: [Cat!]! = bag.pets\nold.length")
+	require.NoError(t, err)
+	require.Equal(t, "1", dang.Repr(v))
+	v, err = s.enter("let cats: [Cat!]! = xs\ncats.length")
 	require.NoError(t, err)
 	require.Equal(t, "1", dang.Repr(v))
 	_, err = s.enter("xs += [Dog]")
@@ -263,7 +275,7 @@ func TestReplFailedEntryRollsBackUnionMembership(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.enter("union Pet = Box | Cat | Dog\nlet pet: Pet! = Cat\nbag.pets += [Cat, Dog]")
 	require.ErrorContains(t, err, `ambiguous reference to "Box"`)
-	require.NotContains(t, err.Error(), "cannot use Cat!")
+	require.ErrorContains(t, err, "no common type")
 	_, err = s.enter("[Cat, Dog]")
 	require.ErrorContains(t, err, "no common type")
 	_, err = s.enter("union Pet = Cat | Dog\nbag.pets += [Cat, Dog]")

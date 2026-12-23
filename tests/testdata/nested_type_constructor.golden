@@ -1,28 +1,92 @@
-2 inference errors:
+7 inference errors:
 
 Error 1:
-[1m[31mError:[0m cannot use Box! as Box!:
-  - field "value": type Int! is not compatible with String!
-  [2m[34m--> errors/nested_type_constructor.dang:14:29[0m
+[1m[31mError:[0m type "Item" not found
+  [2m[34m--> errors/nested_type_constructor.dang:50:9[0m
  [2m    |[0m
- [2m 12 | }[0m
- [2m 13 | [0m
- [2m[34m[1m 14 | [0mlet first: String! = Holder(Box).box.value
-[2m                                   [31m^^^[0m
- [2m 15 | let second: String! = Reversed(Box).box.value[0m
- [2m 16 | [0m
+ [2m 48 |   x: a![0m
+ [2m 49 |   type Item { value: a! }[0m
+ [2m[34m[1m 50 | [0m  item: Item! = Item(x)
+[2m               [31m^^^^[0m
+ [2m 51 | [0m
+ [2m 52 |   read: a! { item.value }[0m
  [2m    |[0m
 
 
 Error 2:
-[1m[31mError:[0m cannot use Box! as Box!:
-  - field "value": type Int! is not compatible with String!
-  [2m[34m--> errors/nested_type_constructor.dang:15:32[0m
+[1m[31mError:[0m constructor parameter "box" has a different type in the type body than in the constructor signature (check for a shadowed type name)
+  [2m[34m--> errors/nested_type_constructor.dang:6:3[0m
  [2m    |[0m
- [2m 13 | [0m
- [2m 14 | let first: String! = Holder(Box).box.value[0m
- [2m[34m[1m 15 | [0mlet second: String! = Reversed(Box).box.value
-[2m                                      [31m^^^[0m
- [2m 16 | [0m
+ [2m  4 | [0m
+ [2m  5 | type Holder {[0m
+ [2m[34m[1m  6 | [0m  box: Box!
+[2m         [31m^^^^^^^^^[0m
+ [2m  7 |   type Box { value: String! = "hi" }[0m
+ [2m  8 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m constructor parameter "box" has a different type in the type body than in the constructor signature (check for a shadowed type name)
+  [2m[34m--> errors/nested_type_constructor.dang:12:3[0m
+ [2m    |[0m
+ [2m 10 | type Reversed {[0m
+ [2m 11 |   type Box { value: String! = "hi" }[0m
+ [2m[34m[1m 12 | [0m  box: Box!
+[2m         [31m^^^^^^^^^[0m
+ [2m 13 | }[0m
+ [2m 14 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m constructor parameter "b" has a different type in the type body than in the constructor signature (check for a shadowed type name)
+  [2m[34m--> errors/nested_type_constructor.dang:19:7[0m
+ [2m    |[0m
+ [2m 17 |   type Box { value: String! = "hi" }[0m
+ [2m 18 | [0m
+ [2m[34m[1m 19 | [0m  new(b: Box!) { self.box = b; self }
+[2m             [31m^^^^^^^[0m
+ [2m 20 | }[0m
+ [2m 21 | [0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m constructor parameter "b" has a different type in the type body than in the constructor signature (check for a shadowed type name)
+  [2m[34m--> errors/nested_type_constructor.dang:26:7[0m
+ [2m    |[0m
+ [2m 24 |   box: Box![0m
+ [2m 25 | [0m
+ [2m[34m[1m 26 | [0m  new(b: Box!) { self.box = b; self }
+[2m             [31m^^^^^^^[0m
+ [2m 27 | }[0m
+ [2m 28 | [0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m constructor parameter "box" has a different type in the type body than in the constructor signature (check for a shadowed type name)
+  [2m[34m--> errors/nested_type_constructor.dang:39:3[0m
+ [2m    |[0m
+ [2m 37 |   make: Box! { Box }[0m
+ [2m 38 | [0m
+ [2m[34m[1m 39 | [0m  box: Box! = Box
+[2m         [31m^^^^^^^^^^^^^^^[0m
+ [2m 40 |   type Box { value: Int! = 2 }[0m
+ [2m 41 | }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot use Box! as Box
+  [2m[34m--> errors/nested_type_constructor.dang:43:20[0m
+ [2m    |[0m
+ [2m 41 | }[0m
+ [2m 42 | [0m
+ [2m[34m[1m 43 | [0mlet nested = Outer(Outer.make)
+[2m                          [31m^^^^^^^^^^[0m
+ [2m 44 | [0m
+ [2m 45 | # Don't bring a nested type into the header to make the two agree: a[0m
  [2m    |[0m
 

@@ -175,6 +175,40 @@ func lookupTypeRef(env TypeScope, sym *Symbol) (TypeScope, error) {
 	return t, nil
 }
 
+// Resolve the whole clause before linking any of it. A reverse link on an
+// earlier declaration can outlive a rejected REPL entry, making a failed
+// union a common type or a rejected implementer visible to a fragment.
+func resolveTypeRefs(env TypeScope, names []*Symbol, want Kind) ([]*Type, error) {
+	refs := make([]*Type, len(names))
+	var errs InferenceErrors
+	for idx, name := range names {
+		ref, err := lookupTypeRef(env, name)
+		if err != nil {
+			errs.Add(err)
+			continue
+		}
+		typ, ok := ref.(*Type)
+		switch {
+		case ok && typ.Kind == want:
+			refs[idx] = typ
+		case want == InterfaceKind && ref == nil:
+			errs.Add(NewInferError(fmt.Errorf("interface %s not found", name.Name), name))
+		case want == InterfaceKind:
+			errs.Add(NewInferError(fmt.Errorf("%s is not an interface", name.Name), name))
+		case ref == nil:
+			errs.Add(NewInferError(fmt.Errorf("union member %s not found", name.Name), name))
+		case !ok:
+			errs.Add(NewInferError(fmt.Errorf("union member %s is not a type", name.Name), name))
+		default:
+			errs.Add(NewInferError(fmt.Errorf("union member %s must be an object type, got %s", name.Name, typ.Kind), name))
+		}
+	}
+	if errs.HasErrors() {
+		return nil, &errs
+	}
+	return refs, nil
+}
+
 func ambiguousTypeError(name string, imports []string, canQualify bool) error {
 	// Sorted, so the imports' order doesn't change the message.
 	imports = slices.Sorted(slices.Values(imports))
