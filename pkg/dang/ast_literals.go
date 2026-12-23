@@ -53,6 +53,11 @@ type List struct {
 	// elemCell keeps alive the cell of an empty literal's element type
 	// (see emptyElemType).
 	elemCell *hm.WeakCell
+
+	// elemAs has, for each element whose functions merging the elements'
+	// types made another function type's, that handoff (see mergeHandoff);
+	// nil when there is none.
+	elemAs []*typeHandoff
 }
 
 var _ Node = (*List)(nil)
@@ -117,25 +122,103 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 		return t, nil
 	}
 
+	// The element type expected, if any, decides when the elements have no
+	// common type of their own that fits it (see expected_type.go).
+	var want hm.Type
+	if expected := expectedTypeOf(ctx, l); expected != nil {
+		want, _ = listElem(expected)
+	}
+	if !concreteHint(want) {
+		want = nil
+	}
+	l.elemAs = nil
+	ets := make([]hm.Type, 0, len(l.Elements))
+	// The elements' types as the merges so far have them, for elemAs.
+	var settled []hm.Type
 	var t hm.Type
 	for i, el := range l.Elements {
 		et, err := el.Infer(ctx, env, f)
 		if err != nil {
 			return nil, err
 		}
+		ets = append(ets, et)
+		settled = append(settled, et)
 		if t == nil {
 			t = et
 		} else {
-			merged, _, err := hm.MergeTypes(t, et)
+			merged, subs, err := hm.MergeTypes(t, et)
 			if err != nil {
-				return nil, NewInferError(fmt.Errorf("unify index %d: no common type between %s and %s", i, et, t), l.Elements[i])
+				mergeErr := NewInferError(fmt.Errorf("unify index %d: no common type between %s and %s", i, et, t), l.Elements[i])
+				if want == nil {
+					return nil, mergeErr
+				}
+				return l.inferAsExpected(ctx, env, f, want, ets, mergeErr)
 			}
 			t = merged
+			for j := range settled {
+				settled[j] = applied(settled[j], subs)
+			}
+		}
+	}
+	if holdsFnType(t) {
+		for i, et := range settled {
+			if as := mergeHandoff(et, t); as != nil {
+				if l.elemAs == nil {
+					l.elemAs = make([]*typeHandoff, len(l.Elements))
+				}
+				l.elemAs[i] = as
+			}
+		}
+	}
+	if want != nil {
+		if _, err := hm.AssignableUncommitted(t, want); err != nil {
+			if fits, ok := l.elementsFit(ets, want); ok {
+				return fits, nil
+			}
 		}
 	}
 	listType := hm.NonNullType{Type: ListType{t}}
 	l.SetInferredType(listType)
 	return listType, nil
+}
+
+// inferAsExpected finishes inferring the elements of a list with no common
+// element type, the first of which have types ets, as a list of the element
+// type want expected of it: each element must fit want, or the list is
+// reported as having no common type, mergeErr.
+func (l *List) inferAsExpected(ctx context.Context, env hm.Env, f hm.Fresher, want hm.Type, ets []hm.Type, mergeErr error) (hm.Type, error) {
+	for _, el := range l.Elements[len(ets):] {
+		et, err := el.Infer(ctx, env, f)
+		if err != nil {
+			return nil, err
+		}
+		ets = append(ets, et)
+	}
+	if fits, ok := l.elementsFit(ets, want); ok {
+		return fits, nil
+	}
+	return nil, mergeErr
+}
+
+// elementsFit returns the list type [want]! when every element type in ets
+// fits want, committing what fitting them binds.
+func (l *List) elementsFit(ets []hm.Type, want hm.Type) (hm.Type, bool) {
+	all := hm.NewSubs()
+	for _, et := range ets {
+		subs, err := hm.AssignableUncommitted(et, want)
+		if err != nil {
+			return nil, false
+		}
+		if all, err = all.Compose(subs); err != nil {
+			return nil, false
+		}
+	}
+	if err := hm.CommitWeak(all); err != nil {
+		return nil, false
+	}
+	listType := hm.NonNullType{Type: ListType{want}}
+	l.SetInferredType(listType)
+	return listType, true
 }
 
 func (l *List) DeclaredSymbols() []string {
@@ -173,6 +256,9 @@ func (l *List) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		if err != nil {
 			return nil, fmt.Errorf("evaluating list element %d: %w", i, err)
 		}
+		if i < len(l.elemAs) {
+			val = l.elemAs[i].apply(ctx, val)
+		}
 		values[i] = val
 	}
 
@@ -204,6 +290,9 @@ type MapLiteral struct {
 	// valCell keeps alive the cell of an empty literal's value type (see
 	// emptyElemType).
 	valCell *hm.WeakCell
+
+	// valAs is List.elemAs for the entries' values.
+	valAs []*typeHandoff
 }
 
 var _ Node = (*MapLiteral)(nil)
@@ -219,6 +308,8 @@ func (m *MapLiteral) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Ty
 	}
 
 	wantKey := hm.NonNullType{Type: StringType}
+	m.valAs = nil
+	var settled []hm.Type
 	var valType hm.Type
 	for i, entry := range m.Entries {
 		kt, err := entry.Key.Infer(ctx, env, f)
@@ -233,14 +324,28 @@ func (m *MapLiteral) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Ty
 		if err != nil {
 			return nil, err
 		}
+		settled = append(settled, vt)
 		if valType == nil {
 			valType = vt
 		} else {
-			merged, _, err := hm.MergeTypes(valType, vt)
+			merged, subs, err := hm.MergeTypes(valType, vt)
 			if err != nil {
 				return nil, NewInferError(fmt.Errorf("unify entry %d: no common value type between %s and %s", i, vt, valType), m.Entries[i].Value)
 			}
 			valType = merged
+			for j := range settled {
+				settled[j] = applied(settled[j], subs)
+			}
+		}
+	}
+	if holdsFnType(valType) {
+		for i, vt := range settled {
+			if as := mergeHandoff(vt, valType); as != nil {
+				if m.valAs == nil {
+					m.valAs = make([]*typeHandoff, len(m.Entries))
+				}
+				m.valAs[i] = as
+			}
 		}
 	}
 	mapType := hm.NonNullType{Type: MapType{valType}}
@@ -282,6 +387,9 @@ func (m *MapLiteral) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 		val, err := EvalNode(ctx, scope, entry.Value)
 		if err != nil {
 			return nil, fmt.Errorf("evaluating map value for key %q: %w", keyStr.Val, err)
+		}
+		if i < len(m.valAs) {
+			val = m.valAs[i].apply(ctx, val)
 		}
 		if _, exists := entries[keyStr.Val]; !exists {
 			keys = append(keys, keyStr.Val)

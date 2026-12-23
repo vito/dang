@@ -1,0 +1,12 @@
+[1m[31mError:[0m return type mismatch: declared m.a!, inferred a!
+  - m.a is m's own type parameter a, which shadows f's a: the two are different types
+  [2m[34m--> errors/generic_local_type_method_redeclares_variable.dang:8:23[0m
+ [2m    |[0m
+ [2m  6 |     v: Int![0m
+ [2m  7 |     self {[0m
+ [2m[34m[1m  8 | [0m      m[a](y: a!): a! { x }
+[2m                             [31m^^^^^[0m
+ [2m  9 |     }[0m
+ [2m 10 |   }[0m
+ [2m    |[0m
+

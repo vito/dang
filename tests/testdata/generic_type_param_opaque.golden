@@ -1,0 +1,11 @@
+[1m[31mError:[0m operator addition is not defined for the generic type a: a type variable supports no operations; declare it `[a: Numeric]` to use it
+  [2m[34m--> errors/generic_type_param_opaque.dang:4:16[0m
+ [2m    |[0m
+ [2m  2 |   value: a[0m
+ [2m  3 | [0m
+ [2m[34m[1m  4 | [0m  next: Int! { value + 1 }
+[2m                      [31m^^^^^^^^^[0m
+ [2m  5 | }[0m
+ [2m  6 | [0m
+ [2m    |[0m
+

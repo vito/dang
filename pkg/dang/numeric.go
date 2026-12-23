@@ -1,6 +1,7 @@
 package dang
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -10,6 +11,131 @@ import (
 // (+ - * / %) take, sum adds up, and a type parameter bounded by Numeric
 // stands for.
 const numericKinds = "Numeric types are Int! and Float!"
+
+// A Numeric parameter may be used for sum in the body, even if it only
+// occurs nested inside another type in the signature. An empty sum needs
+// a particular zero. Check after inference so later uses can determine it.
+type numericCall struct {
+	node   Node
+	site   *callSite
+	direct effTarget
+}
+
+// unresolvedNumeric checks the variables of the implementation after
+// fitting it to a contract. A rigid Numeric belongs to the caller, whose
+// own call site will be checked in turn.
+func unresolvedNumeric(vars hm.TypeVarSet, subs hm.Subs) bool {
+	for tv := range vars {
+		if tv.IsRigid() || !tv.Has(numericConstraint.Constraint) {
+			continue
+		}
+		for v := range tv.Apply(subs).(hm.Type).FreeTypeVar() {
+			if !v.IsRigid() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A declaration can prove that no choice of numeric zero is needed. The
+// zero value marks a binding that was written and can't supply that proof.
+type numericProof struct {
+	body *Effect
+	uses []*hm.FunctionType
+	// sig is the declaration's signature, and own the body's variables
+	// for the ones it writes.
+	sig        *hm.FunctionType
+	own        hm.Subs
+	collection bool
+}
+
+func collectionWithoutSum(n Node) bool {
+	sel, ok := unwrapGrouped(n).(*Select)
+	return ok && sel.builtinMethodType != nil && sel.Field.Name != "sum"
+}
+
+func (site *callSite) noteNumeric(ctx context.Context, env hm.Env, node, callee Node, declared hm.Type) {
+	// A number passed through an unconstrained variable (e.g. print's)
+	// doesn't make a choice necessary. Collection methods already have
+	// the receiver substituted, so check sum at selection, not filter,
+	// map, etc. at each use of a receiver that happens to be Numeric.
+	if ref, ok := unwrapGrouped(callee).(*FunctionRef); ok {
+		callee = ref.Expr
+	}
+	// A helper instantiated entirely at concrete types (e.g. sum on
+	// Int fees) makes no demand on the enclosing function's parameters.
+	if collectionWithoutSum(callee) || len(site.checked.FreeTypeVar()) == 0 {
+		return
+	}
+	for tv := range declared.FreeTypeVar() {
+		if !tv.Has(numericConstraint.Constraint) {
+			continue
+		}
+		// A nested function or block may use an enclosing parameter.
+		for fr := effFrameFrom(ctx); fr != nil; fr = fr.parent {
+			fr.numericUses = append(fr.numericUses, site.checked)
+		}
+		if solver, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok && unresolvedNumeric(site.checked.FreeTypeVar(), nil) {
+			call := numericCall{node: node, site: site}
+			if sym, ok := unwrapGrouped(callee).(*Symbol); ok {
+				call.direct = effTarget{resolveBinding(env, sym.Name), sym.Name}
+			}
+			solver.numeric = append(solver.numeric, call)
+		}
+		return
+	}
+}
+
+// independent proves that the particular unresolved variable is not
+// needed, not that the body contains no arithmetic. A call on concrete
+// fees, for example, doesn't use the type of a separate empty list.
+//
+// The call's signature is the declaration's with types for its variables,
+// so which of them the unknown is part of is read off the two.
+func (p numericProof) independent(ft *hm.FunctionType, unknown hm.TypeVariable) bool {
+	if p.collection {
+		return true
+	}
+	if p.body == nil || p.body != effectOf(ft) || ft.ReturnType().FreeTypeVar().Contains(unknown) {
+		return false
+	}
+	found, unused := false, true
+	hm.MatchInstance(p.sig, ft, func(tv hm.TypeVariable, arg hm.Type) {
+		if !arg.FreeTypeVar().Contains(unknown) {
+			return
+		}
+		found = true
+		bodyVar, ok := p.own[tv].(hm.TypeVariable)
+		if !ok {
+			unused = false
+			return
+		}
+		for _, use := range p.uses {
+			if use.FreeTypeVar().Contains(bodyVar) {
+				unused = false
+			}
+		}
+	})
+	return found && unused
+}
+
+func (s *effectSolver) checkNumericCalls(errs *effErrors) {
+	// Report the call introducing the unknown, not every use of it.
+	seen := hm.NewTypeVarSet()
+	for _, c := range s.numeric {
+		// Trust a body only when calling that very declaration. A merged
+		// function type can carry the effect of just one alternative.
+		ft := c.site.checked
+		proof := s.numberIndependent[c.direct]
+		for tv := range ft.FreeTypeVar() {
+			if !tv.IsRigid() && tv.Has(numericConstraint.Constraint) && !seen.Contains(tv) && !proof.independent(ft, tv) {
+				seen.Add(tv)
+				errs.add(c.node, "cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type")
+			}
+		}
+	}
+}
 
 // whyNotNumeric is Numeric's predicate (see BuiltinConstraint.Why): it
 // explains why values of type t aren't numbers, or returns "" when they are,
@@ -26,6 +152,11 @@ func whyNotNumeric(c *BuiltinConstraint, t hm.Type, what string, needs *[]hm.Nee
 		}
 		if tv.IsRigid() && !tv.Has(c.Constraint) {
 			return notNumericVar(c, tv.TypeVariable, true, what, needs)
+		}
+		if tv.IsRigid() {
+			// A generic body's bare a, for a variable that stands for
+			// nullable types only, or a possibly-null a.
+			return fmt.Sprintf("%s may be null; supply a default with ??, assert it with !, or declare a parameter %s! for the generic type's non-null values", what, writtenName(tv.TypeVariable))
 		}
 		return fmt.Sprintf("%s may be null; supply a default with ??", what)
 	}
@@ -61,12 +192,12 @@ func notNumericVar(c *BuiltinConstraint, tv hm.TypeVariable, nonNull bool, what 
 		}
 		return ""
 	}
-	name := tv.Unbounded()
+	name, written := tv.Unbounded(), writtenName(tv)
 	if !tv.Has(c.Constraint) {
-		return fmt.Sprintf("%s is of the generic type %s, which isn't known to be a number; declare it `[%s: %s]`", what, name, name, c.Name)
+		return fmt.Sprintf("%s is of the generic type %s, which isn't known to be a number; declare it `[%s: %s]`", what, name, written, c.Name)
 	}
 	if !nonNull {
-		return fmt.Sprintf("%s is of the generic type %s, which may be null; write %s! for its non-null values", what, name, name)
+		return fmt.Sprintf("%s is of the generic type %s, which may be null; write %s! for its non-null values", what, name, written)
 	}
 	return ""
 }

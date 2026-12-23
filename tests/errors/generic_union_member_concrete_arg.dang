@@ -1,0 +1,5 @@
+type Lft[a] {
+  value: a
+}
+
+union Bad[a] = Lft[Int!]

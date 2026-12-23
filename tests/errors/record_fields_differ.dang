@@ -1,0 +1,4 @@
+# A record's fields must match the expected record's exactly: each missing,
+# extra or differently typed field is named.
+let held = {{c: 1, xs: [], d: true}}
+let r: {{c: Int, xs: [Int!]!, e: String!}}! = held

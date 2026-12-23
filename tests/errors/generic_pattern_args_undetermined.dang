@@ -1,0 +1,16 @@
+interface Node[m] {
+  tag: String!
+}
+
+# Any Const is a Node[Int!], whatever its own argument.
+type Const[a] implements Node[Int!] {
+  tag: String! = "const"
+  payload: a
+}
+
+payloadText(n: Node[Int!]!): String! {
+  case (n) {
+    c: Const[String!]! => c.payload
+    else => "other"
+  }
+}

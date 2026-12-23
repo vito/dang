@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot assign to h.handle: Handler.handle is sealed: it takes an m, and Handler is covariant in m, so reassigning it could see a wider m than it was written for
+  [2m[34m--> errors/variance_sealed_assign_outside.dang:20:3[0m
+ [2m    |[0m
+ [2m 18 | let replaced = {[0m
+ [2m 19 |   let h: Handler[Cat!]! = Handler[0m
+ [2m[34m[1m 20 | [0m  h.handle = &catsOnly
+[2m         [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 21 |   h[0m
+ [2m 22 | }[0m
+ [2m    |[0m
+

@@ -1,0 +1,11 @@
+[1m[31mError:[0m missing argument "v": it is an a, a type the enclosing generic declaration's caller picks, which may be non-null, so it can't be left out as null; pass it, or declare it `v: a = null`
+  [2m[34m--> errors/generic_nested_omitted_rigid_arg_call.dang:11:3[0m
+ [2m    |[0m
+ [2m  9 | outer[a](x: a, s: Sink[a]!): Int! {[0m
+ [2m 10 |   g(v: a): Int! { s.take(v) }[0m
+ [2m[34m[1m 11 | [0m  g
+[2m         [31m^[0m
+ [2m 12 | }[0m
+ [2m 13 | [0m
+ [2m    |[0m
+

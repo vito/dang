@@ -1,0 +1,7 @@
+type Nuller[a] {
+  held: a
+
+  # The type's a is its instance's argument, String! for Nuller("q"):
+  # writing a! in a method doesn't make it nullable.
+  withNone(x: a!): [a]! { [x, null] }
+}

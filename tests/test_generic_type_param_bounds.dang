@@ -1,0 +1,40 @@
+# Bounds on a type's own parameters: Ranked's members may compare its values,
+# since every a it's built for is Ordered.
+type Ranked[a: Ordered] {
+  value: a!
+
+  above(other: a!): Boolean! { value > other }
+
+  max(other: a!): a! { if (value > other) { value } else { other } }
+
+  # A member taking more values of the parameter compares them too.
+  rank(others: [a!]!): Int! { others.filter { o => o < value }.length }
+}
+
+assert { Ranked(3).above(2) }
+assert { !Ranked(3).above(4) }
+assert { Ranked("b").above("a") }
+assert { Ranked(2.5).max(1.5) == 2.5 }
+assert { Ranked("a").max("z") == "z" }
+assert { Ranked(5).rank([1, 9, 4, 6]) == 2 }
+
+# Enums are Ordered, by declaration order.
+enum Size {
+  SMALL
+  MEDIUM
+  LARGE
+}
+
+assert { Ranked(Size.LARGE).above(Size.SMALL) }
+
+# A generic function passing its own bounded parameter on to the type.
+best[a: Ordered](xs: [a!]!, first: a!): a! {
+  xs.reduce(Ranked(first)) { acc, x => Ranked(acc.max(x)) }.value
+}
+
+assert { best([3, 7, 5], 0) == 7 }
+assert { best(["pear", "apple"], "fig") == "pear" }
+
+# An annotated instance takes a concrete Ordered argument.
+let annotated: Ranked[Int!]! = Ranked(10)
+assert { annotated.above(9) }

@@ -1,0 +1,10 @@
+[1m[31mError:[0m cannot use Sink[Dog!]! as Sink[Cat]!: its type argument a is Dog!, of which Cat is no subtype, and Sink is contravariant in a: only Cat or a supertype of it will do; b is Cat here, from argument "v"
+  [2m[34m--> errors/generic_merged_contravariant_args.dang:30:12[0m
+ [2m    |[0m
+ [2m 28 | let give[b](x: Sink[b]!, y: Sink[b]!, v: b!): String! { x.take(v) }[0m
+ [2m 29 | [0m
+ [2m[34m[1m 30 | [0mprint(give(dogSink { d => d.bark }, anySink, Cat("c")))
+[2m                  [31m^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 31 | [0m
+ [2m    |[0m
+

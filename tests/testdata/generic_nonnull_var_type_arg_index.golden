@@ -1,0 +1,10 @@
+[1m[31mError:[0m return type mismatch: declared Box[a]!, inferred Box[a?]!
+  [2m[34m--> errors/generic_nonnull_var_type_arg_index.dang:7:29[0m
+ [2m    |[0m
+ [2m  5 | # a is written a!, but also as Box's argument, so callers pick any a[0m
+ [2m  6 | # (Int! for a Box[Int!]!): an index of [a!]! is an a?, not an a.[0m
+ [2m[34m[1m  7 | [0mboxFirst[a](x: a!): Box[a]! { Box([x][5]) }
+[2m                                   [31m^^^^^^^^^^^^^^^[0m
+ [2m  8 | [0m
+ [2m    |[0m
+

@@ -41,7 +41,7 @@ func (r *Return) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		r.TargetKind = target.Kind
 		markNonLocalReturn(ctx, r)
 
-		valueType, err := r.Value.Infer(withExpectedEnums(ctx, r.Value, target.Declared), env, fresh)
+		valueType, err := r.Value.Infer(withExpectedType(ctx, r.Value, target.Declared), env, fresh)
 		if err != nil {
 			return nil, err
 		}
@@ -147,10 +147,18 @@ func returnValueType(ret *Return) hm.Type {
 // keeping the cause when it is a generic type escaping into a binding, or a
 // possibly-null value for a generic one (which says how to fix it).
 func returnMismatch(declared, inferred hm.Type, cause error) error {
+	return withAlikeVars(returnMismatchError(declared, inferred, cause), declared, inferred)
+}
+
+func returnMismatchError(declared, inferred hm.Type, cause error) error {
 	var escape hm.EscapeError
 	var nullable *nullableRigidError
 	if errors.As(cause, &escape) || errors.As(cause, &nullable) {
 		return fmt.Errorf("return type mismatch: declared %s, inferred %s: %w", declared, inferred, cause)
+	}
+	if declared.String() == inferred.String() {
+		// Types that print alike: the cause says how they differ.
+		return fmt.Errorf("return type mismatch: %w", cause)
 	}
 	return fmt.Errorf("return type mismatch: declared %s, inferred %s", declared, inferred)
 }
@@ -166,8 +174,15 @@ func rejectedLiteral(err error) error {
 	return nil
 }
 
+// returnHandoffs are the types a function's results were checked to have
+// against its declared return type: its body's, and each early return's.
+type returnHandoffs struct {
+	body    typeHandoff
+	returns map[*Return]typeHandoff
+}
+
 // env is the function body's environment, where its result materializes.
-func inferReturnTypeWithEarlyReturns(env hm.Env, body Node, bodyType hm.Type, declaredType hm.Type, target *InferControlTarget) (hm.Type, error) {
+func inferReturnTypeWithEarlyReturns(env hm.Env, body Node, bodyType hm.Type, declaredType hm.Type, target *InferControlTarget, handoffs *returnHandoffs) (hm.Type, error) {
 	returns := collectReturnStatements(body, target)
 
 	if declaredType != nil {
@@ -184,6 +199,7 @@ func inferReturnTypeWithEarlyReturns(env hm.Env, body Node, bodyType hm.Type, de
 		// The declared type wins: user asked for it, and a literal-coercion
 		// fallback produces an empty substitution against bodyType anyway.
 		effectiveType := declaredType.Apply(subs).(hm.Type)
+		handoffs.body = typeHandoff{from: applied(bodyType, subs), to: effectiveType}
 
 		for _, ret := range returns {
 			retType := returnValueType(ret)
@@ -201,6 +217,10 @@ func inferReturnTypeWithEarlyReturns(env hm.Env, body Node, bodyType hm.Type, de
 				)
 			}
 			effectiveType = effectiveType.Apply(retSubs).(hm.Type)
+			if handoffs.returns == nil {
+				handoffs.returns = map[*Return]typeHandoff{}
+			}
+			handoffs.returns[ret] = typeHandoff{from: applied(retType, retSubs), to: applied(declaredType, retSubs)}
 		}
 
 		return effectiveType, nil

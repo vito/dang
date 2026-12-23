@@ -38,11 +38,19 @@ func nodeOrigin(desc string, node Node) any {
 // it came from. When hm.MergeTypes finds a common supertype instead, no
 // union exists and the sources are simply unused.
 func mergeControlResultTypesTagged(current hm.Type, currentSrc any, next hm.Type, nextSrc any) hm.Type {
-	merged, _, err := hm.MergeTypes(current, next)
+	merged, _ := mergeControlResults(current, currentSrc, next, nextSrc)
+	return merged
+}
+
+// mergeControlResults is mergeControlResultTypesTagged, also returning the
+// substitution a merge made (nil for a union), for the arms merged so far
+// (see mergeHandoff).
+func mergeControlResults(current hm.Type, currentSrc any, next hm.Type, nextSrc any) (hm.Type, hm.Subs) {
+	merged, subs, err := hm.MergeTypes(current, next)
 	if err == nil {
-		return merged
+		return merged, subs
 	}
-	return hm.NewUnionTypeWithSources([]hm.Type{current, next}, []any{currentSrc, nextSrc})
+	return hm.NewUnionTypeWithSources([]hm.Type{current, next}, []any{currentSrc, nextSrc}), nil
 }
 
 // unionProvenanceNotes renders "  - T from the <arm> at <loc>" note lines

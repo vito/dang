@@ -1,0 +1,39 @@
+empty[a: Numeric](xs: [a!]!): Boolean! { xs.length == 0 }
+
+checkSum[a: Numeric](xs: [a!]!): Boolean! { (xs.sum + 1) / 2 == 0.5 }
+
+apply[b](xs: [b!]!, &f(xs: [b!]!): Boolean!): Boolean! { f(xs) }
+
+let useEmpty = false
+let check = if (useEmpty) { &empty } else { &checkSum }
+let reverse = if (useEmpty) { &checkSum } else { &empty }
+let saved = &empty
+saved = &checkSum
+check([])
+reverse([])
+saved([])
+apply([], f: &checkSum)
+
+type Validator {
+  check[a: Numeric](xs: [a!]!): Boolean! { xs.filter { x => x == 0 }.length == 0 }
+
+  run: Boolean! { check([]) }
+
+  explicit: Boolean! { self.check([]) }
+}
+
+let v = Validator
+print(v.run)
+v.check = &checkSum
+print(v.run)
+
+# A function passed for a parameter is as unknown as what it is given: the
+# callback sums an empty list of whatever show's caller left undecided.
+total[a: Numeric](xs: [a!]!): a! { xs.sum }
+
+floatTotal(xs: [Float!]!): Float! { xs.sum }
+
+show[a](&f(xs: [a!]!): a!): String! { toString(f([])) }
+
+print(show(f: &floatTotal))
+print(show(f: &total))

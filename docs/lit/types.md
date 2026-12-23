@@ -9,7 +9,8 @@
 
 Dang's type system is GraphQL's: nullability tracked in the types, objects
 declared as prototypes, plus interfaces, unions, enums, and scalars that map
-1:1 to their schema counterparts.
+1:1 to their schema counterparts. On top of that, Dang has generics, which
+GraphQL doesn't.
 
 \table-of-contents
 
@@ -18,3 +19,4 @@ declared as prototypes, plus interfaces, unions, enums, and scalars that map
 \include-section{./types/mutation.md}
 \include-section{./types/interfaces-unions.md}
 \include-section{./types/enums-scalars.md}
+\include-section{./types/generics.md}

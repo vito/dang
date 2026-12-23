@@ -21,6 +21,83 @@ other(v: a): String! {
 
 assert { other(2) == "s1" }
 
+# A nested function that declares a type parameter of the enclosing one's
+# letter has a variable of its own, which callers pick apart from the
+# enclosing one's.
+redeclared[a](v: a!): String! {
+  inner[a](w: a!): [a!]! { [w, w] }
+  let ns: [Int!]! = inner(1)
+  let ss: [String!]! = inner("s")
+  toString(ns.length) + ss[0]! + toString(v)
+}
+
+assert { redeclared(1.5) == "2s1.5" }
+assert { redeclared(true) == "2strue" }
+
+# It still sees the enclosing function's values, at the enclosing type.
+seesOuter[a](v: a!): String! {
+  both[a](w: a!): String! {
+    let vs = [v, v]
+    toString(vs[0]!) + toString(w)
+  }
+  both(1)
+}
+
+assert { seesOuter("x") == "x1" }
+
+# and may keep them in a binding of its own.
+countOuter[a](v: a!): Int! {
+  inner[a](w: a!): Int! {
+    let seen = []
+    seen += [v]
+    seen.length
+  }
+  inner(1)
+}
+
+assert { countOuter("x") == 1 }
+
+# At runtime, each call's type arguments are its own: inner's a is Float,
+# outer's stays Int, so an empty list of outer's sums to an Int zero.
+emptyOuter[a: Numeric](v: a!): a! {
+  inner[a: Numeric](ws: [a!]!): a! {
+    let theirs = [v].filter { x => false }
+    assert { (theirs.sum + 1) / 2 == 0 }
+    ws.filter { x => false }.sum
+  }
+  assert { (inner([1.5]) + 1) / 2 == 0.5 }
+  v
+}
+
+assert { emptyOuter(1) == 1 }
+
+# A method's own type parameter may take its type's letter.
+type Holder[a] {
+  held: a!
+
+  listOf[a](x: a!): [a!]! { [x] }
+}
+
+assert { Holder("s").listOf(1)[0]! + 1 == 2 }
+
+# A generic type declared in a generic function may too.
+boxedLocal[a](v: a!): a! {
+  type Local[a] {
+    item: a!
+
+    outerCount: Int! {
+      let seen = []
+      seen += [v]
+      seen.length
+    }
+  }
+  assert { Local(1).item + 1 == 2 }
+  assert { Local(true).outerCount == 1 }
+  Local(v).item
+}
+
+assert { boxedLocal("q") == "q" }
+
 # outside a generic function, a written variable is not anyone's
 let empty: [a]! = []
 assert { empty.length == 0 }

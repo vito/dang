@@ -1,0 +1,447 @@
+# A generic function value runs at the types its call was checked at, however
+# it reached the call: stored in a generic object, merged with another by an
+# `if`, concatenated into a list, reassigned, or put in a method's slot.
+# What another function sharing its type, its container or its slot runs at
+# says nothing of it.
+
+first[b: Numeric](x: b!): Float! { 1.0 }
+
+second[d: Numeric](x: d!): Float! {
+  let xs: [d!]! = []
+  (xs.sum + 1) / 2 + 0.0
+}
+
+# Its parameter is spelled like first's.
+half[b: Numeric](x: b!): Float! {
+  let xs: [b!]! = []
+  (xs.sum + 1) / 2 + 0.0
+}
+
+one[b: Numeric](x: b!): b! { x }
+
+zero[b: Numeric](x: b!): b! {
+  let xs: [b!]! = []
+  xs.sum
+}
+
+# Division tells a Float zero from an Int one, whatever compares equal.
+floatKind(x: Float!): Float! { (x + 1) / 2 }
+
+intKind(x: Int!): Int! { (x + 1) / 2 }
+
+type Box[a] {
+  data: a
+}
+
+# Two boxes of functions have one type. Picking either keeps its function.
+boxes(pickLeft: Boolean!): Boolean! {
+  let l = Box(&first)
+  let r = Box(&second)
+  let same = Box(&half)
+  let m = if (pickLeft) { l } else { r }
+  let n = if (!pickLeft) { same } else { l }
+  let expected = if (pickLeft) { 1.0 } else { 0.5 }
+  assert { l.data(1.5) == 1.0 }
+  assert { r.data(1.5) == 0.5 }
+  assert { same.data(1.5) == 0.5 }
+  m.data(1.5) == expected and n.data(1.5) == expected
+}
+
+assert { boxes(true) }
+assert { boxes(false) }
+
+# A list built by a literal, by concatenation or by a later write is the
+# same list.
+lists: Boolean! {
+  assert { [&first, &second][1]!(1.5) == 0.5 }
+  assert { ([&first] + [&second])[1]!(1.5) == 0.5 }
+  assert { [&first, &half][1]!(1.5) == 0.5 }
+  assert { ([&first] + [&half])[1]!(1.5) == 0.5 }
+  assert { ([&half] + [&first])[0]!(1.5) == 0.5 }
+  let appended = [&first]
+  appended += [&half]
+  assert { appended[1]!(1.5) == 0.5 }
+  let joined = [&first]
+  joined = joined + [&second]
+  assert { joined[1]!(1.5) == 0.5 }
+  let replaced = [&first]
+  replaced = [&half]
+  assert { replaced[0]!(1.5) == 0.5 }
+  let record = {{f: &first}}
+  record = {{f: &half}}
+  assert { record.f(1.5) == 0.5 }
+  let handlers = ["f": &first]
+  handlers = ["f": &second]
+  assert { handlers["f"]!(1.5) == 0.5 }
+  # The result's own type is the call's: a Float zero, not an Int one.
+  assert { floatKind(([&one] + [&zero])[1]!(1.5)) == 0.5 }
+  assert { floatKind([&one, &zero][1]!(1.5)) == 0.5 }
+  assert { intKind(([&one] + [&zero])[1]!(1)) == 0 }
+  let zeros = [&one]
+  zeros += [&zero]
+  floatKind(zeros[1]!(1.5)) == 0.5
+}
+
+assert { lists }
+
+# A generic method's slot is called at each call's types, whatever function
+# it holds by then: another generic function, a constructor, a bound method,
+# with its own names for the parameters or the slot's.
+interface Report {
+  value: Float!
+}
+
+type Num[a: Numeric] implements Report {
+  x: a!
+
+  value: Float! {
+    let xs: [a!]! = []
+    (xs.sum + 1) / 2 + 0.0
+  }
+}
+
+type Agg[a: Numeric] implements Report {
+  input: a!
+
+  value: Float! {
+    let xs: [a!]! = []
+    (xs.sum + 1) / 2 + 0.0
+  }
+}
+
+viaReport[c: Numeric](x: c!): Report! { Num(x) }
+
+type Factory {
+  mk[b: Numeric](x: b!): Report! { Num(x) }
+
+  other[n: Numeric](input: n!): Report! { Agg(input) }
+}
+
+makes(w: Factory!): Boolean! { w.mk(1.5).value == 0.5 and w.mk(1).value == 0.0 }
+
+factories: Boolean! {
+  let w = Factory
+  assert { makes(w) }
+  w.mk = &Num
+  assert { makes(w) }
+  w.mk = &Agg
+  assert { makes(w) }
+  w.mk = &viaReport
+  assert { makes(w) }
+  w.mk = &w.other
+  assert { makes(w) }
+  let saved = &w.mk
+  saved(1.5).value == 0.5
+}
+
+assert { factories }
+
+# A function a slot is assigned may be more general than the slot.
+type Slots {
+  value[a: Numeric](x: a!): Float! { 1.0 }
+
+  ident[a](x: a!): a! { x }
+
+  plain(x: Float!): Float! { x }
+}
+
+unbounded[z](x: z!): Float! { 2.0 }
+
+otherIdent[q](x: q!): q! { x }
+
+keep[t](x: t): t { x }
+
+slots: Boolean! {
+  let w = Slots
+  let before = w
+  w.value = &unbounded
+  assert { w.value(1) == 2.0 }
+  w.value = &half
+  assert { w.value(1) == 0.0 }
+  assert { w.value(1.5) == 0.5 }
+  w.ident = &otherIdent
+  assert { w.ident("s") + "t" == "st" }
+  # References picked out of a literal are as general as written.
+  w.value = [&first, &half][1]!
+  assert { w.value(1) == 0.0 and w.value(1.5) == 0.5 }
+  w.value = {{f: &half}}.f
+  assert { w.value(1) == 0.0 and w.value(1.5) == 0.5 }
+  w.value = if (w.value(1) == 0.0) { &half } else { &first }
+  assert { w.value(1) == 0.0 and w.value(1.5) == 0.5 }
+  # A method is put back from an object that still has it.
+  w.value = &before.value
+  assert { w.value(1) == 1.0 and w.value(1.5) == 1.0 }
+  # A call's result is one function of one type, which a slot of one type
+  # takes (a generic one doesn't: errors/generic_slot_one_type.dang).
+  w.plain = keep(&half)
+  assert { w.plain(1.5) == 0.5 }
+  w.plain = Box(&half).data
+  assert { w.plain(1.5) == 0.5 }
+  let kept = keep(&half)
+  w.plain = &kept
+  assert { w.plain(1.5) == 0.5 and kept(1.5) == 0.5 }
+  w.plain = &half
+  w.plain(1.5) == 0.5
+}
+
+assert { slots }
+
+# A method taken from one object and assigned to another's slot stays bound
+# to the object it was taken from: it sees that receiver's type arguments,
+# not those of the object holding it, whether or not they share a type.
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+type Dog implements Animal {
+  name: String!
+}
+
+type Shelf[+a] {
+  value: a
+
+  get: [a]! { [value] }
+}
+
+type Holder[+a] {
+  value: a
+
+  get: [a]! { [value] }
+}
+
+delegates: Boolean! {
+  let b = Shelf("hi")
+  let saved = &b.get
+  let sameType: Shelf[String]! = Shelf("other")
+  sameType.get = &saved
+  let otherType: Holder[String]! = Holder("other")
+  otherType.get = &saved
+  let empty: Holder[String]! = Holder(null)
+  let own = case (empty.get) {
+    strings: [String!]! => "narrow"
+    else => "wide"
+  }
+  empty.get = &b.get
+  let direct = case (b.get) {
+    strings: [String!]! => strings[0]!
+    else => "wide"
+  }
+  let same = case (sameType.get) {
+    strings: [String!]! => strings[0]!
+    else => "wide"
+  }
+  let other = case (otherType.get) {
+    strings: [String!]! => strings[0]!
+    else => "wide"
+  }
+  let filled = case (empty.get) {
+    strings: [String!]! => strings[0]!
+    else => "wide"
+  }
+  let cats = Shelf(Cat("c"))
+  let animals: Shelf[Animal!]! = Shelf(Dog("d"))
+  animals.get = &cats.get
+  let borrowed = case (animals.get) {
+    cs: [Cat!]! => cs[0]!.name
+    else => "other"
+  }
+  assert { own == "wide" }
+  assert { direct == "hi" }
+  assert { same == "hi" }
+  assert { other == "hi" }
+  assert { filled == "hi" }
+  borrowed == "c"
+}
+
+assert { delegates }
+
+# Where one function type only fits another, the function is handed off as
+# the other with what that check made of its variables, the same whether a
+# parameter, a slot, a reassigned local, an `if` or a list did the handing
+# off, and whichever came first.
+pair[a](x: a!, y: a!): [a!]! { [x, y] }
+
+twoCats(x: Cat!, y: Cat!): [Animal!]! { [x, y] }
+
+catAndDog(x: Cat!, y: Dog!): [Animal!]! { [x, y] }
+
+type Pairs {
+  make(x: Cat!, y: Cat!): [Animal!]! { [x, y] }
+}
+
+asCats(&f(x: Cat!, y: Cat!): [Animal!]!): String! {
+  case (f(Cat("c"), Cat("d"))) {
+    cs: [Cat!]! => "cats"
+    else => "animals"
+  }
+}
+
+asCatAndDog(&f(x: Cat!, y: Dog!): [Animal!]!): String! {
+  case (f(Cat("c"), Dog("d"))) {
+    cs: [Cat!]! => "cats"
+    else => "animals"
+  }
+}
+
+handoffs(pickPair: Boolean!): Boolean! {
+  let viaParameter = asCats(f: &pair)
+  let slot = Pairs
+  slot.make = &pair
+  let local = &twoCats
+  local = &pair
+  let branch = if (pickPair) { &pair } else { &twoCats }
+  let reversed = if (!pickPair) { &twoCats } else { &pair }
+  let chosen = case (pickPair) {
+    true => &pair
+    else => &twoCats
+  }
+  let listed = [&twoCats, &pair]
+  let listedFirst = [&pair, &twoCats]
+  let mapped = ["cats": &twoCats, "pair": &pair]
+  assert { asCats(f: mapped["pair"]!) == viaParameter }
+  assert { asCats(f: &slot.make) == viaParameter }
+  assert { asCats(f: &local) == viaParameter }
+  assert { asCats(f: listed[1]!) == viaParameter }
+  assert { asCats(f: listedFirst[0]!) == viaParameter }
+  if (pickPair) {
+    assert { asCats(f: &branch) == viaParameter }
+    assert { asCats(f: &reversed) == viaParameter }
+    assert { asCats(f: &chosen) == viaParameter }
+  }
+  # A dog in the pair is never a cat's, whoever built the list.
+  let mixed = if (pickPair) { &pair } else { &catAndDog }
+  asCatAndDog(f: &pair) == "animals" and asCatAndDog(f: &mixed) == "animals"
+}
+
+assert { handoffs(true) }
+assert { handoffs(false) }
+
+# The same goes for a list built by concatenation, and for the sites that
+# merge alternatives without a list: a `rescue`, a block's result. A
+# function whose one variable types both elements and what takes them is
+# checked there with the variable as Animal, so a Cat and a Dog are a list
+# of animals, never a list of cats holding a Dog.
+interface Taker[-a] {
+  take(xs: [a!]!): String!
+}
+
+type AnimalTaker implements Taker[Animal] {
+  take(xs: [Animal!]!): String! {
+    case (xs) {
+      cs: [Cat!]! => "cats"
+      else => "animals"
+    }
+  }
+}
+
+fill[a](x: a!, y: a!, into: Taker[a]!): String! { into.take([x, y]) }
+
+concrete(x: Cat!, y: Dog!, into: Taker[Animal]!): String! { "concrete" }
+
+broken: Int! { raise "broken" }
+
+fills(c: Cat!, d: Dog!): Boolean! {
+  let t = AnimalTaker
+  assert { fill(c, d, t) == "animals" }
+  assert { [&concrete, &fill][1]!(c, d, t) == "animals" }
+  assert { ([&concrete] + [&fill])[1]!(c, d, t) == "animals" }
+  assert { ([&concrete] + [&fill])[0]!(c, d, t) == "concrete" }
+  let appended = [&concrete]
+  appended += [&fill]
+  assert { appended[1]!(c, d, t) == "animals" }
+  let joined = [&concrete]
+  joined = joined + [&fill]
+  assert { joined[1]!(c, d, t) == "animals" }
+  let nested = [[&concrete]]
+  nested += [[&fill]]
+  assert { nested[1]![0]!(c, d, t) == "animals" }
+  let record = {{fs: [&concrete]}}
+  record.fs += [&fill]
+  assert { record.fs[1]!(c, d, t) == "animals" }
+  let rescued = { broken; &concrete } rescue &fill
+  assert { rescued(c, d, t) == "animals" }
+  let matched = { broken; &concrete } rescue {
+    else => &fill
+  }
+  assert { matched(c, d, t) == "animals" }
+  let reduced = [1].reduce(&concrete) { acc, i => &fill }
+  assert { reduced(c, d, t) == "animals" }
+  # Two cats are animals too, where the list is one of animals.
+  assert { asCats(f: ([&twoCats] + [&pair])[1]!) == asCats(f: &pair) }
+  let cats = { broken; &twoCats } rescue &pair
+  asCats(f: &cats) == asCats(f: &pair)
+}
+
+assert { fills(Cat("c"), Dog("d")) }
+
+# Nullability is settled the same way: a variable that types a non-null
+# parameter and a nullable one is the nullable type, whichever parameter is
+# written first, so a list of both is never one of non-null elements holding
+# null.
+interface StringTaker[-a] {
+  take(xs: [a]!): String!
+}
+
+type AnyStrings implements StringTaker[String] {
+  take(xs: [String]!): String! {
+    case (xs) {
+      ss: [String!]! => "non-null"
+      else => "nullable"
+    }
+  }
+}
+
+into[a](x: a, y: a, t: StringTaker[a]!): String! { t.take([x, y]) }
+
+flipped[a](t: StringTaker[a]!, y: a, x: a): String! { t.take([x, y]) }
+
+concInto(x: String!, y: String, t: StringTaker[String]!): String! { "concrete" }
+
+concFlipped(t: StringTaker[String]!, y: String, x: String!): String! {
+  "concrete"
+}
+
+concBoth(x: String!, y: String!, t: StringTaker[String!]!): String! {
+  "concrete"
+}
+
+nulls: Boolean! {
+  let t = AnyStrings
+  assert { into("a", null, t) == "nullable" }
+  assert { [&concInto, &into][1]!("a", null, t) == "nullable" }
+  assert { ([&concInto] + [&into])[1]!("a", null, t) == "nullable" }
+  let appended = [&concInto]
+  appended += [&into]
+  assert { appended[1]!("a", null, t) == "nullable" }
+  let rescued = { broken; &concInto } rescue &into
+  assert { rescued("a", null, t) == "nullable" }
+  let matched = { broken; &concInto } rescue {
+    else => &into
+  }
+  assert { matched("a", null, t) == "nullable" }
+  let reduced = [1].reduce(&concInto) { acc, i => &into }
+  assert { reduced("a", null, t) == "nullable" }
+  let broke = [1].reduce(&concInto) { acc, i =>
+    if (i == 1) { break &into }
+    acc
+  }
+  assert { broke("a", null, t) == "nullable" }
+  # The same with the nullable parameter first.
+  assert { [&concFlipped, &flipped][1]!(t, null, "a") == "nullable" }
+  let flippedRescue = { broken; &concFlipped } rescue &flipped
+  assert { flippedRescue(t, null, "a") == "nullable" }
+  let flippedReduce = [1].reduce(&concFlipped) { acc, i => &flipped }
+  assert { flippedReduce(t, null, "a") == "nullable" }
+  # Where every use is non-null, so is the list.
+  assert { [&concBoth, &into][1]!("a", "b", t) == "non-null" }
+  let both = { broken; &concBoth } rescue &into
+  both("a", "b", t) == "non-null"
+}
+
+assert { nulls }
+
+print("Generic function value tests passed!")

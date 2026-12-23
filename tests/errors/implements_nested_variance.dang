@@ -1,0 +1,5 @@
+interface Source[+a] {}
+
+type Sink[-a] {}
+
+interface Child[+a] implements Source[Sink[a]!] {}

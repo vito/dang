@@ -1,0 +1,14 @@
+# A nested generic function that declares its own `a` has a type variable of
+# its own, not the enclosing function's `a`: `[x, y]` mixes the two, so it is
+# no [a!]! of inner's. Accepted, outer(Cat("c")) would return a Cat in an
+# [Int!]!.
+interface Animal { name: String! }
+type Cat implements Animal { name: String! }
+
+let outer[a](x: a!): [Int!]! {
+  let inner[a](y: a!): [a!]! { [x, y] }
+  inner(1)
+}
+
+let r = outer(Cat("c"))
+print(r[0]! + 1)

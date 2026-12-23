@@ -32,6 +32,17 @@ type FunctionBase struct {
 	// function is written in, whose calls' type arguments its values see
 	// (captureTypeArgs).
 	enclosingVars hm.TypeVarSet
+	// ownVars are the rigid variables the body has for the signature's
+	// written variables, with shadowNotes saying what each that shadows an
+	// enclosing declaration's is, and what the variable it shadows is, by
+	// name, and shadowedBy which of its own shadows each of those (see
+	// bodyVars).
+	ownVars     hm.Subs
+	shadowNotes map[string]string
+	shadowedBy  map[string]string
+	// owners say whose each of ownVars' variables is, for as long as the
+	// declaration is held (see noteRigidOwner).
+	owners map[hm.TypeVariable]*rigidOwner
 
 	InferredScope TypeScope
 
@@ -365,7 +376,7 @@ func (f *FunctionBase) createFunctionValue(scope ValueScope, fnType *hm.Function
 	// Check if this function has access to dynamic scope
 	_, hasDynamicScope := scope.Self()
 
-	return FunctionValue{
+	fv := FunctionValue{
 		Args:               argNames,
 		Body:               f.Body,
 		Closure:            scope,
@@ -380,6 +391,10 @@ func (f *FunctionBase) createFunctionValue(scope ValueScope, fnType *hm.Function
 		Nested:             hasDynamicScope && inMethodBody(scope),
 		Generic:            f.generic && fnType == f.Inferred,
 	}
+	if fv.Generic {
+		fv.OwnVars = f.ownVars
+	}
+	return fv
 }
 
 // skolemSubs builds a pair of substitutions over the free (flexible) type
@@ -540,6 +555,23 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		return nil, err
 	}
 	skolem, unskolem := skolemSubs(sigTypes...)
+	f.bodyVars(ctx, skolem, unskolem)
+	// The return type as written, which the stored signature keeps.
+	writtenRet := definedRet
+	if f.declared != nil {
+		// A variable the signature writes `a!` stands for nullable types
+		// only, as its callers have it (see instantiateCallee): in the body
+		// its bare occurrences are the nullable form of its body variable,
+		// `a?`, which null and a possibly-null a are values of. Any other
+		// variable may stand for a non-null type, and takes neither. (Every
+		// declaration declares its return type, so the whole signature is
+		// known here.)
+		for tv := range hm.NonNullVars(f.declared) {
+			if r, ok := skolem[tv]; ok {
+				skolem[tv] = hm.Nullable(r)
+			}
+		}
+	}
 	bodyBlockType := blockType
 	if len(skolem) > 0 {
 		// Rebind each argument from its body binding, not its signature type:
@@ -564,12 +596,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		if definedRet != nil {
 			definedRet = definedRet.Apply(skolem).(hm.Type)
 		}
-		effCtx = withScopedTypeVars(effCtx, skolem)
-		rigidSig := make([]hm.Type, len(sigTypes))
-		for i, t := range sigTypes {
-			rigidSig[i] = t.Apply(skolem).(hm.Type)
-		}
-		effCtx = withNullableOnlyVars(effCtx, rigidSig)
+		effCtx = withScopedTypeVars(effCtx, f.declName, skolem)
 	}
 	if err := f.inferNamedBlockDefaults(effCtx, env, newEnv, fresh); err != nil {
 		return nil, err
@@ -593,21 +620,35 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	returnTarget := NewInferControlTarget(ReturnFrame)
 	returnTarget.Declared = definedRet
 	bodyCtx := contextWithInferReturnTarget(effCtx, returnTarget)
-	inferredRet, err := f.Body.Infer(withExpectedEnums(bodyCtx, f.Body, definedRet), newEnv, fresh)
+	// Inferred again, a function the body returns is checked afresh
+	// against the declared type, not as the type an earlier pass handed
+	// it off as (see Coerce.handoff).
+	f.Body = unwrapHandoff(f.Body)
+	for _, ret := range collectReturnStatements(f.Body, nil) {
+		ret.Value = unwrapHandoff(ret.Value)
+	}
+	inferredRet, err := f.Body.Infer(withExpectedType(bodyCtx, f.Body, definedRet), newEnv, fresh)
 	if err != nil {
 		return nil, fmt.Errorf("%s.Infer body: %w", contextName, err)
 	}
 	exitNarrowBody(bodyCtx, effFr)
 
-	inferredRet, err = inferReturnTypeWithEarlyReturns(newEnv, f.Body, inferredRet, definedRet, returnTarget)
+	var results returnHandoffs
+	inferredRet, err = inferReturnTypeWithEarlyReturns(newEnv, f.Body, inferredRet, definedRet, returnTarget, &results)
 	if err != nil {
 		return nil, err
 	}
 
 	// Return to flexible variables for the stored signature so callers remain
-	// fully generic; rigidity is confined to the body check above.
+	// fully generic; rigidity is confined to the body check above. A declared
+	// return type is stored as written: the body's `a?` for a variable that
+	// stands for nullable types only is the signature's bare `a`.
 	if len(unskolem) > 0 {
-		inferredRet = inferredRet.Apply(unskolem).(hm.Type)
+		if writtenRet != nil {
+			inferredRet = writtenRet
+		} else {
+			inferredRet = inferredRet.Apply(unskolem).(hm.Type)
+		}
 	}
 
 	// When the function has an explicit return type, wrap the body and any
@@ -618,9 +659,13 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		for _, ret := range collectReturnStatements(f.Body, returnTarget) {
 			if ret.Value != nil {
 				ret.Value = wrapCoerce(ret.Value, inferredRet, "")
+				handsOff(ret.Value, results.returns[ret].from, results.returns[ret].to)
 			}
 		}
 		f.Body = wrapCoerce(f.Body, inferredRet, "")
+		// A generic function returned as the declared type is typed as it
+		// from there on, in the body's own (rigid) terms.
+		handsOff(f.Body, results.body.from, results.body.to)
 	}
 
 	// Create function type with optional block parameter
@@ -630,6 +675,16 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		f.Inferred.SetBlockOptional(f.blockOptional())
 	}
 	f.generic = isGenericSignature(f.Inferred)
+	// A sibling called by bare name is still a method on self. A write
+	// through any alias of the receiver can replace its body.
+	if f.generic && f.declName != "" && methodSelfFrame(env) == nil {
+		if solver, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
+			target := effTarget{envFrame(env), f.declName}
+			if _, written := solver.numberIndependent[target]; !written {
+				solver.numberIndependent[target] = numericProof{body: effFr.eff, uses: effFr.numericUses, sig: f.Inferred, own: f.ownVars}
+			}
+		}
+	}
 	f.Inferred.SetEffect(f.fnEffects().latent)
 	return f.Inferred, nil
 }
@@ -728,7 +783,11 @@ func (f *FunDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 	f.nameEffect(env)
 	ctx = f.withTypeParams(ctx)
 	return WithInferErrorHandling(f, func() (hm.Type, error) {
-		return f.inferFunctionType(ctx, env, fresh, f.Ret, fmt.Sprintf("FuncDecl(%s)", f.Named))
+		t, err := f.inferFunctionType(ctx, env, fresh, f.Ret, fmt.Sprintf("FuncDecl(%s)", f.Named))
+		if err != nil {
+			return nil, f.explainShadowing(ctx, err)
+		}
+		return t, nil
 	})
 }
 
@@ -765,6 +824,10 @@ type Reassignment struct {
 	// targetType is set during inference to the static type of the target,
 	// which a list built by `+=` records its element type from.
 	targetType hm.Type
+
+	// addendAs is set where `+=` made the functions of the list added the
+	// target's function type (see BinaryOperator.rightAs).
+	addendAs *typeHandoff
 }
 
 var _ Node = (*Reassignment)(nil)
@@ -810,7 +873,7 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		}
 		targetType, err := inferNodeWithoutAutoCall(targetCtx, env, fresh, r.Target)
 		if err != nil {
-			return nil, fmt.Errorf("Reassignment.Infer: target: %w", err)
+			return nil, err
 		}
 		if err := r.checkInterfaceFieldWrite(); err != nil {
 			return nil, err
@@ -819,6 +882,9 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			return nil, err
 		}
 		if err := checkStaticWrite(r); err != nil {
+			return nil, err
+		}
+		if err := checkSealedWrite(env, r); err != nil {
 			return nil, err
 		}
 		// Every link must be stored (not computed) and non-null (or
@@ -842,11 +908,11 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		}
 		valueCtx := ctx
 		if r.Modifier == "=" {
-			valueCtx = withExpectedEnums(ctx, r.Value, targetType)
+			valueCtx = withExpectedType(ctx, r.Value, targetType)
 		}
 		valueType, err := r.Value.Infer(valueCtx, env, fresh)
 		if err != nil {
-			return nil, fmt.Errorf("Reassignment.Infer: value: %w", err)
+			return nil, err
 		}
 		// The value is evaluated before the target's path is walked, so a
 		// value that may null the path's root ends its narrowing first.
@@ -857,16 +923,55 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		// For simple assignment, check compatibility
 		switch r.Modifier {
 		case "=":
-			_, rename, err := assignableFnValue(env, valueType, targetType, r.Value)
+			// A generic method's type variables are each caller's to
+			// pick, whatever function its slot holds by then: what is
+			// assigned must take them all, as an implementation takes an
+			// interface's (see solveImplementation). So they are rigid for
+			// the check. (A local's unknowns are weak: one type, which
+			// the assignment may settle.)
+			slotType := targetType
+			skolem, unskolem := skolemSubs(targetType)
+			if len(skolem) > 0 && fnTypeOf(targetType) != nil {
+				for tv := range hm.NonNullVars(targetType) {
+					if rigid, ok := skolem[tv]; ok {
+						skolem[tv] = hm.Nullable(rigid)
+					}
+				}
+				slotType = targetType.Apply(skolem).(hm.Type)
+			} else {
+				unskolem = nil
+			}
+			if unskolem != nil {
+				if err := r.checkOneTypeFn(valueType, slotType, targetType, unskolem); err != nil {
+					return nil, err
+				}
+			}
+			subs, rename, err := assignableFnValue(env, valueType, slotType, r.Value)
 			if err != nil {
 				if refErr := r.functionRefAssignmentError(ctx, env, fresh, targetType, valueType); refErr != nil {
 					return nil, refErr
 				}
-				return nil, fmt.Errorf("Reassignment.Infer: cannot assign %s to %s: %w", valueType, targetType, err)
+				if unskolem != nil {
+					if _, lessGeneral := hm.AssignableUncommitted(valueType, targetType); lessGeneral == nil {
+						return nil, fmt.Errorf("cannot use %s as %s: every call of `%s` picks its type variables, so the function assigned must take whatever they pick",
+							valueType, targetType, strings.TrimSpace(Format(r.Target)))
+					}
+				}
+				// err already says which types (`cannot use X as Y`), as
+				// for a `let` with a declared type.
+				return nil, err
 			}
 			// A function value assigned to a function slot takes on the
 			// slot's parameter names.
 			r.Value = wrapCoerceRelabel(r.Value, targetType, materializePathForNode(r.Target), rename)
+			// A generic function assigned to a slot is typed as the slot
+			// from here on: a method's variables are each call's to pick,
+			// a local's are whatever the binding's one type has them be.
+			from, to := applied(valueType, subs), applied(targetType, subs)
+			if unskolem != nil {
+				from, to = applied(from, unskolem), targetType
+			}
+			handsOff(r.Value, from, to)
 			// A possibly-null value ends any narrowing of the target.
 			noteAssignment(ctx, env, r.Target, valueType)
 			return targetType, nil
@@ -892,19 +997,64 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			tempAddition := NewAddition(r.Target, r.Value, r.Loc)
 			sumType, err := tempAddition.Infer(withWriteRoot(ctx, r.Target), env, fresh)
 			if err != nil {
-				return nil, fmt.Errorf("Reassignment.Infer: compound assignment: %w", err)
+				return nil, err
 			}
 			// The sum is what gets stored, so it must fit the target: Int! +
 			// Float! is a Float!, which an Int! can't hold.
 			if _, err := hm.Assignable(sumType, targetType); err != nil {
-				return nil, fmt.Errorf("Reassignment.Infer: cannot assign %s to %s: %w", sumType, targetType, err)
+				target := strings.TrimSpace(Format(r.Target))
+				return nil, fmt.Errorf("cannot assign the sum to `%s`: the sum is %s, but `%s` is %s", target, sumType, target, targetType)
 			}
 			r.targetType = targetType
+			// Functions the value holds are the target's function type
+			// from here on, as in the sum itself.
+			r.addendAs = tempAddition.rightAs
 			return targetType, nil
 		default:
-			return nil, fmt.Errorf("Reassignment.Infer: unsupported modifier %q", r.Modifier)
+			return nil, fmt.Errorf("unsupported assignment modifier %q", r.Modifier)
 		}
 	})
+}
+
+// checkOneTypeFn rejects a function assigned to a generic method's slot
+// when it is one function of one type: a local's, or a call's result, whose
+// unknowns (weak variables) are decided once, for all its uses, and which
+// was made once, with them undecided or decided already. It could only fit
+// the slot by taking the slot's variables for its own, and no single type
+// is every type a call of the method picks: bound to the check's stand-ins
+// for them, the function would run with a type no call decided. slotType is
+// the slot's type with its variables rigid, and rigid lists those.
+//
+// The fit is tried without committing, so a value that doesn't pass leaves
+// its unknowns as they were.
+func (r *Reassignment) checkOneTypeFn(valueType, slotType, targetType hm.Type, rigid hm.Subs) error {
+	have := valueType
+	if relabeled, _, ok := relabelFn(valueType, slotType); ok {
+		have = relabeled
+	}
+	subs, err := hm.AssignableUncommitted(have, slotType)
+	if err != nil {
+		// Reported as any function that doesn't fit.
+		return nil
+	}
+	var decided []string
+	for tv, t := range subs {
+		if !tv.IsWeak() {
+			continue
+		}
+		for fv := range applied(t, subs).FreeTypeVar() {
+			if _, slotVar := rigid[fv]; slotVar {
+				decided = append(decided, tv.String())
+				break
+			}
+		}
+	}
+	if len(decided) == 0 {
+		return nil
+	}
+	slices.Sort(decided)
+	return fmt.Errorf("cannot use %s as %s: every call of `%s` picks its type variables, but the value assigned is one function of one type (its %s is decided once, for all its calls), as a local or a call's result is; assign a generic function or method itself, like `&name` or `&object.method`",
+		valueType, targetType, strings.TrimSpace(Format(r.Target)), decided[0])
 }
 
 // checkInterfaceFieldWrite rejects a field write whose path runs through an
@@ -1068,6 +1218,7 @@ func (r *Reassignment) Eval(ctx context.Context, scope ValueScope) (Value, error
 		if err != nil {
 			return nil, fmt.Errorf("Reassignment.Eval: evaluating value: %w", err)
 		}
+		value = r.addendAs.apply(ctx, value)
 
 		// Handle different assignment types based on target
 		switch target := r.Target.(type) {
@@ -1794,7 +1945,7 @@ func (d *DirectiveApplication) validateArguments(ctx context.Context, decl *Dire
 
 			// A bare enum value resolves against the parameter's type, as in
 			// a call: @cache(policy: NEVER).
-			argCtx := withExpectedEnums(ctx, providedArg, expectedType)
+			argCtx := withExpectedType(ctx, providedArg, expectedType)
 			providedType, err := providedArg.Infer(argCtx, env, fresh)
 			if err != nil {
 				return fmt.Errorf("failed to infer type for provided argument %q: %w", declArg.Name.Name, err)

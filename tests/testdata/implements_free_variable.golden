@@ -1,0 +1,11 @@
+[1m[31mError:[0m Cell can't implement Slot[b]: b is not a type parameter of Cell
+  [2m[34m--> errors/implements_free_variable.dang:5:22[0m
+ [2m    |[0m
+ [2m  3 | }[0m
+ [2m  4 | [0m
+ [2m[34m[1m  5 | [0mtype Cell implements Slot[b] {
+[2m                            [31m^^^^[0m
+ [2m  6 |   value: Int![0m
+ [2m  7 | }[0m
+ [2m    |[0m
+

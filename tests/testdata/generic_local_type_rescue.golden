@@ -1,0 +1,11 @@
+[1m[31mError:[0m pattern Found! can't be told apart from other Found values: Found is declared in the scope of f's type parameter a, so it is a different type for each a, and a value of type Error may be one made for another: values don't carry which
+  [2m[34m--> errors/generic_local_type_rescue.dang:16:12[0m
+ [2m    |[0m
+ [2m 14 |     x[0m
+ [2m 15 |   } rescue {[0m
+ [2m[34m[1m 16 | [0m    found: Found! => found.item
+[2m                  [31m^^^^^[0m
+ [2m 17 |   }[0m
+ [2m 18 | }[0m
+ [2m    |[0m
+

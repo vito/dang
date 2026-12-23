@@ -1,0 +1,152 @@
+# Generic interfaces, implemented for a type's own parameters or for
+# concrete types.
+
+interface Container[a] {
+  item: a
+}
+
+type Box[a] implements Container[a] {
+  item: a
+}
+
+type IntBox implements Container[Int!] {
+  item: Int!
+}
+
+let viewInt: Container[Int!]! = Box(1)
+let viewStr: Container[String!]! = Box("hello")
+assert { viewInt.item == 1 }
+assert { viewStr.item == "hello" }
+
+let ib: Container[Int!]! = IntBox(99)
+assert { ib.item == 99 }
+
+# A local declaration's own parameter determines its interface instance.
+boxed[a](x: a): Container[a]! {
+  type Local[t] implements Container[t] {
+    item: t
+  }
+  Local(x)
+}
+
+assert { boxed(7).item == 7 }
+assert { boxed("seven").item == "seven" }
+
+# A list of different implementations of one instance.
+let xs: [Container[Int!]!]! = [Box(1), IntBox(2)]
+assert { xs.map { x => x.item } == [1, 2] }
+
+# Without an annotation, elements meet at the instance they implement.
+let ys = [Box(3), IntBox(4)]
+assert { ys.map { y => y.item } == [3, 4] }
+
+interface Mapping[k, v] {
+  key: k
+  value: v
+}
+
+type Entry[k, v] implements Mapping[k, v] {
+  key: k
+  value: v
+}
+
+let viewEntry: Mapping[String!, Int!]! = Entry("name", 5)
+assert { viewEntry.key == "name" }
+assert { viewEntry.value == 5 }
+
+# Generic interface methods with type parameters of their own.
+interface Functor[a] {
+  fmap[b](&f(x: a): b): Functor[b]!
+  get: a
+}
+
+type Just[a] implements Functor[a] {
+  get: a
+
+  fmap[b](&f(x: a): b): Functor[b]! { Just(f(get)) }
+}
+
+let j: Functor[Int!]! = Just(20)
+assert { j.fmap { x => x + 1 }.fmap { x => toString(x) }.get == "21" }
+
+# Matching an interface value against an implementation.
+describe(c: Container[Int!]!): String! {
+  case (c) {
+    b: Box[Int!]! => "box " + toString(b.item)
+    i: IntBox! => "intbox " + toString(i.item)
+    else => "other"
+  }
+}
+
+assert { describe(Box(1)) == "box 1" }
+assert { describe(IntBox(2)) == "intbox 2" }
+
+# An instance reached through another generic interface.
+interface Sized[a] implements Container[a] {
+  item: a
+  size: Int!
+}
+
+type Single implements Sized[Int!] {
+  item: Int!
+  size: Int! = 1
+}
+
+itemOf(s: Sized[Int!]!): Int! {
+  case (s) {
+    c: Container[Int!]! => c.item
+  }
+}
+
+assert { itemOf(Single(3)) == 3 }
+
+# An option that may share values with a generic interface, without saying
+# its arguments, is taken by an earlier arm.
+interface Labeled {
+  label: String!
+}
+
+type Tagged implements Container[String!] & Labeled {
+  item: String!
+  label: String!
+}
+
+itemOrLabel(flag: Boolean!): String! {
+  let c: Container[Int!]! = IntBox(5)
+  let l: Labeled! = Tagged("item", "label")
+  let v = if (flag) { c } else { l }
+  case (v) {
+    l: Labeled! => l.label
+    c: Container[Int!]! => toString(c.item + 1)
+  }
+}
+
+assert { itemOrLabel(true) == "6" }
+assert { itemOrLabel(false) == "label" }
+
+# So is one that has the shape of the earlier arm's interface.
+interface Titled {
+  label: String!
+  title: String!
+}
+
+type Chapter implements Container[String!] & Titled {
+  item: String!
+  label: String!
+  title: String!
+}
+
+itemOrTitle(flag: Boolean!): String! {
+  let c: Container[Int!]! = IntBox(5)
+  let t: Titled! = Chapter("item", "label", "title")
+  let v = if (flag) { c } else { t }
+  case (v) {
+    l: Labeled! => l.label
+    c: Container[Int!]! => toString(c.item + 1)
+  }
+}
+
+assert { itemOrTitle(true) == "6" }
+assert { itemOrTitle(false) == "label" }
+
+print("generic interfaces ok")

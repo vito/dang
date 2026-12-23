@@ -1,0 +1,15 @@
+# A nested function's own `a` is a type its own caller picks: a binding of
+# the enclosing function can't hold values of it, even though the enclosing
+# function's `a` is written the same.
+let outer[a](x: a!): Int! {
+  let acc = []
+  let put[a](y: a!): Int! {
+    acc += [y]
+    1
+  }
+  put(1)
+  acc += [x]
+  acc.length
+}
+
+print(outer("s"))

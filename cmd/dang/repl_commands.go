@@ -231,7 +231,7 @@ func (r *replComponent) typeCommand(e *replEntry, args []string) {
 		e.writeLogLine(errorStyle.Render("unexpected parse result"))
 		return
 	}
-	inferredType, err := dang.Infer(r.ctx, r.typeScope, node, false)
+	inferredType, err := dang.InspectType(r.ctx, r.typeScope, node)
 	if err != nil {
 		e.writeLogLine(errorStyle.Render(fmt.Sprintf("type error: %v%s", err, dang.PitfallNotes(err))))
 		return

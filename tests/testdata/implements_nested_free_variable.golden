@@ -1,0 +1,10 @@
+[1m[31mError:[0m Child can't implement Slot[{known: a, unknown: b}]: b is not a type parameter of Child
+  [2m[34m--> errors/implements_nested_free_variable.dang:3:31[0m
+ [2m    |[0m
+ [2m  1 | interface Slot[a] {}[0m
+ [2m  2 | [0m
+ [2m[34m[1m  3 | [0minterface Child[a] implements Slot[{{known: a, unknown: b}}] {}
+[2m                                     [31m^^^^[0m
+ [2m  4 | [0m
+ [2m    |[0m
+

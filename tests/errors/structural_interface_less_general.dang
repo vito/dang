@@ -11,3 +11,14 @@ type OnlyStrings {
 use(p: Picker!): Int! { p.pick(1) }
 
 print(use(OnlyStrings))
+
+# Omitting y passes null. The visible x cannot make both elements non-null.
+interface Specific {
+  make(x: String!): [String!]!
+}
+
+type Calc {
+  make[a](x: a, y: a): [a]! { [x, y] }
+}
+
+let specific: Specific! = Calc

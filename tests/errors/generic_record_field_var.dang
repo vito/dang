@@ -1,0 +1,10 @@
+# A type variable in an anonymous record's field is the signature's own, so
+# each call instantiates it with the rest: rec2("hi") is a {{b: String!}}!,
+# which g2 can't take along with an Int!, or it would return the String! as
+# an Int!.
+let rec2[a](v: a!): {{b: a!}}! { {{b: v}} }
+
+let g2[a](x: a!, y: {{b: a!}}!): a! { y.b }
+
+let n: Int! = g2(1, rec2("hi"))
+print(n + 1)

@@ -1,0 +1,11 @@
+[1m[31mError:[0m pattern Const[Animal!]! can't be told apart from other Const values: Source is covariant in a, so a Source[Animal!]! may hold a Const whose a is any subtype of Animal!, and values don't carry their type arguments; Const would have to be covariant in a too
+  [2m[34m--> errors/variance_pattern_unsound.dang:26:6[0m
+ [2m    |[0m
+ [2m 24 | let src: Source[Animal!]! = Const(Cat("c"))[0m
+ [2m 25 | let name = case (src) {[0m
+ [2m[34m[1m 26 | [0m  c: Const[Animal!]! => c.value.name
+[2m            [31m^^^^^^^^^^^^^^^[0m
+ [2m 27 |   else => "?"[0m
+ [2m 28 | }[0m
+ [2m    |[0m
+

@@ -1,0 +1,10 @@
+[1m[31mError:[0m type parameter +a: only a generic type's parameters have a variance; first's are picked per call, so write a
+  [2m[34m--> errors/variance_function_param.dang:3:7[0m
+ [2m    |[0m
+ [2m  1 | # Only a generic type's parameters have a variance: a function's are[0m
+ [2m  2 | # picked anew per call.[0m
+ [2m[34m[1m  3 | [0mfirst[+a](xs: [a!]!): a { xs[0] }
+[2m             [31m^^[0m
+ [2m  4 | [0m
+ [2m    |[0m
+

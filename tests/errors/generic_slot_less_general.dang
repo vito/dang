@@ -1,0 +1,27 @@
+# Every call of a generic method picks its type variables, whatever function
+# its slot holds by then, so a function assigned to the slot must take them
+# all: one that takes a Float!, bounds a variable the slot doesn't, or has
+# one variable for two of the slot's, would be called at types it can't take.
+type Worker {
+  value[a: Numeric](x: a!): Float! { 1.0 }
+
+  ident[a](x: a!): a! { x }
+
+  two[a, b](x: a!, y: b!): [a!]! { [x] }
+}
+
+floatOnly(x: Float!): Float! { x + 0.5 }
+
+numericOnly[n: Numeric](x: n!): n! { x + x }
+
+same[c](x: c!, y: c!): [c!]! { [x, y] }
+
+replace: String! {
+  let w = Worker
+  w.value = &floatOnly
+  w.ident = &numericOnly
+  w.two = &same
+  w.ident("s")
+}
+
+print(replace)

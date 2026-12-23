@@ -1,0 +1,13 @@
+# An imported type's sealed method is sealed for its importers too: View's
+# Handler is covariant in m, and decoding takes an m.
+import View
+
+type Ping {}
+
+let noDecoding(&f(e: String!): Ping!): Handler[Ping!]! { Handler("never") }
+
+let replaced = {
+  let h = Events.click(Ping)
+  h.decoding = &noDecoding
+  h
+}

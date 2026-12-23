@@ -1,0 +1,11 @@
+# A let binding's unknown type argument is pinned by its first use that needs
+# one, like the element type of `let xs = []`: the binding is a value, not a
+# generic function, so it has one type everywhere.
+type Box[a] {
+  items: [a]! = []
+}
+
+let empty = Box
+
+let ints: Box[Int!]! = empty
+let strings: Box[String!]! = empty

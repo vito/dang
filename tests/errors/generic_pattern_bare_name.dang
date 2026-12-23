@@ -1,0 +1,16 @@
+interface Named {
+  name: String!
+}
+
+type Tag[a] implements Named {
+  name: String!
+  v: a
+
+  # A bare Tag would bind any Tag, whatever its argument, as this one's.
+  steal(n: Named!): a {
+    case (n) {
+      t: Tag! => t.v
+      else => v
+    }
+  }
+}

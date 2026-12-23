@@ -20,4 +20,667 @@ acceptNullable(value: Int): Int { value }
 assert { acceptNullable(nullThenInt) == null }
 assert { acceptNullable(intThenNull) == 1 }
 
+# A generic function passed by reference takes the types of the call it is
+# passed to: what one argument says of its variables reaches the result
+# through the others.
+refId[a](x: a!): a! { x }
+
+refNullableId[a](x: a): a { x }
+
+refDouble[a: Numeric](x: a!): a! { x + x }
+
+refEach[b, c](v: b, &f(x: b): c): [c]! { [f(v)] }
+
+refThen[b, c](v: b, &g(x: b): c, &f(x: c): c): [c]! { [f(g(v))] }
+
+refVia[b, c](v: b, &f(x: b): c): [c]! { refEach(v, f: &f) }
+
+refSameLetters[a, c](v: a, &f(x: a): c): [c]! { [f(v)] }
+
+refOuter[a](v: a!): [a!]! { refEach(v, f: &refId) }
+
+type RefHost {
+  n: Int! = 1
+
+  ident[a](x: a!): a! { x }
+
+  self {
+    ident[a](x: a!): a! { x }
+  }
+}
+
+let refStrings: [String!]! = refEach("s", f: &refId)
+let refInts: [Int!]! = refEach(1, f: &refId)
+let refByName: [String!]! = refEach(f: &refId, v: "s")
+let refBare: [String!]! = refEach("s", f: refId)
+let refTrailing: [String!]! = refThen("s", g: &refId) { x => x + "!" }
+let refBothNamed: [String!]! = refThen("s", g: &refId, f: &refId)
+let refMethod: [String!]! = refEach("s", f: &RefHost.ident)
+let refStatic: [String!]! = refEach("s", f: RefHost.ident)
+let refDoubled: [Int!]! = refEach(2, f: &refDouble)
+let refDoubledFloat: [Float!]! = refEach(1.5, f: &refDouble)
+let refNested: [[String!]!]! = refEach(refEach("s", f: &refId), f: &refId)
+let refForwarded: [String!]! = refVia("s", f: &refId)
+let refLetters: [String!]! = refSameLetters("s", f: &refId)
+let refInOuter: [String!]! = refOuter("s")
+let refNullable: [String]! = refEach("s", f: &refNullableId)
+
+assert { refStrings == ["s"] }
+assert { refInts == [1] }
+assert { refByName == ["s"] }
+assert { refBare == ["s"] }
+assert { refTrailing == ["s!"] }
+assert { refBothNamed == ["s"] }
+assert { refMethod == ["s"] }
+assert { refStatic == ["s"] }
+assert { refDoubled == [4] }
+assert { refDoubledFloat == [3.0] }
+assert { refNested == [["s"]] }
+assert { refForwarded == ["s"] }
+assert { refLetters == ["s"] }
+assert { refInOuter == ["s"] }
+assert { refNullable == ["s"] }
+
+# Each reference to a generic function picks its own types.
+refBoth[b, c](v: b, w: c, &f(x: b): b, &g(y: c): c): [c]! { [g(w)] }
+
+let refTwice: [String!]! = refBoth(1, "s", f: &refId, g: &refId)
+assert { refTwice == ["s"] }
+
+# A new list records the type inferred for the whole call. Neither the
+# first argument nor even all the values agreeing makes it more specific.
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+type Dog implements Animal {
+  name: String!
+}
+
+pair[a](x: a!, y: a!): [a!]! { [x, y] }
+
+assert {
+  case (pair(Cat("c"), Dog("d"))) {
+    cats: [Cat!]! => false
+    else => true
+  }
+}
+let asAnimal: Animal! = Cat("c")
+let makePair = &pair
+assert {
+  case (makePair(y: asAnimal, x: Cat("c"))) {
+    cats: [Cat!]! => false
+    else => true
+  }
+}
+
+type Box[a] {
+  item: a
+
+  withOther(other: a): [a]! { [other, item] }
+
+  items: [a]! { [item] }
+}
+
+let box: Box[Animal!]! = Box(Cat("c"))
+assert {
+  case (box.withOther(Dog("d"))) {
+    dogs: [Dog!]! => false
+    else => true
+  }
+}
+assert {
+  case (box.items) {
+    cats: [Cat!]! => false
+    else => true
+  }
+}
+
+fromNested[a](b: Box[Box[a]!]!, x: a): [a]! { [x, b.item.item] }
+
+assert {
+  case (fromNested(Box(box), Dog("d"))) {
+    dogs: [Dog!]! => false
+    else => true
+  }
+}
+
+# An interface can widen the receiver after construction. Calling through
+# it doesn't change a subsequent call on the original receiver.
+interface Supply[+a] {
+  get: [a]!
+}
+
+type Supplier[+a] implements Supply[a] {
+  value: a
+
+  get: [a]! { [value] }
+}
+
+let cats = Supplier(Cat("c"))
+let animals: Supply[Animal!]! = cats
+assert {
+  case (animals.get) {
+    cs: [Cat!]! => false
+    else => true
+  }
+}
+assert {
+  case (cats.get) {
+    cs: [Cat!]! => true
+    else => false
+  }
+}
+
+# Bare a keeps the caller's nullability, through a generic body too.
+single[a](v: a): [a]! { [v] }
+
+forward[a](v: a): [a]! { single(v) }
+
+assert {
+  case (single("hi")) {
+    strings: [String!]! => true
+    else => false
+  }
+}
+let maybe: String = "hi"
+assert {
+  case (forward(maybe)) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+assert {
+  case (forward("hi")) {
+    strings: [String!]! => true
+    else => false
+  }
+}
+
+# Even an empty result can get its type from a later use. The original
+# binding, not just a copy coerced to the annotation, must see that type.
+empty[a]: [a]! { [] }
+
+let names = empty
+let asNullable: [String]! = names
+assert {
+  case (names) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+
+nullablePair[a](x: a, y: a): [a]! { [x, y] }
+
+assert {
+  case (nullablePair("hi", null)) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+
+# The two parameters in a callback slot need not have the same type.
+# The implementation must use the solution for both, in either order.
+applyPair(&f(x: String!, y: String): [String]!): Boolean! {
+  case (f("hi", null)) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+
+applyReversed(&f(first: String, second: String!): [String]!): Boolean! {
+  case (f(null, "hi")) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+
+assert { applyPair(f: &nullablePair) }
+assert { applyReversed(f: &nullablePair) }
+
+# Neither the projection a! nor a defaulted a? determines the nullability
+# of a when another occurrence carries the exact type.
+fromBox[a](x: a!, b: Box[a]!): [a]! { [b.item] }
+
+boxFirst[a](b: Box[a]!, x: a!): [a]! { [b.item] }
+
+listed(x: a = null): [a]! { if (x == null) { [] } else { [x!] } }
+
+assert {
+  case (fromBox("hi", Box("ok"))) {
+    strings: [String!]! => true
+    else => false
+  }
+}
+assert {
+  case (boxFirst(Box("ok"), "hi")) {
+    strings: [String!]! => true
+    else => false
+  }
+}
+assert {
+  case (fromBox("hi", Box(maybe))) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+assert {
+  case (listed("hi")) {
+    strings: [String!]! => true
+    else => false
+  }
+}
+
+# A bare sibling and a saved reference see the same widened self as an
+# explicit selection. None changes the original receiver.
+type Bag[+a] {
+  xs: [a]!
+
+  add(x: a): Bag[a]! { Bag(xs + [x]) }
+
+  bare(x: a): Bag[a]! { add(x) }
+
+  named(x: a): Bag[a]! { self.add(x) }
+
+  saved(x: a): Bag[a]! {
+    let f = &add
+    f(x)
+  }
+}
+
+let original = Bag(["hi"])
+let widened: Bag[String]! = original
+assert {
+  case (widened.bare(null).xs) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+assert {
+  case (widened.named(null).xs) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+assert {
+  case (widened.saved(null).xs) {
+    strings: [String!]! => false
+    else => true
+  }
+}
+assert {
+  case (original.bare("ok").xs) {
+    strings: [String!]! => true
+    else => false
+  }
+}
+
+# The implementation's solution accounts for both the projected and
+# bare inputs. A Cat in the second slot doesn't make the Dog a Cat.
+type HouseCat implements Animal {
+  name: String!
+  lives: Int!
+}
+
+interface Maker {
+  make(x: Animal!, y: HouseCat!): [Animal!]!
+}
+
+type Factory implements Maker {
+  make[a](x: a!, y: a): [a!]! { [x, y!] }
+}
+
+let maker: Maker! = Factory
+let lives = case (maker.make(Dog("dog"), HouseCat("cat", 9))) {
+  s: [HouseCat!]! => s[0]!.lives
+  else => 0
+}
+assert { lives == 0 }
+
+# A block that can take null doesn't supply null to make. Check the
+# original result, not a copy coerced to the annotated type.
+interface StringMaker {
+  make(x: String!, &f(y: String): Boolean!): [String!]!
+  one(x: String!): [String]!
+}
+
+type Strings implements StringMaker {
+  make[a](x: a, &f(y: a): Boolean!): [a]! { if (f(x)) { [x] } else { [] } }
+
+  one[a](x: a): [a]! { [x] }
+}
+
+let strings: StringMaker! = Strings
+let viaMaker = strings.make("hi") { y => true }
+let checkedStrings: [String!]! = viaMaker
+let directStrings = Strings.make("hi") { y => true }
+assert {
+  case (viaMaker) {
+    xs: [String!]! => true
+    else => false
+  }
+}
+assert {
+  case (directStrings) {
+    xs: [String!]! => true
+    else => false
+  }
+}
+let savedOne = &strings.one
+assert {
+  case (savedOne("hi")) {
+    xs: [String!]! => true
+    else => false
+  }
+}
+
+# Structural and declared contracts specialize the same way: the block
+# is an input and a wider return type does not widen the solution.
+type StructuralStrings {
+  make[a](x: a, &f(y: a): Boolean!): [a]! { if (f(x)) { [x] } else { [] } }
+
+  one[a](x: a): [a]! { [x] }
+}
+
+let structural: StringMaker! = StructuralStrings
+assert {
+  case (structural.one("hi")) {
+    xs: [String!]! => true
+    else => false
+  }
+}
+assert {
+  case (structural.make("hi") { y => true }) {
+    xs: [String!]! => true
+    else => false
+  }
+}
+
+interface OptionalPair {
+  make(x: String!): [String]!
+}
+
+type ExtraArgument {
+  make[a](x: a, y: a): [a]! { [x, y] }
+}
+
+let optional: OptionalPair! = ExtraArgument
+let result = optional.make("hi")
+assert { result == ["hi", null] }
+assert {
+  case (result) {
+    xs: [String!]! => false
+    else => true
+  }
+}
+
+# The implementation need not be visible where the interface is
+# declared or selected. A widened write must not narrow again at get.
+wide(s: Supply[String]!): Boolean! {
+  case (s.get) {
+    xs: [String!]! => true
+    else => false
+  }
+}
+
+interface LocalSupply[+a] implements Supply[a] {
+  get: [a]!
+}
+
+localSupply: Boolean! {
+  type Boxed[+a] implements Supply[a] {
+    value: a
+
+    get: [a]! { [value] }
+  }
+
+  type Indirect[+a] implements LocalSupply[a] {
+    value: a
+
+    get: [a]! { [value] }
+  }
+
+  let b = Boxed("hi")
+  let w: Boxed[String]! = b
+  w.value = null
+  assert { w.get == [null] }
+  assert { !wide(w) }
+  assert { !wide(Indirect("hi")) }
+  case (b.get) {
+    xs: [String!]! => true
+    else => false
+  }
+}
+
+assert { localSupply }
+
+# A block calling the function inline runs it as a reference passed for the
+# parameter does, whatever the parameter calls its arguments.
+assert { applyPair { x, y => nullablePair(x, y) } }
+assert { applyReversed { first, second => nullablePair(first, second) } }
+
+# A pattern naming the body's own type variable is the call's type for it,
+# as the list the body builds records it: in a function or a method, a list
+# that is there matches and null doesn't.
+boxesPresent[a](b: Box[a]!, present: Boolean!): Boolean! {
+  let got = if (present) { [b] } else { null }
+  case (got) {
+    boxes: [Box[a]!]! => true
+    else => false
+  }
+}
+
+type BoxHost[a] {
+  held: Box[a]!
+
+  present(present: Boolean!): Boolean! {
+    let got = if (present) { [held] } else { null }
+    case (got) {
+      boxes: [Box[a]!]! => true
+      else => false
+    }
+  }
+}
+
+assert { boxesPresent(Box("s"), true) }
+assert { !boxesPresent(Box("s"), false) }
+assert { boxesPresent(Box(maybe), true) }
+assert { BoxHost(Box(1)).present(true) }
+assert { !BoxHost(Box(1)).present(false) }
+
+# So does a list the caller passed, when its call leaves the variable open:
+# an empty list, or one of boxes holding only null, says nothing of `a`, and
+# is a list of boxes all the same. Only null is none.
+boxesGiven[a](got: [Box[a]!]): Boolean! {
+  case (got) {
+    boxes: [Box[a]!]! => true
+    else => false
+  }
+}
+
+boxesOrNull[a](got: [Box[a]!]): Boolean! {
+  case (got) {
+    null => false
+    boxes: [Box[a]!]! => true
+  }
+}
+
+type BoxesHost[a] {
+  held: [Box[a]!]
+
+  given: Boolean! {
+    case (held) {
+      boxes: [Box[a]!]! => true
+      else => false
+    }
+  }
+
+  orNull: Boolean! {
+    case (held) {
+      null => false
+      boxes: [Box[a]!]! => true
+    }
+  }
+}
+
+let typedEmptyBoxes: [Box[Int!]!]! = []
+let typedNullBoxes: [Box[Int!]!] = null
+
+assert { boxesGiven([]) }
+assert { boxesGiven([Box(null)]) }
+assert { boxesGiven([Box(1)]) }
+assert { boxesGiven(typedEmptyBoxes) }
+assert { !boxesGiven(null) }
+assert { !boxesGiven(typedNullBoxes) }
+assert { boxesOrNull([]) and boxesOrNull([Box(null)]) and boxesOrNull([Box(1)]) }
+assert { !boxesOrNull(null) }
+assert { BoxesHost([]).given }
+assert { BoxesHost([Box(null)]).given }
+assert { BoxesHost([Box(1)]).given }
+assert { BoxesHost(typedEmptyBoxes).given }
+assert { !BoxesHost(null).given }
+assert { !BoxesHost(typedNullBoxes).given }
+assert { BoxesHost([]).orNull and BoxesHost([Box(null)]).orNull }
+assert { !BoxesHost(null).orNull }
+
+# Open or not, the arm is still only for lists of boxes: beside another list
+# the operand may be, each goes to its own arm, whichever is written first,
+# and an empty one by the type it was built with, not to the first arm an
+# empty list would fit.
+type Tin[a] {
+  item: a
+}
+
+boxesOrInts[a](got: [Box[a]!]!, boxes: Boolean!): String! {
+  let v = if (boxes) { got } else { [1] }
+  case (v) {
+    ns: [Int!]! => "ints"
+    bs: [Box[a]!]! => "boxes"
+  }
+}
+
+boxesElse[a](got: [Box[a]!]!, boxes: Boolean!): String! {
+  let v = if (boxes) { got } else { [1] }
+  case (v) {
+    bs: [Box[a]!]! => "boxes"
+    else => "other"
+  }
+}
+
+boxesOrTins[a](got: [Box[a]!]!, alt: [Tin[a]!]!, boxes: Boolean!): String! {
+  let v = if (boxes) { got } else { alt }
+  case (v) {
+    bs: [Box[a]!]! => "boxes"
+    ts: [Tin[a]!]! => "tins"
+  }
+}
+
+tinsElse[a](got: [Box[a]!]!, alt: [Tin[a]!]!, boxes: Boolean!): String! {
+  let v = if (boxes) { got } else { alt }
+  case (v) {
+    ts: [Tin[a]!]! => "tins"
+    else => "other"
+  }
+}
+
+assert { boxesOrInts([], true) == "boxes" }
+assert { boxesOrInts([Box(null)], true) == "boxes" }
+assert { boxesOrInts([Box(1)], true) == "boxes" }
+assert { boxesOrInts([], false) == "ints" }
+assert { boxesElse([], true) == "boxes" }
+assert { boxesElse([Box(null)], true) == "boxes" }
+assert { boxesElse([], false) == "other" }
+assert { boxesOrTins([], [], true) == "boxes" }
+assert { boxesOrTins([], [], false) == "tins" }
+assert { boxesOrTins([Box(null)], [], true) == "boxes" }
+assert { boxesOrTins([], [Tin(null)], false) == "tins" }
+assert { boxesOrTins([Box(1)], [], false) == "tins" }
+assert { tinsElse([], [], true) == "other" }
+assert { tinsElse([], [], false) == "tins" }
+assert { tinsElse([Box(null)], [], true) == "other" }
+assert { tinsElse([], [Tin(null)], false) == "tins" }
+
+# The same goes for a map, for a type of two parameters with one left open,
+# and for a function nested in the generic one.
+type Duo[a, b] {
+  left: a
+  right: b
+}
+
+boxMap[a](got: Map[Box[a]!]): Boolean! {
+  case (got) {
+    m: Map[Box[a]!]! => true
+    else => false
+  }
+}
+
+duos[a, b](got: [Duo[a, b]!], x: a!): Boolean! {
+  case (got) {
+    ds: [Duo[a, b]!]! => true
+    else => false
+  }
+}
+
+boxesWithin[a](got: [Box[a]!]): Boolean! {
+  inner(yes: Boolean!): Boolean! {
+    case (got) {
+      boxes: [Box[a]!]! => yes
+      else => false
+    }
+  }
+  inner(true)
+}
+
+assert { boxMap([:]) and boxMap(["k": Box(null)]) and boxMap(["k": Box(1)]) }
+assert { !boxMap(null) }
+assert { duos([], 1) and duos([Duo(1, null)], 1) and duos([Duo(1, "s")], 1) }
+assert { !duos(null, 1) }
+assert { boxesWithin([]) and boxesWithin([Box(null)]) and boxesWithin([Box(1)]) }
+assert { !boxesWithin(null) }
+
+# A dog added through a widened view is no cat, by a bare sibling call, one
+# through self or a saved reference; the original keeps its cats.
+type Kennel[+a] {
+  pets: [a]!
+
+  add(x: a): Kennel[a]! { Kennel(pets + [x]) }
+
+  bare(x: a): Kennel[a]! { add(x) }
+
+  named(x: a): Kennel[a]! { self.add(x) }
+
+  saved(x: a): Kennel[a]! {
+    let f = &add
+    f(x)
+  }
+}
+
+kennels: Boolean! {
+  let cats = Kennel([Cat("c")])
+  let animals: Kennel[Animal!]! = cats
+  let bare = case (animals.bare(Dog("d")).pets) {
+    cs: [Cat!]! => "cats"
+    else => "animals"
+  }
+  let named = case (animals.named(Dog("d")).pets) {
+    cs: [Cat!]! => "cats"
+    else => "animals"
+  }
+  let saved = case (animals.saved(Dog("d")).pets) {
+    cs: [Cat!]! => "cats"
+    else => "animals"
+  }
+  let original = case (cats.bare(Cat("e")).pets) {
+    cs: [Cat!]! => "cats"
+    else => "animals"
+  }
+  bare == "animals" and named == "animals" and saved == "animals" and original == "cats"
+}
+
+assert { kennels }
+
 print("Generic argument inference tests passed!")

@@ -1,0 +1,11 @@
+[1m[31mError:[0m pattern Box[String!]! can't tell its values from the Box[Int!] values the operand may hold: values don't carry their type arguments, so a pattern on Box must name the ones the operand's type says
+  [2m[34m--> errors/generic_pattern_list_elements.dang:12:9[0m
+ [2m    |[0m
+ [2m 10 |   let v = if (flag) { wrap("hi") } else { wrap(4) }[0m
+ [2m 11 |   case (v) {[0m
+ [2m[34m[1m 12 | [0m    xs: [Box[String!]!]! => "strings"
+[2m               [31m^^^^^^^^^^^^^^^^[0m
+ [2m 13 |     xs: [Box[Int!]!]! => "ints"[0m
+ [2m 14 |   }[0m
+ [2m    |[0m
+

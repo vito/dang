@@ -1,0 +1,49 @@
+# Every call of a generic method picks its type variables, so its slot takes
+# a function that is general where it is assigned: a reference to a generic
+# function or method. A local, or a call's result, holds a function of one
+# type, decided once for all its calls, and made once, before any call of
+# the method picked anything. It is refused however it is spelled, rather
+# than run with a type no call decided.
+type Box[a] {
+  data: a
+}
+
+type Worker {
+  value[a: Numeric](x: a!): Float! { 1.0 }
+
+  ident[a](x: a!): a! { x }
+}
+
+first[b: Numeric](x: b!): Float! { 1.0 }
+
+half[b: Numeric](x: b!): Float! {
+  let xs: [b!]! = []
+  (xs.sum + 1) / 2 + 0.0
+}
+
+other[q](x: q!): q! { x }
+
+keep[t](x: t): t { x }
+
+pick[t](x: t, y: t, left: Boolean!): t {
+  if (left) { x } else { y }
+}
+
+replace(flag: Boolean!): Float! {
+  let w = Worker
+  w.value = keep(&half)
+  w.value = pick(&first, &half, flag)
+  w.value = Box(&half).data
+  w.value = if (flag) { keep(&half) } else { &first }
+  w.value = if (flag) { &first } else { keep(&half) }
+  let kept = keep(&half)
+  w.value = &kept
+  let saved = &other
+  w.ident = &saved
+  let original = &w.ident
+  w.ident = &other
+  w.ident = &original
+  w.value(1.5)
+}
+
+print(replace(true))

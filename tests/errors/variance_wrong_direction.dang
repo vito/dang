@@ -1,0 +1,14 @@
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+type Src[+a] {
+  value: a
+}
+
+let animals: Src[Animal!]! = Src(Cat("tom"))
+let cats: Src[Cat!]! = animals

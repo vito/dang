@@ -1,0 +1,10 @@
+[1m[31mError:[0m cannot use Sink[Cat!]! as Sink[Animal!]!: its type argument a is Cat!, of which Animal! is no subtype, and Sink is contravariant in a: only Animal! or a supertype of it will do
+  [2m[34m--> errors/variance_contravariant_wrong_direction.dang:14:31[0m
+ [2m    |[0m
+ [2m 12 | [0m
+ [2m 13 | let cats: Sink[Cat!]! = Sink[0m
+ [2m[34m[1m 14 | [0mlet animals: Sink[Animal!]! = cats
+[2m                                     [31m^^^^[0m
+ [2m 15 | [0m
+ [2m    |[0m
+

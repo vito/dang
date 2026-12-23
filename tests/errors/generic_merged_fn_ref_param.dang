@@ -1,0 +1,21 @@
+# A function passed for `&f(x: b!)` takes only what its parameter takes, so
+# it bounds `b` from above: a Cat for `v` doesn't make b an Animal that a
+# function of Dogs takes.
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+type Dog implements Animal {
+  name: String!
+  bark: String! = "woof"
+}
+
+let barks(d: Dog!): String! { d.bark }
+
+let feed[b](v: b!, &f(x: b!): String!): String! { f(v) }
+
+print(feed(Cat("c"), f: &barks))

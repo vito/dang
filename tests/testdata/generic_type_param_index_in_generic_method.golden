@@ -1,0 +1,11 @@
+[1m[31mError:[0m return type mismatch: declared a, inferred a?: cannot use a possibly-null value as a: callers may pick a non-null type for a; assert it with `[x][5]!`, fall back with `[x][5] ?? other` where `other` is itself an a, or bind it with `let` and check it for null first
+  [2m[34m--> errors/generic_type_param_index_in_generic_method.dang:5:27[0m
+ [2m    |[0m
+ [2m  3 | [0m
+ [2m  4 |   # A method's own variable b doesn't make the type's a nullable.[0m
+ [2m[34m[1m  5 | [0m  pick[b](x: a!, y: b): a { [x][5] }
+[2m                                 [31m^^^^^^^^^^[0m
+ [2m  6 | }[0m
+ [2m  7 | [0m
+ [2m    |[0m
+

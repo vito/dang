@@ -1,0 +1,7 @@
+type Box[a] {
+  value: a
+}
+
+# a is written a!, but also as Box's argument, so callers pick any a
+# (Int! for a Box[Int!]!): an index of [a!]! is an a?, not an a.
+boxFirst[a](x: a!): Box[a]! { Box([x][5]) }

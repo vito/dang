@@ -1,0 +1,13 @@
+# A field typed by its initializer gets the rest of its type from the type's
+# own code: here taking's write makes take consume an a, which a covariant
+# Box can't hold in a field.
+let takeAny[a](x: a): String! { "any" }
+
+type Box[+a] {
+  pub take = &takeAny
+
+  taking(&f(x: a): String!): Box[a]! {
+    self.take = &f
+    self
+  }
+}

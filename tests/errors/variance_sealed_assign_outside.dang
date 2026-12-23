@@ -1,0 +1,22 @@
+# A method that takes a covariant parameter is sealed: replaced through a
+# Handler[Cat!] by one that only takes Cats, it could then be called through
+# the same value seen as a Handler[Animal!] with a Dog.
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+type Handler[+m] {
+  handle(x: m): String! { "handled" }
+}
+
+let catsOnly(x: Cat!): String! { x.name }
+
+let replaced = {
+  let h: Handler[Cat!]! = Handler
+  h.handle = &catsOnly
+  h
+}

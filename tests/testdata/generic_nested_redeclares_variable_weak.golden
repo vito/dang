@@ -1,0 +1,12 @@
+[1m[31mError:[0m cannot use put.a! here: put.a is a type its generic function's caller picks, and this binding is declared outside that function
+  - put.a is put's own type parameter a, which shadows outer's a: the two are different types
+  [2m[34m--> errors/generic_nested_redeclares_variable_weak.dang:7:5[0m
+ [2m    |[0m
+ [2m  5 |   let acc = [][0m
+ [2m  6 |   let put[a](y: a!): Int! {[0m
+ [2m[34m[1m  7 | [0m    acc += [y]
+[2m           [31m^^^^^^^^^^[0m
+ [2m  8 |     1[0m
+ [2m  9 |   }[0m
+ [2m    |[0m
+

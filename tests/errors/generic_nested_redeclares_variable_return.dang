@@ -1,0 +1,13 @@
+# The enclosing function's `a`, read through a generic type's field, is no
+# value of a nested function's own `a`: inner(1) would return the String in
+# xs.
+type Box[a] { value: a }
+
+let h[a](xs: [Box[a!]!]!): Int! {
+  let inner[a](z: a!): a! {
+    xs[0]!.value
+  }
+  inner(1) + 1
+}
+
+print(h([Box("s")]))

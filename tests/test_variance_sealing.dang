@@ -1,0 +1,168 @@
+# A generic type's method whose signature goes against the type's declared
+# variance is sealed: it can't be reassigned, so the type's own code is what
+# runs, and that code can't tell a Handler[Cat!] seen as a Handler[Animal!]
+# from a Handler[Animal!].
+
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+type Dog implements Animal {
+  name: String!
+}
+
+type Event {
+  key: String!
+}
+
+# decode only produces an m, so it stays assignable; decoding takes one (as
+# its block's result) and is sealed. It builds a new Handler by assigning
+# decode on its own copy.
+type Handler[+m] {
+  decode(e: Event!): m { raise "no decoder" }
+
+  decoding(&f(e: Event!): m): Handler[m]! {
+    self.decode = &f
+    self
+  }
+
+  # Takes an m outright: sealed too.
+  pair(x: m): [m]! { [x, x] }
+}
+
+let catHandler: Handler[Cat!]! = Handler.decoding { e => Cat(e.key) }
+assert { catHandler.decode(Event("tom")).name == "tom" }
+
+# The setter returns a copy: the original is untouched.
+let blank: Handler[Cat!]! = Handler
+let set = blank.decoding { e => Cat("set") }
+assert { set.decode(Event("x")).name == "set" }
+let blankDecoded = { blank.decode(Event("x")).name } rescue {
+  e: Error! => e.message
+}
+assert { blankDecoded == "no decoder" }
+
+# Upcast, then call a sealed method with a wider argument: it runs the
+# type's own code, which only builds a new value.
+let animalHandler: Handler[Animal!]! = catHandler
+let dogHandler = animalHandler.decoding { e => Dog(e.key) }
+assert { dogHandler.decode(Event("rex")).name == "rex" }
+assert { animalHandler.pair(Dog("fido")).map { a => a!.name } == ["fido", "fido"] }
+
+# ...and the narrower value is untouched.
+assert { catHandler.decode(Event("felix")).name == "felix" }
+
+# The unsealed member can still be assigned, from outside too.
+let fromOutside = {
+  let h: Handler[Animal!]! = catHandler
+  let decodeDog(e: Event!): Dog! { Dog("d:" + e.key) }
+  h.decode = &decodeDog
+  h
+}
+assert { fromOutside.decode(Event("1")).name == "d:1" }
+assert { catHandler.decode(Event("2")).name == "2" }
+
+# An append-style method: takes more of its own, returns a new value.
+type Cmd[+m] {
+  msgs: [m]!
+
+  and(more: [Cmd[m]!]!): Cmd[m]! {
+    Cmd(more.reduce(msgs) { acc, c => acc + c.msgs })
+  }
+}
+
+let catCmd = Cmd([Cat("a")])
+let dogCmd = Cmd([Dog("b")])
+let animalCmd: Cmd[Animal!]! = catCmd
+let both = animalCmd.and([dogCmd, Cmd([Cat("c")])])
+assert { both.msgs.map { a => a.name } == ["a", "b", "c"] }
+assert { catCmd.msgs.length == 1 }
+
+# A method that takes a block of its parameter and its own type.
+type Step[+s, m] {
+  state: s
+  log: [m]!
+
+  then[t](&f(app: s): Step[t, m]!): Step[t, m]! {
+    let next = f(state)
+    Step(next.state, log + next.log)
+  }
+}
+
+let start: Step[Cat!, String!]! = Step(Cat("kit"), ["start"])
+let wide: Step[Animal!, String!]! = start
+let renamed = wide.then { a => Step(a.name.length, ["named " + a.name]) }
+assert { renamed.state == 3 }
+assert { renamed.log == ["start", "named kit"] }
+
+# Values built before their context: a Handler[Add!] made on its own is a
+# Handler[Msg!] wherever one is expected, and handlers of different messages
+# join at their common supertype.
+type Add {
+  amount: Int! = 1
+}
+
+type Toggle {
+  index: Int!
+}
+
+union Msg = Add | Toggle
+
+click[m](msg: m!): Handler[m!]! {
+  Handler.decoding { e => msg }
+}
+
+let h = click(Add)
+let expected: Handler[Msg!]! = h
+assert {
+  case (expected.decode(Event("click"))) {
+    a: Add! => a.amount == 1
+    t: Toggle! => false
+  }
+}
+
+let mixed = [click(Add), click(Toggle(1))]
+let messages = mixed.map { handler => handler.decode(Event("click")) }
+let described = messages.map { msg =>
+  case (msg) {
+    a: Add! => "add ${a.amount}"
+    t: Toggle! => "toggle ${t.index}"
+  }
+}
+assert { described == ["add 1", "toggle 1"] }
+
+let asMsgs: [Handler[Msg!]!]! = mixed
+assert { asMsgs.length == 2 }
+
+# The mirror: a contravariant type's method that produces its parameter is
+# sealed.
+type Sink[-a] {
+  take(x: a): String! { "took" }
+
+  echo(x: a): a { x }
+}
+
+let animalSink: Sink[Animal!]! = Sink
+let catSink: Sink[Cat!]! = animalSink
+assert { catSink.echo(Cat("e")).name == "e" }
+assert { catSink.take(Cat("t")) == "took" }
+
+# Without declared variance nothing is sealed: an invariant type's methods
+# can be assigned as before.
+type Plain[a] {
+  put(x: a): String! { "original" }
+}
+
+let replaced = {
+  let p: Plain[Int!]! = Plain
+  let other(x: Int!): String! { "other ${x}" }
+  p.put = &other
+  p
+}
+assert { replaced.put(1) == "other 1" }
+
+print("sealing ok")

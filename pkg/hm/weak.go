@@ -38,6 +38,10 @@ type WeakCell struct {
 	// for an expression's own type (see NewOpenWeakVar), not a binding's,
 	// so whatever rigid variable it meets is in scope where it is.
 	open bool
+	// perInstance are the rigid variables of scope that the binding's type
+	// is read with other types in place of (see ReadPerInstance): it may
+	// mention them, but hold no type that captures one.
+	perInstance TypeVarSet
 	// children are the cells of weak variables made for flexible variables
 	// in this cell's binding; they live as long as it does.
 	mu       sync.Mutex
@@ -77,15 +81,100 @@ func NewOpenWeakVar(tv TypeVariable) (TypeVariable, *WeakCell) {
 	return w, cell
 }
 
+// ReadPerInstance says that the binding the cell's variable belongs to has
+// its type read with other types in place of vars, rigid variables of its
+// scope: a generic type's field, which each instance reads with its own
+// arguments for the type's parameters. That substitution reaches the
+// variables the type mentions (a `[a!]!` field is a Box[Int!]'s `[Int!]!`),
+// but not the ones a type it names captures (see Capturing), which would be
+// the same type for every instance: so the binding may hold no such type.
+// Call it before the variable is used.
+func (c *WeakCell) ReadPerInstance(vars TypeVarSet) {
+	if len(vars) == 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.perInstance = c.perInstance.Union(vars)
+}
+
+// Capturing is a named type declared where rigid variables are in scope: a
+// type declared in a generic function's body, or in a generic type's. Its
+// members and its code may use those variables without the type's name
+// saying so, as a record type's fields do in the open: it is a different
+// type for each choice of them, and a value of it belongs to the call (or
+// the instance) that made it. So wherever a rigid variable may not go, a
+// type capturing it may not go either.
+type Capturing interface {
+	// CapturedTypeVars returns the rigid variables in scope where the type
+	// is declared, or nil.
+	CapturedTypeVars() TypeVarSet
+}
+
+// Captured calls visit with each rigid variable a type within t captures
+// (see Capturing), and the type capturing it, until visit returns false. It
+// reports whether visit never did.
+func Captured(t Type, visit func(by Type, tv TypeVariable) bool) bool {
+	switch v := t.(type) {
+	case nil:
+		return true
+	case TypeVariable:
+		if b, ok := v.weakBinding(); ok {
+			return Captured(b, visit)
+		}
+		return true
+	case NullableTypeVariable:
+		if b, ok := v.TypeVariable.weakBinding(); ok {
+			return Captured(b, visit)
+		}
+		return true
+	case *UnionType:
+		// A union lists no components in Types.
+		for _, o := range v.Options {
+			if !Captured(o, visit) {
+				return false
+			}
+		}
+		return true
+	}
+	if c, ok := t.(Capturing); ok {
+		for tv := range c.CapturedTypeVars() {
+			if !visit(t, tv) {
+				return false
+			}
+		}
+	}
+	for _, c := range t.Types() {
+		if c != nil && !Captured(c, visit) {
+			return false
+		}
+	}
+	return true
+}
+
 // EscapeError reports a rigid variable bound into a weak variable declared
-// outside the generic function the rigid one belongs to.
+// outside the generic function the rigid one belongs to: mentioned by the
+// type bound, or captured by a type it names (Captured, see Capturing).
 type EscapeError struct {
 	Rigid TypeVariable
 	Type  Type
+	// Captured is the type within Type that captures Rigid, when Type
+	// doesn't mention it.
+	Captured Type
+	// PerInstance is set when Rigid is in scope where the binding is
+	// declared, but the binding's type is read for other types in its
+	// place (see WeakCell.ReadPerInstance).
+	PerInstance bool
 }
 
 func (e EscapeError) Error() string {
-	return fmt.Sprintf("cannot use %s here: %s is a type its generic function's caller picks, and this binding is declared outside that function", e.Type, e.Rigid)
+	switch {
+	case e.Captured == nil:
+		return fmt.Sprintf("cannot use %s here: %s is a type its generic function's caller picks, and this binding is declared outside that function", e.Type, e.Rigid)
+	case e.PerInstance:
+		return fmt.Sprintf("cannot use %s here: %s is declared in the scope of the type parameter %s, so it is a different type for each %s, and this field has one type for every %s", e.Type, e.Captured, e.Rigid, e.Rigid, e.Rigid)
+	}
+	return fmt.Sprintf("cannot use %s here: %s is declared in the scope of the type variable %s, so it is a different type for each %s, and this binding is declared outside that scope", e.Type, e.Captured, e.Rigid, e.Rigid)
 }
 
 // IsWeak reports whether tv is a weak type variable.
@@ -229,11 +318,16 @@ func CommitWeak(subs Subs) error {
 			continue
 		}
 		cell.mu.Lock()
-		scope, open := cell.scope, cell.open
+		scope, open, perInstance := cell.scope, cell.open, cell.perInstance
 		cell.mu.Unlock()
 		for fv := range t.FreeTypeVar() {
 			if fv.IsRigid() && !open && !scope.Contains(fv) {
 				return EscapeError{Rigid: fv, Type: t}
+			}
+		}
+		if !open {
+			if escape, escapes := capturedEscape(t, scope, perInstance); escapes {
+				return escape
 			}
 		}
 		bindings = append(bindings, binding{cell, t})
@@ -254,10 +348,11 @@ func CommitWeak(subs Subs) error {
 				// only what both may, and lives as long as this one.
 				if other := fv.cell(); other != nil && other != cell {
 					cell.mu.Lock()
-					cellScope, cellOpen := cell.scope, cell.open
+					cellScope, cellOpen, cellPerInstance := cell.scope, cell.open, cell.perInstance
 					cell.mu.Unlock()
 					other.mu.Lock()
 					other.scope, other.open = intersectScopes(other.scope, other.open, cellScope, cellOpen)
+					other.perInstance = bothPerInstance(other.perInstance, cellPerInstance)
 					other.mu.Unlock()
 					cell.mu.Lock()
 					cell.children = append(cell.children, other)
@@ -268,11 +363,12 @@ func CommitWeak(subs Subs) error {
 					// Made for another binding: part of this one too.
 					if other := varOf(w).cell(); other != nil && other != cell {
 						cell.mu.Lock()
-						cellScope, cellOpen := cell.scope, cell.open
+						cellScope, cellOpen, cellPerInstance := cell.scope, cell.open, cell.perInstance
 						cell.children = append(cell.children, other)
 						cell.mu.Unlock()
 						other.mu.Lock()
 						other.scope, other.open = intersectScopes(other.scope, other.open, cellScope, cellOpen)
+						other.perInstance = bothPerInstance(other.perInstance, cellPerInstance)
 						other.mu.Unlock()
 					}
 					continue
@@ -280,6 +376,7 @@ func CommitWeak(subs Subs) error {
 				cell.mu.Lock()
 				w, child := NewWeakVar(fv, cell.scope)
 				child.open = cell.open
+				child.perInstance = cell.perInstance
 				cell.children = append(cell.children, child)
 				cell.mu.Unlock()
 				weakened.Add(fv, w)
@@ -304,6 +401,37 @@ func CommitWeak(subs Subs) error {
 		}
 	}
 	return nil
+}
+
+// capturedEscape reports the rigid variable that a type within t captures
+// (see Capturing) and that a weak variable of that scope may not hold: one
+// out of scope, or one its binding is read per instance of (see
+// WeakCell.ReadPerInstance). Of several, it reports the same one each time.
+func capturedEscape(t Type, scope, perInstance TypeVarSet) (EscapeError, bool) {
+	var found EscapeError
+	escapes := false
+	Captured(t, func(by Type, tv TypeVariable) bool {
+		outside := !scope.Contains(tv)
+		if !outside && !perInstance.Contains(tv) {
+			return true
+		}
+		if !escapes || tv < found.Rigid {
+			found = EscapeError{Rigid: tv, Type: t, Captured: by, PerInstance: !outside}
+			escapes = true
+		}
+		return true
+	})
+	return found, escapes
+}
+
+// bothPerInstance is the variables either of two cells' bindings is read
+// per instance of: a variable that is part of both bindings may hold a
+// type capturing none of them.
+func bothPerInstance(a, b TypeVarSet) TypeVarSet {
+	if len(b) == 0 {
+		return a
+	}
+	return a.Union(b)
 }
 
 // intersectScopes is what both of two cells' scopes allow: an open one

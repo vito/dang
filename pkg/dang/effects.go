@@ -182,6 +182,8 @@ type effFrame struct {
 	// may not write, or call anything that writes, outside the type, and an
 	// outer parameter it calls must be pure.
 	sealed *Type
+	// Numeric dependencies may still be refined by later weak bindings.
+	numericUses []*hm.FunctionType
 	// typeBody marks a type's body (field defaults, statics), as opposed
 	// to its methods and constructor.
 	typeBody bool
@@ -280,20 +282,24 @@ func methodSelfFrame(env hm.Env) *Type {
 	if !ok || t.Parent != nil || t.Kind != ObjectKind {
 		return nil
 	}
-	if nn, ok := t.dynamicScopeType.(hm.NonNullType); ok && nn.Type == hm.Type(t) {
-		return t
+	if nn, ok := t.dynamicScopeType.(hm.NonNullType); ok {
+		// A generic type's `self` is its own instance, Box[a].
+		if self, ok := nn.Type.(*Type); ok && self.Origin() == t {
+			return t
+		}
 	}
 	return nil
 }
 
-// selfTypeFrame returns the type frame `self` refers to in env.
+// selfTypeFrame returns the type frame `self` refers to in env: the type
+// itself, which for a generic type's `self` (Box[a]) is its origin.
 func selfTypeFrame(env hm.Env) TypeScope {
 	t := env.GetDynamicScopeType()
 	if nn, ok := t.(hm.NonNullType); ok {
 		t = nn.Type
 	}
 	if ts, ok := t.(*Type); ok {
-		return ts
+		return ts.Origin()
 	}
 	return nil
 }
@@ -427,7 +433,11 @@ func recordEffectWrite(ctx context.Context, env hm.Env, node Node, name string, 
 	if frame == nil {
 		return
 	}
-	absorbWrite(ctx, effTarget{frame: frame, name: name}, node)
+	target := effTarget{frame: frame, name: name}
+	if s, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
+		s.numberIndependent[target] = numericProof{}
+	}
+	absorbWrite(ctx, target, node)
 }
 
 // markNonLocal records a `return`/`break` leaving the enclosing block(s): a
@@ -523,10 +533,12 @@ func snapshotEffectSolver(ctx context.Context) func() {
 		return func() {}
 	}
 	errs, bindings, reads := len(s.errs), len(s.bindings), len(s.top.reads)
+	numeric := len(s.numeric)
 	return func() {
 		s.errs = s.errs[:errs]
 		s.bindings = s.bindings[:bindings]
 		s.top.reads = s.top.reads[:reads]
+		s.numeric = s.numeric[:numeric]
 	}
 }
 
@@ -549,6 +561,11 @@ type effectSolver struct {
 	// top holds the top-level initialization rules' state
 	// (toplevel_order.go).
 	top topOrder
+	// Calls whose numeric type arguments may be settled by later uses.
+	numeric []numericCall
+	// Direct declarations whose bodies need no numeric choice. A write
+	// rules out that proof for this binding, even if checked first.
+	numberIndependent map[effTarget]numericProof
 }
 
 // escapes reports whether closure eff is bound to a parameter that escapes.
@@ -570,7 +587,7 @@ func withEffectSolver(ctx context.Context) (context.Context, *effectSolver, bool
 	if s, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
 		return ctx, s, false
 	}
-	s := &effectSolver{}
+	s := &effectSolver{numberIndependent: make(map[effTarget]numericProof)}
 	return context.WithValue(ctx, effSolverKey{}, s), s, true
 }
 
@@ -646,6 +663,7 @@ func (s *effectSolver) solve() []error {
 	}
 	s.narrow.checkCaptures(s, errs)
 	s.top.check(errs)
+	s.checkNumericCalls(errs)
 	return errs.errs
 }
 

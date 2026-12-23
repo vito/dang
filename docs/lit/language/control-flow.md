@@ -283,8 +283,14 @@ it was written, or where it last passed a typed boundary such as an
 annotation or a parameter of a concrete list type — not by what it happens to hold. `[1, x]` with a
 nullable `x` is an `[Int]!`, so it doesn't match `[Int!]!` even while `x`
 isn't null, and a list typed `[Animal!]!` doesn't match `[Cat!]!` even when
-every animal in it is a cat. Only where that type isn't known (a list built
-in a generic function, from a type variable) do the elements decide.
+every animal in it is a cat. A list built in a generic function holds the
+types its call was checked at (see [#type-params]): with
+`mk[a](x: a): [a]! { [x] }`, `mk(1)` matches `[Int!]!`, and `mk(n)` of a
+nullable `n` doesn't, even while `n` isn't null. Only where that type isn't
+known (an empty `[]` that nothing gave a type, or a call that leaves its type
+variable undecided) do the elements decide, as they do where it differs from
+the pattern only in a generic type's arguments, which values don't carry (see
+[#generic-patterns]).
 
 Decoded data matches by its shape instead, and there `else` is required (see
 [#decoded-values]).

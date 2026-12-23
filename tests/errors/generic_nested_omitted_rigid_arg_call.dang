@@ -1,0 +1,12 @@
+type Sink[a] {
+  label: String!
+
+  take(x: a): Int! { 0 }
+}
+
+# Leaving out g's v, typed by outer's a, would hand take a null as an a:
+# Int! for outer(1, si) with a Sink[Int!]!.
+outer[a](x: a, s: Sink[a]!): Int! {
+  g(v: a): Int! { s.take(v) }
+  g
+}

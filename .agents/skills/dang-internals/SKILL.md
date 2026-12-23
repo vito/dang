@@ -448,11 +448,158 @@ Gotchas:
   `exitNarrowBody` checks them against the body's own writes (a re-run) and
   `solve` against later writes for nested functions (until their block
   scope ends) and escaping blocks.
+- Expected types that depend on the callee's result (`resultHint`,
+  expected_type.go): `FunCall.Infer` hands a method's receiver what
+  is expected of the call when the method returns its receiver's own type
+  and its parameters hold the type's parameters only contravariantly
+  (`withReceiverHint`, `returnsReceiver`), so `x.map { … }.rescuing { … }`
+  pins map's result.
+  `FunCall.pinToExpected` and `blockResultHint` resolve them through
+  `expectedResultOf`; `expectedTypeOf` sees only plain ones.
 - `Coerce` wraps field values after inference; look through it
   (`FieldDecl.funDecl`) when you need the `FunDecl`.
 - Effects attach to fresh function types only (`attachEffects` on
   `FunTypeNode` results and freshly built signatures); never `SetEffect` a
   shared type — use `WithEffect` for a copy.
+
+## Runtime type arguments (generic bodies)
+
+A generic body is checked once, with rigid variables; each call runs it with
+`evalFrame.typeArgs` saying what they are (`runtimeType`), so the lists it
+builds record the call's types and an empty sum has the right zero. Those
+types are always **the checker's, never read off the values passed**, and
+**nothing about them is kept on `hm` types**: types are compared, merged,
+interned and rebuilt without regard for annotations, so evidence stored there
+is dropped or shared by accident. `runtime_types.go` has the model:
+
+- **A call** keeps its checked signature (`callSite.checked`, set by
+  `recordCall`). `specializeCallable` reads the callee's variables off it.
+- **A handoff** of a value that is or holds functions keeps the two types
+  the check related, under the substitution the whole check settled on
+  (`Coerce.handoff`, set by `handsOff`: arguments, assignments, annotated
+  bindings, returns, `::`; `mergeHandoff` for an `if`'s branches, a `case`'s
+  arms, a list's or map's elements and the right side of a list `+` / `+=`).
+  A new place a function value changes type without a `Coerce` should keep
+  one of these.
+- **An implementation** keeps each method as its declaration fitted it to
+  the interface (`Type.methodsFor`, from `solveImplementation`). A structural
+  one is fitted by the same function the first time a method is read through
+  the interface (`Type.implementedAs`), from the two declarations alone.
+
+A function value carries a `fnView`: the signature of the slot it is typed
+as, and its declaration's variables in terms of that signature's. Every step
+above is `fnView.retype(from, to)`: the variables of the signature it has are
+read off `from` with `hm.MatchOccurrences` (one-way: `from` was made from that
+signature by substitution, so nothing is solved), composed, and `to` becomes
+the signature. `callTypeArgs` turns the view into the frame's type arguments.
+Invariant: **the static type of an expression is an instance of the view's
+signature of any function value it evaluates to**; a step that only *fits*
+(function subtyping, an interface) should be a recorded step.
+
+A site that keeps nothing (`rescue`'s alternatives, a block's result, a
+`break` value) doesn't guess: `readInstance` notices that `from` is no
+instance of the signature (a variable reads two types, two bare occurrences
+of it read `String!` and `String`, or the shapes differ where the signature
+has one), and `fitInstance` asks the question a recorded
+handoff answers, `hm.Assignable` of the function's type against the type it
+is used as, when the function is first used that way. Readings that
+disagree are never an answer in themselves: recording the step at the site
+(as the list `+` does) is still better, since it costs nothing at runtime.
+Nullability is part of a reading: a bare `a` reads all of what the variable
+is, an `a!` only its type, so what the variable is comes from a bare
+occurrence when there is one, never from whichever parameter came first.
+
+Things that follow, and are easy to get wrong:
+
+- An object keeps no interface adapter. A method read through an interface
+  is fitted at the selection, from the receiver's static type
+  (`Select.receiverType`, `throughInterface`), so the route a value took to
+  that type can't matter. Don't cache a fit on a value.
+- Receiver type arguments (`withReceiverType`) go only to a method being
+  bound to that receiver (`isOwnMethod`), never to a delegate already bound
+  to another object that the slot happens to hold.
+- `checkedType` resolves only *rigid* variables through the frame: a frame
+  also has the function's variables as written (for its return type), and
+  a nested generic declaration's signature uses the same letters.
+- A slot whose type has flexible variables (a generic method) is called at
+  types each call picks, so `Reassignment.Infer` checks the assigned
+  function against it with those variables rigid. A function whose type has
+  weak variables (a local's, a call's result) is one function of one type,
+  made once: it is refused there (`checkOneTypeFn`), not fitted by binding
+  its unknowns to the slot's stand-ins, which would run it with a type no
+  call decided.
+- A `case` pattern naming a body variable (`[Box[a]!]!`) is resolved like
+  the lists the body builds (`CaseClause.matches`). A call that leaves the
+  variable open (`passed([])`, `passed([Box(null)])`) leaves a variable in
+  the pattern, which no recorded type compares with: `recordedFits` then
+  goes by origin and elements, as it does for concrete arguments, on the
+  same warrant (`checkPatternArgsDetermined` holds the operand's type to the
+  pattern's arguments either way). Don't special-case patterns that still
+  hold variables there: taking such a list for no match sent it to `else`,
+  or to whichever arm of an exhaustive case an empty list fit first.
+
+An undecided `Numeric` variable is refused statically (`numeric.go`,
+`checkNumericCalls`): a body's independence of it counts only for a call
+that names the declaration directly (`numberIndependent`, cleared by any
+write to the binding), never for a method, a function value or an
+implementation behind an interface.
+
+## Types that capture type variables
+
+A type declared where rigid variables are in scope (in a generic function's
+body, or a generic type's body or methods) *captures* all of them
+(`Type.captured`, stamped by `declareLocalType`; `captures.go` has the
+model): it is a different type for each choice of them, but its name doesn't
+say so, so substitution and comparison can't tell one call's from another's.
+Enums capture nothing. Capture is by scope, never by what the members
+mention: methods close over the call regardless, and an unannotated field's
+type isn't known when the question is asked.
+
+Values carry neither type arguments nor the call that made them, so a value
+of a capturing type is kept with its choice of variables statically:
+
+- `hm.CommitWeak` refuses to pin a binding's weak variable to a type holding
+  one that captures a variable out of the binding's scope (`hm.Capturing`,
+  `hm.Captured` walks a type for them), as it refuses the variable itself.
+  A generic type's own fields and `new()` parameters are read for each
+  instance's arguments, which reaches what a type mentions but not what it
+  captures: their cells are marked `ReadPerInstance` (`FieldDecl.fieldOf`,
+  set by `ObjectDecl.markFields`) and hold no type capturing the type's
+  parameters.
+- `Type.instScheme` gives a member no type where it is read through an
+  instance for other arguments than the origin's own parameters and its
+  type holds one capturing them (a method taking or returning a type
+  declared in the generic type's body, or that type's constructor): it reads
+  as a `foreignMemberType`, which fits nothing, and `Symbol.Infer` /
+  `Select.infer` report it (`foreignMemberError`). Read through `Box[t]` in
+  Box's own code, it is as declared.
+- `checkPatternCaptures` refuses a `case`/`rescue` type pattern whose type
+  captures a variable that an operand option it may match doesn't (an
+  interface declared outside the function), next to
+  `checkPatternArgsDetermined`.
+- `structuralMismatch` refuses an interface, as `have`, for an interface
+  that captures more: its values may be of a type made for another choice.
+
+A new way for a value to change static type (a new pattern form, a new
+subtyping rule) must keep a capturing type from being reached through a type
+that captures less. A new place that fixes an unknown type outside
+`hm.CommitWeak` must make the same check.
+
+None of that covers state the runtime keeps **once per declared `*Type`**: a
+type's statics (`SetStatics`) and a scalar's methods and `new()` hook
+(`SetScalarMethods`, `SetScalarHook`). A type declared in a generic type's
+body or methods is declared again by every instance and call, so the latest
+evaluation overwrites what the others read, and between a `Host[Int!]` and a
+`Host[String!]` that is a value of the wrong type with nothing having left
+its instance. Until that state is kept per evaluation, `sharedStateError`
+(captures.go) refuses a `self { }` block on a type, and any body on a scalar,
+declared where a generic *type's* parameter is in scope (`rigidVar.ofType`,
+set by `withTypeDeclParams`; the type's own statics are out of that scope).
+It is reported at the end of `ObjectDecl.Infer` / `ScalarDecl.Infer`, after
+the members are typed, so code reading them isn't in error too. Generic
+functions' local types have the same fault and are deliberately left alone:
+they were accepted before generic types existed. Remove the refusal when the
+runtime repair lands, not before.
 
 ## Subtyping via `Supertypes` and `hm.Assignable`
 

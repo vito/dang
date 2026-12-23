@@ -1,0 +1,68 @@
+# The type expected of a chain of method calls reaches the calls inside it:
+# a method returning its receiver's own type (rescuing, here) is expected to
+# be called on that type, so map's result is the union, and rescuing's block
+# may make any of its members.
+type Box[+m] {
+  value: m
+  failed: Boolean! = false
+
+  map[b](&f(x: m): b): Box[b]! { Box(f(value), failed: failed) }
+
+  rescuing(&f(error: String!): m): Box[m]! {
+    if (failed) { Box(f("failed")) } else { self }
+  }
+
+  andThen[b](&f(x: m): Box[b]!): Box[b]! { f(value) }
+
+  peek(&f(x: m): Boolean!): Box[m]! { self }
+
+  same: Box[m]! { self }
+}
+
+type Loaded {
+  n: Int!
+}
+
+type Failed {
+  why: String!
+}
+
+union Msg = Loaded | Failed
+
+let describe(b: Box[Msg!]!): String! {
+  case (b.value) {
+    l: Loaded! => "loaded ${l.n}"
+    f: Failed! => "failed: ${f.why}"
+  }
+}
+
+# A typed binding, a declared result, and a chain of two methods returning
+# their receiver's type.
+let ok: Box[Msg!]! = Box(1).map { n => Loaded(n) }.rescuing { e => Failed(e) }
+assert { describe(ok) == "loaded 1" }
+
+let load(fail: Boolean!): Box[Msg!]! {
+  Box(2, failed: fail).map { n => Loaded(n) }.rescuing { e => Failed(e) }.rescuing { e => Failed("again") }
+}
+
+assert { describe(load(false)) == "loaded 2" }
+assert { describe(load(true)) == "failed: failed" }
+
+# A method called without parentheses (as `dang fmt` writes a call taking
+# no arguments) passes it on as a call with them does.
+let autoCalled: Box[Msg!]! = Box(9).map { n => Loaded(n) }.same.rescuing { e => Failed(e) }
+assert { describe(autoCalled) == "loaded 9" }
+
+# Through andThen's block, and an if's branches.
+let chained: Box[Msg!]! = Box(3).andThen { n => Box(n + 1).map { m => Loaded(m) } }.rescuing { e => Failed(e) }
+assert { describe(chained) == "loaded 4" }
+
+let either: Box[Msg!]! = if (true) {
+  Box(5).map { n => Loaded(n) }.rescuing { e => Failed(e) }
+} else { Box(Failed("no")) }
+assert { describe(either) == "loaded 5" }
+
+# A method handing the type's parameter out (peek's block gets an m)
+# passes nothing on: the block sees the receiver's own type.
+let peeked: Box[Msg!]! = Box(Loaded(7)).peek { l => l.n > 0 }
+assert { describe(peeked) == "loaded 7" }

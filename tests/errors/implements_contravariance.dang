@@ -1,0 +1,3 @@
+interface Source[+a] {}
+
+interface Child[-a] implements Source[[a]!] {}

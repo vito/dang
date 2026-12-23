@@ -1,0 +1,9 @@
+# A generic function passed by reference takes the call's types: with v a
+# String!, idOf's a is String, so each1's result is a [String!]!, which is
+# no [Int!]!. (Its `c := a!` was once left holding an unknown `a`, which
+# any type fit.)
+let idOf[a](x: a!): a! { x }
+
+let each1[b, c](v: b, &f(x: b): c): [c]! { [f(v)] }
+
+let n: [Int!]! = each1("s", f: &idOf)

@@ -1,5 +1,7 @@
 package hm
 
+import "fmt"
+
 // IsSubtypeOf checks whether sub is a true subtype of super, ignoring
 // value-level Coercible relationships. It is a question, not a constraint:
 // it binds no weak variable.
@@ -86,9 +88,9 @@ func mergeTypes(current, next Type) (Type, Subs, error) {
 	if err == nil {
 		merged := current.Apply(subs).(Type)
 		resolvedNext := next.Apply(subs).(Type)
-		if mergedNonNull, ok := merged.(NonNullType); ok {
+		if _, ok := merged.(NonNullType); ok {
 			if _, nextNonNull := resolvedNext.(NonNullType); !nextNonNull {
-				merged = mergedNonNull.Type
+				merged = makeNullable(merged)
 			}
 		}
 		merged = keepNullableFn(merged, resolvedNext)
@@ -104,9 +106,9 @@ func mergeTypes(current, next Type) (Type, Subs, error) {
 	if err == nil {
 		merged := next.Apply(subs).(Type)
 		resolvedCurrent := current.Apply(subs).(Type)
-		if mergedNonNull, ok := merged.(NonNullType); ok {
+		if _, ok := merged.(NonNullType); ok {
 			if _, currentNonNull := resolvedCurrent.(NonNullType); !currentNonNull {
-				merged = mergedNonNull.Type
+				merged = makeNullable(merged)
 			}
 		}
 		merged = keepNullableFn(merged, resolvedCurrent)
@@ -119,8 +121,133 @@ func mergeTypes(current, next Type) (Type, Subs, error) {
 	if common := CommonSupertype(next, current); common != nil {
 		return common, NewSubs(), nil
 	}
+	if common, subs, ok := commonAppliedSupertype(next, current); ok {
+		return common, subs, nil
+	}
 
 	return nil, nil, UnificationError{Have: next, Want: current}
+}
+
+// commonAppliedSupertype finds a supertype the two types share that is an
+// instance of a generic type (see Applied), whose arguments may differ by
+// variables still to be learned: Text[a] and On[Int!] both implementing
+// Node[...] have Node[Int!] in common, with a := Int!. Pointer equality,
+// which CommonSupertype matches supertypes by, can't see that. The nearest
+// such supertype of t1 wins.
+func commonAppliedSupertype(t1, t2 Type) (Type, Subs, bool) {
+	nn1, ok1 := t1.(NonNullType)
+	nn2, ok2 := t2.(NonNullType)
+	if ok1 && ok2 {
+		common, subs, ok := commonAppliedSupertype(nn1.Type, nn2.Type)
+		if !ok {
+			return nil, nil, false
+		}
+		return NonNull(common), subs, true
+	}
+	if ok1 != ok2 {
+		if ok1 {
+			t1 = nn1.Type
+		} else {
+			t2 = nn2.Type
+		}
+	}
+	supers1 := appliedSupertypes(t1)
+	supers2 := appliedSupertypes(t2)
+	for _, s1 := range supers1 {
+		ctor1, args1 := appliedOf(s1)
+		for _, s2 := range supers2 {
+			ctor2, args2 := appliedOf(s2)
+			if ctor1 != ctor2 {
+				continue
+			}
+			joined, subs, err := joinArgs(args1, args2, variancesOf(s1))
+			if err != nil {
+				continue
+			}
+			if joined == nil {
+				return s1.Apply(subs).(Type), subs, true
+			}
+			ctor, ok := s1.(Reapplied)
+			if !ok {
+				continue
+			}
+			return ctor.Reapply(joined).Apply(subs).(Type), subs, true
+		}
+	}
+	return nil, nil, false
+}
+
+// Reapplied is implemented by applied types (see Applied) that can make
+// the instance of their constructor for other arguments, as a join of two
+// instances of a covariant type needs.
+type Reapplied interface {
+	Reapply(args []Type) Type
+}
+
+// joinArgs joins two argument lists of one type constructor: an invariant
+// pair must be the same type, a covariant one joins to the least type
+// taking both, and a contravariant one to whichever of the two takes the
+// other. The joined list is nil when it is args1 under subs.
+func joinArgs(args1, args2 []Type, variances []Variance) ([]Type, Subs, error) {
+	if subs, err := assignableInvariant(args1, args2, nil); err == nil {
+		return nil, subs, nil
+	}
+	if len(args1) != len(args2) {
+		return nil, nil, fmt.Errorf("type argument count mismatch")
+	}
+	subs := NewSubs()
+	joined := make([]Type, len(args1))
+	for i := range args1 {
+		a1 := args1[i].Apply(subs).(Type)
+		a2 := args2[i].Apply(subs).(Type)
+		var (
+			arg Type
+			s   Subs
+			err error
+		)
+		switch VarianceAt(variances, i) {
+		case Covariant:
+			arg, s, err = mergeTypes(a1, a2)
+		case Contravariant:
+			if s, err = assignable(a1, a2, false); err == nil {
+				arg = a1
+			} else if s, err = assignable(a2, a1, false); err == nil {
+				arg = a2
+			}
+		default:
+			arg = a1
+			s, err = assignableInvariant([]Type{a1}, []Type{a2}, nil)
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if subs, err = subs.Compose(s); err != nil {
+			return nil, nil, err
+		}
+		joined[i] = arg
+	}
+	for i := range joined {
+		joined[i] = joined[i].Apply(subs).(Type)
+	}
+	return joined, subs, nil
+}
+
+// appliedSupertypes lists t and its supertypes, transitively and nearest
+// first, that are instances of generic types.
+func appliedSupertypes(t Type) []Type {
+	var out []Type
+	queue := []Type{t}
+	for depth := 0; len(queue) > 0 && depth < 16; depth++ {
+		var next []Type
+		for _, s := range queue {
+			if ctor, _ := appliedOf(s); ctor != nil {
+				out = append(out, s)
+			}
+			next = append(next, s.Supertypes()...)
+		}
+		queue = next
+	}
+	return out
 }
 
 // keepNullableFn keeps a merge of a function with a possibly-null function

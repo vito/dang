@@ -1,0 +1,18 @@
+# A type declared in a generic function can't escape into a binding declared
+# outside that function, any more than a record of its fields can (see
+# generic_record_escape.dang): each call's `a` is another type, so the stash
+# would hand f(1) the String! that f("s") kept, as an Int!.
+let h: Int! {
+  let stash = []
+  let f[a](x: a!): a! {
+    type T {
+      item: a!
+    }
+    stash += [T(x)]
+    stash[0]!.item
+  }
+  f("s")
+  f(1) + 1
+}
+
+print(h)

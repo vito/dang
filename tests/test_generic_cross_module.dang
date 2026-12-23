@@ -1,0 +1,130 @@
+# Generics across the module boundary: View (tests/importview) declares
+# generic types, interfaces and functions; this program calls them, implements
+# View's generic interface for its own message types, and View's generic
+# functions match on its instances (`case (n) { e: Element[m]! => ... }`)
+# for values built here.
+import View
+
+type Increment {}
+
+type Decrement {}
+
+union CounterMsg = Increment | Decrement
+
+# Implements View's generic interface for a message type of this module.
+# update returns the implementing type, which is a Component[CounterMsg!].
+type Counter implements Component[CounterMsg!] {
+  label: String!
+  count: Int! = 0
+
+  update(msg: CounterMsg!): Counter! {
+    case (msg) {
+      i: Increment! => { count += 1 }
+      d: Decrement! => { count = count - 1 }
+    }
+    self
+  }
+
+  view(ev: Events[CounterMsg!]!): Node[CounterMsg!]! {
+    el("div") {[
+      el("button", on: [ev.click(Decrement)]) { [text("-")] },
+      text("${label}: ${count}"),
+      el("button", on: [ev.click(Increment)]) { [text("+")] },
+    ]}
+  }
+}
+
+type At {
+  index: Int!
+  msg: CounterMsg!
+}
+
+type Rename {
+  label: String!
+}
+
+union Msg = At | Rename
+
+type Counters implements Component[Msg!] {
+  counters: [Counter!]! = [Counter("apples"), Counter("pears")]
+
+  update(msg: Msg!): Counters! {
+    case (msg) {
+      a: At! => {
+        counters = counters.map { c, i => if (i == a.index) { c.update(a.msg) } else { c } }
+      }
+      r: Rename! => {
+        counters = counters.map { c => Counter(r.label, count: c.count) }
+      }
+    }
+    self
+  }
+
+  # embed[c] infers c = CounterMsg! from Counter's implements clause.
+  view(ev: Events[Msg!]!): Node[Msg!]! {
+    el("main") {[
+      el("ul") { counters.map { c, i => ev.embed(c) { msg => At(i, msg) } } },
+      el("input", on: [ev.input { v => Rename(v) }]),
+    ]}
+  }
+}
+
+# Generic functions of the module, called here.
+let app: Component[Msg!]! = Counters
+assert {
+  document(app.view(Events)) == "<!DOCTYPE html><main><ul><div><button>-</button>apples: 0<button>+</button></div><div><button>-</button>pears: 0<button>+</button></div></ul><input></input></main>"
+}
+
+# View's step finds the handler by matching Element[m] on the nodes this
+# program built.
+let app2 = step(
+  step(step(app, [0, 0, 2], "click"), [0, 1, 0], "click"),
+  [0, 0, 2],
+  "click",
+)
+assert { app2.view(Events).render.contains("apples: 2") }
+assert { app2.view(Events).render.contains("pears: -1") }
+
+# Nothing at that path, or nothing handling that event: the same component.
+assert { step(app2, [9], "click") == app2 }
+assert { step(app2, [0, 0, 1], "click") == app2 }
+
+let app3 = step(app2, [1], "input", value: "plums")
+assert { app3.view(Events).render.contains("plums: 2") }
+assert { app3.view(Events).render.contains("plums: -1") }
+
+# A binding nothing constrains the message type of works with generic
+# functions; like `let xs = []`, its first use that needs a message type
+# pins it (see errors/generic_weak_binding_pinned).
+let page = el("p") { [text("static")] }
+assert { document(page) == "<!DOCTYPE html><p>static</p>" }
+let counterPage: Node[CounterMsg!]! = page
+assert { counterPage.render == page.render }
+
+# A function is generic: each call picks its own message type.
+staticPage[m]: Element[m]! { el("p") { [text("static")] } }
+
+let forCounter: Node[CounterMsg!]! = staticPage
+let forApp: Node[Msg!]! = staticPage
+assert { forCounter.render == forApp.render }
+
+# View's Handler is covariant: a handler built for one message is a handler
+# for the union, and handlers for different ones join at it.
+let incHandler = Events.click(Increment)
+let anyHandler: Handler[CounterMsg!]! = incHandler
+let handlers = [Events.click(Increment), Events.click(Decrement)]
+let decoded = handlers.map { h =>
+  case (h.decode("")) {
+    i: Increment! => "+"
+    d: Decrement! => "-"
+  }
+}
+assert { decoded == ["+", "-"] }
+assert {
+  case (anyHandler.decoding { e => Decrement }.decode("")) {
+    i: Increment! => false
+    d: Decrement! => true
+  }
+}
+
+print("generic cross-module ok")

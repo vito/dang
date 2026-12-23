@@ -1,0 +1,9 @@
+[1m[31mError:[0m type parameter a is declared twice
+  [2m[34m--> errors/generic_type_duplicate_param.dang:1:14[0m
+ [2m    |[0m
+ [2m[34m[1m  1 | [0mtype Pair[a, a] {
+[2m                    [31m^[0m
+ [2m  2 |   first: a[0m
+ [2m  3 | }[0m
+ [2m    |[0m
+

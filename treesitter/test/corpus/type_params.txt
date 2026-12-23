@@ -63,6 +63,48 @@ sortBy[a, k: Ordered](xs: [a!]!): [a!]! {
                 (word_token)))))))))
 
 ================================================================================
+Type with variance-marked type parameters
+================================================================================
+
+type Step[+s, -m, a] {
+  app: s
+}
+
+--------------------------------------------------------------------------------
+
+(dang
+  (decl
+    (object_decl
+      (type_token)
+      (symbol
+        (id
+          (word_token)))
+      (type_param_list
+        (immediate_bracket)
+        (type_param
+          (variance_mark)
+          (word_token))
+        (sep
+          (comma_token))
+        (type_param
+          (variance_mark)
+          (word_token))
+        (sep
+          (comma_token))
+        (type_param
+          (word_token)))
+      (block
+        (decl
+          (field_decl
+            (type_only_field
+              (symbol
+                (id
+                  (word_token)))
+              (colon_token)
+              (type
+                (type_variable)))))))))
+
+================================================================================
 Interface members with type parameters
 ================================================================================
 

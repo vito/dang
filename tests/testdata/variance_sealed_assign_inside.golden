@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot assign to self.handle: Handler.handle is sealed: it takes an m, and Handler is covariant in m, so reassigning it could see a wider m than it was written for
+  [2m[34m--> errors/variance_sealed_assign_inside.dang:6:5[0m
+ [2m    |[0m
+ [2m  4 | [0m
+ [2m  5 |   handling(&f(x: m): String!): Handler[m]! {[0m
+ [2m[34m[1m  6 | [0m    self.handle = &f
+[2m           [31m^^^^^^^^^^^^^^^^[0m
+ [2m  7 |     self[0m
+ [2m  8 |   }[0m
+ [2m    |[0m
+

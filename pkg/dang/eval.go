@@ -1914,12 +1914,19 @@ type FunctionValue struct {
 	CapturedBreakFrame  *ControlFrame
 
 	// TypeArgs are the type arguments of the generic call the function was
-	// created in (see runtime_types.go): a block or nested function in a
-	// generic body sees that call's type variables, whoever calls it.
+	// created in (see runtime_types.go), and of the receiver it is bound
+	// to: a block or nested function in a generic body sees that call's
+	// type variables, whoever calls it.
 	TypeArgs hm.Subs
-	// Generic reports whether the function's signature has type variables
-	// of its own, which each call's arguments give types (callTypeArgs).
+	// Generic reports whether the function's signature has type variables.
 	Generic bool
+	// OwnVars maps the signature's written variables to the rigid
+	// variables the body has for them (see FunctionBase.bodyVars).
+	OwnVars hm.Subs
+	// view is what the checked steps the value has been through (handoffs,
+	// an interface it was read through, the call running it) make of the
+	// signature's own variables; nil before any. See fnView.
+	view *fnView
 }
 
 func (f FunctionValue) Type() hm.Type {
@@ -1939,11 +1946,16 @@ func (f FunctionValue) MarshalJSON() ([]byte, error) {
 // call happens, like any closure variable) rather than the caller's. Blocks
 // already close over their scope, and an already-bound value keeps its
 // original binding however far it travels.
-func (f FunctionValue) bindLexicalSelf(scope ValueScope) FunctionValue {
+func (f FunctionValue) bindLexicalSelf(ctx context.Context, scope ValueScope) FunctionValue {
 	if !f.IsDynamic || f.IsBlockArg || f.SelfScope != nil {
 		return f
 	}
-	if _, ok := scope.Self(); ok {
+	if self, ok := scope.Self(); ok {
+		// A sibling sees self at this call's type, just like self.method.
+		// Capture that view here, before a reference can escape.
+		if mod, ok := unwrapNonNull(self.Type()).(*Type); ok && mod.IsGeneric() && !f.Nested {
+			f = f.withReceiverType(ctx, mod.selfInstance(), self)
+		}
 		f.SelfScope = scope
 	}
 	return f
@@ -2024,7 +2036,7 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 		frame.returnFrame = f.CapturedReturnFrame
 		frame.breakFrame = f.CapturedBreakFrame
 		frame.continueFrame = invocationFrame
-		frame.typeArgs = f.callTypeArgs(ctx, args)
+		frame.typeArgs = f.callTypeArgs()
 		blockCtx := withFrame(ctx, frame)
 
 		bodyScope, err := f.BindArgs(blockCtx, fnScope, args, block)
@@ -2049,7 +2061,7 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 	returnFrame := NewControlFrame(ReturnFrame)
 	frame.enterFunctionControlBoundary()
 	frame.returnFrame = returnFrame
-	frame.typeArgs = f.callTypeArgs(ctx, args)
+	frame.typeArgs = f.callTypeArgs()
 	fnCtx := withFrame(ctx, frame)
 
 	bodyScope, err := f.BindArgs(fnCtx, fnScope, args, block)
@@ -3275,7 +3287,7 @@ func (b BoundMethod) Call(ctx context.Context, scope ValueScope, args map[string
 
 	returnFrame := NewControlFrame(ReturnFrame)
 	frame.returnFrame = returnFrame
-	frame.typeArgs = b.Method.callTypeArgs(ctx, args)
+	frame.typeArgs = b.Method.callTypeArgs()
 	methodCtx := withFrame(ctx, frame)
 
 	bodyScope, err := b.Method.BindArgs(methodCtx, fnScope, args, block)
@@ -3336,7 +3348,7 @@ func (b BoundScalarMethod) Call(ctx context.Context, scope ValueScope, args map[
 
 	returnFrame := NewControlFrame(ReturnFrame)
 	frame.returnFrame = returnFrame
-	frame.typeArgs = b.Method.callTypeArgs(ctx, args)
+	frame.typeArgs = b.Method.callTypeArgs()
 	methodCtx := withFrame(ctx, frame)
 
 	bodyScope, err := b.Method.BindArgs(methodCtx, fnScope, args, block)
@@ -3450,6 +3462,11 @@ type ConstructorFunction struct {
 	FnType          *hm.FunctionType
 	ObjectBodyForms []Node // Field declarations to evaluate (excluding NewConstructorDecl)
 	NewBody         *Block // Explicit new() body, if present
+
+	// view is what the checked steps a generic type's constructor has been
+	// through make of its signature's variables, as for a function (see
+	// fnView): the type arguments of the objects it builds.
+	view *fnView
 }
 
 func (c *ConstructorFunction) Type() hm.Type {
@@ -3467,6 +3484,24 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 	}
 	block := takeBlockArg(&frame)
 	frame.enterFunctionControlBoundary()
+	// Methods close over the constructor's type arguments just like nested
+	// functions. This works even through an interface that doesn't expose
+	// the receiver's parameters. The object itself still has its origin.
+	if c.ObjectType.IsGeneric() && c.FnType != nil {
+		built := c.FnType.ReturnType()
+		if c.view != nil {
+			built = runtimeTypeIn(c.view.args, built)
+		}
+		if inst, ok := unwrapNonNull(built).(*Type); ok && inst.origin == c.ObjectType {
+			args := inst.argSubs()
+			for tv, t := range frame.typeArgs {
+				if _, own := args[tv]; !own {
+					args[tv] = t
+				}
+			}
+			frame.typeArgs = args
+		}
+	}
 	ctx = withFrame(ctx, frame)
 
 	// Create a new instance of the object

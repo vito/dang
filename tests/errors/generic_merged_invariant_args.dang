@@ -1,0 +1,34 @@
+# Two arguments fixing `b` through an invariant generic type's argument
+# must agree on it exactly: joining Dog! and Animal! to Animal! would take
+# the Sink[Dog!] as a Sink[Animal!] and hand its Dog-only take a Cat.
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+type Dog implements Animal {
+  name: String!
+  bark: String! = "woof"
+}
+
+type Sink[a] {
+  label: String!
+
+  take(x: a!): String! { "none" }
+}
+
+let barks(d: Dog!): String! { d.bark }
+
+let feed[b](x: Sink[b]!, y: Sink[b]!, v: b!): String! { x.take(v) }
+
+let go: String! {
+  let dogs: Sink[Dog!]! = Sink("dogs")
+  dogs.take = &barks
+  let animals: Sink[Animal!]! = Sink("animals")
+  feed(dogs, animals, Cat("c"))
+}
+
+print(go)

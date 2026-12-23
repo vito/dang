@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use {item: a!}! here: a is a type its generic function's caller picks, and this binding is declared outside that function
+  [2m[34m--> errors/generic_record_escape.dang:7:5[0m
+ [2m    |[0m
+ [2m  5 |   let stash = [][0m
+ [2m  6 |   let f[a](x: a!): a! {[0m
+ [2m[34m[1m  7 | [0m    stash += [{{item: x}}]
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  8 |     stash[0]!.item[0m
+ [2m  9 |   }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot select "item" from a value whose type isn't known yet; annotate it where it starts out, e.g. `reduce([] :: [T!]!)` for an empty list
+  [2m[34m--> errors/generic_record_escape.dang:8:5[0m
+ [2m    |[0m
+ [2m  6 |   let f[a](x: a!): a! {[0m
+ [2m  7 |     stash += [{{item: x}}][0m
+ [2m[34m[1m  8 | [0m    stash[0]!.item
+[2m           [31m^^^^^^^^^^^^^^[0m
+ [2m  9 |   }[0m
+ [2m 10 |   f("s")[0m
+ [2m    |[0m
+

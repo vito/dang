@@ -1,0 +1,10 @@
+[1m[31mError:[0m cannot use (x: Dog!): String! as (x: Cat!): String!: its parameter x takes Dog!, but is given Cat!; b is Cat here, from argument "v"
+  [2m[34m--> errors/generic_merged_fn_ref_param.dang:21:25[0m
+ [2m    |[0m
+ [2m 19 | let feed[b](v: b!, &f(x: b!): String!): String! { f(v) }[0m
+ [2m 20 | [0m
+ [2m[34m[1m 21 | [0mprint(feed(Cat("c"), f: &barks))
+[2m                               [31m^^^^^^[0m
+ [2m 22 | [0m
+ [2m    |[0m
+

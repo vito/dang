@@ -1,0 +1,77 @@
+# Generic unions: members applied to the union's own type parameters, and
+# case patterns on their instances.
+
+type Lft[a] {
+  value: a
+}
+
+type Rgt[b] {
+  value: b
+}
+
+union Either[a, b] = Lft[a] | Rgt[b]
+
+describe(r: Either[String!, Int!]!): String! {
+  case (r) {
+    l: Lft[String!]! => "err: " + l.value
+    rt: Rgt[Int!]! => "ok: " + toString(rt.value)
+  }
+}
+
+assert { describe(Lft("boom")) == "err: boom" }
+assert { describe(Rgt(42)) == "ok: 42" }
+
+# Each branch is a different member: the declared result takes both.
+safeDivide(x: Int!, y: Int!): Either[String!, Int!]! {
+  if (y == 0) {
+    Lft("divide by zero")
+  } else {
+    Rgt(x / y)
+  }
+}
+
+assert { describe(safeDivide(1, 0)) == "err: divide by zero" }
+assert { describe(safeDivide(6, 3)) == "ok: 2" }
+
+let e: Either[String!, Int!]! = if (false) { Lft("x") } else { Rgt(1) }
+assert { describe(e) == "ok: 1" }
+
+# A member that isn't generic.
+type Nothing {
+  label: String! = "nothing"
+}
+
+union Maybe[a] = Lft[a] | Nothing
+
+explain(m: Maybe[Int!]!): String! {
+  case (m) {
+    l: Lft[Int!]! => "got " + toString(l.value)
+    n: Nothing! => n.label
+  }
+}
+
+assert { explain(Lft(7)) == "got 7" }
+assert { explain(Nothing) == "nothing" }
+
+firstWord(m: Maybe[String!]!): String! {
+  case (m) {
+    l: Lft[String!]! => l.value
+    else => "(none)"
+  }
+}
+
+assert { firstWord(Lft("hi")) == "hi" }
+assert { firstWord(Nothing) == "(none)" }
+
+# Generic functions over generic unions.
+fromMaybe[a](m: Maybe[a!]!, default: a!): a! {
+  case (m) {
+    l: Lft[a!]! => l.value
+    n: Nothing! => default
+  }
+}
+
+assert { fromMaybe(Lft(3), 0) == 3 }
+assert { fromMaybe(Nothing, 0) == 0 }
+
+print("generic unions ok")

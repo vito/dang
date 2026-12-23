@@ -1,0 +1,12 @@
+[1m[31mError:[0m operator multiplication is not defined for the generic type a: a type variable supports no operations; declare it `[a: Numeric]` to use it
+  - a here is outer's a, not inner's own type parameter a (inner.a), which shadows it
+  [2m[34m--> errors/generic_nested_redeclares_variable_bound.dang:6:13[0m
+ [2m    |[0m
+ [2m  4 | let outer[a](x: a!): Int! {[0m
+ [2m  5 |   let inner[a: Numeric](y: a!): Int! {[0m
+ [2m[34m[1m  6 | [0m    let z = x * 2
+[2m                   [31m^^^^^[0m
+ [2m  7 |     1[0m
+ [2m  8 |   }[0m
+ [2m    |[0m
+

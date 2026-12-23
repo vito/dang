@@ -143,12 +143,15 @@ let maybeFloats: [Float!] = null
 ((maybeFloats ?? []).sum + 1) / 2
 ```
 
-A list built in a generic function (see [#type-params]) holds what the call's
-arguments or block make its type variables. A variable the arguments don't
-decide (one only the call's expected result fixes, or one whose arguments
-are all null) isn't known while the function runs, so an empty list of it
-sums to `0`, unless it then passes a typed boundary such as an annotated
-`let` or a `[Float!]!` parameter.
+A list built in a generic function (see [#type-params]) holds what the call
+makes its type variables: the types the whole call was checked at, whichever
+values happen to be passed. Which zero an empty sum starts from is never
+guessed, so a call that leaves a `Numeric` variable undecided is a compile
+error; give its result or one of its arguments a type:
+
+```dang-failure
+[].sum
+```
 
 `.uniq` drops duplicates, keeping first-occurrence order. It uses Dang
 equality, so it works on nested lists too:

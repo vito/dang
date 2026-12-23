@@ -269,6 +269,20 @@ firstX(xs: [String!]!): String! {
 assert { firstX(["a", "x"]) == "found" }
 assert { firstX(["a", "b"]) == "no,no" }
 
+# By name, the trailing block's result is typed by what the call is expected
+# to give, as after the call.
+type Box[t] { v: t }
+type Left {}
+type Right {}
+union Side = Left | Right
+
+many[b](n: Int!, &f: b): [b]! { [f, f] }
+
+let after: [Box[Side!]!]! = many(2) { Box(Left) }
+let named: [Box[Side!]!]! = many(2, f: { Box(Left) })
+
+assert { after.length == named.length }
+
 # Through an interface whose implementation orders its parameters otherwise.
 interface Clicker {
   click(n: Int!, m: Int!, &label: String!): String!

@@ -1,0 +1,14 @@
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+type Box[a] {
+  value: a
+}
+
+let cats: Box[Cat!]! = Box(Cat("tom"))
+let animals: Box[Animal!]! = cats

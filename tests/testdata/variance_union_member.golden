@@ -1,0 +1,10 @@
+[1m[31mError:[0m Either can't be covariant in a: its member Lft[a] is invariant in a, so a pattern on Lft couldn't tell what a value's argument is; make Lft covariant in a too
+  [2m[34m--> errors/variance_union_member.dang:11:14[0m
+ [2m    |[0m
+ [2m  9 | }[0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0munion Either[+a, b] = Lft[a] | Rgt[b]
+[2m                    [31m^^[0m
+ [2m 12 | [0m
+ [2m    |[0m
+

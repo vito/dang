@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot use Named! as Tagged!: Tagged is declared in the scope of Reg's type parameter t, so it is a different type for each t, and a value of type Named may be of a type made for another
+  [2m[34m--> errors/generic_type_local_interface_shape.dang:25:25[0m
+ [2m    |[0m
+ [2m 23 | [0m
+ [2m 24 |   take(other: Named!): t! {[0m
+ [2m[34m[1m 25 | [0m    let mine: Tagged! = other
+[2m                               [31m^^^^^[0m
+ [2m 26 |     case (mine) {[0m
+ [2m 27 |       e: Entry! => e.item[0m
+ [2m    |[0m
+

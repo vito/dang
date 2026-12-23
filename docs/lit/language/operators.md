@@ -184,8 +184,9 @@ light == (wanted :: Color!)
 ```
 
 **Records** (`{{…}}` literals and `.{{…}}` selections) compare by value:
-equal when every field is equal. Records with different fields can't be
-compared:
+equal when they have the same field names and each pair of field values is
+`==` by the rules above, whatever field types each record was built with.
+Records with different fields can't be compared:
 
 ```dang
 [{{a: 1}} == {{a: 1}}, {{a: 1}} == {{a: 2}}]

@@ -1,0 +1,5 @@
+type Box[a] {
+  value: a
+}
+
+let b: Box[Int!, String!]! = 1

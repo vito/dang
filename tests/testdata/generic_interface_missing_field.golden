@@ -1,0 +1,11 @@
+[1m[31mError:[0m object Box is missing `item(): a`, required by interface Container[a]
+  [2m[34m--> errors/generic_interface_missing_field.dang:5:24[0m
+ [2m    |[0m
+ [2m  3 | }[0m
+ [2m  4 | [0m
+ [2m[34m[1m  5 | [0mtype Box[a] implements Container[a] {
+[2m                              [31m^^^^^^^^^[0m
+ [2m  6 |   value: a[0m
+ [2m  7 | }[0m
+ [2m    |[0m
+

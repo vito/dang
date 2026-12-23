@@ -1,0 +1,28 @@
+# A method of a generic type may take or return a type declared in the
+# generic type's body, for the type's own code to use on its own instance.
+# Through an instance for other arguments it has no type: the Wrapped of a
+# Crate[Int!] holds an Int!, but nothing in its name says so, and
+# Crate[String!]'s code would read its item as a String!. The same goes for
+# the declared type's constructor, read off another instance, and for any
+# use from outside the generic type.
+type Crate[t] {
+  type Wrapped {
+    item: t!
+  }
+
+  v: t!
+
+  wrap: Wrapped! { Wrapped(v) }
+
+  unwrap(w: Wrapped!): t! { w.item }
+
+  steal(other: Crate[Int!]!): t! { other.wrap.item }
+
+  build(other: Crate[Int!]!): t! { other.Wrapped(1).item }
+
+  give(other: Crate[Int!]!): Int! { other.unwrap(wrap) }
+
+  own(other: Crate[t]!): t! { other.unwrap(self.wrap) }
+}
+
+print(Crate("s").wrap)

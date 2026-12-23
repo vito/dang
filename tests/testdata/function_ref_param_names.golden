@@ -1,4 +1,4 @@
-[1m[31mError:[0m Reassignment.Infer: cannot assign (b: Int!, a: String!): String! to (a: Int!, b: String!): String!: function parameter "b" takes the signature's "a"; "b" is a different parameter of the signature, so say which is which with a block, `{ a, b => … }`, or a function of your own
+[1m[31mError:[0m function parameter "b" takes the signature's "a"; "b" is a different parameter of the signature, so say which is which with a block, `{ a, b => … }`, or a function of your own
   [2m[34m--> errors/function_ref_param_names.dang:15:1[0m
  [2m    |[0m
  [2m 13 | [0m

@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use Kept! here: Kept is declared in the scope of the type parameter t, so it is a different type for each t, and this field has one type for every t
+  [2m[34m--> errors/generic_type_local_type_field.dang:17:5[0m
+ [2m    |[0m
+ [2m 15 | [0m
+ [2m 16 |   put: Crate[t]! {[0m
+ [2m[34m[1m 17 | [0m    self.keep += [Kept(v)]
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 18 |     self[0m
+ [2m 19 |   }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use Mine! here: Mine is declared in the scope of the type parameter t, so it is a different type for each t, and this field has one type for every t
+  [2m[34m--> errors/generic_type_local_type_field.dang:25:5[0m
+ [2m    |[0m
+ [2m 23 |       item: t![0m
+ [2m 24 |     }[0m
+ [2m[34m[1m 25 | [0m    self.local += [Mine(v)]
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 26 |     self[0m
+ [2m 27 |   }[0m
+ [2m    |[0m
+

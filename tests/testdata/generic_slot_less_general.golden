@@ -1,0 +1,40 @@
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use (x: Float!): Float! as (x: a!): Float!: every call of `w.value` picks its type variables, so the function assigned must take whatever they pick
+  [2m[34m--> errors/generic_slot_less_general.dang:21:3[0m
+ [2m    |[0m
+ [2m 19 | replace: String! {[0m
+ [2m 20 |   let w = Worker[0m
+ [2m[34m[1m 21 | [0m  w.value = &floatOnly
+[2m         [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 22 |   w.ident = &numericOnly[0m
+ [2m 23 |   w.two = &same[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use (x: n!): n! as (x: a!): a!: every call of `w.ident` picks its type variables, so the function assigned must take whatever they pick
+  [2m[34m--> errors/generic_slot_less_general.dang:22:3[0m
+ [2m    |[0m
+ [2m 20 |   let w = Worker[0m
+ [2m 21 |   w.value = &floatOnly[0m
+ [2m[34m[1m 22 | [0m  w.ident = &numericOnly
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 23 |   w.two = &same[0m
+ [2m 24 |   w.ident("s")[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use (x: c!, y: c!): [c!]! as (x: a!, y: b!): [a!]!: every call of `w.two` picks its type variables, so the function assigned must take whatever they pick
+  [2m[34m--> errors/generic_slot_less_general.dang:23:3[0m
+ [2m    |[0m
+ [2m 21 |   w.value = &floatOnly[0m
+ [2m 22 |   w.ident = &numericOnly[0m
+ [2m[34m[1m 23 | [0m  w.two = &same
+[2m         [31m^^^^^^^^^^^^^[0m
+ [2m 24 |   w.ident("s")[0m
+ [2m 25 | }[0m
+ [2m    |[0m
+

@@ -1,0 +1,35 @@
+# A generic type's field has one type, which each instance reads for its
+# own arguments: a `[t!]!` field is a Crate[Int!]'s `[Int!]!`. A type
+# declared in the generic type's scope is a different type for each `t`
+# without its name saying so, so a field can't hold one, whether it is
+# declared in the type's body or in a method: `steal` would take what a
+# Crate[Int!] kept for its own, an Int! where it has a String!.
+type Crate[t] {
+  type Kept {
+    item: t!
+  }
+
+  v: t!
+  pub keep = []
+  pub local = []
+
+  put: Crate[t]! {
+    self.keep += [Kept(v)]
+    self
+  }
+
+  putLocal: Crate[t]! {
+    type Mine {
+      item: t!
+    }
+    self.local += [Mine(v)]
+    self
+  }
+
+  steal(other: Crate[Int!]!): Crate[t]! {
+    self.keep = other.keep
+    self
+  }
+}
+
+print(Crate("s").steal(Crate(1).put).keep)

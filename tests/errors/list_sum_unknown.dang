@@ -1,0 +1,4 @@
+total[a: Numeric](xs: [a!]!): a! { xs.sum }
+
+let direct = [].sum
+let indirect = total([])

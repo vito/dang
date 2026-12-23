@@ -1,0 +1,11 @@
+[1m[31mError:[0m pattern Container[Int!]! can't tell its values from the Container[String!] values the operand may hold: values don't carry their type arguments, so a pattern on Container must name the ones the operand's type says
+  [2m[34m--> errors/generic_pattern_union_operand.dang:17:8[0m
+ [2m    |[0m
+ [2m 15 | next(e: Item!): Int! {[0m
+ [2m 16 |   case (e) {[0m
+ [2m[34m[1m 17 | [0m    c: Container[Int!]! => c.item + 1
+[2m              [31m^^^^^^^^^^^^^^^^[0m
+ [2m 18 |     else => 0[0m
+ [2m 19 |   }[0m
+ [2m    |[0m
+

@@ -2,4 +2,6 @@
 treesitter/src/grammar.json linguist-generated=true
 treesitter/src/parser.c linguist-generated=true
 treesitter/src/node-types.json linguist-generated=true
+treesitter/src/tree_sitter/*.h linguist-generated=true
 pkg/dang/tswasm/dang.wasm binary linguist-generated=true
+pkg/dang/dang.peg.go linguist-generated=true

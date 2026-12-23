@@ -1,0 +1,9 @@
+interface Container[a] {
+  item: a
+}
+
+type IntBox implements Container[Int!] {
+  item: Int!
+}
+
+let c: Container[String!]! = IntBox(1)

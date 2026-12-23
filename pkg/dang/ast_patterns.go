@@ -130,6 +130,8 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 		var priorPatterns []*CaseClause
 		var valuePatterns []Node
 		var resultType hm.Type
+		// The arms' types as the merges so far have them.
+		var armTypes []hm.Type
 		// Later clauses run only when the earlier ones didn't match, so they
 		// see the earlier clauses' falsy refinements: after `null =>`, the
 		// operand is non-null.
@@ -145,7 +147,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			var caseType hm.Type
 			if clause.IsTypePattern() {
 				// Type pattern clause: binding: TypeName! => expr
-				if err := c.inferTypePatternClause(ctx, env, fresh, clause, exprType); err != nil {
+				if err := c.inferTypePatternClause(ctx, env, fresh, clause, exprType, priorPatterns); err != nil {
 					return nil, err
 				}
 				if err := checkClauseReachable(clause, nil, priorPatterns); err != nil {
@@ -183,7 +185,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			} else if !clause.IsElse {
 				// Value match clause
 				var valueType hm.Type
-				valueType, err = clause.Value.Infer(withExpectedEnums(ctx, clause.Value, exprType), env, fresh)
+				valueType, err = clause.Value.Infer(withComparedType(ctx, clause.Value, exprType), env, fresh)
 				if err != nil {
 					return nil, err
 				}
@@ -229,16 +231,26 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 				return nil, err
 			}
 
+			armTypes = append(armTypes, caseType)
 			if i == 0 {
 				resultType = caseType
 				continue
 			}
 			// Clause bodies that diverge widen to a union, same as if/else
 			// branches.
-			resultType = mergeControlResultTypesTagged(
+			var subs hm.Subs
+			resultType, subs = mergeControlResults(
 				resultType, armOrigin("case clause", c.Clauses[0].Loc),
 				caseType, armOrigin("case clause", clause.Loc),
 			)
+			for j := range armTypes {
+				armTypes[j] = applied(armTypes[j], subs)
+			}
+		}
+		// An arm whose functions the merge made another function type's
+		// hands them off as it (see mergeHandoff).
+		for i, clause := range c.Clauses {
+			clause.resultAs = mergeHandoff(armTypes[i], resultType)
 		}
 
 		c.exhaustive = hasElse || c.coversOperand(env, exprType, valuePatterns)
@@ -400,8 +412,9 @@ func (c *Case) coversAllMembers(exprType hm.Type) bool {
 // type and resolves the type the arm matches and binds: on decoded data, the
 // type whose shape the data must have (decodedPatternType); on anything
 // else, a type that some value of the operand's type may inhabit
-// (matchType), such as a member of a union operand.
-func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.Fresher, clause *CaseClause, exprType hm.Type) error {
+// (matchType), such as a member of a union operand. prior holds the type
+// pattern clauses tried before this one.
+func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.Fresher, clause *CaseClause, exprType hm.Type, prior []*CaseClause) error {
 	if _, ok := env.(TypeScope); !ok {
 		return NewInferError(fmt.Errorf("type patterns require a module environment"), clause)
 	}
@@ -459,6 +472,9 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 			return err
 		}
 		if ok {
+			if err := checkPatternCaptures(hm.NonNullType{Type: memberMod}, patternOperandLeavesPast(exprType, prior)); err != nil {
+				return NewInferError(err, clause.patternNode())
+			}
 			// Store the resolved member type for use when inferring the
 			// clause body
 			clause.resolvedMemberType = memberMod
@@ -493,6 +509,12 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 			return NewInferError(fmt.Errorf("pattern %s can't match a GraphQL object list (%s); select fields on its elements first, e.g. value.{{id}}", t, exprType), clause.patternNode())
 		}
 		return NewInferError(fmt.Errorf("pattern %s can't match a value of type %s", t, exprType), clause.patternNode())
+	}
+	if err := checkPatternArgsDetermined(t, patternOperandLeavesPast(exprType, prior), false); err != nil {
+		return NewInferError(err, clause.patternNode())
+	}
+	if err := checkPatternCaptures(t, patternOperandLeavesPast(exprType, prior)); err != nil {
+		return NewInferError(err, clause.patternNode())
 	}
 	if mod, ok := unwrapNonNull(t).(*Type); ok && !isRecordModule(mod) {
 		clause.resolvedMemberType = mod
@@ -540,9 +562,15 @@ func mentionsModule(t hm.Type, mod *Type) bool {
 }
 
 // matches reports whether val, the operand, takes the clause's type pattern
-// arm (see valueInhabits).
-func (c *CaseClause) matches(val Value, byContents bool) bool {
-	return valueInhabits(val, c.matchType, matchMode{byContents: byContents, idStrings: c.idTakesStrings})
+// arm (see valueInhabits). A pattern naming a type variable of the generic
+// body it is written in (`[Box[a]!]!`) is that body's type for this call,
+// as the lists the body builds record it.
+func (c *CaseClause) matches(ctx context.Context, val Value, byContents bool) bool {
+	want := c.matchType
+	if want != nil && len(want.FreeTypeVar()) > 0 {
+		want = runtimeType(ctx, want)
+	}
+	return valueInhabits(val, want, matchMode{byContents: byContents, idStrings: c.idTakesStrings})
 }
 
 // resolveMemberPattern resolves a named type pattern on a union, interface
@@ -736,7 +764,7 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		for i, clause := range c.Clauses {
 			// Else clauses always match
 			if clause.IsElse {
-				return EvalNode(ctx, scope, clause.Expr)
+				return clause.evalArm(ctx, scope)
 			}
 
 			// Type pattern clauses: check against the resolved type
@@ -756,16 +784,16 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 				}
 				childScope := scope.Derive(false)
 				childScope.Bind(clause.Binding, matched, PrivateVisibility)
-				return EvalNode(ctx, childScope, clause.Expr)
+				return clause.evalArm(ctx, childScope)
 			}
 			if clause.IsTypePattern() {
-				if clause.matches(typedVal, false) {
+				if clause.matches(ctx, typedVal, false) {
 					// Create a child scope with the binding. It is unsealed, like
 					// a value clause's scope, so the clause can update enclosing
 					// bindings (e.g. loop state) the same way.
 					childScope := scope.Derive(false)
 					childScope.Bind(clause.Binding, typedVal, PrivateVisibility)
-					return EvalNode(ctx, childScope, clause.Expr)
+					return clause.evalArm(ctx, childScope)
 				}
 				if unresolvedMutation != nil {
 					// Falling through to a later arm or else would silently
@@ -785,7 +813,7 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			// Check for equality
 			if valuesEqual(clauseVal, exprVal) {
 				// Evaluate and return the clause expression
-				return EvalNode(ctx, scope, clause.Expr)
+				return clause.evalArm(ctx, scope)
 			}
 		}
 
@@ -798,10 +826,10 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			// failing.
 			for _, clause := range c.Clauses {
 				if clause.IsTypePattern() && clause.matchType != nil &&
-					clause.matches(typedVal, true) {
+					clause.matches(ctx, typedVal, true) {
 					childScope := scope.Derive(false)
 					childScope.Bind(clause.Binding, typedVal, PrivateVisibility)
-					return EvalNode(ctx, childScope, clause.Expr)
+					return clause.evalArm(ctx, childScope)
 				}
 			}
 			// Falling through here is a compiler bug, not a user error.
@@ -876,7 +904,10 @@ func matchesType(val Value, pattern *Type) bool {
 	// Resolve both sides to their canonical type so that narrowed
 	// projections compare against the same identity.
 	valCanon := canonicalModule(valMod)
-	patCanon := canonicalModule(pattern)
+	// Values don't carry their type arguments: a pattern on an instance of
+	// a generic type matches by its origin. That is sound because the
+	// pattern overlaps the operand's static type, which says the rest.
+	patCanon := canonicalModule(pattern).Origin()
 	if valCanon == patCanon {
 		return true
 	}
@@ -1145,9 +1176,22 @@ type CaseClause struct {
 	// decoded data: the non-null type whose shape the data must have for
 	// the clause to match, and which the matching data materializes at.
 	decodedPatternType hm.Type
+
+	// resultAs is set by a `case` whose arms' merge made this arm's
+	// functions another function type's (see mergeHandoff).
+	resultAs *typeHandoff
 }
 
 var _ SourceLocatable = (*CaseClause)(nil)
+
+// evalArm evaluates the clause's body as the case's result.
+func (c *CaseClause) evalArm(ctx context.Context, scope ValueScope) (Value, error) {
+	val, err := EvalNode(ctx, scope, c.Expr)
+	if err != nil {
+		return nil, err
+	}
+	return c.resultAs.apply(ctx, val), nil
+}
 
 func (c *CaseClause) IsTypePattern() bool {
 	return c.TypePattern != nil || c.PatternType != nil
@@ -1209,6 +1253,12 @@ func (c *CaseClause) lookupNamedPattern(ctx context.Context, env hm.Env, fresh h
 	mod, ok := t.(*Type)
 	if !ok {
 		return nil, fmt.Errorf("type pattern %s is not a named type", name)
+	}
+	if mod.IsGeneric() {
+		// Its origin would bind values with arguments the pattern doesn't
+		// say. (A member of a generic union's instance is found by name
+		// before this, for the arguments the union gives it.)
+		return nil, genericTypeNeedsArgsError(mod)
 	}
 	return mod, nil
 }
@@ -1324,7 +1374,7 @@ func typeNodeString(t TypeNode) string {
 		}
 		return "{{" + strings.Join(fields, ", ") + "}}"
 	case VariableTypeNode:
-		return string(rune(tn.Name))
+		return tn.Name
 	default:
 		return fmt.Sprintf("%v", t)
 	}

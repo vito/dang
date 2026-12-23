@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m pattern T! can't be told apart from other T values: T is declared in the scope of f's type parameter a, so it is a different type for each a, and a value of type Thing may be one made for another: values don't carry which
+  [2m[34m--> errors/generic_local_type_pattern.dang:22:10[0m
+ [2m    |[0m
+ [2m 20 |     lists += [mine][0m
+ [2m 21 |     let one = case (things[0]!) {[0m
+ [2m[34m[1m 22 | [0m      t: T! => t.item
+[2m                [31m^[0m
+ [2m 23 |       else => x[0m
+ [2m 24 |     }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m pattern T! can't be told apart from other T values: T is declared in the scope of f's type parameter a, so it is a different type for each a, and a value of type Thing may be one made for another: values don't carry which
+  [2m[34m--> errors/generic_local_type_pattern.dang:26:11[0m
+ [2m    |[0m
+ [2m 24 |     }[0m
+ [2m 25 |     case (lists[0]!) {[0m
+ [2m[34m[1m 26 | [0m      ts: [T!]! => ts[0]!.item
+[2m                 [31m^^^^^[0m
+ [2m 27 |       else => one[0m
+ [2m 28 |     }[0m
+ [2m    |[0m
+

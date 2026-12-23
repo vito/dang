@@ -1,0 +1,14 @@
+# A Sink[Int!] fixes `a` as Int!: a possibly-null value for `v: a` doesn't
+# widen it to Int, which would hand null to a take of Int!s.
+type Sink[a] {
+  take(x: a): Int! { 0 }
+}
+
+let inc(n: Int!): Int! { n + 1 }
+
+let feed[a](s: Sink[a]!, v: a): Int! { s.take(v) }
+
+let ints: Sink[Int!]! = Sink
+ints.take = &inc
+let n: Int = null
+print(feed(ints, n))

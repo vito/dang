@@ -26,9 +26,12 @@ import (
 var _ hm.StructuralType = (*Type)(nil)
 
 // isStructural reports whether t is an interface that other types satisfy
-// by their shape: one declared in Dang (see above).
+// by their shape: one declared in Dang (see above), unless it is generic. A
+// generic interface's parameter may be phantom (`interface Node[m] {
+// render: String! }`), so no shape says which instance a type is of: its
+// instances are nominal, implemented by declaring `implements Node[m]`.
 func (t *Type) isStructural() bool {
-	return t.Kind == InterfaceKind && t.SourceSchema == nil && t.metaOf == nil && t.Canonical == nil
+	return t.Kind == InterfaceKind && t.SourceSchema == nil && t.metaOf == nil && t.Canonical == nil && len(t.Origin().typeParams) == 0
 }
 
 // SatisfiedBy implements hm.StructuralType: have, an object or interface
@@ -41,6 +44,13 @@ func (t *Type) SatisfiedBy(have hm.Type, fits func(have, want hm.Type) (hm.Subs,
 	}
 	mod, ok := have.(*Type)
 	if !ok || mod.metaOf != nil || isRecordModule(mod) {
+		return false
+	}
+	if mod.origin != nil {
+		// Values of a generic type don't carry their arguments, so a
+		// value can only be matched against an interface by what its
+		// origin declares: an instance takes an interface by `implements`
+		// alone, as generic interfaces are taken.
 		return false
 	}
 	if mod.Kind == UnionKind {
@@ -88,7 +98,20 @@ func conformsStructurally(mod, iface *Type, fits func(have, want hm.Type) (hm.Su
 // structuralMismatch says why mod doesn't have the shape of iface: the
 // first field of iface it lacks, hides, or has a type of that doesn't fit.
 // It is empty when mod has the shape.
+//
+// An interface that captures type variables (see captures.go) doesn't take
+// another interface that captures fewer, whatever its shape. An interface's
+// values are of types declared anywhere, so one of them may be of a type
+// made for another choice of those variables, which a pattern on iface
+// would then take for this one's. An object's values are its own: the one
+// at hand was made where its type says.
 func structuralMismatch(mod, iface *Type, fits func(have, want hm.Type) (hm.Subs, error)) string {
+	if mod.Kind == InterfaceKind {
+		if missing := missingCapture(mod, iface); missing != nil {
+			return fmt.Sprintf("%s is declared in the scope of %s, so it is a different type for each %s, and a value of type %s may be of a type made for another",
+				iface, capturedVarOwner(*missing), writtenName(*missing), mod)
+		}
+	}
 	for field, ifaceScheme := range iface.Bindings(PrivateVisibility) {
 		// Only the type's own members: a name its declaring scope binds is
 		// no field of its values. Every field counts, `id` included: Dagger
@@ -103,7 +126,7 @@ func structuralMismatch(mod, iface *Type, fits func(have, want hm.Type) (hm.Subs
 		}
 		ifaceType, _ := ifaceScheme.Type()
 		modType, _ := modScheme.Type()
-		if !fieldFitsStructurally(ifaceType, modType, fits) {
+		if !fieldFitsStructurally(field, ifaceType, modType, fits) {
 			return fmt.Sprintf("field %q: type %s doesn't fit %s", field, FormatType(modType), FormatType(ifaceType))
 		}
 	}
@@ -117,13 +140,20 @@ func structuralMismatch(mod, iface *Type, fits func(have, want hm.Type) (hm.Subs
 // as well as optional ones of its own. The interface's type variables are
 // rigid, since its callers pick them; the field's own are fresh, and may be
 // bound, but nothing else may: the check pins no type.
-func fieldFitsStructurally(want, have hm.Type, fits func(have, want hm.Type) (hm.Subs, error)) bool {
+//
+// A method is fitted as a declared implementation's is (solveImplementation),
+// so that a value reaching the interface by its shape runs as one declared
+// to implement it does: a method read through the interface asks the same
+// question again (Type.implementedAs), and gets the same answer.
+func fieldFitsStructurally(field string, want, have hm.Type, fits func(have, want hm.Type) (hm.Subs, error)) bool {
 	have, own := freshVars(have)
-	skolem, _ := skolemSubs(want)
-	want = want.Apply(skolem).(hm.Type)
-
 	wantFn, wantIsFn := want.(*hm.FunctionType)
 	haveFn, haveIsFn := have.(*hm.FunctionType)
+	if !haveIsFn {
+		skolem, _ := skolemSubs(want)
+		want = want.Apply(skolem).(hm.Type)
+		wantFn, _ = want.(*hm.FunctionType)
+	}
 	switch {
 	case !wantIsFn && !haveIsFn:
 		return fitsOwn(have, want, own, fits)
@@ -147,13 +177,10 @@ func fieldFitsStructurally(want, have hm.Type, fits func(have, want hm.Type) (hm
 	if !ok {
 		return false
 	}
-	asCalled := NewRecordType("")
 	for _, arg := range wantArgs.Fields {
-		scheme, found := haveArgs.SchemeOf(arg.Key)
-		if !found {
+		if _, found := haveArgs.SchemeOf(arg.Key); !found {
 			return false
 		}
-		asCalled.Fields = append(asCalled.Fields, Keyed[*hm.Scheme]{Key: arg.Key, Value: scheme})
 	}
 	for _, arg := range haveArgs.Fields {
 		if _, found := wantArgs.SchemeOf(arg.Key); found {
@@ -163,21 +190,11 @@ func fieldFitsStructurally(want, have hm.Type, fits func(have, want hm.Type) (hm
 			return false
 		}
 	}
-	called := hm.NewFnType(asCalled, haveFn.Ret(false))
-	wantBlock := wantFn.Block()
-	if haveFn.Block() != nil {
-		called.SetBlock(haveFn.Block())
-		called.SetBlockOptional(haveFn.BlockOptional())
-	} else {
-		// The method ignores any block the interface's callers pass.
-		wantBlock = nil
+	if haveFn.RequiresBlock() && !wantFn.RequiresBlock() {
+		return false
 	}
-	callers := hm.NewFnType(wantArgs, wantFn.Ret(false))
-	if wantBlock != nil {
-		callers.SetBlock(wantBlock)
-		callers.SetBlockOptional(wantFn.BlockOptional())
-	}
-	return fitsOwn(called, callers, own, fits)
+	_, err := solveImplementation(field, wantFn, haveFn, fits, false)
+	return err == nil
 }
 
 // fitsOwn asks fits whether have fits want, and accepts the answer only
@@ -186,7 +203,7 @@ func fieldFitsStructurally(want, have hm.Type, fits func(have, want hm.Type) (hm
 // check needs it to be, and this check pins nothing.
 func fitsOwn(have, want hm.Type, own hm.TypeVarSet, fits func(have, want hm.Type) (hm.Subs, error)) bool {
 	subs, err := fits(have, want)
-	if err != nil {
+	if err != nil || unresolvedNumeric(own, subs) {
 		return false
 	}
 	for tv := range subs {
@@ -197,8 +214,7 @@ func fitsOwn(have, want hm.Type, own hm.TypeVarSet, fits func(have, want hm.Type
 	return true
 }
 
-// freshVars gives t's flexible type variables new identities, as
-// freshenTypeVars does, and returns them.
+// freshVars gives t's flexible type variables new identities and returns them.
 func freshVars(t hm.Type) (hm.Type, hm.TypeVarSet) {
 	subs := hm.NewSubs()
 	own := hm.NewTypeVarSet()

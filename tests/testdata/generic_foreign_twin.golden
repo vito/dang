@@ -1,0 +1,39 @@
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m field "draw": return type Node[String!]! (Node from View as imported by the main program) is not compatible with interface return type Node[String!]! (Node from View as imported by Widgets) (covariance required)
+  [2m[34m--> errors/generic_foreign_twin.dang:8:23[0m
+ [2m    |[0m
+ [2m  6 | import Widgets[0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0mtype Hello implements Widget[String!] {
+[2m                             [31m^^^^^^[0m
+ [2m  9 |   draw(label: String!): Node[String!]! { text(label) }[0m
+ [2m 10 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use Element[String!]! (Node from View as imported by Widgets) as Node[String!]! (Node from View as imported by the main program): the two Node types come from different modules and do not unify across the module boundary
+  [2m[34m--> errors/generic_foreign_twin.dang:13:25[0m
+ [2m    |[0m
+ [2m 11 | [0m
+ [2m 12 | # Widgets' Element is a Node of its own View, not of this module's.[0m
+ [2m[34m[1m 13 | [0mlet n: Node[String!]! = Widgets.blank
+[2m                               [31m^^^^^^^^^^^^^[0m
+ [2m 14 | [0m
+ [2m 15 | # A diamond: Forms' Widgets has a View of its own, apart from the one this[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use Element[String!]! (Node from View as imported by Widgets as imported by Forms) as Node[String!]! (Node from View as imported by Widgets): the two Node types come from different modules and do not unify across the module boundary
+  [2m[34m--> errors/generic_foreign_twin.dang:17:23[0m
+ [2m    |[0m
+ [2m 15 | # A diamond: Forms' Widgets has a View of its own, apart from the one this[0m
+ [2m 16 | # module's Widgets imports.[0m
+ [2m[34m[1m 17 | [0mlet s = Widgets.takes(Forms.blank)
+[2m                             [31m^^^^^^^^^^^[0m
+ [2m 18 | [0m
+ [2m    |[0m
+

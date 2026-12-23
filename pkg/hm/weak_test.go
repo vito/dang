@@ -1,6 +1,7 @@
 package hm
 
 import (
+	"errors"
 	"runtime"
 	"testing"
 )
@@ -172,6 +173,83 @@ func TestOpenWeakVariables(t *testing.T) {
 		t.Fatal("an a reached a field through an expression")
 	}
 }
+
+// A type that captures a rigid variable (Capturing) goes only where the
+// variable itself may: into a local of the variable's function, but not a
+// binding declared outside it, however the type is held. A binding whose
+// type is read per instance of the variable (a generic type's field) may
+// mention the variable, but hold no type capturing it.
+//
+// hm's own contract, checked here with a type of this package: the checker
+// supplies its own Capturing types (see pkg/dang/captures.go), which the
+// tests/ fixtures cover.
+func TestWeakVariablesKeepCapturingTypesInScope(t *testing.T) {
+	a := Rigid(TypeVariable('a'))
+	local := &capturingType{name: "T", captured: NewTypeVarSet(a)}
+
+	inside, insideCell := NewWeakVar(TypeVariable('i'), NewTypeVarSet(a))
+	defer runtime.KeepAlive(insideCell)
+	if _, err := Assignable(listOf(local), inside); err != nil {
+		t.Fatalf("a local of a's function may hold a type capturing a: %v", err)
+	}
+
+	outside, outsideCell := NewWeakVar(TypeVariable('o'), nil)
+	defer runtime.KeepAlive(outsideCell)
+	_, err := Assignable(listOf(NonNullType{Type: local}), outside)
+	var escape EscapeError
+	if !errors.As(err, &escape) || escape.Rigid != a || escape.Captured != Type(local) || escape.PerInstance {
+		t.Fatalf("a binding outside a's function held a type capturing a: %v", err)
+	}
+	if _, ok := outside.weakBinding(); ok {
+		t.Fatal("a refused binding was committed")
+	}
+
+	// Through another weak variable, as a rigid variable is refused.
+	other, otherCell := NewWeakVar(TypeVariable('c'), NewTypeVarSet(a))
+	defer runtime.KeepAlive(otherCell)
+	if _, err := Assignable(listOf(other), outside); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Assignable(local, other); err == nil {
+		t.Fatal("a type capturing a reached an outer binding through a local")
+	}
+
+	// A field of a generic type whose parameter is a: an `[a]` is fine,
+	// each instance reading it for its own a, but not a type capturing a.
+	field, fieldCell := NewWeakVar(TypeVariable('f'), NewTypeVarSet(a))
+	defer runtime.KeepAlive(fieldCell)
+	fieldCell.ReadPerInstance(NewTypeVarSet(a))
+	_, err = Assignable(listOf(local), field)
+	if !errors.As(err, &escape) || !escape.PerInstance {
+		t.Fatalf("a generic type's field held a type capturing its parameter: %v", err)
+	}
+	if _, err := Assignable(listOf(a), field); err != nil {
+		t.Fatalf("a generic type's field may mention its parameter: %v", err)
+	}
+
+	// An expression's own variable may hold it, as it may any rigid one.
+	expr, exprCell := NewOpenWeakVar(TypeVariable('e'))
+	defer runtime.KeepAlive(exprCell)
+	if _, err := Assignable(local, expr); err != nil {
+		t.Fatalf("an expression's variable may hold a type capturing a: %v", err)
+	}
+}
+
+// capturingType is a named type that captures rigid variables.
+type capturingType struct {
+	name     string
+	captured TypeVarSet
+}
+
+func (c *capturingType) Name() string                                   { return c.name }
+func (c *capturingType) Apply(Subs) Substitutable                       { return c }
+func (c *capturingType) FreeTypeVar() TypeVarSet                        { return nil }
+func (c *capturingType) Normalize(TypeVarSet, TypeVarSet) (Type, error) { return c, nil }
+func (c *capturingType) Types() Types                                   { return nil }
+func (c *capturingType) Supertypes() []Type                             { return nil }
+func (c *capturingType) String() string                                 { return c.name }
+func (c *capturingType) CapturedTypeVars() TypeVarSet                   { return c.captured }
+func (c *capturingType) Eq(o Type) bool                                 { return o == Type(c) }
 
 // listOf is a minimal list constructor for these tests.
 type testList struct{ elem Type }

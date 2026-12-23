@@ -1,0 +1,11 @@
+[1m[31mError:[0m field "make": the interface's callers leave out its extra arguments: missing argument "extra": it is an a, a type the enclosing generic declaration's caller picks, which may be non-null, so it can't be left out as null; pass it, or declare it `extra: a = null`
+  [2m[34m--> errors/generic_interface_impl_omitted_type_param_arg.dang:7:24[0m
+ [2m    |[0m
+ [2m  5 | # The interface's callers leave extra out: null, as the type's a, which an[0m
+ [2m  6 | # Imp[Int!] holds non-null.[0m
+ [2m[34m[1m  7 | [0mtype Imp[a] implements Maker[a] {
+[2m                              [31m^^^^^[0m
+ [2m  8 |   held: a[0m
+ [2m  9 | [0m
+ [2m    |[0m
+

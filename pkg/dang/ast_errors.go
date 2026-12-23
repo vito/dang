@@ -140,7 +140,7 @@ func (t *RescueExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			if clause.IsTypePattern() {
 				// Type pattern: v: SomeError! => ...
 				// Validate that the type implements Error.
-				if err := implicitCase.inferTypePatternClause(ctx, env, fresh, clause, errorType); err != nil {
+				if err := implicitCase.inferTypePatternClause(ctx, env, fresh, clause, errorType, priorPatterns); err != nil {
 					return nil, err
 				}
 				if clause.matchType != nil && !current {
