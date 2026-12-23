@@ -223,18 +223,50 @@ func TestReplFailedEntryRollsBackImplementers(t *testing.T) {
 	require.Equal(t, `"ok"`, dang.Repr(v))
 }
 
+func TestReplFailedEntryRollsBackWeakBindings(t *testing.T) {
+	s := newTestReplSession(t)
+	_, err := s.enter("type Cat {}\ntype Dog {}")
+	require.NoError(t, err)
+	_, err = s.enter("let xs = []\nlet rows = []\nlet pinned = []")
+	require.NoError(t, err)
+	// The outer list type and the Int binding are committed. Only the
+	// inner element of rows and the element of xs are still undecided.
+	_, err = s.enter("rows += [[]]\npinned += [1]")
+	require.NoError(t, err)
+	_, err = s.enter("union Pet = Missing | Cat | Dog\nxs += [Cat, Dog]\nrows += [[Cat, Dog]]")
+	require.ErrorContains(t, err, "union member Missing not found")
+	require.NotContains(t, err.Error(), "inference errors:")
+
+	// Neither element type may retain the rejected Pet. The retry pins
+	// them to Cat, not the new Pet either.
+	_, err = s.enter("union Pet = Cat | Dog\nxs += [Cat]\nrows += [[Cat]]")
+	require.NoError(t, err)
+	v, err := s.enter("let cats: [Cat!]! = xs\ncats.length")
+	require.NoError(t, err)
+	require.Equal(t, "1", dang.Repr(v))
+	_, err = s.enter("xs += [Dog]")
+	require.ErrorContains(t, err, "cannot use [Dog!]! as [Cat!]!")
+	_, err = s.enter("rows += [[Dog]]")
+	require.ErrorContains(t, err, "cannot use [[Dog!]!]! as [[Cat!]!]!")
+	_, err = s.enter(`pinned += ["s"]`)
+	require.ErrorContains(t, err, "cannot use [String!]! as [Int!]!")
+}
+
 func TestReplFailedEntryRollsBackUnionMembership(t *testing.T) {
 	s := newTestReplSession(t)
 	s.typeScope.AddObject("Box", dang.NewType("Box", dang.ObjectKind))
 	s.typeScope.SetTypeOrigin("Box", dang.ImportedBindingOrigin("Alpha", false).AddImportProvider("Beta"))
 	_, err := s.enter("type Cat {}\ntype Dog {}")
 	require.NoError(t, err)
-	_, err = s.enter("union Pet = Box | Cat | Dog\nlet pet: Pet! = Cat")
+	// A field, not exposed in the constructor, can also be pinned.
+	_, err = s.enter("type Bag { pub pets = []; new() { self } }\nlet bag = Bag")
+	require.NoError(t, err)
+	_, err = s.enter("union Pet = Box | Cat | Dog\nlet pet: Pet! = Cat\nbag.pets += [Cat, Dog]")
 	require.ErrorContains(t, err, `ambiguous reference to "Box"`)
 	require.NotContains(t, err.Error(), "cannot use Cat!")
 	_, err = s.enter("[Cat, Dog]")
 	require.ErrorContains(t, err, "no common type")
-	_, err = s.enter("union Pet = Cat | Dog")
+	_, err = s.enter("union Pet = Cat | Dog\nbag.pets += [Cat, Dog]")
 	require.NoError(t, err)
 	_, err = s.enter("union Other = Cat | Box | Dog")
 	require.ErrorContains(t, err, `ambiguous reference to "Box"`)

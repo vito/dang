@@ -48,6 +48,31 @@ func TestWeakVariablesBindOnce(t *testing.T) {
 	}
 }
 
+func TestWeakSnapshotRestoresLinkedVariables(t *testing.T) {
+	a := Rigid(TypeVariable('a'))
+	local, localCell := NewWeakVar(TypeVariable('b'), NewTypeVarSet(a))
+	field, fieldCell := NewWeakVar(TypeVariable('c'), nil)
+	defer runtime.KeepAlive(localCell)
+	defer runtime.KeepAlive(fieldCell)
+
+	var saved WeakSnapshot
+	saved.Save(local)
+	saved.Save(field)
+	if _, err := Assignable(listOf(local), field); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Assignable(a, local); err == nil {
+		t.Fatal("linking the local to the field should restrict its scope")
+	}
+	saved.Restore()
+	if _, err := Assignable(a, local); err != nil {
+		t.Fatalf("the local still has the field's scope: %v", err)
+	}
+	if _, err := Assignable(simpleType("Int"), field); err != nil {
+		t.Fatalf("the field still holds the list: %v", err)
+	}
+}
+
 func TestWeakVariableThroughNullableView(t *testing.T) {
 	intType := simpleType("Int")
 

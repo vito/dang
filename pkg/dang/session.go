@@ -48,6 +48,35 @@ type sessionEntry struct {
 	old               map[string]*hm.Scheme
 	// Reverse links on types that survive rollback, before their first edit.
 	links map[*Type]sessionLinks
+	weak  hm.WeakSnapshot
+}
+
+// A use in the new entry can pin an earlier binding (let xs = []) to a
+// type declared by the entry itself. Save those unknowns before inference,
+// including fields: named types don't list their members' free variables.
+// Stay within the session's own declarations, not imports or the Prelude.
+func (e *sessionEntry) saveWeakBindings(frame *Type, seen map[*Type]bool) {
+	if frame == nil || seen[frame] {
+		return
+	}
+	seen[frame] = true
+	for name, scheme := range frame.vars {
+		if frame.valueOrigins[name].Kind == BindingOriginLocal {
+			t, _ := scheme.Type()
+			e.weak.Save(t)
+		}
+	}
+	for name, obj := range frame.objects {
+		if typ, ok := obj.(*Type); ok && frame.typeOrigins[name].Kind == BindingOriginLocal {
+			e.saveWeakBindings(typ, seen)
+		}
+	}
+	e.saveWeakBindings(frame.meta, seen)
+	// Session.Check gives each snippet a new frame over earlier entries,
+	// whereas the REPL reuses a single frame. Stop at the module boundary.
+	if parent, ok := frame.Parent.(*Type); ok && parent.session != nil {
+		e.saveWeakBindings(parent, seen)
+	}
 }
 
 type sessionEntryKey struct{}
@@ -98,6 +127,7 @@ func beginSessionEntry(forms []Node, env hm.Env) (*sessionEntry, error) {
 		freshTypes: map[string]bool{},
 		old:        map[string]*hm.Scheme{},
 	}
+	e.saveWeakBindings(frame, map[*Type]bool{})
 	for _, form := range forms {
 		if name := sessionDeclName(form); name != "" {
 			e.declared[name] = true
@@ -207,6 +237,7 @@ func (e *sessionEntry) rollback() {
 	if e == nil {
 		return
 	}
+	e.weak.Restore()
 	for t, old := range e.links {
 		t.implementers = old.implementers
 		t.unions = old.unions
