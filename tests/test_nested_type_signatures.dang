@@ -1,0 +1,36 @@
+type Box { label: Int! = 1 }
+
+type Before {
+  read(o: Outer!): Int! { o.make.label }
+
+  fromStatic: String! { Outer.create.label }
+}
+
+# The header still refers to the outer Box.
+interface Marker[a] {}
+
+type Outer implements Marker[Box!] {
+  make: Box! { Box }
+
+  box: Box! = Box
+  type Box { label: Int! = 2 }
+
+  self {
+    create: Box! { Box }
+    type Box { label: String! = "inner" }
+  }
+}
+
+type After {
+  read(o: Outer!): Int! { o.make.label }
+
+  fromStatic: String! { Outer.create.label }
+}
+
+let marked: Marker[Box!]! = Outer
+assert { Before.read(Outer) == 2 }
+assert { After.read(Outer) == 2 }
+assert { Before.fromStatic == "inner" }
+assert { After.fromStatic == "inner" }
+assert { Outer(Outer.make).box.label == 2 }
+assert { Box.label == 1 }

@@ -1,0 +1,15 @@
+# The constructor takes the nested Box, just like the field, in either order.
+type Box { value: Int! = 123 }
+
+type Holder {
+  box: Box!
+  type Box { value: String! = "hi" }
+}
+
+type Reversed {
+  type Box { value: String! = "hi" }
+  box: Box!
+}
+
+let first: String! = Holder(Box).box.value
+let second: String! = Reversed(Box).box.value

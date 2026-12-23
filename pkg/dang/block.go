@@ -269,6 +269,12 @@ func EvaluateDeclaredFormsWithPhases(ctx context.Context, forms []Node, scope Va
 // This function collects all errors instead of failing fast, allowing partial inference
 // to succeed and providing better error messages showing all problems at once.
 func InferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	return inferFormsWithPhases(ctx, forms, env, fresh, false)
+}
+
+// Object and static member scopes have already declared nested types for
+// forward readers. Infer their bodies without rebuilding their signatures.
+func inferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh hm.Fresher, typesDeclared bool) (hm.Type, error) {
 	errs := &InferenceErrors{}
 	classified := classifyForms(forms)
 	// Unqualified imports don't claim the names these forms declare.
@@ -287,6 +293,9 @@ func InferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh h
 			return inferImportsPhaseResilient(ctx, classified.Imports, env, fresh, errs)
 		}},
 		{"type names", func(errs *InferenceErrors) (hm.Type, error) {
+			if typesDeclared {
+				return nil, nil
+			}
 			return inferTypeNamesPhaseResilient(ctx, classified.Types, env, fresh, errs)
 		}},
 		{"directives", func(errs *InferenceErrors) (hm.Type, error) {
@@ -302,6 +311,9 @@ func InferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh h
 			return declareFunctionSignaturesPhaseResilient(ctx, classified.Functions, env, fresh, errs)
 		}},
 		{"types", func(errs *InferenceErrors) (hm.Type, error) {
+			if typesDeclared {
+				return inferTypeBodiesPhaseResilient(ctx, classified.Types, env, fresh, errs)
+			}
 			return inferTypesPhaseResilient(ctx, classified.Types, env, fresh, errs)
 		}},
 		{"variables", func(errs *InferenceErrors) (hm.Type, error) {

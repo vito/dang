@@ -1014,17 +1014,25 @@ func validateStaticForms(block *Block) error {
 	return nil
 }
 
-// Hoist directly into the member scope (Block.Hoist would clone it).
-// As in InferFormsWithPhases, nested types shadow imports throughout the
-// body. Register all their names before resolving any field or method, even
-// when recovering from an error in the enclosing declaration.
+// Nested types shadow outer names throughout the body, including in the
+// constructor signature derived from the fields. Register them directly in
+// the member scope (Block.Hoist would clone it).
+func hoistMemberTypeNames(ctx context.Context, forms []Node, scope TypeScope, fresh hm.Fresher, errs *InferenceErrors) {
+	for _, form := range forms {
+		if classifyForm(form) == phaseType {
+			errs.Add(form.(Hoister).Hoist(ctx, scope, fresh, 0))
+		}
+	}
+}
+
+// A forward reader can select through a method returning a nested type, so
+// declare its members too. Only type declarations need the second pass.
 func hoistMemberSignatures(ctx context.Context, forms []Node, scope TypeScope, fresh hm.Fresher, errs *InferenceErrors) {
-	for _, typesFirst := range []bool{true, false} {
-		for _, form := range forms {
-			if (classifyForm(form) == phaseType) != typesFirst {
-				continue
-			}
-			if h, ok := form.(Hoister); ok {
+	for _, form := range forms {
+		if h, ok := form.(Hoister); ok {
+			if classifyForm(form) == phaseType {
+				errs.addTypeErrors(h.Hoist(ctx, scope, fresh, 1))
+			} else {
 				errs.Add(h.Hoist(ctx, scope, fresh, 0))
 			}
 		}
@@ -1037,18 +1045,18 @@ func hoistMemberSignatures(ctx context.Context, forms []Node, scope TypeScope, f
 // (its constructor), but not its instance members — those live on a separate
 // table. Runs during the enclosing declaration's Hoist, pass 1.
 func hoistStatics(ctx context.Context, instanceType *Type, block *Block, env hm.Env, fresh hm.Fresher) error {
-	if err := validateStaticForms(block); err != nil {
-		return err
-	}
+	validationErr := validateStaticForms(block)
 	forms := staticForms(block)
 	if len(forms) == 0 {
-		return nil
+		return validationErr
 	}
 	meta := instanceType.MetaType()
 	// self inside a static resolves to the type-object (the statics namespace).
 	meta.SetDynamicScopeType(hm.NonNullType{Type: meta})
 	metaScope := &OverlayTypeScope{primary: meta, lexical: env.(TypeScope)}
 	var errs InferenceErrors
+	errs.Add(validationErr)
+	hoistMemberTypeNames(ctx, forms, metaScope, fresh, &errs)
 	hoistMemberSignatures(ctx, forms, metaScope, fresh, &errs)
 	if errs.HasErrors() {
 		return &errs
@@ -1074,7 +1082,7 @@ func inferStatics(ctx context.Context, instanceType *Type, block *Block, env hm.
 		keepReads = len(typeFr.reads)
 	}
 	ctx = withTypeBodyEffFrame(ctx, instanceType, meta, metaScope)
-	_, err := InferFormsWithPhases(withStaticsBody(ctx, meta), forms, metaScope, fresh)
+	_, err := inferFormsWithPhases(withStaticsBody(ctx, meta), forms, metaScope, fresh, true)
 	// Static fields are computed once, as the declaration runs, so their
 	// reads of outer null narrowings are ordinary reads, not the type's
 	// deferred code (see ObjectDecl.Infer); static methods are checked in
@@ -1171,6 +1179,10 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 		lexical: env.(TypeScope),
 	}
 
+	var errs InferenceErrors
+	bodyForms := c.bodyFormsWithoutNew()
+	hoistMemberTypeNames(ctx, bodyForms, inferTypeScope, fresh, &errs)
+
 	// Build constructor type: use explicit new() if present, otherwise derive from fields
 	newDecl := c.findNewConstructor()
 	var constructorParams []*FieldDecl
@@ -1201,14 +1213,13 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 		mod.SetDirectives(c.Name.Name, c.Directives)
 	}
 
-	var errs InferenceErrors
-	linkInterfaces(ctx, mod, inferTypeScope, fresh, object, c.Implements, c.ImplementsArgs, &errs)
+	linkInterfaces(ctx, mod, fresh, object, c.Implements, c.ImplementsArgs, &errs)
 
 	// Set dynamic scope type to the object type
 	selfType := hm.NonNullType{Type: object.selfInstance()}
 	object.SetDynamicScopeType(selfType)
 
-	hoistMemberSignatures(ctx, c.bodyFormsWithoutNew(), inferTypeScope, fresh, &errs)
+	hoistMemberSignatures(ctx, bodyForms, inferTypeScope, fresh, &errs)
 
 	// Hoist static members (self { } blocks) onto the object's meta-type.
 	errs.addTypeErrors(hoistStatics(withoutTypeDeclParams(ctx, object, c.TypeParams), object, c.Value, env, fresh))
@@ -1221,7 +1232,8 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 // Link each implements reference independently after pass 0. A bad reference
 // must not hide other supertypes or the declaration's fields from forward
 // readers. Conformance is checked later, once the fields have been inferred.
-func linkInterfaces(ctx context.Context, mod, argScope TypeScope, fresh hm.Fresher, sub *Type, refs []*Symbol, args [][]TypeNode, errs *InferenceErrors) {
+// The header (including type arguments) is outside the nested types' scope.
+func linkInterfaces(ctx context.Context, mod TypeScope, fresh hm.Fresher, sub *Type, refs []*Symbol, args [][]TypeNode, errs *InferenceErrors) {
 	for idx, sym := range refs {
 		t, err := lookupTypeRef(mod, sym)
 		if err != nil {
@@ -1241,7 +1253,7 @@ func linkInterfaces(ctx context.Context, mod, argScope TypeScope, fresh hm.Fresh
 			errs.Add(err)
 			continue
 		}
-		if err := linkGenericSuper(ctx, argScope, fresh, sub, iface, sym, typeRefArgs(args, idx)); err != nil {
+		if err := linkGenericSuper(ctx, mod, fresh, sub, iface, sym, typeRefArgs(args, idx)); err != nil {
 			errs.Add(err)
 			continue
 		}
@@ -1334,7 +1346,7 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	typeFr := effFrameFrom(ctx)
 	bodyForms := c.bodyFormsWithoutNew()
 	unavailable := unavailableInDefaults(bodyForms, c.findNewConstructor() != nil)
-	if _, err := InferFormsWithPhases(withTypeBody(ctx, object, unavailable), bodyForms, inferTypeScope, fresh); err != nil {
+	if _, err := inferFormsWithPhases(withTypeBody(ctx, object, unavailable), bodyForms, inferTypeScope, fresh, true); err != nil {
 		return nil, err
 	}
 	// Members are bound as inference reaches them, which puts annotated
@@ -2425,7 +2437,7 @@ func (i *InterfaceDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 	ctx = withTypeDeclParams(ctx, iface, i.TypeParams)
 
 	var errs InferenceErrors
-	linkInterfaces(ctx, mod, mod, fresh, iface, i.Implements, i.ImplementsArgs, &errs)
+	linkInterfaces(ctx, mod, fresh, iface, i.Implements, i.ImplementsArgs, &errs)
 
 	// Pass 1: Declare interface field and method signatures without inferring
 	// implementation bodies. Interface bodies only describe the public shape.
