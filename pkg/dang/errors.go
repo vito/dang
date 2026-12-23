@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -106,9 +105,8 @@ func (e *SourceError) FormatWithHighlighting() string {
 	}
 
 	if e.Source == "" && e.Location.Filename != "" {
-		contents, err := os.ReadFile(e.Location.Filename)
-		if err == nil {
-			e.Source = string(contents)
+		if contents, ok := readSource(e.Location.Filename); ok {
+			e.Source = contents
 		}
 	}
 
@@ -338,8 +336,8 @@ func WarnAtSource(ctx context.Context, loc *SourceLocation, message string) {
 	}
 
 	if source == "" && loc != nil && loc.Filename != "" {
-		if contents, err := os.ReadFile(loc.Filename); err == nil {
-			source = string(contents)
+		if contents, ok := readSource(loc.Filename); ok {
+			source = contents
 		}
 	}
 

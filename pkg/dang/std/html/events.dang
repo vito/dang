@@ -1,0 +1,129 @@
+"""
+A DOM event, reduced to what handlers read.
+"""
+type Event {
+  """
+  The event's type: click, input, submit, ...
+  """
+  type: String!
+
+  """
+  The target's value, for input and change events.
+  """
+  value: String! = ""
+
+  """
+  Whether the target is checked, for a checkbox's change event.
+  """
+  checked: Boolean! = false
+
+  """
+  The key pressed, for keydown events.
+  """
+  key: String! = ""
+}
+
+"""
+What an element does with one kind of DOM event: turns it into a message.
+A tag function makes one of each handler it's passed (onClick, onInput, ...).
+"""
+type Handler[m] {
+  """
+  The DOM event's type.
+  """
+  event: String!
+
+  """
+  For keydown: the one key handled. Null handles every key (a handler a tag
+  function's onKeydown makes always names its key).
+  """
+  key: String = null
+
+  """
+  The message for an event. A pure function, stored in the view: the compiler
+  insists it writes nothing outside itself.
+  """
+  decode(e: Event!): m { raise "handler for ${event} has no decoder" }
+
+  decoding(&f(e: Event!): m): Handler[m]! {
+    self.decode = f
+    self
+  }
+
+  """
+  The handler sending f of the message this one sends.
+  """
+  map[b](&f(msg: m): b): Handler[b]! {
+    Handler(event, key: key).decoding { e => f(decode(e)) }
+  }
+
+  """
+  Whether this handler takes e.
+  """
+  takes(e: Event!): Boolean! {
+    e.type == event and (key == null or key == e.key)
+  }
+}
+
+# The handlers a tag function (elements.dang) is passed, by name: the message
+# a click, double click or submission sends, if any (onClick: if (open) {
+# Close } else { null } handles clicks only while open); the block making the
+# message of a field's value (onInput, onChange) or a checkbox's state
+# (onCheck), which is stored in the view, so it must write nothing outside
+# itself; and, for keydown, the message each key sends: onKeydown: ["Escape":
+# Cancel]. Anything else (a keydown handler for every key, say) is a Handler
+# put in an element's `on` by hand.
+#
+# m reaches a handler only through a declared type: a view's, a function's
+# result, or a list literal's element. A subtree bound to an unannotated
+# local is typed by its own messages (`let b = button(onClick: Add)` is an
+# Element[Add!]), and so are the operands of `+`. Give such a local the view's
+# type, e.g. `let controls: Element[Msg!]! = div {[...]}`, or write one list
+# literal instead of joining two. Markup without handlers fits any view.
+#
+# A message parameter, `onClick: m = null`, takes an m or nothing: leaving it
+# out, or passing one that may be null (null when the handler shouldn't be
+# attached), says nothing of m, so the element's messages are what the
+# messages passed are when they aren't null.
+let handlers[m](
+  &onChange(value: String!): m = null,
+  &onCheck(checked: Boolean!): m = null,
+  onClick: m = null,
+  onDblclick: m = null,
+  onSubmit: m = null,
+  onKeydown: Map[m] = null,
+  &onInput(value: String!): m = null,
+): [Handler[m]!]! {
+  let hs: [Handler[m]!]! = []
+  if (onInput != null) {
+    hs += [Handler("input").decoding { e => onInput(e.value) }]
+  }
+  if (onChange != null and onCheck != null) {
+    # Both would handle the change event: only the first would run.
+    raise "an element takes onChange or onCheck, not both: both handle its change event"
+  }
+  if (onChange != null) {
+    hs += [Handler("change").decoding { e => onChange(e.value) }]
+  }
+  if (onCheck != null) {
+    hs += [Handler("change").decoding { e => onCheck(e.checked) }]
+  }
+  if (onClick != null) {
+    hs += [sending("click", onClick)]
+  }
+  if (onDblclick != null) {
+    hs += [sending("dblclick", onDblclick)]
+  }
+  if (onSubmit != null) {
+    hs += [sending("submit", onSubmit)]
+  }
+  if (onKeydown != null) {
+    hs += onKeydown.keys.map { k => sending("keydown", onKeydown[k]!, key: k) }
+  }
+  hs
+}
+
+# The handler of event sending msg.
+let sending[m](event: String!, msg: m!, key: String = null): Handler[m]! {
+  Handler(event, key: key).decoding { e => msg }
+}

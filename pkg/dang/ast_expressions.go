@@ -2157,6 +2157,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			return nil, ambiguousValueErrorIn(fmt.Sprint(rec), d.Field.Name, conflicts)
 		}
 		d.readsData = dataReaders[scheme]
+		noteDispatch(ctx, rec, d.Field.Name, d)
 		t, mono := scheme.Type()
 		if !mono {
 			return nil, fmt.Errorf("Select.Infer: type of field %q is not monomorphic", d.Field.Name)
