@@ -375,6 +375,40 @@ func writeTree(t *testctx.T, root string, files map[string]string) {
 	}
 }
 
+// TestAmbiguousTypeRefs runs before and after formatting (the fixture sweep
+// would sort the imports), including the declaration-only path used by tooling.
+func (DangSuite) TestAmbiguousTypeRefs(ctx context.Context, t *testctx.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"dang.toml":    "[imports.Alpha]\npath = \"./a\"\n[imports.Beta]\npath = \"./b\"\n",
+		"a/types.dang": "interface Shape { side: Int! }\ntype Box {}\n",
+		"b/types.dang": "interface Shape { edge: Int! }\ntype Box {}\n",
+	})
+	const source = `import Beta
+import Alpha
+
+type Square implements Shape { side: Int! = 3 }
+interface Polygon implements Shape { side: Int! }
+union Parcel = Box
+let describe(x: Shape!): Int! { 1 }
+`
+	formatted, err := dang.FormatFile([]byte(source))
+	require.NoError(t, err)
+	require.Contains(t, formatted, "import Alpha\nimport Beta")
+	for _, src := range []string{source, formatted} {
+		writeTree(t, root, map[string]string{"main.dang": src})
+		for _, check := range []func(context.Context, string, bool) (dang.ValueScope, error){dang.DeclareDir, dang.RunDir} {
+			_, err := check(ctx, root, false)
+			require.Error(t, err)
+			msg := err.Error()
+			require.Contains(t, msg, "4 inference errors:")
+			require.Equal(t, 3, strings.Count(msg, `ambiguous reference to "Shape": provided by imports [Alpha Beta]`), msg)
+			require.Contains(t, msg, `ambiguous reference to "Box": provided by imports [Alpha Beta]`)
+			require.Equal(t, 1, strings.Count(msg, "qualify it:"), msg)
+		}
+	}
+}
+
 // TestDangModuleRunsOncePerBuild checks that a module directory imported by
 // several modules of a build, here the program and a library it imports, is
 // one instance: its top-level code runs once.

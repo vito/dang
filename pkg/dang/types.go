@@ -120,7 +120,7 @@ func (t *NamedTypeNode) resolve(ctx context.Context, env hm.Env, fresh hm.Freshe
 		// (which `dang fmt` sorts) mustn't decide what it means.
 		if t.Base == nil {
 			if conflicts := typeConflicts(env, t.Name); len(conflicts) > 0 {
-				return nil, ambiguousTypeError(t.Name, conflicts)
+				return nil, ambiguousTypeError(t.Name, conflicts, true)
 			}
 		}
 		return s, nil
@@ -157,18 +157,30 @@ func typeConflicts(env hm.Env, name string) []string {
 	return nil
 }
 
-// ambiguousTypeError reports a bare type name several imports provide (see
-// typeConflicts and CheckTypeConflict), with the qualified names to write
-// instead.
-func ambiguousTypeError(name string, imports []string) error {
+// lookupTypeRef resolves an implements or union member name, returning nil
+// for a missing name (each caller diagnoses that separately). Unlike an
+// annotation, TypeRef only accepts a symbol, not a qualified name.
+func lookupTypeRef(env TypeScope, sym *Symbol) (TypeScope, error) {
+	if conflicts := typeConflicts(env, sym.Name); len(conflicts) > 0 {
+		return nil, NewInferError(ambiguousTypeError(sym.Name, conflicts, false), sym)
+	}
+	t, _ := env.NamedType(sym.Name)
+	return t, nil
+}
+
+func ambiguousTypeError(name string, imports []string, canQualify bool) error {
 	// Sorted, so the imports' order doesn't change the message.
 	imports = slices.Sorted(slices.Values(imports))
+	err := fmt.Errorf("ambiguous reference to %q: provided by imports %v", name, imports)
+	if !canQualify {
+		return err
+	}
 	qualified := make([]string, len(imports))
 	for i, imp := range imports {
 		qualified[i] = imp + "." + name
 	}
 	alternatives := strings.Join(qualified[:len(qualified)-1], ", ") + " or " + qualified[len(qualified)-1]
-	return fmt.Errorf("ambiguous reference to %q: provided by imports %v; qualify it: %s", name, imports, alternatives)
+	return fmt.Errorf("%w; qualify it: %s", err, alternatives)
 }
 
 // AppliedTypeNode resolves a generic type application like List[a] or Map[a]

@@ -16,3 +16,14 @@ let measure(w: Widget!): Int! { w.area }
 let qualified(n: Test.Node!, w: Util.Widget!, v: View.Node[String!]!): Int! {
   w.size
 }
+
+# TypeRef only accepts a bare name: same ambiguity, no qualification hint.
+type Leaf implements Node[String!] {
+  render: String! { "leaf" }
+}
+
+interface Branch implements Node[String!] {
+  render: String!
+}
+
+union Item = Leaf | Widget

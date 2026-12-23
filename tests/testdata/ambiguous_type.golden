@@ -1,4 +1,4 @@
-3 inference errors:
+6 inference errors:
 
 Error 1:
 [1m[31mError:[0m ambiguous reference to "Node": provided by imports [Gadgets Test View]; qualify it: Gadgets.Node, Test.Node or View.Node
@@ -36,5 +36,43 @@ Error 3:
 [2m                      [31m^^^^^^[0m
  [2m 15 | [0m
  [2m 16 | let qualified(n: Test.Node!, w: Util.Widget!, v: View.Node[String!]!): Int! {[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m ambiguous reference to "Node": provided by imports [Gadgets Test View]
+  [2m[34m--> errors/ambiguous_type.dang:21:22[0m
+ [2m    |[0m
+ [2m 19 | [0m
+ [2m 20 | # TypeRef only accepts a bare name: same ambiguity, no qualification hint.[0m
+ [2m[34m[1m 21 | [0mtype Leaf implements Node[String!] {
+[2m                            [31m^^^^[0m
+ [2m 22 |   render: String! { "leaf" }[0m
+ [2m 23 | }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m ambiguous reference to "Node": provided by imports [Gadgets Test View]
+  [2m[34m--> errors/ambiguous_type.dang:25:29[0m
+ [2m    |[0m
+ [2m 23 | }[0m
+ [2m 24 | [0m
+ [2m[34m[1m 25 | [0minterface Branch implements Node[String!] {
+[2m                                   [31m^^^^[0m
+ [2m 26 |   render: String![0m
+ [2m 27 | }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m ambiguous reference to "Widget": provided by imports [Gadgets Util]
+  [2m[34m--> errors/ambiguous_type.dang:29:21[0m
+ [2m    |[0m
+ [2m 27 | }[0m
+ [2m 28 | [0m
+ [2m[34m[1m 29 | [0munion Item = Leaf | Widget
+[2m                           [31m^^^^^^[0m
+ [2m 30 | [0m
  [2m    |[0m
 

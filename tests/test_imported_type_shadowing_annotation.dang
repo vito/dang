@@ -14,8 +14,25 @@ maybe: User = null
 # local User would fail with "cannot use Test.User as User".
 echoed: User = maybe
 
-type User {
+# Both schemas also declare Node. The local Node and User win even in
+# implements clauses and union members that precede their declarations.
+union Result = User | Guest
+
+interface Named implements Node {
   name: String!
 }
 
+type User implements Node {
+  name: String!
+}
+
+type Guest {}
+
+interface Node {
+  name: String!
+}
+
+let node: Node! = User("local")
+let result: Result! = User("local")
+assert { node.name == "local" }
 assert { echoed == null }

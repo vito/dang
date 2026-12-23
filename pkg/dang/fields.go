@@ -1191,8 +1191,11 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	if len(c.Implements) > 0 {
 		objectMod := object
 		for idx, ifaceSym := range c.Implements {
-			ifaceType, found := mod.NamedType(ifaceSym.Name)
-			if !found {
+			ifaceType, err := lookupTypeRef(mod, ifaceSym)
+			if err != nil {
+				return err
+			}
+			if ifaceType == nil {
 				return WrapInferError(
 					fmt.Errorf("interface %s not found", ifaceSym.Name),
 					ifaceSym,
@@ -1444,8 +1447,8 @@ func fieldSignature(field string, scheme *hm.Scheme) string {
 
 // validateInterfaceImplementations checks that this type correctly implements all declared interfaces
 func (c *ObjectDecl) validateInterfaceImplementations(objectMod *Type, env TypeScope, ifaceSym *Symbol) error {
-	ifaceType, found := env.NamedType(ifaceSym.Name)
-	if !found {
+	ifaceType, err := lookupTypeRef(env, ifaceSym)
+	if err != nil || ifaceType == nil {
 		// no error; this is raised in Hoist instead
 		return nil
 	}
@@ -2427,8 +2430,11 @@ func (i *InterfaceDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 	// fragments and downstream subtyping see this interface as well.
 	if len(i.Implements) > 0 {
 		for idx, parentSym := range i.Implements {
-			parentType, found := mod.NamedType(parentSym.Name)
-			if !found {
+			parentType, err := lookupTypeRef(mod, parentSym)
+			if err != nil {
+				return err
+			}
+			if parentType == nil {
 				return WrapInferError(
 					fmt.Errorf("interface %s not found", parentSym.Name),
 					parentSym,
@@ -2591,8 +2597,8 @@ func (i *InterfaceDecl) checkFieldsConcrete(iface *Type) error {
 // validateInterfaceExtension checks that a child interface satisfies every
 // field declared by a parent interface it claims to implement.
 func validateInterfaceExtension(child *Type, env TypeScope, parentSym *Symbol) error {
-	parentType, found := env.NamedType(parentSym.Name)
-	if !found {
+	parentType, err := lookupTypeRef(env, parentSym)
+	if err != nil || parentType == nil {
 		// Already raised in Hoist
 		return nil
 	}
@@ -2738,8 +2744,11 @@ func (u *UnionDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pas
 	// expression bodies are inferred.
 	ctx = withTypeDeclParams(ctx, unionMod, u.TypeParams)
 	for idx, memberSym := range u.Members {
-		memberType, found := mod.NamedType(memberSym.Name)
-		if !found {
+		memberType, err := lookupTypeRef(mod, memberSym)
+		if err != nil {
+			return err
+		}
+		if memberType == nil {
 			continue
 		}
 
@@ -2780,8 +2789,11 @@ func (u *UnionDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 
 		// Resolve and link each member type
 		for idx, memberSym := range u.Members {
-			memberType, found := mod.NamedType(memberSym.Name)
-			if !found {
+			memberType, err := lookupTypeRef(mod, memberSym)
+			if err != nil {
+				return nil, err
+			}
+			if memberType == nil {
 				return nil, NewInferError(
 					fmt.Errorf("union member %s not found", memberSym.Name),
 					memberSym,
