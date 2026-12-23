@@ -462,36 +462,33 @@ func withoutTypeDeclParams(ctx context.Context, t *Type, params []*TypeParam) co
 	return context.WithValue(ctx, scopedTypeVarsKey{}, scoped)
 }
 
-// linkGenericSuper links an implemented interface for the arguments
-// written, in terms of sub's own parameters. A non-generic interface
-// takes no arguments and is linked by the caller.
-func linkGenericSuper(ctx context.Context, env hm.Env, fresh hm.Fresher, sub, super *Type, sym *Symbol, argNodes []TypeNode) error {
+// planGenericSuper checks an implemented interface's arguments as written,
+// returning them in terms of sub's own parameters for addGenericSuper. A
+// non-generic interface takes no arguments (nil) and is linked by the
+// caller. It links nothing itself, so a clause can be checked whole first.
+func planGenericSuper(ctx context.Context, env hm.Env, fresh hm.Fresher, sub, super *Type, sym *Symbol, argNodes []TypeNode) ([]hm.Type, error) {
 	if !super.IsGeneric() {
 		if len(argNodes) > 0 {
-			return NewInferError(fmt.Errorf("type %s does not take type arguments", super), sym)
+			return nil, NewInferError(fmt.Errorf("type %s does not take type arguments", super), sym)
 		}
-		return nil
+		return nil, nil
 	}
 	if len(argNodes) == 0 {
-		return NewInferError(genericTypeNeedsArgsError(super), sym)
+		return nil, NewInferError(genericTypeNeedsArgsError(super), sym)
 	}
-	args := make([]hm.Type, len(argNodes))
-	for i, n := range argNodes {
-		t, err := n.Infer(ctx, env, fresh)
-		if err != nil {
-			return err
-		}
-		args[i] = t
+	args, err := inferTypeArgs(ctx, env, fresh, argNodes)
+	if err != nil {
+		return nil, err
 	}
 	if super.Origin() == sub.Origin() {
-		return NewInferError(fmt.Errorf("%s can't implement itself", sub), sym)
+		return nil, NewInferError(fmt.Errorf("%s can't implement itself", sub), sym)
 	}
 	if reachesOrigin(super, sub, map[*Type]bool{}) {
-		return NewInferError(fmt.Errorf("%s can't implement %s, which implements %s already", sub, super, sub), sym)
+		return nil, NewInferError(fmt.Errorf("%s can't implement %s, which implements %s already", sub, super, sub), sym)
 	}
 	inst, err := instantiateNamed(super, args, sym)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// Widening or narrowing sub must preserve this interface view. Even
 	// an empty interface is nominal in its arguments; its members alone
@@ -510,10 +507,35 @@ func linkGenericSuper(ctx context.Context, env hm.Env, fresh hm.Fresher, sub, su
 		return true
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	sub.addGenericSuper(super, inst.(*Type).typeArgs)
-	return nil
+	return inst.(*Type).typeArgs, nil
+}
+
+// inferTypeArgs resolves the type arguments written for a type reference,
+// reporting every one that fails rather than just the first.
+func inferTypeArgs(ctx context.Context, env hm.Env, fresh hm.Fresher, argNodes []TypeNode) ([]hm.Type, error) {
+	args := make([]hm.Type, len(argNodes))
+	var failed []error
+	for i, n := range argNodes {
+		t, err := n.Infer(ctx, env, fresh)
+		if err != nil {
+			failed = append(failed, err)
+			continue
+		}
+		args[i] = t
+	}
+	switch len(failed) {
+	case 0:
+		return args, nil
+	case 1:
+		return nil, failed[0]
+	}
+	var errs InferenceErrors
+	for _, err := range failed {
+		errs.addTypeErrors(err)
+	}
+	return nil, &errs
 }
 
 // checkGenericSupersAgree rejects a type that reaches one generic interface
@@ -548,6 +570,49 @@ func checkGenericSupersAgree(t *Type, node SourceLocatable) error {
 		}
 	}
 	return nil
+}
+
+// superLink is one interface of an implements clause, checked before any of
+// the clause is linked (see planImplements).
+type superLink struct {
+	super *Type
+	// args are the generic interface's arguments, in terms of the
+	// implementer's own parameters (see planGenericSuper).
+	args []hm.Type
+	// local reports whether the interface is declared beside the
+	// implementer, so it can index it among its implementers.
+	local bool
+}
+
+// planImplements checks the whole implements clause of sub: every name,
+// generic arguments and repetitions. Any error rejects the clause; sub and
+// its interfaces stay as they were, so a rejected declaration leaves no
+// link behind on an earlier one (a REPL entry, say).
+func planImplements(ctx context.Context, env TypeScope, fresh hm.Fresher, sub *Type, names []*Symbol, args [][]TypeNode) ([]superLink, error) {
+	var errs InferenceErrors
+	supers := resolveTypeRefs(env, names, InterfaceKind, &errs)
+	links := make([]superLink, 0, len(supers))
+	for idx, super := range supers {
+		if super == nil {
+			continue
+		}
+		sym := names[idx]
+		if err := checkImplementsOnce(names, idx, env); err != nil {
+			errs.addTypeErrors(err)
+			continue
+		}
+		superArgs, err := planGenericSuper(ctx, env, fresh, sub, super, sym, typeRefArgs(args, idx))
+		if err != nil {
+			errs.addTypeErrors(err)
+			continue
+		}
+		local, found := env.LocalNamedType(sym.Name)
+		links = append(links, superLink{super: super, args: superArgs, local: found && local == TypeScope(super)})
+	}
+	if errs.HasErrors() {
+		return nil, &errs
+	}
+	return links, nil
 }
 
 // checkImplementsOnce rejects the idx-th interface of an implements clause
@@ -608,78 +673,105 @@ func (t *Type) addGenericSuper(super *Type, args []hm.Type) {
 	t.genericSupers = append(t.genericSupers, genericSuper{super: super, args: args})
 }
 
-// linkGenericMember links member, the idx-th member of the union u
-// declares, when either is generic, and reports whether it did. A generic
-// member's arguments must be distinct parameters of the union (`union
-// Either[a, b] = Lft[a] | Rgt[b]`): then each of the member's instances
-// belongs to exactly one family of the union's instances, so matching a
-// value of the union by its runtime type (its member's origin) is sound.
-// The member gets the union as a supertype, its parameters standing for the
-// union's ones its arguments name, and the union's others for any type.
-func (u *UnionDecl) linkGenericMember(ctx context.Context, env TypeScope, fresh hm.Fresher, union, member *Type, idx int) (bool, error) {
+// unionMemberLink is how a union links one of its members, checked before
+// any member of the union is linked (see UnionDecl.linkMembers).
+type unionMemberLink struct {
+	member *Type
+	// local reports whether the member is declared beside the union, so
+	// it can record the union among its own supertypes.
+	local bool
+	// generic: either the union or the member is generic, linked with
+	// memberArgs (nil unless the member is generic) and superArgs.
+	generic    bool
+	memberArgs []hm.Type
+	superArgs  []hm.Type
+}
+
+// planUnionMember checks member, the idx-th member of the union u declares,
+// and returns how to link it. A generic member's arguments must be distinct
+// parameters of the union (`union Either[a, b] = Lft[a] | Rgt[b]`): then
+// each of the member's instances belongs to exactly one family of the
+// union's instances, so matching a value of the union by its runtime type
+// (its member's origin) is sound. The member gets the union as a supertype,
+// its parameters standing for the union's ones its arguments name, and the
+// union's others for any type.
+func (u *UnionDecl) planUnionMember(ctx context.Context, env TypeScope, fresh hm.Fresher, union, member *Type, idx int) (unionMemberLink, error) {
 	sym := u.Members[idx]
+	link := unionMemberLink{member: member}
+	if local, found := env.LocalNamedType(sym.Name); found && local == TypeScope(member) {
+		link.local = true
+	}
 	argNodes := typeRefArgs(u.MemberArgs, idx)
 	if !union.IsGeneric() && !member.IsGeneric() {
 		if len(argNodes) > 0 {
-			return false, NewInferError(fmt.Errorf("type %s does not take type arguments", member), sym)
+			return link, NewInferError(fmt.Errorf("type %s does not take type arguments", member), sym)
 		}
-		return false, nil
+		return link, nil
 	}
-	var memberArgs []hm.Type
+	link.generic = true
 	if member.IsGeneric() {
 		if len(argNodes) == 0 {
-			return false, NewInferError(genericTypeNeedsArgsError(member), sym)
+			return link, NewInferError(genericTypeNeedsArgsError(member), sym)
 		}
-		args := make([]hm.Type, len(argNodes))
-		for i, n := range argNodes {
-			t, err := n.Infer(ctx, env, fresh)
-			if err != nil {
-				return false, err
-			}
-			args[i] = t
+		args, err := inferTypeArgs(ctx, env, fresh, argNodes)
+		if err != nil {
+			return link, err
 		}
 		inst, err := instantiateNamed(member, args, sym)
 		if err != nil {
-			return false, err
+			return link, err
 		}
-		memberArgs = inst.(*Type).typeArgs
+		link.memberArgs = inst.(*Type).typeArgs
 		seen := map[hm.TypeVariable]bool{}
-		for i, a := range memberArgs {
+		for i, a := range link.memberArgs {
 			tv, ok := a.(hm.TypeVariable)
 			if !ok || !slices.Contains(union.typeParams, tv) || seen[tv] {
-				return false, NewInferError(fmt.Errorf("union member %s: type argument %s must be one of %s's own type parameters (%s), each used once", inst, argNodeString(argNodes, i), union, union.typeParamNames()), sym)
+				return link, NewInferError(fmt.Errorf("union member %s: type argument %s must be one of %s's own type parameters (%s), each used once", inst, argNodeString(argNodes, i), union, union.typeParamNames()), sym)
 			}
 			seen[tv] = true
 		}
 	} else if len(argNodes) > 0 {
-		return false, NewInferError(fmt.Errorf("type %s does not take type arguments", member), sym)
+		return link, NewInferError(fmt.Errorf("type %s does not take type arguments", member), sym)
 	}
 	if !union.IsGeneric() {
 		// Only one of the member's instances would be of the union, and
 		// values can't be told apart by their arguments at runtime.
-		return false, NewInferError(fmt.Errorf("union member %s: a union that isn't generic can't have a generic member; declare %s[%s]", sym.Name, union, member.typeParamNames()), sym)
-	}
-	union.AddMember(member)
-	if memberArgs != nil {
-		if union.memberArgs == nil {
-			union.memberArgs = map[*Type][]hm.Type{}
-		}
-		union.memberArgs[member] = memberArgs
+		return link, NewInferError(fmt.Errorf("union member %s: a union that isn't generic can't have a generic member; declare %s[%s]", sym.Name, union, member.typeParamNames()), sym)
 	}
 	// The union, seen from the member: its parameters the member's
 	// arguments name are the member's corresponding parameters.
 	toMember := hm.NewSubs()
-	for i, a := range memberArgs {
+	for i, a := range link.memberArgs {
 		toMember.Add(a.(hm.TypeVariable), member.typeParams[i])
 	}
-	superArgs := make([]hm.Type, len(union.typeParams))
+	link.superArgs = make([]hm.Type, len(union.typeParams))
 	for i, p := range union.typeParams {
-		superArgs[i] = hm.Type(p).Apply(toMember).(hm.Type)
+		link.superArgs[i] = hm.Type(p).Apply(toMember).(hm.Type)
 	}
-	if local, found := env.LocalNamedType(sym.Name); found && local == TypeScope(member) {
-		member.addGenericSuper(union, superArgs)
+	return link, nil
+}
+
+// apply links the member planUnionMember checked into union.
+func (link unionMemberLink) apply(union *Type) {
+	member := link.member
+	if !link.generic {
+		if link.local {
+			union.LinkMember(member)
+		} else {
+			union.AddMember(member)
+		}
+		return
 	}
-	return true, nil
+	union.AddMember(member)
+	if link.memberArgs != nil {
+		if union.memberArgs == nil {
+			union.memberArgs = map[*Type][]hm.Type{}
+		}
+		union.memberArgs[member] = link.memberArgs
+	}
+	if link.local {
+		member.addGenericSuper(union, link.superArgs)
+	}
 }
 
 func argNodeString(nodes []TypeNode, i int) string {

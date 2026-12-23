@@ -854,6 +854,7 @@ func (o *ObjectLiteral) Walk(fn func(Node) bool) {
 
 func inferImportsPhaseResilient(ctx context.Context, imports []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	var lastT hm.Type
+	var failed []*ImportDecl
 	for _, form := range imports {
 		if hoister, ok := form.(Hoister); ok {
 			if err := hoister.Hoist(ctx, env, fresh, 0); err != nil {
@@ -864,9 +865,30 @@ func inferImportsPhaseResilient(ctx context.Context, imports []Node, env hm.Env,
 		t, err := form.Infer(ctx, env, fresh)
 		if err != nil {
 			errs.Add(err)
+			// Like a failed declaration: the import's uses fail quietly,
+			// rather than each adding `"Users" not found`.
+			assignFallbackType(form, env)
+			if imp, ok := form.(*ImportDecl); ok {
+				failed = append(failed, imp)
+			}
 			continue
 		}
 		lastT = t
+	}
+	// So do the uses of the names a failed module would have bound
+	// unqualified, once every import is in: a name another import binds, or
+	// a declaration beside the imports, keeps its type.
+	if typeScope, ok := env.(TypeScope); ok {
+		shadowed := locallyDeclared(ctx)
+		for _, imp := range failed {
+			for _, name := range imp.unbound {
+				if _, bound := typeScope.LocalSchemeOf(name); bound || isBuiltinValueName(name) || shadowed(name) || resolvesToImportNamespace(typeScope, name) {
+					continue
+				}
+				typeScope.Add(name, hm.NewScheme(nil, poisonType{}))
+				typeScope.SetVisibility(name, importedBindingVisibility)
+			}
+		}
 	}
 	return lastT, nil
 }
@@ -938,6 +960,31 @@ func inferTypeNamesPhaseResilient(ctx context.Context, types []Node, env hm.Env,
 	return nil, nil
 }
 
+// A clause may contain several bad references. Merge the individual
+// diagnostics so Add can recognize the same location and message when
+// the body pass reports it again, even inside a nested type.
+func (errs *InferenceErrors) addTypeErrors(err error) {
+	if group, ok := err.(*InferenceErrors); ok && len(group.Errors) > 0 {
+		for _, e := range group.Errors {
+			errs.addTypeErrors(e)
+		}
+		return
+	}
+	errs.Add(err)
+}
+
+func (errs *InferenceErrors) repeatsSignatureError(err error) bool {
+	if group, ok := err.(*InferenceErrors); ok {
+		for _, e := range group.Errors {
+			if errs.repeatsSignatureError(e) {
+				return true
+			}
+		}
+		return false
+	}
+	return errs.contains(err)
+}
+
 func declareTypeSignaturesPhaseResilient(ctx context.Context, types []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	// Pass 1: Declare type signatures (constructors, fields, methods,
 	// interface members, union members) without inferring executable bodies.
@@ -945,7 +992,7 @@ func declareTypeSignaturesPhaseResilient(ctx context.Context, types []Node, env 
 	for _, form := range types {
 		if hoister, ok := form.(Hoister); ok {
 			if err := hoister.Hoist(ctx, env, fresh, 1); err != nil {
-				errs.Add(err)
+				errs.addTypeErrors(err)
 				// Continue to try other types.
 			}
 		}
@@ -968,7 +1015,12 @@ func inferTypeBodiesPhaseResilient(ctx context.Context, types []Node, env hm.Env
 	for _, form := range types {
 		t, err := form.Infer(ctx, env, fresh)
 		if err != nil {
-			errs.Add(err)
+			// Preserve grouping for unrelated errors in the body.
+			if errs.repeatsSignatureError(err) {
+				errs.addTypeErrors(err)
+			} else {
+				errs.Add(err)
+			}
 			if t == nil {
 				assignFallbackType(form, env)
 			}

@@ -2,11 +2,18 @@ package dang
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"sync"
 	"testing"
+	"weak"
 
+	"github.com/Khan/genqlient/graphql"
 	"github.com/stretchr/testify/require"
+	"github.com/vito/dang/v2/pkg/introspection"
 )
 
 // A native module's namespace holds only the module's own public
@@ -54,6 +61,96 @@ let hidden: String! = "h"
 		require.NoError(t, err)
 		require.False(t, found, name)
 	}
+}
+
+// reorderingClient serves a schema for introspection, listing its types in
+// reverse on every other request, as a server may list them in any order.
+type reorderingClient struct {
+	schema *introspection.Schema
+	calls  int
+}
+
+func (c *reorderingClient) MakeRequest(ctx context.Context, req *graphql.Request, resp *graphql.Response) error {
+	c.calls++
+	schema := *c.schema
+	if c.calls%2 == 0 {
+		schema.Types = slices.Clone(schema.Types)
+		slices.Reverse(schema.Types)
+	}
+	data, err := json.Marshal(map[string]any{"__schema": &schema})
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, resp.Data)
+}
+
+// An import whose schema is introspected is introspected once per build, so
+// every file of a module gets the same types, however the server orders them.
+func TestIntrospectedImportSharedAcrossFiles(t *testing.T) {
+	schema, err := SchemaFromSDL("type Query {\n  user: User!\n}\n\ntype User {\n  name: String!\n}\n", "x.graphqls")
+	require.NoError(t, err)
+	client := &reorderingClient{schema: schema}
+	ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "X", Client: client})
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.dang"), []byte("import X\n\npub take(u: X.User!): String! { u.name }\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "b.dang"), []byte("import X\n\npub pass(u: X.User!): String! { take(u) }\n"), 0o600))
+	_, err = RunDir(ctx, dir, false)
+	require.NoError(t, err)
+	require.Equal(t, 1, client.calls)
+}
+
+// Repeated builds can share an import's schema without sharing their type
+// graphs. Its lifetime must not extend the lifetime of any build's cache.
+func TestSchemaModuleCacheLifetime(t *testing.T) {
+	schema := expectedTypeTestSchema()
+	var caches []weak.Pointer[sync.Map]
+	for range 3 {
+		ctx := ContextWithImportConfigs(t.Context())
+		_, err := sharedImportModule(ctx, "X", schema)
+		require.NoError(t, err)
+		caches = append(caches, weak.Make(ctx.Value(schemaModuleCacheKey{}).(*sync.Map)))
+	}
+	runtime.GC()
+	for _, cache := range caches {
+		require.Nil(t, cache.Value(), "discarded build's cache is still live")
+	}
+	runtime.KeepAlive(schema)
+}
+
+func TestSchemaModuleCacheDoesNotRootSchema(t *testing.T) {
+	schema := expectedTypeTestSchema()
+	ref := weak.Make(schema)
+	_, err := sharedImportModule(ContextWithImportConfigs(t.Context()), "X", schema)
+	require.NoError(t, err)
+	runtime.GC()
+	require.Nil(t, ref.Value(), "neither the schema nor its type graph has an owner")
+}
+
+// LSP passes and import retries may supply fresh copies of the same schema.
+// Keep the shared module but not all those copies or memo entries for them.
+func TestSchemaModuleCacheAcrossPasses(t *testing.T) {
+	cache := &sync.Map{}
+	entries := func() int {
+		var n int
+		cache.Range(func(_, _ any) bool { n++; return true })
+		return n
+	}
+	ctx := WithSchemaModuleCache(t.Context(), cache)
+	first, err := sharedImportModule(ContextWithImportConfigs(ctx), "X", expectedTypeTestSchema())
+	require.NoError(t, err)
+	initial := entries()
+	pass := ContextWithImportConfigs(ctx)
+	for range 3 {
+		schema := expectedTypeTestSchema()
+		ref := weak.Make(schema)
+		second, err := sharedImportModule(pass, "X", schema)
+		require.NoError(t, err)
+		require.Same(t, first, second)
+		require.Equal(t, initial, entries(), "cache grew for an equivalent schema")
+		runtime.GC()
+		require.Nil(t, ref.Value(), "cache retained a duplicate schema")
+	}
+	runtime.KeepAlive(pass)
 }
 
 // Two modules with the same public shape are still different imports: their

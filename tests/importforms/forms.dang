@@ -1,5 +1,5 @@
 # A module importing Widgets, which imports View: its values' View types are
-# those of the View its Widgets imports.
+# those of the one View of the build (see test_import_diamond).
 import Widgets
 
 pub blank = Widgets.blank

@@ -297,9 +297,14 @@ user(id: "User:1").alwaysFails rescue { e: GraphQLError! => e.message }
 
 - one `[imports.Name]` per endpoint; each becomes its own qualified namespace (config in [#modules])
 - types from different endpoints are *distinct* even if they share a name (e.g. `Test.User` ≠ `Other.User`)
-- a bare unqualified name provided by two imports is ambiguous — must qualify (see [#modules])
+- a bare name provided by two imports is ambiguous. Qualify it in expressions and type annotations.
 
-The qualified name always works, even with only one import:
+`implements` clauses and union members require unqualified names. To resolve
+the ambiguity, put the declaration in a sibling file importing only the
+intended provider. See [#modules] for the directory-mode limitation on
+assigning imported objects to a local union.
+
+You can qualify a type annotation even with only one import:
 
 ```dang
 let viewer: Demo.User! = primaryUser

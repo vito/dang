@@ -1,0 +1,22 @@
+# A native Dang module declaring types named like other modules' types:
+# Util's Widget and View's Node. Being declared by a different module, they
+# are different types, which messages tell apart by the module declaring each
+# (see errors/import_same_named_types).
+
+type Widget {
+  size: Int! = 3
+
+  area: Int! { self.size * self.size }
+}
+
+interface Node[m] {
+  render: String!
+}
+
+type Label[m] implements Node[m] {
+  value: String!
+
+  render: String! { value }
+}
+
+label[m](value: String!): Label[m]! { Label(value) }

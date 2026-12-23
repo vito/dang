@@ -257,6 +257,15 @@ func TestSessionFailedSnippetsLeaveNothing(t *testing.T) {
 	require.Equal(t, IntValue{Val: 1}, val("a"))
 	require.Equal(t, IntValue{Val: 42}, val("noisy"))
 
+	// An earlier snippet's list must not keep the failed snippet's Pet
+	// as its element type. Even the corrected Pet has a different identity.
+	val("let pets = []")
+	const animals = "type Cat {}\ntype Dog {}\n"
+	_, err = s.Check(ctx, "", animals+"union Pet = Missing | Cat | Dog\npets += [Cat, Dog]")
+	require.ErrorContains(t, err, "union member Missing not found")
+	val(animals + "union Pet = Cat | Dog\npets += [Cat, Dog]")
+	require.Equal(t, IntValue{Val: 2}, val("pets.length"))
+
 	// One checked before another joined the session.
 	first, err := s.Check(ctx, "", "let a = 1")
 	require.NoError(t, err)

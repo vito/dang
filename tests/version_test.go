@@ -235,4 +235,28 @@ pub picked: Int! = pair.{a}.a
 		_, err = dang.RunDir(ctx, root, false)
 		require.ErrorContains(t, err, "lib.dang")
 	})
+
+	t.Run("embedder version covers path imports reached through another project", func(ctx context.Context, t *testctx.T) {
+		root := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(root, ".git"), 0755))
+		writeFiles(root, map[string]string{
+			"dang.toml": "[imports.Leaf]\npath = \"./leaf\"\n\n[imports.Lib]\npath = \"./lib\"\n",
+			// Lib, first, reaches Leaf before this module does: Leaf is one
+			// instance, governed by this dang.toml, so pinned all the same.
+			"main.dang": "import Lib\nimport Leaf\n\nassert { Lib.two == 2 }\nassert { Leaf.picked == 1 }\n",
+			// Another project, which the pin doesn't reach.
+			"lib/dang.toml": "[imports.Leaf]\npath = \"../leaf\"\n",
+			"lib/lib.dang":  "import Leaf\n\npub two: Int! = Leaf.picked + 1\n",
+			"leaf/leaf.dang": `
+type Pair {
+  a: Int! = 1
+}
+
+let pair = Pair
+pub picked: Int! = pair.{a}.a
+`,
+		})
+		_, err := dang.RunDir(dang.ContextWithVersion(ctx, dang.Version1_0), root, false)
+		require.NoError(t, err)
+	})
 }

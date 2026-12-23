@@ -42,7 +42,8 @@ type FieldDecl struct {
 	// type for its own arguments (see ObjectDecl.markFields).
 	fieldOf *Type
 	// declaredType is the (weakened) type a declaration pass gave a field
-	// without an annotation, which Infer keeps.
+	// without an annotation, or a constructor parameter. Infer keeps the
+	// former and checks that the latter still means the same thing.
 	declaredType hm.Type
 	// annotated is the type Infer resolved the field's annotation to, set
 	// before its value is inferred: what its name stays bound to if the
@@ -504,6 +505,9 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 		}
 		if weakens {
 			definedType = s.weaken(ctx, definedType)
+		}
+		if s.declaredType != nil && !hm.EqIgnoringIDs(s.declaredType, definedType) {
+			return nil, NewInferError(fmt.Errorf("constructor parameter %q has a different type in the type body than in the constructor signature (check for a shadowed type name)", s.Name.Name), s)
 		}
 		if _, isNull := uncoerced(s.Value).(*Null); isNull && s.IsBlockParam {
 			// A named block parameter defaulting to null may be null in
@@ -1240,44 +1244,23 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	// Link the implementation after all interface type names have been
 	// registered by pass 0.
 	if len(c.Implements) > 0 {
-		objectMod := object
-		for idx, ifaceSym := range c.Implements {
-			ifaceType, found := mod.NamedType(ifaceSym.Name)
-			if !found {
-				return WrapInferError(
-					fmt.Errorf("interface %s not found", ifaceSym.Name),
-					ifaceSym,
-				)
+		links, err := planImplements(headerCtx, mod, fresh, object, c.Implements, c.ImplementsArgs)
+		if err != nil {
+			return err
+		}
+		for _, link := range links {
+			if link.super.IsGeneric() {
+				object.addGenericSuper(link.super, link.args)
+			} else {
+				// Add "blindly" initially, we'll validate later.
+				object.AddInterface(link.super)
 			}
-
-			ifaceMod, ok := ifaceType.(*Type)
-			if !ok || ifaceMod.Kind != InterfaceKind {
-				return WrapInferError(
-					fmt.Errorf("%s is not an interface", ifaceSym.Name),
-					ifaceSym,
-				)
-			}
-
-			if err := checkImplementsOnce(c.Implements, idx, mod); err != nil {
-				return err
-			}
-			if err := linkGenericSuper(headerCtx, mod, fresh, objectMod, ifaceMod, ifaceSym, typeRefArgs(c.ImplementsArgs, idx)); err != nil {
-				return err
-			}
-			if ifaceMod.IsGeneric() {
-				if localIface, found := mod.LocalNamedType(ifaceSym.Name); found && localIface == ifaceType {
-					ifaceMod.AddImplementer(objectMod)
-				}
-				continue
-			}
-
-			// Add "blindly" initially, we'll validate later. The reverse
-			// implementer index is only maintained for locally owned interfaces;
-			// Prelude interfaces are shared process-wide and must not be mutated
-			// by per-module declarations.
-			objectMod.AddInterface(ifaceType)
-			if localIface, found := mod.LocalNamedType(ifaceSym.Name); found && localIface == ifaceType {
-				ifaceMod.AddImplementer(objectMod)
+			// The reverse implementer index is only maintained for
+			// locally owned interfaces; Prelude interfaces are shared
+			// process-wide and must not be mutated by per-module
+			// declarations.
+			if link.local {
+				link.super.AddImplementer(object)
 			}
 		}
 	}
@@ -1478,8 +1461,8 @@ func fieldSignature(field string, scheme *hm.Scheme) string {
 
 // validateInterfaceImplementations checks that this type correctly implements all declared interfaces
 func (c *ObjectDecl) validateInterfaceImplementations(objectMod *Type, env TypeScope, ifaceSym *Symbol) error {
-	ifaceType, found := env.NamedType(ifaceSym.Name)
-	if !found {
+	ifaceType, err := lookupTypeRef(env, ifaceSym)
+	if err != nil || ifaceType == nil {
 		// no error; this is raised in Hoist instead
 		return nil
 	}
@@ -1601,6 +1584,12 @@ func (c *ObjectDecl) buildConstructorType(ctx context.Context, env hm.Env, param
 	// The constructor's type outlives argEnv: its parameters' weak
 	// variables live as long as the type.
 	for _, p := range params {
+		// The header resolves annotations outside the type. Save that
+		// meaning before a nested declaration can shadow it when the
+		// field or explicit new() argument is checked in the body.
+		if p.Type_ != nil {
+			p.declaredType = p.GetInferredType()
+		}
 		objectType.keepWeakCells(p)
 	}
 	argsRec := NewRecordType("", args...)
@@ -2460,33 +2449,18 @@ func (i *InterfaceDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 	// pass 0. Reuse the implementers index used by objects so inline
 	// fragments and downstream subtyping see this interface as well.
 	if len(i.Implements) > 0 {
-		for idx, parentSym := range i.Implements {
-			parentType, found := mod.NamedType(parentSym.Name)
-			if !found {
-				return WrapInferError(
-					fmt.Errorf("interface %s not found", parentSym.Name),
-					parentSym,
-				)
-			}
-			parentMod, ok := parentType.(*Type)
-			if !ok || parentMod.Kind != InterfaceKind {
-				return WrapInferError(
-					fmt.Errorf("%s is not an interface", parentSym.Name),
-					parentSym,
-				)
-			}
-			if err := checkImplementsOnce(i.Implements, idx, mod); err != nil {
-				return err
-			}
-			if err := linkGenericSuper(ctx, mod, fresh, iface, parentMod, parentSym, typeRefArgs(i.ImplementsArgs, idx)); err != nil {
-				return err
-			}
-			if parentMod.IsGeneric() {
+		links, err := planImplements(ctx, mod, fresh, iface, i.Implements, i.ImplementsArgs)
+		if err != nil {
+			return err
+		}
+		for _, link := range links {
+			if link.super.IsGeneric() {
+				iface.addGenericSuper(link.super, link.args)
 				continue
 			}
-			iface.AddInterface(parentType)
-			if localParent, found := mod.LocalNamedType(parentSym.Name); found && localParent == parentType {
-				parentMod.AddImplementer(iface)
+			iface.AddInterface(link.super)
+			if link.local {
+				link.super.AddImplementer(iface)
 			}
 		}
 	}
@@ -2628,8 +2602,8 @@ func (i *InterfaceDecl) checkFieldsConcrete(iface *Type) error {
 // validateInterfaceExtension checks that a child interface satisfies every
 // field declared by a parent interface it claims to implement.
 func validateInterfaceExtension(child *Type, env TypeScope, parentSym *Symbol) error {
-	parentType, found := env.NamedType(parentSym.Name)
-	if !found {
+	parentType, err := lookupTypeRef(env, parentSym)
+	if err != nil || parentType == nil {
 		// Already raised in Hoist
 		return nil
 	}
@@ -2774,29 +2748,33 @@ func (u *UnionDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pas
 	// Pass 1: Link member names. This is still signature information; no
 	// expression bodies are inferred.
 	ctx = withTypeDeclParams(ctx, unionMod, u.TypeParams)
-	for idx, memberSym := range u.Members {
-		memberType, found := mod.NamedType(memberSym.Name)
-		if !found {
+	return u.linkMembers(ctx, mod, fresh, unionMod)
+}
+
+// linkMembers checks every member, arguments included, before linking any:
+// a rejected union must not become a supertype of its valid members.
+func (u *UnionDecl) linkMembers(ctx context.Context, mod TypeScope, fresh hm.Fresher, unionMod *Type) error {
+	var errs InferenceErrors
+	members := resolveTypeRefs(mod, u.Members, ObjectKind, &errs)
+	links := make([]unionMemberLink, 0, len(members))
+	for idx, member := range members {
+		if member == nil {
 			continue
 		}
-
-		memberMod, ok := memberType.(*Type)
-		if !ok || memberMod.Kind != ObjectKind {
+		link, err := u.planUnionMember(ctx, mod, fresh, unionMod, member, idx)
+		if err != nil {
+			errs.addTypeErrors(err)
 			continue
 		}
-
-		// A member that can't be linked is reported once, by Infer.
-		if generic, err := u.linkGenericMember(ctx, mod, fresh, unionMod, memberMod, idx); err != nil || generic {
-			continue
-		}
-
-		if localMember, found := mod.LocalNamedType(memberSym.Name); found && localMember == memberType {
-			unionMod.LinkMember(memberType)
-		} else {
-			unionMod.AddMember(memberType)
-		}
+		links = append(links, link)
 	}
-
+	// Infer checks the members again, and reports the same errors once.
+	if errs.HasErrors() {
+		return &errs
+	}
+	for _, link := range links {
+		link.apply(unionMod)
+	}
 	return nil
 }
 
@@ -2815,42 +2793,8 @@ func (u *UnionDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 		unionMod := unionType.(*Type)
 		ctx = withTypeDeclParams(ctx, unionMod, u.TypeParams)
 
-		// Resolve and link each member type
-		for idx, memberSym := range u.Members {
-			memberType, found := mod.NamedType(memberSym.Name)
-			if !found {
-				return nil, NewInferError(
-					fmt.Errorf("union member %s not found", memberSym.Name),
-					memberSym,
-				)
-			}
-
-			memberMod, ok := memberType.(*Type)
-			if !ok {
-				return nil, NewInferError(
-					fmt.Errorf("union member %s is not a type", memberSym.Name),
-					memberSym,
-				)
-			}
-
-			if memberMod.Kind != ObjectKind {
-				return nil, NewInferError(
-					fmt.Errorf("union member %s must be an object type, got %s", memberSym.Name, memberMod.Kind),
-					memberSym,
-				)
-			}
-
-			if generic, err := u.linkGenericMember(ctx, mod, fresh, unionMod, memberMod, idx); err != nil {
-				return nil, err
-			} else if generic {
-				continue
-			}
-
-			if localMember, found := mod.LocalNamedType(memberSym.Name); found && localMember == memberType {
-				unionMod.LinkMember(memberType)
-			} else {
-				unionMod.AddMember(memberType)
-			}
+		if err := u.linkMembers(ctx, mod, fresh, unionMod); err != nil {
+			return nil, err
 		}
 
 		u.Inferred = unionMod

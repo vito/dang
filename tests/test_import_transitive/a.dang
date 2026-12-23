@@ -1,11 +1,14 @@
-# Native Dang module identity, positive cases (the negative counterpart is
-# errors/import_foreign_type_mismatch). Two things are exercised here:
+# Native Dang module identity: one instance of a module directory per build
+# (the negative counterpart, two DIFFERENT modules declaring same-named types,
+# is errors/import_same_named_types). Three things are exercised here:
 #
 #   1. TRANSITIVE imports: Calc imports Util internally; using Calc.tripled runs
 #      Util.double across two module boundaries (App -> Calc -> Util).
 #   2. WITHIN-MODULE SHARING: this file and its sibling b.dang both `import Util`
 #      and must resolve it to the SAME instance, so a Util value produced here is
 #      assignable to a Util.Widget slot there.
+#   3. CROSS-MODULE SHARING: Calc imports Util through its own dang.toml, and
+#      gets the same Util as this module, so its Util.Widget is this module's.
 
 import Calc
 import Util
@@ -17,3 +20,7 @@ assert { Calc.tripled(10) == 30 }
 # A Util value produced in this file, consumed by the sibling file. Its type is
 # App's Util.Widget.
 pub appWidget = Util.Widget
+
+# A Util.Widget built by Calc, through its own import of Util.
+let calcWidget: Util.Widget! = Calc.widget
+assert { calcWidget.area == 9 }

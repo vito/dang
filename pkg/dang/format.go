@@ -4651,7 +4651,8 @@ func (f *Formatter) formatTypeNode(t TypeNode) {
 	switch tn := t.(type) {
 	case *NamedTypeNode:
 		if tn.Base != nil {
-			f.write(tn.Base.Name)
+			// The whole qualifier: `Outer.Alpha.Box` is not `Alpha.Box`.
+			f.formatTypeNode(tn.Base)
 			f.write(".")
 		}
 		f.write(tn.Name)

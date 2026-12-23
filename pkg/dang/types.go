@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
@@ -121,8 +122,157 @@ func (t *NamedTypeNode) resolve(ctx context.Context, env hm.Env, fresh hm.Freshe
 			}
 			return nil, UnresolvedTypeError{Name: t.Name, Near: similarNames(t.Name, scopeTypeNames(typeScope))}
 		}
+		// A name two imports provide is ambiguous, as in value position,
+		// rather than the first import's: the imports' order (which `dang
+		// fmt` sorts) mustn't decide what it means. That holds in a scope
+		// a qualifier names, too (`Outer.Box` for a body importing both),
+		// since the qualifier names that scope, not an import.
+		if conflicts := typeConflicts(typeScope, t.Name); len(conflicts) > 0 {
+			qualifier := ""
+			if t.Base != nil {
+				qualifier = t.Base.spelling()
+			}
+			return nil, ambiguousTypeError(qualifier, t.Name, conflicts, true)
+		}
 		return s, nil
 	})
+}
+
+// typeConflicts returns the imports providing the type a bare name looked up
+// in env resolves to, when more than one does. The scope whose own type of
+// that name the lookup finds decides, so a declaration shadows the imports.
+func typeConflicts(env hm.Env, name string) []string {
+	for depth := 0; env != nil && depth < 1024; depth++ {
+		switch e := env.(type) {
+		case *OverlayTypeScope:
+			if _, found := e.primary.NamedType(name); found {
+				env = e.primary
+			} else {
+				env = e.lexical
+			}
+		case *Type:
+			if _, found := e.LocalNamedType(name); found {
+				origin, _ := e.LocalTypeOrigin(name)
+				return origin.ConflictingImports()
+			}
+			if e.Parent == nil {
+				return nil
+			}
+			env = e.Parent
+		case TypeScope:
+			return e.CheckTypeConflict(name)
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// selectedValueConflicts returns the imports providing the member name a
+// selection from rec reads, when more than one does: the receiver's own
+// binding decides, as typeConflicts does for a qualified type name.
+func selectedValueConflicts(rec TypeScope, name string) []string {
+	var env hm.Env = rec
+	for depth := 0; env != nil && depth < 1024; depth++ {
+		switch e := env.(type) {
+		case *OverlayTypeScope:
+			if _, found := e.primary.SchemeOf(name); found {
+				env = e.primary
+			} else {
+				env = e.lexical
+			}
+		case *Type:
+			if _, found := e.LocalSchemeOf(name); found {
+				origin, _ := e.LocalValueOrigin(name)
+				return origin.ConflictingImports()
+			}
+			if e.Parent == nil {
+				return nil
+			}
+			env = e.Parent
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// staticValueConflicts is selectedValueConflicts for a static of owner,
+// such as a name a `self { }` block imports.
+func staticValueConflicts(owner *Type, name string) []string {
+	for owner.origin != nil {
+		owner = owner.origin
+	}
+	if owner.meta == nil {
+		return nil
+	}
+	return selectedValueConflicts(owner.meta, name)
+}
+
+// lookupTypeRef resolves an implements or union member name, returning nil
+// for a missing name (each caller diagnoses that separately). Unlike an
+// annotation, TypeRef only accepts a symbol, not a qualified name.
+func lookupTypeRef(env TypeScope, sym *Symbol) (TypeScope, error) {
+	if conflicts := typeConflicts(env, sym.Name); len(conflicts) > 0 {
+		return nil, NewInferError(ambiguousTypeError("", sym.Name, conflicts, false), sym)
+	}
+	t, _ := env.NamedType(sym.Name)
+	return t, nil
+}
+
+// resolveTypeRefs resolves each name of an implements clause or a union's
+// members, adding an error for each that doesn't resolve to a type of kind
+// want to errs and leaving its ref nil. Callers check the whole clause,
+// arguments included, before linking any of it: a reverse link on an
+// earlier declaration can outlive a rejected REPL entry, making a failed
+// union a common type or a rejected implementer visible to a fragment.
+func resolveTypeRefs(env TypeScope, names []*Symbol, want Kind, errs *InferenceErrors) []*Type {
+	refs := make([]*Type, len(names))
+	for idx, name := range names {
+		ref, err := lookupTypeRef(env, name)
+		if err != nil {
+			errs.Add(err)
+			continue
+		}
+		typ, ok := ref.(*Type)
+		switch {
+		case ok && typ.Kind == want:
+			refs[idx] = typ
+		case want == InterfaceKind && ref == nil:
+			errs.Add(NewInferError(fmt.Errorf("interface %s not found", name.Name), name))
+		case want == InterfaceKind:
+			errs.Add(NewInferError(fmt.Errorf("%s is not an interface", name.Name), name))
+		case ref == nil:
+			errs.Add(NewInferError(fmt.Errorf("union member %s not found", name.Name), name))
+		case !ok:
+			errs.Add(NewInferError(fmt.Errorf("union member %s is not a type", name.Name), name))
+		default:
+			errs.Add(NewInferError(fmt.Errorf("union member %s must be an object type, got %s", name.Name, typ.Kind), name))
+		}
+	}
+	return refs
+}
+
+// ambiguousTypeError reports a type name that imports provide, looked up in
+// the scope qualifier spells (empty for a bare name). Qualifying it with an
+// import reaches each one: `Alpha.Box`, or `Outer.Alpha.Box` in Outer.
+func ambiguousTypeError(qualifier, name string, imports []string, canQualify bool) error {
+	// Sorted, so the imports' order doesn't change the message.
+	imports = slices.Sorted(slices.Values(imports))
+	in, prefix := "", ""
+	if qualifier != "" {
+		in, prefix = " in "+qualifier, qualifier+"."
+	}
+	err := fmt.Errorf("ambiguous reference to %q%s: provided by imports %v", name, in, imports)
+	if !canQualify {
+		return err
+	}
+	qualified := make([]string, len(imports))
+	for i, imp := range imports {
+		qualified[i] = prefix + imp + "." + name
+	}
+	alternatives := strings.Join(qualified[:len(qualified)-1], ", ") + " or " + qualified[len(qualified)-1]
+	return fmt.Errorf("%w; qualify it: %s", err, alternatives)
 }
 
 // AppliedTypeNode resolves a generic type application like List[a] or Map[a]

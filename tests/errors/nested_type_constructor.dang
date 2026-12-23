@@ -1,0 +1,58 @@
+# The header sees the outer Box. Neither implicit nor explicit parameters
+# may change meaning in the body, whichever declaration comes first.
+type Box { value: Int! = 123 }
+
+type Holder {
+  box: Box!
+  type Box { value: String! = "hi" }
+}
+
+type Reversed {
+  type Box { value: String! = "hi" }
+  box: Box!
+}
+
+type Explicit {
+  box: Box!
+  type Box { value: String! = "hi" }
+
+  new(b: Box!) { self.box = b; self }
+}
+
+type ExplicitReversed {
+  type Box { value: String! = "hi" }
+  box: Box!
+
+  new(b: Box!) { self.box = b; self }
+}
+
+let first: String! = Holder(Box).box.value
+let second: String! = Reversed(Box).box.value
+let third: String! = Explicit(Box).box.value
+let fourth: String! = ExplicitReversed(Box).box.value
+
+# Even when the default constructs the inner type, callers would be
+# allowed to pass the outer type instead.
+type Outer {
+  make: Box! { Box }
+
+  box: Box! = Box
+  type Box { value: Int! = 2 }
+}
+
+let nested = Outer(Outer.make)
+
+# Don't bring a nested type into the header to make the two agree: a
+# constructor call could then carry its captured a across instantiations.
+type Container[a] {
+  x: a!
+  type Item { value: a! }
+  item: Item! = Item(x)
+
+  read: a! { item.value }
+
+  bad: String! { Container("hello", item).read }
+}
+
+let one = Container(123)
+print(one.bad.length)

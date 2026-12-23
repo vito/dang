@@ -310,10 +310,10 @@ func builtinMethodNames(mod *Type) []string {
 // statics, say).
 func fieldNotFoundError(ctx context.Context, name string, rec TypeScope, more ...string) error {
 	members := memberNames(ctx, rec)
+	// A native module's namespace prints as the import names it (see
+	// dangModule.namespace).
 	what := rec.String()
-	if declared := importedModuleDeclarations(rec); declared != nil {
-		what = declared.importedAs
-	} else if mod, ok := rec.(*Type); ok && mod.Named == "" && mod.importedAs == "" {
+	if mod, ok := rec.(*Type); ok && mod.Named == "" && mod.importedAs == "" {
 		// An anonymous record prints as its fields, which reads well only
 		// for a few.
 		if len(members) > maxListed {
@@ -336,12 +336,16 @@ func receiverTypeName(env hm.Env, receiver Node) (*Type, bool) {
 }
 
 // namedTypeOf resolves a type name written as an expression, a name or a
-// selection of one from a namespace, to the type it names.
+// selection of one from a namespace, to the type it names. A name two
+// imports provide names neither: it resolves to nothing here, so ordinary
+// inference reports it as ambiguous rather than the first import's type
+// answering for it (`Box.which` reading Alpha's static, or Beta's, by the
+// imports' order).
 func namedTypeOf(env hm.Env, n Node) (TypeScope, bool) {
 	switch x := n.(type) {
 	case *Symbol:
 		ts, ok := env.(TypeScope)
-		if !ok {
+		if !ok || len(typeConflicts(ts, x.Name)) > 0 {
 			return nil, false
 		}
 		return ts.NamedType(x.Name)
@@ -350,7 +354,7 @@ func namedTypeOf(env hm.Env, n Node) (TypeScope, bool) {
 			return nil, false
 		}
 		ns, ok := namedTypeOf(env, x.Receiver)
-		if !ok {
+		if !ok || len(typeConflicts(ns, x.Field.Name)) > 0 {
 			return nil, false
 		}
 		return ns.NamedType(x.Field.Name)

@@ -194,6 +194,149 @@ func TestReplFailedEntryDeclaresNothing(t *testing.T) {
 	require.Equal(t, "1", dang.Repr(v))
 }
 
+// A failed implements clause must not add links to earlier types.
+// Inline fragments look up the implementer by name; a stale Square would
+// give the corrected Square's label the type of the rejected declaration.
+func TestReplFailedEntryRollsBackImplementers(t *testing.T) {
+	// Every name may resolve and a type argument still fail: the clause
+	// is checked whole, arguments too, before any of it is linked.
+	for clause, want := range map[string]string{
+		"Missing & Sized":       "interface Missing not found",
+		"Sized & Missing":       "interface Missing not found",
+		"Sized & Show[Missing]": `type "Missing" not found`,
+		"Show[Missing] & Sized": `type "Missing" not found`,
+	} {
+		t.Run(clause, func(t *testing.T) {
+			checkRejectedImplementer(t, clause, want)
+		})
+	}
+}
+
+func checkRejectedImplementer(t *testing.T, clause, want string) {
+	s := newTestReplSession(t)
+	_, err := s.enter("interface Sized { side: Int! }\ninterface Show[t] {}")
+	require.NoError(t, err)
+	_, err = s.enter("type Square implements " + clause + " { side: Int! = 1; label: Int! = 2 }")
+	require.ErrorContains(t, err, want)
+	_, err = s.enter(`type Square implements Sized { side: Int! = 1; label: String! = "ok" }`)
+	require.NoError(t, err)
+	_, err = s.enter("let s: Sized! = Square")
+	require.NoError(t, err)
+	_, err = s.enter("let n: Int! = s.{{... on Square!}}.label")
+	require.ErrorContains(t, err, "cannot use String! as Int!")
+	v, err := s.enter(`let text: String! = s.{{... on Square!}}.label; text`)
+	require.NoError(t, err)
+	require.Equal(t, `"ok"`, dang.Repr(v))
+
+	// A failed extension must leave exactly the successful implementer.
+	_, err = s.enter("interface Polygon implements " + clause + " { side: Int! }")
+	require.ErrorContains(t, err, want)
+	sized, _ := s.typeScope.NamedType("Sized")
+	square, _ := s.typeScope.NamedType("Square")
+	impls := sized.(*dang.Type).GetImplementers()
+	require.Len(t, impls, 1)
+	require.Same(t, square, impls[0])
+}
+
+func TestReplFailedEntryRollsBackWeakBindings(t *testing.T) {
+	for union, want := range map[string]string{
+		"union Pet = Missing | Cat | Dog":       "union member Missing not found",
+		"union Pet = Cat | Dog | Left[Missing]": `type "Missing" not found`,
+	} {
+		t.Run(union, func(t *testing.T) {
+			checkRejectedUnion(t, union, want)
+		})
+	}
+}
+
+func checkRejectedUnion(t *testing.T, union, want string) {
+	s := newTestReplSession(t)
+	_, err := s.enter("type Cat {}\ntype Dog {}\ntype Left[a] { x: a }")
+	require.NoError(t, err)
+	_, err = s.enter("let xs = []\nlet rows = []\nlet pinned = []")
+	require.NoError(t, err)
+	// The outer list type and the Int binding are committed. Only the
+	// inner element of rows and the element of xs are still undecided.
+	_, err = s.enter("rows += [[]]\npinned += [1]")
+	require.NoError(t, err)
+	// Keep an instance of the old Bag across a redefinition. Its field
+	// must not be pinned to a rejected Pet either.
+	_, err = s.enter("type Bag { pub pets = []; new() { self } }\nlet bag = Bag")
+	require.NoError(t, err)
+	_, err = s.enter("type Bag { x: Int! = 123 }")
+	require.NoError(t, err)
+	_, err = s.enter(union + "\nxs += [Cat, Dog]\nrows += [[Cat, Dog]]\nbag.pets += [Cat, Dog]")
+	require.ErrorContains(t, err, want)
+	// The invalid union is not even a temporary common type.
+	require.ErrorContains(t, err, "no common type")
+	_, err = s.enter("[Cat, Dog]")
+	require.ErrorContains(t, err, "no common type")
+
+	// Neither element type may retain the rejected Pet. The retry pins
+	// them to Cat, not the new Pet either.
+	_, err = s.enter("union Pet = Cat | Dog\nxs += [Cat]\nrows += [[Cat]]\nbag.pets += [Cat]")
+	require.NoError(t, err)
+	v, err := s.enter("let old: [Cat!]! = bag.pets\nold.length")
+	require.NoError(t, err)
+	require.Equal(t, "1", dang.Repr(v))
+	v, err = s.enter("let cats: [Cat!]! = xs\ncats.length")
+	require.NoError(t, err)
+	require.Equal(t, "1", dang.Repr(v))
+	_, err = s.enter("xs += [Dog]")
+	require.ErrorContains(t, err, "cannot use [Dog!]! as [Cat!]!")
+	_, err = s.enter("rows += [[Dog]]")
+	require.ErrorContains(t, err, "cannot use [[Dog!]!]! as [[Cat!]!]!")
+	_, err = s.enter(`pinned += ["s"]`)
+	require.ErrorContains(t, err, "cannot use [String!]! as [Int!]!")
+}
+
+func TestReplFailedEntryRollsBackUnionMembership(t *testing.T) {
+	s := newTestReplSession(t)
+	s.typeScope.AddObject("Box", dang.NewType("Box", dang.ObjectKind))
+	s.typeScope.SetTypeOrigin("Box", dang.ImportedBindingOrigin("Alpha", false).AddImportProvider("Beta"))
+	_, err := s.enter("type Cat {}\ntype Dog {}")
+	require.NoError(t, err)
+	// A field, not exposed in the constructor, can also be pinned.
+	_, err = s.enter("type Bag { pub pets = []; new() { self } }\nlet bag = Bag")
+	require.NoError(t, err)
+	_, err = s.enter("union Pet = Box | Cat | Dog\nlet pet: Pet! = Cat\nbag.pets += [Cat, Dog]")
+	require.ErrorContains(t, err, `ambiguous reference to "Box"`)
+	require.ErrorContains(t, err, "no common type")
+	_, err = s.enter("[Cat, Dog]")
+	require.ErrorContains(t, err, "no common type")
+	_, err = s.enter("union Pet = Cat | Dog\nbag.pets += [Cat, Dog]")
+	require.NoError(t, err)
+	_, err = s.enter("union Other = Cat | Box | Dog")
+	require.ErrorContains(t, err, `ambiguous reference to "Box"`)
+	_, err = s.enter("let pets: [Pet!]! = [Cat, Dog]")
+	require.NoError(t, err)
+	// So does one whose only bad reference is a member's type argument,
+	// and the earlier union keeps its members.
+	_, err = s.enter("type Left[a] { x: a }\ntype Right[a] { x: a }")
+	require.NoError(t, err)
+	_, err = s.enter("union Other = Cat | Dog | Left[Missing]")
+	require.ErrorContains(t, err, `type "Missing" not found`)
+	pet, _ := s.typeScope.NamedType("Pet")
+	for _, name := range []string{"Cat", "Dog"} {
+		member, _ := s.typeScope.NamedType(name)
+		unions := member.(*dang.Type).GetUnions()
+		require.Len(t, unions, 1, name)
+		require.Same(t, pet, unions[0], name)
+	}
+	_, err = s.enter("let again: [Pet!]! = [Cat, Dog]")
+	require.NoError(t, err)
+
+	// A generic union records the relationship as a generic supertype.
+	_, err = s.enter("union Either[a] = Box | Left[a] | Right[a]")
+	require.ErrorContains(t, err, `ambiguous reference to "Box"`)
+	_, err = s.enter("[Left(1), Right(2)]")
+	require.ErrorContains(t, err, "no common type")
+	_, err = s.enter("union Either[a] = Left[a] | Right[a]")
+	require.NoError(t, err)
+	_, err = s.enter("[Left(1), Right(2)]")
+	require.NoError(t, err)
+}
+
 // Redefining a declaration in a later entry rebinds it: calls run the new
 // body, as the checker types them.
 func TestReplRedefinitions(t *testing.T) {
