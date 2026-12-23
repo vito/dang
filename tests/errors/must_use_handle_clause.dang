@@ -1,0 +1,31 @@
+# A handle clause's value is discarded. The handled expression's value
+# is also discarded if the handle is used as a statement.
+
+import Test
+
+type Gone {
+  id: ID!
+}
+
+let work(id: ID!): Int! emits Gone {
+  emit Gone(id)
+  1
+}
+
+clause: Int! {
+  work("User:1") handle {
+    g: Gone! => GraphQL.mutation { Mutation.deleteUser(id: g.id) }
+  }
+}
+
+discarded: Int! {
+  {
+    work("User:1")
+    GraphQL.mutation { Mutation.deleteUser(id: "User:2") }
+  } handle {
+    g: Gone! => null
+  }
+  0
+}
+
+print(clause + discarded)

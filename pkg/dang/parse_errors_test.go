@@ -37,6 +37,7 @@ func TestUnexpectedSyntaxError(t *testing.T) {
 		want string // line:col: message
 	}{
 		{"let x = 1 2\n", "1:11: syntax error: unexpected '2'"},
+		{"let xs = collect Log! { work() }\n", "1:18: syntax error: unexpected 'Log'"},
 		{"let x = 1 +\n", "2:1: syntax error: unexpected end of file"},
 		{"let x = (1 + 2\nprint(x)", "2:1: syntax error: unexpected 'print'"},
 		{"let x = 1 ? 2 : 3\n", "1:11: syntax error: unexpected '?'"},

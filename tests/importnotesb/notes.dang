@@ -1,0 +1,11 @@
+# A native Dang module declaring a type Note, as importnotesa does: two
+# types of one name, which emits tell apart (see test_emit_modules).
+
+type Note {
+  msg: String!
+}
+
+chatty: Int! emits Note {
+  emit Note("b")
+  2
+}

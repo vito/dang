@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m `x` is checked for null before something is emitted to a handle whose clause may set it to null (by assigning it at line 17), and the clause runs where it's emitted; check it again after, or bind the checked value to a local with let and use that instead
+  [2m[34m--> errors/emit_clause_write_narrowing.dang:16:27[0m
+ [2m    |[0m
+ [2m 14 | let afterEmit: Int! {[0m
+ [2m 15 |   let x: String = "abc"[0m
+ [2m[34m[1m 16 | [0m  (if (x != null) { tick; x.length } else { 0 }) handle {
+[2m                                 [31m^[0m
+ [2m 17 |     t: Tick! => { x = null }[0m
+ [2m 18 |   }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `x` is checked for null outside this handle clause, but the clause may set it to null (by assigning it at line 28), so it may be null here when the clause runs again; check it inside the clause
+  [2m[34m--> errors/emit_clause_write_narrowing.dang:27:12[0m
+ [2m    |[0m
+ [2m 25 |   { tick; tick } handle {[0m
+ [2m 26 |     t: Tick! => {[0m
+ [2m[34m[1m 27 | [0m      n += x.length
+[2m                  [31m^[0m
+ [2m 28 |       x = null[0m
+ [2m 29 |     }[0m
+ [2m    |[0m
+

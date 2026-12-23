@@ -34,6 +34,7 @@ func withFieldFrame(ctx context.Context, own TypeScope) context.Context {
 	if own != nil {
 		fr.owns = append(fr.owns, own)
 	}
+	ctx = withEmitScope(ctx, &emitScope{kind: esField})
 	return context.WithValue(ctx, effFrameKey{}, fr)
 }
 

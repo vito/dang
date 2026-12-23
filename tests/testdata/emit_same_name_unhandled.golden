@@ -1,0 +1,11 @@
+[1m[31mError:[0m chatty emits Note, which nothing handles: handle it (`… handle { x: Note! => … }`)
+  [2m[34m--> errors/emit_same_name_unhandled.dang:9:3[0m
+ [2m    |[0m
+ [2m  7 | {[0m
+ [2m  8 |   NotesA.noisy[0m
+ [2m[34m[1m  9 | [0m  NotesB.chatty
+[2m         [31m^^^^^^^^^^^^^[0m
+ [2m 10 | } handle {[0m
+ [2m 11 |   a: NotesA.Note! => null[0m
+ [2m    |[0m
+
