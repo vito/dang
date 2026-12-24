@@ -8,7 +8,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A query or a mutation whose value goes nowhere does nothing,
+const commandDropped = "this command is never performed: its value is dropped here; a command does nothing until it is emitted: `emit` it"
+
+// A query, a mutation or a command whose value goes nowhere does nothing,
 // so it is refused wherever it is written: a script's query and mutation
 // blocks only describe, and a dropped one does nothing. Its ordinary
 // GraphQL runs where it is written, a statement included.
@@ -46,6 +48,28 @@ func TestMustUseInScripts(t *testing.T) {
 			src:  "pub add(n: String!): String! {\n  { raise \"no\" } rescue { e: Error! => GraphQL.mutation { Mutation.addUser(name: e.message).{{name}} } }\n  n\n}",
 			want: "this mutation is never sent: its value is dropped here",
 		},
+		"a command not emitted before another command": {
+			src:  "import Web\n\npub save: Int! emits Cmd[String!] {\n  saveItem(\"k\", \"a\")\n  emit saveItem(\"k\", \"b\")\n  1\n}",
+			want: commandDropped,
+		},
+		"a command forwarded without emit": {
+			src: `import Web
+
+type Child {
+  n: Int! = 0
+  update(msg: String!): Child! emits Cmd[String!] {
+    emit saveItem("k", msg)
+    self
+  }
+}
+
+pub forward(c: Child!): Child! emits Cmd[String!] {
+  c.update("x") handle {
+    cmd: Cmd => cmd.map { m => m }
+  }
+}`,
+			want: commandDropped,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := writeFiles(t, mutationFiles("import Test\n\n"+tc.src+"\n"))
@@ -56,12 +80,12 @@ func TestMustUseInScripts(t *testing.T) {
 	}
 }
 
-// What uses a script's query or mutation is accepted: a `let` that is a
-// block's value is returned, and a rescue's value bound.
+// What uses a script's query, mutation or command is accepted: a `let`
+// that is a block's value is returned, and a rescue's value bound.
 func TestMustUseInScriptsAccepts(t *testing.T) {
 	for name, src := range map[string]string{
 		"a handle bound": "let q = { GraphQL.query { users.{{name}} } } handle { n: Int! => {} }\nprint(toString(q != null))",
-		"a let returned": "let mk(): GraphQL.Query[[{{name: String!}}!]!]! {\n  let q = GraphQL.query { users.{{name}} }\n}\n\nprint(toString(mk() != null))",
+		"a let returned": "import Web\n\nlet mk(): Cmd[String!]! {\n  let c = saveItem(\"k\", \"v\")\n}\n\nprint(mk().name)",
 		"a rescue bound": "let q = GraphQL.query { users.{{name}} } rescue null\nprint(toString(q != null))",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -71,11 +95,11 @@ func TestMustUseInScriptsAccepts(t *testing.T) {
 	}
 
 	// A callee reading the block's result keeps its own error: sortBy's
-	// key is Ordered, which a mutation isn't.
-	dir := writeFiles(t, mutationFiles("import Test\n\nlet sorted = [\"a\"].sortBy { s => GraphQL.mutation { Mutation.addUser(name: s).{{name}} } }\n"))
+	// key is Ordered, which a command isn't.
+	dir := writeFiles(t, mutationFiles("import Web\nimport Test\n\nlet sorted = [\"a\"].sortBy { s => saveItem(s, \"v\") }\n"))
 	err := RunFile(context.Background(), filepath.Join(dir, "main.dang"), false)
 	require.Error(t, err)
-	require.NotContains(t, err.Error(), "never sent")
+	require.NotContains(t, err.Error(), "never performed")
 }
 
 // An interactive entry's last form is its result, which is shown: a

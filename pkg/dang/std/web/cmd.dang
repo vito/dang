@@ -1,0 +1,190 @@
+# Commands: what a component asks its host to do, as data.
+
+"""
+Something a component asks its host to do, emitted from update: call the
+export name of the host's module (storage, dom, graphql, ...) with args, a
+JSON object. A command that answers turns its result, JSON text, into a
+message with decode, which the runtime then dispatches.
+
+Commands are plain data and decode is pure, so a host can perform them where
+it likes: the browser runs a server-side app's commands, and answers. A
+query (see fetch) is one too: its args are the GraphQL request, its result
+the response. Only fetch makes those: the runtime refuses a "graphql"
+command built with Cmd.
+
+Covariant: a command for one message (Cmd[Loaded!]) is a command for the
+union it belongs to (Cmd[Msg!]), so it can be emitted where the union's are.
+"""
+type Cmd[+m] {
+  module: String!
+  name: String!
+  args: String! = "{}"
+
+  # What a query command (see fetch) sends: the request. Private to Web, so
+  # that only fetch makes one: the runtime has its host send this request,
+  # whatever module, name and args say, and refuses a "graphql" command
+  # without one.
+  let request: String = null
+
+  """
+  Whether the host answers, and decode makes a message of its result.
+  """
+  answers: Boolean! = false
+
+  """
+  The message for the host's result. A pure function, stored in the command.
+  """
+  decode(result: String!): m { raise "${module}.${name} has no answer" }
+
+  """
+  The command answering with f of its result. It takes an m (as f's
+  result), so it is sealed: it can only build a new command.
+  """
+  decoding(&f(result: String!): m): Cmd[m]! {
+    self.decode = f
+    self.answers = true
+    self
+  }
+
+  """
+  Whether the host's result makes another command (see andThen), rather
+  than a message.
+  """
+  chained: Boolean! = false
+
+  """
+  For a chained command: the command to perform next, made of the host's
+  result. A pure function, stored in the command.
+  """
+  next(result: String!): Cmd[m]! { raise "${module}.${name} has no next command" }
+
+  """
+  The message for an error decoding (or next) raised, a failed query's, say.
+  A pure function, stored in the command; without one (see rescuing), the
+  error is the host's.
+  """
+  fail(error: Error!): m { raise error }
+
+  """
+  The command making f of an error its answer raises, a failed query's,
+  instead of raising it: `query { ... }.map { r => Loaded(r) }.rescuing { e
+  => Failed(e.message) }`. For a chained command, the commands after it
+  rescue with f too. Sealed like decoding.
+  """
+  rescuing(&f(error: Error!): m): Cmd[m]! {
+    if (chained) {
+      let c: Cmd[m]! = Cmd(module, name, args: args, answers: answers, chained: true)
+      c.request = request
+      let rescued(result: String!): Cmd[m]! { next(result).rescuing { e => f(e) } }
+      c.next = &rescued
+      c.fail = f
+      c
+    } else {
+      self.fail = f
+      self
+    }
+  }
+
+  """
+  The message the host's result makes, or fail of the error decoding it
+  raised.
+  """
+  respond(result: String!): m {
+    decode(result) rescue {
+      e: Error! => fail(e)
+    }
+  }
+
+  """
+  The command sending f of the message this one sends: how a parent forwards
+  a child's commands as its own,
+  `child.update(msg) handle { c: Cmd => emit c.map { m => At(i, m) } }`, and
+  how a query's result becomes a message.
+  """
+  map[b](&f(msg: m): b): Cmd[b]! {
+    let c: Cmd[b]! = Cmd(module, name, args: args, answers: answers, chained: chained)
+    c.request = request
+    let decoded(result: String!): b { f(decode(result)) }
+    let failed(error: Error!): b { f(fail(error)) }
+    let mapped(result: String!): Cmd[b]! { next(result).map { x => f(x) } }
+    c.decode = &decoded
+    c.fail = &failed
+    c.next = &mapped
+    c
+  }
+
+  """
+  The command performing this one, then the one f makes of its message:
+  `query { viewer.{{login}} }.andThen { v => query { user(login:
+  v.login).{{ ... }} } }`. The runtime sends the second once the host answers
+  the first; an error answering the first goes to the chain's rescuing
+  (`a.andThen { ... }.rescuing { ... }`). A chained command chains on: f
+  follows the last command of the chain.
+  """
+  andThen[b](&f(msg: m): Cmd[b]!): Cmd[b]! {
+    let c: Cmd[b]! = Cmd(module, name, args: args, answers: true, chained: true)
+    c.request = request
+    if (chained) {
+      # An error the chain rescues is its message, which f follows too.
+      let further(result: String!): Cmd[b]! {
+        let following = next(result) rescue {
+          e: Error! => return f(fail(e))
+        }
+        following.andThen { x => f(x) }
+      }
+      c.next = &further
+    } else {
+      let following(result: String!): Cmd[b]! { f(respond(result)) }
+      c.next = &following
+    }
+    c
+  }
+}
+
+"""
+The command fetching q, a GraphQL query of one of the app's imports, which
+answers with its data (a Cmd[r], whose map makes the message):
+`fetch(users).map { us => Loaded(us) }`, users a query block's Query (see
+query). The host performs it as it does any command: it sends q's request to
+the import, a browser through its host (which holds the credentials), and
+answers with the response. A GraphQL error in it raises, as decode does (see
+rescuing).
+"""
+fetch[r](q: GraphQL.Query[r]!): Cmd[r]! {
+  let c: Cmd[r]! = Cmd("graphql", "query", args: q.request).decoding { res => q.decode(res) }
+  c.request = q.request
+  c
+}
+
+"""
+Fetches the query its block describes, a query block (see GraphQL.Query):
+`query { Test.{{ ...Greeting, info: serverInfo.{{version}} }} }.map { r =>
+Loaded(r.info.version) }`. The block selects, every root field in one
+request; what to make of the data goes in map, which runs once it arrives.
+"""
+query[r](&q: GraphQL.Query[r]!): Cmd[r]! { fetch(q) }
+
+"""
+Reads the string stored under key, in the host's storage (localStorage in a
+browser): f makes the message from it, null if nothing is stored.
+"""
+loadItem[m](key: String!, &f(value: String): m): Cmd[m]! {
+  Cmd("storage", "load", args: JSON.encode({{key}})).decoding { r =>
+    let value: String = JSON.decode(r)
+    f(value)
+  }
+}
+
+"""
+Stores value under key, in the host's storage.
+"""
+saveItem[m](key: String!, value: String!): Cmd[m]! {
+  Cmd("storage", "save", args: JSON.encode({{key, value}}))
+}
+
+"""
+Focuses the first element matching selector, once the view is rendered.
+"""
+focus[m](selector: String!): Cmd[m]! {
+  Cmd("dom", "focus", args: JSON.encode({{selector}}))
+}

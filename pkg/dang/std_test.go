@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -52,6 +53,36 @@ func TestStdModuleOverride(t *testing.T) {
 		"main.dang":        "import HTML\n\nprint(p(\"hi\"))\n",
 	})
 	require.Equal(t, "mine: hi\n", runScript(t, dir, nil))
+}
+
+// The app and Web import one HTML: the Node the app's view makes is the Node
+// Web's Component wants. So does a program compiled to JS, which emits HTML
+// once.
+const stdDiamondProgram = `import HTML
+import Web
+
+type Hi {
+}
+
+type App implements Component[Hi!] {
+  update(msg: Hi!): App! { self }
+
+  view: Node[Hi!]! { p("hi", onClick: Hi) }
+}
+
+print(start(App()).tree.render)
+`
+
+func TestStdModuleDiamond(t *testing.T) {
+	dir := writeFiles(t, map[string]string{"main.dang": stdDiamondProgram})
+	cache := &sync.Map{}
+	require.Equal(t, "<p>hi</p>\n", runScript(t, dir, cache))
+	// Web imports HTML: each was loaded once, into the build's cache.
+	require.ElementsMatch(t, []string{"std/html", "std/web"}, stdLoaded(cache))
+
+	js, err := CompileJS(context.Background(), filepath.Join(dir, "main.dang"), JSOptions{})
+	require.NoError(t, err)
+	require.Len(t, regexp.MustCompile(`class m\d+\$Element\b`).FindAllString(js, -1), 1, "HTML's Element emitted once")
 }
 
 // A std module is loaded only when imported.
