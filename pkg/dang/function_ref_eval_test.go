@@ -204,6 +204,14 @@ func TestAutoCallNativeOptionalArguments(t *testing.T) {
 	}
 }
 
+// In Go because it checks what is printed; tests/test_builtin_omitted_args.dang
+// covers the values other builtins return.
+func TestPrintOmittedArgument(t *testing.T) {
+	out, err := evalWithContext(t, t.Context(), "print\nprint()\nprint([\"a\": null].with(\"b\"))\n")
+	require.NoError(t, err)
+	require.Equal(t, "null\nnull\n[\"a\": null, \"b\": null]\n", out)
+}
+
 func TestAutoCallCollectionMethodsUseReceiverSignature(t *testing.T) {
 	out, err := evalWithContext(t, t.Context(), `let contains = [1, 2, 3].contains
 let indexOf = [1, 2, 3].indexOf

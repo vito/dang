@@ -99,6 +99,10 @@ Params(
 )
 ```
 
+A parameter typed by a bare type variable (`TypeVar('a')`) may be left out too,
+where null fits the variable. An implementation always finds a value for every
+parameter: the default, or else `NullValue{}`, never a nil `Value`.
+
 ## Type helpers
 
 - `TypeVar(rune)` — type variable, e.g. `TypeVar('a')`

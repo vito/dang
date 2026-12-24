@@ -904,20 +904,24 @@ func addBuiltinFunctions(scope ValueScope) {
 	}, PublicVisibility)
 }
 
-// applyDefaults fills in default values for arguments that are missing or
-// passed as an explicit null, matching user-defined functions: a null
-// argument means "use the default", never the implementation's zero value.
+// applyDefaults fills in the arguments a call to a builtin leaves out,
+// matching user-defined functions (FunctionValue.BindArgs): a parameter left
+// out, or passed an explicit null, is its default, or null if it has none.
+// So the implementation finds a Dang value for every parameter, never Go's nil.
 func applyDefaults(args map[string]Value, def BuiltinDef) map[string]Value {
-	result := make(map[string]Value)
+	result := make(map[string]Value, len(def.ParamTypes))
 	maps.Copy(result, args)
 	for _, param := range def.ParamTypes {
-		if param.DefaultValue == nil {
-			continue
+		val, ok := result[param.Name]
+		if ok {
+			if _, isNull := val.(NullValue); !isNull {
+				continue
+			}
 		}
-		if val, ok := result[param.Name]; !ok {
+		if param.DefaultValue != nil {
 			result[param.Name] = param.DefaultValue
-		} else if _, isNull := val.(NullValue); isNull {
-			result[param.Name] = param.DefaultValue
+		} else {
+			result[param.Name] = NullValue{}
 		}
 	}
 	return result
