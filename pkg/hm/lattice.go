@@ -62,7 +62,8 @@ func CommonSupertype(t1, t2 Type) Type {
 }
 
 // MergeTypes returns the least type that can accept values of both current and
-// next, plus any substitutions discovered while merging type variables.
+// next, plus any substitutions discovered while merging type variables. Its
+// functions may be called only as both types' may (see JoinCallRules).
 func MergeTypes(current, next Type) (Type, Subs, error) {
 	merged, subs, err := mergeTypes(current, next)
 	if err == nil {
@@ -93,7 +94,7 @@ func mergeTypes(current, next Type) (Type, Subs, error) {
 				merged = makeNullable(merged)
 			}
 		}
-		merged = keepNullableFn(merged, resolvedNext)
+		merged = JoinCallRules(keepNullableFn(merged, resolvedNext), resolvedNext)
 		return merged, subs, nil
 	}
 	if ce, ok := err.(ConstraintError); ok {
@@ -111,7 +112,7 @@ func mergeTypes(current, next Type) (Type, Subs, error) {
 				merged = makeNullable(merged)
 			}
 		}
-		merged = keepNullableFn(merged, resolvedCurrent)
+		merged = JoinCallRules(keepNullableFn(merged, resolvedCurrent), resolvedCurrent)
 		return merged, subs, nil
 	}
 	if ce, ok := err.(ConstraintError); ok {
@@ -165,7 +166,7 @@ func commonAppliedSupertype(t1, t2 Type) (Type, Subs, bool) {
 				continue
 			}
 			if joined == nil {
-				return s1.Apply(subs).(Type), subs, true
+				return JoinCallRules(s1.Apply(subs).(Type), s2.Apply(subs).(Type)), subs, true
 			}
 			ctor, ok := s1.(Reapplied)
 			if !ok {
@@ -224,7 +225,7 @@ func joinArgs(args1, args2 []Type, variances []Variance) ([]Type, Subs, error) {
 		if subs, err = subs.Compose(s); err != nil {
 			return nil, nil, err
 		}
-		joined[i] = arg
+		joined[i] = JoinCallRules(JoinCallRules(arg, a1), a2)
 	}
 	for i := range joined {
 		joined[i] = joined[i].Apply(subs).(Type)

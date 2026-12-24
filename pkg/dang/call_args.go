@@ -399,8 +399,9 @@ func (s saidOf) candidates(tv hm.TypeVariable) []candidate {
 		if t == nil {
 			return
 		}
-		for _, c := range out {
+		for i, c := range out {
 			if c.t.Eq(t) {
+				out[i].t = hm.JoinCallRules(c.t, t)
 				return
 			}
 		}

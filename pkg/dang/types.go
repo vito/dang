@@ -404,6 +404,17 @@ func (t ListType) Eq(other hm.Type) bool {
 	return false
 }
 
+var _ hm.CallRuled = ListType{}
+
+func (t ListType) JoinCallRules(other hm.Type, join func(t, other hm.Type) (hm.Type, bool)) (hm.Type, bool) {
+	ot, ok := other.(ListType)
+	if !ok {
+		return t, false
+	}
+	elem, changed := join(t.Type, ot.Type)
+	return ListType{elem}, changed
+}
+
 func (t ListType) Supertypes() []hm.Type {
 	innerSupers := t.Type.Supertypes()
 	for i, t := range innerSupers {
@@ -456,6 +467,17 @@ func (t MapType) Eq(other hm.Type) bool {
 		return t.Type.Eq(ot.Type)
 	}
 	return false
+}
+
+var _ hm.CallRuled = MapType{}
+
+func (t MapType) JoinCallRules(other hm.Type, join func(t, other hm.Type) (hm.Type, bool)) (hm.Type, bool) {
+	ot, ok := other.(MapType)
+	if !ok {
+		return t, false
+	}
+	val, changed := join(t.Type, ot.Type)
+	return MapType{val}, changed
 }
 
 func (t MapType) Supertypes() []hm.Type {
@@ -922,6 +944,53 @@ func (t *RecordType) SameLabels(other hm.Type) bool {
 		}
 	}
 	return true
+}
+
+var _ hm.CallRuled = (*RecordType)(nil)
+
+// JoinCallRules makes t, a function's parameters, those of a function that
+// may be t's or other's: a call must pass what either says it must, and may
+// leave to its default only what has one in both.
+func (t *RecordType) JoinCallRules(other hm.Type, join func(t, other hm.Type) (hm.Type, bool)) (hm.Type, bool) {
+	ot, ok := other.(*RecordType)
+	if !ok || !t.SameLabels(ot) {
+		return t, false
+	}
+	joined := t.Clone().(*RecordType)
+	joined.Named = t.Named
+	joined.Defaulted, joined.Required, joined.Blocks = nil, nil, nil
+	changed := false
+	rule := func(set *map[string]bool, key string, was, is bool) {
+		changed = changed || was != is
+		if is {
+			if *set == nil {
+				*set = map[string]bool{}
+			}
+			(*set)[key] = true
+		}
+	}
+	for i, f := range t.Fields {
+		k := f.Key
+		rule(&joined.Defaulted, k, t.Defaulted[k], t.Defaulted[k] && ot.Defaulted[k])
+		rule(&joined.Required, k, t.Required[k], t.Required[k] || ot.Required[k])
+		// A block parameter's function type is required for being one's
+		// (see needsArgument).
+		rule(&joined.Blocks, k, t.Blocks[k], t.Blocks[k] || ot.Blocks[k])
+
+		ft, mono := f.Value.Type()
+		oft, otherMono := ot.Fields[i].Value.Type()
+		if !mono || !otherMono {
+			continue
+		}
+		if param, did := join(ft, oft); did {
+			joined.Fields[i].Value = hm.NewScheme(nil, param)
+			changed = true
+		}
+	}
+	if !changed {
+		return t, false
+	}
+	return joined, true
 }
 
 func (t *RecordType) Format(f fmt.State, c rune) {

@@ -1,0 +1,76 @@
+# A value that may be either of two functions needs an argument if either does,
+# whichever is written first.
+type Box[a] {
+  value: a
+
+  holds(x: a): Boolean! { x == value }
+
+  defaulted(x: a = value): Boolean! { x == value }
+}
+
+type Held[a] {
+  value: a
+}
+
+let box: Box[Int]! = Box(1)
+let strict = Box(1)
+let c = box.value == 1
+
+always(x: Int): Boolean! { true }
+
+strictly(x: Int!): Boolean! { true }
+
+let ifFirst = if (c) { &always } else { &box.holds }
+let ifLast = if (c) { &box.holds } else { &always }
+let callIfFirst = ifFirst() #nofmt
+let callIfLast = ifLast() #nofmt
+let textIfFirst = "${ifFirst}"
+let textIfLast = "${ifLast}"
+
+# a default counts only if both have one
+let defaultFirst = if (c) { &strict.defaulted } else { &strictly }
+let defaultLast = if (c) { &strictly } else { &strict.defaulted }
+let callDefaultFirst = defaultFirst() #nofmt
+let callDefaultLast = defaultLast() #nofmt
+
+let listFirst = [&always, &box.holds]
+let listLast = [&box.holds, &always]
+let callListFirst = listFirst.map { f => f() } #nofmt
+let callListLast = listLast.map { f => f() } #nofmt
+let textListFirst = listFirst.map { f => "${f}" }
+let textListLast = listLast.map { f => "${f}" }
+
+# joined lists
+let concatFirst = [&always] + [&box.holds]
+let concatLast = [&box.holds] + [&always]
+let callConcatFirst = concatFirst.map { f => f() } #nofmt
+let callConcatLast = concatLast.map { f => f() } #nofmt
+
+# a fallback
+let maybeHolds = if (c) { &box.holds } else { null }
+let fallbackFirst = (if (c) { &always } else { null }) ?? &box.holds
+let fallbackLast = maybeHolds ?? &always
+let callFallbackFirst = fallbackFirst() #nofmt
+let callFallbackLast = fallbackLast() #nofmt
+
+# functions a joined type is made of
+let nestedFirst = if (c) { [[&always]] } else { [[&box.holds]] }
+let nestedLast = if (c) { [[&box.holds]] } else { [[&always]] }
+let callNestedFirst = nestedFirst.map { fs => fs.map { f => f() } } #nofmt
+let callNestedLast = nestedLast.map { fs => fs.map { f => f() } } #nofmt
+let recordFirst = if (c) { {{f: &always}} } else { {{f: &box.holds}} }
+let recordLast = if (c) { {{f: &box.holds}} } else { {{f: &always}} }
+let callRecordFirst = recordFirst.f() #nofmt
+let callRecordLast = recordLast.f() #nofmt
+let genericFirst = if (c) { Held(&always) } else { Held(&box.holds) }
+let genericLast = if (c) { Held(&box.holds) } else { Held(&always) }
+let callGenericFirst = genericFirst.value() #nofmt
+let callGenericLast = genericLast.value() #nofmt
+
+# type arguments joined by a call
+either(x: a, y: a): a { if (c) { x } else { y } }
+
+let argFirst = either(&always, &box.holds)
+let argLast = either(&box.holds, &always)
+let callArgFirst = argFirst() #nofmt
+let callArgLast = argLast() #nofmt

@@ -691,6 +691,7 @@ func NewUnionTypeWithSources(options []Type, sources []any) Type {
 		for j, existing := range deduped {
 			if option.Eq(existing) {
 				duplicate = true
+				deduped[j] = JoinCallRules(existing, option)
 				if dedupedSources[j] == nil {
 					dedupedSources[j] = flatSources[i]
 				}

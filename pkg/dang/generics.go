@@ -152,12 +152,56 @@ func (t *Type) ensureInstances() {
 	}
 }
 
+// typeArgsKey is the key instances are interned by. It tells apart arguments
+// that differ only in how their functions may be called, though such types are
+// equal: a Box of one function isn't read as a Box of the other.
 func typeArgsKey(args []hm.Type) string {
-	parts := make([]string, len(args))
+	var key strings.Builder
 	for i, a := range args {
-		parts[i] = a.String()
+		if i > 0 {
+			key.WriteString(", ")
+		}
+		key.WriteString(a.String())
+		writeCallRules(&key, a)
 	}
-	return strings.Join(parts, ", ")
+	return key.String()
+}
+
+// writeCallRules spells the call rules (see hm.CallRuled) of the functions t
+// is made of.
+func writeCallRules(key *strings.Builder, t hm.Type) {
+	if t == nil {
+		return
+	}
+	if tv, ok := t.(hm.TypeVariable); ok {
+		if bound := hm.ResolveWeak(tv); bound != hm.Type(tv) {
+			writeCallRules(key, bound)
+		}
+		return
+	}
+	parts := t.Types()
+	switch v := t.(type) {
+	case hm.NullableTypeVariable:
+		writeCallRules(key, v.TypeVariable)
+		return
+	case *hm.UnionType:
+		parts = v.Options
+	case *RecordType:
+		for _, f := range v.Fields {
+			if v.Defaulted[f.Key] {
+				key.WriteString("; " + f.Key + " defaulted")
+			}
+			if v.Required[f.Key] {
+				key.WriteString("; " + f.Key + " required")
+			}
+			if v.Blocks[f.Key] {
+				key.WriteString("; " + f.Key + " block")
+			}
+		}
+	}
+	for _, part := range parts {
+		writeCallRules(key, part)
+	}
 }
 
 func typeArgsEq(a, b []hm.Type) bool {

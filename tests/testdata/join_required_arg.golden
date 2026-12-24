@@ -1,0 +1,286 @@
+22 inference errors:
+
+Error 1:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:25:19[0m
+ [2m    |[0m
+ [2m 23 | let ifFirst = if (c) { &always } else { &box.holds }[0m
+ [2m 24 | let ifLast = if (c) { &box.holds } else { &always }[0m
+ [2m[34m[1m 25 | [0mlet callIfFirst = ifFirst() #nofmt
+[2m                         [31m^^^^^^^^^[0m
+ [2m 26 | let callIfLast = ifLast() #nofmt[0m
+ [2m 27 | let textIfFirst = "${ifFirst}"[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:26:18[0m
+ [2m    |[0m
+ [2m 24 | let ifLast = if (c) { &box.holds } else { &always }[0m
+ [2m 25 | let callIfFirst = ifFirst() #nofmt[0m
+ [2m[34m[1m 26 | [0mlet callIfLast = ifLast() #nofmt
+[2m                        [31m^^^^^^^^[0m
+ [2m 27 | let textIfFirst = "${ifFirst}"[0m
+ [2m 28 | let textIfLast = "${ifLast}"[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot interpolate ifFirst: it is a function, and needs an argument for "x"; call it, as in ${ifFirst(...)}
+  [2m[34m--> errors/join_required_arg.dang:27:22[0m
+ [2m    |[0m
+ [2m 25 | let callIfFirst = ifFirst() #nofmt[0m
+ [2m 26 | let callIfLast = ifLast() #nofmt[0m
+ [2m[34m[1m 27 | [0mlet textIfFirst = "${ifFirst}"
+[2m                            [31m^^^^^^^[0m
+ [2m 28 | let textIfLast = "${ifLast}"[0m
+ [2m 29 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot interpolate ifLast: it is a function, and needs an argument for "x"; call it, as in ${ifLast(...)}
+  [2m[34m--> errors/join_required_arg.dang:28:21[0m
+ [2m    |[0m
+ [2m 26 | let callIfLast = ifLast() #nofmt[0m
+ [2m 27 | let textIfFirst = "${ifFirst}"[0m
+ [2m[34m[1m 28 | [0mlet textIfLast = "${ifLast}"
+[2m                           [31m^^^^^^[0m
+ [2m 29 | [0m
+ [2m 30 | # a default counts only if both have one[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:33:24[0m
+ [2m    |[0m
+ [2m 31 | let defaultFirst = if (c) { &strict.defaulted } else { &strictly }[0m
+ [2m 32 | let defaultLast = if (c) { &strictly } else { &strict.defaulted }[0m
+ [2m[34m[1m 33 | [0mlet callDefaultFirst = defaultFirst() #nofmt
+[2m                              [31m^^^^^^^^^^^^^^[0m
+ [2m 34 | let callDefaultLast = defaultLast() #nofmt[0m
+ [2m 35 | [0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:34:23[0m
+ [2m    |[0m
+ [2m 32 | let defaultLast = if (c) { &strictly } else { &strict.defaulted }[0m
+ [2m 33 | let callDefaultFirst = defaultFirst() #nofmt[0m
+ [2m[34m[1m 34 | [0mlet callDefaultLast = defaultLast() #nofmt
+[2m                             [31m^^^^^^^^^^^^^[0m
+ [2m 35 | [0m
+ [2m 36 | let listFirst = [&always, &box.holds][0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:38:42[0m
+ [2m    |[0m
+ [2m 36 | let listFirst = [&always, &box.holds][0m
+ [2m 37 | let listLast = [&box.holds, &always][0m
+ [2m[34m[1m 38 | [0mlet callListFirst = listFirst.map { f => f() } #nofmt
+[2m                                                [31m^^^[0m
+ [2m 39 | let callListLast = listLast.map { f => f() } #nofmt[0m
+ [2m 40 | let textListFirst = listFirst.map { f => "${f}" }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:39:40[0m
+ [2m    |[0m
+ [2m 37 | let listLast = [&box.holds, &always][0m
+ [2m 38 | let callListFirst = listFirst.map { f => f() } #nofmt[0m
+ [2m[34m[1m 39 | [0mlet callListLast = listLast.map { f => f() } #nofmt
+[2m                                              [31m^^^[0m
+ [2m 40 | let textListFirst = listFirst.map { f => "${f}" }[0m
+ [2m 41 | let textListLast = listLast.map { f => "${f}" }[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m cannot interpolate f: it is a function, and needs an argument for "x"; call it, as in ${f(...)}
+  [2m[34m--> errors/join_required_arg.dang:40:45[0m
+ [2m    |[0m
+ [2m 38 | let callListFirst = listFirst.map { f => f() } #nofmt[0m
+ [2m 39 | let callListLast = listLast.map { f => f() } #nofmt[0m
+ [2m[34m[1m 40 | [0mlet textListFirst = listFirst.map { f => "${f}" }
+[2m                                                   [31m^[0m
+ [2m 41 | let textListLast = listLast.map { f => "${f}" }[0m
+ [2m 42 | [0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m cannot interpolate f: it is a function, and needs an argument for "x"; call it, as in ${f(...)}
+  [2m[34m--> errors/join_required_arg.dang:41:43[0m
+ [2m    |[0m
+ [2m 39 | let callListLast = listLast.map { f => f() } #nofmt[0m
+ [2m 40 | let textListFirst = listFirst.map { f => "${f}" }[0m
+ [2m[34m[1m 41 | [0mlet textListLast = listLast.map { f => "${f}" }
+[2m                                                 [31m^[0m
+ [2m 42 | [0m
+ [2m 43 | # joined lists[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:46:46[0m
+ [2m    |[0m
+ [2m 44 | let concatFirst = [&always] + [&box.holds][0m
+ [2m 45 | let concatLast = [&box.holds] + [&always][0m
+ [2m[34m[1m 46 | [0mlet callConcatFirst = concatFirst.map { f => f() } #nofmt
+[2m                                                    [31m^^^[0m
+ [2m 47 | let callConcatLast = concatLast.map { f => f() } #nofmt[0m
+ [2m 48 | [0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:47:44[0m
+ [2m    |[0m
+ [2m 45 | let concatLast = [&box.holds] + [&always][0m
+ [2m 46 | let callConcatFirst = concatFirst.map { f => f() } #nofmt[0m
+ [2m[34m[1m 47 | [0mlet callConcatLast = concatLast.map { f => f() } #nofmt
+[2m                                                  [31m^^^[0m
+ [2m 48 | [0m
+ [2m 49 | # a fallback[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:53:25[0m
+ [2m    |[0m
+ [2m 51 | let fallbackFirst = (if (c) { &always } else { null }) ?? &box.holds[0m
+ [2m 52 | let fallbackLast = maybeHolds ?? &always[0m
+ [2m[34m[1m 53 | [0mlet callFallbackFirst = fallbackFirst() #nofmt
+[2m                               [31m^^^^^^^^^^^^^^^[0m
+ [2m 54 | let callFallbackLast = fallbackLast() #nofmt[0m
+ [2m 55 | [0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:54:24[0m
+ [2m    |[0m
+ [2m 52 | let fallbackLast = maybeHolds ?? &always[0m
+ [2m 53 | let callFallbackFirst = fallbackFirst() #nofmt[0m
+ [2m[34m[1m 54 | [0mlet callFallbackLast = fallbackLast() #nofmt
+[2m                              [31m^^^^^^^^^^^^^^[0m
+ [2m 55 | [0m
+ [2m 56 | # functions a joined type is made of[0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:59:61[0m
+ [2m    |[0m
+ [2m 57 | let nestedFirst = if (c) { [[&always]] } else { [[&box.holds]] }[0m
+ [2m 58 | let nestedLast = if (c) { [[&box.holds]] } else { [[&always]] }[0m
+ [2m[34m[1m 59 | [0mlet callNestedFirst = nestedFirst.map { fs => fs.map { f => f() } } #nofmt
+[2m                                                                   [31m^^^[0m
+ [2m 60 | let callNestedLast = nestedLast.map { fs => fs.map { f => f() } } #nofmt[0m
+ [2m 61 | let recordFirst = if (c) { {{f: &always}} } else { {{f: &box.holds}} }[0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:60:59[0m
+ [2m    |[0m
+ [2m 58 | let nestedLast = if (c) { [[&box.holds]] } else { [[&always]] }[0m
+ [2m 59 | let callNestedFirst = nestedFirst.map { fs => fs.map { f => f() } } #nofmt[0m
+ [2m[34m[1m 60 | [0mlet callNestedLast = nestedLast.map { fs => fs.map { f => f() } } #nofmt
+[2m                                                                 [31m^^^[0m
+ [2m 61 | let recordFirst = if (c) { {{f: &always}} } else { {{f: &box.holds}} }[0m
+ [2m 62 | let recordLast = if (c) { {{f: &box.holds}} } else { {{f: &always}} }[0m
+ [2m    |[0m
+
+
+Error 17:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:63:23[0m
+ [2m    |[0m
+ [2m 61 | let recordFirst = if (c) { {{f: &always}} } else { {{f: &box.holds}} }[0m
+ [2m 62 | let recordLast = if (c) { {{f: &box.holds}} } else { {{f: &always}} }[0m
+ [2m[34m[1m 63 | [0mlet callRecordFirst = recordFirst.f() #nofmt
+[2m                             [31m^^^^^^^^^^^^^^^[0m
+ [2m 64 | let callRecordLast = recordLast.f() #nofmt[0m
+ [2m 65 | let genericFirst = if (c) { Held(&always) } else { Held(&box.holds) }[0m
+ [2m    |[0m
+
+
+Error 18:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:64:22[0m
+ [2m    |[0m
+ [2m 62 | let recordLast = if (c) { {{f: &box.holds}} } else { {{f: &always}} }[0m
+ [2m 63 | let callRecordFirst = recordFirst.f() #nofmt[0m
+ [2m[34m[1m 64 | [0mlet callRecordLast = recordLast.f() #nofmt
+[2m                            [31m^^^^^^^^^^^^^^[0m
+ [2m 65 | let genericFirst = if (c) { Held(&always) } else { Held(&box.holds) }[0m
+ [2m 66 | let genericLast = if (c) { Held(&box.holds) } else { Held(&always) }[0m
+ [2m    |[0m
+
+
+Error 19:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:67:24[0m
+ [2m    |[0m
+ [2m 65 | let genericFirst = if (c) { Held(&always) } else { Held(&box.holds) }[0m
+ [2m 66 | let genericLast = if (c) { Held(&box.holds) } else { Held(&always) }[0m
+ [2m[34m[1m 67 | [0mlet callGenericFirst = genericFirst.value() #nofmt
+[2m                              [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 68 | let callGenericLast = genericLast.value() #nofmt[0m
+ [2m 69 | [0m
+ [2m    |[0m
+
+
+Error 20:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:68:23[0m
+ [2m    |[0m
+ [2m 66 | let genericLast = if (c) { Held(&box.holds) } else { Held(&always) }[0m
+ [2m 67 | let callGenericFirst = genericFirst.value() #nofmt[0m
+ [2m[34m[1m 68 | [0mlet callGenericLast = genericLast.value() #nofmt
+[2m                             [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 69 | [0m
+ [2m 70 | # type arguments joined by a call[0m
+ [2m    |[0m
+
+
+Error 21:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:75:20[0m
+ [2m    |[0m
+ [2m 73 | let argFirst = either(&always, &box.holds)[0m
+ [2m 74 | let argLast = either(&box.holds, &always)[0m
+ [2m[34m[1m 75 | [0mlet callArgFirst = argFirst() #nofmt
+[2m                          [31m^^^^^^^^^^[0m
+ [2m 76 | let callArgLast = argLast() #nofmt[0m
+ [2m 77 | [0m
+ [2m    |[0m
+
+
+Error 22:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/join_required_arg.dang:76:19[0m
+ [2m    |[0m
+ [2m 74 | let argLast = either(&box.holds, &always)[0m
+ [2m 75 | let callArgFirst = argFirst() #nofmt[0m
+ [2m[34m[1m 76 | [0mlet callArgLast = argLast() #nofmt
+[2m                         [31m^^^^^^^^^[0m
+ [2m 77 | [0m
+ [2m    |[0m
+
