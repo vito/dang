@@ -32,11 +32,12 @@ go test ./tests/ -run "TestDang/TestFormatLanguage/test_foo" -v
 
 ## Test Suites
 
-The `DangSuite` (in `tests/integration_test.go`) has three sub-suites:
+The `DangSuite` (in `tests/integration_test.go`) has these sub-suites:
 
 - **TestLanguage**: Runs each `tests/test_*.dang` file and expects it to succeed.
 - **TestFormatLanguage**: Formats each `tests/test_*.dang` file, re-parses the formatted output, runs it, and checks it still produces the same result.
 - **TestErrorMessages**: Runs each `tests/errors/*.dang` file, expects an error, and compares the output against `tests/testdata/<name>.golden`.
+- **TestDirErrorMessages**: The same for directory modules, each a `tests/errors/<name>/` with a `dang.toml`: `dang check` and running it must report the same error. Use one for errors that need several files or an import.
 
 ## Editor Highlight Tests
 
@@ -59,7 +60,7 @@ Error golden files live in `tests/testdata/` and contain the exact error output 
 To update golden files after changing error messages:
 
 ```bash
-go test ./tests/ -run "TestDang/TestErrorMessages" -update
+go test ./tests/ -run "TestDang/Test(Dir)?ErrorMessages" -update
 ```
 
 ## Adding a New Error Test
