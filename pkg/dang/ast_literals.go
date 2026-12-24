@@ -697,7 +697,8 @@ func checkInterpolated(expr Node, t hm.Type) error {
 	if !strings.Contains(src, "\n") && len(src) <= 40 {
 		what = src
 	}
-	if union, ok := t.(*hm.UnionType); ok && allFunctionTypes(union.Options) {
+	bare, _ := stripNonNull(t)
+	if union, ok := bare.(*hm.UnionType); ok && allFunctionTypes(union.Options) {
 		return fmt.Errorf("cannot interpolate %s: it is one of the functions %s; call one of them instead", what, t)
 	}
 	fn := fnTypeOf(t)

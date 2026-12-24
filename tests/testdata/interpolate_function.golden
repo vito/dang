@@ -1,4 +1,4 @@
-23 inference errors:
+26 inference errors:
 
 Error 1:
 [1m[31mError:[0m cannot interpolate need: it is a function, and needs an argument for "x"; call it, as in ${need(...)}
@@ -281,19 +281,58 @@ Error 22:
  [2m 52 | let maybe = if (p.x == 1) { &need } else { null }[0m
  [2m[34m[1m 53 | [0mlet maybeVariable = "${maybe}"
 [2m                              [31m^^^^^[0m
- [2m 54 | [0m
- [2m 55 | block(&f(x: Int!): Int! = null): String! { "${f}" }[0m
+ [2m 54 | let u = if (p.x == 1) { &need } else if (p.x == 2) { &two } else { null }[0m
+ [2m 55 | let maybeDiffering = "${u}"[0m
  [2m    |[0m
 
 
 Error 23:
-[1m[31mError:[0m cannot interpolate f: it is a function that may be null, and needs an argument for "x"; check it for null, then call it, as in ${f!(...)}
-  [2m[34m--> errors/interpolate_function.dang:55:47[0m
+[1m[31mError:[0m cannot interpolate u: it is one of the functions (x: Int!): Int! | ((a: Int!, b: String!): Int!)?; call one of them instead
+  [2m[34m--> errors/interpolate_function.dang:55:25[0m
  [2m    |[0m
  [2m 53 | let maybeVariable = "${maybe}"[0m
- [2m 54 | [0m
- [2m[34m[1m 55 | [0mblock(&f(x: Int!): Int! = null): String! { "${f}" }
+ [2m 54 | let u = if (p.x == 1) { &need } else if (p.x == 2) { &two } else { null }[0m
+ [2m[34m[1m 55 | [0mlet maybeDiffering = "${u}"
+[2m                               [31m^[0m
+ [2m 56 | let assertedDiffering = "${u!}"[0m
+ [2m 57 | let nullFirst = "${if (p.x == 1) { null } else if (p.x == 2) { &need } else { &two }}"[0m
+ [2m    |[0m
+
+
+Error 24:
+[1m[31mError:[0m cannot interpolate u!: it is one of the functions ((x: Int!): Int! | ((a: Int!, b: String!): Int!)?)!; call one of them instead
+  [2m[34m--> errors/interpolate_function.dang:56:28[0m
+ [2m    |[0m
+ [2m 54 | let u = if (p.x == 1) { &need } else if (p.x == 2) { &two } else { null }[0m
+ [2m 55 | let maybeDiffering = "${u}"[0m
+ [2m[34m[1m 56 | [0mlet assertedDiffering = "${u!}"
+[2m                                  [31m^^[0m
+ [2m 57 | let nullFirst = "${if (p.x == 1) { null } else if (p.x == 2) { &need } else { &two }}"[0m
+ [2m 58 | [0m
+ [2m    |[0m
+
+
+Error 25:
+[1m[31mError:[0m cannot interpolate this expression: it is one of the functions (x: Int!): Int! | (a: Int!, b: String!): Int!; call one of them instead
+  [2m[34m--> errors/interpolate_function.dang:57:20[0m
+ [2m    |[0m
+ [2m 55 | let maybeDiffering = "${u}"[0m
+ [2m 56 | let assertedDiffering = "${u!}"[0m
+ [2m[34m[1m 57 | [0mlet nullFirst = "${if (p.x == 1) { null } else if (p.x == 2) { &need } else { &two }}"
+[2m                          [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 58 | [0m
+ [2m 59 | block(&f(x: Int!): Int! = null): String! { "${f}" }[0m
+ [2m    |[0m
+
+
+Error 26:
+[1m[31mError:[0m cannot interpolate f: it is a function that may be null, and needs an argument for "x"; check it for null, then call it, as in ${f!(...)}
+  [2m[34m--> errors/interpolate_function.dang:59:47[0m
+ [2m    |[0m
+ [2m 57 | let nullFirst = "${if (p.x == 1) { null } else if (p.x == 2) { &need } else { &two }}"[0m
+ [2m 58 | [0m
+ [2m[34m[1m 59 | [0mblock(&f(x: Int!): Int! = null): String! { "${f}" }
 [2m                                                     [31m^[0m
- [2m 56 | [0m
+ [2m 60 | [0m
  [2m    |[0m
 

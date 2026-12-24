@@ -51,5 +51,9 @@ let long = "${if (p.x == 1 and p.plus(1) == 2) { &need } else { &held }}"
 let element = "${[&need][0]}"
 let maybe = if (p.x == 1) { &need } else { null }
 let maybeVariable = "${maybe}"
+let u = if (p.x == 1) { &need } else if (p.x == 2) { &two } else { null }
+let maybeDiffering = "${u}"
+let assertedDiffering = "${u!}"
+let nullFirst = "${if (p.x == 1) { null } else if (p.x == 2) { &need } else { &two }}"
 
 block(&f(x: Int!): Int! = null): String! { "${f}" }

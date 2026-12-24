@@ -164,12 +164,11 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 	})
 }
 
+// allFunctionTypes reports whether each of ts is a function type, one that may
+// be null included.
 func allFunctionTypes(ts []hm.Type) bool {
 	for _, t := range ts {
-		if nn, ok := t.(hm.NonNullType); ok {
-			t = nn.Type
-		}
-		if _, ok := t.(*hm.FunctionType); !ok {
+		if fnTypeOf(hm.ResolveWeak(t)) == nil {
 			return false
 		}
 	}
