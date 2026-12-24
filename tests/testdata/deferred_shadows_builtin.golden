@@ -4,7 +4,7 @@ Error 1:
 2 inference errors:
 
 Error 1:
-[1m[31mError:[0m "shown" not found
+[1m[31mError:[0m "shown" not found: its declaration has no type yet; annotate it (`shown: Type = ...`) to read it here
   [2m[34m--> errors/deferred_shadows_builtin/a.dang:2:19[0m
  [2m    |[0m
  [2m  1 | type Reader {[0m
@@ -16,7 +16,7 @@ Error 1:
 
 
 Error 2:
-[1m[31mError:[0m "uuid" not found
+[1m[31mError:[0m "uuid" not found: its declaration has no type yet; annotate it (`uuid: Type = ...`) to read it here
   [2m[34m--> errors/deferred_shadows_builtin/a.dang:4:17[0m
  [2m    |[0m
  [2m  2 |   text: String! { shown }[0m

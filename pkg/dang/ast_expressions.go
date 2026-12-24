@@ -1490,7 +1490,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if isPending(env, s.Name) {
 			// Its declaration has no type yet. No enum value or import of
 			// that name is what evaluation would read.
-			return nil, &nameNotFoundError{Name: s.Name}
+			return nil, &nameNotFoundError{Name: s.Name, Pending: true}
 		}
 
 		// A value of the enum expected here, unless the name is bound.

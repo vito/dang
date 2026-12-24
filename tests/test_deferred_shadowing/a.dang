@@ -30,6 +30,11 @@ type Reader {
   }
 }
 
+# A constructor's signature can take its type from an annotated variable.
+type Book {
+  pub pages = answerText
+}
+
 # Annotated, so Reader can read it, and checked against the variable.
 let halfAnswer: Float! = answer / 2.0
 
@@ -50,6 +55,7 @@ assert { Reader.param(1) == 2 }
 assert { Reader.local == "local!" }
 assert { Reader.mapped == [2, 3] }
 assert { Reader.blockImport == 43 }
+assert { Book.pages == 3 }
 assert { later == [4.0, 3.0] }
 
 print("Deferred shadowing tests passed!")

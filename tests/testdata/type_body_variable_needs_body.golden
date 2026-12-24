@@ -1,7 +1,7 @@
 2 inference errors:
 
 Error 1:
-[1m[31mError:[0m "base" not found
+[1m[31mError:[0m "base" not found: its declaration has no type yet; annotate it (`base: Type = ...`) to read it here
   [2m[34m--> errors/type_body_variable_needs_body.dang:8:5[0m
  [2m    |[0m
  [2m  6 | [0m

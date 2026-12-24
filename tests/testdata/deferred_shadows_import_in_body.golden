@@ -1,7 +1,7 @@
 4 inference errors:
 
 Error 1:
-[1m[31mError:[0m "answerText" not found
+[1m[31mError:[0m "answerText" not found: its declaration has no type yet; annotate it (`answerText: Type = ...`) to read it here
   [2m[34m--> errors/deferred_shadows_import_in_body/a.dang:6:14[0m
  [2m    |[0m
  [2m  4 | # read a variable of b.dang's, not the import's.[0m
@@ -14,7 +14,7 @@ Error 1:
 
 
 Error 2:
-[1m[31mError:[0m "answer" not found
+[1m[31mError:[0m "answer" not found: its declaration has no type yet; annotate it (`answer: Type = ...`) to read it here
   [2m[34m--> errors/deferred_shadows_import_in_body/a.dang:10:16[0m
  [2m    |[0m
  [2m  8 | [0m

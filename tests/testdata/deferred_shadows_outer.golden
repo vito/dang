@@ -1,7 +1,7 @@
 2 inference errors:
 
 Error 1:
-[1m[31mError:[0m "width" not found
+[1m[31mError:[0m "width" not found: its declaration has no type yet; annotate it (`width: Type = ...`) to read it here
   [2m[34m--> errors/deferred_shadows_outer.dang:6:18[0m
  [2m    |[0m
  [2m  4 | type Outer {[0m

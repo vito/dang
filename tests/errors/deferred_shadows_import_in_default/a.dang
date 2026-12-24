@@ -1,0 +1,9 @@
+import Lib
+
+# The constructor's signature, declared before any initializer is inferred,
+# takes its type from b.dang's variable, not the import's.
+type Book {
+  pub pages = answer
+}
+
+print(Book.pages)
