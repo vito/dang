@@ -88,6 +88,7 @@ func relabelRecord(rec *RecordType, rename map[string]string) *RecordType {
 		return cp
 	}
 	out.Defaulted = renameSet(rec.Defaulted)
+	out.Required = renameSet(rec.Required)
 	out.Blocks = renameSet(rec.Blocks)
 	if rec.DocStrings != nil {
 		out.DocStrings = make(map[string]string, len(rec.DocStrings))

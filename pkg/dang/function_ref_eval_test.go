@@ -207,9 +207,13 @@ func TestAutoCallNativeOptionalArguments(t *testing.T) {
 // In Go because it checks what is printed; tests/test_builtin_omitted_args.dang
 // covers the values other builtins return.
 func TestPrintOmittedArgument(t *testing.T) {
-	out, err := evalWithContext(t, t.Context(), "print\nprint()\nprint([\"a\": null].with(\"b\"))\n")
+	out, err := evalWithContext(t, t.Context(), `let show(value: Int): Int { null }
+show = &print
+show
+show()
+`)
 	require.NoError(t, err)
-	require.Equal(t, "null\nnull\n[\"a\": null, \"b\": null]\n", out)
+	require.Equal(t, "null\nnull\n", out)
 }
 
 func TestAutoCallCollectionMethodsUseReceiverSignature(t *testing.T) {
@@ -223,8 +227,8 @@ assert { [1, 2, 3].indexOf(3) == 2 }
 let nullable: [Int]! = [1, null, 3]
 let nullableContains = nullable.contains
 let nullableIndexOf = nullable.indexOf
-assert { nullableContains == nullable.contains() }
-assert { nullableIndexOf == nullable.indexOf() }
+assert { nullableContains(null) }
+assert { nullableIndexOf(null) == 1 }
 let explicitContains = &nullable.contains
 let explicitIndexOf = &nullable.indexOf
 assert { explicitContains(1) }
@@ -232,10 +236,12 @@ assert { explicitIndexOf(3) == 2 }
 
 # The annotation, not the narrower literal's runtime element type, is binding.
 let widened: [Int]! = [1, 2, 3]
-assert { widened.contains == widened.contains() }
-assert { widened.indexOf == widened.indexOf() }
+let widenedContains = widened.contains
+let widenedIndexOf = widened.indexOf
+assert { !widenedContains(null) }
+assert { widenedIndexOf(null) == null }
 
-# Binding an optional method must not change the shared builtin registration.
+# Binding a method must not change the shared builtin registration.
 let requiredAgain = [4, 5].contains
 assert { requiredAgain(5) }
 assert { [1, 2].length == [1, 2].length() }
@@ -411,13 +417,19 @@ func TestAutoCallEligibilityMatchesEmptyCall(t *testing.T) {
 		argType   hm.Type
 		defaulted bool
 		block     bool
-		want      bool
+		// declared as a bare type variable, since become argType: callers
+		// must pass it, but the function can run without it, as it must
+		// where a slot's type makes it optional
+		variable bool
+		want     bool
 	}{
 		{name: "no arguments", want: true},
 		{name: "nullable", argType: IntType, want: true},
 		{name: "required", argType: NonNull(IntType)},
 		{name: "defaulted nullable", argType: IntType, defaulted: true, want: true},
 		{name: "specialized default", argType: NonNull(IntType), defaulted: true, want: true},
+		{name: "nullable variable", argType: IntType, variable: true, want: true},
+		{name: "non-null variable", argType: NonNull(IntType), variable: true},
 		{name: "block", block: true},
 		{name: "optional with block", argType: IntType, block: true},
 	} {
@@ -428,6 +440,9 @@ func TestAutoCallEligibilityMatchesEmptyCall(t *testing.T) {
 			}
 			if tc.defaulted {
 				args.Defaulted = map[string]bool{"x": true}
+			}
+			if tc.variable {
+				args.Required = map[string]bool{"x": true}
 			}
 			ft := hm.NewFnType(args, NonNull(IntType))
 			if tc.block {
@@ -448,9 +463,10 @@ func TestAutoCallEligibilityMatchesEmptyCall(t *testing.T) {
 				require.ErrorContains(t, err, "requires a block argument")
 			} else {
 				require.NoError(t, err)
-				require.Equal(t, tc.want, called)
+				wantCall := tc.want && !tc.variable
+				require.Equal(t, wantCall, called)
 				err = (&FunCall{}).validateRequiredArgumentsInInfer(ft)
-				if tc.want {
+				if wantCall {
 					require.NoError(t, err)
 				} else {
 					require.ErrorContains(t, err, "missing required argument")

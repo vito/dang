@@ -444,23 +444,23 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		argSubs = settled
 	}
 
-	// Required arguments are judged once the given arguments have pinned the
-	// signature's variables, but before omitted ones make theirs nullable:
-	// with `choose(x: a, y: a)`, `choose(1)` misses an Int!.
-	signature := ft
-	if argSubs != nil {
-		signature = ft.Apply(argSubs).(*hm.FunctionType)
-	}
+	// Which arguments a call must pass is up to the callee's declaration,
+	// not to what the given ones make of its variables. It is reported once
+	// those, and the blocks, have been checked. A block failing first may be
+	// for lack of the argument, which would have told the block's types.
+	missing := c.validateRequiredArgumentsInInfer(ft)
+	var missingArg *missingArgumentError
+	untypedBlock := errors.As(missing, &missingArg) && argRecord.Required[missingArg.Name]
 
-	// An omitted argument is null or its default; see omittedParamSubs.
-	omittedSubs, err := c.omittedArgSubs(argRecord, argMapping)
-	if err != nil {
-		return nil, pin.fail(err)
-	}
+	// An argument left to its default may be null; see omittedParamSubs.
+	omittedSubs := c.omittedArgSubs(argRecord, argMapping)
 	if omittedSubs != nil {
 		if argSubs == nil {
 			argSubs = omittedSubs
-		} else if argSubs, err = c.composeOmitted(fits, argSubs, omittedSubs, argRecord, argMapping, signature); err != nil {
+		} else if argSubs, err = c.composeOmitted(fits, argSubs, omittedSubs); err != nil {
+			if missing != nil {
+				return nil, missing
+			}
 			return nil, pin.fail(err)
 		}
 	}
@@ -494,6 +494,9 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 			block := c.Args[i].Value.(*BlockArg)
 			subs, misfit, err := c.inferNamedBlockArg(blockCtx, env, fresh, ft, block, argRecord, k)
 			if err != nil {
+				if untypedBlock {
+					return nil, missing
+				}
 				err = fmt.Errorf("argument %q: %w", k, err)
 				if misfit {
 					err = pin.fail(err)
@@ -534,6 +537,9 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		c.BlockArg.resultHint = c.blockResultHint(ctx, ft)
 		subs, misfit, err := c.inferBlockArg(blockCtx, env, fresh, ft)
 		if err != nil {
+			if untypedBlock && ft.Block() != nil {
+				return nil, missing
+			}
 			if ft.Block() != nil {
 				c.hintNamedBlocks(err, argRecord)
 			}
@@ -560,9 +566,8 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	}
 
 	// Check that all required arguments are provided
-	err = c.validateRequiredArgumentsInInfer(signature)
-	if err != nil {
-		return nil, pin.fail(err)
+	if missing != nil {
+		return nil, missing
 	}
 
 	// Check that a block arg is provided if the function requires one (has
@@ -876,9 +881,6 @@ func (site *callSite) autoCallInstantiated(ctx context.Context, env hm.Env, node
 	if ft, ok := t.(*hm.FunctionType); ok {
 		ft = instantiateCallee(ft)
 		if rec, ok := ft.Arg().(*RecordType); ok {
-			if err := omittedRigidParam(rec, nil); err != nil {
-				return nil, false, err
-			}
 			if subs := omittedParamSubs(rec, nil); subs != nil {
 				ft = ft.Apply(subs).(*hm.FunctionType)
 			}
@@ -982,28 +984,25 @@ func boundMismatch(have, want hm.Type) (hm.ConstraintError, bool) {
 }
 
 // omittedArgSubs makes nullable each flexible variable that types a
-// parameter the call leaves out.
-func (c *FunCall) omittedArgSubs(rec *RecordType, argMapping map[int]string) (hm.Subs, error) {
+// parameter the call leaves to its default.
+func (c *FunCall) omittedArgSubs(rec *RecordType, argMapping map[int]string) hm.Subs {
 	provided := map[string]bool{}
 	for i, arg := range c.Args {
 		provided[c.getArgumentKey(arg, argMapping, i)] = true
 	}
-	if err := omittedRigidParam(rec, provided); err != nil {
-		return nil, NewInferError(err, c)
-	}
-	return omittedParamSubs(rec, provided), nil
+	return omittedParamSubs(rec, provided)
 }
 
 // omittedParamSubs makes nullable each flexible variable that types a
-// parameter in rec not provided: the parameter is then null (or its default,
-// which fits any type the call picks). Without it, `id(v: a): a` called as
-// `id()` would hand null to any a the result is put to, Int! included. Only
-// the callee's own variables are flexible: leaving out a parameter typed by
-// an enclosing declaration's rigid a is an error instead (omittedRigidParam).
+// parameter in rec not provided, and so left to its default: the default may
+// be null, as a constructor's `x: a = null` is, whose x is the field it's
+// stored in. A parameter without a default can't be left out (see
+// RecordType.Required). Nor does this concern a function's `x: a = null`,
+// whose type is a? in its signature (see optionalVarParam).
 func omittedParamSubs(rec *RecordType, provided map[string]bool) hm.Subs {
 	var subs hm.Subs
 	for _, field := range rec.Fields {
-		if provided[field.Key] {
+		if provided[field.Key] || !rec.Defaulted[field.Key] {
 			continue
 		}
 		t, ok := field.Value.Type()
@@ -1012,8 +1011,7 @@ func omittedParamSubs(rec *RecordType, provided map[string]bool) hm.Subs {
 		}
 		tv, ok := t.(hm.TypeVariable)
 		// An enclosing generic function's (or type's) own a can't be made
-		// nullable for one call: leaving out a parameter it types is an
-		// error (see omittedRigidParam).
+		// nullable for one call: the default is an a, whatever that is.
 		if !ok || tv.IsRigid() {
 			continue
 		}
@@ -1023,30 +1021,6 @@ func omittedParamSubs(rec *RecordType, provided map[string]bool) hm.Subs {
 		subs.Add(tv, hm.NullableTypeVariable{TypeVariable: hm.Freshen(tv)})
 	}
 	return subs
-}
-
-// omittedRigidParam returns an error when a parameter in rec not provided
-// has no default and is typed by a bare rigid variable: an enclosing generic
-// function's or type's own a, called from its body (a nested function, a
-// method of the type). That a may stand for a non-null type, and the
-// callee's body takes the parameter for an a, so it can't be handed null:
-// not even by making this call's a nullable, since the body may pass the
-// value to whatever else it closes over that takes an a. A variable that
-// stands for nullable types only is a? there, and may be left out.
-func omittedRigidParam(rec *RecordType, provided map[string]bool) error {
-	for _, field := range rec.Fields {
-		if provided[field.Key] || rec.Defaulted[field.Key] {
-			continue
-		}
-		t, ok := field.Value.Type()
-		if !ok {
-			continue
-		}
-		if tv, ok := t.(hm.TypeVariable); ok && tv.IsRigid() {
-			return fmt.Errorf("missing argument %q: it is %s, a type the enclosing generic declaration's caller picks, which may be non-null, so it can't be left out as null; pass it, or declare it `%s: %s = null`", field.Key, withArticle(tv.String()), field.Key, writtenName(tv))
-		}
-	}
-	return nil
 }
 
 // getArgumentKey determines the argument key for positional or named arguments
@@ -1439,11 +1413,21 @@ func (c *FunCall) validateRequiredArgumentsInInfer(ft *hm.FunctionType) error {
 	// Use the same optionality rule for explicit calls and auto-calling.
 	for _, field := range rt.Fields {
 		if !providedArgs[field.Key] && requiredCallArgument(rt, field) {
-			return NewInferError(fmt.Errorf("missing required argument: %q", field.Key), c)
+			return NewInferError(&missingArgumentError{Name: field.Key}, c)
 		}
 	}
 
 	return nil
+}
+
+// missingArgumentError reports a call that leaves out a parameter it must
+// pass (see requiredCallArgument).
+type missingArgumentError struct {
+	Name string
+}
+
+func (e *missingArgumentError) Error() string {
+	return fmt.Sprintf("missing required argument: %q", e.Name)
 }
 
 func (c *FunCall) Walk(fn func(Node) bool) {
@@ -2580,6 +2564,7 @@ type FieldSelection struct {
 	Alias     string           // GraphQL-style output name; "" means use Name
 	Name      string           // The field actually selected off the receiver
 	Args      Record           // For arguments like repositories(first: 100)
+	Called    bool             `dang:"spelling"` // Written with parentheses, if empty ones; `dang fmt` drops those
 	Selection *ObjectSelection // For nested selections like profile.{{bio, avatar}}
 	Loc       *SourceLocation
 
@@ -3012,6 +2997,12 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 				return nil, NewInferError(fieldNotFoundError(ctx, field.Name, rec), field)
 			}
 			return nil, err
+		}
+		if ft := fnTypeOf(fieldType); field.Called && symbol.keepCallable && ft != nil {
+			// `f()` is a call, where the bare name would be a reference.
+			if err := (&FunCall{Loc: field.Loc}).validateRequiredArgumentsInInfer(ft); err != nil {
+				return nil, err
+			}
 		}
 		field.receiverType, _ = rec.(*Type)
 		field.keepCallable = symbol.keepCallable
@@ -5038,6 +5029,7 @@ func instantiateListMethod(def BuiltinDef, elemType hm.Type) hm.Type {
 		paramType := instantiate(param.Type)
 		args.Add(param.Name, hm.NewScheme(nil, paramType))
 	}
+	args.Required = def.requiredVarParams()
 
 	// Similarly, handle the return type
 	returnType := instantiate(def.ReturnType)
@@ -5097,6 +5089,7 @@ func substituteTypeVar(t hm.Type, tv hm.TypeVariable, replacement hm.Type) hm.Ty
 			newRec.Add(field.Key, hm.NewScheme(nil, newFieldType))
 		}
 		newRec.Directives = typ.Directives
+		newRec.Required = typ.Required
 		return newRec
 	default:
 		return t

@@ -99,9 +99,12 @@ Params(
 )
 ```
 
-A parameter typed by a bare type variable (`TypeVar('a')`) may be left out too,
-where null fits the variable. An implementation always finds a value for every
-parameter: the default, or else `NullValue{}`, never a nil `Value`.
+Without a default, callers may leave out a parameter of a nullable type
+(`IntType`), but not one typed by a bare type variable (`TypeVar('a')`), even
+where null fits the variable. An implementation still can't count on being
+given it: a slot of type `(value: Int): String!` may hold `&toString`, and
+calling the slot may leave `value` out. It always finds a value for every
+parameter, though: the default, or else `NullValue{}`, never a nil `Value`.
 
 ## Type helpers
 
@@ -112,7 +115,8 @@ parameter: the default, or else `NullValue{}`, never a nil `Value`.
 ## Args accessors
 
 `args.Get(name) (Value, bool)`, `args.GetString`, `args.GetInt`, `args.GetBool`,
-`args.GetList`, `args.Require` (panics if missing).
+`args.GetList`, `args.Require` (panics on a name the builtin doesn't declare; an
+argument left out is null or its default).
 
 ## `ToValue` — the single source of truth for Go→Dang
 

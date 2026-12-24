@@ -29,11 +29,12 @@ orEmpty(xs: [a]! = []): [a]! { xs }
 assert { orEmpty == [] }
 assert { orEmpty([1]) == [1] }
 
-# an omitted argument is null
+# `v: a` alone must be passed, so the bare name is a reference; null is an a
 id(v: a): a { v }
 
-assert { id == null }
-assert { id(1) == 1 }
+let same = id
+assert { same(1) == 1 }
+assert { id(null) == null }
 
 # `v: a = null` is an a, or nothing: the body sees an a?, and leaving it out,
 # or passing null, says nothing of a. A non-null argument, or one that may be
@@ -41,6 +42,7 @@ assert { id(1) == 1 }
 opt(v: a = null): [a]! { if (v == null) { [] } else { [v!] } }
 
 assert { opt == [] }
+assert { opt() == [] } #nofmt
 assert { opt(1) == [1] }
 assert { opt(null) == [] }
 

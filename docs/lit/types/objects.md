@@ -104,8 +104,10 @@ Slot("start").combined
 ## Zero-arg auto-construction
 
 Functions and constructors auto-call on bare reference when every parameter
-is nullable or has a default, and no block argument is required.
-`Settings` is therefore the same as `Settings()`:
+is nullable or has a default, and no block argument is required. (An `x: a`
+typed by a type variable doesn't count as nullable; see
+[#optional-type-variable].) `Settings` is therefore the same as
+`Settings()`:
 
 ```dang
 type Settings {

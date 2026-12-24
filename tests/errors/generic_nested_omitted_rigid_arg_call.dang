@@ -8,5 +8,5 @@ type Sink[a] {
 # Int! for outer(1, si) with a Sink[Int!]!.
 outer[a](x: a, s: Sink[a]!): Int! {
   g(v: a): Int! { s.take(v) }
-  g
+  g() #nofmt
 }

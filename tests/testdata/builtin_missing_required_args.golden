@@ -1,51 +1,208 @@
-4 inference errors:
+16 inference errors:
 
 Error 1:
-[1m[31mError:[0m missing required argument: "element"
-  [2m[34m--> errors/builtin_missing_required_args.dang:2:13[0m
+[1m[31mError:[0m missing required argument: "value"
+  [2m[34m--> errors/builtin_missing_required_args.dang:3:13[0m
  [2m    |[0m
- [2m  1 | # A builtin's argument may be left out only where null fits its type.[0m
- [2m[34m[1m  2 | [0mlet found = [1, 2, 3].contains() #nofmt
-[2m                   [31m^^^^^^^^^^^^^^^^^^^^[0m
- [2m  3 | let index = [1, 2, 3].indexOf() #nofmt[0m
- [2m  4 | let entries = ["a": 1].with("b")[0m
+ [2m  1 | # A builtin's parameter typed by a bare type variable must be passed, even[0m
+ [2m  2 | # where null would fit what the variable has become. #nofmt keeps the `()`.[0m
+ [2m[34m[1m  3 | [0mlet shown = toString() #nofmt
+[2m                   [31m^^^^^^^^^^[0m
+ [2m  4 | let printed = print() #nofmt[0m
+ [2m  5 | let json = JSON.encode() #nofmt[0m
  [2m    |[0m
 
 
 Error 2:
-[1m[31mError:[0m missing required argument: "element"
-  [2m[34m--> errors/builtin_missing_required_args.dang:3:13[0m
+[1m[31mError:[0m missing required argument: "value"
+  [2m[34m--> errors/builtin_missing_required_args.dang:4:15[0m
  [2m    |[0m
- [2m  1 | # A builtin's argument may be left out only where null fits its type.[0m
- [2m  2 | let found = [1, 2, 3].contains() #nofmt[0m
- [2m[34m[1m  3 | [0mlet index = [1, 2, 3].indexOf() #nofmt
-[2m                   [31m^^^^^^^^^^^^^^^^^^^[0m
- [2m  4 | let entries = ["a": 1].with("b")[0m
- [2m  5 | let sum: Int! = [1, 2].reduce { acc, x => x }[0m
+ [2m  2 | # where null would fit what the variable has become. #nofmt keeps the `()`.[0m
+ [2m  3 | let shown = toString() #nofmt[0m
+ [2m[34m[1m  4 | [0mlet printed = print() #nofmt
+[2m                     [31m^^^^^^^[0m
+ [2m  5 | let json = JSON.encode() #nofmt[0m
+ [2m  6 | let sorted = JSON.encode(sortKeys: true)[0m
  [2m    |[0m
 
 
 Error 3:
 [1m[31mError:[0m missing required argument: "value"
-  [2m[34m--> errors/builtin_missing_required_args.dang:4:15[0m
+  [2m[34m--> errors/builtin_missing_required_args.dang:5:12[0m
  [2m    |[0m
- [2m  2 | let found = [1, 2, 3].contains() #nofmt[0m
- [2m  3 | let index = [1, 2, 3].indexOf() #nofmt[0m
- [2m[34m[1m  4 | [0mlet entries = ["a": 1].with("b")
-[2m                     [31m^^^^^^^^^^^^^^^^^^[0m
- [2m  5 | let sum: Int! = [1, 2].reduce { acc, x => x }[0m
- [2m  6 | [0m
+ [2m  3 | let shown = toString() #nofmt[0m
+ [2m  4 | let printed = print() #nofmt[0m
+ [2m[34m[1m  5 | [0mlet json = JSON.encode() #nofmt
+[2m                  [31m^^^^^^^^^^^^^[0m
+ [2m  6 | let sorted = JSON.encode(sortKeys: true)[0m
+ [2m  7 | let yaml = YAML.encode() #nofmt[0m
  [2m    |[0m
 
 
 Error 4:
-[1m[31mError:[0m cannot use Int as Int!
-  [2m[34m--> errors/builtin_missing_required_args.dang:5:17[0m
+[1m[31mError:[0m missing required argument: "value"
+  [2m[34m--> errors/builtin_missing_required_args.dang:6:14[0m
  [2m    |[0m
- [2m  3 | let index = [1, 2, 3].indexOf() #nofmt[0m
- [2m  4 | let entries = ["a": 1].with("b")[0m
- [2m[34m[1m  5 | [0mlet sum: Int! = [1, 2].reduce { acc, x => x }
+ [2m  4 | let printed = print() #nofmt[0m
+ [2m  5 | let json = JSON.encode() #nofmt[0m
+ [2m[34m[1m  6 | [0mlet sorted = JSON.encode(sortKeys: true)
+[2m                    [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  7 | let yaml = YAML.encode() #nofmt[0m
+ [2m  8 | let toml = TOML.encode() #nofmt[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m missing required argument: "value"
+  [2m[34m--> errors/builtin_missing_required_args.dang:7:12[0m
+ [2m    |[0m
+ [2m  5 | let json = JSON.encode() #nofmt[0m
+ [2m  6 | let sorted = JSON.encode(sortKeys: true)[0m
+ [2m[34m[1m  7 | [0mlet yaml = YAML.encode() #nofmt
+[2m                  [31m^^^^^^^^^^^^^[0m
+ [2m  8 | let toml = TOML.encode() #nofmt[0m
+ [2m  9 | [0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m missing required argument: "value"
+  [2m[34m--> errors/builtin_missing_required_args.dang:8:12[0m
+ [2m    |[0m
+ [2m  6 | let sorted = JSON.encode(sortKeys: true)[0m
+ [2m  7 | let yaml = YAML.encode() #nofmt[0m
+ [2m[34m[1m  8 | [0mlet toml = TOML.encode() #nofmt
+[2m                  [31m^^^^^^^^^^^^^[0m
+ [2m  9 | [0m
+ [2m 10 | let present: [Int!]! = [1, 2, 3][0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m missing required argument: "element"
+  [2m[34m--> errors/builtin_missing_required_args.dang:11:13[0m
+ [2m    |[0m
+ [2m  9 | [0m
+ [2m 10 | let present: [Int!]! = [1, 2, 3][0m
+ [2m[34m[1m 11 | [0mlet found = present.contains() #nofmt
+[2m                   [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 12 | let index = present.indexOf() #nofmt[0m
+ [2m 13 | [0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m missing required argument: "element"
+  [2m[34m--> errors/builtin_missing_required_args.dang:12:13[0m
+ [2m    |[0m
+ [2m 10 | let present: [Int!]! = [1, 2, 3][0m
+ [2m 11 | let found = present.contains() #nofmt[0m
+ [2m[34m[1m 12 | [0mlet index = present.indexOf() #nofmt
+[2m                   [31m^^^^^^^^^^^^^^^^^[0m
+ [2m 13 | [0m
+ [2m 14 | let nullable: [Int]! = [1, null, 3][0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m missing required argument: "element"
+  [2m[34m--> errors/builtin_missing_required_args.dang:15:17[0m
+ [2m    |[0m
+ [2m 13 | [0m
+ [2m 14 | let nullable: [Int]! = [1, null, 3][0m
+ [2m[34m[1m 15 | [0mlet foundNull = nullable.contains() #nofmt
+[2m                       [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 16 | let indexNull = nullable.indexOf() #nofmt[0m
+ [2m 17 | [0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m missing required argument: "element"
+  [2m[34m--> errors/builtin_missing_required_args.dang:16:17[0m
+ [2m    |[0m
+ [2m 14 | let nullable: [Int]! = [1, null, 3][0m
+ [2m 15 | let foundNull = nullable.contains() #nofmt[0m
+ [2m[34m[1m 16 | [0mlet indexNull = nullable.indexOf() #nofmt
+[2m                       [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 17 | [0m
+ [2m 18 | let entries = ["a": 1].with("b")[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m missing required argument: "value"
+  [2m[34m--> errors/builtin_missing_required_args.dang:18:15[0m
+ [2m    |[0m
+ [2m 16 | let indexNull = nullable.indexOf() #nofmt[0m
+ [2m 17 | [0m
+ [2m[34m[1m 18 | [0mlet entries = ["a": 1].with("b")
+[2m                     [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 19 | let nullableMap: Map[Int]! = ["a": 1][0m
+ [2m 20 | let nullableEntries = nullableMap.with("b")[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m missing required argument: "value"
+  [2m[34m--> errors/builtin_missing_required_args.dang:20:23[0m
+ [2m    |[0m
+ [2m 18 | let entries = ["a": 1].with("b")[0m
+ [2m 19 | let nullableMap: Map[Int]! = ["a": 1][0m
+ [2m[34m[1m 20 | [0mlet nullableEntries = nullableMap.with("b")
+[2m                             [31m^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 21 | [0m
+ [2m 22 | let sum: Int! = [1, 2].reduce { acc, x => x }[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m missing required argument: "initial"
+  [2m[34m--> errors/builtin_missing_required_args.dang:22:17[0m
+ [2m    |[0m
+ [2m 20 | let nullableEntries = nullableMap.with("b")[0m
+ [2m 21 | [0m
+ [2m[34m[1m 22 | [0mlet sum: Int! = [1, 2].reduce { acc, x => x }
 [2m                       [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
- [2m  6 | [0m
+ [2m 23 | let kept = [1].reduce { acc, x => acc }[0m
+ [2m 24 | let keptEntry = ["a": 1].reduce { acc, k, v => acc }[0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m missing required argument: "initial"
+  [2m[34m--> errors/builtin_missing_required_args.dang:23:12[0m
+ [2m    |[0m
+ [2m 21 | [0m
+ [2m 22 | let sum: Int! = [1, 2].reduce { acc, x => x }[0m
+ [2m[34m[1m 23 | [0mlet kept = [1].reduce { acc, x => acc }
+[2m                  [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 24 | let keptEntry = ["a": 1].reduce { acc, k, v => acc }[0m
+ [2m 25 | [0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m missing required argument: "initial"
+  [2m[34m--> errors/builtin_missing_required_args.dang:24:17[0m
+ [2m    |[0m
+ [2m 22 | let sum: Int! = [1, 2].reduce { acc, x => x }[0m
+ [2m 23 | let kept = [1].reduce { acc, x => acc }[0m
+ [2m[34m[1m 24 | [0mlet keptEntry = ["a": 1].reduce { acc, k, v => acc }
+[2m                       [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 25 | [0m
+ [2m 26 | # the block fails to check for lack of the argument, which is what to report[0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m missing required argument: "initial"
+  [2m[34m--> errors/builtin_missing_required_args.dang:27:13[0m
+ [2m    |[0m
+ [2m 25 | [0m
+ [2m 26 | # the block fails to check for lack of the argument, which is what to report[0m
+ [2m[34m[1m 27 | [0mlet added = [1].reduce { acc, x => acc + x }
+[2m                   [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 28 | [0m
  [2m    |[0m
 

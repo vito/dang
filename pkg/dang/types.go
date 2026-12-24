@@ -605,6 +605,12 @@ type RecordType struct {
 	// Defaulted names the fields, as a function's parameters, that have a
 	// default value.
 	Defaulted map[string]bool
+	// Required names the fields, as a function's parameters, that callers
+	// must pass although their type may be nullable: those declared as a
+	// bare type variable, without a default. It is kept apart from the type
+	// because the variable may since have become one that null fits: in a
+	// call where `x: a` is an Int, x is no more optional than it was.
+	Required map[string]bool
 	// Blocks names the fields, as a function's parameters, that are named
 	// block parameters: passed by name only, and as a block literal.
 	Blocks map[string]bool
@@ -730,6 +736,21 @@ func defaultedParams(args []*FieldDecl) map[string]bool {
 	return out
 }
 
+// requiredVarParams names the parameters among args declared as a bare type
+// variable, `x: a`, without a default (see RecordType.Required).
+func requiredVarParams(args []*FieldDecl) map[string]bool {
+	var out map[string]bool
+	for _, a := range args {
+		if _, isVar := a.Type_.(VariableTypeNode); isVar && a.Value == nil {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[a.Name.Name] = true
+		}
+	}
+	return out
+}
+
 var _ hm.Env = (*RecordType)(nil)
 
 func (t *RecordType) SchemeOf(key string) (*hm.Scheme, bool) {
@@ -751,6 +772,7 @@ func (t *RecordType) Clone() hm.Env {
 	retVal.Fields = ts
 	retVal.Directives = t.Directives
 	retVal.Defaulted = t.Defaulted
+	retVal.Required = t.Required
 	retVal.Blocks = t.Blocks
 	retVal.Trailing = t.Trailing
 	// Clone doc strings map
@@ -785,6 +807,7 @@ func (t *RecordType) Apply(subs hm.Subs) hm.Substitutable {
 	dup.Directives = t.Directives
 	dup.DocStrings = t.DocStrings
 	dup.Defaulted = t.Defaulted
+	dup.Required = t.Required
 	dup.Blocks = t.Blocks
 	dup.Trailing = t.Trailing
 	return dup
@@ -1179,6 +1202,7 @@ func (t FunTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	argsRec.Directives = directives
 	argsRec.DocStrings = docStrings
 	argsRec.Defaulted = defaultedParams(t.Args)
+	argsRec.Required = requiredVarParams(t.Args)
 	markBlockParams(argsRec, t.Args, trailing)
 
 	// Create function type with optional block parameter

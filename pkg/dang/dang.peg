@@ -327,6 +327,7 @@ FieldSelection <- alias:(a:(Id / ReservedName) ColonToken _ { return a, nil })? 
     Alias: aliasStr,
     Name: name.(string),
     Args: argRecord,
+    Called: args != nil,
     Selection: sel,
     Loc: c.Loc(),
   }, nil

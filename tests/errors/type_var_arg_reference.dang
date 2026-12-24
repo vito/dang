@@ -1,0 +1,28 @@
+# A bare name whose `x: a` must be passed is a reference to the function, not a
+# call of it, so it isn't the result.
+id(v: a): a { v }
+
+let function: Int = id
+let builtin: String! = toString
+let static: String! = JSON.encode
+
+let nullable: [Int]! = [1, null, 3]
+let element: Boolean! = nullable.contains
+let index: Int = nullable.indexOf
+
+# Taken for a call, this would return the method as a Boolean!.
+has(xs: [a]!): Boolean! { xs.contains }
+
+type Box[a] {
+  value: a
+
+  holds(x: a): Boolean! { x == value }
+
+  own: Boolean! { holds }
+}
+
+let constructor: Box[Int]! = Box
+
+let box: Box[Int]! = Box(null)
+let method: Boolean! = box.holds
+let selected: Boolean! = box.{{holds}}.holds

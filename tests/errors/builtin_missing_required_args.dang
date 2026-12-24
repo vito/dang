@@ -1,5 +1,27 @@
-# A builtin's argument may be left out only where null fits its type.
-let found = [1, 2, 3].contains() #nofmt
-let index = [1, 2, 3].indexOf() #nofmt
+# A builtin's parameter typed by a bare type variable must be passed, even
+# where null would fit what the variable has become. #nofmt keeps the `()`.
+let shown = toString() #nofmt
+let printed = print() #nofmt
+let json = JSON.encode() #nofmt
+let sorted = JSON.encode(sortKeys: true)
+let yaml = YAML.encode() #nofmt
+let toml = TOML.encode() #nofmt
+
+let present: [Int!]! = [1, 2, 3]
+let found = present.contains() #nofmt
+let index = present.indexOf() #nofmt
+
+let nullable: [Int]! = [1, null, 3]
+let foundNull = nullable.contains() #nofmt
+let indexNull = nullable.indexOf() #nofmt
+
 let entries = ["a": 1].with("b")
+let nullableMap: Map[Int]! = ["a": 1]
+let nullableEntries = nullableMap.with("b")
+
 let sum: Int! = [1, 2].reduce { acc, x => x }
+let kept = [1].reduce { acc, x => acc }
+let keptEntry = ["a": 1].reduce { acc, k, v => acc }
+
+# the block fails to check for lack of the argument, which is what to report
+let added = [1].reduce { acc, x => acc + x }

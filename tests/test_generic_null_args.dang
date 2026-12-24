@@ -189,9 +189,9 @@ let firster: Firster! = ByIndex
 let noneFirst: Int = firster.first([] :: [Int!]!)
 assert { noneFirst == null }
 
-# a nested function's omitted argument typed by the enclosing a
+# a nested function's optional argument typed by the enclosing a
 orFallback[a](x: a!): a! {
-  g(v: a): a { v }
+  g(v: a = null): a { v }
   let y = g
   if (y != null) { y } else { x }
 }

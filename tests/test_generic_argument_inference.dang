@@ -405,12 +405,12 @@ interface OptionalPair {
 }
 
 type ExtraArgument {
-  make[a](x: a, y: a): [a]! { [x, y] }
+  make[a](x: a, y: a = x): [a]! { [x, y] }
 }
 
 let optional: OptionalPair! = ExtraArgument
 let result = optional.make("hi")
-assert { result == ["hi", null] }
+assert { result == ["hi", "hi"] }
 assert {
   case (result) {
     xs: [String!]! => false
