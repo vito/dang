@@ -1,0 +1,7 @@
+# Spreading a fragment that isn't declared.
+
+import Test
+
+fragment UserBits on User {{name}}
+
+let u = primaryUser.{{...UserBitz}}

@@ -490,10 +490,25 @@ func planGenericSuper(ctx context.Context, env hm.Env, fresh hm.Fresher, sub, su
 	if err != nil {
 		return nil, err
 	}
-	// Widening or narrowing sub must preserve this interface view. Even
-	// an empty interface is nominal in its arguments; its members alone
-	// cannot tell us whether the declaration is sound.
-	walkVariance(inst, hm.Covariant, func(v hm.TypeVariable, use varianceUse) bool {
+	check := implementsCheck{sub: sub, inst: inst.(*Type), sym: sym}
+	if err := check.validate(); err != nil {
+		return nil, err
+	}
+	return check.inst.typeArgs, nil
+}
+
+type implementsCheck struct {
+	sub, inst *Type
+	sym       *Symbol
+}
+
+// Widening or narrowing sub must preserve this interface view. Even
+// an empty interface is nominal in its arguments; its members alone
+// cannot tell us whether the declaration is sound.
+func (c implementsCheck) validate() error {
+	sub, inst, sym := c.sub, c.inst, c.sym
+	var err error
+	pending := walkVariance(inst, hm.Covariant, func(v hm.TypeVariable, use varianceUse) bool {
 		i := slices.Index(sub.typeParams, v)
 		if i < 0 {
 			err = NewInferError(fmt.Errorf("%s can't implement %s: %s is not a type parameter of %s", sub, inst, v, sub), sym)
@@ -506,10 +521,12 @@ func planGenericSuper(ctx context.Context, env hm.Env, fresh hm.Fresher, sub, su
 		}
 		return true
 	})
-	if err != nil {
-		return nil, err
+	if err == nil && pending != nil {
+		// One unknown record is enough: its completion rechecks the
+		// whole clause and may wait on the next record in turn.
+		pending.pendingImplements = append(pending.pendingImplements, c)
 	}
-	return inst.(*Type).typeArgs, nil
+	return err
 }
 
 // inferTypeArgs resolves the type arguments written for a type reference,

@@ -1,0 +1,11 @@
+[1m[31mError:[0m Local can't implement Slot[Shape!]: t is not a type parameter of Local
+  [2m[34m--> errors/implements_local_fragment_free_variable.dang:11:25[0m
+ [2m    |[0m
+ [2m  9 | # The same shape is already inferred when this clause is read.[0m
+ [2m 10 | probe: Int! {[0m
+ [2m[34m[1m 11 | [0m  type Local implements Slot[Shape!] {}
+[2m                               [31m^^^^[0m
+ [2m 12 |   1[0m
+ [2m 13 | }[0m
+ [2m    |[0m
+

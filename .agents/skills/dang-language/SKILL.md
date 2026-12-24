@@ -52,6 +52,8 @@ Four ideas the rest of the language hangs on:
   query (lazy; sent when forced). Fields can be aliased (`user.{{full: name}}`). It
   is the same `{{ }}` construct as a record literal; every `{{ }}` evaluates its
   fields concurrently, so a field can't write state declared outside it.
+  **Named fragments** reuse a selection body: `fragment Bits on User {{name}}`,
+  spread as `user.{{...Bits, age}}`, expanded at compile time (still one query).
 - **`#` comments, no `//`**; docstrings are real `"""..."""` strings before a
   declaration. Record literals use **double braces** `{{ ... }}`.
 - **Strings: the delimiter decides** — `"..."`/`"""..."""` process escapes and
@@ -106,7 +108,7 @@ Load the reference file that matches the question:
 | `reference/objects.md` | **fields** & `let`, **functions** & `&fn` refs, **blocks** & control-flow handoff, **`type` objects** & constructors (`new`), `self`, computed fields, **mutation / copy-on-write** and its compile-time rules (immutable top-level bindings and statics, closures that write their scope can't escape, `{{ }}` fields can't write outside themselves, defaults see only values), **interfaces** & **unions** + variance |
 | `reference/control-flow.md` | `if`/`else`, `case` (value + type patterns), `loop`, `break`/`continue`/`return`, **errors** (`raise`, the postfix `rescue` operator, the `Error` interface, when to raise vs. return null) |
 | `reference/stdlib.md` | top-level builtins (`assert`/`print`/`loop`/`toString`/`Path`/`Regexp`), **`String!` methods** (incl. regex/`Match`, base64, `truncate`, `slice`, `padLeft(w, "0")`, `toInt`), **`Path` scalar + methods**, **list `[T]!` methods** (incl. `find`, `indexOf`, `flatMap`, `sum`, `max`/`maxBy`, `compact`, `Int.range`), **`Map[T]!` methods**, empty-literal inference, **`JSON`/`YAML`/`TOML` codec scalars** (validated text; `encode`/`decode`), `Random`, `UUID`, error types |
-| `reference/graphql.md` | **GraphQL interop** (selection, inline fragments, laziness/forcing, mutations), **modules** & directory modules, **`dang.toml`**, `import`, shadowing, **directives** |
+| `reference/graphql.md` | **GraphQL interop** (selection, inline fragments, **named fragments** (`fragment … on … {{ }}`, `...Name`, `depth`), laziness/forcing, mutations), **modules** & directory modules, **`dang.toml`**, `import`, shadowing, **directives** |
 | `reference/cli.md` | the `dang` CLI, `dang fmt`, the REPL and its `:` commands, exit codes, LSP/editor integration |
 
 When writing non-trivial `.dang` code, the most load-bearing files are

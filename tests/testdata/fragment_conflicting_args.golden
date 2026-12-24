@@ -1,0 +1,11 @@
+[1m[31mError:[0m field "posts" is selected twice with different arguments (here, and in fragment Recent spread at fragment_conflicting_args.dang:8:3); alias one of them
+  [2m[34m--> errors/fragment_conflicting_args.dang:9:3[0m
+ [2m    |[0m
+ [2m  7 | let u = primaryUser.{{[0m
+ [2m  8 |   ...Recent,[0m
+ [2m[34m[1m  9 | [0m  posts(first: 5).{{posts.{{title}}}}
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 10 | }}[0m
+ [2m 11 | [0m
+ [2m    |[0m
+

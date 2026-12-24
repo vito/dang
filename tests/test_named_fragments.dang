@@ -1,0 +1,157 @@
+# Named fragments: a selection body declared once and spread into
+# selections with `...Name`, expanded at compile time into the fields it
+# stands for.
+
+import Test
+
+fragment UserBits on User {{name, handle: id}}
+
+# Basic spread, with the fragment's alias carried over.
+let john = primaryUser.{{...UserBits}}
+assert { john.name == "John Doe" }
+assert { john.handle == ("User:1" :: ID!) }
+
+# Spreads mix with sibling fields; keys stay in order of first occurrence.
+let jane = user(id: "User:2")!.{{...UserBits, age}}
+assert { jane.name == "Jane Smith" }
+assert { jane.age == 25 }
+assert {
+  JSON.encode(jane) == JSON.encode({{
+    name: "Jane Smith",
+    handle: "User:2",
+    age: 25
+  }})
+}
+
+# A field selected again beside a spread merges with it.
+assert { primaryUser.{{...UserBits, name}} == john }
+
+# Plain selections merge a field selected twice the same way, as a GraphQL
+# server does.
+let merged = secondaryUser.{{manager.{{name}}, manager.{{id}}}}
+assert { merged.manager!.name == "John Doe" }
+assert { merged.manager!.id == ("User:1" :: ID!) }
+
+# Two spreads of one fragment give one record type: their results compare,
+# and unify in a list.
+let other = user(id: "User:1")!.{{...UserBits}}
+assert { other == john }
+assert { [other, john].length == 2 }
+
+# A list receiver applies the fragment to each element.
+assert { users.{{...UserBits}}.map { u => u.name } == ["John Doe", "Jane Smith"] }
+
+# Field arguments are expressions of the fragment's declaration: pageSize is
+# read where Recent is declared, not where it is spread.
+let pageSize = 2
+
+fragment Recent on User {{
+  name,
+  posts(first: pageSize).{{posts.{{title}}}}
+}}
+
+let recentTitles(pageSize: Int!): [String!]! {
+  primaryUser.{{...Recent}}.posts.posts.map { p => p.title }
+}
+
+assert { recentTitles(5) == ["First Post", "Third Post"] }
+
+# Spreads go in nested selections, and fragments spread other fragments.
+fragment PostBits on Post {{title, author.{{...UserBits}}}}
+
+let feed = posts(limit: 2).{{...PostBits}}
+assert { feed[0].title == "First Post" }
+assert { feed[1].author.name == "Jane Smith" }
+
+let profile = primaryUser.{{name, posts(first: 1).{{posts.{{...PostBits}}}}}}
+assert { profile.posts.posts[0].author.handle == ("User:1" :: ID!) }
+
+# A fragment on an interface spreads into its implementers.
+fragment NodeId on Node {{id}}
+
+let second = users.{{...NodeId, name}}[1]
+assert { second.id == ("User:2" :: ID!) }
+assert { second.name == "Jane Smith" }
+
+# Inside an inline fragment, the fragment's type narrows explicitly.
+let hits = search(query: "John").{{
+  ... on User {{ ...UserBits }}
+  ... on Post {{ title }}
+}}
+let first = case (hits[0]) {
+  u: User! => u.name
+  else => "none"
+}
+assert { first == "John Doe" }
+
+# A fragment may spread itself, down to its depth.
+fragment Chain on User depth 3 {{name, manager.{{...Chain}}}}
+
+let chain = secondaryUser.{{...Chain}}
+assert { chain.name == "Jane Smith" }
+assert { chain.manager!.name == "John Doe" }
+assert { chain.manager!.manager == null }
+
+# The fragment's name is the type of what it selects.
+let describe(u: UserBits!): String! { "${u.name} (${u.handle})" }
+
+assert { describe(john) == "John Doe (User:1)" }
+assert { users.{{...UserBits}}.map { u => describe(u) }[1] == "Jane Smith (User:2)" }
+
+let deep: Chain! = chain
+assert { deep.manager!.name == "John Doe" }
+
+# A fragment declared in a function sees its locals.
+let titlesUpTo(n: Int!): [String!]! {
+  fragment Some on PostConnection {{posts.{{title}}}}
+  fragment Limited on User {{posts(first: n).{{...Some}}}}
+  primaryUser.{{...Limited}}.posts.posts.map { p => p.title }
+}
+
+assert { titlesUpTo(1) == ["First Post"] }
+assert { titlesUpTo(3) == ["First Post", "Third Post", "Fourth Post"] }
+
+# Fragments work on Dang-native values too, with the same results.
+type Person {
+  name: String!
+  id: String!
+  manager: Person
+}
+
+fragment PersonBits on Person {{name, handle: id}}
+fragment PersonChain on Person depth 3 {{name, manager.{{...PersonChain}}}}
+
+let boss = Person(name: "John Doe", id: "User:1", manager: null)
+let worker = Person(name: "Jane Smith", id: "User:2", manager: boss)
+assert { JSON.encode(boss.{{...PersonBits}}) == JSON.encode(john) }
+assert { JSON.encode(worker.{{...PersonChain}}) == JSON.encode(chain) }
+
+# Top-level fragments are hoisted like types: used before they are declared,
+# on a type declared after them.
+let petLine(p: PetBits!): String! { p.name + " says " + p.sound }
+
+let rex: PetBits! = Pet(name: "Rex").{{...PetBits}}
+
+fragment PetBits on Pet {{name, sound}}
+
+type Pet {
+  name: String!
+
+  sound: String! { "woof" }
+}
+
+assert { petLine(rex) == "Rex says woof" }
+
+# A type declared above a fragment reads its record through a function's
+# declared result: the fragment is checked first all the same.
+type Badge {
+  label: String! { badgeOf.who }
+}
+
+fragment BadgeBits on User {{who: name}}
+
+let badgeOf: BadgeBits! { primaryUser.{{...BadgeBits}} }
+
+assert { Badge.label == "John Doe" }
+
+print("named fragments tests passed!")

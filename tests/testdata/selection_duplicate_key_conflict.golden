@@ -1,0 +1,10 @@
+[1m[31mError:[0m key "name" selects two fields, name and id (here, and at selection_duplicate_key_conflict.dang:6:23); alias one of them
+  [2m[34m--> errors/selection_duplicate_key_conflict.dang:6:29[0m
+ [2m    |[0m
+ [2m  4 | import Test[0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0mlet u = primaryUser.{{name, name: id}}
+[2m                                   [31m^^^^^^^^[0m
+ [2m  7 | [0m
+ [2m    |[0m
+

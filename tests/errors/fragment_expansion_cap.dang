@@ -1,0 +1,10 @@
+# Several self-spreads multiply: an expansion beyond the cap fails to
+# compile instead of building an enormous query.
+
+import Test
+
+fragment Tree on User depth 16 {{
+  name,
+  manager.{{...Tree}},
+  boss: manager.{{...Tree}}
+}}

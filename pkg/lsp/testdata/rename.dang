@@ -15,3 +15,8 @@ add
 let occurrences = 10
 
 occurrences + occurrences + occurrences # test: ^grn<C-u>bar<CR> => ┃bar + bar + bar
+
+# fragment rename (Person is declared in gd.dang)
+fragment Renamable on Person {{name}}
+
+let renamed = Person(name: "a", age: 1).{{...Renamable}} # test: ^fRgrn<C-u>Bits<CR> => .{{...┃Bits}}
