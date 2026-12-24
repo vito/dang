@@ -90,6 +90,37 @@ type Countdown[t] {
 Countdown(1).again(3)
 ```
 
+A parameter with a default that is an `a`, `x: a = held`, takes an `a` or
+nothing from its callers just the same. But as leaving it out, or passing
+`null`, selects the default, the body sees `x` as an `a`:
+
+```dang
+type Shelf[t] {
+  held: t
+
+  take(x: t = held): t { x }
+
+  get(x: t): t { x }
+}
+
+let shelf = Shelf(3)
+let nobody: Int = null
+
+[shelf.take, shelf.take(nobody), shelf.take(5)]
+```
+
+So `&shelf.take` is an `(x: Int): Int!`, where `&shelf.get` is an
+`(x: Int!): Int!`. A function that needs its argument can't replace one whose
+callers may leave it out:
+
+```dang-failure
+let swapped = &shelf.take
+swapped = &shelf.get
+```
+
+The same goes for a generic type's constructor, where a field is declared
+`x: a = y`.
+
 A signature that writes `a!` somewhere has `a!` for the non-null values, so
 its bare `a` may be null, for the caller and in the body alike. The body may
 then produce null where an `a` is wanted, and callers get a possibly-null
@@ -474,6 +505,30 @@ Covariant instances join where their arguments do: `cmds` is a
 
 ```dang-failure
 let back: Cmd[Add!]! = general
+```
+
+Functions are type arguments like any other. `&shelf.take`, which has a
+default for its argument, and `&shelf.get`, which needs one, have different
+types (see [#optional-type-variable]), so an invariant type holding one has no
+type in common with one holding the other:
+
+```dang-failure
+type Pinned[a] {
+  value: a
+}
+
+[Pinned(&shelf.take), Pinned(&shelf.get)]
+```
+
+With a `+a`, the two join as the functions do, at a function that needs its
+argument:
+
+```dang
+type Holds[+a] {
+  value: a
+}
+
+[Holds(&shelf.take), Holds(&shelf.get)].map { h => h.value(5) }
 ```
 
 A parameter marked `-` is *contravariant*, the other way round: a

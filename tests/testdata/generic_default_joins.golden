@@ -1,78 +1,145 @@
-6 inference errors:
+11 inference errors:
 
 Error 1:
-[1m[31mError:[0m cannot use (x: Int!): Int! as ((x: Int): Int!)?
-  [2m[34m--> errors/generic_default_joins.dang:31:16[0m
+[1m[31mError:[0m unify index 1: no common type between Held[(x: Int): Int!]! and Held[(x: Int!): Int!]!; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [Held[(x: Int!): Int!]!]! = [...]`
+  [2m[34m--> errors/generic_default_joins.dang:24:48[0m
  [2m    |[0m
- [2m 29 | [0m
- [2m 30 | let maybe = if (yes) { &b.dflt } else { null }[0m
- [2m[34m[1m 31 | [0mlet fallback = &maybe ?? &b.get
-[2m                      [31m^^^^^^^^^^^^^^^^[0m
- [2m 32 | [0m
- [2m 33 | # Neither stands in for the other.[0m
+ [2m 22 | [0m
+ [2m 23 |   # Nor does it matter where the join is: before the type, or in it.[0m
+ [2m[34m[1m 24 | [0m  joined(b: Box[Int!]!): Int! { [Held(&b.get), Held(&b.dflt)].length }
+[2m                                                      [31m^^^^^^^^^^^^^[0m
+ [2m 25 | }[0m
+ [2m 26 | [0m
  [2m    |[0m
 
 
 Error 2:
-[1m[31mError:[0m unify index 1: no common type between Held[(x: Int!): Int!]! and Held[(x: Int): Int!]!; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [Held[(x: Int!): Int!]!]! = [...]`
-  [2m[34m--> errors/generic_default_joins.dang:24:17[0m
+[1m[31mError:[0m cannot use (x: Int!): Int! as ((x: Int): Int!)?
+  [2m[34m--> errors/generic_default_joins.dang:64:16[0m
  [2m    |[0m
- [2m 22 | let yes = b.held == 3[0m
- [2m 23 | [0m
- [2m[34m[1m 24 | [0m[Held(&b.dflt), Held(&b.get)].map { h => h.value(5) }
-[2m                       [31m^^^^^^^^^^^^[0m
- [2m 25 | [Held(&b.get), Held(&b.dflt)].map { h => h.value(5) }[0m
- [2m 26 | [0m
+ [2m 62 | [0m
+ [2m 63 | let maybe = if (yes) { &b.dflt } else { null }[0m
+ [2m[34m[1m 64 | [0mlet fallback = &maybe ?? &b.get
+[2m                      [31m^^^^^^^^^^^^^^^^[0m
+ [2m 65 | [0m
+ [2m 66 | let runs = Runs(&b.dflt).set { g => g() } #nofmt[0m
  [2m    |[0m
 
 
 Error 3:
-[1m[31mError:[0m unify index 1: no common type between Held[(x: Int): Int!]! and Held[(x: Int!): Int!]!; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [Held[(x: Int!): Int!]!]! = [...]`
-  [2m[34m--> errors/generic_default_joins.dang:25:16[0m
+[1m[31mError:[0m unify index 1: no common type between Src[(x: Int!): Int!]! and Src[(x: Int): Int!]!; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [Src[(x: Int!): Int!]!]! = [...]`
+  [2m[34m--> errors/generic_default_joins.dang:67:24[0m
  [2m    |[0m
- [2m 23 | [0m
- [2m 24 | [Held(&b.dflt), Held(&b.get)].map { h => h.value(5) }[0m
- [2m[34m[1m 25 | [0m[Held(&b.get), Held(&b.dflt)].map { h => h.value(5) }
-[2m                      [31m^^^^^^^^^^^^^[0m
- [2m 26 | [0m
- [2m 27 | # a record is one type too[0m
+ [2m 65 | [0m
+ [2m 66 | let runs = Runs(&b.dflt).set { g => g() } #nofmt[0m
+ [2m[34m[1m 67 | [0mlet srcs = [src(runs), src(Runs(&b.get))]
+[2m                              [31m^^^^^^^^^^^^^^^^^[0m
+ [2m 68 | let srcEither = if (yes) { src(runs) } else { src(Runs(&b.get)) }[0m
+ [2m 69 | runWith(srcEither, &b.get)[0m
  [2m    |[0m
 
 
 Error 4:
-[1m[31mError:[0m unify index 1: no common type between {f: (x: Int!): Int!}! and {f: (x: Int): Int!}!; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [{f: (x: Int!): Int!}!]! = [...]`
-  [2m[34m--> errors/generic_default_joins.dang:28:18[0m
+[1m[31mError:[0m unify index 1: no common type between Held[(x: Int!): Int!]! and Held[(x: Int): Int!]!; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [Held[(x: Int!): Int!]!]! = [...]`
+  [2m[34m--> errors/generic_default_joins.dang:5:19[0m
  [2m    |[0m
- [2m 26 | [0m
- [2m 27 | # a record is one type too[0m
- [2m[34m[1m 28 | [0m[{{f: &b.dflt}}, {{f: &b.get}}].map { r => r.f(5) }
-[2m                        [31m^^^^^^^^^^^^^[0m
- [2m 29 | [0m
- [2m 30 | let maybe = if (yes) { &b.dflt } else { null }[0m
+ [2m  3 | # says it may be (Held[+a]; see tests/test_replacement_defaults.dang).[0m
+ [2m  4 | joinedBefore(b: Box[Int!]!): Int! {[0m
+ [2m[34m[1m  5 | [0m  [Held(&b.dflt), Held(&b.get)].length
+[2m                         [31m^^^^^^^^^^^^[0m
+ [2m  6 | }[0m
+ [2m  7 | [0m
  [2m    |[0m
 
 
 Error 5:
-[1m[31mError:[0m cannot call a value that may be any of the functions (x: Int, y: Int!): Int! | (x: Int!, y: Int): Int!: their signatures differ (parameter names count, since calls may name arguments)
-  [2m[34m--> errors/generic_default_joins.dang:35:1[0m
+[1m[31mError:[0m unify index 1: no common type between Held[(x: Int!): Int!]! and Held[(x: Int): Int!]!; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [Held[(x: Int!): Int!]!]! = [...]`
+  [2m[34m--> errors/generic_default_joins.dang:57:17[0m
  [2m    |[0m
- [2m 33 | # Neither stands in for the other.[0m
- [2m 34 | let either = if (yes) { &b.one } else { &b.two }[0m
- [2m[34m[1m 35 | [0meither(1, 2)
-[2m       [31m^^^^^^^^^^^^[0m
- [2m 36 | let last = if (yes) { &b.two } else { &b.one }[0m
- [2m 37 | last(1, 2)[0m
+ [2m 55 | let yes = b.held == 3[0m
+ [2m 56 | [0m
+ [2m[34m[1m 57 | [0m[Held(&b.dflt), Held(&b.get)].map { h => h.value(5) }
+[2m                       [31m^^^^^^^^^^^^[0m
+ [2m 58 | [Held(&b.get), Held(&b.dflt)].map { h => h.value(5) }[0m
+ [2m 59 | [0m
  [2m    |[0m
 
 
 Error 6:
-[1m[31mError:[0m cannot call a value that may be any of the functions (x: Int!, y: Int): Int! | (x: Int, y: Int!): Int!: their signatures differ (parameter names count, since calls may name arguments)
-  [2m[34m--> errors/generic_default_joins.dang:37:1[0m
+[1m[31mError:[0m unify index 1: no common type between Held[(x: Int): Int!]! and Held[(x: Int!): Int!]!; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [Held[(x: Int!): Int!]!]! = [...]`
+  [2m[34m--> errors/generic_default_joins.dang:58:16[0m
  [2m    |[0m
- [2m 35 | either(1, 2)[0m
- [2m 36 | let last = if (yes) { &b.two } else { &b.one }[0m
- [2m[34m[1m 37 | [0mlast(1, 2)
+ [2m 56 | [0m
+ [2m 57 | [Held(&b.dflt), Held(&b.get)].map { h => h.value(5) }[0m
+ [2m[34m[1m 58 | [0m[Held(&b.get), Held(&b.dflt)].map { h => h.value(5) }
+[2m                      [31m^^^^^^^^^^^^^[0m
+ [2m 59 | [0m
+ [2m 60 | # a record is one type too[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m unify index 1: no common type between {f: (x: Int!): Int!}! and {f: (x: Int): Int!}!; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [{f: (x: Int!): Int!}!]! = [...]`
+  [2m[34m--> errors/generic_default_joins.dang:61:18[0m
+ [2m    |[0m
+ [2m 59 | [0m
+ [2m 60 | # a record is one type too[0m
+ [2m[34m[1m 61 | [0m[{{f: &b.dflt}}, {{f: &b.get}}].map { r => r.f(5) }
+[2m                        [31m^^^^^^^^^^^^^[0m
+ [2m 62 | [0m
+ [2m 63 | let maybe = if (yes) { &b.dflt } else { null }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m cannot use Src[(x: Int): Int!]! | Src[(x: Int!): Int!]! as Src[b]!
+  - Src[(x: Int): Int!]! from the then branch at errors/generic_default_joins.dang:68:26
+  - Src[(x: Int!): Int!]! from the else branch at errors/generic_default_joins.dang:68:45
+  [2m[34m--> errors/generic_default_joins.dang:69:9[0m
+ [2m    |[0m
+ [2m 67 | let srcs = [src(runs), src(Runs(&b.get))][0m
+ [2m 68 | let srcEither = if (yes) { src(runs) } else { src(Runs(&b.get)) }[0m
+ [2m[34m[1m 69 | [0mrunWith(srcEither, &b.get)
+[2m               [31m^^^^^^^^^[0m
+ [2m 70 | runWith(src(runs), &b.get)[0m
+ [2m 71 | [0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m cannot use (x: Int!): Int! as (x: Int): Int!: its parameter x takes Int!, but is given Int; b is (x: Int): Int! here, from argument "s"
+  [2m[34m--> errors/generic_default_joins.dang:70:20[0m
+ [2m    |[0m
+ [2m 68 | let srcEither = if (yes) { src(runs) } else { src(Runs(&b.get)) }[0m
+ [2m 69 | runWith(srcEither, &b.get)[0m
+ [2m[34m[1m 70 | [0mrunWith(src(runs), &b.get)
+[2m                          [31m^^^^^^[0m
+ [2m 71 | [0m
+ [2m 72 | # Neither stands in for the other.[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m cannot call a value that may be any of the functions (x: Int, y: Int!): Int! | (x: Int!, y: Int): Int!: their signatures differ (parameter names count, since calls may name arguments)
+  [2m[34m--> errors/generic_default_joins.dang:74:1[0m
+ [2m    |[0m
+ [2m 72 | # Neither stands in for the other.[0m
+ [2m 73 | let either = if (yes) { &b.one } else { &b.two }[0m
+ [2m[34m[1m 74 | [0meither(1, 2)
+[2m       [31m^^^^^^^^^^^^[0m
+ [2m 75 | let last = if (yes) { &b.two } else { &b.one }[0m
+ [2m 76 | last(1, 2)[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m cannot call a value that may be any of the functions (x: Int!, y: Int): Int! | (x: Int, y: Int!): Int!: their signatures differ (parameter names count, since calls may name arguments)
+  [2m[34m--> errors/generic_default_joins.dang:76:1[0m
+ [2m    |[0m
+ [2m 74 | either(1, 2)[0m
+ [2m 75 | let last = if (yes) { &b.two } else { &b.one }[0m
+ [2m[34m[1m 76 | [0mlast(1, 2)
 [2m       [31m^^^^^^^^^^[0m
- [2m 38 | [0m
+ [2m 77 | [0m
  [2m    |[0m
 

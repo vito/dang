@@ -2,6 +2,10 @@
 # callers may leave out an argument only if it can do without it: it has a
 # default of its own, or null will do.
 # tests/errors/replacement_without_default.dang has what this refuses.
+heldBefore(b: Box[Int!]!): [Int!]! {
+  [Held(&b.dflt), Held(&b.get)].map { h => h.value(5) }
+}
+
 type Box[a] {
   held: a
 
@@ -30,6 +34,10 @@ type Empty {
 
 type Held[+a] {
   value: a
+
+  joined(b: Box[Int!]!): [Int!]! {
+    [Held(&b.get), Held(&b.dflt)].map { h => h.value(5) }
+  }
 }
 
 type Runs[a] {
@@ -152,6 +160,7 @@ assert { [&b.callIt, &b.callWith].map { c => c(g: &seven) } == [7, 3] }
 # if they say so (+a), through the types they hold too, wherever those are
 # declared. tests/errors/generic_default_joins.dang has those that don't.
 assert { [Held(&b.dflt), Held(&b.get)].map { h => h.value(5) } == [5, 5] }
+assert { [heldBefore(b), Held(1).joined(b)] == [[5, 5], [5, 5]] }
 let nodes = [Node(Held(&b.get), null), Node(Held(&b.dflt), Node(Held(&b.dflt), null))]
 assert { nodes.map { n => n.held.value(5) } == [5, 5] }
 assert { [nodes[1]!.next!.held].map { h => h.value(6) } == [6] }

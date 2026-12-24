@@ -1,6 +1,10 @@
 # A function with a default takes an Int where one without takes an Int!. A type
 # that is one type for each `a` can't be both, whichever comes first, unless it
 # says it may be (Held[+a]; see tests/test_replacement_defaults.dang).
+joinedBefore(b: Box[Int!]!): Int! {
+  [Held(&b.dflt), Held(&b.get)].length
+}
+
 type Box[a] {
   held: a
 
@@ -15,6 +19,35 @@ type Box[a] {
 
 type Held[a] {
   value: a
+
+  # Nor does it matter where the join is: before the type, or in it.
+  joined(b: Box[Int!]!): Int! { [Held(&b.get), Held(&b.dflt)].length }
+}
+
+# Seen through an interface, a Runs[a] is still of one type, which a pattern may
+# count on.
+interface Src[a] {
+  value: a
+}
+
+type Runs[a] implements Src[a] {
+  value: a
+
+  run(g: a): Int! { 0 }
+
+  set(&f(g: a): Int!): Runs[a]! {
+    run = &f
+    self
+  }
+}
+
+src(r: Runs[b]!): Src[b]! { r }
+
+runWith(s: Src[b]!, g: b): Int! {
+  case (s) {
+    r: Runs[b]! => r.run(g)
+    else => 0
+  }
 }
 
 let b = Box(3)
@@ -29,6 +62,12 @@ let yes = b.held == 3
 
 let maybe = if (yes) { &b.dflt } else { null }
 let fallback = &maybe ?? &b.get
+
+let runs = Runs(&b.dflt).set { g => g() } #nofmt
+let srcs = [src(runs), src(Runs(&b.get))]
+let srcEither = if (yes) { src(runs) } else { src(Runs(&b.get)) }
+runWith(srcEither, &b.get)
+runWith(src(runs), &b.get)
 
 # Neither stands in for the other.
 let either = if (yes) { &b.one } else { &b.two }
