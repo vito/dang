@@ -1,0 +1,91 @@
+# A case whose value goes nowhere covers its operand or has an else, so no
+# value silently does nothing. `else => {}` ignores the rest on purpose; a
+# case whose value is used keeps its nullable fallthrough.
+
+type Add {
+  text: String!
+}
+
+type Toggle {
+  index: Int!
+}
+
+union Msg = Add | Toggle
+
+type Todos {
+  added: Int! = 0
+  toggled: Int! = 0
+
+  # Every message has an arm.
+  update(msg: Msg!): Todos! {
+    case (msg) {
+      a: Add! => { added += 1 }
+      t: Toggle! => { toggled += 1 }
+    }
+    self
+  }
+
+  # Only toggles count; the rest are ignored on purpose.
+  countToggle(msg: Msg!): Todos! {
+    case (msg) {
+      t: Toggle! => { toggled += 1 }
+      else => {}
+    }
+    self
+  }
+}
+
+let todos = Todos.update(Add(text: "a")).update(Toggle(index: 0)).countToggle(Add(text: "b"))
+assert { todos.added == 1 }
+assert { todos.toggled == 1 }
+
+# Every value of a nullable enum, null too, in a block each drops.
+enum Light {
+  RED
+  GREEN
+}
+
+let seen = ""
+[Light.RED, null, Light.GREEN].each { l =>
+  case (l) {
+    Light.RED => { seen += "r" }
+    Light.GREEN => { seen += "g" }
+    null => { seen += "-" }
+  }
+}
+assert { seen == "r-g" }
+
+# Both Booleans, as a branch of an if whose value goes nowhere.
+let flips = 0
+if (true) {
+  case (flips == 0) {
+    true => { flips += 1 }
+    false => { flips -= 1 }
+  }
+}
+assert { flips == 1 }
+
+# An open operand with an else.
+let greeted = 0
+["hello", "bye"].each { word =>
+  case (word) {
+    "hello" => { greeted += 1 }
+    else => {}
+  }
+}
+assert { greeted == 1 }
+
+# A case whose value is used may still fall through to null.
+let msg: Msg! = Add(text: "x")
+let index = case (msg) {
+  t: Toggle! => t.index
+}
+assert { index == null }
+
+# A case without an operand is a chain of conditions, like if's: it has no
+# operand to cover, so it needs no else even as a statement.
+let big = 0
+case {
+  greeted > 0 => { big += 1 }
+}
+assert { big == 1 }

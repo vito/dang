@@ -26,7 +26,8 @@ type FieldDecl struct {
 	// value keeps its list on the FunDecl instead.
 	TypeParams []*TypeParam
 
-	// A type inferred from context, i.e. a lambda passed as a function argument.
+	// A type inferred from context: a record field's, from the input the
+	// record is written for (see ObjectLiteral.expectedInput).
 	ContextInferredType hm.Type
 
 	// defaultType is the inferred type of Value, when the field has both a

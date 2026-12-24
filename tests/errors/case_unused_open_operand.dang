@@ -1,0 +1,10 @@
+# An operand whose values can't all be named, like a String, takes an else
+# where the case's value goes nowhere.
+
+let greeted = 0
+
+["hello", "bye"].each { word =>
+  case (word) {
+    "hello" => { greeted += 1 }
+  }
+}

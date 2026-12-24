@@ -475,6 +475,49 @@ func selectionElemType(t hm.Type) hm.Type {
 	}
 }
 
+// sameProjection reports whether a and b, one of them named, are the same
+// projection of a GraphQL type: what inline fragments select of a member of
+// a union, which a fragment's name may stand for too. Each selection makes
+// projections of its own, so they are compared by what they hold: two of
+// one type selecting the same fields, of the same types, are one type, and
+// so is one and the fragment whose fields it selected (`case (n) { pr:
+// PullRequest! => shape(pr) }`, `shape(pr: PRBits!)`), as are two unions of
+// such projections of one union.
+func sameProjection(a, b *Type) bool {
+	switch {
+	case a.Canonical != nil && b.Canonical != nil:
+		return canonicalModule(a) == canonicalModule(b) && hm.EqIgnoringIDs(a.AsRecord(), b.AsRecord())
+	case a.Canonical != nil && b.fragment != nil && b.Named == "":
+		return projectsCondition(a, b.fragment) && hm.EqIgnoringIDs(a.AsRecord(), b.AsRecord())
+	case b.Canonical != nil && a.fragment != nil && a.Named == "":
+		return projectsCondition(b, a.fragment) && hm.EqIgnoringIDs(a.AsRecord(), b.AsRecord())
+	case a.narrowedFrom != nil && b.narrowedFrom != nil:
+		if a.narrowedFrom.Named != b.narrowedFrom.Named || a.narrowedFrom.SourceSchema != b.narrowedFrom.SourceSchema {
+			return false
+		}
+		am, bm := a.GetMembers(), b.GetMembers()
+		if len(am) != len(bm) {
+			return false
+		}
+		for i := range am {
+			x, xok := am[i].(*Type)
+			y, yok := bm[i].(*Type)
+			if !xok || !yok || x.Named != y.Named || !x.Eq(y) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// projectsCondition reports whether p, a projection, is of the type frag's
+// name is a projection of, its condition: a fragment on User doesn't stand
+// for a Post's data, however alike their fields.
+func projectsCondition(p *Type, frag *FragmentDecl) bool {
+	return frag.Condition != nil && canonicalModule(p) == canonicalModule(frag.Condition)
+}
+
 // RecordString shows the record the fragment's name stands for, its fields
 // in the order selected.
 func (f *FragmentDecl) RecordString() string {
