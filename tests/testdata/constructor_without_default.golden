@@ -1,0 +1,79 @@
+6 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use a possibly-null value as a: callers may pick a non-null type for a; assert it with `[y][5]!`, fall back with `[y][5] ?? other` where `other` is itself an a, or bind it with `let` and check it for null first
+  [2m[34m--> errors/constructor_without_default.dang:53:14[0m
+ [2m    |[0m
+ [2m 51 |   y: a[0m
+ [2m 52 | [0m
+ [2m[34m[1m 53 | [0m  value: a = [y][5]
+[2m                    [31m^^^^^^[0m
+ [2m 54 | }[0m
+ [2m 55 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use (y: a, value: a): E[a]! as (y: b, value: b?): E[b]!
+  [2m[34m--> errors/constructor_without_default.dang:45:3[0m
+ [2m    |[0m
+ [2m 43 |   let mk = &E[0m
+ [2m 44 |   mk(v)[0m
+ [2m[34m[1m 45 | [0m  mk = &need
+[2m         [31m^^^^^^^^^^[0m
+ [2m 46 |   mk(v).value[0m
+ [2m 47 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use (y: a, value: a): E[a]! as (y: Int!, value: Int): E[Int!]!
+  [2m[34m--> errors/constructor_without_default.dang:28:1[0m
+ [2m    |[0m
+ [2m 26 | let mk = &E[0m
+ [2m 27 | mk(1)[0m
+ [2m[34m[1m 28 | [0mmk = &need
+[2m       [31m^^^^^^^^^^[0m
+ [2m 29 | [0m
+ [2m 30 | let mkNew = &New[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot use (y: a, v: a): New[a]! as (y: Int!, v: Int): New[Int!]!
+  [2m[34m--> errors/constructor_without_default.dang:32:1[0m
+ [2m    |[0m
+ [2m 30 | let mkNew = &New[0m
+ [2m 31 | mkNew(1)[0m
+ [2m[34m[1m 32 | [0mmkNew = &needNew
+[2m       [31m^^^^^^^^^^^^^^^^[0m
+ [2m 33 | [0m
+ [2m 34 | let mks = [&E][0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot use [(y: a, value: a): E[a]!]! as [(y: Int!, value: Int): E[Int!]!]!
+  [2m[34m--> errors/constructor_without_default.dang:36:1[0m
+ [2m    |[0m
+ [2m 34 | let mks = [&E][0m
+ [2m 35 | mks[0]!(1)[0m
+ [2m[34m[1m 36 | [0mmks += [&need]
+[2m       [31m^^^^^^^^^^^^^^[0m
+ [2m 37 | [0m
+ [2m 38 | let slot = Slot(&E)[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot use (y: a, value: a): E[a]! as (y: Int!, value: Int): E[Int!]!
+  [2m[34m--> errors/constructor_without_default.dang:40:1[0m
+ [2m    |[0m
+ [2m 38 | let slot = Slot(&E)[0m
+ [2m 39 | slot.f(1)[0m
+ [2m[34m[1m 40 | [0mslot.f = &need
+[2m       [31m^^^^^^^^^^^^^^[0m
+ [2m 41 | [0m
+ [2m 42 | go(v: b): b {[0m
+ [2m    |[0m
+

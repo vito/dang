@@ -1,0 +1,64 @@
+# A constructor's parameters are as any function's: leaving one out, or passing
+# null, selects its default.
+type E[a] {
+  y: a
+
+  value: a = y
+}
+
+type New[a] {
+  value: a
+
+  new(y: a, v: a = y) {
+    self.value = v
+    self
+  }
+}
+
+type P {
+  n: Int! = 3
+
+  maybe: Int = 4
+}
+
+let n: Int = [1][4]
+
+assert { E(1).value + 1 == 2 }
+assert { E(1, null).value + 1 == 2 }
+assert { E(1, n).value + 1 == 2 }
+assert { E(1, 5).value + 1 == 6 }
+assert { [New(1).value + 1, New(1, n).value + 1, New(1, 5).value + 1] == [2, 2, 6] }
+
+# references
+let mk = &E
+assert { [mk(1).value + 1, mk(1, n).value + 1, mk(1, 5).value + 1] == [2, 2, 6] }
+
+# A function with the same default is one too, and the other way around.
+same(y: a, value: a = y): E[a]! { E(y, value) }
+
+mk = &same
+assert { mk(1).value + 1 == 2 }
+let made = &same
+made = &E
+assert { made(1).value + 1 == 2 }
+
+let wide: E[Int]! = E(3)
+assert { wide.value == 3 }
+let none: E[Int]! = E(null)
+assert { none.value == null }
+
+# Nor does null get into a field that can't hold it. One that can keeps it.
+assert { P(null).n + 1 == 4 }
+assert { P(maybe: null).maybe == null }
+assert { P().maybe == 4 } #nofmt
+
+# Null in decoded data is as null passed.
+let decoded: E[Int!]! = JSON.decode("""{"y": 1, "value": null}""")
+assert { decoded.value + 1 == 2 }
+let decodedValue: E[Int!]! = JSON.decode("""{"y": 1, "value": 5}""")
+assert { decodedValue.value + 1 == 6 }
+let matched = case (JSON.decode("""{"y": 1, "value": null}""") :: Decoded!) {
+  e: E[Int!]! => e.value + 1
+  else => 0
+}
+assert { matched == 2 }

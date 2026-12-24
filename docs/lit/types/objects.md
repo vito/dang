@@ -101,6 +101,21 @@ type Slot {
 Slot("start").combined
 ```
 
+Passing `null` for a field with a default selects the default too, as it does
+for a function's argument (see [#functions]), unless the field is written as
+nullable, and so can hold the null:
+
+```dang
+type Retry {
+  times: Int! = 3
+  delay: Int = 10
+}
+
+let retry = Retry(times: null, delay: null)
+
+[retry.times, retry.delay]
+```
+
 ## Zero-arg auto-construction
 
 Functions and constructors auto-call on bare reference when every parameter

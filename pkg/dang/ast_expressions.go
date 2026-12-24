@@ -451,18 +451,6 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	var missingArg *missingArgumentError
 	untypedBlock := errors.As(missing, &missingArg) && argRecord.Required[missingArg.Name]
 
-	// An argument left to its default may be null; see omittedParamSubs.
-	omittedSubs := c.omittedArgSubs(argRecord, argMapping)
-	if omittedSubs != nil {
-		if argSubs == nil {
-			argSubs = omittedSubs
-		} else if argSubs, err = c.composeOmitted(fits, argSubs, omittedSubs); err != nil {
-			if missing != nil {
-				return nil, missing
-			}
-			return nil, pin.fail(err)
-		}
-	}
 	// Merging the arguments' constraints may pin weak variables (the
 	// element type of a `let xs = []`) that no one argument did.
 	if err := hm.CommitWeak(argSubs); err != nil {
@@ -879,11 +867,6 @@ func (site *callSite) autoCallInstantiated(ctx context.Context, env hm.Env, node
 	}
 	if ft, ok := t.(*hm.FunctionType); ok {
 		ft = instantiateCallee(ft)
-		if rec, ok := ft.Arg().(*RecordType); ok {
-			if subs := omittedParamSubs(rec, nil); subs != nil {
-				ft = ft.Apply(subs).(*hm.FunctionType)
-			}
-		}
 		site.recordCall(ft)
 		site.noteNumeric(ctx, env, node, node, t)
 		return site.checked.ReturnType(), true, nil
@@ -980,46 +963,6 @@ func boundMismatch(have, want hm.Type) (hm.ConstraintError, bool) {
 		}
 	}
 	return hm.ConstraintError{}, false
-}
-
-// omittedArgSubs makes nullable each flexible variable that types a
-// parameter the call leaves to its default.
-func (c *FunCall) omittedArgSubs(rec *RecordType, argMapping map[int]string) hm.Subs {
-	provided := map[string]bool{}
-	for i, arg := range c.Args {
-		provided[c.getArgumentKey(arg, argMapping, i)] = true
-	}
-	return omittedParamSubs(rec, provided)
-}
-
-// omittedParamSubs makes nullable each flexible variable that types a
-// parameter in rec not provided, and so left to its default: the default may
-// be null, as a constructor's `x: a = null` is, whose x is the field it's
-// stored in. A parameter without a default can't be left out (see
-// RecordType.Required). Nor does this concern a function's `x: a = null`,
-// whose type is a? in its signature (see optionalVarParam).
-func omittedParamSubs(rec *RecordType, provided map[string]bool) hm.Subs {
-	var subs hm.Subs
-	for _, field := range rec.Fields {
-		if provided[field.Key] || !rec.Defaulted[field.Key] {
-			continue
-		}
-		t, ok := field.Value.Type()
-		if !ok {
-			continue
-		}
-		tv, ok := t.(hm.TypeVariable)
-		// An enclosing generic function's (or type's) own a can't be made
-		// nullable for one call: the default is an a, whatever that is.
-		if !ok || tv.IsRigid() {
-			continue
-		}
-		if subs == nil {
-			subs = hm.NewSubs()
-		}
-		subs.Add(tv, hm.NullableTypeVariable{TypeVariable: hm.Freshen(tv)})
-	}
-	return subs
 }
 
 // getArgumentKey determines the argument key for positional or named arguments

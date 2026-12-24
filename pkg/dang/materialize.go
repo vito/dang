@@ -1710,20 +1710,23 @@ func (s *strictDecode) noteUnknownKeys(obj map[string]any, mod *Type, params []s
 	}
 }
 
-// nullTakesDefault reports whether decoded null for param means "use the
-// default": param has one and is non-null as declared. (Its type in the
-// constructor's signature is nullable, since the argument may be omitted.)
+// nullTakesDefault reports whether null for param, a constructor's field,
+// passed or decoded, means "use the default": param has one and isn't written
+// as nullable. It is a `T!`, or an a, which may stand for one. (Its type in
+// the constructor's signature is nullable, since the argument may be omitted.)
 // A Decoded! field is the exception: it holds null data as it is.
 func nullTakesDefault(param *FieldDecl) bool {
 	if param.Value == nil {
 		return false
 	}
-	nn, nonNull := param.GetInferredType().(hm.NonNullType)
-	if !nonNull {
-		return false
+	switch t := param.GetInferredType().(type) {
+	case hm.NonNullType:
+		_, decoded := t.Type.(DecodedType)
+		return !decoded
+	case hm.TypeVariable, *hm.FunctionType:
+		return true
 	}
-	_, decoded := nn.Type.(DecodedType)
-	return !decoded
+	return false
 }
 
 func parameterTypes(val Value) map[string]hm.Type {

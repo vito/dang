@@ -580,37 +580,6 @@ func reinferMisfits(ctx context.Context, env hm.Env, fresh hm.Fresher, fits []ar
 	return nil, misfit
 }
 
-// composeOmitted adds to subs, what a call's arguments settled, what the
-// parameters it leaves to their defaults say (omitted; see
-// omittedParamSubs): that their variables may be null. An argument that
-// holds such a variable to a type that can't be (a Box[Int!] for a `Box[a]`)
-// doesn't fit that. The default is then an `a` whatever a is, so it says
-// nothing of a variable the arguments fixed.
-func (c *FunCall) composeOmitted(fits []argFit, subs, omitted hm.Subs) (hm.Subs, error) {
-	composed, err := subs.Compose(omitted)
-	if err != nil {
-		return nil, NewInferError(err, c)
-	}
-	out, misfit := fitArgs(fits, composed)
-	if misfit == nil {
-		return out, nil
-	}
-	rest := hm.NewSubs()
-	for tv, nullable := range omitted {
-		if _, fixed := subs[tv]; !fixed {
-			rest[tv] = nullable
-		}
-	}
-	if len(rest) < len(omitted) {
-		if composed, err := subs.Compose(rest); err == nil {
-			if out, again := fitArgs(fits, composed); again == nil {
-				return out, nil
-			}
-		}
-	}
-	return nil, misfit.inferError()
-}
-
 // pinnedError adds to err, f not fitting its parameter under pins, which of
 // its parameter's variables the other arguments decided, and which ones.
 func pinnedError(err error, f *argFit, pins hm.Subs, from map[hm.TypeVariable][]string) error {

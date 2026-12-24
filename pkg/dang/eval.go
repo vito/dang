@@ -3694,6 +3694,11 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 		// then evaluate field declarations.
 		for _, param := range c.Parameters {
 			if arg, found := args[param.Name.Name]; found {
+				if _, isNull := arg.(NullValue); isNull && nullTakesDefault(param) {
+					// An explicit null falls back to the default, as for
+					// function calls (FunctionValue.BindArgs).
+					continue
+				}
 				instanceScope.Bind(param.Name.Name, arg, param.Visibility)
 			}
 		}
