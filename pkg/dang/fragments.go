@@ -15,8 +15,8 @@ import (
 // a selection body, and `...Name` in a `{{ }}` selection stands for its
 // fields. Spreads are expanded at compile time, while the selection is
 // inferred (expandSelection): each spread becomes copies of the fragment's
-// fields, so query building and result conversion only ever see ordinary
-// fields, and a selection using fragments sends the query its
+// fields, so query building, result conversion and the JS backend only ever
+// see ordinary fields, and a selection using fragments sends the query its
 // hand-expanded form would.
 //
 // A copy remembers where it came from (spreadOrigin): its arguments are

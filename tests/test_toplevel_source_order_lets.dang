@@ -1,0 +1,9 @@
+# A module with no statements still runs its `let`s at load, in source order,
+# whether or not anything reads them: Loads first, as this file imports it,
+# then this file, which has only `let`s too. The JS backend runs it as well
+# (js_conformance.txt).
+import Loads
+
+let a = print("main: let a")
+
+let b = print("main: let b")

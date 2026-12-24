@@ -409,6 +409,7 @@ GraphQL queries and mutations as data (see reference/graphql.md, "Query blocks" 
 - `GraphQL.mutation { … } -> GraphQL.Mutation[t]!` — the Mutation its mutation block describes: `GraphQL.mutation { Mutation.deleteUser(id: x) }`, `GraphQL.mutation { Test.Mutation.createUser(input: i).{{id}} }`. Nothing is sent.
 - `GraphQL.run(q: GraphQL.Query[t]!) -> t` — sends the query `q` from the interpreter, every root field in one request, and returns its data. A `Mutation` is refused (`… a mutation is sent once, by GraphQL.send or a host`).
 - `GraphQL.send(m: GraphQL.Mutation[t]!) -> t` — sends the mutation `m` the same way. **One request per call**: sending a `Mutation` twice mutates twice. A `Query` is refused (`… a query is fetched, by GraphQL.run or a host`). No type is both a `Query` and a `Mutation`: a helper over one never takes the other.
+- `run` and `send` don't compile to JS, where a host sends the requests.
 
 ## Error types
 - `Error` — interface with `message: String!`
