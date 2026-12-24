@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
@@ -670,13 +671,120 @@ func (t *Template) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 				}
 			}
 		}
-		if _, err := p.Expr.Infer(ctx, env, fresh); err != nil {
+		// A function here is reported as one, not as escaping.
+		et, err := p.Expr.Infer(withAllowedFn(ctx, unwrapGrouped(p.Expr)), env, fresh)
+		if err != nil {
 			return nil, err
+		}
+		if err := checkInterpolated(p.Expr, et); err != nil {
+			return nil, NewInferError(err, p.Expr)
 		}
 	}
 	tt := t.ConstantType()
 	t.SetInferredType(tt)
 	return tt, nil
+}
+
+// checkInterpolated refuses a function, or a function that may be null, as
+// the value t of an interpolated expression: `${need}` for a need that takes
+// an argument reads as its result, but is a description of the function.
+// Only the value's own type counts, not what it holds, and a generic type's
+// value may still turn out to be a function.
+func checkInterpolated(expr Node, t hm.Type) error {
+	t = hm.ResolveWeak(t)
+	what := "this expression"
+	src := strings.TrimSpace(Format(expr))
+	if !strings.Contains(src, "\n") && len(src) <= 40 {
+		what = src
+	}
+	if union, ok := t.(*hm.UnionType); ok && allFunctionTypes(union.Options) {
+		return fmt.Errorf("cannot interpolate %s: it is one of the functions %s; call one of them instead", what, t)
+	}
+	fn := fnTypeOf(t)
+	if fn == nil {
+		return nil
+	}
+
+	// A call through a possibly-null receiver is null when that is.
+	sel, _ := readFunction(expr).(*Select)
+	_, nullable := t.(hm.NullableFunctionType)
+	nullable = nullable && (sel == nil || !sel.NullableReceiver)
+
+	is := "it is a function"
+	if nullable {
+		is = "it is a function that may be null"
+	}
+	needs, args := neededForCall(fn)
+	if len(needs) > 0 {
+		is += ", and needs " + joinProse(needs, "and")
+	}
+	read := readFunction(expr)
+	_, indexed := read.(*Index)
+	switch {
+	case what != src || read == nil || fn.RequiresBlock() && (nullable || indexed):
+		// There is no short way to write the call: the grammar takes no
+		// block after `f!(...)` or `fs[0](...)`.
+		return fmt.Errorf("cannot interpolate %s: %s; call it, and interpolate the result", what, is)
+	}
+	name := strings.TrimSpace(Format(read))
+	switch {
+	case len(needs) == 0:
+		// Read without the `&`, it is called: see autoCallFnType.
+		return fmt.Errorf("cannot interpolate %s: %s; call it, as in ${%s}", what, is, name)
+	case nullable:
+		return fmt.Errorf("cannot interpolate %s: %s; check it for null, then call it, as in ${%s!%s}", what, is, name, args)
+	}
+	return fmt.Errorf("cannot interpolate %s: %s; call it, as in ${%s%s}", what, is, name, args)
+}
+
+// readFunction returns the name, selection or index that expr, a function,
+// reads it from, with or without `&`, or nil when expr works the function out
+// some other way, by calling one that returns it say.
+func readFunction(expr Node) Node {
+	expr = unwrapGrouped(expr)
+	ref, isRef := expr.(*FunctionRef)
+	if isRef {
+		expr = unwrapGrouped(ref.Expr)
+	}
+	read := false
+	switch n := expr.(type) {
+	case *Symbol:
+		read = isRef || n.keepCallable
+	case *Select:
+		read = isRef || n.keepCallable
+	case *Index:
+		read = isRef || n.keepCallable
+	}
+	if !read {
+		return nil
+	}
+	return expr
+}
+
+// neededForCall lists what a call of a function must pass, for a message, and
+// spells such a call's arguments.
+func neededForCall(ft *hm.FunctionType) (needs []string, spelling string) {
+	var args []string
+	if rec, ok := ft.Arg().(*RecordType); ok {
+		for _, field := range rec.Fields {
+			if requiredCallArgument(rec, field) {
+				args = append(args, fmt.Sprintf("%q", field.Key))
+			}
+		}
+	}
+	if len(args) > 0 {
+		noun := "an argument"
+		if len(args) > 1 {
+			noun = "arguments"
+		}
+		needs = append(needs, noun+" for "+joinProse(args, "and"))
+		spelling = "(...)"
+	}
+	if ft.RequiresBlock() {
+		needs = append(needs, "a block")
+		spelling += " { ... }"
+	}
+	return needs, spelling
 }
 
 // isShellVariableName reports whether name is spelled like an environment

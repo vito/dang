@@ -1,0 +1,44 @@
+# `${}` refuses a function (see tests/errors/interpolate_function*.dang), but
+# not its result, nor a value that only holds one.
+need(x: Int!): Int! { x }
+
+zero: Int! { 1 }
+
+type P {
+  x: Int! = 7
+
+  plus(y: Int!): Int! { x + y }
+}
+
+assert { "${zero} ${need(2)} ${P.plus(1)}" == "1 2 8" }
+assert { `${zero} ${need(2)}` == "1 2" }
+assert {
+  """
+  ${zero} ${need(2)}
+  """ == "1 2"
+}
+
+let fns = [&need]
+assert { "${fns}" == "[function([x])]" }
+assert { "${fns[0]!(3)}" == "3" }
+assert { "${[&zero][0]}" == "1" }
+
+let maybe = if (zero == 1) { &need } else { null }
+assert { "${maybe!(4)}" == "4" }
+
+let rec = {{call: &need}}
+assert { "${rec.call(5)}" == "5" }
+
+# showing the function itself takes toString
+assert { toString(&need) == "function([x])" }
+assert { "${toString(&need)}" == "function([x])" }
+
+# A generic value isn't known to be a function.
+quote(x: a): String! { "<${x}>" }
+
+assert { quote(6) == "<6>" }
+assert { quote(&need) == "<function([x])>" }
+
+# nor is one that may be something else
+let mixed = if (zero == 1) { &need } else { 3 }
+assert { "${mixed}" == "function([x])" }

@@ -162,6 +162,22 @@ Interpolated values are turned into text: strings as-is, `null` as
 "count: ${3}, missing: ${nickname}, list: ${[1, 2]}"
 ```
 
+A function is the exception. `${f}` calls an `f` that needs no arguments, as
+`f` does anywhere, but naming one that does need them is an error, since it's
+most likely a call missing its arguments:
+
+```dang
+exclaim(s: String!): String! { s + "!" }
+
+"${exclaim("hi")}"
+```
+
+```dang-failure
+"${exclaim}"
+```
+
+To show the function itself, write `${toString(&exclaim)}`.
+
 **Single-quoted** strings are verbatim: no escapes and no interpolation, so a
 backslash or a `${` is just text. A `'` would end one, so text holding a quote
 goes in `'''...'''`, which can hold quotes even on one line (`'''it's'''`), or

@@ -1,0 +1,55 @@
+# `${f}` where f must be given an argument is the function, not its result.
+need(x: Int!): Int! { x }
+
+zero: Int! { 1 }
+
+two(a: Int!, b: String!): Int! { a }
+
+blocky(n: Int!, &body(x: Int!): Int!): Int! { body(n) }
+
+id(v: a): a { v }
+
+type P {
+  x: Int!
+
+  plus(y: Int!): Int! { x + y }
+}
+
+let p = P(1)
+let maybeP: P = p
+let held = &need
+let rec = {{call: &need}}
+
+let user = "${need}"
+let builtin = "${toString}"
+let generic = "${id}"
+let static = "${JSON.encode}"
+let method = "${p.plus}"
+let maybeMethod = "${maybeP.plus}"
+let builtinMethod = "${[1].contains}"
+let constructor = "${P}"
+let variable = "${held}"
+let field = "${rec.call}"
+let several = "${two}"
+let grouped = "${(need)}"
+
+# references
+let reference = "${&need}"
+let methodReference = "${&p.plus}"
+let blockReference = "${&blocky}"
+
+# called when read without the `&`
+let zeroReference = "${&zero}"
+
+# worked out rather than named
+let returned = "${id(&need)}"
+let either = "${if (p.x == 1) { &need } else { &held }}"
+let differing = "${if (p.x == 1) { &need } else { &two }}"
+let long = "${if (p.x == 1 and p.plus(1) == 2) { &need } else { &held }}"
+
+# possibly null
+let element = "${[&need][0]}"
+let maybe = if (p.x == 1) { &need } else { null }
+let maybeVariable = "${maybe}"
+
+block(&f(x: Int!): Int! = null): String! { "${f}" }

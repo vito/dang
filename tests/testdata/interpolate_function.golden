@@ -1,0 +1,299 @@
+23 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot interpolate need: it is a function, and needs an argument for "x"; call it, as in ${need(...)}
+  [2m[34m--> errors/interpolate_function.dang:23:15[0m
+ [2m    |[0m
+ [2m 21 | let rec = {{call: &need}}[0m
+ [2m 22 | [0m
+ [2m[34m[1m 23 | [0mlet user = "${need}"
+[2m                     [31m^^^^[0m
+ [2m 24 | let builtin = "${toString}"[0m
+ [2m 25 | let generic = "${id}"[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot interpolate toString: it is a function, and needs an argument for "value"; call it, as in ${toString(...)}
+  [2m[34m--> errors/interpolate_function.dang:24:18[0m
+ [2m    |[0m
+ [2m 22 | [0m
+ [2m 23 | let user = "${need}"[0m
+ [2m[34m[1m 24 | [0mlet builtin = "${toString}"
+[2m                        [31m^^^^^^^^[0m
+ [2m 25 | let generic = "${id}"[0m
+ [2m 26 | let static = "${JSON.encode}"[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot interpolate id: it is a function, and needs an argument for "v"; call it, as in ${id(...)}
+  [2m[34m--> errors/interpolate_function.dang:25:18[0m
+ [2m    |[0m
+ [2m 23 | let user = "${need}"[0m
+ [2m 24 | let builtin = "${toString}"[0m
+ [2m[34m[1m 25 | [0mlet generic = "${id}"
+[2m                        [31m^^[0m
+ [2m 26 | let static = "${JSON.encode}"[0m
+ [2m 27 | let method = "${p.plus}"[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot interpolate JSON.encode: it is a function, and needs an argument for "value"; call it, as in ${JSON.encode(...)}
+  [2m[34m--> errors/interpolate_function.dang:26:17[0m
+ [2m    |[0m
+ [2m 24 | let builtin = "${toString}"[0m
+ [2m 25 | let generic = "${id}"[0m
+ [2m[34m[1m 26 | [0mlet static = "${JSON.encode}"
+[2m                       [31m^^^^^^^^^^^[0m
+ [2m 27 | let method = "${p.plus}"[0m
+ [2m 28 | let maybeMethod = "${maybeP.plus}"[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot interpolate p.plus: it is a function, and needs an argument for "y"; call it, as in ${p.plus(...)}
+  [2m[34m--> errors/interpolate_function.dang:27:17[0m
+ [2m    |[0m
+ [2m 25 | let generic = "${id}"[0m
+ [2m 26 | let static = "${JSON.encode}"[0m
+ [2m[34m[1m 27 | [0mlet method = "${p.plus}"
+[2m                       [31m^^^^^^[0m
+ [2m 28 | let maybeMethod = "${maybeP.plus}"[0m
+ [2m 29 | let builtinMethod = "${[1].contains}"[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot interpolate maybeP.plus: it is a function, and needs an argument for "y"; call it, as in ${maybeP.plus(...)}
+  [2m[34m--> errors/interpolate_function.dang:28:22[0m
+ [2m    |[0m
+ [2m 26 | let static = "${JSON.encode}"[0m
+ [2m 27 | let method = "${p.plus}"[0m
+ [2m[34m[1m 28 | [0mlet maybeMethod = "${maybeP.plus}"
+[2m                            [31m^^^^^^^^^^^[0m
+ [2m 29 | let builtinMethod = "${[1].contains}"[0m
+ [2m 30 | let constructor = "${P}"[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot interpolate [1].contains: it is a function, and needs an argument for "element"; call it, as in ${[1].contains(...)}
+  [2m[34m--> errors/interpolate_function.dang:29:24[0m
+ [2m    |[0m
+ [2m 27 | let method = "${p.plus}"[0m
+ [2m 28 | let maybeMethod = "${maybeP.plus}"[0m
+ [2m[34m[1m 29 | [0mlet builtinMethod = "${[1].contains}"
+[2m                              [31m^^^^^^^^^^^^[0m
+ [2m 30 | let constructor = "${P}"[0m
+ [2m 31 | let variable = "${held}"[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m cannot interpolate P: it is a function, and needs an argument for "x"; call it, as in ${P(...)}
+  [2m[34m--> errors/interpolate_function.dang:30:22[0m
+ [2m    |[0m
+ [2m 28 | let maybeMethod = "${maybeP.plus}"[0m
+ [2m 29 | let builtinMethod = "${[1].contains}"[0m
+ [2m[34m[1m 30 | [0mlet constructor = "${P}"
+[2m                            [31m^[0m
+ [2m 31 | let variable = "${held}"[0m
+ [2m 32 | let field = "${rec.call}"[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m cannot interpolate held: it is a function, and needs an argument for "x"; call it, as in ${held(...)}
+  [2m[34m--> errors/interpolate_function.dang:31:19[0m
+ [2m    |[0m
+ [2m 29 | let builtinMethod = "${[1].contains}"[0m
+ [2m 30 | let constructor = "${P}"[0m
+ [2m[34m[1m 31 | [0mlet variable = "${held}"
+[2m                         [31m^^^^[0m
+ [2m 32 | let field = "${rec.call}"[0m
+ [2m 33 | let several = "${two}"[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m cannot interpolate rec.call: it is a function, and needs an argument for "x"; call it, as in ${rec.call(...)}
+  [2m[34m--> errors/interpolate_function.dang:32:16[0m
+ [2m    |[0m
+ [2m 30 | let constructor = "${P}"[0m
+ [2m 31 | let variable = "${held}"[0m
+ [2m[34m[1m 32 | [0mlet field = "${rec.call}"
+[2m                      [31m^^^^^^^^[0m
+ [2m 33 | let several = "${two}"[0m
+ [2m 34 | let grouped = "${(need)}"[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m cannot interpolate two: it is a function, and needs arguments for "a" and "b"; call it, as in ${two(...)}
+  [2m[34m--> errors/interpolate_function.dang:33:18[0m
+ [2m    |[0m
+ [2m 31 | let variable = "${held}"[0m
+ [2m 32 | let field = "${rec.call}"[0m
+ [2m[34m[1m 33 | [0mlet several = "${two}"
+[2m                        [31m^^^[0m
+ [2m 34 | let grouped = "${(need)}"[0m
+ [2m 35 | [0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m cannot interpolate (need): it is a function, and needs an argument for "x"; call it, as in ${need(...)}
+  [2m[34m--> errors/interpolate_function.dang:34:18[0m
+ [2m    |[0m
+ [2m 32 | let field = "${rec.call}"[0m
+ [2m 33 | let several = "${two}"[0m
+ [2m[34m[1m 34 | [0mlet grouped = "${(need)}"
+[2m                        [31m^^^^^^[0m
+ [2m 35 | [0m
+ [2m 36 | # references[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m cannot interpolate &need: it is a function, and needs an argument for "x"; call it, as in ${need(...)}
+  [2m[34m--> errors/interpolate_function.dang:37:20[0m
+ [2m    |[0m
+ [2m 35 | [0m
+ [2m 36 | # references[0m
+ [2m[34m[1m 37 | [0mlet reference = "${&need}"
+[2m                          [31m^^^^^[0m
+ [2m 38 | let methodReference = "${&p.plus}"[0m
+ [2m 39 | let blockReference = "${&blocky}"[0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m cannot interpolate &p.plus: it is a function, and needs an argument for "y"; call it, as in ${p.plus(...)}
+  [2m[34m--> errors/interpolate_function.dang:38:26[0m
+ [2m    |[0m
+ [2m 36 | # references[0m
+ [2m 37 | let reference = "${&need}"[0m
+ [2m[34m[1m 38 | [0mlet methodReference = "${&p.plus}"
+[2m                                [31m^^^^^^^[0m
+ [2m 39 | let blockReference = "${&blocky}"[0m
+ [2m 40 | [0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m cannot interpolate &blocky: it is a function, and needs an argument for "n" and a block; call it, as in ${blocky(...) { ... }}
+  [2m[34m--> errors/interpolate_function.dang:39:25[0m
+ [2m    |[0m
+ [2m 37 | let reference = "${&need}"[0m
+ [2m 38 | let methodReference = "${&p.plus}"[0m
+ [2m[34m[1m 39 | [0mlet blockReference = "${&blocky}"
+[2m                               [31m^^^^^^^[0m
+ [2m 40 | [0m
+ [2m 41 | # called when read without the `&`[0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m cannot interpolate &zero: it is a function; call it, as in ${zero}
+  [2m[34m--> errors/interpolate_function.dang:42:24[0m
+ [2m    |[0m
+ [2m 40 | [0m
+ [2m 41 | # called when read without the `&`[0m
+ [2m[34m[1m 42 | [0mlet zeroReference = "${&zero}"
+[2m                              [31m^^^^^[0m
+ [2m 43 | [0m
+ [2m 44 | # worked out rather than named[0m
+ [2m    |[0m
+
+
+Error 17:
+[1m[31mError:[0m cannot interpolate id(&need): it is a function, and needs an argument for "x"; call it, and interpolate the result
+  [2m[34m--> errors/interpolate_function.dang:45:19[0m
+ [2m    |[0m
+ [2m 43 | [0m
+ [2m 44 | # worked out rather than named[0m
+ [2m[34m[1m 45 | [0mlet returned = "${id(&need)}"
+[2m                         [31m^^^^^^^^^[0m
+ [2m 46 | let either = "${if (p.x == 1) { &need } else { &held }}"[0m
+ [2m 47 | let differing = "${if (p.x == 1) { &need } else { &two }}"[0m
+ [2m    |[0m
+
+
+Error 18:
+[1m[31mError:[0m cannot interpolate if (p.x == 1) { &need } else { &held }: it is a function, and needs an argument for "x"; call it, and interpolate the result
+  [2m[34m--> errors/interpolate_function.dang:46:17[0m
+ [2m    |[0m
+ [2m 44 | # worked out rather than named[0m
+ [2m 45 | let returned = "${id(&need)}"[0m
+ [2m[34m[1m 46 | [0mlet either = "${if (p.x == 1) { &need } else { &held }}"
+[2m                       [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 47 | let differing = "${if (p.x == 1) { &need } else { &two }}"[0m
+ [2m 48 | let long = "${if (p.x == 1 and p.plus(1) == 2) { &need } else { &held }}"[0m
+ [2m    |[0m
+
+
+Error 19:
+[1m[31mError:[0m cannot interpolate if (p.x == 1) { &need } else { &two }: it is one of the functions (x: Int!): Int! | (a: Int!, b: String!): Int!; call one of them instead
+  [2m[34m--> errors/interpolate_function.dang:47:20[0m
+ [2m    |[0m
+ [2m 45 | let returned = "${id(&need)}"[0m
+ [2m 46 | let either = "${if (p.x == 1) { &need } else { &held }}"[0m
+ [2m[34m[1m 47 | [0mlet differing = "${if (p.x == 1) { &need } else { &two }}"
+[2m                          [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 48 | let long = "${if (p.x == 1 and p.plus(1) == 2) { &need } else { &held }}"[0m
+ [2m 49 | [0m
+ [2m    |[0m
+
+
+Error 20:
+[1m[31mError:[0m cannot interpolate this expression: it is a function, and needs an argument for "x"; call it, and interpolate the result
+  [2m[34m--> errors/interpolate_function.dang:48:15[0m
+ [2m    |[0m
+ [2m 46 | let either = "${if (p.x == 1) { &need } else { &held }}"[0m
+ [2m 47 | let differing = "${if (p.x == 1) { &need } else { &two }}"[0m
+ [2m[34m[1m 48 | [0mlet long = "${if (p.x == 1 and p.plus(1) == 2) { &need } else { &held }}"
+[2m                     [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 49 | [0m
+ [2m 50 | # possibly null[0m
+ [2m    |[0m
+
+
+Error 21:
+[1m[31mError:[0m cannot interpolate [&need][0]: it is a function that may be null, and needs an argument for "x"; check it for null, then call it, as in ${[&need][0]!(...)}
+  [2m[34m--> errors/interpolate_function.dang:51:18[0m
+ [2m    |[0m
+ [2m 49 | [0m
+ [2m 50 | # possibly null[0m
+ [2m[34m[1m 51 | [0mlet element = "${[&need][0]}"
+[2m                        [31m^^^^^^^^^^[0m
+ [2m 52 | let maybe = if (p.x == 1) { &need } else { null }[0m
+ [2m 53 | let maybeVariable = "${maybe}"[0m
+ [2m    |[0m
+
+
+Error 22:
+[1m[31mError:[0m cannot interpolate maybe: it is a function that may be null, and needs an argument for "x"; check it for null, then call it, as in ${maybe!(...)}
+  [2m[34m--> errors/interpolate_function.dang:53:24[0m
+ [2m    |[0m
+ [2m 51 | let element = "${[&need][0]}"[0m
+ [2m 52 | let maybe = if (p.x == 1) { &need } else { null }[0m
+ [2m[34m[1m 53 | [0mlet maybeVariable = "${maybe}"
+[2m                              [31m^^^^^[0m
+ [2m 54 | [0m
+ [2m 55 | block(&f(x: Int!): Int! = null): String! { "${f}" }[0m
+ [2m    |[0m
+
+
+Error 23:
+[1m[31mError:[0m cannot interpolate f: it is a function that may be null, and needs an argument for "x"; check it for null, then call it, as in ${f!(...)}
+  [2m[34m--> errors/interpolate_function.dang:55:47[0m
+ [2m    |[0m
+ [2m 53 | let maybeVariable = "${maybe}"[0m
+ [2m 54 | [0m
+ [2m[34m[1m 55 | [0mblock(&f(x: Int!): Int! = null): String! { "${f}" }
+[2m                                                     [31m^[0m
+ [2m 56 | [0m
+ [2m    |[0m
+

@@ -1,0 +1,107 @@
+7 inference errors:
+
+Error 1:
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot interpolate need: it is a function, and needs an argument for "x"; call it, as in ${need(...)}
+  [2m[34m--> errors/interpolate_function_templates.dang:19:30[0m
+ [2m    |[0m
+ [2m 17 | [0m
+ [2m 18 | type T {[0m
+ [2m[34m[1m 19 | [0m  label(prefix: String! = "${need}"): String! { prefix }
+[2m                                    [31m^^^^[0m
+ [2m 20 | [0m
+ [2m 21 |   text: String! { "${need}" }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot interpolate need: it is a function, and needs an argument for "x"; call it, as in ${need(...)}
+  [2m[34m--> errors/interpolate_function_templates.dang:21:22[0m
+ [2m    |[0m
+ [2m 19 |   label(prefix: String! = "${need}"): String! { prefix }[0m
+ [2m 20 | [0m
+ [2m[34m[1m 21 | [0m  text: String! { "${need}" }
+[2m                            [31m^^^^[0m
+ [2m 22 | }[0m
+ [2m 23 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot interpolate need: it is a function, and needs an argument for "x"; call it, as in ${need(...)}
+  [2m[34m--> errors/interpolate_function_templates.dang:4:24[0m
+ [2m    |[0m
+ [2m  2 | need(x: Int!): Int! { x }[0m
+ [2m  3 | [0m
+ [2m[34m[1m  4 | [0mlet quoted = "a ${1} ${need}"
+[2m                              [31m^^^^[0m
+ [2m  5 | let backtick = `a ${1} ${need}`[0m
+ [2m  6 | let tripleQuoted = """[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot interpolate need: it is a function, and needs an argument for "x"; call it, as in ${need(...)}
+  [2m[34m--> errors/interpolate_function_templates.dang:5:26[0m
+ [2m    |[0m
+ [2m  3 | [0m
+ [2m  4 | let quoted = "a ${1} ${need}"[0m
+ [2m[34m[1m  5 | [0mlet backtick = `a ${1} ${need}`
+[2m                                [31m^^^^[0m
+ [2m  6 | let tripleQuoted = """[0m
+ [2m  7 |   a ${1}[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot interpolate need: it is a function, and needs an argument for "x"; call it, as in ${need(...)}
+  [2m[34m--> errors/interpolate_function_templates.dang:8:5[0m
+ [2m    |[0m
+ [2m  6 | let tripleQuoted = """[0m
+ [2m  7 |   a ${1}[0m
+ [2m[34m[1m  8 | [0m  ${need}
+[2m           [31m^^^^[0m
+ [2m  9 | """[0m
+ [2m 10 | let fenced = ```[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot interpolate need: it is a function, and needs an argument for "x"; call it, as in ${need(...)}
+  [2m[34m--> errors/interpolate_function_templates.dang:12:5[0m
+ [2m    |[0m
+ [2m 10 | let fenced = ```[0m
+ [2m 11 |   a ${1}[0m
+ [2m[34m[1m 12 | [0m  ${need}
+[2m           [31m^^^^[0m
+ [2m 13 | ```[0m
+ [2m 14 | let tagged = ```sh[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot interpolate need: it is a function, and needs an argument for "x"; call it, as in ${need(...)}
+  [2m[34m--> errors/interpolate_function_templates.dang:15:10[0m
+ [2m    |[0m
+ [2m 13 | ```[0m
+ [2m 14 | let tagged = ```sh[0m
+ [2m[34m[1m 15 | [0m  echo ${need}
+[2m                [31m^^^^[0m
+ [2m 16 | ```[0m
+ [2m 17 | [0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot interpolate need: it is a function, and needs an argument for "x"; call it, as in ${need(...)}
+  [2m[34m--> errors/interpolate_function_templates.dang:24:20[0m
+ [2m    |[0m
+ [2m 22 | }[0m
+ [2m 23 | [0m
+ [2m[34m[1m 24 | [0mlet nested = "${"${need}"}"
+[2m                          [31m^^^^[0m
+ [2m 25 | [0m
+ [2m    |[0m
+
