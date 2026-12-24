@@ -206,6 +206,10 @@ noise our own cancellation may have induced in siblings — errors wrapping
 `context.Canceled` or `errSiblingFailed`, and `CancelledError`s (when the whole
 evaluation is cancelled, every task reports one) — so the real cause is never
 masked by cancellation noise from a lower index.
+A Go panic in a task (an interpreter bug) cancels the siblings the same way and
+is raised again on the calling goroutine once all are done, as a `*TaskPanic`
+with the original value and stack, so an embedder can recover it; it never
+becomes an error, which `rescue` could catch.
 `n <= 1` runs inline. Callers fork the scope per task (`forkTaskScope`: a sealed
 `Derive(true)` plus a **task-private `self` cell** seeded with the enclosing
 `self`) so a task's incidental writes — bare or `self.x = v` — stay private
