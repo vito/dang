@@ -167,6 +167,7 @@ graphql test_graphql_object_tostring.dang
 graphql test_graphql_selection_aliases.dang
 pass test_greater_equal.dang
 pass test_greater_than.dang
+pass test_html_handlers.dang
 pass test_implicit_underscore.dang
 pass test_import_dang_enum_names.dang
 pass test_import_dang_enum_order.dang
@@ -203,6 +204,7 @@ pass test_interface_structural.dang
 pass test_interface_to_interface.dang
 pass test_interface_values_in_context.dang
 pass test_invalid_utf8.dang
+pass test_js_bindings.dang
 pass test_json.dang
 pass test_json_encode_key_order.dang
 pass test_json_encode_options.dang

@@ -631,9 +631,9 @@ func runREPLTUI(ctx context.Context, moduleDir string, debug bool) error {
 		})
 	}
 
-	if len(importConfigs) > 0 {
-		ctx = dang.ContextWithImportConfigs(ctx, importConfigs...)
-	}
+	// Even with no imports configured: the caches it attaches keep the std
+	// modules entries import one instance across the session.
+	ctx = dang.ContextWithImportConfigs(ctx, importConfigs...)
 
 	repl := newReplComponent(ctx, importConfigs, debug)
 	repl.daggerLog = daggerLog
