@@ -1,0 +1,11 @@
+type Reader {
+  text: String! { shown }
+
+  id: String! { uuid }
+}
+
+let shown = toString(1)
+
+let uuid = UUID.v4
+
+print([Reader.text, Reader.id])

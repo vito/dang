@@ -358,6 +358,12 @@ func TestReplRedefinitions(t *testing.T) {
 	require.Equal(t, "2", dang.Repr(mustEnter("n")))
 	mustEnter(`let n = "two"`)
 	require.Equal(t, `"two"`, dang.Repr(mustEnter("n")))
+	// An entry runs one form at a time, so what it redefines is still the old
+	// binding, or the builtin, until then.
+	mustEnter(`let n = n + "!"`)
+	require.Equal(t, `"two!"`, dang.Repr(mustEnter("n")))
+	mustEnter("let toString = toString(1)")
+	require.Equal(t, `"1"`, dang.Repr(mustEnter("toString")))
 
 	mustEnter("type P { x: Int! = 1; get: Int! { x } }")
 	require.Equal(t, "1", dang.Repr(mustEnter("P.get")))

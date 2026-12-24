@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m "width" not found
+  [2m[34m--> errors/deferred_shadows_outer.dang:6:18[0m
+ [2m    |[0m
+ [2m  4 | type Outer {[0m
+ [2m  5 |   type Reader {[0m
+ [2m[34m[1m  6 | [0m    size: Int! { width }
+[2m                        [31m^^^^^[0m
+ [2m  7 |   }[0m
+ [2m  8 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `width` is read by the body of Reader, but its initializer needs a type's body inferred first; annotate it (`width: Float! = ...`), so its type is known before
+  [2m[34m--> errors/deferred_shadows_outer.dang:13:15[0m
+ [2m    |[0m
+ [2m 11 |   }[0m
+ [2m 12 | [0m
+ [2m[34m[1m 13 | [0m  let width = limit + 1
+[2m                     [31m^^^^^^^^^[0m
+ [2m 14 |   let limit = Config.value[0m
+ [2m 15 | [0m
+ [2m    |[0m
+

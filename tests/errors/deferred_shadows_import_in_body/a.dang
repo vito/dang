@@ -1,0 +1,14 @@
+import Lib
+
+# Both the inferred type of the constructor's parameter and the method's body
+# read a variable of b.dang's, not the import's.
+type Book {
+  pub name = answerText
+}
+
+type Reader {
+  size: Int! { answer + 1 }
+}
+
+print(Book.name + "!")
+print(Reader.size)

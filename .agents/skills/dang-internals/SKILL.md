@@ -276,7 +276,9 @@ Two things to preserve when touching this:
   sort *is* the cycle (a cycle through a type body is cut at the variable's
   edge to the type: the variable only needs the type's declared signature;
   a variable placed before a type body is inferred tentatively, and again
-  after every type body if that fails, since the edges are by name). The
+  after every type body if that fails, since the edges are by name; until it
+  has a type its name is reserved, `FieldDecl.reserve`, so nothing reads an
+  import or a builtin in its place). The
   sort — not a separate check — is why the graph exists; cycle detection is its
   byproduct. Object-field cycles are always caught here (a function body can't
   reach object fields), so eval never sees one.

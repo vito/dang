@@ -1,0 +1,55 @@
+# A module variable shadows an import's name even while its type is still
+# being inferred: b.dang's answer needs Config's body, checked after Reader's.
+# errors/deferred_shadows_* are programs this rejects.
+import Lib
+
+type Reader {
+  half: Float! { halfAnswer }
+
+  next: Int! { nextText }
+
+  path: String! { longerPath }
+
+  qualified: Int! { Lib.answer }
+
+  # A parameter, a local and a block's import are not the module's answer.
+  param(answer: Int!): Int! { answer + 1 }
+
+  local: String! {
+    let answer = "local"
+    answer + "!"
+  }
+
+  mapped: [Int!]! {
+    [1, 2].map { answer => answer + 1 }
+  }
+
+  blockImport: Int! {
+    import Lib
+    answer + 1
+  }
+}
+
+# Annotated, so Reader can read it, and checked against the variable.
+let halfAnswer: Float! = answer / 2.0
+
+# The variable it reads is annotated, so nothing has to wait.
+let nextText = answerText + 1
+
+# Nothing shadows the import's answerPath.
+let longerPath = answerPath + "/d"
+
+# Waits for answer, and nothing needs it to come first.
+let later = [answer + 1, answer]
+
+assert { Reader.half == 1.5 }
+assert { Reader.next == 4 }
+assert { Reader.path == Lib.answerPath + "/d" }
+assert { Reader.qualified == 42 }
+assert { Reader.param(1) == 2 }
+assert { Reader.local == "local!" }
+assert { Reader.mapped == [2, 3] }
+assert { Reader.blockImport == 43 }
+assert { later == [4.0, 3.0] }
+
+print("Deferred shadowing tests passed!")

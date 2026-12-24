@@ -1,0 +1,52 @@
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m "answerText" not found
+  [2m[34m--> errors/deferred_shadows_import_in_body/a.dang:6:14[0m
+ [2m    |[0m
+ [2m  4 | # read a variable of b.dang's, not the import's.[0m
+ [2m  5 | type Book {[0m
+ [2m[34m[1m  6 | [0m  pub name = answerText
+[2m                    [31m^^^^^^^^^^[0m
+ [2m  7 | }[0m
+ [2m  8 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m "answer" not found
+  [2m[34m--> errors/deferred_shadows_import_in_body/a.dang:10:16[0m
+ [2m    |[0m
+ [2m  8 | [0m
+ [2m  9 | type Reader {[0m
+ [2m[34m[1m 10 | [0m  size: Int! { answer + 1 }
+[2m                      [31m^^^^^^[0m
+ [2m 11 | }[0m
+ [2m 12 | [0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m `answerText` is read by the body of Book, but its initializer needs a type's body inferred first; annotate it (`answerText: Float! = ...`), so its type is known before
+  [2m[34m--> errors/deferred_shadows_import_in_body/b.dang:7:18[0m
+ [2m    |[0m
+ [2m  5 | let answer = Config.value[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0mlet answerText = Config.value
+[2m                        [31m^^^^^^^^^^^^[0m
+ [2m  8 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m `answer` is read by the body of Reader, but its initializer needs a type's body inferred first; annotate it (`answer: Float! = ...`), so its type is known before
+  [2m[34m--> errors/deferred_shadows_import_in_body/b.dang:5:14[0m
+ [2m    |[0m
+ [2m  3 | }[0m
+ [2m  4 | [0m
+ [2m[34m[1m  5 | [0mlet answer = Config.value
+[2m                    [31m^^^^^^^^^^^^[0m
+ [2m  6 | [0m
+ [2m  7 | let answerText = Config.value[0m
+ [2m    |[0m
+

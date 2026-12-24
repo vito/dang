@@ -917,9 +917,12 @@ func declareVariableSignaturesPhaseResilient(ctx context.Context, variables []No
 			errs.Add(err)
 			continue
 		}
-		if t != nil {
-			lastT = t
+		if t == nil {
+			// Before any signature or body can read the name.
+			field.reserve(env)
+			continue
 		}
+		lastT = t
 	}
 	return lastT, nil
 }
@@ -1016,7 +1019,10 @@ func scopedForms(forms []Node, env hm.Env) []scopedForm {
 // that body (through a function's result, say). So a variable placed before a
 // type body is inferred tentatively there, and if that fails, again after
 // every type body, where it always was; one that a failed type body read is
-// then reported with the annotation that would have let it come first.
+// then reported with the annotation that would have let it come first. Until
+// then its name is reserved (FieldDecl.reserve), so that what reads it fails
+// too, and is put off in turn if a variable, instead of being checked against
+// an import or a builtin of the same name.
 func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables []scopedForm, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	forms := slices.Concat(types, variables)
 	nodes := make([]Node, len(forms))

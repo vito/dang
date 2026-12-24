@@ -1487,6 +1487,12 @@ var _ Evaluator = (*Symbol)(nil)
 
 func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(s, func() (hm.Type, error) {
+		if isPending(env, s.Name) {
+			// Its declaration has no type yet. No enum value or import of
+			// that name is what evaluation would read.
+			return nil, &nameNotFoundError{Name: s.Name}
+		}
+
 		// A value of the enum expected here, unless the name is bound.
 		var err error
 		s.enumValue, err = contextualEnum(ctx, env, s)

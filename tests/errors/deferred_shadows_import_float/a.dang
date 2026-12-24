@@ -1,0 +1,12 @@
+import Lib
+
+type Reader {
+  size: Int! { width }
+}
+
+# Waits for middle, which waits for answer.
+let width = middle + 1
+
+let middle = answer * 2
+
+print(Reader.size)

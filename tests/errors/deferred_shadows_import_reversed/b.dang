@@ -1,0 +1,9 @@
+import Lib
+
+type Reader {
+  size: Int! { width }
+}
+
+let width = answer + 1
+
+print(Reader.size)
