@@ -142,10 +142,17 @@ var declarationPhases = []directoryPhase{
 // together with type bodies). Siblings need it because declaration-phase
 // signatures don't cover `pub answer = expr` (no annotation) — without the
 // variables phase, the active file's references to such a sibling export
-// show up as "not found".
+// show up as "not found". Its fragments are inferred too: only that says what
+// fields the records they name have.
 var variablePhase = []directoryPhase{
 	{name: "variables", fn: func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
-		return inferVariablesPhaseResilient(ctx, c.Variables, env, fresh, errs)
+		var fragments []Node
+		for _, form := range c.Types {
+			if _, ok := form.(*FragmentDecl); ok {
+				fragments = append(fragments, form)
+			}
+		}
+		return inferTypeBodiesAndVariablesResilient(ctx, scopedForms(fragments, env), scopedForms(c.Variables, env), fresh, errs)
 	}},
 }
 

@@ -165,8 +165,13 @@ func inferErrorKey(err error) (string, bool) {
 			if e.Location == nil {
 				return "", false
 			}
-			loc := e.Location
-			return fmt.Sprintf("%s:%d:%d: %s", loc.Filename, loc.Line, loc.Column, e.Inner.Error()), true
+			loc, msg := e.Location, e.Inner.Error()
+			var unready *unreadyFragmentError
+			if errors.As(e.Inner, &unready) {
+				// What the fragment waits for depends on the phase.
+				msg = unready.what
+			}
+			return fmt.Sprintf("%s:%d:%d: %s", loc.Filename, loc.Line, loc.Column, msg), true
 		case interface{ Unwrap() error }:
 			err = e.Unwrap()
 		default:

@@ -1,0 +1,32 @@
+# Nothing in the body fails to type-check, but whether data can be decoded as a
+# fragment's record depends on its fields, which aren't known there.
+
+type Early {
+  shown: String! { toString(JSON.decode("{\"shape\": 1}") :: Drawn!) }
+}
+
+interface Shape {
+  sides: Int!
+}
+
+type Square implements Shape {
+  sides: Int! = 4
+}
+
+type Drawing {
+  shape(n: Int!): Shape! { Square }
+}
+
+type Config {
+  n: Int!
+
+  pub size = 1 + 1
+}
+
+let limit = Config(1).size
+
+fragment Drawn on Drawing {{shape(limit)}}
+
+let drawn: Drawn! { Drawing.{{...Drawn}} }
+
+print(Early.shown)

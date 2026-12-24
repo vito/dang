@@ -1,0 +1,30 @@
+# An annotated variable has its type before Config's body is inferred, so the
+# fragments that read it are checked ahead of Early, which is told what Brief
+# lacks.
+
+type Early {
+  shown: String! { show(brief) }
+}
+
+type Post {
+  title: String!
+
+  excerpt(n: Int!): String! { title }
+}
+
+type Config {
+  n: Int!
+
+  pub size = 1 + 1
+}
+
+let limit: Int! = Config(1).size
+
+fragment Brief on Post {{short: excerpt(limit)}}
+fragment Full on Post {{short: excerpt(limit), title}}
+
+let show(x: Full!): String! { x.title }
+
+let brief: Brief! { Post("a").{{...Brief}} }
+
+print(Early.shown)

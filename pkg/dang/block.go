@@ -1066,9 +1066,11 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		_, ok := nodes[i].(*FragmentDecl)
 		return ok
 	}
+	var fragments []*FragmentDecl
 	for _, n := range nodes {
 		if f, ok := n.(*FragmentDecl); ok {
 			f.beforeCondition = nil
+			fragments = append(fragments, f)
 		}
 	}
 	var entry *sessionEntry
@@ -1174,6 +1176,31 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		}
 	}
 
+	// settled holds the forms inferred for good.
+	settled := map[int]bool{}
+	for i, n := range nodes {
+		f, ok := n.(*FragmentDecl)
+		if !ok {
+			continue
+		}
+		f.waitsFor = func() ([]*FieldDecl, bool) {
+			return unsettledVariables(i, graph, nodes, settled), cycleErr == nil
+		}
+		defer func() { f.waitsFor = nil }()
+	}
+	// infer infers form i, failing if it read the fields of a fragment's
+	// record before the fragment's body was inferred, though it type-checks.
+	infer := func(ctx context.Context, i int) (hm.Type, error) {
+		for _, f := range fragments {
+			f.fieldsRead = false
+		}
+		t, err := forms[i].node.Infer(ctx, forms[i].env, fresh)
+		if err == nil {
+			err = unreadyRead(forms[i].node, fragments)
+		}
+		return t, err
+	}
+
 	var lastT hm.Type
 	// inferVar infers variable i, reporting whether it type-checked. A
 	// tentative failure is not reported: it is tried again.
@@ -1182,7 +1209,11 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		undo := snapshotEffectSolver(ctx)
 		inferred := false
 		entry.at(ctx, form, func(ctx context.Context) bool {
-			t, err := form.Infer(withTopDecl(ctx, env, form), env, fresh)
+			t, err := infer(withTopDecl(ctx, env, form), i)
+			if err != nil && t != nil {
+				// It was bound to the type that can't be trusted.
+				unbindVariable(form, env)
+			}
 			if err != nil {
 				if tentative {
 					// Forget what the attempt queued: the retry queues it
@@ -1192,9 +1223,11 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 				}
 				errs.Add(err)
 				assignFallbackType(form, env)
+				settled[i] = true
 				return true
 			}
 			lastT, inferred = t, true
+			settled[i] = true
 			return true
 		})
 		return inferred
@@ -1209,9 +1242,10 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 			var t hm.Type
 			var err error
 			entry.declare(ctx, form, func(ctx context.Context) bool {
-				t, err = form.Infer(ctx, env, fresh)
+				t, err = infer(ctx, i)
 				return err == nil
 			})
+			settled[i] = true
 			if err != nil {
 				// Preserve grouping for unrelated errors in the body.
 				if errs.repeatsSignatureError(err) {
@@ -1259,15 +1293,62 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		if field.Value != nil {
 			node = field.Value
 		}
-		hint := "annotate it"
-		if t := field.GetInferredType(); t != nil && len(t.FreeTypeVar()) == 0 {
-			hint = fmt.Sprintf("annotate it (`%s: %s = ...`)", field.Name.Name, t)
-		}
+		hint := "annotate it" + annotationExample(field)
 		errs.Add(NewInferError(fmt.Errorf(
 			"`%s` is read by the body of %s, but its initializer needs a type's body inferred first; %s, so its type is known before",
 			field.Name.Name, strings.Join(readBy[i], ", "), hint), node))
 	}
 	return lastT, cycleErr
+}
+
+// annotationExample shows the annotation that gives the variable s the type
+// it was inferred to have, in parentheses; nothing if that isn't known.
+func annotationExample(s *FieldDecl) string {
+	if t := s.GetInferredType(); t != nil && len(t.FreeTypeVar()) == 0 {
+		return fmt.Sprintf(" (`%s: %s = ...`)", s.Name.Name, t)
+	}
+	return ""
+}
+
+// unbindVariable takes back the type Infer bound the variable form declares
+// to, leaving its name reserved. One with an annotation keeps it.
+func unbindVariable(form Node, env hm.Env) {
+	field, ok := form.(*FieldDecl)
+	if !ok || field.Type_ != nil {
+		return
+	}
+	if frame, ok := envFrame(env).(*Type); ok {
+		frame.Remove(field.Name.Name)
+		setIn(&frame.pending, field.Name.Name, true)
+	}
+}
+
+// unsettledVariables lists the variables that fragment i, or a fragment it
+// spreads, reads and that have no type yet: neither an annotation nor, being
+// in settled, an inferred one.
+func unsettledVariables(i int, graph *slotDepGraph, nodes []Node, settled map[int]bool) []*FieldDecl {
+	var vars []*FieldDecl
+	seen := map[int]bool{}
+	var visit func(int)
+	visit = func(i int) {
+		if seen[i] {
+			return
+		}
+		seen[i] = true
+		for _, dep := range graph.deps[i] {
+			switch n := nodes[dep].(type) {
+			case *FragmentDecl:
+				visit(dep)
+			case *FieldDecl:
+				if n.Type_ == nil && !settled[dep] && !seen[dep] {
+					seen[dep] = true
+					vars = append(vars, n)
+				}
+			}
+		}
+	}
+	visit(i)
+	return vars
 }
 
 // nestedPreviews belongs to one group of sibling type declarations (across
@@ -1346,7 +1427,8 @@ func (previews *nestedPreviews) settle() {
 //
 // The fragment moves with what it needs that is placed after the reader
 // (its condition, say), in their order, and only when none of them may
-// need what they would move ahead of: a form one of them names, as a type
+// need what they would move ahead of: a form one of them names (but for a
+// variable with an annotation, whose type is declared already), as a type
 // body naming another type reads its members with no edge recording it, or
 // a Dang type a fragment's condition reaches through declared members,
 // whose inferred members a nested selection may read. That rules out a
@@ -1401,6 +1483,14 @@ func hoistFragmentsReadBySignature(ctx context.Context, order []int, graph *slot
 		}
 	}
 
+	// annotated reports whether form i is a variable whose type its
+	// annotation has already declared, so that nothing reading it needs its
+	// initializer inferred. What the type itself reaches is checked below.
+	annotated := func(i int) bool {
+		field, ok := forms[i].node.(*FieldDecl)
+		return ok && field.Type_ != nil
+	}
+
 	// moving returns fragment f and what it needs that is placed at or
 	// after position at, in order, when they can all move ahead of it; nil
 	// when one of them may need something they would move ahead of: a form
@@ -1418,6 +1508,9 @@ func hoistFragmentsReadBySignature(ctx context.Context, order []int, graph *slot
 		for k := 0; k < len(needs); k++ {
 			n := needs[k]
 			for _, dep := range graph.deps[n] {
+				if annotated(dep) {
+					continue
+				}
 				if pos[dep] == at {
 					return nil
 				}
@@ -1452,7 +1545,7 @@ func hoistFragmentsReadBySignature(ctx context.Context, order []int, graph *slot
 				})
 			}
 			for _, ref := range forms[n].node.ReferencedSymbols() {
-				if i, ok := declared[ref]; ok && left(i) {
+				if i, ok := declared[ref]; ok && left(i) && !annotated(i) {
 					return nil
 				}
 				if forms[n].env == nil {
@@ -1575,10 +1668,6 @@ func declareFunctionSignaturesPhaseResilient(ctx context.Context, functions []No
 		}
 	}
 	return nil, nil
-}
-
-func inferVariablesPhaseResilient(ctx context.Context, variables []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
-	return inferTypeBodiesAndVariablesResilient(ctx, nil, scopedForms(variables, env), fresh, errs)
 }
 
 func inferFunctionBodiesPhaseResilient(ctx context.Context, functions []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {

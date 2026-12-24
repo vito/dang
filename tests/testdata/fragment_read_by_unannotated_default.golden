@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot use Brief! as Full!: the fields of fragments Brief and Full aren't known here, as their bodies are checked later; annotate `shown`, so that its default is checked later too
+  [2m[34m--> errors/fragment_read_by_unannotated_default.dang:5:20[0m
+ [2m    |[0m
+ [2m  3 | [0m
+ [2m  4 | type Early {[0m
+ [2m[34m[1m  5 | [0m  pub shown = show(brief)
+[2m                          [31m^^^^^[0m
+ [2m  6 | }[0m
+ [2m  7 | [0m
+ [2m    |[0m
+

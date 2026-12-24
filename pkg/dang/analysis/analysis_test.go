@@ -105,6 +105,26 @@ func TestFocusSeesUnannotatedSiblingVars(t *testing.T) {
 	require.Empty(t, a.Diagnostics())
 }
 
+// Focusing is only ever done by an analysis, so no Dang test reaches it.
+func TestFocusSeesSiblingFragments(t *testing.T) {
+	src := mapFS(map[string]string{
+		"defs.dang": `type Post { title: String! }
+fragment Brief on Post {{title}}
+fragment Empty on Post {{short: title}}
+let brief: Brief! { Post("a").{{...Brief}} }
+let empty: Empty! { Post("a").{{...Empty}} }
+`,
+		"main.dang": "use: String! { brief.title }\nwrong: Brief! { empty }\n",
+	})
+
+	a, err := analysis.Analyze(context.Background(), src, ".", analysis.Options{Focus: "main.dang"})
+	require.NoError(t, err)
+	diags := a.Diagnostics()
+	require.Len(t, diags, 1)
+	require.Equal(t, 2, diags[0].Range.Start.Line)
+	require.Equal(t, "return type mismatch: declared Brief!, inferred Empty!", diags[0].Message)
+}
+
 func TestFocusOnUnparsableFile(t *testing.T) {
 	src := mapFS(map[string]string{
 		"main.dang": "let x = (\n",

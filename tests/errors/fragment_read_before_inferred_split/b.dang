@@ -1,0 +1,20 @@
+fragment Brief on Post {{short: excerpt(limit)}}
+fragment Full on Post {{short: excerpt(limit), title}}
+
+let show(x: Full!): String! { x.title }
+
+let brief: Brief! { Post("a").{{...Brief}} }
+
+type Post {
+  title: String!
+
+  excerpt(n: Int!): String! { title }
+}
+
+type Config {
+  n: Int!
+
+  pub size = 1 + 1
+}
+
+let limit = Config(1).size

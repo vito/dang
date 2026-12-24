@@ -756,6 +756,9 @@ func diagnoseAssignment(have, want hm.Type) error {
 		return fmt.Errorf("cannot use %s as %s: %s here is the type itself, not a value of that type",
 			have, want, meta.Named)
 	}
+	if err := unreadyMismatch("cannot use %s as %s", have, want); err != nil {
+		return err
+	}
 	haveMod, wantMod, issues, ok := walkAssignment(have, want)
 	if ok && haveMod != wantMod && haveMod.Named != "" && haveMod.String() == wantMod.String() &&
 		haveMod.SourceSchema != nil && wantMod.SourceSchema != nil && haveMod.SourceSchema != wantMod.SourceSchema {

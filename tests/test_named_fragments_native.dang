@@ -263,6 +263,68 @@ let gauge: Gauge! { Gauge }
 assert { Gauge.reads == 1 }
 assert { Meter(name: "m").over == 4 }
 
+# A record may be passed around where its fields aren't known yet: what the
+# fragment's argument reads has a type only once a later type's body does.
+type Relay {
+  passed: String! { memoText(memo) }
+
+  listed: [String!]! { [memo, memo].map { m => memoText(m) } }
+
+  chosen: String! { memoText(if (true) { same(memo) } else { memo }) }
+
+  held: String! { let m = memo; heldText(Wrap(m)) }
+}
+
+type Wrap[a] {
+  value: a
+}
+
+type Limits {
+  pub words = 1 + 1
+}
+
+let memoWords = Limits.words
+
+fragment Memo on Post {{short: excerpt(memoWords)}}
+
+let memo: Memo! { Post(title: "Memo", words: 1).{{...Memo}} }
+
+let same(x: a): a { x }
+
+let memoText(m: Memo!): String! { m.short }
+
+let heldText(w: Wrap[Memo!]!): String! { w.value.short }
+
+let memoShort: String! { memo.short }
+
+assert { Relay.passed == memoShort }
+assert { Relay.listed == [memoShort, memoShort] }
+assert { Relay.chosen == memoShort }
+assert { Relay.held == memoShort }
+
+# An annotation is all the fragment waits for, so a type above it reads its
+# fields too, though the variable's initializer needs a type below.
+type Reader {
+  short: String! { note.short }
+
+  passed: String! { noteText({{short: "note"}}) }
+}
+
+type Widths {
+  pub words = 1 + 1
+}
+
+let noteWords: Int! = Widths.words
+
+fragment Note on Post {{short: excerpt(noteWords)}}
+
+let note: Note! { Post(title: "Note", words: 1).{{...Note}} }
+
+let noteText(n: Note!): String! { n.short }
+
+assert { Reader.short == note.short }
+assert { Reader.passed == "note" }
+
 # A declaration is null as a block's value.
 let declared = { fragment Named on Pet {{name}} }
 assert { declared == null }

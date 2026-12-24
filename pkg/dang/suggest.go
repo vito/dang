@@ -309,6 +309,9 @@ func builtinMethodNames(mod *Type) []string {
 // suggesting its members spelled like it, and any of more (a type name's
 // statics, say).
 func fieldNotFoundError(ctx context.Context, name string, rec TypeScope, more ...string) error {
+	if mod, ok := rec.(*Type); ok && mod.awaitsFields() {
+		return newUnreadyFragmentError(fmt.Sprintf("cannot read field %q of %s", name, mod), mod.fragment)
+	}
 	members := memberNames(ctx, rec)
 	// A native module's namespace prints as the import names it (see
 	// dangModule.namespace).

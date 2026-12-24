@@ -332,8 +332,9 @@ type Type struct {
 	// as its name, a structural alias: it shows as the fragment's name and
 	// is equal to any record of its shape (see FragmentDecl.declare).
 	fragment *FragmentDecl
-	// Non-nil only on a fragment alias awaiting its inferred fields:
-	// implements clauses to recheck once the record is known.
+	// Non-nil only on a fragment alias awaiting its inferred fields (see
+	// awaitsFields): implements clauses to recheck once the record is
+	// known.
 	pendingImplements []implementsCheck
 
 	// Generic types (see generics.go). typeParams are a generic type's
@@ -915,6 +916,7 @@ func (e *Type) Bindings(visibility Visibility) iter.Seq2[string, *hm.Scheme] {
 			}
 		}
 	}
+	e.noteFieldRead()
 	return func(yield func(string, *hm.Scheme) bool) {
 		seen := map[string]bool{}
 		for _, name := range e.varOrder {
@@ -1033,6 +1035,7 @@ func lookupScheme(env hm.Env, name string) (*hm.Scheme, schemeStatus) {
 			s, status := lookupScheme(e.origin, name)
 			return e.instScheme(s), status
 		}
+		e.noteFieldRead()
 		// A session's variable may be pending over the one it redefines
 		// (sessionEntry.reserve).
 		if e.pending[name] {
@@ -1064,6 +1067,7 @@ func (e *Type) LocalSchemeOf(name string) (*hm.Scheme, bool) {
 		s, ok := e.origin.LocalSchemeOf(name)
 		return e.instScheme(s), ok
 	}
+	e.noteFieldRead()
 	s, ok := e.vars[name]
 	return s, ok
 }
@@ -1499,6 +1503,7 @@ func (e *Type) AsRecord() *RecordType {
 		}
 		return rec
 	}
+	e.noteFieldRead()
 	var rec RecordType
 	for name, scheme := range e.vars {
 		rec.Fields = append(rec.Fields, Keyed[*hm.Scheme]{
@@ -1618,6 +1623,10 @@ func (t *Type) Eq(other hm.Type) bool {
 		if otherMod.Kind != InputKind {
 			return false
 		}
+	}
+	if t.awaitsFields() || otherMod.awaitsFields() {
+		// Nothing says yet that another record has the same fields.
+		return t == otherMod
 	}
 	// Unnamed modules (anonymous record-like modules) use structural
 	// equality: the same fields, of the very same types. Two records typed
