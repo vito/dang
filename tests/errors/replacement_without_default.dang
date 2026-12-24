@@ -1,0 +1,110 @@
+# A function can't stand in for one whose callers may leave out an argument it
+# has no default for: it would be given null. Two functions of which only one
+# has a default join instead (see tests/test_replacement_defaults.dang).
+type Box[a] {
+  held: a
+
+  take(x: a = held): a { x }
+
+  dflt(x: a = held): a { x }
+
+  get(x: a): a { x }
+
+  callIt(&g(x: a = held): a): a { g } #nofmt
+
+  callWith(&g(x: a): a): a { g(held) }
+}
+
+type Slot[a] {
+  f: a
+}
+
+type Runs[a] {
+  value: a
+
+  run(g: a): Int! { 0 }
+
+  set(&f(g: a): Int!): Runs[a]! {
+    run = &f
+    self
+  }
+}
+
+type Wrapped[a] {
+  runs: Runs[a]!
+}
+
+other(x: a): a { x }
+
+pick(x: a, y: a): a { x }
+
+replaceIn(value: b, box: Box[b]!): b {
+  let mine: Box[b]! = Box(value)
+  mine.take = &box.get
+  mine.take
+}
+
+let b = Box(3)
+
+let yes = b.held == 3
+
+# methods
+let ints = Box(3)
+ints.take = &other
+let strings = Box("s")
+strings.take = &other
+
+# fields and variables
+let slot = Slot(&b.dflt)
+slot.f = &b.get
+let f = &b.dflt
+f = &b.get
+
+# collections, and generic types holding one
+let fs = [&b.dflt]
+fs += [&b.get]
+let added = ["a": &b.dflt].with("b", &b.get)
+let held = Slot(&b.dflt)
+held = Slot(&b.get)
+
+let record = {{f: &b.dflt}}
+record = {{f: &b.get}}
+
+# arguments: a function, and a block, which has no defaults of its own
+b.callIt(g: &b.get)
+b.callIt { x => x }
+
+# a block's result
+let folded = [1].reduce(&b.dflt) { acc, n => &b.get }
+let continued = [1].reduce(&b.dflt) { acc, n =>
+  if (n == 1) { continue &b.get }
+  &acc
+}
+
+# callIt may call its g without x, and callWith always passes it, so what may be
+# either takes only a function with a default, whichever is first.
+let first = if (yes) { &b.callIt } else { &b.callWith }
+let last = if (yes) { &b.callWith } else { &b.callIt }
+first(g: &b.get)
+last(g: &b.get)
+
+# The run of runs calls what it's given without x, which its type can't say, so
+# a Runs that may be given &b.get isn't of one type with it, or with any other
+# Runs(&b.dflt).
+let runs = Runs(&b.dflt).set { g => g() } #nofmt
+[runs, Runs(&b.get)].map { r => r.run(&b.get) }
+[Runs(&b.get), Runs(&b.dflt)].map { r => r.value(3) }
+let runsEither = if (yes) { runs } else { Runs(&b.get) }
+runsEither.run(&b.get)
+let runsMap = ["a": runs, "b": Runs(&b.get)]
+let runsSum = [runs] + [Runs(&b.get)]
+let runsOr = runs ?? Runs(&b.get)
+let runsArg = pick(Runs(&b.get), runs)
+let runsFolded = [1].reduce(runs) { acc, n => Runs(&b.get) }
+let runsWrapped = [Wrapped(runs), Wrapped(Runs(&b.get))]
+
+# What may be either function needs what either does.
+let either = if (yes) { &b.dflt } else { &b.get }
+either() #nofmt
+let reduced = [1].reduce(&b.get) { acc, n => &b.dflt }
+reduced() #nofmt

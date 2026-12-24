@@ -2,7 +2,10 @@ package dang
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
@@ -84,6 +87,123 @@ func checkDeclaredVariance(t *Type, params []*TypeParam, node SourceLocatable) e
 		}
 	}
 	return nil
+}
+
+// memberUses is how a generic type's members use its parameters: whether
+// they produce one, consume it, or both. A bare parameter is invariant all
+// the same, except in which parameters the functions among an instance's
+// arguments have defaults for (see hm.DefaultVariant). Two such types read
+// alike and are equal, so `if (c) { Held(&f) } else { Held(&g) }` is one
+// type, callable as both f and g are, unless a member of Held could tell: one
+// that calls the function it is given would call g as f, leaving out an
+// argument g needs. The type's own methods can't tell, as they are parametric
+// in what they are given (see the top of this file), but what they are
+// reassigned to can, so one consuming its parameter counts.
+//
+// A type has one once its members' types are known.
+type memberUses struct {
+	// solved is set once those of the types its members mention are too.
+	solved atomic.Pointer[[]hm.Variance]
+}
+
+// defaultVariances is how the generic type t varies with the defaults of the
+// functions in its arguments (see memberUses), or nil while its members'
+// types aren't known.
+func (t *Type) defaultVariances() []hm.Variance {
+	if t.uses == nil {
+		return nil
+	}
+	if solved := t.uses.solved.Load(); solved != nil {
+		return *solved
+	}
+	type use struct{ produced, consumed bool }
+	// How t and the types its members mention, which may mention t, use
+	// their parameters: what each says of its own, given the others, until
+	// that says no more.
+	found := map[*Type][]use{t: make([]use, len(t.typeParams))}
+	complete := true
+	argVariance := func(origin *Type, i int) (hm.Variance, bool) {
+		if v := hm.VarianceAt(origin.variances, i); v != hm.Invariant {
+			return v, true
+		}
+		if origin.uses == nil {
+			complete = false
+			return hm.Invariant, true
+		}
+		if solved := origin.uses.solved.Load(); solved != nil {
+			return hm.VarianceAt(*solved, i), true
+		}
+		if _, ok := found[origin]; !ok {
+			found[origin] = make([]use, len(origin.typeParams))
+		}
+		switch found[origin][i] {
+		case use{}:
+			return hm.Covariant, false
+		case use{produced: true}:
+			return hm.Covariant, true
+		case use{consumed: true}:
+			return hm.Contravariant, true
+		}
+		return hm.Invariant, true
+	}
+	for changed := true; changed; {
+		changed = false
+		known := len(found)
+		for _, origin := range slices.Collect(maps.Keys(found)) {
+			uses := found[origin]
+			for i, p := range origin.typeParams {
+				was := uses[i]
+				for _, mt := range origin.memberTypes() {
+					walkVarianceBy(mt, hm.Covariant, argVariance, func(v hm.TypeVariable, u varianceUse) bool {
+						if v == p {
+							uses[i].produced = uses[i].produced || u.pos != hm.Contravariant
+							uses[i].consumed = uses[i].consumed || u.pos != hm.Covariant
+						}
+						return true
+					})
+					// A type declared in the body may use p without naming it.
+					hm.Captured(mt, func(_ hm.Type, tv hm.TypeVariable) bool {
+						if tv == p {
+							uses[i] = use{true, true}
+						}
+						return tv != p
+					})
+				}
+				changed = changed || uses[i] != was
+			}
+		}
+		changed = changed || len(found) != known
+	}
+	out := make([]hm.Variance, len(t.typeParams))
+	for i, u := range found[t] {
+		switch {
+		case !u.consumed:
+			out[i] = hm.Covariant
+		case !u.produced:
+			out[i] = hm.Contravariant
+		}
+	}
+	if complete {
+		t.uses.solved.Store(&out)
+	}
+	return out
+}
+
+// memberTypes lists the types of a generic type's members: a union's are the
+// instances it is made of.
+func (t *Type) memberTypes() []hm.Type {
+	var out []hm.Type
+	for _, m := range t.members {
+		if member, ok := m.(*Type); ok && len(t.memberArgs[member]) > 0 {
+			out = append(out, member.Instantiate(t.memberArgs[member]))
+		}
+	}
+	for _, scheme := range t.Bindings(PrivateVisibility) {
+		if mt, _ := scheme.Type(); mt != nil {
+			out = append(out, hm.ResolveWeak(mt))
+		}
+	}
+	return out
 }
 
 // sealable reports whether t's member name is a method of an object type
@@ -266,6 +386,15 @@ func variancePositions(t hm.Type, p hm.TypeVariable, start hm.Variance, visit fu
 // walkVariance visits every variable occurrence along with its composed
 // variance, stopping at the first one visit rejects.
 func walkVariance(t hm.Type, start hm.Variance, visit func(hm.TypeVariable, varianceUse) bool) {
+	walkVarianceBy(t, start, func(origin *Type, i int) (hm.Variance, bool) {
+		return hm.VarianceAt(origin.variances, i), true
+	}, visit)
+}
+
+// walkVarianceBy is walkVariance with argVariance saying how a generic type
+// varies in its ith argument, and whether it uses it at all: one it doesn't
+// is no position.
+func walkVarianceBy(t hm.Type, start hm.Variance, argVariance func(origin *Type, i int) (_ hm.Variance, used bool), visit func(hm.TypeVariable, varianceUse) bool) {
 	done := false
 	type recordPosition struct {
 		record *Type
@@ -312,7 +441,11 @@ func walkVariance(t hm.Type, start hm.Variance, visit func(hm.TypeVariable, vari
 		case *Type:
 			if v.origin != nil {
 				for i, a := range v.typeArgs {
-					argPos := pos.Of(hm.VarianceAt(v.origin.variances, i))
+					argVar, used := argVariance(v.origin, i)
+					if !used {
+						continue
+					}
+					argPos := pos.Of(argVar)
 					argInside := inside
 					if argPos == hm.Invariant && pos != hm.Invariant && i < len(v.origin.typeParams) {
 						argInside = fmt.Sprintf("%s, which is invariant in %s", v, v.origin.typeParams[i])

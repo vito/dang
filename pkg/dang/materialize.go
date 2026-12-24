@@ -234,6 +234,9 @@ func assignableForValue(env hm.Env, have, want hm.Type, value Node) (hm.Subs, er
 	if nullErr := nullIntoRigid(have, want, value); nullErr != nil {
 		return nil, nullErr
 	}
+	if misfit := omittedArgMisfit(have, want); misfit != nil {
+		return nil, misfit
+	}
 	if diag := diagnoseAssignment(have, want); diag != nil {
 		return nil, withAlikeVars(enumValueHint(withUnionProvenance(diag, have, want), value, want), have, want)
 	}
@@ -1063,8 +1066,11 @@ func diagnoseField(name string, have, want hm.Type) error {
 			return fmt.Errorf("field %q: missing argument %q", name, wantArg.Key)
 		}
 		haveArgType, _ := haveArgScheme.Type()
-		wantArgType, _ := wantArg.Value.Type()
+		wantArgType, omitted := wantArgs.omittable(wantArg, haveArgs)
 		if _, err := hm.Assignable(wantArgType, haveArgType); err != nil {
+			if omitted {
+				return fmt.Errorf("field %q: %w", name, &omittedArgError{wantArg.Key})
+			}
 			haveStr, wantStr := twinStrings(haveArgType, wantArgType)
 			return fmt.Errorf("field %q, argument %q: type %s does not accept %s (contravariance required)",
 				name, wantArg.Key, haveStr, wantStr)

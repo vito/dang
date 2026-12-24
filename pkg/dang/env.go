@@ -341,6 +341,9 @@ type Type struct {
 	// variances are a generic type's parameters' declared variances (see
 	// variance.go), nil when all are invariant.
 	variances []hm.Variance
+	// uses is how a generic type's members use its parameters, whatever it
+	// declares. Nil until the members' types are known.
+	uses *memberUses
 	// methods names an object type's members declared as methods (with a
 	// body), as opposed to fields, whatever their types: a method whose
 	// signature goes against a declared variance is sealed (see
@@ -1540,6 +1543,16 @@ func (t *Type) IsComposite() bool { return t.record }
 // ArgVariances implements hm.Variant: an instance varies with its
 // arguments as its origin declares. (A record's fields are invariant.)
 func (t *Type) ArgVariances() []hm.Variance { return t.Origin().variances }
+
+// DefaultVariances implements hm.DefaultVariant: how an instance varies with
+// the defaults of the functions among its arguments is how its members use
+// them (see memberUses). A record only holds its fields.
+func (t *Type) DefaultVariances() []hm.Variance {
+	if t.record {
+		return slices.Repeat([]hm.Variance{hm.Covariant}, len(t.vars))
+	}
+	return t.Origin().defaultVariances()
+}
 
 // Reapply implements hm.Reapplied: the instance of t's origin for args, or
 // the record of t's fields with args for their types.

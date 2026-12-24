@@ -406,12 +406,12 @@ func (t ListType) Eq(other hm.Type) bool {
 
 var _ hm.CallRuled = ListType{}
 
-func (t ListType) JoinCallRules(other hm.Type, join func(t, other hm.Type) (hm.Type, bool)) (hm.Type, bool) {
+func (t ListType) JoinCallRules(other hm.Type, meet bool, join func(t, other hm.Type, meet bool) (hm.Type, bool)) (hm.Type, bool) {
 	ot, ok := other.(ListType)
 	if !ok {
 		return t, false
 	}
-	elem, changed := join(t.Type, ot.Type)
+	elem, changed := join(t.Type, ot.Type, meet)
 	return ListType{elem}, changed
 }
 
@@ -471,12 +471,12 @@ func (t MapType) Eq(other hm.Type) bool {
 
 var _ hm.CallRuled = MapType{}
 
-func (t MapType) JoinCallRules(other hm.Type, join func(t, other hm.Type) (hm.Type, bool)) (hm.Type, bool) {
+func (t MapType) JoinCallRules(other hm.Type, meet bool, join func(t, other hm.Type, meet bool) (hm.Type, bool)) (hm.Type, bool) {
 	ot, ok := other.(MapType)
 	if !ok {
 		return t, false
 	}
-	val, changed := join(t.Type, ot.Type)
+	val, changed := join(t.Type, ot.Type, meet)
 	return MapType{val}, changed
 }
 
@@ -950,8 +950,10 @@ var _ hm.CallRuled = (*RecordType)(nil)
 
 // JoinCallRules makes t, a function's parameters, those of a function that
 // may be t's or other's: a call must pass what either says it must, and may
-// leave to its default only what has one in both.
-func (t *RecordType) JoinCallRules(other hm.Type, join func(t, other hm.Type) (hm.Type, bool)) (hm.Type, bool) {
+// leave to its default only what has one in both. With meet they are those of
+// a function that is both: a call must pass what both say it must, and may
+// leave to a default what has one in either.
+func (t *RecordType) JoinCallRules(other hm.Type, meet bool, join func(t, other hm.Type, meet bool) (hm.Type, bool)) (hm.Type, bool) {
 	ot, ok := other.(*RecordType)
 	if !ok || !t.SameLabels(ot) {
 		return t, false
@@ -969,20 +971,27 @@ func (t *RecordType) JoinCallRules(other hm.Type, join func(t, other hm.Type) (h
 			(*set)[key] = true
 		}
 	}
+	either := func(a, b bool) bool { return a || b }
+	both := func(a, b bool) bool { return a && b }
+	if meet {
+		either, both = both, either
+	}
 	for i, f := range t.Fields {
 		k := f.Key
-		rule(&joined.Defaulted, k, t.Defaulted[k], t.Defaulted[k] && ot.Defaulted[k])
-		rule(&joined.Required, k, t.Required[k], t.Required[k] || ot.Required[k])
+		rule(&joined.Defaulted, k, t.Defaulted[k], both(t.Defaulted[k], ot.Defaulted[k]))
+		rule(&joined.Required, k, t.Required[k], either(t.Required[k], ot.Required[k]))
 		// A block parameter's function type is required for being one's
 		// (see needsArgument).
-		rule(&joined.Blocks, k, t.Blocks[k], t.Blocks[k] || ot.Blocks[k])
+		rule(&joined.Blocks, k, t.Blocks[k], either(t.Blocks[k], ot.Blocks[k]))
 
 		ft, mono := f.Value.Type()
 		oft, otherMono := ot.Fields[i].Value.Type()
 		if !mono || !otherMono {
 			continue
 		}
-		if param, did := join(ft, oft); did {
+		// The function is given its parameters, so a function among them
+		// must be what both take: the other way around.
+		if param, did := join(ft, oft, !meet); did {
 			joined.Fields[i].Value = hm.NewScheme(nil, param)
 			changed = true
 		}
@@ -991,6 +1000,49 @@ func (t *RecordType) JoinCallRules(other hm.Type, join func(t, other hm.Type) (h
 		return t, false
 	}
 	return joined, true
+}
+
+var _ hm.Parameters = (*RecordType)(nil)
+
+// PassedTo implements hm.Parameters: t, the parameters a function is called
+// with, as params, those it has, get them (see omittable).
+func (t *RecordType) PassedTo(params hm.Type) (hm.Type, bool) {
+	own, ok := params.(*RecordType)
+	if !ok || len(t.Defaulted) == 0 {
+		return t, false
+	}
+	var passed *RecordType
+	for i, f := range t.Fields {
+		pt, omitted := t.omittable(f, own)
+		if !omitted {
+			continue
+		}
+		if passed == nil {
+			passed = t.Clone().(*RecordType)
+			passed.Named = t.Named
+		}
+		passed.Fields[i].Value = hm.NewScheme(nil, pt)
+	}
+	if passed == nil {
+		return t, false
+	}
+	return passed, true
+}
+
+// omittable returns the type of what a function with the parameters own gets
+// for f, when it is called as one with the parameters t, and whether that is
+// other than f's own type: null too, where t has a default for f, so that
+// callers may leave it out, and own has none.
+func (t *RecordType) omittable(f Keyed[*hm.Scheme], own *RecordType) (hm.Type, bool) {
+	ft, mono := f.Value.Type()
+	if !mono || !t.Defaulted[f.Key] || own.Defaulted[f.Key] {
+		return ft, false
+	}
+	if _, has := own.SchemeOf(f.Key); !has {
+		return ft, false
+	}
+	orNull := hm.OrNull(ft)
+	return orNull, !orNull.Eq(ft)
 }
 
 func (t *RecordType) Format(f fmt.State, c rune) {

@@ -11,6 +11,10 @@ type UnificationError struct {
 }
 
 func (e UnificationError) Error() string {
+	if e.Have.Eq(e.Want) && !sameDefaults(e.Have, e.Want) {
+		// They read the same.
+		return fmt.Sprintf("cannot use this %s here: functions in the two types have defaults for different parameters", e.Have)
+	}
 	return fmt.Sprintf("cannot use %s as %s", e.Have, e.Want)
 }
 
@@ -76,6 +80,9 @@ type StructuralType interface {
 // checks never see each other's.
 type assumptions struct {
 	pairs [][2]Type
+	// anyDefaults ignores which parameters functions have defaults for (see
+	// Parameters), for a check that joins those itself.
+	anyDefaults bool
 }
 
 func (a *assumptions) holds(have, want Type) bool {
@@ -83,11 +90,31 @@ func (a *assumptions) holds(have, want Type) bool {
 		return false
 	}
 	for _, p := range a.pairs {
-		if p[0].Eq(have) && p[1].Eq(want) {
+		if a.same(p[0], have) && a.same(p[1], want) {
 			return true
 		}
 	}
 	return false
+}
+
+// same reports whether a and b are one type for the check: equal, and with
+// the same defaults if it minds them.
+func (a *assumptions) same(t, other Type) bool {
+	return t.Eq(other) && (a.ignoresDefaults() || sameDefaults(t, other))
+}
+
+func (a *assumptions) ignoresDefaults() bool { return a != nil && a.anyDefaults }
+
+// ignoringDefaults is a, for a check that ignores defaults.
+func ignoringDefaults(a *assumptions) *assumptions {
+	if a.ignoresDefaults() {
+		return a
+	}
+	inner := &assumptions{anyDefaults: true}
+	if a != nil {
+		inner.pairs = a.pairs
+	}
+	return inner
 }
 
 // satisfiedStructurally reports whether have satisfies want, a structural
@@ -96,7 +123,7 @@ func satisfiedStructurally(have Type, want StructuralType, assumed *assumptions)
 	if assumed.holds(have, want) {
 		return true
 	}
-	inner := &assumptions{}
+	inner := &assumptions{anyDefaults: assumed.ignoresDefaults()}
 	if assumed != nil {
 		inner.pairs = append(inner.pairs, assumed.pairs...)
 	}
@@ -175,8 +202,10 @@ func assignableAssuming(have, want Type, allowCoercion bool, assumed *assumption
 		return subs, err
 	}
 
-	// Try Type.Eq first (simplest check)
-	if have.Eq(want) {
+	// Try Type.Eq first (simplest check). It ignores which parameters the
+	// functions in the two have defaults for; where they differ, how each is
+	// used decides below.
+	if assumed.same(have, want) {
 		return NewSubs(), nil
 	}
 
@@ -204,7 +233,7 @@ func assignableAssuming(have, want Type, allowCoercion bool, assumed *assumption
 	if haveCtor != nil && haveCtor == wantCtor {
 		// Nothing else relates two instances of one type: not a
 		// supertype, nor a shape, which would ignore the arguments.
-		subs, err := assignableArgs(haveArgs, wantArgs, variancesOf(have), assumed)
+		subs, err := assignableArgs(haveArgs, wantArgs, variancesOf(have), defaultVariancesOf(have), assumed)
 		if err != nil {
 			if _, ok := err.(ConstraintError); ok {
 				return nil, err
@@ -404,25 +433,37 @@ func VarianceAt(vs []Variance, i int) Variance {
 // assignableArgs relates two argument lists of one type constructor, each
 // pair as the constructor's variance says, under what the pairs before them
 // said. A variable is still bound to exactly the type it meets, as anywhere
-// else: variance only widens what two known types may be.
-func assignableArgs(have, want []Type, variances []Variance, assumed *assumptions) (Subs, error) {
+// else: variance only widens what two known types may be. defaults is how an
+// invariant argument may vary all the same (see DefaultVariant).
+func assignableArgs(have, want []Type, variances, defaults []Variance, assumed *assumptions) (Subs, error) {
 	if len(have) != len(want) {
 		return nil, fmt.Errorf("type argument count mismatch")
 	}
 	subs := NewSubs()
 	for i := range have {
-		var directions [][2]int
+		type direction struct {
+			from, to int
+			assumed  *assumptions
+		}
+		forth, back := direction{0, 1, assumed}, direction{1, 0, assumed}
+		var directions []direction
 		switch VarianceAt(variances, i) {
 		case Covariant:
-			directions = [][2]int{{0, 1}}
+			directions = []direction{forth}
 		case Contravariant:
-			directions = [][2]int{{1, 0}}
+			directions = []direction{back}
 		default:
-			directions = [][2]int{{0, 1}, {1, 0}}
+			switch VarianceAt(defaults, i) {
+			case Covariant:
+				back.assumed = ignoringDefaults(assumed)
+			case Contravariant:
+				forth.assumed = ignoringDefaults(assumed)
+			}
+			directions = []direction{forth, back}
 		}
 		for _, d := range directions {
 			pair := [2]Type{have[i].Apply(subs).(Type), want[i].Apply(subs).(Type)}
-			s, err := assignableAssuming(pair[d[0]], pair[d[1]], false, assumed)
+			s, err := assignableAssuming(pair[d.from], pair[d.to], false, d.assumed)
 			if err != nil {
 				return nil, err
 			}
@@ -438,7 +479,7 @@ func assignableArgs(have, want []Type, variances []Variance, assumed *assumption
 // assignableInvariant unifies two argument lists invariantly: each pair
 // must be assignable both ways, under what the pairs before them said.
 func assignableInvariant(have, want []Type, assumed *assumptions) (Subs, error) {
-	return assignableArgs(have, want, nil, assumed)
+	return assignableArgs(have, want, nil, nil, assumed)
 }
 
 // Labelled is implemented by composite types whose components are labelled,
@@ -452,13 +493,24 @@ type Labelled interface {
 // assignableFunction reports whether a function of type have can be used
 // where one of type want is expected. Callers of a want-typed function pass
 // want's arguments and block, which have's body must accept (contravariance),
-// and expect want's result, which have must produce (covariance). Value-level
-// coercions never apply under a function type: nothing coerces the values
-// passing through a function at call time.
+// and expect want's result, which have must produce (covariance). An argument
+// they may leave to a default have doesn't have is null (see Parameters).
+// Value-level coercions never apply under a function type: nothing coerces
+// the values passing through a function at call time.
 func assignableFunction(have, want *FunctionType, assumed *assumptions) (Subs, error) {
 	type pair struct{ from, to Type }
+	passed := func(subs Subs) Type {
+		arg := want.arg
+		if len(subs) > 0 {
+			arg = arg.Apply(subs).(Type)
+		}
+		if !assumed.ignoresDefaults() {
+			arg, _ = passedTo(arg, have.arg)
+		}
+		return arg
+	}
 	pairs := []pair{
-		{want.arg, have.arg},
+		{passed(nil), have.arg},
 		{have.ret, want.ret},
 	}
 	// A block have defaults may be omitted by want's callers, and a block
@@ -489,8 +541,13 @@ func assignableFunction(have, want *FunctionType, assumed *assumptions) (Subs, e
 	// Animal!), which holds for the parameters but not the result. Every
 	// pair must still hold under the combined substitution.
 	if len(subs) > 0 {
-		for _, p := range pairs {
-			from := p.from.Apply(subs).(Type)
+		for i, p := range pairs {
+			var from Type
+			if i == 0 {
+				from = passed(subs)
+			} else {
+				from = p.from.Apply(subs).(Type)
+			}
 			to := p.to.Apply(subs).(Type)
 			if _, err := assignableAssuming(from, to, false, assumed); err != nil {
 				return nil, unifyError(err, have, want)

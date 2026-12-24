@@ -780,6 +780,12 @@ func solveImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, fit
 		}
 		impl, _ := s.Type()
 		key := arg.Key
+		if orNull, omitted := ifaceArgs.omittable(arg, implArgs); omitted {
+			parts = append(parts, part{orNull, impl, func(error, hm.Subs) error {
+				return fmt.Errorf("field %q: %w", fieldName, &omittedArgError{key})
+			}})
+			continue
+		}
 		parts = append(parts, part{iface, impl, func(err error, subs hm.Subs) error {
 			if be, ok := boundError(err); ok {
 				return fmt.Errorf("field %q, argument %q: %w, but the interface's callers may pass %s for %s",

@@ -193,6 +193,10 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 // it. E.g. H[Msg!]! for H[A!]! and H[B!]! of an invariant H, A and B being
 // members of union Msg.
 func annotateListHint(a, b hm.Type) string {
+	if a.Eq(b) {
+		// The two read the same, and an annotation would too.
+		return ": " + differingDefaults
+	}
 	if t := elementTypeHint(a, b, 0); t != nil {
 		return fmt.Sprintf("; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [%s]! = [...]`", t)
 	}
@@ -388,7 +392,11 @@ func (m *MapLiteral) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Ty
 		} else {
 			merged, subs, err := hm.MergeTypes(valType, vt)
 			if err != nil {
-				return nil, NewInferError(fmt.Errorf("unify entry %d: no common value type between %s and %s", i, vt, valType), m.Entries[i].Value)
+				why := ""
+				if vt.Eq(valType) {
+					why = ": " + differingDefaults
+				}
+				return nil, NewInferError(fmt.Errorf("unify entry %d: no common value type between %s and %s%s", i, vt, valType, why), m.Entries[i].Value)
 			}
 			valType = merged
 			for j := range settled {

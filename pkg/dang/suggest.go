@@ -401,9 +401,15 @@ func cannotSelectError(ctx context.Context, env hm.Env, receiver Node, name stri
 		}
 		return withSuggestions(fmt.Sprintf("%s has no static %q", owner, name), name, receiverStaticNames(ctx, env, receiver))
 	}
-	switch inner, _ := stripNonNull(t); inner.(type) {
+	switch inner, _ := stripNonNull(t); inner := inner.(type) {
 	case hm.TypeVariable, hm.NullableTypeVariable:
 		return fmt.Errorf("cannot select %q from a value whose type isn't known yet; annotate it where it starts out, e.g. `reduce([] :: [T!]!)` for an empty list", name)
+	case *hm.UnionType:
+		for i, o := range inner.Options {
+			if slices.ContainsFunc(inner.Options[:i], o.Eq) {
+				return fmt.Errorf("cannot select %q from a value of type %s: %s", name, t, differingDefaults)
+			}
+		}
 	}
 	return fmt.Errorf("cannot select %q from a value of type %s", name, t)
 }

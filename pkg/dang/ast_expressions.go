@@ -373,6 +373,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	if err != nil {
 		return nil, err
 	}
+	callee, declared := ft, argRecord
 	// Blocks passed for named block parameters are checked after the other
 	// arguments, as the trailing block is, against the signature those
 	// pinned.
@@ -604,6 +605,16 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		}
 	}
 	retType := c.checked.ReturnType()
+	for _, i := range namedBlocks {
+		k := c.getArgumentKey(c.Args[i], argMapping, i)
+		if scheme, has := declared.SchemeOf(k); has {
+			paramType, _ := scheme.Type()
+			retType = joinBlockResult(retType, callee, fnTypeOf(paramType), c.Args[i].Value.(*BlockArg), argSubs, settled)
+		}
+	}
+	if c.BlockArg != nil {
+		retType = joinBlockResult(retType, callee, callee.Block(), c.BlockArg, argSubs, settled)
+	}
 	if blockBreakTarget != nil {
 		for _, i := range namedBlocks {
 			retType = mergeCallBreakTypes(retType, c.Args[i].Value.(*BlockArg).BodyNode, blockBreakTarget, blockArgSubs, fresh)
@@ -613,6 +624,32 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		}
 	}
 	return retType, nil
+}
+
+// joinBlockResult gives ret, the result of a call of callee, the call rules
+// of what block, passed for the block parameter want, returns too, where the
+// other arguments made the two one type: `[1].reduce(&f) { acc, n => &g }` is
+// f or g, so a call of it must pass what either needs, whichever is the
+// block's. args is what those arguments said of callee's variables, and
+// settled applies all that the call did.
+func joinBlockResult(ret hm.Type, callee, want *hm.FunctionType, block *BlockArg, args hm.Subs, settled func(hm.Type) hm.Type) hm.Type {
+	if want == nil || block.Inferred == nil || !holdsFnType(ret) {
+		return ret
+	}
+	says, err := hm.AssignableUncommitted(block.Inferred.Ret(false), want.Ret(false))
+	if err != nil {
+		return ret
+	}
+	shared := hm.NewSubs()
+	for tv, t := range says {
+		if _, ok := args[tv]; ok {
+			shared[tv] = t
+		}
+	}
+	if len(shared) == 0 {
+		return ret
+	}
+	return hm.JoinCallRules(ret, settled(applied(callee.ReturnType(), shared)))
 }
 
 // namedBlockArg returns the block value passes for the parameter key, when
@@ -4680,7 +4717,10 @@ func (b *BlockArg) expect(want *hm.FunctionType) error {
 	}
 	b.ExpectedParamTypes = make([]hm.Type, len(rec.Fields))
 	b.ExpectedParamNames = make([]string, len(rec.Fields))
-	for i, field := range rec.Fields {
+	// A block has no defaults of its own, so a parameter callers may leave to
+	// one may be null.
+	passed, _ := rec.PassedTo(&RecordType{Fields: rec.Fields})
+	for i, field := range passed.(*RecordType).Fields {
 		t, _ := field.Value.Type()
 		b.ExpectedParamTypes[i] = t
 		b.ExpectedParamNames[i] = field.Key
@@ -4905,6 +4945,9 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 					if cont.Value != nil {
 						errorNode = cont.Value
 					}
+					if misfit := omittedArgMisfit(contType, b.ExpectedReturnType); misfit != nil {
+						return nil, NewInferError(fmt.Errorf("continue value: %w", misfit), errorNode)
+					}
 					return nil, NewInferError(
 						boundErrorOr(err, fmt.Errorf("continue type mismatch: expected %s, inferred %s", b.ExpectedReturnType, contType)),
 						errorNode,
@@ -4922,6 +4965,9 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 						fmt.Errorf("block argument body may be null (%s), but must not be: supply a default with ??", bodyType),
 						b.BodyNode,
 					)
+				}
+				if misfit := omittedArgMisfit(bodyType, b.ExpectedReturnType); misfit != nil {
+					return nil, NewInferError(fmt.Errorf("block argument body: %w", misfit), b.BodyNode)
 				}
 				return nil, NewInferError(
 					boundErrorOr(err, withUnionProvenance(

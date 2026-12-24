@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -969,6 +970,13 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 							valueType, targetType, strings.TrimSpace(Format(r.Target)))
 					}
 				}
+				var omitted *omittedArgError
+				if ref, ok := unwrapGrouped(r.Value).(*FunctionRef); ok && errors.As(err, &omitted) {
+					// Name them: the types may well read the same.
+					name := strings.TrimPrefix(strings.TrimSpace(Format(ref)), "&")
+					return nil, fmt.Errorf("cannot assign %s to %s: callers may leave out %q, but %s needs it",
+						name, strings.TrimSpace(Format(r.Target)), omitted.param, name)
+				}
 				// err already says which types (`cannot use X as Y`), as
 				// for a `let` with a declared type.
 				return nil, err
@@ -1014,6 +1022,9 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			// Int! + Float! is a Float!, which an Int! can't hold.
 			if _, err := hm.Assignable(sumType, targetType); err != nil {
 				target := strings.TrimSpace(Format(r.Target))
+				if misfit := omittedArgMisfit(sumType, targetType); misfit != nil {
+					return nil, fmt.Errorf("cannot assign the sum to `%s`: %w", target, misfit)
+				}
 				return nil, fmt.Errorf("cannot assign the sum to `%s`: the sum is %s, but `%s` is %s", target, sumType, target, targetType)
 			}
 			r.targetType = targetType

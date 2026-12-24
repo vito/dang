@@ -2,6 +2,7 @@ package dang
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -219,6 +220,9 @@ func fnValueMisfit(have, want hm.Type) error {
 		wantFn = wantFn.Apply(subs).(*hm.FunctionType)
 		wantRec = wantFn.Arg().(*RecordType)
 	}
+	if misfit := omittedArgMisfit(have, wantFn); misfit != nil {
+		return misfit
+	}
 	prefix := fmt.Sprintf("cannot use %s as %s", have, wantFn)
 	if len(haveRec.Fields) != len(wantRec.Fields) {
 		return fmt.Errorf("%s: it takes %s, not %d", prefix, plural(len(haveRec.Fields), "parameter"), len(wantRec.Fields))
@@ -239,6 +243,73 @@ func fnValueMisfit(have, want hm.Type) error {
 		return fmt.Errorf("%s: it returns %s, not %s", prefix, haveFn.Ret(false), wantFn.Ret(false))
 	}
 	return nil
+}
+
+// omittedArgError is why a function can't be used as a function type whose
+// callers may leave out param, by the name they know it by: the type has a
+// default for it, but the function doesn't, and null won't do.
+type omittedArgError struct{ param string }
+
+func (e *omittedArgError) Error() string {
+	return fmt.Sprintf("callers may leave out %q, but the function needs it", e.param)
+}
+
+// differingDefaults is how two types that read the same, and are equal, can
+// still not be one type.
+const differingDefaults = "functions in the two types have defaults for different parameters"
+
+// omittedArgMisfit explains have not fitting want for an argument callers of
+// a function in it may leave out (see omittedArgError), or returns nil when
+// that isn't why. The two types otherwise read the same.
+func omittedArgMisfit(have, want hm.Type) error {
+	if relabeled, _, ok := relabelFn(have, want); ok {
+		have = relabeled
+	}
+	if !hm.FitsButForDefaults(have, want) {
+		return nil
+	}
+	why := errors.New(differingDefaults)
+	if param := omittedParam(have, want); param != "" {
+		why = &omittedArgError{param}
+	}
+	if have.String() == want.String() {
+		return fmt.Errorf("cannot use this %s here: %w", have, why)
+	}
+	return fmt.Errorf("cannot use %s as %s: %w", have, want, why)
+}
+
+// omittedParam names the parameter that have, which would fit want if not
+// for defaults, has none for, where the two are functions or lists or maps of
+// them. It is empty when the functions are deeper in the types.
+func omittedParam(have, want hm.Type) string {
+	if h, ok := listElem(have); ok {
+		if w, ok := listElem(want); ok {
+			return omittedParam(h, w)
+		}
+	}
+	if h, ok := mapValue(have); ok {
+		if w, ok := mapValue(want); ok {
+			return omittedParam(h, w)
+		}
+	}
+	haveFn, wantFn := fnTypeOf(have), fnTypeOf(want)
+	if haveFn == nil || wantFn == nil {
+		return ""
+	}
+	haveRec, ok := haveFn.Arg().(*RecordType)
+	if !ok {
+		return ""
+	}
+	wantRec, ok := wantFn.Arg().(*RecordType)
+	if !ok {
+		return ""
+	}
+	for _, f := range wantRec.Fields {
+		if _, omitted := wantRec.omittable(f, haveRec); omitted {
+			return f.Key
+		}
+	}
+	return ""
 }
 
 // relabelValue gives val, a function value checked with a slot's parameter

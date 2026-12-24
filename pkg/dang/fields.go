@@ -1423,6 +1423,7 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	if err := checkDeclaredVariance(object, c.TypeParams, c.Name); err != nil {
 		return nil, err
 	}
+	object.uses = &memberUses{}
 
 	// Validate interface implementations after fields have been inferred
 	if len(c.Implements) > 0 {
@@ -2538,6 +2539,7 @@ func (i *InterfaceDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 		if err := checkDeclaredVariance(iface.(*Type), i.TypeParams, i.Name); err != nil {
 			return nil, err
 		}
+		iface.(*Type).uses = &memberUses{}
 
 		i.Inferred = iface.(*Type)
 		i.SetInferredType(iface)
@@ -2824,6 +2826,7 @@ func (u *UnionDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 		if err := checkUnionVariance(unionMod, u.TypeParams, u.Name); err != nil {
 			return nil, err
 		}
+		unionMod.uses = &memberUses{}
 
 		// Set doc string
 		if u.DocString != "" {

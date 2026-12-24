@@ -690,8 +690,16 @@ func NewUnionTypeWithSources(options []Type, sources []any) Type {
 		duplicate := false
 		for j, existing := range deduped {
 			if option.Eq(existing) {
+				if sameDefaults(existing, option) {
+					deduped[j] = JoinCallRules(existing, option)
+				} else if joined, ok := joinInto(existing, option); ok {
+					deduped[j] = joined
+				} else if !IsSubtypeOf(option, existing) {
+					// Equal but for the defaults of the functions they
+					// hold, and no one type takes the values of both.
+					continue
+				}
 				duplicate = true
-				deduped[j] = JoinCallRules(existing, option)
 				if dedupedSources[j] == nil {
 					dedupedSources[j] = flatSources[i]
 				}

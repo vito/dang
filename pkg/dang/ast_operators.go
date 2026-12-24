@@ -298,7 +298,7 @@ func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt, want hm.Type) (hm.T
 				return joined, nil
 			}
 			if le, ok := listElem(lb); ok {
-				if re, ok := listElem(rb); ok {
+				if re, ok := listElem(rb); ok && !le.Eq(re) {
 					if hint := annotateListHint(le, re); hint != "" {
 						return nil, fmt.Errorf("%w%s", err, hint)
 					}
@@ -325,6 +325,9 @@ func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt, want hm.Type) (hm.T
 func (b *BinaryOperator) fitRight(lt, rt hm.Type) (hm.Type, error) {
 	subs, err := hm.Assignable(rt, lt)
 	if err != nil {
+		if misfit := omittedArgMisfit(rt, lt); misfit != nil {
+			return nil, misfit
+		}
 		return nil, err
 	}
 	right := applied(rt, subs)
@@ -1025,6 +1028,13 @@ func (d *Default) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 		// Unify types with subtyping support for nullable/NonNull compatibility
 		subs, err := hm.Assignable(rt, lt)
 		if err != nil {
+			if hm.FitsButForDefaults(rt, lt) {
+				// Neither function stands in for the other, but a call that
+				// leaves out only what both have defaults for suits both.
+				if merged, _, err := hm.MergeTypes(rt, hm.NonNull(lt)); err == nil {
+					return merged, nil
+				}
+			}
 			return nil, err
 		}
 

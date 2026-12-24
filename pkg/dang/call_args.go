@@ -400,7 +400,9 @@ func (s saidOf) candidates(tv hm.TypeVariable) []candidate {
 			return
 		}
 		for i, c := range out {
-			if c.t.Eq(t) {
+			// Equal types may still differ in the defaults of the functions
+			// they hold, and then each is a candidate.
+			if c.t.Eq(t) && hm.IsSubtypeOf(c.t, t) && hm.IsSubtypeOf(t, c.t) {
 				out[i].t = hm.JoinCallRules(c.t, t)
 				return
 			}

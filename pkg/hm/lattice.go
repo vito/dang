@@ -18,7 +18,7 @@ func IsSupertypeOf(super, sub Type) bool {
 // CommonSupertype finds the least common supertype of two types using the
 // Type.Supertypes lattice. It returns nil if no common supertype exists.
 func CommonSupertype(t1, t2 Type) Type {
-	if t1.Eq(t2) {
+	if t1.Eq(t2) && sameDefaults(t1, t2) {
 		return t1
 	}
 
@@ -87,15 +87,7 @@ func mergeTypes(current, next Type) (Type, Subs, error) {
 
 	subs, err := assignable(next, current, false)
 	if err == nil {
-		merged := current.Apply(subs).(Type)
-		resolvedNext := next.Apply(subs).(Type)
-		if _, ok := merged.(NonNullType); ok {
-			if _, nextNonNull := resolvedNext.(NonNullType); !nextNonNull {
-				merged = makeNullable(merged)
-			}
-		}
-		merged = JoinCallRules(keepNullableFn(merged, resolvedNext), resolvedNext)
-		return merged, subs, nil
+		return mergeInto(current, next, subs), subs, nil
 	}
 	if ce, ok := err.(ConstraintError); ok {
 		// A bound failing says more than a common supertype would, and
@@ -105,18 +97,14 @@ func mergeTypes(current, next Type) (Type, Subs, error) {
 
 	subs, err = assignable(current, next, false)
 	if err == nil {
-		merged := next.Apply(subs).(Type)
-		resolvedCurrent := current.Apply(subs).(Type)
-		if _, ok := merged.(NonNullType); ok {
-			if _, currentNonNull := resolvedCurrent.(NonNullType); !currentNonNull {
-				merged = makeNullable(merged)
-			}
-		}
-		merged = JoinCallRules(keepNullableFn(merged, resolvedCurrent), resolvedCurrent)
-		return merged, subs, nil
+		return mergeInto(next, current, subs), subs, nil
 	}
 	if ce, ok := err.(ConstraintError); ok {
 		return nil, nil, ce
+	}
+
+	if merged, subs, ok := mergeDefaults(current, next); ok {
+		return merged, subs, nil
 	}
 
 	if common := CommonSupertype(next, current); common != nil {
@@ -127,6 +115,19 @@ func mergeTypes(current, next Type) (Type, Subs, error) {
 	}
 
 	return nil, nil, UnificationError{Have: next, Want: current}
+}
+
+// mergeInto is the type t is under subs, which values of from are taken as
+// too: nullable if either is, and with the call rules of both.
+func mergeInto(t, from Type, subs Subs) Type {
+	merged := t.Apply(subs).(Type)
+	from = from.Apply(subs).(Type)
+	if _, ok := merged.(NonNullType); ok {
+		if _, nonNull := from.(NonNullType); !nonNull {
+			merged = makeNullable(merged)
+		}
+	}
+	return JoinCallRules(keepNullableFn(merged, from), from)
 }
 
 // commonAppliedSupertype finds a supertype the two types share that is an
@@ -161,7 +162,7 @@ func commonAppliedSupertype(t1, t2 Type) (Type, Subs, bool) {
 			if ctor1 != ctor2 {
 				continue
 			}
-			joined, subs, err := joinArgs(args1, args2, variancesOf(s1))
+			joined, subs, err := joinArgs(args1, args2, variancesOf(s1), defaultVariancesOf(s1))
 			if err != nil {
 				continue
 			}
@@ -178,6 +179,16 @@ func commonAppliedSupertype(t1, t2 Type) (Type, Subs, bool) {
 	return nil, nil, false
 }
 
+// differInDefaults reports whether two types are one type but for the
+// defaults of the functions they hold.
+func differInDefaults(a, b Type) bool {
+	if _, err := assignableInvariant([]Type{a}, []Type{b}, nil); err == nil {
+		return false
+	}
+	_, err := assignableInvariant([]Type{a}, []Type{b}, ignoringDefaults(nil))
+	return err == nil
+}
+
 // Reapplied is implemented by applied types (see Applied) that can make
 // the instance of their constructor for other arguments, as a join of two
 // instances of a covariant type needs.
@@ -188,8 +199,10 @@ type Reapplied interface {
 // joinArgs joins two argument lists of one type constructor: an invariant
 // pair must be the same type, a covariant one joins to the least type
 // taking both, and a contravariant one to whichever of the two takes the
-// other. The joined list is nil when it is args1 under subs.
-func joinArgs(args1, args2 []Type, variances []Variance) ([]Type, Subs, error) {
+// other. An invariant pair that differs only in the defaults of its functions
+// joins as defaults says (see DefaultVariant). The joined list is nil when it
+// is args1 under subs.
+func joinArgs(args1, args2 []Type, variances, defaults []Variance) ([]Type, Subs, error) {
 	if subs, err := assignableInvariant(args1, args2, nil); err == nil {
 		return nil, subs, nil
 	}
@@ -206,7 +219,11 @@ func joinArgs(args1, args2 []Type, variances []Variance) ([]Type, Subs, error) {
 			s   Subs
 			err error
 		)
-		switch VarianceAt(variances, i) {
+		variance := VarianceAt(variances, i)
+		if variance == Invariant && differInDefaults(a1, a2) {
+			variance = VarianceAt(defaults, i)
+		}
+		switch variance {
 		case Covariant:
 			arg, s, err = mergeTypes(a1, a2)
 		case Contravariant:
@@ -225,7 +242,9 @@ func joinArgs(args1, args2 []Type, variances []Variance) ([]Type, Subs, error) {
 		if subs, err = subs.Compose(s); err != nil {
 			return nil, nil, err
 		}
-		joined[i] = JoinCallRules(JoinCallRules(arg, a1), a2)
+		meet := variance == Contravariant
+		arg, _ = joinCallRules(arg, a1, meet)
+		joined[i], _ = joinCallRules(arg, a2, meet)
 	}
 	for i := range joined {
 		joined[i] = joined[i].Apply(subs).(Type)
