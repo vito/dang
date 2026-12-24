@@ -15,6 +15,19 @@ Error 1:
 
 Error 2:
 [1m[31mError:[0m missing required argument: "v"
+  [2m[34m--> errors/type_var_arg_missing.dang:14:13[0m
+ [2m    |[0m
+ [2m 12 | [0m
+ [2m 13 | let ref = &id[0m
+ [2m[34m[1m 14 | [0mlet value = ref() #nofmt
+[2m                   [31m^^^^^[0m
+ [2m 15 | let element = [&id][0]!() #nofmt[0m
+ [2m 16 | let field = {{f: &id}}.f() #nofmt[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m missing required argument: "v"
   [2m[34m--> errors/type_var_arg_missing.dang:5:16[0m
  [2m    |[0m
  [2m  3 | id(v: a): a { v }[0m
@@ -26,7 +39,7 @@ Error 2:
  [2m    |[0m
 
 
-Error 3:
+Error 4:
 [1m[31mError:[0m missing required argument: "y"
   [2m[34m--> errors/type_var_arg_missing.dang:9:14[0m
  [2m    |[0m
@@ -39,7 +52,7 @@ Error 3:
  [2m    |[0m
 
 
-Error 4:
+Error 5:
 [1m[31mError:[0m missing required argument: "y"
   [2m[34m--> errors/type_var_arg_missing.dang:10:18[0m
  [2m    |[0m
@@ -52,7 +65,7 @@ Error 4:
  [2m    |[0m
 
 
-Error 5:
+Error 6:
 [1m[31mError:[0m missing required argument: "x"
   [2m[34m--> errors/type_var_arg_missing.dang:11:13[0m
  [2m    |[0m
@@ -62,19 +75,6 @@ Error 5:
 [2m                   [31m^^^^^^^^^[0m
  [2m 12 | [0m
  [2m 13 | let ref = &id[0m
- [2m    |[0m
-
-
-Error 6:
-[1m[31mError:[0m missing required argument: "v"
-  [2m[34m--> errors/type_var_arg_missing.dang:14:13[0m
- [2m    |[0m
- [2m 12 | [0m
- [2m 13 | let ref = &id[0m
- [2m[34m[1m 14 | [0mlet value = ref() #nofmt
-[2m                   [31m^^^^^[0m
- [2m 15 | let element = [&id][0]!() #nofmt[0m
- [2m 16 | let field = {{f: &id}}.f() #nofmt[0m
  [2m    |[0m
 
 
