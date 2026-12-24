@@ -202,7 +202,7 @@ type Type struct {
 	typeDocString    string
 
 	// pending names the variables declared here whose types are still to be
-	// inferred (see FieldDecl.reserve and postpone). They aren't bound yet,
+	// inferred (see FieldDecl.reserve and sessionEntry.reserve). They aren't bound yet,
 	// but they already shadow the scopes around this one, and what an earlier
 	// entry of a session bound here: a lookup reaching a pending name finds
 	// nothing, rather than a binding (an import, a builtin) that evaluation
@@ -1026,7 +1026,7 @@ func lookupScheme(env hm.Env, name string) (*hm.Scheme, schemeStatus) {
 			return e.instScheme(s), status
 		}
 		// A session's variable may be pending over the one it redefines
-		// (FieldDecl.postpone).
+		// (sessionEntry.reserve).
 		if e.pending[name] {
 			return nil, schemePending
 		}

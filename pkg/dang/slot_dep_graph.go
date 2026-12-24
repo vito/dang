@@ -18,12 +18,13 @@ type slotDepGraph struct {
 // ignored. If multiple nodes declare the same symbol, the first declaration
 // wins.
 func newSlotDepGraph(nodes []Node) *slotDepGraph {
-	return newFilteredSlotDepGraph(nodes, nil)
+	return newFilteredSlotDepGraph(nodes, nil, nil)
 }
 
 // newFilteredSlotDepGraph is newSlotDepGraph keeping only the edges i -> dep
-// that keep accepts (all of them when keep is nil).
-func newFilteredSlotDepGraph(nodes []Node, keep func(i, dep int) bool) *slotDepGraph {
+// that keep accepts (all of them when keep is nil). declarer, unless nil,
+// decides which node, if any, declares the symbol ref for nodes[i].
+func newFilteredSlotDepGraph(nodes []Node, declarer func(i int, ref string) (int, bool), keep func(i, dep int) bool) *slotDepGraph {
 	declared := make(map[string]int, len(nodes))
 	names := make([]string, len(nodes))
 	for i, node := range nodes {
@@ -47,6 +48,9 @@ func newFilteredSlotDepGraph(nodes []Node, keep func(i, dep int) bool) *slotDepG
 	for i, node := range nodes {
 		for _, ref := range node.ReferencedSymbols() {
 			dep, ok := declared[ref]
+			if declarer != nil {
+				dep, ok = declarer(i, ref)
+			}
 			if !ok || dep == i || (keep != nil && !keep(i, dep)) {
 				continue
 			}

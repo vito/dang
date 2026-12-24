@@ -659,7 +659,7 @@ func (t *Template) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		// (`${nmae}`): then it's a typo of that name, which the reference's
 		// own error suggests.
 		if sym, ok := p.Expr.(*Symbol); ok && t.Quote == '"' {
-			if _, status := lookupScheme(env, sym.Name); status == schemeMissing {
+			if _, status := lookupScheme(env, sym.Name); status == schemeMissing && !declaredLater(ctx, env, sym.Name) {
 				near := similarNames(sym.Name, namesInScope(ctx, env))
 				if len(near) == 0 || isShellVariableName(sym.Name) {
 					msg := fmt.Sprintf("%q not found", sym.Name)

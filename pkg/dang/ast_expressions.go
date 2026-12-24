@@ -1517,13 +1517,21 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		}
 
 		scheme, found := env.SchemeOf(s.Name)
-		if !found {
-			return nil, &nameNotFoundError{Name: s.Name, Near: similarNames(s.Name, namesInScope(ctx, env))}
+		var t hm.Type
+		if found {
+			if err := checkDefaultName(ctx, env, s.Name); err != nil {
+				return nil, err
+			}
+			t, _ = scheme.Type()
+		} else {
+			t, err = readLater(ctx, env, s)
+			if err != nil {
+				return nil, err
+			}
+			if t == nil {
+				return nil, &nameNotFoundError{Name: s.Name, Near: similarNames(s.Name, namesInScope(ctx, env))}
+			}
 		}
-		if err := checkDefaultName(ctx, env, s.Name); err != nil {
-			return nil, err
-		}
-		t, _ := scheme.Type()
 		if _, failed := t.(poisonType); failed {
 			// Its declaration failed, and said so.
 			return nil, &poisonedError{Name: s.Name}
@@ -1536,6 +1544,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		t = readNarrowed(ctx, env, s.Name, s, t)
 		t = hm.ResolveWeak(t)
 		noteTopRead(ctx, env, s.Name, s)
+		noteSessionRead(ctx, env, s, t)
 		if s.AutoCall {
 			var err error
 			var called bool

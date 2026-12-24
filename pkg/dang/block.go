@@ -309,6 +309,11 @@ func InferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh h
 		for _, err := range solver.solve() {
 			errs.Add(err)
 		}
+		if entry := sessionEntryOf(env); entry != nil && !errs.HasErrors() {
+			for _, err := range entry.checkOrder(solver) {
+				errs.Add(err)
+			}
+		}
 	}
 
 	if errs.HasErrors() {
@@ -893,36 +898,44 @@ func inferDirectivesPhaseResilient(ctx context.Context, directives []Node, env h
 
 func inferConstantsPhaseResilient(ctx context.Context, constants []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	var lastT hm.Type
+	entry := sessionEntryOf(env)
 	for _, form := range constants {
-		t, err := form.Infer(ctx, env, fresh)
-		if err != nil {
-			errs.Add(err)
-			assignFallbackType(form, env)
-			continue
-		}
-		lastT = t
+		entry.at(ctx, form, func(ctx context.Context) bool {
+			t, err := form.Infer(ctx, env, fresh)
+			if err != nil {
+				errs.Add(err)
+				assignFallbackType(form, env)
+				return true
+			}
+			lastT = t
+			return true
+		})
 	}
 	return lastT, nil
 }
 
 func declareVariableSignaturesPhaseResilient(ctx context.Context, variables []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	var lastT hm.Type
+	entry := sessionEntryOf(env)
 	for _, form := range variables {
 		field, ok := form.(*FieldDecl)
 		if !ok {
 			continue
 		}
-		t, err := field.DeclareKnownSignature(ctx, env, fresh)
-		if err != nil {
-			errs.Add(err)
-			continue
-		}
-		if t == nil {
-			// Before any signature or body can read the name.
-			field.reserve(env)
-			continue
-		}
-		lastT = t
+		entry.declare(ctx, form, func(ctx context.Context) bool {
+			t, err := field.DeclareKnownSignature(ctx, env, fresh)
+			if err != nil {
+				errs.Add(err)
+				return false
+			}
+			if t == nil {
+				// Before any signature or body can read the name.
+				field.reserve(env)
+				return false
+			}
+			lastT = t
+			return true
+		})
 	}
 	return lastT, nil
 }
@@ -931,12 +944,17 @@ func inferTypeNamesPhaseResilient(ctx context.Context, types []Node, env hm.Env,
 	// Pass 0 only registers local type names. Running it before any phase that
 	// resolves annotations ensures a local type shadows an unqualified import as
 	// soon as imports are installed.
+	entry := sessionEntryOf(env)
 	for _, form := range types {
 		if hoister, ok := form.(Hoister); ok {
-			if err := hoister.Hoist(ctx, env, fresh, 0); err != nil {
-				errs.Add(err)
-				// Continue to try other types
-			}
+			entry.declare(ctx, form, func(ctx context.Context) bool {
+				err := hoister.Hoist(ctx, env, fresh, 0)
+				if err != nil {
+					errs.Add(err)
+					// Continue to try other types
+				}
+				return err == nil
+			})
 		}
 	}
 	return nil, nil
@@ -971,12 +989,17 @@ func declareTypeSignaturesPhaseResilient(ctx context.Context, types []Node, env 
 	// Pass 1: Declare type signatures (constructors, fields, methods,
 	// interface members, union members) without inferring executable bodies.
 	ctx, previews, own := withNestedPreviews(ctx)
+	entry := sessionEntryOf(env)
 	for _, form := range types {
 		if hoister, ok := form.(Hoister); ok {
-			if err := hoister.Hoist(ctx, env, fresh, 1); err != nil {
-				errs.addTypeErrors(err)
-				// Continue to try other types.
-			}
+			entry.declare(ctx, form, func(ctx context.Context) bool {
+				err := hoister.Hoist(ctx, env, fresh, 1)
+				if err != nil {
+					errs.addTypeErrors(err)
+					// Continue to try other types.
+				}
+				return err == nil
+			})
 		}
 	}
 	if own {
@@ -1020,10 +1043,14 @@ func scopedForms(forms []Node, env hm.Env) []scopedForm {
 // type body is inferred tentatively there, and if that fails, again after
 // every type body, where it always was; one that a failed type body read is
 // then reported with the annotation that would have let it come first. Until
-// then its name is reserved (FieldDecl.reserve, or postpone in a session), so
-// that what reads it fails too, and is put off in turn if a variable, instead
-// of being checked against an import, a builtin or a session's earlier
-// binding of the same name.
+// then its name is reserved (FieldDecl.reserve, or sessionEntry.reserve in a
+// session), so that what reads it fails too, and is put off in turn if a
+// variable, instead of being checked against an import, a builtin or a
+// session's earlier binding of the same name.
+//
+// A session runs a variable's initializer where it is written, so there it
+// depends on, and is inferred against, what its names are bound to at that
+// point (session_order.go).
 func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables []scopedForm, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	forms := slices.Concat(types, variables)
 	nodes := make([]Node, len(forms))
@@ -1031,7 +1058,12 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		nodes[i] = f.node
 	}
 	isVar := func(i int) bool { return i >= len(types) }
-	graph := newFilteredSlotDepGraph(nodes, func(i, dep int) bool {
+	var entry *sessionEntry
+	if len(forms) > 0 {
+		entry = sessionEntryOf(forms[0].env)
+	}
+	entry.reserve(forms)
+	graph := newFilteredSlotDepGraph(nodes, entry.declarers(nodes), func(i, dep int) bool {
 		if isVar(i) {
 			return true
 		}
@@ -1097,26 +1129,24 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 	inferVar := func(i int, tentative bool) bool {
 		form, env := forms[i].node, forms[i].env
 		undo := snapshotEffectSolver(ctx)
-		field, isField := form.(*FieldDecl)
-		if isField {
-			field.resume(env)
-		}
-		t, err := form.Infer(withTopDecl(ctx, env, form), env, fresh)
-		if err != nil {
-			if tentative {
-				// Forget what the attempt queued: the retry queues it again.
-				undo()
-				if isField {
-					field.postpone(env)
+		inferred := false
+		entry.at(ctx, form, func(ctx context.Context) bool {
+			t, err := form.Infer(withTopDecl(ctx, env, form), env, fresh)
+			if err != nil {
+				if tentative {
+					// Forget what the attempt queued: the retry queues it
+					// again.
+					undo()
+					return false
 				}
-				return false
+				errs.Add(err)
+				assignFallbackType(form, env)
+				return true
 			}
-			errs.Add(err)
-			assignFallbackType(form, env)
-			return false
-		}
-		lastT = t
-		return true
+			lastT, inferred = t, true
+			return true
+		})
+		return inferred
 	}
 	var retry []int
 	retrying := map[int]bool{}
@@ -1125,7 +1155,12 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 	for k, i := range order {
 		form, env := forms[i].node, forms[i].env
 		if !isVar(i) {
-			t, err := form.Infer(ctx, env, fresh)
+			var t hm.Type
+			var err error
+			entry.declare(ctx, form, func(ctx context.Context) bool {
+				t, err = form.Infer(ctx, env, fresh)
+				return err == nil
+			})
 			if err != nil {
 				// Preserve grouping for unrelated errors in the body.
 				if errs.repeatsSignatureError(err) {
@@ -1250,12 +1285,17 @@ func (previews *nestedPreviews) settle() {
 }
 
 func declareFunctionSignaturesPhaseResilient(ctx context.Context, functions []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+	entry := sessionEntryOf(env)
 	for _, form := range functions {
 		if hoister, ok := form.(Hoister); ok {
-			if err := hoister.Hoist(ctx, env, fresh, 0); err != nil {
-				errs.Add(err)
-				// Continue to try other functions
-			}
+			entry.declare(ctx, form, func(ctx context.Context) bool {
+				err := hoister.Hoist(ctx, env, fresh, 0)
+				if err != nil {
+					errs.Add(err)
+					// Continue to try other functions
+				}
+				return err == nil
+			})
 		}
 	}
 	return nil, nil
@@ -1267,20 +1307,24 @@ func inferVariablesPhaseResilient(ctx context.Context, variables []Node, env hm.
 
 func inferFunctionBodiesPhaseResilient(ctx context.Context, functions []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	var lastT hm.Type
+	entry := sessionEntryOf(env)
 	for _, form := range functions {
-		if hoister, ok := form.(Hoister); ok {
-			if err := hoister.Hoist(ctx, env, fresh, 1); err != nil {
-				errs.Add(err)
-				continue
+		entry.declare(ctx, form, func(ctx context.Context) bool {
+			if hoister, ok := form.(Hoister); ok {
+				if err := hoister.Hoist(ctx, env, fresh, 1); err != nil {
+					errs.Add(err)
+					return false
+				}
 			}
-		}
-		t, err := form.Infer(ctx, env, fresh)
-		if err != nil {
-			errs.Add(err)
-			// Function already has signature from earlier phase, so no fallback needed
-			continue
-		}
-		lastT = t
+			t, err := form.Infer(ctx, env, fresh)
+			if err != nil {
+				errs.Add(err)
+				// Function already has signature from earlier phase, so no fallback needed
+				return false
+			}
+			lastT = t
+			return true
+		})
 	}
 	return lastT, nil
 }
@@ -1294,19 +1338,24 @@ func inferNonDeclarationsPhaseResilient(ctx context.Context, nonDeclarations []N
 	// the module frame is shared with declarations, sibling files and later
 	// REPL prompts.
 	stmtEnv := env
+	entry := sessionEntryOf(env)
 	for _, form := range nonDeclarations {
-		// The rules key on the module frame itself, not the narrowed
-		// clone.
-		t, err := form.Infer(withTopStatement(ctx, env), stmtEnv, fresh)
-		if cond, ok := form.(*Conditional); ok && err == nil {
-			stmtEnv = withNarrowings(ctx, stmtEnv, conditionalExitNarrowings(cond, stmtEnv))
-		}
-		if err != nil {
-			errs.Add(err)
-			// Non-declarations don't need fallback types
-			continue
-		}
-		lastT = t
+		entry.dropNarrowings(stmtEnv, form)
+		entry.at(ctx, form, func(ctx context.Context) bool {
+			// The rules key on the module frame itself, not the narrowed
+			// clone.
+			t, err := form.Infer(withTopStatement(ctx, env), stmtEnv, fresh)
+			if err != nil {
+				errs.Add(err)
+				// Non-declarations don't need fallback types
+				return false
+			}
+			if cond, ok := form.(*Conditional); ok {
+				stmtEnv = withNarrowings(ctx, stmtEnv, conditionalExitNarrowings(cond, stmtEnv))
+			}
+			lastT = t
+			return true
+		})
 	}
 	return lastT, nil
 }

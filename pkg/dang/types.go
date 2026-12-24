@@ -134,6 +134,9 @@ func (t *NamedTypeNode) resolve(ctx context.Context, env hm.Env, fresh hm.Freshe
 			}
 			return nil, ambiguousTypeError(qualifier, t.Name, conflicts, true)
 		}
+		if t.Base == nil {
+			noteSessionType(ctx, t.Name, s)
+		}
 		return s, nil
 	})
 }
