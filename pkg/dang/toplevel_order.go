@@ -95,15 +95,7 @@ type writeRootKey struct{}
 // statement code, writing a top-level binding is an error of its own (rule
 // 1, or checkTopLevelWrite), so the read would only repeat it.
 func withWriteRoot(ctx context.Context, target Node) context.Context {
-	node := pathLink(target)
-	for {
-		sel, ok := node.(*Select)
-		if !ok {
-			break
-		}
-		node = pathLink(sel.Receiver)
-	}
-	if sym, ok := node.(*Symbol); ok {
+	if sym, ok := pathRoot(target).(*Symbol); ok {
 		return context.WithValue(ctx, writeRootKey{}, sym)
 	}
 	return ctx

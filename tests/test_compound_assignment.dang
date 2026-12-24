@@ -1,0 +1,93 @@
+# -=, *= and /= are `x = x - v`, `x = x * v` and `x = x / v`, as += is
+# `x = x + v`.
+
+let n = 10
+n -= 3
+assert { n == 7 }
+n *= 4
+assert { n == 28 }
+n /= 5
+# Int division, as for `/`.
+assert { n == 5 }
+
+let f = 1.5
+f -= 0.5
+f *= 3
+f /= 2
+assert { f == 1.5 }
+
+# An Int value on a Float target.
+let g = 9.0
+g /= 2
+assert { g == 4.5 }
+
+# On fields, through self and paths.
+type Account {
+  balance: Int!
+
+  withdraw(amount: Int!): Account! {
+    balance -= amount
+    self
+  }
+
+  doubled: Account! {
+    self.balance *= 2
+    self
+  }
+}
+
+let acct = Account(100)
+assert { acct.withdraw(30).balance == 70 }
+assert { acct.doubled.balance == 200 }
+
+type Bank {
+  main: Account!
+}
+
+let bank = Bank(Account(50))
+bank.main.balance -= 20
+bank.main.balance /= 3
+assert { bank.main.balance == 10 }
+
+# In a loop.
+let i = 100
+loop {
+  if (i <= 1) {
+    break
+  }
+  i /= 3
+}
+assert { i == 1 }
+
+# Dividing by zero raises, as `/` does.
+let halveBy(x: Int!, d: Int!): Int! {
+  let y = x
+  y /= d
+  y
+}
+
+assert { halveBy(9, 2) == 4 }
+assert { (halveBy(1, 0) rescue -1) == -1 }
+
+# += on a list expects a list of the target's elements, so a generic
+# value fits it.
+type Add {}
+
+type Remove {}
+
+union Op = Add | Remove
+
+type Tag[m] {
+  op: m
+}
+
+tag[m](op: m): Tag[m]! {
+  Tag(op)
+}
+
+let tags: [Tag[Op!]!]! = []
+tags += [tag(Add)]
+tags += [tag(Remove)]
+assert { tags.length == 2 }
+
+print("Compound assignment tests passed!")

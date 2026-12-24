@@ -11,8 +11,9 @@ import (
 // Where a value is checked against a known type, the site hands that type
 // down to the parts of the value it reaches (withExpectedType): through
 // groups, coercions, blocks' tails, `??` fallbacks, `if`/`case` arms,
-// list/map elements and a record's fields. Sites: call and directive
-// arguments, typed bindings and field (defaults),
+// list/map elements, a record's fields and the operands of a list
+// concatenation (`+`). Sites: call and directive arguments, typed bindings
+// and field (defaults),
 // reassignments, a function's declared result (its body's
 // tail and its `return`s) and a block argument's, and a `::` hint. One
 // site expects a type only once a call's callee says what it returns
@@ -298,6 +299,13 @@ func collectExpectedTypes(value Node, want hm.Type, types map[Node]hm.Type) {
 			if clause.Expr != nil {
 				collectExpectedTypes(clause.Expr, want, types)
 			}
+		}
+	case *Addition:
+		// Concatenation: each operand is a list of the elements expected
+		// (and non-null, as + requires).
+		if lt, ok := inner.(ListType); ok {
+			collectExpectedTypes(v.Left, hm.NonNullType{Type: lt}, types)
+			collectExpectedTypes(v.Right, hm.NonNullType{Type: lt}, types)
 		}
 	case *List:
 		if lt, ok := inner.(ListType); ok {

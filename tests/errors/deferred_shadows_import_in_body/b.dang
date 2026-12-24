@@ -1,0 +1,7 @@
+type Config {
+  pub value = 1.5 + 1.5
+}
+
+let answer = Config.value
+
+let answerText = Config.value

@@ -4020,11 +4020,10 @@ func (f *Formatter) formatContinue(c *Continue) {
 
 func (f *Formatter) formatReassignment(r *Reassignment) {
 	f.formatNode(r.Target)
-	switch r.Modifier {
-	case "+":
-		f.write(" += ")
-	default:
+	if r.Modifier == "=" {
 		f.write(" = ")
+	} else {
+		f.write(" " + r.compoundSymbol() + " ")
 	}
 	f.formatNode(r.Value)
 }

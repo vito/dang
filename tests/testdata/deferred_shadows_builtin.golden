@@ -1,0 +1,55 @@
+3 inference errors:
+
+Error 1:
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m "shown" not found: its declaration has no type yet; annotate it (`shown: Type = ...`) to read it here
+  [2m[34m--> errors/deferred_shadows_builtin/a.dang:2:19[0m
+ [2m    |[0m
+ [2m  1 | type Reader {[0m
+ [2m[34m[1m  2 | [0m  text: String! { shown }
+[2m                         [31m^^^^^[0m
+ [2m  3 | [0m
+ [2m  4 |   id: String! { uuid }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m "uuid" not found: its declaration has no type yet; annotate it (`uuid: Type = ...`) to read it here
+  [2m[34m--> errors/deferred_shadows_builtin/a.dang:4:17[0m
+ [2m    |[0m
+ [2m  2 |   text: String! { shown }[0m
+ [2m  3 | [0m
+ [2m[34m[1m  4 | [0m  id: String! { uuid }
+[2m                       [31m^^^^[0m
+ [2m  5 | }[0m
+ [2m  6 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `shown` is read by the body of Reader, but its initializer needs a type's body inferred first; annotate it (`shown: Int! = ...`), so its type is known before
+  [2m[34m--> errors/deferred_shadows_builtin/a.dang:7:13[0m
+ [2m    |[0m
+ [2m  5 | }[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0mlet shown = toString(1)
+[2m                   [31m^^^^^^^^^^^[0m
+ [2m  8 | [0m
+ [2m  9 | let uuid = UUID.v4[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m `uuid` is read by the body of Reader, but its initializer needs a type's body inferred first; annotate it (`uuid: Int! = ...`), so its type is known before
+  [2m[34m--> errors/deferred_shadows_builtin/a.dang:9:12[0m
+ [2m    |[0m
+ [2m  7 | let shown = toString(1)[0m
+ [2m  8 | [0m
+ [2m[34m[1m  9 | [0mlet uuid = UUID.v4
+[2m                  [31m^^^^^^^[0m
+ [2m 10 | [0m
+ [2m 11 | print([Reader.text, Reader.id])[0m
+ [2m    |[0m
+

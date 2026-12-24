@@ -1,3 +1,0 @@
-# Lists and maps are immutable, so an index isn't an assignment target.
-let counts = ["a": 1]
-counts["a"] = 2

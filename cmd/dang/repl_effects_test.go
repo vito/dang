@@ -337,6 +337,74 @@ func TestReplFailedEntryRollsBackUnionMembership(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// While a redefinition waits for a type's body to be inferred, what reads it
+// in the same entry isn't checked against the binding it replaces.
+func TestReplDeferredRedefinitions(t *testing.T) {
+	const reader = "type Reader { size: Int! { width } }\n"
+	for _, tc := range []struct {
+		name, before, entry, wantErr string
+	}{
+		{
+			name:    "earlier binding",
+			before:  "let limit = 10",
+			entry:   reader + "type Config { pub value = 1.5 + 1.5 }\nlet limit = Config.value\nlet width = limit + 1",
+			wantErr: "annotate it (`width: Float! = ...`)",
+		},
+		{
+			name:    "earlier binding of another type",
+			before:  "let limit = 10",
+			entry:   reader + "type Config { pub value = \"a\" + \"b\" }\nlet limit = Config.value\nlet width = limit + 1",
+			wantErr: "operator addition is not defined between types String! and Int!",
+		},
+		{
+			name:    "builtin",
+			before:  "null",
+			entry:   "inc(value: Int!): Int! { value + 1 }\ntype Reader { size: String! { width } }\ntype Config { pub value = 1.5 + 1.5 }\nlet toString = if (Config.value > 1.0) { &inc } else { &inc }\nlet width = toString(1)",
+			wantErr: "annotate it (`width: Int! = ...`)",
+		},
+		{
+			name:    "read by a type body",
+			before:  "let limit = 10",
+			entry:   "type Reader { size: Int! { limit } }\ntype Config { pub value = 1.5 + 1.5 }\nlet limit = Config.value",
+			wantErr: "annotate it (`limit: Float! = ...`)",
+		},
+		{
+			name:    "read by a constructor's default",
+			before:  "let limit = 10",
+			entry:   "type Reader { pub size = limit }\ntype Config { pub value = 1.5 + 1.5 }\nlet limit = Config.value",
+			wantErr: "annotate it (`limit: Float! = ...`)",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newTestReplSession(t)
+			_, err := s.enter(tc.before)
+			require.NoError(t, err)
+			_, err = s.enter(tc.entry)
+			require.ErrorContains(t, err, tc.wantErr)
+
+			// The failed entry leaves nothing pending.
+			v, err := s.enter("toString(1)")
+			require.NoError(t, err)
+			require.Equal(t, `"1"`, dang.Repr(v))
+			if tc.before != "null" {
+				v, err = s.enter("limit + 1")
+				require.NoError(t, err)
+				require.Equal(t, "11", dang.Repr(v))
+			}
+		})
+	}
+
+	// The annotations it asks for let the entry in.
+	s := newTestReplSession(t)
+	_, err := s.enter("let limit = 10")
+	require.NoError(t, err)
+	_, err = s.enter("type Reader { size: Float! { width } }\ntype Config { pub value = 1.5 + 1.5 }\nlet limit = Config.value\nlet width: Float! = limit + 1")
+	require.NoError(t, err)
+	v, err := s.enter("Reader.size")
+	require.NoError(t, err)
+	require.Equal(t, "4.0", dang.Repr(v))
+}
+
 // Redefining a declaration in a later entry rebinds it: calls run the new
 // body, as the checker types them.
 func TestReplRedefinitions(t *testing.T) {
@@ -358,6 +426,17 @@ func TestReplRedefinitions(t *testing.T) {
 	require.Equal(t, "2", dang.Repr(mustEnter("n")))
 	mustEnter(`let n = "two"`)
 	require.Equal(t, `"two"`, dang.Repr(mustEnter("n")))
+	// An entry runs one form at a time, so what it redefines is still the old
+	// binding, or the builtin, until then.
+	mustEnter(`let n = n + "!"`)
+	require.Equal(t, `"two!"`, dang.Repr(mustEnter("n")))
+	mustEnter("let toString = toString(1)")
+	require.Equal(t, `"1"`, dang.Repr(mustEnter("toString")))
+
+	// So does an initializer that has to wait for a type's body.
+	mustEnter("let sum = 10")
+	mustEnter("type Config { pub value = 1.5 + 1.5; pub other: Int! { late } }\nlet late = 1 + 1\nlet sum = Config.value + sum")
+	require.Equal(t, "13.0", dang.Repr(mustEnter("sum")))
 
 	mustEnter("type P { x: Int! = 1; get: Int! { x } }")
 	require.Equal(t, "1", dang.Repr(mustEnter("P.get")))

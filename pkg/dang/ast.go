@@ -869,13 +869,11 @@ type OverlayTypeScope struct {
 }
 
 func (c *OverlayTypeScope) SchemeOf(name string) (*hm.Scheme, bool) {
-	// First check the primary environment (reopened module/object fields)
-	// This allows object fields to have precedence over outer scope variables
-	if scheme, found := c.primary.SchemeOf(name); found {
-		return scheme, true
-	}
-	// Then check the lexical environment (current scope) for fallback
-	return c.lexical.SchemeOf(name)
+	// First the primary environment (reopened module/object fields), so
+	// object fields have precedence over outer scope variables, then the
+	// lexical environment (current scope).
+	scheme, status := lookupScheme(c, name)
+	return scheme, status == schemeFound
 }
 
 func (c *OverlayTypeScope) LocalSchemeOf(name string) (*hm.Scheme, bool) {

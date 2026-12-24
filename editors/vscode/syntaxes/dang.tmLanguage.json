@@ -186,17 +186,21 @@
       "name": "support.function.builtin.dang"
     },
     "operator": {
-      "match": "(==|!=|<=|>=|<|>|\\+\\=|\\?\\?|=>|=|!|&)",
+      "match": "(==|!=|<=|>=|<|>|\\+\\=|-\\=|\\*\\=|/\\=|\\?\\?|=>|::|=|!|&|\\+|-|\\*|/|%)",
       "name": "keyword.operator.dang"
     },
     "punctuation": {
       "patterns": [
         {
+          "match": "\\.\\.\\.",
+          "name": "punctuation.special.dang"
+        },
+        {
           "match": "[{}()\\[\\]]",
           "name": "punctuation.bracket.dang"
         },
         {
-          "match": "[,.;]",
+          "match": "[,.;:]",
           "name": "punctuation.delimiter.dang"
         },
         {
