@@ -1,0 +1,170 @@
+# Which function runs decides its defaults, so a function stands in for one whose
+# callers may leave out an argument only if it can do without it: it has a
+# default of its own, or null will do.
+# tests/errors/replacement_without_default.dang has what this refuses.
+type Box[a] {
+  held: a
+
+  take(x: a = held): a { x }
+
+  dflt(x: a = held): a { x }
+
+  get(x: a): a { x }
+
+  callIt(&g(x: a = held): a): a { g } #nofmt
+
+  callWith(&g(x: a): a): a { g(held) }
+}
+
+type Node[+a] {
+  held: Held[a]!
+
+  next: Node[a]
+}
+
+union Filled[+a] = Held[a] | Empty
+
+type Empty {
+  why: String!
+}
+
+type Held[+a] {
+  value: a
+}
+
+type Runs[a] {
+  value: a
+
+  run(g: a): Int! { 0 }
+
+  set(&f(g: a): Int!): Runs[a]! {
+    run = &f
+    self
+  }
+}
+
+other(x: a): a { x }
+
+seven(x: Int! = 7): Int! { x }
+
+orZero(x: Int): Int! { x ?? 0 }
+
+filled(value: a): Filled[a]! { Held(value) }
+
+either(x: a, y: a): a { x }
+
+always(x: Int): String! { "always" }
+
+type Shows[a] {
+  value: a
+
+  holds(x: a): String! { if (x == value) { "held" } else { "not held" } }
+}
+
+let b = Box(3)
+
+let yes = b.held == 3
+
+let no = !yes
+
+# methods
+let own = Box(3)
+own.take = &seven
+assert { own.take == 7 }
+assert { own.take(1) == 1 }
+
+let nullTakes = Box(3)
+nullTakes.take = &orZero
+assert { nullTakes.take == 0 }
+
+let another = Box(3)
+another.take = &b.dflt
+assert { another.take + 1 == 4 }
+
+# With no default to rely on, none is needed.
+let getter = Box(3)
+getter.get = &other
+assert { getter.get(5) == 5 }
+getter.get = &seven
+assert { getter.get(5) == 5 }
+
+# A nullable `a` takes the null.
+let nullable: Box[Int]! = Box(3)
+nullable.take = &other
+assert { nullable.take == null }
+
+# variables
+let f = &b.dflt
+f = &seven
+assert { f() == 7 } #nofmt
+f = &orZero
+assert { f() == 0 } #nofmt
+
+let show(value: Int): String! { "x" }
+
+show = &toString
+assert { show() == "null" } #nofmt
+
+# collections
+let fs = [&b.dflt]
+fs += [&seven]
+assert { fs.map { f => f() } == [3, 7] } #nofmt
+assert { ["a": &b.dflt].with("b", &seven).values.map { f => f() } == [3, 7] } #nofmt
+
+# arguments
+assert { b.callIt(g: &seven) == 7 }
+assert { b.callIt { x => x ?? 9 } == 9 }
+assert { b.callWith(g: &b.get) == 3 }
+assert { b.callWith { x => x + 1 } == 4 }
+
+# Joining a function that has a default with one that hasn't takes either, in
+# either order: a call passes the argument.
+let first = if (yes) { &b.dflt } else { &b.get }
+let last = if (yes) { &b.get } else { &b.dflt }
+assert { [first(1), last(2)] == [1, 2] }
+assert { [&b.dflt, &b.get].map { f => f(4) } == [4, 4] }
+assert { [&b.get, &b.dflt].map { f => f(4) } == [4, 4] }
+assert { ([&b.dflt] + [&b.get]).map { f => f(4) } == [4, 4] }
+assert { ([&b.get] + [&b.dflt]).map { f => f(4) } == [4, 4] }
+assert { ["a": &b.dflt, "b": &b.get].values.map { f => f(4) } == [4, 4] }
+
+let chosen = either(&b.dflt, &b.get)
+let chosenLast = either(&b.get, &b.dflt)
+assert { [chosen(1), chosenLast(2)] == [1, 2] }
+
+let reduced = [1].reduce(&b.get) { acc, n => &b.dflt }
+assert { reduced(8) == 8 }
+
+# So does joining a block's result with where a reduce starts.
+let shows: Shows[Int]! = Shows(1)
+let reducedHolds = [1].reduce(&always) { acc, n => &shows.holds }
+let reducedAlways = [1].reduce(&shows.holds) { acc, n => &always }
+assert { [reducedHolds(1), reducedAlways(1)] == ["held", "always"] }
+
+# A function that calls its own parameter with x, and one that may not, join to
+# one given a function that can do without.
+let calls = if (yes) { &b.callIt } else { &b.callWith }
+let callsLast = if (yes) { &b.callWith } else { &b.callIt }
+assert { [calls(g: &b.dflt), callsLast(g: &seven)] == [3, 3] }
+assert { [&b.callIt, &b.callWith].map { c => c(g: &seven) } == [7, 3] }
+
+# Generic types that only hold or return such functions join as the functions do
+# if they say so (+a), through the types they hold too, wherever those are
+# declared. tests/errors/generic_default_joins.dang has those that don't.
+assert { [Held(&b.dflt), Held(&b.get)].map { h => h.value(5) } == [5, 5] }
+let nodes = [Node(Held(&b.get), null), Node(Held(&b.dflt), Node(Held(&b.dflt), null))]
+assert { nodes.map { n => n.held.value(5) } == [5, 5] }
+assert { [nodes[1]!.next!.held].map { h => h.value(6) } == [6] }
+let slots: [Int!]! = [filled(&b.dflt), filled(&b.get)].map { s =>
+  case (s) {
+    h: Held! => h.value(7)
+    else => 0
+  }
+}
+assert { slots == [7, 7] }
+
+# One that takes such a function is one type only with the same defaults, and its
+# methods may rely on those.
+let runs = [Runs(&b.dflt), Runs(&b.dflt).set { g => g() }] #nofmt
+assert { runs.map { r => r.run(&b.dflt) } == [0, 3] }
+assert { runs.map { r => r.value() } == [3, 3] } #nofmt

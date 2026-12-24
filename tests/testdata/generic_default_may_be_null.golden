@@ -1,0 +1,79 @@
+6 inference errors:
+
+Error 1:
+[1m[31mError:[0m return type mismatch: declared a, inferred a?: cannot use a possibly-null value as a: callers may pick a non-null type for a; check it for null first (`if (x == null) { raise ... }`), assert it with `x!`, or fall back with `x ?? other` where `other` is itself an a
+  [2m[34m--> errors/generic_default_may_be_null.dang:14:34[0m
+ [2m    |[0m
+ [2m 12 | [0m
+ [2m 13 | type T {[0m
+ [2m[34m[1m 14 | [0m  method(y: a, x: a = [y][5]): a { x }
+[2m                                        [31m^^^^^[0m
+ [2m 15 | }[0m
+ [2m 16 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m return type mismatch: declared a, inferred a?: cannot use a possibly-null value as a: callers may pick a non-null type for a; check it for null first (`if (x == null) { raise ... }`), assert it with `x!`, or fall back with `x ?? other` where `other` is itself an a
+  [2m[34m--> errors/generic_default_may_be_null.dang:3:30[0m
+ [2m    |[0m
+ [2m  1 | # A default that may be null makes its parameter an a?, in the body and in later[0m
+ [2m  2 | # defaults: the caller may pick a type that can't be null.[0m
+ [2m[34m[1m  3 | [0mpick(y: a, x: a = [y][5]): a { x }
+[2m                                    [31m^^^^^[0m
+ [2m  4 | [0m
+ [2m  5 | elements(y: a, x: a = [y][5]): [a]! { [x, y] }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m return type mismatch: declared [a]!, inferred [a?]!
+  [2m[34m--> errors/generic_default_may_be_null.dang:5:37[0m
+ [2m    |[0m
+ [2m  3 | pick(y: a, x: a = [y][5]): a { x }[0m
+ [2m  4 | [0m
+ [2m[34m[1m  5 | [0melements(y: a, x: a = [y][5]): [a]! { [x, y] }
+[2m                                           [31m^^^^^^^^^^[0m
+ [2m  6 | [0m
+ [2m  7 | later(y: a, x: a = [y][5], z: a = x): a { z }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m return type mismatch: declared a, inferred a?: cannot use a possibly-null value as a: callers may pick a non-null type for a; check it for null first (`if (z == null) { raise ... }`), assert it with `z!`, or fall back with `z ?? other` where `other` is itself an a
+  [2m[34m--> errors/generic_default_may_be_null.dang:7:41[0m
+ [2m    |[0m
+ [2m  5 | elements(y: a, x: a = [y][5]): [a]! { [x, y] }[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0mlater(y: a, x: a = [y][5], z: a = x): a { z }
+[2m                                               [31m^^^^^[0m
+ [2m  8 | [0m
+ [2m  9 | fromNull(y: a, w: a = null, x: a = w): a { x }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m return type mismatch: declared a, inferred a?: cannot use a possibly-null value as a: callers may pick a non-null type for a; check it for null first (`if (x == null) { raise ... }`), assert it with `x!`, or fall back with `x ?? other` where `other` is itself an a
+  [2m[34m--> errors/generic_default_may_be_null.dang:9:42[0m
+ [2m    |[0m
+ [2m  7 | later(y: a, x: a = [y][5], z: a = x): a { z }[0m
+ [2m  8 | [0m
+ [2m[34m[1m  9 | [0mfromNull(y: a, w: a = null, x: a = w): a { x }
+[2m                                                [31m^^^^^[0m
+ [2m 10 | [0m
+ [2m 11 | branch(b: Boolean!, y: a, x: a = if (b) { y } else { null }): a { x }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m return type mismatch: declared a, inferred a?: cannot use a possibly-null value as a: callers may pick a non-null type for a; check it for null first (`if (x == null) { raise ... }`), assert it with `x!`, or fall back with `x ?? other` where `other` is itself an a
+  [2m[34m--> errors/generic_default_may_be_null.dang:11:65[0m
+ [2m    |[0m
+ [2m  9 | fromNull(y: a, w: a = null, x: a = w): a { x }[0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0mbranch(b: Boolean!, y: a, x: a = if (b) { y } else { null }): a { x }
+[2m                                                                       [31m^^^^^[0m
+ [2m 12 | [0m
+ [2m 13 | type T {[0m
+ [2m    |[0m
+

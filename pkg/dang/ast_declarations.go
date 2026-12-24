@@ -161,7 +161,7 @@ func (f *FunctionBase) inferFunctionArgumentsWith(ctx context.Context, env hm.En
 		// For arguments with defaults, make them nullable in the function signature
 		// This allows callers to pass null or omit the argument
 		signatureType := paramSignatureType(arg, finalArgType)
-		if f.paramsAreFields && optionalVarParam(arg) {
+		if _, isVar := finalArgType.(hm.TypeVariable); isVar && f.paramsAreFields {
 			// A constructor's parameter is the field it's stored in, of
 			// type a: left out, it makes a nullable, as ever.
 			signatureType = finalArgType
@@ -430,6 +430,19 @@ func skolemSubs(types ...hm.Type) (skolem, unskolem hm.Subs) {
 	return skolem, unskolem
 }
 
+// defaultMayBeNull reports whether a default of type have, for a parameter
+// typed by the function's own variable want, may be null: it is an a or
+// nothing, which fits a? but not every a a caller may pick.
+func defaultMayBeNull(have, want hm.Type) bool {
+	tv, ok := want.(hm.TypeVariable)
+	if !ok || tv.IsRigid() || tv.IsWeak() {
+		return false
+	}
+	skolem, _ := skolemSubs(want)
+	have, want = have.Apply(skolem).(hm.Type), want.Apply(skolem).(hm.Type)
+	return !hm.IsSubtypeOf(have, want) && hm.IsSubtypeOf(have, hm.Nullable(want))
+}
+
 // checkGenericDefault checks the default of the parameter named name, if it
 // has one, against its type in the body, rigid: a caller who leaves the
 // argument out still picks the function's type variables (from the other
@@ -445,17 +458,10 @@ func checkGenericDefault(params []*FieldDecl, name string, rigid hm.Type, skolem
 		if len(rigid.FreeTypeVar()) == 0 {
 			return nil
 		}
-		want := rigid
-		if tv, ok := rigid.(hm.TypeVariable); ok {
-			// Leaving a parameter typed by a bare variable to its default
-			// makes the variable nullable for that call (see
-			// omittedParamSubs), so a null default fits.
-			want = hm.Nullable(tv)
-		}
 		have := p.defaultType.Apply(skolem).(hm.Type)
-		// want has free type variables here, which never admit decoded data
+		// rigid has free type variables here, which never admit decoded data
 		// (assignableDecoded), so no decode target needs an env to check.
-		if _, err := assignableForValue(nil, have, want, p.Value); err != nil {
+		if _, err := assignableForValue(nil, have, rigid, p.Value); err != nil {
 			return NewInferError(
 				fmt.Errorf("default %s doesn't fit every type the caller may pick for %s: %w", p.defaultType, rigid, err),
 				p.Value,

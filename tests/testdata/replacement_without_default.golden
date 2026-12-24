@@ -1,0 +1,339 @@
+26 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use (x: Int!): Int! as (x: Int): Int!: its parameter x takes Int!, but is given Int
+  [2m[34m--> errors/replacement_without_default.dang:66:38[0m
+ [2m    |[0m
+ [2m 64 | let fs = [&b.dflt][0m
+ [2m 65 | fs += [&b.get][0m
+ [2m[34m[1m 66 | [0mlet added = ["a": &b.dflt].with("b", &b.get)
+[2m                                            [31m^^^^^^[0m
+ [2m 67 | let held = Slot(&b.dflt)[0m
+ [2m 68 | held = Slot(&b.get)[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m block argument body has type (x: Int!): Int! but expected type (x: Int): Int!
+  [2m[34m--> errors/replacement_without_default.dang:78:34[0m
+ [2m    |[0m
+ [2m 76 | [0m
+ [2m 77 | # a block's result[0m
+ [2m[34m[1m 78 | [0mlet folded = [1].reduce(&b.dflt) { acc, n => &b.get }
+[2m                                        [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 79 | let continued = [1].reduce(&b.dflt) { acc, n =>[0m
+ [2m 80 |   if (n == 1) { continue &b.get }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m continue type mismatch: expected (x: Int): Int!, inferred (x: Int!): Int!
+  [2m[34m--> errors/replacement_without_default.dang:80:26[0m
+ [2m    |[0m
+ [2m 78 | let folded = [1].reduce(&b.dflt) { acc, n => &b.get }[0m
+ [2m 79 | let continued = [1].reduce(&b.dflt) { acc, n =>[0m
+ [2m[34m[1m 80 | [0m  if (n == 1) { continue &b.get }
+[2m                                [31m^^^^^^[0m
+ [2m 81 |   &acc[0m
+ [2m 82 | }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m unify entry 1: no common value type between Runs[(x: Int!): Int!]! and Runs[(x: Int): Int!]!
+  [2m[34m--> errors/replacement_without_default.dang:99:32[0m
+ [2m    |[0m
+ [2m 97 | let runsEither = if (yes) { runs } else { Runs(&b.get) }[0m
+ [2m 98 | runsEither.run(&b.get)[0m
+ [2m[34m[1m 99 | [0mlet runsMap = ["a": runs, "b": Runs(&b.get)]
+[2m                                      [31m^^^^^^^^^^^^[0m
+ [2m100 | let runsSum = [runs] + [Runs(&b.get)][0m
+ [2m101 | let runsOr = runs ?? Runs(&b.get)[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot use [Runs[(x: Int!): Int!]!]! as [Runs[(x: Int): Int!]!]!; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [Runs[(x: Int!): Int!]!]! = [...]`
+  [2m[34m--> errors/replacement_without_default.dang:100:15[0m
+ [2m    |[0m
+ [2m 98 | runsEither.run(&b.get)[0m
+ [2m 99 | let runsMap = ["a": runs, "b": Runs(&b.get)][0m
+ [2m[34m[1m100 | [0mlet runsSum = [runs] + [Runs(&b.get)]
+[2m                     [31m^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m101 | let runsOr = runs ?? Runs(&b.get)[0m
+ [2m102 | let runsArg = pick(Runs(&b.get), runs)[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot use Runs[(x: Int!): Int!]! as Runs[(x: Int): Int!]!
+  [2m[34m--> errors/replacement_without_default.dang:101:14[0m
+ [2m    |[0m
+ [2m 99 | let runsMap = ["a": runs, "b": Runs(&b.get)][0m
+ [2m100 | let runsSum = [runs] + [Runs(&b.get)][0m
+ [2m[34m[1m101 | [0mlet runsOr = runs ?? Runs(&b.get)
+[2m                    [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m102 | let runsArg = pick(Runs(&b.get), runs)[0m
+ [2m103 | let runsFolded = [1].reduce(runs) { acc, n => Runs(&b.get) }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot use Runs[(x: Int): Int!]! as Runs[(x: Int!): Int!]!
+  [2m[34m--> errors/replacement_without_default.dang:102:34[0m
+ [2m    |[0m
+ [2m100 | let runsSum = [runs] + [Runs(&b.get)][0m
+ [2m101 | let runsOr = runs ?? Runs(&b.get)[0m
+ [2m[34m[1m102 | [0mlet runsArg = pick(Runs(&b.get), runs)
+[2m                                        [31m^^^^[0m
+ [2m103 | let runsFolded = [1].reduce(runs) { acc, n => Runs(&b.get) }[0m
+ [2m104 | let runsWrapped = [Wrapped(runs), Wrapped(Runs(&b.get))][0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m block argument body has type Runs[(x: Int!): Int!]! but expected type Runs[(x: Int): Int!]!
+  [2m[34m--> errors/replacement_without_default.dang:103:35[0m
+ [2m    |[0m
+ [2m101 | let runsOr = runs ?? Runs(&b.get)[0m
+ [2m102 | let runsArg = pick(Runs(&b.get), runs)[0m
+ [2m[34m[1m103 | [0mlet runsFolded = [1].reduce(runs) { acc, n => Runs(&b.get) }
+[2m                                         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m104 | let runsWrapped = [Wrapped(runs), Wrapped(Runs(&b.get))][0m
+ [2m105 | [0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m unify index 1: no common type between Wrapped[(x: Int!): Int!]! and Wrapped[(x: Int): Int!]!; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [Wrapped[(x: Int!): Int!]!]! = [...]`
+  [2m[34m--> errors/replacement_without_default.dang:104:35[0m
+ [2m    |[0m
+ [2m102 | let runsArg = pick(Runs(&b.get), runs)[0m
+ [2m103 | let runsFolded = [1].reduce(runs) { acc, n => Runs(&b.get) }[0m
+ [2m[34m[1m104 | [0mlet runsWrapped = [Wrapped(runs), Wrapped(Runs(&b.get))]
+[2m                                         [31m^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m105 | [0m
+ [2m106 | # What may be either function needs what either does.[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m cannot use (x: b): b as (x: b?): b: its parameter x takes b, but is given b?
+  [2m[34m--> errors/replacement_without_default.dang:43:3[0m
+ [2m    |[0m
+ [2m 41 | replaceIn(value: b, box: Box[b]!): b {[0m
+ [2m 42 |   let mine: Box[b]! = Box(value)[0m
+ [2m[34m[1m 43 | [0m  mine.take = &box.get
+[2m         [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 44 |   mine.take[0m
+ [2m 45 | }[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m cannot use (x: a): a as (x: Int): Int!
+  [2m[34m--> errors/replacement_without_default.dang:53:1[0m
+ [2m    |[0m
+ [2m 51 | # methods[0m
+ [2m 52 | let ints = Box(3)[0m
+ [2m[34m[1m 53 | [0mints.take = &other
+[2m       [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 54 | let strings = Box("s")[0m
+ [2m 55 | strings.take = &other[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m cannot use (x: a): a as (x: String): String!
+  [2m[34m--> errors/replacement_without_default.dang:55:1[0m
+ [2m    |[0m
+ [2m 53 | ints.take = &other[0m
+ [2m 54 | let strings = Box("s")[0m
+ [2m[34m[1m 55 | [0mstrings.take = &other
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 56 | [0m
+ [2m 57 | # fields and variables[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m cannot use (x: Int!): Int! as (x: Int): Int!: its parameter x takes Int!, but is given Int
+  [2m[34m--> errors/replacement_without_default.dang:59:1[0m
+ [2m    |[0m
+ [2m 57 | # fields and variables[0m
+ [2m 58 | let slot = Slot(&b.dflt)[0m
+ [2m[34m[1m 59 | [0mslot.f = &b.get
+[2m       [31m^^^^^^^^^^^^^^^[0m
+ [2m 60 | let f = &b.dflt[0m
+ [2m 61 | f = &b.get[0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m cannot use (x: Int!): Int! as (x: Int): Int!: its parameter x takes Int!, but is given Int
+  [2m[34m--> errors/replacement_without_default.dang:61:1[0m
+ [2m    |[0m
+ [2m 59 | slot.f = &b.get[0m
+ [2m 60 | let f = &b.dflt[0m
+ [2m[34m[1m 61 | [0mf = &b.get
+[2m       [31m^^^^^^^^^^[0m
+ [2m 62 | [0m
+ [2m 63 | # collections, and generic types holding one[0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m cannot use [(x: Int!): Int!]! as [(x: Int): Int!]!; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [(x: Int!): Int!]! = [...]`
+  [2m[34m--> errors/replacement_without_default.dang:65:1[0m
+ [2m    |[0m
+ [2m 63 | # collections, and generic types holding one[0m
+ [2m 64 | let fs = [&b.dflt][0m
+ [2m[34m[1m 65 | [0mfs += [&b.get]
+[2m       [31m^^^^^^^^^^^^^^[0m
+ [2m 66 | let added = ["a": &b.dflt].with("b", &b.get)[0m
+ [2m 67 | let held = Slot(&b.dflt)[0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m cannot use Slot[(x: Int!): Int!]! as Slot[(x: Int): Int!]!: its type argument a is (x: Int!): Int!, not (x: Int): Int!, and a generic type's arguments must match exactly
+  [2m[34m--> errors/replacement_without_default.dang:68:1[0m
+ [2m    |[0m
+ [2m 66 | let added = ["a": &b.dflt].with("b", &b.get)[0m
+ [2m 67 | let held = Slot(&b.dflt)[0m
+ [2m[34m[1m 68 | [0mheld = Slot(&b.get)
+[2m       [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 69 | [0m
+ [2m 70 | let record = {{f: &b.dflt}}[0m
+ [2m    |[0m
+
+
+Error 17:
+[1m[31mError:[0m cannot use {f: (x: Int!): Int!}! as {f: (x: Int): Int!}!:
+  - field "f": type (x: Int!): Int! is not compatible with (x: Int): Int!
+  [2m[34m--> errors/replacement_without_default.dang:71:1[0m
+ [2m    |[0m
+ [2m 69 | [0m
+ [2m 70 | let record = {{f: &b.dflt}}[0m
+ [2m[34m[1m 71 | [0mrecord = {{f: &b.get}}
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 72 | [0m
+ [2m 73 | # arguments: a function, and a block, which has no defaults of its own[0m
+ [2m    |[0m
+
+
+Error 18:
+[1m[31mError:[0m cannot use (x: Int!): Int! as (x: Int): Int!: its parameter x takes Int!, but is given Int
+  [2m[34m--> errors/replacement_without_default.dang:74:13[0m
+ [2m    |[0m
+ [2m 72 | [0m
+ [2m 73 | # arguments: a function, and a block, which has no defaults of its own[0m
+ [2m[34m[1m 74 | [0mb.callIt(g: &b.get)
+[2m                   [31m^^^^^^[0m
+ [2m 75 | b.callIt { x => x }[0m
+ [2m 76 | [0m
+ [2m    |[0m
+
+
+Error 19:
+[1m[31mError:[0m block argument body may be null (Int), but must not be: supply a default with ??
+  [2m[34m--> errors/replacement_without_default.dang:75:10[0m
+ [2m    |[0m
+ [2m 73 | # arguments: a function, and a block, which has no defaults of its own[0m
+ [2m 74 | b.callIt(g: &b.get)[0m
+ [2m[34m[1m 75 | [0mb.callIt { x => x }
+[2m                [31m^^^^^^^^^^[0m
+ [2m 76 | [0m
+ [2m 77 | # a block's result[0m
+ [2m    |[0m
+
+
+Error 20:
+[1m[31mError:[0m cannot use (x: Int!): Int! as (x: Int): Int!: its parameter x takes Int!, but is given Int
+  [2m[34m--> errors/replacement_without_default.dang:88:10[0m
+ [2m    |[0m
+ [2m 86 | let first = if (yes) { &b.callIt } else { &b.callWith }[0m
+ [2m 87 | let last = if (yes) { &b.callWith } else { &b.callIt }[0m
+ [2m[34m[1m 88 | [0mfirst(g: &b.get)
+[2m                [31m^^^^^^[0m
+ [2m 89 | last(g: &b.get)[0m
+ [2m 90 | [0m
+ [2m    |[0m
+
+
+Error 21:
+[1m[31mError:[0m cannot use (x: Int!): Int! as (x: Int): Int!: its parameter x takes Int!, but is given Int
+  [2m[34m--> errors/replacement_without_default.dang:89:9[0m
+ [2m    |[0m
+ [2m 87 | let last = if (yes) { &b.callWith } else { &b.callIt }[0m
+ [2m 88 | first(g: &b.get)[0m
+ [2m[34m[1m 89 | [0mlast(g: &b.get)
+[2m               [31m^^^^^^[0m
+ [2m 90 | [0m
+ [2m 91 | # The run of runs calls what it's given without x, which its type can't say, so[0m
+ [2m    |[0m
+
+
+Error 22:
+[1m[31mError:[0m unify index 1: no common type between Runs[(x: Int!): Int!]! and Runs[(x: Int): Int!]!; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [Runs[(x: Int!): Int!]!]! = [...]`
+  [2m[34m--> errors/replacement_without_default.dang:95:8[0m
+ [2m    |[0m
+ [2m 93 | # Runs(&b.dflt).[0m
+ [2m 94 | let runs = Runs(&b.dflt).set { g => g() } #nofmt[0m
+ [2m[34m[1m 95 | [0m[runs, Runs(&b.get)].map { r => r.run(&b.get) }
+[2m              [31m^^^^^^^^^^^^[0m
+ [2m 96 | [Runs(&b.get), Runs(&b.dflt)].map { r => r.value(3) }[0m
+ [2m 97 | let runsEither = if (yes) { runs } else { Runs(&b.get) }[0m
+ [2m    |[0m
+
+
+Error 23:
+[1m[31mError:[0m unify index 1: no common type between Runs[(x: Int): Int!]! and Runs[(x: Int!): Int!]!; annotate the list's binding (or parameter) with the element type it should have, e.g. `let xs: [Runs[(x: Int!): Int!]!]! = [...]`
+  [2m[34m--> errors/replacement_without_default.dang:96:16[0m
+ [2m    |[0m
+ [2m 94 | let runs = Runs(&b.dflt).set { g => g() } #nofmt[0m
+ [2m 95 | [runs, Runs(&b.get)].map { r => r.run(&b.get) }[0m
+ [2m[34m[1m 96 | [0m[Runs(&b.get), Runs(&b.dflt)].map { r => r.value(3) }
+[2m                      [31m^^^^^^^^^^^^^[0m
+ [2m 97 | let runsEither = if (yes) { runs } else { Runs(&b.get) }[0m
+ [2m 98 | runsEither.run(&b.get)[0m
+ [2m    |[0m
+
+
+Error 24:
+[1m[31mError:[0m cannot select "run" from a value of type Runs[(x: Int): Int!]! | Runs[(x: Int!): Int!]!
+  [2m[34m--> errors/replacement_without_default.dang:98:1[0m
+ [2m    |[0m
+ [2m 96 | [Runs(&b.get), Runs(&b.dflt)].map { r => r.value(3) }[0m
+ [2m 97 | let runsEither = if (yes) { runs } else { Runs(&b.get) }[0m
+ [2m[34m[1m 98 | [0mrunsEither.run(&b.get)
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 99 | let runsMap = ["a": runs, "b": Runs(&b.get)][0m
+ [2m100 | let runsSum = [runs] + [Runs(&b.get)][0m
+ [2m    |[0m
+
+
+Error 25:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/replacement_without_default.dang:108:1[0m
+ [2m    |[0m
+ [2m106 | # What may be either function needs what either does.[0m
+ [2m107 | let either = if (yes) { &b.dflt } else { &b.get }[0m
+ [2m[34m[1m108 | [0meither() #nofmt
+[2m       [31m^^^^^^^^[0m
+ [2m109 | let reduced = [1].reduce(&b.get) { acc, n => &b.dflt }[0m
+ [2m110 | reduced() #nofmt[0m
+ [2m    |[0m
+
+
+Error 26:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/replacement_without_default.dang:110:1[0m
+ [2m    |[0m
+ [2m108 | either() #nofmt[0m
+ [2m109 | let reduced = [1].reduce(&b.get) { acc, n => &b.dflt }[0m
+ [2m[34m[1m110 | [0mreduced() #nofmt
+[2m       [31m^^^^^^^^^[0m
+ [2m111 | [0m
+ [2m    |[0m
+

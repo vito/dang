@@ -1,0 +1,26 @@
+# A slot holding a generic function has a type of its own, still to be learned:
+# replacing one with a default by one without makes it a function of a type that
+# may be null, and once a call has settled the type, is refused.
+dflt(y: a, x: a = y): a { x }
+
+need(y: a, x: a): a { x }
+
+type Slot[a] {
+  f: a
+}
+
+let f = &dflt
+f = &need
+print(f(1) + 1)
+
+let fs = [&dflt]
+fs += [&need]
+print(fs.map { f => f(1) + 1 })
+
+let slot = Slot(&dflt)
+slot.f = &need
+print(slot.f(1) + 1)
+
+let called = &dflt
+called(1)
+called = &need

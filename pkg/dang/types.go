@@ -696,9 +696,7 @@ func paramSignatureType(a *FieldDecl, t hm.Type) hm.Type {
 		// A named block parameter's: a function type is non-null as is.
 		return hm.MakeNullable(tt)
 	case hm.TypeVariable:
-		if optionalVarParam(a) {
-			return hm.MakeNullable(tt)
-		}
+		return hm.MakeNullable(tt)
 	}
 	return t
 }

@@ -1,0 +1,85 @@
+# Leaving out an argument, or passing null, selects the default, whatever type the
+# caller picks: so a parameter `x: a = held` is an a to its body, and takes an a
+# or nothing.
+type Box[a] {
+  held: a
+
+  take(x: a = held): a { x }
+
+  get(x: a): a { x }
+}
+
+both(x: a, y: a = x): [a]! { [x, y] }
+
+let b = Box(3)
+
+let n: Int = [1][4]
+
+# methods
+assert { b.take + 1 == 4 }
+assert { b.take(null) + 1 == 4 }
+assert { b.take(n) + 1 == 4 }
+assert { b.take(x: n) + 1 == 4 }
+assert { b.take(5) + 1 == 6 }
+
+# functions
+let ints: [Int!]! = both(1)
+assert { ints == [1, 1] }
+let nullPassed: [Int!]! = both(1, n)
+assert { nullPassed == [1, 1] }
+
+# references
+let take = &b.take
+assert { [take() + 1, take(null) + 1, take(n) + 1, take(5) + 1] == [4, 4, 4, 6] } #nofmt
+let pair = &both
+let viaRef: [Int!]! = pair(1)
+assert { viaRef == [1, 1] }
+let viaRefNull: [Int!]! = pair(1, n)
+assert { viaRefNull == [1, 1] }
+
+# An a that may be null still is.
+let nullable: Box[Int]! = Box(null)
+assert { nullable.take == null }
+assert { nullable.take(4) == 4 }
+let nulls = both(n, 2)
+assert { nulls == [null, 2] }
+
+# generic callers
+again(v: b): [b]! { both(v) }
+
+orNot(v: b, w: b = null): [b]! { both(v, w) }
+
+let through: [[Int!]!]! = [again(1), orNot(1), orNot(1, 2)]
+assert { through == [[1, 1], [1, 1], [1, 2]] }
+
+# functions given to one that leaves the argument out
+calls(&g(x: a = 3): a): a { g } #nofmt
+
+seven(x: Int! = 7): Int! { x }
+
+orZero(x: Int): Int! { x ?? 0 }
+
+assert { calls(g: &seven) + 1 == 8 }
+assert { calls(g: &orZero) + 1 == 1 }
+
+# A default that may be null is an a? in the body, which falls back.
+pick(y: a, x: a = [y][5]): a { x ?? y }
+
+later(y: a, x: a = [y][5], z: a = x ?? y): a { z }
+
+let picks = &pick
+assert { [pick(1) + 1, pick(1, 5) + 1, picks(1) + 1, picks(1, null) + 1] == [2, 6, 2, 2] }
+assert { later(1) + 1 == 2 }
+
+# What an empty list holds isn't settled by passing its elements.
+let empty = []
+empty.each { x => both(x, x) }
+empty += [1]
+assert { empty.map { x => x + 1 } == [2] }
+
+# A slot whose type is still to be learned keeps a default another function has.
+same(x: a, y: a = x): [a]! { [y, x] }
+
+let slot = &both
+slot = &same
+assert { slot(1).map { x => x + 1 } == [2, 2] }

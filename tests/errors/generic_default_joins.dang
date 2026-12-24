@@ -1,0 +1,37 @@
+# A function with a default takes an Int where one without takes an Int!. A type
+# that is one type for each `a` can't be both, whichever comes first, unless it
+# says it may be (Held[+a]; see tests/test_replacement_defaults.dang).
+type Box[a] {
+  held: a
+
+  dflt(x: a = held): a { x }
+
+  get(x: a): a { x }
+
+  one(x: a = held, y: a): a { x }
+
+  two(x: a, y: a = held): a { y }
+}
+
+type Held[a] {
+  value: a
+}
+
+let b = Box(3)
+
+let yes = b.held == 3
+
+[Held(&b.dflt), Held(&b.get)].map { h => h.value(5) }
+[Held(&b.get), Held(&b.dflt)].map { h => h.value(5) }
+
+# a record is one type too
+[{{f: &b.dflt}}, {{f: &b.get}}].map { r => r.f(5) }
+
+let maybe = if (yes) { &b.dflt } else { null }
+let fallback = &maybe ?? &b.get
+
+# Neither stands in for the other.
+let either = if (yes) { &b.one } else { &b.two }
+either(1, 2)
+let last = if (yes) { &b.two } else { &b.one }
+last(1, 2)
