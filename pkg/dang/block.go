@@ -1020,9 +1020,10 @@ func scopedForms(forms []Node, env hm.Env) []scopedForm {
 // type body is inferred tentatively there, and if that fails, again after
 // every type body, where it always was; one that a failed type body read is
 // then reported with the annotation that would have let it come first. Until
-// then its name is reserved (FieldDecl.reserve), so that what reads it fails
-// too, and is put off in turn if a variable, instead of being checked against
-// an import or a builtin of the same name.
+// then its name is reserved (FieldDecl.reserve, or postpone in a session), so
+// that what reads it fails too, and is put off in turn if a variable, instead
+// of being checked against an import, a builtin or a session's earlier
+// binding of the same name.
 func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables []scopedForm, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	forms := slices.Concat(types, variables)
 	nodes := make([]Node, len(forms))
@@ -1096,11 +1097,18 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 	inferVar := func(i int, tentative bool) bool {
 		form, env := forms[i].node, forms[i].env
 		undo := snapshotEffectSolver(ctx)
+		field, isField := form.(*FieldDecl)
+		if isField {
+			field.resume(env)
+		}
 		t, err := form.Infer(withTopDecl(ctx, env, form), env, fresh)
 		if err != nil {
 			if tentative {
 				// Forget what the attempt queued: the retry queues it again.
 				undo()
+				if isField {
+					field.postpone(env)
+				}
 				return false
 			}
 			errs.Add(err)

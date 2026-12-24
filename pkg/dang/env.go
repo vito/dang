@@ -202,10 +202,11 @@ type Type struct {
 	typeDocString    string
 
 	// pending names the variables declared here whose types are still to be
-	// inferred (see FieldDecl.reserve). They aren't bound yet, but they
-	// already shadow the scopes around this one: a lookup reaching a pending
-	// name finds nothing, rather than an outer binding (an import, a builtin)
-	// that evaluation wouldn't read.
+	// inferred (see FieldDecl.reserve and postpone). They aren't bound yet,
+	// but they already shadow the scopes around this one, and what an earlier
+	// entry of a session bound here: a lookup reaching a pending name finds
+	// nothing, rather than a binding (an import, a builtin) that evaluation
+	// wouldn't read.
 	pending map[string]bool
 
 	// Type-level dynamic scope type
@@ -1024,11 +1025,13 @@ func lookupScheme(env hm.Env, name string) (*hm.Scheme, schemeStatus) {
 			s, status := lookupScheme(e.origin, name)
 			return e.instScheme(s), status
 		}
-		if s, ok := e.vars[name]; ok {
-			return s, schemeFound
-		}
+		// A session's variable may be pending over the one it redefines
+		// (FieldDecl.postpone).
 		if e.pending[name] {
 			return nil, schemePending
+		}
+		if s, ok := e.vars[name]; ok {
+			return s, schemeFound
 		}
 		if e.Parent != nil {
 			return lookupScheme(e.Parent, name)

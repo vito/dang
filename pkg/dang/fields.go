@@ -459,9 +459,10 @@ func (s *FieldDecl) DeclareKnownSignature(ctx context.Context, env hm.Env, fresh
 // reads it early would otherwise be checked against an import or a builtin,
 // and evaluated with the variable.
 //
-// Not so at the top level of an interactive session (session.go), which
-// evaluates an entry one form at a time: until s runs, its name is still
-// what it was before, as in `let n = n + 1`.
+// An entry of an interactive session (session.go) runs one form at a time, so
+// at its top level a name is what it was before until its new declaration
+// runs, as in `let n = n + 1`. There s is reserved only once an attempt to
+// infer it has failed (see postpone).
 func (s *FieldDecl) reserve(env hm.Env) {
 	frame, ok := envFrame(env).(*Type)
 	if !ok || frame.session != nil {
@@ -472,6 +473,27 @@ func (s *FieldDecl) reserve(env hm.Env) {
 		return
 	}
 	setIn(&frame.pending, s.Name.Name, true)
+}
+
+// postpone reserves s's name at the top level of an interactive session,
+// where reserve doesn't, after an attempt to infer s failed: what is inferred
+// before the next attempt may run after s, so it mustn't be checked against
+// what the name was before the entry.
+func (s *FieldDecl) postpone(env hm.Env) {
+	frame, ok := envFrame(env).(*Type)
+	if !ok || frame.session == nil || s.Type_ != nil {
+		// An annotation gave the name its new type already.
+		return
+	}
+	setIn(&frame.pending, s.Name.Name, true)
+}
+
+// resume undoes postpone for the next attempt: s's own initializer does read
+// what the name was before the entry.
+func (s *FieldDecl) resume(env hm.Env) {
+	if frame, ok := envFrame(env).(*Type); ok && frame.session != nil {
+		delete(frame.pending, s.Name.Name)
+	}
 }
 
 func (s *FieldDecl) DeclareSignature(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
