@@ -404,6 +404,17 @@ func (t ListType) Eq(other hm.Type) bool {
 	return false
 }
 
+var _ hm.CallRuled = ListType{}
+
+func (t ListType) JoinCallRules(other hm.Type, join func(t, other hm.Type) (hm.Type, bool)) (hm.Type, bool) {
+	ot, ok := other.(ListType)
+	if !ok {
+		return t, false
+	}
+	elem, changed := join(t.Type, ot.Type)
+	return ListType{elem}, changed
+}
+
 func (t ListType) Supertypes() []hm.Type {
 	innerSupers := t.Type.Supertypes()
 	for i, t := range innerSupers {
@@ -456,6 +467,17 @@ func (t MapType) Eq(other hm.Type) bool {
 		return t.Type.Eq(ot.Type)
 	}
 	return false
+}
+
+var _ hm.CallRuled = MapType{}
+
+func (t MapType) JoinCallRules(other hm.Type, join func(t, other hm.Type) (hm.Type, bool)) (hm.Type, bool) {
+	ot, ok := other.(MapType)
+	if !ok {
+		return t, false
+	}
+	val, changed := join(t.Type, ot.Type)
+	return MapType{val}, changed
 }
 
 func (t MapType) Supertypes() []hm.Type {
@@ -605,6 +627,12 @@ type RecordType struct {
 	// Defaulted names the fields, as a function's parameters, that have a
 	// default value.
 	Defaulted map[string]bool
+	// Required names the fields, as a function's parameters, that callers
+	// must pass although their type may be nullable: those declared as a
+	// bare type variable, without a default. It is kept apart from the type
+	// because the variable may since have become one that null fits: in a
+	// call where `x: a` is an Int, x is no more optional than it was.
+	Required map[string]bool
 	// Blocks names the fields, as a function's parameters, that are named
 	// block parameters: passed by name only, and as a block literal.
 	Blocks map[string]bool
@@ -730,6 +758,21 @@ func defaultedParams(args []*FieldDecl) map[string]bool {
 	return out
 }
 
+// requiredVarParams names the parameters among args declared as a bare type
+// variable, `x: a`, without a default (see RecordType.Required).
+func requiredVarParams(args []*FieldDecl) map[string]bool {
+	var out map[string]bool
+	for _, a := range args {
+		if _, isVar := a.Type_.(VariableTypeNode); isVar && a.Value == nil {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[a.Name.Name] = true
+		}
+	}
+	return out
+}
+
 var _ hm.Env = (*RecordType)(nil)
 
 func (t *RecordType) SchemeOf(key string) (*hm.Scheme, bool) {
@@ -751,6 +794,7 @@ func (t *RecordType) Clone() hm.Env {
 	retVal.Fields = ts
 	retVal.Directives = t.Directives
 	retVal.Defaulted = t.Defaulted
+	retVal.Required = t.Required
 	retVal.Blocks = t.Blocks
 	retVal.Trailing = t.Trailing
 	// Clone doc strings map
@@ -785,6 +829,7 @@ func (t *RecordType) Apply(subs hm.Subs) hm.Substitutable {
 	dup.Directives = t.Directives
 	dup.DocStrings = t.DocStrings
 	dup.Defaulted = t.Defaulted
+	dup.Required = t.Required
 	dup.Blocks = t.Blocks
 	dup.Trailing = t.Trailing
 	return dup
@@ -899,6 +944,53 @@ func (t *RecordType) SameLabels(other hm.Type) bool {
 		}
 	}
 	return true
+}
+
+var _ hm.CallRuled = (*RecordType)(nil)
+
+// JoinCallRules makes t, a function's parameters, those of a function that
+// may be t's or other's: a call must pass what either says it must, and may
+// leave to its default only what has one in both.
+func (t *RecordType) JoinCallRules(other hm.Type, join func(t, other hm.Type) (hm.Type, bool)) (hm.Type, bool) {
+	ot, ok := other.(*RecordType)
+	if !ok || !t.SameLabels(ot) {
+		return t, false
+	}
+	joined := t.Clone().(*RecordType)
+	joined.Named = t.Named
+	joined.Defaulted, joined.Required, joined.Blocks = nil, nil, nil
+	changed := false
+	rule := func(set *map[string]bool, key string, was, is bool) {
+		changed = changed || was != is
+		if is {
+			if *set == nil {
+				*set = map[string]bool{}
+			}
+			(*set)[key] = true
+		}
+	}
+	for i, f := range t.Fields {
+		k := f.Key
+		rule(&joined.Defaulted, k, t.Defaulted[k], t.Defaulted[k] && ot.Defaulted[k])
+		rule(&joined.Required, k, t.Required[k], t.Required[k] || ot.Required[k])
+		// A block parameter's function type is required for being one's
+		// (see needsArgument).
+		rule(&joined.Blocks, k, t.Blocks[k], t.Blocks[k] || ot.Blocks[k])
+
+		ft, mono := f.Value.Type()
+		oft, otherMono := ot.Fields[i].Value.Type()
+		if !mono || !otherMono {
+			continue
+		}
+		if param, did := join(ft, oft); did {
+			joined.Fields[i].Value = hm.NewScheme(nil, param)
+			changed = true
+		}
+	}
+	if !changed {
+		return t, false
+	}
+	return joined, true
 }
 
 func (t *RecordType) Format(f fmt.State, c rune) {
@@ -1179,6 +1271,7 @@ func (t FunTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	argsRec.Directives = directives
 	argsRec.DocStrings = docStrings
 	argsRec.Defaulted = defaultedParams(t.Args)
+	argsRec.Required = requiredVarParams(t.Args)
 	markBlockParams(argsRec, t.Args, trailing)
 
 	// Create function type with optional block parameter

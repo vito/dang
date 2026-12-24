@@ -1,79 +1,104 @@
-# An argument a call to a builtin leaves out is null, as in a function written
-# in Dang (see test_generic_default_params.dang), whether the call is explicit
-# or a bare auto-call. #nofmt keeps the `()` of the explicit ones.
-show(value: a): String! { toString(value) }
+# A builtin's parameter typed by a bare type variable must be passed, but a
+# value's type may say otherwise: a slot whose `value: Int` may be left out can
+# hold &toString. The builtin then gets null, as a function written in Dang
+# does. #nofmt keeps the `()` of explicit calls.
+same(value: a): String! { toString(value) }
 
+let show(value: Int): String! { "unset" }
+
+assert { show == "unset" }
+
+show = &same
 assert { show == "null" }
 assert { show() == "null" } #nofmt
-assert { toString == "null" }
-assert { toString() == "null" } #nofmt
+assert { show(1) == "1" }
+
+show = &toString
+assert { show == "null" }
+assert { show() == "null" } #nofmt
 assert { "${show}" == "null" }
-assert { "${toString}" == "null" }
-assert { "${toString()}" == "null" }
-
-# a reference called later, and concurrent calls
-let ref = &toString
-assert { ref() == "null" } #nofmt
-let fields = {{a: toString, b: "${toString}"}}
-assert { fields == {{a: "null", b: "null"}} }
-
-assert { print == null }
-assert { print() == null } #nofmt
-
-# null is looked for, and found where there is one
-has(xs: [a]!, element: a): Boolean! { xs.any { x => x == element } }
-
-let nullable: [Int]! = [1, null, 3]
-assert { has(nullable) }
-assert { nullable.contains }
-assert { nullable.contains() } #nofmt
-assert { nullable.indexOf == 1 }
-assert { nullable.indexOf() == 1 } #nofmt
-
-let present: [Int]! = [1, 2]
-assert { !has(present) }
-assert { !present.contains }
-assert { !present.contains() } #nofmt
-assert { present.indexOf == null }
-assert { present.indexOf() == null } #nofmt
-
-# a parameter after a required one
-let nulls = ["a": null].with("b")
-assert { nulls == ["a": null, "b": null] }
-assert { toString(nulls) == "[\"a\": null, \"b\": null]" }
-assert { nulls.values == [null, null] }
-assert { nulls.get("b") == null }
-
-# a parameter before a block
-fold(xs: [a]!, initial: b, &step(acc: b, item: a): b): b {
-  let acc = initial
-  xs.each { x => acc = step(acc, x) }
-  acc
-}
-
-assert { fold([1]) { acc, x => acc } == null }
-assert { [1].reduce { acc, x => acc } == null }
-assert { ["a": 1].reduce { acc, k, v => acc } == null }
-assert { [1, 2].reduce { acc, x => (acc ?? 0) + x } == 3 }
-assert { ["a": 1, "b": 2].reduce { acc, k, v => (acc ?? 0) + v } == 3 }
-
-let none: [Int!]! = []
-assert { none.reduce { acc, x => x } == null }
+assert { "${show()}" == "null" }
+assert { show(1) == "1" }
 
 # static functions, their other parameters keeping their defaults
-assert { JSON.encode == "null" }
-assert { JSON.encode() == "null" } #nofmt
-assert { JSON.encode(sortKeys: true) == "null" }
-assert { YAML.encode == "null" }
-assert { YAML.encode() == "null" } #nofmt
+let json(value: Int, indent: String, escapeHTML: Boolean, sortKeys: Boolean): String! { "unset" }
 
+json = &JSON.encode
+assert { json == "null" }
+assert { json() == "null" } #nofmt
+assert { json(sortKeys: true) == "null" }
+
+let yaml(value: Int, sortKeys: Boolean): String! { "unset" }
+
+yaml = &YAML.encode
+assert { yaml == "null" }
+assert { yaml() == "null" } #nofmt
+
+let toml(value: Int, indent: String): String! { "unset" }
+
+toml = &TOML.encode
 let notATable = "TOML.encode: TOML requires a table (record) at the top level, got null"
-let bareError = TOML.encode rescue {
-  e: Error! => e.message
+assert {
+  (
+    toml rescue {
+      e: Error! => e.message
+    }
+  ) == notATable
 }
-let callError = TOML.encode() rescue { e: Error! => e.message } #nofmt
-assert { bareError == notATable }
-assert { callError == notATable }
+assert { (toml() rescue { e: Error! => e.message }) == notATable } #nofmt
+
+# concurrent calls
+assert { {{a: show, b: "${show}"}} == {{a: "null", b: "null"}} }
+
+# null is looked for, and found where there is one
+let nullable: [Int]! = [1, null, 3]
+let present: [Int]! = [1, 2]
+
+let has(element: Int): Boolean! { false }
+
+has = &nullable.contains
+assert { has }
+assert { has() } #nofmt
+has = &present.contains
+assert { !has }
+assert { !has() } #nofmt
+
+let position(element: Int): Int { 9 }
+
+position = &nullable.indexOf
+assert { position == 1 }
+assert { position() == 1 } #nofmt
+position = &present.indexOf
+assert { position == null }
+assert { position() == null } #nofmt
+
+# a parameter after a required one
+let nums: Map[Int]! = ["a": 1]
+
+let add(key: String!, value: Int): Map[Int]! { nums }
+
+add = &nums.with
+assert { add("b") == ["a": 1, "b": null] }
+assert { toString(add("b")) == "[\"a\": 1, \"b\": null]" }
+
+# a block parameter, passed a function that must be given its argument
+apply(&f(value: Int): String!): String! { f + f() } #nofmt
+
+assert { apply(f: &same) == "nullnull" }
+assert { apply(f: &toString) == "nullnull" }
+
+# an interface method whose implementation must be given its argument
+interface Shower {
+  render(value: Int): String!
+}
+
+type Plain implements Shower {
+  render(value: a): String! { toString(value) }
+}
+
+let shower: Shower! = Plain
+assert { shower.render == "null" }
+assert { shower.render() == "null" } #nofmt
 
 # a default is still used, for an argument left out or null
 assert { [1, 2, 3].dropLast == [1, 2] }

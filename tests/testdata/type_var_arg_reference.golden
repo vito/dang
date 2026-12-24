@@ -1,0 +1,130 @@
+10 inference errors:
+
+Error 1:
+[1m[31mError:[0m return type mismatch: declared Boolean!, inferred (x: a): Boolean!
+  [2m[34m--> errors/type_var_arg_reference.dang:21:17[0m
+ [2m    |[0m
+ [2m 19 |   holds(x: a): Boolean! { x == value }[0m
+ [2m 20 | [0m
+ [2m[34m[1m 21 | [0m  own: Boolean! { holds }
+[2m                       [31m^^^^^^^^^[0m
+ [2m 22 | }[0m
+ [2m 23 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use (v: a): a as Int
+  [2m[34m--> errors/type_var_arg_reference.dang:5:21[0m
+ [2m    |[0m
+ [2m  3 | id(v: a): a { v }[0m
+ [2m  4 | [0m
+ [2m[34m[1m  5 | [0mlet function: Int = id
+[2m                           [31m^^[0m
+ [2m  6 | let builtin: String! = toString[0m
+ [2m  7 | let static: String! = JSON.encode[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use (value: b): String! as String!
+  [2m[34m--> errors/type_var_arg_reference.dang:6:24[0m
+ [2m    |[0m
+ [2m  4 | [0m
+ [2m  5 | let function: Int = id[0m
+ [2m[34m[1m  6 | [0mlet builtin: String! = toString
+[2m                              [31m^^^^^^^^[0m
+ [2m  7 | let static: String! = JSON.encode[0m
+ [2m  8 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot use (value: a, indent: String, escapeHTML: Boolean, sortKeys: Boolean): String! as String!
+  [2m[34m--> errors/type_var_arg_reference.dang:7:23[0m
+ [2m    |[0m
+ [2m  5 | let function: Int = id[0m
+ [2m  6 | let builtin: String! = toString[0m
+ [2m[34m[1m  7 | [0mlet static: String! = JSON.encode
+[2m                             [31m^^^^^^^^^^^[0m
+ [2m  8 | [0m
+ [2m  9 | let nullable: [Int]! = [1, null, 3][0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot use (element: Int): Boolean! as Boolean!
+  [2m[34m--> errors/type_var_arg_reference.dang:10:25[0m
+ [2m    |[0m
+ [2m  8 | [0m
+ [2m  9 | let nullable: [Int]! = [1, null, 3][0m
+ [2m[34m[1m 10 | [0mlet element: Boolean! = nullable.contains
+[2m                               [31m^^^^^^^^^^^^^^^^^[0m
+ [2m 11 | let index: Int = nullable.indexOf[0m
+ [2m 12 | [0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot use (element: Int): Int as Int
+  [2m[34m--> errors/type_var_arg_reference.dang:11:18[0m
+ [2m    |[0m
+ [2m  9 | let nullable: [Int]! = [1, null, 3][0m
+ [2m 10 | let element: Boolean! = nullable.contains[0m
+ [2m[34m[1m 11 | [0mlet index: Int = nullable.indexOf
+[2m                        [31m^^^^^^^^^^^^^^^^[0m
+ [2m 12 | [0m
+ [2m 13 | # Taken for a call, this would return the method as a Boolean!.[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot use (value: a): Box[a]! as Box[Int]!
+  [2m[34m--> errors/type_var_arg_reference.dang:24:30[0m
+ [2m    |[0m
+ [2m 22 | }[0m
+ [2m 23 | [0m
+ [2m[34m[1m 24 | [0mlet constructor: Box[Int]! = Box
+[2m                                    [31m^^^[0m
+ [2m 25 | [0m
+ [2m 26 | let box: Box[Int]! = Box(null)[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m cannot use (x: Int): Boolean! as Boolean!
+  [2m[34m--> errors/type_var_arg_reference.dang:27:24[0m
+ [2m    |[0m
+ [2m 25 | [0m
+ [2m 26 | let box: Box[Int]! = Box(null)[0m
+ [2m[34m[1m 27 | [0mlet method: Boolean! = box.holds
+[2m                              [31m^^^^^^^^^[0m
+ [2m 28 | let selected: Boolean! = box.{{holds}}.holds[0m
+ [2m 29 | [0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m cannot use (x: Int): Boolean! as Boolean!
+  [2m[34m--> errors/type_var_arg_reference.dang:28:26[0m
+ [2m    |[0m
+ [2m 26 | let box: Box[Int]! = Box(null)[0m
+ [2m 27 | let method: Boolean! = box.holds[0m
+ [2m[34m[1m 28 | [0mlet selected: Boolean! = box.{{holds}}.holds
+[2m                                [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 29 | [0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m return type mismatch: declared Boolean!, inferred (element: a): Boolean!
+  [2m[34m--> errors/type_var_arg_reference.dang:14:25[0m
+ [2m    |[0m
+ [2m 12 | [0m
+ [2m 13 | # Taken for a call, this would return the method as a Boolean!.[0m
+ [2m[34m[1m 14 | [0mhas(xs: [a]!): Boolean! { xs.contains }
+[2m                               [31m^^^^^^^^^^^^^^^[0m
+ [2m 15 | [0m
+ [2m 16 | type Box[a] {[0m
+ [2m    |[0m
+

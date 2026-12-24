@@ -1,0 +1,117 @@
+# A parameter whose declared type is a bare type variable must be passed,
+# unless it has a default. So a bare name is a reference to the function, as
+# for any function with a required parameter, whatever the variable has become.
+# tests/errors/type_var_arg_*.dang has the calls this refuses.
+id(v: a): a { v }
+
+let same = id
+assert { same(3) == 3 }
+assert { id(null) == null }
+
+# a builtin
+let show = toString
+assert { show(3) == "3" }
+assert { toString(null) == "null" }
+let encode = JSON.encode
+assert { encode([1]) == "[1]" }
+
+# a builtin method, on a list or map that may hold null
+let nullable: [Int]! = [1, null, 3]
+let has = nullable.contains
+assert { has(1) }
+assert { has(null) }
+let position = nullable.indexOf
+assert { position(null) == 1 }
+assert { nullable.contains(null) }
+
+let nums: Map[Int]! = ["a": 1]
+let add = nums.with
+assert { add("b", 2) == ["a": 1, "b": 2] }
+assert { nums.with("b", null) == ["a": 1, "b": null] }
+
+let fold = [1, 2].reduce(null) { acc, x => (acc ?? 0) + x }
+assert { fold == 3 }
+
+# a list method in a generic body
+hasIt(xs: [a]!, x: a): Boolean! {
+  let contains = xs.contains
+  contains(x)
+}
+
+assert { hasIt([1, 2], 2) }
+assert { !hasIt([1, 2], null) }
+
+# a method typed by its type's own parameter, even once that is Int
+interface Holder[a] {
+  holds(x: a): Boolean!
+}
+
+type Box[a] implements Holder[a] {
+  value: a
+
+  holds(x: a): Boolean! { x == value }
+
+  self {
+    of(value: b): Box[b]! { Box(value) }
+  }
+}
+
+let box: Box[Int]! = Box(null)
+let holds = box.holds
+assert { holds(null) }
+assert { !holds(1) }
+let selected = box.{{holds}}
+let selectedHolds = &selected.holds
+assert { selectedHolds(null) }
+
+# a constructor, and a static
+let make = Box
+assert { make(1).value == 1 }
+let of = Box.of
+assert { of(2).value == 2 }
+
+# an interface method
+let holder: Holder[Int]! = box
+let held = holder.holds
+assert { held(null) }
+
+# a default makes it optional: another argument, or null
+both(x: a, y: a = x): [a]! { [x, y] }
+
+assert { both(1) == [1, 1] }
+
+opt(v: a = null): [a]! { if (v == null) { [] } else { [v!] } }
+
+assert { opt == [] }
+assert { opt() == [] } #nofmt
+assert { opt(1) == [1] }
+
+type Maybe {
+  value: a = null
+}
+
+assert { Maybe.value == null }
+assert { Maybe().value == null } #nofmt
+assert { Maybe(1).value == 1 }
+
+# so does a nullable type
+f(x: Int): Int { x }
+
+assert { f == null }
+assert { f() == null } #nofmt
+
+# An implementation may add an optional parameter.
+interface Named {
+  name(short: Boolean!): String!
+}
+
+type Declared implements Named {
+  name(short: Boolean!, extra: a = null): String! { "declared" }
+}
+
+type Structural {
+  name(short: Boolean!, extra: a = null): String! { "structural" }
+}
+
+let named: [Named!]! = [Declared, Structural]
+assert { named.map { n => n.name(true) } == ["declared", "structural"] }

@@ -43,11 +43,23 @@ do arithmetic on them.
 
 ### An `a`, or nothing {#optional-type-variable}
 
-A parameter `x: a` left out is null, and so `a` may be null. A parameter
-`x: a = null` instead takes an `a`, or nothing: leaving it out, or passing
-`null`, says nothing of `a`, and an argument that may be null makes `a` what
-it is when it isn't null. The body sees `x` as possibly null, so it checks
-it before using it as an `a`:
+A parameter `x: a` takes an `a`, so a call must pass it. It may pass `null`,
+where `a` may be null, but it can't leave `x` out:
+
+```dang-failure
+pair()
+```
+
+That's decided by the signature, not by what `a` turns out to be: on a
+`[Int]!`, `.contains()` is as much an error as on an `[Int!]!`, though `null`
+would do for its `element: a`. Having a required parameter, a bare `pair` or
+`xs.contains` is a reference to the function, not a call of it (see
+[#fields-functions]).
+
+A parameter `x: a = null` instead takes an `a`, or nothing: leaving it out,
+or passing `null`, says nothing of `a`, and an argument that may be null
+makes `a` what it is when it isn't null. The body sees `x` as possibly null,
+so it checks it before using it as an `a`:
 
 ```dang
 listed(x: a = null): [a]! { if (x == null) { [] } else { [x!] } }
@@ -63,25 +75,8 @@ a non-null `a`.
 opt(x: a = null): a { x }
 ```
 
-Leaving out a parameter `x: a` makes `a` nullable only where the call picks
-`a`. A function nested in a generic body, or a method called from its own
-generic type's body, may take a parameter typed by the enclosing `a`, which
-that declaration's caller picks and may be non-null; leaving it out is an
-error:
-
-```dang-failure
-type Countdown[t] {
-  held: t
-
-  again(n: Int!, v: t): t {
-    if (n > 0) { again(n: n - 1) } else { v }
-  }
-}
-```
-
-Pass it on (`again(n: n - 1, v: v)`), or declare it `v: t = null` to make it
-optional. The body then sees it as possibly null, as above, so it falls back
-on a `t` it has where it needs one:
+Where it needs an `a`, the body falls back on one it has. In a method, that
+may be a value of its generic type's own parameter:
 
 ```dang
 type Countdown[t] {

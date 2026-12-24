@@ -2,8 +2,8 @@ interface Maker[a] {
   make(x: Int!): a
 }
 
-# The interface's callers leave extra out: null, as the type's a, which an
-# Imp[Int!] holds non-null.
+# The interface's callers can't pass extra, which has no default. Null won't do
+# for the type's a, which an Imp[Int!] holds non-null.
 type Imp[a] implements Maker[a] {
   held: a
 

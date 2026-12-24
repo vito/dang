@@ -481,6 +481,17 @@ Gotchas:
   pins map's result.
   `FunCall.pinToExpected` and `blockResultHint` resolve them through
   `expectedResultOf`; `expectedTypeOf` sees only plain ones.
+- Whether a call may leave a parameter out is up to the declaration, not the
+  parameter's type by then: `RecordType.Defaulted` and `Required` (an `x: a`
+  without a default) record it, and whatever rebuilds a signature's record
+  must carry them. `requiredCallArgument` reads them, for calls, bare
+  references and conformance. Equal function types may differ in them, so
+  whatever takes one of two types for both must join them
+  (`hm.JoinCallRules`, as `hm.MergeTypes` does): a parameter is required if
+  either requires it, and defaulted only if both default it. At runtime a
+  function value's `IsAutoCallable` only asks whether it *can* run without
+  arguments (`needsArgument`): the type it was read as, not its own, said
+  whether to call it.
 - `Coerce` wraps field values after inference; look through it
   (`FieldDecl.funDecl`) when you need the `FunDecl`.
 - Effects attach to fresh function types only (`attachEffects` on

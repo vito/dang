@@ -94,9 +94,27 @@ func autoCallFnType(t hm.Type) (hm.Type, bool, error) {
 	return t, false, nil
 }
 
-// requiredCallArgument is shared by explicit-call validation and auto-calling.
-// Defaults remain optional even if inference specializes their type to non-null.
+// requiredCallArgument is shared by explicit-call validation, auto-calling and
+// interface conformance. A parameter with a default is optional even if
+// inference specializes its type to non-null, and one declared as a bare type
+// variable without a default is required even if inference specializes it to a
+// nullable type (see RecordType.Required).
 func requiredCallArgument(args *RecordType, field Keyed[*hm.Scheme]) bool {
+	if args.Defaulted[field.Key] {
+		return false
+	}
+	if args.Required[field.Key] || needsArgument(args, field) {
+		return true
+	}
+	// A type still unknown may turn out to be one null doesn't fit.
+	t, mono := field.Value.Type()
+	_, isVar := hm.ResolveWeak(t).(hm.TypeVariable)
+	return mono && isVar
+}
+
+// needsArgument reports whether a function can't run with field left out: it
+// has no default, and null doesn't fit its type.
+func needsArgument(args *RecordType, field Keyed[*hm.Scheme]) bool {
 	if args.Defaulted[field.Key] {
 		return false
 	}
@@ -107,11 +125,25 @@ func requiredCallArgument(args *RecordType, field Keyed[*hm.Scheme]) bool {
 	return mono && (nonNull || (isFn && args.Blocks[field.Key]))
 }
 
-// canAutoCallFunctionType reports whether the signature accepts an empty call.
-// Nullable parameters without defaults are optional, just like defaulted ones;
-// a block parameter is required unless it has a default block. Function and
+// canAutoCallFunctionType reports whether the signature accepts an empty call,
+// so that a bare reference to a function of that type is one. Nullable
+// parameters without defaults are optional, just like defaulted ones; a block
+// parameter is required unless it has a default block. Function and
 // constructor signatures both encode defaults in their argument record.
 func canAutoCallFunctionType(ft *hm.FunctionType) bool {
+	return acceptsEmptyCall(ft, requiredCallArgument)
+}
+
+// canRunWithoutArguments reports whether a function value of type ft can be
+// called with no arguments, which is what matters once the checker has settled
+// that a reference is a call. It settles that by the reference's type, not the
+// value's: a slot of type `(value: Int): String!` may hold &toString, whose own
+// parameter callers must pass, and reading the slot calls it with null.
+func canRunWithoutArguments(ft *hm.FunctionType) bool {
+	return acceptsEmptyCall(ft, needsArgument)
+}
+
+func acceptsEmptyCall(ft *hm.FunctionType, required func(*RecordType, Keyed[*hm.Scheme]) bool) bool {
 	if ft == nil || ft.RequiresBlock() {
 		return false
 	}
@@ -120,14 +152,16 @@ func canAutoCallFunctionType(ft *hm.FunctionType) bool {
 		return false
 	}
 	for _, field := range args.Fields {
-		if requiredCallArgument(args, field) {
+		if required(args, field) {
 			return false
 		}
 	}
 	return true
 }
 
-// isAutoCallableFn checks if a function can be auto-called (has no required arguments)
+// isAutoCallableFn checks if a function value can be auto-called: whether it
+// can run without arguments. The checker decides whether a reference is a call
+// at all (see Symbol.keepCallable).
 func isAutoCallableFn(val Value) bool {
 	if callable, ok := val.(Callable); ok {
 		return callable.IsAutoCallable()

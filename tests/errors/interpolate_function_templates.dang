@@ -1,0 +1,24 @@
+# Every string that interpolates refuses a function, wherever it is.
+need(x: Int!): Int! { x }
+
+let quoted = "a ${1} ${need}"
+let backtick = `a ${1} ${need}`
+let tripleQuoted = """
+  a ${1}
+  ${need}
+"""
+let fenced = ```
+  a ${1}
+  ${need}
+```
+let tagged = ```sh
+  echo ${need}
+```
+
+type T {
+  label(prefix: String! = "${need}"): String! { prefix }
+
+  text: String! { "${need}" }
+}
+
+let nested = "${"${need}"}"

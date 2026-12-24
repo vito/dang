@@ -1284,6 +1284,7 @@ func createFunctionTypeFromDef(def BuiltinDef) *hm.FunctionType {
 		}
 		args.Add(param.Name, hm.NewScheme(nil, paramType))
 	}
+	args.Required = def.requiredVarParams()
 	fnType := hm.NewFnType(args, def.ReturnType)
 
 	// Set block type if present

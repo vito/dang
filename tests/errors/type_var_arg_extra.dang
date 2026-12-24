@@ -1,0 +1,22 @@
+# Callers through an interface can't pass an argument it doesn't have, so an
+# implementation can't add an `x: a` without a default, declared or not.
+interface Named {
+  name(short: Boolean!): String!
+}
+
+type Declared implements Named {
+  name(short: Boolean!, extra: a): String! { "declared" }
+}
+
+type Structural {
+  name(short: Boolean!, extra: a): String! { "structural" }
+}
+
+let named: Named! = Structural
+
+# nor one typed by the type's own parameter
+type Sized[a] implements Named {
+  size: a
+
+  name(short: Boolean!, extra: a): String! { "sized" }
+}

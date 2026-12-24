@@ -1,0 +1,221 @@
+17 inference errors:
+
+Error 1:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/type_var_arg_missing.dang:29:19[0m
+ [2m    |[0m
+ [2m 27 |   holds(x: a): Boolean! { x == value }[0m
+ [2m 28 | [0m
+ [2m[34m[1m 29 | [0m  own: Boolean! { holds() } #nofmt
+[2m                         [31m^^^^^^^[0m
+ [2m 30 | [0m
+ [2m 31 |   self {[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m missing required argument: "v"
+  [2m[34m--> errors/type_var_arg_missing.dang:14:13[0m
+ [2m    |[0m
+ [2m 12 | [0m
+ [2m 13 | let ref = &id[0m
+ [2m[34m[1m 14 | [0mlet value = ref() #nofmt
+[2m                   [31m^^^^^[0m
+ [2m 15 | let element = [&id][0]!() #nofmt[0m
+ [2m 16 | let field = {{f: &id}}.f() #nofmt[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m missing required argument: "v"
+  [2m[34m--> errors/type_var_arg_missing.dang:5:16[0m
+ [2m    |[0m
+ [2m  3 | id(v: a): a { v }[0m
+ [2m  4 | [0m
+ [2m[34m[1m  5 | [0mlet function = id() #nofmt
+[2m                      [31m^^^^[0m
+ [2m  6 | [0m
+ [2m  7 | two(x: a, y: a): a { x }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m missing required argument: "y"
+  [2m[34m--> errors/type_var_arg_missing.dang:9:14[0m
+ [2m    |[0m
+ [2m  7 | two(x: a, y: a): a { x }[0m
+ [2m  8 | [0m
+ [2m[34m[1m  9 | [0mlet second = two(1)
+[2m                    [31m^^^^^^[0m
+ [2m 10 | let secondNull = two(null)[0m
+ [2m 11 | let first = two(y: 1)[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m missing required argument: "y"
+  [2m[34m--> errors/type_var_arg_missing.dang:10:18[0m
+ [2m    |[0m
+ [2m  8 | [0m
+ [2m  9 | let second = two(1)[0m
+ [2m[34m[1m 10 | [0mlet secondNull = two(null)
+[2m                        [31m^^^^^^^^^[0m
+ [2m 11 | let first = two(y: 1)[0m
+ [2m 12 | [0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/type_var_arg_missing.dang:11:13[0m
+ [2m    |[0m
+ [2m  9 | let second = two(1)[0m
+ [2m 10 | let secondNull = two(null)[0m
+ [2m[34m[1m 11 | [0mlet first = two(y: 1)
+[2m                   [31m^^^^^^^^^[0m
+ [2m 12 | [0m
+ [2m 13 | let ref = &id[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m missing required argument: "v"
+  [2m[34m--> errors/type_var_arg_missing.dang:15:15[0m
+ [2m    |[0m
+ [2m 13 | let ref = &id[0m
+ [2m 14 | let value = ref() #nofmt[0m
+ [2m[34m[1m 15 | [0mlet element = [&id][0]!() #nofmt
+[2m                     [31m^^^^^^^^^^^[0m
+ [2m 16 | let field = {{f: &id}}.f() #nofmt[0m
+ [2m 17 | [0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m missing required argument: "v"
+  [2m[34m--> errors/type_var_arg_missing.dang:16:13[0m
+ [2m    |[0m
+ [2m 14 | let value = ref() #nofmt[0m
+ [2m 15 | let element = [&id][0]!() #nofmt[0m
+ [2m[34m[1m 16 | [0mlet field = {{f: &id}}.f() #nofmt
+[2m                   [31m^^^^^^^^^^^^^^[0m
+ [2m 17 | [0m
+ [2m 18 | block(&f(v: a): Int!): Int! { f() } #nofmt[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m missing required argument: "value"
+  [2m[34m--> errors/type_var_arg_missing.dang:36:19[0m
+ [2m    |[0m
+ [2m 34 | }[0m
+ [2m 35 | [0m
+ [2m[34m[1m 36 | [0mlet constructor = Box() #nofmt
+[2m                         [31m^^^^^[0m
+ [2m 37 | let static = Box.of() #nofmt[0m
+ [2m 38 | [0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m missing required argument: "value"
+  [2m[34m--> errors/type_var_arg_missing.dang:37:14[0m
+ [2m    |[0m
+ [2m 35 | [0m
+ [2m 36 | let constructor = Box() #nofmt[0m
+ [2m[34m[1m 37 | [0mlet static = Box.of() #nofmt
+[2m                    [31m^^^^^^^^[0m
+ [2m 38 | [0m
+ [2m 39 | # its type's own a is an Int here, which may be null[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/type_var_arg_missing.dang:41:14[0m
+ [2m    |[0m
+ [2m 39 | # its type's own a is an Int here, which may be null[0m
+ [2m 40 | let box: Box[Int]! = Box(null)[0m
+ [2m[34m[1m 41 | [0mlet method = box.holds() #nofmt
+[2m                    [31m^^^^^^^^^^^[0m
+ [2m 42 | let selected = box.{{holds()}} #nofmt[0m
+ [2m 43 | [0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/type_var_arg_missing.dang:42:22[0m
+ [2m    |[0m
+ [2m 40 | let box: Box[Int]! = Box(null)[0m
+ [2m 41 | let method = box.holds() #nofmt[0m
+ [2m[34m[1m 42 | [0mlet selected = box.{{holds()}} #nofmt
+[2m                            [31m^^^^^^^[0m
+ [2m 43 | [0m
+ [2m 44 | let maybeBox: Box[Int] = box[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/type_var_arg_missing.dang:45:19[0m
+ [2m    |[0m
+ [2m 43 | [0m
+ [2m 44 | let maybeBox: Box[Int] = box[0m
+ [2m[34m[1m 45 | [0mlet maybeMethod = maybeBox.holds() #nofmt
+[2m                         [31m^^^^^^^^^^^^^^^^[0m
+ [2m 46 | [0m
+ [2m 47 | let holder: Holder[Int]! = box[0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/type_var_arg_missing.dang:48:23[0m
+ [2m    |[0m
+ [2m 46 | [0m
+ [2m 47 | let holder: Holder[Int]! = box[0m
+ [2m[34m[1m 48 | [0mlet interfaceMethod = holder.holds() #nofmt
+[2m                             [31m^^^^^^^^^^^^^^[0m
+ [2m 49 | [0m
+ [2m 50 | type Explicit {[0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m missing required argument: "x"
+  [2m[34m--> errors/type_var_arg_missing.dang:56:16[0m
+ [2m    |[0m
+ [2m 54 | }[0m
+ [2m 55 | [0m
+ [2m[34m[1m 56 | [0mlet explicit = Explicit() #nofmt
+[2m                      [31m^^^^^^^^^^[0m
+ [2m 57 | [0m
+ [2m 58 | # in a generic body, a's may not be null[0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m missing required argument: "v"
+  [2m[34m--> errors/type_var_arg_missing.dang:18:31[0m
+ [2m    |[0m
+ [2m 16 | let field = {{f: &id}}.f() #nofmt[0m
+ [2m 17 | [0m
+ [2m[34m[1m 18 | [0mblock(&f(v: a): Int!): Int! { f() } #nofmt
+[2m                                     [31m^^^[0m
+ [2m 19 | [0m
+ [2m 20 | interface Holder[a] {[0m
+ [2m    |[0m
+
+
+Error 17:
+[1m[31mError:[0m missing required argument: "element"
+  [2m[34m--> errors/type_var_arg_missing.dang:59:27[0m
+ [2m    |[0m
+ [2m 57 | [0m
+ [2m 58 | # in a generic body, a's may not be null[0m
+ [2m[34m[1m 59 | [0mhas(xs: [a]!): Boolean! { xs.contains() } #nofmt
+[2m                                 [31m^^^^^^^^^^^^^[0m
+ [2m 60 | [0m
+ [2m    |[0m
+

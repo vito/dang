@@ -113,7 +113,7 @@ type InputObjectConstructor struct {
 func (c InputObjectConstructor) Type() hm.Type  { return c.FnType }
 func (c InputObjectConstructor) String() string { return fmt.Sprintf("input:%s", c.TypeName) }
 func (c InputObjectConstructor) IsAutoCallable() bool {
-	return canAutoCallFunctionType(c.FnType)
+	return canRunWithoutArguments(c.FnType)
 }
 
 func (c InputObjectConstructor) ParameterNames() []string {
@@ -2197,9 +2197,9 @@ func (f FunctionValue) ParameterNames() []string {
 }
 
 func (f FunctionValue) IsAutoCallable() bool {
-	// canAutoCallFunctionType rules out a required block; an optional one
+	// canRunWithoutArguments rules out a required block; an optional one
 	// has a default block, or defaults to null.
-	return canAutoCallFunctionType(f.FnType)
+	return canRunWithoutArguments(f.FnType)
 }
 
 // pendingInit is a deferred initializer registered via BindLazy. It runs at
@@ -3507,7 +3507,7 @@ func (b BuiltinFunction) IsAutoCallable() bool {
 	if b.FnType != nil && b.FnType.Block() != nil {
 		return false
 	}
-	return b.AllDefaulted || canAutoCallFunctionType(b.FnType)
+	return b.AllDefaulted || canRunWithoutArguments(b.FnType)
 }
 
 // ConstructorFunction represents a object constructor that evaluates the object body when called
@@ -3739,9 +3739,9 @@ func (c *ConstructorFunction) ParameterNames() []string {
 }
 
 func (c *ConstructorFunction) IsAutoCallable() bool {
-	// canAutoCallFunctionType rules out a required block; an optional one
+	// canRunWithoutArguments rules out a required block; an optional one
 	// has a default block, or defaults to null.
-	return canAutoCallFunctionType(c.FnType)
+	return canRunWithoutArguments(c.FnType)
 }
 
 func RunFile(ctx context.Context, filePath string, debug bool) error {

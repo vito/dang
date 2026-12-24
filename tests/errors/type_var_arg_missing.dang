@@ -1,0 +1,59 @@
+# `x: a` must be passed however the function is called, and whatever a has
+# become. #nofmt keeps the `()`.
+id(v: a): a { v }
+
+let function = id() #nofmt
+
+two(x: a, y: a): a { x }
+
+let second = two(1)
+let secondNull = two(null)
+let first = two(y: 1)
+
+let ref = &id
+let value = ref() #nofmt
+let element = [&id][0]!() #nofmt
+let field = {{f: &id}}.f() #nofmt
+
+block(&f(v: a): Int!): Int! { f() } #nofmt
+
+interface Holder[a] {
+  holds(x: a): Boolean!
+}
+
+type Box[a] implements Holder[a] {
+  value: a
+
+  holds(x: a): Boolean! { x == value }
+
+  own: Boolean! { holds() } #nofmt
+
+  self {
+    of(value: b): Box[b]! { Box(value) }
+  }
+}
+
+let constructor = Box() #nofmt
+let static = Box.of() #nofmt
+
+# its type's own a is an Int here, which may be null
+let box: Box[Int]! = Box(null)
+let method = box.holds() #nofmt
+let selected = box.{{holds()}} #nofmt
+
+let maybeBox: Box[Int] = box
+let maybeMethod = maybeBox.holds() #nofmt
+
+let holder: Holder[Int]! = box
+let interfaceMethod = holder.holds() #nofmt
+
+type Explicit {
+  n: Int! = 1
+
+  new(x: a) { self }
+}
+
+let explicit = Explicit() #nofmt
+
+# in a generic body, a's may not be null
+has(xs: [a]!): Boolean! { xs.contains() } #nofmt

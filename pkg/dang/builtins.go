@@ -520,6 +520,21 @@ type ParamDef struct {
 	DefaultValue Value // nil if no default
 }
 
+// requiredVarParams names the parameters declared as a bare type variable
+// without a default, which callers must pass (see RecordType.Required).
+func (def BuiltinDef) requiredVarParams() map[string]bool {
+	var out map[string]bool
+	for _, p := range def.ParamTypes {
+		if _, isVar := p.Type.(hm.TypeVariable); isVar && p.DefaultValue == nil {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[p.Name] = true
+		}
+	}
+	return out
+}
+
 type builtinRegistry struct {
 	functions []BuiltinDef
 

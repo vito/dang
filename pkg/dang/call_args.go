@@ -399,8 +399,9 @@ func (s saidOf) candidates(tv hm.TypeVariable) []candidate {
 		if t == nil {
 			return
 		}
-		for _, c := range out {
+		for i, c := range out {
 			if c.t.Eq(t) {
+				out[i].t = hm.JoinCallRules(c.t, t)
 				return
 			}
 		}
@@ -580,13 +581,12 @@ func reinferMisfits(ctx context.Context, env hm.Env, fresh hm.Fresher, fits []ar
 }
 
 // composeOmitted adds to subs, what a call's arguments settled, what the
-// parameters it leaves out say (omitted; see omittedParamSubs): that their
-// variables may be null. An argument that holds such a variable to a type
-// that can't be (a Box[Int!] for a `Box[a]`) doesn't fit that. The
-// parameter is then either required, as signature says, or left to its
-// default, which is an `a` whatever a is: so it says nothing of a. Otherwise
-// the call would pass null for the type the argument fixed.
-func (c *FunCall) composeOmitted(fits []argFit, subs, omitted hm.Subs, rec *RecordType, argMapping map[int]string, signature *hm.FunctionType) (hm.Subs, error) {
+// parameters it leaves to their defaults say (omitted; see
+// omittedParamSubs): that their variables may be null. An argument that
+// holds such a variable to a type that can't be (a Box[Int!] for a `Box[a]`)
+// doesn't fit that. The default is then an `a` whatever a is, so it says
+// nothing of a variable the arguments fixed.
+func (c *FunCall) composeOmitted(fits []argFit, subs, omitted hm.Subs) (hm.Subs, error) {
 	composed, err := subs.Compose(omitted)
 	if err != nil {
 		return nil, NewInferError(err, c)
@@ -595,31 +595,10 @@ func (c *FunCall) composeOmitted(fits []argFit, subs, omitted hm.Subs, rec *Reco
 	if misfit == nil {
 		return out, nil
 	}
-	if err := c.validateRequiredArgumentsInInfer(signature); err != nil {
-		return nil, err
-	}
-	provided := map[string]bool{}
-	for i, arg := range c.Args {
-		provided[c.getArgumentKey(arg, argMapping, i)] = true
-	}
 	rest := hm.NewSubs()
-	var null []string
-	for _, field := range rec.Fields {
-		t, _ := field.Value.Type()
-		tv, isVar := t.(hm.TypeVariable)
-		if provided[field.Key] || !isVar {
-			continue
-		}
-		nullable, isOmitted := omitted[tv]
-		if !isOmitted {
-			continue
-		}
-		if _, fixed := subs[tv]; fixed && rec.Defaulted[field.Key] {
-			continue
-		}
-		rest[tv] = nullable
-		if !rec.Defaulted[field.Key] {
-			null = append(null, fmt.Sprintf("%q", field.Key))
+	for tv, nullable := range omitted {
+		if _, fixed := subs[tv]; !fixed {
+			rest[tv] = nullable
 		}
 	}
 	if len(rest) < len(omitted) {
@@ -629,11 +608,7 @@ func (c *FunCall) composeOmitted(fits []argFit, subs, omitted hm.Subs, rec *Reco
 			}
 		}
 	}
-	err = misfit.err
-	if len(null) > 0 {
-		err = fmt.Errorf("%w; leaving out %s passes null for it", err, strings.Join(null, " and "))
-	}
-	return nil, (&argMisfit{fit: misfit.fit, err: err}).inferError()
+	return nil, misfit.inferError()
 }
 
 // pinnedError adds to err, f not fitting its parameter under pins, which of

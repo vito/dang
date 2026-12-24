@@ -207,6 +207,7 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 	argsRec.Directives = directives
 	argsRec.DocStrings = docStrings
 	argsRec.Defaulted = defaultedParams(f.Args)
+	argsRec.Required = requiredVarParams(f.Args)
 	markBlockParams(argsRec, f.Args, f.BlockParam)
 
 	var blockType *hm.FunctionType
@@ -446,9 +447,9 @@ func checkGenericDefault(params []*FieldDecl, name string, rigid hm.Type, skolem
 		}
 		want := rigid
 		if tv, ok := rigid.(hm.TypeVariable); ok {
-			// Leaving out a parameter typed by a bare variable makes the
-			// variable nullable for that call (see omittedParamSubs), so a
-			// null default fits.
+			// Leaving a parameter typed by a bare variable to its default
+			// makes the variable nullable for that call (see
+			// omittedParamSubs), so a null default fits.
 			want = hm.Nullable(tv)
 		}
 		have := p.defaultType.Apply(skolem).(hm.Type)
@@ -500,6 +501,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	argsRec.Directives = directives
 	argsRec.DocStrings = docStrings
 	argsRec.Defaulted = defaultedParams(f.Args)
+	argsRec.Required = requiredVarParams(f.Args)
 	markBlockParams(argsRec, f.Args, f.BlockParam)
 
 	// Process block parameter if present

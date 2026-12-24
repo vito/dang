@@ -1616,6 +1616,7 @@ func (c *ObjectDecl) buildConstructorType(ctx context.Context, env hm.Env, param
 	argsRec.Directives = directives
 	argsRec.DocStrings = docStrings
 	argsRec.Defaulted = defaultedParams(params)
+	argsRec.Required = requiredVarParams(params)
 	markBlockParams(argsRec, params, blockParam)
 
 	constructorType := hm.NewFnType(argsRec, hm.NonNullType{Type: objectType.selfInstance()})

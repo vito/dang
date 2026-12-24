@@ -1,0 +1,63 @@
+# A value that may be either of two functions takes what a call of either must
+# pass, whichever is written first: a bare name is a call only where both can
+# do without arguments. tests/errors/join_required_arg.dang has the calls this
+# refuses.
+type Box[a] {
+  value: a
+
+  holds(x: a): String! { if (x == value) { "held" } else { "not held" } }
+}
+
+type Held[a] {
+  value: a
+}
+
+let box: Box[Int]! = Box(1)
+
+always(x: Int): String! { "always" }
+
+one(x: Int! = 1): String! { "one ${x}" }
+
+two(x: Int! = 2): String! { "two ${x}" }
+
+let yes = box.value == 1
+
+# `if` arms: a reference in both orders, as box.holds needs its argument
+let first = if (yes) { &always } else { &box.holds }
+let last = if (yes) { &box.holds } else { &always }
+assert { toString(first) == "function([x])" }
+assert { toString(last) == toString(&box.holds) }
+assert { [first(1), last(1), last(null)] == ["always", "held", "not held"] }
+assert { "${first(1)} ${last(1)}" == "always held" }
+
+# lists
+let shown = [toString(&always), toString(&box.holds)]
+assert { [&always, &box.holds].map { f => toString(f) } == shown }
+assert { [&box.holds, &always].map { f => toString(f) } == shown.reverse }
+assert { [&always, &box.holds].map { f => f(1) } == ["always", "held"] }
+assert { [&box.holds, &always].map { f => "${f(1)}" } == ["held", "always"] }
+
+# Both have defaults, so the argument stays optional.
+let defaults = if (yes) { &one } else { &two }
+let swapped = if (yes) { &two } else { &one }
+assert { [defaults(), swapped()] == ["one 1", "two 2"] } #nofmt
+assert { "${defaults} ${swapped}" == "one 1 two 2" }
+assert { [&one, &two].map { f => f() } == ["one 1", "two 2"] } #nofmt
+assert { [&two, &one].map { f => "${f}" } == ["two 2", "one 1"] }
+
+# One has a default, and the other takes null.
+let mixed = if (yes) { &one } else { &always }
+let mixedLast = if (yes) { &always } else { &one }
+assert { [mixed(), mixedLast()] == ["one 1", "always"] } #nofmt
+assert { "${mixed} ${mixedLast}" == "one 1 always" }
+
+# Joining doesn't change the functions joined.
+assert { always == "always" }
+let holds = &box.holds
+assert { holds(1) == "held" }
+
+# A generic type's instances for each are told apart.
+let heldAlways = Held(&always)
+let heldHolds = Held(&box.holds)
+assert { heldAlways.value() == "always" } #nofmt
+assert { toString(heldHolds.value) == toString(&box.holds) }

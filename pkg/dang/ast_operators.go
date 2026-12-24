@@ -327,8 +327,9 @@ func (b *BinaryOperator) fitRight(lt, rt hm.Type) (hm.Type, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := lt.Apply(subs).(hm.Type)
-	b.rightAs = mergeHandoff(applied(rt, subs), t)
+	right := applied(rt, subs)
+	t := hm.JoinCallRules(lt.Apply(subs).(hm.Type), right)
+	b.rightAs = mergeHandoff(right, t)
 	return t, nil
 }
 
@@ -1027,8 +1028,9 @@ func (d *Default) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 			return nil, err
 		}
 
-		// Return the right type (the fallback value type) with substitutions applied
-		return rt.Apply(subs).(hm.Type), nil
+		// Return the right type (the fallback value type) with substitutions
+		// applied. A function may still be the left side's.
+		return hm.JoinCallRules(rt.Apply(subs).(hm.Type), applied(lt, subs)), nil
 	})
 }
 

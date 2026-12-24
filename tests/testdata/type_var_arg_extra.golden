@@ -1,0 +1,41 @@
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m field "name", argument "extra": additional arguments not in interface must be optional (nullable or have default)
+  [2m[34m--> errors/type_var_arg_extra.dang:7:26[0m
+ [2m    |[0m
+ [2m  5 | }[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0mtype Declared implements Named {
+[2m                                [31m^^^^^[0m
+ [2m  8 |   name(short: Boolean!, extra: a): String! { "declared" }[0m
+ [2m  9 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m field "name", argument "extra": additional arguments not in interface must be optional (nullable or have default)
+  [2m[34m--> errors/type_var_arg_extra.dang:18:26[0m
+ [2m    |[0m
+ [2m 16 | [0m
+ [2m 17 | # nor one typed by the type's own parameter[0m
+ [2m[34m[1m 18 | [0mtype Sized[a] implements Named {
+[2m                                [31m^^^^^[0m
+ [2m 19 |   size: a[0m
+ [2m 20 | [0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use Structural! as Named!:
+  - field "name": extra required argument "extra" (must be optional)
+  [2m[34m--> errors/type_var_arg_extra.dang:15:21[0m
+ [2m    |[0m
+ [2m 13 | }[0m
+ [2m 14 | [0m
+ [2m[34m[1m 15 | [0mlet named: Named! = Structural
+[2m                           [31m^^^^^^^^^^[0m
+ [2m 16 | [0m
+ [2m 17 | # nor one typed by the type's own parameter[0m
+ [2m    |[0m
+
