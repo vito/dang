@@ -1,0 +1,11 @@
+# What reaches the top level unhandled is an error: nothing could take it.
+type Log {
+  msg: String!
+}
+
+let work(n: Int!): Int! emits Log {
+  emit Log("working on ${n}")
+  n
+}
+
+print(work(1))
