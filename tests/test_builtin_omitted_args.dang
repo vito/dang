@@ -1,0 +1,82 @@
+# An argument a call to a builtin leaves out is null, as in a function written
+# in Dang (see test_generic_default_params.dang), whether the call is explicit
+# or a bare auto-call. #nofmt keeps the `()` of the explicit ones.
+show(value: a): String! { toString(value) }
+
+assert { show == "null" }
+assert { show() == "null" } #nofmt
+assert { toString == "null" }
+assert { toString() == "null" } #nofmt
+assert { "${show}" == "null" }
+assert { "${toString}" == "null" }
+assert { "${toString()}" == "null" }
+
+# a reference called later, and concurrent calls
+let ref = &toString
+assert { ref() == "null" } #nofmt
+let fields = {{a: toString, b: "${toString}"}}
+assert { fields == {{a: "null", b: "null"}} }
+
+assert { print == null }
+assert { print() == null } #nofmt
+
+# null is looked for, and found where there is one
+has(xs: [a]!, element: a): Boolean! { xs.any { x => x == element } }
+
+let nullable: [Int]! = [1, null, 3]
+assert { has(nullable) }
+assert { nullable.contains }
+assert { nullable.contains() } #nofmt
+assert { nullable.indexOf == 1 }
+assert { nullable.indexOf() == 1 } #nofmt
+
+let present: [Int]! = [1, 2]
+assert { !has(present) }
+assert { !present.contains }
+assert { !present.contains() } #nofmt
+assert { present.indexOf == null }
+assert { present.indexOf() == null } #nofmt
+
+# a parameter after a required one
+let nulls = ["a": null].with("b")
+assert { nulls == ["a": null, "b": null] }
+assert { toString(nulls) == "[\"a\": null, \"b\": null]" }
+assert { nulls.values == [null, null] }
+assert { nulls.get("b") == null }
+
+# a parameter before a block
+fold(xs: [a]!, initial: b, &step(acc: b, item: a): b): b {
+  let acc = initial
+  xs.each { x => acc = step(acc, x) }
+  acc
+}
+
+assert { fold([1]) { acc, x => acc } == null }
+assert { [1].reduce { acc, x => acc } == null }
+assert { ["a": 1].reduce { acc, k, v => acc } == null }
+assert { [1, 2].reduce { acc, x => (acc ?? 0) + x } == 3 }
+assert { ["a": 1, "b": 2].reduce { acc, k, v => (acc ?? 0) + v } == 3 }
+
+let none: [Int!]! = []
+assert { none.reduce { acc, x => x } == null }
+
+# static functions, their other parameters keeping their defaults
+assert { JSON.encode == "null" }
+assert { JSON.encode() == "null" } #nofmt
+assert { JSON.encode(sortKeys: true) == "null" }
+assert { YAML.encode == "null" }
+assert { YAML.encode() == "null" } #nofmt
+
+let notATable = "TOML.encode: TOML requires a table (record) at the top level, got null"
+let bareError = TOML.encode rescue {
+  e: Error! => e.message
+}
+let callError = TOML.encode() rescue { e: Error! => e.message } #nofmt
+assert { bareError == notATable }
+assert { callError == notATable }
+
+# a default is still used, for an argument left out or null
+assert { [1, 2, 3].dropLast == [1, 2] }
+assert { [1, 2, 3].dropLast() == [1, 2] } #nofmt
+assert { [1, 2, 3].dropLast(null) == [1, 2] }
+assert { "11".toInt(base: null) == 11 }

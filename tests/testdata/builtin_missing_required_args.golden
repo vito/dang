@@ -1,0 +1,51 @@
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m missing required argument: "element"
+  [2m[34m--> errors/builtin_missing_required_args.dang:2:13[0m
+ [2m    |[0m
+ [2m  1 | # A builtin's argument may be left out only where null fits its type.[0m
+ [2m[34m[1m  2 | [0mlet found = [1, 2, 3].contains() #nofmt
+[2m                   [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  3 | let index = [1, 2, 3].indexOf() #nofmt[0m
+ [2m  4 | let entries = ["a": 1].with("b")[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m missing required argument: "element"
+  [2m[34m--> errors/builtin_missing_required_args.dang:3:13[0m
+ [2m    |[0m
+ [2m  1 | # A builtin's argument may be left out only where null fits its type.[0m
+ [2m  2 | let found = [1, 2, 3].contains() #nofmt[0m
+ [2m[34m[1m  3 | [0mlet index = [1, 2, 3].indexOf() #nofmt
+[2m                   [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m  4 | let entries = ["a": 1].with("b")[0m
+ [2m  5 | let sum: Int! = [1, 2].reduce { acc, x => x }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m missing required argument: "value"
+  [2m[34m--> errors/builtin_missing_required_args.dang:4:15[0m
+ [2m    |[0m
+ [2m  2 | let found = [1, 2, 3].contains() #nofmt[0m
+ [2m  3 | let index = [1, 2, 3].indexOf() #nofmt[0m
+ [2m[34m[1m  4 | [0mlet entries = ["a": 1].with("b")
+[2m                     [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m  5 | let sum: Int! = [1, 2].reduce { acc, x => x }[0m
+ [2m  6 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot use Int as Int!
+  [2m[34m--> errors/builtin_missing_required_args.dang:5:17[0m
+ [2m    |[0m
+ [2m  3 | let index = [1, 2, 3].indexOf() #nofmt[0m
+ [2m  4 | let entries = ["a": 1].with("b")[0m
+ [2m[34m[1m  5 | [0mlet sum: Int! = [1, 2].reduce { acc, x => x }
+[2m                       [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  6 | [0m
+ [2m    |[0m
+

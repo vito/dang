@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
@@ -904,20 +905,24 @@ func addBuiltinFunctions(scope ValueScope) {
 	}, PublicVisibility)
 }
 
-// applyDefaults fills in default values for arguments that are missing or
-// passed as an explicit null, matching user-defined functions: a null
-// argument means "use the default", never the implementation's zero value.
+// applyDefaults fills in the arguments a call to a builtin leaves out,
+// matching user-defined functions (FunctionValue.BindArgs): a parameter left
+// out, or passed an explicit null, is its default, or null if it has none.
+// So the implementation finds a Dang value for every parameter, never Go's nil.
 func applyDefaults(args map[string]Value, def BuiltinDef) map[string]Value {
-	result := make(map[string]Value)
+	result := make(map[string]Value, len(def.ParamTypes))
 	maps.Copy(result, args)
 	for _, param := range def.ParamTypes {
-		if param.DefaultValue == nil {
-			continue
+		val, ok := result[param.Name]
+		if ok {
+			if _, isNull := val.(NullValue); !isNull {
+				continue
+			}
 		}
-		if val, ok := result[param.Name]; !ok {
+		if param.DefaultValue != nil {
 			result[param.Name] = param.DefaultValue
-		} else if _, isNull := val.(NullValue); isNull {
-			result[param.Name] = param.DefaultValue
+		} else {
+			result[param.Name] = NullValue{}
 		}
 	}
 	return result
@@ -2351,6 +2356,12 @@ func withForceChain(ctx context.Context, p *pendingInit) context.Context {
 // task is awaited and a single error is chosen deterministically regardless of
 // completion order. Single-item (and empty) work runs inline to avoid goroutine
 // and context overhead.
+//
+// A Go panic in a task (a bug in the interpreter, or in a host's callback)
+// also cancels the others, and is raised again here once every task is done,
+// as a *TaskPanic: a panic can be recovered only on its own goroutine, so the
+// program embedding Dang couldn't otherwise. It takes precedence over errors,
+// and the lowest-index one over other panics.
 func evalParallel[T any](ctx context.Context, n int, fn func(ctx context.Context, i int) (T, error)) ([]T, error) {
 	results := make([]T, n)
 	switch n {
@@ -2377,11 +2388,18 @@ func evalParallel[T any](ctx context.Context, n int, fn func(ctx context.Context
 	ctx = withFrame(ctx, taskFrame)
 
 	errs := make([]error, n)
+	panics := make([]*TaskPanic, n)
 	var wg sync.WaitGroup
 	wg.Add(n)
 	for i := range n {
 		go func(i int) {
 			defer wg.Done()
+			defer func() {
+				if r := recover(); r != nil {
+					panics[i] = newTaskPanic(r)
+					cancel(errSiblingFailed)
+				}
+			}()
 			v, err := fn(ctx, i)
 			if err != nil {
 				errs[i] = err
@@ -2392,6 +2410,12 @@ func evalParallel[T any](ctx context.Context, n int, fn func(ctx context.Context
 		}(i)
 	}
 	wg.Wait()
+
+	for _, p := range panics {
+		if p != nil {
+			panic(p)
+		}
+	}
 
 	// Report the lowest-index failure, but prefer a genuine error over the
 	// context.Canceled errors our own fail-fast cancellation may have induced in
@@ -2426,6 +2450,41 @@ func evalParallel[T any](ctx context.Context, n int, fn func(ctx context.Context
 		return nil, canceled
 	}
 	return results, nil
+}
+
+// TaskPanic is what a Go panic in one of several concurrent `{{ }}` tasks is
+// raised again as, on the goroutine evaluating the `{{ }}`, so that a program
+// embedding Dang can recover it there. It is only ever a panic's value, never
+// an error an evaluation returns, so no `rescue` catches it.
+type TaskPanic struct {
+	// Value is the value the task panicked with.
+	Value any
+	// Stack is the panicking goroutine's stack, as debug.Stack formats it. The
+	// stack where the TaskPanic is recovered shows only who waited for the task.
+	Stack []byte
+}
+
+// newTaskPanic returns the panic to raise again for r, recovered in a task.
+// It must be called by the deferred function that recovered r, while the
+// stack still shows where the panic came from.
+func newTaskPanic(r any) *TaskPanic {
+	if p, ok := r.(*TaskPanic); ok {
+		// Raised again by a `{{ }}` within the task: keep the original.
+		return p
+	}
+	return &TaskPanic{Value: r, Stack: debug.Stack()}
+}
+
+// Error includes the stack, which Go then prints if nothing recovers the panic.
+func (p *TaskPanic) Error() string {
+	return fmt.Sprintf("panic in a `{{ }}` task: %v\n\n%s", p.Value, p.Stack)
+}
+
+// Unwrap returns the value the task panicked with if it is an error, such as
+// a runtime.Error.
+func (p *TaskPanic) Unwrap() error {
+	err, _ := p.Value.(error)
+	return err
 }
 
 // forkTaskScope derives the scope one concurrent `{{ }}` task evaluates in.

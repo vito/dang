@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/vito/dang/v2/pkg/hm"
@@ -117,6 +118,114 @@ func TestEvalParallelReportsLowestIndexError(t *testing.T) {
 	})
 	require.Nil(t, got)
 	require.ErrorIs(t, err, first)
+}
+
+// recoverTaskPanic runs fn, which must panic with a *TaskPanic on this
+// goroutine, and returns that.
+func recoverTaskPanic(t *testing.T, fn func()) (p *TaskPanic) {
+	t.Helper()
+	defer func() {
+		r := recover()
+		var ok bool
+		p, ok = r.(*TaskPanic)
+		require.True(t, ok, "expected a *TaskPanic, got %T: %v", r, r)
+	}()
+	fn()
+	return nil
+}
+
+// panicInTask is a frame to look for in a panic's stack.
+//
+//go:noinline
+func panicInTask(v any) { panic(v) }
+
+// A panic in one task is the caller's to recover, not the end of the process:
+// its siblings are cancelled and have finished by then, and it carries the
+// value and stack it was raised with.
+func TestEvalParallelPanicIsRecoverable(t *testing.T) {
+	for panicAt := range 2 {
+		t.Run(fmt.Sprintf("task %d", panicAt), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				boom := errors.New("boom")
+				// Not atomic: -race checks that the sibling is awaited.
+				var siblingCause error
+				p := recoverTaskPanic(t, func() {
+					_, _ = evalParallel(context.Background(), 2, func(ctx context.Context, i int) (int, error) {
+						if i == panicAt {
+							panicInTask(boom)
+						}
+						<-ctx.Done()
+						time.Sleep(time.Second)
+						siblingCause = context.Cause(ctx)
+						return i, nil
+					})
+				})
+				require.Equal(t, errSiblingFailed, siblingCause, "the sibling should be cancelled and awaited")
+				require.Equal(t, boom, p.Value)
+				require.ErrorIs(t, p, boom)
+				require.Contains(t, string(p.Stack), "panicInTask")
+				require.ErrorContains(t, p, "panicInTask", "an unrecovered panic should print the original stack")
+			})
+		})
+	}
+}
+
+// Of several panics the lowest-index one is raised again, over any error. One
+// from a nested evalParallel keeps its value and stack.
+func TestEvalParallelPanicPrecedence(t *testing.T) {
+	bar := newBarrier(4)
+	p := recoverTaskPanic(t, func() {
+		_, _ = evalParallel(context.Background(), 4, func(ctx context.Context, i int) (int, error) {
+			bar.arrive()
+			switch i {
+			case 0:
+				return 0, errors.New("an error")
+			case 2:
+				return evalOne(evalParallel(ctx, 2, func(_ context.Context, j int) (int, error) {
+					if j == 1 {
+						panicInTask("nested")
+					}
+					return j, nil
+				}))
+			case 3:
+				panic("last")
+			default:
+				return i, nil
+			}
+		})
+	})
+	require.Equal(t, "nested", p.Value)
+	require.Contains(t, string(p.Stack), "panicInTask")
+}
+
+func evalOne(vs []int, err error) (int, error) {
+	if err != nil {
+		return 0, err
+	}
+	return vs[0], nil
+}
+
+// A panic among `{{ }}` fields stays a panic: no rescue catches it, in the
+// field, around the `{{ }}`, or in a field waiting for the one that panics
+// (which must be released, or the panic would never be raised again).
+func TestFieldPanicIsNotRescued(t *testing.T) {
+	for name, src := range map[string]string{
+		"in the field":         `{{ a: (Gate.f0 rescue "rescued"), b: 1 }}`,
+		"around the selection": `{{ a: Gate.f0, b: 1 }} rescue null`,
+		"in a dependent field": `{{ a: Gate.f0, b: (a rescue "rescued"), c: (a rescue "rescued") }}`,
+		"nested":               `{{ a: {{ x: Gate.f0, y: 1 }} rescue null, b: 1 }}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			typeScope, valueScope := barrierModuleScopes(t, "Gate", 1, func() {
+				// Let dependent fields start waiting.
+				time.Sleep(10 * time.Millisecond)
+				panicInTask("boom")
+			})
+			p := recoverTaskPanic(t, func() { runProgram(t, typeScope, valueScope, src) })
+			require.Equal(t, "boom", p.Value)
+			require.Contains(t, string(p.Stack), "panicInTask")
+		})
+	}
 }
 
 // TestMultiFieldSelectionEvaluatesFieldsConcurrently proves the non-GraphQL

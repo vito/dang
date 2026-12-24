@@ -1,0 +1,5 @@
+# A builtin's argument may be left out only where null fits its type.
+let found = [1, 2, 3].contains() #nofmt
+let index = [1, 2, 3].indexOf() #nofmt
+let entries = ["a": 1].with("b")
+let sum: Int! = [1, 2].reduce { acc, x => x }
