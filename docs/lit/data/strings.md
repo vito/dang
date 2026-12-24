@@ -39,6 +39,9 @@ would be written as, its strings quoted. Interpolation, `List.join` and
 [toString(42), toString(["one", "two"]), toString({{ a: 1 }}), toString("plain")]
 ```
 
+The exception is a function: `toString(&f)` and `print(&f)` show it, but
+interpolating one is an error (see [#literals]).
+
 An object is written as a call to its type with its public data fields,
 which is how it was built unless its type has a `new` of its own; its methods
 and `let` fields stay out:
