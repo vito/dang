@@ -1,0 +1,11 @@
+[1m[31mError:[0m "answer" not found: its declaration has no type yet; annotate it (`answer: Type = ...`) to read it here
+  [2m[34m--> errors/deferred_shadows_import_in_default/a.dang:6:15[0m
+ [2m    |[0m
+ [2m  4 | # takes its type from b.dang's variable, not the import's.[0m
+ [2m  5 | type Book {[0m
+ [2m[34m[1m  6 | [0m  pub pages = answer
+[2m                     [31m^^^^^^[0m
+ [2m  7 | }[0m
+ [2m  8 | [0m
+ [2m    |[0m
+

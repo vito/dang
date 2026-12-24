@@ -213,6 +213,24 @@ func TestSnapshotBeforeWritesInScriptsAndSessions(t *testing.T) {
 	require.ErrorContains(t, err, "`after`'s initializer reads `x`, which a top-level statement writes (line 2)")
 }
 
+// A snippet's variable shadows the module's while it waits for a type's body
+// to be inferred.
+func TestSnippetDeferredShadowing(t *testing.T) {
+	ctx := context.Background()
+	m, err := LoadDir(ctx, writeModule(t, map[string]string{"limit.dang": "pub limit: Int! = 10\n"}), LoadOptions{})
+	require.NoError(t, err)
+	defer m.Close()
+
+	const src = "type Reader { size: Int! { width } }\ntype Config { pub value = 1.5 + 1.5 }\n"
+	_, err = m.Check(ctx, "", src+"let limit = Config.value\nlet width = limit + 1\nReader.size")
+	require.ErrorContains(t, err, "annotate it (`width: Float! = ...`)")
+
+	// Unshadowed, the module's is what it reads.
+	val, _, err := m.Eval(ctx, "", src+"let width = limit + 1\nReader.size")
+	require.NoError(t, err)
+	require.Equal(t, IntValue{Val: 11}, val)
+}
+
 func TestSessionFailedSnippetsLeaveNothing(t *testing.T) {
 	// Not auto-imported: snippets import it.
 	ctx, _ := fakeGraphQLContext(t, false)

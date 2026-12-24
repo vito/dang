@@ -16,7 +16,7 @@ interface Runner {
   (@punctuation.bracket "{")
   "\n  "
   (@variable @function.method "withExec")
-  "("
+  (@punctuation.bracket "(")
   (@variable @variable.parameter "args")
   (@punctuation.delimiter ":")
   " "

@@ -94,6 +94,48 @@ let tree = Tree(Node(Leaf(42)))
 [tree.bump.node.leaf.c, tree.node.leaf.c]
 ```
 
+A path can go through list elements and map values too. The list or map is
+copied along with the objects, and the name is rebound to the copy:
+
+```dang
+type Row { done: Boolean! = false }
+
+let rows = [Row, Row, Row]
+let before = rows
+rows[1].done = true
+[rows.map { r => r.done }, before.map { r => r.done }]
+```
+
+```dang
+let counts = ["a": 1]
+counts["a"] += 1
+counts["b"] = 5
+counts
+```
+
+To update the element a predicate finds, find its index:
+
+```dang
+type Load {
+  repo: String!
+  page: Int! = 1
+}
+
+let loads = [Load("a"), Load("b")]
+let i = loads.findIndex { l => l.repo == "b" }
+if (i != null) { loads[i].page += 1 }
+loads.map { l => l.page }
+```
+
+Reading `xs[i]` out of range is null, but there's no element to write there,
+so a write raises instead. A map key that's missing raises too, except for a
+plain `m[k] = v`, which adds it:
+
+```dang-failure
+let xs = [1, 2, 3]
+xs[5] = 0
+```
+
 Every link of the path has to hold an object to copy. A link that may be null
 is a type error; assert it with `!` to write through it, which raises if it is
 null:

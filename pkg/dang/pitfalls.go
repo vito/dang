@@ -533,10 +533,22 @@ type nameNotFoundError struct {
 	Name string
 	// Near are the names in scope spelled like Name, closest first.
 	Near []string
+	// Pending says a variable of that name is declared, but has no type yet
+	// (see Type.pending).
+	Pending bool
+	// Later says the name is declared, but further down the entry of an
+	// interactive session, which hasn't run yet (see sessionEntry).
+	Later bool
 }
 
 func (e *nameNotFoundError) Error() string {
 	msg := fmt.Sprintf("%q not found", e.Name)
+	if e.Later {
+		return fmt.Sprintf("%s: it is declared below, and an entry runs in order; move its declaration above this", msg)
+	}
+	if e.Pending {
+		return fmt.Sprintf("%s: its declaration has no type yet; annotate it (`%s: Type = ...`) to read it here", msg, e.Name)
+	}
 	if q := didYouMean(e.Near); q != "" {
 		return msg + "; " + q
 	}

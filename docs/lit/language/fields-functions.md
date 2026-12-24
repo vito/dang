@@ -101,7 +101,8 @@ total = "six"
 - `name = newValue` mutates an existing field (or local/arg of that name)
 - only top-level script code can reassign a top-level field; functions and
   methods can't — see [#top-level-bindings]
-- `+=` for compound update (Int add, String/List concatenation)
+- `+=` for compound update (Int add, String/List concatenation); `-=`, `*=`
+  and `/=` for numbers
 - nested-path mutation is copy-on-write: copying an object then writing
   `m.a.b.c = 2` leaves the original unchanged
 - inside a `type`'s methods, bare `name = ...` resolves to the field when

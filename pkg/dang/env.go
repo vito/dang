@@ -201,6 +201,14 @@ type Type struct {
 	docStrings       map[string]string
 	typeDocString    string
 
+	// pending names the variables declared here whose types are still to be
+	// inferred (see FieldDecl.reserve and sessionEntry.reserve). They aren't bound yet,
+	// but they already shadow the scopes around this one, and what an earlier
+	// entry of a session bound here: a lookup reaching a pending name finds
+	// nothing, rather than a binding (an import, a builtin) that evaluation
+	// wouldn't read.
+	pending map[string]bool
+
 	// Type-level dynamic scope type
 	dynamicScopeType hm.Type
 
@@ -210,6 +218,12 @@ type Type struct {
 	// narrowings holds the refinements applied in this frame, including of
 	// names it declares.
 	narrowings map[string]*Narrowing
+	// pathNarrowings holds the refinements of paths of stored fields from
+	// immutable locals applied in this frame, by key (see narrowPath).
+	pathNarrowings map[string]*Narrowing
+	// rootSchemes holds the declared schemes of the names a refinement in
+	// this frame, which declares them, replaced (see applyNarrowings).
+	rootSchemes map[string]*hm.Scheme
 
 	// weakDecls keeps alive the declarations of the bindings here whose
 	// types have weak variables, and so their cells (see keepWeakCells).
@@ -960,6 +974,8 @@ func (e *Type) Add(name string, s *hm.Scheme) hm.Env {
 	if _, exists := e.vars[name]; !exists {
 		e.varOrder = append(e.varOrder, name)
 	}
+	delete(e.rootSchemes, name)
+	delete(e.pending, name)
 	setIn(&e.vars, name, s)
 	setIn(&e.valueOrigins, name, LocalBindingOrigin())
 	if _, ok := e.visibility[name]; !ok {
@@ -982,18 +998,57 @@ func (e *Type) SetVisibility(name string, visibility Visibility) {
 }
 
 func (e *Type) SchemeOf(name string) (*hm.Scheme, bool) {
-	if e.origin != nil {
-		s, ok := e.origin.SchemeOf(name)
-		return e.instScheme(s), ok
+	s, status := lookupScheme(e, name)
+	return s, status == schemeFound
+}
+
+type schemeStatus int
+
+const (
+	schemeMissing schemeStatus = iota
+	schemeFound
+	// schemePending is a declaration without a type yet (see Type.pending).
+	schemePending
+)
+
+// lookupScheme is SchemeOf, also telling a name nothing binds from one whose
+// declaration is pending, where the lookup stops.
+func lookupScheme(env hm.Env, name string) (*hm.Scheme, schemeStatus) {
+	switch e := env.(type) {
+	case *OverlayTypeScope:
+		if s, status := lookupScheme(e.primary, name); status != schemeMissing {
+			return s, status
+		}
+		return lookupScheme(e.lexical, name)
+	case *Type:
+		if e.origin != nil {
+			s, status := lookupScheme(e.origin, name)
+			return e.instScheme(s), status
+		}
+		// A session's variable may be pending over the one it redefines
+		// (sessionEntry.reserve).
+		if e.pending[name] {
+			return nil, schemePending
+		}
+		if s, ok := e.vars[name]; ok {
+			return s, schemeFound
+		}
+		if e.Parent != nil {
+			return lookupScheme(e.Parent, name)
+		}
+		return nil, schemeMissing
 	}
-	s, ok := e.vars[name]
-	if ok {
-		return s, ok
+	if s, ok := env.SchemeOf(name); ok {
+		return s, schemeFound
 	}
-	if e.Parent != nil {
-		return e.Parent.SchemeOf(name)
-	}
-	return nil, false
+	return nil, schemeMissing
+}
+
+// isPending reports whether name, looked up in env, is a variable whose type
+// is still to be inferred.
+func isPending(env hm.Env, name string) bool {
+	_, status := lookupScheme(env, name)
+	return status == schemePending
 }
 
 func (e *Type) LocalSchemeOf(name string) (*hm.Scheme, bool) {
@@ -1106,6 +1161,7 @@ func (e *Type) Remove(name string) hm.Env {
 	// TODO: lol, tombstone???? idk if i ever use this method. maybe i don't need
 	// to conform to hm.Env?
 	delete(e.vars, name)
+	delete(e.pending, name)
 	for i, orderedName := range e.varOrder {
 		if orderedName == name {
 			e.varOrder = append(e.varOrder[:i], e.varOrder[i+1:]...)

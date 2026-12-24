@@ -2,7 +2,7 @@
 
 # CLI reference {#cli}
 
-> Meta: enumerated from `cmd/dang/` (root `main.go`, `repl_commands.go`). The binary is a single Cobra command (`dang`) with three subcommands (`fmt`, `init`, `migrate`); running scripts, directory modules, the REPL, and LSP are all modes of the root command — there is no `run`/`check` subcommand.
+> Meta: enumerated from `cmd/dang/` (root `main.go`, `repl_commands.go`). The binary is a single Cobra command (`dang`) with four subcommands (`check`, `fmt`, `init`, `migrate`); running scripts, directory modules, the REPL, and LSP are all modes of the root command — there is no `run` subcommand.
 
 ## Synopsis
 
@@ -11,6 +11,7 @@ dang [flags] [file|directory]
 dang <file.dang>     # run a single script
 dang <directory>     # run a directory as a module
 dang                 # no path -> interactive REPL
+dang check <file|directory>
 dang fmt [flags] [path...]
 dang init [dir]
 dang migrate [flags] [path...]
@@ -33,6 +34,12 @@ dang migrate [flags] [path...]
 - `--cpuprofile <file>` — write a CPU profile to file
 - `--version` — print version (`v0.1.0`, commit `dev`) — provided by the `fang` wrapper
 - `-h, --help`
+
+## `dang check`
+
+- type-check a script, or a directory as one module, the way `dang <path>` checks it before running it, and run nothing: neither its top level nor an imported module's
+- its `dang.toml` imports are resolved as the editor resolves them, to read their schemas: an import with a `service` (or `dagger`) command and no `schema` file starts that command and introspects it. Give the import a `schema` file to check without starting anything
+- errors are printed as `dang <path>` prints them, and any error exits `1`. Warnings found while checking (a `rescue` that can never fire, for one) are printed too, to stderr, and don't fail the check; a deprecated builtin's warning comes when the call runs, or from the editor
 
 ## `dang fmt`
 
@@ -94,7 +101,7 @@ Input keys: Tab completion, Up/Down history, Alt+Enter (or Shift+Enter under a K
 
 - `dang.toml`'s top-level `dang = "X.Y"` key declares the Dang version the project is written for; see [#dang.toml].
 - GraphQL connections are configured per-import in `dang.toml` under `[imports.<Name>]`. Keys: `dagger`, `schema` (local `.graphqls` SDL path), `endpoint`, `service` (command that prints its endpoint/session JSON), `authorization`, `headers`. A `path` key instead imports a native Dang module (a local directory of `.dang` files); see [#dang-imports].
-- `endpoint`, `authorization`, and `headers` values support `${VAR}` environment expansion. `$(...)` command substitution is **not** supported (use an env var instead). See [#getting-started] and [#interop].
+- `endpoint`, `authorization`, and `headers` values support `${VAR}` environment expansion, and `${VAR:-default}` for a default when `VAR` is unset or empty. `$(...)` command substitution is **not** supported (use an env var instead). See [#getting-started] and [#interop].
 - config is discovered by walking up from the working directory, stopping at a `.git` boundary.
 
 ## Exit codes

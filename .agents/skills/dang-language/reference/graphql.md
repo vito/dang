@@ -121,7 +121,7 @@ X-Custom = "value"
 - `service` — command starting a GraphQL server that prints its endpoint URL as the first stdout line; started lazily, killed on exit.
 - `dagger = "X.Y.Z"` — connect to a Dagger Engine session (via `dagger session`), written against that Dagger version's API. An engine older than the version is an error (upgrade Dagger). Not combinable with `endpoint`. The older form `dagger = true` connects without pinning a version.
 - `authorization` — value for the `Authorization` header. `[imports.<Name>.headers]` — extra HTTP headers.
-- `authorization` / `endpoint` / `headers` support `${ENV_VAR}` expansion; `$(...)` command substitution is **not** supported.
+- `authorization` / `endpoint` / `headers` support `${ENV_VAR}` expansion, and `${ENV_VAR:-default}` (the default when the variable is unset or empty: `endpoint = "${GITHUB_GRAPHQL_URL:-https://api.github.com/graphql}"`); `$(...)` command substitution is **not** supported.
 - Discovery walks **up** from the working directory, stopping at a `.git` boundary. Commit `dang.toml` — don't include credentials inline; reference env vars.
 
 ### Native Dang module imports

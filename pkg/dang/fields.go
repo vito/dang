@@ -453,6 +453,26 @@ func (s *FieldDecl) DeclareKnownSignature(ctx context.Context, env hm.Env, fresh
 	return fieldType, nil
 }
 
+// reserve makes the variable s declares, whose type only its initializer
+// gives, shadow the outer bindings of its name from now on: until Infer (or
+// assignFallbackType, if it fails) binds it, reading it is an error. What
+// reads it early would otherwise be checked against an import or a builtin,
+// and evaluated with the variable.
+//
+// An entry of an interactive session runs one form at a time, so at its top
+// level what a name is depends on where it is read: see sessionEntry.reserve.
+func (s *FieldDecl) reserve(env hm.Env) {
+	frame, ok := envFrame(env).(*Type)
+	if !ok || frame.session != nil {
+		return
+	}
+	if _, bound := frame.vars[s.Name.Name]; bound {
+		// Declared twice, or inferred again.
+		return
+	}
+	setIn(&frame.pending, s.Name.Name, true)
+}
+
 func (s *FieldDecl) DeclareSignature(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	s.noteImportShadow(env)
 	fieldType, err := s.signatureType(ctx, env, fresh, true)

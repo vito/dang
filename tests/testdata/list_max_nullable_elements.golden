@@ -1,0 +1,10 @@
+[1m[31mError:[0m cannot max a list of Int: it may be null; supply a default with ??
+  [2m[34m--> errors/list_max_nullable_elements.dang:3:12[0m
+ [2m    |[0m
+ [2m  1 | # max orders its elements as sort does: they must be non-null.[0m
+ [2m  2 | let scores: [Int]! = [3, null, 5][0m
+ [2m[34m[1m  3 | [0mlet best = scores.max
+[2m                  [31m^^^^^^^^^^[0m
+ [2m  4 | [0m
+ [2m    |[0m
+

@@ -18,6 +18,13 @@ type slotDepGraph struct {
 // ignored. If multiple nodes declare the same symbol, the first declaration
 // wins.
 func newSlotDepGraph(nodes []Node) *slotDepGraph {
+	return newFilteredSlotDepGraph(nodes, nil, nil)
+}
+
+// newFilteredSlotDepGraph is newSlotDepGraph keeping only the edges i -> dep
+// that keep accepts (all of them when keep is nil). declarer, unless nil,
+// decides which node, if any, declares the symbol ref for nodes[i].
+func newFilteredSlotDepGraph(nodes []Node, declarer func(i int, ref string) (int, bool), keep func(i, dep int) bool) *slotDepGraph {
 	declared := make(map[string]int, len(nodes))
 	names := make([]string, len(nodes))
 	for i, node := range nodes {
@@ -41,7 +48,10 @@ func newSlotDepGraph(nodes []Node) *slotDepGraph {
 	for i, node := range nodes {
 		for _, ref := range node.ReferencedSymbols() {
 			dep, ok := declared[ref]
-			if !ok || dep == i {
+			if declarer != nil {
+				dep, ok = declarer(i, ref)
+			}
+			if !ok || dep == i || (keep != nil && !keep(i, dep)) {
 				continue
 			}
 			key := [2]int{i, dep}
@@ -103,6 +113,17 @@ func (g *slotDepGraph) LinearOrder() (order []int, cycle []int) {
 	}
 
 	return order, nil
+}
+
+// removeEdge drops the edge i -> dep, if there is one.
+func (g *slotDepGraph) removeEdge(i, dep int) {
+	deps := g.deps[i]
+	for k, d := range deps {
+		if d == dep {
+			g.deps[i] = append(deps[:k:k], deps[k+1:]...)
+			return
+		}
+	}
 }
 
 // CycleNames maps a cycle path (indices) to declared names for diagnostics.

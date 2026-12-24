@@ -1,0 +1,4 @@
+# A written element is typed as the list's elements, not as a nullable read:
+# a [Int!]! can't hold null.
+let xs = [1, 2, 3]
+xs[0] = null

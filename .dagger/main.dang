@@ -364,6 +364,11 @@ type Test {
     source.directory("tests/errors").glob("*.dang").each { path =>
       out += "- TestDang/TestErrorMessages/" + path.trimSuffix(".dang") + "\n"
     }
+    out += "\n\n"
+    out += "Tests from ./tests/errors/*/dang.toml:\n"
+    source.directory("tests/errors").glob("*/dang.toml").each { path =>
+      out += "- TestDang/TestDirErrorMessages/" + path.trimSuffix("/dang.toml") + "\n"
+    }
     out
   }
 

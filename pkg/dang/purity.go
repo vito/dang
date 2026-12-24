@@ -108,16 +108,18 @@ func assignmentRoot(target Node) (name string, isSelf bool, first string, ok boo
 	switch t := target.(type) {
 	case *Symbol:
 		return t.Name, false, "", true
-	case *Select:
+	case *Select, *Index:
 		var node Node = t
-		first = t.Field.Name
 		for {
-			sel, isSel := pathLink(node).(*Select)
-			if !isSel {
+			parent, isLink := pathParent(node)
+			if !isLink {
 				break
 			}
-			first = sel.Field.Name
-			node = sel.Receiver
+			first = ""
+			if sel, isSel := pathLink(node).(*Select); isSel {
+				first = sel.Field.Name
+			}
+			node = parent
 		}
 		switch root := pathLink(node).(type) {
 		case *Symbol:
@@ -158,19 +160,24 @@ func checkTopLevelWrite(ctx context.Context, env hm.Env, r *Reassignment) error 
 // copy-on-write. Inside a static method, writes to its own `self` fields stay
 // in that call's fork, exactly like an instance method's, so they are pure.
 func checkStaticWrite(r *Reassignment) error {
-	for node := r.Target; ; {
-		sel, ok := node.(*Select)
-		if !ok {
-			return nil
-		}
-		if sel.staticOwner != nil {
+	switch r.Target.(type) {
+	case *Select, *Index:
+	default:
+		return nil
+	}
+	for node := Node(r.Target); ; {
+		if sel, ok := pathLink(node).(*Select); ok && sel.staticOwner != nil {
 			return NewInferError(
 				fmt.Errorf("cannot assign to `%s.%s`: static members are immutable once initialized; a static method's writes to `self` stay in that call's copy",
 					sel.staticOwner.Named, sel.Field.Name),
 				r,
 			)
 		}
-		node = pathLink(sel.Receiver)
+		parent, ok := pathParent(node)
+		if !ok {
+			return nil
+		}
+		node = parent
 	}
 }
 
@@ -183,5 +190,31 @@ func pathLink(node Node) Node {
 			return node
 		}
 		node = nn.Expr
+	}
+}
+
+// pathParent returns what a link of a write path is read from: the receiver
+// of a field (`a.b`) or of an element (`a[i]`), looking through `!`. ok is
+// false past the path's links, at its root.
+func pathParent(node Node) (Node, bool) {
+	switch n := pathLink(node).(type) {
+	case *Select:
+		return n.Receiver, true
+	case *Index:
+		return n.Receiver, true
+	}
+	return nil, false
+}
+
+// pathRoot returns the root of a write path (`a` in `a.b[i].c`), looking
+// through `!`.
+func pathRoot(target Node) Node {
+	node := target
+	for {
+		parent, ok := pathParent(node)
+		if !ok {
+			return pathLink(node)
+		}
+		node = parent
 	}
 }

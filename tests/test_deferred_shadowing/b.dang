@@ -1,0 +1,8 @@
+type Config {
+  pub value = 1.5 + 1.5
+  pub count = 1 + 2
+}
+
+let answer = Config.value
+
+let answerText: Int! = Config.count

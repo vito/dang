@@ -95,15 +95,7 @@ type writeRootKey struct{}
 // statement code, writing a top-level binding is an error of its own (rule
 // 1, or checkTopLevelWrite), so the read would only repeat it.
 func withWriteRoot(ctx context.Context, target Node) context.Context {
-	node := pathLink(target)
-	for {
-		sel, ok := node.(*Select)
-		if !ok {
-			break
-		}
-		node = pathLink(sel.Receiver)
-	}
-	if sym, ok := node.(*Symbol); ok {
+	if sym, ok := pathRoot(target).(*Symbol); ok {
 		return context.WithValue(ctx, writeRootKey{}, sym)
 	}
 	return ctx
@@ -185,18 +177,23 @@ func noteStatementWrite(ctx context.Context, target effTarget, node Node) {
 		o.written = map[effTarget][]Node{}
 	}
 	o.written[target] = append(o.written[target], node)
+	noteSessionWrite(ctx, target.name)
 }
 
 // noteTopRead records a read (at node) of name, resolved in env, from code
 // that isn't statement code: a declaration's initializer, or the body of a
 // function, method, constructor or type (field defaults, statics).
 func noteTopRead(ctx context.Context, env hm.Env, name string, node Node) {
+	noteTopReadOf(ctx, resolveBinding(env, name), name, node)
+}
+
+// noteTopReadOf is noteTopRead for the binding of name in frame.
+func noteTopReadOf(ctx context.Context, frame TypeScope, name string, node Node) {
 	o := topOrderFrom(ctx)
 	f := topFormFrom(ctx)
 	if o == nil || (f != nil && f.decl == "") || isWriteRoot(ctx, node) {
 		return
 	}
-	frame := resolveBinding(env, name)
 	if !isTopLevelFrame(frame, topLevelFrameFrom(ctx)) {
 		return
 	}

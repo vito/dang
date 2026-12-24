@@ -49,6 +49,32 @@ func (DangSuite) TestErrorMessages(ctx context.Context, t *testctx.T) {
 	}
 }
 
+// TestDirErrorMessages is TestErrorMessages for directory modules, each a
+// directory of tests/errors with a dang.toml of its own: `dang check` rejects
+// it, and running it reports the same error before anything runs.
+func (DangSuite) TestDirErrorMessages(ctx context.Context, t *testctx.T) {
+	manifests, err := filepath.Glob(filepath.Join("errors", "*", "dang.toml"))
+	require.NoError(t, err)
+	require.NotEmpty(t, manifests)
+
+	for _, manifest := range manifests {
+		dir := filepath.Dir(manifest)
+		testName := filepath.Base(dir)
+		t.Run(testName, func(ctx context.Context, t *testctx.T) {
+			var out bytes.Buffer
+			ctx = ioctx.StdoutToContext(ctx, &out)
+			ctx = ioctx.StderrToContext(ctx, &out)
+
+			checkErr := dang.CheckDir(ctx, dir)
+			require.Error(t, checkErr)
+			_, runErr := dang.RunDir(ctx, dir, false)
+			require.EqualError(t, runErr, checkErr.Error())
+
+			golden.Assert(t, out.String()+checkErr.Error()+"\n", testName+".golden")
+		})
+	}
+}
+
 // runDangFile runs a Dang file and captures combined stdout/stderr
 func (DangSuite) TestRunDirControlFlowSourceErrors(ctx context.Context, t *testctx.T) {
 	dir, err := os.MkdirTemp("", "dang-rundir-control-flow-*")

@@ -2,6 +2,7 @@ package dang
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -27,23 +28,29 @@ type sessionState struct {
 	// users maps a top-level name to the functions and types declared by
 	// earlier entries whose code refers to it.
 	users map[string]map[string]bool
+	// entry is the entry being inferred, if any.
+	entry *sessionEntry
 }
 
-// sessionEntry is one entry's redefinitions, so they can be checked once it
-// is inferred, or rolled back.
+// sessionEntry is one entry being inferred: what its forms declare and read
+// (see session_order.go), and what they redefine, to be checked once it is
+// inferred, or rolled back.
 type sessionEntry struct {
-	frame    *Type
-	state    *sessionState
-	declared map[string]bool
-	// rebinds holds the redefined declarations, with their old schemes.
-	rebinds map[*FieldDecl]*hm.Scheme
-	// types holds the redefined types, with the old ones.
-	types map[string]TypeScope
-	// fresh holds the names the entry declares that the frame didn't bind
-	// before it, as values and as types; old holds the values' schemes of
-	// those it did.
-	fresh, freshTypes map[string]bool
-	old               map[string]*hm.Scheme
+	frame *Type
+	env   hm.Env
+	state *sessionState
+	// order holds the entry's forms in source order, forms the same by node,
+	// and decls those declaring a name, for each of names.
+	order []*sessionForm
+	forms map[Node]*sessionForm
+	names []string
+	decls map[string][]*sessionForm
+	// before holds what the frame bound names to before the entry.
+	before map[string]sessionBinding
+	// types holds the redefined types, with the old ones, and freshTypes the
+	// names the frame didn't bind to a type.
+	types      map[string]TypeScope
+	freshTypes map[string]bool
 }
 
 // beginSessionEntry prepares forms, an entry of the session whose top-level
@@ -59,33 +66,41 @@ func beginSessionEntry(forms []Node, env hm.Env) (*sessionEntry, error) {
 	}
 	e := &sessionEntry{
 		frame:      frame,
+		env:        env,
 		state:      frame.session,
-		declared:   map[string]bool{},
-		rebinds:    map[*FieldDecl]*hm.Scheme{},
+		forms:      map[Node]*sessionForm{},
+		decls:      map[string][]*sessionForm{},
+		before:     map[string]sessionBinding{},
 		types:      map[string]TypeScope{},
-		fresh:      map[string]bool{},
 		freshTypes: map[string]bool{},
-		old:        map[string]*hm.Scheme{},
 	}
-	for _, form := range forms {
-		if name := sessionDeclName(form); name != "" {
-			e.declared[name] = true
-			if scheme, defined := frame.LocalSchemeOf(name); defined {
-				e.old[name] = scheme
-			} else {
-				e.fresh[name] = true
-			}
+	for i, form := range forms {
+		name := sessionDeclName(form)
+		f := &sessionForm{entry: e, pos: i, node: form, name: name}
+		e.order = append(e.order, f)
+		e.forms[form] = f
+		if name == "" {
+			continue
+		}
+		if len(e.decls[name]) == 0 {
+			e.names = append(e.names, name)
+			e.before[name] = frame.sessionBinding(name)
 			if _, defined := frame.LocalNamedType(name); !defined {
 				e.freshTypes[name] = true
 			}
 		}
+		e.decls[name] = append(e.decls[name], f)
 	}
 	for _, form := range forms {
 		switch f := form.(type) {
 		case *FieldDecl:
-			if scheme, defined := frame.LocalSchemeOf(f.Name.Name); defined {
+			// The first declaration of a name in the entry binds it whether
+			// or not it is bound, if only by an assignment above to what an
+			// outer scope declares. Another declares it anew only if it was
+			// declared before the entry (see checkDuplicates).
+			name := f.Name.Name
+			if e.before[name].scheme != nil || e.decls[name][0].node == form {
 				f.rebind = true
-				e.rebinds[f] = scheme
 			}
 		case *ObjectDecl, *ScalarDecl, *InterfaceDecl, *UnionDecl, *EnumDecl:
 			name := sessionDeclName(form)
@@ -102,6 +117,7 @@ func beginSessionEntry(forms []Node, env hm.Env) (*sessionEntry, error) {
 			delete(frame.objects, name)
 		}
 	}
+	frame.session.entry = e
 	return e, nil
 }
 
@@ -112,24 +128,23 @@ func (e *sessionEntry) finish() error {
 	if e == nil {
 		return nil
 	}
-	var fields []*FieldDecl
-	for f := range e.rebinds {
-		fields = append(fields, f)
-	}
-	sort.Slice(fields, func(i, j int) bool { return fields[i].Name.Name < fields[j].Name.Name })
-	for _, f := range fields {
-		name := f.Name.Name
+	names := slices.Sorted(slices.Values(e.names))
+	for _, name := range names {
 		users := e.outsideUsers(name)
-		if len(users) == 0 {
+		if len(users) == 0 || e.before[name].scheme == nil {
 			continue
 		}
-		oldT, _ := e.rebinds[f].Type()
-		newScheme, _ := e.frame.LocalSchemeOf(name)
-		newT, _ := newScheme.Type()
-		if _, err := hm.Assignable(newT, oldT); err != nil {
-			return NewInferError(fmt.Errorf(
-				"redefining `%s` changes its type from %s to %s, but %s, declared earlier, still uses it; keep the type, or redefine %s in the same entry",
-				name, oldT, newT, describeUsers(users), describeUsers(users)), f)
+		oldT, _ := e.before[name].scheme.Type()
+		// The users may run after any of them.
+		for _, f := range e.decls[name] {
+			if _, ok := f.node.(*FieldDecl); !ok {
+				continue
+			}
+			if newT := f.declaredType(); !fitsBinding(newT, oldT) {
+				return NewInferError(fmt.Errorf(
+					"redefining `%s` changes its type from %s to %s, but %s, declared earlier, still uses it; keep the type, or redefine %s in the same entry",
+					name, oldT, newT, describeUsers(users), describeUsers(users)), f.node)
+			}
 		}
 	}
 	return nil
@@ -140,7 +155,7 @@ func (e *sessionEntry) record(forms []Node) {
 	if e == nil {
 		return
 	}
-	for name := range e.declared {
+	for _, name := range e.names {
 		for _, users := range e.state.users {
 			delete(users, name)
 		}
@@ -176,14 +191,11 @@ func (e *sessionEntry) rollback() {
 	if e == nil {
 		return
 	}
-	for name, scheme := range e.old {
-		e.frame.Add(name, scheme)
+	for _, name := range e.names {
+		e.frame.setSessionBinding(name, e.before[name])
 	}
 	for name, old := range e.types {
 		e.frame.AddObject(name, old)
-	}
-	for name := range e.fresh {
-		e.frame.Remove(name)
 	}
 	for name := range e.freshTypes {
 		delete(e.frame.objects, name)
@@ -195,8 +207,21 @@ func (e *sessionEntry) rollback() {
 func (e *sessionEntry) outsideUsers(name string) []string {
 	var out []string
 	for user := range e.state.users[name] {
-		if !e.declared[user] {
+		if len(e.decls[user]) == 0 {
 			out = append(out, user)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// usesOf lists the names that name, a function or type declared by an earlier
+// entry, refers to.
+func (st *sessionState) usesOf(name string) []string {
+	var out []string
+	for used, users := range st.users {
+		if users[name] {
+			out = append(out, used)
 		}
 	}
 	sort.Strings(out)

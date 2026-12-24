@@ -1,0 +1,19 @@
+let limit: Int! = 5 + 5
+
+# A type's own computed fields shadow the module's names, too.
+type Outer {
+  type Reader {
+    size: Int! { width }
+  }
+
+  type Config {
+    pub value = 1.5 + 1.5
+  }
+
+  let width = limit + 1
+  let limit = Config.value
+
+  size: Int! { Reader.size }
+}
+
+print(Outer.size)

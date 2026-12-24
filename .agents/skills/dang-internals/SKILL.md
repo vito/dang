@@ -273,9 +273,21 @@ Two things to preserve when touching this:
 
 ### Two cycle detectors, two jobs
 
-- **Static (inference).** `objectFieldOrder` and `orderVariablesForInference`
-  build a `slotDepGraph` and topologically sort it. This is what lets a field
-  reference a later-declared sibling, and a failed sort *is* the cycle. The
+- **Static (inference).** `objectFieldOrder` and
+  `inferTypeBodiesAndVariablesResilient` build a `slotDepGraph` and
+  topologically sort it. This is what lets a field reference a later-declared
+  sibling (and a type's method an unannotated top-level variable), and a failed
+  sort *is* the cycle (a cycle through a type body is cut at the variable's
+  edge to the type: the variable only needs the type's declared signature;
+  a variable placed before a type body is inferred tentatively, and again
+  after every type body if that fails, since the edges are by name; until it
+  has a type its name is reserved, `FieldDecl.reserve` (in a session,
+  `sessionEntry.reserve`), so nothing reads an import, a builtin or an earlier
+  entry's binding in its place; a session's initializers and statements are
+  the exception: they run in source order, so they depend on, and are inferred
+  against, what each name is bound to where they are written, and
+  `sessionEntry.checkOrder` rejects code reached or kept across a redefinition
+  it wasn't checked against, `session_order.go`). The
   sort — not a separate check — is why the graph exists; cycle detection is its
   byproduct. Object-field cycles are always caught here (a function body can't
   reach object fields), so eval never sees one.
@@ -452,6 +464,15 @@ Gotchas:
   `exitNarrowBody` checks them against the body's own writes (a re-run) and
   `solve` against later writes for nested functions (until their block
   scope ends) and escaping blocks.
+- A path of stored fields from an immutable local (`d.model`, narrowing.go
+  `narrowPath`) narrows without the log: `Select.infer` sets `Select.path`
+  when its receiver is such a local (no `Reassignment` rooted at its name in
+  the innermost `effFrame` body declaring it, `effFrame.node`) or path, and
+  the member is a stored field of a non-schema object; `applyNarrowings`
+  keeps a path's refinement in `Type.pathNarrowings`, keyed by path and the
+  local's declaring scheme (so a redeclaration doesn't inherit it; a
+  refinement of the local in its own frame keeps that scheme in
+  `Type.rootSchemes`, which `Type.Add` clears).
 - Expected types that depend on the callee's result (`resultHint`,
   expected_type.go): `FunCall.Infer` hands a method's receiver what
   is expected of the call when the method returns its receiver's own type

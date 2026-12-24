@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -58,30 +59,6 @@ func (b *Block) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, depth i
 		}
 	}
 	return errors.Join(errs...)
-}
-
-func orderVariablesForInference(variables []Node) ([]Node, error) {
-	if len(variables) <= 1 {
-		return variables, nil
-	}
-
-	graph := newSlotDepGraph(variables)
-	order, cycle := graph.LinearOrder()
-	if cycle != nil {
-		names := graph.CycleNames(cycle)
-		err := fmt.Errorf("circular module variable initializer: %s", strings.Join(names, " -> "))
-		node := variables[cycle[0]]
-		if field, ok := node.(*FieldDecl); ok && field.Value != nil {
-			return nil, NewInferError(err, field.Value)
-		}
-		return nil, NewInferError(err, node)
-	}
-
-	sorted := make([]Node, len(order))
-	for i, idx := range order {
-		sorted[i] = variables[idx]
-	}
-	return sorted, nil
 }
 
 // ClassifiedForms holds forms categorized by their compilation phase
@@ -256,9 +233,10 @@ func EvaluateDeclaredFormsWithPhases(ctx context.Context, forms []Node, scope Va
 //  5. Typecheck constants
 //  6. Declare variable signatures
 //  7. Declare function signatures (without bodies)
-//  8. Typecheck types, including method/computed-field bodies (which can now
-//     reference variable and function signatures declared above)
-//  9. Typecheck variables in dependency order
+//  8. Declare type signatures (constructors, annotated members)
+//  9. Typecheck type bodies and variables in dependency order (see
+//     inferTypeBodiesAndVariablesResilient), so a method can read an
+//     unannotated variable and a variable an unannotated field
 //  10. Typecheck function bodies last (can reference all package-level declarations)
 //
 // Function signatures only need type names (hoisted in step 4), not inferred type
@@ -300,11 +278,12 @@ func InferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh h
 		{"function signatures", func(errs *InferenceErrors) (hm.Type, error) {
 			return declareFunctionSignaturesPhaseResilient(ctx, classified.Functions, env, fresh, errs)
 		}},
-		{"types", func(errs *InferenceErrors) (hm.Type, error) {
-			return inferTypesPhaseResilient(ctx, classified.Types, env, fresh, errs)
+		{"type signatures", func(errs *InferenceErrors) (hm.Type, error) {
+			return declareTypeSignaturesPhaseResilient(ctx, classified.Types, env, fresh, errs)
 		}},
-		{"variables", func(errs *InferenceErrors) (hm.Type, error) {
-			return inferVariablesPhaseResilient(ctx, classified.Variables, env, fresh, errs)
+		{"types and variables", func(errs *InferenceErrors) (hm.Type, error) {
+			return inferTypeBodiesAndVariablesResilient(ctx,
+				scopedForms(classified.Types, env), scopedForms(classified.Variables, env), fresh, errs)
 		}},
 		{"function bodies", func(errs *InferenceErrors) (hm.Type, error) {
 			return inferFunctionBodiesPhaseResilient(ctx, classified.Functions, env, fresh, errs)
@@ -329,6 +308,11 @@ func InferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh h
 	if ownSolver {
 		for _, err := range solver.solve() {
 			errs.Add(err)
+		}
+		if entry := sessionEntryOf(env); entry != nil && !errs.HasErrors() {
+			for _, err := range entry.checkOrder(solver) {
+				errs.Add(err)
+			}
 		}
 	}
 
@@ -914,33 +898,44 @@ func inferDirectivesPhaseResilient(ctx context.Context, directives []Node, env h
 
 func inferConstantsPhaseResilient(ctx context.Context, constants []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	var lastT hm.Type
+	entry := sessionEntryOf(env)
 	for _, form := range constants {
-		t, err := form.Infer(ctx, env, fresh)
-		if err != nil {
-			errs.Add(err)
-			assignFallbackType(form, env)
-			continue
-		}
-		lastT = t
+		entry.at(ctx, form, func(ctx context.Context) bool {
+			t, err := form.Infer(ctx, env, fresh)
+			if err != nil {
+				errs.Add(err)
+				assignFallbackType(form, env)
+				return true
+			}
+			lastT = t
+			return true
+		})
 	}
 	return lastT, nil
 }
 
 func declareVariableSignaturesPhaseResilient(ctx context.Context, variables []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	var lastT hm.Type
+	entry := sessionEntryOf(env)
 	for _, form := range variables {
 		field, ok := form.(*FieldDecl)
 		if !ok {
 			continue
 		}
-		t, err := field.DeclareKnownSignature(ctx, env, fresh)
-		if err != nil {
-			errs.Add(err)
-			continue
-		}
-		if t != nil {
+		entry.declare(ctx, form, func(ctx context.Context) bool {
+			t, err := field.DeclareKnownSignature(ctx, env, fresh)
+			if err != nil {
+				errs.Add(err)
+				return false
+			}
+			if t == nil {
+				// Before any signature or body can read the name.
+				field.reserve(env)
+				return false
+			}
 			lastT = t
-		}
+			return true
+		})
 	}
 	return lastT, nil
 }
@@ -949,12 +944,17 @@ func inferTypeNamesPhaseResilient(ctx context.Context, types []Node, env hm.Env,
 	// Pass 0 only registers local type names. Running it before any phase that
 	// resolves annotations ensures a local type shadows an unqualified import as
 	// soon as imports are installed.
+	entry := sessionEntryOf(env)
 	for _, form := range types {
 		if hoister, ok := form.(Hoister); ok {
-			if err := hoister.Hoist(ctx, env, fresh, 0); err != nil {
-				errs.Add(err)
-				// Continue to try other types
-			}
+			entry.declare(ctx, form, func(ctx context.Context) bool {
+				err := hoister.Hoist(ctx, env, fresh, 0)
+				if err != nil {
+					errs.Add(err)
+					// Continue to try other types
+				}
+				return err == nil
+			})
 		}
 	}
 	return nil, nil
@@ -989,12 +989,17 @@ func declareTypeSignaturesPhaseResilient(ctx context.Context, types []Node, env 
 	// Pass 1: Declare type signatures (constructors, fields, methods,
 	// interface members, union members) without inferring executable bodies.
 	ctx, previews, own := withNestedPreviews(ctx)
+	entry := sessionEntryOf(env)
 	for _, form := range types {
 		if hoister, ok := form.(Hoister); ok {
-			if err := hoister.Hoist(ctx, env, fresh, 1); err != nil {
-				errs.addTypeErrors(err)
-				// Continue to try other types.
-			}
+			entry.declare(ctx, form, func(ctx context.Context) bool {
+				err := hoister.Hoist(ctx, env, fresh, 1)
+				if err != nil {
+					errs.addTypeErrors(err)
+					// Continue to try other types.
+				}
+				return err == nil
+			})
 		}
 	}
 	if own {
@@ -1003,32 +1008,215 @@ func declareTypeSignaturesPhaseResilient(ctx context.Context, types []Node, env 
 	return nil, nil
 }
 
-func inferTypesPhaseResilient(ctx context.Context, types []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
-	if _, err := declareTypeSignaturesPhaseResilient(ctx, types, env, fresh, errs); err != nil {
-		return nil, err
-	}
-	return inferTypeBodiesPhaseResilient(ctx, types, env, fresh, errs)
+// scopedForm is a form and the env it is inferred in: each file of a
+// directory module has its own.
+type scopedForm struct {
+	node Node
+	env  hm.Env
 }
 
-func inferTypeBodiesPhaseResilient(ctx context.Context, types []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+func scopedForms(forms []Node, env hm.Env) []scopedForm {
+	scoped := make([]scopedForm, len(forms))
+	for i, form := range forms {
+		scoped[i] = scopedForm{form, env}
+	}
+	return scoped
+}
+
+// inferTypeBodiesAndVariablesResilient infers type bodies and computed
+// variables (types first, each list in source order) in dependency order, once
+// every signature is declared. Type bodies and variables can need each other:
+// a method reading `let xs = [...]` needs its inferred type, since only an
+// annotated variable has its type declared up front, while `let n =
+// T(1).count` may need an unannotated field of T that only T's body infers. So
+// a type comes after the unannotated variables its body references, and a
+// variable after the variables and types it references. A cycle through a type
+// is cut at the variable's edge to the type: the variable goes first, seeing
+// the type's declared signature (its constructor and annotated members), which
+// is all most initializers use. A cycle of variables alone is an error, as it
+// always was.
+//
+// A type's references are names, not resolved bindings (a body naming its own
+// member, parameter or local like a top-level variable orders the variable
+// first for nothing), and a variable placed before a type body may still need
+// that body (through a function's result, say). So a variable placed before a
+// type body is inferred tentatively there, and if that fails, again after
+// every type body, where it always was; one that a failed type body read is
+// then reported with the annotation that would have let it come first. Until
+// then its name is reserved (FieldDecl.reserve, or sessionEntry.reserve in a
+// session), so that what reads it fails too, and is put off in turn if a
+// variable, instead of being checked against an import, a builtin or a
+// session's earlier binding of the same name.
+//
+// A session runs a variable's initializer where it is written, so there it
+// depends on, and is inferred against, what its names are bound to at that
+// point (session_order.go).
+func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables []scopedForm, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+	forms := slices.Concat(types, variables)
+	nodes := make([]Node, len(forms))
+	for i, f := range forms {
+		nodes[i] = f.node
+	}
+	isVar := func(i int) bool { return i >= len(types) }
+	var entry *sessionEntry
+	if len(forms) > 0 {
+		entry = sessionEntryOf(forms[0].env)
+	}
+	entry.reserve(forms)
+	graph := newFilteredSlotDepGraph(nodes, entry.declarers(nodes), func(i, dep int) bool {
+		if isVar(i) {
+			return true
+		}
+		// Types infer in source order; a type body needs a variable inferred
+		// only when the variable has no annotation to declare its type.
+		field, ok := nodes[dep].(*FieldDecl)
+		return ok && isVar(dep) && field.Type_ == nil
+	})
+	// A variable can refer to a later type. Don't let following that
+	// edge bring its inferred members into an earlier body's scope.
+	for i := 1; i < len(types); i++ {
+		graph.deps[i] = append(graph.deps[i], i-1)
+	}
+	var order []int
+	var cycleErr error
+	for order == nil && cycleErr == nil {
+		linear, cycle := graph.LinearOrder()
+		if cycle == nil {
+			order = linear
+			if order == nil {
+				order = []int{}
+			}
+			break
+		}
+		cut := false
+		for k := 0; k+1 < len(cycle); k++ {
+			if isVar(cycle[k]) && !isVar(cycle[k+1]) {
+				graph.removeEdge(cycle[k], cycle[k+1])
+				cut = true
+				break
+			}
+		}
+		if !cut {
+			err := fmt.Errorf("circular module variable initializer: %s", strings.Join(graph.CycleNames(cycle), " -> "))
+			node := nodes[cycle[0]]
+			if field, ok := node.(*FieldDecl); ok && field.Value != nil {
+				node = field.Value
+			}
+			cycleErr = NewInferError(err, node)
+		}
+	}
+	if cycleErr != nil {
+		// Without an order the variables can't be inferred; the types still
+		// can.
+		order = make([]int, len(types))
+		for i := range types {
+			order[i] = i
+		}
+	}
+
+	// typesAfter[k] counts the type bodies after position k of the order.
+	typesAfter := make([]int, len(order)+1)
+	for k := len(order) - 1; k >= 0; k-- {
+		typesAfter[k] = typesAfter[k+1]
+		if !isVar(order[k]) {
+			typesAfter[k]++
+		}
+	}
+
 	var lastT hm.Type
-	for _, form := range types {
-		t, err := form.Infer(ctx, env, fresh)
-		if err != nil {
-			// Preserve grouping for unrelated errors in the body.
-			if errs.repeatsSignatureError(err) {
-				errs.addTypeErrors(err)
-			} else {
+	// inferVar infers variable i, reporting whether it type-checked. A
+	// tentative failure is not reported: it is tried again.
+	inferVar := func(i int, tentative bool) bool {
+		form, env := forms[i].node, forms[i].env
+		undo := snapshotEffectSolver(ctx)
+		inferred := false
+		entry.at(ctx, form, func(ctx context.Context) bool {
+			t, err := form.Infer(withTopDecl(ctx, env, form), env, fresh)
+			if err != nil {
+				if tentative {
+					// Forget what the attempt queued: the retry queues it
+					// again.
+					undo()
+					return false
+				}
 				errs.Add(err)
-			}
-			if t == nil {
 				assignFallbackType(form, env)
+				return true
 			}
+			lastT, inferred = t, true
+			return true
+		})
+		return inferred
+	}
+	var retry []int
+	retrying := map[int]bool{}
+	// readBy maps a variable put off to the failed type bodies reading it.
+	readBy := map[int][]string{}
+	for k, i := range order {
+		form, env := forms[i].node, forms[i].env
+		if !isVar(i) {
+			var t hm.Type
+			var err error
+			entry.declare(ctx, form, func(ctx context.Context) bool {
+				t, err = form.Infer(ctx, env, fresh)
+				return err == nil
+			})
+			if err != nil {
+				// Preserve grouping for unrelated errors in the body.
+				if errs.repeatsSignatureError(err) {
+					errs.addTypeErrors(err)
+				} else {
+					errs.Add(err)
+				}
+				if t == nil {
+					assignFallbackType(form, env)
+				}
+				for _, dep := range graph.deps[i] {
+					// It failed reading the variable, not merely naming
+					// something else the same.
+					if retrying[dep] && strings.Contains(err.Error(), fmt.Sprintf("%q not found", graph.names[dep])) {
+						readBy[dep] = append(readBy[dep], graph.names[i])
+					}
+				}
+				continue
+			}
+			lastT = t
 			continue
 		}
-		lastT = t
+		// Once one is put off, so are the variables after it, which may
+		// depend on it: they keep their order.
+		if len(retry) > 0 && typesAfter[k] == 0 {
+			retry = append(retry, i)
+			retrying[i] = true
+			continue
+		}
+		tentative := typesAfter[k] > 0
+		if !inferVar(i, tentative) && tentative {
+			retry = append(retry, i)
+			retrying[i] = true
+		}
 	}
-	return lastT, nil
+	for _, i := range retry {
+		inferred := inferVar(i, false)
+		field, ok := forms[i].node.(*FieldDecl)
+		if len(readBy[i]) == 0 || !ok || !inferred {
+			continue
+		}
+		// A type body read it before its initializer, which needs a type
+		// body, could be inferred: an annotation declares it up front.
+		var node Node = field
+		if field.Value != nil {
+			node = field.Value
+		}
+		hint := "annotate it"
+		if t := field.GetInferredType(); t != nil && len(t.FreeTypeVar()) == 0 {
+			hint = fmt.Sprintf("annotate it (`%s: %s = ...`)", field.Name.Name, t)
+		}
+		errs.Add(NewInferError(fmt.Errorf(
+			"`%s` is read by the body of %s, but its initializer needs a type's body inferred first; %s, so its type is known before",
+			field.Name.Name, strings.Join(readBy[i], ", "), hint), node))
+	}
+	return lastT, cycleErr
 }
 
 // nestedPreviews belongs to one group of sibling type declarations (across
@@ -1097,57 +1285,46 @@ func (previews *nestedPreviews) settle() {
 }
 
 func declareFunctionSignaturesPhaseResilient(ctx context.Context, functions []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+	entry := sessionEntryOf(env)
 	for _, form := range functions {
 		if hoister, ok := form.(Hoister); ok {
-			if err := hoister.Hoist(ctx, env, fresh, 0); err != nil {
-				errs.Add(err)
-				// Continue to try other functions
-			}
+			entry.declare(ctx, form, func(ctx context.Context) bool {
+				err := hoister.Hoist(ctx, env, fresh, 0)
+				if err != nil {
+					errs.Add(err)
+					// Continue to try other functions
+				}
+				return err == nil
+			})
 		}
 	}
 	return nil, nil
 }
 
 func inferVariablesPhaseResilient(ctx context.Context, variables []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
-	if len(variables) == 0 {
-		return nil, nil
-	}
-
-	orderedVars, err := orderVariablesForInference(variables)
-	if err != nil {
-		// Can't continue if we can't order dependencies - return critical error
-		return nil, err
-	}
-
-	var lastT hm.Type
-	for _, form := range orderedVars {
-		t, err := form.Infer(withTopDecl(ctx, env, form), env, fresh)
-		if err != nil {
-			errs.Add(err)
-			assignFallbackType(form, env)
-			continue
-		}
-		lastT = t
-	}
-	return lastT, nil
+	return inferTypeBodiesAndVariablesResilient(ctx, nil, scopedForms(variables, env), fresh, errs)
 }
 
 func inferFunctionBodiesPhaseResilient(ctx context.Context, functions []Node, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 	var lastT hm.Type
+	entry := sessionEntryOf(env)
 	for _, form := range functions {
-		if hoister, ok := form.(Hoister); ok {
-			if err := hoister.Hoist(ctx, env, fresh, 1); err != nil {
-				errs.Add(err)
-				continue
+		entry.declare(ctx, form, func(ctx context.Context) bool {
+			if hoister, ok := form.(Hoister); ok {
+				if err := hoister.Hoist(ctx, env, fresh, 1); err != nil {
+					errs.Add(err)
+					return false
+				}
 			}
-		}
-		t, err := form.Infer(ctx, env, fresh)
-		if err != nil {
-			errs.Add(err)
-			// Function already has signature from earlier phase, so no fallback needed
-			continue
-		}
-		lastT = t
+			t, err := form.Infer(ctx, env, fresh)
+			if err != nil {
+				errs.Add(err)
+				// Function already has signature from earlier phase, so no fallback needed
+				return false
+			}
+			lastT = t
+			return true
+		})
 	}
 	return lastT, nil
 }
@@ -1161,19 +1338,24 @@ func inferNonDeclarationsPhaseResilient(ctx context.Context, nonDeclarations []N
 	// the module frame is shared with declarations, sibling files and later
 	// REPL prompts.
 	stmtEnv := env
+	entry := sessionEntryOf(env)
 	for _, form := range nonDeclarations {
-		// The rules key on the module frame itself, not the narrowed
-		// clone.
-		t, err := form.Infer(withTopStatement(ctx, env), stmtEnv, fresh)
-		if cond, ok := form.(*Conditional); ok && err == nil {
-			stmtEnv = withNarrowings(ctx, stmtEnv, conditionalExitNarrowings(cond, stmtEnv))
-		}
-		if err != nil {
-			errs.Add(err)
-			// Non-declarations don't need fallback types
-			continue
-		}
-		lastT = t
+		entry.dropNarrowings(stmtEnv, form)
+		entry.at(ctx, form, func(ctx context.Context) bool {
+			// The rules key on the module frame itself, not the narrowed
+			// clone.
+			t, err := form.Infer(withTopStatement(ctx, env), stmtEnv, fresh)
+			if err != nil {
+				errs.Add(err)
+				// Non-declarations don't need fallback types
+				return false
+			}
+			if cond, ok := form.(*Conditional); ok {
+				stmtEnv = withNarrowings(ctx, stmtEnv, conditionalExitNarrowings(cond, stmtEnv))
+			}
+			lastT = t
+			return true
+		})
 	}
 	return lastT, nil
 }
