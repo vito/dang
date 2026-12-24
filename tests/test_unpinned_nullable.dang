@@ -1,0 +1,24 @@
+# Passing what may be null where an a? is wanted settles that it is an a, not that
+# an a may be null.
+opt(y: a, x: a = null): a { y }
+
+same(y: a, x: a = null): a { x ?? y }
+
+present(x: a = null): [a]! { if (x == null) { [] } else { [x!] } }
+
+let f = &opt
+f = &same
+assert { f(1) + 1 == 2 }
+assert { f(1, null) + 1 == 2 }
+
+let read = []
+let first = present(read[0])
+first += [1]
+read += [2]
+assert { first.map { x => x + 1 } == [2] }
+assert { read.map { x => x + 1 } == [3] }
+
+let empty = []
+empty.each { x => opt(x, x) }
+empty += [1]
+assert { empty.map { x => x + 1 } == [2] }

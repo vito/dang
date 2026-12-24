@@ -1,0 +1,52 @@
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m operator addition is not defined for nullable type Int: supply a default with ??, assert it with !, or bind it to a local with let and check that for null
+  [2m[34m--> errors/unpinned_nullable.dang:13:7[0m
+ [2m    |[0m
+ [2m 11 | let f = &opt[0m
+ [2m 12 | f = &need[0m
+ [2m[34m[1m 13 | [0mprint(f(1, null) + 1)
+[2m             [31m^^^^^^^^^^[0m
+ [2m 14 | [0m
+ [2m 15 | let fs = [&opt][0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m operator addition is not defined for nullable type Int: supply a default with ??, assert it with !, or bind it to a local with let and check that for null
+  [2m[34m--> errors/unpinned_nullable.dang:17:21[0m
+ [2m    |[0m
+ [2m 15 | let fs = [&opt][0m
+ [2m 16 | fs += [&need][0m
+ [2m[34m[1m 17 | [0mprint(fs.map { f => f(1) + 1 })
+[2m                           [31m^^^^[0m
+ [2m 18 | [0m
+ [2m 19 | let slot = Slot(&opt)[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m operator addition is not defined for nullable type Int: supply a default with ??, assert it with !, or bind it to a local with let and check that for null
+  [2m[34m--> errors/unpinned_nullable.dang:21:7[0m
+ [2m    |[0m
+ [2m 19 | let slot = Slot(&opt)[0m
+ [2m 20 | slot.f = &need[0m
+ [2m[34m[1m 21 | [0mprint(slot.f(1) + 1)
+[2m             [31m^^^^^^^^^[0m
+ [2m 22 | [0m
+ [2m 23 | let xs = [][0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m operator addition is not defined for nullable type Int: check it for null first, supply a default with ??, or assert it with !
+  [2m[34m--> errors/unpinned_nullable.dang:26:21[0m
+ [2m    |[0m
+ [2m 24 | xs += [xs[0]][0m
+ [2m 25 | xs += [1][0m
+ [2m[34m[1m 26 | [0mprint(xs.map { x => x + 1 })
+[2m                           [31m^[0m
+ [2m 27 | [0m
+ [2m    |[0m
+

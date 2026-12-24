@@ -315,7 +315,12 @@ func CommitWeak(subs Subs) error {
 		}
 		t = prune(t.Apply(subs).(Type))
 		if varOf(t) == tv {
-			continue
+			if _, nullable := t.(NullableTypeVariable); !nullable {
+				continue
+			}
+			// `a := a?`: a may be null, whatever else it turns out to be,
+			// so it is the nullable form of a new unknown (weakened below).
+			t = NullableTypeVariable{TypeVariable: Freshen(tv &^ weakBit)}
 		}
 		cell.mu.Lock()
 		scope, open, perInstance := cell.scope, cell.open, cell.perInstance
