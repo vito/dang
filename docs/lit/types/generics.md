@@ -90,6 +90,27 @@ type Countdown[t] {
 Countdown(1).again(3)
 ```
 
+A default belongs to its function, not to where the function is stored. So a
+method, field or variable whose callers may leave an argument out only takes a
+function that can do without it, having a default of its own or accepting
+`null`:
+
+```dang-failure
+type Tally[t] {
+  held: t
+
+  take(v: t = held): t { v }
+
+  give(v: t): t { v }
+}
+
+let tally = Tally(3)
+tally.take = &tally.give
+```
+
+What may be either function must be called with the argument, as in
+`if (c) { &tally.take } else { &tally.give }`.
+
 A signature that writes `a!` somewhere has `a!` for the non-null values, so
 its bare `a` may be null, for the caller and in the body alike. The body may
 then produce null where an `a` is wanted, and callers get a possibly-null
@@ -553,7 +574,10 @@ interface Source[+a] {
 }
 ```
 
-Types that declare no variance seal nothing.
+Types that declare no variance seal nothing. So a list can hold two of their
+values whose functions have different defaults only if the type just holds or
+returns its `a`. If it also takes one, a method may have been reassigned to a
+function relying on such a default, and the two have no common type.
 
 ## Generic interfaces and unions {#generic-interfaces}
 
