@@ -93,11 +93,10 @@ type queryShape struct {
 	// shapeRoot: the field of plan.fields, then the response keys of the
 	// fields chained after it, each field's schema field (the root's
 	// first), and the selection at the end, nil for a leaf.
-	root   int
-	keys   []string
-	chain  []*introspection.Field
-	sel    *ObjectSelection
-	listed int // how many list fields the chain passes through
+	root  int
+	keys  []string
+	chain []*introspection.Field
+	sel   *ObjectSelection
 
 	// shapeRecord
 	names []string
@@ -125,9 +124,9 @@ type queryStep struct {
 }
 
 // steps are a root shape's queryStep for each field of its chain before the
-// last. Decoding goes down the chain: where a field answers null, the data is
-// null if its type allows it, as the shape's type does then, and raises if
-// not.
+// last. Decoding goes down the chain, each step an object: where a field
+// answers null, the data is null if its type allows it, as the shape's type
+// does then, and raises if not, as anything else there does.
 func (s *queryShape) steps() []queryStep {
 	steps := make([]queryStep, len(s.chain)-1)
 	for i, f := range s.chain[:len(s.chain)-1] {
@@ -144,14 +143,10 @@ func (s *queryShape) steps() []queryStep {
 }
 
 // ref is the GraphQL type of a root shape's data, which decoding holds a
-// response to (see gqlCheckNulls): its last field's, in a list for each
-// list field the chain passes through.
+// response to: its last field's. The fields before it are single objects, as
+// a chain doesn't go through a list (see Select.infer).
 func (s *queryShape) ref() *introspection.TypeRef {
-	ref := s.chain[len(s.chain)-1].TypeRef
-	for range s.listed {
-		ref = &introspection.TypeRef{Kind: introspection.TypeKindList, OfType: ref}
-	}
-	return ref
+	return s.chain[len(s.chain)-1].TypeRef
 }
 
 // queryError is a check error in a query block's body.
@@ -623,9 +618,6 @@ func (b *queryBuilder) rootShape(n Node, chainNode Node, sel *ObjectSelection) (
 		if i > 0 {
 			text.WriteString(" { ")
 			s.keys = append(s.keys, step.name)
-			if gqlIsListRef(s.chain[len(s.chain)-1].TypeRef) {
-				s.listed++
-			}
 		} else if b.plan.rootName == "" {
 			b.plan.rootName = step.name
 		}
@@ -809,15 +801,6 @@ func gqlNamed(r *introspection.TypeRef) string {
 func gqlIsLeaf(schema *introspection.Schema, name string) bool {
 	t := schema.Types.Get(name)
 	return t == nil || t.Kind == introspection.TypeKindScalar || t.Kind == introspection.TypeKindEnum
-}
-
-func gqlIsListRef(r *introspection.TypeRef) bool {
-	for ; r != nil; r = r.OfType {
-		if r.Kind == introspection.TypeKindList {
-			return true
-		}
-	}
-	return false
 }
 
 // gqlChainType reports the schema type of a GraphQL object a value is a
@@ -1075,80 +1058,32 @@ func (n *queryBlockNode) decode(ctx context.Context, s *queryShape, data map[str
 
 // decodeRoot makes a root field's data of its response, raw.
 func (n *queryBlockNode) decodeRoot(ctx context.Context, s *queryShape, raw any) (Value, error) {
-	p := n.plan
-	for i, step := range s.steps() {
-		switch {
-		case raw != nil:
-		case step.nonNull != "":
-			return nil, CreateEvalError(ctx, materializeError(step.path, "null is not allowed for %s", step.nonNull), s.node)
-		default:
-			return NullValue{}, nil
-		}
-		raw = queryDig(raw, s.keys[i])
-	}
-	last := s.chain[len(s.chain)-1]
-	path := s.path()
-	err := gqlCheckNulls(raw, s.ref(), path)
-	var v Value
-	switch {
-	case err != nil:
-	case s.sel != nil && len(s.sel.InlineFragments) > 0:
-		// A selection reaches into lists itself.
-		v, err = s.sel.convertInlineFragmentResult(raw, p.schema, p.types, nil, path)
-	case s.sel != nil:
-		v, err = s.sel.convertGraphQLResultToModule(raw, s.sel.Fields, p.schema, last, p.types, nil, path)
-	default:
-		v, err = queryMapLists(raw, s.listed, path, func(raw any, path string) (Value, error) {
-			if raw == nil {
-				// Where its type allows it (see gqlCheckNulls).
-				return NullValue{}, nil
-			}
-			return graphQLResultToValue(raw, last.TypeRef, "", p.schema, p.types, nil, path)
-		})
-	}
+	v, err := n.convertRoot(s, raw)
 	if err != nil {
 		return nil, CreateEvalError(ctx, err, s.node)
 	}
 	return v, nil
 }
 
-// queryDig reads key of a response's object, through lists.
-func queryDig(v any, key string) any {
-	switch x := v.(type) {
-	case []any:
-		out := make([]any, len(x))
-		for i, e := range x {
-			out[i] = queryDig(e, key)
+func (n *queryBlockNode) convertRoot(s *queryShape, raw any) (Value, error) {
+	for i, step := range s.steps() {
+		if raw == nil {
+			if step.nonNull != "" {
+				return nil, materializeError(step.path, "null is not allowed for %s", step.nonNull)
+			}
+			return NullValue{}, nil
 		}
-		return out
-	case map[string]any:
-		return x[key]
-	}
-	return nil
-}
-
-// queryMapLists applies conv under depth levels of lists, raw being at path
-// in the response.
-func queryMapLists(raw any, depth int, path string, conv func(raw any, path string) (Value, error)) (Value, error) {
-	if depth == 0 {
-		return conv(raw, path)
-	}
-	if raw == nil {
-		return NullValue{}, nil
-	}
-	items, ok := raw.([]any)
-	if !ok {
-		return nil, materializeError(path, "expected array, got %s", decodedKind(raw))
-	}
-	vals := make([]Value, len(items))
-	for i, item := range items {
-		v, err := queryMapLists(item, depth-1, joinIndexPath(path, i), conv)
-		if err != nil {
-			return nil, err
+		object, ok := raw.(map[string]any)
+		if !ok {
+			return nil, materializeError(step.path, "expected object, got %s", decodedKind(raw))
 		}
-		vals[i] = v
+		raw = object[s.keys[i]]
 	}
-	return ListValue{Elements: vals}, nil
+	p, ref := n.plan, s.ref()
+	if s.sel != nil {
+		return s.sel.convertResult(raw, ref, gqlNamed(ref), s.sel.GetInferredType(), p.schema, p.types, nil, s.path())
+	}
+	return graphQLResultToValue(raw, ref, "", p.schema, p.types, nil, s.path())
 }
 
 // queryResponse is a GraphQL response as a host answers a query.

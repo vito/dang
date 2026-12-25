@@ -1,0 +1,41 @@
+type Query {
+  user(name: String!): User
+  me: User!
+  users: [User!]!
+  maybeUsers: [User]
+  teams: [[User!]!]!
+  looseTeams: [[User]]
+  result: Result
+  results: [Result!]!
+  maybeResults: [Result]
+  maybe: Maybe
+  sure: Maybe!
+  count: Int!
+}
+
+type Maybe {
+  nick: String
+  inner: Maybe
+  tags: [String!]!
+}
+
+type User {
+  name: String!
+  status: Status!
+  boss: User
+  friends: [User!]!
+  grid: [[Int!]!]!
+  best: Result
+}
+
+type Post {
+  title: String!
+  authors: [User!]!
+}
+
+union Result = User | Post
+
+enum Status {
+  UP
+  DOWN
+}

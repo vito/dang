@@ -3344,7 +3344,7 @@ func (o *ObjectSelection) evalGraphQLInlineFragments(gqlVal GraphQLValue, ctx co
 	}
 
 	// Convert results to properly-typed Objects
-	return o.convertInlineFragmentResult(result, gqlVal.Schema, gqlVal.TypeScope, gqlVal.Client, gqlVal.fieldName())
+	return o.convertResultOf(gqlVal, result)
 }
 
 // evalGraphQLLazyInlineFragments handles inline fragments with no field sub-selections.
@@ -3508,31 +3508,67 @@ func unmatchedMember() *Object {
 	return NewObject(unmatchedType)
 }
 
-// convertInlineFragmentResult converts a GraphQL response with __typename
-// into typed Objects. path is where result is in the response, for errors.
-func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *introspection.Schema, typeScope TypeScope, client graphql.Client, path string) (Value, error) {
-	// Handle list results
-	if resultSlice, ok := result.([]any); ok {
-		var elements []Value
-		for i, item := range resultSlice {
-			elem, err := o.convertInlineFragmentResult(item, schema, typeScope, client, joinIndexPath(path, i))
+// convertResultOf converts result, what the server answered o's selection from
+// gqlVal with.
+func (o *ObjectSelection) convertResultOf(gqlVal GraphQLValue, result any) (Value, error) {
+	if gqlVal.Field == nil {
+		return nil, fmt.Errorf("GraphQL value %s has no field to read its result as", gqlVal.Name)
+	}
+	ref := gqlVal.Field.TypeRef
+	if gqlVal.MaybeNull && ref.Kind == introspection.TypeKindNonNull {
+		// A nullable field before it in the chain may have been null.
+		ref = ref.OfType
+	}
+	return o.convertResult(result, ref, gqlVal.TypeName, o.GetInferredType(), gqlVal.Schema, gqlVal.TypeScope, gqlVal.Client, gqlVal.fieldName())
+}
+
+// convertResult converts raw, the value at path in a GraphQL response of a
+// field of type ref that o selects from, its objects of type typeName. ref
+// says where raw holds lists, objects and nulls, never raw itself: where the
+// two disagree, the response broke the schema the code was checked against,
+// so no value is made of it. t is the static type of the result, which the
+// lists it holds record their element types from (see recordedElemType).
+func (o *ObjectSelection) convertResult(raw any, ref *introspection.TypeRef, typeName string, t hm.Type, schema *introspection.Schema, typeScope TypeScope, client graphql.Client, path string) (Value, error) {
+	if ref.Kind == introspection.TypeKindNonNull {
+		if raw == nil {
+			return nil, materializeError(path, "null is not allowed for %s", gqlTypeString(ref))
+		}
+		ref = ref.OfType
+	}
+	if raw == nil {
+		// A null object or list stays null, rather than becoming an empty
+		// record.
+		return NullValue{}, nil
+	}
+	if ref.Kind == introspection.TypeKindList {
+		items, ok := raw.([]any)
+		if !ok {
+			return nil, materializeError(path, "expected array, got %s", decodedKind(raw))
+		}
+		elemType := recordedElemType(t)
+		elements := make([]Value, len(items))
+		for i, item := range items {
+			elem, err := o.convertResult(item, ref.OfType, typeName, elemType, schema, typeScope, client, joinIndexPath(path, i))
 			if err != nil {
 				return nil, err
 			}
-			elements = append(elements, elem)
+			elements[i] = elem
 		}
-		return ListValue{Elements: elements, ElemType: recordedOr(recordedElemType(o.GetInferredType()))}, nil
+		return ListValue{Elements: elements, ElemType: recordedOr(elemType)}, nil
 	}
-
-	// Handle single object result
-	resultMap, ok := result.(map[string]any)
+	object, ok := raw.(map[string]any)
 	if !ok {
-		if result == nil {
-			return NullValue{}, nil
-		}
-		return nil, materializeError(path, "expected object, got %s", decodedKind(result))
+		return nil, materializeError(path, "expected object, got %s", decodedKind(raw))
 	}
+	if len(o.InlineFragments) > 0 {
+		return o.convertFragmentObject(object, schema, typeScope, client, path)
+	}
+	return convertResultFields(object, o.Fields, typeName, o.Inferred, schema, typeScope, client, path)
+}
 
+// convertFragmentObject converts resultMap, the object at path in a GraphQL
+// response, by the inline fragment on its __typename.
+func (o *ObjectSelection) convertFragmentObject(resultMap map[string]any, schema *introspection.Schema, typeScope TypeScope, client graphql.Client, path string) (Value, error) {
 	typeName, ok := resultMap["__typename"].(string)
 	if !ok {
 		return nil, materializeError(path, "missing __typename")
@@ -3554,87 +3590,42 @@ func (o *ObjectSelection) convertInlineFragmentResult(result any, schema *intros
 			if frag.Inferred != nil && len(frag.Fields) > 0 {
 				resultMod = frag.Inferred
 			}
-			resultObject := NewObject(resultMod)
-			concreteSchemaType := schema.Types.Get(typeName)
-			for _, field := range frag.Fields {
-				var schemaField *introspection.Field
-				if concreteSchemaType != nil {
-					for _, candidate := range concreteSchemaType.Fields {
-						if candidate.Name == field.Name {
-							schemaField = candidate
-							break
-						}
-					}
-				}
-				// Fields convert as they do outside a fragment: lists,
-				// nulls, enums and further fragments included.
-				val, err := field.convertResult(resultMap[field.OutputKey()], schemaField, schema, typeScope, client, path)
-				if err != nil {
-					return nil, err
-				}
-				resultObject.Bind(field.OutputKey(), val, PublicVisibility)
-			}
-
-			return resultObject, nil
+			// Fields convert as they do outside a fragment: lists,
+			// nulls, enums and further fragments included.
+			return convertResultFields(resultMap, frag.Fields, typeName, resultMod, schema, typeScope, client, path)
 		}
 	}
 
 	return unmatchedMember(), nil
 }
 
-// convertResult converts the value of a selected field, raw, of the object
-// at path in a GraphQL response; schemaField is its schema field, if known.
-// A field the response leaves out is null, and a null where the field's
-// type allows none raises (see gqlCheckNulls).
-func (field *FieldSelection) convertResult(raw any, schemaField *introspection.Field, schema *introspection.Schema, typeScope TypeScope, client graphql.Client, path string) (Value, error) {
-	at := joinFieldPath(path, field.OutputKey())
-	var typeRef *introspection.TypeRef
-	expectedType := ""
-	if schemaField != nil {
-		typeRef = schemaField.TypeRef
-		expectedType = schemaField.Directives.ExpectedType()
-	}
-	if err := gqlCheckNulls(raw, typeRef, at); err != nil {
-		return nil, err
-	}
-	sel := field.Selection
-	switch {
-	case sel != nil && len(sel.InlineFragments) > 0:
-		return sel.convertInlineFragmentResult(raw, schema, typeScope, client, at)
-	case sel != nil:
-		// A list converts element by element (see
-		// convertGraphQLResultToModule).
-		return sel.convertGraphQLResultToModule(raw, sel.Fields, schema, schemaField, typeScope, client, at)
-	}
-	return graphQLResultToValue(raw, typeRef, expectedType, schema, typeScope, client, at)
-}
-
-// gqlCheckNulls raises a null at path in a GraphQL response where ref, the
-// type of the field there, allows none: the field's value, or an element of
-// its lists; and a value that isn't a list where ref is one. The response
-// broke the schema the code was checked against, so no value is made of it.
-func gqlCheckNulls(raw any, ref *introspection.TypeRef, path string) error {
-	if ref == nil {
-		return nil
-	}
-	if ref.Kind == introspection.TypeKindNonNull {
-		if raw == nil {
-			return materializeError(path, "null is not allowed for %s", gqlTypeString(ref))
+// convertResultFields makes a record of type result of the fields selected from
+// object, an object of the schema's type typeName at path in a GraphQL
+// response. A field the response leaves out is null.
+func convertResultFields(object map[string]any, fields []*FieldSelection, typeName string, result TypeScope, schema *introspection.Schema, typeScope TypeScope, client graphql.Client, path string) (Value, error) {
+	resultObject := NewObject(result)
+	for _, field := range fields {
+		schemaField := gqlFieldOf(schema, typeName, field.Name)
+		if schemaField == nil {
+			return nil, fmt.Errorf("field %s not found on GraphQL type %s", field.Name, typeName)
 		}
-		ref = ref.OfType
-	}
-	if ref.Kind == introspection.TypeKindList && raw != nil {
-		items, ok := raw.([]any)
-		if !ok {
-			return materializeError(path, "expected array, got %s", decodedKind(raw))
+		// The response is keyed by the output name (alias when present),
+		// while schema lookups use the underlying field name.
+		key := field.OutputKey()
+		raw, at, ref := object[key], joinFieldPath(path, key), schemaField.TypeRef
+		var val Value
+		var err error
+		if sel := field.Selection; sel != nil {
+			val, err = sel.convertResult(raw, ref, gqlNamed(ref), sel.GetInferredType(), schema, typeScope, client, at)
+		} else {
+			val, err = graphQLResultToValue(raw, ref, schemaField.Directives.ExpectedType(), schema, typeScope, client, at)
 		}
-		for i, item := range items {
-			if err := gqlCheckNulls(item, ref.OfType, joinIndexPath(path, i)); err != nil {
-				return err
-			}
+		if err != nil {
+			return nil, err
 		}
+		resultObject.Bind(key, val, PublicVisibility)
 	}
-	return nil
+	return resultObject, nil
 }
 
 func (o *ObjectSelection) evalSelectionOnValue(val Value, ctx context.Context, scope ValueScope) (Value, error) {
@@ -3786,7 +3777,7 @@ func (o *ObjectSelection) evalGraphQLSelection(gqlVal GraphQLValue, ctx context.
 	}
 
 	// Convert GraphQL result to Object
-	return o.convertGraphQLResultToModule(result, o.Fields, gqlVal.Schema, gqlVal.Field, gqlVal.TypeScope, gqlVal.Client, gqlVal.fieldName())
+	return o.convertResultOf(gqlVal, result)
 }
 
 // graphqlErrorFieldPath extracts the field path from a GraphQL execution error
@@ -3947,92 +3938,6 @@ func (o *ObjectSelection) buildInlineFragmentQuery(ctx context.Context, scope Va
 		entries = append(entries, querybuilder.SelectionField{Name: "... on " + frag.TypeName.Name, Sub: sub})
 	}
 	return baseQuery.SelectAliased(entries), nil
-}
-
-// convertGraphQLResultToModule converts the selected fields of result, an
-// object or a list of them at path in a GraphQL response.
-func (o *ObjectSelection) convertGraphQLResultToModule(result any, fields []*FieldSelection, schema *introspection.Schema, parentField *introspection.Field, typeScope TypeScope, client graphql.Client, path string) (Value, error) {
-	// A nullable object (or list) field the server resolved to null stays
-	// null, rather than becoming an empty record that compares unequal to
-	// null and lacks every selected field. This covers the top-level result,
-	// nested object and list fields, and null items within lists, since they
-	// all recurse through here.
-	if result == nil {
-		return NullValue{}, nil
-	}
-
-	// Check if the result is a list/slice
-	if resultSlice, ok := result.([]any); ok {
-		var elements []Value
-		for i, item := range resultSlice {
-			itemValue, err := o.convertGraphQLResultToModule(item, fields, schema, parentField, typeScope, client, joinIndexPath(path, i))
-			if err != nil {
-				return nil, err
-			}
-			elements = append(elements, itemValue)
-		}
-		return ListValue{Elements: elements, ElemType: recordedOr(recordedElemType(o.GetInferredType()))}, nil
-	}
-
-	resultMap, ok := result.(map[string]any)
-	if !ok {
-		return nil, materializeError(path, "expected object, got %s", decodedKind(result))
-	}
-	resultObject := NewObject(o.Inferred)
-	for _, field := range fields {
-		// The response is keyed by the output name (alias when present),
-		// while schema lookups use the underlying field name.
-		outKey := field.OutputKey()
-		nestedField := o.getFieldFromParent(field.Name, parentField, schema)
-		val, err := field.convertResult(resultMap[outKey], nestedField, schema, typeScope, client, path)
-		if err != nil {
-			return nil, err
-		}
-		resultObject.Bind(outKey, val, PublicVisibility)
-	}
-	return resultObject, nil
-}
-
-// getFieldFromParent finds a field by name in the parent field's return type
-func (o *ObjectSelection) getFieldFromParent(fieldName string, parentField *introspection.Field, schema *introspection.Schema) *introspection.Field {
-	if parentField == nil || schema == nil {
-		return nil
-	}
-
-	// Get the return type of the parent field (unwrapping lists and non-nulls)
-	returnType := o.unwrapType(parentField.TypeRef)
-	if returnType == nil {
-		return nil
-	}
-
-	// Find the type in the schema
-	schemaType := schema.Types.Get(returnType.Name)
-	if schemaType == nil {
-		return nil
-	}
-
-	// Find the field in the type
-	for _, field := range schemaType.Fields {
-		if field.Name == fieldName {
-			return field
-		}
-	}
-
-	return nil
-}
-
-// unwrapType recursively unwraps LIST and NON_NULL wrappers to get the underlying named type
-func (o *ObjectSelection) unwrapType(typeRef *introspection.TypeRef) *introspection.TypeRef {
-	if typeRef == nil {
-		return nil
-	}
-
-	switch typeRef.Kind {
-	case "NON_NULL", "LIST":
-		return o.unwrapType(typeRef.OfType)
-	default:
-		return typeRef
-	}
 }
 
 func (o *ObjectSelection) Walk(fn func(Node) bool) {

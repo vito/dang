@@ -1,0 +1,269 @@
+# What decoding makes of a response whose shape is, and isn't, the one the
+# schema promised. Every backend that decodes responses runs this program, so
+# each accepts and refuses the same ones, in the same words.
+import Test
+
+# answer is a response whose first root field is value, JSON text.
+answer(value: String!): String! { `{"data": {"f0": ` + value + `}}` }
+
+shown(&decode: String!): String! {
+  decode rescue {
+    e: Error! => "raised " + e.message
+  }
+}
+
+# --- a single object
+
+let userQ = GraphQL.query { user(name: "ann").{{name}} }
+
+userOf(value: String!): String! { shown { toString(userQ.decode(answer(value))) } }
+
+assert { userOf(`{"name": "ann"}`) == `{{name: "ann"}}` }
+assert { userOf("null") == "null" }
+assert { userOf(`[{"name": "ann"}]`) == "raised user: expected object, got array" }
+assert { userOf("[]") == "raised user: expected object, got array" }
+assert { userOf("[null]") == "raised user: expected object, got array" }
+assert { userOf("3") == "raised user: expected object, got number" }
+assert { userOf(`"ann"`) == "raised user: expected object, got string" }
+assert { userOf("false") == "raised user: expected object, got boolean" }
+
+let meQ = GraphQL.query { me.{{name}} }
+
+meOf(value: String!): String! { shown { toString(meQ.decode(answer(value))) } }
+
+assert { meOf(`{"name": "ann"}`) == `{{name: "ann"}}` }
+assert { meOf("null") == "raised me: null is not allowed for User!" }
+assert { meOf("[]") == "raised me: expected object, got array" }
+
+# --- lists
+
+let usersQ = GraphQL.query { users.{{name}} }
+
+usersOf(value: String!): String! { shown { toString(usersQ.decode(answer(value))) } }
+
+assert { usersOf(`[{"name": "ann"}, {"name": "bo"}]`) == `[{{name: "ann"}}, {{name: "bo"}}]` }
+assert { usersOf("[]") == "[]" }
+assert { usersOf("null") == "raised users: null is not allowed for [User!]!" }
+assert { usersOf(`{"name": "ann"}`) == "raised users: expected array, got object" }
+assert { usersOf(`[{"name": "ann"}, null]`) == "raised users[1]: null is not allowed for User!" }
+assert { usersOf(`[{"name": "ann"}, [{"name": "bo"}]]`) == "raised users[1]: expected object, got array" }
+assert { usersOf(`[{"name": "ann"}, {"name": 3}]`) == "raised users[1].name: expected string, got number" }
+
+let maybeUsersQ = GraphQL.query { maybeUsers.{{name}} }
+
+maybeUsersOf(value: String!): String! {
+  shown { toString(maybeUsersQ.decode(answer(value))) }
+}
+
+assert { maybeUsersOf("null") == "null" }
+assert { maybeUsersOf("[]") == "[]" }
+assert { maybeUsersOf(`[null, {"name": "bo"}]`) == `[null, {{name: "bo"}}]` }
+assert { maybeUsersOf("[null, []]") == "raised maybeUsers[1]: expected object, got array" }
+assert { maybeUsersOf("{}") == "raised maybeUsers: expected array, got object" }
+
+let teamsQ = GraphQL.query { teams.{{name}} }
+
+teamsOf(value: String!): String! { shown { toString(teamsQ.decode(answer(value))) } }
+
+assert { teamsOf(`[[{"name": "ann"}], []]`) == `[[{{name: "ann"}}], []]` }
+assert { teamsOf("[]") == "[]" }
+assert { teamsOf(`[{"name": "ann"}]`) == "raised teams[0]: expected array, got object" }
+assert { teamsOf("[[], null]") == "raised teams[1]: null is not allowed for [User!]!" }
+assert { teamsOf(`[[], [[{"name": "ann"}]]]`) == "raised teams[1][0]: expected object, got array" }
+assert { teamsOf(`[[{"name": "ann"}, null]]`) == "raised teams[0][1]: null is not allowed for User!" }
+
+let looseTeamsQ = GraphQL.query { looseTeams.{{name}} }
+
+looseTeamsOf(value: String!): String! {
+  shown { toString(looseTeamsQ.decode(answer(value))) }
+}
+
+assert { looseTeamsOf(`[null, [null, {"name": "ann"}]]`) == `[null, [null, {{name: "ann"}}]]` }
+assert { looseTeamsOf("[null, [null, 3]]") == "raised looseTeams[1][1]: expected object, got number" }
+
+# --- selected fields, under their aliases
+
+let nestedQ = GraphQL.query {
+  user(name: "ann").{{lead: boss.{{who: name}}, pals: friends.{{name}}}}
+}
+
+nestedOf(value: String!): String! {
+  shown { toString(nestedQ.decode(answer(value))) }
+}
+
+assert { nestedOf(`{"lead": null, "pals": []}`) == "{{lead: null, pals: []}}" }
+assert { nestedOf(`{"lead": {"who": "bo"}, "pals": [{"name": "cy"}]}`) == `{{lead: {{who: "bo"}}, pals: [{{name: "cy"}}]}}` }
+assert { nestedOf(`{"lead": [{"who": "bo"}], "pals": []}`) == "raised user.lead: expected object, got array" }
+assert { nestedOf(`{"lead": [], "pals": []}`) == "raised user.lead: expected object, got array" }
+assert { nestedOf(`{"lead": null, "pals": {}}`) == "raised user.pals: expected array, got object" }
+assert { nestedOf(`{"lead": null, "pals": [[]]}`) == "raised user.pals[0]: expected object, got array" }
+
+let gridQ = GraphQL.query { users.{{grid}} }
+
+gridOf(value: String!): String! { shown { toString(gridQ.decode(answer(value))) } }
+
+assert { gridOf(`[{"grid": [[1, 2], []]}]`) == "[{{grid: [[1, 2], []]}}]" }
+assert { gridOf(`[{"grid": [[1], 2]}]`) == "raised users[0].grid[1]: expected array, got number" }
+assert { gridOf(`[{"grid": [[1, [2]]]}]`) == "raised users[0].grid[0][1]: expected int, got array" }
+
+# --- inline fragments
+
+let resultQ = GraphQL.query {
+  result.{{... on User {{ who: name }}, ... on Post {{ title, by: authors.{{name}} }}}}
+}
+
+resultOf(value: String!): String! {
+  shown {
+    case (resultQ.decode(answer(value))) {
+      null => "null"
+      u: User! => "user ${u.who}"
+      p: Post! => "post ${p.title} by ${toString(p.by)}"
+      else => "another"
+    }
+  }
+}
+
+assert { resultOf(`{"__typename": "User", "who": "ann"}`) == "user ann" }
+assert { resultOf(`{"__typename": "Post", "title": "news", "by": []}`) == "post news by []" }
+assert { resultOf("null") == "null" }
+# A member no fragment is on is the schema having grown, not a wrong shape.
+assert { resultOf(`{"__typename": "Page"}`) == "another" }
+assert { resultOf(`[{"__typename": "User", "who": "ann"}]`) == "raised result: expected object, got array" }
+assert { resultOf("[]") == "raised result: expected object, got array" }
+assert { resultOf("3") == "raised result: expected object, got number" }
+assert { resultOf(`{"who": "ann"}`) == "raised result: missing __typename" }
+assert { resultOf(`{"__typename": "Post", "title": "news", "by": {}}`) == "raised result.by: expected array, got object" }
+assert { resultOf(`{"__typename": "Post", "title": "news", "by": [{"name": "ann"}, []]}`) == "raised result.by[1]: expected object, got array" }
+
+let resultsQ = GraphQL.query { results.{{... on User {{ name }}}} }
+
+resultsOf(value: String!): String! {
+  shown {
+    resultsQ.decode(answer(value)).map { r =>
+      case (r) {
+        u: User! => u.name
+        else => "another"
+      }
+    }.join(", ")
+  }
+}
+
+assert { resultsOf(`[{"__typename": "User", "name": "ann"}, {"__typename": "Post"}]`) == "ann, another" }
+assert { resultsOf("[]") == "" }
+assert { resultsOf(`{"__typename": "User", "name": "ann"}`) == "raised results: expected array, got object" }
+assert { resultsOf(`[{"__typename": "Post"}, [{"__typename": "Post"}]]`) == "raised results[1]: expected object, got array" }
+assert { resultsOf("[null]") == "raised results[0]: null is not allowed for Result!" }
+
+let maybeResultsQ = GraphQL.query { maybeResults.{{... on User {{ name }}}} }
+
+maybeResultsOf(value: String!): String! {
+  shown {
+    let decoded = maybeResultsQ.decode(answer(value))
+    if (decoded == null) {
+      "null"
+    } else {
+      decoded.map { r =>
+        case (r) {
+          null => "null"
+          u: User! => u.name
+          else => "another"
+        }
+      }.join(", ")
+    }
+  }
+}
+
+assert { maybeResultsOf("null") == "null" }
+assert { maybeResultsOf(`[null, {"__typename": "User", "name": "ann"}]`) == "null, ann" }
+assert { maybeResultsOf("[null, 3]") == "raised maybeResults[1]: expected object, got number" }
+
+let bestQ = GraphQL.query { users.{{best.{{... on User {{ name }}}}}} }
+
+bestOf(value: String!): String! {
+  shown {
+    bestQ.decode(answer(value)).map { u =>
+      if (u.best == null) { "none" } else { "some" }
+    }.join(", ")
+  }
+}
+
+assert { bestOf(`[{"best": null}, {"best": {"__typename": "User", "name": "ann"}}]`) == "none, some" }
+assert { bestOf(`[{"best": null}, {"best": []}]`) == "raised users[1].best: expected object, got array" }
+
+# --- a chain, each field before its last an object
+
+let nickQ = GraphQL.query { maybe.nick }
+
+nickOf(value: String!): String! { shown { toString(nickQ.decode(answer(value))) } }
+
+assert { nickOf(`{"nick": "bo"}`) == "bo" }
+assert { nickOf(`{"nick": null}`) == "null" }
+assert { nickOf("null") == "null" }
+assert { nickOf("3") == "raised maybe: expected object, got number" }
+assert { nickOf("[]") == "raised maybe: expected object, got array" }
+assert { nickOf(`[{"nick": "bo"}]`) == "raised maybe: expected object, got array" }
+assert { nickOf(`{"nick": ["bo"]}`) == "raised maybe.nick: expected string, got array" }
+
+let innerQ = GraphQL.query { sure.inner.nick }
+
+innerOf(value: String!): String! { shown { toString(innerQ.decode(answer(value))) } }
+
+assert { innerOf(`{"inner": {"nick": "bo"}}`) == "bo" }
+assert { innerOf(`{"inner": null}`) == "null" }
+assert { innerOf("null") == "raised sure: null is not allowed for Maybe!" }
+assert { innerOf("true") == "raised sure: expected object, got boolean" }
+assert { innerOf(`{"inner": "bo"}`) == "raised sure.inner: expected object, got string" }
+
+let innerMostQ = GraphQL.query { maybe.inner.{{nick}} }
+
+innerMostOf(value: String!): String! {
+  shown { toString(innerMostQ.decode(answer(value))) }
+}
+
+assert { innerMostOf(`{"inner": {"nick": "bo"}}`) == `{{nick: "bo"}}` }
+assert { innerMostOf("null") == "null" }
+assert { innerMostOf("[]") == "raised maybe: expected object, got array" }
+assert { innerMostOf(`{"inner": []}`) == "raised maybe.inner: expected object, got array" }
+
+let tagsQ = GraphQL.query { maybe.tags }
+
+tagsOf(value: String!): String! { shown { toString(tagsQ.decode(answer(value))) } }
+
+assert { tagsOf(`{"tags": ["a"]}`) == `["a"]` }
+assert { tagsOf(`{"tags": []}`) == "[]" }
+assert { tagsOf("null") == "null" }
+assert { tagsOf("[]") == "raised maybe: expected object, got array" }
+assert { tagsOf(`{"tags": [["a"]]}`) == "raised maybe.tags[0]: expected string, got array" }
+
+# --- an enum value the schema didn't have is kept, one of another kind isn't
+
+let statusQ = GraphQL.query { me.status }
+
+statusOf(value: String!): String! {
+  shown { toString(statusQ.decode(answer(value))) }
+}
+
+assert { statusOf(`{"status": "PAUSED"}`) == "PAUSED" }
+assert { statusOf(`{"status": ["UP"]}`) == "raised me.status: expected string for enum Status, got array" }
+
+# --- numbers an Int can't hold
+
+let countQ = GraphQL.query { count }
+
+countOf(value: String!): String! { shown { toString(countQ.decode(answer(value))) } }
+
+assert { countOf("3") == "3" }
+assert { countOf("3.0") == "3" }
+assert { countOf("1.5") == `raised count: expected integral number for Int, got "1.5"` }
+assert { countOf("99999999999999999999") == "raised count: integer 99999999999999999999 is out of range for Int" }
+assert { countOf("-9223372036854775809") == "raised count: integer -9223372036854775809 is out of range for Int" }
+assert { countOf("1e30") == "raised count: integer 1e30 is out of range for Int" }
+assert { countOf("1e99999999") == "raised count: integer 1e99999999 is out of range for Int" }
+
+dataOf(data: String!): String! { shown { toString(JSON.decode(data) :: [Int!]!) } }
+
+assert { dataOf("[1, 2]") == "[1, 2]" }
+assert { dataOf("[1, 1.5]") == `raised [1]: expected integral number for Int, got "1.5"` }
+assert { dataOf("[1, 99999999999999999999]") == "raised [1]: integer 99999999999999999999 is out of range for Int" }
+
+print("every response decoded as its shape says")
