@@ -158,6 +158,23 @@ func TestJSGraphQL(t *testing.T) {
 	}
 }
 
+// testdata/response_shape asserts what decoding makes of well and wrongly
+// shaped responses. The interpreter runs the same program, so a response is
+// accepted, or refused in the same words, by both.
+func TestJSResponseShape(t *testing.T) {
+	js, err := CompileJS(context.Background(), filepath.Join("testdata", "response_shape", "main.dang"), JSOptions{})
+	require.NoError(t, err)
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	bundle := filepath.Join(t.TempDir(), "main.js")
+	require.NoError(t, os.WriteFile(bundle, []byte(js), 0o644))
+	out, err := exec.Command(node, bundle).CombinedOutput()
+	require.NoError(t, err, string(out))
+	require.Equal(t, "every response decoded as its shape says\n", string(out))
+}
+
 // Named fragments expand at compile time, so a query block's document is
 // the hand-expanded one, with a fragment's arguments read where it is
 // declared, whatever the spread's scope names alike.

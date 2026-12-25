@@ -2406,6 +2406,19 @@ function $mat(v, t, path) {
   return v;
 }
 
+// $dataInt is the number s, at path in decoded data, as an Int. One a Dang Int
+// holds and JS can't is the JS backend's to refuse; any other raises what the
+// interpreter does: that an integer is out of range (one $rat gives up on for
+// its exponent included), or that the number isn't an integer.
+function $dataInt(s, path) {
+  const n = $numInt(s);
+  if (n !== undefined) return n;
+  const r = $rat(s);
+  if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) $intRange(path, s);
+  const integral = r ? r.d === 1n : /^[+-]?[.\d]/.test(s) && !Number.isFinite(Number(s));
+  $runtimeError($matErr(path, integral ? "integer " + s + " is out of range for Int" : "expected integral number for Int, got " + $goQuote(s)));
+}
+
 function $matDecoded(v, t, path) {
   if (!v.strict) return $matRaw(v.raw, t, path, v.naming, null);
   const s = { unknown: [], parent: null };
@@ -2471,16 +2484,9 @@ function $matRaw(raw, t, path, naming, strict) {
     case "str":
       if (typeof raw !== "string") fail("expected string, got " + $dataKind(raw));
       return raw;
-    case "int": {
+    case "int":
       if (!(raw instanceof $Num)) fail("expected int, got " + $dataKind(raw));
-      const n = $numInt(raw.s);
-      if (n === undefined) {
-        const r = $rat(raw.s);
-        if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) $intRange(path, raw.s);
-        fail("expected integral number for Int, got " + $goQuote(raw.s));
-      }
-      return n;
-    }
+      return $dataInt(raw.s, path);
     case "float": {
       if (!(raw instanceof $Num)) fail("expected number, got " + $dataKind(raw));
       const f = $numFloat(raw.s);
@@ -2654,15 +2660,10 @@ function $prop(o, k) {
 // Numbers keep their JSON text until they materialize, so an Int past 2^53
 // raises instead of rounding. Decoding agrees with the interpreter's where a
 // response breaks the schema the code was checked against: a field left out
-// is null, and a null where the schema allows none raises; an enum value the
-// schema lacks is a value of the enum all the same, and a union member no
-// fragment is on a record matching no type pattern.
-
-function $gqDig(v, key) {
-  if (v == null) return null;
-  if (Array.isArray(v)) return v.map((x) => $gqDig(x, key));
-  return v instanceof Map && v.has(key) ? v.get(key) : null;
-}
+// is null, and a null where the schema allows none raises, as does a list or
+// an object where the spec, which alone says where they are, has none; an enum
+// value the schema lacks is a value of the enum all the same, and a union
+// member no fragment is on a record matching no type pattern.
 
 function $gqMat(raw, s, path) {
   if (s[0] === "!") {
@@ -2670,23 +2671,12 @@ function $gqMat(raw, s, path) {
     return $gqMat(raw, s[1], path);
   }
   if (raw == null) return null;
-  if (Array.isArray(raw) && (s[0] === "r" || s[0] === "u")) {
-    // A selection off a list reaches into each element.
-    return raw.map((x, i) => $gqMat(x, s, $joinIndex(path, i)));
-  }
   const fail = (msg) => $runtimeError($matErr(path, msg));
   if (typeof s === "string") {
     switch (s) {
-      case "i": {
+      case "i":
         if (!(raw instanceof $Num)) fail("expected int, got " + $dataKind(raw));
-        const n = $numInt(raw.s);
-        if (n === undefined) {
-          const r = $rat(raw.s);
-          if (r && r.d === 1n && r.n >= -(2n ** 63n) && r.n < 2n ** 63n) $intRange(path, raw.s);
-          fail("expected integral number for Int, got " + $goQuote(raw.s));
-        }
-        return n;
-      }
+        return $dataInt(raw.s, path);
       case "f": {
         if (!(raw instanceof $Num)) fail("expected number, got " + $dataKind(raw));
         const f = $numFloat(raw.s);
@@ -2761,10 +2751,13 @@ function $gqShape(shape, data) {
     let v = data.has("f" + i) ? data.get("f" + i) : null;
     for (let j = 0; j < keys.length; j++) {
       // A field of the chain answered null: the data is null if its type
-      // allows it, as the shape's type does then.
-      if (v == null && steps[j]) $runtimeError(steps[j][0] + ": null is not allowed for " + steps[j][1]);
+      // allows it, as the shape's type does then. Anything else there is an
+      // object.
+      const [at, nonNull] = steps[j];
+      if (v == null && nonNull) $runtimeError($matErr(at, "null is not allowed for " + nonNull));
       if (v == null) return null;
-      v = $gqDig(v, keys[j]);
+      if (!(v instanceof Map)) $runtimeError($matErr(at, "expected object, got " + $dataKind(v)));
+      v = v.has(keys[j]) ? v.get(keys[j]) : null;
     }
     return $gqMat(v, spec, path);
   }

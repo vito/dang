@@ -62,9 +62,11 @@ so it raises:
 - a null, or a field left out, where the schema allows none raises an error
   naming where it is: `users[1].name: null is not allowed for String!`; so
   does a value of the wrong kind, such as a string where an Int is due
-  (`count: expected int, got string`) or a value that isn't a list where the
-  schema says one is. Down a chain like `maybe.best.title`, a nullable field
-  answering null makes the data null.
+  (`count: expected int, got string`), a value that isn't a list where the
+  schema says one is, or a list where it says an object is
+  (`user: expected object, got array`). Down a chain like `maybe.best.title`,
+  a nullable field answering null makes the data null, and one answering
+  anything else but an object raises.
 
 The tests hold the backend to this: `tests/js_conformance.txt` lists every
 `tests/test_*.dang` and `tests/test_*` directory module with how it runs in
