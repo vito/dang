@@ -1,4 +1,4 @@
-7 inference errors:
+10 inference errors:
 
 Error 1:
 [1m[31mError:[0m this mutation is never sent: nothing reads `m`; a mutation block only describes a change: send it, `GraphQL.send(...)`
@@ -88,5 +88,44 @@ Error 7:
 [2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
  [2m 49 |   if (true) {[0m
  [2m 50 |     m = GraphQL.mutation { Mutation.deleteUser(id: "User:2") }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m this mutation is never sent: `m` is already declared in this block and keeps its first value; give this one another name
+  [2m[34m--> errors/must_use_shadowed.dang:60:3[0m
+ [2m    |[0m
+ [2m 58 |   let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }[0m
+ [2m 59 |   GraphQL.send(m)[0m
+ [2m[34m[1m 60 | [0m  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:2") }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 61 |   GraphQL.send(m)[0m
+ [2m 62 | }[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m this mutation is never sent: `m` is already declared in this block and keeps its first value; give this one another name
+  [2m[34m--> errors/must_use_shadowed.dang:67:3[0m
+ [2m    |[0m
+ [2m 65 | declaredTwiceLast: GraphQL.Mutation[Boolean!]! {[0m
+ [2m 66 |   let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }[0m
+ [2m[34m[1m 67 | [0m  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:2") }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 68 | }[0m
+ [2m 69 | [0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m field "missing" not found in Reader
+  [2m[34m--> errors/must_use_shadowed.dang:77:12[0m
+ [2m    |[0m
+ [2m 75 | failed: String! {[0m
+ [2m 76 |   let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }[0m
+ [2m[34m[1m 77 | [0m  Reader.{{missing, doc(m: m)}}.doc
+[2m                  [31m^^^^^^^[0m
+ [2m 78 | }[0m
+ [2m 79 | [0m
  [2m    |[0m
 

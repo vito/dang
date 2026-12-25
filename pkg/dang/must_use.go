@@ -182,10 +182,10 @@ type localReads struct {
 	// the block around it.
 	frame TypeScope
 	outer *localReads
-	// form is the index of the form being inferred, and last that of the
-	// last form reading each name.
-	form int
-	last map[string]int
+	// form is the index of the form being inferred, first that of the first
+	// form declaring each name, and last that of the last form reading it.
+	form        int
+	first, last map[string]int
 }
 
 type localReadsKey struct{}
@@ -196,6 +196,49 @@ func withLocalReads(ctx context.Context, env hm.Env) (context.Context, *localRea
 	outer, _ := ctx.Value(localReadsKey{}).(*localReads)
 	reads := &localReads{frame: envFrame(env), outer: outer}
 	return context.WithValue(ctx, localReadsKey{}, reads), reads
+}
+
+// declare records that form, just inferred, declared its names.
+func (r *localReads) declare(form Node) {
+	for _, name := range form.DeclaredSymbols() {
+		if _, declared := r.first[name]; !declared {
+			setIn(&r.first, name, r.form)
+		}
+	}
+}
+
+// resolve returns the frame binding name as seen from env, as resolveBinding
+// does, but for a local declared where a null check refined an outer binding
+// of its name (`if (m == null) { return }`, then `let m = ...`): its frame
+// still marks the name as a refinement, and it is the local that is read.
+func (r *localReads) resolve(env hm.Env, name string) TypeScope {
+	switch e := env.(type) {
+	case *OverlayTypeScope:
+		if frame := r.resolve(e.primary, name); frame != nil {
+			return frame
+		}
+		return r.resolve(e.lexical, name)
+	case *Type:
+		if _, bound := e.vars[name]; bound && (!e.narrowed[name] || r.declares(e, name)) {
+			return e
+		}
+		if e.Parent != nil {
+			return r.resolve(e.Parent, name)
+		}
+	}
+	return nil
+}
+
+// declares reports whether frame is that of a block being inferred that has
+// declared name.
+func (r *localReads) declares(frame TypeScope, name string) bool {
+	for ; r != nil; r = r.outer {
+		if r.frame == frame {
+			_, declared := r.first[name]
+			return declared
+		}
+	}
+	return false
 }
 
 // noteLocalRead records that s, resolved in env, is read, if it names a local
@@ -209,7 +252,7 @@ func noteLocalRead(ctx context.Context, env hm.Env, s *Symbol) {
 	if target, _ := ctx.Value(assignTargetKey{}).(Node); target == Node(s) {
 		return
 	}
-	frame := resolveBinding(env, s.Name)
+	frame := reads.resolve(env, s.Name)
 	if frame == nil {
 		return
 	}
@@ -225,11 +268,15 @@ func noteLocalRead(ctx context.Context, env hm.Env, s *Symbol) {
 // mutation that no form below it reads, going by reads. types are the forms'
 // types, nil for a form that failed. With used, the block's value is used,
 // and a `let` that is its last form is that value.
+//
+// A `let` of a name the block has declared already is skipped when the block
+// runs (see FieldDecl.Eval): the name keeps its first value, which is what
+// is read, and nothing can read the second.
 func unusedLocals(forms []Node, types []hm.Type, reads *localReads, used bool) []error {
 	var errs []error
 	for i, form := range forms {
 		decl, ok := form.(*FieldDecl)
-		if !ok || types[i] == nil || decl.Name == nil || used && i == len(forms)-1 {
+		if !ok || types[i] == nil || decl.Name == nil {
 			continue
 		}
 		kind := mustUse(types[i])
@@ -237,12 +284,21 @@ func unusedLocals(forms []Node, types []hm.Type, reads *localReads, used bool) [
 			continue
 		}
 		name := decl.Name.Name
+		if first := reads.first[name]; first < i {
+			if types[first] != nil {
+				errs = append(errs, droppedError(fmt.Errorf("%s: `%s` is already declared in this block and keeps its first value; give this one another name", neverUsed(kind), name), decl))
+			}
+			continue
+		}
 		last, read := reads.last[name]
 		read = read && last > i
+		if tail, ok := forms[len(forms)-1].(*FieldDecl); ok && used && !read {
+			read = tail.Name != nil && tail.Name.Name == name
+		}
 		for j := i + 1; j < len(forms) && !read; j++ {
 			// A form that failed may have done so before reading it: its
 			// own error is enough, if it names it at all.
-			read = types[j] == nil && slices.Contains(forms[j].ReferencedSymbols(), name)
+			read = types[j] == nil && names(forms[j], name)
 		}
 		if read {
 			continue
@@ -250,6 +306,19 @@ func unusedLocals(forms []Node, types []hm.Type, reads *localReads, used bool) [
 		errs = append(errs, droppedError(fmt.Errorf("%s: nothing reads `%s`; %s", neverUsed(kind), name, useIt(kind)), decl))
 	}
 	return errs
+}
+
+// names reports whether name is written as an expression anywhere in n,
+// whatever it is bound to there.
+func names(n Node, name string) bool {
+	found := false
+	n.Walk(func(n Node) bool {
+		if s, ok := n.(*Symbol); ok && s.Name == name {
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 // dropsBlockResult reports whether a callee of type ft can only drop what

@@ -52,4 +52,29 @@ replaced: Int! {
   1
 }
 
+# A second `let` of a name in one block is skipped when it runs: `m` keeps its
+# first value, so sending it twice sends that one twice
+declaredTwice: Boolean! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  GraphQL.send(m)
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:2") }
+  GraphQL.send(m)
+}
+
+# So is one that is the block's last form, whose value is the first's
+declaredTwiceLast: GraphQL.Mutation[Boolean!]! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:2") }
+}
+
+type Reader {
+  doc(m: GraphQL.Mutation[Boolean!]!): String! { m.document }
+}
+
+# A form with an error of its own that names it says enough: only that error
+failed: String! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  Reader.{{missing, doc(m: m)}}.doc
+}
+
 print(innerLet)

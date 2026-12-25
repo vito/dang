@@ -572,6 +572,7 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 					}
 				}
 			}
+			reads.declare(form)
 			// Propagate guard-clause narrowings to subsequent forms: if a
 			// conditional's branch diverges (raise/return/break/continue),
 			// the opposite branch's refinements are guaranteed to hold.
