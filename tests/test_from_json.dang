@@ -85,6 +85,17 @@ let decodedElems = [JSON.decode("1"), JSON.decode("2")] :: [Int!]!
 assert { decodedElems[1] == 2 }
 assert { JSON.encode(JSON.decode("{\"a\": [1]}")) == "{\"a\":[1]}" }
 
+# An integer too big for an Int is out of range, and not taken for a fraction.
+let intError(data: String!): String! {
+  toString(JSON.decode(data) :: Map[Int!]!) rescue {
+    e: Error! => e.message
+  }
+}
+
+assert { intError("{\"n\": 1.5}") == "[\"n\"]: expected integral number for Int, got \"1.5\"" }
+assert { intError("{\"n\": 99999999999999999999}") == "[\"n\"]: integer 99999999999999999999 is out of range for Int" }
+assert { intError("{\"n\": -1e30}") == "[\"n\"]: integer -1e30 is out of range for Int" }
+
 # A list of untyped decode results compares its elements by their data.
 let rawItems = [JSON.decode("1"), JSON.decode("2"), JSON.decode("1")]
 assert { rawItems.contains(JSON.decode("2")) }

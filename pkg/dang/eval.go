@@ -1479,7 +1479,7 @@ func graphQLIntResultToValue(raw any, path string) (Value, error) {
 	}
 	val, err := decodedNumberToInt(DataNumber(num))
 	if err != nil {
-		return nil, materializeError(path, "expected integral number for Int, got %q", num.String())
+		return nil, materializeError(path, "%s", err)
 	}
 	return IntValue{Val: val}, nil
 }

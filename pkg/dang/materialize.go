@@ -3,6 +3,7 @@ package dang
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -1318,7 +1319,7 @@ func materializeDecoded(ctx context.Context, scope ValueScope, raw any, target h
 		}
 		val, err := decodedNumberToInt(num)
 		if err != nil {
-			return nil, materializeDeferredError(path, "expected integral number for Int, got %q", num.String())
+			return nil, materializeDeferredError(path, "%s", err)
 		}
 		return IntValue{Val: val}, nil
 	}
@@ -1846,20 +1847,33 @@ func isPrimitiveScalar(mod *Type) bool {
 	}
 }
 
+// decodedNumberToInt reads num as an Int. Its errors tell an integer an Int
+// can't hold from a number that is no integer.
 func decodedNumberToInt(num DataNumber) (int, error) {
 	rat, ok := new(big.Rat).SetString(num.String())
+	if !ok {
+		// Rat gives up on huge exponents: such a number, too big even for a
+		// Float, is an integer all the same.
+		if _, err := num.Float64(); errors.Is(err, strconv.ErrRange) {
+			return 0, intRangeError(num)
+		}
+	}
 	if !ok || !rat.IsInt() {
-		return 0, fmt.Errorf("not an integer")
+		return 0, fmt.Errorf("expected integral number for Int, got %q", num.String())
 	}
 	bigInt := rat.Num()
 	if !bigInt.IsInt64() {
-		return 0, fmt.Errorf("integer out of range")
+		return 0, intRangeError(num)
 	}
 	i64 := bigInt.Int64()
 	if int64(int(i64)) != i64 {
-		return 0, fmt.Errorf("integer out of range")
+		return 0, intRangeError(num)
 	}
 	return int(i64), nil
+}
+
+func intRangeError(num DataNumber) error {
+	return fmt.Errorf("integer %s is out of range for Int", num.String())
 }
 
 func joinFieldPath(path, field string) string {
