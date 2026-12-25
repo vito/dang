@@ -34,6 +34,14 @@ func TestMustUseInScripts(t *testing.T) {
 			src:  "pub add(n: String!): String! {\n  let m = GraphQL.mutation { Mutation.addUser(name: n).{{name}} }\n  n\n}",
 			want: "this mutation is never sent: nothing reads `m`",
 		},
+		"unused under an inner let of its name": {
+			src:  "pub add(n: String!): String! {\n  let m = GraphQL.mutation { Mutation.removeUser(name: \"x\") }\n  if (true) { let m = \"inner\"; print(m) }\n  n\n}",
+			want: "this mutation is never sent: nothing reads `m`",
+		},
+		"a query unused under an inner let of its name": {
+			src:  "pub add(n: String!): String! {\n  let q = GraphQL.query { users.{{name}} }\n  if (true) { let q = \"inner\"; print(q) }\n  n\n}",
+			want: "this query is never fetched: nothing reads `q`",
+		},
 		"rescued": {
 			src:  "pub add(n: String!): String! {\n  GraphQL.mutation { Mutation.addUser(name: n).{{name}} } rescue null\n  n\n}",
 			want: "this mutation is never sent: its value is dropped here",

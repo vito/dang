@@ -550,7 +550,9 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 		// when the block's does (must_use.go).
 		blockDropped := isDropped(ctx, b)
 		types := make([]hm.Type, len(forms))
+		ctx, reads := withLocalReads(ctx, newEnv)
 		for i, form := range forms {
+			reads.form = i
 			if inferer, ok := form.(hm.Inferer); ok {
 				dropped := i < len(forms)-1 || blockDropped
 				formCtx := ctx
@@ -577,7 +579,7 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 				applyNarrowings(ctx, newEnv, conditionalExitNarrowings(cond, newEnv))
 			}
 		}
-		for _, err := range unusedLocals(ctx, forms, types, !blockDropped) {
+		for _, err := range unusedLocals(forms, types, reads, !blockDropped) {
 			errs.Add(err)
 		}
 

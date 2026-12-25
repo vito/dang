@@ -174,11 +174,58 @@ func droppedError(err error, n Node) error {
 	return located
 }
 
+// localReads records which of a block's own locals its forms read, as they
+// are inferred: a read is of the binding its name resolves to, so one of an
+// inner binding of the same name isn't recorded here.
+type localReads struct {
+	// frame is where the block declares its locals, and outer the reads of
+	// the block around it.
+	frame TypeScope
+	outer *localReads
+	// form is the index of the form being inferred, and last that of the
+	// last form reading each name.
+	form int
+	last map[string]int
+}
+
+type localReadsKey struct{}
+
+// withLocalReads records the reads of the locals declared in env, a block's
+// scope, by what is inferred with the context returned.
+func withLocalReads(ctx context.Context, env hm.Env) (context.Context, *localReads) {
+	outer, _ := ctx.Value(localReadsKey{}).(*localReads)
+	reads := &localReads{frame: envFrame(env), outer: outer}
+	return context.WithValue(ctx, localReadsKey{}, reads), reads
+}
+
+// noteLocalRead records that s, resolved in env, is read, if it names a local
+// of an enclosing block. The target of a plain assignment (`c = v`) isn't:
+// that replaces what the local held without reading it.
+func noteLocalRead(ctx context.Context, env hm.Env, s *Symbol) {
+	reads, _ := ctx.Value(localReadsKey{}).(*localReads)
+	if reads == nil {
+		return
+	}
+	if target, _ := ctx.Value(assignTargetKey{}).(Node); target == Node(s) {
+		return
+	}
+	frame := resolveBinding(env, s.Name)
+	if frame == nil {
+		return
+	}
+	for ; reads != nil; reads = reads.outer {
+		if reads.frame == frame {
+			setIn(&reads.last, s.Name, reads.form)
+			return
+		}
+	}
+}
+
 // unusedLocals refuses each `let` of forms, a block's, holding a query or a
-// mutation that no other form of the block reads. types are
-// the forms' types, nil for a form that failed. With used, the block's
-// value is used, and a `let` that is its last form is that value.
-func unusedLocals(ctx context.Context, forms []Node, types []hm.Type, used bool) []error {
+// mutation that no form below it reads, going by reads. types are the forms'
+// types, nil for a form that failed. With used, the block's value is used,
+// and a `let` that is its last form is that value.
+func unusedLocals(forms []Node, types []hm.Type, reads *localReads, used bool) []error {
 	var errs []error
 	for i, form := range forms {
 		decl, ok := form.(*FieldDecl)
@@ -190,47 +237,19 @@ func unusedLocals(ctx context.Context, forms []Node, types []hm.Type, used bool)
 			continue
 		}
 		name := decl.Name.Name
-		read := false
-		for j, other := range forms {
-			if j != i && slices.Contains(other.ReferencedSymbols(), name) && !onlyAssigns(other, name) {
-				read = true
-				break
-			}
+		last, read := reads.last[name]
+		read = read && last > i
+		for j := i + 1; j < len(forms) && !read; j++ {
+			// A form that failed may have done so before reading it: its
+			// own error is enough, if it names it at all.
+			read = types[j] == nil && slices.Contains(forms[j].ReferencedSymbols(), name)
 		}
-		if !read {
-			errs = append(errs, droppedError(fmt.Errorf("%s: nothing reads `%s`; %s", neverUsed(kind), name, useIt(kind)), decl))
+		if read {
+			continue
 		}
+		errs = append(errs, droppedError(fmt.Errorf("%s: nothing reads `%s`; %s", neverUsed(kind), name, useIt(kind)), decl))
 	}
 	return errs
-}
-
-// onlyAssigns reports whether n names name only as the target of plain
-// assignments (`c = v`) whose values don't read it: a reassignment replaces
-// what name held without reading it, so it doesn't use the value held.
-func onlyAssigns(n Node, name string) bool {
-	assigned, read := false, false
-	var visit func(Node) bool
-	visit = func(n Node) bool {
-		if read {
-			return false
-		}
-		switch x := n.(type) {
-		case *Reassignment:
-			if target, ok := x.Target.(*Symbol); ok && target.Name == name && x.Modifier == "=" {
-				assigned = true
-				x.Value.Walk(visit)
-				return false
-			}
-		case *Symbol:
-			if x.Name == name {
-				read = true
-				return false
-			}
-		}
-		return true
-	}
-	n.Walk(visit)
-	return assigned && !read
 }
 
 // dropsBlockResult reports whether a callee of type ft can only drop what

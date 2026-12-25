@@ -1,0 +1,92 @@
+7 inference errors:
+
+Error 1:
+[1m[31mError:[0m this mutation is never sent: nothing reads `m`; a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_shadowed.dang:7:3[0m
+ [2m    |[0m
+ [2m  5 | [0m
+ [2m  6 | innerLet: Int! {[0m
+ [2m[34m[1m  7 | [0m  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  8 |   if (true) {[0m
+ [2m  9 |     let m = "inner"[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m this query is never fetched: nothing reads `q`; a query block only describes a read: run it, `GraphQL.run(...)`
+  [2m[34m--> errors/must_use_shadowed.dang:16:3[0m
+ [2m    |[0m
+ [2m 14 | [0m
+ [2m 15 | innerLetQuery: Int! {[0m
+ [2m[34m[1m 16 | [0m  let q = GraphQL.query { users.{{name}} }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 17 |   if (true) {[0m
+ [2m 18 |     let q = "inner"[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m this mutation is never sent: nothing reads `m`; a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_shadowed.dang:25:3[0m
+ [2m    |[0m
+ [2m 23 | [0m
+ [2m 24 | blockParameter: Int! {[0m
+ [2m[34m[1m 25 | [0m  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 26 |   ["inner"].each { m => print(m) }[0m
+ [2m 27 |   1[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m this query is never fetched: nothing reads `q`; a query block only describes a read: run it, `GraphQL.run(...)`
+  [2m[34m--> errors/must_use_shadowed.dang:31:3[0m
+ [2m    |[0m
+ [2m 29 | [0m
+ [2m 30 | functionParameter: String! {[0m
+ [2m[34m[1m 31 | [0m  let q = GraphQL.query { users.{{name}} }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 32 |   let show(q: String!): String! { q }[0m
+ [2m 33 |   show(q: "inner")[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m this mutation is never sent: nothing reads `m`; a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_shadowed.dang:37:3[0m
+ [2m    |[0m
+ [2m 35 | [0m
+ [2m 36 | field: String! {[0m
+ [2m[34m[1m 37 | [0m  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 38 |   {{m: "inner", copy: m}}.copy[0m
+ [2m 39 | }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m this mutation is never sent: nothing reads `m`; a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_shadowed.dang:43:3[0m
+ [2m    |[0m
+ [2m 41 | outerParameter(m: String!): Int! {[0m
+ [2m 42 |   print(m)[0m
+ [2m[34m[1m 43 | [0m  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 44 |   1[0m
+ [2m 45 | }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m this mutation is never sent: nothing reads `m`; a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_shadowed.dang:48:3[0m
+ [2m    |[0m
+ [2m 46 | [0m
+ [2m 47 | replaced: Int! {[0m
+ [2m[34m[1m 48 | [0m  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 49 |   if (true) {[0m
+ [2m 50 |     m = GraphQL.mutation { Mutation.deleteUser(id: "User:2") }[0m
+ [2m    |[0m
+

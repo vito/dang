@@ -1,0 +1,55 @@
+# A query or a mutation nothing reads is an error, whatever else has its name:
+# reading an inner `let`, a parameter or a field of the same name isn't reading
+# it, and nor is replacing it.
+import Test
+
+innerLet: Int! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  if (true) {
+    let m = "inner"
+    print(m)
+  }
+  1
+}
+
+innerLetQuery: Int! {
+  let q = GraphQL.query { users.{{name}} }
+  if (true) {
+    let q = "inner"
+    print(q)
+  }
+  1
+}
+
+blockParameter: Int! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  ["inner"].each { m => print(m) }
+  1
+}
+
+functionParameter: String! {
+  let q = GraphQL.query { users.{{name}} }
+  let show(q: String!): String! { q }
+  show(q: "inner")
+}
+
+field: String! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  {{m: "inner", copy: m}}.copy
+}
+
+outerParameter(m: String!): Int! {
+  print(m)
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  1
+}
+
+replaced: Int! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  if (true) {
+    m = GraphQL.mutation { Mutation.deleteUser(id: "User:2") }
+  }
+  1
+}
+
+print(innerLet)

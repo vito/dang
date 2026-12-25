@@ -1538,6 +1538,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		t = readNarrowed(ctx, env, s.Name, s, t)
 		t = hm.ResolveWeak(t)
 		noteTopRead(ctx, env, s.Name, s)
+		noteLocalRead(ctx, env, s)
 		noteSessionRead(ctx, env, s, t)
 		if s.AutoCall {
 			var err error

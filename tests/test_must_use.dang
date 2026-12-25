@@ -1,0 +1,114 @@
+import Test
+
+# A query or a mutation held in a local must be read there (see
+# errors/must_use_shadowed): any read of that local will do, however deep, and
+# whatever else has its name. Reading a mutation's document sends nothing.
+
+let docOf[r](m: GraphQL.Mutation[r]!): String! { m.document }
+
+let deletes = "mutation Mutation($v0: ID!) { f0: deleteUser(id: $v0) }"
+
+# In a nested block
+nestedBlock: String! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  if (true) {
+    ["a"].map { x => m.document }.join(",")
+  } else {
+    "unread"
+  }
+}
+
+assert { nestedBlock == deletes }
+
+nestedQuery: Boolean! {
+  let q = GraphQL.query { users.{{name}} }
+  if (true) { GraphQL.run(q).length > 0 } else { false }
+}
+
+assert { nestedQuery }
+
+# Beside a block that shadows it, before or after the inner `let`
+besideShadow: String! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  let inner = if (true) {
+    let m = "inner"
+    m
+  } else {
+    ""
+  }
+  "${inner}: ${docOf(m)}"
+}
+
+assert { besideShadow == "inner: ${deletes}" }
+
+shadowedByItself: String! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  if (true) {
+    let m = docOf(m)
+    m
+  } else {
+    ""
+  }
+}
+
+assert { shadowedByItself == deletes }
+
+# In a nested function, or a default of its parameters
+nestedFunction: String! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  let doc(suffix: String!): String! { m.document + suffix }
+  doc("!")
+}
+
+assert { nestedFunction == deletes + "!" }
+
+parameterDefault: String! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  let doc(n: GraphQL.Mutation[Boolean!]! = m): String! { n.document }
+  doc
+}
+
+assert { parameterDefault == deletes }
+
+# As an argument inside a selection
+type Reader {
+  pub name = "reader"
+
+  doc(m: GraphQL.Mutation[Boolean!]!): String! { m.document }
+}
+
+selectionArgument: String! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  Reader.{{name, doc(m: m)}}.doc
+}
+
+assert { selectionArgument == deletes }
+
+# On the right of an assignment that replaces it
+replaced: Boolean! {
+  let same(m: GraphQL.Mutation[Boolean!]!): GraphQL.Mutation[Boolean!]! { m }
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  m = same(m)
+  true
+}
+
+assert { replaced }
+
+# As the value of its block
+returned: GraphQL.Mutation[Boolean!]! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+}
+
+assert { docOf(returned) == deletes }
+
+# Declared over a parameter of the same name and type, checked for null
+overChecked(m: GraphQL.Mutation[Boolean!]): String! {
+  if (m == null) {
+    return "none"
+  }
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:2") }
+  if (true) { docOf(m) } else { "" }
+}
+
+assert { overChecked(null) == "none" }
+assert { overChecked(returned) == deletes }
