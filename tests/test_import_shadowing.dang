@@ -76,8 +76,16 @@ let localSearchName = case (localSearchResult) {
 }
 assert { localSearchName == "Whiskers" }
 
-testSearchResults: [Test.SearchResult!]! = Test.search(query: "John")
-assert { testSearchResults != null }
+testSearchResult: Test.SearchResult! = Test.featured
+let testSearchName = case (testSearchResult) {
+  u: Test.User! => u.name
+  p: Test.Post! => p.title
+}
+assert { testSearchName == "Jane Smith" }
 
-otherSearchResults: [Other.SearchResult!]! = Other.search(query: "Jane")
-assert { otherSearchResults != null }
+otherSearchResult: Other.SearchResult! = Other.featured
+let otherSearchName = case (otherSearchResult) {
+  u: Other.User! => u.name
+  p: Other.Post! => p.title
+}
+assert { otherSearchName == "Jane Smith" }

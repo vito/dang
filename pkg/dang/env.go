@@ -414,9 +414,10 @@ func gqlOutputTypeRefToTypeNode(mod TypeScope, ref *introspection.TypeRef, expec
 		if err != nil {
 			return nil, err
 		}
-		// Lists of objects use GraphQLListType (not directly iterable)
-		// Lists of scalars use regular ListType (iterable)
-		if ref.OfType.IsObject() {
+		// Lists of objects, interfaces and unions use GraphQLListType (not
+		// directly iterable). Lists of scalars and enums use regular
+		// ListType (iterable).
+		if ref.OfType.IsComposite() {
 			return GraphQLListType{inner}, nil
 		}
 		return ListType{inner}, nil

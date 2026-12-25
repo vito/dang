@@ -36,7 +36,7 @@ Error 3:
  [2m[34m[1m 32 | [0mlet urlShouldFail: URL! = Test.homepage
 [2m                                 [31m^^^^^^^^^^^^^[0m
  [2m 33 | let nodeShouldFail: Node = Test.node(id: "User:1")[0m
- [2m 34 | let searchShouldFail: [SearchResult!]! = Test.search(query: "John")[0m
+ [2m 34 | let searchShouldFail: SearchResult! = Test.featured[0m
  [2m    |[0m
 
 
@@ -49,19 +49,19 @@ Error 4:
  [2m 32 | let urlShouldFail: URL! = Test.homepage[0m
  [2m[34m[1m 33 | [0mlet nodeShouldFail: Node = Test.node(id: "User:1")
 [2m                                  [31m^^^^^^^^^^^^^^^^^^^^^^^[0m
- [2m 34 | let searchShouldFail: [SearchResult!]! = Test.search(query: "John")[0m
+ [2m 34 | let searchShouldFail: SearchResult! = Test.featured[0m
  [2m 35 | [0m
  [2m    |[0m
 
 
 Error 5:
-[1m[31mError:[0m cannot use [Test.SearchResult!]! as [SearchResult!]!
-  [2m[34m--> errors/import_shadowing_local_distinct.dang:34:42[0m
+[1m[31mError:[0m cannot use Test.SearchResult! as SearchResult!
+  [2m[34m--> errors/import_shadowing_local_distinct.dang:34:39[0m
  [2m    |[0m
  [2m 32 | let urlShouldFail: URL! = Test.homepage[0m
  [2m 33 | let nodeShouldFail: Node = Test.node(id: "User:1")[0m
- [2m[34m[1m 34 | [0mlet searchShouldFail: [SearchResult!]! = Test.search(query: "John")
-[2m                                                [31m^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m[34m[1m 34 | [0mlet searchShouldFail: SearchResult! = Test.featured
+[2m                                             [31m^^^^^^^^^^^^^[0m
  [2m 35 | [0m
  [2m    |[0m
 

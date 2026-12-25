@@ -1,0 +1,18 @@
+# A GraphQL list of an interface or union is one query, like a list of objects:
+# not a list until its elements' fields are selected.
+
+import Test
+
+let count(xs: [Node!]!): Int! { xs.length }
+
+let length = nodes.length
+let first = nodes[0]
+let declared: [SearchResult!]! = search(query: "John")
+let passed = count(nodes)
+
+let returned: [Node!]! { nodes }
+
+let matched = case (nodes) {
+  xs: [Node!]! => xs.length
+  else => 0
+}
