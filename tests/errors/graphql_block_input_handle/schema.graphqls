@@ -1,0 +1,68 @@
+directive @expectedType(name: String!) on ARGUMENT_DEFINITION | INPUT_FIELD_DEFINITION
+
+type Query {
+  me: User!
+  greeting(input: Greeting!): String!
+  maybeGreeting(input: Greeting): String!
+  greetings(inputs: [Greeting!]!): String!
+  letter(input: Letter!): String!
+  search(filter: Filter!): String!
+  owned(input: Owned!): String!
+  note(input: Note!): String!
+}
+
+type Mutation {
+  greet(input: Greeting!): String!
+  greetAll(inputs: [Greeting!]!): String!
+  post(input: Letter): String!
+  annotate(input: Note!): String!
+}
+
+interface Node {
+  id: ID!
+}
+
+type User implements Node {
+  id: ID!
+}
+
+input Greeting {
+  user: ID @expectedType(name: "User")
+  text: String!
+}
+
+"A handle within an input within a list."
+input Letter {
+  title: String!
+  parts: [[Greeting]!]
+}
+
+"A recursive input, whose handle is beyond its own type."
+input Filter {
+  not: Filter
+  any: [Filter!]
+  text: String
+  by: By
+}
+
+input By {
+  filter: Filter
+  users: [ID!] @expectedType(name: "User")
+}
+
+input Owned {
+  node: ID @expectedType(name: "Node")
+}
+
+"Recursive too, and only data: an ID the schema doesn't read as an object."
+input Note {
+  text: String!
+  author: ID
+  replies: [Note!]
+  meta: Meta
+}
+
+input Meta {
+  note: Note
+  tags: [String!]
+}

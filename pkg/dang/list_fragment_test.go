@@ -36,7 +36,7 @@ func (c *scriptedClient) MakeRequest(_ context.Context, req *graphql.Request, re
 
 // runScripted runs body with a schema imported as Test that client answers for,
 // and returns what it prints.
-func runScripted(t *testing.T, sdl, body string, client *scriptedClient) (string, error) {
+func runScripted(t *testing.T, sdl, body string, client graphql.Client) (string, error) {
 	t.Helper()
 	dir := writeFiles(t, map[string]string{
 		"schema.graphqls": sdl,

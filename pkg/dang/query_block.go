@@ -36,6 +36,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -157,6 +158,8 @@ func queryError(n SourceLocatable, format string, args ...any) error {
 type queryBuilder struct {
 	plan *queryPlan
 	env  hm.Env
+	// inputs are the import's input object types by name (see inputObject).
+	inputs map[string]*introspection.Type
 }
 
 // buildQueryPlan checks a query block's body, inferred already, and builds
@@ -685,10 +688,8 @@ func (b *queryBuilder) fieldText(w *strings.Builder, n SourceLocatable, field *F
 		if !ok {
 			continue
 		}
-		// Encoding a handle as a variable would fetch its ID, where the
-		// block only describes a request.
-		if t := argumentType(v); gqlChainType(t) != nil {
-			return queryError(v, "a %s's arguments must be data, not GraphQL handles, and this is a %s: pass it to a call outside the block", b.block(), FormatType(t))
+		if err := b.checkArgument(f, p, v); err != nil {
+			return err
 		}
 		idx := len(b.plan.vars)
 		b.plan.vars = append(b.plan.vars, queryVar{node: v, field: field, typ: gqlTypeString(p.TypeRef)})
@@ -700,13 +701,102 @@ func (b *queryBuilder) fieldText(w *strings.Builder, n SourceLocatable, field *F
 	return nil
 }
 
+// checkArgument refuses arg, passed for f's parameter p, where p takes a
+// GraphQL handle or an input object that can hold one: encoding a handle as a
+// variable would fetch its ID, where the block only describes a request.
+//
+// The schema's parameter decides, not arg's own type: that may be known only
+// later (`let last = null`, assigned a handle after the block) or not be a
+// handle at all (an object of the program's implementing the interface p
+// takes), and an input's doesn't say what it was built with. Only an argument
+// written as null or [] holds nothing for certain.
+func (b *queryBuilder) checkArgument(f *introspection.Field, p introspection.InputValue, arg Node) error {
+	path, handle := b.handleIn(p)
+	if handle == "" || isEmptyLiteral(arg) {
+		return nil
+	}
+	if len(path) > 1 {
+		return queryError(arg, "a %s's arguments must be data, and a %s.%s may hold a GraphQL handle (%s takes a %s.%s), whatever this one holds: call %s outside the block",
+			b.block(), b.plan.api, gqlNamed(p.TypeRef), strings.Join(path, "."), b.plan.api, handle, f.Name)
+	}
+	t := argumentType(arg)
+	if gqlChainType(t) == nil {
+		return queryError(arg, "a %s's arguments must be data, and %s takes a GraphQL handle, a %s.%s, which this %s is not: call %s outside the block, with a handle",
+			b.block(), p.Name, b.plan.api, handle, FormatType(t), f.Name)
+	}
+	return queryError(arg, "a %s's arguments must be data, not GraphQL handles, and this is a %s: pass it to a call outside the block", b.block(), FormatType(t))
+}
+
+// handleIn finds a GraphQL handle that p takes: an ID the schema reads as an
+// object (@expectedType), or one in a field of an input object, through lists
+// and further inputs, which may be recursive. It returns the names leading to
+// the nearest, p's first, and the handle's schema type, or "" when p takes only
+// data.
+func (b *queryBuilder) handleIn(p introspection.InputValue) (path []string, handle string) {
+	type input struct {
+		introspection.InputValue
+		path []string
+	}
+	queue := []input{{p, []string{p.Name}}}
+	seen := map[string]bool{}
+	for len(queue) > 0 {
+		in := queue[0]
+		queue = queue[1:]
+		named := gqlNamed(in.TypeRef)
+		if expected := in.Directives.ExpectedType(); named == "ID" && expected != "" && !gqlIsLeaf(b.plan.schema, expected) {
+			return in.path, expected
+		}
+		t := b.inputObject(named)
+		if t == nil || seen[named] {
+			continue
+		}
+		seen[named] = true
+		for _, f := range t.InputFields {
+			queue = append(queue, input{f, append(slices.Clip(in.path), f.Name)})
+		}
+	}
+	return nil, ""
+}
+
+// inputObject returns the import's input object type name, or nil. They are
+// indexed, as a schema may have thousands, each naming many others (a filter
+// for every table).
+func (b *queryBuilder) inputObject(name string) *introspection.Type {
+	if b.inputs == nil {
+		b.inputs = map[string]*introspection.Type{}
+		for _, t := range b.plan.schema.Types {
+			if t.Kind == introspection.TypeKindInputObject {
+				b.inputs[t.Name] = t
+			}
+		}
+	}
+	return b.inputs[name]
+}
+
+// isEmptyLiteral reports whether n is written as a value holding nothing:
+// null, [], or a list of those.
+func isEmptyLiteral(n Node) bool {
+	n = unwrapGrouped(uncoerced(n))
+	list, ok := n.(*List)
+	if !ok {
+		return isNullLiteral(n)
+	}
+	for _, el := range list.Elements {
+		if !isEmptyLiteral(el) {
+			return false
+		}
+	}
+	return true
+}
+
 // argumentType is the type of what a call's argument passes, rather than of
-// the parameter the Coerce around it makes it.
+// the parameter the Coerce around it makes it. What a binding's type was left
+// to later uses to say (see hm.WeakCell) is what they have said.
 func argumentType(arg Node) hm.Type {
 	if c, ok := arg.(*Coerce); ok && c.argType != nil {
-		return c.argType
+		return hm.ResolveWeak(c.argType)
 	}
-	return uncoerced(arg).GetInferredType()
+	return hm.ResolveWeak(uncoerced(arg).GetInferredType())
 }
 
 // selectionSet writes the fields and fragments selected off a value of

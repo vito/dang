@@ -1,0 +1,68 @@
+# A query or mutation block takes no input object that can hold a GraphQL handle
+# (an ID field with @expectedType), which would have to be fetched to describe
+# the request. The input's type decides, whatever this one holds and however it
+# was made. Each error names the field a handle can be in.
+
+import Test
+
+let ann = me
+let captured = Greeting(user: ann, text: "hi")
+
+let held = GraphQL.query { greeting(input: captured) }
+
+let built = GraphQL.query { greeting(input: Greeting(user: ann, text: "hi")) }
+
+let record = GraphQL.query { greeting(input: {{user: ann, text: "hi"}}) }
+
+# With no handle in it
+let omitted = GraphQL.query { greeting(input: Greeting(text: "hi")) }
+let nulled = GraphQL.query { greeting(input: Greeting(user: null, text: "hi")) }
+let textOnly = GraphQL.query { greeting(input: {{text: "hi"}}) }
+
+let maybe: Greeting = null
+let optional = GraphQL.query { maybeGreeting(input: maybe) }
+
+# In a list, or an input within one
+let listed = GraphQL.query { greetings(inputs: [Greeting(text: "hi")]) }
+let within = GraphQL.query { letter(input: Letter(title: "hi", parts: [[captured]])) }
+let noParts = GraphQL.query { letter(input: {{title: "hi", parts: []}}) }
+
+# Beyond a type that holds itself
+let recursive = GraphQL.query { search(filter: Filter(not: Filter(text: "hi"))) }
+
+let node = GraphQL.query { owned(input: Owned(node: ann)) }
+
+fragment Hello on Query {{hello: greeting(input: captured)}}
+let spread = GraphQL.query { Test.{{...Hello}} }
+
+let sent = GraphQL.mutation { Mutation.greet(input: captured) }
+let sentRecord = GraphQL.mutation { Mutation.greet(input: {{text: "hi"}}) }
+let sentAll = GraphQL.mutation { Mutation.{{all: greetAll(inputs: [captured])}} }
+let posted = GraphQL.mutation { Mutation.post(input: Letter(title: "hi")) }
+
+# A binding whose uses say it is such an input
+documents: [String!]! {
+  let last = null
+  let seen = []
+  let read = [captured].map { g =>
+    let one = GraphQL.query { maybeGreeting(input: last) }
+    let all = GraphQL.mutation { Mutation.greetAll(inputs: seen) }
+    last = g
+    seen += [g]
+    one.document + all.document
+  }
+  read
+}
+
+# An input of data only is fine, and so is no input at all, or a call
+let reply = Note(text: "yes", author: "User:1")
+let data = GraphQL.query {
+  note(input: Note(text: "hi", replies: [reply], meta: {{tags: ["a"]}}))
+}
+let dataRecord = GraphQL.mutation { Mutation.annotate(input: {{text: "hi"}}) }
+let none = GraphQL.query {
+  {{a: maybeGreeting, b: maybeGreeting(input: null), c: greetings(inputs: [])}}
+}
+let noneSent = GraphQL.mutation { Mutation.{{post(input: null), greetAll(inputs: [])}} }
+
+called: String! { greeting(input: captured) }

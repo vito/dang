@@ -43,3 +43,46 @@ let fine = GraphQL.query { user(id: known).{{name}} }
 let fineToo = GraphQL.mutation { Mutation.{{remove(id: known), maybeGreet(user: null)}} }
 
 called: String! { greeting(user: ann) }
+
+# A binding declared null or [] holds nothing yet, but may by the next time the
+# block is evaluated: it is the type its uses give it, as if annotated
+documents: [String!]! {
+  let last = null
+  let seen = []
+  let deep = []
+  let read = [ann].map { u =>
+    let one = GraphQL.query { maybeGreeting(user: last) }
+    let all = GraphQL.mutation { Mutation.greetAll(users: seen) }
+    let nested = GraphQL.query { maybeGrid(users: deep) }
+    last = u
+    seen += [u]
+    deep += [[u]]
+    one.document + all.document + nested.document
+  }
+  read
+}
+
+# As may one nothing is ever assigned to
+let never = null
+let unassigned = GraphQL.query { maybeGreeting(user: never) }
+
+# Written as null or [], an argument holds no handle
+let empty = GraphQL.query {
+  {{
+    a: greetings(users: []),
+    b: maybeGrid(users: null),
+    c: maybeGrid(users: [null, ([])])
+  }}
+}
+let emptyToo = GraphQL.mutation { Mutation.{{greetAll(users: []), maybeGreet(user: (null))}} }
+
+# An object declared here that implements a schema's interface is no handle, and
+# no ID either
+type Local implements Node {
+  id: ID! = "x"
+
+  owner: User! = me
+}
+
+let local = GraphQL.query { label(node: Local) }
+let localToo = GraphQL.mutation { Mutation.touch(node: Local) }

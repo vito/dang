@@ -261,7 +261,7 @@ q.document
 - the body is a **selection from an import**, `Demo.{{ ... }}`, whose fields are the import's root fields, and where named fragments on its `Query` type spread; a **chain** from a root field to a selection or a leaf, `user(id: x).{{ name }}`; or a **record** of those
 - every root field is a field of **one document**, aliased `f0`, `f1`, …, so the query is one request
 - arguments are ordinary expressions, evaluated when the block is, and sent as **variables**: the document is the same every time
-- arguments are **data**, not GraphQL objects: a field whose `ID` argument the schema reads as an object (`@expectedType`) takes one in an ordinary call, which fetches its ID, but not in a block
+- arguments are **data**, not GraphQL objects: a field whose `ID` argument the schema reads as an object (`@expectedType`) takes one in an ordinary call, which fetches its ID, but not in a block. Nor does a block take an input object whose type has such a field, at any depth, even one left out or null: the schema's parameter decides, not the value. All it takes for either is an argument written as `null` or `[]`, not a local holding one
 - it only describes: computing with the data in it (`users.{{ name }}.length`), statements, and an object without a selection are compile errors
 - a `GraphQL.Query` holds its `api` (the import), `document`, `variables` (JSON), the `request` a host sends, and `decode(response)`, which makes its data of a response, raising a `GraphQLError` for an error in it
 

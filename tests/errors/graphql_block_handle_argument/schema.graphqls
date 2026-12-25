@@ -7,6 +7,8 @@ type Query {
   user(id: ID!): User
   greeting(user: ID! @expectedType(name: "User")): String!
   greetings(users: [ID!]! @expectedType(name: "User")): [String!]!
+  maybeGreeting(user: ID @expectedType(name: "User")): String!
+  maybeGrid(users: [[ID!]] @expectedType(name: "User")): String!
   label(node: ID! @expectedType(name: "Node")): String!
 }
 

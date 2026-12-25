@@ -1,4 +1,4 @@
-12 inference errors:
+16 inference errors:
 
 Error 1:
 [1m[31mError:[0m a query block's arguments must be data, not GraphQL handles, and this is a Test.User!: pass it to a call outside the block
@@ -153,5 +153,85 @@ Error 12:
 [2m                                             [31m^^^^^^[0m
  [2m 40 | [0m
  [2m 41 | # Data is fine, plain IDs and null included, and so is a handle in a call[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m a query block's arguments must be data, not GraphQL handles, and this is a Test.User: pass it to a call outside the block
+  [2m[34m--> errors/graphql_block_handle_argument/main.dang:67:54[0m
+ [2m    |[0m
+ [2m 65 | # As may one nothing is ever assigned to[0m
+ [2m 66 | let never = null[0m
+ [2m[34m[1m 67 | [0mlet unassigned = GraphQL.query { maybeGreeting(user: never) }
+[2m                                                            [31m^^^^^[0m
+ [2m 68 | [0m
+ [2m 69 | # Written as null or [], an argument holds no handle[0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m a query block's arguments must be data, and node takes a GraphQL handle, a Test.Node, which this Local! is not: call label outside the block, with a handle
+  [2m[34m--> errors/graphql_block_handle_argument/main.dang:87:41[0m
+ [2m    |[0m
+ [2m 85 | }[0m
+ [2m 86 | [0m
+ [2m[34m[1m 87 | [0mlet local = GraphQL.query { label(node: Local) }
+[2m                                               [31m^^^^^[0m
+ [2m 88 | let localToo = GraphQL.mutation { Mutation.touch(node: Local) }[0m
+ [2m 89 | [0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m a mutation block's arguments must be data, and node takes a GraphQL handle, a Test.Node, which this Local! is not: call touch outside the block, with a handle
+  [2m[34m--> errors/graphql_block_handle_argument/main.dang:88:56[0m
+ [2m    |[0m
+ [2m 86 | [0m
+ [2m 87 | let local = GraphQL.query { label(node: Local) }[0m
+ [2m[34m[1m 88 | [0mlet localToo = GraphQL.mutation { Mutation.touch(node: Local) }
+[2m                                                              [31m^^^^^[0m
+ [2m 89 | [0m
+ [2m    |[0m
+
+
+Error 16:
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m a query block's arguments must be data, not GraphQL handles, and this is a Test.User: pass it to a call outside the block
+  [2m[34m--> errors/graphql_block_handle_argument/main.dang:54:51[0m
+ [2m    |[0m
+ [2m 52 |   let deep = [][0m
+ [2m 53 |   let read = [ann].map { u =>[0m
+ [2m[34m[1m 54 | [0m    let one = GraphQL.query { maybeGreeting(user: last) }
+[2m                                                         [31m^^^^[0m
+ [2m 55 |     let all = GraphQL.mutation { Mutation.greetAll(users: seen) }[0m
+ [2m 56 |     let nested = GraphQL.query { maybeGrid(users: deep) }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m a mutation block's arguments must be data, not GraphQL handles, and this is a [Test.User!]!: pass it to a call outside the block
+  [2m[34m--> errors/graphql_block_handle_argument/main.dang:55:59[0m
+ [2m    |[0m
+ [2m 53 |   let read = [ann].map { u =>[0m
+ [2m 54 |     let one = GraphQL.query { maybeGreeting(user: last) }[0m
+ [2m[34m[1m 55 | [0m    let all = GraphQL.mutation { Mutation.greetAll(users: seen) }
+[2m                                                                 [31m^^^^[0m
+ [2m 56 |     let nested = GraphQL.query { maybeGrid(users: deep) }[0m
+ [2m 57 |     last = u[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m a query block's arguments must be data, not GraphQL handles, and this is a [[Test.User!]]!: pass it to a call outside the block
+  [2m[34m--> errors/graphql_block_handle_argument/main.dang:56:51[0m
+ [2m    |[0m
+ [2m 54 |     let one = GraphQL.query { maybeGreeting(user: last) }[0m
+ [2m 55 |     let all = GraphQL.mutation { Mutation.greetAll(users: seen) }[0m
+ [2m[34m[1m 56 | [0m    let nested = GraphQL.query { maybeGrid(users: deep) }
+[2m                                                         [31m^^^^[0m
+ [2m 57 |     last = u[0m
+ [2m 58 |     seen += [u][0m
  [2m    |[0m
 

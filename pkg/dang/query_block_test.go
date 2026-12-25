@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -246,37 +247,141 @@ print(r.ann!.status)
 }
 
 // Encoding a GraphQL handle as a variable would fetch its ID, so a block
-// refuses one as an argument when it is checked: nothing runs or is sent. The
-// expressions refused are in tests/errors/graphql_block_handle_argument; this
-// counts requests, which a program can't.
+// refuses one as an argument when it is checked, and an input object that may
+// hold one: nothing runs or is sent. The expressions refused are in tests/errors,
+// graphql_block_handle_argument and graphql_block_input_handle; this counts
+// requests, which a program can't.
 func TestBlockHandleArgumentSendsNothing(t *testing.T) {
-	const sdl = `
-directive @expectedType(name: String!) on ARGUMENT_DEFINITION
-type Query {
-  me: User!
-  greeting(user: ID! @expectedType(name: "User")): String!
-  greetings(users: [ID!]! @expectedType(name: "User")): [String!]!
+	const program = `print("ran")
+let u = me
+let us = [u]
+let captured = Letter(greeting: Greeting(user: u, text: "hi"))
+type Local implements Node {
+  pub id: ID! = "x"
+  pub owner: User! = me
 }
-type Mutation {
-  greet(user: ID! @expectedType(name: "User")): String!
-  greetAll(users: [ID!]! @expectedType(name: "User")): [String!]!
+let last = null
+let seen = []
+let inputs = []
+[1, 2].each { i =>
+  let q = GraphQL.%s
+  print(q.request)
+  last = u
+  seen += [u]
+  inputs += [captured]
 }
-type User { id: ID! }
 `
 	for _, block := range []string{
 		"query { greeting(user: u) }",
 		"query { greetings(users: us) }",
 		"mutation { Mutation.greet(user: u) }",
 		"mutation { Mutation.greetAll(users: us) }",
+		// Bindings that hold no handle until the second time around.
+		"query { maybeGreeting(user: last) }",
+		"query { greetings(users: seen) }",
+		"mutation { Mutation.maybeGreet(user: last) }",
+		"mutation { Mutation.greetAll(users: seen) }",
+		"query { letters(inputs: inputs) }",
+		"mutation { Mutation.sendAll(inputs: inputs) }",
+		// A program's object is no ID, and encoding it reads its fields.
+		"query { label(node: Local) }",
+		"mutation { Mutation.touch(node: Local) }",
+		// A handle in an input.
+		"query { letter(input: captured) }",
+		"query { letter(input: Letter(greeting: Greeting(user: me, text: \"hi\"))) }",
+		"query { letter(input: {{greeting: {{user: u, text: \"hi\"}}}}) }",
+		"query { letters(inputs: [captured]) }",
+		"mutation { Mutation.send(input: captured) }",
+		"mutation { Mutation.send(input: {{greeting: {{user: u, text: \"hi\"}}}}) }",
+		"mutation { Mutation.sendAll(inputs: [captured]) }",
 	} {
 		t.Run(block, func(t *testing.T) {
 			client := &scriptedClient{}
-			out, err := runScripted(t, sdl, "print(\"ran\")\nlet u = me\nlet us = [u]\nprint(GraphQL."+block+".document)", client)
-			require.ErrorContains(t, err, "block's arguments must be data, not GraphQL handles")
+			out, err := runScripted(t, handleArgumentSchema, fmt.Sprintf(program, block), client)
+			require.ErrorContains(t, err, "block's arguments must be data, ")
 			require.Empty(t, out, "the program ran")
 			require.Zero(t, client.count, "describing a request sent one")
 		})
 	}
+}
+
+const handleArgumentSchema = `
+directive @expectedType(name: String!) on ARGUMENT_DEFINITION | INPUT_FIELD_DEFINITION
+type Query {
+  me: User!
+  greeting(user: ID! @expectedType(name: "User")): String!
+  maybeGreeting(user: ID @expectedType(name: "User")): String!
+  greetings(users: [ID!]! @expectedType(name: "User")): [String!]!
+  label(node: ID! @expectedType(name: "Node")): String!
+  letter(input: Letter!): String!
+  letters(inputs: [Letter!]!): String!
+  note(input: Note!): String!
+}
+type Mutation {
+  greet(user: ID! @expectedType(name: "User")): String!
+  maybeGreet(user: ID @expectedType(name: "User")): String!
+  greetAll(users: [ID!]! @expectedType(name: "User")): [String!]!
+  touch(node: ID! @expectedType(name: "Node")): String!
+  send(input: Letter!): String!
+  sendAll(inputs: [Letter!]!): String!
+  annotate(input: Note!): String!
+}
+interface Node { id: ID! }
+type User implements Node { id: ID! }
+input Letter { reply: Letter, greeting: Greeting! }
+input Greeting { user: ID @expectedType(name: "User"), text: String! }
+input Note { text: String!, author: ID, replies: [Note!] }
+`
+
+// What a block does take, an input of data and a literal null or [], is
+// described without a request and sent in one, and an ordinary call takes an
+// input holding a handle, whose ID it fetches.
+func TestBlockDataArgumentRequests(t *testing.T) {
+	const (
+		note     = `query Query($v0: Note!) { f0: note(input: $v0) }`
+		annotate = `mutation Mutation($v0: Note!) { f0: annotate(input: $v0) }`
+		none     = `query Query($v0: ID, $v1: [ID!]!) { f0: maybeGreeting(user: $v0) f1: greetings(users: $v1) }`
+		me       = `query Query {me{id}}`
+		letter   = `query Query {letter(input:{greeting:{text:"hi",user:"User:1"}})}`
+	)
+	client := &cannedClient{data: map[string]string{
+		note:     `{"f0": "noted"}`,
+		annotate: `{"f0": "annotated"}`,
+		none:     `{"f0": "nobody", "f1": []}`,
+		me:       `{"me": {"id": "User:1"}}`,
+		letter:   `{"letter": "sent"}`,
+	}}
+	const describe = `
+let hi = Note(text: "hi", author: "User:1", replies: [Note(text: "yes")])
+let q = GraphQL.query { note(input: hi) }
+let m = GraphQL.mutation { Mutation.annotate(input: {{text: "hi"}}) }
+let none = GraphQL.query { {{a: maybeGreeting(user: null), b: greetings(users: [])}} }
+print(q.variables)
+print(m.variables)
+print(none.variables)
+`
+	const described = `{"v0":{"text":"hi","author":"User:1","replies":[{"text":"yes"}]}}
+{"v0":{"text":"hi"}}
+{"v0":null,"v1":[]}
+`
+	out, err := runScripted(t, handleArgumentSchema, describe, client)
+	require.NoError(t, err)
+	require.Equal(t, described, out)
+	require.Empty(t, client.requests, "describing a request sent one")
+
+	out, err = runScripted(t, handleArgumentSchema, describe+`
+print(GraphQL.run(q))
+print(GraphQL.send(m))
+print(GraphQL.run(none).a)
+print(letter(input: Letter(greeting: Greeting(user: me, text: "hi"))))
+`, client)
+	var sent []string
+	for _, req := range client.requests {
+		sent = append(sent, req.Query)
+	}
+	require.Equal(t, []string{note, annotate, none, me, letter}, sent)
+	require.NoError(t, err)
+	require.Equal(t, described+"noted\nannotated\nnobody\nsent\n", out)
 }
 
 // A query block holds a selection, and the checker says so.
