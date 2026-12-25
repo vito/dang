@@ -1,0 +1,58 @@
+# A field default without an annotation is checked for the constructor's
+# signature and again with the type's body. One reading an operation as data is
+# refused once, whether what holds the operation is declared below the type
+# (Early) or above it (Late), and so is each error beside it.
+import Test
+
+type Early {
+  pub text = toString(asks)
+
+  pub interpolated = "${[asks]}"
+
+  pub json = toString(JSON.encode(sends))
+
+  pub yaml = toString(YAML.encode(sends))
+
+  pub same = asks == asks
+
+  # Its own member holds the operation here, and not the outer name.
+  let plain = GraphQL.query { serverInfo.version }
+
+  pub shadowing = toString([plain])
+}
+
+let plain = 1
+
+let asks: Asks! = Asks
+
+let sends: Sends! = Sends
+
+type Asks {
+  pub q = GraphQL.query { serverInfo.version }
+}
+
+type Sends {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+}
+
+type Late {
+  pub text = toString(Asks)
+
+  pub interpolated = "${[asks]}"
+
+  pub json = toString(JSON.encode(Sends))
+
+  pub yaml = toString(YAML.encode(sends))
+
+  pub same = asks == asks
+
+  type Nested {
+    pub text = toString(asks)
+  }
+}
+
+type Unrelated {
+  size: Int! = "big"
+}
+
+print(Early.text)

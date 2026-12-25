@@ -249,6 +249,9 @@ func operationWithin(t hm.Type, vis Visibility, seen map[*Type]bool) hm.Type {
 // (verb's %s is t), when it is or holds a GraphQL operation (see above).
 // Text reads only public fields; anything else reads `let` fields too.
 func opaqueRead(ctx context.Context, verb string, t hm.Type, n Node) error {
+	if inferringProvisionally(ctx) {
+		return nil
+	}
 	vis := PrivateVisibility
 	switch verb {
 	case verbToString, verbPrint, verbInterpolate:
@@ -267,7 +270,7 @@ func opaqueRead(ctx context.Context, verb string, t hm.Type, n Node) error {
 // opaqueComparison refuses comparing an operation with ==, or !=: they
 // would compare the requests, not the data. A null test is not this.
 func opaqueComparison(ctx context.Context, left Node, lt hm.Type, right Node, rt hm.Type) error {
-	if isNullLiteral(left) || isNullLiteral(right) {
+	if isNullLiteral(left) || isNullLiteral(right) || inferringProvisionally(ctx) {
 		return nil
 	}
 	later := false

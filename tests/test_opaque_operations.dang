@@ -36,4 +36,76 @@ assert { Early.json == toString(JSON.encode(Plain)) }
 assert { Early.same }
 assert { !Early.document }
 
+# A field default reads the type's own members, not what the names they shadow
+# hold outside it, wherever that is declared (see
+# errors/operation_in_field_default.dang).
+let above: Asks! = Asks
+
+type Shadows {
+  let above = 1 + 1
+
+  let below = 1 + 2
+
+  pub text = toString(above)
+
+  pub interpolated = "${below}"
+
+  pub json = toString(JSON.encode(above))
+
+  pub yaml = toString(YAML.encode(below))
+
+  pub same = above == below
+
+  pub known = toString(typed)
+
+  let typed = 1 + 3
+}
+
+let below: Asks! = Asks
+
+# Its type is known from the start.
+let typed: GraphQL.Query[String!]! = GraphQL.query { serverInfo.version }
+
+assert { Shadows.text == "2" }
+assert { Shadows.interpolated == "3" }
+assert { Shadows.json == "2" }
+assert { Shadows.yaml == toString(YAML.encode(3)) }
+assert { !Shadows.same }
+assert { Shadows.known == "4" }
+
+# Everything outside a type in a body is inferred before it.
+let inBody: String! {
+  type Local {
+    let above = 1 + 1
+
+    pub text = toString(above)
+  }
+  Local.text
+}
+
+assert { inBody == "2" }
+
+# So does a type declared in it.
+type Nests {
+  type Asks {
+    pub n = 1 + 1
+  }
+
+  pub text = toString(Asks)
+
+  pub interpolated = "${[Asks]}"
+
+  pub json = toString(JSON.encode(Asks))
+
+  pub yaml = toString(YAML.encode(Asks))
+
+  pub same = Asks == Asks
+}
+
+assert { Nests.text == "Asks(n: 2)" }
+assert { Nests.interpolated == "[Asks(n: 2)]" }
+assert { Nests.json == "{\"n\":2}" }
+assert { Nests.yaml == toString(YAML.encode({{n: 2}})) }
+assert { Nests.same }
+
 print("opaque operation tests passed!")

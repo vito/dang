@@ -132,7 +132,13 @@ func (f *FunctionBase) inferFunctionArguments(ctx context.Context, env hm.Env, f
 	return f.inferFunctionArgumentsWith(ctx, env, fresh, (*FieldDecl).Infer)
 }
 
+// declareFunctionSignatureArguments is inferFunctionArguments for a signature
+// declared ahead of its body. A default without an annotation is inferred only
+// for its type, before the members of a type body it is written in are in scope:
+// its names may mean something else there. The body's inference infers it again,
+// where they are, and makes its checks (see withProvisionalInference).
 func (f *FunctionBase) declareFunctionSignatureArguments(ctx context.Context, env hm.Env, fresh hm.Fresher) ([]Keyed[*hm.Scheme], []Keyed[[]*DirectiveApplication], map[string]string, error) {
+	ctx = withProvisionalInference(ctx)
 	return f.inferFunctionArgumentsWith(ctx, env, fresh, func(arg *FieldDecl, ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 		t, err := arg.DeclareSignature(ctx, env, fresh)
 		var unready *unreadyFragmentError

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"weak"
@@ -105,16 +106,24 @@ fragment Shape on Row {{v: empty(1)}}`, "Cell can't implement Slot[Shape!]"},
 // declares is refused each time it is imported, never cached as compiled: the
 // read is checked again with the module, not with its importer.
 func TestLateOperationFieldWithImportCache(t *testing.T) {
-	lib := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(lib, "a.dang"), []byte("type Shows {\n  text: String! { toString(Asks) }\n}\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(lib, "b.dang"), []byte("let none: GraphQL.Query[String!] = null\n\ntype Asks {\n  pub q = none\n}\n"), 0o600))
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "main.dang"), []byte("import Lib\n"), 0o600))
-	ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Lib", DangModuleDir: lib})
-	ctx = WithDangModuleCache(ctx, &sync.Map{})
-	for range 2 {
-		_, err := RunDir(ctx, dir, false)
-		require.ErrorContains(t, err, "cannot convert Asks! to text: "+opaqueQuery)
+	for name, reader := range map[string]string{
+		"method":        "text: String! { toString(asks) }",
+		"field default": "pub text = toString(asks)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			lib := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(lib, "a.dang"), []byte("type Shows {\n  "+reader+"\n}\n"), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(lib, "b.dang"), []byte("let none: GraphQL.Query[String!] = null\n\nlet asks: Asks! = Asks\n\ntype Asks {\n  pub q = none\n}\n"), 0o600))
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "main.dang"), []byte("import Lib\n"), 0o600))
+			ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Lib", DangModuleDir: lib})
+			ctx = WithDangModuleCache(ctx, &sync.Map{})
+			for range 2 {
+				_, err := RunDir(ctx, dir, false)
+				require.Error(t, err)
+				require.Equal(t, 1, strings.Count(err.Error(), "cannot convert Asks! to text: "+opaqueQuery), err)
+			}
+		})
 	}
 }
 

@@ -1539,6 +1539,9 @@ func (previews *nestedPreviews) settle() {
 type lateChecks struct {
 	checks []func() error
 	made   bool
+	// provisional is set for code that is inferred again, which is when its
+	// checks are made (see withProvisionalInference).
+	provisional bool
 }
 
 type lateChecksKey struct{}
@@ -1556,10 +1559,25 @@ func newLateChecks(ctx context.Context) (context.Context, *lateChecks) {
 	return context.WithValue(ctx, lateChecksKey{}, late), late
 }
 
+// withProvisionalInference is for inferring code only for its type, in a scope
+// where its names may not be bound to what they are when it runs. The code must be
+// inferred again where they are, which makes the checks that decide no type: the
+// late ones, and whether an operation is read as data (see opaqueRead). A module
+// imported in it still makes its own.
+func withProvisionalInference(ctx context.Context) context.Context {
+	return context.WithValue(ctx, lateChecksKey{}, &lateChecks{provisional: true})
+}
+
+func inferringProvisionally(ctx context.Context) bool {
+	late := lateChecksFrom(ctx)
+	return late != nil && late.provisional
+}
+
 // checkLate has check made again once everything is inferred, or not at all
-// when what is being inferred is forgotten (see snapshotEffectSolver).
+// when what is being inferred is forgotten (see snapshotEffectSolver) or is
+// inferred again (see withProvisionalInference).
 func checkLate(ctx context.Context, check func() error) {
-	if late := lateChecksFrom(ctx); late != nil && !late.made {
+	if late := lateChecksFrom(ctx); late != nil && !late.made && !late.provisional {
 		late.checks = append(late.checks, check)
 	}
 }
