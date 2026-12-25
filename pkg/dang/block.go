@@ -1052,6 +1052,9 @@ func scopedForms(forms []Node, env hm.Env) []scopedForm {
 // variable, instead of being checked against an import, a builtin or a
 // session's earlier binding of the same name.
 //
+// A fragment is inferred before what may read its record, as soon as what its
+// own body reads is known (fragmentOrder).
+//
 // A session runs a variable's initializer where it is written, so there it
 // depends on, and is inferred against, what its names are bound to at that
 // point (session_order.go).
@@ -1069,7 +1072,6 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 	var fragments []*FragmentDecl
 	for _, n := range nodes {
 		if f, ok := n.(*FragmentDecl); ok {
-			f.beforeCondition = nil
 			fragments = append(fragments, f)
 		}
 	}
@@ -1095,6 +1097,10 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		field, ok := nodes[dep].(*FieldDecl)
 		return ok && isVar(dep) && field.Type_ == nil
 	})
+	// settled holds the forms inferred for good.
+	settled := map[int]bool{}
+	bring, end := newFragmentOrder(forms, nodes, graph.deps, settled)
+	defer end()
 	// A variable can refer to a later type. Don't let following that
 	// edge bring its inferred members into an earlier body's scope.
 	// Fragments are records inferred on demand, not type bodies.
@@ -1127,20 +1133,12 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 				break
 			}
 		}
-		// A cycle through a fragment and a type is cut at the fragment's
-		// edge to the type: a fragment selects only the type's members,
-		// which hoisting declared, while the type's methods may read the
-		// fields of the fragment's record, which only its body infers.
-		for k := 0; !cut && k+1 < len(cycle); k++ {
-			if isFragment(cycle[k]) && !isVar(cycle[k+1]) && !isFragment(cycle[k+1]) {
-				graph.removeEdge(cycle[k], cycle[k+1])
-				nodes[cycle[k]].(*FragmentDecl).beforeCondition = nodes[cycle[k+1]]
-				cut = true
-			}
-		}
-		// Otherwise it is cut at an edge into the fragment: spreading a
-		// fragment needs only its declaration. A cycle of fragments alone
-		// is the fragments' to report.
+		// Otherwise it is cut at an edge into the fragment: naming one,
+		// or spreading it, needs only its declaration, and one whose
+		// fields are needed is brought forward if it can be (see
+		// fragmentOrder), as when a type's methods take its own
+		// fragment's record. A cycle of fragments alone is the
+		// fragments' to report.
 		for k := 0; !cut && k+1 < len(cycle); k++ {
 			if !isVar(cycle[k]) && isFragment(cycle[k+1]) {
 				graph.removeEdge(cycle[k], cycle[k+1])
@@ -1163,8 +1161,6 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		for i := range types {
 			order[i] = i
 		}
-	} else {
-		order = hoistFragmentsReadBySignature(ctx, order, graph, forms)
 	}
 
 	// typesAfter[k] counts the type bodies after position k of the order.
@@ -1176,24 +1172,17 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		}
 	}
 
-	// settled holds the forms inferred for good.
-	settled := map[int]bool{}
 	for i, n := range nodes {
-		f, ok := n.(*FragmentDecl)
-		if !ok {
-			continue
+		if f, ok := n.(*FragmentDecl); ok {
+			f.waitsFor = func() (waitingFor, bool) {
+				return bring.waitsFor(i), cycleErr == nil
+			}
 		}
-		f.waitsFor = func() ([]*FieldDecl, bool) {
-			return unsettledVariables(i, graph, nodes, settled), cycleErr == nil
-		}
-		defer func() { f.waitsFor = nil }()
 	}
 	// infer infers form i, failing if it read the fields of a fragment's
 	// record before the fragment's body was inferred, though it type-checks.
 	infer := func(ctx context.Context, i int) (hm.Type, error) {
-		for _, f := range fragments {
-			f.fieldsRead = false
-		}
+		bring.start()
 		t, err := forms[i].node.Infer(ctx, forms[i].env, fresh)
 		if err == nil {
 			err = unreadyRead(forms[i].node, fragments)
@@ -1210,6 +1199,10 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		inferred := false
 		entry.at(ctx, form, func(ctx context.Context) bool {
 			t, err := infer(withTopDecl(ctx, env, form), i)
+			if err == nil && bring.triesEarly(i) {
+				// It type-checks, but maybe otherwise in its place.
+				err = errReadsUnknown
+			}
 			if err != nil && t != nil {
 				// It was bound to the type that can't be trusted.
 				unbindVariable(form, env)
@@ -1236,36 +1229,80 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 	retrying := map[int]bool{}
 	// readBy maps a variable put off to the failed type bodies reading it.
 	readBy := map[int][]string{}
-	for k, i := range order {
+	// inferType infers the type body or fragment i. A tentative failure of a
+	// fragment that may only be waiting is not reported: it is tried again.
+	inferType := func(i int, tentative bool) {
 		form, env := forms[i].node, forms[i].env
-		if !isVar(i) {
-			var t hm.Type
-			var err error
-			entry.declare(ctx, form, func(ctx context.Context) bool {
-				t, err = infer(ctx, i)
-				return err == nil
-			})
-			settled[i] = true
-			if err != nil {
-				// Preserve grouping for unrelated errors in the body.
-				if errs.repeatsSignatureError(err) {
-					errs.addTypeErrors(err)
-				} else {
-					errs.Add(err)
-				}
-				if t == nil {
-					assignFallbackType(form, env)
-				}
-				for _, dep := range graph.deps[i] {
-					// It failed reading the variable, not merely naming
-					// something else the same.
-					if retrying[dep] && strings.Contains(err.Error(), fmt.Sprintf("%q not found", graph.names[dep])) {
-						readBy[dep] = append(readBy[dep], graph.names[i])
-					}
-				}
-				continue
+		f, _ := form.(*FragmentDecl)
+		undo := snapshotEffectSolver(ctx)
+		if f != nil && tentative {
+			f.readsUnknown = func() bool { return bring.readsUnknown(f) }
+			defer func() { f.readsUnknown = nil }()
+		}
+		var t hm.Type
+		var err error
+		entry.declare(ctx, form, func(ctx context.Context) bool {
+			t, err = infer(ctx, i)
+			return err == nil
+		})
+		if f != nil {
+			if err != nil && tentative && bring.waits(i, err) {
+				undo()
+				f.inferred, f.failed = false, false
+				return
 			}
-			lastT = t
+			if err == nil {
+				bring.noteNeeds(f)
+			}
+		}
+		settled[i] = true
+		if err != nil {
+			// Preserve grouping for unrelated errors in the body.
+			if errs.repeatsSignatureError(err) {
+				errs.addTypeErrors(err)
+			} else {
+				errs.Add(err)
+			}
+			if t == nil {
+				assignFallbackType(form, env)
+			}
+			for _, dep := range graph.deps[i] {
+				// It failed reading the variable, not merely naming
+				// something else the same.
+				if retrying[dep] && strings.Contains(err.Error(), fmt.Sprintf("%q not found", graph.names[dep])) {
+					readBy[dep] = append(readBy[dep], graph.names[i])
+				}
+			}
+			return
+		}
+		lastT = t
+	}
+	if bring != nil {
+		bring.infer = func(i int) {
+			if isVar(i) {
+				if cycleErr == nil {
+					inferVar(i, true)
+				}
+				return
+			}
+			inferType(i, true)
+		}
+	}
+	for k, i := range order {
+		if settled[i] {
+			continue
+		}
+		if isFragment(i) {
+			bring.try(ctx, i)
+			continue
+		}
+		bring.before(ctx, i)
+		if !isVar(i) {
+			inferType(i, false)
+			continue
+		}
+		if settled[i] {
+			// A fragment reads it.
 			continue
 		}
 		// Once one is put off, so are the variables after it, which may
@@ -1282,7 +1319,8 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		}
 	}
 	for _, i := range retry {
-		inferred := inferVar(i, false)
+		bring.before(ctx, i)
+		inferred := settled[i] || inferVar(i, false)
 		field, ok := forms[i].node.(*FieldDecl)
 		if len(readBy[i]) == 0 || !ok || !inferred {
 			continue
@@ -1298,6 +1336,16 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 			"`%s` is read by the body of %s, but its initializer needs a type's body inferred first; %s, so its type is known before",
 			field.Name.Name, strings.Join(readBy[i], ", "), hint), node))
 	}
+	// Nothing is left for the remaining fragments to wait for.
+	for i := range types {
+		if !isFragment(i) || settled[i] {
+			continue
+		}
+		bring.before(ctx, i)
+		if !settled[i] {
+			inferType(i, false)
+		}
+	}
 	return lastT, cycleErr
 }
 
@@ -1305,7 +1353,9 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 // it was inferred to have, in parentheses; nothing if that isn't known.
 func annotationExample(s *FieldDecl) string {
 	if t := s.GetInferredType(); t != nil && len(t.FreeTypeVar()) == 0 {
-		return fmt.Sprintf(" (`%s: %s = ...`)", s.Name.Name, t)
+		// Only a record's type is shown with braces, single ones.
+		written := strings.NewReplacer("{", "{{", "}", "}}").Replace(t.String())
+		return fmt.Sprintf(" (`%s: %s = ...`)", s.Name.Name, written)
 	}
 	return ""
 }
@@ -1321,34 +1371,6 @@ func unbindVariable(form Node, env hm.Env) {
 		frame.Remove(field.Name.Name)
 		setIn(&frame.pending, field.Name.Name, true)
 	}
-}
-
-// unsettledVariables lists the variables that fragment i, or a fragment it
-// spreads, reads and that have no type yet: neither an annotation nor, being
-// in settled, an inferred one.
-func unsettledVariables(i int, graph *slotDepGraph, nodes []Node, settled map[int]bool) []*FieldDecl {
-	var vars []*FieldDecl
-	seen := map[int]bool{}
-	var visit func(int)
-	visit = func(i int) {
-		if seen[i] {
-			return
-		}
-		seen[i] = true
-		for _, dep := range graph.deps[i] {
-			switch n := nodes[dep].(type) {
-			case *FragmentDecl:
-				visit(dep)
-			case *FieldDecl:
-				if n.Type_ == nil && !settled[dep] && !seen[dep] {
-					seen[dep] = true
-					vars = append(vars, n)
-				}
-			}
-		}
-	}
-	visit(i)
-	return vars
 }
 
 // nestedPreviews belongs to one group of sibling type declarations (across
@@ -1414,198 +1436,6 @@ func (previews *nestedPreviews) settle() {
 		}
 		pending = failed
 	}
-}
-
-// hoistFragmentsReadBySignature moves fragments up the order, ahead of the
-// type bodies and variables that read their records through the declared
-// types of what they name: a function returning or taking a fragment's
-// record (in a list, say, or as a type argument), an annotated variable, a
-// type's constructor, or the members and statics of a type declared in
-// Dang. Such a reference names the function, not the fragment, so no edge
-// orders the two, yet reading the record's fields needs the fragment's body
-// inferred first, wherever it is declared.
-//
-// The fragment moves with what it needs that is placed after the reader
-// (its condition, say), in their order, and only when none of them may
-// need what they would move ahead of: a form one of them names (but for a
-// variable with an annotation, whose type is declared already), as a type
-// body naming another type reads its members with no edge recording it, or
-// a Dang type a fragment's condition reaches through declared members,
-// whose inferred members a nested selection may read. That rules out a
-// type's own fragment, which only naming it puts first (see the cycle cuts
-// above), and a name that a parameter or local of the reader shadows, as
-// references are names, not resolved bindings. Everything else keeps its
-// place.
-func hoistFragmentsReadBySignature(ctx context.Context, order []int, graph *slotDepGraph, forms []scopedForm) []int {
-	fragments := map[*Type]int{}
-	for i, f := range forms {
-		if d, ok := f.node.(*FragmentDecl); ok && d.Alias != nil {
-			fragments[d.Alias] = i
-		}
-	}
-	if len(fragments) == 0 {
-		return order
-	}
-	// declaredAt maps the types the forms declare to their forms.
-	declaredAt := map[*Type]int{}
-	for i, f := range forms {
-		if _, ok := f.node.(*FragmentDecl); ok {
-			continue
-		}
-		scope, ok := f.env.(TypeScope)
-		if !ok {
-			continue
-		}
-		for _, name := range f.node.DeclaredSymbols() {
-			if t, found := scope.LocalNamedType(name); found {
-				if mod, ok := t.(*Type); ok {
-					declaredAt[mod] = i
-				}
-			}
-		}
-	}
-
-	order = slices.Clone(order)
-	pos := make([]int, len(forms))
-	place := func() {
-		for k, i := range order {
-			pos[i] = k
-		}
-	}
-	place()
-
-	declared := map[string]int{}
-	for i, f := range forms {
-		for _, name := range f.node.DeclaredSymbols() {
-			if _, dup := declared[name]; !dup {
-				declared[name] = i
-			}
-		}
-	}
-
-	// annotated reports whether form i is a variable whose type its
-	// annotation has already declared, so that nothing reading it needs its
-	// initializer inferred. What the type itself reaches is checked below.
-	annotated := func(i int) bool {
-		field, ok := forms[i].node.(*FieldDecl)
-		return ok && field.Type_ != nil
-	}
-
-	// moving returns fragment f and what it needs that is placed at or
-	// after position at, in order, when they can all move ahead of it; nil
-	// when one of them may need something they would move ahead of: a form
-	// it names (a type body naming another type, which no edge records), or
-	// a Dang type that what it names, or a fragment's condition, reaches
-	// through declared types.
-	moving := func(f, at int) []int {
-		set := map[int]bool{f: true}
-		needs := []int{f}
-		// A later condition's signature is already available. Use it
-		// without moving the type body (and its source-order predecessors)
-		// ahead of the reader. Keep the checks for other types reached
-		// through that signature, and for the reader's own condition.
-		beforeBody := map[int]Node{}
-		for k := 0; k < len(needs); k++ {
-			n := needs[k]
-			for _, dep := range graph.deps[n] {
-				if annotated(dep) {
-					continue
-				}
-				if pos[dep] == at {
-					return nil
-				}
-				if d, ok := forms[n].node.(*FragmentDecl); ok && pos[dep] > at && graph.names[dep] == d.conditionRoot() {
-					beforeBody[n] = forms[dep].node
-					continue
-				}
-				if !set[dep] && pos[dep] >= at {
-					set[dep] = true
-					needs = append(needs, dep)
-				}
-			}
-		}
-		for _, n := range needs {
-			// A fragment already put before its condition's body doesn't
-			// need it (see beforeCondition).
-			before := beforeBody[n]
-			d, isFragment := forms[n].node.(*FragmentDecl)
-			if isFragment && before == nil {
-				before = d.beforeCondition
-			}
-			left := func(i int) bool {
-				return pos[i] >= at && !set[i] && (before == nil || forms[i].node != before)
-			}
-			reached := false
-			seen := map[*Type]bool{}
-			reach := func(t hm.Type) {
-				walkDeclaredTypes(t, seen, func(t *Type) {
-					if i, ok := declaredAt[t]; ok && left(i) {
-						reached = true
-					}
-				})
-			}
-			for _, ref := range forms[n].node.ReferencedSymbols() {
-				if i, ok := declared[ref]; ok && left(i) && !annotated(i) {
-					return nil
-				}
-				if forms[n].env == nil {
-					continue
-				}
-				if scheme, found := forms[n].env.SchemeOf(ref); found && scheme != nil {
-					t, _ := scheme.Type()
-					reach(t)
-				}
-			}
-			if isFragment {
-				cond, err := d.condition(ctx, hm.NewSimpleFresher())
-				if err != nil {
-					return nil
-				}
-				reach(cond)
-			}
-			if reached {
-				return nil
-			}
-		}
-		slices.SortFunc(needs, func(a, b int) int { return pos[a] - pos[b] })
-		return needs
-	}
-
-	for _, i := range slices.Clone(order) {
-		f := forms[i]
-		if _, ok := f.node.(*FragmentDecl); ok || f.env == nil {
-			continue
-		}
-		var read []int
-		seen := map[*Type]bool{}
-		for _, ref := range f.node.ReferencedSymbols() {
-			scheme, found := f.env.SchemeOf(ref)
-			if !found || scheme == nil {
-				continue
-			}
-			t, _ := scheme.Type()
-			walkDeclaredTypes(t, seen, func(t *Type) {
-				if dep, ok := fragments[t]; ok && !slices.Contains(read, dep) {
-					read = append(read, dep)
-				}
-			})
-		}
-		slices.SortFunc(read, func(a, b int) int { return pos[a] - pos[b] })
-		for _, dep := range read {
-			at := pos[i]
-			if pos[dep] < at {
-				continue
-			}
-			moved := moving(dep, at)
-			if moved == nil {
-				continue
-			}
-			order = slices.DeleteFunc(order, func(n int) bool { return slices.Contains(moved, n) })
-			order = slices.Insert(order, at, moved...)
-			place()
-		}
-	}
-	return order
 }
 
 // walkDeclaredTypes calls fn with each named type or record t holds: as

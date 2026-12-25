@@ -1,0 +1,79 @@
+6 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot read field "title" of Brief: the fields of fragment Brief aren't known here, as its body is checked later: it reads `Post.words`, which has no type until the body of Post is checked; annotate `Post.words` (`words: Int! = ...`), so that checking it needn't wait
+  [2m[34m--> errors/fragment_waits_for_member.dang:7:20[0m
+ [2m    |[0m
+ [2m  5 | [0m
+ [2m  6 | type Early {[0m
+ [2m[34m[1m  7 | [0m  title: String! { brief.title }
+[2m                          [31m^^^^^^^^^^^[0m
+ [2m  8 | [0m
+ [2m  9 |   boxText: String! { boxed.title }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot read field "title" of Boxed: the fields of fragment Boxed aren't known here, as its body is checked later: it reads `Box.n`, which has no type until the body of Box is checked; annotate `Box.n` (`n: Int! = ...`), so that checking it needn't wait
+  [2m[34m--> errors/fragment_waits_for_member.dang:9:22[0m
+ [2m    |[0m
+ [2m  7 |   title: String! { brief.title }[0m
+ [2m  8 | [0m
+ [2m[34m[1m  9 | [0m  boxText: String! { boxed.title }
+[2m                            [31m^^^^^^^^^^^[0m
+ [2m 10 | [0m
+ [2m 11 |   sizeText: String! { sized.title }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot read field "title" of Sized: the fields of fragment Sized aren't known here, as its body is checked later: it reads `Post.words` and `Post.at`, which have no types until the body of Post is checked; annotate `Post.words` (`words: Int! = ...`) and `Post.at` (`at: {{line: Int!, name: {{text: String!}}!}}! = ...`), so that checking it needn't wait
+  [2m[34m--> errors/fragment_waits_for_member.dang:11:23[0m
+ [2m    |[0m
+ [2m  9 |   boxText: String! { boxed.title }[0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0m  sizeText: String! { sized.title }
+[2m                             [31m^^^^^^^^^^^[0m
+ [2m 12 | [0m
+ [2m 13 |   takes(x: Bits!): Int! { x.words }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot read field "words" of Bits: the fields of fragment Bits aren't known here, as its body is checked later: it reads `Post.words`, which has no type until the body of Post is checked; annotate `Post.words` (`words: Int! = ...`), so that checking it needn't wait
+  [2m[34m--> errors/fragment_waits_for_member.dang:13:27[0m
+ [2m    |[0m
+ [2m 11 |   sizeText: String! { sized.title }[0m
+ [2m 12 | [0m
+ [2m[34m[1m 13 | [0m  takes(x: Bits!): Int! { x.words }
+[2m                                 [31m^^^^^^^[0m
+ [2m 14 | [0m
+ [2m 15 |   spread: Int! { first.{{...Bits}}.words }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot spread Bits: the fields of fragment Bits aren't known here, as its body is checked later: it reads `Post.words`, which has no type until the body of Post is checked; annotate `Post.words` (`words: Int! = ...`), so that checking it needn't wait
+  [2m[34m--> errors/fragment_waits_for_member.dang:15:26[0m
+ [2m    |[0m
+ [2m 13 |   takes(x: Bits!): Int! { x.words }[0m
+ [2m 14 | [0m
+ [2m[34m[1m 15 | [0m  spread: Int! { first.{{...Bits}}.words }
+[2m                                [31m^^^^^^^[0m
+ [2m 16 | [0m
+ [2m 17 |   secretText: String! { hidden.title }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot read field "title" of Hidden: the fields of fragment Hidden aren't known here, as its body is checked later: it reads `Post.secret`, which has no type until the body of Post is checked; annotate `Post.secret` (`let secret: Int! = ...`), so that checking it needn't wait
+  [2m[34m--> errors/fragment_waits_for_member.dang:17:25[0m
+ [2m    |[0m
+ [2m 15 |   spread: Int! { first.{{...Bits}}.words }[0m
+ [2m 16 | [0m
+ [2m[34m[1m 17 | [0m  secretText: String! { hidden.title }
+[2m                               [31m^^^^^^^^^^^^[0m
+ [2m 18 | }[0m
+ [2m 19 | [0m
+ [2m    |[0m
+

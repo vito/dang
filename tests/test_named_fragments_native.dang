@@ -303,8 +303,8 @@ let keeper: KeeperBits! = Keeper(name: "Kay", kennel: Kennel(name: "K")).{{...Ke
 assert { keeper.kennel.bark == "woof" }
 assert { Kennel(name: "K").greet("hi") == "hi" }
 
-# A fragment moves ahead of a type that doesn't read its record's fields
-# only if its condition doesn't read that type.
+# Checking a fragment before a type that uses its record doesn't bring its
+# condition's body forward, which may read that type.
 type Counter {
   pub count = [1, 2].length
 

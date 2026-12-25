@@ -337,6 +337,11 @@ type Type struct {
 	// once the record is known.
 	pendingImplements []func() error
 
+	// late are the members, by name, that have no type until the type's body
+	// is inferred, while it and the fragments beside it are (see
+	// fragment_order.go).
+	late map[string]*lateMember
+
 	// Generic types (see generics.go). typeParams are a generic type's
 	// parameters; origin and typeArgs make an instance of one, whose
 	// members are its origin's read for its arguments. instances interns an
@@ -917,6 +922,9 @@ func (e *Type) Bindings(visibility Visibility) iter.Seq2[string, *hm.Scheme] {
 		}
 	}
 	e.noteFieldRead()
+	for _, m := range e.late {
+		m.read = true
+	}
 	return func(yield func(string, *hm.Scheme) bool) {
 		seen := map[string]bool{}
 		for _, name := range e.varOrder {
@@ -1036,6 +1044,7 @@ func lookupScheme(env hm.Env, name string) (*hm.Scheme, schemeStatus) {
 			return e.instScheme(s), status
 		}
 		e.noteFieldRead()
+		e.noteMemberRead(name)
 		// A session's variable may be pending over the one it redefines
 		// (sessionEntry.reserve).
 		if e.pending[name] {
@@ -1068,6 +1077,7 @@ func (e *Type) LocalSchemeOf(name string) (*hm.Scheme, bool) {
 		return e.instScheme(s), ok
 	}
 	e.noteFieldRead()
+	e.noteMemberRead(name)
 	s, ok := e.vars[name]
 	return s, ok
 }

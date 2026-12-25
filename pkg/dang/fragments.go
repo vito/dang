@@ -171,19 +171,20 @@ type FragmentDecl struct {
 	// hoistErr is the error declaring its name when it was hoisted, which
 	// Infer doesn't report again.
 	hoistErr error
-	// beforeCondition is set to the type declaration naming the fragment
-	// when it is also the fragment's condition (or on the way to it), so
-	// that the fragment is inferred before the type's body: it then sees
-	// only the members hoisting declared (see
-	// inferTypeBodiesAndVariablesResilient).
-	beforeCondition Node
 	// fieldsRead is set when something reads the alias's fields before they
-	// are known (see Type.noteFieldRead).
+	// are known (see Type.noteFieldRead), or, while waitsFor is set, at all.
 	fieldsRead bool
-	// waitsFor returns the variables the body waits to be inferred, for
-	// messages, and whether there is an order to wait in at all. Set while
-	// type bodies and variables are inferred.
-	waitsFor func() (vars []*FieldDecl, ordered bool)
+	// readsUnknown, set when the body is tried before all it may read is
+	// inferred, reports whether it read something that isn't: it then has
+	// no type yet, even if it type-checks.
+	readsUnknown func() bool
+	// needs is what the body read, once inferred.
+	needs fragmentNeeds
+	// waitsFor returns a function listing what the body waits for from now
+	// on, for messages (see fragmentOrder.waitsFor), and whether there is an
+	// order to wait in at all. Set while type bodies and variables are
+	// inferred.
+	waitsFor func() (waiting waitingFor, ordered bool)
 }
 
 var _ Node = (*FragmentDecl)(nil)
@@ -314,9 +315,10 @@ func (t *Type) awaitsFields() bool {
 	return t.fragment != nil && t.pendingImplements != nil
 }
 
-// noteFieldRead records that t's fields are being read, if they aren't known.
+// noteFieldRead records that t's fields are being read, if they aren't known
+// or the bodies beside the fragment's are being inferred (see fragmentNeeds).
 func (t *Type) noteFieldRead() {
-	if t.awaitsFields() {
+	if t.fragment != nil && (t.awaitsFields() || t.fragment.waitsFor != nil) {
 		t.fragment.fieldsRead = true
 	}
 }
@@ -326,13 +328,16 @@ func (t *Type) noteFieldRead() {
 type unreadyFragmentError struct {
 	what      string // what can't be done
 	fragments []*FragmentDecl
-	waitsFor  []*FieldDecl
+	waitsFor  []waitingFor
 	// ordered is set once type bodies and variables are inferred, in some
 	// order; until then only signatures are.
 	ordered bool
 	// defaultOf is the field without an annotation whose default was
 	// inferred for a constructor's signature, if one was.
 	defaultOf *FieldDecl
+	// cause is how a copy of a fragment's body failed, which is what to say
+	// unless the body reads a member that has no type yet.
+	cause error
 }
 
 // newUnreadyFragmentError reports that what can't be done because it reads the
@@ -347,24 +352,20 @@ func newUnreadyFragmentError(what string, fragments ...*FragmentDecl) error {
 		if f.waitsFor == nil {
 			continue
 		}
-		vars, ordered := f.waitsFor()
+		waiting, ordered := f.waitsFor()
 		if !ordered {
 			return &poisonedError{Name: f.Name.Name}
 		}
 		err.ordered = true
-		for _, v := range vars {
-			if !slices.Contains(err.waitsFor, v) {
-				err.waitsFor = append(err.waitsFor, v)
-			}
-		}
+		err.waitsFor = append(err.waitsFor, waiting)
 	}
 	return err
 }
 
-// Error says how to have the fragments inferred first when an annotation would:
-// on a variable they wait for, whose type is known by the time the message is
-// shown, though not when the error is found; or on the field whose default
-// reads them, which then waits for them.
+// Error says how to have the fragments inferred first when annotations would:
+// on the variables and members they wait for, whose types are known by the
+// time the message is shown, though not when the error is found; or on the
+// field whose default reads them, which then waits for them.
 func (e *unreadyFragmentError) Error() string {
 	names := make([]string, len(e.fragments))
 	for i, f := range e.fragments {
@@ -379,18 +380,42 @@ func (e *unreadyFragmentError) Error() string {
 	if e.defaultOf != nil && !e.ordered {
 		return fmt.Sprintf("%s; annotate `%s`, so that its default is checked later too", msg, e.defaultOf.Name.Name)
 	}
-	if len(e.waitsFor) == 0 {
+	var hints, members, owners []string
+	add := func(list *[]string, s string) {
+		if !slices.Contains(*list, s) {
+			*list = append(*list, s)
+		}
+	}
+	for _, waiting := range e.waitsFor {
+		vars, late := waiting()
+		for _, v := range vars {
+			add(&hints, fmt.Sprintf("`%s`%s", v.Name.Name, annotationExample(v)))
+		}
+		for _, m := range late {
+			add(&members, m.String())
+			add(&owners, m.owner.Named)
+			add(&hints, m.String()+m.annotationExample())
+		}
+	}
+	if e.cause != nil && len(members) == 0 {
+		return e.cause.Error()
+	}
+	it, reads := "it", "it reads"
+	if len(names) > 1 {
+		it, reads = "them", "they read"
+	}
+	switch {
+	case len(members) == 1:
+		msg += fmt.Sprintf(": %s %s, which has no type until the body of %s is checked", reads, members[0], owners[0])
+	case len(owners) == 1:
+		msg += fmt.Sprintf(": %s %s, which have no types until the body of %s is checked", reads, strings.Join(members, " and "), owners[0])
+	case len(owners) > 1:
+		msg += fmt.Sprintf(": %s %s, which have no types until the bodies of %s are checked", reads, strings.Join(members, " and "), strings.Join(owners, " and "))
+	}
+	if len(hints) == 0 {
 		return msg
 	}
-	hints := make([]string, len(e.waitsFor))
-	for i, v := range e.waitsFor {
-		hints[i] = fmt.Sprintf("`%s`%s", v.Name.Name, annotationExample(v))
-	}
-	them := "it"
-	if len(names) > 1 {
-		them = "them"
-	}
-	return fmt.Sprintf("%s; annotate %s, so that checking %s needn't wait", msg, strings.Join(hints, " and "), them)
+	return fmt.Sprintf("%s; annotate %s, so that checking %s needn't wait", msg, strings.Join(hints, " and "), it)
 }
 
 // unreadyMismatch explains why have doesn't go with want, as what (a format of
@@ -457,7 +482,7 @@ func recordsIn(t hm.Type) (found bool, unready []*Type) {
 func unreadyRead(form Node, fragments []*FragmentDecl) error {
 	var read []*FragmentDecl
 	for _, f := range fragments {
-		if f.fieldsRead {
+		if f.fieldsRead && f.Alias.awaitsFields() {
 			read = append(read, f)
 		}
 	}
@@ -573,10 +598,13 @@ func (f *FragmentDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 
 		t, err := f.Selection.inferOn(ctx, hm.NonNullType{Type: cond}, env, fresh)
 		if err != nil {
-			return nil, f.explainBeforeCondition(err)
+			return nil, err
 		}
 		if f.fieldsRead {
 			return nil, NewInferError(fmt.Errorf("fragment %s reads its own fields, which only its body says", f.Name.Name), f.Name)
+		}
+		if f.readsUnknown != nil && f.readsUnknown() {
+			return nil, errReadsUnknown
 		}
 		f.selectsFragments = len(f.Selection.InlineFragments) > 0
 		if rec, ok := unwrapNonNull(t).(*Type); ok && !f.selectsFragments {
@@ -604,24 +632,6 @@ func (f *FragmentDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		// As a block's last form, the declaration is null, as Eval says.
 		return hm.NullableTypeVariable{TypeVariable: fresh.Fresh()}, nil
 	})
-}
-
-// explainBeforeCondition says why a member the fragment's body selects may
-// be missing when the fragment was inferred before its condition's body
-// (see beforeCondition): the member's type is inferred only with the body.
-func (f *FragmentDecl) explainBeforeCondition(err error) error {
-	ie, ok := err.(*InferError)
-	if f.beforeCondition == nil || !ok || !strings.Contains(ie.Inner.Error(), "not found") {
-		return err
-	}
-	typ := "its type"
-	if names := f.beforeCondition.DeclaredSymbols(); len(names) > 0 {
-		typ = names[0]
-	}
-	c := *ie
-	c.Inner = fmt.Errorf("%w (%s names %s in its body, so %s is checked first, seeing only the members of %s whose types are written out)",
-		ie.Inner, typ, f.Name.Name, f.Name.Name, typ)
-	return &c
 }
 
 // Fragment returns the named fragment t is the type of (see FragmentDecl), or
@@ -829,7 +839,17 @@ func fieldInferError(err error, f *FieldSelection) error {
 	if errors.As(err, &ie) {
 		inner = ie.Inner
 	}
-	return NewInferError(fmt.Errorf("fragment %s: %w (at %s)", f.origin.fragment.Name.Name, inner, shortLoc(f.Loc)), f.origin.root())
+	fragment := f.origin.fragment
+	inner = fmt.Errorf("fragment %s: %w (at %s)", fragment.Name.Name, inner, shortLoc(f.Loc))
+	if fragment.waitsFor != nil && !fragment.failed && fragment.Alias.awaitsFields() {
+		// What its body reads may have no type here only.
+		var unready *unreadyFragmentError
+		if errors.As(newUnreadyFragmentError("cannot spread "+fragment.Name.Name, fragment), &unready) {
+			unready.cause = inner
+			inner = unready
+		}
+	}
+	return NewInferError(inner, f.origin.root())
 }
 
 // setMergedTypes gives the fields a merged field stands for its type, for

@@ -174,6 +174,7 @@ func scopeNames(env hm.Env) []string {
 	var names []string
 	seen := map[string]bool{}
 	add := func(scope TypeScope) {
+		defer unnotedReads(scope)()
 		for name := range scope.Bindings(PrivateVisibility) {
 			if !seen[name] && suggestableName(name) {
 				seen[name] = true
@@ -283,6 +284,7 @@ func memberNames(ctx context.Context, rec TypeScope) []string {
 		// lexical scope it overlays.
 		own = overlay.primary
 	}
+	defer unnotedReads(own)()
 	for name := range own.Bindings(PrivateVisibility) {
 		if checkMemberAccessible(ctx, rec, name) == nil {
 			add(name)
@@ -372,6 +374,7 @@ func receiverStaticNames(ctx context.Context, env hm.Env, receiver Node) []strin
 	if !ok || owner.meta == nil {
 		return nil
 	}
+	defer unnotedReads(owner.meta)()
 	var names []string
 	for name := range owner.meta.Bindings(PrivateVisibility) {
 		if suggestableName(name) && staticMemberAccessible(ctx, owner, name) {

@@ -1,0 +1,20 @@
+# A fragment whose body is wrong isn't waiting for its type's body, though that
+# infers other members: what uses its record says nothing more.
+
+type Early {
+  read(b: Bits!): Int! { b.words }
+
+  spread: Bits! { Row(1).{{...Bits}} }
+}
+
+type Row {
+  a: Int!
+
+  words: Int! = 1 + 1
+
+  pub more = 1 + 1
+}
+
+fragment Bits on Row {{words, b: nope}}
+
+print(Early.spread)

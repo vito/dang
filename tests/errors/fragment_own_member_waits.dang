@@ -1,0 +1,16 @@
+# A type's body reads its own fragment, whose member only that body infers.
+# Annotating the member is what lets it.
+
+type Pet {
+  name: String!
+
+  pub bark = "wo" + "of"
+
+  describe(p: PetBits!): String! { p.name + p.bark }
+
+  own: PetBits! { self.{{...PetBits}} }
+}
+
+fragment PetBits on Pet {{name, bark}}
+
+print(Pet("a").describe(Pet("b").{{...PetBits}}))
