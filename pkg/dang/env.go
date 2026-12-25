@@ -1,6 +1,7 @@
 package dang
 
 import (
+	"errors"
 	"fmt"
 	"iter"
 	"log/slog"
@@ -1851,6 +1852,17 @@ func (m *Type) CheckDirectiveConflict(directiveName string) []string {
 // - All interface arguments must be present
 // - Additional arguments must be optional
 func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldType hm.Type, iface, object *Type) error {
+	// mismatch says how what of the field doesn't fit, unless it can't be told
+	// yet (see unreadyMismatch).
+	mismatch := func(format string, have, want hm.Type, args ...any) error {
+		haveStr, wantStr := twinStrings(have, want)
+		what := fmt.Sprintf(format, append(args, haveStr, wantStr)...)
+		if unready := unreadyDifference(have, want); len(unready) > 0 {
+			return newUnreadyFragmentError(what, unready...)
+		}
+		return errors.New(what)
+	}
+
 	// This is schema-level compatibility, not a value handoff, so use pure
 	// subtyping (no value-level scalar coercions such as String -> ID).
 	// Both must be function types (fields in GraphQL are represented as functions)
@@ -1869,9 +1881,8 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 			// field's type is pinned by conforming: reading it through the
 			// interface is a use like any other.
 			if _, err := hm.Assignable(objectFieldType, ifaceFieldType); err != nil {
-				have, want := twinStrings(objectFieldType, ifaceFieldType)
-				return fmt.Errorf("field %q: type %s is not compatible with interface type %s",
-					fieldName, have, want)
+				return mismatch("field %q: type %s is not compatible with interface type %s",
+					objectFieldType, ifaceFieldType, fieldName)
 			}
 			return nil
 		}
@@ -1894,9 +1905,8 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 		// Compare the return type with the object field type, pinning the
 		// field's type as above.
 		if _, err := hm.Assignable(objectFieldType, ifaceRetType); err != nil {
-			have, want := twinStrings(objectFieldType, ifaceRetType)
-			return fmt.Errorf("field %q: type %s is not compatible with interface type %s",
-				fieldName, have, want)
+			return mismatch("field %q: type %s is not compatible with interface type %s",
+				objectFieldType, ifaceRetType, fieldName)
 		}
 		return nil
 	}
@@ -1911,9 +1921,8 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 	ifaceRetType := ifaceFn.Ret(false)
 
 	if !hm.IsSubtypeOf(objectRetType, ifaceRetType) {
-		have, want := twinStrings(objectRetType, ifaceRetType)
-		return fmt.Errorf("field %q: return type %s is not compatible with interface return type %s (covariance required)",
-			fieldName, have, want)
+		return mismatch("field %q: return type %s is not compatible with interface return type %s (covariance required)",
+			objectRetType, ifaceRetType, fieldName)
 	}
 
 	// Validate arguments (contravariant - object can accept more general types)
@@ -1940,9 +1949,8 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 		// This means: if interface requires String!, object can accept String or String!
 		// But if interface requires String, object must accept String (can't require String!)
 		if !hm.IsSupertypeOf(objectArgType, ifaceArgType) {
-			have, want := twinStrings(objectArgType, ifaceArgType)
-			return fmt.Errorf("field %q, argument %q: type %s is not compatible with interface type %s (contravariance required)",
-				fieldName, ifaceArg.Key, have, want)
+			return mismatch("field %q, argument %q: type %s is not compatible with interface type %s (contravariance required)",
+				objectArgType, ifaceArgType, fieldName, ifaceArg.Key)
 		}
 	}
 

@@ -1,0 +1,27 @@
+# The constructor of a type nested in another is only known once the outer
+# type's body is checked. No annotation can declare it earlier, so none is
+# suggested, though the fragment also reads a member that takes one.
+
+type Early {
+  short: String! { brief.short }
+}
+
+type Post {
+  title: String!
+
+  pub words = 1 + 1
+
+  excerpt(n: Int!): String! { title.split(" ").takeFirst(n).join(" ") }
+}
+
+type Opts {
+  self {
+    type Limit { words: Int! }
+  }
+}
+
+fragment Brief on Post {{words, short: excerpt(Opts.Limit(1).words)}}
+
+let brief: Brief! { Post("a b").{{...Brief}} }
+
+print(Early.short)

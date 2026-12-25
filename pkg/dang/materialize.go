@@ -795,6 +795,9 @@ func diagnoseAssignment(have, want hm.Type) error {
 		// have is an instance of want's generic type, for other arguments.
 		for _, s := range haveMod.Supertypes() {
 			if sm, ok := s.(*Type); ok && sm.origin == wantMod.origin {
+				if unready := unreadyDifference(sm, wantMod); len(unready) > 0 {
+					return newUnreadyFragmentError(fmt.Sprintf("cannot use %s as %s", have, want), unready...)
+				}
 				if reason := typeArgsMismatch(sm, wantMod); reason != "" {
 					return fmt.Errorf("cannot use %s as %s: it is a %s, and %s", have, want, sm, reason)
 				}

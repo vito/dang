@@ -26,25 +26,29 @@ import (
 // against the same types it would be last.
 
 // lateMember is a member of a type declared in Dang that has no type until the
-// type's body is inferred: a computed field without an annotation. An earlier
-// lookup finds nothing.
+// type's body is inferred: a computed field without an annotation, or a nested
+// type's constructor. An earlier lookup finds nothing.
 type lateMember struct {
 	owner *Type
+	name  string
+	// field declares the member, unless it is a constructor.
 	field *FieldDecl
 	// read is set when the member is looked up, whether its type is known by
 	// then or not.
 	read bool
+	// form is the index of the top-level form declaring it.
+	form int
 }
 
 func (m *lateMember) known() bool {
-	return m.owner.vars[m.field.Name.Name] != nil
+	return m.owner.vars[m.name] != nil
 }
 
 func (m *lateMember) String() string {
-	return fmt.Sprintf("`%s.%s`", m.owner.Named, m.field.Name.Name)
+	return fmt.Sprintf("`%s.%s`", m.owner.Named, m.name)
 }
 
-// annotationExample is annotationExample for the member, staying private if it
+// annotationExample is annotationExample for the field, staying private if it
 // is.
 func (m *lateMember) annotationExample() string {
 	example := annotationExample(m.field)
@@ -62,8 +66,14 @@ type waitingFor func() (vars []*FieldDecl, members []*lateMember)
 // types nested in those.
 func lateMembers(forms []Node) []*lateMember {
 	var late []*lateMember
+	var top int
+	add := func(m *lateMember) {
+		if m.form = top; !m.known() {
+			late = append(late, m)
+		}
+	}
 	var visit func(owner *Type, members []Node)
-	visitType := func(form Node) {
+	visitType := func(owner *Type, form Node) {
 		var t *Type
 		var body *Block
 		switch d := form.(type) {
@@ -74,6 +84,9 @@ func lateMembers(forms []Node) []*lateMember {
 		}
 		if t == nil || body == nil {
 			return
+		}
+		if owner != nil {
+			add(&lateMember{owner: owner, name: t.Named})
 		}
 		visit(t, formsWithoutNew(body))
 		if statics := staticForms(body); len(statics) > 0 {
@@ -87,16 +100,15 @@ func lateMembers(forms []Node) []*lateMember {
 					// Its signature failed to check, if it has no type.
 					continue
 				}
-				if m := (&lateMember{owner: owner, field: field}); !m.known() {
-					late = append(late, m)
-				}
+				add(&lateMember{owner: owner, name: field.Name.Name, field: field})
 				continue
 			}
-			visitType(form)
+			visitType(owner, form)
 		}
 	}
-	for _, form := range forms {
-		visitType(form)
+	for i, form := range forms {
+		top = i
+		visitType(nil, form)
 	}
 	return late
 }
@@ -155,6 +167,12 @@ type fragmentOrder struct {
 	// settled when each one last was: nothing changed until another is.
 	trying map[int]bool
 	tried  map[int]int
+	// awaits holds a member that each form read when last tried, and that had
+	// no type: until it does, trying again settles nothing.
+	awaits map[int]*lateMember
+	// lacking holds the errors of the forms that failed reading a fragment
+	// too early, and lack something for it.
+	lacking map[int]error
 }
 
 // newFragmentOrder returns nil when there is no fragment among forms. end undoes
@@ -167,6 +185,8 @@ func newFragmentOrder(forms []scopedForm, nodes []Node, deps map[int][]int, sett
 		settled: settled,
 		trying:  map[int]bool{},
 		tried:   map[int]int{},
+		awaits:  map[int]*lateMember{},
+		lacking: map[int]error{},
 	}
 	for i, n := range nodes {
 		if f, ok := n.(*FragmentDecl); ok {
@@ -181,7 +201,7 @@ func newFragmentOrder(forms []scopedForm, nodes []Node, deps map[int][]int, sett
 	}
 	o.late = lateMembers(nodes)
 	for _, m := range o.late {
-		setIn(&m.owner.late, m.field.Name.Name, m)
+		setIn(&m.owner.late, m.name, m)
 	}
 	return o, func() {
 		// Whatever imports the types reads them concurrently.
@@ -216,11 +236,21 @@ func (o *fragmentOrder) try(ctx context.Context, i int) {
 	if n, ok := o.tried[i]; ok && n == len(o.settled) {
 		return
 	}
+	if m := o.awaits[i]; m != nil && !m.known() {
+		return
+	}
 	o.trying[i] = true
 	defer delete(o.trying, i)
 	o.before(ctx, i)
 	o.tried[i] = len(o.settled)
 	o.infer(i)
+	delete(o.awaits, i)
+	for _, m := range o.late {
+		if m.read && !m.known() {
+			o.awaits[i] = m
+			break
+		}
+	}
 }
 
 // reads lists the unsettled forms that before tries for form i.
@@ -269,23 +299,38 @@ func (o *fragmentOrder) usesFragment(ctx context.Context, i int, seen map[int]bo
 }
 
 // held lists the fragments whose records the declared types of what form i
-// names hold.
+// names hold, or, for a type, those of what it is declared to implement. A
+// type's own implements clause counts wherever the type is reached, as it may
+// stand for what it implements there.
 func (o *fragmentOrder) held(ctx context.Context, i int) []int {
-	form := o.forms[i]
-	if form.env == nil {
-		return nil
-	}
-	seen := map[*Type]bool{}
 	var held []int
-	reach := func(t hm.Type) {
-		walkDeclaredTypes(t, seen, func(t *Type) {
-			if t.fragment == nil {
-				return
-			}
+	o.walkHeld(ctx, i, func(t *Type) {
+		if t.fragment != nil {
 			if dep, ok := o.index[t.fragment]; ok {
 				held = append(held, dep)
 			}
-		})
+		}
+	})
+	slices.Sort(held)
+	return held
+}
+
+// walkHeld calls fn with the types held looks for fragments in.
+func (o *fragmentOrder) walkHeld(ctx context.Context, i int, fn func(*Type)) {
+	form := o.forms[i]
+	if form.env == nil {
+		return
+	}
+	seen := map[*Type]bool{}
+	var visit func(t *Type)
+	reach := func(t hm.Type) { walkDeclaredTypes(t, seen, visit) }
+	visit = func(t *Type) {
+		fn(t)
+		if t.fragment == nil && t.SourceSchema == nil {
+			for _, super := range t.Supertypes() {
+				reach(super)
+			}
+		}
 	}
 	for _, ref := range form.node.ReferencedSymbols() {
 		if scheme, found := form.env.SchemeOf(ref); found && scheme != nil {
@@ -293,13 +338,20 @@ func (o *fragmentOrder) held(ctx context.Context, i int) []int {
 			reach(t)
 		}
 	}
-	if f, ok := form.node.(*FragmentDecl); ok {
-		if cond, err := f.condition(ctx, hm.NewSimpleFresher()); err == nil {
+	switch d := form.node.(type) {
+	case *FragmentDecl:
+		if cond, err := d.condition(ctx, hm.NewSimpleFresher()); err == nil {
 			reach(cond)
 		}
+	case *ObjectDecl:
+		if d.Inferred != nil {
+			reach(d.Inferred)
+		}
+	case *InterfaceDecl:
+		if d.Inferred != nil {
+			reach(d.Inferred)
+		}
 	}
-	slices.Sort(held)
-	return held
 }
 
 // spreads reports whether fragment i spreads fragment j, maybe through others.
@@ -360,32 +412,95 @@ func (o *fragmentOrder) triesEarly(i int) bool {
 	return o != nil && o.trying[i] && o.readsUnknown(nil)
 }
 
-// waits reports whether fragment i, whose body failed to type-check with err,
-// may type-check once more is inferred.
-func (o *fragmentOrder) waits(i int, err error) bool {
-	f := o.forms[i].node.(*FragmentDecl)
+// waits reports whether fragment f, whose body failed to type-check with err,
+// may type-check once more is inferred. No failure is taken to say otherwise:
+// a type's body gives more than its members' types (the constructors and
+// implements links of the types nested in it), and not finding those reads
+// nothing. If the body is wrong after all, it fails again last, and what was
+// said of its record in the meantime is dropped (unreadyFragmentError.moot).
+func (o *fragmentOrder) waits(f *FragmentDecl, err error) bool {
 	if f.Alias == nil || !f.Alias.awaitsFields() {
 		// Its name is taken, or only a check waiting for its record failed.
 		return false
 	}
-	if o.readsUnknown(f) {
-		return true
-	}
-	// Two records may differ only in that the fields of one aren't known,
-	// which nothing read.
-	var unready *unreadyFragmentError
-	if errors.As(err, &unready) {
-		for _, g := range unready.fragments {
-			if j, ok := o.index[g]; ok && g != f && !o.settled[j] {
-				return true
-			}
-		}
-	}
-	vars, _ := o.waitsFor(i)()
-	return len(vars) > 0
+	// What it read failed for good.
+	return !isPoisoned(err)
 }
 
-// noteNeeds records what fragment f, just inferred, read.
+// failed records that form i failed for good with err. A type reading a
+// fragment too early may be left without a member or a nested type's
+// constructor the fragment needs, and a variable without a type: the fragment
+// then fails for that, and what they said of it is still the error to report.
+func (o *fragmentOrder) failed(ctx context.Context, i int, err error) {
+	if o == nil {
+		return
+	}
+	switch o.forms[i].node.(type) {
+	case *FragmentDecl:
+		if len(o.lacking) > 0 {
+			o.blameLacking(ctx, i)
+		}
+	case *FieldDecl:
+		o.lacking[i] = err
+	default:
+		if slices.ContainsFunc(o.late, func(m *lateMember) bool {
+			return m.form == i && !hasKnownType(m.owner, m.name)
+		}) {
+			o.lacking[i] = err
+		}
+	}
+}
+
+// blameLacking has the errors of the lacking forms that form i names, or holds
+// in its declared types, maybe through other forms, reported even though
+// fragments fail.
+func (o *fragmentOrder) blameLacking(ctx context.Context, i int) {
+	declares := map[*Type]int{}
+	for j, form := range o.forms {
+		switch d := form.node.(type) {
+		case *ObjectDecl:
+			declares[d.Inferred] = j
+		case *ScalarDecl:
+			declares[d.Inferred] = j
+		case *FragmentDecl:
+			declares[d.Alias] = j
+		}
+	}
+	seen := map[int]bool{}
+	var visit func(int)
+	visit = func(i int) {
+		if seen[i] {
+			return
+		}
+		seen[i] = true
+		eachUnready(o.lacking[i], func(e *unreadyFragmentError) { e.misleads = true })
+		for _, dep := range o.deps[i] {
+			visit(dep)
+		}
+		o.walkHeld(ctx, i, func(t *Type) {
+			if j, ok := declares[t.Origin()]; ok {
+				visit(j)
+			}
+		})
+	}
+	visit(i)
+}
+
+// eachUnready calls fn with each unreadyFragmentError err wraps.
+func eachUnready(err error, fn func(*unreadyFragmentError)) {
+	switch e := err.(type) {
+	case *unreadyFragmentError:
+		fn(e)
+	case interface{ Unwrap() []error }:
+		for _, err := range e.Unwrap() {
+			eachUnready(err, fn)
+		}
+	case interface{ Unwrap() error }:
+		eachUnready(e.Unwrap(), fn)
+	}
+}
+
+// noteNeeds records what fragment f, just inferred for good, read.
 func (o *fragmentOrder) noteNeeds(f *FragmentDecl) {
 	f.needs = fragmentNeeds{}
 	for _, m := range o.late {

@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot use Cell! as Slot[ShapeB!]!: it is a Slot[ShapeA!], and its type argument t is ShapeA!, not ShapeB!, and a generic type's arguments must match exactly
+  [2m[34m--> errors/fragment_inherited_records_differ.dang:35:46[0m
+ [2m    |[0m
+ [2m 33 | let cell: Cell! { Cell(Row.{{...ShapeA}}) }[0m
+ [2m 34 | [0m
+ [2m[34m[1m 35 | [0mfragment Brief on Post {{short: excerpt(take(cell))}}
+[2m                                                    [31m^^^^[0m
+ [2m 36 | [0m
+ [2m 37 | let brief: Brief! { Post("a b").{{...Brief}} }[0m
+ [2m    |[0m
+

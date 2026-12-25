@@ -1181,13 +1181,15 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 	}
 	// infer infers form i, failing if it read the fields of a fragment's
 	// record before the fragment's body was inferred, though it type-checks.
-	infer := func(ctx context.Context, i int) (hm.Type, error) {
+	// warn reports its warnings, unless the attempt is to be made again.
+	infer := func(ctx context.Context, i int) (t hm.Type, warn func(), err error) {
 		bring.start()
-		t, err := forms[i].node.Infer(ctx, forms[i].env, fresh)
+		attempt, warnings := WithInferWarningSink(ctx)
+		t, err = forms[i].node.Infer(attempt, forms[i].env, fresh)
 		if err == nil {
 			err = unreadyRead(forms[i].node, fragments)
 		}
-		return t, err
+		return t, func() { warnings.forward(ctx) }, err
 	}
 
 	var lastT hm.Type
@@ -1198,7 +1200,7 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 		undo := snapshotEffectSolver(ctx)
 		inferred := false
 		entry.at(ctx, form, func(ctx context.Context) bool {
-			t, err := infer(withTopDecl(ctx, env, form), i)
+			t, warn, err := infer(withTopDecl(ctx, env, form), i)
 			if err == nil && bring.triesEarly(i) {
 				// It type-checks, but maybe otherwise in its place.
 				err = errReadsUnknown
@@ -1214,11 +1216,14 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 					undo()
 					return false
 				}
+				warn()
 				errs.Add(err)
 				assignFallbackType(form, env)
 				settled[i] = true
+				bring.failed(ctx, i, err)
 				return true
 			}
+			warn()
 			lastT, inferred = t, true
 			settled[i] = true
 			return true
@@ -1230,7 +1235,7 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 	// readBy maps a variable put off to the failed type bodies reading it.
 	readBy := map[int][]string{}
 	// inferType infers the type body or fragment i. A tentative failure of a
-	// fragment that may only be waiting is not reported: it is tried again.
+	// fragment is not reported: it may only be waiting, and is tried again.
 	inferType := func(i int, tentative bool) {
 		form, env := forms[i].node, forms[i].env
 		f, _ := form.(*FragmentDecl)
@@ -1240,21 +1245,21 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 			defer func() { f.readsUnknown = nil }()
 		}
 		var t hm.Type
+		var warn func()
 		var err error
 		entry.declare(ctx, form, func(ctx context.Context) bool {
-			t, err = infer(ctx, i)
+			t, warn, err = infer(ctx, i)
 			return err == nil
 		})
 		if f != nil {
-			if err != nil && tentative && bring.waits(i, err) {
+			if err != nil && tentative && bring.waits(f, err) {
 				undo()
 				f.inferred, f.failed = false, false
 				return
 			}
-			if err == nil {
-				bring.noteNeeds(f)
-			}
+			bring.noteNeeds(f)
 		}
+		warn()
 		settled[i] = true
 		if err != nil {
 			// Preserve grouping for unrelated errors in the body.
@@ -1266,6 +1271,7 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 			if t == nil {
 				assignFallbackType(form, env)
 			}
+			bring.failed(ctx, i, err)
 			for _, dep := range graph.deps[i] {
 				// It failed reading the variable, not merely naming
 				// something else the same.
@@ -1346,6 +1352,7 @@ func inferTypeBodiesAndVariablesResilient(ctx context.Context, types, variables 
 			inferType(i, false)
 		}
 	}
+	errs.dropPoisoned()
 	return lastT, cycleErr
 }
 

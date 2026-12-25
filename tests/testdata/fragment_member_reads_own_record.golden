@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot read field "title" of Brief: the fields of fragment Brief aren't known here, as its body is checked later; annotate `copy`, so that its default is checked later too
+  [2m[34m--> errors/fragment_member_reads_own_record.dang:7:14[0m
+ [2m    |[0m
+ [2m  5 |   title: String![0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0m  pub copy = brief.title
+[2m                    [31m^^^^^^^^^^^[0m
+ [2m  8 | }[0m
+ [2m  9 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m field "title" not found in Post
+  [2m[34m--> errors/fragment_member_reads_own_record.dang:10:26[0m
+ [2m    |[0m
+ [2m  8 | }[0m
+ [2m  9 | [0m
+ [2m[34m[1m 10 | [0mfragment Brief on Post {{title, copy}}
+[2m                                [31m^^^^^[0m
+ [2m 11 | [0m
+ [2m 12 | let brief: Brief! { Post("a b").{{...Brief}} }[0m
+ [2m    |[0m
+

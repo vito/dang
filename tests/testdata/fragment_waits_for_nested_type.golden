@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot read field "short" of Brief: the fields of fragment Brief aren't known here, as its body is checked later: it reads `Post.words` and `Opts.Limit`, which have no types until the bodies of Post and Opts are checked
+  [2m[34m--> errors/fragment_waits_for_nested_type.dang:6:20[0m
+ [2m    |[0m
+ [2m  4 | [0m
+ [2m  5 | type Early {[0m
+ [2m[34m[1m  6 | [0m  short: String! { brief.short }
+[2m                          [31m^^^^^^^^^^^[0m
+ [2m  7 | }[0m
+ [2m  8 | [0m
+ [2m    |[0m
+

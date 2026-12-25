@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m field "value": type {w: Int!}! is not compatible with interface type Late!: the fields of fragment Late aren't known here, as its body is checked later: it reads `Row.w`, which has no type until the body of Row is checked; annotate `Row.w` (`w: Int! = ...`), so that checking it needn't wait
+  [2m[34m--> errors/implements_fragment_waits.dang:5:23[0m
+ [2m    |[0m
+ [2m  3 | # wherever the fragment is declared.[0m
+ [2m  4 | [0m
+ [2m[34m[1m  5 | [0mtype Waits implements Slot[Late!] {
+[2m                             [31m^^^^[0m
+ [2m  6 |   value: {{w: Int!}}![0m
+ [2m  7 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m field "value": type {h: String!}! is not compatible with interface type Shape!
+  [2m[34m--> errors/implements_fragment_waits.dang:9:25[0m
+ [2m    |[0m
+ [2m  7 | }[0m
+ [2m  8 | [0m
+ [2m[34m[1m  9 | [0mtype Differs implements Slot[Shape!] {
+[2m                               [31m^^^^[0m
+ [2m 10 |   value: {{h: String!}}![0m
+ [2m 11 | }[0m
+ [2m    |[0m
+

@@ -319,4 +319,131 @@ type Line {
 assert { Line("d").marked == "a b" }
 assert { TakesMarked.short(markedLine) == "a b" }
 
+# A type's body also gives the types nested in it their constructors, and what
+# they implement: a fragment reading either waits for it too.
+type PassesNested {
+  limited: String! { limitedText(limitedPost) }
+
+  keyed: String! { keyedText(keyedPost) }
+
+  joined: Int! { joinedCount(joinedPost) }
+}
+
+interface HasKey[k] {
+  key: k
+}
+
+interface Named {
+  name: String!
+}
+
+type Titled {
+  title: String!
+
+  # The parameter is named like a function the fragment's argument reads.
+  excerpt(limitedPost: Int!): String! {
+    title.split(" ").takeFirst(limitedPost).join(" ")
+  }
+
+  keep[t](x: t): t { x }
+}
+
+type Opts {
+  self {
+    type Limit { words: Int! }
+
+    type Keyed implements HasKey[Int!] { key: Int! }
+
+    type A implements Named { name: String! }
+
+    type B implements Named { name: String! }
+
+    keyed: Keyed! { Keyed(2) }
+
+    a: A! { A("a") }
+
+    b: B! { B("b") }
+  }
+}
+
+let titled = Titled("a b c")
+
+let keyOf(h: HasKey[Int!]!): Int! { h.key }
+
+fragment Limited on Titled {{short: excerpt(Opts.Limit(1).words)}}
+fragment Keyed on Titled {{short: excerpt(keyOf(Opts.keyed))}}
+fragment Joined on Titled {{names: keep([Opts.a, Opts.b])}}
+
+let limitedPost: Limited! { titled.{{...Limited}} }
+
+let keyedPost: Keyed! { titled.{{...Keyed}} }
+
+let joinedPost: Joined! { titled.{{...Joined}} }
+
+let limitedText(b: Limited!): String! { b.short }
+
+let keyedText(b: Keyed!): String! { b.short }
+
+let joinedCount(b: Joined!): Int! { b.names.map { x => x.name }.length }
+
+assert { PassesNested.limited == "a" }
+assert { PassesNested.keyed == "a b" }
+assert { PassesNested.joined == 2 }
+
+# A type implements an interface of one record, and is used as one of another:
+# the two are the same once their fields are known, and not compared before.
+type PassesSlot {
+  text: String! { slottedText(slottedPost) }
+}
+
+interface Slot[t] {
+  value: t
+}
+
+type Measure {
+  pub w = 1 + 1
+}
+
+fragment ShapeA on Measure {{w}}
+fragment ShapeB on Measure {{w}}
+
+type Cell implements Slot[ShapeA!] {
+  value: ShapeA!
+}
+
+let cell: Cell! { Cell(Measure.{{...ShapeA}}) }
+
+let widthOf(s: Slot[ShapeB!]!): Int! { s.value.w }
+
+fragment Slotted on Titled {{short: excerpt(widthOf(cell))}}
+
+let slottedPost: Slotted! { titled.{{...Slotted}} }
+
+let slottedText(b: Slotted!): String! { b.short }
+
+assert { PassesSlot.text == "a b" }
+
+# A fragment only an implements clause names is checked before the type or
+# interface implementing it, and what stands for one of those.
+type InlineCell implements Slot[Shape!] {
+  value: {{h: Int!}}!
+}
+
+type ShapedCell implements Shaped {
+  value: {{h: Int!}}!
+}
+
+interface Shaped implements Slot[Shape!] {
+  value: Shape!
+}
+
+type Box3 {
+  h: Int!
+}
+
+fragment Shape on Box3 {{h}}
+
+assert { InlineCell(Box3(3).{{h}}).value.h == 3 }
+assert { ShapedCell(Box3(4).{{h}}).value.h == 4 }
+
 print("named fragment order tests passed!")

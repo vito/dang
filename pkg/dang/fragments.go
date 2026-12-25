@@ -338,6 +338,16 @@ type unreadyFragmentError struct {
 	// cause is how a copy of a fragment's body failed, which is what to say
 	// unless the body reads a member that has no type yet.
 	cause error
+	// misleads is set if a fragment may have failed only because of this
+	// (see fragmentOrder.failed).
+	misleads bool
+}
+
+// moot reports whether one of the fragments turned out never to have fields: its
+// own error, reported where it is declared, says all there is to, unless
+// this one led to it. A signature's comes before any body is tried.
+func (e *unreadyFragmentError) moot() bool {
+	return e.ordered && !e.misleads && slices.ContainsFunc(e.fragments, func(f *FragmentDecl) bool { return f.failed })
 }
 
 // newUnreadyFragmentError reports that what can't be done because it reads the
@@ -381,6 +391,7 @@ func (e *unreadyFragmentError) Error() string {
 		return fmt.Sprintf("%s; annotate `%s`, so that its default is checked later too", msg, e.defaultOf.Name.Name)
 	}
 	var hints, members, owners []string
+	annotatable := true
 	add := func(list *[]string, s string) {
 		if !slices.Contains(*list, s) {
 			*list = append(*list, s)
@@ -394,11 +405,17 @@ func (e *unreadyFragmentError) Error() string {
 		for _, m := range late {
 			add(&members, m.String())
 			add(&owners, m.owner.Named)
+			if m.field == nil {
+				// A constructor takes no annotation, and annotating the
+				// rest isn't enough.
+				annotatable = false
+				continue
+			}
 			add(&hints, m.String()+m.annotationExample())
 		}
 	}
 	if e.cause != nil && len(members) == 0 {
-		return e.cause.Error()
+		return fmt.Sprintf("%s; %s", msg, e.cause)
 	}
 	it, reads := "it", "it reads"
 	if len(names) > 1 {
@@ -412,7 +429,7 @@ func (e *unreadyFragmentError) Error() string {
 	case len(owners) > 1:
 		msg += fmt.Sprintf(": %s %s, which have no types until the bodies of %s are checked", reads, strings.Join(members, " and "), strings.Join(owners, " and "))
 	}
-	if len(hints) == 0 {
+	if len(hints) == 0 || !annotatable {
 		return msg
 	}
 	return fmt.Sprintf("%s; annotate %s, so that checking %s needn't wait", msg, strings.Join(hints, " and "), it)
@@ -422,6 +439,16 @@ func (e *unreadyFragmentError) Error() string {
 // the two) says, when they differ in records and the fields of one aren't
 // known yet; nil otherwise.
 func unreadyMismatch(what string, have, want hm.Type) error {
+	unready := unreadyDifference(have, want)
+	if len(unready) == 0 {
+		return nil
+	}
+	return newUnreadyFragmentError(fmt.Sprintf(what, have, want), unready...)
+}
+
+// unreadyDifference lists the fragments whose records' fields aren't known yet
+// that only one of have and want is made of, if both are made of records.
+func unreadyDifference(have, want hm.Type) []*FragmentDecl {
 	haveRecord, haveUnready := recordsIn(have)
 	wantRecord, wantUnready := recordsIn(want)
 	if !haveRecord || !wantRecord {
@@ -439,10 +466,7 @@ func unreadyMismatch(what string, have, want hm.Type) error {
 			unready = append(unready, rec.fragment)
 		}
 	}
-	if len(unready) == 0 {
-		return nil
-	}
-	return newUnreadyFragmentError(fmt.Sprintf(what, have, want), unready...)
+	return unready
 }
 
 // recordsIn reports whether t is made of any anonymous record, and lists the
