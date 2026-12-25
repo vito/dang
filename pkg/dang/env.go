@@ -1019,11 +1019,7 @@ func (e *Type) Add(name string, s *hm.Scheme) hm.Env {
 	if _, exists := e.vars[name]; !exists {
 		e.varOrder = append(e.varOrder, name)
 	}
-	// A refinement of what the name was bound to says nothing of s
-	// (applyNarrowings, which adds one, notes it after).
 	delete(e.rootSchemes, name)
-	delete(e.narrowed, name)
-	delete(e.narrowings, name)
 	delete(e.pending, name)
 	setIn(&e.vars, name, s)
 	setIn(&e.valueOrigins, name, LocalBindingOrigin())

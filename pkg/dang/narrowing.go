@@ -206,35 +206,36 @@ func applyNarrowings(ctx context.Context, env hm.Env, narrowings []Narrowing) {
 				applied.topLevel = inFunctionBody(ctx) && isTopLevelFrame(frame, topLevelFrameFrom(ctx))
 			}
 		}
-		// The refinement shadows the binding's type, not the binding: a
-		// write still targets the original declaration (see
-		// resolveBinding). Only mark names this frame does not itself
-		// declare.
-		//
+		if frame, ok := envFrame(env).(*Type); ok {
+			// The refinement shadows the binding's type, not the binding: a
+			// write still targets the original declaration (see
+			// resolveBinding). Only mark names this frame does not itself
+			// declare.
+			if _, declared := frame.vars[n.Symbol]; !declared {
+				if frame.narrowed == nil {
+					frame.narrowed = map[string]bool{}
+				}
+				frame.narrowed[n.Symbol] = true
+			}
+			if frame.narrowings == nil {
+				frame.narrowings = map[string]*Narrowing{}
+			}
+			frame.narrowings[n.Symbol] = applied
+		}
 		// A refinement in the frame declaring the name replaces its scheme
 		// there: keep the declaration's, which a path from it is keyed by
-		// (narrowPath).
+		// (narrowPath). Declaring the name again forgets it (Type.Add).
 		frame, _ := envFrame(env).(*Type)
-		var narrowed bool
 		var root *hm.Scheme
-		if frame != nil {
-			bound := frame.vars[n.Symbol]
-			narrowed = bound == nil || frame.narrowed[n.Symbol]
+		if frame != nil && frame.vars[n.Symbol] != nil {
 			root = frame.rootSchemes[n.Symbol]
 			if root == nil {
-				root = bound
+				root = frame.vars[n.Symbol]
 			}
 		}
 		env.Add(n.Symbol, hm.NewScheme(nil, n.Type))
-		// Declaring the name again forgets all of this (Type.Add).
-		if frame != nil {
-			setIn(&frame.narrowings, n.Symbol, applied)
-			if narrowed {
-				setIn(&frame.narrowed, n.Symbol, true)
-			}
-			if root != nil {
-				setIn(&frame.rootSchemes, n.Symbol, root)
-			}
+		if root != nil {
+			setIn(&frame.rootSchemes, n.Symbol, root)
 		}
 	}
 }
