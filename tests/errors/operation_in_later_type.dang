@@ -1,0 +1,50 @@
+# A field without an annotation has a type once its type's body is checked. A
+# type holding an operation in one is refused as text, as JSON and by == by the
+# code above it (Early) as by the code below it (Late), in the same words.
+import Test
+
+type Early {
+  text: String! { toString(Asks) }
+
+  interpolated: String! { "${[Asks]}" }
+
+  json: String! { toString(JSON.encode(Sends)) }
+
+  same: Boolean! { Asks == Asks }
+
+  different: Boolean! { Holder(Asks) != Holder(Asks) }
+
+  # Its own field has no type yet either, and it is a let field, which text
+  # doesn't show and JSON reads.
+  ownText: String! { toString(self) }
+
+  ownJSON: String! { toString(JSON.encode(self)) }
+
+  let own = GraphQL.query { serverInfo.version }
+}
+
+type Holder {
+  asks: Asks!
+}
+
+type Asks {
+  pub q = GraphQL.query { serverInfo.version }
+}
+
+type Sends {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+}
+
+type Late {
+  text: String! { toString(Asks) }
+
+  interpolated: String! { "${[Asks]}" }
+
+  json: String! { toString(JSON.encode(Sends)) }
+
+  same: Boolean! { Asks == Asks }
+
+  different: Boolean! { Holder(Asks) != Holder(Asks) }
+}
+
+print(Early.text)

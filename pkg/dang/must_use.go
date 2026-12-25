@@ -104,8 +104,8 @@ func mustUseKind(x *Type) string {
 // did. It says what a value holds (see operationsDisjoint), not whether
 // dropping it drops anything: that is mustUse, the value's own type. What a
 // fragment's record holds isn't known before its fields are: unready is
-// called with it instead.
-func mustUseWithin(t hm.Type, yield func(kind string) bool, unready func(*Type)) bool {
+// called instead.
+func mustUseWithin(t hm.Type, yield func(kind string) bool, unready func()) bool {
 	switch v := hm.ResolveWeak(t).(type) {
 	case hm.NonNullType:
 		return mustUseWithin(v.Type, yield, unready)
@@ -127,7 +127,7 @@ func mustUseWithin(t hm.Type, yield func(kind string) bool, unready func(*Type))
 			return true
 		}
 		if v.awaitsFields() {
-			unready(v)
+			unready()
 			return true
 		}
 		for _, scheme := range v.Bindings(PublicVisibility) {

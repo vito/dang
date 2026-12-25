@@ -338,8 +338,7 @@ type Type struct {
 	// is equal to any record of its shape (see FragmentDecl.declare).
 	fragment *FragmentDecl
 	// Non-nil only on a fragment alias awaiting its inferred fields (see
-	// awaitsFields): the checks of implemented interfaces, and of the
-	// GraphQL operations it may hold (see whenFieldsKnown), to make again
+	// awaitsFields): the checks of implemented interfaces to make again
 	// once the record is known.
 	pendingImplements []func() error
 

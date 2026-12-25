@@ -247,7 +247,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			}
 			// Clause bodies that diverge widen to a union, same as if/else
 			// branches, but for a query and a mutation.
-			if err := disjointArms(resultType, caseType, clause.Expr); err != nil {
+			if err := disjointArms(ctx, resultType, caseType, clause.Expr); err != nil {
 				return nil, err
 			}
 			var subs hm.Subs

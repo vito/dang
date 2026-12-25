@@ -1,0 +1,39 @@
+# What may hold a GraphQL operation isn't refused where nothing reads one: the
+# fields of a type declared later get their types only after this one's body,
+# and don't make it wait (see errors/operation_in_later_type.dang).
+import Test
+
+type Early {
+  text: String! { toString(Hides) }
+
+  interpolated: String! { "${Hides}" }
+
+  json: String! { toString(JSON.encode(Plain)) }
+
+  same: Boolean! { Plain == Plain }
+
+  document: Boolean! { Asks == null }
+}
+
+# Text shows no let field.
+type Hides {
+  pub size = 1 + 1
+
+  let q = GraphQL.query { serverInfo.version }
+}
+
+type Plain {
+  pub size = 1 + 1
+}
+
+type Asks {
+  pub q = GraphQL.query { serverInfo.version }
+}
+
+assert { Early.text == toString(Hides) }
+assert { Early.interpolated == toString(Hides) }
+assert { Early.json == toString(JSON.encode(Plain)) }
+assert { Early.same }
+assert { !Early.document }
+
+print("opaque operation tests passed!")

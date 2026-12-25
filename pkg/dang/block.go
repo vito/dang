@@ -259,6 +259,11 @@ func InferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh h
 	// entry point: run the post-inference effect checks here too, so no
 	// checked program reaches evaluation without them.
 	ctx, solver, ownSolver := withEffectSolver(ctx)
+	// A type's body is part of the module being inferred.
+	var late *lateChecks
+	if lateChecksFrom(ctx) == nil {
+		ctx, late = newLateChecks(ctx)
+	}
 
 	phases := []struct {
 		name string
@@ -309,6 +314,9 @@ func InferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh h
 		}
 	}
 
+	if late != nil {
+		late.run(errs)
+	}
 	if ownSolver {
 		for _, err := range solver.solve() {
 			errs.Add(err)
@@ -1521,6 +1529,57 @@ func (previews *nestedPreviews) settle() {
 		}
 		pending = failed
 	}
+}
+
+// lateChecks are checks of a module's code to make again once everything in it
+// is inferred: what decides them may not be known where they are first made. A
+// field without an annotation has no type until its type's body is inferred,
+// which may be declared later, and a fragment's record no fields until the
+// fragment's is.
+type lateChecks struct {
+	checks []func() error
+	made   bool
+}
+
+type lateChecksKey struct{}
+
+func lateChecksFrom(ctx context.Context) *lateChecks {
+	late, _ := ctx.Value(lateChecksKey{}).(*lateChecks)
+	return late
+}
+
+// newLateChecks starts the checks of a module of its own, even while its
+// importer's are being gathered: a module's are made before it can be cached
+// as one that compiled.
+func newLateChecks(ctx context.Context) (context.Context, *lateChecks) {
+	late := &lateChecks{}
+	return context.WithValue(ctx, lateChecksKey{}, late), late
+}
+
+// checkLate has check made again once everything is inferred, or not at all
+// when what is being inferred is forgotten (see snapshotEffectSolver).
+func checkLate(ctx context.Context, check func() error) {
+	if late := lateChecksFrom(ctx); late != nil && !late.made {
+		late.checks = append(late.checks, check)
+	}
+}
+
+// snapshot returns a function forgetting the checks added from now on.
+func (late *lateChecks) snapshot() func() {
+	if late == nil {
+		return func() {}
+	}
+	n := len(late.checks)
+	return func() { late.checks = late.checks[:n] }
+}
+
+// run makes the checks, for the last time, adding their errors to errs.
+func (late *lateChecks) run(errs *InferenceErrors) {
+	late.made = true
+	for _, check := range late.checks {
+		errs.Add(check())
+	}
+	late.checks = nil
 }
 
 // walkDeclaredTypes calls fn with each named type or record t holds: as

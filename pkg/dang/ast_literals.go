@@ -149,7 +149,7 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 		} else {
 			merged, subs, err := hm.MergeTypes(t, et)
 			if err != nil {
-				if err := l.disjointElement(i, et, t, want != nil); err != nil {
+				if err := l.disjointElement(ctx, i, et, t, want != nil); err != nil {
 					// Nothing expected of the list could join them either.
 					return nil, err
 				}
@@ -195,10 +195,10 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 // when one is a query and the other a mutation (see operationsDisjoint). again
 // has it asked once more if a fragment's fields decide that and aren't known
 // yet: nothing else refuses the list.
-func (l *List) disjointElement(i int, et, t hm.Type, again bool) error {
+func (l *List) disjointElement(ctx context.Context, i int, et, t hm.Type, again bool) error {
 	why, undecided := operationsDisjoint(t, et)
-	if again {
-		undecided.whenFieldsKnown(func() error { return l.disjointElement(i, et, t, again) })
+	if undecided && again {
+		checkLate(ctx, func() error { return l.disjointElement(ctx, i, et, t, again) })
 	}
 	if why == "" {
 		return nil

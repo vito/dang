@@ -323,16 +323,6 @@ func (t *Type) noteFieldRead() {
 	}
 }
 
-// whenFieldsKnown has check, which t's fields decide, made once they are known
-// rather than have what is being inferred read them now: its error is reported
-// where it says, with the fragment's. t is nil when nothing is undecided. If
-// the fragment fails, its own error is reported, and check isn't made.
-func (t *Type) whenFieldsKnown(check func() error) {
-	if t != nil {
-		t.pendingImplements = append(t.pendingImplements, check)
-	}
-}
-
 // unreadyFragmentError is reading the fields of fragments' records before
 // they are known (see Type.awaitsFields).
 type unreadyFragmentError struct {

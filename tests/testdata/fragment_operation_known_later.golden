@@ -1,7 +1,4 @@
-2 inference errors:
-
-Error 1:
-3 inference errors:
+5 inference errors:
 
 Error 1:
 [1m[31mError:[0m cannot convert Asked! to text: a query is opaque, a request rather than the data it would fetch
@@ -30,22 +27,6 @@ Error 2:
 
 
 Error 3:
-[1m[31mError:[0m cannot compare Holder! with Holder!: a query is opaque, a request rather than the data it would fetch
-  [2m[34m--> errors/fragment_operation_known_later.dang:13:20[0m
- [2m    |[0m
- [2m 11 |   json: String! { JSON.encode(sent) }[0m
- [2m 12 | [0m
- [2m[34m[1m 13 | [0m  same: Boolean! { Holder(asked) == Holder(asked) }
-[2m                          [31m^^^^^^^^^^^^^[0m
- [2m 14 | [0m
- [2m 15 |   joined(b: Boolean!): Int! {[0m
- [2m    |[0m
-
-
-Error 2:
-2 inference errors:
-
-Error 1:
 [1m[31mError:[0m cannot encode Sent! as JSON: a mutation is opaque, a request rather than the data it would answer with
   [2m[34m--> errors/fragment_operation_known_later.dang:11:31[0m
  [2m    |[0m
@@ -58,7 +39,20 @@ Error 1:
  [2m    |[0m
 
 
-Error 2:
+Error 4:
+[1m[31mError:[0m cannot compare Holder! with Holder!: a query is opaque, a request rather than the data it would fetch
+  [2m[34m--> errors/fragment_operation_known_later.dang:13:20[0m
+ [2m    |[0m
+ [2m 11 |   json: String! { JSON.encode(sent) }[0m
+ [2m 12 | [0m
+ [2m[34m[1m 13 | [0m  same: Boolean! { Holder(asked) == Holder(asked) }
+[2m                          [31m^^^^^^^^^^^^^[0m
+ [2m 14 | [0m
+ [2m 15 |   joined(b: Boolean!): Int! {[0m
+ [2m    |[0m
+
+
+Error 5:
 [1m[31mError:[0m no common type between Asked! and Sent!: a query is run and a mutation sent, and no value is both
   [2m[34m--> errors/fragment_operation_known_later.dang:16:36[0m
  [2m    |[0m

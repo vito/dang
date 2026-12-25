@@ -532,16 +532,19 @@ func reportEffectError(ctx context.Context, err error) error {
 }
 
 // snapshotEffectSolver returns a function undoing what inference queues on
-// ctx's solver from now on: errors, bindings and top-level reads, for an
-// inference that is tried and then retried.
+// ctx's solver from now on: errors, bindings and top-level reads, and the
+// checks to make late (see lateChecks), for an inference that is tried and
+// then retried.
 func snapshotEffectSolver(ctx context.Context) func() {
+	forgetChecks := lateChecksFrom(ctx).snapshot()
 	s, ok := ctx.Value(effSolverKey{}).(*effectSolver)
 	if !ok {
-		return func() {}
+		return forgetChecks
 	}
 	errs, bindings, reads := len(s.errs), len(s.bindings), len(s.top.reads)
 	numeric := len(s.numeric)
 	return func() {
+		forgetChecks()
 		s.errs = s.errs[:errs]
 		s.bindings = s.bindings[:bindings]
 		s.top.reads = s.top.reads[:reads]
