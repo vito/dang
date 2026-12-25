@@ -2699,9 +2699,8 @@ type ObjectSelection struct {
 	InlineFragments []*InlineFragment // For union/interface inline fragments
 	Loc             *SourceLocation
 
-	Inferred         *Type
-	IsList           bool // TODO respect
-	ElementIsNonNull bool // Whether list elements are non-null (only used when IsList is true)
+	Inferred *Type
+	IsList   bool // TODO respect
 
 	// spreads are the named fragments spread directly into this body, whose
 	// conditions the receiver must satisfy.
@@ -2814,37 +2813,25 @@ func (o *ObjectSelection) inferOn(ctx context.Context, receiverType hm.Type, env
 		return nil, err
 	}
 
-	// If this is a list selection, wrap the result in a list type
-	var resultType hm.Type
-	if o.IsList {
-		// Wrap the element module in NonNullType if elements are non-null
-		var elementType hm.Type = t
-		if o.ElementIsNonNull {
-			elementType = hm.NonNullType{Type: t}
-		}
-
-		listType := ListType{Type: elementType}
-
-		// If receiver was nullable, make result nullable too
-		if _, ok := receiverType.(hm.NonNullType); ok {
-			// Receiver was non-null, result should be non-null list
-			resultType = hm.NonNullType{Type: listType}
-		} else {
-			// Receiver was nullable, result should be nullable list
-			resultType = listType
-		}
-	} else {
-		// If receiver was nullable, make result nullable too
-		if _, ok := receiverType.(hm.NonNullType); ok {
-			// Receiver was non-null, result should be non-null
-			resultType = hm.NonNullType{Type: t}
-		} else {
-			// Receiver was nullable, result should be nullable
-			resultType = t
-		}
-	}
+	resultType := selectedType(receiverType, t)
 	o.SetInferredType(resultType)
 	return resultType, nil
+}
+
+// selectedType is the type of a selection from a value of type receiver, each
+// object in it selecting t: receiver's lists, however deep, and nullability,
+// holding t.
+func selectedType(receiver, t hm.Type) hm.Type {
+	switch r := receiver.(type) {
+	case hm.NonNullType:
+		return hm.NonNullType{Type: selectedType(r.Type, t)}
+	case ListType:
+		return ListType{Type: selectedType(r.Type, t)}
+	case GraphQLListType:
+		// Selecting makes its elements data, in a regular list.
+		return ListType{Type: selectedType(r.Type, t)}
+	}
+	return t
 }
 
 // markSelectedThrough flags the call that produces the receiver of a selection
@@ -2915,28 +2902,11 @@ func markCalled(node Node) {
 // The result type preserves the union/interface type and list wrapping from the receiver.
 func (o *ObjectSelection) inferInlineFragments(ctx context.Context, receiverType hm.Type, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	// Unwrap list and non-null to find the element type
-	unwrapped := receiverType
+	unwrapped := unwrapNonNull(receiverType)
 	isList := false
-	elementIsNonNull := false
-	receiverIsNonNull := false
-	if nn, ok := unwrapped.(hm.NonNullType); ok {
-		receiverIsNonNull = true
-		unwrapped = nn.Type
-	}
-	if lt, ok := unwrapped.(ListType); ok {
+	if elem, ok := listElementTarget(unwrapped); ok {
 		isList = true
-		unwrapped = lt.Type
-		if nn, ok := unwrapped.(hm.NonNullType); ok {
-			elementIsNonNull = true
-			unwrapped = nn.Type
-		}
-	} else if lt, ok := unwrapped.(GraphQLListType); ok {
-		isList = true
-		unwrapped = lt.Type
-		if nn, ok := unwrapped.(hm.NonNullType); ok {
-			elementIsNonNull = true
-			unwrapped = nn.Type
-		}
+		unwrapped = unwrapNonNull(elem)
 	}
 
 	// The element type must be a union or interface
@@ -3006,7 +2976,6 @@ func (o *ObjectSelection) inferInlineFragments(ctx context.Context, receiverType
 	}
 
 	o.IsList = isList
-	o.ElementIsNonNull = elementIsNonNull
 
 	// For a single lazy fragment (no fields), the result type is the concrete type directly,
 	// not wrapped in a union. This enables chaining as a GraphQLValue.
@@ -3017,26 +2986,12 @@ func (o *ObjectSelection) inferInlineFragments(ctx context.Context, receiverType
 		if frag.NonNull {
 			resultType = hm.NonNullType{Type: resultType}
 		}
-		o.IsList = isList
-		o.ElementIsNonNull = elementIsNonNull
 		o.SetInferredType(resultType)
 		return resultType, nil
 	}
 
-	var baseType hm.Type = narrowedUnion
-
 	// The result type preserves list/non-null wrapping from the receiver
-	resultType := baseType
-	if isList {
-		elemType := baseType
-		if elementIsNonNull {
-			elemType = hm.NonNullType{Type: elemType}
-		}
-		resultType = ListType{Type: elemType}
-	}
-	if receiverIsNonNull {
-		resultType = hm.NonNullType{Type: resultType}
-	}
+	resultType := selectedType(receiverType, narrowedUnion)
 
 	o.SetInferredType(resultType)
 	return resultType, nil
@@ -3078,33 +3033,12 @@ func (o *ObjectSelection) inferSelectionType(ctx context.Context, receiverType h
 	var rec TypeScope
 
 	// Handle list types - apply selection to each element
-	var innerType hm.Type
-	var elementIsNonNull bool
-	if nonNullType, ok := receiverType.(hm.NonNullType); ok {
-		receiverType = nonNullType.Type
-	}
-	if listType, ok := receiverType.(ListType); ok {
-		innerType = listType.Type
-		// Check if element type is non-null
-		_, elementIsNonNull = innerType.(hm.NonNullType)
-	} else if gqlListType, ok := receiverType.(GraphQLListType); ok {
-		// GraphQL lists can be converted to regular lists via object selection
-		innerType = gqlListType.Type
-		// Check if element type is non-null
-		_, elementIsNonNull = innerType.(hm.NonNullType)
-	}
-
-	if innerType != nil {
+	if innerType, ok := listElementTarget(receiverType); ok {
 		elementType, err := o.inferSelectionType(ctx, innerType, env, fresh)
 		if err != nil {
 			return nil, err
 		}
-
-		// Store both the module and whether elements are non-null
-		// We'll use elementIsNonNull in the caller to wrap appropriately
-		o.Inferred = elementType
 		o.IsList = true
-		o.ElementIsNonNull = elementIsNonNull
 		return elementType, nil
 	}
 
@@ -3249,20 +3183,7 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 
 		// A selection on a nullable field is null when the field is, as
 		// evaluation has it (see ObjectSelection.nullResult).
-		_, fieldNonNull := ret.(hm.NonNullType)
-		var selType hm.Type = t
-		if field.Selection.IsList {
-			// If the nested selection is on a list, wrap the result in a list
-			// type.
-			var elementType hm.Type = t
-			if field.Selection.ElementIsNonNull {
-				elementType = hm.NonNullType{Type: elementType}
-			}
-			selType = ListType{Type: elementType}
-		}
-		if fieldNonNull {
-			selType = hm.NonNullType{Type: selType}
-		}
+		selType := selectedType(ret, t)
 		// Recorded by the lists it builds (see recordedElemType).
 		field.Selection.SetInferredType(selType)
 		return selType, nil
