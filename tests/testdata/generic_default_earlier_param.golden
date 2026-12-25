@@ -1,4 +1,4 @@
-[1m[31mError:[0m default a doesn't fit every type the caller may pick for b: cannot use a as b?
+[1m[31mError:[0m default a doesn't fit every type the caller may pick for b: cannot use a as b
   [2m[34m--> errors/generic_default_earlier_param.dang:3:16[0m
  [2m    |[0m
  [2m  1 | # A default naming an earlier parameter must still fit every type: `x` is an[0m

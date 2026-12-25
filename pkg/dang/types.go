@@ -684,23 +684,13 @@ func splitBlockParams(args []*FieldDecl) (regular []*FieldDecl, block *FieldDecl
 
 // paramSignatureType is the type callers see of a parameter whose type in
 // the body is t: nullable when it has a default, so callers may omit it or
-// pass null.
+// pass null. That is T for a T!, and a? for a variable a or its non-null
+// form a!: never a itself, which may stand for a non-null type.
 func paramSignatureType(a *FieldDecl, t hm.Type) hm.Type {
 	if a.Value == nil {
 		return t
 	}
-	switch tt := t.(type) {
-	case hm.NonNullType:
-		return tt.Type
-	case *hm.FunctionType:
-		// A named block parameter's: a function type is non-null as is.
-		return hm.MakeNullable(tt)
-	case hm.TypeVariable:
-		if optionalVarParam(a) {
-			return hm.MakeNullable(tt)
-		}
-	}
-	return t
+	return hm.MakeNullable(t)
 }
 
 // optionalVarParam reports whether a is a parameter `x: a = null` of a type

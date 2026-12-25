@@ -1,0 +1,26 @@
+# A binding's type that is still to be learned may turn out to be one that may be
+# null before anything else is known of it, and stays so.
+opt(y: a, x: a = null): a { y }
+
+need(y: a, x: a): a { x }
+
+type Slot[a] {
+  f: a
+}
+
+let f = &opt
+f = &need
+print(f(1, null) + 1)
+
+let fs = [&opt]
+fs += [&need]
+print(fs.map { f => f(1) + 1 })
+
+let slot = Slot(&opt)
+slot.f = &need
+print(slot.f(1) + 1)
+
+let xs = []
+xs += [xs[0]]
+xs += [1]
+print(xs.map { x => x + 1 })

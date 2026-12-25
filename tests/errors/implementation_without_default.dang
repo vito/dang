@@ -1,0 +1,25 @@
+# An implementation runs with its own defaults, so it needs one for a parameter
+# the interface's callers may leave out.
+interface Takes[a] {
+  take(x: a = 3): a #nofmt
+}
+
+type Impl[a] implements Takes[a] {
+  held: a
+
+  take(x: a): a { x }
+}
+
+let takes: Takes[Int!]! = Impl(3)
+
+print(takes.take)
+
+interface TakesSure[a] {
+  take(x: a! = 3): a #nofmt
+}
+
+type SureImpl[a] implements TakesSure[a] {
+  held: a
+
+  take(x: a): a { x }
+}

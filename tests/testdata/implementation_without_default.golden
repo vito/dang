@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m field "take", argument "x": type a is not compatible with interface type a? (contravariance required)
+  [2m[34m--> errors/implementation_without_default.dang:7:25[0m
+ [2m    |[0m
+ [2m  5 | }[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0mtype Impl[a] implements Takes[a] {
+[2m                               [31m^^^^^[0m
+ [2m  8 |   held: a[0m
+ [2m  9 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m field "take", argument "x": type a is not compatible with interface type a? (contravariance required)
+  [2m[34m--> errors/implementation_without_default.dang:21:29[0m
+ [2m    |[0m
+ [2m 19 | }[0m
+ [2m 20 | [0m
+ [2m[34m[1m 21 | [0mtype SureImpl[a] implements TakesSure[a] {
+[2m                                   [31m^^^^^^^^^[0m
+ [2m 22 |   held: a[0m
+ [2m 23 | [0m
+ [2m    |[0m
+

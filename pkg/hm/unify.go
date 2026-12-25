@@ -125,20 +125,17 @@ func assignableAssuming(have, want Type, allowCoercion bool, assumed *assumption
 		if wantTV, ok := want.(TypeVariable); ok && wantTV.IsRigid() {
 			return nil, UnificationError{have, want}
 		}
-		if wantNTV, ok := want.(NullableTypeVariable); ok && haveNTV.IsRigid() &&
-			!wantNTV.IsRigid() && !wantNTV.IsWeak() {
-			// A rigid a? where a flexible b? is wanted: b is a, as a value
-			// of T makes b T! below. (An optional `x: a = null` passed on
-			// to another.)
-			subs := NewSubs()
-			if err := bind(subs, wantNTV.TypeVariable, haveNTV.TypeVariable); err != nil {
-				return nil, err
-			}
-			return subs, nil
-		}
 		return bindNullableVar(haveNTV, want)
 	}
 	if wantNTV, ok := want.(NullableTypeVariable); ok {
+		if haveTV, ok := have.(TypeVariable); ok {
+			// An a is an a?, whatever a is, and so a b? when a is b.
+			subs, err := bindVar(haveTV, wantNTV.TypeVariable)
+			if _, ok := err.(UnificationError); ok {
+				return nil, UnificationError{have, want}
+			}
+			return subs, err
+		}
 		if !wantNTV.IsRigid() && varOf(have) < 0 && !occursCheck(wantNTV.TypeVariable, have) {
 			// A value of T where an a? is wanted: a is T!, the most a
 			// can be. A parameter `x: a = null` (an a or nothing) is a?,
@@ -580,14 +577,16 @@ func bindNullableVar(tv NullableTypeVariable, t Type) (Subs, error) {
 		if tv.TypeVariable == tv2.TypeVariable {
 			return subs, nil
 		}
-		// Never bind a rigid variable: a flexible one absorbs it instead.
-		// Nor a weak one to a flexible one, which nothing persists.
+		// An a? is a b? when a is b: neither has to be nullable itself, as
+		// a value of T makes a T! below. Never bind a rigid variable: a
+		// flexible one absorbs it instead. Nor a weak one to a flexible
+		// one, which nothing persists.
 		var err error
 		switch {
 		case !tv.IsRigid() && !(tv.IsWeak() && !tv2.IsWeak() && !tv2.IsRigid()):
-			err = bind(subs, tv.TypeVariable, tv2)
+			err = bind(subs, tv.TypeVariable, tv2.TypeVariable)
 		case !tv2.IsRigid():
-			err = bind(subs, tv2.TypeVariable, tv)
+			err = bind(subs, tv2.TypeVariable, tv.TypeVariable)
 		default:
 			return nil, UnificationError{tv, t}
 		}
@@ -598,21 +597,6 @@ func bindNullableVar(tv NullableTypeVariable, t Type) (Subs, error) {
 	}
 
 	if tv2, ok := t.(TypeVariable); ok {
-		if tv2.IsRigid() {
-			if tv.TypeVariable == tv2 {
-				// a fits a? (the reverse is refused by assignable).
-				return subs, nil
-			}
-			// A rigid variable can't be made nullable: the nullable variable
-			// takes it on instead, as its nullable form (a? := b, so a? is b?).
-			if tv.IsRigid() {
-				return nil, UnificationError{tv, t}
-			}
-			if err := bind(subs, tv.TypeVariable, tv2); err != nil {
-				return nil, err
-			}
-			return subs, nil
-		}
 		// Bind the other variable to the nullable one so the taint is visible when
 		// that variable appears elsewhere, such as a generic function's return type.
 		if err := bind(subs, tv2, tv); err != nil {
@@ -628,12 +612,12 @@ func bindNullableVar(tv NullableTypeVariable, t Type) (Subs, error) {
 		// variables meet as above.
 		return bindNullableVar(tv, t)
 	}
-	if tv.IsWeak() && varOf(t) < 0 && !occursCheck(tv.TypeVariable, t) {
-		// A weak variable is bound for good, so bind it as precisely as
-		// this allows: its nullable form a? fits T exactly when a is T!,
-		// which keeps `let n: Int = xs[0]` from making xs a list of
-		// nullable Ints.
-		if err := bind(subs, tv.TypeVariable, NonNullType{Type: t}); err != nil {
+	if !tv.IsRigid() && varOf(t) < 0 && !occursCheck(tv.TypeVariable, t) {
+		// Bind it as precisely as this allows: its nullable form a? fits T
+		// when a is T!, which keeps `let n: Int = xs[0]` from making xs a
+		// list of nullable Ints, and `call(&g(x: a = 3): a): a` from
+		// returning an Int when g takes an Int and returns an Int!.
+		if err := bind(subs, tv.TypeVariable, NonNull(t)); err != nil {
 			return nil, err
 		}
 		return subs, nil

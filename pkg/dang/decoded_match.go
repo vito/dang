@@ -162,7 +162,7 @@ func (m shapeMatcher) objectMatches(obj map[string]any, mod *Type) bool {
 					name:        p.Name.Name,
 					typ:         t,
 					hasDefault:  p.Value != nil,
-					nullDefault: nullTakesDefault(p),
+					nullDefault: nullTakesDefault(p, t),
 				})
 			}
 		} else {

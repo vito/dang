@@ -577,6 +577,12 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 				return nil, WrapInferError(err, s.Value)
 			}
 			s.defaultType = inferredType
+			if isParam && defaultMayBeNull(inferredType, definedType) {
+				// As for `x: a = null`, the body (and a later parameter's
+				// default) sees an a?.
+				definedType = hm.MakeNullable(definedType)
+				s.annotated = definedType
+			}
 			s.Value = wrapCoerce(s.Value, definedType, s.Name.Name)
 			if s.funDecl() == nil {
 				// A function declaration's annotation is its own

@@ -1,0 +1,15 @@
+# A default that may be null makes its parameter an a?, in the body and in later
+# defaults: the caller may pick a type that can't be null.
+pick(y: a, x: a = [y][5]): a { x }
+
+elements(y: a, x: a = [y][5]): [a]! { [x, y] }
+
+later(y: a, x: a = [y][5], z: a = x): a { z }
+
+fromNull(y: a, w: a = null, x: a = w): a { x }
+
+branch(b: Boolean!, y: a, x: a = if (b) { y } else { null }): a { x }
+
+type T {
+  method(y: a, x: a = [y][5]): a { x }
+}

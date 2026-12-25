@@ -736,16 +736,6 @@ func solveImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, fit
 	if !ok {
 		return nil, nil
 	}
-	// Callers through the interface leave the implementation's extra
-	// (optional) arguments out, so a variable typing one that has a default
-	// may be null, as at any call that leaves it to its default.
-	provided := map[string]bool{}
-	for _, arg := range ifaceArgs.Fields {
-		provided[arg.Key] = true
-	}
-	if omitted := omittedParamSubs(implArgs, provided); omitted != nil {
-		implFn = implFn.Apply(omitted).(*hm.FunctionType)
-	}
 	implFn = fnValueType(implFn).(*hm.FunctionType)
 	implArgs = implFn.Arg().(*RecordType)
 	// Why a type doesn't fit: the interface's callers pick its variables.

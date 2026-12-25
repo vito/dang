@@ -408,13 +408,21 @@ type ExtraArgument {
   make[a](x: a, y: a = x): [a]! { [x, y] }
 }
 
+interface Pair {
+  make(x: String!): [String!]!
+}
+
+let nonNullPair: Pair! = ExtraArgument
+assert { nonNullPair.make("hi") == ["hi", "hi"] }
+
 let optional: OptionalPair! = ExtraArgument
 let result = optional.make("hi")
 assert { result == ["hi", "hi"] }
 assert {
+  # y is an x when it's left out, so a String!.
   case (result) {
-    xs: [String!]! => false
-    else => true
+    xs: [String!]! => true
+    else => false
   }
 }
 

@@ -11,15 +11,3 @@ type OnlyStrings {
 use(p: Picker!): Int! { p.pick(1) }
 
 print(use(OnlyStrings))
-
-# Callers can't tell that y's default isn't null. The visible x cannot make both
-# elements non-null.
-interface Specific {
-  make(x: String!): [String!]!
-}
-
-type Calc {
-  make[a](x: a, y: a = x): [a]! { [x, y] }
-}
-
-let specific: Specific! = Calc

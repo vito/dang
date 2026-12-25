@@ -443,8 +443,9 @@ string literal, and two fields cannot map to the same key.
 Enum values decode from their names, custom scalars from their string forms,
 and data of any shape into `Decoded` (see [#decoded-values]). A
 missing field takes its declared default (so does an explicit `null` for a
-non-null field with a default, except a `Decoded!` field, which holds null
-data as it is), and a missing nullable field
+field with a default that isn't written as nullable, a generic type's
+`x: a = held` included, except a `Decoded!` field, or an `a` that is one,
+which holds null data as it is), and a missing nullable field
 decodes to `null`:
 
 ```dang

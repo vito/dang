@@ -1,0 +1,54 @@
+# A constructor is a function too: one that needs an argument can't stand in for
+# one whose callers may leave it out.
+type E[a] {
+  y: a
+
+  value: a = y
+}
+
+type New[a] {
+  value: a
+
+  new(y: a, v: a = y) {
+    self.value = v
+    self
+  }
+}
+
+type Slot[a] {
+  f: a
+}
+
+need(y: a, value: a): E[a]! { E(y, value) }
+
+needNew(y: a, v: a): New[a]! { New(v) }
+
+let mk = &E
+mk(1)
+mk = &need
+
+let mkNew = &New
+mkNew(1)
+mkNew = &needNew
+
+let mks = [&E]
+mks[0]!(1)
+mks += [&need]
+
+let slot = Slot(&E)
+slot.f(1)
+slot.f = &need
+
+go(v: b): b {
+  let mk = &E
+  mk(v)
+  mk = &need
+  mk(v).value
+}
+
+# A default that may be null doesn't make a field one: it is an a.
+type Maybe[a] {
+  y: a
+
+  value: a = [y][5]
+}
