@@ -2938,15 +2938,14 @@ func (o *ObjectSelection) inferInlineFragments(ctx context.Context, receiverType
 		if len(frag.Fields) == 0 {
 			// Lazy inline fragment: no field sub-selection, use the full concrete type.
 			// This allows chaining further calls on the result as a GraphQLValue.
+			if isList {
+				memberMod = listElementMember(memberMod)
+			}
 			narrowedUnion.LinkMember(memberMod)
 			frag.Inferred = memberMod
 		} else {
 			// Create a narrowed module with only the selected fields.
-			// Link back to the canonical type for runtime matching.
-			narrowedMember := NewType(memberMod.Name(), ObjectKind)
-			narrowedMember.Qualifier = memberMod.Qualifier
-			narrowedMember.SourceSchema = memberMod.SourceSchema
-			narrowedMember.Canonical = memberMod
+			narrowedMember := newProjection(memberMod)
 
 			if err := checkSpreads(ctx, frag.spreads, memberMod); err != nil {
 				return nil, err
@@ -2960,7 +2959,7 @@ func (o *ObjectSelection) inferInlineFragments(ctx context.Context, receiverType
 					// A field missing from the concrete type gets a message
 					// naming it; any other error (in its arguments, say)
 					// stands as reported.
-					if _, found := memberMod.SchemeOf(field.Name); !found {
+					if _, found := memberMod.SchemeOf(field.Name); !found && !memberMod.isUnloadableElement() {
 						return nil, fieldInferError(fmt.Errorf("field %s not found on type %s", field.Name, memberMod), field)
 					}
 					return nil, err
@@ -2995,6 +2994,59 @@ func (o *ObjectSelection) inferInlineFragments(ctx context.Context, receiverType
 
 	o.SetInferredType(resultType)
 	return resultType, nil
+}
+
+// newProjection returns a projection of mod with no fields yet, linked back to
+// it for runtime matching.
+func newProjection(mod *Type) *Type {
+	p := NewType(mod.Name(), ObjectKind)
+	p.Qualifier = mod.Qualifier
+	p.SourceSchema = mod.SourceSchema
+	p.Canonical = mod
+	return p
+}
+
+// listElementMember returns what a lazy inline fragment on mod narrows an
+// element of a list to: mod itself, where what is selected off the element can
+// go on from it. A GraphQL list is one query of all its elements, which
+// doesn't refer to any one of them (nor does an index: another request may
+// answer in another order), so an element of a GraphQL type is loaded by its
+// ID. Where it can't be, the element is a projection of mod with no fields: its
+// type can be matched, but nothing read from it (see isUnloadableElement).
+func listElementMember(mod *Type) *Type {
+	if mod.SourceSchema == nil || mod.Canonical != nil || loadsByID(mod.SourceSchema, mod.Named) {
+		return mod
+	}
+	return newProjection(mod)
+}
+
+// isUnloadableElement reports whether t is the fieldless projection that
+// listElementMember makes. A fragment with fields makes one that has some.
+func (t *Type) isUnloadableElement() bool {
+	return t.Canonical != nil && len(t.varOrder) == 0
+}
+
+// unloadableElementMismatch is the error of using have as want where have is an
+// unloadable element, and want takes its type itself; nil otherwise. Both may
+// print alike.
+func unloadableElementMismatch(have, want hm.Type) error {
+	haveMod, wantMod, _, ok := walkAssignment(have, want)
+	if !ok || !haveMod.isUnloadableElement() || !moduleFits(haveMod, wantMod) {
+		return nil
+	}
+	field := "..."
+	for name := range haveMod.Canonical.Bindings(PublicVisibility) {
+		field = name
+		break
+	}
+	return fmt.Errorf("cannot use this %s as %s: %s", have, want, unloadableElementReason(haveMod, field))
+}
+
+// unloadableElementReason says why t, an unloadable element's type, has none
+// of its type's fields, and what to write instead. field is one to select.
+func unloadableElementReason(t *Type, field string) string {
+	return fmt.Sprintf("`... on %s` narrowed it from a list, and its schema gives no way to load a single %s by its ID; select what you need in the fragment, `... on %s {{ %s }}`",
+		t.Named, t.Named, t.Named, field)
 }
 
 func resolveInlineFragmentMemberType(receiver *Type, typeName string) (*Type, error) {
@@ -3384,13 +3436,23 @@ func (o *ObjectSelection) evalGraphQLLazyInlineFragments(gqlVal GraphQLValue, ct
 }
 
 // evalGraphQLLazyInlineFragmentsList handles lazy inline fragments on a list-typed GraphQL value.
-// It queries __typename for all elements, then returns a list of GraphQLValues.
+// It queries the __typename of all elements, then returns a list of what the
+// fragments narrow them to.
+//
+// The list's chain selects from every element at once, so no element can go on
+// from it. One whose type can be loaded by ID is: its `id` is queried along
+// with its type. Any other only says its type, as inference has it (see
+// listElementMember).
 func (o *ObjectSelection) evalGraphQLLazyInlineFragmentsList(gqlVal GraphQLValue, ctx context.Context, _ ValueScope) (Value, error) {
-	query := gqlVal.QueryChain
+	fields := []string{"__typename"}
+	for _, frag := range o.InlineFragments {
+		if !frag.Inferred.isUnloadableElement() {
+			fields = append(fields, "... on "+frag.TypeName.Name+" { id }")
+		}
+	}
 
-	// Query __typename for all elements in the list
 	var result any
-	err := query.Select("__typename").Client(gqlVal.Client).Bind(&result).Execute(ctx)
+	err := gqlVal.QueryChain.SelectMultiple(fields...).Client(gqlVal.Client).Bind(&result).Execute(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("GraphQL lazy inline fragments list: querying __typename: %w", err)
 	}
@@ -3405,8 +3467,13 @@ func (o *ObjectSelection) evalGraphQLLazyInlineFragmentsList(gqlVal GraphQLValue
 		return nil, fmt.Errorf("GraphQL lazy inline fragments list: expected array, got %T", result)
 	}
 
+	nullable := gqlVal.Field != nil && hasNullableElements(gqlVal.Field.TypeRef)
 	var elements []Value
-	for _, item := range resultSlice {
+	for i, item := range resultSlice {
+		if item == nil && nullable {
+			elements = append(elements, NullValue{})
+			continue
+		}
 		itemMap, ok := item.(map[string]any)
 		if !ok {
 			return nil, fmt.Errorf("GraphQL lazy inline fragments list: expected object in array, got %T", item)
@@ -3416,7 +3483,16 @@ func (o *ObjectSelection) evalGraphQLLazyInlineFragmentsList(gqlVal GraphQLValue
 			return nil, fmt.Errorf("GraphQL lazy inline fragments list: missing __typename in element")
 		}
 
-		val, err := o.matchLazyInlineFragment(gqlVal, typeName, query)
+		var val Value
+		frag := o.fragmentFor(typeName)
+		switch {
+		case frag == nil:
+			val, err = o.unmatchedLazyFragment(typeName)
+		case frag.Inferred.isUnloadableElement():
+			val = NewObject(frag.Inferred)
+		default:
+			val, err = loadListElement(gqlVal, typeName, itemMap["id"], joinIndexPath(gqlVal.fieldName(), i))
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -3424,6 +3500,23 @@ func (o *ObjectSelection) evalGraphQLLazyInlineFragmentsList(gqlVal GraphQLValue
 	}
 
 	return ListValue{Elements: elements, ElemType: recordedOr(recordedElemType(o.GetInferredType()))}, nil
+}
+
+// loadListElement returns a handle on one element of list, an object of type
+// typeName at path in a response, by the ID the response gave it.
+func loadListElement(list GraphQLValue, typeName string, rawID any, path string) (Value, error) {
+	id, ok := rawID.(string)
+	if !ok {
+		return nil, materializeError(joinFieldPath(path, "id"), "expected string for ID, got %s", decodedKind(rawID))
+	}
+	loaded, err := loadObjectFromID(id, typeName, list.Schema, list.TypeScope, list.Client)
+	if err != nil {
+		return nil, err
+	}
+	if loaded == nil {
+		return nil, fmt.Errorf("%s: no node(id:) loads a %s", path, typeName)
+	}
+	return loaded, nil
 }
 
 // matchLazyInlineFragment finds the matching fragment for a given __typename and returns
@@ -3465,7 +3558,13 @@ func (o *ObjectSelection) matchLazyInlineFragment(gqlVal GraphQLValue, typeName 
 		}
 	}
 
-	// No fragment matched - check if any fragment requires non-null
+	return o.unmatchedLazyFragment(typeName)
+}
+
+// unmatchedLazyFragment is what lazy inline fragments make of an object of
+// type typeName, which none of them is on: null, or an error if any asserts
+// its type.
+func (o *ObjectSelection) unmatchedLazyFragment(typeName string) (Value, error) {
 	for _, frag := range o.InlineFragments {
 		if frag.NonNull {
 			return nil, fmt.Errorf("inline fragment type assertion failed: expected one of %s, got %s",
@@ -4539,6 +4638,9 @@ func (t *TypeHint) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 			convertScalars = true
 		}
 		if err != nil {
+			if err := unloadableElementMismatch(exprType, hintType); err != nil {
+				return nil, NewInferError(err, expr)
+			}
 			return nil, NewInferError(fmt.Errorf("type hint mismatch: expression has type %s, but hint expects %s", exprType, hintType), expr)
 		}
 

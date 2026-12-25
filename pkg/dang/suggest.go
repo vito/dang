@@ -314,6 +314,12 @@ func fieldNotFoundError(ctx context.Context, name string, rec TypeScope, more ..
 	if mod, ok := rec.(*Type); ok && mod.awaitsFields() {
 		return newUnreadyFragmentError(fmt.Sprintf("cannot read field %q of %s", name, mod), mod.fragment)
 	}
+	if mod, ok := rec.(*Type); ok && mod.isUnloadableElement() {
+		if _, found := mod.Canonical.LocalSchemeOf(name); found {
+			return fmt.Errorf("cannot read field %q of this %s: %s", name, mod, unloadableElementReason(mod, name))
+		}
+		rec = mod.Canonical
+	}
 	members := memberNames(ctx, rec)
 	// A native module's namespace prints as the import names it (see
 	// dangModule.namespace).

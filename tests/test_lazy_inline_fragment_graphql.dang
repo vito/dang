@@ -32,4 +32,16 @@ let all_nodes = nodes.{{
 }}
 assert { all_nodes != null }
 
+# Each element is the object it was narrowed from, not the whole list
+let labels = all_nodes.map { n =>
+  case (n) {
+    u: User! => u.{{name}}.name
+    p: Post! => p.title + " by " + p.author.name
+  }
+}
+assert { labels.contains("John Doe") }
+assert { labels.contains("Jane Smith") }
+assert { labels.contains("First Post by John Doe") }
+assert { labels.uniq.length == all_nodes.length }
+
 print("GraphQL lazy inline fragment tests passed!")

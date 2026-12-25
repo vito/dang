@@ -45,6 +45,7 @@ node(id: "x").{{
 ### Lazy inline fragments (no field block)
 - `... on User` yields a typed reference / type assertion without selecting fields; chainable: `node(id).{{... on User}}.name`.
 - Works on a single value or a list (`pets.{{ ... on Cat, ... on Dog }}`, comma/newline-separated, elementwise on lists).
+- On a GraphQL list, each element is loaded by its `id` when selected from (one request each), if its type has an `id: ID!` and the schema a `node(id:)` returning it. Otherwise the element can only be matched by type in `case`; using it is a compile error (`cannot read field "name" of this Test.User: … select what you need in the fragment`). Prefer `... on User {{ name }}` on lists: one request for them all.
 - Non-matching assertion returns `null` (`cat.{{... on Dog}} == null`), as does a narrowing of a `null` value.
 - Non-null form `... on Cat!` asserts and unwraps; a mismatch is a *runtime* error: `inline fragment type assertion failed: expected one of Cat, got Dog`. A `null` value raises too (`… got null`).
 - On a value already known to be of a concrete type (a checked nullable field, a `case` binding), a narrowing is matched without a request.

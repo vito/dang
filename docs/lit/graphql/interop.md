@@ -153,6 +153,7 @@ node(id: "Post:1").{{ ... on User! }}.name
 ```
 
 - works on a single value or a list (`pets.{{ ... on Cat, ... on Dog }}` — comma- or newline-separated); multiple lazy fragments narrow a union
+- on a GraphQL list, the request that finds each element's type fetches its `id` too, and what you select from an element **loads it by that ID** (see [#nullable-object-fields] for which types can be). An element of any other type can only be matched by type in `case`: reading a field of it, or passing it as a whole `User`, is a compile error. Select the fields in the fragment instead, `... on User {{ name }}`, which is one request too
 - on a value already known to be of a concrete type (a checked nullable field, a `case` binding), a narrowing is matched without a request
 
 ## Named fragments {#named-fragments}
