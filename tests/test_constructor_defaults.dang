@@ -62,3 +62,52 @@ let matched = case (JSON.decode("""{"y": 1, "value": null}""") :: Decoded!) {
   else => 0
 }
 assert { matched == 2 }
+
+# A field written a! is no different.
+type Sure[a] {
+  y: a!
+
+  value: a! = y
+}
+
+let sure: Sure[Int!]! = Sure(1, n)
+assert { [sure.value + 1, Sure(1).value + 1, Sure(1, 5).value + 1] == [2, 2, 6] }
+let mkSure = &Sure
+assert { [mkSure(1).value + 1, mkSure(1, n).value + 1] == [2, 2] }
+let decodedSure: Sure[Int!]! = JSON.decode("""{"y": 1, "value": null}""")
+assert { decodedSure.value + 1 == 2 }
+
+# A Decoded! holds null data as it is, whether it's written so or is what a is.
+type Data {
+  value: Decoded! = JSON.decode("1")
+}
+
+type Wrap[a] {
+  e: E[a]!
+}
+
+let nullData: Decoded! = JSON.decode("null")
+let data: Decoded! = JSON.decode("1")
+assert { Data(nullData).value == null }
+assert { (JSON.decode("""{"value": null}""") :: Data!).value == null }
+assert { E(data, nullData).value == null }
+assert { E(data).value == data }
+let decodedData: E[Decoded!]! = JSON.decode("""{"y": 1, "value": null}""")
+assert { decodedData.value == null }
+let missingData: E[Decoded!]! = JSON.decode("""{"y": 1}""")
+assert { missingData.value == data }
+let sureData: Sure[Decoded!]! = JSON.decode("""{"y": 1, "value": null}""")
+assert { sureData.value == null }
+let wrapped: Wrap[Decoded!]! = JSON.decode("""{"e": {"y": 1, "value": null}}""")
+assert { wrapped.e.value == null }
+let matchedData = case (JSON.decode("""{"y": 1, "value": null}""") :: Decoded!) {
+  e: E[Decoded!]! => e.value == null
+  else => false
+}
+assert { matchedData }
+
+build(y: b, value: b): E[b]! { E(y, value) }
+
+assert { build(data, nullData).value == null }
+let mkData = &E
+assert { mkData(data, nullData).value == null }

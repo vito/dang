@@ -1520,10 +1520,11 @@ func materializeConstructorArgs(ctx context.Context, scope ValueScope, obj map[s
 			fieldPath := joinFieldPath(path, name)
 			key, ignore := fieldKey(naming, mod, name)
 			if !ignore {
-				// An explicit null for a defaulted non-null parameter
-				// counts as missing, so the default applies rather than
-				// leaving null in a non-null field.
-				if rawVal, found := obj[key]; found && !(rawVal == nil && nullTakesDefault(param)) {
+				// An explicit null for a parameter with a default that
+				// isn't written as nullable (`x: a = y` included) counts
+				// as missing, so the default applies rather than leaving
+				// null in a field that may be non-null.
+				if rawVal, found := obj[key]; found && !(rawVal == nil && nullTakesDefault(param, paramType)) {
 					materialized, err := materializeDecoded(ctx, scope, rawVal, paramType, fieldPath, naming, strict)
 					if err != nil {
 						return nil, err
@@ -1714,16 +1715,19 @@ func (s *strictDecode) noteUnknownKeys(obj map[string]any, mod *Type, params []s
 // passed or decoded, means "use the default": param has one and isn't written
 // as nullable. It is a `T!`, or an a, which may stand for one. (Its type in
 // the constructor's signature is nullable, since the argument may be omitted.)
-// A Decoded! field is the exception: it holds null data as it is.
-func nullTakesDefault(param *FieldDecl) bool {
+//
+// t is param's type in the instance being built. A Decoded! field is the
+// exception, written so or an a that stands for it: it holds null data as it
+// is.
+func nullTakesDefault(param *FieldDecl, t hm.Type) bool {
 	if param.Value == nil {
 		return false
 	}
-	switch t := param.GetInferredType().(type) {
-	case hm.NonNullType:
-		_, decoded := t.Type.(DecodedType)
-		return !decoded
-	case hm.TypeVariable, *hm.FunctionType:
+	if _, decoded := unwrapNonNull(t).(DecodedType); decoded {
+		return false
+	}
+	switch param.GetInferredType().(type) {
+	case hm.NonNullType, hm.TypeVariable, *hm.FunctionType:
 		return true
 	}
 	return false

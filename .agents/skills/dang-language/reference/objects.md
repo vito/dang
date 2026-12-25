@@ -140,7 +140,7 @@ Whether a member is a constructor param depends on having **NO default**, not on
 
 ### Implicit constructor
 - One positional param per non-default field, in **declaration order** (not required-first). A defaulted field may precede a required one; positional args still line up by declaration order.
-- Also callable with named args. Field defaults are the constructor's parameter defaults, so a default may reference sibling fields (`combined: String! = prefix + "_" + suffix`; `Computed("hello").combined` sees the passed `prefix`). Passing `null` selects the default, as in a function call (`P(null).n` is 3 for `n: Int! = 3`; `E(3, null).value` is 3 for `value: a = y`), except for a field written as nullable (`n: Int = 3`), which holds the null.
+- Also callable with named args. Field defaults are the constructor's parameter defaults, so a default may reference sibling fields (`combined: String! = prefix + "_" + suffix`; `Computed("hello").combined` sees the passed `prefix`). Passing `null` selects the default, as in a function call (`P(null).n` is 3 for `n: Int! = 3`; `E(3, null).value` is 3 for `value: a = y`), except for a field written as nullable (`n: Int = 3`) or that is a `Decoded!`, which holds the null.
 
 ```dang
 Person("Alice", age: 30)
