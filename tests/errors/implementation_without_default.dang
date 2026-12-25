@@ -13,3 +13,13 @@ type Impl[a] implements Takes[a] {
 let takes: Takes[Int!]! = Impl(3)
 
 print(takes.take)
+
+interface TakesSure[a] {
+  take(x: a! = 3): a #nofmt
+}
+
+type SureImpl[a] implements TakesSure[a] {
+  held: a
+
+  take(x: a): a { x }
+}

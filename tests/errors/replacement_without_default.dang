@@ -108,3 +108,24 @@ let either = if (yes) { &b.dflt } else { &b.get }
 either() #nofmt
 let reduced = [1].reduce(&b.get) { acc, n => &b.dflt }
 reduced() #nofmt
+
+# x: a! = held may be left out just as x: a = held may.
+type Sure[a] {
+  held: a!
+
+  dflt(x: a! = held): a! { x }
+
+  get(x: a): a { x }
+
+  need(x: a!): a! { x }
+
+  callIt(&g(x: a! = held): a): a { g } #nofmt
+}
+
+let sure: Sure[Int!]! = Sure(3)
+let sureRef = &sure.dflt
+sureRef = &sure.get
+sureRef = &sure.need
+sure.dflt = &other
+sure.callIt(g: &sure.get)
+sure.callIt(g: &sure.need)

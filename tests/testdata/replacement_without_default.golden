@@ -1,4 +1,4 @@
-26 inference errors:
+31 inference errors:
 
 Error 1:
 [1m[31mError:[0m cannot use (x: Int!): Int! as (x: Int): Int!: its parameter x takes Int!, but is given Int
@@ -335,5 +335,70 @@ Error 26:
  [2m[34m[1m110 | [0mreduced() #nofmt
 [2m       [31m^^^^^^^^^[0m
  [2m111 | [0m
+ [2m112 | # x: a! = held may be left out just as x: a = held may.[0m
+ [2m    |[0m
+
+
+Error 27:
+[1m[31mError:[0m cannot use (x: Int!): Int! as (x: Int): Int!: its parameter x takes Int!, but is given Int
+  [2m[34m--> errors/replacement_without_default.dang:127:1[0m
+ [2m    |[0m
+ [2m125 | let sure: Sure[Int!]! = Sure(3)[0m
+ [2m126 | let sureRef = &sure.dflt[0m
+ [2m[34m[1m127 | [0msureRef = &sure.get
+[2m       [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m128 | sureRef = &sure.need[0m
+ [2m129 | sure.dflt = &other[0m
+ [2m    |[0m
+
+
+Error 28:
+[1m[31mError:[0m cannot use (x: Int!): Int! as (x: Int): Int!: its parameter x takes Int!, but is given Int
+  [2m[34m--> errors/replacement_without_default.dang:128:1[0m
+ [2m    |[0m
+ [2m126 | let sureRef = &sure.dflt[0m
+ [2m127 | sureRef = &sure.get[0m
+ [2m[34m[1m128 | [0msureRef = &sure.need
+[2m       [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m129 | sure.dflt = &other[0m
+ [2m130 | sure.callIt(g: &sure.get)[0m
+ [2m    |[0m
+
+
+Error 29:
+[1m[31mError:[0m cannot use (x: a): a as (x: Int): Int!
+  [2m[34m--> errors/replacement_without_default.dang:129:1[0m
+ [2m    |[0m
+ [2m127 | sureRef = &sure.get[0m
+ [2m128 | sureRef = &sure.need[0m
+ [2m[34m[1m129 | [0msure.dflt = &other
+[2m       [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m130 | sure.callIt(g: &sure.get)[0m
+ [2m131 | sure.callIt(g: &sure.need)[0m
+ [2m    |[0m
+
+
+Error 30:
+[1m[31mError:[0m cannot use (x: Int!): Int! as (x: Int): Int!: its parameter x takes Int!, but is given Int
+  [2m[34m--> errors/replacement_without_default.dang:130:16[0m
+ [2m    |[0m
+ [2m128 | sureRef = &sure.need[0m
+ [2m129 | sure.dflt = &other[0m
+ [2m[34m[1m130 | [0msure.callIt(g: &sure.get)
+[2m                      [31m^^^^^^^^^[0m
+ [2m131 | sure.callIt(g: &sure.need)[0m
+ [2m132 | [0m
+ [2m    |[0m
+
+
+Error 31:
+[1m[31mError:[0m cannot use (x: Int!): Int! as (x: Int): Int!: its parameter x takes Int!, but is given Int
+  [2m[34m--> errors/replacement_without_default.dang:131:16[0m
+ [2m    |[0m
+ [2m129 | sure.dflt = &other[0m
+ [2m130 | sure.callIt(g: &sure.get)[0m
+ [2m[34m[1m131 | [0msure.callIt(g: &sure.need)
+[2m                      [31m^^^^^^^^^^[0m
+ [2m132 | [0m
  [2m    |[0m
 

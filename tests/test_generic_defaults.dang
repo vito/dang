@@ -83,3 +83,33 @@ same(x: a, y: a = x): [a]! { [y, x] }
 let slot = &both
 slot = &same
 assert { slot(1).map { x => x + 1 } == [2, 2] }
+
+# x: a! = held is an a? to callers too, whatever a is, and an a! to the body.
+interface Takes[a] {
+  take(x: a! = raise "the implementation's default runs"): a! #nofmt
+}
+
+type Sure[a] implements Takes[a] {
+  held: a!
+
+  take(x: a! = held): a! { x }
+
+  bare(x: a = held): a { x }
+
+  callIt(&g(x: a! = held): a!): a! { g } #nofmt
+}
+
+let sure: Sure[Int!]! = Sure(3)
+assert { [sure.take, sure.take(null), sure.take(n), sure.take(5)] == [3, 3, 3, 5] }
+let maybeSure: Sure[Int]! = Sure(3)
+assert { [maybeSure.take + 1, maybeSure.take(n) + 1] == [4, 4] }
+let takes: Takes[Int!]! = sure
+assert { [takes.take, takes.take(n), takes.take(5)] == [3, 3, 5] }
+
+let sureRef = &sure.take
+assert { [sureRef() + 1, sureRef(n) + 1] == [4, 4] } #nofmt
+sureRef = &sure.bare
+assert { sureRef() + 1 == 4 } #nofmt
+sureRef = &seven
+assert { sureRef() + 1 == 8 } #nofmt
+assert { [sure.callIt(g: &sure.take), sure.callIt(g: &seven), sure.callIt { x => x ?? 9 }] == [3, 7, 9] }

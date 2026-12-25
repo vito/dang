@@ -493,11 +493,13 @@ Gotchas:
   arguments (`needsArgument`): the type it was read as, not its own, said
   whether to call it.
 - What a parameter with a default takes is in its type, for functions, methods
-  and constructors alike: `paramSignatureType` makes a `T!` a `T` and an `a` an
-  `a?` in the signature, since leaving it out or passing null selects the
-  default. The body keeps the declared type, unless the default may itself be
-  null (`defaultMayBeNull`: `x: a = null`, `x: a = [y][5]`), when it sees an
-  `a?` too. That a function without a default can't replace one with, and which
+  and constructors alike: `paramSignatureType` makes a `T!` a `T`, and an `a` or
+  `a!` an `a?`, in the signature, since leaving it out or passing null selects
+  the default. The body keeps the declared type, unless `a` is the function's
+  own variable and the default may itself be null (`defaultMayBeNull`:
+  `x: a = null`, `x: a = [y][5]`), when it sees an `a?` too. (Over an enclosing
+  type's `t`, `x: t = [held][5]` is an error, as for a field; `x: t = null`
+  isn't.) That a function without a default can't replace one with, and which
   types holding them join, follows from the types: there is no rule for it in
   assignments or joins. An `a` fits a flexible `b?` as `b := a`, and `a?` as
   well (hm/unify.go); binding `b := a?` instead loses which of the two said
