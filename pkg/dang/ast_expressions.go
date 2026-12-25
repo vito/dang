@@ -1091,7 +1091,11 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 		// A function value takes on the parameter's parameter names.
 		it, _, _ = relabelFn(it, dt)
 	}
-	return wrapCoerceRelabel(value, dt, key, rename), it, subs, false, nil
+	wrapped := wrapCoerceRelabel(value, dt, key, rename)
+	if co, ok := wrapped.(*Coerce); ok {
+		co.argType = it
+	}
+	return wrapped, it, subs, false, nil
 }
 
 // unwrapGrouped strips parentheses around an expression.

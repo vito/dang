@@ -31,3 +31,29 @@ func (DangSuite) TestExpectedTypeDirectivesFromIntrospection(ctx context.Context
 
 	require.NoError(t, dang.RunFile(ctx, "test_expected_type.dang", false))
 }
+
+// A GraphQL handle is passed for an @expectedType ID by an ordinary call, which
+// fetches its ID. A query or mutation block takes only data, IDs included, so
+// making and reading one sends nothing, and running it sends one request.
+func (DangSuite) TestHandleAndBlockArgumentQueries(ctx context.Context, t *testctx.T) {
+	queries := runRecordingQueries(ctx, t, `
+let id: ID! = "User:1"
+let q = GraphQL.query { user(id: id).{{name}} }
+let m = GraphQL.mutation { Mutation.updateUser(id: id, input: UpdateUserInput(age: 30)).{{age}} }
+assert { q.variables == "{\"v0\":\"User:1\"}" }
+assert { q.request.contains(q.document) }
+assert { m.variables == "{\"v0\":\"User:1\",\"v1\":{\"age\":30}}" }
+
+let john = primaryUser
+assert { userName(user: john) == "John Doe" }
+
+assert { GraphQL.run(q)!.name == "John Doe" }
+assert { GraphQL.send(m)!.age == 30 }
+`)
+	require.Equal(t, []string{
+		`query Query {primaryUser{id}}`,
+		`query Query {userName(user:"User:1")}`,
+		`query Query($v0: ID!) { f0: user(id: $v0) { name } }`,
+		`mutation Mutation($v0: ID!, $v1: UpdateUserInput!) { f0: updateUser(id: $v0, input: $v1) { age } }`,
+	}, queries)
+}

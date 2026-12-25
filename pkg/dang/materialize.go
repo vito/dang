@@ -40,6 +40,11 @@ type Coerce struct {
 	// them left them. A generic function value takes on the second, with
 	// what that check made of its own variables (see fnView).
 	handoff *typeHandoff
+
+	// argType is the type Expr was inferred to have, where it is a call's
+	// argument: not every node keeps its own (an `if`, a `??`), and the
+	// Coerce's is its Target.
+	argType hm.Type
 }
 
 // typeHandoff is the two types a value handoff's check related: the value's

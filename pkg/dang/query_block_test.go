@@ -245,6 +245,40 @@ print(r.ann!.status)
 	require.ErrorContains(t, err, "the GraphQL import Test has no endpoint to send the query to")
 }
 
+// Encoding a GraphQL handle as a variable would fetch its ID, so a block
+// refuses one as an argument when it is checked: nothing runs or is sent. The
+// expressions refused are in tests/errors/graphql_block_handle_argument; this
+// counts requests, which a program can't.
+func TestBlockHandleArgumentSendsNothing(t *testing.T) {
+	const sdl = `
+directive @expectedType(name: String!) on ARGUMENT_DEFINITION
+type Query {
+  me: User!
+  greeting(user: ID! @expectedType(name: "User")): String!
+  greetings(users: [ID!]! @expectedType(name: "User")): [String!]!
+}
+type Mutation {
+  greet(user: ID! @expectedType(name: "User")): String!
+  greetAll(users: [ID!]! @expectedType(name: "User")): [String!]!
+}
+type User { id: ID! }
+`
+	for _, block := range []string{
+		"query { greeting(user: u) }",
+		"query { greetings(users: us) }",
+		"mutation { Mutation.greet(user: u) }",
+		"mutation { Mutation.greetAll(users: us) }",
+	} {
+		t.Run(block, func(t *testing.T) {
+			client := &scriptedClient{}
+			out, err := runScripted(t, sdl, "print(\"ran\")\nlet u = me\nlet us = [u]\nprint(GraphQL."+block+".document)", client)
+			require.ErrorContains(t, err, "block's arguments must be data, not GraphQL handles")
+			require.Empty(t, out, "the program ran")
+			require.Zero(t, client.count, "describing a request sent one")
+		})
+	}
+}
+
 // A query block holds a selection, and the checker says so.
 func TestQueryBlockRefused(t *testing.T) {
 	for name, tc := range map[string]struct{ body, want string }{

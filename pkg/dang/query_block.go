@@ -685,8 +685,10 @@ func (b *queryBuilder) fieldText(w *strings.Builder, n SourceLocatable, field *F
 		if !ok {
 			continue
 		}
-		if tt := gqlChainType(v.GetInferredType()); tt != nil {
-			return queryError(v, "a GraphQL %s as an argument: a %s's arguments are data, so pass its id, selected in a query before", tt.Named, b.block())
+		// Encoding a handle as a variable would fetch its ID, where the
+		// block only describes a request.
+		if t := argumentType(v); gqlChainType(t) != nil {
+			return queryError(v, "a %s's arguments must be data, not GraphQL handles, and this is a %s: pass it to a call outside the block", b.block(), FormatType(t))
 		}
 		idx := len(b.plan.vars)
 		b.plan.vars = append(b.plan.vars, queryVar{node: v, field: field, typ: gqlTypeString(p.TypeRef)})
@@ -696,6 +698,15 @@ func (b *queryBuilder) fieldText(w *strings.Builder, n SourceLocatable, field *F
 		w.WriteString("(" + strings.Join(parts, ", ") + ")")
 	}
 	return nil
+}
+
+// argumentType is the type of what a call's argument passes, rather than of
+// the parameter the Coerce around it makes it.
+func argumentType(arg Node) hm.Type {
+	if c, ok := arg.(*Coerce); ok && c.argType != nil {
+		return c.argType
+	}
+	return uncoerced(arg).GetInferredType()
 }
 
 // selectionSet writes the fields and fragments selected off a value of
