@@ -1,0 +1,12 @@
+# A null check of a parameter says nothing of a local declared over it: the
+# local may only be assigned what its own type takes.
+f(x: Int): Int! {
+  if (x == null) {
+    return 0
+  }
+  let x: Int! = 5
+  x = null
+  x
+}
+
+print(f(1))
