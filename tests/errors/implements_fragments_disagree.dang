@@ -1,0 +1,30 @@
+interface Slot[t] {}
+
+type Row {
+  a: Int!
+  b: String!
+}
+
+fragment Early on Row {{a}}
+
+interface EarlySlot implements Slot[Early!] {}
+interface LateSlot implements Slot[Late!] {}
+interface LaterSlot implements Slot[Later!] {}
+interface LastSlot implements Slot[Last!] {}
+
+# Different records are different arguments, whether the fragments' bodies are
+# checked before the type's or after.
+type OneLate implements EarlySlot & LateSlot {}
+type TwoLate implements LateSlot & LaterSlot {}
+
+# Late and Last agree, which says nothing of Later.
+interface AllLate implements LastSlot & LateSlot & LaterSlot {}
+
+# An unknown record hides no conflict that doesn't depend on it.
+interface IntSlot implements Slot[Int!] {}
+interface StringSlot implements Slot[String!] {}
+type Known implements LateSlot & IntSlot & StringSlot {}
+
+fragment Late on Row {{b}}
+fragment Later on Row {{b: a}}
+fragment Last on Row {{b}}

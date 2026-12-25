@@ -64,6 +64,89 @@ fragment Shape on Row {{v: echo(7)}}
 let cell: Slot[Shape!]! = Cell(Row.{{...Shape}})
 assert { cell.value.v == 7 }
 
+# Fragments selecting the same fields are one type, so a type may implement
+# a generic interface for each, through the interfaces it implements,
+# whether their bodies are checked before the type's or after.
+fragment Early on Point {{x}}
+
+interface Tagged[k, t] {
+  key: k
+}
+
+interface EarlyTag[k] implements Tagged[k, Early!] {
+  key: k
+}
+
+interface LateTag[k] implements Tagged[k, Late!] {
+  key: k
+}
+
+interface LaterTag[k] implements Tagged[k, Later!] {
+  key: k
+}
+
+interface LateTagToo[k] implements Tagged[k, Late!] {
+  key: k
+}
+
+type OneLate[k] implements EarlyTag[k] & LateTag[k] {
+  key: k
+}
+
+type TwoLate[k] implements LateTag[k] & LaterTag[k] {
+  key: k
+}
+
+type AllThree[k] implements LaterTag[k] & EarlyTag[k] & LateTag[k] {
+  key: k
+}
+
+type LateTwice[k] implements LateTag[k] & LateTagToo[k] {
+  key: k
+}
+
+# The records may be parts of the arguments, or hold other fragments'.
+interface Listed[t] {}
+interface LateList implements Listed[[{{at: Late!}}!]!] {}
+interface LaterList implements Listed[[{{at: Later!}}!]!] {}
+type BothLists implements LateList & LaterList {}
+
+interface LateSpan implements Listed[LateEnds!] {}
+interface LaterSpan implements Listed[LaterEnds!] {}
+type BothSpans implements LateSpan & LaterSpan {}
+
+type Point {
+  x: Int!
+  y: Int!
+}
+
+type Span {
+  start: Point!
+
+  late: Late! { start.{{...Late}} }
+
+  later: Later! { start.{{...Later}} }
+}
+
+fragment LateEnds on Span {{end: late}}
+fragment LaterEnds on Span {{end: later}}
+fragment Late on Point {{x}}
+fragment Later on Point {{x}}
+
+let earlyKey(t: Tagged[Int!, Early!]!): Int! { t.key }
+
+let lateKey(t: Tagged[Int!, Late!]!): Int! { t.key }
+
+let laterKey(t: Tagged[Int!, Later!]!): Int! { t.key }
+
+assert { [earlyKey(OneLate(1)), lateKey(OneLate(1))] == [1, 1] }
+assert { [lateKey(TwoLate(2)), laterKey(TwoLate(2))] == [2, 2] }
+assert { [earlyKey(AllThree(3)), lateKey(AllThree(3)), laterKey(AllThree(3))] == [3, 3, 3] }
+assert { lateKey(LateTwice(4)) == 4 }
+
+let lists: Listed[[{{at: Early!}}!]!]! = BothLists
+let spans: Listed[{{end: Early!}}!]! = BothSpans
+
 # A fragment in a function sees its locals.
 let excerpts(n: Int!): [String!]! {
   fragment Short on Post {{short: excerpt(n)}}
@@ -279,6 +362,22 @@ type Wrap[a] {
   value: a
 }
 
+# A type implementing a generic interface for two records waits for every
+# fragment they hold, here as an option of a field's type.
+type Desk {
+  empty: Boolean!
+
+  pub top = if (empty) { "none" } else { memo }
+  pub tray = if (empty) { "none" } else { memoToo }
+}
+
+fragment DeskTop on Desk {{paper: top}}
+fragment DeskTray on Desk {{paper: tray}}
+
+interface TopList implements Listed[DeskTop!] {}
+interface TrayList implements Listed[DeskTray!] {}
+type BothPapers implements TopList & TrayList {}
+
 type Limits {
   pub words = 1 + 1
 }
@@ -286,6 +385,11 @@ type Limits {
 let memoWords = Limits.words
 
 fragment Memo on Post {{short: excerpt(memoWords)}}
+fragment MemoToo on Post {{short: excerpt(memoWords)}}
+
+let memoToo: MemoToo! { Post(title: "Memo", words: 1).{{...MemoToo}} }
+
+let papers: Listed[DeskTray!]! = BothPapers
 
 let memo: Memo! { Post(title: "Memo", words: 1).{{...Memo}} }
 

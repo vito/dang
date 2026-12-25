@@ -287,7 +287,7 @@ func (f *FragmentDecl) declare(env hm.Env) error {
 	}
 	alias := newRecordType()
 	alias.fragment = f
-	alias.pendingImplements = []implementsCheck{}
+	alias.pendingImplements = []func() error{}
 	if f.DocString != "" {
 		alias.SetTypeDocString(f.DocString)
 	}
@@ -404,14 +404,14 @@ func unreadyMismatch(what string, have, want hm.Type) error {
 	}
 	// One on both sides is the same type there: something else differs.
 	var unready []*FragmentDecl
-	for _, f := range haveUnready {
-		if !slices.Contains(wantUnready, f) {
-			unready = append(unready, f)
+	for _, rec := range haveUnready {
+		if !slices.Contains(wantUnready, rec) {
+			unready = append(unready, rec.fragment)
 		}
 	}
-	for _, f := range wantUnready {
-		if !slices.Contains(haveUnready, f) {
-			unready = append(unready, f)
+	for _, rec := range wantUnready {
+		if !slices.Contains(haveUnready, rec) {
+			unready = append(unready, rec.fragment)
 		}
 	}
 	if len(unready) == 0 {
@@ -421,8 +421,8 @@ func unreadyMismatch(what string, have, want hm.Type) error {
 }
 
 // recordsIn reports whether t is made of any anonymous record, and lists the
-// fragments whose records it is made of and whose fields aren't known.
-func recordsIn(t hm.Type) (found bool, unready []*FragmentDecl) {
+// fragments' records it is made of whose fields aren't known.
+func recordsIn(t hm.Type) (found bool, unready []*Type) {
 	seen := map[*Type]bool{}
 	var walk func(t hm.Type)
 	walk = func(t hm.Type) {
@@ -436,10 +436,14 @@ func recordsIn(t hm.Type) (found bool, unready []*FragmentDecl) {
 			seen[mod] = true
 			found = found || mod.record
 			if mod.awaitsFields() {
-				unready = append(unready, mod.fragment)
+				unready = append(unready, mod)
 			}
 		}
-		for _, part := range t.Types() {
+		parts := t.Types()
+		if union, ok := t.(*hm.UnionType); ok {
+			parts = union.Options
+		}
+		for _, part := range parts {
 			walk(part)
 		}
 	}
@@ -590,7 +594,7 @@ func (f *FragmentDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		f.Alias.pendingImplements = nil
 		errs := &InferenceErrors{}
 		for _, check := range checks {
-			if err := check.validate(); err != nil {
+			if err := check(); err != nil {
 				errs.Add(err)
 			}
 		}

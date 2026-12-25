@@ -568,7 +568,7 @@ func (c implementsCheck) validate() error {
 	if err == nil && pending != nil {
 		// One unknown record is enough: its completion rechecks the
 		// whole clause and may wait on the next record in turn.
-		pending.pendingImplements = append(pending.pendingImplements, c)
+		pending.pendingImplements = append(pending.pendingImplements, c.validate)
 	}
 	return err
 }
@@ -604,7 +604,12 @@ func inferTypeArgs(ctx context.Context, env hm.Env, fresh hm.Fresher, argNodes [
 // `Const[a] implements Node[a] & IntNode[a]` with `IntNode[z] implements
 // Node[Int!]` would make a Const[String!] both a Node[String!] and a
 // Node[Int!], so a pattern couldn't tell its values apart by origin.
+//
+// Two arguments made of fragments' records may turn out to be the same type or
+// not once the fields of those are known (see awaitsFields). Neither is
+// assumed: the check is made again then.
 func checkGenericSupersAgree(t *Type, node SourceLocatable) error {
+	var undecided *Type
 	reached := map[*Type]*Type{}
 	seen := map[*Type]bool{}
 	queue := t.selfInstance().Supertypes()
@@ -617,11 +622,24 @@ func checkGenericSupersAgree(t *Type, node SourceLocatable) error {
 		seen[s] = true
 		if s.origin != nil {
 			if prev, ok := reached[s.origin]; ok && !prev.Eq(s) {
-				return NewInferError(fmt.Errorf("%s implements %s twice, as %s and as %s: a type implements one instance of a generic interface", t, s.origin, prev, s), node)
+				_, unready := recordsIn(prev)
+				if len(unready) == 0 {
+					_, unready = recordsIn(s)
+				}
+				if len(unready) == 0 {
+					return NewInferError(fmt.Errorf("%s implements %s twice, as %s and as %s: a type implements one instance of a generic interface", t, s.origin, prev, s), node)
+				}
+				undecided = unready[0]
 			}
 			reached[s.origin] = s
 		}
 		queue = append(queue, s.Supertypes()...)
+	}
+	if undecided != nil {
+		// Waiting for one is enough: checking again may wait for the next.
+		undecided.pendingImplements = append(undecided.pendingImplements, func() error {
+			return checkGenericSupersAgree(t, node)
+		})
 	}
 	if t.IsGeneric() {
 		for iface, view := range reached {
