@@ -1,0 +1,17 @@
+# The fragment may come back to itself through ordinary spreads, and in a
+# fragment local to the argument.
+
+type Post {
+  title: String!
+
+  excerpt(n: Int!): String! { title.split(" ").takeFirst(n).join(" ") }
+}
+
+fragment Outer on Post {{title, ...Inner}}
+
+fragment Inner on Post {{
+  short: excerpt([Post("a")].map { p =>
+    fragment Local on Post {{...Outer}}
+    p.{{...Local}}
+  }.length)
+}}

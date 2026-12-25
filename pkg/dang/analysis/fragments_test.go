@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/vito/dang/v2/pkg/dang"
@@ -63,6 +64,80 @@ func TestInspectFragments(t *testing.T) {
 	sym, err := a.Inspect("main.dang", decl)
 	require.NoError(t, err)
 	require.Equal(t, analysis.KindFragment, sym.Kind)
+}
+
+// Fragments coming back to themselves through an argument are reported, once
+// and where the spread closing the cycle is, rather than expanded forever:
+// editors run this check at every edit. This needs Go to bound the time.
+func TestFragmentArgumentCycles(t *testing.T) {
+	const post = `type Post {
+  title: String!
+  ex(n: Int!): String! { title }
+}
+`
+	const first = "fragment First on Post {{title, s: ex([Post(\"a\").{{...Second}}].length)}}\n"
+	const second = "fragment Second on Post {{title, s: ex([Post(\"a\").{{...First}}].length)}}\n"
+	for _, tc := range []struct {
+		name, src string
+		// message is part of the error, at the spread at; none if empty.
+		message, at string
+	}{
+		{
+			name:    "itself",
+			src:     post + "fragment F on Post {{title, s: ex([Post(\"a\").{{...F}}].length)}}\n",
+			message: "fragment F spreads itself in a field's argument",
+			at:      "...F}}",
+		},
+		{
+			name:    "each other",
+			src:     post + first + second,
+			message: "First -> Second -> First",
+			at:      "...First}}",
+		},
+		{
+			name:    "each other, declared in the other order",
+			src:     post + second + first,
+			message: "Second -> First -> Second",
+			at:      "...Second}}",
+		},
+		{
+			// Evaluating it never ends, but checking it does: the argument
+			// has a type of its own.
+			name: "through a variable with an annotation",
+			src: post + `let cnt: Int! { [Post("a").{{...F}}].length }
+fragment F on Post {{title, s: ex(cnt)}}
+`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			type result struct {
+				a   *analysis.Analysis
+				err error
+			}
+			done := make(chan result, 1)
+			go func() {
+				a, err := analysis.Analyze(context.Background(), mapFS(map[string]string{"main.dang": tc.src}), ".", analysis.Options{})
+				done <- result{a, err}
+			}()
+			var res result
+			select {
+			case res = <-done:
+			case <-time.After(30 * time.Second):
+				// Nothing can stop it, and it would use up the memory.
+				panic("checking " + tc.name + " doesn't end")
+			}
+			require.NoError(t, res.err)
+			diags := res.a.Diagnostics()
+			if tc.message == "" {
+				require.Empty(t, diags)
+				return
+			}
+			require.Len(t, diags, 1)
+			require.Contains(t, diags[0].Message, tc.message)
+			require.Equal(t, "main.dang", diags[0].Path)
+			require.Equal(t, at(t, tc.src, tc.at, 0, 0), diags[0].Range.Start)
+		})
+	}
 }
 
 func TestReferencesOfFragments(t *testing.T) {

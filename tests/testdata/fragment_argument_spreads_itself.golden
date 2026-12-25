@@ -1,0 +1,11 @@
+[1m[31mError:[0m fragment Brief spreads itself in a field's argument, which never ends, whatever the depth; select the fields the argument needs instead
+  [2m[34m--> errors/fragment_argument_spreads_itself.dang:14:61[0m
+ [2m    |[0m
+ [2m 12 | }[0m
+ [2m 13 | [0m
+ [2m[34m[1m 14 | [0mfragment Brief on Post {{title, short: excerpt([Post("a").{{...Brief}}].length)}}
+[2m                                                                   [31m^^^^^^^^[0m
+ [2m 15 | [0m
+ [2m 16 | let brief: Brief! = Post("a b").{{...Brief}}[0m
+ [2m    |[0m
+

@@ -602,7 +602,13 @@ func (f *FragmentDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		if err := x.selection(f.Selection, nil); err != nil {
 			return nil, err
 		}
+		// What the body's arguments select is within the fragment too.
+		ctx := withArgFragments(ctx, f)
 		if f.Depth != nil && !x.recursed[f] {
+			// Unless it does in an argument, where no depth bounds it.
+			if _, err := f.Selection.inferOn(ctx, hm.NonNullType{Type: cond}, env, fresh); isArgumentCycle(err) {
+				return nil, err
+			}
 			return nil, NewInferError(fmt.Errorf("fragment %s does not spread itself, so it takes no depth", f.Name.Name), f.Depth)
 		}
 		if len(f.Selection.Fields) == 0 && len(f.Selection.InlineFragments) == 0 {
@@ -848,7 +854,8 @@ func (f *FieldSelection) errorNode() SourceLocatable {
 // for a copy of a fragment's field, at the spread it comes through, naming
 // the fragment.
 func fieldInferError(err error, f *FieldSelection) error {
-	if f.origin == nil || isPoisoned(err) {
+	if f.origin == nil || isPoisoned(err) || isArgumentCycle(err) {
+		// A cycle is wrong where its spread is written, not here.
 		return WrapInferError(err, f)
 	}
 	inner := err
@@ -1224,6 +1231,12 @@ func (x *fragmentExpander) spread(s *FragmentSpread, origin *spreadOrigin) ([]*F
 		}
 	}
 
+	if level == 0 {
+		if err := argumentCycle(slices.Concat(argFragmentsFrom(x.ctx), x.stack), decl); err != nil {
+			return nil, nil, nil, NewInferError(err, s)
+		}
+	}
+
 	inner := &spreadOrigin{spread: s, fragment: decl, outer: origin}
 	x.push(decl)
 	fields, frags, spreads, err := x.items(decl.Selection.sourceItems(), inner)
@@ -1233,6 +1246,73 @@ func (x *fragmentExpander) spread(s *FragmentSpread, origin *spreadOrigin) ([]*F
 	}
 	applied := append([]appliedSpread{{spread: s, fragment: decl, origin: inner}}, spreads...)
 	return fields, frags, applied, nil
+}
+
+type argFragmentsKey struct{}
+
+// argFragmentsFrom returns the fragments whose fields' arguments are being
+// inferred in ctx, outermost first, each with those it was spread through. A
+// selection in an argument is expanded on its own, so its expander's stack
+// holds none of them.
+func argFragmentsFrom(ctx context.Context) []*FragmentDecl {
+	fragments, _ := ctx.Value(argFragmentsKey{}).([]*FragmentDecl)
+	return fragments
+}
+
+// withArgFragments returns ctx for inferring the arguments of fields in the
+// bodies of fragments, outermost first.
+func withArgFragments(ctx context.Context, fragments ...*FragmentDecl) context.Context {
+	if len(fragments) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, argFragmentsKey{}, slices.Concat(argFragmentsFrom(ctx), fragments))
+}
+
+// fragments lists the fragments the field is in the bodies of, outermost first.
+func (o *spreadOrigin) fragments() []*FragmentDecl {
+	var fragments []*FragmentDecl
+	for ; o != nil; o = o.outer {
+		fragments = append(fragments, o.fragment)
+	}
+	slices.Reverse(fragments)
+	return fragments
+}
+
+// argumentCycleError is a fragment coming back to itself through an argument
+// of one of its fields. Unlike a spread among its fields, that has no bound:
+// every copy of the field has the whole argument, whatever the depth.
+type argumentCycleError struct {
+	// path is the cycle, from the fragment to itself.
+	path []*FragmentDecl
+}
+
+func (e *argumentCycleError) Error() string {
+	const why = "which never ends, whatever the depth; select the fields the argument needs instead"
+	if len(e.path) == 2 {
+		return fmt.Sprintf("fragment %s spreads itself in a field's argument, %s", e.path[0].Name.Name, why)
+	}
+	names := make([]string, len(e.path))
+	for i, d := range e.path {
+		names[i] = d.Name.Name
+	}
+	return fmt.Sprintf("fragment cycle through a field's argument: %s, %s", strings.Join(names, " -> "), why)
+}
+
+// argumentCycle returns the error of spreading decl within path, the fragments
+// being expanded or whose arguments are being inferred, if it is among them.
+func argumentCycle(path []*FragmentDecl, decl *FragmentDecl) error {
+	for i := len(path) - 1; i >= 0; i-- {
+		if path[i] == decl {
+			// A fragment spreading itself down to its depth is one step.
+			return &argumentCycleError{path: append(slices.Compact(slices.Clone(path[i:])), decl)}
+		}
+	}
+	return nil
+}
+
+func isArgumentCycle(err error) bool {
+	var cycle *argumentCycleError
+	return errors.As(err, &cycle)
 }
 
 func (x *fragmentExpander) capError(f *FieldSelection) error {

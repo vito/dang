@@ -429,6 +429,37 @@ let noteText(n: Note!): String! { n.short }
 assert { Reader.short == note.short }
 assert { Reader.passed == "note" }
 
+# An argument may spread fragments, any number of times and down to their
+# depth, unless they come back to the one it is in.
+fragment Counted on Author {{
+  posts.{{
+    ...PostBits,
+    counted: excerpt([ann.{{...Lineage}}, bo.{{...Lineage}}].length),
+    again: excerpt([ann.{{...Lineage, ...AuthorBits}}].length)
+  }}
+}}
+
+let counted = ann.{{...Counted}}.posts[0]!
+assert { [counted.short, counted.counted, counted.again] == ["Hello", "Hello World", "Hello"] }
+
+# So may one beside a spread of the same fragment.
+assert {
+  ann.posts[0]!.{{
+    ...PostBits,
+    beside: excerpt([ann.posts[0]!.{{...PostBits}}].length)
+  }}.beside == "Hello"
+}
+
+# A local fragment spelled like the one the argument is in is another.
+fragment Shadow on Post {{
+  short: excerpt([1, 2].map { i =>
+    fragment Shadow on Post {{title}}
+    ann.posts[0]!.{{...Shadow}}.title
+  }.length)
+}}
+
+assert { ann.posts[0]!.{{...Shadow}}.short == "Hello World" }
+
 # A declaration is null as a block's value.
 let declared = { fragment Named on Pet {{name}} }
 assert { declared == null }

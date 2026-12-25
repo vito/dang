@@ -536,8 +536,9 @@ func (o *fragmentOrder) waits(f *FragmentDecl, err error) bool {
 		// Its name is taken, or only a check waiting for its record failed.
 		return false
 	}
-	// What it read failed for good.
-	return !isPoisoned(err)
+	// What it read failed for good, or its spreads never end, whatever is
+	// inferred.
+	return !isPoisoned(err) && !isArgumentCycle(err)
 }
 
 // failed records that form i, just inferred, failed for good with err, and

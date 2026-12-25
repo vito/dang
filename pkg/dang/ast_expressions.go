@@ -2991,8 +2991,10 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 			Loc:             field.Loc,
 			selectedThrough: field.Selection != nil,
 		}
-		// A named fragment's arguments are expressions of its declaration.
-		fieldType, err = funCall.Infer(ctx, field.origin.argEnv(env), fresh)
+		// A named fragment's arguments are expressions of its declaration,
+		// and may not spread it again.
+		argCtx := withArgFragments(ctx, field.origin.fragments()...)
+		fieldType, err = funCall.Infer(argCtx, field.origin.argEnv(env), fresh)
 		if err != nil {
 			return nil, fieldInferError(err, field)
 		}

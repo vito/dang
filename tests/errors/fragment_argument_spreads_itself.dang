@@ -1,0 +1,18 @@
+# An argument in a fragment's body may not spread the fragment: each copy of
+# the argument would hold another. What uses the fragment isn't reported too.
+
+type Reader {
+  count: Int! { [Post("a").{{...Brief}}].length }
+}
+
+type Post {
+  title: String!
+
+  excerpt(n: Int!): String! { title.split(" ").takeFirst(n).join(" ") }
+}
+
+fragment Brief on Post {{title, short: excerpt([Post("a").{{...Brief}}].length)}}
+
+let brief: Brief! = Post("a b").{{...Brief}}
+
+print(brief.short)

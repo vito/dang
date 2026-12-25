@@ -1,0 +1,12 @@
+# Nor may fragments spread each other through arguments.
+
+type Post {
+  title: String!
+
+  excerpt(n: Int!): String! { title.split(" ").takeFirst(n).join(" ") }
+}
+
+fragment First on Post {{title, short: excerpt([Post("a").{{...Second}}].length)}}
+fragment Second on Post {{title, short: excerpt([Post("a").{{...First}}].length)}}
+
+print(Post("a b").{{...Second}}.short)

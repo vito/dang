@@ -207,7 +207,9 @@ secondaryUser.{{ ...Chain }}
 
 A self-spread without a depth, a depth on a fragment that doesn't spread
 itself, fragments spreading each other in a cycle, and an expansion past
-5,000 fields are compile errors.
+5,000 fields are compile errors. So is a fragment spread again in one of its
+own fields' arguments, directly or through other fragments: no depth bounds
+that.
 
 ## Lists of objects
 
