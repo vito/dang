@@ -338,7 +338,8 @@ type Type struct {
 	// is equal to any record of its shape (see FragmentDecl.declare).
 	fragment *FragmentDecl
 	// Non-nil only on a fragment alias awaiting its inferred fields (see
-	// awaitsFields): the checks of implemented interfaces to make again
+	// awaitsFields): the checks of implemented interfaces, and of the
+	// GraphQL operations it may hold (see whenFieldsKnown), to make again
 	// once the record is known.
 	pendingImplements []func() error
 
@@ -1655,6 +1656,11 @@ func (t *Type) Eq(other hm.Type) bool {
 		// type, interned or not (a weak variable may have been bound since).
 		return t == otherMod || t.origin == otherMod.origin && typeArgsEq(t.typeArgs, otherMod.typeArgs)
 	}
+	if t.awaitsFields() || otherMod.awaitsFields() {
+		// Nothing says yet that another record, or a projection (see
+		// sameProjection), has the same fields.
+		return t == otherMod
+	}
 	if (t.Named != "" || otherMod.Named != "") && sameProjection(t, otherMod) {
 		return true
 	}
@@ -1669,10 +1675,6 @@ func (t *Type) Eq(other hm.Type) bool {
 		if otherMod.Kind != InputKind {
 			return false
 		}
-	}
-	if t.awaitsFields() || otherMod.awaitsFields() {
-		// Nothing says yet that another record has the same fields.
-		return t == otherMod
 	}
 	// Unnamed modules (anonymous record-like modules) use structural
 	// equality: the same fields, of the very same types. Two records typed

@@ -102,18 +102,20 @@ func mustUseKind(x *Type) string {
 // holds, through lists, maps, unions and records' fields (see
 // mustUseKind), until yield returns false. It reports whether yield never
 // did. It says what a value holds (see operationsDisjoint), not whether
-// dropping it drops anything: that is mustUse, the value's own type.
-func mustUseWithin(t hm.Type, yield func(kind string) bool) bool {
+// dropping it drops anything: that is mustUse, the value's own type. What a
+// fragment's record holds isn't known before its fields are: unready is
+// called with it instead.
+func mustUseWithin(t hm.Type, yield func(kind string) bool, unready func(*Type)) bool {
 	switch v := hm.ResolveWeak(t).(type) {
 	case hm.NonNullType:
-		return mustUseWithin(v.Type, yield)
+		return mustUseWithin(v.Type, yield, unready)
 	case ListType:
-		return mustUseWithin(v.Type, yield)
+		return mustUseWithin(v.Type, yield, unready)
 	case MapType:
-		return mustUseWithin(v.Type, yield)
+		return mustUseWithin(v.Type, yield, unready)
 	case *hm.UnionType:
 		for _, option := range v.Options {
-			if !mustUseWithin(option, yield) {
+			if !mustUseWithin(option, yield, unready) {
 				return false
 			}
 		}
@@ -124,8 +126,12 @@ func mustUseWithin(t hm.Type, yield func(kind string) bool) bool {
 		if !isRecordModule(v) {
 			return true
 		}
+		if v.awaitsFields() {
+			unready(v)
+			return true
+		}
 		for _, scheme := range v.Bindings(PublicVisibility) {
-			if ft, mono := scheme.Type(); mono && !mustUseWithin(ft, yield) {
+			if ft, mono := scheme.Type(); mono && !mustUseWithin(ft, yield, unready) {
 				return false
 			}
 		}

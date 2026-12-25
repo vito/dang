@@ -323,6 +323,16 @@ func (t *Type) noteFieldRead() {
 	}
 }
 
+// whenFieldsKnown has check, which t's fields decide, made once they are known
+// rather than have what is being inferred read them now: its error is reported
+// where it says, with the fragment's. t is nil when nothing is undecided. If
+// the fragment fails, its own error is reported, and check isn't made.
+func (t *Type) whenFieldsKnown(check func() error) {
+	if t != nil {
+		t.pendingImplements = append(t.pendingImplements, check)
+	}
+}
+
 // unreadyFragmentError is reading the fields of fragments' records before
 // they are known (see Type.awaitsFields).
 type unreadyFragmentError struct {
@@ -462,8 +472,9 @@ func unreadyDifference(have, want hm.Type) []*FragmentDecl {
 	return unready
 }
 
-// recordsIn reports whether t is made of any anonymous record, and lists the
-// fragments' records it is made of whose fields aren't known.
+// recordsIn reports whether t is made of any anonymous record, or projection,
+// which a fragment's record may be the same type as (see sameProjection), and
+// lists the fragments' records it is made of whose fields aren't known.
 func recordsIn(t hm.Type) (found bool, unready []*Type) {
 	seen := map[*Type]bool{}
 	var walk func(t hm.Type)
@@ -476,7 +487,7 @@ func recordsIn(t hm.Type) (found bool, unready []*Type) {
 				return
 			}
 			seen[mod] = true
-			found = found || mod.record
+			found = found || mod.record || mod.Canonical != nil
 			if mod.awaitsFields() {
 				unready = append(unready, mod)
 			}

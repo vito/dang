@@ -104,28 +104,39 @@ func isGraphQLOperation(t hm.Type) bool {
 // meet, as the arms of an `if` or the elements of a list, they don't join
 // into a union either: what takes the union could only tell them apart
 // again.
-func operationsDisjoint(a, b hm.Type) string {
-	kinds := func(t hm.Type) (query, mutation bool) {
+//
+// When that is up to the fields of a fragment's record that aren't known
+// yet, it returns the record, to ask again then (see whenFieldsKnown).
+func operationsDisjoint(a, b hm.Type) (why string, undecided *Type) {
+	kinds := func(t hm.Type) (query, mutation bool, unready *Type) {
 		mustUseWithin(t, func(kind string) bool {
 			query = query || kind == "query"
 			mutation = mutation || kind == "mutation"
 			return true
-		})
-		return query, mutation
+		}, func(rec *Type) { unready = rec })
+		return query, mutation, unready
 	}
-	aq, am := kinds(a)
-	bq, bm := kinds(b)
-	if aq && !am && bm && !bq || am && !aq && bq && !bm {
-		return "a query is run and a mutation sent, and no value is both"
+	aq, am, au := kinds(a)
+	bq, bm, bu := kinds(b)
+	switch {
+	case !aq && !am && au == nil, !bq && !bm && bu == nil, aq && (am || bq), bm && (am || bq):
+		// One holds neither, or both, or the other holds the same: whatever
+		// else they hold, they aren't disjoint.
+		return "", nil
+	case au != nil:
+		return "", au
+	case bu != nil:
+		return "", bu
 	}
-	return ""
+	return "a query is run and a mutation sent, and no value is both", nil
 }
 
 // disjointArms refuses the arms of a control-flow expression, of types a
 // and b, joining a query and a mutation into a union (see
 // operationsDisjoint), at the arm of b.
 func disjointArms(a, b hm.Type, at Node) error {
-	why := operationsDisjoint(a, b)
+	why, undecided := operationsDisjoint(a, b)
+	undecided.whenFieldsKnown(func() error { return disjointArms(a, b, at) })
 	if why == "" {
 		return nil
 	}
@@ -181,27 +192,35 @@ const (
 // map, a union or the fields of a record or a declared type, or nil. vis
 // is the fields read: PublicVisibility for text, which never shows a `let`
 // field, PrivateVisibility for == and encoders, which read them too.
-func operationIn(t hm.Type, vis Visibility) hm.Type {
-	return operationWithin(t, vis, map[*Type]bool{})
+//
+// Without one, it returns a fragment's record t is or holds whose fields
+// aren't known yet, if any, to ask again then (see whenFieldsKnown).
+func operationIn(t hm.Type, vis Visibility) (op hm.Type, undecided *Type) {
+	op = operationWithin(t, vis, map[*Type]bool{}, func(rec *Type) { undecided = rec })
+	if op != nil {
+		return op, nil
+	}
+	return nil, undecided
 }
 
 // operationWithin is operationIn, through the fields of the types it
 // declares too (`type Holder { q: GraphQL.Query[...]! }`), each type once.
-// A schema's types hold no operation, and aren't walked.
-func operationWithin(t hm.Type, vis Visibility, seen map[*Type]bool) hm.Type {
+// A schema's types hold no operation, and aren't walked. unready is called
+// with each fragment's record whose fields aren't known.
+func operationWithin(t hm.Type, vis Visibility, seen map[*Type]bool, unready func(*Type)) hm.Type {
 	switch v := t.(type) {
 	case hm.NonNullType:
 		if isGraphQLOperation(v) {
 			return v
 		}
-		return operationWithin(v.Type, vis, seen)
+		return operationWithin(v.Type, vis, seen, unready)
 	case ListType:
-		return operationWithin(v.Type, vis, seen)
+		return operationWithin(v.Type, vis, seen, unready)
 	case MapType:
-		return operationWithin(v.Type, vis, seen)
+		return operationWithin(v.Type, vis, seen, unready)
 	case *hm.UnionType:
 		for _, option := range v.Options {
-			if op := operationWithin(option, vis, seen); op != nil {
+			if op := operationWithin(option, vis, seen, unready); op != nil {
 				return op
 			}
 		}
@@ -213,9 +232,13 @@ func operationWithin(t hm.Type, vis Visibility, seen map[*Type]bool) hm.Type {
 			return nil
 		}
 		seen[v] = true
+		if v.awaitsFields() {
+			unready(v)
+			return nil
+		}
 		for _, scheme := range v.Bindings(vis) {
 			if ft, mono := scheme.Type(); mono {
-				if op := operationWithin(ft, vis, seen); op != nil {
+				if op := operationWithin(ft, vis, seen, unready); op != nil {
 					return op
 				}
 			}
@@ -233,7 +256,8 @@ func opaqueRead(ctx context.Context, verb string, t hm.Type, n Node) error {
 	case verbToString, verbPrint, verbInterpolate:
 		vis = PublicVisibility
 	}
-	op := operationIn(t, vis)
+	op, undecided := operationIn(t, vis)
+	undecided.whenFieldsKnown(func() error { return opaqueRead(ctx, verb, t, n) })
 	if op == nil {
 		return nil
 	}
@@ -246,14 +270,20 @@ func opaqueComparison(ctx context.Context, left Node, lt hm.Type, right Node, rt
 	if isNullLiteral(left) || isNullLiteral(right) {
 		return nil
 	}
+	var undecided *Type
 	for _, side := range []struct {
 		n Node
 		t hm.Type
 	}{{left, lt}, {right, rt}} {
-		if op := operationIn(side.t, PrivateVisibility); op != nil {
+		op, unready := operationIn(side.t, PrivateVisibility)
+		if op != nil {
 			return NewInferError(fmt.Errorf("cannot compare %s with %s: %s", lt, rt, opaqueWhy(op)), side.n)
 		}
+		if unready != nil {
+			undecided = unready
+		}
 	}
+	undecided.whenFieldsKnown(func() error { return opaqueComparison(ctx, left, lt, right, rt) })
 	return nil
 }
 

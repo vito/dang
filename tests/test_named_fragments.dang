@@ -154,4 +154,25 @@ let badgeOf: BadgeBits! { primaryUser.{{...BadgeBits}} }
 
 assert { Badge.label == "John Doe" }
 
+# A record of fields only a later type's body gives types joins another
+# selection of the same type, in a union.
+type Joins {
+  names(late: Boolean!): String! {
+    toString(if (late) { lateUser } else { primaryUser.{{name}} })
+  }
+}
+
+type PageSizes {
+  pub small = 2 - 1
+}
+
+let sizes = PageSizes
+
+fragment LateUser on User {{name, posts(first: sizes.small).{{posts.{{title}}}}}}
+
+let lateUser: LateUser! { secondaryUser.{{...LateUser}} }
+
+assert { Joins.names(true) == toString(lateUser) }
+assert { Joins.names(false) == toString(primaryUser.{{name}}) }
+
 print("named fragments tests passed!")

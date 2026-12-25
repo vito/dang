@@ -149,9 +149,9 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 		} else {
 			merged, subs, err := hm.MergeTypes(t, et)
 			if err != nil {
-				if why := operationsDisjoint(t, et); why != "" {
+				if err := l.disjointElement(i, et, t, want != nil); err != nil {
 					// Nothing expected of the list could join them either.
-					return nil, NewInferError(fmt.Errorf("unify index %d: no common type between %s and %s: %s", i, et, t, why), l.Elements[i])
+					return nil, err
 				}
 				mergeErr := NewInferError(fmt.Errorf("unify index %d: no common type between %s and %s", i, et, t), l.Elements[i])
 				if want == nil {
@@ -189,6 +189,21 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 	listType := hm.NonNullType{Type: ListType{t}}
 	l.SetInferredType(listType)
 	return listType, nil
+}
+
+// disjointElement refuses the element at i, of type et, among ones of type t,
+// when one is a query and the other a mutation (see operationsDisjoint). again
+// has it asked once more if a fragment's fields decide that and aren't known
+// yet: nothing else refuses the list.
+func (l *List) disjointElement(i int, et, t hm.Type, again bool) error {
+	why, undecided := operationsDisjoint(t, et)
+	if again {
+		undecided.whenFieldsKnown(func() error { return l.disjointElement(i, et, t, again) })
+	}
+	if why == "" {
+		return nil
+	}
+	return NewInferError(fmt.Errorf("unify index %d: no common type between %s and %s: %s", i, et, t, why), l.Elements[i])
 }
 
 // annotateListHint suggests annotating where a list whose elements of types

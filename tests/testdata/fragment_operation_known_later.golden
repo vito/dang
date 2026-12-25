@@ -1,0 +1,72 @@
+2 inference errors:
+
+Error 1:
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot convert Asked! to text: a query is opaque, a request rather than the data it would fetch
+  [2m[34m--> errors/fragment_operation_known_later.dang:7:28[0m
+ [2m    |[0m
+ [2m  5 | [0m
+ [2m  6 | type Early {[0m
+ [2m[34m[1m  7 | [0m  text: String! { toString(asked) }
+[2m                                  [31m^^^^^[0m
+ [2m  8 | [0m
+ [2m  9 |   interpolated: String! { "${asked}" }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot interpolate Asked!: a query is opaque, a request rather than the data it would fetch
+  [2m[34m--> errors/fragment_operation_known_later.dang:9:30[0m
+ [2m    |[0m
+ [2m  7 |   text: String! { toString(asked) }[0m
+ [2m  8 | [0m
+ [2m[34m[1m  9 | [0m  interpolated: String! { "${asked}" }
+[2m                                    [31m^^^^^[0m
+ [2m 10 | [0m
+ [2m 11 |   json: String! { JSON.encode(sent) }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot compare Holder! with Holder!: a query is opaque, a request rather than the data it would fetch
+  [2m[34m--> errors/fragment_operation_known_later.dang:13:20[0m
+ [2m    |[0m
+ [2m 11 |   json: String! { JSON.encode(sent) }[0m
+ [2m 12 | [0m
+ [2m[34m[1m 13 | [0m  same: Boolean! { Holder(asked) == Holder(asked) }
+[2m                          [31m^^^^^^^^^^^^^[0m
+ [2m 14 | [0m
+ [2m 15 |   joined(b: Boolean!): Int! {[0m
+ [2m    |[0m
+
+
+Error 2:
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot encode Sent! as JSON: a mutation is opaque, a request rather than the data it would answer with
+  [2m[34m--> errors/fragment_operation_known_later.dang:11:31[0m
+ [2m    |[0m
+ [2m  9 |   interpolated: String! { "${asked}" }[0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0m  json: String! { JSON.encode(sent) }
+[2m                                     [31m^^^^[0m
+ [2m 12 | [0m
+ [2m 13 |   same: Boolean! { Holder(asked) == Holder(asked) }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m no common type between Asked! and Sent!: a query is run and a mutation sent, and no value is both
+  [2m[34m--> errors/fragment_operation_known_later.dang:16:36[0m
+ [2m    |[0m
+ [2m 14 | [0m
+ [2m 15 |   joined(b: Boolean!): Int! {[0m
+ [2m[34m[1m 16 | [0m    let op = if (b) { asked } else { sent }
+[2m                                          [31m^^^^^^^^[0m
+ [2m 17 |     1[0m
+ [2m 18 |   }[0m
+ [2m    |[0m
+
