@@ -760,9 +760,6 @@ func diagnoseAssignment(have, want hm.Type) error {
 	if err := unreadyMismatch("cannot use %s as %s", have, want); err != nil {
 		return err
 	}
-	if err := unloadableElementMismatch(have, want); err != nil {
-		return err
-	}
 	haveMod, wantMod, issues, ok := walkAssignment(have, want)
 	if ok && haveMod != wantMod && haveMod.Named != "" && haveMod.String() == wantMod.String() &&
 		haveMod.SourceSchema != nil && wantMod.SourceSchema != nil && haveMod.SourceSchema != wantMod.SourceSchema {

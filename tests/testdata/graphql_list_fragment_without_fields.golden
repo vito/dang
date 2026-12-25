@@ -1,0 +1,78 @@
+6 inference errors:
+
+Error 1:
+[1m[31mError:[0m `... on User` selects no fields on a GraphQL list; select the fields you need in the fragment, for example `... on User {{ name }}`
+  [2m[34m--> errors/graphql_list_fragment_without_fields.dang:7:22[0m
+ [2m    |[0m
+ [2m  5 | import Test[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0mlet single = nodes.{{... on User}}
+[2m                            [31m^^^^^^^^^^^[0m
+ [2m  8 | [0m
+ [2m  9 | let asserted = search(query: "John").{{... on User!}}[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `... on User` selects no fields on a GraphQL list; select the fields you need in the fragment, for example `... on User {{ name }}`
+  [2m[34m--> errors/graphql_list_fragment_without_fields.dang:9:40[0m
+ [2m    |[0m
+ [2m  7 | let single = nodes.{{... on User}}[0m
+ [2m  8 | [0m
+ [2m[34m[1m  9 | [0mlet asserted = search(query: "John").{{... on User!}}
+[2m                                              [31m^^^^^^^^^^^^[0m
+ [2m 10 | [0m
+ [2m 11 | # Only the type is asked for[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m `... on User` selects no fields on a GraphQL list; select the fields you need in the fragment, for example `... on User {{ name }}`
+  [2m[34m--> errors/graphql_list_fragment_without_fields.dang:12:37[0m
+ [2m    |[0m
+ [2m 10 | [0m
+ [2m 11 | # Only the type is asked for[0m
+ [2m[34m[1m 12 | [0mlet kinds = search(query: "John").{{... on User, ... on Post}}.map { x =>
+[2m                                           [31m^^^^^^^^^^^[0m
+ [2m 13 |   case (x) {[0m
+ [2m 14 |     u: User! => "user"[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m `... on Post` selects no fields on a GraphQL list; select the fields you need in the fragment, for example `... on Post {{ title }}`
+  [2m[34m--> errors/graphql_list_fragment_without_fields.dang:23:5[0m
+ [2m    |[0m
+ [2m 21 |   search(query: "John").{{[0m
+ [2m 22 |     ... on User {{ name }}[0m
+ [2m[34m[1m 23 | [0m    ... on Post
+[2m           [31m^^^^^^^^^^^[0m
+ [2m 24 |   }}[0m
+ [2m 25 | } rescue {[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m fragment Hit: `... on User` selects no fields on a GraphQL list; select the fields you need in the fragment, for example `... on User {{ name }}` (at graphql_list_fragment_without_fields.dang:30:3)
+  [2m[34m--> errors/graphql_list_fragment_without_fields.dang:36:36[0m
+ [2m    |[0m
+ [2m 34 | # Hit is fine on one object, but not on a list[0m
+ [2m 35 | let one = featured.{{...Hit}}[0m
+ [2m[34m[1m 36 | [0mlet many = search(query: "John").{{...Hit}}
+[2m                                          [31m^^^^^^[0m
+ [2m 37 | [0m
+ [2m 38 | let query = GraphQL.query { nodes.{{... on Post}} }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m `... on Post` selects no fields on a GraphQL list; select the fields you need in the fragment, for example `... on Post {{ title }}`
+  [2m[34m--> errors/graphql_list_fragment_without_fields.dang:38:37[0m
+ [2m    |[0m
+ [2m 36 | let many = search(query: "John").{{...Hit}}[0m
+ [2m 37 | [0m
+ [2m[34m[1m 38 | [0mlet query = GraphQL.query { nodes.{{... on Post}} }
+[2m                                           [31m^^^^^^^^^^^[0m
+ [2m 39 | [0m
+ [2m    |[0m
+

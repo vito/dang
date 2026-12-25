@@ -44,8 +44,8 @@ node(id: "x").{{
 
 ### Lazy inline fragments (no field block)
 - `... on User` yields a typed reference / type assertion without selecting fields; chainable: `node(id).{{... on User}}.name`.
-- Works on a single value or a list (`pets.{{ ... on Cat, ... on Dog }}`, comma/newline-separated, elementwise on lists).
-- On a GraphQL list, each element is loaded by its `id` when selected from (one request each), if its type has an `id: ID!` and the schema a `node(id:)` returning it. Otherwise the element can only be matched by type in `case`; using it is a compile error (`cannot read field "name" of this Test.User: … select what you need in the fragment`). Prefer `... on User {{ name }}` on lists: one request for them all.
+- Works on a single value (GraphQL or Dang), a list of Dang values (`pets.{{ ... on Cat, ... on Dog }}`, comma/newline-separated, elementwise) and data already selected.
+- **Not on a GraphQL list**: it is one query, not a handle on each element, so every fragment on it must select fields, even just to match or count types, whatever the schema can load by ID. `nodes.{{ ... on User }}` is a compile error (`` `... on User` selects no fields on a GraphQL list; select the fields you need in the fragment, for example `... on User {{ name }}` ``), also with `!`, beside fragments that select, and through a named fragment's spread. Write `nodes.{{ ... on User {{ name }}, ... on Post {{ title }} }}`, one request for them all, then `case` on each element.
 - Non-matching assertion returns `null` (`cat.{{... on Dog}} == null`), as does a narrowing of a `null` value.
 - Non-null form `... on Cat!` asserts and unwraps; a mismatch is a *runtime* error: `inline fragment type assertion failed: expected one of Cat, got Dog`. A `null` value raises too (`… got null`).
 - On a value already known to be of a concrete type (a checked nullable field, a `case` binding), a narrowing is matched without a request.
@@ -73,6 +73,7 @@ users.{{ name, email }}    # distributes over elements -> [ {{ name, email }} ]
 users.{{ name }}[0].name   # index to force the query
 ```
 - A selection on a list reaches **into each element** (mirrors GraphQL: a selection set on a list-typed field applies per element). `.{{ … }}` is element-wise; `.field` treats the list as the receiver and resolves a list method (`.length`, `.map`). So `xs.{{ f }}` is not `xs.f`.
+- A GraphQL list of objects, interfaces or unions is **not a Dang list** until its fields are selected (its type shows as `GraphQL[Test.Node!]!`): `nodes.length`, `nodes[0]`, `let xs: [Node!]! = nodes`, `f(nodes)` for an `xs: [Node!]!`, `case (nodes) { xs: [Node!]! => … }` and `maybeNodes ?? []` are compile errors. Select first and use that: `nodes.{{ id }}.length`, `maybeNodes.{{ id }} ?? []`, `let f(xs: [{{id: ID!}}!]!)`.
 - The elements are projected **concurrently** (a non-GraphQL list fans out across its elements in parallel; a GraphQL list is still one batched query).
 - Nested selections distribute the same way: `users.{{ name, posts.{{ title }} }}`.
 - Result records compare by **value**, so lists of projections compare directly (`users.{{ name }} == [{{ name: "Alice" }}]`). The result is an ordinary list — chain `.map`, index, etc.

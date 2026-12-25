@@ -152,9 +152,32 @@ a `null` value, is a runtime error:
 node(id: "Post:1").{{ ... on User! }}.name
 ```
 
-- works on a single value or a list (`pets.{{ ... on Cat, ... on Dog }}` — comma- or newline-separated); multiple lazy fragments narrow a union
-- on a GraphQL list, the request that finds each element's type fetches its `id` too, and what you select from an element **loads it by that ID** (see [#nullable-object-fields] for which types can be). An element of any other type can only be matched by type in `case`: reading a field of it, or passing it as a whole `User`, is a compile error. Select the fields in the fragment instead, `... on User {{ name }}`, which is one request too
+- multiple lazy fragments, comma- or newline-separated, narrow a union: `node(id: x).{{ ... on User, ... on Post }}`
 - on a value already known to be of a concrete type (a checked nullable field, a `case` binding), a narrowing is matched without a request
+- works on lists of Dang values too (`pets.{{ ... on Cat, ... on Dog }}`), and on data already selected
+
+A **GraphQL list** can't be narrowed this way. It is one query of all its
+elements, not a handle on any one of them, so each fragment on it must select
+fields, even if you only want to match or count the types:
+
+```dang-failure
+nodes.{{ ... on User, ... on Post }}
+```
+
+Select what you need in the fragments. That is one request for the whole
+list, and `case` then matches each element's type:
+
+```dang
+nodes.{{
+  ... on User {{ name }}
+  ... on Post {{ title }}
+}}.map { n =>
+  case (n) {
+    u: User! => u.name
+    p: Post! => p.title
+  }
+}
+```
 
 ## Named fragments {#named-fragments}
 
@@ -281,6 +304,20 @@ users.length
 
 ```dang
 users.{{ id }}.length
+```
+
+The same goes for a list of an interface or union, like `nodes`. None of them
+is a Dang list, so one can't be declared as `[Node!]!`, or passed where that is
+expected, either. Pass what you select from it:
+
+```dang-failure
+let all: [Node!]! = nodes
+```
+
+```dang
+let countIDs(xs: [{{ id: ID! }}!]!): Int! { xs.length }
+
+countIDs(nodes.{{ id }})
 ```
 
 ## Mutations {#graphql-mutations}

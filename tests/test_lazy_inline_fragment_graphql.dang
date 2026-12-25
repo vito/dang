@@ -25,17 +25,14 @@ let any_node = node(id: "Post:2").{{
 }}
 assert { any_node != null }
 
-# nodes() returns [Node!]! - narrow with lazy fragments on a list
+# On a GraphQL list a fragment selects its fields, for every element at once
 let all_nodes = nodes.{{
-  ... on User
-  ... on Post
+  ... on User {{ name }}
+  ... on Post {{ title, author.{{name}} }}
 }}
-assert { all_nodes != null }
-
-# Each element is the object it was narrowed from, not the whole list
 let labels = all_nodes.map { n =>
   case (n) {
-    u: User! => u.{{name}}.name
+    u: User! => u.name
     p: Post! => p.title + " by " + p.author.name
   }
 }
@@ -43,5 +40,31 @@ assert { labels.contains("John Doe") }
 assert { labels.contains("Jane Smith") }
 assert { labels.contains("First Post by John Doe") }
 assert { labels.uniq.length == all_nodes.length }
+assert { all_nodes.uniq.length == all_nodes.length }
+
+# What was selected is data, which a fragment without fields still narrows
+let same_nodes = all_nodes.{{
+  ... on User
+  ... on Post
+}}
+assert { same_nodes == all_nodes }
+
+# So does a list of Dang's own objects, declared as the schema's interface
+type Mine implements Node {
+  id: ID!
+}
+
+let mine: [Node!]! = [Mine("m1"), Mine("m2")]
+let narrowed = mine.{{
+  ... on Mine
+  ... on User
+}}
+let narrowed_ids = narrowed.map { n =>
+  case (n) {
+    m: Mine! => toString(m.id)
+    u: User! => u.name
+  }
+}
+assert { narrowed_ids == ["m1", "m2"] }
 
 print("GraphQL lazy inline fragment tests passed!")

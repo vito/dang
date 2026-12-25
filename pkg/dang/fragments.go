@@ -904,21 +904,27 @@ func (f *FieldSelection) errorNode() SourceLocatable {
 	return f
 }
 
-// fieldInferError locates an error inferring the field: at the field, or
-// for a copy of a fragment's field, at the spread it comes through, naming
-// the fragment.
+// fieldInferError locates an error inferring the field (see itemInferError).
 func fieldInferError(err error, f *FieldSelection) error {
-	if f.origin == nil || isPoisoned(err) || isArgumentCycle(err) {
+	return itemInferError(err, f, f.origin)
+}
+
+// itemInferError locates an error inferring item, a field or inline fragment
+// of a selection: at the item, or for a copy of one in a named fragment's
+// body, whose origin is set, at the spread it comes through, naming the
+// fragment.
+func itemInferError(err error, item SelectionItem, origin *spreadOrigin) error {
+	if origin == nil || isPoisoned(err) || isArgumentCycle(err) {
 		// A cycle is wrong where its spread is written, not here.
-		return WrapInferError(err, f)
+		return WrapInferError(err, item)
 	}
 	inner := err
 	var ie *InferError
 	if errors.As(err, &ie) {
 		inner = ie.Inner
 	}
-	fragment := f.origin.fragment
-	inner = fmt.Errorf("fragment %s: %w (at %s)", fragment.Name.Name, inner, shortLoc(f.Loc))
+	fragment := origin.fragment
+	inner = fmt.Errorf("fragment %s: %w (at %s)", fragment.Name.Name, inner, shortLoc(item.GetSourceLocation()))
 	if fragment.waitsFor != nil && !fragment.failed && fragment.Alias.awaitsFields() {
 		// What its body reads may have no type here only.
 		var unready *unreadyFragmentError
@@ -927,7 +933,7 @@ func fieldInferError(err error, f *FieldSelection) error {
 			inner = unready
 		}
 	}
-	return NewInferError(inner, f.origin.root())
+	return NewInferError(inner, origin.root())
 }
 
 // setMergedTypes gives the fields a merged field stands for its type, for
@@ -1147,6 +1153,7 @@ func (x *fragmentExpander) inlineFragment(fr *InlineFragment, origin *spreadOrig
 	if origin != nil {
 		c := *fr
 		c.Inferred = nil
+		c.origin = origin
 		nf = &c
 	}
 	if len(items) == 0 {

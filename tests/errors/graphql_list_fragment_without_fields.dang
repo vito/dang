@@ -1,0 +1,38 @@
+# An inline fragment on a GraphQL list selects fields: the list is one query of
+# all its elements, not a handle on any of them. Each error is at the fragment
+# without fields, or at the spread that brings it in.
+
+import Test
+
+let single = nodes.{{... on User}}
+
+let asserted = search(query: "John").{{... on User!}}
+
+# Only the type is asked for
+let kinds = search(query: "John").{{... on User, ... on Post}}.map { x =>
+  case (x) {
+    u: User! => "user"
+    p: Post! => "post"
+  }
+}
+
+# Only the second fragment is wrong
+let mixed = {
+  search(query: "John").{{
+    ... on User {{ name }}
+    ... on Post
+  }}
+} rescue {
+  e: Error! => null
+}
+
+fragment Hit on SearchResult {{
+  ... on User
+  ... on Post
+}}
+
+# Hit is fine on one object, but not on a list
+let one = featured.{{...Hit}}
+let many = search(query: "John").{{...Hit}}
+
+let query = GraphQL.query { nodes.{{... on Post}} }

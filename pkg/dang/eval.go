@@ -1151,12 +1151,6 @@ func loadableIDField(t *introspection.Type) *introspection.Field {
 	return nil
 }
 
-// loadsByID reports whether an object of type typeName says the ID that the
-// schema's node(id:) loads it by.
-func loadsByID(schema *introspection.Schema, typeName string) bool {
-	return loadableIDField(schema.Types.Get(typeName)) != nil && nodeLoaderFor(schema, typeName) != nil
-}
-
 // possibleObjectTypes lists the object types an interface or union can
 // resolve to, falling back to scanning for implementers when the schema
 // carries no possibleTypes (as with some SDL-built schemas).
@@ -1349,18 +1343,6 @@ func isListTypeRef(typeRef *introspection.TypeRef) bool {
 		typeRef = typeRef.OfType
 	}
 	return typeRef != nil && typeRef.Kind == introspection.TypeKindList
-}
-
-// hasNullableElements reports whether typeRef is a list whose elements may be
-// null.
-func hasNullableElements(typeRef *introspection.TypeRef) bool {
-	if !isListTypeRef(typeRef) {
-		return false
-	}
-	if typeRef.Kind == introspection.TypeKindNonNull {
-		typeRef = typeRef.OfType
-	}
-	return typeRef.OfType != nil && typeRef.OfType.Kind != introspection.TypeKindNonNull
 }
 
 // graphQLResultToValue converts raw, the value at path in a GraphQL response

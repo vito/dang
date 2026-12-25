@@ -343,7 +343,7 @@ let picked = pets.{{
 JSON.encode(picked)
 ```
 
-- the lazy form (`... on Cat`, no field block) narrows without selecting, and `... on Cat!` asserts
+- the lazy form (`... on Cat`, no field block) narrows without selecting, and `... on Cat!` asserts. On a GraphQL list every fragment must select fields
 - see [#interop] for the full rules
 
 ## Interface vs. union vs. enum
