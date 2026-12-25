@@ -1,0 +1,18 @@
+# An argument reads the record the fragment itself makes.
+
+type Post {
+  title: String!
+  size: Int!
+
+  excerpt(n: Int!): String! { title.split(" ").takeFirst(n).join(" ") }
+}
+
+type Reader {
+  title: String! { brief.title }
+}
+
+fragment Brief on Post {{title, size, short: excerpt(brief.size)}}
+
+let brief: Brief! { Post("a b", 1).{{...Brief}} }
+
+print(brief.short)

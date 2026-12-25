@@ -342,6 +342,8 @@ type Type struct {
 	// is inferred, while it and the fragments beside it are (see
 	// fragment_order.go).
 	late map[string]*lateMember
+	// lateLinks is set as late is, for a type nested in another's body.
+	lateLinks *lateLinks
 
 	// Generic types (see generics.go). typeParams are a generic type's
 	// parameters; origin and typeArgs make an instance of one, whose
@@ -1617,6 +1619,10 @@ func (t *Type) Eq(other hm.Type) bool {
 	otherMod, ok := other.(*Type)
 	if !ok {
 		return false
+	}
+	if t != otherMod {
+		t.Origin().noteLinksRead()
+		otherMod.Origin().noteLinksRead()
 	}
 	if t.origin != nil || otherMod.origin != nil {
 		// Instances of one generic type with equal arguments are the same

@@ -338,16 +338,9 @@ type unreadyFragmentError struct {
 	// cause is how a copy of a fragment's body failed, which is what to say
 	// unless the body reads a member that has no type yet.
 	cause error
-	// misleads is set if a fragment may have failed only because of this
-	// (see fragmentOrder.failed).
-	misleads bool
-}
-
-// moot reports whether one of the fragments turned out never to have fields: its
-// own error, reported where it is declared, says all there is to, unless
-// this one led to it. A signature's comes before any body is tried.
-func (e *unreadyFragmentError) moot() bool {
-	return e.ordered && !e.misleads && slices.ContainsFunc(e.fragments, func(f *FragmentDecl) bool { return f.failed })
+	// moot is set once one of the fragments turns out never to have fields, if
+	// other errors say all there is to (see fragmentOrder.dropMoot).
+	moot bool
 }
 
 // newUnreadyFragmentError reports that what can't be done because it reads the

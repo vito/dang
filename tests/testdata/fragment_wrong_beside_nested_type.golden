@@ -1,0 +1,11 @@
+[1m[31mError:[0m field "titel" not found in Post; did you mean "title"?
+  [2m[34m--> errors/fragment_wrong_beside_nested_type.dang:16:32[0m
+ [2m    |[0m
+ [2m 14 | }[0m
+ [2m 15 | [0m
+ [2m[34m[1m 16 | [0mfragment Bits on Post {{title, short: titel}}
+[2m                                      [31m^^^^^^^^^^^^[0m
+ [2m 17 | [0m
+ [2m 18 | let bits: Bits! { Post("a").{{...Bits}} }[0m
+ [2m    |[0m
+

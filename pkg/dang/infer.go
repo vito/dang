@@ -147,7 +147,7 @@ func (ie *InferenceErrors) Add(err error) {
 
 // dropPoisoned drops the errors that turned out poisoned since they were added:
 // those reading a fragment that was still waiting, and has failed (see
-// unreadyFragmentError.moot).
+// fragmentOrder.dropMoot).
 func (ie *InferenceErrors) dropPoisoned() {
 	var kept []error
 	for _, err := range ie.Errors {
@@ -325,7 +325,7 @@ func isPoisoned(err error) bool {
 	case *poisonedError:
 		return true
 	case *unreadyFragmentError:
-		return e.moot()
+		return e.moot
 	case *InferenceErrors:
 		return len(e.Errors) == 0 && e.poisoned
 	case interface{ Unwrap() []error }:
