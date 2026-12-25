@@ -3344,7 +3344,7 @@ func (o *ObjectSelection) evalGraphQLInlineFragments(gqlVal GraphQLValue, ctx co
 	}
 
 	// Convert results to properly-typed Objects
-	return o.convertResultOf(gqlVal, result)
+	return o.convertResultOf(gqlVal, o.GetInferredType(), result)
 }
 
 // evalGraphQLLazyInlineFragments handles inline fragments with no field sub-selections.
@@ -3509,8 +3509,9 @@ func unmatchedMember() *Object {
 }
 
 // convertResultOf converts result, what the server answered o's selection from
-// gqlVal with.
-func (o *ObjectSelection) convertResultOf(gqlVal GraphQLValue, result any) (Value, error) {
+// gqlVal with, to a value of static type t. That is o's own type unless gqlVal
+// is an element of a list o selects from (see evalSelectionAt).
+func (o *ObjectSelection) convertResultOf(gqlVal GraphQLValue, t hm.Type, result any) (Value, error) {
 	if gqlVal.Field == nil {
 		return nil, fmt.Errorf("GraphQL value %s has no field to read its result as", gqlVal.Name)
 	}
@@ -3519,7 +3520,7 @@ func (o *ObjectSelection) convertResultOf(gqlVal GraphQLValue, result any) (Valu
 		// A nullable field before it in the chain may have been null.
 		ref = ref.OfType
 	}
-	return o.convertResult(result, ref, gqlVal.TypeName, o.GetInferredType(), gqlVal.Schema, gqlVal.TypeScope, gqlVal.Client, gqlVal.fieldName())
+	return o.convertResult(result, ref, gqlVal.TypeName, t, gqlVal.Schema, gqlVal.TypeScope, gqlVal.Client, gqlVal.fieldName())
 }
 
 // convertResult converts raw, the value at path in a GraphQL response of a
@@ -3656,7 +3657,7 @@ func (o *ObjectSelection) evalSelectionAt(val Value, t hm.Type, ctx context.Cont
 		// GraphQL receivers are special-cased so the whole selection becomes a
 		// single batched query — the GraphQL server resolves the sibling fields
 		// in parallel, just as it would for a query written by hand.
-		return o.evalGraphQLSelection(v, ctx, scope)
+		return o.evalGraphQLSelection(v, t, ctx, scope)
 	default:
 		// Any other selectable value — a Dang object, a String, a Float, a Map,
 		// etc. — is handled uniformly by evaluating each field through the same
@@ -3753,7 +3754,9 @@ func (o *ObjectSelection) evalFieldSelection(recv Value, field *FieldSelection, 
 	return fieldVal, nil
 }
 
-func (o *ObjectSelection) evalGraphQLSelection(gqlVal GraphQLValue, ctx context.Context, scope ValueScope) (Value, error) {
+// evalGraphQLSelection queries the selected fields of gqlVal in one request.
+// The result has static type t (see evalSelectionAt).
+func (o *ObjectSelection) evalGraphQLSelection(gqlVal GraphQLValue, t hm.Type, ctx context.Context, scope ValueScope) (Value, error) {
 	if o.Inferred == nil {
 		return nil, fmt.Errorf("ObjectSelection.evalModuleSelection: inferred type is nil")
 	}
@@ -3777,7 +3780,7 @@ func (o *ObjectSelection) evalGraphQLSelection(gqlVal GraphQLValue, ctx context.
 	}
 
 	// Convert GraphQL result to Object
-	return o.convertResultOf(gqlVal, result)
+	return o.convertResultOf(gqlVal, t, result)
 }
 
 // graphqlErrorFieldPath extracts the field path from a GraphQL execution error

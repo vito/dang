@@ -44,4 +44,15 @@ let userTitles: [[String!]!]! = users.{{posts(first: 2).{{posts.{{title}}}}}}.ma
 }
 assert { userTitles.takeFirst(2) == [["First Post", "Third Post"], ["Second Post", "Fifth Post"]] }
 
+# GraphQL: a selection from a Dang list of GraphQL lists gives lists of
+# records, and `case` tells them from lists of lists. (The `else` is never
+# taken: it gives the operand a type both arms fit.)
+let columns = [users, users].{{name}}.map { column =>
+  case (if (column.length > 0) { column } else { [column] }) {
+    deep: [[{{name: String!}}!]!]! => "lists"
+    flat: [{{name: String!}}!]! => "records"
+  }
+}
+assert { columns == ["records", "records"] }
+
 print("Nested list selection tests passed!")

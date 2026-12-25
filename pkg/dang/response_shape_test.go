@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -58,6 +59,23 @@ func TestRunSelectionShape(t *testing.T) {
 			require.Equal(t, tc.want+"\n", out.String())
 		})
 	}
+}
+
+// testdata/list_selection asserts that each list a selection makes records the
+// element type the checker gave it, however deep it is among Dang's lists and
+// GraphQL's. The test server has neither empty nor malformed lists to offer, so
+// response.json answers every request.
+func TestListSelection(t *testing.T) {
+	dir := filepath.Join("testdata", "list_selection")
+	schema, err := SchemaFromSDLFile(filepath.Join(dir, "schema.graphqls"))
+	require.NoError(t, err)
+	data, err := os.ReadFile(filepath.Join(dir, "response.json"))
+	require.NoError(t, err)
+	var out bytes.Buffer
+	ctx := ioctx.StdoutToContext(context.Background(), &out)
+	ctx = ContextWithImportConfigs(ctx, ImportConfig{Name: "Test", Schema: schema, Client: answeringClient(data)})
+	require.NoError(t, RunFile(ctx, filepath.Join(dir, "main.dang"), false))
+	require.Equal(t, "every list recorded its own element type\n", out.String())
 }
 
 // A selection from a nested list is typed as the nested list it decodes to.

@@ -1,0 +1,22 @@
+type Query {
+  user(name: String!): User
+  me: User!
+  users: [User!]!
+  teams: [[User!]!]!
+  looseUsers: [User]
+  maybeUsers: [User]
+  noUsers: [User]
+  maybe: Maybe
+  brokenUsers: [User!]!
+  nullUsers: [User!]!
+}
+
+type Maybe {
+  pals: [User]
+}
+
+type User {
+  id: String!
+  name: String!
+  friends: [User!]!
+}
