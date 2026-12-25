@@ -1,0 +1,41 @@
+# What a type implements, for one record, isn't what another record is wanted
+# for: put off until both are known, that is still an error.
+
+type Early {
+  text: String! { briefText(brief) }
+}
+
+interface Slot[t] {
+  value: t
+}
+
+type Post {
+  title: String!
+
+  excerpt(n: Int!): String! { title.split(" ").takeFirst(n).join(" ") }
+}
+
+type Row {
+  pub w = 1 + 1
+
+  pub h = 1 + 1
+}
+
+fragment ShapeA on Row {{h}}
+fragment ShapeB on Row {{w}}
+
+type Cell implements Slot[ShapeA!] {
+  value: ShapeA!
+}
+
+let take(s: Slot[ShapeB!]!): Int! { s.value.w }
+
+let cell: Cell! { Cell(Row.{{...ShapeA}}) }
+
+fragment Brief on Post {{short: excerpt(take(cell))}}
+
+let brief: Brief! { Post("a b").{{...Brief}} }
+
+let briefText(b: Brief!): String! { b.short }
+
+print(Early.text)

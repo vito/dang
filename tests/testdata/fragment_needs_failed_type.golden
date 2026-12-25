@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot read field "short" of Brief: the fields of fragment Brief aren't known here, as its body is checked later: it reads `Post.Limit`, which has no type until the body of Post is checked
+  [2m[34m--> errors/fragment_needs_failed_type.dang:10:18[0m
+ [2m    |[0m
+ [2m  8 |   excerpt(n: Int!): String! { title.split(" ").takeFirst(n).join(" ") }[0m
+ [2m  9 | [0m
+ [2m[34m[1m 10 | [0m  own: String! { brief.short }
+[2m                        [31m^^^^^^^^^^^[0m
+ [2m 11 | [0m
+ [2m 12 |   self {[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m Post has no static "Limit"
+  [2m[34m--> errors/fragment_needs_failed_type.dang:17:41[0m
+ [2m    |[0m
+ [2m 15 | }[0m
+ [2m 16 | [0m
+ [2m[34m[1m 17 | [0mfragment Brief on Post {{short: excerpt(Post.Limit(1).words)}}
+[2m                                               [31m^^^^^^^^^^^^^[0m
+ [2m 18 | [0m
+ [2m 19 | # What only passes the record on, or spreads the fragment too, repeats neither.[0m
+ [2m    |[0m
+

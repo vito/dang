@@ -63,6 +63,44 @@ let hidden: String! = "h"
 	}
 }
 
+// Failed checks on fragment fields must not let an import enter the cache.
+func TestFragmentImplementsWithImportCache(t *testing.T) {
+	inherited := `interface Slot[t] {}
+interface Left implements Slot[AShape!] {}
+interface Right implements Slot[BShape!] {}
+type Both implements Left & Right {}
+type Row {
+  a: Int!
+  b: String!
+}
+fragment AShape on Row {{a}}
+`
+	for _, test := range []struct{ name, lib, err string }{
+		{"argument", `interface Slot[t] {}
+type Cell implements Slot[Shape!] {}
+type Row { empty[t](n: Int!): [t]! { [] } }
+fragment Shape on Row {{v: empty(1)}}`, "Cell can't implement Slot[Shape!]"},
+		{"inherited, different", inherited + "fragment BShape on Row {{b}}", "Both implements Slot twice"},
+		{"inherited, same", inherited + "fragment BShape on Row {{a}}", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			lib := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(lib, "lib.dang"), []byte(test.lib), 0o600))
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "main.dang"), []byte("import Lib\n"), 0o600))
+			ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Lib", DangModuleDir: lib})
+			for range 2 {
+				_, err := RunDir(ctx, dir, false)
+				if test.err == "" {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, test.err)
+				}
+			}
+		})
+	}
+}
+
 // reorderingClient serves a schema for introspection, listing its types in
 // reverse on every other request, as a server may list them in any order.
 type reorderingClient struct {

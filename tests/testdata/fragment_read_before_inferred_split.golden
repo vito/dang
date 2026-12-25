@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot use Brief! as Full!: the fields of fragments Brief and Full aren't known here, as their bodies are checked later; annotate `limit` (`limit: Int! = ...`), so that checking them needn't wait
+  [2m[34m--> errors/fragment_read_before_inferred_split/a.dang:4:25[0m
+ [2m    |[0m
+ [2m  2 | [0m
+ [2m  3 | type Early {[0m
+ [2m[34m[1m  4 | [0m  shown: String! { show(brief) }
+[2m                               [31m^^^^^[0m
+ [2m  5 | }[0m
+ [2m  6 | [0m
+ [2m    |[0m
+

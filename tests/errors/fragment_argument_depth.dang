@@ -1,0 +1,21 @@
+# A depth bounds a fragment's spreads of itself among its fields, not those in
+# an argument.
+
+type Post {
+  title: String!
+  next: Post
+
+  excerpt(n: Int!): String! { title.split(" ").takeFirst(n).join(" ") }
+}
+
+fragment Chain on Post depth 3 {{
+  title,
+  next.{{...Chain}},
+  short: excerpt([Post("a", null).{{...Chain}}].length)
+}}
+
+# The argument is what's wrong here too, not that the depth bounds nothing.
+fragment Brief on Post depth 3 {{
+  title,
+  short: excerpt([Post("a", null).{{...Brief}}].length)
+}}

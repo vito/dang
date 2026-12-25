@@ -105,6 +105,26 @@ func TestFocusSeesUnannotatedSiblingVars(t *testing.T) {
 	require.Empty(t, a.Diagnostics())
 }
 
+// Focusing is only ever done by an analysis, so no Dang test reaches it.
+func TestFocusSeesSiblingFragments(t *testing.T) {
+	src := mapFS(map[string]string{
+		"defs.dang": `type Post { title: String! }
+fragment Brief on Post {{title}}
+fragment Empty on Post {{short: title}}
+let brief: Brief! { Post("a").{{...Brief}} }
+let empty: Empty! { Post("a").{{...Empty}} }
+`,
+		"main.dang": "use: String! { brief.title }\nwrong: Brief! { empty }\n",
+	})
+
+	a, err := analysis.Analyze(context.Background(), src, ".", analysis.Options{Focus: "main.dang"})
+	require.NoError(t, err)
+	diags := a.Diagnostics()
+	require.Len(t, diags, 1)
+	require.Equal(t, 2, diags[0].Range.Start.Line)
+	require.Equal(t, "return type mismatch: declared Brief!, inferred Empty!", diags[0].Message)
+}
+
 func TestFocusOnUnparsableFile(t *testing.T) {
 	src := mapFS(map[string]string{
 		"main.dang": "let x = (\n",
@@ -378,6 +398,22 @@ func TestParseCacheReusesUnchangedFiles(t *testing.T) {
 	fourth, err := analysis.Analyze(ctx, src, ".", analysis.Options{Parses: cache, Version: dang.Version1_0})
 	require.NoError(t, err)
 	require.NotSame(t, third.File("disk.dang").Block, fourth.File("disk.dang").Block)
+}
+
+// Reusing a parsed fragment still creates a new alias for each analysis.
+func TestFragmentImplementsWithParseCache(t *testing.T) {
+	src := mapFS(map[string]string{"main.dang": `interface Slot[t] {}
+type Cell implements Slot[Shape!] {}
+type Row { empty[t](n: Int!): [t]! { [] } }
+fragment Shape on Row {{v: empty(1)}}`})
+	cache := &analysis.ParseCache{}
+	for range 2 {
+		a, err := analysis.Analyze(context.Background(), src, ".", analysis.Options{Parses: cache})
+		require.NoError(t, err)
+		ds := a.Diagnostics()
+		require.Len(t, ds, 1)
+		require.Contains(t, ds[0].Message, "Cell can't implement Slot[Shape!]")
+	}
 }
 
 func TestSchemaModuleCacheUnifiesImportedTypes(t *testing.T) {

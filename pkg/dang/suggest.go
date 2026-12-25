@@ -174,6 +174,7 @@ func scopeNames(env hm.Env) []string {
 	var names []string
 	seen := map[string]bool{}
 	add := func(scope TypeScope) {
+		defer unnotedReads(scope)()
 		for name := range scope.Bindings(PrivateVisibility) {
 			if !seen[name] && suggestableName(name) {
 				seen[name] = true
@@ -283,6 +284,7 @@ func memberNames(ctx context.Context, rec TypeScope) []string {
 		// lexical scope it overlays.
 		own = overlay.primary
 	}
+	defer unnotedReads(own)()
 	for name := range own.Bindings(PrivateVisibility) {
 		if checkMemberAccessible(ctx, rec, name) == nil {
 			add(name)
@@ -309,6 +311,9 @@ func builtinMethodNames(mod *Type) []string {
 // suggesting its members spelled like it, and any of more (a type name's
 // statics, say).
 func fieldNotFoundError(ctx context.Context, name string, rec TypeScope, more ...string) error {
+	if mod, ok := rec.(*Type); ok && mod.awaitsFields() {
+		return newUnreadyFragmentError(fmt.Sprintf("cannot read field %q of %s", name, mod), mod.fragment)
+	}
 	members := memberNames(ctx, rec)
 	// A native module's namespace prints as the import names it (see
 	// dangModule.namespace).
@@ -369,6 +374,7 @@ func receiverStaticNames(ctx context.Context, env hm.Env, receiver Node) []strin
 	if !ok || owner.meta == nil {
 		return nil
 	}
+	defer unnotedReads(owner.meta)()
 	var names []string
 	for name := range owner.meta.Bindings(PrivateVisibility) {
 		if suggestableName(name) && staticMemberAccessible(ctx, owner, name) {

@@ -351,6 +351,12 @@ let limit = Config.value`,
 			wantErr: `"xs" already defined as [Int!]!, trying to redefine as [String!]!`,
 		},
 		{
+			name:   "fragment named like an earlier value",
+			before: "let Bits = 1\ntype Post { title: String! }",
+			entry:  "let w = Bits + 1\nfragment Bits on Post {{title}}\nlet b: Bits! = Post(\"a\").{{...Bits}}",
+			reads:  []read{{"w", "2"}, {"b.title", `"a"`}, {"Bits + 1", "2"}},
+		},
+		{
 			name:   "enum below an annotation",
 			before: "let z = 1",
 			entry:  "let c: Color! = \"RED\"\nenum Color { RED }",

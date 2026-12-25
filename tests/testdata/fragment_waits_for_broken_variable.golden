@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m return type mismatch: declared String!, inferred Int!
+  [2m[34m--> errors/fragment_waits_for_broken_variable.dang:24:18[0m
+ [2m    |[0m
+ [2m 22 |   short: String! { bits.short }[0m
+ [2m 23 | [0m
+ [2m[34m[1m 24 | [0m  wrong: String! { 1 }
+[2m                        [31m^^^^^[0m
+ [2m 25 | }[0m
+ [2m 26 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m list does not have method "lenght"; did you mean "length"?
+  [2m[34m--> errors/fragment_waits_for_broken_variable.dang:29:13[0m
+ [2m    |[0m
+ [2m 27 | fragment Bits on Post {{title, words, short: excerpt(count)}}[0m
+ [2m 28 | [0m
+ [2m[34m[1m 29 | [0mlet count = [1].lenght
+[2m                   [31m^^^^^^^^^^[0m
+ [2m 30 | [0m
+ [2m 31 | let bits: Bits! { Post("a").{{...Bits}} }[0m
+ [2m    |[0m
+

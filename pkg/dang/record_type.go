@@ -39,8 +39,12 @@ func newRecordType() *Type {
 type recordShape string
 
 // recordConstructor returns the record's shape and its field types, in the
-// order of the field names: the same order for every record of the shape.
+// order of the field names: the same order for every record of the shape. A
+// fragment's record is of no shape but its own until its fields are known.
 func (t *Type) recordConstructor() (any, []hm.Type) {
+	if t.awaitsFields() {
+		return t, nil
+	}
 	names := make([]string, 0, len(t.vars))
 	for name := range t.vars {
 		names = append(names, name)
@@ -59,6 +63,9 @@ func (t *Type) recordConstructor() (any, []hm.Type) {
 // recordOf returns the record of t's fields with types for their types,
 // given in the order recordConstructor lists them.
 func (t *Type) recordOf(types []hm.Type) *Type {
+	if t.awaitsFields() {
+		return t
+	}
 	names := make([]string, 0, len(t.vars))
 	for name := range t.vars {
 		names = append(names, name)

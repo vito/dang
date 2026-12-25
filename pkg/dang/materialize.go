@@ -756,6 +756,9 @@ func diagnoseAssignment(have, want hm.Type) error {
 		return fmt.Errorf("cannot use %s as %s: %s here is the type itself, not a value of that type",
 			have, want, meta.Named)
 	}
+	if err := unreadyMismatch("cannot use %s as %s", have, want); err != nil {
+		return err
+	}
 	haveMod, wantMod, issues, ok := walkAssignment(have, want)
 	if ok && haveMod != wantMod && haveMod.Named != "" && haveMod.String() == wantMod.String() &&
 		haveMod.SourceSchema != nil && wantMod.SourceSchema != nil && haveMod.SourceSchema != wantMod.SourceSchema {
@@ -792,6 +795,9 @@ func diagnoseAssignment(have, want hm.Type) error {
 		// have is an instance of want's generic type, for other arguments.
 		for _, s := range haveMod.Supertypes() {
 			if sm, ok := s.(*Type); ok && sm.origin == wantMod.origin {
+				if unready := unreadyDifference(sm, wantMod); len(unready) > 0 {
+					return newUnreadyFragmentError(fmt.Sprintf("cannot use %s as %s", have, want), unready...)
+				}
 				if reason := typeArgsMismatch(sm, wantMod); reason != "" {
 					return fmt.Errorf("cannot use %s as %s: it is a %s, and %s", have, want, sm, reason)
 				}

@@ -1,0 +1,24 @@
+# Whether a field fits the record an implements clause names can't be told
+# before the fragment's fields are known. A record that doesn't fit is an error
+# wherever the fragment is declared.
+
+type Waits implements Slot[Late!] {
+  value: {{w: Int!}}!
+}
+
+type Differs implements Slot[Shape!] {
+  value: {{h: String!}}!
+}
+
+interface Slot[t] {
+  value: t
+}
+
+type Row {
+  h: Int!
+
+  pub w = 1 + 1
+}
+
+fragment Late on Row {{w}}
+fragment Shape on Row {{h}}

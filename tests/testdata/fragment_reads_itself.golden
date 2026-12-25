@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot read field "size" of Brief: the fields of fragment Brief aren't known here, as its body is checked later
+  [2m[34m--> errors/fragment_reads_itself.dang:14:54[0m
+ [2m    |[0m
+ [2m 12 | }[0m
+ [2m 13 | [0m
+ [2m[34m[1m 14 | [0mfragment Brief on Post {{title, size, short: excerpt(brief.size)}}
+[2m                                                            [31m^^^^^^^^^^[0m
+ [2m 15 | [0m
+ [2m 16 | let brief: Brief! { Post("a b", 1).{{...Brief}} }[0m
+ [2m    |[0m
+

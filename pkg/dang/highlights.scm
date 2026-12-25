@@ -10,6 +10,8 @@
   (implements_token)
   (enum_token)
   (scalar_token)
+  (fragment_token)
+  (depth_token)
   (if_token)
   (else_token)
   (break_token)
@@ -239,6 +241,13 @@
 (scalar_decl (symbol) @type)
 ;; The type of an inline fragment: `... on Type {{ ... }}`.
 (inline_fragment type_name: (symbol) @type)
+
+;; Named fragments: `fragment Name on Type {{ ... }}`, spread as `...Name`.
+;; Fragment names are type-level names, so they highlight like the types they
+;; select from.
+(fragment_decl name: (symbol) @type)
+(fragment_decl type_name: (symbol) @type)
+(fragment_spread name: (symbol) @type)
 
 ;; Generics: a type parameter (`[a, +b: Ordered]`) and a type variable in a
 ;; type (`[a]!`) are types.

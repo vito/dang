@@ -1,0 +1,26 @@
+# A type reads a fragment that needs what only that type's body gives, so both
+# fail: the type's error is the one to fix, and isn't dropped for the
+# fragment's.
+
+type Post {
+  title: String!
+
+  excerpt(n: Int!): String! { title.split(" ").takeFirst(n).join(" ") }
+
+  own: String! { brief.short }
+
+  self {
+    type Limit { words: Int! }
+  }
+}
+
+fragment Brief on Post {{short: excerpt(Post.Limit(1).words)}}
+
+# What only passes the record on, or spreads the fragment too, repeats neither.
+fragment Longer on Post {{title, ...Brief}}
+
+let brief: Brief! { Post("a b").{{...Brief}} }
+
+let longer = Post("a b").{{...Longer}}
+
+print(Post("a b").own)

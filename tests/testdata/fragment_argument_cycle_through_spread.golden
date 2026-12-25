@@ -1,0 +1,11 @@
+[1m[31mError:[0m fragment cycle through a field's argument: Outer -> Inner -> Local -> Outer, which never ends, whatever the depth; select the fields the argument needs instead
+  [2m[34m--> errors/fragment_argument_cycle_through_spread.dang:14:30[0m
+ [2m    |[0m
+ [2m 12 | fragment Inner on Post {{[0m
+ [2m 13 |   short: excerpt([Post("a")].map { p =>[0m
+ [2m[34m[1m 14 | [0m    fragment Local on Post {{...Outer}}
+[2m                                    [31m^^^^^^^^[0m
+ [2m 15 |     p.{{...Local}}[0m
+ [2m 16 |   }.length)[0m
+ [2m    |[0m
+

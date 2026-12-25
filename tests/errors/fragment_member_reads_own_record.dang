@@ -1,0 +1,14 @@
+# A member's type depends on the record that holds it: the read that starts the
+# circle is reported, not only the fragment left without the member.
+
+type Post {
+  title: String!
+
+  pub copy = brief.title
+}
+
+fragment Brief on Post {{title, copy}}
+
+let brief: Brief! { Post("a b").{{...Brief}} }
+
+print(brief.title)

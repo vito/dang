@@ -1,0 +1,21 @@
+2
+[1m[33mWarning:[0m this rescue can never fire: nothing inside it can fail
+  [2m[34m--> warnings/fragment_warns_once.dang:22:14[0m
+ [2m    |[0m
+ [2m 20 | let first: Post! { Post("a b") }[0m
+ [2m 21 | [0m
+ [2m[34m[1m 22 | [0mlet count = (1 rescue 2) + first.words
+[2m                    [33m^^^^^^^^^^[0m
+ [2m 23 | [0m
+ [2m 24 | fragment Brief on Post {{one: excerpt(3 rescue 4), short: excerpt(count)}}[0m
+ [2m    |[0m
+[1m[33mWarning:[0m this rescue can never fire: nothing inside it can fail
+  [2m[34m--> warnings/fragment_warns_once.dang:24:39[0m
+ [2m    |[0m
+ [2m 22 | let count = (1 rescue 2) + first.words[0m
+ [2m 23 | [0m
+ [2m[34m[1m 24 | [0mfragment Brief on Post {{one: excerpt(3 rescue 4), short: excerpt(count)}}
+[2m                                             [33m^^^^^^^^^^[0m
+ [2m 25 | [0m
+ [2m 26 | print(count)[0m
+ [2m    |[0m

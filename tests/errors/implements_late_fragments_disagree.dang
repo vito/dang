@@ -1,0 +1,18 @@
+# An unknown record hides no conflict that doesn't depend on it, and two that
+# are only known later are compared then.
+interface Slot[t] {}
+interface LateSlot implements Slot[Late!] {}
+interface LaterSlot implements Slot[Later!] {}
+interface IntSlot implements Slot[Int!] {}
+interface StringSlot implements Slot[String!] {}
+
+type Known implements LateSlot & IntSlot & StringSlot {}
+type TwoLate implements LateSlot & LaterSlot {}
+
+type Row {
+  pub a = 1 + 1
+  pub b = 1 + 1
+}
+
+fragment Late on Row {{b}}
+fragment Later on Row {{a}}

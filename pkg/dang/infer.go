@@ -145,6 +145,24 @@ func (ie *InferenceErrors) Add(err error) {
 	}
 }
 
+// dropPoisoned drops the errors that turned out poisoned since they were added:
+// those reading a fragment that was still waiting, and has failed (see
+// fragmentOrder.dropMoot).
+func (ie *InferenceErrors) dropPoisoned() {
+	var kept []error
+	for _, err := range ie.Errors {
+		if group, ok := err.(*InferenceErrors); ok {
+			group.dropPoisoned()
+		}
+		if isPoisoned(err) {
+			ie.poisoned = true
+			continue
+		}
+		kept = append(kept, err)
+	}
+	ie.Errors = kept
+}
+
 func (ie *InferenceErrors) contains(err error) bool {
 	if key, ok := inferErrorKey(err); ok {
 		for _, have := range ie.Errors {
@@ -165,8 +183,13 @@ func inferErrorKey(err error) (string, bool) {
 			if e.Location == nil {
 				return "", false
 			}
-			loc := e.Location
-			return fmt.Sprintf("%s:%d:%d: %s", loc.Filename, loc.Line, loc.Column, e.Inner.Error()), true
+			loc, msg := e.Location, e.Inner.Error()
+			var unready *unreadyFragmentError
+			if errors.As(e.Inner, &unready) {
+				// What the fragment waits for depends on the phase.
+				msg = unready.what
+			}
+			return fmt.Sprintf("%s:%d:%d: %s", loc.Filename, loc.Line, loc.Column, msg), true
 		case interface{ Unwrap() error }:
 			err = e.Unwrap()
 		default:
@@ -293,14 +316,16 @@ func (e *poisonedError) Error() string {
 }
 
 // isPoisoned reports whether err is only the failure to read poisoned
-// bindings: a poisonedError, however wrapped, or a group of errors that
-// all are.
+// bindings, or the fields of a fragment that failed: a poisonedError, however
+// wrapped, or a group of errors that all are.
 func isPoisoned(err error) bool {
 	switch e := err.(type) {
 	case nil:
 		return false
 	case *poisonedError:
 		return true
+	case *unreadyFragmentError:
+		return e.moot
 	case *InferenceErrors:
 		return len(e.Errors) == 0 && e.poisoned
 	case interface{ Unwrap() []error }:

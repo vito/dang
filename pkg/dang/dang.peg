@@ -33,8 +33,13 @@ CommaFormSep <- &{ return versionFromStore(c.globalStore).commaFormSep(), nil }
 
 Expr <- Import / Decl / Reassignment / Form
 
-Decl <- docstring:DocString? decl:(InterfaceDecl / UnionDecl / EnumDecl / ScalarDecl / ObjectDecl / NewConstructorDecl / SelfBlockDecl / FieldDecl / DirectiveDecl) {
+Decl <- docstring:DocString? decl:(InterfaceDecl / UnionDecl / EnumDecl / ScalarDecl / ObjectDecl / NewConstructorDecl / SelfBlockDecl / FragmentDecl / FieldDecl / DirectiveDecl) {
   switch node := decl.(type) {
+  case *FragmentDecl:
+    if docstring != nil {
+      node.DocString = docstring.(string)
+    }
+    return node, nil
   case *InterfaceDecl:
     if docstring != nil {
       node.DocString = docstring.(string)
@@ -269,25 +274,20 @@ SingleBraceFragment <- &{ return versionFromStore(c.globalStore).singleBraceFrag
 FragmentOpen <- SingleBraceFragment '{' / !SingleBraceFragment "{{"
 FragmentClose <- SingleBraceFragment '}' / !SingleBraceFragment "}}"
 
-ObjectSelection <- SelectionOpen _ first:InlineFragment rest:(Sep f:InlineFragment { return f, nil })* _ SelectionClose {
-  return &ObjectSelection{
-    Receiver: nil,
-    InlineFragments: sliceOfPrepend[*InlineFragment](first, rest),
-    Loc: c.Loc(),
-  }, nil
-} / SelectionOpen _ fields:(f:FieldSelection Sep { return f, nil })* last:FieldSelection? _ SelectionClose {
-  return &ObjectSelection{
-    Receiver: nil, // Will be set by parent SelectOrCall
-    Fields: sliceOfAppend[*FieldSelection](fields, last),
-    Loc: c.Loc(),
-  }, nil
+// A selection body: fields, inline fragments (`... on User {{ name }}`) and
+// named fragment spreads (`...UserBits`), in any order. Inference rejects a
+// body that mixes fields with inline fragments (see ObjectSelection.Items).
+ObjectSelection <- SelectionOpen _ items:(i:(InlineFragment / FragmentSpread / FieldSelection) Sep { return i, nil })* last:(InlineFragment / FragmentSpread / FieldSelection)? _ SelectionClose {
+  return newObjectSelection(sliceOfAppend[SelectionItem](items, last), c.Loc()), nil
 }
 
-InlineFragment <- SpreadToken _ OnToken _ qual:(p:Id DotToken { return p, nil })* typeName:Symbol _ FragmentOpen _ fields:(f:FieldSelection Sep { return f, nil })* last:FieldSelection? _ FragmentClose {
+InlineFragment <- SpreadToken _ OnToken _ qual:(p:Id DotToken { return p, nil })* typeName:Symbol _ FragmentOpen _ items:(f:(FragmentSpread / FieldSelection) Sep { return f, nil })* last:(FragmentSpread / FieldSelection)? _ FragmentClose {
+  items_ := sliceOfAppend[SelectionItem](items, last)
   return &InlineFragment{
     TypeName:  typeName.(*Symbol),
     Qualifier: qualifierString(qual),
-    Fields:    sliceOfAppend[*FieldSelection](fields, last),
+    Items:     items_,
+    Fields:    selectionItemFields(items_),
     Loc:       c.Loc(),
   }, nil
 } / SpreadToken _ OnToken _ qual:(p:Id DotToken { return p, nil })* typeName:Symbol nonNull:'!'? {
@@ -301,6 +301,36 @@ InlineFragment <- SpreadToken _ OnToken _ qual:(p:Id DotToken { return p, nil })
 }
 
 SpreadToken <- "..."
+
+// A named fragment spread, `...UserBits` or `...Lib.UserBits`: the fields of
+// the fragment, written in its place (see FragmentDecl).
+FragmentSpread <- SpreadToken _ !OnToken qual:(p:Id DotToken { return p, nil })* name:Symbol {
+  return &FragmentSpread{
+    Qualifier: qualifierString(qual),
+    Name:      name.(*Symbol),
+    Loc:       c.Loc(),
+  }, nil
+}
+
+// A named fragment: `fragment TypeRef on TypeDef depth 3 {{ ... }}`, a
+// selection body to spread into selections on its type. `depth` bounds a
+// fragment that spreads itself; it is a word only here.
+FragmentDecl <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, nil })* FragmentToken _ name:Symbol _ OnToken _ qual:(p:Id DotToken { return p, nil })* typeName:Symbol depth:(_ DepthToken _ n:Int { return n, nil })? _ body:ObjectSelection {
+  decl := &FragmentDecl{
+    Name:       name.(*Symbol),
+    TypeName:   typeName.(*Symbol),
+    Qualifier:  qualifierString(qual),
+    Selection:  body.(*ObjectSelection),
+    Directives: sliceOf[*DirectiveApplication](prefixDirectives),
+    Loc:        c.Loc(),
+  }
+  if depth != nil {
+    decl.Depth = depth.(*Int)
+  }
+  return decl, nil
+}
+FragmentToken <- "fragment" !WordChar
+DepthToken <- "depth" !WordChar
 
 FieldSelection <- alias:(a:(Id / ReservedName) ColonToken _ { return a, nil })? name:(Id / ReservedName) args:ArgValues? selection:('.' sel:ObjectSelection)? {
   var aliasStr string

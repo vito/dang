@@ -1,0 +1,48 @@
+# `limit` has a type only once Config's body is inferred, after Early's, so
+# there the fragments that read it are records of unknown fields: neither
+# passes for the other, and no field can be selected.
+
+type Early {
+  passed: String! { show(brief) }
+
+  listed: String! { showAll([brief]) }
+
+  boxed: String! { showBox(Box(brief)) }
+
+  selected: String! { brief.short }
+
+  same: Boolean! { brief == full }
+}
+
+type Box[a] {
+  value: a
+}
+
+type Post {
+  title: String!
+
+  excerpt(n: Int!): String! { title }
+}
+
+type Config {
+  n: Int!
+
+  pub size = 1 + 1
+}
+
+let limit = Config(1).size
+
+fragment Brief on Post {{short: excerpt(limit)}}
+fragment Full on Post {{short: excerpt(limit), title}}
+
+let show(x: Full!): String! { x.title }
+
+let showAll(xs: [Full!]!): String! { xs.map { x => x.title }.join(",") }
+
+let showBox(x: Box[Full!]!): String! { x.value.title }
+
+let brief: Brief! { Post("a").{{...Brief}} }
+
+let full: Full! { Post("a").{{...Full}} }
+
+print(Early.passed)

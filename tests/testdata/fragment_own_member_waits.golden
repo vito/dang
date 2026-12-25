@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot read field "name" of PetBits: the fields of fragment PetBits aren't known here, as its body is checked later: it reads `Pet.bark`, which has no type until the body of Pet is checked; annotate `Pet.bark` (`bark: String! = ...`), so that checking it needn't wait
+  [2m[34m--> errors/fragment_own_member_waits.dang:9:36[0m
+ [2m    |[0m
+ [2m  7 |   pub bark = "wo" + "of"[0m
+ [2m  8 | [0m
+ [2m[34m[1m  9 | [0m  describe(p: PetBits!): String! { p.name + p.bark }
+[2m                                          [31m^^^^^^[0m
+ [2m 10 | [0m
+ [2m 11 |   own: PetBits! { self.{{...PetBits}} }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m return type mismatch: declared PetBits!, inferred {bark: String!, name: String!}!: the fields of fragment PetBits aren't known here, as its body is checked later: it reads `Pet.bark`, which has no type until the body of Pet is checked; annotate `Pet.bark` (`bark: String! = ...`), so that checking it needn't wait
+  [2m[34m--> errors/fragment_own_member_waits.dang:11:17[0m
+ [2m    |[0m
+ [2m  9 |   describe(p: PetBits!): String! { p.name + p.bark }[0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0m  own: PetBits! { self.{{...PetBits}} }
+[2m                       [31m^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 12 | }[0m
+ [2m 13 | [0m
+ [2m    |[0m
+

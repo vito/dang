@@ -163,6 +163,10 @@
               },
               {
                 "type": "SYMBOL",
+                "name": "fragment_decl"
+              },
+              {
+                "type": "SYMBOL",
                 "name": "field_decl"
               },
               {
@@ -221,7 +225,7 @@
     },
     "term": {
       "type": "PREC_LEFT",
-      "value": 198,
+      "value": 202,
       "content": {
         "type": "CHOICE",
         "members": [
@@ -318,7 +322,7 @@
     },
     "non_null_assert": {
       "type": "PREC_LEFT",
-      "value": 197,
+      "value": 201,
       "content": {
         "type": "SEQ",
         "members": [
@@ -519,7 +523,7 @@
     },
     "select_or_call": {
       "type": "PREC_LEFT",
-      "value": 190,
+      "value": 194,
       "content": {
         "type": "SEQ",
         "members": [
@@ -606,7 +610,7 @@
     },
     "index_or_call": {
       "type": "PREC_LEFT",
-      "value": 189,
+      "value": 193,
       "content": {
         "type": "SEQ",
         "members": [
@@ -661,105 +665,81 @@
       }
     },
     "object_selection": {
-      "type": "CHOICE",
+      "type": "SEQ",
       "members": [
         {
-          "type": "SEQ",
-          "members": [
-            {
-              "type": "STRING",
-              "value": "{{"
-            },
-            {
-              "type": "FIELD",
-              "name": "first",
-              "content": {
-                "type": "SYMBOL",
-                "name": "inline_fragment"
-              }
-            },
-            {
-              "type": "FIELD",
-              "name": "rest",
-              "content": {
-                "type": "REPEAT",
-                "content": {
-                  "type": "SEQ",
-                  "members": [
-                    {
-                      "type": "SYMBOL",
-                      "name": "sep"
-                    },
-                    {
-                      "type": "FIELD",
-                      "name": "f",
-                      "content": {
-                        "type": "SYMBOL",
-                        "name": "inline_fragment"
-                      }
-                    }
-                  ]
-                }
-              }
-            },
-            {
-              "type": "STRING",
-              "value": "}}"
-            }
-          ]
+          "type": "STRING",
+          "value": "{{"
         },
         {
-          "type": "SEQ",
-          "members": [
-            {
-              "type": "STRING",
-              "value": "{{"
-            },
-            {
-              "type": "FIELD",
-              "name": "fields",
-              "content": {
-                "type": "REPEAT",
-                "content": {
-                  "type": "SEQ",
-                  "members": [
-                    {
-                      "type": "FIELD",
-                      "name": "f",
-                      "content": {
+          "type": "FIELD",
+          "name": "items",
+          "content": {
+            "type": "REPEAT",
+            "content": {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "FIELD",
+                  "name": "i",
+                  "content": {
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "SYMBOL",
+                        "name": "inline_fragment"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "fragment_spread"
+                      },
+                      {
                         "type": "SYMBOL",
                         "name": "field_selection"
                       }
-                    },
-                    {
-                      "type": "SYMBOL",
-                      "name": "sep"
-                    }
-                  ]
+                    ]
+                  }
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "sep"
                 }
-              }
-            },
-            {
-              "type": "FIELD",
-              "name": "last",
-              "content": {
+              ]
+            }
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "last",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
                 "type": "CHOICE",
                 "members": [
                   {
                     "type": "SYMBOL",
-                    "name": "field_selection"
+                    "name": "inline_fragment"
                   },
                   {
-                    "type": "BLANK"
+                    "type": "SYMBOL",
+                    "name": "fragment_spread"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "field_selection"
                   }
                 ]
+              },
+              {
+                "type": "BLANK"
               }
-            },
-            {
-              "type": "STRING",
-              "value": "}}"
-            }
-          ]
+            ]
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "}}"
         }
       ]
     },
@@ -815,7 +795,7 @@
             },
             {
               "type": "FIELD",
-              "name": "fields",
+              "name": "items",
               "content": {
                 "type": "REPEAT",
                 "content": {
@@ -825,8 +805,17 @@
                       "type": "FIELD",
                       "name": "f",
                       "content": {
-                        "type": "SYMBOL",
-                        "name": "field_selection"
+                        "type": "CHOICE",
+                        "members": [
+                          {
+                            "type": "SYMBOL",
+                            "name": "fragment_spread"
+                          },
+                          {
+                            "type": "SYMBOL",
+                            "name": "field_selection"
+                          }
+                        ]
                       }
                     },
                     {
@@ -844,8 +833,17 @@
                 "type": "CHOICE",
                 "members": [
                   {
-                    "type": "SYMBOL",
-                    "name": "field_selection"
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "SYMBOL",
+                        "name": "fragment_spread"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "field_selection"
+                      }
+                    ]
                   },
                   {
                     "type": "BLANK"
@@ -927,6 +925,166 @@
       "content": {
         "type": "STRING",
         "value": "..."
+      }
+    },
+    "fragment_spread": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "spread_token"
+        },
+        {
+          "type": "FIELD",
+          "name": "qual",
+          "content": {
+            "type": "REPEAT",
+            "content": {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "FIELD",
+                  "name": "p",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "id"
+                  }
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "dot_token"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "name",
+          "content": {
+            "type": "SYMBOL",
+            "name": "symbol"
+          }
+        }
+      ]
+    },
+    "fragment_decl": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "prefix_directives",
+          "content": {
+            "type": "REPEAT",
+            "content": {
+              "type": "FIELD",
+              "name": "d",
+              "content": {
+                "type": "SYMBOL",
+                "name": "prefix_directive_application"
+              }
+            }
+          }
+        },
+        {
+          "type": "SYMBOL",
+          "name": "fragment_token"
+        },
+        {
+          "type": "FIELD",
+          "name": "name",
+          "content": {
+            "type": "SYMBOL",
+            "name": "symbol"
+          }
+        },
+        {
+          "type": "SYMBOL",
+          "name": "on_token"
+        },
+        {
+          "type": "FIELD",
+          "name": "qual",
+          "content": {
+            "type": "REPEAT",
+            "content": {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "FIELD",
+                  "name": "p",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "id"
+                  }
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "dot_token"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "type_name",
+          "content": {
+            "type": "SYMBOL",
+            "name": "symbol"
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "depth",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "depth_token"
+                  },
+                  {
+                    "type": "FIELD",
+                    "name": "n",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "int"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "body",
+          "content": {
+            "type": "SYMBOL",
+            "name": "object_selection"
+          }
+        }
+      ]
+    },
+    "fragment_token": {
+      "type": "TOKEN",
+      "content": {
+        "type": "STRING",
+        "value": "fragment"
+      }
+    },
+    "depth_token": {
+      "type": "TOKEN",
+      "content": {
+        "type": "STRING",
+        "value": "depth"
       }
     },
     "field_selection": {

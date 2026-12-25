@@ -1,0 +1,10 @@
+[1m[31mError:[0m field "posts" is selected twice with its arguments read in the selection's scope and in fragment Recent's scope (here, and in fragment Recent spread at fragment_args_other_scope.dang:11:21); alias one of them
+  [2m[34m--> errors/fragment_args_other_scope.dang:11:32[0m
+ [2m    |[0m
+ [2m  9 | fragment Recent on User {{posts(first: n).{{posts.{{title}}}}}}[0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0mprint(primaryUser.{{...Recent, posts(first: n).{{posts.{{title}}}}}})
+[2m                                      [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 12 | [0m
+ [2m    |[0m
+

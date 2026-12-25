@@ -38,6 +38,14 @@ func (w *InferWarnings) Take() []InferWarning {
 	return list
 }
 
+// forward reports the warnings collected so far as ctx, the context the sink
+// was attached to, would have.
+func (w *InferWarnings) forward(ctx context.Context) {
+	for _, warning := range w.Take() {
+		emitInferWarning(ctx, warning)
+	}
+}
+
 type inferWarningSinkKey struct{}
 
 // WithInferWarningSink attaches a warning collector to the context and
@@ -56,9 +64,13 @@ func EmitInferWarning(ctx context.Context, node SourceLocatable, message string)
 	if node != nil {
 		loc = node.GetSourceLocation()
 	}
+	emitInferWarning(ctx, InferWarning{Message: message, Location: loc})
+}
+
+func emitInferWarning(ctx context.Context, warning InferWarning) {
 	if sink, ok := ctx.Value(inferWarningSinkKey{}).(*InferWarnings); ok {
-		sink.add(InferWarning{Message: message, Location: loc})
+		sink.add(warning)
 		return
 	}
-	WarnAtSource(ctx, loc, message)
+	WarnAtSource(ctx, warning.Location, warning.Message)
 }

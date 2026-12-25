@@ -1,0 +1,449 @@
+# A fragment's body may read what only a type's body infers: here, members
+# without an annotation. Wherever the fragment, the type and what uses the
+# fragment's record are declared, and whether the variables between them are
+# annotated or not, the fragment is checked against the same fields.
+
+# These pass records on before their fields are known.
+type Early {
+  plain: String! { plainText(plainBrief) }
+
+  annotated: String! { annotatedText(annotatedBrief) }
+
+  boxed: String! { boxedText(boxedBrief) }
+
+  boxedAnnotated: String! { boxedAnnotatedText(boxedAnnotatedBrief) }
+
+  static: String! { staticText(staticBrief) }
+
+  size: Int! { sizeOf(sizedPost) }
+
+  spread: String! { spreadText(spreadPost) }
+
+  chain: Int! { bossAge(chainedUser) }
+
+  bark: Int! { barkOf(keptKennel) }
+
+  sum: Int! { totalOf(tallied) }
+}
+
+# An interface or a method's parameter naming a fragment reads none of its
+# fields.
+interface HasBits {
+  bits: Bits!
+}
+
+type Unread {
+  takes(x: Bits!): Int! { 1 }
+}
+
+type Row {
+  a: Int!
+
+  pub words = 1 + 1
+}
+
+fragment Bits on Row {{words}}
+
+assert { Row(1).{{...Bits}}.words == 2 }
+assert { Unread.takes(Row(1).{{...Bits}}) == 1 }
+
+type Post {
+  title: String!
+
+  pub words = 2 - 1
+  pub size = 1 + 1
+
+  self {
+    pub limit = 3 - 1
+  }
+
+  excerpt(n: Int!): String! {
+    title.split(" ").takeFirst(n).join(" ")
+  }
+}
+
+let first = Post("a b c")
+let firstAnnotated: Post! = Post("a b c")
+
+fragment Plain on Post {{title, short: excerpt(first.words)}}
+fragment Annotated on Post {{title, short: excerpt(firstAnnotated.words)}}
+
+let plainBrief: Plain! { first.{{...Plain}} }
+
+let annotatedBrief: Annotated! { first.{{...Annotated}} }
+
+let plainText(b: Plain!): String! { b.short }
+
+let annotatedText(b: Annotated!): String! { b.short }
+
+assert { Early.plain == "a" }
+assert { Early.annotated == "a" }
+
+type Box[a] {
+  value: a
+
+  pub n = 2 - 1
+}
+
+let box = Box(1)
+let boxAnnotated: Box[Int!]! = Box(1)
+
+fragment Boxed on Post {{short: excerpt(box.n)}}
+fragment BoxedAnnotated on Post {{short: excerpt(boxAnnotated.n)}}
+
+let boxedBrief: Boxed! { first.{{...Boxed}} }
+
+let boxedAnnotatedBrief: BoxedAnnotated! { first.{{...BoxedAnnotated}} }
+
+let boxedText(b: Boxed!): String! { b.short }
+
+let boxedAnnotatedText(b: BoxedAnnotated!): String! { b.short }
+
+assert { Early.boxed == "a" }
+assert { Early.boxedAnnotated == "a" }
+
+fragment Static on Post {{short: excerpt(Post.limit)}}
+
+let staticBrief: Static! { first.{{...Static}} }
+
+let staticText(b: Static!): String! { b.short }
+
+assert { Early.static == "a b" }
+
+fragment Sized on Post {{title, size}}
+
+let sizedPost: Sized! { first.{{...Sized}} }
+
+let sizeOf(b: Sized!): Int! { b.size }
+
+assert { Early.size == 2 }
+
+fragment Spread on Post {{...Title, ...Words}}
+fragment Title on Post {{title}}
+fragment Words on Post {{words}}
+
+let spreadPost: Spread! { first.{{...Spread}} }
+
+let spreadText(s: Spread!): String! { s.title + toString(s.words) }
+
+assert { Early.spread == "a b c1" }
+
+type User {
+  name: String!
+  boss: User
+
+  pub age = 40 + 2
+}
+
+fragment Chain on User depth 3 {{name, age, boss.{{...Chain}}}}
+
+let chainedUser: Chain! { User("a", User("b", null)).{{...Chain}} }
+
+let bossAge(c: Chain!): Int! { c.boss!.age }
+
+assert { Early.chain == 42 }
+
+# The member may be of a type the condition's fields hold, or be read within
+# an argument's block.
+type Keeper {
+  kennel: Kennel!
+}
+
+type Kennel {
+  pub bark = 1 + 1
+}
+
+fragment Kept on Keeper {{kennel.{{bark}}}}
+
+let keptKennel: Kept! { Keeper(Kennel).{{...Kept}} }
+
+let barkOf(k: Kept!): Int! { k.kennel.bark }
+
+assert { Early.bark == 2 }
+
+type Tally {
+  pub base = 1 + 1
+
+  add(n: Int!): Int! { base + n }
+}
+
+let tally: Tally! = Tally
+
+fragment Tallied on Tally {{sum: add([1, 2].map { x => x + tally.base }.length)}}
+
+let tallied: Tallied! { tally.{{...Tallied}} }
+
+let totalOf(t: Tallied!): Int! { t.sum }
+
+assert { Early.sum == 4 }
+
+# A type after those the fragment waits for reads the record's fields, though
+# one before them passes it on.
+type Item {
+  passed: String! { shortText(shortPost) }
+}
+
+type Other[a] {
+  value: a
+
+  pub n = 2 - 1
+}
+
+type Reader {
+  text: String! { shortPost.short }
+}
+
+let other: Other[Int!]! = Other(1)
+
+fragment Short on Post {{short: excerpt(other.n)}}
+
+let shortPost: Short! { first.{{...Short}} }
+
+let shortText(s: Short!): String! { s.short }
+
+assert { Item.passed == "a" }
+assert { Reader.text == "a" }
+
+# An argument may read another fragment's record, declared below or above.
+type ReadsBoth {
+  below: String! { belowPost.short }
+
+  above: String! { abovePost.short }
+
+  variable: String! { variablePost.short }
+}
+
+fragment Below on Post {{short: excerpt(num.n)}}
+fragment Num on Number {{n}}
+fragment Above on Post {{short: excerpt(num.n)}}
+fragment Variable on Post {{short: excerpt(numVariable.n)}}
+
+type Number {
+  n: Int!
+}
+
+let num: Num! { Number(1).{{...Num}} }
+
+let numVariable: Num! = Number(1).{{...Num}}
+
+let belowPost: Below! { first.{{...Below}} }
+
+let abovePost: Above! { first.{{...Above}} }
+
+let variablePost: Variable! { first.{{...Variable}} }
+
+assert { ReadsBoth.below == "a" }
+assert { ReadsBoth.above == "a" }
+assert { ReadsBoth.variable == "a" }
+
+# A type may pass its own fragment's record on, and read it when the members
+# it holds are annotated.
+type Pet {
+  name: String!
+
+  pub sound = "wo" + "of"
+
+  passed(p: PetSound!): String! { soundOf(p) }
+
+  legs: Int! = 2 + 2
+
+  read(p: PetLegs!): Int! { p.legs }
+
+  own: PetLegs! { self.{{...PetLegs}} }
+}
+
+fragment PetSound on Pet {{sound}}
+fragment PetLegs on Pet {{legs}}
+
+let soundOf(p: PetSound!): String! { p.sound }
+
+assert { Pet("Rex").passed(Pet("Bo").{{...PetSound}}) == "woof" }
+assert { Pet("Rex").read(Pet("Bo").{{...PetLegs}}) == 4 }
+assert { Pet("Rex").own.legs == 4 }
+
+# Annotating the member the fragment reads lets a type above it read the
+# record's fields, through a variable annotated or not.
+type EarlyReader {
+  title: String! { notedPost.title }
+
+  takes(n: Noted!): String! { n.short }
+
+  made: String! { notedFirst.{{...Noted}}.short }
+}
+
+type Note {
+  title: String!
+
+  words: Int! = 2 - 1
+
+  excerpt(n: Int!): String! { title.split(" ").takeFirst(n).join(" ") }
+}
+
+let notedFirst: Note! = Note("a b c")
+let notedSecond = Note("a b c")
+
+fragment Noted on Note {{title, short: excerpt(notedFirst.words + notedSecond.words)}}
+
+let notedPost: Noted! { notedFirst.{{...Noted}} }
+
+assert { EarlyReader.title == "a b c" }
+assert { EarlyReader.takes(notedPost) == "a b" }
+assert { EarlyReader.made == "a b" }
+
+# A variable without an annotation, holding a record, is ready for the types
+# after those its fragment waits for.
+let markSource = Mark("a b c")
+
+fragment Marked on Line {{short: excerpt(markSource.size)}}
+
+let markedLine = Line("a b c").{{...Marked}}
+
+type Mark {
+  title: String!
+
+  pub size = 1 + 1
+}
+
+type TakesMarked {
+  short(m: Marked!): String! { m.short }
+}
+
+type Line {
+  title: String!
+
+  excerpt(n: Int!): String! { title.split(" ").takeFirst(n).join(" ") }
+
+  marked: String! { markedLine.short }
+}
+
+assert { Line("d").marked == "a b" }
+assert { TakesMarked.short(markedLine) == "a b" }
+
+# A type's body also gives the types nested in it their constructors, and what
+# they implement: a fragment reading either waits for it too.
+type PassesNested {
+  limited: String! { limitedText(limitedPost) }
+
+  keyed: String! { keyedText(keyedPost) }
+
+  joined: Int! { joinedCount(joinedPost) }
+}
+
+interface HasKey[k] {
+  key: k
+}
+
+interface Named {
+  name: String!
+}
+
+type Titled {
+  title: String!
+
+  # The parameter is named like a function the fragment's argument reads.
+  excerpt(limitedPost: Int!): String! {
+    title.split(" ").takeFirst(limitedPost).join(" ")
+  }
+
+  keep[t](x: t): t { x }
+}
+
+type Opts {
+  self {
+    type Limit { words: Int! }
+
+    type Keyed implements HasKey[Int!] { key: Int! }
+
+    type A implements Named { name: String! }
+
+    type B implements Named { name: String! }
+
+    keyed: Keyed! { Keyed(2) }
+
+    a: A! { A("a") }
+
+    b: B! { B("b") }
+  }
+}
+
+let titled = Titled("a b c")
+
+let keyOf(h: HasKey[Int!]!): Int! { h.key }
+
+fragment Limited on Titled {{short: excerpt(Opts.Limit(1).words)}}
+fragment Keyed on Titled {{short: excerpt(keyOf(Opts.keyed))}}
+fragment Joined on Titled {{names: keep([Opts.a, Opts.b])}}
+
+let limitedPost: Limited! { titled.{{...Limited}} }
+
+let keyedPost: Keyed! { titled.{{...Keyed}} }
+
+let joinedPost: Joined! { titled.{{...Joined}} }
+
+let limitedText(b: Limited!): String! { b.short }
+
+let keyedText(b: Keyed!): String! { b.short }
+
+let joinedCount(b: Joined!): Int! { b.names.map { x => x.name }.length }
+
+assert { PassesNested.limited == "a" }
+assert { PassesNested.keyed == "a b" }
+assert { PassesNested.joined == 2 }
+
+# A type implements an interface of one record, and is used as one of another:
+# the two are the same once their fields are known, and not compared before.
+type PassesSlot {
+  text: String! { slottedText(slottedPost) }
+}
+
+interface Slot[t] {
+  value: t
+}
+
+type Measure {
+  pub w = 1 + 1
+}
+
+fragment ShapeA on Measure {{w}}
+fragment ShapeB on Measure {{w}}
+
+type Cell implements Slot[ShapeA!] {
+  value: ShapeA!
+}
+
+let cell: Cell! { Cell(Measure.{{...ShapeA}}) }
+
+let widthOf(s: Slot[ShapeB!]!): Int! { s.value.w }
+
+fragment Slotted on Titled {{short: excerpt(widthOf(cell))}}
+
+let slottedPost: Slotted! { titled.{{...Slotted}} }
+
+let slottedText(b: Slotted!): String! { b.short }
+
+assert { PassesSlot.text == "a b" }
+
+# A fragment only an implements clause names is checked before the type or
+# interface implementing it, and what stands for one of those.
+type InlineCell implements Slot[Shape!] {
+  value: {{h: Int!}}!
+}
+
+type ShapedCell implements Shaped {
+  value: {{h: Int!}}!
+}
+
+interface Shaped implements Slot[Shape!] {
+  value: Shape!
+}
+
+type Box3 {
+  h: Int!
+}
+
+fragment Shape on Box3 {{h}}
+
+assert { InlineCell(Box3(3).{{h}}).value.h == 3 }
+assert { ShapedCell(Box3(4).{{h}}).value.h == 4 }
+
+print("named fragment order tests passed!")

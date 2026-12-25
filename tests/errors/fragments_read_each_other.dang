@@ -1,0 +1,27 @@
+# Neither record can be known before the other. What only reads one of them
+# says nothing more.
+
+type Post {
+  title: String!
+  size: Int!
+
+  excerpt(n: Int!): String! { title.split(" ").takeFirst(n).join(" ") }
+}
+
+type Reader {
+  title: String! { outer.title }
+}
+
+fragment Outer on Post {{title, short: excerpt(first.size)}}
+
+fragment First on Post {{size, short: excerpt(second.size)}}
+
+fragment Second on Post {{size, short: excerpt(first.size)}}
+
+let outer: Outer! { Post("a b", 1).{{...Outer}} }
+
+let first: First! { Post("a b", 1).{{...First}} }
+
+let second: Second! { Post("a b", 1).{{...Second}} }
+
+print(outer.short)

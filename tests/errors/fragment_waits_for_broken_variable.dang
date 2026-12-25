@@ -1,0 +1,33 @@
+# A fragment reading a variable that is wrong never has fields: the variable's
+# own error says so, once, however many types read the fragment's record. What
+# else is wrong with those types is still reported.
+
+type First {
+  title: String! { bits.title }
+
+  short: String! { bits.short }
+}
+
+type Post {
+  title: String!
+
+  pub words = 1 + 1
+
+  excerpt(n: Int!): String! { title }
+
+  own: String! { bits.short }
+}
+
+type Second {
+  short: String! { bits.short }
+
+  wrong: String! { 1 }
+}
+
+fragment Bits on Post {{title, words, short: excerpt(count)}}
+
+let count = [1].lenght
+
+let bits: Bits! { Post("a").{{...Bits}} }
+
+print(First.title)

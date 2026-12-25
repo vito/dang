@@ -1,0 +1,6 @@
+# A fragment's body selects from its type condition, whatever it is spread
+# on.
+
+import Test
+
+fragment Stamped on Node {{id, name}}

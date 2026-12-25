@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -132,7 +133,14 @@ func (f *FunctionBase) inferFunctionArguments(ctx context.Context, env hm.Env, f
 }
 
 func (f *FunctionBase) declareFunctionSignatureArguments(ctx context.Context, env hm.Env, fresh hm.Fresher) ([]Keyed[*hm.Scheme], []Keyed[[]*DirectiveApplication], map[string]string, error) {
-	return f.inferFunctionArgumentsWith(ctx, env, fresh, (*FieldDecl).DeclareSignature)
+	return f.inferFunctionArgumentsWith(ctx, env, fresh, func(arg *FieldDecl, ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+		t, err := arg.DeclareSignature(ctx, env, fresh)
+		var unready *unreadyFragmentError
+		if arg.Type_ == nil && errors.As(err, &unready) {
+			unready.defaultOf = arg
+		}
+		return t, err
+	})
 }
 
 func (f *FunctionBase) inferFunctionArgumentsWith(ctx context.Context, env hm.Env, fresh hm.Fresher, inferArg func(*FieldDecl, context.Context, hm.Env, hm.Fresher) (hm.Type, error)) ([]Keyed[*hm.Scheme], []Keyed[[]*DirectiveApplication], map[string]string, error) {

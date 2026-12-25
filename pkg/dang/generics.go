@@ -534,10 +534,25 @@ func planGenericSuper(ctx context.Context, env hm.Env, fresh hm.Fresher, sub, su
 	if err != nil {
 		return nil, err
 	}
-	// Widening or narrowing sub must preserve this interface view. Even
-	// an empty interface is nominal in its arguments; its members alone
-	// cannot tell us whether the declaration is sound.
-	walkVariance(inst, hm.Covariant, func(v hm.TypeVariable, use varianceUse) bool {
+	check := implementsCheck{sub: sub, inst: inst.(*Type), sym: sym}
+	if err := check.validate(); err != nil {
+		return nil, err
+	}
+	return check.inst.typeArgs, nil
+}
+
+type implementsCheck struct {
+	sub, inst *Type
+	sym       *Symbol
+}
+
+// Widening or narrowing sub must preserve this interface view. Even
+// an empty interface is nominal in its arguments; its members alone
+// cannot tell us whether the declaration is sound.
+func (c implementsCheck) validate() error {
+	sub, inst, sym := c.sub, c.inst, c.sym
+	var err error
+	pending := walkVariance(inst, hm.Covariant, func(v hm.TypeVariable, use varianceUse) bool {
 		i := slices.Index(sub.typeParams, v)
 		if i < 0 {
 			err = NewInferError(fmt.Errorf("%s can't implement %s: %s is not a type parameter of %s", sub, inst, v, sub), sym)
@@ -550,10 +565,12 @@ func planGenericSuper(ctx context.Context, env hm.Env, fresh hm.Fresher, sub, su
 		}
 		return true
 	})
-	if err != nil {
-		return nil, err
+	if err == nil && pending != nil {
+		// One unknown record is enough: its completion rechecks the
+		// whole clause and may wait on the next record in turn.
+		pending.pendingImplements = append(pending.pendingImplements, c.validate)
 	}
-	return inst.(*Type).typeArgs, nil
+	return err
 }
 
 // inferTypeArgs resolves the type arguments written for a type reference,
@@ -587,7 +604,12 @@ func inferTypeArgs(ctx context.Context, env hm.Env, fresh hm.Fresher, argNodes [
 // `Const[a] implements Node[a] & IntNode[a]` with `IntNode[z] implements
 // Node[Int!]` would make a Const[String!] both a Node[String!] and a
 // Node[Int!], so a pattern couldn't tell its values apart by origin.
+//
+// Two arguments made of fragments' records may turn out to be the same type or
+// not once the fields of those are known (see awaitsFields). Neither is
+// assumed: the check is made again then.
 func checkGenericSupersAgree(t *Type, node SourceLocatable) error {
+	var undecided *Type
 	reached := map[*Type]*Type{}
 	seen := map[*Type]bool{}
 	queue := t.selfInstance().Supertypes()
@@ -600,11 +622,24 @@ func checkGenericSupersAgree(t *Type, node SourceLocatable) error {
 		seen[s] = true
 		if s.origin != nil {
 			if prev, ok := reached[s.origin]; ok && !prev.Eq(s) {
-				return NewInferError(fmt.Errorf("%s implements %s twice, as %s and as %s: a type implements one instance of a generic interface", t, s.origin, prev, s), node)
+				_, unready := recordsIn(prev)
+				if len(unready) == 0 {
+					_, unready = recordsIn(s)
+				}
+				if len(unready) == 0 {
+					return NewInferError(fmt.Errorf("%s implements %s twice, as %s and as %s: a type implements one instance of a generic interface", t, s.origin, prev, s), node)
+				}
+				undecided = unready[0]
 			}
 			reached[s.origin] = s
 		}
 		queue = append(queue, s.Supertypes()...)
+	}
+	if undecided != nil {
+		// Waiting for one is enough: checking again may wait for the next.
+		undecided.pendingImplements = append(undecided.pendingImplements, func() error {
+			return checkGenericSupersAgree(t, node)
+		})
 	}
 	if t.IsGeneric() {
 		for iface, view := range reached {

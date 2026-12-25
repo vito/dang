@@ -1,0 +1,11 @@
+[1m[31mError:[0m fragment cycle through a field's argument: First -> Second -> First, which never ends, whatever the depth; select the fields the argument needs instead
+  [2m[34m--> errors/fragment_argument_cycle.dang:10:62[0m
+ [2m    |[0m
+ [2m  8 | [0m
+ [2m  9 | fragment First on Post {{title, short: excerpt([Post("a").{{...Second}}].length)}}[0m
+ [2m[34m[1m 10 | [0mfragment Second on Post {{title, short: excerpt([Post("a").{{...First}}].length)}}
+[2m                                                                    [31m^^^^^^^^[0m
+ [2m 11 | [0m
+ [2m 12 | print(Post("a b").{{...Second}}.short)[0m
+ [2m    |[0m
+

@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m Known implements Slot twice, as Slot[Int!] and as Slot[String!]: a type implements one instance of a generic interface
+  [2m[34m--> errors/implements_late_fragments_disagree.dang:9:6[0m
+ [2m    |[0m
+ [2m  7 | interface StringSlot implements Slot[String!] {}[0m
+ [2m  8 | [0m
+ [2m[34m[1m  9 | [0mtype Known implements LateSlot & IntSlot & StringSlot {}
+[2m            [31m^^^^^[0m
+ [2m 10 | type TwoLate implements LateSlot & LaterSlot {}[0m
+ [2m 11 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m TwoLate implements Slot twice, as Slot[Late!] and as Slot[Later!]: a type implements one instance of a generic interface
+  [2m[34m--> errors/implements_late_fragments_disagree.dang:10:6[0m
+ [2m    |[0m
+ [2m  8 | [0m
+ [2m  9 | type Known implements LateSlot & IntSlot & StringSlot {}[0m
+ [2m[34m[1m 10 | [0mtype TwoLate implements LateSlot & LaterSlot {}
+[2m            [31m^^^^^^^[0m
+ [2m 11 | [0m
+ [2m 12 | type Row {[0m
+ [2m    |[0m
+

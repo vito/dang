@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot check `Early`: the fields of fragment Drawn aren't known here, as its body is checked later; annotate `limit` (`limit: Int! = ...`), so that checking it needn't wait
+  [2m[34m--> errors/fragment_read_before_inferred_decode.dang:4:1[0m
+ [2m    |[0m
+ [2m  2 | # fragment's record depends on its fields, which aren't known there.[0m
+ [2m  3 | [0m
+ [2m[34m[1m  4 | [0mtype Early {
+[2m       [31m^^^^^^^^^^^^[0m
+ [2m  5 |   shown: String! { toString(JSON.decode("{\"shape\": 1}") :: Drawn!) }[0m
+ [2m  6 | }[0m
+ [2m    |[0m
+

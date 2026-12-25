@@ -91,6 +91,108 @@ node(id: "x").{{
             (word_token)))))))
 
 ===
+Named fragment declaration
+===
+
+fragment TypeRef on TypeDef depth 3 {{ kind, asList.{{elementTypeDef.{{...TypeRef}}}} }}
+
+---
+
+(dang
+  (decl
+    (fragment_decl
+      (fragment_token)
+      (symbol
+        (id
+          (word_token)))
+      (on_token)
+      (symbol
+        (id
+          (word_token)))
+      (depth_token)
+      (int
+        (non_zero_decimal_digit))
+      (object_selection
+        (field_selection
+          (id
+            (word_token)))
+        (sep
+          (comma_token))
+        (field_selection
+          (id
+            (word_token))
+          (object_selection
+            (field_selection
+              (id
+                (word_token))
+              (object_selection
+                (fragment_spread
+                  (spread_token)
+                  (symbol
+                    (id
+                      (word_token))))))))))))
+
+===
+Named fragment spreads
+===
+
+user.{{ ...UserBits, ...Lib.PostBits, name }}
+
+---
+
+(dang
+  (select_or_call
+    (symbol_or_call
+      (auto_call_symbol
+        (id
+          (word_token))))
+    (dot_token)
+    (object_selection
+      (fragment_spread
+        (spread_token)
+        (symbol
+          (id
+            (word_token))))
+      (sep
+        (comma_token))
+      (fragment_spread
+        (spread_token)
+        (id
+          (word_token))
+        (dot_token)
+        (symbol
+          (id
+            (word_token))))
+      (sep
+        (comma_token))
+      (field_selection
+        (id
+          (word_token))))))
+
+===
+Fragment and depth stay names
+===
+
+let fragment = depth
+
+---
+
+(dang
+  (decl
+    (field_decl
+      (value_only_field
+        (visibility
+          (let_token))
+        (symbol
+          (id
+            (word_token)))
+        (equal_token)
+        (symbol_or_call
+          (auto_call_symbol
+            (id
+              (word_token))))))))
+
+===
 Block arg body ending with a newline
 ===
 

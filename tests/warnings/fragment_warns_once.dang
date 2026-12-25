@@ -1,0 +1,26 @@
+# A fragment that has to wait is checked again, along with the variables it
+# reads, by each type that may read its record: they warn once.
+
+type First {
+  take(b: Brief!): Int! { 1 }
+}
+
+type Second {
+  take(b: Brief!): Int! { 1 }
+}
+
+type Post {
+  title: String!
+
+  pub words = 2 - 1
+
+  excerpt(n: Int!): String! { title.split(" ").takeFirst(n).join(" ") }
+}
+
+let first: Post! { Post("a b") }
+
+let count = (1 rescue 2) + first.words
+
+fragment Brief on Post {{one: excerpt(3 rescue 4), short: excerpt(count)}}
+
+print(count)

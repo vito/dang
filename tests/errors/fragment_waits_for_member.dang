@@ -1,0 +1,53 @@
+# Type bodies are checked in the order written, so a member without an
+# annotation has no type in the bodies above its own, nor do the fragments
+# that read it. Annotating a variable in between doesn't help; annotating the
+# member does (tests/test_named_fragments_order.dang).
+
+type Early {
+  title: String! { brief.title }
+
+  boxText: String! { boxed.title }
+
+  sizeText: String! { sized.title }
+
+  takes(x: Bits!): Int! { x.words }
+
+  spread: Int! { first.{{...Bits}}.words }
+
+  secretText: String! { hidden.title }
+}
+
+type Post {
+  title: String!
+
+  pub words = 1 + 1
+  pub at = {{line: 1, name: {{text: "a"}}}}
+  let secret = 1 + 1
+
+  excerpt(n: Int!): String! { title }
+}
+
+type Box[a] {
+  value: a
+
+  pub n = 2 - 1
+}
+
+let first: Post! = Post("a b")
+let box: Box[Int!]! = Box(1)
+
+fragment Brief on Post {{title, short: excerpt(first.words)}}
+fragment Boxed on Post {{title, short: excerpt(box.n)}}
+fragment Sized on Post {{title, at, words}}
+fragment Bits on Post {{words}}
+fragment Hidden on Post {{title, secret}}
+
+let brief: Brief! { first.{{...Brief}} }
+
+let boxed: Boxed! { first.{{...Boxed}} }
+
+let sized: Sized! { first.{{...Sized}} }
+
+let hidden: Hidden! { first.{{...Hidden}} }
+
+print(Early.title)

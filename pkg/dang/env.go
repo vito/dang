@@ -1,6 +1,7 @@
 package dang
 
 import (
+	"errors"
 	"fmt"
 	"iter"
 	"log/slog"
@@ -327,6 +328,22 @@ type Type struct {
 	// builtinImports marks the frame of builtin imports below a module's
 	// own frame (see builtinImportsTypeScope).
 	builtinImports bool
+
+	// fragment is the named fragment this anonymous record is the type of,
+	// as its name, a structural alias: it shows as the fragment's name and
+	// is equal to any record of its shape (see FragmentDecl.declare).
+	fragment *FragmentDecl
+	// Non-nil only on a fragment alias awaiting its inferred fields (see
+	// awaitsFields): the checks of implemented interfaces to make again
+	// once the record is known.
+	pendingImplements []func() error
+
+	// late are the members, by name, that have no type until the type's body
+	// is inferred, while it and the fragments beside it are (see
+	// fragment_order.go).
+	late map[string]*lateMember
+	// lateLinks is set as late is, for a type nested in another's body.
+	lateLinks *lateLinks
 
 	// Generic types (see generics.go). typeParams are a generic type's
 	// parameters; origin and typeArgs make an instance of one, whose
@@ -907,6 +924,10 @@ func (e *Type) Bindings(visibility Visibility) iter.Seq2[string, *hm.Scheme] {
 			}
 		}
 	}
+	e.noteFieldRead()
+	for _, m := range e.late {
+		m.read = true
+	}
 	return func(yield func(string, *hm.Scheme) bool) {
 		seen := map[string]bool{}
 		for _, name := range e.varOrder {
@@ -1025,6 +1046,8 @@ func lookupScheme(env hm.Env, name string) (*hm.Scheme, schemeStatus) {
 			s, status := lookupScheme(e.origin, name)
 			return e.instScheme(s), status
 		}
+		e.noteFieldRead()
+		e.noteMemberRead(name)
 		// A session's variable may be pending over the one it redefines
 		// (sessionEntry.reserve).
 		if e.pending[name] {
@@ -1056,6 +1079,8 @@ func (e *Type) LocalSchemeOf(name string) (*hm.Scheme, bool) {
 		s, ok := e.origin.LocalSchemeOf(name)
 		return e.instScheme(s), ok
 	}
+	e.noteFieldRead()
+	e.noteMemberRead(name)
 	s, ok := e.vars[name]
 	return s, ok
 }
@@ -1491,6 +1516,7 @@ func (e *Type) AsRecord() *RecordType {
 		}
 		return rec
 	}
+	e.noteFieldRead()
 	var rec RecordType
 	for name, scheme := range e.vars {
 		rec.Fields = append(rec.Fields, Keyed[*hm.Scheme]{
@@ -1573,6 +1599,9 @@ func (t *Type) String() string {
 		// A native module's namespace: name it as its importers do.
 		return t.importedAs
 	}
+	if t.fragment != nil {
+		return t.fragment.Name.Name
+	}
 	return t.AsRecord().String()
 }
 
@@ -1591,6 +1620,10 @@ func (t *Type) Eq(other hm.Type) bool {
 	if !ok {
 		return false
 	}
+	if t != otherMod {
+		t.Origin().noteLinksRead()
+		otherMod.Origin().noteLinksRead()
+	}
 	if t.origin != nil || otherMod.origin != nil {
 		// Instances of one generic type with equal arguments are the same
 		// type, interned or not (a weak variable may have been bound since).
@@ -1607,6 +1640,10 @@ func (t *Type) Eq(other hm.Type) bool {
 		if otherMod.Kind != InputKind {
 			return false
 		}
+	}
+	if t.awaitsFields() || otherMod.awaitsFields() {
+		// Nothing says yet that another record has the same fields.
+		return t == otherMod
 	}
 	// Unnamed modules (anonymous record-like modules) use structural
 	// equality: the same fields, of the very same types. Two records typed
@@ -1821,6 +1858,17 @@ func (m *Type) CheckDirectiveConflict(directiveName string) []string {
 // - All interface arguments must be present
 // - Additional arguments must be optional
 func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldType hm.Type, iface, object *Type) error {
+	// mismatch says how what of the field doesn't fit, unless it can't be told
+	// yet (see unreadyMismatch).
+	mismatch := func(format string, have, want hm.Type, args ...any) error {
+		haveStr, wantStr := twinStrings(have, want)
+		what := fmt.Sprintf(format, append(args, haveStr, wantStr)...)
+		if unready := unreadyDifference(have, want); len(unready) > 0 {
+			return newUnreadyFragmentError(what, unready...)
+		}
+		return errors.New(what)
+	}
+
 	// This is schema-level compatibility, not a value handoff, so use pure
 	// subtyping (no value-level scalar coercions such as String -> ID).
 	// Both must be function types (fields in GraphQL are represented as functions)
@@ -1839,9 +1887,8 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 			// field's type is pinned by conforming: reading it through the
 			// interface is a use like any other.
 			if _, err := hm.Assignable(objectFieldType, ifaceFieldType); err != nil {
-				have, want := twinStrings(objectFieldType, ifaceFieldType)
-				return fmt.Errorf("field %q: type %s is not compatible with interface type %s",
-					fieldName, have, want)
+				return mismatch("field %q: type %s is not compatible with interface type %s",
+					objectFieldType, ifaceFieldType, fieldName)
 			}
 			return nil
 		}
@@ -1864,9 +1911,8 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 		// Compare the return type with the object field type, pinning the
 		// field's type as above.
 		if _, err := hm.Assignable(objectFieldType, ifaceRetType); err != nil {
-			have, want := twinStrings(objectFieldType, ifaceRetType)
-			return fmt.Errorf("field %q: type %s is not compatible with interface type %s",
-				fieldName, have, want)
+			return mismatch("field %q: type %s is not compatible with interface type %s",
+				objectFieldType, ifaceRetType, fieldName)
 		}
 		return nil
 	}
@@ -1881,9 +1927,8 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 	ifaceRetType := ifaceFn.Ret(false)
 
 	if !hm.IsSubtypeOf(objectRetType, ifaceRetType) {
-		have, want := twinStrings(objectRetType, ifaceRetType)
-		return fmt.Errorf("field %q: return type %s is not compatible with interface return type %s (covariance required)",
-			fieldName, have, want)
+		return mismatch("field %q: return type %s is not compatible with interface return type %s (covariance required)",
+			objectRetType, ifaceRetType, fieldName)
 	}
 
 	// Validate arguments (contravariant - object can accept more general types)
@@ -1910,9 +1955,8 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 		// This means: if interface requires String!, object can accept String or String!
 		// But if interface requires String, object must accept String (can't require String!)
 		if !hm.IsSupertypeOf(objectArgType, ifaceArgType) {
-			have, want := twinStrings(objectArgType, ifaceArgType)
-			return fmt.Errorf("field %q, argument %q: type %s is not compatible with interface type %s (contravariance required)",
-				fieldName, ifaceArg.Key, have, want)
+			return mismatch("field %q, argument %q: type %s is not compatible with interface type %s (contravariance required)",
+				objectArgType, ifaceArgType, fieldName, ifaceArg.Key)
 		}
 	}
 

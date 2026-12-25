@@ -1,0 +1,20 @@
+# Reading the fragment too early left Post's body without its nested type, but
+# that isn't why the fragment fails: only its own error is reported.
+
+type Post {
+  title: String!
+
+  self {
+    type Config { size: Int! }
+  }
+
+  first: String! { bits.title }
+
+  second: String! { bits.title }
+}
+
+fragment Bits on Post {{title, short: titel}}
+
+let bits: Bits! { Post("a").{{...Bits}} }
+
+print(bits.title)

@@ -1,0 +1,19 @@
+# A default that gives its field its type is inferred with the type's signature,
+# before any fragment's body.
+
+type Early {
+  pub shown = show(brief)
+}
+
+type Post {
+  title: String!
+}
+
+fragment Brief on Post {{title}}
+fragment Full on Post {{title}}
+
+let show(x: Full!): String! { x.title }
+
+let brief: Brief! { Post("a").{{...Brief}} }
+
+print(Early.shown)

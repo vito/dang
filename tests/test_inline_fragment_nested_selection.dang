@@ -1,0 +1,29 @@
+# Selections nested in an inline fragment's fields convert as they do
+# outside one: lists of objects, enums, and nulls.
+
+import Test
+
+let hits = search(query: "John").{{
+  ... on User {{
+    name,
+    manager.{{name}},
+    posts(first: 2).{{
+      posts.{{title, author.{{status}}}},
+      pageInfo.{{hasNextPage}}
+    }}
+  }}
+  ... on Post {{ title }}
+}}
+
+let john = case (hits[0]) {
+  u: User! => u
+  else => null
+}
+assert { john != null }
+assert { john!.name == "John Doe" }
+assert { john!.manager == null }
+assert { john!.posts.posts.map { p => p.title } == ["First Post", "Third Post"] }
+assert { john!.posts.posts.all { p => p.author.status == Status.ACTIVE } }
+assert { john!.posts.pageInfo.hasNextPage }
+
+print("inline fragment nested selection tests passed!")

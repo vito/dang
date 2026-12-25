@@ -1,0 +1,7 @@
+# The declarations a type reads out of order may be in another file.
+
+type Early {
+  shown: String! { show(brief) }
+}
+
+print(Early.shown)

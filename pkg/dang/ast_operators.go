@@ -612,6 +612,9 @@ func checkComparable(left, right Node, lt, rt hm.Type) (Node, Node, error) {
 		}
 		return left, wrapCoerce(right, target, ""), nil
 	}
+	if err := unreadyMismatch("cannot compare %s with %s", lt, rt); err != nil {
+		return nil, nil, err
+	}
 	err := fmt.Sprintf("cannot compare %s with %s: they are unrelated types", lt, rt)
 	if hint := comparisonHint(left, right, lt, rt); hint != "" {
 		err += "; " + hint

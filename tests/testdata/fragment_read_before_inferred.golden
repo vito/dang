@@ -1,0 +1,66 @@
+5 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use Brief! as Full!: the fields of fragments Brief and Full aren't known here, as their bodies are checked later; annotate `limit` (`limit: Int! = ...`), so that checking them needn't wait
+  [2m[34m--> errors/fragment_read_before_inferred.dang:6:26[0m
+ [2m    |[0m
+ [2m  4 | [0m
+ [2m  5 | type Early {[0m
+ [2m[34m[1m  6 | [0m  passed: String! { show(brief) }
+[2m                                [31m^^^^^[0m
+ [2m  7 | [0m
+ [2m  8 |   listed: String! { showAll([brief]) }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use [Brief!]! as [Full!]!: the fields of fragments Brief and Full aren't known here, as their bodies are checked later; annotate `limit` (`limit: Int! = ...`), so that checking them needn't wait
+  [2m[34m--> errors/fragment_read_before_inferred.dang:8:29[0m
+ [2m    |[0m
+ [2m  6 |   passed: String! { show(brief) }[0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0m  listed: String! { showAll([brief]) }
+[2m                                   [31m^^^^^^^[0m
+ [2m  9 | [0m
+ [2m 10 |   boxed: String! { showBox(Box(brief)) }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use Box[Brief!]! as Box[Full!]!: the fields of fragments Brief and Full aren't known here, as their bodies are checked later; annotate `limit` (`limit: Int! = ...`), so that checking them needn't wait
+  [2m[34m--> errors/fragment_read_before_inferred.dang:10:28[0m
+ [2m    |[0m
+ [2m  8 |   listed: String! { showAll([brief]) }[0m
+ [2m  9 | [0m
+ [2m[34m[1m 10 | [0m  boxed: String! { showBox(Box(brief)) }
+[2m                                  [31m^^^^^^^^^^[0m
+ [2m 11 | [0m
+ [2m 12 |   selected: String! { brief.short }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot read field "short" of Brief: the fields of fragment Brief aren't known here, as its body is checked later; annotate `limit` (`limit: Int! = ...`), so that checking it needn't wait
+  [2m[34m--> errors/fragment_read_before_inferred.dang:12:23[0m
+ [2m    |[0m
+ [2m 10 |   boxed: String! { showBox(Box(brief)) }[0m
+ [2m 11 | [0m
+ [2m[34m[1m 12 | [0m  selected: String! { brief.short }
+[2m                             [31m^^^^^^^^^^^[0m
+ [2m 13 | [0m
+ [2m 14 |   same: Boolean! { brief == full }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot compare Brief! with Full!: the fields of fragments Brief and Full aren't known here, as their bodies are checked later; annotate `limit` (`limit: Int! = ...`), so that checking them needn't wait
+  [2m[34m--> errors/fragment_read_before_inferred.dang:14:20[0m
+ [2m    |[0m
+ [2m 12 |   selected: String! { brief.short }[0m
+ [2m 13 | [0m
+ [2m[34m[1m 14 | [0m  same: Boolean! { brief == full }
+[2m                          [31m^^^^^^^^^^^^^[0m
+ [2m 15 | }[0m
+ [2m 16 | [0m
+ [2m    |[0m
+
