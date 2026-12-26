@@ -183,18 +183,6 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 	})
 }
 
-// dataReaderOf is the verb of the builtin that reads any value as data
-// callee names (see dataReaders), or "".
-func dataReaderOf(callee Node) string {
-	switch f := unwrapGrouped(callee).(type) {
-	case *Symbol:
-		return f.readsData
-	case *Select:
-		return f.readsData
-	}
-	return ""
-}
-
 // allFunctionTypes reports whether each of ts is a function type, one that may
 // be null included.
 func allFunctionTypes(ts []hm.Type) bool {
@@ -436,11 +424,6 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 			effectArg(ctx, calleeNameOf(c.Fun), paramType, argType, arg.Value)
 			co, _ := coerced.(*Coerce)
 			fits = append(fits, argFit{key: k, value: uncoerced(arg.Value), have: argType, want: paramType, coerce: co, subs: subs})
-		}
-		if verb := dataReaderOf(c.Fun); verb != "" {
-			if err := opaqueRead(ctx, verb, argType, arg.Value); err != nil {
-				return nil, err
-			}
 		}
 		c.Args[i].Value = coerced
 		if subs != nil && joinErr == nil {
@@ -780,7 +763,6 @@ func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.F
 		// The trailing block, by name: checked as after the call (see
 		// inferCallChecked and inferBlockArg).
 		block.resultHint = c.blockResultHint(ctx, ft)
-		ctx = withDroppedBlock(ctx, c.Fun, ft, block.BodyNode)
 	}
 	have, err := block.Infer(ctx, env, fresh)
 	if err != nil {
@@ -931,9 +913,8 @@ func (c *FunCall) inferBlockArg(ctx context.Context, env hm.Env, fresh hm.Freshe
 	}
 	c.BlockArg.toDang = effectOf(ft) != nil
 
-	// A callee with nowhere to put the block's result drops it, as each
-	// does (must_use.go).
-	ctx = withDroppedBlock(ctx, c.Fun, ft, c.BlockArg.BodyNode)
+	// each and loop throw the block's result away (must_use.go).
+	ctx = withDroppedBlock(ctx, c.Fun, c.BlockArg.BodyNode)
 
 	// Now infer the block arg with these constraints
 	inferredType, err := c.BlockArg.Infer(ctx, env, fresh)
@@ -1464,10 +1445,6 @@ type Symbol struct {
 	// called marks the callee of a call (see markCalled).
 	called bool
 
-	// readsData is the verb of a builtin that reads any value as data
-	// (toString, print), when the name is one (see dataReaders).
-	readsData string
-
 	// discardsBlock is set when the name is that of a builtin that throws its
 	// block's result away (see BuiltinDef.DiscardsBlock).
 	discardsBlock bool
@@ -1530,7 +1507,6 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if err := foreignMemberError(s.Name, t); err != nil {
 			return nil, err
 		}
-		s.readsData = dataReaders[scheme]
 		s.discardsBlock = blockDiscarders[scheme]
 		// A way into a GraphQL import, unless this names a field of a
 		// selection, read off the selected type itself.
@@ -1679,9 +1655,6 @@ type Select struct {
 	// chainAssert: see FunCall's.
 	chainAssert *NonNullAssert
 
-	// readsData: see Symbol's (JSON.encode).
-	readsData string
-
 	// discardsBlock: see Symbol's (List.each).
 	discardsBlock bool
 
@@ -1794,7 +1767,7 @@ func importedModuleDeclarations(t TypeScope) *Type {
 }
 
 func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	d.readsData, d.discardsBlock = "", false
+	d.discardsBlock = false
 	d.path = nil
 	return WithInferErrorHandling(d, func() (hm.Type, error) {
 		// Every Select has a receiver: bare names are Symbols.
@@ -1824,7 +1797,6 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				if conflicts := staticValueConflicts(owner, d.Field.Name); len(conflicts) > 0 {
 					return nil, ambiguousValueErrorIn(owner.Named, d.Field.Name, conflicts)
 				}
-				d.readsData = dataReaders[scheme]
 				t, mono := scheme.Type()
 				if !mono {
 					return nil, fmt.Errorf("Select.Infer: static %q of %s is not monomorphic", d.Field.Name, owner.Named)
@@ -1885,13 +1857,6 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				return tv, withSuggestions(fmt.Sprintf("list does not have method %q", d.Field.Name), d.Field.Name, builtinMethodNames(ListTypeModule))
 			}
 			d.discardsBlock = def.DiscardsBlock
-			// join reads the list as text wherever it is called: taking it
-			// off the list (`&xs.join`) is reading it.
-			if scheme, ok := ListTypeModule.LocalSchemeOf(def.Name); ok && dataReaders[scheme] != "" {
-				if err := opaqueRead(ctx, dataReaders[scheme], lt, d.Receiver); err != nil {
-					return nil, err
-				}
-			}
 
 			// Build method type with element type substituted for type
 			// variable, which a bound on it checks first (sort's).
@@ -2070,7 +2035,6 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if conflicts := selectedValueConflicts(rec, d.Field.Name); len(conflicts) > 0 {
 			return nil, ambiguousValueErrorIn(fmt.Sprint(rec), d.Field.Name, conflicts)
 		}
-		d.readsData = dataReaders[scheme]
 		t, mono := scheme.Type()
 		if !mono {
 			return nil, fmt.Errorf("Select.Infer: type of field %q is not monomorphic", d.Field.Name)
@@ -4095,10 +4059,6 @@ func (c *Conditional) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 				return nil, NewInferError(boundErr, c.Else)
 			}
 			if err != nil {
-				// A query and a mutation don't join (see operationsDisjoint).
-				if err := disjointArms(ctx, thenType, elseType, c.Else); err != nil {
-					return nil, err
-				}
 				// Branches diverge: widen to a union and let downstream usage
 				// (or a tail-position type annotation) decide whether that's
 				// actually a problem.

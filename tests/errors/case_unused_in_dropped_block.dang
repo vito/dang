@@ -1,6 +1,6 @@
 # Only what throws a block's result away needs its case to take every value: a
 # statement, though in a block whose result is read, and the block of each or
-# loop. Handing a request to a block that can't send it is refused either way.
+# loop. A request is dropped there too, and nowhere that may read it.
 import Test
 
 shown[r](&block: r): String! { toString(block) }
@@ -46,6 +46,19 @@ loop {
 
 print(shown {
   case (n) {
-    2 => GraphQL.query { hello(name: "SECRET") }
+    2 => GraphQL.query { hello(name: "ann") }
   }
 })
+assert { GraphQL.query { hello(name: "ann") } }
+
+[1, 2].each { i => GraphQL.query { hello(name: "ann") } }
+[1, 2].each { i =>
+  if (i == 1) {
+    GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  } else {
+    GraphQL.query { hello(name: "ann") }
+  }
+}
+loop {
+  { GraphQL.query { hello(name: "ann") } }
+}

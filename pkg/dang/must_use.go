@@ -15,15 +15,14 @@ package dang
 // its last, or a module's top-level statement, except an interactive
 // entry's result (see WithResultForms). A block, an `if`, a `case` or a
 // `rescue` whose value goes nowhere passes that on to its tails. So does a
-// call whose callee can only drop its block's result: one whose result type
-// is an unbounded type variable nothing else in its signature has, as
-// `each`'s is.
+// call of a builtin that throws its block's result away without reading it,
+// each or loop (see BuiltinDef.DiscardsBlock).
 //
-// That callee can't perform the result, but it may still read it: assert
-// tests it, and `show[r](&b: r)` may show it. Only a builtin known to throw
-// the result away, each or loop, discards it (see BuiltinDef.DiscardsBlock).
+// Any other callee may read what its block returns, whatever its signature
+// says of it: assert tests it, and `show[r](&b: r)` shows it. Reading a query
+// or a mutation is a use of it.
 //
-// A `case` whose value is discarded must also take every value of its
+// A `case` whose value goes nowhere must also take every value of its
 // operand, or have an else (see Case.uncoveredError): a value no arm takes
 // makes it yield null, which is caught where the result is used, but a
 // statement's result is used nowhere, so the value would silently do
@@ -42,27 +41,18 @@ import (
 
 type droppedKey struct{}
 
-// dropped is a node whose value goes nowhere. readable says that a callee
-// may still read it, though it can't perform it.
-type dropped struct {
-	node     Node
-	readable bool
-}
-
-// withDropped says, to the inference of n, that n's value goes nowhere:
-// nothing reads it.
+// withDropped says, to the inference of n, that n's value goes nowhere.
 func withDropped(ctx context.Context, n Node) context.Context {
-	return context.WithValue(ctx, droppedKey{}, dropped{node: n})
+	return context.WithValue(ctx, droppedKey{}, n)
 }
 
-// withDroppedBlock says, to the inference of the body of a block passed to
-// callee, of type ft, that its value goes nowhere, if so (see
-// dropsBlockResult).
-func withDroppedBlock(ctx context.Context, callee Node, ft *hm.FunctionType, body Node) context.Context {
-	if !dropsBlockResult(ft) {
+// withDroppedBlock says, to the inference of body, the body of a block passed
+// to callee, that its value goes nowhere, if callee throws it away.
+func withDroppedBlock(ctx context.Context, callee, body Node) context.Context {
+	if !discardsBlock(callee) {
 		return ctx
 	}
-	return context.WithValue(ctx, droppedKey{}, dropped{node: body, readable: !discardsBlock(callee)})
+	return withDropped(ctx, body)
 }
 
 // blockDiscarders are the builtin functions that throw their block's result
@@ -82,28 +72,18 @@ func discardsBlock(callee Node) bool {
 }
 
 // passDropOn says, to the inference of tail, a tail of n (see passesDropOn),
-// that its value goes nowhere if n's does, in the same way.
+// that its value goes nowhere if n's does.
 func passDropOn(ctx context.Context, n, tail Node) context.Context {
-	d, _ := ctx.Value(droppedKey{}).(dropped)
-	if !sameNode(d.node, n) {
+	if !isDropped(ctx, n) {
 		return ctx
 	}
-	d.node = tail
-	return context.WithValue(ctx, droppedKey{}, d)
+	return withDropped(ctx, tail)
 }
 
-// isDropped reports whether n's value goes nowhere (see withDropped): it is
-// never performed.
+// isDropped reports whether n's value goes nowhere (see withDropped).
 func isDropped(ctx context.Context, n Node) bool {
-	d, _ := ctx.Value(droppedKey{}).(dropped)
-	return sameNode(d.node, n)
-}
-
-// isDiscarded reports whether n's value goes nowhere and nothing reads it
-// either.
-func isDiscarded(ctx context.Context, n Node) bool {
-	d, _ := ctx.Value(droppedKey{}).(dropped)
-	return !d.readable && sameNode(d.node, n)
+	d, _ := ctx.Value(droppedKey{}).(Node)
+	return sameNode(d, n)
 }
 
 type entryResultKey struct{}
@@ -132,78 +112,35 @@ func sameNode(a, b Node) bool {
 }
 
 // mustUse is what a value of type t is, if it must be used: "query" or
-// "mutation", or "" for any other value.
+// "mutation", "request" for either (`if (c) { fetch } else { save }`), or ""
+// for any other value.
 //
 // Not a list of them: a list of mutations may be sent elsewhere, which a
 // statement's type can't tell from `ids.map { … }` dropping one.
 func mustUse(t hm.Type) string {
-	x, ok := unwrapNonNull(hm.ResolveWeak(t)).(*Type)
-	if !ok {
-		return ""
-	}
-	return mustUseKind(x)
-}
-
-// mustUseKind is what a value of the type x is, if it must be used (see
-// mustUse): the kinds of value that only describe what something else
-// does.
-func mustUseKind(x *Type) string {
-	switch {
-	case isGraphQLQuery(x):
-		return "query"
-	case isGraphQLMutation(x):
-		return "mutation"
+	switch x := unwrapNonNull(hm.ResolveWeak(t)).(type) {
+	case *hm.UnionType:
+		kind := ""
+		for i, option := range x.Options {
+			switch k := mustUse(option); {
+			case k == "":
+				return ""
+			case i == 0:
+				kind = k
+			case k != kind:
+				kind = "request"
+			}
+		}
+		return kind
+	case *Type:
+		switch {
+		case isGraphQLQuery(x):
+			return "query"
+		case isGraphQLMutation(x):
+			return "mutation"
+		}
 	}
 	return ""
-}
-
-// mustUseWithin calls yield with the kind of each must-use value t is or
-// holds, through lists, maps, unions and records' fields (see
-// mustUseKind), until yield returns false. It reports whether yield never
-// did. It says what a value holds (see operationsDisjoint), not whether
-// dropping it drops anything: that is mustUse, the value's own type. What a
-// fragment's record holds isn't known before its fields are, nor what a
-// binding does before its type is: unready is called instead.
-func mustUseWithin(t hm.Type, yield func(kind string) bool, unready func()) bool {
-	switch v := hm.ResolveWeak(t).(type) {
-	case hm.TypeVariable:
-		if v.IsWeak() {
-			unready()
-		}
-	case hm.NullableTypeVariable:
-		if v.TypeVariable.IsWeak() {
-			unready()
-		}
-	case hm.NonNullType:
-		return mustUseWithin(v.Type, yield, unready)
-	case ListType:
-		return mustUseWithin(v.Type, yield, unready)
-	case MapType:
-		return mustUseWithin(v.Type, yield, unready)
-	case *hm.UnionType:
-		for _, option := range v.Options {
-			if !mustUseWithin(option, yield, unready) {
-				return false
-			}
-		}
-	case *Type:
-		if kind := mustUseKind(v); kind != "" {
-			return yield(kind)
-		}
-		if !isRecordModule(v) {
-			return true
-		}
-		if v.awaitsFields() {
-			unready()
-			return true
-		}
-		for _, scheme := range v.Bindings(PublicVisibility) {
-			if ft, mono := scheme.Type(); mono && !mustUseWithin(ft, yield, unready) {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 // passesDropOn reports whether n hands its value going nowhere on to its
@@ -388,37 +325,7 @@ func names(n Node, name string) bool {
 	return found
 }
 
-// dropsBlockResult reports whether a callee of type ft can only drop what
-// its block returns: the block's result type is a type variable nothing
-// else in ft has, so the callee has nowhere to put it (List.each). It may
-// still show it, or test it (assert), but not perform it.
-func dropsBlockResult(ft *hm.FunctionType) bool {
-	block := ft.Block()
-	if block == nil {
-		return false
-	}
-	var tv hm.TypeVariable
-	switch r := unwrapNonNull(block.Ret(false)).(type) {
-	case hm.TypeVariable:
-		tv = r
-	case hm.NullableTypeVariable:
-		tv = r.TypeVariable
-	default:
-		return false
-	}
-	if len(tv.Bounds()) > 0 {
-		// The callee reads it: sortBy's key is Ordered.
-		return false
-	}
-	for _, t := range []hm.Type{ft.Arg(), ft.Ret(false), block.Arg()} {
-		if t != nil && t.FreeTypeVar()[tv] {
-			return false
-		}
-	}
-	return true
-}
-
-// uncoveredError refuses c, a case whose value is discarded and whose arms
+// uncoveredError refuses c, a case whose value goes nowhere and whose arms
 // may take none of its operand's values (it isn't exhaustive): it names the
 // values they leave out, which would do nothing.
 func (c *Case) uncoveredError(env hm.Env, exprType hm.Type, values []Node) error {
@@ -540,16 +447,22 @@ func uncoveredMembers(t hm.Type, patterns []hm.Type) []string {
 }
 
 func neverUsed(kind string) string {
-	if kind == "query" {
+	switch kind {
+	case "query":
 		return "this query is never fetched"
+	case "mutation":
+		return "this mutation is never sent"
 	}
-	return "this mutation is never sent"
+	return "this query or mutation is never run or sent"
 }
 
 // useIt says what to do with a value of kind: perform it.
 func useIt(kind string) string {
-	if kind == "query" {
+	switch kind {
+	case "query":
 		return "a query block only describes a read: run it, `GraphQL.run(...)`"
+	case "mutation":
+		return "a mutation block only describes a change: send it, `GraphQL.send(...)`"
 	}
-	return "a mutation block only describes a change: send it, `GraphQL.send(...)`"
+	return "it only describes a request: match which it is with `case`, and run the query, `GraphQL.run(...)`, or send the mutation, `GraphQL.send(...)`"
 }

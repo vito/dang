@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"weak"
@@ -103,8 +102,7 @@ fragment Shape on Row {{v: empty(1)}}`, "Cell can't implement Slot[Shape!]"},
 }
 
 // A module reading, as text, an operation in a field of a type a later file
-// declares is refused each time it is imported, never cached as compiled: the
-// read is checked again with the module, not with its importer.
+// declares compiles each time it is imported, from the cache or not.
 func TestLateOperationFieldWithImportCache(t *testing.T) {
 	for name, reader := range map[string]string{
 		"method":        "text: String! { toString(asks) }",
@@ -115,13 +113,11 @@ func TestLateOperationFieldWithImportCache(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(lib, "a.dang"), []byte("type Shows {\n  "+reader+"\n}\n"), 0o600))
 			require.NoError(t, os.WriteFile(filepath.Join(lib, "b.dang"), []byte("let none: GraphQL.Query[String!] = null\n\nlet asks: Asks! = Asks\n\ntype Asks {\n  pub q = none\n}\n"), 0o600))
 			dir := t.TempDir()
-			require.NoError(t, os.WriteFile(filepath.Join(dir, "main.dang"), []byte("import Lib\n"), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "main.dang"), []byte("import Lib\n\nprint(Lib.Shows.text)\n"), 0o600))
 			ctx := ContextWithImportConfigs(context.Background(), ImportConfig{Name: "Lib", DangModuleDir: lib})
 			ctx = WithDangModuleCache(ctx, &sync.Map{})
 			for range 2 {
-				_, err := RunDir(ctx, dir, false)
-				require.Error(t, err)
-				require.Equal(t, 1, strings.Count(err.Error(), "cannot convert Asks! to text: "+opaqueQuery), err)
+				require.Equal(t, "Asks(q: null)", runMain(ctx, t, dir))
 			}
 		})
 	}

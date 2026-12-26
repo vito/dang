@@ -1,8 +1,0 @@
-# Generic code can't tell that it encodes an operation. The encoder does, and
-# never encodes the request in its place.
-import Test
-
-encoded[a](value: a): String! { toString(JSON.encode({{values: [value]}})) }
-
-print(encoded(1))
-print(encoded(GraphQL.query { hello(name: "SECRET") }))

@@ -1,0 +1,73 @@
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m unify index 1: no common type between GraphQL.Mutation[Boolean!]! and GraphQL.Query[String!]!
+  [2m[34m--> errors/operation_mixed.dang:41:3[0m
+ [2m    |[0m
+ [2m 39 | let both = [[0m
+ [2m 40 |   GraphQL.query { hello(name: "ann") },[0m
+ [2m[34m[1m 41 | [0m  GraphQL.mutation { Mutation.deleteUser(id: "User:1") },
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 42 | ][0m
+ [2m 43 | [0m
+ [2m    |[0m
+
+
+Error 2:
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use GraphQL.Mutation[Boolean!]! | GraphQL.Query[String!]! as GraphQL.Query[r]!
+  - GraphQL.Mutation[Boolean!]! from the then branch at errors/operation_mixed.dang:7:23
+  - GraphQL.Query[String!]! from the else branch at errors/operation_mixed.dang:9:10
+  [2m[34m--> errors/operation_mixed.dang:12:15[0m
+ [2m    |[0m
+ [2m 10 |     GraphQL.query { hello(name: "ann") }[0m
+ [2m 11 |   }[0m
+ [2m[34m[1m 12 | [0m  GraphQL.run(op)
+[2m                     [31m^^[0m
+ [2m 13 |   GraphQL.send(op)[0m
+ [2m 14 |   1[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use GraphQL.Mutation[Boolean!]! | GraphQL.Query[String!]! as GraphQL.Mutation[r]!
+  - GraphQL.Mutation[Boolean!]! from the then branch at errors/operation_mixed.dang:7:23
+  - GraphQL.Query[String!]! from the else branch at errors/operation_mixed.dang:9:10
+  [2m[34m--> errors/operation_mixed.dang:13:16[0m
+ [2m    |[0m
+ [2m 11 |   }[0m
+ [2m 12 |   GraphQL.run(op)[0m
+ [2m[34m[1m 13 | [0m  GraphQL.send(op)
+[2m                      [31m^^[0m
+ [2m 14 |   1[0m
+ [2m 15 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use GraphQL.Mutation[Boolean!]! as GraphQL.Query[r]!: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or a host
+  [2m[34m--> errors/operation_mixed.dang:24:51[0m
+ [2m    |[0m
+ [2m 22 |   }[0m
+ [2m 23 |   case (op) {[0m
+ [2m[34m[1m 24 | [0m    m: GraphQL.Mutation[Boolean!]! => GraphQL.run(m)
+[2m                                                         [31m^[0m
+ [2m 25 |     q: GraphQL.Query[String!]! => true[0m
+ [2m 26 |   }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m this query or mutation is never run or sent: nothing reads `op`; it only describes a request: match which it is with `case`, and run the query, `GraphQL.run(...)`, or send the mutation, `GraphQL.send(...)`
+  [2m[34m--> errors/operation_mixed.dang:30:3[0m
+ [2m    |[0m
+ [2m 28 | [0m
+ [2m 29 | unread(write: Boolean!): Int! {[0m
+ [2m[34m[1m 30 | [0m  let op = if (write) {
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 31 |     GraphQL.mutation { Mutation.deleteUser(id: "User:1") }[0m
+ [2m 32 |   } else {[0m
+ [2m    |[0m
+

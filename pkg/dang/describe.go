@@ -301,7 +301,11 @@ func (d *describer) describeList(elems []Value, depth int) describeDoc {
 // computed members are behavior, not state, and are left out; a field not
 // initialized yet is `<lazy>`. A namespace (an import, a type's statics),
 // which Repr shows only by name, lists what it binds: `Name {field: ...}`.
+// A Query or a Mutation is its text (see renderOperation).
 func (d *describer) describeObject(o *Object, depth int) describeDoc {
+	if isOperationValue(o) {
+		return leafDoc(capped(renderOperation(o), d.opts.MaxString))
+	}
 	open, close := "{{", "}}"
 	name, isNamespace := objectReprName(o)
 	switch {

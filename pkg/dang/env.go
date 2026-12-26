@@ -938,26 +938,18 @@ func introspectionTypeRefToTypeNode(ref *introspection.TypeRef) TypeNode {
 }
 
 func (e *Type) Bindings(visibility Visibility) iter.Seq2[string, *hm.Scheme] {
-	o := e.Origin()
-	o.noteFieldRead()
-	for _, m := range o.late {
-		m.read = true
-	}
-	return e.knownBindings(visibility)
-}
-
-// knownBindings is Bindings for a reader that asks again once everything is
-// inferred (see checkLate), so that what it missed doesn't matter: it isn't
-// noted as having read what isn't known yet.
-func (e *Type) knownBindings(visibility Visibility) iter.Seq2[string, *hm.Scheme] {
 	if e.origin != nil {
 		return func(yield func(string, *hm.Scheme) bool) {
-			for name, s := range e.origin.knownBindings(visibility) {
+			for name, s := range e.origin.Bindings(visibility) {
 				if !yield(name, e.instScheme(s)) {
 					return
 				}
 			}
 		}
+	}
+	e.noteFieldRead()
+	for _, m := range e.late {
+		m.read = true
 	}
 	return func(yield func(string, *hm.Scheme) bool) {
 		seen := map[string]bool{}
@@ -1295,7 +1287,6 @@ func registerBuiltinTypes() {
 		fnType := createFunctionTypeFromDef(def)
 		for _, name := range builtinNames(def) {
 			scheme := hm.NewScheme(nil, fnType)
-			noteDataReader(scheme, nil, def.Name)
 			if def.DiscardsBlock {
 				blockDiscarders[scheme] = true
 			}
@@ -1306,9 +1297,8 @@ func registerBuiltinTypes() {
 	// Register all builtin method types
 	for _, receiverType := range MethodReceivers() {
 		ForEachMethod(receiverType, func(def BuiltinDef) {
-			scheme := hm.NewScheme(nil, createFunctionTypeFromDef(def))
-			noteDataReader(scheme, receiverType, def.Name)
-			receiverType.Add(def.Name, scheme)
+			fnType := createFunctionTypeFromDef(def)
+			receiverType.Add(def.Name, hm.NewScheme(nil, fnType))
 			receiverType.SetVisibility(def.Name, PublicVisibility)
 			if def.Doc != "" {
 				receiverType.SetDocString(def.Name, def.Doc)
@@ -1321,9 +1311,7 @@ func registerBuiltinTypes() {
 		target := builtinNamespaceType(hostModule)
 		ForEachStaticMethod(hostModule, func(def BuiltinDef) {
 			fnType := createFunctionTypeFromDef(def)
-			scheme := hm.NewScheme(nil, fnType)
-			noteDataReader(scheme, hostModule, def.Name)
-			target.Add(def.Name, scheme)
+			target.Add(def.Name, hm.NewScheme(nil, fnType))
 			target.SetVisibility(def.Name, PublicVisibility)
 		})
 		if target != hostModule {

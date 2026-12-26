@@ -243,10 +243,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 				continue
 			}
 			// Clause bodies that diverge widen to a union, same as if/else
-			// branches, but for a query and a mutation.
-			if err := disjointArms(ctx, resultType, caseType, clause.Expr); err != nil {
-				return nil, err
-			}
+			// branches.
 			var subs hm.Subs
 			resultType, subs = mergeControlResults(
 				resultType, armOrigin("case clause", c.Clauses[0].Loc),
@@ -291,7 +288,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			}
 		}
 		if !c.exhaustive {
-			if !c.NoOperand && isDiscarded(ctx, c) && !inferringProvisionally(ctx) {
+			if !c.NoOperand && dropped && !inferringProvisionally(ctx) {
 				// Nothing reads its value, so a value no arm takes does
 				// nothing, and nothing says so (must_use.go).
 				return nil, c.uncoveredError(env, exprType, valuePatterns)

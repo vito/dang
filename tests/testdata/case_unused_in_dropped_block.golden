@@ -1,4 +1,4 @@
-5 inference errors:
+7 inference errors:
 
 Error 1:
 [1m[31mError:[0m this case on Int! has no else, and its value is unused, so a value no arm takes does nothing: add `else => {}` to ignore the rest
@@ -54,13 +54,39 @@ Error 4:
 
 Error 5:
 [1m[31mError:[0m this query is never fetched: its value is dropped here; a query block only describes a read: run it, `GraphQL.run(...)`
-  [2m[34m--> errors/case_unused_in_dropped_block.dang:49:10[0m
+  [2m[34m--> errors/case_unused_in_dropped_block.dang:54:20[0m
  [2m    |[0m
- [2m 47 | print(shown {[0m
- [2m 48 |   case (n) {[0m
- [2m[34m[1m 49 | [0m    2 => GraphQL.query { hello(name: "SECRET") }
-[2m                [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
- [2m 50 |   }[0m
- [2m 51 | })[0m
+ [2m 52 | assert { GraphQL.query { hello(name: "ann") } }[0m
+ [2m 53 | [0m
+ [2m[34m[1m 54 | [0m[1, 2].each { i => GraphQL.query { hello(name: "ann") } }
+[2m                          [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 55 | [1, 2].each { i =>[0m
+ [2m 56 |   if (i == 1) {[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/case_unused_in_dropped_block.dang:57:5[0m
+ [2m    |[0m
+ [2m 55 | [1, 2].each { i =>[0m
+ [2m 56 |   if (i == 1) {[0m
+ [2m[34m[1m 57 | [0m    GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 58 |   } else {[0m
+ [2m 59 |     GraphQL.query { hello(name: "ann") }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m this query is never fetched: its value is dropped here; a query block only describes a read: run it, `GraphQL.run(...)`
+  [2m[34m--> errors/case_unused_in_dropped_block.dang:63:5[0m
+ [2m    |[0m
+ [2m 61 | }[0m
+ [2m 62 | loop {[0m
+ [2m[34m[1m 63 | [0m  { GraphQL.query { hello(name: "ann") } }
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 64 | }[0m
+ [2m 65 | [0m
  [2m    |[0m
 

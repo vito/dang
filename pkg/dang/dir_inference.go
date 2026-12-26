@@ -28,11 +28,10 @@ func InferDirectoryFiles(ctx context.Context, files []*FileBlock, dirScope TypeS
 	ctx = withTopLevelFrame(ctx, dirScope)
 	ctx, solver, ownSolver := withEffectSolver(ctx)
 	ctx, previews := newNestedPreviews(ctx)
-	ctx, late := newLateChecks(ctx)
+	ctx = withoutProvisionalInference(ctx)
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 	declareDirectory(ctx, previews, scopes, fresh, overall)
 	runDirectoryPhases(ctx, scopes, fresh, overall, bodyPhases)
-	late.run(overall)
 	if ownSolver {
 		for _, err := range solver.solve() {
 			overall.Add(err)
@@ -208,7 +207,7 @@ func InferDirectoryFilesFocused(ctx context.Context, files []*FileBlock, active 
 	ctx = withTopLevelFrame(ctx, dirScope)
 	ctx, solver, ownSolver := withEffectSolver(ctx)
 	ctx, previews := newNestedPreviews(ctx)
-	ctx, late := newLateChecks(ctx)
+	ctx = withoutProvisionalInference(ctx)
 	scopes := prepareFileScopes(ctx, files, dirScope, fresh, overall)
 
 	declareDirectory(ctx, previews, scopes, fresh, overall)
@@ -235,7 +234,6 @@ func InferDirectoryFilesFocused(ctx context.Context, files []*FileBlock, active 
 	if activeIdx >= 0 {
 		runDirectoryPhases(ctx, scopes[activeIdx:activeIdx+1], fresh, overall, bodyPhases)
 	}
-	late.run(overall)
 	if ownSolver {
 		for _, err := range solver.solve() {
 			overall.Add(err)

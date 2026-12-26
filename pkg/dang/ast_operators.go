@@ -165,9 +165,6 @@ func (b *BinaryOperator) infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 					return nil, err
 				}
 				b.Left, b.Right = left, right
-				if err := opaqueComparison(ctx, b.Left, lt, b.Right, rt); err != nil {
-					return nil, err
-				}
 			}
 			return NonNullTypeNode{&NamedTypeNode{nil, "Boolean", b.Loc}}.Infer(ctx, env, fresh)
 		default:
@@ -1109,9 +1106,6 @@ func (e *Equality) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 			return nil, err
 		}
 		e.Left, e.Right = left, right
-		if err := opaqueComparison(ctx, e.Left, lt, e.Right, rt); err != nil {
-			return nil, err
-		}
 
 		// Equality always returns a boolean
 		return NonNullTypeNode{&NamedTypeNode{nil, "Boolean", e.Loc}}.Infer(ctx, env, fresh)

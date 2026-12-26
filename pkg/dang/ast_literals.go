@@ -148,18 +148,7 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 			t = et
 		} else {
 			merged, subs, err := hm.MergeTypes(t, et)
-			if err != nil && inferringProvisionally(ctx) {
-				if why, _ := operationsDisjoint(t, et); why != "" {
-					// The elements may be something else where the list is
-					// inferred for good, which refuses it if they aren't.
-					merged, err = hm.NewUnionType(t, et), nil
-				}
-			}
 			if err != nil {
-				if err := l.disjointElement(ctx, i, et, t, want != nil); err != nil {
-					// Nothing expected of the list could join them either.
-					return nil, err
-				}
 				mergeErr := NewInferError(fmt.Errorf("unify index %d: no common type between %s and %s", i, et, t), l.Elements[i])
 				if want == nil {
 					if expectedTypeOf(ctx, l) == nil {
@@ -196,21 +185,6 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 	listType := hm.NonNullType{Type: ListType{t}}
 	l.SetInferredType(listType)
 	return listType, nil
-}
-
-// disjointElement refuses the element at i, of type et, among ones of type t,
-// when one is a query and the other a mutation (see operationsDisjoint). again
-// has it asked once more if a fragment's fields decide that and aren't known
-// yet: nothing else refuses the list.
-func (l *List) disjointElement(ctx context.Context, i int, et, t hm.Type, again bool) error {
-	why, undecided := operationsDisjoint(t, et)
-	if undecided && again {
-		checkLate(ctx, l.Elements[i], "element", func() error { return l.disjointElement(ctx, i, et, t, again) })
-	}
-	if why == "" {
-		return nil
-	}
-	return NewInferError(fmt.Errorf("unify index %d: no common type between %s and %s: %s", i, et, t, why), l.Elements[i])
 }
 
 // annotateListHint suggests annotating where a list whose elements of types
@@ -698,24 +672,11 @@ func (t *Template) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 			}
 		}
 		// A function here is reported as one, not as escaping.
-		pt, err := p.Expr.Infer(withAllowedFn(ctx, unwrapGrouped(p.Expr)), env, fresh)
+		et, err := p.Expr.Infer(withAllowedFn(ctx, unwrapGrouped(p.Expr)), env, fresh)
 		if err != nil {
 			return nil, err
 		}
-		// Anything interpolates, as its text, but a Query or a Mutation,
-		// which is opaque (see opaqueRead): its text is never what was
-		// meant, its data was.
-		if isGraphQLOperation(hm.ResolveWeak(pt)) && !inferringProvisionally(ctx) {
-			msg := fmt.Errorf("cannot interpolate %s: it is a query, not the text it would fetch", pt)
-			if isGraphQLMutation(pt) {
-				msg = fmt.Errorf("cannot interpolate %s: it is a mutation, not the text it would answer with", pt)
-			}
-			return nil, NewInferError(msg, p.Expr)
-		}
-		if err := opaqueRead(ctx, verbInterpolate, pt, p.Expr); err != nil {
-			return nil, err
-		}
-		if err := checkInterpolated(p.Expr, pt); err != nil {
+		if err := checkInterpolated(p.Expr, et); err != nil {
 			return nil, NewInferError(err, p.Expr)
 		}
 	}
