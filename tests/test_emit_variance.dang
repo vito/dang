@@ -156,6 +156,84 @@ let incs = {
 }
 assert { incs == 9 }
 
+# A handler takes what a call emits without changing what it gives: an At!,
+# however wide the handler. What the call's result is expected to be reaches it
+# through the handle.
+type Said[+m] {
+  msg: m
+}
+
+type Box[m] {
+  msg: m
+}
+
+let say[m](msg: m): m emits Said[m] {
+  emit Said(msg)
+  msg
+}
+
+let box[m](msg: m): Box[m]! emits Said[m] { Box(say(msg)) }
+
+let at = At(7, Inc(1))
+assert {
+  (
+    say(at) handle {
+      s: Said[PMsg!]! => null
+    }
+  ).i == 7
+}
+assert {
+  (
+    say(at) handle {
+      s: Said[At!]! => null
+    }
+  ).i == 7
+}
+assert {
+  (
+    say(at) handle {
+      s: Said => null
+    }
+  ).i == 7
+}
+assert {
+  (
+    box(at) handle {
+      s: Said[PMsg!]! => null
+    }
+  ).msg.i == 7
+}
+
+let boxed: Box[PMsg!]! = box(at) handle {
+  s: Said => null
+}
+assert { boxed.msg == at }
+
+# Where only one type fits the handler, or the call gives none back, the
+# handler says what it is.
+type Exact[m] {
+  msg: m
+}
+
+let exactly[m](msg: m): m emits Exact[m] {
+  emit Exact(msg)
+  msg
+}
+
+let either[m](b: Boolean!, &f(b: Boolean!): m, &g: m): Int! emits Said[m] {
+  if (b) { emit Said(f(b)) } else { emit Said(g) }
+  1
+}
+
+let exact: [PMsg!]! = []
+exactly(at) handle {
+  e: Exact[PMsg!]! => exact += [e.msg]
+}
+either(true, f: { b => at }) { Reset } handle {
+  s: Said[PMsg!]! => exact += [s.msg]
+}
+assert { exact == [at, at] }
+
 print(saved.map { c => c.name })
 print(fromParent.map { c => c.name })
 print(decodedAt)

@@ -10,19 +10,18 @@ import (
 //
 // Where a value is checked against a known type, the site hands that type
 // down to the parts of the value it reaches (withExpectedType): through
-// groups, coercions, blocks' tails, `??` fallbacks, `if`/`case` arms,
-// list/map elements, a record's fields and the operands of a list
-// concatenation (`+`). Sites: call and directive arguments, typed bindings
-// and field (defaults),
-// reassignments, a function's declared result (its body's
-// tail and its `return`s) and a block argument's, and a `::` hint. Two
-// sites expect a type only once a call's callee says what it returns
-// (resultHint): an `emit`, of what values of the type constructor go to
-// there, and the receiver of a method returning its receiver's own type,
-// of what is expected of the method's call (withReceiverHint). The other
-// operand of a comparison, a `case` value pattern against the operand and a
-// `??` fallback only compare with the type (withComparedType), so there it
-// decides only bare enum values.
+// groups, coercions, blocks' tails, `??` fallbacks, `if`/`case` arms, the
+// code a `handle` is around, list/map elements, a record's fields and the
+// operands of a list concatenation (`+`). Sites: call and directive
+// arguments, typed bindings and field (defaults), reassignments, a
+// function's declared result (its body's tail and its `return`s) and a
+// block argument's, and a `::` hint. Two sites expect a type only once a
+// call's callee says what it returns (resultHint): an `emit`, of what
+// values of the type constructor go to there, and the receiver of a method
+// returning its receiver's own type, of what is expected of the method's
+// call (withReceiverHint). The other operand of a comparison, a `case` value
+// pattern against the operand and a `??` fallback only compare with the type
+// (withComparedType), so there it decides only bare enum values.
 //
 // The expected type is a hint: what a value may be is decided as it always
 // is, and the hint only picks among the choices inference would otherwise
@@ -142,6 +141,8 @@ func collectResultHints(value Node, hint resultHint, hints map[Node]resultHint) 
 				collectResultHints(clause.Expr, hint, hints)
 			}
 		}
+	case *HandleExpr:
+		collectResultHints(v.Operand, hint, hints)
 	}
 }
 
@@ -302,6 +303,8 @@ func collectExpectedTypes(value Node, want hm.Type, types map[Node]hm.Type) {
 				collectExpectedTypes(clause.Expr, want, types)
 			}
 		}
+	case *HandleExpr:
+		collectExpectedTypes(v.Operand, want, types)
 	case *Addition:
 		// Concatenation: each operand is a list of the elements expected
 		// (and non-null, as + requires).

@@ -244,12 +244,15 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.Fu
 	pinned := c.pinResultToExpected(ctx, ft)
 	// Where the callee's declared emits go pins their type arguments the
 	// same way: `forward(cmd)` inside a Cmd[Msg!] handler forwards a
-	// Cmd[Msg!].
+	// Cmd[Msg!]. But a handler doesn't change what the handled code gives:
+	// where any type fitting the handler's will do (Cmd is covariant), one
+	// the call also returns is left to its arguments.
 	if row := ft.Emits(); row != nil {
 		base := ft
 		if pinned != nil {
 			base = pinned
 		}
+		returned := base.Ret(false).FreeTypeVar()
 		pin := hm.NewSubs()
 		for _, t := range base.Emits() {
 			key, ok := emitKey(t)
@@ -265,9 +268,13 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.Fu
 				continue
 			}
 			for _, s := range subs.Iter() {
-				if !s.Tv.IsRigid() && !s.Tv.IsWeak() && concreteHint(s.T) {
-					pin.Add(s.Tv, s.T)
+				if s.Tv.IsRigid() || s.Tv.IsWeak() || !concreteHint(s.T) {
+					continue
 				}
+				if returned.Contains(s.Tv) && varianceViolation(t, s.Tv, hm.Covariant) == nil {
+					continue
+				}
+				pin.Add(s.Tv, s.T)
 			}
 		}
 		if len(pin) > 0 {
@@ -445,7 +452,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 			}
 			return nil, err
 		}
-		if eff := effectOf(argType); eff != nil {
+		if eff := argEffect(argType, arg.Value); eff != nil {
 			callbacks = append(callbacks, callbackEffect{key: k, eff: eff})
 		}
 		if scheme, has := argRecord.SchemeOf(k); has {
