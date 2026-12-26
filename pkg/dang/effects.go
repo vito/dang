@@ -3,6 +3,7 @@ package dang
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -546,8 +547,9 @@ func reportEffectError(ctx context.Context, err error) error {
 }
 
 // snapshotEffectSolver returns a function undoing what inference queues on
-// ctx's solver from now on: errors, bindings and top-level reads, for an
-// inference that is tried and then retried.
+// ctx's solver from now on: errors, and which of them count as reported,
+// bindings and top-level reads, for an inference that is tried and then
+// retried.
 func snapshotEffectSolver(ctx context.Context) func() {
 	s, ok := ctx.Value(effSolverKey{}).(*effectSolver)
 	if !ok {
@@ -555,8 +557,10 @@ func snapshotEffectSolver(ctx context.Context) func() {
 	}
 	errs, bindings, reads := len(s.errs), len(s.bindings), len(s.top.reads)
 	numeric := len(s.numeric)
+	emitSeen := maps.Clone(s.emitSeen)
 	return func() {
 		s.errs = s.errs[:errs]
+		s.emitSeen = emitSeen
 		s.bindings = s.bindings[:bindings]
 		s.top.reads = s.top.reads[:reads]
 		s.numeric = s.numeric[:numeric]

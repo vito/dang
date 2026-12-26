@@ -1,0 +1,33 @@
+# `value`'s handler is wrong, and says so once, though `value` is checked
+# twice: before Later's body, since Early's parameter has its name, and again
+# once Later.n is known.
+type Log[a] {
+  item: a
+}
+
+type Early {
+  use(value: Int!): Int! {
+    value
+  }
+}
+
+type Later {
+  pub n = 1 + 1
+}
+
+let work: Int! emits Log[String!] {
+  emit Log("text")
+  1
+}
+
+let sum(n: Int!): Int! {
+  n + 1
+}
+
+let value = (
+  work handle {
+    l: Log[Int!]! => print(sum(l.item))
+  }
+) + Later.n
+
+print(value)
