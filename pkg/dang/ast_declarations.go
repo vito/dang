@@ -901,7 +901,7 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		if err != nil {
 			return nil, err
 		}
-		if err := r.checkInterfaceFieldWrite(); err != nil {
+		if err := r.checkReadOnlyFieldWrite(); err != nil {
 			return nil, err
 		}
 		if err := r.checkSelfAssignment(env, targetType); err != nil {
@@ -1105,12 +1105,15 @@ func (r *Reassignment) compoundSymbol() string {
 	return r.Modifier + "="
 }
 
-// checkInterfaceFieldWrite rejects a field write whose path runs through an
+// checkReadOnlyFieldWrite rejects a field write whose path runs through an
 // interface-typed value (`a.x = 2` with `a: HasX!`, or `a.iface.y = 2`). An
 // interface only promises its fields can be read: an implementation may
 // provide one as a computed `{ }` member, which has nothing to store into, so
 // interface fields are read-only.
-func (r *Reassignment) checkInterfaceFieldWrite() error {
+//
+// So are those of a GraphQL.Query or a GraphQL.Mutation, which describe one
+// request together: written to, one would no longer say what is sent.
+func (r *Reassignment) checkReadOnlyFieldWrite() error {
 	switch r.Target.(type) {
 	case *Select, *Index:
 	default:
@@ -1126,6 +1129,16 @@ func (r *Reassignment) checkInterfaceFieldWrite() error {
 			continue
 		}
 		recvType := holder.GetInferredType()
+		if recvType == nil {
+			continue
+		}
+		if op := unwrapNonNull(hm.ResolveWeak(recvType)); isGraphQLOperation(op) {
+			target := strings.TrimSpace(Format(r.Target))
+			return NewInferError(
+				fmt.Errorf("cannot assign to %s: the fields of a %s are read-only, as they describe one request: describe another in a block of its own", target, op),
+				r,
+			)
+		}
 		if nn, ok := recvType.(hm.NonNullType); ok {
 			recvType = nn.Type
 		}

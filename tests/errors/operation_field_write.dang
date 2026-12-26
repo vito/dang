@@ -1,0 +1,45 @@
+# What a Query or a Mutation holds describes one request, so none of it is
+# written to: it would show and compare as another than what is sent.
+import Test
+
+let gone = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+gone.variables = "{\"v0\":\"User:2\"}"
+gone.document = "mutation Mutation { f0: nothing }"
+
+let ask = GraphQL.query { hello(name: "ann") }
+ask.api = "Other"
+ask.request += " "
+ask.decode = &same
+
+same(response: String!): String! { response }
+
+type Holder {
+  q: GraphQL.Query[String!]!
+
+  last: GraphQL.Query[String!] = null
+
+  edited: Holder! {
+    self.q.variables = "{}"
+    self
+  }
+
+  editedLast: Holder! {
+    self.last!.variables = "{}"
+    self
+  }
+}
+
+let holder = Holder(ask)
+holder.q.variables = "{}"
+
+let batch = [ask]
+batch[0]!.variables = "{}"
+
+let queued = []
+queued += [ask]
+queued[0]!.variables = "{}"
+
+edit[r](q: GraphQL.Query[r]!): GraphQL.Query[r]! {
+  q.variables = "{}"
+  q
+}

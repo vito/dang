@@ -1,0 +1,147 @@
+10 inference errors:
+
+Error 1:
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot assign to self.q.variables: the fields of a GraphQL.Query[String!] are read-only, as they describe one request: describe another in a block of its own
+  [2m[34m--> errors/operation_field_write.dang:22:5[0m
+ [2m    |[0m
+ [2m 20 | [0m
+ [2m 21 |   edited: Holder! {[0m
+ [2m[34m[1m 22 | [0m    self.q.variables = "{}"
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 23 |     self[0m
+ [2m 24 |   }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot assign to self.last!.variables: the fields of a GraphQL.Query[String!] are read-only, as they describe one request: describe another in a block of its own
+  [2m[34m--> errors/operation_field_write.dang:27:5[0m
+ [2m    |[0m
+ [2m 25 | [0m
+ [2m 26 |   editedLast: Holder! {[0m
+ [2m[34m[1m 27 | [0m    self.last!.variables = "{}"
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 28 |     self[0m
+ [2m 29 |   }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot assign to q.variables: the fields of a GraphQL.Query[r] are read-only, as they describe one request: describe another in a block of its own
+  [2m[34m--> errors/operation_field_write.dang:43:3[0m
+ [2m    |[0m
+ [2m 41 | [0m
+ [2m 42 | edit[r](q: GraphQL.Query[r]!): GraphQL.Query[r]! {[0m
+ [2m[34m[1m 43 | [0m  q.variables = "{}"
+[2m         [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 44 |   q[0m
+ [2m 45 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot assign to gone.variables: the fields of a GraphQL.Mutation[Boolean!] are read-only, as they describe one request: describe another in a block of its own
+  [2m[34m--> errors/operation_field_write.dang:6:1[0m
+ [2m    |[0m
+ [2m  4 | [0m
+ [2m  5 | let gone = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }[0m
+ [2m[34m[1m  6 | [0mgone.variables = "{\"v0\":\"User:2\"}"
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  7 | gone.document = "mutation Mutation { f0: nothing }"[0m
+ [2m  8 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot assign to gone.document: the fields of a GraphQL.Mutation[Boolean!] are read-only, as they describe one request: describe another in a block of its own
+  [2m[34m--> errors/operation_field_write.dang:7:1[0m
+ [2m    |[0m
+ [2m  5 | let gone = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }[0m
+ [2m  6 | gone.variables = "{\"v0\":\"User:2\"}"[0m
+ [2m[34m[1m  7 | [0mgone.document = "mutation Mutation { f0: nothing }"
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  8 | [0m
+ [2m  9 | let ask = GraphQL.query { hello(name: "ann") }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot assign to ask.api: the fields of a GraphQL.Query[String!] are read-only, as they describe one request: describe another in a block of its own
+  [2m[34m--> errors/operation_field_write.dang:10:1[0m
+ [2m    |[0m
+ [2m  8 | [0m
+ [2m  9 | let ask = GraphQL.query { hello(name: "ann") }[0m
+ [2m[34m[1m 10 | [0mask.api = "Other"
+[2m       [31m^^^^^^^^^^^^^^^^^[0m
+ [2m 11 | ask.request += " "[0m
+ [2m 12 | ask.decode = &same[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot assign to ask.request: the fields of a GraphQL.Query[String!] are read-only, as they describe one request: describe another in a block of its own
+  [2m[34m--> errors/operation_field_write.dang:11:1[0m
+ [2m    |[0m
+ [2m  9 | let ask = GraphQL.query { hello(name: "ann") }[0m
+ [2m 10 | ask.api = "Other"[0m
+ [2m[34m[1m 11 | [0mask.request += " "
+[2m       [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 12 | ask.decode = &same[0m
+ [2m 13 | [0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot assign to ask.decode: the fields of a GraphQL.Query[String!] are read-only, as they describe one request: describe another in a block of its own
+  [2m[34m--> errors/operation_field_write.dang:12:1[0m
+ [2m    |[0m
+ [2m 10 | ask.api = "Other"[0m
+ [2m 11 | ask.request += " "[0m
+ [2m[34m[1m 12 | [0mask.decode = &same
+[2m       [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 13 | [0m
+ [2m 14 | same(response: String!): String! { response }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m cannot assign to holder.q.variables: the fields of a GraphQL.Query[String!] are read-only, as they describe one request: describe another in a block of its own
+  [2m[34m--> errors/operation_field_write.dang:33:1[0m
+ [2m    |[0m
+ [2m 31 | [0m
+ [2m 32 | let holder = Holder(ask)[0m
+ [2m[34m[1m 33 | [0mholder.q.variables = "{}"
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 34 | [0m
+ [2m 35 | let batch = [ask][0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m cannot assign to batch[0]!.variables: the fields of a GraphQL.Query[String!] are read-only, as they describe one request: describe another in a block of its own
+  [2m[34m--> errors/operation_field_write.dang:36:1[0m
+ [2m    |[0m
+ [2m 34 | [0m
+ [2m 35 | let batch = [ask][0m
+ [2m[34m[1m 36 | [0mbatch[0]!.variables = "{}"
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 37 | [0m
+ [2m 38 | let queued = [][0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m cannot assign to queued[0]!.variables: the fields of a GraphQL.Query[String!] are read-only, as they describe one request: describe another in a block of its own
+  [2m[34m--> errors/operation_field_write.dang:40:1[0m
+ [2m    |[0m
+ [2m 38 | let queued = [][0m
+ [2m 39 | queued += [ask][0m
+ [2m[34m[1m 40 | [0mqueued[0]!.variables = "{}"
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 41 | [0m
+ [2m 42 | edit[r](q: GraphQL.Query[r]!): GraphQL.Query[r]! {[0m
+ [2m    |[0m
+
