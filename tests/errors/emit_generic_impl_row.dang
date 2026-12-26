@@ -1,0 +1,64 @@
+# What an implementation's row holds is checked with what its signature makes
+# of its type variables, as its return type is: they are what the interface's
+# callers pass, and whatever those pick for the interface's own.
+type Log[a] {
+  msg: a
+}
+
+interface Out {
+  send(x: Int!): Int! emits Log[Int!]
+}
+
+# b is Int here, so its Log[b] may hold a null.
+type Nulls implements Out {
+  send[b](x: b!): Int! emits Log[b] {
+    emit Log(null)
+    1
+  }
+}
+
+type Strings implements Out {
+  send[b](x: b!): Int! emits Log[String!] {
+    emit Log("x")
+    1
+  }
+}
+
+interface Child implements Out {
+  send[b](x: b!): Int! emits Log[b]
+}
+
+interface GenericOut {
+  send[a](x: a!, y: Int!): Int! emits Log[a!]
+}
+
+# c is y's type, not the one GenericOut's callers pick for x.
+type Second implements GenericOut {
+  send[b, c](x: b!, y: c!): Int! emits Log[c!] {
+    emit Log(y)
+    1
+  }
+}
+
+interface Quiet {
+  send[a](x: a!): Int!
+}
+
+type Loud implements Quiet {
+  send[b](x: b!): Int! emits Log[b!] {
+    emit Log(x)
+    1
+  }
+}
+
+interface Any {
+  ping: Int! emits Log[a!]
+}
+
+# Any's callers handle whatever type they pick.
+type Ints implements Any {
+  ping: Int! emits Log[Int!] {
+    emit Log(1)
+    1
+  }
+}

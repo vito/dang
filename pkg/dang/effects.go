@@ -68,12 +68,9 @@ type Effect struct {
 	// narrowReads are a closure's reads of refinements made outside it.
 	narrowReads []narrowRead
 	// emits is a block's row: the types it may emit without handling them;
-	// declaredEmits is a function's declared row (emits.go).
+	// declaredEmits is the row a function declares or inherits (emits.go).
 	emits         []emitElem
 	declaredEmits []hm.Type
-	// inheritEmits looks up the row of the interface member a method
-	// declaring none implements.
-	inheritEmits func() []hm.Type
 
 	// effParam: the function owning the parameter, and why it must be bound
 	// to a pure function: because it escapes, or because it is called inside

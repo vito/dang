@@ -1,0 +1,79 @@
+6 inference errors:
+
+Error 1:
+[1m[31mError:[0m Nulls.send emits Log[b] (here Log[Int]), but Out.send may only emit Log[Int!]
+  [2m[34m--> errors/emit_generic_impl_row.dang:13:23[0m
+ [2m    |[0m
+ [2m 11 | [0m
+ [2m 12 | # b is Int here, so its Log[b] may hold a null.[0m
+ [2m[34m[1m 13 | [0mtype Nulls implements Out {
+[2m                             [31m^^^[0m
+ [2m 14 |   send[b](x: b!): Int! emits Log[b] {[0m
+ [2m 15 |     emit Log(null)[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m Strings.send emits Log[String!], but Out.send may only emit Log[Int!]
+  [2m[34m--> errors/emit_generic_impl_row.dang:20:25[0m
+ [2m    |[0m
+ [2m 18 | }[0m
+ [2m 19 | [0m
+ [2m[34m[1m 20 | [0mtype Strings implements Out {
+[2m                               [31m^^^[0m
+ [2m 21 |   send[b](x: b!): Int! emits Log[String!] {[0m
+ [2m 22 |     emit Log("x")[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m Child.send emits Log[b] (here Log[Int]), but Out.send may only emit Log[Int!]
+  [2m[34m--> errors/emit_generic_impl_row.dang:27:28[0m
+ [2m    |[0m
+ [2m 25 | }[0m
+ [2m 26 | [0m
+ [2m[34m[1m 27 | [0minterface Child implements Out {
+[2m                                  [31m^^^[0m
+ [2m 28 |   send[b](x: b!): Int! emits Log[b][0m
+ [2m 29 | }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m Second.send emits Log[c!] (here Log[Int!]), but GenericOut.send may only emit Log[a!]
+  [2m[34m--> errors/emit_generic_impl_row.dang:36:24[0m
+ [2m    |[0m
+ [2m 34 | [0m
+ [2m 35 | # c is y's type, not the one GenericOut's callers pick for x.[0m
+ [2m[34m[1m 36 | [0mtype Second implements GenericOut {
+[2m                              [31m^^^^^^^^^^[0m
+ [2m 37 |   send[b, c](x: b!, y: c!): Int! emits Log[c!] {[0m
+ [2m 38 |     emit Log(y)[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m Loud.send emits Log[b!] (here Log[a!]), but Quiet.send emits nothing: callers through the interface won't handle it; declare it there (`emits Log[a!]`), or handle it in Loud.send
+  [2m[34m--> errors/emit_generic_impl_row.dang:47:22[0m
+ [2m    |[0m
+ [2m 45 | }[0m
+ [2m 46 | [0m
+ [2m[34m[1m 47 | [0mtype Loud implements Quiet {
+[2m                            [31m^^^^^[0m
+ [2m 48 |   send[b](x: b!): Int! emits Log[b!] {[0m
+ [2m 49 |     emit Log(x)[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m Ints.ping emits Log[Int!], but Any.ping may only emit Log[a!]
+  [2m[34m--> errors/emit_generic_impl_row.dang:59:22[0m
+ [2m    |[0m
+ [2m 57 | [0m
+ [2m 58 | # Any's callers handle whatever type they pick.[0m
+ [2m[34m[1m 59 | [0mtype Ints implements Any {
+[2m                            [31m^^^[0m
+ [2m 60 |   ping: Int! emits Log[Int!] {[0m
+ [2m 61 |     emit Log(1)[0m
+ [2m    |[0m
+

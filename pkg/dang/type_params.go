@@ -694,8 +694,16 @@ func (l typeParamList) GetSourceLocation() *SourceLocation {
 // String where callers expect an Int, while a concrete type the interface
 // names (`pick(x: Int!)`) satisfies a bound as usual. Like a stored
 // field's, a function-valued field's type is pinned by conforming.
+//
+// What the method emits is as much a part of its signature as what it
+// returns: callers through the interface handle the interface's row, with
+// the types they picked.
 func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, iface, object *Type) error {
 	solved, err := solveImplementation(fieldName, ifaceFn, implFn, hm.AssignableUncommitted, true)
+	var misfit *rowMisfit
+	if errors.As(err, &misfit) {
+		return misfit.between(iface, object)
+	}
 	if err != nil {
 		return err
 	}
@@ -736,6 +744,7 @@ func solveImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, fit
 	if !ok {
 		return nil, nil
 	}
+	written := implFn.Emits()
 	implFn = fnValueType(implFn).(*hm.FunctionType)
 	implArgs = implFn.Arg().(*RecordType)
 	// Why a type doesn't fit: the interface's callers pick its variables.
@@ -800,6 +809,25 @@ func solveImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, fit
 			fieldName, here(implRet, subs), ifaceRet, forEvery)
 	}}
 
+	// Each type the method may emit goes to the interface's row, as its
+	// result goes to the interface's return type.
+	results := []part{ret}
+	var unlisted func(subs hm.Subs) error
+	for i, t := range implFn.Emits() {
+		misfit := func(subs hm.Subs) error {
+			return &rowMisfit{field: fieldName, emits: written[i], here: applied(t, subs), row: ifaceFn.Emits()}
+		}
+		key, _ := emitKey(t)
+		want := rowWant(rigid.Emits(), key)
+		if want == nil {
+			if unlisted == nil {
+				unlisted = misfit
+			}
+			continue
+		}
+		results = append(results, part{emitRowType(t), want, func(_ error, subs hm.Subs) error { return misfit(subs) }})
+	}
+
 	// attempt fits first's parts against the originals and composes what
 	// they say, then fits each of then's under that, and checks every part
 	// again under the combination. Nothing is committed (a weak variable
@@ -838,15 +866,15 @@ func solveImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, fit
 	}
 
 	// The arguments and block decide the method's variables, and the
-	// return is fitted under them (a `b!` return is the interface's `a`
-	// once an argument says b is a). Composing joins what two parts say
+	// return and row are fitted under them (a `b!` return is the interface's
+	// `a` once an argument says b is a). Composing joins what two parts say
 	// to one common supertype, which a third may not take, so failing
 	// that, each part in turn gets to decide them first, the others
 	// fitted under it: `f(x: a!, y: a!): a!` for `f(x: Dog!, y: Cat!):
 	// Pet!` takes a as Pet from the return, and `(x: a!, y: a!, z: a!)`
 	// for `(x: Dog!, y: Cat!, z: Aged!)` takes it as Aged from z.
-	all := append(append([]part{}, parts...), ret)
-	subs, err := attempt(parts, []part{ret})
+	all := append(append([]part{}, parts...), results...)
+	subs, err := attempt(parts, results)
 	for i := 0; err != nil && i < len(all); i++ {
 		others := make([]part, 0, len(all)-1)
 		others = append(others, all[:i]...)
@@ -857,6 +885,9 @@ func solveImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, fit
 	}
 	if err != nil {
 		return nil, err
+	}
+	if unlisted != nil {
+		return nil, unlisted(subs)
 	}
 	// Include parameters occurring only in omitted arguments or blocks.
 	vars := implFn.FreeTypeVar()

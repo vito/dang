@@ -81,7 +81,16 @@ func matchOccurrences(pattern, actual Type, whole bool, visit func(tv TypeVariab
 				ok = false
 			}
 		}
-		return matchOccurrences(p.arg, a.arg, true, visit) && ok
+		ok = matchOccurrences(p.arg, a.arg, true, visit) && ok
+		if len(p.emits) == len(a.emits) {
+			// An instance keeps the row, which may be all that says what a
+			// variable stands for. A function used as one of another row
+			// is typed by the rest.
+			for i, t := range p.emits {
+				matchOccurrences(t, a.emits[i], true, visit)
+			}
+		}
+		return ok
 	case *UnionType:
 		return !holdsPatternVar(p)
 	}

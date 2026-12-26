@@ -244,44 +244,38 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 		retType = fresh.Fresh()
 	}
 
-	row, _, err := f.emitRow(signatureCtx, env, fresh)
+	declared := hm.NewFnType(argsRec, retType)
+	if blockType != nil {
+		declared.SetBlock(blockType)
+		declared.SetBlockOptional(f.blockOptional())
+	}
+	row, _, err := f.emitRow(signatureCtx, env, fresh, declared)
 	if err != nil {
 		return nil, fmt.Errorf("%s.Declare: %w", contextName, err)
 	}
-
-	f.Inferred = hm.NewFnType(argsRec, retType)
-	if blockType != nil {
-		f.Inferred.SetBlock(blockType)
-		f.Inferred.SetBlockOptional(f.blockOptional())
-	}
-	f.Inferred.SetEmits(row)
+	declared.SetEmits(row)
+	f.Inferred = declared
 	f.generic = isGenericSignature(f.Inferred)
 	f.attachEffects(f.Inferred)
 	f.SetInferredType(f.Inferred)
 	return f.Inferred, nil
 }
 
-// emitRow returns the row a function declares (nil without one), and the
-// name the row is the function's in messages. A method declaring none takes
-// the row of the interface member it implements, looked up by name.
-func (f *FunctionBase) emitRow(ctx context.Context, env hm.Env, fresh hm.Fresher) ([]hm.Type, string, error) {
-	latent := f.fnEffects().latent
-	if f.emitsNodes == nil {
-		if self := methodSelfFrame(env); self != nil && f.declName != "" {
-			name := f.declName
-			latent.inheritEmits = func() []hm.Type {
-				row, _ := inheritedEmitRow(self, name)
-				return row
-			}
-			if row, from := inheritedEmitRow(self, name); row != nil {
-				return row, fmt.Sprintf("%s (as %s)", f.EffectName, from), nil
-			}
+// emitRow returns the row of a function whose signature is otherwise sig (nil
+// without one), and what messages about the row call the function. A method
+// declaring none takes that of the interface member it implements.
+func (f *FunctionBase) emitRow(ctx context.Context, env hm.Env, fresh hm.Fresher, sig *hm.FunctionType) (row []hm.Type, name string, err error) {
+	name = f.EffectName
+	if f.emitsNodes != nil {
+		row, err = inferEmitRow(ctx, env, fresh, f.emitsNodes)
+	} else if self := methodSelfFrame(env); self != nil && f.declName != "" {
+		var from string
+		if row, from = inheritedEmitRow(self.interfaceSupers(), f.declName, sig); row != nil {
+			name = fmt.Sprintf("%s (as %s)", name, from)
 		}
-		return nil, f.EffectName, nil
 	}
-	row, err := inferEmitRow(ctx, env, fresh, f.emitsNodes)
-	latent.declaredEmits = row
-	return row, f.EffectName, err
+	f.fnEffects().latent.declaredEmits = row
+	return row, name, err
 }
 
 // blockDefault returns the default block of the function's block parameter,
@@ -582,19 +576,19 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	// checked (and before skolemization copies them below).
 	f.attachParamEffects(argsRec, blockType)
 
-	emitRow, emitName, err := f.emitRow(functionCtx, env, fresh)
+	signature := hm.NewFnType(argsRec, definedRet)
+	if blockType != nil {
+		signature.SetBlock(blockType)
+		signature.SetBlockOptional(f.blockOptional())
+	}
+	signature.SetEffect(f.fnEffects().latent)
+	emitRow, emitName, err := f.emitRow(functionCtx, env, fresh, signature)
 	if err != nil {
 		return nil, fmt.Errorf("%s.Infer: %w", contextName, err)
 	}
-
+	signature.SetEmits(emitRow)
 	if definedRet != nil {
-		f.declared = hm.NewFnType(argsRec, definedRet)
-		if blockType != nil {
-			f.declared.SetBlock(blockType)
-			f.declared.SetBlockOptional(f.blockOptional())
-		}
-		f.declared.SetEffect(f.fnEffects().latent)
-		f.declared.SetEmits(emitRow)
+		f.declared = signature
 	}
 
 	// Skolemize the function's own signature type variables for the duration of
@@ -611,6 +605,9 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	if definedRet != nil {
 		sigTypes = append(sigTypes, definedRet)
 	}
+	// A variable that occurs only in the row is the caller's to pick too:
+	// the body can't emit an Int as a `Log[a!]`.
+	sigTypes = append(sigTypes, emitRow...)
 	if err := checkTypeParams(f.declName, f.typeParams, sigTypes...); err != nil {
 		return nil, err
 	}

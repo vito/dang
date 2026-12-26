@@ -3,6 +3,7 @@ package dang
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -341,18 +342,14 @@ func (c *HandleClause) takeOpen(el emitElem, report func(Node, string)) {
 	c.MatchType = joined
 }
 
-// emitRow returns what a function emits: the row it declares, or a block's.
+// emitRow returns what a function emits: the row it declares or inherits, or
+// a block's.
 func (e *Effect) emitRow() []hm.Type {
 	if e == nil {
 		return nil
 	}
 	if e.declaredEmits != nil {
 		return e.declaredEmits
-	}
-	if e.inheritEmits != nil {
-		if row := e.inheritEmits(); row != nil {
-			return row
-		}
 	}
 	els := append([]emitElem(nil), e.emits...)
 	sort.SliceStable(els, func(i, j int) bool { return els[i].key.String() < els[j].key.String() })
@@ -413,13 +410,7 @@ func absorbEmits(ctx context.Context, ft *hm.FunctionType, node Node, name strin
 	if eff != nil && eff.kind == effClosure && eff.name != "" && eff.name != "block" && eff.name != "function" {
 		name = eff.name
 	}
-	row := ft.Emits()
-	if row == nil && eff != nil && eff.inheritEmits != nil {
-		// A method declared before the interface it implements was: its
-		// row is looked up now.
-		row = eff.inheritEmits()
-	}
-	if row != nil {
+	if row := ft.Emits(); row != nil {
 		for _, t := range row {
 			if key, ok := emitKey(t); ok {
 				routeEmit(at, emitElem{key: key, typ: emitRowType(t), via: name, node: node}, report)
@@ -455,56 +446,113 @@ func checkEscapeEmits(ctx context.Context, node Node, name string, t hm.Type) er
 		name, showRow(row)), node))
 }
 
-// checkImplEmits checks that a method emits no more than the interface
-// member it implements declares. A method declaring no row is checked with
-// the row it inherits, from whichever member that is: a type implementing
-// several interfaces must fit every one of them. implIsIface says the
-// implementation is itself an interface's member, which can't handle it.
-func checkImplEmits(implFn, ifaceFn *hm.FunctionType, implName, ifaceName string, implIsIface bool) error {
-	if implFn == nil || ifaceFn == nil {
-		return nil
-	}
-	row := implFn.Emits()
-	if row == nil {
-		row = effectOf(implFn).emitRow()
-	}
-	for _, t := range row {
-		key, _ := emitKey(t)
-		want := rowWant(ifaceFn.Emits(), key)
-		switch {
-		case want == nil && len(ifaceFn.Emits()) == 0:
-			fix := "handle it in " + implName
-			if implIsIface {
-				fix = "drop it from " + implName
-			}
-			return fmt.Errorf("%s emits %s, but %s emits nothing: callers through the interface won't handle it; declare it there (`emits %s`), or %s",
-				implName, showEmit(t), ifaceName, showEmit(t), fix)
-		case want == nil, !sameEmitType(emitRowType(t), want):
-			return fmt.Errorf("%s emits %s, but %s may only emit %s",
-				implName, showEmit(t), ifaceName, showRow(ifaceFn.Emits()))
-		}
-	}
-	return nil
+// rowMisfit is solveImplementation's error for a type a method may emit that
+// the interface's member may not.
+type rowMisfit struct {
+	field string
+	// emits is the type as the method declares it, and here what that is
+	// where the interface's callers reach it.
+	emits, here hm.Type
+	row         []hm.Type
 }
 
-// inheritedEmitRow returns the row of the interface member a method named
-// name of self implements, if it declares one, and the member's name. A
-// method declaring no row takes it: a lookup, not inference.
-func inheritedEmitRow(self *Type, name string) ([]hm.Type, string) {
-	if self == nil {
-		return nil, ""
+func (e *rowMisfit) emitted() string {
+	emits, here := showEmit(e.emits), showEmit(e.here)
+	if here != emits {
+		return fmt.Sprintf("%s (here %s)", emits, here)
 	}
+	return emits
+}
+
+func (e *rowMisfit) Error() string {
+	return fmt.Sprintf("field %q emits %s, but the interface's may only emit %s", e.field, e.emitted(), showRow(e.row))
+}
+
+// between is the error for impl's method, naming both sides.
+func (e *rowMisfit) between(iface, impl *Type) error {
+	implName, ifaceName := impl.String()+"."+e.field, iface.String()+"."+e.field
+	if len(e.row) > 0 {
+		return fmt.Errorf("%s emits %s, but %s may only emit %s",
+			implName, e.emitted(), ifaceName, showRow(e.row))
+	}
+	fix := "handle it in " + implName
+	if impl.Kind == InterfaceKind {
+		// An interface's member can't handle it.
+		fix = "drop it from " + implName
+	}
+	return fmt.Errorf("%s emits %s, but %s emits nothing: callers through the interface won't handle it; declare it there (`emits %s`), or %s",
+		implName, e.emitted(), ifaceName, showEmit(e.here), fix)
+}
+
+// inheritEmits gives the methods of c that declare no row the ones they take
+// from the interfaces c implements (see inheritedEmitRow), for code that
+// reads their signatures before c's body is checked. The interfaces' own
+// members may be declared later than c, so it waits for them. env is the
+// scope c is declared in.
+func (c *ObjectDecl) inheritEmits(ctx context.Context, env TypeScope, fresh hm.Fresher) {
+	if len(c.Implements) == 0 {
+		return
+	}
+	whenDeclared(ctx, func() error {
+		// c may be nested, and not linked to its interfaces yet: read the
+		// clause itself.
+		links, err := planImplements(ctx, env, fresh, c.Inferred, c.Implements, c.ImplementsArgs)
+		if err != nil {
+			return err
+		}
+		var unready error
+		var supers, generic []*Type
+		for _, link := range links {
+			if link.super.incompleteContract {
+				unready = fmt.Errorf("%s's field signatures are not yet known", link.super)
+			}
+			if link.super.IsGeneric() {
+				generic = append(generic, link.super.Instantiate(link.args))
+			} else {
+				supers = append(supers, link.super)
+			}
+		}
+		supers = append(supers, generic...)
+		for _, form := range c.bodyFormsWithoutNew() {
+			fd, _ := form.(*FunDecl)
+			if field, ok := form.(*FieldDecl); ok {
+				fd = field.funDecl()
+			}
+			switch {
+			case fd == nil || fd.Emits != nil:
+			case fd.Inferred == nil:
+				unready = fmt.Errorf("%s's signature is not yet known", fd.Named)
+			default:
+				row, _ := inheritedEmitRow(supers, fd.Named, fd.Inferred)
+				fd.Inferred.SetEmits(row)
+				fd.fnEffects().latent.declaredEmits = row
+			}
+		}
+		return unready
+	})
+}
+
+// interfaceSupers returns the interfaces t is linked to, the generic ones
+// for t's own parameters.
+func (t *Type) interfaceSupers() []*Type {
 	var supers []*Type
-	for _, iface := range self.interfaces {
+	for _, iface := range t.interfaces {
 		if it, ok := iface.(*Type); ok && !it.IsGeneric() {
 			supers = append(supers, it)
 		}
 	}
-	for _, gs := range self.Origin().genericSupers {
+	for _, gs := range t.genericSupers {
 		if gs.super.Kind == InterfaceKind {
 			supers = append(supers, gs.super.Instantiate(gs.args))
 		}
 	}
+	return supers
+}
+
+// inheritedEmitRow returns the row a method named name with signature sig,
+// declaring none, takes: that of the member it implements of the first of
+// supers whose member has one. It returns the member's name too.
+func inheritedEmitRow(supers []*Type, name string, sig *hm.FunctionType) ([]hm.Type, string) {
 	for _, it := range supers {
 		scheme, ok := it.SchemeOf(name)
 		if !ok {
@@ -512,10 +560,89 @@ func inheritedEmitRow(self *Type, name string) ([]hm.Type, string) {
 		}
 		t, _ := scheme.Type()
 		if ft := fnTypeOf(t); ft != nil && ft.Emits() != nil {
-			return ft.Emits(), it.String() + "." + name
+			return implementedRow(ft, sig), it.String() + "." + name
 		}
 	}
 	return nil, ""
+}
+
+// implementedRow writes the row of member, an interface's, in the variables
+// of sig, the method implementing it: the `Log[a!]` of `send(x: a!)` is a
+// `Log[b!]` for `send(x: b!)`. A type sig has no one way to write (the
+// `Log[a!]` of `send(x: a!, y: a!)` for `send(x: b!, y: c!)`) is left out:
+// the method must declare what it emits.
+func implementedRow(member, sig *hm.FunctionType) []hm.Type {
+	vars := hm.NewTypeVarSet()
+	for _, t := range member.Emits() {
+		for tv := range t.FreeTypeVar() {
+			if !tv.IsRigid() && !tv.IsWeak() {
+				vars.Add(tv)
+			}
+		}
+	}
+	if len(vars) == 0 {
+		return member.Emits()
+	}
+
+	read := hm.NewSubs()
+	differs := hm.NewTypeVarSet()
+	visit := func(tv hm.TypeVariable, t hm.Type) {
+		t = bareReading(t)
+		if prev, seen := read[tv]; !seen {
+			read[tv] = t
+		} else if !sameType(prev, t) {
+			differs.Add(tv)
+		}
+	}
+	// Arguments go by name, whatever their order.
+	args, _ := member.Arg().(*RecordType)
+	sigArgs, _ := sig.Arg().(*RecordType)
+	if args != nil && sigArgs != nil {
+		for _, arg := range args.Fields {
+			if own, ok := sigArgs.SchemeOf(arg.Key); ok {
+				at, _ := arg.Value.Type()
+				ot, _ := own.Type()
+				hm.MatchInstance(at, ot, visit)
+			}
+		}
+	}
+	if member.Block() != nil && sig.Block() != nil {
+		hm.MatchInstance(member.Block(), sig.Block(), visit)
+	}
+	// The result may be narrower than the interface's, so it only says what
+	// a variable is when nothing else does.
+	if sig.Ret(false) != nil {
+		fromArgs := maps.Clone(read)
+		hm.MatchInstance(member.Ret(false), sig.Ret(false), func(tv hm.TypeVariable, t hm.Type) {
+			if _, ok := fromArgs[tv]; !ok {
+				visit(tv, t)
+			}
+		})
+	}
+
+	rowless := hm.NewFnType(member.Arg(), member.Ret(false))
+	rowless.SetBlock(member.Block())
+	used := rowless.FreeTypeVar()
+	for tv := range vars {
+		if _, ok := read[tv]; !ok && !used.Contains(tv) {
+			// It is any type at all, here as there.
+			read[tv] = hm.Freshen(tv)
+		}
+	}
+	var row []hm.Type
+	for _, t := range member.Emits() {
+		written := true
+		for tv := range t.FreeTypeVar() {
+			_, ok := read[tv]
+			if vars.Contains(tv) && (!ok || differs.Contains(tv)) {
+				written = false
+			}
+		}
+		if written {
+			row = append(row, t.Apply(read).(hm.Type))
+		}
+	}
+	return row
 }
 
 // emitCalleeName names a callee for messages: `Type.method` for a method
