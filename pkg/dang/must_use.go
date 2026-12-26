@@ -220,7 +220,7 @@ func passesDropOn(n Node) bool {
 // a query or a mutation. A declaration or an assignment keeps
 // its value, and a block, an if or a case checked its tails itself.
 func droppedValue(ctx context.Context, n Node, t hm.Type) error {
-	if n == nil || t == nil || passesDropOn(n) || len(n.DeclaredSymbols()) > 0 {
+	if n == nil || t == nil || passesDropOn(n) || len(n.DeclaredSymbols()) > 0 || inferringProvisionally(ctx) {
 		return nil
 	}
 	if _, assigns := n.(*Reassignment); assigns {

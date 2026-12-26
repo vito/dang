@@ -148,6 +148,13 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 			t = et
 		} else {
 			merged, subs, err := hm.MergeTypes(t, et)
+			if err != nil && inferringProvisionally(ctx) {
+				if why, _ := operationsDisjoint(t, et); why != "" {
+					// The elements may be something else where the list is
+					// inferred for good, which refuses it if they aren't.
+					merged, err = hm.NewUnionType(t, et), nil
+				}
+			}
 			if err != nil {
 				if err := l.disjointElement(ctx, i, et, t, want != nil); err != nil {
 					// Nothing expected of the list could join them either.
@@ -698,7 +705,7 @@ func (t *Template) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		// Anything interpolates, as its text, but a Query or a Mutation,
 		// which is opaque (see opaqueRead): its text is never what was
 		// meant, its data was.
-		if isGraphQLOperation(hm.ResolveWeak(pt)) {
+		if isGraphQLOperation(hm.ResolveWeak(pt)) && !inferringProvisionally(ctx) {
 			msg := fmt.Errorf("cannot interpolate %s: it is a query, not the text it would fetch", pt)
 			if isGraphQLMutation(pt) {
 				msg = fmt.Errorf("cannot interpolate %s: it is a mutation, not the text it would answer with", pt)

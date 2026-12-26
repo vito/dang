@@ -160,12 +160,16 @@ type queryBuilder struct {
 	env  hm.Env
 	// inputs are the import's input object types by name (see inputObject).
 	inputs map[string]*introspection.Type
+	// provisional says the block is inferred only for its type, where its
+	// arguments' names may mean something else (see
+	// withProvisionalInference).
+	provisional bool
 }
 
 // buildQueryPlan checks a query block's body, inferred already, and builds
 // its plan; mutation says the block is a mutation block.
-func buildQueryPlan(env hm.Env, body Node, mutation bool) (*queryPlan, error) {
-	return (&queryBuilder{plan: &queryPlan{mutation: mutation}, env: env}).build(body)
+func buildQueryPlan(ctx context.Context, env hm.Env, body Node, mutation bool) (*queryPlan, error) {
+	return (&queryBuilder{plan: &queryPlan{mutation: mutation}, env: env, provisional: inferringProvisionally(ctx)}).build(body)
 }
 
 // startsAtMutation reports whether n, a GraphQL expression, starts at an
@@ -284,7 +288,7 @@ func (b *queryBuilder) build(body Node) (*queryPlan, error) {
 		return nil, queryError(body, "a query block selects from a GraphQL import's root fields")
 	}
 	for _, v := range b.plan.vars {
-		if ref := graphQLRefIn(v.node); ref != nil {
+		if ref := graphQLRefIn(v.node); ref != nil && !b.provisional {
 			if b.plan.mutation {
 				return nil, queryError(ref, "an argument is evaluated where the mutation is made, so it can't read GraphQL itself: fetch what it needs in a query of its own first, and pass the data")
 			}

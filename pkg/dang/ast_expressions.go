@@ -4931,7 +4931,7 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		}
 		exitNarrowBody(bodyCtx, fr)
 		if isQuery {
-			plan, err := buildQueryPlan(newEnv, b.BodyNode, isMutation)
+			plan, err := buildQueryPlan(ctx, newEnv, b.BodyNode, isMutation)
 			if err != nil {
 				return nil, err
 			}

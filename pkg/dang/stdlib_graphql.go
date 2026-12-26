@@ -134,6 +134,9 @@ func operationsDisjoint(a, b hm.Type) (why string, undecided bool) {
 // and b, joining a query and a mutation into a union (see
 // operationsDisjoint), at the arm of b.
 func disjointArms(ctx context.Context, a, b hm.Type, at Node) error {
+	if inferringProvisionally(ctx) {
+		return nil
+	}
 	why, undecided := operationsDisjoint(a, b)
 	if undecided {
 		checkLate(ctx, at, "arm", func() error { return disjointArms(ctx, a, b, at) })

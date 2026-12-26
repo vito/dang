@@ -591,8 +591,10 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 				applyNarrowings(ctx, newEnv, conditionalExitNarrowings(cond, newEnv))
 			}
 		}
-		for _, err := range unusedLocals(forms, types, reads, !blockDropped) {
-			errs.Add(err)
+		if !inferringProvisionally(ctx) {
+			for _, err := range unusedLocals(forms, types, reads, !blockDropped) {
+				errs.Add(err)
+			}
 		}
 
 		if errs.HasErrors() {
@@ -1574,8 +1576,9 @@ func newLateChecks(ctx context.Context) (context.Context, *lateChecks) {
 // withProvisionalInference is for inferring code only for its type, in a scope
 // where its names may not be bound to what they are when it runs. The code must be
 // inferred again where they are, which makes the checks that decide no type: the
-// late ones, and whether an operation is read as data (see opaqueRead). A module
-// imported in it still makes its own.
+// late ones, and whether an operation is read as data (see opaqueRead), joined
+// with one of the other kind (see disjointArms) or dropped (see droppedValue). A
+// module imported in it still makes its own.
 func withProvisionalInference(ctx context.Context) context.Context {
 	return context.WithValue(ctx, lateChecksKey{}, &lateChecks{provisional: true})
 }

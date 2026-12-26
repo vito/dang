@@ -108,4 +108,121 @@ assert { Nests.json == "{\"n\":2}" }
 assert { Nests.yaml == toString(YAML.encode({{n: 2}})) }
 assert { Nests.same }
 
+# Nor does a query or a mutation outside a type make its defaults ones that join
+# or show either (see errors/operation_join_in_field_default.dang).
+type Numbers {
+  let typed = 1 + 1
+
+  let sent = 1 + 2
+
+  pub shown = "${typed}" + "!"
+
+  pub chosen = toString(if (true) { typed } else { sent })
+
+  pub cased = toString(
+    case (1) {
+      1 => typed
+      else => sent
+    },
+  )
+
+  pub count = [typed, sent].length
+
+  pub joined = [typed, sent].join("-")
+
+  either: Int! = if (false) { typed } else { sent }
+
+  both: [Int!]! = [typed, sent]
+}
+
+let sent: GraphQL.Mutation[Boolean!]! = GraphQL.mutation { Mutation.deleteUser(id: "SECRET") }
+
+assert { Numbers.shown == "2!" }
+assert { Numbers.chosen == "2" }
+assert { Numbers.cased == "2" }
+assert { Numbers.count == 2 }
+assert { Numbers.joined == "2-3" }
+assert { Numbers.either == 3 }
+assert { Numbers.both == [2, 3] }
+
+# What starts empty and never holds an operation reads as data.
+type Counts {
+  pub seen = []
+
+  pub last = null
+
+  see(n: Int!): Counts! {
+    self.seen += [n]
+    self.last = n
+    self
+  }
+}
+
+assert { "${Counts.see(1).see(2)}" == "Counts(seen: [1, 2], last: 2)" }
+assert { Counts.see(1) == Counts.see(1) }
+assert { Counts.see(1).seen.join(",") == "1" }
+
+# A list of requests built up from nothing is still each of them, and a null test
+# reads none.
+type Batch {
+  pub pending = []
+
+  pub last = null
+
+  queue(name: String!): Batch! {
+    self.pending += [GraphQL.query { hello(name: name) }]
+    self.last = GraphQL.query { hello(name: name) }
+    self
+  }
+}
+
+let batch = Batch.queue("ann").queue("bo")
+
+assert { Batch.last == null }
+assert { batch.last != null }
+assert { batch.pending.length == 2 }
+assert { batch.pending.map { q => q.variables } == ["{\"v0\":\"ann\"}", "{\"v0\":\"bo\"}"] }
+assert { batch.pending.map { q => GraphQL.run(q) } == ["Hello, ann!", "Hello, bo!"] }
+
+# What the checker can't see is an operation shows as its type and never as its
+# request: in generic code, or in a type that an interface doesn't say holds one.
+shown[a](value: a): String! {
+  "${value} ${toString([value])} ${[value].join(",")} ${{{value: value}}}"
+}
+
+assert {
+  shown(typed) == "<GraphQL.Query> [<GraphQL.Query>] <GraphQL.Query> {{value: <GraphQL.Query>}}"
+}
+assert {
+  shown(sent) == "<GraphQL.Mutation> [<GraphQL.Mutation>] <GraphQL.Mutation> {{value: <GraphQL.Mutation>}}"
+}
+assert { shown(1) == "1 [1] 1 {{value: 1}}" }
+
+interface Named {
+  name: String!
+
+  # A method that makes an operation holds none.
+  ask(id: ID!): GraphQL.Mutation[Boolean!]!
+}
+
+type Deletes implements Named {
+  pub name = "deletes"
+
+  pub mine = GraphQL.mutation { Mutation.deleteUser(id: "SECRET") }
+
+  ask(id: ID!): GraphQL.Mutation[Boolean!]! {
+    GraphQL.mutation { Mutation.deleteUser(id: id) }
+  }
+}
+
+let named: Named! = Deletes
+
+assert {
+  toString(named) == "Deletes(name: \"deletes\", mine: <GraphQL.Mutation>)"
+}
+
+# Naming a member is how to read a request, whatever shows it.
+assert { Deletes.mine.variables.contains("SECRET") }
+assert { toString(Deletes.mine.request).contains("SECRET") }
+
 print("opaque operation tests passed!")
