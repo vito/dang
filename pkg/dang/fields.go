@@ -1705,6 +1705,7 @@ func (c *ObjectDecl) inferNewConstructor(ctx context.Context, newDecl *NewConstr
 		// new() owns its receiver like a method does.
 		effCtx, _ = withEffFrame(effCtx, c.ctorFn.fnEffects().latent.reset(), newEnv, c.Inferred)
 	}
+	effCtx = withEmitScope(effCtx, &emitScope{kind: esLazy, why: "new() can't declare what it emits"})
 
 	ctor := c.ctorFn
 	if ctor == nil {

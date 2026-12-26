@@ -225,8 +225,9 @@ quietly(&body: Int!): Int! {
 ```
 
 Nothing may emit past a type's field defaults, which run whenever its values
-are made, or a `{{ }}` field, which runs concurrently with the others (see
-[#concurrent-fields]). Handle inside the field instead:
+are made, its `new()` or an argument's default, whose emits no row covers, or
+a `{{ }}` field, which runs concurrently with the others (see
+[#concurrent-fields]). Handle inside instead:
 
 ```dang
 {{
@@ -245,4 +246,5 @@ are made, or a `{{ }}` field, which runs concurrently with the others (see
   a row or a `handle` takes one type per type constructor: `emits Cmd[A!] |
   Cmd[B!]` is an error (`emits A.Note | B.Note`, two modules' types of one
   name, is not)
-- nothing may emit past a field default or a `{{ }}` field
+- nothing may emit past a field default, an argument's default, a `new()` or a
+  `{{ }}` field

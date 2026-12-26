@@ -532,7 +532,10 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 
 	// Process arguments using shared logic. Defaults are evaluated at function
 	// call time, so they must not inherit the caller's return/break/continue targets.
-	args, directives, docStrings, err := f.inferFunctionArguments(effCtx, newEnv, fresh)
+	// The function's row is only known for the variables its arguments
+	// settle, so nothing a default emits can be checked against it.
+	argsCtx := withEmitScope(effCtx, &emitScope{kind: esLazy, why: "an argument's default may not emit, even what " + f.EffectName + " declares"})
+	args, directives, docStrings, err := f.inferFunctionArguments(argsCtx, newEnv, fresh)
 	if err != nil {
 		return nil, fmt.Errorf("%s.Infer: %w", contextName, err)
 	}
