@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
@@ -36,6 +37,7 @@ func (e *Emit) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 		// fetch(q).map { … }.rescuing { … }` going to a Cmd[Msg!] handler
 		// maps to a Msg!.
 		scope := emitScopeFrom(ctx)
+		markInEmit(e.Value)
 		valueCtx := withResultHint(ctx, e.Value, func(ret hm.Type) hm.Type {
 			key, ok := emitKey(ret)
 			if !ok {
@@ -158,10 +160,25 @@ type HandleExpr struct {
 	Operand Node
 	Clauses []*CaseClause
 	Loc     *SourceLocation
+
+	// inEmit is set by `emit operand handle { … }`, which emits the handle's
+	// value, for messages.
+	inEmit bool
 }
 
 var _ Node = (*HandleExpr)(nil)
 var _ Evaluator = (*HandleExpr)(nil)
+
+// markInEmit marks the handles chained onto the value of an emit, n.
+func markInEmit(n Node) {
+	switch n := unwrapGrouped(n).(type) {
+	case *HandleExpr:
+		n.inEmit = true
+		markInEmit(n.Operand)
+	case *RescueExpr:
+		markInEmit(n.Operand)
+	}
+}
 
 func (h *HandleExpr) DeclaredSymbols() []string { return nil }
 
@@ -222,15 +239,28 @@ func (h *HandleExpr) inferPatterns(ctx context.Context, env hm.Env, fresh hm.Fre
 	return patterns, nil
 }
 
-// inferClausePattern resolves the type clause c, for pattern p, matches and
-// binds, the way a case's is, on what the operand emits: emitted, nil for
-// nothing. prior holds the clauses before it.
-func (h *HandleExpr) inferClausePattern(ctx context.Context, env hm.Env, fresh hm.Fresher, c *CaseClause, p handlePattern, emitted hm.Type, prior []*CaseClause) error {
-	reached := emitted != nil && (typesOverlap(p.typ, emitted) || p.open && slices.ContainsFunc(patternOperandLeaves(emitted), func(leaf hm.Type) bool {
+// mayMatch reports whether some value of type t may match the pattern.
+func (p handlePattern) mayMatch(t hm.Type) bool {
+	return typesOverlap(p.typ, t) || p.open && slices.ContainsFunc(patternOperandLeaves(t), func(leaf hm.Type) bool {
 		mod, ok := unwrapNonNull(leaf).(*Type)
 		return ok && (typeFitsByOrigin(hm.NonNull(leaf), p.typ) || typeFitsByOrigin(p.typ, hm.NonNull(leaf)) || mayHoldOrigin(mod, unwrapNonNull(p.typ).(*Type)))
-	}))
-	if !reached {
+	})
+}
+
+// operandSource is the operand as written, for messages, or `…` when it's long.
+func (h *HandleExpr) operandSource() string {
+	src := Format(h.Operand)
+	if strings.Contains(src, "\n") || len(src) > 40 {
+		return "…"
+	}
+	return src
+}
+
+// inferClausePattern resolves the type clause c, for pattern p, matches and
+// binds, the way a case's is, on what the operand, a t, emits: emitted, nil
+// for nothing. prior holds the clauses before it.
+func (h *HandleExpr) inferClausePattern(ctx context.Context, env hm.Env, fresh hm.Fresher, c *CaseClause, p handlePattern, t, emitted hm.Type, prior []*CaseClause) error {
+	if emitted == nil || !p.mayMatch(emitted) {
 		key, _ := emitKey(p.typ)
 		for _, earlier := range prior {
 			if k, ok := emitKey(earlier.matchType); ok && k == key {
@@ -242,8 +272,17 @@ func (h *HandleExpr) inferClausePattern(ctx context.Context, env hm.Env, fresh h
 		if emitted != nil {
 			what = "only " + spelledIn(env, emitted).String()
 		}
+		if h.inEmit && p.mayMatch(t) {
+			return NewInferError(fmt.Errorf("the clause `%[1]s: %[2]s` never runs: `emit %[3]s handle { … }` handles what computing `%[3]s` emits, which is %[4]s, and then emits its value; to handle the emit itself, write `(emit %[3]s) handle { %[1]s: %[2]s => … }`",
+				c.Binding, c.patternSource(), h.operandSource(), what), c.patternNode())
+		}
+		row := c.patternSource()
+		if p.open {
+			// A row says them.
+			row = c.PatternName() + "[…]!"
+		}
 		return NewInferError(fmt.Errorf("the handled code emits %s here, so the clause `%s: %s` never runs: what a function calls emits goes no further unless the function declares it (`emits %s`), and what a block parameter emits goes to the handlers where the block is written",
-			what, c.Binding, c.patternSource(), c.patternSource()), c.patternNode())
+			what, c.Binding, c.patternSource(), row), c.patternNode())
 	}
 	if err := (&Case{Clauses: h.Clauses}).inferTypePatternClause(ctx, env, fresh, c, emitted, prior); err != nil {
 		return err
@@ -279,7 +318,7 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		}
 		emitted := handler.emittedType()
 		for i, c := range h.Clauses {
-			if err := h.inferClausePattern(ctx, env, fresh, c, patterns[i], emitted, h.Clauses[:i]); err != nil {
+			if err := h.inferClausePattern(ctx, env, fresh, c, patterns[i], t, emitted, h.Clauses[:i]); err != nil {
 				return nil, err
 			}
 		}

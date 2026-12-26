@@ -117,6 +117,26 @@ let outer: [Log!]! = []
 }
 assert { outer.map { l => l.msg } == ["outer"] }
 
+# A handle after an emit is its value's: it takes what computing that emits.
+# Parentheses make it the emit's (errors/emit_operand_handle).
+let ticking(msg: String!): Log! emits Tick! {
+  emit Tick(msg.length)
+  Log(msg)
+}
+
+let order: [String!]! = []
+{
+  emit ticking("operand") handle {
+    t: Tick! => order += ["tick ${t.n}"]
+  }
+  (emit Log("emit")) handle {
+    l: Log! => order += ["own ${l.msg}"]
+  }
+} handle {
+  l: Log! => order += ["outer ${l.msg}"]
+}
+assert { order == ["tick 7", "outer operand", "own emit"] }
+
 # `emit` is null, and still a name elsewhere.
 let emit = 1
 assert { emit == 1 }

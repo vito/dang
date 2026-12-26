@@ -1,0 +1,47 @@
+# `emit x handle { … }` handles what computing x emits, and emits the result. A
+# clause that would take the result instead says how to handle the emit.
+type Log {
+  msg: String!
+}
+
+type Tick {
+  n: Int!
+}
+
+let make(msg: String!): Log! emits Tick! {
+  emit Tick(1)
+  Log(msg)
+}
+
+let nothing: Int! emits Log! {
+  emit Log("a") handle {
+    l: Log! => print(l.msg)
+  }
+  1
+}
+
+let others: Int! emits Log! {
+  emit make("a") handle {
+    t: Tick! => print("tick")
+  } handle {
+    l: Log! => print(l.msg)
+  }
+  1
+}
+
+let rescued: Int! emits Log! {
+  emit Log("a") handle {
+    l: Log! => print(l.msg)
+  } rescue {
+    e: Error! => Log(e.message)
+  }
+  1
+}
+
+# Parentheses don't help here: neither the emit nor its value has a Tick.
+let neither: Int! emits Log! {
+  emit Log("a") handle {
+    t: Tick! => print("tick")
+  }
+  1
+}
