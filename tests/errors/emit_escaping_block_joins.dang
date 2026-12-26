@@ -1,0 +1,156 @@
+# Whatever makes one value of several functions, a block that emits may be
+# passed to it only if none of them may store it. The one that may comes last in
+# each of these; emit_escaping_block_branches.dang has both orders.
+type Log {
+  msg: String!
+}
+
+type Button {
+  click(n: Int!): Int! { n }
+
+  onClick(&f(n: Int!): Int!): Button! {
+    self.click = f
+    self
+  }
+
+  same(&f(n: Int!): Int!): Button! {
+    print(f(0))
+    self
+  }
+}
+
+interface Clicky {
+  onClick(&f(n: Int!): Int!): Button!
+}
+
+type Quiet implements Clicky {
+  onClick(&f(n: Int!): Int!): Button! { Button.same(f: &f) }
+}
+
+type Held[a] {
+  value: a
+
+  # Takes any value, a function too, and keeps it.
+  hold(f: a, &done: Boolean! = { true }): Boolean! {
+    self.value = f
+    done
+  }
+}
+
+let button: Button! = Button
+let yes: Boolean! = button.click(1) == 1
+
+let loud(n: Int!): Int! emits Log {
+  emit Log("clicked")
+  n
+}
+
+# a list's elements, and two lists'
+let listed = [&button.same, &button.onClick].map { on =>
+  on { n => loud(n) }
+} handle {
+  l: Log! => print(l.msg)
+}
+let added = ([&button.same] + [&button.onClick]).map { on =>
+  on { n => loud(n) }
+} handle {
+  l: Log! => print(l.msg)
+}
+
+# a map's values
+let mapped = ["a": &button.same, "b": &button.onClick].map { k, on =>
+  on { n => loud(n) }
+} handle {
+  l: Log! => print(l.msg)
+}
+
+# a fallback
+let fallback = (if (yes) { &button.same } else { null }) ?? &button.onClick
+let fellBack = fallback { n => loud(n) } handle {
+  l: Log! => print(l.msg)
+}
+
+# a call's type argument
+let either(x: a, y: a): a { if (yes) { x } else { y } }
+
+let argument = either(&button.same, &button.onClick)
+let argued = argument { n => loud(n) } handle {
+  l: Log! => print(l.msg)
+}
+
+# functions a joined type is made of
+let record = if (yes) { {{on: &button.same}} } else { {{on: &button.onClick}} }
+let recorded = record.on { n => loud(n) } handle {
+  l: Log! => print(l.msg)
+}
+let generic = if (yes) { Held(&button.same) } else { Held(&button.onClick) }
+let genericed = generic.value { n => loud(n) } handle {
+  l: Log! => print(l.msg)
+}
+
+# A generic type's instances for each are told apart.
+let heldSame = Held(&button.same)
+let heldStores = Held(&button.onClick)
+let told = heldStores.value { n => loud(n) } handle {
+  l: Log! => print(l.msg)
+}
+
+# a function known only by its signature
+let clicky: Clicky! = Quiet
+let signature = if (yes) { &button.same } else { &clicky.onClick }
+let signed = signature { n => loud(n) } handle {
+  l: Log! => print(l.msg)
+}
+
+# one taking a value of any type
+let directly(&f(n: Int!): Int!, &done: Boolean! = { true }): Boolean! {
+  f(1) == 1 and done
+}
+
+let ident(n: Int!): Int! { n }
+
+let held = Held(&ident)
+let anything = if (yes) { &directly } else { &held.hold }
+let kept = anything(f: &loud) handle {
+  l: Log! => print(l.msg)
+}
+
+# a builtin, which only calls it, and one that stores it
+type Runs {
+  let run(item: Int!, index: Int!): Int! { item }
+
+  each(&f(item: Int!, index: Int!): Int!): [Int!]! {
+    self.run = &f
+    [run(1, 2)]
+  }
+}
+
+let runs: Runs! = Runs
+let builtin = if (yes) { &[1, 2].map } else { &runs.each }
+let built = builtin { x, i => loud(x) } handle {
+  l: Log! => print(l.msg)
+}
+
+# passed on by the function it's passed to
+let wire(&g(n: Int!): Int!): Button! {
+  let on = if (yes) { &button.same } else { &button.onClick }
+  on { n => g(n) }
+}
+
+let wired = wire { n => loud(n) } handle {
+  l: Log! => print(l.msg)
+}
+
+# What a stored block may not do otherwise, it may not do here either.
+let writes: Int! {
+  let total = 0
+  let on = if (yes) { &button.same } else { &button.onClick }
+  on { n => total += n }
+  total
+}
+
+let returns: Int! {
+  let on = if (yes) { &button.same } else { &button.onClick }
+  on { n => return n }
+  0
+}

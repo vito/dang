@@ -1,0 +1,111 @@
+# A binding, field or type argument keeps the type of the function it was made
+# with, so putting one there that may store its block counts for whatever is
+# called through it. It doesn't for calls of the first itself.
+type Log {
+  msg: String!
+}
+
+type Button {
+  click(n: Int!): Int! { n }
+
+  onClick(&f(n: Int!): Int!): Button! {
+    self.click = f
+    self
+  }
+
+  same(&f(n: Int!): Int!): Button! {
+    print(f(0))
+    self
+  }
+}
+
+type Held[a] {
+  value: a
+
+  hold(x: a): Held[a]! {
+    self.value = x
+    self
+  }
+}
+
+let button: Button! = Button
+
+type Field {
+  pub on = &button.same
+}
+
+let loud(n: Int!): Int! emits Log {
+  emit Log("clicked")
+  n
+}
+
+let local: Button! {
+  let on = &button.same
+  on = &button.onClick
+  on { n => loud(n) } handle {
+    l: Log! => print(l.msg)
+  }
+}
+
+let appended: [Button!]! {
+  let ons = [&button.same]
+  ons += [&button.onClick]
+  ons.map { on => on { n => loud(n) } } handle {
+    l: Log! => print(l.msg)
+  }
+}
+
+let assigned: [Button!]! {
+  let ons = [&button.same]
+  ons = [&button.onClick]
+  ons.map { on => on { n => loud(n) } } handle {
+    l: Log! => print(l.msg)
+  }
+}
+
+let instance: Button! {
+  let held = Held(&button.same)
+  held = Held(&button.onClick)
+  held.value { n => loud(n) } handle {
+    l: Log! => print(l.msg)
+  }
+}
+
+let field = Field(on: &button.onClick).on { n => loud(n) } handle {
+  l: Log! => print(l.msg)
+}
+
+let argument = Held(&button.same).hold(&button.onClick).value { n =>
+  loud(n)
+} handle {
+  l: Log! => print(l.msg)
+}
+
+# the first a builtin, which has no way to store it
+type Runs {
+  let run(item: Int!, index: Int!): Int! { item }
+
+  each(&f(item: Int!, index: Int!): Int!): [Int!]! {
+    self.run = &f
+    [run(1, 2)]
+  }
+}
+
+let runs: Runs! = Runs
+
+let builtin: [Int!]! {
+  let on = &[1, 2].map
+  on = &runs.each
+  on { x, i => loud(x) } handle {
+    l: Log! => print(l.msg)
+  }
+}
+
+let safe = button.same { n => loud(n) } handle {
+  l: Log! => print(l.msg)
+}
+
+print(
+  (appended + assigned + [local, instance, field, argument, safe]).map { b => b.click(1) },
+)
+print(builtin)

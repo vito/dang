@@ -451,10 +451,11 @@ func (ntv NullableTypeVariable) Format(s fmt.State, c rune) {
 // Effect is an opaque annotation on a function type describing what calling
 // the function may do besides producing its result (e.g. which shared state it
 // may write). hm never interprets it: substitution, normalization and
-// unification carry it along untouched, and Eq ignores it. The host language
-// owns its meaning and solves effect constraints itself, after inference,
-// because effects of hoisted declarations are not known yet when their call
-// sites are unified.
+// unification carry it along untouched, Eq ignores it, and joining two types
+// has the host join theirs (see JoinableEffect). The host language owns its
+// meaning and solves effect constraints itself, after inference, because
+// effects of hoisted declarations are not known yet when their call sites are
+// unified.
 type Effect interface {
 	EffectName() string
 }

@@ -458,6 +458,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		if scheme, has := argRecord.SchemeOf(k); has {
 			paramType, _ := scheme.Type()
 			effectArg(ctx, env, calleeNameOf(c.Fun), paramType, argType, arg.Value)
+			noteReplaced(ctx, k, uncoerced(arg.Value), paramType, argType)
 			co, _ := coerced.(*Coerce)
 			fits = append(fits, argFit{key: k, value: uncoerced(arg.Value), have: argType, want: paramType, coerce: co, subs: subs})
 		}
@@ -5119,6 +5120,7 @@ func substituteTypeVar(t hm.Type, tv hm.TypeVariable, replacement hm.Type) hm.Ty
 			newFnType.SetBlock(newBlockType)
 			newFnType.SetBlockOptional(typ.BlockOptional())
 		}
+		newFnType.SetEffect(typ.Effect())
 		return newFnType
 	case *RecordType:
 		newRec := NewRecordType(typ.Named)

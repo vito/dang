@@ -1,0 +1,92 @@
+7 inference errors:
+
+Error 1:
+[1m[31mError:[0m `on` may be replaced with `onClick`, where `Button.onClick` stores, returns, or collects `f`, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/emit_replaced_function.dang:74:43[0m
+ [2m    |[0m
+ [2m 72 | }[0m
+ [2m 73 | [0m
+ [2m[34m[1m 74 | [0mlet field = Field(on: &button.onClick).on { n => loud(n) } handle {
+[2m                                                 [31m^^^^^^^^^^^^^^^^[0m
+ [2m 75 |   l: Log! => print(l.msg)[0m
+ [2m 76 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `x` may be replaced with `onClick`, where `Button.onClick` stores, returns, or collects `f`, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/emit_replaced_function.dang:78:63[0m
+ [2m    |[0m
+ [2m 76 | }[0m
+ [2m 77 | [0m
+ [2m[34m[1m 78 | [0mlet argument = Held(&button.same).hold(&button.onClick).value { n =>
+[2m                                                                     [31m^^^^^^[0m
+ [2m 79 |   loud(n)[0m
+ [2m 80 | } handle {[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m `on` may be replaced with `onClick`, where `Button.onClick` stores, returns, or collects `f`, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/emit_replaced_function.dang:45:6[0m
+ [2m    |[0m
+ [2m 43 |   let on = &button.same[0m
+ [2m 44 |   on = &button.onClick[0m
+ [2m[34m[1m 45 | [0m  on { n => loud(n) } handle {
+[2m            [31m^^^^^^^^^^^^^^^^[0m
+ [2m 46 |     l: Log! => print(l.msg)[0m
+ [2m 47 |   }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m `ons` may be replaced with `[&button.onClick]`, where `Button.onClick` stores, returns, or collects `f`, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/emit_replaced_function.dang:53:22[0m
+ [2m    |[0m
+ [2m 51 |   let ons = [&button.same][0m
+ [2m 52 |   ons += [&button.onClick][0m
+ [2m[34m[1m 53 | [0m  ons.map { on => on { n => loud(n) } } handle {
+[2m                            [31m^^^^^^^^^^^^^^^^[0m
+ [2m 54 |     l: Log! => print(l.msg)[0m
+ [2m 55 |   }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m `ons` may be replaced with `[&button.onClick]`, where `Button.onClick` stores, returns, or collects `f`, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/emit_replaced_function.dang:61:22[0m
+ [2m    |[0m
+ [2m 59 |   let ons = [&button.same][0m
+ [2m 60 |   ons = [&button.onClick][0m
+ [2m[34m[1m 61 | [0m  ons.map { on => on { n => loud(n) } } handle {
+[2m                            [31m^^^^^^^^^^^^^^^^[0m
+ [2m 62 |     l: Log! => print(l.msg)[0m
+ [2m 63 |   }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m `value` may be replaced with `onClick`, where `Button.onClick` stores, returns, or collects `f`, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/emit_replaced_function.dang:69:14[0m
+ [2m    |[0m
+ [2m 67 |   let held = Held(&button.same)[0m
+ [2m 68 |   held = Held(&button.onClick)[0m
+ [2m[34m[1m 69 | [0m  held.value { n => loud(n) } handle {
+[2m                    [31m^^^^^^^^^^^^^^^^[0m
+ [2m 70 |     l: Log! => print(l.msg)[0m
+ [2m 71 |   }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m `on` may be replaced with `each`, where `Runs.each` stores, returns, or collects `f`, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/emit_replaced_function.dang:99:6[0m
+ [2m    |[0m
+ [2m 97 |   let on = &[1, 2].map[0m
+ [2m 98 |   on = &runs.each[0m
+ [2m[34m[1m 99 | [0m  on { x, i => loud(x) } handle {
+[2m            [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m100 |     l: Log! => print(l.msg)[0m
+ [2m101 |   }[0m
+ [2m    |[0m
+
