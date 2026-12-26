@@ -481,8 +481,8 @@ func checkEscapeEmits(ctx context.Context, node Node, name string, t hm.Type) er
 		return nil
 	}
 	return reportEffectError(ctx, NewInferError(fmt.Errorf(
-		"`%s` emits %s, so it can only be called, not used as a value, which may run after any handler around it is gone; %s, or use a function that handles what it emits",
-		name, showRow(row), callInstead(node, t)), node))
+		"Cannot capture `%[1]s`: it emits `%[2]s` and could run after the handler is gone. Call `%[1]s` directly or capture a function that handles `%[2]s` itself.",
+		name, showRow(row)), node))
 }
 
 // rowMisfit is solveImplementation's error for a type a method may emit that

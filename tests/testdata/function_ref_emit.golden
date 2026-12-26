@@ -1,7 +1,7 @@
 13 inference errors:
 
 Error 1:
-[1m[31mError:[0m `loud` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => loud(n) }`), or use a function that handles what it emits
+[1m[31mError:[0m Cannot capture `loud`: it emits `Log` and could run after the handler is gone. Call `loud` directly or capture a function that handles `Log` itself.
   [2m[34m--> errors/function_ref_emit.dang:41:15[0m
  [2m    |[0m
  [2m 39 | [0m
@@ -14,7 +14,7 @@ Error 1:
 
 
 Error 2:
-[1m[31mError:[0m `loud` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => loud(n) }`), or use a function that handles what it emits
+[1m[31mError:[0m Cannot capture `loud`: it emits `Log` and could run after the handler is gone. Call `loud` directly or capture a function that handles `Log` itself.
   [2m[34m--> errors/function_ref_emit.dang:43:19[0m
  [2m    |[0m
  [2m 41 |   let saved = &loud[0m
@@ -27,7 +27,7 @@ Error 2:
 
 
 Error 3:
-[1m[31mError:[0m `loud` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => loud(n) }`), or use a function that handles what it emits
+[1m[31mError:[0m Cannot capture `loud`: it emits `Log` and could run after the handler is gone. Call `loud` directly or capture a function that handles `Log` itself.
   [2m[34m--> errors/function_ref_emit.dang:44:19[0m
  [2m    |[0m
  [2m 42 |   saved(1)[0m
@@ -40,7 +40,7 @@ Error 3:
 
 
 Error 4:
-[1m[31mError:[0m `emits` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => Button.emits(n) }`), or use a function that handles what it emits
+[1m[31mError:[0m Cannot capture `emits`: it emits `Log` and could run after the handler is gone. Call `emits` directly or capture a function that handles `Log` itself.
   [2m[34m--> errors/function_ref_emit.dang:45:19[0m
  [2m    |[0m
  [2m 43 |   each([1, 2], f: &loud)[0m
@@ -53,7 +53,7 @@ Error 4:
 
 
 Error 5:
-[1m[31mError:[0m `loud` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => loud(n) }`), or use a function that handles what it emits
+[1m[31mError:[0m Cannot capture `loud`: it emits `Log` and could run after the handler is gone. Call `loud` directly or capture a function that handles `Log` itself.
   [2m[34m--> errors/function_ref_emit.dang:46:4[0m
  [2m    |[0m
  [2m 44 |   each([1, 2], f: loud)[0m
@@ -66,7 +66,7 @@ Error 5:
 
 
 Error 6:
-[1m[31mError:[0m `loud` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => loud(n) }`), or use a function that handles what it emits
+[1m[31mError:[0m Cannot capture `loud`: it emits `Log` and could run after the handler is gone. Call `loud` directly or capture a function that handles `Log` itself.
   [2m[34m--> errors/function_ref_emit.dang:47:9[0m
  [2m    |[0m
  [2m 45 |   each([1, 2], f: &Button.emits)[0m
@@ -79,7 +79,7 @@ Error 6:
 
 
 Error 7:
-[1m[31mError:[0m `loud` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => loud(n) }`), or use a function that handles what it emits
+[1m[31mError:[0m Cannot capture `loud`: it emits `Log` and could run after the handler is gone. Call `loud` directly or capture a function that handles `Log` itself.
   [2m[34m--> errors/function_ref_emit.dang:48:25[0m
  [2m    |[0m
  [2m 46 |   [&loud][0m
@@ -92,7 +92,7 @@ Error 7:
 
 
 Error 8:
-[1m[31mError:[0m `loud` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => loud(n) }`), or use a function that handles what it emits
+[1m[31mError:[0m Cannot capture `loud`: it emits `Log` and could run after the handler is gone. Call `loud` directly or capture a function that handles `Log` itself.
   [2m[34m--> errors/function_ref_emit.dang:50:18[0m
  [2m    |[0m
  [2m 48 |   Putter(&quiet).put(x: &loud)[0m
@@ -105,7 +105,7 @@ Error 8:
 
 
 Error 9:
-[1m[31mError:[0m `emits` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => button.emits(n) }`), or use a function that handles what it emits
+[1m[31mError:[0m Cannot capture `emits`: it emits `Log` and could run after the handler is gone. Call `emits` directly or capture a function that handles `Log` itself.
   [2m[34m--> errors/function_ref_emit.dang:51:18[0m
  [2m    |[0m
  [2m 49 |   let button = Button[0m
@@ -118,7 +118,7 @@ Error 9:
 
 
 Error 10:
-[1m[31mError:[0m `shout` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => shout(n) }`), or use a function that handles what it emits
+[1m[31mError:[0m Cannot capture `shout`: it emits `Log` and could run after the handler is gone. Call `shout` directly or capture a function that handles `Log` itself.
   [2m[34m--> errors/function_ref_emit.dang:53:5[0m
  [2m    |[0m
  [2m 51 |   button.click = button.emits[0m
@@ -131,7 +131,7 @@ Error 10:
 
 
 Error 11:
-[1m[31mError:[0m `add` writes `total`, which is declared outside it, so it can only be called, not used as a value, which may outlive `total`; call it in a block instead (`{ n => add(n) }`)
+[1m[31mError:[0m Cannot capture `add`: it writes to `total` outside the function. Call `add` directly instead.
   [2m[34m--> errors/function_ref_emit.dang:67:19[0m
  [2m    |[0m
  [2m 65 |   }[0m
@@ -144,7 +144,7 @@ Error 11:
 
 
 Error 12:
-[1m[31mError:[0m `add` writes `total`, which is declared outside it, so it can only be called, not used as a value, which may outlive `total`; call it in a block instead (`{ n => add(n) }`)
+[1m[31mError:[0m Cannot capture `add`: it writes to `total` outside the function. Call `add` directly instead.
   [2m[34m--> errors/function_ref_emit.dang:68:19[0m
  [2m    |[0m
  [2m 66 |   each([1, 2]) { n => add(n) }[0m
@@ -157,7 +157,7 @@ Error 12:
 
 
 Error 13:
-[1m[31mError:[0m `add` writes `total`, which is declared outside it, so it can only be called, not used as a value, which may outlive `total`; call it in a block instead (`{ n => add(n) }`)
+[1m[31mError:[0m Cannot capture `add`: it writes to `total` outside the function. Call `add` directly instead.
   [2m[34m--> errors/function_ref_emit.dang:69:15[0m
  [2m    |[0m
  [2m 67 |   each([1, 2], f: &add)[0m

@@ -316,7 +316,7 @@ counted.hello = &count
 - a captured ref must still satisfy the target's block-parameter signature
 - a method ref is lexical: wherever it is stored or called from, it runs against the `self` where it was written, never the caller's — see [#lexical-scope]
 - inside a method, `&helper` and `&self.helper` read `self` when called, so they see field writes made after the ref was taken; a ref through any other receiver (`&r.helper`) holds that value, since values are immutable
-- a nested function that writes outside itself, or a function that emits, can be called but not referred to, even to pass it straight on; call it in a block instead, `{ x => bump(x) }` — see [#impure-closures]. Named functions and methods only write their own copy of `self`, so refs to them can go anywhere unless they emit
+- a nested function that writes outside itself, or a function that emits, can be called but not referred to, even to pass it straight on. A block passed to a function that only calls it can call them, as in `items.each { x => bump(x) }` — see [#impure-closures]. Named functions and methods only write their own copy of `self`, so refs to them can go anywhere unless they emit
 - a ref can hold any function, so a block passed to one can't write outside itself, emit, or `return` out of itself, though it could when passed to the function by name
 
 ### Nested functions

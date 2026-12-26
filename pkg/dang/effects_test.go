@@ -922,7 +922,31 @@ func TestClosureEscapes(t *testing.T) {
 					f(1)
 				}
 			`,
-			want: "`bump` writes `n`, which is declared outside it, so it can only be called, not used as a value",
+			want: "Cannot capture `bump`: it writes to `n` outside the function. Call `bump` directly instead.",
+		},
+		{
+			name: "nested function with several writes stored in a let",
+			src: `
+				run: Int! {
+					let n = 0
+					let calls = 0
+					bump(x: Int!): Int! { n += x; n }
+					count(x: Int!): Int! { calls += 1; bump(x) }
+					let f = &count
+					0
+				}
+			`,
+			want: "Cannot capture `count`: it writes to `calls`, `n` (via `bump`) outside the function. Call `count` directly instead.",
+		},
+		{
+			name: "nested function with several emits stored in a let",
+			src: `
+				type Log { msg: String! }
+				type Tick { n: Int! }
+				let loud(x: Int!): Int! emits Log | Tick { emit Log("x"); emit Tick(x); x }
+				let f = &loud
+			`,
+			want: "Cannot capture `loud`: it emits `Log | Tick` and could run after the handler is gone. Call `loud` directly or capture a function that handles `Log | Tick` itself.",
 		},
 		{
 			name: "impure nested function returned from a block",
@@ -934,7 +958,7 @@ func TestClosureEscapes(t *testing.T) {
 					0
 				}
 			`,
-			want: "`bump` writes `n`",
+			want: "Cannot capture `bump`: it writes to `n`",
 		},
 		{
 			name: "impure nested function passed straight to a call",
@@ -946,7 +970,7 @@ func TestClosureEscapes(t *testing.T) {
 					call { x => bump(x) } + call(f: &bump)
 				}
 			`,
-			want: "`bump` writes `n`",
+			want: "Cannot capture `bump`: it writes to `n`",
 		},
 		{
 			name: "impure nested function a block ends with",
@@ -957,7 +981,7 @@ func TestClosureEscapes(t *testing.T) {
 					0
 				}
 			`,
-			want: "`bump` writes `n`",
+			want: "Cannot capture `bump`: it writes to `n`",
 		},
 		{
 			name: "pure nested function a block ends with",
@@ -977,7 +1001,7 @@ func TestClosureEscapes(t *testing.T) {
 					0
 				}
 			`,
-			want: "`bump` writes `n`",
+			want: "Cannot capture `bump`: it writes to `n`",
 		},
 		{
 			name: "transitively impure nested function",
@@ -990,7 +1014,7 @@ func TestClosureEscapes(t *testing.T) {
 					f(1)
 				}
 			`,
-			want: "`twice` writes `n` (via `bump`)",
+			want: "Cannot capture `twice`: it writes to `n` (via `bump`)",
 		},
 		{
 			name: "pure nested function stored",
@@ -1014,7 +1038,7 @@ func TestClosureEscapes(t *testing.T) {
 					}
 				}
 			`,
-			want: "`bump` writes `total`",
+			want: "Cannot capture `bump`: it writes to `total`",
 		},
 		{
 			name: "impure block passed to a storing method",
@@ -1166,7 +1190,7 @@ func TestClosureEscapes(t *testing.T) {
 					f(1)
 				}
 			`,
-			want: "`bump` writes `n`",
+			want: "Cannot capture `bump`: it writes to `n`",
 		},
 		{
 			name: "impure closure in a record",
@@ -1178,7 +1202,7 @@ func TestClosureEscapes(t *testing.T) {
 					0
 				}
 			`,
-			want: "`bump` writes `n`",
+			want: "Cannot capture `bump`: it writes to `n`",
 		},
 		{
 			name: "nested function closing over an escaping block parameter",

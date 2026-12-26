@@ -147,6 +147,21 @@ func (e *Effect) describeWrites(self string) string {
 	return fmt.Sprintf("writes `%s`", t.name)
 }
 
+// listWrites lists every binding closure self writes outside it, and through
+// which other closure.
+func (e *Effect) listWrites(self string) string {
+	var writes []string
+	for t, via := range e.targets {
+		w := fmt.Sprintf("`%s`", t.name)
+		if via != "" && via != self {
+			w += fmt.Sprintf(" (via `%s`)", via)
+		}
+		writes = append(writes, w)
+	}
+	sort.Strings(writes)
+	return strings.Join(dedupeSorted(writes), ", ")
+}
+
 // effectOf returns the effect annotation of a function type, if any.
 func effectOf(t hm.Type) *Effect {
 	ft := fnTypeOf(t)
@@ -520,36 +535,14 @@ func checkEscape(ctx context.Context, node Node, name string, t hm.Type) error {
 	}
 	eff.escaped = true
 	if eff.impure() {
-		target, _ := eff.firstTarget()
 		return reportEffectError(ctx, NewInferError(fmt.Errorf(
-			"`%s` %s, which is declared outside it, so it can only be called, not used as a value, which may outlive `%s`; %s",
-			name, eff.describeWrites(name), target.name, callInstead(node, t)), node))
+			"Cannot capture `%s`: it writes to %s outside the function. Call `%s` directly instead.",
+			name, eff.listWrites(name), name), node))
 	}
 	for p := range eff.params {
 		requirePure(p, false, fmt.Sprintf("`%s`, used as a value, calls `%s`", name, p.name))
 	}
 	return nil
-}
-
-// callInstead is what to do with a function of type t that can't be the value
-// node makes it.
-func callInstead(node Node, t hm.Type) string {
-	if ref, ok := node.(*FunctionRef); ok {
-		node = ref.Expr
-	}
-	call := strings.TrimSpace(Format(node))
-	if strings.Contains(call, "\n") || slices.ContainsFunc(fnParams(t), func(p *hm.FunctionType) bool { return p != nil }) {
-		return "call it instead"
-	}
-	if rec, ok := fnTypeOf(t).Arg().(*RecordType); ok && len(rec.Fields) > 0 {
-		var names []string
-		for _, field := range rec.Fields {
-			names = append(names, field.Key)
-		}
-		args := strings.Join(names, ", ")
-		call = fmt.Sprintf("%s => %s(%s)", args, call, args)
-	}
-	return fmt.Sprintf("call it in a block instead (`{ %s }`)", call)
 }
 
 // requirePure records that parameter p must be bound to a pure function:
