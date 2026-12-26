@@ -56,4 +56,15 @@ assert { GraphQL.send(m)!.age == 30 }
 		`query Query($v0: ID!) { f0: user(id: $v0) { name } }`,
 		`mutation Mutation($v0: ID!, $v1: UpdateUserInput!) { f0: updateUser(id: $v0, input: $v1) { age } }`,
 	}, queries)
+
+	// An argument is evaluated where the block is, so what it calls runs then,
+	// once, whatever it fetches: the block's own operation isn't sent.
+	queries = runRecordingQueries(ctx, t, `
+let idOf(u: User!): ID! { u.id }
+let john = primaryUser
+let q = GraphQL.query { user(id: idOf(john)).{{name}} }
+assert { q.variables == "{\"v0\":\"User:1\"}" }
+assert { q.document != "" }
+`)
+	require.Equal(t, []string{`query Query {primaryUser{id}}`}, queries)
 }

@@ -260,7 +260,7 @@ q.document
 
 - the body is a **selection from an import**, `Demo.{{ ... }}`, whose fields are the import's root fields, and where named fragments on its `Query` type spread; a **chain** from a root field to a selection or a leaf, `user(id: x).{{ name }}`; or a **record** of those
 - every root field is a field of **one document**, aliased `f0`, `f1`, …, so the query is one request
-- arguments are ordinary expressions, evaluated when the block is, and sent as **variables**: the document is the same every time
+- arguments are ordinary expressions, evaluated when the block is, and sent as **variables**: the document is the same every time. One written to read GraphQL, `user(id: held.id)`, is a compile error, but what it calls isn't looked into: a function of yours that fetches (`user(id: idOf(held))`) sends its own request when the block is evaluated, before the query is
 - arguments are **data**, not GraphQL objects: a field whose `ID` argument the schema reads as an object (`@expectedType`) takes one in an ordinary call, which fetches its ID, but not in a block. Nor does a block take an input object whose type has such a field, at any depth, even one left out or null: the schema's parameter decides, not the value. All it takes for either is an argument written as `null` or `[]`, not a local holding one
 - it only describes: computing with the data in it (`users.{{ name }}.length`), statements, and an object without a selection are compile errors
 - a `GraphQL.Query` holds its `api` (the import), `document`, `variables` (JSON), the `request` a host sends, and `decode(response)`, which makes its data of a response, raising a `GraphQLError` for an error in it
@@ -270,6 +270,24 @@ q.document
 ```dang
 GraphQL.run(q).users.map { u => u.name }
 ```
+
+A query isn't its data, so nothing reads one as data: showing it (`print`,
+`toString`, interpolation, `List.join`), comparing it with `==` or `!=`, and
+encoding it (`JSON.encode`, `YAML.encode`, `TOML.encode`) are compile errors:
+
+```dang-failure
+"fetched: ${q}"
+```
+
+So is reading what holds one, in a list, a map, a record, a union, or a field
+of a type or an interface; text shows no `let` field, so one there doesn't
+count for it. Run the query, or read the member you mean, `q.document` or
+`q.request`. Testing for null with `== null` is fine, and so are storing one and
+passing it.
+
+Where the checker can't see that a value is a query, as in a function generic
+over it, its text is `<GraphQL.Query>` and encoding it raises: its request,
+which has the arguments' values, is only ever read by name.
 
 ## Lists of objects
 
@@ -349,8 +367,8 @@ let touched = Mutation.touchNode(id: "User:1")
 - what a selection off a mutation selects is data all the way down: a field of an object type needs a selection of its own (`.{{ id, author.{{ name }} }}`), and an interface or union result selects each type's fields with inline fragments (`.{{ ... on User {{ name }}, ... on Post {{ title }} }}`), which `case` then matches
 - the same holds for a selection of the `Mutation`'s fields, `Demo.Mutation.{{ ... }}`; the import's `Mutation` itself, and a field of it not called, can't be held either
 - a lazy inline fragment (`... on Post`, no fields) narrows to an object, so it can't be used off a mutation, even selected from: it asks for the type with a request of its own, which would send the mutation. Select the fields it needs, `.{{ ... on Post {{ title }} }}`
-- a result that is null, or a nullable field selected through, makes the data selected `null`, as a query's does. A `!` asserts it, after the selection, `Mutation.f(x).{{ name }}!`, or directly before it, `Mutation.f(x)!.{{ name }}`, which reads the same: inside the chain, the `!` asserts where the chain ends, so `Mutation.f(x)!.name` is `Mutation.f(x).name!`, one request. A `!` with no selection after it holds the object, and so does one in parentheses, `(Mutation.f(x)!).name`, or a `??`
-- an `ID` that the schema reads as an object (`@expectedType`) is a leaf: the mutation answers it once, and the object is loaded by that ID, so it may be held
+- a result that is null, or a nullable field selected through, makes the data selected `null`, as a query's does. A `!` asserts it, after the selection, `Mutation.f(x).{{ name }}!`, or directly before it, `Mutation.f(x)!.{{ name }}`, which reads the same: inside the chain, the `!` asserts where the chain ends, so `Mutation.f(x)!.name` is `Mutation.f(x).name!`, one request. It asserts the data too, then: `Mutation.f(x)!.age ?? 0` raises for a null `age`, when the mutation has run already, and never comes to the `0`; without the `!`, `Mutation.f(x).age ?? 0` is `0`. A `!` with no selection after it holds the object, and so does one in parentheses, `(Mutation.f(x)!).name`, or a `??`
+- an `ID` that the schema reads as an object (`@expectedType`) is a leaf: the mutation answers it once, and the object is loaded by that ID, so it may be held. The mutation ends there: what follows is read by queries, so `Mutation.f(x).sync.manager` may be held as well, and a `!` before the ID asserts the ID and nothing after it: `Mutation.f(x)!.sync.age ?? 0` is `0` for a null `age`
 - to describe a mutation now and send it later, once, use a mutation block, below
 
 ### Mutation blocks {#mutation-blocks}
@@ -370,7 +388,7 @@ touch.document
 
 - the body is a **chain** from a field of the import's `Mutation` to a selection or a leaf, `Mutation.deleteUser(id: x)`; a **selection** of its fields, `Demo.Mutation.{{ ... }}`; or a **record** of those. Several fields are one document and one request, which the server runs in order
 - arguments are ordinary expressions, evaluated when the block is, and sent as **variables**, as a query block's are
-- a `GraphQL.Mutation` has a `GraphQL.Query`'s members (`api`, `document`, `variables`, `request`, `decode`) and is a **different type**: a query may be sent again, refetched or cached, and a mutation may not, so nothing that takes a `Query` accepts a `Mutation`, nor the reverse
+- a `GraphQL.Mutation` has a `GraphQL.Query`'s members (`api`, `document`, `variables`, `request`, `decode`), can't be read as data either, and is a **different type**: a query may be sent again, refetched or cached, and a mutation may not, so nothing that takes a `Query` accepts a `Mutation`, nor the reverse
 - the two blocks don't mix: a query's root field in a mutation block, and a mutation in a query block, are compile errors that name the other block
 - no type is both: `GraphQL.run` takes a `Query` and `GraphQL.send` a `Mutation`, and each refuses the other's, naming the one to use: `GraphQL.run(touch)` is `cannot use GraphQL.Mutation[…]! as GraphQL.Query[r]!: a mutation is not a query, … a mutation is sent once, by GraphQL.send or a host`. Nor do they join into a union: a list literal of a query and a mutation, and an `if`, `case` or `rescue` whose arms are one and the other, are compile errors, `no common type between …`
 - a `Query` or a `Mutation` whose value goes nowhere does nothing, so it is a compile error: a statement, the tail of an `if`, `case`, `rescue` or block used as one, a block `each` runs, a `let` nothing in its block reads. `GraphQL.mutation { ... }` on a line of its own is `this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, GraphQL.send(...)`. What the REPL shows is used: each form of an entry at the prompt, the last of a docs example

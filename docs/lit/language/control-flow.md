@@ -237,8 +237,9 @@ usual nullable fallthrough applies — `pet` is a `Cat`, so this is `null`:
 case (pet) { d: Dog! => d.name }
 ```
 
-Where the case's value goes nowhere, leaving a member out is an error that
-names it, since a `Cat` would do nothing there:
+Where the case's value goes nowhere, as a statement or in the block of `each` or
+`loop`, leaving a member out is an error that names it, since a `Cat` would do
+nothing there:
 
 ```dang-failure
 [pet].each { p =>
