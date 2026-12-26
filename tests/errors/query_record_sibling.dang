@@ -1,0 +1,69 @@
+# A record's fields in a query or mutation block are the response's, and its
+# arguments are evaluated before there is one: a name can't be of a field, even
+# where a name outside the block is there to be read instead.
+import Test
+
+# With an `id` outside, of the field's type.
+outer(id: ID!, name: String!): Boolean! {
+  GraphQL.send(
+    GraphQL.mutation {
+      {{
+        id: Mutation.createUser(input: CreateUserInput(name: name, email: "e")).id,
+        gone: Mutation.deleteUser(id: id)
+      }}
+    },
+  ).gone
+}
+
+# Of another type.
+other(n: Int!): String! {
+  GraphQL.run(GraphQL.query { {{n: hello(name: "a"), m: hello(name: n)}} }).m
+}
+
+# With none.
+none: String! {
+  GraphQL.run(
+    GraphQL.query { {{first: hello(name: "a"), m: hello(name: first)}} },
+  ).m
+}
+
+# In a record around the argument's.
+nested(id: ID!): String! {
+  GraphQL.run(
+    GraphQL.query { {{id: primaryUser.id, more: {{name: user(id: id).name}}}} },
+  ).more.name ?? ""
+}
+
+# Within an expression, and a selection's arguments, before the field or after.
+within(id: ID!): String! {
+  GraphQL.run(
+    GraphQL.query { {{id: primaryUser.id, m: hello(name: "it is ${id}")}} },
+  ).m
+}
+
+before(id: ID!): Boolean! {
+  GraphQL.run(
+    GraphQL.query {
+      {{
+        found: Test.{{user(id: id).{{name}}}},
+        id: primaryUser.id
+      }}
+    },
+  ).found.user == null
+}
+
+after(id: ID!): Boolean! {
+  GraphQL.run(
+    GraphQL.query {
+      {{
+        id: primaryUser.id,
+        found: Test.{{user(id: id).{{name}}}}
+      }}
+    },
+  ).found.user == null
+}
+
+# What a field selects from is no field of the record either.
+start: Int! {
+  GraphQL.run(GraphQL.query { {{users: users.{{name}}, again: users.{{id}}}} }).again.length
+}

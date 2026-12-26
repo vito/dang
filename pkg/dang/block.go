@@ -728,7 +728,7 @@ func (o *ObjectLiteral) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 			}
 		}
 		// Fields evaluate concurrently (see fields_purity.go).
-		fieldCtx := withFieldFrame(ctx, mod)
+		fieldCtx := withinQueryRecord(withFieldFrame(ctx, mod), o, mod, field)
 		if _, err := field.Infer(fieldCtx, inferTypeScope, fresh); err != nil {
 			var inferErr *InferError
 			if input != nil && errors.As(err, &inferErr) {

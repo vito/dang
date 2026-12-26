@@ -1440,6 +1440,9 @@ var _ Evaluator = (*Symbol)(nil)
 
 func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(s, func() (hm.Type, error) {
+		if err := checkQueryRecordName(ctx, env, s.Name); err != nil {
+			return nil, err
+		}
 		if isPending(env, s.Name) {
 			// Its declaration has no type yet. No enum value or import of
 			// that name is what evaluation would read.
@@ -4821,7 +4824,7 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		b.query = nil
 		if isQuery {
 			// No hint: the body's type is the data's.
-			bodyCtx = withinQueryBlock(bodyCtx)
+			bodyCtx = withQueryBody(withinQueryBlock(bodyCtx), b.BodyNode, isMutation)
 		} else if b.ExpectedReturnType != nil && concreteHint(b.ExpectedReturnType) {
 			bodyCtx = withExpectedType(bodyCtx, b.BodyNode, b.ExpectedReturnType)
 		} else if b.resultHint != nil {

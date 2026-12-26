@@ -1,0 +1,105 @@
+8 inference errors:
+
+Error 1:
+[1m[31mError:[0m `id` is a field of this mutation block's record, whose data isn't there until the mutation is answered: to mean the `id` outside the block, rename the field; to use the field's data, send it in a mutation of its own first
+  [2m[34m--> errors/query_record_sibling.dang:12:39[0m
+ [2m    |[0m
+ [2m 10 |       {{[0m
+ [2m 11 |         id: Mutation.createUser(input: CreateUserInput(name: name, email: "e")).id,[0m
+ [2m[34m[1m 12 | [0m        gone: Mutation.deleteUser(id: id)
+[2m                                             [31m^^[0m
+ [2m 13 |       }}[0m
+ [2m 14 |     },[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `n` is a field of this query block's record, whose data isn't there until the query is answered: to mean the `n` outside the block, rename the field; to use the field's data, fetch it in a query of its own first
+  [2m[34m--> errors/query_record_sibling.dang:20:69[0m
+ [2m    |[0m
+ [2m 18 | # Of another type.[0m
+ [2m 19 | other(n: Int!): String! {[0m
+ [2m[34m[1m 20 | [0m  GraphQL.run(GraphQL.query { {{n: hello(name: "a"), m: hello(name: n)}} }).m
+[2m                                                                           [31m^[0m
+ [2m 21 | }[0m
+ [2m 22 | [0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m `first` is a field of this query block's record, whose data isn't there until the query is answered: to mean the `first` outside the block, rename the field; to use the field's data, fetch it in a query of its own first
+  [2m[34m--> errors/query_record_sibling.dang:26:63[0m
+ [2m    |[0m
+ [2m 24 | none: String! {[0m
+ [2m 25 |   GraphQL.run([0m
+ [2m[34m[1m 26 | [0m    GraphQL.query { {{first: hello(name: "a"), m: hello(name: first)}} },
+[2m                                                                     [31m^^^^^[0m
+ [2m 27 |   ).m[0m
+ [2m 28 | }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m `id` is a field of this query block's record, whose data isn't there until the query is answered: to mean the `id` outside the block, rename the field; to use the field's data, fetch it in a query of its own first
+  [2m[34m--> errors/query_record_sibling.dang:33:66[0m
+ [2m    |[0m
+ [2m 31 | nested(id: ID!): String! {[0m
+ [2m 32 |   GraphQL.run([0m
+ [2m[34m[1m 33 | [0m    GraphQL.query { {{id: primaryUser.id, more: {{name: user(id: id).name}}}} },
+[2m                                                                        [31m^^[0m
+ [2m 34 |   ).more.name ?? ""[0m
+ [2m 35 | }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m `id` is a field of this query block's record, whose data isn't there until the query is answered: to mean the `id` outside the block, rename the field; to use the field's data, fetch it in a query of its own first
+  [2m[34m--> errors/query_record_sibling.dang:40:67[0m
+ [2m    |[0m
+ [2m 38 | within(id: ID!): String! {[0m
+ [2m 39 |   GraphQL.run([0m
+ [2m[34m[1m 40 | [0m    GraphQL.query { {{id: primaryUser.id, m: hello(name: "it is ${id}")}} },
+[2m                                                                         [31m^^[0m
+ [2m 41 |   ).m[0m
+ [2m 42 | }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m `id` is a field of this query block's record, whose data isn't there until the query is answered: to mean the `id` outside the block, rename the field; to use the field's data, fetch it in a query of its own first
+  [2m[34m--> errors/query_record_sibling.dang:48:32[0m
+ [2m    |[0m
+ [2m 46 |     GraphQL.query {[0m
+ [2m 47 |       {{[0m
+ [2m[34m[1m 48 | [0m        found: Test.{{user(id: id).{{name}}}},
+[2m                                      [31m^^[0m
+ [2m 49 |         id: primaryUser.id[0m
+ [2m 50 |       }}[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m `id` is a field of this query block's record, whose data isn't there until the query is answered: to mean the `id` outside the block, rename the field; to use the field's data, fetch it in a query of its own first
+  [2m[34m--> errors/query_record_sibling.dang:60:32[0m
+ [2m    |[0m
+ [2m 58 |       {{[0m
+ [2m 59 |         id: primaryUser.id,[0m
+ [2m[34m[1m 60 | [0m        found: Test.{{user(id: id).{{name}}}}
+[2m                                      [31m^^[0m
+ [2m 61 |       }}[0m
+ [2m 62 |     },[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m `users` is a field of this query block's record, whose data isn't there until the query is answered: to mean the `users` outside the block, rename the field; to use the field's data, fetch it in a query of its own first
+  [2m[34m--> errors/query_record_sibling.dang:68:63[0m
+ [2m    |[0m
+ [2m 66 | # What a field selects from is no field of the record either.[0m
+ [2m 67 | start: Int! {[0m
+ [2m[34m[1m 68 | [0m  GraphQL.run(GraphQL.query { {{users: users.{{name}}, again: users.{{id}}}} }).again.length
+[2m                                                                     [31m^^^^^[0m
+ [2m 69 | }[0m
+ [2m 70 | [0m
+ [2m    |[0m
+

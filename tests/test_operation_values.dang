@@ -392,4 +392,42 @@ assert { Early.text == "{{op: ${askText}}}" }
 assert { Early.json == "{\"op\":${greets("SECRET 2").request}}" }
 assert { Early.joined(false) == "{{op: ${dropText}}}" }
 
+# An argument in a record's field is evaluated outside the block, with the names
+# bound there. A field's own name is one of them, as in any record, and so is
+# what the argument binds itself, whatever fields the record has.
+let recorded(id: ID!, name: String!): GraphQL.Query[{{id: ID, name: String!, both: String!, more: {{id: String!}}!}}!]! {
+  GraphQL.query {
+    {{
+      id: Test.user(id: id).id,
+      name: Test.hello(name: name),
+      both: Test.hello(
+        name: ["a", "b"].map { name => name.toUpper }.join(
+          { let id = "+"; id },
+        ),
+      ),
+
+      more: {{
+        id: Test.hello(
+          name: [{{name: "c", id: name}}].map { r => r.id + r.name }.join(""),
+        )
+      }}
+    }}
+  }
+}
+
+assert { recorded("User:2", "ann").variables == "{\"v0\":\"User:2\",\"v1\":\"ann\",\"v2\":\"A+B\",\"v3\":\"cc\"}" }
+
+# A name bound to the import's root field is it, whatever holds it elsewhere.
+let qualified(primaryUser: User!): GraphQL.Query[String!]! {
+  GraphQL.query { Test.primaryUser.name }
+}
+
+assert { qualified(User("x", "y", 1)).document == "query Query { f0: primaryUser { name } }" }
+
+# A request's members aren't written to, but what holds one is.
+let replaced = greets("a")
+replaced = greets("b")
+
+assert { replaced == greets("b") }
+
 print("operation value tests passed!")
