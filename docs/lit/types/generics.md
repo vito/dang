@@ -765,8 +765,9 @@ variables, declared or not.
 ## Patterns on generic types {#generic-patterns}
 
 Type arguments are erased: at runtime a `Crate` doesn't know what its `a`
-is. So a `case` pattern on a generic type must name the arguments the
-operand's type says it has, and the checker refuses one it can't decide:
+is. So a pattern on a generic type, in a `case` or a `handle` clause (see
+[#effects]), has the arguments the operand's type says it has, and the checker
+refuses one it can't decide:
 
 ```dang
 describe(c: Container[Int!]!): String! {
@@ -779,6 +780,11 @@ describe(c: Container[Int!]!): String! {
 
 [describe(Crate(1)), describe(IntCrate(2))]
 ```
+
+It may leave them out where the operand's type says them: `b: Crate! => …` is
+the same pattern above, and `b.item` an `Int!`. They're inferred, not a
+wildcard, so where the operand may hold crates of two types that nothing
+joins, or doesn't say, that is an error as well.
 
 ```dang-failure
 pick(flag: Boolean!): Int! {

@@ -32,9 +32,9 @@ Term         := UnaryExpr | NonNullAssert | IndexOrCall | SelectOrCall | Literal
 NonNullAssert := Term '!'
 RescueExpr   := (RescueExpr | Term) 'rescue' (RescueClauses | Fallback)   # left-associative chaining; Fallback is any Term
               | (RescueExpr | Term) 'handle' '{' HandleClause+ '}'        # postfix emit handling, at rescue's precedence
-HandleClause := Symbol ':' Type '=>' (Reassignment | Form)
+HandleClause := Symbol ':' Type '!' '=>' (Reassignment | Form)   # a type pattern, as in a case clause
 Emit         := 'emit' Form
-EmitsClause  := 'emits' Type ('|' Type)*      # after a function's result type: f(): T emits A | B
+EmitsClause  := 'emits' Type ('|' Type)*      # after a function's result type: f(): T emits A! | B!, each non-null
 RescueClauses := '{' RescueClause+ '}'    # a bare '{' after 'rescue' always starts clauses; a record fallback is '{{ ... }}'
 RescueClause := (Symbol ':' Type '!' | 'else') '=>' Form   # a type pattern, as in a case clause: any type, written non-null
 ```

@@ -180,8 +180,8 @@ TypeParam     := Word (':' NamedType ('&' NamedType)*)?   # a single lowercase l
 ```
 
 Notable productions:
-- `RescueExpr`: `(RescueExpr | Term) 'rescue' ('{' RescueClause* '}' | fallback)` — sits in the binary-operator chain between `??` and `or` (`DefaultExpr` bottoms out in it). Left-recursive, so chains associate left. `(RescueExpr | Term) 'handle' '{' (Symbol ':' Type '=>' (Reassignment | Form))+ '}'` sits beside it.
-- `Emit`: `'emit' Form` is a `Form`. A signature's row follows its result type: `f(...): T emits A | B` (types.md "Emits").
+- `RescueExpr`: `(RescueExpr | Term) 'rescue' ('{' RescueClause* '}' | fallback)` — sits in the binary-operator chain between `??` and `or` (`DefaultExpr` bottoms out in it). Left-recursive, so chains associate left. `(RescueExpr | Term) 'handle' '{' (Symbol ':' Type '!' '=>' (Reassignment | Form))+ '}'` sits beside it.
+- `Emit`: `'emit' Form` is a `Form`. A signature's row follows its result type: `f(...): T emits A! | B!` (types.md "Emits").
 - `SelectOrCall`: `Term '.' (ObjectSelection | FieldId ArgValues? BlockArg?)` — field path; zero-arg fields auto-call.
 - `BlockArg`: `'{' (BlockParams '=>')? Expr (Sep Expr)* '}'` — trailing block on a call; params optional.
 - `KeyValue`: `key ':' (ParamBlockArg / Form)` — a named argument; `ParamBlockArg` is a block with params (`{ v => ... }`), for a named block parameter.
