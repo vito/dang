@@ -1,5 +1,5 @@
-# An interface's method that declares a row emits it wherever it goes, like any
-# other function: passed to be called, it counts here, and it can't be stored.
+# An interface's method that declares a row may emit it, so like any other
+# function that emits it can't be a value, passed on or stored.
 type Log {
   msg: String!
 }

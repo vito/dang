@@ -1727,11 +1727,6 @@ type FunctionRef struct {
 
 	// nullable is set by Infer when the referenced function may be null.
 	nullable bool
-
-	// slots are the effect variables of the referenced function's
-	// parameters where the reference is held (see withSlotEffects), by
-	// name, with "" for the trailing block's.
-	slots map[string]*Effect
 }
 
 // notAFunctionError is the error for `&` applied to something other than a
@@ -1769,10 +1764,10 @@ func (f *FunctionRef) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 			return nil, NewInferError(&notAFunctionError{typ: t.Name()}, f.Expr)
 		}
 		if !allowed {
-			if err := checkEscape(ctx, f, calleeNameOf(f.Expr), t); err != nil {
+			t, err = functionValue(ctx, f, calleeNameOf(f.Expr), t)
+			if err != nil {
 				return nil, err
 			}
-			t = f.withSlotEffects(t)
 		}
 
 		f.SetInferredType(t)

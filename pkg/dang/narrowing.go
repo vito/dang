@@ -609,9 +609,10 @@ type callbackEffect struct {
 	eff *Effect
 }
 
-// A callee chooses the invocation order, whether the callbacks are block
-// literals or function references. Compare their captured refinements and
-// possible writes at the call, independent of where their bodies were inferred.
+// A callee chooses the order in which it runs the blocks it's passed. Compare
+// their captured refinements and possible writes at the call, independent of
+// where their bodies were inferred. (A function reference may run any time: see
+// checkCaptures.)
 func checkSiblingCallbacks(ctx context.Context, callbacks []callbackEffect) {
 	log := narrowLogFrom(ctx)
 	if log == nil {

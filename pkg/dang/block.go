@@ -563,6 +563,10 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 					formCtx = withDropped(ctx, form)
 				}
 				typ, err = inferer.Infer(formCtx, newEnv, fresh)
+				if decl, ok := form.(*FieldDecl); ok && err == nil && !dropped && fnTypeOf(typ) != nil {
+					// The block's value is the function declared last.
+					typ, err = functionValue(ctx, decl.Name, decl.Name.Name, typ)
+				}
 				if err != nil {
 					errs.Add(err)
 					// Later forms still see the name it declares, as a

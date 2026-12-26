@@ -1,0 +1,404 @@
+31 inference errors:
+
+Error 1:
+[1m[31mError:[0m `declared` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `declared`
+  [2m[34m--> errors/function_value_emit.dang:148:14[0m
+ [2m    |[0m
+ [2m146 |       on(&f(n: Int!): Int!): Int! { f(1) }[0m
+ [2m147 |     }[0m
+ [2m[34m[1m148 | [0m    declared { n => loud(n) }
+[2m                    [31m^^^^^^^^^^^^^^^^[0m
+ [2m149 |     let set = { self.go = &other }[0m
+ [2m150 |     set { n => loud(n) }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `set` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `set`
+  [2m[34m--> errors/function_value_emit.dang:150:9[0m
+ [2m    |[0m
+ [2m148 |     declared { n => loud(n) }[0m
+ [2m149 |     let set = { self.go = &other }[0m
+ [2m[34m[1m150 | [0m    set { n => loud(n) }
+[2m               [31m^^^^^^^^^^^^^^^^[0m
+ [2m151 |   }[0m
+ [2m152 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m `on` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `on`
+  [2m[34m--> errors/function_value_emit.dang:50:6[0m
+ [2m    |[0m
+ [2m 48 | let bound = {[0m
+ [2m 49 |   let on = &button.same[0m
+ [2m[34m[1m 50 | [0m  on { n => loud(n) }
+[2m            [31m^^^^^^^^^^^^^^^^[0m
+ [2m 51 | } handle {[0m
+ [2m 52 |   l: Log! => print(l.msg)[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m `storesLast` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `storesLast`
+  [2m[34m--> errors/function_value_emit.dang:58:14[0m
+ [2m    |[0m
+ [2m 56 | let branches = {[0m
+ [2m 57 |   let storesLast = if (yes) { &button.same } else { &button.onClick }[0m
+ [2m[34m[1m 58 | [0m  storesLast { n => loud(n) }
+[2m                    [31m^^^^^^^^^^^^^^^^[0m
+ [2m 59 |   let storesFirst = if (yes) { &button.onClick } else { &button.same }[0m
+ [2m 60 |   storesFirst { n => loud(n) }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m `storesFirst` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `storesFirst`
+  [2m[34m--> errors/function_value_emit.dang:60:15[0m
+ [2m    |[0m
+ [2m 58 |   storesLast { n => loud(n) }[0m
+ [2m 59 |   let storesFirst = if (yes) { &button.onClick } else { &button.same }[0m
+ [2m[34m[1m 60 | [0m  storesFirst { n => loud(n) }
+[2m                     [31m^^^^^^^^^^^^^^^^[0m
+ [2m 61 |   let storesNever = if (yes) { &button.same } else { &button.same }[0m
+ [2m 62 |   storesNever { n => loud(n) }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m `storesNever` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `storesNever`
+  [2m[34m--> errors/function_value_emit.dang:62:15[0m
+ [2m    |[0m
+ [2m 60 |   storesFirst { n => loud(n) }[0m
+ [2m 61 |   let storesNever = if (yes) { &button.same } else { &button.same }[0m
+ [2m[34m[1m 62 | [0m  storesNever { n => loud(n) }
+[2m                     [31m^^^^^^^^^^^^^^^^[0m
+ [2m 63 |   let stores = case (yes) {[0m
+ [2m 64 |     true => &button.same[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m `stores` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `stores`
+  [2m[34m--> errors/function_value_emit.dang:67:10[0m
+ [2m    |[0m
+ [2m 65 |     else => &button.onClick[0m
+ [2m 66 |   }[0m
+ [2m[34m[1m 67 | [0m  stores { n => loud(n) }
+[2m                [31m^^^^^^^^^^^^^^^^[0m
+ [2m 68 |   let fallback = (if (yes) { &button.same } else { null }) ?? &button.onClick[0m
+ [2m 69 |   fallback { n => loud(n) }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m `fallback` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `fallback`
+  [2m[34m--> errors/function_value_emit.dang:69:12[0m
+ [2m    |[0m
+ [2m 67 |   stores { n => loud(n) }[0m
+ [2m 68 |   let fallback = (if (yes) { &button.same } else { null }) ?? &button.onClick[0m
+ [2m[34m[1m 69 | [0m  fallback { n => loud(n) }
+[2m                  [31m^^^^^^^^^^^^^^^^[0m
+ [2m 70 | } handle {[0m
+ [2m 71 |   l: Log! => print(l.msg)[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m `on` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `on`
+  [2m[34m--> errors/function_value_emit.dang:75:51[0m
+ [2m    |[0m
+ [2m 73 | [0m
+ [2m 74 | let collections = {[0m
+ [2m[34m[1m 75 | [0m  [&button.same, &button.onClick].each { on => on { n => loud(n) } }
+[2m                                                         [31m^^^^^^^^^^^^^^^^[0m
+ [2m 76 |   ([&button.same] + [&button.onClick]).each { on => on { n => loud(n) } }[0m
+ [2m 77 |   ["a": &button.same].each { k, on => on { n => loud(n) } }[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m `on` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `on`
+  [2m[34m--> errors/function_value_emit.dang:76:56[0m
+ [2m    |[0m
+ [2m 74 | let collections = {[0m
+ [2m 75 |   [&button.same, &button.onClick].each { on => on { n => loud(n) } }[0m
+ [2m[34m[1m 76 | [0m  ([&button.same] + [&button.onClick]).each { on => on { n => loud(n) } }
+[2m                                                              [31m^^^^^^^^^^^^^^^^[0m
+ [2m 77 |   ["a": &button.same].each { k, on => on { n => loud(n) } }[0m
+ [2m 78 | } handle {[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m `on` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `on`
+  [2m[34m--> errors/function_value_emit.dang:77:42[0m
+ [2m    |[0m
+ [2m 75 |   [&button.same, &button.onClick].each { on => on { n => loud(n) } }[0m
+ [2m 76 |   ([&button.same] + [&button.onClick]).each { on => on { n => loud(n) } }[0m
+ [2m[34m[1m 77 | [0m  ["a": &button.same].each { k, on => on { n => loud(n) } }
+[2m                                                [31m^^^^^^^^^^^^^^^^[0m
+ [2m 78 | } handle {[0m
+ [2m 79 |   l: Log! => print(l.msg)[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m `on` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `on`
+  [2m[34m--> errors/function_value_emit.dang:87:12[0m
+ [2m    |[0m
+ [2m 85 | [0m
+ [2m 86 | let fields = {[0m
+ [2m[34m[1m 87 | [0m  Field.on { n => loud(n) }
+[2m                  [31m^^^^^^^^^^^^^^^^[0m
+ [2m 88 |   Field(on: &button.onClick).on { n => loud(n) }[0m
+ [2m 89 |   let record = {{on: &button.same}}[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m `on` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `on`
+  [2m[34m--> errors/function_value_emit.dang:88:33[0m
+ [2m    |[0m
+ [2m 86 | let fields = {[0m
+ [2m 87 |   Field.on { n => loud(n) }[0m
+ [2m[34m[1m 88 | [0m  Field(on: &button.onClick).on { n => loud(n) }
+[2m                                       [31m^^^^^^^^^^^^^^^^[0m
+ [2m 89 |   let record = {{on: &button.same}}[0m
+ [2m 90 |   record.on { n => loud(n) }[0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m `on` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `on`
+  [2m[34m--> errors/function_value_emit.dang:90:13[0m
+ [2m    |[0m
+ [2m 88 |   Field(on: &button.onClick).on { n => loud(n) }[0m
+ [2m 89 |   let record = {{on: &button.same}}[0m
+ [2m[34m[1m 90 | [0m  record.on { n => loud(n) }
+[2m                   [31m^^^^^^^^^^^^^^^^[0m
+ [2m 91 |   Held(&button.same).value { n => loud(n) }[0m
+ [2m 92 | } handle {[0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m `value` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `value`
+  [2m[34m--> errors/function_value_emit.dang:91:28[0m
+ [2m    |[0m
+ [2m 89 |   let record = {{on: &button.same}}[0m
+ [2m 90 |   record.on { n => loud(n) }[0m
+ [2m[34m[1m 91 | [0m  Held(&button.same).value { n => loud(n) }
+[2m                                  [31m^^^^^^^^^^^^^^^^[0m
+ [2m 92 | } handle {[0m
+ [2m 93 |   l: Log! => print(l.msg)[0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m `on` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `on`
+  [2m[34m--> errors/function_value_emit.dang:100:6[0m
+ [2m    |[0m
+ [2m 98 |   let on = &button.same[0m
+ [2m 99 |   on = &button.onClick[0m
+ [2m[34m[1m100 | [0m  on { n => loud(n) }
+[2m            [31m^^^^^^^^^^^^^^^^[0m
+ [2m101 |   let record = {{on: &button.same}}[0m
+ [2m102 |   record = {{on: &button.onClick}}[0m
+ [2m    |[0m
+
+
+Error 17:
+[1m[31mError:[0m `on` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `on`
+  [2m[34m--> errors/function_value_emit.dang:103:13[0m
+ [2m    |[0m
+ [2m101 |   let record = {{on: &button.same}}[0m
+ [2m102 |   record = {{on: &button.onClick}}[0m
+ [2m[34m[1m103 | [0m  record.on { n => loud(n) }
+[2m                   [31m^^^^^^^^^^^^^^^^[0m
+ [2m104 |   let hooks = [{{name: "a", on: &button.same}}][0m
+ [2m105 |   hooks += [{{name: "b", on: &button.onClick}}][0m
+ [2m    |[0m
+
+
+Error 18:
+[1m[31mError:[0m `on` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `on`
+  [2m[34m--> errors/function_value_emit.dang:106:26[0m
+ [2m    |[0m
+ [2m104 |   let hooks = [{{name: "a", on: &button.same}}][0m
+ [2m105 |   hooks += [{{name: "b", on: &button.onClick}}][0m
+ [2m[34m[1m106 | [0m  hooks.each { h => h.on { n => loud(n) } }
+[2m                                [31m^^^^^^^^^^^^^^^^[0m
+ [2m107 |   let pair = {{a: &button.same, b: &button.same}}[0m
+ [2m108 |   pair = {{b: &button.same, a: &button.onClick}}[0m
+ [2m    |[0m
+
+
+Error 19:
+[1m[31mError:[0m `a` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `a`
+  [2m[34m--> errors/function_value_emit.dang:109:10[0m
+ [2m    |[0m
+ [2m107 |   let pair = {{a: &button.same, b: &button.same}}[0m
+ [2m108 |   pair = {{b: &button.same, a: &button.onClick}}[0m
+ [2m[34m[1m109 | [0m  pair.a { n => loud(n) }
+[2m                [31m^^^^^^^^^^^^^^^^[0m
+ [2m110 | } handle {[0m
+ [2m111 |   l: Log! => print(l.msg)[0m
+ [2m    |[0m
+
+
+Error 20:
+[1m[31mError:[0m `storesLast` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `storesLast`
+  [2m[34m--> errors/function_value_emit.dang:119:14[0m
+ [2m    |[0m
+ [2m117 | let returned = {[0m
+ [2m118 |   let storesLast = [1].reduce(&button.same) { acc, x => &button.onClick }[0m
+ [2m[34m[1m119 | [0m  storesLast { n => loud(n) }
+[2m                    [31m^^^^^^^^^^^^^^^^[0m
+ [2m120 |   let storesFirst = [1].reduce(&button.onClick) { acc, x => &button.same }[0m
+ [2m121 |   storesFirst { n => loud(n) }[0m
+ [2m    |[0m
+
+
+Error 21:
+[1m[31mError:[0m `storesFirst` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `storesFirst`
+  [2m[34m--> errors/function_value_emit.dang:121:15[0m
+ [2m    |[0m
+ [2m119 |   storesLast { n => loud(n) }[0m
+ [2m120 |   let storesFirst = [1].reduce(&button.onClick) { acc, x => &button.same }[0m
+ [2m[34m[1m121 | [0m  storesFirst { n => loud(n) }
+[2m                     [31m^^^^^^^^^^^^^^^^[0m
+ [2m122 |   let chosen = choose(&button.same) { &button.onClick }[0m
+ [2m123 |   chosen { n => loud(n) }[0m
+ [2m    |[0m
+
+
+Error 22:
+[1m[31mError:[0m `chosen` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `chosen`
+  [2m[34m--> errors/function_value_emit.dang:123:10[0m
+ [2m    |[0m
+ [2m121 |   storesFirst { n => loud(n) }[0m
+ [2m122 |   let chosen = choose(&button.same) { &button.onClick }[0m
+ [2m[34m[1m123 | [0m  chosen { n => loud(n) }
+[2m                [31m^^^^^^^^^^^^^^^^[0m
+ [2m124 |   Held(&button.same).put(&button.onClick).value { n => loud(n) }[0m
+ [2m125 |   Held(&button.same).update { x => &button.onClick }.value { n => loud(n) }[0m
+ [2m    |[0m
+
+
+Error 23:
+[1m[31mError:[0m `value` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `value`
+  [2m[34m--> errors/function_value_emit.dang:124:49[0m
+ [2m    |[0m
+ [2m122 |   let chosen = choose(&button.same) { &button.onClick }[0m
+ [2m123 |   chosen { n => loud(n) }[0m
+ [2m[34m[1m124 | [0m  Held(&button.same).put(&button.onClick).value { n => loud(n) }
+[2m                                                       [31m^^^^^^^^^^^^^^^^[0m
+ [2m125 |   Held(&button.same).update { x => &button.onClick }.value { n => loud(n) }[0m
+ [2m126 | } handle {[0m
+ [2m    |[0m
+
+
+Error 24:
+[1m[31mError:[0m `value` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `value`
+  [2m[34m--> errors/function_value_emit.dang:125:60[0m
+ [2m    |[0m
+ [2m123 |   chosen { n => loud(n) }[0m
+ [2m124 |   Held(&button.same).put(&button.onClick).value { n => loud(n) }[0m
+ [2m[34m[1m125 | [0m  Held(&button.same).update { x => &button.onClick }.value { n => loud(n) }
+[2m                                                                  [31m^^^^^^^^^^^^^^^^[0m
+ [2m126 | } handle {[0m
+ [2m127 |   l: Log! => print(l.msg)[0m
+ [2m    |[0m
+
+
+Error 25:
+[1m[31mError:[0m `on` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `on`
+  [2m[34m--> errors/function_value_emit.dang:133:6[0m
+ [2m    |[0m
+ [2m131 | let builtin = {[0m
+ [2m132 |   let on = &[1, 2].map[0m
+ [2m[34m[1m133 | [0m  on { x, i => loud(x) }
+[2m            [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m134 | } handle {[0m
+ [2m135 |   l: Log! => print(l.msg)[0m
+ [2m    |[0m
+
+
+Error 26:
+[1m[31mError:[0m `on` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `on`
+  [2m[34m--> errors/function_value_emit.dang:157:23[0m
+ [2m    |[0m
+ [2m155 | let compared = {[0m
+ [2m156 |   let ons = [&button.same][0m
+ [2m[34m[1m157 | [0m  ons.each { on => on { n => loud(n) } }
+[2m                             [31m^^^^^^^^^^^^^^^^[0m
+ [2m158 |   ons.contains(&button.onClick)[0m
+ [2m159 |   ons.each { on => on { n => loud(n) } }[0m
+ [2m    |[0m
+
+
+Error 27:
+[1m[31mError:[0m `on` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `on`
+  [2m[34m--> errors/function_value_emit.dang:159:23[0m
+ [2m    |[0m
+ [2m157 |   ons.each { on => on { n => loud(n) } }[0m
+ [2m158 |   ons.contains(&button.onClick)[0m
+ [2m[34m[1m159 | [0m  ons.each { on => on { n => loud(n) } }
+[2m                             [31m^^^^^^^^^^^^^^^^[0m
+ [2m160 |   let held = Held(&button.same)[0m
+ [2m161 |   held.value { n => loud(n) }[0m
+ [2m    |[0m
+
+
+Error 28:
+[1m[31mError:[0m `value` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `value`
+  [2m[34m--> errors/function_value_emit.dang:161:14[0m
+ [2m    |[0m
+ [2m159 |   ons.each { on => on { n => loud(n) } }[0m
+ [2m160 |   let held = Held(&button.same)[0m
+ [2m[34m[1m161 | [0m  held.value { n => loud(n) }
+[2m                    [31m^^^^^^^^^^^^^^^^[0m
+ [2m162 |   held.put(&button.onClick)[0m
+ [2m163 |   held.value { n => loud(n) }[0m
+ [2m    |[0m
+
+
+Error 29:
+[1m[31mError:[0m `value` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it, or call the function itself, not through `value`
+  [2m[34m--> errors/function_value_emit.dang:163:14[0m
+ [2m    |[0m
+ [2m161 |   held.value { n => loud(n) }[0m
+ [2m162 |   held.put(&button.onClick)[0m
+ [2m[34m[1m163 | [0m  held.value { n => loud(n) }
+[2m                    [31m^^^^^^^^^^^^^^^^[0m
+ [2m164 | } handle {[0m
+ [2m165 |   l: Log! => print(l.msg)[0m
+ [2m    |[0m
+
+
+Error 30:
+[1m[31mError:[0m `wire` passes `g` to `on`, where `on` is a function value, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/function_value_emit.dang:174:18[0m
+ [2m    |[0m
+ [2m172 | }[0m
+ [2m173 | [0m
+ [2m[34m[1m174 | [0mlet wired = wire { n => loud(n) } handle {
+[2m                        [31m^^^^^^^^^^^^^^^^[0m
+ [2m175 |   l: Log! => print(l.msg)[0m
+ [2m176 | }[0m
+ [2m    |[0m
+
+
+Error 31:
+[1m[31mError:[0m `on` is a block parameter, which may keep what it's passed, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/function_value_emit.dang:180:6[0m
+ [2m    |[0m
+ [2m178 | # known only by its signature: a block parameter, even called[0m
+ [2m179 | let with(&on(&f(n: Int!): Int!): Button!): Button! emits Log {[0m
+ [2m[34m[1m180 | [0m  on { n => loud(n) }
+[2m            [31m^^^^^^^^^^^^^^^^[0m
+ [2m181 | }[0m
+ [2m182 | [0m
+ [2m    |[0m
+

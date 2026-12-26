@@ -1,0 +1,79 @@
+# A function capturing its block needs one that can be kept, which one only
+# calling it doesn't: `inner { n => f(n) }` passes on a call of `f`, and
+# `inner(f: &f)` the function itself.
+type Log {
+  msg: String!
+}
+
+type Button {
+  click(n: Int!): Int! { n }
+
+  # with and without `&`
+  onClick(&f(n: Int!): Int!): Button! {
+    self.click = &f
+    self
+  }
+
+  onClickBare(&f(n: Int!): Int!): Button! {
+    self.click = f
+    self
+  }
+
+  # in a wrapper kept for later, or one around that
+  onDouble(&f(n: Int!): Int!): Button! { onClick { n => f(n) * 2 } }
+
+  onTriple(&f(n: Int!): Int!): Button! {
+    triple(n: Int!): Int! { f(n) * 3 }
+    again(n: Int!): Int! { triple(n) }
+    self.click = &again
+    self
+  }
+
+  onLater(&f(n: Int!): Int!): Button! { onDouble { n => f(n) } }
+}
+
+let loud(n: Int!): Int! emits Log {
+  emit Log("clicked")
+  n
+}
+
+let inner(&f(n: Int!): Int!): Int! { f(1) }
+
+let called(&f(n: Int!): Int!): Int! { inner { n => f(n) } }
+
+let captured(&f(n: Int!): Int!): Int! { inner(f: &f) }
+
+let capturedBare(&f(n: Int!): Int!): Int! { inner(f: f) }
+
+let fits = called { n => loud(n) } handle {
+  l: Log! => print(l.msg)
+}
+
+let kept = {
+  captured { n => loud(n) }
+  capturedBare { n => loud(n) }
+  Button.onClick { n => loud(n) }
+  Button.onClickBare { n => loud(n) }
+  Button.onDouble { n => loud(n) }
+  Button.onTriple { n => loud(n) }
+  Button.onLater { n => loud(n) }
+} handle {
+  l: Log! => print(l.msg)
+}
+
+let written: Int! {
+  let total = 0
+  called { n => total += n }
+  captured { n => total += n }
+  Button.onTriple { n => total += n }
+  total
+}
+
+let returned: Int! {
+  called { n => return n }
+  captured { n => return n }
+  Button.onLater { n => return n }
+  0
+}
+
+print([fits, written, returned])

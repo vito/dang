@@ -185,7 +185,7 @@ func innermostBinding(env hm.Env, name string) (TypeScope, BindingOrigin, bool) 
 // inferred after the other operand.
 func inferComparisonOperands(ctx context.Context, env hm.Env, fresh hm.Fresher, left, right Node) (hm.Type, hm.Type, error) {
 	// A function compared with null (an optional block parameter, say) is
-	// only looked at, not stored: it doesn't escape.
+	// only looked at, not used as a value: it doesn't escape.
 	lctx, rctx := ctx, ctx
 	if isNullLiteral(right) {
 		lctx = withNullableOperand(withAllowedFn(ctx, unwrapGrouped(left)), left)

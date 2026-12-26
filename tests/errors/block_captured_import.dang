@@ -1,0 +1,42 @@
+# What an imported function does with its block holds here too, even once one
+# of this module's replaces it.
+import NotesB
+
+type Log {
+  msg: String!
+}
+
+let bell = NotesB.Bell
+
+type Keeper {
+  kept(n: Int!): Int! { n }
+
+  keep(&f(n: Int!): Int!): Int! {
+    self.kept = f
+    0
+  }
+
+  twice(&f(n: Int!): Int!): Int! { f(1) + f(2) }
+}
+
+let rung: Int! {
+  let bell = NotesB.Bell
+  bell.ring = &Keeper.twice
+  bell.ring = &Keeper.keep
+  bell.ring { n => return n }
+}
+
+let logged = {
+  bell.ring { n =>
+    emit Log("ring")
+    n
+  }
+  bell.onRing { n =>
+    emit Log("ring")
+    n
+  }
+} handle {
+  l: Log! => print(l.msg)
+}
+
+print([rung, logged.sound(1)])

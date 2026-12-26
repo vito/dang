@@ -411,29 +411,16 @@ func (e *Effect) emitRow() []hm.Type {
 }
 
 // emitReporter returns how errors found routing at ctx are reported: queued
-// with the solver's (deduplicated, as a call may be checked twice), or kept
-// in errs without one.
+// with the solver's, or kept in errs without one.
 func emitReporter(ctx context.Context, errs *[]error) func(Node, string) {
 	s, _ := ctx.Value(effSolverKey{}).(*effectSolver)
 	return func(node Node, msg string) {
 		if s != nil {
-			s.emitError(node, msg)
+			s.report(NewInferError(fmt.Errorf("%s", msg), node))
 			return
 		}
 		*errs = append(*errs, NewInferError(fmt.Errorf("%s", msg), node))
 	}
-}
-
-func (s *effectSolver) emitError(node Node, msg string) {
-	key := fmt.Sprintf("%p:%s", node, msg)
-	if s.emitSeen == nil {
-		s.emitSeen = map[string]bool{}
-	}
-	if s.emitSeen[key] {
-		return
-	}
-	s.emitSeen[key] = true
-	s.errs = append(s.errs, NewInferError(fmt.Errorf("%s", msg), node))
 }
 
 // routeDirect routes an `emit` of type t at node.
@@ -479,8 +466,8 @@ func absorbEmits(ctx context.Context, env hm.Env, ft *hm.FunctionType, node Node
 	}
 }
 
-// checkEscapeEmits reports a function value that emits being stored,
-// returned or collected: it may run after any handler around it is gone.
+// checkEscapeEmits reports a function that emits taken as a value, which may
+// run after any handler around it is gone.
 func checkEscapeEmits(ctx context.Context, node Node, name string, t hm.Type) error {
 	ft := fnTypeOf(t)
 	if ft == nil {
@@ -494,8 +481,8 @@ func checkEscapeEmits(ctx context.Context, node Node, name string, t hm.Type) er
 		return nil
 	}
 	return reportEffectError(ctx, NewInferError(fmt.Errorf(
-		"`%s` emits %s, so it can only be called or passed to be called, not stored, returned, or put in a collection: it may run after any handler around it is gone",
-		name, showRow(row)), node))
+		"`%s` emits %s, so it can only be called, not used as a value, which may run after any handler around it is gone; %s, or use a function that handles what it emits",
+		name, showRow(row), callInstead(node, t)), node))
 }
 
 // rowMisfit is solveImplementation's error for a type a method may emit that

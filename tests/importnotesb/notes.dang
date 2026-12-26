@@ -9,3 +9,16 @@ chatty: Int! emits Note {
   emit Note("b")
   2
 }
+
+# One method only calls its block, and the other keeps it (see
+# errors/block_captured_import).
+type Bell {
+  sound(n: Int!): Int! { n }
+
+  ring(&f(n: Int!): Int!): Int! { f(1) }
+
+  onRing(&f(n: Int!): Int!): Bell! {
+    self.sound = f
+    self
+  }
+}

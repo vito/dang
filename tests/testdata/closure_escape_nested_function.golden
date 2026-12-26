@@ -1,4 +1,4 @@
-[1m[31mError:[0m `bump` writes `n`, which is declared outside it, so it can only be called or passed as an argument, not stored, returned, or put in a collection
+[1m[31mError:[0m `bump` writes `n`, which is declared outside it, so it can only be called, not used as a value, which may outlive `n`; call it in a block instead (`{ x => bump(x) }`)
   [2m[34m--> errors/closure_escape_nested_function.dang:7:11[0m
  [2m    |[0m
  [2m  5 |     n[0m

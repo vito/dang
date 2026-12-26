@@ -1,0 +1,170 @@
+13 inference errors:
+
+Error 1:
+[1m[31mError:[0m `loud` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => loud(n) }`), or use a function that handles what it emits
+  [2m[34m--> errors/function_ref_emit.dang:41:15[0m
+ [2m    |[0m
+ [2m 39 | [0m
+ [2m 40 | let referred = {[0m
+ [2m[34m[1m 41 | [0m  let saved = &loud
+[2m                     [31m^^^^^[0m
+ [2m 42 |   saved(1)[0m
+ [2m 43 |   each([1, 2], f: &loud)[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `loud` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => loud(n) }`), or use a function that handles what it emits
+  [2m[34m--> errors/function_ref_emit.dang:43:19[0m
+ [2m    |[0m
+ [2m 41 |   let saved = &loud[0m
+ [2m 42 |   saved(1)[0m
+ [2m[34m[1m 43 | [0m  each([1, 2], f: &loud)
+[2m                         [31m^^^^^[0m
+ [2m 44 |   each([1, 2], f: loud)[0m
+ [2m 45 |   each([1, 2], f: &Button.emits)[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m `loud` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => loud(n) }`), or use a function that handles what it emits
+  [2m[34m--> errors/function_ref_emit.dang:44:19[0m
+ [2m    |[0m
+ [2m 42 |   saved(1)[0m
+ [2m 43 |   each([1, 2], f: &loud)[0m
+ [2m[34m[1m 44 | [0m  each([1, 2], f: loud)
+[2m                         [31m^^^^[0m
+ [2m 45 |   each([1, 2], f: &Button.emits)[0m
+ [2m 46 |   [&loud][0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m `emits` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => Button.emits(n) }`), or use a function that handles what it emits
+  [2m[34m--> errors/function_ref_emit.dang:45:19[0m
+ [2m    |[0m
+ [2m 43 |   each([1, 2], f: &loud)[0m
+ [2m 44 |   each([1, 2], f: loud)[0m
+ [2m[34m[1m 45 | [0m  each([1, 2], f: &Button.emits)
+[2m                         [31m^^^^^^^^^^^^^[0m
+ [2m 46 |   [&loud][0m
+ [2m 47 |   {{on: &loud}}[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m `loud` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => loud(n) }`), or use a function that handles what it emits
+  [2m[34m--> errors/function_ref_emit.dang:46:4[0m
+ [2m    |[0m
+ [2m 44 |   each([1, 2], f: loud)[0m
+ [2m 45 |   each([1, 2], f: &Button.emits)[0m
+ [2m[34m[1m 46 | [0m  [&loud]
+[2m          [31m^^^^^[0m
+ [2m 47 |   {{on: &loud}}[0m
+ [2m 48 |   Putter(&quiet).put(x: &loud)[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m `loud` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => loud(n) }`), or use a function that handles what it emits
+  [2m[34m--> errors/function_ref_emit.dang:47:9[0m
+ [2m    |[0m
+ [2m 45 |   each([1, 2], f: &Button.emits)[0m
+ [2m 46 |   [&loud][0m
+ [2m[34m[1m 47 | [0m  {{on: &loud}}
+[2m               [31m^^^^^[0m
+ [2m 48 |   Putter(&quiet).put(x: &loud)[0m
+ [2m 49 |   let button = Button[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m `loud` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => loud(n) }`), or use a function that handles what it emits
+  [2m[34m--> errors/function_ref_emit.dang:48:25[0m
+ [2m    |[0m
+ [2m 46 |   [&loud][0m
+ [2m 47 |   {{on: &loud}}[0m
+ [2m[34m[1m 48 | [0m  Putter(&quiet).put(x: &loud)
+[2m                               [31m^^^^^[0m
+ [2m 49 |   let button = Button[0m
+ [2m 50 |   button.click = loud[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m `loud` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => loud(n) }`), or use a function that handles what it emits
+  [2m[34m--> errors/function_ref_emit.dang:50:18[0m
+ [2m    |[0m
+ [2m 48 |   Putter(&quiet).put(x: &loud)[0m
+ [2m 49 |   let button = Button[0m
+ [2m[34m[1m 50 | [0m  button.click = loud
+[2m                        [31m^^^^[0m
+ [2m 51 |   button.click = button.emits[0m
+ [2m 52 |   let declared = {[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m `emits` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => button.emits(n) }`), or use a function that handles what it emits
+  [2m[34m--> errors/function_ref_emit.dang:51:18[0m
+ [2m    |[0m
+ [2m 49 |   let button = Button[0m
+ [2m 50 |   button.click = loud[0m
+ [2m[34m[1m 51 | [0m  button.click = button.emits
+[2m                        [31m^^^^^^^^^^^^[0m
+ [2m 52 |   let declared = {[0m
+ [2m 53 |     shout(n: Int!): Int! emits Log { loud(n) }[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m `shout` emits Log, so it can only be called, not used as a value, which may run after any handler around it is gone; call it in a block instead (`{ n => shout(n) }`), or use a function that handles what it emits
+  [2m[34m--> errors/function_ref_emit.dang:53:5[0m
+ [2m    |[0m
+ [2m 51 |   button.click = button.emits[0m
+ [2m 52 |   let declared = {[0m
+ [2m[34m[1m 53 | [0m    shout(n: Int!): Int! emits Log { loud(n) }
+[2m           [31m^^^^^[0m
+ [2m 54 |   }[0m
+ [2m 55 |   declared(1)[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m `add` writes `total`, which is declared outside it, so it can only be called, not used as a value, which may outlive `total`; call it in a block instead (`{ n => add(n) }`)
+  [2m[34m--> errors/function_ref_emit.dang:67:19[0m
+ [2m    |[0m
+ [2m 65 |   }[0m
+ [2m 66 |   each([1, 2]) { n => add(n) }[0m
+ [2m[34m[1m 67 | [0m  each([1, 2], f: &add)
+[2m                         [31m^^^^[0m
+ [2m 68 |   each([1, 2], f: add)[0m
+ [2m 69 |   let saved = &add[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m `add` writes `total`, which is declared outside it, so it can only be called, not used as a value, which may outlive `total`; call it in a block instead (`{ n => add(n) }`)
+  [2m[34m--> errors/function_ref_emit.dang:68:19[0m
+ [2m    |[0m
+ [2m 66 |   each([1, 2]) { n => add(n) }[0m
+ [2m 67 |   each([1, 2], f: &add)[0m
+ [2m[34m[1m 68 | [0m  each([1, 2], f: add)
+[2m                         [31m^^^[0m
+ [2m 69 |   let saved = &add[0m
+ [2m 70 |   total[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m `add` writes `total`, which is declared outside it, so it can only be called, not used as a value, which may outlive `total`; call it in a block instead (`{ n => add(n) }`)
+  [2m[34m--> errors/function_ref_emit.dang:69:15[0m
+ [2m    |[0m
+ [2m 67 |   each([1, 2], f: &add)[0m
+ [2m 68 |   each([1, 2], f: add)[0m
+ [2m[34m[1m 69 | [0m  let saved = &add
+[2m                     [31m^^^^[0m
+ [2m 70 |   total[0m
+ [2m 71 | }[0m
+ [2m    |[0m
+

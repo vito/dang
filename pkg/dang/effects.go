@@ -2,6 +2,7 @@ package dang
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,14 +14,19 @@ import (
 
 // Closure purity.
 //
+// A block can use the context of its caller; a captured function must be able
+// to stand on its own.
+//
 // With top-level bindings immutable (purity.go), named functions and methods
 // cannot write anything their caller can observe: their own `self` writes are
 // forks. The only functions that can write shared state are closures — blocks
 // and nested functions — writing locals, args or `self` of the scope they were
-// created in. Such an impure closure may only be called or passed as an
-// argument; storing, returning or collecting it is a compile error. So every
-// function value that is stored anywhere is pure, and nothing needs to track
-// function values through storage.
+// created in. Such an impure closure may only be called; referring to it
+// otherwise, even to pass it straight to a call, is a compile error, as it is
+// for one that emits (functionValue). So every function value is pure, and
+// nothing needs to track function values through storage. Nor does a function
+// value say what it does with the blocks passed to it: they must be able to
+// stand on their own too. Only calling a declared function tells.
 //
 // A closure's effect is computed lexically, in source order, while its body
 // is inferred: the bindings it writes that it does not declare (including
@@ -59,7 +65,7 @@ type Effect struct {
 	nonLocal Node
 	// createdIn is the frame the closure was created in.
 	createdIn *effFrame
-	// escaped reports whether the closure is stored, returned, or collected
+	// escaped reports whether the closure is referred to as a value
 	// (narrowlog.go).
 	escaped bool
 	// block marks a block argument's effect; nullTargets are the targets it
@@ -79,128 +85,18 @@ type Effect struct {
 	owner         *Effect
 	escapeWhy     string
 	concurrentWhy string
-	// emitWhy is why it can't be bound to a function that emits, besides
-	// those: it goes to code that may store it, for all that's known here.
-	emitWhy string
-	// slot marks the variable of what holds a function, rather than of the
-	// function (see withSlotEffects).
-	slot bool
 }
 
 var _ hm.Effect = (*Effect)(nil)
 
-// signatureParam annotates a function-typed parameter of a function known
-// only by its signature, an interface's method or a block parameter: its
-// name. What such a function does with what's passed for it isn't known, so
-// that can't emit (see effectArg).
-type signatureParam string
-
-var _ hm.Effect = signatureParam("")
-
-func (p signatureParam) EffectName() string { return string(p) }
-
 // builtinParam annotates a function-typed parameter of a builtin, which only
-// calls what's passed for it, during the call (see paramAcceptsFn).
+// calls what's passed for it, during the call (TestBuiltinsNeverStoreFunctions
+// guards that list).
 type builtinParam struct{}
 
 var _ hm.Effect = builtinParam{}
 
 func (builtinParam) EffectName() string { return "builtin" }
-
-// joinedEffect annotates what may have any of several effects: a parameter of
-// `if (c) { &a } else { &b }` is a's or b's. What's passed for it must do for
-// each. The parameter of a function taking any value (the x of a Box[a]'s
-// `put(x: a)`, where a is a function type) has no effect of its own, but may
-// store what it's passed like any value: nil, or the effect of a function
-// that isn't a parameter, stands for that.
-type joinedEffect struct {
-	any []hm.Effect
-}
-
-var _ hm.Effect = (*joinedEffect)(nil)
-
-func (j *joinedEffect) EffectName() string {
-	names := make([]string, len(j.any))
-	for i, e := range j.any {
-		names[i] = "any value's"
-		if e != nil {
-			names[i] = e.EffectName()
-		}
-	}
-	return strings.Join(names, " | ")
-}
-
-// isParamEffect reports whether e is the effect of a function-typed parameter.
-func isParamEffect(e hm.Effect) bool {
-	switch e := e.(type) {
-	case *Effect:
-		return e.kind == effParam
-	case signatureParam, builtinParam, *joinedEffect:
-		return true
-	}
-	return false
-}
-
-var (
-	_ hm.JoinableEffect = (*Effect)(nil)
-	_ hm.JoinableEffect = signatureParam("")
-	_ hm.JoinableEffect = builtinParam{}
-	_ hm.JoinableEffect = (*joinedEffect)(nil)
-)
-
-func (e *Effect) JoinEffect(other hm.Effect) (hm.Effect, bool)        { return joinEffect(e, other) }
-func (p signatureParam) JoinEffect(other hm.Effect) (hm.Effect, bool) { return joinEffect(p, other) }
-func (p builtinParam) JoinEffect(other hm.Effect) (hm.Effect, bool)   { return joinEffect(p, other) }
-func (j *joinedEffect) JoinEffect(other hm.Effect) (hm.Effect, bool)  { return joinEffect(j, other) }
-
-func joinEffect(e, other hm.Effect) (hm.Effect, bool) {
-	if !isParamEffect(e) && !isParamEffect(other) {
-		// Two functions' own effects: one of several functions isn't called
-		// or passed on the spot, so each is pure (see checkEscape).
-		return e, false
-	}
-	joined := &joinedEffect{any: slices.Clone(effectAlternatives(e))}
-	changed := false
-	for _, o := range effectAlternatives(other) {
-		if !slices.ContainsFunc(joined.any, func(have hm.Effect) bool {
-			return have == o || !isParamEffect(have) && !isParamEffect(o)
-		}) {
-			joined.any = append(joined.any, o)
-			changed = true
-		}
-	}
-	if !changed {
-		return e, false
-	}
-	return joined, true
-}
-
-// effectAlternatives returns the effects what's annotated with e may have.
-func effectAlternatives(e hm.Effect) []hm.Effect {
-	if j, ok := e.(*joinedEffect); ok {
-		return j.any
-	}
-	return []hm.Effect{e}
-}
-
-// paramEffectKey spells which parameter's effect e is, or "" when it's none.
-func paramEffectKey(e hm.Effect) string {
-	if !isParamEffect(e) {
-		return ""
-	}
-	var parts []string
-	for _, alt := range effectAlternatives(e) {
-		switch p, isEffect := alt.(*Effect); {
-		case !isParamEffect(alt):
-			parts = append(parts, "any value's")
-		case isEffect:
-			parts = append(parts, fmt.Sprintf("%p", p))
-		default:
-			parts = append(parts, fmt.Sprintf("%T %s", alt, alt.EffectName()))
-		}
-	}
-	return strings.Join(parts, " | ")
-}
 
 func (e *Effect) EffectName() string {
 	if e == nil {
@@ -251,20 +147,14 @@ func (e *Effect) describeWrites(self string) string {
 	return fmt.Sprintf("writes `%s`", t.name)
 }
 
-// effectOf returns the effect annotation of a function type, if any: of one
-// of several functions, the first's, as all are pure by then. What a parameter
-// asks of an argument is up to paramEffectsOf.
+// effectOf returns the effect annotation of a function type, if any.
 func effectOf(t hm.Type) *Effect {
 	ft := fnTypeOf(t)
 	if ft == nil {
 		return nil
 	}
-	for _, alt := range effectAlternatives(ft.Effect()) {
-		if e, ok := alt.(*Effect); ok {
-			return e
-		}
-	}
-	return nil
+	e, _ := ft.Effect().(*Effect)
+	return e
 }
 
 func fnTypeOf(t hm.Type) *hm.FunctionType {
@@ -600,9 +490,8 @@ func markNonLocalBreak(ctx context.Context, node Node, target *InferControlTarge
 	}
 }
 
-// Escapes. A function value expression may appear in a call position (the
-// callee, or an argument for a function-typed parameter); anywhere else it
-// escapes. allowedFnKey carries the one node allowed at the current position.
+// Escapes. A function is called where it is a call's callee; anywhere else
+// it becomes a value and escapes. allowedFnKey carries the callee's node.
 
 type allowedFnKey struct{}
 
@@ -615,31 +504,52 @@ func fnAllowedAt(ctx context.Context, node Node) bool {
 	return allowed == node
 }
 
-// checkEscape handles a function value of type t escaping at node: an impure
-// closure is an error; a parameter (or a closure calling one) must be pure.
+// checkEscape checks that a function of type t taken as a value at node may
+// outlive the code around it: one that emits or writes anything outside itself
+// is an error; a parameter (or one a closure calls) must be passed one that
+// may.
 func checkEscape(ctx context.Context, node Node, name string, t hm.Type) error {
 	eff := effectOf(t)
-	if eff == nil {
-		// An interface's method may still declare a row.
-		return checkEscapeEmits(ctx, node, name, t)
-	}
-	if eff.kind == effParam {
-		requirePure(eff, false, fmt.Sprintf("`%s` stores, returns, or collects `%s`", eff.owner.name, eff.name))
+	if eff != nil && eff.kind == effParam {
+		requirePure(eff, false, fmt.Sprintf("`%s` captures `%s`", eff.owner.name, eff.name))
 		return nil
 	}
-	eff.escaped = true
-	if err := checkEscapeEmits(ctx, node, name, t); err != nil {
+	// An interface's method has no effect, but may still declare a row.
+	if err := checkEscapeEmits(ctx, node, name, t); err != nil || eff == nil {
 		return err
 	}
+	eff.escaped = true
 	if eff.impure() {
+		target, _ := eff.firstTarget()
 		return reportEffectError(ctx, NewInferError(fmt.Errorf(
-			"`%s` %s, which is declared outside it, so it can only be called or passed as an argument, not stored, returned, or put in a collection",
-			name, eff.describeWrites(name)), node))
+			"`%s` %s, which is declared outside it, so it can only be called, not used as a value, which may outlive `%s`; %s",
+			name, eff.describeWrites(name), target.name, callInstead(node, t)), node))
 	}
 	for p := range eff.params {
-		requirePure(p, false, fmt.Sprintf("`%s` calls `%s` and escapes", name, p.name))
+		requirePure(p, false, fmt.Sprintf("`%s`, used as a value, calls `%s`", name, p.name))
 	}
 	return nil
+}
+
+// callInstead is what to do with a function of type t that can't be the value
+// node makes it.
+func callInstead(node Node, t hm.Type) string {
+	if ref, ok := node.(*FunctionRef); ok {
+		node = ref.Expr
+	}
+	call := strings.TrimSpace(Format(node))
+	if strings.Contains(call, "\n") || slices.ContainsFunc(fnParams(t), func(p *hm.FunctionType) bool { return p != nil }) {
+		return "call it instead"
+	}
+	if rec, ok := fnTypeOf(t).Arg().(*RecordType); ok && len(rec.Fields) > 0 {
+		var names []string
+		for _, field := range rec.Fields {
+			names = append(names, field.Key)
+		}
+		args := strings.Join(names, ", ")
+		call = fmt.Sprintf("%s => %s(%s)", args, call, args)
+	}
+	return fmt.Sprintf("call it in a block instead (`{ %s }`)", call)
 }
 
 // requirePure records that parameter p must be bound to a pure function:
@@ -659,25 +569,31 @@ func requirePure(p *Effect, concurrent bool, why string) bool {
 	return true
 }
 
-// requireNoEmit records that parameter p can't be bound to a function that
-// emits.
-func requireNoEmit(p *Effect, why string) bool {
-	if p.emitWhy != "" {
-		return false
-	}
-	p.emitWhy = why
-	return true
-}
-
 // reportEffectError queues an error found during inference with the deferred
 // ones, so the expression still types and nothing cascades. Without a solver
 // (the REPL, literate docs) it returns the error for the caller to raise.
 func reportEffectError(ctx context.Context, err error) error {
 	if s, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
-		s.errs = append(s.errs, err)
+		s.report(err)
 		return nil
 	}
 	return err
+}
+
+// report queues err, once: a call may be checked twice.
+func (s *effectSolver) report(err error) {
+	var ie *InferError
+	if errors.As(err, &ie) {
+		key := fmt.Sprintf("%p:%s", ie.Node, ie.Inner)
+		if s.reported[key] {
+			return
+		}
+		if s.reported == nil {
+			s.reported = map[string]bool{}
+		}
+		s.reported[key] = true
+	}
+	s.errs = append(s.errs, err)
 }
 
 // snapshotEffectSolver returns a function undoing what inference queues on
@@ -691,10 +607,10 @@ func snapshotEffectSolver(ctx context.Context) func() {
 	}
 	errs, bindings, reads := len(s.errs), len(s.bindings), len(s.top.reads)
 	numeric, replaced := len(s.numeric), len(s.replaced)
-	emitSeen := maps.Clone(s.emitSeen)
+	reported := maps.Clone(s.reported)
 	return func() {
 		s.errs = s.errs[:errs]
-		s.emitSeen = emitSeen
+		s.reported = reported
 		s.bindings = s.bindings[:bindings]
 		s.replaced = s.replaced[:replaced]
 		s.top.reads = s.top.reads[:reads]
@@ -704,18 +620,23 @@ func snapshotEffectSolver(ctx context.Context) func() {
 
 // Deferred checks of arguments against parameter requirements.
 
+// effBinding is a block, with effect arg, passed for a parameter.
 type effBinding struct {
-	param   *Effect
-	arg     *Effect
-	argNode Node
-	callee  string
+	param  *Effect
+	arg    *Effect
+	block  *BlockArg
+	callee string
+	// advice is what to do about a parameter requiring more than the
+	// block meets, besides changing the block.
+	advice string
 }
 
-// effReplaced is a function assigned over another, a method say: what is
-// passed for the slot's parameter goes to the value's.
+// effReplaced is a function, at node of type with, assigned over the function
+// target, of type slot.
 type effReplaced struct {
-	slot, value         *Effect
-	slotName, valueName string
+	slot, with hm.Type
+	target     string
+	node       Node
 }
 
 type effectSolver struct {
@@ -735,8 +656,8 @@ type effectSolver struct {
 	// rules out that proof for this binding, even if checked first.
 	numberIndependent map[effTarget]numericProof
 
-	// emitSeen holds the emits errors already reported (emits.go).
-	emitSeen map[string]bool
+	// reported tells which errors errs has (see report).
+	reported map[string]bool
 }
 
 // escapes reports whether closure eff is bound to a parameter that escapes.
@@ -762,224 +683,184 @@ func withEffectSolver(ctx context.Context) (context.Context, *effectSolver, bool
 	return context.WithValue(ctx, effSolverKey{}, s), s, true
 }
 
-// effectArg relates a function-valued argument to its parameter at a call
-// site: the callee may call it, so its effect is the caller's; and when the
-// parameter is an effect variable, the binding is checked once requirements
-// are known. env is the call's scope.
-func effectArg(ctx context.Context, env hm.Env, callee string, paramType, argType hm.Type, argNode Node) {
-	arg := argEffect(argType, argNode)
-	if arg == nil {
-		return
-	}
-	absorbCall(ctx, arg, argNode, calleeNameOf(argNode))
-	argName := calleeNameOf(argNode)
-	if _, isBlock := argNode.(*BlockArg); isBlock {
-		argName = "this block"
-	}
-	absorbEmits(ctx, env, fnTypeOf(argType), argNode, argName)
-	if s, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
-		for _, param := range paramEffectsOf(callee, paramType) {
-			s.bindings = append(s.bindings, effBinding{param: param, arg: arg, argNode: argNode, callee: callee})
-		}
-	}
-}
-
-// argEffect returns the effect of an argument (argNode) of type t: that of
-// an interface's method, which has none, is the row it declares.
-func argEffect(t hm.Type, argNode Node) *Effect {
-	if eff := effectOf(t); eff != nil {
-		return eff
-	}
-	ft := fnTypeOf(t)
-	if ft == nil || len(ft.Emits()) == 0 {
-		return nil
-	}
-	eff := newClosureEffect(calleeNameOf(argNode))
-	eff.declaredEmits = ft.Emits()
-	return eff
-}
-
-// paramEffectsOf returns the effect variables of a parameter of callee, of
-// type t: one for each function callee may be, but none for a builtin's.
-func paramEffectsOf(callee string, t hm.Type) []*Effect {
-	ft := fnTypeOf(t)
-	if ft == nil || !isParamEffect(ft.Effect()) {
-		return nil
-	}
-	var params []*Effect
-	for _, alt := range effectAlternatives(ft.Effect()) {
-		if p, ok := alt.(*Effect); ok && p.kind == effParam {
-			params = append(params, p)
-			continue
-		}
-		switch p := alt.(type) {
-		case builtinParam:
-		case signatureParam:
-			params = append(params, &Effect{kind: effParam, name: string(p), emitWhy: fmt.Sprintf(
-				"`%s` is known here only by its signature, and may store `%s`", callee, string(p))})
-		default:
-			params = append(params, &Effect{kind: effParam, escapeWhy: fmt.Sprintf(
-				"`%s` may be a function taking any value here, and may store it", callee)})
-		}
-	}
-	return params
-}
-
-// noteReplaced records that a value (at valueNode, of type valueType) that is
-// a function, or holds some (a list's elements), goes where another's type,
-// slotType, stands for it from then on: assigned over it, or passed for a
-// parameter (a constructor's `on = &quiet`) that has its type. slotName names
-// what it's assigned to, or the parameter.
-func noteReplaced(ctx context.Context, slotName string, valueNode Node, slotType, valueType hm.Type) {
+// effectArg relates a block argument, or a default block, to its parameter
+// (of type paramType) at a call: the callee may call it, so its effect is the
+// caller's, and what the parameter requires of it is checked once requirements
+// are known. env is the call's scope, and fun what it calls, when that isn't
+// the function called callee itself. A function value passed instead of a block
+// needs none of this: referring to it made sure it may be kept (functionValue).
+func effectArg(ctx context.Context, env hm.Env, callee string, fun Node, paramType hm.Type, block *BlockArg) {
+	absorbCall(ctx, block.effect, block, "this block")
+	absorbEmits(ctx, env, block.Inferred, block, "this block")
 	s, ok := ctx.Value(effSolverKey{}).(*effectSolver)
 	if !ok {
 		return
 	}
-	note := func(slot, value hm.Type) {
-		slotFn := fnTypeOf(slot)
-		if slotFn == nil {
-			return
-		}
-		// What's passed for slot must do for each of its alternatives, so
-		// one tells: the last holder's variable, or else a method's own.
-		var to *Effect
-		for _, alt := range effectAlternatives(slotFn.Effect()) {
-			if e, ok := alt.(*Effect); ok && e.kind == effParam && (to == nil || e.slot) {
-				to = e
-			}
-		}
-		if to == nil {
-			return
-		}
-		valueName := calleeNameOf(valueNode)
-		for _, from := range paramEffectsOf(valueName, value) {
-			if to != from {
-				s.replaced = append(s.replaced, effReplaced{slot: to, value: from, slotName: slotName, valueName: valueName})
-			}
-		}
+	param, advice := paramEffect(fnTypeOf(paramType), fun, callee)
+	if param != nil {
+		s.bindings = append(s.bindings, effBinding{param: param, arg: block.effect, block: block, callee: callee, advice: advice})
 	}
-	eachFnPair(slotType, valueType, func(slot, value *hm.FunctionType) {
-		if slot.Block() != nil && value.Block() != nil {
-			note(slot.Block(), value.Block())
-		}
-		// Parameters go by position (see relabelFn).
-		slotRec, _ := slot.Arg().(*RecordType)
-		valueRec, _ := value.Arg().(*RecordType)
-		if slotRec == nil || valueRec == nil {
-			return
-		}
-		for i := range min(len(slotRec.Fields), len(valueRec.Fields)) {
-			st, _ := slotRec.Fields[i].Value.Type()
-			vt, _ := valueRec.Fields[i].Value.Type()
-			note(st, vt)
-		}
-	})
 }
 
-// withSlotEffects returns t, the type of the function f refers to, for what f
-// is held by: a binding, field, list or type argument whose type it gives.
-// Another function may replace it there (see noteReplaced), which counts for
-// calls of what's held there, not of the function f refers to. So each
-// function-typed parameter gets a variable for that, besides its own effect.
-func (f *FunctionRef) withSlotEffects(t hm.Type) hm.Type {
-	ft := fnTypeOf(t)
-	if ft == nil {
+// paramEffect returns the effect variable of a parameter, of type t, of fun,
+// named name: nil for a builtin's, which requires nothing, and one requiring a
+// function that may be kept when what fun does with it isn't known. Then it
+// may have advice for a caller who can't pass one.
+func paramEffect(t *hm.FunctionType, fun Node, name string) (_ *Effect, advice string) {
+	switch e := t.Effect().(type) {
+	case builtinParam:
+		return nil, ""
+	case *Effect:
+		if e.kind == effParam {
+			return e, ""
+		}
+	}
+	what := "a function value"
+	if sel, ok := unwrapGrouped(fun).(*Select); ok && sel.receiverType != nil && sel.receiverType.Kind == InterfaceKind {
+		what = "an interface's method"
+	} else if e := effectOf(fun.GetInferredType()); e != nil && e.kind == effParam {
+		what = "a block parameter"
+	} else {
+		advice = fmt.Sprintf("call the function itself, not through `%s`", name)
+	}
+	return &Effect{kind: effParam, escapeWhy: fmt.Sprintf("`%s` is %s, which may keep what it's passed", name, what)}, advice
+}
+
+// functionValue checks a function of type t taken as a value at node, rather
+// than called there, and returns the value's type.
+//
+// The value may be kept, whatever is done with it here, so the function must
+// be able to stand on its own (checkEscape). And whatever holds it may hold
+// another function in its place, through an assignment, a join or a type
+// argument, so a value's type makes no promise about what is passed to it: its
+// function-typed parameters have no effect, which effectArg takes for one that
+// may keep its argument. Only calling a declaration itself says more.
+func functionValue(ctx context.Context, node Node, name string, t hm.Type) (hm.Type, error) {
+	if err := checkEscape(ctx, node, name, t); err != nil {
+		return nil, err
+	}
+	if replacing, _ := ctx.Value(replacementKey{}).(Node); replacing == node {
+		return t, nil
+	}
+	return withoutPromises(t), nil
+}
+
+// withoutPromises returns the type of a value of type t: t itself, unless it's
+// a function's, whose parameters then have no effect (see functionValue).
+func withoutPromises(t hm.Type) hm.Type {
+	fn := fnTypeOf(t)
+	if fn == nil {
 		return t
 	}
-	held := func(name string, param *hm.FunctionType) (*hm.FunctionType, bool) {
-		if !isParamEffect(param.Effect()) {
-			return param, false
-		}
-		slot, ok := f.slots[name]
-		if !ok {
-			slot = newParamEffect(nil, name)
-			slot.slot = true
-			if f.slots == nil {
-				f.slots = map[string]*Effect{}
-			}
-			f.slots[name] = slot
-		}
-		effect, _ := joinEffect(param.Effect(), slot)
-		return param.WithEffect(effect), true
-	}
-	if rec, ok := ft.Arg().(*RecordType); ok {
+	// A copy, whose own effect may be set (see attachParamEffects).
+	fn = fn.WithEffect(fn.Effect())
+	if rec, ok := fn.Arg().(*RecordType); ok {
 		own := rec.Clone().(*RecordType)
 		own.Named = rec.Named
-		changed := false
 		for i, field := range own.Fields {
 			pt, _ := field.Value.Type()
-			fn := fnTypeOf(pt)
-			if fn == nil {
-				continue
-			}
-			param, did := held(field.Key, fn)
-			if !did {
-				continue
-			}
-			changed = true
-			own.Fields[i].Value = hm.NewScheme(nil, param)
-			if _, nullable := pt.(hm.NullableFunctionType); nullable {
-				own.Fields[i].Value = hm.NewScheme(nil, hm.NullableFunctionType{Fn: param})
+			switch pt := pt.(type) {
+			case *hm.FunctionType:
+				own.Fields[i].Value = hm.NewScheme(nil, pt.WithEffect(nil))
+			case hm.NullableFunctionType:
+				own.Fields[i].Value = hm.NewScheme(nil, hm.NullableFunctionType{Fn: pt.Fn.WithEffect(nil)})
 			}
 		}
-		if changed {
-			ft = ft.WithArg(own)
-		}
+		fn = fn.WithArg(own)
 	}
-	if block := ft.Block(); block != nil {
-		if param, did := held("", block); did {
-			ft = ft.WithEffect(ft.Effect())
-			ft.SetBlock(param)
-		}
+	if block := fn.Block(); block != nil {
+		fn.SetBlock(block.WithEffect(nil))
 	}
 	if _, nullable := t.(hm.NullableFunctionType); nullable {
-		return hm.NullableFunctionType{Fn: ft}
+		return hm.NullableFunctionType{Fn: fn}
 	}
-	return ft
+	return fn
 }
 
-// eachFnPair visits the function types values of types a and b, one of which
-// takes the other's, are or hold, with their counterparts.
-func eachFnPair(a, b hm.Type, visit func(a, b *hm.FunctionType)) {
-	if a == nil || b == nil {
-		return
+// Replacing a function. A method, or a nested function, can be assigned
+// another, while calls of it, in other modules too, go by what the declared
+// one does with the blocks it's passed. So what replaces it must do no more:
+// it has to be a declaration itself, whose parameters require nothing that the
+// replaced one's don't.
+
+type replacementKey struct{}
+
+// withReplacement has a function referred to at node, about to be assigned
+// over one of type slotType, keep what its declaration says of its parameters.
+func withReplacement(ctx context.Context, node Node, slotType hm.Type) context.Context {
+	if !slices.ContainsFunc(fnParams(slotType), isDeclaredParam) {
+		return ctx
 	}
-	a, b = unwrapNonNull(hm.ResolveWeak(a)), unwrapNonNull(hm.ResolveWeak(b))
-	if af, bf := fnTypeOf(a), fnTypeOf(b); af != nil && bf != nil {
-		visit(af, bf)
-		eachFnPair(af.Ret(false), bf.Ret(false), visit)
-		return
-	}
-	as, bs := a.Types(), b.Types()
-	if at, ok := a.(*Type); ok {
-		bt, ok := b.(*Type)
-		if !ok {
-			return
-		}
-		actor, _ := at.TypeConstructor()
-		if bctor, _ := bt.TypeConstructor(); actor != bctor {
-			return
-		}
-	}
-	if len(as) != len(bs) {
-		return
-	}
-	for i := range as {
-		eachFnPair(as[i], bs[i], visit)
+	return context.WithValue(ctx, replacementKey{}, unwrapGrouped(node))
+}
+
+// noteReplaced has the solver check that value, of type valueType, may be
+// assigned over the function target, of type slotType.
+func noteReplaced(ctx context.Context, target, value Node, slotType, valueType hm.Type) {
+	if s, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
+		s.replaced = append(s.replaced, effReplaced{slot: slotType, with: valueType, target: calleeNameOf(target), node: value})
 	}
 }
 
-// paramAcceptsFn reports whether a function value may be passed for a
-// parameter of type paramType to a callee of type callee without escaping:
-// the parameter is an effect variable (checked at the end), or the callee is
-// unknown to Dang (builtins, which call their function arguments sequentially
-// during the call and never store them; TestBuiltinsNeverStoreFunctions
-// guards that list).
-func paramAcceptsFn(callee *hm.FunctionType, paramType hm.Type) bool {
-	if fnTypeOf(paramType) == nil {
+// replacementKeeps tells why a function of type with can't replace one of type
+// slot, for whose callers its parameters require too much, or is empty. Call it
+// once requirements have been propagated.
+func replacementKeeps(slot, with hm.Type) string {
+	by, slots := fnParams(with), fnParams(slot)
+	for i, param := range slots {
+		if !isDeclaredParam(param) || effectOf(param).escapeWhy != "" {
+			continue
+		}
+		// Parameters go by position (see relabelFn), except that a session
+		// may redefine a function to take more of them.
+		matches := by
+		if len(by) == len(slots) {
+			matches = by[i : i+1]
+		}
+		for _, match := range matches {
+			if match == nil || match.Effect() == (builtinParam{}) {
+				continue
+			}
+			if !isDeclaredParam(match) {
+				return "a function value may keep what it's passed, whichever function it is"
+			}
+			needs := effectOf(match)
+			if needs.escapeWhy != "" {
+				return needs.escapeWhy
+			}
+			if effectOf(param).concurrentWhy == "" && needs.concurrentWhy != "" {
+				return needs.concurrentWhy
+			}
+		}
+	}
+	return ""
+}
+
+// fnParams returns the types of the parameters of a function of type t, its
+// trailing block's last: nil for one that isn't a function.
+func fnParams(t hm.Type) []*hm.FunctionType {
+	fn := fnTypeOf(t)
+	if fn == nil {
+		return nil
+	}
+	var params []*hm.FunctionType
+	if rec, ok := fn.Arg().(*RecordType); ok {
+		for _, field := range rec.Fields {
+			pt, _ := field.Value.Type()
+			params = append(params, fnTypeOf(pt))
+		}
+	}
+	return append(params, fn.Block())
+}
+
+// isDeclaredParam reports whether t is the type of a function-typed parameter
+// of a declared function, rather than of a function value.
+func isDeclaredParam(t *hm.FunctionType) bool {
+	if t == nil {
 		return false
 	}
-	return isParamEffect(fnTypeOf(paramType).Effect()) || effectOf(callee) == nil
+	e := effectOf(t)
+	return e != nil && e.kind == effParam
 }
 
 // solve propagates parameter requirements through forwarded arguments and
@@ -995,46 +876,36 @@ func (s *effectSolver) solve() []error {
 				if b.param.concurrentWhy != "" && requirePure(q, true, fmt.Sprintf("`%s` passes `%s` to `%s`, where %s", q.owner.name, q.name, b.callee, b.param.concurrentWhy)) {
 					changed = true
 				}
-				if b.param.emitWhy != "" && requireNoEmit(q, fmt.Sprintf("`%s` passes `%s` to `%s`, where %s", q.owner.name, q.name, b.callee, b.param.emitWhy)) {
-					changed = true
-				}
-			}
-		}
-		for _, r := range s.replaced {
-			for _, why := range []string{r.value.escapeWhy, r.value.concurrentWhy, r.value.emitWhy} {
-				if why != "" && requireNoEmit(r.slot, fmt.Sprintf("`%s` may be replaced with `%s`, where %s", r.slotName, r.valueName, why)) {
-					changed = true
-				}
 			}
 		}
 	}
 	errs := &effErrors{errs: s.errs}
 	for _, b := range s.bindings {
-		if b.arg.kind != effClosure {
-			continue
+		advice := b.advice
+		if advice != "" {
+			advice = "; " + advice
 		}
-		subject, self := "this block", b.arg.name
-		if _, isBlock := b.argNode.(*BlockArg); !isBlock {
-			self = calleeNameOf(b.argNode)
-			subject = "`" + self + "`"
-		}
+		row := b.arg.emitRow()
 		for _, why := range []string{b.param.escapeWhy, b.param.concurrentWhy} {
-			if why != "" && b.arg.impure() {
-				errs.add(b.argNode, fmt.Sprintf("%s, so %s must not write outer state, but it %s", why, subject, b.arg.describeWrites(self)))
+			if why == "" {
+				continue
 			}
-		}
-		if row := b.arg.emitRow(); len(row) > 0 {
-			for _, why := range []string{b.param.escapeWhy, b.param.concurrentWhy} {
-				if why != "" {
-					errs.add(b.argNode, fmt.Sprintf("%s, so %s runs outside any handler here and must not emit, but it emits %s", why, subject, showRow(row)))
-				}
+			if b.arg.impure() {
+				errs.add(b.block, fmt.Sprintf("%s, so this block must not write outer state, but it %s%s", why, b.arg.describeWrites(b.arg.name), advice))
 			}
-			if why := b.param.emitWhy; why != "" {
-				errs.add(b.argNode, fmt.Sprintf("%s, so %s may run outside any handler here and must not emit, but it emits %s; handle that inside it", why, subject, showRow(row)))
+			if len(row) > 0 {
+				errs.add(b.block, fmt.Sprintf("%s, so this block may run outside any handler here and must not emit, but it emits %s; handle that inside it%s",
+					why, showRow(row), strings.Replace(advice, ";", ", or", 1)))
 			}
 		}
 		if b.param.escapeWhy != "" && b.arg.nonLocal != nil {
-			errs.add(b.arg.nonLocal, fmt.Sprintf("%s, so %s may outlive this call and cannot use `%s`", b.param.escapeWhy, subject, controlKeyword(b.arg.nonLocal)))
+			errs.add(b.arg.nonLocal, fmt.Sprintf("%s, so this block may outlive this call and cannot use `%s`%s", b.param.escapeWhy, controlKeyword(b.arg.nonLocal), advice))
+		}
+	}
+	for _, r := range s.replaced {
+		if why := replacementKeeps(r.slot, r.with); why != "" {
+			errs.add(r.node, fmt.Sprintf("cannot replace `%s` with this function: %s, but callers of `%s` may pass it a block that emits, writes their state or returns from them",
+				r.target, why, r.target))
 		}
 	}
 	s.narrow.checkCaptures(s, errs)

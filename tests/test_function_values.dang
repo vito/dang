@@ -1,0 +1,187 @@
+# A block can use the context of its caller. A captured function must be able to
+# stand on its own. tests/errors/function_ref_emit.dang, function_value_emit.dang,
+# function_value_control.dang, block_captured.dang and function_replaced.dang
+# have what that rules out.
+type Log {
+  msg: String!
+}
+
+type Button {
+  click(n: Int!): Int! { n }
+
+  onClick(&f(n: Int!): Int!): Button! {
+    self.click = f
+    self
+  }
+
+  press(&f(n: Int!): Int!): Int! { f(1) + f(2) }
+
+  once(&f(n: Int!): Int!): Int! { f(1) }
+}
+
+type Held[a] {
+  value: a
+
+  put(x: a): Held[a]! {
+    self.value = x
+    self
+  }
+}
+
+let button: Button! = Button
+let yes: Boolean! = button.click(1) == 1
+
+let log(n: Int!): Int! emits Log {
+  emit Log("${n}")
+  n
+}
+
+let double(n: Int!): Int! { n * 2 }
+
+# A block passed to a function that only calls it may emit, write the locals
+# around it and return from their function.
+let logged: [String!]! = []
+{
+  [1, 2].each { n => log(n) }
+  button.press { n => log(n * 10) }
+  button.press { n => button.once { m => log(n * 100 + m) } }
+} handle {
+  l: Log! => logged += [l.msg]
+}
+assert { logged == ["1", "2", "10", "20", "101", "201"] }
+
+let sum: Int! {
+  let total = 0
+  [1, 2, 3].each { n => total += n }
+  button.press { n => total += n * 10 }
+  total
+}
+
+assert { sum == 36 }
+
+let first(ns: [Int!]!, over: Int!): Int {
+  ns.each { n => if (n > over) { return n } }
+  null
+}
+
+assert { [first([1, 5, 9], over: 3), first([1], over: 3)] == [5, null] }
+
+let early: Int! {
+  button.press { n => return n + 10 }
+  0
+}
+
+assert { early == 11 }
+
+let stopped = button.press { n => if (n == 2) { break 7 } else { n } }
+assert { stopped == 7 }
+
+# So may one passed on by calling it.
+let forward(&f(n: Int!): Int!): Int! { button.press { n => f(n) } }
+
+let forwarded: Int! {
+  let total = 0
+  forward { n => total += n }
+  forward { n => return total * 10 + n }
+}
+
+assert { forwarded == 31 }
+logged = []
+forward { n => log(n) } handle {
+  l: Log! => logged += [l.msg]
+}
+assert { logged == ["1", "2"] }
+
+# One that's kept may do neither, but it may read what's around it, write its
+# own locals, return from its own function, and emit what it handles itself.
+let by = 3
+
+let counted(n: Int!): Int! {
+  let heard = 0
+  log(n) handle {
+    l: Log! => heard += l.msg.length
+  }
+  if (heard > 1) { return heard }
+  n * by + heard
+}
+
+assert { button.onClick(f: &counted).click(5) == 16 }
+assert {
+  button.onClick { n =>
+    let heard = 0
+    log(n) handle {
+      l: Log! => heard += l.msg.length
+    }
+    n * by + heard
+  }.click(5) == 16
+}
+assert { forward(f: &double) == 6 }
+assert { forward(f: double) == 6 }
+assert { [1, 2].map { n => double(n) } == [2, 4] }
+
+# A function value may keep what it's passed, whatever function it is.
+let press = &button.press
+assert { press { n => n * by } == 9 }
+assert { press(f: &counted) == 11 }
+assert {
+  press { n =>
+    let heard = 0
+    [n, n].each { m => log(m) } handle {
+      l: Log! => heard += l.msg.length
+    }
+    heard
+  } == 4
+}
+let stores = [&button.press, &button.once]
+stores += [&press]
+assert { stores.map { on => on { n => n + 1 } } == [5, 2, 5] }
+assert { Held(&button.press).put(&button.once).value { n => n + 4 } == 5 }
+
+let chosen = if (yes) { &button.press } else { &button.once }
+assert { chosen { n => n } == 3 }
+
+let reduced = [1].reduce(&button.press) { acc, n => &button.once }
+assert { reduced { n => n } == 1 }
+
+# Handing out a function, comparing it or copying what holds it doesn't change
+# what the function itself may be passed.
+let held = Held(&button.press)
+stores.contains(&button.once)
+held.put(&button.once)
+logged = []
+button.press { n => log(n) } handle {
+  l: Log! => logged += [l.msg]
+}
+assert { logged == ["1", "2"] }
+assert { held.value { n => n } == 3 }
+
+# A method may be replaced with one that keeps no more of its block.
+type Runner {
+  go(&f: Int!): Int! { f }
+
+  twice(&f: Int!): Int! { f + f }
+
+  twiceGoing: Runner! {
+    self.go = &twice
+    self
+  }
+}
+
+logged = []
+assert { Runner.twiceGoing.go { log(4) } == 8 } handle {
+  l: Log! => logged += [l.msg]
+}
+assert { logged == ["4", "4"] }
+
+# A static is called like any other function.
+type Static {
+  self {
+    go: Int! emits Log { log(6) }
+  }
+}
+
+logged = []
+assert { Static.go == 6 } handle {
+  l: Log! => logged += [l.msg]
+}
+assert { logged == ["6"] }

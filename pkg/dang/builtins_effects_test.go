@@ -9,7 +9,7 @@ import (
 // builtinsCallingFunctions lists every builtin that receives a function (a
 // block or a function-typed argument). The effect checks assume builtins only
 // call the functions they are given, during the call, and never store them
-// (paramAcceptsFn in effects.go): an impure closure passed to one is not an
+// (builtinParam in effects.go): an impure closure passed to one is not an
 // escape, and a block passed to one may use non-local `return`/`break`.
 //
 // Adding a builtin that takes a function fails TestBuiltinsNeverStoreFunctions

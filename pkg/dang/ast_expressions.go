@@ -452,13 +452,8 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 			}
 			return nil, err
 		}
-		if eff := argEffect(argType, arg.Value); eff != nil {
-			callbacks = append(callbacks, callbackEffect{key: k, eff: eff})
-		}
 		if scheme, has := argRecord.SchemeOf(k); has {
 			paramType, _ := scheme.Type()
-			effectArg(ctx, env, calleeNameOf(c.Fun), paramType, argType, arg.Value)
-			noteReplaced(ctx, k, uncoerced(arg.Value), paramType, argType)
 			co, _ := coerced.(*Coerce)
 			fits = append(fits, argFit{key: k, value: uncoerced(arg.Value), have: argType, want: paramType, coerce: co, subs: subs})
 		}
@@ -600,7 +595,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 			}
 		}
 		if ft.Block() != nil && c.BlockArg.Inferred != nil {
-			effectArg(ctx, env, calleeNameOf(c.Fun), ft.Block(), c.BlockArg.Inferred, c.BlockArg)
+			effectArg(ctx, env, calleeNameOf(c.Fun), c.Fun, ft.Block(), c.BlockArg)
 			callbacks = append(callbacks, callbackEffect{key: argRecord.Trailing, eff: c.BlockArg.effect})
 		}
 	}
@@ -813,7 +808,7 @@ func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.F
 			block,
 		)
 	}
-	effectArg(ctx, env, calleeNameOf(c.Fun), paramType, have, block)
+	effectArg(ctx, env, calleeNameOf(c.Fun), c.Fun, paramType, block)
 	if len(own) > 0 {
 		if subs == nil {
 			subs = own
@@ -1087,13 +1082,7 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 		value = co.Expr
 	}
 
-	// Infer the argument type. A function value passed for a parameter that
-	// is checked (or never stored) is not escaping.
-	argCtx := withExpectedType(ctx, value, dt)
-	if paramAcceptsFn(callee, dt) {
-		argCtx = withAllowedFn(argCtx, unwrapGrouped(value))
-	}
-	it, err := value.Infer(argCtx, env, fresh)
+	it, err := value.Infer(withExpectedType(ctx, value, dt), env, fresh)
 	if err != nil {
 		return value, nil, nil, false, err
 	}
@@ -1573,7 +1562,8 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		}
 		// A function value outside a call position escapes.
 		if fnTypeOf(t) != nil && !fnAllowedAt(ctx, s) {
-			if err := checkEscape(ctx, s, s.Name, t); err != nil {
+			t, err = functionValue(ctx, s, s.Name, t)
+			if err != nil {
 				return nil, err
 			}
 		}
@@ -1769,6 +1759,13 @@ func (d *Select) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 	if err != nil {
 		return nil, err
 	}
+	// A method outside a call position is a value.
+	if fnTypeOf(t) != nil && !fnAllowedAt(ctx, d) {
+		t, err = functionValue(ctx, d, d.Field.Name, t)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// A method taken as a value keeps its `a!` meaning (see fnValueType).
 	t = fnValueType(t)
 	if d.staticOwner == nil && (d.gqlEntry != nil || d.gqlChain) &&
@@ -1836,10 +1833,15 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				if d.AutoCall {
 					var err error
 					var called bool
+					before := t
 					t, called, err = d.autoCallInstantiated(ctx, env, d, t)
 					d.keepCallable = !called
 					if err != nil {
 						return nil, err
+					}
+					if called && fnTypeOf(before) != nil {
+						absorbCall(ctx, effectOf(before), d, d.Field.Name)
+						absorbEmits(ctx, env, fnTypeOf(before), d, emitCalleeName(d))
 					}
 				}
 				d.staticOwner = owner

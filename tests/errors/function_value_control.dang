@@ -1,0 +1,67 @@
+# A block passed to a function value, or to an interface's method or a block
+# parameter, may be kept, so like one that is stored it can't write the state
+# around it, or leave it with `return` or `break`.
+type Button {
+  click(n: Int!): Int! { n }
+
+  onClick(&f(n: Int!): Int!): Button! {
+    self.click = f
+    self
+  }
+
+  same(&f(n: Int!): Int!): Button! {
+    print(f(0))
+    self
+  }
+}
+
+interface Clicky {
+  onClick(&f(n: Int!): Int!): Button!
+}
+
+let button: Button! = Button
+
+let written: Int! {
+  let total = 0
+  button.same { n => total += n }
+  let on = &button.same
+  on { n => total += n }
+  total
+}
+
+let returned: Int! {
+  button.same { n => if (n > 0) { return n } else { n } }
+  let on = &button.same
+  on { n => return n }
+  0
+}
+
+let broken: Button! {
+  button.same { n => if (n > 0) { break button } else { n } }
+  let on = &button.same
+  on { n => break button }
+}
+
+# a variable assigned another
+let assigned: Button! {
+  let on = &button.same
+  on = &button.onClick
+  on { n => return button }
+}
+
+let interfaced(c: Clicky!): Int! {
+  let total = 0
+  c.onClick { n => total += n }
+  c.onClick { n => return n }
+  total
+}
+
+let passed(&on(&f(n: Int!): Int!): Button!): Int! {
+  let total = 0
+  on { n => total += n }
+  on { n => return n }
+  total
+}
+
+print([written, returned])
+print([broken, assigned])
