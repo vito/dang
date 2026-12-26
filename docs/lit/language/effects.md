@@ -76,7 +76,11 @@ A row is a permission, not a promise: the function may emit any number of
 those, or none. Rows are declared, never inferred from the body, but a method
 declaring none takes the row of the interface member it implements. A method's
 row must fit that of every member it implements, so calls through the interface
-and on the type itself hear the same.
+and on the type itself hear the same. A method more general than its member may
+not say what a type in that row is: with `send(x: a!, y: a!): Int! emits
+Log[a!]!` implemented by `send(x: b!, y: c!): Int!`, it could be a `Log[b!]!` or
+a `Log[c!]!`. Emitting or calling what emits a `Log` there is an error until it
+is handled or the method declares a row.
 
 ### What a call emits stops unless it's declared
 
@@ -220,7 +224,9 @@ their type arguments, so this takes a type that says them: where it doesn't, or
 says two that don't go together, the pattern is an error.
 
 `handle` is postfix, at `rescue`'s precedence (see [#errors]), and the two
-chain.
+chain. After an `emit` it belongs to the value: `emit x handle { … }` handles
+what computing `x` emits, and then emits it. To handle the emit itself, write
+`(emit x) handle { … }`.
 
 ### What a clause can do
 
@@ -392,6 +398,6 @@ covers, or in a `{{ }}` field, which runs concurrently with the others (see
   type per type constructor: `emits Cmd[A!]! | Cmd[B!]!` is an error (`emits
   A.Note! | B.Note!`, two modules' types of one name, is not)
 - nothing may emit past a field default, an argument's default or a `{{ }}`
-  field, and a `new()`, which can't declare a row, may not let out an `emit` of
-  its own
+  field, and a type's or scalar's `new()`, which can't declare a row, may not
+  let out an `emit` of its own (what it calls emits stops there)
 - nothing warns of an emission that stops at a function in between
