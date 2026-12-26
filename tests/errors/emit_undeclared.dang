@@ -1,0 +1,19 @@
+# A function that lets an emit out declares it: whether it emits itself, or
+# calls something that does, in its body or in a block written there.
+type Log {
+  msg: String!
+}
+
+let work(n: Int!): Int! {
+  emit Log("working on ${n}")
+  n
+}
+
+let declared(n: Int!): Int! emits Log {
+  emit Log("declared ${n}")
+  n
+}
+
+let caller(xs: [Int!]!): [Int!]! {
+  xs.map { x => declared(x) }
+}

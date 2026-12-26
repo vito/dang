@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m `work` emits Log, so it can only be called or passed to be called, not stored, returned, or put in a collection: it may run after any handler around it is gone
+  [2m[34m--> errors/emit_interface_method_ref.dang:24:14[0m
+ [2m    |[0m
+ [2m 22 | let passed: Int! { call(f: &worker.work) }[0m
+ [2m 23 | [0m
+ [2m[34m[1m 24 | [0mlet stored = &worker.work
+[2m                    [31m^^^^^^^^^^^^[0m
+ [2m 25 | [0m
+ [2m 26 | print(passed)[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `passed` calls work, which emits Log, but declares no emits: add `emits Log` to its signature, or handle it (`… handle { x: Log! => … }`)
+  [2m[34m--> errors/emit_interface_method_ref.dang:22:28[0m
+ [2m    |[0m
+ [2m 20 | let worker: Worker! = Loud[0m
+ [2m 21 | [0m
+ [2m[34m[1m 22 | [0mlet passed: Int! { call(f: &worker.work) }
+[2m                                  [31m^^^^^^^^^^^^[0m
+ [2m 23 | [0m
+ [2m 24 | let stored = &worker.work[0m
+ [2m    |[0m
+

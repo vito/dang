@@ -1,0 +1,42 @@
+# The callers of a generic function pick what its row's type variables stand
+# for, so its body can't: whether the row is all that names one, or is
+# inherited, where it is in the method's own variables, not the interface's.
+type Log[a] {
+  msg: a
+}
+
+let anything: Int! emits Log[b!] {
+  emit Log("s")
+  1
+}
+
+interface Out {
+  send[a, b](x: a!, y: b!): Int! emits Log[a!]
+}
+
+type Fixed implements Out {
+  send[c, d](x: c!, y: d!): Int! {
+    emit Log("s")
+    1
+  }
+}
+
+# The letters are swapped: this inherits a Log[b!], x's type.
+type Swapped implements Out {
+  send[b, a](x: b!, y: a!): Int! {
+    emit Log(y)
+    1
+  }
+}
+
+interface Same {
+  send[a](x: a!, y: a!): Int! emits Log[a!]
+}
+
+# Same's a is no one variable of this method's, so it must say what it emits.
+type Apart implements Same {
+  send[b, c](x: b!, y: c!): Int! {
+    emit Log(x)
+    1
+  }
+}

@@ -1,0 +1,53 @@
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m this emits Log[String!], but Fixed.send (as Out.send) may only emit Log[c!]: handle it (`(emit …) handle { x: Log[String!]! => … }`), and emit a Log[c!] in its place
+  [2m[34m--> errors/emit_generic_row_body.dang:19:5[0m
+ [2m    |[0m
+ [2m 17 | type Fixed implements Out {[0m
+ [2m 18 |   send[c, d](x: c!, y: d!): Int! {[0m
+ [2m[34m[1m 19 | [0m    emit Log("s")
+[2m           [31m^^^^^^^^^^^^^[0m
+ [2m 20 |     1[0m
+ [2m 21 |   }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m this emits Log[a!], but Swapped.send (as Out.send) may only emit Log[b!]: handle it (`(emit …) handle { x: Log[a!]! => … }`), and emit a Log[b!] in its place
+  [2m[34m--> errors/emit_generic_row_body.dang:27:5[0m
+ [2m    |[0m
+ [2m 25 | type Swapped implements Out {[0m
+ [2m 26 |   send[b, a](x: b!, y: a!): Int! {[0m
+ [2m[34m[1m 27 | [0m    emit Log(y)
+[2m           [31m^^^^^^^^^^^[0m
+ [2m 28 |     1[0m
+ [2m 29 |   }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m `Apart.send` emits Log[b!] here, but declares no emits: add `emits Log[b!]` to its signature, or handle it (`(emit …) handle { x: Log[b!]! => … }`)
+  [2m[34m--> errors/emit_generic_row_body.dang:39:5[0m
+ [2m    |[0m
+ [2m 37 | type Apart implements Same {[0m
+ [2m 38 |   send[b, c](x: b!, y: c!): Int! {[0m
+ [2m[34m[1m 39 | [0m    emit Log(x)
+[2m           [31m^^^^^^^^^^^[0m
+ [2m 40 |     1[0m
+ [2m 41 |   }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m this emits Log[String!], but anything may only emit Log[b!]: handle it (`(emit …) handle { x: Log[String!]! => … }`), and emit a Log[b!] in its place
+  [2m[34m--> errors/emit_generic_row_body.dang:9:3[0m
+ [2m    |[0m
+ [2m  7 | [0m
+ [2m  8 | let anything: Int! emits Log[b!] {[0m
+ [2m[34m[1m  9 | [0m  emit Log("s")
+[2m         [31m^^^^^^^^^^^^^[0m
+ [2m 10 |   1[0m
+ [2m 11 | }[0m
+ [2m    |[0m
+

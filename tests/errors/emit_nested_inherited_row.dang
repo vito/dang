@@ -1,0 +1,34 @@
+# A method's inherited row is part of its signature wherever it's read from:
+# here before the body of the type its own type is nested in is checked.
+type Log[a] {
+  msg: a
+}
+
+type Early {
+  unhandled: Int! {
+    Later.make.send(1)
+  }
+
+  mistaken: Int! {
+    Later.make.send(1) handle {
+      l: Log[String!]! => print(l.msg)
+    }
+  }
+}
+
+type Later {
+  type Inner implements Out[Int] {
+    send(x: Int!): Int! {
+      emit Log(x)
+      x
+    }
+  }
+
+  make: Inner! {
+    Inner
+  }
+
+  interface Out[t] {
+    send(x: t!): Int! emits Log[t!]
+  }
+}

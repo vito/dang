@@ -1192,6 +1192,8 @@ func (t ObjectTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 type FunTypeNode struct {
 	Args []*FieldDecl
 	Ret  TypeNode
+	// Emits is the declared emits row (`: T emits A | B`), or nil.
+	Emits []TypeNode
 }
 
 var _ TypeNode = FunTypeNode{}
@@ -1208,6 +1210,9 @@ func (t FunTypeNode) ReferencedSymbols() []string {
 	}
 	if t.Ret != nil {
 		symbols = append(symbols, t.Ret.ReferencedSymbols()...)
+	}
+	for _, e := range t.Emits {
+		symbols = append(symbols, e.ReferencedSymbols()...)
 	}
 	return symbols
 }
@@ -1233,11 +1238,17 @@ func (t FunTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 				return nil, fmt.Errorf("FunTypeNode.Infer: block parameter must be a function type, got %T", blockFnType)
 			}
 			blockType = bt
+			// A function declared with a body has its own effect variables
+			// here (see FunctionBase.attachEffects).
+			bt.SetEffect(signatureParam(a.Name.Name))
 		} else {
 			// Regular argument
 			dt, err := a.Type_.Infer(ctx, env, fresh)
 			if err != nil {
 				return nil, fmt.Errorf("FunTypeNode.Infer: %w", err)
+			}
+			if fn := fnTypeOf(dt); fn != nil {
+				fn.SetEffect(signatureParam(a.Name.Name))
 			}
 
 			// Apply the same nullable transformation as in inferFunctionArguments
@@ -1279,6 +1290,11 @@ func (t FunTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		fnType.SetBlock(blockType)
 		fnType.SetBlockOptional(blockOptional)
 	}
+	row, err := inferEmitRow(ctx, env, fresh, t.Emits)
+	if err != nil {
+		return nil, fmt.Errorf("FunTypeNode.Infer: %w", err)
+	}
+	fnType.SetEmits(row)
 	return fnType, nil
 }
 

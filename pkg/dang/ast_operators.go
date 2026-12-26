@@ -1101,6 +1101,9 @@ func (e *Equality) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 			return nil, err
 		}
 		noteCheck(ctx, e)
+		// `==` takes a nullable operand, so a refinement it reads needn't
+		// hold (see handleWatch).
+		forgetWatchedReads(ctx, e.Left, e.Right)
 		left, right, err := checkComparable(e.Left, e.Right, lt, rt)
 		if err != nil {
 			return nil, err
@@ -1328,6 +1331,7 @@ func (i *Inequality) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	t, err := i.BinaryOperator.Infer(ctx, env, fresh)
 	if err == nil {
 		noteCheck(ctx, i)
+		forgetWatchedReads(ctx, i.Left, i.Right)
 	}
 	return t, err
 }
@@ -1723,6 +1727,11 @@ type FunctionRef struct {
 
 	// nullable is set by Infer when the referenced function may be null.
 	nullable bool
+
+	// slots are the effect variables of the referenced function's
+	// parameters where the reference is held (see withSlotEffects), by
+	// name, with "" for the trailing block's.
+	slots map[string]*Effect
 }
 
 // notAFunctionError is the error for `&` applied to something other than a
@@ -1763,6 +1772,7 @@ func (f *FunctionRef) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 			if err := checkEscape(ctx, f, calleeNameOf(f.Expr), t); err != nil {
 				return nil, err
 			}
+			t = f.withSlotEffects(t)
 		}
 
 		f.SetInferredType(t)

@@ -362,6 +362,20 @@ let limit = Config.value`,
 			entry:  "let c: Color! = \"RED\"\nenum Color { RED }",
 			reads:  []read{{"c == Color.RED", "true"}},
 		},
+		{
+			// A later entry's handle clause may write it.
+			name:    "checked before an emit",
+			before:  "type Log { msg: String! }\nlet y: String = \"abc\"",
+			entry:   "go: Int! emits Log {\n  let n = 0\n  if (y != null) {\n    emit Log(\"a\")\n    n += y.length\n  }\n  n\n}",
+			wantErr: "operator addition is not defined for nullable type Int",
+		},
+		{
+			name:   "checked after an emit",
+			before: "type Log { msg: String! }\nlet y: String = \"abc\"",
+			entry:  "go: Int! emits Log {\n  let n = 0\n  emit Log(\"a\")\n  if (y != null) { n += y.length }\n  n\n}",
+			// A snippet writes a y of its own, which go doesn't read.
+			reads: []read{{"let n = go handle { l: Log! => print(l.msg) }\nn + 1", "4"}, {"(go handle { l: Log! => y = null }) < 4", "true"}},
+		},
 	} {
 		for path, start := range sessionPaths {
 			t.Run(tc.name+"/"+path, func(t *testing.T) {

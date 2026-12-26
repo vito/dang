@@ -199,6 +199,53 @@ pub other = err
 	}, starts(a.References("main.dang", at(t, src, "err.message", 0, 0))))
 }
 
+func TestHandleClauseBindingsShadow(t *testing.T) {
+	src := `type Log {
+  msg: String!
+}
+
+type Tick {
+  n: Int!
+}
+
+let l = "outer"
+
+let work: Int! emits Log | Tick {
+  emit Log("a")
+  emit Tick(1)
+  1
+}
+
+let run: Int! {
+  work handle {
+    l: Log! => {
+      print(l.msg)
+    }
+    t: Tick! => print(l)
+  }
+}
+
+print(l)
+`
+	a := analyzeShadow(t, map[string]string{"main.dang": src})
+
+	sym, err := a.Inspect("main.dang", at(t, src, "l.msg", 0, 0))
+	require.NoError(t, err)
+	require.Equal(t, at(t, src, "l: Log", 0, 0), sym.Definition.Range.Start)
+
+	require.Equal(t, []analysis.Pos{
+		at(t, src, "l: Log", 0, 0),
+		at(t, src, "l.msg", 0, 0),
+	}, starts(a.References("main.dang", at(t, src, "l.msg", 0, 0))))
+
+	// The other clause, and the code around the handle, read the outer one.
+	require.Equal(t, []analysis.Pos{
+		at(t, src, "let l =", 0, len("let ")),
+		at(t, src, "print(l)", 0, len("print(")),
+		at(t, src, "print(l)", 1, len("print(")),
+	}, starts(a.References("main.dang", at(t, src, "let l =", 0, len("let ")))))
+}
+
 func TestReferencesOfMembers(t *testing.T) {
 	src := `type Person {
   name: String!

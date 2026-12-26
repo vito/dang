@@ -80,6 +80,23 @@ func TestReplChecksFieldPurity(t *testing.T) {
 	require.ErrorContains(t, err, "{{ }} fields run concurrently; this assignment writes `n`")
 }
 
+// A block parameter taking a block is known only by its signature: the
+// function passed for it may store the block, which can't emit then.
+func TestReplChecksBlockParameterBlocks(t *testing.T) {
+	s := newTestReplSession(t)
+	_, err := s.enter("type Log { msg: String! }\nrun(&f: Int!): Int! { f + f }")
+	require.NoError(t, err)
+
+	_, err = s.enter("loud(&g(&h: Int!): Int!): Int! emits Log { g { emit Log(\"a\"); 1 } }")
+	require.ErrorContains(t, err, "`g` is known here only by its signature, and may store `h`")
+
+	_, err = s.enter("count(&g(&h: Int!): Int!): Int! { let n = 0; g { n += 1; n } }")
+	require.NoError(t, err)
+	v, err := s.enter("count(g: &run)")
+	require.NoError(t, err)
+	require.Equal(t, "3", dang.Repr(v))
+}
+
 // Each entry infers with a new fresher, whose variables must still be none of
 // those that earlier entries left behind.
 func TestReplGenericCallsAcrossEntries(t *testing.T) {

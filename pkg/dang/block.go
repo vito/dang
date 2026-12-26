@@ -1509,6 +1509,16 @@ func retryNestedPreview(ctx context.Context, retry func() error) {
 	}
 }
 
+// whenDeclared runs fn, which needs the types declared beside the one being
+// declared, once they are: now, when no group is being declared.
+func whenDeclared(ctx context.Context, fn func() error) {
+	if previews := nestedPreviewsFrom(ctx); previews == nil || previews.settled {
+		_ = fn()
+		return
+	}
+	retryNestedPreview(ctx, fn)
+}
+
 // settle retries until no more signatures resolve. What still fails is left
 // to the declaring body's own pass, which reports it.
 func (previews *nestedPreviews) settle() {

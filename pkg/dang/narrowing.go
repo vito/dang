@@ -20,6 +20,10 @@ type Narrowing struct {
 	declared hm.Type
 	topLevel bool
 	pos      int
+	// fixed: a caller's code can't write the binding: it is a local nothing
+	// assigns, or a top-level one read in a function, which no statement
+	// writes (toplevel_order.go).
+	fixed bool
 	// check is the null comparison the refinement comes from: it holds from
 	// the tick the comparison was inferred at.
 	check Node
@@ -204,6 +208,13 @@ func applyNarrowings(ctx context.Context, env hm.Env, narrowings []Narrowing) {
 			if frame := resolveBinding(env, n.Symbol); frame != nil {
 				applied.target = effTarget{frame: frame, name: n.Symbol}
 				applied.topLevel = inFunctionBody(ctx) && isTopLevelFrame(frame, topLevelFrameFrom(ctx))
+				if applied.topLevel {
+					// A later entry of a session may write it.
+					top, ok := topLevelFrameFrom(ctx).(*Type)
+					applied.fixed = ok && top.session == nil
+				} else {
+					applied.fixed = immutableLocal(ctx, frame, n.Symbol)
+				}
 			}
 		}
 		if frame, ok := envFrame(env).(*Type); ok {
@@ -531,6 +542,7 @@ func readNarrowed(ctx context.Context, env hm.Env, name string, node Node, t hm.
 			return n.declared
 		}
 	}
+	log.noteWatchedRead(n, node, reader)
 	// Record the read with every enclosing closure the refinement was made
 	// outside of.
 	for fr := reader; fr != nil; fr = fr.parent {
@@ -609,7 +621,7 @@ func checkSiblingCallbacks(ctx context.Context, callbacks []callbackEffect) {
 	for i, reader := range callbacks {
 		for _, r := range reader.eff.narrowReads {
 			for j, writer := range callbacks {
-				if i != j && writer.eff.mayNull(r.n, frame) {
+				if i != j && writer.eff.mayNull(ctx, r.n, frame) {
 					log.errs = append(log.errs, narrowError{node: r.node, msg: fmt.Sprintf(
 						"`%s` is checked for null outside callback `%s`, but callback `%s` may set it to null first; check it inside the callback or capture the checked value with let",
 						r.n.Symbol, reader.key, writer.key)})
@@ -620,9 +632,17 @@ func checkSiblingCallbacks(ctx context.Context, callbacks []callbackEffect) {
 	}
 }
 
-func (e *Effect) mayNull(n *Narrowing, frame *effFrame) bool {
+func (e *Effect) mayNull(ctx context.Context, n *Narrowing, frame *effFrame) bool {
 	if e.nullTargets[n.target] {
 		return true
+	}
+	for _, key := range rowKeys(e.emitRow()) {
+		if owner := rowOwner(ctx, key); owner != nil {
+			w := narrowWrite{wild: true, emit: true, owner: owner, frame: frame}
+			if w.hits(n, frame) {
+				return true
+			}
+		}
 	}
 	for _, p := range forwardedParams(e) {
 		w := narrowWrite{wild: true, owner: ownerFrame(frame, p.owner), frame: frame}
@@ -639,6 +659,8 @@ func writeDesc(w narrowWrite) string {
 		where = fmt.Sprintf(" at line %d", loc.Line)
 	}
 	switch {
+	case w.emit:
+		return "by emitting" + where + ", which may run its caller's handle clause"
 	case w.wild:
 		return "by calling a function parameter" + where + ", which may run its caller's code"
 	case w.call:

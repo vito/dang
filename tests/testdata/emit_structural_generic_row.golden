@@ -1,0 +1,39 @@
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use Nulls! as Out!: field "send": type (x: b!): Int! emits Log[b] doesn't fit (x: Int!): Int! emits Log[Int!]
+  [2m[34m--> errors/emit_structural_generic_row.dang:18:19[0m
+ [2m    |[0m
+ [2m 16 | }[0m
+ [2m 17 | [0m
+ [2m[34m[1m 18 | [0mlet nulls: Out! = Nulls
+[2m                         [31m^^^^^[0m
+ [2m 19 | [0m
+ [2m 20 | # Neither the interface's signature nor its row says what b is.[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use Unsolved! as Out!: field "send": type [b: Numeric](x: Int!, more: [b!]): Int! emits Log[Int!] doesn't fit (x: Int!): Int! emits Log[Int!]
+  [2m[34m--> errors/emit_structural_generic_row.dang:29:22[0m
+ [2m    |[0m
+ [2m 27 | }[0m
+ [2m 28 | [0m
+ [2m[34m[1m 29 | [0mlet unsolved: Out! = Unsolved
+[2m                            [31m^^^^^^^^[0m
+ [2m 30 | [0m
+ [2m 31 | # No b makes a list of it an Int.[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use Strings! as Out!: field "send": type (x: Int!, more: [b!]): Int! emits Log[[b!]!] doesn't fit (x: Int!): Int! emits Log[Int!]
+  [2m[34m--> errors/emit_structural_generic_row.dang:39:21[0m
+ [2m    |[0m
+ [2m 37 | }[0m
+ [2m 38 | [0m
+ [2m[34m[1m 39 | [0mlet strings: Out! = Strings
+[2m                           [31m^^^^^^^[0m
+ [2m 40 | [0m
+ [2m    |[0m
+

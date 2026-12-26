@@ -1,0 +1,102 @@
+# A handle clause ends only the null checks it may undo.
+
+type Log {
+  msg: String!
+}
+
+type Relay {
+  msg: String!
+}
+
+type Tick {
+  n: Int!
+}
+
+let banner: String = "== "
+
+# A caller's clause can't write a function's own arguments and locals, nor a
+# top-level binding.
+let measure(arg: String): Int! emits Log {
+  let own: String = "own"
+  let n = 0
+  if (arg != null and own != null and banner != null) {
+    emit Log("measuring")
+    n = arg.length + own.length + banner.length
+  }
+  own = null
+  n
+}
+
+let seen: [String!]! = []
+assert {
+  (
+    measure("abc") handle {
+      l: Log! => seen += [l.msg]
+    }
+  ) == 9
+}
+assert { seen == ["measuring"] }
+
+let around: Int! {
+  let fixed: String = "abc"
+  let changing: String = "z"
+  let n = 0
+
+  let go: Int! emits Log {
+    # Nothing assigns fixed.
+    if (fixed != null) {
+      emit Log("1")
+      n += fixed.length
+    }
+    # Checked again after the emit, or held in a local.
+    if (changing != null) {
+      emit Log("2")
+      if (changing != null) { n += changing.length }
+    }
+    if (changing != null) {
+      let held = changing
+      emit Log("3")
+      n += held.length
+    }
+    # Handled here, it runs no clause of the caller's.
+    if (changing != null) {
+      (emit Log("4")) handle {
+        l: Log! => null
+      }
+      n += changing.length
+    }
+    n
+  }
+
+  go handle {
+    l: Log! => changing = "changed ${l.msg}"
+  }
+}
+
+assert { around == 3 + 9 + 9 + 9 }
+
+# A clause's writes happen at the emits that run it, not at another clause's.
+let clauses: Int! {
+  let x: String = "abc"
+  let n = 0
+  {
+    if (x != null) {
+      {
+        emit Log("a")
+        n = x.length
+      } handle {
+        l: Log! => emit Tick(1)
+        r: Relay! => emit r
+      }
+    }
+    emit Relay("b")
+  } handle {
+    r: Relay! => x = null
+    t: Tick! => n += t.n
+  }
+  n
+}
+
+assert { clauses == 3 }
+
+print("ok")

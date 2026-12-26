@@ -1,0 +1,46 @@
+# A block may run again after an emit in it that leaves the function through
+# its row, and after one in another callback of the same call: what a caller's
+# handle clause may write by then can't be relied on in it.
+type Log {
+  msg: String!
+}
+
+let work: Int! emits Log {
+  emit Log("working")
+  1
+}
+
+let two(&a: Int!, &b: Int!): Int! {
+  b
+  a
+}
+
+let block: Int! {
+  let y: String = "abc"
+  let n = 0
+  let go: Int! emits Log {
+    if (y != null) {
+      [1, 2].each { i =>
+        n += y.length
+        emit Log("a")
+      }
+    }
+    n
+  }
+  go handle {
+    l: Log! => y = null
+  }
+}
+
+let callbacks: Int! {
+  let y: String = "abc"
+  let go: Int! emits Log {
+    if (y == null) { return 0 }
+    two(a: { y.length }) { work }
+  }
+  go handle {
+    l: Log! => y = null
+  }
+}
+
+print(block + callbacks)

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -301,6 +302,87 @@ func withEvaluatingModule(ctx context.Context, m *dangModule) context.Context {
 func evaluatingModule(ctx context.Context) *dangModule {
 	m, _ := ctx.Value(evaluatingModuleKey{}).(*dangModule)
 	return m
+}
+
+// spelledIn returns t to be printed as a type written in env names it: a type
+// of a native module goes by its name alone where that is what the name means
+// there, and otherwise (another type has the name, or two imports provide it)
+// qualified by an import holding it, `NotesB.Note`. It is only for printing.
+func spelledIn(env hm.Env, t hm.Type) hm.Type {
+	switch tt := t.(type) {
+	case hm.NonNullType:
+		return hm.NonNullType{Type: spelledIn(env, tt.Type)}
+	case ListType:
+		return ListType{spelledIn(env, tt.Type)}
+	case MapType:
+		return MapType{spelledIn(env, tt.Type)}
+	case *Type:
+		if tt.Named == "" || tt.metaOf != nil {
+			return t
+		}
+		name := typeNameIn(env, tt.Origin())
+		if tt.origin == nil {
+			if name == tt.String() {
+				return t
+			}
+			return &Type{Named: name}
+		}
+		args := make([]hm.Type, len(tt.typeArgs))
+		for i, a := range tt.typeArgs {
+			args[i] = spelledIn(env, a)
+		}
+		return &Type{Named: name, origin: &Type{Named: name}, typeArgs: args}
+	}
+	return t
+}
+
+// typeNameIn returns the name a type written in env has for t (see
+// spelledIn).
+func typeNameIn(env hm.Env, t *Type) string {
+	scope, ok := env.(TypeScope)
+	if !ok || t.Qualifier != "" {
+		return t.String()
+	}
+	declares := func(in TypeScope) bool {
+		found, ok := in.NamedType(t.Named)
+		return ok && found == TypeScope(t) && len(typeConflicts(in, t.Named)) == 0
+	}
+	if declares(scope) {
+		return t.Named
+	}
+	imports := map[string]bool{}
+	noteQualifiedImports(env, imports)
+	for _, name := range slices.Sorted(maps.Keys(imports)) {
+		if ns, ok := scope.NamedType(name); ok && declares(ns) {
+			return name + "." + t.Named
+		}
+	}
+	// It comes from a module env doesn't import: say which.
+	if home := t.HomeModule(); home != nil && home.dang != nil && t.localFrame == nil {
+		if _, taken := scope.NamedType(home.dang.name); !taken {
+			return home.dang.name + "." + t.Named
+		}
+	}
+	return t.Named
+}
+
+// noteQualifiedImports adds the names of the import namespaces env's scopes
+// hold to names.
+func noteQualifiedImports(env hm.Env, names map[string]bool) {
+	switch e := env.(type) {
+	case *OverlayTypeScope:
+		noteQualifiedImports(e.primary, names)
+		noteQualifiedImports(e.lexical, names)
+	case *Type:
+		for name, origin := range e.typeOrigins {
+			if origin.Kind == BindingOriginImport && origin.Qualified {
+				names[name] = true
+			}
+		}
+		if e.Parent != nil {
+			noteQualifiedImports(e.Parent, names)
+		}
+	}
 }
 
 // twinStrings returns have and want as messages print them. When the two

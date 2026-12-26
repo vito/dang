@@ -186,6 +186,11 @@ func writeCallRules(key *strings.Builder, t hm.Type) {
 		return
 	case *hm.UnionType:
 		parts = v.Options
+	case *hm.FunctionType:
+		// A parameter: which arguments it takes is up to whose it is.
+		if effect := paramEffectKey(v.Effect()); effect != "" {
+			key.WriteString("; effect " + effect)
+		}
 	case *RecordType:
 		for _, f := range v.Fields {
 			if v.Defaulted[f.Key] {

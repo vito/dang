@@ -1,0 +1,269 @@
+# Rows with type variables: a row is part of its signature, instantiated with
+# it for each call, and solved with it when it implements an interface's.
+type Log[a] {
+  msg: a
+}
+
+# `total` is checked twice, since Early's parameter has its name and Later.n
+# isn't known the first time; its handler is right both times.
+type Early {
+  use(total: Int!): Int! {
+    total
+  }
+}
+
+type Later {
+  pub n = 1 + 1
+}
+
+let work: Int! emits Log[String!] {
+  emit Log("text")
+  1
+}
+
+let total = (
+  work handle {
+    l: Log[String!]! => print(l.msg.toUpper)
+  }
+) + Later.n
+assert { total == 3 }
+
+# An implementation more general than the interface, declared or by shape.
+interface Out {
+  send(x: Int!): Int! emits Log[Int!]
+}
+
+type Declared implements Out {
+  send[b](x: b!): Int! emits Log[b!] {
+    emit Log(x)
+    1
+  }
+}
+
+type Shaped {
+  send[b](x: b!): Int! emits Log[b!] {
+    emit Log(x)
+    1
+  }
+}
+
+let sent(out: Out!): [Int!]! {
+  let got: [Int!]! = []
+  out.send(1) handle {
+    l: Log[Int!]! => got += [l.msg + 1]
+  }
+  got
+}
+
+assert { sent(Declared) == [2] }
+assert { sent(Shaped) == [2] }
+
+# A Numeric variable the interface's signature decides.
+type Tick {
+  n: Int!
+}
+
+interface Doubler {
+  twice(x: Int!): Int! emits Tick
+}
+
+type DeclaredTwice implements Doubler {
+  twice[a: Numeric](x: a!): a! emits Tick {
+    emit Tick(1)
+    x + x
+  }
+}
+
+type ShapedTwice {
+  twice[a: Numeric](x: a!): a! emits Tick {
+    emit Tick(1)
+    x + x
+  }
+}
+
+let doubled(d: Doubler!): [Int!]! {
+  let ticks = 0
+  let n = d.twice(2) handle {
+    t: Tick! => ticks += t.n
+  }
+  [n, ticks]
+}
+
+assert { doubled(DeclaredTwice) == [4, 1] }
+assert { doubled(ShapedTwice) == [4, 1] }
+
+# The interface may be generic itself.
+interface Logger {
+  log[a: Numeric](x: a!): Int! emits Log[a!]
+}
+
+type NumberLog {
+  log[b: Numeric](x: b!): Int! emits Log[b!] {
+    emit Log(x + x)
+    1
+  }
+}
+
+let logger: Logger! = NumberLog
+let logged: [Int!]! = []
+logger.log(1) handle {
+  l: Log[Int!]! => logged += [l.msg]
+}
+assert { logged == [2] }
+
+# Or the row may be all that decides it: the sum of nothing is a Float here.
+interface Summer {
+  sum(n: Int!): Int! emits Log[Float!]
+}
+
+type EmptySum {
+  sum[b: Numeric](n: Int!, xs: [b!]! = []): Int! emits Log[b!] {
+    emit Log(xs.sum)
+    n
+  }
+}
+
+let summer: Summer! = EmptySum
+let sums: [String!]! = []
+summer.sum(1) handle {
+  l: Log[Float!]! => sums += [toJSON(l.msg / 2.0)]
+}
+print(sums)
+
+# One variable for two of the interface's arguments is what its row takes.
+interface Pet {
+  name: String!
+}
+
+type Dog implements Pet {
+  name: String! = "dog"
+}
+
+type Cat implements Pet {
+  name: String! = "cat"
+}
+
+interface Walker {
+  walk(x: Dog!, y: Cat!): Int! emits Log[Pet!]
+}
+
+type Both implements Walker {
+  walk[a](x: a!, y: a!): Int! emits Log[a!] {
+    emit Log(x)
+    emit Log(y)
+    2
+  }
+}
+
+let walked: [String!]! = []
+(Both :: Walker!).walk(Dog, Cat) handle {
+  l: Log[Pet!]! => walked += [l.msg.name]
+}
+assert { walked == ["dog", "cat"] }
+
+# A method that declares no row inherits the member's in its own variables,
+# whatever their letters or the order of its parameters.
+interface Pair {
+  pair[a, b](x: a!, y: b!): Int! emits Log[a!]
+}
+
+type Reversed implements Pair {
+  pair[a, b](y: a!, x: b!): Int! {
+    emit Log(x)
+    1
+  }
+}
+
+let pairs: [String!]! = []
+Reversed.pair(x: "x", y: 1) handle {
+  l: Log[String!]! => pairs += [l.msg]
+}
+(Reversed :: Pair!).pair(x: "y", y: 1) handle {
+  l: Log[String!]! => pairs += [l.msg]
+}
+assert { pairs == ["x", "y"] }
+
+interface Each {
+  each[a](xs: [a!]!, &f(x: a!): Int!): Int! emits Log[a!]
+}
+
+type EachLogged implements Each {
+  each(xs: [z!]!, &f(x: z!): Int!): Int! {
+    let n = 0
+    xs.each { x =>
+      emit Log(x)
+      n += f(x)
+    }
+    n
+  }
+}
+
+let items: [String!]! = []
+{
+  let lengths = EachLogged.each(["a", "bc"]) { s => s.length }
+  assert { lengths == 3 }
+} handle {
+  l: Log[String!]! => items += [l.msg]
+}
+assert { items == ["a", "bc"] }
+
+# A generic interface's row is read for what the type implements it with, and
+# a generic receiver's for what the value is.
+type Sender[u] implements Port[u] {
+  prefix: u!
+
+  send(x: u!): Int! {
+    emit Log(prefix)
+    emit Log(x)
+    2
+  }
+}
+
+interface Port[t] {
+  send(x: t!): Int! emits Log[t!]
+}
+
+let ports: [String!]! = []
+Sender("p").send("q") handle {
+  l: Log[String!]! => ports += [l.msg]
+}
+assert { ports == ["p", "q"] }
+
+# Read before the type it's nested in is checked.
+type Reader {
+  handled: [Int!]! {
+    let got: [Int!]! = []
+    Nesting.make.send(3) handle {
+      l: Log[Int!]! => got += [l.msg]
+    }
+    got
+  }
+
+  passed: Int! emits Log[Int!] {
+    Nesting.make.send(4)
+  }
+}
+
+type Nesting {
+  type Inner implements NestedOut[Int] {
+    send(x: Int!): Int! {
+      emit Log(x)
+      x
+    }
+  }
+
+  make: Inner! {
+    Inner
+  }
+
+  interface NestedOut[t] {
+    send(x: t!): Int! emits Log[t!]
+  }
+}
+
+assert { Reader.handled == [3] }
+let passed = 0
+Reader.passed handle {
+  l: Log[Int!]! => passed += l.msg
+}
+assert { passed == 4 }

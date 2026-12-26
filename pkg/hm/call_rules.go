@@ -15,10 +15,34 @@ type CallRuled interface {
 	JoinCallRules(other Type, join func(t, other Type) (Type, bool)) (Type, bool)
 }
 
+// JoinableEffect is implemented by the host language's effects that say what a
+// call may pass for a function's parameters. Eq ignores effects as it does the
+// rules of CallRuled, so they are joined with those.
+type JoinableEffect interface {
+	Effect
+
+	// JoinEffect returns the effect of what may have either this effect or
+	// other (nil for none), and whether that differs from this one.
+	JoinEffect(other Effect) (Effect, bool)
+}
+
+// joinEffects joins the effects of two functions a value may be either of.
+func joinEffects(e, other Effect) (Effect, bool) {
+	if j, ok := e.(JoinableEffect); ok {
+		return j.JoinEffect(other)
+	}
+	if j, ok := other.(JoinableEffect); ok {
+		joined, _ := j.JoinEffect(e)
+		return joined, true
+	}
+	return e, false
+}
+
 // JoinCallRules returns t, a type values of type other are taken as too, with
-// call rules that hold for both (see CallRuled). A value of the type may be
-// either's function, so a call must satisfy the rules of each. Whichever of
-// two types gives a merge its shape, the merge then has the same rules.
+// call rules that hold for both (see CallRuled and JoinableEffect). A value of
+// the type may be either's function, so a call must satisfy the rules of each.
+// Whichever of two types gives a merge its shape, the merge then has the same
+// rules.
 func JoinCallRules(t, other Type) Type {
 	joined, _ := joinCallRules(t, other)
 	return joined
@@ -90,11 +114,12 @@ func joinFnCallRules(fn *FunctionType, other Type) (Type, bool) {
 		joined, blockChanged = joinFnCallRules(fn.block, from.block)
 		block = joined.(*FunctionType)
 	}
-	if !argChanged && !retChanged && !blockChanged {
+	effect, effectChanged := joinEffects(fn.effect, from.effect)
+	if !argChanged && !retChanged && !blockChanged && !effectChanged {
 		return fn, false
 	}
 	cp := *fn
-	cp.arg, cp.ret, cp.block = arg, ret, block
+	cp.arg, cp.ret, cp.block, cp.effect = arg, ret, block, effect
 	return &cp, true
 }
 

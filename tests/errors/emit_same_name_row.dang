@@ -1,0 +1,23 @@
+# A row and its interface's name types two imports provide by the import too.
+import NotesA
+import NotesB
+
+interface Noisy {
+  run: Int! emits NotesA.Note
+}
+
+interface Quiet {
+  run: Int!
+}
+
+type Chatty implements Noisy {
+  run: Int! emits NotesB.Note {
+    NotesB.chatty
+  }
+}
+
+type Loud implements Quiet {
+  run: Int! emits NotesB.Note {
+    NotesB.chatty
+  }
+}

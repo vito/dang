@@ -1,0 +1,64 @@
+# One of two functions stores its block, so what either is passed may run after
+# any handler around it is gone: it may not emit, whichever is written first.
+type Log {
+  msg: String!
+}
+
+type Button {
+  label: String!
+
+  click(n: Int!): Int! { n }
+
+  onClick(&f(n: Int!): Int!): Button! {
+    self.click = f
+    self
+  }
+
+  same(&f(n: Int!): Int!): Button! {
+    print(f(0))
+    self
+  }
+}
+
+let button: Button! = Button("ok")
+let yes: Boolean! = button.click(1) == 1
+
+let storesLast = if (yes) { &button.same } else { &button.onClick }
+let last = storesLast { n =>
+  emit Log("clicked")
+  n
+} handle {
+  l: Log! => print(l.msg)
+}
+
+let storesFirst = if (yes) { &button.onClick } else { &button.same }
+let first = storesFirst { n =>
+  emit Log("clicked")
+  n
+} handle {
+  l: Log! => print(l.msg)
+}
+
+let caseLast = case (button.label) {
+  "ok" => &button.same
+  else => &button.onClick
+}
+let caseLastClicked = caseLast { n =>
+  emit Log("clicked")
+  n
+} handle {
+  l: Log! => print(l.msg)
+}
+
+let caseFirst = case (button.label) {
+  "ok" => &button.onClick
+  else => &button.same
+}
+let caseFirstClicked = caseFirst { n =>
+  emit Log("clicked")
+  n
+} handle {
+  l: Log! => print(l.msg)
+}
+
+print([last, first, caseLastClicked, caseFirstClicked].map { b => b.click(1) })

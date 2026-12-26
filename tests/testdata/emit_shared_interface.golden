@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m this emits Log[String!], but this block also emits Log[Int!]; a row holds one type per type constructor (Log): handle one of them
+  [2m[34m--> errors/emit_shared_interface.dang:15:5[0m
+ [2m    |[0m
+ [2m 13 |   [1].each { i =>[0m
+ [2m 14 |     emit Log(i)[0m
+ [2m[34m[1m 15 | [0m    emit Log("s")
+[2m           [31m^^^^^^^^^^^^^[0m
+ [2m 16 |   }[0m
+ [2m 17 |   1[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m this emits Log[String!], but the handled code also emits Log[Int!], so the type of `l: Log` is ambiguous: write its type arguments
+  [2m[34m--> errors/emit_shared_interface.dang:23:5[0m
+ [2m    |[0m
+ [2m 21 |   {[0m
+ [2m 22 |     emit Log(1)[0m
+ [2m[34m[1m 23 | [0m    emit Log("s")
+[2m           [31m^^^^^^^^^^^^^[0m
+ [2m 24 |   } handle {[0m
+ [2m 25 |     l: Log => print(l.name)[0m
+ [2m    |[0m
+

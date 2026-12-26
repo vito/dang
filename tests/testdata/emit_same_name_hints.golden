@@ -1,0 +1,66 @@
+5 inference errors:
+
+Error 1:
+[1m[31mError:[0m `undeclared` calls chatty, which emits NotesB.Note, but declares no emits: add `emits NotesB.Note` to its signature, or handle it (`… handle { x: NotesB.Note! => … }`)
+  [2m[34m--> errors/emit_same_name_hints.dang:11:3[0m
+ [2m    |[0m
+ [2m  9 | [0m
+ [2m 10 | let undeclared: Int! {[0m
+ [2m[34m[1m 11 | [0m  NotesB.chatty
+[2m         [31m^^^^^^^^^^^^^[0m
+ [2m 12 | }[0m
+ [2m 13 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m chatty emits NotesB.Note, but declared may only emit NotesA.Note: handle it (`… handle { x: NotesB.Note! => … }`), or declare it
+  [2m[34m--> errors/emit_same_name_hints.dang:15:3[0m
+ [2m    |[0m
+ [2m 13 | [0m
+ [2m 14 | let declared: Int! emits NotesA.Note {[0m
+ [2m[34m[1m 15 | [0m  NotesB.chatty
+[2m         [31m^^^^^^^^^^^^^[0m
+ [2m 16 | }[0m
+ [2m 17 | [0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m this emits NotesB.Note, but direct may only emit NotesA.Note: handle it (`(emit …) handle { x: NotesB.Note! => … }`), or declare it
+  [2m[34m--> errors/emit_same_name_hints.dang:19:3[0m
+ [2m    |[0m
+ [2m 17 | [0m
+ [2m 18 | let direct(b: NotesB.Note!): Int! emits NotesA.Note {[0m
+ [2m[34m[1m 19 | [0m  emit b
+[2m         [31m^^^^^^[0m
+ [2m 20 |   1[0m
+ [2m 21 | }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m this emits Box[NotesB.Note!], but the enclosing handler takes Box[NotesA.Note!]; handle Box[NotesB.Note!] separately, closer in
+  [2m[34m--> errors/emit_same_name_hints.dang:24:4[0m
+ [2m    |[0m
+ [2m 22 | [0m
+ [2m 23 | let boxed(b: NotesB.Note!): Int! {[0m
+ [2m[34m[1m 24 | [0m  (emit Box(b)) handle {
+[2m          [31m^^^^^^^^^^^[0m
+ [2m 25 |     x: Box[NotesA.Note!]! => print(x.item.n)[0m
+ [2m 26 |   }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m this emits Box[NotesA.Note!], but the handled code also emits Box[NotesB.Note!], so the type of `x: Box` is ambiguous: write its type arguments
+  [2m[34m--> errors/emit_same_name_hints.dang:33:5[0m
+ [2m    |[0m
+ [2m 31 |   {[0m
+ [2m 32 |     emit Box(b)[0m
+ [2m[34m[1m 33 | [0m    emit Box(a)
+[2m           [31m^^^^^^^^^^^[0m
+ [2m 34 |   } handle {[0m
+ [2m 35 |     x: Box => print(x)[0m
+ [2m    |[0m
+

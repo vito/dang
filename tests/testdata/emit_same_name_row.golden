@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m Chatty.run emits NotesB.Note, but Noisy.run may only emit NotesA.Note
+  [2m[34m--> errors/emit_same_name_row.dang:13:24[0m
+ [2m    |[0m
+ [2m 11 | }[0m
+ [2m 12 | [0m
+ [2m[34m[1m 13 | [0mtype Chatty implements Noisy {
+[2m                              [31m^^^^^[0m
+ [2m 14 |   run: Int! emits NotesB.Note {[0m
+ [2m 15 |     NotesB.chatty[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m Loud.run emits NotesB.Note, but Quiet.run emits nothing: callers through the interface won't handle it; declare it there (`emits NotesB.Note`), or handle it in Loud.run
+  [2m[34m--> errors/emit_same_name_row.dang:19:22[0m
+ [2m    |[0m
+ [2m 17 | }[0m
+ [2m 18 | [0m
+ [2m[34m[1m 19 | [0mtype Loud implements Quiet {
+[2m                            [31m^^^^^[0m
+ [2m 20 |   run: Int! emits NotesB.Note {[0m
+ [2m 21 |     NotesB.chatty[0m
+ [2m    |[0m
+

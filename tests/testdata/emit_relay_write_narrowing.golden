@@ -1,0 +1,53 @@
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m `x` is checked for null before something is emitted to a handle whose clause may set it to null (by assigning it at line 29), and the clause runs where it's emitted; check it again after, or bind the checked value to a local with let and use that instead
+  [2m[34m--> errors/emit_relay_write_narrowing.dang:23:13[0m
+ [2m    |[0m
+ [2m 21 |       {[0m
+ [2m 22 |         emit A(1)[0m
+ [2m[34m[1m 23 | [0m        n = x.length
+[2m                   [31m^[0m
+ [2m 24 |       } handle {[0m
+ [2m 25 |         a: A! => emit B(1)[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `x` is checked for null before something is emitted to a handle whose clause may set it to null (by assigning it at line 48), and the clause runs where it's emitted; check it again after, or bind the checked value to a local with let and use that instead
+  [2m[34m--> errors/emit_relay_write_narrowing.dang:44:12[0m
+ [2m    |[0m
+ [2m 42 |   } handle {[0m
+ [2m 43 |     a: A! => {[0m
+ [2m[34m[1m 44 | [0m      n += x.length
+[2m                  [31m^[0m
+ [2m 45 |       emit B(1)[0m
+ [2m 46 |     }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m `x` is checked for null before something is emitted to a handle whose clause may set it to null (by assigning it at line 68), and the clause runs where it's emitted; check it again after, or bind the checked value to a local with let and use that instead
+  [2m[34m--> errors/emit_relay_write_narrowing.dang:60:13[0m
+ [2m    |[0m
+ [2m 58 |       {[0m
+ [2m 59 |         emit A(1)[0m
+ [2m[34m[1m 60 | [0m        n = x.length
+[2m                   [31m^[0m
+ [2m 61 |       } handle {[0m
+ [2m 62 |         a: A! => emit B(1)[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m `x` is checked for null before something is emitted to a handle whose clause may set it to null (by emitting at line 82, which may run its caller's handle clause), and the clause runs where it's emitted; check it again after, or bind the checked value to a local with let and use that instead
+  [2m[34m--> errors/emit_relay_write_narrowing.dang:80:13[0m
+ [2m    |[0m
+ [2m 78 |       {[0m
+ [2m 79 |         emit A(1)[0m
+ [2m[34m[1m 80 | [0m        n = x.length
+[2m                   [31m^[0m
+ [2m 81 |       } handle {[0m
+ [2m 82 |         a: A! => emit B(1)[0m
+ [2m    |[0m
+

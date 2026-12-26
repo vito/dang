@@ -1,0 +1,11 @@
+[1m[31mError:[0m work emits Log[String!], but the enclosing handler takes Log[Int!]; handle Log[String!] separately, closer in
+  [2m[34m--> errors/emit_retried.dang:28:3[0m
+ [2m    |[0m
+ [2m 26 | [0m
+ [2m 27 | let value = ([0m
+ [2m[34m[1m 28 | [0m  work handle {
+[2m         [31m^^^^[0m
+ [2m 29 |     l: Log[Int!]! => print(sum(l.item))[0m
+ [2m 30 |   }[0m
+ [2m    |[0m
+

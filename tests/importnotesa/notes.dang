@@ -1,0 +1,11 @@
+# A native Dang module declaring a type Note, as importnotesb does: two
+# types of one name, which emits tell apart (see test_emit_modules).
+
+type Note {
+  n: Int!
+}
+
+noisy: Int! emits Note {
+  emit Note(1)
+  1
+}

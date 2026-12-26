@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m `Early.unhandled` calls Inner.send, which emits Log[Int!], but declares no emits: add `emits Log[Int!]` to its signature, or handle it (`… handle { x: Log[Int!]! => … }`)
+  [2m[34m--> errors/emit_nested_inherited_row.dang:9:5[0m
+ [2m    |[0m
+ [2m  7 | type Early {[0m
+ [2m  8 |   unhandled: Int! {[0m
+ [2m[34m[1m  9 | [0m    Later.make.send(1)
+[2m           [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 10 |   }[0m
+ [2m 11 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m Inner.send emits Log[Int!], but the enclosing handler takes Log[String!]; handle Log[Int!] separately, closer in
+  [2m[34m--> errors/emit_nested_inherited_row.dang:13:5[0m
+ [2m    |[0m
+ [2m 11 | [0m
+ [2m 12 |   mistaken: Int! {[0m
+ [2m[34m[1m 13 | [0m    Later.make.send(1) handle {
+[2m           [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 14 |       l: Log[String!]! => print(l.msg)[0m
+ [2m 15 |     }[0m
+ [2m    |[0m
+

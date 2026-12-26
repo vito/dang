@@ -1,0 +1,53 @@
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m work emits Log, but Thing's field defaults and statics run whenever its values are made or used, outside any handler around this; handle it here
+  [2m[34m--> errors/emit_lazy.dang:15:16[0m
+ [2m    |[0m
+ [2m 13 | [0m
+ [2m 14 | type Thing {[0m
+ [2m[34m[1m 15 | [0m  size: Int! = work(3)
+[2m                      [31m^^^^^^^[0m
+ [2m 16 | }[0m
+ [2m 17 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m work emits Log, but new() can't declare what it emits; handle it here
+  [2m[34m--> errors/emit_lazy.dang:22:17[0m
+ [2m    |[0m
+ [2m 20 | [0m
+ [2m 21 |   new(n: Int!) {[0m
+ [2m[34m[1m 22 | [0m    self.size = work(n)
+[2m                       [31m^^^^^^^[0m
+ [2m 23 |     self[0m
+ [2m 24 |   }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m work emits Log, but an argument's default may not emit, even what twice declares; handle it here
+  [2m[34m--> errors/emit_lazy.dang:27:21[0m
+ [2m    |[0m
+ [2m 25 | }[0m
+ [2m 26 | [0m
+ [2m[34m[1m 27 | [0mlet twice(n: Int! = work(3)): Int! emits Log {
+[2m                           [31m^^^^^^^[0m
+ [2m 28 |   work(n) * 2[0m
+ [2m 29 | }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m work emits Log, but {{ }} fields run concurrently, so nothing in a field may emit; handle it inside the field
+  [2m[34m--> errors/emit_lazy.dang:33:8[0m
+ [2m    |[0m
+ [2m 31 | let both: Int! {[0m
+ [2m 32 |   let r = {{[0m
+ [2m[34m[1m 33 | [0m    a: work(1),
+[2m              [31m^^^^^^^[0m
+ [2m 34 |     b: work(2) handle {[0m
+ [2m 35 |       l: Log! => null[0m
+ [2m    |[0m
+

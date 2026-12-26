@@ -1,0 +1,193 @@
+# A block passed to one of several functions may emit when none of them stores
+# it. tests/errors/emit_escaping_block_branches.dang and
+# emit_escaping_block_joins.dang have those one of which does.
+type Log {
+  msg: String!
+}
+
+type Button {
+  click(n: Int!): Int! { n }
+
+  onClick(&f(n: Int!): Int!): Button! {
+    self.click = f
+    self
+  }
+
+  twice(&f(n: Int!): Int!): Button! {
+    let sum = f(1) + f(2)
+    self.onClick { n => n + sum }
+  }
+
+  once(&f(n: Int!): Int!): Button! {
+    let sum = f(1)
+    self.onClick { n => n + sum }
+  }
+}
+
+type Held[a] {
+  value: a
+}
+
+let button: Button! = Button
+let yes: Boolean! = button.click(1) == 1
+
+let logged: [String!]! = []
+
+# Both only call it, in either order.
+let twiceOrOnce = if (yes) { &button.twice } else { &button.once }
+let onceOrTwice = if (yes) { &button.once } else { &button.twice }
+let clicks: [Int!]! = []
+clicks += [
+  twiceOrOnce { n =>
+    emit Log("twice ${n}")
+    n
+  }.click(0),
+] handle {
+  l: Log! => logged += [l.msg]
+}
+clicks += [
+  onceOrTwice { n =>
+    emit Log("once ${n}")
+    n
+  }.click(0),
+] handle {
+  l: Log! => logged += [l.msg]
+}
+assert { clicks == [3, 1] }
+assert { logged == ["twice 1", "twice 2", "once 1"] }
+
+# So do these, one of them a builtin, and a list's.
+type Halves {
+  map(&f(item: Int!, index: Int!): Int!): [Int!]! { [f(5, 0)] }
+}
+
+let halves: Halves! = Halves
+let numbers = [3, 4]
+logged = []
+[&numbers.map, &halves.map].each { on =>
+  on { x, i =>
+    emit Log("item ${x}")
+    x
+  }
+} handle {
+  l: Log! => logged += [l.msg]
+}
+assert { logged == ["item 3", "item 4", "item 5"] }
+
+# One may store it: a block that emits nothing, or handles it, is still fine.
+let storesOrNot = if (yes) { &button.onClick } else { &button.once }
+let notOrStores = if (yes) { &button.once } else { &button.onClick }
+assert { [storesOrNot { n => n + 1 }.click(1), notOrStores { n => n + 1 }.click(1)] == [2, 3] }
+let handled = storesOrNot { n =>
+  let heard = 0
+  (emit Log("inside")) handle {
+    l: Log! => heard += l.msg.length
+  }
+  n + heard
+}
+assert { handled.click(1) == 7 }
+
+# Joining doesn't change the functions joined, or what holds only one.
+logged = []
+let heldOnce = Held(&button.once)
+let heldStores = Held(&button.onClick)
+assert { heldStores.value { n => n * 2 }.click(4) == 8 }
+[&button.once, &heldOnce.value].each { on =>
+  on { n =>
+    emit Log("direct ${n}")
+    n
+  }
+} handle {
+  l: Log! => logged += [l.msg]
+}
+assert { logged == ["direct 1", "direct 1"] }
+
+# Such a block may write its function's locals, and return from it.
+let total: Int! {
+  let sum = 0
+  let on = if (yes) { &button.twice } else { &button.once }
+  on { n => sum += n }
+  sum
+}
+
+assert { total == 3 }
+
+let early: Int! {
+  let on = if (yes) { &button.twice } else { &button.once }
+  on { n => return n + 10 }
+  0
+}
+
+assert { early == 11 }
+
+# One passed on by the function it's passed to counts where that is called.
+let wire(&g(n: Int!): Int!): Button! {
+  let on = if (yes) { &button.once } else { &button.twice }
+  on { n => g(n) }
+}
+
+logged = []
+assert {
+  wire { n =>
+    emit Log("wired ${n}")
+    n
+  }.click(0) == 1
+} handle {
+  l: Log! => logged += [l.msg]
+}
+assert { logged == ["wired 1"] }
+
+# One that stores it, put where another was, counts there only: the other may
+# still be passed a block that emits, itself or held elsewhere.
+type Field {
+  pub on = &button.once
+}
+
+let stores = Field(on: &button.onClick)
+
+let swapped: Button! {
+  let on = &button.once
+  on = &button.onClick
+  let ons = [&button.once]
+  ons = [&button.onClick]
+  ons += [&button.onClick]
+  on { n => n + ons.length }
+}
+
+assert { [stores.on { n => n + 1 }.click(1), swapped.click(1)] == [2, 3] }
+logged = []
+let elsewhere = [&button.once]
+button.once { n =>
+  emit Log("itself")
+  n
+} handle {
+  l: Log! => logged += [l.msg]
+}
+elsewhere.each { on =>
+  on { n =>
+    emit Log("elsewhere")
+    n
+  }
+} handle {
+  l: Log! => logged += [l.msg]
+}
+assert { logged == ["itself", "elsewhere"] }
+
+# Replacing one that only calls it with another keeps it so.
+logged = []
+
+let replaced: [Int!]! emits Log {
+  let ons = [&button.once]
+  ons += [&button.twice]
+  ons.map { on =>
+    on { n =>
+      emit Log("replaced ${n}")
+      n
+    }.click(0)
+  }
+}
+
+assert { replaced == [1, 3] } handle {
+  l: Log! => logged += [l.msg]
+}
+assert { logged == ["replaced 1", "replaced 1", "replaced 2"] }

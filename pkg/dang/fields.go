@@ -2,6 +2,7 @@ package dang
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -632,7 +633,12 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 	// A function field's annotation is built fresh: give it the function's
 	// effect and its parameters' effect variables (see effects.go).
 	if fd := s.funDecl(); fd != nil && s.Type_ != nil {
-		fd.attachEffects(fnTypeOf(definedType))
+		ft := fnTypeOf(definedType)
+		fd.attachEffects(ft)
+		if ft != nil && fd.Emits == nil && fd.Inferred != nil {
+			// The row it inherits is no part of the annotation.
+			ft.SetEmits(fd.Inferred.Emits())
+		}
 	}
 
 	if e, ok := env.(TypeScope); ok {
@@ -1098,6 +1104,7 @@ func hoistMembers(ctx context.Context, forms []Node, scope TypeScope, fresh hm.F
 			if err := nested.hoistInstanceMembers(nestedCtx, scope, fresh, true); err != nil {
 				return err
 			}
+			nested.inheritEmits(nestedCtx, scope, fresh)
 		}
 	}
 	return nil
@@ -1300,6 +1307,7 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	if err := c.hoistInstanceMembers(headerCtx, mod, fresh, false); err != nil {
 		return err
 	}
+	c.inheritEmits(headerCtx, mod, fresh)
 	return hoistStatics(withoutTypeDeclParams(headerCtx, object, c.TypeParams), object, c.Value, env, fresh)
 }
 
@@ -1539,6 +1547,10 @@ func (c *ObjectDecl) validateInterfaceImplementations(objectMod *Type, env TypeS
 
 		// Validate field type compatibility
 		if err := validateFieldImplementation(field, ifaceFieldType, objectFieldType, ifaceMod, objectMod); err != nil {
+			var misfit *rowMisfit
+			if errors.As(err, &misfit) {
+				err = misfit.between(ifaceMod, objectMod, env)
+			}
 			return WrapInferError(err, ifaceSym)
 		}
 	}
@@ -1693,6 +1705,7 @@ func (c *ObjectDecl) inferNewConstructor(ctx context.Context, newDecl *NewConstr
 		// new() owns its receiver like a method does.
 		effCtx, _ = withEffFrame(effCtx, c.ctorFn.fnEffects().latent.reset(), newEnv, c.Inferred)
 	}
+	effCtx = withEmitScope(effCtx, &emitScope{kind: esLazy, why: "new() can't declare what it emits"})
 
 	ctor := c.ctorFn
 	if ctor == nil {
@@ -2671,6 +2684,10 @@ func validateInterfaceExtension(child *Type, env TypeScope, parentSym *Symbol) e
 		parentFieldType, _ := fieldScheme.Type()
 		childFieldType, _ := childScheme.Type()
 		if err := validateFieldImplementation(field, parentFieldType, childFieldType, parentMod, child); err != nil {
+			var misfit *rowMisfit
+			if errors.As(err, &misfit) {
+				err = misfit.between(parentMod, child, env)
+			}
 			return WrapInferError(err, parentSym)
 		}
 	}

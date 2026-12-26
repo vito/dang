@@ -1,0 +1,35 @@
+# A handle clause runs where its value is emitted, in the middle of the
+# handled code, so a write in it ends a null check made before the emit; and
+# it runs once per emit, so it can't rely on a check outside it that it may
+# undo itself.
+type Tick {
+  n: Int!
+}
+
+let tick: Int! emits Tick {
+  emit Tick(1)
+  1
+}
+
+let afterEmit: Int! {
+  let x: String = "abc"
+  (if (x != null) { tick; x.length } else { 0 }) handle {
+    t: Tick! => { x = null }
+  }
+}
+
+let again: Int! {
+  let x: String = "abc"
+  let n = 0
+  if (x == null) { return 0 }
+  { tick; tick } handle {
+    t: Tick! => {
+      n += x.length
+      x = null
+    }
+  }
+  n
+}
+
+print(afterEmit)
+print(again)
