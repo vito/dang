@@ -484,7 +484,7 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 		open, _ = bareGenericType(ctx, env, fresh, clause.namedPatternNode())
 	}
 	operandMod, _ := unwrapped.(*Type)
-	ofUnion := operandMod != nil && operandMod.Kind == UnionKind
+	ofUnion := operandMod != nil && operandMod.Kind == UnionKind && operandMod.Origin() != open
 	if clause.TypePattern != nil && (open == nil || ofUnion) {
 		memberMod, ok, err := c.resolveMemberPattern(ctx, env, fresh, clause, unwrapped)
 		if err != nil && open == nil {
@@ -508,7 +508,17 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 	var t hm.Type
 	var err error
 	if open != nil {
-		t, err = inferPatternArgs(env, open, patternOperandLeavesPast(exprType, prior))
+		options := patternOperandOptions(exprType, open)
+		t, err = inferPatternArgs(env, open, optionsPast(options, prior))
+		if t == nil && err == nil {
+			// Earlier arms may have taken all it would match: what that
+			// was says which did (see checkClauseReachable).
+			for _, o := range options {
+				if t, _ = inferPatternArgs(env, open, []hm.Type{o}); t != nil {
+					break
+				}
+			}
+		}
 		if t == nil && err == nil {
 			err = fmt.Errorf("pattern %s can't match a value of type %s", clause.patternSource(), exprType)
 		}

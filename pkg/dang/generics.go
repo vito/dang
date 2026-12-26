@@ -1080,10 +1080,11 @@ func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type, nested bool
 // its values of origin are, or the join of them, which variance allows
 // (Cmd[+m]: Cmd[At!] and Cmd[Name!] values are Cmd[Msg!]s). Values don't carry
 // their arguments, so where the types say several that nothing joins, the
-// pattern must, and where they say none, no pattern can. It is nil when
-// operands, as for checkPatternArgsDetermined, which its result must still
-// pass, hold no value of origin. Messages spell types as they're written in
-// env.
+// pattern must, and where they say none, no pattern can. (One that says none
+// itself, like the Tag of `union U[a] = Box[a] | Tag`, is a value of the
+// instance the others say.) It is nil when operands (see
+// patternOperandOptions) hold no value of origin. Its result must still pass
+// checkPatternArgsDetermined. Messages spell types as they're written in env.
 func inferPatternArgs(env hm.Env, origin *Type, operands []hm.Type) (hm.Type, error) {
 	name := spelledIn(env, origin)
 	unsaid := func(o hm.Type) error {
@@ -1095,6 +1096,7 @@ func inferPatternArgs(env hm.Env, origin *Type, operands []hm.Type) (hm.Type, er
 	}
 	erased := hm.NonNullType{Type: origin.Instantiate(vars)}
 	var joined hm.Type
+	var silent []hm.Type
 	for _, o := range operands {
 		o = hm.NonNullType{Type: unwrapNonNull(o)}
 		if isRigidTypeVar(o) {
@@ -1115,7 +1117,8 @@ func inferPatternArgs(env hm.Env, origin *Type, operands []hm.Type) (hm.Type, er
 			if mod, ok := unwrapNonNull(o).(*Type); ok && mod.origin == origin {
 				return nil, fmt.Errorf("can't tell %[1]s's type arguments: nothing says what those of %[2]s are yet; write them, `%[1]s[…]! =>`", name, spelledIn(env, o))
 			}
-			return nil, unsaid(o)
+			silent = append(silent, o)
+			continue
 		}
 		if joined == nil {
 			joined = said
@@ -1131,6 +1134,14 @@ func inferPatternArgs(env hm.Env, origin *Type, operands []hm.Type) (hm.Type, er
 			return nil, fmt.Errorf("can't tell %[1]s's type arguments: it may be a %[2]s or a %[3]s; write ones that take both, `%[1]s[…]! =>`, if any do", name, spelledIn(env, joined), spelledIn(env, said))
 		}
 		joined = merged
+	}
+	for _, o := range silent {
+		if joined == nil || holdsTypeVars(o) {
+			return nil, unsaid(o)
+		}
+		if _, err := hm.AssignableUncommitted(o, joined); err != nil {
+			return nil, unsaid(o)
+		}
 	}
 	return joined, nil
 }
@@ -1188,18 +1199,25 @@ func mayHoldOrigin(o, origin *Type) bool {
 // as matching goes: an inline union's options and a named union's members,
 // recursively.
 func patternOperandLeaves(operand hm.Type) []hm.Type {
+	return patternOperandOptions(operand, nil)
+}
+
+// patternOperandOptions is patternOperandLeaves, but for instances of the
+// generic union whole, if any: those say their own type arguments, which their
+// members needn't all.
+func patternOperandOptions(operand hm.Type, whole *Type) []hm.Type {
 	if opts, ok := unionOptions(operand); ok {
 		var out []hm.Type
 		for _, o := range opts {
-			out = append(out, patternOperandLeaves(o)...)
+			out = append(out, patternOperandOptions(o, whole)...)
 		}
 		return out
 	}
-	if mod, ok := unwrapNonNull(operand).(*Type); ok && mod.Kind == UnionKind && mod.SourceSchema == nil {
+	if mod, ok := unwrapNonNull(operand).(*Type); ok && mod.Kind == UnionKind && mod.SourceSchema == nil && mod.Origin() != whole {
 		var out []hm.Type
 		for _, m := range mod.GetMembers() {
 			if mt, ok := m.(hm.Type); ok {
-				out = append(out, patternOperandLeaves(hm.NonNullType{Type: mt})...)
+				out = append(out, patternOperandOptions(hm.NonNullType{Type: mt}, whole)...)
 			}
 		}
 		return out
@@ -1216,7 +1234,13 @@ func patternOperandLeaves(operand hm.Type) []hm.Type {
 // isn't. Nor does a list, map or record option: it matches an arm by the
 // type it recorded, which its static type doesn't promise.
 func patternOperandLeavesPast(operand hm.Type, prior []*CaseClause) []hm.Type {
-	return slices.DeleteFunc(patternOperandLeaves(operand), func(o hm.Type) bool {
+	return optionsPast(patternOperandLeaves(operand), prior)
+}
+
+// optionsPast returns those of options that reach an arm tried after the prior
+// ones (see patternOperandLeavesPast).
+func optionsPast(options []hm.Type, prior []*CaseClause) []hm.Type {
+	return slices.DeleteFunc(slices.Clone(options), func(o hm.Type) bool {
 		om, ok := unwrapNonNull(o).(*Type)
 		if !ok || isRecordModule(om) {
 			return false

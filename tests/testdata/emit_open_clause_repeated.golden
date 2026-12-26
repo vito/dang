@@ -1,0 +1,79 @@
+6 inference errors:
+
+Error 1:
+[1m[31mError:[0m unreachable clause: Cmd! is already matched by the Cmd! clause on line 18
+  [2m[34m--> errors/emit_open_clause_repeated.dang:19:8[0m
+ [2m    |[0m
+ [2m 17 |   case (c) {[0m
+ [2m 18 |     a: Cmd! => 1[0m
+ [2m[34m[1m 19 | [0m    b: Cmd! => 2
+[2m              [31m^^^[0m
+ [2m 20 |   }[0m
+ [2m 21 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m unreachable clause: Cmd[Int!]! is already matched by the Cmd[Int!]! clause on line 25
+  [2m[34m--> errors/emit_open_clause_repeated.dang:26:8[0m
+ [2m    |[0m
+ [2m 24 |   case (c) {[0m
+ [2m 25 |     a: Cmd[Int!]! => 1[0m
+ [2m[34m[1m 26 | [0m    b: Cmd[Int!]! => 2
+[2m              [31m^^^^^^^^^^[0m
+ [2m 27 |   }[0m
+ [2m 28 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m unreachable clause: Maybe! is already matched by the Maybe! clause on line 32
+  [2m[34m--> errors/emit_open_clause_repeated.dang:33:8[0m
+ [2m    |[0m
+ [2m 31 |   case (m) {[0m
+ [2m 32 |     a: Maybe! => 1[0m
+ [2m[34m[1m 33 | [0m    b: Maybe! => 2
+[2m              [31m^^^^^[0m
+ [2m 34 |   }[0m
+ [2m 35 | }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m unreachable clause: Cmd! is already matched by the Cmd! clause on line 39
+  [2m[34m--> errors/emit_open_clause_repeated.dang:41:8[0m
+ [2m    |[0m
+ [2m 39 |     a: Cmd! => null[0m
+ [2m 40 |     t: Tag! => null[0m
+ [2m[34m[1m 41 | [0m    b: Cmd! => null
+[2m              [31m^^^[0m
+ [2m 42 |   }[0m
+ [2m 43 | }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m unreachable clause: Cmd[Int!]! is already matched by the Cmd[Int!]! clause on line 47
+  [2m[34m--> errors/emit_open_clause_repeated.dang:48:8[0m
+ [2m    |[0m
+ [2m 46 |   load handle {[0m
+ [2m 47 |     a: Cmd[Int!]! => null[0m
+ [2m[34m[1m 48 | [0m    b: Cmd[Int!]! => null
+[2m              [31m^^^^^^^^^^[0m
+ [2m 49 |   }[0m
+ [2m 50 | }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m unreachable clause: Cmd! is already matched by the Cmd[Int!]! clause on line 54
+  [2m[34m--> errors/emit_open_clause_repeated.dang:55:8[0m
+ [2m    |[0m
+ [2m 53 |   load handle {[0m
+ [2m 54 |     a: Cmd[Int!]! => null[0m
+ [2m[34m[1m 55 | [0m    b: Cmd! => null
+[2m              [31m^^^[0m
+ [2m 56 |   }[0m
+ [2m 57 | }[0m
+ [2m    |[0m
+

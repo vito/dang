@@ -178,6 +178,87 @@ notes = []
 }
 assert { notes == ["1", "b"] }
 
+# A generic union's pattern may leave out its arguments too: the union's type
+# says them, though not all its members do.
+type Box[a] {
+  item: a
+}
+
+type Tag {
+  name: String!
+}
+
+union Tagged[a] = Box[a] | Tag
+
+let tagged(t: Tagged[Int!]!): String! {
+  case (t) {
+    b: Box! => "box ${b.item + 1}"
+    t: Tag! => "tag ${t.name}"
+  }
+}
+
+let casedOpen(t: Tagged[Int!]!): String! {
+  case (t) {
+    all: Tagged! => tagged(all)
+  }
+}
+
+let casedWritten(t: Tagged[Int!]!): String! {
+  case (t) {
+    all: Tagged[Int!]! => tagged(all)
+  }
+}
+
+# After an arm taking the member that says them, too.
+let casedRest(t: Tagged[Int!]!): String! {
+  case (t) {
+    b: Box! => "first"
+    rest: Tagged! => tagged(rest)
+  }
+}
+
+let casedNull(t: Tagged[Int!]): String! {
+  case (t) {
+    all: Tagged! => tagged(all)
+    null => "null"
+  }
+}
+
+let one: Tagged[Int!]! = Box(1)
+let two: Tagged[Int!]! = Tag("two")
+assert { [casedOpen(one), casedOpen(two)] == ["box 2", "tag two"] }
+assert { [casedWritten(one), casedWritten(two)] == ["box 2", "tag two"] }
+assert { [casedRest(one), casedRest(two)] == ["first", "tag two"] }
+assert { [casedNull(one), casedNull(null)] == ["box 2", "null"] }
+
+# The other types emitted are its members, a Tag of any Tagged.
+let tags: Int! emits Tagged[Int!]! | Tag! | Box[Int!]! {
+  emit one
+  emit two
+  emit Tag("own")
+  emit Box(4)
+  1
+}
+
+let taggedOpen: [String!]! = []
+tags handle {
+  t: Tagged! => taggedOpen += [tagged(t)]
+}
+let taggedWritten: [String!]! = []
+tags handle {
+  t: Tagged[Int!]! => taggedWritten += [tagged(t)]
+}
+assert { taggedOpen == ["box 2", "tag two", "tag own", "box 5"] }
+assert { taggedOpen == taggedWritten }
+
+let taggedOuter: [String!]! = []
+tags handle {
+  b: Box! => taggedOuter += ["inner ${b.item + 1}"]
+} handle {
+  t: Tagged! => taggedOuter += [tagged(t)]
+}
+assert { taggedOuter == ["inner 2", "tag two", "tag own", "inner 5"] }
+
 # Matching isn't raising: an Error emitted is a value like another, and one a
 # rescue takes only when raised.
 type Trouble implements Error {
