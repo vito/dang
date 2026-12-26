@@ -271,23 +271,46 @@ q.document
 GraphQL.run(q).users.map { u => u.name }
 ```
 
-A query isn't its data, so nothing reads one as data: showing it (`print`,
-`toString`, interpolation, `List.join`), comparing it with `==` or `!=`, and
-encoding it (`JSON.encode`, `YAML.encode`, `TOML.encode`) are compile errors:
+A query is a value as any other. Collect some, look at them, compare them:
+nothing is sent until one is run.
 
-```dang-failure
-"fetched: ${q}"
+```dang
+let ids: [ID!]! = ["User:1", "User:2"]
+
+let batch = ids.map { id =>
+  GraphQL.query { user(id: id).{{ name }} }
+}
+
+print(batch.join("\n"))
 ```
 
-So is reading what holds one, in a list, a map, a record, a union, or a field
-of a type or an interface; text shows no `let` field, so one there doesn't
-count for it. Run the query, or read the member you mean, `q.document` or
-`q.request`. Testing for null with `== null` is fine, and so are storing one and
-passing it.
+A query's text (`print`, `toString`, interpolation, `List.join`, the REPL) is
+its API and its document, on its own or in whatever holds it. Its arguments
+are the document's variables, and their values are **never shown**, since any
+of them could be a secret. So two queries can look the same and differ. `==`
+compares what is requested: two are equal when they have the same API,
+document and variables, whoever built them:
 
-Where the checker can't see that a value is a query, as in a function generic
-over it, its text is `<GraphQL.Query>` and encoding it raises: its request,
-which has the arguments' values, is only ever read by name.
+```dang
+let again = GraphQL.query { user(id: "User:1").{{ name }} }
+
+[batch[0] == again, batch[0] == batch[1], batch.contains(again)]
+```
+
+It is the document as written that counts, not what a server would make of it:
+the same fields in another order are another query.
+
+**Encoding** one is asking for all of it. `JSON.encode`, `YAML.encode` and
+`TOML.encode` write the request a host sends, the object its `request` has,
+**with the variables' values**:
+
+```dang
+JSON.encode({{ note: "nightly", query: again }})
+```
+
+That goes for whatever holds a query, too: encoding the object writes the
+arguments that printing it leaves out. `batch.map { _.document }` has none of
+them.
 
 ## Lists of objects
 
@@ -388,10 +411,10 @@ touch.document
 
 - the body is a **chain** from a field of the import's `Mutation` to a selection or a leaf, `Mutation.deleteUser(id: x)`; a **selection** of its fields, `Demo.Mutation.{{ ... }}`; or a **record** of those. Several fields are one document and one request, which the server runs in order
 - arguments are ordinary expressions, evaluated when the block is, and sent as **variables**, as a query block's are
-- a `GraphQL.Mutation` has a `GraphQL.Query`'s members (`api`, `document`, `variables`, `request`, `decode`), can't be read as data either, and is a **different type**: a query may be sent again, refetched or cached, and a mutation may not, so nothing that takes a `Query` accepts a `Mutation`, nor the reverse
+- a `GraphQL.Mutation` has a `GraphQL.Query`'s members (`api`, `document`, `variables`, `request`, `decode`), shows, compares and encodes as one does, and is a **different type**: a query may be sent again, refetched or cached, and a mutation may not, so nothing that takes a `Query` accepts a `Mutation`, nor the reverse
 - the two blocks don't mix: a query's root field in a mutation block, and a mutation in a query block, are compile errors that name the other block
-- no type is both: `GraphQL.run` takes a `Query` and `GraphQL.send` a `Mutation`, and each refuses the other's, naming the one to use: `GraphQL.run(touch)` is `cannot use GraphQL.Mutation[…]! as GraphQL.Query[r]!: a mutation is not a query, … a mutation is sent once, by GraphQL.send or a host`. Nor do they join into a union: a list literal of a query and a mutation, and an `if`, `case` or `rescue` whose arms are one and the other, are compile errors, `no common type between …`
-- a `Query` or a `Mutation` whose value goes nowhere does nothing, so it is a compile error: a statement, the tail of an `if`, `case`, `rescue` or block used as one, a block `each` runs, a `let` nothing in its block reads. `GraphQL.mutation { ... }` on a line of its own is `this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, GraphQL.send(...)`. What the REPL shows is used: each form of an entry at the prompt, the last of a docs example
+- no type is both: `GraphQL.run` takes a `Query` and `GraphQL.send` a `Mutation`, and each refuses the other's, naming the one to use: `GraphQL.run(touch)` is `cannot use GraphQL.Mutation[…]! as GraphQL.Query[r]!: a mutation is not a query, … a mutation is sent once, by GraphQL.send or a host`. An `if`, `case` or `rescue` whose arms are one and the other is a union, as of any two types, which neither takes until a `case` tells them apart: `case (op) { q: GraphQL.Query[String!]! => GraphQL.run(q), m: GraphQL.Mutation[Boolean!]! => GraphQL.send(m) }`
+- a `Query` or a `Mutation` whose value goes nowhere does nothing, so it is a compile error: a statement, the tail of an `if`, `case`, `rescue` or block used as one, a block `each` or `loop` runs, a `let` nothing in its block reads. Reading one in any way uses it: printing or comparing it, or handing it to a function. `GraphQL.mutation { ... }` on a line of its own is `this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, GraphQL.send(...)`. What the REPL shows is used: each form of an entry at the prompt, the last of a docs example
 
 `GraphQL.send` sends one, **once**, and returns its data. Holding the
 `Mutation`, reading its members, or passing it around sends nothing, unlike
