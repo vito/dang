@@ -316,7 +316,8 @@ counted.hello = &count
 - a captured ref must still satisfy the target's block-parameter signature
 - a method ref is lexical: wherever it is stored or called from, it runs against the `self` where it was written, never the caller's — see [#lexical-scope]
 - inside a method, `&helper` and `&self.helper` read `self` when called, so they see field writes made after the ref was taken; a ref through any other receiver (`&r.helper`) holds that value, since values are immutable
-- a ref to a closure that writes outside itself can be called or passed as an argument, but not stored or returned — see [#impure-closures]. Named functions and methods only write their own copy of `self`, so refs to them can go anywhere
+- a nested function that writes outside itself, or a function that emits, can be called but not referred to, even to pass it straight on; call it in a block instead, `{ x => bump(x) }` — see [#impure-closures]. Named functions and methods only write their own copy of `self`, so refs to them can go anywhere unless they emit
+- a ref can hold any function, so a block passed to one can't write outside itself, emit, or `return` out of itself, though it could when passed to the function by name
 
 ### Nested functions
 
@@ -338,7 +339,7 @@ tally
 ```
 
 - inside a method they share its `self`: field writes inside them (bare or `self.`) accumulate into the method's copy
-- a nested function that writes the method's locals or `self` can't be stored or returned, or called from a `{{ }}` field — see [#impure-closures], [#concurrent-fields]
+- a nested function that writes the method's locals or `self` can't be used as a value, or called from a `{{ }}` field — see [#impure-closures], [#concurrent-fields]
 - editor hover on a closure lists what it writes outside itself and which block parameters it calls, e.g. `// Effects: writes n; calls block`
 - sibling methods differ: each call forks `self` on its own, and its changes surface only through a returned `self`
 

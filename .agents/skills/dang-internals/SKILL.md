@@ -386,15 +386,30 @@ with "must be pure" reasons once discovered).
    top-level form is marked a declaration or statement by
    `withTopDecl`/`withTopStatement`. W lives on the solver: one directory
    module, or one REPL/literate entry.
-2. **Impure closures can't escape.** A block, nested function, or `&ref` to
-   one whose effect writes a binding it doesn't declare may appear only as a
-   callee or as an argument for a function-typed parameter. Escape detection
-   is source-based: `FunCall` marks the callee and eligible arguments with
-   `withAllowedFn`; any other `Symbol`/`FunctionRef` producing a function
-   value calls `checkEscape`. A parameter that escapes (or a closure calling
-   one) gets a "must be pure" reason. Builtins are assumed to call their
-   function args sequentially and never store them (`paramAcceptsFn`;
-   `TestBuiltinsNeverStoreFunctions` lists them — extend it when adding one).
+2. **A block can use the context of its caller; a captured function must be
+   able to stand on its own.** Any reference to a function that isn't a
+   call's callee (`FunCall` marks that with `withAllowedFn`) makes it a value,
+   even as an argument: `Symbol`, `Select`, `FunctionRef`, and a block ending
+   with a declaration, go through `functionValue`. It does two things:
+   - `checkEscape`: the function may not write a binding it doesn't declare,
+     nor emit (`checkEscapeEmits`). A parameter referred to (or called by a
+     closure referred to) gets a "must be pure" reason, `escapeWhy`.
+   - `withoutPromises`: the value's type says nothing of what it does with
+     what it's passed, so its function-typed parameters have **no effect**,
+     which `paramEffect` reads as "may keep it". So do interfaces' methods and
+     block parameters' own parameters, whose signatures never had one.
+     Whatever a value goes through (joins, assignments, type arguments)
+     then needs no tracking: don't add any.
+
+   Only blocks are bound to parameters (`effectArg`): a value passed is known
+   to be pure. A builtin's parameters are `builtinParam`, which requires
+   nothing: builtins are assumed to call their function args sequentially and
+   never store them (`TestBuiltinsNeverStoreFunctions` lists them — extend it
+   when adding one). A declared method can be assigned another function, while
+   its callers go by its declaration, so `replacementKeeps` checks at the
+   assignment (and at a session's redefinition) that the other requires no
+   more; that is the one place a reference keeps its parameters' effects
+   (`withReplacement`).
    A function's argument defaults count as its own effect (its effect frame
    is entered before they're inferred): they run when it is called.
    **Field defaults** need no escape check of their own, because they are
@@ -431,7 +446,7 @@ ctx (`withEffFrame` for bodies, `withFieldFrame` for fields): writes
 dropping targets it owns (`effFrame.inside` walks `*Type.Parent`). Nested
 functions aren't hoisted, so a closure's effect is complete before anything
 can reference it — no fixed point. What can't be decided in place is whether
-an argument meets a parameter's "must be pure" requirement, because hoisting
+a block meets a parameter's "must be pure" requirement, because hoisting
 infers callers before callees: `effectArg` records bindings on the
 `effectSolver` and `solve()` propagates requirements through forwarded
 parameters (a monotone boolean propagation) and reports violations, including
@@ -493,14 +508,6 @@ Gotchas:
   function value's `IsAutoCallable` only asks whether it *can* run without
   arguments (`needsArgument`): the type it was read as, not its own, said
   whether to call it.
-- Function-typed parameters' effects differ between equal types too, so
-  `hm.JoinCallRules` joins them (`hm.JoinableEffect`): `joinedEffect` lists the
-  alternatives, and `effectArg` binds an argument to each
-  (`paramEffectsOf`), so it must do for all, whichever came first. Generic
-  instances are interned by them as well (`paramEffectKey`). A held `&f` gets
-  a variable of its own beside f's (`FunctionRef.withSlotEffects`), which
-  `noteReplaced` ties to whatever is assigned or passed over it, so that
-  counts for calls of what's held there and not of f.
 - What a parameter with a default takes is in its type, for functions, methods
   and constructors alike: `paramSignatureType` makes a `T!` a `T`, and an `a` or
   `a!` an `a?`, in the signature, since leaving it out or passing null selects

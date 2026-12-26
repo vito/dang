@@ -15,8 +15,8 @@ holds stays as it was. The compiler checks it:
 - **Checked:** a write can't reach past the scope that owns it.
   - Functions and methods can't write top-level bindings, and nothing can
     write statics. Functions return new values instead.
-  - A closure that writes its scope can be called or passed as an argument,
-    but not stored or returned.
+  - A block can write its scope when it's passed to a function that only calls
+    it. One that's kept can't, nor can a function used as a value.
   - `{{ }}` fields run concurrently, so they can't write outside themselves.
   - A type's defaults run while the object is being built, so they see only
     values: no `self`, no methods.
@@ -283,25 +283,35 @@ its copy, like any method's.
 ## Closures that write can't escape {#impure-closures}
 
 A block or nested function can write the variables of the scope it was
-written in. Such a closure can only run while that scope does: it can be
-called or passed as an argument, but storing it, returning it, or putting it
-in a list or record is a compile error. A closure that writes nothing outside
-itself can go anywhere, and so can named functions and methods, and refs to
-them, since they only write their own locals and their own copy of `self`
-(unless they emit: see [#effects]).
+written in. Such a closure can only run while that scope does, which gives
+two rules:
+
+**A block can use the context of its caller.** A block passed to a function
+that only calls it runs during the call, so it can write the variables around
+it, `return` from the function it's written in, and emit to the handlers
+around the call (see [#effects]).
+
+**A captured function must be able to stand on its own.** Using a function as
+a value captures it: storing it, returning it, or just writing `&bump`, or
+`bump` where it isn't called, as an argument. Whether that's allowed depends
+on what the function does, not on what is done with it: one that writes
+nothing outside itself, and emits nothing, can go anywhere. It can still read
+what's around it. Named functions and methods only write their own locals and
+their own copy of `self`, so refs to them always can, unless they emit.
 
 ```dang-failure
 counter: Int! {
   let n = 0
   bump(x: Int!): Int! { n += x; n }
-  bump(1)             # calling it is fine
-  let saved = &bump   # storing it is not
+  bump(1)                       # calling it is fine
+  [1, 2].each { x => bump(x) }  # and so is calling it in a block
+  let saved = &bump             # using it as a value is not
   n
 }
 ```
 
-A function that keeps its block parameter accepts only a block that writes
-nothing outside itself:
+A function that captures its block parameter accepts only a block that can
+stand on its own:
 
 ```dang
 type Host {
@@ -326,6 +336,28 @@ type Visitor {
   }
 }
 ```
+
+Calling its own block parameter doesn't capture it, so a function can pass
+that on in a block (`xs.each { x => cb(x) }`) and still accept any block.
+Passing the parameter itself (`each(xs, f: cb)`) captures it.
+
+What a function does with its block is known where it's called by its name, or
+as a method of its type. A function value could be any function, and an
+interface's method any implementation, so a block passed to one of those must
+be able to stand on its own, whatever it turns out to be:
+
+```dang-failure
+tally: Int! {
+  let n = 0
+  twice(&f: Int!): Int! { f + f }
+  twice { n += 1; n }          # twice only calls its block...
+  let value = &twice
+  value { n += 1; n }          # ...but a function value may not
+}
+```
+
+For the same reason a method can only be replaced (`x.go = &other`) with a
+function that does no more with its block than the method does.
 
 ## `{{ }}` fields only produce values {#concurrent-fields}
 

@@ -205,51 +205,54 @@ validateTags(tags: [String!]!): Boolean! emits Invalid {
 validateTags(["ok", "Loud"]) handle { e: Invalid! => print(e.message) }
 ```
 
-That holds only while the call runs. A function value that emits can only be
-called, or passed to be called; it can't be stored, returned or put in a
-collection, where it could run after its handlers are gone. The same goes for
-a block passed to a function that stores it (see [#impure-closures]):
+That holds only while the call runs. **A block can use the context of its
+caller; a captured function must be able to stand on its own.** Using a
+function as a value, rather than calling it, captures it: it could then run
+after its handlers are gone, so it can't emit, whatever is around it, even
+passed straight to a call. Call it in a block instead:
 
 ```dang-failure
+[1, 2].each { n => work(n) } handle { l: Log! => print(l.msg) }
 let later = &work
 ```
 
-Whatever may be one of several functions counts as storing its block if any of
-them does, whichever comes first:
+The same goes for a block passed to a function that captures it, and for what
+is around the block besides handlers: it can't write that, or `return` out of
+it (see [#impure-closures]). `press` below only calls its block, and `onClick`
+keeps it:
 
-```dang-failure
+```dang
 type Button {
   click(n: Int!): Int! { n }
+
+  press(&f(n: Int!): Int!): Int! { f(1) }
 
   onClick(&f(n: Int!): Int!): Button! {
     self.click = &f
     self
   }
-
-  press(&f(n: Int!): Int!): Button! {
-    f(1)
-    self
-  }
 }
 
-wire(button: Button!, now: Boolean!): Button! {
-  let on = if (now) { &button.press } else { &button.onClick }
-  on { n => work(n) } handle { l: Log! => print(l.msg) }
-}
+let button = Button
+button.press { n => work(n) } handle { l: Log! => print(l.msg) }
 ```
 
-A function known only by its signature, an interface's method or a block
-parameter that takes a block itself, may turn out to store what it's passed,
-so that can't emit either: handle it inside the block.
+```dang-failure
+button.onClick { n => work(n) } handle { l: Log! => print(l.msg) }
+```
+
+Only calling a declared function itself tells what it does with its block. A
+function value could be any function, and so could an interface's method, or a
+block parameter that takes a block itself, so what they are passed must be able
+to stand on its own. A block handling what it emits is:
+
+```dang
+let on = &button.press
+on { n => work(n) handle { l: Log! => print(l.msg) } }
+```
 
 ```dang-failure
-interface Clicky {
-  onClick(&f(n: Int!): Int!): Clicky!
-}
-
-listen(to: Clicky!): Clicky! emits Log {
-  to.onClick { n => work(n) }
-}
+on { n => work(n) } handle { l: Log! => print(l.msg) }
 ```
 
 A block parameter can't declare a row, so a function can't handle what its
@@ -283,13 +286,10 @@ a `{{ }}` field, which runs concurrently with the others (see
   inside it can `break`)
 - a block parameter can't declare a row, so a function can't handle what its
   block emits
-- a block passed to an interface's method can't emit, whatever the methods
-  implementing it do with it
-- a method replaced by another module (`x.go = &store`) with one that stores
-  its block isn't seen where its own module passes it a block that emits: that
-  emit fails when it runs, saying nothing handles it
-- nor is an interface's method that stores a value of any type (`put(x: a)`)
-  when it's passed a function that emits: calling that later fails the same way
+- a block passed to an interface's method or a function value can't emit,
+  whatever the function called does with it
+- a method can only be replaced (`x.go = &other`) with one that does no more
+  with its block: one that captures it, or a function value, is an error there
 - handlers match a value by its type constructor, not its type arguments, so
   a row or a `handle` takes one type per type constructor: `emits Cmd[A!] |
   Cmd[B!]` is an error (`emits A.Note | B.Note`, two modules' types of one

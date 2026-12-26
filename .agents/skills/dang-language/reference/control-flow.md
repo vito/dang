@@ -65,7 +65,7 @@ let answer = loop { break 42 }   # block-taking builtin; runs until break
 - `break` exits; `break value` makes the block-taking call yield `value`; bare `break` yields `null`.
 - `continue` skips to the next iteration; in `.map`, `continue value` inserts `value` into the result (bare → `null`); in `.each`/`loop` it just advances.
 - Target the nearest enclosing block-taking call only; an ordinary nested function does NOT inherit the target.
-- A block passed to a function that stores, returns, or collects its block param may outlive the call, so a `break` (or `return`) leaving that block is a compile error: `` ... so this block may outlive this call and cannot use `break` ``. A `break` targeting a `loop` inside the block is fine.
+- A block passed to a function that captures its block param, to a function value or to an interface's method may outlive the call (objects.md "Compile-time rules"), so a `break` (or `return`) leaving that block is a compile error: `` ... so this block may outlive this call and cannot use `break` ``. A `break` targeting a `loop` inside the block is fine.
 
 ## `return`
 - Exits the enclosing function/method/constructor early; outside one → `return outside of function`.
