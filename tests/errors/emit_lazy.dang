@@ -25,6 +25,19 @@ type Made {
   }
 }
 
+# A scalar's is no different, and what its statics call is still a default.
+scalar Slug {
+  new(raw: String!) {
+    work(1)
+    [raw].each { r => emit Log(r) }
+    raw
+  }
+
+  self {
+    size: Int! = work(4)
+  }
+}
+
 let twice(n: Int! = work(3)): Int! emits Log! {
   work(n) * 2
 }

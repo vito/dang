@@ -1677,6 +1677,13 @@ func (c *ObjectDecl) ctorEffects(params []*FieldDecl, blockParam *FieldDecl) *Fu
 	return c.ctorFn
 }
 
+// withNewBody enters the body of the new() of the type called name: a function
+// that declares no row, and can't. So it handles what it emits, and what it
+// calls emits stops there.
+func withNewBody(ctx context.Context, name string) context.Context {
+	return withEmitScope(ctx, &emitScope{kind: esFn, name: name, noRow: "new() can't declare what it emits"})
+}
+
 // inferNewConstructor infers the body of an explicit new() constructor
 func (c *ObjectDecl) inferNewConstructor(ctx context.Context, newDecl *NewConstructorDecl, env hm.Env, fresh hm.Fresher) error {
 	constructorCtx := contextWithInferFunctionControlBoundary(ctx)
@@ -1705,8 +1712,7 @@ func (c *ObjectDecl) inferNewConstructor(ctx context.Context, newDecl *NewConstr
 		// new() owns its receiver like a method does.
 		effCtx, _ = withEffFrame(effCtx, c.ctorFn.fnEffects().latent.reset(), newEnv, c.Inferred)
 	}
-	// It is a function that declares no row, and can't.
-	effCtx = withEmitScope(effCtx, &emitScope{kind: esFn, name: c.Name.Name, noRow: "new() can't declare what it emits"})
+	effCtx = withNewBody(effCtx, c.Name.Name)
 
 	ctor := c.ctorFn
 	if ctor == nil {
@@ -2129,7 +2135,7 @@ func (s *ScalarDecl) inferScalarNew(ctx context.Context, newDecl *NewConstructor
 	newEnv.Add(arg.Name.Name, hm.NewScheme(nil, argType))
 
 	returnTarget := NewInferControlTarget(ReturnFrame)
-	bodyCtx := contextWithInferReturnTarget(constructorCtx, returnTarget)
+	bodyCtx := contextWithInferReturnTarget(withNewBody(constructorCtx, s.Name.Name), returnTarget)
 	bodyType, err := newDecl.BodyBlock.Infer(bodyCtx, newEnv, fresh)
 	if err != nil {
 		return fmt.Errorf("inferring new() body: %w", err)

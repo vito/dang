@@ -173,11 +173,39 @@ type Archive {
   }
 }
 
+# Nor does a scalar's, which runs wherever a string becomes one.
+let normalize(raw: String!): String! emits Progress! {
+  emit Progress(raw)
+  raw.toLower
+}
+
+scalar Slug {
+  new(raw: String!) {
+    normalize(raw)
+  }
+}
+
+# What it emits itself, it handles.
+scalar Checked {
+  new(raw: String!) {
+    {
+      emit Progress("checked")
+      normalize(raw)
+    } handle {
+      p: Progress! => assert { p.name != "" }
+    }
+  }
+}
+
 # What runs when a value is first read is written elsewhere, and emits to
 # whoever is around it there, not to whoever happens to read it first.
 heard = []
 {
   assert { Archive("made").size == 4 }
+  assert { (Slug("Made") :: String!) == "made" }
+  let slot: Slug! = "Slot"
+  assert { (slot :: String!) == "slot" }
+  assert { (Checked("Own") :: String!) == "own" }
   assert { readFirst == 5 }
   assert { early == 5 }
   download("end")
