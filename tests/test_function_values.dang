@@ -31,7 +31,7 @@ type Held[a] {
 let button: Button! = Button
 let yes: Boolean! = button.click(1) == 1
 
-let log(n: Int!): Int! emits Log {
+let log(n: Int!): Int! emits Log! {
   emit Log("${n}")
   n
 }
@@ -176,7 +176,7 @@ assert { logged == ["4", "4"] }
 # A static is called like any other function.
 type Static {
   self {
-    go: Int! emits Log { log(6) }
+    go: Int! emits Log! { log(6) }
   }
 }
 

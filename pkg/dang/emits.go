@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -12,31 +13,42 @@ import (
 
 // Emits rows.
 //
-// `emit v` hands v to the nearest dynamically enclosing handler for v's type
-// and carries on; `expr handle { x: T! => ... }` installs a handler
-// around expr. What a function may emit without handling it
-// is its row, which every function and method that lets anything out
-// declares on its signature (`f(): T emits A | B`), or, for a method
-// implementing an interface member, takes from the member by declaring none.
-// Rows are checked by assignability, so variance applies: a Cmd[At!] fits
-// `emits Cmd[Msg!]` when Cmd is covariant. A row holds at most one
-// type per type constructor (its key, the type's origin itself, not its
-// name: two modules' `Note`s are two keys): that key is what a handler
-// dispatches on at runtime, so Cmd[A] and Cmd[B] can't both flow past one
-// handler for Cmd[A].
+// `emit v` hands v to the nearest enclosing handler taking it and carries on;
+// `expr handle { x: T! => ... }` installs a handler around expr. What a
+// function's `emits` declares (`f(): T emits A! | B!`) is what may come out of
+// it, not what everything it calls might do: its row. A method implementing an
+// interface member takes the member's row by declaring none.
+//
+// A function is a boundary. An `emit` written in it that no handler there
+// takes must be of a type its row lists. What a call in it emits, and no
+// handler there takes, goes on out only when the row lists the type's family:
+// its type constructor, by identity, not by name (two modules' `Note`s are
+// two) nor by shape. It must fit the row's type then, by assignability, so
+// variance applies: a Cmd[At!] fits `emits Cmd[Msg!]!` when Cmd is covariant.
+// Otherwise it stops there: nothing further out was told of it. So a row
+// holds at most one type per family, and is all a caller needs to know.
+//
+// A block isn't a boundary: what it emits goes to the handlers, and then to the
+// function, that it's written in, wherever it is called from.
+//
+// A handler's clauses are type patterns, matched as a `case` matches its
+// operand (see type_switch.go). A value goes to the first clause that takes
+// it; one that no clause takes goes on out. So a handler sees the values its
+// code emits, and the types they are emitted as say which clauses can match,
+// and what a clause leaves for the handlers further out.
 //
 // As a body is inferred, an emit, or a call of a function or block that
 // emits, routes each type outward through the emit scopes enclosing it
-// (emitScope): a handler for its key takes it (and its type must be the
-// handler's), a function body checks it against the row it declares, a
-// block argument adds it to its own row (incurred where the block is
-// passed, like its writes), and anything else rejects it: a `{{ }}` field
-// (fields run concurrently), a type body (field defaults run whenever values
-// are made, outside any handler), or the top level (nothing could handle it).
+// (emitScope): a handler notes it and keeps what it always takes; a function
+// body checks it against its row; a block argument adds it to its own
+// (incurred where the block is passed, like its writes). A `{{ }}` field
+// (fields run concurrently) and a type body (field defaults run whenever values
+// are made, outside any handler) reject it.
 //
 // Since calls route the callee's declared row, instantiated for the call,
 // and a block's row is complete before the call it's passed to is checked,
-// every check is made on the spot.
+// routing needs no second pass. Only a handler's clauses wait for all their
+// code emits (HandleExpr.Infer).
 
 // emitElem is one type in a row.
 type emitElem struct {
@@ -48,7 +60,12 @@ type emitElem struct {
 	// env is node's scope, whose names messages call types by: they say
 	// what to write there.
 	env hm.Env
+	// past are the clauses that didn't always take it, on its way out.
+	past []handlePattern
 }
+
+// direct reports whether el is an `emit` rather than what a call emits.
+func (el emitElem) direct() bool { return el.via == "" }
 
 // spell is a type as it's written where el is emitted.
 func (el emitElem) spell(t hm.Type) hm.Type { return spelledIn(el.env, t) }
@@ -103,15 +120,83 @@ type emitScope struct {
 	declared []hm.Type
 	hasRow   bool
 
-	// esHandler: the types handled, by key, and the clauses written without
-	// type arguments (`c: Cmd =>`), which take what the handled code emits.
-	handles map[*Type]hm.Type
-	open    map[*Type]*HandleClause
+	// noRow, for an esFn, is why the function can't declare a row.
+	noRow string
+
+	// esHandler: what the clauses match, in order, and what the handled
+	// code emits that reaches them.
+	patterns []handlePattern
+	emitted  []emitElem
 	// watch watches the handled code for its clauses' writes (narrowlog.go).
 	watch *handleWatch
 
 	// esLazy: why nothing may be emitted here.
 	why string
+}
+
+// handlePattern is what a handle's clause matches, as far as is known before
+// what the handled code emits is.
+type handlePattern struct {
+	// typ is the pattern's type. For a generic type written without
+	// arguments (`c: Cmd! =>`), which has those of what it takes, it is the
+	// type itself, and open is set.
+	typ  hm.Type
+	open bool
+}
+
+// family reports whether the pattern names a type of the family key.
+func (p handlePattern) family(key *Type) bool {
+	k, ok := emitKey(p.typ)
+	return ok && k == key
+}
+
+// takesAll reports whether the pattern takes every value of type t, which is
+// no union.
+func (p handlePattern) takesAll(t hm.Type) bool {
+	fits := typeFits
+	if p.open {
+		fits = typeFitsByOrigin
+	}
+	if !fits(t, p.typ) {
+		return false
+	}
+	// A value kept as an interface it has the shape of isn't declared to
+	// implement what the interface extends (see patternOperandLeavesPast).
+	mod, ok := unwrapNonNull(t).(*Type)
+	want, _ := unwrapNonNull(p.typ).(*Type)
+	return !ok || mod.Kind != InterfaceKind || want != nil && want.isStructural() || fits(p.typ, t)
+}
+
+// takenBy reports whether patterns, tried in order, take every value of type t.
+func takenBy(t hm.Type, patterns []handlePattern) bool {
+	if mod, ok := unwrapNonNull(t).(*Type); ok && mod.Kind == UnionKind && mod.SourceSchema != nil {
+		var types []hm.Type
+		for _, p := range patterns {
+			types = append(types, p.typ)
+		}
+		return typeCoveredBy(t, types)
+	}
+	for _, leaf := range patternOperandLeaves(t) {
+		if !slices.ContainsFunc(patterns, func(p handlePattern) bool { return p.takesAll(hm.NonNull(leaf)) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// mayTake reports whether a pattern of type p may take a value emitted as a
+// t. A value of an interface's type may be of any other's too.
+func mayTake(p, t hm.Type) bool {
+	return slices.ContainsFunc(patternOperandLeaves(t), func(leaf hm.Type) bool {
+		if typesOverlap(p, leaf) {
+			return true
+		}
+		mod, _ := unwrapNonNull(leaf).(*Type)
+		return mod != nil && isOpenKind(mod) && slices.ContainsFunc(patternOperandLeaves(p), func(q hm.Type) bool {
+			want, ok := unwrapNonNull(q).(*Type)
+			return ok && isOpenKind(want)
+		})
+	})
 }
 
 type emitScopeKey struct{}
@@ -137,8 +222,8 @@ func declareEmitRow(ctx context.Context, name string, row []hm.Type) {
 	sc.hasRow = true
 }
 
-// emitKey returns the key handlers dispatch on for values of type t: its
-// type constructor, by identity. Every declaration is its own *Type (one per
+// emitKey returns the family a value emitted as a t is in, which a row lists
+// it by: its type constructor, by identity. Every declaration is its own *Type (one per
 // module per build: see dangModule), so two modules' types of one name are
 // two keys, and a generic type's instances share their origin's.
 func emitKey(t hm.Type) (*Type, bool) {
@@ -154,16 +239,8 @@ func emitKey(t hm.Type) (*Type, bool) {
 	return o, true
 }
 
-// emitRowType normalizes a row or handler type to the non-null type values
-// of it are emitted as.
-func emitRowType(t hm.Type) hm.Type {
-	if _, ok := t.(hm.NonNullType); ok {
-		return t
-	}
-	return hm.NonNullType{Type: t}
-}
-
-// showEmit renders a row type for messages, without its outer `!`.
+// showEmit renders a row type for messages, which name what is emitted: it is
+// never null, so without the outer `!` that writing the type takes.
 func showEmit(t hm.Type) string {
 	inner, _ := stripNonNull(t)
 	return inner.String()
@@ -214,20 +291,17 @@ func hasEmitMap(t hm.Type, key *Type) bool {
 func rowWant(row []hm.Type, key *Type) hm.Type {
 	for _, t := range row {
 		if k, ok := emitKey(t); ok && k == key {
-			return emitRowType(t)
+			return t
 		}
 	}
 	return nil
 }
 
-func rowKeys(row []hm.Type) []*Type {
-	var keys []*Type
-	for _, t := range row {
-		if key, ok := emitKey(t); ok {
-			keys = append(keys, key)
-		}
-	}
-	return keys
+// takenIn passes el by the handler sc, returning whether its clauses take all
+// of el's values, so that none goes on out.
+func (sc *emitScope) takenIn(el *emitElem) bool {
+	el.past = append(slices.Clip(el.past), sc.patterns...)
+	return takenBy(el.typ, el.past)
 }
 
 // routeEmit routes el outward from sc, reporting where it can't go.
@@ -235,21 +309,23 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 	for ; sc != nil; sc = sc.parent {
 		switch sc.kind {
 		case esHandler:
-			if c, ok := sc.open[el.key]; ok {
-				sc.watch.noteEmit(el.key)
-				c.takeOpen(el, report)
+			sc.watch.noteEmit(el.typ)
+			for i, p := range sc.patterns {
+				if p.open || !p.family(el.key) || takenBy(el.typ, sc.patterns[:i]) || emitFits(el.typ, p.typ) {
+					continue
+				}
+				// Values don't carry their type arguments, so the clause
+				// would take this one too.
+				report(el.node, fmt.Sprintf("%s but the enclosing handler takes %s; handle %s separately, closer in",
+					el.subject(), el.show(p.typ), el.show(el.typ)))
+				el.typ = p.typ
+				sc.note(el)
 				return
 			}
-			want, ok := sc.handles[el.key]
-			if !ok {
-				continue
+			sc.note(el)
+			if sc.takenIn(&el) {
+				return
 			}
-			sc.watch.noteEmit(el.key)
-			if !emitFits(el.typ, want) {
-				report(el.node, fmt.Sprintf("%s but the enclosing handler takes %s; handle %s separately, closer in",
-					el.subject(), el.show(want), el.show(el.typ)))
-			}
-			return
 		case esField:
 			report(el.node, fmt.Sprintf("%s but %s, so nothing in a field may emit; handle it inside the field",
 				el.subject(), concurrentFields))
@@ -258,56 +334,95 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 			report(el.node, fmt.Sprintf("%s but %s; handle it here", el.subject(), sc.why))
 			return
 		case esFn:
-			switch {
-			case sc.hasRow:
-				want := rowWant(sc.declared, el.key)
-				switch {
-				case want == nil:
-					report(el.node, fmt.Sprintf("%s but %s may only emit %s: handle it (%s), or declare it",
-						el.subject(), sc.name, el.showRow(sc.declared), el.handleHint("…")))
-				case emitFits(el.typ, want):
-				case hasEmitMap(el.typ, el.key):
-					report(el.node, fmt.Sprintf("%s but %s may only emit %s: handle it, and emit it as a %s (%s)",
-						el.subject(), sc.name, el.showRow(sc.declared), el.show(want), el.handleHint("emit x.map { … }")))
-				default:
-					report(el.node, fmt.Sprintf("%s but %s may only emit %s: handle it (%s), and emit a %s in its place",
-						el.subject(), sc.name, el.showRow(sc.declared), el.handleHint("…"), el.show(want)))
-				}
-			case sc.eff != nil && sc.eff.block:
+			if sc.eff != nil && sc.eff.block {
 				// A block argument's row is incurred where it's passed.
-				sc.eff.addEmit(el, report)
-			default:
-				what := fmt.Sprintf("`%s` emits %s here", sc.name, el.show(el.typ))
-				if el.via != "" {
-					what = fmt.Sprintf("`%s` calls %s, which emits %s", sc.name, el.via, el.show(el.typ))
+				sc.eff.addEmit(el)
+				return
+			}
+			want := rowWant(sc.declared, el.key)
+			switch {
+			case want != nil && emitFits(el.typ, want):
+			case el.direct() && sc.hasRow && holdsNarrowed(el.typ):
+				report(el.node, fmt.Sprintf("this emits a selection of %s, which holds only the fields selected, but %s may only emit %s: emit a type of your own holding them",
+					el.show(el.typ), sc.name, el.showRow(sc.declared)))
+			case want != nil && hasEmitMap(el.typ, el.key):
+				report(el.node, fmt.Sprintf("%s but %s may only emit %s: handle it, and emit it as a %s (%s)",
+					el.subject(), sc.name, el.showRow(sc.declared), el.show(want), el.handleHint("emit x.map { … }")))
+			case want != nil:
+				report(el.node, fmt.Sprintf("%s but %s may only emit %s: handle it (%s), and emit a %s in its place",
+					el.subject(), sc.name, el.showRow(sc.declared), el.handleHint("…"), el.show(want)))
+			case !el.direct():
+				// The function says nothing of what it calls emitting this:
+				// it stops here.
+			case sc.noRow != "":
+				report(el.node, fmt.Sprintf("%s but %s: handle it (%s)", el.subject(), sc.noRow, el.handleHint("…")))
+			case sc.hasRow:
+				fix := fmt.Sprintf("handle it (%s), or declare it", el.handleHint("…"))
+				for _, t := range sc.declared {
+					if typeFits(el.typ, t) {
+						fix = fmt.Sprintf("emit it as a %s (`emit (… :: %s)`), %s", el.show(t), el.spell(t), fix)
+						break
+					}
 				}
-				report(el.node, fmt.Sprintf("%s, but declares no emits: add `emits %s` to its signature, or handle it (%s)",
-					what, el.show(el.typ), el.handleHint("…")))
+				report(el.node, fmt.Sprintf("%s but %s may only emit %s: %s",
+					el.subject(), sc.name, el.showRow(sc.declared), fix))
+			default:
+				report(el.node, fmt.Sprintf("`%s` emits %s here, but declares no emits: add `emits %s` to its signature, or handle it (%s)",
+					sc.name, el.show(el.typ), el.spell(el.typ), el.handleHint("…")))
 			}
 			return
 		}
 	}
-	report(el.node, fmt.Sprintf("%s which nothing handles: handle it (%s)", el.subject(), el.handleHint("…")))
+	if el.direct() {
+		report(el.node, fmt.Sprintf("%s which nothing handles: handle it (%s)", el.subject(), el.handleHint("…")))
+	}
 }
 
-// emitTarget returns the type a value emitted at sc with the given key is
-// known to go to: the type of the handler or declared row taking it.
+// note records that the handler's code emits el.
+func (sc *emitScope) note(el emitElem) { sc.emitted = noteElem(sc.emitted, el) }
+
+// noteElem adds el to els. Inferred again, a node emits what it now does.
+func noteElem(els []emitElem, el emitElem) []emitElem {
+	for i, have := range els {
+		if have.node == el.node && have.key == el.key {
+			els[i] = el
+			return els
+		}
+	}
+	return append(els, el)
+}
+
+// emittedType is the type the values handled at sc are matched as, like a
+// case's operand: whichever of the types emitted, or nil for none.
+func (sc *emitScope) emittedType() hm.Type {
+	if len(sc.emitted) == 0 {
+		return nil
+	}
+	types := make([]hm.Type, len(sc.emitted))
+	for i, el := range sc.emitted {
+		types[i] = el.typ
+	}
+	return hm.NewUnionType(types...)
+}
+
+// emitTarget returns the type a value of the family key, emitted at sc, is
+// known to go to: the type of the clause or declared row taking it.
 func emitTarget(sc *emitScope, key *Type) hm.Type {
+	value := hm.NonNullType{Type: key}
 	for ; sc != nil; sc = sc.parent {
 		switch sc.kind {
 		case esHandler:
-			if _, ok := sc.open[key]; ok {
-				return nil
-			}
-			if t, ok := sc.handles[key]; ok {
-				return t
+			for _, p := range sc.patterns {
+				switch {
+				case p.family(key) && !p.open:
+					return p.typ
+				case p.family(key), handlePattern{typ: p.typ, open: true}.takesAll(value):
+					return nil
+				}
 			}
 		case esFn:
-			if sc.hasRow {
-				return rowWant(sc.declared, key)
-			}
 			if sc.eff == nil || !sc.eff.block {
-				return nil
+				return rowWant(sc.declared, key)
 			}
 			// A block argument's row is routed where the call receiving it
 			// is: the code around it.
@@ -318,24 +433,29 @@ func emitTarget(sc *emitScope, key *Type) hm.Type {
 	return nil
 }
 
-// rowOwner returns the body of the function whose declared row a value with
-// the given key, emitted at ctx, leaves through, or nil when it's handled
-// first.
-func rowOwner(ctx context.Context, key *Type) *effFrame {
+// rowOwner returns the body of the function whose declared row a value
+// emitted at ctx as a t may leave through, or nil when it goes no further.
+func rowOwner(ctx context.Context, t hm.Type) *effFrame {
+	key, ok := emitKey(t)
+	if !ok {
+		return nil
+	}
+	el := emitElem{key: key, typ: t}
 	for sc := emitScopeFrom(ctx); sc != nil; sc = sc.parent {
 		switch sc.kind {
 		case esHandler:
-			if _, ok := sc.handles[key]; ok {
+			if sc.takenIn(&el) {
 				return nil
 			}
 		case esFn:
-			if sc.hasRow {
-				return ownerFrame(effFrameFrom(ctx), sc.eff)
+			if sc.eff != nil && sc.eff.block {
+				// A block's row is routed where the call receiving it is.
+				continue
 			}
-			if sc.eff == nil || !sc.eff.block {
+			if rowWant(sc.declared, key) == nil {
 				return nil
 			}
-			// A block's row is routed where the call receiving it is.
+			return ownerFrame(effFrameFrom(ctx), sc.eff)
 		default:
 			return nil
 		}
@@ -343,54 +463,8 @@ func rowOwner(ctx context.Context, key *Type) *effFrame {
 	return nil
 }
 
-// joinEmit returns the one type values of a and b, both with the given key,
-// are emitted as: either, when the other fits it, or their join, which
-// variance allows (Cmd[+m]: a Cmd[At!] and a Cmd[Name!] are Cmd[Msg!]s). An
-// interface they share isn't one: a handler for their constructor takes them.
-func joinEmit(key *Type, a, b hm.Type) (hm.Type, bool) {
-	joined, _, err := hm.MergeTypes(a, b)
-	if err != nil {
-		return nil, false
-	}
-	if k, ok := emitKey(joined); !ok || k != key {
-		return nil, false
-	}
-	return emitRowType(joined), true
-}
-
 // addEmit adds el to a block's row.
-func (e *Effect) addEmit(el emitElem, report func(Node, string)) {
-	for i, have := range e.emits {
-		if have.key != el.key {
-			continue
-		}
-		joined, ok := joinEmit(el.key, have.typ, el.typ)
-		if !ok {
-			report(el.node, fmt.Sprintf("%s but this block also emits %s; a row holds one type per type constructor (%s): handle one of them",
-				el.subject(), el.show(have.typ), el.show(el.key)))
-			return
-		}
-		e.emits[i].typ = joined
-		return
-	}
-	e.emits = append(e.emits, el)
-}
-
-// takeOpen takes el, emitted by the code a handle with a clause written
-// without type arguments (`c: Cmd =>`) handles, into the clause's type.
-func (c *HandleClause) takeOpen(el emitElem, report func(Node, string)) {
-	if c.MatchType == nil {
-		c.MatchType = el.typ
-		return
-	}
-	joined, ok := joinEmit(el.key, c.MatchType, el.typ)
-	if !ok {
-		report(el.node, fmt.Sprintf("%s but the handled code also emits %s, so the type of `%s: %s` is ambiguous: write its type arguments",
-			el.subject(), el.show(c.MatchType), c.Binding.Name, el.show(el.key)))
-		return
-	}
-	c.MatchType = joined
-}
+func (e *Effect) addEmit(el emitElem) { e.emits = noteElem(e.emits, el) }
 
 // emitRow returns what a function emits: the row it declares or inherits, or
 // a block's.
@@ -403,9 +477,11 @@ func (e *Effect) emitRow() []hm.Type {
 	}
 	els := append([]emitElem(nil), e.emits...)
 	sort.SliceStable(els, func(i, j int) bool { return els[i].key.String() < els[j].key.String() })
-	row := make([]hm.Type, len(els))
-	for i, el := range els {
-		row[i] = el.typ
+	var row []hm.Type
+	for _, el := range els {
+		if !slices.ContainsFunc(row, func(t hm.Type) bool { return sameType(t, el.typ) }) {
+			row = append(row, el.typ)
+		}
 	}
 	return row
 }
@@ -426,7 +502,7 @@ func emitReporter(ctx context.Context, errs *[]error) func(Node, string) {
 // routeDirect routes an `emit` of type t at node.
 func routeDirect(ctx context.Context, env hm.Env, key *Type, t hm.Type, node Node) error {
 	var errs []error
-	noteRowEmit(ctx, node, key)
+	noteRowEmit(ctx, node, t)
 	routeEmit(emitScopeFrom(ctx), emitElem{key: key, typ: t, node: node, env: env}, emitReporter(ctx, &errs))
 	if len(errs) > 0 {
 		return errs[0]
@@ -449,10 +525,10 @@ func absorbEmits(ctx context.Context, env hm.Env, ft *hm.FunctionType, node Node
 		name = eff.name
 	}
 	if row := ft.Emits(); row != nil {
-		noteRowEmit(ctx, node, rowKeys(row)...)
+		noteRowEmit(ctx, node, row...)
 		for _, t := range row {
 			if key, ok := emitKey(t); ok {
-				routeEmit(at, emitElem{key: key, typ: emitRowType(t), via: name, node: node, env: env}, report)
+				routeEmit(at, emitElem{key: key, typ: t, via: name, node: node, env: env}, report)
 			}
 		}
 		return
@@ -516,8 +592,8 @@ func (e *rowMisfit) between(iface, impl *Type, env hm.Env) error {
 		// An interface's member can't handle it.
 		fix = "drop it from " + implName
 	}
-	return fmt.Errorf("%s emits %s, but %s emits nothing: callers through the interface won't handle it; declare it there (`emits %s`), or %s",
-		implName, emitted, ifaceName, here, fix)
+	return fmt.Errorf("%s emits %s, but %s emits nothing: callers through the interface would never hear of it; declare it there (`emits %s`), or %s",
+		implName, emitted, ifaceName, el.spell(e.here), fix)
 }
 
 // inheritEmits gives the methods of c that declare no row the ones they take
@@ -694,36 +770,6 @@ func emitCalleeName(fun Node) string {
 	return calleeNameOf(fun)
 }
 
-// checkParamUnderHandler reports a call of a function parameter (or of a
-// closure calling one) inside a handle written in the parameter's function.
-// What the argument emits is routed where the caller passes it, through the
-// caller's handlers; a handler here would take it first at runtime. (A
-// prototype restriction: a parameter could declare a row its function
-// handles instead.)
-func checkParamUnderHandler(ctx context.Context, callee *Effect, node Node) {
-	var params []*Effect
-	switch callee.kind {
-	case effParam:
-		params = []*Effect{callee}
-	case effClosure:
-		params = forwardedParams(callee)
-	}
-	for _, p := range params {
-		for sc := emitScopeFrom(ctx); sc != nil; sc = sc.parent {
-			if sc.kind == esFn && sc.eff == p.owner {
-				break
-			}
-			if sc.kind == esHandler {
-				var errs []error
-				emitReporter(ctx, &errs)(node, fmt.Sprintf(
-					"`%s` is called inside a handle in `%s`, which would take what the function passed for it emits, before the handlers where it was passed; call it outside the handle",
-					p.name, p.owner.name))
-				return
-			}
-		}
-	}
-}
-
 // inferEmitRow infers a declared row's types.
 func inferEmitRow(ctx context.Context, env hm.Env, fresh hm.Fresher, nodes []TypeNode) ([]hm.Type, error) {
 	if nodes == nil {
@@ -736,16 +782,45 @@ func inferEmitRow(ctx context.Context, env hm.Env, fresh hm.Fresher, nodes []Typ
 		if err != nil {
 			return nil, err
 		}
-		t = emitRowType(t)
+		fail := func(msg string, t hm.Type) error {
+			err := fmt.Errorf(msg, spelledIn(env, t))
+			if at := typeNodeSource(n); at != nil {
+				return NewInferError(err, at)
+			}
+			return err
+		}
 		key, ok := emitKey(t)
 		if !ok {
-			return nil, fmt.Errorf("emits: %s is not a named type; only values of named types can be emitted", showEmit(t))
+			return nil, fail("emits: only values of named types can be emitted, not %s", t)
+		}
+		if _, nonNull := t.(hm.NonNullType); !nonNull {
+			return nil, fail("emits: what is emitted is never null: write `emits %s!`", t)
 		}
 		if seen[key] {
-			return nil, fmt.Errorf("emits: %s appears twice; a row holds one type per type constructor", showEmit(spelledIn(env, key)))
+			return nil, fail("emits: %s appears twice; a row holds one type per type constructor", key)
 		}
 		seen[key] = true
 		row = append(row, t)
 	}
 	return row, nil
+}
+
+// typeNodeSource returns the part of n, a type as written, that knows where it
+// is, or nil.
+func typeNodeSource(n TypeNode) SourceLocatable {
+	switch n := n.(type) {
+	case NonNullTypeNode:
+		return typeNodeSource(n.Elem)
+	case ListTypeNode:
+		return typeNodeSource(n.Elem)
+	case ObjectTypeNode:
+		if len(n.Fields) > 0 {
+			return typeNodeSource(n.Fields[0].Type)
+		}
+	case SourceLocatable:
+		if n.GetSourceLocation() != nil {
+			return n
+		}
+	}
+	return nil
 }

@@ -5,7 +5,7 @@ type Log {
 }
 
 interface Worker {
-  work: Int! emits Log
+  work: Int! emits Log!
 }
 
 type Loud implements Worker {

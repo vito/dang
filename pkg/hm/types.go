@@ -469,7 +469,7 @@ type FunctionType struct {
 	blockOptional bool
 	effect        Effect // Optional latent effect; nil means "unknown to hm"
 	// emits is the declared row of types the function may emit (`f(): T
-	// emits A | B`), or nil when it declares none. Substitution applies to it,
+	// emits A! | B!`), or nil when it declares none. Substitution applies to it,
 	// so a generic signature's row is instantiated with the call; unification
 	// and Eq ignore it, like the effect: the host checks rows itself.
 	emits []Type
@@ -621,11 +621,6 @@ func (ft *FunctionType) String() string {
 	if len(ft.emits) > 0 {
 		row := make([]string, len(ft.emits))
 		for i, t := range ft.emits {
-			// Values are emitted non-null; the row says so without `!`, as
-			// it's written.
-			if nn, ok := t.(NonNullType); ok {
-				t = nn.Type
-			}
 			row[i] = t.String()
 		}
 		s += " emits " + strings.Join(row, " | ")

@@ -16,7 +16,7 @@ type Later {
   pub n = 1 + 1
 }
 
-let work: Int! emits Log[String!] {
+let work: Int! emits Log[String!]! {
   emit Log("text")
   1
 }
@@ -30,18 +30,18 @@ assert { total == 3 }
 
 # An implementation more general than the interface, declared or by shape.
 interface Out {
-  send(x: Int!): Int! emits Log[Int!]
+  send(x: Int!): Int! emits Log[Int!]!
 }
 
 type Declared implements Out {
-  send[b](x: b!): Int! emits Log[b!] {
+  send[b](x: b!): Int! emits Log[b!]! {
     emit Log(x)
     1
   }
 }
 
 type Shaped {
-  send[b](x: b!): Int! emits Log[b!] {
+  send[b](x: b!): Int! emits Log[b!]! {
     emit Log(x)
     1
   }
@@ -64,18 +64,18 @@ type Tick {
 }
 
 interface Doubler {
-  twice(x: Int!): Int! emits Tick
+  twice(x: Int!): Int! emits Tick!
 }
 
 type DeclaredTwice implements Doubler {
-  twice[a: Numeric](x: a!): a! emits Tick {
+  twice[a: Numeric](x: a!): a! emits Tick! {
     emit Tick(1)
     x + x
   }
 }
 
 type ShapedTwice {
-  twice[a: Numeric](x: a!): a! emits Tick {
+  twice[a: Numeric](x: a!): a! emits Tick! {
     emit Tick(1)
     x + x
   }
@@ -94,11 +94,11 @@ assert { doubled(ShapedTwice) == [4, 1] }
 
 # The interface may be generic itself.
 interface Logger {
-  log[a: Numeric](x: a!): Int! emits Log[a!]
+  log[a: Numeric](x: a!): Int! emits Log[a!]!
 }
 
 type NumberLog {
-  log[b: Numeric](x: b!): Int! emits Log[b!] {
+  log[b: Numeric](x: b!): Int! emits Log[b!]! {
     emit Log(x + x)
     1
   }
@@ -113,11 +113,11 @@ assert { logged == [2] }
 
 # Or the row may be all that decides it: the sum of nothing is a Float here.
 interface Summer {
-  sum(n: Int!): Int! emits Log[Float!]
+  sum(n: Int!): Int! emits Log[Float!]!
 }
 
 type EmptySum {
-  sum[b: Numeric](n: Int!, xs: [b!]! = []): Int! emits Log[b!] {
+  sum[b: Numeric](n: Int!, xs: [b!]! = []): Int! emits Log[b!]! {
     emit Log(xs.sum)
     n
   }
@@ -144,11 +144,11 @@ type Cat implements Pet {
 }
 
 interface Walker {
-  walk(x: Dog!, y: Cat!): Int! emits Log[Pet!]
+  walk(x: Dog!, y: Cat!): Int! emits Log[Pet!]!
 }
 
 type Both implements Walker {
-  walk[a](x: a!, y: a!): Int! emits Log[a!] {
+  walk[a](x: a!, y: a!): Int! emits Log[a!]! {
     emit Log(x)
     emit Log(y)
     2
@@ -164,7 +164,7 @@ assert { walked == ["dog", "cat"] }
 # A method that declares no row inherits the member's in its own variables,
 # whatever their letters or the order of its parameters.
 interface Pair {
-  pair[a, b](x: a!, y: b!): Int! emits Log[a!]
+  pair[a, b](x: a!, y: b!): Int! emits Log[a!]!
 }
 
 type Reversed implements Pair {
@@ -184,7 +184,7 @@ Reversed.pair(x: "x", y: 1) handle {
 assert { pairs == ["x", "y"] }
 
 interface Each {
-  each[a](xs: [a!]!, &f(x: a!): Int!): Int! emits Log[a!]
+  each[a](xs: [a!]!, &f(x: a!): Int!): Int! emits Log[a!]!
 }
 
 type EachLogged implements Each {
@@ -220,7 +220,7 @@ type Sender[u] implements Port[u] {
 }
 
 interface Port[t] {
-  send(x: t!): Int! emits Log[t!]
+  send(x: t!): Int! emits Log[t!]!
 }
 
 let ports: [String!]! = []
@@ -239,7 +239,7 @@ type Reader {
     got
   }
 
-  passed: Int! emits Log[Int!] {
+  passed: Int! emits Log[Int!]! {
     Nesting.make.send(4)
   }
 }
@@ -257,7 +257,7 @@ type Nesting {
   }
 
   interface NestedOut[t] {
-    send(x: t!): Int! emits Log[t!]
+    send(x: t!): Int! emits Log[t!]!
   }
 }
 

@@ -1192,7 +1192,7 @@ func (t ObjectTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 type FunTypeNode struct {
 	Args []*FieldDecl
 	Ret  TypeNode
-	// Emits is the declared emits row (`: T emits A | B`), or nil.
+	// Emits is the declared emits row (`: T emits A! | B!`), or nil.
 	Emits []TypeNode
 }
 

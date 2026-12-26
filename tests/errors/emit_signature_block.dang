@@ -23,7 +23,7 @@ type Button implements Clicky {
 
 let button: Clicky! = Button
 
-let loud(n: Int!): Int! emits Log {
+let loud(n: Int!): Int! emits Log! {
   emit Log("clicked")
   n
 }

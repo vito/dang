@@ -5,11 +5,11 @@ type Log[a] {
 }
 
 interface Out {
-  send(x: Int!): Int! emits Log[Int!]
+  send(x: Int!): Int! emits Log[Int!]!
 }
 
 type Nulls {
-  send[b](x: b!): Int! emits Log[b] {
+  send[b](x: b!): Int! emits Log[b]! {
     emit Log(null)
     1
   }
@@ -19,7 +19,7 @@ let nulls: Out! = Nulls
 
 # Neither the interface's signature nor its row says what b is.
 type Unsolved {
-  send[b: Numeric](x: Int!, more: [b!]! = []): Int! emits Log[Int!] {
+  send[b: Numeric](x: Int!, more: [b!]! = []): Int! emits Log[Int!]! {
     emit Log(x)
     print(more.sum)
     1
@@ -30,7 +30,7 @@ let unsolved: Out! = Unsolved
 
 # No b makes a list of it an Int.
 type Strings {
-  send[b](x: Int!, more: [b!]! = []): Int! emits Log[[b!]!] {
+  send[b](x: Int!, more: [b!]! = []): Int! emits Log[[b!]!]! {
     emit Log(more)
     1
   }

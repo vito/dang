@@ -27,7 +27,7 @@ Error 2:
 
 
 Error 3:
-[1m[31mError:[0m `Apart.send` emits Log[b!] here, but declares no emits: add `emits Log[b!]` to its signature, or handle it (`(emit …) handle { x: Log[b!]! => … }`)
+[1m[31mError:[0m `Apart.send` emits Log[b!] here, but declares no emits: add `emits Log[b!]!` to its signature, or handle it (`(emit …) handle { x: Log[b!]! => … }`)
   [2m[34m--> errors/emit_generic_row_body.dang:39:5[0m
  [2m    |[0m
  [2m 37 | type Apart implements Same {[0m
@@ -44,7 +44,7 @@ Error 4:
   [2m[34m--> errors/emit_generic_row_body.dang:9:3[0m
  [2m    |[0m
  [2m  7 | [0m
- [2m  8 | let anything: Int! emits Log[b!] {[0m
+ [2m  8 | let anything: Int! emits Log[b!]! {[0m
  [2m[34m[1m  9 | [0m  emit Log("s")
 [2m         [31m^^^^^^^^^^^^^[0m
  [2m 10 |   1[0m

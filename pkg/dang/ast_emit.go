@@ -3,20 +3,21 @@ package dang
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/vito/dang/v2/pkg/hm"
 )
 
-// Emit is `emit value`: it hands value to the nearest dynamically enclosing
-// handler for its type, which runs, and then carries on. It evaluates to
-// null. Which types a function may emit is tracked by its row (emits.go).
+// Emit is `emit value`: it hands value to the nearest enclosing handler that
+// takes it, which runs, and then carries on. It evaluates to null. What goes
+// past a function is up to its row (emits.go).
 type Emit struct {
 	InferredTypeHolder
 	Value Node
 	Loc   *SourceLocation
 
-	// Key is what handlers dispatch on: the value's type constructor, by
-	// identity (see emitKey), set by inference.
+	// Key is the family the value is emitted in (see emitKey), which rows
+	// let past, set by inference.
 	Key *Type
 }
 
@@ -64,7 +65,7 @@ func (e *Emit) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 					fits = emitFits(t, want)
 				}
 			}
-			if fits {
+			if fits && !concreteHint(t) {
 				// A value whose type arguments are still open (`Cmd("x")`)
 				// is emitted as what it goes to.
 				t = want
@@ -80,11 +81,41 @@ func (e *Emit) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 	})
 }
 
-// emitHandler is a handler installed by `handle` in the evaluation frame.
+// emitHandler is a handler installed by `handle` in the evaluation frame, or
+// the boundary of a function with a row between two.
 type emitHandler struct {
 	parent *emitHandler
-	key    *Type
-	run    func(Value) error
+	// take runs the clause val matches, if any, telling whether one did. It
+	// returns val, resolved to its concrete type if matching took that.
+	take func(val Value) (Value, bool, error)
+	// row holds, for a boundary, the families the function lets past.
+	row []*Type
+}
+
+// emitBoundary returns the handlers that what is emitted within a call of a
+// function of type t, made under handlers, may reach: those, for the families
+// of its row, and none for anything else.
+func emitBoundary(handlers *emitHandler, t *hm.FunctionType) *emitHandler {
+	if handlers == nil || t == nil || len(t.Emits()) == 0 {
+		return nil
+	}
+	b := &emitHandler{parent: handlers}
+	for _, e := range t.Emits() {
+		if key, ok := emitKey(e); ok {
+			b.row = append(b.row, key)
+		}
+	}
+	return b
+}
+
+// withHandlers returns ctx with handlers in place of those around it.
+func withHandlers(ctx context.Context, handlers *emitHandler) context.Context {
+	f := deriveFrame(ctx)
+	if f.handlers == handlers {
+		return ctx
+	}
+	f.handlers = handlers
+	return withFrame(ctx, f)
 }
 
 func (e *Emit) Eval(ctx context.Context, scope ValueScope) (Value, error) {
@@ -93,18 +124,21 @@ func (e *Emit) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		return nil, err
 	}
 	for h := currentFrame(ctx).handlers; h != nil; h = h.parent {
-		if h.key == e.Key {
-			if err := h.run(val); err != nil {
-				return nil, err
+		if h.take == nil {
+			if !slices.Contains(h.row, e.Key) {
+				break
 			}
-			return NullValue{}, nil
+			continue
+		}
+		taken := false
+		if val, taken, err = h.take(val); err != nil {
+			return nil, err
+		}
+		if taken {
+			break
 		}
 	}
-	what := "value"
-	if e.Key != nil {
-		what = e.Key.String()
-	}
-	return nil, CreateEvalError(ctx, fmt.Errorf("nothing handles the %s emitted here", what), e)
+	return NullValue{}, nil
 }
 
 func (e *Emit) Walk(fn func(Node) bool) {
@@ -115,31 +149,16 @@ func (e *Emit) Walk(fn func(Node) bool) {
 }
 
 // HandleExpr is `operand handle { x: T! => expr, ... }`: while operand runs,
-// each value of a handled type emitted in it runs the clause for its type,
-// with the value bound, in the scope the handle is written in. The clause's
-// value is discarded; the handle's is operand's.
+// each value emitted in it runs the first clause whose pattern it matches, as
+// a `case` arm would, with the value bound, in the scope the handle is written
+// in. One matching none goes on to the handlers further out. The clause's value
+// is discarded; the handle's is operand's.
 type HandleExpr struct {
 	InferredTypeHolder
 	Operand Node
-	Clauses []*HandleClause
+	Clauses []*CaseClause
 	Loc     *SourceLocation
 }
-
-// HandleClause is one clause of a handle: a binding, its type, and what to do
-// with each value.
-type HandleClause struct {
-	Binding *Symbol
-	Type    TypeNode
-	Expr    Node
-	Loc     *SourceLocation
-
-	// Key and MatchType are set by inference: the key the clause handles, and
-	// the type its binding has.
-	Key       *Type
-	MatchType hm.Type
-}
-
-func (c *HandleClause) GetSourceLocation() *SourceLocation { return c.Loc }
 
 var _ Node = (*HandleExpr)(nil)
 var _ Evaluator = (*HandleExpr)(nil)
@@ -149,7 +168,7 @@ func (h *HandleExpr) DeclaredSymbols() []string { return nil }
 func (h *HandleExpr) ReferencedSymbols() []string {
 	symbols := h.Operand.ReferencedSymbols()
 	for _, c := range h.Clauses {
-		symbols = append(symbols, c.Type.ReferencedSymbols()...)
+		symbols = append(symbols, c.patternTypeNode().ReferencedSymbols()...)
 		symbols = append(symbols, c.Expr.ReferencedSymbols()...)
 	}
 	return symbols
@@ -179,41 +198,50 @@ func bareGenericType(ctx context.Context, env hm.Env, fresh hm.Fresher, n TypeNo
 	return mod, true
 }
 
-// inferHandled resolves the types handled by clauses, keyed, and the
-// clauses written without type arguments (`c: Cmd =>`), whose types are
-// what the handled code emits (see takeOpen).
-func inferHandled(ctx context.Context, env hm.Env, fresh hm.Fresher, clauses []*HandleClause) (map[*Type]hm.Type, map[*Type]*HandleClause, error) {
-	handles := map[*Type]hm.Type{}
-	open := map[*Type]*HandleClause{}
-	for _, c := range clauses {
-		if generic, ok := bareGenericType(ctx, env, fresh, c.Type); ok {
-			key, _ := emitKey(generic)
-			if _, dup := handles[key]; dup {
-				return nil, nil, NewInferError(fmt.Errorf("%s is handled twice; a handle takes one type per type constructor", showEmit(spelledIn(env, key))), c)
-			}
-			handles[key] = nil
-			open[key] = c
-			c.Key = key
-			c.MatchType = nil
+// inferPatterns resolves what the clauses match, as far as is known before what
+// the operand emits is.
+func (h *HandleExpr) inferPatterns(ctx context.Context, env hm.Env, fresh hm.Fresher) ([]handlePattern, error) {
+	patterns := make([]handlePattern, len(h.Clauses))
+	for i, c := range h.Clauses {
+		if c.BarePattern {
+			return nil, c.barePatternError()
+		}
+		if generic, ok := bareGenericType(ctx, env, fresh, c.patternTypeNode()); ok {
+			patterns[i] = handlePattern{typ: hm.NonNullType{Type: generic}, open: true}
 			continue
 		}
-		t, err := c.Type.Infer(ctx, env, fresh)
+		t, err := c.patternTypeNode().Infer(ctx, env, fresh)
 		if err != nil {
-			return nil, nil, NewInferError(err, c)
+			return nil, WrapInferError(err, c.patternNode())
 		}
-		t = emitRowType(t)
-		key, ok := emitKey(t)
-		if !ok {
-			return nil, nil, NewInferError(fmt.Errorf("handle clauses take values of a named type, got %s", showEmit(t)), c)
+		if _, ok := emitKey(t); !ok {
+			return nil, NewInferError(fmt.Errorf("handle clauses take values of a named type, which is all that's emitted, not %s", t), c.patternNode())
 		}
-		if _, dup := handles[key]; dup {
-			return nil, nil, NewInferError(fmt.Errorf("%s is handled twice; a handle takes one type per type constructor", showEmit(spelledIn(env, key))), c)
-		}
-		handles[key] = t
-		c.Key = key
-		c.MatchType = t
+		patterns[i] = handlePattern{typ: hm.NonNullType{Type: unwrapNonNull(t)}}
 	}
-	return handles, open, nil
+	return patterns, nil
+}
+
+// inferClausePattern resolves the type clause c, for pattern p, matches and
+// binds, the way a case's is, on what the operand emits: emitted, nil for
+// nothing. prior holds the clauses before it.
+func (h *HandleExpr) inferClausePattern(ctx context.Context, env hm.Env, fresh hm.Fresher, c *CaseClause, p handlePattern, emitted hm.Type, prior []*CaseClause) error {
+	reached := emitted != nil && (typesOverlap(p.typ, emitted) || p.open && slices.ContainsFunc(patternOperandLeaves(emitted), func(leaf hm.Type) bool {
+		mod, ok := unwrapNonNull(leaf).(*Type)
+		return ok && (typeFitsByOrigin(hm.NonNull(leaf), p.typ) || typeFitsByOrigin(p.typ, hm.NonNull(leaf)) || mayHoldOrigin(mod, unwrapNonNull(p.typ).(*Type)))
+	}))
+	if !reached {
+		what := "nothing"
+		if emitted != nil {
+			what = "only " + spelledIn(env, emitted).String()
+		}
+		return NewInferError(fmt.Errorf("the handled code emits %s here, so the clause `%s: %s` never runs: what a function calls emits goes no further unless the function declares it (`emits %s`), and what a block parameter emits goes to the handlers where the block is written",
+			what, c.Binding, c.patternSource(), c.patternSource()), c.patternNode())
+	}
+	if err := (&Case{Clauses: h.Clauses}).inferTypePatternClause(ctx, env, fresh, c, emitted, prior); err != nil {
+		return err
+	}
+	return checkClauseReachable(c, nil, prior)
 }
 
 func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
@@ -221,12 +249,13 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		if len(h.Clauses) == 0 {
 			return nil, NewInferError(fmt.Errorf("handle needs at least one clause, `x: T! => …`"), h)
 		}
-		handles, open, err := inferHandled(ctx, env, fresh, h.Clauses)
+		patterns, err := h.inferPatterns(ctx, env, fresh)
 		if err != nil {
 			return nil, err
 		}
 		watch, unwatch := watchHandle(ctx)
-		bodyCtx := withEmitScope(ctx, &emitScope{kind: esHandler, handles: handles, open: open, watch: watch})
+		handler := &emitScope{kind: esHandler, patterns: patterns, watch: watch}
+		bodyCtx := withEmitScope(ctx, handler)
 		dropped := isDropped(ctx, h)
 		if dropped {
 			bodyCtx = withDropped(bodyCtx, h.Operand)
@@ -241,12 +270,10 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 				return nil, err
 			}
 		}
-		for _, c := range h.Clauses {
-			if open[c.Key] == c && c.MatchType == nil {
-				key := showEmit(spelledIn(env, c.Key))
-				return nil, NewInferError(fmt.Errorf(
-					"the handled code emits no %s, so there's nothing to infer `%s: %s`'s type arguments from; write them (`%s: %s[…]! =>`), or drop the clause",
-					key, c.Binding.Name, key, c.Binding.Name, key), c)
+		emitted := handler.emittedType()
+		for i, c := range h.Clauses {
+			if err := h.inferClausePattern(ctx, env, fresh, c, patterns[i], emitted, h.Clauses[:i]); err != nil {
+				return nil, err
 			}
 		}
 		// Clauses run in the handle's own extent: what they emit goes to the
@@ -267,9 +294,9 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 				}
 				return nil, NewInferError(fmt.Errorf("a handle clause runs in the middle of the code that emitted, which carries on afterwards, so it can't `%s`", kw), leave)
 			}
-			clause := clauseRange{key: c.Key, tickRange: tickRange{from: enterBranch(ctx)}}
+			clause := clauseRange{typ: c.matchType, tickRange: tickRange{from: enterBranch(ctx)}}
 			clauseEnv := env.Clone()
-			clauseEnv.Add(c.Binding.Name, hm.NewScheme(nil, c.MatchType))
+			clauseEnv.Add(c.Binding, hm.NewScheme(nil, c.matchType))
 			// The clause's value is discarded (must_use.go).
 			t, err := c.Expr.Infer(withDropped(ctx, c.Expr), clauseEnv, fresh)
 			if err != nil {
@@ -324,29 +351,55 @@ func leavesClause(n Node) Node {
 	return found
 }
 
-// pushHandler returns ctx with a handler for key running run.
-func pushHandler(ctx context.Context, key *Type, run func(Value) error) context.Context {
-	f := deriveFrame(ctx)
-	f.handlers = &emitHandler{parent: f.handlers, key: key, run: run}
-	return withFrame(ctx, f)
-}
-
 func (h *HandleExpr) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 	return WithEvalErrorHandling(ctx, h, func() (Value, error) {
-		bodyCtx := ctx
-		for _, c := range h.Clauses {
-			c := c
-			bodyCtx = pushHandler(bodyCtx, c.Key, func(v Value) error {
-				// Like a rescue arm: an unsealed child scope, so the clause
-				// can update enclosing bindings, run where the handle is.
-				cs := scope.Derive(false)
-				cs.Bind(c.Binding.Name, v, PrivateVisibility)
-				_, err := EvalNode(ctx, cs, c.Expr)
-				return err
-			})
-		}
-		return EvalNode(bodyCtx, scope, h.Operand)
+		outer := currentFrame(ctx).handlers
+		take := func(val Value) (Value, bool, error) { return h.take(ctx, scope, val) }
+		return EvalNode(withHandlers(ctx, &emitHandler{parent: outer, take: take}), scope, h.Operand)
 	})
+}
+
+// take runs the first clause that val, emitted in the operand, matches, where
+// the handle is: in ctx and scope.
+func (h *HandleExpr) take(ctx context.Context, scope ValueScope, val Value) (Value, bool, error) {
+	clauses := h.Clauses
+	var unresolved *GraphQLValue
+	if g, ok := val.(GraphQLValue); ok && g.isAbstract() {
+		// As for a case's operand, the value's concrete type decides. But a
+		// case's patterns all match its operand's type; only those that may
+		// match this value's are worth asking the server for it.
+		clauses = nil
+		mod := valueModule(g)
+		for _, c := range h.Clauses {
+			if mod == nil || mayTake(c.matchType, hm.NonNullType{Type: mod}) {
+				clauses = append(clauses, c)
+			}
+		}
+		patterns := &Case{Clauses: clauses}
+		if patterns.needsConcreteType(g) {
+			resolved, err := g.resolveObject(ctx, "the concrete type of "+g.Name)
+			if err != nil {
+				return nil, false, err
+			}
+			val = resolved
+		} else if g.IsMutation {
+			unresolved = &g
+		}
+	}
+	for _, c := range clauses {
+		if c.matches(ctx, val, false) {
+			// Like a rescue arm: an unsealed child scope, so the clause can
+			// update enclosing bindings.
+			cs := scope.Derive(false)
+			cs.Bind(c.Binding, val, PrivateVisibility)
+			_, err := EvalNode(ctx, cs, c.Expr)
+			return val, true, err
+		}
+		if unresolved != nil {
+			return nil, false, CreateEvalError(ctx, (&Case{Clauses: clauses}).unresolvedMutationPatternError(*unresolved, c), c)
+		}
+	}
+	return val, false, nil
 }
 
 func (h *HandleExpr) Walk(fn func(Node) bool) {
@@ -355,6 +408,10 @@ func (h *HandleExpr) Walk(fn func(Node) bool) {
 	}
 	h.Operand.Walk(fn)
 	for _, c := range h.Clauses {
+		if c.TypePattern != nil && c.PatternBase == nil {
+			// Not for a qualified pattern: see Case.Walk.
+			fn(c.TypePattern)
+		}
 		c.Expr.Walk(fn)
 	}
 }

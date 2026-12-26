@@ -7,7 +7,7 @@ type Tick {
   n: Int!
 }
 
-let work(n: Int!): Int! emits Log {
+let work(n: Int!): Int! emits Log! {
   emit Log("start")
   emit Tick(n)
   n

@@ -7,32 +7,21 @@ type Box[a] {
   item: a
 }
 
-let undeclared: Int! {
-  NotesB.chatty
-}
-
-let declared: Int! emits NotesA.Note {
-  NotesB.chatty
-}
-
-let direct(b: NotesB.Note!): Int! emits NotesA.Note {
+let undeclared(b: NotesB.Note!): Int! {
   emit b
   1
 }
 
-let boxed(b: NotesB.Note!): Int! {
-  (emit Box(b)) handle {
-    x: Box[NotesA.Note!]! => print(x.item.n)
-  }
+let declared(b: NotesB.Note!): Int! emits NotesA.Note! {
+  emit b
   1
 }
 
-let twice(b: NotesB.Note!, a: NotesA.Note!): Int! {
-  {
-    emit Box(b)
-    emit Box(a)
-  } handle {
-    x: Box => print(x)
+emit NotesB.Note("top")
+
+let boxed(b: NotesB.Note!): Int! {
+  (emit Box(b)) handle {
+    x: Box[NotesA.Note!]! => print(x.item.n)
   }
   1
 }

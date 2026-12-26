@@ -15,7 +15,7 @@ let mixed: Int! {
     emit x
     emit y
   } handle {
-    b: Box => null
+    b: Box! => null
   }
   1
 }

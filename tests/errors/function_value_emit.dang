@@ -36,7 +36,7 @@ type Held[a] {
 let button: Button! = Button
 let yes: Boolean! = button.click(1) == 1
 
-let loud(n: Int!): Int! emits Log {
+let loud(n: Int!): Int! emits Log! {
   emit Log("clicked")
   n
 }
@@ -141,7 +141,7 @@ type Runner {
 
   other(&f(n: Int!): Int!): Int! { f(2) }
 
-  ends: Int! emits Log {
+  ends: Int! emits Log! {
     let declared = {
       on(&f(n: Int!): Int!): Int! { f(1) }
     }
@@ -176,7 +176,7 @@ let wired = wire { n => loud(n) } handle {
 }
 
 # known only by its signature: a block parameter, even called
-let with(&on(&f(n: Int!): Int!): Button!): Button! emits Log {
+let with(&on(&f(n: Int!): Int!): Button!): Button! emits Log! {
   on { n => loud(n) }
 }
 

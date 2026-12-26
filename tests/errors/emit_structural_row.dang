@@ -10,7 +10,7 @@ interface Runner {
 }
 
 type Loud {
-  run(n: Int!): Int! emits Log {
+  run(n: Int!): Int! emits Log! {
     emit Log("x")
     n
   }

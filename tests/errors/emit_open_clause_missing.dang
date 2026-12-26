@@ -6,6 +6,6 @@ type Cmd[+m] {
 
 let quiet: Int! {
   1 handle {
-    c: Cmd => null
+    c: Cmd! => null
   }
 }

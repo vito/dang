@@ -10,7 +10,7 @@ type Cmd[+m] {
 }
 
 interface Comp[m] {
-  update(msg: m): Comp[m]! emits Cmd[m]
+  update(msg: m): Comp[m]! emits Cmd[m]!
 }
 
 type Inc {}
@@ -18,7 +18,7 @@ type Inc {}
 union CounterMsg = Inc
 
 type Counter implements Comp[CounterMsg!] {
-  update(msg: CounterMsg!): Counter! emits Cmd[CounterMsg!] {
+  update(msg: CounterMsg!): Counter! emits Cmd[CounterMsg!]! {
     emit Cmd("save")
     self
   }
@@ -34,7 +34,7 @@ union Msg = At
 type Counters implements Comp[Msg!] {
   counters: [Counter!]! = [Counter]
 
-  update(msg: Msg!): Counters! emits Cmd[Msg!] {
+  update(msg: Msg!): Counters! emits Cmd[Msg!]! {
     case (msg) {
       a: At! => {
         counters = counters.map { c, i =>

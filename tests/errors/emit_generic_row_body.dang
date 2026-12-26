@@ -5,13 +5,13 @@ type Log[a] {
   msg: a
 }
 
-let anything: Int! emits Log[b!] {
+let anything: Int! emits Log[b!]! {
   emit Log("s")
   1
 }
 
 interface Out {
-  send[a, b](x: a!, y: b!): Int! emits Log[a!]
+  send[a, b](x: a!, y: b!): Int! emits Log[a!]!
 }
 
 type Fixed implements Out {
@@ -30,7 +30,7 @@ type Swapped implements Out {
 }
 
 interface Same {
-  send[a](x: a!, y: a!): Int! emits Log[a!]
+  send[a](x: a!, y: a!): Int! emits Log[a!]!
 }
 
 # Same's a is no one variable of this method's, so it must say what it emits.

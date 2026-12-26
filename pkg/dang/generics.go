@@ -1062,9 +1062,10 @@ func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type, nested bool
 		// The values have the arguments o says, or, by o's variance,
 		// others in their place (see checkPatternVariance); either way
 		// the pattern must take them: name the same ones, or, by its own
-		// variance, wider ones.
+		// variance, wider ones. One still unknown is what the pattern says
+		// from here on.
 		said := origin.Instantiate(applyAll(fresh, subs))
-		if !hm.IsSubtypeOf(said, pmod) {
+		if _, err := hm.Assignable(said, pmod); err != nil {
 			return fmt.Errorf("pattern %s can't tell its values from the %s values the operand may hold: values don't carry their type arguments, so a pattern on %s must name the ones the operand's type says", pattern, said, origin)
 		}
 		if err := checkPatternVariance(pattern, pmod, origin, erased, vars, o); err != nil {
@@ -1072,6 +1073,66 @@ func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type, nested bool
 		}
 	}
 	return nil
+}
+
+// inferPatternArgs returns the instance of origin that a type pattern naming
+// it without arguments (`c: Cmd! =>`) matches: the one the operand's type says
+// its values of origin are, or the join of them, which variance allows
+// (Cmd[+m]: Cmd[At!] and Cmd[Name!] values are Cmd[Msg!]s). Values don't carry
+// their arguments, so where the types say several that nothing joins, the
+// pattern must, and where they say none, no pattern can. It is nil when
+// operands, as for checkPatternArgsDetermined, which its result must still
+// pass, hold no value of origin. Messages spell types as they're written in
+// env.
+func inferPatternArgs(env hm.Env, origin *Type, operands []hm.Type) (hm.Type, error) {
+	name := spelledIn(env, origin)
+	unsaid := func(o hm.Type) error {
+		return fmt.Errorf("can't tell %s's type arguments: %s doesn't say what they are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic", name, spelledIn(env, o))
+	}
+	vars := make([]hm.Type, len(origin.typeParams))
+	for i, p := range origin.typeParams {
+		vars[i] = hm.Freshen(p.Unbounded())
+	}
+	erased := hm.NonNullType{Type: origin.Instantiate(vars)}
+	var joined hm.Type
+	for _, o := range operands {
+		o = hm.NonNullType{Type: unwrapNonNull(o)}
+		if isRigidTypeVar(o) {
+			return nil, unsaid(o)
+		}
+		subs, err := hm.AssignableUncommitted(erased, o)
+		if err != nil {
+			subs, err = hm.AssignableUncommitted(o, erased)
+		}
+		if err != nil {
+			if om, ok := unwrapNonNull(o).(*Type); ok && mayHoldOrigin(om, origin) {
+				return nil, unsaid(o)
+			}
+			continue
+		}
+		said := hm.NonNullType{Type: origin.Instantiate(applyAll(vars, subs))}
+		if !concreteHint(said) {
+			if mod, ok := unwrapNonNull(o).(*Type); ok && mod.origin == origin {
+				return nil, fmt.Errorf("can't tell %[1]s's type arguments: nothing says what those of %[2]s are yet; write them, `%[1]s[…]! =>`", name, spelledIn(env, o))
+			}
+			return nil, unsaid(o)
+		}
+		if joined == nil {
+			joined = said
+			continue
+		}
+		merged, _, err := hm.MergeTypes(joined, said)
+		if err == nil {
+			if m, ok := unwrapNonNull(merged).(*Type); !ok || m.origin != origin {
+				err = fmt.Errorf("not a %s", origin)
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("can't tell %[1]s's type arguments: it may be a %[2]s or a %[3]s; write ones that take both, `%[1]s[…]! =>`, if any do", name, spelledIn(env, joined), spelledIn(env, said))
+		}
+		joined = merged
+	}
+	return joined, nil
 }
 
 // checkElementPatternArgs checks elem, the element pattern of a list or map

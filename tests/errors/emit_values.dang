@@ -1,0 +1,35 @@
+# What is emitted is a value of a named type, and never null: that is what tells
+# a clause, or a caller, that it is theirs. A type of its own can hold any data.
+type Log {
+  msg: String
+}
+
+let nothing: Int! {
+  emit null
+  1
+}
+
+let perhaps(log: Log): Int! emits Log! {
+  emit log
+  1
+}
+
+let record: Int! {
+  emit {{msg: "x"}}
+  1
+}
+
+let list(logs: [Log!]!): Int! {
+  emit logs
+  1
+}
+
+let whatever[t](v: t!): Int! {
+  emit v
+  1
+}
+
+let wrapped: Int! emits Log! {
+  emit Log(null)
+  1
+}

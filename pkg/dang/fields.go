@@ -1705,13 +1705,15 @@ func (c *ObjectDecl) inferNewConstructor(ctx context.Context, newDecl *NewConstr
 		// new() owns its receiver like a method does.
 		effCtx, _ = withEffFrame(effCtx, c.ctorFn.fnEffects().latent.reset(), newEnv, c.Inferred)
 	}
-	effCtx = withEmitScope(effCtx, &emitScope{kind: esLazy, why: "new() can't declare what it emits"})
+	// It is a function that declares no row, and can't.
+	effCtx = withEmitScope(effCtx, &emitScope{kind: esFn, name: c.Name.Name, noRow: "new() can't declare what it emits"})
 
 	ctor := c.ctorFn
 	if ctor == nil {
 		ctor = &FunctionBase{Args: newDecl.Args, BlockParam: newDecl.BlockParam, EffectName: c.Name.Name}
 	}
-	defCtx := withNewParams(effCtx, c.Inferred, unavailableInDefaults(c.bodyFormsWithoutNew(), true))
+	defCtx := withNewParams(withEmitScope(effCtx, &emitScope{kind: esLazy, why: "new() can't declare what it emits"}),
+		c.Inferred, unavailableInDefaults(c.bodyFormsWithoutNew(), true))
 	if err := ctor.inferNamedBlockDefaults(defCtx, env, newEnv, fresh); err != nil {
 		return err
 	}

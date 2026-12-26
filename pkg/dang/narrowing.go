@@ -637,8 +637,8 @@ func (e *Effect) mayNull(ctx context.Context, n *Narrowing, frame *effFrame) boo
 	if e.nullTargets[n.target] {
 		return true
 	}
-	for _, key := range rowKeys(e.emitRow()) {
-		if owner := rowOwner(ctx, key); owner != nil {
+	for _, t := range e.emitRow() {
+		if owner := rowOwner(ctx, t); owner != nil {
 			w := narrowWrite{wild: true, emit: true, owner: owner, frame: frame}
 			if w.hits(n, frame) {
 				return true

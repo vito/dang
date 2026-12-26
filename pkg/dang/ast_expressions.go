@@ -263,7 +263,7 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.Fu
 			if want == nil {
 				continue
 			}
-			subs, err := hm.AssignableUncommitted(emitRowType(t), want)
+			subs, err := hm.AssignableUncommitted(t, want)
 			if err != nil {
 				continue
 			}
@@ -5019,6 +5019,7 @@ func (b *BlockArg) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			IsBlockArg:          true,
 			CapturedReturnFrame: currentReturnFrame(ctx),
 			CapturedBreakFrame:  currentBlockCallFrame(ctx),
+			CapturedHandlers:    currentFrame(ctx).handlers,
 			// A block in a generic body sees that call's type variables.
 			TypeArgs: captureTypeArgs(ctx, b.enclosingVars),
 		}, nil

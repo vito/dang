@@ -842,26 +842,22 @@ RescueExpr <- left:(RescueExpr / Term) _ RescueToken _ handler:RescueHandler {
 } / left:(RescueExpr / Term) _ HandleToken _ clauses:HandleClauses {
   return &HandleExpr{
     Operand: left.(Node),
-    Clauses: clauses.([]*HandleClause),
+    Clauses: clauses.([]*CaseClause),
     Loc: c.Loc(),
   }, nil
 } / LogicalOrExpr
 
 // Postfix emit handling, beside rescue: `expr handle { v: T! => ... }` runs
-// the clause matching each value of type T! emitted while expr runs, then
-// carries on with expr (emit does not unwind). `handle` is an identifier
-// elsewhere: a clause is `name: Type =>`, which no block starts with.
+// the first clause whose pattern each value emitted while expr runs matches,
+// then carries on with expr (emit does not unwind). `handle` is an identifier
+// elsewhere: a clause is `name: Type! =>`, which no block starts with.
 HandleClauses <- '{' _ cs:(clause:HandleClause Sep { return clause, nil })* last:HandleClause? _ '}' {
-  return sliceOfAppend[*HandleClause](cs, last), nil
+  return sliceOfAppend[*CaseClause](cs, last), nil
 }
 
-HandleClause <- binding:Symbol _ ColonToken _ type_:Type _ ArrowToken _ expr:(Reassignment / Form) {
-  return &HandleClause{
-    Binding: binding.(*Symbol),
-    Type: type_.(TypeNode),
-    Expr: expr.(Node),
-    Loc: c.Loc(),
-  }, nil
+// Handle clauses are case clauses restricted to type patterns.
+HandleClause <- binding:Symbol _ ColonToken _ pattern:TypePattern _ ArrowToken _ expr:(Reassignment / Form) {
+  return handleClause(versionFromStore(c.globalStore), binding.(*Symbol), pattern.(locatedType), expr.(Node), c.Loc()), nil
 }
 
 HandleToken <- "handle" !WordChar
@@ -1448,7 +1444,7 @@ Emit <- EmitToken _inlineSpace value:Form {
 
 EmitToken <- "emit" !WordChar
 
-// A function signature's declared emits row: `f(): T emits A | B`.
+// A function signature's declared emits row: `f(): T emits A! | B!`.
 EmitsClause <- _ EmitsToken _ first:Type rest:(_ '|' _ t:Type { return t, nil })* {
   return sliceOfPrepend[TypeNode](first, rest), nil
 }

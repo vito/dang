@@ -73,7 +73,7 @@ let twice: Int! {
 let out: Int! {
   let x: String = "abc"
   let n = 0
-  let go: Int! emits B {
+  let go: Int! emits B! {
     if (x != null) {
       {
         emit A(1)

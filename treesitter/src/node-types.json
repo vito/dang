@@ -2194,6 +2194,16 @@
     "type": "handle_clause",
     "named": true,
     "fields": {
+      "bang": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "bang_token",
+            "named": true
+          }
+        ]
+      },
       "binding": {
         "multiple": false,
         "required": true,
@@ -2218,9 +2228,43 @@
           }
         ]
       },
-      "type_": {
+      "name": {
         "multiple": false,
-        "required": true,
+        "required": false,
+        "types": [
+          {
+            "type": "symbol",
+            "named": true
+          }
+        ]
+      },
+      "q": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "id",
+            "named": true
+          }
+        ]
+      },
+      "qual": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "dot_token",
+            "named": true
+          },
+          {
+            "type": "id",
+            "named": true
+          }
+        ]
+      },
+      "t": {
+        "multiple": false,
+        "required": false,
         "types": [
           {
             "type": "type",

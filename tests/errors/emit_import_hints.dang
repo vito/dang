@@ -2,14 +2,16 @@
 # name back.
 import NotesB
 
-let undeclared: Int! {
-  NotesB.chatty
+let undeclared(b: NotesB.Note!): Int! {
+  emit b
+  1
 }
 
-let shadowed: Int! {
+let shadowed(b: NotesB.Note!): Int! {
   type Note {
     text: String!
   }
 
-  NotesB.chatty
+  emit b
+  1
 }

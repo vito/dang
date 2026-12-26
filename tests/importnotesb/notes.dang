@@ -5,10 +5,13 @@ type Note {
   msg: String!
 }
 
-chatty: Int! emits Note {
+chatty: Int! emits Note! {
   emit Note("b")
   2
 }
+
+# What this module's own code calls emits here, not to whoever reads it first.
+kept: Int! = chatty + 1
 
 # One method only calls its block, and the other keeps it (see
 # errors/block_captured_import).

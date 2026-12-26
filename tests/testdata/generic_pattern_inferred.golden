@@ -1,0 +1,105 @@
+8 inference errors:
+
+Error 1:
+[1m[31mError:[0m can't tell Log's type arguments: Named! doesn't say what they are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic
+  [2m[34m--> errors/generic_pattern_inferred.dang:27:8[0m
+ [2m    |[0m
+ [2m 25 | let caseUnsaid(n: Named!): Int! {[0m
+ [2m 26 |   case (n) {[0m
+ [2m[34m[1m 27 | [0m    l: Log! => 1
+[2m              [31m^^^[0m
+ [2m 28 |     else => 2[0m
+ [2m 29 |   }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m pattern Log[Int!]! can't be told apart from other Log values: a Named! doesn't say what Log's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic
+  [2m[34m--> errors/generic_pattern_inferred.dang:34:8[0m
+ [2m    |[0m
+ [2m 32 | let caseWritten(n: Named!): Int! {[0m
+ [2m 33 |   case (n) {[0m
+ [2m[34m[1m 34 | [0m    l: Log[Int!]! => l.item
+[2m              [31m^^^^^^^^^^[0m
+ [2m 35 |     else => 2[0m
+ [2m 36 |   }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m can't tell Log's type arguments: Named! doesn't say what they are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic
+  [2m[34m--> errors/generic_pattern_inferred.dang:41:8[0m
+ [2m    |[0m
+ [2m 39 | let handleUnsaid: Int! {[0m
+ [2m 40 |   named handle {[0m
+ [2m[34m[1m 41 | [0m    l: Log! => print(l.item)
+[2m              [31m^^^[0m
+ [2m 42 |   }[0m
+ [2m 43 | }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m pattern Log[Int!]! can't be told apart from other Log values: a Named! doesn't say what Log's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic
+  [2m[34m--> errors/generic_pattern_inferred.dang:47:8[0m
+ [2m    |[0m
+ [2m 45 | let handleWritten: Int! {[0m
+ [2m 46 |   named handle {[0m
+ [2m[34m[1m 47 | [0m    l: Log[Int!]! => print(l.item + 1)
+[2m              [31m^^^^^^^^^^[0m
+ [2m 48 |   }[0m
+ [2m 49 | }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m can't tell Log's type arguments: Named! doesn't say what they are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic
+  [2m[34m--> errors/generic_pattern_inferred.dang:54:8[0m
+ [2m    |[0m
+ [2m 52 | let handleMixed: Int! {[0m
+ [2m 53 |   mixed handle {[0m
+ [2m[34m[1m 54 | [0m    l: Log! => print(l.item)
+[2m              [31m^^^[0m
+ [2m 55 |   }[0m
+ [2m 56 | }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m pattern Log[Int!]! can't be told apart from other Log values: a Named! doesn't say what Log's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic
+  [2m[34m--> errors/generic_pattern_inferred.dang:60:8[0m
+ [2m    |[0m
+ [2m 58 | let handleMixedWritten: Int! {[0m
+ [2m 59 |   mixed handle {[0m
+ [2m[34m[1m 60 | [0m    l: Log[Int!]! => print(l.item + 1)
+[2m              [31m^^^^^^^^^^[0m
+ [2m 61 |   }[0m
+ [2m 62 | }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m can't tell Log's type arguments: t! doesn't say what they are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic
+  [2m[34m--> errors/generic_pattern_inferred.dang:67:8[0m
+ [2m    |[0m
+ [2m 65 | let caseVariable[t](v: t!): Int! {[0m
+ [2m 66 |   case (v) {[0m
+ [2m[34m[1m 67 | [0m    l: Log! => 1
+[2m              [31m^^^[0m
+ [2m 68 |     else => 2[0m
+ [2m 69 |   }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m can't tell Log's type arguments: it may be a Log[Int!]! or a Log[String!]!; write ones that take both, `Log[…]! =>`, if any do
+  [2m[34m--> errors/generic_pattern_inferred.dang:77:8[0m
+ [2m    |[0m
+ [2m 75 |     emit Log("s")[0m
+ [2m 76 |   } handle {[0m
+ [2m[34m[1m 77 | [0m    l: Log! => print(l.item)
+[2m              [31m^^^[0m
+ [2m 78 |   }[0m
+ [2m 79 |   1[0m
+ [2m    |[0m
+

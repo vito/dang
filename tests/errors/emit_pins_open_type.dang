@@ -16,7 +16,7 @@ let handled(xs: [Int!]!): Int! {
   1
 }
 
-let declared(xs: [Int!]!): Int! emits Log[String] {
+let declared(xs: [Int!]!): Int! emits Log[String]! {
   let l = Log(null)
   xs.each { x =>
     emit l
@@ -32,7 +32,7 @@ let joined(xs: [Int!]!, s: String): Int! {
     emit Log(s)
     last = x
   } handle {
-    l: Log => print(l.item)
+    l: Log! => print(l.item)
   }
   1
 }
@@ -44,7 +44,7 @@ let open(xs: [Int!]!, s: String): Int! {
     emit Log(s)
     last = 1
   } handle {
-    l: Log => print(l.item)
+    l: Log! => print(l.item)
   }
   1
 }

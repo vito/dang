@@ -1,0 +1,11 @@
+# A selection holds only the fields it selects, so that is what it is emitted
+# as, and what a clause for its type binds: not the type with the rest of them.
+import Test
+
+let results = search(query: "John").{{
+  ... on User {{ name }}
+}}
+
+{ results.each { r => emit r } } handle {
+  u: User! => print(u.age)
+}

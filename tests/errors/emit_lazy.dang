@@ -1,12 +1,12 @@
 # Field defaults run whenever values are made, `{{ }}` fields run
 # concurrently, and an argument's default is no part of what its function's
-# row covers, and `new()` has no result type to write a row after: none may
-# emit past a handler of its own.
+# row covers: none may emit past a handler of its own. `new()` has no result
+# type to write a row after, so nothing it emits itself may leave it.
 type Log {
   msg: String!
 }
 
-let work(n: Int!): Int! emits Log {
+let work(n: Int!): Int! emits Log! {
   emit Log("${n}")
   n
 }
@@ -20,11 +20,12 @@ type Made {
 
   new(n: Int!) {
     self.size = work(n)
+    emit Log("made")
     self
   }
 }
 
-let twice(n: Int! = work(3)): Int! emits Log {
+let twice(n: Int! = work(3)): Int! emits Log! {
   work(n) * 2
 }
 

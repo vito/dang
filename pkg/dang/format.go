@@ -3800,9 +3800,9 @@ func (f *Formatter) formatHandleExpr(h *HandleExpr) {
 				f.lastLine = clause.Loc.Line
 			}
 			f.writeIndent()
-			f.write(f.ident(clause.Binding.Name))
+			f.write(f.ident(clause.Binding))
 			f.write(": ")
-			f.formatTypeNode(clause.Type)
+			f.formatTypePattern(clause)
 			f.write(" => ")
 			f.formatNode(clause.Expr)
 			if clause.Loc != nil {

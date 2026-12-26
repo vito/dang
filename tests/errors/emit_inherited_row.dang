@@ -9,7 +9,7 @@ type Log {
 }
 
 interface Comp[m] {
-  update(msg: m): Comp[m]! emits Cmd[m]
+  update(msg: m): Comp[m]! emits Cmd[m]!
 }
 
 type Inc {}

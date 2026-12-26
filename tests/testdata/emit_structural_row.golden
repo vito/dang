@@ -1,4 +1,4 @@
-[1m[31mError:[0m cannot use Loud! as Runner!: field "run": type (n: Int!): Int! emits Log doesn't fit (n: Int!): Int!
+[1m[31mError:[0m cannot use Loud! as Runner!: field "run": type (n: Int!): Int! emits Log! doesn't fit (n: Int!): Int!
   [2m[34m--> errors/emit_structural_row.dang:19:18[0m
  [2m    |[0m
  [2m 17 | }[0m

@@ -9,7 +9,7 @@ type Note {
   text: String!
 }
 
-let mine: Int! emits Note {
+let mine: Int! emits Note! {
   emit Note("mine")
   3
 }
@@ -46,7 +46,7 @@ let seen: [String!]! {
 assert { seen == ["mine", "1", "b"] }
 
 # A row may hold several of them, as different types.
-let all: Int! emits NotesA.Note | NotesB.Note {
+let all: Int! emits NotesA.Note! | NotesB.Note! {
   NotesA.noisy + NotesB.chatty
 }
 
@@ -60,10 +60,37 @@ all handle {
 assert { as.length == 1 }
 assert { bs.map { b => b.msg } == ["b"] }
 
-# What the hints of an unhandled NotesB.Note say to write (see
-# errors/emit_same_name_hints): declare it, `emits NotesB.Note`, and handle
+# A row for one lets out none of the others, nor does a clause for one hear
+# them.
+let onlyA: Int! emits NotesA.Note! {
+  NotesA.noisy + NotesB.chatty + mine
+}
+
+let onlyAs: [Int!]! = []
+{
+  assert { onlyA == 6 }
+  assert { NotesB.kept == 3 }
+  NotesB.chatty
+  NotesA.noisy
+} handle {
+  a: NotesA.Note! => onlyAs += [a.n]
+}
+assert { onlyAs == [1, 1] }
+
+let onlyBs: [String!]! = []
+{
+  assert { onlyA == 6 }
+  assert { NotesB.kept == 3 }
+  NotesB.chatty
+} handle {
+  b: NotesB.Note! => onlyBs += [b.msg]
+}
+assert { onlyBs == ["b"] }
+
+# What hints about a NotesB.Note say to write (see
+# errors/emit_same_name_hints): declare it, `emits NotesB.Note!`, and handle
 # it, around an emit or a call. NotesA's go by.
-let relay(b: NotesB.Note!): Int! emits NotesB.Note {
+let relay(b: NotesB.Note!): Int! emits NotesB.Note! {
   emit b
   NotesB.chatty
 }

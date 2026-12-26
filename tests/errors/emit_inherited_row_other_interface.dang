@@ -6,7 +6,7 @@ type Log {
 }
 
 interface I {
-  run: Int! emits Log
+  run: Int! emits Log!
 }
 
 interface Q {

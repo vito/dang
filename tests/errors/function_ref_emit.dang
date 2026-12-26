@@ -8,7 +8,7 @@ type Log {
 type Button {
   click(n: Int!): Int! { n }
 
-  emits(n: Int!): Int! emits Log { loud(n) }
+  emits(n: Int!): Int! emits Log! { loud(n) }
 }
 
 type Putter[a] {
@@ -20,7 +20,7 @@ type Putter[a] {
   }
 }
 
-let loud(n: Int!): Int! emits Log {
+let loud(n: Int!): Int! emits Log! {
   emit Log("clicked")
   n
 }
@@ -50,7 +50,7 @@ let referred = {
   button.click = loud
   button.click = button.emits
   let declared = {
-    shout(n: Int!): Int! emits Log { loud(n) }
+    shout(n: Int!): Int! emits Log! { loud(n) }
   }
   declared(1)
 } handle {

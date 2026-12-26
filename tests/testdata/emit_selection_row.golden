@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m this emits a selection of Test.SearchResult, which holds only the fields selected, but send may only emit Test.SearchResult: emit a type of your own holding them
+  [2m[34m--> errors/emit_selection_row.dang:10:23[0m
+ [2m    |[0m
+ [2m  8 | [0m
+ [2m  9 | let send: Int! emits SearchResult! {[0m
+ [2m[34m[1m 10 | [0m  results.each { r => emit r }
+[2m                             [31m^^^^^^[0m
+ [2m 11 |   1[0m
+ [2m 12 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m this emits a selection of Test.User, which holds only the fields selected, but one may only emit Test.User: emit a type of your own holding them
+  [2m[34m--> errors/emit_selection_row.dang:16:17[0m
+ [2m    |[0m
+ [2m 14 | let one: Int! emits User! {[0m
+ [2m 15 |   case (results[0]) {[0m
+ [2m[34m[1m 16 | [0m    u: User! => emit u
+[2m                       [31m^^^^^^[0m
+ [2m 17 |     else => null[0m
+ [2m 18 |   }[0m
+ [2m    |[0m
+

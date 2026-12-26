@@ -1,0 +1,66 @@
+5 inference errors:
+
+Error 1:
+[1m[31mError:[0m emit needs a non-null value, got a?; check it for null first, or assert it with !
+  [2m[34m--> errors/emit_values.dang:8:8[0m
+ [2m    |[0m
+ [2m  6 | [0m
+ [2m  7 | let nothing: Int! {[0m
+ [2m[34m[1m  8 | [0m  emit null
+[2m              [31m^^^^[0m
+ [2m  9 |   1[0m
+ [2m 10 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m emit needs a non-null value, got Log; check it for null first, or assert it with !
+  [2m[34m--> errors/emit_values.dang:13:8[0m
+ [2m    |[0m
+ [2m 11 | [0m
+ [2m 12 | let perhaps(log: Log): Int! emits Log! {[0m
+ [2m[34m[1m 13 | [0m  emit log
+[2m              [31m^^^[0m
+ [2m 14 |   1[0m
+ [2m 15 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m emit needs a value of a named type, got {msg: String!}!; wrap it in a type of its own, so handlers can tell it apart
+  [2m[34m--> errors/emit_values.dang:18:8[0m
+ [2m    |[0m
+ [2m 16 | [0m
+ [2m 17 | let record: Int! {[0m
+ [2m[34m[1m 18 | [0m  emit {{msg: "x"}}
+[2m              [31m^^^^^^^^^^^^[0m
+ [2m 19 |   1[0m
+ [2m 20 | }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m emit needs a value of a named type, got [Log!]!; wrap it in a type of its own, so handlers can tell it apart
+  [2m[34m--> errors/emit_values.dang:23:8[0m
+ [2m    |[0m
+ [2m 21 | [0m
+ [2m 22 | let list(logs: [Log!]!): Int! {[0m
+ [2m[34m[1m 23 | [0m  emit logs
+[2m              [31m^^^^[0m
+ [2m 24 |   1[0m
+ [2m 25 | }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m emit needs a value of a named type, got t!; wrap it in a type of its own, so handlers can tell it apart
+  [2m[34m--> errors/emit_values.dang:28:8[0m
+ [2m    |[0m
+ [2m 26 | [0m
+ [2m 27 | let whatever[t](v: t!): Int! {[0m
+ [2m[34m[1m 28 | [0m  emit v
+[2m              [31m^[0m
+ [2m 29 |   1[0m
+ [2m 30 | }[0m
+ [2m    |[0m
+

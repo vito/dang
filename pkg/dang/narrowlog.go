@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+
+	"github.com/vito/dang/v2/pkg/hm"
 )
 
 // Invalidating narrowings.
@@ -383,15 +385,15 @@ func (l *narrowLog) noteCall(ctx context.Context, callee *Effect, node Node) {
 }
 
 // noteRowEmit logs the writes a caller's handle clause may make when values
-// with keys are emitted at node: one that isn't handled in the function being
-// inferred leaves through the row that function declares.
-func noteRowEmit(ctx context.Context, node Node, keys ...*Type) {
+// of types are emitted at node: one that may not be handled in the function
+// being inferred leaves through the row that function declares, if it lists it.
+func noteRowEmit(ctx context.Context, node Node, types ...hm.Type) {
 	l := narrowLogFrom(ctx)
 	if l == nil {
 		return
 	}
-	for _, key := range keys {
-		if owner := rowOwner(ctx, key); owner != nil {
+	for _, t := range types {
+		if owner := rowOwner(ctx, t); owner != nil {
 			l.writes = append(l.writes, narrowWrite{at: l.tick(), wild: true, emit: true, owner: owner, frame: effFrameFrom(ctx), node: node})
 			return
 		}
@@ -400,8 +402,8 @@ func noteRowEmit(ctx context.Context, node Node, keys ...*Type) {
 
 // Handle clauses.
 //
-// A handle's clauses are inferred after its operand, since an open clause's
-// type is what the operand emits, but they run in the middle of it, at each
+// A handle's clauses are inferred after its operand, since what they match is
+// what the operand emits, but they run in the middle of it, at each
 // emit they take: a clause writing a binding null nulls it there. So the
 // reads of refinements in the operand are watched (handleWatch), as are the
 // ticks of the emits (and emitting calls) routed to the handle, and once the
@@ -422,16 +424,32 @@ type handleWatch struct {
 	reads []watchedRead
 }
 
-// watchedEmit is an emit of a value with key, at a tick.
+// watchedEmit is an emit of a value as a typ, at a tick.
 type watchedEmit struct {
-	key *Type
+	typ hm.Type
 	at  int
 }
 
-// clauseRange holds the ticks the clause for key was inferred in.
+// clauseRange holds the ticks the clause matching typ was inferred in.
 type clauseRange struct {
-	key *Type
+	typ hm.Type
 	tickRange
+}
+
+// clausesRun returns those of clauses, tried in order, that a value emitted
+// as a t may run.
+func clausesRun(clauses []clauseRange, t hm.Type) []clauseRange {
+	var run []clauseRange
+	var past []handlePattern
+	for _, c := range clauses {
+		if mayTake(c.typ, t) {
+			run = append(run, c)
+		}
+		if past = append(past, handlePattern{typ: c.typ}); takenBy(t, past) {
+			break
+		}
+	}
+	return run
 }
 
 type watchedRead struct {
@@ -460,10 +478,10 @@ func watchHandle(ctx context.Context) (*handleWatch, func()) {
 	}
 }
 
-// noteEmit records an emit of key routed to the watched handle, now.
-func (w *handleWatch) noteEmit(key *Type) {
+// noteEmit records an emit of a t reaching the watched handle, now.
+func (w *handleWatch) noteEmit(t hm.Type) {
 	if w != nil {
-		w.emits = append(w.emits, watchedEmit{key: key, at: w.log.tick()})
+		w.emits = append(w.emits, watchedEmit{typ: t, at: w.log.tick()})
 	}
 }
 
@@ -476,14 +494,11 @@ func relayEmits(operand *handleWatch, clauses []clauseRange) {
 	}
 	for _, w := range operand.log.watches {
 		var relayed []watchedEmit
-		for _, out := range w.emits {
-			for _, c := range clauses {
-				if out.at <= c.from || out.at >= c.to {
-					continue
-				}
-				for _, e := range operand.emits {
-					if e.key == c.key {
-						relayed = append(relayed, watchedEmit{key: out.key, at: e.at})
+		for _, e := range operand.emits {
+			for _, c := range clausesRun(clauses, e.typ) {
+				for _, out := range w.emits {
+					if out.at > c.from && out.at < c.to {
+						relayed = append(relayed, watchedEmit{typ: out.typ, at: e.at})
 					}
 				}
 			}
@@ -531,19 +546,15 @@ func checkClauseWrites(operand, clauses *handleWatch, from int, ranges []clauseR
 		return
 	}
 	l := operand.log
-	made := map[*Type][]narrowWrite{}
-	for _, c := range ranges {
-		for _, w := range l.writes {
-			if w.at > c.from && w.at < c.to {
-				made[c.key] = append(made[c.key], w)
-			}
-		}
-	}
 	var writes []narrowWrite
 	for _, e := range operand.emits {
-		for _, w := range made[e.key] {
-			w.at = e.at
-			writes = append(writes, w)
+		for _, c := range clausesRun(ranges, e.typ) {
+			for _, w := range l.writes {
+				if w.at > c.from && w.at < c.to {
+					w.at = e.at
+					writes = append(writes, w)
+				}
+			}
 		}
 	}
 	for _, r := range operand.reads {

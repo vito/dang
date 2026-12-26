@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m can't tell Box's type arguments: it may be a Box[NotesB.Note!]! or a Box[NotesA.Note!]!; write ones that take both, `Box[…]! =>`, if any do
+  [2m[34m--> errors/emit_same_name_clause.dang:15:8[0m
+ [2m    |[0m
+ [2m 13 |     emit Box(a)[0m
+ [2m 14 |   } handle {[0m
+ [2m[34m[1m 15 | [0m    x: Box! => print(x)
+[2m              [31m^^^[0m
+ [2m 16 |   }[0m
+ [2m 17 |   1[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m the handled code emits only NotesB.Note! here, so the clause `a: NotesA.Note!` never runs: what a function calls emits goes no further unless the function declares it (`emits NotesA.Note!`), and what a block parameter emits goes to the handlers where the block is written
+  [2m[34m--> errors/emit_same_name_clause.dang:23:15[0m
+ [2m    |[0m
+ [2m 21 | let other: Int! {[0m
+ [2m 22 |   NotesB.chatty handle {[0m
+ [2m[34m[1m 23 | [0m    a: NotesA.Note! => print(a.n)
+[2m                     [31m^^^^[0m
+ [2m 24 |   }[0m
+ [2m 25 | }[0m
+ [2m    |[0m
+

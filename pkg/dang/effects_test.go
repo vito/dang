@@ -943,7 +943,7 @@ func TestClosureEscapes(t *testing.T) {
 			src: `
 				type Log { msg: String! }
 				type Tick { n: Int! }
-				let loud(x: Int!): Int! emits Log | Tick { emit Log("x"); emit Tick(x); x }
+				let loud(x: Int!): Int! emits Log! | Tick! { emit Log("x"); emit Tick(x); x }
 				let f = &loud
 			`,
 			want: "Cannot capture `loud`: it emits `Log | Tick` and could run after the handler is gone. Call `loud` directly or capture a function that handles `Log | Tick` itself.",

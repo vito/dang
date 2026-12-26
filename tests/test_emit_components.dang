@@ -1,0 +1,272 @@
+# Components whose updates emit commands for a host to run: a parent maps its
+# children's commands to its own messages, and a command goes only as far as the
+# functions on its way say it does.
+
+# A request, and what to make of its answer.
+type Cmd[+m] {
+  name: String!
+
+  decode(answer: String!): m { raise "${name} has no decoder" }
+
+  decoding(&f(answer: String!): m): Cmd[m]! {
+    self.decode = f
+    self
+  }
+
+  map[b](&f(msg: m): b): Cmd[b]! {
+    let c: Cmd[b]! = Cmd(name)
+    c.decoding { answer => f(decode(answer)) }
+  }
+}
+
+let request[m](name: String!, &f(answer: String!): m): Cmd[m]! {
+  Cmd(name).decoding { answer => f(answer) }
+}
+
+interface Component[m] {
+  update(msg: m): Component[m]! emits Cmd[m]!
+}
+
+type Load {}
+
+type Loaded {
+  n: Int!
+}
+
+union CounterMsg = Load | Loaded
+
+type Counter implements Component[CounterMsg!] {
+  id: Int!
+  count: Int! = 0
+
+  # Its row is Component[CounterMsg!].update's.
+  update(msg: CounterMsg!): Counter! {
+    case (msg) {
+      l: Load! => emit request("count/${id}") { answer => Loaded(answer.toInt) }
+      l: Loaded! => { count = l.n }
+    }
+    self
+  }
+}
+
+type At {
+  index: Int!
+  msg: CounterMsg!
+}
+
+type LoadAll {}
+
+union Msg = At | LoadAll
+
+type Counters implements Component[Msg!] {
+  counters: [Counter!]!
+
+  update(msg: Msg!): Counters! {
+    case (msg) {
+      # Every child's command is delivered through this method's row, by way of
+      # child's.
+      l: LoadAll! => { counters = counters.map { c, i => child(i, c, Load) } }
+      a: At! => {
+        counters = counters.map { c, i => if (i == a.index) { child(i, c, a.msg) } else { c } }
+      }
+    }
+    self
+  }
+
+  # cmd is what c.update emits, a Cmd[CounterMsg!], and not what this emits:
+  # the Cmd[At!] made of it, which fits as At is a Msg and Cmd covariant.
+  let child(i: Int!, c: Counter!, msg: CounterMsg!): Counter! emits Cmd[Msg!]! {
+    c.update(msg) handle {
+      cmd: Cmd! => emit cmd.map { m => At(i, m) }
+    }
+  }
+}
+
+# The host: it runs what the app asks for, and gives it the answers.
+type Host[m] {
+  app: Component[m]!
+  pending: [Cmd[m]!]! = []
+
+  send(msg: m): Host[m]! {
+    app = app.update(msg) handle {
+      cmd: Cmd! => pending += [cmd]
+    }
+    self
+  }
+
+  names: [String!]! { pending.map { c => c.name } }
+
+  # Answers in the order given, whatever that of the requests.
+  answer(i: Int!, with: String!): Host[m]! { send(pending[i]!.decode(with)) }
+}
+
+let counts(app: Component[Msg!]!): [Int!]! {
+  case (app) {
+    c: Counters! => c.counters.map { c => c.count }
+    else => []
+  }
+}
+
+let host = Host(Counters([Counter(10), Counter(20), Counter(30)])).send(LoadAll)
+assert { host.names == ["count/10", "count/20", "count/30"] }
+assert { counts(host.app) == [0, 0, 0] }
+
+let answered = host.answer(2, with: "3").answer(0, with: "1")
+assert { counts(answered.app) == [1, 0, 3] }
+assert { answered.names == host.names }
+
+let one = Host(Counters([Counter(1), Counter(2)])).send(At(1, Load))
+assert { one.names == ["count/2"] }
+assert { counts(one.answer(0, with: "7").app) == [0, 7] }
+
+# Calls through the interface and on the type itself hear the same.
+let direct: [String!]! = []
+let abstract: [String!]! = []
+Counters([Counter(1)]).update(LoadAll) handle {
+  cmd: Cmd! => direct += [cmd.name]
+}
+(Counters([Counter(1)]) :: Component[Msg!]!).update(LoadAll) handle {
+  cmd: Cmd! => abstract += [cmd.name]
+}
+assert { direct == ["count/1"] }
+assert { abstract == direct }
+
+# A case's pattern leaves out its arguments the same way: they are its
+# operand's.
+let nameOf(cmd: Cmd[CounterMsg!]): String! {
+  case (cmd) {
+    c: Cmd! => {
+      let msg: CounterMsg! = c.decode("5")
+      case (msg) {
+        l: Loaded! => "${c.name} ${l.n}"
+        l: Load! => c.name
+      }
+    }
+    null => "none"
+  }
+}
+
+assert { nameOf(request("x") { answer => Loaded(answer.toInt) }) == "x 5" }
+assert { nameOf(null) == "none" }
+
+# What a member of a union has are the arguments the union gives it.
+type Box[a] {
+  item: a
+}
+
+type Empty {}
+
+union Held[a] = Box[a] | Empty
+
+let held(h: Held[Int!]!): Int! {
+  case (h) {
+    b: Box! => b.item + 1
+    e: Empty! => 0
+  }
+}
+
+assert { held(Box(1)) == 2 }
+
+let boxes: [Int!]! = []
+{
+  emit Box(1)
+  emit Box(2)
+  emit Empty
+} handle {
+  b: Box! => boxes += [b.item + 1]
+  e: Empty! => boxes += [0]
+}
+assert { boxes == [2, 3, 0] }
+
+# The cost of optional handling: an ordinary function between an emission and
+# who it's for stops it, and says nothing. Loading here is a state and a
+# request, and only the state gets through a helper that doesn't declare it.
+type Loading {}
+
+type Refresh {}
+
+type Fetched {
+  text: String!
+}
+
+union DashMsg = Refresh | Fetched
+
+type Dash implements Component[DashMsg!] {
+  load: Loading
+  text: String! = ""
+
+  update(msg: DashMsg!): Dash! {
+    case (msg) {
+      r: Refresh! => refreshIfIdle
+      f: Fetched! => fetched(f.text)
+    }
+  }
+
+  let fetched(text: String!): Dash! {
+    self.load = null
+    self.text = text
+    self
+  }
+
+  let loading: Dash! emits Cmd[DashMsg!]! {
+    emit request("dash") { answer => Fetched(answer) }
+    self.load = Loading
+    self
+  }
+
+  let refreshIfIdle: Dash! {
+    if (load == null) { return loading }
+    self
+  }
+}
+
+let quietly = Host(Dash).send(Refresh)
+let state = case (quietly.app) {
+  d: Dash! => if (d.load == null) { "idle" } else { "loading" }
+  else => "none"
+}
+assert { state == "loading" }
+assert { quietly.names == [] }
+
+# Declared by the helper too, it is delivered, once.
+type LoudDash implements Component[DashMsg!] {
+  load: Loading
+  text: String! = ""
+
+  update(msg: DashMsg!): LoudDash! {
+    case (msg) {
+      r: Refresh! => refreshIfIdle
+      f: Fetched! => fetched(f.text)
+    }
+  }
+
+  let fetched(text: String!): LoudDash! {
+    self.load = null
+    self.text = text
+    self
+  }
+
+  let loading: LoudDash! emits Cmd[DashMsg!]! {
+    emit request("dash") { answer => Fetched(answer) }
+    self.load = Loading
+    self
+  }
+
+  let refreshIfIdle: LoudDash! emits Cmd[DashMsg!]! {
+    if (load == null) { return loading }
+    self
+  }
+}
+
+let loud = Host(LoudDash).send(Refresh)
+assert { loud.names == ["dash"] }
+assert { loud.send(Refresh).names == ["dash"] }
+let texts = case (loud.answer(0, with: "hi").app) {
+  d: LoudDash! => [d.text, if (d.load == null) { "idle" } else { "loading" }]
+  else => []
+}
+assert { texts == ["hi", "idle"] }
+
+print(counts(answered.app))
+print(loud.names)
+print(texts)

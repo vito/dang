@@ -5,7 +5,7 @@ type Log {
   msg: String!
 }
 
-let work: Int! emits Log {
+let work: Int! emits Log! {
   emit Log("working")
   1
 }
@@ -18,7 +18,7 @@ let two(&a: Int!, &b: Int!): Int! {
 let block: Int! {
   let y: String = "abc"
   let n = 0
-  let go: Int! emits Log {
+  let go: Int! emits Log! {
     if (y != null) {
       [1, 2].each { i =>
         n += y.length
@@ -34,7 +34,7 @@ let block: Int! {
 
 let callbacks: Int! {
   let y: String = "abc"
-  let go: Int! emits Log {
+  let go: Int! emits Log! {
     if (y == null) { return 0 }
     two(a: { y.length }) { work }
   }

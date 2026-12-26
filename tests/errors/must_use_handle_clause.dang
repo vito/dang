@@ -7,7 +7,7 @@ type Gone {
   id: ID!
 }
 
-let work(id: ID!): Int! emits Gone {
+let work(id: ID!): Int! emits Gone! {
   emit Gone(id)
   1
 }

@@ -17,7 +17,7 @@ Error 2:
 [1m[31mError:[0m `y` is checked for null outside callback `a`, but callback `b` may set it to null first; check it inside the callback or capture the checked value with let
   [2m[34m--> errors/emit_row_write_narrowing_block.dang:39:14[0m
  [2m    |[0m
- [2m 37 |   let go: Int! emits Log {[0m
+ [2m 37 |   let go: Int! emits Log! {[0m
  [2m 38 |     if (y == null) { return 0 }[0m
  [2m[34m[1m 39 | [0m    two(a: { y.length }) { work }
 [2m                    [31m^[0m

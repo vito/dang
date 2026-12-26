@@ -245,7 +245,8 @@ func (m *dangModule) valueScope(ctx context.Context) (ValueScope, error) {
 	// Give the module its own eval context so runtime errors point at the
 	// module's files rather than the importer's.
 	evalCtx := NewEvalContext(m.dir, "")
-	mctx := WithEvalContext(withEvaluatingModule(ctx, m), evalCtx)
+	// No handler around whatever imports it is around its code.
+	mctx := WithEvalContext(withHandlers(withEvaluatingModule(ctx, m), nil), evalCtx)
 	if err = evaluateDirectoryFiles(mctx, m.blocks, vs); err != nil {
 		keep = !cutShort(ctx, err)
 		return nil, err

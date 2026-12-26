@@ -5,7 +5,7 @@ type Log[a] {
 }
 
 type Early {
-  unhandled: Int! {
+  passed: Int! emits Log[String!]! {
     Later.make.send(1)
   }
 
@@ -29,6 +29,6 @@ type Later {
   }
 
   interface Out[t] {
-    send(x: t!): Int! emits Log[t!]
+    send(x: t!): Int! emits Log[t!]!
   }
 }

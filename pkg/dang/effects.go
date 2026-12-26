@@ -393,7 +393,6 @@ func absorbCall(ctx context.Context, callee *Effect, node Node, name string) {
 	if fr == nil {
 		return
 	}
-	checkParamUnderHandler(ctx, callee, node)
 	switch callee.kind {
 	case effParam:
 		if callee.owner != fr.eff {

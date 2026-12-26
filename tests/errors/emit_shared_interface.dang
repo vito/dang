@@ -1,5 +1,5 @@
-# Two instances of one type share its interfaces, but no type that a handler
-# for it takes: `l: Log` is some Log, not a Named.
+# Two instances of one type share its interfaces, but are no type a clause
+# leaving out its arguments takes: `l: Log!` is some Log, not a Named.
 interface Named {
   name: String!
 }
@@ -9,20 +9,12 @@ type Log[a] implements Named {
   name: String! = "log"
 }
 
-let block: Int! emits Log[Int!] {
+let clause: Int! {
   [1].each { i =>
     emit Log(i)
     emit Log("s")
-  }
-  1
-}
-
-let clause: Int! {
-  {
-    emit Log(1)
-    emit Log("s")
   } handle {
-    l: Log => print(l.name)
+    l: Log! => print(l.name)
   }
   1
 }

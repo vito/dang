@@ -352,6 +352,14 @@ func typePatternClause(v Version, binding *Symbol, pattern locatedType, expr Nod
 	return clause
 }
 
+// handleClause builds a handle's clause, a type pattern like a case's or a
+// rescue's. No version of `handle` lets one leave out its `!`.
+func handleClause(v Version, binding *Symbol, pattern locatedType, expr Node, loc *SourceLocation) *CaseClause {
+	clause := typePatternClause(v, binding, pattern, expr, loc)
+	clause.BarePattern = !clause.PatternBang
+	return clause
+}
+
 // locatedType is a type as written, with its location.
 type locatedType struct {
 	Type TypeNode

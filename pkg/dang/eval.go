@@ -1937,6 +1937,9 @@ type FunctionValue struct {
 	IsBlockArg          bool
 	CapturedReturnFrame *ControlFrame
 	CapturedBreakFrame  *ControlFrame
+	// CapturedHandlers are the emit handlers around a block where it is
+	// written, which take what it emits whoever calls it.
+	CapturedHandlers *emitHandler
 
 	// TypeArgs are the type arguments of the generic call the function was
 	// created in (see runtime_types.go), and of the receiver it is bound
@@ -2060,6 +2063,7 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 
 		frame.returnFrame = f.CapturedReturnFrame
 		frame.breakFrame = f.CapturedBreakFrame
+		frame.handlers = f.CapturedHandlers
 		frame.continueFrame = invocationFrame
 		frame.typeArgs = f.callTypeArgs()
 		blockCtx := withFrame(ctx, frame)
@@ -2086,6 +2090,7 @@ func (f FunctionValue) Call(ctx context.Context, scope ValueScope, args map[stri
 	returnFrame := NewControlFrame(ReturnFrame)
 	frame.enterFunctionControlBoundary()
 	frame.returnFrame = returnFrame
+	frame.handlers = emitBoundary(frame.handlers, f.FnType)
 	frame.typeArgs = f.callTypeArgs()
 	fnCtx := withFrame(ctx, frame)
 
@@ -3366,6 +3371,7 @@ func (b BoundMethod) Call(ctx context.Context, scope ValueScope, args map[string
 
 	returnFrame := NewControlFrame(ReturnFrame)
 	frame.returnFrame = returnFrame
+	frame.handlers = emitBoundary(frame.handlers, b.Method.FnType)
 	frame.typeArgs = b.Method.callTypeArgs()
 	methodCtx := withFrame(ctx, frame)
 
@@ -3427,6 +3433,7 @@ func (b BoundScalarMethod) Call(ctx context.Context, scope ValueScope, args map[
 
 	returnFrame := NewControlFrame(ReturnFrame)
 	frame.returnFrame = returnFrame
+	frame.handlers = emitBoundary(frame.handlers, b.Method.FnType)
 	frame.typeArgs = b.Method.callTypeArgs()
 	methodCtx := withFrame(ctx, frame)
 
@@ -3563,6 +3570,7 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 	}
 	block := takeBlockArg(&frame)
 	frame.enterFunctionControlBoundary()
+	frame.handlers = nil // it can't declare a row
 	// Methods close over the constructor's type arguments just like nested
 	// functions. This works even through an interface that doesn't expose
 	// the receiver's parameters. The object itself still has its origin.
@@ -4411,6 +4419,7 @@ func evaluateDirectory(ctx context.Context, blocks []*FileBlock, valueScope Valu
 	// Without the split, file order would dictate eval order — a consumer file
 	// would force its body before a producer's `pub make = ...` had even been
 	// bound, so cross-file `make` lookups would fail.
+	handlers := currentFrame(ctx).handlers
 	for _, fs := range fileScopes {
 		scope := fs.scope
 		for _, form := range fs.classified.Variables {
@@ -4419,7 +4428,7 @@ func evaluateDirectory(ctx context.Context, blocks []*FileBlock, valueScope Valu
 				continue
 			}
 			scope.BindLazy(field.Name.Name, func(ctx context.Context) (Value, error) {
-				return EvalNode(ctx, scope, field.Value)
+				return EvalNode(withHandlers(ctx, handlers), scope, field.Value)
 			}, field.Visibility)
 		}
 	}

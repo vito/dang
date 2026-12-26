@@ -15,7 +15,7 @@ type Later {
   pub n = 1 + 1
 }
 
-let work: Int! emits Log[String!] {
+let work: Int! emits Log[String!]! {
   emit Log("text")
   1
 }

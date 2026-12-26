@@ -113,7 +113,7 @@ Error 9:
  [2m[34m[1m 51 | [0m  button.click = button.emits
 [2m                        [31m^^^^^^^^^^^^[0m
  [2m 52 |   let declared = {[0m
- [2m 53 |     shout(n: Int!): Int! emits Log { loud(n) }[0m
+ [2m 53 |     shout(n: Int!): Int! emits Log! { loud(n) }[0m
  [2m    |[0m
 
 
@@ -123,7 +123,7 @@ Error 10:
  [2m    |[0m
  [2m 51 |   button.click = button.emits[0m
  [2m 52 |   let declared = {[0m
- [2m[34m[1m 53 | [0m    shout(n: Int!): Int! emits Log { loud(n) }
+ [2m[34m[1m 53 | [0m    shout(n: Int!): Int! emits Log! { loud(n) }
 [2m           [31m^^^^^[0m
  [2m 54 |   }[0m
  [2m 55 |   declared(1)[0m

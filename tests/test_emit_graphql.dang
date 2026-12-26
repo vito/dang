@@ -6,7 +6,7 @@ type Log {
   msg: String!
 }
 
-let logged(name: String!): String! emits Log {
+let logged(name: String!): String! emits Log! {
   emit Log(name)
   name
 }
@@ -28,5 +28,34 @@ batch = ["b", "c"].map { n => GraphQL.query { hello(name: logged(n)) } } handle 
 assert { seen == ["a", "b", "c"] }
 assert { batch.map { q => GraphQL.run(q) } == ["Hello, b!", "Hello, c!"] }
 assert { seen == ["a", "b", "c"] }
+
+# A selection is emitted, and matched, as what it holds: the fields selected.
+let results = search(query: "John").{{
+  ... on User {{ name, age }}
+}}
+let found: [String!]! = []
+{ results.each { r => emit r } } handle {
+  u: User! => found += ["${u.name} ${u.age}"]
+}
+assert { found == ["John Doe 30"] }
+
+# An interface's object is what it turns out to be, which a clause that may
+# take it asks for.
+let nodes(id: ID!): Int! emits Node! {
+  emit node(id: id)!
+  1
+}
+
+found = []
+nodes("User:1") handle {
+  p: Post! => found += [p.title]
+  u: User! => found += [u.name]
+}
+nodes("User:1") handle {
+  p: Post! => found += [p.title]
+} handle {
+  n: Node! => found += ["another"]
+}
+assert { found == ["John Doe", "another"] }
 
 print(seen)

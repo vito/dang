@@ -1,11 +1,7 @@
-# What reaches the top level unhandled is an error: nothing could take it.
+# An `emit` outside a function has nobody to declare it to: with no handler
+# around it, nothing could ever take the value.
 type Log {
   msg: String!
 }
 
-let work(n: Int!): Int! emits Log {
-  emit Log("working on ${n}")
-  n
-}
-
-print(work(1))
+emit Log("hello")

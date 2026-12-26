@@ -9,7 +9,7 @@ type Tick {
 }
 
 # What a function lets out, it declares.
-let work(n: Int!): Int! emits Log {
+let work(n: Int!): Int! emits Log! {
   emit Log("start ${n}")
   let r = n * 2
   emit Log("done ${n}")
@@ -37,7 +37,7 @@ assert { run == "10: start 5, done 5" }
 
 # Emits pass through any number of calls, each declaring them, and blocks
 # given to builtins that call them as they go.
-let twice(n: Int!): Int! emits Log { work(n) + work(n + 1) }
+let twice(n: Int!): Int! emits Log! { work(n) + work(n + 1) }
 
 let all: [Log!]! = []
 [1, 2].map { x => twice(x) } handle {
@@ -57,7 +57,7 @@ assert {
 }
 
 # A handler takes only its own types; the others go on outward.
-let both(n: Int!): Int! emits Tick | Log {
+let both(n: Int!): Int! emits Tick! | Log! {
   emit Tick(n)
   work(n)
 }

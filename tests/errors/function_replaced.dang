@@ -37,7 +37,7 @@ type Runner {
   }
 }
 
-let work: Int! emits Log {
+let work: Int! emits Log! {
   emit Log("working")
   1
 }

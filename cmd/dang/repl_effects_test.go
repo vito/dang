@@ -87,7 +87,7 @@ func TestReplChecksBlockParameterBlocks(t *testing.T) {
 	_, err := s.enter("type Log { msg: String! }\nrun(&f: Int!): Int! { f + f }")
 	require.NoError(t, err)
 
-	_, err = s.enter("loud(&g(&h: Int!): Int!): Int! emits Log { g { emit Log(\"a\"); 1 } }")
+	_, err = s.enter("loud(&g(&h: Int!): Int!): Int! emits Log! { g { emit Log(\"a\"); 1 } }")
 	require.ErrorContains(t, err, "`g` is a block parameter, which may keep what it's passed, so this block may run outside any handler here")
 
 	_, err = s.enter("count(&g(&h: Int!): Int!): Int! { let n = 0; g { n += 1; n } }")

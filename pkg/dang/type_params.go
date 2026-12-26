@@ -821,7 +821,7 @@ func solveImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, fit
 			}
 			continue
 		}
-		results = append(results, part{emitRowType(t), want, func(_ error, subs hm.Subs) error { return misfit(subs) }})
+		results = append(results, part{t, want, func(_ error, subs hm.Subs) error { return misfit(subs) }})
 	}
 
 	// attempt fits first's parts against the originals and composes what

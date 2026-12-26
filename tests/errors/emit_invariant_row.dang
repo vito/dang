@@ -10,7 +10,7 @@ type B {}
 
 union AB = A | B
 
-let send(a: A!): Int! emits Box[AB!] {
+let send(a: A!): Int! emits Box[AB!]! {
   let boxed: Box[A!]! = Box(a)
   emit boxed
   1

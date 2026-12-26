@@ -210,7 +210,7 @@ type Tick {
 
 let l = "outer"
 
-let work: Int! emits Log | Tick {
+let work: Int! emits Log! | Tick! {
   emit Log("a")
   emit Tick(1)
   1

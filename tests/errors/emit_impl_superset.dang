@@ -9,7 +9,7 @@ type Log {
 }
 
 interface Comp[m] {
-  update(msg: m): Comp[m]! emits Cmd[m]
+  update(msg: m): Comp[m]! emits Cmd[m]!
 }
 
 type Inc {}
@@ -17,7 +17,7 @@ type Inc {}
 union Msg = Inc
 
 type Counter implements Comp[Msg!] {
-  update(msg: Msg!): Counter! emits Cmd[Msg!] | Log {
+  update(msg: Msg!): Counter! emits Cmd[Msg!]! | Log! {
     emit Log("updated")
     self
   }

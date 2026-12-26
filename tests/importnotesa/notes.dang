@@ -5,7 +5,7 @@ type Note {
   n: Int!
 }
 
-noisy: Int! emits Note {
+noisy: Int! emits Note! {
   emit Note(1)
   1
 }

@@ -24,7 +24,7 @@ let load[m](name: String!, &f(result: String!): m): Cmd[m]! {
 # An interface member declares what implementations may emit, so code calling
 # through the interface knows what to handle.
 interface Comp[m] {
-  update(msg: m): Comp[m]! emits Cmd[m]
+  update(msg: m): Comp[m]! emits Cmd[m]!
 }
 
 type Inc {
@@ -43,7 +43,7 @@ type Counter implements Comp[CMsg!] {
   # Implementations declare a row fitting the member's. Where the value goes
   # pins the command's message type: this is a Cmd[CMsg!], not a
   # Cmd[Loaded!].
-  update(msg: CMsg!): Counter! emits Cmd[CMsg!] {
+  update(msg: CMsg!): Counter! emits Cmd[CMsg!]! {
     case (msg) {
       i: Inc! => {
         count += i.by
@@ -66,7 +66,7 @@ union PMsg = At
 type Parent implements Comp[PMsg!] {
   kids: [Counter!]! = [Counter, Counter]
 
-  update(msg: PMsg!): Parent! emits Cmd[PMsg!] {
+  update(msg: PMsg!): Parent! emits Cmd[PMsg!]! {
     case (msg) {
       a: At! => {
         kids = kids.map { k, i =>
@@ -109,7 +109,7 @@ let counts = case (r2.app) {
 assert { counts == [0, 42] }
 
 # A declared row on a function; generic rows follow the call's types.
-let forward[m](c: Cmd[m]!): Int! emits Cmd[m] {
+let forward[m](c: Cmd[m]!): Int! emits Cmd[m]! {
   emit c
   1
 }
@@ -179,7 +179,7 @@ type Log {
   msg: String!
 }
 
-let work(n: Int!): Int! emits Log {
+let work(n: Int!): Int! emits Log! {
   emit Log("${n}")
   n
 }

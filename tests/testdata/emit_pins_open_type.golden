@@ -27,27 +27,27 @@ Error 2:
 
 
 Error 3:
-[1m[31mError:[0m cannot use Int! as String
-  [2m[34m--> errors/emit_pins_open_type.dang:33:5[0m
+[1m[31mError:[0m can't tell Log's type arguments: it may be a Log[Int]! or a Log[String]!; write ones that take both, `Log[…]! =>`, if any do
+  [2m[34m--> errors/emit_pins_open_type.dang:35:8[0m
  [2m    |[0m
- [2m 31 |     emit Log(last)[0m
- [2m 32 |     emit Log(s)[0m
- [2m[34m[1m 33 | [0m    last = x
-[2m           [31m^^^^^^^^[0m
+ [2m 33 |     last = x[0m
  [2m 34 |   } handle {[0m
- [2m 35 |     l: Log => print(l.item)[0m
+ [2m[34m[1m 35 | [0m    l: Log! => print(l.item)
+[2m              [31m^^^[0m
+ [2m 36 |   }[0m
+ [2m 37 |   1[0m
  [2m    |[0m
 
 
 Error 4:
-[1m[31mError:[0m cannot use Int! as String
-  [2m[34m--> errors/emit_pins_open_type.dang:45:5[0m
+[1m[31mError:[0m can't tell Log's type arguments: it may be a Log[Int]! or a Log[String]!; write ones that take both, `Log[…]! =>`, if any do
+  [2m[34m--> errors/emit_pins_open_type.dang:47:8[0m
  [2m    |[0m
- [2m 43 |     emit Log(last)[0m
- [2m 44 |     emit Log(s)[0m
- [2m[34m[1m 45 | [0m    last = 1
-[2m           [31m^^^^^^^^[0m
+ [2m 45 |     last = 1[0m
  [2m 46 |   } handle {[0m
- [2m 47 |     l: Log => print(l.item)[0m
+ [2m[34m[1m 47 | [0m    l: Log! => print(l.item)
+[2m              [31m^^^[0m
+ [2m 48 |   }[0m
+ [2m 49 |   1[0m
  [2m    |[0m
 

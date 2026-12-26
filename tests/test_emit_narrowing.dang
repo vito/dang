@@ -16,7 +16,7 @@ let banner: String = "== "
 
 # A caller's clause can't write a function's own arguments and locals, nor a
 # top-level binding.
-let measure(arg: String): Int! emits Log {
+let measure(arg: String): Int! emits Log! {
   let own: String = "own"
   let n = 0
   if (arg != null and own != null and banner != null) {
@@ -42,7 +42,7 @@ let around: Int! {
   let changing: String = "z"
   let n = 0
 
-  let go: Int! emits Log {
+  let go: Int! emits Log! {
     # Nothing assigns fixed.
     if (fixed != null) {
       emit Log("1")
@@ -84,12 +84,13 @@ let clauses: Int! {
       {
         emit Log("a")
         n = x.length
+        emit Relay("b")
       } handle {
         l: Log! => emit Tick(1)
         r: Relay! => emit r
       }
     }
-    emit Relay("b")
+    emit Relay("c")
   } handle {
     r: Relay! => x = null
     t: Tick! => n += t.n
@@ -98,5 +99,30 @@ let clauses: Int! {
 }
 
 assert { clauses == 3 }
+
+# Nor at a call of what says nothing of emitting: no clause hears it.
+let silent: Int! { relay }
+
+let relay: Int! emits Relay! {
+  emit Relay("r")
+  1
+}
+
+let undisturbed: Int! {
+  let x: String = "abc"
+  let n = 0
+  {
+    if (x != null) {
+      n = silent + x.length
+    }
+    relay
+  } handle {
+    r: Relay! => x = null
+  }
+  assert { x == null }
+  n
+}
+
+assert { undisturbed == 4 }
 
 print("ok")

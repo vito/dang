@@ -424,7 +424,7 @@ func evaluateForms(ctx context.Context, forms []Node, scope ValueScope, sourceOr
 	// hidden behind constructors or function calls are resolved by the
 	// force-on-read mechanism; forcing every variable below guarantees side
 	// effects still happen.
-	bindLazyVariables(classified.Variables, scope)
+	bindLazyVariables(ctx, classified.Variables, scope)
 
 	if sourceOrder {
 		// Phase 7: Force each variable and run each statement where it is
@@ -457,14 +457,17 @@ func evaluateForms(ctx context.Context, forms []Node, scope ValueScope, sourceOr
 }
 
 // bindLazyVariables binds each computed variable among variables as a lazy
-// field of scope, which runs its initializer on first read.
-func bindLazyVariables(variables []Node, scope ValueScope) {
+// field of scope, which runs its initializer on first read. What it emits
+// goes to the handlers around it, in ctx, whatever reads it.
+func bindLazyVariables(ctx context.Context, variables []Node, scope ValueScope) {
+	handlers := currentFrame(ctx).handlers
 	for _, form := range variables {
 		field, ok := form.(*FieldDecl)
 		if !ok {
 			continue
 		}
 		scope.BindLazy(field.Name.Name, func(ctx context.Context) (Value, error) {
+			ctx = withHandlers(ctx, handlers)
 			return WithEvalErrorHandling(ctx, field, func() (Value, error) {
 				return EvalNode(ctx, scope, field.Value)
 			})

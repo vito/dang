@@ -26,7 +26,7 @@ let load[m](name: String!, &f(result: String!): m): Cmd[m]! {
 }
 
 interface Comp[m] {
-  update(msg: m): Comp[m]! emits Cmd[m]
+  update(msg: m): Comp[m]! emits Cmd[m]!
 }
 
 type Inc {
@@ -91,9 +91,9 @@ type Parent implements Comp[PMsg!] {
 
   # The clause's Cmd is what child.update emits, a Cmd[CMsg!]; the Cmd[At!]
   # it makes is a Cmd[PMsg!].
-  let child(i: Int!, k: Counter!, msg: CMsg!): Counter! emits Cmd[PMsg!] {
+  let child(i: Int!, k: Counter!, msg: CMsg!): Counter! emits Cmd[PMsg!]! {
     k.update(msg) handle {
-      cmd: Cmd => emit cmd.map { m => At(i, m) }
+      cmd: Cmd! => emit cmd.map { m => At(i, m) }
     }
   }
 }
@@ -116,7 +116,7 @@ let decodedAt = case (fromParent[0]!.decode("7")) {
 assert { decodedAt == "at 1" }
 
 # A handler for Cmd[PMsg!] takes a Cmd[At!] a function declares it emits.
-let one(i: Int!): Int! emits Cmd[At!] {
+let one(i: Int!): Int! emits Cmd[At!]! {
   emit load("one") { r => At(i, Inc(1)) }
   i
 }
@@ -145,7 +145,7 @@ assert { both.map { c => c.name } == ["at", "reset"] }
 let incs = {
   let n = 0
   Counter.update(Inc(4)) handle {
-    cmd: Cmd => {
+    cmd: Cmd! => {
       n = case (cmd.decode("9")) {
         l: Loaded! => l.v
         i: Inc! => i.by
@@ -167,12 +167,12 @@ type Box[m] {
   msg: m
 }
 
-let say[m](msg: m): m emits Said[m] {
+let say[m](msg: m): m emits Said[m]! {
   emit Said(msg)
   msg
 }
 
-let box[m](msg: m): Box[m]! emits Said[m] { Box(say(msg)) }
+let box[m](msg: m): Box[m]! emits Said[m]! { Box(say(msg)) }
 
 let at = At(7, Inc(1))
 assert {
@@ -192,7 +192,7 @@ assert {
 assert {
   (
     say(at) handle {
-      s: Said => null
+      s: Said! => null
     }
   ).i == 7
 }
@@ -205,7 +205,7 @@ assert {
 }
 
 let boxed: Box[PMsg!]! = box(at) handle {
-  s: Said => null
+  s: Said! => null
 }
 assert { boxed.msg == at }
 
@@ -215,12 +215,12 @@ type Exact[m] {
   msg: m
 }
 
-let exactly[m](msg: m): m emits Exact[m] {
+let exactly[m](msg: m): m emits Exact[m]! {
   emit Exact(msg)
   msg
 }
 
-let either[m](b: Boolean!, &f(b: Boolean!): m, &g: m): Int! emits Said[m] {
+let either[m](b: Boolean!, &f(b: Boolean!): m, &g: m): Int! emits Said[m]! {
   if (b) { emit Said(f(b)) } else { emit Said(g) }
   1
 }

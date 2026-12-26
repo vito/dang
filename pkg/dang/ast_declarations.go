@@ -782,7 +782,7 @@ type FunDecl struct {
 	// may bound them.
 	TypeParams []*TypeParam
 	Visibility Visibility
-	// Emits is the row the function declares (`f(): T emits A | B`), or
+	// Emits is the row the function declares (`f(): T emits A! | B!`), or
 	// nil.
 	Emits []TypeNode
 }

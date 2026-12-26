@@ -2,7 +2,7 @@
 Emits row and emit
 ===
 
-work(n: Int!): Int! emits Tick | Log {
+work(n: Int!): Int! emits Tick! | Log! {
   emit Tick(n)
   n
 }

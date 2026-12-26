@@ -5,7 +5,7 @@ type Log {
   msg: String!
 }
 
-let work: Int! emits Log {
+let work: Int! emits Log! {
   emit Log("working")
   1
 }
@@ -13,7 +13,7 @@ let work: Int! emits Log {
 let direct: Int! {
   let y: String = "abc"
   let n = 0
-  let go: Int! emits Log {
+  let go: Int! emits Log! {
     if (y != null) {
       emit Log("a")
       n = y.length
@@ -28,7 +28,7 @@ let direct: Int! {
 let call: Int! {
   let y: String = "abc"
   let n = 0
-  let go: Int! emits Log {
+  let go: Int! emits Log! {
     if (y != null) {
       work
       n = y.length

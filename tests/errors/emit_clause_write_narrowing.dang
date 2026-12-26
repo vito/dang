@@ -6,7 +6,7 @@ type Tick {
   n: Int!
 }
 
-let tick: Int! emits Tick {
+let tick: Int! emits Tick! {
   emit Tick(1)
   1
 }
