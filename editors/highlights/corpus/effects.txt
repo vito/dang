@@ -26,10 +26,12 @@ work(n: Int!): Int! emits Tick! | Log! {
   (@keyword "emits")
   " "
   (@type "Tick")
+  (@operator "!")
   " "
   (@punctuation.special "|")
   " "
   (@type "Log")
+  (@operator "!")
   " "
   (@punctuation.bracket "{")
   "\n  "
@@ -74,7 +76,7 @@ let result = work(1) handle {
   (@variable "l")
   (@punctuation.delimiter ":")
   " "
-  (@type "Log")
+  (@variable "Log")
   (@operator "!")
   " "
   (@operator "=>")

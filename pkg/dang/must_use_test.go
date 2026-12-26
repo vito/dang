@@ -47,7 +47,7 @@ func TestMustUseInScripts(t *testing.T) {
 			want: "this mutation is never sent: its value is dropped here",
 		},
 		"a branch in a dropped handle operand": {
-			src:  `{ if (true) { GraphQL.query { users.{{name}} } } else { 0 } } handle { n: Int! => {} }`,
+			src:  "type Tick { n: Int! }\n{ emit Tick(1); if (true) { GraphQL.query { users.{{name}} } } else { 0 } } handle { t: Tick! => {} }",
 			want: "this query is never fetched: its value is dropped here",
 		},
 		"a rescue clause's": {
@@ -68,7 +68,7 @@ func TestMustUseInScripts(t *testing.T) {
 // block's value is returned, and a rescue's value bound.
 func TestMustUseInScriptsAccepts(t *testing.T) {
 	for name, src := range map[string]string{
-		"a handle bound": "let q = { GraphQL.query { users.{{name}} } } handle { n: Int! => {} }\nprint(toString(q != null))",
+		"a handle bound": "type Tick { n: Int! }\nlet q = { emit Tick(1); GraphQL.query { users.{{name}} } } handle { t: Tick! => {} }\nprint(toString(q != null))",
 		"a let returned": "let mk(): GraphQL.Query[[{{name: String!}}!]!]! {\n  let q = GraphQL.query { users.{{name}} }\n}\n\nprint(toString(mk() != null))",
 		"a rescue bound": "let q = GraphQL.query { users.{{name}} } rescue null\nprint(toString(q != null))",
 	} {
