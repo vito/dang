@@ -1,0 +1,50 @@
+# Going to a handler or a row, or beside another emit of its type, settles
+# what an emitted value's type leaves open: the local it holds, still only
+# null, can't then turn out to be something else.
+type Log[a] {
+  item: a
+}
+
+let handled(xs: [Int!]!): Int! {
+  let l = Log(null)
+  xs.each { x =>
+    emit l
+    l = Log(x)
+  } handle {
+    l: Log[String]! => print(l.item)
+  }
+  1
+}
+
+let declared(xs: [Int!]!): Int! emits Log[String] {
+  let l = Log(null)
+  xs.each { x =>
+    emit l
+    l = Log(x)
+  }
+  1
+}
+
+let joined(xs: [Int!]!, s: String): Int! {
+  let last = null
+  xs.each { x =>
+    emit Log(last)
+    emit Log(s)
+    last = x
+  } handle {
+    l: Log => print(l.item)
+  }
+  1
+}
+
+let open(xs: [Int!]!, s: String): Int! {
+  let last = null
+  {
+    emit Log(last)
+    emit Log(s)
+    last = 1
+  } handle {
+    l: Log => print(l.item)
+  }
+  1
+}

@@ -57,12 +57,14 @@ func (e *Emit) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 		// declared result does: `emit load(...) { r => Loaded(r) }` going to
 		// a Cmd[Msg!] handler is a Cmd[Msg!], not a Cmd[Loaded!].
 		if want := emitTarget(emitScopeFrom(ctx), key); want != nil {
-			if !sameEmitType(t, want) {
+			fits := emitFits(t, want)
+			if !fits {
 				if again, err := e.Value.Infer(withExpectedType(ctx, e.Value, want), env, fresh); err == nil {
 					t = again
+					fits = emitFits(t, want)
 				}
 			}
-			if sameEmitType(t, want) {
+			if fits {
 				// A value whose type arguments are still open (`Cmd("x")`)
 				// is emitted as what it goes to.
 				t = want

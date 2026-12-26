@@ -180,11 +180,11 @@ func showRow(row []hm.Type) string {
 	return strings.Join(parts, " | ")
 }
 
-// sameEmitType reports whether a value of type have may go where want is
-// handled. Types with the same key differ only in type arguments, which are
-// invariant.
-func sameEmitType(have, want hm.Type) bool {
-	_, err := hm.AssignableUncommitted(have, want)
+// emitFits reports whether a value of type have goes where want is handled
+// or declared. It pins what have leaves open: a `Log[_]` holding a local
+// that is still only null, taken as a Log[String], makes that a String.
+func emitFits(have, want hm.Type) bool {
+	_, err := hm.Assignable(have, want)
 	return err == nil
 }
 
@@ -235,7 +235,7 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 				continue
 			}
 			sc.watch.noteEmit()
-			if !sameEmitType(el.typ, want) {
+			if !emitFits(el.typ, want) {
 				report(el.node, fmt.Sprintf("%s but the enclosing handler takes %s; handle %s separately, closer in",
 					el.subject(), el.show(want), el.show(el.typ)))
 			}
@@ -255,10 +255,11 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 				case want == nil:
 					report(el.node, fmt.Sprintf("%s but %s may only emit %s: handle it (%s), or declare it",
 						el.subject(), sc.name, el.showRow(sc.declared), el.handleHint("…")))
-				case !sameEmitType(el.typ, want) && hasEmitMap(el.typ, el.key):
+				case emitFits(el.typ, want):
+				case hasEmitMap(el.typ, el.key):
 					report(el.node, fmt.Sprintf("%s but %s may only emit %s: handle it, and emit it as a %s (%s)",
 						el.subject(), sc.name, el.showRow(sc.declared), el.show(want), el.handleHint("emit x.map { … }")))
-				case !sameEmitType(el.typ, want):
+				default:
 					report(el.node, fmt.Sprintf("%s but %s may only emit %s: handle it (%s), and emit a %s in its place",
 						el.subject(), sc.name, el.showRow(sc.declared), el.handleHint("…"), el.show(want)))
 				}
@@ -307,21 +308,16 @@ func emitTarget(sc *emitScope, key *Type) hm.Type {
 	return nil
 }
 
-// joinEmit returns the one type values of a and b (with one key) are both
-// emitted as: either, when the other fits it, or their join, which variance
-// allows (Cmd[+m]: a Cmd[At!] and a Cmd[Name!] are Cmd[Msg!]s).
-func joinEmit(a, b hm.Type) (hm.Type, bool) {
-	switch {
-	case sameEmitType(b, a):
-		return a, true
-	case sameEmitType(a, b):
-		return b, true
-	}
+// joinEmit returns the one type values of a and b, both with the given key,
+// are emitted as: either, when the other fits it, or their join, which
+// variance allows (Cmd[+m]: a Cmd[At!] and a Cmd[Name!] are Cmd[Msg!]s). An
+// interface they share isn't one: a handler for their constructor takes them.
+func joinEmit(key *Type, a, b hm.Type) (hm.Type, bool) {
 	joined, _, err := hm.MergeTypes(a, b)
 	if err != nil {
 		return nil, false
 	}
-	if _, ok := emitKey(joined); !ok {
+	if k, ok := emitKey(joined); !ok || k != key {
 		return nil, false
 	}
 	return emitRowType(joined), true
@@ -333,7 +329,7 @@ func (e *Effect) addEmit(el emitElem, report func(Node, string)) {
 		if have.key != el.key {
 			continue
 		}
-		joined, ok := joinEmit(have.typ, el.typ)
+		joined, ok := joinEmit(el.key, have.typ, el.typ)
 		if !ok {
 			report(el.node, fmt.Sprintf("%s but this block also emits %s; a row holds one type per type constructor (%s): handle one of them",
 				el.subject(), el.show(have.typ), el.show(el.key)))
@@ -352,7 +348,7 @@ func (c *HandleClause) takeOpen(el emitElem, report func(Node, string)) {
 		c.MatchType = el.typ
 		return
 	}
-	joined, ok := joinEmit(c.MatchType, el.typ)
+	joined, ok := joinEmit(el.key, c.MatchType, el.typ)
 	if !ok {
 		report(el.node, fmt.Sprintf("%s but the handled code also emits %s, so the type of `%s: %s` is ambiguous: write its type arguments",
 			el.subject(), el.show(c.MatchType), c.Binding.Name, el.show(el.key)))

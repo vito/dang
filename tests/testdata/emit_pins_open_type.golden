@@ -1,0 +1,53 @@
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use Log[Int!]! as Log[String]!: its type argument a is Int!, not String, and a generic type's arguments must match exactly
+  [2m[34m--> errors/emit_pins_open_type.dang:12:5[0m
+ [2m    |[0m
+ [2m 10 |   xs.each { x =>[0m
+ [2m 11 |     emit l[0m
+ [2m[34m[1m 12 | [0m    l = Log(x)
+[2m           [31m^^^^^^^^^^[0m
+ [2m 13 |   } handle {[0m
+ [2m 14 |     l: Log[String]! => print(l.item)[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use Log[Int!]! as Log[String]!: its type argument a is Int!, not String, and a generic type's arguments must match exactly
+  [2m[34m--> errors/emit_pins_open_type.dang:23:5[0m
+ [2m    |[0m
+ [2m 21 |   xs.each { x =>[0m
+ [2m 22 |     emit l[0m
+ [2m[34m[1m 23 | [0m    l = Log(x)
+[2m           [31m^^^^^^^^^^[0m
+ [2m 24 |   }[0m
+ [2m 25 |   1[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use Int! as String
+  [2m[34m--> errors/emit_pins_open_type.dang:33:5[0m
+ [2m    |[0m
+ [2m 31 |     emit Log(last)[0m
+ [2m 32 |     emit Log(s)[0m
+ [2m[34m[1m 33 | [0m    last = x
+[2m           [31m^^^^^^^^[0m
+ [2m 34 |   } handle {[0m
+ [2m 35 |     l: Log => print(l.item)[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot use Int! as String
+  [2m[34m--> errors/emit_pins_open_type.dang:45:5[0m
+ [2m    |[0m
+ [2m 43 |     emit Log(last)[0m
+ [2m 44 |     emit Log(s)[0m
+ [2m[34m[1m 45 | [0m    last = 1
+[2m           [31m^^^^^^^^[0m
+ [2m 46 |   } handle {[0m
+ [2m 47 |     l: Log => print(l.item)[0m
+ [2m    |[0m
+
