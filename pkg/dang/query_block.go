@@ -189,7 +189,7 @@ func startsAtMutation(n Node) bool {
 			}
 			n = x.Receiver
 		case *NonNullAssert:
-			// `Mutation.f(x)!.id` (see NonNullAssert.chained).
+			// `Mutation.f(x)!.id` asserts the object, in the same request.
 			n = x.Expr
 		case *Symbol:
 			return x.gqlEntry != nil && x.gqlEntry.mutation
@@ -530,8 +530,7 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 			cur = unwrapGrouped(x.Receiver)
 		case *NonNullAssert:
 			// The data is decoded as the schema says; what reads it
-			// asserts it (outside a block, a `!` in a mutation's chain
-			// asserts its end: NonNullAssert.chained).
+			// asserts it.
 			run := "run"
 			if b.plan.mutation {
 				run = "send"

@@ -3,6 +3,7 @@ package querybuilder
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -157,6 +158,33 @@ func TestUnpack(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, root.unpack(response))
 	require.Equal(t, "TEST", contents)
+}
+
+// A step asserted non-null raises for the null of its own result, or of one
+// before it, and for no other.
+func TestUnpackNonNull(t *testing.T) {
+	errNull := errors.New("null bar")
+	for response, want := range map[string]error{
+		`{"foo": {"bar": {"field": "TEST"}}}`: nil,
+		`{"foo": {"bar": {"field": null}}}`:   nil,
+		`{"foo": {"bar": null}}`:              errNull,
+		`{"foo": null}`:                       errNull,
+		`null`:                                errNull,
+	} {
+		var field *string
+		bar := Query().Select("foo").Select("bar")
+		root := bar.NonNull(func() error { return errNull }).Select("field").Bind(&field)
+
+		q, err := root.Build(context.Background())
+		require.NoError(t, err)
+		require.Equal(t, `{foo{bar{field}}}`, q)
+
+		var data any
+		require.NoError(t, json.Unmarshal([]byte(response), &data))
+		require.Equal(t, want, root.unpack(data), response)
+		// Asserting makes a step of its own: bar is as it was.
+		require.NoError(t, bar.Select("field").Bind(&field).unpack(data), response)
+	}
 }
 
 func TestUnpackList(t *testing.T) {

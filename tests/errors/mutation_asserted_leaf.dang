@@ -1,0 +1,8 @@
+# A `!` in a mutation's chain asserts the object it is written on, not the
+# nullable field selected off it: that takes a `!` of its own.
+
+import Test
+
+let age: Int! = Mutation.updateUser(id: "User:1", input: UpdateUserInput)!.age
+
+print(age)

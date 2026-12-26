@@ -1620,75 +1620,13 @@ type NonNullAssert struct {
 	Callee bool
 
 	// selectedThrough marks an assertion selected from (`x!.f`,
-	// `x!.{{ … }}`): see markSelectedThrough. selectedDirectly marks one
-	// selected from without parentheses between.
-	selectedThrough  bool
-	selectedDirectly bool
-
-	// chained marks an assertion inside a mutation's chain, `Mutation.f(x)!.id`,
-	// which asserts where the chain ends instead: it reads as
-	// `Mutation.f(x).id!`. The mutation's object can't be held to assert it
-	// (held_mutation.go), and the selection after it is the one request
-	// sending the mutation. Parentheses, `(Mutation.f(x)!).id`, end the
-	// chain at the `!` as they do elsewhere.
-	chained bool
-}
-
-// chainAssert returns the `!` the GraphQL chain ending at n asserts at its
-// end (see NonNullAssert.chained), or nil.
-func chainAssert(n Node) *NonNullAssert {
-	for n != nil {
-		var receiver Node
-		switch x := n.(type) {
-		case *NonNullAssert:
-			if x.chained {
-				return x
-			}
-			return nil
-		case *Grouped:
-			// `(Mutation.f(x)!.friend).name`: the chain goes on through
-			// the parentheses (`(Mutation.f(x)!).id` has no chained `!`).
-			n = x.Expr
-			continue
-		case *FunCall:
-			n = x.Fun
-			continue
-		case *ObjectSelection:
-			receiver = x.Receiver
-		case *Select:
-			receiver = x.Receiver
-		}
-		if receiver == nil || endsMutation(receiver) {
-			// Where the mutation ended asserts it, not what is read off
-			// that.
-			return nil
-		}
-		n = receiver
-	}
-	return nil
-}
-
-// endChain is t, the type of n, which ends a GraphQL chain, asserted by
-// the `!` the chain asserts at its end, if any (see NonNullAssert.chained),
-// and that `!`, for n's Eval to raise.
-func endChain(n Node, t hm.Type) (hm.Type, *NonNullAssert) {
-	a := chainAssert(n)
-	if a == nil {
-		return t, nil
-	}
-	return hm.NonNull(t), a
-}
-
-// assertChainEnd raises, at a, the `!` of a chain ending in val (see
-// NonNullAssert.chained), when val is null.
-func assertChainEnd(ctx context.Context, a *NonNullAssert, val Value, err error) (Value, error) {
-	if a == nil || err != nil {
-		return val, err
-	}
-	if _, isNull := val.(NullValue); isNull {
-		return nil, CreateEvalError(ctx, errNonNullAssertion, a)
-	}
-	return val, nil
+	// `x!.{{ … }}`): see markSelectedThrough.
+	//
+	// Selected from, an assertion of a mutation's object, `Mutation.f(x)!.id`,
+	// is a part of the mutation's chain: the object can't be held to assert it
+	// (held_mutation.go), so the one request the selection after it sends
+	// does, where the response has the object (see GraphQLValue.assert).
+	selectedThrough bool
 }
 
 var errNonNullAssertion = errors.New("non-null assertion failed: value is null")
@@ -1704,37 +1642,24 @@ func (n *NonNullAssert) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 			t, err = inferNodeWithoutAutoCall(withAllowedFn(ctx, unwrapGrouped(n.Expr)), env, fresh, n.Expr)
 		} else {
 			exprCtx := ctx
-			// Selected from directly, the `!` may be inside a mutation's
-			// chain, which then goes on from its operand: so it does,
-			// until the operand turns out not to start at a Mutation.
-			chain := n.selectedDirectly && !inQueryBlock(ctx)
-			switch {
-			case chain:
+			// Selected from, the `!` may be inside a mutation's chain, which
+			// then goes on from its operand: so it does, until the operand
+			// turns out not to start at a Mutation. A query's object is
+			// asserted where the `!` is, by the null probe.
+			chain := n.selectedThrough && !inQueryBlock(ctx)
+			if chain {
 				markSelectedThrough(n.Expr)
-			case n.selectedThrough:
-				// `(Mutation.f(…)!).{{ … }}` asserts before a selection.
-				exprCtx = withAssertedBeforeSelection(ctx, n.Expr)
-			default:
+			} else {
 				// `Mutation.f(…)!` asserts a mutation's object.
 				exprCtx = withAssertedHeld(ctx, n.Expr)
 			}
 			t, err = n.Expr.Infer(exprCtx, env, fresh)
-			// A `!` after the data is selected (`….{{ name }}!.name`)
-			// asserts that data, as anywhere. So does one after an ID that
-			// Dang reads as an object (`….sync!.age`), which ends the
-			// mutation too.
-			n.chained = chain && err == nil && startsAtMutation(n.Expr) && !isGraphQLData(t) && !endsMutation(n.Expr)
-			if chain && !n.chained {
+			if chain && !(err == nil && startsAtMutation(n.Expr) && !isGraphQLData(t) && !endsMutation(n.Expr)) {
 				unmarkSelectedThrough(n.Expr)
 			}
 		}
 		if err != nil {
 			return nil, err
-		}
-		if n.chained {
-			// The chain's end asserts instead (see chained).
-			n.SetInferredType(t)
-			return t, nil
 		}
 
 		// Strip the outer nullability. If the type is already non-null the
@@ -1772,7 +1697,11 @@ func (n *NonNullAssert) Eval(ctx context.Context, scope ValueScope) (Value, erro
 		}
 
 		if _, isNull := val.(NullValue); isNull {
-			return nil, fmt.Errorf("non-null assertion failed: value is null")
+			return nil, errNonNullAssertion
+		}
+		if g, ok := val.(GraphQLValue); ok && g.IsMutation {
+			// Not sent yet: the request that the chain ends in finds out.
+			return g.assert(func() error { return CreateEvalError(ctx, errNonNullAssertion, n) }), nil
 		}
 
 		return val, nil

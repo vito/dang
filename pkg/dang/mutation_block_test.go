@@ -388,9 +388,9 @@ print(GraphQL.send(described).name)
 	require.Equal(t, `mutation Mutation($v0: String!) { f0: addUser(name: $v0) { name } }`, requests[1])
 }
 
-// A `!` directly before a selection in a mutation's chain asserts where
-// the chain ends: `Mutation.f(x)!.name` is `Mutation.f(x).name!`, one
-// request, which raises at the `!` when the mutation answers null.
+// A `!` in a mutation's chain asserts the object it is written on, in the one
+// request that the chain sends, which raises at the `!` when the mutation
+// answers null.
 func TestMutationAssertedInChain(t *testing.T) {
 	answer := `{"data": {"rename": {"name": "bo", "status": "UP"}}}`
 	var requests []string
@@ -434,9 +434,23 @@ print(after)
 		`print(Mutation.rename(from: "a", to: "b")!.name)`,
 		`print(Mutation.rename(from: "a", to: "b")!.{{name}}.name)`,
 		`print((Mutation.rename(from: "a", to: "b")!.{{name}}).name)`,
+		`print((Mutation.rename(from: "a", to: "b")!).name)`,
+		`print((Mutation.rename(from: "a", to: "b")!).{{name}}.name)`,
 	} {
 		_, err := run(main + "\n")
 		require.ErrorContains(t, err, "non-null assertion failed: value is null")
+		require.Len(t, requests, 1, main)
+	}
+
+	// What is selected off the object asserted is typed as the schema has it,
+	// so a server answering null there breaks the schema.
+	answer = `{"data": {"rename": {"name": null}}}`
+	for _, main := range []string{
+		`let n: String! = Mutation.rename(from: "a", to: "b")!.name`,
+		`let n: String! = Mutation.rename(from: "a", to: "b")!.{{name}}.name`,
+	} {
+		_, err := run(main + "\n")
+		require.ErrorContains(t, err, "name: null is not allowed for String!")
 		require.Len(t, requests, 1, main)
 	}
 }

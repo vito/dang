@@ -366,9 +366,11 @@ func (g GraphQLFunction) Call(ctx context.Context, scope ValueScope, args map[st
 	// be a wasted round trip. The handle is marked MaybeNull instead, and the
 	// first call off it that escapes the chain probes once, at its end.
 	//
-	// Known gap: fields reached through a mutation are not probed. Every
-	// query built off a mutation chain re-sends the mutation, so a probe would
-	// run it twice; such fields stay lazy and never compare equal to null.
+	// Fields reached through a mutation are not probed. Every query built off
+	// a mutation chain re-sends the mutation, so a probe would run it twice.
+	// Such a handle is only ever selected through (see held_mutation.go), and
+	// a `!` asserts it in the request that runs the chain (see
+	// GraphQLValue.assert).
 	if !val.MaybeNull || g.selectedThrough || g.IsMutation {
 		return val, nil
 	}
@@ -458,6 +460,16 @@ func markAssigned(v Value) Value {
 		return g
 	}
 	return v
+}
+
+// assert is g asserted non-null without a request: whatever runs its chain
+// raises the error null makes if the server resolved g to null, so what is
+// selected off it isn't MaybeNull. It is for a mutation's object, which can't
+// be probed (see GraphQLFunction.Call).
+func (g GraphQLValue) assert(null func() error) GraphQLValue {
+	g.QueryChain = g.QueryChain.NonNull(null)
+	g.MaybeNull = false
+	return g
 }
 
 func (g GraphQLValue) Type() hm.Type {

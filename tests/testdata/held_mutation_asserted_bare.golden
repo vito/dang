@@ -8,6 +8,6 @@
  [2m  7 | [0m
  [2m  8 | print(touched.id)[0m
  [2m    |[0m
- [2m    =[0m [1mhint:[0m select its data after the `!`, `Mutation.f(...)!.{{ ... }}` or `Mutation.f(...)!.id`: a `!` directly before a selection asserts the data selected
+ [2m    =[0m [1mhint:[0m select its data after the `!`, `Mutation.f(...)!.{{ ... }}` or `Mutation.f(...)!.id`, which asserts the object in the same request
  [2m    =[0m [1mdocs:[0m https://danglang.org/interop#graphql-mutations
 

@@ -34,8 +34,8 @@ let renamed = Mutation.updateUser(id: dee.id, input: UpdateUserInput(name: "Deir
 assert { renamed!.name == "Deirdre" }
 assert { Mutation.updateUser(id: dee.id, input: {{age: 40}}).age == 40 }
 
-# A `!` directly before the selection asserts the data selected, in the
-# same one request: `Mutation.f(x)!.name` reads as `Mutation.f(x).name!`
+# A `!` before the selection asserts the object, in the same one request, so
+# what is selected is typed as the schema has it
 let asserted = Mutation.updateUser(id: dee.id, input: {{age: 41}})!.{{name, age}}
 assert { asserted.name == "Deirdre" }
 assert { asserted.age == 41 }
@@ -44,6 +44,20 @@ assert { assertedName == "Deirdre" }
 assert { Mutation.touchNode(id: "Post:1")!.{{id}}.id == ("Post:1" :: ID!) }
 let noNextPage: Boolean! = (Mutation.updateUser(id: dee.id, input: {{age: 43}})!.posts).pageInfo.hasNextPage
 assert { noNextPage == false }
+let parenthesized: String! = (Mutation.updateUser(id: dee.id, input: {{age: 44}})!).name
+assert { parenthesized == "Deirdre" }
+
+# It asserts nothing after it: a null age is what `??` replaces, and `.age!`
+# asserts the age
+let ageless = CreateUserInput(name: "Abe", email: "abe@example.com")
+assert { (Mutation.createUser(input: ageless)!.age ?? 7) == 7 }
+assert { (Mutation.createUser(input: ageless).manager!.manager.name ?? "none") == "none" }
+let unasserted = { toString(Mutation.createUser(input: ageless)!.age!) } rescue "raised"
+assert { unasserted == "raised" }
+let unmanaged = {
+  Mutation.updateUser(id: "User:1", input: UpdateUserInput)!.manager!.name
+} rescue "raised"
+assert { unmanaged == "raised" }
 
 # An interface result: a leaf, or a selection
 assert { Mutation.touchNode(id: "Post:1").id == ("Post:1" :: ID!) }

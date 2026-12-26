@@ -275,16 +275,33 @@ assert { posts.pageInfo.hasNextPage == false }
 
 	const create = `Mutation.createUser(input: CreateUserInput(name: "Gil", email: "gil@example.com"))`
 
-	t.Run("asserts the end of a mutation's chain once the mutation ran", func(ctx context.Context, t *testctx.T) {
-		// `f(x)!.age` is `f(x).age!`: a null age raises rather than being
-		// what `??` replaces, and by then the user is created.
-		queries := run(t, `
-let raised = { toString(`+create+`!.age ?? 0) } rescue { e: Error! => e.message }
-assert { raised == "non-null assertion failed: value is null" }
-assert { (`+create+`.age ?? 0) == 0 }
+	t.Run("asserts a mutation's objects where the assertion is written", func(ctx context.Context, t *testctx.T) {
+		// Gil has no age, and User:1, his manager, no manager. Each
+		// assertion holds for the step it is written on and no other, in
+		// the one request that sends the mutation.
+		const update = `Mutation.updateUser(id: "User:1", input: UpdateUserInput)`
+		const raised = "non-null assertion failed: value is null"
+		for _, tc := range []struct{ expr, want, selected string }{
+			{create + `!.age ?? 0`, "0", "{age}"},
+			{`(` + create + `!).age ?? 0`, "0", "{age}"},
+			{create + `!.{{age}}.age ?? 0`, "0", "{age}"},
+			{create + `!.age!`, raised, "{age}"},
+			{create + `.manager!.age ?? 0`, "30", "{manager{age}}"},
+			{create + `!.manager!.manager.name ?? "none"`, "none", "{manager{manager{name}}}"},
+			{create + `.manager.manager!.name ?? "none"`, raised, "{manager{manager{name}}}"},
+			{create + `!.manager.manager!.{{name}}.name`, raised, "{manager{manager{name}}}"},
+			{update + `!.manager!.age ?? 0`, raised, "{manager{age}}"},
+			{update + `!.manager.age ?? 0`, "0", "{manager{age}}"},
+			{update + `!.manager!.posts.pageInfo.endCursor ?? "none"`, raised, "{manager{posts{pageInfo{endCursor}}}}"},
+		} {
+			queries := run(t, `
+let got = { toString(`+tc.expr+`) } rescue { e: Error! => e.message }
+assert { got == "`+tc.want+`" }
 `)
-		const ageless = `mutation Mutation {createUser(input:{email:"gil@example.com",name:"Gil"}){age}}`
-		require.Equal(t, []string{ageless, ageless}, queries)
+			require.Len(t, queries, 1, tc.expr)
+			require.True(t, strings.HasPrefix(queries[0], "mutation Mutation {"), queries[0])
+			require.True(t, strings.HasSuffix(queries[0], ")"+tc.selected+"}"), queries[0])
+		}
 	})
 
 	t.Run("asserts what a mutation answers and not what its ID loads", func(ctx context.Context, t *testctx.T) {
