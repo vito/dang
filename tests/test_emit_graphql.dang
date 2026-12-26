@@ -1,0 +1,32 @@
+# What a query block's arguments emit goes to the handlers around where the
+# query is built, not where it is run: running it later runs no Dang.
+import Test
+
+type Log {
+  msg: String!
+}
+
+let logged(name: String!): String! emits Log {
+  emit Log(name)
+  name
+}
+
+let seen: [String!]! = []
+let greeting = GraphQL.query { hello(name: "nobody") }
+greeting = GraphQL.query { hello(name: logged("a")) } handle {
+  l: Log! => seen += [l.msg]
+}
+assert { seen == ["a"] }
+assert { GraphQL.run(greeting) == "Hello, a!" }
+assert { seen == ["a"] }
+
+# So does a batch's, a query at a time.
+let batch: [GraphQL.Query[String!]!]! = []
+batch = ["b", "c"].map { n => GraphQL.query { hello(name: logged(n)) } } handle {
+  l: Log! => seen += [l.msg]
+}
+assert { seen == ["a", "b", "c"] }
+assert { batch.map { q => GraphQL.run(q) } == ["Hello, b!", "Hello, c!"] }
+assert { seen == ["a", "b", "c"] }
+
+print(seen)
