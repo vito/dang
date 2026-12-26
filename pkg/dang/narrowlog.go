@@ -19,7 +19,9 @@ import (
 //   - a call of a nested function that assigns the binding null (its effect's
 //     nullTargets);
 //   - a call of a function parameter, which runs its caller's code, so it may
-//     write any binding declared outside the function owning the parameter.
+//     write any binding declared outside the function owning the parameter;
+//   - an emit that leaves its function through the row it declares, which
+//     likewise runs a handle clause of its caller's.
 //
 // A read of a narrowed name after such a write sees the binding's unrefined
 // type (readNarrowed). Writes in a branch the read can't follow from are
@@ -44,6 +46,9 @@ type narrowWrite struct {
 	owner *effFrame
 	// call: a call of a nested function assigning target.
 	call bool
+	// emit: a wild write by emitting through owner's declared row, which
+	// runs a handle clause of its caller's.
+	emit bool
 	// frame is the body the write or call is in.
 	frame *effFrame
 	node  Node
@@ -377,6 +382,22 @@ func (l *narrowLog) noteCall(ctx context.Context, callee *Effect, node Node) {
 	}
 }
 
+// noteRowEmit logs the writes a caller's handle clause may make when values
+// with keys are emitted at node: one that isn't handled in the function being
+// inferred leaves through the row that function declares.
+func noteRowEmit(ctx context.Context, node Node, keys ...*Type) {
+	l := narrowLogFrom(ctx)
+	if l == nil {
+		return
+	}
+	for _, key := range keys {
+		if owner := rowOwner(ctx, key); owner != nil {
+			l.writes = append(l.writes, narrowWrite{at: l.tick(), wild: true, emit: true, owner: owner, frame: effFrameFrom(ctx), node: node})
+			return
+		}
+	}
+}
+
 // Handle clauses.
 //
 // A handle's clauses are inferred after its operand, since an open clause's
@@ -388,15 +409,29 @@ func (l *narrowLog) noteCall(ctx context.Context, callee *Effect, node Node) {
 // against the clauses' writes. In a block within the operand, which may run
 // again, any emit after the check counts. Likewise a clause runs once per
 // emit, so its reads of refinements made outside it are checked against all
-// of its writes, as a block's are.
+// of its writes, as a block's are. And a clause that emits runs the clause of
+// a handle further out in the middle of this one's operand, so that handle is
+// told of the emits here that run it (relayEmits).
 
 // handleWatch watches the inference of a handle's operand or clauses.
 type handleWatch struct {
 	log   *narrowLog
 	frame *effFrame
-	// emits are the ticks of the emits routed to the handle.
-	emits []int
+	// emits are the emits routed to the handle.
+	emits []watchedEmit
 	reads []watchedRead
+}
+
+// watchedEmit is an emit of a value with key, at a tick.
+type watchedEmit struct {
+	key *Type
+	at  int
+}
+
+// clauseRange holds the ticks the clause for key was inferred in.
+type clauseRange struct {
+	key *Type
+	tickRange
 }
 
 type watchedRead struct {
@@ -425,10 +460,35 @@ func watchHandle(ctx context.Context) (*handleWatch, func()) {
 	}
 }
 
-// noteEmit records an emit routed to the watched handle, now.
-func (w *handleWatch) noteEmit() {
+// noteEmit records an emit of key routed to the watched handle, now.
+func (w *handleWatch) noteEmit(key *Type) {
 	if w != nil {
-		w.emits = append(w.emits, w.log.tick())
+		w.emits = append(w.emits, watchedEmit{key: key, at: w.log.tick()})
+	}
+}
+
+// relayEmits records what a handle's clauses emit with the watches of the
+// handles further out that take it, at each emit in operand that runs the
+// clause emitting it.
+func relayEmits(operand *handleWatch, clauses []clauseRange) {
+	if operand == nil {
+		return
+	}
+	for _, w := range operand.log.watches {
+		var relayed []watchedEmit
+		for _, out := range w.emits {
+			for _, c := range clauses {
+				if out.at <= c.from || out.at >= c.to {
+					continue
+				}
+				for _, e := range operand.emits {
+					if e.key == c.key {
+						relayed = append(relayed, watchedEmit{key: out.key, at: e.at})
+					}
+				}
+			}
+		}
+		w.emits = append(w.emits, relayed...)
 	}
 }
 
@@ -462,68 +522,59 @@ func forgetWatchedReads(ctx context.Context, nodes ...Node) {
 }
 
 // checkClauseWrites checks the reads operand watched against the writes the
-// handle's clauses made in ticks (from, to), which also happen at each of
-// operand's emits; and the reads the clauses made, clauses watched, against
-// the same writes, which a later emit's run of a clause may follow.
-func checkClauseWrites(operand, clauses *handleWatch, from, to int) {
+// handle's clauses made, which also happen at each of the emits in operand
+// that run them; and the reads the clauses made, clauses watched, against
+// the same writes, which a later emit's run of a clause may follow. The
+// clauses were inferred from tick from on, each in its range.
+func checkClauseWrites(operand, clauses *handleWatch, from int, ranges []clauseRange) {
 	if operand == nil {
 		return
 	}
 	l := operand.log
+	made := map[*Type][]narrowWrite{}
+	for _, c := range ranges {
+		for _, w := range l.writes {
+			if w.at > c.from && w.at < c.to {
+				made[c.key] = append(made[c.key], w)
+			}
+		}
+	}
 	var writes []narrowWrite
-	for _, w := range l.writes {
-		if w.at > from && w.at < to {
+	for _, e := range operand.emits {
+		for _, w := range made[e.key] {
+			w.at = e.at
 			writes = append(writes, w)
 		}
 	}
-	if len(writes) == 0 {
-		return
-	}
 	for _, r := range operand.reads {
 		inBlock := r.reader != operand.frame
-		var emit int
-		for _, e := range operand.emits {
-			if e > r.n.pos && (inBlock || e < r.at && !l.exclusiveOf(e, r.at)) {
-				emit = e
-				break
-			}
-		}
-		if emit == 0 {
-			continue
-		}
 		for _, w := range writes {
-			if w.hits(r.n, r.reader) {
-				l.errs = append(l.errs, narrowError{node: r.node, msg: fmt.Sprintf(
-					"`%s` is checked for null before something is emitted to a handle whose clause may set it to null (%s), and the clause runs where it's emitted; check it again after, or bind the checked value to a local with let and use that instead",
-					r.n.Symbol, writeDesc(w))})
-				break
+			if w.at <= r.n.pos || !inBlock && (w.at >= r.at || l.exclusiveOf(w.at, r.at)) || !w.hits(r.n, r.reader) {
+				continue
 			}
+			l.errs = append(l.errs, narrowError{node: r.node, msg: fmt.Sprintf(
+				"`%s` is checked for null before something is emitted to a handle whose clause may set it to null (%s), and the clause runs where it's emitted; check it again after, or bind the checked value to a local with let and use that instead",
+				r.n.Symbol, writeDesc(w))})
+			break
 		}
 	}
-	if clauses == nil || len(operand.emits) == 0 {
-		return
-	}
-	for _, r := range clauses.reads {
-		if r.n.pos > from {
-			continue
-		}
-		for _, w := range writes {
-			if w.hits(r.n, r.reader) {
-				l.errs = append(l.errs, narrowError{node: r.node, msg: fmt.Sprintf(
-					"`%s` is checked for null outside this handle clause, but the clause may set it to null (%s), so it may be null here when the clause runs again; check it inside the clause",
-					r.n.Symbol, writeDesc(w))})
-				break
+	if clauses != nil {
+		for _, r := range clauses.reads {
+			if r.n.pos > from {
+				continue
+			}
+			for _, w := range writes {
+				if w.hits(r.n, r.reader) {
+					l.errs = append(l.errs, narrowError{node: r.node, msg: fmt.Sprintf(
+						"`%s` is checked for null outside this handle clause, but the clause may set it to null (%s), so it may be null here when the clause runs again; check it inside the clause",
+						r.n.Symbol, writeDesc(w))})
+					break
+				}
 			}
 		}
 	}
-	// The clauses' writes happen at each emit too, for the reads (in
-	// closures) checked against writes later on.
-	for _, e := range operand.emits {
-		for _, w := range writes {
-			w.at = e
-			l.writes = append(l.writes, w)
-		}
-	}
+	// For the reads (in closures) checked against writes later on.
+	l.writes = append(l.writes, writes...)
 }
 
 // ownerFrame finds the body of the function with effect owner on the stack.
@@ -540,6 +591,8 @@ func ownerFrame(fr *effFrame, owner *Effect) *effFrame {
 // reader.
 func (w narrowWrite) hits(n *Narrowing, reader *effFrame) bool {
 	switch {
+	case w.emit && n.fixed:
+		return false
 	case w.wild && w.owner != nil:
 		if n.target.frame == nil || w.owner.inside(n.target.frame) {
 			return false

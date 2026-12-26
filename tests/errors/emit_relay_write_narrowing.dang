@@ -1,0 +1,92 @@
+# A clause that emits in turn runs the clause of a handle further out, in the
+# middle of the code its own handles: what that one writes ends the null checks
+# made there, however many handles relay it, or when it leaves the function.
+type A {
+  n: Int!
+}
+
+type B {
+  n: Int!
+}
+
+type C {
+  n: Int!
+}
+
+let relayed: Int! {
+  let x: String = "abc"
+  let n = 0
+  {
+    if (x != null) {
+      {
+        emit A(1)
+        n = x.length
+      } handle {
+        a: A! => emit B(1)
+      }
+    }
+  } handle {
+    b: B! => x = null
+  }
+  n
+}
+
+# The clause itself runs again, after what it relayed.
+let again: Int! {
+  let x: String = "abc"
+  let n = 0
+  if (x == null) { return 0 }
+  {
+    emit A(1)
+    emit A(2)
+  } handle {
+    a: A! => {
+      n += x.length
+      emit B(1)
+    }
+  } handle {
+    b: B! => x = null
+  }
+  n
+}
+
+let twice: Int! {
+  let x: String = "abc"
+  let n = 0
+  {
+    if (x != null) {
+      {
+        emit A(1)
+        n = x.length
+      } handle {
+        a: A! => emit B(1)
+      }
+    }
+  } handle {
+    b: B! => emit C(1)
+  } handle {
+    c: C! => x = null
+  }
+  n
+}
+
+let out: Int! {
+  let x: String = "abc"
+  let n = 0
+  let go: Int! emits B {
+    if (x != null) {
+      {
+        emit A(1)
+        n = x.length
+      } handle {
+        a: A! => emit B(1)
+      }
+    }
+    n
+  }
+  go handle {
+    b: B! => x = null
+  }
+}
+
+print(relayed + again + twice + out)

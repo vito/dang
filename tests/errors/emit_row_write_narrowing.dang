@@ -1,0 +1,43 @@
+# An emit that leaves a function through its row runs a handle clause of the
+# caller's, which may write what the function reads of the scope around it: a
+# check made before the emit, or a call that emits, doesn't hold after it.
+type Log {
+  msg: String!
+}
+
+let work: Int! emits Log {
+  emit Log("working")
+  1
+}
+
+let direct: Int! {
+  let y: String = "abc"
+  let n = 0
+  let go: Int! emits Log {
+    if (y != null) {
+      emit Log("a")
+      n = y.length
+    }
+    n
+  }
+  go handle {
+    l: Log! => y = null
+  }
+}
+
+let call: Int! {
+  let y: String = "abc"
+  let n = 0
+  let go: Int! emits Log {
+    if (y != null) {
+      work
+      n = y.length
+    }
+    n
+  }
+  go handle {
+    l: Log! => y = null
+  }
+}
+
+print(direct + call)

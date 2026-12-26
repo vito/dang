@@ -255,6 +255,7 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		clauseWatch, unwatchClauses := watchHandle(ctx)
 		defer unwatchClauses()
 		from := enterBranch(ctx)
+		var ranges []clauseRange
 		for _, c := range h.Clauses {
 			if leave := leavesClause(c.Expr); leave != nil {
 				kw := "return"
@@ -266,6 +267,7 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 				}
 				return nil, NewInferError(fmt.Errorf("a handle clause runs in the middle of the code that emitted, which carries on afterwards, so it can't `%s`", kw), leave)
 			}
+			clause := clauseRange{key: c.Key, tickRange: tickRange{from: enterBranch(ctx)}}
 			clauseEnv := env.Clone()
 			clauseEnv.Add(c.Binding.Name, hm.NewScheme(nil, c.MatchType))
 			// The clause's value is discarded (must_use.go).
@@ -276,9 +278,12 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			if err := droppedValue(ctx, c.Expr, t); err != nil {
 				return nil, err
 			}
+			clause.to = enterBranch(ctx)
+			ranges = append(ranges, clause)
 		}
 		unwatchClauses()
-		checkClauseWrites(watch, clauseWatch, from, enterBranch(ctx))
+		relayEmits(watch, ranges)
+		checkClauseWrites(watch, clauseWatch, from, ranges)
 		h.SetInferredType(t)
 		return t, nil
 	})

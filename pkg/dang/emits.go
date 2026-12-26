@@ -220,13 +220,23 @@ func rowWant(row []hm.Type, key *Type) hm.Type {
 	return nil
 }
 
+func rowKeys(row []hm.Type) []*Type {
+	var keys []*Type
+	for _, t := range row {
+		if key, ok := emitKey(t); ok {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
 // routeEmit routes el outward from sc, reporting where it can't go.
 func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 	for ; sc != nil; sc = sc.parent {
 		switch sc.kind {
 		case esHandler:
 			if c, ok := sc.open[el.key]; ok {
-				sc.watch.noteEmit()
+				sc.watch.noteEmit(el.key)
 				c.takeOpen(el, report)
 				return
 			}
@@ -234,7 +244,7 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 			if !ok {
 				continue
 			}
-			sc.watch.noteEmit()
+			sc.watch.noteEmit(el.key)
 			if !emitFits(el.typ, want) {
 				report(el.node, fmt.Sprintf("%s but the enclosing handler takes %s; handle %s separately, closer in",
 					el.subject(), el.show(want), el.show(el.typ)))
@@ -301,6 +311,31 @@ func emitTarget(sc *emitScope, key *Type) hm.Type {
 			}
 			// A block argument's row is routed where the call receiving it
 			// is: the code around it.
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// rowOwner returns the body of the function whose declared row a value with
+// the given key, emitted at ctx, leaves through, or nil when it's handled
+// first.
+func rowOwner(ctx context.Context, key *Type) *effFrame {
+	for sc := emitScopeFrom(ctx); sc != nil; sc = sc.parent {
+		switch sc.kind {
+		case esHandler:
+			if _, ok := sc.handles[key]; ok {
+				return nil
+			}
+		case esFn:
+			if sc.hasRow {
+				return ownerFrame(effFrameFrom(ctx), sc.eff)
+			}
+			if sc.eff == nil || !sc.eff.block {
+				return nil
+			}
+			// A block's row is routed where the call receiving it is.
 		default:
 			return nil
 		}
@@ -404,6 +439,7 @@ func (s *effectSolver) emitError(node Node, msg string) {
 // routeDirect routes an `emit` of type t at node.
 func routeDirect(ctx context.Context, env hm.Env, key *Type, t hm.Type, node Node) error {
 	var errs []error
+	noteRowEmit(ctx, node, key)
 	routeEmit(emitScopeFrom(ctx), emitElem{key: key, typ: t, node: node, env: env}, emitReporter(ctx, &errs))
 	if len(errs) > 0 {
 		return errs[0]
@@ -426,6 +462,7 @@ func absorbEmits(ctx context.Context, env hm.Env, ft *hm.FunctionType, node Node
 		name = eff.name
 	}
 	if row := ft.Emits(); row != nil {
+		noteRowEmit(ctx, node, rowKeys(row)...)
 		for _, t := range row {
 			if key, ok := emitKey(t); ok {
 				routeEmit(at, emitElem{key: key, typ: emitRowType(t), via: name, node: node, env: env}, report)

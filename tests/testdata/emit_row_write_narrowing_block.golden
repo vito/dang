@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m `y` is checked for null outside this block, but the block may set it to null (by emitting at line 25, which may run its caller's handle clause), so it may be null here when the block runs again; check it inside the block
+  [2m[34m--> errors/emit_row_write_narrowing_block.dang:24:14[0m
+ [2m    |[0m
+ [2m 22 |     if (y != null) {[0m
+ [2m 23 |       [1, 2].each { i =>[0m
+ [2m[34m[1m 24 | [0m        n += y.length
+[2m                    [31m^[0m
+ [2m 25 |         emit Log("a")[0m
+ [2m 26 |       }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `y` is checked for null outside callback `a`, but callback `b` may set it to null first; check it inside the callback or capture the checked value with let
+  [2m[34m--> errors/emit_row_write_narrowing_block.dang:39:14[0m
+ [2m    |[0m
+ [2m 37 |   let go: Int! emits Log {[0m
+ [2m 38 |     if (y == null) { return 0 }[0m
+ [2m[34m[1m 39 | [0m    two(a: { y.length }) { work }
+[2m                    [31m^[0m
+ [2m 40 |   }[0m
+ [2m 41 |   go handle {[0m
+ [2m    |[0m
+
