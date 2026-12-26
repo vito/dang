@@ -493,6 +493,14 @@ Gotchas:
   function value's `IsAutoCallable` only asks whether it *can* run without
   arguments (`needsArgument`): the type it was read as, not its own, said
   whether to call it.
+- Function-typed parameters' effects differ between equal types too, so
+  `hm.JoinCallRules` joins them (`hm.JoinableEffect`): `joinedEffect` lists the
+  alternatives, and `effectArg` binds an argument to each
+  (`paramEffectsOf`), so it must do for all, whichever came first. Generic
+  instances are interned by them as well (`paramEffectKey`). A held `&f` gets
+  a variable of its own beside f's (`FunctionRef.withSlotEffects`), which
+  `noteReplaced` ties to whatever is assigned or passed over it, so that
+  counts for calls of what's held there and not of f.
 - What a parameter with a default takes is in its type, for functions, methods
   and constructors alike: `paramSignatureType` makes a `T!` a `T`, and an `a` or
   `a!` an `a?`, in the signature, since leaving it out or passing null selects

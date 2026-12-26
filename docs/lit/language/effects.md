@@ -214,6 +214,30 @@ a block passed to a function that stores it (see [#impure-closures]):
 let later = &work
 ```
 
+Whatever may be one of several functions counts as storing its block if any of
+them does, whichever comes first:
+
+```dang-failure
+type Button {
+  click(n: Int!): Int! { n }
+
+  onClick(&f(n: Int!): Int!): Button! {
+    self.click = &f
+    self
+  }
+
+  press(&f(n: Int!): Int!): Button! {
+    f(1)
+    self
+  }
+}
+
+wire(button: Button!, now: Boolean!): Button! {
+  let on = if (now) { &button.press } else { &button.onClick }
+  on { n => work(n) } handle { l: Log! => print(l.msg) }
+}
+```
+
 A function known only by its signature, an interface's method or a block
 parameter that takes a block itself, may turn out to store what it's passed,
 so that can't emit either: handle it inside the block.
@@ -264,6 +288,8 @@ a `{{ }}` field, which runs concurrently with the others (see
 - a method replaced by another module (`x.go = &store`) with one that stores
   its block isn't seen where its own module passes it a block that emits: that
   emit fails when it runs, saying nothing handles it
+- nor is an interface's method that stores a value of any type (`put(x: a)`)
+  when it's passed a function that emits: calling that later fails the same way
 - handlers match a value by its type constructor, not its type arguments, so
   a row or a `handle` takes one type per type constructor: `emits Cmd[A!] |
   Cmd[B!]` is an error (`emits A.Note | B.Note`, two modules' types of one
