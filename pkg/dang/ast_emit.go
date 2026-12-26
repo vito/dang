@@ -231,6 +231,13 @@ func (h *HandleExpr) inferClausePattern(ctx context.Context, env hm.Env, fresh h
 		return ok && (typeFitsByOrigin(hm.NonNull(leaf), p.typ) || typeFitsByOrigin(p.typ, hm.NonNull(leaf)) || mayHoldOrigin(mod, unwrapNonNull(p.typ).(*Type)))
 	}))
 	if !reached {
+		key, _ := emitKey(p.typ)
+		for _, earlier := range prior {
+			if k, ok := emitKey(earlier.matchType); ok && k == key {
+				return NewInferError(fmt.Errorf("the clause `%s: %s` never runs: values don't carry their type arguments, so `%s: %s` is this handler's clause for every %s; handle %s separately, closer in",
+					c.Binding, c.patternSource(), earlier.Binding, earlier.patternSource(), showEmit(spelledIn(env, key)), c.patternSource()), c.patternNode())
+			}
+		}
 		what := "nothing"
 		if emitted != nil {
 			what = "only " + spelledIn(env, emitted).String()

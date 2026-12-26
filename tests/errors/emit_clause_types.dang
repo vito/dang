@@ -61,6 +61,21 @@ let never: Int! {
   }
 }
 
+let texts: Int! emits Box[String!]! {
+  emit Box("a")
+  1
+}
+
+let instances: Int! {
+  {
+    work
+    texts
+  } handle {
+    b: Box[Int!]! => print(b.item)
+    t: Box[String!]! => print(t.item)
+  }
+}
+
 # Nothing inside comes back to the handle's own clauses.
 let own: Int! emits Tick! {
   work handle {

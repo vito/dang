@@ -1,4 +1,4 @@
-7 inference errors:
+8 inference errors:
 
 Error 1:
 [1m[31mError:[0m a type pattern is the non-null type its arm binds: write `l: Log! =>`
@@ -79,14 +79,27 @@ Error 6:
 
 
 Error 7:
-[1m[31mError:[0m the handled code emits only Log! | Box[Int!]! here, so the clause `t: Tick!` never runs: what a function calls emits goes no further unless the function declares it (`emits Tick!`), and what a block parameter emits goes to the handlers where the block is written
-  [2m[34m--> errors/emit_clause_types.dang:68:8[0m
+[1m[31mError:[0m the clause `t: Box[String!]!` never runs: values don't carry their type arguments, so `b: Box[Int!]!` is this handler's clause for every Box; handle Box[String!]! separately, closer in
+  [2m[34m--> errors/emit_clause_types.dang:75:8[0m
  [2m    |[0m
- [2m 66 |   work handle {[0m
- [2m 67 |     l: Log! => emit Tick(1)[0m
- [2m[34m[1m 68 | [0m    t: Tick! => print(t.n)
+ [2m 73 |   } handle {[0m
+ [2m 74 |     b: Box[Int!]! => print(b.item)[0m
+ [2m[34m[1m 75 | [0m    t: Box[String!]! => print(t.item)
+[2m              [31m^^^^^^^^^^^^^[0m
+ [2m 76 |   }[0m
+ [2m 77 | }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m the handled code emits only Log! | Box[Int!]! here, so the clause `t: Tick!` never runs: what a function calls emits goes no further unless the function declares it (`emits Tick!`), and what a block parameter emits goes to the handlers where the block is written
+  [2m[34m--> errors/emit_clause_types.dang:83:8[0m
+ [2m    |[0m
+ [2m 81 |   work handle {[0m
+ [2m 82 |     l: Log! => emit Tick(1)[0m
+ [2m[34m[1m 83 | [0m    t: Tick! => print(t.n)
 [2m              [31m^^^^[0m
- [2m 69 |   }[0m
- [2m 70 | }[0m
+ [2m 84 |   }[0m
+ [2m 85 | }[0m
  [2m    |[0m
 
