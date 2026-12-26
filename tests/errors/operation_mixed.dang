@@ -1,0 +1,42 @@
+# A query and a mutation join as any two types do, and neither run nor send takes
+# what may be the other: a value of both is narrowed with `case` first. One that
+# nothing does anything with is still dropped.
+import Test
+
+pick(write: Boolean!): Int! {
+  let op = if (write) {
+    GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  } else {
+    GraphQL.query { hello(name: "ann") }
+  }
+  GraphQL.run(op)
+  GraphQL.send(op)
+  1
+}
+
+narrowed(write: Boolean!): Boolean! {
+  let op = if (write) {
+    GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  } else {
+    GraphQL.query { hello(name: "ann") }
+  }
+  case (op) {
+    m: GraphQL.Mutation[Boolean!]! => GraphQL.run(m)
+    q: GraphQL.Query[String!]! => true
+  }
+}
+
+unread(write: Boolean!): Int! {
+  let op = if (write) {
+    GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  } else {
+    GraphQL.query { hello(name: "ann") }
+  }
+  1
+}
+
+# Nothing says what a list of both is for.
+let both = [
+  GraphQL.query { hello(name: "ann") },
+  GraphQL.mutation { Mutation.deleteUser(id: "User:1") },
+]

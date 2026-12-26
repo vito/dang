@@ -1,0 +1,121 @@
+# What a selection from a Dang list of GraphQL lists records its lists hold.
+# `case` picks a list's arm by what it recorded, so each list must record the
+# type the checker gave it at its own depth, whatever it holds. The host answers
+# every request with one response (see TestListSelection).
+#
+# No list goes through a function here: an argument's lists record the types its
+# parameter declares, which would hide what the selection recorded.
+import Test
+
+# --- lists of [User!]!: ann's friends are [ann, bo], mine are []
+
+let mapped = ["x"].map { n => user(name: n)!.friends }.{{name}}
+let inside = ["x"].map { n => user(name: n)!.friends.{{name}} }
+# An empty list has no elements to tell by, only the type it recorded.
+let literal = [users, me.friends, users].{{name}}
+# One level deeper: Dang lists of lists of GraphQL lists, and of GraphQL lists
+# of lists. teams is [[ann], []].
+let cubes = [[[users, me.friends], []].{{name}}, [teams, teams].{{name}}]
+# Selected inside another selection: of a Dang record's field, and of a GraphQL
+# object's.
+let held = {{rows: [users, me.friends]}}.{{rows.{{name}}}}
+let circles = [users, me.friends].{{friends.{{name}}}}
+
+let selections = [
+  mapped,
+  inside,
+  literal,
+  cubes[0]!.flatMap { rows => rows },
+  cubes[1]!.flatMap { rows => rows },
+  held.rows,
+  circles.flatMap { us => us.map { u => u.friends } },
+  # These select from one GraphQL list, so start at the selection's own type.
+  [users.{{name}}],
+  teams.{{name}},
+]
+
+let expected = [
+  ["ann+bo"],
+  ["ann+bo"],
+  ["ann+bo", "", "ann+bo"],
+  ["ann+bo", ""],
+  ["ann", "", "ann", ""],
+  ["ann+bo", ""],
+  ["cy", ""],
+  ["ann+bo"],
+  ["ann", ""],
+]
+
+# The rescues never fire: they give the operand a type both arms fit.
+let deeper = [[{{name: "none"}}]]
+
+let flatFirst = selections.map { rows =>
+  rows.map { row =>
+    case (row rescue deeper) {
+      flat: [{{name: String!}}!]! => flat.map { u => u.name }.join("+")
+      deep: [[{{name: String!}}!]!]! => "a list of lists"
+    }
+  }
+}
+assert { flatFirst == expected }
+
+let deepFirst = selections.map { rows =>
+  rows.map { row =>
+    case (row rescue deeper) {
+      deep: [[{{name: String!}}!]!]! => "a list of lists"
+      flat: [{{name: String!}}!]! => flat.map { u => u.name }.join("+")
+    }
+  }
+}
+assert { deepFirst == expected }
+
+# --- the lists around them
+
+let outer = (selections + cubes[0]! + cubes[1]!).map { rows =>
+  case (rows rescue [deeper]) {
+    deeper: [[[{{name: String!}}!]!]!]! => "deeper"
+    deep: [[{{name: String!}}!]!]! => "deep"
+  }
+}
+assert { outer.uniq == ["deep"] }
+
+let none = [users].filter { us => false }.{{name}}
+let noneKind = case (none rescue [deeper]) {
+  deeper: [[[{{name: String!}}!]!]!]! => "deeper"
+  deep: [[{{name: String!}}!]!]! => "deep"
+}
+assert { noneKind == "deep" }
+
+# --- nulls: looseUsers is [null, ann], maybeUsers a null list and noUsers an
+# empty one. maybe is null, so its pals are no list, rather than an empty one.
+
+let loose = [
+  [looseUsers, maybeUsers, noUsers].{{name}},
+  [looseUsers.{{name}}, maybeUsers.{{name}}, noUsers.{{name}}],
+  ["x"].map { n => maybe.pals }.{{name}},
+]
+let looseKinds = loose.map { rows =>
+  rows.map { row =>
+    case (row rescue deeper) {
+      null => "null"
+      deep: [[{{name: String!}}]]! => "a list of lists"
+      sure: [{{name: String!}}!]! => "a list without nulls"
+      flat: [{{name: String!}}]! => flat.map { u => u.name ?? "null" }.join("+")
+      else => "else"
+    }
+  }
+}
+assert { looseKinds == [["null+ann", "null", ""], ["null+ann", "null", ""], ["null"]] }
+
+# --- a wrongly shaped response is refused all the same
+
+refused(&select: [[{{name: String!}}!]!]!): String! {
+  toString(select) rescue {
+    e: Error! => e.message
+  }
+}
+
+assert { refused { [users, brokenUsers].{{name}} } == "brokenUsers[1]: expected object, got array" }
+assert { refused { [users, nullUsers].{{name}} } == "nullUsers[0]: null is not allowed for User!" }
+
+print("every list recorded its own element type")

@@ -1,0 +1,30 @@
+directive @expectedType(name: String!) on ARGUMENT_DEFINITION | FIELD_DEFINITION
+
+type Query {
+  me: User!
+  favorite: Node!
+  loadedID: ID! @expectedType(name: "User")
+  user(id: ID!): User
+  greeting(user: ID! @expectedType(name: "User")): String!
+  greetings(users: [ID!]! @expectedType(name: "User")): [String!]!
+  maybeGreeting(user: ID @expectedType(name: "User")): String!
+  maybeGrid(users: [[ID!]] @expectedType(name: "User")): String!
+  label(node: ID! @expectedType(name: "Node")): String!
+}
+
+type Mutation {
+  greet(user: ID! @expectedType(name: "User")): String!
+  greetAll(users: [ID!]! @expectedType(name: "User")): [String!]!
+  touch(node: ID! @expectedType(name: "Node")): String!
+  maybeGreet(user: ID @expectedType(name: "User")): String!
+  remove(id: ID!): Boolean!
+}
+
+interface Node {
+  id: ID!
+}
+
+type User implements Node {
+  id: ID!
+  name: String!
+}

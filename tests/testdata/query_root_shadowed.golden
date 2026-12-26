@@ -1,0 +1,105 @@
+8 inference errors:
+
+Error 1:
+[1m[31mError:[0m primaryUser is a Test.User here, not the root field of that name, which it shadows: a query block selects from the import's root fields, Test.primaryUser
+  [2m[34m--> errors/query_root_shadowed.dang:26:33[0m
+ [2m    |[0m
+ [2m 24 | [0m
+ [2m 25 |   name: String! {[0m
+ [2m[34m[1m 26 | [0m    GraphQL.run(GraphQL.query { primaryUser.name })
+[2m                                       [31m^^^^^^^^^^^[0m
+ [2m 27 |   }[0m
+ [2m 28 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m primaryUser is a Test.User here, not the root field of that name, which it shadows: a query block selects from the import's root fields, Test.primaryUser
+  [2m[34m--> errors/query_root_shadowed.dang:6:31[0m
+ [2m    |[0m
+ [2m  4 | [0m
+ [2m  5 | param(primaryUser: User!): String! {[0m
+ [2m[34m[1m  6 | [0m  GraphQL.run(GraphQL.query { primaryUser.name })
+[2m                                     [31m^^^^^^^^^^^[0m
+ [2m  7 | }[0m
+ [2m  8 | [0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m primaryUser is a Test.User here, not the root field of that name, which it shadows: a query block selects from the import's root fields, Test.primaryUser
+  [2m[34m--> errors/query_root_shadowed.dang:10:31[0m
+ [2m    |[0m
+ [2m  8 | [0m
+ [2m  9 | selected(primaryUser: User!): String! {[0m
+ [2m[34m[1m 10 | [0m  GraphQL.run(GraphQL.query { primaryUser.{{name}} }).name
+[2m                                     [31m^^^^^^^^^^^[0m
+ [2m 11 | }[0m
+ [2m 12 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m primaryUser is a Test.User here, not the root field of that name, which it shadows: a query block selects from the import's root fields, Test.primaryUser
+  [2m[34m--> errors/query_root_shadowed.dang:14:38[0m
+ [2m    |[0m
+ [2m 12 | [0m
+ [2m 13 | recorded(primaryUser: User!): String! {[0m
+ [2m[34m[1m 14 | [0m  GraphQL.run(GraphQL.query { {{who: primaryUser.{{name}}}} }).who.name
+[2m                                            [31m^^^^^^^^^^^[0m
+ [2m 15 | }[0m
+ [2m 16 | [0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m primaryUser is a Test.User here, not the root field of that name, which it shadows: a query block selects from the import's root fields, Test.primaryUser
+  [2m[34m--> errors/query_root_shadowed.dang:19:31[0m
+ [2m    |[0m
+ [2m 17 | local: String! {[0m
+ [2m 18 |   let primaryUser = secondaryUser[0m
+ [2m[34m[1m 19 | [0m  GraphQL.run(GraphQL.query { primaryUser.name })
+[2m                                     [31m^^^^^^^^^^^[0m
+ [2m 20 | }[0m
+ [2m 21 | [0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m user is a Test.User here, not the root field of that name, which it shadows: a query block selects from the import's root fields, Test.user
+  [2m[34m--> errors/query_root_shadowed.dang:31:31[0m
+ [2m    |[0m
+ [2m 29 | [0m
+ [2m 30 | called(&user(id: ID!): User!): String! {[0m
+ [2m[34m[1m 31 | [0m  GraphQL.run(GraphQL.query { user(id: "User:1").name })
+[2m                                     [31m^^^^[0m
+ [2m 32 | }[0m
+ [2m 33 | [0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m hello is not a root field of a GraphQL import: a query block selects from the import's root fields
+  [2m[34m--> errors/query_root_shadowed.dang:35:31[0m
+ [2m    |[0m
+ [2m 33 | [0m
+ [2m 34 | leaf(hello: String!): String! {[0m
+ [2m[34m[1m 35 | [0m  GraphQL.run(GraphQL.query { hello })
+[2m                                     [31m^^^^^[0m
+ [2m 36 | }[0m
+ [2m 37 | [0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m primaryUser is not a field of a GraphQL import's Mutation: a mutation block selects from the import's Mutation
+  [2m[34m--> errors/query_root_shadowed.dang:39:35[0m
+ [2m    |[0m
+ [2m 37 | [0m
+ [2m 38 | mutated(primaryUser: User!): String! {[0m
+ [2m[34m[1m 39 | [0m  GraphQL.send(GraphQL.mutation { primaryUser.name })
+[2m                                         [31m^^^^^^^^^^^[0m
+ [2m 40 | }[0m
+ [2m 41 | [0m
+ [2m    |[0m
+

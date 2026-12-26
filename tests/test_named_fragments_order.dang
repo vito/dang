@@ -446,4 +446,62 @@ fragment Shape on Box3 {{h}}
 assert { InlineCell(Box3(3).{{h}}).value.h == 3 }
 assert { ShapedCell(Box3(4).{{h}}).value.h == 4 }
 
+# Whether a record holds a GraphQL operation, which neither text nor JSON may
+# show, == compare nor an `if` join with another kind, is up to its fields too:
+# none of them needs the fields known where the record is.
+type ShowsRecord {
+  text: String! { toString(shownPost) }
+
+  interpolated: String! { "${shownPost}!" }
+
+  json: String! { toString(JSON.encode(shownPost)) }
+
+  held: String! { toString(ShownHolder(shownPost).bits) }
+
+  same: Boolean! { ShownHolder(shownPost) == ShownHolder(shownPost) }
+
+  joined(b: Boolean!): String! { toString(if (b) { shownPost } else { 1 }) }
+
+  matched(n: Int!): String! {
+    toString(
+      case (n) {
+        1 => shownPost
+        else => "none"
+      },
+    )
+  }
+
+  rescued: String! {
+    toString(shownPost rescue {
+      err: Error! => err.message
+    })
+  }
+}
+
+type ShownHolder {
+  bits: Shown!
+}
+
+type ShownSize {
+  pub words = 1 + 1
+}
+
+let shownSize = ShownSize
+
+fragment Shown on Titled {{short: excerpt(shownSize.words)}}
+
+let shownPost: Shown! { titled.{{...Shown}} }
+
+let shownText = toString(shownPost)
+assert { ShowsRecord.text == shownText }
+assert { ShowsRecord.interpolated == shownText + "!" }
+assert { ShowsRecord.json == toString(JSON.encode(shownPost)) }
+assert { ShowsRecord.same }
+assert { ShowsRecord.held == shownText }
+assert { ShowsRecord.joined(true) == shownText }
+assert { ShowsRecord.joined(false) == "1" }
+assert { ShowsRecord.matched(1) == shownText }
+assert { ShowsRecord.matched(2) == "none" }
+assert { ShowsRecord.rescued == shownText }
+
 print("named fragment order tests passed!")

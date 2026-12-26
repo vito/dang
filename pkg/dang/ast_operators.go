@@ -1618,7 +1618,18 @@ type NonNullAssert struct {
 	// function it holds at runtime takes no required arguments, as one
 	// accepting more than its static type may) and doesn't escape.
 	Callee bool
+
+	// selectedThrough marks an assertion selected from (`x!.f`,
+	// `x!.{{ … }}`): see markSelectedThrough.
+	//
+	// Selected from, an assertion of a mutation's object, `Mutation.f(x)!.id`,
+	// is a part of the mutation's chain: the object can't be held to assert it
+	// (held_mutation.go), so the one request the selection after it sends
+	// does, where the response has the object (see GraphQLValue.assert).
+	selectedThrough bool
 }
+
+var errNonNullAssertion = errors.New("non-null assertion failed: value is null")
 
 var _ Node = (*NonNullAssert)(nil)
 var _ Evaluator = (*NonNullAssert)(nil)
@@ -1630,7 +1641,22 @@ func (n *NonNullAssert) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 		if n.Callee {
 			t, err = inferNodeWithoutAutoCall(withAllowedFn(ctx, unwrapGrouped(n.Expr)), env, fresh, n.Expr)
 		} else {
-			t, err = n.Expr.Infer(ctx, env, fresh)
+			exprCtx := ctx
+			// Selected from, the `!` may be inside a mutation's chain, which
+			// then goes on from its operand: so it does, until the operand
+			// turns out not to start at a Mutation. A query's object is
+			// asserted where the `!` is, by the null probe.
+			chain := n.selectedThrough && !inQueryBlock(ctx)
+			if chain {
+				markSelectedThrough(n.Expr)
+			} else {
+				// `Mutation.f(…)!` asserts a mutation's object.
+				exprCtx = withAssertedHeld(ctx, n.Expr)
+			}
+			t, err = n.Expr.Infer(exprCtx, env, fresh)
+			if chain && !(err == nil && startsAtMutation(n.Expr) && !isGraphQLData(t) && !endsMutation(n.Expr)) {
+				unmarkSelectedThrough(n.Expr)
+			}
 		}
 		if err != nil {
 			return nil, err
@@ -1671,7 +1697,11 @@ func (n *NonNullAssert) Eval(ctx context.Context, scope ValueScope) (Value, erro
 		}
 
 		if _, isNull := val.(NullValue); isNull {
-			return nil, fmt.Errorf("non-null assertion failed: value is null")
+			return nil, errNonNullAssertion
+		}
+		if g, ok := val.(GraphQLValue); ok && g.IsMutation {
+			// Not sent yet: the request that the chain ends in finds out.
+			return g.assert(func() error { return CreateEvalError(ctx, errNonNullAssertion, n) }), nil
 		}
 
 		return val, nil

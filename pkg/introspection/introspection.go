@@ -237,6 +237,20 @@ func (r TypeRef) IsObject() bool {
 	return false
 }
 
+// IsComposite reports whether r is an object, interface or union: a type whose
+// fields are selected, rather than a leaf or a list.
+func (r TypeRef) IsComposite() bool {
+	ref := r
+	if r.Kind == TypeKindNonNull {
+		ref = *ref.OfType
+	}
+	switch ref.Kind {
+	case TypeKindObject, TypeKindInterface, TypeKindUnion:
+		return true
+	}
+	return false
+}
+
 func (r TypeRef) IsList() bool {
 	ref := r
 	if r.Kind == TypeKindNonNull {

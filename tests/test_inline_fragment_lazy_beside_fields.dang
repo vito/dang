@@ -1,11 +1,12 @@
-# A fragment without fields narrows a value on its own: beside fragments
+# A fragment without fields narrows one object on its own: beside fragments
 # that select fields, it would make data to select from later, which data
-# can't be, so the selection raises rather than running.
+# can't be, so the selection raises rather than running. (On a list it is a
+# compile error: see errors/graphql_list_fragment_without_fields.)
 
 import Test
 
 let msg = {
-  search(query: "First").{{
+  node(id: "Post:1").{{
     ... on User {{ name }}
     ... on Post
   }}

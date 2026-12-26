@@ -462,8 +462,9 @@ func unreadyDifference(have, want hm.Type) []*FragmentDecl {
 	return unready
 }
 
-// recordsIn reports whether t is made of any anonymous record, and lists the
-// fragments' records it is made of whose fields aren't known.
+// recordsIn reports whether t is made of any anonymous record, or projection,
+// which a fragment's record may be the same type as (see sameProjection), and
+// lists the fragments' records it is made of whose fields aren't known.
 func recordsIn(t hm.Type) (found bool, unready []*Type) {
 	seen := map[*Type]bool{}
 	var walk func(t hm.Type)
@@ -476,7 +477,7 @@ func recordsIn(t hm.Type) (found bool, unready []*Type) {
 				return
 			}
 			seen[mod] = true
-			found = found || mod.record
+			found = found || mod.record || mod.Canonical != nil
 			if mod.awaitsFields() {
 				unready = append(unready, mod)
 			}
@@ -694,6 +695,49 @@ func selectionElemType(t hm.Type) hm.Type {
 	}
 }
 
+// sameProjection reports whether a and b, one of them named, are the same
+// projection of a GraphQL type: what inline fragments select of a member of
+// a union, which a fragment's name may stand for too. Each selection makes
+// projections of its own, so they are compared by what they hold: two of
+// one type selecting the same fields, of the same types, are one type, and
+// so is one and the fragment whose fields it selected (`case (n) { pr:
+// PullRequest! => shape(pr) }`, `shape(pr: PRBits!)`), as are two unions of
+// such projections of one union.
+func sameProjection(a, b *Type) bool {
+	switch {
+	case a.Canonical != nil && b.Canonical != nil:
+		return canonicalModule(a) == canonicalModule(b) && hm.EqIgnoringIDs(a.AsRecord(), b.AsRecord())
+	case a.Canonical != nil && b.fragment != nil && b.Named == "":
+		return projectsCondition(a, b.fragment) && hm.EqIgnoringIDs(a.AsRecord(), b.AsRecord())
+	case b.Canonical != nil && a.fragment != nil && a.Named == "":
+		return projectsCondition(b, a.fragment) && hm.EqIgnoringIDs(a.AsRecord(), b.AsRecord())
+	case a.narrowedFrom != nil && b.narrowedFrom != nil:
+		if a.narrowedFrom.Named != b.narrowedFrom.Named || a.narrowedFrom.SourceSchema != b.narrowedFrom.SourceSchema {
+			return false
+		}
+		am, bm := a.GetMembers(), b.GetMembers()
+		if len(am) != len(bm) {
+			return false
+		}
+		for i := range am {
+			x, xok := am[i].(*Type)
+			y, yok := bm[i].(*Type)
+			if !xok || !yok || x.Named != y.Named || !x.Eq(y) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// projectsCondition reports whether p, a projection, is of the type frag's
+// name is a projection of, its condition: a fragment on User doesn't stand
+// for a Post's data, however alike their fields.
+func projectsCondition(p *Type, frag *FragmentDecl) bool {
+	return frag.Condition != nil && canonicalModule(p) == canonicalModule(frag.Condition)
+}
+
 // RecordString shows the record the fragment's name stands for, its fields
 // in the order selected.
 func (f *FragmentDecl) RecordString() string {
@@ -850,21 +894,27 @@ func (f *FieldSelection) errorNode() SourceLocatable {
 	return f
 }
 
-// fieldInferError locates an error inferring the field: at the field, or
-// for a copy of a fragment's field, at the spread it comes through, naming
-// the fragment.
+// fieldInferError locates an error inferring the field (see itemInferError).
 func fieldInferError(err error, f *FieldSelection) error {
-	if f.origin == nil || isPoisoned(err) || isArgumentCycle(err) {
+	return itemInferError(err, f, f.origin)
+}
+
+// itemInferError locates an error inferring item, a field or inline fragment
+// of a selection: at the item, or for a copy of one in a named fragment's
+// body, whose origin is set, at the spread it comes through, naming the
+// fragment.
+func itemInferError(err error, item SelectionItem, origin *spreadOrigin) error {
+	if origin == nil || isPoisoned(err) || isArgumentCycle(err) {
 		// A cycle is wrong where its spread is written, not here.
-		return WrapInferError(err, f)
+		return WrapInferError(err, item)
 	}
 	inner := err
 	var ie *InferError
 	if errors.As(err, &ie) {
 		inner = ie.Inner
 	}
-	fragment := f.origin.fragment
-	inner = fmt.Errorf("fragment %s: %w (at %s)", fragment.Name.Name, inner, shortLoc(f.Loc))
+	fragment := origin.fragment
+	inner = fmt.Errorf("fragment %s: %w (at %s)", fragment.Name.Name, inner, shortLoc(item.GetSourceLocation()))
 	if fragment.waitsFor != nil && !fragment.failed && fragment.Alias.awaitsFields() {
 		// What its body reads may have no type here only.
 		var unready *unreadyFragmentError
@@ -873,7 +923,7 @@ func fieldInferError(err error, f *FieldSelection) error {
 			inner = unready
 		}
 	}
-	return NewInferError(inner, f.origin.root())
+	return NewInferError(inner, origin.root())
 }
 
 // setMergedTypes gives the fields a merged field stands for its type, for
@@ -1093,6 +1143,7 @@ func (x *fragmentExpander) inlineFragment(fr *InlineFragment, origin *spreadOrig
 	if origin != nil {
 		c := *fr
 		c.Inferred = nil
+		c.origin = origin
 		nf = &c
 	}
 	if len(items) == 0 {

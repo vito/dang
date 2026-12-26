@@ -1,0 +1,7 @@
+# A mutation's object result stored in a list is held.
+
+import Test
+
+let made = [Mutation.createUser(input: {{name: "Ada", email: "ada@example.com"}})]
+
+print(made.length)

@@ -1,0 +1,88 @@
+# A query or mutation block's arguments are data. A GraphQL handle, which an
+# ID argument the schema reads as an object (@expectedType) takes, would have
+# to be fetched to describe the request. Each error is at the argument.
+
+import Test
+
+let ann = me
+let both = [ann, me]
+let known: ID! = "User:1"
+
+let single = GraphQL.query { greeting(user: ann) }
+
+let list = GraphQL.query { greetings(users: both) }
+
+let node = GraphQL.query { label(node: favorite) }
+
+# Even a handle that was loaded by its ID
+let loaded = loadedID
+let byID = GraphQL.query { greeting(user: loaded) }
+
+# Whatever expression makes it
+let chosen = GraphQL.query { greeting(user: if (both.length > 1) { ann } else { loaded }) }
+let fallback = GraphQL.query { greeting(user: both[0] ?? ann) }
+
+# In a fragment, at its argument there
+fragment Greeting on Query {{hello: greeting(user: ann)}}
+let spread = GraphQL.query { Test.{{...Greeting}} }
+
+let changed = GraphQL.mutation { Mutation.greet(user: ann) }
+
+let changedAll = GraphQL.mutation { Mutation.greetAll(users: both) }
+
+let changedNode = GraphQL.mutation { Mutation.{{touched: touch(node: favorite)}} }
+
+let maybe: User = null
+let changedMaybe = GraphQL.mutation { Mutation.maybeGreet(user: maybe) }
+
+# Reading a handle's ID in a block queries, as any other read there does
+let readID = GraphQL.query { user(id: ann.id).{{name}} }
+
+# Data is fine, plain IDs and null included, and so is a handle in a call
+let fine = GraphQL.query { user(id: known).{{name}} }
+let fineToo = GraphQL.mutation { Mutation.{{remove(id: known), maybeGreet(user: null)}} }
+
+called: String! { greeting(user: ann) }
+
+# A binding declared null or [] holds nothing yet, but may by the next time the
+# block is evaluated: it is the type its uses give it, as if annotated
+documents: [String!]! {
+  let last = null
+  let seen = []
+  let deep = []
+  let read = [ann].map { u =>
+    let one = GraphQL.query { maybeGreeting(user: last) }
+    let all = GraphQL.mutation { Mutation.greetAll(users: seen) }
+    let nested = GraphQL.query { maybeGrid(users: deep) }
+    last = u
+    seen += [u]
+    deep += [[u]]
+    one.document + all.document + nested.document
+  }
+  read
+}
+
+# As may one nothing is ever assigned to
+let never = null
+let unassigned = GraphQL.query { maybeGreeting(user: never) }
+
+# Written as null or [], an argument holds no handle
+let empty = GraphQL.query {
+  {{
+    a: greetings(users: []),
+    b: maybeGrid(users: null),
+    c: maybeGrid(users: [null, ([])])
+  }}
+}
+let emptyToo = GraphQL.mutation { Mutation.{{greetAll(users: []), maybeGreet(user: (null))}} }
+
+# An object declared here that implements a schema's interface is no handle, and
+# no ID either
+type Local implements Node {
+  id: ID! = "x"
+
+  owner: User! = me
+}
+
+let local = GraphQL.query { label(node: Local) }
+let localToo = GraphQL.mutation { Mutation.touch(node: Local) }

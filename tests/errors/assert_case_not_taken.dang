@@ -1,0 +1,14 @@
+# assert reads its block's result: a case that takes no value is a failed
+# assertion, as null is, and not one that must cover the rest.
+let n = 2
+
+assert {
+  case (n) {
+    2 => true
+  }
+}
+assert {
+  case (n) {
+    1 => true
+  }
+}

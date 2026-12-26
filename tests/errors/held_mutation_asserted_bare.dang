@@ -1,0 +1,8 @@
+# A `!` with no selection after it holds the mutation's result like any
+# binding of it: the selection goes after the `!`.
+
+import Test
+
+let touched = Mutation.touchNode(id: "Post:1")!
+
+print(touched.id)

@@ -1,0 +1,11 @@
+[1m[31mError:[0m non-null assertion failed: value is null
+  [2m[34m--> errors/mutation_asserted_null.dang:6:12[0m
+ [2m    |[0m
+ [2m  4 | import Test[0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0mlet boss = Mutation.updateUser(id: "User:1", input: UpdateUserInput)!.manager!.{{name}}
+[2m                  [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  7 | [0m
+ [2m  8 | print(boss.name)[0m
+ [2m    |[0m
+

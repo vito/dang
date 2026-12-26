@@ -301,7 +301,11 @@ func (d *describer) describeList(elems []Value, depth int) describeDoc {
 // computed members are behavior, not state, and are left out; a field not
 // initialized yet is `<lazy>`. A namespace (an import, a type's statics),
 // which Repr shows only by name, lists what it binds: `Name {field: ...}`.
+// A Query or a Mutation is its text (see renderOperation).
 func (d *describer) describeObject(o *Object, depth int) describeDoc {
+	if isOperationValue(o) {
+		return leafDoc(capped(renderOperation(o), d.opts.MaxString))
+	}
 	open, close := "{{", "}}"
 	name, isNamespace := objectReprName(o)
 	switch {
@@ -555,7 +559,8 @@ func (d *describer) forceGraphQL(g GraphQLValue, depth int) (describeDoc, error)
 				doc.items = append(doc.items, describeItem{key: f.Name + ": ", doc: leafDoc(errorLeaf(err))})
 				continue
 			}
-			val, err := graphQLResultToValue(r, f.TypeRef, "", g.Schema, g.TypeScope, g.Client)
+			// Keyed by the field already, so the error needn't name it.
+			val, err := graphQLResultToValue(r, f.TypeRef, "", g.Schema, g.TypeScope, g.Client, "")
 			if err != nil {
 				doc.items = append(doc.items, describeItem{key: f.Name + ": ", doc: leafDoc(errorLeaf(err))})
 				continue

@@ -3,6 +3,7 @@ package dang
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -39,6 +40,11 @@ type Coerce struct {
 	// them left them. A generic function value takes on the second, with
 	// what that check made of its own variables (see fnView).
 	handoff *typeHandoff
+
+	// argType is the type Expr was inferred to have, where it is a call's
+	// argument: not every node keeps its own (an `if`, a `??`), and the
+	// Coerce's is its Target.
+	argType hm.Type
 }
 
 // typeHandoff is the two types a value handoff's check related: the value's
@@ -804,6 +810,21 @@ func diagnoseAssignment(have, want hm.Type) error {
 			}
 		}
 	}
+	if isGraphQLOperation(haveMod) && isGraphQLOperation(wantMod) && haveMod.Origin() != wantMod.Origin() {
+		// A Query and a Mutation have the same members, and neither is the
+		// other: what takes a query may send it again.
+		if isGraphQLMutation(haveMod) {
+			return fmt.Errorf("cannot use %s as %s: a mutation is not a query, which may be sent again (refetched, cached): a mutation is sent once, by GraphQL.send or a host", have, want)
+		}
+		return fmt.Errorf("cannot use %s as %s: a query is not a mutation: a query is fetched, by GraphQL.run or a host", have, want)
+	}
+	if haveMod.Named == "" && wantMod.Kind == InputKind {
+		// A record written where the input is expected is typed as one
+		// (see ObjectLiteral.expectedInput); this one was made elsewhere,
+		// as a record of its own, which must match the input exactly.
+		return fmt.Errorf("cannot use %s as %s: %s; a record is checked as the input only where it is written as one, so write it there, or with %s(...)",
+			have, want, inputMismatch(haveMod, wantMod), wantMod.Named)
+	}
 	if len(issues) == 0 && wantMod.isStructural() && haveMod.Named != "" {
 		// An interface declared in Dang takes a type of its shape, which
 		// this one isn't, though no public field says why (see
@@ -819,8 +840,6 @@ func diagnoseAssignment(have, want hm.Type) error {
 			// Each field matches on its own here (see diagnoseRecord), so
 			// the fields must share type variables differently.
 			return fmt.Errorf("cannot use %s as %s: record fields must have exactly the same types, and these fields' types share type variables differently", have, want)
-		case haveMod.Named == "" && wantMod.Kind == InputKind:
-			return fmt.Errorf("cannot use %s as %s: a record's fields and their types must match the input's exactly, nullability included", have, want)
 		case haveMod.Named == "":
 			// Named types are nominal; a record never stands in for one.
 			return fmt.Errorf("cannot use %s as %s: a record can't stand in for %s, even with the same fields",
@@ -842,6 +861,26 @@ func diagnoseAssignment(have, want hm.Type) error {
 	}
 	haveStr, wantStr := twinStrings(have, want)
 	return fmt.Errorf("cannot use %s as %s:\n  - %s", haveStr, wantStr, strings.Join(issues, "\n  - "))
+}
+
+// inputMismatch names the first field record differs from input in.
+func inputMismatch(record, input *Type) string {
+	for name, scheme := range input.Bindings(PublicVisibility) {
+		want, _ := scheme.Type()
+		s, ok := record.LocalSchemeOf(name)
+		if !ok {
+			return fmt.Sprintf("it has no field %q", name)
+		}
+		if have, _ := s.Type(); !have.Eq(want) {
+			return fmt.Sprintf("its field %q is %s, the input's %s", name, have, want)
+		}
+	}
+	for name := range record.Bindings(PublicVisibility) {
+		if _, ok := input.LocalSchemeOf(name); !ok {
+			return fmt.Sprintf("%s has no field %q", input, name)
+		}
+	}
+	return "its fields differ from the input's"
 }
 
 // walkAssignment unwraps matched NonNull/List wrappers and, when it
@@ -1285,7 +1324,7 @@ func materializeDecoded(ctx context.Context, scope ValueScope, raw any, target h
 		}
 		val, err := decodedNumberToInt(num)
 		if err != nil {
-			return nil, materializeDeferredError(path, "expected integral number for Int, got %q", num.String())
+			return nil, materializeDeferredError(path, "%s", err)
 		}
 		return IntValue{Val: val}, nil
 	}
@@ -1813,20 +1852,33 @@ func isPrimitiveScalar(mod *Type) bool {
 	}
 }
 
+// decodedNumberToInt reads num as an Int. Its errors tell an integer an Int
+// can't hold from a number that is no integer.
 func decodedNumberToInt(num DataNumber) (int, error) {
 	rat, ok := new(big.Rat).SetString(num.String())
+	if !ok {
+		// Rat gives up on huge exponents: such a number, too big even for a
+		// Float, is an integer all the same.
+		if _, err := num.Float64(); errors.Is(err, strconv.ErrRange) {
+			return 0, intRangeError(num)
+		}
+	}
 	if !ok || !rat.IsInt() {
-		return 0, fmt.Errorf("not an integer")
+		return 0, fmt.Errorf("expected integral number for Int, got %q", num.String())
 	}
 	bigInt := rat.Num()
 	if !bigInt.IsInt64() {
-		return 0, fmt.Errorf("integer out of range")
+		return 0, intRangeError(num)
 	}
 	i64 := bigInt.Int64()
 	if int64(int(i64)) != i64 {
-		return 0, fmt.Errorf("integer out of range")
+		return 0, intRangeError(num)
 	}
 	return int(i64), nil
+}
+
+func intRangeError(num DataNumber) error {
+	return fmt.Errorf("integer %s is out of range for Int", num.String())
 }
 
 func joinFieldPath(path, field string) string {
@@ -1872,7 +1924,7 @@ func decodedKind(raw any) string {
 		return "null"
 	case string:
 		return "string"
-	case DataNumber:
+	case DataNumber, json.Number:
 		return "number"
 	case bool:
 		return "boolean"

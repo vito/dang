@@ -332,6 +332,13 @@ func (b *BuiltinBuilder) Returns(typ hm.Type) *BuiltinBuilder {
 	return b
 }
 
+// DiscardsBlock says that the function throws its block's result away without
+// reading it.
+func (b *BuiltinBuilder) DiscardsBlock() *BuiltinBuilder {
+	b.def.DiscardsBlock = true
+	return b
+}
+
 // Deprecated marks the function as deprecated. The reason is shown (alongside
 // the call site) when the function is called.
 func (b *BuiltinBuilder) Deprecated(reason string) *BuiltinBuilder {
@@ -403,6 +410,13 @@ func (b *MethodBuilder) Returns(typ hm.Type) *MethodBuilder {
 	return b
 }
 
+// DiscardsBlock says that the method throws its block's result away without
+// reading it.
+func (b *MethodBuilder) DiscardsBlock() *MethodBuilder {
+	b.def.DiscardsBlock = true
+	return b
+}
+
 // Deprecated marks the method as deprecated. The reason is shown (alongside
 // the call site) when the method is called.
 func (b *MethodBuilder) Deprecated(reason string) *MethodBuilder {
@@ -458,6 +472,12 @@ func (b *StaticMethodBuilder) Params(pairs ...any) *StaticMethodBuilder {
 	return b
 }
 
+// Block sets the expected block argument type
+func (b *StaticMethodBuilder) Block(fnType *hm.FunctionType) *StaticMethodBuilder {
+	b.def.BlockType = fnType
+	return b
+}
+
 // Returns sets the return type
 func (b *StaticMethodBuilder) Returns(typ hm.Type) *StaticMethodBuilder {
 	b.def.ReturnType = typ
@@ -498,6 +518,9 @@ type BuiltinDef struct {
 	ReturnType   hm.Type
 	Impl         func(ctx context.Context, self Value, args Args) (Value, error)
 	Doc          string
+	// DiscardsBlock says that the builtin throws its block's result away
+	// without reading it, as each does (see must_use.go).
+	DiscardsBlock bool
 	// Example is a tiny, self-contained snippet of Dang that exercises the
 	// builtin. The docs reference renders it as a pre-seeded, runnable REPL,
 	// and a test evaluates every example to keep them honest.

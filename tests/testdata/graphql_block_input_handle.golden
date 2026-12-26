@@ -1,0 +1,251 @@
+18 inference errors:
+
+Error 1:
+[1m[31mError:[0m a query block's arguments must be data, and a Test.Greeting may hold a GraphQL handle (input.user takes a Test.User), whatever this one holds: call greeting outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:11:44[0m
+ [2m    |[0m
+ [2m  9 | let captured = Greeting(user: ann, text: "hi")[0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0mlet held = GraphQL.query { greeting(input: captured) }
+[2m                                                  [31m^^^^^^^^[0m
+ [2m 12 | [0m
+ [2m 13 | let built = GraphQL.query { greeting(input: Greeting(user: ann, text: "hi")) }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m a query block's arguments must be data, and a Test.Greeting may hold a GraphQL handle (input.user takes a Test.User), whatever this one holds: call greeting outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:13:45[0m
+ [2m    |[0m
+ [2m 11 | let held = GraphQL.query { greeting(input: captured) }[0m
+ [2m 12 | [0m
+ [2m[34m[1m 13 | [0mlet built = GraphQL.query { greeting(input: Greeting(user: ann, text: "hi")) }
+[2m                                                   [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 14 | [0m
+ [2m 15 | let record = GraphQL.query { greeting(input: {{user: ann, text: "hi"}}) }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m a query block's arguments must be data, and a Test.Greeting may hold a GraphQL handle (input.user takes a Test.User), whatever this one holds: call greeting outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:15:46[0m
+ [2m    |[0m
+ [2m 13 | let built = GraphQL.query { greeting(input: Greeting(user: ann, text: "hi")) }[0m
+ [2m 14 | [0m
+ [2m[34m[1m 15 | [0mlet record = GraphQL.query { greeting(input: {{user: ann, text: "hi"}}) }
+[2m                                                    [31m^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 16 | [0m
+ [2m 17 | # With no handle in it[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m a query block's arguments must be data, and a Test.Greeting may hold a GraphQL handle (input.user takes a Test.User), whatever this one holds: call greeting outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:18:47[0m
+ [2m    |[0m
+ [2m 16 | [0m
+ [2m 17 | # With no handle in it[0m
+ [2m[34m[1m 18 | [0mlet omitted = GraphQL.query { greeting(input: Greeting(text: "hi")) }
+[2m                                                     [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 19 | let nulled = GraphQL.query { greeting(input: Greeting(user: null, text: "hi")) }[0m
+ [2m 20 | let textOnly = GraphQL.query { greeting(input: {{text: "hi"}}) }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m a query block's arguments must be data, and a Test.Greeting may hold a GraphQL handle (input.user takes a Test.User), whatever this one holds: call greeting outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:19:46[0m
+ [2m    |[0m
+ [2m 17 | # With no handle in it[0m
+ [2m 18 | let omitted = GraphQL.query { greeting(input: Greeting(text: "hi")) }[0m
+ [2m[34m[1m 19 | [0mlet nulled = GraphQL.query { greeting(input: Greeting(user: null, text: "hi")) }
+[2m                                                    [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 20 | let textOnly = GraphQL.query { greeting(input: {{text: "hi"}}) }[0m
+ [2m 21 | [0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m a query block's arguments must be data, and a Test.Greeting may hold a GraphQL handle (input.user takes a Test.User), whatever this one holds: call greeting outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:20:48[0m
+ [2m    |[0m
+ [2m 18 | let omitted = GraphQL.query { greeting(input: Greeting(text: "hi")) }[0m
+ [2m 19 | let nulled = GraphQL.query { greeting(input: Greeting(user: null, text: "hi")) }[0m
+ [2m[34m[1m 20 | [0mlet textOnly = GraphQL.query { greeting(input: {{text: "hi"}}) }
+[2m                                                      [31m^^^^^^^^^^^^^^[0m
+ [2m 21 | [0m
+ [2m 22 | let maybe: Greeting = null[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m a query block's arguments must be data, and a Test.Greeting may hold a GraphQL handle (input.user takes a Test.User), whatever this one holds: call maybeGreeting outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:23:53[0m
+ [2m    |[0m
+ [2m 21 | [0m
+ [2m 22 | let maybe: Greeting = null[0m
+ [2m[34m[1m 23 | [0mlet optional = GraphQL.query { maybeGreeting(input: maybe) }
+[2m                                                           [31m^^^^^[0m
+ [2m 24 | [0m
+ [2m 25 | # In a list, or an input within one[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m a query block's arguments must be data, and a Test.Greeting may hold a GraphQL handle (inputs.user takes a Test.User), whatever this one holds: call greetings outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:26:48[0m
+ [2m    |[0m
+ [2m 24 | [0m
+ [2m 25 | # In a list, or an input within one[0m
+ [2m[34m[1m 26 | [0mlet listed = GraphQL.query { greetings(inputs: [Greeting(text: "hi")]) }
+[2m                                                      [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 27 | let within = GraphQL.query { letter(input: Letter(title: "hi", parts: [[captured]])) }[0m
+ [2m 28 | let noParts = GraphQL.query { letter(input: {{title: "hi", parts: []}}) }[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m a query block's arguments must be data, and a Test.Letter may hold a GraphQL handle (input.parts.user takes a Test.User), whatever this one holds: call letter outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:27:44[0m
+ [2m    |[0m
+ [2m 25 | # In a list, or an input within one[0m
+ [2m 26 | let listed = GraphQL.query { greetings(inputs: [Greeting(text: "hi")]) }[0m
+ [2m[34m[1m 27 | [0mlet within = GraphQL.query { letter(input: Letter(title: "hi", parts: [[captured]])) }
+[2m                                                  [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 28 | let noParts = GraphQL.query { letter(input: {{title: "hi", parts: []}}) }[0m
+ [2m 29 | [0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m a query block's arguments must be data, and a Test.Letter may hold a GraphQL handle (input.parts.user takes a Test.User), whatever this one holds: call letter outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:28:45[0m
+ [2m    |[0m
+ [2m 26 | let listed = GraphQL.query { greetings(inputs: [Greeting(text: "hi")]) }[0m
+ [2m 27 | let within = GraphQL.query { letter(input: Letter(title: "hi", parts: [[captured]])) }[0m
+ [2m[34m[1m 28 | [0mlet noParts = GraphQL.query { letter(input: {{title: "hi", parts: []}}) }
+[2m                                                   [31m^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 29 | [0m
+ [2m 30 | # Beyond a type that holds itself[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m a query block's arguments must be data, and a Test.Filter may hold a GraphQL handle (filter.by.users takes a Test.User), whatever this one holds: call search outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:31:48[0m
+ [2m    |[0m
+ [2m 29 | [0m
+ [2m 30 | # Beyond a type that holds itself[0m
+ [2m[34m[1m 31 | [0mlet recursive = GraphQL.query { search(filter: Filter(not: Filter(text: "hi"))) }
+[2m                                                      [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 32 | [0m
+ [2m 33 | let node = GraphQL.query { owned(input: Owned(node: ann)) }[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m a query block's arguments must be data, and a Test.Owned may hold a GraphQL handle (input.node takes a Test.Node), whatever this one holds: call owned outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:33:41[0m
+ [2m    |[0m
+ [2m 31 | let recursive = GraphQL.query { search(filter: Filter(not: Filter(text: "hi"))) }[0m
+ [2m 32 | [0m
+ [2m[34m[1m 33 | [0mlet node = GraphQL.query { owned(input: Owned(node: ann)) }
+[2m                                               [31m^^^^^^^^^^^^^^^^[0m
+ [2m 34 | [0m
+ [2m 35 | fragment Hello on Query {{hello: greeting(input: captured)}}[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m a query block's arguments must be data, and a Test.Greeting may hold a GraphQL handle (input.user takes a Test.User), whatever this one holds: call greeting outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:35:50[0m
+ [2m    |[0m
+ [2m 33 | let node = GraphQL.query { owned(input: Owned(node: ann)) }[0m
+ [2m 34 | [0m
+ [2m[34m[1m 35 | [0mfragment Hello on Query {{hello: greeting(input: captured)}}
+[2m                                                        [31m^^^^^^^^[0m
+ [2m 36 | let spread = GraphQL.query { Test.{{...Hello}} }[0m
+ [2m 37 | [0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m a mutation block's arguments must be data, and a Test.Greeting may hold a GraphQL handle (input.user takes a Test.User), whatever this one holds: call greet outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:38:53[0m
+ [2m    |[0m
+ [2m 36 | let spread = GraphQL.query { Test.{{...Hello}} }[0m
+ [2m 37 | [0m
+ [2m[34m[1m 38 | [0mlet sent = GraphQL.mutation { Mutation.greet(input: captured) }
+[2m                                                           [31m^^^^^^^^[0m
+ [2m 39 | let sentRecord = GraphQL.mutation { Mutation.greet(input: {{text: "hi"}}) }[0m
+ [2m 40 | let sentAll = GraphQL.mutation { Mutation.{{all: greetAll(inputs: [captured])}} }[0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m a mutation block's arguments must be data, and a Test.Greeting may hold a GraphQL handle (input.user takes a Test.User), whatever this one holds: call greet outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:39:59[0m
+ [2m    |[0m
+ [2m 37 | [0m
+ [2m 38 | let sent = GraphQL.mutation { Mutation.greet(input: captured) }[0m
+ [2m[34m[1m 39 | [0mlet sentRecord = GraphQL.mutation { Mutation.greet(input: {{text: "hi"}}) }
+[2m                                                                 [31m^^^^^^^^^^^^^^[0m
+ [2m 40 | let sentAll = GraphQL.mutation { Mutation.{{all: greetAll(inputs: [captured])}} }[0m
+ [2m 41 | let posted = GraphQL.mutation { Mutation.post(input: Letter(title: "hi")) }[0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m a mutation block's arguments must be data, and a Test.Greeting may hold a GraphQL handle (inputs.user takes a Test.User), whatever this one holds: call greetAll outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:40:67[0m
+ [2m    |[0m
+ [2m 38 | let sent = GraphQL.mutation { Mutation.greet(input: captured) }[0m
+ [2m 39 | let sentRecord = GraphQL.mutation { Mutation.greet(input: {{text: "hi"}}) }[0m
+ [2m[34m[1m 40 | [0mlet sentAll = GraphQL.mutation { Mutation.{{all: greetAll(inputs: [captured])}} }
+[2m                                                                         [31m^^^^^^^^^^[0m
+ [2m 41 | let posted = GraphQL.mutation { Mutation.post(input: Letter(title: "hi")) }[0m
+ [2m 42 | [0m
+ [2m    |[0m
+
+
+Error 17:
+[1m[31mError:[0m a mutation block's arguments must be data, and a Test.Letter may hold a GraphQL handle (input.parts.user takes a Test.User), whatever this one holds: call post outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:41:54[0m
+ [2m    |[0m
+ [2m 39 | let sentRecord = GraphQL.mutation { Mutation.greet(input: {{text: "hi"}}) }[0m
+ [2m 40 | let sentAll = GraphQL.mutation { Mutation.{{all: greetAll(inputs: [captured])}} }[0m
+ [2m[34m[1m 41 | [0mlet posted = GraphQL.mutation { Mutation.post(input: Letter(title: "hi")) }
+[2m                                                            [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 42 | [0m
+ [2m 43 | # A binding whose uses say it is such an input[0m
+ [2m    |[0m
+
+
+Error 18:
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m a query block's arguments must be data, and a Test.Greeting may hold a GraphQL handle (input.user takes a Test.User), whatever this one holds: call maybeGreeting outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:48:52[0m
+ [2m    |[0m
+ [2m 46 |   let seen = [][0m
+ [2m 47 |   let read = [captured].map { g =>[0m
+ [2m[34m[1m 48 | [0m    let one = GraphQL.query { maybeGreeting(input: last) }
+[2m                                                          [31m^^^^[0m
+ [2m 49 |     let all = GraphQL.mutation { Mutation.greetAll(inputs: seen) }[0m
+ [2m 50 |     last = g[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m a mutation block's arguments must be data, and a Test.Greeting may hold a GraphQL handle (inputs.user takes a Test.User), whatever this one holds: call greetAll outside the block
+  [2m[34m--> errors/graphql_block_input_handle/main.dang:49:60[0m
+ [2m    |[0m
+ [2m 47 |   let read = [captured].map { g =>[0m
+ [2m 48 |     let one = GraphQL.query { maybeGreeting(input: last) }[0m
+ [2m[34m[1m 49 | [0m    let all = GraphQL.mutation { Mutation.greetAll(inputs: seen) }
+[2m                                                                  [31m^^^^[0m
+ [2m 50 |     last = g[0m
+ [2m 51 |     seen += [g][0m
+ [2m    |[0m
+

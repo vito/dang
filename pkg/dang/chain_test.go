@@ -49,11 +49,6 @@ func TestDisplayHandle(t *testing.T) {
 			want:   `<Container: container.withExec(args: …)>`,
 		},
 		{
-			name:   "mutation",
-			source: `Mutation.createContainer(name: "a")`,
-			want:   `<Container: mutation.createContainer(name: …)>`,
-		},
-		{
 			name:   "list handle",
 			source: `containers`,
 			want:   `<[Container]: containers>`,

@@ -1,0 +1,8 @@
+# The object asserted is null once the mutation has answered: the error is at
+# its `!`, not at what is selected off it.
+
+import Test
+
+let boss = Mutation.updateUser(id: "User:1", input: UpdateUserInput)!.manager!.{{name}}
+
+print(boss.name)

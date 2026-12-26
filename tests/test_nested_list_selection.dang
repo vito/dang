@@ -24,6 +24,14 @@ let pageTexts: [[String!]!]! = pages.{{matches.{{text}}}}.map { page =>
 }
 assert { pageTexts == [["first", "last"], []] }
 
+# A selection from a list of lists selects from the objects in them, and is as
+# deep a list.
+let rows = [[Row(text: "a"), Row(text: "b")], []]
+let texts: [[{{text: String!}}!]!]! = rows.{{text}}
+assert { texts.map { row => row.map { r => r.text } } == [["a", "b"], []] }
+let sheet = {{rows}}.{{rows.{{text}}}}
+assert { sheet.rows[0]!.length == 2 }
+
 # GraphQL: PostConnection.posts is [Post!]!, selected inside a single object.
 let primary = primaryUser.{{name, posts(first: 2).{{posts.{{title}}}}}}
 let primaryTitles: [String!]! = primary.posts.posts.map { post => post.title }
@@ -35,5 +43,16 @@ let userTitles: [[String!]!]! = users.{{posts(first: 2).{{posts.{{title}}}}}}.ma
   user.posts.posts.map { post => post.title }
 }
 assert { userTitles.takeFirst(2) == [["First Post", "Third Post"], ["Second Post", "Fifth Post"]] }
+
+# GraphQL: a selection from a Dang list of GraphQL lists gives lists of
+# records, and `case` tells them from lists of lists. (The `else` is never
+# taken: it gives the operand a type both arms fit.)
+let columns = [users, users].{{name}}.map { column =>
+  case (if (column.length > 0) { column } else { [column] }) {
+    deep: [[{{name: String!}}!]!]! => "lists"
+    flat: [{{name: String!}}!]! => "records"
+  }
+}
+assert { columns == ["records", "records"] }
 
 print("Nested list selection tests passed!")

@@ -1,0 +1,13 @@
+[1m[31mError:[0m posts is a Test.PostConnection!, selected without its fields: a GraphQL object reached through a mutation can't be held, as each read of it would send the mutation again
+  [2m[34m--> errors/held_mutation_selected_object.dang:6:88[0m
+ [2m    |[0m
+ [2m  4 | import Test[0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0mlet made = Mutation.createUser(input: {{name: "Ada", email: "ada@example.com"}}).{{id, posts}}
+[2m                                                                                              [31m^^^^^[0m
+ [2m  7 | [0m
+ [2m  8 | print(made.id)[0m
+ [2m    |[0m
+ [2m    =[0m [1mhint:[0m select the data where the mutation is called, `Mutation.f(...).{{ ... }}` or `.id`, or describe it and send it once, `GraphQL.send(GraphQL.mutation { ... })`
+ [2m    =[0m [1mdocs:[0m https://danglang.org/interop#graphql-mutations
+

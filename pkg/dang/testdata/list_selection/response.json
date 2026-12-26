@@ -1,0 +1,15 @@
+{
+  "user": {"id": "ann", "name": "ann", "friends": [{"name": "ann"}, {"name": "bo"}]},
+  "me": {"friends": []},
+  "users": [
+    {"id": "ann", "name": "ann", "friends": [{"name": "cy"}]},
+    {"id": "bo", "name": "bo", "friends": []}
+  ],
+  "teams": [[{"name": "ann"}], []],
+  "looseUsers": [null, {"name": "ann"}],
+  "maybeUsers": null,
+  "noUsers": [],
+  "maybe": null,
+  "brokenUsers": [{"name": "ann"}, [{"name": "bo"}]],
+  "nullUsers": [null]
+}

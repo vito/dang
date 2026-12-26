@@ -1,0 +1,79 @@
+6 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot call list method "length" directly on a GraphQL object list; select fields on its elements first, e.g. value.{{id}}.length
+  [2m[34m--> errors/graphql_interface_list.dang:8:14[0m
+ [2m    |[0m
+ [2m  6 | let count(xs: [Node!]!): Int! { xs.length }[0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0mlet length = nodes.length
+[2m                    [31m^^^^^^^^^^^^[0m
+ [2m  9 | let first = nodes[0][0m
+ [2m 10 | let declared: [SearchResult!]! = search(query: "John")[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot index non-collection type GraphQL[Test.Node!]!
+  [2m[34m--> errors/graphql_interface_list.dang:9:13[0m
+ [2m    |[0m
+ [2m  7 | [0m
+ [2m  8 | let length = nodes.length[0m
+ [2m[34m[1m  9 | [0mlet first = nodes[0]
+[2m                   [31m^^^^^^^^[0m
+ [2m 10 | let declared: [SearchResult!]! = search(query: "John")[0m
+ [2m 11 | let passed = count(nodes)[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use GraphQL[Test.SearchResult!]! as [Test.SearchResult!]!
+  [2m[34m--> errors/graphql_interface_list.dang:10:34[0m
+ [2m    |[0m
+ [2m  8 | let length = nodes.length[0m
+ [2m  9 | let first = nodes[0][0m
+ [2m[34m[1m 10 | [0mlet declared: [SearchResult!]! = search(query: "John")
+[2m                                        [31m^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 11 | let passed = count(nodes)[0m
+ [2m 12 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot use GraphQL[Test.Node!]! as [Test.Node!]!
+  [2m[34m--> errors/graphql_interface_list.dang:11:20[0m
+ [2m    |[0m
+ [2m  9 | let first = nodes[0][0m
+ [2m 10 | let declared: [SearchResult!]! = search(query: "John")[0m
+ [2m[34m[1m 11 | [0mlet passed = count(nodes)
+[2m                          [31m^^^^^[0m
+ [2m 12 | [0m
+ [2m 13 | let returned: [Node!]! { nodes }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m pattern [Test.Node!]! can't match a GraphQL object list (GraphQL[Test.Node!]!); select fields on its elements first, e.g. value.{{id}}
+  [2m[34m--> errors/graphql_interface_list.dang:16:7[0m
+ [2m    |[0m
+ [2m 14 | [0m
+ [2m 15 | let matched = case (nodes) {[0m
+ [2m[34m[1m 16 | [0m  xs: [Node!]! => xs.length
+[2m             [31m^^^^^^^^[0m
+ [2m 17 |   else => 0[0m
+ [2m 18 | }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m return type mismatch: declared [Test.Node!]!, inferred GraphQL[Test.Node!]!
+  [2m[34m--> errors/graphql_interface_list.dang:13:24[0m
+ [2m    |[0m
+ [2m 11 | let passed = count(nodes)[0m
+ [2m 12 | [0m
+ [2m[34m[1m 13 | [0mlet returned: [Node!]! { nodes }
+[2m                              [31m^^^^^^^^^[0m
+ [2m 14 | [0m
+ [2m 15 | let matched = case (nodes) {[0m
+ [2m    |[0m
+

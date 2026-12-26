@@ -200,16 +200,37 @@ c = c.withEnv(name: "A", value: "b")`))
 	require.Zero(t, client.count())
 }
 
+// A query is described as it is printed, without the values of its arguments,
+// and forcing sends none.
+func TestDescribeOperations(t *testing.T) {
+	ctx, client := fakeGraphQLContext(t, true)
+	m, err := LoadDir(ctx, t.TempDir(), LoadOptions{})
+	require.NoError(t, err)
+	defer m.Close()
+
+	val, typ, err := m.Eval(ctx, "", `let q = GraphQL.query { container.from(address: "SECRET").stdout }
+[{{q: q}}]`)
+	require.NoError(t, err)
+	for _, opts := range []DescribeOptions{{Width: -1}, {Width: -1, PublicOnly: true}, {Width: -1, Force: true}} {
+		require.Equal(t, `[{q: GraphQL.Query[String!]!}!]! = [{{q: <Test: query Query($v0: String!) { f0: container { from(address: $v0) { stdout } } }>}}]`,
+			Describe(ctx, val, typ, opts))
+	}
+	require.Equal(t, `[{q: GraphQL.Query[String!]!}!]! = [{{q: <Test: query…(69 chars omitted)…} }>}}]`,
+		Describe(ctx, val, typ, DescribeOptions{Width: -1, MaxString: 16}))
+	require.Zero(t, client.count())
+}
+
+// A mutation's object result can't be held, so an entry can't show one
+// (forcing it would send the mutation again): it is refused before it runs.
 func TestDescribeNeverForcesMutations(t *testing.T) {
 	ctx, client := fakeGraphQLContext(t, true)
 	m, err := LoadDir(ctx, t.TempDir(), LoadOptions{})
 	require.NoError(t, err)
 	defer m.Close()
 
-	val, typ, err := m.Eval(ctx, "", `Mutation.createContainer(name: "a")`)
-	require.NoError(t, err)
-	require.Equal(t, `Test.Container! = <Container: mutation.createContainer(name: …)> (not forced: it would send the mutation again)`,
-		Describe(ctx, val, typ, DescribeOptions{Force: true}))
+	_, _, err = m.Eval(ctx, "", `Mutation.createContainer(name: "a")`)
+	require.Error(t, err)
+	require.Equal(t, PitfallHeldMutation, PitfallOf(err))
 	require.Zero(t, client.count())
 }
 

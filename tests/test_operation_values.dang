@@ -1,0 +1,433 @@
+# A query or a mutation is a value as any other: describing one, showing it,
+# comparing it and encoding it send nothing (TestOperationValuesPrinted counts),
+# and only GraphQL.run and GraphQL.send do. SECRET is in no text of one, which
+# has its document's variables in place of its arguments, and in what reads
+# them: .variables, .request and an encoder.
+import Other
+import Test
+
+let greets(name: String!): GraphQL.Query[String!]! {
+  GraphQL.query { Test.hello(name: name) }
+}
+
+let deletes(id: ID!): GraphQL.Mutation[Boolean!]! {
+  GraphQL.mutation { Test.Mutation.deleteUser(id: id) }
+}
+
+let ask: GraphQL.Query[String!]! = greets("SECRET")
+let drop: GraphQL.Mutation[Boolean!]! = deletes("SECRET")
+
+let askText = "<Test: query Query($v0: String!) { f0: hello(name: $v0) }>"
+let dropText = "<Test: mutation Mutation($v0: ID!) { f0: deleteUser(id: $v0) }>"
+
+# Text: toString, interpolation and join, of one or of what holds it.
+assert { toString(ask) == askText }
+assert { toString(drop) == dropText }
+assert { "${ask}" == askText }
+assert { "delete with ${drop}" == "delete with ${dropText}" }
+assert { [ask, greets("b")].join("\n") == "${askText}\n${askText}" }
+assert { [drop].join(", ") == dropText }
+assert { toString([ask]) == "[${askText}]" }
+assert { toString(["a": drop]) == "[\"a\": ${dropText}]" }
+assert { "${{{last: ask}}}" == "{{last: ${askText}}}" }
+
+# A batch, as in the docs.
+let ids: [ID!]! = ["SECRET", "User:2"]
+let batch = ids.map { id =>
+  GraphQL.query { Test.user(id: id).{{name}} }
+}
+
+let userText = "<Test: query Query($v0: ID!) { f0: user(id: $v0) { name } }>"
+
+assert { toString(batch) == "[${userText}, ${userText}]" }
+assert { batch.join("\n") == "${userText}\n${userText}" }
+
+# So does generic code, a type parameter or a nested instance of one.
+shown[a](value: a): String! {
+  "${value} ${toString([value])} ${[value].join(",")} ${{{value: value}}}"
+}
+
+assert {
+  shown(ask) == "${askText} [${askText}] ${askText} {{value: ${askText}}}"
+}
+assert {
+  shown(drop) == "${dropText} [${dropText}] ${dropText} {{value: ${dropText}}}"
+}
+assert { shown(1) == "1 [1] 1 {{value: 1}}" }
+
+type Box[a] {
+  value: a
+}
+
+assert { toString(Box(ask)) == "Box(value: ${askText})" }
+assert { "${Box([drop])}" == "Box(value: [${dropText}])" }
+
+# A declared union, and what holds one.
+union Cmd = Send | Skip
+
+type Send {
+  m: GraphQL.Mutation[Boolean!]!
+}
+
+type Skip {
+  pub reason = "nothing to do"
+}
+
+type Step {
+  cmd: Cmd!
+}
+
+let cmd: Cmd! = Send(drop)
+
+assert { toString(cmd) == "Send(m: ${dropText})" }
+assert { "${[Step(cmd), Step(Skip)]}" == "[Step(cmd: Send(m: ${dropText})), Step(cmd: Skip(reason: \"nothing to do\"))]" }
+
+# An interface: a field declared as one, one it doesn't declare, and a method
+# making one, which isn't called to show, compare or encode what has it.
+interface Screen {
+  title: String!
+
+  load: GraphQL.Query[String!]!
+}
+
+type Home implements Screen {
+  pub title = "home"
+
+  load: GraphQL.Query[String!]! { raise "loaded" }
+}
+
+type Pinned implements Screen {
+  pub title = "pinned"
+
+  pub load = greets("SECRET")
+
+  pub also = deletes("SECRET")
+}
+
+let screens: [Screen!]! = [Home, Pinned]
+
+assert { toString(screens) == "[Home(title: \"home\"), Pinned(title: \"pinned\", load: ${askText}, also: ${dropText})]" }
+assert { screens[0] == Home }
+assert { screens[1] == Pinned }
+assert { screens[0] != screens[1] }
+assert { JSON.encode(screens[0]) == "{\"title\":\"home\"}" }
+
+# A let field is no part of an object's text, though == and an encoder read it.
+type Hides {
+  pub size = 1 + 1
+
+  let q: GraphQL.Query[String!]!
+}
+
+assert { toString(Hides(q: ask)) == "Hides(size: 2)" }
+assert { Hides(q: ask) == Hides(q: greets("SECRET")) }
+assert { Hides(q: ask) != Hides(q: greets("b")) }
+assert { toString(JSON.encode(Hides(q: ask))).contains("SECRET") }
+
+# What starts empty reads as it does annotated, wherever it is filled and
+# whichever is declared first.
+let early: String! { toString(Batch.queue("SECRET")) }
+
+type Batch {
+  pub pending = []
+
+  pub last = null
+
+  queue(name: String!): Batch! {
+    self.pending += [greets(name)]
+    self.last = greets(name)
+    self
+  }
+}
+
+type Annotated {
+  pending: [GraphQL.Query[String!]!]! = []
+
+  last: GraphQL.Query[String!] = null
+
+  queue(name: String!): Annotated! {
+    self.pending += [greets(name)]
+    self.last = greets(name)
+    self
+  }
+}
+
+assert { early == "Batch(pending: [${askText}], last: ${askText})" }
+assert { toString(Annotated.queue("SECRET")) == "Annotated(pending: [${askText}], last: ${askText})" }
+assert { Batch.queue("a").queue("b") == Batch.queue("a").queue("b") }
+assert { Batch.queue("a") != Batch.queue("b") }
+assert { Annotated.queue("a") == Annotated.queue("a") }
+assert { Annotated.queue("a") != Annotated.queue("b") }
+assert { Batch.last == null }
+assert { Batch.queue("a").last != null }
+assert { Batch.queue("ann").queue("bo").pending.map { q => GraphQL.run(q) } == ["Hello, ann!", "Hello, bo!"] }
+
+# In a loop, a local is read before what fills it.
+let seen = []
+let last = null
+let log = []
+["SECRET", "b"].each { name =>
+  log += ["${last} ${seen} ${last == null} ${seen.contains(greets("SECRET"))}"]
+  seen += [greets(name)]
+  last = greets(name)
+}
+
+assert { log == ["null [] true false", "${askText} [${askText}] false true"] }
+
+# Two built alike are equal, whoever built them; the values of their arguments
+# count, though their text doesn't tell them apart.
+assert { ask == greets("SECRET") }
+assert { !(ask != greets("SECRET")) }
+assert { ask != greets("b") }
+assert { toString(ask) == toString(greets("b")) }
+assert { drop == deletes("SECRET") }
+assert { drop != deletes("b") }
+assert { batch == ids.map { id => GraphQL.query { Test.user(id: id).{{name}} } } }
+assert { batch[0] != batch[1] }
+
+# The document as written counts, and so does the API, in one with the same
+# document.
+let aliased: GraphQL.Query[String!]! = GraphQL.query { Test.hello(name: "SECRET") }
+let elsewhere: GraphQL.Query[String!]! = GraphQL.query { Other.hello(name: "SECRET") }
+
+assert { ask == aliased }
+assert { ask.document == elsewhere.document }
+assert { ask.variables == elsewhere.variables }
+assert { ask != elsewhere }
+assert { toString(elsewhere) == "<Other: query Query($v0: String!) { f0: hello(name: $v0) }>" }
+
+same[a](x: a, y: a): Boolean! { x == y }
+
+assert { same(ask, greets("SECRET")) }
+assert { !same(ask, greets("b")) }
+assert { same([drop], [deletes("SECRET")]) }
+assert { [greets("b"), ask].contains(greets("SECRET")) }
+assert { ![greets("b")].contains(ask) }
+assert { [ask, greets("SECRET"), greets("b")].uniq == [ask, greets("b")] }
+
+matched(q: GraphQL.Query[String!]): String! {
+  case (q) {
+    null => "none"
+    greets("a") => "a"
+    greets("SECRET") => "secret"
+    else => "other"
+  }
+}
+
+assert { [null, greets("a"), ask, greets("b")].map { q => matched(q) } == ["none", "a", "secret", "other"] }
+
+# An encoder writes the request a host sends, its variables' values and their
+# types included, wherever the operation is.
+type User {
+  name: String!
+  email: String!
+  age: Int
+}
+
+let creates = GraphQL.mutation {
+  Test.Mutation.createUser(
+    input: Test.CreateUserInput(name: "SECRET", email: "a@example.com", age: 7),
+  ).{{name}}
+}
+
+assert { JSON.encode(ask) == ask.request }
+assert { JSON.encode(creates) == creates.request }
+assert { toJSON(ask) == ask.request }
+
+type Request {
+  api: String!
+  query: String!
+  variables: {{v0: User!}}!
+  operationName: String!
+}
+
+type Queued {
+  note: String!
+  ops: [Request!]!
+}
+
+let request = Request(
+  "Test",
+  creates.document,
+  {{v0: User("SECRET", "a@example.com", 7)}},
+  "Mutation",
+)
+
+encoded[a](value: a): String! {
+  toString(JSON.encode({{note: "two", ops: [value, value]}}))
+}
+
+assert { (JSON.decode(encoded(creates)) :: Queued!) == Queued("two", [request, request]) }
+assert {
+  (YAML.decode(toString(YAML.encode({{note: "one", ops: [creates]}}))) :: Queued!) == Queued(
+    "one",
+    [request],
+  )
+}
+assert {
+  (TOML.decode(toString(TOML.encode({{note: "one", ops: [creates]}}))) :: Queued!) == Queued(
+    "one",
+    [request],
+  )
+}
+assert { (YAML.decode(toString(YAML.encode(ask)))) == YAML.decode(ask.request) }
+assert { (JSON.decode(toString(JSON.encode(ask, indent: "  ", sortKeys: true)))) == JSON.decode(ask.request) }
+assert { toString(JSON.encode(Batch.queue("SECRET"))) == "{\"pending\":[${ask.request}],\"last\":${ask.request}}" }
+
+# Its members read it too.
+assert { ask.api == "Test" }
+assert { ask.document == "query Query($v0: String!) { f0: hello(name: $v0) }" }
+assert { ask.variables == "{\"v0\":\"SECRET\"}" }
+assert { ask.decode("{\"data\":{\"f0\":\"hi\"}}") == "hi" }
+
+# A query and a mutation join as any two types do: into a union, which case
+# narrows. Neither run nor send takes one that isn't narrowed (see
+# errors/operation_mixed.dang).
+let performed = [true, false].map { write =>
+  let op = if (write) { deletes("User:1") } else { greets("ann") }
+  case (op) {
+    q: GraphQL.Query[String!]! => "${q}: ${GraphQL.run(q)}"
+    m: GraphQL.Mutation[Boolean!]! => "${m}: ${GraphQL.send(m)}"
+  }
+}
+
+assert { performed == ["${dropText}: true", "${askText}: Hello, ann!"] }
+
+let chosen = case (batch.length) {
+  1 => ask
+  else => drop
+}
+
+assert { toString(chosen) == dropText }
+assert { chosen == drop }
+
+let rescued = { if (batch.length > 1) { raise "no" } else { ask } } rescue drop
+
+assert { rescued == drop }
+
+# A field default reads the type's own members, not the operations that the names
+# they shadow hold outside it.
+type Shadows {
+  let ask = 1 + 1
+
+  let drop = 1 + 2
+
+  pub shown = "${ask}" + "!"
+
+  pub text = toString(ask)
+
+  pub json = toString(JSON.encode(ask))
+
+  pub chosen = toString(if (true) { ask } else { drop })
+
+  pub cased = toString(
+    case (1) {
+      1 => ask
+      else => drop
+    },
+  )
+
+  either: Int! = if (false) { ask } else { drop }
+
+  listed: [Int!]! = [ask, drop]
+}
+
+assert { Shadows.shown == "2!" }
+assert { Shadows.text == "2" }
+assert { Shadows.json == "2" }
+assert { Shadows.chosen == "2" }
+assert { Shadows.cased == "2" }
+assert { Shadows.either == 3 }
+assert { Shadows.listed == [2, 3] }
+
+# Nor what a name outside holds, when a type in the body has it.
+type Nests {
+  type Pinned {
+    pub n = 1 + 1
+  }
+
+  pub text = toString(Pinned)
+
+  pub json = toString(JSON.encode(Pinned))
+
+  pub same = Pinned == Pinned
+}
+
+assert { Nests.text == "Pinned(n: 2)" }
+assert { Nests.json == "{\"n\":2}" }
+assert { Nests.same }
+
+# A fragment's record holding one, read before its fields are known: `limit` has
+# a type only once Config's is inferred.
+type Early {
+  text: String! { toString(asked) }
+
+  json: String! { toString(JSON.encode(asked)) }
+
+  joined(b: Boolean!): String! {
+    toString(if (b) { asked } else { sent })
+  }
+}
+
+type Config {
+  pub size = 1 + 1
+}
+
+let limit = Config.size
+
+type Jobs {
+  asks(n: Int!): GraphQL.Query[String!]! { greets("SECRET ${n}") }
+
+  sends(n: Int!): GraphQL.Mutation[Boolean!]! { deletes("SECRET ${n}") }
+}
+
+fragment Asked on Jobs {{op: asks(limit)}}
+fragment Sent on Jobs {{op: sends(limit)}}
+
+let asked: Asked! { Jobs.{{...Asked}} }
+
+let sent: Sent! { Jobs.{{...Sent}} }
+
+assert { Early.text == "{{op: ${askText}}}" }
+assert { Early.json == "{\"op\":${greets("SECRET 2").request}}" }
+assert { Early.joined(false) == "{{op: ${dropText}}}" }
+
+# An argument in a record's field is evaluated outside the block, with the names
+# bound there. A field's own name is one of them, as in any record, and so is
+# what the argument binds itself, whatever fields the record has.
+let recorded(id: ID!, name: String!): GraphQL.Query[{{id: ID, name: String!, both: String!, more: {{id: String!}}!}}!]! {
+  GraphQL.query {
+    {{
+      id: Test.user(id: id).id,
+      name: Test.hello(name: name),
+      both: Test.hello(
+        name: ["a", "b"].map { name => name.toUpper }.join(
+          { let id = "+"; id },
+        ),
+      ),
+
+      more: {{
+        id: Test.hello(
+          name: [{{name: "c", id: name}}].map { r => r.id + r.name }.join(""),
+        )
+      }}
+    }}
+  }
+}
+
+assert { recorded("User:2", "ann").variables == "{\"v0\":\"User:2\",\"v1\":\"ann\",\"v2\":\"A+B\",\"v3\":\"cc\"}" }
+
+# A name bound to the import's root field is it, whatever holds it elsewhere.
+let qualified(primaryUser: User!): GraphQL.Query[String!]! {
+  GraphQL.query { Test.primaryUser.name }
+}
+
+assert { qualified(User("x", "y", 1)).document == "query Query { f0: primaryUser { name } }" }
+
+# A request's members aren't written to, but what holds one is.
+let replaced = greets("a")
+replaced = greets("b")
+
+assert { replaced == greets("b") }
+
+print("operation value tests passed!")

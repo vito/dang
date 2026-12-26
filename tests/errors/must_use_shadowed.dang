@@ -1,0 +1,80 @@
+# A query or a mutation nothing reads is an error, whatever else has its name:
+# reading an inner `let`, a parameter or a field of the same name isn't reading
+# it, and nor is replacing it.
+import Test
+
+innerLet: Int! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  if (true) {
+    let m = "inner"
+    print(m)
+  }
+  1
+}
+
+innerLetQuery: Int! {
+  let q = GraphQL.query { users.{{name}} }
+  if (true) {
+    let q = "inner"
+    print(q)
+  }
+  1
+}
+
+blockParameter: Int! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  ["inner"].each { m => print(m) }
+  1
+}
+
+functionParameter: String! {
+  let q = GraphQL.query { users.{{name}} }
+  let show(q: String!): String! { q }
+  show(q: "inner")
+}
+
+field: String! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  {{m: "inner", copy: m}}.copy
+}
+
+outerParameter(m: String!): Int! {
+  print(m)
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  1
+}
+
+replaced: Int! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  if (true) {
+    m = GraphQL.mutation { Mutation.deleteUser(id: "User:2") }
+  }
+  1
+}
+
+# A second `let` of a name in one block is skipped when it runs: `m` keeps its
+# first value, so sending it twice sends that one twice
+declaredTwice: Boolean! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  GraphQL.send(m)
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:2") }
+  GraphQL.send(m)
+}
+
+# So is one that is the block's last form, whose value is the first's
+declaredTwiceLast: GraphQL.Mutation[Boolean!]! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:2") }
+}
+
+type Reader {
+  doc(m: GraphQL.Mutation[Boolean!]!): String! { m.document }
+}
+
+# A form with an error of its own that names it says enough: only that error
+failed: String! {
+  let m = GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+  Reader.{{missing, doc(m: m)}}.doc
+}
+
+print(innerLet)

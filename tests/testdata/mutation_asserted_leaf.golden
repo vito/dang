@@ -1,0 +1,11 @@
+[1m[31mError:[0m cannot use Int as Int!
+  [2m[34m--> errors/mutation_asserted_leaf.dang:6:17[0m
+ [2m    |[0m
+ [2m  4 | import Test[0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0mlet age: Int! = Mutation.updateUser(id: "User:1", input: UpdateUserInput)!.age
+[2m                       [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  7 | [0m
+ [2m  8 | print(age)[0m
+ [2m    |[0m
+

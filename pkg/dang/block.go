@@ -546,21 +546,46 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 
 		var typ hm.Type
 		var err error
-		for _, form := range forms {
+		// A statement's value goes nowhere, and so does the last form's
+		// when the block's does (must_use.go).
+		blockDropped := isDropped(ctx, b)
+		types := make([]hm.Type, len(forms))
+		ctx, reads := withLocalReads(ctx, newEnv)
+		for i, form := range forms {
+			reads.form = i
 			if inferer, ok := form.(hm.Inferer); ok {
-				typ, err = inferer.Infer(ctx, newEnv, fresh)
+				last := i == len(forms)-1
+				dropped := !last || blockDropped
+				var formCtx context.Context
+				if last {
+					formCtx = passDropOn(ctx, b, form)
+				} else {
+					formCtx = withDropped(ctx, form)
+				}
+				typ, err = inferer.Infer(formCtx, newEnv, fresh)
 				if err != nil {
 					errs.Add(err)
 					// Later forms still see the name it declares, as a
 					// failure already reported (see poisonType).
 					assignFallbackType(form, newEnv)
+				} else {
+					types[i] = typ
+					if dropped {
+						errs.Add(droppedValue(ctx, form, typ))
+					}
 				}
 			}
+			reads.declare(form)
 			// Propagate guard-clause narrowings to subsequent forms: if a
 			// conditional's branch diverges (raise/return/break/continue),
 			// the opposite branch's refinements are guaranteed to hold.
 			if cond, ok := form.(*Conditional); ok {
 				applyNarrowings(ctx, newEnv, conditionalExitNarrowings(cond, newEnv))
+			}
+		}
+		if !inferringProvisionally(ctx) {
+			for _, err := range unusedLocals(forms, types, reads, !blockDropped) {
+				errs.Add(err)
 			}
 		}
 
@@ -615,6 +640,10 @@ type ObjectLiteral struct {
 	// This is a little weird but has come up twice, maybe OK pattern?
 	// Requires mutating node in-place.
 	Mod *Type
+
+	// input is the input type the record is written for, if any (see
+	// expectedInput): the value is one, as its constructor's would be.
+	input *Type
 }
 
 var _ Node = &ObjectLiteral{}
@@ -684,13 +713,28 @@ func (o *ObjectLiteral) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 	if err != nil {
 		return nil, err
 	}
+	input := o.expectedInput(ctx)
+	o.input = input
+	// An input types the fields itself; a record expected hints them.
 	o.hintFields(expectedTypeOf(ctx, o))
 	// Infer in dependency order so a field can reference siblings that are
 	// declared later in source order.
 	for _, idx := range order {
+		field := o.Fields[idx]
+		field.ContextInferredType = nil
+		if input != nil {
+			if field.ContextInferredType = memberType(input, field.Name.Name); field.ContextInferredType == nil {
+				return nil, NewInferError(fmt.Errorf("%s has no field %q", input, field.Name.Name), field)
+			}
+		}
 		// Fields evaluate concurrently (see fields_purity.go).
-		fieldCtx := withFieldFrame(ctx, mod)
-		if _, err := o.Fields[idx].Infer(fieldCtx, inferTypeScope, fresh); err != nil {
+		fieldCtx := withinQueryRecord(withFieldFrame(ctx, mod), o, mod, field)
+		if _, err := field.Infer(fieldCtx, inferTypeScope, fresh); err != nil {
+			var inferErr *InferError
+			if input != nil && errors.As(err, &inferErr) {
+				// Shown is the error where the value is: say whose.
+				inferErr.Inner = fmt.Errorf("field %q: %w", field.Name.Name, inferErr.Inner)
+			}
 			return nil, err
 		}
 	}
@@ -702,6 +746,15 @@ func (o *ObjectLiteral) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 	}
 	mod.orderBindings(written)
 	o.Mod = mod
+	if input != nil {
+		for name, scheme := range input.Bindings(PublicVisibility) {
+			t, _ := scheme.Type()
+			if _, required := t.(hm.NonNullType); required && !slices.Contains(written, name) {
+				return nil, NewInferError(fmt.Errorf("missing field %q, which %s requires", name, input), o)
+			}
+		}
+		return hm.NonNullType{Type: input}, nil
+	}
 	return hm.NonNullType{Type: mod}, nil
 }
 
@@ -748,6 +801,23 @@ func fitsRecordHint(env hm.Env, have, hint hm.Type, value Node) bool {
 	return err == nil
 }
 
+// expectedInput is the input type expected of the record, if one is: then
+// the record is a value of it, like its constructor's, each field typed by
+// the input's field of its name. A field left out is absent, unless the
+// input requires it.
+func (o *ObjectLiteral) expectedInput(ctx context.Context) *Type {
+	in, ok := baseType(expectedTypeOf(ctx, o)).(*Type)
+	if !ok || in.Kind != InputKind || in.IsMeta() {
+		return nil
+	}
+	for _, f := range o.Fields {
+		if f.funDecl() != nil {
+			return nil
+		}
+	}
+	return in
+}
+
 var _ Evaluator = &ObjectLiteral{}
 
 func (o *ObjectLiteral) Eval(ctx context.Context, scope ValueScope) (Value, error) {
@@ -755,6 +825,11 @@ func (o *ObjectLiteral) Eval(ctx context.Context, scope ValueScope) (Value, erro
 		return nil, errors.New("object has no module inferred")
 	}
 	newMod := NewObject(o.Mod)
+	if o.input != nil {
+		// A value of the input, equal to its constructor's, its fields in
+		// the input's order.
+		newMod = NewObject(o.input)
+	}
 
 	// Bind each field as a lazy initializer in the object, then force them all
 	// concurrently. Lazy resolution evaluates fields in dependency order for
@@ -1453,6 +1528,28 @@ func (previews *nestedPreviews) settle() {
 	}
 }
 
+type provisionalKey struct{}
+
+// withProvisionalInference is for inferring code only for its type, in a scope
+// where its names may not be bound to what they are when it runs. The code must be
+// inferred again where they are, which makes the checks that decide no type: what
+// is dropped (see must_use.go), and what a query block's arguments read (see
+// buildQueryPlan).
+func withProvisionalInference(ctx context.Context) context.Context {
+	return context.WithValue(ctx, provisionalKey{}, true)
+}
+
+// withoutProvisionalInference is for a module imported by code inferred
+// provisionally: the module itself is inferred for good.
+func withoutProvisionalInference(ctx context.Context) context.Context {
+	return context.WithValue(ctx, provisionalKey{}, false)
+}
+
+func inferringProvisionally(ctx context.Context) bool {
+	provisional, _ := ctx.Value(provisionalKey{}).(bool)
+	return provisional
+}
+
 // walkDeclaredTypes calls fn with each named type or record t holds: as
 // itself, or within a function's parameters or result, a list, a map, a
 // union, a type argument, an anonymous record's fields, or the members and
@@ -1551,10 +1648,17 @@ func inferNonDeclarationsPhaseResilient(ctx context.Context, nonDeclarations []N
 	entry := sessionEntryOf(env)
 	for _, form := range nonDeclarations {
 		entry.dropNarrowings(stmtEnv, form)
+		// A statement's value goes nowhere, but for an interactive
+		// entry's result (must_use.go).
+		dropped := !isEntryResult(ctx, form)
 		entry.at(ctx, form, func(ctx context.Context) bool {
+			formCtx := ctx
+			if dropped {
+				formCtx = withDropped(ctx, form)
+			}
 			// The rules key on the module frame itself, not the narrowed
 			// clone.
-			t, err := form.Infer(withTopStatement(ctx, env), stmtEnv, fresh)
+			t, err := form.Infer(withTopStatement(formCtx, env), stmtEnv, fresh)
 			if err != nil {
 				errs.Add(err)
 				// Non-declarations don't need fallback types
@@ -1562,6 +1666,12 @@ func inferNonDeclarationsPhaseResilient(ctx context.Context, nonDeclarations []N
 			}
 			if cond, ok := form.(*Conditional); ok {
 				stmtEnv = withNarrowings(ctx, stmtEnv, conditionalExitNarrowings(cond, stmtEnv))
+			}
+			if dropped {
+				if err := droppedValue(ctx, form, t); err != nil {
+					errs.Add(err)
+					return false
+				}
 			}
 			lastT = t
 			return true

@@ -207,23 +207,119 @@ assert { node(id: "nope") == null }
 
 	t.Run("does not probe mutations", func(ctx context.Context, t *testctx.T) {
 		queries := run(t, `
-let u = Mutation.updateUser(id: "User:2", input: UpdateUserInput(name: "Jane Smith"))
-assert { u.name == "Jane Smith" }
+assert { Mutation.updateUser(id: "User:2", input: UpdateUserInput(name: "Jane Smith")).name == "Jane Smith" }
 `)
 		require.Len(t, queries, 1)
 		require.True(t, strings.HasPrefix(queries[0], "mutation "), queries[0])
 		require.NotContains(t, queries[0], "__typename")
 	})
 
-	t.Run("does not re-send a mutation to show its result", func(ctx context.Context, t *testctx.T) {
+	t.Run("sends a mutation once for an object it answers by ID", func(ctx context.Context, t *testctx.T) {
+		// An @expectedType ID is a leaf: the mutation answers it, and the
+		// object held is loaded by it, so reading it doesn't send the
+		// mutation again.
 		queries := run(t, `
-let n = Mutation.touchNode(id: "Post:1")
-print(n)
-print(`+"`shown: ${n}`"+`)
-assert { n.id == "Post:1" }
+let synced = Mutation.createUser(input: {{name: "Fay", email: "fay@example.com"}}).sync
+assert { synced.name == "Fay" }
+assert { synced.emails == ["fay@example.com"] }
 `)
-		require.Len(t, queries, 1)
+		require.Len(t, queries, 3)
 		require.True(t, strings.HasPrefix(queries[0], "mutation "), queries[0])
+		require.Contains(t, queries[0], "sync")
+		for _, q := range queries[1:] {
+			require.True(t, strings.HasPrefix(q, "query "), q)
+			require.Contains(t, q, "node(id:")
+		}
+	})
+
+	// What is read off that ID is read off a query, whether the object was
+	// held first or not: reading it again sends the mutation no more.
+	const update = `Mutation.updateUser(id: "User:2", input: UpdateUserInput(age: 30))`
+
+	t.Run("sends a mutation once for an object off the one it answers by ID", func(ctx context.Context, t *testctx.T) {
+		sentOnce := func(queries []string, then ...string) {
+			t.Helper()
+			require.NotEmpty(t, queries)
+			// The order of its arguments isn't fixed.
+			require.Regexp(t, `^mutation Mutation \{updateUser\(.*\)\{sync\}\}$`, queries[0])
+			require.Equal(t, then, queries[1:])
+		}
+
+		for _, held := range []string{
+			update + ".sync.manager",
+			update + "!.sync.manager",
+			update + ".{{sync}}.sync.manager",
+		} {
+			queries := run(t, `
+let manager = `+held+`
+assert { manager.name == "John Doe" }
+assert { manager.name == "John Doe" }
+`)
+			sentOnce(queries,
+				`query Query {node(id:"User:2"){... on User{manager{id __typename}}}}`,
+				`query Query {node(id:"User:1"){... on User{name}}}`,
+				`query Query {node(id:"User:1"){... on User{name}}}`,
+			)
+		}
+
+		queries := run(t, `
+let posts = `+update+`.sync.posts
+assert { posts.posts.{{title}}.length == 2 }
+assert { posts.pageInfo.hasNextPage == false }
+`)
+		sentOnce(queries,
+			`query Query {node(id:"User:2"){... on User{posts{posts{title}}}}}`,
+			`query Query {node(id:"User:2"){... on User{posts{pageInfo{hasNextPage}}}}}`,
+		)
+	})
+
+	const create = `Mutation.createUser(input: CreateUserInput(name: "Gil", email: "gil@example.com"))`
+
+	t.Run("asserts a mutation's objects where the assertion is written", func(ctx context.Context, t *testctx.T) {
+		// Gil has no age, and User:1, his manager, no manager. Each
+		// assertion holds for the step it is written on and no other, in
+		// the one request that sends the mutation.
+		const update = `Mutation.updateUser(id: "User:1", input: UpdateUserInput)`
+		const raised = "non-null assertion failed: value is null"
+		for _, tc := range []struct{ expr, want, selected string }{
+			{create + `!.age ?? 0`, "0", "{age}"},
+			{`(` + create + `!).age ?? 0`, "0", "{age}"},
+			{create + `!.{{age}}.age ?? 0`, "0", "{age}"},
+			{create + `!.age!`, raised, "{age}"},
+			{create + `.manager!.age ?? 0`, "30", "{manager{age}}"},
+			{create + `!.manager!.manager.name ?? "none"`, "none", "{manager{manager{name}}}"},
+			{create + `.manager.manager!.name ?? "none"`, raised, "{manager{manager{name}}}"},
+			{create + `!.manager.manager!.{{name}}.name`, raised, "{manager{manager{name}}}"},
+			{update + `!.manager!.age ?? 0`, raised, "{manager{age}}"},
+			{update + `!.manager.age ?? 0`, "0", "{manager{age}}"},
+			{update + `!.manager!.posts.pageInfo.endCursor ?? "none"`, raised, "{manager{posts{pageInfo{endCursor}}}}"},
+		} {
+			queries := run(t, `
+let got = { toString(`+tc.expr+`) } rescue { e: Error! => e.message }
+assert { got == "`+tc.want+`" }
+`)
+			require.Len(t, queries, 1, tc.expr)
+			require.True(t, strings.HasPrefix(queries[0], "mutation Mutation {"), queries[0])
+			require.True(t, strings.HasSuffix(queries[0], ")"+tc.selected+"}"), queries[0])
+		}
+	})
+
+	t.Run("asserts what a mutation answers and not what its ID loads", func(ctx context.Context, t *testctx.T) {
+		// The mutation answers where the ID is: a null age is the query's.
+		queries := run(t, `
+assert { `+create+`.sync!.age == null }
+assert { `+create+`!.sync.age == null }
+assert { (`+create+`!.sync!.age ?? 7) == 7 }
+assert { `+create+`!.{{sync}}.sync.age == null }
+`)
+		require.Len(t, queries, 8)
+		for i, q := range queries {
+			if i%2 == 0 {
+				require.Equal(t, `mutation Mutation {createUser(input:{email:"gil@example.com",name:"Gil"}){sync}}`, q)
+			} else {
+				require.Regexp(t, `^query Query \{node\(id:"User:\d+"\)\{\.\.\. on User\{age\}\}\}$`, q)
+			}
+		}
 	})
 }
 
@@ -314,33 +410,19 @@ assert { describe(node(id: "User:1")) == "user John Doe" }
 		}, queries)
 	})
 
-	t.Run("does not resolve a mutation-returned handle", func(ctx context.Context, t *testctx.T) {
+	t.Run("matches a mutation's union result by its selected data", func(ctx context.Context, t *testctx.T) {
+		// A mutation's result can't be held as a handle, so nothing is
+		// resolved: inline fragments select each member's data in the one
+		// request.
 		queries := run(t, `
-let r = case (Mutation.touchNode(id: "Post:1")) {
-  n: Node! => "node " + toString(n.id)
+let r = case (Mutation.touchResult(id: "Post:1").{{... on User {{ name }}, ... on Post {{ title }}}}) {
+  u: User! => "user " + u.name
+  p: Post! => "post " + p.title
 }
-assert { r == "node Post:1" }
+assert { r == "post First Post" }
 `)
 		require.Len(t, queries, 1)
 		require.True(t, strings.HasPrefix(queries[0], "mutation "), queries[0])
-		require.NotContains(t, queries[0], "__typename")
-	})
-
-	t.Run("raises for a concrete pattern on a mutation-returned handle", func(ctx context.Context, t *testctx.T) {
-		// Neither resolving the handle nor falling through to else. Nothing
-		// was forced off the mutation, so it isn't sent at all (see #193).
-		queries := run(t, `
-let r = {
-  case (Mutation.touchResult(id: "Post:1")) {
-    u: User! => "user " + u.name
-    else => "else"
-  }
-} rescue {
-  e: RuntimeError! => e.message
-}
-assert { r.contains("cannot match type pattern User") }
-`)
-		require.Empty(t, queries)
 	})
 }
 
@@ -380,17 +462,14 @@ assert { n.{{... on User}} == null }
 		}, queries)
 	})
 
-	t.Run("fails a selection with no matching fragment without a query", func(ctx context.Context, t *testctx.T) {
+	t.Run("gives else a selection with no matching fragment without a query", func(ctx context.Context, t *testctx.T) {
 		queries := run(t, `
 let n = node(id: "Post:1")
-let r = {
-  case (n.{{... on User {{ name }}}}) {
-    u: User! => u.name
-  }
-} rescue {
-  e: RuntimeError! => e.message
+let r = case (n.{{... on User {{ name }}}}) {
+  u: User! => u.name
+  else => "neither"
 }
-assert { r == "no inline fragment matched __typename \"Post\"" }
+assert { r == "neither" }
 `)
 		require.Equal(t, []string{
 			`query Query {node(id:"Post:1"){id __typename}}`,

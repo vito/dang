@@ -63,6 +63,9 @@ func (e valueEncoder) encode(val Value) (any, error) {
 		// canonical numbers.
 		return canonicalDecoded(v)
 	case *Object:
+		if isOperationValue(v) {
+			return operationData(v)
+		}
 		obj := &dataObject{}
 		for _, kv := range objectBindings(v) {
 			if _, isFn := kv.Value.(FunctionValue); isFn {

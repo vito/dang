@@ -1,0 +1,92 @@
+7 inference errors:
+
+Error 1:
+[1m[31mError:[0m this case on Int! has no else, and its value is unused, so a value no arm takes does nothing: add `else => {}` to ignore the rest
+  [2m[34m--> errors/case_unused_in_dropped_block.dang:22:3[0m
+ [2m    |[0m
+ [2m 20 | [0m
+ [2m 21 | print(shown {[0m
+ [2m[34m[1m 22 | [0m  case (n) {
+[2m         [31m^^^^^^^^^^[0m
+ [2m 23 |     1 => print("one")[0m
+ [2m 24 |   }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m this case on Int! has no else, and its value is unused, so a value no arm takes does nothing: add `else => {}` to ignore the rest
+  [2m[34m--> errors/case_unused_in_dropped_block.dang:29:3[0m
+ [2m    |[0m
+ [2m 27 | [0m
+ [2m 28 | [1, 2].each { i =>[0m
+ [2m[34m[1m 29 | [0m  case (i) {
+[2m         [31m^^^^^^^^^^[0m
+ [2m 30 |     1 => print("one")[0m
+ [2m 31 |   }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m this case on Int! has no else, and its value is unused, so a value no arm takes does nothing: add `else => {}` to ignore the rest
+  [2m[34m--> errors/case_unused_in_dropped_block.dang:35:5[0m
+ [2m    |[0m
+ [2m 33 | ["a": 1].each { k, i =>[0m
+ [2m 34 |   if (i == 1) {[0m
+ [2m[34m[1m 35 | [0m    case (i) {
+[2m           [31m^^^^^^^^^^[0m
+ [2m 36 |       1 => print("one")[0m
+ [2m 37 |     }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m this case on Int! has no else, and its value is unused, so a value no arm takes does nothing: add `else => {}` to ignore the rest
+  [2m[34m--> errors/case_unused_in_dropped_block.dang:42:3[0m
+ [2m    |[0m
+ [2m 40 | [0m
+ [2m 41 | loop {[0m
+ [2m[34m[1m 42 | [0m  case (n) {
+[2m         [31m^^^^^^^^^^[0m
+ [2m 43 |     2 => break[0m
+ [2m 44 |   }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m this query is never fetched: its value is dropped here; a query block only describes a read: run it, `GraphQL.run(...)`
+  [2m[34m--> errors/case_unused_in_dropped_block.dang:54:20[0m
+ [2m    |[0m
+ [2m 52 | assert { GraphQL.query { hello(name: "ann") } }[0m
+ [2m 53 | [0m
+ [2m[34m[1m 54 | [0m[1, 2].each { i => GraphQL.query { hello(name: "ann") } }
+[2m                          [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 55 | [1, 2].each { i =>[0m
+ [2m 56 |   if (i == 1) {[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m this mutation is never sent: its value is dropped here; a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/case_unused_in_dropped_block.dang:57:5[0m
+ [2m    |[0m
+ [2m 55 | [1, 2].each { i =>[0m
+ [2m 56 |   if (i == 1) {[0m
+ [2m[34m[1m 57 | [0m    GraphQL.mutation { Mutation.deleteUser(id: "User:1") }
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 58 |   } else {[0m
+ [2m 59 |     GraphQL.query { hello(name: "ann") }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m this query is never fetched: its value is dropped here; a query block only describes a read: run it, `GraphQL.run(...)`
+  [2m[34m--> errors/case_unused_in_dropped_block.dang:63:5[0m
+ [2m    |[0m
+ [2m 61 | }[0m
+ [2m 62 | loop {[0m
+ [2m[34m[1m 63 | [0m  { GraphQL.query { hello(name: "ann") } }
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 64 | }[0m
+ [2m 65 | [0m
+ [2m    |[0m
+

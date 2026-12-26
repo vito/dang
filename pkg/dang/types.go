@@ -577,7 +577,8 @@ func (t DecodedType) Eq(other hm.Type) bool {
 	return ok
 }
 
-// GraphQLListType represents a list returned from GraphQL that contains objects.
+// GraphQLListType represents a list returned from GraphQL that contains objects,
+// of an object, interface or union type.
 // Unlike ListType, it cannot be directly iterated - it must first be converted
 // to a ListType via object selection (.{{fields}}) to avoid N+1 query problems.
 type GraphQLListType struct {

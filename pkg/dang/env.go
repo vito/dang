@@ -269,6 +269,10 @@ type Type struct {
 	// with a subset of fields.  Canonical points back to the full type
 	// so that runtime type matching can use identity instead of names.
 	Canonical *Type
+	// narrowedFrom is the union or interface a selection's inline
+	// fragments narrowed into this union of projections (see
+	// sameProjection).
+	narrowedFrom *Type
 
 	// Union tracking
 	members []TypeScope // Member types of this union (for union modules)
@@ -409,9 +413,10 @@ func gqlOutputTypeRefToTypeNode(mod TypeScope, ref *introspection.TypeRef, expec
 		if err != nil {
 			return nil, err
 		}
-		// Lists of objects use GraphQLListType (not directly iterable)
-		// Lists of scalars use regular ListType (iterable)
-		if ref.OfType.IsObject() {
+		// Lists of objects, interfaces and unions use GraphQLListType (not
+		// directly iterable). Lists of scalars and enums use regular
+		// ListType (iterable).
+		if ref.OfType.IsComposite() {
 			return GraphQLListType{inner}, nil
 		}
 		return ListType{inner}, nil
@@ -600,6 +605,15 @@ func TypeScopeFromSchema(name string, schema *introspection.Schema) (TypeScope, 
 	// built-in scalars as a lexical fallback, which must not participate in
 	// schema declaration ownership.
 	schemaTypes := map[string]TypeScope{}
+	var mutationSchemes []*hm.Scheme
+	defer func() {
+		// The Mutation is a way into the import (see graphql_check.go).
+		if q, ok := schemaTypes[schema.QueryType.Name].(*Type); ok {
+			for _, s := range mutationSchemes {
+				markGQLEntry(s, q, true)
+			}
+		}
+	}()
 
 	for _, t := range schema.Types {
 		var sub TypeScope
@@ -639,8 +653,10 @@ func TypeScopeFromSchema(name string, schema *introspection.Schema) (TypeScope, 
 		// Expose the Mutation type as a named value (not lexical) so fields
 		// are accessed via Mutation.fieldName rather than bare names.
 		if schema.MutationType != nil && t.Name == schema.MutationType.Name {
-			env.Add(t.Name, hm.NewScheme(nil, NonNull(sub)))
+			scheme := hm.NewScheme(nil, NonNull(sub))
+			env.Add(t.Name, scheme)
 			env.SetVisibility(t.Name, PublicVisibility)
+			mutationSchemes = append(mutationSchemes, scheme)
 		}
 	}
 
@@ -823,7 +839,14 @@ func TypeScopeFromSchema(name string, schema *introspection.Schema) (TypeScope, 
 					args.DocStrings[arg.Name] = arg.Description
 				}
 			}
-			install.Add(f.Name, hm.NewScheme(nil, hm.NewFnType(args, ret)))
+			scheme := hm.NewScheme(nil, hm.NewFnType(args, ret))
+			install.Add(f.Name, scheme)
+			if t.Name == schema.QueryType.Name {
+				// A way into the import (see graphql_check.go).
+				if q, ok := install.(*Type); ok {
+					markGQLEntry(scheme, q, false)
+				}
+			}
 			// GraphQL schema fields are public by default
 			install.SetVisibility(f.Name, PublicVisibility)
 			// Store field description as documentation
@@ -1263,7 +1286,11 @@ func registerBuiltinTypes() {
 	ForEachFunction(func(def BuiltinDef) {
 		fnType := createFunctionTypeFromDef(def)
 		for _, name := range builtinNames(def) {
-			Prelude.Add(name, hm.NewScheme(nil, fnType))
+			scheme := hm.NewScheme(nil, fnType)
+			if def.DiscardsBlock {
+				blockDiscarders[scheme] = true
+			}
+			Prelude.Add(name, scheme)
 		}
 	})
 
@@ -1629,6 +1656,14 @@ func (t *Type) Eq(other hm.Type) bool {
 		// type, interned or not (a weak variable may have been bound since).
 		return t == otherMod || t.origin == otherMod.origin && typeArgsEq(t.typeArgs, otherMod.typeArgs)
 	}
+	if t.awaitsFields() || otherMod.awaitsFields() {
+		// Nothing says yet that another record, or a projection (see
+		// sameProjection), has the same fields.
+		return t == otherMod
+	}
+	if (t.Named != "" || otherMod.Named != "") && sameProjection(t, otherMod) {
+		return true
+	}
 	if t.Named != "" {
 		// Named modules are only equal if they're the exact same instance (pointer equality)
 		return t == otherMod
@@ -1640,10 +1675,6 @@ func (t *Type) Eq(other hm.Type) bool {
 		if otherMod.Kind != InputKind {
 			return false
 		}
-	}
-	if t.awaitsFields() || otherMod.awaitsFields() {
-		// Nothing says yet that another record has the same fields.
-		return t == otherMod
 	}
 	// Unnamed modules (anonymous record-like modules) use structural
 	// equality: the same fields, of the very same types. Two records typed

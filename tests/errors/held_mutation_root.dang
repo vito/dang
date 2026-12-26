@@ -1,0 +1,10 @@
+# The import's Mutation can't be held, nor one of its fields uncalled: the
+# mutation is called, and its data selected, in one expression.
+
+import Test
+
+let m = Mutation
+
+let touch = Mutation.touchNode
+
+print(touch(id: "Post:1").id)

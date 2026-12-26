@@ -50,6 +50,10 @@ type QueryBuilder struct {
 	// Reloadable.
 	load func(id string) *QueryBuilder
 
+	// null, when set, makes the error of this step's result being null: see
+	// NonNull.
+	null func() error
+
 	client     graphql.Client
 	isMutation bool
 }
@@ -216,6 +220,15 @@ func (q *QueryBuilder) Arg(name string, value any) *QueryBuilder {
 func (q *QueryBuilder) Reloadable(load func(id string) *QueryBuilder) *QueryBuilder {
 	sel := *q
 	sel.load = load
+	return &sel
+}
+
+// NonNull asserts this step's result: when the response has null there, or null
+// anywhere before it, Execute returns the error null makes, whatever the steps
+// after it select. The query sent is the same.
+func (q *QueryBuilder) NonNull(null func() error) *QueryBuilder {
+	sel := *q
+	sel.null = null
 	return &sel
 }
 
@@ -419,14 +432,8 @@ func (q *QueryBuilder) unpack(data any) error {
 	for _, i := range q.path() {
 		// Inline fragments don't add a nesting level in the response.
 		if i.inlineFragment != "" {
-			if i.bind != nil {
-				marshalled, err := json.Marshal(data)
-				if err != nil {
-					return err
-				}
-				if err := decodeJSON(marshalled, i.bind); err != nil {
-					return err
-				}
+			if err := i.take(data); err != nil {
+				return err
 			}
 			continue
 		}
@@ -441,14 +448,8 @@ func (q *QueryBuilder) unpack(data any) error {
 		// don't navigate deeper, just bind at the current level
 		if len(i.selections) > 0 && i.name == "" {
 			// This is a SelectFields or mixed selection - bind directly to current data
-			if i.bind != nil {
-				marshalled, err := json.Marshal(data)
-				if err != nil {
-					return err
-				}
-				if err := decodeJSON(marshalled, i.bind); err != nil {
-					return err
-				}
+			if err := i.take(data); err != nil {
+				return err
 			}
 			continue
 		}
@@ -459,18 +460,28 @@ func (q *QueryBuilder) unpack(data any) error {
 			}
 		}
 
-		if i.bind != nil {
-			marshalled, err := json.Marshal(data)
-			if err != nil {
-				return err
-			}
-			if err := decodeJSON(marshalled, i.bind); err != nil {
-				return err
-			}
+		if err := i.take(data); err != nil {
+			return err
 		}
 	}
 
 	return nil
+}
+
+// take takes data, this step's result: it asserts it (see NonNull) and binds
+// it (see Bind).
+func (q *QueryBuilder) take(data any) error {
+	if data == nil && q.null != nil {
+		return q.null()
+	}
+	if q.bind == nil {
+		return nil
+	}
+	marshalled, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	return decodeJSON(marshalled, q.bind)
 }
 
 func (q *QueryBuilder) Execute(ctx context.Context) error {

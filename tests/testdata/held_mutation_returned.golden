@@ -1,0 +1,13 @@
+[1m[31mError:[0m the result is a Test.User reached through a mutation, which can't be held: each read of it would send the mutation again
+  [2m[34m--> errors/held_mutation_returned.dang:6:3[0m
+ [2m    |[0m
+ [2m  4 | [0m
+ [2m  5 | let rename(id: ID!, name: String!): User {[0m
+ [2m[34m[1m  6 | [0m  Mutation.updateUser(id: id, input: UpdateUserInput(name: name))
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  7 | }[0m
+ [2m  8 | [0m
+ [2m    |[0m
+ [2m    =[0m [1mhint:[0m select the data where the mutation is called, `Mutation.f(...).{{ ... }}` or `.id`, or describe it and send it once, `GraphQL.send(GraphQL.mutation { ... })`
+ [2m    =[0m [1mdocs:[0m https://danglang.org/interop#graphql-mutations
+
