@@ -1288,6 +1288,9 @@ func registerBuiltinTypes() {
 		for _, name := range builtinNames(def) {
 			scheme := hm.NewScheme(nil, fnType)
 			noteDataReader(scheme, nil, def.Name)
+			if def.DiscardsBlock {
+				blockDiscarders[scheme] = true
+			}
 			Prelude.Add(name, scheme)
 		}
 	})

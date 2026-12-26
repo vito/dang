@@ -1,0 +1,14 @@
+[1m[31mError:[0m Assertion failed
+  Expression: *dang.Case
+
+  Location: errors/assert_case_not_taken.dang:11:3
+  [2m[34m--> errors/assert_case_not_taken.dang:10:1[0m
+ [2m    |[0m
+ [2m  8 |   }[0m
+ [2m  9 | }[0m
+ [2m[34m[1m 10 | [0massert {
+[2m       [31m^^^^^^^^[0m
+ [2m 11 |   case (n) {[0m
+ [2m 12 |     1 => true[0m
+ [2m    |[0m
+

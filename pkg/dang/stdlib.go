@@ -46,6 +46,7 @@ func registerStdlib() {
 		Doc("repeatedly calls the block until it exits via break").
 		Example(`loop { break 42 }`).
 		Block(hm.NewFnType(NewRecordType(""), TypeVar('a'))).
+		DiscardsBlock().
 		Returns(TypeVar('r')).
 		Impl(func(ctx context.Context, args Args) (Value, error) {
 			if args.Block == nil {
@@ -934,6 +935,7 @@ func registerStdlib() {
 			}),
 			TypeVar('b'),
 		)).
+		DiscardsBlock().
 		Returns(NonNull(ListOf(TypeVar('a')))).
 		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
@@ -1525,6 +1527,7 @@ func registerStdlib() {
 			}),
 			TypeVar('b'),
 		)).
+		DiscardsBlock().
 		Returns(NonNull(MapOf(TypeVar('a')))).
 		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
 			m := self.(MapValue)

@@ -85,7 +85,7 @@ func (t *RescueExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			if !dropped {
 				return infer(ctx)
 			}
-			typ, err := infer(withDropped(ctx, n))
+			typ, err := infer(passDropOn(ctx, t, n))
 			if err == nil {
 				err = droppedValue(ctx, n, typ)
 			}

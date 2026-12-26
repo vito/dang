@@ -1,0 +1,51 @@
+# Only what throws a block's result away needs its case to take every value: a
+# statement, though in a block whose result is read, and the block of each or
+# loop. Handing a request to a block that can't send it is refused either way.
+import Test
+
+shown[r](&block: r): String! { toString(block) }
+
+let n = 2
+
+print(shown {
+  case (n) {
+    1 => "one"
+  }
+})
+assert {
+  case (n) {
+    2 => true
+  }
+}
+
+print(shown {
+  case (n) {
+    1 => print("one")
+  }
+  n
+})
+
+[1, 2].each { i =>
+  case (i) {
+    1 => print("one")
+  }
+}
+["a": 1].each { k, i =>
+  if (i == 1) {
+    case (i) {
+      1 => print("one")
+    }
+  }
+}
+
+loop {
+  case (n) {
+    2 => break
+  }
+}
+
+print(shown {
+  case (n) {
+    2 => GraphQL.query { hello(name: "SECRET") }
+  }
+})

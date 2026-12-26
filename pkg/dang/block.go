@@ -562,9 +562,12 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 		for i, form := range forms {
 			reads.form = i
 			if inferer, ok := form.(hm.Inferer); ok {
-				dropped := i < len(forms)-1 || blockDropped
-				formCtx := ctx
-				if dropped {
+				last := i == len(forms)-1
+				dropped := !last || blockDropped
+				var formCtx context.Context
+				if last {
+					formCtx = passDropOn(ctx, b, form)
+				} else {
 					formCtx = withDropped(ctx, form)
 				}
 				typ, err = inferer.Infer(formCtx, newEnv, fresh)

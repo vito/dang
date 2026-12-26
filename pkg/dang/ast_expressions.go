@@ -780,9 +780,7 @@ func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.F
 		// The trailing block, by name: checked as after the call (see
 		// inferCallChecked and inferBlockArg).
 		block.resultHint = c.blockResultHint(ctx, ft)
-		if dropsBlockResult(ft) {
-			ctx = withDropped(ctx, block.BodyNode)
-		}
+		ctx = withDroppedBlock(ctx, c.Fun, ft, block.BodyNode)
 	}
 	have, err := block.Infer(ctx, env, fresh)
 	if err != nil {
@@ -935,9 +933,7 @@ func (c *FunCall) inferBlockArg(ctx context.Context, env hm.Env, fresh hm.Freshe
 
 	// A callee with nowhere to put the block's result drops it, as each
 	// does (must_use.go).
-	if dropsBlockResult(ft) {
-		ctx = withDropped(ctx, c.BlockArg.BodyNode)
-	}
+	ctx = withDroppedBlock(ctx, c.Fun, ft, c.BlockArg.BodyNode)
 
 	// Now infer the block arg with these constraints
 	inferredType, err := c.BlockArg.Infer(ctx, env, fresh)
@@ -1471,6 +1467,10 @@ type Symbol struct {
 	// readsData is the verb of a builtin that reads any value as data
 	// (toString, print), when the name is one (see dataReaders).
 	readsData string
+
+	// discardsBlock is set when the name is that of a builtin that throws its
+	// block's result away (see BuiltinDef.DiscardsBlock).
+	discardsBlock bool
 }
 
 var _ Node = (*Symbol)(nil)
@@ -1531,6 +1531,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			return nil, err
 		}
 		s.readsData = dataReaders[scheme]
+		s.discardsBlock = blockDiscarders[scheme]
 		// A way into a GraphQL import, unless this names a field of a
 		// selection, read off the selected type itself.
 		s.gqlEntry = nil
@@ -1681,6 +1682,9 @@ type Select struct {
 	// readsData: see Symbol's (JSON.encode).
 	readsData string
 
+	// discardsBlock: see Symbol's (List.each).
+	discardsBlock bool
+
 	// path is set when the selection reads a path of stored fields from an
 	// immutable local, which a null check narrows (see narrowPath).
 	path *narrowPath
@@ -1789,7 +1793,7 @@ func importedModuleDeclarations(t TypeScope) *Type {
 }
 
 func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	d.readsData = ""
+	d.readsData, d.discardsBlock = "", false
 	d.path = nil
 	return WithInferErrorHandling(d, func() (hm.Type, error) {
 		// Every Select has a receiver: bare names are Symbols.
@@ -1879,6 +1883,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				d.SetInferredType(tv)
 				return tv, withSuggestions(fmt.Sprintf("list does not have method %q", d.Field.Name), d.Field.Name, builtinMethodNames(ListTypeModule))
 			}
+			d.discardsBlock = def.DiscardsBlock
 
 			// Build method type with element type substituted for type
 			// variable, which a bound on it checks first (sort's).
@@ -1938,6 +1943,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				d.SetInferredType(tv)
 				return tv, withSuggestions(fmt.Sprintf("map does not have method %q", d.Field.Name), d.Field.Name, builtinMethodNames(MapTypeModule))
 			}
+			d.discardsBlock = def.DiscardsBlock
 
 			// Build method type with the value type substituted for 'a'.
 			methodType := instantiateListMethod(def, mapValType)
@@ -4037,10 +4043,7 @@ func (c *Conditional) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 		// branches (must_use.go).
 		dropped := isDropped(ctx, c)
 		branchCtx := func(branch Node) context.Context {
-			if dropped {
-				return withDropped(ctx, branch)
-			}
-			return ctx
+			return passDropOn(ctx, c, branch)
 		}
 
 		thenEnv := withNarrowings(ctx, env, facts.Truthy)

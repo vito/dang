@@ -82,9 +82,48 @@ let index = case (msg) {
 }
 assert { index == null }
 
+let big = 0
+
+# So is one that a callee reads as its block's result, though its type says
+# nothing of it (see errors/assert_case_not_taken.dang).
+shown[r](&block: r): String! { toString(block) }
+
+assert {
+  case (big) {
+    0 => true
+  }
+}
+assert {
+  case (msg) {
+    a: Add! => a.text == "x"
+  }
+}
+assert {
+  shown {
+    case (msg) {
+      a: Add! => a.text
+    }
+  } == "x"
+}
+assert {
+  shown {
+    case (msg) {
+      t: Toggle! => t.index
+    }
+  } == "null"
+}
+assert {
+  shown {
+    if (true) {
+      case (big) {
+        1 => "one"
+      }
+    } else { "other" }
+  } == "null"
+}
+
 # A case without an operand is a chain of conditions, like if's: it has no
 # operand to cover, so it needs no else even as a statement.
-let big = 0
 case {
   greeted > 0 => { big += 1 }
 }

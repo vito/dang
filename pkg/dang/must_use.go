@@ -19,11 +19,17 @@ package dang
 // is an unbounded type variable nothing else in its signature has, as
 // `each`'s is.
 //
-// A `case` whose value goes nowhere must also take every value of its
+// That callee can't perform the result, but it may still read it: assert
+// tests it, and `show[r](&b: r)` may show it. Only a builtin known to throw
+// the result away, each or loop, discards it (see BuiltinDef.DiscardsBlock).
+//
+// A `case` whose value is discarded must also take every value of its
 // operand, or have an else (see Case.uncoveredError): a value no arm takes
 // makes it yield null, which is caught where the result is used, but a
 // statement's result is used nowhere, so the value would silently do
-// nothing. `else => {}` ignores the rest on purpose.
+// nothing. `else => {}` ignores the rest on purpose. Where a callee may read
+// the null, it is a result as any other: `assert { case (n) { 1 => true } }`
+// fails for 2.
 
 import (
 	"context"
@@ -36,15 +42,68 @@ import (
 
 type droppedKey struct{}
 
-// withDropped says, to the inference of n, that n's value goes nowhere.
-func withDropped(ctx context.Context, n Node) context.Context {
-	return context.WithValue(ctx, droppedKey{}, n)
+// dropped is a node whose value goes nowhere. readable says that a callee
+// may still read it, though it can't perform it.
+type dropped struct {
+	node     Node
+	readable bool
 }
 
-// isDropped reports whether n's value goes nowhere (see withDropped).
+// withDropped says, to the inference of n, that n's value goes nowhere:
+// nothing reads it.
+func withDropped(ctx context.Context, n Node) context.Context {
+	return context.WithValue(ctx, droppedKey{}, dropped{node: n})
+}
+
+// withDroppedBlock says, to the inference of the body of a block passed to
+// callee, of type ft, that its value goes nowhere, if so (see
+// dropsBlockResult).
+func withDroppedBlock(ctx context.Context, callee Node, ft *hm.FunctionType, body Node) context.Context {
+	if !dropsBlockResult(ft) {
+		return ctx
+	}
+	return context.WithValue(ctx, droppedKey{}, dropped{node: body, readable: !discardsBlock(callee)})
+}
+
+// blockDiscarders are the builtin functions that throw their block's result
+// away without reading it, by their schemes (see BuiltinDef.DiscardsBlock).
+var blockDiscarders = map[*hm.Scheme]bool{}
+
+// discardsBlock reports whether callee names a builtin that throws its
+// block's result away.
+func discardsBlock(callee Node) bool {
+	switch f := unwrapGrouped(callee).(type) {
+	case *Symbol:
+		return f.discardsBlock
+	case *Select:
+		return f.discardsBlock
+	}
+	return false
+}
+
+// passDropOn says, to the inference of tail, a tail of n (see passesDropOn),
+// that its value goes nowhere if n's does, in the same way.
+func passDropOn(ctx context.Context, n, tail Node) context.Context {
+	d, _ := ctx.Value(droppedKey{}).(dropped)
+	if !sameNode(d.node, n) {
+		return ctx
+	}
+	d.node = tail
+	return context.WithValue(ctx, droppedKey{}, d)
+}
+
+// isDropped reports whether n's value goes nowhere (see withDropped): it is
+// never performed.
 func isDropped(ctx context.Context, n Node) bool {
-	d, _ := ctx.Value(droppedKey{}).(Node)
-	return sameNode(d, n)
+	d, _ := ctx.Value(droppedKey{}).(dropped)
+	return sameNode(d.node, n)
+}
+
+// isDiscarded reports whether n's value goes nowhere and nothing reads it
+// either.
+func isDiscarded(ctx context.Context, n Node) bool {
+	d, _ := ctx.Value(droppedKey{}).(dropped)
+	return !d.readable && sameNode(d.node, n)
 }
 
 type entryResultKey struct{}
@@ -351,7 +410,7 @@ func dropsBlockResult(ft *hm.FunctionType) bool {
 	return true
 }
 
-// uncoveredError refuses c, a case whose value goes nowhere and whose arms
+// uncoveredError refuses c, a case whose value is discarded and whose arms
 // may take none of its operand's values (it isn't exhaustive): it names the
 // values they leave out, which would do nothing.
 func (c *Case) uncoveredError(env hm.Env, exprType hm.Type, values []Node) error {

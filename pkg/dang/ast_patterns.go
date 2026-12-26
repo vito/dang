@@ -108,10 +108,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 		// (must_use.go).
 		dropped := isDropped(ctx, c)
 		armCtx := func(clause *CaseClause) context.Context {
-			if dropped {
-				return withDropped(ctx, clause.Expr)
-			}
-			return ctx
+			return passDropOn(ctx, c, clause.Expr)
 		}
 		// Arms are exclusive: each arm's body skips the writes of the arms
 		// before it (narrowlog.go).
@@ -294,8 +291,8 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			}
 		}
 		if !c.exhaustive {
-			if dropped && !c.NoOperand {
-				// Its value goes nowhere, so a value no arm takes does
+			if !c.NoOperand && isDiscarded(ctx, c) && !inferringProvisionally(ctx) {
+				// Nothing reads its value, so a value no arm takes does
 				// nothing, and nothing says so (must_use.go).
 				return nil, c.uncoveredError(env, exprType, valuePatterns)
 			}
