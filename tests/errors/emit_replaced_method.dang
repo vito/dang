@@ -1,0 +1,30 @@
+# A method may be replaced, with one that stores its block say, so a block
+# that emits can't be passed to it.
+type Log {
+  msg: String!
+}
+
+type Runner {
+  let kept: Int! { 0 }
+
+  go(&f: Int!): Int! { f }
+
+  let store(&g: Int!): Int! {
+    self.kept = &g
+    0
+  }
+
+  storing: Runner! {
+    self.go = &store
+    self
+  }
+}
+
+let work: Int! emits Log {
+  emit Log("working")
+  1
+}
+
+print(Runner.storing.go { work } handle {
+  l: Log! => print(l.msg)
+})

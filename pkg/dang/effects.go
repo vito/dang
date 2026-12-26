@@ -78,9 +78,22 @@ type Effect struct {
 	owner         *Effect
 	escapeWhy     string
 	concurrentWhy string
+	// emitWhy is why it can't be bound to a function that emits, besides
+	// those: it goes to code that may store it, for all that's known here.
+	emitWhy string
 }
 
 var _ hm.Effect = (*Effect)(nil)
+
+// signatureParam annotates a function-typed parameter of a function known
+// only by its signature, an interface's method or a block parameter: its
+// name. What such a function does with what's passed for it isn't known, so
+// that can't emit (see effectArg).
+type signatureParam string
+
+var _ hm.Effect = signatureParam("")
+
+func (p signatureParam) EffectName() string { return string(p) }
 
 func (e *Effect) EffectName() string {
 	if e == nil {
@@ -494,7 +507,8 @@ func fnAllowedAt(ctx context.Context, node Node) bool {
 func checkEscape(ctx context.Context, node Node, name string, t hm.Type) error {
 	eff := effectOf(t)
 	if eff == nil {
-		return nil
+		// An interface's method may still declare a row.
+		return checkEscapeEmits(ctx, node, name, t)
 	}
 	if eff.kind == effParam {
 		requirePure(eff, false, fmt.Sprintf("`%s` stores, returns, or collects `%s`", eff.owner.name, eff.name))
@@ -532,6 +546,16 @@ func requirePure(p *Effect, concurrent bool, why string) bool {
 	return true
 }
 
+// requireNoEmit records that parameter p can't be bound to a function that
+// emits.
+func requireNoEmit(p *Effect, why string) bool {
+	if p.emitWhy != "" {
+		return false
+	}
+	p.emitWhy = why
+	return true
+}
+
 // reportEffectError queues an error found during inference with the deferred
 // ones, so the expression still types and nothing cascades. Without a solver
 // (the REPL, literate docs) it returns the error for the caller to raise.
@@ -553,12 +577,13 @@ func snapshotEffectSolver(ctx context.Context) func() {
 		return func() {}
 	}
 	errs, bindings, reads := len(s.errs), len(s.bindings), len(s.top.reads)
-	numeric := len(s.numeric)
+	numeric, replaced := len(s.numeric), len(s.replaced)
 	emitSeen := maps.Clone(s.emitSeen)
 	return func() {
 		s.errs = s.errs[:errs]
 		s.emitSeen = emitSeen
 		s.bindings = s.bindings[:bindings]
+		s.replaced = s.replaced[:replaced]
 		s.top.reads = s.top.reads[:reads]
 		s.numeric = s.numeric[:numeric]
 	}
@@ -573,8 +598,16 @@ type effBinding struct {
 	callee  string
 }
 
+// effReplaced is a function assigned over another, a method say: what is
+// passed for the slot's parameter goes to the value's.
+type effReplaced struct {
+	slot, value         *Effect
+	slotName, valueName string
+}
+
 type effectSolver struct {
 	bindings []effBinding
+	replaced []effReplaced
 	// errs holds errors found during inference that are reported with the
 	// deferred ones.
 	errs []error
@@ -621,7 +654,7 @@ func withEffectSolver(ctx context.Context) (context.Context, *effectSolver, bool
 // parameter is an effect variable, the binding is checked once requirements
 // are known. env is the call's scope.
 func effectArg(ctx context.Context, env hm.Env, callee string, paramType, argType hm.Type, argNode Node) {
-	arg := effectOf(argType)
+	arg := argEffect(argType, argNode)
 	if arg == nil {
 		return
 	}
@@ -631,12 +664,73 @@ func effectArg(ctx context.Context, env hm.Env, callee string, paramType, argTyp
 		argName = "this block"
 	}
 	absorbEmits(ctx, env, fnTypeOf(argType), argNode, argName)
-	param := effectOf(paramType)
-	if param == nil || param.kind != effParam {
+	param := paramEffectOf(callee, paramType)
+	if param == nil {
 		return
 	}
 	if s, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
 		s.bindings = append(s.bindings, effBinding{param: param, arg: arg, argNode: argNode, callee: callee})
+	}
+}
+
+// argEffect returns the effect of an argument (argNode) of type t: that of
+// an interface's method, which has none, is the row it declares.
+func argEffect(t hm.Type, argNode Node) *Effect {
+	if eff := effectOf(t); eff != nil {
+		return eff
+	}
+	ft := fnTypeOf(t)
+	if ft == nil || len(ft.Emits()) == 0 {
+		return nil
+	}
+	eff := newClosureEffect(calleeNameOf(argNode))
+	eff.declaredEmits = ft.Emits()
+	return eff
+}
+
+// paramEffectOf returns the effect variable of a parameter of callee, of type
+// t, or nil when it has none: a builtin's.
+func paramEffectOf(callee string, t hm.Type) *Effect {
+	if ft := fnTypeOf(t); ft != nil {
+		if p, ok := ft.Effect().(signatureParam); ok {
+			return &Effect{kind: effParam, name: string(p), emitWhy: fmt.Sprintf(
+				"`%s` is known here only by its signature, and may store `%s`", callee, string(p))}
+		}
+	}
+	if p := effectOf(t); p != nil && p.kind == effParam {
+		return p
+	}
+	return nil
+}
+
+// noteReplaced records that a function value (at valueNode, of type
+// valueType) is assigned over the function at slotNode, of type slotType.
+func noteReplaced(ctx context.Context, slotNode, valueNode Node, slotType, valueType hm.Type) {
+	s, ok := ctx.Value(effSolverKey{}).(*effectSolver)
+	slot, value := fnTypeOf(slotType), fnTypeOf(valueType)
+	if !ok || slot == nil || value == nil {
+		return
+	}
+	slotName, valueName := calleeNameOf(slotNode), calleeNameOf(valueNode)
+	note := func(slot, value hm.Type) {
+		to, from := effectOf(slot), paramEffectOf(valueName, value)
+		if to != nil && to.kind == effParam && from != nil {
+			s.replaced = append(s.replaced, effReplaced{slot: to, value: from, slotName: slotName, valueName: valueName})
+		}
+	}
+	if slot.Block() != nil && value.Block() != nil {
+		note(slot.Block(), value.Block())
+	}
+	// Parameters go by position (see relabelFn).
+	slotRec, _ := slot.Arg().(*RecordType)
+	valueRec, _ := value.Arg().(*RecordType)
+	if slotRec == nil || valueRec == nil {
+		return
+	}
+	for i := range min(len(slotRec.Fields), len(valueRec.Fields)) {
+		st, _ := slotRec.Fields[i].Value.Type()
+		vt, _ := valueRec.Fields[i].Value.Type()
+		note(st, vt)
 	}
 }
 
@@ -669,6 +763,16 @@ func (s *effectSolver) solve() []error {
 				if b.param.concurrentWhy != "" && requirePure(q, true, fmt.Sprintf("`%s` passes `%s` to `%s`, where %s", q.owner.name, q.name, b.callee, b.param.concurrentWhy)) {
 					changed = true
 				}
+				if b.param.emitWhy != "" && requireNoEmit(q, fmt.Sprintf("`%s` passes `%s` to `%s`, where %s", q.owner.name, q.name, b.callee, b.param.emitWhy)) {
+					changed = true
+				}
+			}
+		}
+		for _, r := range s.replaced {
+			for _, why := range []string{r.value.escapeWhy, r.value.concurrentWhy, r.value.emitWhy} {
+				if why != "" && requireNoEmit(r.slot, fmt.Sprintf("`%s` may be replaced with `%s`, where %s", r.slotName, r.valueName, why)) {
+					changed = true
+				}
 			}
 		}
 	}
@@ -687,9 +791,14 @@ func (s *effectSolver) solve() []error {
 				errs.add(b.argNode, fmt.Sprintf("%s, so %s must not write outer state, but it %s", why, subject, b.arg.describeWrites(self)))
 			}
 		}
-		for _, why := range []string{b.param.escapeWhy, b.param.concurrentWhy} {
-			if row := b.arg.emitRow(); why != "" && len(row) > 0 {
-				errs.add(b.argNode, fmt.Sprintf("%s, so %s runs outside any handler here and must not emit, but it emits %s", why, subject, showRow(row)))
+		if row := b.arg.emitRow(); len(row) > 0 {
+			for _, why := range []string{b.param.escapeWhy, b.param.concurrentWhy} {
+				if why != "" {
+					errs.add(b.argNode, fmt.Sprintf("%s, so %s runs outside any handler here and must not emit, but it emits %s", why, subject, showRow(row)))
+				}
+			}
+			if why := b.param.emitWhy; why != "" {
+				errs.add(b.argNode, fmt.Sprintf("%s, so %s may run outside any handler here and must not emit, but it emits %s; handle that inside it", why, subject, showRow(row)))
 			}
 		}
 		if b.param.escapeWhy != "" && b.arg.nonLocal != nil {

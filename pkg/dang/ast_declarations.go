@@ -1051,6 +1051,7 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 				from, to = applied(from, unskolem), targetType
 			}
 			handsOff(r.Value, from, to)
+			noteReplaced(ctx, r.Target, uncoerced(r.Value), targetType, valueType)
 			// A possibly-null value ends any narrowing of the target.
 			noteAssignment(ctx, env, r.Target, valueType)
 			return targetType, nil

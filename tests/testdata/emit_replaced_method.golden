@@ -1,0 +1,11 @@
+[1m[31mError:[0m `go` may be replaced with `store`, where `Runner.store` stores, returns, or collects `g`, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/emit_replaced_method.dang:28:25[0m
+ [2m    |[0m
+ [2m 26 | }[0m
+ [2m 27 | [0m
+ [2m[34m[1m 28 | [0mprint(Runner.storing.go { work } handle {
+[2m                               [31m^^^^^^^^[0m
+ [2m 29 |   l: Log! => print(l.msg)[0m
+ [2m 30 | })[0m
+ [2m    |[0m
+

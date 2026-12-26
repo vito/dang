@@ -186,7 +186,10 @@ firstProblem(name: String!, age: Int!): String {
 
 For the same reason, a clause that sets a local to `null` ends a null check
 made on it before an emit, and the checker says so where the checked local
-is used.
+is used. An emit that leaves a nested function through its row may run such a
+clause of any caller's, so a check that function makes on an enclosing local
+that is assigned anywhere doesn't hold past the emit: check again after it, or
+bind the checked value with `let`.
 
 ## Emitting from blocks
 
@@ -209,6 +212,20 @@ a block passed to a function that stores it (see [#impure-closures]):
 
 ```dang-failure
 let later = &work
+```
+
+A function known only by its signature, an interface's method or a block
+parameter that takes a block itself, may turn out to store what it's passed,
+so that can't emit either: handle it inside the block.
+
+```dang-failure
+interface Clicky {
+  onClick(&f(n: Int!): Int!): Clicky!
+}
+
+listen(to: Clicky!): Clicky! emits Log {
+  to.onClick { n => work(n) }
+}
 ```
 
 A block parameter can't declare a row, so a function can't handle what its
@@ -242,6 +259,11 @@ a `{{ }}` field, which runs concurrently with the others (see
   inside it can `break`)
 - a block parameter can't declare a row, so a function can't handle what its
   block emits
+- a block passed to an interface's method can't emit, whatever the methods
+  implementing it do with it
+- a method replaced by another module (`x.go = &store`) with one that stores
+  its block isn't seen where its own module passes it a block that emits: that
+  emit fails when it runs, saying nothing handles it
 - handlers match a value by its type constructor, not its type arguments, so
   a row or a `handle` takes one type per type constructor: `emits Cmd[A!] |
   Cmd[B!]` is an error (`emits A.Note | B.Note`, two modules' types of one

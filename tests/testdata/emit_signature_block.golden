@@ -1,0 +1,40 @@
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m `onClick` is known here only by its signature, and may store `f`, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/emit_signature_block.dang:34:18[0m
+ [2m    |[0m
+ [2m 32 | [0m
+ [2m 33 | let clicky = {[0m
+ [2m[34m[1m 34 | [0m  button.onClick { n => loud(n) }
+[2m                        [31m^^^^^^^^^^^^^^^^[0m
+ [2m 35 |   button.onClick(f: &loud)[0m
+ [2m 36 |   wire(button) { n => loud(n) }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `onClick` is known here only by its signature, and may store `f`, so `loud` may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/emit_signature_block.dang:35:21[0m
+ [2m    |[0m
+ [2m 33 | let clicky = {[0m
+ [2m 34 |   button.onClick { n => loud(n) }[0m
+ [2m[34m[1m 35 | [0m  button.onClick(f: &loud)
+[2m                           [31m^^^^^[0m
+ [2m 36 |   wire(button) { n => loud(n) }[0m
+ [2m 37 | } handle {[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m `wire` passes `g` to `onClick`, where `onClick` is known here only by its signature, and may store `f`, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/emit_signature_block.dang:36:16[0m
+ [2m    |[0m
+ [2m 34 |   button.onClick { n => loud(n) }[0m
+ [2m 35 |   button.onClick(f: &loud)[0m
+ [2m[34m[1m 36 | [0m  wire(button) { n => loud(n) }
+[2m                      [31m^^^^^^^^^^^^^^^^[0m
+ [2m 37 | } handle {[0m
+ [2m 38 |   l: Log! => print(l.msg)[0m
+ [2m    |[0m
+

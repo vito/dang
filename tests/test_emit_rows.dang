@@ -142,6 +142,34 @@ let noted: [Note!]! = []
 }
 assert { noted.map { x => x.text } == ["in the block", "after 4"] }
 
+# A block passed through an interface may emit what it handles itself, and
+# write outer state as ever.
+interface Repeats {
+  repeat(times: Int!, &body(i: Int!): Int!): Int!
+}
+
+type Loops implements Repeats {
+  repeat(times: Int!, &body(i: Int!): Int!): Int! {
+    let n = 0
+    loop {
+      if (n == times) { break }
+      n += body(n)
+    }
+    n
+  }
+}
+
+let repeats: Repeats! = Loops
+let written: [String!]! = []
+repeats.repeat(2) { i =>
+  written += ["run ${i}"]
+  (emit Note("note ${i}")) handle {
+    x: Note! => written += [x.text]
+  }
+  1
+}
+assert { written == ["run 0", "note 0", "run 1", "note 1"] }
+
 # Inside {{ }} each field runs concurrently, so a field may only emit inside a
 # handler of its own; each collects deterministically.
 type Log {

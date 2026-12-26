@@ -1,0 +1,41 @@
+# What is passed to a function known only by its signature, an interface's
+# method, can't emit: the function it turns out to be may store it, and run it
+# once the handlers are gone, as Button does.
+type Log {
+  msg: String!
+}
+
+interface Clicky {
+  onClick(&f(n: Int!): Int!): Clicky!
+  click(n: Int!): Int!
+}
+
+type Button implements Clicky {
+  let run(n: Int!): Int! { n }
+
+  onClick(&f(n: Int!): Int!): Clicky! {
+    self.run = &f
+    self
+  }
+
+  click(n: Int!): Int! { run(n) }
+}
+
+let button: Clicky! = Button
+
+let loud(n: Int!): Int! emits Log {
+  emit Log("clicked")
+  n
+}
+
+let wire(c: Clicky!, &g(n: Int!): Int!): Clicky! { c.onClick { n => g(n) } }
+
+let clicky = {
+  button.onClick { n => loud(n) }
+  button.onClick(f: &loud)
+  wire(button) { n => loud(n) }
+} handle {
+  l: Log! => print(l.msg)
+}
+
+print(clicky.click(1))

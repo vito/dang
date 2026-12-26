@@ -1,0 +1,26 @@
+# An interface's method that declares a row emits it wherever it goes, like any
+# other function: passed to be called, it counts here, and it can't be stored.
+type Log {
+  msg: String!
+}
+
+interface Worker {
+  work: Int! emits Log
+}
+
+type Loud implements Worker {
+  work: Int! {
+    emit Log("working")
+    1
+  }
+}
+
+let call(&f: Int!): Int! { f }
+
+let worker: Worker! = Loud
+
+let passed: Int! { call(f: &worker.work) }
+
+let stored = &worker.work
+
+print(passed)
