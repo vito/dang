@@ -262,8 +262,10 @@ q.document
 - every root field is a field of **one document**, aliased `f0`, `f1`, …, so the query is one request
 - arguments are ordinary expressions, evaluated when the block is, and sent as **variables**: the document is the same every time. One written to read GraphQL, `user(id: held.id)`, is a compile error, but what it calls isn't looked into: a function of yours that fetches (`user(id: idOf(held))`) sends its own request when the block is evaluated, before the query is
 - arguments are **data**, not GraphQL objects: a field whose `ID` argument the schema reads as an object (`@expectedType`) takes one in an ordinary call, which fetches its ID, but not in a block. Nor does a block take an input object whose type has such a field, at any depth, even one left out or null: the schema's parameter decides, not the value. All it takes for either is an argument written as `null` or `[]`, not a local holding one
+- arguments are evaluated **before there is a response**, so none can read a field of the block's record: in `{{ id: ..., posts: posts(authorId: id) }}`, `id` is a compile error, even with an `id` outside the block. Rename the field to mean that one. A field's own name is the outer one, as in any record: `{{ id: user(id: id).id }}`
+- a root field is what the **name is bound to**: a parameter, local or field named like one, `primaryUser: User!`, is an object of yours, which a block doesn't select from. Write the root field as `Demo.primaryUser` there
 - it only describes: computing with the data in it (`users.{{ name }}.length`), statements, and an object without a selection are compile errors
-- a `GraphQL.Query` holds its `api` (the import), `document`, `variables` (JSON), the `request` a host sends, and `decode(response)`, which makes its data of a response, raising a `GraphQLError` for an error in it
+- a `GraphQL.Query` holds its `api` (the import), `document`, `variables` (JSON), the `request` a host sends, and `decode(response)`, which makes its data of a response, raising a `GraphQLError` for an error in it. They describe one request together, so they are read-only: `q.variables = ...` is a compile error, while assigning another query to `q` isn't
 
 `GraphQL.run` sends one, from the interpreter, and returns its data:
 
