@@ -27,8 +27,7 @@ package dang
 // Each root field is a field of one document, aliased f0, f1, ..., so a
 // query block is one request however many root fields it selects.
 // Arguments are any expressions, evaluated when the block is, sent as
-// variables $v0, $v1, ..., so the document is the same every time: a host
-// can hold a page to the documents its program has (see QueryManifest).
+// variables $v0, $v1, ..., so the document is the same every time.
 
 import (
 	"bytes"
@@ -508,8 +507,14 @@ func (b *queryBuilder) chainOf(n Node) (*Type, []chainStep, error) {
 		switch x := cur.(type) {
 		case *Symbol:
 			steps = append([]chainStep{{node, x.Name, args}}, steps...)
-			q := b.rootQueryType(node, x.Name)
+			// What the name is bound to decides, not what it is or its
+			// type: a parameter named like a root field holds an object
+			// of its own.
+			q := graphQLRootOf(x)
 			if q == nil {
+				if tt := gqlChainType(node.GetInferredType()); tt != nil && !b.plan.mutation && gqlFieldOf(tt.SourceSchema, tt.SourceSchema.QueryType.Name, x.Name) != nil {
+					return nil, nil, queryError(x, "%s is a %s here, not the root field of that name, which it shadows: a query block selects from the import's root fields, %s.%s", x.Name, tt, tt.Qualifier, x.Name)
+				}
 				return nil, nil, b.notFromRoot(x, x.Name)
 			}
 			if b.plan.mutation {
@@ -551,31 +556,6 @@ func (b *queryBuilder) verb() string {
 		return "change"
 	}
 	return "fetch"
-}
-
-// rootQueryType returns the Query type of the import whose root field name
-// n, typed as the field's result, reaches.
-func (b *queryBuilder) rootQueryType(n Node, name string) *Type {
-	if q := graphQLRootOf(n); q != nil {
-		return q
-	}
-	// An object field's type says which schema it's from.
-	tt := gqlChainType(n.GetInferredType())
-	if tt == nil || tt.SourceSchema == nil {
-		return nil
-	}
-	schema := tt.SourceSchema
-	if gqlFieldOf(schema, schema.QueryType.Name, name) == nil {
-		return nil
-	}
-	if scope, ok := b.env.(TypeScope); ok {
-		if mod, found := scope.NamedType(tt.Qualifier); found {
-			if q := importQueryRoot(mod); q != nil {
-				return q
-			}
-		}
-	}
-	return nil
 }
 
 // useImport makes query the import the block queries, which must be the

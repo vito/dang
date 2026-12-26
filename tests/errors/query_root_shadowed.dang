@@ -1,0 +1,40 @@
+# A name is the import's root field only when that is what it is bound to: an
+# object of the program's named like one isn't, though its type is the field's.
+import Test
+
+param(primaryUser: User!): String! {
+  GraphQL.run(GraphQL.query { primaryUser.name })
+}
+
+selected(primaryUser: User!): String! {
+  GraphQL.run(GraphQL.query { primaryUser.{{name}} }).name
+}
+
+recorded(primaryUser: User!): String! {
+  GraphQL.run(GraphQL.query { {{who: primaryUser.{{name}}}} }).who.name
+}
+
+local: String! {
+  let primaryUser = secondaryUser
+  GraphQL.run(GraphQL.query { primaryUser.name })
+}
+
+type Held {
+  primaryUser: User!
+
+  name: String! {
+    GraphQL.run(GraphQL.query { primaryUser.name })
+  }
+}
+
+called(&user(id: ID!): User!): String! {
+  GraphQL.run(GraphQL.query { user(id: "User:1").name })
+}
+
+leaf(hello: String!): String! {
+  GraphQL.run(GraphQL.query { hello })
+}
+
+mutated(primaryUser: User!): String! {
+  GraphQL.send(GraphQL.mutation { primaryUser.name })
+}
