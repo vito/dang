@@ -1,0 +1,15 @@
+# With one Note to mean, a hint calls it that; a type shadowing it takes the
+# name back.
+import NotesB
+
+let undeclared: Int! {
+  NotesB.chatty
+}
+
+let shadowed: Int! {
+  type Note {
+    text: String!
+  }
+
+  NotesB.chatty
+}

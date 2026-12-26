@@ -69,7 +69,7 @@ func (e *Emit) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			}
 		}
 		e.Key = key
-		if err := routeDirect(ctx, key, t, e); err != nil {
+		if err := routeDirect(ctx, env, key, t, e); err != nil {
 			return nil, err
 		}
 		res := hm.NullableTypeVariable{TypeVariable: fresh.Fresh()}
@@ -187,7 +187,7 @@ func inferHandled(ctx context.Context, env hm.Env, fresh hm.Fresher, clauses []*
 		if generic, ok := bareGenericType(ctx, env, fresh, c.Type); ok {
 			key, _ := emitKey(generic)
 			if _, dup := handles[key]; dup {
-				return nil, nil, NewInferError(fmt.Errorf("%s is handled twice; a handle takes one type per type constructor", key), c)
+				return nil, nil, NewInferError(fmt.Errorf("%s is handled twice; a handle takes one type per type constructor", showEmit(spelledIn(env, key))), c)
 			}
 			handles[key] = nil
 			open[key] = c
@@ -205,7 +205,7 @@ func inferHandled(ctx context.Context, env hm.Env, fresh hm.Fresher, clauses []*
 			return nil, nil, NewInferError(fmt.Errorf("handle clauses take values of a named type, got %s", showEmit(t)), c)
 		}
 		if _, dup := handles[key]; dup {
-			return nil, nil, NewInferError(fmt.Errorf("%s is handled twice; a handle takes one type per type constructor", key), c)
+			return nil, nil, NewInferError(fmt.Errorf("%s is handled twice; a handle takes one type per type constructor", showEmit(spelledIn(env, key))), c)
 		}
 		handles[key] = t
 		c.Key = key
@@ -241,9 +241,10 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		}
 		for _, c := range h.Clauses {
 			if open[c.Key] == c && c.MatchType == nil {
+				key := showEmit(spelledIn(env, c.Key))
 				return nil, NewInferError(fmt.Errorf(
 					"the handled code emits no %s, so there's nothing to infer `%s: %s`'s type arguments from; write them (`%s: %s[…]! =>`), or drop the clause",
-					c.Key, c.Binding.Name, c.Key, c.Binding.Name, c.Key), c)
+					key, c.Binding.Name, key, c.Binding.Name, key), c)
 			}
 		}
 		// Clauses run in the handle's own extent: what they emit goes to the

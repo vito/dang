@@ -700,10 +700,6 @@ func (l typeParamList) GetSourceLocation() *SourceLocation {
 // the types they picked.
 func checkGenericImplementation(fieldName string, ifaceFn, implFn *hm.FunctionType, iface, object *Type) error {
 	solved, err := solveImplementation(fieldName, ifaceFn, implFn, hm.AssignableUncommitted, true)
-	var misfit *rowMisfit
-	if errors.As(err, &misfit) {
-		return misfit.between(iface, object)
-	}
 	if err != nil {
 		return err
 	}

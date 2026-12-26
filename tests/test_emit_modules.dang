@@ -60,4 +60,28 @@ all handle {
 assert { as.length == 1 }
 assert { bs.map { b => b.msg } == ["b"] }
 
+# What the hints of an unhandled NotesB.Note say to write (see
+# errors/emit_same_name_hints): declare it, `emits NotesB.Note`, and handle
+# it, around an emit or a call. NotesA's go by.
+let relay(b: NotesB.Note!): Int! emits NotesB.Note {
+  emit b
+  NotesB.chatty
+}
+
+let relayed: [String!]! = []
+let passed: [Int!]! = []
+{
+  NotesA.noisy
+  (emit NotesB.Note("own")) handle {
+    x: NotesB.Note! => relayed += [x.msg]
+  }
+  relay(NotesB.Note("direct")) handle {
+    x: NotesB.Note! => relayed += [x.msg]
+  }
+} handle {
+  x: NotesA.Note! => passed += [x.n]
+}
+assert { relayed == ["own", "direct", "b"] }
+assert { passed == [1] }
+
 print(seen)

@@ -383,7 +383,7 @@ func (f *FunctionBase) inferDefaultBlock(ctx context.Context, env hm.Env, fresh 
 			def,
 		)
 	}
-	effectArg(ctx, f.EffectName, want, have, def)
+	effectArg(ctx, env, f.EffectName, want, have, def)
 	return nil
 }
 

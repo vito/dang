@@ -1,7 +1,7 @@
 2 inference errors:
 
 Error 1:
-[1m[31mError:[0m `work` emits Log here, but declares no emits: add `emits Log` to its signature, or handle it (`… handle { x: Log! => … }`)
+[1m[31mError:[0m `work` emits Log here, but declares no emits: add `emits Log` to its signature, or handle it (`(emit …) handle { x: Log! => … }`)
   [2m[34m--> errors/emit_undeclared.dang:8:3[0m
  [2m    |[0m
  [2m  6 | [0m

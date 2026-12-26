@@ -1,0 +1,38 @@
+# Where Note alone may be either import's, hints name the import, so what they
+# say to write is the type meant (see test_emit_modules for it written).
+import NotesA
+import NotesB
+
+type Box[a] {
+  item: a
+}
+
+let undeclared: Int! {
+  NotesB.chatty
+}
+
+let declared: Int! emits NotesA.Note {
+  NotesB.chatty
+}
+
+let direct(b: NotesB.Note!): Int! emits NotesA.Note {
+  emit b
+  1
+}
+
+let boxed(b: NotesB.Note!): Int! {
+  (emit Box(b)) handle {
+    x: Box[NotesA.Note!]! => print(x.item.n)
+  }
+  1
+}
+
+let twice(b: NotesB.Note!, a: NotesA.Note!): Int! {
+  {
+    emit Box(b)
+    emit Box(a)
+  } handle {
+    x: Box => print(x)
+  }
+  1
+}

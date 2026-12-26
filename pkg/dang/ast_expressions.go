@@ -450,7 +450,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		}
 		if scheme, has := argRecord.SchemeOf(k); has {
 			paramType, _ := scheme.Type()
-			effectArg(ctx, calleeNameOf(c.Fun), paramType, argType, arg.Value)
+			effectArg(ctx, env, calleeNameOf(c.Fun), paramType, argType, arg.Value)
 			co, _ := coerced.(*Coerce)
 			fits = append(fits, argFit{key: k, value: uncoerced(arg.Value), have: argType, want: paramType, coerce: co, subs: subs})
 		}
@@ -592,7 +592,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 			}
 		}
 		if ft.Block() != nil && c.BlockArg.Inferred != nil {
-			effectArg(ctx, calleeNameOf(c.Fun), ft.Block(), c.BlockArg.Inferred, c.BlockArg)
+			effectArg(ctx, env, calleeNameOf(c.Fun), ft.Block(), c.BlockArg.Inferred, c.BlockArg)
 			callbacks = append(callbacks, callbackEffect{key: argRecord.Trailing, eff: c.BlockArg.effect})
 		}
 	}
@@ -616,7 +616,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	if blockArgSubs != nil {
 		ft = ft.Apply(blockArgSubs).(*hm.FunctionType)
 	}
-	absorbEmits(ctx, ft, c, emitCalleeName(c.Fun))
+	absorbEmits(ctx, env, ft, c, emitCalleeName(c.Fun))
 	open := c.recordCall(ft)
 	// A function passed for a parameter and the parameter need not have
 	// the same type. Keep what checking the whole call decided of both: a
@@ -805,7 +805,7 @@ func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.F
 			block,
 		)
 	}
-	effectArg(ctx, calleeNameOf(c.Fun), paramType, have, block)
+	effectArg(ctx, env, calleeNameOf(c.Fun), paramType, have, block)
 	if len(own) > 0 {
 		if subs == nil {
 			subs = own
@@ -1560,7 +1560,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			}
 			if called && fnTypeOf(before) != nil {
 				absorbCall(ctx, effectOf(before), s, s.Name)
-				absorbEmits(ctx, fnTypeOf(before), s, s.Name)
+				absorbEmits(ctx, env, fnTypeOf(before), s, s.Name)
 			}
 		}
 		// A function value outside a call position escapes.
@@ -2087,7 +2087,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			}
 			if called && fnTypeOf(before) != nil {
 				absorbCall(ctx, effectOf(before), d, d.Field.Name)
-				absorbEmits(ctx, fnTypeOf(before), d, emitCalleeName(d))
+				absorbEmits(ctx, env, fnTypeOf(before), d, emitCalleeName(d))
 			}
 		}
 

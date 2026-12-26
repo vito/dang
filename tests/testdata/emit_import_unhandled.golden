@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m `undeclared` calls chatty, which emits Note, but declares no emits: add `emits Note` to its signature, or handle it (`… handle { x: Note! => … }`)
+  [2m[34m--> errors/emit_import_unhandled.dang:6:3[0m
+ [2m    |[0m
+ [2m  4 | [0m
+ [2m  5 | let undeclared: Int! {[0m
+ [2m[34m[1m  6 | [0m  NotesB.chatty
+[2m         [31m^^^^^^^^^^^^^[0m
+ [2m  7 | }[0m
+ [2m  8 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `shadowed` calls chatty, which emits NotesB.Note, but declares no emits: add `emits NotesB.Note` to its signature, or handle it (`… handle { x: NotesB.Note! => … }`)
+  [2m[34m--> errors/emit_import_unhandled.dang:14:3[0m
+ [2m    |[0m
+ [2m 12 |   }[0m
+ [2m 13 | [0m
+ [2m[34m[1m 14 | [0m  NotesB.chatty
+[2m         [31m^^^^^^^^^^^^^[0m
+ [2m 15 | }[0m
+ [2m 16 | [0m
+ [2m    |[0m
+

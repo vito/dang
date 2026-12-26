@@ -619,8 +619,8 @@ func withEffectSolver(ctx context.Context) (context.Context, *effectSolver, bool
 // effectArg relates a function-valued argument to its parameter at a call
 // site: the callee may call it, so its effect is the caller's; and when the
 // parameter is an effect variable, the binding is checked once requirements
-// are known.
-func effectArg(ctx context.Context, callee string, paramType, argType hm.Type, argNode Node) {
+// are known. env is the call's scope.
+func effectArg(ctx context.Context, env hm.Env, callee string, paramType, argType hm.Type, argNode Node) {
 	arg := effectOf(argType)
 	if arg == nil {
 		return
@@ -630,7 +630,7 @@ func effectArg(ctx context.Context, callee string, paramType, argType hm.Type, a
 	if _, isBlock := argNode.(*BlockArg); isBlock {
 		argName = "this block"
 	}
-	absorbEmits(ctx, fnTypeOf(argType), argNode, argName)
+	absorbEmits(ctx, env, fnTypeOf(argType), argNode, argName)
 	param := effectOf(paramType)
 	if param == nil || param.kind != effParam {
 		return

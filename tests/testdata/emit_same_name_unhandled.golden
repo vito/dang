@@ -1,4 +1,4 @@
-[1m[31mError:[0m chatty emits Note, which nothing handles: handle it (`… handle { x: Note! => … }`)
+[1m[31mError:[0m chatty emits NotesB.Note, which nothing handles: handle it (`… handle { x: NotesB.Note! => … }`)
   [2m[34m--> errors/emit_same_name_unhandled.dang:9:3[0m
  [2m    |[0m
  [2m  7 | {[0m
