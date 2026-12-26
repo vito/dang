@@ -231,6 +231,79 @@ assert { synced.emails == ["fay@example.com"] }
 			require.Contains(t, q, "node(id:")
 		}
 	})
+
+	// What is read off that ID is read off a query, whether the object was
+	// held first or not: reading it again sends the mutation no more.
+	const update = `Mutation.updateUser(id: "User:2", input: UpdateUserInput(age: 30))`
+
+	t.Run("sends a mutation once for an object off the one it answers by ID", func(ctx context.Context, t *testctx.T) {
+		sentOnce := func(queries []string, then ...string) {
+			t.Helper()
+			require.NotEmpty(t, queries)
+			// The order of its arguments isn't fixed.
+			require.Regexp(t, `^mutation Mutation \{updateUser\(.*\)\{sync\}\}$`, queries[0])
+			require.Equal(t, then, queries[1:])
+		}
+
+		for _, held := range []string{
+			update + ".sync.manager",
+			update + "!.sync.manager",
+			update + ".{{sync}}.sync.manager",
+		} {
+			queries := run(t, `
+let manager = `+held+`
+assert { manager.name == "John Doe" }
+assert { manager.name == "John Doe" }
+`)
+			sentOnce(queries,
+				`query Query {node(id:"User:2"){... on User{manager{id __typename}}}}`,
+				`query Query {node(id:"User:1"){... on User{name}}}`,
+				`query Query {node(id:"User:1"){... on User{name}}}`,
+			)
+		}
+
+		queries := run(t, `
+let posts = `+update+`.sync.posts
+assert { posts.posts.{{title}}.length == 2 }
+assert { posts.pageInfo.hasNextPage == false }
+`)
+		sentOnce(queries,
+			`query Query {node(id:"User:2"){... on User{posts{posts{title}}}}}`,
+			`query Query {node(id:"User:2"){... on User{posts{pageInfo{hasNextPage}}}}}`,
+		)
+	})
+
+	const create = `Mutation.createUser(input: CreateUserInput(name: "Gil", email: "gil@example.com"))`
+
+	t.Run("asserts the end of a mutation's chain once the mutation ran", func(ctx context.Context, t *testctx.T) {
+		// `f(x)!.age` is `f(x).age!`: a null age raises rather than being
+		// what `??` replaces, and by then the user is created.
+		queries := run(t, `
+let raised = { toString(`+create+`!.age ?? 0) } rescue { e: Error! => e.message }
+assert { raised == "non-null assertion failed: value is null" }
+assert { (`+create+`.age ?? 0) == 0 }
+`)
+		const ageless = `mutation Mutation {createUser(input:{email:"gil@example.com",name:"Gil"}){age}}`
+		require.Equal(t, []string{ageless, ageless}, queries)
+	})
+
+	t.Run("asserts what a mutation answers and not what its ID loads", func(ctx context.Context, t *testctx.T) {
+		// The mutation answers where the ID is: a null age is the query's.
+		queries := run(t, `
+assert { `+create+`.sync!.age == null }
+assert { `+create+`!.sync.age == null }
+assert { (`+create+`!.sync!.age ?? 7) == 7 }
+assert { `+create+`!.{{sync}}.sync.age == null }
+`)
+		require.Len(t, queries, 8)
+		for i, q := range queries {
+			if i%2 == 0 {
+				require.Equal(t, `mutation Mutation {createUser(input:{email:"gil@example.com",name:"Gil"}){sync}}`, q)
+			} else {
+				require.Regexp(t, `^query Query \{node\(id:"User:\d+"\)\{\.\.\. on User\{age\}\}\}$`, q)
+			}
+		}
+	})
 }
 
 // `case` matches a GraphQL interface or union handle by its concrete type. A

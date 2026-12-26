@@ -441,6 +441,53 @@ print(after)
 	}
 }
 
+// An ID that Dang reads as an object ends the mutation, and a `!` before or
+// after it asserts that ID: a null one raises, once the mutation has run, and
+// nothing is loaded.
+func TestMutationAssertedAtID(t *testing.T) {
+	schema, err := SchemaFromSDL(`directive @expectedType(name: String!) on FIELD_DEFINITION
+
+type Query { node(id: ID!): Node }
+type Mutation { rename(to: String!): User }
+interface Node { id: ID! }
+type User implements Node { id: ID!, sync: ID! @expectedType(name: "User"), age: Int }
+`, "schema.graphqls")
+	require.NoError(t, err)
+	run := func(expr, renamed string) (string, []*graphql.Request, error) {
+		client := &cannedClient{data: map[string]string{
+			`mutation Mutation {rename(to:"b"){sync}}`:          `{"rename": ` + renamed + `}`,
+			`query Query {node(id:"User:1"){... on User{age}}}`: `{"node": {"age": null}}`,
+		}}
+		var out bytes.Buffer
+		ctx := ContextWithImportConfigs(ioctx.StdoutToContext(context.Background(), &out), ImportConfig{Name: "Test", Schema: schema, Client: client})
+		dir := writeFiles(t, map[string]string{"main.dang": "import Test\n\nprint(" + expr + ")\n"})
+		err := RunFile(ctx, filepath.Join(dir, "main.dang"), false)
+		return strings.TrimSpace(out.String()), client.requests, err
+	}
+
+	for _, expr := range []string{
+		`Mutation.rename(to: "b").sync!.age ?? 0`,
+		`Mutation.rename(to: "b")!.sync.age ?? 0`,
+		`Mutation.rename(to: "b")!.sync!.age ?? 0`,
+	} {
+		// It is the user's age that is null, and what `??` replaces.
+		out, requests, err := run(expr, `{"sync": "User:1"}`)
+		require.NoError(t, err, expr)
+		require.Equal(t, "0", out, expr)
+		require.Len(t, requests, 2, expr)
+
+		_, requests, err = run(expr, "null")
+		require.ErrorContains(t, err, "non-null assertion failed: value is null", expr)
+		require.Len(t, requests, 1, expr)
+	}
+
+	// Without a `!`, nothing is loaded either, and what is read is null.
+	out, requests, err := run(`Mutation.rename(to: "b").sync.age ?? 0`, "null")
+	require.NoError(t, err)
+	require.Equal(t, "0", out)
+	require.Len(t, requests, 1)
+}
+
 // failingClient answers every request with a GraphQL error, counting them.
 type failingClient struct{ requests int }
 

@@ -29,7 +29,9 @@ package dang
 //
 // An ID that Dang reads as an object (@expectedType) is a leaf of the
 // schema: the mutation answers it once, and the object is loaded by that ID
-// (see graphQLResultToValue), so it may be held.
+// (see graphQLResultToValue), so it may be held. What is read off it is read
+// off a query, whether it was held first or not: `Mutation.f(x).sync.manager`
+// may be held as well (see endsMutation).
 
 import (
 	"context"
@@ -151,6 +153,16 @@ func isGraphQLData(t hm.Type) bool {
 		return false
 	}
 	return gqlChainType(t) == nil && fnTypeOf(t) == nil
+}
+
+// endsMutation reports whether n, which an expression goes on from, sends the
+// mutation it starts at, if any, for good: it is data, a selection or a leaf
+// of the schema, and an object read off that is loaded by its ID.
+func endsMutation(n Node) bool {
+	if _, selects := unwrapGrouped(n).(*ObjectSelection); selects {
+		return true
+	}
+	return endsAtSchemaLeaf(n)
 }
 
 // endsAtSchemaLeaf reports whether n ends at a field whose schema type is a

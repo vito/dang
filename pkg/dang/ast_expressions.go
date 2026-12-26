@@ -159,7 +159,7 @@ func (c *FunCall) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.T
 				}
 			}
 
-			ends := gql && (!c.selectedThrough || isGraphQLData(t))
+			ends := gql && (!c.selectedThrough || isGraphQLData(t) || endsAtSchemaLeaf(c))
 			c.chainAssert = nil
 			own := t
 			if ends {
@@ -1765,7 +1765,8 @@ func (d *Select) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 	// A method taken as a value keeps its `a!` meaning (see fnValueType).
 	t = fnValueType(t)
 	d.chainAssert = nil
-	if d.staticOwner == nil && (d.gqlEntry != nil || d.gqlChain) && (!(d.selectedThrough || d.called) || isGraphQLData(t)) {
+	if d.staticOwner == nil && (d.gqlEntry != nil || d.gqlChain) &&
+		(!(d.selectedThrough || d.called) || isGraphQLData(t) || !d.called && endsAtSchemaLeaf(d)) {
 		own := t
 		if t, d.chainAssert = endChain(d, t); d.chainAssert != nil {
 			d.SetInferredType(t)

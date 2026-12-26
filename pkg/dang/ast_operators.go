@@ -1644,6 +1644,7 @@ type NonNullAssert struct {
 // end (see NonNullAssert.chained), or nil.
 func chainAssert(n Node) *NonNullAssert {
 	for n != nil {
+		var receiver Node
 		switch x := n.(type) {
 		case *NonNullAssert:
 			if x.chained {
@@ -1654,15 +1655,21 @@ func chainAssert(n Node) *NonNullAssert {
 			// `(Mutation.f(x)!.friend).name`: the chain goes on through
 			// the parentheses (`(Mutation.f(x)!).id` has no chained `!`).
 			n = x.Expr
-		case *ObjectSelection:
-			n = x.Receiver
+			continue
 		case *FunCall:
 			n = x.Fun
+			continue
+		case *ObjectSelection:
+			receiver = x.Receiver
 		case *Select:
-			n = x.Receiver
-		default:
+			receiver = x.Receiver
+		}
+		if receiver == nil || endsMutation(receiver) {
+			// Where the mutation ended asserts it, not what is read off
+			// that.
 			return nil
 		}
+		n = receiver
 	}
 	return nil
 }
@@ -1719,8 +1726,10 @@ func (n *NonNullAssert) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 			}
 			t, err = n.Expr.Infer(exprCtx, env, fresh)
 			// A `!` after the data is selected (`….{{ name }}!.name`)
-			// asserts that data, as anywhere.
-			n.chained = chain && err == nil && startsAtMutation(n.Expr) && !isGraphQLData(t)
+			// asserts that data, as anywhere. So does one after an ID that
+			// Dang reads as an object (`….sync!.age`), which ends the
+			// mutation too.
+			n.chained = chain && err == nil && startsAtMutation(n.Expr) && !isGraphQLData(t) && !endsMutation(n.Expr)
 			if chain && !n.chained {
 				unmarkSelectedThrough(n.Expr)
 			}

@@ -169,14 +169,16 @@ func buildQueryPlan(env hm.Env, body Node, mutation bool) (*queryPlan, error) {
 }
 
 // startsAtMutation reports whether n, a GraphQL expression, starts at an
-// import's Mutation rather than at one of its root fields.
+// import's Mutation rather than at one of its root fields, or at an object that
+// a mutation's data already loads (see endsMutation).
 func startsAtMutation(n Node) bool {
 	for n != nil {
 		switch x := unwrapGrouped(n).(type) {
-		case *ObjectSelection:
-			n = x.Receiver
 		case *FunCall:
 			n = x.Fun
+			continue
+		case *ObjectSelection:
+			n = x.Receiver
 		case *Select:
 			if x.gqlEntry != nil {
 				return x.gqlEntry.mutation
@@ -188,6 +190,9 @@ func startsAtMutation(n Node) bool {
 		case *Symbol:
 			return x.gqlEntry != nil && x.gqlEntry.mutation
 		default:
+			return false
+		}
+		if endsMutation(n) {
 			return false
 		}
 	}
