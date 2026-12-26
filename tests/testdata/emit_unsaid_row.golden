@@ -1,0 +1,79 @@
+6 inference errors:
+
+Error 1:
+[1m[31mError:[0m note emits Log[b!], but OnlyLog.send declares no emits, and can't inherit the Log[a!] of Alone.send, since its own type variables leave open which Log that is: declare a row that fits Alone.send's (`emits Log[b!]!`), or handle it (`… handle { x: Log[b!]! => … }`)
+  [2m[34m--> errors/emit_unsaid_row.dang:29:5[0m
+ [2m    |[0m
+ [2m 27 | type OnlyLog implements Alone {[0m
+ [2m 28 |   send[b, c](x: b!, y: c!): Int! {[0m
+ [2m[34m[1m 29 | [0m    note(x)
+[2m           [31m^^^^^^^[0m
+ [2m 30 |   }[0m
+ [2m 31 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m note emits Log[b!], but LogAndTick.send declares no emits, and can't inherit the Log[a!] of Both.send, since its own type variables leave open which Log that is: declare a row that fits Both.send's (`emits Log[b!]! | Tick!`), or handle it (`… handle { x: Log[b!]! => … }`)
+  [2m[34m--> errors/emit_unsaid_row.dang:35:5[0m
+ [2m    |[0m
+ [2m 33 | type LogAndTick implements Both {[0m
+ [2m 34 |   send[b, c](x: b!, y: c!): Int! {[0m
+ [2m[34m[1m 35 | [0m    note(x)
+[2m           [31m^^^^^^^[0m
+ [2m 36 |   }[0m
+ [2m 37 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m note emits Log[c!], but InBlock.send declares no emits, and can't inherit the Log[a!] of Both.send, since its own type variables leave open which Log that is: declare a row that fits Both.send's (`emits Log[c!]! | Tick!`), or handle it (`… handle { x: Log[c!]! => … }`)
+  [2m[34m--> errors/emit_unsaid_row.dang:41:24[0m
+ [2m    |[0m
+ [2m 39 | type InBlock implements Both {[0m
+ [2m 40 |   send[b, c](x: b!, y: c!): Int! {[0m
+ [2m[34m[1m 41 | [0m    [y].each { item => note(item) }
+[2m                              [31m^^^^^^^^^^[0m
+ [2m 42 |     1[0m
+ [2m 43 |   }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m note emits Log[b!], but Partly.send declares no emits, and can't inherit the Log[a!] of Both.send, since its own type variables leave open which Log that is: declare a row that fits Both.send's (`emits Log[b!]! | Tick!`), or handle it (`… handle { x: Log[b!]! => … }`)
+  [2m[34m--> errors/emit_unsaid_row.dang:48:5[0m
+ [2m    |[0m
+ [2m 46 | type Partly implements Both {[0m
+ [2m 47 |   send[b, c](x: b!, y: c!): Int! {[0m
+ [2m[34m[1m 48 | [0m    note(x) handle {
+[2m           [31m^^^^^^^[0m
+ [2m 49 |       t: Tick! => null[0m
+ [2m 50 |     }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m this emits Log[b!], but Itself.send declares no emits, and can't inherit the Log[a!] of Both.send, since its own type variables leave open which Log that is: declare a row that fits Both.send's (`emits Log[b!]! | Tick!`), or handle it (`(emit …) handle { x: Log[b!]! => … }`)
+  [2m[34m--> errors/emit_unsaid_row.dang:56:5[0m
+ [2m    |[0m
+ [2m 54 | type Itself implements Both {[0m
+ [2m 55 |   send[b, c](x: b!, y: c!): Int! {[0m
+ [2m[34m[1m 56 | [0m    emit Log(x)
+[2m           [31m^^^^^^^^^^^[0m
+ [2m 57 |     1[0m
+ [2m 58 |   }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m note emits Log[Int!], but Unrelated.send declares no emits, and can't inherit the Log[a!] of Both.send, since its own type variables leave open which Log that is: declare a row that fits Both.send's (`emits Log[…]! | Tick!`), or handle it (`… handle { x: Log[Int!]! => … }`)
+  [2m[34m--> errors/emit_unsaid_row.dang:64:5[0m
+ [2m    |[0m
+ [2m 62 | type Unrelated implements Both {[0m
+ [2m 63 |   send[b, c](x: b!, y: c!): Int! {[0m
+ [2m[34m[1m 64 | [0m    note(1)
+[2m           [31m^^^^^^^[0m
+ [2m 65 |   }[0m
+ [2m 66 | }[0m
+ [2m    |[0m
+

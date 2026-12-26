@@ -207,6 +207,72 @@ let items: [String!]! = []
 }
 assert { items == ["a", "bc"] }
 
+# A method with variables of its own for what the member has one for doesn't say
+# which its row's is: it declares a row to let that out, and still inherits the
+# rest (errors/emit_unsaid_row).
+interface Same {
+  send[a](x: a!, y: a!): Int! emits Log[a!]! | Tick!
+}
+
+let note[t](item: t!): Int! emits Log[t!]! | Tick! {
+  emit Log(item)
+  emit Tick(1)
+  1
+}
+
+type OneVariable implements Same {
+  send[b](x: b!, y: b!): Int! { note(x) }
+}
+
+type TwoDeclared implements Same {
+  send[b, c](x: b!, y: c!): Int! emits Log[b!]! | Tick! { note(x) }
+}
+
+type TwoHandled implements Same {
+  send[b, c](x: b!, y: c!): Int! {
+    note(y) handle {
+      l: Log! => null
+    }
+  }
+}
+
+# Being more general is no error where there's no Log to let out.
+type TwoQuiet implements Same {
+  send[b, c](x: b!, y: c!): Int! {
+    emit Tick(2)
+    2
+  }
+}
+
+# Declaring a row without it is saying that it stops there.
+type TwoTicks implements Same {
+  send[b, c](x: b!, y: c!): Int! emits Tick! { note(x) }
+}
+
+let sames: [String!]! = []
+{
+  OneVariable.send("one", "y")
+  TwoDeclared.send("two", 2)
+  TwoHandled.send("x", 2)
+  TwoQuiet.send("x", 2)
+  TwoTicks.send("x", 2)
+} handle {
+  l: Log[String!]! => sames += [l.msg]
+  t: Tick! => sames += ["tick ${t.n}"]
+}
+let heardSame = ["one", "tick 1", "two", "tick 1", "tick 1", "tick 2", "tick 1"]
+assert { sames == heardSame }
+
+# The same through the interface.
+sames = []
+let impls: [Same!]! = [OneVariable, TwoDeclared, TwoHandled, TwoQuiet, TwoTicks]
+let words = ["one", "two", "x", "x", "x"]
+impls.each { impl, i => impl.send(words[i] ?? "", "y") } handle {
+  l: Log[String!]! => sames += [l.msg]
+  t: Tick! => sames += ["tick ${t.n}"]
+}
+assert { sames == heardSame }
+
 # A generic interface's row is read for what the type implements it with, and
 # a generic receiver's for what the value is.
 type Sender[u] implements Port[u] {

@@ -249,11 +249,11 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 		declared.SetBlock(blockType)
 		declared.SetBlockOptional(f.blockOptional())
 	}
-	row, _, err := f.emitRow(signatureCtx, env, fresh, declared)
+	row, err := f.emitRow(signatureCtx, env, fresh, declared)
 	if err != nil {
 		return nil, fmt.Errorf("%s.Declare: %w", contextName, err)
 	}
-	declared.SetEmits(row)
+	declared.SetEmits(row.types)
 	f.Inferred = declared
 	f.generic = isGenericSignature(f.Inferred)
 	f.attachEffects(f.Inferred)
@@ -261,21 +261,16 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 	return f.Inferred, nil
 }
 
-// emitRow returns the row of a function whose signature is otherwise sig (nil
-// without one), and what messages about the row call the function. A method
-// declaring none takes that of the interface member it implements.
-func (f *FunctionBase) emitRow(ctx context.Context, env hm.Env, fresh hm.Fresher, sig *hm.FunctionType) (row []hm.Type, name string, err error) {
-	name = f.EffectName
+// emitRow returns the row of a function whose signature is otherwise sig. A
+// method declaring none takes that of the interface member it implements.
+func (f *FunctionBase) emitRow(ctx context.Context, env hm.Env, fresh hm.Fresher, sig *hm.FunctionType) (row emitRow, err error) {
 	if f.emitsNodes != nil {
-		row, err = inferEmitRow(ctx, env, fresh, f.emitsNodes)
+		row.types, err = inferEmitRow(ctx, env, fresh, f.emitsNodes)
 	} else if self := methodSelfFrame(env); self != nil && f.declName != "" {
-		var from string
-		if row, from = inheritedEmitRow(self.interfaceSupers(), f.declName, sig); row != nil {
-			name = fmt.Sprintf("%s (as %s)", name, from)
-		}
+		row = inheritedEmitRow(self.interfaceSupers(), f.declName, sig)
 	}
-	f.fnEffects().latent.declaredEmits = row
-	return row, name, err
+	f.fnEffects().latent.declaredEmits = row.types
+	return row, err
 }
 
 // blockDefault returns the default block of the function's block parameter,
@@ -585,11 +580,11 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		signature.SetBlockOptional(f.blockOptional())
 	}
 	signature.SetEffect(f.fnEffects().latent)
-	emitRow, emitName, err := f.emitRow(functionCtx, env, fresh, signature)
+	row, err := f.emitRow(functionCtx, env, fresh, signature)
 	if err != nil {
 		return nil, fmt.Errorf("%s.Infer: %w", contextName, err)
 	}
-	signature.SetEmits(emitRow)
+	signature.SetEmits(row.types)
 	if definedRet != nil {
 		f.declared = signature
 	}
@@ -610,7 +605,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	}
 	// A variable that occurs only in the row is the caller's to pick too:
 	// the body can't emit an Int as a `Log[a!]`.
-	sigTypes = append(sigTypes, emitRow...)
+	sigTypes = append(sigTypes, row.types...)
 	if err := checkTypeParams(f.declName, f.typeParams, sigTypes...); err != nil {
 		return nil, err
 	}
@@ -658,16 +653,11 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		}
 		effCtx = withScopedTypeVars(effCtx, f.declName, skolem)
 	}
-	if emitRow != nil {
-		rigidRow := emitRow
-		if len(skolem) > 0 {
-			rigidRow = make([]hm.Type, len(emitRow))
-			for i, t := range emitRow {
-				rigidRow[i] = t.Apply(skolem).(hm.Type)
-			}
-		}
-		declareEmitRow(effCtx, emitName, rigidRow)
+	bodyRow := row
+	if len(skolem) > 0 && row.types != nil {
+		bodyRow.types = applyAll(row.types, skolem)
 	}
+	declareEmitRow(effCtx, bodyRow)
 	if err := f.inferNamedBlockDefaults(effCtx, env, newEnv, fresh); err != nil {
 		return nil, err
 	}
@@ -744,7 +734,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		f.Inferred.SetBlock(blockType)
 		f.Inferred.SetBlockOptional(f.blockOptional())
 	}
-	f.Inferred.SetEmits(emitRow)
+	f.Inferred.SetEmits(row.types)
 	f.generic = isGenericSignature(f.Inferred)
 	// A sibling called by bare name is still a method on self. A write
 	// through any alias of the receiver can replace its body.

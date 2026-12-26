@@ -1,0 +1,66 @@
+# A method declaring no row takes its interface member's, but these have two type
+# variables for the member's one, which don't say what its Log is here. A Log
+# they'd let out can't stop at them, as it would at a function whose signature
+# says nothing of it: the member's callers were told of one.
+type Log[a] {
+  item: a
+}
+
+type Tick {
+  n: Int!
+}
+
+interface Alone {
+  send[a](x: a!, y: a!): Int! emits Log[a!]!
+}
+
+interface Both {
+  send[a](x: a!, y: a!): Int! emits Log[a!]! | Tick!
+}
+
+let note[t](item: t!): Int! emits Log[t!]! | Tick! {
+  emit Log(item)
+  emit Tick(1)
+  1
+}
+
+type OnlyLog implements Alone {
+  send[b, c](x: b!, y: c!): Int! {
+    note(x)
+  }
+}
+
+type LogAndTick implements Both {
+  send[b, c](x: b!, y: c!): Int! {
+    note(x)
+  }
+}
+
+type InBlock implements Both {
+  send[b, c](x: b!, y: c!): Int! {
+    [y].each { item => note(item) }
+    1
+  }
+}
+
+type Partly implements Both {
+  send[b, c](x: b!, y: c!): Int! {
+    note(x) handle {
+      t: Tick! => null
+    }
+  }
+}
+
+type Itself implements Both {
+  send[b, c](x: b!, y: c!): Int! {
+    emit Log(x)
+    1
+  }
+}
+
+# Neither variable's, so no row fitting the member's has it.
+type Unrelated implements Both {
+  send[b, c](x: b!, y: c!): Int! {
+    note(1)
+  }
+}

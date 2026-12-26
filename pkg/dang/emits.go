@@ -119,6 +119,10 @@ type emitScope struct {
 	name     string
 	declared []hm.Type
 	hasRow   bool
+	// from is the interface member it takes its row from, declaring none,
+	// and unsaid what that emits that the row leaves out (see emitRow).
+	from   string
+	unsaid []hm.Type
 
 	// noRow, for an esFn, is why the function can't declare a row.
 	noRow string
@@ -211,15 +215,60 @@ func withEmitScope(ctx context.Context, sc *emitScope) context.Context {
 	return context.WithValue(ctx, emitScopeKey{}, sc)
 }
 
-// declareEmitRow gives the innermost function body the row it declares.
-func declareEmitRow(ctx context.Context, name string, row []hm.Type) {
+// emitRow is what a function's signature says it may emit.
+type emitRow struct {
+	// types is the row, declared or inherited; nil without one.
+	types []hm.Type
+	// from is the interface member (`Out.send`) a method declaring no row
+	// takes it from.
+	from string
+	// unsaid are the types in from's row that types leaves out, as from has
+	// them: the method's signature doesn't say which of its own they are.
+	unsaid []hm.Type
+}
+
+// declareEmitRow gives the innermost function body its row.
+func declareEmitRow(ctx context.Context, row emitRow) {
 	sc := emitScopeFrom(ctx)
 	if sc == nil || sc.kind != esFn {
 		return
 	}
-	sc.name = name
-	sc.declared = row
-	sc.hasRow = true
+	sc.declared = row.types
+	sc.hasRow = row.types != nil
+	sc.from = row.from
+	sc.unsaid = row.unsaid
+}
+
+// describe names the function for messages about its row.
+func (sc *emitScope) describe() string {
+	if sc.from != "" {
+		return fmt.Sprintf("%s (as %s)", sc.name, sc.from)
+	}
+	return sc.name
+}
+
+// unsaidError reports el, of the family of want, which the interface member
+// the function takes its row from emits but the row leaves out. It neither
+// goes on out, as nothing says as what, nor stops there: the member says it
+// comes out.
+func (sc *emitScope) unsaidError(el emitElem, want hm.Type) string {
+	template := func(t hm.Type) string {
+		key, _ := emitKey(t)
+		return el.spell(key).String() + "[…]!"
+	}
+	var row []string
+	for _, t := range sc.unsaid {
+		if k, _ := emitKey(t); k == el.key && len(el.typ.FreeTypeVar()) > 0 {
+			row = append(row, el.spell(el.typ).String())
+		} else {
+			row = append(row, template(t))
+		}
+	}
+	for _, t := range sc.declared {
+		row = append(row, el.spell(t).String())
+	}
+	return fmt.Sprintf("%s but %s declares no emits, and can't inherit the %[4]s of %[5]s, since its own type variables leave open which %[3]s that is: declare a row that fits %[5]s's (`emits %[6]s`), or handle it (%[7]s)",
+		el.subject(), sc.name, el.spell(el.key), el.show(want), sc.from, strings.Join(row, " | "), el.handleHint("…"))
 }
 
 // emitKey returns the family a value emitted as a t is in, which a row lists
@@ -339,18 +388,20 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 				sc.eff.addEmit(el)
 				return
 			}
-			want := rowWant(sc.declared, el.key)
+			want, unsaid := rowWant(sc.declared, el.key), rowWant(sc.unsaid, el.key)
 			switch {
 			case want != nil && emitFits(el.typ, want):
 			case el.direct() && sc.hasRow && holdsNarrowed(el.typ):
 				report(el.node, fmt.Sprintf("this emits a selection of %s, which holds only the fields selected, but %s may only emit %s: emit a type of your own holding them",
-					el.show(el.typ), sc.name, el.showRow(sc.declared)))
+					el.show(el.typ), sc.describe(), el.showRow(sc.declared)))
 			case want != nil && hasEmitMap(el.typ, el.key):
 				report(el.node, fmt.Sprintf("%s but %s may only emit %s: handle it, and emit it as a %s (%s)",
-					el.subject(), sc.name, el.showRow(sc.declared), el.show(want), el.handleHint("emit x.map { … }")))
+					el.subject(), sc.describe(), el.showRow(sc.declared), el.show(want), el.handleHint("emit x.map { … }")))
 			case want != nil:
 				report(el.node, fmt.Sprintf("%s but %s may only emit %s: handle it (%s), and emit a %s in its place",
-					el.subject(), sc.name, el.showRow(sc.declared), el.handleHint("…"), el.show(want)))
+					el.subject(), sc.describe(), el.showRow(sc.declared), el.handleHint("…"), el.show(want)))
+			case unsaid != nil:
+				report(el.node, sc.unsaidError(el, unsaid))
 			case !el.direct():
 				// The function says nothing of what it calls emitting this:
 				// it stops here.
@@ -365,7 +416,7 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 					}
 				}
 				report(el.node, fmt.Sprintf("%s but %s may only emit %s: %s",
-					el.subject(), sc.name, el.showRow(sc.declared), fix))
+					el.subject(), sc.describe(), el.showRow(sc.declared), fix))
 			default:
 				report(el.node, fmt.Sprintf("`%s` emits %s here, but declares no emits: add `emits %s` to its signature, or handle it (%s)",
 					sc.name, el.show(el.typ), el.spell(el.typ), el.handleHint("…")))
@@ -635,7 +686,7 @@ func (c *ObjectDecl) inheritEmits(ctx context.Context, env TypeScope, fresh hm.F
 			case fd.Inferred == nil:
 				unready = fmt.Errorf("%s's signature is not yet known", fd.Named)
 			default:
-				row, _ := inheritedEmitRow(supers, fd.Named, fd.Inferred)
+				row := inheritedEmitRow(supers, fd.Named, fd.Inferred).types
 				fd.Inferred.SetEmits(row)
 				fd.fnEffects().latent.declaredEmits = row
 			}
@@ -663,8 +714,8 @@ func (t *Type) interfaceSupers() []*Type {
 
 // inheritedEmitRow returns the row a method named name with signature sig,
 // declaring none, takes: that of the member it implements of the first of
-// supers whose member has one. It returns the member's name too.
-func inheritedEmitRow(supers []*Type, name string, sig *hm.FunctionType) ([]hm.Type, string) {
+// supers whose member has one.
+func inheritedEmitRow(supers []*Type, name string, sig *hm.FunctionType) emitRow {
 	for _, it := range supers {
 		scheme, ok := it.SchemeOf(name)
 		if !ok {
@@ -672,18 +723,20 @@ func inheritedEmitRow(supers []*Type, name string, sig *hm.FunctionType) ([]hm.T
 		}
 		t, _ := scheme.Type()
 		if ft := fnTypeOf(t); ft != nil && ft.Emits() != nil {
-			return implementedRow(ft, sig), it.String() + "." + name
+			row := emitRow{from: it.String() + "." + name}
+			row.types, row.unsaid = implementedRow(ft, sig)
+			return row
 		}
 	}
-	return nil, ""
+	return emitRow{}
 }
 
 // implementedRow writes the row of member, an interface's, in the variables
 // of sig, the method implementing it: the `Log[a!]` of `send(x: a!)` is a
 // `Log[b!]` for `send(x: b!)`. A type sig has no one way to write (the
-// `Log[a!]` of `send(x: a!, y: a!)` for `send(x: b!, y: c!)`) is left out:
-// the method must declare what it emits.
-func implementedRow(member, sig *hm.FunctionType) []hm.Type {
+// `Log[a!]` of `send(x: a!, y: a!)` for `send(x: b!, y: c!)`) is unsaid:
+// the method must declare a row to emit it.
+func implementedRow(member, sig *hm.FunctionType) (row, unsaid []hm.Type) {
 	vars := hm.NewTypeVarSet()
 	for _, t := range member.Emits() {
 		for tv := range t.FreeTypeVar() {
@@ -693,7 +746,7 @@ func implementedRow(member, sig *hm.FunctionType) []hm.Type {
 		}
 	}
 	if len(vars) == 0 {
-		return member.Emits()
+		return member.Emits(), nil
 	}
 
 	read := hm.NewSubs()
@@ -741,7 +794,6 @@ func implementedRow(member, sig *hm.FunctionType) []hm.Type {
 			read[tv] = hm.Freshen(tv)
 		}
 	}
-	var row []hm.Type
 	for _, t := range member.Emits() {
 		written := true
 		for tv := range t.FreeTypeVar() {
@@ -752,9 +804,11 @@ func implementedRow(member, sig *hm.FunctionType) []hm.Type {
 		}
 		if written {
 			row = append(row, t.Apply(read).(hm.Type))
+		} else {
+			unsaid = append(unsaid, t)
 		}
 	}
-	return row
+	return row, unsaid
 }
 
 // emitCalleeName names a callee for messages: `Type.method` for a method
