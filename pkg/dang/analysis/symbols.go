@@ -484,6 +484,12 @@ func (idx *symbolIndex) index(path string, file *dang.FileBlock) {
 			idx.addClauses(path, n.Clauses)
 		case *dang.RescueExpr:
 			idx.addClauses(path, n.Clauses)
+		case *dang.HandleExpr:
+			for _, clause := range n.Clauses {
+				if b := clause.Binding; b != nil && b.Loc != nil {
+					idx.addClause(path, clause.Loc, nameRange(b.Loc, b.Name), b.Name, clause.Expr)
+				}
+			}
 		case *dang.FunDecl:
 			if loc != nil {
 				idx.addScope(path, locRange(loc), false, params(n.Args, n.BlockParam))
@@ -526,26 +532,29 @@ func (idx *symbolIndex) addMembers(typ *dang.Type, decls []*decl) {
 // Error => err.message`), for the clause.
 func (idx *symbolIndex) addClauses(path string, clauses []*dang.CaseClause) {
 	for _, clause := range clauses {
-		if clause.Binding == "" || clause.Loc == nil {
-			continue
+		if clause.Binding != "" && clause.Loc != nil {
+			idx.addClause(path, clause.Loc, nameRange(clause.Loc, clause.Binding), clause.Binding, clause.Expr)
 		}
-		rng := locRange(clause.Loc)
-		if clause.Expr != nil {
-			if loc := clause.Expr.GetSourceLocation(); loc != nil {
-				if end := locRange(loc).End; rng.End.before(end) {
-					rng.End = end
-				}
+	}
+}
+
+// addClause declares name, bound at rng by the clause at loc, for the
+// clause, whose expression is expr.
+func (idx *symbolIndex) addClause(path string, loc *dang.SourceLocation, rng Range, name string, expr dang.Node) {
+	if loc == nil {
+		return
+	}
+	scope := locRange(loc)
+	if expr != nil {
+		if loc := expr.GetSourceLocation(); loc != nil {
+			if end := locRange(loc).End; scope.End.before(end) {
+				scope.End = end
 			}
 		}
-		d := &decl{
-			name: clause.Binding,
-			kind: KindValue,
-			path: path,
-			rng:  nameRange(clause.Loc, clause.Binding),
-		}
-		idx.decls = append(idx.decls, d)
-		idx.scopes = append(idx.scopes, &lexicalScope{path: path, rng: rng, decls: []*decl{d}})
 	}
+	d := &decl{name: name, kind: KindValue, path: path, rng: rng}
+	idx.decls = append(idx.decls, d)
+	idx.scopes = append(idx.scopes, &lexicalScope{path: path, rng: scope, decls: []*decl{d}})
 }
 
 func params(args []*dang.FieldDecl, block *dang.FieldDecl) []dang.Node {
