@@ -1540,11 +1540,20 @@ func (previews *nestedPreviews) settle() {
 // which may be declared later, and a fragment's record no fields until the
 // fragment's is.
 type lateChecks struct {
-	checks []func() error
+	checks []lateCheck
 	made   bool
 	// provisional is set for code that is inferred again, which is when its
 	// checks are made (see withProvisionalInference).
 	provisional bool
+}
+
+// lateCheck is the check kind of node n. A node may be inferred more than once
+// (a call checked again without what is expected of it): only its last check
+// of a kind counts, against the types it ended up with.
+type lateCheck struct {
+	n     Node
+	kind  string
+	check func() error
 }
 
 type lateChecksKey struct{}
@@ -1576,12 +1585,12 @@ func inferringProvisionally(ctx context.Context) bool {
 	return late != nil && late.provisional
 }
 
-// checkLate has check made again once everything is inferred, or not at all
-// when what is being inferred is forgotten (see snapshotEffectSolver) or is
-// inferred again (see withProvisionalInference).
-func checkLate(ctx context.Context, check func() error) {
+// checkLate has check, of the given kind and node, made again once everything is
+// inferred, or not at all when what is being inferred is forgotten (see
+// snapshotEffectSolver) or is inferred again (see withProvisionalInference).
+func checkLate(ctx context.Context, n Node, kind string, check func() error) {
 	if late := lateChecksFrom(ctx); late != nil && !late.made && !late.provisional {
-		late.checks = append(late.checks, check)
+		late.checks = append(late.checks, lateCheck{n, kind, check})
 	}
 }
 
@@ -1597,8 +1606,18 @@ func (late *lateChecks) snapshot() func() {
 // run makes the checks, for the last time, adding their errors to errs.
 func (late *lateChecks) run(errs *InferenceErrors) {
 	late.made = true
-	for _, check := range late.checks {
-		errs.Add(check())
+	type key struct {
+		n    Node
+		kind string
+	}
+	last := map[key]int{}
+	for i, c := range late.checks {
+		last[key{c.n, c.kind}] = i
+	}
+	for i, c := range late.checks {
+		if last[key{c.n, c.kind}] == i {
+			errs.Add(c.check())
+		}
 	}
 	late.checks = nil
 }

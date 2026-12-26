@@ -162,10 +162,18 @@ func mustUseKind(x *Type) string {
 // mustUseKind), until yield returns false. It reports whether yield never
 // did. It says what a value holds (see operationsDisjoint), not whether
 // dropping it drops anything: that is mustUse, the value's own type. What a
-// fragment's record holds isn't known before its fields are: unready is
-// called instead.
+// fragment's record holds isn't known before its fields are, nor what a
+// binding does before its type is: unready is called instead.
 func mustUseWithin(t hm.Type, yield func(kind string) bool, unready func()) bool {
 	switch v := hm.ResolveWeak(t).(type) {
+	case hm.TypeVariable:
+		if v.IsWeak() {
+			unready()
+		}
+	case hm.NullableTypeVariable:
+		if v.TypeVariable.IsWeak() {
+			unready()
+		}
 	case hm.NonNullType:
 		return mustUseWithin(v.Type, yield, unready)
 	case ListType:

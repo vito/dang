@@ -1,0 +1,131 @@
+10 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot interpolate Before!: a query is opaque, a request rather than the data it would fetch
+  [2m[34m--> errors/operation_in_weak_binding.dang:7:10[0m
+ [2m    |[0m
+ [2m  5 | import Test[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0mprint("${Before.queue("SECRET")}")
+[2m                [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  8 | [0m
+ [2m  9 | type Before {[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot convert After! to text: a mutation is opaque, a request rather than the data it would answer with
+  [2m[34m--> errors/operation_in_weak_binding.dang:27:16[0m
+ [2m    |[0m
+ [2m 25 | }[0m
+ [2m 26 | [0m
+ [2m[34m[1m 27 | [0mprint(toString(After.put("SECRET")))
+[2m                      [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 28 | print(After.put("SECRET") == After.put("SECRET"))[0m
+ [2m 29 | print(After.put("SECRET").last == null)[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot compare After! with After!: a mutation is opaque, a request rather than the data it would answer with
+  [2m[34m--> errors/operation_in_weak_binding.dang:28:7[0m
+ [2m    |[0m
+ [2m 26 | [0m
+ [2m 27 | print(toString(After.put("SECRET")))[0m
+ [2m[34m[1m 28 | [0mprint(After.put("SECRET") == After.put("SECRET"))
+[2m             [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 29 | print(After.put("SECRET").last == null)[0m
+ [2m 30 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot convert Annotated! to text: a query is opaque, a request rather than the data it would fetch
+  [2m[34m--> errors/operation_in_weak_binding.dang:35:16[0m
+ [2m    |[0m
+ [2m 33 | }[0m
+ [2m 34 | [0m
+ [2m[34m[1m 35 | [0mprint(toString(Annotated))
+[2m                      [31m^^^^^^^^^[0m
+ [2m 36 | [0m
+ [2m 37 | ["a", "SECRET"].each { name =>[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot convert [GraphQL.Query[String!]!]! to text: a query is opaque, a request rather than the data it would fetch
+  [2m[34m--> errors/operation_in_weak_binding.dang:42:20[0m
+ [2m    |[0m
+ [2m 40 |   let count = [][0m
+ [2m 41 |   ["b", "c"].each { again =>[0m
+ [2m[34m[1m 42 | [0m    print(toString(seen))
+[2m                          [31m^^^^[0m
+ [2m 43 |     print("${last}")[0m
+ [2m 44 |     print("${seen}")[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot interpolate GraphQL.Query[String!]: a query is opaque, a request rather than the data it would fetch
+  [2m[34m--> errors/operation_in_weak_binding.dang:43:14[0m
+ [2m    |[0m
+ [2m 41 |   ["b", "c"].each { again =>[0m
+ [2m 42 |     print(toString(seen))[0m
+ [2m[34m[1m 43 | [0m    print("${last}")
+[2m                    [31m^^^^[0m
+ [2m 44 |     print("${seen}")[0m
+ [2m 45 |     print(seen == [])[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot interpolate [GraphQL.Query[String!]!]!: a query is opaque, a request rather than the data it would fetch
+  [2m[34m--> errors/operation_in_weak_binding.dang:44:14[0m
+ [2m    |[0m
+ [2m 42 |     print(toString(seen))[0m
+ [2m 43 |     print("${last}")[0m
+ [2m[34m[1m 44 | [0m    print("${seen}")
+[2m                    [31m^^^^[0m
+ [2m 45 |     print(seen == [])[0m
+ [2m 46 |     print(seen.join(", "))[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m cannot compare [GraphQL.Query[String!]!]! with [j]!: a query is opaque, a request rather than the data it would fetch
+  [2m[34m--> errors/operation_in_weak_binding.dang:45:11[0m
+ [2m    |[0m
+ [2m 43 |     print("${last}")[0m
+ [2m 44 |     print("${seen}")[0m
+ [2m[34m[1m 45 | [0m    print(seen == [])
+[2m                 [31m^^^^[0m
+ [2m 46 |     print(seen.join(", "))[0m
+ [2m 47 |     print(JSON.encode({{last}}))[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m cannot join [GraphQL.Query[String!]!]! as text: a query is opaque, a request rather than the data it would fetch
+  [2m[34m--> errors/operation_in_weak_binding.dang:46:11[0m
+ [2m    |[0m
+ [2m 44 |     print("${seen}")[0m
+ [2m 45 |     print(seen == [])[0m
+ [2m[34m[1m 46 | [0m    print(seen.join(", "))
+[2m                 [31m^^^^[0m
+ [2m 47 |     print(JSON.encode({{last}}))[0m
+ [2m 48 |     # Neither reads what they hold, and count holds none.[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m cannot encode {last: GraphQL.Query[String!]}! as JSON: a query is opaque, a request rather than the data it would fetch
+  [2m[34m--> errors/operation_in_weak_binding.dang:47:23[0m
+ [2m    |[0m
+ [2m 45 |     print(seen == [])[0m
+ [2m 46 |     print(seen.join(", "))[0m
+ [2m[34m[1m 47 | [0m    print(JSON.encode({{last}}))
+[2m                             [31m^^^^^^^^[0m
+ [2m 48 |     # Neither reads what they hold, and count holds none.[0m
+ [2m 49 |     print(last == null)[0m
+ [2m    |[0m
+

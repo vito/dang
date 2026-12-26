@@ -105,8 +105,9 @@ func isGraphQLOperation(t hm.Type) bool {
 // into a union either: what takes the union could only tell them apart
 // again.
 //
-// It is undecided when that is up to the fields of a fragment's record that
-// aren't known yet: ask again once they are (see checkLate).
+// It is undecided when that is up to the type of a binding or the fields of a
+// fragment's record that aren't known yet: ask again once they are (see
+// checkLate).
 func operationsDisjoint(a, b hm.Type) (why string, undecided bool) {
 	kinds := func(t hm.Type) (query, mutation, unready bool) {
 		mustUseWithin(t, func(kind string) bool {
@@ -135,7 +136,7 @@ func operationsDisjoint(a, b hm.Type) (why string, undecided bool) {
 func disjointArms(ctx context.Context, a, b hm.Type, at Node) error {
 	why, undecided := operationsDisjoint(a, b)
 	if undecided {
-		checkLate(ctx, func() error { return disjointArms(ctx, a, b, at) })
+		checkLate(ctx, at, "arm", func() error { return disjointArms(ctx, a, b, at) })
 	}
 	if why == "" {
 		return nil
@@ -143,21 +144,22 @@ func disjointArms(ctx context.Context, a, b hm.Type, at Node) error {
 	if _, _, err := hm.MergeTypes(a, b); err == nil {
 		return nil
 	}
-	return NewInferError(fmt.Errorf("no common type between %s and %s: %s", a, b, why), at)
+	return NewInferError(fmt.Errorf("no common type between %s and %s: %s", hm.ResolveWeak(a), hm.ResolveWeak(b), why), at)
 }
 
 // A Query or a Mutation is opaque: what it holds is a request, which says
 // nothing of the data it would answer with. So nothing reads one as data:
-// shows it as text (toString, print, interpolation), encodes it, or compares
-// it with ==. Its members (request, document, ...) are
-// the way to its text.
+// shows it as text (toString, print, interpolation, List.join), encodes it, or
+// compares it with ==. Its members (request, document, ...) are the way to its
+// text.
 
 // dataReaders are the builtins that read a value of any type as data, by
 // their schemes: the verb of their error for an operation.
 var dataReaders = map[*hm.Scheme]string{}
 
 // noteDataReader notes scheme, the builtin name of host (nil for a
-// function), if it reads any value as data.
+// function), if it reads any value as data: its arguments, or for List.join
+// its receiver (see Select.infer).
 func noteDataReader(scheme *hm.Scheme, host *Type, name string) {
 	verb := ""
 	switch host {
@@ -170,6 +172,10 @@ func noteDataReader(scheme *hm.Scheme, host *Type, name string) {
 		case "toJSON":
 			verb = "encode %s as JSON"
 		}
+	case ListTypeModule:
+		if name == "join" {
+			verb = verbJoin
+		}
 	case JSONModule, YAMLModule, TOMLModule:
 		if name == "encode" {
 			verb = "encode %s as " + host.Named
@@ -180,45 +186,73 @@ func noteDataReader(scheme *hm.Scheme, host *Type, name string) {
 	}
 }
 
-// The verbs of the readers that make text of a value: toString, print and
+// The verbs of the readers that make text of a value: toString, print, join and
 // interpolation. Text shows an object's public fields only.
 const (
 	verbToString    = "convert %s to text"
 	verbPrint       = "print %s"
+	verbJoin        = "join %s as text"
 	verbInterpolate = "interpolate %s"
 )
 
-// operationIn returns the GraphQL operation t is, or holds in a list, a
-// map, a union or the fields of a record or a declared type, or nil. vis
-// is the fields read: PublicVisibility for text, which never shows a `let`
-// field, PrivateVisibility for == and encoders, which read them too.
+// operationIn returns a GraphQL operation that reading a value of type t as
+// data would read, or nil: t itself, or what it holds in a list, a map, a union
+// (inline or declared), or the fields of a record or of a type or an interface
+// declared in Dang. vis is the fields read: PublicVisibility for text, which
+// never shows a `let` field, PrivateVisibility for == and encoders, which read
+// them too.
 //
-// Without one, it is undecided if t is or holds a type with fields declared in
-// Dang: some may have no type yet, or a fragment's record not have them. Ask
-// again once everything is inferred (see checkLate).
+// What a method would return isn't read, but an interface's member without
+// arguments may be a field of the type implementing it, and counts as one.
+// What only the value would say doesn't count: a type variable's type in the
+// generic code it belongs to, or a field that an interface doesn't have. Showing
+// and encoding such a value still don't read the operation (see
+// opaqueOperation).
+//
+// Without one, it is undecided if some of t isn't known yet: a binding's type
+// (`let last = null`, assigned later), or the fields of a type declared in
+// Dang, which may have no type yet, or of a fragment. Ask again once
+// everything is inferred (see checkLate).
 func operationIn(t hm.Type, vis Visibility) (op hm.Type, undecided bool) {
-	seen := map[*Type]bool{}
-	op = operationWithin(t, vis, seen)
-	return op, op == nil && len(seen) > 0
+	s := operationSearch{vis: vis, seen: map[*Type]bool{}, instances: map[*Type]int{}}
+	op = s.find(t)
+	return op, op == nil && (s.unknown || len(s.seen) > 0)
 }
 
-// operationWithin is operationIn, through the fields of the types it
-// declares too (`type Holder { q: GraphQL.Query[...]! }`), each type once,
-// noted in seen. A schema's types hold no operation, and aren't walked.
-func operationWithin(t hm.Type, vis Visibility, seen map[*Type]bool) hm.Type {
-	switch v := t.(type) {
+// operationSearch is what operationIn looks for, and what it met.
+type operationSearch struct {
+	vis Visibility
+	// seen are the types whose fields or members were searched, each once.
+	seen map[*Type]bool
+	// instances counts those of each generic type (see maxSearchedInstances).
+	instances map[*Type]int
+	// unknown is set when the type of a binding isn't known yet.
+	unknown bool
+}
+
+// maxSearchedInstances bounds the instances of one generic type searched for an
+// operation: a type holding ever larger instances of itself (`type Nest[a] {
+// next: Nest[[a]!] }`) has no end of them, and each holds what the first do.
+const maxSearchedInstances = 32
+
+func (s *operationSearch) find(t hm.Type) hm.Type {
+	switch v := hm.ResolveWeak(t).(type) {
+	case hm.TypeVariable:
+		s.unknown = s.unknown || v.IsWeak()
+	case hm.NullableTypeVariable:
+		s.unknown = s.unknown || v.TypeVariable.IsWeak()
 	case hm.NonNullType:
 		if isGraphQLOperation(v) {
 			return v
 		}
-		return operationWithin(v.Type, vis, seen)
+		return s.find(v.Type)
 	case ListType:
-		return operationWithin(v.Type, vis, seen)
+		return s.find(v.Type)
 	case MapType:
-		return operationWithin(v.Type, vis, seen)
+		return s.find(v.Type)
 	case *hm.UnionType:
 		for _, option := range v.Options {
-			if op := operationWithin(option, vis, seen); op != nil {
+			if op := s.find(option); op != nil {
 				return op
 			}
 		}
@@ -226,23 +260,82 @@ func operationWithin(t hm.Type, vis Visibility, seen map[*Type]bool) hm.Type {
 		if isGraphQLOperation(v) {
 			return v
 		}
-		if seen[v] || v.SourceSchema != nil || v.Kind != ObjectKind && v.Kind != InterfaceKind {
+		return s.findWithin(v)
+	}
+	return nil
+}
+
+// findWithin is find for what a value of the type t holds. A schema's types
+// hold no operation, and aren't searched.
+func (s *operationSearch) findWithin(t *Type) hm.Type {
+	if s.seen[t] || t.SourceSchema != nil {
+		return nil
+	}
+	switch t.Kind {
+	case ObjectKind, InterfaceKind, UnionKind:
+	default:
+		return nil
+	}
+	if t.origin != nil {
+		if s.instances[t.origin] == maxSearchedInstances {
 			return nil
 		}
-		seen[v] = true
-		if v.awaitsFields() {
-			// Reading them now would have what is being inferred rejected.
-			return nil
-		}
-		for _, scheme := range v.Bindings(vis) {
-			if ft, mono := scheme.Type(); mono {
-				if op := operationWithin(ft, vis, seen); op != nil {
+		s.instances[t.origin]++
+	}
+	s.seen[t] = true
+	if t.Kind == UnionKind {
+		for _, member := range t.GetMembers() {
+			if m, ok := member.(*Type); ok {
+				if op := s.find(m); op != nil {
 					return op
 				}
 			}
 		}
+		return nil
+	}
+	if t.awaitsFields() {
+		// Reading them now would have what is being inferred rejected.
+		return nil
+	}
+	for _, scheme := range t.knownBindings(s.vis) {
+		ft, mono := scheme.Type()
+		if !mono {
+			continue
+		}
+		if t.Kind == InterfaceKind {
+			ft = accessedType(ft)
+		}
+		if op := s.find(ft); op != nil {
+			return op
+		}
 	}
 	return nil
+}
+
+// accessedType is the type an interface's member of type t is read as: a
+// member without arguments, `() -> T`, may be a field, a T.
+func accessedType(t hm.Type) hm.Type {
+	fn, ok := t.(*hm.FunctionType)
+	if !ok || fn.Block() != nil {
+		return t
+	}
+	if args, ok := fn.Arg().(*RecordType); !ok || len(args.Fields) > 0 {
+		return t
+	}
+	return fn.Ret(false)
+}
+
+// opaqueOperation is how v shows as text when it is a Query or a Mutation, or
+// "": its type alone, `<GraphQL.Query>`, never its request, whose variables hold
+// its arguments. The checker refuses reading an operation it can see (see
+// opaqueRead); this is for one that it can't, in generic code or behind an
+// interface.
+func opaqueOperation(v *Object) string {
+	mod, ok := v.Mod.(*Type)
+	if !ok || !isGraphQLOperation(mod) {
+		return ""
+	}
+	return "<" + mod.Origin().String() + ">"
 }
 
 // opaqueRead refuses reading t, the type of n, as data, verb saying how
@@ -254,17 +347,17 @@ func opaqueRead(ctx context.Context, verb string, t hm.Type, n Node) error {
 	}
 	vis := PrivateVisibility
 	switch verb {
-	case verbToString, verbPrint, verbInterpolate:
+	case verbToString, verbPrint, verbJoin, verbInterpolate:
 		vis = PublicVisibility
 	}
 	op, undecided := operationIn(t, vis)
 	if undecided {
-		checkLate(ctx, func() error { return opaqueRead(ctx, verb, t, n) })
+		checkLate(ctx, n, verb, func() error { return opaqueRead(ctx, verb, t, n) })
 	}
 	if op == nil {
 		return nil
 	}
-	return NewInferError(fmt.Errorf("cannot "+verb+": %s", t, opaqueWhy(op)), n)
+	return NewInferError(fmt.Errorf("cannot "+verb+": %s", hm.ResolveWeak(t), opaqueWhy(op)), n)
 }
 
 // opaqueComparison refuses comparing an operation with ==, or !=: they
@@ -280,12 +373,12 @@ func opaqueComparison(ctx context.Context, left Node, lt hm.Type, right Node, rt
 	}{{left, lt}, {right, rt}} {
 		op, undecided := operationIn(side.t, PrivateVisibility)
 		if op != nil {
-			return NewInferError(fmt.Errorf("cannot compare %s with %s: %s", lt, rt, opaqueWhy(op)), side.n)
+			return NewInferError(fmt.Errorf("cannot compare %s with %s: %s", hm.ResolveWeak(lt), hm.ResolveWeak(rt), opaqueWhy(op)), side.n)
 		}
 		later = later || undecided
 	}
 	if later {
-		checkLate(ctx, func() error { return opaqueComparison(ctx, left, lt, right, rt) })
+		checkLate(ctx, left, "compare", func() error { return opaqueComparison(ctx, left, lt, right, rt) })
 	}
 	return nil
 }

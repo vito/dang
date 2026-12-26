@@ -63,6 +63,9 @@ func (e valueEncoder) encode(val Value) (any, error) {
 		// canonical numbers.
 		return canonicalDecoded(v)
 	case *Object:
+		if op := opaqueOperation(v); op != "" {
+			return nil, fmt.Errorf("cannot encode %s: it is opaque, a request rather than its data; encode its .request", op)
+		}
 		obj := &dataObject{}
 		for _, kv := range objectBindings(v) {
 			if _, isFn := kv.Value.(FunctionValue); isFn {

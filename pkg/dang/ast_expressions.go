@@ -1885,6 +1885,13 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				return tv, withSuggestions(fmt.Sprintf("list does not have method %q", d.Field.Name), d.Field.Name, builtinMethodNames(ListTypeModule))
 			}
 			d.discardsBlock = def.DiscardsBlock
+			// join reads the list as text wherever it is called: taking it
+			// off the list (`&xs.join`) is reading it.
+			if scheme, ok := ListTypeModule.LocalSchemeOf(def.Name); ok && dataReaders[scheme] != "" {
+				if err := opaqueRead(ctx, dataReaders[scheme], lt, d.Receiver); err != nil {
+					return nil, err
+				}
+			}
 
 			// Build method type with element type substituted for type
 			// variable, which a bound on it checks first (sort's).

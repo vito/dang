@@ -28,7 +28,9 @@ import (
 //     refines from, and a GraphQL object the lazy query it is, its type and
 //     the chain that produces it with argument names but not values,
 //     `<Container: container.from(address: …)>` (see renderHandle); nothing
-//     is sent to show it, and the brackets keep it from reading as source.
+//     is sent to show it, and the brackets keep it from reading as source;
+//   - a GraphQL operation is opaque, its type alone, `<GraphQL.Query>` (see
+//     opaqueOperation).
 //
 // Types without a distinct literal form — modules, functions — fall back to
 // String().
@@ -140,6 +142,10 @@ func writeRepr(b *strings.Builder, v Value) {
 // type's constructor takes those fields as they are (the default one does),
 // not through a custom `new` or for a builtin type without a constructor.
 func writeObjectRepr(b *strings.Builder, v *Object) {
+	if op := opaqueOperation(v); op != "" {
+		b.WriteString(op)
+		return
+	}
 	name, isNamespace := objectReprName(v)
 	if isNamespace {
 		b.WriteString(v.String())

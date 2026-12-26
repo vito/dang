@@ -198,7 +198,7 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 func (l *List) disjointElement(ctx context.Context, i int, et, t hm.Type, again bool) error {
 	why, undecided := operationsDisjoint(t, et)
 	if undecided && again {
-		checkLate(ctx, func() error { return l.disjointElement(ctx, i, et, t, again) })
+		checkLate(ctx, l.Elements[i], "element", func() error { return l.disjointElement(ctx, i, et, t, again) })
 	}
 	if why == "" {
 		return nil
@@ -698,7 +698,7 @@ func (t *Template) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.
 		// Anything interpolates, as its text, but a Query or a Mutation,
 		// which is opaque (see opaqueRead): its text is never what was
 		// meant, its data was.
-		if isGraphQLOperation(pt) {
+		if isGraphQLOperation(hm.ResolveWeak(pt)) {
 			msg := fmt.Errorf("cannot interpolate %s: it is a query, not the text it would fetch", pt)
 			if isGraphQLMutation(pt) {
 				msg = fmt.Errorf("cannot interpolate %s: it is a mutation, not the text it would answer with", pt)
