@@ -33,6 +33,37 @@ type Box[+a, =b] {
 )
 
 ===
+nullable type variables
+===
+
+opt(x: a? = null): a? { x }
+
+---
+
+(highlights
+  (@variable @function.method "opt")
+  (@punctuation.bracket "(")
+  (@variable @variable.parameter "x")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "a?")
+  " "
+  (@operator "=")
+  " "
+  (@constant.builtin "null")
+  (@punctuation.bracket ")")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "a?")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@variable "x")
+  " "
+  (@punctuation.bracket "}")
+)
+
+===
 generic function with type parameters and arguments
 ===
 

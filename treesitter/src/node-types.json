@@ -5658,6 +5658,11 @@
     }
   },
   {
+    "type": "type_variable",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "unary_expr",
     "named": true,
     "fields": {
@@ -5938,6 +5943,10 @@
     "named": false
   },
   {
+    "type": "?",
+    "named": false
+  },
+  {
     "type": "@",
     "named": false
   },
@@ -6200,10 +6209,6 @@
   },
   {
     "type": "type_token",
-    "named": true
-  },
-  {
-    "type": "type_variable",
     "named": true
   },
   {

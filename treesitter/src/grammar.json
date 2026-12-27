@@ -4147,8 +4147,25 @@
       }
     },
     "type_variable": {
-      "type": "PATTERN",
-      "value": "[a-z]"
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "PATTERN",
+          "value": "[a-z]"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "?"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        }
+      ]
     },
     "bang_token": {
       "type": "TOKEN",

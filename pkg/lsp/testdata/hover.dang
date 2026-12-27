@@ -50,6 +50,11 @@ largest[a: Ordered](x: a!, y: a!): a! {
 
 largest # test: K => hover: largest: [a: Ordered](x: a!, y: a!): a!
 
+# an `a?` shows as written, apart from the a's
+orElse(x: a?, y: a): a { x ?? y }
+
+orElse # test: K => hover: orElse: (x: a?, y: a): a
+
 # a builtin's bounds show beside the type its call takes
 let nums = [3, 1, 2]
 
