@@ -518,7 +518,7 @@ func formatModuleForHover(mod *dang.Type, fallbackDoc string) (codeBlock string,
 // varianceNotes returns hover text saying how a generic type varies in the
 // parameters its declaration doesn't mark, and why.
 func varianceNotes(mod *dang.Type) string {
-	notes := mod.VarianceNotes()
+	notes := mod.VarianceNotes(false)
 	if len(notes) == 0 {
 		return ""
 	}

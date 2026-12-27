@@ -5839,11 +5839,6 @@
     }
   },
   {
-    "type": "variance_mark",
-    "named": true,
-    "fields": {}
-  },
-  {
     "type": "visibility",
     "named": true,
     "fields": {},
@@ -6217,6 +6212,10 @@
   },
   {
     "type": "upper_token",
+    "named": true
+  },
+  {
+    "type": "variance_mark",
     "named": true
   },
   {

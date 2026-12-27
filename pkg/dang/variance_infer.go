@@ -25,7 +25,8 @@ import (
 //   - the instances of generic interfaces the type implements.
 //
 // A parameter with no evidence, used by methods alone or not at all, is
-// invariant: any variance would do, so the author picks one with a mark.
+// invariant: any variance would do, so the author picks one with a mark. One
+// marked `=a` is invariant whatever holds it, so isn't inferred.
 //
 // Generic types can use each other, so those declared together are settled
 // together: each starts out using none of its parameters, and the uses the
@@ -128,7 +129,7 @@ func inferVarianceOf(ctx context.Context, env TypeScope, fresh hm.Fresher, t *Ty
 	}
 	bare := make([]bool, len(params))
 	for i, p := range params {
-		bare[i] = p.Variance == hm.Invariant
+		bare[i] = !p.Marked
 	}
 	if !slices.Contains(bare, true) {
 		return
@@ -693,12 +694,14 @@ func declaresLocally(node Node) bool {
 }
 
 // variantTypeParams renders the parameter list of a generic type with a mark
-// on each for how it varies, inferred or not, `[+a, b: Ordered]`, or "" for a
-// type that isn't generic.
+// on each it varies in, inferred or not, and on each declared invariant, `[+a,
+// =b, c: Ordered]`, or "" for a type that isn't generic. One without a mark
+// was inferred to be invariant.
 func (t *Type) variantTypeParams() string {
 	params := make([]*TypeParam, len(t.typeParams))
 	for i, tv := range t.typeParams {
-		params[i] = &TypeParam{Name: writtenName(tv), Variance: hm.VarianceAt(t.variances, i)}
+		v := hm.VarianceAt(t.variances, i)
+		params[i] = &TypeParam{Name: writtenName(tv), Variance: v, Marked: v != hm.Invariant || t.declaresVariance(i)}
 		for _, c := range tv.Bounds() {
 			params[i].Bounds = append(params[i].Bounds, &NamedTypeNode{Name: c.Name()})
 		}
@@ -706,26 +709,34 @@ func (t *Type) variantTypeParams() string {
 	return formatTypeParams(params)
 }
 
-// VarianceNotes says how a generic type varies in each of its parameters
-// without a mark, and why, for an editor or REPL to show.
-func (t *Type) VarianceNotes() []string {
+// VarianceNotes says how a generic type varies in each of its parameters,
+// and why, for an editor or REPL to show: those without a mark, and with
+// marked, the others too.
+func (t *Type) VarianceNotes(marked bool) []string {
 	t = t.Origin()
 	var notes []string
 	for i, tv := range t.typeParams {
-		if why := t.explainVariance(i); why != "" {
-			notes = append(notes, fmt.Sprintf("%s in %s: %s", hm.VarianceAt(t.variances, i), writtenName(tv), why))
+		if marked || !t.declaresVariance(i) {
+			notes = append(notes, fmt.Sprintf("%s in %s: %s", hm.VarianceAt(t.variances, i), writtenName(tv), t.explainVariance(i)))
 		}
 	}
 	return notes
 }
 
-// explainVariance says why the generic type t varies as it does in its
-// parameter i, or "" if it is declared to.
-func (t *Type) explainVariance(i int) string {
+// declaresVariance reports whether the generic type t marks its parameter i,
+// rather than leaving how it varies to be inferred.
+func (t *Type) declaresVariance(i int) bool {
 	v := t.Origin().inference
-	if v == nil || !v.bare[i] {
-		return ""
+	return v == nil || !v.bare[i]
+}
+
+// explainVariance says why the generic type t varies as it does in its
+// parameter i.
+func (t *Type) explainVariance(i int) string {
+	if t.declaresVariance(i) {
+		return fmt.Sprintf("declared %s%s", hm.VarianceAt(t.Origin().variances, i).Mark(), t.Origin().typeParams[i])
 	}
+	v := t.Origin().inference
 	if !v.settled {
 		return fmt.Sprintf("how %s varies isn't known here yet, as it holds something whose type isn't written; annotate that", t.Origin())
 	}

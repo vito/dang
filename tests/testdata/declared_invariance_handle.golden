@@ -1,0 +1,11 @@
+[1m[31mError:[0m asks emits Ask[Pet!], but the enclosing handler takes Ask[Cat!]; handle Ask[Pet!] separately, closer in
+  [2m[34m--> errors/declared_invariance_handle.dang:26:3[0m
+ [2m    |[0m
+ [2m 24 | [0m
+ [2m 25 | let handled: String! {[0m
+ [2m[34m[1m 26 | [0m  asks handle {
+[2m         [31m^^^^[0m
+ [2m 27 |     a: Ask[Cat!]! => { print(a.about.meow) }[0m
+ [2m 28 |   }[0m
+ [2m    |[0m
+

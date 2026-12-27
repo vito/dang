@@ -1,0 +1,26 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m type parameter =b: only a generic type's parameters have a variance; put's are picked per call, so write b
+  [2m[34m--> errors/declared_invariance_function.dang:7:7[0m
+ [2m    |[0m
+ [2m  5 |   value: a[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0m  put[=b](x: b): Box[b]! { Box(x) }
+[2m             [31m^^[0m
+ [2m  8 | }[0m
+ [2m  9 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m type parameter =a: only a generic type's parameters have a variance; first's are picked per call, so write a
+  [2m[34m--> errors/declared_invariance_function.dang:2:7[0m
+ [2m    |[0m
+ [2m  1 | # A function's parameters are picked anew per call, so aren't invariant either.[0m
+ [2m[34m[1m  2 | [0mfirst[=a](xs: [a!]!): a { xs[0] }
+[2m             [31m^^[0m
+ [2m  3 | [0m
+ [2m  4 | type Box[a] {[0m
+ [2m    |[0m
+

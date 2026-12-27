@@ -1,0 +1,8 @@
+# A function's parameters are picked anew per call, so aren't invariant either.
+first[=a](xs: [a!]!): a { xs[0] }
+
+type Box[a] {
+  value: a
+
+  put[=b](x: b): Box[b]! { Box(x) }
+}

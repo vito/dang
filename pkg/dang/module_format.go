@@ -11,7 +11,8 @@ import (
 // It is intentionally not source-preserving: method bodies, private fields, and
 // non-semantic layout are omitted. Field order follows the module's definition
 // order. A generic type's parameters are marked with how they vary, `type
-// Box[+a]`, whether or not the declaration marks them.
+// Box[+a]`, whether or not the declaration marks them, but for one inferred
+// to be invariant: `=a` is a declaration's own.
 func FormatPublicTypeShape(mod *Type) string {
 	if mod == nil {
 		return ""

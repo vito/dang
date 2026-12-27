@@ -1295,11 +1295,7 @@ func typeArgsMismatch(have, want *Type) string {
 			}
 			return fmt.Sprintf("its type argument %s is %s, of which %s is no subtype, and %s is contravariant in %s: only %s or a supertype of it will do", p, h, w, have.origin, p, w)
 		}
-		why := ""
-		if e := have.origin.explainVariance(i); e != "" {
-			why = " (" + e + ")"
-		}
-		return fmt.Sprintf("its type argument %s is %s, not %s, and must match exactly: %s is invariant in %s%s", p, h, w, have.origin, p, why)
+		return fmt.Sprintf("its type argument %s is %s, not %s, and must match exactly: %s is invariant in %s (%s)", p, h, w, have.origin, p, have.origin.explainVariance(i))
 	}
 	return ""
 }

@@ -20,18 +20,19 @@ import (
 // `name[a, k: Ordered](...)`, with the bounds its type must satisfy.
 type TypeParam struct {
 	Name string
-	// Variance is what a generic type's parameter is marked with: `+a`
-	// covariant, `-a` contravariant. Invariant stands for no mark: how a
-	// bare `a` varies is inferred (see variance_infer.go). A function's
+	// Variance is what a generic type's parameter is marked with, when it is
+	// Marked: `+a` covariant, `-a` contravariant, `=a` invariant. How a bare
+	// `a` varies is inferred (see variance_infer.go). A function's
 	// parameters are never marked.
 	Variance hm.Variance
+	Marked   bool
 	Bounds   []*NamedTypeNode
 	Loc      *SourceLocation
 }
 
 func (p *TypeParam) GetSourceLocation() *SourceLocation { return p.Loc }
 
-// varianceOf reads a parsed variance mark.
+// varianceOf reads a parsed variance mark, or its absence.
 func varianceOf(mark any) hm.Variance {
 	switch mark {
 	case "+":
@@ -72,7 +73,10 @@ func formatTypeParams(params []*TypeParam) string {
 	}
 	parts := make([]string, len(params))
 	for i, p := range params {
-		parts[i] = p.Variance.Mark() + p.Name
+		parts[i] = p.Name
+		if p.Marked {
+			parts[i] = p.Variance.Mark() + p.Name
+		}
 		if len(p.Bounds) > 0 {
 			bounds := make([]string, len(p.Bounds))
 			for j, b := range p.Bounds {
@@ -620,7 +624,7 @@ func checkTypeParams(name string, params []*TypeParam, sig ...hm.Type) error {
 		if _, dup := declared[p.Name]; dup {
 			return NewInferError(fmt.Errorf("type parameter %s is declared twice", p.Name), p)
 		}
-		if p.Variance != hm.Invariant {
+		if p.Marked {
 			return NewInferError(fmt.Errorf("type parameter %s%s: only a generic type's parameters have a variance; %s's are picked per call, so write %s", p.Variance.Mark(), p.Name, name, p.Name), p)
 		}
 		declared[p.Name] = p

@@ -15,7 +15,9 @@ import (
 // argument. A generic type's parameter varies as the type's declaration
 // uses it (see variance_infer.go), and may be marked covariant (`type
 // Step[+s, m]`) or contravariant (`type Sink[-a]`) to promise that it does:
-// a change that breaks the promise is an error where it is made.
+// a change that breaks the promise is an error where it is made. One marked
+// invariant (`type Box[=a]`) relates fewer of its instances than its members
+// would allow, which is always sound, so there is nothing to check.
 //
 // What makes that sound is checked against the type's members, all of
 // them, public or private, as their readers see them: a field is read for
@@ -142,12 +144,8 @@ func checkUnionVariance(union *Type, params []*TypeParam, node SourceLocatable) 
 					if i < len(params) {
 						at = params[i]
 					}
-					why := ""
-					if e := member.explainVariance(j); e != "" {
-						why = fmt.Sprintf(" (%s)", e)
-					}
-					return NewInferError(fmt.Errorf("%s can't be %s in %s: its member %s is %s in %s%s, so a pattern on %s couldn't tell what a value's argument is; make %s %s in %s too",
-						union, declared, p, member.Instantiate(args), mv, member.typeParams[j], why, member, member, declared, member.typeParams[j]), at)
+					return NewInferError(fmt.Errorf("%s can't be %s in %s: its member %s is %s in %s (%s), so a pattern on %s couldn't tell what a value's argument is; make %s %s in %s too",
+						union, declared, p, member.Instantiate(args), mv, member.typeParams[j], member.explainVariance(j), member, member, declared, member.typeParams[j]), at)
 				}
 			}
 		}
@@ -365,12 +363,8 @@ func checkPatternVariance(pattern hm.Type, pmod, origin *Type, erased hm.Type, v
 		if i < len(pmod.typeArgs) {
 			want = pmod.typeArgs[i].String()
 		}
-		why := ""
-		if e := origin.explainVariance(i); e != "" {
-			why = fmt.Sprintf(", but is %s (%s)", hm.VarianceAt(origin.variances, i), e)
-		}
-		return fmt.Errorf("pattern %s can't be told apart from other %s values: %s is %s, so a %s may hold a %s whose %s is any %s of %s, and values don't carry their type arguments; %s would have to be %s in %s too%s",
-			pattern, origin, om.origin, varianceIn(om.origin), o, origin, param, kin, want, origin, need, param, why)
+		return fmt.Errorf("pattern %s can't be told apart from other %s values: %s is %s, so a %s may hold a %s whose %s is any %s of %s, and values don't carry their type arguments; %s would have to be %s in %s too, but is %s (%s)",
+			pattern, origin, om.origin, varianceIn(om.origin), o, origin, param, kin, want, origin, need, param, hm.VarianceAt(origin.variances, i), origin.explainVariance(i))
 	}
 	return nil
 }

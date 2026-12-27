@@ -60,6 +60,10 @@ func TestTypeCommandShowsVariance(t *testing.T) {
 	require.Contains(t, typeOf("Box"), "Variance: invariant in a: `value` produces it and `check` consumes it")
 	require.Contains(t, typeOf("Wrap"), "Variance: covariant in a: `box` produces it")
 	require.Contains(t, typeOf("Rewrap"), "Variance: invariant in a: `box` holds it in Box[a], which is invariant in a")
+
+	enter("type Pinned[=a, +b] { value: a\n other: b }")
+	require.Contains(t, typeOf("Pinned"), "Variance: invariant in a: declared =a")
+	require.Contains(t, typeOf("Pinned"), "Variance: covariant in b: declared +b")
 }
 
 func TestTypeCommandShowsWeakBounds(t *testing.T) {

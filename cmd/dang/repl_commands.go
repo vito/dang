@@ -271,15 +271,15 @@ func (r *replComponent) typeCommand(e *replEntry, args []string) {
 	}
 }
 
-// writeVariance says how the generic type name was inferred to vary, and
-// why.
+// writeVariance says how the generic type name varies, and whether that was
+// declared or what it was inferred from.
 func (r *replComponent) writeVariance(e *replEntry, name string) {
 	named, found := r.typeScope.NamedType(name)
 	if !found {
 		return
 	}
 	if t, ok := named.(*dang.Type); ok {
-		for _, note := range t.VarianceNotes() {
+		for _, note := range t.VarianceNotes(true) {
 			e.writeLogLine(dimStyle.Render(fmt.Sprintf("Variance: %s", note)))
 		}
 	}

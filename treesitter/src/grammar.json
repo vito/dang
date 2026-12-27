@@ -2815,7 +2815,7 @@
     },
     "variance_mark": {
       "type": "PATTERN",
-      "value": "[+-]"
+      "value": "[+=-]"
     },
     "type_bounds": {
       "type": "SEQ",

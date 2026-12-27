@@ -344,8 +344,8 @@ func (v Variance) String() string {
 	return "invariant"
 }
 
-// Mark is how the variance is written before a type parameter: `+a`, `-a`,
-// or bare `a`.
+// Mark is how the variance is declared before a type parameter: `+a`, `-a`
+// or `=a`.
 func (v Variance) Mark() string {
 	switch v {
 	case Covariant:
@@ -353,7 +353,7 @@ func (v Variance) Mark() string {
 	case Contravariant:
 		return "-"
 	}
-	return ""
+	return "="
 }
 
 // Of is the variance of a position of variance inner inside a position of

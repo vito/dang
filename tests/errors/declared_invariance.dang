@@ -1,0 +1,88 @@
+# `=a` relates only instances of the same argument, though what the type holds
+# would let it vary, and what is made of the type is invariant with it.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Box[=a] {
+  value: a
+}
+
+let wider(b: Box[Cat!]!): Box[Pet!]! { b }
+
+let narrower(b: Box[Pet!]!): Box[Cat!]! { b }
+
+let nullable(b: Box[Cat!]!): Box[Cat]! { b }
+
+let nested(bs: [Box[Cat!]!]!): [Box[Pet!]!]! { bs }
+
+# Two of them have no common type.
+let joined(c: Box[Cat!]!, d: Box[Dog!]!): Int! { [c, d].length }
+
+keep[b](box: Box[b]!, v: b!): Box[b]! { box }
+
+let kept(b: Box[Cat!]!): Box[Cat!]! { keep(b, Dog("rex")) }
+
+# Holding one, or one's instance in a type of its own, is as strict.
+type Shelf[a] {
+  boxes: [Box[a]!]!
+}
+
+let shelf(s: Shelf[Cat!]!): Shelf[Pet!]! { s }
+
+# Only the parameter that is marked.
+type Pair[=a, b] {
+  left: a
+  right: b
+}
+
+let right(p: Pair[Cat!, Cat!]!): Pair[Cat!, Pet!]! { p }
+
+let left(p: Pair[Cat!, Cat!]!): Pair[Pet!, Cat!]! { p }
+
+# A union, of members that vary.
+type Some[a] {
+  value: a
+}
+
+type None {}
+
+union Maybe[=a] = Some[a] | None
+
+let maybe(m: Maybe[Cat!]!): Maybe[Pet!]! { m }
+
+# Implementing an invariant interface.
+interface Reader[=a] {
+  get: a
+}
+
+type Const[a] implements Reader[a] {
+  get: a
+}
+
+let const(c: Const[Cat!]!): Const[Pet!]! { c }
+
+let reader(r: Reader[Cat!]!): Reader[Pet!]! { r }
+
+let constReader(c: Const[Cat!]!): Reader[Pet!]! { c }
+
+# A promise of what the pin rules out.
+type Promised[+a] {
+  box: Box[a]!
+}
+
+type Upward[+a] implements Reader[a] {
+  get: a
+}
+
+union Either[+a] = Box[a] | None

@@ -1,0 +1,183 @@
+14 inference errors:
+
+Error 1:
+[1m[31mError:[0m Upward can't be covariant in a: it implements Reader[a], where a occurs in an invariant position
+  [2m[34m--> errors/declared_invariance.dang:84:28[0m
+ [2m    |[0m
+ [2m 82 | }[0m
+ [2m 83 | [0m
+ [2m[34m[1m 84 | [0mtype Upward[+a] implements Reader[a] {
+[2m                                  [31m^^^^^^[0m
+ [2m 85 |   get: a[0m
+ [2m 86 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m Promised can't be covariant in a: member box: Box[a]! holds it in Box[a], which is invariant in a
+  [2m[34m--> errors/declared_invariance.dang:80:15[0m
+ [2m    |[0m
+ [2m 78 | [0m
+ [2m 79 | # A promise of what the pin rules out.[0m
+ [2m[34m[1m 80 | [0mtype Promised[+a] {
+[2m                     [31m^^[0m
+ [2m 81 |   box: Box[a]![0m
+ [2m 82 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m Either can't be covariant in a: its member Box[a] is invariant in a (declared =a), so a pattern on Box couldn't tell what a value's argument is; make Box covariant in a too
+  [2m[34m--> errors/declared_invariance.dang:88:14[0m
+ [2m    |[0m
+ [2m 86 | }[0m
+ [2m 87 | [0m
+ [2m[34m[1m 88 | [0munion Either[+a] = Box[a] | None
+[2m                    [31m^^[0m
+ [2m 89 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m return type mismatch: declared Box[Pet!]!, inferred Box[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Box is invariant in a (declared =a)
+  [2m[34m--> errors/declared_invariance.dang:21:38[0m
+ [2m    |[0m
+ [2m 19 | }[0m
+ [2m 20 | [0m
+ [2m[34m[1m 21 | [0mlet wider(b: Box[Cat!]!): Box[Pet!]! { b }
+[2m                                            [31m^^^^^[0m
+ [2m 22 | [0m
+ [2m 23 | let narrower(b: Box[Pet!]!): Box[Cat!]! { b }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m return type mismatch: declared Box[Cat!]!, inferred Box[Pet!]!: its type argument a is Pet!, not Cat!, and must match exactly: Box is invariant in a (declared =a)
+  [2m[34m--> errors/declared_invariance.dang:23:41[0m
+ [2m    |[0m
+ [2m 21 | let wider(b: Box[Cat!]!): Box[Pet!]! { b }[0m
+ [2m 22 | [0m
+ [2m[34m[1m 23 | [0mlet narrower(b: Box[Pet!]!): Box[Cat!]! { b }
+[2m                                               [31m^^^^^[0m
+ [2m 24 | [0m
+ [2m 25 | let nullable(b: Box[Cat!]!): Box[Cat]! { b }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m return type mismatch: declared Box[Cat]!, inferred Box[Cat!]!: its type argument a is Cat!, not Cat, and must match exactly: Box is invariant in a (declared =a)
+  [2m[34m--> errors/declared_invariance.dang:25:40[0m
+ [2m    |[0m
+ [2m 23 | let narrower(b: Box[Pet!]!): Box[Cat!]! { b }[0m
+ [2m 24 | [0m
+ [2m[34m[1m 25 | [0mlet nullable(b: Box[Cat!]!): Box[Cat]! { b }
+[2m                                              [31m^^^^^[0m
+ [2m 26 | [0m
+ [2m 27 | let nested(bs: [Box[Cat!]!]!): [Box[Pet!]!]! { bs }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m return type mismatch: declared [Box[Pet!]!]!, inferred [Box[Cat!]!]!
+  [2m[34m--> errors/declared_invariance.dang:27:46[0m
+ [2m    |[0m
+ [2m 25 | let nullable(b: Box[Cat!]!): Box[Cat]! { b }[0m
+ [2m 26 | [0m
+ [2m[34m[1m 27 | [0mlet nested(bs: [Box[Cat!]!]!): [Box[Pet!]!]! { bs }
+[2m                                                    [31m^^^^^^[0m
+ [2m 28 | [0m
+ [2m 29 | # Two of them have no common type.[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m cannot use Dog! as Cat!:
+  - missing field "meow"; b is Cat! here, from argument "box"
+  [2m[34m--> errors/declared_invariance.dang:34:47[0m
+ [2m    |[0m
+ [2m 32 | keep[b](box: Box[b]!, v: b!): Box[b]! { box }[0m
+ [2m 33 | [0m
+ [2m[34m[1m 34 | [0mlet kept(b: Box[Cat!]!): Box[Cat!]! { keep(b, Dog("rex")) }
+[2m                                                     [31m^^^^^^^^^^[0m
+ [2m 35 | [0m
+ [2m 36 | # Holding one, or one's instance in a type of its own, is as strict.[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m return type mismatch: declared Shelf[Pet!]!, inferred Shelf[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Shelf is invariant in a (`boxes` holds it in Box[a], which is invariant in a)
+  [2m[34m--> errors/declared_invariance.dang:41:42[0m
+ [2m    |[0m
+ [2m 39 | }[0m
+ [2m 40 | [0m
+ [2m[34m[1m 41 | [0mlet shelf(s: Shelf[Cat!]!): Shelf[Pet!]! { s }
+[2m                                                [31m^^^^^[0m
+ [2m 42 | [0m
+ [2m 43 | # Only the parameter that is marked.[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m return type mismatch: declared Pair[Pet!, Cat!]!, inferred Pair[Cat!, Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Pair is invariant in a (declared =a)
+  [2m[34m--> errors/declared_invariance.dang:51:51[0m
+ [2m    |[0m
+ [2m 49 | let right(p: Pair[Cat!, Cat!]!): Pair[Cat!, Pet!]! { p }[0m
+ [2m 50 | [0m
+ [2m[34m[1m 51 | [0mlet left(p: Pair[Cat!, Cat!]!): Pair[Pet!, Cat!]! { p }
+[2m                                                         [31m^^^^^[0m
+ [2m 52 | [0m
+ [2m 53 | # A union, of members that vary.[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m return type mismatch: declared Maybe[Pet!]!, inferred Maybe[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Maybe is invariant in a (declared =a)
+  [2m[34m--> errors/declared_invariance.dang:62:42[0m
+ [2m    |[0m
+ [2m 60 | union Maybe[=a] = Some[a] | None[0m
+ [2m 61 | [0m
+ [2m[34m[1m 62 | [0mlet maybe(m: Maybe[Cat!]!): Maybe[Pet!]! { m }
+[2m                                                [31m^^^^^[0m
+ [2m 63 | [0m
+ [2m 64 | # Implementing an invariant interface.[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m return type mismatch: declared Const[Pet!]!, inferred Const[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Const is invariant in a (`implements Reader` holds it in Reader[a], which is invariant in a)
+  [2m[34m--> errors/declared_invariance.dang:73:42[0m
+ [2m    |[0m
+ [2m 71 | }[0m
+ [2m 72 | [0m
+ [2m[34m[1m 73 | [0mlet const(c: Const[Cat!]!): Const[Pet!]! { c }
+[2m                                                [31m^^^^^[0m
+ [2m 74 | [0m
+ [2m 75 | let reader(r: Reader[Cat!]!): Reader[Pet!]! { r }[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m return type mismatch: declared Reader[Pet!]!, inferred Reader[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Reader is invariant in a (declared =a)
+  [2m[34m--> errors/declared_invariance.dang:75:45[0m
+ [2m    |[0m
+ [2m 73 | let const(c: Const[Cat!]!): Const[Pet!]! { c }[0m
+ [2m 74 | [0m
+ [2m[34m[1m 75 | [0mlet reader(r: Reader[Cat!]!): Reader[Pet!]! { r }
+[2m                                                   [31m^^^^^[0m
+ [2m 76 | [0m
+ [2m 77 | let constReader(c: Const[Cat!]!): Reader[Pet!]! { c }[0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m return type mismatch: declared Reader[Pet!]!, inferred Const[Cat!]!
+  [2m[34m--> errors/declared_invariance.dang:77:49[0m
+ [2m    |[0m
+ [2m 75 | let reader(r: Reader[Cat!]!): Reader[Pet!]! { r }[0m
+ [2m 76 | [0m
+ [2m[34m[1m 77 | [0mlet constReader(c: Const[Cat!]!): Reader[Pet!]! { c }
+[2m                                                       [31m^^^^^[0m
+ [2m 78 | [0m
+ [2m 79 | # A promise of what the pin rules out.[0m
+ [2m    |[0m
+

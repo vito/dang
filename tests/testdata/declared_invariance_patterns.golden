@@ -1,0 +1,79 @@
+6 inference errors:
+
+Error 1:
+[1m[31mError:[0m pattern Mut[Cat!]! can't match a value of type Reader[Pet!]!
+  [2m[34m--> errors/declared_invariance_patterns.dang:29:8[0m
+ [2m    |[0m
+ [2m 27 | let mismatch(r: Reader[Pet!]!): String! {[0m
+ [2m 28 |   case (r) {[0m
+ [2m[34m[1m 29 | [0m    m: Mut[Cat!]! => m.get.meow
+[2m              [31m^^^^^^^^^^[0m
+ [2m 30 |     else => ""[0m
+ [2m 31 |   }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m pattern Mut[Pet!]! can't match a value of type Reader[Cat!]!
+  [2m[34m--> errors/declared_invariance_patterns.dang:36:8[0m
+ [2m    |[0m
+ [2m 34 | let wider(r: Reader[Cat!]!): String! {[0m
+ [2m 35 |   case (r) {[0m
+ [2m[34m[1m 36 | [0m    m: Mut[Pet!]! => m.accept(Dog("rex"))
+[2m              [31m^^^^^^^^^^[0m
+ [2m 37 |     else => ""[0m
+ [2m 38 |   }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m pattern Tagged[Pet!, Dog!]! can't be told apart from other Tagged values: a Reader[Pet!]! doesn't say what Tagged's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic
+  [2m[34m--> errors/declared_invariance_patterns.dang:50:8[0m
+ [2m    |[0m
+ [2m 48 | let undetermined(r: Reader[Pet!]!): String! {[0m
+ [2m 49 |   case (r) {[0m
+ [2m[34m[1m 50 | [0m    t: Tagged[Pet!, Dog!]! => t.tag(Dog("rex"))
+[2m              [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 51 |     else => ""[0m
+ [2m 52 |   }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m can't tell Tagged's type arguments: Reader[Pet!]! doesn't say what they are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic
+  [2m[34m--> errors/declared_invariance_patterns.dang:57:8[0m
+ [2m    |[0m
+ [2m 55 | let leftOut(r: Reader[Pet!]!): String! {[0m
+ [2m 56 |   case (r) {[0m
+ [2m[34m[1m 57 | [0m    t: Tagged! => "tagged"
+[2m              [31m^^^^^^[0m
+ [2m 58 |     else => ""[0m
+ [2m 59 |   }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m pattern Tame[Pet!]! can't be told apart from other Tame values: Source is covariant in a, so a Source[Pet!]! may hold a Tame whose a is any subtype of Pet!, and values don't carry their type arguments; Tame would have to be covariant in a too, but is invariant (`get` produces it and `accept` consumes it)
+  [2m[34m--> errors/declared_invariance_patterns.dang:75:8[0m
+ [2m    |[0m
+ [2m 73 | let covariant(s: Source[Pet!]!): String! {[0m
+ [2m 74 |   case (s) {[0m
+ [2m[34m[1m 75 | [0m    t: Tame[Pet!]! => t.accept(Dog("rex"))
+[2m              [31m^^^^^^^^^^^[0m
+ [2m 76 |     else => ""[0m
+ [2m 77 |   }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m pattern Pinned[Pet!]! can't be told apart from other Pinned values: Source is covariant in a, so a Source[Pet!]! may hold a Pinned whose a is any subtype of Pet!, and values don't carry their type arguments; Pinned would have to be covariant in a too, but is invariant (declared =a)
+  [2m[34m--> errors/declared_invariance_patterns.dang:87:8[0m
+ [2m    |[0m
+ [2m 85 | let pinned(s: Source[Pet!]!): String! {[0m
+ [2m 86 |   case (s) {[0m
+ [2m[34m[1m 87 | [0m    p: Pinned[Pet!]! => p.get.name
+[2m              [31m^^^^^^^^^^^^^[0m
+ [2m 88 |     else => ""[0m
+ [2m 89 |   }[0m
+ [2m    |[0m
+

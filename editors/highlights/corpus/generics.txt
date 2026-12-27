@@ -1,8 +1,8 @@
 ===
-generic type with a variance mark
+generic type with variance marks
 ===
 
-type Box[+a] {
+type Box[+a, =b] {
   value: a!
 }
 
@@ -15,6 +15,10 @@ type Box[+a] {
   (@punctuation.bracket "[")
   (@operator "+")
   (@type "a")
+  (@punctuation.delimiter ",")
+  " "
+  (@operator "=")
+  (@type "b")
   (@punctuation.bracket "]")
   " "
   (@punctuation.bracket "{")

@@ -44,15 +44,16 @@ interface Thing {
 			src: `"""
 A checked cell.
 """
-type Cell[a, b, +c] {
+type Cell[a, b, +c, =d] {
   value: a
   &validate(x: a): Boolean!
   other: b
   marked: c
+  pinned: d
 }
 `,
-			want: "type Cell[a, +b, +c] {\n" +
-				"  value: a\n  &validate(x: a): Boolean!\n  other: b\n  marked: c\n}\n\n" +
+			want: "type Cell[a, +b, +c, =d] {\n" +
+				"  value: a\n  &validate(x: a): Boolean!\n  other: b\n  marked: c\n  pinned: d\n}\n\n" +
 				"// invariant in a: `value` produces it and `validate` consumes it\n" +
 				"// covariant in b: `other` produces it",
 		},
