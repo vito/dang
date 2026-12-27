@@ -27,7 +27,7 @@ Error 2:
 
 
 Error 3:
-[1m[31mError:[0m block argument body may be null (Int), but must not be: supply a default with ??
+[1m[31mError:[0m block argument body may be null (Int), but must not be: supply a default with ??; a is Int! here, from argument "x"
   [2m[34m--> errors/generic_nullable_type_var.dang:29:31[0m
  [2m    |[0m
  [2m 27 | throughBlock(x: a, &f(x: a?): a): a { f(x) }[0m

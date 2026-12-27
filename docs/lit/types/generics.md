@@ -105,6 +105,20 @@ that may be null makes `a` what it is when it isn't null. Only a type variable
 takes the `?`: any other type is nullable as written, so write `Int`, not
 `Int?`.
 
+A block is checked against what the arguments made of `a` (see
+[#variance-calls]). `missing` makes this one an `Int!`, so the block has to give
+one:
+
+```dang
+orCompute(x: a?, &other: a): a { x ?? other }
+
+orCompute(missing) { 4 }
+```
+
+```dang-failure
+orCompute(missing) { null }
+```
+
 A parameter `x: a = null` takes an `a?` as well, so the body has the same check
 to make:
 

@@ -123,6 +123,50 @@ given(x: a, &f(x: a?): a): a { f(null) ?? x }
 let fallback: Int! = given(3) { x => x ?? 7 }
 assert { fallback == 7 }
 
+# in a generic type's argument, where other arguments say what a is: exactly
+# that, and only null makes it nullable
+type Box[a] {
+  value: a
+}
+
+type Cell[a] {
+  value: a
+
+  &takes(x: a): Boolean!
+}
+
+boxOr(b: Box[a?]!, y: a): a { b.value ?? y }
+
+boxOrBox(b: Box[a?]!, c: Box[a]!): a { b.value ?? c.value }
+
+cellOr(b: Cell[a?]!, y: a): a { b.value ?? y }
+
+orCompute(b: Box[a?]!, &f: a): a { b.value ?? f }
+
+let emptyBox: Box[Int]! = Box(null)
+let fullBox: Box[Int!]! = Box(1)
+let emptyCell: Cell[Int]! = Cell(null) { x => x == null }
+
+let boxed: [Int!]! = [
+  boxOr(emptyBox, 2),
+  boxOr(y: 3, b: emptyBox),
+  boxOr(fullBox, 4),
+  boxOrBox(emptyBox, fullBox),
+  boxOrBox(c: fullBox, b: emptyBox),
+  cellOr(emptyCell, 5),
+  cellOr(y: 6, b: emptyCell),
+  orCompute(emptyBox) { 7 },
+]
+assert { boxed == [2, 3, 1, 1, 1, 5, 6, 7] }
+assert { [boxOr(emptyBox, null), boxOr(emptyBox, maybe)] == [null, null] }
+assert { boxOrBox(emptyBox, emptyBox) == null }
+assert { cellOr(y: null, b: emptyCell) == null }
+
+# a function has types of its own, so one that may return null makes a nullable
+giveNull: Int { null }
+
+assert { orCompute(emptyBox, f: &giveNull) == null }
+
 # the bound is on a, so what is left without the nulls has it
 total[a: Numeric](xs: [a?]!): a! { xs.compact.sum }
 

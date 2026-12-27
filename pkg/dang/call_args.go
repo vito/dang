@@ -583,6 +583,10 @@ func (g *argGroup) widerFor(tv hm.TypeVariable, t hm.Type) (hm.Type, string) {
 	for _, f := range g.fits {
 		if said, ok := f.subs[tv]; ok && said.Eq(g.subs[tv]) && f.varies() {
 			as, _ := applyTouched(f.want, wider)
+			if says, err := hm.AssignableUncommitted(as, f.want); err != nil || says[tv] == nil || !says[tv].Eq(wide[tv]) {
+				// For a Box[a?], a Box[Int] says a is Int! too.
+				continue
+			}
 			return as, f.key
 		}
 	}

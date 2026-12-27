@@ -1,0 +1,25 @@
+# An Int for an a? says a is Int!, and a block doesn't widen that. The error
+# only says to pass an argument as something wider where that would help.
+type Box[a] {
+  value: a
+}
+
+orElse(x: a?, &other: a): a { x ?? other }
+
+swap(b: Box[a?]!, &with: a): a { b.value ?? with }
+
+either(b: Box[a?]!, c: Box[a]!, &with: a): a { b.value ?? c.value ?? with }
+
+let maybe: Int = null
+let nullable: Box[Int]! = Box(null)
+let nonNull: Box[Int!]! = Box(1)
+
+# passing maybe as an Int already does nothing for these
+let plain = orElse(maybe) { null }
+
+let boxed = swap(nullable) { null }
+
+let unwidened = swap(nonNull) { null }
+
+# but c says a is an Int where it is a Box[Int]
+let second = either(nullable, nonNull) { null }
