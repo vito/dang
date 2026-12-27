@@ -426,6 +426,8 @@ func mentionsVariable(n TypeNode, letter string) bool {
 		return t.Name == letter
 	case NonNullTypeNode:
 		return mentionsVariable(t.Elem, letter)
+	case NullableTypeNode:
+		return mentionsVariable(t.Elem, letter)
 	case ListTypeNode:
 		return mentionsVariable(t.Elem, letter)
 	case *AppliedTypeNode:

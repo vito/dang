@@ -1,0 +1,2 @@
+# An a? is a use of a, which a type parameter list has to declare.
+opt[b](x: a?, y: b): b { y }

@@ -1426,6 +1426,8 @@ func typeNodeString(t TypeNode) string {
 		return tn.Name
 	case NonNullTypeNode:
 		return typeNodeString(tn.Elem) + "!"
+	case NullableTypeNode:
+		return typeNodeString(tn.Elem) + "?"
 	case ListTypeNode:
 		return "[" + typeNodeString(tn.Elem) + "]"
 	case *AppliedTypeNode:

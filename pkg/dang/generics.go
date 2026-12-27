@@ -283,6 +283,10 @@ func (plan receiverPlan) project(t hm.Type, read func(hm.Type) hm.Type) {
 		}
 	case hm.NonNullType:
 		plan.project(x.Type, func(v hm.Type) hm.Type { return unwrapNonNull(read(v)) })
+	case hm.NullableTypeVariable:
+		// `implements Source[a?]`: a nullable argument is as much as it
+		// says of a, as it is of an `a!` above.
+		plan.project(x.TypeVariable, read)
 	case ListType:
 		plan.project(x.Type, func(v hm.Type) hm.Type { elem, _ := listElem(read(v)); return elem })
 	case MapType:

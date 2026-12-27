@@ -1,0 +1,9 @@
+[1m[31mError:[0m syntax error: unexpected '?'
+  [2m[34m--> errors/nullable_concrete_type.dang:2:11[0m
+ [2m    |[0m
+ [2m  1 | # Only a type variable takes a `?`. Any other type is nullable without one.[0m
+ [2m[34m[1m  2 | [0mopt(x: Int?): Boolean! { true }
+[2m                 [31m^[0m
+ [2m  3 | [0m
+ [2m    |[0m
+

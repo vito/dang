@@ -1,0 +1,2 @@
+# Only a type variable takes a `?`. Any other type is nullable without one.
+opt(x: Int?): Boolean! { true }

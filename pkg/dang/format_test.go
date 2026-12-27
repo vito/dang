@@ -1767,6 +1767,24 @@ type Box {
 	require.Equal(t, expected, result)
 }
 
+func (FormatSuite) TestNullableTypeVariableFormatting(ctx context.Context, t *testctx.T) {
+	input := `opt( x:a?=null ):a? { x }
+
+nested(xs:[a?]!,m:Map[a?]!, &f( x:a? ):b?): {{v:a?}}! { {{v: xs[0]}} }`
+	expected := `opt(x: a? = null): a? { x }
+
+nested(xs: [a?]!, m: Map[a?]!, &f(x: a?): b?): {{v: a?}}! { {{v: xs[0]}} }
+`
+
+	result, err := FormatFile([]byte(input))
+	require.NoError(t, err)
+	require.Equal(t, expected, result)
+
+	again, err := FormatFile([]byte(result))
+	require.NoError(t, err)
+	require.Equal(t, expected, again)
+}
+
 func (FormatSuite) TestFunctionRefFormatting(ctx context.Context, t *testctx.T) {
 	tests := []struct {
 		name     string
