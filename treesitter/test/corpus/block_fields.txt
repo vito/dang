@@ -1,0 +1,388 @@
+===
+Required block field
+===
+
+type Handler[m] {
+  event: String!
+  &decode(e: Event!): m
+}
+
+---
+
+(dang
+  (decl
+    (object_decl
+      (type_token)
+      (symbol
+        (id
+          (word_token)))
+      (type_param_list
+        (immediate_bracket)
+        (type_param
+          (word_token)))
+      (block
+        (decl
+          (field_decl
+            (type_only_field
+              (symbol
+                (id
+                  (word_token)))
+              (colon_token)
+              (type
+                (non_null
+                  (type
+                    (named_type
+                      (upper_id
+                        (upper_token))))
+                  (bang_token))))))
+        (form_sep)
+        (decl
+          (field_decl
+            (type_only_field
+              (ampersand_token)
+              (symbol
+                (id
+                  (word_token)))
+              (arg_types
+                (immediate_paren)
+                (arg_type
+                  (arg_with_type
+                    (symbol
+                      (id
+                        (word_token)))
+                    (colon_token)
+                    (type
+                      (non_null
+                        (type
+                          (named_type
+                            (upper_id
+                              (upper_token))))
+                        (bang_token))))))
+              (colon_token)
+              (type
+                (type_variable)))))))))
+
+===
+Block field defaults
+===
+
+type Cmd[m] {
+  &transform(x: m): m = { x => x }
+  &fail(result: String!): m = null
+  let &idle: m = { raise "idle" }
+}
+
+---
+
+(dang
+  (decl
+    (object_decl
+      (type_token)
+      (symbol
+        (id
+          (word_token)))
+      (type_param_list
+        (immediate_bracket)
+        (type_param
+          (word_token)))
+      (block
+        (decl
+          (field_decl
+            (type_and_value_field
+              (ampersand_token)
+              (symbol
+                (id
+                  (word_token)))
+              (arg_types
+                (immediate_paren)
+                (arg_type
+                  (arg_with_type
+                    (symbol
+                      (id
+                        (word_token)))
+                    (colon_token)
+                    (type
+                      (type_variable)))))
+              (colon_token)
+              (type
+                (type_variable))
+              (equal_token)
+              (block_arg
+                (block_params
+                  (block_param
+                    (symbol
+                      (id
+                        (word_token)))))
+                (arrow_token)
+                (symbol_or_call
+                  (auto_call_symbol
+                    (id
+                      (word_token))))))))
+        (form_sep)
+        (decl
+          (field_decl
+            (type_and_value_field
+              (ampersand_token)
+              (symbol
+                (id
+                  (word_token)))
+              (arg_types
+                (immediate_paren)
+                (arg_type
+                  (arg_with_type
+                    (symbol
+                      (id
+                        (word_token)))
+                    (colon_token)
+                    (type
+                      (non_null
+                        (type
+                          (named_type
+                            (upper_id
+                              (upper_token))))
+                        (bang_token))))))
+              (colon_token)
+              (type
+                (type_variable))
+              (equal_token)
+              (null
+                (null_token)))))
+        (form_sep)
+        (decl
+          (field_decl
+            (type_and_value_field
+              (visibility
+                (let_token))
+              (ampersand_token)
+              (symbol
+                (id
+                  (word_token)))
+              (colon_token)
+              (type
+                (type_variable))
+              (equal_token)
+              (block_arg
+                (raise
+                  (raise_token)
+                  (literal
+                    (string
+                      (string_content)
+                      (immediate_quote_token))))))))))))
+
+===
+Block field after a method and a docstring
+===
+
+type Handler[m] {
+  run(e: Event!): m { decode(e) }
+  """
+  Reads the message.
+  """
+  &decode(
+    e: Event!
+    n: Int! = 1
+  ): m @shown
+}
+
+---
+
+(dang
+  (decl
+    (object_decl
+      (type_token)
+      (symbol
+        (id
+          (word_token)))
+      (type_param_list
+        (immediate_bracket)
+        (type_param
+          (word_token)))
+      (block
+        (decl
+          (field_decl
+            (type_and_args_and_block_field
+              (symbol
+                (id
+                  (word_token)))
+              (arg_types
+                (immediate_paren)
+                (arg_type
+                  (arg_with_type
+                    (symbol
+                      (id
+                        (word_token)))
+                    (colon_token)
+                    (type
+                      (non_null
+                        (type
+                          (named_type
+                            (upper_id
+                              (upper_token))))
+                        (bang_token))))))
+              (colon_token)
+              (type
+                (type_variable))
+              (block
+                (symbol_or_call
+                  (call
+                    (symbol
+                      (id
+                        (word_token)))
+                    (arg_values
+                      (immediate_paren)
+                      (argument
+                        (positional_value
+                          (symbol_or_call
+                            (auto_call_symbol
+                              (id
+                                (word_token)))))))))))))
+        (form_sep)
+        (literal
+          (triple_quote_string
+            (triple_quote)
+            (string_content)
+            (triple_quote)))
+        (form_sep)
+        (decl
+          (field_decl
+            (type_only_field
+              (ampersand_token)
+              (symbol
+                (id
+                  (word_token)))
+              (arg_types
+                (immediate_paren)
+                (arg_type
+                  (arg_with_type
+                    (symbol
+                      (id
+                        (word_token)))
+                    (colon_token)
+                    (type
+                      (non_null
+                        (type
+                          (named_type
+                            (upper_id
+                              (upper_token))))
+                        (bang_token)))))
+                (sep)
+                (arg_type
+                  (arg_with_default
+                    (symbol
+                      (id
+                        (word_token)))
+                    (colon_token)
+                    (type
+                      (non_null
+                        (type
+                          (named_type
+                            (upper_id
+                              (upper_token))))
+                        (bang_token)))
+                    (equal_token)
+                    (literal
+                      (int
+                        (non_zero_decimal_digit))))))
+              (colon_token)
+              (type
+                (type_variable))
+              (directive_application
+                (id
+                  (word_token))))))))))
+
+===
+Function references as statements
+===
+
+foo
+&decode
+&obj.decode
+
+---
+
+(dang
+  (symbol_or_call
+    (auto_call_symbol
+      (id
+        (word_token))))
+  (form_sep)
+  (unary_expr
+    (ampersand_token)
+    (symbol_or_call
+      (auto_call_symbol
+        (id
+          (word_token)))))
+  (form_sep)
+  (unary_expr
+    (ampersand_token)
+    (select_or_call
+      (symbol_or_call
+        (auto_call_symbol
+          (id
+            (word_token))))
+      (dot_token)
+      (field_id))))
+
+===
+Constructor blocks
+===
+
+Handler("click") { e => e.x }
+Handler("click", decode: &onClick)
+
+---
+
+(dang
+  (symbol_or_call
+    (call
+      (symbol
+        (id
+          (word_token)))
+      (arg_values
+        (immediate_paren)
+        (argument
+          (positional_value
+            (literal
+              (string
+                (string_content)
+                (immediate_quote_token))))))
+      (block_arg
+        (block_params
+          (block_param
+            (symbol
+              (id
+                (word_token)))))
+        (arrow_token)
+        (select_or_call
+          (symbol_or_call
+            (auto_call_symbol
+              (id
+                (word_token))))
+          (dot_token)
+          (field_id)))))
+  (form_sep)
+  (symbol_or_call
+    (call
+      (symbol
+        (id
+          (word_token)))
+      (arg_values
+        (immediate_paren)
+        (argument
+          (positional_value
+            (literal
+              (string
+                (string_content)
+                (immediate_quote_token)))))
+        (sep
+          (comma_token))
+        (argument
+          (key_value
+            (word_token)
+            (colon_token)
+            (unary_expr
+              (ampersand_token)
+              (symbol_or_call
+                (auto_call_symbol
+                  (id
+                    (word_token)))))))))))

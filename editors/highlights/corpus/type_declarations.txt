@@ -77,3 +77,80 @@ type Color {
   "\n"
   (@punctuation.bracket "}")
 )
+
+===
+block fields read like methods and block parameters
+===
+
+type Handler[m] {
+  &decode(e: Event!): m
+  &fail(result: String!): m = { r => raise r }
+  let &idle: m = null
+}
+
+---
+
+(highlights
+  (@keyword "type")
+  " "
+  (@variable @type "Handler")
+  (@punctuation.bracket "[")
+  (@type "m")
+  (@punctuation.bracket "]")
+  " "
+  (@punctuation.bracket "{")
+  "\n  "
+  (@operator "&")
+  (@variable @function.method "decode")
+  (@punctuation.bracket "(")
+  (@variable @variable.parameter "e")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Event")
+  (@operator "!")
+  (@punctuation.bracket ")")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "m")
+  "\n  "
+  (@operator "&")
+  (@variable @function.method "fail")
+  (@punctuation.bracket "(")
+  (@variable @variable.parameter "result")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "String")
+  (@operator "!")
+  (@punctuation.bracket ")")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "m")
+  " "
+  (@operator "=")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@variable @variable.parameter "r")
+  " "
+  (@operator "=>")
+  " "
+  (@keyword "raise")
+  " "
+  (@variable "r")
+  " "
+  (@punctuation.bracket "}")
+  "\n  "
+  (@keyword "let")
+  " "
+  (@operator "&")
+  (@variable @function.method "idle")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "m")
+  " "
+  (@operator "=")
+  " "
+  (@constant.builtin "null")
+  "\n"
+  (@punctuation.bracket "}")
+)

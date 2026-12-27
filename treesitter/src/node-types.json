@@ -5111,12 +5111,36 @@
     "type": "type_and_value_field",
     "named": true,
     "fields": {
+      "args": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "arg_types",
+            "named": true
+          }
+        ]
+      },
       "d": {
         "multiple": true,
         "required": false,
         "types": [
           {
             "type": "prefix_directive_application",
+            "named": true
+          }
+        ]
+      },
+      "def": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "block_arg",
+            "named": true
+          },
+          {
+            "type": "null",
             "named": true
           }
         ]
@@ -5141,6 +5165,16 @@
           }
         ]
       },
+      "ret": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      },
       "suffix_directives": {
         "multiple": true,
         "required": false,
@@ -5153,7 +5187,7 @@
       },
       "type_": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "type",
@@ -5163,7 +5197,7 @@
       },
       "value": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "form",
@@ -5186,6 +5220,10 @@
       "multiple": true,
       "required": true,
       "types": [
+        {
+          "type": "ampersand_token",
+          "named": true
+        },
         {
           "type": "colon_token",
           "named": true
@@ -5327,6 +5365,16 @@
     "type": "type_only_field",
     "named": true,
     "fields": {
+      "args": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "arg_types",
+            "named": true
+          }
+        ]
+      },
       "d": {
         "multiple": true,
         "required": false,
@@ -5357,6 +5405,16 @@
           }
         ]
       },
+      "ret": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      },
       "suffix_directives": {
         "multiple": true,
         "required": false,
@@ -5369,7 +5427,7 @@
       },
       "type_": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "type",
@@ -5389,9 +5447,13 @@
       }
     },
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": true,
       "types": [
+        {
+          "type": "ampersand_token",
+          "named": true
+        },
         {
           "type": "colon_token",
           "named": true
