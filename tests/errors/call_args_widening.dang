@@ -56,6 +56,27 @@ logTo[a](l: Logger[a]!, x: a!): String! { l.log(x) }
 
 let blamesDog: String! { logTo(catLogger, Dog("rex")) }
 
+# Whichever of the two is passed first, a logger of Dogs can't log a Cat.
+logged[a](b: Box[a]!, l: Logger[a]!): [a]! { [b.value] }
+
+let dogLogger: Logger[Dog!]! = Logger { d => d.name }
+
+let boxFirst: [Pet]! { logged(b: cats, l: dogLogger) }
+
+let loggerFirst: [Pet]! { logged(l: dogLogger, b: cats) }
+
+type MarkedLogger[-a] {
+  &log(x: a): String!
+}
+
+loggedMarked[a](b: Marked[a]!, l: MarkedLogger[a]!): [a]! { [b.value] }
+
+let markedDogLogger: MarkedLogger[Dog!]! = MarkedLogger { d => d.name }
+
+let markedFirst: [Pet]! { loggedMarked(b: markedCats, l: markedDogLogger) }
+
+let markedLast: [Pet]! { loggedMarked(l: markedDogLogger, b: markedCats) }
+
 # A block can't widen what the arguments settled on. Where one could be passed
 # as a type that takes what the block gives, the error says which, and as what.
 orElse[a](b: Box[a]!, x: a!, &d: a): a { d }

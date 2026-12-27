@@ -461,7 +461,8 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		if scheme, has := argRecord.SchemeOf(k); has {
 			paramType, _ := scheme.Type()
 			co, _ := coerced.(*Coerce)
-			fits = append(fits, &argFit{at: i, key: k, value: uncoerced(arg.Value), have: argType, want: paramType, coerce: co, subs: subs})
+			at := slices.IndexFunc(argRecord.Fields, func(f Keyed[*hm.Scheme]) bool { return f.Key == k })
+			fits = append(fits, &argFit{at: at, key: k, value: uncoerced(arg.Value), have: argType, want: paramType, coerce: co, subs: subs})
 		}
 		c.Args[i].Value = coerced
 	}

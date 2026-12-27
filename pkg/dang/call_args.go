@@ -43,11 +43,17 @@ import (
 // arguments settled on, and only decide the variables no argument did. A block
 // needing a wider type is an error, which says which argument to pass as one
 // (argSettlement.explainBlock).
+//
+// Nor does it matter how the call orders its arguments: they are settled in
+// the order of their parameters (settleArgs), whichever way it passes them. And
+// where generic types say different types exactly and several would do, a
+// Box[Cat!] and a Logger[Pet!] both fitting either, it is what values are
+// produced as that the call makes the variable (saidOf.exact).
 
 // argFit is an argument a call passes, with the type it was inferred to
 // have and its parameter's type, in the callee's own variables.
 type argFit struct {
-	// at is the argument's place in the call.
+	// at is the place of the argument's parameter in the callee's signature.
 	at     int
 	key    string
 	value  Node
@@ -442,8 +448,11 @@ type argSettlement struct {
 }
 
 // settleArgs decides a call's variables by its arguments, each group of them on
-// its own.
+// its own. It takes them in the order of their parameters, so that a call
+// passing them by name in another order is no other call.
 func settleArgs(ctx context.Context, env hm.Env, fresh hm.Fresher, fits []*argFit) (*argSettlement, error) {
+	fits = slices.Clone(fits)
+	slices.SortStableFunc(fits, func(a, b *argFit) int { return a.at - b.at })
 	settled := &argSettlement{fits: fits, groups: groupArgs(fits)}
 	for _, g := range settled.groups {
 		joinErr := g.join()
@@ -497,7 +506,7 @@ func (g *argGroup) tighten(subs hm.Subs) hm.Subs {
 		return subs
 	}
 	for _, tv := range vars {
-		for _, c := range said[tv][boundExact] {
+		for _, c := range said[tv].exact() {
 			if t, bound := subs[tv]; bound && c.t.Eq(t) {
 				break
 			}
@@ -642,13 +651,19 @@ func solveBounds(fits []*argFit, exactly bool) (hm.Subs, *argMisfit) {
 		}
 	}
 
-	// The most preferred candidates, for the error when nothing fits.
+	// The most preferred candidates, for the error when nothing fits. What
+	// is said exactly is taken as the parameters go: which would do best
+	// doesn't matter when none does.
 	preferred := hm.NewSubs()
 	from := map[hm.TypeVariable][]string{}
 	for i, tv := range vars {
+		says := cands[i]
+		if exact := said[tv][boundExact]; len(exact) > 0 {
+			says = exact
+		}
 		// One a fresh value's own unknowns don't make (a `Cell(null)`'s).
-		c := cands[i][0]
-		for _, other := range cands[i] {
+		c := says[0]
+		for _, other := range says {
 			if concreteHint(other.t) {
 				c = other
 				break
@@ -715,11 +730,40 @@ const maxSolveSteps = 1024
 type candidate struct {
 	t    hm.Type
 	from []string
+	// produced is that the argument only produces values of t, though it is
+	// taken to say t exactly: what the variable is may as well be wider.
+	produced bool
 }
 
 // saidOf is what each argument binding a variable said it is, by how it
 // bounds the variable (see argBound).
 type saidOf map[argBound][]candidate
+
+// exact lists the types arguments fix the variable as exactly, most
+// preferred first. Several may do where generic types that vary say
+// different ones: a Box[Cat!] is a Box[Pet!], and a Logger[Pet!] is a
+// Logger[Cat!]. What is produced comes first, the narrowest of it before the
+// rest, so that the call's result is known as what is in it, a Cat!. One too
+// narrow for what others produce or too wide for what they take doesn't fit
+// them, so those that do are each a subtype or supertype of the others, and
+// this leaves no choice between unrelated ones.
+func (s saidOf) exact() []candidate {
+	var produced, others []candidate
+	for _, c := range s[boundExact] {
+		if !c.produced {
+			others = append(others, c)
+			continue
+		}
+		at := slices.IndexFunc(produced, func(p candidate) bool {
+			return hm.IsSubtypeOf(c.t, p.t) && !hm.IsSubtypeOf(p.t, c.t)
+		})
+		if at < 0 {
+			at = len(produced)
+		}
+		produced = slices.Insert(produced, at, c)
+	}
+	return append(produced, others...)
+}
 
 // candidates lists the types the variable may be, most preferred first:
 // one an argument fixes exactly (in either nullability, since `Cell[b!]`
@@ -741,9 +785,9 @@ func (s saidOf) candidates(tv hm.TypeVariable) []candidate {
 				return
 			}
 		}
-		out = append(out, candidate{t, from})
+		out = append(out, candidate{t: t, from: from})
 	}
-	if exact := s[boundExact]; len(exact) > 0 {
+	if exact := s.exact(); len(exact) > 0 {
 		for _, c := range exact {
 			add(c.t, c.from)
 		}
@@ -818,7 +862,11 @@ func collectBounds(fits []*argFit, exactly bool) (map[hm.TypeVariable]saidOf, []
 		if err != nil {
 			return nil, nil, &argMisfit{fit: f, err: err}
 		}
-		bounds := f.bounds(none, exactly)
+		bounds := f.bounds(none, false)
+		varying := bounds
+		if exactly {
+			bounds = f.bounds(none, true)
+		}
 		for _, tv := range f.vars() {
 			t, bindsIt := s[tv]
 			b, bounded := bounds[tv]
@@ -829,7 +877,11 @@ func collectBounds(fits []*argFit, exactly bool) (map[hm.TypeVariable]saidOf, []
 				out[tv] = saidOf{}
 				vars = append(vars, tv)
 			}
-			out[tv][b] = append(out[tv][b], candidate{t, []string{f.key}})
+			out[tv][b] = append(out[tv][b], candidate{
+				t:        t,
+				from:     []string{f.key},
+				produced: varying[tv] == boundLower,
+			})
 		}
 	}
 	return out, vars, nil

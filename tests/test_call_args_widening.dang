@@ -121,6 +121,200 @@ twice[a](p: Box[a]!, q: Box[a]!, x: a!): [a]! { [p.value, q.value, x] }
 let three: [Pet]! = twice(cats, Box(Dog("d")), Cat("c"))
 assert { three.map { p => p!.name } == ["tom", "d", "c"] }
 
+# A box of a Cat is one of a Pet, and a logger of any Pet is one of a Cat, so
+# either would do for `a` here. It is what the call gives that says: a Cat,
+# however the arguments are passed and whichever is declared first.
+logged[a](b: Box[a]!, l: Logger[a]!): [a]! {
+  l.log(b.value)
+  [b.value]
+}
+
+loggedLast[a](l: Logger[a]!, b: Box[a]!): [a]! { [b.value] }
+
+let byPlace = logged(cats, petLogger)
+let boxFirst = logged(b: cats, l: petLogger)
+let loggerFirst = logged(l: petLogger, b: cats)
+let mixed = logged(cats, l: petLogger)
+let lastByPlace = loggedLast(petLogger, cats)
+let lastBoxFirst = loggedLast(b: cats, l: petLogger)
+let lastLoggerFirst = loggedLast(l: petLogger, b: cats)
+
+# Their static type is one of Cats.
+let meows = [
+  byPlace,
+  boxFirst,
+  loggerFirst,
+  mixed,
+  lastByPlace,
+  lastBoxFirst,
+  lastLoggerFirst,
+].map { found => found.map { c => c.meow } }
+assert { meows.map { m => m[0] } == meows.map { _ => "meow" } }
+
+# And so is the type they were made with.
+assert {
+  case (byPlace) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (boxFirst) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (loggerFirst) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (lastByPlace) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (lastBoxFirst) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (lastLoggerFirst) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+
+# It is the same where they are marked.
+type MarkedLogger[-a] {
+  &log(x: a): String!
+}
+
+loggedMarked[a](b: Marked[a]!, l: MarkedLogger[a]!): [a]! { [b.value] }
+
+let markedPetLogger: MarkedLogger[Pet!]! = MarkedLogger { p => p.name }
+assert {
+  case (loggedMarked(markedCats, markedPetLogger)) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (loggedMarked(b: markedCats, l: markedPetLogger)) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (loggedMarked(l: markedPetLogger, b: markedCats)) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+
+# A constructor is no different.
+type Logs[a] {
+  box: Box[a]!
+  logger: Logger[a]!
+
+  found: [a]! { [box.value] }
+}
+
+let logsByPlace = Logs(cats, petLogger)
+let logsBoxFirst = Logs(box: cats, logger: petLogger)
+let logsLoggerFirst = Logs(logger: petLogger, box: cats)
+let logs: [Logs[Cat!]!]! = [logsByPlace, logsBoxFirst, logsLoggerFirst]
+assert { logs.map { l => l.box.value.meow } == ["meow", "meow", "meow"] }
+assert {
+  logs.map { l =>
+    case (l.found) {
+      c: [Cat!]! => true
+      else => false
+    }
+  } == [true, true, true]
+}
+
+type MarkedLogs[a] {
+  box: Marked[a]!
+  logger: MarkedLogger[a]!
+
+  found: [a]! { [box.value] }
+}
+
+let markedLogs: [MarkedLogs[Cat!]!]! = {
+  let byPlace = MarkedLogs(markedCats, markedPetLogger)
+  let boxFirst = MarkedLogs(box: markedCats, logger: markedPetLogger)
+  let loggerFirst = MarkedLogs(logger: markedPetLogger, box: markedCats)
+  [byPlace, boxFirst, loggerFirst]
+}
+
+assert {
+  markedLogs.map { l =>
+    case (l.found) {
+      c: [Cat!]! => true
+      else => false
+    }
+  } == [true, true, true]
+}
+
+# Nor does it depend on the order where they only differ in what may be null.
+orNull[a](x: Box[a!]!, y: Box[a]!): [a]! { [y.value] }
+
+assert {
+  case (orNull(x: cats, y: cats)) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (orNull(y: cats, x: cats)) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+
+# Two boxes have to be of one type that both are, so here it's what the logger
+# takes that says.
+loggedBoth[a](p: Box[a]!, q: Box[a]!, l: Logger[a]!): [a]! {
+  [p.value, q.value]
+}
+
+let dogs: Box[Dog!]! = Box(Dog("rex"))
+let bothPets = loggedBoth(p: cats, q: dogs, l: petLogger)
+let bothPetsLast = loggedBoth(l: petLogger, q: dogs, p: cats)
+assert {
+  case (bothPets) {
+    c: [Pet!]! => c.map { p => p.name } == ["tom", "rex"]
+  }
+}
+assert {
+  case (bothPetsLast) {
+    c: [Pet!]! => c.map { p => p.name } == ["tom", "rex"]
+  }
+}
+
+# The arguments are still evaluated in the order they are written.
+let order: [String!]! = {
+  let said: [String!]! = []
+  logged(
+    l: {
+      said += ["logger"]
+      petLogger
+    },
+    b: {
+      said += ["box"]
+      cats
+    },
+  )
+  said
+}
+
+assert { order == ["logger", "box"] }
+
 # The arguments settle what the call's variables are, and a block is checked
 # against that. A box of a String! makes `a` one, so the block must give one.
 orElse[a](b: Box[a]!, x: a!, &d: a): a { d }
