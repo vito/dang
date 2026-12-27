@@ -1,0 +1,37 @@
+# A type declared in a generic type's body may use its parameter in any way, so a
+# field holding one pins it: this one would hand a Dog to a function that only
+# takes Cats.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Watcher[+a] {
+  value: a
+  let ear: Ear!
+
+  type Ear {
+    &hear(x: a): String!
+  }
+
+  new(value: a, &hear(x: a): String!) {
+    self.value = value
+    self.ear = Ear { x => hear(x) }
+    self
+  }
+
+  tell(x: a): String! { ear.hear(x) }
+}
+
+let cats: Watcher[Cat!]! = Watcher(Cat("tom")) { c => c.meow }
+let pets: Watcher[Pet!]! = cats
+print(pets.tell(Dog("rex")))

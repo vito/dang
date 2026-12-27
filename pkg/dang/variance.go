@@ -2,6 +2,8 @@ package dang
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -50,6 +52,11 @@ func checkDeclaredVariance(t *Type, params []*TypeParam, node SourceLocatable) e
 		}
 		for name, scheme := range t.Bindings(PrivateVisibility) {
 			if _, isMethod := t.methods[name]; isMethod && t.Kind == ObjectKind {
+				continue
+			}
+			if _, isType := t.LocalNamedType(name); isType {
+				// A type declared in the body: its constructor is the
+				// type's own code too.
 				continue
 			}
 			mt, _ := scheme.Type()
@@ -140,8 +147,12 @@ func checkUnionVariance(union *Type, params []*TypeParam, node SourceLocatable) 
 type varianceUse struct {
 	pos hm.Variance
 	// inside names the invariant generic type whose argument holds the
-	// parameter, when that's what makes the position invariant.
+	// parameter, or the type capturing it, when that's what makes the
+	// position invariant.
 	inside string
+	// captured is set for a use by a type that captures the parameter (see
+	// captures.go), whose members may use it in any way.
+	captured bool
 }
 
 func (u *varianceUse) explain(declared hm.Variance) string {
@@ -183,6 +194,15 @@ func variancePositions(t hm.Type, p hm.TypeVariable, start hm.Variance, visit fu
 // variance, stopping at the first one visit rejects. It reports whether
 // the walk met a fragment whose record has not been populated yet.
 func walkVariance(t hm.Type, start hm.Variance, visit func(hm.TypeVariable, varianceUse) bool) (pendingFragment *Type) {
+	return walkVarianceAt(t, start, func(origin *Type, i int) (hm.Variance, bool) {
+		return hm.VarianceAt(origin.variances, i), true
+	}, visit)
+}
+
+// walkVarianceAt is walkVariance with at giving the variance of a generic
+// type in its ith parameter, and whether the type uses that parameter at
+// all: an argument for one it doesn't use isn't visited.
+func walkVarianceAt(t hm.Type, start hm.Variance, at func(origin *Type, i int) (hm.Variance, bool), visit func(hm.TypeVariable, varianceUse) bool) (pendingFragment *Type) {
 	done := false
 	type recordPosition struct {
 		record *Type
@@ -215,6 +235,10 @@ func walkVariance(t hm.Type, start hm.Variance, visit func(hm.TypeVariable, vari
 				walk(b, pos.Of(hm.Contravariant), inside)
 			}
 			walk(v.Ret(false), pos, inside)
+			// What it emits goes to whoever calls it, as its result does.
+			for _, e := range v.Emits() {
+				walk(e, pos, inside)
+			}
 		case hm.NullableFunctionType:
 			walk(v.Fn, pos, inside)
 		case *hm.UnionType:
@@ -227,9 +251,21 @@ func walkVariance(t hm.Type, start hm.Variance, visit func(hm.TypeVariable, vari
 				walk(ft, pos, inside)
 			}
 		case *Type:
+			for _, tv := range slices.Sorted(maps.Keys(v.CapturedTypeVars())) {
+				if done {
+					return
+				}
+				if !visit(tv, varianceUse{pos: hm.Invariant, inside: fmt.Sprintf("%s, which is declared in the scope of %s", v, capturedVarOwner(tv)), captured: true}) {
+					done = true
+				}
+			}
 			if v.origin != nil {
 				for i, a := range v.typeArgs {
-					argPos := pos.Of(hm.VarianceAt(v.origin.variances, i))
+					argVariance, used := at(v.origin, i)
+					if !used {
+						continue
+					}
+					argPos := pos.Of(argVariance)
 					argInside := inside
 					if argPos == hm.Invariant && pos != hm.Invariant && i < len(v.origin.typeParams) {
 						argInside = fmt.Sprintf("%s, which is invariant in %s", v, v.origin.typeParams[i])
@@ -322,8 +358,7 @@ func checkPatternVariance(pattern hm.Type, pmod, origin *Type, erased hm.Type, v
 	return nil
 }
 
-// varianceIn describes the variance a generic type declares, `covariant
-// in a`.
+// varianceIn describes the variance of a generic type, `covariant in a`.
 func varianceIn(t *Type) string {
 	var parts []string
 	for i, p := range t.typeParams {

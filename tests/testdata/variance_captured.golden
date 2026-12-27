@@ -1,0 +1,11 @@
+[1m[31mError:[0m Watcher can't be covariant in a: member ear: Ear! holds it in Ear, which is declared in the scope of Watcher's type parameter a
+  [2m[34m--> errors/variance_captured.dang:18:14[0m
+ [2m    |[0m
+ [2m 16 | }[0m
+ [2m 17 | [0m
+ [2m[34m[1m 18 | [0mtype Watcher[+a] {
+[2m                    [31m^^[0m
+ [2m 19 |   value: a[0m
+ [2m 20 |   let ear: Ear![0m
+ [2m    |[0m
+

@@ -554,6 +554,10 @@ func (c implementsCheck) validate() error {
 	var err error
 	pending := walkVariance(inst, hm.Covariant, func(v hm.TypeVariable, use varianceUse) bool {
 		i := slices.Index(sub.typeParams, v)
+		if i < 0 && use.captured {
+			// An enclosing declaration's.
+			return true
+		}
 		if i < 0 {
 			err = NewInferError(fmt.Errorf("%s can't implement %s: %s is not a type parameter of %s", sub, inst, v, sub), sym)
 			return false
