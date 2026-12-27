@@ -1719,7 +1719,7 @@ func (c *ObjectDecl) buildConstructorType(ctx context.Context, env hm.Env, param
 	argEnv := env.Clone()
 	args, directives, docStrings, err := fnDecl.declareFunctionSignatureArguments(signatureCtx, argEnv, fresh)
 	if err != nil {
-		return nil, fmt.Errorf("%s Constructor.Declare: %w", objectType.Named, err)
+		return nil, declareConstructorError(objectType, "Constructor.Declare", err)
 	}
 	// The constructor's type outlives argEnv: its parameters' weak
 	// variables live as long as the type.
@@ -1760,7 +1760,7 @@ func (c *ObjectDecl) buildConstructorType(ctx context.Context, env hm.Env, param
 			blockParamType, err = blockParam.Type_.Infer(signatureCtx, env, fresh)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%s Constructor.Declare block parameter: %w", objectType.Named, err)
+			return nil, declareConstructorError(objectType, "Constructor.Declare block parameter", err)
 		}
 		// One defaulting to null is a function that may be null; that
 		// callers may leave it out says so.
@@ -1784,6 +1784,16 @@ func (c *ObjectDecl) buildConstructorType(ctx context.Context, env hm.Env, param
 		constructorType = constructorType.Apply(flexibleParams(objectType)).(*hm.FunctionType)
 	}
 	return constructorType, nil
+}
+
+// declareConstructorError says what declaring t's constructor was at when err
+// happened, unless err says where it is itself.
+func declareConstructorError(t *Type, step string, err error) error {
+	var located *InferError
+	if errors.As(err, &located) {
+		return err
+	}
+	return fmt.Errorf("%s %s: %w", t.Named, step, err)
 }
 
 // ctorEffects returns the effect bookkeeping for the type's constructor.
