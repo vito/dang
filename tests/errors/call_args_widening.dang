@@ -1,0 +1,164 @@
+# Calls that don't fit, however their arguments widen, and blocks that need a
+# wider type than the arguments settled on: what is reported is what is in the
+# way of the others.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Box[a] {
+  value: a
+}
+
+type Marked[+a] {
+  value: a
+}
+
+type Logger[a] {
+  &log(x: a): String!
+}
+
+let cats: Box[Cat!]! = Box(Cat("tom"))
+let dogs: Box[Dog!]! = Box(Dog("rex"))
+let catLogger: Logger[Cat!]! = Logger { c => c.meow }
+
+# The boxes are both boxes of a Pet. It's the logger that doesn't take one.
+three[a](x: Box[a]!, y: Box[a]!, z: Logger[a]!): String! {
+  z.log(x.value) + z.log(y.value)
+}
+
+let blamesLogger: String! { three(cats, dogs, catLogger) }
+
+let inAnyOrder: String! { three(z: catLogger, y: dogs, x: cats) }
+
+threeMarked[a](x: Marked[a]!, y: Marked[a]!, z: Logger[a]!): String! {
+  z.log(x.value) + z.log(y.value)
+}
+
+let markedCats: Marked[Cat!]! = Marked(Cat("tom"))
+let markedDogs: Marked[Dog!]! = Marked(Dog("rex"))
+
+let blamesLoggerMarked: String! {
+  threeMarked(markedCats, markedDogs, catLogger)
+}
+
+# With one argument against the logger, that is what doesn't fit.
+logTo[a](l: Logger[a]!, x: a!): String! { l.log(x) }
+
+let blamesDog: String! { logTo(catLogger, Dog("rex")) }
+
+# A block can't widen what the arguments settled on. Where one could be passed
+# as a type that takes what the block gives, the error says which, and as what.
+orElse[a](b: Box[a]!, x: a!, &d: a): a { d }
+
+let none: String { orElse(Box("ok"), "hi") { null } }
+
+let named: String { orElse(Box("ok"), "hi", d: { null }) }
+
+let dog: Pet { orElse(cats, Cat("c")) { Dog("d") } }
+
+orElseMarked[a](b: Marked[a]!, x: a!, &d: a): a { d }
+
+let noneMarked: String { orElseMarked(Marked("ok"), "hi") { null } }
+
+# It is no different without a plain `x: a!`, or with several boxes.
+swap[a](b: Box[a]!, &with: a): a { with }
+
+let swapped: String { swap(Box("ok")) { null } }
+
+swapEither[a](b: Box[a]!, c: Box[a]!, &with: a): a { with }
+
+let swappedEither: String { swapEither(Box("ok"), Box("ko")) { null } }
+
+# Nothing takes a String and an Int.
+let number: String { orElse(Box("ok"), "hi") { 1 } }
+
+let numberMarked: String { orElseMarked(Marked("ok"), "hi") { 1 } }
+
+# Nor does it help where the box can't be had as another.
+type Cell[a] {
+  value: a
+
+  &check(x: a): Boolean!
+}
+
+orElseCell[a](c: Cell[a]!, x: a!, &d: a): a { d }
+
+let cell: Cell[String!]! = Cell("ok") { s => s == "ok" }
+
+let pinned: String { orElseCell(cell, "hi") { null } }
+
+# What a block takes is settled too.
+taking[a](x: a!, p: Box[a]!, &f(v: a): Int!): [a]! {
+  f(x)
+  [p.value]
+}
+
+let cleared: [String]! {
+  taking("hi", Box("ok")) { v =>
+    let last = v
+    last = null
+    0
+  }
+}
+
+# As is what is made of it, however far from it that is.
+seen[a](b: Box[a]!, x: a!, &d(v: a): a): a { d(x) }
+
+let rows: String {
+  seen(Box("ok"), "hi") { v =>
+    let log = []
+    let isNew = !log.contains(v)
+    let rows = log.filter { x => x != "" }
+    rows += [null]
+    v
+  }
+}
+
+nest[a, b](x: a!, p: Box[a]!, y: b!, q: Box[b]!, &f(u: a): b): b { f(x) }
+
+let nested: String! {
+  nest("hi", Box("ok"), "hi", Box("ok")) { top =>
+    nest("hi", Box("ok"), "hi", Box("ok")) { u2 =>
+      let last = top
+      last = null
+      u2
+    }
+  }
+}
+
+# Of several blocks, it's the one that doesn't fit that is reported.
+two[a](b: Box[a]!, x: a!, &f(v: a): Int!, &g: a): a {
+  f(x)
+  g
+}
+
+let giving: String {
+  two(Box("ok"), "hi", f: { v => v.length }, g: { null })
+}
+
+let givingFirst: String {
+  two(Box("ok"), "hi", g: { null }, f: { v => v.length })
+}
+
+let givingTrailing: String {
+  two(Box("ok"), "hi", f: { v => v.length }) { null }
+}
+
+# With a box that takes the null, a mistake in the other is all that's left.
+let box: Box[String]! = Box("ok")
+
+let mistake: String { two(box, "hi", g: { null }, f: { v => v.nope }) }
+
+let mistakeFirst: String { two(box, "hi", f: { v => v.nope }, g: { null }) }
+
+let mistakeOnly: String { seen(Box("ok"), "hi") { v => v.nope } }
