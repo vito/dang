@@ -368,7 +368,9 @@ type MethodBuilder struct {
 	def BuiltinDef
 }
 
-// Method creates a new method builder
+// Method creates a new method builder. A List or Map method's signature writes
+// what its receiver holds as listVar or mapVar, which only this package can
+// name: TypeVar('a') is a variable of the method's own.
 func Method(receiverType *Type, name string) *MethodBuilder {
 	return &MethodBuilder{
 		def: BuiltinDef{
@@ -854,7 +856,8 @@ func OrderedVar(r rune) hm.Type {
 }
 
 // NumericVar creates a type variable bounded by Numeric, like the `a` of
-// `[a: Numeric]`.
+// `[a: Numeric]`. No builtin writes it; it's here for the Go programs that
+// register their own, which can't otherwise name the bound.
 func NumericVar(r rune) hm.Type {
 	return BoundedVar(r, numericConstraint)
 }
