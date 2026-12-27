@@ -256,20 +256,17 @@ let changed = &emptyCheck
 changed = &usesZero
 assert { changed(annotated) }
 
-type Validator {
-  check[a: Numeric](xs: [a!]!): Boolean! { xs.length == 0 }
-
-  run(xs: [Float!]!): Boolean! { check(xs) }
+validated: Boolean! {
+  validate[a: Numeric](xs: [a!]!): Boolean! { xs.length == 0 }
+  run(xs: [Float!]!): Boolean! { validate(xs) }
+  validate = &usesZero
+  run([]) and !validate([1]) and validate([1.5])
 }
 
-let validator = Validator
-validator.check = &usesZero
-assert { validator.run([]) }
-assert { !validator.check([1]) }
-assert { validator.check([1.5]) }
+assert { validated }
 
-# Bound replacements retain both the original receiver and the numeric
-# choice made through the slot (including a concrete interface).
+# A bound method held in a field retains both its own receiver and the numeric
+# choice made through the field (including a concrete interface's view of it).
 type Delegate {
   bump: Int!
 
@@ -277,6 +274,10 @@ type Delegate {
     let extras: [c!]! = []
     (extras.sum + bump) / 2 + 0.0
   }
+}
+
+type Delegating implements Estimate {
+  &value(x: Float!): Float!
 }
 
 type Worker implements Estimate {
@@ -287,7 +288,8 @@ type Worker implements Estimate {
 }
 
 delegated: Boolean! {
-  let w = Worker
+  let w = Delegating { x => x }
+  assert { w.value(1.5) == 1.5 }
   w.value = &Delegate(3).value
   let via: Estimate! = w
   let saved = &via.value
@@ -315,12 +317,12 @@ second[b: Numeric](x: b!): Float! {
 third[c: Numeric](x: c!): Float! { 1.0 }
 
 selectReplacement(useThird: Boolean!): Boolean! {
-  let w = Worker
-  w.value = &second
-  let left = if (useThird) { &third } else { &w.value }
-  let right = if (!useThird) { &w.value } else { &third }
+  value[a: Numeric](x: a!): Float! { 2.0 }
+  value = &second
+  let left = if (useThird) { &third } else { &value }
+  let right = if (!useThird) { &value } else { &third }
   let expected = if (useThird) { 1.0 } else { 0.5 }
-  assert { w.value(1.5) == 0.5 }
+  assert { value(1.5) == 0.5 }
   left(1.5) == expected and right(1.5) == expected
 }
 

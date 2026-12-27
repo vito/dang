@@ -1,0 +1,15 @@
+# Until new() sets it there's nothing to call, as an unset field of any type has
+# nothing to read.
+type Early {
+  &run(x: Int!): Int!
+
+  go(x: Int!): Int! { run(x) }
+
+  new(&f(x: Int!): Int!) {
+    let early = go(1)
+    self.run = &f
+    self
+  }
+}
+
+Early { x => x }

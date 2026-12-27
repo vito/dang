@@ -1,0 +1,78 @@
+6 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot assign to self.shout: shout is a method of Slug, whose code is the same for every value
+  [2m[34m--> errors/fixed_method_no_field.dang:49:5[0m
+ [2m    |[0m
+ [2m 47 | [0m
+ [2m 48 |   shout(by: Int!): Slug! {[0m
+ [2m[34m[1m 49 | [0m    self.shout = &other
+[2m           [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 50 |     self[0m
+ [2m 51 |   }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot assign to p.pick: pick is a method of Picker, whose code is the same for every value; no field can stand in for it, as each call of pick picks its b, and a field holds one function, of one type
+  [2m[34m--> errors/fixed_method_no_field.dang:40:1[0m
+ [2m    |[0m
+ [2m 38 | [0m
+ [2m 39 | let p = Picker(1)[0m
+ [2m[34m[1m 40 | [0mp.pick = &id
+[2m       [31m^^^^^^^^^^^^[0m
+ [2m 41 | p.loud = &one[0m
+ [2m 42 | p.both = &two[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot assign to p.loud: loud is a method of Picker, whose code is the same for every value
+  [2m[34m--> errors/fixed_method_no_field.dang:41:1[0m
+ [2m    |[0m
+ [2m 39 | let p = Picker(1)[0m
+ [2m 40 | p.pick = &id[0m
+ [2m[34m[1m 41 | [0mp.loud = &one
+[2m       [31m^^^^^^^^^^^^^[0m
+ [2m 42 | p.both = &two[0m
+ [2m 43 | Picker.make = &same[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot assign to p.both: both is a method of Picker, whose code is the same for every value
+  [2m[34m--> errors/fixed_method_no_field.dang:42:1[0m
+ [2m    |[0m
+ [2m 40 | p.pick = &id[0m
+ [2m 41 | p.loud = &one[0m
+ [2m[34m[1m 42 | [0mp.both = &two
+[2m       [31m^^^^^^^^^^^^^[0m
+ [2m 43 | Picker.make = &same[0m
+ [2m 44 | [0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot assign to `Picker.make`: static members are immutable once initialized; a static method's writes to `self` stay in that call's copy
+  [2m[34m--> errors/fixed_method_no_field.dang:43:1[0m
+ [2m    |[0m
+ [2m 41 | p.loud = &one[0m
+ [2m 42 | p.both = &two[0m
+ [2m[34m[1m 43 | [0mPicker.make = &same
+[2m       [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 44 | [0m
+ [2m 45 | scalar Slug {[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot assign to slug.shout: shout is a method of Slug, whose code is the same for every value
+  [2m[34m--> errors/fixed_method_no_field.dang:57:1[0m
+ [2m    |[0m
+ [2m 55 | [0m
+ [2m 56 | let slug = "hi" :: Slug![0m
+ [2m[34m[1m 57 | [0mslug.shout = &slug.other
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 58 | [0m
+ [2m    |[0m
+

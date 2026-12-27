@@ -151,6 +151,10 @@ func (m shapeMatcher) objectMatches(obj map[string]any, mod *Type) bool {
 		}
 		types := parameterTypes(callable)
 		if ctor, ok := callable.(*ConstructorFunction); ok {
+			if ctor.FnType != nil && ctor.FnType.RequiresBlock() {
+				// No data is a function.
+				return false
+			}
 			for _, p := range ctor.Parameters {
 				t := types[p.Name.Name]
 				if t == nil {
@@ -186,7 +190,9 @@ func (m shapeMatcher) objectMatches(obj map[string]any, mod *Type) bool {
 			found = false
 		}
 		if !found {
-			if _, nonNull := p.typ.(hm.NonNullType); nonNull && !p.hasDefault {
+			_, nonNull := p.typ.(hm.NonNullType)
+			// A function type is non-null as it is.
+			if _, isFn := p.typ.(*hm.FunctionType); (nonNull || isFn) && !p.hasDefault {
 				return false
 			}
 			continue

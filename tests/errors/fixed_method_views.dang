@@ -1,0 +1,58 @@
+# Whatever a value is seen as, its methods stay its type's: an imported type's, a
+# wider instance's, or those of an interface, whose members can't be assigned at
+# all, though a type may implement one with a field.
+import View
+
+type Ping {}
+
+let noDecoding(&f(e: String!): Ping!): Handler[Ping!]! {
+  Handler("never") { e => Ping }
+}
+
+let imported = {
+  let h = Events.click(Ping)
+  h.decoding = &noDecoding
+  h
+}
+
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+# Replaced through a Keeper[Cat!] by one that only takes Cats, take could then be
+# called through the same value seen as a Keeper[Animal!] with a Dog.
+type Keeper[+a] {
+  held: a
+
+  take(x: a): String! { "took" }
+}
+
+let catsOnly(x: Cat!): String! { x.name }
+
+let cats: Keeper[Cat!]! = Keeper(Cat("tom"))
+cats.take = &catsOnly
+
+interface Runs {
+  run(n: Int!): Int!
+}
+
+type Fixed implements Runs {
+  run(n: Int!): Int! { n }
+}
+
+type Loose implements Runs {
+  &run(n: Int!): Int!
+}
+
+let double(n: Int!): Int! { n * 2 }
+
+let loose = Loose { n => n }
+loose.run = &double
+let view: Runs! = loose
+view.run = &double
+let fixedView: Runs! = Fixed
+fixedView.run = &double

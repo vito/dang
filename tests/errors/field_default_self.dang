@@ -1,7 +1,7 @@
 type Box {
   n: Int! = 0
 
-  saved(x: Int!): Int! { x }
+  &saved(x: Int!): Int! = { x => x }
 
   keep(b: Box!): Int! { b.n }
 

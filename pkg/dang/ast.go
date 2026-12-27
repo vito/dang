@@ -468,13 +468,10 @@ func objectsEqual(l, r *Object) bool {
 }
 
 // isMethodType reports whether a module member's declared type is a function
-// type — a method or computed `{ }` member — unwrapping a non-null wrapper.
+// type — a method or computed `{ }` member, or a field holding a function, or
+// one that may be null — unwrapping a non-null wrapper.
 func isMethodType(t hm.Type) bool {
-	if nn, ok := t.(hm.NonNullType); ok {
-		t = nn.Type
-	}
-	_, ok := t.(*hm.FunctionType)
-	return ok
+	return fnTypeOf(t) != nil
 }
 
 // isTruthy determines if a value should be considered true for assertion purposes

@@ -16,7 +16,7 @@ type Cat implements Animal {
 }
 
 type Host {
-  hook(d: Dog!): Animal! { d }
+  &hook(d: Dog!): Animal! = { d => d }
 
   fire: String! { hook(Dog("rex")).name }
 }

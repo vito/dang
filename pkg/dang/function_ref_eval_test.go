@@ -282,7 +282,7 @@ assert { missing(nullableEntries, "two") }
 
 func TestAutoCallRespectsDeclaredCallableReads(t *testing.T) {
 	out, err := evalWithContext(t, t.Context(), `type Predicate {
-  test(element: Int!): Boolean! { false }
+  &test(element: Int!): Boolean! = { false }
 }
 
 has[a](xs: [a]!, value: a!): Boolean! {

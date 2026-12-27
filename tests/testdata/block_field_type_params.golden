@@ -1,0 +1,11 @@
+[1m[31mError:[0m syntax error: a block field can't have type parameters of its own: &map holds one function, of one type; declare [b] on the enclosing type, or make map a method
+  [2m[34m--> errors/block_field_type_params.dang:5:4[0m
+ [2m    |[0m
+ [2m  3 |   value: a[0m
+ [2m  4 | [0m
+ [2m[34m[1m  5 | [0m  &map[b](&f(x: a): b): Box[b]!
+[2m          [31m^^^[0m
+ [2m  6 | }[0m
+ [2m  7 | [0m
+ [2m    |[0m
+

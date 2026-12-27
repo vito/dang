@@ -168,6 +168,47 @@ func (c *current) rejectSecondBlockParam(args []*FieldDecl, what string) {
 	}
 }
 
+// blockField builds a block field from its parsed parts, all but its default.
+func (c *current) blockField(name, args, ret, prefixDirectives, vis, suffixDirectives any) *FieldDecl {
+	argTypes := c.declarationParams(args)
+	c.rejectSecondBlockParam(argTypes, "block")
+	return &FieldDecl{
+		Name:         name.(*Symbol),
+		Type_:        FunTypeNode{Args: argTypes, Ret: ret.(TypeNode)},
+		Visibility:   visOrPublic(vis),
+		Directives:   append(sliceOf[*DirectiveApplication](prefixDirectives), sliceOf[*DirectiveApplication](suffixDirectives)...),
+		IsBlockParam: true,
+		BlockField:   true,
+		Loc:          c.Loc(),
+	}
+}
+
+// rejectBlockFieldMistakes rejects a block field written as what it isn't, given
+// what follows its name and its type.
+func (c *current) rejectBlockFieldMistakes(name *Symbol, params []*TypeParam, emits, then bool) {
+	switch {
+	case len(params) > 0:
+		c.reject(name.Loc, fmt.Sprintf(
+			"a block field can't have type parameters of its own: &%s holds one function, of one type; declare %s on the enclosing type, or make %s a method",
+			name.Name, formatTypeParams(params), name.Name))
+	case emits:
+		c.reject(name.Loc, fmt.Sprintf(
+			"a block field can't declare what it emits: the function &%s holds may be called where nothing handles it, so it can't emit",
+			name.Name))
+	case then:
+		c.reject(name.Loc, fmt.Sprintf(
+			"what follows a block field's type is its default, a block or null: write `&%s: … = { … }`, or leave out the & to declare a method",
+			name.Name))
+	}
+}
+
+// rejectBlockHeader rejects a block field in an interface.
+func (c *current) rejectBlockHeader(name *Symbol) {
+	c.reject(name.Loc, fmt.Sprintf(
+		"an interface declares %s without the &: a type may implement it with a method or a block field",
+		name.Name))
+}
+
 // rejectedSourceError renders a rejectedSyntax from a parse error as a
 // SourceError with its snippet. It takes precedence over tree-sitter's
 // diagnosis, which sees nothing wrong with such source.

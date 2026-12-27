@@ -1,0 +1,11 @@
+[1m[31mError:[0m syntax error: a block field can't declare what it emits: the function &decode holds may be called where nothing handles it, so it can't emit
+  [2m[34m--> errors/block_field_emits.dang:7:4[0m
+ [2m    |[0m
+ [2m  5 | [0m
+ [2m  6 | type Handler {[0m
+ [2m[34m[1m  7 | [0m  &decode(e: String!): Int! emits Log!
+[2m          [31m^^^^^^[0m
+ [2m  8 | }[0m
+ [2m  9 | [0m
+ [2m    |[0m
+

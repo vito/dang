@@ -697,7 +697,7 @@ func TestTopLevelStatementState(t *testing.T) {
 			src: `
 				let sum = 0
 				type Box {
-					saved(x: Int!): Int! { x }
+					&saved(x: Int!): Int! = { x => x }
 					store(&block(x: Int!): Int!): Box! { self.saved = block; self }
 				}
 				mk: Box! { Box.store { x => sum + x } }
@@ -822,7 +822,7 @@ func TestTopLevelStatementState(t *testing.T) {
 				let sum = 0
 				let xs = [1, 2]
 				type Box {
-					saved(x: Int!): Int! { x }
+					&saved(x: Int!): Int! = { x => x }
 					store(&block(x: Int!): Int!): Box! { self.saved = block; self }
 				}
 				xs.each { x => sum += x }
@@ -850,7 +850,7 @@ func TestTopLevelStatementState(t *testing.T) {
 func TestInferFormsWithPhasesRunsDeferredChecks(t *testing.T) {
 	src := `
 		type Box {
-			saved(x: Int!): Int! { x }
+			&saved(x: Int!): Int! = { x => x }
 			store(&block(x: Int!): Int!): Box! { self.saved = block; self }
 		}
 		makeReturner: Box! { Box.store { x => return Box } }
@@ -1044,7 +1044,7 @@ func TestClosureEscapes(t *testing.T) {
 			name: "impure block passed to a storing method",
 			src: `
 				type Box {
-					saved(x: Int!): Int! { x }
+					&saved(x: Int!): Int! = { x => x }
 					store(&block(x: Int!): Int!): Box! { self.saved = block; self }
 				}
 				run: Int! {
@@ -1059,7 +1059,7 @@ func TestClosureEscapes(t *testing.T) {
 			name: "pure block passed to a storing method",
 			src: `
 				type Box {
-					saved(x: Int!): Int! { x }
+					&saved(x: Int!): Int! = { x => x }
 					store(&block(x: Int!): Int!): Box! { self.saved = block; self }
 				}
 				run: Int! { Box.store { x => x * 2 }.saved(1) }
@@ -1079,7 +1079,7 @@ func TestClosureEscapes(t *testing.T) {
 			name: "forwarded into a storing parameter",
 			src: `
 				type Box {
-					saved(x: Int!): Int! { x }
+					&saved(x: Int!): Int! = { x => x }
 					store(&block(x: Int!): Int!): Box! { self.saved = block; self }
 				}
 				wrap(&f(x: Int!): Int!): Box! { Box.store { x => f(x) } }
@@ -1104,7 +1104,7 @@ func TestClosureEscapes(t *testing.T) {
 			name: "top-level script block passed to a storing method",
 			src: `
 				type Box {
-					saved(x: Int!): Int! { x }
+					&saved(x: Int!): Int! = { x => x }
 					store(&block(x: Int!): Int!): Box! { self.saved = block; self }
 				}
 				let total = 0
@@ -1116,7 +1116,7 @@ func TestClosureEscapes(t *testing.T) {
 			name: "escaping block with return",
 			src: `
 				type Box {
-					saved(x: Int!): Int! { x }
+					&saved(x: Int!): Int! = { x => x }
 					store(&block(x: Int!): Int!): Box! { self.saved = block; self }
 				}
 				makeReturner: Box! {
@@ -1129,7 +1129,7 @@ func TestClosureEscapes(t *testing.T) {
 			name: "escaping block with break",
 			src: `
 				type Box {
-					saved(x: Int!): Int! { x }
+					&saved(x: Int!): Int! = { x => x }
 					store(&block(x: Int!): Int!): Box! { self.saved = block; self }
 				}
 				makeBreaker: Box! {
@@ -1151,7 +1151,7 @@ func TestClosureEscapes(t *testing.T) {
 			name: "break inside a loop inside an escaping block",
 			src: `
 				type Box {
-					saved(x: Int!): Int! { x }
+					&saved(x: Int!): Int! = { x => x }
 					store(&block(x: Int!): Int!): Box! { self.saved = block; self }
 				}
 				run: Box! {
@@ -1167,7 +1167,7 @@ func TestClosureEscapes(t *testing.T) {
 			name: "return nested in a builtin's block inside an escaping block",
 			src: `
 				type Box {
-					saved(x: Int!): Int! { x }
+					&saved(x: Int!): Int! = { x => x }
 					store(&block(x: Int!): Int!): Box! { self.saved = block; self }
 				}
 				run: Box! {
@@ -1208,7 +1208,7 @@ func TestClosureEscapes(t *testing.T) {
 			name: "nested function closing over an escaping block parameter",
 			src: `
 				type Box {
-					saved(x: Int!): Int! { x }
+					&saved(x: Int!): Int! = { x => x }
 					store(&block(x: Int!): Int!): Box! {
 						helper(x: Int!): Int! { block(x) + 1 }
 						self.saved = &helper
@@ -1226,7 +1226,7 @@ func TestClosureEscapes(t *testing.T) {
 			name: "escaping a pure nested function that reads outer state",
 			src: `
 				type Box {
-					saved(x: Int!): Int! { x }
+					&saved(x: Int!): Int! = { x => x }
 				}
 				run: Int! {
 					let k = 3

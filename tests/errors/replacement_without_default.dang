@@ -4,7 +4,7 @@
 type Box[a] {
   held: a
 
-  take(x: a = held): a { x }
+  &take(x: a = held): a = { x => x ?? held }
 
   dflt(x: a = held): a { x }
 
@@ -22,7 +22,7 @@ type Slot[a] {
 type Runs[a] {
   value: a
 
-  run(g: a): Int! { 0 }
+  &run(g: a): Int! = { 0 }
 
   set(&f(g: a): Int!): Runs[a]! {
     run = &f
@@ -48,7 +48,7 @@ let b = Box(3)
 
 let yes = b.held == 3
 
-# methods
+# block fields
 let ints = Box(3)
 ints.take = &other
 let strings = Box("s")
@@ -113,6 +113,8 @@ reduced() #nofmt
 type Sure[a] {
   held: a!
 
+  &take(x: a! = held): a! = { x => x ?? held }
+
   dflt(x: a! = held): a! { x }
 
   get(x: a): a { x }
@@ -126,6 +128,6 @@ let sure: Sure[Int!]! = Sure(3)
 let sureRef = &sure.dflt
 sureRef = &sure.get
 sureRef = &sure.need
-sure.dflt = &other
+sure.take = &other
 sure.callIt(g: &sure.get)
 sure.callIt(g: &sure.need)

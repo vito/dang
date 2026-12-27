@@ -769,9 +769,10 @@ func withoutPromises(t hm.Type) hm.Type {
 	return fn
 }
 
-// Replacing a function. A method, or a nested function, can be assigned
-// another, while calls of it, in other modules too, go by what the declared
-// one does with the blocks it's passed. So what replaces it must do no more:
+// Replacing a function. A nested function can be assigned another, and a session
+// can redefine one, while calls of it go by what the declared one does with the
+// blocks it's passed. (A method can't: see fixed_methods.go.) So what replaces
+// it must do no more:
 // it has to be a declaration itself, whose parameters require nothing that the
 // replaced one's don't.
 

@@ -1589,6 +1589,10 @@ func materializeConstructorArgs(ctx context.Context, scope ValueScope, obj map[s
 			}
 			return nil, materializeDeferredError(fieldPath, "missing required field")
 		}
+		if constructor.FnType != nil && constructor.FnType.RequiresBlock() {
+			// No data is a function.
+			return nil, materializeDeferredError(joinFieldPath(path, constructor.BlockParamName), "missing required block")
+		}
 		return args, nil
 	}
 

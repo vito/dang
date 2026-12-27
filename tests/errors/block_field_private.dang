@@ -1,0 +1,14 @@
+# A private block field is the type's own: callers can't pass one that has a
+# default (one that hasn't, they must).
+type Box {
+  let &secret(x: Int!): Int!
+
+  let &defaulted(x: Int!): Int! = { x => x }
+
+  run(x: Int!): Int! { secret(defaulted(x)) }
+}
+
+print(Box { x => x + 1 }.run(1))
+Box { x => x }
+Box(defaulted: { x => x }) { x => x }
+Box

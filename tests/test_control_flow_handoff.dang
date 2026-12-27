@@ -130,7 +130,7 @@ assert { nestedBlockBreak == [1, 2, 3] }
 assert { nestedBlockCount == 3 }
 
 type StoredBlockHandler {
-  let saved(x: Int!): Int! { x }
+  let &saved(x: Int!): Int! = { x => x }
 
   store(&block(x: Int!): Int!): StoredBlockHandler! {
     self.saved = block

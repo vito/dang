@@ -1,0 +1,49 @@
+# What a constructor takes for its block fields is checked like any function's
+# blocks: the last is the trailing one, the others are named, and each is passed
+# once, unless it has a default.
+type Event {
+  x: Int!
+  y: Int!
+}
+
+type Handler[m] {
+  event: String!
+
+  &decode(e: Event!): m
+}
+
+type Pair {
+  &one(a: Int!, b: String!): Int!
+
+  &two(n: Int!): Int!
+
+  size: Int! = 0
+}
+
+let key(e: Event!): Int! { e.x }
+
+let wrongArg(e: String!): Int! { 1 }
+
+let swapped(b: String!, a: Int!): Int! { a }
+
+let many(e: Event!, other: Int!): Int! { other }
+
+Handler("click")
+Handler
+Handler("click", &key)
+Handler("click", decode: &key) { e => e.x }
+Handler("click", decode: 5)
+Handler("click", decode: null)
+Handler("click", decode: &wrongArg)
+Handler("click", decode: &many)
+Handler("click") { a, b => a.x }
+Handler("click") { e => e.z }
+let texts: Handler[String!]! = Handler("click") { e => e.x }
+let textRef: Handler[String!]! = Handler("click", decode: &key)
+
+Pair(two: { n => n })
+Pair { n => n }
+Pair(one: { a, b => a })
+Pair(one: { b, a => 1 }) { n => n }
+Pair(one: &swapped) { n => n }
+Pair(5, one: { a, b => a }) { n => "no" }

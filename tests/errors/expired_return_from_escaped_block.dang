@@ -1,6 +1,6 @@
 # return from an escaped block fails once its lexical function has returned
 type Box {
-  saved(x: Int!): Int! { x }
+  &saved(x: Int!): Int! = { x => x }
 
   store(&block(x: Int!): Int!): Box! {
     self.saved = block

@@ -3314,10 +3314,7 @@ func (m *Object) EnterSelf(value Value) {
 // Includes private fields, so that state can be retained
 func (m *Object) MarshalJSON() ([]byte, error) {
 	result := make(map[string]Value)
-	for _, kv := range m.Bindings(PrivateVisibility) {
-		if _, isFn := kv.Value.(FunctionValue); isFn {
-			continue
-		}
+	for _, kv := range objectDataBindings(m) {
 		result[kv.Key] = kv.Value
 	}
 	return json.Marshal(result)
@@ -3345,8 +3342,10 @@ func (b BoundMethod) Call(ctx context.Context, scope ValueScope, args map[string
 	// A block keeps its enclosing method's `self`; a function referenced by
 	// bare name (`b.hook = &helper`, later called as `b.hook(x)`) keeps the
 	// `self` it was referenced under, and a nested function the `self` of the
-	// method it was declared in. None of them rebinds to this receiver.
-	if b.Method.IsBlockArg || b.Method.Nested || b.Method.SelfScope != nil {
+	// method it was declared in. One declared outside any type has none, and
+	// its names are what they were there. None of them rebinds to this
+	// receiver, whose field may hold them.
+	if b.Method.IsBlockArg || b.Method.Nested || b.Method.SelfScope != nil || !b.Method.IsDynamic {
 		return b.Method.Call(ctx, scope, args)
 	}
 
@@ -3543,7 +3542,8 @@ type ConstructorFunction struct {
 	ObjectName      string
 	Parameters      []*FieldDecl
 	BlockParamName  string
-	DefaultBlock    *BlockArg // the block parameter's default block, if any
+	DefaultBlock    *BlockArg  // the block parameter's default block, if any
+	BlockField      *FieldDecl // the field the block is, if the constructor is the implicit one
 	ObjectType      *Type
 	FnType          *hm.FunctionType
 	ObjectBodyForms []Node // Field declarations to evaluate (excluding NewConstructorDecl)
@@ -3737,6 +3737,13 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 				instanceScope.Bind(param.Name.Name, arg, param.Visibility)
 			}
 		}
+		if field := c.BlockField; field != nil {
+			if block != nil {
+				instanceScope.Bind(field.Name.Name, block, field.Visibility)
+			} else if field.Value == nil {
+				return nil, fmt.Errorf("missing block argument for constructor %s", c.ObjectName)
+			}
+		}
 
 		_, err := EvaluateFormsWithPhases(ctx, c.ObjectBodyForms, instanceScope)
 		if err != nil {
@@ -3754,7 +3761,13 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 func (c *ConstructorFunction) checkRequiredFields(ctx context.Context, instance *Object) error {
 	for name, scheme := range c.ObjectType.Bindings(PrivateVisibility) {
 		fieldType, _ := scheme.Type()
-		if _, isNonNull := fieldType.(hm.NonNullType); isNonNull {
+		_, required := fieldType.(hm.NonNullType)
+		if _, isFn := fieldType.(*hm.FunctionType); isFn {
+			// A function is non-null as it is. A method is always there.
+			_, isMethod := c.ObjectType.methods[name]
+			required = !isMethod
+		}
+		if required {
 			val, found, err := instance.Lookup(ctx, name)
 			if err != nil {
 				return err

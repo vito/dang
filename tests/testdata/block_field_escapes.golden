@@ -1,0 +1,209 @@
+16 inference errors:
+
+Error 1:
+[1m[31mError:[0m Cannot capture `loud`: it emits `Log` and could run after the handler is gone. Call `loud` directly or capture a function that handles `Log` itself.
+  [2m[34m--> errors/block_field_escapes.dang:24:24[0m
+ [2m    |[0m
+ [2m 22 |   Button("trailing", click: { 1 }) { n => loud(n) }[0m
+ [2m 23 |   Button("named", click: { n => loud(n) })[0m
+ [2m[34m[1m 24 | [0m  Button("ref", click: &loud)
+[2m                              [31m^^^^^[0m
+ [2m 25 |   Button("bare", click: loud)[0m
+ [2m 26 |   let b = Button("assigned", click: { 1 })[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m Cannot capture `loud`: it emits `Log` and could run after the handler is gone. Call `loud` directly or capture a function that handles `Log` itself.
+  [2m[34m--> errors/block_field_escapes.dang:25:25[0m
+ [2m    |[0m
+ [2m 23 |   Button("named", click: { n => loud(n) })[0m
+ [2m 24 |   Button("ref", click: &loud)[0m
+ [2m[34m[1m 25 | [0m  Button("bare", click: loud)
+[2m                               [31m^^^^[0m
+ [2m 26 |   let b = Button("assigned", click: { 1 })[0m
+ [2m 27 |   b.click = &loud[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m Cannot capture `loud`: it emits `Log` and could run after the handler is gone. Call `loud` directly or capture a function that handles `Log` itself.
+  [2m[34m--> errors/block_field_escapes.dang:27:13[0m
+ [2m    |[0m
+ [2m 25 |   Button("bare", click: loud)[0m
+ [2m 26 |   let b = Button("assigned", click: { 1 })[0m
+ [2m[34m[1m 27 | [0m  b.click = &loud
+[2m                   [31m^^^^^[0m
+ [2m 28 |   b.click = loud[0m
+ [2m 29 |   b[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m Cannot capture `loud`: it emits `Log` and could run after the handler is gone. Call `loud` directly or capture a function that handles `Log` itself.
+  [2m[34m--> errors/block_field_escapes.dang:28:13[0m
+ [2m    |[0m
+ [2m 26 |   let b = Button("assigned", click: { 1 })[0m
+ [2m 27 |   b.click = &loud[0m
+ [2m[34m[1m 28 | [0m  b.click = loud
+[2m                   [31m^^^^[0m
+ [2m 29 |   b[0m
+ [2m 30 | } handle {[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m Cannot capture `add`: it writes to `total` outside the function. Call `add` directly instead.
+  [2m[34m--> errors/block_field_escapes.dang:42:24[0m
+ [2m    |[0m
+ [2m 40 |     total[0m
+ [2m 41 |   }[0m
+ [2m[34m[1m 42 | [0m  Button("ref", click: &add)
+[2m                              [31m^^^^[0m
+ [2m 43 |   let b = Button("assigned", click: { 1 })[0m
+ [2m 44 |   b.click = &add[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m Cannot capture `add`: it writes to `total` outside the function. Call `add` directly instead.
+  [2m[34m--> errors/block_field_escapes.dang:44:13[0m
+ [2m    |[0m
+ [2m 42 |   Button("ref", click: &add)[0m
+ [2m 43 |   let b = Button("assigned", click: { 1 })[0m
+ [2m[34m[1m 44 | [0m  b.click = &add
+[2m                   [31m^^^^[0m
+ [2m 45 |   total[0m
+ [2m 46 | }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m `Button` keeps `hover` in a field, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/block_field_escapes.dang:22:36[0m
+ [2m    |[0m
+ [2m 20 | [0m
+ [2m 21 | let emitted = {[0m
+ [2m[34m[1m 22 | [0m  Button("trailing", click: { 1 }) { n => loud(n) }
+[2m                                          [31m^^^^^^^^^^^^^^^^[0m
+ [2m 23 |   Button("named", click: { n => loud(n) })[0m
+ [2m 24 |   Button("ref", click: &loud)[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m `Button` keeps `click` in a field, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/block_field_escapes.dang:23:26[0m
+ [2m    |[0m
+ [2m 21 | let emitted = {[0m
+ [2m 22 |   Button("trailing", click: { 1 }) { n => loud(n) }[0m
+ [2m[34m[1m 23 | [0m  Button("named", click: { n => loud(n) })
+[2m                                [31m^^^^^^^^^^^^^^^^[0m
+ [2m 24 |   Button("ref", click: &loud)[0m
+ [2m 25 |   Button("bare", click: loud)[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m `Button` keeps `hover` in a field, so this block must not write outer state, but it writes `total`
+  [2m[34m--> errors/block_field_escapes.dang:36:36[0m
+ [2m    |[0m
+ [2m 34 | let written: Int! {[0m
+ [2m 35 |   let total = 0[0m
+ [2m[34m[1m 36 | [0m  Button("trailing", click: { 1 }) { n => total += n }
+[2m                                          [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 37 |   Button("named", click: { n => total += n })[0m
+ [2m 38 |   let add(n: Int!): Int! {[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m `Button` keeps `click` in a field, so this block must not write outer state, but it writes `total`
+  [2m[34m--> errors/block_field_escapes.dang:37:26[0m
+ [2m    |[0m
+ [2m 35 |   let total = 0[0m
+ [2m 36 |   Button("trailing", click: { 1 }) { n => total += n }[0m
+ [2m[34m[1m 37 | [0m  Button("named", click: { n => total += n })
+[2m                                [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 38 |   let add(n: Int!): Int! {[0m
+ [2m 39 |     total += n[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m `Button` keeps `hover` in a field, so this block may outlive this call and cannot use `return`
+  [2m[34m--> errors/block_field_escapes.dang:49:41[0m
+ [2m    |[0m
+ [2m 47 | [0m
+ [2m 48 | let left: Int! {[0m
+ [2m[34m[1m 49 | [0m  Button("return", click: { 1 }) { n => return n }
+[2m                                               [31m^^^^^^^^[0m
+ [2m 50 |   Button("break", click: { n => break 1 })[0m
+ [2m 51 |   0[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m `Button` keeps `click` in a field, so this block may outlive this call and cannot use `break`
+  [2m[34m--> errors/block_field_escapes.dang:50:33[0m
+ [2m    |[0m
+ [2m 48 | let left: Int! {[0m
+ [2m 49 |   Button("return", click: { 1 }) { n => return n }[0m
+ [2m[34m[1m 50 | [0m  Button("break", click: { n => break 1 })
+[2m                                       [31m^^^^^^^[0m
+ [2m 51 |   0[0m
+ [2m 52 | }[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m `wrap` captures `f`, so this block may outlive this call and cannot use `return`
+  [2m[34m--> errors/block_field_escapes.dang:60:15[0m
+ [2m    |[0m
+ [2m 58 | [0m
+ [2m 59 | let wrapped: Int! {[0m
+ [2m[34m[1m 60 | [0m  wrap { n => return n }
+[2m                     [31m^^^^^^^^[0m
+ [2m 61 |   wrapNested { n => return n }[0m
+ [2m 62 |   0[0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m `wrapNested` passes `f` to `Button`, where `Button` keeps `click` in a field, so this block may outlive this call and cannot use `return`
+  [2m[34m--> errors/block_field_escapes.dang:61:21[0m
+ [2m    |[0m
+ [2m 59 | let wrapped: Int! {[0m
+ [2m 60 |   wrap { n => return n }[0m
+ [2m[34m[1m 61 | [0m  wrapNested { n => return n }
+[2m                           [31m^^^^^^^^[0m
+ [2m 62 |   0[0m
+ [2m 63 | }[0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m `make` is a function value, which may keep what it's passed, so this block must not write outer state, but it writes `total`; call the function itself, not through `make`
+  [2m[34m--> errors/block_field_escapes.dang:69:26[0m
+ [2m    |[0m
+ [2m 67 |   let total = 0[0m
+ [2m 68 |   let make = &Button[0m
+ [2m[34m[1m 69 | [0m  make("aliased", click: { n => total += n })
+[2m                                [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 70 |   total[0m
+ [2m 71 | }[0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m `each` is a function value, which may keep what it's passed, so this block must not write outer state, but it writes `total`; call the function itself, not through `each`
+  [2m[34m--> errors/block_field_escapes.dang:81:26[0m
+ [2m    |[0m
+ [2m 79 | let called: Int! {[0m
+ [2m 80 |   let total = 0[0m
+ [2m[34m[1m 81 | [0m  Each(each: &each).each { n => total += n }
+[2m                                [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 82 |   each { n => total += n }[0m
+ [2m 83 |   total[0m
+ [2m    |[0m
+

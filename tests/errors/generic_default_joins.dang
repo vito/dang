@@ -33,7 +33,7 @@ interface Src[a] {
 type Runs[a] implements Src[a] {
   value: a
 
-  run(g: a): Int! { 0 }
+  &run(g: a): Int! = { 0 }
 
   set(&f(g: a): Int!): Runs[a]! {
     run = &f

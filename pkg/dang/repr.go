@@ -153,10 +153,7 @@ func writeObjectRepr(b *strings.Builder, v *Object) {
 		return
 	}
 	var fields []Keyed[Value]
-	for _, kv := range objectBindings(v) {
-		if _, isCallable := kv.Value.(Callable); isCallable {
-			continue
-		}
+	for _, kv := range objectDataBindings(v) {
 		if fieldVisibility(v, kv.Key) == PrivateVisibility {
 			continue
 		}

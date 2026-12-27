@@ -5,20 +5,15 @@
 type Cmd[m] {
   name: String!
 
-  decode(result: String!): m { raise "${name} has no decoder" }
-
-  decoding(&f(result: String!): m): Cmd[m]! {
-    self.decode = f
-    self
-  }
+  &decode(result: String!): m
 
   map[b](&f(msg: m): b): Cmd[b]! {
-    Cmd(name).decoding { r => f(decode(r)) }
+    Cmd(name) { r => f(decode(r)) }
   }
 }
 
 let load[m](name: String!, &f(result: String!): m): Cmd[m]! {
-  Cmd(name).decoding { r => f(r) }
+  Cmd(name) { r => f(r) }
 }
 
 # An interface member declares what implementations may emit, so code calling

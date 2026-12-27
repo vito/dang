@@ -103,6 +103,8 @@ var tsPredicates = map[string]bool{
 	"CommaFormSep":         tsVersion.commaFormSep(),
 	"RescueKeyword":        tsVersion.postfixRescue(),
 	"LiteralQuotes":        tsVersion.literalQuotes(),
+	// Only the parser rejects these by name.
+	"BlockFieldMistakes": false,
 }
 
 // tsInlinedRules are PEG rules that only exist to switch syntax by version,

@@ -362,11 +362,11 @@ type Type struct {
 	// variances are a generic type's parameters' declared variances (see
 	// variance.go), nil when all are invariant.
 	variances []hm.Variance
-	// methods names an object type's members declared as methods (with a
-	// body), as opposed to fields, whatever their types: a method whose
-	// signature goes against a declared variance is sealed (see
-	// variance.go), a field so typed is an error.
-	methods       map[string]bool
+	// methods are an object or scalar type's members declared as methods
+	// (with a body), or a meta-type's static ones, as opposed to fields,
+	// whatever their types. They are the type's own code, so can't be
+	// assigned (see fixed_methods.go). A builtin's have no declaration.
+	methods       map[string]*FunDecl
 	origin        *Type
 	typeArgs      []hm.Type
 	instances     *instanceTable

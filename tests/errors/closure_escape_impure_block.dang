@@ -1,5 +1,5 @@
 type Host {
-  saved(x: Int!): Int! { x }
+  &saved(x: Int!): Int! = { x => x }
 
   store(&cb(x: Int!): Int!): Host! {
     self.saved = cb

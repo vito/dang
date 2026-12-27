@@ -1,11 +1,11 @@
-# Calls of a method, or a nested function, go by what its declaration does with
-# its block, so one that may keep its own can't be assigned over it.
+# Calls of a nested function go by what its declaration does with its block, so
+# one that may keep its own can't be assigned over it.
 type Log {
   msg: String!
 }
 
 type Runner {
-  let kept: Int! { 0 }
+  let &kept: Int! = { 0 }
 
   go(&f: Int!): Int! { f }
 
@@ -17,23 +17,28 @@ type Runner {
   let twice(&g: Int!): Int! { g + g }
 
   # Whether it's kept isn't known of a value.
-  storing(yes: Boolean!): Runner! {
-    self.go = &store
-    self.go = if (yes) { &twice } else { &store }
-    self.go = &twice
-    self
+  storing(yes: Boolean!): Int! {
+    run(&f: Int!): Int! { f }
+    run = &store
+    run = if (yes) { &twice } else { &store }
+    run = &twice
+    run { 1 }
   }
 
-  # A method already keeping its block can be anything.
   onGo(&f: Int!): Int! {
     self.kept = &f
     kept
   }
 
-  replacing: Runner! {
-    self.onGo = &store
-    self.onGo = &twice
-    self
+  # A function already keeping its block can be anything.
+  replacing: Int! {
+    keep(&f: Int!): Int! {
+      self.kept = &f
+      kept
+    }
+    keep = &store
+    keep = &twice
+    keep { 1 }
   }
 }
 
@@ -51,7 +56,4 @@ let nested: Int! {
   }
 }
 
-print(Runner.storing(true).go { work } handle {
-  l: Log! => print(l.msg)
-})
-print([Runner.replacing.onGo { 1 }, nested])
+print([Runner.storing(true), Runner.replacing, nested])

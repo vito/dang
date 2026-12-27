@@ -1,0 +1,21 @@
+# A callback for one message stands for one of a union's, but not another's.
+type Loaded {
+  text: String!
+}
+
+type Saved {
+  ok: Boolean!
+}
+
+union Msg = Loaded | Saved
+
+type Cmd[+m] {
+  name: String!
+
+  &decode(answer: String!): m
+}
+
+let load = Cmd("load") { a => Loaded(a) }
+let asMsg: Cmd[Msg!]! = load
+let asSaved: Cmd[Saved!]! = load
+load.decode = { let d(answer: String!): Msg! { Loaded(answer) }; &d }

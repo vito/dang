@@ -61,16 +61,14 @@ assert { names([Src(Cat("x")), Src(Dog("y"))]) { a => a.name } == ["x", "y"] }
 
 # A contravariant parameter is only consumed.
 type Sink[-a] {
-  take(x: a): String! { raise "unset" }
+  &take(x: a): String!
 
   # The block gives an a: produced inside an argument, consumed overall.
   takeFrom(&give: a): String! { take(give) }
 }
 
 let animalSink(&f(x: Animal!): String!): Sink[Animal!]! {
-  let s: Sink[Animal!]! = Sink
-  s.take = &f
-  s
+  Sink(take: &f)
 }
 
 let anySink = animalSink { a => "took ${a.name}" }
@@ -82,13 +80,11 @@ assert { catSink.takeFrom { Cat("kit") } == "took kit" }
 type Fn[-a, +b, c] {
   tag: c
 
-  run(x: a): b { raise "unset" }
+  &run(x: a): b
 }
 
 let lengthOf(&f(x: Animal!): Cat!): Fn[Animal!, Cat!, Int!]! {
-  let fn: Fn[Animal!, Cat!, Int!]! = Fn(1)
-  fn.run = &f
-  fn
+  Fn(1, run: &f)
 }
 
 let narrowed: Fn[Dog!, Animal!, Int!]! = lengthOf { a => Cat(a.name + "!") }

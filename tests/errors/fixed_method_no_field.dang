@@ -1,0 +1,57 @@
+# Some methods have no block field to be instead: a field holds one function, of
+# one type, so not one whose calls pick their own types; it can't emit; and it
+# takes at most one block. A type's statics and a scalar's methods aren't its
+# values' either.
+type Log {
+  msg: String!
+}
+
+type Picker[a] {
+  value: a
+
+  pick[b](x: b): b { x }
+
+  loud(x: a): String! emits Log! {
+    emit Log("loud")
+    "loud"
+  }
+
+  both(&f(x: a): String!, &g(x: a): String!): String! { f(value) + g(value) }
+
+  self {
+    make(n: Int!): Int! { n }
+  }
+
+  new(value: a) {
+    self.value = value
+    self
+  }
+}
+
+let id[t](x: t): t { x }
+
+let one(x: Int!): String! { "one" }
+
+let two(&f(x: Int!): String!, &g(x: Int!): String!): String! { "two" }
+
+let same(n: Int!): Int! { n }
+
+let p = Picker(1)
+p.pick = &id
+p.loud = &one
+p.both = &two
+Picker.make = &same
+
+scalar Slug {
+  upper: String! { toString(self).toUpper }
+
+  shout(by: Int!): Slug! {
+    self.shout = &other
+    self
+  }
+
+  other(by: Int!): Slug! { self }
+}
+
+let slug = "hi" :: Slug!
+slug.shout = &slug.other

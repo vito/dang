@@ -736,8 +736,8 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	}
 	f.Inferred.SetEmits(row.types)
 	f.generic = isGenericSignature(f.Inferred)
-	// A sibling called by bare name is still a method on self. A write
-	// through any alias of the receiver can replace its body.
+	// Calls of a method, a sibling's by bare name included, need their
+	// number decided whatever its body does with it.
 	if f.generic && f.declName != "" && methodSelfFrame(env) == nil {
 		if solver, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
 			target := effTarget{envFrame(env), f.declName}
@@ -952,7 +952,7 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		if err := checkStaticWrite(r); err != nil {
 			return nil, err
 		}
-		if err := checkSealedWrite(env, r); err != nil {
+		if err := checkFixedMethodWrite(env, r); err != nil {
 			return nil, err
 		}
 		// Every link must be stored (not computed) and non-null (or
@@ -995,12 +995,13 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		// For simple assignment, check compatibility
 		switch r.Modifier {
 		case "=":
-			// A generic method's type variables are each caller's to
-			// pick, whatever function its slot holds by then: what is
-			// assigned must take them all, as an implementation takes an
-			// interface's (see solveImplementation). So they are rigid for
-			// the check. (A local's unknowns are weak: one type, which
-			// the assignment may settle.)
+			// The type variables of a generic function declared in a
+			// body are each caller's to pick, whatever function its slot
+			// holds by then: what is assigned must take them all, as an
+			// implementation takes an interface's (see
+			// solveImplementation). So they are rigid for the check. (A
+			// `let`'s unknowns are weak: one type, which the assignment
+			// may settle.)
 			slotType := targetType
 			skolem, unskolem := skolemSubs(targetType)
 			if len(skolem) > 0 && fnTypeOf(targetType) != nil {
@@ -1037,8 +1038,9 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			// slot's parameter names.
 			r.Value = wrapCoerceRelabel(r.Value, targetType, materializePathForNode(r.Target), rename)
 			// A generic function assigned to a slot is typed as the slot
-			// from here on: a method's variables are each call's to pick,
-			// a local's are whatever the binding's one type has them be.
+			// from here on: a declared function's variables are each
+			// call's to pick, a `let`'s are whatever the binding's one
+			// type has them be.
 			from, to := applied(valueType, subs), applied(targetType, subs)
 			if unskolem != nil {
 				from, to = applied(from, unskolem), targetType
@@ -1090,12 +1092,12 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 	})
 }
 
-// checkOneTypeFn rejects a function assigned to a generic method's slot
+// checkOneTypeFn rejects a function assigned to a generic function's slot
 // when it is one function of one type: a local's, or a call's result, whose
 // unknowns (weak variables) are decided once, for all its uses, and which
 // was made once, with them undecided or decided already. It could only fit
 // the slot by taking the slot's variables for its own, and no single type
-// is every type a call of the method picks: bound to the check's stand-ins
+// is every type a call of the function picks: bound to the check's stand-ins
 // for them, the function would run with a type no call decided. slotType is
 // the slot's type with its variables rigid, and rigid lists those.
 //

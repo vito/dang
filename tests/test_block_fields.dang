@@ -1,0 +1,189 @@
+# A block field holds a callback: `&decode(e: Event!): m` is declared like a block
+# parameter, and is one of the type's constructor. Unlike a method, which is the
+# type's code, it's each value's own, and can be assigned.
+# tests/errors/block_field_*.dang have what's refused.
+type Event {
+  x: Int!
+  y: Int!
+}
+
+type Clicked {
+  x: Int!
+  y: Int!
+}
+
+let onClick(e: Event!): Clicked! { Clicked(e.x, e.y) }
+
+type Handler[m] {
+  event: String!
+
+  &decode(e: Event!): m
+}
+
+let ev = Event(1, 2)
+
+# As the trailing block, by name, and as a block by name: the types are worked
+# out the same.
+let trailing = Handler("click") { e => Clicked(e.x, e.y) }
+let named = Handler("click", decode: &onClick)
+let block = Handler("click", decode: { e => Clicked(e.x, e.y) })
+let handlers: [Handler[Clicked!]!]! = [trailing, named, block]
+assert { handlers.map { h => h.decode(ev).x } == [1, 1, 1] }
+assert { trailing.decode(e: ev).y == 2 }
+
+# A parameter's name is the field's, whatever the block calls it, or doesn't.
+assert { Handler("click") { _.x }.decode(e: ev) == 1 }
+assert { Handler("click") { "ignored" }.decode(e: ev) == "ignored" }
+
+let byOtherName(evt: Event!): Int! { evt.y }
+
+assert { Handler("click", decode: &byOtherName).decode(e: ev) == 2 }
+assert { Handler("click", decode: byOtherName).decode(ev) == 2 }
+
+# The expected type reaches into the block.
+union Msg = Clicked | Event
+
+let wide: Handler[Msg!]! = Handler("click") { e => Clicked(e.x, e.y) }
+let isClicked = case (wide.decode(ev)) {
+  c: Clicked! => true
+  e: Event! => false
+}
+assert { isClicked }
+
+# It's called and referred to like a method.
+let decode = &trailing.decode
+assert { decode(ev).x == 1 }
+assert { [ev, Event(3, 4)].map { e => decode(e).x } == [1, 3] }
+
+# Assigning one gives the value, a copy, another callback.
+let other(e: Event!): Clicked! { Clicked(e.x * 10, e.y * 10) }
+
+let before = trailing
+trailing.decode = &other
+assert { trailing.decode(ev).x == 10 }
+assert { before.decode(ev).x == 1 }
+trailing.decode = before.decode
+assert { trailing.decode(ev).x == 1 }
+
+# Defaults: a block, run where nothing is passed, or null.
+type Pipe[a] {
+  value: a
+
+  &transform(x: a): a = { x => x }
+
+  &label(result: a): String! = { raise "no label" }
+
+  # An optional callback: it may be null, and its result may not.
+  &done(result: a): String! = null
+
+  # Private, so its default is all a caller gets.
+  let &secret(x: a): a = { _ }
+
+  run: a { secret(transform(value)) }
+
+  told: String! { if (done != null) { done(value) } else { "not told" } }
+
+  through(&f(x: a): a): Pipe[a]! {
+    transform = &f
+    self
+  }
+
+  secretly(&f(x: a): a): Pipe[a]! {
+    self.secret = &f
+    self
+  }
+}
+
+assert { Pipe(1).run == 1 }
+assert { Pipe(1, transform: { x => x + 1 }).run == 2 }
+assert { Pipe(1, transform: null).run == 1 }
+assert { Pipe(1).through { x => x + 5 }.run == 6 }
+assert { Pipe(1).secretly { x => x * 100 }.run == 100 }
+let unlabeled = Pipe("s").label("s") rescue {
+  e: Error! => e.message
+}
+assert { unlabeled == "no label" }
+
+# The last block field callers can set is the trailing block's.
+assert { Pipe(1).told == "not told" }
+assert { Pipe(1) { r => "got ${r}" }.told == "got 1" }
+assert { Pipe(1, done: null).told == "not told" }
+
+# Outside, a check of a value's field narrows a name for it.
+let done = Pipe(1).done
+assert { done == null }
+let present = Pipe(1) { r => "got ${r}" }
+let told = if (present.done == null) { "none" } else { present.done!(2) }
+assert { told == "got 2" }
+
+# With several, the others are named.
+type Task[+a, +b] {
+  name: String!
+
+  &then(n: Int!): a
+
+  &otherwise(why: String!): b
+
+  settle(n: Int!): String! {
+    if (n > 0) { "${then(n)}" } else { "${otherwise("bad ${n}")}" }
+  }
+}
+
+let task = Task("t", then: { n => n * 2 }) { why => why + "!" }
+let task2 = Task("t", otherwise: { why => why.length }, then: { n => [n] })
+let task3 = Task("t", then: toString, otherwise: &toString)
+assert { [task.settle(2), task.settle(0)] == ["4", "bad 0!"] }
+assert { [task2.settle(2), task2.settle(0)] == ["[2]", "5"] }
+assert { [task3.settle(2), task3.settle(0)] == ["2", "bad 0"] }
+
+# Braces passed for an ordinary field are an expression, as ever.
+type Mixed {
+  size: Int!
+
+  &twice(n: Int!): Int!
+
+  tag: String! = "none"
+}
+
+let mixed = Mixed(
+  { let a = 1; a + 1 },
+  tag: { "t" },
+) { n => n * 2 }
+assert { [mixed.size, mixed.twice(mixed.size)] == [2, 4] }
+assert { mixed.tag == "t" }
+# A block field isn't a positional argument.
+assert { Mixed(1, "u") { n => n }.tag == "u" }
+
+# Taking nothing, taking defaults, or taking a function.
+type Kinds {
+  &now: Int!
+
+  &pad(text: String!, width: Int! = 3, fill: String): String! = { text, width, fill =>
+    text + (fill ?? ".") + "${width ?? 3}"
+  }
+
+  &each(&f(n: Int!): Int!): Int! = null
+}
+
+let sumOf(&f(n: Int!): Int!): Int! { f(1) + f(2) }
+
+let kinds = Kinds(now: { 42 }, each: &sumOf)
+assert { kinds.now == 42 }
+let now = &kinds.now
+assert { now() == 42 } #nofmt
+assert { kinds.pad("a") == "a.3" }
+assert { kinds.pad("a", fill: "-", width: 5) == "a-5" }
+assert { kinds.pad(width: 1, text: "b") == "b.1" }
+
+let once(&f(n: Int!): Int!): Int! { f(1) }
+
+let each = &kinds.each ?? &once
+let eachUnset = &Kinds(now: { 1 }).each ?? &once
+assert { [each { n => n * 10 }, eachUnset { n => n * 10 }] == [30, 10] }
+
+# A function that has its own default is given nothing for one left out.
+let padded(text: String!, width: Int! = 9, fill: String! = "~"): String! {
+  text + fill + "${width}"
+}
+
+assert { Kinds(now: { 1 }, pad: &padded).pad("a") == "a~9" }

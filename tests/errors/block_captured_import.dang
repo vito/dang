@@ -1,5 +1,5 @@
-# What an imported function does with its block holds here too, even once one
-# of this module's replaces it.
+# What an imported function does with its block holds here too, as when one of
+# this module's is replaced by it.
 import NotesB
 
 type Log {
@@ -8,22 +8,17 @@ type Log {
 
 let bell = NotesB.Bell
 
-type Keeper {
-  kept(n: Int!): Int! { n }
-
-  keep(&f(n: Int!): Int!): Int! {
-    self.kept = f
-    0
-  }
-
-  twice(&f(n: Int!): Int!): Int! { f(1) + f(2) }
-}
-
 let rung: Int! {
-  let bell = NotesB.Bell
-  bell.ring = &Keeper.twice
-  bell.ring = &Keeper.keep
-  bell.ring { n => return n }
+  play(&f(n: Int!): Int!): NotesB.Bell! {
+    f(0)
+    bell
+  }
+  play = &bell.onRing
+  play { n => return n }
+
+  ring(&f(n: Int!): Int!): Int! { f(0) }
+  ring = &bell.ring
+  ring { n => return n }
 }
 
 let logged = {

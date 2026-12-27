@@ -104,7 +104,7 @@ assert { pairUp(f: &tagger.tag) == "s1t2" }
 # A function stored in a function-typed field takes the field's names, so
 # its callers' arguments reach the parameters in the same positions.
 type Host {
-  hook(a: Int!, b: String!): String! { b }
+  &hook(a: Int!, b: String!): String! = { a, b => b }
 
   fire: String! { hook(a: 1, b: "x") + hook(2, "y") }
 }

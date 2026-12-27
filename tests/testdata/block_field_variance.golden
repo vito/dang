@@ -1,0 +1,91 @@
+7 inference errors:
+
+Error 1:
+[1m[31mError:[0m Takes can't be covariant in a: field take(x: a): String! consumes it, and the function take holds is each value's own; only a method, the type's own code, may
+  [2m[34m--> errors/block_field_variance.dang:11:12[0m
+ [2m    |[0m
+ [2m  9 | }[0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0mtype Takes[+a] {
+[2m                  [31m^^[0m
+ [2m 12 |   &take(x: a): String![0m
+ [2m 13 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m Private can't be covariant in a: field take(x: a): String! consumes it, and the function take holds is each value's own; only a method, the type's own code, may
+  [2m[34m--> errors/block_field_variance.dang:15:14[0m
+ [2m    |[0m
+ [2m 13 | }[0m
+ [2m 14 | [0m
+ [2m[34m[1m 15 | [0mtype Private[+a] {
+[2m                    [31m^^[0m
+ [2m 16 |   let &take(x: a): String! = { "took" }[0m
+ [2m 17 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m Gives can't be contravariant in a: field give(): a produces it, and the function give holds is each value's own; only a method, the type's own code, may
+  [2m[34m--> errors/block_field_variance.dang:19:12[0m
+ [2m    |[0m
+ [2m 17 | }[0m
+ [2m 18 | [0m
+ [2m[34m[1m 19 | [0mtype Gives[-a] {
+[2m                  [31m^^[0m
+ [2m 20 |   &give: a[0m
+ [2m 21 | }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m Nested can't be covariant in a: field against(&block: (): a): String! consumes it, and the function against holds is each value's own; only a method, the type's own code, may
+  [2m[34m--> errors/block_field_variance.dang:23:13[0m
+ [2m    |[0m
+ [2m 21 | }[0m
+ [2m 22 | [0m
+ [2m[34m[1m 23 | [0mtype Nested[+a] {
+[2m                   [31m^^[0m
+ [2m 24 |   &with(&f(x: a): String!, n: Int!): String![0m
+ [2m 25 | [0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot use Sink[Cat!]! as Sink[Animal!]!: its type argument a is Cat!, of which Animal! is no subtype, and Sink is contravariant in a: only Animal! or a supertype of it will do
+  [2m[34m--> errors/block_field_variance.dang:34:31[0m
+ [2m    |[0m
+ [2m 32 | [0m
+ [2m 33 | let cats: Sink[Cat!]! = Sink { c => c.name }[0m
+ [2m[34m[1m 34 | [0mlet animals: Sink[Animal!]! = cats
+[2m                                     [31m^^^^[0m
+ [2m 35 | [0m
+ [2m 36 | type Giver[+a] {[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot use Giver[Animal!]! as Giver[Cat!]!: its type argument a is Animal!, which is no Cat!, and Giver is covariant in a: only Cat! or a subtype of it will do
+  [2m[34m--> errors/block_field_variance.dang:42:29[0m
+ [2m    |[0m
+ [2m 40 | let someCat: Giver[Cat!]! = Giver { Cat("tom") }[0m
+ [2m 41 | let someAnimal: Giver[Animal!]! = someCat[0m
+ [2m[34m[1m 42 | [0mlet notCats: Giver[Cat!]! = someAnimal
+[2m                                   [31m^^^^^^^^^^[0m
+ [2m 43 | someCat.give = &someAnimal.give[0m
+ [2m 44 | [0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot use (): Animal! as (): Cat!: it returns Animal!, not Cat!
+  [2m[34m--> errors/block_field_variance.dang:43:1[0m
+ [2m    |[0m
+ [2m 41 | let someAnimal: Giver[Animal!]! = someCat[0m
+ [2m 42 | let notCats: Giver[Cat!]! = someAnimal[0m
+ [2m[34m[1m 43 | [0msomeCat.give = &someAnimal.give
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 44 | [0m
+ [2m    |[0m
+

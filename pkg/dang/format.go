@@ -1525,6 +1525,9 @@ func (f *Formatter) formatFieldDecl(s *FieldDecl) {
 		f.write("let ")
 	}
 
+	if s.BlockField {
+		f.write("&")
+	}
 	f.write(f.ident(s.Name.Name))
 
 	// Determine the source line of the name for directive multiline detection
@@ -1543,7 +1546,17 @@ func (f *Formatter) formatFieldDecl(s *FieldDecl) {
 	f.write(formatTypeParams(s.TypeParams))
 
 	// Type annotation
-	if s.Type_ != nil {
+	if ft, ok := s.Type_.(FunTypeNode); ok && s.BlockField {
+		// &name(args): ret, its arguments laid out as a method's are.
+		if len(ft.Args) > 0 {
+			regular, block := splitBlockParams(ft.Args)
+			f.write("(")
+			f.formatFunctionArgs(regular, block, nameLine)
+			f.write(")")
+		}
+		f.write(": ")
+		f.formatTypeNode(ft.Ret)
+	} else if s.Type_ != nil {
 		// For FunTypeNode with args, output as method signature: name(args): ret
 		// For other types or FunTypeNode without args, output as: name: type
 		if ft, ok := s.Type_.(FunTypeNode); ok && len(ft.Args) > 0 {
@@ -1606,7 +1619,16 @@ func (f *Formatter) formatFieldDecl(s *FieldDecl) {
 			// pub foo: Type @directive = value OR pub foo @directive = value
 			f.formatSuffixDirectives(s.Directives, nameLine)
 			valuePrecedingLine := nameLine
-			if typeLine := typeNodeLine(s.Type_); typeLine > valuePrecedingLine {
+			typeLine := typeNodeLine(s.Type_)
+			if ft, ok := s.Type_.(FunTypeNode); ok && s.BlockField {
+				// The result's type, or the parenthesis closing its
+				// arguments when that's not known.
+				typeLine = typeNodeLine(ft.Ret)
+				if typeLine == 0 && len(ft.Args) > 0 {
+					typeLine = nodeEndLine(ft.Args[len(ft.Args)-1])
+				}
+			}
+			if typeLine > valuePrecedingLine {
 				valuePrecedingLine = typeLine
 			}
 			for _, directive := range s.Directives {
@@ -1924,13 +1946,16 @@ func (f *Formatter) formatBlockParamType(funType FunTypeNode) {
 	// Format as (args): retType or just : retType if no args
 	if len(funType.Args) > 0 {
 		f.write("(")
-		for i, arg := range funType.Args {
-			if i > 0 {
-				f.write(", ")
+		if slices.ContainsFunc(funType.Args, func(arg *FieldDecl) bool { return arg.DocString != "" }) {
+			regular, block := splitBlockParams(funType.Args)
+			f.formatFunctionArgs(regular, block, 0)
+		} else {
+			for i, arg := range funType.Args {
+				if i > 0 {
+					f.write(", ")
+				}
+				f.formatArgDecl(arg)
 			}
-			f.write(f.ident(arg.Name.Name))
-			f.write(": ")
-			f.formatTypeNode(arg.Type_)
 		}
 		f.write(")")
 	}

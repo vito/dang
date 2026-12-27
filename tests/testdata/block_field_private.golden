@@ -1,0 +1,26 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m Box() has no argument "defaulted"; its only argument is secret
+  [2m[34m--> errors/block_field_private.dang:13:16[0m
+ [2m    |[0m
+ [2m 11 | print(Box { x => x + 1 }.run(1))[0m
+ [2m 12 | Box { x => x }[0m
+ [2m[34m[1m 13 | [0mBox(defaulted: { x => x }) { x => x }
+[2m                      [31m^^^^^^^^^^[0m
+ [2m 14 | Box[0m
+ [2m 15 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m function requires a block argument
+  [2m[34m--> errors/block_field_private.dang:14:1[0m
+ [2m    |[0m
+ [2m 12 | Box { x => x }[0m
+ [2m 13 | Box(defaulted: { x => x }) { x => x }[0m
+ [2m[34m[1m 14 | [0mBox
+[2m       [31m^^^[0m
+ [2m 15 | [0m
+ [2m    |[0m
+

@@ -20,7 +20,11 @@ type FieldDecl struct {
 	Directives   []*DirectiveApplication
 	DocString    string
 	IsBlockParam bool // True if this is a block parameter (prefixed with &)
-	Loc          *SourceLocation
+	// BlockField marks a block field, an object type's field declared like a
+	// block parameter (`&decode(e: Event!): m`): it holds a callback. It is
+	// one of the implicit constructor too, so IsBlockParam is set as well.
+	BlockField bool
+	Loc        *SourceLocation
 
 	// TypeParams is an interface member header's explicit type parameter
 	// list, `sortBy[a, k: Ordered](...): [a]!`. A field with a function
@@ -384,11 +388,7 @@ func (frame *Type) keepWeakCells(s *FieldDecl) {
 
 func (s *FieldDecl) unweakenedSignatureType(ctx context.Context, env hm.Env, fresh hm.Fresher, allowComputed bool) (hm.Type, error) {
 	if s.Type_ != nil {
-		fieldType, err := s.Type_.Infer(s.withTypeParams(ctx), env, fresh)
-		if err != nil {
-			return nil, err
-		}
-		return fieldType, nil
+		return s.inferAnnotation(ctx, env, fresh)
 	}
 	if constant, ok := s.Value.(Constant); ok {
 		return constant.ConstantType(), nil
@@ -403,6 +403,76 @@ func (s *FieldDecl) unweakenedSignatureType(ctx context.Context, env hm.Env, fre
 		return s.Value.Infer(ctx, env, fresh)
 	}
 	return nil, nil
+}
+
+// inferAnnotation infers the field's type annotation: for a block field, the
+// type of the function it holds, which may be null when it defaults to null.
+func (s *FieldDecl) inferAnnotation(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	t, err := s.Type_.Infer(s.withTypeParams(ctx), env, fresh)
+	if err != nil || !s.BlockField {
+		return t, err
+	}
+	if err := s.checkBlockField(t); err != nil {
+		return nil, err
+	}
+	if _, isNull := uncoerced(s.Value).(*Null); isNull {
+		t = hm.MakeNullable(t)
+	}
+	return t, nil
+}
+
+// checkBlockField checks that a block field, of type t, is an object type's,
+// and that it holds a function of one type. The field's signature is what
+// decides that type, not whatever is first stored in it, so its type
+// variables must be the type's (or an enclosing function's) parameters.
+func (s *FieldDecl) checkBlockField(t hm.Type) error {
+	if s.fieldOf == nil {
+		return NewInferError(fmt.Errorf(
+			"&%s is a block field, which only a type's values have: declare it directly in a type body", s.Name.Name), s)
+	}
+	var own []string
+	for tv := range t.FreeTypeVar() {
+		if !tv.IsRigid() {
+			own = append(own, tv.Unbounded().String())
+		}
+	}
+	if len(own) == 0 {
+		return nil
+	}
+	slices.Sort(own)
+	owner := s.fieldOf
+	var params []string
+	for _, p := range owner.typeParams {
+		params = append(params, writtenName(p))
+	}
+	declared := fmt.Sprintf("%s[%s]", owner.Named, strings.Join(append(params, own[0]), ", "))
+	return NewInferError(fmt.Errorf(
+		"&%s's type mentions %s, which is not a type parameter of %s: a block field holds one function, of one type; declare `type %s`, or make %s a method to have each call pick %s",
+		s.Name.Name, own[0], owner.Named, declared, s.Name.Name, own[0]), s)
+}
+
+// inferBlockFieldDefault checks the default block of a block field of type t.
+// It runs like any field default, while the object is built, and the field
+// keeps it like any other block.
+func (s *FieldDecl) inferBlockFieldDefault(ctx context.Context, env hm.Env, fresh hm.Fresher, t hm.Type) error {
+	owner := &FunctionBase{EffectName: s.fieldOf.Named}
+	want := owner.keptBlockType(t, s.Name.Name)
+	return owner.inferDefaultBlock(ctx, env, fresh, s.Name.Name, s.Value.(*BlockArg), fnTypeOf(want))
+}
+
+// keptBlockType is t, the type of the block parameter name of f, a
+// constructor, which is a block field: whatever is passed for it is stored,
+// so must be able to stand on its own.
+func (f *FunctionBase) keptBlockType(t hm.Type, name string) hm.Type {
+	eff := newParamEffect(f.fnEffects().latent, name)
+	eff.escapeWhy = fmt.Sprintf("`%s` keeps `%s` in a field", f.EffectName, name)
+	switch t := t.(type) {
+	case *hm.FunctionType:
+		return t.WithEffect(eff)
+	case hm.NullableFunctionType:
+		return hm.NullableFunctionType{Fn: t.Fn.WithEffect(eff)}
+	}
+	return t
 }
 
 // inferDirectives validates the field's directive applications. Besides
@@ -518,7 +588,7 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 	var definedType hm.Type
 	s.annotated = nil
 	if s.Type_ != nil {
-		definedType, err = s.Type_.Infer(s.withTypeParams(ctx), env, fresh)
+		definedType, err = s.inferAnnotation(ctx, env, fresh)
 		if err != nil {
 			return nil, err
 		}
@@ -556,7 +626,13 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 	if _, isBlock := s.Value.(*BlockArg); isBlock && s.IsBlockParam {
 		// A named block parameter's default block is checked with the
 		// function's signature (FunctionBase.inferBlockDefaults), like a
-		// trailing block's.
+		// trailing block's. A block field is no function's, so its is
+		// checked here.
+		if s.BlockField {
+			if err := s.inferBlockFieldDefault(ctx, env, fresh, definedType); err != nil {
+				return nil, err
+			}
+		}
 	} else if s.Value != nil {
 		// Inferred again, a function value is checked afresh against the
 		// annotation, not as the type an earlier pass handed it off as:
@@ -702,7 +778,9 @@ func (s *FieldDecl) EvalValue(ctx context.Context, scope ValueScope) (Value, err
 		// Check if this is a required (non-null) type without a value
 		// This is a runtime error - required types must have values
 		if inferredType := s.GetInferredType(); inferredType != nil {
-			if _, isNonNull := inferredType.(hm.NonNullType); isNonNull {
+			_, isNonNull := inferredType.(hm.NonNullType)
+			// A function type is non-null as it is.
+			if _, isFn := inferredType.(*hm.FunctionType); isNonNull || isFn {
 				return nil, fmt.Errorf("required field %q (type %s) has no value", s.Name.Name, inferredType)
 			}
 		}
@@ -766,9 +844,9 @@ type ObjectDecl struct {
 	// that are generic (`implements Container[a]`), by index; nil if none.
 	ImplementsArgs [][]TypeNode
 	Visibility     Visibility
-	Directives []*DirectiveApplication
-	DocString  string
-	Loc        *SourceLocation
+	Directives     []*DirectiveApplication
+	DocString      string
+	Loc            *SourceLocation
 
 	Inferred          *Type
 	ConstructorFnType *hm.FunctionType
@@ -1133,6 +1211,7 @@ func hoistStatics(ctx context.Context, instanceType *Type, block *Block, env hm.
 	meta := instanceType.MetaType()
 	// self inside a static resolves to the type-object (the statics namespace).
 	meta.SetDynamicScopeType(hm.NonNullType{Type: meta})
+	meta.methods = declaredMethods(forms)
 	metaScope := &OverlayTypeScope{primary: meta, lexical: env.(TypeScope)}
 	return hoistMembers(ctx, forms, metaScope, fresh, false)
 }
@@ -1192,21 +1271,21 @@ func (c *ObjectDecl) findNewConstructor() *NewConstructorDecl {
 	return findNewConstructorIn(c.Value)
 }
 
-// methodNames names the members the body declares as methods: those with a
-// body of their own, rather than fields.
-func (c *ObjectDecl) methodNames() map[string]bool {
-	var names map[string]bool
-	for _, form := range c.bodyFormsWithoutNew() {
+// declaredMethods returns the members forms, a type's, declare as methods:
+// those with a body of their own, rather than fields.
+func declaredMethods(forms []Node) map[string]*FunDecl {
+	var methods map[string]*FunDecl
+	for _, form := range forms {
 		switch f := form.(type) {
 		case *FieldDecl:
-			if _, ok := f.Value.(*FunDecl); ok {
-				setIn(&names, f.Name.Name, true)
+			if fd := f.funDecl(); fd != nil {
+				setIn(&methods, f.Name.Name, fd)
 			}
 		case *FunDecl:
-			setIn(&names, f.Named, true)
+			setIn(&methods, f.Named, f)
 		}
 	}
-	return names
+	return methods
 }
 
 // bodyFormsWithoutNew returns the object body forms excluding the NewConstructorDecl
@@ -1228,7 +1307,7 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 		return err
 	}
 	c.markFields(object)
-	object.methods = c.methodNames()
+	object.methods = declaredMethods(c.bodyFormsWithoutNew())
 	c.Inferred = object
 	c.SetInferredType(object)
 	if c.DocString != "" {
@@ -1249,15 +1328,7 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	headerCtx := withTypeDeclParams(ctx, object, c.TypeParams)
 
 	// Build constructor type: use explicit new() if present, otherwise derive from fields
-	newDecl := c.findNewConstructor()
-	var constructorParams []*FieldDecl
-	var constructorBlockParam *FieldDecl
-	if newDecl != nil {
-		constructorParams = newDecl.Args
-		constructorBlockParam = newDecl.BlockParam
-	} else {
-		constructorParams = c.extractConstructorParameters()
-	}
+	constructorParams, constructorBlockParam := c.constructorParams()
 	constructorType, err := c.buildConstructorType(headerCtx, env, constructorParams, constructorBlockParam, object, fresh)
 	if err != nil {
 		return err
@@ -1571,9 +1642,19 @@ func (c *ObjectDecl) validateInterfaceImplementations(objectMod *Type, env TypeS
 	return nil
 }
 
-// extractConstructorParametersAndCleanBody extracts public non-function fields and private
-// required fields (no default) as constructor parameters and returns the filtered forms that
-// should be evaluated in the object body
+// constructorParams returns the constructor's parameters, and its trailing
+// block, if any: an explicit new()'s, or else the fields callers set, of which
+// the last block field is the trailing block, as in any parameter list.
+func (c *ObjectDecl) constructorParams() (params []*FieldDecl, block *FieldDecl) {
+	if newDecl := c.findNewConstructor(); newDecl != nil {
+		return newDecl.Args, newDecl.BlockParam
+	}
+	return splitBlockParams(c.extractConstructorParameters())
+}
+
+// extractConstructorParameters returns the fields that are the implicit
+// constructor's parameters: the public ones, and the private ones that are
+// required (they have no default).
 func (c *ObjectDecl) extractConstructorParameters() []*FieldDecl {
 	var params []*FieldDecl
 
@@ -1640,25 +1721,43 @@ func (c *ObjectDecl) buildConstructorType(ctx context.Context, env hm.Env, param
 	argsRec.Required = requiredVarParams(params)
 	markBlockParams(argsRec, params, blockParam)
 
+	ctor := c.ctorEffects(params, blockParam)
+	for i, p := range params {
+		if p.BlockField {
+			t, _ := argsRec.Fields[i].Value.Type()
+			argsRec.Fields[i].Value = hm.NewScheme(nil, ctor.keptBlockType(t, p.Name.Name))
+		}
+	}
+
 	constructorType := hm.NewFnType(argsRec, hm.NonNullType{Type: objectType.selfInstance()})
 	if blockParam != nil {
-		blockParamType, err := blockParam.Type_.Infer(signatureCtx, env, fresh)
+		var blockParamType hm.Type
+		if blockParam.BlockField {
+			// It is a field too: declared as the other parameters are.
+			blockParamType, err = blockParam.DeclareSignature(signatureCtx, argEnv, fresh)
+			blockParam.declaredType = blockParamType
+			objectType.keepWeakCells(blockParam)
+			blockParamType = ctor.keptBlockType(blockParamType, blockParam.Name.Name)
+		} else {
+			blockParamType, err = blockParam.Type_.Infer(signatureCtx, env, fresh)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("%s Constructor.Declare block parameter: %w", objectType.Named, err)
 		}
-		blockType, ok := blockParamType.(*hm.FunctionType)
-		if !ok {
+		// One defaulting to null is a function that may be null; that
+		// callers may leave it out says so.
+		blockType := fnTypeOf(blockParamType)
+		if blockType == nil {
 			return nil, fmt.Errorf("%s Constructor.Declare: block parameter must be a function type, got %T", objectType.Named, blockParamType)
 		}
 		constructorType.SetBlock(blockType)
 		constructorType.SetBlockOptional(blockParam.Value != nil)
 	}
-	ctor := c.ctorEffects(params, blockParam)
 	constructorType.SetEffect(ctor.fnEffects().latent)
 	if c.findNewConstructor() != nil {
 		// An explicit new()'s function-typed parameters are effect
-		// variables. The implicit constructor's parameters are fields:
-		// passing a closure for one stores it, so it escapes.
+		// variables. The implicit constructor's parameters are fields, so
+		// it keeps what's passed for them (see keptBlockType).
 		ctor.attachParamEffects(argsRec, constructorType.Block())
 	}
 	if objectType.IsGeneric() {
@@ -1792,23 +1891,21 @@ func (c *ObjectDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 		}
 
 		// Find explicit new() or derive constructor from fields
-		newDecl := c.findNewConstructor()
-		var constructorParams []*FieldDecl
-		var constructorBlockParam *FieldDecl
+		constructorParams, constructorBlockParam := c.constructorParams()
 		var newBody *Block
-		if newDecl != nil {
-			constructorParams = newDecl.Args
-			constructorBlockParam = newDecl.BlockParam
+		if newDecl := c.findNewConstructor(); newDecl != nil {
 			newBody = newDecl.BodyBlock
-		} else {
-			constructorParams = c.extractConstructorParameters()
 		}
 
 		var blockParamName string
+		var blockField *FieldDecl
 		var defaultBlock *BlockArg
 		if constructorBlockParam != nil {
 			blockParamName = constructorBlockParam.Name.Name
 			defaultBlock, _ = constructorBlockParam.Value.(*BlockArg)
+			if constructorBlockParam.BlockField {
+				blockField = constructorBlockParam
+			}
 		}
 
 		// Create a constructor function that evaluates the object body when called
@@ -1818,6 +1915,7 @@ func (c *ObjectDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 			Parameters:      constructorParams,
 			BlockParamName:  blockParamName,
 			DefaultBlock:    defaultBlock,
+			BlockField:      blockField,
 			ObjectType:      c.Inferred,
 			ObjectBodyForms: c.bodyFormsWithoutNew(),
 			FnType:          c.ConstructorFnType,
@@ -2180,6 +2278,7 @@ func (s *ScalarDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 
 	s.Inferred = scalarType
 	s.SetInferredType(scalarType)
+	scalarType.methods = declaredMethods(formsWithoutNew(s.Value))
 
 	if s.DocString != "" {
 		mod.SetDocString(s.Name.Name, s.DocString)
@@ -2430,9 +2529,9 @@ type InterfaceDecl struct {
 	Implements     []*Symbol
 	ImplementsArgs [][]TypeNode
 	Visibility     Visibility
-	Directives []*DirectiveApplication
-	DocString  string
-	Loc        *SourceLocation
+	Directives     []*DirectiveApplication
+	DocString      string
+	Loc            *SourceLocation
 
 	Inferred *Type
 }

@@ -1,4 +1,4 @@
-[1m[31mError:[0m Box can't be covariant in a: field take(x: a): String! consumes it, and only a method can be sealed against reassignment: take holds data, not the type's own code
+[1m[31mError:[0m Box can't be covariant in a: field take(x: a): String! consumes it, and the function take holds is each value's own; only a method, the type's own code, may
   [2m[34m--> errors/variance_field_pinned_by_method.dang:6:10[0m
  [2m    |[0m
  [2m  4 | let takeAny[a](x: a): String! { "any" }[0m

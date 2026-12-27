@@ -1,0 +1,6 @@
+# A block field's default is a block, as a block parameter's is, or null.
+let double(x: Int!): Int! { x * 2 }
+
+type Box {
+  &twice(x: Int!): Int! = &double
+}
