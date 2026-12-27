@@ -79,7 +79,7 @@ func TestFormatPublicTypeShapeShowsBlockFields(t *testing.T) {
 }`)
 	handler, ok := typeScope.NamedType("Handler")
 	require.True(t, ok)
-	require.Equal(t, `type Handler {
+	require.Equal(t, `type Handler[+m] {
   event: String!
   &decode(e: String!, n: Int): m
   &fail(why: String!): m = null

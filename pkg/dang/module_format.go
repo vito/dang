@@ -10,7 +10,8 @@ import (
 // FormatPublicTypeShape formats the public, semantic shape of a type module.
 // It is intentionally not source-preserving: method bodies, private fields, and
 // non-semantic layout are omitted. Field order follows the module's definition
-// order.
+// order. A generic type's parameters are marked with how they vary, `type
+// Box[+a]`, whether or not the declaration marks them.
 func FormatPublicTypeShape(mod *Type) string {
 	if mod == nil {
 		return ""
@@ -36,6 +37,7 @@ func FormatPublicTypeShape(mod *Type) string {
 	b.WriteString(keyword)
 	b.WriteString(" ")
 	b.WriteString(mod.Name())
+	b.WriteString(mod.variantTypeParams())
 
 	if mod.Kind == ObjectKind || mod.Kind == InterfaceKind {
 		if interfaces := publicShapeInterfaceNames(mod); len(interfaces) > 0 {

@@ -231,6 +231,9 @@ func (r *replComponent) typeCommand(e *replEntry, args []string) {
 		e.writeLogLine(errorStyle.Render("unexpected parse result"))
 		return
 	}
+	// Whether or not the name alone is an expression: constructing a value
+	// may take more.
+	defer r.writeVariance(e, strings.TrimSpace(expr))
 	ctx := r.ctx
 	if block, ok := node.(*dang.FileBlock); ok && len(block.Forms) > 0 {
 		// The expression's value is the one asked about, not dropped.
@@ -264,6 +267,20 @@ func (r *replComponent) typeCommand(e *replEntry, args []string) {
 					e.writeLogLine(dimStyle.Render(fmt.Sprintf("Scheme: %s", schemeStr)))
 				}
 			}
+		}
+	}
+}
+
+// writeVariance says how the generic type name was inferred to vary, and
+// why.
+func (r *replComponent) writeVariance(e *replEntry, name string) {
+	named, found := r.typeScope.NamedType(name)
+	if !found {
+		return
+	}
+	if t, ok := named.(*dang.Type); ok {
+		for _, note := range t.VarianceNotes() {
+			e.writeLogLine(dimStyle.Render(fmt.Sprintf("Variance: %s", note)))
 		}
 	}
 }

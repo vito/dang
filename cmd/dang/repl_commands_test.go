@@ -33,6 +33,35 @@ func TestTypeCommandShowsBounds(t *testing.T) {
 	require.NotContains(t, typeOf("[]"), "forall")
 }
 
+func TestTypeCommandShowsVariance(t *testing.T) {
+	s := newTestReplSession(t)
+	enter := func(src string) {
+		t.Helper()
+		_, err := s.enter(src)
+		require.NoError(t, err)
+	}
+	enter("type Box[a] { value: a }")
+	enter("type Wrap[a, b] { box: Box[a]! }")
+
+	r := &replComponent{ctx: context.Background(), typeScope: s.typeScope}
+	typeOf := func(expr string) string {
+		e := newReplEntry(":type " + expr)
+		r.typeCommand(e, []string{expr})
+		return e.logs.String()
+	}
+	require.Contains(t, typeOf("Box"), "Variance: covariant in a: `value` produces it")
+	require.Contains(t, typeOf("Wrap"), "Variance: covariant in a: `box` produces it")
+	require.Contains(t, typeOf("Wrap"), "Variance: invariant in b: nothing it holds uses it")
+
+	// Declaring Box again declares another type: what was made of the first
+	// is as it was, and what is made of the second varies as that does.
+	enter("type Box[a] { value: a\n &check(x: a): Boolean! }")
+	enter("type Rewrap[a] { box: Box[a]! }")
+	require.Contains(t, typeOf("Box"), "Variance: invariant in a: `value` produces it and `check` consumes it")
+	require.Contains(t, typeOf("Wrap"), "Variance: covariant in a: `box` produces it")
+	require.Contains(t, typeOf("Rewrap"), "Variance: invariant in a: `box` holds it in Box[a], which is invariant in a")
+}
+
 func TestTypeCommandShowsWeakBounds(t *testing.T) {
 	s := newTestReplSession(t)
 	_, err := s.enter("let xs = []")
