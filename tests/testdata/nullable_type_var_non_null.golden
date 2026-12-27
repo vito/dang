@@ -1,0 +1,9 @@
+[1m[31mError:[0m syntax error: unexpected '!'
+  [2m[34m--> errors/nullable_type_var_non_null.dang:2:10[0m
+ [2m    |[0m
+ [2m  1 | # An a? may be null, so it takes no `!`: write a!.[0m
+ [2m[34m[1m  2 | [0mopt(x: a?!): Boolean! { true }
+[2m                [31m^[0m
+ [2m  3 | [0m
+ [2m    |[0m
+

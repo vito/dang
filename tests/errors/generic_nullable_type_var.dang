@@ -1,0 +1,62 @@
+# `a?` may be null whatever a is, so it isn't an a, an a! or what the caller
+# picks for a.
+opt(x: a? = null): a? { x }
+
+orElse(x: a?, y: a): a { x ?? y }
+
+let result: Int! = opt(1)
+
+# the second use is still an a, which null isn't for an Int!
+let second: Int! = orElse(1, null)
+
+asPlain(x: a?): a { x }
+
+asNonNull(x: a?): a! { x }
+
+inList(x: a?): [a]! { [x] }
+
+listOf(xs: [a?]!): [a]! { xs }
+
+inRecord(x: a?): {{v: a}}! { {{v: x}} }
+
+local(x: a?): a {
+  let y: a = x
+  y
+}
+
+throughBlock(x: a, &f(x: a?): a): a { f(x) }
+
+let n: Int! = throughBlock(1) { x => x }
+
+# a null default doesn't make a plain result nullable
+defaulted(x: a = null): a { x }
+
+larger[a: Ordered](x: a!, y: a?): Boolean! { y > x }
+
+# a second use that may be null makes a nullable, before or after the a?
+type Span[a, b] {
+  from: a
+  to: b
+}
+
+restLast(
+  r: {{first: {{got: a?}}!, rest: {{got: a?, other: a}}!}}!,
+): a { r.rest.other }
+
+restFirst(
+  r: {{rest: {{got: a?, other: a}}!, then: {{got: a?}}!}}!,
+): a { r.rest.other }
+
+ends(s: Span[a, a]!): [a]! { [s.from, s.to] }
+
+let maybe: Int = null
+
+let last: Int! = restLast(
+  {{first: {{got: maybe}}, rest: {{got: maybe, other: maybe}}}},
+)
+
+let first: Int! = restFirst(
+  {{rest: {{got: maybe, other: maybe}}, then: {{got: maybe}}}},
+)
+
+let nullEnds: [Int!]! = ends(Span(null, 10))

@@ -164,6 +164,8 @@ type varianceUse struct {
 	// captured is set for a use by a type that captures the parameter (see
 	// captures.go), whose members may use it in any way.
 	captured bool
+	// nullable is set for a use written `a?`.
+	nullable bool
 }
 
 func (u *varianceUse) explain(declared hm.Variance) string {
@@ -231,7 +233,9 @@ func walkVarianceAt(t hm.Type, start hm.Variance, at func(origin *Type, i int) (
 				done = true
 			}
 		case hm.NullableTypeVariable:
-			walk(v.TypeVariable, pos, inside)
+			if !visit(v.TypeVariable, varianceUse{pos: pos, inside: inside, nullable: true}) {
+				done = true
+			}
 		case hm.NonNullType:
 			walk(v.Type, pos, inside)
 		case ListType:
@@ -319,17 +323,7 @@ func walkVarianceAt(t hm.Type, start hm.Variance, at func(origin *Type, i int) (
 // it too; one in a contravariant argument is any supertype, likewise. One
 // held invariantly anywhere is exactly what o says.
 func checkPatternVariance(pattern hm.Type, pmod, origin *Type, erased hm.Type, vars []hm.TypeVariable, o hm.Type) error {
-	om, ok := unwrapNonNull(o).(*Type)
-	if !ok || om.origin == nil {
-		return nil
-	}
-	var super *Type
-	for _, s := range appliedSupertypesOf(unwrapNonNull(erased)) {
-		if s.origin == om.origin {
-			super = s
-			break
-		}
-	}
+	om, super := operandSuper(erased, o)
 	if super == nil {
 		return nil
 	}
@@ -365,6 +359,112 @@ func checkPatternVariance(pattern hm.Type, pmod, origin *Type, erased hm.Type, v
 		}
 		return fmt.Errorf("pattern %s can't be told apart from other %s values: %s is %s, so a %s may hold a %s whose %s is any %s of %s, and values don't carry their type arguments; %s would have to be %s in %s too, but is %s (%s)",
 			pattern, origin, om.origin, varianceIn(om.origin), o, origin, param, kin, want, origin, need, param, hm.VarianceAt(origin.variances, i), origin.explainVariance(i))
+	}
+	return nil
+}
+
+// operandSuper returns the instance the operand option o is, and the one of
+// the same generic type that erased, a pattern's origin applied to variables,
+// has among its supertypes: Source[v] for Const[v] on a Source[Int!]. They are
+// nil when there is none.
+func operandSuper(erased, o hm.Type) (om, super *Type) {
+	om, ok := unwrapNonNull(o).(*Type)
+	if !ok || om.origin == nil {
+		return nil, nil
+	}
+	for _, s := range appliedSupertypesOf(unwrapNonNull(erased)) {
+		if s.origin == om.origin {
+			return om, s
+		}
+	}
+	return nil, nil
+}
+
+// nullableReadings are the two instances of origin that differ in whether the
+// argument of its parameter param is nullable, both of which values of an
+// operand option may be (see eitherNullability).
+type nullableReadings struct {
+	param             int
+	super             *Type
+	nonNull, nullable hm.Type
+}
+
+// eitherNullability finds the parameters of origin that a value of the operand
+// option o may have a nullable or a non-null argument for, o's type not saying
+// which: with `Slot[a] implements Source[a?]`, a Slot[Int] and a Slot[Int!]
+// are both a Source[Int]. subs is what o says of vars, the variables origin's
+// parameters are in erased. A pattern on origin must take values of both.
+func eitherNullability(origin *Type, erased hm.Type, vars []hm.TypeVariable, subs hm.Subs, o hm.Type) []nullableReadings {
+	_, super := operandSuper(erased, o)
+	if super == nil {
+		return nil
+	}
+	var found []nullableReadings
+	for i, v := range vars {
+		bound, ok := subs[v]
+		if !ok || !slices.ContainsFunc(super.typeArgs, func(a hm.Type) bool { return writesNullable(a, v) }) {
+			continue
+		}
+		read := func(arg hm.Type) (hm.Type, bool) {
+			args := make([]hm.Type, len(vars))
+			for j, w := range vars {
+				args[j] = w.Apply(subs).(hm.Type)
+			}
+			args[i] = arg
+			t := hm.NonNullType{Type: origin.Instantiate(args)}
+			_, err := hm.AssignableUncommitted(t, o)
+			return t, err == nil
+		}
+		nonNull, mayBeNonNull := read(hm.NonNull(bound))
+		nullable, mayBeNullable := read(hm.Nullable(bound))
+		if mayBeNonNull && mayBeNullable {
+			found = append(found, nullableReadings{param: i, super: super, nonNull: nonNull, nullable: nullable})
+		}
+	}
+	return found
+}
+
+// writesNullable reports whether v is written `v?` anywhere in t.
+func writesNullable(t hm.Type, v hm.TypeVariable) bool {
+	found := false
+	variancePositions(t, v, hm.Covariant, func(u varianceUse) bool {
+		found = u.nullable
+		return !found
+	})
+	return found
+}
+
+// checkPatternNullability rejects a pattern on an instance of origin that
+// doesn't take both of the instances eitherNullability finds: only one that
+// varies in the parameter can.
+func checkPatternNullability(pattern hm.Type, pmod, origin *Type, erased hm.Type, vars []hm.TypeVariable, subs hm.Subs, o hm.Type) error {
+	written := hm.NewSubs()
+	for i, v := range vars {
+		written.Add(v, origin.typeParams[i])
+	}
+	takes := func(t hm.Type) bool {
+		_, err := hm.AssignableUncommitted(unwrapNonNull(t), pmod)
+		return err == nil
+	}
+	for _, r := range eitherNullability(origin, erased, vars, subs, o) {
+		if takes(r.nonNull) && takes(r.nullable) {
+			continue
+		}
+		param := origin.typeParams[r.param]
+		var hint string
+		switch hm.VarianceAt(origin.variances, r.param) {
+		case hm.Covariant:
+			hint = fmt.Sprintf("match %s, which takes both", r.nullable)
+		case hm.Contravariant:
+			hint = fmt.Sprintf("match %s, which takes both", r.nonNull)
+		default:
+			hint = fmt.Sprintf("only a pattern on a type that varies in %s could take both, and %s is invariant", param, origin)
+			if e := origin.explainVariance(r.param); e != "" {
+				hint += " (" + e + ")"
+			}
+		}
+		return fmt.Errorf("pattern %s can't be told apart from other %s values: %s implements %s, so a %s may hold a %s or a %s, and values don't carry their type arguments; %s",
+			pattern, origin, origin, r.super.Apply(written), o, unwrapNonNull(r.nonNull), unwrapNonNull(r.nullable), hint)
 	}
 	return nil
 }

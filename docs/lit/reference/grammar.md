@@ -68,12 +68,15 @@ AppliedType  := NamedType '[' (Type Sep)* Type? ']'   # generic application, e.g
 NamedType    := (NamedType '.')? UpperIdent     # qualifier is itself a NamedType
 ListType     := '[' Type ']'                    # shorthand for List[...]
 ObjectType   := '{{' (ObjectTypeField Sep)* ObjectTypeField? '}}'
-TypeVariable := [a-z]                           # single lowercase letter
+TypeVariable := [a-z] ('?' !'!')?               # single lowercase letter; a? is an a or null
 ```
 
 > `[a]` is shorthand for `List[a]`. `Map[a]` is a string-keyed map of `a` values.
 > A `type`, `interface` or `union` declaring type parameters takes arguments
 > the same way: `Box[Int!]` (see [#generics]).
+> Only a type variable takes a `?` (see [#optional-type-variable]): any other
+> type is nullable as written, so `Int?` and `[a]?` are syntax errors, and so is
+> `a?!`.
 
 A function or method declaration may list its type parameters right after
 its name (see [#type-params]), and a `type`, `interface` or `union`
@@ -102,9 +105,10 @@ let tags: Map[[String!]!]! = ["fruit": ["apple"], "veg": []]
 let origin: {{x: Int!, y: Int!}}! = {{x: 0, y: 0}}
 let viewer: Demo.User = null
 pick(first: a, second: a): a { first }
+opt(x: a? = null): a? { x }
 largest[a: Ordered](xs: [a!]!): a { xs.sort(descending: true)[0] }
 
-[grid.length, tags["fruit"]!.length, origin.x, pick(1, 2), largest([2, 7, 3])]
+[grid.length, tags["fruit"]!.length, origin.x, pick(1, 2), opt(4), largest([2, 7, 3])]
 ```
 
 ## Lexical

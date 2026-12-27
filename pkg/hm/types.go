@@ -314,7 +314,8 @@ func Nullable(t Type) Type { return makeNullable(t) }
 // So is a variable written bare somewhere in a Composite type's parts (the a
 // of `{{v: a}}`, or of `{{vs: [a]!}}`): those are invariant too, and a
 // nullable a would make the part a type no value of a non-null one fits. A
-// part written `a!` still counts, as anywhere else.
+// part written `a!` still counts, as anywhere else, and one written `a?` says
+// nothing either way.
 func NonNullVars(t Type) TypeVarSet {
 	set := TypeVarSet{}
 	applied := TypeVarSet{}
@@ -342,9 +343,7 @@ func NonNullVars(t Type) TypeVarSet {
 				applied.Add(v)
 			}
 		case NullableTypeVariable:
-			if invariant {
-				applied.Add(v.TypeVariable)
-			}
+			// a? is the same type whether or not a is nullable.
 		case NonNullType:
 			if tv, ok := v.Type.(TypeVariable); ok {
 				set.Add(tv)

@@ -1,0 +1,397 @@
+# `a?` is an a or null, whatever a is. It makes nothing of the same signature's
+# other a's nullable.
+
+# as a parameter and a result
+opt(x: a? = null): a? { x }
+
+assert { opt == null }
+assert { opt(null) == null }
+assert { opt(1) == 1 }
+
+let some: Int = 1
+let maybe: Int = null
+
+assert { opt(some) == 1 }
+assert { opt(maybe) == null }
+
+# leaving it out says nothing of a, so what's wanted picks it
+let wanted: String = opt
+assert { wanted == null }
+
+# a second use of a is still what the caller passes for it: non-null here
+orElse(x: a?, y: a): a { x ?? y }
+
+let filled: Int! = orElse(maybe, 4)
+assert { filled + 1 == 5 }
+let first: Int! = orElse(some, 4)
+assert { first == 1 }
+let nullFirst: Int! = orElse(null, 4)
+assert { nullFirst == 4 }
+
+# and may itself be nullable
+let both: Int = orElse(maybe, maybe)
+assert { both == null }
+
+keep(x: a, y: a? = null): a { x }
+
+let omitted: Int! = keep(1)
+let explicit: Int! = keep(1, null)
+let passed: Int! = keep(1, maybe)
+let named: Int! = keep(y: some, x: 1)
+assert { omitted + explicit + passed + named == 4 }
+assert { keep(maybe, 1) == null }
+
+# `= null` on a plain a is an a? to the body as well
+shorthand(x: a = null): a? { x }
+
+assert { shorthand == null }
+assert { shorthand(null) == null }
+assert { shorthand(2) == 2 }
+
+# a nullable result of non-null elements
+firstOf(xs: [a]!): a? { if (xs.length > 0) { xs[0] } else { null } }
+
+let ints: [Int!]! = [7, 8]
+let head: Int = firstOf(ints)
+assert { head == 7 }
+assert { firstOf([] :: [Int!]!) == null }
+assert { firstOf([maybe, 1]) == null }
+
+search(xs: [a]!, &pred(x: a): Boolean!): a? {
+  xs.each { x => if (pred(x)) { return x } }
+  null
+}
+
+assert { search(ints) { x => x > 7 } == 8 }
+assert { search(ints) { x => x > 8 } == null }
+
+# nested in lists, maps and records
+wrap(x: a?): [a?]! { [x, null] }
+
+assert { wrap(1) == [1, null] }
+assert { wrap(maybe) == [null, null] }
+
+compacted(xs: [a?]!): [a!]! { xs.compact }
+
+let whole: [Int!]! = compacted([some, null, 5])
+assert { whole == [1, 5] }
+assert { whole.map { x => x + 1 } == [2, 6] }
+
+flat(xs: [[a?]!]!): [a?]! { xs.flatMap { x => x } }
+
+assert { flat([[1, null], [2]]) == [1, null, 2] }
+
+lookup(m: Map[a?]!, k: String!, other: a): a { m[k] ?? other }
+
+let gaps: Map[Int]! = ["a": 1, "b": null]
+let found: Int! = lookup(gaps, "a", 9)
+let missing: Int! = lookup(gaps, "b", 9)
+assert { [found, missing] == [1, 9] }
+
+record(x: a?): {{got: a?, all: [a?]!}}! {
+  {{got: x, all: [x]}}
+}
+
+assert { record(3).got == 3 }
+assert { record(maybe).all == [null] }
+
+# a second use in the same record says what a is, before or after
+gotFirst(r: {{got: a?, other: a}}!): a { r.got ?? r.other }
+
+gotLast(r: {{all: a, got: a?}}!): a { r.got ?? r.all }
+
+assert { gotFirst({{got: maybe, other: maybe}}) == null }
+assert { gotLast({{all: maybe, got: maybe}}) == null }
+let firstOther: Int! = gotFirst({{got: maybe, other: 4}})
+let lastAll: Int! = gotLast({{all: 5, got: maybe}})
+assert { [firstOther, lastAll] == [4, 5] }
+
+# or in another part of it, on either side
+restLast(
+  r: {{first: {{got: a?}}!, rest: {{got: a?, other: a}}!}}!,
+): a { r.first.got ?? r.rest.other }
+
+restFirst(
+  r: {{rest: {{got: a?, other: a}}!, then: {{got: a?}}!}}!,
+): a { r.then.got ?? r.rest.other }
+
+assert {
+  restLast({{first: {{got: maybe}}, rest: {{got: maybe, other: maybe}}}}) == null
+}
+assert {
+  restFirst({{rest: {{got: maybe, other: maybe}}, then: {{got: maybe}}}}) == null
+}
+let lastRest: Int! = restLast(
+  {{first: {{got: maybe}}, rest: {{got: maybe, other: 6}}}},
+)
+let firstRest: Int! = restFirst(
+  {{rest: {{got: maybe, other: 7}}, then: {{got: maybe}}}},
+)
+assert { [lastRest, firstRest] == [6, 7] }
+
+# where every use is an a?, nothing makes a nullable
+bothMaybe(r: {{first: {{got: a?}}!, then: a?}}!): [a!]! {
+  [r.first.got, r.then].compact
+}
+
+let known: [Int!]! = bothMaybe({{first: {{got: maybe}}, then: some}})
+assert { known == [1] }
+
+# a null for a plain a still makes it nullable for the uses after it
+type Span[a, b] {
+  from: a
+  to: b
+}
+
+interface Ends[a, b] {
+  from: a
+  to: b
+}
+
+type Stretch[a, b] implements Ends[a, b] {
+  from: a
+  to: b
+}
+
+ends(s: Span[a, a]!): [a]! { [s.from, s.to] }
+
+allEnds(ss: [Span[a, a]!]!): [a]! { ss.flatMap { s => [s.from, s.to] } }
+
+endsOf(s: Ends[a, a]!): [a]! { [s.from, s.to] }
+
+# and so does one that may be null
+defaultEnds(x: a = null, y: a): Int! { ends(Span(x, y)).length }
+
+let nullSpan = Span(null, 10)
+let direct: [Int]! = ends(Span(null, 10))
+assert { direct == [null, 10] }
+assert { ends(nullSpan) == [null, 10] }
+assert { allEnds([Span(null, 10)]) == [null, 10] }
+assert { endsOf(Stretch(null, 10)) == [null, 10] }
+assert { defaultEnds(null, 10) == 2 }
+
+# with an a? there, the null says nothing of a
+spanOr(s: Span[a?, a]!): a { s.from ?? s.to }
+
+let spanned: Int! = spanOr(Span(null, 10))
+assert { spanned == 10 }
+assert { spanOr(Span(maybe, maybe)) == null }
+assert { spanOr(Span(null, maybe)) == null }
+
+# beside an a!, a bare a is nullable whatever holds an a?
+nulled(x: a!, y: a?, ys: [a?]!, r: {{v: a?}}!): a { null }
+
+let nothing: Int = nulled(1, maybe, [maybe], {{v: maybe}})
+assert { nothing == null }
+
+# in a block's parameters and result
+mapAll(xs: [a?]!, &f(x: a?): b?): [b?]! { xs.map { x => f(x) } }
+
+let doubled = mapAll([some, null]) { x => if (x != null) { x * 2 } }
+assert { doubled == [2, null] }
+
+given(x: a, &f(x: a?): a): a { f(null) ?? x }
+
+let fallback: Int! = given(3) { x => x ?? 7 }
+assert { fallback == 7 }
+
+# in a generic type's argument, where other arguments say what a is: exactly
+# that, and only null makes it nullable
+type Box[a] {
+  value: a
+}
+
+type Cell[a] {
+  value: a
+
+  &takes(x: a): Boolean!
+}
+
+boxOr(b: Box[a?]!, y: a): a { b.value ?? y }
+
+boxOrBox(b: Box[a?]!, c: Box[a]!): a { b.value ?? c.value }
+
+cellOr(b: Cell[a?]!, y: a): a { b.value ?? y }
+
+orCompute(b: Box[a?]!, &f: a): a { b.value ?? f }
+
+let emptyBox: Box[Int]! = Box(null)
+let fullBox: Box[Int!]! = Box(1)
+let emptyCell: Cell[Int]! = Cell(null) { x => x == null }
+
+let boxed: [Int!]! = [
+  boxOr(emptyBox, 2),
+  boxOr(y: 3, b: emptyBox),
+  boxOr(fullBox, 4),
+  boxOrBox(emptyBox, fullBox),
+  boxOrBox(c: fullBox, b: emptyBox),
+  cellOr(emptyCell, 5),
+  cellOr(y: 6, b: emptyCell),
+  orCompute(emptyBox) { 7 },
+]
+assert { boxed == [2, 3, 1, 1, 1, 5, 6, 7] }
+assert { [boxOr(emptyBox, null), boxOr(emptyBox, maybe)] == [null, null] }
+assert { boxOrBox(emptyBox, emptyBox) == null }
+assert { cellOr(y: null, b: emptyCell) == null }
+
+# a function has types of its own, so one that may return null makes a nullable
+giveNull: Int { null }
+
+assert { orCompute(emptyBox, f: &giveNull) == null }
+
+# the bound is on a, so what is left without the nulls has it
+total[a: Numeric](xs: [a?]!): a! { xs.compact.sum }
+
+best[a: Ordered](x: a!, y: a? = null): a! {
+  if (y != null and y > x) { y } else { x }
+}
+
+assert { total([some, null, 5]) == 6 }
+assert { total([1.5, null]) == 1.5 }
+assert { [best(2), best(2, null), best(2, 3)] == [2, 2, 3] }
+
+# a reference has the same meaning
+let ref = &opt
+assert { ref(1) == 1 }
+assert { ref(null) == null }
+
+let orElseRef = &orElse
+let fromRef: Int! = orElseRef(maybe, 6)
+assert { fromRef == 6 }
+
+# locals and fields
+type History[a] {
+  current: a
+  previous: a? = null
+
+  push(x: a): History[a]! { History(x, current) }
+
+  back: a { previous ?? current }
+
+  all: [a!]! {
+    let seen: [a?]! = [previous, current]
+    seen.compact
+  }
+}
+
+let start: History[Int!]! = History(1)
+assert { start.previous == null }
+let next = start.push(2)
+let now: Int! = next.current
+assert { now == 2 }
+assert { next.previous == 1 }
+let back: Int! = next.back
+assert { back == 1 }
+assert { [start.all, next.all] == [[1], [1, 2]] }
+
+# an interface's a? is implemented as one, by a generic type or a concrete one
+interface Cursor[a] {
+  next: a?
+  or(x: a?, y: a): a
+}
+
+type Fixed[t] implements Cursor[t] {
+  held: t
+
+  next: t? { null }
+
+  or(x: t?, y: t): t { x ?? y }
+}
+
+type Ones implements Cursor[Int!] {
+  next: Int { 1 }
+
+  or(x: Int, y: Int!): Int! { x ?? y }
+}
+
+let cursors: [Cursor[Int!]!]! = [Fixed(1), Ones]
+assert { cursors.map { c => c.next } == [null, 1] }
+let ors: [Int!]! = cursors.map { c => c.or(null, 5) }
+assert { ors == [5, 5] }
+
+# a value read through an interface for an a? records the interface's types
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+interface Source[+s] {
+  items: [s]!
+}
+
+type Slot[a] implements Source[a?] {
+  held: a
+
+  items: [a?]! { [held, null] }
+}
+
+let cats: Slot[Cat!]! = Slot(Cat("Tom"))
+let animals: Source[Animal]! = cats
+let kind = case (animals.items) {
+  l: [Cat]! => "cats"
+  else => "animals"
+}
+assert { kind == "animals" }
+
+# a Source[Int] may be a Slot[Int] or a Slot[Int!], so a pattern on Slot takes
+# both, whether it says so or leaves its argument out
+let slots: [Source[Int]!]! = [Slot(null) :: Slot[Int]!, Slot(3) :: Slot[Int!]!]
+assert {
+  slots.map { s =>
+    case (s) {
+      t: Slot[Int]! => t.held ?? 0
+      else => -1
+    }
+  } == [0, 3]
+}
+assert {
+  slots.map { s =>
+    case (s) {
+      t: Slot! => t.held ?? 0
+      else => -1
+    }
+  } == [0, 3]
+}
+
+# another use of the parameter says which
+interface Pair[+s, +t] {
+  left: s
+  right: t
+}
+
+type Same[a] implements Pair[a?, a] {
+  held: a
+
+  left: a? { null }
+
+  right: a { held }
+}
+
+let same: Pair[Int, Int!]! = Same(1) :: Same[Int!]!
+let right: Int! = case (same) {
+  s: Same! => s.held + 1
+  else => 0
+}
+assert { right == 2 }
+
+# a type consuming its parameter is matched without the null
+interface Sink[-s] {
+  put(x: s): Boolean!
+}
+
+type Check[a] implements Sink[a?] {
+  &check(x: a): Boolean!
+
+  put(x: a?): Boolean! { if (x != null) { check(x) } else { false } }
+}
+
+let positive: Check[Int!]! = Check { x => x > 0 }
+let sink: Sink[Int]! = positive
+let sunk = case (sink) {
+  c: Check! => c.check(1)
+  else => false
+}
+assert { [sunk, sink.put(null), sink.put(2)] == [true, false, true] }

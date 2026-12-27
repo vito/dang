@@ -1,0 +1,34 @@
+# What an interface says is an a can't be implemented as an a?, nor an a?
+# argument as an a.
+interface Source[a] {
+  get: a
+  put(x: a?): Boolean!
+}
+
+type Gives[b] implements Source[b] {
+  held: b
+
+  get: b? { held }
+
+  put(x: b?): Boolean! { true }
+}
+
+type Takes[b] implements Source[b] {
+  held: b
+
+  get: b { held }
+
+  put(x: b): Boolean! { true }
+}
+
+# implementing it for an a? is no Source of an Int!
+type Loose[b] implements Source[b?] {
+  held: b
+
+  get: b? { held }
+
+  put(x: b?): Boolean! { true }
+}
+
+let loose: Loose[Int!]! = Loose(1)
+let source: Source[Int!]! = loose

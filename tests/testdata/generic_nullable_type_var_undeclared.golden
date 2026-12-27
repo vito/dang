@@ -1,0 +1,9 @@
+[1m[31mError:[0m type variable a is not declared: add it to opt's type parameters, `opt[b, a]`
+  [2m[34m--> errors/generic_nullable_type_var_undeclared.dang:2:5[0m
+ [2m    |[0m
+ [2m  1 | # An a? is a use of a, which a type parameter list has to declare.[0m
+ [2m[34m[1m  2 | [0mopt[b](x: a?, y: b): b { y }
+[2m           [31m^[0m
+ [2m  3 | [0m
+ [2m    |[0m
+

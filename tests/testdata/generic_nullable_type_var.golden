@@ -1,0 +1,182 @@
+14 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use Int as Int!
+  [2m[34m--> errors/generic_nullable_type_var.dang:7:20[0m
+ [2m    |[0m
+ [2m  5 | orElse(x: a?, y: a): a { x ?? y }[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0mlet result: Int! = opt(1)
+[2m                          [31m^^^^^^[0m
+ [2m  8 | [0m
+ [2m  9 | # the second use is still an a, which null isn't for an Int![0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use Int as Int!
+  [2m[34m--> errors/generic_nullable_type_var.dang:10:20[0m
+ [2m    |[0m
+ [2m  8 | [0m
+ [2m  9 | # the second use is still an a, which null isn't for an Int![0m
+ [2m[34m[1m 10 | [0mlet second: Int! = orElse(1, null)
+[2m                          [31m^^^^^^^^^^^^^^^[0m
+ [2m 11 | [0m
+ [2m 12 | asPlain(x: a?): a { x }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m block argument body may be null (Int), but must not be: supply a default with ??; a is Int! here, from argument "x"
+  [2m[34m--> errors/generic_nullable_type_var.dang:29:31[0m
+ [2m    |[0m
+ [2m 27 | throughBlock(x: a, &f(x: a?): a): a { f(x) }[0m
+ [2m 28 | [0m
+ [2m[34m[1m 29 | [0mlet n: Int! = throughBlock(1) { x => x }
+[2m                                     [31m^^^^^^^^^^[0m
+ [2m 30 | [0m
+ [2m 31 | # a null default doesn't make a plain result nullable[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot use Int as Int!
+  [2m[34m--> errors/generic_nullable_type_var.dang:54:18[0m
+ [2m    |[0m
+ [2m 52 | let maybe: Int = null[0m
+ [2m 53 | [0m
+ [2m[34m[1m 54 | [0mlet last: Int! = restLast(
+[2m                        [31m^^^^^^^^^[0m
+ [2m 55 |   {{first: {{got: maybe}}, rest: {{got: maybe, other: maybe}}}},[0m
+ [2m 56 | )[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot use Int as Int!
+  [2m[34m--> errors/generic_nullable_type_var.dang:58:19[0m
+ [2m    |[0m
+ [2m 56 | )[0m
+ [2m 57 | [0m
+ [2m[34m[1m 58 | [0mlet first: Int! = restFirst(
+[2m                         [31m^^^^^^^^^^[0m
+ [2m 59 |   {{rest: {{got: maybe, other: maybe}}, then: {{got: maybe}}}},[0m
+ [2m 60 | )[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot use [Int]! as [Int!]!
+  [2m[34m--> errors/generic_nullable_type_var.dang:62:25[0m
+ [2m    |[0m
+ [2m 60 | )[0m
+ [2m 61 | [0m
+ [2m[34m[1m 62 | [0mlet nullEnds: [Int!]! = ends(Span(null, 10))
+[2m                               [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 63 | [0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m return type mismatch: declared a, inferred a?: cannot use a possibly-null value as a: callers may pick a non-null type for a; check it for null first (`if (x == null) { raise ... }`), assert it with `x!`, or fall back with `x ?? other` where `other` is itself an a
+  [2m[34m--> errors/generic_nullable_type_var.dang:12:19[0m
+ [2m    |[0m
+ [2m 10 | let second: Int! = orElse(1, null)[0m
+ [2m 11 | [0m
+ [2m[34m[1m 12 | [0masPlain(x: a?): a { x }
+[2m                         [31m^^^^^[0m
+ [2m 13 | [0m
+ [2m 14 | asNonNull(x: a?): a! { x }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m return type mismatch: declared a!, inferred a?
+  [2m[34m--> errors/generic_nullable_type_var.dang:14:22[0m
+ [2m    |[0m
+ [2m 12 | asPlain(x: a?): a { x }[0m
+ [2m 13 | [0m
+ [2m[34m[1m 14 | [0masNonNull(x: a?): a! { x }
+[2m                            [31m^^^^^[0m
+ [2m 15 | [0m
+ [2m 16 | inList(x: a?): [a]! { [x] }[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m return type mismatch: declared [a]!, inferred [a?]!
+  [2m[34m--> errors/generic_nullable_type_var.dang:16:21[0m
+ [2m    |[0m
+ [2m 14 | asNonNull(x: a?): a! { x }[0m
+ [2m 15 | [0m
+ [2m[34m[1m 16 | [0minList(x: a?): [a]! { [x] }
+[2m                           [31m^^^^^^^[0m
+ [2m 17 | [0m
+ [2m 18 | listOf(xs: [a?]!): [a]! { xs }[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m return type mismatch: declared [a]!, inferred [a?]!
+  [2m[34m--> errors/generic_nullable_type_var.dang:18:25[0m
+ [2m    |[0m
+ [2m 16 | inList(x: a?): [a]! { [x] }[0m
+ [2m 17 | [0m
+ [2m[34m[1m 18 | [0mlistOf(xs: [a?]!): [a]! { xs }
+[2m                               [31m^^^^^^[0m
+ [2m 19 | [0m
+ [2m 20 | inRecord(x: a?): {{v: a}}! { {{v: x}} }[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m return type mismatch: declared {v: a}!, inferred {v: a?}!
+  [2m[34m--> errors/generic_nullable_type_var.dang:20:28[0m
+ [2m    |[0m
+ [2m 18 | listOf(xs: [a?]!): [a]! { xs }[0m
+ [2m 19 | [0m
+ [2m[34m[1m 20 | [0minRecord(x: a?): {{v: a}}! { {{v: x}} }
+[2m                                  [31m^^^^^^^^^^^^[0m
+ [2m 21 | [0m
+ [2m 22 | local(x: a?): a {[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m cannot use a possibly-null value as a: callers may pick a non-null type for a; check it for null first (`if (x == null) { raise ... }`), assert it with `x!`, or fall back with `x ?? other` where `other` is itself an a
+  [2m[34m--> errors/generic_nullable_type_var.dang:23:14[0m
+ [2m    |[0m
+ [2m 21 | [0m
+ [2m 22 | local(x: a?): a {[0m
+ [2m[34m[1m 23 | [0m  let y: a = x
+[2m                    [31m^[0m
+ [2m 24 |   y[0m
+ [2m 25 | }[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m return type mismatch: declared a, inferred a?: cannot use a possibly-null value as a: callers may pick a non-null type for a; check it for null first (`if (x == null) { raise ... }`), assert it with `x!`, or fall back with `x ?? other` where `other` is itself an a
+  [2m[34m--> errors/generic_nullable_type_var.dang:32:27[0m
+ [2m    |[0m
+ [2m 30 | [0m
+ [2m 31 | # a null default doesn't make a plain result nullable[0m
+ [2m[34m[1m 32 | [0mdefaulted(x: a = null): a { x }
+[2m                                 [31m^^^^^[0m
+ [2m 33 | [0m
+ [2m 34 | larger[a: Ordered](x: a!, y: a?): Boolean! { y > x }[0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m operator greater_than is not defined for nullable type a?: check it for null first, supply a default with ??, or assert it with !
+  [2m[34m--> errors/generic_nullable_type_var.dang:34:46[0m
+ [2m    |[0m
+ [2m 32 | defaulted(x: a = null): a { x }[0m
+ [2m 33 | [0m
+ [2m[34m[1m 34 | [0mlarger[a: Ordered](x: a!, y: a?): Boolean! { y > x }
+[2m                                                    [31m^[0m
+ [2m 35 | [0m
+ [2m 36 | # a second use that may be null makes a nullable, before or after the a?[0m
+ [2m    |[0m
+

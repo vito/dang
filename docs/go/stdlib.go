@@ -471,16 +471,16 @@ func renderBlockParam(ft *hm.FunctionType) string {
 	return b.String()
 }
 
-// renderType formats a type for a signature. The null-returning builtins are
-// typed with a fresh type variable (NullValue.Type()); surface that as Null.
-// Nullable type variables print as `a?` internally, but Dang's surface syntax
-// has no `?` — nullable is the unmarked default — so strip it to keep
-// signatures valid declarations.
+// nullOnly is the result of a builtin that only ever returns null (print and
+// assert): the nullable form of null's own type variable, NullValue.Type().
+var nullOnly = dang.Nullable(dang.NullValue{}.Type())
+
+// renderType formats a type for a signature, a null-only one as Null.
 func renderType(t hm.Type) string {
-	if tv, ok := t.(hm.TypeVariable); ok && tv == hm.TypeVariable('n') {
+	if t == nullOnly {
 		return "Null"
 	}
-	return strings.ReplaceAll(t.String(), "?", "")
+	return t.String()
 }
 
 func renderDefault(v dang.Value) string {

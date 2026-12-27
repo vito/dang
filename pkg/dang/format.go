@@ -552,6 +552,8 @@ func typeNodeLine(t TypeNode) int {
 		}
 	case NonNullTypeNode:
 		return typeNodeLine(n.Elem)
+	case NullableTypeNode:
+		return typeNodeLine(n.Elem)
 	case *ListTypeNode:
 		return typeNodeLine(n.Elem)
 	case VariableTypeNode:
@@ -4795,6 +4797,9 @@ func (f *Formatter) formatTypeNode(t TypeNode) {
 	case NonNullTypeNode:
 		f.formatTypeNode(tn.Elem)
 		f.write("!")
+	case NullableTypeNode:
+		f.formatTypeNode(tn.Elem)
+		f.write("?")
 	case ListTypeNode:
 		f.write("[")
 		f.formatTypeNode(tn.Elem)

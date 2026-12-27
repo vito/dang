@@ -835,8 +835,15 @@ ObjectTypeField <- key:(Id / ReservedName) _ ColonToken _ type_:Type {
 NonNull <- inner:Type BangToken {
   return NonNullTypeNode{inner.(TypeNode)}, nil
 }
-TypeVariable <- [a-z] {
-  return VariableTypeNode{Name: string(c.text), Loc: c.Loc()}, nil
+// `a?` is an a or null, whatever a is. Only a variable takes the `?`: any
+// other type is nullable as written. `a?!` is an error, rather than another
+// spelling of `a!`.
+TypeVariable <- [a-z] ('?' !'!')? {
+  v := VariableTypeNode{Name: string(c.text[:1]), Loc: c.Loc()}
+  if len(c.text) > 1 {
+    return NullableTypeNode{v}, nil
+  }
+  return v, nil
 }
 
 BangToken <- '!'

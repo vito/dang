@@ -829,9 +829,7 @@ func registerStdlib() {
 			}
 			elemType := list.ElemType
 			if elemType != nil {
-				if _, ok := elemType.(hm.NonNullType); !ok {
-					elemType = hm.NonNullType{Type: elemType}
-				}
+				elemType = hm.NonNull(elemType)
 			}
 			return ListValue{
 				Elements: result,

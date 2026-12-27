@@ -3,6 +3,7 @@ package hm
 import (
 	"fmt"
 	"reflect"
+	"slices"
 )
 
 // UnificationError represents errors during unification
@@ -427,7 +428,7 @@ func assignableArgs(have, want []Type, variances []Variance, assumed *assumption
 		return nil, fmt.Errorf("type argument count mismatch")
 	}
 	subs := NewSubs()
-	for i := range have {
+	for _, i := range argOrder(have, want) {
 		var directions [][2]int
 		switch VarianceAt(variances, i) {
 		case Covariant:
@@ -450,6 +451,140 @@ func assignableArgs(have, want []Type, variances []Variance, assumed *assumption
 		}
 	}
 	return subs, nil
+}
+
+// argOrder is the order to relate two argument lists in: as they are, but for a
+// pair that leaves open what another settles. An Int for an a? leaves a either
+// an Int or an Int!, and it is taken for the Int! unless something has said
+// which, so an Int for an a goes before it. Nothing else does: a pair for
+// another variable, or for another type than Int, says nothing of that.
+func argOrder(have, want []Type) []int {
+	order := make([]int, 0, len(have))
+	if len(have) < 2 || !slices.ContainsFunc(have, holdsNullableVar) && !slices.ContainsFunc(want, holdsNullableVar) {
+		for i := range have {
+			order = append(order, i)
+		}
+		return order
+	}
+	met := make([][]varMet, len(have))
+	rest := make([]int, len(have))
+	for i := range have {
+		rest[i] = i
+		eachVarMet(have[i], want[i], func(m varMet) { met[i] = append(met[i], m) })
+	}
+	for len(rest) > 0 {
+		next := slices.IndexFunc(rest, func(i int) bool {
+			return !slices.ContainsFunc(rest, func(j int) bool { return j != i && settles(met[j], met[i]) })
+		})
+		// Pairs that each settle what the other leaves open go as they are.
+		next = max(next, 0)
+		order = append(order, rest[next])
+		rest = slices.Delete(rest, next, next+1)
+	}
+	return order
+}
+
+// holdsNullableVar reports whether an a? occurs in t.
+func holdsNullableVar(t Type) bool {
+	switch v := prune(t).(type) {
+	case nil:
+		return false
+	case NullableTypeVariable:
+		return true
+	case *UnionType:
+		// A union lists no components in Types.
+		return slices.ContainsFunc(v.Options, holdsNullableVar)
+	default:
+		return slices.ContainsFunc(v.Types(), holdsNullableVar)
+	}
+}
+
+// varMet is a variable and the type opposite it in two types being related.
+type varMet struct {
+	tv TypeVariable
+	// nullable is set for an a?.
+	nullable bool
+	// t is the type opposite, or nil where the two types don't line up.
+	t Type
+}
+
+// open reports whether relating m leaves open if its variable is nullable: an
+// a? with some type opposite. One with a variable opposite takes that as it is.
+func (m varMet) open() bool {
+	return m.nullable && !m.tv.IsRigid() && (m.t == nil || varOf(m.t) < 0)
+}
+
+// settles reports whether by says of a variable what m leaves open, without m
+// saying so itself.
+func settles(by, m []varMet) bool {
+	return slices.ContainsFunc(m, func(open varMet) bool {
+		says := func(s varMet) bool {
+			return s.tv == open.tv && !s.nullable &&
+				(s.t == nil || open.t == nil || varOf(s.t) >= 0 || NonNull(s.t).Eq(NonNull(open.t)))
+		}
+		return open.open() && slices.ContainsFunc(by, says) && !slices.ContainsFunc(m, says)
+	})
+}
+
+// eachVarMet visits the variables of x and y, two types being related, each
+// with what is opposite it. An a! is visited as the a it holds.
+func eachVarMet(x, y Type, visit func(varMet)) {
+	if x == nil || y == nil {
+		return
+	}
+	x, y = prune(x), prune(y)
+	bareX, bareY := x, y
+	if nn, ok := x.(NonNullType); ok {
+		bareX = prune(nn.Type)
+	}
+	if nn, ok := y.(NonNullType); ok {
+		bareY = prune(nn.Type)
+	}
+	xv, yv := varOf(bareX), varOf(bareY)
+	if xv >= 0 || yv >= 0 {
+		if xv >= 0 {
+			_, nullable := x.(NullableTypeVariable)
+			visit(varMet{xv, nullable, y})
+		}
+		if yv >= 0 {
+			_, nullable := y.(NullableTypeVariable)
+			visit(varMet{yv, nullable, x})
+		}
+		return
+	}
+	xCtor, xs := appliedOf(bareX)
+	yCtor, ys := appliedOf(bareY)
+	if xCtor == nil && yCtor == nil && reflect.TypeOf(bareX) == reflect.TypeOf(bareY) {
+		xs, ys = bareX.Types(), bareY.Types()
+	}
+	if _, isUnion := bareX.(*UnionType); xCtor == yCtor && len(xs) == len(ys) && len(xs) > 0 && !isUnion {
+		for i := range xs {
+			eachVarMet(xs[i], ys[i], visit)
+		}
+		return
+	}
+	for _, t := range []Type{bareX, bareY} {
+		eachVar(t, func(tv TypeVariable, nullable bool) { visit(varMet{tv: tv, nullable: nullable}) })
+	}
+}
+
+// eachVar visits the variables of t.
+func eachVar(t Type, visit func(tv TypeVariable, nullable bool)) {
+	switch v := prune(t).(type) {
+	case nil:
+	case TypeVariable:
+		visit(v, false)
+	case NullableTypeVariable:
+		visit(v.TypeVariable, true)
+	case *UnionType:
+		for _, o := range v.Options {
+			eachVar(o, visit)
+		}
+	default:
+		for _, c := range v.Types() {
+			eachVar(c, visit)
+		}
+	}
 }
 
 // assignableInvariant unifies two argument lists invariantly: each pair

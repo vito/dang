@@ -1,0 +1,39 @@
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m field "get": return type b? is not compatible with interface return type b (covariance required)
+  [2m[34m--> errors/generic_nullable_type_var_interface.dang:8:26[0m
+ [2m    |[0m
+ [2m  6 | }[0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0mtype Gives[b] implements Source[b] {
+[2m                                [31m^^^^^^[0m
+ [2m  9 |   held: b[0m
+ [2m 10 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m field "put", argument "x": type b is not compatible with interface type b? (contravariance required)
+  [2m[34m--> errors/generic_nullable_type_var_interface.dang:16:26[0m
+ [2m    |[0m
+ [2m 14 | }[0m
+ [2m 15 | [0m
+ [2m[34m[1m 16 | [0mtype Takes[b] implements Source[b] {
+[2m                                [31m^^^^^^[0m
+ [2m 17 |   held: b[0m
+ [2m 18 | [0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use Loose[Int!]! as Source[Int!]!: it is a Source[Int], and its type argument a is Int, not Int!, and must match exactly: Source is invariant in a (`get` produces it and `put` consumes it)
+  [2m[34m--> errors/generic_nullable_type_var_interface.dang:34:29[0m
+ [2m    |[0m
+ [2m 32 | [0m
+ [2m 33 | let loose: Loose[Int!]! = Loose(1)[0m
+ [2m[34m[1m 34 | [0mlet source: Source[Int!]! = loose
+[2m                                   [31m^^^^^[0m
+ [2m 35 | [0m
+ [2m    |[0m
+

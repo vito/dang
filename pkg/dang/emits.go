@@ -865,6 +865,8 @@ func typeNodeSource(n TypeNode) SourceLocatable {
 	switch n := n.(type) {
 	case NonNullTypeNode:
 		return typeNodeSource(n.Elem)
+	case NullableTypeNode:
+		return typeNodeSource(n.Elem)
 	case ListTypeNode:
 		return typeNodeSource(n.Elem)
 	case ObjectTypeNode:

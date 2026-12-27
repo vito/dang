@@ -1031,6 +1031,27 @@ func (t NonNullTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 	return hm.NonNullType{Type: e}, nil
 }
 
+// NullableTypeNode is `a?`: a value of a type variable's type, or null. The
+// variable itself is still whatever the caller picks, which may be non-null.
+// Elem is a VariableTypeNode: any other type is nullable without a `?`.
+type NullableTypeNode struct {
+	Elem TypeNode
+}
+
+var _ TypeNode = NullableTypeNode{}
+
+func (t NullableTypeNode) ReferencedSymbols() []string {
+	return t.Elem.ReferencedSymbols()
+}
+
+func (t NullableTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
+	e, err := t.Elem.Infer(ctx, env, fresh)
+	if err != nil {
+		return nil, fmt.Errorf("NullableType.Infer: %w", err)
+	}
+	return hm.Nullable(e), nil
+}
+
 type VariableTypeNode struct {
 	// Name is the variable as written: one letter (`a`), or a longer
 	// lowercase name (`msg`) that a type parameter list declares.

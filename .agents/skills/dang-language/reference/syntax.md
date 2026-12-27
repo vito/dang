@@ -17,7 +17,7 @@
 
 - lowercase (`foo_bar`, `userName`) — values and methods
 - Capitalized (`User`, `String`) — types
-- single lowercase letter (`a`, `b`) in type position — type variables
+- single lowercase letter (`a`, `b`) in type position — type variables; `a?` is an `a` or null
 - `_` is a normal identifier character, not a discard/ignore pattern
 
 ## Keywords
@@ -173,7 +173,7 @@ NonNull      := Type '!'                          # postfix wrapper on any inner
 NamedType    := (NamedType '.')? UpperIdent       # qualifier is itself a NamedType
 ListType     := '[' Type ']'
 ObjectType   := '{{' (ObjectTypeField Sep)* ObjectTypeField? '}}'
-TypeVariable := [a-z]                             # single lowercase letter
+TypeVariable := [a-z] ('?' !'!')?                 # single lowercase letter; a? is an a or null
 
 TypeParamList := '[' TypeParam (Sep TypeParam)* Sep? ']'  # right after a function/method name or an interface member header's: f[a, k: Ordered](...)
 TypeParam     := Word (':' NamedType ('&' NamedType)*)?   # a single lowercase letter; the bounds are Ordered and Numeric

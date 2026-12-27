@@ -169,6 +169,30 @@ func TestSignaturesShowBounds(t *testing.T) {
 	assertClass(t, runs, "Ordered", "tok-type")
 }
 
+// A builtin that may find nothing returns an `a?`: an `a` would be whatever
+// type the list or map holds, which may be non-null. One that never returns
+// anything else is a Null.
+func TestSignaturesShowNullableResults(t *testing.T) {
+	sigs := map[string]string{}
+	dang.ForEachFunction(func(d dang.BuiltinDef) { sigs[d.Name] = signature(d, "") })
+	for _, mod := range []*dang.Type{dang.ListTypeModule, dang.MapTypeModule} {
+		dang.ForEachMethod(mod, func(d dang.BuiltinDef) {
+			sigs[mod.Named+"."+d.Name] = signature(d, "")
+		})
+	}
+	for name, want := range map[string]string{
+		"print":      "print(value: a): Null",
+		"assert":     "assert(message: String = null, &block: a): Null",
+		"List.find":  "find(&block(item: a): Boolean!): a?",
+		"List.maxBy": "maxBy[a, k: Ordered](&block(item: a): k!): a?",
+		"Map.get":    "get(key: String!): a?",
+	} {
+		if got := sigs[name]; got != want {
+			t.Errorf("signature of %s = %q, want %q", name, got, want)
+		}
+	}
+}
+
 // A comment trailing code on the same line highlights as a comment. The
 // external scanner used to refuse the `#` because the inline spaces before it
 // were never skipped, turning the comment into a parse error.
