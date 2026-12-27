@@ -200,7 +200,7 @@ func (f *argFit) bounds(subs hm.Subs, exactly bool) map[hm.TypeVariable]argBound
 	// The argument's value goes into the parameter: a variable the
 	// parameter produces into is bounded from below, and one the argument's
 	// own type produces from above.
-	see(f.want, hm.Covariant)
+	see(asMembers(f.have, f.want), hm.Covariant)
 	see(f.have, hm.Contravariant)
 	return out
 }

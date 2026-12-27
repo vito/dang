@@ -805,6 +805,9 @@ func diagnoseAssignment(have, want hm.Type) error {
 	if h, w, same := sameOrigin(have, want); !ok && same {
 		haveMod, wantMod = h, w
 	} else if !ok {
+		if reason := supertypeArgsMismatch(have, want); reason != "" {
+			return fmt.Errorf("cannot use %s as %s: %s", have, want, reason)
+		}
 		return nil
 	}
 	if haveMod.origin != nil && haveMod.origin == wantMod.origin {
@@ -822,10 +825,10 @@ func diagnoseAssignment(have, want hm.Type) error {
 				if unready := unreadyDifference(sm, wantMod); len(unready) > 0 {
 					return newUnreadyFragmentError(fmt.Sprintf("cannot use %s as %s", have, want), unready...)
 				}
-				if reason := typeArgsMismatch(sm, wantMod); reason != "" {
-					return fmt.Errorf("cannot use %s as %s: it is a %s, and %s", have, want, sm, reason)
-				}
 			}
+		}
+		if reason := supertypeArgsMismatch(have, want); reason != "" {
+			return fmt.Errorf("cannot use %s as %s: %s", have, want, reason)
 		}
 	}
 	if isGraphQLOperation(haveMod) && isGraphQLOperation(wantMod) && haveMod.Origin() != wantMod.Origin() {

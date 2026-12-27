@@ -195,8 +195,10 @@ func moduleFitsVia(have, want *Type, byOrigin bool, inProgress map[*Type]bool) b
 	if h == w || byOrigin && h.Origin() == w.Origin() {
 		return true
 	}
-	if h.origin != nil && h.origin == w.origin && concreteHint(h) && concreteHint(w) && hm.IsSubtypeOf(h, w) {
-		// By variance: every Cmd[At!] is a Cmd[Msg!] where Cmd is covariant.
+	if h.origin != nil && (h.origin == w.origin || w.MemberLike(h) != nil) &&
+		concreteHint(h) && concreteHint(w) && hm.IsSubtypeOf(h, w) {
+		// By variance: every Cmd[At!] is a Cmd[Msg!] where Cmd is covariant,
+		// and so a value of any union that has Cmd[Msg!] for a member.
 		return true
 	}
 	if inProgress[h] {

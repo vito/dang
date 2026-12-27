@@ -1,4 +1,4 @@
-6 inference errors:
+7 inference errors:
 
 Error 1:
 [1m[31mError:[0m pattern Mut[Cat!]! can't match a value of type Reader[Pet!]!
@@ -66,14 +66,27 @@ Error 5:
 
 
 Error 6:
-[1m[31mError:[0m pattern Pinned[Pet!]! can't be told apart from other Pinned values: Source is covariant in a, so a Source[Pet!]! may hold a Pinned whose a is any subtype of Pet!, and values don't carry their type arguments; Pinned would have to be covariant in a too, but is invariant (declared =a)
-  [2m[34m--> errors/declared_invariance_patterns.dang:87:8[0m
+[1m[31mError:[0m pattern Some[Cat!]! can't tell its values from the Some[Pet!] values the operand may hold: values don't carry their type arguments, so a pattern on Some must name the ones the operand's type says
+  [2m[34m--> errors/declared_invariance_patterns.dang:90:8[0m
  [2m    |[0m
- [2m 85 | let pinned(s: Source[Pet!]!): String! {[0m
- [2m 86 |   case (s) {[0m
- [2m[34m[1m 87 | [0m    p: Pinned[Pet!]! => p.get.name
+ [2m 88 | let narrowed(m: Maybe[Pet!]!): String! {[0m
+ [2m 89 |   case (m) {[0m
+ [2m[34m[1m 90 | [0m    s: Some[Cat!]! => s.value.meow
+[2m              [31m^^^^^^^^^^^[0m
+ [2m 91 |     else => ""[0m
+ [2m 92 |   }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m pattern Pinned[Pet!]! can't be told apart from other Pinned values: Source is covariant in a, so a Source[Pet!]! may hold a Pinned whose a is any subtype of Pet!, and values don't carry their type arguments; Pinned would have to be covariant in a too, but is invariant (declared =a)
+  [2m[34m--> errors/declared_invariance_patterns.dang:102:8[0m
+ [2m    |[0m
+ [2m100 | let pinned(s: Source[Pet!]!): String! {[0m
+ [2m101 |   case (s) {[0m
+ [2m[34m[1m102 | [0m    p: Pinned[Pet!]! => p.get.name
 [2m              [31m^^^^^^^^^^^^^[0m
- [2m 88 |     else => ""[0m
- [2m 89 |   }[0m
+ [2m103 |     else => ""[0m
+ [2m104 |   }[0m
  [2m    |[0m
 

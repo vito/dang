@@ -77,6 +77,21 @@ let covariant(s: Source[Pet!]!): String! {
   }
 }
 
+# A pinned union takes a member as whatever it varies to, so a Maybe of a Pet
+# may hold a Some of any.
+type Some[a] {
+  value: a
+}
+
+union Maybe[=a] = Some[a] | Tame[a]
+
+let narrowed(m: Maybe[Pet!]!): String! {
+  case (m) {
+    s: Some[Cat!]! => s.value.meow
+    else => ""
+  }
+}
+
 # Marking the implementation doesn't help: it's the interface that varies.
 type Pinned[=a] implements Source[a] {
   get: a

@@ -151,6 +151,22 @@ assert {
   }
 }
 
+# That doesn't pin its members: a Result takes what they take, and an Ok of a
+# Cat is one of a Pet (test_union_members.dang). An arm names the union's
+# argument all the same, so gets no more than a Pet of it.
+let okCat: Ok[Cat!]! = Ok(Cat("tom"))
+let okPet: Ok[Pet!]! = okCat
+let direct: Result[Pet!, String!]! = okCat
+let indirect: Result[Pet!, String!]! = okPet
+assert {
+  [direct, indirect].map { r =>
+    case (r) {
+      o: Ok[Pet!]! => o.value.name
+      e: Err[String!]! => e.error
+    }
+  } == ["tom", "tom"]
+}
+
 # And what a handler takes of an effect.
 type Ask[=a] {
   about: a

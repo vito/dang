@@ -403,6 +403,64 @@ func (t *Type) instanceMembers() []TypeScope {
 	return members
 }
 
+// asMembers returns want, a type a have is given for, with each generic union
+// have holds a member of read as that member: how the member varies is what
+// have may be, not how the union does (see MemberLike).
+func asMembers(have, want hm.Type) hm.Type {
+	if nn, ok := want.(hm.NonNullType); ok {
+		return hm.NonNullType{Type: asMembers(unwrapNonNull(have), nn.Type)}
+	}
+	have = unwrapNonNull(have)
+	switch w := want.(type) {
+	case ListType:
+		if h, ok := have.(ListType); ok {
+			return ListType{asMembers(h.Type, w.Type)}
+		}
+	case MapType:
+		if h, ok := have.(MapType); ok {
+			return MapType{asMembers(h.Type, w.Type)}
+		}
+	case *Type:
+		h, ok := have.(*Type)
+		if !ok || w.origin == nil || h.origin == nil {
+			return want
+		}
+		if member, ok := w.MemberLike(h).(*Type); ok {
+			w = member
+		}
+		if h.origin != w.origin {
+			return w
+		}
+		args := make([]hm.Type, len(w.typeArgs))
+		for i, arg := range w.typeArgs {
+			args[i] = asMembers(h.typeArgs[i], arg)
+		}
+		return w.origin.Instantiate(args)
+	}
+	return want
+}
+
+var _ hm.SumType = (*Type)(nil)
+
+// MemberLike implements hm.SumType: `Box[Pet!]` for a `Box[Cat!]` and
+// `Result[Pet!]`, with `union Result[a] = Box[a] | Empty`. How Result varies
+// says which of its instances are others, not what its members take.
+func (t *Type) MemberLike(have hm.Type) hm.Type {
+	h, ok := have.(*Type)
+	if !ok || h.origin == nil || t.origin == nil || t.Kind != UnionKind {
+		return nil
+	}
+	if !slices.ContainsFunc(h.origin.genericSupers, func(gs genericSuper) bool { return gs.super == t.origin }) {
+		return nil
+	}
+	for _, m := range t.instanceMembers() {
+		if member, ok := m.(*Type); ok && member.origin == h.origin {
+			return member
+		}
+	}
+	return nil
+}
+
 // declareTypeParams gives a generic type declaration its parameters: a
 // rigid variable of its own for each, bounded as declared.
 func declareTypeParams(t *Type, params []*TypeParam) error {
@@ -1296,6 +1354,36 @@ func typeArgsMismatch(have, want *Type) string {
 			return fmt.Sprintf("its type argument %s is %s, of which %s is no subtype, and %s is contravariant in %s: only %s or a supertype of it will do", p, h, w, have.origin, p, w)
 		}
 		return fmt.Sprintf("its type argument %s is %s, not %s, and must match exactly: %s is invariant in %s (%s)", p, h, w, have.origin, p, have.origin.explainVariance(i))
+	}
+	return ""
+}
+
+// supertypeArgsMismatch says why have isn't want, an instance of a generic
+// interface it implements or union it is a member of, when it is another
+// instance of that.
+func supertypeArgsMismatch(have, want hm.Type) string {
+	haveMod, ok := unwrapNonNull(have).(*Type)
+	if !ok {
+		return ""
+	}
+	wantMod, ok := unwrapNonNull(want).(*Type)
+	if !ok || wantMod.origin == nil {
+		return ""
+	}
+	if member, ok := wantMod.MemberLike(haveMod).(*Type); ok {
+		// Only the member can keep it out: a union takes whatever its
+		// members do.
+		if reason := typeArgsMismatch(haveMod, member); reason != "" {
+			return fmt.Sprintf("it isn't the %s that %s holds: %s", member, wantMod, reason)
+		}
+		return ""
+	}
+	for _, s := range haveMod.Supertypes() {
+		if super, ok := s.(*Type); ok && super.origin == wantMod.origin {
+			if reason := typeArgsMismatch(super, wantMod); reason != "" {
+				return fmt.Sprintf("it is a %s, and %s", super, reason)
+			}
+		}
 	}
 	return ""
 }

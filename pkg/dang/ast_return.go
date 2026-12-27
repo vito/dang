@@ -168,6 +168,9 @@ func returnMismatchError(declared, inferred hm.Type, cause error) error {
 			return fmt.Errorf("return type mismatch: declared %s, inferred %s: %s", declared, inferred, reason)
 		}
 	}
+	if reason := supertypeArgsMismatch(inferred, declared); reason != "" {
+		return fmt.Errorf("return type mismatch: declared %s, inferred %s: %s", declared, inferred, reason)
+	}
 	return fmt.Errorf("return type mismatch: declared %s, inferred %s", declared, inferred)
 }
 
