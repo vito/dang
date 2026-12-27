@@ -366,7 +366,10 @@ type Type struct {
 	// (with a body), or a meta-type's static ones, as opposed to fields,
 	// whatever their types. They are the type's own code, so can't be
 	// assigned (see fixed_methods.go). A builtin's have no declaration.
-	methods       map[string]*FunDecl
+	methods map[string]*FunDecl
+	// blockFields are an object type's fields declared as block fields (see
+	// FieldDecl.BlockField).
+	blockFields   map[string]bool
 	origin        *Type
 	typeArgs      []hm.Type
 	instances     *instanceTable

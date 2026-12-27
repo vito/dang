@@ -491,3 +491,44 @@ interface Ranker {
 	require.Equal(t, "[a, k: Ordered]", rankBy.TypeParams)
 	require.Equal(t, "[a, k: Ordered](xs: [a!]!, &block: (item: a!): k!): [a!]!", rankBy.Detail())
 }
+
+func TestMembersShowBlockFields(t *testing.T) {
+	ctx := context.Background()
+	scope := testScope(t, membersSource+`
+type Handler[m] {
+  """Reads the message."""
+  &decode(e: String!): m
+  &fail(why: String!): m = null
+  &idle: Int! = { 0 }
+
+  run(e: String!): m { decode(e) }
+}
+
+pub handler: Handler[Int!]! = Handler(decode: { e => e.length })
+`)
+
+	decode, err := analysis.Doc(ctx, scope, "handler.decode")
+	require.NoError(t, err)
+	require.Equal(t, analysis.KindFunction, decode.Kind)
+	require.Equal(t, "&decode(e: String!): Int!", decode.Signature())
+	require.Equal(t, "Reads the message.", decode.Doc)
+
+	fail, err := analysis.Doc(ctx, scope, "handler.fail")
+	require.NoError(t, err)
+	require.Equal(t, "&fail(why: String!): Int! = null", fail.Signature())
+
+	idle, err := analysis.Doc(ctx, scope, "handler.idle")
+	require.NoError(t, err)
+	require.Equal(t, "&idle: Int!", idle.Signature())
+
+	// A method is not one.
+	run, err := analysis.Doc(ctx, scope, "handler.run")
+	require.NoError(t, err)
+	require.Nil(t, run.Callback)
+	require.Equal(t, "run(e: String!): Int!", run.Signature())
+
+	// The constructor takes them as blocks, the last one trailing.
+	ctor, err := analysis.Doc(ctx, scope, "Handler")
+	require.NoError(t, err)
+	require.Equal(t, "Handler(&decode(e: String!): m, &fail(why: String!): m = …) { => Int! } = …: Handler[m]!", ctor.Signature())
+}

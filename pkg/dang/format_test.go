@@ -654,6 +654,115 @@ func (FormatSuite) TestVisibilityFormatting(ctx context.Context, t *testctx.T) {
 			expected: "f(\n  &a: Int!,\n  x: Int!,\n  y: Int!,\n  &b: Int!,\n): Int! { a + b + x + y }\n",
 		},
 		{
+			name: "required block field",
+			input: `type Handler[m] {
+  event: String!
+  &decode(e: Event!): m
+}
+`,
+			expected: `type Handler[m] {
+  event: String!
+  &decode(e: Event!): m
+}
+`,
+		},
+		{
+			name: "block field spacing",
+			input: `type Handler[m] {
+  pub   &decode ( e:Event! ,n : Int!=1 ) :  m
+  let  &idle :Int!={ 0 }
+}
+`,
+			expected: `type Handler[m] {
+  &decode(e: Event!, n: Int! = 1): m
+  let &idle: Int! = { 0 }
+}
+`,
+		},
+		{
+			name: "block field defaults",
+			input: `type Cmd[m] {
+  &transform(x: m): m = {x=>x}
+  &fail(why: String!): m=null
+  &decode(result: String!): m = { raise "no decoder" }
+}
+`,
+			expected: `type Cmd[m] {
+  &transform(x: m): m = { x => x }
+  &fail(why: String!): m = null
+  &decode(result: String!): m = { raise "no decoder" }
+}
+`,
+		},
+		{
+			name: "documented block field with a multi-line default",
+			input: `type Cmd[m] {
+  # Runs when it's done.
+  """
+  Reads the result.
+  """
+  &decode(
+    """
+    What the command printed.
+    """
+    result: String!,
+    # its exit code
+    code: Int!,
+  ): m @shown =
+    { result, code =>
+    # nothing to read
+    let trimmed = result.trimSpace
+    raise trimmed # for now
+  } # trailing
+}
+`,
+			expected: `type Cmd[m] {
+  # Runs when it's done.
+  """
+  Reads the result.
+  """
+  &decode(
+    """
+    What the command printed.
+    """
+    result: String!,
+    # its exit code
+    code: Int!,
+  ): m @shown = { result, code =>
+    # nothing to read
+    let trimmed = result.trimSpace
+    raise trimmed # for now
+  } # trailing
+}
+`,
+		},
+		{
+			name: "block field directives",
+			input: `type Cmd {
+  @shown
+  &decode(result: String!): Int! @deprecated(reason: "use next")
+  &next(n: Int!): Int! @deprecated(reason: "no") = { n => n }
+}
+`,
+			expected: `type Cmd {
+  @shown
+  &decode(result: String!): Int! @deprecated(reason: "use next")
+  &next(n: Int!): Int! @deprecated(reason: "no") = { n => n }
+}
+`,
+		},
+		{
+			name: "block field taking a block",
+			input: `type Tree {
+  &visit(depth: Int!, &each(name: String!): Boolean!): Int! = null
+}
+`,
+			expected: `type Tree {
+  &visit(depth: Int!, &each(name: String!): Boolean!): Int! = null
+}
+`,
+		},
+		{
 			name:     "interface trailing block param moves last",
 			input:    "interface I {\n  run(&g: Int!, x: Int!): Int!\n}",
 			expected: "interface I {\n  run(x: Int!, &g: Int!): Int!\n}\n",

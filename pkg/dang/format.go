@@ -554,6 +554,8 @@ func typeNodeLine(t TypeNode) int {
 		return typeNodeLine(n.Elem)
 	case *ListTypeNode:
 		return typeNodeLine(n.Elem)
+	case VariableTypeNode:
+		return locLine(n.Loc)
 	}
 	return 0
 }
@@ -1556,6 +1558,15 @@ func (f *Formatter) formatFieldDecl(s *FieldDecl) {
 		}
 		f.write(": ")
 		f.formatTypeNode(ft.Ret)
+
+		// Suffix directives follow the signature, on whichever line it ends. A
+		// default block opens on the line of its `=`.
+		f.formatSuffixDirectives(s.Directives, max(nameLine, typeNodeLine(ft.Ret)))
+		if s.Value != nil {
+			f.write(" = ")
+			f.formatNode(s.Value)
+		}
+		return
 	} else if s.Type_ != nil {
 		// For FunTypeNode with args, output as method signature: name(args): ret
 		// For other types or FunTypeNode without args, output as: name: type
@@ -1619,16 +1630,7 @@ func (f *Formatter) formatFieldDecl(s *FieldDecl) {
 			// pub foo: Type @directive = value OR pub foo @directive = value
 			f.formatSuffixDirectives(s.Directives, nameLine)
 			valuePrecedingLine := nameLine
-			typeLine := typeNodeLine(s.Type_)
-			if ft, ok := s.Type_.(FunTypeNode); ok && s.BlockField {
-				// The result's type, or the parenthesis closing its
-				// arguments when that's not known.
-				typeLine = typeNodeLine(ft.Ret)
-				if typeLine == 0 && len(ft.Args) > 0 {
-					typeLine = nodeEndLine(ft.Args[len(ft.Args)-1])
-				}
-			}
-			if typeLine > valuePrecedingLine {
+			if typeLine := typeNodeLine(s.Type_); typeLine > valuePrecedingLine {
 				valuePrecedingLine = typeLine
 			}
 			for _, directive := range s.Directives {

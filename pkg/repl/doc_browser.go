@@ -112,7 +112,13 @@ func docItem(m analysis.Member) DocItem {
 			item.TypeStr = m.TypeParams + " " + item.TypeStr
 		}
 	}
-	for _, arg := range m.Args {
+	args := m.Args
+	if m.Callback != nil {
+		// A block field, as it's declared.
+		item.TypeStr = m.Signature()
+		args = m.Callback.Args
+	}
+	for _, arg := range args {
 		item.Args = append(item.Args, DocArg{Name: arg.Name, TypeStr: arg.Type, Doc: arg.Doc})
 	}
 	if m.Block != nil {

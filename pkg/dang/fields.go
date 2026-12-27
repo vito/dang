@@ -1288,6 +1288,23 @@ func declaredMethods(forms []Node) map[string]*FunDecl {
 	return methods
 }
 
+// declaredBlockFields returns the names of the block fields declared in a type
+// body's forms.
+func declaredBlockFields(forms []Node) map[string]bool {
+	var fields map[string]bool
+	for _, form := range forms {
+		if f, ok := form.(*FieldDecl); ok && f.BlockField {
+			setIn(&fields, f.Name.Name, true)
+		}
+	}
+	return fields
+}
+
+// IsBlockField reports whether t declares name as a block field.
+func (t *Type) IsBlockField(name string) bool {
+	return t.Origin().blockFields[name]
+}
+
 // bodyFormsWithoutNew returns the object body forms excluding the NewConstructorDecl
 func (c *ObjectDecl) bodyFormsWithoutNew() []Node {
 	return formsWithoutNew(c.Value)
@@ -1308,6 +1325,7 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	}
 	c.markFields(object)
 	object.methods = declaredMethods(c.bodyFormsWithoutNew())
+	object.blockFields = declaredBlockFields(c.bodyFormsWithoutNew())
 	c.Inferred = object
 	c.SetInferredType(object)
 	if c.DocString != "" {

@@ -575,7 +575,7 @@ func (idx *symbolIndex) declare(path string, form dang.Node) []*decl {
 	case *dang.FieldDecl:
 		kind := KindValue
 		value := uncoerced(f.Value)
-		if _, ok := value.(*dang.FunDecl); ok {
+		if _, ok := value.(*dang.FunDecl); ok || f.BlockField {
 			kind = KindFunction
 		}
 		ds := named(f.Name, kind, f.DocString)

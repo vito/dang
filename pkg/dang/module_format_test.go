@@ -67,3 +67,22 @@ func TestFormatPublicTypeShapePreservesGraphQLFieldOrder(t *testing.T) {
 
 	require.Equal(t, "type Thing {\n  second: String!\n  first: String!\n}", FormatPublicTypeShape(thingMod))
 }
+
+func TestFormatPublicTypeShapeShowsBlockFields(t *testing.T) {
+	typeScope, valueScope := BuildScopesFromImports("", nil)
+	runProgram(t, typeScope, valueScope, `type Handler[m] {
+  event: String!
+  &decode(e: String!, n: Int! = 1): m
+  &fail(why: String!): m = null
+  let &secret: m = null
+  run(e: String!): m { decode(e) }
+}`)
+	handler, ok := typeScope.NamedType("Handler")
+	require.True(t, ok)
+	require.Equal(t, `type Handler {
+  event: String!
+  &decode(e: String!, n: Int): m
+  &fail(why: String!): m = null
+  run(e: String!): m
+}`, FormatPublicTypeShape(handler.(*Type)))
+}

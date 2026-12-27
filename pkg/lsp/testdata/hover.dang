@@ -67,6 +67,21 @@ useRanker(r: Ranker!): Int! {
   r.best(1, 2)
 }
 
+# a block field shows the function it holds, and its type how it's declared
+type Decoder[m] {
+  """
+  Reads the message of a result.
+  """
+  &decode(result: String!): m
+}
+
+useDecoder(d: Decoder[Int!]!): Int! {
+  d.decode("1") # test: ^wwK => hover: decode: (result: String!): Int!
+  d.decode("1") # test: ^wwK => hover: Reads the message of a result.
+}
+
+Decoder { r => r } # test: ^K => hover: &decode(result: String!): m
+
 # unqualified imported value hover (file-local: composite reads lexical)
 serverInfo # test: K => hover: ServerInfo!
 
