@@ -1,7 +1,9 @@
 # An invariant type's argument holds its parameter exactly: Src[Cat!]'s
-# value is a Box[Cat!], which is no Box[Animal!].
+# value is a Box[Cat!], which is no Box[Animal!]: it accepts only Cats.
 type Box[a] {
   value: a
+
+  &accepts(x: a): Boolean!
 }
 
 type Src[+a] {

@@ -1,3 +1,5 @@
+# A Box both holds its a and takes others in, so is invariant without saying so:
+# cats as a Box[Animal!] would be given a Dog to like.
 interface Animal {
   name: String!
 }
@@ -8,7 +10,9 @@ type Cat implements Animal {
 
 type Box[a] {
   value: a
+
+  &likes(x: a): Boolean!
 }
 
-let cats: Box[Cat!]! = Box(Cat("tom"))
+let cats: Box[Cat!]! = Box(Cat("tom")) { c => c.name == "tom" }
 let animals: Box[Animal!]! = cats

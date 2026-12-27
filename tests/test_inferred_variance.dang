@@ -1,0 +1,280 @@
+# Inferred variance: a type parameter without a mark varies as its declaration
+# uses it, and behaves just as if it had been marked so.
+
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+# A Box only holds its a, so a box of a Cat is a box of a Pet. What its methods
+# take doesn't matter: a type's methods are fixed, so are its own code.
+type Box[a] {
+  value: a
+
+  put(x: a): Box[a]! { Box(x) }
+
+  set(x: a): Box[a]! {
+    self.value = x
+    self
+  }
+}
+
+let cats: Box[Cat!]! = Box(Cat("tom"))
+let pets: Box[Pet!]! = cats
+assert { pets.value.name == "tom" }
+
+# Writing through the wider view, by a method or directly, leaves the box of a
+# Cat as it was.
+assert { pets.put(Dog("rex")).value.name == "rex" }
+assert { pets.set(Dog("max")).value.name == "max" }
+let written: Box[Pet!]! = cats
+written.value = Dog("fido")
+assert { written.value.name == "fido" }
+assert { [pets.value.name, cats.value.name, cats.value.meow] == ["tom", "tom", "meow"] }
+
+# Nullability varies too, and so does what holds a Box.
+let maybe: Box[Pet]! = cats
+assert { maybe.value!.name == "tom" }
+
+type Shelf[a] {
+  boxes: [Box[a]!]!
+}
+
+let petShelf: Shelf[Pet!]! = Shelf([cats])
+let catShelf: Shelf[Cat!]! = Shelf([cats])
+let widerShelf: Shelf[Pet!]! = catShelf
+let boxes = petShelf.boxes + widerShelf.boxes
+assert { boxes.map { b => b.value.name } == ["tom", "tom"] }
+
+# Boxes of different types join.
+let joined = [Box(Cat("a")), Box(Dog("b"))]
+assert {
+  case (joined) {
+    bs: [Box[Pet!]!]! => bs.map { b => b.value.name } == ["a", "b"]
+    else => false
+  }
+}
+let either = if (cats.value.name == "tom") { Box(Cat("a")) } else { Box(Dog("b")) }
+assert {
+  case (either) {
+    b: Box[Pet!]! => b.value.name == "a"
+  }
+}
+
+# A Logger only takes its a, in a function each value brings: one that logs any
+# Pet logs a Cat.
+type Logger[a] {
+  &log(x: a): String!
+}
+
+let petLogger: Logger[Pet!]! = Logger { p => "saw ${p.name}" }
+let catLogger: Logger[Cat!]! = petLogger
+assert { catLogger.log(Cat("tom")) == "saw tom" }
+
+# Assigning a Cat-only function to the narrower view leaves the other alone.
+let meows: Logger[Cat!]! = petLogger
+
+let meowOf(c: Cat!): String! { c.meow }
+
+meows.log = &meowOf
+assert { [meows.log(Cat("tom")), petLogger.log(Dog("rex"))] == ["meow", "saw rex"] }
+
+# With a fixed log, what a Logger remembers is all that varies.
+type Journal[a] {
+  let seen: [a]! = []
+
+  log(x: a): Journal[a]! {
+    self.seen += [x]
+    self
+  }
+
+  size: Int! { seen.length }
+}
+
+let catJournal: Journal[Cat!]! = Journal.log(Cat("tom"))
+let petJournal: Journal[Pet!]! = catJournal
+assert { [petJournal.log(Dog("rex")).size, catJournal.size] == [2, 1] }
+
+# Each parameter on its own: Fn takes an a, gives a b, and does both with c.
+type Fn[a, b, c] {
+  &run(x: a): b
+
+  &both(x: c): c
+}
+
+let fn: Fn[Pet!, Cat!, Int!]! = Fn(both: { n => n + 1 }, run: { p => Cat(p.name + "!") })
+let asOther: Fn[Dog!, Pet!, Int!]! = fn
+assert { asOther.run(Dog("rex")).name == "rex!" }
+assert { asOther.both(1) == 2 }
+
+# Taking what takes an a gives one.
+type Feeder[a] {
+  &feed(to: Logger[a]!): String!
+}
+
+let catFeeder: Feeder[Cat!]! = Feeder { l => l.log(Cat("kit")) }
+let petFeeder: Feeder[Pet!]! = catFeeder
+assert { petFeeder.feed(petLogger) == "saw kit" }
+
+# Types that hold each other, whichever comes first.
+type Tree[a] {
+  value: a
+  kids: Forest[a]!
+}
+
+type Forest[a] {
+  trees: [Tree[a]!]! = []
+}
+
+let catTree: Tree[Cat!]! = Tree(Cat("one"), Forest([Tree(Cat("two"), Forest)]))
+let petTree: Tree[Pet!]! = catTree
+assert { petTree.kids.trees.map { t => t.value.name } == ["two"] }
+
+type Chain[a] {
+  head: a
+  rest: Chain[a] = null
+}
+
+let catChain: Chain[Cat!]! = Chain(Cat("one"), rest: Chain(Cat("two")))
+let petChain: Chain[Pet!]! = catChain
+assert { petChain.rest!.head.name == "two" }
+
+# Every implementation of an interface must do what its members say, so those
+# count, methods or not.
+interface Source[a] {
+  get: a
+}
+
+interface Sink[a] {
+  put(x: a): String!
+}
+
+type Const[a] implements Source[a] {
+  value: a
+
+  get: a { value }
+}
+
+type Printer implements Sink[Pet!] {
+  put(x: Pet!): String! { "put ${x.name}" }
+}
+
+let catSource: Source[Cat!]! = Const(Cat("tom"))
+let source: Source[Pet!]! = catSource
+assert { source.get.name == "tom" }
+# A Const is covariant as a Source is, so this pattern can tell.
+assert {
+  case (source) {
+    c: Const[Pet!]! => c.value.name == "tom"
+    else => false
+  }
+}
+
+let petSink: Sink[Pet!]! = Printer
+let catSink: Sink[Cat!]! = petSink
+assert { catSink.put(Cat("tom")) == "put tom" }
+
+# What a member emits, it produces.
+type Event[a] {
+  about: a
+}
+
+interface Watch[a] {
+  watch(times: Int!): Int! emits Event[a]!
+}
+
+type CatWatch implements Watch[Cat!] {
+  watch(times: Int!): Int! emits Event[Cat!]! {
+    emit Event(Cat("seen"))
+    times
+  }
+}
+
+let catWatch: Watch[Cat!]! = CatWatch
+let petWatch: Watch[Pet!]! = catWatch
+let watched = ""
+petWatch.watch(1) handle {
+  e: Event[Pet!]! => { watched = e.about.name }
+}
+assert { watched == "seen" }
+
+# A union varies as its members do.
+type Ok[a] {
+  value: a
+}
+
+type Err[e] {
+  error: e
+}
+
+type Pending {}
+
+union Result[a, e] = Ok[a] | Err[e] | Pending
+
+let catResult: Result[Cat!, String!]! = Ok(Cat("tom"))
+let result: Result[Pet!, String]! = catResult
+assert {
+  case (result) {
+    o: Ok[Pet!]! => o.value.name == "tom"
+    e: Err[String]! => false
+    p: Pending! => false
+  }
+}
+
+# Fields typed by their initializers count as what those give, wherever what
+# they use is declared.
+type Counted[a] {
+  value: a
+  let all = [value]
+  let size = sizeOf([1, 2])
+  let label = "counted"
+
+  first: a { all[0] ?? value }
+
+  counts: [Int!]! { [size, label.length] }
+}
+
+let sizeOf(xs: [Int!]!): Int! { xs.length }
+
+let catCounted: Counted[Cat!]! = Counted(Cat("tom"))
+let petCounted: Counted[Pet!]! = catCounted
+assert { petCounted.first.name == "tom" }
+assert { petCounted.counts == [2, 7] }
+
+# Types declared in a function or another type are inferred there.
+let local: String! {
+  type Local[a] {
+    value: a
+  }
+
+  let c: Local[Cat!]! = Local(Cat("kit"))
+  let p: Local[Pet!]! = c
+  p.value.name
+}
+
+assert { local == "kit" }
+
+type Outer {
+  type Inner[a] {
+    value: a
+  }
+
+  name: String! {
+    let c: Inner[Cat!]! = Inner(Cat("kit"))
+    let p: Inner[Pet!]! = c
+    p.value.name
+  }
+}
+
+assert { Outer.name == "kit" }
+
+print("inferred variance ok")

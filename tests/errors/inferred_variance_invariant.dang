@@ -1,0 +1,102 @@
+# Generic types that are inferred to be invariant, and why: each error is a view
+# at another argument, which one of its values couldn't bear.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+# Holding an a and a function taking one.
+type Cell[a] {
+  value: a
+
+  &validate(x: a): Boolean!
+}
+
+let wider(c: Cell[Cat!]!): Cell[Pet!]! { c }
+
+let narrower(c: Cell[Pet!]!): Cell[Cat!]! { c }
+
+# A private field counts, and so does what it holds in turn.
+type Keeper[a] {
+  name: String!
+
+  let kept: Cell[a] = null
+}
+
+let keeper(k: Keeper[Cat!]!): Keeper[Pet!]! { k }
+
+# What it remembers is given, and its log is each value's own.
+type Logger[a] {
+  let seen: [a]! = []
+
+  &log(x: a): String!
+}
+
+let logger(l: Logger[Pet!]!): Logger[Cat!]! { l }
+
+# An interface's methods count, as its implementations are what run.
+interface Both[a] {
+  get: a
+  put(x: a): String!
+}
+
+let both(b: Both[Cat!]!): Both[Pet!]! { b }
+
+# So does implementing one: a Bag[Cat!] is a Sink[Cat!], but gives a Cat.
+interface Sink[a] {
+  put(x: a): String!
+}
+
+type Bag[a] implements Sink[a] {
+  value: a
+
+  put(x: a): String! { "put" }
+}
+
+let bag(b: Bag[Cat!]!): Bag[Pet!]! { b }
+
+# A union whose members disagree.
+type Gives[a] {
+  value: a
+}
+
+type Takes[a] {
+  &take(x: a): String!
+}
+
+union Either[a] = Gives[a] | Takes[a]
+
+let either(e: Either[Cat!]!): Either[Pet!]! { e }
+
+# Nothing to go by: nothing uses the parameter, or only methods do.
+type Tag[a] {
+  label: String!
+}
+
+let tag(t: Tag[Cat!]!): Tag[Pet!]! { t }
+
+type Encoder[a] {
+  prefix: String!
+
+  encode(x: a): String! { prefix }
+}
+
+let encoder(e: Encoder[Pet!]!): Encoder[Cat!]! { e }
+
+# A field whose type is only known from how the type's code uses it.
+type Later[a] {
+  value: a
+  let all = []
+
+  add(x: Sink[a]!): Later[a]! {
+    self.all += [x]
+    self
+  }
+}
+
+let later(l: Later[Cat!]!): Later[Pet!]! { l }

@@ -1,10 +1,11 @@
-[1m[31mError:[0m cannot use Sink[Animal!]! as Sink[Dog!]!: its type argument a is Animal!, not Dog!, and a generic type's arguments must match exactly; b is Dog! here, from argument "x"
-  [2m[34m--> errors/generic_merged_invariant_args.dang:30:14[0m
+[1m[31mError:[0m cannot use Cat! as Dog!:
+  - missing field "bark"; b is Dog! here, from argument "x"
+  [2m[34m--> errors/generic_merged_invariant_args.dang:30:23[0m
  [2m    |[0m
  [2m 28 |   let dogs: Sink[Dog!]! = Sink("dogs", take: &barks)[0m
  [2m 29 |   let animals: Sink[Animal!]! = Sink("animals") { "none" }[0m
  [2m[34m[1m 30 | [0m  feed(dogs, animals, Cat("c"))
-[2m                    [31m^^^^^^^[0m
+[2m                             [31m^^^^^^^^[0m
  [2m 31 | }[0m
  [2m 32 | [0m
  [2m    |[0m

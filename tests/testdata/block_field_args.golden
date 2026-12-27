@@ -1,7 +1,7 @@
 18 inference errors:
 
 Error 1:
-[1m[31mError:[0m cannot use Handler[Int!]! as Handler[String!]!: its type argument m is Int!, not String!, and a generic type's arguments must match exactly
+[1m[31mError:[0m cannot use Handler[Int!]! as Handler[String!]!: its type argument m is Int!, which is no String!, and Handler is covariant in m: only String! or a subtype of it will do
   [2m[34m--> errors/block_field_args.dang:41:32[0m
  [2m    |[0m
  [2m 39 | Handler("click") { a, b => a.x }[0m
@@ -14,7 +14,7 @@ Error 1:
 
 
 Error 2:
-[1m[31mError:[0m cannot use Handler[Int!]! as Handler[String!]!: its type argument m is Int!, not String!, and a generic type's arguments must match exactly
+[1m[31mError:[0m cannot use Handler[Int!]! as Handler[String!]!: its type argument m is Int!, which is no String!, and Handler is covariant in m: only String! or a subtype of it will do
   [2m[34m--> errors/block_field_args.dang:42:34[0m
  [2m    |[0m
  [2m 40 | Handler("click") { e => e.z }[0m

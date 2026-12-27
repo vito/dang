@@ -9,11 +9,13 @@ import (
 	"github.com/vito/dang/v2/pkg/hm"
 )
 
-// Declared variance: a generic type's parameter may be marked covariant
-// (`type Step[+s, m]`) or contravariant (`type Sink[-a]`); bare, it is
-// invariant. An instance of a covariant type is an instance for any
-// supertype of the argument (a Step[Counter!, m] is a Step[Component[m]!,
-// m]), and of a contravariant one for any subtype.
+// Variance: an instance of a covariant type is an instance for any supertype
+// of the argument (a Step[Counter!, m] is a Step[Component[m]!, m]), of a
+// contravariant one for any subtype, and of an invariant one for that very
+// argument. A generic type's parameter varies as the type's declaration
+// uses it (see variance_infer.go), and may be marked covariant (`type
+// Step[+s, m]`) or contravariant (`type Sink[-a]`) to promise that it does:
+// a change that breaks the promise is an error where it is made.
 //
 // What makes that sound is checked against the type's members, all of
 // them, public or private, as their readers see them: a field is read for
@@ -40,7 +42,8 @@ import (
 // Int).
 
 // checkDeclaredVariance checks t's members, other than an object type's
-// methods, against the variance its parameters are declared with.
+// methods, against the variance its parameters are declared with, or were
+// inferred to have before its body was.
 func checkDeclaredVariance(t *Type, params []*TypeParam, node SourceLocatable) error {
 	if t.variances == nil {
 		return nil
@@ -81,6 +84,12 @@ func checkDeclaredVariance(t *Type, params []*TypeParam, node SourceLocatable) e
 				// argument as the very type it had there.
 				kind = "field"
 				why = fmt.Sprintf(", and the function %s holds is each value's own; only a method, the type's own code, may", name)
+			}
+			if t.inference != nil && t.inference.bare[i] {
+				// Its type turned out other than the declaration said:
+				// code checked before it was relied on that.
+				return NewInferError(fmt.Errorf("%s was inferred to be %s in %s before the type of `%s` was known, but %s %s %s; write its type",
+					t, declared, p, name, kind, fieldSignature(name, scheme), bad.explain(declared)), at)
 			}
 			return NewInferError(fmt.Errorf("%s can't be %s in %s: %s %s %s%s",
 				t, declared, p, kind, fieldSignature(name, scheme), bad.explain(declared), why), at)
@@ -133,8 +142,12 @@ func checkUnionVariance(union *Type, params []*TypeParam, node SourceLocatable) 
 					if i < len(params) {
 						at = params[i]
 					}
-					return NewInferError(fmt.Errorf("%s can't be %s in %s: its member %s is %s in %s, so a pattern on %s couldn't tell what a value's argument is; make %s %s in %s too",
-						union, declared, p, member.Instantiate(args), mv, member.typeParams[j], member, member, declared, member.typeParams[j]), at)
+					why := ""
+					if e := member.explainVariance(j); e != "" {
+						why = fmt.Sprintf(" (%s)", e)
+					}
+					return NewInferError(fmt.Errorf("%s can't be %s in %s: its member %s is %s in %s%s, so a pattern on %s couldn't tell what a value's argument is; make %s %s in %s too",
+						union, declared, p, member.Instantiate(args), mv, member.typeParams[j], why, member, member, declared, member.typeParams[j]), at)
 				}
 			}
 		}
@@ -352,8 +365,12 @@ func checkPatternVariance(pattern hm.Type, pmod, origin *Type, erased hm.Type, v
 		if i < len(pmod.typeArgs) {
 			want = pmod.typeArgs[i].String()
 		}
-		return fmt.Errorf("pattern %s can't be told apart from other %s values: %s is %s, so a %s may hold a %s whose %s is any %s of %s, and values don't carry their type arguments; %s would have to be %s in %s too",
-			pattern, origin, om.origin, varianceIn(om.origin), o, origin, param, kin, want, origin, need, param)
+		why := ""
+		if e := origin.explainVariance(i); e != "" {
+			why = fmt.Sprintf(", but is %s (%s)", hm.VarianceAt(origin.variances, i), e)
+		}
+		return fmt.Errorf("pattern %s can't be told apart from other %s values: %s is %s, so a %s may hold a %s whose %s is any %s of %s, and values don't carry their type arguments; %s would have to be %s in %s too%s",
+			pattern, origin, om.origin, varianceIn(om.origin), o, origin, param, kin, want, origin, need, param, why)
 	}
 	return nil
 }

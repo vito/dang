@@ -748,6 +748,19 @@ func convertScalars(ctx context.Context, scope ValueScope, val Value, target hm.
 	return val, nil
 }
 
+// sameOrigin returns the instances have and want are of one generic type, if
+// they are, and only their arguments can keep have from being want.
+func sameOrigin(have, want hm.Type) (h, w *Type, ok bool) {
+	if _, nonNull := want.(hm.NonNullType); nonNull {
+		if _, haveNonNull := have.(hm.NonNullType); !haveNonNull {
+			return nil, nil, false
+		}
+	}
+	h, hok := unwrapNonNull(have).(*Type)
+	w, wok := unwrapNonNull(want).(*Type)
+	return h, w, hok && wok && h.origin != nil && h.origin == w.origin
+}
+
 // diagnoseAssignment expands an hm.Assignable failure into a detailed
 // message listing the field-level incompatibilities between two
 // object/interface types. Returns nil when no enrichment applies and the
@@ -789,13 +802,18 @@ func diagnoseAssignment(have, want hm.Type) error {
 		return fmt.Errorf("cannot use %s as %s: the two %s types are declared by different modules%s",
 			haveStr, wantStr, h.Named, advice)
 	}
-	if !ok {
+	if h, w, same := sameOrigin(have, want); !ok && same {
+		haveMod, wantMod = h, w
+	} else if !ok {
 		return nil
 	}
 	if haveMod.origin != nil && haveMod.origin == wantMod.origin {
 		if reason := typeArgsMismatch(haveMod, wantMod); reason != "" {
 			return fmt.Errorf("cannot use %s as %s: %s", have, want, reason)
 		}
+	}
+	if !ok {
+		return nil
 	}
 	if wantMod.origin != nil {
 		// have is an instance of want's generic type, for other arguments.

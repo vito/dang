@@ -1,0 +1,130 @@
+10 inference errors:
+
+Error 1:
+[1m[31mError:[0m return type mismatch: declared Cell[Pet!]!, inferred Cell[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Cell is invariant in a (`value` produces it and `validate` consumes it)
+  [2m[34m--> errors/inferred_variance_invariant.dang:20:40[0m
+ [2m    |[0m
+ [2m 18 | }[0m
+ [2m 19 | [0m
+ [2m[34m[1m 20 | [0mlet wider(c: Cell[Cat!]!): Cell[Pet!]! { c }
+[2m                                              [31m^^^^^[0m
+ [2m 21 | [0m
+ [2m 22 | let narrower(c: Cell[Pet!]!): Cell[Cat!]! { c }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m return type mismatch: declared Cell[Cat!]!, inferred Cell[Pet!]!: its type argument a is Pet!, not Cat!, and must match exactly: Cell is invariant in a (`value` produces it and `validate` consumes it)
+  [2m[34m--> errors/inferred_variance_invariant.dang:22:43[0m
+ [2m    |[0m
+ [2m 20 | let wider(c: Cell[Cat!]!): Cell[Pet!]! { c }[0m
+ [2m 21 | [0m
+ [2m[34m[1m 22 | [0mlet narrower(c: Cell[Pet!]!): Cell[Cat!]! { c }
+[2m                                                 [31m^^^^^[0m
+ [2m 23 | [0m
+ [2m 24 | # A private field counts, and so does what it holds in turn.[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m return type mismatch: declared Keeper[Pet!]!, inferred Keeper[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Keeper is invariant in a (`kept` holds it in Cell[a], which is invariant in a)
+  [2m[34m--> errors/inferred_variance_invariant.dang:31:45[0m
+ [2m    |[0m
+ [2m 29 | }[0m
+ [2m 30 | [0m
+ [2m[34m[1m 31 | [0mlet keeper(k: Keeper[Cat!]!): Keeper[Pet!]! { k }
+[2m                                                   [31m^^^^^[0m
+ [2m 32 | [0m
+ [2m 33 | # What it remembers is given, and its log is each value's own.[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m return type mismatch: declared Logger[Cat!]!, inferred Logger[Pet!]!: its type argument a is Pet!, not Cat!, and must match exactly: Logger is invariant in a (`seen` produces it and `log` consumes it)
+  [2m[34m--> errors/inferred_variance_invariant.dang:40:45[0m
+ [2m    |[0m
+ [2m 38 | }[0m
+ [2m 39 | [0m
+ [2m[34m[1m 40 | [0mlet logger(l: Logger[Pet!]!): Logger[Cat!]! { l }
+[2m                                                   [31m^^^^^[0m
+ [2m 41 | [0m
+ [2m 42 | # An interface's methods count, as its implementations are what run.[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m return type mismatch: declared Both[Pet!]!, inferred Both[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Both is invariant in a (`get` produces it and `put` consumes it)
+  [2m[34m--> errors/inferred_variance_invariant.dang:48:39[0m
+ [2m    |[0m
+ [2m 46 | }[0m
+ [2m 47 | [0m
+ [2m[34m[1m 48 | [0mlet both(b: Both[Cat!]!): Both[Pet!]! { b }
+[2m                                             [31m^^^^^[0m
+ [2m 49 | [0m
+ [2m 50 | # So does implementing one: a Bag[Cat!] is a Sink[Cat!], but gives a Cat.[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m return type mismatch: declared Bag[Pet!]!, inferred Bag[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Bag is invariant in a (`value` produces it and `implements Sink` consumes it)
+  [2m[34m--> errors/inferred_variance_invariant.dang:61:36[0m
+ [2m    |[0m
+ [2m 59 | }[0m
+ [2m 60 | [0m
+ [2m[34m[1m 61 | [0mlet bag(b: Bag[Cat!]!): Bag[Pet!]! { b }
+[2m                                          [31m^^^^^[0m
+ [2m 62 | [0m
+ [2m 63 | # A union whose members disagree.[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m return type mismatch: declared Either[Pet!]!, inferred Either[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Either is invariant in a (`Gives` produces it and `Takes` consumes it)
+  [2m[34m--> errors/inferred_variance_invariant.dang:74:45[0m
+ [2m    |[0m
+ [2m 72 | union Either[a] = Gives[a] | Takes[a][0m
+ [2m 73 | [0m
+ [2m[34m[1m 74 | [0mlet either(e: Either[Cat!]!): Either[Pet!]! { e }
+[2m                                                   [31m^^^^^[0m
+ [2m 75 | [0m
+ [2m 76 | # Nothing to go by: nothing uses the parameter, or only methods do.[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m return type mismatch: declared Tag[Pet!]!, inferred Tag[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Tag is invariant in a (nothing it holds uses it; declare it +a or -a to say how it varies)
+  [2m[34m--> errors/inferred_variance_invariant.dang:81:36[0m
+ [2m    |[0m
+ [2m 79 | }[0m
+ [2m 80 | [0m
+ [2m[34m[1m 81 | [0mlet tag(t: Tag[Cat!]!): Tag[Pet!]! { t }
+[2m                                          [31m^^^^^[0m
+ [2m 82 | [0m
+ [2m 83 | type Encoder[a] {[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m return type mismatch: declared Encoder[Cat!]!, inferred Encoder[Pet!]!: its type argument a is Pet!, not Cat!, and must match exactly: Encoder is invariant in a (only its methods use it, which would let it vary either way; declare it +a or -a to pick one)
+  [2m[34m--> errors/inferred_variance_invariant.dang:89:48[0m
+ [2m    |[0m
+ [2m 87 | }[0m
+ [2m 88 | [0m
+ [2m[34m[1m 89 | [0mlet encoder(e: Encoder[Pet!]!): Encoder[Cat!]! { e }
+[2m                                                      [31m^^^^^[0m
+ [2m 90 | [0m
+ [2m 91 | # A field whose type is only known from how the type's code uses it.[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m return type mismatch: declared Later[Pet!]!, inferred Later[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Later is invariant in a (the type of `all` isn't written, so it may use a in any way; annotate it)
+  [2m[34m--> errors/inferred_variance_invariant.dang:102:42[0m
+ [2m    |[0m
+ [2m100 | }[0m
+ [2m101 | [0m
+ [2m[34m[1m102 | [0mlet later(l: Later[Cat!]!): Later[Pet!]! { l }
+[2m                                                [31m^^^^^[0m
+ [2m103 | [0m
+ [2m    |[0m
+

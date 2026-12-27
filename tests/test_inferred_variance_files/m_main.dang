@@ -1,0 +1,18 @@
+import View
+
+let shelf: Shelf[Cat!]! = Shelf([Box(Cat("tom"))])
+assert { names(widen(shelf)) == ["tom"] }
+assert { widen(shelf).size == 2 }
+assert { narrow(Logger { p => p.name }).log(Cat("kit")) == "kit" }
+
+# Both holds one of each, so stays what it is.
+let both: Both[Cat!]! = Both(Box(Cat("kit")), Logger { c => c.meow })
+assert { both.logger.log(both.box.value) == "meow" }
+
+# Types of an imported module vary as they were inferred to there: a Node only
+# gives its messages, to the block map takes.
+let catNode: View.Node[Cat!]! = View.text("cats")
+let petNode: View.Node[Pet!]! = catNode
+assert { petNode.render == "cats" }
+
+print("inferred variance across files ok")

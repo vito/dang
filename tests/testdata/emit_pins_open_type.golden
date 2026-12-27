@@ -1,7 +1,7 @@
 4 inference errors:
 
 Error 1:
-[1m[31mError:[0m cannot use Log[Int!]! as Log[String]!: its type argument a is Int!, not String, and a generic type's arguments must match exactly
+[1m[31mError:[0m cannot use Log[Int!]! as Log[String]!: its type argument a is Int!, which is no String, and Log is covariant in a: only String or a subtype of it will do
   [2m[34m--> errors/emit_pins_open_type.dang:12:5[0m
  [2m    |[0m
  [2m 10 |   xs.each { x =>[0m
@@ -14,7 +14,7 @@ Error 1:
 
 
 Error 2:
-[1m[31mError:[0m cannot use Log[Int!]! as Log[String]!: its type argument a is Int!, not String, and a generic type's arguments must match exactly
+[1m[31mError:[0m cannot use Log[Int!]! as Log[String]!: its type argument a is Int!, which is no String, and Log is covariant in a: only String or a subtype of it will do
   [2m[34m--> errors/emit_pins_open_type.dang:23:5[0m
  [2m    |[0m
  [2m 21 |   xs.each { x =>[0m

@@ -1,0 +1,56 @@
+# A mark is a promise checked against the declaration, which may go by how types
+# without one were inferred to vary.
+type Logger[a] {
+  &log(x: a): String!
+}
+
+type Cell[a] {
+  value: a
+
+  &validate(x: a): Boolean!
+}
+
+# Giving loggers takes an a.
+type Loggers[+a] {
+  all: [Logger[a]!]!
+}
+
+type Named[-a] {
+  value: a
+}
+
+type Kept[+a] {
+  cell: Cell[a]!
+}
+
+interface Source[+a] {
+  get: a
+  put(x: a): String!
+}
+
+type Gives[a] {
+  value: a
+}
+
+union Either[+a] = Gives[a] | Logger[a]
+
+# What a member emits, it gives.
+interface Watch[-a] {
+  watch(times: Int!): Int! emits Gives[a]!
+}
+
+# A type declared in the body may use the a in any way.
+type Watcher[+a] {
+  value: a
+  let ear: Ear
+
+  type Ear {
+    &hear(x: a): String!
+  }
+
+  new(value: a, &hear(x: a): String!) {
+    self.value = value
+    self.ear = Ear { x => hear(x) }
+    self
+  }
+}

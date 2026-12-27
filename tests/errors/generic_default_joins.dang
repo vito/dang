@@ -1,6 +1,7 @@
 # A function with a default takes an Int where one without takes an Int!. A type
-# that is one type for each `a` can't be both, whichever comes first, unless it
-# says it may be (Held[+a]; see tests/test_replacement_defaults.dang).
+# that both holds and takes its `a`, so is one type for each, can't be both,
+# whichever comes first. (A covariant one can; see
+# tests/test_replacement_defaults.dang).
 joinedBefore(b: Box[Int!]!): Int! {
   [Held(&b.dflt), Held(&b.get)].length
 }
@@ -20,6 +21,8 @@ type Box[a] {
 type Held[a] {
   value: a
 
+  &takes(x: a): Int! = { 0 }
+
   # Nor does it matter where the join is: before the type, or in it.
   joined(b: Box[Int!]!): Int! { [Held(&b.get), Held(&b.dflt)].length }
 }
@@ -28,6 +31,8 @@ type Held[a] {
 # count on.
 interface Src[a] {
   value: a
+
+  run(g: a): Int!
 }
 
 type Runs[a] implements Src[a] {

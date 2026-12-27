@@ -21,7 +21,8 @@ import (
 type TypeParam struct {
 	Name string
 	// Variance is what a generic type's parameter is marked with: `+a`
-	// covariant, `-a` contravariant, bare `a` invariant. A function's
+	// covariant, `-a` contravariant. Invariant stands for no mark: how a
+	// bare `a` varies is inferred (see variance_infer.go). A function's
 	// parameters are never marked.
 	Variance hm.Variance
 	Bounds   []*NamedTypeNode

@@ -1,0 +1,61 @@
+# A call's type variables are inferred alike from types inferred to vary and from
+# ones marked so (see test_covariant_call_args.dang): neither makes a call less
+# precise than its arguments are.
+
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Box[a] {
+  value: a
+}
+
+fromBox[a](x: a!, b: Box[a]!): [a]! { [b.value] }
+
+assert {
+  case (fromBox("hi", Box("ok"))) {
+    s: [String!]! => true
+    else => false
+  }
+}
+
+keep[b](box: Box[b]!, v: b!): Box[b]! { box }
+
+let cats: Box[Cat!]! = Box(Cat("tom"))
+
+# With no type expected of it, and with one.
+let kept = keep(cats, Cat("two"))
+let keptCats: Box[Cat!]! = kept
+let expected: Box[Cat!]! = keep(cats, Cat("two"))
+assert { [keptCats.value.meow, expected.value.meow] == ["meow", "meow"] }
+
+# When another argument doesn't fit the box as it is, the box widens to take it.
+let withDog: [Pet]! = fromBox(Dog("rex"), cats)
+assert { withDog.map { p => p!.name } == ["tom"] }
+let widened: Box[Pet!]! = keep(cats, Dog("rex"))
+assert { widened.value.name == "tom" }
+
+# Loggers of a Pet and of a Cat both take a Cat.
+type Logger[a] {
+  &log(x: a): String!
+}
+
+let petLogger: Logger[Pet!]! = Logger { p => p.name }
+let catLogger: Logger[Cat!]! = Logger { c => c.meow }
+
+logBoth[a](s: Logger[a]!, t: Logger[a]!, x: a!): [String!]! { [s.log(x), t.log(x)] }
+
+assert { logBoth(petLogger, catLogger, Cat("tom")) == ["tom", "meow"] }
+assert { logBoth(catLogger, petLogger, Cat("tom")) == ["meow", "tom"] }
+
+print("inferred variance of calls ok")

@@ -24,11 +24,11 @@ import (
 // equal arguments are the same *Type, and pointer identity keeps meaning
 // "the same type".
 //
-// Type arguments are invariant unless the type declares a parameter's
-// variance (see variance.go): a Box[Cat!] is no Box[Animal!]. Values are
-// erased at runtime: an object built by a generic type's constructor has the
-// origin as its type, and a case pattern on an instance matches by origin
-// (sound because a pattern must overlap the operand's static type).
+// Whether a Box[Cat!] is a Box[Animal!] is up to how Box uses its parameter
+// (see variance.go). Values are erased at runtime: an object built by a
+// generic type's constructor has the origin as its type, and a case pattern
+// on an instance matches by origin (sound because a pattern must overlap the
+// operand's static type).
 
 // genericSuper is a supertype a type declares that is an instance of a
 // generic interface or union: `implements Container[a]`, or membership of a
@@ -564,6 +564,11 @@ func (c implementsCheck) validate() error {
 		}
 		declared := hm.VarianceAt(sub.variances, i)
 		if declared != hm.Invariant && use.pos != declared {
+			if waits := awaitingVariance(inst); waits != nil {
+				// What it implements may yet vary as declared.
+				waits.inference.checks = append(waits.inference.checks, c.validate)
+				return false
+			}
 			err = NewInferError(fmt.Errorf("%s can't be %s in %s: it implements %s, where %s occurs in %s position", sub, declared, v, inst, v, withArticle(use.pos.String())), sym)
 			return false
 		}
@@ -1290,7 +1295,11 @@ func typeArgsMismatch(have, want *Type) string {
 			}
 			return fmt.Sprintf("its type argument %s is %s, of which %s is no subtype, and %s is contravariant in %s: only %s or a supertype of it will do", p, h, w, have.origin, p, w)
 		}
-		return fmt.Sprintf("its type argument %s is %s, not %s, and a generic type's arguments must match exactly", p, h, w)
+		why := ""
+		if e := have.origin.explainVariance(i); e != "" {
+			why = " (" + e + ")"
+		}
+		return fmt.Sprintf("its type argument %s is %s, not %s, and must match exactly: %s is invariant in %s%s", p, h, w, have.origin, p, why)
 	}
 	return ""
 }

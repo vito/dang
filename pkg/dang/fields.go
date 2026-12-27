@@ -1142,6 +1142,7 @@ func hoistMembers(ctx context.Context, forms []Node, scope TypeScope, fresh hm.F
 	if errs.HasErrors() {
 		return &errs
 	}
+	inferWrittenVariances(classified.Types)
 	// Structural assignability needs the contract even when the only
 	// mention of a nested interface is in a method parameter.
 	for _, form := range classified.Types {
@@ -1323,6 +1324,7 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	if err := declareTypeParams(object, c.TypeParams); err != nil {
 		return err
 	}
+	inferVarianceOf(ctx, mod, fresh, object, c, c.TypeParams)
 	c.markFields(object)
 	object.methods = declaredMethods(c.bodyFormsWithoutNew())
 	object.blockFields = declaredBlockFields(c.bodyFormsWithoutNew())
@@ -1417,6 +1419,9 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	// signatures before inferring their bodies as well.
 	if c.ConstructorFnType == nil {
 		if err := c.Hoist(ctx, env, fresh, 1); err != nil {
+			return nil, err
+		}
+		if err := inferVariances([]Node{c}); err != nil {
 			return nil, err
 		}
 	}
@@ -2600,6 +2605,7 @@ func (i *InterfaceDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher,
 	if err := declareTypeParams(iface, i.TypeParams); err != nil {
 		return err
 	}
+	inferVarianceOf(ctx, mod, fresh, iface, i, i.TypeParams)
 	i.Inferred = iface
 	i.SetInferredType(iface)
 	if i.DocString != "" {
@@ -2910,6 +2916,7 @@ func (u *UnionDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pas
 	if err := declareTypeParams(unionMod, u.TypeParams); err != nil {
 		return err
 	}
+	inferVarianceOf(ctx, mod, fresh, unionMod, u, u.TypeParams)
 	u.Inferred = unionMod
 	u.SetInferredType(unionMod)
 	if u.DocString != "" {

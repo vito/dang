@@ -1,0 +1,92 @@
+7 inference errors:
+
+Error 1:
+[1m[31mError:[0m Loggers can't be covariant in a: member all: [Logger[a]!]! consumes it
+  [2m[34m--> errors/inferred_variance_marks.dang:14:14[0m
+ [2m    |[0m
+ [2m 12 | [0m
+ [2m 13 | # Giving loggers takes an a.[0m
+ [2m[34m[1m 14 | [0mtype Loggers[+a] {
+[2m                    [31m^^[0m
+ [2m 15 |   all: [Logger[a]!]![0m
+ [2m 16 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m Named can't be contravariant in a: member value: a produces it
+  [2m[34m--> errors/inferred_variance_marks.dang:18:12[0m
+ [2m    |[0m
+ [2m 16 | }[0m
+ [2m 17 | [0m
+ [2m[34m[1m 18 | [0mtype Named[-a] {
+[2m                  [31m^^[0m
+ [2m 19 |   value: a[0m
+ [2m 20 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m Kept can't be covariant in a: member cell: Cell[a]! holds it in Cell[a], which is invariant in a
+  [2m[34m--> errors/inferred_variance_marks.dang:22:11[0m
+ [2m    |[0m
+ [2m 20 | }[0m
+ [2m 21 | [0m
+ [2m[34m[1m 22 | [0mtype Kept[+a] {
+[2m                 [31m^^[0m
+ [2m 23 |   cell: Cell[a]![0m
+ [2m 24 | }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m Source can't be covariant in a: member put(x: a): String! consumes it
+  [2m[34m--> errors/inferred_variance_marks.dang:26:18[0m
+ [2m    |[0m
+ [2m 24 | }[0m
+ [2m 25 | [0m
+ [2m[34m[1m 26 | [0minterface Source[+a] {
+[2m                        [31m^^[0m
+ [2m 27 |   get: a[0m
+ [2m 28 |   put(x: a): String![0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m Either can't be covariant in a: its member Logger[a] is contravariant in a (`log` consumes it), so a pattern on Logger couldn't tell what a value's argument is; make Logger covariant in a too
+  [2m[34m--> errors/inferred_variance_marks.dang:35:14[0m
+ [2m    |[0m
+ [2m 33 | }[0m
+ [2m 34 | [0m
+ [2m[34m[1m 35 | [0munion Either[+a] = Gives[a] | Logger[a]
+[2m                    [31m^^[0m
+ [2m 36 | [0m
+ [2m 37 | # What a member emits, it gives.[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m Watch can't be contravariant in a: member watch(times: Int!): Int! emits Gives[a]! produces it
+  [2m[34m--> errors/inferred_variance_marks.dang:38:17[0m
+ [2m    |[0m
+ [2m 36 | [0m
+ [2m 37 | # What a member emits, it gives.[0m
+ [2m[34m[1m 38 | [0minterface Watch[-a] {
+[2m                       [31m^^[0m
+ [2m 39 |   watch(times: Int!): Int! emits Gives[a]![0m
+ [2m 40 | }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m Watcher can't be covariant in a: member ear: Ear holds it in Ear, which is declared in the scope of Watcher's type parameter a
+  [2m[34m--> errors/inferred_variance_marks.dang:43:14[0m
+ [2m    |[0m
+ [2m 41 | [0m
+ [2m 42 | # A type declared in the body may use the a in any way.[0m
+ [2m[34m[1m 43 | [0mtype Watcher[+a] {
+[2m                    [31m^^[0m
+ [2m 44 |   value: a[0m
+ [2m 45 |   let ear: Ear[0m
+ [2m    |[0m
+

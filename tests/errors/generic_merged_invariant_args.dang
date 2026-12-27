@@ -1,6 +1,6 @@
-# Two arguments fixing `b` through an invariant generic type's argument
-# must agree on it exactly: joining Dog! and Animal! to Animal! would take
-# the Sink[Dog!] as a Sink[Animal!] and hand its Dog-only take a Cat.
+# Sinks only take their a, so are contravariant in it without saying so:
+# joining Dog! and Animal! to Animal! would take the Sink[Dog!] as a
+# Sink[Animal!] and hand its Dog-only take a Cat.
 interface Animal {
   name: String!
 }

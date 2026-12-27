@@ -8,10 +8,12 @@ union Msg = A | B
 
 type H[m] {
   msg: m
+
+  &update(msg: m): m
 }
 
 click[m](msg: m): H[m]! {
-  H(msg)
+  H(msg) { m => m }
 }
 
 let local = [click(A)] + [click(B)]

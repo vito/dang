@@ -1,0 +1,22 @@
+# Generic types are inferred to vary by their declarations alone, whichever file
+# they, and what they hold, are declared in: nothing here is declared yet when
+# this file is read.
+
+type Shelf[a] {
+  boxes: [Box[a]!]!
+  let count = countOf([1, 2])
+
+  size: Int! { count }
+}
+
+type Both[a] {
+  box: Box[a]!
+  logger: Logger[a]!
+}
+
+# Uses of the types, before anything says how they vary.
+let widen(s: Shelf[Cat!]!): Shelf[Pet!]! { s }
+
+let narrow(l: Logger[Pet!]!): Logger[Cat!]! { l }
+
+let names(s: Shelf[Pet!]!): [String!]! { s.boxes.map { b => b.value.name } }

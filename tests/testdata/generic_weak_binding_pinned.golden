@@ -1,4 +1,4 @@
-[1m[31mError:[0m cannot use Box[Int!]! as Box[String!]!: its type argument a is Int!, not String!, and a generic type's arguments must match exactly
+[1m[31mError:[0m cannot use Box[Int!]! as Box[String!]!: its type argument a is Int!, which is no String!, and Box is covariant in a: only String! or a subtype of it will do
   [2m[34m--> errors/generic_weak_binding_pinned.dang:11:30[0m
  [2m    |[0m
  [2m  9 | [0m
