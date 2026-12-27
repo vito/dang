@@ -80,6 +80,45 @@ func TestReplChecksFieldPurity(t *testing.T) {
 	require.ErrorContains(t, err, "{{ }} fields run concurrently; this assignment writes `n`")
 }
 
+// A block parameter taking a block may be passed a function that keeps it, so
+// the block must be able to stand on its own.
+func TestReplChecksBlockParameterBlocks(t *testing.T) {
+	s := newTestReplSession(t)
+	_, err := s.enter("type Log { msg: String! }\nrun(&f: Int!): Int! { f + f }")
+	require.NoError(t, err)
+
+	_, err = s.enter("loud(&g(&h: Int!): Int!): Int! emits Log! { g { emit Log(\"a\"); 1 } }")
+	require.ErrorContains(t, err, "`g` is a block parameter, which may keep what it's passed, so this block may run outside any handler here")
+
+	_, err = s.enter("count(&g(&h: Int!): Int!): Int! { let n = 0; g { n += 1; n } }")
+	require.ErrorContains(t, err, "`g` is a block parameter, which may keep what it's passed, so this block must not write outer state, but it writes `n`")
+
+	_, err = s.enter("twice(&g(&h: Int!): Int!): Int! { let n = 2; g { n } }")
+	require.NoError(t, err)
+	v, err := s.enter("twice(g: &run)")
+	require.NoError(t, err)
+	require.Equal(t, "4", dang.Repr(v))
+}
+
+// An earlier entry's calls go by what a function did with its block then, so
+// redefining it can't have it keep the block.
+func TestReplRedefinitionKeepsBlock(t *testing.T) {
+	s := newTestReplSession(t)
+	_, err := s.enter("run(&f: Int!): Int! { f + f }\ntype Box { kept: Int! { 0 }; keep(&f: Int!): Int! { self.kept = &f; 0 } }")
+	require.NoError(t, err)
+	_, err = s.enter("early: Int! { run { return 7 } }")
+	require.NoError(t, err)
+
+	_, err = s.enter("run(&f: Int!): Int! { Box.keep { f } }")
+	require.ErrorContains(t, err, "cannot redefine `run` so: `run` passes `f` to `keep`, where `Box.keep` captures `f`, but `early`, declared earlier, may pass it a block")
+
+	_, err = s.enter("run(&f: Int!): Int! { f }")
+	require.NoError(t, err)
+	v, err := s.enter("early")
+	require.NoError(t, err)
+	require.Equal(t, "7", dang.Repr(v))
+}
+
 // Each entry infers with a new fresher, whose variables must still be none of
 // those that earlier entries left behind.
 func TestReplGenericCallsAcrossEntries(t *testing.T) {

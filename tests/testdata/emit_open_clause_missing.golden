@@ -1,0 +1,11 @@
+[1m[31mError:[0m the handled code emits nothing here, so the clause `c: Cmd!` never runs: what a function calls emits goes no further unless the function declares it (`emits Cmd[…]!`), and what a block parameter emits goes to the handlers where the block is written
+  [2m[34m--> errors/emit_open_clause_missing.dang:9:8[0m
+ [2m    |[0m
+ [2m  7 | let quiet: Int! {[0m
+ [2m  8 |   1 handle {[0m
+ [2m[34m[1m  9 | [0m    c: Cmd! => null
+[2m              [31m^^^[0m
+ [2m 10 |   }[0m
+ [2m 11 | }[0m
+ [2m    |[0m
+

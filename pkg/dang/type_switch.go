@@ -15,7 +15,8 @@ import (
 //
 //   - Named types (objects, interfaces, unions, scalars, enums) match by
 //     identity: the value's own type is the pattern's, implements it, or is
-//     one of its members (matchesType).
+//     one of its members (matchesType). An instance of a generic type fits
+//     another as the type's variance says.
 //   - Lists and maps match by the element type they recorded when they were
 //     built, their static type there (see recordedElemType): `[Cat(),
 //     Dog()]` holds Cat!s and Dog!s, so it matches `[Pet!]!`, not `[Cat!]!`,
@@ -192,6 +193,10 @@ func moduleFits(have, want *Type) bool {
 func moduleFitsVia(have, want *Type, byOrigin bool, inProgress map[*Type]bool) bool {
 	h, w := canonicalModule(have), canonicalModule(want)
 	if h == w || byOrigin && h.Origin() == w.Origin() {
+		return true
+	}
+	if h.origin != nil && h.origin == w.origin && concreteHint(h) && concreteHint(w) && hm.IsSubtypeOf(h, w) {
+		// By variance: every Cmd[At!] is a Cmd[Msg!] where Cmd is covariant.
 		return true
 	}
 	if inProgress[h] {

@@ -1,0 +1,183 @@
+# A function value may keep the block passed to it, wherever it came from and
+# whatever it was, so the block can't emit, even under a handler. Calling
+# `button.same` itself can, as it only calls its block.
+type Log {
+  msg: String!
+}
+
+type Button {
+  click(n: Int!): Int! { n }
+
+  onClick(&f(n: Int!): Int!): Button! {
+    self.click = f
+    self
+  }
+
+  same(&f(n: Int!): Int!): Button! {
+    print(f(0))
+    self
+  }
+}
+
+type Held[a] {
+  value: a
+
+  put(x: a): Held[a]! {
+    self.value = x
+    self
+  }
+
+  update(&f(x: a): a): Held[a]! {
+    self.value = f(value)
+    self
+  }
+}
+
+let button: Button! = Button
+let yes: Boolean! = button.click(1) == 1
+
+let loud(n: Int!): Int! emits Log! {
+  emit Log("clicked")
+  n
+}
+
+let direct = button.same { n => loud(n) } handle {
+  l: Log! => print(l.msg)
+}
+
+let bound = {
+  let on = &button.same
+  on { n => loud(n) }
+} handle {
+  l: Log! => print(l.msg)
+}
+
+# branches, in either order, and both only calling it
+let branches = {
+  let storesLast = if (yes) { &button.same } else { &button.onClick }
+  storesLast { n => loud(n) }
+  let storesFirst = if (yes) { &button.onClick } else { &button.same }
+  storesFirst { n => loud(n) }
+  let storesNever = if (yes) { &button.same } else { &button.same }
+  storesNever { n => loud(n) }
+  let stores = case (yes) {
+    true => &button.same
+    else => &button.onClick
+  }
+  stores { n => loud(n) }
+  let fallback = (if (yes) { &button.same } else { null }) ?? &button.onClick
+  fallback { n => loud(n) }
+} handle {
+  l: Log! => print(l.msg)
+}
+
+let collections = {
+  [&button.same, &button.onClick].each { on => on { n => loud(n) } }
+  ([&button.same] + [&button.onClick]).each { on => on { n => loud(n) } }
+  ["a": &button.same].each { k, on => on { n => loud(n) } }
+} handle {
+  l: Log! => print(l.msg)
+}
+
+type Field {
+  pub on = &button.same
+}
+
+let fields = {
+  Field.on { n => loud(n) }
+  Field(on: &button.onClick).on { n => loud(n) }
+  let record = {{on: &button.same}}
+  record.on { n => loud(n) }
+  Held(&button.same).value { n => loud(n) }
+} handle {
+  l: Log! => print(l.msg)
+}
+
+# what a variable is assigned later
+let assigned = {
+  let on = &button.same
+  on = &button.onClick
+  on { n => loud(n) }
+  let record = {{on: &button.same}}
+  record = {{on: &button.onClick}}
+  record.on { n => loud(n) }
+  let hooks = [{{name: "a", on: &button.same}}]
+  hooks += [{{name: "b", on: &button.onClick}}]
+  hooks.each { h => h.on { n => loud(n) } }
+  let pair = {{a: &button.same, b: &button.same}}
+  pair = {{b: &button.same, a: &button.onClick}}
+  pair.a { n => loud(n) }
+} handle {
+  l: Log! => print(l.msg)
+}
+
+# a function a call returns, from its argument or its block
+let choose[a](x: a, &f: a): a { if (yes) { f } else { x } }
+
+let returned = {
+  let storesLast = [1].reduce(&button.same) { acc, x => &button.onClick }
+  storesLast { n => loud(n) }
+  let storesFirst = [1].reduce(&button.onClick) { acc, x => &button.same }
+  storesFirst { n => loud(n) }
+  let chosen = choose(&button.same) { &button.onClick }
+  chosen { n => loud(n) }
+  Held(&button.same).put(&button.onClick).value { n => loud(n) }
+  Held(&button.same).update { x => &button.onClick }.value { n => loud(n) }
+} handle {
+  l: Log! => print(l.msg)
+}
+
+# a builtin
+let builtin = {
+  let on = &[1, 2].map
+  on { x, i => loud(x) }
+} handle {
+  l: Log! => print(l.msg)
+}
+
+# one a block ends with, by declaring or assigning it
+type Runner {
+  go(&f(n: Int!): Int!): Int! { f(1) }
+
+  other(&f(n: Int!): Int!): Int! { f(2) }
+
+  ends: Int! emits Log! {
+    let declared = {
+      on(&f(n: Int!): Int!): Int! { f(1) }
+    }
+    declared { n => loud(n) }
+    let set = { self.go = &other }
+    set { n => loud(n) }
+  }
+}
+
+# Comparing or copying one changes nothing: it's an error before and after.
+let compared = {
+  let ons = [&button.same]
+  ons.each { on => on { n => loud(n) } }
+  ons.contains(&button.onClick)
+  ons.each { on => on { n => loud(n) } }
+  let held = Held(&button.same)
+  held.value { n => loud(n) }
+  held.put(&button.onClick)
+  held.value { n => loud(n) }
+} handle {
+  l: Log! => print(l.msg)
+}
+
+# passed on by the function it's passed to
+let wire(&g(n: Int!): Int!): Button! {
+  let on = &button.same
+  on { n => g(n) }
+}
+
+let wired = wire { n => loud(n) } handle {
+  l: Log! => print(l.msg)
+}
+
+# known only by its signature: a block parameter, even called
+let with(&on(&f(n: Int!): Int!): Button!): Button! emits Log! {
+  on { n => loud(n) }
+}
+
+print(direct)

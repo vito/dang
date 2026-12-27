@@ -241,6 +241,52 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 // `a` may be any subtype of what is expected (`unbox(Box(Toggle(1)))` as a
 // Msg!), so it is left to the arguments.
 func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.FunctionType {
+	pinned := c.pinResultToExpected(ctx, ft)
+	// Where the callee's declared emits go pins their type arguments the
+	// same way: `forward(cmd)` inside a Cmd[Msg!] handler forwards a
+	// Cmd[Msg!]. But a handler doesn't change what the handled code gives:
+	// where any type fitting the handler's will do (Cmd is covariant), one
+	// the call also returns is left to its arguments.
+	if row := ft.Emits(); row != nil {
+		base := ft
+		if pinned != nil {
+			base = pinned
+		}
+		returned := base.Ret(false).FreeTypeVar()
+		pin := hm.NewSubs()
+		for _, t := range base.Emits() {
+			key, ok := emitKey(t)
+			if !ok {
+				continue
+			}
+			want := emitTarget(emitScopeFrom(ctx), key)
+			if want == nil {
+				continue
+			}
+			subs, err := hm.AssignableUncommitted(t, want)
+			if err != nil {
+				continue
+			}
+			for _, s := range subs.Iter() {
+				if s.Tv.IsRigid() || s.Tv.IsWeak() || !concreteHint(s.T) {
+					continue
+				}
+				if returned.Contains(s.Tv) && varianceViolation(t, s.Tv, hm.Covariant) == nil {
+					continue
+				}
+				pin.Add(s.Tv, s.T)
+			}
+		}
+		if len(pin) > 0 {
+			return base.Apply(pin).(*hm.FunctionType)
+		}
+	}
+	return pinned
+}
+
+// pinResultToExpected is pinToExpected for the type expected of the call's
+// result.
+func (c *FunCall) pinResultToExpected(ctx context.Context, ft *hm.FunctionType) *hm.FunctionType {
 	ret := ft.Ret(false)
 	if sel, ok := c.Fun.(*Select); ok && sel.NullableReceiver {
 		// The call's result is null when the receiver is.
@@ -406,12 +452,8 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 			}
 			return nil, err
 		}
-		if eff := effectOf(argType); eff != nil {
-			callbacks = append(callbacks, callbackEffect{key: k, eff: eff})
-		}
 		if scheme, has := argRecord.SchemeOf(k); has {
 			paramType, _ := scheme.Type()
-			effectArg(ctx, calleeNameOf(c.Fun), paramType, argType, arg.Value)
 			co, _ := coerced.(*Coerce)
 			fits = append(fits, argFit{key: k, value: uncoerced(arg.Value), have: argType, want: paramType, coerce: co, subs: subs})
 		}
@@ -553,7 +595,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 			}
 		}
 		if ft.Block() != nil && c.BlockArg.Inferred != nil {
-			effectArg(ctx, calleeNameOf(c.Fun), ft.Block(), c.BlockArg.Inferred, c.BlockArg)
+			effectArg(ctx, env, calleeNameOf(c.Fun), c.Fun, ft.Block(), c.BlockArg)
 			callbacks = append(callbacks, callbackEffect{key: argRecord.Trailing, eff: c.BlockArg.effect})
 		}
 	}
@@ -577,6 +619,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	if blockArgSubs != nil {
 		ft = ft.Apply(blockArgSubs).(*hm.FunctionType)
 	}
+	absorbEmits(ctx, env, ft, c, emitCalleeName(c.Fun))
 	open := c.recordCall(ft)
 	// A function passed for a parameter and the parameter need not have
 	// the same type. Keep what checking the whole call decided of both: a
@@ -765,7 +808,7 @@ func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.F
 			block,
 		)
 	}
-	effectArg(ctx, calleeNameOf(c.Fun), paramType, have, block)
+	effectArg(ctx, env, calleeNameOf(c.Fun), c.Fun, paramType, block)
 	if len(own) > 0 {
 		if subs == nil {
 			subs = own
@@ -1039,13 +1082,7 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 		value = co.Expr
 	}
 
-	// Infer the argument type. A function value passed for a parameter that
-	// is checked (or never stored) is not escaping.
-	argCtx := withExpectedType(ctx, value, dt)
-	if paramAcceptsFn(callee, dt) {
-		argCtx = withAllowedFn(argCtx, unwrapGrouped(value))
-	}
-	it, err := value.Infer(argCtx, env, fresh)
+	it, err := value.Infer(withExpectedType(ctx, value, dt), env, fresh)
 	if err != nil {
 		return value, nil, nil, false, err
 	}
@@ -1520,11 +1557,13 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			}
 			if called && fnTypeOf(before) != nil {
 				absorbCall(ctx, effectOf(before), s, s.Name)
+				absorbEmits(ctx, env, fnTypeOf(before), s, s.Name)
 			}
 		}
 		// A function value outside a call position escapes.
 		if fnTypeOf(t) != nil && !fnAllowedAt(ctx, s) {
-			if err := checkEscape(ctx, s, s.Name, t); err != nil {
+			t, err = functionValue(ctx, s, s.Name, t)
+			if err != nil {
 				return nil, err
 			}
 		}
@@ -1720,6 +1759,13 @@ func (d *Select) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 	if err != nil {
 		return nil, err
 	}
+	// A method outside a call position is a value.
+	if fnTypeOf(t) != nil && !fnAllowedAt(ctx, d) {
+		t, err = functionValue(ctx, d, d.Field.Name, t)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// A method taken as a value keeps its `a!` meaning (see fnValueType).
 	t = fnValueType(t)
 	if d.staticOwner == nil && (d.gqlEntry != nil || d.gqlChain) &&
@@ -1787,10 +1833,15 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				if d.AutoCall {
 					var err error
 					var called bool
+					before := t
 					t, called, err = d.autoCallInstantiated(ctx, env, d, t)
 					d.keepCallable = !called
 					if err != nil {
 						return nil, err
+					}
+					if called && fnTypeOf(before) != nil {
+						absorbCall(ctx, effectOf(before), d, d.Field.Name)
+						absorbEmits(ctx, env, fnTypeOf(before), d, emitCalleeName(d))
 					}
 				}
 				d.staticOwner = owner
@@ -2046,6 +2097,7 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			}
 			if called && fnTypeOf(before) != nil {
 				absorbCall(ctx, effectOf(before), d, d.Field.Name)
+				absorbEmits(ctx, env, fnTypeOf(before), d, emitCalleeName(d))
 			}
 		}
 
@@ -4967,6 +5019,7 @@ func (b *BlockArg) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 			IsBlockArg:          true,
 			CapturedReturnFrame: currentReturnFrame(ctx),
 			CapturedBreakFrame:  currentBlockCallFrame(ctx),
+			CapturedHandlers:    currentFrame(ctx).handlers,
 			// A block in a generic body sees that call's type variables.
 			TypeArgs: captureTypeArgs(ctx, b.enclosingVars),
 		}, nil
@@ -5070,6 +5123,7 @@ func substituteTypeVar(t hm.Type, tv hm.TypeVariable, replacement hm.Type) hm.Ty
 			newFnType.SetBlock(newBlockType)
 			newFnType.SetBlockOptional(typ.BlockOptional())
 		}
+		newFnType.SetEffect(typ.Effect())
 		return newFnType
 	case *RecordType:
 		newRec := NewRecordType(typ.Named)

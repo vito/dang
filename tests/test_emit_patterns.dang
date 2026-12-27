@@ -1,0 +1,281 @@
+# A handle's clauses match what is emitted the way a case's match its operand:
+# same patterns, same first match, same types bound. Only a case has to say what
+# becomes of everything.
+import NotesA
+import NotesB
+
+interface Progress {
+  percent: Int!
+}
+
+# Neither says it implements Progress: they have its shape.
+type DownloadProgress {
+  percent: Int!
+  url: String!
+}
+
+type BuildProgress {
+  percent: Int!
+  step: String!
+}
+
+type Log {
+  message: String!
+}
+
+union Event = DownloadProgress | BuildProgress | Log
+
+let all: [Event!]! = [
+  DownloadProgress(10, "dang.dev"),
+  BuildProgress(20, "link"),
+  Log("hi"),
+]
+
+let cased(e: Event!): String! {
+  case (e) {
+    d: DownloadProgress! => "download ${d.url}"
+    p: Progress! => "progress ${p.percent}"
+    l: Log! => "log ${l.message}"
+  }
+}
+
+let work: Int! emits DownloadProgress! | BuildProgress! | Log! {
+  emit DownloadProgress(10, "dang.dev")
+  emit BuildProgress(20, "link")
+  emit Log("hi")
+  1
+}
+
+# Specific before broad.
+let handled: [String!]! = []
+work handle {
+  d: DownloadProgress! => handled += ["download ${d.url}"]
+  p: Progress! => handled += ["progress ${p.percent}"]
+  l: Log! => handled += ["log ${l.message}"]
+}
+assert { handled == ["download dang.dev", "progress 20", "log hi"] }
+assert { handled == all.map { e => cased(e) } }
+
+# The first that matches is it, however specific a later one is.
+let broad: [String!]! = []
+work handle {
+  p: Progress! => broad += ["${p.percent}"]
+  l: Log! => broad += [l.message]
+}
+assert { broad == ["10", "20", "hi"] }
+
+# A union takes its members.
+union Percents = DownloadProgress | BuildProgress
+
+let members: [Int!]! = []
+let rest: [String!]! = []
+work handle {
+  p: Percents! => {
+    members += [
+      case (p) {
+        d: DownloadProgress! => d.percent
+        b: BuildProgress! => b.percent
+      },
+    ]
+  }
+  l: Log! => rest += [l.message]
+}
+assert { members == [10, 20] }
+assert { rest == ["hi"] }
+
+# One concrete type never takes another of the same fields; what no clause
+# matches goes on to the handlers further out, in order.
+let inner: [String!]! = []
+let outer: [String!]! = []
+work handle {
+  d: DownloadProgress! => inner += [d.url]
+} handle {
+  l: Log! => inner += [l.message]
+} handle {
+  p: Progress! => outer += ["${p.percent}"]
+}
+assert { inner == ["dang.dev", "hi"] }
+assert { outer == ["20"] }
+
+# Emitted as an interface's or a union's, a value is still what it is.
+let progress(n: Int!): Int! emits Progress! {
+  emit (DownloadProgress(n, "a") :: Progress!)
+  emit (BuildProgress(n + 1, "b") :: Progress!)
+  n
+}
+
+let events: Int! emits Event! {
+  all.each { e => emit e }
+  1
+}
+
+let hidden: Int! { progress(1) }
+
+let partly: [String!]! = []
+{
+  progress(1) handle {
+    b: BuildProgress! => partly += ["build ${b.step}"]
+  }
+  events handle {
+    p: Progress! => partly += ["${p.percent}"]
+  }
+  hidden
+} handle {
+  l: Log! => partly += ["outer log"]
+  d: DownloadProgress! => partly += ["outer ${d.url}"]
+}
+assert { partly == ["outer a", "build b", "10", "20", "outer log"] }
+
+# A row lets out the type it names, as that type: the interface's isn't a row
+# for what implements it.
+let relayed: Int! emits Progress! {
+  work
+  progress(5)
+}
+
+let relays: [Int!]! = []
+relayed handle {
+  p: Progress! => relays += [p.percent]
+}
+assert { relays == [5, 6] }
+
+# Types of one name are as many types as declare it.
+let notes: [String!]! = []
+{
+  emit NotesA.Note(1)
+  emit NotesB.Note("b")
+} handle {
+  b: NotesB.Note! => notes += [b.msg]
+  a: NotesA.Note! => notes += ["${a.n}"]
+}
+assert { notes == ["1", "b"] }
+
+interface Anything {}
+
+let casedNote(n: Anything!): String! {
+  case (n) {
+    b: NotesB.Note! => b.msg
+    a: NotesA.Note! => "${a.n}"
+    else => "neither"
+  }
+}
+
+assert { [casedNote(NotesA.Note(1)), casedNote(NotesB.Note("b"))] == notes }
+
+# An interface takes those with its fields, of whichever module.
+interface Texted {
+  msg: String!
+}
+
+notes = []
+{
+  emit NotesA.Note(1)
+  emit NotesB.Note("b")
+} handle {
+  t: Texted! => notes += [t.msg]
+} handle {
+  a: NotesA.Note! => notes += ["${a.n}"]
+}
+assert { notes == ["1", "b"] }
+
+# A generic union's pattern may leave out its arguments too: the union's type
+# says them, though not all its members do.
+type Box[a] {
+  item: a
+}
+
+type Tag {
+  name: String!
+}
+
+union Tagged[a] = Box[a] | Tag
+
+let tagged(t: Tagged[Int!]!): String! {
+  case (t) {
+    b: Box! => "box ${b.item + 1}"
+    t: Tag! => "tag ${t.name}"
+  }
+}
+
+let casedOpen(t: Tagged[Int!]!): String! {
+  case (t) {
+    all: Tagged! => tagged(all)
+  }
+}
+
+let casedWritten(t: Tagged[Int!]!): String! {
+  case (t) {
+    all: Tagged[Int!]! => tagged(all)
+  }
+}
+
+# After an arm taking the member that says them, too.
+let casedRest(t: Tagged[Int!]!): String! {
+  case (t) {
+    b: Box! => "first"
+    rest: Tagged! => tagged(rest)
+  }
+}
+
+let casedNull(t: Tagged[Int!]): String! {
+  case (t) {
+    all: Tagged! => tagged(all)
+    null => "null"
+  }
+}
+
+let one: Tagged[Int!]! = Box(1)
+let two: Tagged[Int!]! = Tag("two")
+assert { [casedOpen(one), casedOpen(two)] == ["box 2", "tag two"] }
+assert { [casedWritten(one), casedWritten(two)] == ["box 2", "tag two"] }
+assert { [casedRest(one), casedRest(two)] == ["first", "tag two"] }
+assert { [casedNull(one), casedNull(null)] == ["box 2", "null"] }
+
+# The other types emitted are its members, a Tag of any Tagged.
+let tags: Int! emits Tagged[Int!]! | Tag! | Box[Int!]! {
+  emit one
+  emit two
+  emit Tag("own")
+  emit Box(4)
+  1
+}
+
+let taggedOpen: [String!]! = []
+tags handle {
+  t: Tagged! => taggedOpen += [tagged(t)]
+}
+let taggedWritten: [String!]! = []
+tags handle {
+  t: Tagged[Int!]! => taggedWritten += [tagged(t)]
+}
+assert { taggedOpen == ["box 2", "tag two", "tag own", "box 5"] }
+assert { taggedOpen == taggedWritten }
+
+let taggedOuter: [String!]! = []
+tags handle {
+  b: Box! => taggedOuter += ["inner ${b.item + 1}"]
+} handle {
+  t: Tagged! => taggedOuter += [tagged(t)]
+}
+assert { taggedOuter == ["inner 2", "tag two", "tag own", "inner 5"] }
+
+# Matching isn't raising: an Error emitted is a value like another, and one a
+# rescue takes only when raised.
+type Trouble implements Error {
+  message: String!
+}
+
+let troubles: [String!]! = []
+{
+  emit Trouble("minor")
+  troubles += ["carried on"]
+} handle {
+  e: Error! => troubles += [e.message]
+} rescue {
+  err: Error! => { troubles += ["rescued ${err.message}"] }
+}
+assert { troubles == ["minor", "carried on"] }
+
+print(handled)
+print(partly)
+print(notes)

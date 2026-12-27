@@ -424,7 +424,7 @@ func evaluateForms(ctx context.Context, forms []Node, scope ValueScope, sourceOr
 	// hidden behind constructors or function calls are resolved by the
 	// force-on-read mechanism; forcing every variable below guarantees side
 	// effects still happen.
-	bindLazyVariables(classified.Variables, scope)
+	bindLazyVariables(ctx, classified.Variables, scope)
 
 	if sourceOrder {
 		// Phase 7: Force each variable and run each statement where it is
@@ -457,14 +457,17 @@ func evaluateForms(ctx context.Context, forms []Node, scope ValueScope, sourceOr
 }
 
 // bindLazyVariables binds each computed variable among variables as a lazy
-// field of scope, which runs its initializer on first read.
-func bindLazyVariables(variables []Node, scope ValueScope) {
+// field of scope, which runs its initializer on first read. What it emits
+// goes to the handlers around it, in ctx, whatever reads it.
+func bindLazyVariables(ctx context.Context, variables []Node, scope ValueScope) {
+	handlers := currentFrame(ctx).handlers
 	for _, form := range variables {
 		field, ok := form.(*FieldDecl)
 		if !ok {
 			continue
 		}
 		scope.BindLazy(field.Name.Name, func(ctx context.Context) (Value, error) {
+			ctx = withHandlers(ctx, handlers)
 			return WithEvalErrorHandling(ctx, field, func() (Value, error) {
 				return EvalNode(ctx, scope, field.Value)
 			})
@@ -563,6 +566,10 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 					formCtx = withDropped(ctx, form)
 				}
 				typ, err = inferer.Infer(formCtx, newEnv, fresh)
+				if decl, ok := form.(*FieldDecl); ok && err == nil && !dropped && fnTypeOf(typ) != nil {
+					// The block's value is the function declared last.
+					typ, err = functionValue(ctx, decl.Name, decl.Name.Name, typ)
+				}
 				if err != nil {
 					errs.Add(err)
 					// Later forms still see the name it declares, as a
@@ -1507,6 +1514,16 @@ func retryNestedPreview(ctx context.Context, retry func() error) {
 	if previews := nestedPreviewsFrom(ctx); previews != nil && !previews.settled {
 		previews.retries = append(previews.retries, retry)
 	}
+}
+
+// whenDeclared runs fn, which needs the types declared beside the one being
+// declared, once they are: now, when no group is being declared.
+func whenDeclared(ctx context.Context, fn func() error) {
+	if previews := nestedPreviewsFrom(ctx); previews == nil || previews.settled {
+		_ = fn()
+		return
+	}
+	retryNestedPreview(ctx, fn)
 }
 
 // settle retries until no more signatures resolve. What still fails is left

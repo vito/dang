@@ -1,0 +1,264 @@
+# A function's `emits` says what can come out of it. What the functions it
+# calls emit, and nothing in it handles, goes on out only if it is declared
+# too, and otherwise stops there: a listener hears only from functions that say
+# they emit to it.
+type Progress {
+  name: String!
+}
+
+type Done {
+  name: String!
+}
+
+let download(name: String!): Int! emits Progress! {
+  emit Progress(name)
+  name.length
+}
+
+# Lets nothing out: the caller asked for data, and wasn't told of progress.
+let fetchData(name: String!): Int! {
+  download(name)
+}
+
+# Lets download's progress out, as it is, once.
+let fetchLoudly(name: String!): Int! emits Progress! {
+  download(name)
+}
+
+# Says so of something else.
+let fetchDone(name: String!): Int! emits Done! {
+  let n = download(name)
+  emit Done(name)
+  n
+}
+
+let heard: [String!]! = []
+{
+  assert { fetchData("quiet") == 5 }
+  assert { fetchLoudly("loud") == 4 }
+} handle {
+  p: Progress! => heard += [p.name]
+}
+assert { heard == ["loud"] }
+
+# Through any number of functions, each of them decides.
+let outerQuiet(name: String!): Int! { fetchLoudly(name) }
+
+let outerLoud(name: String!): Int! emits Progress! { fetchLoudly(name) + fetchData(name) }
+
+# Declaring it brings nothing back that stopped further in.
+let outerDeaf(name: String!): Int! emits Progress! { outerQuiet(name) }
+
+heard = []
+{
+  outerQuiet("quiet")
+  outerLoud("loud")
+  outerDeaf("deaf")
+} handle {
+  p: Progress! => heard += [p.name]
+}
+assert { heard == ["loud"] }
+
+# Two families: the one declared goes on, the other stops.
+let dones: [String!]! = []
+{
+  fetchDone("a")
+  download("b")
+} handle {
+  p: Progress! => heard += ["direct ${p.name}"]
+  d: Done! => dones += [d.name]
+}
+assert { heard == ["loud", "direct b"] }
+assert { dones == ["a"] }
+
+# With nobody listening, an emission does nothing, and the call its work.
+assert { download("alone") == 5 }
+assert { fetchLoudly("alone") == 5 }
+let ignored = download("ignored")
+assert { ignored == 7 }
+
+# A clause takes the value: the function's caller hears of it no more, declared
+# or not, unless the clause emits it, or another, again.
+let consumes(name: String!): Int! emits Progress! {
+  let mine = 0
+  download(name) handle {
+    p: Progress! => mine += 1
+  }
+  mine
+}
+
+let again(name: String!): Int! emits Progress! {
+  download(name) handle {
+    p: Progress! => {
+      emit p
+      emit Progress("${p.name}, again")
+    }
+  }
+}
+
+# Not all of them: an emission no clause matches goes on as if there were none.
+let some(name: String!): Int! emits Progress! {
+  {
+    emit Progress(name)
+    emit Done(name)
+  } handle {
+    d: Done! => null
+  }
+  download("${name}!")
+}
+
+heard = []
+{
+  assert { consumes("mine") == 1 }
+  assert { again("p") == 1 }
+  some("s")
+} handle {
+  p: Progress! => heard += [p.name]
+}
+assert { heard == ["p", "p, again", "s", "s!"] }
+
+# A block emits for the function it is written in, whoever calls it: what the
+# callee declares, or handles for itself, has nothing to do with it.
+type Item {
+  name: String!
+}
+
+let publish(items: [Item!]!): Int! emits Progress! {
+  items.each { item => emit Progress(item.name) }
+  items.length
+}
+
+let withItem(&f(item: Item!): Int!): Int! emits Done! {
+  let n = {
+    download("in there")
+    f(Item("given"))
+  } handle {
+    p: Progress! => emit Done("inner ${p.name}")
+  }
+  download("dropped")
+  n
+}
+
+heard = []
+{
+  assert { publish([Item("x"), Item("y")]) == 2 }
+  assert { withItem { item => download("block ${item.name}") } == 11 }
+} handle {
+  p: Progress! => heard += [p.name]
+  d: Done! => heard += [d.name]
+}
+assert { heard == ["x", "y", "inner in there", "block given"] }
+
+# In a function saying nothing of it, a block's calls stop there too.
+let each(items: [Item!]!): [Int!]! {
+  items.map { item => download(item.name) }
+}
+
+heard = []
+{
+  assert { each([Item("abc")]) == [3] }
+  download("end")
+} handle {
+  p: Progress! => heard += [p.name]
+}
+assert { heard == ["end"] }
+
+# A new() has no row to declare, so what it calls emits stops there.
+type Archive {
+  size: Int!
+
+  new(name: String!) {
+    self.size = download(name)
+    self
+  }
+}
+
+# Nor does a scalar's, which runs wherever a string becomes one.
+let normalize(raw: String!): String! emits Progress! {
+  emit Progress(raw)
+  raw.toLower
+}
+
+scalar Slug {
+  new(raw: String!) {
+    normalize(raw)
+  }
+}
+
+# What it emits itself, it handles.
+scalar Checked {
+  new(raw: String!) {
+    {
+      emit Progress("checked")
+      normalize(raw)
+    } handle {
+      p: Progress! => assert { p.name != "" }
+    }
+  }
+}
+
+# What runs when a value is first read is written elsewhere, and emits to
+# whoever is around it there, not to whoever happens to read it first.
+heard = []
+{
+  assert { Archive("made").size == 4 }
+  assert { (Slug("Made") :: String!) == "made" }
+  let slot: Slug! = "Slot"
+  assert { (slot :: String!) == "slot" }
+  assert { (Checked("Own") :: String!) == "own" }
+  assert { readFirst == 5 }
+  assert { early == 5 }
+  download("end")
+} handle {
+  p: Progress! => heard += [p.name]
+}
+assert { heard == ["end"] }
+
+let readFirst: Int! { early }
+
+let early = download("early")
+
+# A raise still leaves, and what was heard before it stays heard. A clause may
+# raise as well.
+let fails: Int! emits Progress! {
+  download("before")
+  raise "failed"
+}
+
+heard = []
+let message = "none"
+{
+  fails handle {
+    p: Progress! => heard += [p.name]
+  }
+  null
+} rescue {
+  err: Error! => { message = err.message }
+}
+assert { message == "failed" }
+assert { heard == ["before"] }
+
+let raised = {
+  fails handle {
+    p: Progress! => raise "stopped at ${p.name}"
+  }
+  "no"
+} rescue {
+  err: Error! => err.message
+}
+assert { raised == "stopped at before" }
+
+# The emit is null, and the code around it carries on; the handle's value is
+# its expression's, not its clause's.
+let result = {
+  let gave = emit Progress("value")
+  assert { gave == null }
+  download("result")
+} handle {
+  p: Progress! => 100
+}
+assert { result == 6 }
+
+print(heard)
+print(message)
+print(raised)

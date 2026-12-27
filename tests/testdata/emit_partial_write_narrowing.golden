@@ -1,0 +1,40 @@
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m `x` is checked for null before something is emitted to a handle whose clause may set it to null (by assigning it at line 32), and the clause runs where it's emitted; check it again after, or bind the checked value to a local with let and use that instead
+  [2m[34m--> errors/emit_partial_write_narrowing.dang:29:11[0m
+ [2m    |[0m
+ [2m 27 |     if (x != null) {[0m
+ [2m 28 |       emit (Build(1) :: Progress!)[0m
+ [2m[34m[1m 29 | [0m      n = x.length
+[2m                 [31m^[0m
+ [2m 30 |     }[0m
+ [2m 31 |   } handle {[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `x` is checked for null before something is emitted to a handle whose clause may set it to null (by assigning it at line 49), and the clause runs where it's emitted; check it again after, or bind the checked value to a local with let and use that instead
+  [2m[34m--> errors/emit_partial_write_narrowing.dang:44:11[0m
+ [2m    |[0m
+ [2m 42 |     if (x != null) {[0m
+ [2m 43 |       work[0m
+ [2m[34m[1m 44 | [0m      n = x.length
+[2m                 [31m^[0m
+ [2m 45 |     }[0m
+ [2m 46 |   } handle {[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m `x` is checked for null before something is emitted to a handle whose clause may set it to null (by assigning it at line 66), and the clause runs where it's emitted; check it again after, or bind the checked value to a local with let and use that instead
+  [2m[34m--> errors/emit_partial_write_narrowing.dang:60:11[0m
+ [2m    |[0m
+ [2m 58 |     if (x != null) {[0m
+ [2m 59 |       work[0m
+ [2m[34m[1m 60 | [0m      n = x.length
+[2m                 [31m^[0m
+ [2m 61 |     }[0m
+ [2m 62 |   } handle {[0m
+ [2m    |[0m
+

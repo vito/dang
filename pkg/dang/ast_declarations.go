@@ -66,6 +66,8 @@ type FunctionBase struct {
 	// typeParams are the declared type parameters of a function with an
 	// explicit list (see FunDecl.TypeParams), checked against its signature.
 	typeParams []*TypeParam
+	// emitsNodes is the row a function declares (FunDecl.Emits).
+	emitsNodes []TypeNode
 	// declName names the function in errors about them.
 	declName string
 }
@@ -242,15 +244,33 @@ func (f *FunctionBase) declareFunctionSignature(ctx context.Context, env hm.Env,
 		retType = fresh.Fresh()
 	}
 
-	f.Inferred = hm.NewFnType(argsRec, retType)
+	declared := hm.NewFnType(argsRec, retType)
 	if blockType != nil {
-		f.Inferred.SetBlock(blockType)
-		f.Inferred.SetBlockOptional(f.blockOptional())
+		declared.SetBlock(blockType)
+		declared.SetBlockOptional(f.blockOptional())
 	}
+	row, err := f.emitRow(signatureCtx, env, fresh, declared)
+	if err != nil {
+		return nil, fmt.Errorf("%s.Declare: %w", contextName, err)
+	}
+	declared.SetEmits(row.types)
+	f.Inferred = declared
 	f.generic = isGenericSignature(f.Inferred)
 	f.attachEffects(f.Inferred)
 	f.SetInferredType(f.Inferred)
 	return f.Inferred, nil
+}
+
+// emitRow returns the row of a function whose signature is otherwise sig. A
+// method declaring none takes that of the interface member it implements.
+func (f *FunctionBase) emitRow(ctx context.Context, env hm.Env, fresh hm.Fresher, sig *hm.FunctionType) (row emitRow, err error) {
+	if f.emitsNodes != nil {
+		row.types, err = inferEmitRow(ctx, env, fresh, f.emitsNodes)
+	} else if self := methodSelfFrame(env); self != nil && f.declName != "" {
+		row = inheritedEmitRow(self.interfaceSupers(), f.declName, sig)
+	}
+	f.fnEffects().latent.declaredEmits = row.types
+	return row, err
 }
 
 // blockDefault returns the default block of the function's block parameter,
@@ -358,7 +378,7 @@ func (f *FunctionBase) inferDefaultBlock(ctx context.Context, env hm.Env, fresh 
 			def,
 		)
 	}
-	effectArg(ctx, f.EffectName, want, have, def)
+	effectArg(ctx, env, f.EffectName, &Symbol{Name: f.EffectName}, want, def)
 	return nil
 }
 
@@ -507,7 +527,10 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 
 	// Process arguments using shared logic. Defaults are evaluated at function
 	// call time, so they must not inherit the caller's return/break/continue targets.
-	args, directives, docStrings, err := f.inferFunctionArguments(effCtx, newEnv, fresh)
+	// The function's row is only known for the variables its arguments
+	// settle, so nothing a default emits can be checked against it.
+	argsCtx := withEmitScope(effCtx, &emitScope{kind: esLazy, why: "an argument's default may not emit, even what " + f.EffectName + " declares"})
+	args, directives, docStrings, err := f.inferFunctionArguments(argsCtx, newEnv, fresh)
 	if err != nil {
 		return nil, fmt.Errorf("%s.Infer: %w", contextName, err)
 	}
@@ -551,13 +574,19 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	// checked (and before skolemization copies them below).
 	f.attachParamEffects(argsRec, blockType)
 
+	signature := hm.NewFnType(argsRec, definedRet)
+	if blockType != nil {
+		signature.SetBlock(blockType)
+		signature.SetBlockOptional(f.blockOptional())
+	}
+	signature.SetEffect(f.fnEffects().latent)
+	row, err := f.emitRow(functionCtx, env, fresh, signature)
+	if err != nil {
+		return nil, fmt.Errorf("%s.Infer: %w", contextName, err)
+	}
+	signature.SetEmits(row.types)
 	if definedRet != nil {
-		f.declared = hm.NewFnType(argsRec, definedRet)
-		if blockType != nil {
-			f.declared.SetBlock(blockType)
-			f.declared.SetBlockOptional(f.blockOptional())
-		}
-		f.declared.SetEffect(f.fnEffects().latent)
+		f.declared = signature
 	}
 
 	// Skolemize the function's own signature type variables for the duration of
@@ -574,6 +603,9 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	if definedRet != nil {
 		sigTypes = append(sigTypes, definedRet)
 	}
+	// A variable that occurs only in the row is the caller's to pick too:
+	// the body can't emit an Int as a `Log[a!]`.
+	sigTypes = append(sigTypes, row.types...)
 	if err := checkTypeParams(f.declName, f.typeParams, sigTypes...); err != nil {
 		return nil, err
 	}
@@ -621,6 +653,11 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		}
 		effCtx = withScopedTypeVars(effCtx, f.declName, skolem)
 	}
+	bodyRow := row
+	if len(skolem) > 0 && row.types != nil {
+		bodyRow.types = applyAll(row.types, skolem)
+	}
+	declareEmitRow(effCtx, bodyRow)
 	if err := f.inferNamedBlockDefaults(effCtx, env, newEnv, fresh); err != nil {
 		return nil, err
 	}
@@ -697,6 +734,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		f.Inferred.SetBlock(blockType)
 		f.Inferred.SetBlockOptional(f.blockOptional())
 	}
+	f.Inferred.SetEmits(row.types)
 	f.generic = isGenericSignature(f.Inferred)
 	// A sibling called by bare name is still a method on self. A write
 	// through any alias of the receiver can replace its body.
@@ -734,6 +772,9 @@ type FunDecl struct {
 	// may bound them.
 	TypeParams []*TypeParam
 	Visibility Visibility
+	// Emits is the row the function declares (`f(): T emits A! | B!`), or
+	// nil.
+	Emits []TypeNode
 }
 
 // withTypeParams brings f's declared type parameters into scope, and has
@@ -741,6 +782,7 @@ type FunDecl struct {
 func (f *FunDecl) withTypeParams(ctx context.Context) context.Context {
 	f.typeParams = f.TypeParams
 	f.declName = f.Named
+	f.emitsNodes = f.Emits
 	return withTypeParams(ctx, f.TypeParams)
 }
 
@@ -937,6 +979,9 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 			// `xs += v` appends a list of xs's elements.
 			valueCtx = withExpectedType(ctx, r.Value, targetType)
 		}
+		if r.Modifier == "=" {
+			valueCtx = withReplacement(valueCtx, r.Value, targetType)
+		}
 		valueType, err := r.Value.Infer(valueCtx, env, fresh)
 		if err != nil {
 			return nil, err
@@ -999,9 +1044,10 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 				from, to = applied(from, unskolem), targetType
 			}
 			handsOff(r.Value, from, to)
+			noteReplaced(ctx, r.Target, uncoerced(r.Value), targetType, valueType)
 			// A possibly-null value ends any narrowing of the target.
 			noteAssignment(ctx, env, r.Target, valueType)
-			return targetType, nil
+			return withoutPromises(targetType), nil
 		case "+", "-", "*", "/":
 			// `x += v` reads x as an operand, so a nullable target is a
 			// nullable operand; say how to fix it as a target, which `!` and

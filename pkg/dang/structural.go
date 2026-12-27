@@ -196,8 +196,8 @@ func fieldFitsStructurally(field string, want, have hm.Type, fits func(have, wan
 	if haveFn.RequiresBlock() && !wantFn.RequiresBlock() {
 		return false
 	}
-	_, err := solveImplementation(field, wantFn, haveFn, fits, false)
-	return err == nil
+	solved, err := solveImplementation(field, wantFn, haveFn, fits, false)
+	return err == nil && solved != nil
 }
 
 // fitsOwn asks fits whether have fits want, and accepts the answer only

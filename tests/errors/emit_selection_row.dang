@@ -1,0 +1,20 @@
+# A selection holds only the fields it selects, so it isn't what a row that
+# names the whole type lets out.
+import Test
+
+let results = search(query: "John").{{
+  ... on User {{ name }}
+}}
+
+let send: Int! emits SearchResult! {
+  results.each { r => emit r }
+  1
+}
+
+let one: Int! emits User! {
+  case (results[0]) {
+    u: User! => emit u
+    else => null
+  }
+  1
+}

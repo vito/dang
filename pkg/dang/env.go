@@ -2033,9 +2033,10 @@ func validateFieldImplementation(fieldName string, ifaceFieldType, objectFieldTy
 	// pick, which the object's method must then take. (A member without
 	// arguments can't have any: see checkFieldsConcrete, which reports it.)
 	if isZeroArgFn && ifaceFn.Block() == nil {
-		for tv := range ifaceFn.FreeTypeVar() {
+		for tv := range ifaceRetType.FreeTypeVar() {
 			// Rigid parameters of the receiver are valid here. Its
-			// implementation still has to fit, omissions included.
+			// implementation still has to fit, omissions and the row
+			// included.
 			if !tv.IsRigid() {
 				return nil
 			}

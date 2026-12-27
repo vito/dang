@@ -1,0 +1,13 @@
+# A block's emits go to the handlers where it is written, so none can reach a
+# handle around calling it: it has nothing to take.
+type Log {
+  msg: String!
+}
+
+let quietly(&body: Int!): Int! {
+  body handle {
+    l: Log! => null
+  }
+}
+
+print(quietly { 1 })

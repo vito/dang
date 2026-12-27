@@ -1,0 +1,53 @@
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m the clause `l: Log!` never runs: `emit Log("a") handle { … }` handles what computing `Log("a")` emits, which is nothing, and then emits its value; to handle the emit itself, write `(emit Log("a")) handle { l: Log! => … }`
+  [2m[34m--> errors/emit_operand_handle.dang:18:8[0m
+ [2m    |[0m
+ [2m 16 | let nothing: Int! emits Log! {[0m
+ [2m 17 |   emit Log("a") handle {[0m
+ [2m[34m[1m 18 | [0m    l: Log! => print(l.msg)
+[2m              [31m^^^[0m
+ [2m 19 |   }[0m
+ [2m 20 |   1[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m the clause `l: Log!` never runs: `emit … handle { … }` handles what computing `…` emits, which is nothing, and then emits its value; to handle the emit itself, write `(emit …) handle { l: Log! => … }`
+  [2m[34m--> errors/emit_operand_handle.dang:27:8[0m
+ [2m    |[0m
+ [2m 25 |     t: Tick! => print("tick")[0m
+ [2m 26 |   } handle {[0m
+ [2m[34m[1m 27 | [0m    l: Log! => print(l.msg)
+[2m              [31m^^^[0m
+ [2m 28 |   }[0m
+ [2m 29 |   1[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m the clause `l: Log!` never runs: `emit Log("a") handle { … }` handles what computing `Log("a")` emits, which is nothing, and then emits its value; to handle the emit itself, write `(emit Log("a")) handle { l: Log! => … }`
+  [2m[34m--> errors/emit_operand_handle.dang:34:8[0m
+ [2m    |[0m
+ [2m 32 | let rescued: Int! emits Log! {[0m
+ [2m 33 |   emit Log("a") handle {[0m
+ [2m[34m[1m 34 | [0m    l: Log! => print(l.msg)
+[2m              [31m^^^[0m
+ [2m 35 |   } rescue {[0m
+ [2m 36 |     e: Error! => Log(e.message)[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m the handled code emits nothing here, so the clause `t: Tick!` never runs: what a function calls emits goes no further unless the function declares it (`emits Tick!`), and what a block parameter emits goes to the handlers where the block is written
+  [2m[34m--> errors/emit_operand_handle.dang:44:8[0m
+ [2m    |[0m
+ [2m 42 | let neither: Int! emits Log! {[0m
+ [2m 43 |   emit Log("a") handle {[0m
+ [2m[34m[1m 44 | [0m    t: Tick! => print("tick")
+[2m              [31m^^^^[0m
+ [2m 45 |   }[0m
+ [2m 46 |   1[0m
+ [2m    |[0m
+

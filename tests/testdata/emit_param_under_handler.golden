@@ -1,0 +1,11 @@
+[1m[31mError:[0m the handled code emits nothing here, so the clause `l: Log!` never runs: what a function calls emits goes no further unless the function declares it (`emits Log!`), and what a block parameter emits goes to the handlers where the block is written
+  [2m[34m--> errors/emit_param_under_handler.dang:9:8[0m
+ [2m    |[0m
+ [2m  7 | let quietly(&body: Int!): Int! {[0m
+ [2m  8 |   body handle {[0m
+ [2m[34m[1m  9 | [0m    l: Log! => null
+[2m              [31m^^^[0m
+ [2m 10 |   }[0m
+ [2m 11 | }[0m
+ [2m    |[0m
+

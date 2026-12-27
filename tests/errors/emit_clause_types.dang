@@ -1,0 +1,85 @@
+# A handle's clauses are written, and checked, as a case's are: each must be
+# able to take something its code emits.
+type Log {
+  msg: String!
+}
+
+type Tick {
+  n: Int!
+}
+
+type Box[a] {
+  item: a
+}
+
+let work: Int! emits Log! | Box[Int!]! {
+  emit Log("a")
+  emit Box(1)
+  1
+}
+
+#nofmt
+let bare: Int! {
+  work handle {
+    l: Log => print(l.msg)
+  }
+}
+
+#nofmt
+let bareArgs: Int! {
+  work handle {
+    b: Box[Int!] => print(b.item)
+  }
+}
+
+let list: Int! {
+  work handle {
+    l: [Log!]! => print(l)
+  }
+}
+
+let taken: Int! {
+  work handle {
+    l: Log! => print(l.msg)
+    again: Log! => print(again.msg)
+  }
+}
+
+let quiet: Int! { work }
+
+# quiet says nothing of what work emits.
+let unheard: Int! {
+  quiet handle {
+    l: Log! => print(l.msg)
+  }
+}
+
+let never: Int! {
+  work handle {
+    l: Log! => print(l.msg)
+    t: Tick! => print(t.n)
+  }
+}
+
+let texts: Int! emits Box[String!]! {
+  emit Box("a")
+  1
+}
+
+let instances: Int! {
+  {
+    work
+    texts
+  } handle {
+    b: Box[Int!]! => print(b.item)
+    t: Box[String!]! => print(t.item)
+  }
+}
+
+# Nothing inside comes back to the handle's own clauses.
+let own: Int! emits Tick! {
+  work handle {
+    l: Log! => emit Tick(1)
+    t: Tick! => print(t.n)
+  }
+}

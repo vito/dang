@@ -1,0 +1,46 @@
+# A function declares what it emits itself, in its body or in a block written
+# there, unless a handler there takes it. A handler's clause emits outside its
+# own handle, so what it emits again is declared too.
+type Log {
+  msg: String!
+}
+
+let work(n: Int!): Int! {
+  emit Log("working on ${n}")
+  n
+}
+
+let each(xs: [Int!]!): [Int!]! {
+  xs.map { x =>
+    emit Log("${x}")
+    x
+  }
+}
+
+let declared(n: Int!): Int! emits Log! {
+  emit Log("declared ${n}")
+  n
+}
+
+let again(n: Int!): Int! {
+  declared(n) handle {
+    l: Log! => emit Log("again: ${l.msg}")
+  }
+}
+
+interface Updates {
+  update: Page! emits Log!
+}
+
+# The row Page.update inherits is its own, and not that of what it calls.
+type Page implements Updates {
+  loading: Boolean! = false
+
+  update: Page! { load }
+
+  let load: Page! {
+    emit Log("loading")
+    self.loading = true
+    self
+  }
+}

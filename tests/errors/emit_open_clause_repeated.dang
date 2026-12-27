@@ -1,0 +1,57 @@
+# A pattern without type arguments that an earlier one leaves nothing for is
+# unreachable, in a handle as in a case, as if it were written out.
+type Cmd[+m] {
+  name: String!
+}
+
+type Tag {}
+
+union Maybe[a] = Cmd[a] | Tag
+
+let load: Int! emits Cmd[Int!]! | Tag! {
+  emit Cmd("load")
+  1
+}
+
+let caseOpen(c: Cmd[Int!]!): Int! {
+  case (c) {
+    a: Cmd! => 1
+    b: Cmd! => 2
+  }
+}
+
+let caseWritten(c: Cmd[Int!]!): Int! {
+  case (c) {
+    a: Cmd[Int!]! => 1
+    b: Cmd[Int!]! => 2
+  }
+}
+
+let caseUnion(m: Maybe[Int!]!): Int! {
+  case (m) {
+    a: Maybe! => 1
+    b: Maybe! => 2
+  }
+}
+
+let handleOpen: Int! {
+  load handle {
+    a: Cmd! => null
+    t: Tag! => null
+    b: Cmd! => null
+  }
+}
+
+let handleWritten: Int! {
+  load handle {
+    a: Cmd[Int!]! => null
+    b: Cmd[Int!]! => null
+  }
+}
+
+let handleMixed: Int! {
+  load handle {
+    a: Cmd[Int!]! => null
+    b: Cmd! => null
+  }
+}

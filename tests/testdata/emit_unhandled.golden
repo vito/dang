@@ -1,0 +1,10 @@
+[1m[31mError:[0m this emits Log, which nothing handles: handle it (`(emit …) handle { x: Log! => … }`)
+  [2m[34m--> errors/emit_unhandled.dang:7:1[0m
+ [2m    |[0m
+ [2m  5 | }[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0memit Log("hello")
+[2m       [31m^^^^^^^^^^^^^^^^^[0m
+ [2m  8 | [0m
+ [2m    |[0m
+

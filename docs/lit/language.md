@@ -9,9 +9,9 @@
 > include-section call after a markdown heading nests under that heading,
 > which is why the opener is an include file rather than body headings.
 
-The everyday core: syntax, operators, functions, blocks, control flow, and
-errors. If you've written any modern scripting language, most of this part is
-"yes, like that" — the differences are flagged where they bite.
+The everyday core: syntax, operators, functions, blocks, control flow,
+errors, and effects. If you've written any modern scripting language, most of
+this part is "yes, like that" — the differences are flagged where they bite.
 
 \table-of-contents
 
@@ -22,3 +22,4 @@ errors. If you've written any modern scripting language, most of this part is
 \include-section{./language/blocks.md}
 \include-section{./language/control-flow.md}
 \include-section{./language/errors.md}
+\include-section{./language/effects.md}

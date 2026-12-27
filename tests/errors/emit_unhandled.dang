@@ -1,0 +1,7 @@
+# An `emit` outside a function has nobody to declare it to: with no handler
+# around it, nothing could ever take the value.
+type Log {
+  msg: String!
+}
+
+emit Log("hello")

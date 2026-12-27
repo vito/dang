@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m this emits Log[String!], but block may only emit Log[Int!]: handle it (`(emit …) handle { x: Log[String!]! => … }`), and emit a Log[Int!] in its place
+  [2m[34m--> errors/emit_row_instances.dang:16:5[0m
+ [2m    |[0m
+ [2m 14 |   [1].each { i =>[0m
+ [2m 15 |     emit Log(i)[0m
+ [2m[34m[1m 16 | [0m    emit Log("s")
+[2m           [31m^^^^^^^^^^^^^[0m
+ [2m 17 |   }[0m
+ [2m 18 |   1[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m texts emits Log[String!], but calls may only emit Log[Int!]: handle it (`… handle { x: Log[String!]! => … }`), and emit a Log[Int!] in its place
+  [2m[34m--> errors/emit_row_instances.dang:22:3[0m
+ [2m    |[0m
+ [2m 20 | [0m
+ [2m 21 | let calls: Int! emits Log[Int!]! {[0m
+ [2m[34m[1m 22 | [0m  texts
+[2m         [31m^^^^^[0m
+ [2m 23 | }[0m
+ [2m 24 | [0m
+ [2m    |[0m
+

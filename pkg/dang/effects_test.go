@@ -922,7 +922,31 @@ func TestClosureEscapes(t *testing.T) {
 					f(1)
 				}
 			`,
-			want: "`bump` writes `n`, which is declared outside it, so it can only be called or passed as an argument",
+			want: "Cannot capture `bump`: it writes to `n` outside the function. Call `bump` directly instead.",
+		},
+		{
+			name: "nested function with several writes stored in a let",
+			src: `
+				run: Int! {
+					let n = 0
+					let calls = 0
+					bump(x: Int!): Int! { n += x; n }
+					count(x: Int!): Int! { calls += 1; bump(x) }
+					let f = &count
+					0
+				}
+			`,
+			want: "Cannot capture `count`: it writes to `calls`, `n` (via `bump`) outside the function. Call `count` directly instead.",
+		},
+		{
+			name: "nested function with several emits stored in a let",
+			src: `
+				type Log { msg: String! }
+				type Tick { n: Int! }
+				let loud(x: Int!): Int! emits Log! | Tick! { emit Log("x"); emit Tick(x); x }
+				let f = &loud
+			`,
+			want: "Cannot capture `loud`: it emits `Log | Tick` and could run after the handler is gone. Call `loud` directly or capture a function that handles `Log | Tick` itself.",
 		},
 		{
 			name: "impure nested function returned from a block",
@@ -934,7 +958,38 @@ func TestClosureEscapes(t *testing.T) {
 					0
 				}
 			`,
-			want: "`bump` writes `n`",
+			want: "Cannot capture `bump`: it writes to `n`",
+		},
+		{
+			name: "impure nested function passed straight to a call",
+			src: `
+				call(&f(x: Int!): Int!): Int! { f(1) }
+				run: Int! {
+					let n = 0
+					bump(x: Int!): Int! { n += x; n }
+					call { x => bump(x) } + call(f: &bump)
+				}
+			`,
+			want: "Cannot capture `bump`: it writes to `n`",
+		},
+		{
+			name: "impure nested function a block ends with",
+			src: `
+				run: Int! {
+					let n = 0
+					let fs = [1].map { x => bump(x: Int!): Int! { n += x; n } }
+					0
+				}
+			`,
+			want: "Cannot capture `bump`: it writes to `n`",
+		},
+		{
+			name: "pure nested function a block ends with",
+			src: `
+				run: [Int!]! {
+					[1].map { x => add(y: Int!): Int! { x + y } }.map { add => add(1) }
+				}
+			`,
 		},
 		{
 			name: "impure nested function in a list",
@@ -946,7 +1001,7 @@ func TestClosureEscapes(t *testing.T) {
 					0
 				}
 			`,
-			want: "`bump` writes `n`",
+			want: "Cannot capture `bump`: it writes to `n`",
 		},
 		{
 			name: "transitively impure nested function",
@@ -959,7 +1014,7 @@ func TestClosureEscapes(t *testing.T) {
 					f(1)
 				}
 			`,
-			want: "`twice` writes `n` (via `bump`)",
+			want: "Cannot capture `twice`: it writes to `n` (via `bump`)",
 		},
 		{
 			name: "pure nested function stored",
@@ -983,7 +1038,7 @@ func TestClosureEscapes(t *testing.T) {
 					}
 				}
 			`,
-			want: "`bump` writes `total`",
+			want: "Cannot capture `bump`: it writes to `total`",
 		},
 		{
 			name: "impure block passed to a storing method",
@@ -998,7 +1053,7 @@ func TestClosureEscapes(t *testing.T) {
 					b.saved(1)
 				}
 			`,
-			want: "`Box.store` stores, returns, or collects `block`, so this block must not write outer state, but it writes `n`",
+			want: "`Box.store` captures `block`, so this block must not write outer state, but it writes `n`",
 		},
 		{
 			name: "pure block passed to a storing method",
@@ -1033,7 +1088,7 @@ func TestClosureEscapes(t *testing.T) {
 					wrap { x => n += x; n }.saved(1)
 				}
 			`,
-			want: "`wrap` passes `f` to `store`, where `Box.store` stores, returns, or collects `block`, so this block must not write outer state",
+			want: "`wrap` passes `f` to `store`, where `Box.store` captures `block`, so this block must not write outer state",
 		},
 		{
 			name: "builtin calls an impure block",
@@ -1135,7 +1190,7 @@ func TestClosureEscapes(t *testing.T) {
 					f(1)
 				}
 			`,
-			want: "`bump` writes `n`",
+			want: "Cannot capture `bump`: it writes to `n`",
 		},
 		{
 			name: "impure closure in a record",
@@ -1147,7 +1202,7 @@ func TestClosureEscapes(t *testing.T) {
 					0
 				}
 			`,
-			want: "`bump` writes `n`",
+			want: "Cannot capture `bump`: it writes to `n`",
 		},
 		{
 			name: "nested function closing over an escaping block parameter",
@@ -1165,7 +1220,7 @@ func TestClosureEscapes(t *testing.T) {
 					Box.store { x => n += x; n }.saved(1)
 				}
 			`,
-			want: "`helper` calls `block` and escapes, so this block must not write outer state, but it writes `n`",
+			want: "`helper`, used as a value, calls `block`, so this block must not write outer state, but it writes `n`",
 		},
 		{
 			name: "escaping a pure nested function that reads outer state",

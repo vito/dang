@@ -1,0 +1,105 @@
+8 inference errors:
+
+Error 1:
+[1m[31mError:[0m a type pattern is the non-null type its arm binds: write `l: Log! =>`
+  [2m[34m--> errors/emit_clause_types.dang:24:8[0m
+ [2m    |[0m
+ [2m 22 | let bare: Int! {[0m
+ [2m 23 |   work handle {[0m
+ [2m[34m[1m 24 | [0m    l: Log => print(l.msg)
+[2m              [31m^^^[0m
+ [2m 25 |   }[0m
+ [2m 26 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m a type pattern is the non-null type its arm binds: write `b: Box[Int!]! =>`
+  [2m[34m--> errors/emit_clause_types.dang:31:8[0m
+ [2m    |[0m
+ [2m 29 | let bareArgs: Int! {[0m
+ [2m 30 |   work handle {[0m
+ [2m[34m[1m 31 | [0m    b: Box[Int!] => print(b.item)
+[2m              [31m^^^^^^^^^[0m
+ [2m 32 |   }[0m
+ [2m 33 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m handle clauses take values of a named type, which is all that's emitted, not [Log!]
+  [2m[34m--> errors/emit_clause_types.dang:37:8[0m
+ [2m    |[0m
+ [2m 35 | let list: Int! {[0m
+ [2m 36 |   work handle {[0m
+ [2m[34m[1m 37 | [0m    l: [Log!]! => print(l)
+[2m              [31m^^^^^^^[0m
+ [2m 38 |   }[0m
+ [2m 39 | }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m unreachable clause: Log! is already matched by the Log! clause on line 43
+  [2m[34m--> errors/emit_clause_types.dang:44:12[0m
+ [2m    |[0m
+ [2m 42 |   work handle {[0m
+ [2m 43 |     l: Log! => print(l.msg)[0m
+ [2m[34m[1m 44 | [0m    again: Log! => print(again.msg)
+[2m                  [31m^^^[0m
+ [2m 45 |   }[0m
+ [2m 46 | }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m the handled code emits nothing here, so the clause `l: Log!` never runs: what a function calls emits goes no further unless the function declares it (`emits Log!`), and what a block parameter emits goes to the handlers where the block is written
+  [2m[34m--> errors/emit_clause_types.dang:53:8[0m
+ [2m    |[0m
+ [2m 51 | let unheard: Int! {[0m
+ [2m 52 |   quiet handle {[0m
+ [2m[34m[1m 53 | [0m    l: Log! => print(l.msg)
+[2m              [31m^^^[0m
+ [2m 54 |   }[0m
+ [2m 55 | }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m the handled code emits only Log! | Box[Int!]! here, so the clause `t: Tick!` never runs: what a function calls emits goes no further unless the function declares it (`emits Tick!`), and what a block parameter emits goes to the handlers where the block is written
+  [2m[34m--> errors/emit_clause_types.dang:60:8[0m
+ [2m    |[0m
+ [2m 58 |   work handle {[0m
+ [2m 59 |     l: Log! => print(l.msg)[0m
+ [2m[34m[1m 60 | [0m    t: Tick! => print(t.n)
+[2m              [31m^^^^[0m
+ [2m 61 |   }[0m
+ [2m 62 | }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m the clause `t: Box[String!]!` never runs: values don't carry their type arguments, so `b: Box[Int!]!` is this handler's clause for every Box; handle Box[String!]! separately, closer in
+  [2m[34m--> errors/emit_clause_types.dang:75:8[0m
+ [2m    |[0m
+ [2m 73 |   } handle {[0m
+ [2m 74 |     b: Box[Int!]! => print(b.item)[0m
+ [2m[34m[1m 75 | [0m    t: Box[String!]! => print(t.item)
+[2m              [31m^^^^^^^^^^^^^[0m
+ [2m 76 |   }[0m
+ [2m 77 | }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m the handled code emits only Log! | Box[Int!]! here, so the clause `t: Tick!` never runs: what a function calls emits goes no further unless the function declares it (`emits Tick!`), and what a block parameter emits goes to the handlers where the block is written
+  [2m[34m--> errors/emit_clause_types.dang:83:8[0m
+ [2m    |[0m
+ [2m 81 |   work handle {[0m
+ [2m 82 |     l: Log! => emit Tick(1)[0m
+ [2m[34m[1m 83 | [0m    t: Tick! => print(t.n)
+[2m              [31m^^^^[0m
+ [2m 84 |   }[0m
+ [2m 85 | }[0m
+ [2m    |[0m
+

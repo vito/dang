@@ -1,0 +1,25 @@
+# NotesA's Note and NotesB's are two types, told apart in what clauses can't do
+# too.
+import NotesA
+import NotesB
+
+type Box[a] {
+  item: a
+}
+
+let twice(b: NotesB.Note!, a: NotesA.Note!): Int! {
+  {
+    emit Box(b)
+    emit Box(a)
+  } handle {
+    x: Box! => print(x)
+  }
+  1
+}
+
+# Its clause takes nothing of NotesB's.
+let other: Int! {
+  NotesB.chatty handle {
+    a: NotesA.Note! => print(a.n)
+  }
+}

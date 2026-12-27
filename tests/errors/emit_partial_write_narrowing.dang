@@ -1,0 +1,86 @@
+# A clause that may take what is emitted may have run when the code emitting it
+# carries on, whether it takes all such values or only some, and however many
+# handlers further out it is.
+interface Progress {
+  percent: Int!
+}
+
+type Download {
+  percent: Int!
+}
+
+type Build {
+  percent: Int!
+  step: String! = "link"
+}
+
+let work: Int! emits Progress! {
+  emit (Build(1) :: Progress!)
+  emit (Download(2) :: Progress!)
+  1
+}
+
+let some: Int! {
+  let x: String = "a"
+  let n = 0
+  {
+    if (x != null) {
+      emit (Build(1) :: Progress!)
+      n = x.length
+    }
+  } handle {
+    d: Download! => x = null
+    p: Progress! => null
+  }
+  n
+}
+
+let further: Int! {
+  let x: String = "a"
+  let n = 0
+  {
+    if (x != null) {
+      work
+      n = x.length
+    }
+  } handle {
+    b: Build! => null
+  } handle {
+    d: Download! => x = null
+  }
+  n
+}
+
+let relayed: Int! {
+  let x: String = "a"
+  let n = 0
+  {
+    if (x != null) {
+      work
+      n = x.length
+    }
+  } handle {
+    b: Build! => null
+    p: Progress! => emit p
+  } handle {
+    p: Progress! => x = null
+  }
+  n
+}
+
+# Build! takes all that is a Build, so the last clause never runs here.
+let taken: Int! {
+  let x: String = "a"
+  let n = 0
+  {
+    if (x != null) {
+      emit Build(1)
+      n = x.length
+    }
+    emit Download(2)
+  } handle {
+    b: Build! => null
+    p: Progress! => x = null
+  }
+  n
+}

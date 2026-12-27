@@ -1,0 +1,37 @@
+# A row lists the types a function emits as they are: named, non-null, and one
+# instance of each.
+type Log {
+  msg: String!
+}
+
+type Box[a] {
+  item: a
+}
+
+let bare: Int! emits Log {
+  1
+}
+
+let bareArgs: Int! emits Log! | Box[Int!] {
+  1
+}
+
+let list: Int! emits [Log!]! {
+  1
+}
+
+let record: Int! emits {{msg: String!}}! {
+  1
+}
+
+let variable(v: t!): Int! emits t! {
+  1
+}
+
+let twice: Int! emits Box[Int!]! | Box[String!]! {
+  1
+}
+
+interface Runs {
+  run: Int! emits Log
+}

@@ -78,6 +78,14 @@ path = "./importtwo"
 [imports.ForwardNested]
 path = "./test_forward_nested_lib"
 
+# Native Dang modules each declaring a type Note, which emits tell apart
+# (see test_emit_modules).
+[imports.NotesA]
+path = "./importnotesa"
+
+[imports.NotesB]
+path = "./importnotesb"
+
 [imports.ZKinds]
 path = "./importkinds"
 

@@ -1,0 +1,53 @@
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m `Page.load` emits Log here, but declares no emits: add `emits Log!` to its signature, or handle it (`(emit …) handle { x: Log! => … }`)
+  [2m[34m--> errors/emit_undeclared.dang:42:5[0m
+ [2m    |[0m
+ [2m 40 | [0m
+ [2m 41 |   let load: Page! {[0m
+ [2m[34m[1m 42 | [0m    emit Log("loading")
+[2m           [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 43 |     self.loading = true[0m
+ [2m 44 |     self[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m `work` emits Log here, but declares no emits: add `emits Log!` to its signature, or handle it (`(emit …) handle { x: Log! => … }`)
+  [2m[34m--> errors/emit_undeclared.dang:9:3[0m
+ [2m    |[0m
+ [2m  7 | [0m
+ [2m  8 | let work(n: Int!): Int! {[0m
+ [2m[34m[1m  9 | [0m  emit Log("working on ${n}")
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 10 |   n[0m
+ [2m 11 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m `each` emits Log here, but declares no emits: add `emits Log!` to its signature, or handle it (`(emit …) handle { x: Log! => … }`)
+  [2m[34m--> errors/emit_undeclared.dang:15:5[0m
+ [2m    |[0m
+ [2m 13 | let each(xs: [Int!]!): [Int!]! {[0m
+ [2m 14 |   xs.map { x =>[0m
+ [2m[34m[1m 15 | [0m    emit Log("${x}")
+[2m           [31m^^^^^^^^^^^^^^^^[0m
+ [2m 16 |     x[0m
+ [2m 17 |   }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m `again` emits Log here, but declares no emits: add `emits Log!` to its signature, or handle it (`(emit …) handle { x: Log! => … }`)
+  [2m[34m--> errors/emit_undeclared.dang:27:16[0m
+ [2m    |[0m
+ [2m 25 | let again(n: Int!): Int! {[0m
+ [2m 26 |   declared(n) handle {[0m
+ [2m[34m[1m 27 | [0m    l: Log! => emit Log("again: ${l.msg}")
+[2m                      [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 28 |   }[0m
+ [2m 29 | }[0m
+ [2m    |[0m
+

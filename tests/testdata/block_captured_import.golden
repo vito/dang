@@ -1,0 +1,27 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m `Bell.onRing` captures `f`, so this block may run outside any handler here and must not emit, but it emits Log; handle that inside it
+  [2m[34m--> errors/block_captured_import.dang:34:15[0m
+ [2m    |[0m
+ [2m 32 |     n[0m
+ [2m 33 |   }[0m
+ [2m[34m[1m 34 | [0m  bell.onRing { n =>
+[2m                     [31m^^^^^^[0m
+ [2m 35 |     emit Log("ring")[0m
+ [2m 36 |     n[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot replace `ring` with this function: `Keeper.keep` captures `f`, but callers of `ring` may pass it a block that emits, writes their state or returns from them
+  [2m[34m--> errors/block_captured_import.dang:25:15[0m
+ [2m    |[0m
+ [2m 23 |   let bell = NotesB.Bell[0m
+ [2m 24 |   bell.ring = &Keeper.twice[0m
+ [2m[34m[1m 25 | [0m  bell.ring = &Keeper.keep
+[2m                     [31m^^^^^^^^^^^^[0m
+ [2m 26 |   bell.ring { n => return n }[0m
+ [2m 27 | }[0m
+ [2m    |[0m
+

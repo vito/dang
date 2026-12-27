@@ -593,6 +593,15 @@ func (r *builtinRegistry) register(def BuiltinDef) {
 		panic(fmt.Sprintf("builtin %q cannot be both method and static method", def.Name))
 	}
 
+	if def.BlockType != nil {
+		def.BlockType.SetEffect(builtinParam{})
+	}
+	for _, param := range def.ParamTypes {
+		if fn := fnTypeOf(param.Type); fn != nil {
+			fn.SetEffect(builtinParam{})
+		}
+	}
+
 	switch {
 	case def.IsMethod:
 		if def.ReceiverType == nil {

@@ -1,0 +1,11 @@
+[1m[31mError:[0m a handle clause runs in the middle of the code that emitted, which carries on afterwards, so it can't `return`
+  [2m[34m--> errors/emit_clause_return.dang:17:18[0m
+ [2m    |[0m
+ [2m 15 | let first(xs: [Int!]!): Int! {[0m
+ [2m 16 |   search(xs) handle {[0m
+ [2m[34m[1m 17 | [0m    f: Found! => return f.n
+[2m                        [31m^^^^^^^^^^[0m
+ [2m 18 |   }[0m
+ [2m 19 | }[0m
+ [2m    |[0m
+

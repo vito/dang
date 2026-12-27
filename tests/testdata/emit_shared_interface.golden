@@ -1,0 +1,11 @@
+[1m[31mError:[0m can't tell Log's type arguments: it may be a Log[Int!]! or a Log[String!]!; write ones that take both, `Log[…]! =>`, if any do
+  [2m[34m--> errors/emit_shared_interface.dang:17:8[0m
+ [2m    |[0m
+ [2m 15 |     emit Log("s")[0m
+ [2m 16 |   } handle {[0m
+ [2m[34m[1m 17 | [0m    l: Log! => print(l.name)
+[2m              [31m^^^[0m
+ [2m 18 |   }[0m
+ [2m 19 |   1[0m
+ [2m    |[0m
+

@@ -1,0 +1,40 @@
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot replace `go` with this function: `Runner.store` captures `g`, but callers of `go` may pass it a block that emits, writes their state or returns from them
+  [2m[34m--> errors/function_replaced.dang:21:15[0m
+ [2m    |[0m
+ [2m 19 |   # Whether it's kept isn't known of a value.[0m
+ [2m 20 |   storing(yes: Boolean!): Runner! {[0m
+ [2m[34m[1m 21 | [0m    self.go = &store
+[2m                     [31m^^^^^^[0m
+ [2m 22 |     self.go = if (yes) { &twice } else { &store }[0m
+ [2m 23 |     self.go = &twice[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot replace `go` with this function: a function value may keep what it's passed, whichever function it is, but callers of `go` may pass it a block that emits, writes their state or returns from them
+  [2m[34m--> errors/function_replaced.dang:22:15[0m
+ [2m    |[0m
+ [2m 20 |   storing(yes: Boolean!): Runner! {[0m
+ [2m 21 |     self.go = &store[0m
+ [2m[34m[1m 22 | [0m    self.go = if (yes) { &twice } else { &store }
+[2m                     [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 23 |     self.go = &twice[0m
+ [2m 24 |     self[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot replace `run` with this function: `Runner.onGo` captures `f`, but callers of `run` may pass it a block that emits, writes their state or returns from them
+  [2m[34m--> errors/function_replaced.dang:47:9[0m
+ [2m    |[0m
+ [2m 45 | let nested: Int! {[0m
+ [2m 46 |   run(&f: Int!): Int! { f }[0m
+ [2m[34m[1m 47 | [0m  run = &Runner.onGo
+[2m               [31m^^^^^^^^^^^^[0m
+ [2m 48 |   run = &Runner.go[0m
+ [2m 49 |   run { work } handle {[0m
+ [2m    |[0m
+

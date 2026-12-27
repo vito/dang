@@ -1,0 +1,73 @@
+# A function that emits, or writes the state around it, can be called where
+# that is handled, but not used as a value, which may be kept: even one passed
+# straight to a function that only calls it, with or without `&`.
+type Log {
+  msg: String!
+}
+
+type Button {
+  click(n: Int!): Int! { n }
+
+  emits(n: Int!): Int! emits Log! { loud(n) }
+}
+
+type Putter[a] {
+  value: a
+
+  put(x: a): Putter[a]! {
+    self.value = x
+    self
+  }
+}
+
+let loud(n: Int!): Int! emits Log! {
+  emit Log("clicked")
+  n
+}
+
+let quiet(n: Int!): Int! { n }
+
+let each(ns: [Int!]!, &f(n: Int!): Int!): [Int!]! { ns.map { n => f(n) } }
+
+let called = {
+  loud(1)
+  [1, 2].each { n => loud(n) }
+  each([1, 2]) { n => loud(n) }
+} handle {
+  l: Log! => print(l.msg)
+}
+
+let referred = {
+  let saved = &loud
+  saved(1)
+  each([1, 2], f: &loud)
+  each([1, 2], f: loud)
+  each([1, 2], f: &Button.emits)
+  [&loud]
+  {{on: &loud}}
+  Putter(&quiet).put(x: &loud)
+  let button = Button
+  button.click = loud
+  button.click = button.emits
+  let declared = {
+    shout(n: Int!): Int! emits Log! { loud(n) }
+  }
+  declared(1)
+} handle {
+  l: Log! => print(l.msg)
+}
+
+let written: Int! {
+  let total = 0
+  add(n: Int!): Int! {
+    total += n
+    total
+  }
+  each([1, 2]) { n => add(n) }
+  each([1, 2], f: &add)
+  each([1, 2], f: add)
+  let saved = &add
+  total
+}
+
+print([called, [written]])

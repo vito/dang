@@ -484,6 +484,8 @@ func (idx *symbolIndex) index(path string, file *dang.FileBlock) {
 			idx.addClauses(path, n.Clauses)
 		case *dang.RescueExpr:
 			idx.addClauses(path, n.Clauses)
+		case *dang.HandleExpr:
+			idx.addClauses(path, n.Clauses)
 		case *dang.FunDecl:
 			if loc != nil {
 				idx.addScope(path, locRange(loc), false, params(n.Args, n.BlockParam))
@@ -522,8 +524,8 @@ func (idx *symbolIndex) addMembers(typ *dang.Type, decls []*decl) {
 	}
 }
 
-// addClauses declares the names `case` and `rescue` clauses bind (`err:
-// Error => err.message`), for the clause.
+// addClauses declares the names `case`, `rescue` and `handle` clauses bind
+// (`err: Error => err.message`), for the clause.
 func (idx *symbolIndex) addClauses(path string, clauses []*dang.CaseClause) {
 	for _, clause := range clauses {
 		if clause.Binding == "" || clause.Loc == nil {

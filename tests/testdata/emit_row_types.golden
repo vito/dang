@@ -1,0 +1,92 @@
+7 inference errors:
+
+Error 1:
+[1m[31mError:[0m emits: what is emitted is never null: write `emits Log!`
+  [2m[34m--> errors/emit_row_types.dang:11:22[0m
+ [2m    |[0m
+ [2m  9 | }[0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0mlet bare: Int! emits Log {
+[2m                            [31m^^^[0m
+ [2m 12 |   1[0m
+ [2m 13 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m emits: what is emitted is never null: write `emits Box[Int!]!`
+  [2m[34m--> errors/emit_row_types.dang:15:33[0m
+ [2m    |[0m
+ [2m 13 | }[0m
+ [2m 14 | [0m
+ [2m[34m[1m 15 | [0mlet bareArgs: Int! emits Log! | Box[Int!] {
+[2m                                       [31m^^^^^^^^^[0m
+ [2m 16 |   1[0m
+ [2m 17 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m emits: only values of named types can be emitted, not [Log!]!
+  [2m[34m--> errors/emit_row_types.dang:19:23[0m
+ [2m    |[0m
+ [2m 17 | }[0m
+ [2m 18 | [0m
+ [2m[34m[1m 19 | [0mlet list: Int! emits [Log!]! {
+[2m                             [31m^^^[0m
+ [2m 20 |   1[0m
+ [2m 21 | }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m emits: only values of named types can be emitted, not {msg: String!}!
+  [2m[34m--> errors/emit_row_types.dang:23:31[0m
+ [2m    |[0m
+ [2m 21 | }[0m
+ [2m 22 | [0m
+ [2m[34m[1m 23 | [0mlet record: Int! emits {{msg: String!}}! {
+[2m                                     [31m^^^^^^[0m
+ [2m 24 |   1[0m
+ [2m 25 | }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m emits: only values of named types can be emitted, not t!
+  [2m[34m--> errors/emit_row_types.dang:27:33[0m
+ [2m    |[0m
+ [2m 25 | }[0m
+ [2m 26 | [0m
+ [2m[34m[1m 27 | [0mlet variable(v: t!): Int! emits t! {
+[2m                                       [31m^[0m
+ [2m 28 |   1[0m
+ [2m 29 | }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m emits: Box appears twice; a row holds one type per type constructor
+  [2m[34m--> errors/emit_row_types.dang:31:36[0m
+ [2m    |[0m
+ [2m 29 | }[0m
+ [2m 30 | [0m
+ [2m[34m[1m 31 | [0mlet twice: Int! emits Box[Int!]! | Box[String!]! {
+[2m                                          [31m^^^^^^^^^^^^[0m
+ [2m 32 |   1[0m
+ [2m 33 | }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m emits: what is emitted is never null: write `emits Log!`
+  [2m[34m--> errors/emit_row_types.dang:36:19[0m
+ [2m    |[0m
+ [2m 34 | [0m
+ [2m 35 | interface Runs {[0m
+ [2m[34m[1m 36 | [0m  run: Int! emits Log
+[2m                         [31m^^^[0m
+ [2m 37 | }[0m
+ [2m 38 | [0m
+ [2m    |[0m
+

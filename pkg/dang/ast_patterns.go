@@ -430,7 +430,7 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 		return NewInferError(fmt.Errorf("type patterns require a module environment"), clause)
 	}
 	if clause.BarePattern {
-		return NewInferError(fmt.Errorf("a type pattern is the non-null type its arm binds: write `%s: %s! =>`", clause.Binding, clause.PatternName()), clause.patternNode())
+		return clause.barePatternError()
 	}
 
 	// Unwrap NonNull
@@ -477,9 +477,17 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 		clause.decodedPatternType = t
 		return nil
 	}
+	// A generic type named without arguments (`c: Cmd! =>`) has those the
+	// operand's type says. A union's member has the ones the union gives it.
+	var open *Type
 	if clause.TypePattern != nil {
+		open, _ = bareGenericType(ctx, env, fresh, clause.namedPatternNode())
+	}
+	operandMod, _ := unwrapped.(*Type)
+	ofUnion := operandMod != nil && operandMod.Kind == UnionKind && operandMod.Origin() != open
+	if clause.TypePattern != nil && (open == nil || ofUnion) {
 		memberMod, ok, err := c.resolveMemberPattern(ctx, env, fresh, clause, unwrapped)
-		if err != nil {
+		if err != nil && open == nil {
 			return err
 		}
 		if ok {
@@ -497,7 +505,29 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 
 	// Any other pattern matches the values inhabiting its type, which some
 	// value of the operand's type must be able to.
-	t, err := clause.patternTypeNode().Infer(ctx, env, fresh)
+	var t hm.Type
+	var err error
+	if open != nil {
+		options := patternOperandOptions(exprType, open)
+		t, err = inferPatternArgs(env, open, optionsPast(options, prior))
+		if t == nil && err == nil {
+			// Earlier arms may have taken all it would match: what that
+			// was says which did (see checkClauseReachable).
+			for _, o := range options {
+				if t, _ = inferPatternArgs(env, open, []hm.Type{o}); t != nil {
+					break
+				}
+			}
+		}
+		if t == nil && err == nil {
+			err = fmt.Errorf("pattern %s can't match a value of type %s", clause.patternSource(), exprType)
+		}
+		if err != nil {
+			return NewInferError(err, clause.patternNode())
+		}
+	} else {
+		t, err = clause.patternTypeNode().Infer(ctx, env, fresh)
+	}
 	if err != nil {
 		if clause.TypePattern != nil {
 			if _, lookupErr := clause.lookupNamedPattern(ctx, env, fresh); lookupErr != nil {
@@ -608,29 +638,35 @@ func (c *Case) resolveMemberPattern(ctx context.Context, env hm.Env, fresh hm.Fr
 	if operandMod, ok := unwrapped.(*Type); ok {
 		switch operandMod.Kind {
 		case UnionKind:
-			// A qualified pattern names its type outright, so it is looked
-			// up first and then found among the operand's members by
-			// identity.
-			var named *Type
-			if clause.PatternBase != nil {
-				var err error
-				named, err = clause.lookupNamedPattern(ctx, env, fresh)
-				if err != nil {
-					return nil, false, NewInferError(err, clause.TypePattern)
-				}
+			// The type named is found among the operand's members by
+			// identity: another module's type of the same name is another
+			// type.
+			named, err := clause.lookupNamedPattern(ctx, env, fresh)
+			if err != nil && clause.PatternBase != nil {
+				return nil, false, NewInferError(err, clause.TypePattern)
 			}
+			var byName *Type
 			for _, m := range operandMod.GetMembers() {
 				mod, ok := m.(*Type)
 				if !ok {
 					continue
 				}
-				if named != nil && canonicalModule(mod) == canonicalModule(named) ||
-					named == nil && mod.Name() == clause.TypePattern.Name {
+				if named != nil && canonicalModule(mod).Origin() == canonicalModule(named).Origin() {
 					return mod, true, nil
+				}
+				if clause.PatternBase == nil && byName == nil && mod.Name() == clause.TypePattern.Name {
+					byName = mod
 				}
 			}
 			if overlaps() {
 				return nil, false, nil
+			}
+			if byName != nil {
+				// An unqualified name that can't otherwise match (the
+				// union's module may not be imported unqualified, or a
+				// local type may shadow the member) means the member of
+				// that name.
+				return byName, true, nil
 			}
 			return nil, false, NewInferError(fmt.Errorf("type %s is not a member of union %s", patternName, operandMod), clause.TypePattern)
 		case InterfaceKind:
@@ -646,6 +682,13 @@ func (c *Case) resolveMemberPattern(ctx context.Context, env hm.Env, fresh hm.Fr
 				return nil, false, nil
 			}
 			return nil, false, NewInferError(err, clause.TypePattern)
+		}
+		if operandMod.Canonical != nil {
+			// A selection narrowed by inline fragments, matched as what it
+			// is: it holds only the fields selected.
+			if named, err := clause.lookupNamedPattern(ctx, env, fresh); err == nil && canonicalModule(named) == operandMod.Canonical {
+				return operandMod, true, nil
+			}
 		}
 		return nil, false, nil
 	}
@@ -690,18 +733,24 @@ func resolveInterfaceTypePattern(iface *Type, memberMod *Type, patternName strin
 }
 
 // resolveInlineUnionTypePattern checks that patternMod, the type a pattern
-// names, is one of union's options or a member of one.
+// names, is one of union's options or a member of one, by identity. It
+// returns the option or member: one narrowed by inline fragments holds only
+// the fields selected.
 func resolveInlineUnionTypePattern(union *hm.UnionType, patternMod *Type, patternName string) (*Type, error) {
 	for _, option := range union.Options {
 		optionMod, ok := moduleType(option)
 		if !ok {
 			continue
 		}
-		if optionMod == patternMod || optionMod.Name() == patternName {
-			return patternMod, nil
+		if canonicalModule(optionMod) == canonicalModule(patternMod) {
+			return optionMod, nil
 		}
-		if optionMod.Kind == UnionKind && optionMod.HasMember(patternMod) {
-			return patternMod, nil
+		if optionMod.Kind == UnionKind {
+			for _, m := range optionMod.GetMembers() {
+				if mod, ok := m.(*Type); ok && canonicalModule(mod) == canonicalModule(patternMod) {
+					return mod, nil
+				}
+			}
 		}
 		if optionMod.Kind == InterfaceKind {
 			if _, err := resolveInterfaceTypePattern(optionMod, patternMod, patternName); err == nil {
@@ -1225,6 +1274,11 @@ func (c *CaseClause) PatternName() string {
 // patternSource is a type pattern as it is written: `User!`, `[Decoded!]!`.
 func (c *CaseClause) patternSource() string {
 	return c.PatternName() + "!"
+}
+
+// barePatternError reports a type pattern written without its `!`.
+func (c *CaseClause) barePatternError() error {
+	return NewInferError(fmt.Errorf("a type pattern is the non-null type its arm binds: write `%s: %s! =>`", c.Binding, c.PatternName()), c.patternNode())
 }
 
 // patternTypeNode is the type a type pattern names, without its `!`.

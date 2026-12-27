@@ -140,10 +140,16 @@ func (e *sessionEntry) finish() error {
 			if _, ok := f.node.(*FieldDecl); !ok {
 				continue
 			}
-			if newT := f.declaredType(); !fitsBinding(newT, oldT) {
+			newT := f.declaredType()
+			if !fitsBinding(newT, oldT) {
 				return NewInferError(fmt.Errorf(
 					"redefining `%s` changes its type from %s to %s, but %s, declared earlier, still uses it; keep the type, or redefine %s in the same entry",
 					name, oldT, newT, describeUsers(users), describeUsers(users)), f.node)
+			}
+			if why := replacementKeeps(oldT, newT); why != "" {
+				return NewInferError(fmt.Errorf(
+					"cannot redefine `%s` so: %s, but %s, declared earlier, may pass it a block that emits, writes their state or returns from them; redefine %s in the same entry",
+					name, why, describeUsers(users), describeUsers(users)), f.node)
 			}
 		}
 	}

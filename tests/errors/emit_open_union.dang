@@ -1,0 +1,53 @@
+# A generic union's pattern without type arguments takes them from an instance
+# of it, or a member that says them. Where two say different ones, or none does,
+# there is nothing to take.
+type Box[a] {
+  item: a
+}
+
+type Tag {
+  name: String!
+}
+
+union U[a] = Box[a] | Tag
+
+let two: Int! emits U[Int!]! | Box[String!]! {
+  emit Box("s")
+  1
+}
+
+let handleTwo: Int! {
+  two handle {
+    u: U! => null
+  }
+}
+
+# Writing them doesn't make it safe: the Box is a Box[String!].
+let handleTwoWritten: Int! {
+  two handle {
+    u: U[Int!]! => null
+  }
+}
+
+let handleNone: Int! {
+  {
+    emit Tag("t")
+    1
+  } handle {
+    u: U! => null
+  }
+}
+
+let caseTwo(flag: Boolean!, u: U[Int!]!): Int! {
+  let v = if (flag) { u } else { Box("s") }
+  case (v) {
+    u: U! => 1
+    else => 2
+  }
+}
+
+let caseNone(t: Tag!): Int! {
+  case (t) {
+    u: U! => 1
+  }
+}

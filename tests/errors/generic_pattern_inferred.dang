@@ -1,0 +1,80 @@
+# A pattern may leave out a generic type's arguments, in a handle's clause as
+# in a case's, where the operand's type says what they are. Values don't carry
+# them, so where it doesn't, or says two things, there's nothing to bind, and
+# writing arguments can't make it so.
+interface Named {
+  name: String!
+}
+
+type Log[a] implements Named {
+  item: a
+  name: String! = "log"
+}
+
+let named: Int! emits Named! {
+  emit (Log("s") :: Named!)
+  1
+}
+
+let mixed: Int! emits Log[Int!]! | Named! {
+  emit Log(1)
+  emit (Log("s") :: Named!)
+  1
+}
+
+let caseUnsaid(n: Named!): Int! {
+  case (n) {
+    l: Log! => 1
+    else => 2
+  }
+}
+
+let caseWritten(n: Named!): Int! {
+  case (n) {
+    l: Log[Int!]! => l.item
+    else => 2
+  }
+}
+
+let handleUnsaid: Int! {
+  named handle {
+    l: Log! => print(l.item)
+  }
+}
+
+let handleWritten: Int! {
+  named handle {
+    l: Log[Int!]! => print(l.item + 1)
+  }
+}
+
+# One of the two says it, but the other's values may be Logs too.
+let handleMixed: Int! {
+  mixed handle {
+    l: Log! => print(l.item)
+  }
+}
+
+let handleMixedWritten: Int! {
+  mixed handle {
+    l: Log[Int!]! => print(l.item + 1)
+  }
+}
+
+# A type parameter of the function may be a Log of anything.
+let caseVariable[t](v: t!): Int! {
+  case (v) {
+    l: Log! => 1
+    else => 2
+  }
+}
+
+let handleTwo: Int! {
+  {
+    emit Log(1)
+    emit Log("s")
+  } handle {
+    l: Log! => print(l.item)
+  }
+  1
+}

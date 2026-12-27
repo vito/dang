@@ -1,0 +1,23 @@
+# A row says which instance of a type it lets out, and no other passes: not
+# from a block in the function, nor from what the function calls. It isn't
+# dropped like a type the row doesn't mention, which the row says nothing of.
+type Log[a] {
+  item: a
+}
+
+let texts: Int! emits Log[String!]! {
+  emit Log("s")
+  1
+}
+
+let block: Int! emits Log[Int!]! {
+  [1].each { i =>
+    emit Log(i)
+    emit Log("s")
+  }
+  1
+}
+
+let calls: Int! emits Log[Int!]! {
+  texts
+}

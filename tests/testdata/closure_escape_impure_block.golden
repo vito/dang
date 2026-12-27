@@ -1,4 +1,4 @@
-[1m[31mError:[0m `Host.store` stores, returns, or collects `cb`, so this block must not write outer state, but it writes `n`
+[1m[31mError:[0m `Host.store` captures `cb`, so this block must not write outer state, but it writes `n`
   [2m[34m--> errors/closure_escape_impure_block.dang:14:16[0m
  [2m    |[0m
  [2m 12 | [0m
