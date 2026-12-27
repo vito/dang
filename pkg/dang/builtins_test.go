@@ -5,6 +5,8 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+
+	"github.com/vito/dang/v2/pkg/hm"
 )
 
 func TestBuiltinRegistryClassifiesDefinitions(t *testing.T) {
@@ -92,6 +94,71 @@ func TestBuiltinRegistryClassifiesDefinitions(t *testing.T) {
 	}
 	if randomIndex == -1 || uuidIndex == -1 || randomIndex > uuidIndex {
 		t.Fatalf("unexpected static module order: %v", StaticModules())
+	}
+}
+
+// A List or Map method's receiver decides the variable the signature takes for
+// it, and nothing about how a signature is written decides which that is. A
+// native signature can't be written in Dang, so this renames them in Go.
+func TestCollectionMethodReceiverVariable(t *testing.T) {
+	// The receiver's variable becomes a `b`, and the method's own ones `a`s.
+	renamed := func(def BuiltinDef) BuiltinDef {
+		subs := hm.NewSubs()
+		for tv := range createFunctionTypeFromDef(def).FreeTypeVar() {
+			own := hm.TypeVariable('a')
+			for _, c := range tv.Bounds() {
+				own = hm.Bound(own, c)
+			}
+			subs.Add(tv, own)
+		}
+		receiver := hm.TypeVariable('b')
+		for _, c := range def.receiver.Bounds() {
+			receiver = hm.Bound(receiver, c)
+		}
+		subs.Add(def.receiver, receiver)
+
+		def.receiver = receiver
+		params := make([]ParamDef, len(def.ParamTypes))
+		for i, p := range def.ParamTypes {
+			p.Type = p.Type.Apply(subs).(hm.Type)
+			params[i] = p
+		}
+		def.ParamTypes = params
+		if def.BlockType != nil {
+			def.BlockType = def.BlockType.Apply(subs).(*hm.FunctionType)
+		}
+		def.ReturnType = def.ReturnType.Apply(subs).(hm.Type)
+		return def
+	}
+
+	for collection, param := range collectionParams {
+		ForEachMethod(collection, func(def BuiltinDef) {
+			t.Run(collection.Named+"."+def.Name, func(t *testing.T) {
+				for tv := range createFunctionTypeFromDef(def).FreeTypeVar() {
+					if tv != def.receiver && tv.String() == param.String() {
+						t.Errorf("the signature writes a %s that isn't its receiver's", tv)
+					}
+				}
+				for _, elem := range []hm.Type{
+					NonNull(IntType),
+					IntType,
+					NonNull(ListOf(NonNull(StringType))),
+					// Written like a method's own variable.
+					TypeVar('b'),
+					NonNull(ListOf(TypeVar('b'))),
+				} {
+					got := def.instantiate(elem)
+					if want := renamed(def).instantiate(elem); !hm.EqIgnoringIDs(got, want) {
+						t.Errorf("for %s: %s, but %s with its variables renamed", elem, got, want)
+					}
+					for tv := range got.FreeTypeVar() {
+						if tv.Unbounded() == param {
+							t.Errorf("for %s: %s still has its receiver's variable", elem, got)
+						}
+					}
+				}
+			})
+		})
 	}
 }
 

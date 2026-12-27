@@ -108,7 +108,11 @@ parameter, though: the default, or else `NullValue{}`, never a nil `Value`.
 
 ## Type helpers
 
-- `TypeVar(rune)` — type variable, e.g. `TypeVar('a')`
+- `TypeVar(rune)` — type variable, e.g. `TypeVar('a')`, picked by each call
+- `listVar`, `mapVar` — what a `List` or `Map` method's receiver holds; never
+  `TypeVar('a')`, which would be a variable of the method's own. A method that
+  bounds it (`sort`, `sum`) says so with `receiver(orderedListVar)` and writes
+  that variable instead
 - `NonNull(t)` — non-null wrapper
 - `ListOf(t)` — list type
 

@@ -1,0 +1,13 @@
+# Indexing a compacted list of functions calls one that needs no arguments, as
+# indexing any list of functions does, so what it gives isn't a function to call.
+let hello: String! { "hi" }
+
+let compacted = [&hello, null].compact[0]
+if (compacted != null) { print(compacted()) } #nofmt
+
+let plain = [&hello][0]
+if (plain != null) { print(plain()) } #nofmt
+
+# A function kept with & may still be null.
+let kept = &[&hello, null].compact[0]
+print(kept()) #nofmt

@@ -1792,6 +1792,69 @@ func importedModuleDeclarations(t TypeScope) *Type {
 	return declared
 }
 
+// nativeCollection returns the type holding the methods of a list or map of
+// type t, what it holds, and whether it may be null; a nil collection for a t
+// that is neither.
+func nativeCollection(t hm.Type) (collection *Type, elem hm.Type, nullable bool) {
+	inner, nonNull := stripNonNull(t)
+	switch c := inner.(type) {
+	case ListType:
+		return ListTypeModule, c.Type, !nonNull
+	case MapType:
+		return MapTypeModule, c.Type, !nonNull
+	}
+	return nil, nil, false
+}
+
+// inferCollectionMethod types the selection of a method of a list or a map
+// holding elem: its signature for that receiver, or the result when it is
+// auto-called.
+func (d *Select) inferCollectionMethod(ctx context.Context, env hm.Env, fresh hm.Fresher, collection *Type, elem hm.Type, nullable bool) (hm.Type, error) {
+	def, found := LookupMethod(collection, d.Field.Name)
+	if !found {
+		tv := fresh.Fresh()
+		d.SetInferredType(tv)
+		return tv, withSuggestions(fmt.Sprintf("%s does not have method %q", strings.ToLower(collection.Named), d.Field.Name), d.Field.Name, builtinMethodNames(collection))
+	}
+	d.discardsBlock = def.DiscardsBlock
+
+	elem, err := boundedElems(def, elem)
+	if err != nil {
+		return nil, err
+	}
+	ft := def.instantiate(elem)
+	if def.Name == "sum" {
+		// Even a bound reference needs a type for the empty zero.
+		d.recordCall(ft)
+		d.noteNumeric(ctx, env, d, d, ft)
+		ft = d.checked
+	}
+	d.builtinMethodType = ft
+
+	var t hm.Type = ft
+	if d.AutoCall {
+		var called bool
+		t, called, err = autoCallFnType(t)
+		d.keepCallable = !called
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	// A nullable receiver makes the call site propagate null and the return
+	// type nullable. An auto-called method has no call site: the null
+	// propagates here.
+	if nullable {
+		d.NullableReceiver = true
+		if d.AutoCall {
+			t, _ = stripNonNull(t)
+		}
+	}
+
+	d.SetInferredType(t)
+	return t, nil
+}
+
 func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	d.discardsBlock = false
 	d.path = nil
@@ -1867,111 +1930,9 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			return nil, err
 		}
 
-		// Check if receiver is a list type - handle methods on lists specially.
-		// Supports both non-null lists ([T!]!) and nullable lists ([T!]).
-		var listElemType hm.Type
-		var nullableList bool
-		if nn, ok := lt.(hm.NonNullType); ok {
-			if listType, ok := nn.Type.(ListType); ok {
-				listElemType = listType.Type
-			}
-		} else if listType, ok := lt.(ListType); ok {
-			listElemType = listType.Type
-			nullableList = true
-		}
-		if listElemType != nil {
-			// Look up method definition
-			def, found := LookupMethod(ListTypeModule, d.Field.Name)
-			if !found {
-				tv := fresh.Fresh()
-				d.SetInferredType(tv)
-				return tv, withSuggestions(fmt.Sprintf("list does not have method %q", d.Field.Name), d.Field.Name, builtinMethodNames(ListTypeModule))
-			}
-			d.discardsBlock = def.DiscardsBlock
-
-			// Build method type with element type substituted for type
-			// variable, which a bound on it checks first (sort's).
-			listElemType, err = boundedElems(def, listElemType)
-			if err != nil {
-				return nil, err
-			}
-			methodType := instantiateListMethod(def, listElemType)
-			if def.Name == "sum" {
-				// Even a bound reference needs a type for the empty zero.
-				d.recordCall(methodType.(*hm.FunctionType))
-				d.noteNumeric(ctx, env, d, d, methodType)
-				methodType = d.checked
-			}
-			d.builtinMethodType = methodType.(*hm.FunctionType)
-
-			if d.AutoCall {
-				var err error
-				var called bool
-				methodType, called, err = autoCallFnType(methodType)
-				d.keepCallable = !called
-				if err != nil {
-					return nil, err
-				}
-			}
-
-			// For nullable list receivers, mark as nullable so the call site
-			// propagates null and makes the return type nullable. An
-			// auto-called method has no call site: the null propagates here.
-			if nullableList {
-				d.NullableReceiver = true
-				if d.AutoCall {
-					methodType, _ = stripNonNull(methodType)
-				}
-			}
-
-			d.SetInferredType(methodType)
-			return methodType, nil
-		}
-
-		// Check if receiver is a map type - handle methods on maps specially.
-		// Supports both non-null maps (Map[T!]!) and nullable maps (Map[T!]).
-		var mapValType hm.Type
-		var nullableMap bool
-		if nn, ok := lt.(hm.NonNullType); ok {
-			if mapType, ok := nn.Type.(MapType); ok {
-				mapValType = mapType.Type
-			}
-		} else if mapType, ok := lt.(MapType); ok {
-			mapValType = mapType.Type
-			nullableMap = true
-		}
-		if mapValType != nil {
-			def, found := LookupMethod(MapTypeModule, d.Field.Name)
-			if !found {
-				tv := fresh.Fresh()
-				d.SetInferredType(tv)
-				return tv, withSuggestions(fmt.Sprintf("map does not have method %q", d.Field.Name), d.Field.Name, builtinMethodNames(MapTypeModule))
-			}
-			d.discardsBlock = def.DiscardsBlock
-
-			// Build method type with the value type substituted for 'a'.
-			methodType := instantiateListMethod(def, mapValType)
-			d.builtinMethodType = methodType.(*hm.FunctionType)
-
-			if d.AutoCall {
-				var err error
-				var called bool
-				methodType, called, err = autoCallFnType(methodType)
-				d.keepCallable = !called
-				if err != nil {
-					return nil, err
-				}
-			}
-
-			if nullableMap {
-				d.NullableReceiver = true
-				if d.AutoCall {
-					methodType, _ = stripNonNull(methodType)
-				}
-			}
-
-			d.SetInferredType(methodType)
-			return methodType, nil
+		// Lists and maps are native, and so are their methods.
+		if collection, elem, nullable := nativeCollection(lt); collection != nil {
+			return d.inferCollectionMethod(ctx, env, fresh, collection, elem, nullable)
 		}
 
 		// GraphQL object lists are not directly iterable: callers must first
@@ -2327,7 +2288,7 @@ func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 
 func (d *Select) bindBuiltinMethod(ctx context.Context, fn BuiltinFunction, receiver Value) BoundBuiltinMethod {
 	if d.builtinMethodType != nil {
-		// The registry's signature still has the collection's element variable.
+		// The registry's signature still has the collection's type parameter.
 		// Use the signature checked at this selection, resolving variables from
 		// an enclosing generic call without modifying the shared builtin value.
 		fn.FnType = runtimeType(ctx, d.builtinMethodType).(*hm.FunctionType)
@@ -5036,106 +4997,4 @@ func (b *BlockArg) Walk(fn func(Node) bool) {
 	}
 	// Walk body
 	b.BodyNode.Walk(fn)
-}
-
-// instantiateListMethod instantiates a list method's type by substituting
-// the type variable 'a' with the actual element type of the list.
-func instantiateListMethod(def BuiltinDef, elemType hm.Type) hm.Type {
-	// The method's other variables (e.g. reduce's accumulator `b`) get new
-	// identities first, so that the element type cannot capture them.
-	own := hm.NewTypeVarSet()
-	for _, param := range def.ParamTypes {
-		own = own.Union(param.Type.FreeTypeVar())
-	}
-	if def.ReturnType != nil {
-		own = own.Union(def.ReturnType.FreeTypeVar())
-	}
-	if def.BlockType != nil {
-		own = own.Union(def.BlockType.FreeTypeVar())
-	}
-	// The element variable may be bounded (sort's); boundedElems checked
-	// the element type against its bounds.
-	elem := listElemVar(def)
-	own.Remove('a')
-	own.Remove(elem)
-	rename := freshenSubs(own)
-	instantiate := func(t hm.Type) hm.Type {
-		if t == nil {
-			return nil
-		}
-		return substituteTypeVar(t.Apply(rename).(hm.Type), elem, elemType)
-	}
-
-	// Build a record type for the method arguments, replacing TypeVar('a') with elemType
-	args := NewRecordType("")
-	for _, param := range def.ParamTypes {
-		paramType := instantiate(param.Type)
-		args.Add(param.Name, hm.NewScheme(nil, paramType))
-	}
-	args.Required = def.requiredVarParams()
-
-	// Similarly, handle the return type
-	returnType := instantiate(def.ReturnType)
-
-	fnType := hm.NewFnType(args, returnType)
-
-	// Copy the block type if present, substituting type variables
-	if def.BlockType != nil {
-		blockType := instantiate(def.BlockType).(*hm.FunctionType)
-		fnType.SetBlock(blockType)
-	}
-
-	return fnType
-}
-
-// substituteTypeVar recursively replaces a type variable with a concrete type
-func substituteTypeVar(t hm.Type, tv hm.TypeVariable, replacement hm.Type) hm.Type {
-	switch typ := t.(type) {
-	case hm.NullableTypeVariable:
-		if typ.TypeVariable == tv {
-			return Nullable(replacement)
-		}
-		return typ
-	case hm.TypeVariable:
-		if typ == tv {
-			return replacement
-		}
-		return typ
-	case hm.NonNullType:
-		// `a!` with a non-null a is a (compact's `[a!]!` of [Int!]!).
-		inner := substituteTypeVar(typ.Type, tv, replacement)
-		if nn, ok := inner.(hm.NonNullType); ok {
-			return nn
-		}
-		return hm.NonNullType{Type: inner}
-	case ListType:
-		return ListType{Type: substituteTypeVar(typ.Type, tv, replacement)}
-	case MapType:
-		return MapType{Type: substituteTypeVar(typ.Type, tv, replacement)}
-	case *hm.FunctionType:
-		newFnType := hm.NewFnType(
-			substituteTypeVar(typ.Arg(), tv, replacement),
-			substituteTypeVar(typ.Ret(false), tv, replacement),
-		)
-		// Preserve the block type
-		if typ.Block() != nil {
-			newBlockType := substituteTypeVar(typ.Block(), tv, replacement).(*hm.FunctionType)
-			newFnType.SetBlock(newBlockType)
-			newFnType.SetBlockOptional(typ.BlockOptional())
-		}
-		newFnType.SetEffect(typ.Effect())
-		return newFnType
-	case *RecordType:
-		newRec := NewRecordType(typ.Named)
-		for _, field := range typ.Fields {
-			fieldType, _ := field.Value.Type()
-			newFieldType := substituteTypeVar(fieldType, tv, replacement)
-			newRec.Add(field.Key, hm.NewScheme(nil, newFieldType))
-		}
-		newRec.Directives = typ.Directives
-		newRec.Required = typ.Required
-		return newRec
-	default:
-		return t
-	}
 }

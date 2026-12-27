@@ -34,6 +34,81 @@ assert { tags.compact.map { t => t.name } == ["a", "b"] }
 let ages: Map[Int]! = ["a": 1, "b": null, "c": 3]
 assert { ages.values.compact.sum == 4 }
 
+# A generic function's elements, whatever they are, are non-null once compacted.
+solid[a](xs: [a]!): [a!]! { xs.compact }
+
+let solidInts: [Int!]! = solid(xs)
+assert { solidInts == [1, 2, 3] }
+assert { solid([1, 2]) == [1, 2] }
+assert { solid([null, "a"]).map { s => s.toUpper } == ["A"] }
+let noInts: [Int]! = [null]
+assert { solid(noInts).sum == 0 }
+
+# Functions: a compacted list is a list of functions like any other, so it can
+# be added to one.
+let inc(n: Int!): Int! { n + 1 }
+
+let incs = [&inc]
+incs += [&inc, null].compact
+assert { incs.map { f => f(1) } == [2, 2] }
+assert { solid([&inc, null])[0]!(1) == 2 }
+
+let hello: String! { "hi" }
+
+let hellos = [&hello, null].compact
+assert { hellos.length == 1 }
+
+# Indexing one calls a function that needs no arguments, as indexing any list of
+# functions does: this holds the function's result, or null past the end.
+let held: String = hellos[0]
+let heldPlain: String = [&hello][0]
+assert { held == "hi" and heldPlain == "hi" }
+if (held != null) {
+  let text: String! = held
+  assert { text == "hi" }
+}
+let noHellos = [&hello, null].dropFirst.compact
+assert { noHellos.isEmpty and noHellos[0] == null }
+assert { hellos[1] == null and hellos[-1] == null and [&hello][1] == null }
+
+# The call is where the list is indexed, not where the result is read.
+let token: String! { UUID.v4 }
+
+let once = [&token, null].compact[0]
+assert { once == once }
+
+let boom: String! { raise "called" }
+
+let atIndex = {
+  let unread = [&boom, null].compact[0]
+  "not called"
+} rescue {
+  e: Error! => e.message
+}
+let atIndexPlain = {
+  let unread = [&boom][0]
+  "not called"
+} rescue {
+  e: Error! => e.message
+}
+assert { atIndex == "called" and atIndexPlain == "called" }
+
+# `&` keeps the function instead, which each read and call then calls.
+let keptBoom = &[&boom, null].compact[0]
+let keptToken = &[&token, null].compact[0]
+assert { keptToken!() != keptToken!() }
+let kept = &hellos[0]
+assert { kept!() == "hi" }
+assert { (if (kept != null) { kept() } else { "none" }) == "hi" } #nofmt
+let fallback = &noHellos[0] ?? &hello
+assert { fallback() == "hi" } #nofmt
+let missingHello = &hellos[1]
+assert { (if (missingHello != null) { missingHello() } else { "none" }) == "none" } #nofmt
+let asserted = { missingHello!() } rescue {
+  e: Error! => e.message
+}
+assert { asserted == "non-null assertion failed: value is null" }
+
 print(xs.compact)
 print(tags.compact.length)
 print("List compact tests passed!")

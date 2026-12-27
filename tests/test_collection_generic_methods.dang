@@ -1,0 +1,208 @@
+# A List's and a Map's methods are typed as any generic type's are: the
+# receiver says what its elements or values are, and each call picks the
+# method's own type variables. Row and Table below declare in Dang what List
+# and Map have built in, and each case asks the same of both.
+
+type Row[a] {
+  items: [a]!
+
+  map[b](&f(item: a, index: Int!): b): Row[b]! {
+    Row(items.map { x, i => f(x, i) })
+  }
+
+  reduce[b](initial: b, &f(acc: b, item: a): b): b {
+    items.reduce(initial) { acc, x => f(acc, x) }
+  }
+
+  has(element: a): Boolean! { items.contains(element) }
+}
+
+type Table[a] {
+  entries: Map[a]!
+
+  map[b](&f(key: String!, value: a): b): Table[b]! {
+    Table(entries.map { k, v => f(k, v) })
+  }
+
+  reduce[b](initial: b, &f(acc: b, key: String!, value: a): b): b {
+    entries.reduce(initial) { acc, k, v => f(acc, k, v) }
+  }
+}
+
+let ns: [Int!]! = [1, 2, 3]
+let row = Row(ns)
+let ages: Map[Int!]! = ["ann": 30, "bob": 40]
+let table = Table(ages)
+
+# One receiver, mapped to one type and then to another.
+let texts: [String!]! = ns.map { n => "n${n}" }
+let halves: [Float!]! = ns.map { n => n / 2.0 }
+assert { texts == row.map { n => "n${n}" }.items }
+assert { halves == row.map { n => n / 2.0 }.items }
+assert { ns == [1, 2, 3] }
+
+let greeted: Map[String!]! = ages.map { name, age => "${name}:${age}" }
+let older: Map[Boolean!]! = ages.map { name, age => age > 35 }
+assert { greeted == table.map { name, age => "${name}:${age}" }.entries }
+assert { older == table.map { name, age => age > 35 }.entries }
+
+# The index is an Int! and the key a String!, whatever is held.
+let places: [Int!]! = ["a", "b"].map { x, i => i + 1 }
+assert { places == [1, 2] }
+let names: [String!]! = ages.map { k, v => k.toUpper }.values
+assert { names == ["ANN", "BOB"] }
+
+# An accumulator needn't have anything to do with the elements.
+let joined: String! = ns.reduce("") { acc, n => acc + toString(n) }
+assert { joined == "123" }
+assert { joined == row.reduce("") { acc, n => acc + toString(n) } }
+let lengths: Map[Int!]! = ["x", "yy"].reduce([:] :: Map[Int!]!) { acc, s =>
+  acc.with(s, s.length)
+}
+assert { lengths == ["x": 1, "yy": 2] }
+let flagged: Boolean! = ages.reduce(false) { acc, name, age => acc or name == "bob" and age == 40 }
+assert { flagged }
+assert { flagged == table.reduce(false) { acc, name, age => acc or name == "bob" and age == 40 } }
+
+# Chains and nesting: each call has type variables of its own.
+let nested: [[String!]!]! = [[1, 2], []].map { xs => xs.map { x => toString(x) } }
+assert { nested == [["1", "2"], []] }
+let maps: Map[Map[String!]!]! = ["o": ages].map { k, m => m.map { n, age => k + n + toString(age) } }
+assert { maps["o"]!["ann"] == "oann30" }
+let folded: Int! = [[1, 2], [3]].reduce(0) { acc, xs => acc + xs.reduce(0) { inner, x => inner + x } }
+assert { folded == 6 }
+let flat: [String!]! = [[1], [2, 3]].flatMap { xs, i => xs.map { x => "${i}${x}" } }
+assert { flat == ["01", "12", "13"] }
+let grouped: Map[[Int!]!]! = ns.groupBy { n => if (n > 1) { "many" } else { "one" } }
+assert { grouped == ["one": [1], "many": [2, 3]] }
+
+# What a method builds is a list of the type the call gives it, whatever its
+# elements happen to be, if any.
+listOf(which: String!): String! {
+  let held = ["map": ns, "table": ages.values, "none": []]
+  let empty: [Int!]! = []
+  let v = case (which) {
+    "strings" => empty.map { n => "s" }
+    "floats" => empty.map { n => 1.5 }
+    "maybe" => ns.map { n => n :: Int }
+    "ints" => ns.map { n => n }
+    "values" => ages.without("ann").without("bob").map { k, v => k }.values
+    else => held.keys
+  }
+  case (v) {
+    xs: [Float!]! => "Float!"
+    xs: [Int!]! => "Int!"
+    xs: [Int]! => "Int"
+    xs: [String!]! => "String!"
+  }
+}
+
+assert { listOf("strings") == "String!" }
+assert { listOf("floats") == "Float!" }
+assert { listOf("maybe") == "Int" }
+assert { listOf("ints") == "Int!" }
+assert { listOf("values") == "String!" }
+
+# A sum's empty zero is its element type's, through a reference too.
+let noInts: [Int!]! = []
+let noFloats: [Float!]! = []
+assert { (noInts.sum + 1) / 2 == 0 }
+assert { (noFloats.sum + 1) / 2 == 0.5 }
+assert { (noInts.map { n => n + 0.5 }.sum + 1) / 2 == 0.5 }
+let sumOf = &noFloats.sum
+assert { (sumOf + 1) / 2 == 0.5 }
+
+# Nullable elements: a block's parameter, find, get and compact.
+let gaps: [Int]! = [1, null, 3]
+let filled: [Int!]! = gaps.map { n => n ?? 0 }
+assert { filled == [1, 0, 3] }
+assert { filled == Row(gaps).map { n => n ?? 0 }.items }
+assert { gaps.contains(null) and Row(gaps).has(null) }
+let solid: [Int!]! = gaps.compact
+assert { solid.sort(descending: true) == [3, 1] }
+assert { solid.sort == [1, 3] }
+assert { solid.sort(null) == [1, 3] }
+let found: Int = ns.find { n => n > 5 }
+assert { found == null }
+assert { (ages.get("ann") ?? 0) == 30 }
+assert { ages.get("zed") == null }
+let gappy: Map[Int]! = ["a": null, "b": 2]
+assert { gappy.reduce(0) { acc, k, v => acc + (v ?? 10) } == 12 }
+
+# Nullable receivers: a call through one is null when it is.
+let noList: [Int!] = null
+let someList: [Int!] = ns
+let noMap: Map[Int!] = null
+let maybeTexts: [String!] = noList.map { n => toString(n) }
+assert { maybeTexts == null }
+assert { (someList.map { n => toString(n) } ?? []) == ["1", "2", "3"] }
+assert { noList.reduce("") { acc, n => acc } == null }
+assert { noList.length == null and noList.sort == null and noList.sum == null }
+assert { someList.reverse == [3, 2, 1] }
+assert { noMap.map { k, v => k } == null }
+assert { noMap.get("a") == null and noMap.keys == null }
+
+# References keep the receiver's types, and each has type variables of its own,
+# which its first call settles.
+let textNs = &ns.map
+let flagNs = &ns.map
+assert { textNs { n, i => "${n}@${i}" } == ["1@0", "2@1", "3@2"] }
+assert { flagNs { n => n == 2 } == [false, true, false] }
+let textRow = &row.map
+let flagRow = &row.map
+assert { textRow { n, i => "${n}@${i}" }.items == ["1@0", "2@1", "3@2"] }
+assert { flagRow { n => n == 2 }.items == [false, true, false] }
+let foldNs = &ns.reduce
+assert { foldNs("") { acc, n => acc + "." } == "..." }
+let mapAges = &ages.map
+assert { mapAges { k, v => k }["ann"] == "ann" }
+let sortNs = &ns.sort
+assert { sortNs(descending: true) == [3, 2, 1] }
+
+# A method that needs an argument is a reference without the & too.
+let hasNs = ns.contains
+assert { hasNs(2) and !hasNs(9) }
+let get = ages.get
+assert { get("ann") == 30 and get("zed") == null }
+
+# A type variable means what its declaration says, whichever letter it is
+# written with: a function's own `b` held by the receiver isn't the method's.
+swapped[b, a](xs: [b!]!, start: a!, &f(acc: a!, x: b!): a!): [a!]! {
+  let one: a! = xs.reduce(start) { acc, x => f(acc, x) }
+  xs.map { x => f(one, x) }
+}
+
+assert { swapped([1, 2], "s") { acc, n => acc + toString(n) } == ["s121", "s122"] }
+assert { swapped(["a", "bb"], 0) { acc, s => acc + s.length } == [4, 5] }
+
+swappedMap[b, a](m: Map[b!]!, start: a!, &f(acc: a!, x: b!): a!): Map[a!]! {
+  let one: a! = m.reduce(start) { acc, k, x => f(acc, x) }
+  m.map { k, x => f(one, x) }
+}
+
+assert { swappedMap(ages, "s") { acc, n => acc + toString(n) } == ["ann": "s304030", "bob": "s304040"] }
+
+type Crate[b] {
+  items: [b!]!
+
+  labelled[a](&f(item: b!): a!): Map[a!]! {
+    items.reduce([:] :: Map[a!]!) { acc, x => acc.with(toString(x), f(x)) }
+  }
+}
+
+assert { Crate(ns).labelled { n => n > 1 } == ["1": false, "2": true, "3": true] }
+
+# A list whose own element type is still written as a variable.
+let open: [b]! = []
+let counted: [Int!]! = open.map { x => 1 }
+assert { counted == [] }
+assert { open.reduce("none") { acc, x => "some" } == "none" }
+
+# each gives back its receiver, whatever its block's result.
+let seen = 0
+assert { ns.each { n => seen += n }.map { n => n * 2 } == [2, 4, 6] }
+assert { seen == 6 }
+assert { ages.each { k, v => seen += v }.map { k, v => v / 10 } == ["ann": 3, "bob": 4] }
+assert { seen == 76 }
+
+print("collection generic method tests passed!")

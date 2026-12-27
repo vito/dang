@@ -368,16 +368,47 @@ type MethodBuilder struct {
 	def BuiltinDef
 }
 
-// Method creates a new method builder
+// Method creates a new method builder. A List or Map method's signature writes
+// what its receiver holds as listVar or mapVar, which only this package can
+// name: TypeVar('a') is a variable of the method's own.
 func Method(receiverType *Type, name string) *MethodBuilder {
 	return &MethodBuilder{
 		def: BuiltinDef{
 			Name:         name,
 			IsMethod:     true,
 			ReceiverType: receiverType,
+			receiver:     collectionParams[receiverType],
 			ParamTypes:   []ParamDef{},
 		},
 	}
+}
+
+// listVar and mapVar are the type parameters of List and Map, as the `a`
+// of `type Box[a]` is Box's: what a method's signature writes for its
+// receiver's elements (or values). Each is a variable of its own that prints
+// as `a`, so that any other variable a signature writes, whatever its letter,
+// is the method's, picked by each call (see BuiltinDef.instantiate).
+var (
+	listVar = hm.Freshen('a')
+	mapVar  = hm.Freshen('a')
+
+	collectionParams = map[*Type]hm.TypeVariable{
+		ListTypeModule: listVar,
+		MapTypeModule:  mapVar,
+	}
+
+	// orderedListVar and numericListVar are listVar for the methods that bound it
+	// (see MethodBuilder.receiver).
+	orderedListVar = hm.Bound(listVar, orderedConstraint.Constraint)
+	numericListVar = hm.Bound(listVar, numericConstraint.Constraint)
+)
+
+// receiver says that the method bounds its receiver's type parameter, like
+// `sort[a: Ordered]`: its signature writes the elements as elem, and takes
+// its receiver as `[a!]!`, so they must be non-null too (see boundedElems).
+func (b *MethodBuilder) receiver(elem hm.TypeVariable) *MethodBuilder {
+	b.def.receiver = elem
+	return b
 }
 
 // Doc sets the documentation string
@@ -534,6 +565,10 @@ type BuiltinDef struct {
 	// (e.g. "JSON.encode"). Unlike the prose in Deprecated, it is structured so
 	// tools can rewrite a call mechanically — the LSP offers it as a quick fix.
 	Replacement string
+	// receiver is the type parameter of a List or Map method's receiver, as
+	// the signature writes it: listVar or mapVar, with the bounds the
+	// method gives it.
+	receiver hm.TypeVariable
 }
 
 // ParamDef defines a parameter with optional default value.
@@ -556,6 +591,17 @@ func (def BuiltinDef) requiredVarParams() map[string]bool {
 		}
 	}
 	return out
+}
+
+// instantiate returns the signature of a List or Map method for a receiver of
+// elem, with new variables for the method's own (reduce's accumulator `b`),
+// as each use of a generic member has. Both are one substitution, so a
+// variable elem holds is never taken for one of the method's.
+func (def BuiltinDef) instantiate(elem hm.Type) *hm.FunctionType {
+	sig := createFunctionTypeFromDef(def)
+	subs := freshenSubs(sig.FreeTypeVar())
+	subs.Add(def.receiver, elem)
+	return sig.Apply(subs).(*hm.FunctionType)
 }
 
 type builtinRegistry struct {
@@ -804,15 +850,14 @@ func TypeVar(r rune) hm.Type {
 }
 
 // OrderedVar creates a type variable bounded by Ordered, like the `a` of
-// `[a: Ordered]`. A list method's element variable `a` bounded so takes
-// its receiver as `[a!]!`: the elements must be Ordered and non-null.
+// `[a: Ordered]`.
 func OrderedVar(r rune) hm.Type {
 	return BoundedVar(r, orderedConstraint)
 }
 
 // NumericVar creates a type variable bounded by Numeric, like the `a` of
-// `[a: Numeric]`. A list method's element variable `a` bounded so takes its
-// receiver as `[a!]!`: the elements must be Int! or Float!.
+// `[a: Numeric]`. No builtin writes it; it's here for the Go programs that
+// register their own, which can't otherwise name the bound.
 func NumericVar(r rune) hm.Type {
 	return BoundedVar(r, numericConstraint)
 }

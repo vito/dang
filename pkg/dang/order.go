@@ -109,14 +109,14 @@ func unorderedVar(c *BuiltinConstraint, tv hm.TypeVariable, nonNull bool, what s
 	return ""
 }
 
-// boundedElems checks the receiver of a list method whose signature bounds
-// the element variable `a` (sort's, by Ordered): the method takes its
+// boundedElems checks the receiver of a list method that bounds its
+// receiver's type parameter (sort's, by Ordered): the method takes its
 // receiver as `[a!]!`, so the elements must satisfy each bound and be
 // non-null. Elements whose type isn't known yet are bounded instead, for
 // good when they are a binding's, and returned so: the method's type then
 // carries the bounds.
 func boundedElems(def BuiltinDef, elemType hm.Type) (hm.Type, error) {
-	for _, c := range listElemVar(def).Bounds() {
+	for _, c := range def.receiver.Bounds() {
 		subs, err := hm.Require(c, elemType)
 		if err == nil {
 			err = hm.CommitWeak(subs)
@@ -133,29 +133,6 @@ func boundedElems(def BuiltinDef, elemType hm.Type) (hm.Type, error) {
 		}
 	}
 	return elemType, nil
-}
-
-// listElemVar returns the variable a list method's signature writes for the
-// list's elements: `a`, with the bounds the signature gives it.
-func listElemVar(def BuiltinDef) hm.TypeVariable {
-	var types []hm.Type
-	for _, param := range def.ParamTypes {
-		types = append(types, param.Type)
-	}
-	if def.ReturnType != nil {
-		types = append(types, def.ReturnType)
-	}
-	if def.BlockType != nil {
-		types = append(types, def.BlockType)
-	}
-	for _, t := range types {
-		for tv := range t.FreeTypeVar() {
-			if tv.Unbounded() == 'a' {
-				return tv
-			}
-		}
-	}
-	return 'a'
 }
 
 // sortStable returns elems ordered by their keys (keys[i] is elems[i]'s),
