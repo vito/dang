@@ -1,0 +1,299 @@
+23 inference errors:
+
+Error 1:
+[1m[31mError:[0m field "toUpper" not found in Int
+  [2m[34m--> errors/collection_method_types.dang:7:27[0m
+ [2m    |[0m
+ [2m  5 | [0m
+ [2m  6 | # The receiver decides the element, the value and what stands for them.[0m
+ [2m[34m[1m  7 | [0mlet upper = ns.map { n => n.toUpper }
+[2m                                 [31m^^^^^^^^^[0m
+ [2m  8 | let within = ns.contains("2")[0m
+ [2m  9 | let index = ns.map { n, i => i.toUpper }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use String! as Int!
+  [2m[34m--> errors/collection_method_types.dang:8:26[0m
+ [2m    |[0m
+ [2m  6 | # The receiver decides the element, the value and what stands for them.[0m
+ [2m  7 | let upper = ns.map { n => n.toUpper }[0m
+ [2m[34m[1m  8 | [0mlet within = ns.contains("2")
+[2m                                [31m^^^[0m
+ [2m  9 | let index = ns.map { n, i => i.toUpper }[0m
+ [2m 10 | let key = ages.map { k, v => k + 1 }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m field "toUpper" not found in Int
+  [2m[34m--> errors/collection_method_types.dang:9:30[0m
+ [2m    |[0m
+ [2m  7 | let upper = ns.map { n => n.toUpper }[0m
+ [2m  8 | let within = ns.contains("2")[0m
+ [2m[34m[1m  9 | [0mlet index = ns.map { n, i => i.toUpper }
+[2m                                    [31m^^^^^^^^^[0m
+ [2m 10 | let key = ages.map { k, v => k + 1 }[0m
+ [2m 11 | let value = ages.map { k, v => v.toUpper }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m operator addition is not defined between types String! and Int!
+  [2m[34m--> errors/collection_method_types.dang:10:30[0m
+ [2m    |[0m
+ [2m  8 | let within = ns.contains("2")[0m
+ [2m  9 | let index = ns.map { n, i => i.toUpper }[0m
+ [2m[34m[1m 10 | [0mlet key = ages.map { k, v => k + 1 }
+[2m                                    [31m^^^^^[0m
+ [2m 11 | let value = ages.map { k, v => v.toUpper }[0m
+ [2m 12 | let with = ages.with("cat", "50")[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m field "toUpper" not found in Int
+  [2m[34m--> errors/collection_method_types.dang:11:32[0m
+ [2m    |[0m
+ [2m  9 | let index = ns.map { n, i => i.toUpper }[0m
+ [2m 10 | let key = ages.map { k, v => k + 1 }[0m
+ [2m[34m[1m 11 | [0mlet value = ages.map { k, v => v.toUpper }
+[2m                                      [31m^^^^^^^^^[0m
+ [2m 12 | let with = ages.with("cat", "50")[0m
+ [2m 13 | [0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot use String! as Int!
+  [2m[34m--> errors/collection_method_types.dang:12:29[0m
+ [2m    |[0m
+ [2m 10 | let key = ages.map { k, v => k + 1 }[0m
+ [2m 11 | let value = ages.map { k, v => v.toUpper }[0m
+ [2m[34m[1m 12 | [0mlet with = ages.with("cat", "50")
+[2m                                   [31m^^^^[0m
+ [2m 13 | [0m
+ [2m 14 | # The call decides the accumulator and the result, which must then agree.[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m block argument body has type Int! but expected type String!
+  [2m[34m--> errors/collection_method_types.dang:15:25[0m
+ [2m    |[0m
+ [2m 13 | [0m
+ [2m 14 | # The call decides the accumulator and the result, which must then agree.[0m
+ [2m[34m[1m 15 | [0mlet sum = ns.reduce("") { acc, n => acc.length + n }
+[2m                               [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 16 | let total = ages.reduce(0) { acc, k, v => k }[0m
+ [2m 17 | let texts: [Int!]! = ns.map { n => toString(n) }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m block argument body has type String! but expected type Int!
+  [2m[34m--> errors/collection_method_types.dang:16:28[0m
+ [2m    |[0m
+ [2m 14 | # The call decides the accumulator and the result, which must then agree.[0m
+ [2m 15 | let sum = ns.reduce("") { acc, n => acc.length + n }[0m
+ [2m[34m[1m 16 | [0mlet total = ages.reduce(0) { acc, k, v => k }
+[2m                                  [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 17 | let texts: [Int!]! = ns.map { n => toString(n) }[0m
+ [2m 18 | let labels: Map[Int!]! = ages.map { k, v => k }[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m cannot use [String!]! as [Int!]!
+  [2m[34m--> errors/collection_method_types.dang:17:22[0m
+ [2m    |[0m
+ [2m 15 | let sum = ns.reduce("") { acc, n => acc.length + n }[0m
+ [2m 16 | let total = ages.reduce(0) { acc, k, v => k }[0m
+ [2m[34m[1m 17 | [0mlet texts: [Int!]! = ns.map { n => toString(n) }
+[2m                            [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 18 | let labels: Map[Int!]! = ages.map { k, v => k }[0m
+ [2m 19 | [0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m cannot use Map[String!]! as Map[Int!]!
+  [2m[34m--> errors/collection_method_types.dang:18:26[0m
+ [2m    |[0m
+ [2m 16 | let total = ages.reduce(0) { acc, k, v => k }[0m
+ [2m 17 | let texts: [Int!]! = ns.map { n => toString(n) }[0m
+ [2m[34m[1m 18 | [0mlet labels: Map[Int!]! = ages.map { k, v => k }
+[2m                                [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 19 | [0m
+ [2m 20 | # Arguments and the block are required as they are declared.[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m missing required argument: "initial"
+  [2m[34m--> errors/collection_method_types.dang:21:17[0m
+ [2m    |[0m
+ [2m 19 | [0m
+ [2m 20 | # Arguments and the block are required as they are declared.[0m
+ [2m[34m[1m 21 | [0mlet noInitial = ns.reduce { acc, n => n }
+[2m                       [31m^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 22 | let noKey = ages.get[0m
+ [2m 23 | let noBlock = ns.map[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m function requires a block argument
+  [2m[34m--> errors/collection_method_types.dang:23:15[0m
+ [2m    |[0m
+ [2m 21 | let noInitial = ns.reduce { acc, n => n }[0m
+ [2m 22 | let noKey = ages.get[0m
+ [2m[34m[1m 23 | [0mlet noBlock = ns.map
+[2m                     [31m^^^^^^[0m
+ [2m 24 | let noOrder = [ages].sort[0m
+ [2m 25 | let noNull = [1, null].sort[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m cannot sort a list of Map[Int!]!: it has no order; Ordered types are Int!, Float!, String!, Boolean!, enums, scalars, and lists and {{ }} records of those
+  [2m[34m--> errors/collection_method_types.dang:24:15[0m
+ [2m    |[0m
+ [2m 22 | let noKey = ages.get[0m
+ [2m 23 | let noBlock = ns.map[0m
+ [2m[34m[1m 24 | [0mlet noOrder = [ages].sort
+[2m                     [31m^^^^^^^^^^^[0m
+ [2m 25 | let noNull = [1, null].sort[0m
+ [2m 26 | let descending = ns.sort(descending: 1)[0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m cannot sort a list of Int: it may be null; supply a default with ??
+  [2m[34m--> errors/collection_method_types.dang:25:14[0m
+ [2m    |[0m
+ [2m 23 | let noBlock = ns.map[0m
+ [2m 24 | let noOrder = [ages].sort[0m
+ [2m[34m[1m 25 | [0mlet noNull = [1, null].sort
+[2m                    [31m^^^^^^^^^^^^^^[0m
+ [2m 26 | let descending = ns.sort(descending: 1)[0m
+ [2m 27 | let words = ["a"].sum[0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m cannot use Int! as Boolean
+  [2m[34m--> errors/collection_method_types.dang:26:38[0m
+ [2m    |[0m
+ [2m 24 | let noOrder = [ages].sort[0m
+ [2m 25 | let noNull = [1, null].sort[0m
+ [2m[34m[1m 26 | [0mlet descending = ns.sort(descending: 1)
+[2m                                            [31m^[0m
+ [2m 27 | let words = ["a"].sum[0m
+ [2m 28 | [0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m cannot sum a list of String!: it is not a number; Numeric types are Int! and Float!
+  [2m[34m--> errors/collection_method_types.dang:27:13[0m
+ [2m    |[0m
+ [2m 25 | let noNull = [1, null].sort[0m
+ [2m 26 | let descending = ns.sort(descending: 1)[0m
+ [2m[34m[1m 27 | [0mlet words = ["a"].sum
+[2m                   [31m^^^^^^^^^[0m
+ [2m 28 | [0m
+ [2m 29 | # Null stays possible where the method says it is.[0m
+ [2m    |[0m
+
+
+Error 17:
+[1m[31mError:[0m cannot use Int as Int!
+  [2m[34m--> errors/collection_method_types.dang:30:19[0m
+ [2m    |[0m
+ [2m 28 | [0m
+ [2m 29 | # Null stays possible where the method says it is.[0m
+ [2m[34m[1m 30 | [0mlet found: Int! = ns.find { n => n > 1 }
+[2m                         [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 31 | let got: Int! = ages.get("ann")[0m
+ [2m 32 | let through: [Int!]! = (ns :: [Int!]).map { n => n }[0m
+ [2m    |[0m
+
+
+Error 18:
+[1m[31mError:[0m cannot use Int as Int!
+  [2m[34m--> errors/collection_method_types.dang:31:17[0m
+ [2m    |[0m
+ [2m 29 | # Null stays possible where the method says it is.[0m
+ [2m 30 | let found: Int! = ns.find { n => n > 1 }[0m
+ [2m[34m[1m 31 | [0mlet got: Int! = ages.get("ann")
+[2m                       [31m^^^^^^^^^^^^^^^[0m
+ [2m 32 | let through: [Int!]! = (ns :: [Int!]).map { n => n }[0m
+ [2m 33 | [0m
+ [2m    |[0m
+
+
+Error 19:
+[1m[31mError:[0m cannot use [Int!] as [Int!]!
+  [2m[34m--> errors/collection_method_types.dang:32:24[0m
+ [2m    |[0m
+ [2m 30 | let found: Int! = ns.find { n => n > 1 }[0m
+ [2m 31 | let got: Int! = ages.get("ann")[0m
+ [2m[34m[1m 32 | [0mlet through: [Int!]! = (ns :: [Int!]).map { n => n }
+[2m                              [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 33 | [0m
+ [2m 34 | # A type variable of the caller's own is one type, whatever it is called.[0m
+ [2m    |[0m
+
+
+Error 20:
+[1m[31mError:[0m list does not have method "mapp"; did you mean "map"?
+  [2m[34m--> errors/collection_method_types.dang:43:15[0m
+ [2m    |[0m
+ [2m 41 | }[0m
+ [2m 42 | [0m
+ [2m[34m[1m 43 | [0mlet missing = ns.mapp { n => n }
+[2m                     [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 44 | let absent = ages.contains("ann")[0m
+ [2m 45 | [0m
+ [2m    |[0m
+
+
+Error 21:
+[1m[31mError:[0m map does not have method "contains"
+  [2m[34m--> errors/collection_method_types.dang:44:14[0m
+ [2m    |[0m
+ [2m 42 | [0m
+ [2m 43 | let missing = ns.mapp { n => n }[0m
+ [2m[34m[1m 44 | [0mlet absent = ages.contains("ann")
+[2m                    [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 45 | [0m
+ [2m    |[0m
+
+
+Error 22:
+[1m[31mError:[0m return type mismatch: declared [b!]!, inferred [a!]!
+  [2m[34m--> errors/collection_method_types.dang:35:38[0m
+ [2m    |[0m
+ [2m 33 | [0m
+ [2m 34 | # A type variable of the caller's own is one type, whatever it is called.[0m
+ [2m[34m[1m 35 | [0mmixed[a, b](xs: [b!]!, y: a!): [b!]! {
+[2m                                            [31m^[0m
+ [2m 36 |   xs.map { x => y }[0m
+ [2m 37 | }[0m
+ [2m    |[0m
+
+
+Error 23:
+[1m[31mError:[0m cannot use a! as b!
+  [2m[34m--> errors/collection_method_types.dang:40:15[0m
+ [2m    |[0m
+ [2m 38 | [0m
+ [2m 39 | stored[a, b](m: Map[b!]!, y: a!): Map[b!]! {[0m
+ [2m[34m[1m 40 | [0m  m.with("k", y)
+[2m                     [31m^[0m
+ [2m 41 | }[0m
+ [2m 42 | [0m
+ [2m    |[0m
+

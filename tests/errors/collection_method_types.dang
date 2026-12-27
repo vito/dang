@@ -1,0 +1,44 @@
+# What a List's or Map's method can't be given: its receiver decides some of
+# its types, and the call the rest.
+let ns = [1, 2, 3]
+let ages = ["ann": 30, "bob": 40]
+
+# The receiver decides the element, the value and what stands for them.
+let upper = ns.map { n => n.toUpper }
+let within = ns.contains("2")
+let index = ns.map { n, i => i.toUpper }
+let key = ages.map { k, v => k + 1 }
+let value = ages.map { k, v => v.toUpper }
+let with = ages.with("cat", "50")
+
+# The call decides the accumulator and the result, which must then agree.
+let sum = ns.reduce("") { acc, n => acc.length + n }
+let total = ages.reduce(0) { acc, k, v => k }
+let texts: [Int!]! = ns.map { n => toString(n) }
+let labels: Map[Int!]! = ages.map { k, v => k }
+
+# Arguments and the block are required as they are declared.
+let noInitial = ns.reduce { acc, n => n }
+let noKey = ages.get
+let noBlock = ns.map
+let noOrder = [ages].sort
+let noNull = [1, null].sort
+let descending = ns.sort(descending: 1)
+let words = ["a"].sum
+
+# Null stays possible where the method says it is.
+let found: Int! = ns.find { n => n > 1 }
+let got: Int! = ages.get("ann")
+let through: [Int!]! = (ns :: [Int!]).map { n => n }
+
+# A type variable of the caller's own is one type, whatever it is called.
+mixed[a, b](xs: [b!]!, y: a!): [b!]! {
+  xs.map { x => y }
+}
+
+stored[a, b](m: Map[b!]!, y: a!): Map[b!]! {
+  m.with("k", y)
+}
+
+let missing = ns.mapp { n => n }
+let absent = ages.contains("ann")
