@@ -405,11 +405,16 @@ with "must be pure" reasons once discovered).
    to be pure. A builtin's parameters are `builtinParam`, which requires
    nothing: builtins are assumed to call their function args sequentially and
    never store them (`TestBuiltinsNeverStoreFunctions` lists them — extend it
-   when adding one). A declared method can be assigned another function, while
-   its callers go by its declaration, so `replacementKeeps` checks at the
+   when adding one). A method can't be assigned (`checkFixedMethodWrite`,
+   `fixed_methods.go`), so calls of one can go by its declaration. A declared
+   function in a body still can be, so `replacementKeeps` checks at the
    assignment (and at a session's redefinition) that the other requires no
    more; that is the one place a reference keeps its parameters' effects
    (`withReplacement`).
+   A **block field** (`FieldDecl.BlockField`, `&decode(e: Event!): m`) is a
+   block parameter of the implicit constructor that is stored, so its
+   parameter always escapes (`keptBlockType`), and calls through it promise
+   nothing, like any function value's.
    A function's argument defaults count as its own effect (its effect frame
    is entered before they're inferred): they run when it is called.
    **Field defaults** need no escape check of their own, because they are
@@ -585,7 +590,8 @@ Things that follow, and are easy to get wrong:
 - `checkedType` resolves only *rigid* variables through the frame: a frame
   also has the function's variables as written (for its return type), and
   a nested generic declaration's signature uses the same letters.
-- A slot whose type has flexible variables (a generic method) is called at
+- A slot whose type has flexible variables (a generic function declared in a
+  body; not a method or block field, neither of which can be one) is called at
   types each call picks, so `Reassignment.Infer` checks the assigned
   function against it with those variables rigid. A function whose type has
   weak variables (a local's, a call's result) is one function of one type,

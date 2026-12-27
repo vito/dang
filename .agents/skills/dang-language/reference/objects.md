@@ -26,7 +26,7 @@ z: Int!                   # declaration without value
 ### Reassignment vs. declaration
 - A bare `name = value` mutates an existing field/local/arg. To declare a *new* field instead, give it a type (`total: Int! = 0`, public) or introduce it with `let` (`let total = 0`, local). `+=` for compound update.
 - Type must stay assignable to the declared type.
-- Assigning a function-valued field a bare function name *calls* it; use `&name` to assign the function itself.
+- Assigning a block field (a field holding a function, see "Block fields") a bare function name *calls* it; use `&name` to assign the function itself. A **method** can't be assigned at all.
 - Inside a `type`'s methods, bare `name = ...` resolves to the field when nothing shadows it; if a parameter/local shadows the name, **field** mutation requires `self.name = ...` (`name = name` there is an error: ``assigns name to itself, which does nothing: to set the field, write `self.name = name` ``). Assigning any name or path to itself (`x = x`, `a.b = a.b`) is that error; `x += x` isn't. The type body itself can't reassign fields (see "No field reassignment in the type body" under "Field defaults").
 - Top-level bindings can be reassigned only by top-level statements (and blocks in them); functions, methods, `new()`, closures inside them, and declaration initializers can't write them, and only statements may read what statements write, apart from a declaration snapshotting it before every write (see "Compile-time rules" below).
 
@@ -56,8 +56,8 @@ motd: String! { "hello" }   # omit parens; it's a field with a function body
 
 ### Function references: `&fn`
 - `&` yields the function itself without calling it: `&greet`, `&user.greet`.
-- Needed to assign to a function-typed field, pass as an arg, etc. Re-reads its closure each call. A captured ref must still satisfy the target's block-parameter signature.
-- A function value (`&fn`, a constructor like `Draft`, a method ref) passed or stored where another function type is expected must take as many parameters and accept everything that type's callers pass, **position by position** (parameters contravariant, result covariant). It **takes on that type's parameter names by position**, as a block does, so callers naming arguments by the target's signature reach the parameter in the same position: `onInput: Draft` means `onInput: { v => Draft(v) }`, and `h.hook = &wave` works whatever `wave` calls its parameter. One rule for blocks and function values: a parameter named like none of the slot's binds by position; one named like a *different* parameter of the slot is an error (`(to:, from:)` for `(from:, to:)`: `function parameter "to" takes the signature's "from"; "to" is a different parameter of the signature, so say which is which with a block, ...`; a block `{ to, from => ... }` gets the same message as `block parameter "to" ...`). A wrong type or count is reported per parameter: `cannot use (n: Int!): Count! as (value: String!): Count!: its parameter n takes Int!, but is given String! (passed as value)`. A **generic method's** slot (`ident[a](x: a!): a!`) is called at whatever types each call picks, so what is assigned to it must be as general (as an implementation must be for a generic interface method): another generic function, a generic type's constructor, or a less bounded one is fine; one for a single type, with a bound the slot lacks, or with one variable for two of the slot's is `cannot use (x: String!): String! as (x: a!): a!: every call of `w.ident` picks its type variables, so the function assigned must take whatever they pick`. Assign the generic function or method **by reference** (`&fn`, `&obj.method`; picked out of a literal, `[&f, &g][i]!` or an `if` of references, is fine too). A **local** (`let saved = &w.ident; ...; w.ident = &saved`) or a **call's result** (`w.ident = keep(&fn)`, `Box(&fn).data`) holds one function of one type, decided once for all its calls, so a generic slot refuses it: `... but the value assigned is one function of one type (its _a is decided once, for all its calls), as a local or a call's result is; assign a generic function or method itself, like `&name` or `&object.method``. To put a generic method back later, keep the object, not the function: `let before = w; w.ident = &other; ...; w.ident = &before.ident`. Slots of one type (`plain(x: Float!): Float!`) take either.
+- Needed to assign to a block field, pass as an arg, etc. Re-reads its closure each call. A captured ref must still satisfy the target's block-parameter signature.
+- A function value (`&fn`, a constructor like `Draft`, a method ref) passed or stored where another function type is expected must take as many parameters and accept everything that type's callers pass, **position by position** (parameters contravariant, result covariant). It **takes on that type's parameter names by position**, as a block does, so callers naming arguments by the target's signature reach the parameter in the same position: `onInput: Draft` means `onInput: { v => Draft(v) }`, and `h.hook = &wave` works whatever `wave` calls its parameter. One rule for blocks and function values: a parameter named like none of the slot's binds by position; one named like a *different* parameter of the slot is an error (`(to:, from:)` for `(from:, to:)`: `function parameter "to" takes the signature's "from"; "to" is a different parameter of the signature, so say which is which with a block, ...`; a block `{ to, from => ... }` gets the same message as `block parameter "to" ...`). A wrong type or count is reported per parameter: `cannot use (n: Int!): Count! as (value: String!): Count!: its parameter n takes Int!, but is given String! (passed as value)`.
 - A method ref is **lexically bound**: wherever it is stored or called from (even another object's methods), it runs against the `self` where the ref was written, never the caller's.
 - Inside a method, `&helper` and `&self.helper` read `self` **when called**, so they see field writes the method makes after taking the ref (`let f = &helper; n += 5; f(1)` sees the new `n`). A ref through any other receiver (`&r.helper`, with `let r = self` or any other value) holds that value: values are immutable, so later writes (which fork `self`, or rebind `r`) don't reach it.
 - A function that writes outer state (a nested function writing the enclosing method's locals or `self`) or emits can only be **called**: referring to it, `&f` or a bare `f` that isn't called, is a compile error even as an argument passed straight to a call. Call it in a block instead (`xs.each { x => bump(x) }`). Refs to named functions and methods that don't emit can go anywhere (see "Compile-time rules"). A field default can't take a ref to the type's own methods at all (see "Field defaults").
@@ -127,7 +127,7 @@ type Person {
   greet: String! { "hi, I'm " + name }   # zero-arg method / computed field
 }
 ```
-- Members are fields or methods, indistinguishable in syntax (name + a type, `= default`, and/or `{ body }`, optionally prefixed with `let`).
+- Members are fields or methods, read the same way (name + a type, `= default`, and/or `{ body }`, optionally prefixed with `let`). **Methods are code the type defines and can't be assigned; fields are data each value has.** A field holding a function is a block field, `&name(args): T` (below).
 - A typed member is readable outside the type (the default); `let` makes a member (instance or static) private to the module declaring the type: reachable anywhere in that module, refused from code that imports it.
 
 ### Constructor parameters
@@ -136,6 +136,7 @@ Whether a member is a constructor param depends on having **NO default**, not on
 - `x: T! = d` → optional param (default `d`)
 - `let x: T!` (no default) → required positional param too
 - `let x: T! = d` → NOT a param; the default is used
+- `&f(x: T!): U` (block field) → a block param, by the same rules
 - members with a `{ body }` are never constructor params
 
 ### Implicit constructor
@@ -146,6 +147,26 @@ Whether a member is a constructor param depends on having **NO default**, not on
 Person("Alice", age: 30)
 Person(name: "Alice")
 ```
+
+### Block fields: stored callbacks
+```dang
+type Handler[m] {
+  event: String!
+  &decode(e: Event!): m                  # required
+  &fail(why: String!): m = null          # optional: check `fail != null` before calling
+  &label(x: Int!): String! = { x => toString(x) }   # default block
+}
+Handler("click", decode: { e => Clicked(e.x, e.y) })   # or decode: &onClick
+```
+- Declared like a block parameter, in a `type` body only (not interfaces, whose member is a plain method header, which a block field can implement; nor top level). It is a block param of the implicit constructor: by name, or after the call for the **last** one declared; never by position. `let` works as for other fields.
+- Called and referred to like a method (`h.decode(e)`, bare `decode(e)` inside, `&h.decode`), assigned like a field, copy-on-write: `self.decode = f` (a block param) or `h.decode = &other`. There is no `h.decode = { e => ... }`.
+- `= null` makes the callback optional; its result stays an `m`. `= { ... }` runs under the field-default rule: other fields as built, no `self`/methods.
+- What it holds is **kept**, so a block passed for it must stand on its own, trailing or not (`` `Handler` keeps `decode` in a field, so this block must not write outer state, but it writes `n` ``).
+- One function of one type, fixed by the declaration: its type variables must be the type's parameters; no type params of its own, no `emits`, no `{ body }` without `=`. A function each call picks types for has to be a method.
+- Printing, encoding and `==` skip it; a type with a required one can't be decoded.
+
+### Methods can't be assigned
+`x.m = &f`, `self.m = f` and bare `m = f` are errors, whatever the signatures, through an interface too: `` cannot assign to h.decode: decode is a method of Handler, whose code is the same for every value; to have each value hold a function of its own, declare a block field, `&decode(e: Event!): m` ``. Before v2.6 this was how callbacks were stored. To migrate, turn the assigned method into a block field (placeholder body → required; real body → default block, which sees no `self`), and pass the function to the constructor.
 
 ### Field defaults (and `new()` param defaults): only values
 Field defaults (`x: T = expr`, `let x = expr`) and `new()`'s parameter defaults are the same kind of code — without an explicit `new()`, field defaults *are* the constructor's param defaults. Both run **while the object is being built**, so one rule covers both: a default sees the values that exist when it runs (other fields, earlier params, the enclosing scope) and **nothing that needs the finished object: not `self`, the type's methods, or its computed fields** — anywhere inside it, blocks and nested functions included. Order:
@@ -242,7 +263,6 @@ A write must stay in the scope that owns it. Four rules (all compile errors) enf
    - **Referring to a function captures it**, whatever is done with it, with or without `&`: `let f = &bump`, `[&bump]`, `each(xs, f: &bump)`, `self.cb = f`. Error at the reference: `` Cannot capture `bump`: it writes to `n` outside the function. Call `bump` directly instead. ``, or for one that emits: `` Cannot capture `loud`: it emits `Log` and could run after the handler is gone. Call `loud` directly or capture a function that handles `Log` itself. `` To pass it to a call that only calls its block, call it in one there: `xs.each { x => bump(x) }`.
    - **A function capturing its block param** (`self.cb = f`, `inner(f: f)`, a kept wrapper calling it) needs such a block; the error is at the caller's block: `` `Host.store` captures `cb`, so this block must not write outer state, but it writes `n` ``. Calling the param doesn't capture it: `inner { x => f(x) }` passes on what `inner` needs.
    - **Function values make no promise about their blocks.** What a function does with its block is known only where a declared function or method (or builtin) is called itself. A block passed through a value (`let on = &b.press; on { … }`, a field holding a function, a list element, an `if`), an interface's method or a block param must stand on its own: `` `on` is a function value, which may keep what it's passed, so this block must not write outer state, but it writes `n`; call the function itself, not through `on` ``.
-   - **Replacing a method** (`x.go = &store`) needs a direct ref to a function doing no more with its block: `` cannot replace `go` with this function: `Keeper.store` captures `g`, but callers of `go` may pass it a block that emits, … ``.
 3. **`{{ }}` fields can't write outside themselves**, because fields run concurrently. Inside a field it's an error to write a binding declared outside the field — including the enclosing method's locals or `self` (each field has a private copy, so the write would be silently discarded): `` {{ }} fields run concurrently; this assignment writes `total`, which is declared outside the field ``; to call a closure created outside the field that writes anything (`` {{ }} fields run concurrently; `bump` writes `n` ``); or to call a block param whose block isn't pure (reported at the caller's block: `` `Acc.both` calls `block` inside {{ }}, whose fields run concurrently, so this block must not write outer state, but it writes `total` ``). State declared inside the field is fine, and so are method calls returning updated copies — fields communicate by producing values:
    ```dang
    {{ a: acc.bump.total, b: acc.bump.bump.total }}   # each field forks acc independently

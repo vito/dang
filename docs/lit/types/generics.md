@@ -474,28 +474,18 @@ That's often too strict for message types, where a value built for one
 message should fit wherever the union is expected. Mark the parameter `+`
 to make it *covariant*: a `Cmd[Add!]` is then a `Cmd[Msg!]`, as an `Add!`
 is a `Msg!`. Here a command carries a decoder turning a host's result into
-a message:
+a message, a block field (see [#block-fields]):
 
 ```dang
 type Cmd[+m] {
   name: String!
-
-  decode(result: String!): m { raise "${name} has no answer" }
-
-  decoding(&f(result: String!): m): Cmd[m]! {
-    self.decode = &f
-    self
-  }
+  &decode(result: String!): m
 }
 
-ask[m](name: String!, &f(result: String!): m): Cmd[m]! {
-  Cmd(name).decoding { r => f(r) }
-}
-
-let adding = ask("add") { r => Add(r.length) }
+let adding = Cmd("add") { r => Add(r.length) }
 let general: Cmd[Msg!]! = adding
 
-let cmds = [adding, ask("toggle") { r => Toggle(0) }]
+let cmds = [adding, Cmd("toggle") { r => Toggle(0) }]
 cmds.map { c => c.name }
 ```
 
@@ -574,32 +564,67 @@ type Feed[+m] {
 
 Writing a field doesn't count against covariance: a write makes a copy at
 the writer's static type (see [#copy-on-write]), which no one holding the
-narrower instance sees. So `general.name = "x"` is fine, and so is `decoding`
-writing `decode` on its copy of `self`.
+narrower instance sees. So `general.name = "x"` is fine, and so is assigning
+`general.decode` a function making any `Msg!`:
 
-### Sealed methods {#sealed-methods}
+```dang
+toggling(result: String!): Msg! { Toggle(result.length) }
 
-`decoding` takes an `m` (as its block's result), against `Cmd`'s
-covariance. In a `type` that is allowed, but the method is *sealed*: it can't
-be reassigned, from outside or from the type's own code. The method as
-declared is safe: it is written for every `m`, and only builds a new value.
-A replacement could be written for `Cmd[Add!]` alone, and then be handed a
-block making a `Toggle` through the same value seen as a `Cmd[Msg!]`:
+let rewired = {
+  let c = general
+  c.decode = &toggling
+  c
+}
+
+[rewired.decode("abc"), adding.decode("abc")]
+```
+
+### Methods and variance {#variance-methods}
+
+A `type`'s own methods may go against its variance. `put` takes an `a`,
+though `Tray` is covariant in it:
+
+```dang
+type Tray[+a] {
+  item: a
+  put(x: a): Tray[a]! { Tray(x) }
+}
+
+let addTray = Tray(Add)
+let msgTray: Tray[Msg!]! = addTray
+
+[msgTray.put(Toggle(1)).item, addTray.item]
+```
+
+A method is written for every `a` and can't be replaced (see
+[#fixed-methods]), so what runs is always that code, which knows nothing of
+the `a` the tray was made with. It can only make a new value of what it's
+given, and `addTray` still holds an `Add`.
+
+A block field has no such code. The function in it was written for the `a` its
+value was made with: one taking an `Add!` could be handed a `Toggle` through
+the same value seen as a `Msg!` one. So a field that goes against the variance
+is an error, and an `m` it takes calls for `-m`:
 
 ```dang-failure
-let rewired = {
-  let c: Cmd[Msg!]! = adding
-  let other(&f(result: String!): Msg!): Cmd[Msg!]! { Cmd("other") }
-  c.decoding = &other
-  c
+type Printer[+m] {
+  &show(msg: m): String!
 }
 ```
 
-`decode` only produces an `m`, so it stays assignable. The rule mirrors for
-`-a`: a method producing it is sealed. A field holding a function value is
-data, not the type's own code, so it can't be sealed: a field that goes
-against the variance is an error. So is any member of an interface that
-does, since its implementations are what run:
+```dang
+type Printer[-m] {
+  &show(msg: m): String!
+}
+
+let anyPrinter: Printer[Msg!]! = Printer { msg => "a message" }
+let addPrinter: Printer[Add!]! = anyPrinter
+
+addPrinter.show(Add)
+```
+
+An interface's members can't go against its variance either, methods included,
+since its implementations are what run:
 
 ```dang-failure
 interface Source[+a] {
@@ -607,8 +632,6 @@ interface Source[+a] {
   put(x: a): Source[a]!
 }
 ```
-
-Types that declare no variance seal nothing.
 
 ## Generic interfaces and unions {#generic-interfaces}
 
@@ -714,50 +737,9 @@ type Initial implements Ranker {
 }
 ```
 
-The same goes for a function assigned to a generic method: every call of the
-method picks its types, whatever function it holds by then, so the function
-must take them all.
-
-```dang-failure
-shout(x: String!, y: String!): String! { x + "!" }
-
-quiet: Highest! {
-  let h = Highest
-  h.best = &shout
-  h
-}
-```
-
-A reference to a generic function or method takes them all. A function held
-in a local, or returned by a call, doesn't: it is one function of one type,
-decided once for all its calls. To put a generic method back, keep the
-object it came from and assign its method:
-
-```dang
-lowest[a: Ordered](x: a!, y: a!): a! {
-  if (x < y) { x } else { y }
-}
-
-restored: String! {
-  let h = Highest
-  let before = h
-  h.best = &lowest
-  h.best = &before.best
-  h.best("ant", "bee")
-}
-
-restored
-```
-
-```dang-failure
-swapped: Highest! {
-  let h = Highest
-  let saved = &h.best
-  h.best = &lowest
-  h.best = &saved
-  h
-}
-```
+Only a method can be called at types its callers pick. A block field holds one
+function, of one type, so it can't implement `best`, nor name a type variable
+that isn't its type's (see [#block-fields]).
 
 A member without arguments is read like a field, so it can't have type
 variables, declared or not.
