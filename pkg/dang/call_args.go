@@ -22,6 +22,15 @@ import (
 // fits its parameter under it (settleArgs). When the join doesn't, the
 // variables are decided by the positions that leave the least choice first
 // (solveArgs), and each argument must fit what those decided.
+//
+// A generic type that varies in its argument takes a wider or narrower one,
+// so a join would always fit it: `keep[b](c: Cell[b]!, v: b!): Cell[b]!`
+// given a Cell[Cat!] and a Cat would return a Cell[Cat], since `b!` takes a
+// Cat as well as a Cat!. But what the Cell says is all the call needs, and
+// widening it loses what is known of the result. So the arguments are first
+// solved as if every generic type were invariant (solveBounds): a type
+// varying only makes calls fit that wouldn't otherwise, and never changes
+// what one that would is.
 
 // argFit is an argument a call passes, with the type it was inferred to
 // have and its parameter's type, in the callee's own variables.
@@ -140,12 +149,19 @@ const (
 )
 
 // bounds says how the argument bounds each flexible variable of its
-// parameter's type and its own, under subs.
-func (f *argFit) bounds(subs hm.Subs) map[hm.TypeVariable]argBound {
+// parameter's type and its own, under subs. With exactly, a generic type's
+// argument is a position of its own exact type, however the type varies.
+func (f *argFit) bounds(subs hm.Subs, exactly bool) map[hm.TypeVariable]argBound {
 	out := map[hm.TypeVariable]argBound{}
+	varianceAt := func(origin *Type, i int) (hm.Variance, bool) {
+		if exactly {
+			return hm.Invariant, true
+		}
+		return hm.VarianceAt(origin.variances, i), true
+	}
 	see := func(t hm.Type, start hm.Variance) {
 		t, _ = applyTouched(t, subs)
-		walkVariance(t, start, func(tv hm.TypeVariable, u varianceUse) bool {
+		walkVarianceAt(t, start, varianceAt, func(tv hm.TypeVariable, u varianceUse) bool {
 			if tv.IsRigid() {
 				return true
 			}
@@ -258,15 +274,41 @@ func resolveSubs(subs hm.Subs) (hm.Subs, error) {
 	return hm.NewSubs().Compose(subs)
 }
 
-// settleArgs returns the substitution a call's arguments make together:
+// settleArgs returns the substitution a call's arguments make together: what
+// the generic types among them say exactly, when that takes them all, or else
 // joined, what each said alone merged to common supertypes, when every
-// argument fits its parameter under that, and otherwise what solveArgs
-// finds.
+// argument fits its parameter under that, and otherwise what solveArgs finds.
 func settleArgs(fits []argFit, joined hm.Subs) (hm.Subs, *argMisfit) {
+	var exactMisfit *argMisfit
+	if len(fits) > 1 && slices.ContainsFunc(fits, func(f argFit) bool { return f.varies() }) {
+		subs, misfit := solveBounds(fits, true)
+		if misfit == nil {
+			return subs, nil
+		}
+		exactMisfit = misfit
+	}
 	if subs, misfit := fitArgs(fits, joined); misfit == nil {
 		return subs, nil
 	}
-	return solveArgs(fits)
+	subs, misfit := solveArgs(fits)
+	if misfit != nil && exactMisfit != nil {
+		// What the generic types say is what the other arguments are
+		// expected to fit.
+		return nil, exactMisfit
+	}
+	return subs, misfit
+}
+
+// varies reports whether a flexible variable of the argument's type or its
+// parameter's is held in a generic type that varies in it.
+func (f *argFit) varies() bool {
+	exactly := f.bounds(hm.NewSubs(), true)
+	for tv, b := range f.bounds(hm.NewSubs(), false) {
+		if exactly[tv] != b {
+			return true
+		}
+	}
+	return false
 }
 
 // solveArgs decides the variables a call's arguments bind by how each
@@ -285,7 +327,13 @@ func settleArgs(fits []argFit, joined hm.Subs) (hm.Subs, *argMisfit) {
 // variables are then all decided fit, backtracking when a later one has
 // none: variables no argument relates are decided independently.
 func solveArgs(fits []argFit) (hm.Subs, *argMisfit) {
-	said, vars, bad := collectBounds(fits)
+	return solveBounds(fits, false)
+}
+
+// solveBounds is solveArgs, or with exactly, solveArgs as if every generic
+// type were invariant.
+func solveBounds(fits []argFit, exactly bool) (hm.Subs, *argMisfit) {
+	said, vars, bad := collectBounds(fits, exactly)
 	if bad != nil {
 		return nil, bad
 	}
@@ -473,7 +521,7 @@ func meetOf(a, b hm.Type) hm.Type {
 // collectBounds gathers what each argument, checked on its own, said of
 // each variable it binds, by how it bounds the variable, and lists those
 // variables in the order the arguments write them.
-func collectBounds(fits []argFit) (map[hm.TypeVariable]saidOf, []hm.TypeVariable, *argMisfit) {
+func collectBounds(fits []argFit, exactly bool) (map[hm.TypeVariable]saidOf, []hm.TypeVariable, *argMisfit) {
 	out := map[hm.TypeVariable]saidOf{}
 	var vars []hm.TypeVariable
 	none := hm.NewSubs()
@@ -483,7 +531,7 @@ func collectBounds(fits []argFit) (map[hm.TypeVariable]saidOf, []hm.TypeVariable
 		if err != nil {
 			return nil, nil, &argMisfit{fit: f, err: err}
 		}
-		bounds := f.bounds(none)
+		bounds := f.bounds(none, exactly)
 		for _, tv := range f.vars() {
 			t, bindsIt := s[tv]
 			b, bounded := bounds[tv]
