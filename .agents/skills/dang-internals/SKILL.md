@@ -537,7 +537,9 @@ Gotchas:
 is invariant), whether a parameter was marked or its variance inferred.
 `variance.go` says which positions a type's members use its parameters in
 (`walkVarianceAt`), and checks marks against them; `variance_infer.go` infers
-the unmarked from the same walk. Add a position there once, for both.
+the unmarked from the same walk. Add a position there once, for both. `=a` is a
+mark with nothing to check: `TypeParam.Marked` tells it from an unmarked
+parameter (`Type.declaresVariance`), which is inferred and may be invariant too.
 
 - Evidence is the declaration's only (fields, block fields, implemented
   interfaces, union members, an interface's members), never a use of the
@@ -556,7 +558,21 @@ the unmarked from the same walk. Add a position there once, for both.
   variance: code has relied on the old one.
 - `settleArgs` (call_args.go) first solves a call taking generic arguments as
   exact, and only then widens, so that a covariant `Box[Cat!]` beside a `Cat!`
-  doesn't lose precision to a join.
+  doesn't lose precision to a join. Arguments sharing no variable are settled
+  apart (`groupArgs`), and `tighten` takes back what widening more than one
+  variable needn't have lost.
+- A call's blocks come after its arguments: each is checked once, against what
+  those settled on, and only decides variables that none of them did. One that
+  needs a wider type is an error, with the argument to pass as one
+  (`argSettlement.explainBlock`). Don't check a block again with other types to
+  make it fit: calls nest in each other's blocks, so that multiplies the work
+  per level, and all that inferring a block leaves outside its AST would have to
+  be undone. `TestCallBlocksAreCheckedOnce` counts. (`inferFunctionType` does
+  check a call again without the type expected of it when that doesn't fit.)
+- A generic union takes a value its member of the same type takes, for the
+  union's arguments (`Type.MemberLike`, `hm.SumType`): how the union varies, or
+  `=a` on it, only relates its own instances. What a call's argument says of a
+  variable goes by the member too (`asMembers`).
 
 ## Runtime type arguments (generic bodies)
 

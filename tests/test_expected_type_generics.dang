@@ -1,15 +1,16 @@
 # The type expected of a value reaches the generic calls building it: a
 # declared result pins the type arguments of the calls in the body, through
 # block bodies, list literals, call arguments and `if`/`case` arms. Sibling
-# elements sending different members of a union are then all Node[Msg!]s,
-# though type arguments are invariant, with no casts and no value passed in
-# to fix the message type.
+# elements sending different members of a union are then all Node[Msg!]s, with
+# no casts and no value passed in to fix the message type. The types here are
+# invariant, so without that they would not be: Handler and Box are marked so,
+# as each would otherwise vary, and nothing a Node declares uses its m.
 
 interface Node[m] {
   render: String!
 }
 
-type Handler[m] {
+type Handler[=m] {
   event: String!
   msg: m
 }
@@ -132,7 +133,7 @@ assert { h.event == "click" }
 # any subtype of what is expected, so the arguments decide it, as without
 # the hint: unbox's a is Toggle!, and its result is then a Msg! as usual,
 # and keep's block sees a Toggle!, not a Msg!.
-type Box[a] {
+type Box[=a] {
   item: a
 }
 

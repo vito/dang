@@ -555,10 +555,11 @@ type Holds[a] {
 
 A type varies with what its values are made of:
 
-- **its fields**, private ones too, computed ones included. A field typed by
-  its initializer counts as the type that gives. Where that isn't known until
-  the type's code is checked, as for `let seen = []`, the type is invariant,
-  and the error suggests annotating the field.
+- **its fields**, private ones too. A field typed by its initializer counts as
+  the type that gives. Where that isn't known until the type's code is checked,
+  the type is invariant in all of its parameters, and the error suggests
+  annotating the field. That goes for a `let seen = []`, and for any field
+  typed by its initializer in a type declared inside another one.
 - **its block fields**, whose function is each value's own: giving an `m`
   counts as holding one, and taking one as taking one.
 - **the interfaces it implements**, each for its arguments.
@@ -586,8 +587,9 @@ let rewired = {
 
 ### Methods don't count {#variance-methods}
 
-A `type`'s own methods have no say in how it varies. `put` takes an `a`, and
-`Tray` is covariant all the same:
+A `type`'s own methods have no say in how it varies, and nor do its computed
+fields (`first: a { … }`), which are methods without arguments. `put` takes an
+`a`, and `Tray` is covariant all the same:
 
 ```dang
 type Tray[a] {
@@ -610,6 +612,68 @@ A parameter that only methods mention, or that nothing does, could go
 either way, and the checker doesn't pick: the type is invariant until it is
 marked (below).
 
+### In a call {#variance-calls}
+
+A generic argument says exactly what a type variable is, as long as the call's
+other arguments fit that:
+
+```dang
+keep[a](note: Note[a]!, other: a!): Note[a]! { note }
+
+let kept: Note[Add!]! = keep(added, Add(2))
+kept.msg.amount
+```
+
+Where they don't, it widens, but only the variables they are about, and no
+further than the arguments allow. This `a` is a `Msg`, as an `Add` and a
+`Toggle` both are:
+
+```dang
+let widest = keep(added, Toggle(1))
+let anyKept: Note[Msg]! = widest
+```
+
+Blocks come after that. They are checked against what the arguments settled on,
+and only decide the variables that no argument did, such as what a `map`
+returns. A `Note[Add!]` makes this `a` an `Add!`, so its block has to give one:
+
+```dang
+swap[a](note: Note[a]!, &with: a): a { with }
+
+swap(added) { Add(3) }
+```
+
+```dang-failure
+swap(added) { null }
+```
+
+To let a block give more, or write more to its parameter, pass an argument that
+says so:
+
+```dang
+let addOrNone: Note[Add]! = added
+
+swap(addOrNone) { null }
+```
+
+A type expected of the call still comes first (see [#generic-inference]), even
+where the arguments would make something narrower that fits it. A block then
+gets the wider type:
+
+```dang
+noting[m](msg: m, &say(msg: m): String!): Note[m]! {
+  say(msg)
+  Note(msg)
+}
+
+let narrow = noting(Add) { add => `+${add.amount}` }
+let widened: Note[Msg!]! = narrow
+```
+
+```dang-failure
+let direct: Note[Msg!]! = noting(Add) { add => `+${add.amount}` }
+```
+
 ### Changing a type {#variance-evolution}
 
 What a type holds is part of what it promises, so changing it can change
@@ -628,13 +692,15 @@ which would then hold messages that aren't `Add`s. If `log` were a method
 instead, what is seen would be all that counts, and the type covariant.
 
 Adding, removing or changing a field that mentions a parameter may do this,
-even a private one. Changing a method's signature doesn't, nor its code,
-other than in an interface.
+even a private one. So may adding one that doesn't, if its type isn't written
+and isn't known yet: a `let notes = []` makes the type invariant whatever it
+is for, until it is annotated (see [#variance-rules]). Changing a method's
+signature doesn't, nor its code, other than in an interface.
 
 ### Marking a parameter {#variance-marks}
 
 To have users of a type rely on how it varies, mark the parameter: `+m` for
-covariant, `-m` for contravariant. A marked type varies just as an unmarked
+covariant, `-m` for contravariant. A type marked so varies just as an unmarked
 one would. The mark is a promise, checked against what the type is made of,
 so a change that breaks it is an error in the type rather than for whoever
 uses it:
@@ -678,6 +744,81 @@ interface Source[+a] {
 
 `type`, `interface` and `union` parameters vary; a function's don't, since
 they are picked per call.
+
+### Keeping a type from varying {#variance-pin}
+
+`=m` declares a parameter invariant. It isn't a promise about what the type
+holds, so there is nothing to check: the type only fits where its very own
+argument is expected, whatever is later added to or taken from it.
+
+```dang
+type Ticket[=m] {
+  about: m
+}
+
+let addTicket: Ticket[Add!]! = Ticket(Add)
+addTicket.about.amount
+```
+
+```dang-failure
+let anyTicket: Ticket[Msg!]! = addTicket
+```
+
+What holds a `Ticket[m]`, or implements an interface marked so, is invariant
+with it. That makes the type fit fewer places, so leave it unmarked unless you
+need what the mark tells. Mostly, that is for an interface whose
+implementations are told apart. This one only gives an `a`, but an
+implementation may take one too:
+
+```dang
+interface Reader[=a] {
+  get: a
+}
+
+type Mut[a] implements Reader[a] {
+  get: a
+  &accept(x: a): String!
+}
+
+offer(r: Reader[Msg!]!, msg: Msg!): String! {
+  case (r) {
+    m: Mut[Msg!]! => m.accept(msg)
+    else => "read only"
+  }
+}
+
+offer(Mut(Add) { msg => "accepted" }, Toggle(1))
+```
+
+Unmarked, `Reader` would be covariant: a `Reader[Msg!]` could be a `Mut[Add!]`,
+which doesn't accept a `Toggle!`, and the pattern would be refused (see
+[#generic-patterns]).
+
+Pinning a union keeps one `Reply` from standing in for another, but doesn't pin
+its members. A union takes whatever its members take, here a `Note[Msg!]`,
+which a `Note[Add!]` is:
+
+```dang
+type Silence {}
+
+union Reply[=m] = Note[m] | Silence
+
+let reply: Reply[Msg!]! = added
+
+case (reply) {
+  n: Note[Msg!]! => n.msg
+  s: Silence! => null
+}
+```
+
+```dang-failure
+let addReply: Reply[Add!]! = added
+let anyReply: Reply[Msg!]! = addReply
+```
+
+Matching stays safe: an arm can only name the argument the union has, a
+`Note[Msg!]` here, so it never takes the message for more than a `Msg!`. To have
+a `Reply[Msg!]` only hold a `Note[Msg!]`, pin `Note` as well.
 
 ## Generic interfaces and unions {#generic-interfaces}
 
@@ -857,7 +998,8 @@ kind(c: Cmd[Msg!]!): String! {
 Match what the value holds instead (`case (c.decode(r))`). Variance also
 limits which implementations a pattern may name. `Container` is covariant, so
 a `Container[Msg!]` may hold a `Slot[Add!]`. If a `Slot` is invariant, that
-isn't a `Slot[Msg!]`, and nothing tells the two apart:
+isn't a `Slot[Msg!]`, and nothing tells the two apart, unless `Container` is
+declared invariant itself (see [#variance-pin]):
 
 ```dang-failure
 type Slot[a] implements Container[a] {

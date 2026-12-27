@@ -1,6 +1,19 @@
-10 inference errors:
+13 inference errors:
 
 Error 1:
+[1m[31mError:[0m return type mismatch: declared Inner[Pet!]!, inferred Inner[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Inner is invariant in a (the type of `all` isn't written, so it may use a in any way; annotate it)
+  [2m[34m--> errors/inferred_variance_invariant.dang:125:44[0m
+ [2m    |[0m
+ [2m123 |   }[0m
+ [2m124 | [0m
+ [2m[34m[1m125 | [0m  let inner(i: Inner[Cat!]!): Inner[Pet!]! { i }
+[2m                                                  [31m^^^^^[0m
+ [2m126 | }[0m
+ [2m127 | [0m
+ [2m    |[0m
+
+
+Error 2:
 [1m[31mError:[0m return type mismatch: declared Cell[Pet!]!, inferred Cell[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Cell is invariant in a (`value` produces it and `validate` consumes it)
   [2m[34m--> errors/inferred_variance_invariant.dang:20:40[0m
  [2m    |[0m
@@ -13,7 +26,7 @@ Error 1:
  [2m    |[0m
 
 
-Error 2:
+Error 3:
 [1m[31mError:[0m return type mismatch: declared Cell[Cat!]!, inferred Cell[Pet!]!: its type argument a is Pet!, not Cat!, and must match exactly: Cell is invariant in a (`value` produces it and `validate` consumes it)
   [2m[34m--> errors/inferred_variance_invariant.dang:22:43[0m
  [2m    |[0m
@@ -26,7 +39,7 @@ Error 2:
  [2m    |[0m
 
 
-Error 3:
+Error 4:
 [1m[31mError:[0m return type mismatch: declared Keeper[Pet!]!, inferred Keeper[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Keeper is invariant in a (`kept` holds it in Cell[a], which is invariant in a)
   [2m[34m--> errors/inferred_variance_invariant.dang:31:45[0m
  [2m    |[0m
@@ -39,7 +52,7 @@ Error 3:
  [2m    |[0m
 
 
-Error 4:
+Error 5:
 [1m[31mError:[0m return type mismatch: declared Logger[Cat!]!, inferred Logger[Pet!]!: its type argument a is Pet!, not Cat!, and must match exactly: Logger is invariant in a (`seen` produces it and `log` consumes it)
   [2m[34m--> errors/inferred_variance_invariant.dang:40:45[0m
  [2m    |[0m
@@ -52,7 +65,7 @@ Error 4:
  [2m    |[0m
 
 
-Error 5:
+Error 6:
 [1m[31mError:[0m return type mismatch: declared Both[Pet!]!, inferred Both[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Both is invariant in a (`get` produces it and `put` consumes it)
   [2m[34m--> errors/inferred_variance_invariant.dang:48:39[0m
  [2m    |[0m
@@ -65,7 +78,7 @@ Error 5:
  [2m    |[0m
 
 
-Error 6:
+Error 7:
 [1m[31mError:[0m return type mismatch: declared Bag[Pet!]!, inferred Bag[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Bag is invariant in a (`value` produces it and `implements Sink` consumes it)
   [2m[34m--> errors/inferred_variance_invariant.dang:61:36[0m
  [2m    |[0m
@@ -78,7 +91,7 @@ Error 6:
  [2m    |[0m
 
 
-Error 7:
+Error 8:
 [1m[31mError:[0m return type mismatch: declared Either[Pet!]!, inferred Either[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Either is invariant in a (`Gives` produces it and `Takes` consumes it)
   [2m[34m--> errors/inferred_variance_invariant.dang:74:45[0m
  [2m    |[0m
@@ -91,7 +104,7 @@ Error 7:
  [2m    |[0m
 
 
-Error 8:
+Error 9:
 [1m[31mError:[0m return type mismatch: declared Tag[Pet!]!, inferred Tag[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Tag is invariant in a (nothing it holds uses it; declare it +a or -a to say how it varies)
   [2m[34m--> errors/inferred_variance_invariant.dang:81:36[0m
  [2m    |[0m
@@ -104,7 +117,7 @@ Error 8:
  [2m    |[0m
 
 
-Error 9:
+Error 10:
 [1m[31mError:[0m return type mismatch: declared Encoder[Cat!]!, inferred Encoder[Pet!]!: its type argument a is Pet!, not Cat!, and must match exactly: Encoder is invariant in a (only its methods use it, which would let it vary either way; declare it +a or -a to pick one)
   [2m[34m--> errors/inferred_variance_invariant.dang:89:48[0m
  [2m    |[0m
@@ -117,7 +130,7 @@ Error 9:
  [2m    |[0m
 
 
-Error 10:
+Error 11:
 [1m[31mError:[0m return type mismatch: declared Later[Pet!]!, inferred Later[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Later is invariant in a (the type of `all` isn't written, so it may use a in any way; annotate it)
   [2m[34m--> errors/inferred_variance_invariant.dang:102:42[0m
  [2m    |[0m
@@ -126,5 +139,31 @@ Error 10:
  [2m[34m[1m102 | [0mlet later(l: Later[Cat!]!): Later[Pet!]! { l }
 [2m                                                [31m^^^^^[0m
  [2m103 | [0m
+ [2m104 | # Even if that has nothing to do with the parameter.[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m return type mismatch: declared Book[Pet!]!, inferred Book[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Book is invariant in a (the type of `notes` isn't written, so it may use a in any way; annotate it)
+  [2m[34m--> errors/inferred_variance_invariant.dang:115:39[0m
+ [2m    |[0m
+ [2m113 | }[0m
+ [2m114 | [0m
+ [2m[34m[1m115 | [0mlet book(b: Book[Cat!]!): Book[Pet!]! { b }
+[2m                                             [31m^^^^^[0m
+ [2m116 | [0m
+ [2m117 | # In a type declared in another, that goes for any field typed by its[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m return type mismatch: declared Computed[Pet!]!, inferred Computed[Cat!]!: its type argument a is Cat!, not Pet!, and must match exactly: Computed is invariant in a (only its methods use it, which would let it vary either way; declare it +a or -a to pick one)
+  [2m[34m--> errors/inferred_variance_invariant.dang:135:51[0m
+ [2m    |[0m
+ [2m133 | }[0m
+ [2m134 | [0m
+ [2m[34m[1m135 | [0mlet computed(c: Computed[Cat!]!): Computed[Pet!]! { c }
+[2m                                                         [31m^^^^^[0m
+ [2m136 | [0m
  [2m    |[0m
 

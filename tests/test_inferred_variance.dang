@@ -277,4 +277,40 @@ type Outer {
 
 assert { Outer.name == "kit" }
 
+# There, a field typed by its initializer has to say what it is: such a field is
+# only known early enough of a type declared at the top level, as Counted is.
+type Holder {
+  type Inner[a] {
+    value: a
+    let all: [a]! = [value]
+
+    count: Int! { all.length }
+  }
+
+  count: Int! {
+    let c: Inner[Cat!]! = Inner(Cat("kit"))
+    let p: Inner[Pet!]! = c
+    p.count
+  }
+}
+
+assert { Holder.count == 1 }
+
+# So does an empty one, even if it has nothing to do with the parameter.
+type Book[a] {
+  value: a
+  let notes: [String!]! = []
+
+  note(s: String!): Book[a]! {
+    self.notes += [s]
+    self
+  }
+
+  noted: Int! { notes.length }
+}
+
+let catBook: Book[Cat!]! = Book(Cat("tom")).note("fluffy")
+let petBook: Book[Pet!]! = catBook
+assert { petBook.note("a pet").noted == 2 }
+
 print("inferred variance ok")

@@ -100,3 +100,36 @@ type Later[a] {
 }
 
 let later(l: Later[Cat!]!): Later[Pet!]! { l }
+
+# Even if that has nothing to do with the parameter.
+type Book[a] {
+  value: a
+  let notes = []
+
+  note(s: String!): Book[a]! {
+    self.notes += [s]
+    self
+  }
+}
+
+let book(b: Book[Cat!]!): Book[Pet!]! { b }
+
+# In a type declared in another, that goes for any field typed by its
+# initializer. At the top level, this one would be covariant.
+type Outer {
+  type Inner[a] {
+    value: a
+    let all = [value]
+  }
+
+  let inner(i: Inner[Cat!]!): Inner[Pet!]! { i }
+}
+
+# A field with a body is a method, which says nothing: it holds no a.
+type Computed[a] {
+  label: String!
+
+  first: [a]! { [] }
+}
+
+let computed(c: Computed[Cat!]!): Computed[Pet!]! { c }
