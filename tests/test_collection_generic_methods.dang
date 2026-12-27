@@ -158,8 +158,12 @@ let mapAges = &ages.map
 assert { mapAges { k, v => k }["ann"] == "ann" }
 let sortNs = &ns.sort
 assert { sortNs(descending: true) == [3, 2, 1] }
+
+# A method that needs an argument is a reference without the & too.
 let hasNs = ns.contains
 assert { hasNs(2) and !hasNs(9) }
+let get = ages.get
+assert { get("ann") == 30 and get("zed") == null }
 
 # A type variable means what its declaration says, whichever letter it is
 # written with: a function's own `b` held by the receiver isn't the method's.

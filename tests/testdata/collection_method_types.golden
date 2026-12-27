@@ -1,4 +1,4 @@
-23 inference errors:
+24 inference errors:
 
 Error 1:
 [1m[31mError:[0m field "toUpper" not found in Int
@@ -138,17 +138,30 @@ Error 11:
  [2m 20 | # Arguments and the block are required as they are declared.[0m
  [2m[34m[1m 21 | [0mlet noInitial = ns.reduce { acc, n => n }
 [2m                       [31m^^^^^^^^^^^^^^^^^^^^^^^^^[0m
- [2m 22 | let noKey = ages.get[0m
+ [2m 22 | let noKey = ages.get() #nofmt[0m
  [2m 23 | let noBlock = ns.map[0m
  [2m    |[0m
 
 
 Error 12:
+[1m[31mError:[0m missing required argument: "key"
+  [2m[34m--> errors/collection_method_types.dang:22:13[0m
+ [2m    |[0m
+ [2m 20 | # Arguments and the block are required as they are declared.[0m
+ [2m 21 | let noInitial = ns.reduce { acc, n => n }[0m
+ [2m[34m[1m 22 | [0mlet noKey = ages.get() #nofmt
+[2m                   [31m^^^^^^^^^^[0m
+ [2m 23 | let noBlock = ns.map[0m
+ [2m 24 | let noOrder = [ages].sort[0m
+ [2m    |[0m
+
+
+Error 13:
 [1m[31mError:[0m function requires a block argument
   [2m[34m--> errors/collection_method_types.dang:23:15[0m
  [2m    |[0m
  [2m 21 | let noInitial = ns.reduce { acc, n => n }[0m
- [2m 22 | let noKey = ages.get[0m
+ [2m 22 | let noKey = ages.get() #nofmt[0m
  [2m[34m[1m 23 | [0mlet noBlock = ns.map
 [2m                     [31m^^^^^^[0m
  [2m 24 | let noOrder = [ages].sort[0m
@@ -156,11 +169,11 @@ Error 12:
  [2m    |[0m
 
 
-Error 13:
+Error 14:
 [1m[31mError:[0m cannot sort a list of Map[Int!]!: it has no order; Ordered types are Int!, Float!, String!, Boolean!, enums, scalars, and lists and {{ }} records of those
   [2m[34m--> errors/collection_method_types.dang:24:15[0m
  [2m    |[0m
- [2m 22 | let noKey = ages.get[0m
+ [2m 22 | let noKey = ages.get() #nofmt[0m
  [2m 23 | let noBlock = ns.map[0m
  [2m[34m[1m 24 | [0mlet noOrder = [ages].sort
 [2m                     [31m^^^^^^^^^^^[0m
@@ -169,7 +182,7 @@ Error 13:
  [2m    |[0m
 
 
-Error 14:
+Error 15:
 [1m[31mError:[0m cannot sort a list of Int: it may be null; supply a default with ??
   [2m[34m--> errors/collection_method_types.dang:25:14[0m
  [2m    |[0m
@@ -182,7 +195,7 @@ Error 14:
  [2m    |[0m
 
 
-Error 15:
+Error 16:
 [1m[31mError:[0m cannot use Int! as Boolean
   [2m[34m--> errors/collection_method_types.dang:26:38[0m
  [2m    |[0m
@@ -195,7 +208,7 @@ Error 15:
  [2m    |[0m
 
 
-Error 16:
+Error 17:
 [1m[31mError:[0m cannot sum a list of String!: it is not a number; Numeric types are Int! and Float!
   [2m[34m--> errors/collection_method_types.dang:27:13[0m
  [2m    |[0m
@@ -208,7 +221,7 @@ Error 16:
  [2m    |[0m
 
 
-Error 17:
+Error 18:
 [1m[31mError:[0m cannot use Int as Int!
   [2m[34m--> errors/collection_method_types.dang:30:19[0m
  [2m    |[0m
@@ -221,7 +234,7 @@ Error 17:
  [2m    |[0m
 
 
-Error 18:
+Error 19:
 [1m[31mError:[0m cannot use Int as Int!
   [2m[34m--> errors/collection_method_types.dang:31:17[0m
  [2m    |[0m
@@ -234,7 +247,7 @@ Error 18:
  [2m    |[0m
 
 
-Error 19:
+Error 20:
 [1m[31mError:[0m cannot use [Int!] as [Int!]!
   [2m[34m--> errors/collection_method_types.dang:32:24[0m
  [2m    |[0m
@@ -247,7 +260,7 @@ Error 19:
  [2m    |[0m
 
 
-Error 20:
+Error 21:
 [1m[31mError:[0m list does not have method "mapp"; did you mean "map"?
   [2m[34m--> errors/collection_method_types.dang:43:15[0m
  [2m    |[0m
@@ -260,7 +273,7 @@ Error 20:
  [2m    |[0m
 
 
-Error 21:
+Error 22:
 [1m[31mError:[0m map does not have method "contains"
   [2m[34m--> errors/collection_method_types.dang:44:14[0m
  [2m    |[0m
@@ -272,7 +285,7 @@ Error 21:
  [2m    |[0m
 
 
-Error 22:
+Error 23:
 [1m[31mError:[0m return type mismatch: declared [b!]!, inferred [a!]!
   [2m[34m--> errors/collection_method_types.dang:35:38[0m
  [2m    |[0m
@@ -285,7 +298,7 @@ Error 22:
  [2m    |[0m
 
 
-Error 23:
+Error 24:
 [1m[31mError:[0m cannot use a! as b!
   [2m[34m--> errors/collection_method_types.dang:40:15[0m
  [2m    |[0m

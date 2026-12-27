@@ -19,7 +19,7 @@ let labels: Map[Int!]! = ages.map { k, v => k }
 
 # Arguments and the block are required as they are declared.
 let noInitial = ns.reduce { acc, n => n }
-let noKey = ages.get
+let noKey = ages.get() #nofmt
 let noBlock = ns.map
 let noOrder = [ages].sort
 let noNull = [1, null].sort
