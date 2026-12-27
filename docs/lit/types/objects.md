@@ -329,6 +329,25 @@ let count = Job("count", decode: { r => r.length }, fail: { why => 0 - why.lengt
 `= null` says the callback may be missing. What it returns is still an `m`,
 never null for it.
 
+One with no parameters is called whenever its name is read, as any such
+function is, and checking the name for null reads it. `if (onClose != null) {
+onClose }` would run the callback twice. Read it once, with `??` or into a
+local. To ask only whether there is a callback, whose result may itself be null,
+check a reference to it, which doesn't call it:
+
+```dang
+type Door {
+  &onClose: String! = null
+
+  close: String! { onClose ?? "closed quietly" }
+  silent: Boolean! { &onClose == null }
+}
+
+let creaky = Door { "creak" }
+
+[creaky.close, Door.close, `${creaky.silent}`]
+```
+
 A default block runs under the rule for every default (see [#field-defaults]): it
 sees the other fields as the object was built, and not `self` or methods. As
 with other fields, a `let` block field with a default isn't a parameter.
@@ -414,6 +433,9 @@ at what it changes:
   was built, and no `self` or methods. If the body read fields written later or
   called other methods, keep it as a method that calls the block field when
   there is one.
+- **A default block can't call a block it's passed.** For `&each(&f(n: Int!):
+  Int!): Int!`, a block has no way to name `f`. Make the default `null` and keep
+  the old body in a method, called when `each` is null.
 - **Some methods have no equivalent:** one with type parameters of its own, and
   one that `emits`. Hold a value of an interface with such a method instead.
 - **Printing, encoding and `==` skip block fields**, as they do methods. A type

@@ -116,6 +116,28 @@ let present = Pipe(1) { r => "got ${r}" }
 let told = if (present.done == null) { "none" } else { present.done!(2) }
 assert { told == "got 2" }
 
+# One that takes nothing is called wherever its name is read, a null check
+# included. A reference to it is the function itself, so tells one that isn't
+# there from one that gives null.
+type Closer {
+  &onClose: String! = null
+
+  &now: Int = null
+
+  close: String! { onClose ?? "none" }
+
+  checked: String! { if (&onClose != null) { onClose! } else { "none" } }
+
+  has: [Boolean!]! { [&now != null, now != null] }
+}
+
+assert { [Closer.close, Closer.checked] == ["none", "none"] }
+let closer = Closer(onClose: { "closed" })
+assert { [closer.close, closer.checked] == ["closed", "closed"] }
+assert { Closer.has == [false, false] }
+assert { Closer(now: { null }).has == [true, false] }
+assert { Closer(now: { 1 }).has == [true, true] }
+
 # With several, the others are named.
 type Task[+a, +b] {
   name: String!

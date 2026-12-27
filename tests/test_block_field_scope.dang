@@ -66,7 +66,7 @@ assert { owner.viaAssign.scale(1) == 7 }
 assert { owner.viaLocal.scale(1) == 8 }
 
 # new() sets it like any other field. One it leaves out has to have a default
-# (tests/errors/block_field_unset_in_new.dang).
+# (tests/errors/block_field_new.dang).
 type Built {
   &run(x: Int!): Int!
 
