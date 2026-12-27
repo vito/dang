@@ -1,0 +1,84 @@
+# A block field keeps its function, which so runs whenever, if at all: like any
+# that's stored, it can't write what's around it, emit, or leave the function it
+# was written in, however it gets there.
+type Log {
+  msg: String!
+}
+
+type Button {
+  label: String!
+
+  &click(n: Int!): Int!
+
+  &hover(n: Int!): Int! = { n => n }
+}
+
+let loud(n: Int!): Int! emits Log! {
+  emit Log("clicked")
+  n
+}
+
+let emitted = {
+  Button("trailing", click: { 1 }) { n => loud(n) }
+  Button("named", click: { n => loud(n) })
+  Button("ref", click: &loud)
+  Button("bare", click: loud)
+  let b = Button("assigned", click: { 1 })
+  b.click = &loud
+  b.click = loud
+  b
+} handle {
+  l: Log! => print(l.msg)
+}
+
+let written: Int! {
+  let total = 0
+  Button("trailing", click: { 1 }) { n => total += n }
+  Button("named", click: { n => total += n })
+  let add(n: Int!): Int! {
+    total += n
+    total
+  }
+  Button("ref", click: &add)
+  let b = Button("assigned", click: { 1 })
+  b.click = &add
+  total
+}
+
+let left: Int! {
+  Button("return", click: { 1 }) { n => return n }
+  Button("break", click: { n => break 1 })
+  0
+}
+
+# Passing on a block keeps it too.
+let wrap(&f(n: Int!): Int!): Button! { Button("wrapped", click: f) }
+
+let wrapNested(&f(n: Int!): Int!): Button! { Button("wrapped", click: { n => f(n) }) }
+
+let wrapped: Int! {
+  wrap { n => return n }
+  wrapNested { n => return n }
+  0
+}
+
+# The constructor by another name, or a call of the field, promises no more.
+let aliased: Int! {
+  let total = 0
+  let make = &Button
+  make("aliased", click: { n => total += n })
+  total
+}
+
+type Each {
+  &each(&f(n: Int!): Int!): Int!
+}
+
+let each(&f(n: Int!): Int!): Int! { f(1) }
+
+let called: Int! {
+  let total = 0
+  Each(each: &each).each { n => total += n }
+  each { n => total += n }
+  total
+}

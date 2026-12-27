@@ -1,0 +1,29 @@
+# What a block field's function takes and gives is decided by the type it's in, not
+# by its first use: its type variables are the type's, or a function's around it.
+# It's declared in a type's body, too, as its values are what has one.
+type Loose {
+  &decode(e: String!): m
+}
+
+type Pair[a] {
+  value: a
+
+  &both(x: a, y: b): [c]!
+}
+
+&top(x: Int!): Int!
+
+let f(x: Int!): Int! {
+  &inner(y: Int!): Int!
+  x
+}
+
+type Statics {
+  self {
+    &make(n: Int!): Int!
+  }
+}
+
+scalar Slug {
+  &check(n: Int!): Int!
+}

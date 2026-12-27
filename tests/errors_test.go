@@ -83,7 +83,7 @@ func (DangSuite) TestRunDirControlFlowSourceErrors(ctx context.Context, t *testc
 
 	path := filepath.Join(dir, "main.dang")
 	err = os.WriteFile(path, []byte(`type Box {
-  saved(x: Int!): Int! { x }
+  &saved(x: Int!): Int! = { x => x }
 
   store(&block(x: Int!): Int!): Box! {
     self.saved = block

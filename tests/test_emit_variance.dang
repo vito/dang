@@ -3,26 +3,19 @@
 # the union's do, and a clause can leave its type arguments to what the
 # handled code emits.
 
-# A covariant command: decoding takes an m (as its block's result), so it is
-# sealed, and builds a new command.
+# A covariant command: decode only produces an m.
 type Cmd[+m] {
   name: String!
 
-  decode(result: String!): m { raise "${name} has no decoder" }
-
-  decoding(&f(result: String!): m): Cmd[m]! {
-    self.decode = f
-    self
-  }
+  &decode(result: String!): m
 
   map[b](&f(msg: m): b): Cmd[b]! {
-    let c: Cmd[b]! = Cmd(name)
-    c.decoding { r => f(decode(r)) }
+    Cmd(name) { r => f(decode(r)) }
   }
 }
 
 let load[m](name: String!, &f(result: String!): m): Cmd[m]! {
-  Cmd(name).decoding { r => f(r) }
+  Cmd(name) { r => f(r) }
 }
 
 interface Comp[m] {

@@ -1,0 +1,11 @@
+[1m[31mError:[0m Symbol.Eval: "run" not found in env: OverlayValueScope{primary: module Early, lexical: OverlayValueScope{primary: module Early, lexical: module {}}}
+  [2m[34m--> errors/block_field_new_early.dang:6:23[0m
+ [2m    |[0m
+ [2m  4 |   &run(x: Int!): Int![0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0m  go(x: Int!): Int! { run(x) }
+[2m                             [31m^^^[0m
+ [2m  7 | [0m
+ [2m  8 |   new(&f(x: Int!): Int!) {[0m
+ [2m    |[0m
+

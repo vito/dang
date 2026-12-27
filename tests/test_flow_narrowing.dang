@@ -343,7 +343,7 @@ assert("write in a returning branch of a block") { findAndReset([1, 2], 2) == 2 
 
 # A stored block's narrowing doesn't care about writes before the check.
 type Keeper {
-  let saved(n: Int!): Int! { n }
+  let &saved(n: Int!): Int! = { n => n }
 
   keep(&cb(n: Int!): Int!): Keeper! {
     self.saved = cb

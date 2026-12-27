@@ -1,0 +1,11 @@
+[1m[31mError:[0m syntax error: what follows a block field's type is its default, a block or null: write `&twice: … = { … }`, or leave out the & to declare a method
+  [2m[34m--> errors/block_field_not_a_block.dang:5:4[0m
+ [2m    |[0m
+ [2m  3 | [0m
+ [2m  4 | type Box {[0m
+ [2m[34m[1m  5 | [0m  &twice(x: Int!): Int! = &double
+[2m          [31m^^^^^[0m
+ [2m  6 | }[0m
+ [2m  7 | [0m
+ [2m    |[0m
+

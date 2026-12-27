@@ -2,7 +2,7 @@
 # parameter, may be kept, so like one that is stored it can't write the state
 # around it, or leave it with `return` or `break`.
 type Button {
-  click(n: Int!): Int! { n }
+  &click(n: Int!): Int! = { n => n }
 
   onClick(&f(n: Int!): Int!): Button! {
     self.click = f

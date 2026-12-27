@@ -5,7 +5,22 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/vito/dang/v2/pkg/dang"
+	"github.com/vito/dang/v2/pkg/dang/analysis"
 )
+
+func TestDocItemShowsBlockFields(t *testing.T) {
+	item := docItem(analysis.Member{
+		Name: "decode",
+		Kind: analysis.KindValue,
+		Callback: &analysis.Block{
+			Args:     []analysis.Arg{{Name: "result", Type: "String!"}},
+			Type:     "m",
+			Optional: true,
+		},
+	})
+	require.Equal(t, "&decode(result: String!): m = null", item.TypeStr)
+	require.Equal(t, []DocArg{{Name: "result", TypeStr: "String!"}}, item.Args)
+}
 
 func TestDocItemShowsBounds(t *testing.T) {
 	typeScope, _ := dang.BuildScopesFromImports("", nil)

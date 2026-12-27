@@ -1,0 +1,14 @@
+# An explicit new() has to leave every block field set, though what it runs may use
+# one that isn't yet.
+type Sets {
+  &run(x: Int!): Int!
+
+  let &hidden(x: Int!): Int!
+
+  new(&run(x: Int!): Int!) {
+    self.run = &run
+    self
+  }
+}
+
+Sets { x => x }

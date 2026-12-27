@@ -64,7 +64,7 @@ func newGraphQLOperationType(name string, param hm.TypeVariable, doc, apiDoc, do
 	member("request", str, "the request a host sends, as a JSON object: {api, query, variables, operationName}")
 	decode := hm.NewFnType(NewRecordType("", Keyed[*hm.Scheme]{Key: "response", Value: hm.NewScheme(nil, str)}), param)
 	member("decode", decode, "the data of response, a GraphQL response as JSON text; a GraphQL error in it raises, a GraphQLError")
-	q.methods = map[string]bool{"decode": true}
+	q.methods = map[string]*FunDecl{"decode": nil}
 	return q
 }
 

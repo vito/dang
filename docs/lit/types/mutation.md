@@ -166,7 +166,7 @@ it:
 ```dang
 type Runner {
   n: Int! = 100
-  hook(x: Int!): Int! { x }
+  &hook(x: Int!): Int! = { x => x }
   run(&cb(x: Int!): Int!): Int! { cb(1) }
   fire(x: Int!): Int! { hook(x) }
 }
@@ -311,11 +311,12 @@ counter: Int! {
 ```
 
 A function that captures its block parameter accepts only a block that can
-stand on its own:
+stand on its own. So does a constructor whose block parameter is a block field
+(see [#block-fields]):
 
 ```dang
 type Host {
-  saved(x: Int!): Int! { x }
+  &saved(x: Int!): Int! = { x => x }
   store(&cb(x: Int!): Int!): Host! {
     self.saved = cb
     self
@@ -356,8 +357,8 @@ tally: Int! {
 }
 ```
 
-For the same reason a method can only be replaced (`x.go = &other`) with a
-function that does no more with its block than the method does.
+A method can't be assigned (see [#fixed-methods]), so calling one always runs
+the code that was checked.
 
 ## `{{ }}` fields only produce values {#concurrent-fields}
 

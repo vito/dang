@@ -1,0 +1,11 @@
+[1m[31mError:[0m syntax error: an interface declares decode without the &: a type may implement it with a method or a block field
+  [2m[34m--> errors/block_field_interface.dang:6:4[0m
+ [2m    |[0m
+ [2m  4 |   size: Int![0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0m  &decode(e: String!): Int!
+[2m          [31m^^^^^^[0m
+ [2m  7 | }[0m
+ [2m  8 | [0m
+ [2m    |[0m
+

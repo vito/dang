@@ -4,7 +4,7 @@
 # bind its `a` to "x".
 
 type Host {
-  hook(a: Int!, b: String!): String! { b }
+  &hook(a: Int!, b: String!): String! = { a, b => b }
 
   fire: String! { hook(a: 1, b: "x") }
 }

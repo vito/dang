@@ -329,7 +329,7 @@ keeps it:
 
 ```dang
 type Button {
-  click(n: Int!): Int! { n }
+  &click(n: Int!): Int! = { n => n }
 
   press(&f(n: Int!): Int!): Int! { f(1) }
 
@@ -392,8 +392,7 @@ covers, or in a `{{ }}` field, which runs concurrently with the others (see
   block emits
 - a block passed to an interface's method or a function value can't emit,
   whatever the function called does with it
-- a method can only be replaced (`x.go = &other`) with one that does no more
-  with its block: one that captures it, or a function value, is an error there
+- a block field can't declare a row, so the function it holds can't emit
 - values don't carry their type arguments, so a row or a `handle` takes one
   type per type constructor: `emits Cmd[A!]! | Cmd[B!]!` is an error (`emits
   A.Note! | B.Note!`, two modules' types of one name, is not)

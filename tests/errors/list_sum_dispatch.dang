@@ -22,10 +22,12 @@ type Validator {
   explicit: Boolean! { self.check([]) }
 }
 
-let v = Validator
-print(v.run)
-v.check = &checkSum
-print(v.run)
+# What a local function holds by the time of a call is unknown too.
+let validate: Boolean! {
+  valid[a: Numeric](xs: [a!]!): Boolean! { xs.filter { x => x == 0 }.length == 0 }
+  valid = &checkSum
+  valid([])
+}
 
 # A function passed for a parameter is as unknown as what it is given: the
 # callback sums an empty list of whatever show's caller left undecided.

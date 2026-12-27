@@ -1,0 +1,6 @@
+# Each call of a method may pick its own types, but a field holds one function.
+type Box[a] {
+  value: a
+
+  &map[b](&f(x: a): b): Box[b]!
+}

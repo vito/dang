@@ -6,7 +6,7 @@ type Log {
 }
 
 type Button {
-  click(n: Int!): Int! { n }
+  &click(n: Int!): Int! = { n => n }
 
   onClick(&f(n: Int!): Int!): Button! {
     self.click = f
@@ -137,7 +137,7 @@ let builtin = {
 
 # one a block ends with, by declaring or assigning it
 type Runner {
-  go(&f(n: Int!): Int!): Int! { f(1) }
+  &go(&f(n: Int!): Int!): Int!
 
   other(&f(n: Int!): Int!): Int! { f(2) }
 

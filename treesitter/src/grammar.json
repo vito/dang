@@ -1873,81 +1873,194 @@
       ]
     },
     "type_and_value_field": {
-      "type": "SEQ",
+      "type": "CHOICE",
       "members": [
         {
-          "type": "FIELD",
-          "name": "prefix_directives",
-          "content": {
-            "type": "REPEAT",
-            "content": {
+          "type": "SEQ",
+          "members": [
+            {
               "type": "FIELD",
-              "name": "d",
+              "name": "prefix_directives",
+              "content": {
+                "type": "REPEAT",
+                "content": {
+                  "type": "FIELD",
+                  "name": "d",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "prefix_directive_application"
+                  }
+                }
+              }
+            },
+            {
+              "type": "FIELD",
+              "name": "vis",
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "visibility"
+                  },
+                  {
+                    "type": "BLANK"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "FIELD",
+              "name": "name",
               "content": {
                 "type": "SYMBOL",
-                "name": "prefix_directive_application"
+                "name": "symbol"
               }
-            }
-          }
-        },
-        {
-          "type": "FIELD",
-          "name": "vis",
-          "content": {
-            "type": "CHOICE",
-            "members": [
-              {
-                "type": "SYMBOL",
-                "name": "visibility"
-              },
-              {
-                "type": "BLANK"
-              }
-            ]
-          }
-        },
-        {
-          "type": "FIELD",
-          "name": "name",
-          "content": {
-            "type": "SYMBOL",
-            "name": "symbol"
-          }
-        },
-        {
-          "type": "SYMBOL",
-          "name": "colon_token"
-        },
-        {
-          "type": "FIELD",
-          "name": "type_",
-          "content": {
-            "type": "SYMBOL",
-            "name": "type"
-          }
-        },
-        {
-          "type": "FIELD",
-          "name": "suffix_directives",
-          "content": {
-            "type": "REPEAT",
-            "content": {
+            },
+            {
               "type": "SYMBOL",
-              "name": "directive_application"
+              "name": "colon_token"
+            },
+            {
+              "type": "FIELD",
+              "name": "type_",
+              "content": {
+                "type": "SYMBOL",
+                "name": "type"
+              }
+            },
+            {
+              "type": "FIELD",
+              "name": "suffix_directives",
+              "content": {
+                "type": "REPEAT",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "directive_application"
+                }
+              }
+            },
+            {
+              "type": "SYMBOL",
+              "name": "equal_token"
+            },
+            {
+              "type": "FIELD",
+              "name": "value",
+              "content": {
+                "type": "SYMBOL",
+                "name": "form"
+              }
             }
-          }
+          ]
         },
         {
-          "type": "SYMBOL",
-          "name": "equal_token"
-        },
-        {
-          "type": "FIELD",
-          "name": "value",
-          "content": {
-            "type": "SYMBOL",
-            "name": "form"
-          }
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "prefix_directives",
+              "content": {
+                "type": "REPEAT",
+                "content": {
+                  "type": "FIELD",
+                  "name": "d",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "prefix_directive_application"
+                  }
+                }
+              }
+            },
+            {
+              "type": "FIELD",
+              "name": "vis",
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "visibility"
+                  },
+                  {
+                    "type": "BLANK"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "SYMBOL",
+              "name": "ampersand_token"
+            },
+            {
+              "type": "FIELD",
+              "name": "name",
+              "content": {
+                "type": "SYMBOL",
+                "name": "symbol"
+              }
+            },
+            {
+              "type": "FIELD",
+              "name": "args",
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "arg_types"
+                  },
+                  {
+                    "type": "BLANK"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "SYMBOL",
+              "name": "colon_token"
+            },
+            {
+              "type": "FIELD",
+              "name": "ret",
+              "content": {
+                "type": "SYMBOL",
+                "name": "type"
+              }
+            },
+            {
+              "type": "FIELD",
+              "name": "suffix_directives",
+              "content": {
+                "type": "REPEAT",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "directive_application"
+                }
+              }
+            },
+            {
+              "type": "SYMBOL",
+              "name": "equal_token"
+            },
+            {
+              "type": "FIELD",
+              "name": "def",
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "block_arg"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "null"
+                  }
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -2011,69 +2124,161 @@
       ]
     },
     "type_only_field": {
-      "type": "SEQ",
+      "type": "CHOICE",
       "members": [
         {
-          "type": "FIELD",
-          "name": "prefix_directives",
-          "content": {
-            "type": "REPEAT",
-            "content": {
+          "type": "SEQ",
+          "members": [
+            {
               "type": "FIELD",
-              "name": "d",
+              "name": "prefix_directives",
+              "content": {
+                "type": "REPEAT",
+                "content": {
+                  "type": "FIELD",
+                  "name": "d",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "prefix_directive_application"
+                  }
+                }
+              }
+            },
+            {
+              "type": "FIELD",
+              "name": "vis",
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "visibility"
+                  },
+                  {
+                    "type": "BLANK"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "FIELD",
+              "name": "name",
               "content": {
                 "type": "SYMBOL",
-                "name": "prefix_directive_application"
+                "name": "symbol"
               }
-            }
-          }
-        },
-        {
-          "type": "FIELD",
-          "name": "vis",
-          "content": {
-            "type": "CHOICE",
-            "members": [
-              {
-                "type": "SYMBOL",
-                "name": "visibility"
-              },
-              {
-                "type": "BLANK"
-              }
-            ]
-          }
-        },
-        {
-          "type": "FIELD",
-          "name": "name",
-          "content": {
-            "type": "SYMBOL",
-            "name": "symbol"
-          }
-        },
-        {
-          "type": "SYMBOL",
-          "name": "colon_token"
-        },
-        {
-          "type": "FIELD",
-          "name": "type_",
-          "content": {
-            "type": "SYMBOL",
-            "name": "type"
-          }
-        },
-        {
-          "type": "FIELD",
-          "name": "suffix_directives",
-          "content": {
-            "type": "REPEAT",
-            "content": {
+            },
+            {
               "type": "SYMBOL",
-              "name": "directive_application"
+              "name": "colon_token"
+            },
+            {
+              "type": "FIELD",
+              "name": "type_",
+              "content": {
+                "type": "SYMBOL",
+                "name": "type"
+              }
+            },
+            {
+              "type": "FIELD",
+              "name": "suffix_directives",
+              "content": {
+                "type": "REPEAT",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "directive_application"
+                }
+              }
             }
-          }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "prefix_directives",
+              "content": {
+                "type": "REPEAT",
+                "content": {
+                  "type": "FIELD",
+                  "name": "d",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "prefix_directive_application"
+                  }
+                }
+              }
+            },
+            {
+              "type": "FIELD",
+              "name": "vis",
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "visibility"
+                  },
+                  {
+                    "type": "BLANK"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "SYMBOL",
+              "name": "ampersand_token"
+            },
+            {
+              "type": "FIELD",
+              "name": "name",
+              "content": {
+                "type": "SYMBOL",
+                "name": "symbol"
+              }
+            },
+            {
+              "type": "FIELD",
+              "name": "args",
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "arg_types"
+                  },
+                  {
+                    "type": "BLANK"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "SYMBOL",
+              "name": "colon_token"
+            },
+            {
+              "type": "FIELD",
+              "name": "ret",
+              "content": {
+                "type": "SYMBOL",
+                "name": "type"
+              }
+            },
+            {
+              "type": "FIELD",
+              "name": "suffix_directives",
+              "content": {
+                "type": "REPEAT",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "directive_application"
+                }
+              }
+            }
+          ]
         }
       ]
     },

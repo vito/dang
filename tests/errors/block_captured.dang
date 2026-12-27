@@ -6,7 +6,7 @@ type Log {
 }
 
 type Button {
-  click(n: Int!): Int! { n }
+  &click(n: Int!): Int! = { n => n }
 
   # with and without `&`
   onClick(&f(n: Int!): Int!): Button! {

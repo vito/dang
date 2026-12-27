@@ -11,7 +11,7 @@ interface Clicky {
 }
 
 type Button implements Clicky {
-  let run(n: Int!): Int! { n }
+  let &run(n: Int!): Int! = { n => n }
 
   onClick(&f(n: Int!): Int!): Clicky! {
     self.run = &f

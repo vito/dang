@@ -11,7 +11,7 @@ assert { myFun { _ + 1 } == 43 }
 
 # Stored blocks keep the signature's names too.
 type Holder {
-  let saved(x: Int!): Int! { x }
+  let &saved(x: Int!): Int! = { x => x }
 
   store(&cb(x: Int!): Int!): Holder! {
     self.saved = cb

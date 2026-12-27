@@ -30,7 +30,8 @@ Person("Alice").greet
 ```
 
 - declares a type `Person` and a constructor function `Person`
-- members are fields or methods, indistinguishable in syntax (`name` + optional `: Type`, `= default`, or `{ body }`); `let` makes a member private
+- members are fields or methods, read the same way (`name` + optional `: Type`, `= default`, or `{ body }`); `let` makes a member private
+- a method is code the type defines, the same for every value; a field is data each value has its own of. A field that holds a function is a *block field*, `&name(args): Type` (see [#block-fields])
 
 ## Public vs. private members
 
@@ -55,6 +56,7 @@ default, not on its visibility:
 - `x: T! = d` → optional param (default `d`)
 - `let x: T!` (no default) → required positional param too
 - `let x: T! = d` → NOT a param; the default is used
+- `&f(x: T!): U` (a block field) → a block parameter, by the same rules (see [#block-fields])
 - method/computed members (have a `{ body }`) are never constructor params
 
 ## Implicit constructor
@@ -257,7 +259,190 @@ author.first = "Augusta"
 [author.full, author.original]
 ```
 
+## Block fields {#block-fields}
+
+A method is code its type defines, so it runs the same code for every value.
+When each value should bring a function of its own, a callback or a decoder
+say, that function is data: declare a field for it. A **block field** is
+written like a block parameter, with `&` before its name:
+
+```dang
+type Event { x: Int!; y: Int! }
+type Clicked { x: Int!; y: Int! }
+
+type Handler[m] {
+  event: String!
+  &decode(e: Event!): m
+}
+
+let onClick = Handler("click") { e => Clicked(e.x, e.y) }
+
+onClick.decode(Event(3, 4)).x
+```
+
+It is a block parameter of the implicit constructor, so it's passed as any
+other is (see [#named-block-params]): after the call when it's the last one, or
+by name, as a block or a function reference. Its parameters need no
+annotations, and positional arguments skip it:
+
+```dang
+clicked(e: Event!): Clicked! { Clicked(e.x, e.y) }
+
+[
+  Handler("click", decode: &clicked),
+  Handler("click", decode: { e => Clicked(e.x, e.y) }),
+].map { h => h.decode(Event(1, 2)).y }
+```
+
+Without a default it is required, like any field:
+
+```dang-failure
+Handler("click")
+```
+
+Its default may be a block, or `null` for a callback that needn't be there,
+which has to be checked before it's called:
+
+```dang
+type Job[m] {
+  name: String!
+  &decode(result: String!): m
+  &fail(why: String!): m = null
+  &label: String! = { `job ${name}` }
+
+  finish(result: String): m {
+    if (result != null) {
+      decode(result)
+    } else if (fail != null) {
+      fail(`${label} gave nothing`)
+    } else {
+      raise `${label} failed`
+    }
+  }
+}
+
+let count = Job("count", decode: { r => r.length }, fail: { why => 0 - why.length })
+
+[count.finish("four"), count.finish(null)]
+```
+
+`= null` says the callback may be missing. What it returns is still an `m`,
+never null for it.
+
+One with no parameters is called whenever its name is read, as any such
+function is, and checking the name for null reads it. `if (onClose != null) {
+onClose }` would run the callback twice. Read it once, with `??` or into a
+local. To ask only whether there is a callback, whose result may itself be null,
+check a reference to it, which doesn't call it:
+
+```dang
+type Door {
+  &onClose: String! = null
+
+  close: String! { onClose ?? "closed quietly" }
+  silent: Boolean! { &onClose == null }
+}
+
+let creaky = Door { "creak" }
+
+[creaky.close, Door.close, `${creaky.silent}`]
+```
+
+A default block runs under the rule for every default (see [#field-defaults]): it
+sees the other fields as the object was built, and not `self` or methods. As
+with other fields, a `let` block field with a default isn't a parameter.
+
+Otherwise it is read, called and referred to as a method is
+(`h.decode(e)`, `&h.decode`, or `decode(e)` in the type's own code), and
+assigned as a field is, copying the object. What's assigned is a function by
+reference, `h.decode = &clicked`, or a block parameter, as `f` here:
+
+```dang
+type Mouse {
+  &moved(e: Event!): Int! = { e => e.x }
+
+  onMove(&f(e: Event!): Int!): Mouse! {
+    self.moved = f
+    self
+  }
+}
+
+let mouse = Mouse
+let vertical = mouse.onMove { e => e.y }
+
+[mouse.moved(Event(3, 4)), vertical.moved(Event(3, 4))]
+```
+
+The object keeps the function, to call at any time, so the function must be
+able to stand on its own, even when it's written as the constructor's
+trailing block: it can read what's around it, but not write it, `return` out
+of it, or emit (see [#impure-closures]).
+
+```dang-failure
+clicks: Int! {
+  let n = 0
+  Handler("click") { e => n += 1; n }
+  n
+}
+```
+
+A block field holds one function, of one type. That type is fixed where the
+field is declared, by the type's parameters, so it can't have type parameters
+of its own, nor an `emits`. A function whose callers pick its types is a
+method:
+
+```dang-failure
+type Picker {
+  &pick(x: b!, y: b!): b!
+}
+```
+
+### Methods are fixed {#fixed-methods}
+
+A method can't be assigned, in the type's own code or from outside:
+
+```dang-failure
+type Parser {
+  parse(text: String!): Int! { text.length }
+}
+
+zero(text: String!): Int! { 0 }
+
+let parser = Parser
+parser.parse = &zero
+```
+
+Calls of a method can therefore count on what its declaration says: what it
+does with a block it's passed, and that it works for every choice of the
+type's parameters (see [#variance-methods]).
+
+Before v2.6 a method could be assigned, and so doubled as a field holding a
+function. To move such code over, declare what gets assigned as a block field,
+and leave the rest as methods. The error names the field to declare. Then look
+at what it changes:
+
+- **A placeholder body goes away.** `decode(e: Event!): m { raise "unset" }`,
+  there to be assigned over, becomes `&decode(e: Event!): m`, and the
+  constructor asks for it. A body that is a real default becomes a default
+  block: `&decode(e: Event!): m = { e => … }`.
+- **The constructor gains a block parameter.** Pass the function there rather
+  than assigning it afterwards. With several, a trailing block is for the one
+  declared last. A `let` block field with a default stays out of the
+  constructor.
+- **A default block is not a method body.** It sees the fields as the object
+  was built, and no `self` or methods. If the body read fields written later or
+  called other methods, keep it as a method that calls the block field when
+  there is one.
+- **A default block can't call a block it's passed.** For `&each(&f(n: Int!):
+  Int!): Int!`, a block has no way to name `f`. Make the default `null` and keep
+  the old body in a method, called when `each` is null.
+- **Some methods have no equivalent:** one with type parameters of its own, and
+  one that `emits`. Hold a value of an interface with such a method instead.
+- **Printing, encoding and `==` skip block fields**, as they do methods. A type
+  with a required one can't be decoded.
+
 ## Static members {#static-members}
+
 
 A `self { }` block declares statics. They live on the type itself, reached
 as `Type.member`, never on an instance:

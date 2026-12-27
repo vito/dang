@@ -1,0 +1,6 @@
+# A block field has a default, a method a body.
+type Handler {
+  event: String!
+
+  &decode(e: String!): Int! { e.length }
+}

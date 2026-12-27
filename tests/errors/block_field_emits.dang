@@ -1,0 +1,8 @@
+# The function a block field holds is called whenever, so can't emit.
+type Log {
+  msg: String!
+}
+
+type Handler {
+  &decode(e: String!): Int! emits Log!
+}

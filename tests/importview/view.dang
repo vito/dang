@@ -38,12 +38,12 @@ type Text[m] implements Node[m] {
 }
 
 # Covariant: a Handler[Increment!] is a Handler[CounterMsg!]. decoding takes
-# an m (as its block's result), so it is sealed; it assigns decode, which
-# only produces one, on its own copy.
+# an m (as its block's result), so it has to be a method; it assigns decode,
+# which only produces one, on its own copy.
 type Handler[+m] {
   event: String!
 
-  decode(e: String!): m { raise "handler for ${event} has no decoder" }
+  &decode(e: String!): m
 
   decoding(&f(e: String!): m): Handler[m]! {
     self.decode = f
@@ -51,15 +51,15 @@ type Handler[+m] {
   }
 
   map[b](&f(msg: m): b): Handler[b]! {
-    Handler(event).decoding { e => f(decode(e)) }
+    Handler(event) { e => f(decode(e)) }
   }
 }
 
 type Events[m] {
-  click(msg: m): Handler[m]! { Handler("click").decoding { e => msg } }
+  click(msg: m): Handler[m]! { Handler("click") { e => msg } }
 
   input(&f(value: String!): m): Handler[m]! {
-    Handler("input").decoding { e => f(e) }
+    Handler("input") { e => f(e) }
   }
 
   embed[c](child: Component[c]!, &f(msg: c): m): Node[m]! {

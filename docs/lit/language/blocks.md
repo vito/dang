@@ -159,6 +159,9 @@ labelled(text: String!, &onClick: String! = null): String! {
 [labelled("plain"), labelled("link") { "clicked" }]
 ```
 
+A type can keep a block it's given: a field declared like a block parameter,
+`&onClick: String!`, is one of the type's constructor (see [#block-fields]).
+
 A block's parameter list can take multiple args when the call supplies them —
 `.each` passes the element and its index:
 

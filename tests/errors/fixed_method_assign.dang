@@ -1,0 +1,54 @@
+# A method is its type's own code, the same for every value, so it can't be
+# assigned, even a function of the very same signature: through a value, `self`,
+# a bare name, a copy or a path. Each says which block field would hold one.
+type Event {
+  key: String!
+}
+
+type Handler[m] {
+  event: String!
+
+  decode(e: Event!): m { raise "no decoder" }
+
+  # What a value gives, rather than does, is just a field.
+  label: String! { "on ${event}" }
+
+  relay(times: Int! = 1, &on(e: Event!): m): String! { event }
+
+  let secret(e: Event!): String! { event }
+
+  decoding(&f(e: Event!): m): Handler[m]! {
+    self.decode = &f
+    decode = &f
+    let copy = self
+    copy.decode = &f
+    copy
+  }
+
+  keep(&f(e: Event!): String!): Handler[m]! {
+    secret = &f
+    self.secret = &f
+    self
+  }
+}
+
+let key(e: Event!): String! { e.key }
+
+let labeled: String! { "labeled" }
+
+let relayed(times: Int! = 1, &on(e: Event!): String!): String! { "relayed" }
+
+let h: Handler[String!]! = Handler("click")
+h.decode = &key
+h.label = &labeled
+h.relay = &relayed
+
+type Form {
+  handler: Handler[String!]!
+}
+
+let form = Form(h)
+form.handler.decode = &key
+
+# Even its own.
+h.decode = &h.decode

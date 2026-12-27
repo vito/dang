@@ -291,3 +291,39 @@ func starts(locs []analysis.Location) []analysis.Pos {
 	}
 	return ps
 }
+
+func TestInspectBlockFields(t *testing.T) {
+	src := `type Handler {
+  """Reads the message."""
+  &decode(e: String!): Int! = { e => e.length }
+
+  run(e: String!): Int! { decode(e) }
+}
+
+pub total: Int! {
+  let h = Handler() { e => 1 }
+  h.decode("x") + h.run("y")
+}
+`
+	a := analyzeShadow(t, map[string]string{"main.dang": src})
+	decl := at(t, src, "&decode", 0, 1)
+
+	// Its declaration, a bare call in a method and a selection are one name.
+	for _, pos := range []analysis.Pos{decl, at(t, src, "decode(e)", 0, 0), at(t, src, "h.decode", 0, 2)} {
+		sym, err := a.Inspect("main.dang", pos)
+		require.NoError(t, err)
+		require.Equal(t, analysis.KindFunction, sym.Kind)
+		require.Equal(t, "Reads the message.", sym.Doc)
+		require.Equal(t, decl, sym.Definition.Range.Start)
+	}
+	require.Equal(t, []analysis.Pos{
+		decl,
+		at(t, src, "decode(e)", 0, 0),
+		at(t, src, "h.decode", 0, 2),
+	}, starts(a.References("main.dang", decl)))
+
+	// The default block's parameter is its own.
+	param, err := a.Inspect("main.dang", at(t, src, "e.length", 0, 0))
+	require.NoError(t, err)
+	require.Equal(t, at(t, src, "e => e.length", 0, 0), param.Definition.Range.Start)
+}

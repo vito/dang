@@ -1,5 +1,5 @@
 type Box {
-  saved(x: Int!): Int! { x }
+  &saved(x: Int!): Int! = { x => x }
 
   read(x: Int!): Int! { 1000 + x }
 

@@ -1,4 +1,4 @@
-7 inference errors:
+8 inference errors:
 
 Error 1:
 [1m[31mError:[0m cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type
@@ -28,6 +28,19 @@ Error 2:
 
 Error 3:
 [1m[31mError:[0m cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type
+  [2m[34m--> errors/list_sum_dispatch.dang:29:3[0m
+ [2m    |[0m
+ [2m 27 |   valid[a: Numeric](xs: [a!]!): Boolean! { xs.filter { x => x == 0 }.length == 0 }[0m
+ [2m 28 |   valid = &checkSum[0m
+ [2m[34m[1m 29 | [0m  valid([])
+[2m         [31m^^^^^^^^^[0m
+ [2m 30 | }[0m
+ [2m 31 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type
   [2m[34m--> errors/list_sum_dispatch.dang:12:1[0m
  [2m    |[0m
  [2m 10 | let saved = &empty[0m
@@ -39,7 +52,7 @@ Error 3:
  [2m    |[0m
 
 
-Error 4:
+Error 5:
 [1m[31mError:[0m cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type
   [2m[34m--> errors/list_sum_dispatch.dang:13:1[0m
  [2m    |[0m
@@ -52,7 +65,7 @@ Error 4:
  [2m    |[0m
 
 
-Error 5:
+Error 6:
 [1m[31mError:[0m cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type
   [2m[34m--> errors/list_sum_dispatch.dang:14:1[0m
  [2m    |[0m
@@ -65,7 +78,7 @@ Error 5:
  [2m    |[0m
 
 
-Error 6:
+Error 7:
 [1m[31mError:[0m cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type
   [2m[34m--> errors/list_sum_dispatch.dang:15:14[0m
  [2m    |[0m
@@ -78,14 +91,14 @@ Error 6:
  [2m    |[0m
 
 
-Error 7:
+Error 8:
 [1m[31mError:[0m cannot infer whether this call needs Int or Float; give the result or an argument a concrete numeric type
-  [2m[34m--> errors/list_sum_dispatch.dang:39:15[0m
+  [2m[34m--> errors/list_sum_dispatch.dang:41:15[0m
  [2m    |[0m
- [2m 37 | [0m
- [2m 38 | print(show(f: &floatTotal))[0m
- [2m[34m[1m 39 | [0mprint(show(f: &total))
+ [2m 39 | [0m
+ [2m 40 | print(show(f: &floatTotal))[0m
+ [2m[34m[1m 41 | [0mprint(show(f: &total))
 [2m                     [31m^^^^^^[0m
- [2m 40 | [0m
+ [2m 42 | [0m
  [2m    |[0m
 

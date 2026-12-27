@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,10 +68,7 @@ func (e valueEncoder) encode(val Value) (any, error) {
 			return operationData(v)
 		}
 		obj := &dataObject{}
-		for _, kv := range objectBindings(v) {
-			if _, isFn := kv.Value.(FunctionValue); isFn {
-				continue
-			}
+		for _, kv := range objectDataBindings(v) {
 			opts := fieldOptions(e.naming, v.Mod, kv.Key)
 			if opts.Ignore {
 				continue
@@ -185,6 +183,24 @@ func floatData(f float64) (any, error) {
 		}
 	}
 	return DataNumber(s), nil
+}
+
+// objectDataBindings returns an object's bindings that are data, in the order
+// its fields are encoded: all but its methods, and its fields holding a
+// function, or null where a function may be.
+func objectDataBindings(obj *Object) []Keyed[Value] {
+	return slices.DeleteFunc(objectBindings(obj), func(kv Keyed[Value]) bool {
+		if _, isFn := kv.Value.(Callable); isFn {
+			return true
+		}
+		if t, ok := obj.Mod.(*Type); ok {
+			if scheme, declared := t.LocalSchemeOf(kv.Key); declared {
+				ft, _ := scheme.Type()
+				return isMethodType(ft)
+			}
+		}
+		return false
+	})
 }
 
 // objectBindings returns an object's bindings in the order its fields are

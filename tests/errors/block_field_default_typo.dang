@@ -1,0 +1,10 @@
+# A mistake inside a default block is reported where it is, not as a wrong default.
+type Box {
+  offset: Int! = 1
+
+  &transform(x: Int!): Int! = { x =>
+    let y = x + offset
+    let z = y +* 3
+    z
+  }
+}

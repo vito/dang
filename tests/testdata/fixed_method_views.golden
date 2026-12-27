@@ -1,0 +1,52 @@
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot assign to h.decoding: decoding is a method of Handler, whose code is the same for every value; to have each value hold a function of its own, declare a block field, `&decoding(&f(e: String!): m): Handler[m]!`
+  [2m[34m--> errors/fixed_method_views.dang:14:3[0m
+ [2m    |[0m
+ [2m 12 | let imported = {[0m
+ [2m 13 |   let h = Events.click(Ping)[0m
+ [2m[34m[1m 14 | [0m  h.decoding = &noDecoding
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 15 |   h[0m
+ [2m 16 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot assign to cats.take: take is a method of Keeper, whose code is the same for every value; to have each value hold a function of its own, declare a block field, `&take(x: a): String!`
+  [2m[34m--> errors/fixed_method_views.dang:37:1[0m
+ [2m    |[0m
+ [2m 35 | [0m
+ [2m 36 | let cats: Keeper[Cat!]! = Keeper(Cat("tom"))[0m
+ [2m[34m[1m 37 | [0mcats.take = &catsOnly
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 38 | [0m
+ [2m 39 | interface Runs {[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot assign to view.run: fields of interface Runs are read-only
+  [2m[34m--> errors/fixed_method_views.dang:56:1[0m
+ [2m    |[0m
+ [2m 54 | loose.run = &double[0m
+ [2m 55 | let view: Runs! = loose[0m
+ [2m[34m[1m 56 | [0mview.run = &double
+[2m       [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 57 | let fixedView: Runs! = Fixed[0m
+ [2m 58 | fixedView.run = &double[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot assign to fixedView.run: fields of interface Runs are read-only
+  [2m[34m--> errors/fixed_method_views.dang:58:1[0m
+ [2m    |[0m
+ [2m 56 | view.run = &double[0m
+ [2m 57 | let fixedView: Runs! = Fixed[0m
+ [2m[34m[1m 58 | [0mfixedView.run = &double
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 59 | [0m
+ [2m    |[0m
+

@@ -1,7 +1,7 @@
 # A stored block that calls a nested function reads what the nested function
 # reads, so it may run after a narrowed name it reads is set to null.
 type Host {
-  let saved(x: Int!): Int! { x }
+  let &saved(x: Int!): Int! = { x => x }
 
   store(&cb(x: Int!): Int!): Host! {
     self.saved = cb

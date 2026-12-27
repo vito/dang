@@ -130,6 +130,7 @@ largest[a: Ordered](xs: [a!]!): a { xs.sort(descending: true)[0] }
 ## Notable productions
 
 - `SelectOrCall`: `Term '.' (ObjectSelection | FieldId ArgValues? BlockArg?)` — the field path; zero-arg fields auto-call. See [#fields].
+- `BlockField`, one of `FieldDecl`'s forms in a type body: `Visibility? '&' Symbol ArgTypes? ':' Type ('=' (BlockArg | 'null'))?` — a field holding a function, declared like a block parameter. It takes no type parameters and no `emits`. See [#block-fields].
 - `BlockArg`: `'{' (BlockParams '=>')? Expr (Sep Expr)* '}'` — trailing block attached to a call; params are optional. See [#blocks].
 - `ObjectSelection`: `"{{" ... "}}"` after a `.` — a list of items, each a `FieldSelection` (`user.{{name, posts.{{title}}}}`), an `InlineFragment` for unions/interfaces, or a `FragmentSpread`. One body selects fields or inline fragments, not both. The double braces mirror record literals `{{ }}`. See [#objects].
 - `DotBlock`: `'.' BlockArg` — a single-brace block applied to the receiver (`foo.{ bar(_) }` ≡ `bar(foo)`), a sibling of `ObjectSelection` and method calls at `.` precedence. See [#blocks]'s [#dot-block].

@@ -75,7 +75,7 @@ func publicShapeFields(mod *Type) []publicShapeField {
 	for name, scheme := range mod.Bindings(PublicVisibility) {
 		docString, _ := mod.GetDocString(name)
 		fields = append(fields, publicShapeField{
-			signature: formatPublicShapeField(name, scheme),
+			signature: formatPublicShapeField(name, scheme, mod.IsBlockField(name)),
 			docString: docString,
 		})
 	}
@@ -98,12 +98,19 @@ func publicShapeInterfaceNames(mod *Type) []string {
 	return names
 }
 
-func formatPublicShapeField(name string, scheme *hm.Scheme) string {
+func formatPublicShapeField(name string, scheme *hm.Scheme, blockField bool) string {
 	if scheme == nil {
 		return name
 	}
 
 	fieldType, _ := scheme.Type()
+	if blockField {
+		// `&decode(e: Event!): m`, or `= null` when it may hold nothing.
+		if fn, ok := fieldType.(hm.NullableFunctionType); ok {
+			return formatPublicShapeField(name, hm.NewScheme(nil, fn.Fn), true) + " = null"
+		}
+		name = "&" + name
+	}
 	params := TypeParamsOf(fieldType)
 	if fnType, ok := fieldType.(*hm.FunctionType); ok {
 		args := formatPublicShapeFunctionArgs(fnType)

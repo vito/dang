@@ -411,8 +411,10 @@ loudNickname(user: User!): String! {
 
 Nor does a check narrow a computed member or method, which runs again at
 each read, a GraphQL object's field, which may be queried again, a field
-read through `self.`, a top-level binding or a call. Bind the value to a
-local first, and check that:
+read through `self.`, a top-level binding or a call. A callback, in a [block
+field](#block-fields), isn't narrowed through a local either: bind it by
+reference (`let fail = &job.fail`). Bind the value to a local first, and check
+that:
 
 ```dang
 loudNickname(user: User!): String! {

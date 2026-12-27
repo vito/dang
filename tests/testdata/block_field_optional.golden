@@ -1,0 +1,81 @@
+5 inference errors:
+
+Error 1:
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot call done: it may be null (((n: Int!): Int!)?); check it for null first (`if (done != null) { … }`), or assert it with ! (`done!(…)`)
+  [2m[34m--> errors/block_field_optional.dang:10:15[0m
+ [2m    |[0m
+ [2m  8 |   &always(n: Int!): Int! = { n => n }[0m
+ [2m  9 | [0m
+ [2m[34m[1m 10 | [0m  run: Int! { done(1) }
+[2m                     [31m^^^^[0m
+ [2m 11 | [0m
+ [2m 12 |   add: Int! { now + 1 }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m operator addition is not defined for nullable type Int: check it for null first, supply a default with ??, or assert it with !
+  [2m[34m--> errors/block_field_optional.dang:12:15[0m
+ [2m    |[0m
+ [2m 10 |   run: Int! { done(1) }[0m
+ [2m 11 | [0m
+ [2m[34m[1m 12 | [0m  add: Int! { now + 1 }
+[2m                     [31m^^^[0m
+ [2m 13 | }[0m
+ [2m 14 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m block argument body may be null (c?), but must not be: supply a default with ??
+  [2m[34m--> errors/block_field_optional.dang:22:17[0m
+ [2m    |[0m
+ [2m 20 | let given = &job.done[0m
+ [2m 21 | given(1)[0m
+ [2m[34m[1m 22 | [0mlet nulls = Job { null }
+[2m                       [31m^^^^^^^^[0m
+ [2m 23 | [0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot call job.done: it may be null (((n: Int!): Int!)?); bind it to a local with let and check that for null, or assert it with ! (`…!(…)`)
+  [2m[34m--> errors/block_field_optional.dang:16:1[0m
+ [2m    |[0m
+ [2m 14 | [0m
+ [2m 15 | let job = Job[0m
+ [2m[34m[1m 16 | [0mjob.done(1)
+[2m       [31m^^^^^^^^^^^[0m
+ [2m 17 | let result: Int! = Job(done: { n => n }).done!(1) + 1[0m
+ [2m 18 | job.done = null[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot use e? as (n: Int!): Int!
+  [2m[34m--> errors/block_field_optional.dang:19:1[0m
+ [2m    |[0m
+ [2m 17 | let result: Int! = Job(done: { n => n }).done!(1) + 1[0m
+ [2m 18 | job.done = null[0m
+ [2m[34m[1m 19 | [0mjob.always = null
+[2m       [31m^^^^^^^^^^^^^^^^^[0m
+ [2m 20 | let given = &job.done[0m
+ [2m 21 | given(1)[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot call given: it may be null (((n: Int!): Int!)?); check it for null first (`if (given != null) { … }`), or assert it with ! (`given!(…)`)
+  [2m[34m--> errors/block_field_optional.dang:21:1[0m
+ [2m    |[0m
+ [2m 19 | job.always = null[0m
+ [2m 20 | let given = &job.done[0m
+ [2m[34m[1m 21 | [0mgiven(1)
+[2m       [31m^^^^^[0m
+ [2m 22 | let nulls = Job { null }[0m
+ [2m 23 | [0m
+ [2m    |[0m
+

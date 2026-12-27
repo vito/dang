@@ -1,0 +1,43 @@
+# A block field's function is each value's own, so a type can't be covariant in
+# what one takes, nor contravariant in what one gives, though a method's may be.
+interface Animal {
+  name: String!
+}
+
+type Cat implements Animal {
+  name: String!
+}
+
+type Takes[+a] {
+  &take(x: a): String!
+}
+
+type Private[+a] {
+  let &take(x: a): String! = { "took" }
+}
+
+type Gives[-a] {
+  &give: a
+}
+
+type Nested[+a] {
+  &with(n: Int!, &f(x: a): String!): String!
+
+  &against(&f: a): String!
+}
+
+type Sink[-a] {
+  &take(x: a): String!
+}
+
+let cats: Sink[Cat!]! = Sink { c => c.name }
+let animals: Sink[Animal!]! = cats
+
+type Giver[+a] {
+  &give: a
+}
+
+let someCat: Giver[Cat!]! = Giver { Cat("tom") }
+let someAnimal: Giver[Animal!]! = someCat
+let notCats: Giver[Cat!]! = someAnimal
+someCat.give = &someAnimal.give

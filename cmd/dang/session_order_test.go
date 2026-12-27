@@ -51,7 +51,7 @@ func TestSessionSourceOrder(t *testing.T) {
 	// A type keeping a function it is given.
 	const keep = `
 type Keep {
-  let f(x: Int!): Int! { x }
+  let &f(x: Int!): Int! = { x => x }
   store(&cb(x: Int!): Int!): Keep! { self.f = cb; self }
   call: Int! { f(1) }
 }
@@ -325,6 +325,18 @@ let limit = Config.value`,
 			before: "let z = 1" + keep,
 			entry:  "let k = Keep.store { x => x + \"${n}\".length }\nlet n = 5 + 5",
 			reads:  []read{{"k.call", "3"}},
+		},
+		{
+			name:    "block stored by a constructor",
+			before:  "let n = 1\ntype Own { &f(x: Int!): Int! }",
+			entry:   "let k = Own { x => x + n }\nlet n = \"x\" + \"y\"",
+			wantErr: "`n` is Int! here, but this code may be kept and run after `n` is redefined as String!",
+		},
+		{
+			name:    "default block run above what it reads",
+			before:  "let n = 1",
+			entry:   "type T { &v: String! = { n } }\nlet t = T\nlet w = t.v\nlet n = \"x\" + \"y\"",
+			wantErr: "may run the code of `T`, which reads `n` as String!",
 		},
 		{
 			name:   "block that isn't kept",

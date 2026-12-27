@@ -7,7 +7,7 @@ type Log {
 }
 
 type Button {
-  click(n: Int!): Int! { n }
+  &click(n: Int!): Int! = { n => n }
 
   onClick(&f(n: Int!): Int!): Button! {
     self.click = f
@@ -155,20 +155,16 @@ button.press { n => log(n) } handle {
 assert { logged == ["1", "2"] }
 assert { held.value { n => n } == 3 }
 
-# A method may be replaced with one that keeps no more of its block.
-type Runner {
+# A function may be replaced with one that keeps no more of its block.
+let replacedGo: Int! emits Log! {
   go(&f: Int!): Int! { f }
-
   twice(&f: Int!): Int! { f + f }
-
-  twiceGoing: Runner! {
-    self.go = &twice
-    self
-  }
+  go = &twice
+  go { log(4) }
 }
 
 logged = []
-assert { Runner.twiceGoing.go { log(4) } == 8 } handle {
+assert { replacedGo == 8 } handle {
   l: Log! => logged += [l.msg]
 }
 assert { logged == ["4", "4"] }

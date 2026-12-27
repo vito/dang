@@ -653,7 +653,7 @@ func (h *langHandler) symbolKind(node dang.Node) CompletionItemKind {
 	case *dang.FieldDecl:
 		// Check if the field value is a function
 		if field, ok := node.(*dang.FieldDecl); ok {
-			if _, isFunDecl := uncoerced(field.Value).(*dang.FunDecl); isFunDecl {
+			if _, isFunDecl := uncoerced(field.Value).(*dang.FunDecl); isFunDecl || field.BlockField {
 				return FunctionCompletion
 			}
 		}

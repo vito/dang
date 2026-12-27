@@ -6,21 +6,15 @@
 type Cmd[+m] {
   name: String!
 
-  decode(answer: String!): m { raise "${name} has no decoder" }
-
-  decoding(&f(answer: String!): m): Cmd[m]! {
-    self.decode = f
-    self
-  }
+  &decode(answer: String!): m
 
   map[b](&f(msg: m): b): Cmd[b]! {
-    let c: Cmd[b]! = Cmd(name)
-    c.decoding { answer => f(decode(answer)) }
+    Cmd(name) { answer => f(decode(answer)) }
   }
 }
 
 let request[m](name: String!, &f(answer: String!): m): Cmd[m]! {
-  Cmd(name).decoding { answer => f(answer) }
+  Cmd(name) { answer => f(answer) }
 }
 
 interface Component[m] {

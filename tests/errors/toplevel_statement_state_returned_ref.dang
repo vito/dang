@@ -1,4 +1,4 @@
-# A function's result may carry a `&ref` it stored, here in a method slot
+# A function's result may carry a `&ref` it stored, here in a field
 # whose type says nothing about what the ref reads, and a declaration may
 # call it before the statement writing `sum` runs. readSum is rejected where
 # it reads `sum`, so nothing needs to follow the ref.
@@ -9,7 +9,7 @@ readSum: Int! {
 }
 
 type Box {
-  get: Int! { 0 }
+  &get: Int! = { 0 }
 }
 
 mk: Box! {

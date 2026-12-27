@@ -64,6 +64,10 @@ type Member struct {
 	// Block is the block a function takes, if any.
 	Block *Block `json:"block,omitempty"`
 
+	// Callback, for a block field (`&decode(e: Event!): m`), describes the
+	// function each value holds.
+	Callback *Block `json:"callback,omitempty"`
+
 	// Type is the member's type: a function's return type, or a type's name.
 	Type string `json:"type,omitempty"`
 
@@ -164,8 +168,16 @@ func (m Member) Qualified() string {
 //	reduce(initial: b) { acc: b, item: a => b }: b
 //	sum[a: Numeric]: a
 //	name: String!
+//	&decode(e: Event!): m
 //	type Container
 func (m Member) Signature() string {
+	if m.Callback != nil {
+		field := Arg{Name: m.Name, Block: m.Callback}
+		if m.Callback.Optional {
+			field.Default = "null"
+		}
+		return field.String()
+	}
 	switch m.Kind {
 	case KindFunction:
 		var sig strings.Builder
@@ -699,6 +711,10 @@ func bindingMember(scope dang.TypeScope, name string, scheme *hm.Scheme) (Member
 		}
 	}
 
+	if typ, ok := scope.(*dang.Type); ok && typ.IsBlockField(name) {
+		m.Callback = blockOf(t)
+	}
+
 	if def, ok := builtinBinding(scope, name, scheme); ok {
 		enrichFromDef(&m, def)
 	}
@@ -865,21 +881,23 @@ func fnArgs(fn *hm.FunctionType) []Arg {
 			arg.Doc = rec.DocStrings[field.Key]
 		}
 		if rec.Blocks[field.Key] {
-			var block *hm.FunctionType
-			optional := false
-			switch bt := t.(type) {
-			case *hm.FunctionType:
-				block = bt
-			case hm.NullableFunctionType:
-				block, optional = bt.Fn, true
-			}
-			if block != nil {
-				arg.Block = &Block{Args: fnArgs(block), Type: typeString(block.Ret(true)), Optional: optional}
-			}
+			arg.Block = blockOf(t)
 		}
 		args = append(args, arg)
 	}
 	return args
+}
+
+// blockOf describes the function a named block parameter or a block field of
+// type t takes, optional when it may be left null.
+func blockOf(t hm.Type) *Block {
+	switch t := t.(type) {
+	case *hm.FunctionType:
+		return &Block{Args: fnArgs(t), Type: typeString(t.Ret(true))}
+	case hm.NullableFunctionType:
+		return &Block{Args: fnArgs(t.Fn), Type: typeString(t.Fn.Ret(true)), Optional: true}
+	}
+	return nil
 }
 
 func typeString(t hm.Type) string {

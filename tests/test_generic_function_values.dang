@@ -1,6 +1,7 @@
 # A generic function value runs at the types its call was checked at, however
 # it reached the call: stored in a generic object, merged with another by an
-# `if`, concatenated into a list, reassigned, or put in a method's slot.
+# `if`, concatenated into a list, reassigned, or put in another's slot: that of
+# a function declared in a function's body, or a block field.
 # What another function sharing its type, its container or its slot runs at
 # says nothing of it.
 
@@ -84,7 +85,7 @@ lists: Boolean! {
 
 assert { lists }
 
-# A generic method's slot is called at each call's types, whatever function
+# A generic function's slot is called at each call's types, whatever function
 # it holds by then: another generic function, a constructor, a bound method,
 # with its own names for the parameters or the slot's.
 interface Report {
@@ -112,25 +113,22 @@ type Agg[a: Numeric] implements Report {
 viaReport[c: Numeric](x: c!): Report! { Num(x) }
 
 type Factory {
-  mk[b: Numeric](x: b!): Report! { Num(x) }
-
   other[n: Numeric](input: n!): Report! { Agg(input) }
 }
 
-makes(w: Factory!): Boolean! { w.mk(1.5).value == 0.5 and w.mk(1).value == 0.0 }
-
 factories: Boolean! {
-  let w = Factory
-  assert { makes(w) }
-  w.mk = &Num
-  assert { makes(w) }
-  w.mk = &Agg
-  assert { makes(w) }
-  w.mk = &viaReport
-  assert { makes(w) }
-  w.mk = &w.other
-  assert { makes(w) }
-  let saved = &w.mk
+  mk[b: Numeric](x: b!): Report! { Num(x) }
+  makes: Boolean! { mk(1.5).value == 0.5 and mk(1).value == 0.0 }
+  assert { makes }
+  mk = &Num
+  assert { makes }
+  mk = &Agg
+  assert { makes }
+  mk = &viaReport
+  assert { makes }
+  mk = &Factory.other
+  assert { makes }
+  let saved = &mk
   saved(1.5).value == 0.5
 }
 
@@ -138,11 +136,7 @@ assert { factories }
 
 # A function a slot is assigned may be more general than the slot.
 type Slots {
-  value[a: Numeric](x: a!): Float! { 1.0 }
-
-  ident[a](x: a!): a! { x }
-
-  plain(x: Float!): Float! { x }
+  &plain(x: Float!): Float! = { x => x }
 }
 
 unbounded[z](x: z!): Float! { 2.0 }
@@ -153,24 +147,26 @@ keep[t](x: t): t { x }
 
 slots: Boolean! {
   let w = Slots
-  let before = w
-  w.value = &unbounded
-  assert { w.value(1) == 2.0 }
-  w.value = &half
-  assert { w.value(1) == 0.0 }
-  assert { w.value(1.5) == 0.5 }
-  w.ident = &otherIdent
-  assert { w.ident("s") + "t" == "st" }
+  value[a: Numeric](x: a!): Float! { 1.0 }
+  ident[a](x: a!): a! { x }
+  original[a: Numeric](x: a!): Float! { 1.0 }
+  value = &unbounded
+  assert { value(1) == 2.0 }
+  value = &half
+  assert { value(1) == 0.0 }
+  assert { value(1.5) == 0.5 }
+  ident = &otherIdent
+  assert { ident("s") + "t" == "st" }
   # References picked out of a literal are as general as written.
-  w.value = [&first, &half][1]!
-  assert { w.value(1) == 0.0 and w.value(1.5) == 0.5 }
-  w.value = {{f: &half}}.f
-  assert { w.value(1) == 0.0 and w.value(1.5) == 0.5 }
-  w.value = if (w.value(1) == 0.0) { &half } else { &first }
-  assert { w.value(1) == 0.0 and w.value(1.5) == 0.5 }
-  # A method is put back from an object that still has it.
-  w.value = &before.value
-  assert { w.value(1) == 1.0 and w.value(1.5) == 1.0 }
+  value = [&first, &half][1]!
+  assert { value(1) == 0.0 and value(1.5) == 0.5 }
+  value = {{f: &half}}.f
+  assert { value(1) == 0.0 and value(1.5) == 0.5 }
+  value = if (value(1) == 0.0) { &half } else { &first }
+  assert { value(1) == 0.0 and value(1.5) == 0.5 }
+  # The original's like is put back.
+  value = &original
+  assert { value(1) == 1.0 and value(1.5) == 1.0 }
   # A call's result is one function of one type, which a slot of one type
   # takes (a generic one doesn't: errors/generic_slot_one_type.dang).
   w.plain = keep(&half)
@@ -186,7 +182,7 @@ slots: Boolean! {
 
 assert { slots }
 
-# A method taken from one object and assigned to another's slot stays bound
+# A method taken from one object and stored in another's field stays bound
 # to the object it was taken from: it sees that receiver's type arguments,
 # not those of the object holding it, whether or not they share a type.
 interface Animal {
@@ -205,47 +201,51 @@ type Shelf[+a] {
   value: a
 
   get: [a]! { [value] }
+
+  &hook: [a]! = { [value] }
 }
 
 type Holder[+a] {
   value: a
 
   get: [a]! { [value] }
+
+  &hook: [a]! = { [value] }
 }
 
 delegates: Boolean! {
   let b = Shelf("hi")
   let saved = &b.get
   let sameType: Shelf[String]! = Shelf("other")
-  sameType.get = &saved
+  sameType.hook = &saved
   let otherType: Holder[String]! = Holder("other")
-  otherType.get = &saved
+  otherType.hook = &saved
   let empty: Holder[String]! = Holder(null)
-  let own = case (empty.get) {
+  let own = case (empty.hook) {
     strings: [String!]! => "narrow"
     else => "wide"
   }
-  empty.get = &b.get
+  empty.hook = &b.get
   let direct = case (b.get) {
     strings: [String!]! => strings[0]!
     else => "wide"
   }
-  let same = case (sameType.get) {
+  let same = case (sameType.hook) {
     strings: [String!]! => strings[0]!
     else => "wide"
   }
-  let other = case (otherType.get) {
+  let other = case (otherType.hook) {
     strings: [String!]! => strings[0]!
     else => "wide"
   }
-  let filled = case (empty.get) {
+  let filled = case (empty.hook) {
     strings: [String!]! => strings[0]!
     else => "wide"
   }
   let cats = Shelf(Cat("c"))
   let animals: Shelf[Animal!]! = Shelf(Dog("d"))
-  animals.get = &cats.get
-  let borrowed = case (animals.get) {
+  animals.hook = &cats.get
+  let borrowed = case (animals.hook) {
     cs: [Cat!]! => cs[0]!.name
     else => "other"
   }
@@ -270,7 +270,7 @@ twoCats(x: Cat!, y: Cat!): [Animal!]! { [x, y] }
 catAndDog(x: Cat!, y: Dog!): [Animal!]! { [x, y] }
 
 type Pairs {
-  make(x: Cat!, y: Cat!): [Animal!]! { [x, y] }
+  &make(x: Cat!, y: Cat!): [Animal!]! = { x, y => [x, y] }
 }
 
 asCats(&f(x: Cat!, y: Cat!): [Animal!]!): String! {

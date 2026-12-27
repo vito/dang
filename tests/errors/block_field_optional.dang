@@ -1,0 +1,22 @@
+# One defaulting to null may be null, unlike its result: it has to be checked for,
+# or asserted, before it's called.
+type Job {
+  &done(n: Int!): Int! = null
+
+  &now: Int! = null
+
+  &always(n: Int!): Int! = { n => n }
+
+  run: Int! { done(1) }
+
+  add: Int! { now + 1 }
+}
+
+let job = Job
+job.done(1)
+let result: Int! = Job(done: { n => n }).done!(1) + 1
+job.done = null
+job.always = null
+let given = &job.done
+given(1)
+let nulls = Job { null }

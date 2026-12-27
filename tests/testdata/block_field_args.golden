@@ -1,0 +1,234 @@
+18 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use Handler[Int!]! as Handler[String!]!: its type argument m is Int!, not String!, and a generic type's arguments must match exactly
+  [2m[34m--> errors/block_field_args.dang:41:32[0m
+ [2m    |[0m
+ [2m 39 | Handler("click") { a, b => a.x }[0m
+ [2m 40 | Handler("click") { e => e.z }[0m
+ [2m[34m[1m 41 | [0mlet texts: Handler[String!]! = Handler("click") { e => e.x }
+[2m                                      [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 42 | let textRef: Handler[String!]! = Handler("click", decode: &key)[0m
+ [2m 43 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use Handler[Int!]! as Handler[String!]!: its type argument m is Int!, not String!, and a generic type's arguments must match exactly
+  [2m[34m--> errors/block_field_args.dang:42:34[0m
+ [2m    |[0m
+ [2m 40 | Handler("click") { e => e.z }[0m
+ [2m 41 | let texts: Handler[String!]! = Handler("click") { e => e.x }[0m
+ [2m[34m[1m 42 | [0mlet textRef: Handler[String!]! = Handler("click", decode: &key)
+[2m                                        [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 43 | [0m
+ [2m 44 | Pair(two: { n => n })[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m function requires a block argument
+  [2m[34m--> errors/block_field_args.dang:31:1[0m
+ [2m    |[0m
+ [2m 29 | let many(e: Event!, other: Int!): Int! { other }[0m
+ [2m 30 | [0m
+ [2m[34m[1m 31 | [0mHandler("click")
+[2m       [31m^^^^^^^^^^^^^^^^[0m
+ [2m 32 | Handler[0m
+ [2m 33 | Handler("click", &key)[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m function requires a block argument
+  [2m[34m--> errors/block_field_args.dang:32:1[0m
+ [2m    |[0m
+ [2m 30 | [0m
+ [2m 31 | Handler("click")[0m
+ [2m[34m[1m 32 | [0mHandler
+[2m       [31m^^^^^^^[0m
+ [2m 33 | Handler("click", &key)[0m
+ [2m 34 | Handler("click", decode: &key) { e => e.x }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m too many positional arguments: got 2, expected at most 1
+  [2m[34m--> errors/block_field_args.dang:33:1[0m
+ [2m    |[0m
+ [2m 31 | Handler("click")[0m
+ [2m 32 | Handler[0m
+ [2m[34m[1m 33 | [0mHandler("click", &key)
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 34 | Handler("click", decode: &key) { e => e.x }[0m
+ [2m 35 | Handler("click", decode: 5)[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m Handler() takes its last block parameter, decode, by name or after the call, not both
+  [2m[34m--> errors/block_field_args.dang:34:32[0m
+ [2m    |[0m
+ [2m 32 | Handler[0m
+ [2m 33 | Handler("click", &key)[0m
+ [2m[34m[1m 34 | [0mHandler("click", decode: &key) { e => e.x }
+[2m                                      [31m^^^^^^^^^^^^[0m
+ [2m 35 | Handler("click", decode: 5)[0m
+ [2m 36 | Handler("click", decode: null)[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot use Int! as (e: Event!): m
+  [2m[34m--> errors/block_field_args.dang:35:26[0m
+ [2m    |[0m
+ [2m 33 | Handler("click", &key)[0m
+ [2m 34 | Handler("click", decode: &key) { e => e.x }[0m
+ [2m[34m[1m 35 | [0mHandler("click", decode: 5)
+[2m                                [31m^[0m
+ [2m 36 | Handler("click", decode: null)[0m
+ [2m 37 | Handler("click", decode: &wrongArg)[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m cannot use a? as (e: Event!): m
+  [2m[34m--> errors/block_field_args.dang:36:26[0m
+ [2m    |[0m
+ [2m 34 | Handler("click", decode: &key) { e => e.x }[0m
+ [2m 35 | Handler("click", decode: 5)[0m
+ [2m[34m[1m 36 | [0mHandler("click", decode: null)
+[2m                                [31m^^^^[0m
+ [2m 37 | Handler("click", decode: &wrongArg)[0m
+ [2m 38 | Handler("click", decode: &many)[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m cannot use (e: String!): Int! as (e: Event!): Int!: its parameter e takes String!, but is given Event!
+  [2m[34m--> errors/block_field_args.dang:37:26[0m
+ [2m    |[0m
+ [2m 35 | Handler("click", decode: 5)[0m
+ [2m 36 | Handler("click", decode: null)[0m
+ [2m[34m[1m 37 | [0mHandler("click", decode: &wrongArg)
+[2m                                [31m^^^^^^^^^[0m
+ [2m 38 | Handler("click", decode: &many)[0m
+ [2m 39 | Handler("click") { a, b => a.x }[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m cannot use (e: Event!, other: Int!): Int! as (e: Event!): Int!: it takes 2 parameters, not 1
+  [2m[34m--> errors/block_field_args.dang:38:26[0m
+ [2m    |[0m
+ [2m 36 | Handler("click", decode: null)[0m
+ [2m 37 | Handler("click", decode: &wrongArg)[0m
+ [2m[34m[1m 38 | [0mHandler("click", decode: &many)
+[2m                                [31m^^^^^[0m
+ [2m 39 | Handler("click") { a, b => a.x }[0m
+ [2m 40 | Handler("click") { e => e.z }[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m block has 2 parameters but expected at most 1
+  [2m[34m--> errors/block_field_args.dang:39:18[0m
+ [2m    |[0m
+ [2m 37 | Handler("click", decode: &wrongArg)[0m
+ [2m 38 | Handler("click", decode: &many)[0m
+ [2m[34m[1m 39 | [0mHandler("click") { a, b => a.x }
+[2m                        [31m^^^^^^^^^^^^^^^[0m
+ [2m 40 | Handler("click") { e => e.z }[0m
+ [2m 41 | let texts: Handler[String!]! = Handler("click") { e => e.x }[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m field "z" not found in Event
+  [2m[34m--> errors/block_field_args.dang:40:25[0m
+ [2m    |[0m
+ [2m 38 | Handler("click", decode: &many)[0m
+ [2m 39 | Handler("click") { a, b => a.x }[0m
+ [2m[34m[1m 40 | [0mHandler("click") { e => e.z }
+[2m                               [31m^^^[0m
+ [2m 41 | let texts: Handler[String!]! = Handler("click") { e => e.x }[0m
+ [2m 42 | let textRef: Handler[String!]! = Handler("click", decode: &key)[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m missing required argument: "one"
+  [2m[34m--> errors/block_field_args.dang:44:1[0m
+ [2m    |[0m
+ [2m 42 | let textRef: Handler[String!]! = Handler("click", decode: &key)[0m
+ [2m 43 | [0m
+ [2m[34m[1m 44 | [0mPair(two: { n => n })
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 45 | Pair { n => n }[0m
+ [2m 46 | Pair(one: { a, b => a })[0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m missing required argument: "one"
+  [2m[34m--> errors/block_field_args.dang:45:1[0m
+ [2m    |[0m
+ [2m 43 | [0m
+ [2m 44 | Pair(two: { n => n })[0m
+ [2m[34m[1m 45 | [0mPair { n => n }
+[2m       [31m^^^^^^^^^^^^^^^[0m
+ [2m 46 | Pair(one: { a, b => a })[0m
+ [2m 47 | Pair(one: { b, a => 1 }) { n => n }[0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m function requires a block argument
+  [2m[34m--> errors/block_field_args.dang:46:1[0m
+ [2m    |[0m
+ [2m 44 | Pair(two: { n => n })[0m
+ [2m 45 | Pair { n => n }[0m
+ [2m[34m[1m 46 | [0mPair(one: { a, b => a })
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 47 | Pair(one: { b, a => 1 }) { n => n }[0m
+ [2m 48 | Pair(one: &swapped) { n => n }[0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m block parameter "b" takes the signature's "a"; "b" is a different parameter of the signature, so name this one differently
+  [2m[34m--> errors/block_field_args.dang:47:13[0m
+ [2m    |[0m
+ [2m 45 | Pair { n => n }[0m
+ [2m 46 | Pair(one: { a, b => a })[0m
+ [2m[34m[1m 47 | [0mPair(one: { b, a => 1 }) { n => n }
+[2m                   [31m^[0m
+ [2m 48 | Pair(one: &swapped) { n => n }[0m
+ [2m 49 | Pair(5, one: { a, b => a }) { n => "no" }[0m
+ [2m    |[0m
+
+
+Error 17:
+[1m[31mError:[0m function parameter "b" takes the signature's "a"; "b" is a different parameter of the signature, so say which is which with a block, `{ a, b => … }`, or a function of your own
+  [2m[34m--> errors/block_field_args.dang:48:11[0m
+ [2m    |[0m
+ [2m 46 | Pair(one: { a, b => a })[0m
+ [2m 47 | Pair(one: { b, a => 1 }) { n => n }[0m
+ [2m[34m[1m 48 | [0mPair(one: &swapped) { n => n }
+[2m                 [31m^^^^^^^^[0m
+ [2m 49 | Pair(5, one: { a, b => a }) { n => "no" }[0m
+ [2m 50 | [0m
+ [2m    |[0m
+
+
+Error 18:
+[1m[31mError:[0m block argument body has type String! but expected type Int!
+  [2m[34m--> errors/block_field_args.dang:49:29[0m
+ [2m    |[0m
+ [2m 47 | Pair(one: { b, a => 1 }) { n => n }[0m
+ [2m 48 | Pair(one: &swapped) { n => n }[0m
+ [2m[34m[1m 49 | [0mPair(5, one: { a, b => a }) { n => "no" }
+[2m                                   [31m^^^^^^^^^^^^^[0m
+ [2m 50 | [0m
+ [2m    |[0m
+

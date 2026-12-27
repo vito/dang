@@ -1,0 +1,181 @@
+# Block fields of generic types: each signature is tied to its type's parameters
+# where it's declared, so what a value's callback takes and gives is that value's,
+# in whatever order the code is written and whichever value is used first.
+
+# map makes a Cmd of another type, before decoding is seen to set a decoder...
+type Cmd[+m] {
+  name: String!
+
+  &decode(result: String!): m = { raise "no decoder" }
+
+  # An optional one.
+  let &fail(why: String!): m = null
+
+  map[b](&f(msg: m): b): Cmd[b]! {
+    let c: Cmd[b]! = Cmd(name, decode: { r => f(decode(r)) })
+    if (fail != null) {
+      let failed(why: String!): b { f(fail!(why)) }
+      c.fail = &failed
+    }
+    c
+  }
+
+  decoding(&f(result: String!): m): Cmd[m]! {
+    self.decode = &f
+    self
+  }
+
+  failing(&f(why: String!): m): Cmd[m]! {
+    self.fail = &f
+    self
+  }
+
+  respond(result: String!): m {
+    decode(result) rescue {
+      e: Error! => if (fail == null) { raise e } else { fail(e.message) }
+    }
+  }
+}
+
+# ...and after.
+type Later[+m] {
+  name: String!
+
+  &decode(result: String!): m = { raise "no decoder" }
+
+  decoding(&f(result: String!): m): Later[m]! {
+    self.decode = &f
+    self
+  }
+
+  map[b](&f(msg: m): b): Later[b]! { Later(name) { r => f(decode(r)) } }
+}
+
+let sized: Cmd[Int!]! = Cmd("a").decoding { r => r.length }
+let sizedLater: Later[Int!]! = Later("a").decoding { r => r.length }
+assert { sized.decode("abc") == 3 }
+assert { sized.map { n => "n${n}" }.decode("abc") == "n3" }
+assert { sizedLater.map { n => "n${n}" }.decode("abc") == "n3" }
+assert { sized.map { n => [n] }.map { ns => ns.length }.decode("abc") == 1 }
+let failing = sized.map { n => n + 1 }.failing { why => why.length }
+assert { failing.respond("abc") == 4 }
+assert { Cmd("a").failing { why => [why] }.respond("abc") == ["no decoder"] }
+
+# Constructors given decoders of different types, before any setter runs.
+let toInt = Cmd("i", decode: { r => r.length })
+let toText = Cmd("s", decode: { r => r + "!" })
+let toList: Cmd[[String!]!]! = Cmd("l", decode: { r => [r] })
+assert { toText.decode("a") == "a!" }
+assert { toInt.decode("a") + 1 == 2 }
+assert { toList.decode("a") == ["a"] }
+
+# Boxes of an Int and of a String, used in either order, directly and through a
+# method, with defaults that are generic too.
+let same[x](v: x): x { v }
+
+type Box[a] {
+  value: a
+
+  &show(v: a): a = { v => same(v) }
+
+  &many(v: a): [a!]! = { [] }
+
+  shown: a { show(value) }
+
+  all: [a!]! { many(value) }
+}
+
+type Box2[a] {
+  value: a
+
+  &show(v: a): a = { v => same(v) }
+
+  shown: a { show(value) }
+}
+
+assert { [Box(1).show(2), Box(1).shown] == [2, 1] }
+assert { [Box("s").show("t"), Box("s").shown] == ["t", "s"] }
+assert { [Box2("s").show("t"), Box2("s").shown] == ["t", "s"] }
+assert { [Box2(1).show(2), Box2(1).shown] == [2, 1] }
+
+# What a default makes is of the value's type: a Float zero, not an Int's.
+let floats: Box[Float!]! = Box(1.5)
+assert { (floats.all.sum + 1) / 2 == 0.5 }
+let ints: Box[Int!]! = Box(1)
+assert { (ints.all.sum + 1) / 2 == 0 }
+
+# Widened, a value still gives what it did, and its own methods take what its
+# type now says, leaving the narrower value alone.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Crate[+a] {
+  value: a
+
+  # What it's given takes an a: that is given one, by what is stored here.
+  &pick(&by(x: a): Boolean!): a = null
+
+  &label(prefix: String!): a
+
+  put(x: a): Crate[a]! { Crate(x, label: label) }
+
+  labeled(prefix: String!): a { label(prefix) }
+}
+
+let cats: Crate[Cat!]! = Crate(Cat("tom")) { p => Cat(p + "cat") }
+let pets: Crate[Pet!]! = cats
+let dogs = pets.put(Dog("rex"))
+assert { [dogs.value.name, pets.value.name, cats.value.meow] == ["rex", "tom", "meow"] }
+assert { [dogs.label("a ").name, pets.labeled("the ").name] == ["a cat", "the cat"] }
+
+let relabeled = {
+  let dogLabel(prefix: String!): Dog! { Dog(prefix + "dog") }
+  let copy: Crate[Pet!]! = cats
+  copy.label = &dogLabel
+  copy
+}
+assert { [relabeled.labeled("a ").name, cats.labeled("a ").meow] == ["a dog", "meow"] }
+
+let firstCat(&by(x: Cat!): Boolean!): Cat! { if (by(Cat("kit"))) { Cat("kit") } else { Cat("none") } }
+
+let picking: Crate[Pet!]! = Crate(Cat("tom"), pick: &firstCat) { p => Cat(p) }
+let pick = &picking.pick ?? &firstCat
+assert { pick { x => x.name == "kit" }.name == "kit" }
+
+# Consuming only, it may be narrowed.
+type Sink[-a] {
+  &take(x: a): String!
+
+  # A method may produce one, being the type's own code.
+  echo(x: a): a { x }
+}
+
+let petSink: Sink[Pet!]! = Sink { p => p.name }
+let catSink: Sink[Cat!]! = petSink
+assert { [catSink.take(Cat("tom")), catSink.echo(Cat("kit")).meow] == ["tom", "meow"] }
+let meowing = catSink
+meowing.take = { let meowOf(c: Cat!): String! { c.meow }; &meowOf }
+assert { [meowing.take(Cat("tom")), petSink.take(Dog("rex"))] == ["meow", "rex"] }
+
+# A type nested in a generic function has that call's types.
+wrapped[a](x: a!): [a!]! {
+  type Wrap {
+    &wrap(v: a!): [a!]! = { v => [v, x] }
+  }
+
+  Wrap.wrap(x)
+}
+
+assert { wrapped(1).sum == 2 }
+assert { wrapped("s").join("") == "ss" }

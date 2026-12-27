@@ -6,7 +6,7 @@ type Log {
 }
 
 type Button {
-  click(n: Int!): Int! { n }
+  &click(n: Int!): Int! = { n => n }
 
   emits(n: Int!): Int! emits Log! { loud(n) }
 }

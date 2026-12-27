@@ -131,13 +131,13 @@ type Box {
 Box.setFilter("done").filter
 ```
 
-Assigning a bare function name to a function-valued field *calls* the
-function. Use `&name` to assign the function itself (see *Function
-references* below):
+A field that holds a function is a *block field*, declared with `&` (see
+[#block-fields]). Assigning it a bare function name *calls* the function. Use
+`&name` to assign the function itself (see *Function references* below):
 
 ```dang
 type Clock {
-  now: String! { "noon" }
+  &now: String! = { "noon" }
 }
 
 later: String! { "midnight" }
@@ -265,12 +265,12 @@ let nobody = null :: String
 ### Function references: `&fn`
 
 `&` (see [#operators]) gives you a function without calling it. You need it
-to store a function in a function-typed field, or to pass one as an
-argument. Here `Greeter.hello` is swapped for another function:
+to store a function in a block field, or to pass one as an argument. Here
+`Greeter.hello` is swapped for another function:
 
 ```dang
 type Greeter {
-  hello(name: String!): String! { `hello, ${name}` }
+  &hello(name: String!): String! = { name => `hello, ${name}` }
   greet(name: String!): String! { hello(name) }
 }
 
@@ -280,6 +280,9 @@ let loud = Greeter
 loud.hello = &shout
 loud.greet("ada")
 ```
+
+A method, like `greet`, is the type's own code and can't be assigned (see
+[#fixed-methods]).
 
 A function stored or passed where another function type is expected must
 accept every argument that type promises, position by position (parameters

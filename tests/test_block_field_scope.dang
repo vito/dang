@@ -1,0 +1,100 @@
+# When and where a block field's function runs: its default is written like any
+# field's, run while the object is built, and whatever function it holds keeps the
+# scope it was written in.
+let factor = 100
+
+type Scaler {
+  # Defaults may refer to fields declared after them.
+  &scale(x: Int!): Int! = { x => x * factor }
+
+  factor: Int! = 2
+
+  # A method reads the fields as they are, the default as the object was built.
+  now(x: Int!): Int! { x * factor }
+
+  &later(x: Int!): Int! = { x => scale(x) + factor }
+}
+
+let scaler = Scaler(factor: 3)
+assert { [scaler.scale(1), scaler.now(1), scaler.later(1)] == [3, 3, 6] }
+let faster = scaler
+faster.factor = 10
+assert { [faster.scale(1), faster.now(1), faster.later(1)] == [3, 10, 6] }
+
+# So does a default capture the callback the object was built with.
+let given = Scaler(scale: { x => x + 1 })
+given.scale = { let f = scaler.now; f }
+assert { [given.scale(1), given.later(1)] == [3, 4] }
+
+# One given keeps the scope it was written in, not the object's.
+let topLevel(x: Int!): Int! { x + factor }
+
+assert { Scaler(scale: { x => x + factor }).scale(1) == 101 }
+assert { Scaler(scale: &topLevel).scale(1) == 101 }
+assert { Scaler(scale: topLevel).later(1) == 103 }
+
+# A method that builds one sees its own object, when the block runs.
+type Owner {
+  factor: Int! = 7
+
+  mine(x: Int!): Int! { x * factor }
+
+  viaBlock: Scaler! { Scaler(scale: { x => x * factor }) }
+
+  viaRef: Scaler! { Scaler(scale: &mine) }
+
+  viaSelfRef: Scaler! { Scaler(scale: &self.mine) }
+
+  viaAssign: Scaler! {
+    let s = Scaler
+    s.scale = &mine
+    s
+  }
+
+  viaLocal: Scaler! {
+    let k = 1
+    local(x: Int!): Int! { x * factor + k }
+    Scaler(scale: &local)
+  }
+}
+
+let owner = Owner
+assert { owner.viaBlock.scale(1) == 7 }
+assert { owner.viaRef.scale(1) == 7 }
+assert { owner.viaSelfRef.scale(1) == 7 }
+assert { owner.viaAssign.scale(1) == 7 }
+assert { owner.viaLocal.scale(1) == 8 }
+
+# new() sets it like any other field. One it leaves out has to have a default
+# (tests/errors/block_field_new.dang).
+type Built {
+  &run(x: Int!): Int!
+
+  &extra(x: Int!): Int! = { x => x + offset }
+
+  offset: Int! = 1
+
+  let &hidden(x: Int!): Int!
+
+  let &optional(x: Int!): Int! = null
+
+  new(by: Int!, &run(x: Int!): Int!) {
+    offset = by
+    self.run = &run
+    first = self.run(by)
+    self.hidden = &plusFirst
+    self
+  }
+
+  first: Int! = 0
+
+  plusFirst(x: Int!): Int! { x + first }
+
+  all(x: Int!): [Int]! {
+    [run(x), extra(x), hidden(x), if (optional == null) { null } else { optional(x) }]
+  }
+}
+
+let built = Built(5) { x => x * 2 }
+assert { built.all(1) == [2, 2, 11, null] }
+assert { Built(5, run: &topLevel).all(1) == [101, 2, 106, null] }

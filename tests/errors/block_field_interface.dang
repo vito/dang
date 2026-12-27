@@ -1,0 +1,7 @@
+# An interface doesn't say how its members come about, a method or a function each
+# value holds.
+interface Decodes {
+  size: Int!
+
+  &decode(e: String!): Int!
+}

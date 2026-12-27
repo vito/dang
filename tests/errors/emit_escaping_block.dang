@@ -7,7 +7,7 @@ type Log {
 type Button {
   label: String!
 
-  click(n: Int!): Int! { n }
+  &click(n: Int!): Int! = { n => n }
 
   onClick(&f(n: Int!): Int!): Button! {
     self.click = f

@@ -14,16 +14,14 @@ type Dog implements Animal {
 }
 
 type Sink[-a] {
-  take(x: a): String! { raise "unset" }
+  &take(x: a): String!
 }
 
 let dogSink(&f(x: Dog!): String!): Sink[Dog!]! {
-  let s: Sink[Dog!]! = Sink
-  s.take = &f
-  s
+  Sink(take: &f)
 }
 
-let anySink: Sink[Animal!]! = Sink
+let anySink: Sink[Animal!]! = Sink { x => x.name }
 
 let give[b](x: Sink[b]!, y: Sink[b]!, v: b!): String! { x.take(v) }
 

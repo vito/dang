@@ -24,25 +24,21 @@ import (
 // Fields need no more than that, though they can be written: a write
 // copies the value at the static type it's made through, so a Step[Cat!]
 // seen as a Step[Animal!] gets a Dog by becoming a new Step[Animal!],
-// leaving the Step[Cat!] alone. Methods are where it bites: members are
-// assignable values, methods included, so a member consuming an `a`
-// (`put(x: a)`) could be replaced, through a Box[Cat!], by a function that
-// takes only Cats, and then be called through the same value seen as a
-// Box[Animal!] with a Dog.
+// leaving the Step[Cat!] alone. A field holding a function is no different: one
+// consuming an `a` (`&put(x: a): b`) may hold, in a Box[Cat!], a function that
+// takes only Cats, and the same value seen as a Box[Animal!] would call it
+// with a Dog.
 //
-// So such a method is sealed: an object type's method whose signature goes
-// against its declared variance can't be assigned, from inside the type or
-// out (see sealedMember). What stays is the method as declared, the type's
-// own code, which is parametric in `a`: it can't tell a Box[Cat!] seen as a
-// Box[Animal!] from a Box[Animal!], and anything it does to the value (`value
-// = x`) copies it, so it can only build new values or return. A field can't
-// be sealed (it is data any constructor call or write may set), so one so
-// typed is still an error; nor can an interface's member, since its
-// implementations are concrete (a `put(x: Int!)` really uses the Int).
+// An object type's own methods are exempt. No value has a method of its own
+// (see fixed_methods.go): it is always the one declared, whose code is
+// parametric in `a`. It can't tell a Box[Cat!] seen as a Box[Animal!] from a
+// Box[Animal!], and anything it does to the value (`value = x`) copies it, so
+// it can only build new values or return. An interface's member isn't exempt,
+// since its implementations are concrete (a `put(x: Int!)` really uses the
+// Int).
 
-// checkDeclaredVariance checks t's members against the variance its
-// parameters are declared with. An object type's methods that go against
-// it are sealed instead (see sealedMember).
+// checkDeclaredVariance checks t's members, other than an object type's
+// methods, against the variance its parameters are declared with.
 func checkDeclaredVariance(t *Type, params []*TypeParam, node SourceLocatable) error {
 	if t.variances == nil {
 		return nil
@@ -53,7 +49,7 @@ func checkDeclaredVariance(t *Type, params []*TypeParam, node SourceLocatable) e
 			continue
 		}
 		for name, scheme := range t.Bindings(PrivateVisibility) {
-			if t.sealable(name) {
+			if _, isMethod := t.methods[name]; isMethod && t.Kind == ObjectKind {
 				continue
 			}
 			mt, _ := scheme.Type()
@@ -74,96 +70,16 @@ func checkDeclaredVariance(t *Type, params []*TypeParam, node SourceLocatable) e
 			}
 			kind, why := "member", ""
 			if t.Kind == ObjectKind && isMethodType(mt) {
-				// A function stored in a field, say a method taken off
-				// another value: it can't be sealed like a method.
+				// Whatever function a value was given: it may use its
+				// argument as the very type it had there.
 				kind = "field"
-				why = fmt.Sprintf(", and only a method can be sealed against reassignment: %s holds data, not the type's own code", name)
+				why = fmt.Sprintf(", and the function %s holds is each value's own; only a method, the type's own code, may", name)
 			}
 			return NewInferError(fmt.Errorf("%s can't be %s in %s: %s %s %s%s",
 				t, declared, p, kind, fieldSignature(name, scheme), bad.explain(declared), why), at)
 		}
 	}
 	return nil
-}
-
-// sealable reports whether t's member name is a method of an object type
-// with declared variance, which is sealed rather than rejected when its
-// signature goes against that variance.
-func (t *Type) sealable(name string) bool {
-	o := t.Origin()
-	return o.variances != nil && o.Kind == ObjectKind && o.methods[name]
-}
-
-// sealedMember explains why t's member name can't be assigned, when it is
-// a method sealed by t's declared variance (see the top of this file), or
-// returns "".
-func sealedMember(t *Type, name string) string {
-	o := t.Origin()
-	if !o.sealable(name) {
-		return ""
-	}
-	scheme, ok := o.LocalSchemeOf(name)
-	if !ok {
-		return ""
-	}
-	mt, _ := scheme.Type()
-	if mt == nil {
-		return ""
-	}
-	for i, p := range o.typeParams {
-		declared := hm.VarianceAt(o.variances, i)
-		if declared == hm.Invariant {
-			continue
-		}
-		bad := varianceViolation(mt, p, declared)
-		if bad == nil {
-			continue
-		}
-		var what string
-		switch {
-		case bad.pos == hm.Invariant && bad.inside != "":
-			what = fmt.Sprintf("holds %s in %s", p, bad.inside)
-		case bad.pos == hm.Invariant:
-			what = fmt.Sprintf("holds %s where it must stay exactly the type it is", p)
-		case declared == hm.Covariant:
-			what = "takes " + withArticle(p.String())
-		default:
-			what = "returns " + withArticle(p.String())
-		}
-		than := "wider"
-		if declared == hm.Contravariant {
-			than = "narrower"
-		}
-		return fmt.Sprintf("%s.%s is sealed: it %s, and %s is %s in %s, so reassigning it could see %s %s than it was written for",
-			o.Named, name, what, o.Named, declared, p, withArticle(than), p)
-	}
-	return ""
-}
-
-// checkSealedWrite rejects an assignment to a sealed method (see
-// sealedMember): `x.m = f` or `self.m = f` through a value of the type, or a
-// bare `m = f` in its own code.
-func checkSealedWrite(env hm.Env, r *Reassignment) error {
-	var why string
-	switch t := r.Target.(type) {
-	case *Symbol:
-		if frame, ok := resolveBinding(env, t.Name).(*Type); ok {
-			why = sealedMember(frame, t.Name)
-		}
-	case *Select:
-		typed, ok := t.Receiver.(interface{ GetInferredType() hm.Type })
-		if !ok {
-			return nil
-		}
-		rt, _ := stripNonNull(typed.GetInferredType())
-		if mod, ok := rt.(*Type); ok {
-			why = sealedMember(mod, t.Field.Name)
-		}
-	}
-	if why == "" {
-		return nil
-	}
-	return NewInferError(fmt.Errorf("cannot assign to %s: %s", strings.TrimSpace(Format(r.Target)), why), r)
 }
 
 // withArticle puts "a" or "an" before word, by how it's spoken: a single

@@ -1,7 +1,7 @@
-# A generic type's method whose signature goes against the type's declared
-# variance is sealed: it can't be reassigned, so the type's own code is what
-# runs, and that code can't tell a Handler[Cat!] seen as a Handler[Animal!]
-# from a Handler[Animal!].
+# A generic type's method may use the type's parameters any way it likes,
+# whatever variance they are declared with: methods are fixed, so the type's own
+# code is what runs, and that code can't tell a Handler[Cat!] seen as a
+# Handler[Animal!] from a Handler[Animal!].
 
 interface Animal {
   name: String!
@@ -19,18 +19,18 @@ type Event {
   key: String!
 }
 
-# decode only produces an m, so it stays assignable; decoding takes one (as
-# its block's result) and is sealed. It builds a new Handler by assigning
-# decode on its own copy.
+# decode only produces an m, so it can be a field; decoding takes one (as its
+# block's result), so it has to be a method. It builds a new Handler by
+# assigning decode on its own copy.
 type Handler[+m] {
-  decode(e: Event!): m { raise "no decoder" }
+  &decode(e: Event!): m = { raise "no decoder" }
 
   decoding(&f(e: Event!): m): Handler[m]! {
     self.decode = &f
     self
   }
 
-  # Takes an m outright: sealed too.
+  # Takes an m outright.
   pair(x: m): [m]! { [x, x] }
 }
 
@@ -46,7 +46,7 @@ let blankDecoded = { blank.decode(Event("x")).name } rescue {
 }
 assert { blankDecoded == "no decoder" }
 
-# Upcast, then call a sealed method with a wider argument: it runs the
+# Upcast, then call a method with a wider argument: it runs the
 # type's own code, which only builds a new value.
 let animalHandler: Handler[Animal!]! = catHandler
 let dogHandler = animalHandler.decoding { e => Dog(e.key) }
@@ -56,7 +56,7 @@ assert { animalHandler.pair(Dog("fido")).map { a => a!.name } == ["fido", "fido"
 # ...and the narrower value is untouched.
 assert { catHandler.decode(Event("felix")).name == "felix" }
 
-# The unsealed member can still be assigned, from outside too.
+# The field can be assigned, from outside too.
 let fromOutside = {
   let h: Handler[Animal!]! = catHandler
   let decodeDog(e: Event!): Dog! { Dog("d:" + e.key) }
@@ -138,10 +138,9 @@ assert { described == ["add 1", "toggle 1"] }
 let asMsgs: [Handler[Msg!]!]! = mixed
 assert { asMsgs.length == 2 }
 
-# The mirror: a contravariant type's method that produces its parameter is
-# sealed.
+# The mirror: a contravariant type's method may produce its parameter.
 type Sink[-a] {
-  take(x: a): String! { "took" }
+  &take(x: a): String! = { "took" }
 
   echo(x: a): a { x }
 }
@@ -151,18 +150,4 @@ let catSink: Sink[Cat!]! = animalSink
 assert { catSink.echo(Cat("e")).name == "e" }
 assert { catSink.take(Cat("t")) == "took" }
 
-# Without declared variance nothing is sealed: an invariant type's methods
-# can be assigned as before.
-type Plain[a] {
-  put(x: a): String! { "original" }
-}
-
-let replaced = {
-  let p: Plain[Int!]! = Plain
-  let other(x: Int!): String! { "other ${x}" }
-  p.put = &other
-  p
-}
-assert { replaced.put(1) == "other 1" }
-
-print("sealing ok")
+print("variance of methods ok")

@@ -1,0 +1,26 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use Cmd[Loaded!]! as Cmd[Saved!]!: its type argument m is Loaded!, which is no Saved!, and Cmd is covariant in m: only Saved! or a subtype of it will do
+  [2m[34m--> errors/block_field_unrelated.dang:20:29[0m
+ [2m    |[0m
+ [2m 18 | let load = Cmd("load") { a => Loaded(a) }[0m
+ [2m 19 | let asMsg: Cmd[Msg!]! = load[0m
+ [2m[34m[1m 20 | [0mlet asSaved: Cmd[Saved!]! = load
+[2m                                   [31m^^^^[0m
+ [2m 21 | load.decode = { let d(answer: String!): Msg! { Loaded(answer) }; &d }[0m
+ [2m 22 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use (answer: String!): Msg! as (answer: String!): Loaded!: it returns Msg!, not Loaded!
+  [2m[34m--> errors/block_field_unrelated.dang:21:1[0m
+ [2m    |[0m
+ [2m 19 | let asMsg: Cmd[Msg!]! = load[0m
+ [2m 20 | let asSaved: Cmd[Saved!]! = load[0m
+ [2m[34m[1m 21 | [0mload.decode = { let d(answer: String!): Msg! { Loaded(answer) }; &d }
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 22 | [0m
+ [2m    |[0m
+

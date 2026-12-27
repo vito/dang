@@ -16,7 +16,7 @@ kept: Int! = chatty + 1
 # One method only calls its block, and the other keeps it (see
 # errors/block_captured_import).
 type Bell {
-  sound(n: Int!): Int! { n }
+  &sound(n: Int!): Int! = { n => n }
 
   ring(&f(n: Int!): Int!): Int! { f(1) }
 

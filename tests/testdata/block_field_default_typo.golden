@@ -1,0 +1,11 @@
+[1m[31mError:[0m syntax error: unexpected '+'
+  [2m[34m--> errors/block_field_default_typo.dang:7:15[0m
+ [2m    |[0m
+ [2m  5 |   &transform(x: Int!): Int! = { x =>[0m
+ [2m  6 |     let y = x + offset[0m
+ [2m[34m[1m  7 | [0m    let z = y +* 3
+[2m                     [31m^[0m
+ [2m  8 |     z[0m
+ [2m  9 |   }[0m
+ [2m    |[0m
+

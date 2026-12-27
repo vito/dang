@@ -10,9 +10,9 @@
 type Host {
   n: Int! = 100
 
-  hook(x: Int!): Int! { x }
+  &hook(x: Int!): Int! = { x => x }
 
-  # Naked and explicit-receiver calls of a stored function field.
+  # Naked and explicit-receiver calls of a stored callback.
   fire(x: Int!): Int! { hook(x) }
 
   fireSelf(x: Int!): Int! { self.hook(x) }
@@ -23,7 +23,7 @@ type Host {
 
   nested(&cb(x: Int!): Int!): Int! { run { x => cb(x) } }
 
-  let saved(x: Int!): Int! { x }
+  let &saved(x: Int!): Int! = { x => x }
 
   store(&cb(x: Int!): Int!): Host! { self.saved = cb; self }
 

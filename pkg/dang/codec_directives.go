@@ -282,8 +282,7 @@ func isCodecDataField(scheme *hm.Scheme) bool {
 	if !mono {
 		return false
 	}
-	_, isFn := unwrapNonNull(t).(*hm.FunctionType)
-	return !isFn
+	return fnTypeOf(t) == nil
 }
 
 // isNullableScheme reports whether a field can hold null, controlling whether

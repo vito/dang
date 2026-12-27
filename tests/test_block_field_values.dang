@@ -1,0 +1,209 @@
+# What a block field is to the rest of the language: an interface's member like a
+# method, and not data, so it's neither shown, compared, encoded nor decoded.
+interface Decodes[+m] {
+  event: String!
+
+  decode(e: String!): m
+}
+
+type Handler[+m] implements Decodes[m] {
+  event: String!
+
+  &decode(e: String!): m
+}
+
+type Lengths implements Decodes[Int!] {
+  event: String! = "length"
+
+  decode(e: String!): Int! { e.length }
+}
+
+type Sizes implements Decodes[Int!] {
+  event: String! = "size"
+
+  &decode(e: String!): Int! = { e => e.length * 10 }
+}
+
+let all: [Decodes[Int!]!]! = [Handler("h") { e => 1 }, Lengths, Sizes, Sizes { e => 7 }]
+assert { all.map { d => d.decode("abc") } == [1, 3, 30, 7] }
+assert { all.map { d => d.decode(e: "abc") } == [1, 3, 30, 7] }
+let refs = all.map { d => &d.decode }
+assert { refs.map { decode => decode("ab") } == [1, 2, 20, 7] }
+
+# A field declared out of the interface's order, or taking more that has a
+# default, is matched as a method is, by structure too.
+interface Pads {
+  pad(text: String!, width: Int!): String!
+}
+
+type Padder implements Pads {
+  &pad(width: Int!, text: String!, fill: String = null): String! = { width, text, fill =>
+    text + (fill ?? "-") + "${width}"
+  }
+}
+
+let pads: Pads! = Padder
+assert { [pads.pad("a", 1), pads.pad(width: 2, text: "b"), Padder.pad(3, "c", "+")] == ["a-1", "b-2", "c+3"] }
+
+type Hook {
+  name: String!
+
+  &on(n: Int!): Int! = { n => n }
+
+  let &secret: Int! = { 1 }
+
+  &optional: String! = null
+
+  size: Int! = 0
+}
+
+let hook = Hook("h", on: { n => n + 1 })
+let withRef = Hook("h", on: &hook.on) { "set" }
+assert { toString(hook) == "Hook(name: \"h\", size: 0)" }
+assert { toString(withRef) == toString(hook) }
+assert { JSON.encode(hook) == JSON.encode({{name: "h", size: 0}}) }
+assert { JSON.encode(withRef) == JSON.encode(hook) }
+assert { YAML.encode(withRef) == YAML.encode(hook) }
+
+# Equal is as far as the data goes, as for a type's other functions.
+assert { hook == Hook("h") and hook == withRef }
+assert { hook != Hook("i") }
+
+# Data has no functions: what it's decoded as has its defaults.
+let decoded: Hook! = JSON.decode("{\"name\": \"d\", \"size\": 3}")
+assert { [decoded.on(5), decoded.size] == [5, 3] }
+assert { &decoded.optional == null }
+
+# A type whose block field has no default can't be decoded.
+let undecodable = {
+  let h: Handler[Int!]! = JSON.decode("{\"event\": \"click\"}")
+  h.event
+} rescue {
+  e: Error! => "raised"
+}
+assert { undecodable == "raised" }
+let matched = case (JSON.decode("{\"event\": \"click\"}")) {
+  h: Handler[Int!]! => "handler"
+  s: Sizes! => "sizes"
+  else => "neither"
+}
+assert { matched == "sizes" }
+
+# Nor when it isn't the last one, so isn't the trailing block, whatever the data
+# has under its name, and wherever the value is.
+type Step {
+  name: String!
+
+  &decode(r: String!): Int!
+
+  &label: String! = { "step ${name}" }
+}
+
+let whyNot(json: String!): String! {
+  {
+    let step: Step! = JSON.decode(json)
+    step.name
+  } rescue {
+    e: Error! => e.message
+  }
+}
+
+assert { whyNot("{\"name\": \"a\"}") == "step.decode: missing required block" }
+assert { whyNot("{\"name\": \"a\", \"decode\": null}") == "step.decode: missing required block" }
+let steps = {
+  let all: [Step!]! = JSON.decode("[{\"name\": \"a\"}]")
+  all.length
+} rescue {
+  e: Error! => -1
+}
+assert { steps == -1 }
+let step = case (JSON.decode("{\"name\": \"a\"}")) {
+  s: Step! => "step"
+  else => "none"
+}
+assert { step == "none" }
+
+# new()'s blocks are no different.
+type Built {
+  name: String!
+
+  &decode(r: String!): Int!
+
+  new(
+    name: String!,
+    &decode(r: String!): Int!,
+    &log(s: String!): String! = { s => s },
+  ) {
+    self.name = log(name)
+    self.decode = &decode
+    self
+  }
+}
+
+let built = {
+  let b: Built! = JSON.decode("{\"name\": \"a\"}")
+  b.name
+} rescue {
+  e: Error! => e.message
+}
+assert { built == "b.decode: missing required block" }
+
+# A plain field may hold a function too, in an instance made for one.
+type Held[a] {
+  value: a
+}
+
+let heldAs(json: String!): String! {
+  let held = Held(&hook.on)
+  let outcome = {
+    held = JSON.decode(json)
+    "decoded"
+  } rescue {
+    e: Error! => e.message
+  }
+  outcome
+}
+
+assert { heldAs("{}") == "held.value: missing required field" }
+assert { heldAs("{\"value\": null}") == "held.value: null is not allowed for (n: Int!): Int!" }
+
+# With defaults for them all, a key named like one is as unknown as a method's.
+type Shown {
+  name: String!
+
+  &label: String! = { "shown ${name}" }
+
+  &note: String! = null
+
+  &last(n: Int!): Int! = { n => n }
+}
+
+let withKeys = "{\"name\": \"a\", \"label\": 1, \"note\": \"x\", \"last\": null}"
+let shown: Shown! = JSON.decode(withKeys)
+assert { [shown.label, shown.note ?? "none", "${shown.last(3)}"] == ["shown a", "none", "3"] }
+let strictly = {
+  let s: Shown! = JSON.decode(withKeys, strict: true)
+  s.name
+} rescue {
+  e: Error! => e.message
+}
+assert {
+  strictly == "s: field label not found\ns: field last not found\ns: field note not found"
+}
+let shownMatch = case (JSON.decode(withKeys)) {
+  s: Shown! => s.label
+  else => "none"
+}
+assert { shownMatch == "shown a" }
+let strictMatch = case (JSON.decode(withKeys, strict: true)) {
+  s: Shown! => s.label
+  else => "none"
+}
+assert { strictMatch == "none" }
+
+# A type with a block field isn't a value to be ordered or a key, but one made of
+# data is sorted by that.
+assert { [Hook("b"), Hook("a")].sortBy { h => h.name }.map { h => h.name } == ["a", "b"] }
+
+# It's selected like any member.
+assert { hook.{{name, size}}.name == "h" }

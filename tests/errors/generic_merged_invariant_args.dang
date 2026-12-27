@@ -17,7 +17,7 @@ type Dog implements Animal {
 type Sink[a] {
   label: String!
 
-  take(x: a!): String! { "none" }
+  &take(x: a!): String!
 }
 
 let barks(d: Dog!): String! { d.bark }
@@ -25,9 +25,8 @@ let barks(d: Dog!): String! { d.bark }
 let feed[b](x: Sink[b]!, y: Sink[b]!, v: b!): String! { x.take(v) }
 
 let go: String! {
-  let dogs: Sink[Dog!]! = Sink("dogs")
-  dogs.take = &barks
-  let animals: Sink[Animal!]! = Sink("animals")
+  let dogs: Sink[Dog!]! = Sink("dogs", take: &barks)
+  let animals: Sink[Animal!]! = Sink("animals") { "none" }
   feed(dogs, animals, Cat("c"))
 }
 

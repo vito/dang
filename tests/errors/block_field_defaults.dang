@@ -1,0 +1,35 @@
+# A block field's default is made while the object is built, so sees the fields as
+# they are then: not self, nor the type's methods, whose objects aren't there yet.
+# It is kept like any other, and has to be what the field says.
+let total = 0
+
+type Log {
+  msg: String!
+}
+
+type Gauge {
+  level: Int! = 1
+
+  read(x: Int!): Int! { level + x }
+
+  &viaMethod(x: Int!): Int! = { x => read(x) }
+
+  &viaSelf(x: Int!): Int! = { x => self.level + x }
+
+  &writes(x: Int!): Int! = { x => level += x }
+
+  &writesTotal(x: Int!): Int! = { x => total += x }
+
+  &emits(x: Int!): Int! = { x =>
+    emit Log("x")
+    x
+  }
+
+  &returns(x: Int!): Int! = { x => return x }
+
+  &wrongType(x: Int!): Int! = { x => "${x}" }
+
+  &tooMany(x: Int!): Int! = { x, y => x }
+
+  &crossed(a: Int!, b: Int!): Int! = { b, a => a }
+}
