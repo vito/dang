@@ -213,9 +213,9 @@ func notCallableError(callee Node, t hm.Type) error {
 // call's own checks fails with the pinned signature (an argument not
 // fitting its parameter, the block's result not fitting), it is checked
 // again as if nothing were expected. A failure inside an argument or the
-// block's body is reported as found, in terms of the pinned types: the
-// call couldn't have fit the type expected of it anyway (see
-// pinToExpected).
+// block's body is reported as found, in terms of the pinned types. (Where
+// the result's type varies, the call might have fit without them: see
+// pinToExpected.)
 func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fresher, ft *hm.FunctionType) (hm.Type, error) {
 	ft = instantiateCallee(ft)
 	if pinned := c.pinToExpected(ctx, ft); pinned != nil {
@@ -234,12 +234,20 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 // type expected of the call binds in its result, or nil when there are none.
 //
 // Only variables the result holds as a generic type's arguments are pinned
-// (`m` in `Handler[m]!`, not `a` in a bare `a`): arguments are invariant,
-// so a result fits the type expected only when those variables are exactly
-// what it binds them to, and checking the arguments with them pinned
-// rejects nothing that checking them unpinned would then accept. A bare
-// `a` may be any subtype of what is expected (`unbox(Box(Toggle(1)))` as a
-// Msg!), so it is left to the arguments.
+// (`m` in `Handler[m]!`, not `a` in a bare `a`). Where the type is invariant
+// in them, a result fits the type expected only when those variables are
+// exactly what it binds them to. A bare `a` may be any subtype of what is
+// expected (`unbox(Box(Toggle(1)))` as a Msg!), so it is left to the
+// arguments.
+//
+// Where the type varies, a narrower argument would fit too, and the
+// variables are pinned all the same: it is what gives a call the expected
+// type when its arguments don't say, or say less (`mk(1)` as a Box[Int]!).
+// But a block then takes the wider type. With
+// `build[a](v: a, &f(x: a): String!): Box[a]!` and a covariant Box, the
+// block of `build(cat) { c => c.meow }` gets a Pet! where a Box[Pet!]! is
+// expected, and a Cat! where nothing is. The block's body failing isn't
+// tried again without the pin (see inferCall).
 func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.FunctionType {
 	pinned := c.pinResultToExpected(ctx, ft)
 	// Where the callee's declared emits go pins their type arguments the
@@ -420,7 +428,6 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	// inferred from all arguments order-independently (e.g. (Int!, null) for
 	// (a, a) becomes Int). The final substitutions are then available before we
 	// infer a block arg, which may depend on those type variables.
-	var argSubs hm.Subs
 	if err := c.findBlockByName(ft); err != nil {
 		return nil, err
 	}
@@ -433,8 +440,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	// pinned.
 	var namedBlocks []int
 	var callbacks []callbackEffect
-	var fits []argFit
-	var joinErr error
+	var fits []*argFit
 	for i, arg := range c.Args {
 		k := c.getArgumentKey(arg, argMapping, i)
 		if block, err := c.namedBlockArg(arg.Value, argRecord, k); err != nil {
@@ -455,44 +461,22 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		if scheme, has := argRecord.SchemeOf(k); has {
 			paramType, _ := scheme.Type()
 			co, _ := coerced.(*Coerce)
-			fits = append(fits, argFit{key: k, value: uncoerced(arg.Value), have: argType, want: paramType, coerce: co, subs: subs})
+			at := slices.IndexFunc(argRecord.Fields, func(f Keyed[*hm.Scheme]) bool { return f.Key == k })
+			fits = append(fits, &argFit{at: at, key: k, value: uncoerced(arg.Value), have: argType, want: paramType, coerce: co, subs: subs})
 		}
 		c.Args[i].Value = coerced
-		if subs != nil && joinErr == nil {
-			if argSubs == nil {
-				argSubs = subs
-			} else if joined, err := argSubs.Compose(subs); err != nil {
-				joinErr = NewInferError(err, arg.Value)
-			} else {
-				argSubs = joined
-			}
-		}
 	}
 
 	// Merging widens a variable two arguments bind differently to a common
 	// supertype, which only an argument producing into the variable takes:
 	// every argument must fit the signature the arguments make together
-	// (see settleArgs). Two that have no common supertype may still have a
+	// (see argGroup.settle). Two that have no common supertype may still have a
 	// common subtype both take (a function of Animals and one of Pets).
-	if joinErr != nil {
-		solved, misfit := solveArgs(fits)
-		if misfit != nil {
-			solved, misfit = reinferMisfits(ctx, env, fresh, fits, misfit, nil)
-		}
-		if misfit != nil {
-			return nil, pin.fail(joinErr)
-		}
-		argSubs = solved
-	} else if len(argSubs) > 0 {
-		settled, misfit := settleArgs(fits, argSubs)
-		if misfit != nil {
-			settled, misfit = reinferMisfits(ctx, env, fresh, fits, misfit, argSubs)
-		}
-		if misfit != nil {
-			return nil, pin.fail(misfit.inferError())
-		}
-		argSubs = settled
+	settled, err := settleArgs(ctx, env, fresh, fits)
+	if err != nil {
+		return nil, pin.fail(err)
 	}
+	argSubs := settled.subs
 
 	// Which arguments a call must pass is up to the callee's declaration,
 	// not to what the given ones make of its variables. It is reported once
@@ -511,6 +495,8 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	// Apply argument substitutions to the function type before inferring the
 	// block arg, so that type variables resolved from arguments (like 'b' from
 	// reduce's initial arg) are concrete in the block's expected param types.
+	// Blocks don't change what those are, only decide the ones that are left.
+	declared, declaredArgs := ft, argRecord
 	if argSubs != nil {
 		ft = ft.Apply(argSubs).(*hm.FunctionType)
 		// Blocks passed by name see those too.
@@ -537,6 +523,9 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 				}
 				err = fmt.Errorf("argument %q: %w", k, err)
 				if misfit {
+					scheme, _ := declaredArgs.SchemeOf(k)
+					want, _ := scheme.Type()
+					settled.explainBlock(err, block, fnTypeOf(want))
 					err = pin.fail(err)
 				}
 				return nil, err
@@ -583,6 +572,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 			}
 			err = fmt.Errorf("block argument: %w", err)
 			if misfit {
+				settled.explainBlock(err, c.BlockArg, declared.Block())
 				err = pin.fail(err)
 			}
 			return nil, err
@@ -624,7 +614,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	// A function passed for a parameter and the parameter need not have
 	// the same type. Keep what checking the whole call decided of both: a
 	// pair(a, a) passed for (String!, String) takes two nullable Strings.
-	settled := func(t hm.Type) hm.Type {
+	final := func(t hm.Type) hm.Type {
 		t, _ = applyTouched(t, argSubs)
 		t, _ = applyTouched(t, blockArgSubs)
 		t, _ = applyTouched(t, open)
@@ -634,8 +624,8 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		if fit.coerce == nil || !holdsFnType(fit.have) {
 			continue
 		}
-		have := settled(fit.have)
-		handsOff(fit.coerce, have, settled(fit.want))
+		have := final(fit.have)
+		handsOff(fit.coerce, have, final(fit.want))
 		// The slot itself might have no numeric bound. Check the
 		// implementation at the handoff while it is still visible.
 		if fn := fnTypeOf(fit.have); fn != nil && fnTypeOf(fit.want) != nil {
@@ -4573,8 +4563,10 @@ type BlockArg struct {
 	toDang bool
 
 	// resultMisfit is set when Infer fails because the body's result (or a
-	// `continue` value) doesn't fit ExpectedReturnType.
+	// `continue` value) doesn't fit ExpectedReturnType, and gives is what
+	// that result is.
 	resultMisfit bool
+	gives        hm.Type
 
 	// resultHint, when ExpectedReturnType is still unknown, is what the
 	// type expected of the call taking the block says of its result: the
@@ -4827,7 +4819,7 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		fr.toDang = b.toDang
 		fr.entryBreak = currentInferBreakTarget(ctx)
 		bodyCtx = withBlockResult(bodyCtx, newEnv, b.BodyNode, b.ExpectedReturnType)
-		b.resultMisfit = false
+		b.resultMisfit, b.gives = false, nil
 		// A block whose value is declared a GraphQL.Query describes one:
 		// its body is the data selected, not the Query (see
 		// query_block.go). One whose value is declared a GraphQL.Mutation
@@ -4884,7 +4876,7 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 		// plus any `continue value` results targeting this invocation.
 		if b.ExpectedReturnType != nil {
 			// Any failure from here on is the result not fitting.
-			b.resultMisfit = true
+			b.resultMisfit, b.gives = true, bodyType
 			if _, expectedNonNull := b.ExpectedReturnType.(hm.NonNullType); expectedNonNull {
 				for _, cont := range continues {
 					if !cont.HasValue {
@@ -4933,7 +4925,7 @@ func (b *BlockArg) inferOnce(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 				)
 			}
 			bodyType = bodyType.Apply(subs).(hm.Type)
-			b.resultMisfit = false
+			b.resultMisfit, b.gives = false, nil
 		}
 
 		// Build the function type

@@ -1,4 +1,4 @@
-[1m[31mError:[0m cannot use Cell! as Slot[ShapeB!]!: it is a Slot[ShapeA!], and its type argument t is ShapeA!, not ShapeB!, and a generic type's arguments must match exactly
+[1m[31mError:[0m cannot use Cell! as Slot[ShapeB!]!: it is a Slot[ShapeA!], and its type argument t is ShapeA!, which is no ShapeB!, and Slot is covariant in t: only ShapeB! or a subtype of it will do
   [2m[34m--> errors/fragment_inherited_records_differ.dang:35:46[0m
  [2m    |[0m
  [2m 33 | let cell: Cell! { Cell(Row.{{...ShapeA}}) }[0m

@@ -1,0 +1,19 @@
+type Logger[a] {
+  &log(x: a): String!
+}
+
+type Box[a] {
+  value: a
+}
+
+let countOf(xs: [Int!]!): Int! { xs.length }
+
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}

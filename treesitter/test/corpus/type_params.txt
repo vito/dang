@@ -66,7 +66,7 @@ sortBy[a, k: Ordered](xs: [a!]!): [a!]! {
 Type with variance-marked type parameters
 ================================================================================
 
-type Step[+s, -m, a] {
+type Step[+s, -m, =t, a] {
   app: s
 }
 
@@ -81,6 +81,11 @@ type Step[+s, -m, a] {
           (word_token)))
       (type_param_list
         (immediate_bracket)
+        (type_param
+          (variance_mark)
+          (word_token))
+        (sep
+          (comma_token))
         (type_param
           (variance_mark)
           (word_token))

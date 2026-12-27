@@ -1,0 +1,29 @@
+# A handler can't take one instance of an invariant type for another.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Ask[=a] {
+  about: a
+}
+
+asks: String! emits Ask[Pet!]! {
+  emit (Ask(Dog("rex")) :: Ask[Pet!]!)
+  "asked"
+}
+
+let handled: String! {
+  asks handle {
+    a: Ask[Cat!]! => { print(a.about.meow) }
+  }
+}

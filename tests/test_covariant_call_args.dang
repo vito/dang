@@ -1,0 +1,71 @@
+# Inferring a call's type variables from arguments of covariant and
+# contravariant types. A generic type's argument says exactly what a variable is
+# when the others fit that, so passing a Box[String!] beside a String! doesn't
+# make the result nullable.
+
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Box[+a] {
+  value: a
+}
+
+fromBox[a](x: a!, b: Box[a]!): [a]! { [b.value] }
+
+assert {
+  case (fromBox("hi", Box("ok"))) {
+    s: [String!]! => true
+    else => false
+  }
+}
+
+keep[b](box: Box[b]!, v: b!): Box[b]! { box }
+
+let cats: Box[Cat!]! = Box(Cat("tom"))
+
+# With no type expected of it, and with one.
+let kept = keep(cats, Cat("two"))
+let keptCats: Box[Cat!]! = kept
+let expected: Box[Cat!]! = keep(cats, Cat("two"))
+assert { [keptCats.value.meow, expected.value.meow] == ["meow", "meow"] }
+
+# A nullable box stays one.
+let nullable: Box[String]! = Box("ok")
+assert {
+  case (fromBox("hi", nullable)) {
+    s: [String!]! => false
+    else => true
+  }
+}
+
+# When another argument doesn't fit the box as it is, the box widens to take it.
+let withDog: [Pet]! = fromBox(Dog("rex"), cats)
+assert { withDog.map { p => p!.name } == ["tom"] }
+let widened: Box[Pet!]! = keep(cats, Dog("rex"))
+assert { widened.value.name == "tom" }
+
+# What only takes a type bounds it from above: these meet at Cat.
+type Sink[-a] {
+  &take(x: a): String!
+}
+
+let petSink: Sink[Pet!]! = Sink { p => p.name }
+let catSink: Sink[Cat!]! = Sink { c => c.meow }
+
+giveBoth[a](s: Sink[a]!, t: Sink[a]!, x: a!): [String!]! { [s.take(x), t.take(x)] }
+
+assert { giveBoth(petSink, catSink, Cat("tom")) == ["tom", "meow"] }
+assert { giveBoth(catSink, petSink, Cat("tom")) == ["meow", "tom"] }
+
+print("covariant call arguments ok")

@@ -13,6 +13,8 @@ union Msg = Add | Toggle
 # Invariant in m: an H[Add!] is no H[Msg!].
 type H[m] {
   msg: m
+
+  &update(msg: m): m = { m => m }
 }
 
 click[m](msg: m): H[m]! {

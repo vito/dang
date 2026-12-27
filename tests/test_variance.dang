@@ -1,5 +1,6 @@
-# Declared variance: a generic type's parameter marked + is covariant, one
-# marked - contravariant, and a bare one invariant.
+# Declared variance: a generic type's parameter marked + is covariant, and one
+# marked - contravariant. How a bare one varies follows from the type's fields
+# (see test_inferred_variance.dang).
 
 interface Animal {
   name: String!
@@ -76,7 +77,7 @@ let catSink: Sink[Cat!]! = anySink
 assert { catSink.take(Cat("felix")) == "took felix" }
 assert { catSink.takeFrom { Cat("kit") } == "took kit" }
 
-# Both at once, and a parameter that stays invariant.
+# Both at once, beside a parameter without a mark.
 type Fn[-a, +b, c] {
   tag: c
 
@@ -165,6 +166,9 @@ assert { animalChain.rest!.head.name == "two" }
 # parameter's parameter.
 type Cell[a] {
   value: a
+
+  # Taking an a as well, a Cell is invariant.
+  &accepts(x: a): Boolean! = { true }
 }
 
 let pairOf[a](x: a!, y: a!): [a!]! { [x, y] }

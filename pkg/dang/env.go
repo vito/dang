@@ -359,9 +359,12 @@ type Type struct {
 	// paramOwners say whose typeParams are, for as long as the type is
 	// held (see noteRigidOwner).
 	paramOwners []*rigidOwner
-	// variances are a generic type's parameters' declared variances (see
-	// variance.go), nil when all are invariant.
+	// variances are a generic type's parameters' variances, declared or
+	// inferred (see variance.go), nil when all are invariant.
 	variances []hm.Variance
+	// inference is how the variances of the parameters without a mark are
+	// inferred, nil when all have one (see variance_infer.go).
+	inference *varianceInference
 	// methods are an object or scalar type's members declared as methods
 	// (with a body), or a meta-type's static ones, as opposed to fields,
 	// whatever their types. They are the type's own code, so can't be

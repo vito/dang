@@ -2,6 +2,8 @@
 # emits; two instances of an invariant type have no one type to take.
 type Box[m] {
   v: m
+
+  &accepts(x: m): Boolean! = { true }
 }
 
 type A {}

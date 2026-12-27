@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -190,6 +191,40 @@ func TestReplKeepsLinkedWeakVariables(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.enter(`xs += ["s"]`)
 	require.ErrorContains(t, err, "cannot use [String!]! as [Int!]!")
+}
+
+// A call's block pins what an earlier entry left unknown to what the call's
+// arguments settled on, the same as within one entry.
+func TestReplBlockPinsEarlierEntries(t *testing.T) {
+	const decls = "type Box[a] { value: a }\n" +
+		"let box: Box[String]! = Box(\"ok\")\n" +
+		"seen[a](b: Box[a]!, x: a!, &d(v: a): a): a { d(x) }"
+	for _, entries := range [][]string{
+		{"let log = []", `seen(box, "hi") { v => log += [v]; null }`, "log += [null]", "log"},
+		{"let r = {{xs: []}}", `seen(box, "hi") { v => r.xs += [v]; null }`, "r.xs += [null]", "r.xs"},
+	} {
+		for _, entries := range [][]string{entries, {strings.Join(entries, "\n")}} {
+			s := newTestReplSession(t)
+			_, err := s.enter(decls)
+			require.NoError(t, err)
+			var last string
+			for _, entry := range entries {
+				v, err := s.enter(entry)
+				require.NoError(t, err, entry)
+				last = dang.Repr(v)
+			}
+			require.Equal(t, `["hi", null]`, last)
+		}
+	}
+
+	// Without the wider box, it is a list of Strings that are there.
+	s := newTestReplSession(t)
+	for _, entry := range []string{decls, "let log = []", `seen(Box("ok"), "hi") { v => log += [v]; v }`} {
+		_, err := s.enter(entry)
+		require.NoError(t, err, entry)
+	}
+	_, err := s.enter("log += [null]")
+	require.ErrorContains(t, err, "as [String!]!")
 }
 
 // An entry that fails to check leaves nothing it declared behind: later

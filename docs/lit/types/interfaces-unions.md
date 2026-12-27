@@ -216,8 +216,8 @@ interface Keyed { key: String! }
 type Row implements Keyed { key: ID! }
 ```
 
-These rules are for implementing members. A generic type's parameters have
-a variance of their own, which they declare (see [#declared-variance]).
+These rules are for implementing members. How a generic type varies in its
+parameters follows from its members (see [#declared-variance]).
 Generic interfaces and unions, and interface methods with type parameters,
 are in [#generic-interfaces].
 

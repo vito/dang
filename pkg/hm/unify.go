@@ -71,6 +71,17 @@ type StructuralType interface {
 	SatisfiedBy(have Type, fits func(have, want Type) (Subs, error)) bool
 }
 
+// SumType is a type whose values are its members': a host language's named
+// unions.
+type SumType interface {
+	Type
+
+	// MemberLike returns the member that is an instance of the generic type
+	// have is one of, for the union's own arguments, or nil when there is
+	// none.
+	MemberLike(have Type) Type
+}
+
 // assumptions are the pairs a structural check in progress assumes to hold
 // (see StructuralType). They live on the stack of one check, so concurrent
 // checks never see each other's.
@@ -261,6 +272,15 @@ func assignableAssuming(have, want Type, allowCoercion bool, assumed *assumption
 		}
 	}
 
+	// A supertype says which instance of a generic union have's own arguments
+	// make it a member of. A union takes whatever its member takes, though,
+	// and where the member varies, that is have for other arguments too.
+	if sum, ok := want.(SumType); ok {
+		if member := sum.MemberLike(have); member != nil {
+			return assignableAssuming(have, member, allowCoercion, assumed)
+		}
+	}
+
 	// A structural type takes a value of any type with its shape. This is a
 	// question about have, never a constraint on it: whatever the check
 	// binds is dropped.
@@ -344,8 +364,8 @@ func (v Variance) String() string {
 	return "invariant"
 }
 
-// Mark is how the variance is written before a type parameter: `+a`, `-a`,
-// or bare `a`.
+// Mark is how the variance is declared before a type parameter: `+a`, `-a`
+// or `=a`.
 func (v Variance) Mark() string {
 	switch v {
 	case Covariant:
@@ -353,7 +373,7 @@ func (v Variance) Mark() string {
 	case Contravariant:
 		return "-"
 	}
-	return ""
+	return "="
 }
 
 // Of is the variance of a position of variance inner inside a position of

@@ -1,0 +1,10 @@
+# What an interface's member emits goes to whoever calls it, as its result does,
+# so a contravariant parameter can't be emitted: a Source[Pet!] seen as a
+# Source[Cat!] would hand its handler a Dog.
+type Found[+a] {
+  value: a
+}
+
+interface Source[-a] {
+  search(times: Int!): Int! emits Found[a]!
+}

@@ -117,10 +117,11 @@ function on its way that doesn't declare it.
 
 A row lists types by their declaration, not their name: two modules each
 declaring `type Note` declare two types. Of a generic type it lists one
-instance, and what a call emits of that type must fit it, by variance: with
-`Cmd[+m]`, a `Cmd[At!]!` goes out through `emits Cmd[Msg!]!` when `At` is a
-member of `Msg`. One that doesn't fit is an error rather than dropped, since
-the function did say it emits `Cmd`s:
+instance, and what a call emits of that type must fit it, by variance (see
+[#declared-variance]): of a `Cmd[m]` that only gives an `m`, a `Cmd[At!]!` goes
+out through `emits Cmd[Msg!]!` when `At` is a member of `Msg`. One that doesn't
+fit is an error rather than dropped, since the function did say it emits
+`Cmd`s:
 
 ```dang-failure
 type Box[a] {

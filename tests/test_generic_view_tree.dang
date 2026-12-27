@@ -71,9 +71,8 @@ counterUpdate(model: Int!, msg: CounterMsg!): Int! {
   }
 }
 
-# Type arguments are invariant, but the declared result is expected of the
-# body, so El's, Text's and On's m are CounterMsg!, and each message is
-# taken as a CounterMsg!.
+# The declared result is expected of the body, so El's, Text's and On's m are
+# CounterMsg!, and each message is taken as a CounterMsg!.
 counterView(model: Int!): Node[CounterMsg!]! {
   El("div", [
     Text(toString(model)),

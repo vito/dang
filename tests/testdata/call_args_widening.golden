@@ -1,0 +1,339 @@
+26 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use Logger[Cat!]! as Logger[Pet!]!: its type argument a is Cat!, of which Pet! is no subtype, and Logger is contravariant in a: only Pet! or a supertype of it will do; a is Pet! here, from arguments "x" and "y"
+  [2m[34m--> errors/call_args_widening.dang:39:47[0m
+ [2m    |[0m
+ [2m 37 | }[0m
+ [2m 38 | [0m
+ [2m[34m[1m 39 | [0mlet blamesLogger: String! { three(cats, dogs, catLogger) }
+[2m                                                     [31m^^^^^^^^^[0m
+ [2m 40 | [0m
+ [2m 41 | let inAnyOrder: String! { three(z: catLogger, y: dogs, x: cats) }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use Logger[Cat!]! as Logger[Pet!]!: its type argument a is Cat!, of which Pet! is no subtype, and Logger is contravariant in a: only Pet! or a supertype of it will do; a is Pet! here, from arguments "x" and "y"
+  [2m[34m--> errors/call_args_widening.dang:41:36[0m
+ [2m    |[0m
+ [2m 39 | let blamesLogger: String! { three(cats, dogs, catLogger) }[0m
+ [2m 40 | [0m
+ [2m[34m[1m 41 | [0mlet inAnyOrder: String! { three(z: catLogger, y: dogs, x: cats) }
+[2m                                          [31m^^^^^^^^^[0m
+ [2m 42 | [0m
+ [2m 43 | threeMarked[a](x: Marked[a]!, y: Marked[a]!, z: Logger[a]!): String! {[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use Logger[Cat!]! as Logger[Pet!]!: its type argument a is Cat!, of which Pet! is no subtype, and Logger is contravariant in a: only Pet! or a supertype of it will do; a is Pet! here, from arguments "x" and "y"
+  [2m[34m--> errors/call_args_widening.dang:51:39[0m
+ [2m    |[0m
+ [2m 49 | [0m
+ [2m 50 | let blamesLoggerMarked: String! {[0m
+ [2m[34m[1m 51 | [0m  threeMarked(markedCats, markedDogs, catLogger)
+[2m                                             [31m^^^^^^^^^[0m
+ [2m 52 | }[0m
+ [2m 53 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot use Dog! as Cat!:
+  - missing field "meow"; a is Cat! here, from argument "l"
+  [2m[34m--> errors/call_args_widening.dang:57:43[0m
+ [2m    |[0m
+ [2m 55 | logTo[a](l: Logger[a]!, x: a!): String! { l.log(x) }[0m
+ [2m 56 | [0m
+ [2m[34m[1m 57 | [0mlet blamesDog: String! { logTo(catLogger, Dog("rex")) }
+[2m                                                 [31m^^^^^^^^^^[0m
+ [2m 58 | [0m
+ [2m 59 | # Whichever of the two is passed first, a logger of Dogs can't log a Cat.[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot use Logger[Dog!]! as Logger[Cat!]!: its type argument a is Dog!, of which Cat! is no subtype, and Logger is contravariant in a: only Cat! or a supertype of it will do; a is Cat! here, from argument "b"
+  [2m[34m--> errors/call_args_widening.dang:64:43[0m
+ [2m    |[0m
+ [2m 62 | let dogLogger: Logger[Dog!]! = Logger { d => d.name }[0m
+ [2m 63 | [0m
+ [2m[34m[1m 64 | [0mlet boxFirst: [Pet]! { logged(b: cats, l: dogLogger) }
+[2m                                                 [31m^^^^^^^^^[0m
+ [2m 65 | [0m
+ [2m 66 | let loggerFirst: [Pet]! { logged(l: dogLogger, b: cats) }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot use Logger[Dog!]! as Logger[Cat!]!: its type argument a is Dog!, of which Cat! is no subtype, and Logger is contravariant in a: only Cat! or a supertype of it will do; a is Cat! here, from argument "b"
+  [2m[34m--> errors/call_args_widening.dang:66:37[0m
+ [2m    |[0m
+ [2m 64 | let boxFirst: [Pet]! { logged(b: cats, l: dogLogger) }[0m
+ [2m 65 | [0m
+ [2m[34m[1m 66 | [0mlet loggerFirst: [Pet]! { logged(l: dogLogger, b: cats) }
+[2m                                           [31m^^^^^^^^^[0m
+ [2m 67 | [0m
+ [2m 68 | type MarkedLogger[-a] {[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot use MarkedLogger[Dog!]! as MarkedLogger[Cat!]!: its type argument a is Dog!, of which Cat! is no subtype, and MarkedLogger is contravariant in a: only Cat! or a supertype of it will do; a is Cat! here, from argument "b"
+  [2m[34m--> errors/call_args_widening.dang:76:58[0m
+ [2m    |[0m
+ [2m 74 | let markedDogLogger: MarkedLogger[Dog!]! = MarkedLogger { d => d.name }[0m
+ [2m 75 | [0m
+ [2m[34m[1m 76 | [0mlet markedFirst: [Pet]! { loggedMarked(b: markedCats, l: markedDogLogger) }
+[2m                                                                [31m^^^^^^^^^^^^^^^[0m
+ [2m 77 | [0m
+ [2m 78 | let markedLast: [Pet]! { loggedMarked(l: markedDogLogger, b: markedCats) }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m cannot use MarkedLogger[Dog!]! as MarkedLogger[Cat!]!: its type argument a is Dog!, of which Cat! is no subtype, and MarkedLogger is contravariant in a: only Cat! or a supertype of it will do; a is Cat! here, from argument "b"
+  [2m[34m--> errors/call_args_widening.dang:78:42[0m
+ [2m    |[0m
+ [2m 76 | let markedFirst: [Pet]! { loggedMarked(b: markedCats, l: markedDogLogger) }[0m
+ [2m 77 | [0m
+ [2m[34m[1m 78 | [0mlet markedLast: [Pet]! { loggedMarked(l: markedDogLogger, b: markedCats) }
+[2m                                                [31m^^^^^^^^^^^^^^^[0m
+ [2m 79 | [0m
+ [2m 80 | # A block can't widen what the arguments settled on. Where one could be passed[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m block argument body may be null (a?), but must not be: supply a default with ??; a is String! here, from argument "b"; to allow that, pass "b" as a Box[String]!
+  [2m[34m--> errors/call_args_widening.dang:84:44[0m
+ [2m    |[0m
+ [2m 82 | orElse[a](b: Box[a]!, x: a!, &d: a): a { d }[0m
+ [2m 83 | [0m
+ [2m[34m[1m 84 | [0mlet none: String { orElse(Box("ok"), "hi") { null } }
+[2m                                                  [31m^^^^^^^^[0m
+ [2m 85 | [0m
+ [2m 86 | let named: String { orElse(Box("ok"), "hi", d: { null }) }[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m block argument body may be null (b?), but must not be: supply a default with ??; a is String! here, from argument "b"; to allow that, pass "b" as a Box[String]!
+  [2m[34m--> errors/call_args_widening.dang:86:48[0m
+ [2m    |[0m
+ [2m 84 | let none: String { orElse(Box("ok"), "hi") { null } }[0m
+ [2m 85 | [0m
+ [2m[34m[1m 86 | [0mlet named: String { orElse(Box("ok"), "hi", d: { null }) }
+[2m                                                      [31m^^^^^^^^[0m
+ [2m 87 | [0m
+ [2m 88 | let dog: Pet { orElse(cats, Cat("c")) { Dog("d") } }[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m block argument body has type Dog! but expected type Cat!; a is Cat! here, from argument "b"; to allow that, pass "b" as a Box[Pet!]!
+  [2m[34m--> errors/call_args_widening.dang:88:39[0m
+ [2m    |[0m
+ [2m 86 | let named: String { orElse(Box("ok"), "hi", d: { null }) }[0m
+ [2m 87 | [0m
+ [2m[34m[1m 88 | [0mlet dog: Pet { orElse(cats, Cat("c")) { Dog("d") } }
+[2m                                             [31m^^^^^^^^^^^^[0m
+ [2m 89 | [0m
+ [2m 90 | orElseMarked[a](b: Marked[a]!, x: a!, &d: a): a { d }[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m block argument body may be null (c?), but must not be: supply a default with ??; a is String! here, from argument "b"; to allow that, pass "b" as a Marked[String]!
+  [2m[34m--> errors/call_args_widening.dang:92:59[0m
+ [2m    |[0m
+ [2m 90 | orElseMarked[a](b: Marked[a]!, x: a!, &d: a): a { d }[0m
+ [2m 91 | [0m
+ [2m[34m[1m 92 | [0mlet noneMarked: String { orElseMarked(Marked("ok"), "hi") { null } }
+[2m                                                                 [31m^^^^^^^^[0m
+ [2m 93 | [0m
+ [2m 94 | # It is no different without a plain `x: a!`, or with several boxes.[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m block argument body may be null (d?), but must not be: supply a default with ??; a is String! here, from argument "b"; to allow that, pass "b" as a Box[String]!
+  [2m[34m--> errors/call_args_widening.dang:97:39[0m
+ [2m    |[0m
+ [2m 95 | swap[a](b: Box[a]!, &with: a): a { with }[0m
+ [2m 96 | [0m
+ [2m[34m[1m 97 | [0mlet swapped: String { swap(Box("ok")) { null } }
+[2m                                             [31m^^^^^^^^[0m
+ [2m 98 | [0m
+ [2m 99 | swapEither[a](b: Box[a]!, c: Box[a]!, &with: a): a { with }[0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m block argument body may be null (e?), but must not be: supply a default with ??; a is String! here, from arguments "b" and "c"; to allow that, pass "b" as a Box[String]!
+  [2m[34m--> errors/call_args_widening.dang:101:62[0m
+ [2m    |[0m
+ [2m 99 | swapEither[a](b: Box[a]!, c: Box[a]!, &with: a): a { with }[0m
+ [2m100 | [0m
+ [2m[34m[1m101 | [0mlet swappedEither: String { swapEither(Box("ok"), Box("ko")) { null } }
+[2m                                                                    [31m^^^^^^^^[0m
+ [2m102 | [0m
+ [2m103 | # Nothing takes a String and an Int.[0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m block argument body has type Int! but expected type String!; a is String! here, from argument "b"
+  [2m[34m--> errors/call_args_widening.dang:104:46[0m
+ [2m    |[0m
+ [2m102 | [0m
+ [2m103 | # Nothing takes a String and an Int.[0m
+ [2m[34m[1m104 | [0mlet number: String { orElse(Box("ok"), "hi") { 1 } }
+[2m                                                    [31m^^^^^[0m
+ [2m105 | [0m
+ [2m106 | let numberMarked: String { orElseMarked(Marked("ok"), "hi") { 1 } }[0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m block argument body has type Int! but expected type String!; a is String! here, from argument "b"
+  [2m[34m--> errors/call_args_widening.dang:106:61[0m
+ [2m    |[0m
+ [2m104 | let number: String { orElse(Box("ok"), "hi") { 1 } }[0m
+ [2m105 | [0m
+ [2m[34m[1m106 | [0mlet numberMarked: String { orElseMarked(Marked("ok"), "hi") { 1 } }
+[2m                                                                   [31m^^^^^[0m
+ [2m107 | [0m
+ [2m108 | # Nor does it help where the box can't be had as another.[0m
+ [2m    |[0m
+
+
+Error 17:
+[1m[31mError:[0m block argument body may be null (f?), but must not be: supply a default with ??; a is String! here, from argument "c"
+  [2m[34m--> errors/call_args_widening.dang:119:45[0m
+ [2m    |[0m
+ [2m117 | let cell: Cell[String!]! = Cell("ok") { s => s == "ok" }[0m
+ [2m118 | [0m
+ [2m[34m[1m119 | [0mlet pinned: String { orElseCell(cell, "hi") { null } }
+[2m                                                   [31m^^^^^^^^[0m
+ [2m120 | [0m
+ [2m121 | # What a block takes is settled too.[0m
+ [2m    |[0m
+
+
+Error 18:
+[1m[31mError:[0m cannot use g? as String!
+  [2m[34m--> errors/call_args_widening.dang:130:5[0m
+ [2m    |[0m
+ [2m128 |   taking("hi", Box("ok")) { v =>[0m
+ [2m129 |     let last = v[0m
+ [2m[34m[1m130 | [0m    last = null
+[2m           [31m^^^^^^^^^^^[0m
+ [2m131 |     0[0m
+ [2m132 |   }[0m
+ [2m    |[0m
+
+
+Error 19:
+[1m[31mError:[0m cannot use [j?]! as [String!]!
+  [2m[34m--> errors/call_args_widening.dang:143:5[0m
+ [2m    |[0m
+ [2m141 |     let isNew = !log.contains(v)[0m
+ [2m142 |     let rows = log.filter { x => x != "" }[0m
+ [2m[34m[1m143 | [0m    rows += [null]
+[2m           [31m^^^^^^^^^^^^^^[0m
+ [2m144 |     v[0m
+ [2m145 |   }[0m
+ [2m    |[0m
+
+
+Error 20:
+[1m[31mError:[0m cannot use k? as String!
+  [2m[34m--> errors/call_args_widening.dang:154:7[0m
+ [2m    |[0m
+ [2m152 |     nest("hi", Box("ok"), "hi", Box("ok")) { u2 =>[0m
+ [2m153 |       let last = top[0m
+ [2m[34m[1m154 | [0m      last = null
+[2m             [31m^^^^^^^^^^^[0m
+ [2m155 |       u2[0m
+ [2m156 |     }[0m
+ [2m    |[0m
+
+
+Error 21:
+[1m[31mError:[0m block argument body may be null (l?), but must not be: supply a default with ??; a is String! here, from argument "b"; to allow that, pass "b" as a Box[String]!
+  [2m[34m--> errors/call_args_widening.dang:167:49[0m
+ [2m    |[0m
+ [2m165 | [0m
+ [2m166 | let giving: String {[0m
+ [2m[34m[1m167 | [0m  two(Box("ok"), "hi", f: { v => v.length }, g: { null })
+[2m                                                       [31m^^^^^^^^[0m
+ [2m168 | }[0m
+ [2m169 | [0m
+ [2m    |[0m
+
+
+Error 22:
+[1m[31mError:[0m block argument body may be null (m?), but must not be: supply a default with ??; a is String! here, from argument "b"; to allow that, pass "b" as a Box[String]!
+  [2m[34m--> errors/call_args_widening.dang:171:27[0m
+ [2m    |[0m
+ [2m169 | [0m
+ [2m170 | let givingFirst: String {[0m
+ [2m[34m[1m171 | [0m  two(Box("ok"), "hi", g: { null }, f: { v => v.length })
+[2m                                 [31m^^^^^^^^[0m
+ [2m172 | }[0m
+ [2m173 | [0m
+ [2m    |[0m
+
+
+Error 23:
+[1m[31mError:[0m block argument body may be null (n?), but must not be: supply a default with ??; a is String! here, from argument "b"; to allow that, pass "b" as a Box[String]!
+  [2m[34m--> errors/call_args_widening.dang:175:46[0m
+ [2m    |[0m
+ [2m173 | [0m
+ [2m174 | let givingTrailing: String {[0m
+ [2m[34m[1m175 | [0m  two(Box("ok"), "hi", f: { v => v.length }) { null }
+[2m                                                    [31m^^^^^^^^[0m
+ [2m176 | }[0m
+ [2m177 | [0m
+ [2m    |[0m
+
+
+Error 24:
+[1m[31mError:[0m field "nope" not found in String
+  [2m[34m--> errors/call_args_widening.dang:181:61[0m
+ [2m    |[0m
+ [2m179 | let box: Box[String]! = Box("ok")[0m
+ [2m180 | [0m
+ [2m[34m[1m181 | [0mlet mistake: String { two(box, "hi", g: { null }, f: { v => v.nope }) }
+[2m                                                                   [31m^^^^^^[0m
+ [2m182 | [0m
+ [2m183 | let mistakeFirst: String { two(box, "hi", f: { v => v.nope }, g: { null }) }[0m
+ [2m    |[0m
+
+
+Error 25:
+[1m[31mError:[0m field "nope" not found in String
+  [2m[34m--> errors/call_args_widening.dang:183:53[0m
+ [2m    |[0m
+ [2m181 | let mistake: String { two(box, "hi", g: { null }, f: { v => v.nope }) }[0m
+ [2m182 | [0m
+ [2m[34m[1m183 | [0mlet mistakeFirst: String { two(box, "hi", f: { v => v.nope }, g: { null }) }
+[2m                                                           [31m^^^^^^[0m
+ [2m184 | [0m
+ [2m185 | let mistakeOnly: String { seen(Box("ok"), "hi") { v => v.nope } }[0m
+ [2m    |[0m
+
+
+Error 26:
+[1m[31mError:[0m field "nope" not found in String
+  [2m[34m--> errors/call_args_widening.dang:185:56[0m
+ [2m    |[0m
+ [2m183 | let mistakeFirst: String { two(box, "hi", f: { v => v.nope }, g: { null }) }[0m
+ [2m184 | [0m
+ [2m[34m[1m185 | [0mlet mistakeOnly: String { seen(Box("ok"), "hi") { v => v.nope } }
+[2m                                                              [31m^^^^^^[0m
+ [2m186 | [0m
+ [2m    |[0m
+

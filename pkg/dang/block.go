@@ -167,6 +167,10 @@ func DeclareFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh
 		{"type names", func(errs *InferenceErrors) (hm.Type, error) {
 			return inferTypeNamesPhaseResilient(ctx, classified.Types, env, fresh, errs)
 		}},
+		{"written variances", func(errs *InferenceErrors) (hm.Type, error) {
+			inferWrittenVariances(classified.Types)
+			return nil, nil
+		}},
 		{"directives", func(errs *InferenceErrors) (hm.Type, error) {
 			return inferDirectivesPhaseResilient(ctx, classified.Directives, env, fresh, errs)
 		}},
@@ -270,6 +274,10 @@ func InferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh h
 		{"type names", func(errs *InferenceErrors) (hm.Type, error) {
 			return inferTypeNamesPhaseResilient(ctx, classified.Types, env, fresh, errs)
 		}},
+		{"written variances", func(errs *InferenceErrors) (hm.Type, error) {
+			inferWrittenVariances(classified.Types)
+			return nil, nil
+		}},
 		{"directives", func(errs *InferenceErrors) (hm.Type, error) {
 			return inferDirectivesPhaseResilient(ctx, classified.Directives, env, fresh, errs)
 		}},
@@ -284,6 +292,12 @@ func InferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh h
 		}},
 		{"type signatures", func(errs *InferenceErrors) (hm.Type, error) {
 			return declareTypeSignaturesPhaseResilient(ctx, classified.Types, env, fresh, errs)
+		}},
+		{"variances", func(errs *InferenceErrors) (hm.Type, error) {
+			if err := inferVariances(classified.Types); err != nil {
+				errs.addTypeErrors(err)
+			}
+			return nil, nil
 		}},
 		{"types and variables", func(errs *InferenceErrors) (hm.Type, error) {
 			return inferTypeBodiesAndVariablesResilient(ctx,

@@ -79,7 +79,7 @@ Error 6:
 
 
 Error 7:
-[1m[31mError:[0m block argument body has type Int! but expected type String!
+[1m[31mError:[0m block argument body has type Int! but expected type String!; b is String! here, from argument "initial"
   [2m[34m--> errors/collection_method_types.dang:15:25[0m
  [2m    |[0m
  [2m 13 | [0m
@@ -92,7 +92,7 @@ Error 7:
 
 
 Error 8:
-[1m[31mError:[0m block argument body has type String! but expected type Int!
+[1m[31mError:[0m block argument body has type String! but expected type Int!; b is Int! here, from argument "initial"
   [2m[34m--> errors/collection_method_types.dang:16:28[0m
  [2m    |[0m
  [2m 14 | # The call decides the accumulator and the result, which must then agree.[0m

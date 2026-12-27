@@ -121,7 +121,9 @@ Like a block, the function takes on the block parameter's names, matched by
 position: `short` calls its parameter `text`, and `field` may call
 `check(v)` or `check(value: v)` all the same, so `check: &short` means
 `check: { v => short(v) }`. Its types are checked position by position, and
-it must take as many parameters as the block parameter does.
+it must take as many parameters as the block parameter does. They are its own,
+where a block's come from the call, which matters to a generic one: see
+[#variance-calls].
 
 Blocks and functions follow one rule for names: a parameter named like none
 of the block parameter's binds by position, and one named like one of them

@@ -14,7 +14,7 @@ Error 1:
 
 
 Error 2:
-[1m[31mError:[0m block argument body has type (x: Int!): Int! but expected type (x: Int): Int!
+[1m[31mError:[0m block argument body has type (x: Int!): Int! but expected type (x: Int): Int!; b is (x: Int): Int! here, from argument "initial"
   [2m[34m--> errors/replacement_without_default.dang:78:34[0m
  [2m    |[0m
  [2m 76 | [0m
@@ -27,7 +27,7 @@ Error 2:
 
 
 Error 3:
-[1m[31mError:[0m continue type mismatch: expected (x: Int): Int!, inferred (x: Int!): Int!
+[1m[31mError:[0m continue type mismatch: expected (x: Int): Int!, inferred (x: Int!): Int!; b is (x: Int): Int! here, from argument "initial"
   [2m[34m--> errors/replacement_without_default.dang:80:26[0m
  [2m    |[0m
  [2m 78 | let folded = [1].reduce(&b.dflt) { acc, n => &b.get }[0m
@@ -92,7 +92,7 @@ Error 7:
 
 
 Error 8:
-[1m[31mError:[0m block argument body has type Runs[(x: Int!): Int!]! but expected type Runs[(x: Int): Int!]!
+[1m[31mError:[0m block argument body has type Runs[(x: Int!): Int!]! but expected type Runs[(x: Int): Int!]!; b is Runs[(x: Int): Int!]! here, from argument "initial"
   [2m[34m--> errors/replacement_without_default.dang:103:35[0m
  [2m    |[0m
  [2m101 | let runsOr = runs ?? Runs(&b.get)[0m
@@ -196,7 +196,7 @@ Error 15:
 
 
 Error 16:
-[1m[31mError:[0m cannot use Slot[(x: Int!): Int!]! as Slot[(x: Int): Int!]!: its type argument a is (x: Int!): Int!, not (x: Int): Int!, and a generic type's arguments must match exactly
+[1m[31mError:[0m cannot use Slot[(x: Int!): Int!]! as Slot[(x: Int): Int!]!: its type argument a is (x: Int!): Int!, which is no (x: Int): Int!, and Slot is covariant in a: only (x: Int): Int! or a subtype of it will do
   [2m[34m--> errors/replacement_without_default.dang:68:1[0m
  [2m    |[0m
  [2m 66 | let added = ["a": &b.dflt].with("b", &b.get)[0m

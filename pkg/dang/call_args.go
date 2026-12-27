@@ -2,7 +2,9 @@ package dang
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -19,13 +21,40 @@ import (
 // Sink[Animal!], and a function of Dogs none of Animals.
 //
 // So what the arguments say together is only kept when every argument still
-// fits its parameter under it (settleArgs). When the join doesn't, the
+// fits its parameter under it (argGroup.settle). When the join doesn't, the
 // variables are decided by the positions that leave the least choice first
 // (solveArgs), and each argument must fit what those decided.
+//
+// A generic type that varies in its argument takes a wider or narrower one,
+// so a join would always fit it: `keep[b](c: Cell[b]!, v: b!): Cell[b]!`
+// given a Cell[Cat!] and a Cat would return a Cell[Cat], since `b!` takes a
+// Cat as well as a Cat!. But what the Cell says is all the call needs, and
+// widening it loses what is known of the result. So the arguments are first
+// solved as if every generic type were invariant (solveBounds): a type
+// varying only makes calls fit that wouldn't otherwise, and never changes
+// what one that would is.
+//
+// A call that does need widening loses no more than it must: each variable
+// widens on its own. Arguments sharing none are settled apart (groupArgs), and
+// of those that do, what is said exactly of a variable stands wherever they all
+// still fit (tighten). So a Dog where `b` was a Cat says nothing of `a`.
+//
+// The call's blocks have no say in this. They are checked against what the
+// arguments settled on, and only decide the variables no argument did. A block
+// needing a wider type is an error, which says which argument to pass as one
+// (argSettlement.explainBlock).
+//
+// Nor does it matter how the call orders its arguments: they are settled in
+// the order of their parameters (settleArgs), whichever way it passes them. And
+// where generic types say different types exactly and several would do, a
+// Box[Cat!] and a Logger[Pet!] both fitting either, it is what values are
+// produced as that the call makes the variable (saidOf.exact).
 
 // argFit is an argument a call passes, with the type it was inferred to
 // have and its parameter's type, in the callee's own variables.
 type argFit struct {
+	// at is the place of the argument's parameter in the callee's signature.
+	at     int
 	key    string
 	value  Node
 	have   hm.Type
@@ -140,12 +169,19 @@ const (
 )
 
 // bounds says how the argument bounds each flexible variable of its
-// parameter's type and its own, under subs.
-func (f *argFit) bounds(subs hm.Subs) map[hm.TypeVariable]argBound {
+// parameter's type and its own, under subs. With exactly, a generic type's
+// argument is a position of its own exact type, however the type varies.
+func (f *argFit) bounds(subs hm.Subs, exactly bool) map[hm.TypeVariable]argBound {
 	out := map[hm.TypeVariable]argBound{}
+	varianceAt := func(origin *Type, i int) (hm.Variance, bool) {
+		if exactly {
+			return hm.Invariant, true
+		}
+		return hm.VarianceAt(origin.variances, i), true
+	}
 	see := func(t hm.Type, start hm.Variance) {
 		t, _ = applyTouched(t, subs)
-		walkVariance(t, start, func(tv hm.TypeVariable, u varianceUse) bool {
+		walkVarianceAt(t, start, varianceAt, func(tv hm.TypeVariable, u varianceUse) bool {
 			if tv.IsRigid() {
 				return true
 			}
@@ -170,7 +206,7 @@ func (f *argFit) bounds(subs hm.Subs) map[hm.TypeVariable]argBound {
 	// The argument's value goes into the parameter: a variable the
 	// parameter produces into is bounded from below, and one the argument's
 	// own type produces from above.
-	see(f.want, hm.Covariant)
+	see(asMembers(f.have, f.want), hm.Covariant)
 	see(f.have, hm.Contravariant)
 	return out
 }
@@ -183,6 +219,11 @@ type argMisfit struct {
 	// want is the parameter's type it doesn't fit, under pins.
 	want hm.Type
 	pins hm.Subs
+	// from names the other arguments that decided the variables of want.
+	from []string
+	// widened is the misfit left when the arguments may widen, where this
+	// one is of what they say exactly.
+	widened *argMisfit
 }
 
 // misfitAt is the misfit of f, which doesn't fit its parameter under subs.
@@ -196,7 +237,17 @@ func (m *argMisfit) Unwrap() error { return m.err }
 
 // inferError reports the misfit at its argument, as a misfit found when the
 // argument was inferred is.
+//
+// An argument that isn't what a generic type among the others says exactly is
+// reported as that, `x` in `logTo(catLogger, Dog("rex"))` being no Cat. But when
+// several arguments widened to something together (boxes of a Cat and of a Dog
+// are both boxes of a Pet), and another doesn't take that, they are fine, and
+// the other is what doesn't fit.
 func (m *argMisfit) inferError() error {
+	if w := m.widened; w != nil && w.fit != m.fit &&
+		slices.ContainsFunc(w.from, func(k string) bool { return k != m.fit.key }) {
+		m = w
+	}
 	return fmt.Errorf("argument %q: %w", m.fit.key, NewInferError(m.err, m.fit.value))
 }
 
@@ -207,15 +258,14 @@ const maxSettleRounds = 8
 
 // fitArgs checks that every argument fits its parameter under subs, and
 // returns subs with whatever fitting them there still binds.
-func fitArgs(fits []argFit, subs hm.Subs) (hm.Subs, *argMisfit) {
+func fitArgs(fits []*argFit, subs hm.Subs) (hm.Subs, *argMisfit) {
 	subs, err := resolveSubs(subs)
 	if err != nil {
-		return nil, &argMisfit{fit: &fits[0], err: err}
+		return nil, &argMisfit{fit: fits[0], err: err}
 	}
 	for range maxSettleRounds {
 		var more hm.Subs
-		for i := range fits {
-			f := &fits[i]
+		for _, f := range fits {
 			s, err := f.fit(subs)
 			if err != nil {
 				return nil, misfitAt(f, subs, err)
@@ -238,11 +288,11 @@ func fitArgs(fits []argFit, subs hm.Subs) (hm.Subs, *argMisfit) {
 		}
 		next, err := subs.Compose(more)
 		if err != nil {
-			return nil, &argMisfit{fit: &fits[0], err: err}
+			return nil, &argMisfit{fit: fits[0], err: err}
 		}
 		subs = next
 	}
-	return nil, &argMisfit{fit: &fits[0], err: fmt.Errorf("the arguments don't settle what the type variables of the call are")}
+	return nil, &argMisfit{fit: fits[0], err: fmt.Errorf("the arguments don't settle what the type variables of the call are")}
 }
 
 // resolveSubs returns subs with each binding rewritten in terms of the
@@ -258,15 +308,297 @@ func resolveSubs(subs hm.Subs) (hm.Subs, error) {
 	return hm.NewSubs().Compose(subs)
 }
 
-// settleArgs returns the substitution a call's arguments make together:
-// joined, what each said alone merged to common supertypes, when every
-// argument fits its parameter under that, and otherwise what solveArgs
-// finds.
-func settleArgs(fits []argFit, joined hm.Subs) (hm.Subs, *argMisfit) {
-	if subs, misfit := fitArgs(fits, joined); misfit == nil {
-		return subs, nil
+// argGroup is arguments that bear on each other: each shares a variable with
+// another of them. Those of two groups say nothing of each other's variables.
+type argGroup struct {
+	fits []*argFit
+	vars hm.TypeVarSet
+	// joined is what each argument said alone merged to common supertypes,
+	// nil when some have none.
+	joined hm.Subs
+	// subs is what the arguments settled on.
+	subs hm.Subs
+}
+
+// groupArgs splits arguments into groups, in the order of their first
+// arguments. Those that decide no variable are left out: they were checked
+// when they were inferred.
+func groupArgs(fits []*argFit) []*argGroup {
+	var groups []*argGroup
+	for _, f := range fits {
+		vars := f.sharedVars()
+		if len(vars) == 0 {
+			continue
+		}
+		into := &argGroup{vars: vars}
+		groups = slices.DeleteFunc(groups, func(g *argGroup) bool {
+			if !g.sharesVar(vars) {
+				return false
+			}
+			// Those before it that it links are one group with it.
+			if len(into.fits) == 0 {
+				g.vars = g.vars.Union(into.vars)
+				into = g
+				return false
+			}
+			into.fits = append(into.fits, g.fits...)
+			into.vars = into.vars.Union(g.vars)
+			return true
+		})
+		if len(into.fits) == 0 {
+			groups = append(groups, into)
+		}
+		into.fits = append(into.fits, f)
 	}
-	return solveArgs(fits)
+	groups = slices.DeleteFunc(groups, func(g *argGroup) bool {
+		return !slices.ContainsFunc(g.fits, func(f *argFit) bool { return len(f.subs) > 0 })
+	})
+	for _, g := range groups {
+		slices.SortFunc(g.fits, func(a, b *argFit) int { return a.at - b.at })
+	}
+	return groups
+}
+
+func (g *argGroup) sharesVar(vars hm.TypeVarSet) bool {
+	for tv := range vars {
+		if g.vars.Contains(tv) {
+			return true
+		}
+	}
+	return false
+}
+
+// sharedVars is the flexible variables the argument relates: those of its type
+// and its parameter's, and of what checking the one against the other bound.
+func (f *argFit) sharedVars() hm.TypeVarSet {
+	vars := hm.TypeVarSet{}
+	add := func(t hm.Type) {
+		for tv := range hm.ResolveWeak(t).FreeTypeVar() {
+			if !tv.IsRigid() {
+				vars.Add(tv)
+			}
+		}
+	}
+	add(f.have)
+	add(f.want)
+	for tv, t := range f.subs {
+		if vars.Contains(tv) {
+			add(t)
+		}
+	}
+	return vars
+}
+
+// join merges what each argument of the group said alone. It fails at the
+// argument that has no common supertype with those before it.
+func (g *argGroup) join() error {
+	for _, f := range g.fits {
+		if g.joined == nil {
+			g.joined = f.subs
+			continue
+		}
+		joined, err := g.joined.Compose(f.subs)
+		if err != nil {
+			g.joined = nil
+			return NewInferError(err, f.value)
+		}
+		g.joined = joined
+	}
+	return nil
+}
+
+// settle returns the substitution the group's arguments make together: what
+// the generic types among them say exactly, when that takes them all, or else
+// joined, when every argument fits its parameter under that, and otherwise what
+// solveArgs finds.
+func (g *argGroup) settle() (hm.Subs, *argMisfit) {
+	if len(g.fits) < 2 || !slices.ContainsFunc(g.fits, (*argFit).varies) {
+		return g.widen()
+	}
+	exact, misfit := solveBounds(g.fits, true)
+	if misfit == nil {
+		return exact, nil
+	}
+	wide, widened := g.widen()
+	if widened == nil {
+		return g.tighten(wide), nil
+	}
+	// What the generic types say is what the other arguments are expected to
+	// fit.
+	misfit.widened = widened
+	return nil, misfit
+}
+
+// widen is settle where no argument is taken exactly.
+func (g *argGroup) widen() (hm.Subs, *argMisfit) {
+	if g.joined != nil {
+		if subs, misfit := fitArgs(g.fits, g.joined); misfit == nil {
+			return subs, nil
+		}
+	}
+	return solveArgs(g.fits)
+}
+
+// argSettlement is what a call's arguments settled its variables on.
+type argSettlement struct {
+	fits   []*argFit
+	groups []*argGroup
+	// subs is that of all groups, nil when there is none.
+	subs hm.Subs
+}
+
+// settleArgs decides a call's variables by its arguments, each group of them on
+// its own. It takes them in the order of their parameters, so that a call
+// passing them by name in another order is no other call.
+func settleArgs(ctx context.Context, env hm.Env, fresh hm.Fresher, fits []*argFit) (*argSettlement, error) {
+	fits = slices.Clone(fits)
+	slices.SortStableFunc(fits, func(a, b *argFit) int { return a.at - b.at })
+	settled := &argSettlement{fits: fits, groups: groupArgs(fits)}
+	for _, g := range settled.groups {
+		joinErr := g.join()
+		var misfit *argMisfit
+		if g.subs, misfit = g.settle(); misfit != nil {
+			g.subs, misfit = reinferMisfits(ctx, env, fresh, g.fits, misfit, g.joined)
+		}
+		switch {
+		case misfit == nil:
+		case joinErr != nil:
+			return nil, joinErr
+		default:
+			return nil, misfit.inferError()
+		}
+	}
+	if misfit := settled.combine(); misfit != nil {
+		return nil, misfit.inferError()
+	}
+	return settled, nil
+}
+
+// combine puts together what each group settled on, and checks that every
+// argument of the call fits under it.
+func (s *argSettlement) combine() *argMisfit {
+	s.subs = nil
+	for _, g := range s.groups {
+		if s.subs == nil {
+			s.subs = g.subs
+			continue
+		}
+		subs, err := s.subs.Compose(g.subs)
+		if err != nil {
+			return &argMisfit{fit: g.fits[0], err: err}
+		}
+		s.subs = subs
+	}
+	if len(s.groups) < 2 {
+		return nil
+	}
+	subs, misfit := fitArgs(s.fits, s.subs)
+	s.subs = subs
+	return misfit
+}
+
+// tighten returns subs, what the group's arguments widened to, with each
+// variable as a generic type among them says exactly where every argument still
+// fits that: only what kept them from fitting exactly has to widen.
+func (g *argGroup) tighten(subs hm.Subs) hm.Subs {
+	said, vars, misfit := collectBounds(g.fits, true)
+	if misfit != nil {
+		return subs
+	}
+	for _, tv := range vars {
+		for _, c := range said[tv].exact() {
+			if t, bound := subs[tv]; bound && c.t.Eq(t) {
+				break
+			}
+			tighter := maps.Clone(subs)
+			tighter[tv] = c.t
+			if fitting, misfit := fitArgs(g.fits, tighter); misfit == nil {
+				subs = fitting
+				break
+			}
+		}
+	}
+	return subs
+}
+
+// explainBlock adds to err, block's result not fitting the parameter of type
+// want in the callee's own variables, which arguments decided what those are.
+// Where the arguments could be had as wider types that take the block's result
+// too, it says which to pass as what: a block doesn't widen them itself.
+func (s *argSettlement) explainBlock(err error, block *BlockArg, want *hm.FunctionType) {
+	var at *InferError
+	if want == nil || block.gives == nil || !errors.As(err, &at) {
+		return
+	}
+	ret := want.Ret(false)
+	// What the block's result alone would make of them.
+	gives, misfit := hm.AssignableUncommitted(block.gives, ret)
+	if misfit != nil {
+		gives = nil
+	}
+	for _, tv := range slices.Sorted(maps.Keys(ret.FreeTypeVar())) {
+		i := slices.IndexFunc(s.groups, func(g *argGroup) bool { return g.vars.Contains(tv) })
+		if i < 0 {
+			continue
+		}
+		g := s.groups[i]
+		is, decided := g.subs[tv]
+		if !decided || !concreteHint(is) {
+			continue
+		}
+		from := g.deciding(tv, is)
+		at.Inner = pinnedError(at.Inner, &argFit{want: tv}, hm.Subs{tv: is}, map[hm.TypeVariable][]string{tv: from})
+		if as, key := g.widerFor(tv, gives[tv]); as != nil {
+			at.Inner = fmt.Errorf("%w; to allow that, pass %q as a %s", at.Inner, key, as)
+		}
+	}
+}
+
+// deciding lists the arguments that say tv is what the group settled on.
+func (g *argGroup) deciding(tv hm.TypeVariable, is hm.Type) []string {
+	var from []string
+	for _, f := range g.fits {
+		if said, ok := f.subs[tv]; ok && said.Eq(is) {
+			from = append(from, f.key)
+		}
+	}
+	return from
+}
+
+// widerFor returns an argument to pass as a wider type, and that type, for the
+// group to settle on a tv that takes a t as well, or nil when it can't.
+func (g *argGroup) widerFor(tv hm.TypeVariable, t hm.Type) (hm.Type, string) {
+	if t == nil {
+		return nil, ""
+	}
+	wide, err := hm.Subs{tv: g.subs[tv]}.Compose(hm.Subs{tv: t})
+	if err != nil || !concreteHint(wide[tv]) {
+		return nil, ""
+	}
+	wider := maps.Clone(g.subs)
+	wider[tv] = wide[tv]
+	if _, misfit := fitArgs(g.fits, wider); misfit != nil {
+		return nil, ""
+	}
+	for _, f := range g.fits {
+		if said, ok := f.subs[tv]; ok && said.Eq(g.subs[tv]) && f.varies() {
+			as, _ := applyTouched(f.want, wider)
+			return as, f.key
+		}
+	}
+	return nil, ""
+}
+
+// varies reports whether a flexible variable of the argument's type or its
+// parameter's is held in a generic type that varies in it.
+func (f *argFit) varies() bool {
+	exactly := f.bounds(hm.NewSubs(), true)
+	for tv, b := range f.bounds(hm.NewSubs(), false) {
+		if exactly[tv] != b {
+			return true
+		}
+	}
+	return false
 }
 
 // solveArgs decides the variables a call's arguments bind by how each
@@ -284,8 +616,14 @@ func settleArgs(fits []argFit, joined hm.Subs) (hm.Subs, *argMisfit) {
 // taking the first of its candidates under which the arguments whose
 // variables are then all decided fit, backtracking when a later one has
 // none: variables no argument relates are decided independently.
-func solveArgs(fits []argFit) (hm.Subs, *argMisfit) {
-	said, vars, bad := collectBounds(fits)
+func solveArgs(fits []*argFit) (hm.Subs, *argMisfit) {
+	return solveBounds(fits, false)
+}
+
+// solveBounds is solveArgs, or with exactly, solveArgs as if every generic
+// type were invariant.
+func solveBounds(fits []*argFit, exactly bool) (hm.Subs, *argMisfit) {
+	said, vars, bad := collectBounds(fits, exactly)
 	if bad != nil {
 		return nil, bad
 	}
@@ -296,30 +634,36 @@ func solveArgs(fits []argFit) (hm.Subs, *argMisfit) {
 	cands := make([][]candidate, len(vars))
 	for i, tv := range vars {
 		if cands[i] = said[tv].candidates(tv); len(cands[i]) == 0 {
-			return nil, &argMisfit{fit: &fits[0], err: fmt.Errorf("the arguments don't settle what the type variables of the call are")}
+			return nil, &argMisfit{fit: fits[0], err: fmt.Errorf("the arguments don't settle what the type variables of the call are")}
 		}
 	}
 	// readyAt[i] lists the arguments whose variables the first i+1 decide.
 	readyAt := make([][]*argFit, len(vars))
-	for i := range fits {
+	for _, f := range fits {
 		last := -1
-		for _, tv := range fits[i].vars() {
+		for _, tv := range f.vars() {
 			if j, ok := index[tv]; ok && j > last {
 				last = j
 			}
 		}
 		if last >= 0 {
-			readyAt[last] = append(readyAt[last], &fits[i])
+			readyAt[last] = append(readyAt[last], f)
 		}
 	}
 
-	// The most preferred candidates, for the error when nothing fits.
+	// The most preferred candidates, for the error when nothing fits. What
+	// is said exactly is taken as the parameters go: which would do best
+	// doesn't matter when none does.
 	preferred := hm.NewSubs()
 	from := map[hm.TypeVariable][]string{}
 	for i, tv := range vars {
+		says := cands[i]
+		if exact := said[tv][boundExact]; len(exact) > 0 {
+			says = exact
+		}
 		// One a fresh value's own unknowns don't make (a `Cell(null)`'s).
-		c := cands[i][0]
-		for _, other := range cands[i] {
+		c := says[0]
+		for _, other := range says {
 			if concreteHint(other.t) {
 				c = other
 				break
@@ -365,9 +709,16 @@ func solveArgs(fits []argFit) (hm.Subs, *argMisfit) {
 	}
 	_, first := fitArgs(fits, preferred)
 	if first == nil {
-		first = &argMisfit{fit: &fits[0], err: fmt.Errorf("the arguments don't settle what the type variables of the call are")}
+		first = &argMisfit{fit: fits[0], err: fmt.Errorf("the arguments don't settle what the type variables of the call are")}
 	}
 	first.err = pinnedError(first.err, first.fit, preferred, from)
+	for tv := range first.fit.want.FreeTypeVar() {
+		for _, k := range from[tv] {
+			if k != first.fit.key {
+				first.from = append(first.from, k)
+			}
+		}
+	}
 	return nil, first
 }
 
@@ -379,11 +730,40 @@ const maxSolveSteps = 1024
 type candidate struct {
 	t    hm.Type
 	from []string
+	// produced is that the argument only produces values of t, though it is
+	// taken to say t exactly: what the variable is may as well be wider.
+	produced bool
 }
 
 // saidOf is what each argument binding a variable said it is, by how it
 // bounds the variable (see argBound).
 type saidOf map[argBound][]candidate
+
+// exact lists the types arguments fix the variable as exactly, most
+// preferred first. Several may do where generic types that vary say
+// different ones: a Box[Cat!] is a Box[Pet!], and a Logger[Pet!] is a
+// Logger[Cat!]. What is produced comes first, the narrowest of it before the
+// rest, so that the call's result is known as what is in it, a Cat!. One too
+// narrow for what others produce or too wide for what they take doesn't fit
+// them, so those that do are each a subtype or supertype of the others, and
+// this leaves no choice between unrelated ones.
+func (s saidOf) exact() []candidate {
+	var produced, others []candidate
+	for _, c := range s[boundExact] {
+		if !c.produced {
+			others = append(others, c)
+			continue
+		}
+		at := slices.IndexFunc(produced, func(p candidate) bool {
+			return hm.IsSubtypeOf(c.t, p.t) && !hm.IsSubtypeOf(p.t, c.t)
+		})
+		if at < 0 {
+			at = len(produced)
+		}
+		produced = slices.Insert(produced, at, c)
+	}
+	return append(produced, others...)
+}
 
 // candidates lists the types the variable may be, most preferred first:
 // one an argument fixes exactly (in either nullability, since `Cell[b!]`
@@ -405,9 +785,9 @@ func (s saidOf) candidates(tv hm.TypeVariable) []candidate {
 				return
 			}
 		}
-		out = append(out, candidate{t, from})
+		out = append(out, candidate{t: t, from: from})
 	}
-	if exact := s[boundExact]; len(exact) > 0 {
+	if exact := s.exact(); len(exact) > 0 {
 		for _, c := range exact {
 			add(c.t, c.from)
 		}
@@ -473,17 +853,20 @@ func meetOf(a, b hm.Type) hm.Type {
 // collectBounds gathers what each argument, checked on its own, said of
 // each variable it binds, by how it bounds the variable, and lists those
 // variables in the order the arguments write them.
-func collectBounds(fits []argFit) (map[hm.TypeVariable]saidOf, []hm.TypeVariable, *argMisfit) {
+func collectBounds(fits []*argFit, exactly bool) (map[hm.TypeVariable]saidOf, []hm.TypeVariable, *argMisfit) {
 	out := map[hm.TypeVariable]saidOf{}
 	var vars []hm.TypeVariable
 	none := hm.NewSubs()
-	for i := range fits {
-		f := &fits[i]
+	for _, f := range fits {
 		s, err := f.fit(none)
 		if err != nil {
 			return nil, nil, &argMisfit{fit: f, err: err}
 		}
-		bounds := f.bounds(none)
+		bounds := f.bounds(none, false)
+		varying := bounds
+		if exactly {
+			bounds = f.bounds(none, true)
+		}
 		for _, tv := range f.vars() {
 			t, bindsIt := s[tv]
 			b, bounded := bounds[tv]
@@ -494,7 +877,11 @@ func collectBounds(fits []argFit) (map[hm.TypeVariable]saidOf, []hm.TypeVariable
 				out[tv] = saidOf{}
 				vars = append(vars, tv)
 			}
-			out[tv][b] = append(out[tv][b], candidate{t, []string{f.key}})
+			out[tv][b] = append(out[tv][b], candidate{
+				t:        t,
+				from:     []string{f.key},
+				produced: varying[tv] == boundLower,
+			})
 		}
 	}
 	return out, vars, nil
@@ -508,7 +895,7 @@ func collectBounds(fits []argFit) (map[hm.TypeVariable]saidOf, []hm.TypeVariable
 // the type it misfits; then the others, as values of what the misfit says
 // its variables are (or, for a null, may be: the nullable forms of what
 // they were). It returns the original misfit when that doesn't help.
-func reinferMisfits(ctx context.Context, env hm.Env, fresh hm.Fresher, fits []argFit, misfit *argMisfit, joined hm.Subs) (hm.Subs, *argMisfit) {
+func reinferMisfits(ctx context.Context, env hm.Env, fresh hm.Fresher, fits []*argFit, misfit *argMisfit, joined hm.Subs) (hm.Subs, *argMisfit) {
 	if misfit.want == nil {
 		return nil, misfit
 	}
@@ -534,8 +921,8 @@ func reinferMisfits(ctx context.Context, env hm.Env, fresh hm.Fresher, fits []ar
 	// takes a Cell[Animal!].
 	if len(joined) > 0 {
 		changed := false
-		for i := range fits {
-			if want, touched := applyTouched(fits[i].want, joined); touched && redo(&fits[i], want) {
+		for _, f := range fits {
+			if want, touched := applyTouched(f.want, joined); touched && redo(f, want) {
 				changed = true
 			}
 		}
@@ -563,8 +950,7 @@ func reinferMisfits(ctx context.Context, env hm.Env, fresh hm.Fresher, fits []ar
 		return nil, misfit
 	}
 	changed := false
-	for i := range fits {
-		f := &fits[i]
+	for _, f := range fits {
 		if f == misfit.fit {
 			continue
 		}

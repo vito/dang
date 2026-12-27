@@ -1,0 +1,11 @@
+[1m[31mError:[0m Source can't be contravariant in a: member search(times: Int!): Int! emits Found[a]! produces it
+  [2m[34m--> errors/variance_emits.dang:8:18[0m
+ [2m    |[0m
+ [2m  6 | }[0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0minterface Source[-a] {
+[2m                        [31m^^[0m
+ [2m  9 |   search(times: Int!): Int! emits Found[a]![0m
+ [2m 10 | }[0m
+ [2m    |[0m
+

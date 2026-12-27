@@ -39,6 +39,24 @@ interface Thing {
 `,
 			want: "interface Thing {\n  id: String!\n}",
 		},
+		{
+			name: "inferred variance",
+			src: `"""
+A checked cell.
+"""
+type Cell[a, b, +c, =d] {
+  value: a
+  &validate(x: a): Boolean!
+  other: b
+  marked: c
+  pinned: d
+}
+`,
+			want: "type Cell[a, +b, +c, =d] {\n" +
+				"  value: a\n  &validate(x: a): Boolean!\n  other: b\n  marked: c\n  pinned: d\n}\n\n" +
+				"// invariant in a: `value` produces it and `validate` consumes it\n" +
+				"// covariant in b: `other` produces it",
+		},
 	}
 
 	for _, tt := range tests {
@@ -52,7 +70,8 @@ interface Thing {
 			if _, err := mod.Infer(context.Background(), dang.NewPreludeTypeScope(""), hm.NewSimpleFresher()); err != nil {
 				t.Fatalf("infer: %v", err)
 			}
-			codeBlock, docString := formatTypeDefinitionForHover(nil, mod.Forms[0], strings.Fields(tt.want)[1])
+			name, _, _ := strings.Cut(strings.Fields(tt.want)[1], "[")
+			codeBlock, docString := formatTypeDefinitionForHover(nil, mod.Forms[0], name)
 
 			if codeBlock != tt.want {
 				t.Fatalf("code block:\n%s\nwant:\n%s", codeBlock, tt.want)

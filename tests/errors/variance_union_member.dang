@@ -2,6 +2,8 @@
 # pattern on it couldn't tell what a value's argument is.
 type Lft[a] {
   value: a
+
+  &matches(x: a): Boolean!
 }
 
 type Rgt[b] {

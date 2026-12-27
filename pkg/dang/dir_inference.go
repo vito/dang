@@ -121,6 +121,10 @@ var declarationPhases = []directoryPhase{
 	{name: "type names", fn: func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 		return inferTypeNamesPhaseResilient(ctx, c.Types, env, fresh, errs)
 	}},
+	{name: "written variances", all: func(ctx context.Context, scopes []fileScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+		inferWrittenVariances(directoryTypes(scopes))
+		return nil, nil
+	}},
 	{name: "directives", fn: func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 		return inferDirectivesPhaseResilient(ctx, c.Directives, env, fresh, errs)
 	}},
@@ -192,6 +196,18 @@ var bodyPhases = []directoryPhase{
 func declareDirectory(ctx context.Context, previews *nestedPreviews, scopes []fileScope, fresh hm.Fresher, errs *InferenceErrors) {
 	runDirectoryPhases(ctx, scopes, fresh, errs, declarationPhases)
 	previews.settle()
+	if err := inferVariances(directoryTypes(scopes)); err != nil {
+		errs.addTypeErrors(err)
+	}
+}
+
+// directoryTypes lists the types every file declares.
+func directoryTypes(scopes []fileScope) []Node {
+	var types []Node
+	for _, scope := range scopes {
+		types = append(types, scope.classified.Types...)
+	}
+	return types
 }
 
 // InferDirectoryFilesFocused runs phased inference with full body checks only

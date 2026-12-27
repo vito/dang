@@ -243,17 +243,20 @@ func typeDetailSuffix(t hm.Type) string {
 	}
 	// A type's name as a value (e.g. a union's) has its meta-type: describe
 	// the type it names.
+	notes := ""
 	if mod.IsMeta() {
 		mod = mod.InstanceType()
+		notes = varianceNotes(mod)
 	}
 
 	switch mod.Kind {
 	case dang.UnionKind:
 		members := mod.GetMembers()
 		if len(members) == 0 {
-			return ""
+			return notes
 		}
 		var result strings.Builder
+		result.WriteString(notes)
 		result.WriteString("\n\n// Members:\n")
 		for i, member := range members {
 			if i > 0 {
@@ -503,12 +506,23 @@ func formatModuleForHover(mod *dang.Type, fallbackDoc string) (codeBlock string,
 	if codeBlock == "" {
 		return "", ""
 	}
+	codeBlock += varianceNotes(mod)
 
 	docString = mod.GetTypeDocString()
 	if docString == "" {
 		docString = fallbackDoc
 	}
 	return codeBlock, docString
+}
+
+// varianceNotes returns hover text saying how a generic type varies in the
+// parameters its declaration doesn't mark, and why.
+func varianceNotes(mod *dang.Type) string {
+	notes := mod.VarianceNotes(false)
+	if len(notes) == 0 {
+		return ""
+	}
+	return "\n\n// " + strings.Join(notes, "\n// ")
 }
 
 func docStringForHoverSymbol(f *File, pos Position, symbolName string) string {

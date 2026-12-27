@@ -24,11 +24,11 @@ import (
 // equal arguments are the same *Type, and pointer identity keeps meaning
 // "the same type".
 //
-// Type arguments are invariant unless the type declares a parameter's
-// variance (see variance.go): a Box[Cat!] is no Box[Animal!]. Values are
-// erased at runtime: an object built by a generic type's constructor has the
-// origin as its type, and a case pattern on an instance matches by origin
-// (sound because a pattern must overlap the operand's static type).
+// Whether a Box[Cat!] is a Box[Animal!] is up to how Box uses its parameter
+// (see variance.go). Values are erased at runtime: an object built by a
+// generic type's constructor has the origin as its type, and a case pattern
+// on an instance matches by origin (sound because a pattern must overlap the
+// operand's static type).
 
 // genericSuper is a supertype a type declares that is an instance of a
 // generic interface or union: `implements Container[a]`, or membership of a
@@ -403,6 +403,64 @@ func (t *Type) instanceMembers() []TypeScope {
 	return members
 }
 
+// asMembers returns want, a type a have is given for, with each generic union
+// have holds a member of read as that member: how the member varies is what
+// have may be, not how the union does (see MemberLike).
+func asMembers(have, want hm.Type) hm.Type {
+	if nn, ok := want.(hm.NonNullType); ok {
+		return hm.NonNullType{Type: asMembers(unwrapNonNull(have), nn.Type)}
+	}
+	have = unwrapNonNull(have)
+	switch w := want.(type) {
+	case ListType:
+		if h, ok := have.(ListType); ok {
+			return ListType{asMembers(h.Type, w.Type)}
+		}
+	case MapType:
+		if h, ok := have.(MapType); ok {
+			return MapType{asMembers(h.Type, w.Type)}
+		}
+	case *Type:
+		h, ok := have.(*Type)
+		if !ok || w.origin == nil || h.origin == nil {
+			return want
+		}
+		if member, ok := w.MemberLike(h).(*Type); ok {
+			w = member
+		}
+		if h.origin != w.origin {
+			return w
+		}
+		args := make([]hm.Type, len(w.typeArgs))
+		for i, arg := range w.typeArgs {
+			args[i] = asMembers(h.typeArgs[i], arg)
+		}
+		return w.origin.Instantiate(args)
+	}
+	return want
+}
+
+var _ hm.SumType = (*Type)(nil)
+
+// MemberLike implements hm.SumType: `Box[Pet!]` for a `Box[Cat!]` and
+// `Result[Pet!]`, with `union Result[a] = Box[a] | Empty`. How Result varies
+// says which of its instances are others, not what its members take.
+func (t *Type) MemberLike(have hm.Type) hm.Type {
+	h, ok := have.(*Type)
+	if !ok || h.origin == nil || t.origin == nil || t.Kind != UnionKind {
+		return nil
+	}
+	if !slices.ContainsFunc(h.origin.genericSupers, func(gs genericSuper) bool { return gs.super == t.origin }) {
+		return nil
+	}
+	for _, m := range t.instanceMembers() {
+		if member, ok := m.(*Type); ok && member.origin == h.origin {
+			return member
+		}
+	}
+	return nil
+}
+
 // declareTypeParams gives a generic type declaration its parameters: a
 // rigid variable of its own for each, bounded as declared.
 func declareTypeParams(t *Type, params []*TypeParam) error {
@@ -554,12 +612,21 @@ func (c implementsCheck) validate() error {
 	var err error
 	pending := walkVariance(inst, hm.Covariant, func(v hm.TypeVariable, use varianceUse) bool {
 		i := slices.Index(sub.typeParams, v)
+		if i < 0 && use.captured {
+			// An enclosing declaration's.
+			return true
+		}
 		if i < 0 {
 			err = NewInferError(fmt.Errorf("%s can't implement %s: %s is not a type parameter of %s", sub, inst, v, sub), sym)
 			return false
 		}
 		declared := hm.VarianceAt(sub.variances, i)
 		if declared != hm.Invariant && use.pos != declared {
+			if waits := awaitingVariance(inst); waits != nil {
+				// What it implements may yet vary as declared.
+				waits.inference.checks = append(waits.inference.checks, c.validate)
+				return false
+			}
 			err = NewInferError(fmt.Errorf("%s can't be %s in %s: it implements %s, where %s occurs in %s position", sub, declared, v, inst, v, withArticle(use.pos.String())), sym)
 			return false
 		}
@@ -1286,7 +1353,37 @@ func typeArgsMismatch(have, want *Type) string {
 			}
 			return fmt.Sprintf("its type argument %s is %s, of which %s is no subtype, and %s is contravariant in %s: only %s or a supertype of it will do", p, h, w, have.origin, p, w)
 		}
-		return fmt.Sprintf("its type argument %s is %s, not %s, and a generic type's arguments must match exactly", p, h, w)
+		return fmt.Sprintf("its type argument %s is %s, not %s, and must match exactly: %s is invariant in %s (%s)", p, h, w, have.origin, p, have.origin.explainVariance(i))
+	}
+	return ""
+}
+
+// supertypeArgsMismatch says why have isn't want, an instance of a generic
+// interface it implements or union it is a member of, when it is another
+// instance of that.
+func supertypeArgsMismatch(have, want hm.Type) string {
+	haveMod, ok := unwrapNonNull(have).(*Type)
+	if !ok {
+		return ""
+	}
+	wantMod, ok := unwrapNonNull(want).(*Type)
+	if !ok || wantMod.origin == nil {
+		return ""
+	}
+	if member, ok := wantMod.MemberLike(haveMod).(*Type); ok {
+		// Only the member can keep it out: a union takes whatever its
+		// members do.
+		if reason := typeArgsMismatch(haveMod, member); reason != "" {
+			return fmt.Sprintf("it isn't the %s that %s holds: %s", member, wantMod, reason)
+		}
+		return ""
+	}
+	for _, s := range haveMod.Supertypes() {
+		if super, ok := s.(*Type); ok && super.origin == wantMod.origin {
+			if reason := typeArgsMismatch(super, wantMod); reason != "" {
+				return fmt.Sprintf("it is a %s, and %s", super, reason)
+			}
+		}
 	}
 	return ""
 }

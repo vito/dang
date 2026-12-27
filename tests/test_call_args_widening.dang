@@ -1,0 +1,455 @@
+# A call takes what its arguments say exactly where it can, and widens only the
+# type variables that need it: those of the arguments that don't fit. Its blocks
+# are checked against that. Which arm a list matches depends on the type it was
+# made with, so tells what a call made of its variables.
+
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+# One inferred to be covariant, and one marked so.
+type Box[a] {
+  value: a
+}
+
+type Marked[+a] {
+  value: a
+}
+
+let cats: Box[Cat!]! = Box(Cat("tom"))
+let markedCats: Marked[Cat!]! = Marked(Cat("tom"))
+
+# A Dog makes b a Pet, and says nothing of a.
+both[a, b](x: a!, p: Box[a]!, y: b!, q: Box[b]!): [a]! { [p.value] }
+
+assert {
+  case (both("hi", Box("ok"), Cat("c"), cats)) {
+    s: [String!]! => true
+    else => false
+  }
+}
+assert {
+  case (both("hi", Box("ok"), Dog("d"), cats)) {
+    s: [String!]! => true
+    else => false
+  }
+}
+assert {
+  case (both(q: cats, x: "hi", y: Dog("d"), p: Box("ok"))) {
+    s: [String!]! => true
+    else => false
+  }
+}
+
+bothMarked[a, b](x: a!, p: Marked[a]!, y: b!, q: Marked[b]!): [a]! {
+  [p.value]
+}
+
+assert {
+  case (bothMarked("hi", Marked("ok"), Cat("c"), markedCats)) {
+    s: [String!]! => true
+    else => false
+  }
+}
+assert {
+  case (bothMarked("hi", Marked("ok"), Dog("d"), markedCats)) {
+    s: [String!]! => true
+    else => false
+  }
+}
+assert {
+  case (bothMarked(y: Dog("d"), q: markedCats, p: Marked("ok"), x: "hi")) {
+    s: [String!]! => true
+    else => false
+  }
+}
+
+# The one that widens does.
+let wider: [Pet]! = both(Dog("d"), cats, "hi", Box("ok"))
+assert { wider[0]!.name == "tom" }
+
+# Nor do arguments that have to agree with what one of them takes.
+type Logger[a] {
+  &log(x: a): String!
+}
+
+aside[a, b](x: a!, p: Box[a]!, y: b!, l: Logger[b]!): [a]! { [p.value] }
+
+let petLogger: Logger[Pet!]! = Logger { p => p.name }
+assert {
+  case (aside("hi", Box("ok"), Dog("d"), petLogger)) {
+    s: [String!]! => true
+    else => false
+  }
+}
+
+# Nor does it when one argument is about both variables.
+type Pair[a, b] {
+  left: a
+  right: b
+}
+
+linked[a, b](p: Pair[a, b]!, x: a!, y: b!): [a]! { [p.left] }
+
+let pair: Pair[String!, Cat!]! = Pair("l", Cat("r"))
+assert {
+  case (linked(pair, "hi", Dog("d"))) {
+    s: [String!]! => true
+    else => false
+  }
+}
+assert {
+  case (linked(y: Dog("d"), x: "hi", p: pair)) {
+    s: [String!]! => true
+    else => false
+  }
+}
+
+# Arguments about one variable do widen together.
+twice[a](p: Box[a]!, q: Box[a]!, x: a!): [a]! { [p.value, q.value, x] }
+
+let three: [Pet]! = twice(cats, Box(Dog("d")), Cat("c"))
+assert { three.map { p => p!.name } == ["tom", "d", "c"] }
+
+# A box of a Cat is one of a Pet, and a logger of any Pet is one of a Cat, so
+# either would do for `a` here. It is what the call gives that says: a Cat,
+# however the arguments are passed and whichever is declared first.
+logged[a](b: Box[a]!, l: Logger[a]!): [a]! {
+  l.log(b.value)
+  [b.value]
+}
+
+loggedLast[a](l: Logger[a]!, b: Box[a]!): [a]! { [b.value] }
+
+let byPlace = logged(cats, petLogger)
+let boxFirst = logged(b: cats, l: petLogger)
+let loggerFirst = logged(l: petLogger, b: cats)
+let mixed = logged(cats, l: petLogger)
+let lastByPlace = loggedLast(petLogger, cats)
+let lastBoxFirst = loggedLast(b: cats, l: petLogger)
+let lastLoggerFirst = loggedLast(l: petLogger, b: cats)
+
+# Their static type is one of Cats.
+let meows = [
+  byPlace,
+  boxFirst,
+  loggerFirst,
+  mixed,
+  lastByPlace,
+  lastBoxFirst,
+  lastLoggerFirst,
+].map { found => found.map { c => c.meow } }
+assert { meows.map { m => m[0] } == meows.map { _ => "meow" } }
+
+# And so is the type they were made with.
+assert {
+  case (byPlace) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (boxFirst) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (loggerFirst) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (lastByPlace) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (lastBoxFirst) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (lastLoggerFirst) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+
+# It is the same where they are marked.
+type MarkedLogger[-a] {
+  &log(x: a): String!
+}
+
+loggedMarked[a](b: Marked[a]!, l: MarkedLogger[a]!): [a]! { [b.value] }
+
+let markedPetLogger: MarkedLogger[Pet!]! = MarkedLogger { p => p.name }
+assert {
+  case (loggedMarked(markedCats, markedPetLogger)) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (loggedMarked(b: markedCats, l: markedPetLogger)) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (loggedMarked(l: markedPetLogger, b: markedCats)) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+
+# A constructor is no different.
+type Logs[a] {
+  box: Box[a]!
+  logger: Logger[a]!
+
+  found: [a]! { [box.value] }
+}
+
+let logsByPlace = Logs(cats, petLogger)
+let logsBoxFirst = Logs(box: cats, logger: petLogger)
+let logsLoggerFirst = Logs(logger: petLogger, box: cats)
+let logs: [Logs[Cat!]!]! = [logsByPlace, logsBoxFirst, logsLoggerFirst]
+assert { logs.map { l => l.box.value.meow } == ["meow", "meow", "meow"] }
+assert {
+  logs.map { l =>
+    case (l.found) {
+      c: [Cat!]! => true
+      else => false
+    }
+  } == [true, true, true]
+}
+
+type MarkedLogs[a] {
+  box: Marked[a]!
+  logger: MarkedLogger[a]!
+
+  found: [a]! { [box.value] }
+}
+
+let markedLogs: [MarkedLogs[Cat!]!]! = {
+  let byPlace = MarkedLogs(markedCats, markedPetLogger)
+  let boxFirst = MarkedLogs(box: markedCats, logger: markedPetLogger)
+  let loggerFirst = MarkedLogs(logger: markedPetLogger, box: markedCats)
+  [byPlace, boxFirst, loggerFirst]
+}
+
+assert {
+  markedLogs.map { l =>
+    case (l.found) {
+      c: [Cat!]! => true
+      else => false
+    }
+  } == [true, true, true]
+}
+
+# Nor does it depend on the order where they only differ in what may be null.
+orNull[a](x: Box[a!]!, y: Box[a]!): [a]! { [y.value] }
+
+assert {
+  case (orNull(x: cats, y: cats)) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (orNull(y: cats, x: cats)) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+
+# Two boxes have to be of one type that both are, so here it's what the logger
+# takes that says.
+loggedBoth[a](p: Box[a]!, q: Box[a]!, l: Logger[a]!): [a]! {
+  [p.value, q.value]
+}
+
+let dogs: Box[Dog!]! = Box(Dog("rex"))
+let bothPets = loggedBoth(p: cats, q: dogs, l: petLogger)
+let bothPetsLast = loggedBoth(l: petLogger, q: dogs, p: cats)
+assert {
+  case (bothPets) {
+    c: [Pet!]! => c.map { p => p.name } == ["tom", "rex"]
+  }
+}
+assert {
+  case (bothPetsLast) {
+    c: [Pet!]! => c.map { p => p.name } == ["tom", "rex"]
+  }
+}
+
+# The arguments are still evaluated in the order they are written.
+let order: [String!]! = {
+  let said: [String!]! = []
+  logged(
+    l: {
+      said += ["logger"]
+      petLogger
+    },
+    b: {
+      said += ["box"]
+      cats
+    },
+  )
+  said
+}
+
+assert { order == ["logger", "box"] }
+
+# The arguments settle what the call's variables are, and a block is checked
+# against that. A box of a String! makes `a` one, so the block must give one.
+orElse[a](b: Box[a]!, x: a!, &d: a): a { d }
+
+orElseMarked[a](b: Marked[a]!, x: a!, &d: a): a { d }
+
+let some = orElse(Box("ok"), "hi") { "given" }
+let someMarked = orElseMarked(Marked("ok"), "hi") { "given" }
+let given: [String!]! = [some, someMarked]
+assert { given == ["given", "given"] }
+
+# A box that is had as one of a String lets it give null
+# (errors/call_args_widening.dang has what happens when it isn't).
+let box: Box[String]! = Box("ok")
+let marked: Marked[String]! = Marked("ok")
+assert { orElse(box, "hi") { null } == null }
+assert { orElse(Box("ok") :: Box[String]!, "hi") { null } == null }
+assert { orElseMarked(marked, "hi") { null } == null }
+assert { orElseMarked(Marked("ok") :: Marked[String]!, "hi") { null } == null }
+assert { orElse(box, "hi", d: { null }) == null }
+
+# So does another box that is one.
+firstOr[a](p: Box[a]!, q: Box[a]!, x: a!, &d: a): a { d }
+
+let maybeCats: Box[Cat]! = cats
+assert { firstOr(cats, maybeCats, Cat("c")) { null } == null }
+
+# It is the same without a plain `x: a!`.
+swap[a](b: Box[a]!, &with: a): a { with }
+
+let swapped: String! = swap(Box("ok")) { "given" }
+assert { swapped == "given" }
+assert { swap(box) { null } == null }
+
+# It isn't about null: a box of a Pet lets the block give any.
+let petBox: Box[Pet!]! = cats
+assert { swap(petBox) { Dog("rex") }.name == "rex" }
+
+# One of several blocks is no different from the only one.
+either[a](b: Box[a]!, x: a!, &f: a, &g: a): [a]! { [f, g] }
+
+assert {
+  case (either(Box("ok"), "hi", f: { "f" }, g: { "g" })) {
+    s: [String!]! => true
+    else => false
+  }
+}
+assert {
+  either(box, "hi", f: { "f" }, g: { null }).map { s => s ?? "none" } == ["f", "none"]
+}
+assert {
+  either(box, "hi", g: { "g" }, f: { null }).map { s => s ?? "none" } == ["none", "g"]
+}
+
+# What no argument decides is up to the blocks, as ever.
+also[a, b](x: a!, p: Box[a]!, &f(v: a): b): [b]! { [f(x), f(p.value)] }
+
+assert {
+  case (also("hi", Box("ok")) { v => v.length }) {
+    n: [Int!]! => n == [2, 2]
+    else => false
+  }
+}
+
+let nulls: [Int]! = also("hi", Box("ok")) { v =>
+  if (v == "hi") { null } else { 1 }
+}
+assert { nulls.map { n => n ?? 0 } == [0, 1] }
+
+fold[a, b](xs: Box[[a!]!]!, init: b, &f(acc: b, x: a!): b): b {
+  xs.value.reduce(init) { acc, x => f(acc, x) }
+}
+
+assert { fold(Box(["a", "bb"]), 0) { acc, s => acc + s.length } == 3 }
+assert { [1, 2, 3].reduce(0) { acc, n => acc + n } == 6 }
+assert { ["a", "bb"].map { s => Box(s.length) }.map { b => b.value } == [1, 2] }
+
+# A block may write null to what it takes where the box is one of a String.
+taking[a](x: a!, p: Box[a]!, &f(v: a): Int!): [a]! {
+  f(x)
+  [p.value]
+}
+
+assert {
+  case (taking("hi", Box("ok")) { v => v.length }) {
+    s: [String!]! => true
+    else => false
+  }
+}
+
+let cleared: [String]! = taking("hi", box) { v =>
+  let last = v
+  last = null
+  if (last == null) { 0 } else { 1 }
+}
+assert { cleared == ["ok"] }
+
+# So what it makes of it takes null too.
+seen[a](b: Box[a]!, x: a!, &d(v: a): a): a { d(x) }
+
+let kept: [String]! = {
+  let log = []
+  seen(box, "hi") { v =>
+    log += [v]
+    null
+  }
+  log += [null]
+  log
+}
+
+assert { kept.map { s => s ?? "none" } == ["hi", "none"] }
+
+let seenRows = seen(box, "hi") { v =>
+  let log = []
+  let isNew = !log.contains(v)
+  let rows = log.filter { x => x != "" }
+  rows += [null]
+  assert { isNew and rows.length == 1 }
+  v
+}
+assert { seenRows == "hi" }
+
+# Each call in another's block is settled by its own arguments, whatever is
+# around it.
+nest[a, b](x: a!, p: Box[a]!, y: b!, q: Box[b]!, &f(u: a): b): b { f(x) }
+
+let deep: String! = nest("hi", box, "hi", Box("ok")) { top =>
+  nest("hi", Box("ok"), "hi", Box("ok")) { u2 =>
+    nest("hi", Box("ok"), "hi", Box("ok")) { u3 =>
+      let last = top
+      last = null
+      u3 + u2
+    }
+  }
+}
+assert { deep == "hihi" }
+
+print("widening call arguments ok")

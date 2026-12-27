@@ -1,0 +1,186 @@
+# `=a` declares a parameter invariant: two instances of the type are related only
+# when their arguments are the same type, whatever the type holds.
+
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+# These hold the same, but only a Box says it.
+type Box[=a] {
+  value: a
+
+  put(x: a): Box[a]! { Box(x) }
+}
+
+type Free[a] {
+  value: a
+}
+
+let freeCats: Free[Cat!]! = Free(Cat("tom"))
+let freePets: Free[Pet!]! = freeCats
+assert { freePets.value.name == "tom" }
+
+# It is used as any Box is, at its own argument.
+let cats: Box[Cat!]! = Box(Cat("tom"))
+let same: Box[Cat!]! = cats
+assert { [same.value.meow, same.put(Cat("kit")).value.name] == ["meow", "kit"] }
+
+# A Cat can still be boxed as a Pet, where that is what is asked for.
+let pets: Box[Pet!]! = Box(Cat("tom"))
+assert { pets.put(Dog("rex")).value.name == "rex" }
+
+# Nullability of the box itself isn't an argument.
+let maybeBox: Box[Cat!] = cats
+assert { maybeBox!.value.meow == "meow" }
+
+# Calls take its argument as it is.
+keep[b](box: Box[b]!, v: b!): Box[b]! { box }
+
+let kept = keep(cats, Cat("two"))
+let keptCats: Box[Cat!]! = kept
+assert { keptCats.value.meow == "meow" }
+
+fromBox[a](x: a!, b: Box[a]!): [a]! { [b.value] }
+
+assert {
+  case (fromBox("hi", Box("ok"))) {
+    s: [String!]! => true
+    else => false
+  }
+}
+
+# Each parameter is marked, or not, on its own.
+type Fn[a, +b, =c, -d] {
+  &run(x: a): b
+  tag: c
+
+  &skip(x: d): Boolean!
+}
+
+let fn: Fn[Pet!, Cat!, Cat!, Pet!]! = Fn(
+  skip: { p => p.name == "" },
+  tag: Cat("tag"),
+  run: { p => Cat(p.name + "!") },
+)
+let asOther: Fn[Dog!, Pet!, Cat!, Dog!]! = fn
+assert { asOther.run(Dog("rex")).name == "rex!" }
+assert { asOther.tag.meow == "meow" }
+assert { !asOther.skip(Dog("rex")) }
+
+# A parameter nothing holds may be marked too, as may a bounded one.
+type Token[=t] {
+  id: Int!
+}
+
+let token: Token[Cat!]! = Token(1)
+assert { token.id == 1 }
+
+type Ranked[=k: Ordered] {
+  keys: [k!]!
+
+  best: k! { keys.sort[0]! }
+}
+
+assert { Ranked([2, 1]).best == 1 }
+
+# An interface marked so tells which implementation a value is: a Reader[Pet!]
+# is never a Mut[Cat!], so one that is a Mut takes any Pet.
+interface Reader[=a] {
+  get: a
+}
+
+type Mut[a] implements Reader[a] {
+  value: a
+
+  &accept(x: a): String!
+
+  get: a { value }
+}
+
+type Fixed implements Reader[Pet!] {
+  get: Pet! { Dog("fixed") }
+}
+
+offer(r: Reader[Pet!]!, p: Pet!): String! {
+  case (r) {
+    m: Mut[Pet!]! => m.accept(p)
+    f: Fixed! => f.get.name
+    else => "read only"
+  }
+}
+
+let mutPets: Mut[Pet!]! = Mut(Cat("tom")) { p => "took ${p.name}" }
+assert { offer(mutPets, Dog("rex")) == "took rex" }
+assert { offer(Fixed, Dog("rex")) == "fixed" }
+
+# Left out, the argument is the operand's.
+assert {
+  case (mutPets :: Reader[Pet!]!) {
+    m: Mut! => m.accept(Dog("max")) == "took max"
+    else => false
+  }
+}
+
+# So does a union.
+type Ok[a] {
+  value: a
+}
+
+type Err[e] {
+  error: e
+}
+
+union Result[=a, e] = Ok[a] | Err[e]
+
+let result: Result[Cat!, String!]! = Ok(Cat("tom"))
+let widerError: Result[Cat!, String]! = result
+assert {
+  case (widerError) {
+    o: Ok[Cat!]! => o.value.meow == "meow"
+    e: Err[String]! => false
+  }
+}
+
+# That doesn't pin its members: a Result takes what they take, and an Ok of a
+# Cat is one of a Pet (test_union_members.dang). An arm names the union's
+# argument all the same, so gets no more than a Pet of it.
+let okCat: Ok[Cat!]! = Ok(Cat("tom"))
+let okPet: Ok[Pet!]! = okCat
+let direct: Result[Pet!, String!]! = okCat
+let indirect: Result[Pet!, String!]! = okPet
+assert {
+  [direct, indirect].map { r =>
+    case (r) {
+      o: Ok[Pet!]! => o.value.name
+      e: Err[String!]! => e.error
+    }
+  } == ["tom", "tom"]
+}
+
+# And what a handler takes of an effect.
+type Ask[=a] {
+  about: a
+}
+
+asks: String! emits Ask[Pet!]! {
+  emit (Ask(Cat("tom")) :: Ask[Pet!]!)
+  "asked"
+}
+
+let asked = ""
+asks handle {
+  a: Ask[Pet!]! => { asked = a.about.name }
+}
+assert { asked == "tom" }
+
+print("declared invariance ok")

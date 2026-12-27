@@ -1,0 +1,105 @@
+# A pattern on an implementation of an invariant interface can only name what the
+# interface's argument says it is.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+interface Reader[=a] {
+  get: a
+}
+
+type Mut[a] implements Reader[a] {
+  get: a
+
+  &accept(x: a): String!
+}
+
+let mismatch(r: Reader[Pet!]!): String! {
+  case (r) {
+    m: Mut[Cat!]! => m.get.meow
+    else => ""
+  }
+}
+
+let wider(r: Reader[Cat!]!): String! {
+  case (r) {
+    m: Mut[Pet!]! => m.accept(Dog("rex"))
+    else => ""
+  }
+}
+
+# Its own argument isn't the interface's, so nothing says what it is.
+type Tagged[a, b] implements Reader[a] {
+  get: a
+
+  &tag(x: b): String!
+}
+
+let undetermined(r: Reader[Pet!]!): String! {
+  case (r) {
+    t: Tagged[Pet!, Dog!]! => t.tag(Dog("rex"))
+    else => ""
+  }
+}
+
+let leftOut(r: Reader[Pet!]!): String! {
+  case (r) {
+    t: Tagged! => "tagged"
+    else => ""
+  }
+}
+
+# The unmarked interface is covariant, so may hold a Mut of a Cat.
+interface Source[a] {
+  get: a
+}
+
+type Tame[a] implements Source[a] {
+  get: a
+
+  &accept(x: a): String!
+}
+
+let covariant(s: Source[Pet!]!): String! {
+  case (s) {
+    t: Tame[Pet!]! => t.accept(Dog("rex"))
+    else => ""
+  }
+}
+
+# A pinned union takes a member as whatever it varies to, so a Maybe of a Pet
+# may hold a Some of any.
+type Some[a] {
+  value: a
+}
+
+union Maybe[=a] = Some[a] | Tame[a]
+
+let narrowed(m: Maybe[Pet!]!): String! {
+  case (m) {
+    s: Some[Cat!]! => s.value.meow
+    else => ""
+  }
+}
+
+# Marking the implementation doesn't help: it's the interface that varies.
+type Pinned[=a] implements Source[a] {
+  get: a
+}
+
+let pinned(s: Source[Pet!]!): String! {
+  case (s) {
+    p: Pinned[Pet!]! => p.get.name
+    else => ""
+  }
+}

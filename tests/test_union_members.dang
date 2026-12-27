@@ -1,0 +1,240 @@
+# A union takes what its members take: a value is checked against the member of
+# its type, for the union's arguments. How the union varies, or a pin on it, is
+# only about one Result against another.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Empty {}
+
+type Box[a] {
+  value: a
+}
+
+type Marked[+a] {
+  value: a
+}
+
+type Logger[a] {
+  &log(x: a): String!
+}
+
+type Cell[=a] {
+  value: a
+}
+
+union Result[=a] = Box[a] | Empty
+
+let cats: Box[Cat!]! = Box(Cat("tom"))
+let dogs: Box[Dog!]! = Box(Dog("rex"))
+let pets: Box[Pet!]! = cats
+
+let nameOf(r: Result[Pet!]!): String! {
+  case (r) {
+    b: Box[Pet!]! => b.value.name
+    e: Empty! => "none"
+  }
+}
+
+let direct: Result[Pet!]! = cats
+let indirect: Result[Pet!]! = pets
+let narrow: Result[Cat!]! = cats
+let empty: Result[Pet!]! = Empty
+assert { [direct, indirect, empty].map { r => nameOf(r) } == ["tom", "tom", "none"] }
+assert { [nameOf(cats), nameOf(dogs), nameOf(Empty)] == ["tom", "rex", "none"] }
+assert {
+  case (narrow) {
+    b: Box[Cat!]! => b.value.meow == "meow"
+    else => false
+  }
+}
+
+# Returned, in a list, a map or a field, and as something that may be null.
+let returned: Result[Pet!]! { cats }
+
+assert { nameOf(returned) == "tom" }
+
+let catBoxes: [Box[Cat!]!]! = [cats]
+let listed: [Result[Pet!]!]! = catBoxes
+let mixed: [Result[Pet!]!]! = [cats, Empty, dogs]
+assert { (listed + mixed).map { r => nameOf(r) } == ["tom", "tom", "none", "rex"] }
+
+let catMap: Map[Box[Cat!]!]! = ["a": cats]
+let mapped: Map[Result[Pet!]!]! = catMap
+assert { mapped["a"] != null }
+
+type Holder {
+  held: Result[Pet!]!
+}
+
+let holder = Holder(cats)
+assert { nameOf(holder.held) == "tom" }
+holder.held = dogs
+assert { nameOf(holder.held) == "rex" }
+
+let noBox: Box[Cat!] = null
+let maybe: Result[Pet!] = noBox
+let maybeArg: Result[Pet]! = cats
+assert { maybe == null }
+assert {
+  case (maybeArg) {
+    b: Box[Pet]! => (b.value ?? Dog("none")).name == "tom"
+    else => false
+  }
+}
+
+# A box of a member is a box of the union, as Box varies.
+let boxed: Box[Box[Cat!]!]! = Box(cats)
+let boxedResult: Box[Result[Pet!]!]! = boxed
+assert { nameOf(boxedResult.value) == "tom" }
+
+# Members marked, consuming and pinned are taken as each of them is.
+union Any[=a] = Marked[a] | Logger[a] | Cell[a]
+
+let describe(v: Any[Cat!]!): String! {
+  case (v) {
+    m: Marked[Cat!]! => m.value.meow
+    l: Logger[Cat!]! => l.log(Cat("kit"))
+    c: Cell[Cat!]! => c.value.name
+  }
+}
+
+let markedCats: Marked[Cat!]! = Marked(Cat("tom"))
+let petLogger: Logger[Pet!]! = Logger { p => "saw ${p.name}" }
+let cellCat: Cell[Cat!]! = Cell(Cat("in"))
+assert { [describe(markedCats), describe(petLogger), describe(cellCat)] == ["meow", "saw kit", "in"] }
+
+let markedPet: Any[Pet!]! = markedCats
+assert {
+  case (markedPet) {
+    m: Marked[Pet!]! => m.value.name == "tom"
+    else => false
+  }
+}
+
+# It is the same where the union is invariant because a member is.
+union Inferred[a] = Marked[a] | Cell[a]
+
+let inferred: Inferred[Pet!]! = markedCats
+assert {
+  case (inferred) {
+    m: Marked[Pet!]! => m.value.name == "tom"
+    c: Cell[Pet!]! => false
+  }
+}
+
+# Each member is of the union's parameters it names.
+union Either[=a, =b] = Box[a] | Marked[b]
+
+let left: Either[Pet!, Int!]! = cats
+let right: Either[Int!, Pet!]! = Marked(Cat("a"))
+assert {
+  case (left) {
+    b: Box[Pet!]! => b.value.name == "tom"
+    m: Marked[Int!]! => false
+  }
+}
+assert {
+  case (right) {
+    b: Box[Int!]! => false
+    m: Marked[Pet!]! => m.value.name == "a"
+  }
+}
+
+# Nor is it different for what is emitted, and what a handler takes.
+type Ask[a] {
+  about: a
+}
+
+type Stop {}
+
+union Request[=a] = Ask[a] | Stop
+
+let asks: String! emits Request[Pet!]! {
+  let ask: Ask[Cat!]! = Ask(Cat("tom"))
+  emit (ask :: Request[Pet!]!)
+  emit (Stop :: Request[Pet!]!)
+  "asked"
+}
+
+let asked = []
+asks handle {
+  a: Ask[Pet!]! => { asked += [a.about.name] }
+  s: Stop! => { asked += ["stop"] }
+}
+assert { asked == ["tom", "stop"] }
+
+# A call decides what it is of by its arguments, taking a member as exactly what
+# it is first, as it does any generic type.
+keep[b](r: Result[b]!, v: b!): Result[b]! { r }
+
+let kept = keep(cats, Cat("c"))
+let keptCats: Result[Cat!]! = kept
+assert { keptCats == cats }
+
+let widened = keep(cats, Dog("d"))
+let widenedPets: Result[Pet!]! = keep(cats, Dog("d")) :: Result[Pet!]!
+assert { nameOf(widenedPets) == "tom" }
+
+valueOf[a](x: Result[a]!, y: Result[a]!): [a]! {
+  [x, y].flatMap { r =>
+    case (r) {
+      b: Box[a]! => [b.value]
+      e: Empty! => []
+    }
+  }
+}
+
+# Which arm a list takes tells what the call made of `a`.
+assert {
+  case (valueOf(cats, cats)) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (valueOf(cats, Empty)) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (valueOf(narrow, cats)) {
+    c: [Cat!]! => true
+    else => false
+  }
+}
+assert {
+  case (valueOf(cats, dogs)) {
+    c: [Cat!]! => false
+    p: [Pet!]! => true
+  }
+}
+
+# Two boxes of different pets are results of a Pet, in either order.
+let catDog: [Pet!]! = valueOf(cats, dogs)
+let dogCat: [Pet!]! = valueOf(dogs, cats)
+assert { (catDog + dogCat).map { p => p.name } == ["tom", "rex", "rex", "tom"] }
+
+# As when they are had as that first.
+let petDogs: Box[Pet!]! = dogs
+let already: [Pet!]! = valueOf(pets, petDogs)
+assert { already.map { p => p.name } == ["tom", "rex"] }
+
+# What two values have in common is worked out from the values, so a list of a
+# Result of a Pet and a box of a Dog is one of the former.
+let common = [direct, dogs]
+let commonPets: [Result[Pet!]!]! = common
+assert { commonPets.map { r => nameOf(r) } == ["tom", "rex"] }
+
+print("union members ok")
