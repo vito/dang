@@ -104,7 +104,7 @@ func TestReplChecksBlockParameterBlocks(t *testing.T) {
 // redefining it can't have it keep the block.
 func TestReplRedefinitionKeepsBlock(t *testing.T) {
 	s := newTestReplSession(t)
-	_, err := s.enter("run(&f: Int!): Int! { f + f }\ntype Box { kept: Int! { 0 }; keep(&f: Int!): Int! { self.kept = &f; 0 } }")
+	_, err := s.enter("run(&f: Int!): Int! { f + f }\ntype Box { &kept: Int! = { 0 }; keep(&f: Int!): Int! { self.kept = &f; 0 } }")
 	require.NoError(t, err)
 	_, err = s.enter("early: Int! { run { return 7 } }")
 	require.NoError(t, err)
