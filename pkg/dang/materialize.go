@@ -1297,6 +1297,9 @@ func materializeDecoded(ctx context.Context, scope ValueScope, raw any, target h
 	}
 
 	if raw == nil {
+		if !isNullableType(target) {
+			return nil, materializeDeferredError(path, "null is not allowed for %s", target.Name())
+		}
 		return NullValue{}, nil
 	}
 
@@ -1547,15 +1550,25 @@ func materializeConstructorArgs(ctx context.Context, scope ValueScope, obj map[s
 
 	if constructor, ok := callable.(*ConstructorFunction); ok {
 		if strict != nil {
-			names := make([]string, len(constructor.Parameters))
-			for i, param := range constructor.Parameters {
-				names[i] = param.Name.Name
+			var names []string
+			for _, param := range constructor.Parameters {
+				if !param.IsBlockParam {
+					names = append(names, param.Name.Name)
+				}
 			}
 			strict.noteUnknownKeys(obj, mod, names, path, naming)
 		}
 		paramTypes := parameterTypes(callable)
 		for _, param := range constructor.Parameters {
 			name := param.Name.Name
+			if param.IsBlockParam {
+				// No data is a function, whatever the key holds, so a
+				// block takes its default.
+				if param.Value == nil {
+					return nil, materializeDeferredError(joinFieldPath(path, name), "missing required block")
+				}
+				continue
+			}
 			paramType := paramTypes[name]
 			if paramType == nil {
 				paramType = param.GetInferredType()
@@ -1590,7 +1603,7 @@ func materializeConstructorArgs(ctx context.Context, scope ValueScope, obj map[s
 			return nil, materializeDeferredError(fieldPath, "missing required field")
 		}
 		if constructor.FnType != nil && constructor.FnType.RequiresBlock() {
-			// No data is a function.
+			// Nor the trailing block, which isn't among Parameters.
 			return nil, materializeDeferredError(joinFieldPath(path, constructor.BlockParamName), "missing required block")
 		}
 		return args, nil
@@ -1830,8 +1843,12 @@ func isNullableType(target hm.Type) bool {
 	if target == nil {
 		return true
 	}
-	_, nonNull := target.(hm.NonNullType)
-	return !nonNull
+	switch target.(type) {
+	case hm.NonNullType, *hm.FunctionType:
+		// A function type is non-null as it is.
+		return false
+	}
+	return true
 }
 
 func enumHasValue(enum *Type, value string) bool {

@@ -156,6 +156,12 @@ func (m shapeMatcher) objectMatches(obj map[string]any, mod *Type) bool {
 				return false
 			}
 			for _, p := range ctor.Parameters {
+				if p.IsBlockParam {
+					if p.Value == nil {
+						return false
+					}
+					continue
+				}
 				t := types[p.Name.Name]
 				if t == nil {
 					t = p.GetInferredType()

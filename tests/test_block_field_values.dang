@@ -89,6 +89,118 @@ let matched = case (JSON.decode("{\"event\": \"click\"}")) {
 }
 assert { matched == "sizes" }
 
+# Nor when it isn't the last one, so isn't the trailing block, whatever the data
+# has under its name, and wherever the value is.
+type Step {
+  name: String!
+
+  &decode(r: String!): Int!
+
+  &label: String! = { "step ${name}" }
+}
+
+let whyNot(json: String!): String! {
+  {
+    let step: Step! = JSON.decode(json)
+    step.name
+  } rescue {
+    e: Error! => e.message
+  }
+}
+
+assert { whyNot("{\"name\": \"a\"}") == "step.decode: missing required block" }
+assert { whyNot("{\"name\": \"a\", \"decode\": null}") == "step.decode: missing required block" }
+let steps = {
+  let all: [Step!]! = JSON.decode("[{\"name\": \"a\"}]")
+  all.length
+} rescue {
+  e: Error! => -1
+}
+assert { steps == -1 }
+let step = case (JSON.decode("{\"name\": \"a\"}")) {
+  s: Step! => "step"
+  else => "none"
+}
+assert { step == "none" }
+
+# new()'s blocks are no different.
+type Built {
+  name: String!
+
+  &decode(r: String!): Int!
+
+  new(
+    name: String!,
+    &decode(r: String!): Int!,
+    &log(s: String!): String! = { s => s },
+  ) {
+    self.name = log(name)
+    self.decode = &decode
+    self
+  }
+}
+
+let built = {
+  let b: Built! = JSON.decode("{\"name\": \"a\"}")
+  b.name
+} rescue {
+  e: Error! => e.message
+}
+assert { built == "b.decode: missing required block" }
+
+# A plain field may hold a function too, in an instance made for one.
+type Held[a] {
+  value: a
+}
+
+let heldAs(json: String!): String! {
+  let held = Held(&hook.on)
+  let outcome = {
+    held = JSON.decode(json)
+    "decoded"
+  } rescue {
+    e: Error! => e.message
+  }
+  outcome
+}
+
+assert { heldAs("{}") == "held.value: missing required field" }
+assert { heldAs("{\"value\": null}") == "held.value: null is not allowed for (n: Int!): Int!" }
+
+# With defaults for them all, a key named like one is as unknown as a method's.
+type Shown {
+  name: String!
+
+  &label: String! = { "shown ${name}" }
+
+  &note: String! = null
+
+  &last(n: Int!): Int! = { n => n }
+}
+
+let withKeys = "{\"name\": \"a\", \"label\": 1, \"note\": \"x\", \"last\": null}"
+let shown: Shown! = JSON.decode(withKeys)
+assert { [shown.label, shown.note ?? "none", "${shown.last(3)}"] == ["shown a", "none", "3"] }
+let strictly = {
+  let s: Shown! = JSON.decode(withKeys, strict: true)
+  s.name
+} rescue {
+  e: Error! => e.message
+}
+assert {
+  strictly == "s: field label not found\ns: field last not found\ns: field note not found"
+}
+let shownMatch = case (JSON.decode(withKeys)) {
+  s: Shown! => s.label
+  else => "none"
+}
+assert { shownMatch == "shown a" }
+let strictMatch = case (JSON.decode(withKeys, strict: true)) {
+  s: Shown! => s.label
+  else => "none"
+}
+assert { strictMatch == "none" }
+
 # A type with a block field isn't a value to be ordered or a key, but one made of
 # data is sorted by that.
 assert { [Hook("b"), Hook("a")].sortBy { h => h.name }.map { h => h.name } == ["a", "b"] }
