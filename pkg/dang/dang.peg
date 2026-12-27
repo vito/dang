@@ -516,7 +516,7 @@ TypeOnlyField <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, ni
     Directives: append(sliceOf[*DirectiveApplication](prefixDirectives), sliceOf[*DirectiveApplication](suffixDirectives)...),
     Loc: c.Loc(),
   }, nil
-} / BlockFieldMistakes Visibility? _ AmpersandToken name:Symbol params:TypeParamList? _ ArgTypes? _ ColonToken _ Type emits:EmitsClause? DirectiveApplication* then:(_ (EqualToken / '{'))? &{
+} / BlockFieldMistakes Visibility? _ AmpersandToken name:Symbol params:TypeParamList? _ ArgTypes? _ ColonToken _ Type emits:EmitsClause? DirectiveApplication* then:(_ ('{' / EqualToken _ !(!"{{" '{' / NullToken)))? &{
   c.rejectBlockFieldMistakes(name.(*Symbol), sliceOf[*TypeParam](params), emits != nil, then != nil)
   return false, nil
 } / prefixDirectives:(d:PrefixDirectiveApplication _ { return d, nil })* vis:Visibility? _ AmpersandToken name:Symbol _ args:ArgTypes? _ ColonToken _ ret:Type suffixDirectives:DirectiveApplication* {
@@ -524,6 +524,9 @@ TypeOnlyField <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, ni
 }
 // BlockFieldMistakes starts an alternative there only to reject a mistake with a
 // message of its own. Tree-sitter leaves those out.
+//
+// A default that starts like a block or null is one, so what stopped it from
+// parsing is inside it, and is reported there.
 BlockFieldMistakes <- &{ return true, nil }
 
 TypeAndBlockField <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, nil })* vis:Visibility? _ name:Symbol params:TypeParamList? _ ColonToken _ type_:Type emits:EmitsClause? suffixDirectives:DirectiveApplication* _ block:Block {
