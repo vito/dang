@@ -192,8 +192,9 @@ withNull(x: a): [a]! { if (x != null) { [x, null] } else { [x] } }
 That includes a signature that writes `a!` but also uses `a` where it must
 be exactly the type the caller picks: in a generic type's arguments, in any
 form (`Wrap[a]`, `Wrap[a!]`), or bare anywhere in a `{{ }}` record's fields
-(`{{v: a}}`, `{{vs: [a]!}}`; a field written `a!` still writes `a!`). There
-`a` may be non-null, so nothing possibly null is an `a`:
+(`{{v: a}}`, `{{vs: [a]!}}`; a field written `a!` still writes `a!`, and one
+written `a?` makes no difference). There `a` may be non-null, so nothing
+possibly null is an `a`:
 
 ```dang-failure
 type Wrap[a] {
@@ -1152,3 +1153,33 @@ accepts(c: Container[Msg!]!, msg: Msg!): Boolean! {
 ```
 
 A pattern on `Crate[Msg!]` is fine, as `Crate` varies as `Container` does.
+
+A type may implement an interface for its `a?`. Then a `Container[Int]` may
+hold a `Drawer[Int]` or a `Drawer[Int!]`, so a pattern has to take both. For a
+covariant type that is the nullable one, which `d: Drawer!` stands for too:
+
+```dang
+type Drawer[a] implements Container[a?] {
+  inside: a
+
+  item: a? { inside }
+}
+
+look(c: Container[Int]!): Int! {
+  case (c) {
+    d: Drawer[Int]! => d.inside ?? 0
+    else => -1
+  }
+}
+
+[look(Drawer(1)), look(Drawer(null))]
+```
+
+```dang-failure
+unsafe(c: Container[Int]!): Int! {
+  case (c) {
+    d: Drawer[Int!]! => d.inside
+    else => -1
+  }
+}
+```

@@ -219,3 +219,63 @@ let kind = case (animals.items) {
   else => "animals"
 }
 assert { kind == "animals" }
+
+# a Source[Int] may be a Slot[Int] or a Slot[Int!], so a pattern on Slot takes
+# both, whether it says so or leaves its argument out
+let slots: [Source[Int]!]! = [Slot(null) :: Slot[Int]!, Slot(3) :: Slot[Int!]!]
+assert {
+  slots.map { s =>
+    case (s) {
+      t: Slot[Int]! => t.held ?? 0
+      else => -1
+    }
+  } == [0, 3]
+}
+assert {
+  slots.map { s =>
+    case (s) {
+      t: Slot! => t.held ?? 0
+      else => -1
+    }
+  } == [0, 3]
+}
+
+# another use of the parameter says which
+interface Pair[+s, +t] {
+  left: s
+  right: t
+}
+
+type Same[a] implements Pair[a?, a] {
+  held: a
+
+  left: a? { null }
+
+  right: a { held }
+}
+
+let same: Pair[Int, Int!]! = Same(1) :: Same[Int!]!
+let right: Int! = case (same) {
+  s: Same! => s.held + 1
+  else => 0
+}
+assert { right == 2 }
+
+# a type consuming its parameter is matched without the null
+interface Sink[-s] {
+  put(x: s): Boolean!
+}
+
+type Check[a] implements Sink[a?] {
+  &check(x: a): Boolean!
+
+  put(x: a?): Boolean! { if (x != null) { check(x) } else { false } }
+}
+
+let positive: Check[Int!]! = Check { x => x > 0 }
+let sink: Sink[Int]! = positive
+let sunk = case (sink) {
+  c: Check! => c.check(1)
+  else => false
+}
+assert { [sunk, sink.put(null), sink.put(2)] == [true, false, true] }

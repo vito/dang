@@ -1130,6 +1130,9 @@ func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type, nested bool
 				return fmt.Errorf("pattern %s can't be told apart from other %s values: a %s doesn't say what %s's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic", pattern, origin, o, origin)
 			}
 		}
+		if err := checkPatternNullability(pattern, pmod, origin, erased, vars, subs, o); err != nil {
+			return err
+		}
 		// The values have the arguments o says, or, by o's variance,
 		// others in their place (see checkPatternVariance); either way
 		// the pattern must take them: name the same ones, or, by its own
@@ -1161,11 +1164,13 @@ func inferPatternArgs(env hm.Env, origin *Type, operands []hm.Type) (hm.Type, er
 	unsaid := func(o hm.Type) error {
 		return fmt.Errorf("can't tell %s's type arguments: %s doesn't say what they are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic", name, spelledIn(env, o))
 	}
-	vars := make([]hm.Type, len(origin.typeParams))
+	vars := make([]hm.TypeVariable, len(origin.typeParams))
+	fresh := make([]hm.Type, len(origin.typeParams))
 	for i, p := range origin.typeParams {
 		vars[i] = hm.Freshen(p.Unbounded())
+		fresh[i] = vars[i]
 	}
-	erased := hm.NonNullType{Type: origin.Instantiate(vars)}
+	erased := hm.NonNullType{Type: origin.Instantiate(fresh)}
 	var joined hm.Type
 	var silent []hm.Type
 	for _, o := range operands {
@@ -1183,7 +1188,16 @@ func inferPatternArgs(env hm.Env, origin *Type, operands []hm.Type) (hm.Type, er
 			}
 			continue
 		}
-		said := hm.NonNullType{Type: origin.Instantiate(applyAll(vars, subs))}
+		args := applyAll(fresh, subs)
+		for _, r := range eitherNullability(origin, erased, vars, subs, o) {
+			// The one that takes both, if origin varies in it.
+			if hm.VarianceAt(origin.variances, r.param) == hm.Contravariant {
+				args[r.param] = hm.NonNull(args[r.param])
+			} else {
+				args[r.param] = hm.Nullable(args[r.param])
+			}
+		}
+		said := hm.NonNullType{Type: origin.Instantiate(args)}
 		if !concreteHint(said) {
 			if mod, ok := unwrapNonNull(o).(*Type); ok && mod.origin == origin {
 				return nil, fmt.Errorf("can't tell %[1]s's type arguments: nothing says what those of %[2]s are yet; write them, `%[1]s[…]! =>`", name, spelledIn(env, o))
