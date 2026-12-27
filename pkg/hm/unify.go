@@ -3,6 +3,7 @@ package hm
 import (
 	"fmt"
 	"reflect"
+	"slices"
 )
 
 // UnificationError represents errors during unification
@@ -427,7 +428,7 @@ func assignableArgs(have, want []Type, variances []Variance, assumed *assumption
 		return nil, fmt.Errorf("type argument count mismatch")
 	}
 	subs := NewSubs()
-	for i := range have {
+	for _, i := range argOrder(have, want) {
 		var directions [][2]int
 		switch VarianceAt(variances, i) {
 		case Covariant:
@@ -450,6 +451,36 @@ func assignableArgs(have, want []Type, variances []Variance, assumed *assumption
 		}
 	}
 	return subs, nil
+}
+
+// argOrder is the order to relate two argument lists in: the pairs holding an
+// a? last. An Int for an a? leaves a either an Int or an Int!, and it is taken
+// for the Int! unless another pair has said which.
+func argOrder(have, want []Type) []int {
+	order := make([]int, 0, len(have))
+	var last []int
+	for i := range have {
+		if len(have) > 1 && (holdsNullableVar(have[i]) || holdsNullableVar(want[i])) {
+			last = append(last, i)
+		} else {
+			order = append(order, i)
+		}
+	}
+	return append(order, last...)
+}
+
+// holdsNullableVar reports whether an a? occurs in t.
+func holdsNullableVar(t Type) bool {
+	switch v := t.(type) {
+	case nil:
+		return false
+	case NullableTypeVariable:
+		return true
+	case *UnionType:
+		// A union lists no components in Types.
+		return slices.ContainsFunc(v.Options, holdsNullableVar)
+	}
+	return slices.ContainsFunc(t.Types(), holdsNullableVar)
 }
 
 // assignableInvariant unifies two argument lists invariantly: each pair

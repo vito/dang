@@ -95,6 +95,23 @@ record(x: a?): {{got: a?, all: [a?]!}}! {
 assert { record(3).got == 3 }
 assert { record(maybe).all == [null] }
 
+# a second use in the same record says what a is, before or after
+gotFirst(r: {{got: a?, other: a}}!): a { r.got ?? r.other }
+
+gotLast(r: {{all: a, got: a?}}!): a { r.got ?? r.all }
+
+assert { gotFirst({{got: maybe, other: maybe}}) == null }
+assert { gotLast({{all: maybe, got: maybe}}) == null }
+let firstOther: Int! = gotFirst({{got: maybe, other: 4}})
+let lastAll: Int! = gotLast({{all: 5, got: maybe}})
+assert { [firstOther, lastAll] == [4, 5] }
+
+# beside an a!, a bare a is nullable whatever holds an a?
+nulled(x: a!, y: a?, ys: [a?]!, r: {{v: a?}}!): a { null }
+
+let nothing: Int = nulled(1, maybe, [maybe], {{v: maybe}})
+assert { nothing == null }
+
 # in a block's parameters and result
 mapAll(xs: [a?]!, &f(x: a?): b?): [b?]! { xs.map { x => f(x) } }
 
