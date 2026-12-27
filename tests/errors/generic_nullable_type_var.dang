@@ -32,3 +32,31 @@ let n: Int! = throughBlock(1) { x => x }
 defaulted(x: a = null): a { x }
 
 larger[a: Ordered](x: a!, y: a?): Boolean! { y > x }
+
+# a second use that may be null makes a nullable, before or after the a?
+type Span[a, b] {
+  from: a
+  to: b
+}
+
+restLast(
+  r: {{first: {{got: a?}}!, rest: {{got: a?, other: a}}!}}!,
+): a { r.rest.other }
+
+restFirst(
+  r: {{rest: {{got: a?, other: a}}!, then: {{got: a?}}!}}!,
+): a { r.rest.other }
+
+ends(s: Span[a, a]!): [a]! { [s.from, s.to] }
+
+let maybe: Int = null
+
+let last: Int! = restLast(
+  {{first: {{got: maybe}}, rest: {{got: maybe, other: maybe}}}},
+)
+
+let first: Int! = restFirst(
+  {{rest: {{got: maybe, other: maybe}}, then: {{got: maybe}}}},
+)
+
+let nullEnds: [Int!]! = ends(Span(null, 10))

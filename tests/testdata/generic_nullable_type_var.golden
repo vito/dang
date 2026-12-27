@@ -1,4 +1,4 @@
-11 inference errors:
+14 inference errors:
 
 Error 1:
 [1m[31mError:[0m cannot use Int as Int!
@@ -40,6 +40,44 @@ Error 3:
 
 
 Error 4:
+[1m[31mError:[0m cannot use Int as Int!
+  [2m[34m--> errors/generic_nullable_type_var.dang:54:18[0m
+ [2m    |[0m
+ [2m 52 | let maybe: Int = null[0m
+ [2m 53 | [0m
+ [2m[34m[1m 54 | [0mlet last: Int! = restLast(
+[2m                        [31m^^^^^^^^^[0m
+ [2m 55 |   {{first: {{got: maybe}}, rest: {{got: maybe, other: maybe}}}},[0m
+ [2m 56 | )[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot use Int as Int!
+  [2m[34m--> errors/generic_nullable_type_var.dang:58:19[0m
+ [2m    |[0m
+ [2m 56 | )[0m
+ [2m 57 | [0m
+ [2m[34m[1m 58 | [0mlet first: Int! = restFirst(
+[2m                         [31m^^^^^^^^^^[0m
+ [2m 59 |   {{rest: {{got: maybe, other: maybe}}, then: {{got: maybe}}}},[0m
+ [2m 60 | )[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot use [Int]! as [Int!]!
+  [2m[34m--> errors/generic_nullable_type_var.dang:62:25[0m
+ [2m    |[0m
+ [2m 60 | )[0m
+ [2m 61 | [0m
+ [2m[34m[1m 62 | [0mlet nullEnds: [Int!]! = ends(Span(null, 10))
+[2m                               [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 63 | [0m
+ [2m    |[0m
+
+
+Error 7:
 [1m[31mError:[0m return type mismatch: declared a, inferred a?: cannot use a possibly-null value as a: callers may pick a non-null type for a; check it for null first (`if (x == null) { raise ... }`), assert it with `x!`, or fall back with `x ?? other` where `other` is itself an a
   [2m[34m--> errors/generic_nullable_type_var.dang:12:19[0m
  [2m    |[0m
@@ -52,7 +90,7 @@ Error 4:
  [2m    |[0m
 
 
-Error 5:
+Error 8:
 [1m[31mError:[0m return type mismatch: declared a!, inferred a?
   [2m[34m--> errors/generic_nullable_type_var.dang:14:22[0m
  [2m    |[0m
@@ -65,7 +103,7 @@ Error 5:
  [2m    |[0m
 
 
-Error 6:
+Error 9:
 [1m[31mError:[0m return type mismatch: declared [a]!, inferred [a?]!
   [2m[34m--> errors/generic_nullable_type_var.dang:16:21[0m
  [2m    |[0m
@@ -78,7 +116,7 @@ Error 6:
  [2m    |[0m
 
 
-Error 7:
+Error 10:
 [1m[31mError:[0m return type mismatch: declared [a]!, inferred [a?]!
   [2m[34m--> errors/generic_nullable_type_var.dang:18:25[0m
  [2m    |[0m
@@ -91,7 +129,7 @@ Error 7:
  [2m    |[0m
 
 
-Error 8:
+Error 11:
 [1m[31mError:[0m return type mismatch: declared {v: a}!, inferred {v: a?}!
   [2m[34m--> errors/generic_nullable_type_var.dang:20:28[0m
  [2m    |[0m
@@ -104,7 +142,7 @@ Error 8:
  [2m    |[0m
 
 
-Error 9:
+Error 12:
 [1m[31mError:[0m cannot use a possibly-null value as a: callers may pick a non-null type for a; check it for null first (`if (x == null) { raise ... }`), assert it with `x!`, or fall back with `x ?? other` where `other` is itself an a
   [2m[34m--> errors/generic_nullable_type_var.dang:23:14[0m
  [2m    |[0m
@@ -117,7 +155,7 @@ Error 9:
  [2m    |[0m
 
 
-Error 10:
+Error 13:
 [1m[31mError:[0m return type mismatch: declared a, inferred a?: cannot use a possibly-null value as a: callers may pick a non-null type for a; check it for null first (`if (x == null) { raise ... }`), assert it with `x!`, or fall back with `x ?? other` where `other` is itself an a
   [2m[34m--> errors/generic_nullable_type_var.dang:32:27[0m
  [2m    |[0m
@@ -130,7 +168,7 @@ Error 10:
  [2m    |[0m
 
 
-Error 11:
+Error 14:
 [1m[31mError:[0m operator greater_than is not defined for nullable type a?: check it for null first, supply a default with ??, or assert it with !
   [2m[34m--> errors/generic_nullable_type_var.dang:34:46[0m
  [2m    |[0m
@@ -139,5 +177,6 @@ Error 11:
  [2m[34m[1m 34 | [0mlarger[a: Ordered](x: a!, y: a?): Boolean! { y > x }
 [2m                                                    [31m^[0m
  [2m 35 | [0m
+ [2m 36 | # a second use that may be null makes a nullable, before or after the a?[0m
  [2m    |[0m
 

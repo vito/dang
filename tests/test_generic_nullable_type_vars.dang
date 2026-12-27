@@ -106,6 +106,78 @@ let firstOther: Int! = gotFirst({{got: maybe, other: 4}})
 let lastAll: Int! = gotLast({{all: 5, got: maybe}})
 assert { [firstOther, lastAll] == [4, 5] }
 
+# or in another part of it, on either side
+restLast(
+  r: {{first: {{got: a?}}!, rest: {{got: a?, other: a}}!}}!,
+): a { r.first.got ?? r.rest.other }
+
+restFirst(
+  r: {{rest: {{got: a?, other: a}}!, then: {{got: a?}}!}}!,
+): a { r.then.got ?? r.rest.other }
+
+assert {
+  restLast({{first: {{got: maybe}}, rest: {{got: maybe, other: maybe}}}}) == null
+}
+assert {
+  restFirst({{rest: {{got: maybe, other: maybe}}, then: {{got: maybe}}}}) == null
+}
+let lastRest: Int! = restLast(
+  {{first: {{got: maybe}}, rest: {{got: maybe, other: 6}}}},
+)
+let firstRest: Int! = restFirst(
+  {{rest: {{got: maybe, other: 7}}, then: {{got: maybe}}}},
+)
+assert { [lastRest, firstRest] == [6, 7] }
+
+# where every use is an a?, nothing makes a nullable
+bothMaybe(r: {{first: {{got: a?}}!, then: a?}}!): [a!]! {
+  [r.first.got, r.then].compact
+}
+
+let known: [Int!]! = bothMaybe({{first: {{got: maybe}}, then: some}})
+assert { known == [1] }
+
+# a null for a plain a still makes it nullable for the uses after it
+type Span[a, b] {
+  from: a
+  to: b
+}
+
+interface Ends[a, b] {
+  from: a
+  to: b
+}
+
+type Stretch[a, b] implements Ends[a, b] {
+  from: a
+  to: b
+}
+
+ends(s: Span[a, a]!): [a]! { [s.from, s.to] }
+
+allEnds(ss: [Span[a, a]!]!): [a]! { ss.flatMap { s => [s.from, s.to] } }
+
+endsOf(s: Ends[a, a]!): [a]! { [s.from, s.to] }
+
+# and so does one that may be null
+defaultEnds(x: a = null, y: a): Int! { ends(Span(x, y)).length }
+
+let nullSpan = Span(null, 10)
+let direct: [Int]! = ends(Span(null, 10))
+assert { direct == [null, 10] }
+assert { ends(nullSpan) == [null, 10] }
+assert { allEnds([Span(null, 10)]) == [null, 10] }
+assert { endsOf(Stretch(null, 10)) == [null, 10] }
+assert { defaultEnds(null, 10) == 2 }
+
+# with an a? there, the null says nothing of a
+spanOr(s: Span[a?, a]!): a { s.from ?? s.to }
+
+let spanned: Int! = spanOr(Span(null, 10))
+assert { spanned == 10 }
+assert { spanOr(Span(maybe, maybe)) == null }
+assert { spanOr(Span(null, maybe)) == null }
+
 # beside an a!, a bare a is nullable whatever holds an a?
 nulled(x: a!, y: a?, ys: [a?]!, r: {{v: a?}}!): a { null }
 
