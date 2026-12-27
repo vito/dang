@@ -486,6 +486,41 @@ reverse doesn't hold, as a `Msg!` may be a `Toggle!`:
 let back: Note[Add!]! = anyNote
 ```
 
+A list or an `if` of two instances is typed as the generic type, then, not as an
+interface it implements. Annotate one that is to take other implementations
+later:
+
+```dang
+interface Row {
+  label: String!
+}
+
+type Chip[m] implements Row {
+  label: String!
+  msg: m
+}
+
+type Divider implements Row {
+  label: String!
+}
+
+let rows = {
+  let row: [Row!]! = [Chip("save", Add), Chip("none", null)]
+  row += [Divider("or")]
+  row
+}
+
+rows.map { r => r.label }
+```
+
+```dang-failure
+let chips = {
+  let row = [Chip("save", Add), Chip("none", null)]
+  row += [Divider("or")]
+  row
+}
+```
+
 A function that gives an `m` counts as holding one. Here a command carries a
 decoder turning a host's result into a message, a block field (see
 [#block-fields]), and a command for one message fits where one for any is
@@ -633,6 +668,22 @@ let widest = keep(added, Toggle(1))
 let anyKept: Note[Msg]! = widest
 ```
 
+Where several types would do, it is the narrowest that an argument gives. A
+`Note[Add!]` and a `Logger[Msg!]` both fit an `Add!` and a `Msg!`, and the note
+holds an `Add!`. The order of the arguments makes no difference:
+
+```dang
+logged[a](note: Note[a]!, logger: Logger[a]!): [a]! {
+  logger.log(note.msg)
+  [note.msg]
+}
+
+let once: [Add!]! = logged(added, anyLogger)
+let again = logged(logger: anyLogger, note: added)
+
+again.map { add => add.amount }
+```
+
 Blocks come after that. They are checked against what the arguments settled on,
 and only decide the variables that no argument did, such as what a `map`
 returns. A `Note[Add!]` makes this `a` an `Add!`, so its block has to give one:
@@ -654,6 +705,20 @@ says so:
 let addOrNone: Note[Add]! = added
 
 swap(addOrNone) { null }
+```
+
+That is for a block, whose types come from the call. A function passed by
+reference for a block parameter has its own, and is one more argument for the
+others to fit, so it may widen `a`:
+
+```dang
+noAdd: Add { null }
+
+swap(added, with: &noAdd)
+```
+
+```dang-failure
+swap(added, with: { noAdd })
 ```
 
 A type expected of the call still comes first (see [#generic-inference]), even
@@ -814,6 +879,26 @@ case (reply) {
 ```dang-failure
 let addReply: Reply[Add!]! = added
 let anyReply: Reply[Msg!]! = addReply
+```
+
+A list literal's elements are each checked against the union expected of them. The
+values of a map with several entries and the branches of an `if` or a `case`
+aren't: they are given a type of their own first, here a `Reply[Add!]`, which a
+pinned union doesn't take for a `Reply[Msg!]`. Hint what doesn't have the
+expected argument:
+
+```dang
+let replies: [Reply[Msg!]!]! = [added, Silence]
+let byName: Map[Reply[Msg!]!]! = [
+  "added": added :: Note[Msg!]!,
+  "silence": Silence,
+]
+
+replies.length + byName.length
+```
+
+```dang-failure
+let unhinted: Map[Reply[Msg!]!]! = ["added": added, "silence": Silence]
 ```
 
 Matching stays safe: an arm can only name the argument the union has, a
