@@ -46,7 +46,7 @@ retries
 
 - lowercase: `foo_bar`, `userName` — values and methods
 - capitalized: `User`, `String` — types
-- single lowercase letters in type positions (`a`, `b`) — type variables
+- single lowercase letters in type positions (`a`, `b`) — type variables; `a?` is an `a` or null (see [#optional-type-variable])
 - `_` is a normal identifier character, not a special "ignore"/discard pattern
 
 ## Reserved words

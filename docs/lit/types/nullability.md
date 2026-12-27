@@ -445,7 +445,16 @@ See also [#errors] (`raise`/`rescue` divergence) and [#control-flow] (guards, lo
 ## Type variables and nullability
 
 A lowercase letter in a signature (`pair(x: a): [a]!`) is a type variable,
-inferred at each call. `a` may stand for a nullable type, `a!` never does.
+inferred at each call. The caller picks `a`, which may be a nullable type or a
+non-null one. `a!` is never null, and `a?` may always be:
+
+```dang
+opt(x: a? = null): a? { x }
+
+[opt(1), opt(null), opt]
+```
+
+Only a type variable takes the `?`. Any other type is nullable as written.
 Type variables, their bounds and generic types have a chapter of their own:
 see [#generics].
 

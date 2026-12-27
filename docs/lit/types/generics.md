@@ -55,10 +55,58 @@ would do for its `element: a`. Having a required parameter, a bare `pair` or
 `xs.contains` is a reference to the function, not a call of it (see
 [#fields-functions]).
 
-A parameter `x: a = null` instead takes an `a`, or nothing: leaving it out,
-or passing `null`, says nothing of `a`, and an argument that may be null
-makes `a` what it is when it isn't null. The body sees `x` as possibly null,
-so it checks it before using it as an `a`:
+To take or return null whatever `a` is, write `a?`: an `a`, or null.
+
+```dang
+opt(x: a? = null): a? { x }
+
+[opt(1), opt(null), opt]
+```
+
+Only that one use may be null. Every other `a` is still what the caller picks,
+so here the result is an `Int!` even though the first argument may be null:
+
+```dang
+orElse(x: a?, y: a): a { x ?? y }
+
+let missing: Int = null
+let filled: Int! = orElse(missing, 4)
+
+[filled, orElse(1, 4)]
+```
+
+```dang-failure
+let unfilled: Int! = orElse(1, null)
+```
+
+It goes wherever an `a` does, inside other types too:
+
+```dang
+compacted(xs: [a?]!): [a!]! { xs.compact }
+
+search(xs: [a]!, &pred(x: a): Boolean!): a? {
+  xs.each { x => if (pred(x)) { return x } }
+  null
+}
+
+let present: [Int!]! = compacted([1, missing, 3])
+[search(present) { x => x > 1 }, search(present) { x => x > 3 }]
+```
+
+The body has to check an `a?` before using it as an `a`:
+
+```dang-failure
+unchecked(x: a?): a { x }
+```
+
+Like any nullable parameter, an `a?` may be left out, with or without a
+default. Doing that, or passing `null`, says nothing of `a`, and an argument
+that may be null makes `a` what it is when it isn't null. Only a type variable
+takes the `?`: any other type is nullable as written, so write `Int`, not
+`Int?`.
+
+A parameter `x: a = null` takes an `a?` as well, so the body has the same check
+to make:
 
 ```dang
 listed(x: a = null): [a]! { if (x == null) { [] } else { [x!] } }
@@ -68,10 +116,10 @@ let none: [Int!]! = listed
 ```
 
 Returning `x` itself as an `a` is an error: a caller leaving it out may pick
-a non-null `a`.
+a non-null `a`. `opt` above can, as its result is an `a?`.
 
 ```dang-failure
-opt(x: a = null): a { x }
+optional(x: a = null): a { x }
 ```
 
 Where it needs an `a`, the body falls back on one it has. In a method, that
@@ -130,6 +178,9 @@ firstOf(xs: [a!]!): a { if (xs.length > 0) { xs[0] } else { null } }
 
 [firstOf([1]), firstOf([] :: [Int!]!)]
 ```
+
+With `a?` for the result, `firstOf` could take an `[a]!` instead, and leave `a`
+to the caller.
 
 Otherwise a bare `a` may be a non-null type, and nothing possibly null is an
 `a`, however it was built:
