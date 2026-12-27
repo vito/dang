@@ -47,7 +47,7 @@ Error 4:
  [2m 22 | [0m
  [2m[34m[1m 23 | [0mtype Nested[+a] {
 [2m                   [31m^^[0m
- [2m 24 |   &with(&f(x: a): String!, n: Int!): String![0m
+ [2m 24 |   &with(n: Int!, &f(x: a): String!): String![0m
  [2m 25 | [0m
  [2m    |[0m
 

@@ -21,7 +21,7 @@ type Gives[-a] {
 }
 
 type Nested[+a] {
-  &with(&f(x: a): String!, n: Int!): String!
+  &with(n: Int!, &f(x: a): String!): String!
 
   &against(&f: a): String!
 }

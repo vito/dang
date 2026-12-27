@@ -9,6 +9,7 @@ Error 1:
  [2m[34m[1m 20 | [0mlet asSaved: Cmd[Saved!]! = load
 [2m                                   [31m^^^^[0m
  [2m 21 | load.decode = { let d(answer: String!): Msg! { Loaded(answer) }; &d }[0m
+ [2m 22 | [0m
  [2m    |[0m
 
 
@@ -20,5 +21,6 @@ Error 2:
  [2m 20 | let asSaved: Cmd[Saved!]! = load[0m
  [2m[34m[1m 21 | [0mload.decode = { let d(answer: String!): Msg! { Loaded(answer) }; &d }
 [2m       [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 22 | [0m
  [2m    |[0m
 
