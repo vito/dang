@@ -531,6 +531,33 @@ Gotchas:
   `FunTypeNode` results and freshly built signatures); never `SetEffect` a
   shared type — use `WithEffect` for a copy.
 
+## Variance of generic types
+
+`Type.variances` is what the rest of the checker reads (`hm.VarianceAt`; nil
+is invariant), whether a parameter was marked or its variance inferred.
+`variance.go` says which positions a type's members use its parameters in
+(`walkVarianceAt`), and checks marks against them; `variance_infer.go` infers
+the unmarked from the same walk. Add a position there once, for both.
+
+- Evidence is the declaration's only (fields, block fields, implemented
+  interfaces, union members, an interface's members), never a use of the
+  type. An object's own methods aren't evidence: they can't be replaced.
+- A group's types are settled together, in a fixpoint from "uses none of its
+  parameters", so declaration, file and import order don't matter
+  (`settleVariances`). Uses only accumulate; keep it monotone.
+- **Variances are published once.** Until then a type is invariant, which is
+  sound for any type: `written` types settle right after type names, before
+  any signature is checked; the rest (initializer-typed fields, types naming
+  ones in their body) once signatures are declared, before any body. Whatever
+  checks something earlier that depends on variance has to be put off
+  (`varianceInference.checks`), not decided on the provisional answer.
+- A declaration that turns out other than its variance assumed (a weak field
+  pinned by the body) is an error in `checkDeclaredVariance`, not a new
+  variance: code has relied on the old one.
+- `settleArgs` (call_args.go) first solves a call taking generic arguments as
+  exact, and only then widens, so that a covariant `Box[Cat!]` beside a `Cat!`
+  doesn't lose precision to a join.
+
 ## Runtime type arguments (generic bodies)
 
 A generic body is checked once, with rigid variables; each call runs it with

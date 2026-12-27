@@ -77,8 +77,8 @@ TypeVariable := [a-z]                           # single lowercase letter
 
 A function or method declaration may list its type parameters right after
 its name (see [#type-params]), and a `type`, `interface` or `union`
-declaration after its name, where a parameter may also be marked with a
-variance (see [#declared-variance]):
+declaration after its name, where a parameter may also be marked with how it
+varies (see [#variance-marks]):
 
 ```
 TypeParamList := '[' TypeParam (Sep TypeParam)* Sep? ']'   # immediately after the name: f[a, k: Ordered](...), type Step[+s, m], and on an interface member header
@@ -89,7 +89,7 @@ Bound         := NamedType                                # Ordered or Numeric
 > The grammar reads a parameter as a word and a bound as a type name; a
 > parameter must be one lowercase letter, and the bounds are `Ordered` and
 > `Numeric`. Only a type's, interface's or union's parameters take `+`
-> (covariant) or `-` (contravariant).
+> (covariant) or `-` (contravariant). How an unmarked one varies is inferred.
 
 Each form in use:
 
