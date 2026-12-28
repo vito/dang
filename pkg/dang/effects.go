@@ -78,6 +78,10 @@ type Effect struct {
 	// declaredEmits is the row a function declares or inherits (emits.go).
 	emits         []emitElem
 	declaredEmits []hm.Type
+	// stopsEmits marks a function whose calls emit what its row leaves out,
+	// which goes no further than it: a backend keeping its handlers in a
+	// global has to stop it there.
+	stopsEmits bool
 
 	// effParam: the function owning the parameter, and why it must be bound
 	// to a pure function: because it escapes, or because it is called inside
@@ -127,6 +131,7 @@ func (e *Effect) reset() *Effect {
 	e.nullTargets = nil
 	e.narrowReads = nil
 	e.emits = nil
+	e.stopsEmits = false
 	e.checked = false
 	return e
 }

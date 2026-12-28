@@ -278,11 +278,8 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 		fn.emit("$emit(" + jsQuote(g.emitKey(n.Key)) + ", " + v + ");")
 		return "null"
 	case *HandleExpr:
-		var pairs []string
-		for _, c := range n.Clauses {
-			pairs = append(pairs, "["+jsQuote(g.emitKey(c.Key))+", "+g.handlerFn(fn, sc, c.Binding.Name, c.Expr)+"]")
-		}
-		return g.withHandlers(fn, pairs, func() string { return g.expr(fn, sc, n.Operand) })
+		take := g.handlerFn(fn, sc, n)
+		return g.withHandler(fn, take, func() string { return g.expr(fn, sc, n.Operand) })
 	case *Return:
 		return g.returnExpr(fn, sc, n)
 	case *Break:
@@ -324,13 +321,7 @@ func indexAutoCalls(n *Index) bool {
 	if !n.AutoCall || n.keepCallable {
 		return false
 	}
-	var elem hm.Type
-	switch recv := baseType(n.Receiver.GetInferredType()).(type) {
-	case ListType:
-		elem = recv.Type
-	case MapType:
-		elem = recv.Type
-	}
+	elem, _ := collectionElem(baseType(n.Receiver.GetInferredType()))
 	ft := jsFnType(elem)
 	return ft != nil && canAutoCallFunctionType(ft)
 }
@@ -437,7 +428,7 @@ func namedType(t hm.Type) *Type {
 }
 
 func isMapType(t hm.Type) bool {
-	_, ok := baseType(t).(MapType)
+	_, ok := MapElem(baseType(t))
 	return ok
 }
 
@@ -452,7 +443,7 @@ func isPrimitive(t hm.Type) bool {
 	if tt == nil {
 		return false
 	}
-	return tt.Kind == ScalarKind && tt != ListTypeModule && tt != MapTypeModule || tt.Kind == EnumKind
+	return tt.Kind == ScalarKind || tt.Kind == EnumKind
 }
 
 func jsFnType(t hm.Type) *hm.FunctionType {
@@ -892,12 +883,6 @@ func (g *jsGen) objectMember(fn *jsFn, n SourceLocatable, recv string, recvType 
 // calls, if any.
 func (g *jsGen) builtinMethod(t hm.Type, name string) (*BuiltinDef, bool) {
 	switch bt := baseType(t).(type) {
-	case ListType:
-		def, ok := LookupMethod(ListTypeModule, name)
-		return &def, ok
-	case MapType:
-		def, ok := LookupMethod(MapTypeModule, name)
-		return &def, ok
 	case *Type:
 		if bt.Kind != ScalarKind && bt.Kind != EnumKind {
 			if def, ok := LookupMethod(bt, name); ok {
@@ -1049,11 +1034,11 @@ func (g *jsGen) methodCall(fn *jsFn, sc *jsScope, c *FunCall, f *Select, recv st
 	if def, ok := g.builtinMethod(recvType, f.Field.Name); ok {
 		helper := builtinHelper(def)
 		var extra []string
-		if lt, ok := baseType(recvType).(ListType); ok && def.Name == "join" {
+		if elem, ok := ListElem(baseType(recvType)); ok && def.Name == "join" {
 			// Elements join as they display: by their type's shape
 			// where it has Floats (2.0, not 2), which the runtime
 			// can't tell.
-			if s := g.dispShape(sc, lt.Type); s != "0" {
+			if s := g.dispShape(sc, elem); s != "0" {
 				helper, extra = "$L.joinAs", []string{s}
 			}
 		}
@@ -1397,7 +1382,13 @@ func (g *jsGen) blockArgFn(fn *jsFn, sc *jsScope, b *BlockArg) string {
 	if bfn.usedBreak {
 		fn.pendingBreak = bfn.breakID
 	}
-	return arrow(params, bfn)
+	block := arrow(params, bfn)
+	if b.effect != nil && len(b.effect.emits) > 0 {
+		// What a block emits goes to the handlers where it's written,
+		// wherever it's called.
+		block = "$emitsHere(" + block + ")"
+	}
+	return block
 }
 
 func arrow(params []string, fn *jsFn) string {
@@ -1428,6 +1419,7 @@ func indent(s string, n int) string {
 func (g *jsGen) closure(fn *jsFn, sc *jsScope, fb *FunctionBase, name string) string {
 	cfn := g.newFn(fn, fn.file, false)
 	csc := newJSScope(sc)
+	g.boundEmits(cfn, fb)
 	params := g.params(cfn, csc, fb)
 	g.functionBody(cfn, csc, fb.Body)
 	return "(" + params + ") => {\n" + cfn.body(1) + "}"
@@ -1607,7 +1599,7 @@ func stringPatternType(t hm.Type) *Type {
 	switch {
 	case tt == StringType, tt == IDType:
 		return tt
-	case tt.Kind == ScalarKind && !isPrimitiveScalar(tt) && tt != ListTypeModule && tt != MapTypeModule:
+	case tt.Kind == ScalarKind && !isPrimitiveScalar(tt):
 		return tt
 	}
 	return nil
@@ -1621,27 +1613,29 @@ func (g *jsGen) typeTest(n SourceLocatable, subject string, t hm.Type) string {
 	case hm.NonNullType:
 		// Every test below already fails for null.
 		return g.typeTest(n, subject, tt.Type)
-	case ListType:
-		// A list matches by the element type it recorded (see elemTag),
-		// or, where it recorded none, by its elements.
-		el := g.elemTest(n, tt.Type)
-		if el == "true" {
-			return "Array.isArray(" + subject + ")"
-		}
-		return fmt.Sprintf("(Array.isArray(%s) && $elemsAre(%s, %d, ($e) => %s))", subject, subject, g.elemPattern(tt.Type), el)
 	case GraphQLListType:
 		return "Array.isArray(" + subject + ")"
 	case hm.TypeVariable:
 		return "true"
-	case MapType:
-		el := g.elemTest(n, tt.Type)
-		if el == "true" {
-			return "(" + subject + " instanceof Map)"
-		}
-		return fmt.Sprintf("(%s instanceof Map && $elemsAre(%s, %d, ($e) => %s))", subject, subject, g.elemPattern(tt.Type), el)
 	case *RecordType:
 		return g.recordTest(n, subject, tt)
 	case *Type:
+		if elem, ok := ListElem(tt); ok {
+			// A list matches by the element type it recorded (see elemTag),
+			// or, where it recorded none, by its elements.
+			el := g.elemTest(n, elem)
+			if el == "true" {
+				return "Array.isArray(" + subject + ")"
+			}
+			return fmt.Sprintf("(Array.isArray(%s) && $elemsAre(%s, %d, ($e) => %s))", subject, subject, g.elemPattern(elem), el)
+		}
+		if val, ok := MapElem(tt); ok {
+			el := g.elemTest(n, val)
+			if el == "true" {
+				return "(" + subject + " instanceof Map)"
+			}
+			return fmt.Sprintf("(%s instanceof Map && $elemsAre(%s, %d, ($e) => %s))", subject, subject, g.elemPattern(val), el)
+		}
 		if tt.Named == "" && isRecordModule(tt) {
 			return g.recordTest(n, subject, tt.AsRecord())
 		}
@@ -1882,26 +1876,67 @@ func (g *jsGen) rescue(fn *jsFn, sc *jsScope, r *RescueExpr) string {
 	return t
 }
 
-// handlerFn compiles a handle clause to an arrow function of the emitted
-// value. It runs in the middle of the code that emitted, like a block called
-// there; inference keeps it from leaving with return, break or continue.
-func (g *jsGen) handlerFn(fn *jsFn, sc *jsScope, binding string, body Node) string {
+// handlerFn compiles a handle's clauses to an arrow function of the key a
+// value is emitted with (see Emit.Key) and the value, which runs the first
+// clause that takes it and says whether one did. It runs in the middle of the
+// code that emitted, like a block called there; inference keeps a clause from
+// leaving with return, break or continue.
+func (g *jsGen) handlerFn(fn *jsFn, sc *jsScope, h *HandleExpr) string {
 	hfn := g.newFn(fn, fn.file, true)
-	hsc := newJSScope(sc)
-	js := hfn.local(binding)
-	v := hsc.bind(binding, js)
-	v.ref = true
-	g.functionBody(hfn, hsc, body)
-	return arrow([]string{js}, hfn)
+	key, val := hfn.local("$k"), hfn.local("$v")
+	for _, c := range h.Clauses {
+		hfn.emit("if (" + g.emitTest(c, key, val) + ") {")
+		lines := hfn.capture(func() {
+			hsc := newJSScope(sc)
+			js := hfn.local(c.Binding)
+			hsc.bind(c.Binding, js).ref = true
+			hfn.emit("let " + js + " = " + val + ";")
+			g.stmt(hfn, hsc, c.Expr)
+			hfn.emit("return true;")
+		})
+		hfn.emitLines(lines, 1)
+		hfn.emit("}")
+	}
+	hfn.emit("return false;")
+	return arrow([]string{key, val}, hfn)
 }
 
-// withHandlers compiles operand with the handlers pairs (`[key, fn]` JS
-// expressions) installed around it, returning its value.
-func (g *jsGen) withHandlers(fn *jsFn, pairs []string, operand func() string) string {
+// emitTest tests that a handle's clause c takes the value val, emitted with
+// key. What is emitted as a scalar has it for its key, as it holds no other
+// type's values (only objects have interfaces and unions), and the value alone
+// wouldn't tell an Int from a Float, or an ID from a String.
+func (g *jsGen) emitTest(c *CaseClause, key, val string) string {
+	if family, ok := emitKey(c.matchType); ok && family.Kind == ScalarKind {
+		return key + " === " + jsQuote(g.emitKey(family))
+	}
+	return g.typeTest(c, val, c.matchType)
+}
+
+// boundEmits makes fn, compiling fb, the boundary it is to what is emitted in
+// it: where what it calls emits something its row leaves out, that goes no
+// further (see routeEmit). Nothing else it lets past differs from its row.
+func (g *jsGen) boundEmits(fn *jsFn, fb *FunctionBase) {
+	if fb == nil || fb.effects == nil || !fb.effects.latent.stopsEmits {
+		return
+	}
+	row := []string{}
+	if fb.Inferred != nil {
+		for _, t := range fb.Inferred.Emits() {
+			if key, ok := emitKey(t); ok {
+				row = append(row, jsQuote(g.emitKey(key)))
+			}
+		}
+	}
+	fn.emitRow = row
+}
+
+// withHandler compiles operand with the handler take (see handlerFn)
+// installed around it, returning its value.
+func (g *jsGen) withHandler(fn *jsFn, take string, operand func() string) string {
 	saved := fn.temp()
 	t := fn.temp()
 	fn.emit(saved + " = $handlers;")
-	fn.emit("$handlers = $handler(" + saved + ", [" + strings.Join(pairs, ", ") + "]);")
+	fn.emit("$handlers = $handler(" + saved + ", " + take + ");")
 	fn.emit("try {")
 	lines := fn.capture(func() {
 		v := operand()
@@ -1978,11 +2013,11 @@ func (g *jsGen) continueExpr(fn *jsFn, sc *jsScope, val Node, has bool) string {
 func (g *jsGen) selection(fn *jsFn, sc *jsScope, n SourceLocatable, recv string, recvType hm.Type, fields []*FieldSelection) string {
 	elem := recvType
 	for {
-		if lt, ok := baseType(elem).(ListType); ok {
-			elem = lt.Type
-			continue
+		inner, ok := ListElem(baseType(elem))
+		if !ok {
+			break
 		}
-		break
+		elem = inner
 	}
 	x := fn.local("$x")
 	parts, ok := g.selectFields(fn, sc, n, x, elem, fields)

@@ -233,6 +233,7 @@ func (g *jsGen) emitScalarMethod(d *jsDecl) string {
 	boundary := &jsScope{vars: map[string]*jsVar{}, class: d.class}
 	sc := newJSScope(boundary)
 	fn.names["self"] = 1
+	g.boundEmits(fn, &f.FunctionBase)
 	params := g.params(fn, sc, &f.FunctionBase)
 	g.functionBody(fn, sc, f.FunctionBase.Body)
 	return fmt.Sprintf("function %s(%s) {\n%s}\n", d.js, joinArgs("self", params), fn.body(1))
@@ -313,8 +314,11 @@ func (g *jsGen) materializePath(fn *jsFn, n SourceLocatable, v string, src, targ
 		return v
 	}
 	nullable := !isNonNull(hm.ResolveWeak(src))
-	switch tt := baseType(target).(type) {
-	case *Type:
+	tt := namedType(target)
+	switch {
+	case tt == nil:
+		return v
+	case !tt.isCollection():
 		st := namedType(src)
 		if st == nil || st == tt || st.Kind != ScalarKind || isPrimitiveScalar(st) && st != StringType {
 			return v
@@ -329,8 +333,8 @@ func (g *jsGen) materializePath(fn *jsFn, n SourceLocatable, v string, src, targ
 		return g.nullSafe(fn, v, nullable, func(r string) string {
 			return "$hookAt(" + hook + ", " + r + ", " + pathJS + ")"
 		})
-	case ListType:
-		sl, ok := baseType(src).(ListType)
+	case tt.origin == ListTypeModule:
+		have, want, ok := collectionElems(baseType(src), tt)
 		if !ok {
 			return v
 		}
@@ -339,15 +343,15 @@ func (g *jsGen) materializePath(fn *jsFn, n SourceLocatable, v string, src, targ
 		if pathJS != "" {
 			elPath = pathJS + " + " + elPath
 		}
-		el := g.materializePath(fn, n, x, sl.Type, tt.Type, elPath)
+		el := g.materializePath(fn, n, x, have, want, elPath)
 		if el == x {
 			return v
 		}
 		return g.nullSafe(fn, v, nullable, func(r string) string {
 			return r + ".map((" + x + ", " + i + ") => " + el + ")"
 		})
-	case MapType:
-		sm, ok := baseType(src).(MapType)
+	default:
+		have, want, ok := collectionElems(baseType(src), tt)
 		if !ok {
 			return v
 		}
@@ -356,7 +360,7 @@ func (g *jsGen) materializePath(fn *jsFn, n SourceLocatable, v string, src, targ
 		if pathJS != "" {
 			elPath = pathJS + " + " + elPath
 		}
-		el := g.materializePath(fn, n, x, sm.Type, tt.Type, elPath)
+		el := g.materializePath(fn, n, x, have, want, elPath)
 		if el == x {
 			return v
 		}
@@ -364,5 +368,4 @@ func (g *jsGen) materializePath(fn *jsFn, n SourceLocatable, v string, src, targ
 			return "$M.map(" + r + ", (" + k + ", " + x + ") => " + el + ")"
 		})
 	}
-	return v
 }

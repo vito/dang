@@ -79,16 +79,12 @@ func keepsDecoded(src, dst hm.Type, top bool) bool {
 			return true
 		}
 	}
-	switch d := baseType(dst).(type) {
-	case DecodedType:
+	if _, ok := baseType(dst).(DecodedType); ok {
 		_, ok := baseType(src).(DecodedType)
 		return ok
-	case ListType:
-		s, ok := baseType(src).(ListType)
-		return ok && keepsDecoded(s.Type, d.Type, false)
-	case MapType:
-		s, ok := baseType(src).(MapType)
-		return ok && keepsDecoded(s.Type, d.Type, false)
+	}
+	if se, de, ok := collectionElems(baseType(src), baseType(dst)); ok {
+		return keepsDecoded(se, de, false)
 	}
 	return false
 }
@@ -138,10 +134,10 @@ func holdsDecoded(t hm.Type) bool {
 		return true
 	case hm.NonNullType:
 		return holdsDecoded(v.Type)
-	case ListType:
-		return holdsDecoded(v.Type)
-	case MapType:
-		return holdsDecoded(v.Type)
+	case *Type:
+		if elem, ok := collectionElem(v); ok {
+			return holdsDecoded(elem)
+		}
 	}
 	return containsDecoded(hm.ResolveWeak(t))
 }
@@ -150,19 +146,11 @@ func holdsDecoded(t hm.Type) bool {
 // values, through lists and maps.
 func stringIntoEnum(src, dst hm.Type) bool {
 	src, dst = baseType(src), baseType(dst)
-	switch d := dst.(type) {
-	case ListType:
-		if s, ok := src.(ListType); ok {
-			return stringIntoEnum(s.Type, d.Type)
-		}
-	case MapType:
-		if s, ok := src.(MapType); ok {
-			return stringIntoEnum(s.Type, d.Type)
-		}
-	case *Type:
-		return src == StringType && d.Kind == EnumKind
+	if se, de, ok := collectionElems(src, dst); ok {
+		return stringIntoEnum(se, de)
 	}
-	return false
+	d, ok := dst.(*Type)
+	return ok && src == StringType && d.Kind == EnumKind
 }
 
 // typeDescAt is typeDesc for code at n, which an error building the
@@ -234,15 +222,17 @@ func descKey(t hm.Type) string {
 		return "a"
 	case hm.NonNullType:
 		return "!" + descKey(tt.Type)
-	case ListType:
-		return "[" + descKey(tt.Type) + "]"
 	case GraphQLListType:
 		return "[" + descKey(tt.Type) + "]"
-	case MapType:
-		return "M[" + descKey(tt.Type) + "]"
 	case DecodedType:
 		return "D"
 	case *Type:
+		if elem, ok := ListElem(tt); ok {
+			return "[" + descKey(elem) + "]"
+		}
+		if val, ok := MapElem(tt); ok {
+			return "M[" + descKey(val) + "]"
+		}
 		return fmt.Sprintf("T%p", tt)
 	case *hm.UnionType:
 		return fmt.Sprintf("U%p", tt)
@@ -259,12 +249,8 @@ func (g *jsGen) buildDesc(t hm.Type) string {
 		return `{k: "dec"}`
 	case hm.NonNullType:
 		return fmt.Sprintf(`{k: "nn", t: %d, nm: %s}`, g.typeDesc(tt.Type), jsQuote(tt.Name()))
-	case ListType:
-		return fmt.Sprintf(`{k: "list", t: %d}`, g.typeDesc(tt.Type))
 	case GraphQLListType:
 		return fmt.Sprintf(`{k: "list", t: %d}`, g.typeDesc(tt.Type))
-	case MapType:
-		return fmt.Sprintf(`{k: "map", t: %d}`, g.typeDesc(tt.Type))
 	case *hm.UnionType:
 		opts := make([]string, len(tt.Options))
 		for i, o := range tt.Options {
@@ -272,6 +258,12 @@ func (g *jsGen) buildDesc(t hm.Type) string {
 		}
 		return fmt.Sprintf(`{k: "union", o: [%s], nm: %s}`, strings.Join(opts, ", "), jsQuote(tt.Name()))
 	case *Type:
+		if elem, ok := ListElem(tt); ok {
+			return fmt.Sprintf(`{k: "list", t: %d}`, g.typeDesc(elem))
+		}
+		if val, ok := MapElem(tt); ok {
+			return fmt.Sprintf(`{k: "map", t: %d}`, g.typeDesc(val))
+		}
 		return g.namedDesc(tt)
 	default:
 		return fmt.Sprintf(`{k: "none", nm: %s}`, jsQuote(fmt.Sprint(tt)))
@@ -411,7 +403,7 @@ func (g *jsGen) objectDesc(t *Type, none string) string {
 		if p.Value != nil {
 			js += ", d: true"
 		}
-		if nullTakesDefault(p) {
+		if nullTakesDefault(p, pt) {
 			js += ", nd: true"
 		}
 		if renamed {

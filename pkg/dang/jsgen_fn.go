@@ -31,6 +31,10 @@ type jsFn struct {
 	id     int
 	// catchReturn is set when a nested block returns from this function.
 	catchReturn bool
+	// emitRow, if not nil, are the keys of what is emitted in it that the
+	// function lets past to the handlers around it, stopping the rest (see
+	// boundEmits).
+	emitRow []string
 	// class is the type whose method this is, if any.
 	class *jsClass
 	// breakID identifies a block argument a `break` exits; usedBreak is
@@ -116,6 +120,13 @@ func (fn *jsFn) body(depth int) string {
 			"  throw $e;",
 			"}")
 		lines = wrapped
+	}
+	if fn.emitRow != nil {
+		wrapped := []string{"const $outer = $handlers;", "$handlers = $emitRow($outer, [" + strings.Join(fn.emitRow, ", ") + "]);", "try {"}
+		for _, l := range lines {
+			wrapped = append(wrapped, "  "+l)
+		}
+		lines = append(wrapped, "} finally {", "  $handlers = $outer;", "}")
 	}
 	if len(fn.temps) > 0 {
 		b.WriteString(pad + "let " + strings.Join(fn.temps, ", ") + ";\n")
@@ -541,6 +552,7 @@ func (g *jsGen) emitMethods(b *strings.Builder, d *jsDecl, c *jsClass) {
 		if fn.names["self"] == 0 {
 			fn.names["self"] = 1
 		}
+		g.boundEmits(fn, &f.FunctionBase)
 		fn.emit("let self = this;")
 		g.nestedTypes(fn, sc, c, f)
 		if c.getter(mname) {
@@ -664,6 +676,7 @@ func (g *jsGen) defaultOrder(fields []*FieldDecl) []*FieldDecl {
 // defaults first, then the body with self and the parameters in scope.
 func (g *jsGen) emitNewFactory(c *jsClass, fn *jsFn, sc *jsScope, name string) string {
 	nd := c.ctor
+	g.boundEmits(fn, c.od.ctorFn)
 	// The types declared in the body, which field defaults and the body
 	// both see: one evaluation of them per construction, as in the
 	// interpreter.
@@ -1101,13 +1114,9 @@ func bindNumericVars(subs map[string]hm.Type, declared, actual hm.Type) {
 		if _, done := subs[numericKey(d.TypeVariable)]; !done && number {
 			subs[numericKey(d.TypeVariable)] = actual
 		}
-	case ListType:
-		if a, ok := actual.(ListType); ok {
-			bindNumericVars(subs, d.Type, a.Type)
-		}
-	case MapType:
-		if a, ok := actual.(MapType); ok {
-			bindNumericVars(subs, d.Type, a.Type)
+	case *Type:
+		if de, ae, ok := collectionElems(d, actual); ok {
+			bindNumericVars(subs, de, ae)
 		}
 	}
 }

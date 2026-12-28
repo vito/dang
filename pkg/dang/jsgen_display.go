@@ -84,13 +84,15 @@ func (g *jsGen) shapeOf(sc *jsScope, t hm.Type, ctx *shapeCtx) string {
 		return "0"
 	case hm.TypeVariable, hm.NullableTypeVariable:
 		return g.varShape(sc, t)
-	case ListType:
-		return wrapShape("l", g.shapeOf(sc, v.Type, ctx))
 	case GraphQLListType:
 		return wrapShape("l", g.shapeOf(sc, v.Type, ctx))
-	case MapType:
-		return wrapShape("m", g.shapeOf(sc, v.Type, ctx))
 	case *Type:
+		if elem, ok := ListElem(v); ok {
+			return wrapShape("l", g.shapeOf(sc, elem, ctx))
+		}
+		if val, ok := MapElem(v); ok {
+			return wrapShape("m", g.shapeOf(sc, val, ctx))
+		}
 		return g.namedShape(sc, v, ctx)
 	}
 	return "0"
@@ -410,17 +412,6 @@ func bindDisplayVars(subs map[string]hm.Type, declared, actual hm.Type, depth in
 		return
 	}
 	switch d := declared.(type) {
-	case ListType:
-		switch a := actual.(type) {
-		case ListType:
-			bindDisplayVars(subs, d.Type, a.Type, depth+1)
-		case GraphQLListType:
-			bindDisplayVars(subs, d.Type, a.Type, depth+1)
-		}
-	case MapType:
-		if a, ok := actual.(MapType); ok {
-			bindDisplayVars(subs, d.Type, a.Type, depth+1)
-		}
 	case *hm.FunctionType:
 		a := jsFnType(actual)
 		if a == nil {
@@ -446,6 +437,12 @@ func bindDisplayVars(subs map[string]hm.Type, declared, actual hm.Type, depth in
 			}
 		}
 	case *Type:
+		if elem, ok := ListElem(d); ok {
+			if a, ok := listElementTarget(actual); ok {
+				bindDisplayVars(subs, elem, a, depth+1)
+			}
+			return
+		}
 		a, ok := actual.(*Type)
 		if !ok {
 			return

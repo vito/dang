@@ -52,30 +52,46 @@ function $raise(v) {
 
 // ---- emit ----
 // The emit handlers around the running code, innermost first: a linked list
-// of {key, fn, outer, next}, where outer is the list the handle was written
-// in, which its clauses run with. `handle` pushes and pops it around its
-// operand (try/finally), so it follows the dynamic extent synchronously.
+// of handles ({take, next}, where take runs the clause that takes a value, if
+// any) and functions ({row, next}, which let only what their row lists past).
+// `handle` pushes and pops it around its operand (try/finally), so it follows
+// the dynamic extent synchronously.
 let $handlers = null;
 
-function $handler(outer, pairs) {
-  let top = outer;
-  for (const [key, fn] of pairs) top = { key, fn, outer, next: top };
-  return top;
-}
+function $handler(outer, take) { return { take, row: null, next: outer }; }
+function $emitRow(outer, row) { return outer === null || row.length === 0 ? null : { take: null, row, next: outer }; }
 
+// $emit gives v, emitted as the type key names, to the nearest handler taking
+// it, whose clause runs with the handlers around its handle.
 function $emit(key, v) {
   for (let h = $handlers; h !== null; h = h.next) {
-    if (h.key !== key) continue;
+    if (h.row !== null) {
+      if (!h.row.includes(key)) break;
+      continue;
+    }
     const saved = $handlers;
-    $handlers = h.outer;
+    $handlers = h.next;
     try {
-      h.fn(v);
+      if (h.take(key, v)) break;
     } finally {
       $handlers = saved;
     }
-    return null;
   }
-  $runtimeError("nothing handles the " + key + " emitted here");
+  return null;
+}
+
+// $emitsHere is the block f, made here, run with the handlers here.
+function $emitsHere(f) {
+  const here = $handlers;
+  return (...a) => {
+    const saved = $handlers;
+    $handlers = here;
+    try {
+      return f(...a);
+    } finally {
+      $handlers = saved;
+    }
+  };
 }
 
 function $runtimeError(msg) {
