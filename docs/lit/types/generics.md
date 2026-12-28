@@ -810,6 +810,25 @@ let maybes: [Int]! = addMaybe([], 3)
 addMaybe(maybes, 4).length
 ```
 
+Expecting a type that lets nothing be null mostly leaves `a` as it is. In two
+cases it can still make `a` nullable: where the result is expected as an
+interface or a union it belongs to, and where an invariant type is expected of a
+call that takes a block. Annotate a second binding there, not the call's own:
+
+```dang
+type Slot[=a] {
+  value: a
+}
+
+fill[a](x: a!, &next(x: a): [a]!): Slot[a!]! { Slot(next(x)[0] ?? x) }
+
+let fillInt = &fill
+let filled = fillInt(1) { n => [n] }
+let slot: Slot[Int!]! = filled
+
+fillInt(slot.value) { n => [n + 1] }.value
+```
+
 A call in another call's arguments comes first, though the type is expected of
 the outer one. Start that one from a list that takes nulls:
 
