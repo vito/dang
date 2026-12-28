@@ -441,6 +441,56 @@ at what it changes:
 - **Printing, encoding and `==` skip block fields**, as they do methods. A type
   with a required one can't be decoded.
 
+## Extending a type {#extend-type}
+
+`extend type` adds methods and computed fields to a type declared in the same
+module. It may come before the type, or be in another file, so a long type can
+be written in parts:
+
+```dang
+type Invoice {
+  let lines: [Int!]!
+}
+
+extend type Invoice {
+  total: Int! { lines.sum }
+  summary: String! { `${lines.length} lines, ${total} in all` }
+}
+
+Invoice([20, 5]).summary
+```
+
+What it adds belongs to the type like the rest: it can use private members,
+the type's own code can use it, and so can anyone with a value of the type,
+whatever they import. The extension's code uses the imports of the file it is
+in.
+
+What a value holds, how it's made and which interfaces it implements are all
+said where the type is declared. An extension can't declare fields, block
+fields, `new`, `implements`, statics or types:
+
+```dang-failure
+type Parcel {
+  weight: Int!
+}
+
+extend type Parcel {
+  stamped: Boolean! = false
+}
+```
+
+Only the module declaring a type can extend it. For an imported or built-in
+type, write a function that takes one:
+
+```dang-failure
+extend type List[a] {
+  second: a? { self[1] }
+}
+```
+
+An extension of a generic type can be for some of its instances only, such as
+bags of numbers. See [#conditional-members].
+
 ## Static members {#static-members}
 
 
