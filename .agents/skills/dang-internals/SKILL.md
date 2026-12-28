@@ -586,11 +586,15 @@ parameter (`Type.declaresVariance`), which is inferred and may be invariant too.
   null (`Cell[Int!]` for a `Cell[a!]`) where an event says (`Exact[Int]` for an
   `Exact[a]`), or the other way around. So `callPin.expect` only collects
   (`callPin.open`), and `callPin.settle` prefers non-null once it has seen both.
-  An event mentioning a variable left to the arguments is settled with them
-  (`callPin.emitFits`), not checked after. Known gaps: a type expected as an
-  interface or union doesn't line up with the result (`hm.TakenAsNull`), and a
-  callee taking blocks keeps open variables nullable, as its block is only
-  checked once.
+  An event saying what a variable left to the arguments is gets settled with
+  them (`callPin.emitFits`), not checked after. It has to fit as a whole, but only
+  says what `expect` found it to (`emitWant.said`): the `k` of a `Put[=k, +v]`,
+  not the `v`. Known gaps: a type expected as an interface or union doesn't line
+  up with the result (`hm.TakenAsNull`); a callee taking blocks keeps open
+  variables nullable, as its block is only checked once; a contravariant event
+  that takes no nulls says nothing (a `Logger[Pet!]` for a `Logger[a]` given a
+  Cat is refused); and an event an argument doesn't fit doesn't have it inferred
+  again (`reinferMisfits`), as another argument would.
 - A call's blocks come after its arguments: each is checked once, against what
   those settled on, and only decides variables that none of them did. One that
   needs a wider type is an error, with the argument to pass as one

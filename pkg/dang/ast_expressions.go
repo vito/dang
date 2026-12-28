@@ -297,14 +297,14 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) (*hm.F
 			if err != nil {
 				continue
 			}
-			said := false
+			said := hm.TypeVarSet{}
 			for _, s := range subs.Iter() {
 				if s.Tv.IsRigid() || !concreteHint(s.T) {
 					continue
 				}
 				if s.Tv.IsWeak() {
-					if co, _ := variesIn(t, s.Tv); !co {
-						said = hint.expect(t, want, s) || said
+					if co, _ := variesIn(t, s.Tv); !co && hint.expect(t, want, s) {
+						said.Add(s.Tv)
 					}
 					continue
 				}
@@ -313,8 +313,8 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) (*hm.F
 				}
 				pin.Add(s.Tv, s.T)
 			}
-			if said {
-				hint.emits = append(hint.emits, emitWant{t, want})
+			if len(said) > 0 {
+				hint.emits = append(hint.emits, emitWant{t, want, said})
 			}
 		}
 	}
@@ -461,8 +461,13 @@ type callPin struct {
 }
 
 // emitWant is a type a call emits, in its callee's variables, and the type
-// expected of it.
-type emitWant struct{ emit, want hm.Type }
+// expected of it. That only says what the variables in said are
+// (callPin.expect): in a Put[=k, +v], it may say k, and leaves v to the call's
+// arguments.
+type emitWant struct {
+	emit, want hm.Type
+	said       hm.TypeVarSet
+}
 
 // expect notes what s, relating t with want, the type expected of it, says of an
 // undecided weak variable of t, and reports whether only some types of it would
@@ -500,8 +505,8 @@ func (p *callPin) expect(t, want hm.Type, s hm.Substitution) bool {
 //
 // One is non-null, unless something passes it nulls, or a block might need it
 // to be nullable. But where the result is only allowed to hold nulls, the
-// arguments have a say (see keepNullable), so it isn't pinned. What is expected
-// of an event mentioning one that isn't is settled along with the arguments
+// arguments have a say (see keepNullable), so it isn't pinned. An event
+// expected to say what such a variable is gets settled along with the arguments
 // instead (emitFits), unless there are blocks: what those are checked against
 // doesn't change for it.
 func (p *callPin) settle(pin hm.Subs) {
@@ -520,8 +525,8 @@ func (p *callPin) settle(pin hm.Subs) {
 		pin.Add(tv, t)
 	}
 	p.emits = slices.DeleteFunc(p.emits, func(e emitWant) bool {
-		for tv := range e.emit.FreeTypeVar() {
-			if _, pinned := p.weak[tv]; tv.Undecided() && !pinned {
+		for tv := range e.said {
+			if _, pinned := p.weak[tv]; !pinned {
 				return p.blocks
 			}
 		}
@@ -533,8 +538,9 @@ func (p *callPin) settle(pin hm.Subs) {
 }
 
 // emitFits returns what the call is expected to emit, where that is to be
-// settled with its arguments (see settle), as an argument after them: it says
-// what the callee's variables are as an argument's type does.
+// settled with its arguments (see settle), as an argument after them. It says
+// what the variables in emitWant.said are as an argument's type does. Any other
+// only has to fit: the arguments say what it is.
 func (p *callPin) emitFits(at int) ([]*argFit, error) {
 	var fits []*argFit
 	for _, e := range p.emits {
@@ -543,7 +549,12 @@ func (p *callPin) emitFits(at int) ([]*argFit, error) {
 		if err != nil {
 			return nil, err
 		}
-		fit := &argFit{at: at, have: emit, want: e.want}
+		// Inferring an argument may have made one of them another variable.
+		only := hm.TypeVarSet{}
+		for tv := range e.said {
+			only = only.Union(hm.ResolveWeak(tv).FreeTypeVar())
+		}
+		fit := &argFit{at: at, have: emit, want: e.want, only: only}
 		fit.says(subs)
 		fits = append(fits, fit)
 	}

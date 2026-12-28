@@ -146,6 +146,30 @@ toldAlias: Cell[Int!]! emits Exact[Int]! {
   c
 }
 
+# But what it is covariant in it leaves to the arguments: a Table given a Cat is
+# one of Cats, though the event may be of any Pet.
+type Put[=k, +v] {
+  key: k
+  value: v
+}
+
+type Table[=k, =v] {
+  values: [v]!
+  keys: [k]!
+
+  set(key: k!, value: v!): [v]! emits Put[k, v]! {
+    emit Put(key :: k, value :: v)
+    values + [value]
+  }
+}
+
+setsAnother: Int! emits Put[String!, Pet!]! {
+  let table = Table([], [])
+  let same = table
+  table.set("k", Cat("tom"))
+  same.set("k", Dog("rex")).length
+}
+
 # A function saved outside a generic one can't take a type its caller picks.
 let kept = &append
 

@@ -66,8 +66,8 @@ import (
 // result: where the arguments leave open whether such a variable may be null, a
 // result expected to hold nulls says that it may (keepNullable). After `let xs:
 // [Int]! = add([], 3)`, add takes xs. What the call is expected to emit has a say
-// in such a variable as an argument does, where it isn't pinned by it
-// (callPin.emitFits).
+// as an argument does in such a variable that it says something of and doesn't
+// pin (callPin.emitFits).
 
 // argFit is an argument a call passes, with the type it was inferred to
 // have and its parameter's type, in the callee's own variables.
@@ -91,12 +91,29 @@ type argFit struct {
 	// type expected of the call says that they may be null (keepNullable).
 	said     hm.Subs
 	nullable hm.TypeVarSet
+	// only, if set, is the variables it says something of. The rest it leaves
+	// to the others, and just has to fit what those make of them.
+	only hm.TypeVarSet
 }
 
 // says records subs, what checking the argument bound.
 func (f *argFit) says(subs hm.Subs) {
-	f.said = subs
-	f.subs = hm.PreferNonNull(f.have, f.want, subs, f.nullable)
+	f.said = f.onlySaid(subs)
+	f.subs = f.onlySaid(hm.PreferNonNull(f.have, f.want, subs, f.nullable))
+}
+
+// onlySaid keeps of subs the variables the argument says something of.
+func (f *argFit) onlySaid(subs hm.Subs) hm.Subs {
+	if f.only == nil {
+		return subs
+	}
+	out := hm.NewSubs()
+	for tv, t := range subs {
+		if f.only.Contains(tv) {
+			out[tv] = t
+		}
+	}
+	return out
 }
 
 // keepNullable takes the variables in nullable as possibly null where every
@@ -172,7 +189,7 @@ func (f *argFit) fit(subs hm.Subs) (hm.Subs, error) {
 	}
 	s, err := hm.AssignableUncommitted(have, want)
 	if err == nil {
-		return hm.PreferNonNull(have, want, s, f.nullable), nil
+		return f.onlySaid(hm.PreferNonNull(have, want, s, f.nullable)), nil
 	}
 	// Say why, as the argument's own check would, without committing
 	// anything.

@@ -35,5 +35,51 @@ tellsAnother: Cell[Int!]! emits Exact[String]! { Post([]).tell(1) }
 
 tellsNarrower: Cell[Pet!]! emits Exact[Cat!]! { Post([]).tell(Cat("tom")) }
 
+# An event leaves what it is covariant in to the arguments, but has to take it.
+type Dog implements Pet {
+  name: String!
+}
+
+type Put[=k, +v] {
+  key: k
+  value: v
+}
+
+type Table[=k, =v] {
+  keys: [k]!
+  values: [v]!
+
+  set(key: k!, value: v!): [v]! emits Put[k, v]! {
+    emit Put(key :: k, value :: v)
+    values + [value]
+  }
+
+  swap(key: k!, value: v!): [v]! emits Put[k!, v!]! {
+    emit Put(key, value)
+    values + [value]
+  }
+
+  name(names: [k]!, key: k!, value: v!): [k]! emits Put[k!, v!]! {
+    emit Put(key, value)
+    names + [key]
+  }
+}
+
+setsAnotherKey: Int! emits Put[Int!, Pet!]! { Table([], []).set("k", Cat("tom")).length }
+
+setsAnotherValue: Int! emits Put[String!, Cat!]! { Table([], []).set("k", Dog("rex")).length }
+
+swapsAnotherKey: Int! emits Put[Int!, Pet!]! { Table([], []).swap("k", Cat("tom")).length }
+
+swapsAnotherValue: Int! emits Put[String!, Cat!]! { Table([], []).swap("k", Dog("rex")).length }
+
+namesAnother: [String]! emits Put[String!, Cat!]! {
+  Table([], []).name([], "k", Dog("rex"))
+}
+
+let handled = Table([], []).set("k", Dog("rex")) handle {
+  p: Put[String!, Cat!]! => print(p.key)
+}
+
 # Here a Cell[Int!] and an Exact[Int] each say exactly what `a` is.
 tellsBoth: Cell[Int!]! emits Exact[Int]! { Post([]).same(1) }

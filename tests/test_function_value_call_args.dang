@@ -521,6 +521,132 @@ warned handle {
   l: Logger[Int]! => assert { l.log(null) == "warned" }
 }
 
+# An event says what it is invariant in, and nothing of the rest: a handler of
+# Pets doesn't make a Table given a Cat one of Pets.
+type Put[=k, +v] {
+  keys: [k]!
+  values: [v]!
+}
+
+type Table[=k, =v] {
+  keys: [k]!
+  values: [v]!
+
+  set(key: k!, value: v!): [v]! emits Put[k, v]! {
+    emit Put([key], [value])
+    values + [value]
+  }
+
+  swap(value: v!, key: k!): [v]! emits Put[k!, v!]! {
+    emit Put([key :: k!], [value :: v!])
+    values + [value]
+  }
+
+  name(names: [k]!, key: k!, value: v!): [k]! emits Put[k!, v!]! {
+    emit Put([key :: k!], [value :: v!])
+    names + [key]
+  }
+}
+
+setsCat: [Cat!]! emits Put[String!, Pet!]! {
+  let cats = Table([], []).set("k", Cat("tom"))
+  assert { cats[0]!.meow == "tom!" }
+  cats
+}
+
+setsCatByName: [Cat!]! emits Put[String!, Pet!]! {
+  let table = Table([], [])
+  let same = table
+  table.set(value: Cat("tom"), key: "k")
+  same.set(value: Cat("kit"), key: "k")
+}
+
+setsMaybe: [Cat!]! emits Put[String, Pet]! {
+  let cats = Table([], []).set("k", Cat("tom"))
+  assert { cats[0]!.meow == "tom!" }
+  cats
+}
+
+swapsCat: [Cat!]! emits Put[String!, Pet!]! {
+  let cats = Table([], []).swap(key: "k", value: Cat("tom"))
+  assert { cats[0]!.meow == "tom!" }
+  cats
+}
+
+# Nor where the arguments have a say in what it is invariant in.
+namesCat: [Cat!]! emits Put[String!, Pet]! {
+  let table = Table([], [])
+  let names: [String]! = table.name(["j"], "k", Cat("tom"))
+  assert { names.length == 2 }
+  table.swap(Cat("kit"), "l")
+}
+
+# The list a handler is given and the one the call gives are both of Cats.
+puts: Boolean! {
+  let values: [[Pet]!]! = []
+  let keys: [[String]!]! = []
+  let given = [
+    Table([], []).set("k", Cat("tom")) handle {
+      p: Put[String!, Pet!]! => {
+        values += [p.values]
+        keys += [p.keys]
+      }
+    },
+    Table([], []).swap(Cat("tom"), "k") handle {
+      p: Put[String!, Pet!]! => {
+        values += [p.values]
+        keys += [p.keys]
+      }
+    },
+    setsCat handle {
+      p: Put[String!, Pet!]! => {
+        values += [p.values]
+        keys += [p.keys]
+      }
+    },
+    swapsCat handle {
+      p: Put[String!, Pet!]! => {
+        values += [p.values]
+        keys += [p.keys]
+      }
+    },
+    setsMaybe handle {
+      p: Put[String, Pet]! => {
+        values += [p.values]
+        keys += [p.keys]
+      }
+    },
+  ]
+  assert { given.map { cats => cats[0]!.meow } == ["tom!", "tom!", "tom!", "tom!", "tom!"] }
+  assert { values.map { ps => ps[0]!.name } == ["tom", "tom", "tom", "tom", "tom"] }
+  let held = (values + given).map { xs =>
+    case (xs) {
+      cats: [Cat!]! => "Cat!"
+      all: [Pet!]! => "Pet!"
+      maybes: [Pet]! => "Pet"
+    }
+  }
+  assert { held.uniq == ["Cat!"] }
+  let keyed = keys.map { ks =>
+    case (ks) {
+      all: [String!]! => "String!"
+      maybes: [String]! => "String"
+    }
+  }
+  assert { keyed == ["String!", "String!", "String!", "String!", "String"] }
+  let later = [
+    setsCatByName handle {
+      p: Put[String!, Pet!]! => assert { p.keys == ["k"] }
+    },
+    namesCat handle {
+      p: Put[String!, Pet]! => assert { p.values.length == 1 }
+    },
+  ]
+  later.map { cats => cats[0]!.meow } == ["kit!", "kit!"]
+}
+
+assert { puts }
+
 let last1 = &last
 let latest: [Int]! = last1([], 1)
 latest = last1(latest, 2)

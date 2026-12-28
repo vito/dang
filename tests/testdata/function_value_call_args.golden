@@ -1,4 +1,4 @@
-18 inference errors:
+19 inference errors:
 
 Error 1:
 [1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation; a is Cat! here, from argument "c"
@@ -79,7 +79,7 @@ Error 6:
 
 
 Error 7:
-[1m[31mError:[0m cannot use [f?]! as [Int!]!
+[1m[31mError:[0m cannot use [g?]! as [Int!]!
   [2m[34m--> errors/function_value_call_args.dang:62:17[0m
  [2m    |[0m
  [2m 60 |   let add = &append[0m
@@ -118,7 +118,7 @@ Error 9:
 
 
 Error 10:
-[1m[31mError:[0m block argument body may be null (i?), but must not be: supply a default with ??
+[1m[31mError:[0m block argument body may be null (j?), but must not be: supply a default with ??
   [2m[34m--> errors/function_value_call_args.dang:80:8[0m
  [2m    |[0m
  [2m 78 | let block: Int! {[0m
@@ -222,13 +222,26 @@ Error 17:
 
 
 Error 18:
-[1m[31mError:[0m cannot use b here: b is a type its generic function's caller picks, and this binding is declared outside that function
-  [2m[34m--> errors/function_value_call_args.dang:152:50[0m
+[1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation
+  [2m[34m--> errors/function_value_call_args.dang:170:17[0m
  [2m    |[0m
- [2m150 | let kept = &append[0m
- [2m151 | [0m
- [2m[34m[1m152 | [0mkeeps[b](x: b!, xs: [b]!): Int! { kept(x: x, xs: xs).length }
+ [2m168 |   let same = table[0m
+ [2m169 |   table.set("k", Cat("tom"))[0m
+ [2m[34m[1m170 | [0m  same.set("k", Dog("rex")).length
+[2m                       [31m^^^^^^^^^^[0m
+ [2m171 | }[0m
+ [2m172 | [0m
+ [2m    |[0m
+
+
+Error 19:
+[1m[31mError:[0m cannot use b here: b is a type its generic function's caller picks, and this binding is declared outside that function
+  [2m[34m--> errors/function_value_call_args.dang:176:50[0m
+ [2m    |[0m
+ [2m174 | let kept = &append[0m
+ [2m175 | [0m
+ [2m[34m[1m176 | [0mkeeps[b](x: b!, xs: [b]!): Int! { kept(x: x, xs: xs).length }
 [2m                                                        [31m^^[0m
- [2m153 | [0m
+ [2m177 | [0m
  [2m    |[0m
 

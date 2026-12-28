@@ -1,6 +1,19 @@
-3 inference errors:
+9 inference errors:
 
 Error 1:
+[1m[31mError:[0m Table.set emits Put[String!, Dog!], but the enclosing handler takes Put[String!, Cat!]; handle Put[String!, Dog!] separately, closer in
+  [2m[34m--> errors/emits_expected_result.dang:80:15[0m
+ [2m    |[0m
+ [2m 78 | }[0m
+ [2m 79 | [0m
+ [2m[34m[1m 80 | [0mlet handled = Table([], []).set("k", Dog("rex")) handle {
+[2m                     [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 81 |   p: Put[String!, Cat!]! => print(p.key)[0m
+ [2m 82 | }[0m
+ [2m    |[0m
+
+
+Error 2:
 [1m[31mError:[0m Post.tell emits Exact[Int!], but tellsAnother may only emit Exact[String]: handle it (`… handle { x: Exact[Int!]! => … }`), and emit a Exact[String] in its place
   [2m[34m--> errors/emits_expected_result.dang:34:50[0m
  [2m    |[0m
@@ -13,7 +26,7 @@ Error 1:
  [2m    |[0m
 
 
-Error 2:
+Error 3:
 [1m[31mError:[0m Post.tell emits Exact[Pet!], but tellsNarrower may only emit Exact[Cat!]: handle it (`… handle { x: Exact[Pet!]! => … }`), and emit a Exact[Cat!] in its place
   [2m[34m--> errors/emits_expected_result.dang:36:49[0m
  [2m    |[0m
@@ -22,18 +35,83 @@ Error 2:
  [2m[34m[1m 36 | [0mtellsNarrower: Cell[Pet!]! emits Exact[Cat!]! { Post([]).tell(Cat("tom")) }
 [2m                                                       [31m^^^^^^^^^^^^^^^^^^^^^^^^^[0m
  [2m 37 | [0m
- [2m 38 | # Here a Cell[Int!] and an Exact[Int] each say exactly what `a` is.[0m
+ [2m 38 | # An event leaves what it is covariant in to the arguments, but has to take it.[0m
  [2m    |[0m
 
 
-Error 3:
+Error 4:
+[1m[31mError:[0m Table.set emits Put[String!, Cat!], but setsAnotherKey may only emit Put[Int!, Pet!]: handle it (`… handle { x: Put[String!, Cat!]! => … }`), and emit a Put[Int!, Pet!] in its place
+  [2m[34m--> errors/emits_expected_result.dang:68:47[0m
+ [2m    |[0m
+ [2m 66 | }[0m
+ [2m 67 | [0m
+ [2m[34m[1m 68 | [0msetsAnotherKey: Int! emits Put[Int!, Pet!]! { Table([], []).set("k", Cat("tom")).length }
+[2m                                                     [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 69 | [0m
+ [2m 70 | setsAnotherValue: Int! emits Put[String!, Cat!]! { Table([], []).set("k", Dog("rex")).length }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m Table.set emits Put[String!, Dog!], but setsAnotherValue may only emit Put[String!, Cat!]: handle it (`… handle { x: Put[String!, Dog!]! => … }`), and emit a Put[String!, Cat!] in its place
+  [2m[34m--> errors/emits_expected_result.dang:70:52[0m
+ [2m    |[0m
+ [2m 68 | setsAnotherKey: Int! emits Put[Int!, Pet!]! { Table([], []).set("k", Cat("tom")).length }[0m
+ [2m 69 | [0m
+ [2m[34m[1m 70 | [0msetsAnotherValue: Int! emits Put[String!, Cat!]! { Table([], []).set("k", Dog("rex")).length }
+[2m                                                          [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 71 | [0m
+ [2m 72 | swapsAnotherKey: Int! emits Put[Int!, Pet!]! { Table([], []).swap("k", Cat("tom")).length }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m Table.swap emits Put[String!, Cat!], but swapsAnotherKey may only emit Put[Int!, Pet!]: handle it (`… handle { x: Put[String!, Cat!]! => … }`), and emit a Put[Int!, Pet!] in its place
+  [2m[34m--> errors/emits_expected_result.dang:72:48[0m
+ [2m    |[0m
+ [2m 70 | setsAnotherValue: Int! emits Put[String!, Cat!]! { Table([], []).set("k", Dog("rex")).length }[0m
+ [2m 71 | [0m
+ [2m[34m[1m 72 | [0mswapsAnotherKey: Int! emits Put[Int!, Pet!]! { Table([], []).swap("k", Cat("tom")).length }
+[2m                                                      [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 73 | [0m
+ [2m 74 | swapsAnotherValue: Int! emits Put[String!, Cat!]! { Table([], []).swap("k", Dog("rex")).length }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m Table.swap emits Put[String!, Dog!], but swapsAnotherValue may only emit Put[String!, Cat!]: handle it (`… handle { x: Put[String!, Dog!]! => … }`), and emit a Put[String!, Cat!] in its place
+  [2m[34m--> errors/emits_expected_result.dang:74:53[0m
+ [2m    |[0m
+ [2m 72 | swapsAnotherKey: Int! emits Put[Int!, Pet!]! { Table([], []).swap("k", Cat("tom")).length }[0m
+ [2m 73 | [0m
+ [2m[34m[1m 74 | [0mswapsAnotherValue: Int! emits Put[String!, Cat!]! { Table([], []).swap("k", Dog("rex")).length }
+[2m                                                           [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 75 | [0m
+ [2m 76 | namesAnother: [String]! emits Put[String!, Cat!]! {[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m Table.name emits Put[String!, Dog!], but namesAnother may only emit Put[String!, Cat!]: handle it (`… handle { x: Put[String!, Dog!]! => … }`), and emit a Put[String!, Cat!] in its place
+  [2m[34m--> errors/emits_expected_result.dang:77:3[0m
+ [2m    |[0m
+ [2m 75 | [0m
+ [2m 76 | namesAnother: [String]! emits Put[String!, Cat!]! {[0m
+ [2m[34m[1m 77 | [0m  Table([], []).name([], "k", Dog("rex"))
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 78 | }[0m
+ [2m 79 | [0m
+ [2m    |[0m
+
+
+Error 9:
 [1m[31mError:[0m Post.same emits Exact[Int!], but tellsBoth may only emit Exact[Int]: handle it (`… handle { x: Exact[Int!]! => … }`), and emit a Exact[Int] in its place
-  [2m[34m--> errors/emits_expected_result.dang:39:44[0m
+  [2m[34m--> errors/emits_expected_result.dang:85:44[0m
  [2m    |[0m
- [2m 37 | [0m
- [2m 38 | # Here a Cell[Int!] and an Exact[Int] each say exactly what `a` is.[0m
- [2m[34m[1m 39 | [0mtellsBoth: Cell[Int!]! emits Exact[Int]! { Post([]).same(1) }
+ [2m 83 | [0m
+ [2m 84 | # Here a Cell[Int!] and an Exact[Int] each say exactly what `a` is.[0m
+ [2m[34m[1m 85 | [0mtellsBoth: Cell[Int!]! emits Exact[Int]! { Post([]).same(1) }
 [2m                                                  [31m^^^^^^^^^^^^^^^^[0m
- [2m 40 | [0m
+ [2m 86 | [0m
  [2m    |[0m
 
