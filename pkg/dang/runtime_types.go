@@ -381,6 +381,7 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 	}
 	origin := receiver.Origin()
 	view := receiver.argSubs()
+	var maybeNonNull map[hm.TypeVariable]bool
 	if receiver.Kind == InterfaceKind {
 		view = nil
 		if impl, ok := unwrapNonNull(value.Type()).(*Type); ok {
@@ -389,8 +390,16 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 				actual := runtimeType(ctx, receiver)
 				view = hm.NewSubs()
 				for tv, read := range plan {
-					if t := read(actual); t != nil {
-						view[tv] = t
+					shown := read(actual)
+					if shown.t == nil {
+						continue
+					}
+					view[tv] = shown.t
+					if shown.maybeNonNull && made != nil {
+						if maybeNonNull == nil {
+							maybeNonNull = map[hm.TypeVariable]bool{}
+						}
+						maybeNonNull[tv] = true
 					}
 				}
 			}
@@ -416,8 +425,8 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 		t = runtimeType(ctx, t)
 		if made != nil {
 			// The value is of the type it is selected from. What an
-			// interface shows may be no type of it (see widensTo): the
-			// body then runs with what it was made as.
+			// interface shows may not be what the body runs with (see
+			// bodyArg): seen then has what it showed.
 			if receiver.Kind != InterfaceKind {
 				if holdsTypeVars(t) && !holdsTypeVars(args[tv]) {
 					continue
@@ -427,15 +436,14 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 					// The plan reads an `a!` without its nullability.
 					t = hm.NonNull(t)
 				}
-				if !origin.widensTo(i, args[tv], t) {
-					if !identical(t, args[tv]) {
-						if seen == nil {
-							seen = hm.NewSubs()
-						}
-						seen[tv] = t
+				arg := origin.bodyArg(i, args[tv], t, maybeNonNull[tv])
+				if !identical(t, arg) {
+					if seen == nil {
+						seen = hm.NewSubs()
 					}
-					continue
+					seen[tv] = t
 				}
+				t = arg
 			}
 		}
 		args[tv] = t
@@ -448,23 +456,34 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 	return f
 }
 
-// widensTo reports whether a value of the generic type t made with have for its
-// parameter i is one with want for it too, where want is what an interface the
-// value is typed as shows of the parameter (see receiverPlan). That may say less
-// than the value was made as: any wider type, for an invariant type implementing
-// a covariant interface, and nothing of nullability where the implements clause
-// writes `a?` or `a!`. An On[Int!] is a Listener[Int], with `On[-a] implements
-// Listener[a?]`, but no On[Int], whose handler takes null.
-func (t *Type) widensTo(i int, have, want hm.Type) bool {
+// bodyArg returns what a method runs with for parameter i of the generic type t,
+// where its receiver was made with have and an interface it is typed as shows
+// the parameter as shown (see receiverPlan). That is what the interface shows
+// only if the value is of that instance too, and have otherwise.
+//
+// An interface may show less than the value was made as: any wider type, for an
+// invariant type implementing a covariant interface, and nothing of nullability
+// where the implements clause writes `a?` or `a!`. An On[Int!] is a
+// Listener[Int], with `On[-a] implements Listener[a?]`, but no On[Int], whose
+// handler takes null.
+//
+// With maybeNonNull (see shownArg) nothing asked for a nullable type, so a value
+// known to be made with a non-null one keeps that: with `Text[+a] implements
+// Msg[a!]`, a Text[Int!] typed as a Msg[Int!] isn't made a Text[Int].
+func (t *Type) bodyArg(i int, have, shown hm.Type, maybeNonNull bool) hm.Type {
 	switch hm.VarianceAt(t.variances, i) {
 	case hm.Covariant:
-		// Whichever way it is written, want is no narrower than have.
-		return true
+		// Whichever way it is written, shown is no narrower than have.
+		if _, nonNull := have.(hm.NonNullType); nonNull && maybeNonNull {
+			return hm.NonNull(shown)
+		}
+		return shown
 	case hm.Contravariant:
-		return typeFits(want, have)
-	default:
-		return false
+		if typeFits(shown, have) {
+			return shown
+		}
 	}
+	return have
 }
 
 // asSeen returns val, what a call of f returned, as the receiver's type said it

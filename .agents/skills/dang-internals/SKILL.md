@@ -790,10 +790,14 @@ read it, and it is fixed once the object is shared.
 - Bare patterns (`Box! =>`) still go through `inferPatternArgs` and the same
   check, and are errors where it fails.
 - `withReceiverType` runs a method with what an interface shows of a parameter
-  only if the object is of that instance too (`Type.widensTo`), and with the
+  only if the object is of that instance too (`Type.bodyArg`), and with the
   object's own argument otherwise: a wider type for an invariant parameter, or
   the lost nullability of `implements Listener[a?]` (or `[a!]`), would have the
-  body write or construct an instance the value isn't.
+  body write or construct an instance the value isn't. A covariant parameter is
+  widened to what the interface shows, but one shown through `a!` stays non-null
+  if the object's own argument is (`shownArg.maybeNonNull`): a `Text[Int!]`
+  typed as a `Msg[Int!]` was never widened. The clause alone doesn't prove `a`
+  non-null.
   `FunctionValue.seenArgs`/`asSeen` then give a list or map it *returns* the
   type the caller sees, as a typed boundary would. Lists it makes on the way or
   puts in an object keep the object's own type arguments, so a `case` on one

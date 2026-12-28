@@ -375,6 +375,121 @@ assert { giverKind(intGiver) == "Int!" }
 assert { giverKind(intGiver.again) == "Int" }
 assert { giverKind(giveInt.again) == "Int!" }
 
+# One implemented for an `a!` shows nothing wider in being non-null, so a
+# covariant type keeps a non-null argument, and only one it was made with.
+interface Msg[+a] {
+  again: Msg[a]!
+  made: Msg[a]!
+  direct: [a?]!
+  boxed: Box[[a?]!]!
+}
+
+type Text[a] implements Msg[a!] {
+  held: a
+  count: Int! = 0
+
+  again: Msg[a!]! { count += 1; self }
+
+  made: Msg[a!]! {
+    let other: Text[a]! = Text(held)
+    other
+  }
+
+  direct: [a]! { [held] }
+
+  boxed: Box[[a]!]! { Box([held]) }
+}
+
+let textKind(m: Msg[Pet]!): String! {
+  case (m) {
+    t: Text[Cat!]! => "Cat!"
+    t: Text[Cat]! => "Cat"
+    t: Text[Pet!]! => "Pet!"
+    t: Text[Pet]! => "Pet"
+    else => "other"
+  }
+}
+
+# as it is, writing itself, making another, both, and by saved methods
+let textKinds(m: Msg[Cat!]!): [String!]! {
+  let again = &m.again
+  let made = &m.made
+  [m, m.again, m.made, m.again.made.again, again, made].map { m => textKind(m) }
+}
+
+let maybeCat: Cat = cat
+let textCat = Text(cat)
+let textMaybe = Text(maybeCat)
+assert { textKind(textCat.again) == "Cat!" and textKind(textCat.made) == "Cat!" }
+assert { textKinds(textCat) == ["Cat!", "Cat!", "Cat!", "Cat!", "Cat!", "Cat!"] }
+assert { textKinds(textMaybe) == ["Cat", "Cat", "Cat", "Cat", "Cat", "Cat"] }
+assert { textKinds(Text(null)).contains("Cat!") == false }
+
+# Shown a wider type, it is widened to that: to the nullable one if asked.
+let widerText: Msg[Pet!]! = textCat
+let widerMaybe: Msg[Pet!]! = textMaybe
+let nullableText: Msg[Cat]! = textCat
+assert { [widerText, widerText.again, widerText.made].map { m => textKind(m) } == ["Cat!", "Pet!", "Pet!"] }
+assert { [widerMaybe, widerMaybe.again, widerMaybe.made].map { m => textKind(m) } == ["Cat", "Pet", "Pet"] }
+assert { [nullableText, nullableText.again, nullableText.made].map { m => textKind(m) } == ["Cat!", "Cat", "Cat"] }
+assert { textKind(textCat) == "Cat!" }
+
+# A list it puts in an object is of what the body runs with, and one it returns
+# is as the interface shows (see Lists and Boxes, below).
+let textLists(m: Msg[Cat!]!): [String!]! {
+  [
+    case (m.direct) {
+      cs: [Cat!]! => "Cat!"
+      else => "Cat"
+    },
+    case (m.boxed.item) {
+      cs: [Cat!]! => "Cat!"
+      else => "Cat"
+    },
+  ]
+}
+
+assert { textLists(textCat) == ["Cat", "Cat!"] }
+assert { textLists(textMaybe) == ["Cat", "Cat"] }
+
+# Given `a` twice, the interface shows a nullable type if either argument does.
+interface Pair[+a, +b] {
+  again: Pair[a, b]!
+}
+
+type Twice[a] implements Pair[a!, a!] {
+  held: a
+  count: Int! = 0
+
+  again: Pair[a!, a!]! { count += 1; self }
+}
+
+type Mixed[a] implements Pair[a, a!] {
+  held: a
+  count: Int! = 0
+
+  again: Pair[a, a!]! { count += 1; self }
+}
+
+let pairKind(p: Pair[Cat, Cat]!): String! {
+  case (p) {
+    t: Twice[Cat!]! => "Cat!"
+    t: Twice[Cat]! => "Cat"
+    m: Mixed[Cat!]! => "Cat!"
+    m: Mixed[Cat]! => "Cat"
+    else => "other"
+  }
+}
+
+let pairKinds(p: Pair[Cat!, Cat!]!, q: Pair[Cat, Cat!]!): [String!]! {
+  [pairKind(p.again), pairKind(q.again)]
+}
+
+let twice = Twice(cat)
+let mixed = Mixed(cat)
+assert { pairKinds(twice, twice) == ["Cat!", "Cat"] }
+assert { pairKinds(mixed, mixed) == ["Cat!", "Cat"] }
+
 # A list it returns is of the type the interface shows, all the same.
 interface Lists[+a] {
   list: [a]!

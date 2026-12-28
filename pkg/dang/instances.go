@@ -111,7 +111,7 @@ func writtenInstance(was, as *Type) *Type {
 // writtenAs returns what `self`, made as was, becomes when the method running
 // writes a field. One that doesn't say stays that way: called through an
 // interface, the method has only what that shows of the type arguments, which
-// needn't be the value's (see widensTo).
+// needn't be the value's (see bodyArg).
 func (d *DynamicScope) writtenAs(was *Type) *Type {
 	if was == nil || d == nil || d.selfType == nil {
 		return was

@@ -298,7 +298,18 @@ func (t *Type) argSubs() hm.Subs {
 // read the element of Source's first argument. The implementation owns
 // these projections: a local or imported type needn't be visible where
 // the interface was declared or the selection was checked.
-type receiverPlan map[hm.TypeVariable]func(hm.Type) hm.Type
+type receiverPlan map[hm.TypeVariable]func(hm.Type) shownArg
+
+// shownArg is what an interface's arguments show of one of the receiver's
+// parameters.
+type shownArg struct {
+	// t is nil when they show nothing.
+	t hm.Type
+	// maybeNonNull says that t is without the nullability of an `a!`: the
+	// argument is non-null, whether the parameter is or not. It isn't set
+	// where an argument is nullable, as that is all the more general.
+	maybeNonNull bool
+}
 
 // receiverUnknown is what a receiverPlan reads for a parameter the
 // interface's arguments say unrelated things of: a variable nothing binds.
@@ -307,30 +318,16 @@ var receiverUnknown hm.Type = hm.Freshen(hm.NamedVar("unknown"))
 func (plan receiverPlan) project(t hm.Type, read func(hm.Type) hm.Type) {
 	switch x := t.(type) {
 	case hm.TypeVariable:
-		if prev := plan[x]; prev != nil {
-			// A parameter the interface is given twice (`implements
-			// Pair[a, a]`) is whatever both arguments allow: each says
-			// the receiver's values are its own, so they are the
-			// narrower's (a Pair[Named!, Named] of it holds Named!s).
-			// Two that say unrelated things say nothing: the parameter
-			// is unknown, never what the constructor was given, which a
-			// wider view of the object may since have written past.
-			plan[x] = func(v hm.Type) hm.Type {
-				a, b := prev(v), read(v)
-				switch {
-				case a == nil || b == nil:
-					return nil
-				case typeFits(a, b):
-					return a
-				case typeFits(b, a):
-					return b
-				}
-				return receiverUnknown
-			}
-		} else {
-			plan[x] = read
-		}
+		plan.add(x, func(v hm.Type) shownArg { return shownArg{t: read(v)} })
 	case hm.NonNullType:
+		if tv, ok := x.Type.(hm.TypeVariable); ok {
+			plan.add(tv, func(v hm.Type) shownArg {
+				arg := read(v)
+				_, nonNull := arg.(hm.NonNullType)
+				return shownArg{t: unwrapNonNull(arg), maybeNonNull: nonNull}
+			})
+			return
+		}
 		plan.project(x.Type, func(v hm.Type) hm.Type { return unwrapNonNull(read(v)) })
 	case hm.NullableTypeVariable:
 		// `implements Source[a?]`: a nullable argument is as much as it
@@ -348,6 +345,33 @@ func (plan receiverPlan) project(t hm.Type, read func(hm.Type) hm.Type) {
 				return nil
 			})
 		}
+	}
+}
+
+// add has the plan read the parameter tv with read. One the interface is given
+// twice (`implements Pair[a, a]`) is whatever both arguments allow: each says
+// the receiver's values are its own, so they are the narrower's (a Pair[Named!,
+// Named] of it holds Named!s). Two that say unrelated things say nothing: the
+// parameter is unknown, never what the constructor was given, which a wider
+// view of the object may since have written past.
+func (plan receiverPlan) add(tv hm.TypeVariable, read func(hm.Type) shownArg) {
+	prev := plan[tv]
+	if prev == nil {
+		plan[tv] = read
+		return
+	}
+	plan[tv] = func(v hm.Type) shownArg {
+		a, b := prev(v), read(v)
+		maybeNonNull := a.maybeNonNull && b.maybeNonNull
+		switch {
+		case a.t == nil || b.t == nil:
+			return shownArg{}
+		case typeFits(a.t, b.t):
+			return shownArg{a.t, maybeNonNull}
+		case typeFits(b.t, a.t):
+			return shownArg{b.t, maybeNonNull}
+		}
+		return shownArg{t: receiverUnknown}
 	}
 }
 
