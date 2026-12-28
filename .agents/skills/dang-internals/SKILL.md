@@ -458,6 +458,17 @@ parameters (a monotone boolean propagation) and reports violations, including
 blocks with non-local `return`/`break` that may escape (this replaced the old
 runtime "expired frame" checks).
 
+The parameter effect also says whether its function throws the result away
+(`Effect.dropsResult`, must_use.go), which `must_use.go`'s checks need of a
+block's callee. `noteParamResult` (from `absorbCall`) records a call whose value
+isn't dropped as a read; one that is the result of a block passed on to another
+Dang function is a `resultFlow`, read if that function reads it, which
+`checkDrops` settles in `solve()`. Until then an error in such a block is only
+a `paramDrop`, so code that finds a dropped value must hand its error to
+`reportDropped` with what `droppedBy` returns, and not take the value for dropped
+otherwise. A builtin says it with `DiscardsBlock` (`builtinParam.dropsResult`),
+which nothing checks against its Go code.
+
 **Every inference entry point must solve.** `Infer`, `InferDirectoryFiles(Focused)`
 and `InferFormsWithPhases` install a solver when ctx has none and solve it at
 the end; nested calls reuse the outer one. `InferTopLevel` is
