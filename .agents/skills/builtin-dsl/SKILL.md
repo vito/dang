@@ -114,7 +114,9 @@ parameter, though: the default, or else `NullValue{}`, never a nil `Value`.
   bounds it (`sort`, `sum`) says so with `receiver(orderedListVar)` and writes
   that variable instead
 - `NonNull(t)` — non-null wrapper
-- `ListOf(t)` — list type
+- `ListOf(t)`, `MapOf(t)` — list and map types
+- `ListElem(t)`, `MapElem(t)` — what a list or map type holds, and whether `t` is
+  one. Lists and maps are `*Type`s: test for them before a `case *Type:`
 
 ## Args accessors
 

@@ -106,7 +106,7 @@ let origin: {{x: Int!, y: Int!}}! = {{x: 0, y: 0}}
 let viewer: Demo.User = null
 pick(first: a, second: a): a { first }
 opt(x: a? = null): a? { x }
-largest[a: Ordered](xs: [a!]!): a { xs.sort(descending: true)[0] }
+largest[a: Ordered](xs: [a!]!): a? { xs.sort(descending: true)[0] }
 
 [grid.length, tags["fruit"]!.length, origin.x, pick(1, 2), opt(4), largest([2, 7, 3])]
 ```

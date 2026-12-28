@@ -188,13 +188,13 @@ then produce null where an `a` is wanted, and callers get a possibly-null
 result:
 
 ```dang
-firstOf(xs: [a!]!): a { if (xs.length > 0) { xs[0] } else { null } }
+keepIf(x: a!, keep: Boolean!): a { if (keep) { x } }
 
-[firstOf([1]), firstOf([] :: [Int!]!)]
+[keepIf(1, true), keepIf(1, false)]
 ```
 
-With `a?` for the result, `firstOf` could take an `[a]!` instead, and leave `a`
-to the caller.
+With `a?` for the result, `keepIf` could take an `a` instead, and leave `a` to
+the caller.
 
 Otherwise a bare `a` may be a non-null type, and nothing possibly null is an
 `a`, however it was built:
@@ -204,20 +204,22 @@ withNull(x: a): [a]! { if (x != null) { [x, null] } else { [x] } }
 ```
 
 That includes a signature that writes `a!` but also uses `a` where it must
-be exactly the type the caller picks: in a generic type's arguments, in any
-form (`Wrap[a]`, `Wrap[a!]`), or bare anywhere in a `{{ }}` record's fields
-(`{{v: a}}`, `{{vs: [a]!}}`; a field written `a!` still writes `a!`, and one
+be exactly the type the caller picks: as what a list, a map or any other generic
+type holds, in any form (`[a]`, `[a!]`, `Wrap[a]`), or bare anywhere in a `{{ }}`
+record's fields (`{{v: a}}`; a field written `a!` still writes `a!`, and one
 written `a?` makes no difference). There `a` may be non-null, so nothing
 possibly null is an `a`:
 
 ```dang-failure
-type Wrap[a] {
-  value: a
-}
+firstOr(xs: [a]!, other: a!): a { xs[0] }
+```
 
-firstOr(xs: [a!]!, w: Wrap[a]!): a {
-  if (xs.length > 0) { xs[0] } else { null }
-}
+Write `a?` for a result that may be null:
+
+```dang
+firstOf(xs: [a]!): a? { xs[0] }
+
+[firstOf([1]), firstOf([] :: [Int!]!)]
 ```
 
 This holds across an interface too: an implementation whose signature
@@ -748,6 +750,15 @@ let once: [Add!]! = logged(added, anyLogger)
 let again = logged(logger: anyLogger, note: added)
 
 again.map { add => add.amount }
+```
+
+Lists and maps are generic types too (see [#collection-types]), so all of this
+goes for them. Here `a` is an `Int!`, so the result can be summed:
+
+```dang
+append[a](xs: [a]!, x: a!): [a]! { xs + [x] }
+
+append([1, 2], 3).sum
 ```
 
 Blocks come after that. They are checked against what the arguments settled on,
