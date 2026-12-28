@@ -1,0 +1,86 @@
+# A saved function's calls share one type, and the arguments of the call that
+# decides it are taken together, so an argument that doesn't fit is reported as
+# it is for the function itself, however they are ordered.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Cell[=a] {
+  value: a
+}
+
+append[a](xs: [a]!, x: a!): [a]! { xs + [x] }
+
+put[a](c: Cell[a]!, x: a!): Cell[a]! { c }
+
+let catCell: Cell[Cat!]! = Cell(Cat("tom"))
+
+let direct: Cell[Cat!]! { put(x: Dog("rex"), c: catCell) }
+
+let saved: Cell[Cat!]! {
+  let p = &put
+  p(catCell, Dog("rex"))
+}
+
+let savedByName: Cell[Cat!]! {
+  let p = &put
+  p(x: Dog("rex"), c: catCell)
+}
+
+# A typed list says that its elements may be null.
+let typed: Int! {
+  let add = &append
+  add(x: 3, xs: [] :: [Int]!).sum
+}
+
+# Once decided, the type stays: for another call, another name for it, and the
+# call around the one that decided it.
+let laterCall: [String!]! {
+  let add = &append
+  add(x: 1, xs: [])
+  add(x: "s", xs: [])
+}
+
+let alias: [String!]! {
+  let add = &append
+  let same = &add
+  same(x: 1, xs: [])
+  add(x: "s", xs: [])
+}
+
+let laterNull: [Int]! {
+  let add = &append
+  add(x: 1, xs: [])
+  add(x: 2, xs: [null])
+}
+
+let outerCall: [String!]! {
+  let add = &append
+  add(x: 3, xs: add([], "s"))
+}
+
+let outerCallInOrder: [String!]! {
+  let add = &append
+  add(xs: add([], "s"), x: 3)
+}
+
+# A block doesn't make what the arguments settled on nullable.
+pair[a](x: a!, &other: a): [a]! { [x, other] }
+
+let block: [Int]! {
+  let p = &pair
+  p(1) { null }
+}
+
+# A function saved outside a generic one can't take a type its caller picks.
+let kept = &append
+
+keeps[b](x: b!, xs: [b]!): Int! { kept(x: x, xs: xs).length }

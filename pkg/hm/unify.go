@@ -52,6 +52,12 @@ func AssignableWithCoercion(have, want Type) (Subs, error) {
 	return subs, nil
 }
 
+// AssignableWithCoercionUncommitted is to AssignableWithCoercion what
+// AssignableUncommitted is to Assignable.
+func AssignableWithCoercionUncommitted(have, want Type) (Subs, error) {
+	return assignable(have, want, true)
+}
+
 func assignable(have, want Type, allowCoercion bool) (Subs, error) {
 	return assignableAssuming(have, want, allowCoercion, nil)
 }

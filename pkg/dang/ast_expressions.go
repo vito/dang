@@ -463,9 +463,14 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 			co, _ := coerced.(*Coerce)
 			at := slices.IndexFunc(argRecord.Fields, func(f Keyed[*hm.Scheme]) bool { return f.Key == k })
 			subs = hm.PreferNonNull(argType, paramType, subs)
-			fits = append(fits, &argFit{at: at, key: k, value: uncoerced(arg.Value), have: argType, want: paramType, coerce: co, subs: subs})
+			fits = append(fits, &argFit{at: at, key: k, value: uncoerced(arg.Value), have: argType, want: paramType, coerce: co, subs: subs, open: bindsUndecided(subs)})
 		}
 		c.Args[i].Value = coerced
+	}
+	for _, fit := range fits {
+		if err := fit.recheck(env); err != nil {
+			return nil, pin.fail(err)
+		}
 	}
 
 	// Merging widens a variable two arguments bind differently to a common
@@ -488,9 +493,10 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 	untypedBlock := errors.As(missing, &missingArg) && argRecord.Required[missingArg.Name]
 
 	// Merging the arguments' constraints may pin weak variables (the
-	// element type of a `let xs = []`) that no one argument did.
+	// element type of a `let xs = []`) that no one argument did. The
+	// callee's own are only bound here.
 	if err := hm.CommitWeak(argSubs); err != nil {
-		return nil, pin.fail(NewInferError(err, c))
+		return nil, pin.fail(settled.escapeError(err, c))
 	}
 
 	// Apply argument substitutions to the function type before inferring the
@@ -1080,7 +1086,17 @@ func (c *FunCall) checkArgumentTypeWithSubs(ctx context.Context, env hm.Env, fre
 		return value, nil, nil, false, err
 	}
 
-	subs, rename, err := assignableFnValue(env, it, dt, value)
+	// Weak variables of the callee's own (a saved function's) are one of the
+	// things the arguments decide together: they are bound once those are
+	// settled, not by whichever argument comes first.
+	assignable := assignableForValue
+	for tv := range dt.FreeTypeVar() {
+		if tv.IsWeak() {
+			assignable = assignableForValueUncommitted
+			break
+		}
+	}
+	subs, rename, err := assignableFnValue(env, it, dt, value, assignable)
 	if err != nil {
 		return value, it, nil, true, NewInferError(err, value)
 	}

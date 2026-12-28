@@ -1,0 +1,241 @@
+# A saved function has one type for all its calls. The first call to decide it
+# does so by all of its arguments together, as a call of the function itself
+# does, so neither saving it nor the order of named arguments changes what a
+# call makes.
+#
+# Each first call here has a reference of its own, and no type is expected of
+# it: that would decide for it.
+
+append[a](xs: [a]!, x: a!): [a]! { xs + [x] }
+
+type Maker {
+  tag: String!
+
+  grow[a](xs: [a]!, x: a!): [a]! { xs + [x] }
+}
+
+let empty1 = &append
+let empty2 = &append
+let empty3 = &append
+let empties = [empty1([], 3), empty2(xs: [], x: 3), empty3(x: 3, xs: [])]
+assert { empties.map { xs => xs.sum } == [3, 3, 3] }
+
+let ints1 = &append
+let ints2 = &append
+let ints3 = &append
+let ints = [ints1([1], 3), ints2(xs: [1], x: 3), ints3(x: 3, xs: [1])]
+assert { ints.map { xs => xs.sum } == [4, 4, 4] }
+
+let maker = Maker("m")
+let grow1 = &maker.grow
+let grow2 = &maker.grow
+let grown = [grow1([], 3), grow2(x: 3, xs: [1])]
+assert { grown.map { xs => xs.sum } == [3, 4] }
+
+let held = {{one: &append, two: &append}}
+let fromFields = [held.one(x: 3, xs: [1]), held.two(x: 3, xs: [])]
+assert { fromFields.map { xs => xs.sum } == [4, 3] }
+
+let direct = [append([], 3), append(x: 3, xs: []), append([1], 3), append(x: 3, xs: [1])]
+assert { direct.map { xs => xs.sum } == [3, 3, 4, 4] }
+
+let floats1 = &append
+let floats2 = &append
+let floats = [floats1([], 1.5), floats2(x: 1.5, xs: [0.5])]
+assert { floats.map { xs => xs.sum } == [1.5, 2.0] }
+
+# What may be null still may, in any order: a type that takes null says so, as
+# does a null or a possibly-null value for a plain `a`.
+three[a](xs: [a]!, x: a!, y: a): [a]! { xs + [x, y] }
+
+let missing: Int = null
+let loose1 = &append
+let loose2 = &append
+let loose3 = &three
+let loose4 = &three
+let typed = loose1([] :: [Int]!, 3)
+let typedByName = loose2(x: 3, xs: [] :: [Int]!)
+let withMissing = loose3([], 1, missing)
+let withNull = loose4(y: null, x: 1, xs: [])
+let loose = [typed, typedByName, withMissing, withNull]
+typed += [null]
+typedByName += [null]
+withMissing += [null]
+withNull += [null]
+assert { typed.length + typedByName.length + withMissing.length + withNull.length == 10 }
+
+# The arm a list matches tells the type its call was checked at.
+assert {
+  (direct + empties + ints + grown + fromFields + loose).map { xs =>
+    case (xs) {
+      ns: [Int!]! => "Int!"
+      ms: [Int]! => "Int"
+    }
+  }.uniq == ["Int!", "Int"]
+}
+assert {
+  (loose + direct + empties + ints + grown + fromFields).map { xs =>
+    case (xs) {
+      ns: [Int!]! => 1
+      ms: [Int]! => 0
+    }
+  } == [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+}
+
+keepIf(x: a!, keep: Boolean!): a { if (keep) { x } }
+
+unless[a](x: a!, y: a?): [a]! { [y ?? x] }
+
+let keep = &keepIf
+let kept = keep(keep: false, x: 1)
+kept = null
+assert { kept == null }
+
+# An `a?` says nothing either way.
+let unless1 = &unless
+let unless2 = &unless
+assert { unless1(1, missing).sum + unless2(y: missing, x: 1).sum == 2 }
+
+# It is no rule about lists.
+type Cell[=a] {
+  value: a
+}
+
+type Tagged[a] {
+  value: a
+  tag: String!
+}
+
+replace[a](c: Cell[a]!, x: a!): Tagged[a]! { Tagged(x, "new") }
+
+tagged[a](x: a!): Tagged[a]! { Tagged(x, "new") }
+
+let replace1 = &replace
+let replace2 = &replace
+let tagged1 = &tagged
+let tags = [replace1(Cell(1), 2), replace2(x: 2, c: Cell(1)), tagged1(3)]
+assert { tags.map { t => t.value + 1 } == [3, 3, 4] }
+
+# Where generic types say different things, it is what values are produced as
+# that counts, whichever comes first.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { name + "!" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Box[+a] {
+  value: a
+}
+
+type Logger[-a] {
+  &log(x: a): String!
+}
+
+logged[a](b: Box[a]!, l: Logger[a]!): [a]! {
+  l.log(b.value)
+  [b.value]
+}
+
+let catBox: Box[Cat!]! = Box(Cat("tom"))
+let petLogger: Logger[Pet!]! = Logger { x => x.name }
+let logged1 = &logged
+let logged2 = &logged
+let boxes = [logged(catBox, petLogger), logged(l: petLogger, b: catBox), logged1(catBox, petLogger), logged2(l: petLogger, b: catBox)]
+assert { boxes.map { xs => xs[0]!.meow } == ["tom!", "tom!", "tom!", "tom!"] }
+
+# A cat and a dog are pets, though one is there first.
+both[a](x: a!, y: a!): [a]! { [x, y] }
+
+let both1 = &both
+let both2 = &both
+let joined = [both1(Cat("tom"), Dog("rex")), both2(y: Dog("rex"), x: Cat("tom"))]
+assert { joined.map { xs => xs.map { p => p.name } } == [["tom", "rex"], ["tom", "rex"]] }
+assert {
+  (boxes + joined).map { xs =>
+    case (xs) {
+      cats: [Cat!]! => "cats"
+      all: [Pet!]! => "pets"
+    }
+  } == ["cats", "cats", "cats", "cats", "pets", "pets"]
+}
+
+# Arguments are evaluated in the order they are written all the same.
+order: [String!]! {
+  let seen: [String!]! = []
+  let save = &logged
+  save(
+    l: {
+      seen += ["logger"]
+      petLogger
+    },
+    b: {
+      seen += ["box"]
+      catBox
+    },
+  )
+  seen
+}
+
+assert { order == ["logger", "box"] }
+
+# What one call made of the function's type goes for the rest: through another
+# name for it, in a call nested in another's arguments, or given back a result.
+shared: Boolean! {
+  let add = &append
+  let same = &add
+  let a = add(x: 1, xs: [])
+  let b = same(x: 2, xs: a)
+  let c = add(x: 4, xs: add(x: 3, xs: b))
+  let nested = &append
+  let d = nested(x: 3, xs: nested([], 1))
+  let looser = &append
+  let e = looser(x: 3, xs: looser([] :: [Int]!, 1))
+  e += [null]
+  c.sum == 10 and d.sum == 4 and e.length == 3
+}
+
+assert { shared }
+
+# Another reference to the function has a type of its own.
+separate: Boolean! {
+  let numbers = &append
+  let words = &append
+  numbers(x: 1, xs: []).sum == 1 and words(x: "b", xs: ["a"]).join("") == "ab"
+}
+
+assert { separate }
+
+# An unknown of a value's own, what an empty Bag holds, is decided so too.
+type Bag[a] {
+  xs: [a]!
+
+  put(ys: [a]!, x: a!): Bag[a]! { Bag(xs + ys + [x]) }
+}
+
+assert { Bag([]).put([1], 2).xs.sum == 3 }
+assert { Bag([]).put(x: 2, ys: [1]).xs.sum == 3 }
+
+# A block is checked against what the arguments settled on.
+pair[a](x: a!, &other: a): [a]! { [x, other] }
+
+let pair1 = &pair
+assert { pair1(1) { 2 }.sum == 3 }
+
+# In a generic function, what the function is saved for is its caller's to pick.
+stacked[b](x: b!, xs: [b]!): [b]! {
+  let add = &append
+  add(x: x, xs: xs)
+}
+
+assert { stacked(1, [2]).sum == 3 }
+
+print("function value call arguments ok")

@@ -56,6 +56,11 @@ import (
 // where generic types say different types exactly and several would do, a
 // Box[Cat!] and a Logger[Pet!] both fitting either, it is what values are
 // produced as that the call makes the variable (saidOf.exact).
+//
+// None of this depends on whose the variables are. Those of a saved function
+// (`let add = &append`) are weak, one type for all its calls, and the first
+// call to say what they are settles them by all of its arguments too: they are
+// only committed (hm.CommitWeak) once it has, not by each argument in turn.
 
 // argFit is an argument a call passes, with the type it was inferred to
 // have and its parameter's type, in the callee's own variables.
@@ -69,6 +74,43 @@ type argFit struct {
 	coerce *Coerce
 	// subs is what checking the argument when it was inferred bound.
 	subs hm.Subs
+	// open is that subs binds weak variables of the callee's, which aren't
+	// committed until the arguments are settled.
+	open bool
+}
+
+// bindsUndecided reports whether subs binds a weak variable that is yet to be
+// bound.
+func bindsUndecided(subs hm.Subs) bool {
+	for tv := range subs {
+		if tv.Undecided() {
+			return true
+		}
+	}
+	return false
+}
+
+// recheck checks the argument again, as when it was inferred, when an argument
+// inferred after it has bound a variable that it left open: the inner call of
+// `add(x: 3, xs: add([], 1))`, where add is one saved function, makes a type
+// of its variable that 3 must then fit.
+func (f *argFit) recheck(env hm.Env) error {
+	if !f.open {
+		return nil
+	}
+	bound := false
+	for tv := range f.subs {
+		bound = bound || tv.IsWeak() && !tv.Undecided()
+	}
+	if !bound {
+		return nil
+	}
+	subs, _, err := assignableFnValue(env, f.have, f.want, f.value, assignableForValueUncommitted)
+	if err != nil {
+		return fmt.Errorf("argument %q: %w", f.key, NewInferError(err, f.value))
+	}
+	f.subs = hm.PreferNonNull(f.have, f.want, subs)
+	return nil
 }
 
 // fit checks the argument against its parameter under subs, and returns
@@ -503,6 +545,17 @@ func (s *argSettlement) combine() *argMisfit {
 	subs, misfit := fitArgs(s.fits, s.subs)
 	s.subs = subs
 	return misfit
+}
+
+// escapeError reports err, binding what the arguments of call settled on
+// failing, at the argument that alone would fail so, if one would.
+func (s *argSettlement) escapeError(err error, call Node) error {
+	for _, f := range s.fits {
+		if own := hm.CheckWeak(f.subs); own != nil {
+			return fmt.Errorf("argument %q: %w", f.key, NewInferError(own, f.value))
+		}
+	}
+	return NewInferError(err, call)
 }
 
 // tighten returns subs, what the group's arguments widened to, with each
