@@ -1967,9 +1967,7 @@ func (c *ObjectDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 			FnType:          c.ConstructorFnType,
 			NewBody:         newBody,
 		}
-		if extended, ok := scope.LookupConstructor(c.Inferred); ok && len(c.Inferred.extensions) > 0 {
-			constructor.Extensions = extended.(*ConstructorFunction).Extensions
-		}
+		constructor.Extensions = evalExtensions(c.Inferred, scope)
 
 		// Add the constructor to the evaluation environment
 		scope.Bind(c.Name.Name, constructor, c.Visibility)

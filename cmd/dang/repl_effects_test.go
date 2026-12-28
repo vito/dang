@@ -479,6 +479,43 @@ func TestReplDeferredRedefinitions(t *testing.T) {
 	require.Equal(t, "4.0", dang.Repr(v))
 }
 
+func TestReplExtendsTypes(t *testing.T) {
+	s := newTestReplSession(t)
+	mustEnter := func(input string) dang.Value {
+		t.Helper()
+		v, err := s.enter(input)
+		require.NoError(t, err)
+		return v
+	}
+
+	// A type is extended in the entry that declares it, in any order.
+	mustEnter("extend type Bag[a: Numeric!] { sum: a { items.sum } }\ntype Bag[a] { let items: [a]! }")
+	require.Equal(t, "3", dang.Repr(mustEnter("Bag([1, 2]).sum")))
+	_, err := s.enter(`Bag(["a"]).sum`)
+	require.ErrorContains(t, err, `"sum" is declared for Bag[a: Numeric!], which Bag[String!] is not`)
+
+	// Values of it may already be about, so it can't be from a later one.
+	_, err = s.enter("extend type Bag[a] { count: Int! { items.length } }")
+	require.Error(t, err)
+	_, err = s.enter("Bag([1, 2]).count")
+	require.ErrorContains(t, err, `field "count" not found`)
+
+	// An entry that fails leaves the type and its members as they were.
+	_, err = s.enter("type Bag[a] { let items: [a]! }\nextend type Bag[a] { count: String! { items.length } }")
+	require.Error(t, err)
+	require.Equal(t, "3", dang.Repr(mustEnter("Bag([1, 2]).sum")))
+	_, err = s.enter("Bag([1, 2]).count")
+	require.ErrorContains(t, err, `field "count" not found`)
+
+	// Declared again, it has the members of its new extensions only.
+	mustEnter("let old = Bag([1, 2])")
+	mustEnter("type Bag[a] { let items: [a]! }\nextend type Bag[a] { count: Int! { items.length } }")
+	require.Equal(t, "2", dang.Repr(mustEnter("Bag([1, 2]).count")))
+	_, err = s.enter("Bag([1, 2]).sum")
+	require.ErrorContains(t, err, `field "sum" not found`)
+	require.Equal(t, "3", dang.Repr(mustEnter("old.sum")))
+}
+
 // Redefining a declaration in a later entry rebinds it: calls run the new
 // body, as the checker types them.
 func TestReplRedefinitions(t *testing.T) {

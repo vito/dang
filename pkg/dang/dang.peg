@@ -416,21 +416,21 @@ TypeToken <- "type" !WordChar
 // is a word only here, before `type` on its line. What an extension can't
 // declare parses all the same, for the error to say why.
 ExtendDecl <- ExtendToken _inlineSpace TypeToken _ name:ExtendedName args:ExtendArgs? implements:(_ i:Implements { return i, nil })? _ block:Block {
-  return c.extendDecl(name.(*Symbol), sliceOf[extendArg](args), implements != nil, block.(*Block)), nil
+  return c.extendDecl(name.(*Symbol), sliceOf[ExtendArg](args), implements != nil, block.(*Block)), nil
 }
 ExtendToken <- "extend" !WordChar
 ExtendedName <- name:Symbol path:(DotToken n:Symbol { return n, nil })* {
   return c.extendedName(name.(*Symbol), sliceOf[*Symbol](path)), nil
 }
 ExtendArgs <- ImmediateBracket _ first:ExtendArg rest:(Sep a:ExtendArg { return a, nil })* Sep? _ ']' {
-  return sliceOfPrepend[extendArg](first, rest), nil
+  return sliceOfPrepend[ExtendArg](first, rest), nil
 }
 // A bare `a` or `a!` reads as a type here. It is a parameter where every
 // argument may be one.
 ExtendArg <- param:BoundedTypeParam {
-  return extendArg{param: param.(*TypeParam), loc: c.Loc()}, nil
+  return ExtendArg{Param: param.(*TypeParam), Loc: c.Loc()}, nil
 } / type_:Type {
-  return extendArg{typ: type_.(TypeNode), loc: c.Loc()}, nil
+  return ExtendArg{Type: type_.(TypeNode), Loc: c.Loc()}, nil
 }
 BoundedTypeParam <- variance:VarianceMark name:WordToken require:TypeParamRequires? {
   return newTypeParam(name.(string), variance, require, c.Loc()), nil

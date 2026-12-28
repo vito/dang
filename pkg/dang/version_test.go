@@ -746,7 +746,7 @@ func TestKeywordNamesRoundTrip(t *testing.T) {
 	// Every keyword token's word (see the *Token rules of dang.peg).
 	words := []string{
 		"and", "break", "case", "catch", "continue", "depth", "directive", "else",
-		"enum", "false", "for", "fragment", "if", "implements", "import", "interface",
+		"enum", "extend", "false", "for", "fragment", "if", "implements", "import", "interface",
 		"let", "new", "null", "on", "or", "pub", "raise", "rescue", "return",
 		"scalar", "self", "true", "try", "type", "union",
 	}

@@ -267,6 +267,96 @@ pub n = p.name
 	require.Equal(t, want, starts(a.References("main.dang", at(t, src, "p.name", 0, len("p.")))))
 }
 
+func TestExtensionMembers(t *testing.T) {
+	ctx := context.Background()
+	bag := `type Bag[a] {
+  let items: [a]!
+
+  count: Int! { items.length }
+}
+`
+	sums := `extend type Bag[a: Numeric!] {
+  """
+  Adds them up.
+  """
+  sum: a { items.sum }
+
+  twice: a { sum + sum }
+
+  second: a? { items[1] }
+
+  let hidden: Int! { count }
+}
+
+extend type Bag[String!] {
+  lengths: [Int!]! { items.map { s => s.length } }
+}
+`
+	main := `pub ints = Bag([1, 2])
+pub words = Bag(["a"])
+pub total = ints.sum
+`
+	a := analyzeShadow(t, map[string]string{"bag.dang": bag, "sums.dang": sums, "main.dang": main})
+
+	// Uses of a member lead to the extension declaring it, and it to them.
+	decl := at(t, sums, "sum: a", 0, 0)
+	uses := []analysis.Pos{
+		at(t, main, "ints.sum", 0, len("ints.")),
+		at(t, sums, "sum + sum", 0, 0),
+		at(t, sums, "sum + sum", 0, len("sum + ")),
+	}
+	refs := append([]analysis.Pos{decl}, uses...)
+	require.Equal(t, refs, starts(a.References("sums.dang", decl)))
+	require.Equal(t, refs, starts(a.References("main.dang", uses[0])))
+	for _, use := range []struct {
+		path string
+		pos  analysis.Pos
+	}{{"main.dang", uses[0]}, {"sums.dang", uses[1]}} {
+		sym, err := a.Inspect(use.path, use.pos)
+		require.NoError(t, err)
+		require.Equal(t, "Adds them up.", sym.Doc)
+		require.Equal(t, "sums.dang", sym.Definition.Path)
+		require.Equal(t, decl, sym.Definition.Range.Start)
+		if use.path == "main.dang" {
+			require.Equal(t, "Bag[a: Numeric!]", sym.Member.Requires)
+		}
+	}
+
+	// The type's private storage is one name in its file and the extension's.
+	require.Len(t, a.References("bag.dang", at(t, bag, "items", 0, 0)), 5)
+
+	// A value offers the members its type has.
+	scope := a.FileScope("main.dang")
+	list, err := analysis.Members(ctx, scope, "ints")
+	require.NoError(t, err)
+	require.Equal(t, []string{"count", "second", "sum", "twice"}, names(list.Members))
+	require.Equal(t, "Bag[a: Numeric!].sum: Int!", member(t, list, "sum").QualifiedSignature())
+	require.Equal(t, "Bag[a: Numeric!].second: Int", member(t, list, "second").QualifiedSignature())
+	require.Empty(t, member(t, list, "count").Requires)
+
+	list, err = analysis.Members(ctx, scope, "words")
+	require.NoError(t, err)
+	require.Equal(t, []string{"count", "lengths"}, names(list.Members))
+	require.Equal(t, "Bag[String!].lengths: [Int!]!", member(t, list, "lengths").QualifiedSignature())
+
+	// The type itself has them all, with what each asks for. What an
+	// extension of `[a: Numeric!]` writes `a` is known not to be null.
+	list, err = analysis.Members(ctx, scope, "Bag")
+	require.NoError(t, err)
+	require.Equal(t, []string{"count", "lengths", "second", "sum", "twice"}, names(list.Members))
+	require.Equal(t, "Bag[a: Numeric!].sum: a!", member(t, list, "sum").QualifiedSignature())
+	require.Equal(t, "Bag[a: Numeric!].second: a?", member(t, list, "second").QualifiedSignature())
+
+	for input, want := range map[string][]string{
+		"ints.s":  {"second", "sum"},
+		"words.s": nil,
+		"words.l": {"lengths"},
+	} {
+		got := analysis.Complete(ctx, scope, input, analysis.Pos{Line: 1, Column: len(input) + 1})
+		require.Equal(t, want, labels(got.Items), input)
+	}
+}
+
 func TestScopeAtSeesLocals(t *testing.T) {
 	a := analyzeShadow(t, map[string]string{"main.dang": shadowSource})
 

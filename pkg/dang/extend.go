@@ -44,7 +44,7 @@ type ExtendDecl struct {
 	InferredTypeHolder
 	Name *Symbol
 	// List is what follows the name in brackets, as written, or nil.
-	List      []extendArg
+	List      []ExtendArg
 	Value     *Block
 	DocString string
 	Loc       *SourceLocation
@@ -56,34 +56,34 @@ type ExtendDecl struct {
 	rejected bool
 }
 
-// extendArg is one of an extension's bracketed arguments: a type parameter with
+// ExtendArg is one of an extension's bracketed arguments: a type parameter with
 // a bound or a variance mark, or a type, which a bare `a` or `a!` parses as.
-type extendArg struct {
-	param *TypeParam
-	typ   TypeNode
-	loc   *SourceLocation
+type ExtendArg struct {
+	Param *TypeParam
+	Type  TypeNode
+	Loc   *SourceLocation
 }
 
-func (a extendArg) GetSourceLocation() *SourceLocation { return a.loc }
+func (a ExtendArg) GetSourceLocation() *SourceLocation { return a.Loc }
 
-func (a extendArg) String() string {
-	if a.param != nil {
-		return a.param.String()
+func (a ExtendArg) String() string {
+	if a.Param != nil {
+		return a.Param.String()
 	}
-	return typeNodeString(a.typ)
+	return typeNodeString(a.Type)
 }
 
 // asParam returns the type parameter a may be, or nil.
-func (a extendArg) asParam() *TypeParam {
-	if a.param != nil {
-		return a.param
+func (a ExtendArg) asParam() *TypeParam {
+	if a.Param != nil {
+		return a.Param
 	}
-	typ, nonNull := a.typ, false
+	typ, nonNull := a.Type, false
 	if nn, ok := typ.(NonNullTypeNode); ok {
 		typ, nonNull = nn.Elem, true
 	}
 	if v, ok := typ.(VariableTypeNode); ok {
-		return &TypeParam{Name: v.Name, NonNull: nonNull, Loc: a.loc}
+		return &TypeParam{Name: v.Name, NonNull: nonNull, Loc: a.Loc}
 	}
 	return nil
 }
@@ -107,7 +107,7 @@ func cannotExtend(name string) string {
 }
 
 // extendDecl builds a parsed extension.
-func (c *current) extendDecl(name *Symbol, list []extendArg, implements bool, body *Block) *ExtendDecl {
+func (c *current) extendDecl(name *Symbol, list []ExtendArg, implements bool, body *Block) *ExtendDecl {
 	if implements {
 		c.reject(name.Loc, fmt.Sprintf(
 			"an extension can't declare what a type implements: write `implements` where type %s is declared",
@@ -713,14 +713,14 @@ func (l *extensionLinker) resolveList(ctx context.Context, d *ExtendDecl, x *typ
 	switch {
 	case written == len(d.List):
 		return l.requireParams(origin, own, params, d, x)
-	case written > 0 || slices.ContainsFunc(d.List, func(a extendArg) bool { return a.param == nil && mentionsAnyVariable(a.typ) }):
+	case written > 0 || slices.ContainsFunc(d.List, func(a ExtendArg) bool { return a.Param == nil && mentionsAnyVariable(a.Type) }):
 		return NewInferError(fmt.Errorf(
 			"%s is neither %s nor one instance of it: an extension takes the type's own parameters, which it may ask more of (`a: Ordered`, `a!`), or a type for each, without type variables",
 			d.header(), own), d.List[0])
 	}
 	argNodes := make([]TypeNode, len(d.List))
 	for i, a := range d.List {
-		argNodes[i] = a.typ
+		argNodes[i] = a.Type
 	}
 	args, err := inferTypeArgs(ctx, x.env, l.fresh, argNodes)
 	if err != nil {
@@ -929,32 +929,63 @@ func (d *ExtendDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 
 // Eval gives the type's constructor the scope the extension's members are
 // created in. It runs before the type's own declaration, whose statics may
-// build values already.
+// build values already, but for a session's, whose forms are evaluated in the
+// order written (see evalExtensions).
 func (d *ExtendDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 	x := d.ext
 	if x == nil {
 		return nil, fmt.Errorf("ExtendDecl.Eval: extension of %s has not been inferred", d.Name.Name)
 	}
-	ctor := &ConstructorFunction{ObjectName: x.origin.Named, ObjectType: x.origin}
-	if have, ok := scope.LookupConstructor(x.origin); ok {
-		if prev, ok := have.(*ConstructorFunction); ok {
-			ctor.Extensions = slices.Clone(prev.Extensions)
+	have := evaluatedExtensions(x.origin, scope)
+	if !hasExtension(have, x) {
+		scope.BindConstructor(x.origin, &ConstructorFunction{
+			ObjectName: x.origin.Named,
+			ObjectType: x.origin,
+			Extensions: append(slices.Clip(have), extensionMembers{ext: x, scope: scope}),
+		})
+	}
+	return NullValue{}, nil
+}
+
+// evalExtensions returns the members that t's extensions add to its objects, as
+// t is declared in scope. An extension yet to be evaluated is one written after
+// t in the same scope.
+func evalExtensions(t *Type, scope ValueScope) []extensionMembers {
+	if len(t.extensions) == 0 {
+		return nil
+	}
+	members := evaluatedExtensions(t, scope)
+	for _, x := range t.extensions {
+		if !hasExtension(members, x) {
+			members = append(slices.Clip(members), extensionMembers{ext: x, scope: scope})
 		}
 	}
-	ctor.Extensions = append(ctor.Extensions, extensionMembers{forms: x.forms, scope: scope})
-	scope.BindConstructor(x.origin, ctor)
-	return NullValue{}, nil
+	return members
+}
+
+// evaluatedExtensions returns the members of t's extensions evaluated so far.
+func evaluatedExtensions(t *Type, scope ValueScope) []extensionMembers {
+	if ctor, ok := scope.LookupConstructor(t); ok {
+		if ctor, ok := ctor.(*ConstructorFunction); ok {
+			return ctor.Extensions
+		}
+	}
+	return nil
+}
+
+func hasExtension(members []extensionMembers, x *typeExtension) bool {
+	return slices.ContainsFunc(members, func(m extensionMembers) bool { return m.ext == x })
 }
 
 // extensionMembers are the members an extension adds to the objects a
 // constructor builds, and the scope it is declared in.
 type extensionMembers struct {
-	forms []Node
+	ext   *typeExtension
 	scope ValueScope
 }
 
 // bind creates the members on instance.
 func (m extensionMembers) bind(ctx context.Context, instance *Object) error {
-	_, err := EvaluateFormsWithPhases(ctx, m.forms, CreateOverlayValueScope(instance, m.scope))
+	_, err := EvaluateFormsWithPhases(ctx, m.ext.forms, CreateOverlayValueScope(instance, m.scope))
 	return err
 }

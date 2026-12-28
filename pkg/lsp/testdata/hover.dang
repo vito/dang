@@ -108,7 +108,7 @@ extend type Crate[a: Numeric!] {
     items.sum # test: ^K => hover: items: [a!]!
   }
 
-  smallest: a? { items.min }
+  second: a? { items[1] }
 
   double: a {
     total + total # test: ^K => hover: Adds up the crate.
@@ -119,7 +119,7 @@ let crate = Crate([1, 2, 3])
 
 crate.total # test: ^wwK => hover: Crate[a: Numeric!].total: Int!
 crate.total # test: ^wwK => hover: Adds up the crate.
-crate.smallest # test: ^wwK => hover: Crate[a: Numeric!].smallest: Int
+crate.second # test: ^wwK => hover: Crate[a: Numeric!].second: Int
 crate.weight # test: ^wwK => hover: weight: (): Int!
 Crate(["a"]) # test: ^K => hover: extend type Crate[a: Numeric!] {
 

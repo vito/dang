@@ -1220,10 +1220,10 @@ func (f *Formatter) formatExtendDecl(d *ExtendDecl) {
 			if i > 0 {
 				f.write(", ")
 			}
-			if a.param != nil {
-				f.write(a.param.String())
+			if a.Param != nil {
+				f.write(a.Param.String())
 			} else {
-				f.formatTypeNode(a.typ)
+				f.formatTypeNode(a.Type)
 			}
 		}
 		f.write("]")

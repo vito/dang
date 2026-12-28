@@ -1767,6 +1767,47 @@ type Box {
 	require.Equal(t, expected, result)
 }
 
+func (FormatSuite) TestExtendTypeFormatting(ctx context.Context, t *testctx.T) {
+	input := `type Bag[ a!,+b : Ordered! ] { let items: [a]! }
+"""
+Sums.
+"""
+extend   type Bag[a : Numeric & Ordered!,b ]  {
+  # Of all of them.
+  sum: a { items.sum() } # not cached
+
+
+  pub   count: Int! { items.length }
+  # the end
+}
+extend type Bag[ String!,[Int!]! ] { lengths: [Int!]! { [] } }
+extend type User {}`
+	expected := `type Bag[a!, +b: Ordered!] { let items: [a]! }
+
+"""
+Sums.
+"""
+extend type Bag[a: Numeric & Ordered!, b] {
+  # Of all of them.
+  sum: a { items.sum } # not cached
+
+  count: Int! { items.length }
+  # the end
+}
+
+extend type Bag[String!, [Int!]!] { lengths: [Int!]! { [] } }
+extend type User {}
+`
+
+	result, err := FormatFile([]byte(input))
+	require.NoError(t, err)
+	require.Equal(t, expected, result)
+
+	again, err := FormatFile([]byte(result))
+	require.NoError(t, err)
+	require.Equal(t, expected, again)
+}
+
 func (FormatSuite) TestNullableTypeVariableFormatting(ctx context.Context, t *testctx.T) {
 	input := `opt( x:a?=null ):a? { x }
 
