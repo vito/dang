@@ -149,22 +149,32 @@ func bindsUndecided(subs hm.Subs) bool {
 	return false
 }
 
+// outdated reports whether a variable that the argument left open has been bound
+// since it was checked.
+func (f *argFit) outdated() bool {
+	if !f.open {
+		return false
+	}
+	for tv := range f.subs {
+		if tv.IsWeak() && !tv.Undecided() {
+			return true
+		}
+	}
+	return false
+}
+
 // recheck checks the argument again, as when it was inferred, when an argument
 // inferred after it has bound a variable that it left open: the inner call of
 // `add(x: 3, xs: add([], 1))`, where add is one saved function, makes a type
 // of its variable that 3 must then fit.
 func (f *argFit) recheck(env hm.Env) error {
-	if !f.open {
+	if !f.outdated() {
 		return nil
 	}
-	bound := false
-	for tv := range f.subs {
-		bound = bound || tv.IsWeak() && !tv.Undecided()
-	}
-	if !bound {
-		return nil
-	}
-	subs, _, err := assignableFnValue(env, f.have, f.want, f.value, assignableForValueUncommitted)
+	// An error is to name what they are bound to, even when it is only printed
+	// once nothing else keeps their bindings (see hm.WeakCell).
+	have, want := hm.ResolveWeak(f.have), hm.ResolveWeak(f.want)
+	subs, _, err := assignableFnValue(env, have, want, f.value, assignableForValueUncommitted)
 	if err != nil {
 		return fmt.Errorf("argument %q: %w", f.key, NewInferError(err, f.value))
 	}
@@ -1048,6 +1058,7 @@ func reinferMisfits(ctx context.Context, env hm.Env, fresh hm.Fresher, fits []*a
 			return false
 		}
 		f.have = have
+		f.open = f.open || bindsUndecided(subs)
 		f.says(subs)
 		return true
 	}

@@ -554,7 +554,7 @@ func (p *callPin) emitFits(at int) ([]*argFit, error) {
 		for tv := range e.said {
 			only = only.Union(hm.ResolveWeak(tv).FreeTypeVar())
 		}
-		fit := &argFit{at: at, have: emit, want: e.want, only: only}
+		fit := &argFit{at: at, have: emit, want: e.want, only: only, open: bindsUndecided(subs)}
 		fit.says(subs)
 		fits = append(fits, fit)
 	}
@@ -671,26 +671,37 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 		}
 		c.Args[i].Value = coerced
 	}
-	for _, fit := range fits {
-		if err := fit.recheck(env); err != nil {
+	args := fits
+	var settled *argSettlement
+	for {
+		for _, fit := range args {
+			if err := fit.recheck(env); err != nil {
+				return nil, pin.fail(err)
+			}
+		}
+		emitted, err := pin.emitFits(len(argRecord.Fields))
+		if err != nil {
 			return nil, pin.fail(err)
 		}
-	}
-	emitted, err := pin.emitFits(len(argRecord.Fields))
-	if err != nil {
-		return nil, pin.fail(err)
-	}
-	fits = append(fits, emitted...)
-	keepNullable(fits, pin.nullable)
+		fits = slices.Concat(args, emitted)
+		keepNullable(fits, pin.nullable)
 
-	// Merging widens a variable two arguments bind differently to a common
-	// supertype, which only an argument producing into the variable takes:
-	// every argument must fit the signature the arguments make together
-	// (see argGroup.settle). Two that have no common supertype may still have a
-	// common subtype both take (a function of Animals and one of Pets).
-	settled, err := settleArgs(ctx, env, fresh, fits)
-	if err != nil {
-		return nil, pin.fail(err)
+		// Merging widens a variable two arguments bind differently to a common
+		// supertype, which only an argument producing into the variable takes:
+		// every argument must fit the signature the arguments make together
+		// (see argGroup.settle). Two that have no common supertype may still
+		// have a common subtype both take (a function of Animals and one of
+		// Pets).
+		if settled, err = settleArgs(ctx, env, fresh, fits); err != nil {
+			return nil, pin.fail(err)
+		}
+		// Settling may infer an argument again (reinferMisfits), and a call
+		// nested in it bind a variable that the others left open. What they
+		// settled on is then not what it is, so they are checked and settled
+		// again. Each round binds one more, so this ends.
+		if !slices.ContainsFunc(fits, (*argFit).outdated) {
+			break
+		}
 	}
 	argSubs := settled.subs
 

@@ -72,6 +72,49 @@ let outerCallInOrder: [String!]! {
   add(xs: add([], "s"), x: 3)
 }
 
+# That goes for an inner call that only decides it once it is inferred again, as
+# what the other arguments make of it.
+type Bowl[=a] {
+  foods: [a]!
+  &eat(x: a): String!
+}
+
+two[a](x: a!, y: a!, rest: [a]!): [a]! { [x, y] + rest }
+
+type Shelf[a] {
+  items: [a]!
+
+  two(x: a!, y: a!, rest: [a]!): [a]! { items + [x, y] + rest }
+}
+
+let cats: Bowl[Cat!]! = Bowl([]) { cat => cat.name }
+let pets: Bowl[Pet!]! = Bowl([]) { pet => pet.name }
+
+let innerAgain: [Bowl[Pet!]!]! {
+  let f = &two
+  f(cats, pets, f(Bowl([]) { x => "a" }, Bowl([]) { x => "b" }, []))
+}
+
+let innerAgainByName: [Bowl[Pet!]!]! {
+  let f = &two
+  let bowls = f(
+    rest: f(Bowl([]) { x => "a" }, Bowl([]) { x => "b" }, []),
+    y: pets,
+    x: cats,
+  )
+  bowls
+}
+
+let innerMethodAgain: [Bowl[Pet!]!]! {
+  let shelf = Shelf([])
+  let bowls = shelf.two(
+    pets,
+    cats,
+    shelf.two(Bowl([]) { x => "a" }, Bowl([]) { x => "b" }, []),
+  )
+  bowls
+}
+
 # A block doesn't make what the arguments settled on nullable.
 pair[a](x: a!, &other: a): [a]! { [x, other] }
 

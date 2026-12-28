@@ -657,6 +657,23 @@ let inner = &append
 let nested: [Int]! = inner(inner([] :: [Int]!, 1), 2)
 assert { inner(nested, 3).length == 3 }
 
+# It may only say so once it is inferred again, as what the others make of it.
+type Bowl[=a] {
+  foods: [a]!
+  &eat(x: a): String!
+}
+
+two[a](x: a!, y: a!, rest: [a]!): [a]! { [x, y] + rest }
+
+let two1 = &two
+let catBowl: Bowl[Cat!]! = Bowl([]) { cat => cat.meow }
+let bowls = two1(catBowl, catBowl, two1(
+  Bowl([]) { x => "a" },
+  Bowl([]) { x => "b" },
+  [],
+))
+assert { bowls.map { b => b.eat(Cat("tom")) } == ["tom!", "tom!", "a", "b"] }
+
 let step = &append
 let steps: [Int]! = [1, 2].reduce([] :: [Int]!) { acc, x => step(acc, x) }
 assert { step(steps, 3).length == 3 }
