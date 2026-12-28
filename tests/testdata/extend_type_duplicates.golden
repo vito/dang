@@ -1,0 +1,65 @@
+5 inference errors:
+
+Error 1:
+[1m[31mError:[0m Bag already declares summary (line 10): a type and its extensions declare a member once, whatever each asks for
+  [2m[34m--> errors/extend_type_duplicates.dang:14:3[0m
+ [2m    |[0m
+ [2m 12 | [0m
+ [2m 13 | extend type Bag[String!] {[0m
+ [2m[34m[1m 14 | [0m  summary: String! { "strings" }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 15 | }[0m
+ [2m 16 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m Bag already declares top (line 18): a type and its extensions declare a member once, whatever each asks for
+  [2m[34m--> errors/extend_type_duplicates.dang:22:3[0m
+ [2m    |[0m
+ [2m 20 | [0m
+ [2m 21 | extend type Bag[a: Numeric!] {[0m
+ [2m[34m[1m 22 | [0m  top: String! { "numeric" }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 23 | }[0m
+ [2m 24 | [0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m Bag already declares name (line 6): a type and its extensions declare a member once, whatever each asks for
+  [2m[34m--> errors/extend_type_duplicates.dang:26:3[0m
+ [2m    |[0m
+ [2m 24 | [0m
+ [2m 25 | extend type Bag[a: Numeric!] {[0m
+ [2m[34m[1m 26 | [0m  name: String! { "numbers" }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 27 | }[0m
+ [2m 28 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m Bag already declares items (line 4): a type and its extensions declare a member once, whatever each asks for
+  [2m[34m--> errors/extend_type_duplicates.dang:30:3[0m
+ [2m    |[0m
+ [2m 28 | [0m
+ [2m 29 | extend type Bag[a] {[0m
+ [2m[34m[1m 30 | [0m  items: [a]! { [] }
+[2m         [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 31 | }[0m
+ [2m 32 | [0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m "summary" is declared for Bag[Int!], which Bag[String!] is not: its type argument a is String!, which is no Int!, and Bag is covariant in a: only Int! or a subtype of it will do
+  [2m[34m--> errors/extend_type_duplicates.dang:34:1[0m
+ [2m    |[0m
+ [2m 32 | [0m
+ [2m 33 | # The first is the one there is.[0m
+ [2m[34m[1m 34 | [0mBag(["x"]).summary
+[2m       [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m 35 | [0m
+ [2m    |[0m
+

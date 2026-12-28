@@ -1,0 +1,11 @@
+import One
+
+extend type Bag[a: Numeric!] {
+  """
+  Adds up what the bag holds.
+  """
+  sum: a { items.sum }
+
+  # This file's greet, One's.
+  greetNumbers: String! { greet + " " + toString(count) }
+}

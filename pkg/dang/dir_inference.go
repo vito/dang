@@ -116,10 +116,22 @@ func runDirectoryPhases(ctx context.Context, scopes []fileScope, fresh hm.Freshe
 
 // declarationPhases is the subset of phases that build the directory's public
 // API. Body inference is skipped, matching DeclareFormsWithPhases. Phase order
-// is critical: type names → signatures.
+// is critical: type names → extensions → signatures.
 var declarationPhases = []directoryPhase{
 	{name: "type names", fn: func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 		return inferTypeNamesPhaseResilient(ctx, c.Types, env, fresh, errs)
+	}},
+	{name: "extensions", all: func(ctx context.Context, scopes []fileScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
+		// A type may be declared in one file and extended in others.
+		var types, extensions []scopedForm
+		for _, scope := range scopes {
+			types = append(types, scopedForms(scope.classified.Types, scope.typeScope)...)
+			extensions = append(extensions, scopedForms(scope.classified.Extensions, scope.typeScope)...)
+		}
+		if len(extensions) > 0 {
+			linkExtensions(ctx, types, extensions, fresh, errs)
+		}
+		return nil, nil
 	}},
 	{name: "written variances", all: func(ctx context.Context, scopes []fileScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 		inferWrittenVariances(directoryTypes(scopes))
@@ -168,12 +180,13 @@ var variablePhase = []directoryPhase{
 // bodies, then non-declarations.
 var bodyPhases = []directoryPhase{
 	{name: "types and variables", all: func(ctx context.Context, scopes []fileScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
-		var types, variables []scopedForm
+		var types, extensions, variables []scopedForm
 		for _, scope := range scopes {
 			types = append(types, scopedForms(scope.classified.Types, scope.typeScope)...)
+			extensions = append(extensions, scopedForms(scope.classified.Extensions, scope.typeScope)...)
 			variables = append(variables, scopedForms(scope.classified.Variables, scope.typeScope)...)
 		}
-		return inferTypeBodiesAndVariablesResilient(ctx, types, variables, fresh, errs)
+		return inferTypeBodiesAndVariablesResilient(ctx, append(types, extensions...), variables, fresh, errs)
 	}},
 	{name: "function bodies", fn: func(ctx context.Context, c ClassifiedForms, env TypeScope, fresh hm.Fresher, errs *InferenceErrors) (hm.Type, error) {
 		return inferFunctionBodiesPhaseResilient(ctx, c.Functions, env, fresh, errs)

@@ -1,0 +1,61 @@
+# A member is there when the receiver's static type is known to be what its
+# extension extends, whatever the value holds.
+type User {
+  name: String!
+}
+
+type Bag[a] {
+  items: [a]!
+
+  # Not every bag has a sum.
+  total: a { sum }
+
+  selfTotal: a { self.sum }
+}
+
+extend type Bag[a: Ordered!] {
+  sort: Bag[a]! { Bag(items.sort) }
+
+  # Nor every ordered one.
+  sumOfSorted: a { sort.sum }
+}
+
+extend type Bag[a: Numeric!] {
+  sum: a { items.sum }
+}
+
+extend type Bag[a!] {
+  all: [a!]! { items }
+}
+
+Bag([User("Ann")]).sort
+Bag(["x"]).sum
+
+# May be null, though none is.
+let maybes: Bag[Int]! = Bag([1, 2])
+maybes.sum
+maybes.sort
+maybes.all
+
+# References, and selections, are like calls.
+let ref = &maybes.sum
+maybes.{{sum}}
+
+# Generic code has what its own parameters' declarations ask for.
+plain[a](b: Bag[a]!): a { b.sum }
+
+nullable[a: Numeric](b: Bag[a]!): a { b.sum }
+
+nonNull[a!](b: Bag[a]!): a { b.sum }
+
+unordered[a](b: Bag[a!]!): Bag[a!]! { b.sort }
+
+enough[a: Numeric!](b: Bag[a]!): a { b.sum }
+
+enough(Bag(["x"]))
+enough(maybes)
+
+# What a bag's use settles, it settles for good.
+let open = Bag([])
+open.sum
+let words: Bag[String!]! = open

@@ -227,6 +227,33 @@ func typeArgsEq(a, b []hm.Type) bool {
 	return true
 }
 
+// paramNonNull reports whether the generic type t's parameter i stands for
+// non-null types only.
+func (t *Type) paramNonNull(i int) bool {
+	o := t.Origin()
+	return i < len(o.nonNullParams) && o.nonNullParams[i]
+}
+
+// paramArg is the generic type t's parameter i as its own code writes it.
+func (t *Type) paramArg(i int) hm.Type {
+	tv := t.Origin().typeParams[i]
+	if t.paramNonNull(i) {
+		return hm.NonNullType{Type: tv}
+	}
+	return tv
+}
+
+// paramOf returns the parameter of the generic type t that arg is, as t's own
+// code writes it (see paramArg), and its index.
+func (t *Type) paramOf(arg hm.Type) (hm.TypeVariable, int, bool) {
+	for i, p := range t.Origin().typeParams {
+		if t.paramArg(i).Eq(arg) {
+			return p, i, true
+		}
+	}
+	return 0, 0, false
+}
+
 // selfInstance is a generic type as its own code sees it: the instance whose
 // arguments are its parameters (`Box[a]` in Box's body). For any other type
 // it is the type itself.
@@ -235,13 +262,14 @@ func (t *Type) selfInstance() *Type {
 		return t
 	}
 	args := make([]hm.Type, len(t.typeParams))
-	for i, p := range t.typeParams {
-		args[i] = p
+	for i := range t.typeParams {
+		args[i] = t.paramArg(i)
 	}
 	return t.Instantiate(args)
 }
 
-// argSubs maps an instance's origin's parameters to its arguments.
+// argSubs maps an instance's origin's parameters to its arguments, and so the
+// variables its extensions have for them.
 func (t *Type) argSubs() hm.Subs {
 	if t.origin == nil {
 		return nil
@@ -250,6 +278,15 @@ func (t *Type) argSubs() hm.Subs {
 	for i, p := range t.origin.typeParams {
 		if i < len(t.typeArgs) {
 			subs.Add(p, t.typeArgs[i])
+		}
+	}
+	// The members of extensions that ask more of a parameter have a variable
+	// of their own for it.
+	for _, x := range t.origin.extensions {
+		for i, v := range x.vars {
+			if i < len(t.typeArgs) {
+				subs.Add(v, t.typeArgs[i])
+			}
 		}
 	}
 	return subs
@@ -495,14 +532,20 @@ func declareTypeParams(t *Type, params []*TypeParam) error {
 		}
 		seen[p.Name] = true
 		for _, b := range p.Bounds {
-			if _, ok := lookupConstraint(b); !ok && err == nil {
-				err = NewInferError(fmt.Errorf("unknown bound %s on type parameter %s: known bounds: %s", namedTypeString(b), p.Name, constraintNames()), b)
+			if err == nil {
+				err = checkBound(p, b)
 			}
 		}
 	}
 	t.typeParams = vars
 	t.paramOwners = owners
 	for i, p := range params {
+		if p.requiresNonNull() {
+			if t.nonNullParams == nil {
+				t.nonNullParams = make([]bool, len(params))
+			}
+			t.nonNullParams[i] = true
+		}
 		if p.Variance != hm.Invariant {
 			if t.variances == nil {
 				t.variances = make([]hm.Variance, len(params))
@@ -519,27 +562,30 @@ func withTypeDeclParams(ctx context.Context, t *Type, params []*TypeParam) conte
 	if len(t.typeParams) == 0 || len(params) != len(t.typeParams) {
 		return ctx
 	}
+	return withDeclaredParams(ctx, t.Named, params, t.typeParams, t.paramNonNull)
+}
+
+// withDeclaredParams brings params, a generic type's as its declaration or an
+// extension of it writes them, into scope as the rigid variables vars. nonNull
+// says which stand for non-null types only.
+func withDeclaredParams(ctx context.Context, owner string, params []*TypeParam, vars []hm.TypeVariable, nonNull func(i int) bool) context.Context {
 	outer := scopedTypeVars(ctx)
 	scoped := make(hm.Subs, len(outer)+len(params))
 	for tv, s := range outer {
 		scoped[tv] = s
 	}
-	declared := typeParamVars(ctx)
-	vars := make(map[hm.TypeVariable]hm.TypeVariable, len(declared)+len(params))
-	for tv, d := range declared {
-		vars[tv] = d
-	}
+	declared := declaredVars(ctx, len(params))
 	for i, p := range params {
 		name := hm.NamedVar(p.Name)
 		// The written name is declared (a longer name needs that), and
 		// stands for the type's rigid parameter.
-		vars[name] = name
-		scoped[name] = t.typeParams[i]
+		declared[name] = declaredVar{name, nonNull(i)}
+		scoped[name] = vars[i]
 	}
-	ctx = context.WithValue(ctx, typeParamsKey{}, vars)
+	ctx = context.WithValue(ctx, typeParamsKey{}, declared)
 	own := make([]rigidVar, len(params))
 	for i, p := range params {
-		own[i] = rigidVar{tv: t.typeParams[i], letter: p.Name, owner: t.Named, ofType: true}
+		own[i] = rigidVar{tv: vars[i], letter: p.Name, owner: owner, ofType: true}
 	}
 	ctx = withRigidVars(ctx, own...)
 	return context.WithValue(ctx, scopedTypeVarsKey{}, scoped)
@@ -562,7 +608,7 @@ func withoutTypeDeclParams(ctx context.Context, t *Type, params []*TypeParam) co
 			scoped[tv] = s
 		}
 	}
-	vars := map[hm.TypeVariable]hm.TypeVariable{}
+	vars := map[hm.TypeVariable]declaredVar{}
 	for tv, d := range typeParamVars(ctx) {
 		if !names[tv] {
 			vars[tv] = d
@@ -879,8 +925,8 @@ func (u *UnionDecl) planUnionMember(ctx context.Context, env TypeScope, fresh hm
 		link.memberArgs = inst.(*Type).typeArgs
 		seen := map[hm.TypeVariable]bool{}
 		for i, a := range link.memberArgs {
-			tv, ok := a.(hm.TypeVariable)
-			if !ok || !slices.Contains(union.typeParams, tv) || seen[tv] {
+			tv, _, ok := union.paramOf(a)
+			if !ok || seen[tv] {
 				return link, NewInferError(fmt.Errorf("union member %s: type argument %s must be one of %s's own type parameters (%s), each used once", inst, argNodeString(argNodes, i), union, union.typeParamNames()), sym)
 			}
 			seen[tv] = true
@@ -897,7 +943,8 @@ func (u *UnionDecl) planUnionMember(ctx context.Context, env TypeScope, fresh hm
 	// arguments name are the member's corresponding parameters.
 	toMember := hm.NewSubs()
 	for i, a := range link.memberArgs {
-		toMember.Add(a.(hm.TypeVariable), member.typeParams[i])
+		tv, _, _ := union.paramOf(a)
+		toMember.Add(tv, member.typeParams[i])
 	}
 	link.superArgs = make([]hm.Type, len(union.typeParams))
 	for i, p := range union.typeParams {
@@ -991,6 +1038,9 @@ func instantiateNamed(t *Type, args []hm.Type, node SourceLocatable) (hm.Type, e
 			if _, err := hm.Assignable(args[i], hm.Bound(hm.Freshen(p.Unbounded()), c)); err != nil {
 				return nil, NewInferError(fmt.Errorf("type argument %s of %s: %w", args[i], origin, err), node)
 			}
+		}
+		if origin.paramNonNull(i) && !typeIsNonNull(args[i]) {
+			return nil, NewInferError(fmt.Errorf("type argument %s of %s: %s", args[i], origin, whyNotNonNull(args[i], fmt.Sprintf("%s requires a non-null type (it is declared %s[%s])", origin, origin, strings.Join(origin.paramRequirements(), ", ")))), node)
 		}
 	}
 	return origin.Instantiate(args), nil
@@ -1364,6 +1414,9 @@ func typeArgsMismatch(have, want *Type) string {
 			continue
 		}
 		p := have.origin.typeParams[i]
+		if ce, ok := boundMismatch(h, w); ok {
+			return fmt.Sprintf("its type argument %s is %s, which won't do for `%s: %s`: %s", p, h, writtenName(ce.Var), ce.Constraint.Name(), ce.Why)
+		}
 		switch hm.VarianceAt(have.origin.variances, i) {
 		case hm.Covariant:
 			if hm.IsSubtypeOf(h, w) {
@@ -1409,6 +1462,60 @@ func supertypeArgsMismatch(have, want hm.Type) string {
 		}
 	}
 	return ""
+}
+
+// typeIsNonNull reports whether no value of type t is null, whatever its
+// variables stand for.
+func typeIsNonNull(t hm.Type) bool {
+	switch v := hm.ResolveWeak(t).(type) {
+	case hm.NonNullType, *hm.FunctionType:
+		return true
+	case *hm.UnionType:
+		return !slices.ContainsFunc(v.Options, func(o hm.Type) bool { return !typeIsNonNull(o) })
+	}
+	return false
+}
+
+// whyNotNonNull says why t won't do where a non-null type is required, as
+// requires says, and what will.
+func whyNotNonNull(t hm.Type, requires string) string {
+	switch v := hm.ResolveWeak(t).(type) {
+	case hm.TypeVariable:
+		name := writtenName(v)
+		return fmt.Sprintf("%s, and %s may stand for a type that isn't; declare it `[%s!]`, or write %s! for its non-null form", requires, v, name, name)
+	case hm.NullableTypeVariable:
+		return fmt.Sprintf("%s, and %s may be null", requires, v)
+	case DecodedType, *Type:
+		return fmt.Sprintf("%s, and %s may be null; write %s!", requires, v, v)
+	}
+	return fmt.Sprintf("%s, and %s may be null", requires, t)
+}
+
+// paramRequirements lists a generic type's parameters with what each asks of
+// the type it stands for, `a: Ordered!`, without how it varies.
+func (t *Type) paramRequirements() []string {
+	params := make([]string, len(t.typeParams))
+	for i, tv := range t.typeParams {
+		params[i] = requiredParam(writtenName(tv), tv.Bounds(), t.paramNonNull(i)).String()
+	}
+	return params
+}
+
+// requiredParam is a type parameter asking for bounds, and for a non-null type
+// if nonNull.
+func requiredParam(name string, bounds []hm.Constraint, nonNull bool) *TypeParam {
+	p := &TypeParam{Name: name}
+	for _, c := range bounds {
+		p.Bounds = append(p.Bounds, TypeBound{NamedTypeNode: &NamedTypeNode{Name: c.Name()}})
+	}
+	if nonNull {
+		if len(p.Bounds) == 0 {
+			p.NonNull = true
+		} else {
+			p.Bounds[len(p.Bounds)-1].NonNull = true
+		}
+	}
+	return p
 }
 
 // typeParamNames lists a generic type's parameters as declared, `a, b`.

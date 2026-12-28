@@ -92,6 +92,14 @@ func beginSessionEntry(forms []Node, env hm.Env) (*sessionEntry, error) {
 		e.decls[name] = append(e.decls[name], f)
 	}
 	for _, form := range forms {
+		// An extension's code is its type's.
+		if d, ok := form.(*ExtendDecl); ok {
+			if f := e.last(d.Name.Name); f != nil {
+				e.forms[form] = f
+			}
+		}
+	}
+	for _, form := range forms {
 		switch f := form.(type) {
 		case *FieldDecl:
 			// The first declaration of a name in the entry binds it whether
@@ -168,6 +176,9 @@ func (e *sessionEntry) record(forms []Node) {
 	}
 	for _, form := range forms {
 		user := sessionDeclName(form)
+		if d, ok := form.(*ExtendDecl); ok {
+			user = d.Name.Name
+		}
 		if user == "" || !sessionDeclRunsLater(form) {
 			continue
 		}
@@ -267,7 +278,7 @@ func sessionDeclRunsLater(form Node) bool {
 	switch f := form.(type) {
 	case *FieldDecl:
 		return f.funDecl() != nil
-	case *ObjectDecl, *ScalarDecl:
+	case *ObjectDecl, *ScalarDecl, *ExtendDecl:
 		return true
 	}
 	return false

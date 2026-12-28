@@ -29,7 +29,7 @@ func TestDocItemShowsBounds(t *testing.T) {
 
 	sum, ok := DocItemFromTypeScope(list, "sum")
 	require.True(t, ok)
-	require.Equal(t, "[a: Numeric] -> a", sum.TypeStr)
+	require.Equal(t, "-> a (on List[a: Numeric!])", sum.TypeStr)
 
 	sortBy, ok := DocItemFromTypeScope(list, "sortBy")
 	require.True(t, ok)
@@ -44,7 +44,7 @@ func TestDocItemShowsBounds(t *testing.T) {
 	col := BuildColumn("List", "", list)
 	for _, item := range col.Items {
 		if item.Name == "sum" {
-			require.Equal(t, "[a: Numeric] -> a", item.TypeStr)
+			require.Equal(t, "-> a (on List[a: Numeric!])", item.TypeStr)
 			return
 		}
 	}

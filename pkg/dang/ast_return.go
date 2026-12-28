@@ -113,7 +113,7 @@ func collectReturnStatements(root Node, target *InferControlTarget) []*Return {
 	root.Walk(func(node Node) bool {
 		if node != root {
 			switch node.(type) {
-			case *FunDecl, *NewConstructorDecl, *ObjectDecl:
+			case *FunDecl, *NewConstructorDecl, *ObjectDecl, *ExtendDecl:
 				return false
 			}
 		}

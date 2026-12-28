@@ -130,7 +130,7 @@ func checkUnionVariance(union *Type, params []*TypeParam, node SourceLocatable) 
 		}
 		args := union.memberArgs[member]
 		for j, a := range args {
-			tv, ok := a.(hm.TypeVariable)
+			tv, _, ok := union.paramOf(a)
 			if !ok {
 				continue
 			}

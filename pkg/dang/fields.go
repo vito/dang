@@ -1326,7 +1326,7 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	}
 	inferVarianceOf(ctx, mod, fresh, object, c, c.TypeParams)
 	c.markFields(object)
-	object.methods = declaredMethods(c.bodyFormsWithoutNew())
+	c.declareMethods(object)
 	object.blockFields = declaredBlockFields(c.bodyFormsWithoutNew())
 	c.Inferred = object
 	c.SetInferredType(object)
@@ -1395,8 +1395,20 @@ func (c *ObjectDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pa
 	// Only now is the whole header resolved, including implements arguments.
 	// Qualified lookup can expose the body's types (NamedTypeNode.resolve).
 	object.constructorType = constructorType
-	if err := c.hoistInstanceMembers(headerCtx, mod, fresh, false); err != nil {
-		return err
+	hoistErr := c.hoistInstanceMembers(headerCtx, mod, fresh, false)
+	// Its extensions' members are declared with its own, for any code to see.
+	for _, x := range object.extensions {
+		if err := x.hoist(ctx, fresh); err != nil {
+			errs := &InferenceErrors{}
+			if hoistErr != nil {
+				errs.addTypeErrors(hoistErr)
+			}
+			errs.addTypeErrors(err)
+			hoistErr = errs
+		}
+	}
+	if hoistErr != nil {
+		return hoistErr
 	}
 	c.inheritEmits(headerCtx, mod, fresh)
 	return hoistStatics(withoutTypeDeclParams(headerCtx, object, c.TypeParams), object, c.Value, env, fresh)
@@ -1479,7 +1491,7 @@ func (c *ObjectDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 	ctx = withTypeBodyEffFrame(ctx, object, object, inferTypeScope)
 	typeFr := effFrameFrom(ctx)
 	bodyForms := c.bodyFormsWithoutNew()
-	unavailable := unavailableInDefaults(bodyForms, c.findNewConstructor() != nil)
+	unavailable := unavailableInDefaults(c.instanceForms(), c.findNewConstructor() != nil)
 	if _, err := InferFormsWithPhases(withTypeBody(ctx, object, unavailable), bodyForms, inferTypeScope, fresh); err != nil {
 		return nil, err
 	}
@@ -1654,10 +1666,11 @@ func (c *ObjectDecl) validateInterfaceImplementations(objectMod *Type, env TypeS
 		sort.Strings(missingFields)
 		for _, field := range missingFields {
 			fieldScheme, _ := ifaceMod.SchemeOf(field)
-			errs.Add(WrapInferError(
-				fmt.Errorf("object %s is missing `%s`, required by interface %s", objectMod, fieldSignature(field, fieldScheme), ifaceMod),
-				ifaceSym,
-			))
+			msg := fmt.Sprintf("object %s is missing `%s`, required by interface %s", objectMod, fieldSignature(field, fieldScheme), ifaceMod)
+			if x := objectMod.Origin().conditional[field]; x != nil {
+				msg += fmt.Sprintf(": only %s has one, and a type implements an interface for all of its instances or none", x.header())
+			}
+			errs.Add(WrapInferError(errors.New(msg), ifaceSym))
 		}
 		return errs
 	}
@@ -1824,7 +1837,7 @@ func (c *ObjectDecl) inferNewConstructor(ctx context.Context, newDecl *NewConstr
 	newEnv := env.Clone().(*OverlayTypeScope)
 	// Argument defaults run after the field defaults, against the fields as
 	// those leave them, and are scoped like them (see field_defaults.go).
-	argCtx := withNewParams(constructorCtx, c.Inferred, unavailableInDefaults(c.bodyFormsWithoutNew(), true))
+	argCtx := withNewParams(constructorCtx, c.Inferred, unavailableInDefaults(c.instanceForms(), true))
 	for _, arg := range newDecl.Args {
 		// Fully infer constructor arguments here so default expressions are
 		// validated during normal inference. Declaration may have recorded the
@@ -1851,7 +1864,7 @@ func (c *ObjectDecl) inferNewConstructor(ctx context.Context, newDecl *NewConstr
 		ctor = &FunctionBase{Args: newDecl.Args, BlockParam: newDecl.BlockParam, EffectName: c.Name.Name}
 	}
 	defCtx := withNewParams(withEmitScope(effCtx, &emitScope{kind: esLazy, why: "new() can't declare what it emits"}),
-		c.Inferred, unavailableInDefaults(c.bodyFormsWithoutNew(), true))
+		c.Inferred, unavailableInDefaults(c.instanceForms(), true))
 	if err := ctor.inferNamedBlockDefaults(defCtx, env, newEnv, fresh); err != nil {
 		return err
 	}
@@ -1953,6 +1966,9 @@ func (c *ObjectDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 			ObjectBodyForms: c.bodyFormsWithoutNew(),
 			FnType:          c.ConstructorFnType,
 			NewBody:         newBody,
+		}
+		if extended, ok := scope.LookupConstructor(c.Inferred); ok && len(c.Inferred.extensions) > 0 {
+			constructor.Extensions = extended.(*ConstructorFunction).Extensions
 		}
 
 		// Add the constructor to the evaluation environment

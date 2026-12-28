@@ -1,0 +1,42 @@
+# An `[a!]` takes no type that may be null, and nothing makes one non-null.
+type Box[a!] {
+  value: a
+}
+
+type Sorted[a: Ordered!] {
+  items: [a]!
+}
+
+identity[a!](x: a): a { x }
+
+let maybe: String = "x"
+
+let box: Box[String]! = Box("x")
+let sorted: Sorted[Int]! = Sorted([1])
+Box(null)
+Box(maybe)
+Sorted([1, null])
+identity(null)
+identity(maybe)
+let ident = &identity
+ident(maybe)
+
+# A result may still be null.
+first[a!](xs: [a]!): a { xs[0] }
+
+# Generic code passes on only what it is known to have.
+plain[a](x: a): a { identity(x) }
+
+bounded[a: Ordered](xs: [a]!): Sorted[a]! { Sorted(xs) }
+
+type Holder[a] {
+  box: Box[a]!
+}
+
+interface Source[a!] {
+  next: a
+}
+
+type Once[a] implements Source[a] {
+  next: a
+}

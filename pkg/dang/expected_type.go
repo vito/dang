@@ -182,8 +182,8 @@ func autoCalls(t hm.Type, method string) bool {
 	if !ok {
 		return false
 	}
-	scheme, ok := ty.Origin().LocalSchemeOf(method)
-	if !ok || scheme == nil {
+	scheme, _, _ := ty.Origin().declaredMember(method)
+	if scheme == nil {
 		return false
 	}
 	mt, _ := scheme.Type()
@@ -205,8 +205,8 @@ func returnsReceiver(t hm.Type, method string) bool {
 		return false
 	}
 	origin := ty.Origin()
-	scheme, ok := origin.LocalSchemeOf(method)
-	if !ok || scheme == nil {
+	scheme, receiver, typeParams := origin.declaredMember(method)
+	if scheme == nil {
 		return false
 	}
 	mt, _ := scheme.Type()
@@ -216,7 +216,7 @@ func returnsReceiver(t hm.Type, method string) bool {
 	}
 	ret, _ := stripNonNull(ft.Ret(false))
 	self, ok := ret.(*Type)
-	if !ok || !self.Eq(origin.selfInstance()) {
+	if !ok || !self.Eq(receiver) {
 		return false
 	}
 	params := []hm.Type{ft.Arg()}
@@ -224,7 +224,7 @@ func returnsReceiver(t hm.Type, method string) bool {
 		params = append(params, block)
 	}
 	takesOnly := true
-	for _, p := range origin.typeParams {
+	for _, p := range typeParams {
 		for _, param := range params {
 			// Parameters are contravariant: the caller supplies them.
 			variancePositions(param, p, hm.Contravariant, func(u varianceUse) bool {
@@ -236,6 +236,17 @@ func returnsReceiver(t hm.Type, method string) bool {
 		}
 	}
 	return takesOnly
+}
+
+// declaredMember returns the origin t's member as declared, with the type of its
+// receiver there and what stands for t's parameters in it, or nil: an extension
+// that asks more of them has its own.
+func (t *Type) declaredMember(name string) (_ *hm.Scheme, receiver *Type, params []hm.TypeVariable) {
+	if x := t.conditional[name]; x != nil {
+		return x.frame.vars[name], x.receiver, x.vars
+	}
+	scheme, _ := t.LocalSchemeOf(name)
+	return scheme, t.selfInstance(), t.typeParams
 }
 
 // withExpectedType returns ctx for inferring value where a want is

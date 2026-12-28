@@ -139,8 +139,9 @@ func TestCollectionElems(t *testing.T) {
 	}
 }
 
-// A collection's members complete with the types they have for what it holds,
-// but a method that only some have shows what it needs.
+// A collection's members complete with the types they have for what it holds. A
+// method that only some have completes for those, and says what it needs where
+// what the collection holds isn't known.
 func TestMembersOfCollections(t *testing.T) {
 	member := func(typ hm.Type, name string) string {
 		for _, c := range MembersOf(typ, name) {
@@ -153,8 +154,11 @@ func TestMembersOfCollections(t *testing.T) {
 	strs := NonNull(ListOf(NonNull(StringType)))
 	require.Contains(t, member(strs, "contains"), "element: String!")
 	require.Contains(t, member(strs, "reverse"), "[String!]!")
-	require.Contains(t, member(strs, "sum"), "a")
-	require.NotContains(t, member(strs, "sum"), "String")
+	require.Equal(t, "(): String", member(strs, "max"))
+	require.Empty(t, member(strs, "sum"))
+	require.Empty(t, member(NonNull(ListOf(IntType)), "sum"))
+	require.Equal(t, "(): Int!", member(NonNull(ListOf(NonNull(IntType))), "sum"))
+	require.Equal(t, "(): a (on List[a: Numeric!])", member(NonNull(ListOf(TypeVar('b'))), "sum"))
 	require.Contains(t, member(MapOf(strs), "with"), "value: [String!]!")
 	require.Empty(t, member(MapOf(strs), "contains"))
 	require.Empty(t, member(ListOf(strs), "with"))

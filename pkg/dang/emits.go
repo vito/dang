@@ -677,7 +677,7 @@ func (c *ObjectDecl) inheritEmits(ctx context.Context, env TypeScope, fresh hm.F
 			}
 		}
 		supers = append(supers, generic...)
-		for _, form := range c.bodyFormsWithoutNew() {
+		for _, form := range c.instanceForms() {
 			fd, _ := form.(*FunDecl)
 			if field, ok := form.(*FieldDecl); ok {
 				fd = field.funDecl()

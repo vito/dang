@@ -1971,10 +1971,11 @@ func (f FunctionValue) MarshalJSON() ([]byte, error) {
 
 // bindLexicalSelf records scope as the place a dynamic function was referenced
 // by bare name, so that calls run against that scope's `self` (read when the
-// call happens, like any closure variable) rather than the caller's. Blocks
+// call happens, like any closure variable) rather than the caller's. selfType is
+// the type the code there has for self, or nil. Blocks
 // already close over their scope, and an already-bound value keeps its
 // original binding however far it travels.
-func (f FunctionValue) bindLexicalSelf(ctx context.Context, scope ValueScope) FunctionValue {
+func (f FunctionValue) bindLexicalSelf(ctx context.Context, scope ValueScope, selfType *Type) FunctionValue {
 	if !f.IsDynamic || f.IsBlockArg || f.SelfScope != nil {
 		return f
 	}
@@ -1982,7 +1983,10 @@ func (f FunctionValue) bindLexicalSelf(ctx context.Context, scope ValueScope) Fu
 		// A sibling sees self at this call's type, just like self.method.
 		// Capture that view here, before a reference can escape.
 		if mod, ok := unwrapNonNull(self.Type()).(*Type); ok && mod.IsGeneric() && !f.Nested {
-			f = f.withReceiverType(ctx, mod.selfInstance(), self)
+			if selfType == nil || selfType.Origin() != mod {
+				selfType = mod.selfInstance()
+			}
+			f = f.withReceiverType(ctx, selfType, self)
 		}
 		f.SelfScope = scope
 	}
@@ -3547,7 +3551,10 @@ type ConstructorFunction struct {
 	ObjectType      *Type
 	FnType          *hm.FunctionType
 	ObjectBodyForms []Node // Field declarations to evaluate (excluding NewConstructorDecl)
-	NewBody         *Block // Explicit new() body, if present
+	// Extensions are the members the type's extensions add. A constructor with
+	// only these is what they left for the type's declaration to complete.
+	Extensions []extensionMembers
+	NewBody    *Block // Explicit new() body, if present
 
 	// view is what the checked steps a generic type's constructor has been
 	// through make of its signature's variables, as for a function (see
@@ -3598,6 +3605,14 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 
 	// Set dynamic scope to the instance so self is available
 	instanceScope.EnterSelf(instance)
+
+	// The extensions' methods, before any of the type's own code, which may
+	// call them: they are created at the same types as its own methods are.
+	for _, members := range c.Extensions {
+		if err := members.bind(ctx, instance); err != nil {
+			return nil, fmt.Errorf("evaluating an extension of %s: %w", c.ObjectName, err)
+		}
+	}
 
 	if c.NewBody != nil {
 		// Explicit new() constructor: evaluate field declarations that have
@@ -4179,8 +4194,19 @@ func DeclareDir(ctx context.Context, dirPath string, isDebug bool) (ValueScope, 
 		fileScopes[i] = CreateOverlayValueScope(valueScope, importsScope)
 		recordDeclarationScopes(valueScope, rest, fileScopes[i])
 	}
+	// An extension may be of a type in an earlier file.
+	for i, block := range blocks {
+		for _, form := range block.Forms {
+			if _, ok := form.(*ExtendDecl); ok {
+				if _, err := EvalNode(ctx, fileScopes[i], form); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
 	for i, block := range blocks {
 		_, rest := partitionImports(block.Forms)
+		rest = slices.DeleteFunc(rest, func(form Node) bool { return classifyForm(form) == phaseExtension })
 		if _, err := EvaluateDeclaredFormsWithPhases(ctx, rest, fileScopes[i]); err != nil {
 			return nil, err
 		}
@@ -4411,6 +4437,13 @@ func evaluateDirectory(ctx context.Context, blocks []*FileBlock, valueScope Valu
 		for _, form := range fs.classified.Constants {
 			if _, err := EvalNode(ctx, fs.scope, form); err != nil {
 				return fmt.Errorf("constant evaluation failed: %w", err)
+			}
+		}
+	}
+	for _, fs := range fileScopes {
+		for _, form := range fs.classified.Extensions {
+			if _, err := EvalNode(ctx, fs.scope, form); err != nil {
+				return fmt.Errorf("extension evaluation failed: %w", err)
 			}
 		}
 	}

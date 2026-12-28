@@ -248,12 +248,13 @@ func (r *replComponent) typeCommand(e *replEntry, args []string) {
 	typeStr := dang.FormatScheme(inferredType)
 	e.writeLogLine(resultStyle.Render(fmt.Sprintf("Type: %s", typeStr)))
 	// A selected method's own signature shows the bounds the selection
-	// instantiated away ([1].sort is [Int!]!; sort is [a: Ordered]).
+	// instantiated away, and what it needs of its receiver: [1].sort is
+	// [Int!]!, and sort is one of List[a: Ordered!].
 	if n, ok := node.(dang.Node); ok {
 		if block, ok := n.(*dang.FileBlock); ok && len(block.Forms) > 0 {
 			n = block.Forms[len(block.Forms)-1]
 		}
-		if m, ok := analysis.SelectedMember(n); ok && m.TypeParams != "" {
+		if m, ok := analysis.SelectedMember(n); ok && (m.TypeParams != "" || m.Requires != "") {
 			e.writeLogLine(dimStyle.Render(fmt.Sprintf("Method: %s", m.QualifiedSignature())))
 		}
 	}

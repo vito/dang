@@ -106,11 +106,16 @@ func docItem(m analysis.Member) DocItem {
 	}
 	if m.Kind == analysis.KindFunction {
 		// A bounded type parameter list precedes the arrow:
-		// "[a: Numeric] -> a".
+		// "[k: Ordered] -> k".
 		item.TypeStr = "-> " + m.Type
 		if m.TypeParams != "" {
 			item.TypeStr = m.TypeParams + " " + item.TypeStr
 		}
+	}
+	if m.Requires != "" {
+		// What has the member, when only some of the type's values do:
+		// "-> a (on List[a: Numeric!])".
+		item.TypeStr += " (on " + m.Requires + ")"
 	}
 	args := m.Args
 	if m.Callback != nil {

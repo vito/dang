@@ -1,0 +1,5 @@
+import Bags
+
+extend type Bags.Bag[a] {
+  second: a? { null }
+}

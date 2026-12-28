@@ -1,0 +1,125 @@
+# An extension of one instance, `extend type Bag[Pet!]`, takes any receiver that
+# can be used as that instance, as a function with a `Bag[Pet!]!` parameter
+# would, and sees it at that type.
+
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+  lives: Int! = 9
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Bag[+a] {
+  items: [a]!
+}
+
+extend type Bag[Pet!] {
+  names: [String!]! { items.map { p => p.name } }
+
+  # The receiver is a bag of pets here, whatever pets it holds.
+  adopt(pet: Pet!): Bag[Pet!]! { Bag(items + [pet]) }
+
+  grown: Bag[Pet!]! {
+    self.items += [Dog("rex")]
+    self
+  }
+
+  same: Bag[Pet!]! { self }
+}
+
+extend type Bag[Cat!] {
+  lives: Int! { items.map { c => c.lives }.sum }
+}
+
+let cats: Bag[Cat!]! = Bag([Cat("tom")])
+let pets: Bag[Pet!]! = cats
+
+# Directly, and through the wider type.
+assert { cats.names == ["tom"] }
+assert { pets.names == ["tom"] }
+assert { cats.lives == 9 }
+
+# What it returns is what it declares, a bag of pets, and the cats are left as
+# they were.
+let more: Bag[Pet!]! = cats.adopt(Dog("rex"))
+assert { more.names == ["tom", "rex"] }
+assert { cats.grown.names == ["tom", "rex"] }
+assert { cats.items.map { c => c.lives } == [9] }
+assert { cats.names == ["tom"] }
+assert { cats.lives == 9 }
+assert { cats.same.adopt(Dog("ace")).names == ["tom", "ace"] }
+
+# Saved, passed and called later.
+let adopt = &cats.adopt
+assert { adopt(Dog("rex")).names == ["tom", "rex"] }
+
+apply(pet: Pet!, &f(pet: Pet!): Bag[Pet!]!): Int! { f(pet).names.length }
+
+assert { apply(Dog("rex"), f: &cats.adopt) == 2 }
+
+# A type parameter that is a cat, or a pet, isn't known to be: generic code
+# takes the instance.
+namesOf(b: Bag[Pet!]!): [String!]! { b.names }
+
+assert { namesOf(cats) == ["tom"] }
+
+# A type that is contravariant takes receivers of wider arguments.
+type Sink[-a] {
+  &put(item: a): String!
+}
+
+extend type Sink[Cat!] {
+  putTom: String! { put(Cat("tom")) }
+}
+
+let petSink: Sink[Pet!]! = Sink { p => "a pet called " + p.name }
+let catSink: Sink[Cat!]! = Sink { c => toString(c.lives) }
+assert { petSink.putTom == "a pet called tom" }
+assert { catSink.putTom == "9" }
+
+# One that is invariant takes that instance alone.
+type Cell[=a] {
+  value: a
+
+  set(to: a): Cell[a]! {
+    self.value = to
+    self
+  }
+}
+
+extend type Cell[Pet!] {
+  dogged: Cell[Pet!]! { set(Dog("rex")) }
+}
+
+let cell: Cell[Pet!]! = Cell(Cat("tom"))
+assert { cell.dogged.value.name == "rex" }
+
+# Nullability is part of the instance: a bag that may hold nulls takes one that
+# doesn't, not the other way around.
+extend type Bag[Int] {
+  known: Int! { items.filter { i => i != null }.length }
+}
+
+let mixed: Bag[Int]! = Bag([1, null])
+assert { mixed.known == 1 }
+assert { Bag([1, 2]).known == 2 }
+
+# Several parameters.
+type Entry[+k, +v] {
+  key: k
+  value: v
+}
+
+extend type Entry[String!, Pet!] {
+  tag: String! { key + ":" + value.name }
+}
+
+assert { Entry("cat", Cat("tom")).tag == "cat:tom" }
+
+print(more.names)

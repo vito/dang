@@ -3,6 +3,7 @@ package dang
 import (
 	"context"
 	"maps"
+	"slices"
 	"sync"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -400,7 +401,10 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 		t = runtimeType(ctx, t)
 		// A contravariant view may restrict inputs but cannot narrow
 		// values already held by the implementation.
-		if captured := args[tv]; holdsTypeVars(captured) || (!holdsTypeVars(t) && typeFits(captured, t)) {
+		// An extension's code was checked for the view alone, which has to
+		// satisfy what the extension asks for: it takes that exactly.
+		ofExtension := receiver.origin != nil && !slices.Contains(receiver.origin.typeParams, tv)
+		if captured := args[tv]; ofExtension || holdsTypeVars(captured) || (!holdsTypeVars(t) && typeFits(captured, t)) {
 			args[tv] = t
 		}
 	}

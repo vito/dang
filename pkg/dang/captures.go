@@ -269,7 +269,7 @@ func (t *Type) foreignMember(s *hm.Scheme) (foreignMemberType, bool) {
 		if i < 0 || i >= len(t.typeArgs) {
 			return true
 		}
-		if arg, ok := hm.ResolveWeak(t.typeArgs[i]).(hm.TypeVariable); ok && arg == tv {
+		if p, j, ok := origin.paramOf(hm.ResolveWeak(t.typeArgs[i])); ok && i == j && p == tv {
 			// The type's own instance: its parameter stands for itself.
 			return true
 		}

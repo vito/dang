@@ -67,6 +67,7 @@ type ClassifiedForms struct {
 	Directives      []Node // DirectiveDecl (must be processed first after imports)
 	Constants       []Node // FieldDecl with constant values (literals, no function calls)
 	Types           []Node // ObjectDecl
+	Extensions      []Node // ExtendDecl
 	Variables       []Node // FieldDecl with computed values (function calls, references)
 	Functions       []Node // FunDecl and FieldDecl with function bodies
 	NonDeclarations []Node // Everything else (assignments, expressions, etc.)
@@ -80,6 +81,7 @@ const (
 	phaseDirective
 	phaseConstant
 	phaseType
+	phaseExtension
 	phaseVariable
 	phaseFunction
 	phaseNonDeclaration
@@ -98,6 +100,8 @@ func classifyForm(form Node) formPhase {
 		// A fragment's name is a type, and its body is inferred with the
 		// type bodies, which may spread it.
 		return phaseType
+	case *ExtendDecl:
+		return phaseExtension
 	case *FieldDecl:
 		if isConstantValue(f.Value) {
 			return phaseConstant
@@ -131,6 +135,8 @@ func classifyForms(forms []Node) ClassifiedForms {
 			classified.Constants = append(classified.Constants, form)
 		case phaseType:
 			classified.Types = append(classified.Types, form)
+		case phaseExtension:
+			classified.Extensions = append(classified.Extensions, form)
 		case phaseVariable:
 			classified.Variables = append(classified.Variables, form)
 		case phaseFunction:
@@ -141,6 +147,26 @@ func classifyForms(forms []Node) ClassifiedForms {
 	}
 
 	return classified
+}
+
+// typeBodies lists the type bodies among the forms, in the order they are
+// inferred: those of the types, and then of their extensions, which see all a
+// type's own body settles.
+func (c ClassifiedForms) typeBodies(env hm.Env) []scopedForm {
+	return append(scopedForms(c.Types, env), scopedForms(c.Extensions, env)...)
+}
+
+// linkExtensions links the forms' extensions to the types declared beside them.
+// Only a module's top-level ones are: any other reports itself, unlinked, when it
+// is inferred.
+func (c ClassifiedForms) linkExtensions(ctx context.Context, env hm.Env, fresh hm.Fresher, errs *InferenceErrors) {
+	if len(c.Extensions) == 0 {
+		return
+	}
+	if top := topLevelFrameFrom(ctx); top != nil && !isTopLevelFrame(envFrame(env), top) || top == nil && inFunctionBody(ctx) {
+		return
+	}
+	linkExtensions(ctx, scopedForms(c.Types, env), scopedForms(c.Extensions, env), fresh, errs)
 }
 
 // DeclareFormsWithPhases performs the declaration/signature half of phased
@@ -166,6 +192,10 @@ func DeclareFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh
 		}},
 		{"type names", func(errs *InferenceErrors) (hm.Type, error) {
 			return inferTypeNamesPhaseResilient(ctx, classified.Types, env, fresh, errs)
+		}},
+		{"extensions", func(errs *InferenceErrors) (hm.Type, error) {
+			classified.linkExtensions(ctx, env, fresh, errs)
+			return nil, nil
 		}},
 		{"written variances", func(errs *InferenceErrors) (hm.Type, error) {
 			inferWrittenVariances(classified.Types)
@@ -218,6 +248,7 @@ func EvaluateDeclaredFormsWithPhases(ctx context.Context, forms []Node, scope Va
 		classified.Imports,
 		classified.Directives,
 		classified.Constants,
+		classified.Extensions,
 		classified.Types,
 		classified.Functions,
 	} {
@@ -274,6 +305,10 @@ func InferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh h
 		{"type names", func(errs *InferenceErrors) (hm.Type, error) {
 			return inferTypeNamesPhaseResilient(ctx, classified.Types, env, fresh, errs)
 		}},
+		{"extensions", func(errs *InferenceErrors) (hm.Type, error) {
+			classified.linkExtensions(ctx, env, fresh, errs)
+			return nil, nil
+		}},
 		{"written variances", func(errs *InferenceErrors) (hm.Type, error) {
 			inferWrittenVariances(classified.Types)
 			return nil, nil
@@ -301,7 +336,7 @@ func InferFormsWithPhases(ctx context.Context, forms []Node, env hm.Env, fresh h
 		}},
 		{"types and variables", func(errs *InferenceErrors) (hm.Type, error) {
 			return inferTypeBodiesAndVariablesResilient(ctx,
-				scopedForms(classified.Types, env), scopedForms(classified.Variables, env), fresh, errs)
+				classified.typeBodies(env), scopedForms(classified.Variables, env), fresh, errs)
 		}},
 		{"function bodies", func(errs *InferenceErrors) (hm.Type, error) {
 			return inferFunctionBodiesPhaseResilient(ctx, classified.Functions, env, fresh, errs)
@@ -418,7 +453,13 @@ func evaluateForms(ctx context.Context, forms []Node, scope ValueScope, sourceOr
 		}
 	}
 
-	// Phase 4: Evaluate types (objects)
+	// Phase 4: Evaluate types (objects), after what extends them, for their
+	// constructors to add
+	for _, form := range classified.Extensions {
+		if _, err = EvalNode(ctx, scope, form); err != nil {
+			return nil, fmt.Errorf("extension evaluation failed: %w", err)
+		}
+	}
 	for _, form := range classified.Types {
 		_, err = EvalNode(ctx, scope, form)
 		if err != nil {

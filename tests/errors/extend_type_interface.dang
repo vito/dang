@@ -1,0 +1,12 @@
+# A type implements an interface for all of its instances, or none.
+interface Summed {
+  sum: Int!
+}
+
+type Bag[a] implements Summed {
+  items: [a]!
+}
+
+extend type Bag[Int!] {
+  sum: Int! { items.sum }
+}

@@ -26,11 +26,53 @@ type TypeParam struct {
 	// parameters are never marked.
 	Variance hm.Variance
 	Marked   bool
-	Bounds   []*NamedTypeNode
-	Loc      *SourceLocation
+	// NonNull is set for `a!`, which stands for non-null types only. A bound
+	// may ask for that too (see requiresNonNull).
+	NonNull bool
+	Bounds  []TypeBound
+	Loc     *SourceLocation
+}
+
+// TypeBound is a bound of a type parameter, `Ordered`, or `Ordered!`, which
+// asks for a non-null type besides.
+type TypeBound struct {
+	*NamedTypeNode
+	NonNull bool
+}
+
+func (b TypeBound) String() string {
+	if b.NonNull {
+		return namedTypeString(b.NamedTypeNode) + "!"
+	}
+	return namedTypeString(b.NamedTypeNode)
 }
 
 func (p *TypeParam) GetSourceLocation() *SourceLocation { return p.Loc }
+
+// newTypeParam builds a parsed type parameter: mark is its variance mark, or
+// nil, and requires what follows its name, a `!` or its bounds, or nil.
+func newTypeParam(name string, mark, requires any, loc *SourceLocation) *TypeParam {
+	p := &TypeParam{Name: name, Variance: varianceOf(mark), Marked: mark != nil, Loc: loc}
+	if bounds, ok := requires.([]TypeBound); ok {
+		p.Bounds = bounds
+	} else {
+		p.NonNull = requires != nil
+	}
+	return p
+}
+
+// requiresNonNull reports whether p stands for non-null types only: it is
+// written `a!`, or with a bound that asks for that, `a: Ordered!`. Then the
+// type written `a` is known to be non-null, as `a!` is, wherever p is in scope;
+// `a?` is still that type or null.
+//
+// The type system has no such variable. In types, p is a variable standing for
+// either (see variable), and each `a` written for it is that variable's
+// non-null form (see VariableTypeNode.Infer): an argument that may be null then
+// fits nothing that is written with it.
+func (p *TypeParam) requiresNonNull() bool {
+	return p.NonNull || slices.ContainsFunc(p.Bounds, func(b TypeBound) bool { return b.NonNull })
+}
 
 // varianceOf reads a parsed variance mark, or its absence.
 func varianceOf(mark any) hm.Variance {
@@ -58,7 +100,7 @@ func validTypeParamName(name string) bool {
 func (p *TypeParam) variable() hm.TypeVariable {
 	tv := hm.NamedVar(p.Name)
 	for _, b := range p.Bounds {
-		if c, ok := lookupConstraint(b); ok {
+		if c, ok := lookupConstraint(b.NamedTypeNode); ok {
 			tv = hm.Bound(tv, c.Constraint)
 		}
 	}
@@ -73,19 +115,28 @@ func formatTypeParams(params []*TypeParam) string {
 	}
 	parts := make([]string, len(params))
 	for i, p := range params {
-		parts[i] = p.Name
-		if p.Marked {
-			parts[i] = p.Variance.Mark() + p.Name
-		}
-		if len(p.Bounds) > 0 {
-			bounds := make([]string, len(p.Bounds))
-			for j, b := range p.Bounds {
-				bounds[j] = namedTypeString(b)
-			}
-			parts[i] += ": " + strings.Join(bounds, " & ")
-		}
+		parts[i] = p.String()
 	}
 	return "[" + strings.Join(parts, ", ") + "]"
+}
+
+// String renders the parameter as written, `+a: Ordered!`.
+func (p *TypeParam) String() string {
+	s := p.Name
+	if p.Marked {
+		s = p.Variance.Mark() + s
+	}
+	if p.NonNull {
+		s += "!"
+	}
+	if len(p.Bounds) > 0 {
+		bounds := make([]string, len(p.Bounds))
+		for i, b := range p.Bounds {
+			bounds[i] = b.String()
+		}
+		s += ": " + strings.Join(bounds, " & ")
+	}
+	return s
 }
 
 func namedTypeString(t *NamedTypeNode) string {
@@ -166,7 +217,7 @@ func TypeParamsOf(types ...hm.Type) string {
 		slices.Sort(cs)
 		p := &TypeParam{Name: name}
 		for _, c := range cs {
-			p.Bounds = append(p.Bounds, &NamedTypeNode{Name: c.Name()})
+			p.Bounds = append(p.Bounds, TypeBound{NamedTypeNode: &NamedTypeNode{Name: c.Name()}})
 		}
 		params[i] = p
 	}
@@ -228,18 +279,14 @@ func withTypeParams(ctx context.Context, params []*TypeParam) context.Context {
 	if len(params) == 0 {
 		return ctx
 	}
-	outer := typeParamVars(ctx)
-	vars := make(map[hm.TypeVariable]hm.TypeVariable, len(outer)+len(params))
-	for tv, t := range outer {
-		vars[tv] = t
-	}
+	vars := declaredVars(ctx, len(params))
 	names := map[hm.TypeVariable]bool{}
 	for _, p := range params {
 		if !validTypeParamName(p.Name) {
 			continue // rejected by checkTypeParams
 		}
 		tv := p.variable()
-		vars[tv.Unbounded()] = tv
+		vars[tv.Unbounded()] = declaredVar{tv, p.requiresNonNull()}
 		names[tv.Unbounded()] = true
 	}
 	ctx = context.WithValue(ctx, typeParamsKey{}, vars)
@@ -603,11 +650,27 @@ func noteInferErrors(err error, note func(msg string) string) error {
 	return nil
 }
 
+// declaredVar is the variable a type parameter in scope declares, and whether
+// the parameter stands for non-null types only (see
+// TypeParam.requiresNonNull).
+type declaredVar struct {
+	tv      hm.TypeVariable
+	nonNull bool
+}
+
 // typeParamVars maps each declared type parameter in scope, by its letter,
-// to the variable it declares.
-func typeParamVars(ctx context.Context) map[hm.TypeVariable]hm.TypeVariable {
-	s, _ := ctx.Value(typeParamsKey{}).(map[hm.TypeVariable]hm.TypeVariable)
+// to what it declares.
+func typeParamVars(ctx context.Context) map[hm.TypeVariable]declaredVar {
+	s, _ := ctx.Value(typeParamsKey{}).(map[hm.TypeVariable]declaredVar)
 	return s
+}
+
+// declaredVars is typeParamVars, copied with room for n more.
+func declaredVars(ctx context.Context, n int) map[hm.TypeVariable]declaredVar {
+	outer := typeParamVars(ctx)
+	vars := make(map[hm.TypeVariable]declaredVar, len(outer)+n)
+	maps.Copy(vars, outer)
+	return vars
 }
 
 // checkTypeParams checks a function's declared type parameters against its
@@ -632,8 +695,8 @@ func checkTypeParams(name string, params []*TypeParam, sig ...hm.Type) error {
 		}
 		declared[p.Name] = p
 		for _, b := range p.Bounds {
-			if _, ok := lookupConstraint(b); !ok {
-				return NewInferError(fmt.Errorf("unknown bound %s on type parameter %s: known bounds: %s", namedTypeString(b), p.Name, constraintNames()), b)
+			if err := checkBound(p, b); err != nil {
+				return err
 			}
 		}
 	}
@@ -659,6 +722,14 @@ func checkTypeParams(name string, params []*TypeParam, sig ...hm.Type) error {
 		}
 	}
 	return nil
+}
+
+// checkBound rejects a bound that names no constraint.
+func checkBound(p *TypeParam, b TypeBound) error {
+	if _, ok := lookupConstraint(b.NamedTypeNode); ok {
+		return nil
+	}
+	return NewInferError(fmt.Errorf("unknown bound %s on type parameter %s: known bounds: %s", namedTypeString(b.NamedTypeNode), p.Name, constraintNames()), b.NamedTypeNode)
 }
 
 // typeParamList locates a whole type parameter list.

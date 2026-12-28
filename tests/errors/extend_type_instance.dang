@@ -1,0 +1,72 @@
+# An extension of one instance takes the receivers that a parameter of its type
+# would.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Bag[+a] {
+  items: [a]!
+}
+
+extend type Bag[Pet!] {
+  adopt(pet: Pet!): Bag[Pet!]! { Bag(items + [pet]) }
+
+  # Any pet, not cats.
+  cats: Bag[Cat!]! { self }
+}
+
+extend type Bag[Cat!] {
+  meow: String! { "meow" }
+}
+
+extend type Bag[String!] {
+  lengths: [Int!]! { items.map { s => s.length } }
+}
+
+let cats: Bag[Cat!]! = Bag([Cat("tom")])
+let pets: Bag[Pet!]! = cats
+
+# The result is a bag of pets, however it was reached.
+let wrong: Bag[Cat!]! = cats.adopt(Dog("rex"))
+let adopt = &cats.adopt
+let wrongToo: Bag[Cat!]! = adopt(Dog("rex"))
+
+# Pets aren't all cats.
+pets.meow
+
+# Strings that may be null aren't strings.
+let maybes: Bag[String]! = Bag(["x"])
+maybes.lengths
+
+# An a may be any type.
+adoptInto[a](b: Bag[a]!): Bag[Pet!]! { b.adopt(Dog("rex")) }
+
+type Cell[=a] {
+  value: a
+}
+
+extend type Cell[Pet!] {
+  name: String! { value.name }
+}
+
+let cell: Cell[Cat!]! = Cell(Cat("tom"))
+cell.name
+
+type Sink[-a] {
+  &put(item: a): String!
+}
+
+extend type Sink[Pet!] {
+  putDog: String! { put(Dog("rex")) }
+}
+
+let catSink: Sink[Cat!]! = Sink { c => c.name }
+catSink.putDog

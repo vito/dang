@@ -1,6 +1,11 @@
 package dang
 
-import "github.com/vito/dang/v2/pkg/hm"
+import (
+	"errors"
+	"fmt"
+
+	"github.com/vito/dang/v2/pkg/hm"
+)
 
 // Lists and maps. List[a] and Map[a] are generic types as any other: each has
 // an origin with a type parameter, and `[Int!]` and `Map[Int!]` are instances
@@ -25,11 +30,6 @@ var (
 	// (see Type.nativeScheme).
 	listVar = ListTypeModule.typeParams[0]
 	mapVar  = MapTypeModule.typeParams[0]
-
-	// orderedListVar and numericListVar are listVar for the methods that bound it
-	// (see MethodBuilder.receiver).
-	orderedListVar = hm.Bound(listVar, orderedConstraint.Constraint)
-	numericListVar = hm.Bound(listVar, numericConstraint.Constraint)
 )
 
 // newCollectionType makes the origin of List or Map. It is covariant in its
@@ -39,8 +39,7 @@ var (
 // read it from.
 //
 // A type declared in Dang has rigid parameters, which its body is checked with.
-// No Dang code is checked with these, which are flexible, so a method's
-// signature shows them as type parameters of its own: `List.sum[a: Numeric]: a`.
+// No Dang code is checked with these, which are flexible.
 func newCollectionType(name, doc string) *Type {
 	t := NewType(name, CollectionKind)
 	t.typeParams = []hm.TypeVariable{hm.Freshen('a')}
@@ -100,23 +99,18 @@ func (t *Type) isCollection() bool { return t.Kind == CollectionKind && t.origin
 // origin, for the list or map t, with new variables for the method's own
 // (reduce's accumulator `b`), as each use of a generic member has. Both are one
 // substitution, so a variable t's argument holds is never taken for one of the
-// method's. A method that bounds the parameter (see MethodBuilder.receiver)
-// writes it as a variable of its own, the parameter's all the same.
+// method's.
 func (t *Type) nativeScheme(s *hm.Scheme, args hm.Subs) *hm.Scheme {
 	sig, _ := s.Type()
 	free := sig.FreeTypeVar()
 	subs := freshenSubs(free)
 	for tv := range free {
-		if arg, ok := args[tv.Unbounded()]; ok {
+		if arg, ok := args[tv]; ok {
 			subs.Add(tv, arg)
 		}
 	}
 	return hm.NewScheme(nil, sig.Apply(subs).(hm.Type))
 }
-
-// boundsReceiver reports whether def is a method of only some lists or maps (see
-// MethodBuilder.receiver).
-func (def BuiltinDef) boundsReceiver() bool { return len(def.receiver.Bounds()) > 0 }
 
 // nativeMethod is a method of a list or a map being selected: its definition,
 // and the type it takes the receiver as.
@@ -126,9 +120,10 @@ type nativeMethod struct {
 }
 
 // nativeMethod returns the method of the list or map t of that name, or nil
-// when there is none or t is another type. A method that bounds the elements
-// (sort's, by Ordered) takes a receiver of such elements only, and is an error
-// on any other (see boundedElems).
+// when there is none or t is another type. It is an error when only some lists
+// or maps have the method (sort, those of non-null Ordered elements), checked
+// as it is for a member that an extension adds to some instances of a type
+// (see typeExtension.view), and t isn't one of them.
 func (t *Type) nativeMethod(name string) (*nativeMethod, error) {
 	if t == nil || !t.isCollection() {
 		return nil, nil
@@ -137,13 +132,16 @@ func (t *Type) nativeMethod(name string) (*nativeMethod, error) {
 	if !found {
 		return nil, nil
 	}
-	m := &nativeMethod{def: def, receiver: t}
-	if def.boundsReceiver() {
-		elem, err := boundedElems(def, t.typeArgs[0])
-		if err != nil {
-			return nil, err
-		}
-		m.receiver = t.origin.Instantiate([]hm.Type{elem})
+	if def.requires.none() {
+		return &nativeMethod{def: def, receiver: t}, nil
 	}
-	return m, nil
+	receiver, err := requireArgs(t, []paramRequirement{def.requires})
+	if err != nil {
+		var unmet *unmetRequirement
+		if errors.As(err, &unmet) {
+			return nil, fmt.Errorf("cannot %s a list of %s: %s", def.Name, unmet.arg, unmet.why())
+		}
+		return nil, err
+	}
+	return &nativeMethod{def: def, receiver: receiver}, nil
 }

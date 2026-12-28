@@ -33,7 +33,7 @@ CommaFormSep <- &{ return versionFromStore(c.globalStore).commaFormSep(), nil }
 
 Expr <- Import / Decl / Reassignment / Form
 
-Decl <- docstring:DocString? decl:(InterfaceDecl / UnionDecl / EnumDecl / ScalarDecl / ObjectDecl / NewConstructorDecl / SelfBlockDecl / FragmentDecl / FieldDecl / DirectiveDecl) {
+Decl <- docstring:DocString? decl:(InterfaceDecl / UnionDecl / EnumDecl / ScalarDecl / ObjectDecl / ExtendDecl / NewConstructorDecl / SelfBlockDecl / FragmentDecl / FieldDecl / DirectiveDecl) {
   switch node := decl.(type) {
   case *FragmentDecl:
     if docstring != nil {
@@ -61,6 +61,11 @@ Decl <- docstring:DocString? decl:(InterfaceDecl / UnionDecl / EnumDecl / Scalar
     }
     return node, nil
   case *ObjectDecl:
+    if docstring != nil {
+      node.DocString = docstring.(string)
+    }
+    return node, nil
+  case *ExtendDecl:
     if docstring != nil {
       node.DocString = docstring.(string)
     }
@@ -404,6 +409,34 @@ ObjectDecl <- prefixDirectives:(d:PrefixDirectiveApplication _ { return d, nil }
   }, nil
 }
 TypeToken <- "type" !WordChar
+
+// An extension of a type declared in the same module, `extend type Bag[a:
+// Ordered!] { ... }`. Its list is the type's parameters, as a declaration's
+// would be, or the type arguments of one instance (see extendDecl). `extend`
+// is a word only here, before `type` on its line. What an extension can't
+// declare parses all the same, for the error to say why.
+ExtendDecl <- ExtendToken _inlineSpace TypeToken _ name:ExtendedName args:ExtendArgs? implements:(_ i:Implements { return i, nil })? _ block:Block {
+  return c.extendDecl(name.(*Symbol), sliceOf[extendArg](args), implements != nil, block.(*Block)), nil
+}
+ExtendToken <- "extend" !WordChar
+ExtendedName <- name:Symbol path:(DotToken n:Symbol { return n, nil })* {
+  return c.extendedName(name.(*Symbol), sliceOf[*Symbol](path)), nil
+}
+ExtendArgs <- ImmediateBracket _ first:ExtendArg rest:(Sep a:ExtendArg { return a, nil })* Sep? _ ']' {
+  return sliceOfPrepend[extendArg](first, rest), nil
+}
+// A bare `a` or `a!` reads as a type here. It is a parameter where every
+// argument may be one.
+ExtendArg <- param:BoundedTypeParam {
+  return extendArg{param: param.(*TypeParam), loc: c.Loc()}, nil
+} / type_:Type {
+  return extendArg{typ: type_.(TypeNode), loc: c.Loc()}, nil
+}
+BoundedTypeParam <- variance:VarianceMark name:WordToken require:TypeParamRequires? {
+  return newTypeParam(name.(string), variance, require, c.Loc()), nil
+} / name:WordToken _ ColonToken _ bounds:TypeBounds {
+  return newTypeParam(name.(string), nil, bounds, c.Loc()), nil
+}
 Implements <-  ImplementsToken _ first:TypeRef rest:(_ AmpersandToken _ i:TypeRef { return i, nil })* {
   return sliceOfPrepend[typeRef](first, rest), nil
 }
@@ -595,20 +628,22 @@ TypeParamList <- ImmediateBracket _ first:TypeParam rest:(Sep p:TypeParam { retu
 // A generic type's parameter may be marked covariant (`+a`), contravariant
 // (`-a`) or invariant (`=a`); a function's may not (checked with the
 // signature).
-TypeParam <- variance:VarianceMark? name:WordToken bounds:(_ ColonToken _ b:TypeBounds { return b, nil })? {
-  return &TypeParam{
-    Name: name.(string),
-    Variance: varianceOf(variance),
-    Marked: variance != nil,
-    Bounds: sliceOf[*NamedTypeNode](bounds),
-    Loc: c.Loc(),
-  }, nil
+TypeParam <- variance:VarianceMark? name:WordToken require:TypeParamRequires? {
+  return newTypeParam(name.(string), variance, require, c.Loc()), nil
+}
+// What a type parameter asks of the type it stands for: `!`, that it is
+// non-null, or bounds, `: Ordered`, which may ask that too, `: Ordered!`.
+TypeParamRequires <- BangToken / _ ColonToken _ bounds:TypeBounds {
+  return bounds, nil
 }
 VarianceMark <- [+=-] {
   return string(c.text), nil
 }
-TypeBounds <- first:NamedType rest:(_ AmpersandToken _ b:NamedType { return b, nil })* {
-  return sliceOfPrepend[*NamedTypeNode](first, rest), nil
+TypeBounds <- first:TypeBound rest:(_ AmpersandToken _ b:TypeBound { return b, nil })* {
+  return sliceOfPrepend[TypeBound](first, rest), nil
+}
+TypeBound <- name:NamedType bang:BangToken? {
+  return TypeBound{NamedTypeNode: name.(*NamedTypeNode), NonNull: bang != nil}, nil
 }
 
 HeaderField <- docstring:DocString? field:(TypeAndArgsField / TypeOnlyFunField) {

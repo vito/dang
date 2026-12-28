@@ -1,0 +1,125 @@
+# `[a!]`, and a bound written with a `!`, ask for a type that isn't null. An `a`
+# in the declaration is then known not to be, and `a?` is that or null.
+
+type Box[a!] {
+  value: a
+
+  orNull(keep: Boolean!): a? { if (keep) { value } else { null } }
+}
+
+# `a` and `a!` are the same type here.
+let box: Box[String!]! = Box("x")
+assert { box.value.length == 1 }
+assert { box.orNull(false) == null }
+assert { box.orNull(true) == "x" }
+
+identity[a!](x: a): a { x }
+
+assert { identity("x").length == 1 }
+assert { identity([1, null]).length == 2 }
+
+let maybe: String = "y"
+if (maybe != null) {
+  assert { identity(maybe).length == 1 }
+}
+assert { identity(maybe ?? "z") == "y" }
+
+# Generic code passes on what it is known to have: its own parameter's `!`, or an
+# `a!`.
+again[b!](x: b): b { identity(x) }
+
+againOf[b](x: b!): b! { identity(x) }
+
+boxed[b!](x: b): Box[b]! { Box(x) }
+
+assert { again(2) == 2 }
+assert { againOf(2) == 2 }
+assert { boxed(2).value == 2 }
+
+# So does what a type or an interface does with its own.
+interface Source[+a!] {
+  next: a
+  peek: a?
+}
+
+type Once[+a!] implements Source[a] {
+  next: a
+
+  peek: a? { next }
+}
+
+let source: Source[Int!]! = Once(3)
+assert { source.next + 1 == 4 }
+assert { source.peek == 3 }
+
+# A bound with a `!` asks for both; one without takes types that may be null.
+smallest[a: Ordered!](xs: [a]!): a? { xs.min }
+
+assert { smallest([2, 1]) == 1 }
+assert { smallest(["b", "a"]) == "a" }
+
+let noFloats: [Float!]! = []
+
+sumOf[a: Numeric!](xs: [a]!): a { xs.sum }
+
+assert { (sumOf(noFloats) + 1) / 2 == 0.5 }
+
+count[a: Numeric](xs: [a]!): Int! { xs.length }
+
+assert { count([1, null]) == 2 }
+
+# The caller of an ordinary [a] picks a nullable type if it likes; its `a!` is
+# that type's non-null form.
+known[a](x: a, or: a!): a! { x ?? or }
+
+assert { known(maybe, "z") == "y" }
+
+type Slot[a] {
+  value: a
+
+  or(other: a!): a! { value ?? other }
+}
+
+let slot: Slot[Int]! = Slot(null)
+assert { slot.or(3) == 3 }
+
+# Lists: a method some lists have needs their elements to satisfy it, as an
+# extension of `List[a: Numeric!]` would.
+assert { [1, 2].sum == 3 }
+assert { [1, null, 2].compact.sum == 3 }
+assert { [2, null, 1].compact.sort == [1, 2] }
+assert { [2, null, 1].compact.min == 1 }
+
+# A list that may be null isn't one that holds nulls.
+let noList: [Int!] = null
+assert { noList.sum == null }
+assert { noList.sort == null }
+
+# Its elements are, or aren't, whatever it holds now.
+let noInts: [Int!]! = []
+assert { noInts.sum == 0 }
+assert { noInts.max == null }
+
+# Every list has the rest, and a key is asked of on its own.
+type User {
+  name: String!
+}
+
+let users = [User("b"), User("a")]
+assert { users.map { u => u.name } == ["b", "a"] }
+assert { users.sortBy { u => u.name }.map { u => u.name } == ["a", "b"] }
+assert { users.minBy { u => u.name }.name == "a" }
+assert { [null, 1].sortBy { i => i ?? 0 } == [null, 1] }
+
+# References ask for the same as calls.
+let sortInts = &[3, 1].sort
+assert { sortInts == [1, 3] }
+
+adder[a: Numeric!](xs: [a]!): a {
+  let f = &xs.sum
+  f
+}
+
+assert { adder([1.5, 2.0]) == 3.5 }
+
+print(box.value)

@@ -1,0 +1,37 @@
+# An extension adds methods and computed fields. What a value stores, how one is
+# made, and what else a type's body holds, are the type's own declaration's.
+type User {
+  name: String!
+}
+
+extend type User {
+  age: Int!
+  size: Int! = 3
+  let hidden = name + "!"
+  &format(name: String!): String!
+
+  new(name: String!) {
+    self.name = name
+    self
+  }
+
+  self {
+    nobody: User! { User("nobody") }
+  }
+
+  type Badge {
+    text: String!
+  }
+
+  print(name)
+
+  # These are fine.
+  greeting: String! { "Hi, " + name }
+
+  with(&f(name: String!): String!): String! { f(name) }
+}
+
+# Only what is wrong is left out.
+User("Ann").greeting
+User("Ann").with { n => n + 1 }
+User("Ann").age

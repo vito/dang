@@ -1,0 +1,23 @@
+# A list has sort, min and max when its elements are Ordered and not null, and
+# sum when they are Numeric and not null, whatever they are now.
+type User {
+  name: String!
+}
+
+[User("Ann")].sort
+[User("Ann")].max
+["x"].sum
+
+let maybes: [Int]! = [1, 2]
+maybes.sum
+maybes.min
+let ref = &maybes.sum
+maybes.compact.sum
+
+plain[a](xs: [a]!): a { xs.sum }
+
+nullable[a: Ordered](xs: [a]!): [a]! { xs.sort }
+
+nonNull[a!](xs: [a]!): a? { xs.max }
+
+ordered[a: Ordered!](xs: [a]!): a { xs.sum }

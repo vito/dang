@@ -1,0 +1,130 @@
+10 inference errors:
+
+Error 1:
+[1m[31mError:[0m an extension adds methods and computed fields, not fields holding a value: declare age where type User is declared
+  [2m[34m--> errors/extend_type_contents.dang:8:3[0m
+ [2m    |[0m
+ [2m  6 | [0m
+ [2m  7 | extend type User {[0m
+ [2m[34m[1m  8 | [0m  age: Int!
+[2m         [31m^^^^^^^^^[0m
+ [2m  9 |   size: Int! = 3[0m
+ [2m 10 |   let hidden = name + "!"[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m an extension adds methods and computed fields, not fields holding a value: declare size where type User is declared
+  [2m[34m--> errors/extend_type_contents.dang:9:3[0m
+ [2m    |[0m
+ [2m  7 | extend type User {[0m
+ [2m  8 |   age: Int![0m
+ [2m[34m[1m  9 | [0m  size: Int! = 3
+[2m         [31m^^^^^^^^^^^^^^[0m
+ [2m 10 |   let hidden = name + "!"[0m
+ [2m 11 |   &format(name: String!): String![0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m an extension adds methods and computed fields, not fields holding a value: declare hidden where type User is declared
+  [2m[34m--> errors/extend_type_contents.dang:10:3[0m
+ [2m    |[0m
+ [2m  8 |   age: Int![0m
+ [2m  9 |   size: Int! = 3[0m
+ [2m[34m[1m 10 | [0m  let hidden = name + "!"
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 11 |   &format(name: String!): String![0m
+ [2m 12 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m an extension adds methods and computed fields, not fields holding a value: declare the block field &format where type User is declared
+  [2m[34m--> errors/extend_type_contents.dang:11:3[0m
+ [2m    |[0m
+ [2m  9 |   size: Int! = 3[0m
+ [2m 10 |   let hidden = name + "!"[0m
+ [2m[34m[1m 11 | [0m  &format(name: String!): String!
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 12 | [0m
+ [2m 13 |   new(name: String!) {[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m an extension adds methods and computed fields, not constructors: write new() where type User is declared
+  [2m[34m--> errors/extend_type_contents.dang:13:3[0m
+ [2m    |[0m
+ [2m 11 |   &format(name: String!): String![0m
+ [2m 12 | [0m
+ [2m[34m[1m 13 | [0m  new(name: String!) {
+[2m         [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 14 |     self.name = name[0m
+ [2m 15 |     self[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m an extension adds methods and computed fields, not statics: write the self { } block where type User is declared
+  [2m[34m--> errors/extend_type_contents.dang:18:3[0m
+ [2m    |[0m
+ [2m 16 |   }[0m
+ [2m 17 | [0m
+ [2m[34m[1m 18 | [0m  self {
+[2m         [31m^^^^^^[0m
+ [2m 19 |     nobody: User! { User("nobody") }[0m
+ [2m 20 |   }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m an extension adds methods and computed fields, not types: declare the type where type User is declared
+  [2m[34m--> errors/extend_type_contents.dang:22:3[0m
+ [2m    |[0m
+ [2m 20 |   }[0m
+ [2m 21 | [0m
+ [2m[34m[1m 22 | [0m  type Badge {
+[2m         [31m^^^^^^^^^^^^[0m
+ [2m 23 |     text: String![0m
+ [2m 24 |   }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m an extension adds methods and computed fields, not statements: write it where type User is declared
+  [2m[34m--> errors/extend_type_contents.dang:26:3[0m
+ [2m    |[0m
+ [2m 24 |   }[0m
+ [2m 25 | [0m
+ [2m[34m[1m 26 | [0m  print(name)
+[2m         [31m^^^^^^^^^^^[0m
+ [2m 27 | [0m
+ [2m 28 |   # These are fine.[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m operator addition is not defined between types String! and Int!
+  [2m[34m--> errors/extend_type_contents.dang:36:25[0m
+ [2m    |[0m
+ [2m 34 | # Only what is wrong is left out.[0m
+ [2m 35 | User("Ann").greeting[0m
+ [2m[34m[1m 36 | [0mUser("Ann").with { n => n + 1 }
+[2m                               [31m^^^^^[0m
+ [2m 37 | User("Ann").age[0m
+ [2m 38 | [0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m field "age" not found in User
+  [2m[34m--> errors/extend_type_contents.dang:37:1[0m
+ [2m    |[0m
+ [2m 35 | User("Ann").greeting[0m
+ [2m 36 | User("Ann").with { n => n + 1 }[0m
+ [2m[34m[1m 37 | [0mUser("Ann").age
+[2m       [31m^^^^^^^^^^^^^^^[0m
+ [2m 38 | [0m
+ [2m    |[0m
+

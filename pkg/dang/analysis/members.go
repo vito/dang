@@ -71,9 +71,14 @@ type Member struct {
 	// Type is the member's type: a function's return type, or a type's name.
 	Type string `json:"type,omitempty"`
 
+	// Requires is the type whose values have the member, when only some
+	// instances of its receiver do, as an extension writes it:
+	// "List[a: Numeric!]" for List.sum. Empty when all do.
+	Requires string `json:"requires,omitempty"`
+
 	// TypeParams is the type parameter list of a generic member whose type
-	// variables are bounded, as a declaration writes it: "[a: Numeric]"
-	// for List.sum, "[a, k: Ordered]" for List.sortBy. Empty when no bound
+	// variables are bounded, as a declaration writes it: "[a, k: Ordered]"
+	// for List.sortBy. Empty when no bound
 	// would show, since type variables are generic implicitly.
 	TypeParams string `json:"typeParams,omitempty"`
 
@@ -166,7 +171,7 @@ func (m Member) Qualified() string {
 // Signature renders how the member is used, e.g.
 //
 //	reduce(initial: b) { acc: b, item: a => b }: b
-//	sum[a: Numeric]: a
+//	largest[a: Ordered](x: a!, y: a!): a!
 //	name: String!
 //	&decode(e: Event!): m
 //	type Container
@@ -218,8 +223,12 @@ func (m Member) Signature() string {
 }
 
 // QualifiedSignature is Signature qualified by the member's receiver, e.g.
-// "List.sum[a: Numeric]: a".
+// "List.reverse: [a]!", or by the instances of it that have the member, e.g.
+// "List[a: Numeric!].sum: a".
 func (m Member) QualifiedSignature() string {
+	if m.Requires != "" {
+		return m.Requires + "." + m.Signature()
+	}
 	if m.Receiver == "" {
 		return m.Signature()
 	}
@@ -255,7 +264,7 @@ func SelectedMember(node dang.Node) (Member, bool) {
 }
 
 // TypeString renders the member's type (a function's return type) after
-// the type parameters its bounds need, e.g. "[a: Numeric] a".
+// the type parameters its bounds need, e.g. "[a: Ordered] a!".
 func (m Member) TypeString() string {
 	if m.TypeParams == "" {
 		return m.Type
@@ -391,6 +400,9 @@ func Lookup(scope dang.TypeScope, name string) (Member, bool) {
 		if def, ok := builtinMember(mod, name); ok {
 			return defMember(def, mod), true
 		}
+		if c, ok := mod.ConditionalMember(name); ok {
+			return conditionalMember(c)
+		}
 	}
 	if named, ok := scope.NamedType(name); ok {
 		return namedTypeMember(name, named), true
@@ -474,6 +486,15 @@ func scopeMembers(scope dang.TypeScope, visibility dang.Visibility, own bool) []
 				members = append(members, defMember(def, mod))
 			}
 		})
+		for c := range mod.ConditionalMembers(visibility) {
+			if seen[c.Name] || c.Availability == dang.MemberUnavailable {
+				continue
+			}
+			if m, ok := conditionalMember(c); ok {
+				seen[c.Name] = true
+				members = append(members, m)
+			}
+		}
 	}
 	var types []Member
 	for name, named := range scope.NamedTypes() {
@@ -580,8 +601,8 @@ func receiverName(scope dang.TypeScope) string {
 
 // methodScope returns the scope holding the members of values of type t, or
 // nil for a type without any, such as a function's. A list's or map's are shown
-// as List and Map declare them, which is what documents them: `List.sum[a:
-// Numeric]: a`, whatever this one holds.
+// as List and Map declare them, which is what documents them: `List[a:
+// Numeric!].sum: a`, whatever this one holds.
 func methodScope(t hm.Type) dang.TypeScope {
 	scope, _ := unwrapNonNull(t).(dang.TypeScope)
 	if mod, ok := scope.(*dang.Type); ok && mod.Kind == dang.CollectionKind {
@@ -716,6 +737,13 @@ func bindingMember(scope dang.TypeScope, name string, scheme *hm.Scheme) (Member
 	return m, true
 }
 
+// conditionalMember describes a member only some instances of its type have.
+func conditionalMember(c dang.ConditionalMember) (Member, bool) {
+	m, ok := bindingMember(c.Scope, c.Name, c.Scheme)
+	m.Requires = c.Requires
+	return m, ok
+}
+
 // namedTypeMember describes a named type.
 func namedTypeMember(name string, named dang.TypeScope) Member {
 	m := Member{
@@ -770,6 +798,7 @@ func enrichFromDef(m *Member, def dang.BuiltinDef) {
 		m.Deprecated = def.Deprecated
 	}
 	m.Replacement = def.Replacement
+	m.Requires = def.Requires()
 	m.Example = def.Example
 	for _, p := range def.ParamTypes {
 		if p.DefaultValue == nil {

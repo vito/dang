@@ -1,0 +1,225 @@
+16 inference errors:
+
+Error 1:
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[a] is not: a may stand for a type that won't do; declare it `[a: Numeric!]`
+  [2m[34m--> errors/extend_type_unmet.dang:11:14[0m
+ [2m    |[0m
+ [2m  9 | [0m
+ [2m 10 |   # Not every bag has a sum.[0m
+ [2m[34m[1m 11 | [0m  total: a { sum }
+[2m                    [31m^^^[0m
+ [2m 12 | [0m
+ [2m 13 |   selfTotal: a { self.sum }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[a] is not: a may stand for a type that won't do; declare it `[a: Numeric!]`
+  [2m[34m--> errors/extend_type_unmet.dang:13:18[0m
+ [2m    |[0m
+ [2m 11 |   total: a { sum }[0m
+ [2m 12 | [0m
+ [2m[34m[1m 13 | [0m  selfTotal: a { self.sum }
+[2m                        [31m^^^^^^^^[0m
+ [2m 14 | }[0m
+ [2m 15 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[a!] is not: a may stand for a type that won't do; its declaration must ask for Numeric
+  [2m[34m--> errors/extend_type_unmet.dang:20:20[0m
+ [2m    |[0m
+ [2m 18 | [0m
+ [2m 19 |   # Nor every ordered one.[0m
+ [2m[34m[1m 20 | [0m  sumOfSorted: a { sort.sum }
+[2m                          [31m^^^^^^^^[0m
+ [2m 21 | }[0m
+ [2m 22 | [0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[Int] is not: Int may be null
+  [2m[34m--> errors/extend_type_unmet.dang:41:12[0m
+ [2m    |[0m
+ [2m 39 | [0m
+ [2m 40 | # References, and selections, are like calls.[0m
+ [2m[34m[1m 41 | [0mlet ref = &maybes.sum
+[2m                  [31m^^^^^^^^^^[0m
+ [2m 42 | maybes.{{sum}}[0m
+ [2m 43 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[a] is not: a may stand for a type that won't do; declare it `[a: Numeric!]`
+  [2m[34m--> errors/extend_type_unmet.dang:45:27[0m
+ [2m    |[0m
+ [2m 43 | [0m
+ [2m 44 | # Generic code has what its own parameters' declarations ask for.[0m
+ [2m[34m[1m 45 | [0mplain[a](b: Bag[a]!): a { b.sum }
+[2m                                 [31m^^^^^[0m
+ [2m 46 | [0m
+ [2m 47 | nullable[a: Numeric](b: Bag[a]!): a { b.sum }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[a] is not: a may stand for a type that won't do; declare it `[a: Numeric!]`
+  [2m[34m--> errors/extend_type_unmet.dang:47:39[0m
+ [2m    |[0m
+ [2m 45 | plain[a](b: Bag[a]!): a { b.sum }[0m
+ [2m 46 | [0m
+ [2m[34m[1m 47 | [0mnullable[a: Numeric](b: Bag[a]!): a { b.sum }
+[2m                                             [31m^^^^^[0m
+ [2m 48 | [0m
+ [2m 49 | nonNull[a!](b: Bag[a]!): a { b.sum }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[a!] is not: a may stand for a type that won't do; its declaration must ask for Numeric
+  [2m[34m--> errors/extend_type_unmet.dang:49:30[0m
+ [2m    |[0m
+ [2m 47 | nullable[a: Numeric](b: Bag[a]!): a { b.sum }[0m
+ [2m 48 | [0m
+ [2m[34m[1m 49 | [0mnonNull[a!](b: Bag[a]!): a { b.sum }
+[2m                                    [31m^^^^^[0m
+ [2m 50 | [0m
+ [2m 51 | unordered[a](b: Bag[a!]!): Bag[a!]! { b.sort }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m "sort" is declared for Bag[a: Ordered!], which Bag[a!] is not: a may stand for a type that won't do; its declaration must ask for Ordered
+  [2m[34m--> errors/extend_type_unmet.dang:51:39[0m
+ [2m    |[0m
+ [2m 49 | nonNull[a!](b: Bag[a]!): a { b.sum }[0m
+ [2m 50 | [0m
+ [2m[34m[1m 51 | [0munordered[a](b: Bag[a!]!): Bag[a!]! { b.sort }
+[2m                                             [31m^^^^^^[0m
+ [2m 52 | [0m
+ [2m 53 | enough[a: Numeric!](b: Bag[a]!): a { b.sum }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m "sort" is declared for Bag[a: Ordered!], which Bag[User!] is not: User! has no order; Ordered types are Int!, Float!, String!, Boolean!, enums, scalars, and lists and {{ }} records of those
+  [2m[34m--> errors/extend_type_unmet.dang:31:1[0m
+ [2m    |[0m
+ [2m 29 | }[0m
+ [2m 30 | [0m
+ [2m[34m[1m 31 | [0mBag([User("Ann")]).sort
+[2m       [31m^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 32 | Bag(["x"]).sum[0m
+ [2m 33 | [0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[String!] is not: String! is not a number; Numeric types are Int! and Float!
+  [2m[34m--> errors/extend_type_unmet.dang:32:1[0m
+ [2m    |[0m
+ [2m 30 | [0m
+ [2m 31 | Bag([User("Ann")]).sort[0m
+ [2m[34m[1m 32 | [0mBag(["x"]).sum
+[2m       [31m^^^^^^^^^^^^^^[0m
+ [2m 33 | [0m
+ [2m 34 | # May be null, though none is.[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[Int] is not: Int may be null
+  [2m[34m--> errors/extend_type_unmet.dang:36:1[0m
+ [2m    |[0m
+ [2m 34 | # May be null, though none is.[0m
+ [2m 35 | let maybes: Bag[Int]! = Bag([1, 2])[0m
+ [2m[34m[1m 36 | [0mmaybes.sum
+[2m       [31m^^^^^^^^^^[0m
+ [2m 37 | maybes.sort[0m
+ [2m 38 | maybes.all[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m "sort" is declared for Bag[a: Ordered!], which Bag[Int] is not: Int may be null
+  [2m[34m--> errors/extend_type_unmet.dang:37:1[0m
+ [2m    |[0m
+ [2m 35 | let maybes: Bag[Int]! = Bag([1, 2])[0m
+ [2m 36 | maybes.sum[0m
+ [2m[34m[1m 37 | [0mmaybes.sort
+[2m       [31m^^^^^^^^^^^[0m
+ [2m 38 | maybes.all[0m
+ [2m 39 | [0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m "all" is declared for Bag[a!], which Bag[Int] is not: Int may be null
+  [2m[34m--> errors/extend_type_unmet.dang:38:1[0m
+ [2m    |[0m
+ [2m 36 | maybes.sum[0m
+ [2m 37 | maybes.sort[0m
+ [2m[34m[1m 38 | [0mmaybes.all
+[2m       [31m^^^^^^^^^^[0m
+ [2m 39 | [0m
+ [2m 40 | # References, and selections, are like calls.[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[Int] is not: Int may be null
+  [2m[34m--> errors/extend_type_unmet.dang:42:10[0m
+ [2m    |[0m
+ [2m 40 | # References, and selections, are like calls.[0m
+ [2m 41 | let ref = &maybes.sum[0m
+ [2m[34m[1m 42 | [0mmaybes.{{sum}}
+[2m                [31m^^^[0m
+ [2m 43 | [0m
+ [2m 44 | # Generic code has what its own parameters' declarations ask for.[0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m cannot use Bag[String!]! as Bag[a!]!: its type argument a is String!, which won't do for `a: Numeric`: it is not a number; Numeric types are Int! and Float!
+  [2m[34m--> errors/extend_type_unmet.dang:55:8[0m
+ [2m    |[0m
+ [2m 53 | enough[a: Numeric!](b: Bag[a]!): a { b.sum }[0m
+ [2m 54 | [0m
+ [2m[34m[1m 55 | [0menough(Bag(["x"]))
+[2m              [31m^^^^^^^^^^[0m
+ [2m 56 | enough(maybes)[0m
+ [2m 57 | [0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m cannot use Bag[Int]! as Bag[a!]!: its type argument a is Int, which is no a!, and Bag is covariant in a: only a! or a subtype of it will do
+  [2m[34m--> errors/extend_type_unmet.dang:56:8[0m
+ [2m    |[0m
+ [2m 54 | [0m
+ [2m 55 | enough(Bag(["x"]))[0m
+ [2m[34m[1m 56 | [0menough(maybes)
+[2m              [31m^^^^^^[0m
+ [2m 57 | [0m
+ [2m 58 | # What a bag's use settles, it settles for good.[0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[String!] is not: String! is not a number; Numeric types are Int! and Float!
+  [2m[34m--> errors/extend_type_unmet.dang:60:1[0m
+ [2m    |[0m
+ [2m 58 | # What a bag's use settles, it settles for good.[0m
+ [2m 59 | let open = Bag([])[0m
+ [2m[34m[1m 60 | [0mopen.sum
+[2m       [31m^^^^^^^^[0m
+ [2m 61 | let words: Bag[String!]! = open[0m
+ [2m 62 | [0m
+ [2m    |[0m
+

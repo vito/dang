@@ -2,7 +2,6 @@ package dang
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"math/big"
 	"slices"
@@ -103,32 +102,6 @@ func unorderedVar(c *BuiltinConstraint, tv hm.TypeVariable, nonNull bool, what s
 		return fmt.Sprintf("%s is of the generic type %s, which may be null; write %s! for its non-null values", what, name, written)
 	}
 	return ""
-}
-
-// boundedElems checks the receiver of a list method that bounds its
-// receiver's type parameter (sort's, by Ordered): the method takes its
-// receiver as `[a!]!`, so the elements must satisfy each bound and be
-// non-null. Elements whose type isn't known yet are bounded instead, for
-// good when they are a binding's, and returned so: the method's type then
-// carries the bounds.
-func boundedElems(def BuiltinDef, elemType hm.Type) (hm.Type, error) {
-	for _, c := range def.receiver.Bounds() {
-		subs, err := hm.Require(c, elemType)
-		if err == nil {
-			err = hm.CommitWeak(subs)
-		}
-		if err != nil {
-			var ce hm.ConstraintError
-			if errors.As(err, &ce) {
-				return nil, fmt.Errorf("cannot %s a list of %s: %s", def.Name, elemType, ce.Why)
-			}
-			return nil, err
-		}
-		if len(subs) > 0 {
-			elemType = elemType.Apply(subs).(hm.Type)
-		}
-	}
-	return elemType, nil
 }
 
 // sortStable returns elems ordered by their keys (keys[i] is elems[i]'s),

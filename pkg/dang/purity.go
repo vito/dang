@@ -94,6 +94,12 @@ func resolveBinding(env hm.Env, name string) TypeScope {
 		if _, ok := e.vars[name]; ok && !e.narrowed[name] {
 			return e
 		}
+		if e.extends != nil {
+			if frame := e.extends.declaring(name); frame != nil {
+				return frame
+			}
+			return nil
+		}
 		if e.Parent != nil {
 			return resolveBinding(e.Parent, name)
 		}

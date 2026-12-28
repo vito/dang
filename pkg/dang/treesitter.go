@@ -131,6 +131,8 @@ var tsInlinedRules = map[string]bool{
 	"TripleQuotePart":         true,
 	"QuotePart":               true,
 	"TypeRef":                 true,
+	"TypeParamRequires":       true,
+	"TypeBound":               true,
 }
 
 func tsGrammarRule(name string) *rule {
@@ -199,11 +201,11 @@ func tsInlineRule(name string, prec int) *treesitter.Rule {
 }
 
 var tsRulePatches = map[treesitter.RuleName]func(treesitter.Rule) treesitter.Rule{
-	treesitter.Name("Sep"):                  patchSepAutomaticNewline,
-	treesitter.Name("FormSep"):              patchSepAutomaticNewline,
-	treesitter.Name("ArgType"):              patchArgTypeDocstringSep,
-	treesitter.Name("Conditional"):          patchPrecRight,
-	treesitter.Name("DirectiveApplication"): patchDirectiveScopeAsId,
+	treesitter.Name("Sep"):                      patchSepAutomaticNewline,
+	treesitter.Name("FormSep"):                  patchSepAutomaticNewline,
+	treesitter.Name("ArgType"):                  patchArgTypeDocstringSep,
+	treesitter.Name("Conditional"):              patchPrecRight,
+	treesitter.Name("DirectiveApplication"):     patchDirectiveScopeAsId,
 	treesitter.Name("TypeAndBlockField"):        patchTypeParamsName,
 	treesitter.Name("TypeAndArgsAndBlockField"): patchTypeParamsName,
 	treesitter.Name("DocString"):                patchDocStringShape,

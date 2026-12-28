@@ -56,7 +56,7 @@ func fixedMethodWhy(owner *Type, name string, method *FunDecl) string {
 	if method == nil || owner.Kind != ObjectKind || owner.IsMeta() {
 		return why
 	}
-	if scheme, ok := owner.LocalSchemeOf(name); ok {
+	if scheme, _, _ := owner.declaredMember(name); scheme != nil {
 		t, _ := scheme.Type()
 		for tv := range t.FreeTypeVar() {
 			if !tv.IsRigid() && !tv.IsWeak() {
