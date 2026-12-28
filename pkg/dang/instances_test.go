@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/vito/dang/v2/pkg/hm"
 )
 
 const instancePets = `
@@ -103,6 +104,48 @@ case (b) {
 			require.NoError(t, err)
 			require.Equal(t, StringValue{Val: tc.want}, got)
 		})
+	}
+}
+
+// A host says what the value it builds is by giving the instance for its type.
+func TestHostMadeInstanceOfAType(t *testing.T) {
+	ctx, scope, node := prepareScopeChainProgram(t, instancePets+`
+let b: Box[Int]! = Box(1)
+[
+  case (b) {
+    n: Box[Int!]! => "Int!"
+    n: Box[Int]! => "Int"
+    else => "neither"
+  },
+  case (b.filled(null)) {
+    n: Box[Int!]! => "Int!"
+    else => "Int"
+  },
+]
+`)
+	generic := hostBox(t, scope, NullValue{}).Mod.(*Type)
+	for _, tc := range []struct {
+		arg  hm.Type
+		want string
+	}{
+		{arg: NonNull(IntType), want: "Int!"},
+		{arg: IntType, want: "Int"},
+	} {
+		obj := NewObject(generic.Instantiate([]hm.Type{tc.arg}))
+		require.Same(t, generic, obj.Mod)
+		obj.Bind("item", IntValue{Val: 1}, PublicVisibility)
+		ctor, _, err := scope.Lookup(ctx, "Box")
+		require.NoError(t, err)
+		body := CreateOverlayValueScope(obj, ctor.(*ConstructorFunction).Closure)
+		body.EnterSelf(obj)
+		_, err = EvaluateFormsWithPhases(ctx, ctor.(*ConstructorFunction).ObjectBodyForms, body)
+		require.NoError(t, err)
+		scope.Bind("b", obj, PrivateVisibility)
+
+		got, err := EvalNode(ctx, scope, node)
+		require.NoError(t, err)
+		require.True(t, valuesEqual(obj, hostBox(t, scope, IntValue{Val: 1})))
+		require.Equal(t, []Value{StringValue{Val: tc.want}, StringValue{Val: "Int"}}, got.(ListValue).Elements)
 	}
 }
 

@@ -773,8 +773,9 @@ read it, and it is fixed once the object is shared.
 
 - **Set** by `ConstructorFunction.Call` from the constructor's view, so any
   route to a constructor (name, function value, block field, decode) has it.
-  Nil means nobody said (a host built it, the call decided nothing). Never
-  fill it in from field values.
+  A host says it by giving `NewObject` the instance (`Box[Int!]`). Nil means
+  nobody said (a host gave the bare generic type, the call decided nothing).
+  Never fill it in from field values.
 - **Kept** by anything that only passes, widens or copies the object.
 - **Changed** by a field write only, to the writer's static type
   (`pathWriter`'s `on`, `DynamicScope.writtenAs` for `self`): the new field

@@ -2689,16 +2689,25 @@ func (m *Object) nextFrame(cell *DynamicScope) (*Object, bool) {
 	return m.Parent, false
 }
 
-// NewObject creates a new Object with an empty values map
+// NewObject creates a new Object with an empty values map. A host that builds a
+// value of a generic type gives the instance it is of (`Box[Int!]`), as its
+// constructor would; one that gives only the generic type makes a value that
+// doesn't say.
 func NewObject(mod TypeScope) *Object {
 	// An instance ends up binding every member its type declares, so size
 	// its maps for them up front rather than growing them one by one.
 	var size int
-	if t, ok := mod.(*Type); ok {
+	var inst *Type
+	if t, ok := mod.(*Type); ok && t != nil {
+		if t.origin != nil {
+			inst, t = t, t.origin
+			mod = t
+		}
 		size = len(t.vars)
 	}
 	return &Object{
 		Mod:          mod,
+		inst:         inst,
 		Values:       make(map[string]Value, size),
 		Visibilities: make(map[string]Visibility, size),
 		Parent:       nil,

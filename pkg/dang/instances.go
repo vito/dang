@@ -13,7 +13,8 @@ import (
 // Box[Animal!] was expected is a Box[Animal!].
 //
 //   - Its constructor makes it (ConstructorFunction.instanceBuilt), called by
-//     name, through a function value or by a decode.
+//     name, through a function value or by a decode. A host says which it is
+//     making in the type it gives NewObject.
 //   - Typing it as something wider doesn't change it: it is the same value.
 //   - Writing a field makes a copy, of the type the writer has for the value
 //     (pathWriter, DynamicScope.writtenAs). That is the type the new field was
