@@ -173,11 +173,7 @@ func schemaObjectModule(t hm.Type) *Type {
 	switch tt := t.(type) {
 	case hm.NonNullType:
 		return schemaObjectModule(tt.Type)
-	case ListType:
-		return schemaObjectModule(tt.Type)
 	case GraphQLListType:
-		return schemaObjectModule(tt.Type)
-	case MapType:
 		return schemaObjectModule(tt.Type)
 	case *hm.UnionType:
 		for _, opt := range tt.Options {
@@ -186,6 +182,9 @@ func schemaObjectModule(t hm.Type) *Type {
 			}
 		}
 	case *Type:
+		if elem, ok := collectionElem(tt); ok {
+			return schemaObjectModule(elem)
+		}
 		mod := tt
 		if mod.Canonical != nil {
 			mod = mod.Canonical

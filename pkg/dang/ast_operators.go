@@ -208,7 +208,7 @@ func checkDecodedComparison(left Node, lt hm.Type, right Node, rt hm.Type) error
 // doesn't fit.
 func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt, want hm.Type) (hm.Type, error) {
 	join := func(l, r hm.Type) (hm.Type, bool) {
-		if _, ok := listElem(want); ok && concreteHint(want) {
+		if _, ok := ListElem(want); ok && concreteHint(want) {
 			return nil, false
 		}
 		return b.joinListTypes(l, r)
@@ -297,8 +297,8 @@ func (b *BinaryOperator) resolveOperands(env hm.Env, lt, rt, want hm.Type) (hm.T
 			if joined, ok := join(lb, rb); ok {
 				return joined, nil
 			}
-			if le, ok := listElem(lb); ok {
-				if re, ok := listElem(rb); ok {
+			if le, ok := ListElem(lb); ok {
+				if re, ok := ListElem(rb); ok {
 					if hint := annotateListHint(le, re); hint != "" {
 						return nil, fmt.Errorf("%w%s", err, hint)
 					}
@@ -341,7 +341,7 @@ func (b *BinaryOperator) fitExpectedList(want, lt, rt hm.Type) (hm.Type, bool) {
 		return nil, false
 	}
 	inner, _ := stripNonNull(want)
-	if _, ok := inner.(ListType); !ok {
+	if _, ok := ListElem(inner); !ok {
 		return nil, false
 	}
 	want = hm.NonNullType{Type: inner}
@@ -366,19 +366,19 @@ func (b *BinaryOperator) fitExpectedList(want, lt, rt hm.Type) (hm.Type, bool) {
 // joinListTypes returns the non-null list of the least element type taking
 // the elements of both lists l and r (see hm.MergeTypes).
 func (b *BinaryOperator) joinListTypes(l, r hm.Type) (hm.Type, bool) {
-	ll, ok := l.(ListType)
+	le, ok := elemOf(ListTypeModule, l)
 	if !ok {
 		return nil, false
 	}
-	rl, ok := r.(ListType)
+	re, ok := elemOf(ListTypeModule, r)
 	if !ok {
 		return nil, false
 	}
-	merged, subs, err := hm.MergeTypes(ll.Type, rl.Type)
+	merged, subs, err := hm.MergeTypes(le, re)
 	if err != nil {
 		return nil, false
 	}
-	t := hm.NonNullType{Type: ListType{merged}}
+	t := hm.NonNullType{Type: ListOf(merged)}
 	b.leftAs = mergeHandoff(applied(hm.NonNullType{Type: l}, subs), t)
 	b.rightAs = mergeHandoff(applied(hm.NonNullType{Type: r}, subs), t)
 	return t, true
@@ -572,12 +572,11 @@ func (b *BinaryOperator) nullableOperandError(env hm.Env, operand Node, t hm.Typ
 func isNumeric(t hm.Type) bool { return t == IntType || t == FloatType }
 
 func isList(t hm.Type) bool {
-	switch t.(type) {
-	case ListType, GraphQLListType:
+	if _, ok := t.(GraphQLListType); ok {
 		return true
-	default:
-		return false
 	}
+	_, ok := elemOf(ListTypeModule, t)
+	return ok
 }
 
 func hasFreeVar(t hm.Type) bool { return len(t.FreeTypeVar()) > 0 }
@@ -661,16 +660,10 @@ func typesComparable(a, b hm.Type) bool {
 	if isNumeric(a) && isNumeric(b) {
 		return true
 	}
-	switch at := a.(type) {
-	case ListType:
-		if bt, ok := b.(ListType); ok {
-			return typesComparable(at.Type, bt.Type)
-		}
-	case MapType:
-		if bt, ok := b.(MapType); ok {
-			return typesComparable(at.Type, bt.Type)
-		}
-	case GraphQLListType:
+	if ae, be, ok := collectionElems(a, b); ok {
+		return typesComparable(ae, be)
+	}
+	if at, ok := a.(GraphQLListType); ok {
 		if bt, ok := b.(GraphQLListType); ok {
 			return typesComparable(at.Type, bt.Type)
 		}

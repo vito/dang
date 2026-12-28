@@ -372,36 +372,19 @@ type MethodBuilder struct {
 // what its receiver holds as listVar or mapVar, which only this package can
 // name: TypeVar('a') is a variable of the method's own.
 func Method(receiverType *Type, name string) *MethodBuilder {
-	return &MethodBuilder{
+	b := &MethodBuilder{
 		def: BuiltinDef{
 			Name:         name,
 			IsMethod:     true,
 			ReceiverType: receiverType,
-			receiver:     collectionParams[receiverType],
 			ParamTypes:   []ParamDef{},
 		},
 	}
-}
-
-// listVar and mapVar are the type parameters of List and Map, as the `a`
-// of `type Box[a]` is Box's: what a method's signature writes for its
-// receiver's elements (or values). Each is a variable of its own that prints
-// as `a`, so that any other variable a signature writes, whatever its letter,
-// is the method's, picked by each call (see BuiltinDef.instantiate).
-var (
-	listVar = hm.Freshen('a')
-	mapVar  = hm.Freshen('a')
-
-	collectionParams = map[*Type]hm.TypeVariable{
-		ListTypeModule: listVar,
-		MapTypeModule:  mapVar,
+	if receiverType.IsGeneric() {
+		b.def.receiver = receiverType.typeParams[0]
 	}
-
-	// orderedListVar and numericListVar are listVar for the methods that bound it
-	// (see MethodBuilder.receiver).
-	orderedListVar = hm.Bound(listVar, orderedConstraint.Constraint)
-	numericListVar = hm.Bound(listVar, numericConstraint.Constraint)
-)
+	return b
+}
 
 // receiver says that the method bounds its receiver's type parameter, like
 // `sort[a: Ordered]`: its signature writes the elements as elem, and takes
@@ -593,17 +576,6 @@ func (def BuiltinDef) requiredVarParams() map[string]bool {
 	return out
 }
 
-// instantiate returns the signature of a List or Map method for a receiver of
-// elem, with new variables for the method's own (reduce's accumulator `b`),
-// as each use of a generic member has. Both are one substitution, so a
-// variable elem holds is never taken for one of the method's.
-func (def BuiltinDef) instantiate(elem hm.Type) *hm.FunctionType {
-	sig := createFunctionTypeFromDef(def)
-	subs := freshenSubs(sig.FreeTypeVar())
-	subs.Add(def.receiver, elem)
-	return sig.Apply(subs).(*hm.FunctionType)
-}
-
 type builtinRegistry struct {
 	functions []BuiltinDef
 
@@ -678,9 +650,10 @@ func (r *builtinRegistry) register(def BuiltinDef) {
 	}
 }
 
-// LookupMethod finds a method for a given receiver type.
+// LookupMethod finds a method for a given receiver type. An instance of a
+// generic type ([Int!]) has its origin's (List's).
 func LookupMethod(receiverType *Type, methodName string) (BuiltinDef, bool) {
-	methods, ok := builtins.methodByName[receiverType]
+	methods, ok := builtins.methodByName[receiverType.Origin()]
 	if !ok {
 		return BuiltinDef{}, false
 	}
@@ -754,9 +727,10 @@ func IsInternalName(name string) bool {
 	return strings.HasPrefix(name, "$")
 }
 
-// ForEachMethod iterates over methods for a specific receiver type.
+// ForEachMethod iterates over methods for a specific receiver type, or for the
+// generic type it is an instance of.
 func ForEachMethod(receiverType *Type, fn func(BuiltinDef)) {
-	for _, def := range builtins.methods[receiverType] {
+	for _, def := range builtins.methods[receiverType.Origin()] {
 		fn(def)
 	}
 }
@@ -832,7 +806,7 @@ func DefineEnum(parent *Type, name string, values ...string) *Type {
 		enum.Add(v, hm.NewScheme(nil, NonNull(enum)))
 		enum.SetVisibility(v, PublicVisibility)
 	}
-	valuesScheme := hm.NewScheme(nil, NonNull(ListType{NonNull(enum)}))
+	valuesScheme := hm.NewScheme(nil, NonNull(ListOf(NonNull(enum))))
 	enum.Add("values", valuesScheme)
 	enum.SetVisibility("values", PublicVisibility)
 
@@ -880,16 +854,6 @@ func NonNull(t hm.Type) hm.Type {
 // hm.NullableFunctionType, which can't be called until narrowed.
 func Nullable(t hm.Type) hm.Type {
 	return hm.MakeNullable(t)
-}
-
-// ListOf creates a list type
-func ListOf(t hm.Type) hm.Type {
-	return ListType{Type: t}
-}
-
-// MapOf creates a string-keyed map type with the given value type
-func MapOf(t hm.Type) hm.Type {
-	return MapType{Type: t}
 }
 
 // Optional returns a nullable type with a default value

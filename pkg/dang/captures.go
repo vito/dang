@@ -144,8 +144,8 @@ func checkPatternCaptures(pattern hm.Type, operands []hm.Type) error {
 	if elem, ok := listElementTarget(pattern); ok {
 		return checkElementPatternCaptures(elem, operands, listElementTarget)
 	}
-	if val, ok := mapValueTarget(pattern); ok {
-		return checkElementPatternCaptures(val, operands, mapValueTarget)
+	if val, ok := MapElem(pattern); ok {
+		return checkElementPatternCaptures(val, operands, MapElem)
 	}
 	pmod, ok := unwrapNonNull(pattern).(*Type)
 	if !ok {

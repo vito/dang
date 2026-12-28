@@ -332,17 +332,13 @@ func assignableDecoded(have, want hm.Type) bool {
 			return assignableDecoded(h.Type, w.Type)
 		}
 		return assignableDecoded(h.Type, want)
-	case ListType:
-		switch w := want.(type) {
-		case ListType:
-			return assignableDecoded(h.Type, w.Type)
-		case GraphQLListType:
-			return assignableDecoded(h.Type, w.Type)
-		}
-	case MapType:
-		if w, ok := want.(MapType); ok {
-			return assignableDecoded(h.Type, w.Type)
-		}
+	}
+	if he, we, ok := collectionElems(have, want); ok {
+		return assignableDecoded(he, we)
+	}
+	if w, ok := want.(GraphQLListType); ok {
+		he, ok := elemOf(ListTypeModule, have)
+		return ok && assignableDecoded(he, w.Type)
 	}
 	return false
 }
@@ -420,7 +416,7 @@ func checkDecodeTarget(env hm.Env, want hm.Type) error {
 		if elem, ok := listElementTarget(t); ok {
 			return walk(elem, via, required)
 		}
-		if val, ok := mapValueTarget(t); ok {
+		if val, ok := MapElem(t); ok {
 			return walk(val, via, required)
 		}
 		v, ok := t.(*Type)
@@ -529,10 +525,6 @@ func containsDecoded(t hm.Type) bool {
 		return true
 	case hm.NonNullType:
 		return containsDecoded(v.Type)
-	case ListType:
-		return containsDecoded(v.Type)
-	case MapType:
-		return containsDecoded(v.Type)
 	case *hm.UnionType:
 		for _, option := range v.Options {
 			if containsDecoded(option) {
@@ -540,6 +532,9 @@ func containsDecoded(t hm.Type) bool {
 			}
 		}
 	case *Type:
+		if elem, ok := collectionElem(v); ok {
+			return containsDecoded(elem)
+		}
 		// Anonymous records ({{...}}) compare structurally, field by field;
 		// named types compare by identity, never reaching their fields' data.
 		if v.Kind == ObjectKind && v.Named == "" {
@@ -566,23 +561,27 @@ func checkLiterals(value Node, want hm.Type) error {
 	switch t := want.(type) {
 	case hm.NonNullType:
 		return checkLiterals(value, t.Type)
-	case ListType:
-		if l, ok := value.(*List); ok {
-			for _, el := range l.Elements {
-				if err := checkLiterals(el, t.Type); err != nil {
-					return err
-				}
-			}
-		}
-	case MapType:
-		if m, ok := value.(*MapLiteral); ok {
-			for _, entry := range m.Entries {
-				if err := checkLiterals(entry.Value, t.Type); err != nil {
-					return err
-				}
-			}
-		}
 	case *Type:
+		if elem, ok := elemOf(ListTypeModule, t); ok {
+			if l, ok := value.(*List); ok {
+				for _, el := range l.Elements {
+					if err := checkLiterals(el, elem); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}
+		if elem, ok := elemOf(MapTypeModule, t); ok {
+			if m, ok := value.(*MapLiteral); ok {
+				for _, entry := range m.Entries {
+					if err := checkLiterals(entry.Value, elem); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}
 		hook := t.GoScalarHook()
 		if t.Kind != EnumKind && (t.Kind != ScalarKind || hook == nil) {
 			return nil
@@ -655,13 +654,12 @@ func containsDegradableScalar(t hm.Type) bool {
 	switch v := t.(type) {
 	case hm.NonNullType:
 		return containsDegradableScalar(v.Type)
-	case ListType:
-		return containsDegradableScalar(v.Type)
-	case MapType:
-		return containsDegradableScalar(v.Type)
 	case GraphQLListType:
 		return containsDegradableScalar(v.Type)
 	case *Type:
+		if elem, ok := collectionElem(v); ok {
+			return containsDegradableScalar(elem)
+		}
 		return isDegradableScalar(v)
 	default:
 		return false
@@ -680,13 +678,10 @@ func scalarCastable(have, want hm.Type) bool {
 	case hm.NonNullType:
 		h, ok := have.(hm.NonNullType)
 		return ok && scalarCastable(h.Type, w.Type)
-	case ListType:
-		h, ok := unwrapNonNull(have).(ListType)
-		return ok && scalarCastable(h.Type, w.Type)
-	case MapType:
-		h, ok := unwrapNonNull(have).(MapType)
-		return ok && scalarCastable(h.Type, w.Type)
 	case *Type:
+		if he, we, ok := collectionElems(unwrapNonNull(have), w); ok {
+			return scalarCastable(he, we)
+		}
 		h, ok := unwrapNonNull(have).(*Type)
 		return ok && isDegradableScalar(h) && isDegradableScalar(w)
 	}
@@ -731,7 +726,7 @@ func convertScalars(ctx context.Context, scope ValueScope, val Value, target hm.
 		}
 		return ListValue{Elements: elements, ElemType: v.ElemType}, nil
 	case MapValue:
-		valTarget, ok := mapValueTarget(target)
+		valTarget, ok := MapElem(target)
 		if !ok {
 			return val, nil
 		}
@@ -749,7 +744,8 @@ func convertScalars(ctx context.Context, scope ValueScope, val Value, target hm.
 }
 
 // sameOrigin returns the instances have and want are of one generic type, if
-// they are, and only their arguments can keep have from being want.
+// they are, and only their arguments can keep have from being want. Lists and
+// maps print as what they hold, which says as much without naming a parameter.
 func sameOrigin(have, want hm.Type) (h, w *Type, ok bool) {
 	if _, nonNull := want.(hm.NonNullType); nonNull {
 		if _, haveNonNull := have.(hm.NonNullType); !haveNonNull {
@@ -758,7 +754,7 @@ func sameOrigin(have, want hm.Type) (h, w *Type, ok bool) {
 	}
 	h, hok := unwrapNonNull(have).(*Type)
 	w, wok := unwrapNonNull(want).(*Type)
-	return h, w, hok && wok && h.origin != nil && h.origin == w.origin
+	return h, w, hok && wok && h.origin != nil && h.origin == w.origin && !h.isCollection()
 }
 
 // diagnoseAssignment expands an hm.Assignable failure into a detailed
@@ -915,15 +911,8 @@ func walkAssignment(have, want hm.Type) (haveMod, wantMod *Type, issues []string
 			return walkAssignment(haveNN.Type, wantNN.Type)
 		}
 	}
-	if haveLT, haveOk := have.(ListType); haveOk {
-		if wantLT, wantOk := want.(ListType); wantOk {
-			return walkAssignment(haveLT.Type, wantLT.Type)
-		}
-	}
-	if haveMT, haveOk := have.(MapType); haveOk {
-		if wantMT, wantOk := want.(MapType); wantOk {
-			return walkAssignment(haveMT.Type, wantMT.Type)
-		}
+	if he, we, ok := collectionElems(have, want); ok {
+		return walkAssignment(he, we)
 	}
 	if haveGLT, haveOk := have.(GraphQLListType); haveOk {
 		if wantGLT, wantOk := want.(GraphQLListType); wantOk {
@@ -931,7 +920,7 @@ func walkAssignment(have, want hm.Type) (haveMod, wantMod *Type, issues []string
 		}
 	}
 	hMod, hOk := have.(*Type)
-	if !hOk {
+	if !hOk || hMod.isCollection() {
 		return nil, nil, nil, false
 	}
 	if wMod, wOk := want.(*Type); wOk {
@@ -1246,7 +1235,7 @@ func materializeValue(ctx context.Context, scope ValueScope, val Value, target h
 		}
 		return ListValue{Elements: elements, ElemType: elemType}, nil
 	case MapValue:
-		valTarget, ok := mapValueTarget(target)
+		valTarget, ok := MapElem(target)
 		if !ok {
 			return val, nil
 		}
@@ -1391,7 +1380,7 @@ func materializeDecoded(ctx context.Context, scope ValueScope, raw any, target h
 		return ListValue{Elements: elements, ElemType: elemTarget}, nil
 	}
 
-	if valTarget, ok := mapValueTarget(target); ok {
+	if valTarget, ok := MapElem(target); ok {
 		obj, ok := raw.(map[string]any)
 		if !ok {
 			return nil, materializeDeferredError(path, "expected object, got %s", decodedKind(raw))
@@ -1835,22 +1824,10 @@ func parameterTypes(val Value) map[string]hm.Type {
 }
 
 func listElementTarget(target hm.Type) (hm.Type, bool) {
-	inner := unwrapNonNull(target)
-	switch list := inner.(type) {
-	case ListType:
+	if list, ok := unwrapNonNull(target).(GraphQLListType); ok {
 		return list.Type, true
-	case GraphQLListType:
-		return list.Type, true
-	default:
-		return nil, false
 	}
-}
-
-func mapValueTarget(target hm.Type) (hm.Type, bool) {
-	if m, ok := unwrapNonNull(target).(MapType); ok {
-		return m.Type, true
-	}
-	return nil, false
+	return ListElem(target)
 }
 
 func unwrapNonNull(target hm.Type) hm.Type {

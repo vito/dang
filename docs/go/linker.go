@@ -91,8 +91,8 @@ func stdlibLinks(source string) []linkSpan {
 
 // receiverKey resolves an inferred receiver type to the stdlib anchor key
 // (the registry type's name), mirroring the normalization Select.Infer
-// performs: unwrap non-null, special-case List/Map, then match registry
-// receivers and static modules by identity. Returns false for anything else —
+// performs: unwrap non-null, take a list or map for the generic type it is an
+// instance of, then match registry receivers and static modules by identity. Returns false for anything else —
 // user types, GraphQL objects, unresolved type variables.
 func receiverKey(receiverType hm.Type, method string, statics map[*dang.Type]map[string]bool) (string, bool) {
 	if receiverType == nil {
@@ -103,23 +103,11 @@ func receiverKey(receiverType hm.Type, method string, statics map[*dang.Type]map
 		t = nn.Type
 	}
 
-	switch t.(type) {
-	case dang.ListType:
-		if _, found := dang.LookupMethod(dang.ListTypeModule, method); found {
-			return dang.ListTypeModule.Named, true
-		}
-		return "", false
-	case dang.MapType:
-		if _, found := dang.LookupMethod(dang.MapTypeModule, method); found {
-			return dang.MapTypeModule.Named, true
-		}
-		return "", false
-	}
-
 	mod, ok := t.(*dang.Type)
 	if !ok {
 		return "", false
 	}
+	mod = mod.Origin()
 	for _, recv := range dang.MethodReceivers() {
 		if recv == mod {
 			if _, found := dang.LookupMethod(mod, method); found {

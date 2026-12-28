@@ -5,5 +5,5 @@ interface Picker {
 # The optional extra writes b!, making b nullable-only in this body, but
 # the interface's callers may pick a non-null b: its null is no b of theirs.
 type Sneaky implements Picker {
-  pick[b](x: b, extra: [b!] = null): b { null }
+  pick[b](x: b, extra: {{v: b!}} = null): b { null }
 }

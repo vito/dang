@@ -79,16 +79,13 @@ func decodedShapesMatch(a, b hm.Type) bool {
 	case bVar:
 		return isDecodedShape(a)
 	}
+	if ae, be, ok := collectionElems(a, b); ok {
+		return decodedShapesMatch(ae, be)
+	}
 	switch av := a.(type) {
 	case DecodedType:
 		_, ok := b.(DecodedType)
 		return ok
-	case ListType:
-		bv, ok := b.(ListType)
-		return ok && decodedShapesMatch(av.Type, bv.Type)
-	case MapType:
-		bv, ok := b.(MapType)
-		return ok && decodedShapesMatch(av.Type, bv.Type)
 	case *Type:
 		bv, ok := b.(*Type)
 		if !ok || av.Kind != ObjectKind || bv.Kind != ObjectKind || av.Named != "" || bv.Named != "" {

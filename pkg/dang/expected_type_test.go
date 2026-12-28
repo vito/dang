@@ -82,14 +82,14 @@ func TestExpectedTypeDirectiveMapsIDListArgumentToPlainList(t *testing.T) {
 	_, isGraphQLList := cachesArgNonNull.Type.(GraphQLListType)
 	require.False(t, isGraphQLList)
 
-	cachesList, ok := cachesArgNonNull.Type.(ListType)
+	cacheElem, ok := ListElem(cachesArgNonNull)
 	require.True(t, ok)
-	cacheElemNonNull, ok := cachesList.Type.(hm.NonNullType)
+	cacheElemNonNull, ok := cacheElem.(hm.NonNullType)
 	require.True(t, ok)
 	require.Equal(t, "CacheVolume", cacheElemNonNull.Type.Name())
 
 	cacheVolumeRet := requireFunctionReturnType(t, env, "cacheVolume")
-	objectList := hm.NonNullType{Type: ListType{Type: cacheVolumeRet}}
+	objectList := hm.NonNullType{Type: ListOf(cacheVolumeRet)}
 	_, err := hm.Assignable(objectList, cachesArgType)
 	require.NoError(t, err)
 }

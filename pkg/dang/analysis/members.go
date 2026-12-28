@@ -578,18 +578,16 @@ func receiverName(scope dang.TypeScope) string {
 	return scope.String()
 }
 
-// methodScope returns the scope holding the members of values of type t:
-// the type itself for a named type, or the builtin module of a list or map.
+// methodScope returns the scope holding the members of values of type t, or
+// nil for a type without any, such as a function's. A list's or map's are shown
+// as List and Map declare them, which is what documents them: `List.sum[a:
+// Numeric]: a`, whatever this one holds.
 func methodScope(t hm.Type) dang.TypeScope {
-	switch inner := unwrapNonNull(t).(type) {
-	case dang.ListType:
-		return dang.ListTypeModule
-	case dang.MapType:
-		return dang.MapTypeModule
-	case dang.TypeScope:
-		return inner
+	scope, _ := unwrapNonNull(t).(dang.TypeScope)
+	if mod, ok := scope.(*dang.Type); ok && mod.Kind == dang.CollectionKind {
+		return mod.Origin()
 	}
-	return nil
+	return scope
 }
 
 // lookupTypeName resolves a possibly qualified type name (e.g. "List",
@@ -605,9 +603,6 @@ func lookupTypeName(scope dang.TypeScope, name string) (dang.TypeScope, bool) {
 	for _, part := range parts {
 		next, ok := current.NamedType(part)
 		if !ok {
-			if len(parts) == 1 && part == "Map" {
-				return dang.MapTypeModule, true
-			}
 			return nil, false
 		}
 		current = next
@@ -960,12 +955,14 @@ func unwrapType(t hm.Type) hm.Type {
 		switch inner := t.(type) {
 		case hm.NonNullType:
 			t = inner.Type
-		case dang.ListType:
-			t = inner.Type
 		case dang.GraphQLListType:
 			t = inner.Type
 		default:
-			return t
+			elem, ok := dang.ListElem(t)
+			if !ok {
+				return t
+			}
+			t = elem
 		}
 	}
 }

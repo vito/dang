@@ -57,16 +57,12 @@ func whyUnordered(c *BuiltinConstraint, t hm.Type, what string, needs *[]hm.Need
 	if !nonNull {
 		return fmt.Sprintf("%s may be null; supply a default with ??", what)
 	}
-	switch it := inner.(type) {
-	case ListType:
-		return whyUnordered(c, it.Type, "an element", needs)
-	case *Type:
-		if it.IsMeta() {
-			break
-		}
+	if elem, ok := elemOf(ListTypeModule, inner); ok {
+		return whyUnordered(c, elem, "an element", needs)
+	}
+	if it, ok := inner.(*Type); ok && !it.IsMeta() {
 		switch {
-		case it.Kind == ScalarKind && it != ListTypeModule && it != MapTypeModule,
-			it.Kind == EnumKind:
+		case it.Kind == ScalarKind, it.Kind == EnumKind:
 			return ""
 		case it.Kind == ObjectKind && it.Named == "":
 			for name, scheme := range it.Bindings(PrivateVisibility) {

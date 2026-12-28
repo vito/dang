@@ -622,10 +622,10 @@ func holdsCode(t hm.Type) bool {
 	if _, ok := t.(DecodedType); ok {
 		return false
 	}
-	if elem, ok := listElem(t); ok {
+	if elem, ok := ListElem(t); ok {
 		return holdsCode(elem)
 	}
-	if val, ok := mapValue(t); ok {
+	if val, ok := MapElem(t); ok {
 		return holdsCode(val)
 	}
 	mod, ok := t.(*Type)

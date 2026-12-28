@@ -308,20 +308,20 @@ func collectExpectedTypes(value Node, want hm.Type, types map[Node]hm.Type) {
 	case *Addition:
 		// Concatenation: each operand is a list of the elements expected
 		// (and non-null, as + requires).
-		if lt, ok := inner.(ListType); ok {
-			collectExpectedTypes(v.Left, hm.NonNullType{Type: lt}, types)
-			collectExpectedTypes(v.Right, hm.NonNullType{Type: lt}, types)
+		if _, ok := ListElem(inner); ok {
+			collectExpectedTypes(v.Left, hm.NonNullType{Type: inner}, types)
+			collectExpectedTypes(v.Right, hm.NonNullType{Type: inner}, types)
 		}
 	case *List:
-		if lt, ok := inner.(ListType); ok {
+		if elem, ok := ListElem(inner); ok {
 			for _, el := range v.Elements {
-				collectExpectedTypes(el, lt.Type, types)
+				collectExpectedTypes(el, elem, types)
 			}
 		}
 	case *MapLiteral:
-		if mt, ok := inner.(MapType); ok {
+		if elem, ok := MapElem(inner); ok {
 			for _, entry := range v.Entries {
-				collectExpectedTypes(entry.Value, mt.Type, types)
+				collectExpectedTypes(entry.Value, elem, types)
 			}
 		}
 	case *ObjectLiteral:
@@ -364,6 +364,10 @@ func typeArgVars(t hm.Type) hm.TypeVarSet {
 		if t == nil || depth > 64 {
 			return
 		}
+		if elem, ok := collectionElem(t); ok {
+			walk(elem, depth+1)
+			return
+		}
 		if a, ok := t.(hm.Applied); ok {
 			if ctor, args := a.TypeConstructor(); ctor != nil {
 				for _, arg := range args {
@@ -377,11 +381,7 @@ func typeArgVars(t hm.Type) hm.TypeVarSet {
 		switch v := t.(type) {
 		case hm.NonNullType:
 			walk(v.Type, depth+1)
-		case ListType:
-			walk(v.Type, depth+1)
 		case GraphQLListType:
-			walk(v.Type, depth+1)
-		case MapType:
 			walk(v.Type, depth+1)
 		}
 	}
@@ -423,6 +423,6 @@ func baseType(t hm.Type) hm.Type {
 
 // isListType reports whether t is a list, non-null or not.
 func isListType(t hm.Type) bool {
-	_, ok := baseType(t).(ListType)
+	_, ok := ListElem(baseType(t))
 	return ok
 }

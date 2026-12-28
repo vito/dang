@@ -316,8 +316,8 @@ func handOff(ctx context.Context, val Value, from, to hm.Type) Value {
 		}
 		return retypeCallable(v, have, want)
 	case ListValue:
-		fromElem, ok := listElem(from)
-		toElem, toOk := listElem(to)
+		fromElem, ok := ListElem(from)
+		toElem, toOk := ListElem(to)
 		if !ok || !toOk || !holdsFnType(fromElem) {
 			return val
 		}
@@ -328,8 +328,8 @@ func handOff(ctx context.Context, val Value, from, to hm.Type) Value {
 		v.Elements = elements
 		return v
 	case MapValue:
-		fromVal, ok := mapValue(from)
-		toVal, toOk := mapValue(to)
+		fromVal, ok := MapElem(from)
+		toVal, toOk := MapElem(to)
 		if !ok || !toOk || !holdsFnType(fromVal) {
 			return val
 		}
@@ -352,10 +352,10 @@ func holdsFnType(t hm.Type) bool {
 	if fnTypeOf(t) != nil {
 		return true
 	}
-	if elem, ok := listElem(t); ok {
+	if elem, ok := ListElem(t); ok {
 		return holdsFnType(elem)
 	}
-	if val, ok := mapValue(t); ok {
+	if val, ok := MapElem(t); ok {
 		return holdsFnType(val)
 	}
 	return false

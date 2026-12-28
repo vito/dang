@@ -69,10 +69,10 @@ func collectUnionNotes(notes *strings.Builder, t hm.Type) {
 	switch tt := t.(type) {
 	case hm.NonNullType:
 		collectUnionNotes(notes, tt.Type)
-	case ListType:
-		collectUnionNotes(notes, tt.Type)
-	case MapType:
-		collectUnionNotes(notes, tt.Type)
+	case *Type:
+		if elem, ok := collectionElem(tt); ok {
+			collectUnionNotes(notes, elem)
+		}
 	case *hm.UnionType:
 		for i, opt := range tt.Options {
 			origin, ok := tt.OptionSource(i).(unionOrigin)

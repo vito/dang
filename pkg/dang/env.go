@@ -120,6 +120,8 @@ const (
 	InterfaceKind
 	UnionKind
 	InputKind
+	// CollectionKind is the kind of List and Map (see collections.go).
+	CollectionKind
 )
 
 func (k Kind) String() string {
@@ -136,6 +138,8 @@ func (k Kind) String() string {
 		return "union"
 	case InputKind:
 		return "input"
+	case CollectionKind:
+		return "collection"
 	default:
 		return "unknown"
 	}
@@ -161,7 +165,7 @@ func KindFromGraphQLKind(typeKind introspection.TypeKind) (Kind, error) {
 }
 
 // Type is a declared named type -- object, interface, scalar, enum, union,
-// or input, distinguished by Kind. It is deliberately one Kind-tagged struct
+// input, or collection, distinguished by Kind. It is deliberately one Kind-tagged struct
 // rather than a struct per kind, because every named type is uniformly a scope
 // (it implements TypeScope): it can carry value bindings and nested named
 // types. That uniformity is the point. A scalar like String having methods, an
@@ -378,6 +382,10 @@ type Type struct {
 	instances     *instanceTable
 	genericSupers []genericSuper
 	memberArgs    map[*Type][]hm.Type
+	// processWide marks a generic type's origin that belongs to no program,
+	// such as List, whose instances are therefore not interned: the table
+	// would keep every program's types that were ever its arguments.
+	processWide bool
 	// ctorVars are the flexible variables a generic type's constructor
 	// signature has for its parameters.
 	ctorVars []hm.TypeVariable
@@ -425,7 +433,7 @@ func gqlOutputTypeRefToTypeNode(mod TypeScope, ref *introspection.TypeRef, expec
 		if ref.OfType.IsComposite() {
 			return GraphQLListType{inner}, nil
 		}
-		return ListType{inner}, nil
+		return ListOf(inner), nil
 	case introspection.TypeKindNonNull:
 		inner, err := gqlOutputTypeRefToTypeNode(mod, ref.OfType, expectedType)
 		if err != nil {
@@ -461,7 +469,7 @@ func gqlInputTypeRefToTypeNode(mod TypeScope, ref *introspection.TypeRef, expect
 		if err != nil {
 			return nil, err
 		}
-		return ListType{inner}, nil
+		return ListOf(inner), nil
 	case introspection.TypeKindNonNull:
 		inner, err := gqlInputTypeRefToTypeNode(mod, ref.OfType, expectedType)
 		if err != nil {
@@ -498,6 +506,7 @@ func init() {
 	Prelude.AddObject("Float", FloatType)
 	Prelude.AddObject("Boolean", BooleanType)
 	Prelude.AddObject("List", ListTypeModule)
+	Prelude.AddObject("Map", MapTypeModule)
 
 	// Install regex types so user code can refer to them by name, and the
 	// Regexp(...) constructor value so a pattern can be built explicitly
@@ -531,7 +540,7 @@ func init() {
 	// GraphQLError additionally exposes the response path and extensions.
 	// extensions is the JSON-encoded extensions object ("{}" when absent),
 	// text to decode at whatever type the caller expects.
-	GraphQLErrorType.Add("path", hm.NewScheme(nil, NonNull(ListType{NonNull(StringType)})))
+	GraphQLErrorType.Add("path", hm.NewScheme(nil, NonNull(ListOf(NonNull(StringType)))))
 	GraphQLErrorType.SetVisibility("path", PublicVisibility)
 	GraphQLErrorType.Add("extensions", hm.NewScheme(nil, hm.NonNullType{Type: StringType}))
 	GraphQLErrorType.SetVisibility("extensions", PublicVisibility)
@@ -809,7 +818,7 @@ func TypeScopeFromSchema(name string, schema *introspection.Schema) (TypeScope, 
 				}
 			}
 			// Add the values() method that returns all enum values as a list
-			valuesType := hm.NewScheme(nil, NonNull(ListType{NonNull(install)}))
+			valuesType := hm.NewScheme(nil, NonNull(ListOf(NonNull(install))))
 			install.Add("values", valuesType)
 			install.SetVisibility("values", PublicVisibility)
 			if enumMod, ok := install.(*Type); ok {
@@ -1565,7 +1574,15 @@ func (e *Type) AsRecord() *RecordType {
 
 var _ hm.Type = (*Type)(nil)
 
-func (t *Type) Name() string                                  { return t.Named }
+// Name returns the type's name. A list or map has no other name than what it
+// is, `[Int!]`.
+func (t *Type) Name() string {
+	if t.isCollection() {
+		return t.String()
+	}
+	return t.Named
+}
+
 func (t *Type) Normalize(k, v hm.TypeVarSet) (hm.Type, error) { return t, nil }
 
 // Types returns an instance's type arguments, or an anonymous record's field
@@ -1596,6 +1613,11 @@ func (t *Type) TypeConstructor() (any, []hm.Type) {
 // types, which NonNullVars reads as they occur.
 func (t *Type) IsComposite() bool { return t.record }
 
+// CoercesArgs implements hm.ArgCoercible: a value handed to a slot converts
+// element by element when it is a list or a map (a ["RED"] given as [Color!]
+// holds Colors). An object is handed over as it is.
+func (t *Type) CoercesArgs() bool { return t.isCollection() }
+
 // ArgVariances implements hm.Variant: an instance varies with its
 // arguments as its origin declares. (A record's fields are invariant.)
 func (t *Type) ArgVariances() []hm.Variance { return t.Origin().variances }
@@ -1614,6 +1636,9 @@ func (t *Type) String() string {
 		args := make([]string, len(t.typeArgs))
 		for i, a := range t.typeArgs {
 			args[i] = a.String()
+		}
+		if t.origin == ListTypeModule {
+			return "[" + args[0] + "]"
 		}
 		return t.origin.String() + "[" + strings.Join(args, ", ") + "]"
 	}
@@ -1660,7 +1685,15 @@ func (t *Type) Eq(other hm.Type) bool {
 	if t.origin != nil || otherMod.origin != nil {
 		// Instances of one generic type with equal arguments are the same
 		// type, interned or not (a weak variable may have been bound since).
-		return t == otherMod || t.origin == otherMod.origin && typeArgsEq(t.typeArgs, otherMod.typeArgs)
+		if t == otherMod || t.origin != otherMod.origin {
+			return t == otherMod
+		}
+		if elem, otherElem, ok := collectionElems(t, otherMod); ok {
+			// Compared one way, as t and other are: both ways would
+			// double the work at every level of a nested list.
+			return elem.Eq(otherElem)
+		}
+		return typeArgsEq(t.typeArgs, otherMod.typeArgs)
 	}
 	if t.awaitsFields() || otherMod.awaitsFields() {
 		// Nothing says yet that another record, or a projection (see

@@ -126,22 +126,31 @@ assert {
 
 # a variable written a! stands for nullable types only, so its body may
 # produce null where a bare a is wanted
-firstOrNull[a](xs: [a!]!): a {
+orNothing[a](x: a!, keep: Boolean!): a {
+  if (keep) { x } else { null }
+}
+
+assert { orNothing(1, true) == 1 }
+assert { orNothing(1, false) == null }
+
+let nothing: Int = orNothing(1, false)
+assert { nothing == null }
+
+# but not one that is a list's element too, as with any generic type: there, what
+# may be null is an a?
+firstOrNull[a](xs: [a!]!): a? {
   if (xs.length > 0) { xs[0] } else { null }
 }
 
 assert { firstOrNull([1]) == 1 }
 assert { firstOrNull([] :: [Int!]!) == null }
 
-let noFirst: Int = firstOrNull([] :: [Int!]!)
-assert { noFirst == null }
-
-withNull[a](x: a!): [a]! { [x, null] }
+withNull[a](x: a!): [a?]! { [x, null] }
 
 let withNulls: [Int]! = withNull(1)
 assert { withNulls == [1, null] }
 
-headAndNull[a](xs: [a!]!): [a]! { [xs[0], null] }
+headAndNull[a](xs: [a!]!): [a?]! { [xs[0], null] }
 
 assert { headAndNull([2]) == [2, null] }
 
@@ -152,11 +161,11 @@ nullLocal[a](x: a!): a {
 
 assert { nullLocal(1) == null }
 
-orNull[a](xs: [a!]!): a { xs[0] ?? null }
+orNull[a](xs: [a!]!): a? { xs[0] ?? null }
 
 assert { orNull([3]) == 3 }
 
-maybeFirst[a](xs: [a!]!, c: Boolean!): a { if (c) { xs[0]! } }
+maybeFirst[a](xs: [a!]!, c: Boolean!): a? { if (c) { xs[0]! } }
 
 assert { maybeFirst([4], true) == 4 }
 assert { maybeFirst([4], false) == null }
@@ -171,18 +180,31 @@ assert { nonNullOr(6, 5) == 6 }
 
 # a generic method's own variable written b! is nullable-only too
 type Picker {
-  pickFirst[b](xs: [b!]!): b { xs[0] }
+  pickIf[b](x: b!, c: Boolean!): b { if (c) { x } }
 }
 
-assert { Picker.pickFirst([] :: [Int!]!) == null }
+assert { Picker.pickIf(1, false) == null }
 
 # an interface method whose variable is nullable-only, implemented alike
+interface Keeper {
+  keep[a](x: a!): a
+}
+
+type KeepsNone implements Keeper {
+  keep[b](x: b!): b { null }
+}
+
+let keeper: Keeper! = KeepsNone
+let noneKept: Int = keeper.keep(1)
+assert { noneKept == null }
+
+# and one that takes a list
 interface Firster {
-  first[a](xs: [a!]!): a
+  first[a](xs: [a!]!): a?
 }
 
 type ByIndex implements Firster {
-  first[b](xs: [b!]!): b { xs[0] }
+  first[b](xs: [b!]!): b? { xs[0] }
 }
 
 let firster: Firster! = ByIndex

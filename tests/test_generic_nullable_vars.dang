@@ -44,12 +44,19 @@ getChecked(m: Map[a], k: String!): a {
   v
 }
 
-# with the element written non-null, indexing gives a (nullable) `a`, and
-# callers' `a` is nullable
-firstOfNonNull(xs: [a!]!): a { xs[0] }
+# a list says what `a` is as any generic type does, so a result that may be null
+# is an `a?`, however the element is written
+firstOfNonNull(xs: [a!]!): a? { xs[0] }
 
 assert { firstOfNonNull([4]) == 4 }
 assert { firstOfNonNull([]) == null }
+
+# where only `a!` is written, callers' `a` is nullable
+keepIf(x: a!, keep: Boolean!): a { if (keep) { x } }
+
+let kept: Int = keepIf(4, true)
+assert { kept == 4 }
+assert { keepIf(4, false) == null }
 
 nonNull(x: a!): a! { x }
 
@@ -57,8 +64,9 @@ let three: Int! = nonNull(3)
 assert { three == 3 }
 
 # taken as a value, a function keeps that meaning
-let firstRef = &firstOfNonNull
-let fromRef: Int = firstRef([5])
+let keepRef = &keepIf
+let fromRef: Int = keepRef(5, true)
 assert { fromRef == 5 }
-assert { firstRef([]) == null }
+assert { keepRef(5, false) == null }
+assert { [&keepIf].map { g => g(6, true) } == [6] }
 assert { [&firstOfNonNull].map { g => g([6]) } == [6] }

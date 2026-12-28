@@ -41,15 +41,14 @@ func holdsTypeVars(t hm.Type) bool {
 		return true
 	case hm.NonNullType:
 		return holdsTypeVars(t.Type)
-	case ListType:
-		return holdsTypeVars(t.Type)
 	case GraphQLListType:
-		return holdsTypeVars(t.Type)
-	case MapType:
 		return holdsTypeVars(t.Type)
 	case *hm.UnionType:
 		return slices.ContainsFunc(t.Options, holdsTypeVars)
 	case *Type:
+		if elem, ok := collectionElem(t); ok {
+			return holdsTypeVars(elem)
+		}
 		if !isRecordModule(t) {
 			return false
 		}
@@ -81,7 +80,7 @@ func holdsNarrowed(t hm.Type) bool {
 	if elem, ok := listElementTarget(t); ok {
 		return holdsNarrowed(elem)
 	}
-	if val, ok := mapValueTarget(t); ok {
+	if val, ok := MapElem(t); ok {
 		return holdsNarrowed(val)
 	}
 	mod, ok := unwrapNonNull(t).(*Type)
@@ -163,16 +162,14 @@ func fits(have, want hm.Type, byOrigin bool) bool {
 	}
 	have, want = unwrapNonNull(have), unwrapNonNull(want)
 	switch w := want.(type) {
-	case ListType:
-		h, ok := have.(ListType)
-		return ok && fits(h.Type, w.Type, byOrigin)
 	case GraphQLListType:
 		h, ok := have.(GraphQLListType)
 		return ok && fits(h.Type, w.Type, byOrigin)
-	case MapType:
-		h, ok := have.(MapType)
-		return ok && fits(h.Type, w.Type, byOrigin)
 	case *Type:
+		if he, we, ok := collectionElems(have, w); ok {
+			// A list or map records what it holds, so not by origin.
+			return fits(he, we, byOrigin)
+		}
 		h, ok := have.(*Type)
 		return ok && moduleFitsVia(h, w, byOrigin, map[*Type]bool{})
 	}
@@ -309,13 +306,10 @@ func typesOverlap(pattern, operand hm.Type) bool {
 		return false
 	}
 	switch o := operand.(type) {
-	case ListType:
-		p, ok := pattern.(ListType)
-		return ok && typesOverlap(p.Type, o.Type)
-	case MapType:
-		p, ok := pattern.(MapType)
-		return ok && typesOverlap(p.Type, o.Type)
 	case *Type:
+		if pe, oe, ok := collectionElems(pattern, o); ok {
+			return typesOverlap(pe, oe)
+		}
 		p, ok := pattern.(*Type)
 		return ok && modulesOverlap(p, o)
 	}
@@ -414,9 +408,7 @@ func valueInhabits(val Value, t hm.Type, how matchMode) bool {
 	} else if isNull {
 		return true
 	}
-	switch want := t.(type) {
-	case ListType:
-		elem := want.Type
+	if elem, ok := elemOf(ListTypeModule, t); ok {
 		list, ok := val.(ListValue)
 		if !ok {
 			return false
@@ -429,19 +421,22 @@ func valueInhabits(val Value, t hm.Type, how matchMode) bool {
 			}
 			return true
 		})
-	case MapType:
+	}
+	if elem, ok := elemOf(MapTypeModule, t); ok {
 		m, ok := val.(MapValue)
 		if !ok {
 			return false
 		}
-		return recordedFits(m.ValType, want.Type, how, func() bool {
+		return recordedFits(m.ValType, elem, how, func() bool {
 			for _, k := range m.Keys {
-				if !valueInhabits(m.Entries[k], want.Type, how) {
+				if !valueInhabits(m.Entries[k], elem, how) {
 					return false
 				}
 			}
 			return true
 		})
+	}
+	switch want := t.(type) {
 	case DecodedType:
 		_, ok := val.(DeferredValue)
 		return ok
@@ -535,7 +530,7 @@ func recordedElemType(t hm.Type) hm.Type {
 	if elem, ok := listElementTarget(t); ok {
 		return elem
 	}
-	if val, ok := mapValueTarget(t); ok {
+	if val, ok := MapElem(t); ok {
 		return val
 	}
 	return nil

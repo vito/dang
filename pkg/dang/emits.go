@@ -278,7 +278,8 @@ func (sc *emitScope) unsaidError(el emitElem, want hm.Type) string {
 func emitKey(t hm.Type) (*Type, bool) {
 	t, _ = stripNonNull(t)
 	ty, ok := t.(*Type)
-	if !ok || ty.Named == "" {
+	if !ok || ty.Named == "" || ty.Kind == CollectionKind {
+		// A list or a map is told apart by what it holds, not as a family.
 		return nil, false
 	}
 	o := ty.Origin()

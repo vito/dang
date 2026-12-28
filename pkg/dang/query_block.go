@@ -897,20 +897,13 @@ func gqlIsLeaf(schema *introspection.Schema, name string) bool {
 // is data), through lists and nullability.
 func gqlChainType(t hm.Type) *Type {
 	for {
-		switch x := t.(type) {
-		case hm.NonNullType:
-			t = x.Type
-			continue
-		case GraphQLListType:
-			t = x.Type
-			continue
-		case ListType:
-			t = x.Type
-			continue
+		elem, ok := listElementTarget(t)
+		if !ok {
+			break
 		}
-		break
+		t = elem
 	}
-	tt, ok := t.(*Type)
+	tt, ok := unwrapNonNull(t).(*Type)
 	if !ok || tt.SourceSchema == nil || tt.Canonical != nil {
 		return nil
 	}

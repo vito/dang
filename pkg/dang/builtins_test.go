@@ -111,7 +111,7 @@ func TestCollectionMethodReceiverVariable(t *testing.T) {
 			}
 			subs.Add(tv, own)
 		}
-		receiver := hm.TypeVariable('b')
+		receiver := hm.Rigid(hm.Freshen('b'))
 		for _, c := range def.receiver.Bounds() {
 			receiver = hm.Bound(receiver, c)
 		}
@@ -131,7 +131,19 @@ func TestCollectionMethodReceiverVariable(t *testing.T) {
 		return def
 	}
 
-	for collection, param := range collectionParams {
+	// instantiate reads the signature for a receiver of elem, as selecting it
+	// from the collection does.
+	instantiate := func(def BuiltinDef, elem hm.Type) hm.Type {
+		sig := hm.NewScheme(nil, createFunctionTypeFromDef(def))
+		subs := hm.NewSubs()
+		subs.Add(def.receiver.Unbounded(), elem)
+		inst := def.ReceiverType.Instantiate([]hm.Type{elem})
+		got, _ := inst.nativeScheme(sig, subs).Type()
+		return got
+	}
+
+	for _, collection := range []*Type{ListTypeModule, MapTypeModule} {
+		param := collection.typeParams[0]
 		ForEachMethod(collection, func(def BuiltinDef) {
 			t.Run(collection.Named+"."+def.Name, func(t *testing.T) {
 				for tv := range createFunctionTypeFromDef(def).FreeTypeVar() {
@@ -147,8 +159,8 @@ func TestCollectionMethodReceiverVariable(t *testing.T) {
 					TypeVar('b'),
 					NonNull(ListOf(TypeVar('b'))),
 				} {
-					got := def.instantiate(elem)
-					if want := renamed(def).instantiate(elem); !hm.EqIgnoringIDs(got, want) {
+					got := instantiate(def, elem)
+					if want := instantiate(renamed(def), elem); !hm.EqIgnoringIDs(got, want) {
 						t.Errorf("for %s: %s, but %s with its variables renamed", elem, got, want)
 					}
 					for tv := range got.FreeTypeVar() {

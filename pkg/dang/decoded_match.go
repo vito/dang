@@ -79,7 +79,7 @@ func (m shapeMatcher) matches(raw any, target hm.Type) bool {
 		}
 		return true
 	}
-	if val, ok := mapValueTarget(target); ok {
+	if val, ok := MapElem(target); ok {
 		obj, ok := raw.(map[string]any)
 		if !ok {
 			return false

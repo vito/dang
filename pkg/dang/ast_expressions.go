@@ -824,8 +824,10 @@ func instantiateCallee(ft *hm.FunctionType) *hm.FunctionType {
 	}
 	// A variable the signature writes `a!` stands for nullable types only
 	// (its non-null form being `a!`), so the call's copy is a nullable one:
-	// `first(xs: [a!]!): a` may return null, which no use of its result
-	// can then take for an Int!.
+	// `find(x: a!): a` may return null, which no use of its result can
+	// then take for an Int!. (One written as a list's element too, or any
+	// other generic type's argument, stands for what that holds, null or
+	// not: see hm.NonNullVars.)
 	for tv := range hm.NonNullVars(ft) {
 		if fresh, ok := subs[tv]; ok {
 			subs[tv] = hm.Nullable(fresh)
@@ -839,8 +841,8 @@ func instantiateCallee(ft *hm.FunctionType) *hm.FunctionType {
 // copy of its flexible variables of its own, so that each use of it picks
 // its own types (`two(1, "s", f: &id, g: &id)`), and a variable its
 // signature writes `a!` stands for nullable types only, so its bare
-// occurrences are nullable, `a?`. Otherwise `let f = &first` with
-// `first(xs: [a!]!): a` would give `f([])` an `a` some use could take for
+// occurrences are nullable, `a?`. Otherwise `let f = &find` with
+// `find(x: a!): a` would give `f(1)` an `a` some use could take for
 // an Int!. Rigid variables are the enclosing body's own, already
 // nullable-only by its callers; weak ones are pinned as they are.
 func fnValueType(t hm.Type) hm.Type {
@@ -1782,71 +1784,9 @@ func importedModuleDeclarations(t TypeScope) *Type {
 	return declared
 }
 
-// nativeCollection returns the type holding the methods of a list or map of
-// type t, what it holds, and whether it may be null; a nil collection for a t
-// that is neither.
-func nativeCollection(t hm.Type) (collection *Type, elem hm.Type, nullable bool) {
-	inner, nonNull := stripNonNull(t)
-	switch c := inner.(type) {
-	case ListType:
-		return ListTypeModule, c.Type, !nonNull
-	case MapType:
-		return MapTypeModule, c.Type, !nonNull
-	}
-	return nil, nil, false
-}
-
-// inferCollectionMethod types the selection of a method of a list or a map
-// holding elem: its signature for that receiver, or the result when it is
-// auto-called.
-func (d *Select) inferCollectionMethod(ctx context.Context, env hm.Env, fresh hm.Fresher, collection *Type, elem hm.Type, nullable bool) (hm.Type, error) {
-	def, found := LookupMethod(collection, d.Field.Name)
-	if !found {
-		tv := fresh.Fresh()
-		d.SetInferredType(tv)
-		return tv, withSuggestions(fmt.Sprintf("%s does not have method %q", strings.ToLower(collection.Named), d.Field.Name), d.Field.Name, builtinMethodNames(collection))
-	}
-	d.discardsBlock = def.DiscardsBlock
-
-	elem, err := boundedElems(def, elem)
-	if err != nil {
-		return nil, err
-	}
-	ft := def.instantiate(elem)
-	if def.Name == "sum" {
-		// Even a bound reference needs a type for the empty zero.
-		d.recordCall(ft)
-		d.noteNumeric(ctx, env, d, d, ft)
-		ft = d.checked
-	}
-	d.builtinMethodType = ft
-
-	var t hm.Type = ft
-	if d.AutoCall {
-		var called bool
-		t, called, err = autoCallFnType(t)
-		d.keepCallable = !called
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	// A nullable receiver makes the call site propagate null and the return
-	// type nullable. An auto-called method has no call site: the null
-	// propagates here.
-	if nullable {
-		d.NullableReceiver = true
-		if d.AutoCall {
-			t, _ = stripNonNull(t)
-		}
-	}
-
-	d.SetInferredType(t)
-	return t, nil
-}
-
 func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	d.discardsBlock = false
+	d.builtinMethodType = nil
 	d.path = nil
 	return WithInferErrorHandling(d, func() (hm.Type, error) {
 		// Every Select has a receiver: bare names are Symbols.
@@ -1920,22 +1860,11 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			return nil, err
 		}
 
-		// Lists and maps are native, and so are their methods.
-		if collection, elem, nullable := nativeCollection(lt); collection != nil {
-			return d.inferCollectionMethod(ctx, env, fresh, collection, elem, nullable)
-		}
-
 		// GraphQL object lists are not directly iterable: callers must first
 		// select fields on the elements (e.g. value.{{id}}) to convert them
 		// into a regular list. Detect this case before falling through to
 		// the env path, which would surface a confusing internal error.
-		var gqlListReceiver bool
-		if nn, ok := lt.(hm.NonNullType); ok {
-			_, gqlListReceiver = nn.Type.(GraphQLListType)
-		} else {
-			_, gqlListReceiver = lt.(GraphQLListType)
-		}
-		if gqlListReceiver {
+		if _, ok := unwrapNonNull(lt).(GraphQLListType); ok {
 			if _, found := LookupMethod(ListTypeModule, d.Field.Name); found {
 				return nil, fmt.Errorf("cannot call list method %q directly on a GraphQL object list; select fields on its elements first, e.g. value.{{id}}.%s", d.Field.Name, d.Field.Name)
 			}
@@ -1968,6 +1897,14 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		}
 
 		d.receiverType, _ = rec.(*Type)
+		native, err := d.receiverType.nativeMethod(d.Field.Name)
+		if err != nil {
+			return nil, err
+		}
+		if native != nil {
+			rec = native.receiver
+			d.discardsBlock = native.def.DiscardsBlock
+		}
 		scheme, found := rec.SchemeOf(d.Field.Name)
 		if mod, ok := rec.(*Type); ok && mod.Kind == EnumKind {
 			// An enum value has no members: the enum's values (and
@@ -2037,6 +1974,16 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				return n.Type, nil
 			}
 		}
+		if native != nil {
+			d.builtinMethodType = t.(*hm.FunctionType)
+			if native.def.Name == "sum" && !d.AutoCall {
+				// Even a bound reference needs a type for the empty zero.
+				d.recordCall(d.builtinMethodType)
+				d.noteNumeric(ctx, env, d, d, t)
+				d.builtinMethodType = d.checked
+				t = d.checked
+			}
+		}
 		if d.AutoCall {
 			var err error
 			var called bool
@@ -2049,6 +1996,9 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			if called && fnTypeOf(before) != nil {
 				absorbCall(ctx, effectOf(before), d, d.Field.Name)
 				absorbEmits(ctx, env, fnTypeOf(before), d, emitCalleeName(d))
+			}
+			if called && native != nil {
+				d.builtinMethodType = d.checked
 			}
 		}
 
@@ -2347,8 +2297,7 @@ func (i *Index) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 			unwrapped = nonNull.Type
 		}
 
-		switch recv := unwrapped.(type) {
-		case ListType:
+		if elem, ok := elemOf(ListTypeModule, unwrapped); ok {
 			intType, err := NonNullTypeNode{&NamedTypeNode{nil, "Int", i.Index.GetSourceLocation()}}.Infer(ctx, env, fresh)
 			if err != nil {
 				return nil, err
@@ -2356,8 +2305,8 @@ func (i *Index) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 			if _, err := hm.Assignable(indexType, intType); err != nil {
 				return nil, fmt.Errorf("list index must be Int!, got %s", indexType)
 			}
-			elementType = recv.Type
-		case MapType:
+			elementType = elem
+		} else if value, ok := elemOf(MapTypeModule, unwrapped); ok {
 			strType, err := NonNullTypeNode{&NamedTypeNode{nil, "String", i.Index.GetSourceLocation()}}.Infer(ctx, env, fresh)
 			if err != nil {
 				return nil, err
@@ -2365,8 +2314,8 @@ func (i *Index) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 			if _, err := hm.Assignable(indexType, strType); err != nil {
 				return nil, fmt.Errorf("map key must be String!, got %s", indexType)
 			}
-			elementType = recv.Type
-		default:
+			elementType = value
+		} else {
 			return nil, fmt.Errorf("cannot index non-collection type %s", receiverType)
 		}
 
@@ -2779,14 +2728,12 @@ func (o *ObjectSelection) inferOn(ctx context.Context, receiverType hm.Type, env
 // object in it selecting t: receiver's lists, however deep, and nullability,
 // holding t.
 func selectedType(receiver, t hm.Type) hm.Type {
-	switch r := receiver.(type) {
-	case hm.NonNullType:
-		return hm.NonNullType{Type: selectedType(r.Type, t)}
-	case ListType:
-		return ListType{Type: selectedType(r.Type, t)}
-	case GraphQLListType:
-		// Selecting makes its elements data, in a regular list.
-		return ListType{Type: selectedType(r.Type, t)}
+	if nn, ok := receiver.(hm.NonNullType); ok {
+		return hm.NonNullType{Type: selectedType(nn.Type, t)}
+	}
+	if elem, ok := listElementTarget(receiver); ok {
+		// Selecting makes a GraphQL list's elements data, in a regular list.
+		return ListOf(selectedType(elem, t))
 	}
 	return t
 }

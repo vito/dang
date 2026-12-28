@@ -5,7 +5,7 @@
  [2m  6 | # the interface's callers may pick a non-null b: its null is no b of theirs.[0m
  [2m[34m[1m  7 | [0mtype Sneaky implements Picker {
 [2m                              [31m^^^^^^[0m
- [2m  8 |   pick[b](x: b, extra: [b!] = null): b { null }[0m
+ [2m  8 |   pick[b](x: b, extra: {{v: b!}} = null): b { null }[0m
  [2m  9 | }[0m
  [2m    |[0m
 

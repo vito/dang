@@ -31,7 +31,7 @@ func testCompletionTypeScope() TypeScope {
 
 	// withExec(args: [String!]!) -> Container
 	execArgs := NewRecordType("")
-	execArgs.Add("args", hm.NewScheme(nil, hm.NonNullType{Type: ListType{Type: hm.NonNullType{Type: StringType}}}))
+	execArgs.Add("args", hm.NewScheme(nil, hm.NonNullType{Type: ListOf(hm.NonNullType{Type: StringType})}))
 	containerMod.Add("withExec", hm.NewScheme(nil, hm.NewFnType(execArgs, containerMod)))
 	containerMod.SetVisibility("withExec", PublicVisibility)
 
@@ -41,7 +41,7 @@ func testCompletionTypeScope() TypeScope {
 
 	// Add a top-level "directory" binding.
 	dirMod := NewType("Directory", ObjectKind)
-	dirMod.Add("entries", hm.NewScheme(nil, hm.NewFnType(NewRecordType(""), ListType{Type: hm.NonNullType{Type: StringType}})))
+	dirMod.Add("entries", hm.NewScheme(nil, hm.NewFnType(NewRecordType(""), ListOf(hm.NonNullType{Type: StringType}))))
 	dirMod.SetVisibility("entries", PublicVisibility)
 
 	env.Add("directory", hm.NewScheme(nil, hm.NonNullType{Type: dirMod}))

@@ -218,12 +218,18 @@ func bareGenericType(ctx context.Context, env hm.Env, fresh hm.Fresher, n TypeNo
 // inferPatterns resolves what the clauses match, as far as is known before what
 // the operand emits is.
 func (h *HandleExpr) inferPatterns(ctx context.Context, env hm.Env, fresh hm.Fresher) ([]handlePattern, error) {
+	unnamed := func(t hm.Type, c *CaseClause) error {
+		return NewInferError(fmt.Errorf("handle clauses take values of a named type, which is all that's emitted, not %s", t), c.patternNode())
+	}
 	patterns := make([]handlePattern, len(h.Clauses))
 	for i, c := range h.Clauses {
 		if c.BarePattern {
 			return nil, c.barePatternError()
 		}
 		if generic, ok := bareGenericType(ctx, env, fresh, c.patternTypeNode()); ok {
+			if _, ok := emitKey(generic); !ok {
+				return nil, unnamed(generic, c)
+			}
 			patterns[i] = handlePattern{typ: hm.NonNullType{Type: generic}, open: true}
 			continue
 		}
@@ -232,7 +238,7 @@ func (h *HandleExpr) inferPatterns(ctx context.Context, env hm.Env, fresh hm.Fre
 			return nil, WrapInferError(err, c.patternNode())
 		}
 		if _, ok := emitKey(t); !ok {
-			return nil, NewInferError(fmt.Errorf("handle clauses take values of a named type, which is all that's emitted, not %s", t), c.patternNode())
+			return nil, unnamed(t, c)
 		}
 		patterns[i] = handlePattern{typ: hm.NonNullType{Type: unwrapNonNull(t)}}
 	}

@@ -557,7 +557,7 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 	if err := checkPatternCaptures(t, patternOperandLeavesPast(exprType, prior)); err != nil {
 		return NewInferError(err, clause.patternNode())
 	}
-	if mod, ok := unwrapNonNull(t).(*Type); ok && !isRecordModule(mod) {
+	if mod, ok := unwrapNonNull(t).(*Type); ok && !isRecordModule(mod) && !mod.isCollection() {
 		clause.resolvedMemberType = mod
 	}
 	clause.matchType = t
@@ -582,7 +582,7 @@ func mentionsModule(t hm.Type, mod *Type) bool {
 	if elem, ok := listElementTarget(t); ok {
 		return mentionsModule(elem, mod)
 	}
-	if val, ok := mapValueTarget(t); ok {
+	if val, ok := MapElem(t); ok {
 		return mentionsModule(val, mod)
 	}
 	m, ok := unwrapNonNull(t).(*Type)
@@ -1079,8 +1079,8 @@ func decodedPatternCovers(prev, cur hm.Type) bool {
 	if pmod, ok := p.(*Type); ok && pmod.Kind == ScalarKind && holdsAnyData(pmod) {
 		return true
 	}
-	if val, ok := mapValueTarget(p); ok {
-		if cval, ok := mapValueTarget(c); ok {
+	if val, ok := MapElem(p); ok {
+		if cval, ok := MapElem(c); ok {
 			return decodedPatternCovers(val, cval)
 		}
 		if _, any := unwrapNonNull(val).(DecodedType); any {
@@ -1387,7 +1387,7 @@ func abstractDecodeTarget(t hm.Type) (*Type, string) {
 			if elem, ok := listElementTarget(t); ok {
 				return walk(elem, via)
 			}
-			if val, ok := mapValueTarget(t); ok {
+			if val, ok := MapElem(t); ok {
 				return walk(val, via)
 			}
 		}

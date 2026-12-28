@@ -2050,7 +2050,7 @@ func (e *EnumDecl) Hoist(ctx context.Context, env hm.Env, fresh hm.Fresher, pass
 		}
 
 		// Add the values() method that returns all enum values as a list
-		valuesType := hm.NewScheme(nil, NonNull(ListType{NonNull(enumType)}))
+		valuesType := hm.NewScheme(nil, NonNull(ListOf(NonNull(enumType))))
 		enumType.Add("values", valuesType)
 		enumType.SetVisibility("values", PublicVisibility)
 		enumNamespaceType(enumType)
