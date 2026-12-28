@@ -39,6 +39,13 @@ import (
 // of those that do, what is said exactly of a variable stands wherever they all
 // still fit (tighten). So a Dog where `b` was a Cat says nothing of `a`.
 //
+// Nor does an argument say more than it does. An Int! for an `a!` leaves open
+// whether `a` may be null, as both an Int and an Int! take it, and unless
+// another argument says that it may, it is an Int! (hm.PreferNonNull). So an
+// empty list, which says nothing of what it holds, is one of Int!s beside it:
+// `append[a](xs: [a]!, x: a!): [a]!` of `([], 3)` is an `[Int!]!`, and of
+// `([] :: [Int]!, 3)` an `[Int]!`.
+//
 // The call's blocks have no say in this. They are checked against what the
 // arguments settled on, and only decide the variables no argument did. A block
 // needing a wider type is an error, which says which argument to pass as one
@@ -65,7 +72,8 @@ type argFit struct {
 }
 
 // fit checks the argument against its parameter under subs, and returns
-// what fitting it there binds. Where subs binds none of their variables,
+// what fitting it there binds, a variable whose nullability that leaves open
+// as non-null (hm.PreferNonNull). Where subs binds none of their variables,
 // that is the check made when the argument was inferred. Otherwise it is a
 // plain subtype check: a value-level coercion (a literal for a scalar,
 // decoded data for an object) is made by the Coerce the argument was
@@ -80,7 +88,7 @@ func (f *argFit) fit(subs hm.Subs) (hm.Subs, error) {
 	}
 	s, err := hm.AssignableUncommitted(have, want)
 	if err == nil {
-		return s, nil
+		return hm.PreferNonNull(have, want, s), nil
 	}
 	// Say why, as the argument's own check would, without committing
 	// anything.
@@ -554,13 +562,23 @@ func (s *argSettlement) explainBlock(err error, block *BlockArg, want *hm.Functi
 	}
 }
 
-// deciding lists the arguments that say tv is what the group settled on.
+// deciding lists the arguments that say tv is what the group settled on. Those
+// that leave open whether it may be null (see hm.PreferNonNull) only do where
+// no other says so.
 func (g *argGroup) deciding(tv hm.TypeVariable, is hm.Type) []string {
-	var from []string
+	var from, open []string
 	for _, f := range g.fits {
-		if said, ok := f.subs[tv]; ok && said.Eq(is) {
-			from = append(from, f.key)
+		if said, ok := f.subs[tv]; !ok || !said.Eq(is) {
+			continue
 		}
+		if says, err := hm.AssignableUncommitted(f.have, f.want); err == nil && says[tv] != nil && !says[tv].Eq(is) {
+			open = append(open, f.key)
+			continue
+		}
+		from = append(from, f.key)
+	}
+	if len(from) == 0 {
+		return open
 	}
 	return from
 }
@@ -917,7 +935,7 @@ func reinferMisfits(ctx context.Context, env hm.Env, fresh hm.Fresher, fits []*a
 		if err != nil {
 			return false
 		}
-		f.have, f.subs = have, subs
+		f.have, f.subs = have, hm.PreferNonNull(have, f.want, subs)
 		return true
 	}
 	// What the arguments said joined, which a fresh instance may be made

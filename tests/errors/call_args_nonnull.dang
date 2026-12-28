@@ -1,0 +1,58 @@
+# A T! for an `a!` makes `a` a T! where nothing says that it may be null, so
+# what a call makes of it takes no null later. Where something does say so, it
+# may be null.
+append[a](xs: [a]!, x: a!): [a]! { xs + [x] }
+
+let addsNull: [Int]! {
+  let xs = append([], 2)
+  xs += [null]
+  xs
+}
+
+let addsNullToStart: [Int]! {
+  let xs = []
+  let more = append(xs, 2)
+  xs += [null]
+  xs
+}
+
+let foldsNull: [Int]! {
+  [1, 2].reduce([]) { acc, x => append(acc, x) + [null] }
+}
+
+# A typed list says that its elements may be null, though it has none.
+let typed: Int! { append([] :: [Int]!, 3).sum }
+
+let typedByName: [Int!]! { append(x: 3, xs: [] :: [Int]!) }
+
+let holdsNull: [Int!]! { append([1, null], 3) }
+
+let seeded: Int! {
+  [1, 2].reduce([] :: [Int]!) { acc, x => append(acc, x) }.sum
+}
+
+# So does an argument for a plain `a`.
+three[a](xs: [a]!, x: a!, y: a): [a]! { xs + [x, y] }
+
+let missing: Int = null
+
+let plain: [Int!]! { three([], 1, missing) }
+
+let plainNull: [Int!]! { three([], 1, null) }
+
+# And a function that may give null for one.
+twice[a](x: a!, &f(x: a!): a): [a]! { [x, f(x)] }
+
+keepNone(x: a!): a { if (false) { x } }
+
+let given: [Int!]! { twice(1, f: &keepNone) }
+
+# A function that writes only `a!` and `a` may give null.
+keepIf(x: a!, keep: Boolean!): a { if (keep) { x } }
+
+let kept: Int! { keepIf(1, false) }
+
+# A block doesn't make what the arguments settled on nullable.
+orElse[a](x: a!, &d: a): [a]! { [x, d] }
+
+let none: [Int]! { orElse(1) { null } }
