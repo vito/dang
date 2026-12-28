@@ -1,4 +1,4 @@
-15 inference errors:
+16 inference errors:
 
 Error 1:
 [1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation; a is Cat! here, from argument "c"
@@ -170,26 +170,39 @@ Error 13:
 
 
 Error 14:
-[1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation
-  [2m[34m--> errors/function_value_call_args.dang:109:11[0m
+[1m[31mError:[0m cannot use [Int]! as [Int!]!
+  [2m[34m--> errors/function_value_call_args.dang:108:7[0m
  [2m    |[0m
- [2m107 |   let add = &append[0m
- [2m108 |   let pets: [Pet!]! = add([], Cat("tom"))[0m
- [2m[34m[1m109 | [0m  add([], Dog("rex"))
-[2m                 [31m^^^^^^^^^^[0m
- [2m110 | }[0m
- [2m111 | [0m
+ [2m106 |   let add = &append[0m
+ [2m107 |   let xs: [Int]! = add(add([], 1), 2)[0m
+ [2m[34m[1m108 | [0m  add(xs, 3)
+[2m             [31m^^[0m
+ [2m109 | }[0m
+ [2m110 | [0m
  [2m    |[0m
 
 
 Error 15:
-[1m[31mError:[0m cannot use b here: b is a type its generic function's caller picks, and this binding is declared outside that function
-  [2m[34m--> errors/function_value_call_args.dang:115:50[0m
+[1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation
+  [2m[34m--> errors/function_value_call_args.dang:115:11[0m
  [2m    |[0m
- [2m113 | let kept = &append[0m
- [2m114 | [0m
- [2m[34m[1m115 | [0mkeeps[b](x: b!, xs: [b]!): Int! { kept(x: x, xs: xs).length }
+ [2m113 |   let add = &append[0m
+ [2m114 |   let pets: [Pet!]! = add([], Cat("tom"))[0m
+ [2m[34m[1m115 | [0m  add([], Dog("rex"))
+[2m                 [31m^^^^^^^^^^[0m
+ [2m116 | }[0m
+ [2m117 | [0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m cannot use b here: b is a type its generic function's caller picks, and this binding is declared outside that function
+  [2m[34m--> errors/function_value_call_args.dang:121:50[0m
+ [2m    |[0m
+ [2m119 | let kept = &append[0m
+ [2m120 | [0m
+ [2m[34m[1m121 | [0mkeeps[b](x: b!, xs: [b]!): Int! { kept(x: x, xs: xs).length }
 [2m                                                        [31m^^[0m
- [2m116 | [0m
+ [2m122 | [0m
  [2m    |[0m
 

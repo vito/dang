@@ -577,7 +577,11 @@ parameter (`Type.declaresVariance`), which is inferred and may be invariant too.
   where nothing else would do (`variesIn`), and commits them with the arguments
   (`callPin.commit`). In a position that varies it only says what may be null
   (`callPin.nullable`, `keepNullable`): pinning there would make a saved
-  function that gave a Cat to a `[Pet!]!` one of Pets for every later call.
+  function that gave a Cat to a `[Pet!]!` one of Pets for every later call. Go
+  by where the type expected lets a null be (`hm.TakenAsNull`), not by what the
+  variable is bound to: an `a!` binds a nullable `a` to an `Int!` too. A
+  covariant handler says nothing of a weak variable, as adding one mustn't
+  change what the code it handles gives.
 - A call's blocks come after its arguments: each is checked once, against what
   those settled on, and only decides variables that none of them did. One that
   needs a wider type is an error, with the argument to pass as one

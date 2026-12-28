@@ -810,6 +810,16 @@ let maybes: [Int]! = addMaybe([], 3)
 addMaybe(maybes, 4).length
 ```
 
+A call in another call's arguments comes first, though the type is expected of
+the outer one. Start that one from a list that takes nulls:
+
+```dang
+let addNested = &append
+let nested: [Int]! = addNested(addNested([] :: [Int]!, 1), 2)
+
+addNested(nested, 3).length
+```
+
 Blocks come after the arguments. They are checked against what those settled on,
 and only decide the variables that no argument did, such as what a `map`
 returns. A `Note[Add!]` makes this `a` an `Add!`, so its block has to give one:

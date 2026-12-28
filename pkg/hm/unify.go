@@ -707,6 +707,19 @@ func PreferNonNull(have, want Type, subs Subs, nullable TypeVarSet) Subs {
 	return preferred
 }
 
+// TakenAsNull returns the variables of have, a type being used as want, that are
+// found somewhere want lets a null be, or whose place there isn't known, as the
+// two don't line up. An a! opposite a T! isn't, though it binds a as the T.
+func TakenAsNull(have, want Type) TypeVarSet {
+	vars := TypeVarSet{}
+	eachVarMet(have, want, func(m varMet) {
+		if m.t == nil || mayBeNull(m.t) {
+			vars.Add(m.tv)
+		}
+	})
+	return vars
+}
+
 // mayBeNull reports whether t isn't known to be non-null.
 func mayBeNull(t Type) bool {
 	switch prune(t).(type) {

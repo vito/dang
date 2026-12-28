@@ -255,15 +255,17 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 // them. Where the type is invariant in one, it is pinned, as nothing else would
 // do. Where the type varies, what the arguments say does, and is better kept: a
 // Cat! for a Box[Pet!]! leaves the function making boxes of Cats. The type
-// expected only says there which may be null (callPin.nullable).
+// expected only says there which may be null (callPin.nullable), by letting what
+// the result holds be: an Int! or an Int for an `a!` says nothing of a.
 func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) (*hm.FunctionType, *callPin) {
-	hint := &callPin{weak: hm.NewSubs(), nullable: hm.TypeVarSet{}}
+	hint := &callPin{weak: hm.NewSubs(), nullable: hm.TypeVarSet{}, blocks: takesBlocks(ft)}
 	pinned := c.pinResultToExpected(ctx, ft, hint)
 	// Where the callee's declared emits go pins their type arguments the
 	// same way: `forward(cmd)` inside a Cmd[Msg!] handler forwards a
 	// Cmd[Msg!]. But a handler doesn't change what the handled code gives:
 	// where any type fitting the handler's will do (Cmd is covariant), one
-	// the call also returns is left to its arguments.
+	// the call also returns is left to its arguments. So is any weak one,
+	// which is there after the call whether it returns it or not.
 	if row := ft.Emits(); row != nil {
 		base := ft
 		if pinned != nil {
@@ -290,8 +292,8 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) (*hm.F
 					continue
 				}
 				if s.Tv.IsWeak() {
-					if hint.expect(t, s) {
-						pin.Add(s.Tv, s.T)
+					if co, _ := variesIn(t, s.Tv); !co {
+						hint.expect(t, want, s, pin)
 					}
 					continue
 				}
@@ -326,10 +328,13 @@ func (c *FunCall) pinResultToExpected(ctx context.Context, ft *hm.FunctionType, 
 			own[tv] = true
 		}
 	}
+	// An `a!` holds no a: what is expected of it says nothing of one.
 	weak := hm.TypeVarSet{}
-	for tv := range ret.FreeTypeVar() {
-		if tv.Undecided() {
-			weak[tv] = true
+	if bare, nonNull := stripNonNull(hm.ResolveWeak(ft.Ret(false))); !nonNull || !isTypeVar(bare) {
+		for tv := range ret.FreeTypeVar() {
+			if tv.Undecided() {
+				weak[tv] = true
+			}
 		}
 	}
 	if len(own) == 0 && len(weak) == 0 {
@@ -344,8 +349,11 @@ func (c *FunCall) pinResultToExpected(ctx context.Context, ft *hm.FunctionType, 
 		if !concreteHint(s.T) {
 			continue
 		}
-		if own[s.Tv] || weak[s.Tv] && hint.expect(ret, s) {
+		switch {
+		case own[s.Tv]:
 			pin.Add(s.Tv, s.T)
+		case weak[s.Tv]:
+			hint.expect(ret, want, s, pin)
 		}
 	}
 	if len(pin) == 0 {
@@ -418,28 +426,43 @@ type callPin struct {
 	// nullable is the other weak variables that the type expected takes as
 	// possibly null.
 	nullable hm.TypeVarSet
+	// blocks is that the callee takes blocks.
+	blocks bool
 }
 
-// expect notes what s, relating t with the type expected of it, says of an
-// undecided weak variable of t, and reports whether to pin the variable.
-func (p *callPin) expect(t hm.Type, s hm.Substitution) bool {
-	if !variesIn(t, s.Tv) {
-		p.weak.Add(s.Tv, s.T)
-		return true
+// expect notes what s, relating t with want, the type expected of it, says of an
+// undecided weak variable of t, adding it to pin if it is to be pinned.
+func (p *callPin) expect(t, want hm.Type, s hm.Substitution, pin hm.Subs) {
+	null := hm.TakenAsNull(t, want).Contains(s.Tv)
+	if co, contra := variesIn(t, s.Tv); co || contra {
+		if null && !hm.NonNull(s.T).Eq(s.T) {
+			p.nullable.Add(s.Tv)
+		}
+		return
 	}
-	if !hm.NonNull(s.T).Eq(s.T) {
-		p.nullable.Add(s.Tv)
+	is := s.T
+	if !null && !p.blocks {
+		// A Cell[Int!] for a Cell[a!] leaves open whether a may be null, and
+		// no block may need it to be.
+		is = hm.NonNull(is)
 	}
-	return false
+	p.weak.Add(s.Tv, is)
+	pin.Add(s.Tv, is)
+}
+
+// takesBlocks reports whether a call of ft may pass it blocks.
+func takesBlocks(ft *hm.FunctionType) bool {
+	rec, ok := ft.Arg().(*RecordType)
+	return ft.Block() != nil || ok && len(rec.Blocks) > 0
 }
 
 // variesIn reports whether t made with a wider type for tv, a variable it
-// mentions, is a supertype or a subtype of t, rather than neither.
-func variesIn(t hm.Type, tv hm.TypeVariable) bool {
-	narrow := hm.Type(hm.NonNullType{Type: BooleanType})
-	wide := hm.NewUnionType(narrow, hm.NonNullType{Type: StringType})
+// mentions, is a supertype of t, and whether it is a subtype of it.
+func variesIn(t hm.Type, tv hm.TypeVariable) (co, contra bool) {
+	// Nullable ones, for t to make non-null where it holds an a!.
+	narrow, wide := hm.Type(BooleanType), hm.NewUnionType(BooleanType, StringType)
 	with := func(is hm.Type) hm.Type { return t.Apply(hm.Subs{tv: is}).(hm.Type) }
-	return hm.IsSubtypeOf(with(narrow), with(wide)) || hm.IsSubtypeOf(with(wide), with(narrow))
+	return hm.IsSubtypeOf(with(narrow), with(wide)), hm.IsSubtypeOf(with(wide), with(narrow))
 }
 
 // commit binds the weak variables that subs, what the call's arguments settled

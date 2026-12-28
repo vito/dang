@@ -102,6 +102,12 @@ let inner: Cell[Int]! {
   mk(1, mk(2, null).value)
 }
 
+let innerFirst: [Int]! {
+  let add = &append
+  let xs: [Int]! = add(add([], 1), 2)
+  add(xs, 3)
+}
+
 # Nor does a wider one make the function wider.
 let narrow: [Pet!]! {
   let add = &append

@@ -292,10 +292,23 @@ type Exact[=a] {
   value: a
 }
 
+type Told[+a] {
+  value: a
+}
+
 type Bus[=a] {
   xs: [a]!
 
   add(x: a!): Bus[a]! { Bus(xs + [x]) }
+
+  echo(x: a!): a! { x }
+
+  boxed(x: a!): Cell[a!]! { Cell(x) }
+
+  put(x: a!): Bus[a]! emits Told[a]! {
+    emit Told(x :: a)
+    Bus(xs + [x])
+  }
 
   send(x: a!): Int! emits Exact[a]! {
     emit Exact(x :: a)
@@ -312,6 +325,49 @@ Bus([]).send(1) handle {
   e: Exact[Int]! => sent += [e.value]
 }
 assert { added.xs.length + sent.length == 2 }
+
+# But where nothing the result holds may be null, it doesn't say that `a` may be,
+# for a block or a later call to find. Nor does a handler that takes less.
+expand[a](x: a!, &f(x: a): [a]!): a! { f(x)[0] ?? x }
+
+expands[a](x: a!, &f(x: a): [a]!): [a!]! { [f(x)[0] ?? x] }
+
+last[a](xs: [a]!, x: a!): [a!]! { [x] }
+
+let expand1 = &expand
+let expand2 = &expand
+let expands1 = &expands
+
+let expanded: Int! { expand1(1) { v => [v + 1] } }
+
+let maybeExpanded: Int = expand2(1) { v => [v + 1] }
+let allExpanded: [Int!]! = expands1(1) { v => [v + 1] }
+assert { [expanded, maybeExpanded, allExpanded[0]] == [2, 2, 2] }
+
+let echoes = Bus([])
+let echoed: Int! = echoes.echo(1)
+let boxes1 = Bus([])
+let boxed: Cell[Int!]! = boxes1.boxed(1)
+assert { echoes.xs.sum + echoed + boxes1.xs.sum + boxed.value == 2 }
+
+let told: Int! = Bus([]).put(3).xs.sum handle {
+  t: Told[Int]! => 0
+}
+assert { told == 3 }
+
+let last1 = &last
+let latest: [Int]! = last1([], 1)
+latest = last1(latest, 2)
+assert { latest == [2] }
+
+# A call in the arguments goes first, so that is the one to say it to.
+let inner = &append
+let nested: [Int]! = inner(inner([] :: [Int]!, 1), 2)
+assert { inner(nested, 3).length == 3 }
+
+let step = &append
+let steps: [Int]! = [1, 2].reduce([] :: [Int]!) { acc, x => step(acc, x) }
+assert { step(steps, 3).length == 3 }
 
 # A block is checked against what the arguments settled on.
 pair[a](x: a!, &other: a): [a]! { [x, other] }
