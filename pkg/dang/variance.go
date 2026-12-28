@@ -116,9 +116,10 @@ func withArticle(word string) string {
 }
 
 // checkUnionVariance checks a generic union's declared variance against
-// its members: a member's value is matched by its origin (see
-// checkPatternArgsDetermined), so each member must vary with the
-// parameters it shares with the union as the union does.
+// its members: a value of the union seen as another instance of it must be
+// one of that instance's members, for the arms naming them to cover it, so
+// each member must vary with the parameters it shares with the union as the
+// union does.
 func checkUnionVariance(union *Type, params []*TypeParam, node SourceLocatable) error {
 	if union.variances == nil {
 		return nil
@@ -308,9 +309,9 @@ func walkVarianceAt(t hm.Type, start hm.Variance, at func(origin *Type, i int) (
 	return pendingFragment
 }
 
-// checkPatternVariance rejects a pattern on an instance of origin (whose
-// arguments vars stand for) that a value of the operand option o could
-// match for other arguments than the pattern names, by the operand's
+// checkPatternVariance reports a pattern on an instance of origin (whose
+// arguments vars stand for) that by origin a value of the operand option o
+// could match for other arguments than the pattern names, by the operand's
 // variance. o says what the arguments of its values that have the
 // pattern's origin are through the instance of its own generic type the
 // pattern's origin has among its supertypes, say Source[v] for Const[v]: a
@@ -353,8 +354,9 @@ func checkPatternVariance(pattern hm.Type, pmod, origin *Type, erased hm.Type, v
 		if i < len(pmod.typeArgs) {
 			want = pmod.typeArgs[i].String()
 		}
-		return fmt.Errorf("pattern %s can't be told apart from other %s values: %s is %s, so a %s may hold a %s whose %s is any %s of %s, and values don't carry their type arguments; %s would have to be %s in %s too, but is %s (%s)",
-			pattern, origin, om.origin, varianceIn(om.origin), o, origin, param, kin, want, origin, need, param, hm.VarianceAt(origin.variances, i), origin.explainVariance(i))
+		return &patternArgsError{pattern: pattern, origin: origin,
+			reason: fmt.Sprintf("%s is %s, so a %s may hold a %s whose %s is any %s of %s", om.origin, varianceIn(om.origin), o, origin, param, kin, want),
+			hint:   fmt.Sprintf("%s would have to be %s in %s too, but is %s (%s)", origin, need, param, hm.VarianceAt(origin.variances, i), origin.explainVariance(i))}
 	}
 	return nil
 }
@@ -389,7 +391,8 @@ type nullableReadings struct {
 // option o may have a nullable or a non-null argument for, o's type not saying
 // which: with `Slot[a] implements Source[a?]`, a Slot[Int] and a Slot[Int!]
 // are both a Source[Int]. subs is what o says of vars, the variables origin's
-// parameters are in erased. A pattern on origin must take values of both.
+// parameters are in erased. A pattern matching by origin must take values of
+// both.
 func eitherNullability(origin *Type, erased hm.Type, vars []hm.TypeVariable, subs hm.Subs, o hm.Type) []nullableReadings {
 	_, super := operandSuper(erased, o)
 	if super == nil {
@@ -430,7 +433,7 @@ func writesNullable(t hm.Type, v hm.TypeVariable) bool {
 	return found
 }
 
-// checkPatternNullability rejects a pattern on an instance of origin that
+// checkPatternNullability reports a pattern on an instance of origin that
 // doesn't take both of the instances eitherNullability finds: only one that
 // varies in the parameter can.
 func checkPatternNullability(pattern hm.Type, pmod, origin *Type, erased hm.Type, vars []hm.TypeVariable, subs hm.Subs, o hm.Type) error {
@@ -459,8 +462,8 @@ func checkPatternNullability(pattern hm.Type, pmod, origin *Type, erased hm.Type
 				hint += " (" + e + ")"
 			}
 		}
-		return fmt.Errorf("pattern %s can't be told apart from other %s values: %s implements %s, so a %s may hold a %s or a %s, and values don't carry their type arguments; %s",
-			pattern, origin, origin, r.super.Apply(written), o, unwrapNonNull(r.nonNull), unwrapNonNull(r.nullable), hint)
+		return &patternArgsError{pattern: pattern, origin: origin, hint: hint,
+			reason: fmt.Sprintf("%s implements %s, so a %s may hold a %s or a %s", origin, r.super.Apply(written), o, unwrapNonNull(r.nonNull), unwrapNonNull(r.nullable))}
 	}
 	return nil
 }

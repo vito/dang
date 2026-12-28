@@ -367,14 +367,24 @@ func holdsFnType(t hm.Type) bool {
 // they may occur only inside the body, not in the signature. It is for a
 // method about to be bound to that receiver. A function already bound to
 // another (a delegate stored in the slot) keeps the receiver it has.
+//
+// What that type doesn't say (an interface may not show a parameter) is as
+// the value was made (see instances.go), not as its constructor was called: a
+// field may have been written through a wider type since.
 func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, value Value) FunctionValue {
 	if receiver == nil {
 		return f
 	}
+	var made *Type
+	if obj, ok := value.(*Object); ok && obj.inst != nil && obj.inst.origin != nil {
+		made = obj.inst
+	}
+	origin := receiver.Origin()
 	view := receiver.argSubs()
 	if receiver.Kind == InterfaceKind {
 		view = nil
 		if impl, ok := unwrapNonNull(value.Type()).(*Type); ok {
+			origin = impl.Origin()
 			if plan := impl.Origin().receiverPlans[receiver.Origin()]; len(plan) != 0 {
 				actual := runtimeType(ctx, receiver)
 				view = hm.NewSubs()
@@ -386,11 +396,16 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 			}
 		}
 	}
-	if len(view) == 0 {
+	stale := made != nil && !f.boundAs(made)
+	if len(view) == 0 && !stale {
 		return f
 	}
+	var seen hm.Subs
 	args := hm.NewSubs()
 	maps.Copy(args, f.TypeArgs)
+	if stale {
+		maps.Copy(args, made.argSubs())
+	}
 	for tv, t := range view {
 		if t == receiverUnknown {
 			// The interface's arguments disagree on it (see
@@ -399,17 +414,66 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 			continue
 		}
 		t = runtimeType(ctx, t)
-		// A contravariant view may restrict inputs but cannot narrow
-		// values already held by the implementation.
-		// An extension's code was checked for the view alone, which has to
-		// satisfy what the extension asks for: it takes that exactly.
-		ofExtension := receiver.origin != nil && !slices.Contains(receiver.origin.typeParams, tv)
-		if captured := args[tv]; ofExtension || holdsTypeVars(captured) || (!holdsTypeVars(t) && typeFits(captured, t)) {
-			args[tv] = t
+		if made != nil {
+			// The value is of the type it is selected from. An
+			// interface may say more loosely what a parameter the type
+			// is invariant in is, but the value has just the one.
+			if receiver.Kind != InterfaceKind {
+				if holdsTypeVars(t) && !holdsTypeVars(args[tv]) {
+					continue
+				}
+			} else if i := slices.Index(origin.typeParams, tv); i >= 0 && hm.VarianceAt(origin.variances, i) == hm.Invariant {
+				if !identical(t, args[tv]) {
+					if seen == nil {
+						seen = hm.NewSubs()
+					}
+					seen[tv] = t
+				}
+				continue
+			}
+		}
+		args[tv] = t
+	}
+	f.TypeArgs, f.seenArgs = args, nil
+	if seen != nil {
+		f.seenArgs = maps.Clone(args)
+		maps.Copy(f.seenArgs, seen)
+	}
+	return f
+}
+
+// asSeen returns val, what a call of f returned, as the receiver's type said it
+// would be: a list or map records its static type where it is handed out (see
+// recordedElemType), which an interface may have shown wider than the type
+// arguments the body ran with.
+func (f FunctionValue) asSeen(ctx context.Context, scope ValueScope, val Value) (Value, error) {
+	if f.seenArgs == nil {
+		return val, nil
+	}
+	switch val.(type) {
+	case ListValue, MapValue:
+	default:
+		return val, nil
+	}
+	own := f.resultType()
+	f.TypeArgs = f.seenArgs
+	seen := f.resultType()
+	if holdsTypeVars(seen) || !hm.IsSubtypeOf(own, seen) {
+		// Not of anything invariant in it.
+		return val, nil
+	}
+	return materializeValue(ctx, scope, val, seen, "")
+}
+
+// boundAs reports whether f runs with the type arguments of made, the
+// instance its receiver was made as.
+func (f FunctionValue) boundAs(made *Type) bool {
+	for i, tv := range made.origin.typeParams {
+		if !identical(f.TypeArgs[tv], made.typeArgs[i]) {
+			return false
 		}
 	}
-	f.TypeArgs = args
-	return f
+	return true
 }
 
 // isOwnMethod reports whether f, read from an object's slot, is a method

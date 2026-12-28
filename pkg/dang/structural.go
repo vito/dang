@@ -47,9 +47,9 @@ func (t *Type) SatisfiedBy(have hm.Type, fits func(have, want hm.Type) (hm.Subs,
 		return false
 	}
 	if mod.origin != nil {
-		// Values of a generic type don't carry their arguments, so a
-		// value can only be matched against an interface by what its
-		// origin declares: an instance takes an interface by `implements`
+		// A value is matched against an interface by what its origin
+		// declares (see matchesType), which its arguments could change
+		// the shape of: an instance takes an interface by `implements`
 		// alone, as generic interfaces are taken.
 		return false
 	}

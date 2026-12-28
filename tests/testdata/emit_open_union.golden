@@ -14,7 +14,7 @@ Error 1:
 
 
 Error 2:
-[1m[31mError:[0m pattern Box[Int!] can't tell its values from the Box[String!] values the operand may hold: values don't carry their type arguments, so a pattern on Box must name the ones the operand's type says
+[1m[31mError:[0m pattern Box[Int!] can't be told apart from other Box values: the operand may be a Box[String!], and a handler has just one clause for every Box; match the type arguments the operand's type says
   [2m[34m--> errors/emit_open_union.dang:28:8[0m
  [2m    |[0m
  [2m 26 | let handleTwoWritten: Int! {[0m
@@ -27,7 +27,7 @@ Error 2:
 
 
 Error 3:
-[1m[31mError:[0m can't tell U's type arguments: Tag! doesn't say what they are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic
+[1m[31mError:[0m can't tell U's type arguments: Tag! doesn't say what they are, and a handler has just one clause for every U; match a type whose arguments it does say, or one that isn't generic
   [2m[34m--> errors/emit_open_union.dang:37:8[0m
  [2m    |[0m
  [2m 35 |     1[0m
@@ -40,7 +40,7 @@ Error 3:
 
 
 Error 4:
-[1m[31mError:[0m can't tell U's type arguments: it may be a U[Int!]! or a U[String!]!; write ones that take both, `U[…]! =>`, if any do
+[1m[31mError:[0m can't tell U's type arguments: it may be a U[Int!]! or a U[String!]!; write the ones to match, `U[…]! =>`
   [2m[34m--> errors/emit_open_union.dang:44:8[0m
  [2m    |[0m
  [2m 42 |   let v = if (flag) { u } else { Box("s") }[0m
@@ -53,7 +53,7 @@ Error 4:
 
 
 Error 5:
-[1m[31mError:[0m can't tell U's type arguments: Tag! doesn't say what they are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic
+[1m[31mError:[0m can't tell U's type arguments: Tag! doesn't say what they are; write the ones to match, `U[…]! =>`, or match a type that isn't generic
   [2m[34m--> errors/emit_open_union.dang:51:8[0m
  [2m    |[0m
  [2m 49 | let caseNone(t: Tag!): Int! {[0m

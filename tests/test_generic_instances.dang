@@ -1,0 +1,444 @@
+# A value of a generic type keeps the type arguments it was made with, so an
+# arm can take one instance and leave another of the same type to a later arm.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Box[a] {
+  item: a
+}
+
+let cat = Cat("tom")
+let pet: Pet! = cat
+
+# The same cat, in boxes made as different types
+let cats = Box(cat)
+let pets = Box(pet)
+
+kind(b: Box[Pet!]!): String! {
+  case (b) {
+    c: Box[Cat!]! => "cats " + c.item.meow
+    else => "pets"
+  }
+}
+
+assert { kind(cats) == "cats meow" }
+assert { kind(pets) == "pets" }
+
+let eitherBox(flag: Boolean!): String! {
+  let b = if (flag) { Box(cat) } else { Box(pet) }
+  case (b) {
+    c: Box[Cat!]! => "cats"
+    else => "pets"
+  }
+}
+
+assert { eitherBox(true) == "cats" }
+assert { eitherBox(false) == "pets" }
+
+# What a box is expected to be is what it is made as.
+let expected: Box[Pet!]! = Box(cat)
+assert { kind(expected) == "pets" }
+assert { kind(Box(cat)) == "pets" }
+
+# A wider type for one already made changes nothing.
+let widened: Box[Pet!]! = cats
+assert { kind(widened) == "cats meow" }
+
+# Unrelated instances
+let unwrap(flag: Boolean!): Int! {
+  let b = if (flag) { Box(1) } else { Box("s") }
+  case (b) {
+    n: Box[Int!]! => n.item + 1
+    s: Box[String!]! => s.item.length
+  }
+}
+
+assert { unwrap(true) == 2 }
+assert { unwrap(false) == 1 }
+
+# Nullability is part of the instance.
+type Slot[a] {
+  held: a
+}
+
+slotKind(s: Slot[Int]!): String! {
+  case (s) {
+    n: Slot[Int!]! => "Int! " + toString(n.held + 1)
+    else => "Int"
+  }
+}
+
+let one = Slot(1)
+let maybeOne: Slot[Int]! = Slot(1)
+assert { slotKind(one) == "Int! 2" }
+assert { slotKind(maybeOne) == "Int" }
+
+# One that nothing settled on stands for any, as its type does, but holds null.
+let openSlot = Slot(null)
+assert { slotKind(openSlot) == "Int" }
+
+# Nested instances
+let nested(b: Box[Box[Pet!]!]!): String! {
+  case (b) {
+    c: Box[Box[Cat!]!]! => "cats"
+    else => "pets"
+  }
+}
+
+let nestedCats = Box(cats)
+let nestedPets = Box(widened)
+assert { nested(nestedCats) == "cats" }
+assert { nested(nestedPets) == "pets" }
+
+# Generic bodies make instances of what each call has their variables stand for.
+boxed[a](x: a): Box[a]! { Box(x) }
+
+boxedTwice[a](x: a): Box[Box[a]!]! { boxed(boxed(x)) }
+
+empty[a]: Slot[a?]! { Slot(null) }
+
+let boxedCats = boxed(cat)
+let boxedPets = boxed(pet)
+let twiceCats = boxedTwice(cat)
+let twicePets = boxedTwice(pet)
+assert { kind(boxedCats) == "cats meow" }
+assert { kind(boxedPets) == "pets" }
+assert { nested(twiceCats) == "cats" }
+assert { nested(twicePets) == "pets" }
+
+# Only the type expected of the call says what this one is.
+let noInt: Slot[Int]! = empty
+let noString: Slot[String]! = empty
+
+let slotOf(flag: Boolean!): String! {
+  let s = if (flag) { noInt } else { noString }
+  case (s) {
+    i: Slot[Int]! => "Int"
+    s: Slot[String]! => "String"
+  }
+}
+
+assert { slotOf(true) == "Int" }
+assert { slotOf(false) == "String" }
+
+# A pattern may name the body's own variable,
+unboxed[t, a](x: t!, orElse: a, flag: Boolean! = true): a {
+  let v = if (flag) { x } else { Box(orElse) }
+  case (v) {
+    b: Box[a]! => b.item
+    else => orElse
+  }
+}
+
+assert { unboxed(cats, Cat("else")).name == "tom" }
+assert { unboxed(cats, Dog("else") :: Pet!).name == "tom" }
+assert { unboxed(pets, Cat("else")).name == "else" }
+assert { unboxed(Box(1), Cat("else")).name == "else" }
+
+# or meet a value of its type.
+variable[a](x: a!, flag: Boolean!): String! {
+  let v = if (flag) { Box("hi") } else { x }
+  case (v) {
+    b: Box[String!]! => b.item
+    else => "other"
+  }
+}
+
+assert { variable(1, true) == "hi" }
+assert { variable(1, false) == "other" }
+assert { variable(Box("yo"), false) == "yo" }
+assert { variable(Box(3), false) == "other" }
+
+# A constructor taken as a value
+type Maker {
+  &make(item: Pet!): Box[Pet!]!
+}
+
+let make = &Box
+let maker = Maker(make: &Box)
+let madeCats = make(cat)
+let madePets = maker.make(cat)
+assert { kind(madeCats) == "cats meow" }
+assert { kind(madePets) == "pets" }
+
+# and one that is written, whose copies of `self` are the same instance
+type Pair[a, b] {
+  left: a
+  right: b
+  keys: [String!]!
+
+  new(left: a, right: b) {
+    self.left = left
+    self.right = right
+    keys = ["left", "right"]
+    self
+  }
+
+  flip: Pair[b, a]! { Pair(right, left) }
+}
+
+let sides(p: Pair[Pet!, Pet!]!): String! {
+  case (p) {
+    b: Pair[Cat!, Cat!]! => "cat cat"
+    l: Pair[Cat!, Pet!]! => "cat pet"
+    r: Pair[Pet!, Cat!]! => "pet cat"
+    else => "pet pet"
+  }
+}
+
+let catCat = Pair(cat, cat)
+let catPet = Pair(cat, pet)
+let petPet = Pair(pet, pet)
+assert { sides(catCat) == "cat cat" }
+assert { sides(catPet) == "cat pet" }
+assert { sides(catPet.flip) == "pet cat" }
+assert { sides(petPet) == "pet pet" }
+
+# Defaults, of the instance they're for
+type Tray[a] {
+  item: a
+  box: Box[a]! = Box(item)
+  spare: Slot[a?]! = Slot(null)
+}
+
+assert { kind(Tray(cat).box) == "cats meow" }
+assert { kind(Tray(pet).box) == "pets" }
+
+# A decoded value is of the type it was decoded as.
+let decodedAs(flag: Boolean!): String! {
+  let v = if (flag) {
+    JSON.decode(`{"item": 1}`) :: Box[Int!]!
+  } else {
+    JSON.decode(`{"item": 1}`) :: Box[Int]!
+  }
+  case (v) {
+    b: Box[Int!]! => "Int!"
+    else => "Int"
+  }
+}
+
+assert { decodedAs(true) == "Int!" }
+assert { decodedAs(false) == "Int" }
+
+# Which instance a value is of is no part of what it holds.
+assert { cats == pets }
+assert { JSON.encode(cats) == JSON.encode(pets) }
+
+# An error says which it is, whatever raised it.
+type Failure[a] implements Error {
+  message: String!
+  code: a
+}
+
+fail(n: Int!): Int! {
+  case (n) {
+    0 => raise Failure("words", "not found")
+    1 => raise Failure("number", 404)
+    else => raise "plain"
+  }
+}
+
+codeOf(n: Int!): Int! {
+  fail(n) rescue {
+    e: Failure[Int!]! => e.code
+    e: Failure[String!]! => e.code.length
+    else => 0
+  }
+}
+
+assert { [0, 1, 2].map { n => codeOf(n) } == [9, 404, 0] }
+
+# An interface may say nothing of the arguments of the types it takes.
+interface Named {
+  name: String!
+}
+
+type Log[a] implements Named {
+  name: String!
+  entry: a
+}
+
+entryOf(n: Named!): String! {
+  case (n) {
+    l: Log[Int!]! => "int " + toString(l.entry + 1)
+    l: Log[String!]! => "string " + l.entry
+    l: Log[Box[Int!]!]! => "box " + toString(l.entry.item)
+    else => n.name
+  }
+}
+
+assert { entryOf(Log("a", 1)) == "int 2" }
+assert { entryOf(Log("a", "x")) == "string x" }
+assert { entryOf(Log("a", Box(3))) == "box 3" }
+assert { entryOf(Log("a", Box("x"))) == "a" }
+assert { entryOf(cat) == "tom" }
+
+# Interfaces and unions, whose instances several types are
+interface Container[a] {
+  item: a
+}
+
+type IntItem implements Container[Int!] {
+  item: Int!
+}
+
+type StringItem implements Container[String!] {
+  item: String!
+}
+
+type Holder[a] implements Container[a] {
+  item: a
+}
+
+union Item = IntItem | StringItem
+
+next(e: Item!): Int! {
+  case (e) {
+    c: Container[Int!]! => c.item + 1
+    else => 0
+  }
+}
+
+assert { next(IntItem(1)) == 2 }
+assert { next(StringItem("s")) == 0 }
+
+let heldBy(flag: Boolean!): Int! {
+  let c = if (flag) { Holder(1) } else { StringItem("s") }
+  case (c) {
+    i: Container[Int!]! => i.item + 1
+    s: Container[String!]! => s.item.length
+  }
+}
+
+assert { heldBy(true) == 2 }
+assert { heldBy(false) == 1 }
+
+# A type may be an instance of an interface that another it's typed as doesn't
+# mention.
+type Both implements Container[String!] & Named {
+  item: String!
+  name: String!
+}
+
+let sharedBy(flag: Boolean!): Int! {
+  let c: Container[Int!]! = IntItem(1)
+  let n: Named! = Both("s", "n")
+  let v = if (flag) { c } else { n }
+  case (v) {
+    i: Container[Int!]! => i.item + 1
+    else => 0
+  }
+}
+
+assert { sharedBy(true) == 2 }
+assert { sharedBy(false) == 0 }
+
+union Maybe[a] = Holder[a] | Dog
+
+maybeKind(m: Maybe[Pet!]!): String! {
+  case (m) {
+    c: Holder[Cat!]! => c.item.meow
+    d: Dog! => d.name
+    else => "pets"
+  }
+}
+
+let heldCat = Holder(cat)
+let heldPet = Holder(pet)
+assert { maybeKind(heldCat) == "meow" }
+assert { maybeKind(heldPet) == "pets" }
+assert { maybeKind(Dog("rex")) == "rex" }
+
+# Lists and maps of instances, and records holding them, by the type they were
+# made as, or, where that isn't known, by what each holds.
+wrap[a](x: a): [Box[a]!]! { [Box(x)] }
+
+let boxesOf(flag: Boolean!): String! {
+  let v = if (flag) { wrap("hi") } else { wrap(4) }
+  case (v) {
+    xs: [Box[String!]!]! => "strings"
+    xs: [Box[Int!]!]! => "ints"
+  }
+}
+
+assert { boxesOf(true) == "strings" }
+assert { boxesOf(false) == "ints" }
+
+let emptyBoxes(flag: Boolean!): String! {
+  let v = if (flag) {
+    wrap(cat).filter { b => false }
+  } else {
+    wrap(pet).filter { b => false }
+  }
+  case (v) {
+    xs: [Box[Cat!]!]! => "cats"
+    else => "pets"
+  }
+}
+
+assert { emptyBoxes(true) == "cats" }
+assert { emptyBoxes(false) == "pets" }
+
+let mapOfBoxes(flag: Boolean!): String! {
+  let v = if (flag) { ["k": cats] } else { ["k": pets] }
+  case (v) {
+    m: Map[Box[Cat!]!]! => "cats"
+    else => "pets"
+  }
+}
+
+assert { mapOfBoxes(true) == "cats" }
+assert { mapOfBoxes(false) == "pets" }
+
+let recordOf(flag: Boolean!): String! {
+  let v = if (flag) { {{b: cats}} } else { {{b: pets}} }
+  case (v) {
+    r: {{b: Box[Cat!]!}}! => "cats"
+    else => "pets"
+  }
+}
+
+assert { recordOf(true) == "cats" }
+assert { recordOf(false) == "pets" }
+
+# A generic function's records have its fields as the call has them, whatever a
+# field happens to hold.
+record[a](x: a): {{item: a}}! { {{item: x}} }
+
+let recordKind(flag: Boolean!): String! {
+  let maybe: Int = 1
+  let v = if (flag) { record(1) } else { record(maybe) }
+  case (v) {
+    r: {{item: Int!}}! => "Int!"
+    r: {{item: Int}}! => "Int"
+  }
+}
+
+assert { recordKind(true) == "Int!" }
+assert { recordKind(false) == "Int" }
+
+# A handled value is still what it was made as.
+let logged: [String!]! = []
+
+let emitting: Int! emits Pet! | Box[Pet!]! {
+  emit pet
+  emit widened
+  1
+}
+
+emitting handle {
+  p: Pet! => { logged += [p.name] }
+  b: Box[Pet!]! => { logged += [kind(b)] }
+}
+assert { logged == ["tom", "cats meow"] }

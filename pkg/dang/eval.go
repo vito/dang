@@ -1919,11 +1919,23 @@ type FunctionValue struct {
 	BlockParamName string          // Name of the block parameter, if any
 	DefaultBlock   *BlockArg       // The block parameter's default, run when the caller passes no block
 	Directives     []*DirectiveApplication
-	IsDynamic      bool // True if this function has access to dynamic scope
 
+	// The flags are together to keep the value, which every object holds one
+	// of for each of its methods, small.
+
+	IsDynamic bool // True if this function has access to dynamic scope
 	// NamedDefaultBlocks is set when a named block parameter has a default
 	// block (in Defaults), which is made like DefaultBlock.
 	NamedDefaultBlocks bool
+	// Nested marks a function declared inside a method or new() body. It is
+	// a closure, like a block: its body runs on its own Closure, so the
+	// method's args and locals shadow fields as they do anywhere else in the
+	// method, and it shares the method's `self` cell, so its field writes
+	// accumulate into the method's fork; see FunctionValue.Call.
+	Nested     bool
+	IsBlockArg bool
+	// Generic reports whether the function's signature has type variables.
+	Generic bool
 
 	// SelfScope is the scope a dynamic (method-like) function was referenced
 	// from by bare name (`helper(1)`, `&helper`); see bindLexicalSelf. Its
@@ -1931,14 +1943,6 @@ type FunctionValue struct {
 	// ends up being called. Nil until referenced.
 	SelfScope ValueScope
 
-	// Nested marks a function declared inside a method or new() body. It is
-	// a closure, like a block: its body runs on its own Closure, so the
-	// method's args and locals shadow fields as they do anywhere else in the
-	// method, and it shares the method's `self` cell, so its field writes
-	// accumulate into the method's fork; see FunctionValue.Call.
-	Nested bool
-
-	IsBlockArg          bool
 	CapturedReturnFrame *ControlFrame
 	CapturedBreakFrame  *ControlFrame
 	// CapturedHandlers are the emit handlers around a block where it is
@@ -1950,8 +1954,6 @@ type FunctionValue struct {
 	// to: a block or nested function in a generic body sees that call's
 	// type variables, whoever calls it.
 	TypeArgs hm.Subs
-	// Generic reports whether the function's signature has type variables.
-	Generic bool
 	// OwnVars maps the signature's written variables to the rigid
 	// variables the body has for them (see FunctionBase.bodyVars).
 	OwnVars hm.Subs
@@ -1959,6 +1961,13 @@ type FunctionValue struct {
 	// an interface it was read through, the call running it) make of the
 	// signature's own variables; nil before any. See fnView.
 	view *fnView
+	// selfType is what a method of a generic type has for the type of `self`:
+	// `Box[a]` or, in an extension of one instance, `Box[String!]`. Nil for
+	// any other function.
+	selfType *Type
+	// seenArgs is TypeArgs with the type arguments an interface shows the
+	// receiver with in place of its own, where those differ (see asSeen).
+	seenArgs hm.Subs
 }
 
 func (f FunctionValue) Type() hm.Type {
@@ -2535,6 +2544,9 @@ func forkTaskScope(scope ValueScope) ValueScope {
 	task := scope.Derive(true)
 	if self, ok := scope.Self(); ok {
 		task.EnterSelf(self)
+		if cell, own := selfCell(scope), selfCell(task); cell != nil && own != nil {
+			own.selfType, own.typeArgs = cell.selfType, cell.typeArgs
+		}
 	}
 	return task
 }
@@ -2554,6 +2566,14 @@ func forkTaskScope(scope ValueScope) ValueScope {
 type DynamicScope struct {
 	mu    sync.Mutex
 	value Value
+
+	// selfType and typeArgs are the type the method running has for `self`,
+	// where that is an instance of a generic type, and its type arguments.
+	// They are set before the cell is shared. writes is what a field write
+	// makes of `self`, once one has worked it out (see writtenAs).
+	selfType *Type
+	typeArgs hm.Subs
+	writes   *Type
 }
 
 func newDynamicScope(v Value) *DynamicScope {
@@ -2602,6 +2622,12 @@ type Object struct {
 	Parent       *Object                 // For hierarchical scoping
 	IsForked     bool                    // Sealed scopes keep Update local (no walk into Parent)
 	dynamicScope *DynamicScope           // Shared cell for 'self' in this scope
+
+	// inst is the type the value was made as where Mod, a generic type or a
+	// record in a generic body, doesn't say: nil otherwise, or if it isn't
+	// known (see instances.go). It is no part of the value: equality and
+	// encodings don't see it. It is fixed once the object is shared.
+	inst *Type
 
 	// constructors holds the constructors of the types declared in this
 	// frame, keyed by canonical type; nil until one is bound. Guarded by mu.
@@ -3009,6 +3035,7 @@ func (m *Object) Derive(sealed bool) ValueScope {
 		Parent:       m,
 		IsForked:     sealed,         // Sealed scopes keep Update local
 		dynamicScope: m.dynamicScope, // Share cell so closures see mutations
+		inst:         m.inst,
 	}
 }
 
@@ -3042,6 +3069,7 @@ func (m *Object) snapshotReceiver() *Object {
 		Parent:       base,
 		IsForked:     true,
 		dynamicScope: m.dynamicScope,
+		inst:         m.inst,
 	}
 	// Apply the farthest frame first so nearer frames shadow it.
 	for i := len(frames) - 1; i >= 0; i-- {
@@ -3126,7 +3154,7 @@ func (m *Object) updateFrom(name string, value Value, cell *DynamicScope) {
 				inChain = true
 			}
 			for isSelf {
-				if cell.swap(parent, forkWithField(parent, name, value)) {
+				if cell.swap(parent, cell.forkWithField(parent, name, value)) {
 					return
 				}
 				parent, isSelf = o.nextFrame(cell)
@@ -3151,7 +3179,7 @@ func (m *Object) updateFrom(name string, value Value, cell *DynamicScope) {
 					if !ok {
 						break
 					}
-					if cell.swap(self, forkWithField(self, name, value)) {
+					if cell.swap(self, cell.forkWithField(self, name, value)) {
 						return
 					}
 				}
@@ -3221,6 +3249,7 @@ func (m *Object) cowCopy() *Object {
 		IsForked:     m.IsForked,
 		dynamicScope: m.dynamicScope,
 		constructors: maps.Clone(m.constructors),
+		inst:         m.inst,
 	}
 	m.mu.Unlock()
 	if next.Values == nil {
@@ -3362,6 +3391,7 @@ func (b BoundMethod) Call(ctx context.Context, scope ValueScope, args map[string
 		return nil, err
 	}
 	block := takeBlockArg(&frame)
+	typeArgs := b.Method.callTypeArgs()
 
 	// Create a composite environment that includes both the receiver and the method's closure
 	var fnScope OverlayValueScope
@@ -3369,7 +3399,12 @@ func (b BoundMethod) Call(ctx context.Context, scope ValueScope, args map[string
 		// Bare field reads and writes resolve through the method's `self`
 		// cell (see newSelfFrame), so they track self's copy-on-write
 		// generations exactly like `self.x`.
-		fnScope = CreateOverlayValueScope(newSelfFrame(obj.snapshotReceiver()), b.Method.Closure)
+		self := newSelfFrame(obj.snapshotReceiver())
+		if b.Method.selfType != nil {
+			self.dynamicScope.selfType = b.Method.selfType
+			self.dynamicScope.typeArgs = typeArgs
+		}
+		fnScope = CreateOverlayValueScope(self, b.Method.Closure)
 	} else {
 		recv := b.Receiver.Derive(true)
 		fnScope = CreateOverlayValueScope(recv.Derive(false), b.Method.Closure)
@@ -3379,7 +3414,7 @@ func (b BoundMethod) Call(ctx context.Context, scope ValueScope, args map[string
 	returnFrame := NewControlFrame(ReturnFrame)
 	frame.returnFrame = returnFrame
 	frame.handlers = emitBoundary(frame.handlers, b.Method.FnType)
-	frame.typeArgs = b.Method.callTypeArgs()
+	frame.typeArgs = typeArgs
 	methodCtx := withFrame(ctx, frame)
 
 	bodyScope, err := b.Method.BindArgs(methodCtx, fnScope, args, block)
@@ -3389,12 +3424,13 @@ func (b BoundMethod) Call(ctx context.Context, scope ValueScope, args map[string
 
 	val, err := EvalNode(methodCtx, bodyScope, b.Method.Body)
 	if err != nil {
-		if returnVal, ok := returnValueFromError(err, returnFrame); ok {
-			return returnVal, nil
+		returnVal, ok := returnValueFromError(err, returnFrame)
+		if !ok {
+			return nil, err
 		}
-		return nil, err
+		val = returnVal
 	}
-	return val, nil
+	return b.Method.asSeen(ctx, scope, val)
 }
 
 func (b BoundMethod) ParameterNames() []string {
@@ -3612,13 +3648,15 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 	frame.handlers = nil // it can't declare a row
 	// Methods close over the constructor's type arguments just like nested
 	// functions. This works even through an interface that doesn't expose
-	// the receiver's parameters. The object itself still has its origin.
+	// the receiver's parameters. The object has them too (see instances.go).
+	var made *Type
 	if c.ObjectType.IsGeneric() && c.FnType != nil {
 		built := c.FnType.ReturnType()
 		if c.view != nil {
 			built = runtimeTypeIn(c.view.args, built)
 		}
 		if inst, ok := unwrapNonNull(built).(*Type); ok && inst.origin == c.ObjectType {
+			made = c.instanceBuilt(inst)
 			args := inst.argSubs()
 			for tv, t := range frame.typeArgs {
 				if _, own := args[tv]; !own {
@@ -3632,6 +3670,7 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 
 	// Create a new instance of the object
 	instance := NewObject(c.ObjectType)
+	instance.inst = made
 
 	instanceScope := CreateOverlayValueScope(instance, c.Closure)
 

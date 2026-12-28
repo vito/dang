@@ -1,0 +1,35 @@
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+}
+
+type Box[a] {
+  item: a
+}
+
+# Every Box[Cat!] is a Box[Pet!], so the first arm takes them all.
+kind(b: Box[Pet!]!): String! {
+  case (b) {
+    p: Box[Pet!]! => "pets"
+    c: Box[Cat!]! => "cats"
+  }
+}
+
+# A narrower arm first leaves the others to the next,
+either(b: Box[Pet!]!): String! {
+  case (b) {
+    c: Box[Cat!]! => "cats"
+    p: Box[Pet!]! => "pets"
+    d: Box[Pet!]! => "again"
+  }
+}
+
+# and doesn't cover them on its own.
+some(b: Box[Pet!]!): String! {
+  case (b) {
+    c: Box[Cat!]! => "cats"
+  }
+}

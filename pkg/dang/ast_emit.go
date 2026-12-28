@@ -270,7 +270,7 @@ func (h *HandleExpr) inferClausePattern(ctx context.Context, env hm.Env, fresh h
 		key, _ := emitKey(p.typ)
 		for _, earlier := range prior {
 			if k, ok := emitKey(earlier.matchType); ok && k == key {
-				return NewInferError(fmt.Errorf("the clause `%s: %s` never runs: values don't carry their type arguments, so `%s: %s` is this handler's clause for every %s; handle %s separately, closer in",
+				return NewInferError(fmt.Errorf("the clause `%s: %s` never runs: a handler has one clause for a generic type, whatever its type arguments, and `%s: %s` is this one's for every %s; handle %s separately, closer in",
 					c.Binding, c.patternSource(), earlier.Binding, earlier.patternSource(), showEmit(spelledIn(env, key)), c.patternSource()), c.patternNode())
 			}
 		}
@@ -290,7 +290,7 @@ func (h *HandleExpr) inferClausePattern(ctx context.Context, env hm.Env, fresh h
 		return NewInferError(fmt.Errorf("the handled code emits %s here, so the clause `%s: %s` never runs: what a function calls emits goes no further unless the function declares it (`emits %s`), and what a block parameter emits goes to the handlers where the block is written",
 			what, c.Binding, c.patternSource(), row), c.patternNode())
 	}
-	if err := (&Case{Clauses: h.Clauses}).inferTypePatternClause(ctx, env, fresh, c, emitted, prior); err != nil {
+	if err := (&Case{Clauses: h.Clauses, ofHandler: true}).inferTypePatternClause(ctx, env, fresh, c, emitted, prior); err != nil {
 		return err
 	}
 	return checkClauseReachable(c, nil, prior)

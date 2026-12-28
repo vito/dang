@@ -1,6 +1,6 @@
 # With `Slot[a] implements Source[a?]`, a Slot[Int] and a Slot[Int!] are both
-# a Source[Int], and nothing at runtime says which a value is. So a pattern has
-# to take both, or it would bind a Slot of null as a Slot[Int!].
+# a Source[Int]. A pattern without type arguments has the ones that take both,
+# and a handle's clause has to.
 interface Source[+a] {
   get: a
 }
@@ -13,19 +13,8 @@ type Slot[a] implements Source[a?] {
 
 let source: Source[Int]! = Slot(null) :: Slot[Int]!
 
-let written = case (source) {
-  s: Slot[Int!]! => s.held + 1
-  else => 0
-}
-
-# left out, the argument is the one that takes both
 let inferred = case (source) {
   s: Slot! => s.held + 1
-  else => 0
-}
-
-let inList = case ([source]) {
-  ss: [Slot[Int!]!]! => 1
   else => 0
 }
 
@@ -40,14 +29,7 @@ let handled: Int! {
   }
 }
 
-variable[r](source: Source[r?]!): r? {
-  case (source) {
-    s: Slot[r]! => s.held
-    else => null
-  }
-}
-
-# None can where the type is invariant: a Slot[Int!] may hold a function that
+# No one instance takes both where the type is invariant: a Slot[Int!] may hold a function that
 # takes no null, and a Slot[Int] a null.
 type Checked[a] implements Source[a?] {
   held: a
@@ -55,16 +37,6 @@ type Checked[a] implements Source[a?] {
   get: a? { held }
 
   &check(x: a): Boolean!
-}
-
-let nullable = case (source) {
-  c: Checked[Int]! => c.check(null)
-  else => false
-}
-
-let nonNull = case (source) {
-  c: Checked[Int!]! => c.held > 0
-  else => false
 }
 
 let neither = case (source) {
@@ -87,6 +59,6 @@ let positive: Check[Int!]! = Check { x => x > 0 }
 let sink: Sink[Int]! = positive
 
 let sunk = case (sink) {
-  c: Check[Int]! => c.check(null)
+  c: Check! => c.check(null)
   else => false
 }

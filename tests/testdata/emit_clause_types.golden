@@ -79,7 +79,7 @@ Error 6:
 
 
 Error 7:
-[1m[31mError:[0m the clause `t: Box[String!]!` never runs: values don't carry their type arguments, so `b: Box[Int!]!` is this handler's clause for every Box; handle Box[String!]! separately, closer in
+[1m[31mError:[0m the clause `t: Box[String!]!` never runs: a handler has one clause for a generic type, whatever its type arguments, and `b: Box[Int!]!` is this one's for every Box; handle Box[String!]! separately, closer in
   [2m[34m--> errors/emit_clause_types.dang:75:8[0m
  [2m    |[0m
  [2m 73 |   } handle {[0m

@@ -1,0 +1,40 @@
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m unreachable clause: Box[Cat!]! is already matched by the Box[Pet!]! clause on line 16
+  [2m[34m--> errors/generic_pattern_instance_covered.dang:17:8[0m
+ [2m    |[0m
+ [2m 15 |   case (b) {[0m
+ [2m 16 |     p: Box[Pet!]! => "pets"[0m
+ [2m[34m[1m 17 | [0m    c: Box[Cat!]! => "cats"
+[2m              [31m^^^^^^^^^^[0m
+ [2m 18 |   }[0m
+ [2m 19 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m unreachable clause: Box[Pet!]! is already matched by the Box[Pet!]! clause on line 25
+  [2m[34m--> errors/generic_pattern_instance_covered.dang:26:8[0m
+ [2m    |[0m
+ [2m 24 |     c: Box[Cat!]! => "cats"[0m
+ [2m 25 |     p: Box[Pet!]! => "pets"[0m
+ [2m[34m[1m 26 | [0m    d: Box[Pet!]! => "again"
+[2m              [31m^^^^^^^^^^[0m
+ [2m 27 |   }[0m
+ [2m 28 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m return type mismatch: declared String!, inferred String
+  [2m[34m--> errors/generic_pattern_instance_covered.dang:31:30[0m
+ [2m    |[0m
+ [2m 29 | [0m
+ [2m 30 | # and doesn't cover them on its own.[0m
+ [2m[34m[1m 31 | [0msome(b: Box[Pet!]!): String! {
+[2m                                    [31m^[0m
+ [2m 32 |   case (b) {[0m
+ [2m 33 |     c: Box[Cat!]! => "cats"[0m
+ [2m    |[0m
+

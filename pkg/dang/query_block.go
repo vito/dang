@@ -995,10 +995,11 @@ func (n *queryBlockNode) Eval(ctx context.Context, scope ValueScope) (Value, err
 		if err != nil {
 			return nil, err
 		}
-		q := NewObject(GraphQLQueryType)
+		q, made := NewObject(GraphQLQueryType), queryOf(p.data)
 		if p.mutation {
-			q = NewObject(GraphQLMutationType)
+			q, made = NewObject(GraphQLMutationType), mutationOf(p.data)
 		}
+		q.inst, _ = unwrapNonNull(runtimeType(ctx, made)).(*Type)
 		str := func(s string) Value { return StringValue{Val: s} }
 		q.Bind("api", str(p.api), PublicVisibility)
 		q.Bind("document", str(p.document), PublicVisibility)

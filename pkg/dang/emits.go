@@ -364,8 +364,8 @@ func routeEmit(sc *emitScope, el emitElem, report func(Node, string)) {
 				if p.open || !p.family(el.key) || takenBy(el.typ, sc.patterns[:i]) || emitFits(el.typ, p.typ) {
 					continue
 				}
-				// Values don't carry their type arguments, so the clause
-				// would take this one too.
+				// A handler has one clause for a generic type, whatever its
+				// arguments, so the clause would take this one too.
 				report(el.node, fmt.Sprintf("%s but the enclosing handler takes %s; handle %s separately, closer in",
 					el.subject(), el.show(p.typ), el.show(el.typ)))
 				el.typ = p.typ

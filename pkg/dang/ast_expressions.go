@@ -3428,7 +3428,7 @@ func (o *ObjectSelection) Eval(ctx context.Context, scope ValueScope) (Value, er
 				if err != nil {
 					return nil, err
 				}
-				return ListValue{Elements: results, ElemType: recordedOr(recordedElemType(o.GetInferredType()))}, nil
+				return ListValue{Elements: results, ElemType: recordedRuntimeType(ctx, recordedElemType(o.GetInferredType()))}, nil
 			}
 			return o.evalInlineFragmentOnValue(receiverVal, ctx, scope)
 		}
@@ -3808,7 +3808,7 @@ func (o *ObjectSelection) evalSelectionAt(val Value, t hm.Type, ctx context.Cont
 		if err != nil {
 			return nil, err
 		}
-		return ListValue{Elements: results, ElemType: recordedOr(elemType)}, nil
+		return ListValue{Elements: results, ElemType: recordedRuntimeType(ctx, elemType)}, nil
 	case GraphQLValue:
 		// GraphQL receivers are special-cased so the whole selection becomes a
 		// single batched query — the GraphQL server resolves the sibling fields
@@ -3851,6 +3851,7 @@ func (o *ObjectSelection) evalFields(recv Value, fields []*FieldSelection, resul
 	}
 
 	resultObject := NewObject(result)
+	resultObject.inst = recordBuilt(ctx, result)
 	for i, field := range fields {
 		resultObject.Bind(field.OutputKey(), vals[i], PublicVisibility)
 	}

@@ -1,4 +1,4 @@
-7 inference errors:
+5 inference errors:
 
 Error 1:
 [1m[31mError:[0m cannot use Box[Pet!]! as Box[Cat!]!: its type argument a is Pet!, which is no Cat!, and Box is covariant in a: only Cat! or a subtype of it will do
@@ -48,37 +48,10 @@ Error 4:
  [2m[34m[1m 59 | [0mlet catWatch: Watch[Cat!]! = petWatch
 [2m                                    [31m^^^^^^^^[0m
  [2m 60 | [0m
- [2m 61 | # A pattern can't narrow a Box either, as values don't carry their arguments.[0m
  [2m    |[0m
 
 
 Error 5:
-[1m[31mError:[0m pattern Box[Cat!]! can't tell its values from the Box[Pet!] values the operand may hold: values don't carry their type arguments, so a pattern on Box must name the ones the operand's type says
-  [2m[34m--> errors/inferred_variance_directions.dang:64:8[0m
- [2m    |[0m
- [2m 62 | let meowOf(b: Box[Pet!]!): String! {[0m
- [2m 63 |   case (b) {[0m
- [2m[34m[1m 64 | [0m    c: Box[Cat!]! => c.value.meow
-[2m              [31m^^^^^^^^^^[0m
- [2m 65 |     else => ""[0m
- [2m 66 |   }[0m
- [2m    |[0m
-
-
-Error 6:
-[1m[31mError:[0m pattern Tamed[Pet!]! can't be told apart from other Tamed values: Source is covariant in a, so a Source[Pet!]! may hold a Tamed whose a is any subtype of Pet!, and values don't carry their type arguments; Tamed would have to be covariant in a too, but is invariant (`get` produces it and `pat` consumes it)
-  [2m[34m--> errors/inferred_variance_directions.dang:82:8[0m
- [2m    |[0m
- [2m 80 | let patted(s: Source[Pet!]!): String! {[0m
- [2m 81 |   case (s) {[0m
- [2m[34m[1m 82 | [0m    t: Tamed[Pet!]! => t.pat(Dog("rex"))
-[2m              [31m^^^^^^^^^^^^[0m
- [2m 83 |     else => ""[0m
- [2m 84 |   }[0m
- [2m    |[0m
-
-
-Error 7:
 [1m[31mError:[0m cannot use Dog! as Cat!:
   - missing field "meow"; a is Cat! here, from argument "l"
   [2m[34m--> errors/inferred_variance_directions.dang:36:20[0m

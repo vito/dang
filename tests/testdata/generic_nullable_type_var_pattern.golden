@@ -1,118 +1,53 @@
-9 inference errors:
+4 inference errors:
 
 Error 1:
-[1m[31mError:[0m pattern Slot[Int!]! can't be told apart from other Slot values: Slot implements Source[a?], so a Source[Int]! may hold a Slot[Int!] or a Slot[Int], and values don't carry their type arguments; match Slot[Int]!, which takes both
-  [2m[34m--> errors/generic_nullable_type_var_pattern.dang:17:6[0m
+[1m[31mError:[0m operator addition is not defined for nullable type Int: supply a default with ??, assert it with !, or bind it to a local with let and check that for null
+  [2m[34m--> errors/generic_nullable_type_var_pattern.dang:17:15[0m
  [2m    |[0m
  [2m 15 | [0m
- [2m 16 | let written = case (source) {[0m
- [2m[34m[1m 17 | [0m  s: Slot[Int!]! => s.held + 1
-[2m            [31m^^^^^^^^^^^[0m
+ [2m 16 | let inferred = case (source) {[0m
+ [2m[34m[1m 17 | [0m  s: Slot! => s.held + 1
+[2m                     [31m^^^^^^[0m
  [2m 18 |   else => 0[0m
  [2m 19 | }[0m
  [2m    |[0m
 
 
 Error 2:
-[1m[31mError:[0m operator addition is not defined for nullable type Int: supply a default with ??, assert it with !, or bind it to a local with let and check that for null
-  [2m[34m--> errors/generic_nullable_type_var_pattern.dang:23:15[0m
+[1m[31mError:[0m can't tell Checked's type arguments: Checked implements Source[a?], so a Source[Int]! may hold a Checked[Int!] or a Checked[Int]; write the ones to match, `Checked[…]! =>`
+  [2m[34m--> errors/generic_nullable_type_var_pattern.dang:43:6[0m
  [2m    |[0m
- [2m 21 | # left out, the argument is the one that takes both[0m
- [2m 22 | let inferred = case (source) {[0m
- [2m[34m[1m 23 | [0m  s: Slot! => s.held + 1
-[2m                     [31m^^^^^^[0m
- [2m 24 |   else => 0[0m
- [2m 25 | }[0m
+ [2m 41 | [0m
+ [2m 42 | let neither = case (source) {[0m
+ [2m[34m[1m 43 | [0m  c: Checked! => true
+[2m            [31m^^^^^^^[0m
+ [2m 44 |   else => false[0m
+ [2m 45 | }[0m
  [2m    |[0m
 
 
 Error 3:
-[1m[31mError:[0m pattern Slot[Int!]! can't be told apart from other Slot values: Slot implements Source[a?], so a Source[Int]! may hold a Slot[Int!] or a Slot[Int], and values don't carry their type arguments; match Slot[Int]!, which takes both
-  [2m[34m--> errors/generic_nullable_type_var_pattern.dang:28:7[0m
+[1m[31mError:[0m cannot use b? as Int!
+  [2m[34m--> errors/generic_nullable_type_var_pattern.dang:62:24[0m
  [2m    |[0m
- [2m 26 | [0m
- [2m 27 | let inList = case ([source]) {[0m
- [2m[34m[1m 28 | [0m  ss: [Slot[Int!]!]! => 1
-[2m             [31m^^^^^^^^^^^^^^[0m
- [2m 29 |   else => 0[0m
- [2m 30 | }[0m
+ [2m 60 | [0m
+ [2m 61 | let sunk = case (sink) {[0m
+ [2m[34m[1m 62 | [0m  c: Check! => c.check(null)
+[2m                              [31m^^^^[0m
+ [2m 63 |   else => false[0m
+ [2m 64 | }[0m
  [2m    |[0m
 
 
 Error 4:
-[1m[31mError:[0m pattern Checked[Int]! can't be told apart from other Checked values: Checked implements Source[a?], so a Source[Int]! may hold a Checked[Int!] or a Checked[Int], and values don't carry their type arguments; only a pattern on a type that varies in a could take both, and Checked is invariant (`held` produces it and `check` consumes it)
-  [2m[34m--> errors/generic_nullable_type_var_pattern.dang:61:6[0m
+[1m[31mError:[0m pattern Slot[Int!]! can't be told apart from other Slot values: Slot implements Source[a?], so a Source[Int]! may hold a Slot[Int!] or a Slot[Int], and a handler has just one clause for every Slot; match Slot[Int]!, which takes both
+  [2m[34m--> errors/generic_nullable_type_var_pattern.dang:28:8[0m
  [2m    |[0m
- [2m 59 | [0m
- [2m 60 | let nullable = case (source) {[0m
- [2m[34m[1m 61 | [0m  c: Checked[Int]! => c.check(null)
-[2m            [31m^^^^^^^^^^^^^[0m
- [2m 62 |   else => false[0m
- [2m 63 | }[0m
- [2m    |[0m
-
-
-Error 5:
-[1m[31mError:[0m pattern Checked[Int!]! can't be told apart from other Checked values: Checked implements Source[a?], so a Source[Int]! may hold a Checked[Int!] or a Checked[Int], and values don't carry their type arguments; only a pattern on a type that varies in a could take both, and Checked is invariant (`held` produces it and `check` consumes it)
-  [2m[34m--> errors/generic_nullable_type_var_pattern.dang:66:6[0m
- [2m    |[0m
- [2m 64 | [0m
- [2m 65 | let nonNull = case (source) {[0m
- [2m[34m[1m 66 | [0m  c: Checked[Int!]! => c.held > 0
-[2m            [31m^^^^^^^^^^^^^^[0m
- [2m 67 |   else => false[0m
- [2m 68 | }[0m
- [2m    |[0m
-
-
-Error 6:
-[1m[31mError:[0m pattern Checked[Int]! can't be told apart from other Checked values: Checked implements Source[a?], so a Source[Int]! may hold a Checked[Int!] or a Checked[Int], and values don't carry their type arguments; only a pattern on a type that varies in a could take both, and Checked is invariant (`held` produces it and `check` consumes it)
-  [2m[34m--> errors/generic_nullable_type_var_pattern.dang:71:6[0m
- [2m    |[0m
- [2m 69 | [0m
- [2m 70 | let neither = case (source) {[0m
- [2m[34m[1m 71 | [0m  c: Checked! => true
-[2m            [31m^^^^^^^[0m
- [2m 72 |   else => false[0m
- [2m 73 | }[0m
- [2m    |[0m
-
-
-Error 7:
-[1m[31mError:[0m pattern Check[Int]! can't be told apart from other Check values: Check implements Sink[a?], so a Sink[Int]! may hold a Check[Int!] or a Check[Int], and values don't carry their type arguments; match Check[Int!]!, which takes both
-  [2m[34m--> errors/generic_nullable_type_var_pattern.dang:90:6[0m
- [2m    |[0m
- [2m 88 | [0m
- [2m 89 | let sunk = case (sink) {[0m
- [2m[34m[1m 90 | [0m  c: Check[Int]! => c.check(null)
-[2m            [31m^^^^^^^^^^^[0m
- [2m 91 |   else => false[0m
- [2m 92 | }[0m
- [2m    |[0m
-
-
-Error 8:
-[1m[31mError:[0m pattern Slot[Int!]! can't be told apart from other Slot values: Slot implements Source[a?], so a Source[Int]! may hold a Slot[Int!] or a Slot[Int], and values don't carry their type arguments; match Slot[Int]!, which takes both
-  [2m[34m--> errors/generic_nullable_type_var_pattern.dang:39:8[0m
- [2m    |[0m
- [2m 37 | let handled: Int! {[0m
- [2m 38 |   emits handle {[0m
- [2m[34m[1m 39 | [0m    s: Slot[Int!]! => print(s.held + 1)
+ [2m 26 | let handled: Int! {[0m
+ [2m 27 |   emits handle {[0m
+ [2m[34m[1m 28 | [0m    s: Slot[Int!]! => print(s.held + 1)
 [2m              [31m^^^^^^^^^^^[0m
- [2m 40 |   }[0m
- [2m 41 | }[0m
- [2m    |[0m
-
-
-Error 9:
-[1m[31mError:[0m pattern Slot[r]! can't be told apart from other Slot values: Slot implements Source[a?], so a Source[r?]! may hold a Slot[r!] or a Slot[r?], and values don't carry their type arguments; match Slot[r?]!, which takes both
-  [2m[34m--> errors/generic_nullable_type_var_pattern.dang:45:8[0m
- [2m    |[0m
- [2m 43 | variable[r](source: Source[r?]!): r? {[0m
- [2m 44 |   case (source) {[0m
- [2m[34m[1m 45 | [0m    s: Slot[r]! => s.held
-[2m              [31m^^^^^^^^[0m
- [2m 46 |     else => null[0m
- [2m 47 |   }[0m
+ [2m 29 |   }[0m
+ [2m 30 | }[0m
  [2m    |[0m
 

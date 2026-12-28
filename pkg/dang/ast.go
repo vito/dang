@@ -822,7 +822,7 @@ func (e *ConstructorScope) Update(name string, value Value) {
 			e.closure.Update(name, value)
 			return
 		}
-		if e.dynamicScope.swap(inst, forkWithField(inst, name, value)) {
+		if e.dynamicScope.swap(inst, e.dynamicScope.forkWithField(inst, name, value)) {
 			return
 		}
 	}
