@@ -113,7 +113,7 @@ func classifyForm(form Node) formPhase {
 			return phaseFunction
 		}
 		return phaseVariable
-	case *FunDecl:
+	case *FunDecl, *conditionalMembers:
 		return phaseFunction
 	default:
 		// All non-declarations (assignments, expressions, assertions, etc.)

@@ -620,6 +620,11 @@ type's, in its own file's scope.
 - An object holds all of its type's members at runtime. Nothing is checked again
   there, so a path that reads a member without the checker having looked it up
   on that receiver's type is a hole.
+- `ConstructorFunction.ObjectBodyForms` is all that makes an object, extensions
+  included. Dagger's SDK evaluates it to rebuild a receiver, and lists a type's
+  functions from its `*FieldDecl`s. A member from another file keeps that file's
+  scope there (`FieldDecl.home`), and conditional members are one form of another
+  kind, so as not to be listed.
 - `[a!]` on a type or function parameter is the same `paramRequirement`
   (`Type.paramNonNull`). In the body the written `a` is a non-null rigid
   variable, and `a?` its nullable form.

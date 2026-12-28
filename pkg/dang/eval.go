@@ -3550,16 +3550,37 @@ type ConstructorFunction struct {
 	BlockField      *FieldDecl // the field the block is, if the constructor is the implicit one
 	ObjectType      *Type
 	FnType          *hm.FunctionType
-	ObjectBodyForms []Node // Field declarations to evaluate (excluding NewConstructorDecl)
-	// Extensions are the members the type's extensions add. A constructor with
-	// only these is what they left for the type's declaration to complete.
-	Extensions []extensionMembers
-	NewBody    *Block // Explicit new() body, if present
+	// ObjectBodyForms are what makes an object of the type, evaluated in a
+	// scope of the object over Closure: the declarations of its body, without
+	// NewConstructorDecl, and those of its extensions, which keep the scope of
+	// their own file (see MemberScope). An embedder evaluates them to rebuild an
+	// object from its stored fields. Those every object of the type has are
+	// each a *FieldDecl.
+	ObjectBodyForms []Node
+	NewBody         *Block // Explicit new() body, if present
+
+	// extensions are the type's, whose members are among ObjectBodyForms. A
+	// constructor with only these is what they left for the type's declaration
+	// to complete.
+	extensions []extensionMembers
 
 	// view is what the checked steps a generic type's constructor has been
 	// through make of its signature's variables, as for a function (see
 	// fnView): the type arguments of the objects it builds.
 	view *fnView
+}
+
+// MemberScope returns the scope the type's member called name is declared in:
+// Closure, or that of the file whose extension of the type adds it. A file's
+// imports are its own, so this is the scope to evaluate the arguments of the
+// member's directives in (see also DeclarationScope).
+func (c *ConstructorFunction) MemberScope(name string) ValueScope {
+	for _, members := range c.extensions {
+		if members.declares(name) {
+			return members.scope
+		}
+	}
+	return c.Closure
 }
 
 func (c *ConstructorFunction) Type() hm.Type {
@@ -3605,14 +3626,6 @@ func (c *ConstructorFunction) Call(ctx context.Context, scope ValueScope, args m
 
 	// Set dynamic scope to the instance so self is available
 	instanceScope.EnterSelf(instance)
-
-	// The extensions' methods, before any of the type's own code, which may
-	// call them: they are created at the same types as its own methods are.
-	for _, members := range c.Extensions {
-		if err := members.bind(ctx, instance); err != nil {
-			return nil, fmt.Errorf("evaluating an extension of %s: %w", c.ObjectName, err)
-		}
-	}
 
 	if c.NewBody != nil {
 		// Explicit new() constructor: evaluate field declarations that have

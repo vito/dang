@@ -66,6 +66,11 @@ type FieldDecl struct {
 	// Evaluation must then bind over the existing value, as inference
 	// resolved the name.
 	rebind bool
+
+	// home is, for a member an extension adds, as the type's constructor has
+	// it (see extensionMembers.bodyForms), the scope of the extension's file:
+	// the member is created there, whatever scope the type's body has.
+	home ValueScope
 }
 
 // noteImportShadow records whether this declaration shadows an unqualified
@@ -803,6 +808,9 @@ func (s *FieldDecl) Publish(scope ValueScope, val Value) {
 }
 
 func (s *FieldDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) {
+	if s.home != nil {
+		scope = bodyScopeIn(scope, s.home)
+	}
 	return WithEvalErrorHandling(ctx, s, func() (Value, error) {
 		if val, defined := scope.LookupLocal(s.Name.Name); defined && !s.rebind {
 			// Already defined (e.g. through constructor). The value reached us
@@ -1966,8 +1974,11 @@ func (c *ObjectDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 			ObjectBodyForms: c.bodyFormsWithoutNew(),
 			FnType:          c.ConstructorFnType,
 			NewBody:         newBody,
+			extensions:      evalExtensions(c.Inferred, scope),
 		}
-		constructor.Extensions = evalExtensions(c.Inferred, scope)
+		for _, members := range constructor.extensions {
+			constructor.ObjectBodyForms = append(constructor.ObjectBodyForms, members.bodyForms()...)
+		}
 
 		// Add the constructor to the evaluation environment
 		scope.Bind(c.Name.Name, constructor, c.Visibility)

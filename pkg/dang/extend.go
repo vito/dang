@@ -941,7 +941,7 @@ func (d *ExtendDecl) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 		scope.BindConstructor(x.origin, &ConstructorFunction{
 			ObjectName: x.origin.Named,
 			ObjectType: x.origin,
-			Extensions: append(slices.Clip(have), extensionMembers{ext: x, scope: scope}),
+			extensions: append(slices.Clip(have), extensionMembers{ext: x, scope: scope}),
 		})
 	}
 	return NullValue{}, nil
@@ -967,7 +967,7 @@ func evalExtensions(t *Type, scope ValueScope) []extensionMembers {
 func evaluatedExtensions(t *Type, scope ValueScope) []extensionMembers {
 	if ctor, ok := scope.LookupConstructor(t); ok {
 		if ctor, ok := ctor.(*ConstructorFunction); ok {
-			return ctor.Extensions
+			return ctor.extensions
 		}
 	}
 	return nil
@@ -984,8 +984,47 @@ type extensionMembers struct {
 	scope ValueScope
 }
 
-// bind creates the members on instance.
-func (m extensionMembers) bind(ctx context.Context, instance *Object) error {
-	_, err := EvaluateFormsWithPhases(ctx, m.ext.forms, CreateOverlayValueScope(instance, m.scope))
-	return err
+// declares reports whether name is one of the members.
+func (m extensionMembers) declares(name string) bool {
+	return slices.ContainsFunc(m.ext.forms, func(form Node) bool {
+		return slices.Contains(form.DeclaredSymbols(), name)
+	})
+}
+
+// bodyForms returns the members as part of the type's body, for its constructor
+// or an embedder to evaluate with the rest (ConstructorFunction.ObjectBodyForms).
+// Conditional ones are a form of their own: what lists a type's members by its
+// body must not take one for a member that all of its objects have.
+func (m extensionMembers) bodyForms() []Node {
+	if m.ext.conditional() {
+		return []Node{&conditionalMembers{ExtendDecl: m.ext.decl, members: m}}
+	}
+	forms := make([]Node, len(m.ext.forms))
+	for i, form := range m.ext.forms {
+		// Each evaluation of a program has scopes of its own.
+		member := *form.(*FieldDecl)
+		member.home = m.scope
+		forms[i] = &member
+	}
+	return forms
+}
+
+// conditionalMembers creates the members of an extension of some of a type's
+// instances on an object. Which has them is for the checker to say.
+type conditionalMembers struct {
+	*ExtendDecl
+	members extensionMembers
+}
+
+func (c *conditionalMembers) Eval(ctx context.Context, scope ValueScope) (Value, error) {
+	return EvaluateFormsWithPhases(ctx, c.members.ext.forms, bodyScopeIn(scope, c.members.scope))
+}
+
+// bodyScopeIn is body, the scope an object's body is evaluated in, over home in
+// place of the scope the type is declared in.
+func bodyScopeIn(body, home ValueScope) ValueScope {
+	if o, ok := body.(OverlayValueScope); ok {
+		body = o.primary
+	}
+	return CreateOverlayValueScope(body, home)
 }
