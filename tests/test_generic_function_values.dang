@@ -444,4 +444,16 @@ nulls: Boolean! {
 
 assert { nulls }
 
+# A function value's variables are those of all its calls. Its `a!` is an Int!
+# where one has made `a` an Int!.
+added[a](xs: [a]!, x: a!): [a]! { xs + [x] }
+
+addsTwice: [Int!]! {
+  let add = &added
+  let one = add([1], 2)
+  add(one, 3)
+}
+
+assert { addsTwice.sum == 6 }
+
 print("Generic function value tests passed!")
