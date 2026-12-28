@@ -1417,7 +1417,7 @@ func materializeDecoded(ctx context.Context, scope ValueScope, raw any, target h
 			return EnumValue{Val: s, EnumType: mod}, nil
 		case ScalarKind:
 			s, ok := raw.(string)
-			if !ok && mod.SourceSchema != nil && !mod.hasScalarHook && mod.goScalarHook == nil {
+			if !ok && holdsAnyData(mod) {
 				// A GraphQL scalar's value may be any JSON (see
 				// graphQLResultToValue), so its encoded form decodes back.
 				encoded, err := json.Marshal(raw)

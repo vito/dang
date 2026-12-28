@@ -133,7 +133,12 @@ func (t *Type) Instantiate(args []hm.Type) *Type {
 // use could share, or of a type whose instances aren't interned.
 func (t *Type) newInstance(args []hm.Type) *Type {
 	origin := t
-	return &Type{
+	// The one argument most have is allocated with the instance.
+	inst := &struct {
+		Type
+		arg [1]hm.Type
+	}{}
+	inst.Type = Type{
 		Named:            origin.Named,
 		Kind:             origin.Kind,
 		Qualifier:        origin.Qualifier,
@@ -142,8 +147,9 @@ func (t *Type) newInstance(args []hm.Type) *Type {
 		localFrame:       origin.localFrame,
 		declaredInSource: origin.declaredInSource,
 		origin:           origin,
-		typeArgs:         append([]hm.Type(nil), args...),
+		typeArgs:         append(inst.arg[:0], args...),
 	}
+	return &inst.Type
 }
 
 var instancesInit sync.Mutex

@@ -242,9 +242,7 @@ type Type struct {
 	// materialization hook for scalars declared with a body. Written once by
 	// ScalarDecl.Eval and frozen afterwards (see SetScalarMethods).
 	scalarMethods *Object
-	scalarHook    FunctionValue
-	scalarHookArg string
-	hasScalarHook bool
+	scalarHook    *scalarHook
 	// goScalarHook is the Go-native counterpart of scalarHook, for builtin
 	// scalars whose validation cannot be expressed in Dang (Regexp's compile
 	// check). Registered once at stdlib init.
@@ -428,8 +426,7 @@ func gqlOutputTypeRefToTypeNode(mod TypeScope, ref *introspection.TypeRef, expec
 			return nil, err
 		}
 		// Lists of objects, interfaces and unions use GraphQLListType (not
-		// directly iterable). Lists of scalars and enums use regular
-		// ListType (iterable).
+		// directly iterable). Lists of scalars and enums are regular lists.
 		if ref.OfType.IsComposite() {
 			return GraphQLListType{inner}, nil
 		}
@@ -1515,15 +1512,23 @@ func (e *Type) ScalarMethods() *Object {
 // function run at every materialization of the scalar (literals, casts,
 // decode, and the derived constructor). argName is the hook's parameter name.
 func (e *Type) SetScalarHook(hook FunctionValue, argName string) {
-	e.scalarHook = hook
-	e.scalarHookArg = argName
-	e.hasScalarHook = true
+	e.scalarHook = &scalarHook{fn: hook, argName: argName}
+}
+
+// scalarHook is a scalar's new() hook. It is held by reference: a type is made
+// for every list type read, and few are scalars.
+type scalarHook struct {
+	fn      FunctionValue
+	argName string
 }
 
 // ScalarHook returns the scalar's new() hook and its parameter name;
 // ok is false when the scalar has no hook.
 func (e *Type) ScalarHook() (hook FunctionValue, argName string, ok bool) {
-	return e.scalarHook, e.scalarHookArg, e.hasScalarHook
+	if e.scalarHook == nil {
+		return FunctionValue{}, "", false
+	}
+	return e.scalarHook.fn, e.scalarHook.argName, true
 }
 
 // SetGoScalarHook records a Go-native new() hook: like a Dang new() hook it
