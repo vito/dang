@@ -1,0 +1,6 @@
+walk[a, r](xs: [a]!, &f(x: a): r): Int! {
+  xs.each { x => f(x) }
+  xs.length
+}
+
+shown[r](&f: r): String! { toString(f) }

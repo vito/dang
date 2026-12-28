@@ -606,7 +606,9 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 		var err error
 		// A statement's value goes nowhere, and so does the last form's
 		// when the block's does (must_use.go).
-		blockDropped := isDropped(ctx, b)
+		by, blockDropped := droppedBy(ctx, b)
+		// Whether what the block is passed to drops it isn't known yet.
+		maybeUsed := !blockDropped || by != nil
 		types := make([]hm.Type, len(forms))
 		ctx, reads := withLocalReads(ctx, newEnv)
 		for i, form := range forms {
@@ -621,7 +623,7 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 					formCtx = withDropped(ctx, form)
 				}
 				typ, err = inferer.Infer(formCtx, newEnv, fresh)
-				if decl, ok := form.(*FieldDecl); ok && err == nil && !dropped && fnTypeOf(typ) != nil {
+				if decl, ok := form.(*FieldDecl); ok && err == nil && last && maybeUsed && fnTypeOf(typ) != nil {
 					// The block's value is the function declared last.
 					typ, err = functionValue(ctx, decl.Name, decl.Name.Name, typ)
 				}
@@ -633,7 +635,7 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 				} else {
 					types[i] = typ
 					if dropped {
-						errs.Add(droppedValue(ctx, form, typ))
+						errs.Add(droppedValue(formCtx, form, typ))
 					}
 				}
 			}
@@ -646,7 +648,7 @@ func (b *Block) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Typ
 			}
 		}
 		if !inferringProvisionally(ctx) {
-			for _, err := range unusedLocals(forms, types, reads, !blockDropped) {
+			for _, err := range unusedLocals(ctx, forms, types, reads, by, blockDropped) {
 				errs.Add(err)
 			}
 		}
@@ -1740,7 +1742,7 @@ func inferNonDeclarationsPhaseResilient(ctx context.Context, nonDeclarations []N
 				stmtEnv = withNarrowings(ctx, stmtEnv, conditionalExitNarrowings(cond, stmtEnv))
 			}
 			if dropped {
-				if err := droppedValue(ctx, form, t); err != nil {
+				if err := droppedValue(formCtx, form, t); err != nil {
 					errs.Add(err)
 					return false
 				}

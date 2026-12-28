@@ -1,0 +1,191 @@
+import Test
+
+# A block's result is dropped only by a function known never to read it (see
+# errors/must_use_in_iterators). Any other may read it, so a request or a case
+# that takes no value is a result there.
+
+let n = 2
+
+# Reads it, or may
+let docs[r](xs: [Int!]!, &f(x: Int!): GraphQL.Mutation[r]!): [String!]! {
+  xs.map { x => f(x).document }
+}
+
+let deletes = docs([1]) { x => GraphQL.mutation { Mutation.deleteUser(id: "User:1") } }
+assert { deletes == ["mutation Mutation($v0: ID!) { f0: deleteUser(id: $v0) }"] }
+
+let sendAll[r](xs: [Int!]!, &f(x: Int!): GraphQL.Mutation[r]!): [r]! {
+  xs.map { x => GraphQL.send(f(x)) }
+}
+
+assert { sendAll([] :: [Int!]!) { x => GraphQL.mutation { Mutation.deleteUser(id: "User:1") } } == [] }
+
+let collect[a, r](xs: [a]!, &f(x: a): r): [r]! { xs.map { x => f(x) } }
+
+assert { (collect([1]) { x => GraphQL.query { hello(name: "ann") } }).length == 1 }
+
+let holds(&f: Boolean): Int! {
+  assert { f }
+  1
+}
+
+assert {
+  holds {
+    case (n) {
+      2 => true
+    }
+  } == 1
+}
+
+# Reads it on one path only
+let maybeShown[r](show: Boolean!, &f: r): String! {
+  if (show) { return toString(f) } else { f }
+  "hidden"
+}
+
+assert { maybeShown(false) { GraphQL.query { hello(name: "ann") } } == "hidden" }
+assert {
+  maybeShown(true) {
+    case (n) {
+      1 => "one"
+    }
+  } == "null"
+}
+
+# Hands it to one that does
+let forwarded[r](&f: r): String! {
+  maybeShown(true) { f }
+  "forwarded"
+}
+
+assert {
+  forwarded {
+    case (n) {
+      1 => "one"
+    }
+  } == "forwarded"
+}
+
+# Calls each other, one reading it
+let ping[r](n: Int!, &f: r): String! {
+  f
+  if (n > 0) { pong(n - 1) { f } } else { "done" }
+}
+
+let pong[r](n: Int!, &f: r): String! {
+  toString(f)
+  if (n > 0) { ping(n - 1) { f } } else { "done" }
+}
+
+assert {
+  ping(1) {
+    case (n) {
+      1 => "one"
+    }
+  } == "done"
+}
+
+# Never calls it
+let ignored[r](&f: r): Int! { 0 }
+
+assert { ignored { GraphQL.query { hello(name: "ann") } } == 0 }
+
+# Isn't known: an interface's method, a function value, and a nested function
+# another has replaced
+type Batch {
+  items: [Int!]!
+
+  walk[r](&f(item: Int!): r): Int! {
+    items.each { i => f(i) }
+    items.length
+  }
+}
+
+interface Walks {
+  walk[r](&f(item: Int!): r): Int!
+}
+
+let walks: Walks! = Batch([1, 2])
+assert {
+  walks.walk { item =>
+    case (item) {
+      1 => "one"
+    }
+  } == 2
+}
+
+let throughValue: Int! {
+  let run = &ignoredResult
+  run {
+    case (n) {
+      1 => "one"
+    }
+  }
+}
+
+let ignoredResult[r](&f: r): Int! {
+  f
+  0
+}
+
+assert { throughValue == 0 }
+
+let replaced: Int! {
+  let go[r](&f: r): Int! {
+    f
+    0
+  }
+  let other[r](&f: r): Int! { toString(f).length }
+  go = &other
+  go {
+    case (n) {
+      1 => "one"
+    }
+  }
+}
+
+assert { replaced == 4 }
+
+# What drops it still runs it: its effects, writes and exits are as they were
+let each2[a, r](xs: [a]!, &f(x: a): r): Int! {
+  xs.each { x => f(x) }
+  xs.length
+}
+
+let total = 0
+each2([1, 2, 3]) { x => total += x }
+assert { total == 6 }
+
+each2([1, 2, 3]) { x =>
+  if (x == 2) { break }
+  total += x
+}
+assert { total == 7 }
+
+let firstOver(xs: [Int!]!, min: Int!): Int {
+  each2(xs) { x => if (x > min) { return x } }
+  null
+}
+
+assert { firstOver([1, 5, 9], 3) == 5 }
+
+type Seen {
+  x: Int!
+}
+
+let seen: [Int!]! = []
+{ each2([4, 5]) { x => emit Seen(x) } } handle {
+  s: Seen! => seen += [s.x]
+}
+assert { seen == [4, 5] }
+
+each2([1, 2]) { x =>
+  case (x) {
+    1 => { total += 1 }
+    else => {}
+  }
+}
+assert { total == 8 }
+
+# A value that isn't a request is dropped freely
+assert { each2([1]) { x => x * 2 } == 1 }

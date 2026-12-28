@@ -1,0 +1,86 @@
+# A function that never reads what its block gives drops it as each does, so a
+# request or a case that may do nothing is refused in its block too: whether it
+# is declared after its caller, wraps another, is a method, or is built in Dang.
+import Test
+
+let n = 2
+
+let early(xs: [Int!]!): Int! {
+  tap(xs) { x => GraphQL.mutation { Mutation.deleteUser(id: "User:1") } }
+}
+
+let tap[a, r](xs: [a]!, &f(x: a): r): Int! {
+  xs.each { x => f(x) }
+  xs.length
+}
+
+let wrap[a, r](xs: [a]!, &f(x: a): r): Int! {
+  tap(xs) { x => f(x) }
+}
+
+let forever[r](&body: r): Int! {
+  loop {
+    body
+    break
+  }
+  0
+}
+
+let down[r](from: Int!, &step(i: Int!): r): Int! {
+  if (from > 0) {
+    step(from)
+    down(from - 1) { i => step(i) }
+  } else {
+    0
+  }
+}
+
+let defaulted(&f: Int = {
+  case (n) {
+    1 => 1
+  }
+}): Int! {
+  f
+  0
+}
+
+type Batch {
+  items: [Int!]!
+
+  walk[r](&f(item: Int!): r): Batch! {
+    items.each { i => f(i) rescue null }
+    self
+  }
+}
+
+# Trailing, and by name
+tap([1]) { x => GraphQL.query { hello(name: "ann") } }
+tap([1], f: { x => GraphQL.mutation { Mutation.deleteUser(id: "User:2") } })
+
+# At the tail of a branch, an arm or a block
+wrap([1]) { x =>
+  if (x == 1) {
+    GraphQL.mutation { Mutation.deleteUser(id: "User:3") }
+  } else {
+    case (x) {
+      2 => GraphQL.query { hello(name: "bob") }
+      else => { let m = GraphQL.mutation { Mutation.deleteUser(id: "User:4") } }
+    }
+  }
+}
+
+forever {
+  case (n) {
+    1 => print("one")
+  }
+}
+
+down(2) { i =>
+  case (i) {
+    1 => print("one")
+  }
+}
+
+Batch([1]).walk { item => GraphQL.mutation { Mutation.deleteUser(id: "User:5") } }
+
+Path("/a/b").ascend { dir => GraphQL.mutation { Mutation.deleteUser(id: "User:6") } }

@@ -1,0 +1,14 @@
+# What an imported function does with its block's result is known here too.
+import Batches
+
+Batches.shown {
+  case (2) {
+    1 => "one"
+  }
+}
+
+Batches.walk([1, 2]) { x =>
+  case (x) {
+    1 => "one"
+  }
+}

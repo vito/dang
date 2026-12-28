@@ -1016,7 +1016,7 @@ func (c *FunCall) inferNamedBlockArg(ctx context.Context, env hm.Env, fresh hm.F
 		// inferCallChecked and inferBlockArg).
 		block.resultHint = c.blockResultHint(ctx, ft)
 	}
-	have, err := block.Infer(ctx, env, fresh)
+	have, err := block.Infer(withDroppedBlock(ctx, want, block.BodyNode), env, fresh)
 	if err != nil {
 		return nil, block.resultMisfit, err
 	}
@@ -1167,8 +1167,8 @@ func (c *FunCall) inferBlockArg(ctx context.Context, env hm.Env, fresh hm.Freshe
 	}
 	c.BlockArg.toDang = effectOf(ft) != nil
 
-	// each and loop throw the block's result away (must_use.go).
-	ctx = withDroppedBlock(ctx, c.Fun, c.BlockArg.BodyNode)
+	// The callee may throw the block's result away (must_use.go).
+	ctx = withDroppedBlock(ctx, expectedFnType, c.BlockArg.BodyNode)
 
 	// Now infer the block arg with these constraints
 	inferredType, err := c.BlockArg.Infer(ctx, env, fresh)
@@ -1701,10 +1701,6 @@ type Symbol struct {
 	// selfType is self's type where a function is read by this name: a
 	// method's receiver (see bindLexicalSelf).
 	selfType *Type
-
-	// discardsBlock is set when the name is that of a builtin that throws its
-	// block's result away (see BuiltinDef.DiscardsBlock).
-	discardsBlock bool
 }
 
 var _ Node = (*Symbol)(nil)
@@ -1770,7 +1766,6 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		if err := foreignMemberError(s.Name, t); err != nil {
 			return nil, err
 		}
-		s.discardsBlock = blockDiscarders[scheme]
 		// A way into a GraphQL import, unless this names a field of a
 		// selection, read off the selected type itself.
 		s.gqlEntry = nil
@@ -1922,9 +1917,6 @@ type Select struct {
 	// called marks the callee of a call (see markCalled).
 	called bool
 
-	// discardsBlock: see Symbol's (List.each).
-	discardsBlock bool
-
 	// path is set when the selection reads a path of stored fields from an
 	// immutable local, which a null check narrows (see narrowPath).
 	path *narrowPath
@@ -2036,7 +2028,6 @@ func importedModuleDeclarations(t TypeScope) *Type {
 }
 
 func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	d.discardsBlock = false
 	d.builtinMethodType = nil
 	d.path = nil
 	return WithInferErrorHandling(d, func() (hm.Type, error) {
@@ -2156,7 +2147,6 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		}
 		if native != nil {
 			rec = native.receiver
-			d.discardsBlock = native.def.DiscardsBlock
 		}
 		scheme, found := rec.SchemeOf(d.Field.Name)
 		if !found {
@@ -4208,7 +4198,7 @@ func (c *Conditional) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 			return nil, err
 		}
 		if dropped {
-			if err := droppedValue(ctx, c.Then, thenType); err != nil {
+			if err := droppedValue(branchCtx(c.Then), c.Then, thenType); err != nil {
 				return nil, err
 			}
 		}
@@ -4227,7 +4217,7 @@ func (c *Conditional) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 				return nil, err
 			}
 			if dropped {
-				if err := droppedValue(ctx, c.Else, elseType); err != nil {
+				if err := droppedValue(branchCtx(c.Else), c.Else, elseType); err != nil {
 					return nil, err
 				}
 			}
