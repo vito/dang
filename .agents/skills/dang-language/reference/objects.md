@@ -226,7 +226,7 @@ extend type Bag[a] { count: Int! { items.length } }              # every bag
 extend type Bag[a: Numeric!] { sum: a { items.sum } }            # bags of a non-null Numeric
 extend type Bag[String!] { joined: String! { items.join(" ") } } # a Bag[String!], or what fits one
 ```
-- Adds **methods and computed fields** to a type of the **same module** (`extend type User { … }` for a plain one), from any file and in any order. Never to an imported type, a GraphQL type or a built-in. Stored fields, `&` block fields, `new`, `implements`, statics and nested types belong in the original declaration.
+- Adds **methods and computed fields** to a type of the **same module** (`extend type User { … }` for a plain one), from any file and in any order, both at the module's top level. Never to an imported type, a GraphQL type or a built-in. Stored fields, `&` block fields, `new`, `implements`, statics and nested types belong in the original declaration.
 - The members are as if written in the original: they see its private fields, and a client sees them wherever it sees the type, whatever it imports. Names in the body resolve through the extension's own file's imports.
 - **One declaration per member name** across the type and all its extensions, even ones for disjoint instances.
 - Requirements go on the type's own parameters, under the type's own names (types.md "Non-null parameters"); the original's bounds and variance stay. In `Bag[a: Numeric!]` the body knows `a` is a non-null Numeric.

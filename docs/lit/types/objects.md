@@ -479,8 +479,9 @@ extend type Parcel {
 }
 ```
 
-Only the module declaring a type can extend it. For an imported or built-in
-type, write a function that takes one:
+Only the module declaring a type can extend it, and only at its top level, not
+in a function. For an imported or built-in type, write a function that takes
+one:
 
 ```dang-failure
 extend type List[a] {
