@@ -1,4 +1,4 @@
-[1m[31mError:[0m cannot use String as Int
+[1m[31mError:[0m cannot use String! as Int!
   [2m[34m--> errors/generic_record_field_var.dang:9:21[0m
  [2m    |[0m
  [2m  7 | let g2[a](x: a!, y: {{b: a!}}!): a! { y.b }[0m

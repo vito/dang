@@ -232,7 +232,8 @@ func (tv TypeVariable) weakBinding() (Type, bool) {
 	return *t, true
 }
 
-// prune resolves t when it is a bound weak variable, nullable or not.
+// prune resolves t when it is a bound weak variable, nullable, non-null or
+// neither.
 func prune(t Type) Type {
 	for {
 		switch v := t.(type) {
@@ -248,6 +249,14 @@ func prune(t Type) Type {
 				return t
 			}
 			t = makeNullable(b)
+		case NonNullType:
+			// a! is an Int! where a is one already.
+			if tv := varOf(v.Type); tv >= 0 {
+				if _, ok := tv.weakBinding(); ok {
+					return NonNull(v.Type)
+				}
+			}
+			return t
 		default:
 			return t
 		}

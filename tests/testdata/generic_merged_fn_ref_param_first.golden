@@ -1,4 +1,4 @@
-[1m[31mError:[0m cannot use (x: Dog!): String! as (x: Cat!): String!: its parameter x takes Dog!, but is given Cat!; b is Cat here, from argument "v"
+[1m[31mError:[0m cannot use (x: Dog!): String! as (x: Cat!): String!: its parameter x takes Dog!, but is given Cat!; b is Cat! here, from argument "v"
   [2m[34m--> errors/generic_merged_fn_ref_param_first.dang:20:15[0m
  [2m    |[0m
  [2m 18 | let feed[b](v: b!, &f(x: b!): String!): String! { f(v) }[0m

@@ -1,0 +1,208 @@
+# A T! for an `a!` leaves open whether `a` may be null. It is taken not to be,
+# unless another argument says that it may: `a` is an Int! after an Int!, so a
+# list of `a` can be summed.
+
+append[a](xs: [a]!, x: a!): [a]! { xs + [x] }
+
+type Box[a] {
+  value: a
+}
+
+single[a](x: a!): Box[a]! { Box(x) }
+
+put[a](m: Map[a]!, x: a!): Map[a]! { m.with("new", x) }
+
+addTo[a](b: Box[[a]!]!, x: a!): [a]! { b.value + [x] }
+
+emptied[a](x: a!): [a]! { [] }
+
+# An empty literal doesn't say that its elements may be null.
+assert { append([], 3).sum == 3 }
+assert { append([], 3.5).sum == 3.5 }
+assert { append([1, 2], 3).sum == 6 }
+assert { append([] :: [Int!]!, 3).sum == 3 }
+let byName: [Int!]! = append(x: 3, xs: [])
+let inOrder: [Int!]! = append(xs: [], x: 3)
+let ofFloats: [Float!]! = append(x: 3.5, xs: [])
+assert { byName == inOrder and ofFloats == [3.5] }
+let inMap: Map[Int!]! = put([:], 1)
+let inBox: [Int!]! = addTo(Box([]), 1)
+assert { inMap.values + inBox == [1, 1] }
+
+# It is no rule about lists or literals. Nothing is expected of these calls.
+let boxed = single(1)
+let unboxed: Box[Int!]! = boxed
+assert { unboxed.value + 1 == 2 }
+let nested = append([], append([], 1))
+let ofLists: [[Int!]!]! = nested
+assert { ofLists[0]!.sum == 1 }
+let some: Int = 4
+let asserted: [Int!]! = append([], some!)
+assert { asserted == [4] }
+
+# Arguments that leave it open join as ever.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+both[a](x: a!, y: a!): [a]! { [x, y] }
+
+let pets: [Pet!]! = both(Cat("tom"), Dog("rex"))
+assert { pets.map { p => p.name } == ["tom", "rex"] }
+
+# Which arm a list matches tells the type it was made with. It is the call's,
+# not that of what it was passed, or holds.
+let loose: [Int]! = [null]
+
+kind(which: String!): String! {
+  let xs = case (which) {
+    "literal" => append([], 3)
+    "named" => append(x: 3, xs: [])
+    "in a box" => addTo(Box([]), 3)
+    "in a map" => put([:], 3).values
+    "empty" => emptied(3)
+    "typed" => append([] :: [Int]!, 3)
+    "typed, by name" => append(x: 3, xs: [] :: [Int]!)
+    "typed, not null" => append([] :: [Int!]!, 3)
+    "holds a null" => append([1, null], 3)
+    else => loose
+  }
+  case (xs) {
+    ns: [Int!]! => "Int!"
+    ms: [Int]! => "Int"
+  }
+}
+
+assert {
+  ["literal", "named", "in a box", "in a map", "empty", "typed, not null"].map { w => kind(w) } == ["Int!", "Int!", "Int!", "Int!", "Int!", "Int!"]
+}
+
+# A type that takes null says that `a` may be null, though nothing is.
+assert {
+  ["typed", "typed, by name", "holds a null", "other"].map { w => kind(w) } == ["Int", "Int", "Int", "Int"]
+}
+
+# As does any other argument for a plain `a`, wherever it is.
+three[a](xs: [a]!, x: a!, y: a): [a]! { xs + [x, y] }
+
+let missing: Int = null
+let withMissing = three([], 1, missing)
+withMissing += [null]
+assert { withMissing.length == 3 }
+let withNull = three(y: null, x: 1, xs: [])
+withNull += [null]
+assert { withNull.length == 3 }
+let withTwo: [Int!]! = three([], 1, 2)
+assert { withTwo.sum == 3 }
+
+lists[a](xs: [a]!, ys: [a]!, x: a!): [a]! { xs + ys + [x] }
+
+let allEmpty: [Int!]! = lists([], [], 3)
+assert { allEmpty.sum == 3 }
+let oneTyped = lists([], [] :: [Int]!, 3)
+oneTyped += [null]
+assert { oneTyped.length == 2 }
+
+type Logger[a] {
+  &log(x: a): String!
+}
+
+logged[a](x: a!, l: Logger[a]!): [a]! { [x] }
+
+let anyInt: Logger[Int]! = Logger { x => "logged" }
+let forAny = logged(1, anyInt)
+forAny += [null]
+assert { forAny.length == 2 }
+
+# An `a?` says nothing either way.
+unless[a](x: a!, y: a?): [a]! { [y ?? x] }
+
+let notMissing: [Int!]! = unless(1, missing)
+assert { notMissing.sum == 1 }
+
+# To add a null later, say so where the list starts out.
+let later = append([] :: [Int]!, 2)
+later += [null]
+assert { later.length == 2 }
+
+# What an empty list held in a binding holds is settled with the call.
+let started = []
+assert { append(started, 1).sum == 1 }
+started += [2]
+assert { started.sum == 2 }
+
+# A function writing only `a!` and `a` may give null, whatever it is passed.
+keepIf(x: a!, keep: Boolean!): a { if (keep) { x } }
+
+let kept: Int = keepIf(1, false)
+assert { kept == null }
+assert { keepIf(1, true) == 1 }
+
+# Function references are arguments like any other.
+apply[a, b](x: a!, &f(x: a!): b): b { f(x) }
+
+wrap[a](x: a!): [a]! { [x] }
+
+let applied: [Int!]! = apply(1, f: &wrap)
+let appliedBlock: [Int!]! = apply(1) { x => wrap(x) }
+assert { applied + appliedBlock == [1, 1] }
+
+twice[a](x: a!, &f(x: a!): a): [a]! { [x, f(x)] }
+
+keepNone(x: a!): a { if (false) { x } }
+
+giveNone(x: Int!): Int { null }
+
+let noneKept = twice(1, f: &keepNone)
+let noneGiven = twice(1, f: &giveNone)
+assert { noneKept == noneGiven }
+noneKept += [null]
+assert { noneKept.length == 3 }
+
+refKind(keeps: Boolean!): String! {
+  let xs = if (keeps) { twice(1, f: &keepNone) } else { apply(1, f: &emptied) }
+  case (xs) {
+    ns: [Int!]! => "Int!"
+    ms: [Int]! => "Int"
+  }
+}
+
+assert { [refKind(true), refKind(false)] == ["Int", "Int!"] }
+
+# In a generic function's body, whether its own `b` may be null is up to its
+# caller, and `b` stays as it is.
+stacked[b](xs: [b]!, x: b!): [b]! { append(xs, x) }
+
+started2[b](x: b!): [b]! {
+  let xs = append([], x)
+  xs
+}
+
+let callerLoose = stacked([] :: [Int]!, 1)
+callerLoose += [null]
+assert { callerLoose.length == 2 }
+let callerExact: [Int!]! = stacked([], 1)
+let callerStarted: [Int!]! = started2(1)
+assert { callerExact + callerStarted == [1, 1] }
+
+# The same call in a block, which is checked once: what the accumulator holds is
+# what appending to it makes it.
+let gathered: [Int!]! = [1, 2].reduce([]) { acc, x => append(acc, x) }
+assert { gathered.sum == 3 }
+let seeded: [Int!]! = [1, 2].reduce([] :: [Int!]!) { acc, x => append(acc, x) }
+assert { seeded.sum == 3 }
+let seededLoose = [1, 2].reduce([] :: [Int]!) { acc, x => append(acc, x) }
+seededLoose += [null]
+assert { seededLoose.length == 3 }
+let gatheredNulls = [1, 2].reduce([] :: [Int]!) { acc, x => append(acc, x) + [null] }
+assert { gatheredNulls.length == 4 }
+
+print("non-null call arguments ok")

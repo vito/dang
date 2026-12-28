@@ -1,0 +1,156 @@
+12 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use [d?]! as [Int!]!
+  [2m[34m--> errors/call_args_nonnull.dang:8:3[0m
+ [2m    |[0m
+ [2m  6 | let addsNull: [Int]! {[0m
+ [2m  7 |   let xs = append([], 2)[0m
+ [2m[34m[1m  8 | [0m  xs += [null]
+[2m         [31m^^^^^^^^^^^^[0m
+ [2m  9 |   xs[0m
+ [2m 10 | }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use [g?]! as [Int!]!
+  [2m[34m--> errors/call_args_nonnull.dang:15:3[0m
+ [2m    |[0m
+ [2m 13 |   let xs = [][0m
+ [2m 14 |   let more = append(xs, 2)[0m
+ [2m[34m[1m 15 | [0m  xs += [null]
+[2m         [31m^^^^^^^^^^^^[0m
+ [2m 16 |   xs[0m
+ [2m 17 | }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use [i?]! as [Int!]!
+  [2m[34m--> errors/call_args_nonnull.dang:20:33[0m
+ [2m    |[0m
+ [2m 18 | [0m
+ [2m 19 | let foldsNull: [Int]! {[0m
+ [2m[34m[1m 20 | [0m  [1, 2].reduce([]) { acc, x => append(acc, x) + [null] }
+[2m                                       [31m^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 21 | }[0m
+ [2m 22 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot sum a list of Int: it may be null; supply a default with ??
+  [2m[34m--> errors/call_args_nonnull.dang:24:19[0m
+ [2m    |[0m
+ [2m 22 | [0m
+ [2m 23 | # A typed list says that its elements may be null, though it has none.[0m
+ [2m[34m[1m 24 | [0mlet typed: Int! { append([] :: [Int]!, 3).sum }
+[2m                         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 25 | [0m
+ [2m 26 | let typedByName: [Int!]! { append(x: 3, xs: [] :: [Int]!) }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m return type mismatch: declared [Int!]!, inferred [Int]!
+  [2m[34m--> errors/call_args_nonnull.dang:26:26[0m
+ [2m    |[0m
+ [2m 24 | let typed: Int! { append([] :: [Int]!, 3).sum }[0m
+ [2m 25 | [0m
+ [2m[34m[1m 26 | [0mlet typedByName: [Int!]! { append(x: 3, xs: [] :: [Int]!) }
+[2m                                [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 27 | [0m
+ [2m 28 | let holdsNull: [Int!]! { append([1, null], 3) }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m return type mismatch: declared [Int!]!, inferred [Int]!
+  [2m[34m--> errors/call_args_nonnull.dang:28:24[0m
+ [2m    |[0m
+ [2m 26 | let typedByName: [Int!]! { append(x: 3, xs: [] :: [Int]!) }[0m
+ [2m 27 | [0m
+ [2m[34m[1m 28 | [0mlet holdsNull: [Int!]! { append([1, null], 3) }
+[2m                              [31m^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 29 | [0m
+ [2m 30 | let seeded: Int! {[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot sum a list of Int: it may be null; supply a default with ??
+  [2m[34m--> errors/call_args_nonnull.dang:31:3[0m
+ [2m    |[0m
+ [2m 29 | [0m
+ [2m 30 | let seeded: Int! {[0m
+ [2m[34m[1m 31 | [0m  [1, 2].reduce([] :: [Int]!) { acc, x => append(acc, x) }.sum
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 32 | }[0m
+ [2m 33 | [0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m return type mismatch: declared [Int!]!, inferred [Int]!
+  [2m[34m--> errors/call_args_nonnull.dang:39:20[0m
+ [2m    |[0m
+ [2m 37 | let missing: Int = null[0m
+ [2m 38 | [0m
+ [2m[34m[1m 39 | [0mlet plain: [Int!]! { three([], 1, missing) }
+[2m                          [31m^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 40 | [0m
+ [2m 41 | let plainNull: [Int!]! { three([], 1, null) }[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m return type mismatch: declared [Int!]!, inferred [Int]!
+  [2m[34m--> errors/call_args_nonnull.dang:41:24[0m
+ [2m    |[0m
+ [2m 39 | let plain: [Int!]! { three([], 1, missing) }[0m
+ [2m 40 | [0m
+ [2m[34m[1m 41 | [0mlet plainNull: [Int!]! { three([], 1, null) }
+[2m                              [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 42 | [0m
+ [2m 43 | # And a function that may give null for one.[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m return type mismatch: declared [Int!]!, inferred [Int]!
+  [2m[34m--> errors/call_args_nonnull.dang:48:20[0m
+ [2m    |[0m
+ [2m 46 | keepNone(x: a!): a { if (false) { x } }[0m
+ [2m 47 | [0m
+ [2m[34m[1m 48 | [0mlet given: [Int!]! { twice(1, f: &keepNone) }
+[2m                          [31m^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 49 | [0m
+ [2m 50 | # A function that writes only `a!` and `a` may give null.[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m return type mismatch: declared Int!, inferred Int
+  [2m[34m--> errors/call_args_nonnull.dang:53:16[0m
+ [2m    |[0m
+ [2m 51 | keepIf(x: a!, keep: Boolean!): a { if (keep) { x } }[0m
+ [2m 52 | [0m
+ [2m[34m[1m 53 | [0mlet kept: Int! { keepIf(1, false) }
+[2m                      [31m^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 54 | [0m
+ [2m 55 | # A block doesn't make what the arguments settled on nullable.[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m block argument body may be null (q?), but must not be: supply a default with ??; a is Int! here, from argument "x"
+  [2m[34m--> errors/call_args_nonnull.dang:58:30[0m
+ [2m    |[0m
+ [2m 56 | orElse[a](x: a!, &d: a): [a]! { [x, d] }[0m
+ [2m 57 | [0m
+ [2m[34m[1m 58 | [0mlet none: [Int]! { orElse(1) { null } }
+[2m                                    [31m^^^^^^^^[0m
+ [2m 59 | [0m
+ [2m    |[0m
+
