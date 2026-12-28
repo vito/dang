@@ -728,12 +728,12 @@ kept.msg.amount
 ```
 
 Where they don't, it widens, but only the variables they are about, and no
-further than the arguments allow. This `a` is a `Msg`, as an `Add` and a
-`Toggle` both are:
+further than the arguments allow. This `a` is a `Msg!`, as an `Add!` and a
+`Toggle!` both are:
 
 ```dang
 let widest = keep(added, Toggle(1))
-let anyKept: Note[Msg]! = widest
+let anyKept: Note[Msg!]! = widest
 ```
 
 Where several types would do, it is the narrowest that an argument gives. A

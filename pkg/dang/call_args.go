@@ -26,10 +26,10 @@ import (
 // (solveArgs), and each argument must fit what those decided.
 //
 // A generic type that varies in its argument takes a wider or narrower one,
-// so a join would always fit it: `keep[b](c: Cell[b]!, v: b!): Cell[b]!`
-// given a Cell[Cat!] and a Cat would return a Cell[Cat], since `b!` takes a
-// Cat as well as a Cat!. But what the Cell says is all the call needs, and
-// widening it loses what is known of the result. So the arguments are first
+// so a join would always fit it: `logged[b](c: Cell[b]!, l: Logger[b]!): [b]!`
+// given a Cell[Cat!] and a Logger[Pet!] would return a [Pet!], since a
+// Cell[Cat!] is a Cell[Pet!] too. But what the Cell says is all the call needs,
+// and widening it loses what is known of the result. So the arguments are first
 // solved as if every generic type were invariant (solveBounds): a type
 // varying only makes calls fit that wouldn't otherwise, and never changes
 // what one that would is.
@@ -749,7 +749,7 @@ func (f *argFit) varies() bool {
 // argument bounds them (see argBound): an exact type first, which every
 // other argument must then fit. A variable bounded otherwise is then the
 // join of its lower bounds, or failing that the meet of its upper bounds
-// (with `v: b!, &f(x: b!)`, a v of Dog! says b is at least Dog, and an f of
+// (with `v: b!, &f(x: b!)`, a v of Dog! says b is at least Dog!, and an f of
 // Dog! that it is at most Dog!); what an argument bounding it from both
 // sides says (`&f(x: b!): b!`) is only one type in the range it allows, so
 // it decides the variable when nothing else does, or failing everything
@@ -910,8 +910,8 @@ func (s saidOf) exact() []candidate {
 }
 
 // candidates lists the types the variable may be, most preferred first:
-// one an argument fixes exactly (in either nullability, since `Cell[b!]`
-// and `Cell[b]` fix it as Cat and Cat! for the same Cell[Cat!]); otherwise
+// one an argument fixes exactly (in either nullability, since a Cell[Cat!]
+// is a `Cell[b!]` whether b is a Cat or a Cat!); otherwise
 // the join of its lower bounds, the meet of its upper bounds, what an
 // argument bounding it from both sides says (only one type in the range
 // that argument allows), and each upper bound, which the join may be
@@ -983,7 +983,7 @@ func (s saidOf) candidates(tv hm.TypeVariable) []candidate {
 }
 
 // meetOf returns the widest of a, b and their non-null forms that is a
-// subtype of both, or nil: a `b!` taking a Cat! bounds b by Cat, and a
+// subtype of both, or nil: a `b!` taking a Cat bounds b by Cat, and a
 // Sink[Animal!] by Animal!, which Cat! meets.
 func meetOf(a, b hm.Type) hm.Type {
 	for _, c := range []hm.Type{a, b, hm.NonNull(a), hm.NonNull(b)} {
