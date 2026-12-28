@@ -1080,9 +1080,9 @@ offer(r: Reader[Msg!]!, msg: Msg!): String! {
 offer(Mut(Add) { msg => "accepted" }, Toggle(1))
 ```
 
-Unmarked, `Reader` would be covariant: a `Reader[Msg!]` could be a `Mut[Add!]`,
-which doesn't accept a `Toggle!`, and the pattern would be refused (see
-[#generic-patterns]).
+Unmarked, `Reader` would be covariant, and a `Reader[Msg!]` could be a
+`Mut[Add!]`, which doesn't accept a `Toggle!`. The arm would leave that one to
+`else` (see [#generic-patterns]), and call a value read only that isn't.
 
 Pinning a union keeps one `Reply` from standing in for another, but doesn't pin
 its members. A union takes whatever its members take, here a `Note[Msg!]`,
@@ -1126,9 +1126,9 @@ replies.length + byName.length
 let unhinted: Map[Reply[Msg!]!]! = ["added": added, "silence": Silence]
 ```
 
-Matching stays safe: an arm can only name the argument the union has, a
-`Note[Msg!]` here, so it never takes the message for more than a `Msg!`. To have
-a `Reply[Msg!]` only hold a `Note[Msg!]`, pin `Note` as well.
+Matching stays safe: an arm for a `Note[Msg!]` takes a `Note[Add!]` too, and
+knows no more of the message than that it is a `Msg!`. To have a `Reply[Msg!]`
+only hold a `Note[Msg!]`, pin `Note` as well.
 
 ## Members of some instances {#conditional-members}
 
@@ -1369,15 +1369,140 @@ variables, declared or not.
 
 ## Patterns on generic types {#generic-patterns}
 
-Type arguments are erased: at runtime a `Crate` doesn't know what its `a`
-is. So a pattern on a generic type, in a `case` or a `handle` clause (see
-[#effects]), has the arguments the operand's type says it has, and the checker
-refuses one it can't decide:
+A value of a generic type keeps the type arguments it was made with, so an arm
+of a `case` or a `rescue` can take one instance and leave the others:
+
+```dang
+kind(b: Box[Msg!]!): String! {
+  case (b) {
+    a: Box[Add!]! => `add ${a.value.amount}`
+    else => "message"
+  }
+}
+
+let addBox = Box(Add(2))
+let toggleBox = Box(Toggle(1))
+
+[kind(addBox), kind(toggleBox)]
+```
+
+What counts is the type it was made as, never what it happens to hold. Where a
+type is expected of the call, that is the type it makes: here each `Box(…)` is
+made as a `Box[Msg!]`, whatever its message.
+
+```dang
+let msgBox: Box[Msg!]! = Box(Add)
+
+[kind(msgBox), kind(Box(Add))]
+```
+
+Giving a value that exists already a wider type makes nothing, so it stays
+what it was. Writing to it through that type makes a copy (see
+[#copy-on-write]), and the copy is of the type it was written through:
+
+```dang
+let wider: Box[Msg!]! = addBox
+
+let rewritten = {
+  let b = wider
+  b.value = Add(3)
+  b
+}
+
+[kind(wider), kind(rewritten), kind(addBox)]
+```
+
+Lists and maps differ here: they are taken for what they were last typed as
+(see [#control-flow]).
+
+The operand needn't be of the generic type itself. An interface that says
+nothing of an implementation's arguments will do, as will an error of any type:
+
+```dang
+type Refused[a] implements Error {
+  message: String!
+  reason: a
+}
+
+refuse(code: Int!): String! {
+  if (code > 0) { raise Refused("refused", code) }
+  raise Refused("refused", "no code")
+}
+
+why(code: Int!): String! {
+  refuse(code) rescue {
+    r: Refused[Int!]! => `code ${r.reason}`
+    r: Refused[String!]! => r.reason
+    else => "unknown"
+  }
+}
+
+[why(7), why(0)]
+```
+
+Arms cover a generic type as they do any other. With one for each instance the
+operand may be, no `else` is needed:
+
+```dang
+pick(flag: Boolean!): Int! {
+  let v = if (flag) { Box(1) } else { Box("s") }
+  case (v) {
+    n: Box[Int!]! => n.value + 1
+    s: Box[String!]! => s.value.length
+  }
+}
+
+[pick(true), pick(false)]
+```
+
+The same goes for a generic type named inside a list, map or record pattern:
+
+```dang
+pickAll(flag: Boolean!): String! {
+  let v = if (flag) { [Box(1)] } else { [Box("s")] }
+  case (v) {
+    bs: [Box[Int!]!]! => "numbers"
+    else => "others"
+  }
+}
+
+[pickAll(true), pickAll(false)]
+```
+
+An arm takes what is a value of its type, so a pattern on a type that varies
+takes its narrower instances too, and one on an invariant type only its own. A
+`Socket` below is invariant, but the `Container` it implements isn't, so a
+`Container[Msg!]` may be a `Socket[Add!]`, which accepts no `Toggle!`. The arm
+leaves that one to `else`:
+
+```dang
+type Socket[a] implements Container[a] {
+  item: a
+  &accepts(x: a): Boolean!
+}
+
+accepts(c: Container[Msg!]!, msg: Msg!): Boolean! {
+  case (c) {
+    s: Socket[Msg!]! => s.accepts(msg)
+    else => false
+  }
+}
+
+let anySocket = Socket(Add :: Msg!) { msg => true }
+let addSocket = Socket(Add) { add => add.amount > 0 }
+
+[accepts(anySocket, Toggle(1)), accepts(addSocket, Toggle(1))]
+```
+
+### Leaving out the arguments
+
+A pattern may leave its arguments out where the operand's type says what they
+are:
 
 ```dang
 describe(c: Container[Int!]!): String! {
   case (c) {
-    b: Crate[Int!]! => `crate of ${b.item}`
+    b: Crate! => `crate of ${b.item + 1}`
     i: IntCrate! => `int crate of ${i.item}`
     else => "something else"
   }
@@ -1386,76 +1511,22 @@ describe(c: Container[Int!]!): String! {
 [describe(Crate(1)), describe(IntCrate(2))]
 ```
 
-It may leave them out where the operand's type says them: `b: Crate! => …` is
-the same pattern above, and `b.item` an `Int!`. They're inferred, not a
-wildcard, so where the operand may hold crates of two types that nothing
-joins, or doesn't say, that is an error as well.
+They're inferred, not a wildcard: `b` is a `Crate[Int!]!`, as any crate that is a
+`Container[Int!]` is. Where the operand may hold crates of two types that nothing
+joins, or doesn't say what they hold, write the arguments:
 
 ```dang-failure
-pick(flag: Boolean!): Int! {
-  let v = if (flag) { Box(1) } else { Box("s") }
-  case (v) {
-    b: Box[Int!]! => b.value + 1
-    else => 0
+unwritten(e: Error!): String! {
+  case (e) {
+    r: Refused! => r.message
+    else => "unknown"
   }
 }
 ```
-
-The same goes for a generic type named inside a list, map or record
-pattern, checked against what the operand's lists, maps and records hold:
-
-```dang-failure
-pickAll(flag: Boolean!): Int! {
-  let v = if (flag) { [Box(1)] } else { [Box("s")] }
-  case (v) {
-    bs: [Box[Int!]!]! => 1
-    else => 0
-  }
-}
-```
-
-A pattern on a generic interface is also refused while the operand may be
-of another interface, as a type can implement both without the operand's
-type saying for which arguments. Match that interface in an earlier arm
-first; if it is generic too, no pattern tells the two apart.
-
-Variance doesn't let a pattern pick out a narrower instance. A `Cmd[Msg!]`
-may hold a `Cmd[Add!]`, but nothing at runtime says so:
-
-```dang-failure
-kind(c: Cmd[Msg!]!): String! {
-  case (c) {
-    a: Cmd[Add!]! => "add"
-    else => "other"
-  }
-}
-```
-
-Match what the value holds instead (`case (c.decode(r))`). Variance also
-limits which implementations a pattern may name. `Container` is covariant, so
-a `Container[Msg!]` may hold a `Slot[Add!]`. If a `Slot` is invariant, that
-isn't a `Slot[Msg!]`, and nothing tells the two apart, unless `Container` is
-declared invariant itself (see [#variance-pin]):
-
-```dang-failure
-type Slot[a] implements Container[a] {
-  item: a
-  &accepts(x: a): Boolean!
-}
-
-accepts(c: Container[Msg!]!, msg: Msg!): Boolean! {
-  case (c) {
-    s: Slot[Msg!]! => s.accepts(msg)
-    else => false
-  }
-}
-```
-
-A pattern on `Crate[Msg!]` is fine, as `Crate` varies as `Container` does.
 
 A type may implement an interface for its `a?`. Then a `Container[Int]` may
-hold a `Drawer[Int]` or a `Drawer[Int!]`, so a pattern has to take both. For a
-covariant type that is the nullable one, which `d: Drawer!` stands for too:
+hold a `Drawer[Int]` or a `Drawer[Int!]`. A `Drawer` is covariant, so the
+nullable one takes both, and is what `d: Drawer!` stands for:
 
 ```dang
 type Drawer[a] implements Container[a?] {
@@ -1466,7 +1537,7 @@ type Drawer[a] implements Container[a?] {
 
 look(c: Container[Int]!): Int! {
   case (c) {
-    d: Drawer[Int]! => d.inside ?? 0
+    d: Drawer! => d.inside ?? 0
     else => -1
   }
 }
@@ -1474,11 +1545,10 @@ look(c: Container[Int]!): Int! {
 [look(Drawer(1)), look(Drawer(null))]
 ```
 
-```dang-failure
-unsafe(c: Container[Int]!): Int! {
-  case (c) {
-    d: Drawer[Int!]! => d.inside
-    else => -1
-  }
-}
-```
+### In a `handle`
+
+The clauses of a `handle` (see [#effects]) look the same, but don't tell
+instances apart. What is emitted goes to the one clause a handler has for its
+generic type, as an `emits` lists that type once. So a clause has to take
+every instance the handled code may emit, and is an error if it doesn't. Match
+the rest inside it, with a `case`.

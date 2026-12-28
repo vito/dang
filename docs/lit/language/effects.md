@@ -220,9 +220,10 @@ fetchData("x") handle { p: Progress! => print(p.name) }
 ```
 
 A pattern on a generic type may leave out its arguments, here as in a `case`:
-`cmd: Cmd! => …` has those of what the handled code emits. Values don't carry
-their type arguments, so this takes a type that says them: where it doesn't, or
-says two that don't go together, the pattern is an error.
+`cmd: Cmd! => …` has those of what the handled code emits. This takes a type
+that says them: where it doesn't, or says two that don't go together, the
+pattern is an error. Unlike a `case`, a `handle` has one clause for all of a
+generic type's instances (see [#generic-patterns]).
 
 `handle` is postfix, at `rescue`'s precedence (see [#errors]), and the two
 chain. After an `emit` it belongs to the value: `emit x handle { … }` handles
@@ -394,8 +395,8 @@ covers, or in a `{{ }}` field, which runs concurrently with the others (see
 - a block passed to an interface's method or a function value can't emit,
   whatever the function called does with it
 - a block field can't declare a row, so the function it holds can't emit
-- values don't carry their type arguments, so a row or a `handle` takes one
-  type per type constructor: `emits Cmd[A!]! | Cmd[B!]!` is an error (`emits
+- what is emitted finds its handler by its type constructor, so a row or a
+  `handle` takes one type for each: `emits Cmd[A!]! | Cmd[B!]!` is an error (`emits
   A.Note! | B.Note!`, two modules' types of one name, is not)
 - nothing may emit past a field default, an argument's default or a `{{ }}`
   field, and a type's or scalar's `new()`, which can't declare a row, may not

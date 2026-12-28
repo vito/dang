@@ -746,18 +746,52 @@ Things that follow, and are easy to get wrong:
 - A `case` pattern naming a body variable (`[Box[a]!]!`) is resolved like
   the lists the body builds (`CaseClause.matches`). A call that leaves the
   variable open (`passed([])`, `passed([Box(null)])`) leaves a variable in
-  the pattern, which no recorded type compares with: `recordedFits` then
-  goes by origin and elements, as it does for concrete arguments, on the
-  same warrant (`checkPatternArgsDetermined` holds the operand's type to the
-  pattern's arguments either way). Don't special-case patterns that still
-  hold variables there: taking such a list for no match sent it to `else`,
-  or to whichever arm of an exhaustive case an empty list fit first.
+  the pattern, which no recorded type compares with. Where the clause isn't
+  `byInstance`, `recordedFits` then goes by origin and elements, as it does
+  for concrete arguments, on the same warrant (`checkPatternArgsDetermined`
+  found the operand's type to say the pattern's arguments). Don't special-case
+  patterns that still hold variables there: taking such a list for no match
+  sent it to `else`, or to whichever arm of an exhaustive case an empty list
+  fit first.
+- A builtin method learns its result type for the call from `Args.result`
+  (the selection's checked type under the frame, or the receiver view's), set
+  through `BuiltinFunction.callOn`: `sum`'s zero is of that type. What a method
+  asks of its receiver is `paramRequirement`, never its name.
 
 An undecided `Numeric` variable is refused statically (`numeric.go`,
 `checkNumericCalls`): a body's independence of it counts only for a call
 that names the declaration directly (`numberIndependent`, cleared by any
 write to the binding), never for a method, a function value or an
 implementation behind an interface.
+
+### The instance an object was made as
+
+`Object.inst` is the instance (`Box[Cat!]`) an object of a generic type was
+made as (`instances.go` has the model); `Object.Mod` stays the origin. It is
+bookkeeping, not part of the value: equality, encodings and printing must not
+read it, and it is fixed once the object is shared.
+
+- **Set** by `ConstructorFunction.Call` from the constructor's view, so any
+  route to a constructor (name, function value, block field, decode) has it.
+  Nil means nobody said (a host built it, the call decided nothing). Never
+  fill it in from field values.
+- **Kept** by anything that only passes, widens or copies the object.
+- **Changed** by a field write only, to the writer's static type
+  (`pathWriter`'s `on`, `DynamicScope.writtenAs` for `self`): the new field
+  was checked against that type, not the narrower one the object had.
+- **Read** by an arm marked `CaseClause.byInstance`. The checker sets the
+  mark where `checkPatternArgsDetermined` says that the origin alone won't do.
+  Unmarked arms match by origin as ever, so a value without an instance only
+  matters to marked ones; `Case.onlyArmByOrigin` is the way out where a
+  covered case has one arm that it could be for. A backend whose objects don't
+  carry an instance must refuse marked clauses. `handle` never marks: a row
+  and a handler are keyed by type constructor.
+- Bare patterns (`Box! =>`) still go through `inferPatternArgs` and the same
+  check, and are errors where it fails.
+- `withReceiverType` runs a method with the object's own instance where the
+  receiver's static type (an interface that hides or loosens a parameter)
+  doesn't say as much. `FunctionValue.seenArgs`/`asSeen` then give a list or
+  map it returns the type the caller sees, as a typed boundary would.
 
 ## Types that capture type variables
 
@@ -770,8 +804,9 @@ Enums capture nothing. Capture is by scope, never by what the members
 mention: methods close over the call regardless, and an unannotated field's
 type isn't known when the question is asked.
 
-Values carry neither type arguments nor the call that made them, so a value
-of a capturing type is kept with its choice of variables statically:
+Values don't say which call made them (nor does `Object.inst`, which has type
+arguments alone), so a value of a capturing type is kept with its choice of
+variables statically:
 
 - `hm.CommitWeak` refuses to pin a binding's weak variable to a type holding
   one that captures a variable out of the binding's scope (`hm.Capturing`,
