@@ -88,6 +88,61 @@ assert { slotKind(maybeOne) == "Int" }
 let openSlot = Slot(null)
 assert { slotKind(openSlot) == "Int" }
 
+# An interface implemented for an `a!` doesn't say whether `a` is nullable. A
+# handler that takes no null isn't taken for one that does.
+interface Listener[-a] {
+  hear(x: a): String!
+}
+
+type On[a] implements Listener[a!] {
+  &handler(x: a): String!
+
+  hear(x: a!): String! { handler(x) }
+}
+
+heardNull(l: Listener[Int!]!): String! {
+  case (l) {
+    o: On[Int]! => o.handler(null)
+    else => l.hear(1)
+  }
+}
+
+# Without arguments, a pattern has the ones that take both.
+heardOne(l: Listener[Int!]!): String! {
+  case (l) {
+    o: On! => o.handler(2)
+    else => "other"
+  }
+}
+
+let onInt: On[Int!]! = On { x => toString(x + 1) }
+let onAny: On[Int]! = On { x => toString(x ?? 0) }
+assert { [heardNull(onInt), heardNull(onAny)] == ["2", "0"] }
+assert { [heardOne(onInt), heardOne(onAny)] == ["3", "2"] }
+
+# A parameter declared `a!` is never nullable, so there is nothing to tell.
+type Strict[a!] implements Listener[a!] {
+  &handler(x: a!): String!
+
+  hear(x: a!): String! { handler(x) }
+}
+
+heardStrict(l: Listener[Int!]!): [String!]! {
+  [
+    case (l) {
+      s: Strict! => s.handler(2)
+      else => "other"
+    },
+    case (l) {
+      s: Strict[Int!]! => s.handler(3)
+      else => "other"
+    },
+  ]
+}
+
+let strict: Strict[Int!]! = Strict { x => toString(x + 1) }
+assert { heardStrict(strict) == ["3", "4"] }
+
 # Nested instances
 let nested(b: Box[Box[Pet!]!]!): String! {
   case (b) {

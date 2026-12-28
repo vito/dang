@@ -1,4 +1,4 @@
-4 inference errors:
+6 inference errors:
 
 Error 1:
 [1m[31mError:[0m operator addition is not defined for nullable type Int: supply a default with ??, assert it with !, or bind it to a local with let and check that for null
@@ -40,6 +40,19 @@ Error 3:
 
 
 Error 4:
+[1m[31mError:[0m can't tell Both's type arguments: Both implements Sink[a!], so a Sink[Int!]! may hold a Both[Int!] or a Both[Int]; write the ones to match, `Both[…]! =>`
+  [2m[34m--> errors/generic_nullable_type_var_pattern.dang:96:6[0m
+ [2m    |[0m
+ [2m 94 | [0m
+ [2m 95 | let eitherOfBoth = case (alwaysSink) {[0m
+ [2m[34m[1m 96 | [0m  c: Both! => c.check(null)
+[2m            [31m^^^^[0m
+ [2m 97 |   else => false[0m
+ [2m 98 | }[0m
+ [2m    |[0m
+
+
+Error 5:
 [1m[31mError:[0m pattern Slot[Int!]! can't be told apart from other Slot values: Slot implements Source[a?], so a Source[Int]! may hold a Slot[Int!] or a Slot[Int], and a handler has just one clause for every Slot; match Slot[Int]!, which takes both
   [2m[34m--> errors/generic_nullable_type_var_pattern.dang:28:8[0m
  [2m    |[0m
@@ -49,5 +62,18 @@ Error 4:
 [2m              [31m^^^^^^^^^^^[0m
  [2m 29 |   }[0m
  [2m 30 | }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m pattern Always[Int]! can't be told apart from other Always values: Always implements Sink[a!], so a Sink[Int!]! may hold a Always[Int!] or a Always[Int], and a handler has just one clause for every Always; match Always[Int!]!, which takes both
+  [2m[34m--> errors/generic_nullable_type_var_pattern.dang:83:8[0m
+ [2m    |[0m
+ [2m 81 | let sunkAlways: Int! {[0m
+ [2m 82 |   sinks handle {[0m
+ [2m[34m[1m 83 | [0m    c: Always[Int]! => print(c.check(null))
+[2m              [31m^^^^^^^^^^^^[0m
+ [2m 84 |   }[0m
+ [2m 85 | }[0m
  [2m    |[0m
 

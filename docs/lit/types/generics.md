@@ -1545,6 +1545,9 @@ look(c: Container[Int]!): Int! {
 [look(Drawer(1)), look(Drawer(null))]
 ```
 
+One that implements it for its `a!` leaves the same unsaid, unless the
+parameter is declared `a!` itself (see [#non-null-params]).
+
 ### In a `handle`
 
 The clauses of a `handle` (see [#effects]) look the same, but don't tell

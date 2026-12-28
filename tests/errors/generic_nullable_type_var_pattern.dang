@@ -62,3 +62,37 @@ let sunk = case (sink) {
   c: Check! => c.check(null)
   else => false
 }
+
+# An `a!` leaves the same thing unsaid.
+type Always[a] implements Sink[a!] {
+  &check(x: a): Boolean!
+
+  put(x: a!): Boolean! { check(x) }
+}
+
+let always: Always[Int!]! = Always { x => x > 0 }
+let alwaysSink: Sink[Int!]! = always
+
+let sinks: Int! emits Sink[Int!]! {
+  emit alwaysSink
+  1
+}
+
+let sunkAlways: Int! {
+  sinks handle {
+    c: Always[Int]! => print(c.check(null))
+  }
+}
+
+type Both[a] implements Sink[a!] {
+  held: a
+
+  &check(x: a): Boolean!
+
+  put(x: a!): Boolean! { check(x) }
+}
+
+let eitherOfBoth = case (alwaysSink) {
+  c: Both! => c.check(null)
+  else => false
+}

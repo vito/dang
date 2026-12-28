@@ -165,8 +165,9 @@ type varianceUse struct {
 	// captured is set for a use by a type that captures the parameter (see
 	// captures.go), whose members may use it in any way.
 	captured bool
-	// nullable is set for a use written `a?`.
-	nullable bool
+	// setsNull is set for a use written `a?` or `a!`, which is the same type
+	// whether or not a is nullable.
+	setsNull bool
 }
 
 func (u *varianceUse) explain(declared hm.Variance) string {
@@ -234,10 +235,16 @@ func walkVarianceAt(t hm.Type, start hm.Variance, at func(origin *Type, i int) (
 				done = true
 			}
 		case hm.NullableTypeVariable:
-			if !visit(v.TypeVariable, varianceUse{pos: pos, inside: inside, nullable: true}) {
+			if !visit(v.TypeVariable, varianceUse{pos: pos, inside: inside, setsNull: true}) {
 				done = true
 			}
 		case hm.NonNullType:
+			if tv, ok := v.Type.(hm.TypeVariable); ok {
+				if !visit(tv, varianceUse{pos: pos, inside: inside, setsNull: true}) {
+					done = true
+				}
+				return
+			}
 			walk(v.Type, pos, inside)
 		case GraphQLListType:
 			walk(v.Type, pos, inside)
@@ -390,9 +397,11 @@ type nullableReadings struct {
 // eitherNullability finds the parameters of origin that a value of the operand
 // option o may have a nullable or a non-null argument for, o's type not saying
 // which: with `Slot[a] implements Source[a?]`, a Slot[Int] and a Slot[Int!]
-// are both a Source[Int]. subs is what o says of vars, the variables origin's
-// parameters are in erased. A pattern matching by origin must take values of
-// both.
+// are both a Source[Int], and with `On[a] implements Listener[a!]`, an On[Int]
+// and an On[Int!] are both a Listener[Int!]. A parameter declared `a!` stands
+// for no nullable type, so it has just the one reading. subs is what o says of
+// vars, the variables origin's parameters are in erased. A pattern matching by
+// origin must take values of both.
 func eitherNullability(origin *Type, erased hm.Type, vars []hm.TypeVariable, subs hm.Subs, o hm.Type) []nullableReadings {
 	_, super := operandSuper(erased, o)
 	if super == nil {
@@ -401,7 +410,7 @@ func eitherNullability(origin *Type, erased hm.Type, vars []hm.TypeVariable, sub
 	var found []nullableReadings
 	for i, v := range vars {
 		bound, ok := subs[v]
-		if !ok || !slices.ContainsFunc(super.typeArgs, func(a hm.Type) bool { return writesNullable(a, v) }) {
+		if !ok || origin.paramNonNull(i) || !slices.ContainsFunc(super.typeArgs, func(a hm.Type) bool { return setsNullability(a, v) }) {
 			continue
 		}
 		read := func(arg hm.Type) (hm.Type, bool) {
@@ -423,11 +432,11 @@ func eitherNullability(origin *Type, erased hm.Type, vars []hm.TypeVariable, sub
 	return found
 }
 
-// writesNullable reports whether v is written `v?` anywhere in t.
-func writesNullable(t hm.Type, v hm.TypeVariable) bool {
+// setsNullability reports whether v is written `v?` or `v!` anywhere in t.
+func setsNullability(t hm.Type, v hm.TypeVariable) bool {
 	found := false
 	variancePositions(t, v, hm.Covariant, func(u varianceUse) bool {
-		found = u.nullable
+		found = u.setsNull
 		return !found
 	})
 	return found
