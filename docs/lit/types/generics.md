@@ -761,6 +761,29 @@ append[a](xs: [a]!, x: a!): [a]! { xs + [x] }
 append([1, 2], 3).sum
 ```
 
+An `Int!` for an `a!` leaves open whether `a` may be null: an `Int` and an
+`Int!` would both take it. Unless another argument says that it may be, `a` is
+an `Int!`. An empty list says nothing of what it holds, so this is an `[Int!]!`
+too:
+
+```dang
+append([], 3).sum
+```
+
+A type that takes null does say so, even if there are no nulls to be seen. Give
+the list one if you mean to add a null later:
+
+```dang
+let gaps = append([] :: [Int]!, 3)
+gaps += [null]
+gaps.length
+```
+
+```dang-failure
+let noGaps = append([], 3)
+noGaps += [null]
+```
+
 Blocks come after that. They are checked against what the arguments settled on,
 and only decide the variables that no argument did, such as what a `map`
 returns. A `Note[Add!]` makes this `a` an `Add!`, so its block has to give one:
@@ -773,6 +796,20 @@ swap(added) { Add(3) }
 
 ```dang-failure
 swap(added) { null }
+```
+
+The same goes for an `a!`. If a block may give null whatever it is passed, have
+its signature say so with an `a?`:
+
+```dang
+pair[a](x: a!, &other: a): [a]! { [x, other] }
+pairMaybe[a](x: a!, &other: a?): [a?]! { [x, other] }
+
+pairMaybe(1) { null }.length + pair(1) { 2 }.length
+```
+
+```dang-failure
+pair(1) { null }
 ```
 
 To let a block give more, or write more to its parameter, pass an argument that

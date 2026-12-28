@@ -561,6 +561,12 @@ parameter (`Type.declaresVariance`), which is inferred and may be invariant too.
   doesn't lose precision to a join. Arguments sharing no variable are settled
   apart (`groupArgs`), and `tighten` takes back what widening more than one
   variable needn't have lost.
+- A `T!` for an `a!` leaves open whether `a` may be null, and is bound as the
+  `T!` unless something says it may be (`hm.PreferNonNull`, applied to what each
+  argument says and whenever it is fitted). It only picks between a `T` and a
+  `T!`, never the `T`; a variable bound to another variable is left for others,
+  or for its caller, to decide. What a *declaration* promises of a bare `a`
+  beside an `a!` is a separate rule (`hm.NonNullVars`).
 - A call's blocks come after its arguments: each is checked once, against what
   those settled on, and only decides variables that none of them did. One that
   needs a wider type is an error, with the argument to pass as one
