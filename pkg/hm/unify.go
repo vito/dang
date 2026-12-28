@@ -52,6 +52,12 @@ func AssignableWithCoercion(have, want Type) (Subs, error) {
 	return subs, nil
 }
 
+// AssignableWithCoercionUncommitted is to AssignableWithCoercion what
+// AssignableUncommitted is to Assignable.
+func AssignableWithCoercionUncommitted(have, want Type) (Subs, error) {
+	return assignable(have, want, true)
+}
+
 func assignable(have, want Type, allowCoercion bool) (Subs, error) {
 	return assignableAssuming(have, want, allowCoercion, nil)
 }
@@ -641,8 +647,10 @@ func eachVar(t Type, visit func(varMet)) {
 // another variable, flexible or rigid: whether that may be null is for others
 // to say, or for the caller of the function declaring it.
 //
+// So do those of nullable, which something else says may be null.
+//
 // Like AssignableUncommitted, it commits no weak variable.
-func PreferNonNull(have, want Type, subs Subs) Subs {
+func PreferNonNull(have, want Type, subs Subs, nullable TypeVarSet) Subs {
 	settled := true
 	for _, t := range subs {
 		settled = settled && !knownNullable(t)
@@ -654,7 +662,7 @@ func PreferNonNull(have, want Type, subs Subs) Subs {
 	eachVarMet(have, want, func(m varMet) { mets = append(mets, m) })
 	open := NewSubs()
 	for _, m := range mets {
-		if t := subs[m.tv]; knownNullable(t) {
+		if t := subs[m.tv]; knownNullable(t) && !nullable.Contains(m.tv) {
 			open[m.tv] = NonNull(t)
 		}
 	}
@@ -697,6 +705,19 @@ func PreferNonNull(have, want Type, subs Subs) Subs {
 		}
 	}
 	return preferred
+}
+
+// TakenAsNull returns the variables of have, a type being used as want, that are
+// found somewhere want lets a null be, or whose place there isn't known, as the
+// two don't line up. An a! opposite a T! isn't, though it binds a as the T.
+func TakenAsNull(have, want Type) TypeVarSet {
+	vars := TypeVarSet{}
+	eachVarMet(have, want, func(m varMet) {
+		if m.t == nil || mayBeNull(m.t) {
+			vars.Add(m.tv)
+		}
+	})
+	return vars
 }
 
 // mayBeNull reports whether t isn't known to be non-null.

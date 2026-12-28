@@ -784,7 +784,62 @@ let noGaps = append([], 3)
 noGaps += [null]
 ```
 
-Blocks come after that. They are checked against what the arguments settled on,
+A function saved in a binding has one type for all its calls. The first call
+decides it by the same rules, from all its arguments, and later calls have to
+fit:
+
+```dang
+let addInt = &append
+let ints = addInt(x: 3, xs: [])
+
+addInt(ints, 4).sum
+```
+
+```dang-failure
+addInt([], "five")
+```
+
+As those calls share the type, what is expected of the first one's result counts
+as well: if the arguments leave open whether `a` may be null, it may when the
+result is to hold nulls.
+
+```dang
+let addMaybe = &append
+let maybes: [Int]! = addMaybe([], 3)
+
+addMaybe(maybes, 4).length
+```
+
+Expecting a type that lets nothing be null mostly leaves `a` as it is. In two
+cases it can still make `a` nullable: where the result is expected as an
+interface or a union it belongs to, and where an invariant type is expected of a
+call that takes a block. Annotate a second binding there, not the call's own:
+
+```dang
+type Slot[=a] {
+  value: a
+}
+
+fill[a](x: a!, &next(x: a): [a]!): Slot[a!]! { Slot(next(x)[0] ?? x) }
+
+let fillInt = &fill
+let filled = fillInt(1) { n => [n] }
+let slot: Slot[Int!]! = filled
+
+fillInt(slot.value) { n => [n + 1] }.value
+```
+
+A call in another call's arguments comes first, though the type is expected of
+the outer one. Start that one from a list that takes nulls:
+
+```dang
+let addNested = &append
+let nested: [Int]! = addNested(addNested([] :: [Int]!, 1), 2)
+
+addNested(nested, 3).length
+```
+
+Blocks come after the arguments. They are checked against what those settled on,
 and only decide the variables that no argument did, such as what a `map`
 returns. A `Note[Add!]` makes this `a` an `Add!`, so its block has to give one:
 

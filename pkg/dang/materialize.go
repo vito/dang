@@ -219,12 +219,23 @@ func isLiteralExpr(n Node) bool {
 // value-handoff boundaries where wrapCoerce will materialize the result. env
 // is the environment the value is handed off in, for checkDecodeTarget.
 func assignableForValue(env hm.Env, have, want hm.Type, value Node) (hm.Subs, error) {
-	subs, err := hm.Assignable(have, want)
+	return assignableForValueBy(env, have, want, value, hm.Assignable, hm.AssignableWithCoercion)
+}
+
+// assignableForValueUncommitted is assignableForValue without committing the
+// weak variables its substitution binds: the caller commits the one it keeps
+// (hm.CommitWeak).
+func assignableForValueUncommitted(env hm.Env, have, want hm.Type, value Node) (hm.Subs, error) {
+	return assignableForValueBy(env, have, want, value, hm.AssignableUncommitted, hm.AssignableWithCoercionUncommitted)
+}
+
+func assignableForValueBy(env hm.Env, have, want hm.Type, value Node, assignable, coercible func(have, want hm.Type) (hm.Subs, error)) (hm.Subs, error) {
+	subs, err := assignable(have, want)
 	if err == nil {
 		return subs, nil
 	}
 	if isLiteralExpr(value) || containsDegradableScalar(have) {
-		if coerceSubs, coerceErr := hm.AssignableWithCoercion(have, want); coerceErr == nil {
+		if coerceSubs, coerceErr := coercible(have, want); coerceErr == nil {
 			if err := checkLiterals(value, want.Apply(coerceSubs).(hm.Type)); err != nil {
 				return nil, err
 			}

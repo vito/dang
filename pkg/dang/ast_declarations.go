@@ -1019,7 +1019,7 @@ func (r *Reassignment) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) 
 					return nil, err
 				}
 			}
-			subs, rename, err := assignableFnValue(env, valueType, slotType, r.Value)
+			subs, rename, err := assignableFnValue(env, valueType, slotType, r.Value, assignableForValue)
 			if err != nil {
 				if refErr := r.functionRefAssignmentError(ctx, env, fresh, targetType, valueType); refErr != nil {
 					return nil, refErr

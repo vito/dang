@@ -1,0 +1,247 @@
+19 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation; a is Cat! here, from argument "c"
+  [2m[34m--> errors/function_value_call_args.dang:26:34[0m
+ [2m    |[0m
+ [2m 24 | let catCell: Cell[Cat!]! = Cell(Cat("tom"))[0m
+ [2m 25 | [0m
+ [2m[34m[1m 26 | [0mlet direct: Cell[Cat!]! { put(x: Dog("rex"), c: catCell) }
+[2m                                        [31m^^^^^^^^^^[0m
+ [2m 27 | [0m
+ [2m 28 | let saved: Cell[Cat!]! {[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation; _a is Cat! here, from argument "c"
+  [2m[34m--> errors/function_value_call_args.dang:30:14[0m
+ [2m    |[0m
+ [2m 28 | let saved: Cell[Cat!]! {[0m
+ [2m 29 |   let p = &put[0m
+ [2m[34m[1m 30 | [0m  p(catCell, Dog("rex"))
+[2m                    [31m^^^^^^^^^^[0m
+ [2m 31 | }[0m
+ [2m 32 | [0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation; _a is Cat! here, from argument "c"
+  [2m[34m--> errors/function_value_call_args.dang:35:8[0m
+ [2m    |[0m
+ [2m 33 | let savedByName: Cell[Cat!]! {[0m
+ [2m 34 |   let p = &put[0m
+ [2m[34m[1m 35 | [0m  p(x: Dog("rex"), c: catCell)
+[2m              [31m^^^^^^^^^^[0m
+ [2m 36 | }[0m
+ [2m 37 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot sum a list of Int: it may be null; supply a default with ??
+  [2m[34m--> errors/function_value_call_args.dang:41:3[0m
+ [2m    |[0m
+ [2m 39 | let typed: Int! {[0m
+ [2m 40 |   let add = &append[0m
+ [2m[34m[1m 41 | [0m  add(x: 3, xs: [] :: [Int]!).sum
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 42 | }[0m
+ [2m 43 | [0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot use String! as Int!
+  [2m[34m--> errors/function_value_call_args.dang:49:10[0m
+ [2m    |[0m
+ [2m 47 |   let add = &append[0m
+ [2m 48 |   add(x: 1, xs: [])[0m
+ [2m[34m[1m 49 | [0m  add(x: "s", xs: [])
+[2m                [31m^^^[0m
+ [2m 50 | }[0m
+ [2m 51 | [0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot use String! as Int!
+  [2m[34m--> errors/function_value_call_args.dang:56:10[0m
+ [2m    |[0m
+ [2m 54 |   let same = &add[0m
+ [2m 55 |   same(x: 1, xs: [])[0m
+ [2m[34m[1m 56 | [0m  add(x: "s", xs: [])
+[2m                [31m^^^[0m
+ [2m 57 | }[0m
+ [2m 58 | [0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot use [g?]! as [Int!]!
+  [2m[34m--> errors/function_value_call_args.dang:62:17[0m
+ [2m    |[0m
+ [2m 60 |   let add = &append[0m
+ [2m 61 |   add(x: 1, xs: [])[0m
+ [2m[34m[1m 62 | [0m  add(x: 2, xs: [null])
+[2m                       [31m^^^^^^[0m
+ [2m 63 | }[0m
+ [2m 64 | [0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m cannot use Int! as String!
+  [2m[34m--> errors/function_value_call_args.dang:67:10[0m
+ [2m    |[0m
+ [2m 65 | let outerCall: [String!]! {[0m
+ [2m 66 |   let add = &append[0m
+ [2m[34m[1m 67 | [0m  add(x: 3, xs: add([], "s"))
+[2m                [31m^[0m
+ [2m 68 | }[0m
+ [2m 69 | [0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m cannot use Int! as String!
+  [2m[34m--> errors/function_value_call_args.dang:72:28[0m
+ [2m    |[0m
+ [2m 70 | let outerCallInOrder: [String!]! {[0m
+ [2m 71 |   let add = &append[0m
+ [2m[34m[1m 72 | [0m  add(xs: add([], "s"), x: 3)
+[2m                                  [31m^[0m
+ [2m 73 | }[0m
+ [2m 74 | [0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m block argument body may be null (j?), but must not be: supply a default with ??
+  [2m[34m--> errors/function_value_call_args.dang:80:8[0m
+ [2m    |[0m
+ [2m 78 | let block: Int! {[0m
+ [2m 79 |   let p = &pair[0m
+ [2m[34m[1m 80 | [0m  p(1) { null }.length
+[2m              [31m^^^^^^^^[0m
+ [2m 81 | }[0m
+ [2m 82 | [0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m return type mismatch: declared Cell[Int]!, inferred Cell[Int!]!: its type argument a is Int!, not Int, and must match exactly: Cell is invariant in a (declared =a)
+  [2m[34m--> errors/function_value_call_args.dang:89:23[0m
+ [2m    |[0m
+ [2m 87 | let nonNull: Cell[Int!]! = Cell(1)[0m
+ [2m 88 | [0m
+ [2m[34m[1m 89 | [0mlet exact: Cell[Int]! {
+[2m                             [31m^[0m
+ [2m 90 |   let p = &put[0m
+ [2m 91 |   p(x: 1, c: nonNull)[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m return type mismatch: declared Cell[Int]!, inferred Cell[Int!]!: its type argument a is Int!, not Int, and must match exactly: Cell is invariant in a (declared =a)
+  [2m[34m--> errors/function_value_call_args.dang:94:25[0m
+ [2m    |[0m
+ [2m 92 | }[0m
+ [2m 93 | [0m
+ [2m[34m[1m 94 | [0mlet decided: Cell[Int]! {
+[2m                               [31m^[0m
+ [2m 95 |   let mk = &cell[0m
+ [2m 96 |   mk(1, null)[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m return type mismatch: declared Cell[Int]!, inferred Cell[Int!]!: its type argument a is Int!, not Int, and must match exactly: Cell is invariant in a (declared =a)
+  [2m[34m--> errors/function_value_call_args.dang:100:23[0m
+ [2m    |[0m
+ [2m 98 | }[0m
+ [2m 99 | [0m
+ [2m[34m[1m100 | [0mlet inner: Cell[Int]! {
+[2m                             [31m^[0m
+ [2m101 |   let mk = &cell[0m
+ [2m102 |   mk(1, mk(2, null).value)[0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m cannot use [Int]! as [Int!]!
+  [2m[34m--> errors/function_value_call_args.dang:108:7[0m
+ [2m    |[0m
+ [2m106 |   let add = &append[0m
+ [2m107 |   let xs: [Int]! = add(add([], 1), 2)[0m
+ [2m[34m[1m108 | [0m  add(xs, 3)
+[2m             [31m^^[0m
+ [2m109 | }[0m
+ [2m110 | [0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation
+  [2m[34m--> errors/function_value_call_args.dang:115:11[0m
+ [2m    |[0m
+ [2m113 |   let add = &append[0m
+ [2m114 |   let pets: [Pet!]! = add([], Cat("tom"))[0m
+ [2m[34m[1m115 | [0m  add([], Dog("rex"))
+[2m                 [31m^^^^^^^^^^[0m
+ [2m116 | }[0m
+ [2m117 | [0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m cannot sum a list of Int: it may be null; supply a default with ??
+  [2m[34m--> errors/function_value_call_args.dang:138:3[0m
+ [2m    |[0m
+ [2m136 |   let post = Post([])[0m
+ [2m137 |   let c: Cell[Int!]! = post.tell(1)[0m
+ [2m[34m[1m138 | [0m  post.xs.sum + c.value
+[2m         [31m^^^^^^^^^^^[0m
+ [2m139 | }[0m
+ [2m140 | [0m
+ [2m    |[0m
+
+
+Error 17:
+[1m[31mError:[0m cannot use String! as Int!
+  [2m[34m--> errors/function_value_call_args.dang:145:13[0m
+ [2m    |[0m
+ [2m143 |   let same = post[0m
+ [2m144 |   let c: Cell[Int!]! = post.tell(1)[0m
+ [2m[34m[1m145 | [0m  same.ping("s")
+[2m                   [31m^^^[0m
+ [2m146 |   c[0m
+ [2m147 | }[0m
+ [2m    |[0m
+
+
+Error 18:
+[1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation
+  [2m[34m--> errors/function_value_call_args.dang:170:17[0m
+ [2m    |[0m
+ [2m168 |   let same = table[0m
+ [2m169 |   table.set("k", Cat("tom"))[0m
+ [2m[34m[1m170 | [0m  same.set("k", Dog("rex")).length
+[2m                       [31m^^^^^^^^^^[0m
+ [2m171 | }[0m
+ [2m172 | [0m
+ [2m    |[0m
+
+
+Error 19:
+[1m[31mError:[0m cannot use b here: b is a type its generic function's caller picks, and this binding is declared outside that function
+  [2m[34m--> errors/function_value_call_args.dang:176:50[0m
+ [2m    |[0m
+ [2m174 | let kept = &append[0m
+ [2m175 | [0m
+ [2m[34m[1m176 | [0mkeeps[b](x: b!, xs: [b]!): Int! { kept(x: x, xs: xs).length }
+[2m                                                        [31m^^[0m
+ [2m177 | [0m
+ [2m    |[0m
+
