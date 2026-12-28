@@ -567,6 +567,12 @@ parameter (`Type.declaresVariance`), which is inferred and may be invariant too.
   `T!`, never the `T`; a variable bound to another variable is left for others,
   or for its caller, to decide. What a *declaration* promises of a bare `a`
   beside an `a!` is a separate rule (`hm.NonNullVars`).
+- A callee may hold weak variables: a saved function's, or those of a method's
+  receiver. No argument commits those (`assignableForValueUncommitted`): they
+  are settled like the callee's flexible ones, then committed once
+  (`hm.CommitWeak`), or the first argument written would decide them. Until
+  then an argument's check isn't final, since inferring a later one may bind
+  them (`add(x: 3, xs: add([], "s"))`): `argFit.recheck` runs it again.
 - A call's blocks come after its arguments: each is checked once, against what
   those settled on, and only decides variables that none of them did. One that
   needs a wider type is an error, with the argument to pass as one

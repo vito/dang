@@ -784,7 +784,22 @@ let noGaps = append([], 3)
 noGaps += [null]
 ```
 
-Blocks come after that. They are checked against what the arguments settled on,
+A function saved in a binding has one type for all its calls. The first call
+decides it by the same rules, from all its arguments, and later calls have to
+fit:
+
+```dang
+let addInt = &append
+let ints = addInt(x: 3, xs: [])
+
+addInt(ints, 4).sum
+```
+
+```dang-failure
+addInt([], "five")
+```
+
+Blocks come after the arguments. They are checked against what those settled on,
 and only decide the variables that no argument did, such as what a `map`
 returns. A `Note[Add!]` makes this `a` an `Add!`, so its block has to give one:
 
