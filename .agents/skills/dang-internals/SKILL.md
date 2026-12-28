@@ -789,10 +789,17 @@ read it, and it is fixed once the object is shared.
   and a handler are keyed by type constructor.
 - Bare patterns (`Box! =>`) still go through `inferPatternArgs` and the same
   check, and are errors where it fails.
-- `withReceiverType` runs a method with the object's own instance where the
-  receiver's static type (an interface that hides or loosens a parameter)
-  doesn't say as much. `FunctionValue.seenArgs`/`asSeen` then give a list or
-  map it returns the type the caller sees, as a typed boundary would.
+- `withReceiverType` runs a method with what an interface shows of a parameter
+  only if the object is of that instance too (`Type.widensTo`), and with the
+  object's own argument otherwise: a wider type for an invariant parameter, or
+  the lost nullability of `implements Listener[a?]` (or `[a!]`), would have the
+  body write or construct an instance the value isn't.
+  `FunctionValue.seenArgs`/`asSeen` then give a list or map it *returns* the
+  type the caller sees, as a typed boundary would. Lists it makes on the way or
+  puts in an object keep the object's own type arguments, so a `case` on one
+  can take a narrower arm than the interface shows.
+- Both `a?` and `a!` in an implements clause hide whether `a` is nullable
+  (`eitherNullability`); only a parameter declared `a!` settles it.
 
 ## Types that capture type variables
 

@@ -149,6 +149,45 @@ let b: Box[Int]! = Box(1)
 	}
 }
 
+// One that doesn't say which instance it is says no more for a method having
+// written its own fields, where an interface shows the method a wider type than
+// the host meant.
+func TestHostMadeInstanceWritingItself(t *testing.T) {
+	ctx, scope, node := prepareScopeChainProgram(t, `
+interface Source[+a] {
+  next: Source[a]!
+}
+
+type Box[=a] implements Source[a] {
+  item: a
+  turns: Int! = 0
+
+  next: Source[a]! { turns += 1; self }
+}
+
+let b: Source[Int]! = Box(1)
+case (b.next) {
+  n: Box[Int]! => "Int"
+  else => "else"
+}
+`)
+	got, err := EvalNode(ctx, scope, node)
+	require.NoError(t, err)
+	require.Equal(t, StringValue{Val: "Int"}, got)
+
+	ctor, _, err := scope.Lookup(ctx, "Box")
+	require.NoError(t, err)
+	obj := hostBox(t, scope, IntValue{Val: 1})
+	body := CreateOverlayValueScope(obj, ctor.(*ConstructorFunction).Closure)
+	body.EnterSelf(obj)
+	_, err = EvaluateFormsWithPhases(ctx, ctor.(*ConstructorFunction).ObjectBodyForms, body)
+	require.NoError(t, err)
+	scope.Bind("b", obj, PrivateVisibility)
+	got, err = EvalNode(ctx, scope, node)
+	require.NoError(t, err)
+	require.Equal(t, StringValue{Val: "else"}, got)
+}
+
 // What a value was made as shows in nothing but matching.
 func TestInstanceIsNoPartOfTheValue(t *testing.T) {
 	ctx, scope, node := prepareScopeChainProgram(t, instancePets+`

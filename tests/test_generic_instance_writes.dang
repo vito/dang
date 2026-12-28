@@ -247,6 +247,134 @@ assert { cellKind(catSource.next) == "takes a cat" }
 assert { cellKind(catSource.next.next) == "takes a cat" }
 assert { cellKind(petCell.next) == "takes a dog" }
 
+# An interface implemented for an `a?` or an `a!` doesn't say whether `a` is
+# nullable. A handler that takes no null is still one, called through it.
+interface Listener[-a] {
+  hear(x: a): String!
+  renamed(label: String!): Listener[a]!
+  another: Listener[a]!
+}
+
+type On[a] implements Listener[a?] {
+  label: String!
+
+  &handler(x: a): String!
+
+  hear(x: a?): String! { label }
+
+  renamed(label: String!): Listener[a?]! { self.label = label; self }
+
+  another: Listener[a?]! {
+    let other: On[a]! = On("other") { x => handler(x) }
+    other
+  }
+}
+
+type Always[a] implements Listener[a!] {
+  label: String!
+
+  &handler(x: a): String!
+
+  hear(x: a!): String! { handler(x) }
+
+  renamed(label: String!): Listener[a!]! { self.label = label; self }
+
+  another: Listener[a!]! {
+    let other: Always[a]! = Always("other") { x => handler(x) }
+    other
+  }
+}
+
+let fire(l: Listener[Int]!): String! {
+  case (l) {
+    o: On[Int]! => "null: " + o.handler(null)
+    o: On[Int!]! => "one: " + o.handler(1)
+    else => "skipped"
+  }
+}
+
+let fireAlways(l: Listener[Int!]!): String! {
+  case (l) {
+    o: Always[Int]! => "null: " + o.handler(null)
+    o: Always[Int!]! => "one: " + o.handler(1)
+    else => "skipped"
+  }
+}
+
+let onInt: On[Int!]! = On("on") { x => toString(x + 1) }
+let onAny: On[Int]! = On("on") { x => toString(x ?? 0) }
+let alwaysInt: Always[Int!]! = Always("on") { x => toString(x + 1) }
+let alwaysAny: Always[Int]! = Always("on") { x => toString(x ?? 0) }
+
+# as it is, writing itself, making another, and by a saved method
+let fired(l: Listener[Int]!): [String!]! {
+  let rename = &l.renamed
+  [l, l.renamed("second"), l.another, rename("third")].map { l => fire(l) }
+}
+
+let firedAlways(l: Listener[Int!]!): [String!]! {
+  let rename = &l.renamed
+  [l, l.renamed("second"), l.another, rename("third")].map { l => fireAlways(l) }
+}
+
+assert { fired(onInt) == ["one: 2", "one: 2", "one: 2", "one: 2"] }
+assert { fired(onAny) == ["null: 0", "null: 0", "null: 0", "null: 0"] }
+assert { firedAlways(alwaysInt) == ["one: 2", "one: 2", "one: 2", "one: 2"] }
+assert { firedAlways(alwaysAny) == ["null: 0", "null: 0", "null: 0", "null: 0"] }
+
+# Where the interface does say, a method called through it narrows a
+# contravariant type and widens a covariant one, as one called on the type does.
+interface Taker[-a] {
+  again: Taker[a]!
+}
+
+type Take[a] implements Taker[a] {
+  count: Int! = 0
+
+  &take(x: a): String!
+
+  again: Taker[a]! { count += 1; self }
+}
+
+let takerKind(t: Taker[Cat!]!): String! {
+  case (t) {
+    p: Take[Pet!]! => "any pet"
+    c: Take[Cat!]! => "cats only"
+    else => "other"
+  }
+}
+
+let takePets: Take[Pet!]! = Take { x => x.name }
+let petTaker: Taker[Cat!]! = takePets
+assert { takerKind(petTaker) == "any pet" }
+assert { takerKind(petTaker.again) == "cats only" }
+assert { takerKind(takePets.again) == "any pet" }
+
+interface Giver[+a] {
+  again: Giver[a]!
+}
+
+type Give[a] implements Giver[a?] {
+  held: a
+  count: Int! = 0
+
+  again: Giver[a?]! { count += 1; self }
+}
+
+let giverKind(g: Giver[Int]!): String! {
+  case (g) {
+    n: Give[Int!]! => "Int!"
+    n: Give[Int]! => "Int"
+    else => "other"
+  }
+}
+
+let giveInt = Give(1)
+let intGiver: Giver[Int]! = giveInt
+assert { giverKind(intGiver) == "Int!" }
+assert { giverKind(intGiver.again) == "Int" }
+assert { giverKind(giveInt.again) == "Int!" }
+
 # A list it returns is of the type the interface shows, all the same.
 interface Lists[+a] {
   list: [a]!
@@ -279,6 +407,34 @@ let shownKinds(l: Lists[Pet!]!): [String!]! {
 
 assert { shownKinds(exactCats) == ["pets", "pets", "cats"] }
 assert { listKind(exactCats.list) == "cats" }
+
+# Only that list, though: the method itself runs with what the value was made
+# as, so a list it makes on the way, or puts in an object, is one of cats.
+interface Boxes[+a] {
+  boxed: Box[[a]!]!
+  inBody: String!
+}
+
+type ExactBoxes[=a] implements Boxes[a] {
+  item: a
+
+  boxed: Box[[a]!]! { Box([item]) }
+
+  inBody: String! { listKind([item] :: [a]!) }
+}
+
+let boxedKinds(b: Boxes[Pet!]!): [String!]! {
+  [
+    case (b.boxed.item) {
+      cs: [Cat!]! => "cats"
+      else => "pets"
+    },
+    b.inBody,
+  ]
+}
+
+let exactBoxes = ExactBoxes(cat)
+assert { boxedKinds(exactBoxes) == ["cats", "cats"] }
 
 # An extension of one instance writes that one.
 extend type Box[String!] {

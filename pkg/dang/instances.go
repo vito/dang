@@ -109,9 +109,11 @@ func writtenInstance(was, as *Type) *Type {
 }
 
 // writtenAs returns what `self`, made as was, becomes when the method running
-// writes a field.
+// writes a field. One that doesn't say stays that way: called through an
+// interface, the method has only what that shows of the type arguments, which
+// needn't be the value's (see widensTo).
 func (d *DynamicScope) writtenAs(was *Type) *Type {
-	if d == nil || d.selfType == nil {
+	if was == nil || d == nil || d.selfType == nil {
 		return was
 	}
 	d.mu.Lock()
@@ -121,12 +123,12 @@ func (d *DynamicScope) writtenAs(was *Type) *Type {
 		args := make([]hm.Type, len(as.typeArgs))
 		for i, arg := range as.typeArgs {
 			args[i] = runtimeTypeIn(d.typeArgs, arg)
-			if args[i] == receiverUnknown && was != nil {
+			if args[i] == receiverUnknown {
 				// An interface that says nothing of it takes none either.
 				args[i] = was.typeArgs[i]
 			}
 		}
-		if was != nil && slices.EqualFunc(was.typeArgs, args, identical) {
+		if slices.EqualFunc(was.typeArgs, args, identical) {
 			d.writes = was
 		} else {
 			d.writes = as.origin.Instantiate(args)

@@ -415,21 +415,27 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 		}
 		t = runtimeType(ctx, t)
 		if made != nil {
-			// The value is of the type it is selected from. An
-			// interface may say more loosely what a parameter the type
-			// is invariant in is, but the value has just the one.
+			// The value is of the type it is selected from. What an
+			// interface shows may be no type of it (see widensTo): the
+			// body then runs with what it was made as.
 			if receiver.Kind != InterfaceKind {
 				if holdsTypeVars(t) && !holdsTypeVars(args[tv]) {
 					continue
 				}
-			} else if i := slices.Index(origin.typeParams, tv); i >= 0 && hm.VarianceAt(origin.variances, i) == hm.Invariant {
-				if !identical(t, args[tv]) {
-					if seen == nil {
-						seen = hm.NewSubs()
-					}
-					seen[tv] = t
+			} else if i := slices.Index(origin.typeParams, tv); i >= 0 {
+				if origin.paramNonNull(i) {
+					// The plan reads an `a!` without its nullability.
+					t = hm.NonNull(t)
 				}
-				continue
+				if !origin.widensTo(i, args[tv], t) {
+					if !identical(t, args[tv]) {
+						if seen == nil {
+							seen = hm.NewSubs()
+						}
+						seen[tv] = t
+					}
+					continue
+				}
 			}
 		}
 		args[tv] = t
@@ -440,6 +446,25 @@ func (f FunctionValue) withReceiverType(ctx context.Context, receiver *Type, val
 		maps.Copy(f.seenArgs, seen)
 	}
 	return f
+}
+
+// widensTo reports whether a value of the generic type t made with have for its
+// parameter i is one with want for it too, where want is what an interface the
+// value is typed as shows of the parameter (see receiverPlan). That may say less
+// than the value was made as: any wider type, for an invariant type implementing
+// a covariant interface, and nothing of nullability where the implements clause
+// writes `a?` or `a!`. An On[Int!] is a Listener[Int], with `On[-a] implements
+// Listener[a?]`, but no On[Int], whose handler takes null.
+func (t *Type) widensTo(i int, have, want hm.Type) bool {
+	switch hm.VarianceAt(t.variances, i) {
+	case hm.Covariant:
+		// Whichever way it is written, want is no narrower than have.
+		return true
+	case hm.Contravariant:
+		return typeFits(want, have)
+	default:
+		return false
+	}
 }
 
 // asSeen returns val, what a call of f returned, as the receiver's type said it
