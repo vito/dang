@@ -210,6 +210,61 @@ var tsRulePatches = map[treesitter.RuleName]func(treesitter.Rule) treesitter.Rul
 	treesitter.Name("TypeAndArgsAndBlockField"): patchTypeParamsName,
 	treesitter.Name("DocString"):                patchDocStringShape,
 	treesitter.Name("SingleQuoteString"):        patchRepeatContent,
+	treesitter.Name("ExtendDecl"):               patchExtendInlineSpace,
+	treesitter.Name("BoundedTypeParam"):         patchTypeVariableName,
+	treesitter.Name("Id"):                       patchExtendAsName,
+	treesitter.Name("KeyValue"):                 patchExtendAsName,
+}
+
+// patchExtendInlineSpace drops the required space between `extend` and
+// `type`. The scanner would commit to it after any statement starting with
+// `extend`, where it may be a name (`extend + 1`). A newline there still
+// separates statements, as a name could have ended.
+func patchExtendInlineSpace(rule treesitter.Rule) treesitter.Rule {
+	members := make([]treesitter.Rule, 0, len(rule.Members))
+	for _, member := range rule.Members {
+		if member.Type == treesitter.RuleTypeSymbol && member.Name == "_inline_space" {
+			continue
+		}
+		members = append(members, member)
+	}
+	rule.Members = members
+	return rule
+}
+
+// patchTypeVariableName reads the parameter of an extension's list as a type
+// variable, for the lexer to tell it from the types that may stand in its
+// place (`Bag[a: Ordered!]`, `Bag[a!]`, `Bag[String!]`): a word would also
+// match the start of any of those.
+func patchTypeVariableName(rule treesitter.Rule) treesitter.Rule {
+	return replaceTSSymbol(rule, "word_token", "type_variable")
+}
+
+// patchExtendAsName lets `extend` stand where a name does. It is a word of
+// the language only before `type`, but tree-sitter's lexer takes a keyword
+// over a name wherever a statement may start with either. The node is a
+// word_token, like any other name's.
+func patchExtendAsName(rule treesitter.Rule) treesitter.Rule {
+	if rule.Type == treesitter.RuleTypeSymbol && rule.Name == "word_token" {
+		extend := treesitter.Rule{Type: treesitter.RuleTypeSymbol, Name: "extend_token"}
+		return treesitter.Rule{
+			Type: treesitter.RuleTypeChoice,
+			Members: []treesitter.Rule{rule, {
+				Type:    treesitter.RuleTypeAlias,
+				Value:   "word_token",
+				Named:   true,
+				Content: &extend,
+			}},
+		}
+	}
+	if rule.Content != nil {
+		patched := patchExtendAsName(*rule.Content)
+		rule.Content = &patched
+	}
+	for i := range rule.Members {
+		rule.Members[i] = patchExtendAsName(rule.Members[i])
+	}
+	return rule
 }
 
 // patchRepeatContent lets a `'...'` string's optional content repeat. The

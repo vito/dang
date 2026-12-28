@@ -931,6 +931,66 @@
     }
   },
   {
+    "type": "bounded_type_param",
+    "named": true,
+    "fields": {
+      "bounds": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type_bounds",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_variable",
+            "named": true
+          }
+        ]
+      },
+      "require": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "bang_token",
+            "named": true
+          },
+          {
+            "type": "colon_token",
+            "named": true
+          }
+        ]
+      },
+      "variance": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "variance_mark",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "colon_token",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "break",
     "named": true,
     "fields": {
@@ -1317,6 +1377,10 @@
           },
           {
             "type": "enum_decl",
+            "named": true
+          },
+          {
+            "type": "extend_decl",
             "named": true
           },
           {
@@ -1865,6 +1929,186 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "extend_arg",
+    "named": true,
+    "fields": {
+      "param": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "bounded_type_param",
+            "named": true
+          }
+        ]
+      },
+      "type_": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "extend_args",
+    "named": true,
+    "fields": {
+      "a": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "extend_arg",
+            "named": true
+          }
+        ]
+      },
+      "first": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "extend_arg",
+            "named": true
+          }
+        ]
+      },
+      "rest": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "extend_arg",
+            "named": true
+          },
+          {
+            "type": "sep",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "immediate_bracket",
+          "named": true
+        },
+        {
+          "type": "sep",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "extend_decl",
+    "named": true,
+    "fields": {
+      "args": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "extend_args",
+            "named": true
+          }
+        ]
+      },
+      "block": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      },
+      "i": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "implements",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "extended_name",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "extend_token",
+          "named": true
+        },
+        {
+          "type": "type_token",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "extended_name",
+    "named": true,
+    "fields": {
+      "n": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "symbol",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "symbol",
+            "named": true
+          }
+        ]
+      },
+      "path": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "dot_token",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -5289,18 +5533,18 @@
     "type": "type_bounds",
     "named": true,
     "fields": {
-      "b": {
+      "bang": {
         "multiple": true,
         "required": false,
         "types": [
           {
-            "type": "named_type",
+            "type": "bang_token",
             "named": true
           }
         ]
       },
-      "first": {
-        "multiple": false,
+      "name": {
+        "multiple": true,
         "required": true,
         "types": [
           {
@@ -5315,6 +5559,10 @@
         "types": [
           {
             "type": "ampersand_token",
+            "named": true
+          },
+          {
+            "type": "bang_token",
             "named": true
           },
           {
@@ -5561,22 +5809,12 @@
     "type": "type_param",
     "named": true,
     "fields": {
-      "b": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "type_bounds",
-            "named": true
-          }
-        ]
-      },
       "bounds": {
         "multiple": false,
         "required": false,
         "types": [
           {
-            "type": "colon_token",
+            "type": "type_bounds",
             "named": true
           }
         ]
@@ -5587,6 +5825,20 @@
         "types": [
           {
             "type": "word_token",
+            "named": true
+          }
+        ]
+      },
+      "require": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "bang_token",
+            "named": true
+          },
+          {
+            "type": "colon_token",
             "named": true
           }
         ]
@@ -6049,6 +6301,10 @@
   },
   {
     "type": "enum_token",
+    "named": true
+  },
+  {
+    "type": "extend_token",
     "named": true
   },
   {
