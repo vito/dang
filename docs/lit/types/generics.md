@@ -799,6 +799,17 @@ addInt(ints, 4).sum
 addInt([], "five")
 ```
 
+As those calls share the type, what is expected of the first one's result counts
+as well: if the arguments leave open whether `a` may be null, it may when the
+result is to hold nulls.
+
+```dang
+let addMaybe = &append
+let maybes: [Int]! = addMaybe([], 3)
+
+addMaybe(maybes, 4).length
+```
+
 Blocks come after the arguments. They are checked against what those settled on,
 and only decide the variables that no argument did, such as what a `map`
 returns. A `Note[Add!]` makes this `a` an `Add!`, so its block has to give one:

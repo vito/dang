@@ -573,6 +573,11 @@ parameter (`Type.declaresVariance`), which is inferred and may be invariant too.
   (`hm.CommitWeak`), or the first argument written would decide them. Until
   then an argument's check isn't final, since inferring a later one may bind
   them (`add(x: 3, xs: add([], "s"))`): `argFit.recheck` runs it again.
+- The type expected of a call pins its callee's weak variables too, but only
+  where nothing else would do (`variesIn`), and commits them with the arguments
+  (`callPin.commit`). In a position that varies it only says what may be null
+  (`callPin.nullable`, `keepNullable`): pinning there would make a saved
+  function that gave a Cat to a `[Pet!]!` one of Pets for every later call.
 - A call's blocks come after its arguments: each is checked once, against what
   those settled on, and only decides variables that none of them did. One that
   needs a wider type is an error, with the argument to pass as one

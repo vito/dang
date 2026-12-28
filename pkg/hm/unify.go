@@ -647,8 +647,10 @@ func eachVar(t Type, visit func(varMet)) {
 // another variable, flexible or rigid: whether that may be null is for others
 // to say, or for the caller of the function declaring it.
 //
+// So do those of nullable, which something else says may be null.
+//
 // Like AssignableUncommitted, it commits no weak variable.
-func PreferNonNull(have, want Type, subs Subs) Subs {
+func PreferNonNull(have, want Type, subs Subs, nullable TypeVarSet) Subs {
 	settled := true
 	for _, t := range subs {
 		settled = settled && !knownNullable(t)
@@ -660,7 +662,7 @@ func PreferNonNull(have, want Type, subs Subs) Subs {
 	eachVarMet(have, want, func(m varMet) { mets = append(mets, m) })
 	open := NewSubs()
 	for _, m := range mets {
-		if t := subs[m.tv]; knownNullable(t) {
+		if t := subs[m.tv]; knownNullable(t) && !nullable.Contains(m.tv) {
 			open[m.tv] = NonNull(t)
 		}
 	}

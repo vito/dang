@@ -61,6 +61,11 @@ import (
 // (`let add = &append`) are weak, one type for all its calls, and the first
 // call to say what they are settles them by all of its arguments too: they are
 // only committed (hm.CommitWeak) once it has, not by each argument in turn.
+//
+// As that type outlives the call, so does what is expected of the call's
+// result: where the arguments leave open whether such a variable may be null, a
+// result expected to hold nulls says that it may (keepNullable). After `let xs:
+// [Int]! = add([], 3)`, add takes xs.
 
 // argFit is an argument a call passes, with the type it was inferred to
 // have and its parameter's type, in the callee's own variables.
@@ -77,6 +82,39 @@ type argFit struct {
 	// open is that subs binds weak variables of the callee's, which aren't
 	// committed until the arguments are settled.
 	open bool
+	// said is subs before it took what the argument leaves open as non-null
+	// (hm.PreferNonNull), and nullable the variables that aren't to be, as the
+	// type expected of the call says that they may be null (keepNullable).
+	said     hm.Subs
+	nullable hm.TypeVarSet
+}
+
+// says records subs, what checking the argument bound.
+func (f *argFit) says(subs hm.Subs) {
+	f.said = subs
+	f.subs = hm.PreferNonNull(f.have, f.want, subs, f.nullable)
+}
+
+// keepNullable takes the variables in nullable as possibly null where every
+// argument binding them leaves that open: an Int! for an `a!` does, but a
+// [Int!]! for an `[a]!` says that it is an Int!.
+func keepNullable(fits []*argFit, nullable hm.TypeVarSet) {
+	keep := hm.TypeVarSet{}
+	for tv := range nullable {
+		if !slices.ContainsFunc(fits, func(f *argFit) bool {
+			t := f.said[tv]
+			return t != nil && concreteHint(t) && hm.NonNull(t).Eq(t)
+		}) {
+			keep.Add(tv)
+		}
+	}
+	if len(keep) == 0 {
+		return
+	}
+	for _, f := range fits {
+		f.nullable = keep
+		f.says(f.said)
+	}
 }
 
 // bindsUndecided reports whether subs binds a weak variable that is yet to be
@@ -109,7 +147,7 @@ func (f *argFit) recheck(env hm.Env) error {
 	if err != nil {
 		return fmt.Errorf("argument %q: %w", f.key, NewInferError(err, f.value))
 	}
-	f.subs = hm.PreferNonNull(f.have, f.want, subs)
+	f.says(subs)
 	return nil
 }
 
@@ -130,7 +168,7 @@ func (f *argFit) fit(subs hm.Subs) (hm.Subs, error) {
 	}
 	s, err := hm.AssignableUncommitted(have, want)
 	if err == nil {
-		return hm.PreferNonNull(have, want, s), nil
+		return hm.PreferNonNull(have, want, s, f.nullable), nil
 	}
 	// Say why, as the argument's own check would, without committing
 	// anything.
@@ -988,7 +1026,8 @@ func reinferMisfits(ctx context.Context, env hm.Env, fresh hm.Fresher, fits []*a
 		if err != nil {
 			return false
 		}
-		f.have, f.subs = have, hm.PreferNonNull(have, f.want, subs)
+		f.have = have
+		f.says(subs)
 		return true
 	}
 	// What the arguments said joined, which a fresh instance may be made

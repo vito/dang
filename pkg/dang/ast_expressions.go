@@ -218,16 +218,17 @@ func notCallableError(callee Node, t hm.Type) error {
 // pinToExpected.)
 func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fresher, ft *hm.FunctionType) (hm.Type, error) {
 	ft = instantiateCallee(ft)
-	if pinned := c.pinToExpected(ctx, ft); pinned != nil {
+	pinned, pin := c.pinToExpected(ctx, ft)
+	if pinned != nil {
 		args := slices.Clone(c.Args)
-		t, retry, err := c.inferCall(ctx, env, fresh, pinned, ft)
-		if err == nil || !retry {
+		pin.pinned = true
+		t, err := c.inferCallChecked(ctx, env, fresh, pinned, pin)
+		if err == nil || !pin.retry {
 			return t, err
 		}
 		c.Args = args
 	}
-	t, _, err := c.inferCall(ctx, env, fresh, ft, nil)
-	return t, err
+	return c.inferCallChecked(ctx, env, fresh, ft, &callPin{nullable: pin.nullable})
 }
 
 // pinToExpected returns ft with the type variables of its own that the
@@ -247,9 +248,17 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 // `build[a](v: a, &f(x: a): String!): Box[a]!` and a covariant Box, the
 // block of `build(cat) { c => c.meow }` gets a Pet! where a Box[Pet!]! is
 // expected, and a Cat! where nothing is. The block's body failing isn't
-// tried again without the pin (see inferCall).
-func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.FunctionType {
-	pinned := c.pinResultToExpected(ctx, ft)
+// tried again without the pin (see callPin).
+//
+// The callee's undecided weak variables, a saved function's say, are one type
+// for its later calls too, so what is expected of this one decides less of
+// them. Where the type is invariant in one, it is pinned, as nothing else would
+// do. Where the type varies, what the arguments say does, and is better kept: a
+// Cat! for a Box[Pet!]! leaves the function making boxes of Cats. The type
+// expected only says there which may be null (callPin.nullable).
+func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) (*hm.FunctionType, *callPin) {
+	hint := &callPin{weak: hm.NewSubs(), nullable: hm.TypeVarSet{}}
+	pinned := c.pinResultToExpected(ctx, ft, hint)
 	// Where the callee's declared emits go pins their type arguments the
 	// same way: `forward(cmd)` inside a Cmd[Msg!] handler forwards a
 	// Cmd[Msg!]. But a handler doesn't change what the handled code gives:
@@ -263,6 +272,7 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.Fu
 		returned := base.Ret(false).FreeTypeVar()
 		pin := hm.NewSubs()
 		for _, t := range base.Emits() {
+			t = hm.ResolveWeak(t)
 			key, ok := emitKey(t)
 			if !ok {
 				continue
@@ -276,7 +286,13 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.Fu
 				continue
 			}
 			for _, s := range subs.Iter() {
-				if s.Tv.IsRigid() || s.Tv.IsWeak() || !concreteHint(s.T) {
+				if s.Tv.IsRigid() || !concreteHint(s.T) {
+					continue
+				}
+				if s.Tv.IsWeak() {
+					if hint.expect(t, s) {
+						pin.Add(s.Tv, s.T)
+					}
 					continue
 				}
 				if returned.Contains(s.Tv) && varianceViolation(t, s.Tv, hm.Covariant) == nil {
@@ -286,16 +302,16 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) *hm.Fu
 			}
 		}
 		if len(pin) > 0 {
-			return base.Apply(pin).(*hm.FunctionType)
+			return base.Apply(pin).(*hm.FunctionType), hint
 		}
 	}
-	return pinned
+	return pinned, hint
 }
 
 // pinResultToExpected is pinToExpected for the type expected of the call's
 // result.
-func (c *FunCall) pinResultToExpected(ctx context.Context, ft *hm.FunctionType) *hm.FunctionType {
-	ret := ft.Ret(false)
+func (c *FunCall) pinResultToExpected(ctx context.Context, ft *hm.FunctionType, hint *callPin) *hm.FunctionType {
+	ret := hm.ResolveWeak(ft.Ret(false))
 	if sel, ok := c.Fun.(*Select); ok && sel.NullableReceiver {
 		// The call's result is null when the receiver is.
 		ret, _ = stripNonNull(ret)
@@ -310,7 +326,13 @@ func (c *FunCall) pinResultToExpected(ctx context.Context, ft *hm.FunctionType) 
 			own[tv] = true
 		}
 	}
-	if len(own) == 0 {
+	weak := hm.TypeVarSet{}
+	for tv := range ret.FreeTypeVar() {
+		if tv.Undecided() {
+			weak[tv] = true
+		}
+	}
+	if len(own) == 0 && len(weak) == 0 {
 		return nil
 	}
 	subs, err := hm.AssignableUncommitted(ret, want)
@@ -319,7 +341,10 @@ func (c *FunCall) pinResultToExpected(ctx context.Context, ft *hm.FunctionType) 
 	}
 	pin := hm.NewSubs()
 	for _, s := range subs.Iter() {
-		if own[s.Tv] && concreteHint(s.T) {
+		if !concreteHint(s.T) {
+			continue
+		}
+		if own[s.Tv] || weak[s.Tv] && hint.expect(ret, s) {
 			pin.Add(s.Tv, s.T)
 		}
 	}
@@ -327,20 +352,6 @@ func (c *FunCall) pinResultToExpected(ctx context.Context, ft *hm.FunctionType) 
 		return nil
 	}
 	return ft.Apply(pin).(*hm.FunctionType)
-}
-
-// inferCall checks the call against ft. With unpinned, ft is the callee
-// pinned by an expected result (pinToExpected) and unpinned the callee
-// without, and retry reports a failure the pinning may be to blame for:
-// one of the call's own checks, rather than the inference of an argument.
-//
-// Only the call's own checks count: an argument's own inference failing
-// within it is reported as it is, so a mistake deep in nested calls is
-// found once, not once per enclosing call's retry.
-func (c *FunCall) inferCall(ctx context.Context, env hm.Env, fresh hm.Fresher, ft, unpinned *hm.FunctionType) (_ hm.Type, retry bool, _ error) {
-	pin := callPin{pinned: unpinned != nil}
-	t, err := c.inferCallChecked(ctx, env, fresh, ft, &pin)
-	return t, pin.retry, err
 }
 
 // blockResultHint returns what the type expected of the call says of its
@@ -389,11 +400,69 @@ func (c *FunCall) blockResultHint(ctx context.Context, ft *hm.FunctionType) hm.T
 	return hint
 }
 
-// callPin tracks a call checked with its callee pinned by an expected
-// result (see inferCall).
+// callPin is what the type expected of a call says of its callee (see
+// pinToExpected), and tracks the call checked with the callee pinned by it.
 type callPin struct {
+	// pinned is set where the call is checked with the callee pinned, and
+	// retry reports a failure the pinning may be to blame for: one of the
+	// call's own checks, rather than the inference of an argument.
+	//
+	// Only the call's own checks count: an argument's own inference failing
+	// within it is reported as it is, so a mistake deep in nested calls is
+	// found once, not once per enclosing call's retry.
 	pinned bool
 	retry  bool
+	// weak is what the callee's weak variables are pinned to. The pinned
+	// callee no longer mentions them, so the call commits them itself.
+	weak hm.Subs
+	// nullable is the other weak variables that the type expected takes as
+	// possibly null.
+	nullable hm.TypeVarSet
+}
+
+// expect notes what s, relating t with the type expected of it, says of an
+// undecided weak variable of t, and reports whether to pin the variable.
+func (p *callPin) expect(t hm.Type, s hm.Substitution) bool {
+	if !variesIn(t, s.Tv) {
+		p.weak.Add(s.Tv, s.T)
+		return true
+	}
+	if !hm.NonNull(s.T).Eq(s.T) {
+		p.nullable.Add(s.Tv)
+	}
+	return false
+}
+
+// variesIn reports whether t made with a wider type for tv, a variable it
+// mentions, is a supertype or a subtype of t, rather than neither.
+func variesIn(t hm.Type, tv hm.TypeVariable) bool {
+	narrow := hm.Type(hm.NonNullType{Type: BooleanType})
+	wide := hm.NewUnionType(narrow, hm.NonNullType{Type: StringType})
+	with := func(is hm.Type) hm.Type { return t.Apply(hm.Subs{tv: is}).(hm.Type) }
+	return hm.IsSubtypeOf(with(narrow), with(wide)) || hm.IsSubtypeOf(with(wide), with(narrow))
+}
+
+// commit binds the weak variables that subs, what the call's arguments settled
+// on, binds, together with those of the callee that were pinned, and returns
+// subs with both. It fails when inferring an argument has bound a pinned one as
+// something else since (`f(x: 1, c: f(…))`).
+func (p *callPin) commit(subs hm.Subs) (hm.Subs, error) {
+	if p.pinned && len(p.weak) > 0 {
+		if subs == nil {
+			subs = hm.NewSubs()
+		}
+		for tv, t := range p.weak {
+			is, said := subs[tv]
+			if !tv.Undecided() {
+				is, said = tv, true
+			}
+			if said && !is.Eq(t) {
+				return nil, fmt.Errorf("cannot use %s as %s", is, t)
+			}
+			subs[tv] = t
+		}
+	}
+	return subs, hm.CommitWeak(subs)
 }
 
 // fail marks err, from one of the call's own checks, as one a pinned
@@ -462,8 +531,9 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 			paramType, _ := scheme.Type()
 			co, _ := coerced.(*Coerce)
 			at := slices.IndexFunc(argRecord.Fields, func(f Keyed[*hm.Scheme]) bool { return f.Key == k })
-			subs = hm.PreferNonNull(argType, paramType, subs)
-			fits = append(fits, &argFit{at: at, key: k, value: uncoerced(arg.Value), have: argType, want: paramType, coerce: co, subs: subs, open: bindsUndecided(subs)})
+			fit := &argFit{at: at, key: k, value: uncoerced(arg.Value), have: argType, want: paramType, coerce: co, open: bindsUndecided(subs)}
+			fit.says(subs)
+			fits = append(fits, fit)
 		}
 		c.Args[i].Value = coerced
 	}
@@ -472,6 +542,7 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 			return nil, pin.fail(err)
 		}
 	}
+	keepNullable(fits, pin.nullable)
 
 	// Merging widens a variable two arguments bind differently to a common
 	// supertype, which only an argument producing into the variable takes:
@@ -494,8 +565,9 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 
 	// Merging the arguments' constraints may pin weak variables (the
 	// element type of a `let xs = []`) that no one argument did. The
-	// callee's own are only bound here.
-	if err := hm.CommitWeak(argSubs); err != nil {
+	// callee's own are only bound here, with those the type expected of the
+	// call pinned.
+	if argSubs, err = pin.commit(argSubs); err != nil {
 		return nil, pin.fail(settled.escapeError(err, c))
 	}
 

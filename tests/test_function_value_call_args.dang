@@ -224,6 +224,95 @@ type Bag[a] {
 assert { Bag([]).put([1], 2).xs.sum == 3 }
 assert { Bag([]).put(x: 2, ys: [1]).xs.sum == 3 }
 
+# The type expected of the first call decides too: exactly where nothing else
+# would do, as for the function itself, wherever the call is.
+cell[a](x: a!): Cell[a]! { Cell(x) }
+
+recell[a](c: Cell[a]!, x: a!): Cell[a]! { Cell(x) }
+
+fields[a](x: a!): {{v: a}}! { {{v: x}} }
+
+holds(c: Cell[Int]!): Int! { c.value ?? 0 }
+
+let cell1 = &cell
+let cell2 = &cell
+let cell3 = &cell
+let cell4 = &cell
+let cell5 = &cell
+let cell6 = &cell
+let cell7 = &cell
+let recell1 = &recell
+let recell2 = &recell
+let fields1 = &fields
+
+returned: Cell[Int]! { cell1(1) }
+
+let cells: [Cell[Int]!]! = [
+  returned,
+  cell2(1),
+  if (true) { cell3(1) } else { cell3(2) },
+  recell1(x: 1, c: Cell(2)),
+  recell2(Cell(2), x: 1),
+  cell4(1) :: Cell[Int]!,
+]
+let bound: Cell[Int]! = cell5(1)
+bound = cell5(2)
+let pets: Cell[Pet!]! = cell6(Cat("tom"))
+let petFields: {{v: Pet!}}! = fields1(Cat("tom"))
+assert { cells.map { c => holds(c) } == [1, 1, 1, 1, 1, 1] }
+assert { holds(cell7(3)) + holds(bound) == 5 }
+assert { pets.value.name + petFields.v.name == "tomtom" }
+
+# Where the type varies, it only says what may be null, if the arguments leave
+# that open: the function doesn't make Pets for having given a Cat to one.
+logger[a](x: a!): Logger[a]! { Logger { y => "logged" } }
+
+let logger1 = &logger
+let intLogger: Logger[Int]! = logger1(1)
+assert { intLogger.log(null) == "logged" }
+
+let grow = &append
+let gaps: [Int]! = grow([], 3)
+gaps = grow(gaps, 4)
+gaps = grow(x: 5, xs: gaps)
+gaps += [null]
+assert { gaps.length == 4 }
+
+let known = &append
+let sums: [Int]! = known([1], 3)
+assert { known([1], 2).sum + sums.length == 5 }
+
+let some = &append
+let animals: [Pet!]! = some([], Cat("tom"))
+assert { some([], Cat("kit"))[0]!.meow + animals[0]!.name == "kit!tom" }
+
+# So does what a method's receiver doesn't know yet, and a handler taking what
+# the call emits.
+type Exact[=a] {
+  value: a
+}
+
+type Bus[=a] {
+  xs: [a]!
+
+  add(x: a!): Bus[a]! { Bus(xs + [x]) }
+
+  send(x: a!): Int! emits Exact[a]! {
+    emit Exact(x :: a)
+    1
+  }
+}
+
+let empty = Bus([])
+let added: Bus[Int]! = empty.add(1)
+empty.add(2)
+
+let sent: [Int]! = []
+Bus([]).send(1) handle {
+  e: Exact[Int]! => sent += [e.value]
+}
+assert { added.xs.length + sent.length == 2 }
+
 # A block is checked against what the arguments settled on.
 pair[a](x: a!, &other: a): [a]! { [x, other] }
 

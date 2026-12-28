@@ -75,9 +75,38 @@ let outerCallInOrder: [String!]! {
 # A block doesn't make what the arguments settled on nullable.
 pair[a](x: a!, &other: a): [a]! { [x, other] }
 
-let block: [Int]! {
+let block: Int! {
   let p = &pair
-  p(1) { null }
+  p(1) { null }.length
+}
+
+# The type expected of the call only decides what is still open: not what an
+# argument says exactly, or an earlier call did, or one in the arguments.
+cell[a](x: a!, n: Int): Cell[a]! { Cell(x) }
+
+let nonNull: Cell[Int!]! = Cell(1)
+
+let exact: Cell[Int]! {
+  let p = &put
+  p(x: 1, c: nonNull)
+}
+
+let decided: Cell[Int]! {
+  let mk = &cell
+  mk(1, null)
+  mk(1, null)
+}
+
+let inner: Cell[Int]! {
+  let mk = &cell
+  mk(1, mk(2, null).value)
+}
+
+# Nor does a wider one make the function wider.
+let narrow: [Pet!]! {
+  let add = &append
+  let pets: [Pet!]! = add([], Cat("tom"))
+  add([], Dog("rex"))
 }
 
 # A function saved outside a generic one can't take a type its caller picks.
