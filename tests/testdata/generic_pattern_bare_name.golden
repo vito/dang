@@ -1,4 +1,4 @@
-[1m[31mError:[0m can't tell Tag's type arguments: Named! doesn't say what they are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic
+[1m[31mError:[0m can't tell Tag's type arguments: Named! doesn't say what they are; write the ones to match, `Tag[…]! =>`, or match a type that isn't generic
   [2m[34m--> errors/generic_pattern_bare_name.dang:12:10[0m
  [2m    |[0m
  [2m 10 |   steal(n: Named!): a {[0m

@@ -38,6 +38,9 @@ type FunctionBase struct {
 	// function is written in, whose calls' type arguments its values see
 	// (captureTypeArgs).
 	enclosingVars hm.TypeVarSet
+	// selfType is the instance of a generic type a method is written for
+	// (see FunctionValue.selfType).
+	selfType *Type
 	// ownVars are the rigid variables the body has for the signature's
 	// written variables, with shadowNotes saying what each that shadows an
 	// enclosing declaration's is, and what the variable it shadows is, by
@@ -425,6 +428,7 @@ func (f *FunctionBase) createFunctionValue(scope ValueScope, fnType *hm.Function
 		IsDynamic:          hasDynamicScope,
 		Nested:             hasDynamicScope && inMethodBody(scope),
 		Generic:            f.generic && fnType == f.Inferred,
+		selfType:           f.selfType,
 	}
 	if fv.Generic {
 		fv.OwnVars = f.ownVars
@@ -511,6 +515,10 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 	newEnv := env.Clone()
 	f.declared = nil
 	f.enclosingVars = weakScope(ctx)
+	f.selfType = nil
+	if self, ok := unwrapNonNull(env.GetDynamicScopeType()).(*Type); ok && self != nil && self.origin != nil {
+		f.selfType = self
+	}
 	functionCtx := withFunctionBody(contextWithInferFunctionControlBoundary(outsideRescue(ctx)))
 
 	// Assign early so we can still use partial inference results.
@@ -1440,6 +1448,9 @@ func (r *Reassignment) evalPathAssignment(ctx context.Context, scope ValueScope,
 	}
 
 	w := &pathWriter{r: r, path: p, keys: keys, value: value}
+	if rootSymbolName == "" {
+		w.self = selfCell(scope)
+	}
 	newRoot, err := w.through(ctx, rootObj, 0)
 	if err != nil {
 		return nil, err
@@ -1464,7 +1475,8 @@ type pathWriter struct {
 	path   *writePath
 	keys   []Value // keys[d]: the index or key of links[d], an element
 	value  Value
-	stored Value // the value written at the end of the path
+	stored Value         // the value written at the end of the path
+	self   *DynamicScope // holds the root, when that is `self`
 }
 
 // through returns cur, the value at depth d of the path, copied with the
@@ -1492,6 +1504,14 @@ func (w *pathWriter) through(ctx context.Context, cur Value, d int) (Value, erro
 			return nil, fmt.Errorf("cannot assign to %s: %s is not an object", target, here)
 		}
 		fork := cowFork(obj)
+		if made, ok := fork.(*Object); ok {
+			if w.self != nil && d == 0 {
+				made.inst = w.self.writtenAs(made.inst)
+			} else if link.on != nil {
+				as, _ := runtimeType(ctx, link.on).(*Type)
+				made.inst = writtenInstance(made.inst, as)
+			}
+		}
 		var child Value
 		if !replaces {
 			v, found, err := fork.Lookup(ctx, link.field)
@@ -1760,6 +1780,8 @@ func computedLink(env hm.Env, link Node) bool {
 type writeLink struct {
 	field string
 	index Node
+	// on is the static type of what the field is of.
+	on *Type
 }
 
 // writePath is a write target's path: its root (a Symbol or self), its
@@ -1785,7 +1807,7 @@ walk:
 			assertedAbove = append(assertedAbove, len(p.links))
 			node = n.Expr
 		case *Select:
-			p.links = append([]writeLink{{field: n.Field.Name}}, p.links...)
+			p.links = append([]writeLink{{field: n.Field.Name, on: n.receiverType}}, p.links...)
 			node = n.Receiver
 		case *Index:
 			p.links = append([]writeLink{{index: n.Index}}, p.links...)

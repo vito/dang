@@ -201,6 +201,11 @@ type paramRequirement struct {
 // none reports whether r asks for nothing.
 func (r paramRequirement) none() bool { return len(r.bounds) == 0 && !r.nonNull }
 
+// asks reports whether r asks for values that satisfy c.
+func (r paramRequirement) asks(c *BuiltinConstraint) bool {
+	return slices.Contains(r.bounds, c.Constraint)
+}
+
 // satisfy checks arg, returning it with what isn't known of it yet narrowed to
 // what satisfies the requirement, for good where a binding's type is the unknown.
 func (r paramRequirement) satisfy(arg hm.Type) (hm.Type, error) {

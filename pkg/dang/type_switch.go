@@ -21,11 +21,13 @@ import (
 //     built, their static type there (see recordedElemType): `[Cat(),
 //     Dog()]` holds Cat!s and Dog!s, so it matches `[Pet!]!`, not `[Cat!]!`,
 //     and a `[Animal!]!` list matches `[Cat!]!` only if it was built as one,
-//     whatever it holds. Where that type still has type variables (a list
-//     built in a generic body, or an empty literal), the elements decide.
-//     They also do where it fits but for the arguments of a generic type,
-//     which no value carries (see recordedFits).
+//     whatever it holds. Where that type still has type variables (one a
+//     host built, say), the elements decide. They also do where it fits but
+//     for the arguments of a generic type (see recordedFits).
 //   - Records match by their field set and the fields' types, the same way.
+//   - An instance of a generic type matches by its origin where the operand's
+//     type says which instance its values of that origin are, and otherwise
+//     by the one the value was made as (see matchMode.byInstance).
 //   - Null never matches: every pattern is non-null.
 //
 // Decoded data is matched by its shape instead (see decodedShapeMatches).
@@ -132,8 +134,8 @@ func typeFits(have, want hm.Type) bool {
 }
 
 // typeFitsByOrigin is typeFits with instances of a generic type compared by
-// their origin, whatever their arguments: what the types say of values that
-// don't carry them (see recordedFits).
+// their origin, whatever their arguments: for matching by origin, where the
+// arguments are known not to matter (see recordedFits).
 func typeFitsByOrigin(have, want hm.Type) bool {
 	if holdsTypeVars(have) || holdsTypeVars(want) {
 		return false
@@ -391,6 +393,11 @@ type matchMode struct {
 	// GraphQL result is at runtime: where the operand's type holds no
 	// String a plain string could be instead (see idPatternTakesStrings).
 	idStrings bool
+	// byInstance has a value of a generic type match by the instance it was
+	// made as (see instances.go), for a pattern that takes only some of those
+	// the operand's type allows (see checkPatternArgsDetermined). A value
+	// that doesn't say which matches none.
+	byInstance bool
 }
 
 // valueInhabits reports whether val is a value of type t, by the rules at
@@ -447,6 +454,9 @@ func valueInhabits(val Value, t hm.Type, how matchMode) bool {
 		if _, isString := val.(StringValue); isString && how.idStrings && canonicalModule(want) == IDType {
 			return true
 		}
+		if how.byInstance && want.origin != nil {
+			return madeAsInstance(val, want)
+		}
 		return matchesType(val, want)
 	}
 	return false
@@ -457,12 +467,14 @@ func valueInhabits(val Value, t hm.Type, how matchMode) bool {
 // variables (or the mode is byContents), where elementwise decides.
 //
 // A generic call records its inferred arguments, but a recorded type can
-// still have unknowns inside generic instances (e.g. Box(null)). Objects
-// themselves carry only their origin. A type that fits but for such arguments
-// leaves it to the elements, each matched by its origin like any value of a
-// generic type. The checker answers for their arguments: it only takes a
-// pattern naming an instance where the operand's type says what the
-// arguments of its origin's values are (see checkPatternArgsDetermined).
+// still have unknowns inside generic instances (e.g. Box(null)). A type that
+// fits but for such arguments leaves it to the elements, each matched by its
+// origin like any value of a generic type. The checker answers for their
+// arguments: it has a pattern match so only where the operand's type says
+// what the arguments of its origin's values are, and by instance anywhere
+// else (see checkPatternArgsDetermined). By instance, the recorded type
+// decides, unknowns of a call nothing decided standing for any type, unless
+// nothing says what it is: then the elements do, each by its own instance.
 //
 // That holds for a pattern naming a type variable of the generic body it is
 // written in (`[Box[a]!]!`) as for one of concrete arguments: the operand's
@@ -481,6 +493,12 @@ func recordedFits(recorded, want hm.Type, how matchMode, elementwise func() bool
 	if typeFits(recorded, want) {
 		return true
 	}
+	if how.byInstance {
+		if !instanceKnown(recorded) {
+			return elementwise()
+		}
+		return instanceFits(recorded, want)
+	}
 	return typeFitsByOrigin(recorded, want) && elementwise()
 }
 
@@ -493,8 +511,8 @@ func recordInhabits(val Value, want *Type, how matchMode) bool {
 	if !ok {
 		return false
 	}
-	mod, ok := obj.Mod.(*Type)
-	if !ok || !isRecordModule(mod) {
+	mod := obj.madeAs()
+	if mod == nil || !isRecordModule(mod) {
 		return false
 	}
 	have, wantFields := canonicalModule(mod).AsRecord().Fields, want.AsRecord().Fields
@@ -569,11 +587,18 @@ func joinRecordedTypes(a hm.Type, aEmpty bool, b hm.Type, bEmpty bool) hm.Type {
 var unknownElemType hm.Type = hm.TypeVariable('a')
 
 // recordedValueType is what a single value added to a list or map at
-// runtime contributes to its recorded element type: the value's own type,
-// or nothing known for null.
+// runtime contributes to its recorded element type: the type it was made as,
+// or nothing known for null, or for a value that doesn't say.
 func recordedValueType(v Value) hm.Type {
 	if _, isNull := v.(NullValue); isNull || v == nil {
 		return unknownElemType
+	}
+	if obj, ok := v.(*Object); ok {
+		made := obj.madeAs()
+		if made == nil {
+			return unknownElemType
+		}
+		return hm.NonNullType{Type: made}
 	}
 	return v.Type()
 }

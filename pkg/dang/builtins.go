@@ -15,6 +15,12 @@ import (
 type Args struct {
 	Values map[string]Value
 	Block  *FunctionValue // Special field for block arguments
+
+	// result is the type of what the call returns, as the checker has it for
+	// the call and with what the generic functions running have for its
+	// variables. Those a call left open, or that whoever made it doesn't
+	// say, are still variables.
+	result hm.Type
 }
 
 // Get retrieves an argument value by name

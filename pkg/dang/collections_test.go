@@ -57,6 +57,11 @@ let kind = case (byName) {
   m: Map[[Local!]!]! => m.length
 }
 let query: GraphQL.Query[Local!] = null
+let either = if (sorted.length > 0) { [Box(Local(3))] } else { [Box("s")] }
+let made = case (either) {
+  b: [Box[Local!]!]! => b.length
+  else => 0
+}
 `
 	for _, tc := range []struct {
 		name  string

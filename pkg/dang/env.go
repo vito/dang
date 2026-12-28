@@ -1858,8 +1858,8 @@ func (m *Type) GetImplementers() []TypeScope {
 
 // ImplementsInterface checks if this type implements the given interface.
 // Asked about a generic interface's origin, it says whether the type
-// implements any instance of it: runtime values, whose type arguments are
-// erased, are matched that way. Asked about an instance, it says whether the
+// implements any instance of it, as a value matched by its origin is asked
+// (see matchesType). Asked about an instance, it says whether the
 // type implements that very instance.
 func (m *Type) ImplementsInterface(iface TypeScope) bool {
 	base := m.Origin()

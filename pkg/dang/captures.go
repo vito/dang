@@ -28,8 +28,8 @@ import (
 //
 // A value of a capturing type must stay with the choice of variables that
 // made it. Four checks keep it there, each rejecting a program rather
-// than guessing, since values carry neither their type arguments nor the
-// call they were made in:
+// than guessing, since values don't say which call they were made in, nor
+// do their type arguments (see instances.go):
 //
 //   - A binding declared where a captured variable is out of scope can't
 //     hold the type, as it can't hold the variable itself: hm.CommitWeak

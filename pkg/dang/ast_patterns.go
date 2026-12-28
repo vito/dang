@@ -28,6 +28,11 @@ type Case struct {
 	// Decoded: there, null data is the operand being null, so it takes only
 	// a `null` arm or else, however the null was decoded or passed along.
 	nullableDecoded bool
+
+	// ofHandler is set where the clauses are a handle's, whose patterns are
+	// checked as a case's are, but match by a type's origin alone (see
+	// checkPatternArgsDetermined).
+	ofHandler bool
 }
 
 var _ Node = (*Case)(nil)
@@ -435,6 +440,7 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 	if clause.BarePattern {
 		return clause.barePatternError()
 	}
+	clause.byInstance = false
 
 	// Unwrap NonNull
 	unwrapped := exprType
@@ -512,12 +518,12 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 	var err error
 	if open != nil {
 		options := patternOperandOptions(exprType, open)
-		t, err = inferPatternArgs(env, open, optionsPast(options, prior))
+		t, err = inferPatternArgs(env, open, optionsPast(options, prior), c.ofHandler)
 		if t == nil && err == nil {
 			// Earlier arms may have taken all it would match: what that
 			// was says which did (see checkClauseReachable).
 			for _, o := range options {
-				if t, _ = inferPatternArgs(env, open, []hm.Type{o}); t != nil {
+				if t, _ = inferPatternArgs(env, open, []hm.Type{o}, c.ofHandler); t != nil {
 					break
 				}
 			}
@@ -554,10 +560,20 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 		}
 		return NewInferError(fmt.Errorf("pattern %s can't match a value of type %s", t, exprType), clause.patternNode())
 	}
-	if err := checkPatternArgsDetermined(t, patternOperandLeavesPast(exprType, prior), false); err != nil {
-		return NewInferError(err, clause.patternNode())
+	if open != nil || c.ofHandler {
+		if err := checkPatternArgsDetermined(t, patternOperandLeavesPast(exprType, prior), false); err != nil {
+			var args *patternArgsError
+			if !c.ofHandler && errors.As(err, &args) {
+				err = fmt.Errorf("can't tell %[1]s's type arguments: %[2]s; write the ones to match, `%[1]s[…]! =>`", spelledIn(env, open), args.reason)
+			}
+			return NewInferError(err, clause.patternNode())
+		}
 	}
-	if err := checkPatternCaptures(t, patternOperandLeavesPast(exprType, prior)); err != nil {
+	// An arm taking only some of the instances that the operand's type
+	// allows asks each value which one it was made as.
+	reaching := patternOperandLeavesPast(exprType, matchedByOrigin(prior))
+	clause.byInstance = checkPatternArgsDetermined(t, reaching, false) != nil
+	if err := checkPatternCaptures(t, reaching); err != nil {
 		return NewInferError(err, clause.patternNode())
 	}
 	if mod, ok := unwrapNonNull(t).(*Type); ok && !isRecordModule(mod) && !mod.isCollection() {
@@ -566,6 +582,13 @@ func (c *Case) inferTypePatternClause(ctx context.Context, env hm.Env, fresh hm.
 	clause.matchType = t
 	clause.idTakesStrings = idPatternTakesStrings(t, exprType)
 	return nil
+}
+
+// matchedByOrigin returns the clauses of prior that take every value they are
+// for whether or not it says what it was made as (see CaseClause.byInstance):
+// the ones that a later arm can count on having taken theirs.
+func matchedByOrigin(prior []*CaseClause) []*CaseClause {
+	return slices.DeleteFunc(slices.Clone(prior), func(p *CaseClause) bool { return p.byInstance })
 }
 
 // idPatternTakesStrings reports whether an arm of type pattern on an operand
@@ -614,7 +637,7 @@ func (c *CaseClause) matches(ctx context.Context, val Value, byContents bool) bo
 	if want != nil && len(want.FreeTypeVar()) > 0 {
 		want = runtimeType(ctx, want)
 	}
-	return valueInhabits(val, want, matchMode{byContents: byContents, idStrings: c.idTakesStrings})
+	return valueInhabits(val, want, matchMode{byContents: byContents, idStrings: c.idTakesStrings, byInstance: c.byInstance})
 }
 
 // resolveMemberPattern resolves a named type pattern on a union, interface
@@ -895,6 +918,11 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 					return clause.evalArm(ctx, childScope)
 				}
 			}
+			if clause := c.onlyArmByOrigin(ctx, typedVal); clause != nil {
+				childScope := scope.Derive(false)
+				childScope.Bind(clause.Binding, typedVal, PrivateVisibility)
+				return clause.evalArm(ctx, childScope)
+			}
 			// A value of none of the operand's type's members or values: a
 			// GraphQL response's union member or enum value the schema
 			// grew (see unmatchedMember).
@@ -905,6 +933,32 @@ func (c *Case) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		// exactly this fallthrough.
 		return NullValue{}, nil
 	})
+}
+
+// onlyArmByOrigin returns the one arm that may take val, a value of a covered
+// operand that none did, or nil if there are several. An arm told apart by
+// instance takes no value that doesn't say which it was made as (see
+// instances.go), such as a host's. Some arm is for it all the same, by its
+// static type, so if only one is by the origins of what it holds, that is it.
+func (c *Case) onlyArmByOrigin(ctx context.Context, val Value) *CaseClause {
+	if _, gql := val.(GraphQLValue); gql {
+		return nil // It does say: the schema has a type the code doesn't know.
+	}
+	var only *CaseClause
+	for _, clause := range c.Clauses {
+		if !clause.byInstance {
+			continue
+		}
+		byOrigin := *clause
+		byOrigin.byInstance = false
+		if byOrigin.matches(ctx, val, true) {
+			if only != nil {
+				return nil
+			}
+			only = clause
+		}
+	}
+	return only
 }
 
 // needsConcreteType reports whether matching the case's type patterns needs
@@ -969,9 +1023,9 @@ func matchesType(val Value, pattern *Type) bool {
 	// Resolve both sides to their canonical type so that narrowed
 	// projections compare against the same identity.
 	valCanon := canonicalModule(valMod)
-	// Values don't carry their type arguments: a pattern on an instance of
-	// a generic type matches by its origin. That is sound because the
-	// pattern overlaps the operand's static type, which says the rest.
+	// A pattern on an instance of a generic type matches by its origin here.
+	// That is sound where the operand's static type says the rest; where it
+	// doesn't, valueInhabits asks the value (see madeAsInstance).
 	patCanon := canonicalModule(pattern).Origin()
 	if valCanon == patCanon {
 		return true
@@ -1236,6 +1290,12 @@ type CaseClause struct {
 	// operand that can't be a String: an ID from a GraphQL result is a
 	// plain string at runtime, which only its static type tells apart.
 	idTakesStrings bool
+
+	// byInstance is set during inference for an arm that values are told
+	// apart for by the instance of a generic type they were made as (see
+	// matchMode.byInstance): the operand's type allows some that matchType
+	// doesn't take. A backend whose values don't say theirs can't run it.
+	byInstance bool
 
 	// decodedPatternType is set during inference when the operand is
 	// decoded data: the non-null type whose shape the data must have for

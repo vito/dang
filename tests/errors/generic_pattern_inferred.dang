@@ -1,7 +1,7 @@
 # A pattern may leave out a generic type's arguments, in a handle's clause as
-# in a case's, where the operand's type says what they are. Values don't carry
-# them, so where it doesn't, or says two things, there's nothing to bind, and
-# writing arguments can't make it so.
+# in a case's, where the operand's type says what they are. Where it doesn't, or
+# says two things, there's no one instance to bind. A case can name the one it's
+# for, but a handler has one clause for every instance.
 interface Named {
   name: String!
 }
@@ -25,13 +25,6 @@ let mixed: Int! emits Log[Int!]! | Named! {
 let caseUnsaid(n: Named!): Int! {
   case (n) {
     l: Log! => 1
-    else => 2
-  }
-}
-
-let caseWritten(n: Named!): Int! {
-  case (n) {
-    l: Log[Int!]! => l.item
     else => 2
   }
 }

@@ -327,9 +327,8 @@ types its call was checked at (see [#type-params]): with
 `mk[a](x: a): [a]! { [x] }`, `mk(1)` matches `[Int!]!`, and `mk(n)` of a
 nullable `n` doesn't, even while `n` isn't null. Only where that type isn't
 known (an empty `[]` that nothing gave a type, or a call that leaves its type
-variable undecided) do the elements decide, as they do where it differs from
-the pattern only in a generic type's arguments, which values don't carry (see
-[#generic-patterns]).
+variable undecided) do the elements decide. A value of a generic type matches by
+the type arguments it was made with (see [#generic-patterns]).
 
 Decoded data matches by its shape instead, and there `else` is required (see
 [#decoded-values]).

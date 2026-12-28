@@ -893,6 +893,8 @@ func (o *ObjectLiteral) Eval(ctx context.Context, scope ValueScope) (Value, erro
 		// A value of the input, equal to its constructor's, its fields in
 		// the input's order.
 		newMod = NewObject(o.input)
+	} else {
+		newMod.inst = recordBuilt(ctx, o.Mod)
 	}
 
 	// Bind each field as a lazy initializer in the object, then force them all

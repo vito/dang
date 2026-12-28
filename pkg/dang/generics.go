@@ -26,10 +26,11 @@ import (
 // "the same type".
 //
 // Whether a Box[Cat!] is a Box[Animal!] is up to how Box uses its parameter
-// (see variance.go). Values are erased at runtime: an object built by a
-// generic type's constructor has the origin as its type, and a case pattern
-// on an instance matches by origin (sound because a pattern must overlap the
-// operand's static type).
+// (see variance.go). At runtime, an object built by a generic type's
+// constructor has the origin as its type, and says apart from that which
+// instance it was made as (see instances.go). A case pattern on an instance
+// matches by origin where the operand's static type says which instance the
+// origin's values are, and asks the value where it doesn't.
 
 // genericSuper is a supertype a type declares that is an instance of a
 // generic interface or union: `implements Container[a]`, or membership of a
@@ -297,7 +298,18 @@ func (t *Type) argSubs() hm.Subs {
 // read the element of Source's first argument. The implementation owns
 // these projections: a local or imported type needn't be visible where
 // the interface was declared or the selection was checked.
-type receiverPlan map[hm.TypeVariable]func(hm.Type) hm.Type
+type receiverPlan map[hm.TypeVariable]func(hm.Type) shownArg
+
+// shownArg is what an interface's arguments show of one of the receiver's
+// parameters.
+type shownArg struct {
+	// t is nil when they show nothing.
+	t hm.Type
+	// maybeNonNull says that t is without the nullability of an `a!`: the
+	// argument is non-null, whether the parameter is or not. It isn't set
+	// where an argument is nullable, as that is all the more general.
+	maybeNonNull bool
+}
 
 // receiverUnknown is what a receiverPlan reads for a parameter the
 // interface's arguments say unrelated things of: a variable nothing binds.
@@ -306,30 +318,16 @@ var receiverUnknown hm.Type = hm.Freshen(hm.NamedVar("unknown"))
 func (plan receiverPlan) project(t hm.Type, read func(hm.Type) hm.Type) {
 	switch x := t.(type) {
 	case hm.TypeVariable:
-		if prev := plan[x]; prev != nil {
-			// A parameter the interface is given twice (`implements
-			// Pair[a, a]`) is whatever both arguments allow: each says
-			// the receiver's values are its own, so they are the
-			// narrower's (a Pair[Named!, Named] of it holds Named!s).
-			// Two that say unrelated things say nothing: the parameter
-			// is unknown, never what the constructor was given, which a
-			// wider view of the object may since have written past.
-			plan[x] = func(v hm.Type) hm.Type {
-				a, b := prev(v), read(v)
-				switch {
-				case a == nil || b == nil:
-					return nil
-				case typeFits(a, b):
-					return a
-				case typeFits(b, a):
-					return b
-				}
-				return receiverUnknown
-			}
-		} else {
-			plan[x] = read
-		}
+		plan.add(x, func(v hm.Type) shownArg { return shownArg{t: read(v)} })
 	case hm.NonNullType:
+		if tv, ok := x.Type.(hm.TypeVariable); ok {
+			plan.add(tv, func(v hm.Type) shownArg {
+				arg := read(v)
+				_, nonNull := arg.(hm.NonNullType)
+				return shownArg{t: unwrapNonNull(arg), maybeNonNull: nonNull}
+			})
+			return
+		}
 		plan.project(x.Type, func(v hm.Type) hm.Type { return unwrapNonNull(read(v)) })
 	case hm.NullableTypeVariable:
 		// `implements Source[a?]`: a nullable argument is as much as it
@@ -347,6 +345,33 @@ func (plan receiverPlan) project(t hm.Type, read func(hm.Type) hm.Type) {
 				return nil
 			})
 		}
+	}
+}
+
+// add has the plan read the parameter tv with read. One the interface is given
+// twice (`implements Pair[a, a]`) is whatever both arguments allow: each says
+// the receiver's values are its own, so they are the narrower's (a Pair[Named!,
+// Named] of it holds Named!s). Two that say unrelated things say nothing: the
+// parameter is unknown, never what the constructor was given, which a wider
+// view of the object may since have written past.
+func (plan receiverPlan) add(tv hm.TypeVariable, read func(hm.Type) shownArg) {
+	prev := plan[tv]
+	if prev == nil {
+		plan[tv] = read
+		return
+	}
+	plan[tv] = func(v hm.Type) shownArg {
+		a, b := prev(v), read(v)
+		maybeNonNull := a.maybeNonNull && b.maybeNonNull
+		switch {
+		case a.t == nil || b.t == nil:
+			return shownArg{}
+		case typeFits(a.t, b.t):
+			return shownArg{a.t, maybeNonNull}
+		case typeFits(b.t, a.t):
+			return shownArg{b.t, maybeNonNull}
+		}
+		return shownArg{t: receiverUnknown}
 	}
 }
 
@@ -725,7 +750,8 @@ func inferTypeArgs(ctx context.Context, env hm.Env, fresh hm.Fresher, argNodes [
 // for two different arguments through the interfaces it implements:
 // `Const[a] implements Node[a] & IntNode[a]` with `IntNode[z] implements
 // Node[Int!]` would make a Const[String!] both a Node[String!] and a
-// Node[Int!], so a pattern couldn't tell its values apart by origin.
+// Node[Int!], so what a Node's arguments are wouldn't say what its values'
+// are (see checkPatternArgsDetermined, receiverPlan).
 //
 // Two arguments made of fragments' records may turn out to be the same type or
 // not once the fields of those are known (see awaitsFields). Neither is
@@ -1046,15 +1072,16 @@ func instantiateNamed(t *Type, args []hm.Type, node SourceLocatable) (hm.Type, e
 	return origin.Instantiate(args), nil
 }
 
-// checkPatternArgsDetermined rejects a type pattern on an instance of a
-// generic type (`c: Const[String!]!`) whose arguments the operand's type
-// doesn't determine. Values don't carry their type arguments, so such a
-// pattern matches by its origin at runtime; that is only sound when every
-// value of the operand's type that has the pattern's origin has the
-// pattern's arguments too. `l: Lft[String!]!` on an Either[String!, Int!]
-// qualifies (an Lft[x] is an Either[x, ...] only for x = String!), but on a
-// Node[Int!] that any Const[x] implements, `Const[String!]` would also
-// match a Const[Int!].
+// checkPatternArgsDetermined reports, with a patternArgsError, a type pattern
+// on an instance of a generic type (`c: Const[String!]!`) that can't match by
+// its origin alone, taking every Const: that is only sound when every value of
+// the operand's type that has the pattern's origin has the pattern's arguments
+// too. A case's or a rescue's arm then asks a value which instance it was made
+// as (see CaseClause.byInstance). A handle's clause can't: what is emitted goes
+// to the one clause a handler has for its origin, as rows have one type for
+// each. `l: Lft[String!]!` on an Either[String!, Int!] qualifies (an Lft[x] is
+// an Either[x, ...] only for x = String!), but on a Node[Int!] that any
+// Const[x] implements, `Const[String!]` would also match a Const[Int!].
 //
 // operands lists the types the operand's values may have where the pattern
 // is tried (see patternOperandLeaves).
@@ -1064,7 +1091,7 @@ func instantiateNamed(t *Type, args []hm.Type, node SourceLocatable) (hm.Type, e
 // but where those don't settle it (they still hold type variables, differ
 // from the pattern's in a generic type's arguments, or fit no arm of an
 // exhaustive case: see recordedFits and Case.Eval) it matches by its
-// elements, each by its origin: `[Box[String!]!]!` would take a list of
+// elements, by origin each by its own: `[Box[String!]!]!` would take a list of
 // Box[Int!] that a `[Box[String!]!]! | [Box[Int!]!]!` operand may hold.
 // So each element pattern is checked against the element types of every
 // list, map or record the operand may be; nested is set for those, which no
@@ -1145,7 +1172,8 @@ func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type, nested bool
 	for _, o := range operands {
 		o = hm.NonNullType{Type: unwrapNonNull(o)}
 		if isRigidTypeVar(o) {
-			return fmt.Errorf("pattern %s can't be told apart from other %s values: a value of type %s may be a %s of any type arguments, and values don't carry them", pattern, origin, unwrapNonNull(o), origin)
+			return &patternArgsError{pattern: pattern, origin: origin,
+				reason: fmt.Sprintf("a value of type %s may be a %s of any type arguments", unwrapNonNull(o), origin)}
 		}
 		// What a value of the option that has the pattern's origin says
 		// of its arguments: the option is a supertype of the origin's
@@ -1169,7 +1197,8 @@ func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type, nested bool
 					// option would refuse it the same way.
 					hint = fmt.Sprintf("match %s in an earlier arm, or %s", o, hint)
 				}
-				return fmt.Errorf("pattern %s can't be told apart from other %s values: a %s may be a %s too, without saying what its type arguments are, and values don't carry them; %s", pattern, origin, o, origin, hint)
+				return &patternArgsError{pattern: pattern, origin: origin, hint: hint,
+					reason: fmt.Sprintf("a %s may be a %s too, without saying what its type arguments are", o, origin)}
 			}
 			continue
 		}
@@ -1182,7 +1211,9 @@ func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type, nested bool
 				}
 			}
 			if !determined {
-				return fmt.Errorf("pattern %s can't be told apart from other %s values: a %s doesn't say what %s's type arguments are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic", pattern, origin, o, origin)
+				return &patternArgsError{pattern: pattern, origin: origin,
+					reason: fmt.Sprintf("a %s doesn't say what %s's type arguments are", o, origin),
+					hint:   "match a type whose arguments it does say, or one that isn't generic"}
 			}
 		}
 		if err := checkPatternNullability(pattern, pmod, origin, erased, vars, subs, o); err != nil {
@@ -1195,7 +1226,9 @@ func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type, nested bool
 		// from here on.
 		said := origin.Instantiate(applyAll(fresh, subs))
 		if _, err := hm.Assignable(said, pmod); err != nil {
-			return fmt.Errorf("pattern %s can't tell its values from the %s values the operand may hold: values don't carry their type arguments, so a pattern on %s must name the ones the operand's type says", pattern, said, origin)
+			return &patternArgsError{pattern: pattern, origin: origin,
+				reason: fmt.Sprintf("the operand may be a %s", said),
+				hint:   "match the type arguments the operand's type says"}
 		}
 		if err := checkPatternVariance(pattern, pmod, origin, erased, vars, o); err != nil {
 			return err
@@ -1204,20 +1237,42 @@ func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type, nested bool
 	return nil
 }
 
+// patternArgsError is why a type pattern on an instance of origin can't match
+// by that alone (see checkPatternArgsDetermined): what else the operand may
+// hold, and what to match instead, if anything. It reads as a handle clause's.
+type patternArgsError struct {
+	pattern      hm.Type
+	origin       *Type
+	reason, hint string
+}
+
+func (e *patternArgsError) Error() string {
+	msg := fmt.Sprintf("pattern %s can't be told apart from other %s values: %s, and a handler has just one clause for every %s", e.pattern, e.origin, e.reason, e.origin)
+	if e.hint != "" {
+		msg += "; " + e.hint
+	}
+	return msg
+}
+
 // inferPatternArgs returns the instance of origin that a type pattern naming
 // it without arguments (`c: Cmd! =>`) matches: the one the operand's type says
 // its values of origin are, or the join of them, which variance allows
-// (Cmd[+m]: Cmd[At!] and Cmd[Name!] values are Cmd[Msg!]s). Values don't carry
-// their arguments, so where the types say several that nothing joins, the
-// pattern must, and where they say none, no pattern can. (One that says none
+// (Cmd[+m]: Cmd[At!] and Cmd[Name!] values are Cmd[Msg!]s). Where the types
+// say several that nothing joins, or none, there is no one instance to bind,
+// and the pattern has to say which it is for. (One that says none
 // itself, like the Tag of `union U[a] = Box[a] | Tag`, is a value of the
 // instance the others say.) It is nil when operands (see
 // patternOperandOptions) hold no value of origin. Its result must still pass
 // checkPatternArgsDetermined. Messages spell types as they're written in env.
-func inferPatternArgs(env hm.Env, origin *Type, operands []hm.Type) (hm.Type, error) {
+// handler is set for a handle clause, for which writing the arguments wouldn't
+// do.
+func inferPatternArgs(env hm.Env, origin *Type, operands []hm.Type, handler bool) (hm.Type, error) {
 	name := spelledIn(env, origin)
 	unsaid := func(o hm.Type) error {
-		return fmt.Errorf("can't tell %s's type arguments: %s doesn't say what they are, and values don't carry them; match a type whose arguments it does say, or one that isn't generic", name, spelledIn(env, o))
+		if handler {
+			return fmt.Errorf("can't tell %[1]s's type arguments: %[2]s doesn't say what they are, and a handler has just one clause for every %[1]s; match a type whose arguments it does say, or one that isn't generic", name, spelledIn(env, o))
+		}
+		return fmt.Errorf("can't tell %[1]s's type arguments: %[2]s doesn't say what they are; write the ones to match, `%[1]s[…]! =>`, or match a type that isn't generic", name, spelledIn(env, o))
 	}
 	vars := make([]hm.TypeVariable, len(origin.typeParams))
 	fresh := make([]hm.Type, len(origin.typeParams))
@@ -1271,7 +1326,11 @@ func inferPatternArgs(env hm.Env, origin *Type, operands []hm.Type) (hm.Type, er
 			}
 		}
 		if err != nil {
-			return nil, fmt.Errorf("can't tell %[1]s's type arguments: it may be a %[2]s or a %[3]s; write ones that take both, `%[1]s[…]! =>`, if any do", name, spelledIn(env, joined), spelledIn(env, said))
+			hint := "write the ones to match, `%[1]s[…]! =>`"
+			if handler {
+				hint = "write ones that take both, `%[1]s[…]! =>`, if any do"
+			}
+			return nil, fmt.Errorf("can't tell %[1]s's type arguments: it may be a %[2]s or a %[3]s; "+hint, name, spelledIn(env, joined), spelledIn(env, said))
 		}
 		joined = merged
 	}

@@ -57,29 +57,3 @@ type DogWatch implements Watch[Pet!] {
 
 let petWatch: Watch[Pet!]! = DogWatch
 let catWatch: Watch[Cat!]! = petWatch
-
-# A pattern can't narrow a Box either, as values don't carry their arguments.
-let meowOf(b: Box[Pet!]!): String! {
-  case (b) {
-    c: Box[Cat!]! => c.value.meow
-    else => ""
-  }
-}
-
-# Of a covariant interface, one can only name what is covariant as well.
-interface Source[a] {
-  get: a
-}
-
-type Tamed[a] implements Source[a] {
-  get: a
-
-  &pat(x: a): String!
-}
-
-let patted(s: Source[Pet!]!): String! {
-  case (s) {
-    t: Tamed[Pet!]! => t.pat(Dog("rex"))
-    else => ""
-  }
-}
