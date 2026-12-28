@@ -478,10 +478,19 @@ func findTwins(have, want hm.Type, depth int) (*Type, *Type) {
 }
 
 // isTwin reports whether a and b are distinct types, declared in different
-// modules, that print alike.
+// modules or one of them a builtin, that print alike.
 func isTwin(a, b *Type) bool {
+	if a == b || a.Named == "" || a.String() != b.String() {
+		return false
+	}
 	ah, bh := a.HomeModule(), b.HomeModule()
-	return a != b && a.Named != "" && a.String() == b.String() && ah != nil && bh != nil && ah != bh
+	return (ah != nil || isPreludeType(a)) && (bh != nil || isPreludeType(b)) && ah != bh
+}
+
+// isPreludeType reports whether t is the type its name means in the Prelude.
+func isPreludeType(t *Type) bool {
+	builtin, _ := Prelude.LocalNamedType(t.Named)
+	return builtin == TypeScope(t)
 }
 
 // twinOrigin says where a type that prints like another comes from: the

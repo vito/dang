@@ -3,6 +3,7 @@ package dang
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -1423,4 +1424,55 @@ func (t *Type) typeParamNames() string {
 // where a type is expected.
 func genericTypeNeedsArgsError(t *Type) error {
 	return fmt.Errorf("type %s takes type arguments: write %s[%s]", t, t, t.typeParamNames())
+}
+
+// bareGenericTypeError is genericTypeNeedsArgsError for t named without a
+// qualifier in env. An unqualified import never shadows a builtin type, so where
+// t is one, a type of its name that an import declares, such as a schema's
+// `scalar Map`, may be what was meant: say how to reach it.
+func bareGenericTypeError(env hm.Env, t *Type) error {
+	err := genericTypeNeedsArgsError(t)
+	if !isPreludeType(t) {
+		return err
+	}
+	imported := importedTypes(env, t.Named)
+	if len(imported) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w, or %s for the imported one", err, strings.Join(imported, " or "))
+}
+
+// importedTypes lists the types called name that the imports in env declare, as
+// they are written: `Atlas.Map`, `Charts.List[a]`.
+func importedTypes(env hm.Env, name string) []string {
+	found := map[string]bool{}
+	var walk func(env hm.Env)
+	walk = func(env hm.Env) {
+		switch e := env.(type) {
+		case *OverlayTypeScope:
+			walk(e.primary)
+			walk(e.lexical)
+		case *Type:
+			for importName, scope := range e.NamedTypes() {
+				origin, _ := e.LocalTypeOrigin(importName)
+				if origin.Kind != BindingOriginImport || !origin.Qualified {
+					continue
+				}
+				local, ok := scope.LocalNamedType(name)
+				if !ok {
+					continue
+				}
+				spelled := importName + "." + name
+				if mod, ok := local.(*Type); ok && mod.IsGeneric() {
+					spelled += "[" + mod.typeParamNames() + "]"
+				}
+				found[spelled] = true
+			}
+			if e.Parent != nil {
+				walk(e.Parent)
+			}
+		}
+	}
+	walk(env)
+	return slices.Sorted(maps.Keys(found))
 }

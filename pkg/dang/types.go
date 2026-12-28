@@ -68,6 +68,9 @@ func (t *NamedTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 		return nil, err
 	}
 	if mod, ok := typ.(*Type); ok && mod.IsGeneric() {
+		if t.Base == nil {
+			return nil, NewInferError(bareGenericTypeError(env, mod), t)
+		}
 		return nil, NewInferError(genericTypeNeedsArgsError(mod), t)
 	}
 	if mod, ok := typ.(*Type); ok && mod.fragment != nil {
@@ -177,6 +180,13 @@ func typeConflicts(env hm.Env, name string) []string {
 		}
 	}
 	return nil
+}
+
+// preludeGeneric returns the Prelude's generic type of that name, such as Map.
+func preludeGeneric(name string) (*Type, bool) {
+	t, _ := Prelude.LocalNamedType(name)
+	mod, ok := t.(*Type)
+	return mod, ok && mod.IsGeneric()
 }
 
 // selectedValueConflicts returns the imports providing the member name a
@@ -319,7 +329,11 @@ func (t *AppliedTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 		}
 		mod, ok := base.(*Type)
 		if !ok || !mod.IsGeneric() {
-			return nil, fmt.Errorf("type %s does not take type arguments", t.Base.Name)
+			err := fmt.Errorf("type %s does not take type arguments", t.Base.Name)
+			if _, shadows := preludeGeneric(t.Base.Name); shadows && t.Base.Base == nil {
+				err = fmt.Errorf("%w: this is the %s declared here, not the builtin one", err, t.Base.Name)
+			}
+			return nil, err
 		}
 		args := make([]hm.Type, len(t.Args))
 		for i, a := range t.Args {

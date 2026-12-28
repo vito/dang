@@ -1325,6 +1325,9 @@ func (c *CaseClause) lookupNamedPattern(ctx context.Context, env hm.Env, fresh h
 		// Its origin would bind values with arguments the pattern doesn't
 		// say. (A member of a generic union's instance is found by name
 		// before this, for the arguments the union gives it.)
+		if c.PatternBase == nil {
+			return nil, bareGenericTypeError(env, mod)
+		}
 		return nil, genericTypeNeedsArgsError(mod)
 	}
 	return mod, nil
