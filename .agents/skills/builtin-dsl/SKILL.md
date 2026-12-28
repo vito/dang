@@ -110,9 +110,10 @@ parameter, though: the default, or else `NullValue{}`, never a nil `Value`.
 
 - `TypeVar(rune)` — type variable, e.g. `TypeVar('a')`, picked by each call
 - `listVar`, `mapVar` — what a `List` or `Map` method's receiver holds; never
-  `TypeVar('a')`, which would be a variable of the method's own. A method that
-  bounds it (`sort`, `sum`) says so with `receiver(orderedListVar)` and writes
-  that variable instead
+  `TypeVar('a')`, which would be a variable of the method's own. A method for
+  some receivers only (`sort`, `sum`) says so with `requires(orderedConstraint)`:
+  what `extend type List[a: Ordered!]` would. Don't test for it in the
+  implementation as well
 - `NonNull(t)` — non-null wrapper
 - `ListOf(t)`, `MapOf(t)` — list and map types
 - `ListElem(t)`, `MapElem(t)` — what a list or map type holds, and whether `t` is
