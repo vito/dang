@@ -76,6 +76,47 @@ greet(name: String!, &style(s: String!): String!): String! {
 greet("Dang") { s => s.toUpper }
 ```
 
+### Results nothing reads {#dropped-results}
+
+`each` and `loop` throw away what their block gives. So does a function that
+calls its block parameter and never reads the result:
+
+```dang
+visit[a, r](xs: [a]!, &f(x: a): r): Int! {
+  xs.each { x => f(x) }
+  xs.length
+}
+
+visit([1, 2]) { x => x * 2 }
+```
+
+That's fine for most values, but the block may not end in something that would
+then silently do nothing: a `GraphQL.Query` or `GraphQL.Mutation`, which only
+describes a request (see [#graphql]), or a `case` that leaves a value out (see
+[#control-flow]). The error is on the value that is dropped, and names the
+function that drops it:
+
+```dang-failure
+visit([1, 2]) { x =>
+  case (x) { 1 => print("one") }
+}
+```
+
+Dang goes by the function's body, whichever module it is in, so changing a
+function to ignore its block's result can turn up errors where it is called. A
+function that only passes its block's result on, to another that ignores it,
+ignores it too. The result counts as read, and nothing is reported, where the
+function:
+
+- uses it on any path, or gives it a name (`let r = f(x)`), even one it never
+  reads
+- returns it from the block of a function that reads it, like `map`, whatever
+  becomes of the list
+- captures the block parameter (`&f`)
+- is called through an interface or as a function value, when which function
+  runs isn't known
+- never calls the block at all
+
 ### Named block parameters {#named-block-params}
 
 A function (or constructor, or method) may declare several block

@@ -530,7 +530,9 @@ type BuiltinDef struct {
 	Impl         func(ctx context.Context, self Value, args Args) (Value, error)
 	Doc          string
 	// DiscardsBlock says that the builtin throws its block's result away
-	// without reading it, as each does (see must_use.go).
+	// without reading it, as each does (see must_use.go). It is trusted:
+	// a Dang function's body says as much itself, but Impl can't be
+	// inspected. Unset, the builtin may read it.
 	DiscardsBlock bool
 	// Example is a tiny, self-contained snippet of Dang that exercises the
 	// builtin. The docs reference renders it as a pre-seeded, runnable REPL,
@@ -617,7 +619,7 @@ func (r *builtinRegistry) register(def BuiltinDef) {
 	}
 
 	if def.BlockType != nil {
-		def.BlockType.SetEffect(builtinParam{})
+		def.BlockType.SetEffect(builtinParam{dropsResult: def.DiscardsBlock})
 	}
 	for _, param := range def.ParamTypes {
 		if fn := fnTypeOf(param.Type); fn != nil {

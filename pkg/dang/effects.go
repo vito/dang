@@ -85,6 +85,13 @@ type Effect struct {
 	owner         *Effect
 	escapeWhy     string
 	concurrentWhy string
+
+	// effParam: whether the owner calls the parameter, and whether it may
+	// read what a call gives. checked, on the owner's effect, is set once
+	// its whole body has been inferred, and so has every call (see
+	// dropsResult, must_use.go).
+	called, resultRead bool
+	checked            bool
 }
 
 var _ hm.Effect = (*Effect)(nil)
@@ -92,7 +99,10 @@ var _ hm.Effect = (*Effect)(nil)
 // builtinParam annotates a function-typed parameter of a builtin, which only
 // calls what's passed for it, during the call (TestBuiltinsNeverStoreFunctions
 // guards that list).
-type builtinParam struct{}
+type builtinParam struct {
+	// dropsResult is BuiltinDef.DiscardsBlock.
+	dropsResult bool
+}
 
 var _ hm.Effect = builtinParam{}
 
@@ -117,6 +127,7 @@ func (e *Effect) reset() *Effect {
 	e.nullTargets = nil
 	e.narrowReads = nil
 	e.emits = nil
+	e.checked = false
 	return e
 }
 
@@ -392,6 +403,7 @@ func absorbCall(ctx context.Context, callee *Effect, node Node, name string) {
 		log.noteCall(ctx, callee, node)
 	}
 	checkFieldCall(ctx, callee, node, name)
+	noteParamResult(ctx, callee, node)
 	fr := bodyFrame(ctx)
 	if fr == nil {
 		return
@@ -529,6 +541,7 @@ func checkEscape(ctx context.Context, node Node, name string, t hm.Type) error {
 	eff := effectOf(t)
 	if eff != nil && eff.kind == effParam {
 		requirePure(eff, false, fmt.Sprintf("`%s` captures `%s`", eff.owner.name, eff.name))
+		eff.resultRead = true
 		return nil
 	}
 	// An interface's method has no effect, but may still declare a row.
@@ -601,13 +614,14 @@ func snapshotEffectSolver(ctx context.Context) func() {
 		return func() {}
 	}
 	errs, bindings, reads := len(s.errs), len(s.bindings), len(s.top.reads)
-	numeric, replaced := len(s.numeric), len(s.replaced)
+	numeric, replaced, drops := len(s.numeric), len(s.replaced), len(s.drops)
 	reported := maps.Clone(s.reported)
 	return func() {
 		s.errs = s.errs[:errs]
 		s.reported = reported
 		s.bindings = s.bindings[:bindings]
 		s.replaced = s.replaced[:replaced]
+		s.drops = s.drops[:drops]
 		s.top.reads = s.top.reads[:reads]
 		s.numeric = s.numeric[:numeric]
 	}
@@ -650,6 +664,10 @@ type effectSolver struct {
 	// Direct declarations whose bodies need no numeric choice. A write
 	// rules out that proof for this binding, even if checked first.
 	numberIndependent map[effTarget]numericProof
+	// drops are errors that hold if a Dang function throws its block's
+	// result away, and resultFlows help tell which do (must_use.go).
+	drops       []paramDrop
+	resultFlows []resultFlow
 
 	// reported tells which errors errs has (see report).
 	reported map[string]bool
@@ -814,7 +832,10 @@ func replacementKeeps(slot, with hm.Type) string {
 			matches = by[i : i+1]
 		}
 		for _, match := range matches {
-			if match == nil || match.Effect() == (builtinParam{}) {
+			if match == nil {
+				continue
+			}
+			if _, builtin := match.Effect().(builtinParam); builtin {
 				continue
 			}
 			if !isDeclaredParam(match) {
@@ -875,6 +896,7 @@ func (s *effectSolver) solve() []error {
 			}
 		}
 	}
+	s.checkDrops()
 	errs := &effErrors{errs: s.errs}
 	for _, b := range s.bindings {
 		advice := b.advice

@@ -1,0 +1,143 @@
+11 inference errors:
+
+Error 1:
+[1m[31mError:[0m this mutation is never sent: its value is dropped here (`tap` ignores what `f` gives); a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_in_iterators.dang:9:18[0m
+ [2m    |[0m
+ [2m  7 | [0m
+ [2m  8 | let early(xs: [Int!]!): Int! {[0m
+ [2m[34m[1m  9 | [0m  tap(xs) { x => GraphQL.mutation { Mutation.deleteUser(id: "User:1") } }
+[2m                        [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 10 | }[0m
+ [2m 11 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m this case on Int! has no else, and its value is unused (`defaulted` ignores what `f` gives), so a value no arm takes does nothing: add `else => {}` to ignore the rest
+  [2m[34m--> errors/must_use_in_iterators.dang:39:3[0m
+ [2m    |[0m
+ [2m 37 | [0m
+ [2m 38 | let defaulted(&f: Int = {[0m
+ [2m[34m[1m 39 | [0m  case (n) {
+[2m         [31m^^^^^^^^^^[0m
+ [2m 40 |     1 => 1[0m
+ [2m 41 |   }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m this query is never fetched: its value is dropped here (`tap` ignores what `f` gives); a query block only describes a read: run it, `GraphQL.run(...)`
+  [2m[34m--> errors/must_use_in_iterators.dang:57:17[0m
+ [2m    |[0m
+ [2m 55 | [0m
+ [2m 56 | # Trailing, and by name[0m
+ [2m[34m[1m 57 | [0mtap([1]) { x => GraphQL.query { hello(name: "ann") } }
+[2m                       [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 58 | tap([1], f: { x => GraphQL.mutation { Mutation.deleteUser(id: "User:2") } })[0m
+ [2m 59 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m this mutation is never sent: its value is dropped here (`tap` ignores what `f` gives); a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_in_iterators.dang:58:20[0m
+ [2m    |[0m
+ [2m 56 | # Trailing, and by name[0m
+ [2m 57 | tap([1]) { x => GraphQL.query { hello(name: "ann") } }[0m
+ [2m[34m[1m 58 | [0mtap([1], f: { x => GraphQL.mutation { Mutation.deleteUser(id: "User:2") } })
+[2m                          [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 59 | [0m
+ [2m 60 | # At the tail of a branch, an arm or a block[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m this mutation is never sent: its value is dropped here (`wrap` ignores what `f` gives); a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_in_iterators.dang:63:5[0m
+ [2m    |[0m
+ [2m 61 | wrap([1]) { x =>[0m
+ [2m 62 |   if (x == 1) {[0m
+ [2m[34m[1m 63 | [0m    GraphQL.mutation { Mutation.deleteUser(id: "User:3") }
+[2m           [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 64 |   } else {[0m
+ [2m 65 |     case (x) {[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m this query is never fetched: its value is dropped here (`wrap` ignores what `f` gives); a query block only describes a read: run it, `GraphQL.run(...)`
+  [2m[34m--> errors/must_use_in_iterators.dang:66:12[0m
+ [2m    |[0m
+ [2m 64 |   } else {[0m
+ [2m 65 |     case (x) {[0m
+ [2m[34m[1m 66 | [0m      2 => GraphQL.query { hello(name: "bob") }
+[2m                  [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 67 |       else => { let m = GraphQL.mutation { Mutation.deleteUser(id: "User:4") } }[0m
+ [2m 68 |     }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m this mutation is never sent: nothing reads `m` (`wrap` ignores what `f` gives); a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_in_iterators.dang:67:17[0m
+ [2m    |[0m
+ [2m 65 |     case (x) {[0m
+ [2m 66 |       2 => GraphQL.query { hello(name: "bob") }[0m
+ [2m[34m[1m 67 | [0m      else => { let m = GraphQL.mutation { Mutation.deleteUser(id: "User:4") } }
+[2m                       [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 68 |     }[0m
+ [2m 69 |   }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m this case on Int! has no else, and its value is unused (`forever` ignores what `body` gives), so a value no arm takes does nothing: add `else => {}` to ignore the rest
+  [2m[34m--> errors/must_use_in_iterators.dang:73:3[0m
+ [2m    |[0m
+ [2m 71 | [0m
+ [2m 72 | forever {[0m
+ [2m[34m[1m 73 | [0m  case (n) {
+[2m         [31m^^^^^^^^^^[0m
+ [2m 74 |     1 => print("one")[0m
+ [2m 75 |   }[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m this case on Int! has no else, and its value is unused (`down` ignores what `step` gives), so a value no arm takes does nothing: add `else => {}` to ignore the rest
+  [2m[34m--> errors/must_use_in_iterators.dang:79:3[0m
+ [2m    |[0m
+ [2m 77 | [0m
+ [2m 78 | down(2) { i =>[0m
+ [2m[34m[1m 79 | [0m  case (i) {
+[2m         [31m^^^^^^^^^^[0m
+ [2m 80 |     1 => print("one")[0m
+ [2m 81 |   }[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m this mutation is never sent: its value is dropped here (`Batch.walk` ignores what `f` gives); a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_in_iterators.dang:84:27[0m
+ [2m    |[0m
+ [2m 82 | }[0m
+ [2m 83 | [0m
+ [2m[34m[1m 84 | [0mBatch([1]).walk { item => GraphQL.mutation { Mutation.deleteUser(id: "User:5") } }
+[2m                                 [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 85 | [0m
+ [2m 86 | Path("/a/b").ascend { dir => GraphQL.mutation { Mutation.deleteUser(id: "User:6") } }[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m this mutation is never sent: its value is dropped here (`ascend` ignores what `visit` gives); a mutation block only describes a change: send it, `GraphQL.send(...)`
+  [2m[34m--> errors/must_use_in_iterators.dang:86:30[0m
+ [2m    |[0m
+ [2m 84 | Batch([1]).walk { item => GraphQL.mutation { Mutation.deleteUser(id: "User:5") } }[0m
+ [2m 85 | [0m
+ [2m[34m[1m 86 | [0mPath("/a/b").ascend { dir => GraphQL.mutation { Mutation.deleteUser(id: "User:6") } }
+[2m                                    [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 87 | [0m
+ [2m    |[0m
+

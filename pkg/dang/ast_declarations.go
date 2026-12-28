@@ -358,7 +358,7 @@ func (f *FunctionBase) inferDefaultBlock(ctx context.Context, env hm.Env, fresh 
 		return err
 	}
 	def.toDang = true
-	have, err := def.Infer(ctx, env, fresh)
+	have, err := def.Infer(withDroppedBlock(ctx, want, def.BodyNode), env, fresh)
 	if err != nil {
 		return err
 	}
@@ -747,6 +747,7 @@ func (f *FunctionBase) inferFunctionType(ctx context.Context, env hm.Env, fresh 
 		}
 	}
 	f.Inferred.SetEffect(f.fnEffects().latent)
+	f.fnEffects().latent.checked = true
 	return f.Inferred, nil
 }
 

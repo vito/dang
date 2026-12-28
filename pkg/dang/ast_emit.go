@@ -310,7 +310,7 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 		bodyCtx := withEmitScope(ctx, handler)
 		dropped := isDropped(ctx, h)
 		if dropped {
-			bodyCtx = withDropped(bodyCtx, h.Operand)
+			bodyCtx = passDropOn(bodyCtx, h, h.Operand)
 		}
 		t, err := h.Operand.Infer(bodyCtx, env, fresh)
 		unwatch()
@@ -318,7 +318,7 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			return nil, err
 		}
 		if dropped {
-			if err := droppedValue(ctx, h.Operand, t); err != nil {
+			if err := droppedValue(bodyCtx, h.Operand, t); err != nil {
 				return nil, err
 			}
 		}
@@ -350,11 +350,12 @@ func (h *HandleExpr) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			clauseEnv := env.Clone()
 			clauseEnv.Add(c.Binding, hm.NewScheme(nil, c.matchType))
 			// The clause's value is discarded (must_use.go).
-			t, err := c.Expr.Infer(withDropped(ctx, c.Expr), clauseEnv, fresh)
+			clauseCtx := withDropped(ctx, c.Expr)
+			t, err := c.Expr.Infer(clauseCtx, clauseEnv, fresh)
 			if err != nil {
 				return nil, err
 			}
-			if err := droppedValue(ctx, c.Expr, t); err != nil {
+			if err := droppedValue(clauseCtx, c.Expr, t); err != nil {
 				return nil, err
 			}
 			clause.to = enterBranch(ctx)

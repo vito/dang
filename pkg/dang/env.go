@@ -1344,11 +1344,7 @@ func registerBuiltinTypes() {
 	ForEachFunction(func(def BuiltinDef) {
 		fnType := createFunctionTypeFromDef(def)
 		for _, name := range builtinNames(def) {
-			scheme := hm.NewScheme(nil, fnType)
-			if def.DiscardsBlock {
-				blockDiscarders[scheme] = true
-			}
-			Prelude.Add(name, scheme)
+			Prelude.Add(name, hm.NewScheme(nil, fnType))
 		}
 	})
 

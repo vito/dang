@@ -16,12 +16,19 @@ package dang
 // entry's result (see WithResultForms). A block, an `if`, a `case` or a
 // `rescue` whose value goes nowhere passes that on to its tails, and a
 // `handle` to its operand; a `handle` clause's value always goes nowhere. So
-// does the block's result in a call of a builtin that throws it away without
-// reading it, each or loop (see BuiltinDef.DiscardsBlock).
+// does a block's result where the function it is passed to throws it away
+// without reading it. A builtin declares that it does (each and loop, see
+// BuiltinDef.DiscardsBlock), and a Dang function's body shows it: it calls
+// its block parameter, and the value of every such call goes nowhere, by
+// these same rules (see dropsResult):
+//
+//	tap[a, r](xs: [a]!, &f(x: a): r): [a]! { xs.each { x => f(x) }; xs }
 //
 // Any other callee may read what its block returns, whatever its signature
-// says of it: assert tests it, and `show[r](&b: r)` shows it. Reading a query
-// or a mutation is a use of it.
+// says of it: assert tests it, and `show[r](&b: r)` shows it. So may one that
+// reads it on some path only, or that captures its parameter, and one only
+// known by its type: an interface's method or a function value. Reading a
+// query or a mutation is a use of it.
 //
 // A `case` whose value goes nowhere must also take every value of its
 // operand, or have an else (see Case.uncoveredError): a value no arm takes
@@ -42,49 +49,142 @@ import (
 
 type droppedKey struct{}
 
+// dropped is a node whose value goes nowhere: if by is set, only if the
+// function declaring by, a block parameter, never reads what a call of it
+// gives. That is known once every body is inferred (see checkDrops).
+type dropped struct {
+	node Node
+	by   *Effect
+}
+
 // withDropped says, to the inference of n, that n's value goes nowhere.
 func withDropped(ctx context.Context, n Node) context.Context {
-	return context.WithValue(ctx, droppedKey{}, n)
+	return context.WithValue(ctx, droppedKey{}, dropped{node: n})
 }
 
 // withDroppedBlock says, to the inference of body, the body of a block passed
-// to callee, that its value goes nowhere, if callee throws it away.
-func withDroppedBlock(ctx context.Context, callee, body Node) context.Context {
-	if !discardsBlock(callee) {
-		return ctx
+// for a parameter of type param, that its value goes nowhere if the callee
+// throws it away: a builtin's declaration says so, and a Dang function's body.
+// A parameter of any other callee, a function value or an interface's method,
+// has no effect: that callee may read what the block gives.
+func withDroppedBlock(ctx context.Context, param *hm.FunctionType, body Node) context.Context {
+	switch e := param.Effect().(type) {
+	case builtinParam:
+		if e.dropsResult {
+			return withDropped(ctx, body)
+		}
+	case *Effect:
+		if e != nil && e.kind == effParam {
+			return context.WithValue(ctx, droppedKey{}, dropped{node: body, by: e})
+		}
 	}
-	return withDropped(ctx, body)
+	return ctx
 }
 
-// blockDiscarders are the builtin functions that throw their block's result
-// away without reading it, by their schemes (see BuiltinDef.DiscardsBlock).
-var blockDiscarders = map[*hm.Scheme]bool{}
+// paramDrop is an error to report if by's function never reads its result.
+type paramDrop struct {
+	by  *Effect
+	err error
+}
 
-// discardsBlock reports whether callee names a builtin that throws its
-// block's result away.
-func discardsBlock(callee Node) bool {
-	switch f := unwrapGrouped(callee).(type) {
-	case *Symbol:
-		return f.discardsBlock
-	case *Select:
-		return f.discardsBlock
+// resultFlow is a call of the parameter from whose result is that of a block
+// passed for the parameter to: it is read if that is.
+type resultFlow struct{ from, to *Effect }
+
+// reportDropped returns err, about a dropped value, or, for one dropped only
+// if by's function drops it, leaves it to the solver.
+func reportDropped(ctx context.Context, by *Effect, err error) error {
+	if by == nil {
+		return err
 	}
-	return false
+	if s, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok {
+		s.drops = append(s.drops, paramDrop{by: by, err: err})
+	}
+	return nil
+}
+
+// noteParamResult records what becomes of the result of a call, at node, of
+// the block parameter callee.
+func noteParamResult(ctx context.Context, callee *Effect, node Node) {
+	if callee.kind != effParam {
+		return
+	}
+	callee.called = true
+	by, ok := droppedBy(ctx, node)
+	s, solving := ctx.Value(effSolverKey{}).(*effectSolver)
+	switch {
+	case !ok || !solving:
+		callee.resultRead = true
+	case by != nil:
+		s.resultFlows = append(s.resultFlows, resultFlow{from: callee, to: by})
+	}
+}
+
+// dropsResult reports whether the function declaring e, a block parameter,
+// calls it and never reads what it gives. One whose body failed to infer, or
+// never calls it, isn't known to.
+func (e *Effect) dropsResult() bool {
+	return e.owner != nil && e.owner.checked && e.called && !e.resultRead
+}
+
+// checkDrops reports the values dropped by the functions their blocks are
+// passed to. A function that hands the result of its own block parameter to
+// another's block reads it if the other does.
+func (s *effectSolver) checkDrops() {
+	for _, r := range s.replaced {
+		// Another function may run in this one's place.
+		for _, param := range fnParams(r.slot) {
+			if isDeclaredParam(param) {
+				effectOf(param).resultRead = true
+			}
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, f := range s.resultFlows {
+			if !f.from.resultRead && !f.to.dropsResult() {
+				f.from.resultRead, changed = true, true
+			}
+		}
+	}
+	for _, d := range s.drops {
+		if d.by.dropsResult() {
+			s.report(d.err)
+		}
+	}
+}
+
+// droppedWhy says, after a dropped value, which function drops it.
+func droppedWhy(by *Effect) string {
+	if by == nil {
+		return ""
+	}
+	return fmt.Sprintf(" (`%s` ignores what `%s` gives)", by.owner.name, by.name)
 }
 
 // passDropOn says, to the inference of tail, a tail of n (see passesDropOn),
 // that its value goes nowhere if n's does.
 func passDropOn(ctx context.Context, n, tail Node) context.Context {
-	if !isDropped(ctx, n) {
+	by, ok := droppedBy(ctx, n)
+	if !ok {
 		return ctx
 	}
-	return withDropped(ctx, tail)
+	return context.WithValue(ctx, droppedKey{}, dropped{node: tail, by: by})
 }
 
-// isDropped reports whether n's value goes nowhere (see withDropped).
+// isDropped reports whether n's value goes nowhere, or may (see dropped).
 func isDropped(ctx context.Context, n Node) bool {
-	d, _ := ctx.Value(droppedKey{}).(Node)
-	return sameNode(d, n)
+	_, ok := droppedBy(ctx, n)
+	return ok
+}
+
+// droppedBy is isDropped, and returns the block parameter it depends on.
+func droppedBy(ctx context.Context, n Node) (by *Effect, ok bool) {
+	d, _ := ctx.Value(droppedKey{}).(dropped)
+	if !sameNode(d.node, n) {
+		return nil, false
+	}
+	return d.by, true
 }
 
 type entryResultKey struct{}
@@ -168,7 +268,8 @@ func droppedValue(ctx context.Context, n Node, t hm.Type) error {
 	if kind == "" {
 		return nil
 	}
-	return droppedError(fmt.Errorf("%s: its value is dropped here; %s", neverUsed(kind), useIt(kind)), n)
+	by, _ := droppedBy(ctx, n)
+	return reportDropped(ctx, by, droppedError(fmt.Errorf("%s: its value is dropped here%s; %s", neverUsed(kind), droppedWhy(by), useIt(kind)), n))
 }
 
 // droppedError is err on n, which says what to do itself: a value dropped
@@ -271,13 +372,14 @@ func noteLocalRead(ctx context.Context, env hm.Env, s *Symbol) {
 
 // unusedLocals refuses each `let` of forms, a block's, holding a query or a
 // mutation that no form below it reads, going by reads. types are the forms'
-// types, nil for a form that failed. With used, the block's value is used,
-// and a `let` that is its last form is that value.
+// types, nil for a form that failed. A `let` that is the last form is the
+// block's value, so it is used unless the block's is dropped (by is as in
+// dropped).
 //
 // A `let` of a name the block has declared already is skipped when the block
 // runs (see FieldDecl.Eval): the name keeps its first value, which is what
 // is read, and nothing can read the second.
-func unusedLocals(forms []Node, types []hm.Type, reads *localReads, used bool) []error {
+func unusedLocals(ctx context.Context, forms []Node, types []hm.Type, reads *localReads, by *Effect, dropped bool) []error {
 	var errs []error
 	for i, form := range forms {
 		decl, ok := form.(*FieldDecl)
@@ -297,8 +399,9 @@ func unusedLocals(forms []Node, types []hm.Type, reads *localReads, used bool) [
 		}
 		last, read := reads.last[name]
 		read = read && last > i
-		if tail, ok := forms[len(forms)-1].(*FieldDecl); ok && used && !read {
-			read = tail.Name != nil && tail.Name.Name == name
+		var unless *Effect
+		if tail, ok := forms[len(forms)-1].(*FieldDecl); ok && !read && tail.Name != nil && tail.Name.Name == name {
+			read, unless = !dropped, by
 		}
 		for j := i + 1; j < len(forms) && !read; j++ {
 			// A form that failed may have done so before reading it: its
@@ -308,7 +411,10 @@ func unusedLocals(forms []Node, types []hm.Type, reads *localReads, used bool) [
 		if read {
 			continue
 		}
-		errs = append(errs, droppedError(fmt.Errorf("%s: nothing reads `%s`; %s", neverUsed(kind), name, useIt(kind)), decl))
+		err := droppedError(fmt.Errorf("%s: nothing reads `%s`%s; %s", neverUsed(kind), name, droppedWhy(unless), useIt(kind)), decl)
+		if err := reportDropped(ctx, unless, err); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	return errs
 }
@@ -329,16 +435,16 @@ func names(n Node, name string) bool {
 // uncoveredError refuses c, a case whose value goes nowhere and whose arms
 // may take none of its operand's values (it isn't exhaustive): it names the
 // values they leave out, which would do nothing.
-func (c *Case) uncoveredError(env hm.Env, exprType hm.Type, values []Node) error {
+func (c *Case) uncoveredError(env hm.Env, exprType hm.Type, values []Node, by *Effect) error {
 	missing, closed := c.uncovered(env, exprType, values)
 	if !closed || len(missing) == 0 {
-		return NewInferError(fmt.Errorf("this case on %s has no else, and its value is unused, so a value no arm takes does nothing: add `else => {}` to ignore the rest", exprType), c)
+		return NewInferError(fmt.Errorf("this case on %s has no else, and its value is unused%s, so a value no arm takes does nothing: add `else => {}` to ignore the rest", exprType, droppedWhy(by)), c)
 	}
 	what, ignore := "those do nothing: add arms", "them"
 	if len(missing) == 1 {
 		what, ignore = "it does nothing: add an arm", "it"
 	}
-	return NewInferError(fmt.Errorf("this case covers no %s (of %s), and its value is unused, so %s, or `else => {}` to ignore %s", joinProse(missing, "or"), exprType, what, ignore), c)
+	return NewInferError(fmt.Errorf("this case covers no %s (of %s), and its value is unused%s, so %s, or `else => {}` to ignore %s", joinProse(missing, "or"), exprType, droppedWhy(by), what, ignore), c)
 }
 
 // uncovered lists the values of a case's operand, of type exprType, that

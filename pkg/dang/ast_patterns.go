@@ -127,7 +127,7 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			arms = append(arms, tickRange{start, end})
 			skipBranch(ctx, clause.Expr, start)
 			if err == nil && dropped {
-				err = droppedValue(ctx, clause.Expr, t)
+				err = droppedValue(armCtx(clause), clause.Expr, t)
 			}
 			return t, err
 		}
@@ -291,7 +291,10 @@ func (c *Case) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type
 			if !c.NoOperand && dropped && !inferringProvisionally(ctx) {
 				// Nothing reads its value, so a value no arm takes does
 				// nothing, and nothing says so (must_use.go).
-				return nil, c.uncoveredError(env, exprType, valuePatterns)
+				by, _ := droppedBy(ctx, c)
+				if err := reportDropped(ctx, by, c.uncoveredError(env, exprType, valuePatterns, by)); err != nil {
+					return nil, err
+				}
 			}
 			// Nothing guarantees a clause matches, so the case can fall
 			// through and evaluate to null.

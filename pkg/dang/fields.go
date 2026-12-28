@@ -1935,6 +1935,7 @@ func (c *ObjectDecl) inferNewConstructor(ctx context.Context, newDecl *NewConstr
 		}
 	}
 
+	ctor.fnEffects().latent.checked = true
 	return nil
 }
 
