@@ -521,7 +521,7 @@ func declareTypeParams(t *Type, params []*TypeParam) error {
 	owners := make([]*rigidOwner, len(params))
 	for i, p := range params {
 		vars[i] = hm.Rigid(hm.Freshen(p.variable()))
-		owners[i] = noteRigidOwner(nil, vars[i], t.Named, "type parameter", p.Name)
+		owners[i] = noteRigidOwner(nil, vars[i], t.Named, "type parameter", p.Name, p.requiresNonNull())
 		if err != nil {
 			continue
 		}
@@ -1481,8 +1481,7 @@ func typeIsNonNull(t hm.Type) bool {
 func whyNotNonNull(t hm.Type, requires string) string {
 	switch v := hm.ResolveWeak(t).(type) {
 	case hm.TypeVariable:
-		name := writtenName(v)
-		return fmt.Sprintf("%s, and %s may stand for a type that isn't; declare it `[%s!]`, or write %s! for its non-null form", requires, v, name, name)
+		return fmt.Sprintf("%s, and %s may stand for a type that isn't; %s, or write %s! for its non-null form", requires, v, declareIt(v, true), writtenName(v))
 	case hm.NullableTypeVariable:
 		return fmt.Sprintf("%s, and %s may be null", requires, v)
 	case DecodedType, *Type:

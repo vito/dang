@@ -369,7 +369,8 @@ func (f *FunctionBase) bodyVars(ctx context.Context, skolem, unskolem hm.Subs) {
 		if owners == nil {
 			owners = map[hm.TypeVariable]*rigidOwner{}
 		}
-		owners[ownTV] = noteRigidOwner(prevOwners[ownTV], ownTV, name, kind, letter)
+		nonNull := slices.ContainsFunc(f.typeParams, func(p *TypeParam) bool { return p.Name == letter && p.requiresNonNull() })
+		owners[ownTV] = noteRigidOwner(prevOwners[ownTV], ownTV, name, kind, letter, nonNull)
 		skolem[tv] = own
 		delete(unskolem, rigid)
 		unskolem[own.(hm.TypeVariable)] = tv
@@ -398,6 +399,8 @@ func (f *FunctionBase) bodyVars(ctx context.Context, skolem, unskolem hm.Subs) {
 // alike (see alikeVarsNote).
 type rigidOwner struct {
 	desc string
+	// nonNull is set if the declaration asks for a non-null type, `[a!]`.
+	nonNull bool
 }
 
 // rigidOwners finds each rigid variable's rigidOwner. Its declaration keeps
@@ -416,13 +419,13 @@ type rigidOwnerKey struct {
 
 // noteRigidOwner records whose tv is, reusing prev when it says so already.
 // The caller keeps what it returns as long as tv may be reported.
-func noteRigidOwner(prev *rigidOwner, tv hm.TypeVariable, owner, kind, letter string) *rigidOwner {
+func noteRigidOwner(prev *rigidOwner, tv hm.TypeVariable, owner, kind, letter string, nonNull bool) *rigidOwner {
 	desc := fmt.Sprintf("%s's %s %s", ownerName(owner), kind, letter)
-	if prev != nil && prev.desc == desc {
+	if prev != nil && prev.desc == desc && prev.nonNull == nonNull {
 		return prev
 	}
 	key := tv.Unbounded()
-	e := &rigidOwner{desc: desc}
+	e := &rigidOwner{desc: desc, nonNull: nonNull}
 	wp := weak.Make(e)
 	rigidOwners.Store(key, wp)
 	runtime.AddCleanup(e, func(k rigidOwnerKey) {
@@ -431,17 +434,39 @@ func noteRigidOwner(prev *rigidOwner, tv hm.TypeVariable, owner, kind, letter st
 	return e
 }
 
-// ownerOf says whose the rigid variable tv is, if its declaration is held.
-func ownerOf(tv hm.TypeVariable) (string, bool) {
+// rigidOwnerOf returns the owner of the rigid variable tv, or nil if its
+// declaration isn't held.
+func rigidOwnerOf(tv hm.TypeVariable) *rigidOwner {
 	p, ok := rigidOwners.Load(tv.Unbounded())
 	if !ok {
-		return "", false
+		return nil
 	}
-	e := p.(weak.Pointer[rigidOwner]).Value()
+	return p.(weak.Pointer[rigidOwner]).Value()
+}
+
+// ownerOf says whose the rigid variable tv is, if its declaration is held.
+func ownerOf(tv hm.TypeVariable) (string, bool) {
+	e := rigidOwnerOf(tv)
 	if e == nil {
 		return "", false
 	}
 	return e.desc, true
+}
+
+// declareIt advises on declaring the type variable tv so that it satisfies more
+// as well, and stands for non-null types only if nonNull, keeping all that its
+// declaration asks for already.
+func declareIt(tv hm.TypeVariable, nonNull bool, more ...hm.Constraint) string {
+	bounds := slices.Clone(tv.Bounds())
+	for _, c := range more {
+		if !tv.Has(c) {
+			bounds = append(bounds, c)
+		}
+	}
+	if owner := rigidOwnerOf(tv); owner != nil && owner.nonNull {
+		nonNull = true
+	}
+	return fmt.Sprintf("declare it `[%s]`", requiredParam(writtenName(tv), bounds, nonNull))
 }
 
 // alikeVarsNote is a note, to append to an error about types, for when

@@ -27,7 +27,7 @@ Error 2:
 
 
 Error 3:
-[1m[31mError:[0m type argument a of Sorted: Sorted requires a non-null type (it is declared Sorted[a: Ordered!]), and a may stand for a type that isn't; declare it `[a!]`, or write a! for its non-null form
+[1m[31mError:[0m type argument a of Sorted: Sorted requires a non-null type (it is declared Sorted[a: Ordered!]), and a may stand for a type that isn't; declare it `[a: Ordered!]`, or write a! for its non-null form
   [2m[34m--> errors/non_null_type_params.dang:30:32[0m
  [2m    |[0m
  [2m 28 | plain[a](x: a): a { identity(x) }[0m

@@ -131,11 +131,11 @@ func TestFreshVarsAcrossFreshers(t *testing.T) {
 // variables each time.
 func TestRigidOwnersGoWithTheirDeclarations(t *testing.T) {
 	tv := hm.Rigid(hm.Freshen(hm.NamedVar("a")))
-	owner := noteRigidOwner(nil, tv, "f", "type parameter", "a")
+	owner := noteRigidOwner(nil, tv, "f", "type parameter", "a", false)
 	desc, ok := ownerOf(tv)
 	require.True(t, ok)
 	require.Equal(t, "f's type parameter a", desc)
-	require.Same(t, owner, noteRigidOwner(owner, tv, "f", "type parameter", "a"))
+	require.Same(t, owner, noteRigidOwner(owner, tv, "f", "type parameter", "a", false))
 	// owner isn't used past here, so nothing holds it any more.
 	require.Eventually(t, func() bool {
 		runtime.GC()

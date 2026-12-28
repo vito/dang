@@ -30,7 +30,7 @@ Error 2:
 
 
 Error 2:
-[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[a!] is not: a may stand for a type that won't do; its declaration must ask for Numeric
+[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[a!] is not: a may stand for a type that won't do; declare it `[a: Ordered & Numeric!]`
   [2m[34m--> errors/extend_type_unmet.dang:20:20[0m
  [2m    |[0m
  [2m 18 | [0m
@@ -82,7 +82,7 @@ Error 5:
 
 
 Error 6:
-[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[a!] is not: a may stand for a type that won't do; its declaration must ask for Numeric
+[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[a!] is not: a may stand for a type that won't do; declare it `[a: Numeric!]`
   [2m[34m--> errors/extend_type_unmet.dang:49:30[0m
  [2m    |[0m
  [2m 47 | nullable[a: Numeric](b: Bag[a]!): a { b.sum }[0m
@@ -95,7 +95,7 @@ Error 6:
 
 
 Error 7:
-[1m[31mError:[0m "sort" is declared for Bag[a: Ordered!], which Bag[a!] is not: a may stand for a type that won't do; its declaration must ask for Ordered
+[1m[31mError:[0m "sort" is declared for Bag[a: Ordered!], which Bag[a!] is not: a may stand for a type that won't do; declare it `[a: Ordered]`
   [2m[34m--> errors/extend_type_unmet.dang:51:39[0m
  [2m    |[0m
  [2m 49 | nonNull[a!](b: Bag[a]!): a { b.sum }[0m

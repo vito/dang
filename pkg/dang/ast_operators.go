@@ -457,19 +457,15 @@ func (b *BinaryOperator) unboundedOperandError(t, other hm.Type) error {
 func (b *BinaryOperator) unboundedVarError(t hm.Type) error {
 	if c, ok := constraintEnabling(b.OpName); ok {
 		tv := varOfType(t)
-		name := writtenName(tv)
 		why := "a type variable supports no operations"
-		// Keep the bounds it has: `[a: Numeric & Ordered]`.
-		bounds := c.Name
 		if have := tv.Bounds(); len(have) > 0 {
 			var names []string
 			for _, h := range have {
 				names = append(names, h.Name())
 			}
 			why = fmt.Sprintf("%s doesn't support it", strings.Join(names, " & "))
-			bounds = strings.Join(names, " & ") + " & " + c.Name
 		}
-		return fmt.Errorf("operator %s is not defined for the generic type %s: %s; declare it `[%s: %s]` to use it", b.OpName, t, why, name, bounds)
+		return fmt.Errorf("operator %s is not defined for the generic type %s: %s; %s to use it", b.OpName, t, why, declareIt(tv, false, c.Constraint))
 	}
 	return fmt.Errorf("operator %s is not defined for the generic type %s: a type variable supports no operations", b.OpName, t)
 }
@@ -1550,11 +1546,7 @@ func (u *UnaryMinus) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (h
 			return exprType, nil
 		}
 		if tv, ok := nonNull.Type.(hm.TypeVariable); ok && tv.IsRigid() {
-			bounds := "Numeric"
-			for _, have := range tv.Bounds() {
-				bounds = have.Name() + " & " + bounds
-			}
-			return nil, fmt.Errorf("unary minus is not defined for the generic type %s: declare it `[%s: %s]` to negate it", exprType, writtenName(tv), bounds)
+			return nil, fmt.Errorf("unary minus is not defined for the generic type %s: %s to negate it", exprType, declareIt(tv, false, numericConstraint.Constraint))
 		}
 		if nonNull.Type != IntType && nonNull.Type != FloatType {
 			return nil, fmt.Errorf("unary minus requires Int or Float, got %s", exprType)

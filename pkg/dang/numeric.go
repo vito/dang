@@ -194,7 +194,7 @@ func notNumericVar(c *BuiltinConstraint, tv hm.TypeVariable, nonNull bool, what 
 	}
 	name, written := tv.Unbounded(), writtenName(tv)
 	if !tv.Has(c.Constraint) {
-		return fmt.Sprintf("%s is of the generic type %s, which isn't known to be a number; declare it `[%s: %s]`", what, name, written, c.Name)
+		return fmt.Sprintf("%s is of the generic type %s, which isn't known to be a number; %s", what, name, declareIt(tv, !nonNull, c.Constraint))
 	}
 	if !nonNull {
 		return fmt.Sprintf("%s is of the generic type %s, which may be null; write %s! for its non-null values", what, name, written)

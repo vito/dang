@@ -625,6 +625,8 @@ type's, in its own file's scope.
   functions from its `*FieldDecl`s. A member from another file keeps that file's
   scope there (`FieldDecl.home`), and conditional members are one form of another
   kind, so as not to be listed.
+- Advice on declaring a type variable comes from `declareIt`, which keeps what its
+  declaration asks for already, `!` included.
 - `[a!]` on a type or function parameter is the same `paramRequirement`
   (`Type.paramNonNull`). In the body the written `a` is a non-null rigid
   variable, and `a?` its nullable form.

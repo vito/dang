@@ -14,7 +14,7 @@ Error 1:
 
 
 Error 2:
-[1m[31mError:[0m cannot sum a list of a: it is of the generic type a, which isn't known to be a number; declare it `[a: Numeric]`
+[1m[31mError:[0m cannot sum a list of a: it is of the generic type a, which isn't known to be a number; declare it `[a: Numeric!]`
   [2m[34m--> errors/list_method_requirements.dang:17:25[0m
  [2m    |[0m
  [2m 15 | maybes.compact.sum[0m
@@ -40,7 +40,7 @@ Error 3:
 
 
 Error 4:
-[1m[31mError:[0m cannot max a list of a!: it is of the generic type a, which has no known order; declare it `[a: Ordered]`
+[1m[31mError:[0m cannot max a list of a!: it is of the generic type a, which has no known order; declare it `[a: Ordered!]`
   [2m[34m--> errors/list_method_requirements.dang:21:29[0m
  [2m    |[0m
  [2m 19 | nullable[a: Ordered](xs: [a]!): [a]! { xs.sort }[0m
@@ -53,7 +53,7 @@ Error 4:
 
 
 Error 5:
-[1m[31mError:[0m cannot sum a list of a!: it is of the generic type a, which isn't known to be a number; declare it `[a: Numeric]`
+[1m[31mError:[0m cannot sum a list of a!: it is of the generic type a, which isn't known to be a number; declare it `[a: Ordered & Numeric!]`
   [2m[34m--> errors/list_method_requirements.dang:23:37[0m
  [2m    |[0m
  [2m 21 | nonNull[a!](xs: [a]!): a? { xs.max }[0m

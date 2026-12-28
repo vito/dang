@@ -20,3 +20,15 @@ extend type Bag[a: Ordered!] {
 
   withOne: Bag[a]! { Bag(items + [1]) }
 }
+
+# What is missing is asked for beside what the declaration asks already.
+extend type Bag[a: Numeric!] {
+  positive: Boolean! { items.sum > 0 }
+}
+
+negated[a: Ordered!](x: a): a { -x }
+
+doubled[a!](x: a): a { x + x }
+
+# The `!` of one use is not the declaration's.
+once[a](x: a!): a { x + x }

@@ -294,19 +294,7 @@ func (e *unmetRequirement) why() string {
 func (e *unmetRequirement) explain() string {
 	inner, nonNull := stripNonNull(e.arg)
 	if tv, ok := inner.(hm.TypeVariable); ok && tv.IsRigid() {
-		const why = "%s may stand for a type that won't do; "
-		if nonNull {
-			// Its declaration may ask for that already, or not.
-			_, needs, _ := strings.Cut(requiredParam("", e.bounds, false).String(), ": ")
-			return fmt.Sprintf(why+"its declaration must ask for %s", tv, needs)
-		}
-		bounds := tv.Bounds()
-		for _, c := range e.bounds {
-			if !slices.Contains(bounds, c) {
-				bounds = append(slices.Clip(bounds), c)
-			}
-		}
-		return fmt.Sprintf(why+"declare it `[%s]`", tv, requiredParam(writtenName(tv), bounds, e.nonNull))
+		return fmt.Sprintf("%s may stand for a type that won't do; %s", tv, declareIt(tv, e.nonNull && !nonNull, e.bounds...))
 	}
 	if e.nonNull && !typeIsNonNull(e.arg) {
 		return fmt.Sprintf("%s may be null", e.arg)
@@ -775,7 +763,7 @@ func (l *extensionLinker) requireParams(origin *Type, own string, params []*Type
 				v = hm.Bound(v, c)
 			}
 			x.vars[i] = hm.Rigid(hm.Freshen(v))
-			x.owners[i] = noteRigidOwner(nil, x.vars[i], x.header(), "type parameter", writtenName(tv))
+			x.owners[i] = noteRigidOwner(nil, x.vars[i], x.header(), "type parameter", writtenName(tv), reqs[i].nonNull)
 		}
 	}
 	args := make([]hm.Type, len(x.vars))
