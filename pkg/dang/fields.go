@@ -761,7 +761,7 @@ func (s *FieldDecl) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm
 
 	// A saved builtin like &xs.filter carries xs's bounds, not a demand
 	// for a concrete number. Only trust a direct, never reassigned local.
-	if ref, ok := uncoerced(s.Value).(*FunctionRef); ok && !isParam && collectionWithoutSum(ref.Expr) {
+	if ref, ok := uncoerced(s.Value).(*FunctionRef); ok && !isParam && takesAnyElement(ref.Expr) {
 		if solver, ok := ctx.Value(effSolverKey{}).(*effectSolver); ok && methodSelfFrame(env) == nil {
 			target := effTarget{envFrame(env), s.Name.Name}
 			if _, written := solver.numberIndependent[target]; !written {

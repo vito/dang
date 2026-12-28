@@ -50,22 +50,32 @@ type numericProof struct {
 	collection bool
 }
 
-func collectionWithoutSum(n Node) bool {
+// takesAnyElement reports whether n selects a method any list or map has, so
+// one that does the same whichever numbers the receiver holds, or none.
+func takesAnyElement(n Node) bool {
 	sel, ok := unwrapGrouped(n).(*Select)
-	return ok && sel.builtinMethodType != nil && sel.Field.Name != "sum"
+	return ok && sel.builtinMethodType != nil && !sel.builtinNumeric
 }
 
+// noteNumeric records a call that needs to know which Numeric type it is of,
+// in the functions around it, and for checkNumericCalls where nothing has
+// settled on one yet.
+//
+// What a call returns is made for its checked type (see Args.result), so this
+// is only about there being one: `[].sum` alone is 0 or 0.0. Every call of a
+// function with a Numeric variable counts, whatever its body does, but for
+// the ones numericProof answers for.
 func (site *callSite) noteNumeric(ctx context.Context, env hm.Env, node, callee Node, declared hm.Type) {
 	// A number passed through an unconstrained variable (e.g. print's)
 	// doesn't make a choice necessary. Collection methods already have
-	// the receiver substituted, so check sum at selection, not filter,
-	// map, etc. at each use of a receiver that happens to be Numeric.
+	// the receiver substituted, so only one that asks for numbers itself
+	// counts, not filter, map, etc. on a receiver that holds them.
 	if ref, ok := unwrapGrouped(callee).(*FunctionRef); ok {
 		callee = ref.Expr
 	}
 	// A helper instantiated entirely at concrete types (e.g. sum on
 	// Int fees) makes no demand on the enclosing function's parameters.
-	if collectionWithoutSum(callee) || len(site.checked.FreeTypeVar()) == 0 {
+	if takesAnyElement(callee) || len(site.checked.FreeTypeVar()) == 0 {
 		return
 	}
 	for tv := range declared.FreeTypeVar() {

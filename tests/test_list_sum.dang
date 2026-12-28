@@ -33,6 +33,9 @@ let flag = true
 assert { ((if (flag) { [] } else { [1.5] }).sum + 1) / 2 == 0.5 }
 let kept = floats.reduce([]) { acc, x => if (x > 5.0) { acc + [x] } else { acc } }
 assert { (kept.sum + 1) / 2 == 0.5 }
+# A method taken as a value sums for the list it was taken from.
+let sumLater = &noFloats.sum
+assert { (sumLater + 1) / 2 == 0.5 }
 
 # Lists built in a generic body, with the call's type for its variable.
 doubledSum[a: Numeric](xs: [a!]!): a! { xs.map { x => x * 2 }.sum }

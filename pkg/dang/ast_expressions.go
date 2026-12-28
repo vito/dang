@@ -1892,6 +1892,9 @@ type Select struct {
 	// signature before auto-calling replaces it with the return type. Runtime
 	// binding must use this same signature to decide which arguments are optional.
 	builtinMethodType *hm.FunctionType
+	// builtinNumeric is set for a collection method only numbers have
+	// (List.sum), whose result depends on which they are (see noteNumeric).
+	builtinNumeric bool
 
 	// The receiver as the caller sees it, possibly widened since construction.
 	receiverType *Type
@@ -2028,7 +2031,7 @@ func importedModuleDeclarations(t TypeScope) *Type {
 }
 
 func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
-	d.builtinMethodType = nil
+	d.builtinMethodType, d.builtinNumeric = nil, false
 	d.path = nil
 	return WithInferErrorHandling(d, func() (hm.Type, error) {
 		// Every Select has a receiver: bare names are Symbols.
@@ -2234,7 +2237,8 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		}
 		if native != nil {
 			d.builtinMethodType = t.(*hm.FunctionType)
-			if native.def.Name == "sum" && !d.AutoCall {
+			d.builtinNumeric = native.def.requires.asks(numericConstraint)
+			if d.builtinNumeric && !d.AutoCall {
 				// Even a bound reference needs a type for the empty zero.
 				d.recordCall(d.builtinMethodType)
 				d.noteNumeric(ctx, env, d, d, t)
@@ -2490,14 +2494,6 @@ func (d *Select) bindBuiltinMethod(ctx context.Context, fn BuiltinFunction, rece
 		// Use the signature checked at this selection, resolving variables from
 		// an enclosing generic call without modifying the shared builtin value.
 		fn.FnType = runtimeType(ctx, d.builtinMethodType).(*hm.FunctionType)
-		// The receiver might come from an abstract source that didn't know
-		// the element type. The checked sum signature knows which zero to use.
-		if list, ok := receiver.(ListValue); ok && d.Field.Name == "sum" && len(list.Elements) == 0 {
-			if t := fn.FnType.ReturnType(); isNumeric(unwrapNonNull(t)) {
-				list.ElemType = t
-				receiver = list
-			}
-		}
 	}
 	return BoundBuiltinMethod{Method: fn, Receiver: receiver}
 }

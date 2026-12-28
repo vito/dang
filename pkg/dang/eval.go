@@ -883,6 +883,18 @@ func addBuiltinFunctions(scope ValueScope) {
 	for _, receiverType := range MethodReceivers() {
 		ForEachMethod(receiverType, func(def BuiltinDef) {
 			fnType := createFunctionTypeFromDef(def)
+			callOn := func(ctx context.Context, self Value, args map[string]Value, result hm.Type) (Value, error) {
+				// Apply defaults for missing arguments
+				argsWithDefaults := applyDefaults(args, def)
+
+				// Extract block from context if present
+				var blockArg *FunctionValue
+				if fnVal, ok := currentBlockArg(ctx).(FunctionValue); ok {
+					blockArg = &fnVal
+				}
+
+				return def.Impl(ctx, self, Args{Values: argsWithDefaults, Block: blockArg, result: result})
+			}
 			builtinFn := BuiltinFunction{
 				Name:         def.Name,
 				FnType:       fnType,
@@ -890,17 +902,9 @@ func addBuiltinFunctions(scope ValueScope) {
 				Deprecated:   def.Deprecated,
 				CallFn: func(ctx context.Context, scope ValueScope, args map[string]Value) (Value, error) {
 					selfVal, _ := scope.Self()
-					// Apply defaults for missing arguments
-					argsWithDefaults := applyDefaults(args, def)
-
-					// Extract block from context if present
-					var blockArg *FunctionValue
-					if fnVal, ok := currentBlockArg(ctx).(FunctionValue); ok {
-						blockArg = &fnVal
-					}
-
-					return def.Impl(ctx, selfVal, Args{Values: argsWithDefaults, Block: blockArg})
+					return callOn(ctx, selfVal, args, fnType.ReturnType())
 				},
+				callOn: callOn,
 			}
 			methodKey := GetMethodKey(receiverType, def.Name)
 			scope.Bind(methodKey, builtinFn, PrivateVisibility)
@@ -3482,6 +3486,10 @@ func (b BoundBuiltinMethod) MarshalJSON() ([]byte, error) {
 }
 
 func (b BoundBuiltinMethod) Call(ctx context.Context, scope ValueScope, args map[string]Value) (Value, error) {
+	if b.Method.callOn != nil {
+		return b.Method.callOn(ctx, b.Receiver, args, b.Method.FnType.ReturnType())
+	}
+
 	// Create a temporary environment with the receiver as dynamic scope
 	tempType := NewType("_temp_", ObjectKind)
 	tempScope := NewObject(tempType)
@@ -3508,6 +3516,9 @@ type BuiltinFunction struct {
 	// Deprecated, when non-empty, is the reason this builtin is deprecated.
 	// FunCall.Eval emits a warning naming the call site whenever it is called.
 	Deprecated string
+	// callOn calls a method on self, for a result of the type given (see
+	// Args.result). Nil for any other function.
+	callOn func(ctx context.Context, self Value, args map[string]Value, result hm.Type) (Value, error)
 }
 
 func (b BuiltinFunction) Type() hm.Type {

@@ -836,8 +836,8 @@ func registerStdlib() {
 
 	// List[a: Numeric!].sum method: sum -> a
 	//
-	// An empty list's sum is the zero of its element type, which a list
-	// carries at runtime (see emptyElemType and runtime_types.go).
+	// An empty list's sum is the zero of its element type, as the call has it,
+	// or, for a call that doesn't say, as the list does.
 	Method(ListTypeModule, "sum").
 		requires(numericConstraint).
 		Doc("adds up a list of numbers (Int! or Float!); an empty list sums to the zero of its element type, 0 or 0.0").
@@ -846,7 +846,11 @@ func registerStdlib() {
 		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			var total Value = IntValue{Val: 0}
-			if et, _ := stripNonNull(list.ElemType); et == FloatType {
+			number := unwrapNonNull(args.result)
+			if !isNumeric(number) {
+				number = unwrapNonNull(list.ElemType)
+			}
+			if number == FloatType {
 				total = FloatValue{Val: 0}
 			}
 			for _, item := range list.Elements {
