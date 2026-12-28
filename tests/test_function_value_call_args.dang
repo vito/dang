@@ -1,0 +1,695 @@
+# A saved function has one type for all its calls. The first call to decide it
+# does so by all of its arguments together, as a call of the function itself
+# does, so neither saving it nor the order of named arguments changes what a
+# call makes.
+#
+# Each first call here has a reference of its own, and no type is expected of
+# it: that would decide for it.
+
+append[a](xs: [a]!, x: a!): [a]! { xs + [x] }
+
+type Maker {
+  tag: String!
+
+  grow[a](xs: [a]!, x: a!): [a]! { xs + [x] }
+}
+
+let empty1 = &append
+let empty2 = &append
+let empty3 = &append
+let empties = [empty1([], 3), empty2(xs: [], x: 3), empty3(x: 3, xs: [])]
+assert { empties.map { xs => xs.sum } == [3, 3, 3] }
+
+let ints1 = &append
+let ints2 = &append
+let ints3 = &append
+let ints = [ints1([1], 3), ints2(xs: [1], x: 3), ints3(x: 3, xs: [1])]
+assert { ints.map { xs => xs.sum } == [4, 4, 4] }
+
+let maker = Maker("m")
+let grow1 = &maker.grow
+let grow2 = &maker.grow
+let grown = [grow1([], 3), grow2(x: 3, xs: [1])]
+assert { grown.map { xs => xs.sum } == [3, 4] }
+
+let held = {{one: &append, two: &append}}
+let fromFields = [held.one(x: 3, xs: [1]), held.two(x: 3, xs: [])]
+assert { fromFields.map { xs => xs.sum } == [4, 3] }
+
+let direct = [append([], 3), append(x: 3, xs: []), append([1], 3), append(x: 3, xs: [1])]
+assert { direct.map { xs => xs.sum } == [3, 3, 4, 4] }
+
+let floats1 = &append
+let floats2 = &append
+let floats = [floats1([], 1.5), floats2(x: 1.5, xs: [0.5])]
+assert { floats.map { xs => xs.sum } == [1.5, 2.0] }
+
+# What may be null still may, in any order: a type that takes null says so, as
+# does a null or a possibly-null value for a plain `a`.
+three[a](xs: [a]!, x: a!, y: a): [a]! { xs + [x, y] }
+
+let missing: Int = null
+let loose1 = &append
+let loose2 = &append
+let loose3 = &three
+let loose4 = &three
+let typed = loose1([] :: [Int]!, 3)
+let typedByName = loose2(x: 3, xs: [] :: [Int]!)
+let withMissing = loose3([], 1, missing)
+let withNull = loose4(y: null, x: 1, xs: [])
+let loose = [typed, typedByName, withMissing, withNull]
+typed += [null]
+typedByName += [null]
+withMissing += [null]
+withNull += [null]
+assert { typed.length + typedByName.length + withMissing.length + withNull.length == 10 }
+
+# The arm a list matches tells the type its call was checked at.
+assert {
+  (direct + empties + ints + grown + fromFields + loose).map { xs =>
+    case (xs) {
+      ns: [Int!]! => "Int!"
+      ms: [Int]! => "Int"
+    }
+  }.uniq == ["Int!", "Int"]
+}
+assert {
+  (loose + direct + empties + ints + grown + fromFields).map { xs =>
+    case (xs) {
+      ns: [Int!]! => 1
+      ms: [Int]! => 0
+    }
+  } == [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+}
+
+keepIf(x: a!, keep: Boolean!): a { if (keep) { x } }
+
+unless[a](x: a!, y: a?): [a]! { [y ?? x] }
+
+let keep = &keepIf
+let kept = keep(keep: false, x: 1)
+kept = null
+assert { kept == null }
+
+# An `a?` says nothing either way.
+let unless1 = &unless
+let unless2 = &unless
+assert { unless1(1, missing).sum + unless2(y: missing, x: 1).sum == 2 }
+
+# It is no rule about lists.
+type Cell[=a] {
+  value: a
+}
+
+type Tagged[a] {
+  value: a
+  tag: String!
+}
+
+replace[a](c: Cell[a]!, x: a!): Tagged[a]! { Tagged(x, "new") }
+
+tagged[a](x: a!): Tagged[a]! { Tagged(x, "new") }
+
+let replace1 = &replace
+let replace2 = &replace
+let tagged1 = &tagged
+let tags = [replace1(Cell(1), 2), replace2(x: 2, c: Cell(1)), tagged1(3)]
+assert { tags.map { t => t.value + 1 } == [3, 3, 4] }
+
+# Where generic types say different things, it is what values are produced as
+# that counts, whichever comes first.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { name + "!" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Box[+a] {
+  value: a
+}
+
+type Logger[-a] {
+  &log(x: a): String!
+}
+
+logged[a](b: Box[a]!, l: Logger[a]!): [a]! {
+  l.log(b.value)
+  [b.value]
+}
+
+let catBox: Box[Cat!]! = Box(Cat("tom"))
+let petLogger: Logger[Pet!]! = Logger { x => x.name }
+let logged1 = &logged
+let logged2 = &logged
+let boxes = [logged(catBox, petLogger), logged(l: petLogger, b: catBox), logged1(catBox, petLogger), logged2(l: petLogger, b: catBox)]
+assert { boxes.map { xs => xs[0]!.meow } == ["tom!", "tom!", "tom!", "tom!"] }
+
+# A cat and a dog are pets, though one is there first.
+both[a](x: a!, y: a!): [a]! { [x, y] }
+
+let both1 = &both
+let both2 = &both
+let joined = [both1(Cat("tom"), Dog("rex")), both2(y: Dog("rex"), x: Cat("tom"))]
+assert { joined.map { xs => xs.map { p => p.name } } == [["tom", "rex"], ["tom", "rex"]] }
+assert {
+  (boxes + joined).map { xs =>
+    case (xs) {
+      cats: [Cat!]! => "cats"
+      all: [Pet!]! => "pets"
+    }
+  } == ["cats", "cats", "cats", "cats", "pets", "pets"]
+}
+
+# Arguments are evaluated in the order they are written all the same.
+order: [String!]! {
+  let seen: [String!]! = []
+  let save = &logged
+  save(
+    l: {
+      seen += ["logger"]
+      petLogger
+    },
+    b: {
+      seen += ["box"]
+      catBox
+    },
+  )
+  seen
+}
+
+assert { order == ["logger", "box"] }
+
+# What one call made of the function's type goes for the rest: through another
+# name for it, in a call nested in another's arguments, or given back a result.
+shared: Boolean! {
+  let add = &append
+  let same = &add
+  let a = add(x: 1, xs: [])
+  let b = same(x: 2, xs: a)
+  let c = add(x: 4, xs: add(x: 3, xs: b))
+  let nested = &append
+  let d = nested(x: 3, xs: nested([], 1))
+  let looser = &append
+  let e = looser(x: 3, xs: looser([] :: [Int]!, 1))
+  e += [null]
+  c.sum == 10 and d.sum == 4 and e.length == 3
+}
+
+assert { shared }
+
+# Another reference to the function has a type of its own.
+separate: Boolean! {
+  let numbers = &append
+  let words = &append
+  numbers(x: 1, xs: []).sum == 1 and words(x: "b", xs: ["a"]).join("") == "ab"
+}
+
+assert { separate }
+
+# An unknown of a value's own, what an empty Bag holds, is decided so too.
+type Bag[a] {
+  xs: [a]!
+
+  put(ys: [a]!, x: a!): Bag[a]! { Bag(xs + ys + [x]) }
+}
+
+assert { Bag([]).put([1], 2).xs.sum == 3 }
+assert { Bag([]).put(x: 2, ys: [1]).xs.sum == 3 }
+
+# The type expected of the first call decides too: exactly where nothing else
+# would do, as for the function itself, wherever the call is.
+cell[a](x: a!): Cell[a]! { Cell(x) }
+
+recell[a](c: Cell[a]!, x: a!): Cell[a]! { Cell(x) }
+
+fields[a](x: a!): {{v: a}}! { {{v: x}} }
+
+holds(c: Cell[Int]!): Int! { c.value ?? 0 }
+
+let cell1 = &cell
+let cell2 = &cell
+let cell3 = &cell
+let cell4 = &cell
+let cell5 = &cell
+let cell6 = &cell
+let cell7 = &cell
+let recell1 = &recell
+let recell2 = &recell
+let fields1 = &fields
+
+returned: Cell[Int]! { cell1(1) }
+
+let cells: [Cell[Int]!]! = [
+  returned,
+  cell2(1),
+  if (true) { cell3(1) } else { cell3(2) },
+  recell1(x: 1, c: Cell(2)),
+  recell2(Cell(2), x: 1),
+  cell4(1) :: Cell[Int]!,
+]
+let bound: Cell[Int]! = cell5(1)
+bound = cell5(2)
+let pets: Cell[Pet!]! = cell6(Cat("tom"))
+let petFields: {{v: Pet!}}! = fields1(Cat("tom"))
+assert { cells.map { c => holds(c) } == [1, 1, 1, 1, 1, 1] }
+assert { holds(cell7(3)) + holds(bound) == 5 }
+assert { pets.value.name + petFields.v.name == "tomtom" }
+
+# Where the type varies, it only says what may be null, if the arguments leave
+# that open: the function doesn't make Pets for having given a Cat to one.
+logger[a](x: a!): Logger[a]! { Logger { y => "logged" } }
+
+let logger1 = &logger
+let intLogger: Logger[Int]! = logger1(1)
+assert { intLogger.log(null) == "logged" }
+
+let grow = &append
+let gaps: [Int]! = grow([], 3)
+gaps = grow(gaps, 4)
+gaps = grow(x: 5, xs: gaps)
+gaps += [null]
+assert { gaps.length == 4 }
+
+let known = &append
+let sums: [Int]! = known([1], 3)
+assert { known([1], 2).sum + sums.length == 5 }
+
+let some = &append
+let animals: [Pet!]! = some([], Cat("tom"))
+assert { some([], Cat("kit"))[0]!.meow + animals[0]!.name == "kit!tom" }
+
+# So does what a method's receiver doesn't know yet, and a handler taking what
+# the call emits.
+type Exact[=a] {
+  value: a
+}
+
+type Told[+a] {
+  value: a
+}
+
+type Bus[=a] {
+  xs: [a]!
+
+  add(x: a!): Bus[a]! { Bus(xs + [x]) }
+
+  echo(x: a!): a! { x }
+
+  boxed(x: a!): Cell[a!]! { Cell(x) }
+
+  put(x: a!): Bus[a]! emits Told[a]! {
+    emit Told(x :: a)
+    Bus(xs + [x])
+  }
+
+  send(x: a!): Int! emits Exact[a]! {
+    emit Exact(x :: a)
+    1
+  }
+}
+
+let empty = Bus([])
+let added: Bus[Int]! = empty.add(1)
+empty.add(2)
+
+let sent: [Int]! = []
+Bus([]).send(1) handle {
+  e: Exact[Int]! => sent += [e.value]
+}
+assert { added.xs.length + sent.length == 2 }
+
+# But where nothing the result holds may be null, it doesn't say that `a` may be,
+# for a block or a later call to find. Nor does a handler that takes less.
+expand[a](x: a!, &f(x: a): [a]!): a! { f(x)[0] ?? x }
+
+expands[a](x: a!, &f(x: a): [a]!): [a!]! { [f(x)[0] ?? x] }
+
+last[a](xs: [a]!, x: a!): [a!]! { [x] }
+
+let expand1 = &expand
+let expand2 = &expand
+let expands1 = &expands
+
+let expanded: Int! { expand1(1) { v => [v + 1] } }
+
+let maybeExpanded: Int = expand2(1) { v => [v + 1] }
+let allExpanded: [Int!]! = expands1(1) { v => [v + 1] }
+assert { [expanded, maybeExpanded, allExpanded[0]] == [2, 2, 2] }
+
+let echoes = Bus([])
+let echoed: Int! = echoes.echo(1)
+let boxes1 = Bus([])
+let boxed: Cell[Int!]! = boxes1.boxed(1)
+assert { echoes.xs.sum + echoed + boxes1.xs.sum + boxed.value == 2 }
+
+let told: Int! = Bus([]).put(3).xs.sum handle {
+  t: Told[Int]! => 0
+}
+assert { told == 3 }
+
+# A result or an event that leaves open whether `a` may be null doesn't decide it
+# before one that says: `a` is an Int! only if none does.
+type Sent[=a] {
+  xs: [a]!
+}
+
+type Post[=a] {
+  xs: [a]!
+
+  tell(x: a!): Cell[a!]! emits Sent[a]! {
+    emit Sent([x])
+    Cell(x)
+  }
+
+  ask(x: a!): Cell[a!]! emits Logger[a]! {
+    emit Logger { y => "asked" }
+    Cell(x)
+  }
+
+  both(x: a!): Cell[a!]! emits Sent[a]! | Cell[a!]! {
+    emit Sent([x])
+    emit Cell(x)
+    Cell(x)
+  }
+
+  each(x: a!, &f(x: a): a): Cell[a!]! emits Sent[a]! {
+    emit Sent([f(x)])
+    Cell(x)
+  }
+
+  grow(ys: [a]!, x: a!): [a]! emits Exact[a!]! {
+    emit Exact(x)
+    ys + [x]
+  }
+
+  warn(ys: [a]!, x: a!): a! emits Logger[a]! {
+    emit Logger { y => "warned" }
+    x
+  }
+
+  logs(x: a!): Logger[a]! emits Exact[a!]! {
+    emit Exact(x)
+    Logger { y => "logged" }
+  }
+}
+
+tell[a](x: a!): Cell[a!]! emits Sent[a]! {
+  emit Sent([x])
+  Cell(x)
+}
+
+toldInt: Cell[Int!]! emits Sent[Int]! { Post([]).tell(1) }
+
+toldIntUnannotated: Cell[Int!]! emits Sent[Int]! {
+  let c = Post([]).tell(1)
+  c
+}
+
+toldIntDirectly: Cell[Int!]! emits Sent[Int]! { tell(1) }
+
+toldNonNull: Cell[Int!]! emits Sent[Int!]! { Post([]).tell(1) }
+
+toldPet: Cell[Pet!]! emits Sent[Pet]! { Post([]).tell(Cat("tom")) }
+
+toldBoth: Cell[Int!]! emits Sent[Int]! | Cell[Int!]! { Post([]).both(1) }
+
+toldBothUnannotated: Cell[Int!]! emits Sent[Int]! | Cell[Int!]! {
+  let c = Post([]).both(1)
+  c
+}
+
+toldEach: Cell[Int!]! emits Sent[Int!]! { Post([]).each(1) { v => v + 1 } }
+
+asked: Cell[Int!]! emits Logger[Int]! { Post([]).ask(1) }
+
+logs: Logger[Int]! emits Exact[Int!]! { Post([]).logs(1) }
+
+heard: [String!]! {
+  let sentLists: [[Int]!]! = []
+  let values = [
+    toldInt handle {
+      e: Sent[Int]! => sentLists += [e.xs]
+    },
+    toldIntUnannotated handle {
+      e: Sent[Int]! => sentLists += [e.xs]
+    },
+    toldIntDirectly handle {
+      e: Sent[Int]! => sentLists += [e.xs]
+    },
+    toldBoth handle {
+      e: Sent[Int]! => sentLists += [e.xs]
+      c: Cell[Int!]! => assert { c.value == 1 }
+    },
+    toldBothUnannotated handle {
+      e: Sent[Int]! => sentLists += [e.xs]
+      c: Cell[Int!]! => assert { c.value == 1 }
+    },
+    toldNonNull handle {
+      e: Sent[Int!]! => sentLists += [e.xs]
+    },
+    toldEach handle {
+      e: Sent[Int!]! => sentLists += [e.xs]
+    },
+  ]
+  assert { values.map { c => c.value + 1 }.uniq == [2] }
+  # The type of a list made in the method tells what its `a` was.
+  sentLists.map { xs =>
+    case (xs) {
+      ns: [Int!]! => "Int!"
+      ms: [Int]! => "Int"
+    }
+  }
+}
+
+assert { heard == ["Int", "Int", "Int", "Int", "Int", "Int!", "Int!"] }
+
+let toldPets = 0
+toldPet handle {
+  e: Sent[Pet]! => toldPets += 1
+}
+asked handle {
+  l: Logger[Int]! => assert { l.log(null) == "asked" }
+}
+let logsNull = logs handle {
+  e: Exact[Int!]! => assert { e.value + 1 == 2 }
+}
+assert { toldPets == 1 and logsNull.log(null) == "logged" }
+
+# Where the result only may hold nulls, the arguments still have a say, and the
+# event with them.
+mayGrow: [Int]! emits Exact[Int!]! {
+  let post = Post([])
+  let ys: [Int]! = post.grow([], 1)
+  post.grow(ys, 2)
+}
+
+growsInts: Int! emits Exact[Int!]! {
+  let post = Post([])
+  let ys: [Int]! = post.grow(x: 1, ys: [1])
+  post.xs.sum + ys.length
+}
+
+growsPets: [Pet]! emits Exact[Pet!]! {
+  let ys: [Pet]! = Post([]).grow([], Cat("tom"))
+  ys
+}
+
+let grownAll = mayGrow handle {
+  e: Exact[Int!]! => assert { e.value > 0 }
+}
+let grownLength = growsInts handle {
+  e: Exact[Int!]! => assert { e.value == 1 }
+}
+let grownNames = growsPets handle {
+  e: Exact[Pet!]! => assert { e.value.name == "tom" }
+}
+assert { grownAll.length + grownLength + grownNames.length == 5 }
+
+# A logger emitted has to take what it is expected to, whatever the arguments
+# would make of `a` alone, and they fit that too.
+warned: Int! emits Logger[Int]! { Post([]).warn(x: 1, ys: [1]) }
+
+warned handle {
+  l: Logger[Int]! => assert { l.log(null) == "warned" }
+}
+
+# An event says what it is invariant in, and nothing of the rest: a handler of
+# Pets doesn't make a Table given a Cat one of Pets.
+type Put[=k, +v] {
+  keys: [k]!
+  values: [v]!
+}
+
+type Table[=k, =v] {
+  keys: [k]!
+  values: [v]!
+
+  set(key: k!, value: v!): [v]! emits Put[k, v]! {
+    emit Put([key], [value])
+    values + [value]
+  }
+
+  swap(value: v!, key: k!): [v]! emits Put[k!, v!]! {
+    emit Put([key :: k!], [value :: v!])
+    values + [value]
+  }
+
+  name(names: [k]!, key: k!, value: v!): [k]! emits Put[k!, v!]! {
+    emit Put([key :: k!], [value :: v!])
+    names + [key]
+  }
+}
+
+setsCat: [Cat!]! emits Put[String!, Pet!]! {
+  let cats = Table([], []).set("k", Cat("tom"))
+  assert { cats[0]!.meow == "tom!" }
+  cats
+}
+
+setsCatByName: [Cat!]! emits Put[String!, Pet!]! {
+  let table = Table([], [])
+  let same = table
+  table.set(value: Cat("tom"), key: "k")
+  same.set(value: Cat("kit"), key: "k")
+}
+
+setsMaybe: [Cat!]! emits Put[String, Pet]! {
+  let cats = Table([], []).set("k", Cat("tom"))
+  assert { cats[0]!.meow == "tom!" }
+  cats
+}
+
+swapsCat: [Cat!]! emits Put[String!, Pet!]! {
+  let cats = Table([], []).swap(key: "k", value: Cat("tom"))
+  assert { cats[0]!.meow == "tom!" }
+  cats
+}
+
+# Nor where the arguments have a say in what it is invariant in.
+namesCat: [Cat!]! emits Put[String!, Pet]! {
+  let table = Table([], [])
+  let names: [String]! = table.name(["j"], "k", Cat("tom"))
+  assert { names.length == 2 }
+  table.swap(Cat("kit"), "l")
+}
+
+# The list a handler is given and the one the call gives are both of Cats.
+puts: Boolean! {
+  let values: [[Pet]!]! = []
+  let keys: [[String]!]! = []
+  let given = [
+    Table([], []).set("k", Cat("tom")) handle {
+      p: Put[String!, Pet!]! => {
+        values += [p.values]
+        keys += [p.keys]
+      }
+    },
+    Table([], []).swap(Cat("tom"), "k") handle {
+      p: Put[String!, Pet!]! => {
+        values += [p.values]
+        keys += [p.keys]
+      }
+    },
+    setsCat handle {
+      p: Put[String!, Pet!]! => {
+        values += [p.values]
+        keys += [p.keys]
+      }
+    },
+    swapsCat handle {
+      p: Put[String!, Pet!]! => {
+        values += [p.values]
+        keys += [p.keys]
+      }
+    },
+    setsMaybe handle {
+      p: Put[String, Pet]! => {
+        values += [p.values]
+        keys += [p.keys]
+      }
+    },
+  ]
+  assert { given.map { cats => cats[0]!.meow } == ["tom!", "tom!", "tom!", "tom!", "tom!"] }
+  assert { values.map { ps => ps[0]!.name } == ["tom", "tom", "tom", "tom", "tom"] }
+  let held = (values + given).map { xs =>
+    case (xs) {
+      cats: [Cat!]! => "Cat!"
+      all: [Pet!]! => "Pet!"
+      maybes: [Pet]! => "Pet"
+    }
+  }
+  assert { held.uniq == ["Cat!"] }
+  let keyed = keys.map { ks =>
+    case (ks) {
+      all: [String!]! => "String!"
+      maybes: [String]! => "String"
+    }
+  }
+  assert { keyed == ["String!", "String!", "String!", "String!", "String"] }
+  let later = [
+    setsCatByName handle {
+      p: Put[String!, Pet!]! => assert { p.keys == ["k"] }
+    },
+    namesCat handle {
+      p: Put[String!, Pet]! => assert { p.values.length == 1 }
+    },
+  ]
+  later.map { cats => cats[0]!.meow } == ["kit!", "kit!"]
+}
+
+assert { puts }
+
+let last1 = &last
+let latest: [Int]! = last1([], 1)
+latest = last1(latest, 2)
+assert { latest == [2] }
+
+# A call in the arguments goes first, so that is the one to say it to.
+let inner = &append
+let nested: [Int]! = inner(inner([] :: [Int]!, 1), 2)
+assert { inner(nested, 3).length == 3 }
+
+# It may only say so once it is inferred again, as what the others make of it.
+type Bowl[=a] {
+  foods: [a]!
+  &eat(x: a): String!
+}
+
+two[a](x: a!, y: a!, rest: [a]!): [a]! { [x, y] + rest }
+
+let two1 = &two
+let catBowl: Bowl[Cat!]! = Bowl([]) { cat => cat.meow }
+let bowls = two1(catBowl, catBowl, two1(
+  Bowl([]) { x => "a" },
+  Bowl([]) { x => "b" },
+  [],
+))
+assert { bowls.map { b => b.eat(Cat("tom")) } == ["tom!", "tom!", "a", "b"] }
+
+let step = &append
+let steps: [Int]! = [1, 2].reduce([] :: [Int]!) { acc, x => step(acc, x) }
+assert { step(steps, 3).length == 3 }
+
+# A block is checked against what the arguments settled on.
+pair[a](x: a!, &other: a): [a]! { [x, other] }
+
+let pair1 = &pair
+assert { pair1(1) { 2 }.sum == 3 }
+
+# In a generic function, what the function is saved for is its caller's to pick.
+stacked[b](x: b!, xs: [b]!): [b]! {
+  let add = &append
+  add(x: x, xs: xs)
+}
+
+assert { stacked(1, [2]).sum == 3 }
+
+print("function value call arguments ok")

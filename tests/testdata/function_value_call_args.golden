@@ -1,0 +1,286 @@
+22 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation; a is Cat! here, from argument "c"
+  [2m[34m--> errors/function_value_call_args.dang:26:34[0m
+ [2m    |[0m
+ [2m 24 | let catCell: Cell[Cat!]! = Cell(Cat("tom"))[0m
+ [2m 25 | [0m
+ [2m[34m[1m 26 | [0mlet direct: Cell[Cat!]! { put(x: Dog("rex"), c: catCell) }
+[2m                                        [31m^^^^^^^^^^[0m
+ [2m 27 | [0m
+ [2m 28 | let saved: Cell[Cat!]! {[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation; _a is Cat! here, from argument "c"
+  [2m[34m--> errors/function_value_call_args.dang:30:14[0m
+ [2m    |[0m
+ [2m 28 | let saved: Cell[Cat!]! {[0m
+ [2m 29 |   let p = &put[0m
+ [2m[34m[1m 30 | [0m  p(catCell, Dog("rex"))
+[2m                    [31m^^^^^^^^^^[0m
+ [2m 31 | }[0m
+ [2m 32 | [0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation; _a is Cat! here, from argument "c"
+  [2m[34m--> errors/function_value_call_args.dang:35:8[0m
+ [2m    |[0m
+ [2m 33 | let savedByName: Cell[Cat!]! {[0m
+ [2m 34 |   let p = &put[0m
+ [2m[34m[1m 35 | [0m  p(x: Dog("rex"), c: catCell)
+[2m              [31m^^^^^^^^^^[0m
+ [2m 36 | }[0m
+ [2m 37 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot sum a list of Int: it may be null; supply a default with ??
+  [2m[34m--> errors/function_value_call_args.dang:41:3[0m
+ [2m    |[0m
+ [2m 39 | let typed: Int! {[0m
+ [2m 40 |   let add = &append[0m
+ [2m[34m[1m 41 | [0m  add(x: 3, xs: [] :: [Int]!).sum
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 42 | }[0m
+ [2m 43 | [0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot use String! as Int!
+  [2m[34m--> errors/function_value_call_args.dang:49:10[0m
+ [2m    |[0m
+ [2m 47 |   let add = &append[0m
+ [2m 48 |   add(x: 1, xs: [])[0m
+ [2m[34m[1m 49 | [0m  add(x: "s", xs: [])
+[2m                [31m^^^[0m
+ [2m 50 | }[0m
+ [2m 51 | [0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot use String! as Int!
+  [2m[34m--> errors/function_value_call_args.dang:56:10[0m
+ [2m    |[0m
+ [2m 54 |   let same = &add[0m
+ [2m 55 |   same(x: 1, xs: [])[0m
+ [2m[34m[1m 56 | [0m  add(x: "s", xs: [])
+[2m                [31m^^^[0m
+ [2m 57 | }[0m
+ [2m 58 | [0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot use [i?]! as [Int!]!
+  [2m[34m--> errors/function_value_call_args.dang:62:17[0m
+ [2m    |[0m
+ [2m 60 |   let add = &append[0m
+ [2m 61 |   add(x: 1, xs: [])[0m
+ [2m[34m[1m 62 | [0m  add(x: 2, xs: [null])
+[2m                       [31m^^^^^^[0m
+ [2m 63 | }[0m
+ [2m 64 | [0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m cannot use Int! as String!
+  [2m[34m--> errors/function_value_call_args.dang:67:10[0m
+ [2m    |[0m
+ [2m 65 | let outerCall: [String!]! {[0m
+ [2m 66 |   let add = &append[0m
+ [2m[34m[1m 67 | [0m  add(x: 3, xs: add([], "s"))
+[2m                [31m^[0m
+ [2m 68 | }[0m
+ [2m 69 | [0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m cannot use Int! as String!
+  [2m[34m--> errors/function_value_call_args.dang:72:28[0m
+ [2m    |[0m
+ [2m 70 | let outerCallInOrder: [String!]! {[0m
+ [2m 71 |   let add = &append[0m
+ [2m[34m[1m 72 | [0m  add(xs: add([], "s"), x: 3)
+[2m                                  [31m^[0m
+ [2m 73 | }[0m
+ [2m 74 | [0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m cannot use Bowl[Cat!]! as Bowl[Pet!]!: its type argument a is Cat!, not Pet!, and must match exactly: Bowl is invariant in a (declared =a)
+  [2m[34m--> errors/function_value_call_args.dang:95:5[0m
+ [2m    |[0m
+ [2m 93 | let innerAgain: [Bowl[Pet!]!]! {[0m
+ [2m 94 |   let f = &two[0m
+ [2m[34m[1m 95 | [0m  f(cats, pets, f(Bowl([]) { x => "a" }, Bowl([]) { x => "b" }, []))
+[2m           [31m^^^^[0m
+ [2m 96 | }[0m
+ [2m 97 | [0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m cannot use Bowl[Cat!]! as Bowl[Pet!]!: its type argument a is Cat!, not Pet!, and must match exactly: Bowl is invariant in a (declared =a)
+  [2m[34m--> errors/function_value_call_args.dang:103:8[0m
+ [2m    |[0m
+ [2m101 |     rest: f(Bowl([]) { x => "a" }, Bowl([]) { x => "b" }, []),[0m
+ [2m102 |     y: pets,[0m
+ [2m[34m[1m103 | [0m    x: cats,
+[2m              [31m^^^^[0m
+ [2m104 |   )[0m
+ [2m105 |   bowls[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m cannot use Bowl[Cat!]! as Bowl[Pet!]!: its type argument a is Cat!, not Pet!, and must match exactly: Bowl is invariant in a (declared =a)
+  [2m[34m--> errors/function_value_call_args.dang:112:5[0m
+ [2m    |[0m
+ [2m110 |   let bowls = shelf.two([0m
+ [2m111 |     pets,[0m
+ [2m[34m[1m112 | [0m    cats,
+[2m           [31m^^^^[0m
+ [2m113 |     shelf.two(Bowl([]) { x => "a" }, Bowl([]) { x => "b" }, []),[0m
+ [2m114 |   )[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m block argument body may be null (e1?), but must not be: supply a default with ??
+  [2m[34m--> errors/function_value_call_args.dang:123:8[0m
+ [2m    |[0m
+ [2m121 | let block: Int! {[0m
+ [2m122 |   let p = &pair[0m
+ [2m[34m[1m123 | [0m  p(1) { null }.length
+[2m              [31m^^^^^^^^[0m
+ [2m124 | }[0m
+ [2m125 | [0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m return type mismatch: declared Cell[Int]!, inferred Cell[Int!]!: its type argument a is Int!, not Int, and must match exactly: Cell is invariant in a (declared =a)
+  [2m[34m--> errors/function_value_call_args.dang:132:23[0m
+ [2m    |[0m
+ [2m130 | let nonNull: Cell[Int!]! = Cell(1)[0m
+ [2m131 | [0m
+ [2m[34m[1m132 | [0mlet exact: Cell[Int]! {
+[2m                             [31m^[0m
+ [2m133 |   let p = &put[0m
+ [2m134 |   p(x: 1, c: nonNull)[0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m return type mismatch: declared Cell[Int]!, inferred Cell[Int!]!: its type argument a is Int!, not Int, and must match exactly: Cell is invariant in a (declared =a)
+  [2m[34m--> errors/function_value_call_args.dang:137:25[0m
+ [2m    |[0m
+ [2m135 | }[0m
+ [2m136 | [0m
+ [2m[34m[1m137 | [0mlet decided: Cell[Int]! {
+[2m                               [31m^[0m
+ [2m138 |   let mk = &cell[0m
+ [2m139 |   mk(1, null)[0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m return type mismatch: declared Cell[Int]!, inferred Cell[Int!]!: its type argument a is Int!, not Int, and must match exactly: Cell is invariant in a (declared =a)
+  [2m[34m--> errors/function_value_call_args.dang:143:23[0m
+ [2m    |[0m
+ [2m141 | }[0m
+ [2m142 | [0m
+ [2m[34m[1m143 | [0mlet inner: Cell[Int]! {
+[2m                             [31m^[0m
+ [2m144 |   let mk = &cell[0m
+ [2m145 |   mk(1, mk(2, null).value)[0m
+ [2m    |[0m
+
+
+Error 17:
+[1m[31mError:[0m cannot use [Int]! as [Int!]!
+  [2m[34m--> errors/function_value_call_args.dang:151:7[0m
+ [2m    |[0m
+ [2m149 |   let add = &append[0m
+ [2m150 |   let xs: [Int]! = add(add([], 1), 2)[0m
+ [2m[34m[1m151 | [0m  add(xs, 3)
+[2m             [31m^^[0m
+ [2m152 | }[0m
+ [2m153 | [0m
+ [2m    |[0m
+
+
+Error 18:
+[1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation
+  [2m[34m--> errors/function_value_call_args.dang:158:11[0m
+ [2m    |[0m
+ [2m156 |   let add = &append[0m
+ [2m157 |   let pets: [Pet!]! = add([], Cat("tom"))[0m
+ [2m[34m[1m158 | [0m  add([], Dog("rex"))
+[2m                 [31m^^^^^^^^^^[0m
+ [2m159 | }[0m
+ [2m160 | [0m
+ [2m    |[0m
+
+
+Error 19:
+[1m[31mError:[0m cannot sum a list of Int: it may be null; supply a default with ??
+  [2m[34m--> errors/function_value_call_args.dang:181:3[0m
+ [2m    |[0m
+ [2m179 |   let post = Post([])[0m
+ [2m180 |   let c: Cell[Int!]! = post.tell(1)[0m
+ [2m[34m[1m181 | [0m  post.xs.sum + c.value
+[2m         [31m^^^^^^^^^^^[0m
+ [2m182 | }[0m
+ [2m183 | [0m
+ [2m    |[0m
+
+
+Error 20:
+[1m[31mError:[0m cannot use String! as Int!
+  [2m[34m--> errors/function_value_call_args.dang:188:13[0m
+ [2m    |[0m
+ [2m186 |   let same = post[0m
+ [2m187 |   let c: Cell[Int!]! = post.tell(1)[0m
+ [2m[34m[1m188 | [0m  same.ping("s")
+[2m                   [31m^^^[0m
+ [2m189 |   c[0m
+ [2m190 | }[0m
+ [2m    |[0m
+
+
+Error 21:
+[1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation
+  [2m[34m--> errors/function_value_call_args.dang:213:17[0m
+ [2m    |[0m
+ [2m211 |   let same = table[0m
+ [2m212 |   table.set("k", Cat("tom"))[0m
+ [2m[34m[1m213 | [0m  same.set("k", Dog("rex")).length
+[2m                       [31m^^^^^^^^^^[0m
+ [2m214 | }[0m
+ [2m215 | [0m
+ [2m    |[0m
+
+
+Error 22:
+[1m[31mError:[0m cannot use b here: b is a type its generic function's caller picks, and this binding is declared outside that function
+  [2m[34m--> errors/function_value_call_args.dang:219:50[0m
+ [2m    |[0m
+ [2m217 | let kept = &append[0m
+ [2m218 | [0m
+ [2m[34m[1m219 | [0mkeeps[b](x: b!, xs: [b]!): Int! { kept(x: x, xs: xs).length }
+[2m                                                        [31m^^[0m
+ [2m220 | [0m
+ [2m    |[0m
+

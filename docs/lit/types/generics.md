@@ -728,12 +728,12 @@ kept.msg.amount
 ```
 
 Where they don't, it widens, but only the variables they are about, and no
-further than the arguments allow. This `a` is a `Msg`, as an `Add` and a
-`Toggle` both are:
+further than the arguments allow. This `a` is a `Msg!`, as an `Add!` and a
+`Toggle!` both are:
 
 ```dang
 let widest = keep(added, Toggle(1))
-let anyKept: Note[Msg]! = widest
+let anyKept: Note[Msg!]! = widest
 ```
 
 Where several types would do, it is the narrowest that an argument gives. A
@@ -761,7 +761,85 @@ append[a](xs: [a]!, x: a!): [a]! { xs + [x] }
 append([1, 2], 3).sum
 ```
 
-Blocks come after that. They are checked against what the arguments settled on,
+An `Int!` for an `a!` leaves open whether `a` may be null: an `Int` and an
+`Int!` would both take it. Unless another argument says that it may be, `a` is
+an `Int!`. An empty list says nothing of what it holds, so this is an `[Int!]!`
+too:
+
+```dang
+append([], 3).sum
+```
+
+A type that takes null does say so, even if there are no nulls to be seen. Give
+the list one if you mean to add a null later:
+
+```dang
+let gaps = append([] :: [Int]!, 3)
+gaps += [null]
+gaps.length
+```
+
+```dang-failure
+let noGaps = append([], 3)
+noGaps += [null]
+```
+
+A function saved in a binding has one type for all its calls. The first call
+decides it by the same rules, from all its arguments, and later calls have to
+fit:
+
+```dang
+let addInt = &append
+let ints = addInt(x: 3, xs: [])
+
+addInt(ints, 4).sum
+```
+
+```dang-failure
+addInt([], "five")
+```
+
+As those calls share the type, what is expected of the first one's result counts
+as well: if the arguments leave open whether `a` may be null, it may when the
+result is to hold nulls.
+
+```dang
+let addMaybe = &append
+let maybes: [Int]! = addMaybe([], 3)
+
+addMaybe(maybes, 4).length
+```
+
+Expecting a type that lets nothing be null mostly leaves `a` as it is. In two
+cases it can still make `a` nullable: where the result is expected as an
+interface or a union it belongs to, and where an invariant type is expected of a
+call that takes a block. Annotate a second binding there, not the call's own:
+
+```dang
+type Slot[=a] {
+  value: a
+}
+
+fill[a](x: a!, &next(x: a): [a]!): Slot[a!]! { Slot(next(x)[0] ?? x) }
+
+let fillInt = &fill
+let filled = fillInt(1) { n => [n] }
+let slot: Slot[Int!]! = filled
+
+fillInt(slot.value) { n => [n + 1] }.value
+```
+
+A call in another call's arguments comes first, though the type is expected of
+the outer one. Start that one from a list that takes nulls:
+
+```dang
+let addNested = &append
+let nested: [Int]! = addNested(addNested([] :: [Int]!, 1), 2)
+
+addNested(nested, 3).length
+```
+
+Blocks come after the arguments. They are checked against what those settled on,
 and only decide the variables that no argument did, such as what a `map`
 returns. A `Note[Add!]` makes this `a` an `Add!`, so its block has to give one:
 
@@ -773,6 +851,20 @@ swap(added) { Add(3) }
 
 ```dang-failure
 swap(added) { null }
+```
+
+The same goes for an `a!`. If a block may give null whatever it is passed, have
+its signature say so with an `a?`:
+
+```dang
+pair[a](x: a!, &other: a): [a]! { [x, other] }
+pairMaybe[a](x: a!, &other: a?): [a?]! { [x, other] }
+
+pairMaybe(1) { null }.length + pair(1) { 2 }.length
+```
+
+```dang-failure
+pair(1) { null }
 ```
 
 To let a block give more, or write more to its parameter, pass an argument that

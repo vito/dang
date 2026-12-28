@@ -232,7 +232,8 @@ func (tv TypeVariable) weakBinding() (Type, bool) {
 	return *t, true
 }
 
-// prune resolves t when it is a bound weak variable, nullable or not.
+// prune resolves t when it is a bound weak variable, nullable, non-null or
+// neither.
 func prune(t Type) Type {
 	for {
 		switch v := t.(type) {
@@ -248,6 +249,14 @@ func prune(t Type) Type {
 				return t
 			}
 			t = makeNullable(b)
+		case NonNullType:
+			// a! is an Int! where a is one already.
+			if tv := varOf(v.Type); tv >= 0 {
+				if _, ok := tv.weakBinding(); ok {
+					return NonNull(v.Type)
+				}
+			}
+			return t
 		default:
 			return t
 		}
@@ -295,21 +304,22 @@ func mentionsBoundWeak(t Type) bool {
 	return false
 }
 
-// CommitWeak binds the weak variables subs binds, now that the unification
-// producing it succeeded. Assignable and MergeTypes commit their own; a
-// caller composing substitutions itself commits the result. A binding
-// mentioning flexible variables weakens them too: they become part of the
-// binding's one type. It fails, binding nothing, when a binding would let a
-// rigid variable escape (see NewWeakVar).
-func CommitWeak(subs Subs) error {
-	if weakVars.Load() == 0 {
-		return nil
-	}
-	type binding struct {
-		cell *WeakCell
-		t    Type
-	}
-	var bindings []binding
+// Undecided reports whether tv is a weak variable nothing is bound to yet.
+func (tv TypeVariable) Undecided() bool {
+	cell := tv.cell()
+	return cell != nil && cell.bound.Load() == nil
+}
+
+// weakBinding is what a substitution binds a weak variable's cell to.
+type weakBinding struct {
+	cell *WeakCell
+	t    Type
+}
+
+// weakBindings lists what committing subs would bind (see CommitWeak). It
+// fails when one would let a rigid variable escape.
+func weakBindings(subs Subs) ([]weakBinding, error) {
+	var bindings []weakBinding
 	for tv, t := range subs {
 		if !tv.IsWeak() {
 			continue
@@ -332,15 +342,42 @@ func CommitWeak(subs Subs) error {
 		cell.mu.Unlock()
 		for fv := range t.FreeTypeVar() {
 			if fv.IsRigid() && !open && !scope.Contains(fv) {
-				return EscapeError{Rigid: fv, Type: t}
+				return nil, EscapeError{Rigid: fv, Type: t}
 			}
 		}
 		if !open {
 			if escape, escapes := capturedEscape(t, scope, perInstance); escapes {
-				return escape
+				return nil, escape
 			}
 		}
-		bindings = append(bindings, binding{cell, t})
+		bindings = append(bindings, weakBinding{cell, t})
+	}
+	return bindings, nil
+}
+
+// CheckWeak returns the error committing subs would fail with, if any,
+// without binding anything.
+func CheckWeak(subs Subs) error {
+	if weakVars.Load() == 0 {
+		return nil
+	}
+	_, err := weakBindings(subs)
+	return err
+}
+
+// CommitWeak binds the weak variables subs binds, now that the unification
+// producing it succeeded. Assignable and MergeTypes commit their own; a
+// caller composing substitutions itself commits the result. A binding
+// mentioning flexible variables weakens them too: they become part of the
+// binding's one type. It fails, binding nothing, when a binding would let a
+// rigid variable escape (see NewWeakVar).
+func CommitWeak(subs Subs) error {
+	if weakVars.Load() == 0 {
+		return nil
+	}
+	bindings, err := weakBindings(subs)
+	if err != nil {
+		return err
 	}
 	// weakened maps each flexible variable a binding mentions to the weak
 	// variable it becomes, shared by every binding mentioning it, and is

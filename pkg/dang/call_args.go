@@ -26,10 +26,10 @@ import (
 // (solveArgs), and each argument must fit what those decided.
 //
 // A generic type that varies in its argument takes a wider or narrower one,
-// so a join would always fit it: `keep[b](c: Cell[b]!, v: b!): Cell[b]!`
-// given a Cell[Cat!] and a Cat would return a Cell[Cat], since `b!` takes a
-// Cat as well as a Cat!. But what the Cell says is all the call needs, and
-// widening it loses what is known of the result. So the arguments are first
+// so a join would always fit it: `logged[b](c: Cell[b]!, l: Logger[b]!): [b]!`
+// given a Cell[Cat!] and a Logger[Pet!] would return a [Pet!], since a
+// Cell[Cat!] is a Cell[Pet!] too. But what the Cell says is all the call needs,
+// and widening it loses what is known of the result. So the arguments are first
 // solved as if every generic type were invariant (solveBounds): a type
 // varying only makes calls fit that wouldn't otherwise, and never changes
 // what one that would is.
@@ -38,6 +38,13 @@ import (
 // widens on its own. Arguments sharing none are settled apart (groupArgs), and
 // of those that do, what is said exactly of a variable stands wherever they all
 // still fit (tighten). So a Dog where `b` was a Cat says nothing of `a`.
+//
+// Nor does an argument say more than it does. An Int! for an `a!` leaves open
+// whether `a` may be null, as both an Int and an Int! take it, and unless
+// another argument says that it may, it is an Int! (hm.PreferNonNull). So an
+// empty list, which says nothing of what it holds, is one of Int!s beside it:
+// `append[a](xs: [a]!, x: a!): [a]!` of `([], 3)` is an `[Int!]!`, and of
+// `([] :: [Int]!, 3)` an `[Int]!`.
 //
 // The call's blocks have no say in this. They are checked against what the
 // arguments settled on, and only decide the variables no argument did. A block
@@ -49,23 +56,135 @@ import (
 // where generic types say different types exactly and several would do, a
 // Box[Cat!] and a Logger[Pet!] both fitting either, it is what values are
 // produced as that the call makes the variable (saidOf.exact).
+//
+// None of this depends on whose the variables are. Those of a saved function
+// (`let add = &append`) are weak, one type for all its calls, and the first
+// call to say what they are settles them by all of its arguments too: they are
+// only committed (hm.CommitWeak) once it has, not by each argument in turn.
+//
+// As that type outlives the call, so does what is expected of the call's
+// result: where the arguments leave open whether such a variable may be null, a
+// result expected to hold nulls says that it may (keepNullable). After `let xs:
+// [Int]! = add([], 3)`, add takes xs. What the call is expected to emit has a say
+// as an argument does in such a variable that it says something of and doesn't
+// pin (callPin.emitFits).
 
 // argFit is an argument a call passes, with the type it was inferred to
 // have and its parameter's type, in the callee's own variables.
 type argFit struct {
 	// at is the place of the argument's parameter in the callee's signature.
-	at     int
-	key    string
+	at  int
+	key string
+	// value is nil for what the call is expected to emit, which is no argument
+	// but settled with them (callPin.emitFits).
 	value  Node
 	have   hm.Type
 	want   hm.Type
 	coerce *Coerce
 	// subs is what checking the argument when it was inferred bound.
 	subs hm.Subs
+	// open is that subs binds weak variables of the callee's, which aren't
+	// committed until the arguments are settled.
+	open bool
+	// said is subs before it took what the argument leaves open as non-null
+	// (hm.PreferNonNull), and nullable the variables that aren't to be, as the
+	// type expected of the call says that they may be null (keepNullable).
+	said     hm.Subs
+	nullable hm.TypeVarSet
+	// only, if set, is the variables it says something of. The rest it leaves
+	// to the others, and just has to fit what those make of them.
+	only hm.TypeVarSet
+}
+
+// says records subs, what checking the argument bound.
+func (f *argFit) says(subs hm.Subs) {
+	f.said = f.onlySaid(subs)
+	f.subs = f.onlySaid(hm.PreferNonNull(f.have, f.want, subs, f.nullable))
+}
+
+// onlySaid keeps of subs the variables the argument says something of.
+func (f *argFit) onlySaid(subs hm.Subs) hm.Subs {
+	if f.only == nil {
+		return subs
+	}
+	out := hm.NewSubs()
+	for tv, t := range subs {
+		if f.only.Contains(tv) {
+			out[tv] = t
+		}
+	}
+	return out
+}
+
+// keepNullable takes the variables in nullable as possibly null where every
+// argument binding them leaves that open: an Int! for an `a!` does, but a
+// [Int!]! for an `[a]!` says that it is an Int!.
+func keepNullable(fits []*argFit, nullable hm.TypeVarSet) {
+	keep := hm.TypeVarSet{}
+	for tv := range nullable {
+		if !slices.ContainsFunc(fits, func(f *argFit) bool {
+			t := f.said[tv]
+			return t != nil && concreteHint(t) && hm.NonNull(t).Eq(t)
+		}) {
+			keep.Add(tv)
+		}
+	}
+	if len(keep) == 0 {
+		return
+	}
+	for _, f := range fits {
+		f.nullable = keep
+		f.says(f.said)
+	}
+}
+
+// bindsUndecided reports whether subs binds a weak variable that is yet to be
+// bound.
+func bindsUndecided(subs hm.Subs) bool {
+	for tv := range subs {
+		if tv.Undecided() {
+			return true
+		}
+	}
+	return false
+}
+
+// outdated reports whether a variable that the argument left open has been bound
+// since it was checked.
+func (f *argFit) outdated() bool {
+	if !f.open {
+		return false
+	}
+	for tv := range f.subs {
+		if tv.IsWeak() && !tv.Undecided() {
+			return true
+		}
+	}
+	return false
+}
+
+// recheck checks the argument again, as when it was inferred, when an argument
+// inferred after it has bound a variable that it left open: the inner call of
+// `add(x: 3, xs: add([], 1))`, where add is one saved function, makes a type
+// of its variable that 3 must then fit.
+func (f *argFit) recheck(env hm.Env) error {
+	if !f.outdated() {
+		return nil
+	}
+	// An error is to name what they are bound to, even when it is only printed
+	// once nothing else keeps their bindings (see hm.WeakCell).
+	have, want := hm.ResolveWeak(f.have), hm.ResolveWeak(f.want)
+	subs, _, err := assignableFnValue(env, have, want, f.value, assignableForValueUncommitted)
+	if err != nil {
+		return fmt.Errorf("argument %q: %w", f.key, NewInferError(err, f.value))
+	}
+	f.says(subs)
+	return nil
 }
 
 // fit checks the argument against its parameter under subs, and returns
-// what fitting it there binds. Where subs binds none of their variables,
+// what fitting it there binds, a variable whose nullability that leaves open
+// as non-null (hm.PreferNonNull). Where subs binds none of their variables,
 // that is the check made when the argument was inferred. Otherwise it is a
 // plain subtype check: a value-level coercion (a literal for a scalar,
 // decoded data for an object) is made by the Coerce the argument was
@@ -80,7 +199,7 @@ func (f *argFit) fit(subs hm.Subs) (hm.Subs, error) {
 	}
 	s, err := hm.AssignableUncommitted(have, want)
 	if err == nil {
-		return s, nil
+		return f.onlySaid(hm.PreferNonNull(have, want, s, f.nullable)), nil
 	}
 	// Say why, as the argument's own check would, without committing
 	// anything.
@@ -497,6 +616,17 @@ func (s *argSettlement) combine() *argMisfit {
 	return misfit
 }
 
+// escapeError reports err, binding what the arguments of call settled on
+// failing, at the argument that alone would fail so, if one would.
+func (s *argSettlement) escapeError(err error, call Node) error {
+	for _, f := range s.fits {
+		if own := hm.CheckWeak(f.subs); own != nil {
+			return fmt.Errorf("argument %q: %w", f.key, NewInferError(own, f.value))
+		}
+	}
+	return NewInferError(err, call)
+}
+
 // tighten returns subs, what the group's arguments widened to, with each
 // variable as a generic type among them says exactly where every argument still
 // fits that: only what kept them from fitting exactly has to widen.
@@ -554,13 +684,23 @@ func (s *argSettlement) explainBlock(err error, block *BlockArg, want *hm.Functi
 	}
 }
 
-// deciding lists the arguments that say tv is what the group settled on.
+// deciding lists the arguments that say tv is what the group settled on. Those
+// that leave open whether it may be null (see hm.PreferNonNull) only do where
+// no other says so.
 func (g *argGroup) deciding(tv hm.TypeVariable, is hm.Type) []string {
-	var from []string
+	var from, open []string
 	for _, f := range g.fits {
-		if said, ok := f.subs[tv]; ok && said.Eq(is) {
-			from = append(from, f.key)
+		if said, ok := f.subs[tv]; !ok || !said.Eq(is) {
+			continue
 		}
+		if says, err := hm.AssignableUncommitted(f.have, f.want); err == nil && says[tv] != nil && !says[tv].Eq(is) {
+			open = append(open, f.key)
+			continue
+		}
+		from = append(from, f.key)
+	}
+	if len(from) == 0 {
+		return open
 	}
 	return from
 }
@@ -609,7 +749,7 @@ func (f *argFit) varies() bool {
 // argument bounds them (see argBound): an exact type first, which every
 // other argument must then fit. A variable bounded otherwise is then the
 // join of its lower bounds, or failing that the meet of its upper bounds
-// (with `v: b!, &f(x: b!)`, a v of Dog! says b is at least Dog, and an f of
+// (with `v: b!, &f(x: b!)`, a v of Dog! says b is at least Dog!, and an f of
 // Dog! that it is at most Dog!); what an argument bounding it from both
 // sides says (`&f(x: b!): b!`) is only one type in the range it allows, so
 // it decides the variable when nothing else does, or failing everything
@@ -770,8 +910,8 @@ func (s saidOf) exact() []candidate {
 }
 
 // candidates lists the types the variable may be, most preferred first:
-// one an argument fixes exactly (in either nullability, since `Cell[b!]`
-// and `Cell[b]` fix it as Cat and Cat! for the same Cell[Cat!]); otherwise
+// one an argument fixes exactly (in either nullability, since a Cell[Cat!]
+// is a `Cell[b!]` whether b is a Cat or a Cat!); otherwise
 // the join of its lower bounds, the meet of its upper bounds, what an
 // argument bounding it from both sides says (only one type in the range
 // that argument allows), and each upper bound, which the join may be
@@ -843,7 +983,7 @@ func (s saidOf) candidates(tv hm.TypeVariable) []candidate {
 }
 
 // meetOf returns the widest of a, b and their non-null forms that is a
-// subtype of both, or nil: a `b!` taking a Cat! bounds b by Cat, and a
+// subtype of both, or nil: a `b!` taking a Cat bounds b by Cat, and a
 // Sink[Animal!] by Animal!, which Cat! meets.
 func meetOf(a, b hm.Type) hm.Type {
 	for _, c := range []hm.Type{a, b, hm.NonNull(a), hm.NonNull(b)} {
@@ -906,7 +1046,7 @@ func reinferMisfits(ctx context.Context, env hm.Env, fresh hm.Fresher, fits []*a
 	// redo infers f again as a value of want, reporting whether its type
 	// changed.
 	redo := func(f *argFit, want hm.Type) bool {
-		if !concreteHint(want) || fnTypeOf(want) != nil {
+		if f.value == nil || !concreteHint(want) || fnTypeOf(want) != nil {
 			return false
 		}
 		have, err := f.value.Infer(withExpectedType(ctx, f.value, want), env, fresh)
@@ -917,7 +1057,9 @@ func reinferMisfits(ctx context.Context, env hm.Env, fresh hm.Fresher, fits []*a
 		if err != nil {
 			return false
 		}
-		f.have, f.subs = have, subs
+		f.have = have
+		f.open = f.open || bindsUndecided(subs)
+		f.says(subs)
 		return true
 	}
 	// What the arguments said joined, which a fresh instance may be made

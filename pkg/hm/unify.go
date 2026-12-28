@@ -52,6 +52,12 @@ func AssignableWithCoercion(have, want Type) (Subs, error) {
 	return subs, nil
 }
 
+// AssignableWithCoercionUncommitted is to AssignableWithCoercion what
+// AssignableUncommitted is to Assignable.
+func AssignableWithCoercionUncommitted(have, want Type) (Subs, error) {
+	return assignable(have, want, true)
+}
+
 func assignable(have, want Type, allowCoercion bool) (Subs, error) {
 	return assignableAssuming(have, want, allowCoercion, nil)
 }
@@ -524,8 +530,8 @@ func holdsNullableVar(t Type) bool {
 // varMet is a variable and the type opposite it in two types being related.
 type varMet struct {
 	tv TypeVariable
-	// nullable is set for an a?.
-	nullable bool
+	// nullable is set for an a?, and nonNull for an a!.
+	nullable, nonNull bool
 	// t is the type opposite, or nil where the two types don't line up.
 	t Type
 }
@@ -555,25 +561,20 @@ func eachVarMet(x, y Type, visit func(varMet)) {
 		return
 	}
 	x, y = prune(x), prune(y)
-	bareX, bareY := x, y
-	if nn, ok := x.(NonNullType); ok {
-		bareX = prune(nn.Type)
-	}
-	if nn, ok := y.(NonNullType); ok {
-		bareY = prune(nn.Type)
-	}
-	xv, yv := varOf(bareX), varOf(bareY)
-	if xv >= 0 || yv >= 0 {
-		if xv >= 0 {
-			_, nullable := x.(NullableTypeVariable)
-			visit(varMet{xv, nullable, y})
+	mx, xIsVar := metVar(x)
+	my, yIsVar := metVar(y)
+	if xIsVar || yIsVar {
+		if xIsVar {
+			mx.t = y
+			visit(mx)
 		}
-		if yv >= 0 {
-			_, nullable := y.(NullableTypeVariable)
-			visit(varMet{yv, nullable, x})
+		if yIsVar {
+			my.t = x
+			visit(my)
 		}
 		return
 	}
+	bareX, bareY := withoutNullability(x), withoutNullability(y)
 	xCtor, xs := appliedOf(bareX)
 	yCtor, ys := appliedOf(bareY)
 	if xCtor == nil && yCtor == nil && reflect.TypeOf(bareX) == reflect.TypeOf(bareY) {
@@ -585,19 +586,44 @@ func eachVarMet(x, y Type, visit func(varMet)) {
 		}
 		return
 	}
-	for _, t := range []Type{bareX, bareY} {
-		eachVar(t, func(tv TypeVariable, nullable bool) { visit(varMet{tv: tv, nullable: nullable}) })
-	}
+	eachVar(bareX, visit)
+	eachVar(bareY, visit)
 }
 
-// eachVar visits the variables of t.
-func eachVar(t Type, visit func(tv TypeVariable, nullable bool)) {
-	switch v := prune(t).(type) {
-	case nil:
-	case TypeVariable:
-		visit(v, false)
-	case NullableTypeVariable:
-		visit(v.TypeVariable, true)
+// metVar returns the variable t is, as an a, an a! or an a?, with nothing
+// opposite it.
+func metVar(t Type) (varMet, bool) {
+	nn, nonNull := t.(NonNullType)
+	if nonNull {
+		t = prune(nn.Type)
+	}
+	tv := varOf(t)
+	_, nullable := t.(NullableTypeVariable)
+	return varMet{tv: tv, nullable: nullable && !nonNull, nonNull: nonNull}, tv >= 0
+}
+
+// withoutNullability is what t is but for whether it may be null.
+func withoutNullability(t Type) Type {
+	switch v := t.(type) {
+	case NonNullType:
+		return prune(v.Type)
+	case NullableFunctionType:
+		return v.Fn
+	}
+	return t
+}
+
+// eachVar visits the variables of t, with nothing opposite them.
+func eachVar(t Type, visit func(varMet)) {
+	if t == nil {
+		return
+	}
+	t = prune(t)
+	if m, ok := metVar(t); ok {
+		visit(m)
+		return
+	}
+	switch v := t.(type) {
 	case *UnionType:
 		for _, o := range v.Options {
 			eachVar(o, visit)
@@ -607,6 +633,106 @@ func eachVar(t Type, visit func(tv TypeVariable, nullable bool)) {
 			eachVar(c, visit)
 		}
 	}
+}
+
+// PreferNonNull returns subs, what relating have to want bound, with the
+// variables whose nullability the two leave open made non-null. A T! for an a!
+// says that a is a T, but not whether it may be null: a may be T or T!, and
+// subs has T, where this makes it T!. (What an a? leaves open is a T! in subs
+// already.)
+//
+// A variable stands as it is where something says that it may be null: a bare
+// a (a type argument, say) opposite a T, or opposite another variable that may
+// be null, or anywhere in types that don't line up. So does one bound to
+// another variable, flexible or rigid: whether that may be null is for others
+// to say, or for the caller of the function declaring it.
+//
+// So do those of nullable, which something else says may be null.
+//
+// Like AssignableUncommitted, it commits no weak variable.
+func PreferNonNull(have, want Type, subs Subs, nullable TypeVarSet) Subs {
+	settled := true
+	for _, t := range subs {
+		settled = settled && !knownNullable(t)
+	}
+	if settled {
+		return subs
+	}
+	var mets []varMet
+	eachVarMet(have, want, func(m varMet) { mets = append(mets, m) })
+	open := NewSubs()
+	for _, m := range mets {
+		if t := subs[m.tv]; knownNullable(t) && !nullable.Contains(m.tv) {
+			open[m.tv] = NonNull(t)
+		}
+	}
+	// saysNull reports whether m says that its variable may be null.
+	saysNull := func(m varMet) bool {
+		if m.nonNull || m.nullable {
+			return false
+		}
+		if tv, isVar := m.t.(TypeVariable); isVar && !tv.IsRigid() {
+			_, isOpen := open[tv]
+			return !isOpen && knownNullable(subs[tv])
+		}
+		return m.t == nil || mayBeNull(m.t)
+	}
+	// One that turns out to be null may say so of others.
+	for said := true; said; {
+		said = false
+		for _, m := range mets {
+			if _, isOpen := open[m.tv]; isOpen && saysNull(m) {
+				delete(open, m.tv)
+				said = true
+			}
+		}
+	}
+	if len(open) == 0 {
+		return subs
+	}
+	// What else is bound may depend on them.
+	rest, err := assignable(have.Apply(open).(Type), want.Apply(open).(Type), true)
+	if err != nil {
+		return subs
+	}
+	preferred, err := open.Compose(rest)
+	if err != nil {
+		return subs
+	}
+	for tv, t := range subs {
+		if _, bound := preferred[tv]; !bound {
+			preferred[tv] = t
+		}
+	}
+	return preferred
+}
+
+// TakenAsNull returns the variables of have, a type being used as want, that are
+// found somewhere want lets a null be, or whose place there isn't known, as the
+// two don't line up. An a! opposite a T! isn't, though it binds a as the T.
+func TakenAsNull(have, want Type) TypeVarSet {
+	vars := TypeVarSet{}
+	eachVarMet(have, want, func(m varMet) {
+		if m.t == nil || mayBeNull(m.t) {
+			vars.Add(m.tv)
+		}
+	})
+	return vars
+}
+
+// mayBeNull reports whether t isn't known to be non-null.
+func mayBeNull(t Type) bool {
+	switch prune(t).(type) {
+	case NonNullType, *FunctionType:
+		return false
+	}
+	return true
+}
+
+// knownNullable reports whether t is a possibly-null type, rather than none
+// or a variable.
+func knownNullable(t Type) bool {
+	return t != nil && mayBeNull(t) && varOf(prune(t)) < 0
 }
 
 // assignableInvariant unifies two argument lists invariantly: each pair

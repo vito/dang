@@ -148,11 +148,12 @@ func paramNamesOf(ft *hm.FunctionType) []string {
 // returns the renaming the value then needs (nil for none), for the
 // handoff's Coerce. When the relabeled value doesn't fit either, the error
 // is about the value as it is, with want made as concrete as what the two
-// agree on makes it.
-func assignableFnValue(env hm.Env, have, want hm.Type, value Node) (hm.Subs, map[string]string, error) {
+// agree on makes it. assignable is assignableForValue, or that without
+// committing (assignableForValueUncommitted).
+func assignableFnValue(env hm.Env, have, want hm.Type, value Node, assignable func(env hm.Env, have, want hm.Type, value Node) (hm.Subs, error)) (hm.Subs, map[string]string, error) {
 	relabeled, rename, ok := relabelFn(have, want)
 	if !ok {
-		subs, err := assignableForValue(env, have, want, value)
+		subs, err := assignable(env, have, want, value)
 		if err != nil {
 			if misfit := fnValueMisfit(have, want); misfit != nil {
 				return nil, nil, misfit
@@ -168,7 +169,7 @@ func assignableFnValue(env hm.Env, have, want hm.Type, value Node) (hm.Subs, map
 		return nil, nil, crossedParamError("function parameter", own[i], slot[i],
 			fmt.Sprintf("say which is which with a block, `{ %s => … }`, or a function of your own", strings.Join(slot, ", ")))
 	}
-	subs, err := assignableForValue(env, relabeled, want, value)
+	subs, err := assignable(env, relabeled, want, value)
 	if err == nil {
 		return subs, rename, nil
 	}
@@ -176,7 +177,7 @@ func assignableFnValue(env hm.Env, have, want hm.Type, value Node) (hm.Subs, map
 		return nil, nil, misfit
 	}
 	// Say what doesn't fit in the value's own terms, not the slot's names.
-	if _, ownErr := assignableForValue(env, have, want, value); ownErr != nil {
+	if _, ownErr := assignable(env, have, want, value); ownErr != nil {
 		err = ownErr
 	}
 	return nil, nil, err

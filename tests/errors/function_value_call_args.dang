@@ -1,0 +1,219 @@
+# A saved function's calls share one type, and the arguments of the call that
+# decides it are taken together, so an argument that doesn't fit is reported as
+# it is for the function itself, however they are ordered.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Cell[=a] {
+  value: a
+}
+
+append[a](xs: [a]!, x: a!): [a]! { xs + [x] }
+
+put[a](c: Cell[a]!, x: a!): Cell[a]! { c }
+
+let catCell: Cell[Cat!]! = Cell(Cat("tom"))
+
+let direct: Cell[Cat!]! { put(x: Dog("rex"), c: catCell) }
+
+let saved: Cell[Cat!]! {
+  let p = &put
+  p(catCell, Dog("rex"))
+}
+
+let savedByName: Cell[Cat!]! {
+  let p = &put
+  p(x: Dog("rex"), c: catCell)
+}
+
+# A typed list says that its elements may be null.
+let typed: Int! {
+  let add = &append
+  add(x: 3, xs: [] :: [Int]!).sum
+}
+
+# Once decided, the type stays: for another call, another name for it, and the
+# call around the one that decided it.
+let laterCall: [String!]! {
+  let add = &append
+  add(x: 1, xs: [])
+  add(x: "s", xs: [])
+}
+
+let alias: [String!]! {
+  let add = &append
+  let same = &add
+  same(x: 1, xs: [])
+  add(x: "s", xs: [])
+}
+
+let laterNull: [Int]! {
+  let add = &append
+  add(x: 1, xs: [])
+  add(x: 2, xs: [null])
+}
+
+let outerCall: [String!]! {
+  let add = &append
+  add(x: 3, xs: add([], "s"))
+}
+
+let outerCallInOrder: [String!]! {
+  let add = &append
+  add(xs: add([], "s"), x: 3)
+}
+
+# That goes for an inner call that only decides it once it is inferred again, as
+# what the other arguments make of it.
+type Bowl[=a] {
+  foods: [a]!
+  &eat(x: a): String!
+}
+
+two[a](x: a!, y: a!, rest: [a]!): [a]! { [x, y] + rest }
+
+type Shelf[a] {
+  items: [a]!
+
+  two(x: a!, y: a!, rest: [a]!): [a]! { items + [x, y] + rest }
+}
+
+let cats: Bowl[Cat!]! = Bowl([]) { cat => cat.name }
+let pets: Bowl[Pet!]! = Bowl([]) { pet => pet.name }
+
+let innerAgain: [Bowl[Pet!]!]! {
+  let f = &two
+  f(cats, pets, f(Bowl([]) { x => "a" }, Bowl([]) { x => "b" }, []))
+}
+
+let innerAgainByName: [Bowl[Pet!]!]! {
+  let f = &two
+  let bowls = f(
+    rest: f(Bowl([]) { x => "a" }, Bowl([]) { x => "b" }, []),
+    y: pets,
+    x: cats,
+  )
+  bowls
+}
+
+let innerMethodAgain: [Bowl[Pet!]!]! {
+  let shelf = Shelf([])
+  let bowls = shelf.two(
+    pets,
+    cats,
+    shelf.two(Bowl([]) { x => "a" }, Bowl([]) { x => "b" }, []),
+  )
+  bowls
+}
+
+# A block doesn't make what the arguments settled on nullable.
+pair[a](x: a!, &other: a): [a]! { [x, other] }
+
+let block: Int! {
+  let p = &pair
+  p(1) { null }.length
+}
+
+# The type expected of the call only decides what is still open: not what an
+# argument says exactly, or an earlier call did, or one in the arguments.
+cell[a](x: a!, n: Int): Cell[a]! { Cell(x) }
+
+let nonNull: Cell[Int!]! = Cell(1)
+
+let exact: Cell[Int]! {
+  let p = &put
+  p(x: 1, c: nonNull)
+}
+
+let decided: Cell[Int]! {
+  let mk = &cell
+  mk(1, null)
+  mk(1, null)
+}
+
+let inner: Cell[Int]! {
+  let mk = &cell
+  mk(1, mk(2, null).value)
+}
+
+let innerFirst: [Int]! {
+  let add = &append
+  let xs: [Int]! = add(add([], 1), 2)
+  add(xs, 3)
+}
+
+# Nor does a wider one make the function wider.
+let narrow: [Pet!]! {
+  let add = &append
+  let pets: [Pet!]! = add([], Cat("tom"))
+  add([], Dog("rex"))
+}
+
+type Exact[=a] {
+  value: a
+}
+
+type Post[=a] {
+  xs: [a]!
+
+  tell(x: a!): Cell[a!]! emits Exact[a]! {
+    emit Exact(x :: a)
+    Cell(x)
+  }
+
+  ping(x: a!): Boolean! { true }
+}
+
+# An event expected says that `a` may be null for the receiver's later uses too,
+# through any name for it.
+toldNull: Int! emits Exact[Int]! {
+  let post = Post([])
+  let c: Cell[Int!]! = post.tell(1)
+  post.xs.sum + c.value
+}
+
+toldAlias: Cell[Int!]! emits Exact[Int]! {
+  let post = Post([])
+  let same = post
+  let c: Cell[Int!]! = post.tell(1)
+  same.ping("s")
+  c
+}
+
+# But what it is covariant in it leaves to the arguments: a Table given a Cat is
+# one of Cats, though the event may be of any Pet.
+type Put[=k, +v] {
+  key: k
+  value: v
+}
+
+type Table[=k, =v] {
+  values: [v]!
+  keys: [k]!
+
+  set(key: k!, value: v!): [v]! emits Put[k, v]! {
+    emit Put(key :: k, value :: v)
+    values + [value]
+  }
+}
+
+setsAnother: Int! emits Put[String!, Pet!]! {
+  let table = Table([], [])
+  let same = table
+  table.set("k", Cat("tom"))
+  same.set("k", Dog("rex")).length
+}
+
+# A function saved outside a generic one can't take a type its caller picks.
+let kept = &append
+
+keeps[b](x: b!, xs: [b]!): Int! { kept(x: x, xs: xs).length }

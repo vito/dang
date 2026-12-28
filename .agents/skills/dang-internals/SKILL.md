@@ -561,6 +561,40 @@ parameter (`Type.declaresVariance`), which is inferred and may be invariant too.
   doesn't lose precision to a join. Arguments sharing no variable are settled
   apart (`groupArgs`), and `tighten` takes back what widening more than one
   variable needn't have lost.
+- A `T!` for an `a!` leaves open whether `a` may be null, and is bound as the
+  `T!` unless something says it may be (`hm.PreferNonNull`, applied to what each
+  argument says and whenever it is fitted). It only picks between a `T` and a
+  `T!`, never the `T`; a variable bound to another variable is left for others,
+  or for its caller, to decide. What a *declaration* promises of a bare `a`
+  beside an `a!` is a separate rule (`hm.NonNullVars`).
+- A callee may hold weak variables: a saved function's, or those of a method's
+  receiver. No argument commits those (`assignableForValueUncommitted`): they
+  are settled like the callee's flexible ones, then committed once
+  (`hm.CommitWeak`), or the first argument written would decide them. Until
+  then an argument's check isn't final, since inferring a later one may bind
+  them (`add(x: 3, xs: add([], "s"))`): `argFit.recheck` runs it again.
+- The type expected of a call pins its callee's weak variables too, but only
+  where nothing else would do (`variesIn`), and commits them with the arguments
+  (`callPin.commit`). In a position that varies it only says what may be null
+  (`callPin.nullable`, `keepNullable`): pinning there would make a saved
+  function that gave a Cat to a `[Pet!]!` one of Pets for every later call. Go
+  by where the type expected lets a null be (`hm.TakenAsNull`), not by what the
+  variable is bound to: an `a!` binds a nullable `a` to an `Int!` too. A
+  covariant handler says nothing of a weak variable, as adding one mustn't
+  change what the code it handles gives.
+- What is expected of a result may leave open whether a variable it pins may be
+  null (`Cell[Int!]` for a `Cell[a!]`) where an event says (`Exact[Int]` for an
+  `Exact[a]`), or the other way around. So `callPin.expect` only collects
+  (`callPin.open`), and `callPin.settle` prefers non-null once it has seen both.
+  An event saying what a variable left to the arguments is gets settled with
+  them (`callPin.emitFits`), not checked after. It has to fit as a whole, but only
+  says what `expect` found it to (`emitWant.said`): the `k` of a `Put[=k, +v]`,
+  not the `v`. Known gaps: a type expected as an interface or union doesn't line
+  up with the result (`hm.TakenAsNull`); a callee taking blocks keeps open
+  variables nullable, as its block is only checked once; a contravariant event
+  that takes no nulls says nothing (a `Logger[Pet!]` for a `Logger[a]` given a
+  Cat is refused); and an event an argument doesn't fit doesn't have it inferred
+  again (`reinferMisfits`), as another argument would.
 - A call's blocks come after its arguments: each is checked once, against what
   those settled on, and only decides variables that none of them did. One that
   needs a wider type is an error, with the argument to pass as one
