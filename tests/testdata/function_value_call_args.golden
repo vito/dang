@@ -1,4 +1,4 @@
-16 inference errors:
+18 inference errors:
 
 Error 1:
 [1m[31mError:[0m cannot use Dog! as Cat!: Dog is structurally compatible with Cat but Dog is not declared as an implementation; a is Cat! here, from argument "c"
@@ -79,7 +79,7 @@ Error 6:
 
 
 Error 7:
-[1m[31mError:[0m cannot use [e?]! as [Int!]!
+[1m[31mError:[0m cannot use [f?]! as [Int!]!
   [2m[34m--> errors/function_value_call_args.dang:62:17[0m
  [2m    |[0m
  [2m 60 |   let add = &append[0m
@@ -118,7 +118,7 @@ Error 9:
 
 
 Error 10:
-[1m[31mError:[0m block argument body may be null (h?), but must not be: supply a default with ??
+[1m[31mError:[0m block argument body may be null (i?), but must not be: supply a default with ??
   [2m[34m--> errors/function_value_call_args.dang:80:8[0m
  [2m    |[0m
  [2m 78 | let block: Int! {[0m
@@ -196,13 +196,39 @@ Error 15:
 
 
 Error 16:
-[1m[31mError:[0m cannot use b here: b is a type its generic function's caller picks, and this binding is declared outside that function
-  [2m[34m--> errors/function_value_call_args.dang:121:50[0m
+[1m[31mError:[0m cannot sum a list of Int: it may be null; supply a default with ??
+  [2m[34m--> errors/function_value_call_args.dang:138:3[0m
  [2m    |[0m
- [2m119 | let kept = &append[0m
- [2m120 | [0m
- [2m[34m[1m121 | [0mkeeps[b](x: b!, xs: [b]!): Int! { kept(x: x, xs: xs).length }
+ [2m136 |   let post = Post([])[0m
+ [2m137 |   let c: Cell[Int!]! = post.tell(1)[0m
+ [2m[34m[1m138 | [0m  post.xs.sum + c.value
+[2m         [31m^^^^^^^^^^^[0m
+ [2m139 | }[0m
+ [2m140 | [0m
+ [2m    |[0m
+
+
+Error 17:
+[1m[31mError:[0m cannot use String! as Int!
+  [2m[34m--> errors/function_value_call_args.dang:145:13[0m
+ [2m    |[0m
+ [2m143 |   let same = post[0m
+ [2m144 |   let c: Cell[Int!]! = post.tell(1)[0m
+ [2m[34m[1m145 | [0m  same.ping("s")
+[2m                   [31m^^^[0m
+ [2m146 |   c[0m
+ [2m147 | }[0m
+ [2m    |[0m
+
+
+Error 18:
+[1m[31mError:[0m cannot use b here: b is a type its generic function's caller picks, and this binding is declared outside that function
+  [2m[34m--> errors/function_value_call_args.dang:152:50[0m
+ [2m    |[0m
+ [2m150 | let kept = &append[0m
+ [2m151 | [0m
+ [2m[34m[1m152 | [0mkeeps[b](x: b!, xs: [b]!): Int! { kept(x: x, xs: xs).length }
 [2m                                                        [31m^^[0m
- [2m122 | [0m
+ [2m153 | [0m
  [2m    |[0m
 

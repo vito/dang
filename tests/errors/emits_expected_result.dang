@@ -1,0 +1,39 @@
+# A call has to emit what is expected of it as well as give the result that is.
+# Neither gives way where both say what a method's receiver holds, but for
+# whether that may be null, where one of them leaves it open.
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+}
+
+type Cell[=a] {
+  value: a
+}
+
+type Exact[=a] {
+  value: a
+}
+
+type Post[=a] {
+  xs: [a]!
+
+  tell(x: a!): Cell[a!]! emits Exact[a]! {
+    emit Exact(x :: a)
+    Cell(x)
+  }
+
+  same(x: a!): Cell[a]! emits Exact[a]! {
+    emit Exact(x :: a)
+    Cell(x)
+  }
+}
+
+tellsAnother: Cell[Int!]! emits Exact[String]! { Post([]).tell(1) }
+
+tellsNarrower: Cell[Pet!]! emits Exact[Cat!]! { Post([]).tell(Cat("tom")) }
+
+# Here a Cell[Int!] and an Exact[Int] each say exactly what `a` is.
+tellsBoth: Cell[Int!]! emits Exact[Int]! { Post([]).same(1) }

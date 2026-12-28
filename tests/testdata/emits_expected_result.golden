@@ -1,0 +1,39 @@
+3 inference errors:
+
+Error 1:
+[1m[31mError:[0m Post.tell emits Exact[Int!], but tellsAnother may only emit Exact[String]: handle it (`… handle { x: Exact[Int!]! => … }`), and emit a Exact[String] in its place
+  [2m[34m--> errors/emits_expected_result.dang:34:50[0m
+ [2m    |[0m
+ [2m 32 | }[0m
+ [2m 33 | [0m
+ [2m[34m[1m 34 | [0mtellsAnother: Cell[Int!]! emits Exact[String]! { Post([]).tell(1) }
+[2m                                                        [31m^^^^^^^^^^^^^^^^[0m
+ [2m 35 | [0m
+ [2m 36 | tellsNarrower: Cell[Pet!]! emits Exact[Cat!]! { Post([]).tell(Cat("tom")) }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m Post.tell emits Exact[Pet!], but tellsNarrower may only emit Exact[Cat!]: handle it (`… handle { x: Exact[Pet!]! => … }`), and emit a Exact[Cat!] in its place
+  [2m[34m--> errors/emits_expected_result.dang:36:49[0m
+ [2m    |[0m
+ [2m 34 | tellsAnother: Cell[Int!]! emits Exact[String]! { Post([]).tell(1) }[0m
+ [2m 35 | [0m
+ [2m[34m[1m 36 | [0mtellsNarrower: Cell[Pet!]! emits Exact[Cat!]! { Post([]).tell(Cat("tom")) }
+[2m                                                       [31m^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 37 | [0m
+ [2m 38 | # Here a Cell[Int!] and an Exact[Int] each say exactly what `a` is.[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m Post.same emits Exact[Int!], but tellsBoth may only emit Exact[Int]: handle it (`… handle { x: Exact[Int!]! => … }`), and emit a Exact[Int] in its place
+  [2m[34m--> errors/emits_expected_result.dang:39:44[0m
+ [2m    |[0m
+ [2m 37 | [0m
+ [2m 38 | # Here a Cell[Int!] and an Exact[Int] each say exactly what `a` is.[0m
+ [2m[34m[1m 39 | [0mtellsBoth: Cell[Int!]! emits Exact[Int]! { Post([]).same(1) }
+[2m                                                  [31m^^^^^^^^^^^^^^^^[0m
+ [2m 40 | [0m
+ [2m    |[0m
+

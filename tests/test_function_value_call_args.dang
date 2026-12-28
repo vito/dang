@@ -355,6 +355,172 @@ let told: Int! = Bus([]).put(3).xs.sum handle {
 }
 assert { told == 3 }
 
+# A result or an event that leaves open whether `a` may be null doesn't decide it
+# before one that says: `a` is an Int! only if none does.
+type Sent[=a] {
+  xs: [a]!
+}
+
+type Post[=a] {
+  xs: [a]!
+
+  tell(x: a!): Cell[a!]! emits Sent[a]! {
+    emit Sent([x])
+    Cell(x)
+  }
+
+  ask(x: a!): Cell[a!]! emits Logger[a]! {
+    emit Logger { y => "asked" }
+    Cell(x)
+  }
+
+  both(x: a!): Cell[a!]! emits Sent[a]! | Cell[a!]! {
+    emit Sent([x])
+    emit Cell(x)
+    Cell(x)
+  }
+
+  each(x: a!, &f(x: a): a): Cell[a!]! emits Sent[a]! {
+    emit Sent([f(x)])
+    Cell(x)
+  }
+
+  grow(ys: [a]!, x: a!): [a]! emits Exact[a!]! {
+    emit Exact(x)
+    ys + [x]
+  }
+
+  warn(ys: [a]!, x: a!): a! emits Logger[a]! {
+    emit Logger { y => "warned" }
+    x
+  }
+
+  logs(x: a!): Logger[a]! emits Exact[a!]! {
+    emit Exact(x)
+    Logger { y => "logged" }
+  }
+}
+
+tell[a](x: a!): Cell[a!]! emits Sent[a]! {
+  emit Sent([x])
+  Cell(x)
+}
+
+toldInt: Cell[Int!]! emits Sent[Int]! { Post([]).tell(1) }
+
+toldIntUnannotated: Cell[Int!]! emits Sent[Int]! {
+  let c = Post([]).tell(1)
+  c
+}
+
+toldIntDirectly: Cell[Int!]! emits Sent[Int]! { tell(1) }
+
+toldNonNull: Cell[Int!]! emits Sent[Int!]! { Post([]).tell(1) }
+
+toldPet: Cell[Pet!]! emits Sent[Pet]! { Post([]).tell(Cat("tom")) }
+
+toldBoth: Cell[Int!]! emits Sent[Int]! | Cell[Int!]! { Post([]).both(1) }
+
+toldBothUnannotated: Cell[Int!]! emits Sent[Int]! | Cell[Int!]! {
+  let c = Post([]).both(1)
+  c
+}
+
+toldEach: Cell[Int!]! emits Sent[Int!]! { Post([]).each(1) { v => v + 1 } }
+
+asked: Cell[Int!]! emits Logger[Int]! { Post([]).ask(1) }
+
+logs: Logger[Int]! emits Exact[Int!]! { Post([]).logs(1) }
+
+heard: [String!]! {
+  let sentLists: [[Int]!]! = []
+  let values = [
+    toldInt handle {
+      e: Sent[Int]! => sentLists += [e.xs]
+    },
+    toldIntUnannotated handle {
+      e: Sent[Int]! => sentLists += [e.xs]
+    },
+    toldIntDirectly handle {
+      e: Sent[Int]! => sentLists += [e.xs]
+    },
+    toldBoth handle {
+      e: Sent[Int]! => sentLists += [e.xs]
+      c: Cell[Int!]! => assert { c.value == 1 }
+    },
+    toldBothUnannotated handle {
+      e: Sent[Int]! => sentLists += [e.xs]
+      c: Cell[Int!]! => assert { c.value == 1 }
+    },
+    toldNonNull handle {
+      e: Sent[Int!]! => sentLists += [e.xs]
+    },
+    toldEach handle {
+      e: Sent[Int!]! => sentLists += [e.xs]
+    },
+  ]
+  assert { values.map { c => c.value + 1 }.uniq == [2] }
+  # The type of a list made in the method tells what its `a` was.
+  sentLists.map { xs =>
+    case (xs) {
+      ns: [Int!]! => "Int!"
+      ms: [Int]! => "Int"
+    }
+  }
+}
+
+assert { heard == ["Int", "Int", "Int", "Int", "Int", "Int!", "Int!"] }
+
+let toldPets = 0
+toldPet handle {
+  e: Sent[Pet]! => toldPets += 1
+}
+asked handle {
+  l: Logger[Int]! => assert { l.log(null) == "asked" }
+}
+let logsNull = logs handle {
+  e: Exact[Int!]! => assert { e.value + 1 == 2 }
+}
+assert { toldPets == 1 and logsNull.log(null) == "logged" }
+
+# Where the result only may hold nulls, the arguments still have a say, and the
+# event with them.
+mayGrow: [Int]! emits Exact[Int!]! {
+  let post = Post([])
+  let ys: [Int]! = post.grow([], 1)
+  post.grow(ys, 2)
+}
+
+growsInts: Int! emits Exact[Int!]! {
+  let post = Post([])
+  let ys: [Int]! = post.grow(x: 1, ys: [1])
+  post.xs.sum + ys.length
+}
+
+growsPets: [Pet]! emits Exact[Pet!]! {
+  let ys: [Pet]! = Post([]).grow([], Cat("tom"))
+  ys
+}
+
+let grownAll = mayGrow handle {
+  e: Exact[Int!]! => assert { e.value > 0 }
+}
+let grownLength = growsInts handle {
+  e: Exact[Int!]! => assert { e.value == 1 }
+}
+let grownNames = growsPets handle {
+  e: Exact[Pet!]! => assert { e.value.name == "tom" }
+}
+assert { grownAll.length + grownLength + grownNames.length == 5 }
+
+# A logger emitted has to take what it is expected to, whatever the arguments
+# would make of `a` alone, and they fit that too.
+warned: Int! emits Logger[Int]! { Post([]).warn(x: 1, ys: [1]) }
+
+warned handle {
+  l: Logger[Int]! => assert { l.log(null) == "warned" }
+}
+
 let last1 = &last
 let latest: [Int]! = last1([], 1)
 latest = last1(latest, 2)

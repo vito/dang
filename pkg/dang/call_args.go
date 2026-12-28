@@ -65,14 +65,18 @@ import (
 // As that type outlives the call, so does what is expected of the call's
 // result: where the arguments leave open whether such a variable may be null, a
 // result expected to hold nulls says that it may (keepNullable). After `let xs:
-// [Int]! = add([], 3)`, add takes xs.
+// [Int]! = add([], 3)`, add takes xs. What the call is expected to emit has a say
+// in such a variable as an argument does, where it isn't pinned by it
+// (callPin.emitFits).
 
 // argFit is an argument a call passes, with the type it was inferred to
 // have and its parameter's type, in the callee's own variables.
 type argFit struct {
 	// at is the place of the argument's parameter in the callee's signature.
-	at     int
-	key    string
+	at  int
+	key string
+	// value is nil for what the call is expected to emit, which is no argument
+	// but settled with them (callPin.emitFits).
 	value  Node
 	have   hm.Type
 	want   hm.Type
@@ -1015,7 +1019,7 @@ func reinferMisfits(ctx context.Context, env hm.Env, fresh hm.Fresher, fits []*a
 	// redo infers f again as a value of want, reporting whether its type
 	// changed.
 	redo := func(f *argFit, want hm.Type) bool {
-		if !concreteHint(want) || fnTypeOf(want) != nil {
+		if f.value == nil || !concreteHint(want) || fnTypeOf(want) != nil {
 			return false
 		}
 		have, err := f.value.Infer(withExpectedType(ctx, f.value, want), env, fresh)

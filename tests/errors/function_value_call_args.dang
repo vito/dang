@@ -115,6 +115,37 @@ let narrow: [Pet!]! {
   add([], Dog("rex"))
 }
 
+type Exact[=a] {
+  value: a
+}
+
+type Post[=a] {
+  xs: [a]!
+
+  tell(x: a!): Cell[a!]! emits Exact[a]! {
+    emit Exact(x :: a)
+    Cell(x)
+  }
+
+  ping(x: a!): Boolean! { true }
+}
+
+# An event expected says that `a` may be null for the receiver's later uses too,
+# through any name for it.
+toldNull: Int! emits Exact[Int]! {
+  let post = Post([])
+  let c: Cell[Int!]! = post.tell(1)
+  post.xs.sum + c.value
+}
+
+toldAlias: Cell[Int!]! emits Exact[Int]! {
+  let post = Post([])
+  let same = post
+  let c: Cell[Int!]! = post.tell(1)
+  same.ping("s")
+  c
+}
+
 # A function saved outside a generic one can't take a type its caller picks.
 let kept = &append
 

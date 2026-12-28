@@ -257,9 +257,24 @@ func (c *FunCall) inferFunctionType(ctx context.Context, env hm.Env, fresh hm.Fr
 // Cat! for a Box[Pet!]! leaves the function making boxes of Cats. The type
 // expected only says there which may be null (callPin.nullable), by letting what
 // the result holds be: an Int! or an Int for an `a!` says nothing of a.
+//
+// Where it is pinned may leave open whether it may be null too, as a
+// Cell[Int!]! does for a Cell[a!]!. It is taken as non-null only once all that
+// is expected, of the result and of what is emitted, has been seen to leave
+// that open (callPin.settle): an Exact[Int]! for an emitted Exact[a]! doesn't.
 func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) (*hm.FunctionType, *callPin) {
-	hint := &callPin{weak: hm.NewSubs(), nullable: hm.TypeVarSet{}, blocks: takesBlocks(ft)}
-	pinned := c.pinResultToExpected(ctx, ft, hint)
+	hint := &callPin{
+		weak:     hm.NewSubs(),
+		open:     hm.NewSubs(),
+		nullable: hm.TypeVarSet{},
+		given:    hm.TypeVarSet{},
+		blocks:   takesBlocks(ft),
+	}
+	base := ft
+	if pinned := c.pinResultToExpected(ctx, ft, hint); pinned != nil {
+		base = pinned
+	}
+	pin := hm.NewSubs()
 	// Where the callee's declared emits go pins their type arguments the
 	// same way: `forward(cmd)` inside a Cmd[Msg!] handler forwards a
 	// Cmd[Msg!]. But a handler doesn't change what the handled code gives:
@@ -267,12 +282,7 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) (*hm.F
 	// the call also returns is left to its arguments. So is any weak one,
 	// which is there after the call whether it returns it or not.
 	if row := ft.Emits(); row != nil {
-		base := ft
-		if pinned != nil {
-			base = pinned
-		}
 		returned := base.Ret(false).FreeTypeVar()
-		pin := hm.NewSubs()
 		for _, t := range base.Emits() {
 			t = hm.ResolveWeak(t)
 			key, ok := emitKey(t)
@@ -287,13 +297,14 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) (*hm.F
 			if err != nil {
 				continue
 			}
+			said := false
 			for _, s := range subs.Iter() {
 				if s.Tv.IsRigid() || !concreteHint(s.T) {
 					continue
 				}
 				if s.Tv.IsWeak() {
 					if co, _ := variesIn(t, s.Tv); !co {
-						hint.expect(t, want, s, pin)
+						said = hint.expect(t, want, s) || said
 					}
 					continue
 				}
@@ -302,12 +313,19 @@ func (c *FunCall) pinToExpected(ctx context.Context, ft *hm.FunctionType) (*hm.F
 				}
 				pin.Add(s.Tv, s.T)
 			}
-		}
-		if len(pin) > 0 {
-			return base.Apply(pin).(*hm.FunctionType), hint
+			if said {
+				hint.emits = append(hint.emits, emitWant{t, want})
+			}
 		}
 	}
-	return pinned, hint
+	hint.settle(pin)
+	if len(pin) > 0 {
+		base = base.Apply(pin).(*hm.FunctionType)
+	}
+	if base == ft && len(hint.emits) == 0 {
+		return nil, hint
+	}
+	return base, hint
 }
 
 // pinResultToExpected is pinToExpected for the type expected of the call's
@@ -353,8 +371,11 @@ func (c *FunCall) pinResultToExpected(ctx context.Context, ft *hm.FunctionType, 
 		case own[s.Tv]:
 			pin.Add(s.Tv, s.T)
 		case weak[s.Tv]:
-			hint.expect(ret, want, s, pin)
+			hint.expect(ret, want, s)
 		}
+	}
+	for tv, t := range hint.weak {
+		pin.Add(tv, t)
 	}
 	if len(pin) == 0 {
 		return nil
@@ -426,28 +447,107 @@ type callPin struct {
 	// nullable is the other weak variables that the type expected takes as
 	// possibly null.
 	nullable hm.TypeVarSet
+	// open is what is expected of weak variables without saying whether they may
+	// be null: an Int, for a Cell[a!] that is to be a Cell[Int!].
+	open hm.Subs
+	// given is those that something expected passes nulls to, as a Sink[Int] does
+	// for a Sink[-a]: only a nullable type takes them.
+	given hm.TypeVarSet
+	// emits is what the callee emits and what that is expected to be. Once
+	// settled, only what the arguments are to be settled with.
+	emits []emitWant
 	// blocks is that the callee takes blocks.
 	blocks bool
 }
 
+// emitWant is a type a call emits, in its callee's variables, and the type
+// expected of it.
+type emitWant struct{ emit, want hm.Type }
+
 // expect notes what s, relating t with want, the type expected of it, says of an
-// undecided weak variable of t, adding it to pin if it is to be pinned.
-func (p *callPin) expect(t, want hm.Type, s hm.Substitution, pin hm.Subs) {
+// undecided weak variable of t, and reports whether only some types of it would
+// do. The first to say what one is decides.
+func (p *callPin) expect(t, want hm.Type, s hm.Substitution) bool {
 	null := hm.TakenAsNull(t, want).Contains(s.Tv)
+	nullable := !hm.NonNull(s.T).Eq(s.T)
 	if co, contra := variesIn(t, s.Tv); co || contra {
-		if null && !hm.NonNull(s.T).Eq(s.T) {
-			p.nullable.Add(s.Tv)
+		if !null || !nullable {
+			return false
 		}
-		return
+		p.nullable.Add(s.Tv)
+		if !co {
+			p.given.Add(s.Tv)
+		}
+		return !co
 	}
-	is := s.T
-	if !null && !p.blocks {
-		// A Cell[Int!] for a Cell[a!] leaves open whether a may be null, and
-		// no block may need it to be.
-		is = hm.NonNull(is)
+	if _, said := p.weak[s.Tv]; said {
+		return true
 	}
-	p.weak.Add(s.Tv, is)
-	pin.Add(s.Tv, is)
+	is, said := p.open[s.Tv]
+	switch {
+	case said && !hm.NonNull(is).Eq(hm.NonNull(s.T)):
+		// Another type altogether: one of the two won't fit.
+	case !null && nullable:
+		p.open.Add(s.Tv, s.T)
+	default:
+		p.weak.Add(s.Tv, s.T)
+	}
+	return true
+}
+
+// settle decides whether the open variables may be null, now that all that is
+// expected of the call is known, and adds the weak variables pinned to pin.
+//
+// One is non-null, unless something passes it nulls, or a block might need it
+// to be nullable. But where the result is only allowed to hold nulls, the
+// arguments have a say (see keepNullable), so it isn't pinned. What is expected
+// of an event mentioning one that isn't is settled along with the arguments
+// instead (emitFits), unless there are blocks: what those are checked against
+// doesn't change for it.
+func (p *callPin) settle(pin hm.Subs) {
+	for tv, t := range p.open {
+		if _, said := p.weak[tv]; said {
+			continue
+		}
+		switch {
+		case p.blocks || p.given.Contains(tv):
+			p.weak.Add(tv, t)
+		case !p.nullable.Contains(tv):
+			p.weak.Add(tv, hm.NonNull(t))
+		}
+	}
+	for tv, t := range p.weak {
+		pin.Add(tv, t)
+	}
+	p.emits = slices.DeleteFunc(p.emits, func(e emitWant) bool {
+		for tv := range e.emit.FreeTypeVar() {
+			if _, pinned := p.weak[tv]; tv.Undecided() && !pinned {
+				return p.blocks
+			}
+		}
+		return true
+	})
+	for i := range p.emits {
+		p.emits[i].emit, _ = applyTouched(p.emits[i].emit, pin)
+	}
+}
+
+// emitFits returns what the call is expected to emit, where that is to be
+// settled with its arguments (see settle), as an argument after them: it says
+// what the callee's variables are as an argument's type does.
+func (p *callPin) emitFits(at int) ([]*argFit, error) {
+	var fits []*argFit
+	for _, e := range p.emits {
+		emit := hm.ResolveWeak(e.emit)
+		subs, err := hm.AssignableUncommitted(emit, e.want)
+		if err != nil {
+			return nil, err
+		}
+		fit := &argFit{at: at, have: emit, want: e.want}
+		fit.says(subs)
+		fits = append(fits, fit)
+	}
+	return fits, nil
 }
 
 // takesBlocks reports whether a call of ft may pass it blocks.
@@ -565,6 +665,11 @@ func (c *FunCall) inferCallChecked(ctx context.Context, env hm.Env, fresh hm.Fre
 			return nil, pin.fail(err)
 		}
 	}
+	emitted, err := pin.emitFits(len(argRecord.Fields))
+	if err != nil {
+		return nil, pin.fail(err)
+	}
+	fits = append(fits, emitted...)
 	keepNullable(fits, pin.nullable)
 
 	// Merging widens a variable two arguments bind differently to a common
