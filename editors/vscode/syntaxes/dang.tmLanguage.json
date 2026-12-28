@@ -179,6 +179,11 @@
           "comment": "`depth` is a keyword only in a fragment's head: `fragment F on T depth 3 {{`.",
           "match": "\\bdepth(?=\\s+[0-9]+\\s*\\{)",
           "name": "keyword.control.dang"
+        },
+        {
+          "comment": "`extend` is a keyword only before `type`: `extend type User {`.",
+          "match": "\\bextend(?=[ \\t]+type\\b)",
+          "name": "keyword.control.dang"
         }
       ]
     },

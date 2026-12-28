@@ -93,6 +93,36 @@ useDecoder(d: Decoder[Int!]!): Int! {
 
 Decoder { r => r } # test: ^K => hover: &decode(result: String!): m
 
+# an extension's member shows what it asks of the type it's on
+type Crate[a] {
+  let items: [a]!
+
+  weight: Int! { items.length }
+}
+
+extend type Crate[a: Numeric!] {
+  """
+  Adds up the crate.
+  """
+  total: a {
+    items.sum # test: ^K => hover: items: [a!]!
+  }
+
+  smallest: a? { items.min }
+
+  double: a {
+    total + total # test: ^K => hover: Adds up the crate.
+  }
+}
+
+let crate = Crate([1, 2, 3])
+
+crate.total # test: ^wwK => hover: Crate[a: Numeric!].total: Int!
+crate.total # test: ^wwK => hover: Adds up the crate.
+crate.smallest # test: ^wwK => hover: Crate[a: Numeric!].smallest: Int
+crate.weight # test: ^wwK => hover: weight: (): Int!
+Crate(["a"]) # test: ^K => hover: extend type Crate[a: Numeric!] {
+
 # unqualified imported value hover (file-local: composite reads lexical)
 serverInfo # test: K => hover: ServerInfo!
 

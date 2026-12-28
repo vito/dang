@@ -81,6 +81,10 @@ func findEnclosingEnvironments(root dang.Node, pos Position) []dang.TypeScope {
 			if typed.Inferred != nil {
 				environments = append(environments, typed.Inferred)
 			}
+		case *dang.ExtendDecl:
+			if typed.Extended() != nil {
+				environments = append(environments, typed.Extended(), typed.MemberScope())
+			}
 		case *dang.FunDecl:
 			if typed.InferredScope != nil {
 				environments = append(environments, typed.InferredScope)
