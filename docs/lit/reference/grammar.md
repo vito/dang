@@ -23,7 +23,7 @@ Expr         := Import | Decl | Reassignment | Form
 Import       := 'import' Symbol
 Reassignment := Term AssignOp Form
 Decl         := DocString? ( InterfaceDecl | UnionDecl | EnumDecl | ScalarDecl
-                           | ObjectDecl | NewConstructorDecl | FragmentDecl
+                           | ObjectDecl | ExtendDecl | NewConstructorDecl | FragmentDecl
                            | FieldDecl | DirectiveDecl )
 Form         := Return | RescueExpr | Raise | Emit | Conditional
               | Case | Break | Continue | DefaultExpr | TypeHint | Term
@@ -85,15 +85,25 @@ varies (see [#variance-marks]):
 
 ```
 TypeParamList := '[' TypeParam (Sep TypeParam)* Sep? ']'   # immediately after the name: f[a, k: Ordered](...), type Step[+s, m], and on an interface member header
-TypeParam     := ('+' | '-' | '=')? Word (':' Bound ('&' Bound)*)?   # a single lowercase letter
-Bound         := NamedType                                # Ordered or Numeric
+TypeParam     := ('+' | '-' | '=')? Word ('!' | ':' Bound ('&' Bound)*)?   # a single lowercase letter
+Bound         := NamedType '!'?                           # Ordered or Numeric
 ```
 
 > The grammar reads a parameter as a word and a bound as a type name; a
 > parameter must be one lowercase letter, and the bounds are `Ordered` and
 > `Numeric`. Only a type's, interface's or union's parameters take `+`
 > (covariant), `-` (contravariant) or `=` (invariant). How an unmarked one
-> varies is inferred.
+> varies is inferred. A `!`, alone or on any of the bounds, asks for a type that
+> isn't nullable (see [#non-null-params]).
+
+An extension takes the type's own parameters in the same form, unmarked, or a
+type for each of them (see [#extend-type] and [#conditional-members]):
+
+```
+ExtendDecl    := 'extend' 'type' Symbol ExtendArgs? Block  # 'extend' and 'type' on one line
+ExtendArgs    := '[' ExtendArg (Sep ExtendArg)* Sep? ']'   # Bag[a: Ordered!], Bag[a!], Bag[String!]
+ExtendArg     := TypeParam | Type                          # all parameters, or all types
+```
 
 Each form in use:
 
@@ -107,8 +117,12 @@ let viewer: Demo.User = null
 pick(first: a, second: a): a { first }
 opt(x: a? = null): a? { x }
 largest[a: Ordered](xs: [a!]!): a? { xs.sort(descending: true)[0] }
+adding[a: Numeric!](xs: [a]!): a { xs.sum }
 
-[grid.length, tags["fruit"]!.length, origin.x, pick(1, 2), opt(4), largest([2, 7, 3])]
+type Bag[a] { let items: [a]! }
+extend type Bag[a: Numeric!] { sum: a { items.sum } }
+
+[grid.length, tags["fruit"]!.length, origin.x, pick(1, 2), opt(4), largest([2, 7, 3]), adding([1, 2]), Bag([3, 4]).sum]
 ```
 
 ## Lexical
@@ -127,6 +141,7 @@ largest[a: Ordered](xs: [a!]!): a? { xs.sort(descending: true)[0] }
 
 - keyword tokens (each `!WordChar`-terminated): `and`, `break`, `case`, `continue`, `directive`, `else`, `enum`, `false`, `if`, `implements`, `import`, `interface`, `let`, `new`, `null`, `on`, `or`, `pub`, `raise`, `rescue`, `return`, `scalar`, `self`, `true`, `type`, `union` (`try` and `catch` are ordinary identifiers now; legacy `try`/`catch` blocks still parse but warn at type-check — see [#errors])
 - `fragment` and `depth` are keywords only in a fragment declaration (`fragment Name on Type depth 3 {{ ... }}`), and names everywhere else
+- `extend` is a keyword only right before `type`, on the same line, and a name everywhere else
 - of these, `null` and `rescue` are never identifiers (`WordToken` excludes them). Where only a name can go (`FieldId`, `KeyValue` keys, `FieldSelection`, object type keys), `rescue` is a name (`ReservedName`). Elsewhere, the rarely needed escape `$rescue` (`RawWordToken`) spells the identifier `rescue`; `dang migrate` writes it for names a newer version reserves
 - `emit`, `handle` and `emits` are keywords only in their own productions (`Emit`, `RescueExpr`, `EmitsClause`), and names everywhere else; `emit` followed by a space and a form is always an `Emit` (see [#effects])
 - `pub` is optional — the visibility keyword is parsed but no longer required; declarations are public by default (see [#fields])

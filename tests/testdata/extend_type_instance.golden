@@ -1,0 +1,104 @@
+8 inference errors:
+
+Error 1:
+[1m[31mError:[0m return type mismatch: declared Bag[Cat!]!, inferred Bag[Pet!]!: its type argument a is Pet!, which is no Cat!, and Bag is covariant in a: only Cat! or a subtype of it will do
+  [2m[34m--> errors/extend_type_instance.dang:23:20[0m
+ [2m    |[0m
+ [2m 21 | [0m
+ [2m 22 |   # Any pet, not cats.[0m
+ [2m[34m[1m 23 | [0m  cats: Bag[Cat!]! { self }
+[2m                          [31m^^^^^^^^[0m
+ [2m 24 | }[0m
+ [2m 25 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use Bag[Pet!]! as Bag[Cat!]!: its type argument a is Pet!, which is no Cat!, and Bag is covariant in a: only Cat! or a subtype of it will do
+  [2m[34m--> errors/extend_type_instance.dang:38:25[0m
+ [2m    |[0m
+ [2m 36 | [0m
+ [2m 37 | # The result is a bag of pets, however it was reached.[0m
+ [2m[34m[1m 38 | [0mlet wrong: Bag[Cat!]! = cats.adopt(Dog("rex"))
+[2m                               [31m^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 39 | let adopt = &cats.adopt[0m
+ [2m 40 | let wrongToo: Bag[Cat!]! = adopt(Dog("rex"))[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use Bag[Pet!]! as Bag[Cat!]!: its type argument a is Pet!, which is no Cat!, and Bag is covariant in a: only Cat! or a subtype of it will do
+  [2m[34m--> errors/extend_type_instance.dang:40:28[0m
+ [2m    |[0m
+ [2m 38 | let wrong: Bag[Cat!]! = cats.adopt(Dog("rex"))[0m
+ [2m 39 | let adopt = &cats.adopt[0m
+ [2m[34m[1m 40 | [0mlet wrongToo: Bag[Cat!]! = adopt(Dog("rex"))
+[2m                                  [31m^^^^^^^^^^^^^^^^^[0m
+ [2m 41 | [0m
+ [2m 42 | # Pets aren't all cats.[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m "adopt" is declared for Bag[Pet!], which Bag[a] is not: its type argument a is a, which is no Pet!, and Bag is covariant in a: only Pet! or a subtype of it will do
+  [2m[34m--> errors/extend_type_instance.dang:50:40[0m
+ [2m    |[0m
+ [2m 48 | [0m
+ [2m 49 | # An a may be any type.[0m
+ [2m[34m[1m 50 | [0madoptInto[a](b: Bag[a]!): Bag[Pet!]! { b.adopt(Dog("rex")) }
+[2m                                              [31m^^^^^^^^^^^^^^^^^^^[0m
+ [2m 51 | [0m
+ [2m 52 | type Cell[=a] {[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m "meow" is declared for Bag[Cat!], which Bag[Pet!] is not: its type argument a is Pet!, which is no Cat!, and Bag is covariant in a: only Cat! or a subtype of it will do
+  [2m[34m--> errors/extend_type_instance.dang:43:1[0m
+ [2m    |[0m
+ [2m 41 | [0m
+ [2m 42 | # Pets aren't all cats.[0m
+ [2m[34m[1m 43 | [0mpets.meow
+[2m       [31m^^^^^^^^^[0m
+ [2m 44 | [0m
+ [2m 45 | # Strings that may be null aren't strings.[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m "lengths" is declared for Bag[String!], which Bag[String] is not: its type argument a is String, which is no String!, and Bag is covariant in a: only String! or a subtype of it will do
+  [2m[34m--> errors/extend_type_instance.dang:47:1[0m
+ [2m    |[0m
+ [2m 45 | # Strings that may be null aren't strings.[0m
+ [2m 46 | let maybes: Bag[String]! = Bag(["x"])[0m
+ [2m[34m[1m 47 | [0mmaybes.lengths
+[2m       [31m^^^^^^^^^^^^^^[0m
+ [2m 48 | [0m
+ [2m 49 | # An a may be any type.[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m "name" is declared for Cell[Pet!], which Cell[Cat!] is not: its type argument a is Cat!, not Pet!, and must match exactly: Cell is invariant in a (declared =a)
+  [2m[34m--> errors/extend_type_instance.dang:61:1[0m
+ [2m    |[0m
+ [2m 59 | [0m
+ [2m 60 | let cell: Cell[Cat!]! = Cell(Cat("tom"))[0m
+ [2m[34m[1m 61 | [0mcell.name
+[2m       [31m^^^^^^^^^[0m
+ [2m 62 | [0m
+ [2m 63 | type Sink[-a] {[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m "putDog" is declared for Sink[Pet!], which Sink[Cat!] is not: its type argument a is Cat!, of which Pet! is no subtype, and Sink is contravariant in a: only Pet! or a supertype of it will do
+  [2m[34m--> errors/extend_type_instance.dang:72:1[0m
+ [2m    |[0m
+ [2m 70 | [0m
+ [2m 71 | let catSink: Sink[Cat!]! = Sink { c => c.name }[0m
+ [2m[34m[1m 72 | [0mcatSink.putDog
+[2m       [31m^^^^^^^^^^^^^^[0m
+ [2m 73 | [0m
+ [2m    |[0m
+

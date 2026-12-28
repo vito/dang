@@ -1,0 +1,3 @@
+extend type Bag[String!] {
+  lengths: [Int!]! { items.map { s => s.length } }
+}

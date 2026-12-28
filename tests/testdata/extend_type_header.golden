@@ -1,0 +1,130 @@
+10 inference errors:
+
+Error 1:
+[1m[31mError:[0m type Pair is generic: extend Pair[a, b] to add to all of its instances
+  [2m[34m--> errors/extend_type_header.dang:12:13[0m
+ [2m    |[0m
+ [2m 10 | }[0m
+ [2m 11 | [0m
+ [2m[34m[1m 12 | [0mextend type Pair { x1: Int! { 1 } }
+[2m                   [31m^^^^[0m
+ [2m 13 | extend type Pair[a] { x2: Int! { 1 } }[0m
+ [2m 14 | extend type Pair[b, a] { x3: Int! { 1 } }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m type Pair has 2 type parameters: extend Pair[a, b]
+  [2m[34m--> errors/extend_type_header.dang:13:18[0m
+ [2m    |[0m
+ [2m 11 | [0m
+ [2m 12 | extend type Pair { x1: Int! { 1 } }[0m
+ [2m[34m[1m 13 | [0mextend type Pair[a] { x2: Int! { 1 } }
+[2m                        [31m^[0m
+ [2m 14 | extend type Pair[b, a] { x3: Int! { 1 } }[0m
+ [2m 15 | extend type Pair[c, d: Ordered!] { x4: Int! { 1 } }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m b is not Pair's type parameter a: an extension names the type's own parameters, in order: extend Pair[a, b]
+  [2m[34m--> errors/extend_type_header.dang:14:18[0m
+ [2m    |[0m
+ [2m 12 | extend type Pair { x1: Int! { 1 } }[0m
+ [2m 13 | extend type Pair[a] { x2: Int! { 1 } }[0m
+ [2m[34m[1m 14 | [0mextend type Pair[b, a] { x3: Int! { 1 } }
+[2m                        [31m^[0m
+ [2m 15 | extend type Pair[c, d: Ordered!] { x4: Int! { 1 } }[0m
+ [2m 16 | extend type Pair[+a, b] { x5: Int! { 1 } }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m c is not Pair's type parameter a: an extension names the type's own parameters, in order: extend Pair[a, b]
+  [2m[34m--> errors/extend_type_header.dang:15:18[0m
+ [2m    |[0m
+ [2m 13 | extend type Pair[a] { x2: Int! { 1 } }[0m
+ [2m 14 | extend type Pair[b, a] { x3: Int! { 1 } }[0m
+ [2m[34m[1m 15 | [0mextend type Pair[c, d: Ordered!] { x4: Int! { 1 } }
+[2m                        [31m^[0m
+ [2m 16 | extend type Pair[+a, b] { x5: Int! { 1 } }[0m
+ [2m 17 | extend type Pair[a: Sized!, b] { x6: Int! { 1 } }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m an extension can't say how Pair varies in a: mark it where type Pair is declared
+  [2m[34m--> errors/extend_type_header.dang:16:18[0m
+ [2m    |[0m
+ [2m 14 | extend type Pair[b, a] { x3: Int! { 1 } }[0m
+ [2m 15 | extend type Pair[c, d: Ordered!] { x4: Int! { 1 } }[0m
+ [2m[34m[1m 16 | [0mextend type Pair[+a, b] { x5: Int! { 1 } }
+[2m                        [31m^^[0m
+ [2m 17 | extend type Pair[a: Sized!, b] { x6: Int! { 1 } }[0m
+ [2m 18 | extend type Pair[a, Int!] { x7: Int! { 1 } }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m unknown bound Sized on type parameter a: known bounds: Numeric, Ordered
+  [2m[34m--> errors/extend_type_header.dang:17:21[0m
+ [2m    |[0m
+ [2m 15 | extend type Pair[c, d: Ordered!] { x4: Int! { 1 } }[0m
+ [2m 16 | extend type Pair[+a, b] { x5: Int! { 1 } }[0m
+ [2m[34m[1m 17 | [0mextend type Pair[a: Sized!, b] { x6: Int! { 1 } }
+[2m                           [31m^^^^^[0m
+ [2m 18 | extend type Pair[a, Int!] { x7: Int! { 1 } }[0m
+ [2m 19 | extend type Pair[[a]!, [b]!] { x8: Int! { 1 } }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m Pair[a, Int!] is neither Pair[a, b] nor one instance of it: an extension takes the type's own parameters, which it may ask more of (`a: Ordered`, `a!`), or a type for each, without type variables
+  [2m[34m--> errors/extend_type_header.dang:18:18[0m
+ [2m    |[0m
+ [2m 16 | extend type Pair[+a, b] { x5: Int! { 1 } }[0m
+ [2m 17 | extend type Pair[a: Sized!, b] { x6: Int! { 1 } }[0m
+ [2m[34m[1m 18 | [0mextend type Pair[a, Int!] { x7: Int! { 1 } }
+[2m                        [31m^[0m
+ [2m 19 | extend type Pair[[a]!, [b]!] { x8: Int! { 1 } }[0m
+ [2m 20 | extend type Pair[Int!, Missing!] { x9: Int! { 1 } }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m Pair[[a]!, [b]!] is neither Pair[a, b] nor one instance of it: an extension takes the type's own parameters, which it may ask more of (`a: Ordered`, `a!`), or a type for each, without type variables
+  [2m[34m--> errors/extend_type_header.dang:19:18[0m
+ [2m    |[0m
+ [2m 17 | extend type Pair[a: Sized!, b] { x6: Int! { 1 } }[0m
+ [2m 18 | extend type Pair[a, Int!] { x7: Int! { 1 } }[0m
+ [2m[34m[1m 19 | [0mextend type Pair[[a]!, [b]!] { x8: Int! { 1 } }
+[2m                        [31m^^^^[0m
+ [2m 20 | extend type Pair[Int!, Missing!] { x9: Int! { 1 } }[0m
+ [2m 21 | extend type User[a] { x10: Int! { 1 } }[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m type "Missing" not found
+  [2m[34m--> errors/extend_type_header.dang:20:24[0m
+ [2m    |[0m
+ [2m 18 | extend type Pair[a, Int!] { x7: Int! { 1 } }[0m
+ [2m 19 | extend type Pair[[a]!, [b]!] { x8: Int! { 1 } }[0m
+ [2m[34m[1m 20 | [0mextend type Pair[Int!, Missing!] { x9: Int! { 1 } }
+[2m                              [31m^^^^^^^[0m
+ [2m 21 | extend type User[a] { x10: Int! { 1 } }[0m
+ [2m 22 | [0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m type User does not take type arguments
+  [2m[34m--> errors/extend_type_header.dang:21:18[0m
+ [2m    |[0m
+ [2m 19 | extend type Pair[[a]!, [b]!] { x8: Int! { 1 } }[0m
+ [2m 20 | extend type Pair[Int!, Missing!] { x9: Int! { 1 } }[0m
+ [2m[34m[1m 21 | [0mextend type User[a] { x10: Int! { 1 } }
+[2m                        [31m^[0m
+ [2m 22 | [0m
+ [2m    |[0m
+

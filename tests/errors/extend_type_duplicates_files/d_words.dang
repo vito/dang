@@ -1,0 +1,3 @@
+extend type Bag[Int!] {
+  lengths: [Int!]! { [] }
+}

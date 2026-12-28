@@ -74,5 +74,5 @@ func TestRenderSignatureAndSearch(t *testing.T) {
 
 	d = diagnose(t, "pub x = sortStrings([\"b\", \"a\"])\n")
 	require.Contains(t, d.Format(analysis.RenderOptions{}),
-		"\n  docs matching \"sort strings\": List.sort[a: Ordered](descending: Boolean = false): [a]!  returns a new list")
+		"\n  docs matching \"sort strings\": List[a: Ordered!].sort(descending: Boolean = false): [a]!  returns a new list")
 }

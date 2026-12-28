@@ -36,5 +36,16 @@ fragment Named on Person {{name}}
 
 let named = Person(name: "a", age: 1).{{...Named}} # test: ^fNgd => fragment ┃Named on Person {{name}}
 
+# a member an extension adds
+extend type Person {
+  greeting: String! { "hi " + name }
+
+  greetTwice: String! {
+    greeting + greeting # test: ^gd => ┃greeting: String! { "hi " + name }
+  }
+}
+
+Person("a", 1).greeting # test: ^fggd => ┃greeting: String! { "hi " + name }
+
 # cross-file: multiply(...) is declared in hover.dang
 multiply # test: ^gd => ┃multiply(x: Int!, y: Int!): Int! {

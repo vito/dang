@@ -2,6 +2,7 @@ package dang
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -12,7 +13,8 @@ import (
 // non-semantic layout are omitted. Field order follows the module's definition
 // order. A generic type's parameters are marked with how they vary, `type
 // Box[+a]`, whether or not the declaration marks them, but for one inferred
-// to be invariant: `=a` is a declaration's own.
+// to be invariant: `=a` is a declaration's own. The members only some of its
+// instances have follow, in the `extend type` of those.
 func FormatPublicTypeShape(mod *Type) string {
 	if mod == nil {
 		return ""
@@ -50,13 +52,23 @@ func FormatPublicTypeShape(mod *Type) string {
 	fields := publicShapeFields(mod)
 	if len(fields) == 0 {
 		b.WriteString(" {}")
-		return b.String()
+	} else {
+		writePublicShapeBody(&b, fields)
 	}
+	for _, ext := range publicShapeExtensions(mod) {
+		b.WriteString("\n\nextend type ")
+		b.WriteString(ext.requires)
+		writePublicShapeBody(&b, ext.fields)
+	}
+	return b.String()
+}
 
+// writePublicShapeBody writes ` { ... }`, with fields each on a line.
+func writePublicShapeBody(b *strings.Builder, fields []publicShapeField) {
 	b.WriteString(" {\n")
 	for i, field := range fields {
 		if field.docString != "" {
-			writePublicShapeDocString(&b, field.docString, "  ")
+			writePublicShapeDocString(b, field.docString, "  ")
 		}
 		b.WriteString("  ")
 		b.WriteString(field.signature)
@@ -65,7 +77,30 @@ func FormatPublicTypeShape(mod *Type) string {
 		}
 	}
 	b.WriteString("\n}")
-	return b.String()
+}
+
+// publicShapeExtension is what extensions of the same instances of a type add.
+type publicShapeExtension struct {
+	requires string
+	fields   []publicShapeField
+}
+
+// publicShapeExtensions lists the members only some instances of mod have.
+func publicShapeExtensions(mod *Type) []publicShapeExtension {
+	var exts []publicShapeExtension
+	for m := range mod.ConditionalMembers(PublicVisibility) {
+		i := slices.IndexFunc(exts, func(e publicShapeExtension) bool { return e.requires == m.Requires })
+		if i < 0 {
+			i = len(exts)
+			exts = append(exts, publicShapeExtension{requires: m.Requires})
+		}
+		docString, _ := m.Scope.GetDocString(m.Name)
+		exts[i].fields = append(exts[i].fields, publicShapeField{
+			signature: formatPublicShapeField(m.Name, m.Scheme, false),
+			docString: docString,
+		})
+	}
+	return exts
 }
 
 type publicShapeField struct {

@@ -1,0 +1,34 @@
+# A type and its extensions declare a member once: conditions don't make
+# overloads, even when no instance could satisfy both.
+type Bag[a] {
+  items: [a]!
+
+  name: String! { "bag" }
+}
+
+extend type Bag[Int!] {
+  summary: String! { "ints" }
+}
+
+extend type Bag[String!] {
+  summary: String! { "strings" }
+}
+
+extend type Bag[a: Ordered!] {
+  top: String! { "ordered" }
+}
+
+extend type Bag[a: Numeric!] {
+  top: String! { "numeric" }
+}
+
+extend type Bag[a: Numeric!] {
+  name: String! { "numbers" }
+}
+
+extend type Bag[a] {
+  items: [a]! { [] }
+}
+
+# The first is the one there is.
+Bag(["x"]).summary

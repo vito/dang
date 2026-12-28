@@ -492,6 +492,8 @@ func nodeHasDocString(node Node) bool {
 		return n.DocString != ""
 	case *ObjectDecl:
 		return n.DocString != ""
+	case *ExtendDecl:
+		return n.DocString != ""
 	case *InterfaceDecl:
 		return n.DocString != ""
 	case *UnionDecl:
@@ -713,6 +715,8 @@ func (f *Formatter) formatNode(node Node) {
 		f.formatFileBlock(n)
 	case *ObjectDecl:
 		f.formatObjectDecl(n)
+	case *ExtendDecl:
+		f.formatExtendDecl(n)
 	case *InterfaceDecl:
 		f.formatInterfaceDecl(n)
 	case *UnionDecl:
@@ -1023,6 +1027,11 @@ func (f *Formatter) isTypeDecl(node Node) bool {
 			return true
 		}
 		return f.spansLines(n)
+	case *ExtendDecl:
+		if len(n.Value.Forms) > 0 && wasMultiline(n.Value) {
+			return true
+		}
+		return f.spansLines(n)
 	case *InterfaceDecl:
 		if len(n.Value.Forms) > 0 && wasMultiline(n.Value) {
 			return true
@@ -1195,38 +1204,67 @@ func (f *Formatter) formatObjectDecl(c *ObjectDecl) {
 		}
 	}
 
-	if f.inlineDeclBody(c.Value, f.col+len(" ")) {
+	f.formatTypeBody(c.Name, c.Value, c.Loc)
+}
+
+// formatExtendDecl writes `extend type Bag[a: Ordered!] { ... }`.
+func (f *Formatter) formatExtendDecl(d *ExtendDecl) {
+	if d.DocString != "" {
+		f.formatDocString(d.DocString)
+	}
+	f.write("extend type ")
+	f.write(f.ident(d.Name.Name))
+	if len(d.List) > 0 {
+		f.write("[")
+		for i, a := range d.List {
+			if i > 0 {
+				f.write(", ")
+			}
+			if a.Param != nil {
+				f.write(a.Param.String())
+			} else {
+				f.formatTypeNode(a.Type)
+			}
+		}
+		f.write("]")
+	}
+	f.formatTypeBody(d.Name, d.Value, d.Loc)
+}
+
+// formatTypeBody writes the body of the declaration at loc of the type name.
+func (f *Formatter) formatTypeBody(name *Symbol, body *Block, loc *SourceLocation) {
+	if f.inlineDeclBody(body, f.col+len(" ")) {
 		f.write(" ")
-		f.formatBlock(c.Value)
-		if c.Loc != nil && c.Loc.End != nil {
-			f.emitTrailingComment(c.Loc.End.Line)
+		f.formatBlock(body)
+		if loc != nil && loc.End != nil {
+			f.emitTrailingComment(loc.End.Line)
 		}
 		return
 	}
 
 	f.write(" {")
 	// Emit trailing comment on the "type Foo {" line before the newline
-	if c.Name.Loc != nil {
-		f.nl(c.Name.Loc.Line)
+	if name.Loc != nil {
+		f.nl(name.Loc.Line)
 	} else {
 		f.newline()
 	}
 
 	// Format block contents with blank lines between function definitions
 	f.indented(func() {
-		f.formatDeclForms(c.Value.Forms)
+		f.formatDeclForms(body.Forms)
 
 		// Emit any remaining comments inside the body (before closing brace)
-		if c.Value.Loc != nil && c.Value.Loc.End != nil {
-			f.emitCommentsBeforeClose(c.Value.Loc.End.Line)
+		if body.Loc != nil && body.Loc.End != nil {
+			f.emitCommentsBeforeClose(body.Loc.End.Line)
 		}
 	})
 
 	f.writeIndent()
 	f.write("}")
 	// Emit trailing comment on closing brace line
-	if c.Loc != nil && c.Loc.End != nil {
-		f.emitTrailingComment(c.Loc.End.Line)
+	if loc != nil && loc.End != nil {
+		f.emitTrailingComment(loc.End.Line)
 	}
 }
 
@@ -1270,37 +1308,7 @@ func (f *Formatter) formatInterfaceDecl(i *InterfaceDecl) {
 		}
 	}
 
-	if f.inlineDeclBody(i.Value, f.col+len(" ")) {
-		f.write(" ")
-		f.formatBlock(i.Value)
-		if i.Loc != nil && i.Loc.End != nil {
-			f.emitTrailingComment(i.Loc.End.Line)
-		}
-		return
-	}
-
-	f.write(" {")
-	if i.Name.Loc != nil {
-		f.nl(i.Name.Loc.Line)
-	} else {
-		f.newline()
-	}
-
-	f.indented(func() {
-		f.formatDeclForms(i.Value.Forms)
-
-		// Emit any remaining comments inside the body (before closing brace)
-		if i.Value.Loc != nil && i.Value.Loc.End != nil {
-			f.emitCommentsBeforeClose(i.Value.Loc.End.Line)
-		}
-	})
-
-	f.writeIndent()
-	f.write("}")
-	// Emit trailing comment on closing brace line
-	if i.Loc != nil && i.Loc.End != nil {
-		f.emitTrailingComment(i.Loc.End.Line)
-	}
+	f.formatTypeBody(i.Name, i.Value, i.Loc)
 }
 
 func (f *Formatter) formatUnionDecl(u *UnionDecl) {

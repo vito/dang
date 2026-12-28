@@ -172,6 +172,8 @@ func runDangFile(ctx context.Context, t *testctx.T, client graphql.Client, dangF
 		{"Gadgets", "importgadgets"},
 		// A module failing its own check.
 		{"Broken", "importbroken"},
+		// A type declared over several files, with private members.
+		{"Bags", "importbags"},
 		// Modules each declaring a type Note.
 		{"NotesA", "importnotesa"},
 		{"NotesB", "importnotesb"},

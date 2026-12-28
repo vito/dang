@@ -1971,10 +1971,11 @@ func (f FunctionValue) MarshalJSON() ([]byte, error) {
 
 // bindLexicalSelf records scope as the place a dynamic function was referenced
 // by bare name, so that calls run against that scope's `self` (read when the
-// call happens, like any closure variable) rather than the caller's. Blocks
+// call happens, like any closure variable) rather than the caller's. selfType is
+// the type the code there has for self, or nil. Blocks
 // already close over their scope, and an already-bound value keeps its
 // original binding however far it travels.
-func (f FunctionValue) bindLexicalSelf(ctx context.Context, scope ValueScope) FunctionValue {
+func (f FunctionValue) bindLexicalSelf(ctx context.Context, scope ValueScope, selfType *Type) FunctionValue {
 	if !f.IsDynamic || f.IsBlockArg || f.SelfScope != nil {
 		return f
 	}
@@ -1982,7 +1983,10 @@ func (f FunctionValue) bindLexicalSelf(ctx context.Context, scope ValueScope) Fu
 		// A sibling sees self at this call's type, just like self.method.
 		// Capture that view here, before a reference can escape.
 		if mod, ok := unwrapNonNull(self.Type()).(*Type); ok && mod.IsGeneric() && !f.Nested {
-			f = f.withReceiverType(ctx, mod.selfInstance(), self)
+			if selfType == nil || selfType.Origin() != mod {
+				selfType = mod.selfInstance()
+			}
+			f = f.withReceiverType(ctx, selfType, self)
 		}
 		f.SelfScope = scope
 	}
@@ -3546,13 +3550,37 @@ type ConstructorFunction struct {
 	BlockField      *FieldDecl // the field the block is, if the constructor is the implicit one
 	ObjectType      *Type
 	FnType          *hm.FunctionType
-	ObjectBodyForms []Node // Field declarations to evaluate (excluding NewConstructorDecl)
+	// ObjectBodyForms are what makes an object of the type, evaluated in a
+	// scope of the object over Closure: the declarations of its body, without
+	// NewConstructorDecl, and those of its extensions, which keep the scope of
+	// their own file (see MemberScope). An embedder evaluates them to rebuild an
+	// object from its stored fields. Those every object of the type has are
+	// each a *FieldDecl.
+	ObjectBodyForms []Node
 	NewBody         *Block // Explicit new() body, if present
+
+	// extensions are the type's, whose members are among ObjectBodyForms. A
+	// constructor with only these is what they left for the type's declaration
+	// to complete.
+	extensions []extensionMembers
 
 	// view is what the checked steps a generic type's constructor has been
 	// through make of its signature's variables, as for a function (see
 	// fnView): the type arguments of the objects it builds.
 	view *fnView
+}
+
+// MemberScope returns the scope the type's member called name is declared in:
+// Closure, or that of the file whose extension of the type adds it. A file's
+// imports are its own, so this is the scope to evaluate the arguments of the
+// member's directives in (see also DeclarationScope).
+func (c *ConstructorFunction) MemberScope(name string) ValueScope {
+	for _, members := range c.extensions {
+		if members.declares(name) {
+			return members.scope
+		}
+	}
+	return c.Closure
 }
 
 func (c *ConstructorFunction) Type() hm.Type {
@@ -4179,8 +4207,19 @@ func DeclareDir(ctx context.Context, dirPath string, isDebug bool) (ValueScope, 
 		fileScopes[i] = CreateOverlayValueScope(valueScope, importsScope)
 		recordDeclarationScopes(valueScope, rest, fileScopes[i])
 	}
+	// An extension may be of a type in an earlier file.
+	for i, block := range blocks {
+		for _, form := range block.Forms {
+			if _, ok := form.(*ExtendDecl); ok {
+				if _, err := EvalNode(ctx, fileScopes[i], form); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
 	for i, block := range blocks {
 		_, rest := partitionImports(block.Forms)
+		rest = slices.DeleteFunc(rest, func(form Node) bool { return classifyForm(form) == phaseExtension })
 		if _, err := EvaluateDeclaredFormsWithPhases(ctx, rest, fileScopes[i]); err != nil {
 			return nil, err
 		}
@@ -4411,6 +4450,13 @@ func evaluateDirectory(ctx context.Context, blocks []*FileBlock, valueScope Valu
 		for _, form := range fs.classified.Constants {
 			if _, err := EvalNode(ctx, fs.scope, form); err != nil {
 				return fmt.Errorf("constant evaluation failed: %w", err)
+			}
+		}
+	}
+	for _, fs := range fileScopes {
+		for _, form := range fs.classified.Extensions {
+			if _, err := EvalNode(ctx, fs.scope, form); err != nil {
+				return fmt.Errorf("extension evaluation failed: %w", err)
 			}
 		}
 	}

@@ -273,7 +273,10 @@ func (p Plugin) stdlibModule(defs []dang.BuiltinDef, prefix, key, qualifier stri
 		// The receiver/module context (".", "Random.") is display labeling,
 		// not part of the declaration; the template renders it ahead of the
 		// highlighted code.
-		if prefix != "" {
+		if needs := d.Requires(); needs != "" {
+			// A method of only some lists says which.
+			cardPartials["Prefix"] = booklit.String(needs + ".")
+		} else if prefix != "" {
 			cardPartials["Prefix"] = booklit.String(prefix)
 		}
 		rowPartials := booklit.Partials{}

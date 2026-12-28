@@ -619,8 +619,9 @@ not a switch on lists.
   or scalar isn't handed one. Code matching any `*Type` is: test `ListElem` /
   `MapElem` (or `isCollection`) first where a list isn't meant.
 - What is intrinsic: values (`ListValue`, `MapValue`, which record the type they
-  hold, also when empty), Go methods, literals, indexing, operators and codecs,
-  and the bounds a method puts on its receiver (`boundedElems`).
+  hold, also when empty), Go methods, literals, indexing, operators and codecs.
+  What a method asks of its receiver (`MethodBuilder.requires`) isn't: it is
+  checked as an extension's is, by `requireArgs`.
 - They belong to no program, so they are `processWide`: their instances aren't
   interned on the origin, which would keep every checked program's types alive.
   `TestProcessWideGenericsRetainNoArguments` fails if they are. Compare instances with `Eq`,
@@ -632,6 +633,37 @@ not a switch on lists.
 - What a list holds says what a type variable is as a `Box`'s argument does
   (`hm.NonNullVars`), even beside an `a!`. A list result isn't pinned by the type
   expected of a call, though (`typeArgVars`): `[a]!` fits a wider list as it is.
+
+## Type extensions
+
+`extend.go` has the model of `extend type`. An `ExtendDecl` is linked to its
+type (`linkExtensions`) once a group's types are declared by name and before any
+signature is, so file and declaration order don't matter. Its members are the
+type's, in its own file's scope.
+
+- One of all the type's instances declares its members on the type, as its body
+  does. Everything that reads the type's members finds them.
+- One of some instances (`Bag[a: Ordered!]`, `Bag[Pet!]`) keeps its members on a
+  frame of their own. `SchemeOf` never finds them, so code that reads a type's
+  members without a receiver in hand (interface checks, structural fits)
+  can't take one for a member every value has. Where there is a receiver, ask
+  `conditionalMember`, which checks it; list them with
+  `Type.ConditionalMembers`.
+- Whether a receiver has a member is decided by its static type alone. A
+  requirement on a type still unknown narrows it, like a bound does.
+- An object holds all of its type's members at runtime. Nothing is checked again
+  there, so a path that reads a member without the checker having looked it up
+  on that receiver's type is a hole.
+- `ConstructorFunction.ObjectBodyForms` is all that makes an object, extensions
+  included. Dagger's SDK evaluates it to rebuild a receiver, and lists a type's
+  functions from its `*FieldDecl`s. A member from another file keeps that file's
+  scope there (`FieldDecl.home`), and conditional members are one form of another
+  kind, so as not to be listed.
+- Advice on declaring a type variable comes from `declareIt`, which keeps what its
+  declaration asks for already, `!` included.
+- `[a!]` on a type or function parameter is the same `paramRequirement`
+  (`Type.paramNonNull`). In the body the written `a` is a non-null rigid
+  variable, and `a?` its nullable form.
 
 ## Runtime type arguments (generic bodies)
 

@@ -101,6 +101,7 @@ func TestBuiltinRegistryClassifiesDefinitions(t *testing.T) {
 // it, and nothing about how a signature is written decides which that is. A
 // native signature can't be written in Dang, so this renames them in Go.
 func TestCollectionMethodReceiverVariable(t *testing.T) {
+	receiver := hm.Rigid(hm.Freshen('b'))
 	// The receiver's variable becomes a `b`, and the method's own ones `a`s.
 	renamed := func(def BuiltinDef) BuiltinDef {
 		subs := hm.NewSubs()
@@ -111,13 +112,8 @@ func TestCollectionMethodReceiverVariable(t *testing.T) {
 			}
 			subs.Add(tv, own)
 		}
-		receiver := hm.Rigid(hm.Freshen('b'))
-		for _, c := range def.receiver.Bounds() {
-			receiver = hm.Bound(receiver, c)
-		}
-		subs.Add(def.receiver, receiver)
+		subs.Add(def.ReceiverType.typeParams[0], receiver)
 
-		def.receiver = receiver
 		params := make([]ParamDef, len(def.ParamTypes))
 		for i, p := range def.ParamTypes {
 			p.Type = p.Type.Apply(subs).(hm.Type)
@@ -133,10 +129,10 @@ func TestCollectionMethodReceiverVariable(t *testing.T) {
 
 	// instantiate reads the signature for a receiver of elem, as selecting it
 	// from the collection does.
-	instantiate := func(def BuiltinDef, elem hm.Type) hm.Type {
+	instantiate := func(def BuiltinDef, param hm.TypeVariable, elem hm.Type) hm.Type {
 		sig := hm.NewScheme(nil, createFunctionTypeFromDef(def))
 		subs := hm.NewSubs()
-		subs.Add(def.receiver.Unbounded(), elem)
+		subs.Add(param, elem)
 		inst := def.ReceiverType.Instantiate([]hm.Type{elem})
 		got, _ := inst.nativeScheme(sig, subs).Type()
 		return got
@@ -147,7 +143,7 @@ func TestCollectionMethodReceiverVariable(t *testing.T) {
 		ForEachMethod(collection, func(def BuiltinDef) {
 			t.Run(collection.Named+"."+def.Name, func(t *testing.T) {
 				for tv := range createFunctionTypeFromDef(def).FreeTypeVar() {
-					if tv != def.receiver && tv.String() == param.String() {
+					if tv != param && tv.String() == param.String() {
 						t.Errorf("the signature writes a %s that isn't its receiver's", tv)
 					}
 				}
@@ -159,8 +155,8 @@ func TestCollectionMethodReceiverVariable(t *testing.T) {
 					TypeVar('b'),
 					NonNull(ListOf(TypeVar('b'))),
 				} {
-					got := instantiate(def, elem)
-					if want := instantiate(renamed(def), elem); !hm.EqIgnoringIDs(got, want) {
+					got := instantiate(def, param, elem)
+					if want := instantiate(renamed(def), receiver, elem); !hm.EqIgnoringIDs(got, want) {
 						t.Errorf("for %s: %s, but %s with its variables renamed", elem, got, want)
 					}
 					for tv := range got.FreeTypeVar() {

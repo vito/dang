@@ -358,6 +358,11 @@ type Type struct {
 	// unions a type belongs to, and memberArgs a generic union's members'
 	// arguments, in terms of the declaring type's parameters.
 	typeParams []hm.TypeVariable
+	// nonNullParams says which parameters stand for non-null types only (see
+	// TypeParam.requiresNonNull), nil for none: each `a` in the type's members
+	// is then the variable's non-null form, and no instance has an argument
+	// that may be null.
+	nonNullParams []bool
 	// paramOwners say whose typeParams are, for as long as the type is
 	// held (see noteRigidOwner).
 	paramOwners []*rigidOwner
@@ -372,6 +377,13 @@ type Type struct {
 	// whatever their types. They are the type's own code, so can't be
 	// assigned (see fixed_methods.go). A builtin's have no declaration.
 	methods map[string]*FunDecl
+	// extensions are the extensions of an object type (see extend.go), and
+	// conditional those of its members that only some of its instances have,
+	// by name, with the extension adding each. extends is set on the frame
+	// such members are declared in.
+	extensions  []*typeExtension
+	conditional map[string]*typeExtension
+	extends     *typeExtension
 	// blockFields are an object type's fields declared as block fields (see
 	// FieldDecl.BlockField).
 	blockFields   map[string]bool
@@ -1065,10 +1077,15 @@ const (
 	schemeFound
 	// schemePending is a declaration without a type yet (see Type.pending).
 	schemePending
+	// schemeUnmet is a member that not every instance of the type has, and
+	// the one looked up in isn't known to (see conditionalMember). At runtime
+	// the name is bound to it all the same, so no outer binding is meant.
+	schemeUnmet
 )
 
 // lookupScheme is SchemeOf, also telling a name nothing binds from one whose
-// declaration is pending, where the lookup stops.
+// declaration is pending or that names a member the receiver may lack, where the
+// lookup stops.
 func lookupScheme(env hm.Env, name string) (*hm.Scheme, schemeStatus) {
 	switch e := env.(type) {
 	case *OverlayTypeScope:
@@ -1091,6 +1108,12 @@ func lookupScheme(env hm.Env, name string) (*hm.Scheme, schemeStatus) {
 		if s, ok := e.vars[name]; ok {
 			return s, schemeFound
 		}
+		if e.extends != nil {
+			return e.extends.lookup(name)
+		}
+		if e.conditional[name] != nil {
+			return nil, schemeUnmet
+		}
 		if e.Parent != nil {
 			return lookupScheme(e.Parent, name)
 		}
@@ -1107,6 +1130,19 @@ func lookupScheme(env hm.Env, name string) (*hm.Scheme, schemeStatus) {
 func isPending(env hm.Env, name string) bool {
 	_, status := lookupScheme(env, name)
 	return status == schemePending
+}
+
+// unmetMember returns why the bare name, looked up in env, names a member of
+// self that not every value of its type has, or nil if it doesn't.
+func unmetMember(env hm.Env, name string) error {
+	if _, status := lookupScheme(env, name); status != schemeUnmet {
+		return nil
+	}
+	self, _ := unwrapNonNull(env.GetDynamicScopeType()).(*Type)
+	if _, err := conditionalMember(self, name); err != nil {
+		return err
+	}
+	return fmt.Errorf("%q is a member only some values of the type have", name)
 }
 
 func (e *Type) LocalSchemeOf(name string) (*hm.Scheme, bool) {
@@ -1213,6 +1249,10 @@ func (e *Type) LocalNamedType(name string) (TypeScope, bool) {
 	if e.origin != nil {
 		return e.origin.LocalNamedType(name)
 	}
+	if e.extends != nil {
+		// A type's extensions see the types its body declares.
+		return e.extends.origin.LocalNamedType(name)
+	}
 	t, ok := e.objects[name]
 	return t, ok
 }
@@ -1260,6 +1300,9 @@ func (e *Type) GetDocString(name string) (string, bool) {
 	if e.origin != nil {
 		return e.origin.GetDocString(name)
 	}
+	if src := e.memberSource(name); src != e {
+		return src.GetDocString(name)
+	}
 	if docString, ok := e.docStrings[name]; ok {
 		return docString, true
 	}
@@ -1280,6 +1323,9 @@ func (e *Type) SetDirectives(name string, directives []*DirectiveApplication) {
 func (e *Type) GetDirectives(name string) []*DirectiveApplication {
 	if e.origin != nil {
 		return e.origin.GetDirectives(name)
+	}
+	if src := e.memberSource(name); src != e {
+		return src.GetDirectives(name)
 	}
 	if fieldDirectives, ok := e.fieldDirectives[name]; ok {
 		return fieldDirectives
@@ -1464,6 +1510,9 @@ func (e *Type) StaticVisibility(name string) Visibility {
 func (e *Type) Visibility(name string) Visibility {
 	if e.origin != nil {
 		return e.origin.Visibility(name)
+	}
+	if src := e.memberSource(name); src != e {
+		return src.Visibility(name)
 	}
 	if v, ok := e.visibility[name]; ok {
 		return v

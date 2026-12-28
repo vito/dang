@@ -893,10 +893,15 @@ func (t NonNullTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher
 	if err != nil {
 		return nil, fmt.Errorf("NonNullType.Infer: %w", err)
 	}
-	if ntv, ok := e.(hm.NullableTypeVariable); ok {
+	switch t := e.(type) {
+	case hm.NullableTypeVariable:
 		// A generic body's `a` for a variable standing for nullable types
 		// only is its a?, whose non-null form is a!.
-		return hm.NonNullType{Type: ntv.TypeVariable}, nil
+		return hm.NonNullType{Type: t.TypeVariable}, nil
+	case hm.NonNullType:
+		// An `a` that stands for non-null types only is an a! already (see
+		// TypeParam.requiresNonNull).
+		return t, nil
 	}
 	return hm.NonNullType{Type: e}, nil
 }
@@ -941,10 +946,16 @@ func (t VariableTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 	tv := hm.NamedVar(t.Name)
 	declared, isDeclared := typeParamVars(ctx)[tv]
 	if isDeclared {
-		tv = declared
+		tv = declared.tv
 	}
 	if scoped, ok := scopedTypeVars(ctx)[tv]; ok {
+		if declared.nonNull {
+			return hm.NonNull(scoped.(hm.Type)), nil
+		}
 		return scoped, nil
+	}
+	if declared.nonNull {
+		return hm.NonNullType{Type: tv}, nil
 	}
 	if !isDeclared && len(t.Name) > 1 {
 		// Only one letter makes a variable by being written: a longer

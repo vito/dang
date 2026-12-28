@@ -38,7 +38,7 @@ mymod/
   utils.dang
 ```
 
-- a type defined in `types.dang` can be constructed/extended from `utils.dang` or `main.dang` with no import
+- a type defined in `types.dang` can be constructed from `utils.dang` or `main.dang`, or extended there (see [#extend-type]), with no import
 
 ## `dang.toml` {#dang.toml}
 

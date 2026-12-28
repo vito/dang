@@ -294,6 +294,11 @@ func memberNames(ctx context.Context, rec TypeScope) []string {
 		for _, name := range builtinMethodNames(mod) {
 			add(name)
 		}
+		for m := range mod.ConditionalMembers(PrivateVisibility) {
+			if m.Availability == MemberAvailable && checkMemberAccessible(ctx, rec, m.Name) == nil {
+				add(m.Name)
+			}
+		}
 	}
 	return names
 }

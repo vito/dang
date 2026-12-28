@@ -218,6 +218,23 @@ fullName: String! { firstName + " " + lastName }
 - A member with a type and a body but no arg list — a zero-arg function evaluated on `self` each access (no call parens). Recomputes against the current receiver.
 - A defaulted-value member (`computedField: String! = config.name + "_computed"`) is computed once at construction; a `{ body }` computed field is re-evaluated per access.
 
+### Extending a type
+```dang
+type Bag[+a] { let items: [a]! }
+
+extend type Bag[a] { count: Int! { items.length } }              # every bag
+extend type Bag[a: Numeric!] { sum: a { items.sum } }            # bags of a non-null Numeric
+extend type Bag[String!] { joined: String! { items.join(" ") } } # a Bag[String!], or what fits one
+```
+- Adds **methods and computed fields** to a type of the **same module** (`extend type User { … }` for a plain one), from any file and in any order, both at the module's top level. Never to an imported type, a GraphQL type or a built-in. Stored fields, `&` block fields, `new`, `implements`, statics and nested types belong in the original declaration.
+- The members are as if written in the original: they see its private fields, and a client sees them wherever it sees the type, whatever it imports. Names in the body resolve through the extension's own file's imports.
+- **One declaration per member name** across the type and all its extensions, even ones for disjoint instances.
+- Requirements go on the type's own parameters, under the type's own names (types.md "Non-null parameters"); the original's bounds and variance stay. In `Bag[a: Numeric!]` the body knows `a` is a non-null Numeric.
+- `Bag[Pet!]` is checked like a parameter of that type: a covariant `Bag[Cat!]!` has its members too, with their signatures as written for `Bag[Pet!]`.
+- The **static type** of the receiver decides, never what it holds: `Bag([1, null]).sum` is an error, and so is `bag.sum` in a function generic over a plain `[a]`. `&bag.sum` is held to the same.
+- Members of some instances only don't satisfy an interface the type implements.
+- In the REPL, declare a type and its extensions in the same entry.
+
 ### Equality (`==` / `!=`)
 - **Anonymous records** (`{{…}}` literals and `.{{…}}` selections) compare by **value**: equal when they have the same fields and every field is equal. `{{a: 1}} == {{a: 1}}` is `true`; `{{a: 1}} == {{a: 2}}` is `false`; records of different shapes (`{{a: 1}} == {{a: 1, b: 2}}`) don't type-check. Nested records recurse.
 - **Named-type objects** compare by **type identity, then stored fields**: equal only when both sides are the same named type *and* every data field is equal. `Rabbit("x") == Rabbit("x")` is `true`; `Rabbit("x") == Rabbit("y")` is `false`. Distinct named types (`Rabbit == Hare`), or a named object and an anonymous record, don't type-check against each other.

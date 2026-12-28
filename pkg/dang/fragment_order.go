@@ -461,6 +461,11 @@ func (o *fragmentOrder) walkHeld(ctx context.Context, i int, fn func(*Type)) {
 		if d.Inferred != nil {
 			reach(d.Inferred)
 		}
+	case *ExtendDecl:
+		if d.ext != nil {
+			reach(d.ext.origin)
+			reach(d.ext.frame)
+		}
 	}
 }
 

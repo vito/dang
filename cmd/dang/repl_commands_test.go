@@ -26,8 +26,8 @@ func TestTypeCommandShowsBounds(t *testing.T) {
 	// shows their bounds.
 	sorted := typeOf("[1].sort")
 	require.Contains(t, sorted, "Type: [Int!]!")
-	require.Contains(t, sorted, "Method: List.sort[a: Ordered](descending: Boolean = false): [a]!")
-	require.Contains(t, typeOf("[1.5].sum"), "Method: List.sum[a: Numeric]: a")
+	require.Contains(t, sorted, "Method: List[a: Ordered!].sort(descending: Boolean = false): [a]!")
+	require.Contains(t, typeOf("[1.5].sum"), "Method: List[a: Numeric!].sum: a")
 	require.NotContains(t, typeOf(`["a"].length`), "Method:")
 
 	require.NotContains(t, typeOf("[]"), "forall")

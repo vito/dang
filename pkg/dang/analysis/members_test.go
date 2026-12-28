@@ -117,12 +117,14 @@ func TestMembersOfAList(t *testing.T) {
 	require.Empty(t, dropFirst.TypeParams, "unbounded variables need no list")
 
 	sum := member(t, list, "sum")
-	require.Equal(t, "[a: Numeric]", sum.TypeParams)
-	require.Equal(t, "sum[a: Numeric]: a", sum.Signature())
-	require.Equal(t, "[a: Numeric](): a", sum.Detail())
+	require.Empty(t, sum.TypeParams)
+	require.Equal(t, "List[a: Numeric!]", sum.Requires)
+	require.Equal(t, "sum: a", sum.Signature())
+	require.Equal(t, "List[a: Numeric!].sum: a", sum.QualifiedSignature())
+	require.Equal(t, "(): a", sum.Detail())
 
 	sort := member(t, list, "sort")
-	require.Equal(t, "sort[a: Ordered](descending: Boolean = false): [a]!", sort.Signature())
+	require.Equal(t, "List[a: Ordered!].sort(descending: Boolean = false): [a]!", sort.QualifiedSignature())
 
 	sortBy := member(t, list, "sortBy")
 	require.Equal(t, "sortBy[a, k: Ordered](descending: Boolean = false) { item: a => k! }: [a]!", sortBy.Signature())
@@ -415,7 +417,7 @@ func TestMembersSerialize(t *testing.T) {
 	require.NoError(t, err)
 	var fields map[string]any
 	require.NoError(t, json.Unmarshal(out, &fields))
-	require.Equal(t, "[a: Numeric]", fields["typeParams"])
+	require.Equal(t, "List[a: Numeric!]", fields["requires"])
 	require.Equal(t, "a", fields["type"])
 }
 

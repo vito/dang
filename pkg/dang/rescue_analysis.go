@@ -631,7 +631,7 @@ func checkLazyEscapes(ctx context.Context, env hm.Env, operand Node) {
 	declared := map[string]bool{}
 	operand.Walk(func(n Node) bool {
 		switch n.(type) {
-		case *FunDecl, *NewConstructorDecl, *ObjectDecl:
+		case *FunDecl, *NewConstructorDecl, *ObjectDecl, *ExtendDecl:
 			return false
 		}
 		for _, name := range n.DeclaredSymbols() {
@@ -641,7 +641,7 @@ func checkLazyEscapes(ctx context.Context, env hm.Env, operand Node) {
 	})
 	operand.Walk(func(n Node) bool {
 		switch r := n.(type) {
-		case *FunDecl, *NewConstructorDecl, *ObjectDecl:
+		case *FunDecl, *NewConstructorDecl, *ObjectDecl, *ExtendDecl:
 			return false
 		case *Reassignment:
 			sym, ok := r.Target.(*Symbol)

@@ -623,6 +623,9 @@ func (h *langHandler) collectNestedSymbols(uri DocumentURI, node dang.Node, st *
 	case *dang.ObjectDecl:
 		// Collect symbols from object body
 		h.collectSymbols(uri, n.Value.Forms, st)
+	case *dang.ExtendDecl:
+		// Collect the members the extension adds
+		h.collectSymbols(uri, n.Value.Forms, st)
 	case *dang.FieldDecl:
 		// If the field value is a block, collect from it
 		if n.Value != nil {

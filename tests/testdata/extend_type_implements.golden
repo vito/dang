@@ -1,0 +1,11 @@
+[1m[31mError:[0m syntax error: an extension can't declare what a type implements: write `implements` where type User is declared
+  [2m[34m--> errors/extend_type_implements.dang:9:13[0m
+ [2m    |[0m
+ [2m  7 | }[0m
+ [2m  8 | [0m
+ [2m[34m[1m  9 | [0mextend type User implements Greeter {
+[2m                   [31m^^^^[0m
+ [2m 10 |   greeting: String! { "Hi, " + name }[0m
+ [2m 11 | }[0m
+ [2m    |[0m
+

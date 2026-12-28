@@ -1,0 +1,213 @@
+# `extend type` adds methods and computed fields to a type of the same module.
+
+# Of any type, in any order: this one is declared below.
+extend type User {
+  """
+  How to address them.
+  """
+  greeting: String! { prefix + name }
+
+  # A sibling extension's member, and a private one of the type's.
+  shouted: String! { greeting.toUpper + secret }
+
+  rename(to: String!): User! {
+    self.name = to
+    self
+  }
+
+  # A method taking a block.
+  with(&f(u: User!): String!): String! { f(self) }
+}
+
+type User {
+  name: String!
+
+  let secret: String! = "!"
+
+  # Its own body uses what the extensions add.
+  twice: String! { greeting + " " + greeting }
+}
+
+extend type User {
+  let prefix: String! { "Hi, " }
+}
+
+let ann = User("Ann")
+assert { ann.greeting == "Hi, Ann" }
+assert { ann.shouted == "HI, ANN!" }
+assert { ann.twice == "Hi, Ann Hi, Ann" }
+assert { ann.with { u => u.name + "?" } == "Ann?" }
+
+# Like the type's own, they change a copy.
+assert { ann.rename("Bo").greeting == "Hi, Bo" }
+assert { ann.greeting == "Hi, Ann" }
+
+# And they are selected, and referred to, like the type's own.
+assert { ann.{{name, greeting}} == {{name: "Ann", greeting: "Hi, Ann"}} }
+let greet = &ann.greeting
+assert { greet == "Hi, Ann" }
+
+# An interface the type declares may be implemented by an extension of all of
+# its values.
+interface Named {
+  label: String!
+}
+
+type Tag implements Named {
+  text: String!
+}
+
+extend type Tag {
+  label: String! { "#" + text }
+}
+
+let named: Named! = Tag("x")
+assert { named.label == "#x" }
+
+# A generic type has extensions of all of its instances, of those whose
+# argument satisfies more than the type asks, and of one instance.
+type Bag[a] {
+  let items: [a]!
+
+  # Any bag has these, so they may only use what any bag has.
+  first: a? { items[0] }
+
+  add(item: a): Bag[a]! { Bag(items + [item]) }
+}
+
+extend type Bag[a] {
+  count: Int! { items.length }
+}
+
+extend type Bag[a: Ordered!] {
+  sort: Bag[a]! { Bag(items.sort) }
+
+  min: a? { items.min }
+
+  max: a? { items.max }
+
+  # Unqualified and qualified siblings have the same receiver.
+  spread: [a?]! { [min, self.max] }
+
+  # With a variable of its own beside the receiver's.
+  maxAnd[b](other: b): {{max: a?, other: b}}! { {{max, other}} }
+}
+
+extend type Bag[a: Numeric!] {
+  sum: a { items.sum }
+
+  scaled(by: a): Bag[a]! { Bag(items.map { x => x * by }) }
+}
+
+extend type Bag[a!] {
+  # Known to hold no nulls, whatever it holds.
+  all: [a!]! { items }
+}
+
+extend type Bag[String!] {
+  lengths: [Int!]! { items.map { s => s.length } }
+
+  longest: Int { lengths.max }
+}
+
+let ints = Bag([3, 1, 2])
+assert { ints.count == 3 }
+assert { ints.sort.first == 1 }
+assert { ints.min == 1 and ints.max == 3 }
+assert { ints.spread == [1, 3] }
+assert { ints.maxAnd("x").max == 3 and ints.maxAnd("x").other == "x" }
+assert { ints.sum == 6 }
+assert { ints.scaled(2).sum == 12 }
+assert { ints.all == [3, 1, 2] }
+
+let words = Bag(["bb", "a"])
+assert { words.lengths == [2, 1] }
+assert { words.longest == 2 }
+assert { words.sort.first == "a" }
+
+# Every bag has what doesn't depend on what it holds.
+assert { Bag([User("Ann")]).count == 1 }
+assert { Bag([1, null]).count == 2 }
+
+# The type decides, not the items: an empty bag has the members too, at its own
+# type.
+let none: Bag[Float!]! = Bag([])
+assert { (none.sum + 1) / 2 == 0.5 }
+assert { none.min == null }
+assert { none.sort.count == 0 }
+let noWords: Bag[String!]! = Bag([])
+assert { noWords.lengths == [] and noWords.longest == null }
+
+# One whose type is still open is settled by the member it is asked for.
+let open = Bag([])
+let openSum = open.sum
+let settled: Bag[Float!]! = open
+assert { (openSum + 1) / 2 == 0.5 }
+
+# A bag that may be null gives null.
+let maybe: Bag[Int!] = null
+assert { maybe.sum == null }
+let some: Bag[Int!] = ints
+assert { some.sum == 6 }
+
+# Generic code has the members whose needs its own parameters meet.
+total[a: Numeric!](b: Bag[a]!): a { b.sum }
+
+totalOf[a: Numeric](b: Bag[a!]!): a! { b.sum }
+
+largest[a: Ordered!](xs: [a]!): a? { Bag(xs).max }
+
+assert { total(ints) == 6 }
+assert { (total(none) + 1) / 2 == 0.5 }
+assert { totalOf(ints) == 6 }
+assert { largest(["b", "c", "a"]) == "c" }
+
+type Holder[a: Ordered!] {
+  bag: Bag[a]!
+
+  top: a? { bag.max }
+}
+
+assert { Holder(words).top == "bb" }
+
+# References keep to the receiver they were taken from.
+let sorted = &ints.sort
+assert { sorted.first == 1 }
+let scale = &ints.scaled
+assert { scale(by: 10).sum == 60 }
+
+let sumLater(b: Bag[Int!]!): Int! {
+  let f = &b.sum
+  f
+}
+
+assert { sumLater(ints) == 6 }
+assert { [ints, Bag([4])].map { b => b.sum } == [6, 4] }
+assert { ints.{{sum, count}} == {{sum: 6, count: 3}} }
+
+# More than one parameter, each asked for on its own.
+type Pair[a, b] {
+  left: a
+  right: b
+}
+
+extend type Pair[a, b: Numeric!] {
+  half: Float! { right / 2.0 }
+}
+
+extend type Pair[a: Ordered!, b: Ordered!] {
+  before(other: Pair[a, b]!): Boolean! {
+    [left] < [other.left] or left == other.left and right < other.right
+  }
+}
+
+assert { Pair(null, 3).half == 1.5 }
+assert { Pair("a", 1).before(Pair("a", 2)) }
+assert { !Pair("b", 1).before(Pair("a", 2)) }
+
+# The parameter's name is free elsewhere, but not a reserved word: `extend` is
+# one only in front of `type`.
+let extend = 1
+assert { extend + 1 == 2 }
+
+print("extended")

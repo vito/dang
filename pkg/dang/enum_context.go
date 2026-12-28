@@ -160,6 +160,12 @@ func innermostBinding(env hm.Env, name string) (TypeScope, BindingOrigin, bool) 
 				origin, _ := e.LocalValueOrigin(name)
 				return e, origin, true
 			}
+			if e.extends != nil {
+				if frame := e.extends.declaring(name); frame != nil {
+					origin, _ := frame.LocalValueOrigin(name)
+					return frame, origin, true
+				}
+			}
 			if e.Parent == nil {
 				return nil, BindingOrigin{}, false
 			}

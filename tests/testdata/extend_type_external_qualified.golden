@@ -1,0 +1,11 @@
+[1m[31mError:[0m syntax error: cannot extend Bags.Bag, which this module doesn't declare: only the module declaring a type can add to it; write a function that takes a Bags.Bag instead
+  [2m[34m--> errors/extend_type_external_qualified.dang:3:13[0m
+ [2m    |[0m
+ [2m  1 | import Bags[0m
+ [2m  2 | [0m
+ [2m[34m[1m  3 | [0mextend type Bags.Bag[a] {
+[2m                   [31m^^^^[0m
+ [2m  4 |   second: a? { null }[0m
+ [2m  5 | }[0m
+ [2m    |[0m
+

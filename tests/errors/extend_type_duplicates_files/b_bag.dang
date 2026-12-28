@@ -1,0 +1,5 @@
+type Bag[a] {
+  items: [a]!
+
+  summary: String! { "bag" }
+}

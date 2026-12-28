@@ -402,7 +402,7 @@ func (v *varianceInference) usedByMethods(p hm.TypeVariable) bool {
 	}
 	letter := writtenName(p)
 	mentions := false
-	for _, fd := range declaredMethods(obj.bodyFormsWithoutNew()) {
+	for _, fd := range declaredMethods(obj.instanceForms()) {
 		nodes := []TypeNode{fd.Ret}
 		params := fd.Args
 		if fd.BlockParam != nil {
@@ -421,23 +421,36 @@ func (v *varianceInference) usedByMethods(p hm.TypeVariable) bool {
 // mentionsVariable reports whether the type written as n mentions the type
 // variable written as letter.
 func mentionsVariable(n TypeNode, letter string) bool {
+	return anyTypeNode(n, func(n TypeNode) bool {
+		v, ok := n.(VariableTypeNode)
+		return ok && v.Name == letter
+	})
+}
+
+// anyTypeNode reports whether match holds of n or of a type written in it.
+func anyTypeNode(n TypeNode, match func(TypeNode) bool) bool {
+	if n == nil {
+		return false
+	}
+	if match(n) {
+		return true
+	}
+	within := func(n TypeNode) bool { return anyTypeNode(n, match) }
 	switch t := n.(type) {
-	case VariableTypeNode:
-		return t.Name == letter
 	case NonNullTypeNode:
-		return mentionsVariable(t.Elem, letter)
+		return within(t.Elem)
 	case NullableTypeNode:
-		return mentionsVariable(t.Elem, letter)
+		return within(t.Elem)
 	case ListTypeNode:
-		return mentionsVariable(t.Elem, letter)
+		return within(t.Elem)
 	case *AppliedTypeNode:
-		return slices.ContainsFunc(t.Args, func(a TypeNode) bool { return mentionsVariable(a, letter) })
+		return slices.ContainsFunc(t.Args, within)
 	case ObjectTypeNode:
-		return slices.ContainsFunc(t.Fields, func(f ObjectTypeField) bool { return mentionsVariable(f.Type, letter) })
+		return slices.ContainsFunc(t.Fields, func(f ObjectTypeField) bool { return within(f.Type) })
 	case FunTypeNode:
-		return mentionsVariable(t.Ret, letter) ||
-			slices.ContainsFunc(t.Args, func(a *FieldDecl) bool { return mentionsVariable(a.Type_, letter) }) ||
-			slices.ContainsFunc(t.Emits, func(e TypeNode) bool { return mentionsVariable(e, letter) })
+		return within(t.Ret) ||
+			slices.ContainsFunc(t.Args, func(a *FieldDecl) bool { return within(a.Type_) }) ||
+			slices.ContainsFunc(t.Emits, within)
 	}
 	return false
 }
@@ -657,7 +670,7 @@ func (v *varianceInference) holdInitializers(ctx context.Context, t *Type, d *Ob
 	}
 	ctx = withLocalDecls(ctx, d.bodyFormsWithoutNew())
 	ctx = withTypeBodyEffFrame(ctx, t, t, scope)
-	ctx = withTypeBody(ctx, t, unavailableInDefaults(d.bodyFormsWithoutNew(), d.findNewConstructor() != nil))
+	ctx = withTypeBody(ctx, t, unavailableInDefaults(d.instanceForms(), d.findNewConstructor() != nil))
 	infer := func(field *FieldDecl) bool {
 		if field.Value == nil || declaresLocally(field.Value) {
 			return false
@@ -703,10 +716,8 @@ func (t *Type) variantTypeParams() string {
 	params := make([]*TypeParam, len(t.typeParams))
 	for i, tv := range t.typeParams {
 		v := hm.VarianceAt(t.variances, i)
-		params[i] = &TypeParam{Name: writtenName(tv), Variance: v, Marked: v != hm.Invariant || t.declaresVariance(i)}
-		for _, c := range tv.Bounds() {
-			params[i].Bounds = append(params[i].Bounds, &NamedTypeNode{Name: c.Name()})
-		}
+		params[i] = requiredParam(writtenName(tv), tv.Bounds(), t.paramNonNull(i))
+		params[i].Variance, params[i].Marked = v, v != hm.Invariant || t.declaresVariance(i)
 	}
 	return formatTypeParams(params)
 }

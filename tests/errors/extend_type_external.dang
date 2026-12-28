@@ -1,0 +1,49 @@
+# Only the module declaring a type adds to it. An import that could would change
+# what the type's other users see.
+import Bags
+import Test
+
+extend type Bag[a] {
+  second: a? { null }
+}
+
+extend type ServerInfo {
+  major: String! { version }
+}
+
+extend type List[a: Numeric!] {
+  mean: Float! { 0.0 }
+}
+
+extend type String {
+  shout: String! { toUpper }
+}
+
+extend type Nowhere {
+  x: Int! { 1 }
+}
+
+interface Pet {
+  name: String!
+}
+
+extend type Pet {
+  greeting: String! { "Hi, " + name }
+}
+
+enum Color { RED GREEN }
+
+extend type Color {
+  hex: String! { "#f00" }
+}
+
+type User {
+  name: String!
+}
+
+makeUser: User! {
+  extend type User {
+    greeting: String! { "Hi, " + name }
+  }
+  User("Ann")
+}

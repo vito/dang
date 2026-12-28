@@ -1,0 +1,170 @@
+13 inference errors:
+
+Error 1:
+[1m[31mError:[0m type argument String of Box: Box requires a non-null type (it is declared Box[a!]), and String may be null; write String!
+  [2m[34m--> errors/non_null_type_params.dang:14:10[0m
+ [2m    |[0m
+ [2m 12 | let maybe: String = "x"[0m
+ [2m 13 | [0m
+ [2m[34m[1m 14 | [0mlet box: Box[String]! = Box("x")
+[2m                [31m^^^^^^^^^^^[0m
+ [2m 15 | let sorted: Sorted[Int]! = Sorted([1])[0m
+ [2m 16 | Box(null)[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m type argument Int of Sorted: Sorted requires a non-null type (it is declared Sorted[a: Ordered!]), and Int may be null; write Int!
+  [2m[34m--> errors/non_null_type_params.dang:15:13[0m
+ [2m    |[0m
+ [2m 13 | [0m
+ [2m 14 | let box: Box[String]! = Box("x")[0m
+ [2m[34m[1m 15 | [0mlet sorted: Sorted[Int]! = Sorted([1])
+[2m                   [31m^^^^^^^^^^^[0m
+ [2m 16 | Box(null)[0m
+ [2m 17 | Box(maybe)[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m type argument a of Sorted: Sorted requires a non-null type (it is declared Sorted[a: Ordered!]), and a may stand for a type that isn't; declare it `[a: Ordered!]`, or write a! for its non-null form
+  [2m[34m--> errors/non_null_type_params.dang:30:32[0m
+ [2m    |[0m
+ [2m 28 | plain[a](x: a): a { identity(x) }[0m
+ [2m 29 | [0m
+ [2m[34m[1m 30 | [0mbounded[a: Ordered](xs: [a]!): Sorted[a]! { Sorted(xs) }
+[2m                                      [31m^^^^^^^^^[0m
+ [2m 31 | [0m
+ [2m 32 | type Holder[a] {[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m type argument a of Box: Box requires a non-null type (it is declared Box[a!]), and a may stand for a type that isn't; declare it `[a!]`, or write a! for its non-null form
+  [2m[34m--> errors/non_null_type_params.dang:33:8[0m
+ [2m    |[0m
+ [2m 31 | [0m
+ [2m 32 | type Holder[a] {[0m
+ [2m[34m[1m 33 | [0m  box: Box[a]!
+[2m              [31m^^^^^^[0m
+ [2m 34 | }[0m
+ [2m 35 | [0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m type argument a of Source: Source requires a non-null type (it is declared Source[a!]), and a may stand for a type that isn't; declare it `[a!]`, or write a! for its non-null form
+  [2m[34m--> errors/non_null_type_params.dang:40:25[0m
+ [2m    |[0m
+ [2m 38 | }[0m
+ [2m 39 | [0m
+ [2m[34m[1m 40 | [0mtype Once[a] implements Source[a] {
+[2m                               [31m^^^^^^[0m
+ [2m 41 |   next: a[0m
+ [2m 42 | }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m return type mismatch: declared a!, inferred a?
+  [2m[34m--> errors/non_null_type_params.dang:25:24[0m
+ [2m    |[0m
+ [2m 23 | [0m
+ [2m 24 | # A result may still be null.[0m
+ [2m[34m[1m 25 | [0mfirst[a!](xs: [a]!): a { xs[0] }
+[2m                              [31m^^^^^^^^^[0m
+ [2m 26 | [0m
+ [2m 27 | # Generic code passes on only what it is known to have.[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot use a as a!
+  [2m[34m--> errors/non_null_type_params.dang:28:30[0m
+ [2m    |[0m
+ [2m 26 | [0m
+ [2m 27 | # Generic code passes on only what it is known to have.[0m
+ [2m[34m[1m 28 | [0mplain[a](x: a): a { identity(x) }
+[2m                                    [31m^[0m
+ [2m 29 | [0m
+ [2m 30 | bounded[a: Ordered](xs: [a]!): Sorted[a]! { Sorted(xs) }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m cannot use a? as a!
+  [2m[34m--> errors/non_null_type_params.dang:16:5[0m
+ [2m    |[0m
+ [2m 14 | let box: Box[String]! = Box("x")[0m
+ [2m 15 | let sorted: Sorted[Int]! = Sorted([1])[0m
+ [2m[34m[1m 16 | [0mBox(null)
+[2m           [31m^^^^[0m
+ [2m 17 | Box(maybe)[0m
+ [2m 18 | Sorted([1, null])[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m cannot use String as a!
+  [2m[34m--> errors/non_null_type_params.dang:17:5[0m
+ [2m    |[0m
+ [2m 15 | let sorted: Sorted[Int]! = Sorted([1])[0m
+ [2m 16 | Box(null)[0m
+ [2m[34m[1m 17 | [0mBox(maybe)
+[2m           [31m^^^^^[0m
+ [2m 18 | Sorted([1, null])[0m
+ [2m 19 | identity(null)[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m cannot use [Int]! as [a!]!
+  [2m[34m--> errors/non_null_type_params.dang:18:8[0m
+ [2m    |[0m
+ [2m 16 | Box(null)[0m
+ [2m 17 | Box(maybe)[0m
+ [2m[34m[1m 18 | [0mSorted([1, null])
+[2m              [31m^^^^^^^^^[0m
+ [2m 19 | identity(null)[0m
+ [2m 20 | identity(maybe)[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m cannot use c? as a!
+  [2m[34m--> errors/non_null_type_params.dang:19:10[0m
+ [2m    |[0m
+ [2m 17 | Box(maybe)[0m
+ [2m 18 | Sorted([1, null])[0m
+ [2m[34m[1m 19 | [0midentity(null)
+[2m                [31m^^^^[0m
+ [2m 20 | identity(maybe)[0m
+ [2m 21 | let ident = &identity[0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m cannot use String as a!
+  [2m[34m--> errors/non_null_type_params.dang:20:10[0m
+ [2m    |[0m
+ [2m 18 | Sorted([1, null])[0m
+ [2m 19 | identity(null)[0m
+ [2m[34m[1m 20 | [0midentity(maybe)
+[2m                [31m^^^^^[0m
+ [2m 21 | let ident = &identity[0m
+ [2m 22 | ident(maybe)[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m cannot use String as _a!
+  [2m[34m--> errors/non_null_type_params.dang:22:7[0m
+ [2m    |[0m
+ [2m 20 | identity(maybe)[0m
+ [2m 21 | let ident = &identity[0m
+ [2m[34m[1m 22 | [0mident(maybe)
+[2m             [31m^^^^^[0m
+ [2m 23 | [0m
+ [2m 24 | # A result may still be null.[0m
+ [2m    |[0m
+

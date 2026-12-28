@@ -677,17 +677,15 @@ func registerStdlib() {
 			}, nil
 		})
 
-	// List.sort method: sort[a: Ordered](descending: Boolean = false) -> [a!]!
+	// List[a: Ordered!].sort method: sort(descending: Boolean = false) -> [a]!
 	//
 	// Stable, like sortBy: elements that compare equal keep their order.
-	// The bound on the receiver's parameter checks its elements at type-check
-	// time (see boundedElems).
 	Method(ListTypeModule, "sort").
-		receiver(orderedListVar).
+		requires(orderedConstraint).
 		Doc("returns a new list in ascending order (descending: true reverses it), keeping equal elements in their original order. Numbers sort numerically, strings and scalars by their bytes (numeric scalars numerically), false before true, enum values in declaration order, and lists and records element by element").
 		Example(`["b", "c", "a"].sort`).
 		Params("descending", BooleanType, BoolValue{Val: false}).
-		Returns(NonNull(ListOf(orderedListVar))).
+		Returns(NonNull(ListOf(listVar))).
 		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			sorted, err := sortStable(list.Elements, list.Elements, args.GetBool("descending"))
@@ -745,10 +743,9 @@ func registerStdlib() {
 			}, nil
 		})
 
-	// List.max / List.min: max[a: Ordered] -> a?
+	// List[a: Ordered!].max / min: max -> a?
 	//
-	// Bounded like sort: the elements must be orderable and non-null. An
-	// empty list has none, so the result is nullable, as find's is.
+	// An empty list has none, so the result is nullable, as find's is.
 	for _, m := range []struct {
 		name, doc, example string
 		greatest           bool
@@ -757,10 +754,10 @@ func registerStdlib() {
 		{"min", "returns the least element, ordered as sort orders them (the first of equal ones), or null for an empty list", `["b", "a", "c"].min`, false},
 	} {
 		Method(ListTypeModule, m.name).
-			receiver(orderedListVar).
+			requires(orderedConstraint).
 			Doc(m.doc).
 			Example(m.example).
-			Returns(Nullable(orderedListVar)).
+			Returns(Nullable(listVar)).
 			Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
 				list := self.(ListValue)
 				v, err := extreme(list.Elements, list.Elements, m.greatest)
@@ -837,17 +834,15 @@ func registerStdlib() {
 			}, nil
 		})
 
-	// List.sum method: sum[a: Numeric] -> a!
+	// List[a: Numeric!].sum method: sum -> a
 	//
-	// The bound on the receiver's parameter checks its elements at type-check
-	// time (see boundedElems), like sort's. An empty list's sum is the zero of
-	// its element type, which a list carries at runtime (see emptyElemType and
-	// runtime_types.go).
+	// An empty list's sum is the zero of its element type, which a list
+	// carries at runtime (see emptyElemType and runtime_types.go).
 	Method(ListTypeModule, "sum").
-		receiver(numericListVar).
+		requires(numericConstraint).
 		Doc("adds up a list of numbers (Int! or Float!); an empty list sums to the zero of its element type, 0 or 0.0").
 		Example(`[1, 2, 3, 4].sum`).
-		Returns(numericListVar).
+		Returns(listVar).
 		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			var total Value = IntValue{Val: 0}

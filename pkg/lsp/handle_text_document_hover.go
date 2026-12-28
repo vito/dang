@@ -85,11 +85,17 @@ func (h *langHandler) handleTextDocumentHover(ctx context.Context, req *jrpc2.Re
 			}
 			if env, ok := receiverType.(dang.TypeScope); ok {
 				docString := docOf(env, selectNode.Field.Name)
-				if scheme, found := env.LocalSchemeOf(selectNode.Field.Name); found {
+				scheme, found := env.LocalSchemeOf(selectNode.Field.Name)
+				if mod, ok := env.(*dang.Type); ok && !found {
+					if m, ok := mod.ConditionalMember(selectNode.Field.Name); ok {
+						scheme, found = m.Scheme, true
+					}
+				}
+				if found {
 					fieldType, _ := scheme.Type()
 					codeBlock := fmt.Sprintf("%s: %s", symbolName, dang.FormatType(fieldType))
 					// A list's or map's method shows its own signature too.
-					if sig := boundedBuiltinSignature(f, params.Position, symbolName); sig != "" {
+					if sig := boundedMethodSignature(f, params.Position, symbolName); sig != "" {
 						codeBlock += "\n\n// " + sig
 					}
 					if extra := typeDetailSuffix(fieldType); extra != "" {
@@ -105,9 +111,10 @@ func (h *langHandler) handleTextDocumentHover(ctx context.Context, req *jrpc2.Re
 	if inferredType := node.GetInferredType(); inferredType != nil {
 		codeBlock := fmt.Sprintf("%s: %s", symbolName, dang.FormatType(inferredType))
 
-		// A generic builtin's own signature shows the bounds its call
-		// instantiated away, e.g. List.sum[a: Numeric]: a.
-		if sig := boundedBuiltinSignature(f, params.Position, symbolName); sig != "" {
+		// A method's own signature shows the bounds its call instantiated
+		// away, and what it needs of its receiver, e.g.
+		// List[a: Numeric!].sum: a.
+		if sig := boundedMethodSignature(f, params.Position, symbolName); sig != "" {
 			codeBlock += "\n\n// " + sig
 		}
 
@@ -165,16 +172,16 @@ func (h *langHandler) hoverResult(f *File, pos Position, symbolName string, code
 	return h.hoverResultWithDoc(docStringForHoverSymbol(f, pos, symbolName), codeBlock)
 }
 
-// boundedBuiltinSignature returns the signature of the builtin method named
-// at pos when its type variables are bounded, qualified by its receiver
-// (List.sum[a: Numeric]: a), or "" otherwise.
-func boundedBuiltinSignature(f *File, pos Position, symbolName string) string {
+// boundedMethodSignature returns the signature of the method named at pos when
+// only some instances of its receiver have it (List[a: Numeric!].sum: a), or
+// when it is a builtin whose type variables are bounded, or "" otherwise.
+func boundedMethodSignature(f *File, pos Position, symbolName string) string {
 	sym := inspect(f, pos)
 	if sym == nil || sym.Name != symbolName || sym.Member == nil {
 		return ""
 	}
 	m := sym.Member
-	if !m.Builtin || m.TypeParams == "" {
+	if m.Requires == "" && (!m.Builtin || m.TypeParams == "") {
 		return ""
 	}
 	return m.QualifiedSignature()

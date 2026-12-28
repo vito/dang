@@ -162,7 +162,7 @@ Expr         := Import | Decl | Reassignment | Form
 Import       := 'import' Symbol
 Reassignment := Term AssignOp Form
 Decl         := DocString? ( InterfaceDecl | UnionDecl | EnumDecl | ScalarDecl
-                           | ObjectDecl | NewConstructorDecl | FieldDecl | DirectiveDecl )
+                           | ObjectDecl | ExtendDecl | NewConstructorDecl | FieldDecl | DirectiveDecl )
 Form         := Return | Raise | Conditional
               | Case | Break | Continue | DefaultExpr | TypeHint | Term
 Term         := UnaryExpr | IndexOrCall | SelectOrCall | Literal | List
@@ -176,7 +176,9 @@ ObjectType   := '{{' (ObjectTypeField Sep)* ObjectTypeField? '}}'
 TypeVariable := [a-z] ('?' !'!')?                 # single lowercase letter; a? is an a or null
 
 TypeParamList := '[' TypeParam (Sep TypeParam)* Sep? ']'  # right after a function/method name or an interface member header's: f[a, k: Ordered](...)
-TypeParam     := Word (':' NamedType ('&' NamedType)*)?   # a single lowercase letter; the bounds are Ordered and Numeric
+TypeParam     := Word ('!' | ':' Bound ('&' Bound)*)?     # a single lowercase letter; `!` asks for a non-null type
+Bound         := NamedType '!'?                           # Ordered or Numeric
+ExtendDecl    := 'extend' 'type' Symbol ('[' (TypeParam | Type) (Sep (TypeParam | Type))* ']')? Block   # `extend` is a name anywhere but before `type`
 ```
 
 Notable productions:

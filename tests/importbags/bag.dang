@@ -1,0 +1,22 @@
+# A generic type whose members are declared over the module's files, in
+# extensions before and after it (see test_extend_type_import). Its storage is
+# private: its own members read it, whichever file they are in, and importers
+# don't (see errors/extend_type_import_private).
+
+type Bag[a] {
+  let items: [a]!
+}
+
+extend type Bag[a] {
+  """
+  How many items the bag holds.
+  """
+  count: Int! { items.length }
+}
+
+# An unqualified greet is each file's own import's.
+extend type Bag[a: Ordered!] {
+  sort: Bag[a]! { Bag(items.sort) }
+
+  toList: [a]! { sort.items }
+}

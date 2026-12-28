@@ -1,0 +1,11 @@
+interface Greeter {
+  greeting: String!
+}
+
+type User {
+  name: String!
+}
+
+extend type User implements Greeter {
+  greeting: String! { "Hi, " + name }
+}

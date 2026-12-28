@@ -95,6 +95,11 @@ func enclosingScopes(root dang.Node, pos Pos) []dang.TypeScope {
 			if typed.Inferred != nil {
 				scopes = append(scopes, typed.Inferred)
 			}
+		case *dang.ExtendDecl:
+			// The type's own members, as it is laid over by the extension's.
+			if typed.Extended() != nil {
+				scopes = append(scopes, typed.Extended(), typed.MemberScope())
+			}
 		case *dang.FunDecl:
 			if typed.InferredScope != nil {
 				scopes = append(scopes, typed.InferredScope)
@@ -352,6 +357,9 @@ type lexicalScope struct {
 	// the others (a file, a type, a function's parameters) for all of it.
 	sequential bool
 	decls      []*decl
+	// typ is the type whose members the scope's code can name, whether
+	// declared in it or not: that of a type's body, or an extension's.
+	typ *dang.Type
 }
 
 type memberKey struct {
@@ -409,6 +417,7 @@ func (idx *symbolIndex) resolveSelect(s *selectRef) *decl {
 	if !ok {
 		return nil
 	}
+	typ = typ.Origin()
 	name := s.sel.Field.Name
 	if d := idx.members[memberKey{typ, name}]; d != nil {
 		return d
@@ -459,6 +468,7 @@ func (idx *symbolIndex) index(path string, file *dang.FileBlock) {
 			}
 			owned[n.Value] = true
 			s := idx.addScope(path, locRange(loc), false, n.Value.Forms)
+			s.typ = n.Inferred
 			idx.addMembers(n.Inferred, s.decls)
 			// Statics name each other in any order, and are members of the
 			// type's name.
@@ -473,6 +483,18 @@ func (idx *symbolIndex) index(path string, file *dang.FileBlock) {
 				if n.Inferred != nil {
 					idx.addMembers(n.Inferred.ExistingMetaType(), s.decls)
 				}
+			}
+		case *dang.ExtendDecl:
+			if loc == nil || n.Value == nil {
+				break
+			}
+			owned[n.Value] = true
+			s := idx.addScope(path, locRange(loc), false, n.Value.Forms)
+			s.typ = n.Extended()
+			idx.addMembers(n.Extended(), s.decls)
+			// The type it extends is named like any reference to it.
+			if n.Name.Loc != nil {
+				idx.refs = append(idx.refs, &ref{path: path, sym: n.Name, rng: nameRange(n.Name.Loc, n.Name.Name)})
 			}
 		case *dang.SelfBlockDecl:
 			if loc == nil || n.BodyBlock == nil || ownedStatics[n] {
@@ -632,7 +654,12 @@ func (idx *symbolIndex) resolve(r *ref) *decl {
 		if best != nil && !s.rng.within(best.rng) {
 			continue
 		}
-		if d := s.lookup(r.sym.Name, r.path, at); d != nil {
+		d := s.lookup(r.sym.Name, r.path, at)
+		if d == nil && s.typ != nil {
+			// Another declaration of the type's, maybe in another file.
+			d = idx.members[memberKey{s.typ, r.sym.Name}]
+		}
+		if d != nil {
 			best, found = s, d
 		}
 	}

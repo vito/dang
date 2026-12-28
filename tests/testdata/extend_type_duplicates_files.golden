@@ -1,0 +1,25 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m Bag already declares summary (b_bag.dang:4): a type and its extensions declare a member once, whatever each asks for
+  [2m[34m--> errors/extend_type_duplicates_files/a_numbers.dang:2:3[0m
+ [2m    |[0m
+ [2m  1 | extend type Bag[a: Numeric!] {[0m
+ [2m[34m[1m  2 | [0m  summary: String! { "numbers" }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  3 | }[0m
+ [2m  4 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m Bag already declares lengths (c_words.dang:2): a type and its extensions declare a member once, whatever each asks for
+  [2m[34m--> errors/extend_type_duplicates_files/d_words.dang:2:3[0m
+ [2m    |[0m
+ [2m  1 | extend type Bag[Int!] {[0m
+ [2m[34m[1m  2 | [0m  lengths: [Int!]! { [] }
+[2m         [31m^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m  3 | }[0m
+ [2m  4 | [0m
+ [2m    |[0m
+

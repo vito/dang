@@ -340,7 +340,44 @@ abs[a: Ordered & Numeric](x: a!): a! {
 {{int: abs(-3), float: abs(-2.5)}}
 ```
 
-`.sum` on lists is bounded by `Numeric` (see [#collections]).
+### Requiring a type that isn't nullable {#non-null-params}
+
+Declared `a!`, a type parameter only stands for types that aren't nullable.
+The body can then use any `a` as non-null:
+
+```dang
+identity[a!](x: a): a { x }
+
+identity("hi").length
+```
+
+```dang-failure
+identity(missing)
+```
+
+It goes with a bound as well. `[a: Ordered]` lets a caller pick an `Int`, and
+`[a: Ordered!]` only an `Int!`. What may still be null is an `a?`:
+
+```dang
+largest[a: Ordered!](xs: [a]!): a? { xs.max }
+
+[largest([2, 7, 3]), largest([] :: [Int!]!)]
+```
+
+```dang-failure
+largest([2, null])
+```
+
+This asks something of the type; it doesn't change it. A caller that has
+nulls gets rid of them first, as in `largest([2, null].compact)`, and a generic
+one needs to ask for as much of its own parameter:
+
+```dang-failure
+forward[a](x: a): a { identity(x) }
+```
+
+Where a signature declares `[a]` and writes `x: a!`, on the other hand, only
+that argument can't be null, and `a` may still be a nullable type.
 
 ## Generic types {#generic-types}
 
@@ -388,6 +425,25 @@ type Ranked[a: Ordered] {
 
 Ranked("b").above("a")
 ```
+
+So does `!`, which every instance then has to satisfy (see
+[#non-null-params]):
+
+```dang
+type Full[a!] {
+  value: a
+}
+
+Full("four").value.length
+```
+
+```dang-failure
+let half: Full[String] = null
+```
+
+A bound here limits what the type can hold at all. To leave that open and
+only offer some methods where the argument allows them, see
+[#conditional-members].
 
 A type's parameters aren't in scope in its statics (`self { … }`): a
 static's type variables are its own.
@@ -1073,6 +1129,132 @@ let unhinted: Map[Reply[Msg!]!]! = ["added": added, "silence": Silence]
 Matching stays safe: an arm can only name the argument the union has, a
 `Note[Msg!]` here, so it never takes the message for more than a `Msg!`. To have
 a `Reply[Msg!]` only hold a `Note[Msg!]`, pin `Note` as well.
+
+## Members of some instances {#conditional-members}
+
+`extend type` adds methods and computed fields to a type declared in the same
+module (see [#extend-type]). For a generic type, it can ask more of the type's
+parameters than the type does. Only the instances that satisfy it have what
+it adds:
+
+```dang
+type Bag[a] {
+  let items: [a]!
+
+  add(item: a): Bag[a]! { Bag(items + [item]) }
+}
+
+extend type Bag[a] {
+  count: Int! { items.length }
+}
+
+extend type Bag[a: Ordered!] {
+  sort: Bag[a]! { Bag(items.sort) }
+  max: a? { items.max }
+}
+
+extend type Bag[a: Numeric!] {
+  sum: a { items.sum }
+}
+
+extend type Bag[String!] {
+  lengths: [Int!]! { items.map { s => s.length } }
+}
+
+let scores = Bag([3, 1, 2])
+{{count: scores.count, max: scores.max, sum: scores.sum}}
+```
+
+```dang
+let words = Bag(["to", "be"])
+{{count: words.count, max: words.max, lengths: words.lengths}}
+```
+
+```dang-failure
+words.sum
+```
+
+An extension of `Bag[a]` is for every bag. `Bag[a: Numeric!]` names the type's
+own parameters, in order, with what it asks of each: bounds, `!`, or both. The
+`a` in its code is the bag's own, known to be what was asked. `Bag[String!]`
+is one instance (see [#instance-extensions]).
+
+The type of a value says which members it has, not what it holds. An empty bag
+of numbers has a sum, and one whose type allows null has none, whether or not
+there is a null in it:
+
+```dang
+let noScores: Bag[Float!]! = Bag([])
+noScores.sum
+```
+
+```dang-failure
+let maybeScores: Bag[Int]! = scores
+maybeScores.sum
+```
+
+Generic code has what its own parameters allow:
+
+```dang
+total[a: Numeric!](bag: Bag[a]!): a { bag.sum }
+
+total(scores)
+```
+
+```dang-failure
+totalOfAny[a](bag: Bag[a]!): a { bag.sum }
+```
+
+This is how the standard library's own methods work: `.sort`, `.min` and
+`.max` belong to a `List[a: Ordered!]`, and `.sum` to a `List[a: Numeric!]`,
+where any list has `.map` (see [#collections]).
+
+A type and its extensions declare a member once, whatever each asks for. A
+second one is an error, not an overload:
+
+```dang-failure
+type Pile[a] {
+  items: [a]!
+}
+
+extend type Pile[String!] {
+  summary: String! { items.join(", ") }
+}
+
+extend type Pile[Int!] {
+  summary: String! { `${items.length} numbers` }
+}
+```
+
+Nor does a member of some instances implement an interface, which all of the
+type's instances do.
+
+### Extending one instance {#instance-extensions}
+
+What `extend type Bag[String!]` adds is on every bag that can be used as a
+`Bag[String!]`, as if it were passed to a parameter of that type. Where the
+type is covariant (see [#declared-variance]), that takes in narrower ones. An
+`Inbox[Add!]` is an `Inbox[Msg!]`:
+
+```dang
+type Inbox[m] {
+  msgs: [m]!
+}
+
+extend type Inbox[Msg!] {
+  toggled: Inbox[Msg!]! { Inbox(msgs + [Toggle(1)]) }
+}
+
+let adds = Inbox([Add])
+[adds.toggled.msgs.length, adds.msgs.length]
+```
+
+The extension's code sees an `Inbox[Msg!]`, and that is what its signatures
+say. It added a `Toggle`, so the result is no longer an `Inbox[Add!]`:
+
+```dang-failure
+let stillAdds: Inbox[Add!]! = adds.toggled
+```
 
 ## Generic interfaces and unions {#generic-interfaces}
 

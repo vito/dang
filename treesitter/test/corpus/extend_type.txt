@@ -1,0 +1,477 @@
+================================================================================
+Extending a type
+================================================================================
+
+extend type User {
+  greeting: String! { name }
+}
+
+--------------------------------------------------------------------------------
+
+(dang
+  (decl
+    (extend_decl
+      (extend_token)
+      (type_token)
+      (extended_name
+        (symbol
+          (id
+            (word_token))))
+      (block
+        (decl
+          (field_decl
+            (type_and_block_field
+              (symbol
+                (id
+                  (word_token)))
+              (colon_token)
+              (type
+                (non_null
+                  (type
+                    (named_type
+                      (upper_id
+                        (upper_token))))
+                  (bang_token)))
+              (block
+                (symbol_or_call
+                  (auto_call_symbol
+                    (id
+                      (word_token))))))))))))
+
+================================================================================
+Extending a generic type with requirements
+================================================================================
+
+extend type Bag[a!, k: Ordered!, +v: Numeric] {
+  sum: a { items.sum }
+}
+
+--------------------------------------------------------------------------------
+
+(dang
+  (decl
+    (extend_decl
+      (extend_token)
+      (type_token)
+      (extended_name
+        (symbol
+          (id
+            (word_token))))
+      (extend_args
+        (immediate_bracket)
+        (extend_arg
+          (type
+            (non_null
+              (type
+                (type_variable))
+              (bang_token))))
+        (sep
+          (comma_token))
+        (extend_arg
+          (bounded_type_param
+            (type_variable)
+            (colon_token)
+            (type_bounds
+              (named_type
+                (upper_id
+                  (upper_token)))
+              (bang_token))))
+        (sep
+          (comma_token))
+        (extend_arg
+          (bounded_type_param
+            (variance_mark)
+            (type_variable)
+            (colon_token)
+            (type_bounds
+              (named_type
+                (upper_id
+                  (upper_token)))))))
+      (block
+        (decl
+          (field_decl
+            (type_and_block_field
+              (symbol
+                (id
+                  (word_token)))
+              (colon_token)
+              (type
+                (type_variable))
+              (block
+                (select_or_call
+                  (symbol_or_call
+                    (auto_call_symbol
+                      (id
+                        (word_token))))
+                  (dot_token)
+                  (field_id))))))))))
+
+================================================================================
+Extending one use of a generic type
+================================================================================
+
+extend type Bag[String!, [Int!]!, Lib.Pet] {
+  lengths: [Int!]! { items }
+}
+
+--------------------------------------------------------------------------------
+
+(dang
+  (decl
+    (extend_decl
+      (extend_token)
+      (type_token)
+      (extended_name
+        (symbol
+          (id
+            (word_token))))
+      (extend_args
+        (immediate_bracket)
+        (extend_arg
+          (type
+            (non_null
+              (type
+                (named_type
+                  (upper_id
+                    (upper_token))))
+              (bang_token))))
+        (sep
+          (comma_token))
+        (extend_arg
+          (type
+            (non_null
+              (type
+                (list_type
+                  (type
+                    (non_null
+                      (type
+                        (named_type
+                          (upper_id
+                            (upper_token))))
+                      (bang_token)))))
+              (bang_token))))
+        (sep
+          (comma_token))
+        (extend_arg
+          (type
+            (named_type
+              (named_type
+                (upper_id
+                  (upper_token)))
+              (dot_token)
+              (upper_id
+                (upper_token))))))
+      (block
+        (decl
+          (field_decl
+            (type_and_block_field
+              (symbol
+                (id
+                  (word_token)))
+              (colon_token)
+              (type
+                (non_null
+                  (type
+                    (list_type
+                      (type
+                        (non_null
+                          (type
+                            (named_type
+                              (upper_id
+                                (upper_token))))
+                          (bang_token)))))
+                  (bang_token)))
+              (block
+                (symbol_or_call
+                  (auto_call_symbol
+                    (id
+                      (word_token))))))))))))
+
+================================================================================
+Extend as a name
+================================================================================
+
+let extend = 1
+extend
+extend + 1
+extend(extend: 1)
+extend { 1 }
+plan.extend
+type Plan {
+  extend: Int! { 1 }
+  extend(extend: Int!): Int! { extend }
+}
+
+--------------------------------------------------------------------------------
+
+(dang
+  (decl
+    (field_decl
+      (value_only_field
+        (visibility
+          (let_token))
+        (symbol
+          (id
+            (word_token)))
+        (equal_token)
+        (literal
+          (int
+            (non_zero_decimal_digit))))))
+  (form_sep)
+  (symbol_or_call
+    (auto_call_symbol
+      (id
+        (word_token))))
+  (form_sep)
+  (default_expr
+    (rescue_expr
+      (logical_or_expr
+        (logical_and_expr
+          (equality_expr
+            (relational_expr
+              (additive_expr
+                (symbol_or_call
+                  (auto_call_symbol
+                    (id
+                      (word_token))))
+                (additive_op)
+                (literal
+                  (int
+                    (non_zero_decimal_digit))))))))))
+  (form_sep)
+  (symbol_or_call
+    (call
+      (symbol
+        (id
+          (word_token)))
+      (arg_values
+        (immediate_paren)
+        (argument
+          (key_value
+            (word_token)
+            (colon_token)
+            (literal
+              (int
+                (non_zero_decimal_digit))))))))
+  (form_sep)
+  (symbol_or_call
+    (symbol_block
+      (symbol
+        (id
+          (word_token)))
+      (block_arg
+        (literal
+          (int
+            (non_zero_decimal_digit))))))
+  (form_sep)
+  (select_or_call
+    (symbol_or_call
+      (auto_call_symbol
+        (id
+          (word_token))))
+    (dot_token)
+    (field_id))
+  (form_sep)
+  (decl
+    (object_decl
+      (type_token)
+      (symbol
+        (id
+          (word_token)))
+      (block
+        (decl
+          (field_decl
+            (type_and_block_field
+              (symbol
+                (id
+                  (word_token)))
+              (colon_token)
+              (type
+                (non_null
+                  (type
+                    (named_type
+                      (upper_id
+                        (upper_token))))
+                  (bang_token)))
+              (block
+                (literal
+                  (int
+                    (non_zero_decimal_digit)))))))
+        (form_sep)
+        (decl
+          (field_decl
+            (type_and_args_and_block_field
+              (symbol
+                (id
+                  (word_token)))
+              (arg_types
+                (immediate_paren)
+                (arg_type
+                  (arg_with_type
+                    (symbol
+                      (id
+                        (word_token)))
+                    (colon_token)
+                    (type
+                      (non_null
+                        (type
+                          (named_type
+                            (upper_id
+                              (upper_token))))
+                        (bang_token))))))
+              (colon_token)
+              (type
+                (non_null
+                  (type
+                    (named_type
+                      (upper_id
+                        (upper_token))))
+                  (bang_token)))
+              (block
+                (symbol_or_call
+                  (auto_call_symbol
+                    (id
+                      (word_token))))))))))))
+
+================================================================================
+Non-null type parameters
+================================================================================
+
+type Box[a!, +k: Ordered!] {
+  value: a
+}
+identity[a!](x: a): a { x }
+size[a!]: Int! { 1 }
+
+--------------------------------------------------------------------------------
+
+(dang
+  (decl
+    (object_decl
+      (type_token)
+      (symbol
+        (id
+          (word_token)))
+      (type_param_list
+        (immediate_bracket)
+        (type_param
+          (word_token)
+          (bang_token))
+        (sep
+          (comma_token))
+        (type_param
+          (variance_mark)
+          (word_token)
+          (colon_token)
+          (type_bounds
+            (named_type
+              (upper_id
+                (upper_token)))
+            (bang_token))))
+      (block
+        (decl
+          (field_decl
+            (type_only_field
+              (symbol
+                (id
+                  (word_token)))
+              (colon_token)
+              (type
+                (type_variable))))))))
+  (form_sep)
+  (decl
+    (field_decl
+      (type_and_args_and_block_field
+        (symbol
+          (word_token))
+        (type_param_list
+          (immediate_bracket)
+          (type_param
+            (word_token)
+            (bang_token)))
+        (arg_types
+          (immediate_paren)
+          (arg_type
+            (arg_with_type
+              (symbol
+                (id
+                  (word_token)))
+              (colon_token)
+              (type
+                (type_variable)))))
+        (colon_token)
+        (type
+          (type_variable))
+        (block
+          (symbol_or_call
+            (auto_call_symbol
+              (id
+                (word_token))))))))
+  (form_sep)
+  (decl
+    (field_decl
+      (type_and_block_field
+        (symbol
+          (word_token))
+        (type_param_list
+          (immediate_bracket)
+          (type_param
+            (word_token)
+            (bang_token)))
+        (colon_token)
+        (type
+          (non_null
+            (type
+              (named_type
+                (upper_id
+                  (upper_token))))
+            (bang_token)))
+        (block
+          (literal
+            (int
+              (non_zero_decimal_digit))))))))
+
+================================================================================
+Indexing a name with an asserted value
+================================================================================
+
+xs[a!]
+xs[a!](x: 1)
+
+--------------------------------------------------------------------------------
+
+(dang
+  (index_or_call
+    (symbol_or_call
+      (auto_call_symbol
+        (id
+          (word_token))))
+    (immediate_bracket)
+    (non_null_assert
+      (symbol_or_call
+        (auto_call_symbol
+          (id
+            (word_token))))
+      (bang_token)))
+  (form_sep)
+  (index_or_call
+    (symbol_or_call
+      (auto_call_symbol
+        (id
+          (word_token))))
+    (immediate_bracket)
+    (non_null_assert
+      (symbol_or_call
+        (auto_call_symbol
+          (id
+            (word_token))))
+      (bang_token))
+    (arg_values
+      (immediate_paren)
+      (argument
+        (key_value
+          (word_token)
+          (colon_token)
+          (literal
+            (int
+              (non_zero_decimal_digit))))))))

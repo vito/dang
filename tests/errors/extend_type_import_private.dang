@@ -1,0 +1,8 @@
+# The module's own members read its private ones in any file; importers don't.
+import Bags
+
+Bag([1, 2]).sum
+Bag([1, 2]).items
+Bag(["x"]).shout
+Bag([1, 2]).shout
+Bag(["x"]).sum

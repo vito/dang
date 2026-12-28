@@ -158,8 +158,8 @@ nums.reduce(0) { acc, x => acc + x }
 {{ints: nums.sum, floats: [0.5, 0.25].sum}}
 ```
 
-Its elements are bounded by `Numeric` (see [#type-params]), so any other list
-— even one whose numbers may be null — is a compile error:
+Only a `List[a: Numeric!]` has it (see [#conditional-members]), so on any other
+list, even one whose numbers may be null, it is a compile error:
 
 ```dang-failure
 [1, null, 3].sum
@@ -235,7 +235,8 @@ at runtime:
 ```
 
 The orderable types are the `Ordered` ones, which a function of your own can
-require too (`[a: Ordered]`, see [#type-params]); `<` and the other ordering
+require too (`[a: Ordered]`, see [#type-params]), as can the methods of a type
+of your own (see [#conditional-members]); `<` and the other ordering
 operators compare them the same way. A list whose element type isn't settled
 yet (a `reduce` accumulator starting from `[]`), or a `.sortBy` taken as a
 value (`&xs.sortBy`) and called later, is checked wherever its type is

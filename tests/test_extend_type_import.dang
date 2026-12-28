@@ -1,0 +1,25 @@
+# An imported type has the members its module's extensions add, whatever a
+# client imports: they are the type's, not the import's.
+import Bags
+
+let numbers = Bags.Bag([3, 1, 2])
+assert { numbers.sum == 6 }
+assert { numbers.count == 3 }
+assert { numbers.sort.toList == [1, 2, 3] }
+
+let words = Bag(["bb", "a"])
+assert { words.lengths.sum == 3 }
+assert { words.sort.toList == ["a", "bb"] }
+assert { words.loud == "BB A" }
+
+# Each extension's code sees the imports of its own file.
+assert { numbers.greetNumbers == "one 3" }
+assert { words.greetWords == "two 2" }
+
+# A client's generic code asks for what the extension does.
+total[a: Numeric!](bags: [Bag[a]!]!): [a]! { bags.map { b => b.sum } }
+
+assert { total([Bag([1, 2]), Bag([3])]) == [3, 3] }
+assert { total([Bag([1.5])]) == [1.5] }
+
+print(numbers.sum)

@@ -1,0 +1,21 @@
+# An extension names the type's own parameters, asking more of them, or one
+# instance.
+type Pair[a, +b] {
+  left: a
+  right: b
+}
+
+type User {
+  name: String!
+}
+
+extend type Pair { x1: Int! { 1 } }
+extend type Pair[a] { x2: Int! { 1 } }
+extend type Pair[b, a] { x3: Int! { 1 } }
+extend type Pair[c, d: Ordered!] { x4: Int! { 1 } }
+extend type Pair[+a, b] { x5: Int! { 1 } }
+extend type Pair[a: Sized!, b] { x6: Int! { 1 } }
+extend type Pair[a, Int!] { x7: Int! { 1 } }
+extend type Pair[[a]!, [b]!] { x8: Int! { 1 } }
+extend type Pair[Int!, Missing!] { x9: Int! { 1 } }
+extend type User[a] { x10: Int! { 1 } }

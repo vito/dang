@@ -1,0 +1,133 @@
+7 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot max a list of a: it is of the generic type a, which has no known order; declare it `[a: Ordered!]`
+  [2m[34m--> errors/extend_type_body.dang:7:13[0m
+ [2m    |[0m
+ [2m  5 | [0m
+ [2m  6 | extend type Bag[a] {[0m
+ [2m[34m[1m  7 | [0m  max: a? { items.max }
+[2m                   [31m^^^^^^^^^[0m
+ [2m  8 | }[0m
+ [2m  9 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot max a list of a: it is of the generic type a, which may be null; write a! for its non-null values
+  [2m[34m--> errors/extend_type_body.dang:11:13[0m
+ [2m    |[0m
+ [2m  9 | [0m
+ [2m 10 | extend type Bag[a: Ordered] {[0m
+ [2m[34m[1m 11 | [0m  top: a? { items.max }
+[2m                   [31m^^^^^^^^^[0m
+ [2m 12 | }[0m
+ [2m 13 | [0m
+ [2m    |[0m
+
+
+Error 3:
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot sum a list of a!: it is of the generic type a, which isn't known to be a number; declare it `[a: Ordered & Numeric!]`
+  [2m[34m--> errors/extend_type_body.dang:15:12[0m
+ [2m    |[0m
+ [2m 13 | [0m
+ [2m 14 | extend type Bag[a: Ordered!] {[0m
+ [2m[34m[1m 15 | [0m  sum: a { items.sum }
+[2m                  [31m^^^^^^^^^[0m
+ [2m 16 | [0m
+ [2m 17 |   min: a { items.min }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m return type mismatch: declared a!, inferred a?
+  [2m[34m--> errors/extend_type_body.dang:17:10[0m
+ [2m    |[0m
+ [2m 15 |   sum: a { items.sum }[0m
+ [2m 16 | [0m
+ [2m[34m[1m 17 | [0m  min: a { items.min }
+[2m                [31m^^^^^^^^^^^^^[0m
+ [2m 18 | [0m
+ [2m 19 |   withNull: Bag[a]! { Bag(items + [null]) }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use [a?]! as [a!]!
+  [2m[34m--> errors/extend_type_body.dang:19:27[0m
+ [2m    |[0m
+ [2m 17 |   min: a { items.min }[0m
+ [2m 18 | [0m
+ [2m[34m[1m 19 | [0m  withNull: Bag[a]! { Bag(items + [null]) }
+[2m                                 [31m^^^^^^^^^^^^^^[0m
+ [2m 20 | [0m
+ [2m 21 |   withOne: Bag[a]! { Bag(items + [1]) }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot use [Int!]! as [a!]!
+  [2m[34m--> errors/extend_type_body.dang:21:26[0m
+ [2m    |[0m
+ [2m 19 |   withNull: Bag[a]! { Bag(items + [null]) }[0m
+ [2m 20 | [0m
+ [2m[34m[1m 21 | [0m  withOne: Bag[a]! { Bag(items + [1]) }
+[2m                                [31m^^^^^^^^^^^[0m
+ [2m 22 | }[0m
+ [2m 23 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m operator greater_than is not defined for the generic type a: Numeric doesn't support it; declare it `[a: Numeric & Ordered!]` to use it
+  [2m[34m--> errors/extend_type_body.dang:26:24[0m
+ [2m    |[0m
+ [2m 24 | # What is missing is asked for beside what the declaration asks already.[0m
+ [2m 25 | extend type Bag[a: Numeric!] {[0m
+ [2m[34m[1m 26 | [0m  positive: Boolean! { items.sum > 0 }
+[2m                              [31m^^^^^^^^^[0m
+ [2m 27 | }[0m
+ [2m 28 | [0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m unary minus is not defined for the generic type a!: declare it `[a: Ordered & Numeric!]` to negate it
+  [2m[34m--> errors/extend_type_body.dang:29:33[0m
+ [2m    |[0m
+ [2m 27 | }[0m
+ [2m 28 | [0m
+ [2m[34m[1m 29 | [0mnegated[a: Ordered!](x: a): a { -x }
+[2m                                       [31m^^[0m
+ [2m 30 | [0m
+ [2m 31 | doubled[a!](x: a): a { x + x }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m operator addition is not defined for the generic type a: a type variable supports no operations; declare it `[a: Numeric!]` to use it
+  [2m[34m--> errors/extend_type_body.dang:31:24[0m
+ [2m    |[0m
+ [2m 29 | negated[a: Ordered!](x: a): a { -x }[0m
+ [2m 30 | [0m
+ [2m[34m[1m 31 | [0mdoubled[a!](x: a): a { x + x }
+[2m                              [31m^^^^^[0m
+ [2m 32 | [0m
+ [2m 33 | # The `!` of one use is not the declaration's.[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m operator addition is not defined for the generic type a: a type variable supports no operations; declare it `[a: Numeric]` to use it
+  [2m[34m--> errors/extend_type_body.dang:34:21[0m
+ [2m    |[0m
+ [2m 32 | [0m
+ [2m 33 | # The `!` of one use is not the declaration's.[0m
+ [2m[34m[1m 34 | [0monce[a](x: a!): a { x + x }
+[2m                           [31m^^^^^[0m
+ [2m 35 | [0m
+ [2m    |[0m
+

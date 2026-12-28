@@ -1,0 +1,13 @@
+import Two
+
+extend type Bag[String!] {
+  lengths: Bag[Int!]! { Bag(items.map { s => s.length }) }
+
+  # This file's greet, Two's.
+  greetWords: String! { greet + " " + toString(count) }
+
+  # Private to the module, like any `let`.
+  let shout: [String!]! { items.map { s => s.toUpper } }
+
+  loud: String! { shout.join(" ") }
+}

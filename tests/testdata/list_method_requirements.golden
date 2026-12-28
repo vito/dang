@@ -1,0 +1,130 @@
+10 inference errors:
+
+Error 1:
+[1m[31mError:[0m cannot sum a list of Int: it may be null; supply a default with ??
+  [2m[34m--> errors/list_method_requirements.dang:14:12[0m
+ [2m    |[0m
+ [2m 12 | maybes.sum[0m
+ [2m 13 | maybes.min[0m
+ [2m[34m[1m 14 | [0mlet ref = &maybes.sum
+[2m                  [31m^^^^^^^^^^[0m
+ [2m 15 | maybes.compact.sum[0m
+ [2m 16 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot sum a list of a: it is of the generic type a, which isn't known to be a number; declare it `[a: Numeric!]`
+  [2m[34m--> errors/list_method_requirements.dang:17:25[0m
+ [2m    |[0m
+ [2m 15 | maybes.compact.sum[0m
+ [2m 16 | [0m
+ [2m[34m[1m 17 | [0mplain[a](xs: [a]!): a { xs.sum }
+[2m                               [31m^^^^^^[0m
+ [2m 18 | [0m
+ [2m 19 | nullable[a: Ordered](xs: [a]!): [a]! { xs.sort }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot sort a list of a: it is of the generic type a, which may be null; write a! for its non-null values
+  [2m[34m--> errors/list_method_requirements.dang:19:40[0m
+ [2m    |[0m
+ [2m 17 | plain[a](xs: [a]!): a { xs.sum }[0m
+ [2m 18 | [0m
+ [2m[34m[1m 19 | [0mnullable[a: Ordered](xs: [a]!): [a]! { xs.sort }
+[2m                                              [31m^^^^^^^[0m
+ [2m 20 | [0m
+ [2m 21 | nonNull[a!](xs: [a]!): a? { xs.max }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot max a list of a!: it is of the generic type a, which has no known order; declare it `[a: Ordered!]`
+  [2m[34m--> errors/list_method_requirements.dang:21:29[0m
+ [2m    |[0m
+ [2m 19 | nullable[a: Ordered](xs: [a]!): [a]! { xs.sort }[0m
+ [2m 20 | [0m
+ [2m[34m[1m 21 | [0mnonNull[a!](xs: [a]!): a? { xs.max }
+[2m                                   [31m^^^^^^[0m
+ [2m 22 | [0m
+ [2m 23 | ordered[a: Ordered!](xs: [a]!): a { xs.sum }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m cannot sum a list of a!: it is of the generic type a, which isn't known to be a number; declare it `[a: Ordered & Numeric!]`
+  [2m[34m--> errors/list_method_requirements.dang:23:37[0m
+ [2m    |[0m
+ [2m 21 | nonNull[a!](xs: [a]!): a? { xs.max }[0m
+ [2m 22 | [0m
+ [2m[34m[1m 23 | [0mordered[a: Ordered!](xs: [a]!): a { xs.sum }
+[2m                                           [31m^^^^^^[0m
+ [2m 24 | [0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot sort a list of User!: it has no order; Ordered types are Int!, Float!, String!, Boolean!, enums, scalars, and lists and {{ }} records of those
+  [2m[34m--> errors/list_method_requirements.dang:7:1[0m
+ [2m    |[0m
+ [2m  5 | }[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0m[User("Ann")].sort
+[2m       [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m  8 | [User("Ann")].max[0m
+ [2m  9 | ["x"].sum[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot max a list of User!: it has no order; Ordered types are Int!, Float!, String!, Boolean!, enums, scalars, and lists and {{ }} records of those
+  [2m[34m--> errors/list_method_requirements.dang:8:1[0m
+ [2m    |[0m
+ [2m  6 | [0m
+ [2m  7 | [User("Ann")].sort[0m
+ [2m[34m[1m  8 | [0m[User("Ann")].max
+[2m       [31m^^^^^^^^^^^^^^^^^[0m
+ [2m  9 | ["x"].sum[0m
+ [2m 10 | [0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m cannot sum a list of String!: it is not a number; Numeric types are Int! and Float!
+  [2m[34m--> errors/list_method_requirements.dang:9:1[0m
+ [2m    |[0m
+ [2m  7 | [User("Ann")].sort[0m
+ [2m  8 | [User("Ann")].max[0m
+ [2m[34m[1m  9 | [0m["x"].sum
+[2m       [31m^^^^^^^^^[0m
+ [2m 10 | [0m
+ [2m 11 | let maybes: [Int]! = [1, 2][0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m cannot sum a list of Int: it may be null; supply a default with ??
+  [2m[34m--> errors/list_method_requirements.dang:12:1[0m
+ [2m    |[0m
+ [2m 10 | [0m
+ [2m 11 | let maybes: [Int]! = [1, 2][0m
+ [2m[34m[1m 12 | [0mmaybes.sum
+[2m       [31m^^^^^^^^^^[0m
+ [2m 13 | maybes.min[0m
+ [2m 14 | let ref = &maybes.sum[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m cannot min a list of Int: it may be null; supply a default with ??
+  [2m[34m--> errors/list_method_requirements.dang:13:1[0m
+ [2m    |[0m
+ [2m 11 | let maybes: [Int]! = [1, 2][0m
+ [2m 12 | maybes.sum[0m
+ [2m[34m[1m 13 | [0mmaybes.min
+[2m       [31m^^^^^^^^^^[0m
+ [2m 14 | let ref = &maybes.sum[0m
+ [2m 15 | maybes.compact.sum[0m
+ [2m    |[0m
+

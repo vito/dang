@@ -220,6 +220,11 @@ func SelectionReceiverType(ctx context.Context, scope TypeScope, cc *CompletionC
 			return nil
 		}
 		scheme, ok := rec.SchemeOf(field)
+		if mod, isType := rec.(*Type); isType && !ok {
+			if m, found := mod.ConditionalMember(field); found && m.Availability == MemberAvailable {
+				scheme, ok = m.Scheme, true
+			}
+		}
 		if !ok {
 			return nil
 		}
@@ -286,7 +291,9 @@ func FragmentsFor(scope TypeScope, recv hm.Type) []*FragmentDecl {
 
 // MembersOf returns completions for the public members of a type, filtered
 // by the partial prefix. This is the shared logic used by both the LSP and
-// REPL for dot-completion.
+// REPL for dot-completion. A member that only some instances of the type have
+// (sort, of a list of Ordered elements) is left out for a type that isn't one
+// of them, and says what it needs for one that isn't known to be.
 func MembersOf(t hm.Type, partial string) []Completion {
 	// Unwrap NonNull
 	if nn, ok := t.(hm.NonNullType); ok {
@@ -305,34 +312,50 @@ func MembersOf(t hm.Type, partial string) []Completion {
 
 	partialLower := strings.ToLower(partial)
 	var completions []Completion
-
-	for name, scheme := range module.Bindings(PublicVisibility) {
+	add := func(name string, scheme *hm.Scheme, needs string) {
 		if partial != "" && !strings.HasPrefix(strings.ToLower(name), partialLower) {
-			continue
+			return
 		}
-
 		memberType, _ := scheme.Type()
-		if mod, ok := module.(*Type); ok && mod.isCollection() {
-			// What the list holds may not do for the method (a [String!]
-			// has no sum), so say what it needs: `[a: Numeric]`.
-			if def, found := LookupMethod(mod, name); found && def.boundsReceiver() {
-				declared, _ := mod.origin.LocalSchemeOf(name)
-				memberType, _ = declared.Type()
-			}
-		}
 		_, isFn := memberType.(*hm.FunctionType)
-
-		var doc string
-		if d, found := module.GetDocString(name); found {
-			doc = d
+		detail := FormatType(memberType)
+		if needs != "" {
+			detail += " (on " + needs + ")"
 		}
-
+		doc, _ := module.GetDocString(name)
 		completions = append(completions, Completion{
 			Label:         name,
-			Detail:        FormatType(memberType),
+			Detail:        detail,
 			Documentation: doc,
 			IsFunction:    isFn,
 		})
+	}
+
+	mod, _ := module.(*Type)
+	for name, scheme := range module.Bindings(PublicVisibility) {
+		if mod != nil && mod.isCollection() {
+			if def, found := LookupMethod(mod, name); found {
+				switch def.Availability(mod) {
+				case MemberUnavailable:
+					continue
+				case MemberUndecided:
+					declared, _ := mod.origin.LocalSchemeOf(name)
+					add(name, declared, def.Requires())
+					continue
+				}
+			}
+		}
+		add(name, scheme, "")
+	}
+	if mod != nil {
+		for m := range mod.ConditionalMembers(PublicVisibility) {
+			switch m.Availability {
+			case MemberAvailable:
+				add(m.Name, m.Scheme, "")
+			case MemberUndecided:
+				add(m.Name, m.Scheme, m.Requires)
+			}
+		}
 	}
 
 	return completions

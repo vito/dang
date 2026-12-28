@@ -1,0 +1,7 @@
+dang = "2.5"
+
+[imports.One]
+path = "../importone"
+
+[imports.Two]
+path = "../importtwo"

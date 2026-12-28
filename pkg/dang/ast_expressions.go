@@ -1698,6 +1698,10 @@ type Symbol struct {
 	// called marks the callee of a call (see markCalled).
 	called bool
 
+	// selfType is self's type where a function is read by this name: a
+	// method's receiver (see bindLexicalSelf).
+	selfType *Type
+
 	// discardsBlock is set when the name is that of a builtin that throws its
 	// block's result away (see BuiltinDef.DiscardsBlock).
 	discardsBlock bool
@@ -1715,6 +1719,9 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			// Its declaration has no type yet. No enum value or import of
 			// that name is what evaluation would read.
 			return nil, &nameNotFoundError{Name: s.Name, Pending: true}
+		}
+		if err := unmetMember(env, s.Name); err != nil {
+			return nil, err
 		}
 
 		// A value of the enum expected here, unless the name is bound.
@@ -1774,6 +1781,7 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		// which, for a mutable binding, is pinned to what it is now.
 		t = readNarrowed(ctx, env, s.Name, s, t)
 		t = hm.ResolveWeak(t)
+		isFn := fnTypeOf(t) != nil
 		noteTopRead(ctx, env, s.Name, s)
 		noteLocalRead(ctx, env, s)
 		noteSessionRead(ctx, env, s, t)
@@ -1790,6 +1798,10 @@ func (s *Symbol) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 				absorbCall(ctx, effectOf(before), s, s.Name)
 				absorbEmits(ctx, env, fnTypeOf(before), s, s.Name)
 			}
+		}
+		s.selfType = nil
+		if self := env.GetDynamicScopeType(); self != nil && isFn {
+			s.selfType, _ = unwrapNonNull(self).(*Type)
 		}
 		// A function value outside a call position escapes.
 		if fnTypeOf(t) != nil && !fnAllowedAt(ctx, s) {
@@ -1851,7 +1863,7 @@ func (s *Symbol) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 		// scope's `self`, so it keeps that receiver even if it escapes (e.g.
 		// `&helper` stored on another object and called from its methods).
 		if fn, ok := val.(FunctionValue); ok {
-			val = fn.bindLexicalSelf(ctx, scope)
+			val = fn.bindLexicalSelf(ctx, scope, s.selfType)
 		}
 
 		// Auto-call zero-arity functions when accessed as symbols
@@ -2136,6 +2148,8 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 		}
 
 		d.receiverType, _ = rec.(*Type)
+		// A method may ask for more than any list, or any value of its type,
+		// is: read it off the receiver as it takes it.
 		native, err := d.receiverType.nativeMethod(d.Field.Name)
 		if err != nil {
 			return nil, err
@@ -2145,6 +2159,21 @@ func (d *Select) infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Ty
 			d.discardsBlock = native.def.DiscardsBlock
 		}
 		scheme, found := rec.SchemeOf(d.Field.Name)
+		if !found {
+			member, err := conditionalMember(d.receiverType, d.Field.Name)
+			if err != nil {
+				if private := checkMemberAccessible(ctx, rec, d.Field.Name); private != nil {
+					err = private
+				}
+				tv := fresh.Fresh()
+				d.SetInferredType(tv)
+				return tv, err
+			}
+			if member != nil {
+				d.receiverType, rec = member.receiver, member.receiver
+				scheme, found = member.scheme, true
+			}
+		}
 		if mod, ok := rec.(*Type); ok && mod.Kind == EnumKind {
 			// An enum value has no members: the enum's values (and
 			// `values`) belong to its namespace, the enum's name.
@@ -2341,7 +2370,7 @@ func (d *Select) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 						// binding it now is equivalent.
 						_, isSelf := d.Receiver.(*SelfKeyword)
 						if isSelf && fnVal.IsDynamic && !fnVal.IsBlockArg {
-							return fnVal.bindLexicalSelf(ctx, scope), nil
+							return fnVal.bindLexicalSelf(ctx, scope, d.receiverType), nil
 						}
 						if !isSelf && !d.fromSelf {
 							if dispatched, ok := dispatchMethod(ctx, rec, d.Field.Name, fnVal); ok {
@@ -3319,7 +3348,18 @@ func (o *ObjectSelection) inferFieldType(ctx context.Context, field *FieldSelect
 			AutoCall: true,
 			Loc:      field.Loc,
 		}
-		fieldType, err = symbol.Infer(outsideTypeBodies(ctx), rec, fresh)
+		fieldEnv := rec
+		if t, ok := rec.(*Type); ok {
+			// As for `x.name`: see Select.
+			member, err := conditionalMember(t, field.Name)
+			if err != nil {
+				return nil, fieldInferError(err, field)
+			}
+			if member != nil {
+				rec, fieldEnv = member.receiver, member.scope(field.Name)
+			}
+		}
+		fieldType, err = symbol.Infer(outsideTypeBodies(ctx), fieldEnv, fresh)
 		if err != nil {
 			var notFound *nameNotFoundError
 			if errors.As(err, &notFound) && notFound.Name == field.Name {
@@ -4491,7 +4531,7 @@ func collectBreakStatements(root Node, target *InferControlTarget) []*Break {
 	root.Walk(func(node Node) bool {
 		if node != root {
 			switch node.(type) {
-			case *FunDecl, *NewConstructorDecl, *ObjectDecl:
+			case *FunDecl, *NewConstructorDecl, *ObjectDecl, *ExtendDecl:
 				return false
 			}
 		}
@@ -4520,7 +4560,7 @@ func collectContinueStatements(root Node, target *InferControlTarget) []*Continu
 	root.Walk(func(node Node) bool {
 		if node != root {
 			switch node.(type) {
-			case *FunDecl, *NewConstructorDecl, *ObjectDecl:
+			case *FunDecl, *NewConstructorDecl, *ObjectDecl, *ExtendDecl:
 				return false
 			}
 		}

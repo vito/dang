@@ -328,6 +328,9 @@ func methodSelfFrame(env hm.Env) *Type {
 	if !ok || t.Parent != nil || t.Kind != ObjectKind {
 		return nil
 	}
+	if t.extends != nil {
+		return t.extends.origin
+	}
 	if nn, ok := t.dynamicScopeType.(hm.NonNullType); ok {
 		// A generic type's `self` is its own instance, Box[a].
 		if self, ok := nn.Type.(*Type); ok && self.Origin() == t {

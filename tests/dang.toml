@@ -65,6 +65,11 @@ path = "./importusers"
 [imports.Levels]
 path = "./importlevels"
 
+# A native Dang module declaring a type over several files, with extensions
+# (see test_extend_type_import).
+[imports.Bags]
+path = "./importbags"
+
 # Native Dang modules declaring the same name, for a module whose files each
 # import one of them (see test_import_per_file).
 [imports.One]

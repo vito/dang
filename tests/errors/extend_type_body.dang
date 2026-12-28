@@ -1,0 +1,34 @@
+# An extension's code is checked with what it asks for, and no more.
+type Bag[a] {
+  items: [a]!
+}
+
+extend type Bag[a] {
+  max: a? { items.max }
+}
+
+extend type Bag[a: Ordered] {
+  top: a? { items.max }
+}
+
+extend type Bag[a: Ordered!] {
+  sum: a { items.sum }
+
+  min: a { items.min }
+
+  withNull: Bag[a]! { Bag(items + [null]) }
+
+  withOne: Bag[a]! { Bag(items + [1]) }
+}
+
+# What is missing is asked for beside what the declaration asks already.
+extend type Bag[a: Numeric!] {
+  positive: Boolean! { items.sum > 0 }
+}
+
+negated[a: Ordered!](x: a): a { -x }
+
+doubled[a!](x: a): a { x + x }
+
+# The `!` of one use is not the declaration's.
+once[a](x: a!): a { x + x }

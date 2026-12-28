@@ -380,17 +380,14 @@ func Method(receiverType *Type, name string) *MethodBuilder {
 			ParamTypes:   []ParamDef{},
 		},
 	}
-	if receiverType.IsGeneric() {
-		b.def.receiver = receiverType.typeParams[0]
-	}
 	return b
 }
 
-// receiver says that the method bounds its receiver's type parameter, like
-// `sort[a: Ordered]`: its signature writes the elements as elem, and takes
-// its receiver as `[a!]!`, so they must be non-null too (see boundedElems).
-func (b *MethodBuilder) receiver(elem hm.TypeVariable) *MethodBuilder {
-	b.def.receiver = elem
+// requires says that only some lists or maps have the method, those holding
+// non-null values that satisfy c, as if it were declared in an extension:
+// `extend type List[a: Ordered!] { sort: [a]! }`.
+func (b *MethodBuilder) requires(c *BuiltinConstraint) *MethodBuilder {
+	b.def.requires = paramRequirement{bounds: []hm.Constraint{c.Constraint}, nonNull: true}
 	return b
 }
 
@@ -548,10 +545,18 @@ type BuiltinDef struct {
 	// (e.g. "JSON.encode"). Unlike the prose in Deprecated, it is structured so
 	// tools can rewrite a call mechanically — the LSP offers it as a quick fix.
 	Replacement string
-	// receiver is the type parameter of a List or Map method's receiver, as
-	// the signature writes it: listVar or mapVar, with the bounds the
-	// method gives it.
-	receiver hm.TypeVariable
+	// requires is what a List or Map method asks of what its receiver holds,
+	// for one that only some lists or maps have.
+	requires paramRequirement
+}
+
+// Requires returns the lists or maps that have the method, `List[a: Numeric!]`,
+// or "" when all do.
+func (def BuiltinDef) Requires() string {
+	if def.requires.none() {
+		return ""
+	}
+	return requiredType(def.ReceiverType, []paramRequirement{def.requires})
 }
 
 // ParamDef defines a parameter with optional default value.

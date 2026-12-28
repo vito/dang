@@ -1,0 +1,52 @@
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m "items" is a private member of Bag and cannot be accessed from another module
+  [2m[34m--> errors/extend_type_import_private.dang:5:1[0m
+ [2m    |[0m
+ [2m  3 | [0m
+ [2m  4 | Bag([1, 2]).sum[0m
+ [2m[34m[1m  5 | [0mBag([1, 2]).items
+[2m       [31m^^^^^^^^^^^^^^^^^[0m
+ [2m  6 | Bag(["x"]).shout[0m
+ [2m  7 | Bag([1, 2]).shout[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m "shout" is a private member of Bag and cannot be accessed from another module
+  [2m[34m--> errors/extend_type_import_private.dang:6:1[0m
+ [2m    |[0m
+ [2m  4 | Bag([1, 2]).sum[0m
+ [2m  5 | Bag([1, 2]).items[0m
+ [2m[34m[1m  6 | [0mBag(["x"]).shout
+[2m       [31m^^^^^^^^^^^^^^^^[0m
+ [2m  7 | Bag([1, 2]).shout[0m
+ [2m  8 | Bag(["x"]).sum[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m "shout" is a private member of Bag and cannot be accessed from another module
+  [2m[34m--> errors/extend_type_import_private.dang:7:1[0m
+ [2m    |[0m
+ [2m  5 | Bag([1, 2]).items[0m
+ [2m  6 | Bag(["x"]).shout[0m
+ [2m[34m[1m  7 | [0mBag([1, 2]).shout
+[2m       [31m^^^^^^^^^^^^^^^^^[0m
+ [2m  8 | Bag(["x"]).sum[0m
+ [2m  9 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m "sum" is declared for Bag[a: Numeric!], which Bag[String!] is not: String! is not a number; Numeric types are Int! and Float!
+  [2m[34m--> errors/extend_type_import_private.dang:8:1[0m
+ [2m    |[0m
+ [2m  6 | Bag(["x"]).shout[0m
+ [2m  7 | Bag([1, 2]).shout[0m
+ [2m[34m[1m  8 | [0mBag(["x"]).sum
+[2m       [31m^^^^^^^^^^^^^^[0m
+ [2m  9 | [0m
+ [2m    |[0m
+
