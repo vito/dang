@@ -1,0 +1,9 @@
+# A program's own generic Map prints as the builtin one does, so an error says
+# which is which.
+
+type Map[a] {
+  only: a
+}
+
+let ages = ["ann": 30]
+let mine: Map[Int!]! = ages

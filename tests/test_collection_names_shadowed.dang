@@ -1,0 +1,54 @@
+# A program's own List and Map shadow the builtins, as its own Error would,
+# whether they take arguments or not. `[a]` is a builtin list whatever List
+# means.
+
+type List[a] {
+  head: a
+  rest: [a]!
+
+  length: Int! { rest.length + 1 }
+
+  push(x: a): List[a]! { List(x, [head] + rest) }
+}
+
+let mine: List[Int!]! = List(1, [])
+let more: List[Int!]! = mine.push(2)
+assert { more.head == 2 }
+assert { more.length == 2 }
+assert { more.rest == [1] }
+
+let builtin: [Int!]! = [1, 2]
+assert { builtin.sum == 3 }
+assert { builtin.map { n => List(n, []).length } == [1, 1] }
+
+# A value of one is none of the other.
+kinds: [String!]! {
+  [true, false].map { declared =>
+    let either = if (declared) { more } else { builtin }
+    case (either) {
+      l: List[Int!]! => "declared ${l.head}"
+      l: [Int!]! => "builtin ${l.length}"
+    }
+  }
+}
+
+assert { kinds == ["declared 2", "builtin 2"] }
+
+# One declared in a function is that function's.
+type Atlas {
+  pages: Map[Int!]!
+}
+
+title: String! {
+  type Map {
+    title: String!
+  }
+
+  let m: Map! = Map("inner")
+  m.title
+}
+
+assert { title == "inner" }
+assert { Atlas(["a": 1]).pages.keys == ["a"] }
+
+print("shadowed collection names ok")

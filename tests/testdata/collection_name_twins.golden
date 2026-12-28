@@ -1,0 +1,10 @@
+[1m[31mError:[0m cannot use Map[Int!]! (Map built in) as Map[Int!]! (Map declared in the main program): the two Map types are declared by different modules
+  [2m[34m--> errors/collection_name_twins.dang:9:24[0m
+ [2m    |[0m
+ [2m  7 | [0m
+ [2m  8 | let ages = ["ann": 30][0m
+ [2m[34m[1m  9 | [0mlet mine: Map[Int!]! = ages
+[2m                              [31m^^^^[0m
+ [2m 10 | [0m
+ [2m    |[0m
+

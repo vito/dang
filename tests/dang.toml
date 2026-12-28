@@ -86,6 +86,14 @@ path = "./importnotesa"
 [imports.NotesB]
 path = "./importnotesb"
 
+# Native Dang modules declaring types named like the builtin List and Map (see
+# test_collection_names_import).
+[imports.Atlas]
+path = "./importatlas"
+
+[imports.Charts]
+path = "./importcharts"
+
 [imports.ZKinds]
 path = "./importkinds"
 

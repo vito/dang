@@ -1,0 +1,26 @@
+2 inference errors:
+
+Error 1:
+[1m[31mError:[0m type Map takes 1 type argument (a), got 2
+  [2m[34m--> errors/collection_name_args.dang:3:12[0m
+ [2m    |[0m
+ [2m  1 | # A Map's keys are always Strings, so it takes one argument, as a List does.[0m
+ [2m  2 | [0m
+ [2m[34m[1m  3 | [0mlet pairs: Map[String!, Int!]! = [:]
+[2m                  [31m^^^^^^^^^^^^^^^^^^[0m
+ [2m  4 | let two: List[Int!, Int!]! = [][0m
+ [2m  5 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m type List takes 1 type argument (a), got 2
+  [2m[34m--> errors/collection_name_args.dang:4:10[0m
+ [2m    |[0m
+ [2m  2 | [0m
+ [2m  3 | let pairs: Map[String!, Int!]! = [:][0m
+ [2m[34m[1m  4 | [0mlet two: List[Int!, Int!]! = []
+[2m                [31m^^^^^^^^^^^^^^^^[0m
+ [2m  5 | [0m
+ [2m    |[0m
+

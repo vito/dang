@@ -1,0 +1,15 @@
+# A program's own Map or List is never taken for the builtin one, nor the other
+# way round.
+
+type Map {
+  title: String!
+}
+
+type List[a] {
+  head: a
+}
+
+let ages: Map[Int!]! = ["ann": 30]
+let world: Map! = ["ann": 30]
+let declared: List[Int!]! = [1]
+let builtin: [Int!]! = List(1)

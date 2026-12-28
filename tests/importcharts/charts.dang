@@ -1,0 +1,12 @@
+# A native Dang module with a generic type named like the builtin List, and one
+# named like importatlas's Map. See test_collection_names_import.
+
+type List[a] {
+  first: a
+}
+
+type Map {
+  chart: String!
+}
+
+firstOf[a](l: List[a]!): a { l.first }

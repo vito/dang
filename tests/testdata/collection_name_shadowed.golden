@@ -1,0 +1,52 @@
+4 inference errors:
+
+Error 1:
+[1m[31mError:[0m type Map does not take type arguments: this is the Map declared here, not the builtin one
+  [2m[34m--> errors/collection_name_shadowed.dang:12:11[0m
+ [2m    |[0m
+ [2m 10 | }[0m
+ [2m 11 | [0m
+ [2m[34m[1m 12 | [0mlet ages: Map[Int!]! = ["ann": 30]
+[2m                 [31m^^^^^^^^^[0m
+ [2m 13 | let world: Map! = ["ann": 30][0m
+ [2m 14 | let declared: List[Int!]! = [1][0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m cannot use Map[Int!]! (Map built in) as Map! (Map declared in the main program): the two Map types are declared by different modules
+  [2m[34m--> errors/collection_name_shadowed.dang:13:19[0m
+ [2m    |[0m
+ [2m 11 | [0m
+ [2m 12 | let ages: Map[Int!]! = ["ann": 30][0m
+ [2m[34m[1m 13 | [0mlet world: Map! = ["ann": 30]
+[2m                         [31m^^^^^^^^^^^[0m
+ [2m 14 | let declared: List[Int!]! = [1][0m
+ [2m 15 | let builtin: [Int!]! = List(1)[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m cannot use [Int!]! (List built in) as List[Int!]! (List declared in the main program): the two List types are declared by different modules
+  [2m[34m--> errors/collection_name_shadowed.dang:14:29[0m
+ [2m    |[0m
+ [2m 12 | let ages: Map[Int!]! = ["ann": 30][0m
+ [2m 13 | let world: Map! = ["ann": 30][0m
+ [2m[34m[1m 14 | [0mlet declared: List[Int!]! = [1]
+[2m                                   [31m^^^[0m
+ [2m 15 | let builtin: [Int!]! = List(1)[0m
+ [2m 16 | [0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m cannot use List[Int!]! (List declared in the main program) as [Int!]! (List built in): the two List types are declared by different modules
+  [2m[34m--> errors/collection_name_shadowed.dang:15:24[0m
+ [2m    |[0m
+ [2m 13 | let world: Map! = ["ann": 30][0m
+ [2m 14 | let declared: List[Int!]! = [1][0m
+ [2m[34m[1m 15 | [0mlet builtin: [Int!]! = List(1)
+[2m                              [31m^^^^^^^[0m
+ [2m 16 | [0m
+ [2m    |[0m
+

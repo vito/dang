@@ -1,0 +1,220 @@
+# `[a]`, which is List[a], and Map[a] are instances of generic types, covariant
+# in what they hold: related, inferred in calls and joined as those declared in
+# Dang are. Box, declared here, answers the same questions.
+
+interface Pet {
+  name: String!
+}
+
+type Cat implements Pet {
+  name: String!
+
+  meow: String! { "meow" }
+}
+
+type Dog implements Pet {
+  name: String!
+}
+
+type Box[a] {
+  value: a
+}
+
+let tom = Cat("tom")
+let rex = Dog("rex")
+
+# `[a]` is List[a].
+let written: List[Int!]! = [1, 2]
+let sugared: [Int!]! = written
+assert { written == sugared }
+let nested: List[Map[List[Int]!]!]! = [["a": [1, null]]]
+let nestedToo: [Map[[Int]!]!]! = nested
+assert { nestedToo[0]!["a"]!.length == 2 }
+
+# What a list or a map holds says exactly what a variable is, as what a Box does,
+# even where another argument is written `a!`.
+fromBox[a](x: a!, b: Box[a]!): [a]! { [b.value] }
+
+fromList[a](x: a!, b: [a]!): [a]! { b }
+
+fromMap[a](x: a!, b: Map[a]!): [a]! { b.values }
+
+let said = [
+  case (fromBox("hi", Box("ok"))) {
+    s: [String!]! => "String!"
+    else => "String"
+  },
+  case (fromList("hi", ["ok"])) {
+    s: [String!]! => "String!"
+    else => "String"
+  },
+  case (fromMap("hi", ["k": "ok"])) {
+    s: [String!]! => "String!"
+    else => "String"
+  },
+]
+assert { said == ["String!", "String!", "String!"] }
+
+add[a](xs: [a]!, x: a!): [a]! { xs + [x] }
+
+put[a](m: Map[a]!, x: a!): Map[a]! { m.with("new", x) }
+
+assert { add([1], 2).sum == 3 }
+assert { put(["old": 1], 2).values.sum == 3 }
+let gaps = add([1, null], 2)
+assert { gaps.compact.sum == 3 }
+
+# and a function that may give null says so, with an a?
+pick[a](xs: [a]!, x: a!): a? { xs[0] }
+
+let picked: Int = pick([], 2)
+assert { picked == null }
+
+# That holds as long as the other arguments fit. A Logger[Pet!] takes a Cat, so
+# these are lists of Cats.
+type Logger[a] {
+  &log(x: a): String!
+}
+
+let logger: Logger[Pet!]! = Logger { p => p.name }
+
+logBox[a](b: Box[a]!, l: Logger[a]!): [a]! { [b.value] }
+
+logList[a](b: [a]!, l: Logger[a]!): [a]! { b }
+
+logMap[a](l: Logger[a]!, b: Map[a]!): [a]! { b.values }
+
+logNested[a](b: [Map[a]!]!, l: Logger[a]!): [a]! { b.flatMap { m => m.values } }
+
+let fromBoxed: [Cat!]! = logBox(Box(tom), logger)
+let fromListed: [Cat!]! = logList([tom], logger)
+let fromMapped: [Cat!]! = logMap(logger, ["t": tom])
+let fromNested: [Cat!]! = logNested([["t": tom]], logger)
+assert { [fromBoxed, fromListed, fromMapped, fromNested].all { cs => cs[0].meow == "meow" } }
+
+# Where one doesn't fit, it widens.
+beside[a](x: a, b: [a]!, m: Map[a]!): [a]! { b + m.values + [x] }
+
+let pets: [Pet!]! = beside(rex, [tom], ["t": tom])
+assert { pets.map { p => p.name } == ["tom", "tom", "rex"] }
+let cats: [Cat!]! = beside(tom, [tom], [:])
+assert { cats.length == 2 }
+let maybe: [Cat]! = beside(null, [tom], [:])
+assert { maybe[1] == null }
+
+# A value records the type it was made with, empty or not, wherever it goes in a
+# generic function.
+emptied[a](xs: [a]!): [a]! { xs.filter { x => false } }
+
+keyed[a](xs: [a]!): Map[a]! { xs.reduce([:]) { acc, x => acc } }
+
+let noCats: [Cat!]! = []
+let noPets: [Pet!]! = noCats
+
+emptyKind(useCats: Boolean!): String! {
+  let xs = if (useCats) { emptied([tom]) } else { emptied(noPets) }
+  case (xs) {
+    cs: [Cat!]! => "cats"
+    ps: [Pet!]! => "pets"
+  }
+}
+
+emptyMapKind(useCats: Boolean!): String! {
+  let m = if (useCats) { keyed([tom]) } else { keyed(noPets) }
+  case (m) {
+    cs: Map[Cat!]! => "cats"
+    ps: Map[Pet!]! => "pets"
+  }
+}
+
+assert { [emptyKind(true), emptyKind(false)] == ["cats", "pets"] }
+assert { [emptyMapKind(true), emptyMapKind(false)] == ["cats", "pets"] }
+
+# A pattern may leave out what it can tell from the operand, as for any generic
+# type.
+total(asList: Boolean!): Int! {
+  let held = if (asList) { [1, 2] } else { ["a": 3] }
+  case (held) {
+    l: List! => l.sum
+    m: Map! => m.values.sum
+  }
+}
+
+assert { [total(true), total(false)] == [3, 3] }
+let some: [Int!] = [4]
+let summedUp = case (some) {
+  l: List! => l.sum
+  null => 0
+}
+assert { summedUp == 4 }
+
+# Changing one through a wider type makes another, of the wider type.
+let byName: Map[Cat!]! = ["tom": tom]
+let wide: Map[Pet!]! = byName
+let more = wide.with("rex", rex)
+let sources = [byName, more].map { m =>
+  case (m) {
+    cs: Map[Cat!]! => "cats ${cs.keys}"
+    ps: Map[Pet!]! => "pets ${ps.keys}"
+  }
+}
+assert { sources == [`cats ["tom"]`, `pets ["tom", "rex"]`] }
+let grown = {
+  let xs: [Pet!]! = noCats
+  xs += [rex]
+  xs
+}
+assert { grown.length == 1 and noCats.isEmpty }
+
+# Keys stay in the order they were added, one written again in its place.
+let ordered = ["b": 1, "a": 2].with("c", 3).with("b", 4)
+assert { ordered.keys == ["b", "a", "c"] }
+assert { ordered.values == [4, 2, 3] }
+assert { JSON.encode(ordered) == `{"b":4,"a":2,"c":3}` }
+let decoded: Map[[Int!]!]! = JSON.decode(`{"z":[1],"y":[]}`)
+assert { decoded.keys == ["y", "z"] }
+assert { decoded == ["z": [1], "y": []] }
+
+# Empty literals take the type of what is beside them, or is expected of them.
+let holes = [[], [1], []]
+assert { holes.map { xs => xs.length } == [0, 1, 0] }
+let maps = [[:], ["a": [1]], ["b": []]]
+assert { maps.flatMap { m => m.values }.flatMap { xs => xs } == [1] }
+let boxed: Box[[Int!]!]! = Box([])
+assert { boxed.value + [1] == [1] }
+let either = if (holes.isEmpty) { [] } else { ["x"] }
+assert { either == ["x"] }
+let summed = [1, 2].reduce([]) { acc, n => acc + [n * 2] }
+assert { summed == [2, 4] }
+
+# Joining lists joins what they hold.
+let both = [[tom], [rex]]
+assert { both.map { ps => ps.map { p => p.name } } == [["tom"], ["rex"]] }
+let boxes = [[Box(tom)], [Box(rex)]]
+assert { boxes.flatMap { bs => bs.map { b => b.value.name } } == ["tom", "rex"] }
+
+# A null list or map gives null, as any null value's members do.
+let gone: [Int!] = null
+let lost: Map[Int!] = null
+assert { gone.length == null }
+assert { gone.map { n => n + 1 } == null }
+assert { gone.join(",") == null }
+assert { lost.keys == null }
+assert { lost.with("a", 1) == null }
+assert { (gone.sort ?? [3]) == [3] }
+let here: [Int] = [2, null]
+assert { here.length == 2 }
+assert { here.map { n => n ?? 0 } == [2, 0] }
+
+# A method read off one with `&` is a function of its element type, whose
+# defaults still apply.
+let ns = [3, 1, 2]
+let sort = &ns.sort
+assert { sort == [1, 2, 3] }
+assert { sort(descending: true) == [3, 2, 1] }
+let with = &byName.with
+assert { with("tim", Cat("tim")).keys == ["tom", "tim"] }
+let contains = &ns.contains
+assert { [1, 9].filter { n => contains(n) } == [1] }
+
+print("collection types ok")

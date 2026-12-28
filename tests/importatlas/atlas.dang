@@ -1,0 +1,15 @@
+# A native Dang module whose types are named like the builtin List and Map, and
+# take no arguments, as a GraphQL schema's don't. See
+# test_collection_names_import.
+
+type Map {
+  title: String!
+}
+
+scalar List
+
+type Sheet {
+  map: Map!
+}
+
+legend(of: Map!): String! { "legend of ${of.title}" }
