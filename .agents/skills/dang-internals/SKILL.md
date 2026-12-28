@@ -630,9 +630,15 @@ not a switch on lists.
   or scalar isn't handed one. Code matching any `*Type` is: test `ListElem` /
   `MapElem` (or `isCollection`) first where a list isn't meant.
 - What is intrinsic: values (`ListValue`, `MapValue`, which record the type they
-  hold, also when empty), Go methods, literals, indexing, operators and codecs.
-  What a method asks of its receiver (`MethodBuilder.requires`) isn't: it is
-  checked as an extension's is, by `requireArgs`.
+  hold, also when empty), method bodies, literals, indexing, operators and
+  codecs. Method signatures, docs and examples aren't: they are declared in
+  `prelude/collections/*.dang`, and `collection_methods.go` binds each to its
+  body in Go. What a method asks of its receiver is the extension it is declared
+  in, checked as any extension's is, by `requireArgs`.
+- Those declarations load on their own `sync.Once` (`loadCollections`), which
+  whatever reads the registry's methods calls first: inferring the prelude looks
+  methods up, so it can't be what declares them. Nothing under that `Once` may
+  look a method up or infer a body.
 - They belong to no program, so they are `processWide`: their instances aren't
   interned on the origin, which would keep every checked program's types alive.
   `TestProcessWideGenericsRetainNoArguments` fails if they are. Compare instances with `Eq`,

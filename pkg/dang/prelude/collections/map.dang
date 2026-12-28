@@ -1,0 +1,106 @@
+# What Map's methods are, declared as List's are (see list.dang). Their bodies
+# are mapNatives in pkg/dang/stdlib.go.
+
+"""
+a map from String! keys to values of one type, in the order the keys were added
+"""
+type Map[+a] {
+  """
+  returns the value for the given key, or null if the key is absent
+  """
+  @example(```dang
+  ["a": 1, "b": 2].get("a")
+  ```)
+  get(key: String!): a? { native }
+
+  """
+  returns true if the map contains the given key
+  """
+  @example(```dang
+  ["a": 1, "b": 2].has("a")
+  ```)
+  has(key: String!): Boolean! { native }
+
+  """
+  returns a new map with the given key set to the given value
+  """
+  @example(```dang
+  ["a": 1].with("b", 2)
+  ```)
+  with(key: String!, value: a): Map[a]! { native }
+
+  """
+  returns a new map with the given key removed
+  """
+  @example(```dang
+  ["a": 1, "b": 2].without("a")
+  ```)
+  without(key: String!): Map[a]! { native }
+
+  """
+  returns a new map combining this map with another; values from the other map
+  win on key conflicts
+  """
+  @example(```dang
+  ["a": 1, "b": 2].merge(["b": 20, "c": 3])
+  ```)
+  merge(other: Map[a]!): Map[a]! { native }
+
+  """
+  returns the map's keys in insertion order
+  """
+  @example(```dang
+  ["a": 1, "b": 2].keys
+  ```)
+  keys: [String!]! { native }
+
+  """
+  returns the map's values in insertion order
+  """
+  @example(```dang
+  ["a": 1, "b": 2].values
+  ```)
+  values: [a]! { native }
+
+  """
+  returns the number of entries in the map
+  """
+  @example(```dang
+  ["a": 1, "b": 2].length
+  ```)
+  length: Int! { native }
+
+  """
+  returns true if the map contains no entries
+  """
+  @example(```dang
+  [:].isEmpty
+  ```)
+  isEmpty: Boolean! { native }
+
+  """
+  iterates over each entry in insertion order, calling the block with the key
+  and value
+  """
+  @example(```dang
+  ["a": 1, "b": 2].each { key, value => print(`\${key}=\${value}`) }
+  ```)
+  each[b](&block(key: String!, value: a): b): Map[a]! { native }
+
+  """
+  reduces the map to a single value using an accumulator function, iterating in
+  insertion order
+  """
+  @example(```dang
+  ["a": 1, "b": 2].reduce(0) { sum, key, value => sum + value }
+  ```)
+  reduce[b](initial: b, &block(acc: b, key: String!, value: a): b): b { native }
+
+  """
+  returns a new map with each value transformed by the block; keys are preserved
+  """
+  @example(```dang
+  ["a": 1, "b": 2].map { key, value => value * 2 }
+  ```)
+  map[b](&block(key: String!, value: a): b): Map[b]! { native }
+}

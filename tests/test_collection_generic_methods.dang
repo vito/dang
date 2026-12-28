@@ -1,9 +1,10 @@
 # A List's and a Map's methods are typed as any generic type's are: the
 # receiver says what its elements or values are, and each call picks the
-# method's own type variables. Row and Table below declare in Dang what List
-# and Map have built in, and each case asks the same of both.
+# method's own type variables. Row and Table below declare what List and Map
+# do, as pkg/dang/prelude/collections writes it, but with bodies in Dang, and
+# each case asks the same of both.
 
-type Row[a] {
+type Row[+a] {
   items: [a]!
 
   map[b](&f(item: a, index: Int!): b): Row[b]! {
@@ -15,10 +16,56 @@ type Row[a] {
   }
 
   has(element: a): Boolean! { items.contains(element) }
+
+  find(&predicate(item: a): Boolean!): a? {
+    items.each { x => if (predicate(x)) { return x } }
+    null
+  }
+
+  compact: Row[a!]! {
+    let kept: [a!]! = []
+    items.each { x => if (x != null) { kept += [x] } }
+    Row(kept)
+  }
+
+  sortBy[k: Ordered](descending: Boolean = false, &key(item: a): k!): Row[a]! {
+    Row(items.sortBy(descending) { x => key(x) })
+  }
+
+  each[b](&f(item: a, index: Int!): b): Row[a]! {
+    items.each { x, i => f(x, i) }
+    self
+  }
 }
 
-type Table[a] {
+# Only a row of values that can be ordered or added has these.
+extend type Row[a: Ordered!] {
+  sort(descending: Boolean = false): Row[a]! { sortBy(descending) { x => x } }
+
+  max: a? { reduce(null :: a?) { best, x => if (best == null or x > best) { x } else { best } } }
+
+  min: a? { sort.items[0] }
+}
+
+extend type Row[a: Numeric!] {
+  sum: a { items.sum }
+}
+
+type Table[+a] {
   entries: Map[a]!
+
+  get(key: String!): a? { entries[key] }
+
+  with(key: String!, value: a): Table[a]! { Table(entries.with(key, value)) }
+
+  merge(other: Table[a]!): Table[a]! {
+    other.reduce(self) { acc, k, v => acc.with(k, v) }
+  }
+
+  each[b](&f(key: String!, value: a): b): Table[a]! {
+    entries.each { k, v => f(k, v) }
+    self
+  }
 
   map[b](&f(key: String!, value: a): b): Table[b]! {
     Table(entries.map { k, v => f(k, v) })
@@ -204,5 +251,49 @@ assert { ns.each { n => seen += n }.map { n => n * 2 } == [2, 4, 6] }
 assert { seen == 6 }
 assert { ages.each { k, v => seen += v }.map { k, v => v / 10 } == ["ann": 3, "bob": 4] }
 assert { seen == 76 }
+assert { row.each { n => seen += n }.items == ns and seen == 82 }
+assert { table.each { k, v => seen += v }.entries == ages and seen == 152 }
+
+# Row and Table give what List and Map do, of the same types.
+let foundIn: Int = row.find { n => n > 1 }
+assert { foundIn == ns.find { n => n > 1 } and foundIn == 2 }
+assert { row.find { n => n > 5 } == null }
+let solidRow: Row[Int!]! = Row(gaps).compact
+assert { solidRow.items == gaps.compact }
+assert { solidRow.sort(descending: true).items == solid.sort(descending: true) }
+assert { solidRow.sort(null).items == solid.sort(null) }
+let words = ["ccc", "a", "bb"]
+assert { Row(words).sortBy { s => s.length }.items == words.sortBy { s => s.length } }
+assert { Row(words).max == words.max and Row(words).min == words.min }
+let most: Int = Row(noInts).max
+assert { most == null and noInts.max == null }
+assert { row.sum == ns.sum and (Row(noFloats).sum + 1) / 2 == 0.5 }
+assert { table.get("ann") == ages.get("ann") and table.get("zed") == null }
+let wider: Table[Int!]! = table.with("cat", 5).merge(Table(["ann": 1]))
+assert { wider.entries == ages.with("cat", 5).merge(["ann": 1]) }
+
+# Both are covariant: neither writes what it holds.
+let maybes: Row[Int]! = row
+assert { maybes.find { n => n == null } == null }
+let maybeNs: [Int]! = ns
+assert { maybeNs.find { n => n == null } == null }
+
+# What is empty is still of the type its method declares.
+emptyOf(which: String!): String! {
+  let v = case (which) {
+    "row" => Row(noInts).map { n => "s" }.items
+    "compact" => Row(gaps.takeFirst(0)).compact.items
+    else => gaps.takeFirst(0)
+  }
+  case (v) {
+    xs: [String!]! => "String!"
+    xs: [Int!]! => "Int!"
+    xs: [Int]! => "Int"
+  }
+}
+
+assert { emptyOf("row") == "String!" }
+assert { emptyOf("compact") == "Int!" }
+assert { emptyOf("gaps") == "Int" }
 
 print("collection generic method tests passed!")

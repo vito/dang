@@ -1348,16 +1348,13 @@ func registerBuiltinTypes() {
 		}
 	})
 
-	// Register all builtin method types
-	for _, receiverType := range MethodReceivers() {
-		ForEachMethod(receiverType, func(def BuiltinDef) {
-			fnType := createFunctionTypeFromDef(def)
-			receiverType.Add(def.Name, hm.NewScheme(nil, fnType))
-			receiverType.SetVisibility(def.Name, PublicVisibility)
-			if def.Doc != "" {
-				receiverType.SetDocString(def.Name, def.Doc)
-			}
-		})
+	// Register the types of the methods registered so far. List's and Map's
+	// are declared in Dang, which can only be read once the Prelude is built
+	// (see loadCollections).
+	for _, receiverType := range builtins.methodReceivers {
+		for _, def := range builtins.methods[receiverType] {
+			registerMethodType(def)
+		}
 	}
 
 	// Register all static method types on their host modules' namespaces.
@@ -1373,6 +1370,16 @@ func registerBuiltinTypes() {
 			// (Select.Eval), as a declared scalar's self { } members are.
 			hostModule.SetStatics(newBuiltinImportValue(hostModule))
 		}
+	}
+}
+
+// registerMethodType adds the builtin method def to its receiver's type.
+func registerMethodType(def BuiltinDef) {
+	t := def.ReceiverType
+	t.Add(def.Name, hm.NewScheme(nil, createFunctionTypeFromDef(def)))
+	t.SetVisibility(def.Name, PublicVisibility)
+	if def.Doc != "" {
+		t.SetDocString(def.Name, def.Doc)
 	}
 }
 

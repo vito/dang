@@ -1,0 +1,7 @@
+# `{ native }` is how the prelude declares a method of List or Map whose body is
+# in Go. It means nothing in a program.
+type Row[a] {
+  items: [a]!
+
+  length: Int! { native }
+}
