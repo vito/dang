@@ -1,0 +1,49 @@
+# An unqualified import never shadows a builtin type, so List and Map are the
+# builtin ones beside an import with types of those names, which are written
+# qualified.
+
+import Atlas
+
+let ages: Map[Int!]! = ["ann": 30]
+assert { ages.map { k, v => v + 1 } == ["ann": 31] }
+let ns: List[Int!]! = [1, 2]
+assert { ns.sum == 3 }
+
+let world: Atlas.Map! = Atlas.Map("world")
+assert { legend(world) == "legend of world" }
+assert { Sheet(world).map.title == "world" }
+
+let maps: Map[Atlas.Map!]! = ["w": world]
+assert { maps.values.map { m => m.title } == ["world"] }
+
+let raw: Atlas.List! = "a scalar" :: Atlas.List!
+assert { toString(raw) == "a scalar" }
+
+# A pattern's bare Map is the builtin one too.
+kind(asMap: Boolean!): String! {
+  let held = if (asMap) { ages } else { world }
+  case (held) {
+    m: Map! => "map of ${m.length}"
+    m: Atlas.Map! => m.title
+  }
+}
+
+assert { [kind(true), kind(false)] == ["map of 1", "world"] }
+
+# So two imports' types of one name don't make it ambiguous.
+charted: Int! {
+  import Atlas
+  import Charts
+
+  let counts: Map[Int!]! = ["a": 1]
+  let list: List[Int!]! = counts.values
+  let own: Charts.List[Int!]! = Charts.List(7)
+  let named: Charts.Map! = Charts.Map("bars")
+  assert { named.chart == "bars" }
+  assert { own.first == 7 }
+  firstOf(own) + list.sum
+}
+
+assert { charted == 8 }
+
+print("collection names and imports ok")

@@ -1,0 +1,131 @@
+10 inference errors:
+
+Error 1:
+[1m[31mError:[0m emits: only values of named types can be emitted, not [Int!]!
+  [2m[34m--> errors/collection_not_named.dang:20:32[0m
+ [2m    |[0m
+ [2m 18 | let sized: Sized! = [1, 2][0m
+ [2m 19 | [0m
+ [2m[34m[1m 20 | [0msend(xs: [Int!]!): Int! emits [Int!]! {
+[2m                                      [31m^^^[0m
+ [2m 21 |   emit xs[0m
+ [2m 22 |   1[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m union member List must be an object type, got collection
+  [2m[34m--> errors/collection_not_named.dang:8:15[0m
+ [2m    |[0m
+ [2m  6 | let other = Map(1)[0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0munion Items = List | Map
+[2m                     [31m^^^^[0m
+ [2m  9 | [0m
+ [2m 10 | type Table implements List {[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m union member Map must be an object type, got collection
+  [2m[34m--> errors/collection_not_named.dang:8:22[0m
+ [2m    |[0m
+ [2m  6 | let other = Map(1)[0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0munion Items = List | Map
+[2m                            [31m^^^[0m
+ [2m  9 | [0m
+ [2m 10 | type Table implements List {[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m List is not an interface
+  [2m[34m--> errors/collection_not_named.dang:10:23[0m
+ [2m    |[0m
+ [2m  8 | union Items = List | Map[0m
+ [2m  9 | [0m
+ [2m[34m[1m 10 | [0mtype Table implements List {
+[2m                             [31m^^^^[0m
+ [2m 11 |   length: Int! = 0[0m
+ [2m 12 | }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m "List" not found
+  [2m[34m--> errors/collection_not_named.dang:5:12[0m
+ [2m    |[0m
+ [2m  3 | # emitted, and isn't an implementation of an interface with some of its members.[0m
+ [2m  4 | [0m
+ [2m[34m[1m  5 | [0mlet made = List([1])
+[2m                  [31m^^^^[0m
+ [2m  6 | let other = Map(1)[0m
+ [2m  7 | [0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m "Map" not found
+  [2m[34m--> errors/collection_not_named.dang:6:13[0m
+ [2m    |[0m
+ [2m  4 | [0m
+ [2m  5 | let made = List([1])[0m
+ [2m[34m[1m  6 | [0mlet other = Map(1)
+[2m                   [31m^^^[0m
+ [2m  7 | [0m
+ [2m  8 | union Items = List | Map[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m cannot use [Int!]! as Sized!
+  [2m[34m--> errors/collection_not_named.dang:18:21[0m
+ [2m    |[0m
+ [2m 16 | }[0m
+ [2m 17 | [0m
+ [2m[34m[1m 18 | [0mlet sized: Sized! = [1, 2]
+[2m                           [31m^^^^^^[0m
+ [2m 19 | [0m
+ [2m 20 | send(xs: [Int!]!): Int! emits [Int!]! {[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m emit needs a value of a named type, got [Int!]!; wrap it in a type of its own, so handlers can tell it apart
+  [2m[34m--> errors/collection_not_named.dang:26:8[0m
+ [2m    |[0m
+ [2m 24 | [0m
+ [2m 25 | relay(xs: [Int!]!): Int! {[0m
+ [2m[34m[1m 26 | [0m  emit xs
+[2m              [31m^^[0m
+ [2m 27 |   1[0m
+ [2m 28 | }[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m handle clauses take values of a named type, which is all that's emitted, not List
+  [2m[34m--> errors/collection_not_named.dang:31:6[0m
+ [2m    |[0m
+ [2m 29 | [0m
+ [2m 30 | print([1]) handle {[0m
+ [2m[34m[1m 31 | [0m  l: List! => print(l.length)
+[2m            [31m^^^^[0m
+ [2m 32 | }[0m
+ [2m 33 | [0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m handle clauses take values of a named type, which is all that's emitted, not [Int!]
+  [2m[34m--> errors/collection_not_named.dang:35:6[0m
+ [2m    |[0m
+ [2m 33 | [0m
+ [2m 34 | print([1]) handle {[0m
+ [2m[34m[1m 35 | [0m  l: [Int!]! => print(l.length)
+[2m            [31m^^^^^^^[0m
+ [2m 36 | }[0m
+ [2m 37 | [0m
+ [2m    |[0m
+

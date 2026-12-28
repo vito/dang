@@ -254,10 +254,10 @@ withCount[a](y: {{n: Int, v: a!}}!): a! { y.v }
 assert { withCount({{n: 1, v: 2}}) == 2 }
 
 # A variable written `a!` in a record stands for nullable types only, as it
-# does in a list.
-secondOr[a](xs: [a!]!, opts: {{fallback: a!}}!): a { xs[1] }
+# does on its own.
+neither[a](x: a!, opts: {{fallback: a!}}!): a { null }
 
-assert { secondOr([1], {{fallback: 0}}) == null }
+assert { neither(1, {{fallback: 0}}) == null }
 
 # A bare `a` in a record's field is an invariant use of a, as a generic
 # type's argument is: there a stands for whatever type it is, non-null too,

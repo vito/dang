@@ -238,10 +238,6 @@ func walkVarianceAt(t hm.Type, start hm.Variance, at func(origin *Type, i int) (
 			}
 		case hm.NonNullType:
 			walk(v.Type, pos, inside)
-		case ListType:
-			walk(v.Type, pos, inside)
-		case MapType:
-			walk(v.Type, pos, inside)
 		case GraphQLListType:
 			walk(v.Type, pos, inside)
 		case *hm.FunctionType:

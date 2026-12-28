@@ -178,10 +178,10 @@ assert { spanned == 10 }
 assert { spanOr(Span(maybe, maybe)) == null }
 assert { spanOr(Span(null, maybe)) == null }
 
-# beside an a!, a bare a is nullable whatever holds an a?
-nulled(x: a!, y: a?, ys: [a?]!, r: {{v: a?}}!): a { null }
+# beside an a!, a bare a is nullable whether or not there is an a? too
+nulled(x: a!, y: a?, r: {{v: a?}}!): a { null }
 
-let nothing: Int = nulled(1, maybe, [maybe], {{v: maybe}})
+let nothing: Int = nulled(1, maybe, {{v: maybe}})
 assert { nothing == null }
 
 # in a block's parameters and result

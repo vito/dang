@@ -19,8 +19,6 @@ var (
 	StringType     = NewType("String", ScalarKind)
 	IntType        = NewType("Int", ScalarKind)
 	FloatType      = NewType("Float", ScalarKind)
-	ListTypeModule = NewType("List", ScalarKind)
-	MapTypeModule  = NewType("Map", ScalarKind)
 	ErrorType      = NewType("Error", InterfaceKind)
 	BasicErrorType = NewType("BasicError", ObjectKind)
 
@@ -96,29 +94,11 @@ func emptyRuntimeType(ctx context.Context, elem func(hm.Type) (hm.Type, bool), t
 	return hm.TypeVariable('a')
 }
 
-func listElem(t hm.Type) (hm.Type, bool) {
-	inner, _ := stripNonNull(t)
-	lt, ok := inner.(ListType)
-	if !ok {
-		return nil, false
-	}
-	return lt.Type, true
-}
-
-func mapValue(t hm.Type) (hm.Type, bool) {
-	inner, _ := stripNonNull(t)
-	mt, ok := inner.(MapType)
-	if !ok {
-		return nil, false
-	}
-	return mt.Type, true
-}
-
 func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, error) {
 	if len(l.Elements) == 0 {
 		tv, cell := emptyElemType(ctx, f)
 		l.elemCell = cell
-		t := hm.NonNullType{Type: ListType{tv}}
+		t := hm.NonNullType{Type: ListOf(tv)}
 		l.SetInferredType(t)
 		return t, nil
 	}
@@ -127,7 +107,7 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 	// common type of their own that fits it (see expected_type.go).
 	var want hm.Type
 	if expected := expectedTypeOf(ctx, l); expected != nil {
-		want, _ = listElem(expected)
+		want, _ = ListElem(expected)
 	}
 	if !concreteHint(want) {
 		want = nil
@@ -182,7 +162,7 @@ func (l *List) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Type, er
 			}
 		}
 	}
-	listType := hm.NonNullType{Type: ListType{t}}
+	listType := hm.NonNullType{Type: ListOf(t)}
 	l.SetInferredType(listType)
 	return listType, nil
 }
@@ -274,7 +254,7 @@ func (l *List) elementsFit(ets []hm.Type, want hm.Type) (hm.Type, bool) {
 	if err := hm.CommitWeak(all); err != nil {
 		return nil, false
 	}
-	listType := hm.NonNullType{Type: ListType{want}}
+	listType := hm.NonNullType{Type: ListOf(want)}
 	l.SetInferredType(listType)
 	return listType, true
 }
@@ -304,7 +284,7 @@ func (l *List) GetSourceLocation() *SourceLocation { return l.Loc }
 // with a nullable x holds Int, not Int!, even when x isn't null.
 func (l *List) Eval(ctx context.Context, scope ValueScope) (Value, error) {
 	if len(l.Elements) == 0 {
-		return ListValue{Elements: []Value{}, ElemType: emptyRuntimeType(ctx, listElem, l.GetInferredType())}, nil
+		return ListValue{Elements: []Value{}, ElemType: emptyRuntimeType(ctx, ListElem, l.GetInferredType())}, nil
 	}
 	elemType := recordedRuntimeType(ctx, recordedElemType(l.GetInferredType()))
 
@@ -360,7 +340,7 @@ func (m *MapLiteral) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Ty
 	if len(m.Entries) == 0 {
 		tv, cell := emptyElemType(ctx, f)
 		m.valCell = cell
-		t := hm.NonNullType{Type: MapType{tv}}
+		t := hm.NonNullType{Type: MapOf(tv)}
 		m.SetInferredType(t)
 		return t, nil
 	}
@@ -406,7 +386,7 @@ func (m *MapLiteral) Infer(ctx context.Context, env hm.Env, f hm.Fresher) (hm.Ty
 			}
 		}
 	}
-	mapType := hm.NonNullType{Type: MapType{valType}}
+	mapType := hm.NonNullType{Type: MapOf(valType)}
 	m.SetInferredType(mapType)
 	return mapType, nil
 }
@@ -456,7 +436,7 @@ func (m *MapLiteral) Eval(ctx context.Context, scope ValueScope) (Value, error) 
 	}
 
 	if len(m.Entries) == 0 {
-		return MapValue{Keys: keys, Entries: entries, ValType: emptyRuntimeType(ctx, mapValue, m.GetInferredType())}, nil
+		return MapValue{Keys: keys, Entries: entries, ValType: emptyRuntimeType(ctx, MapElem, m.GetInferredType())}, nil
 	}
 	valType := recordedRuntimeType(ctx, recordedElemType(m.GetInferredType()))
 	return MapValue{Keys: keys, Entries: entries, ValType: valType}, nil

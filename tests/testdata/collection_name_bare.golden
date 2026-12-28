@@ -1,0 +1,78 @@
+6 inference errors:
+
+Error 1:
+[1m[31mError:[0m type Map takes type arguments: write Map[a]
+  [2m[34m--> errors/collection_name_bare.dang:5:8[0m
+ [2m    |[0m
+ [2m  3 | [0m
+ [2m  4 | let xs: List! = [1][0m
+ [2m[34m[1m  5 | [0mlet m: Map = null
+[2m              [31m^^^[0m
+ [2m  6 | let nested: [Map!]! = [][0m
+ [2m  7 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m type List takes type arguments: write List[a]
+  [2m[34m--> errors/collection_name_bare.dang:4:9[0m
+ [2m    |[0m
+ [2m  2 | # type is wanted.[0m
+ [2m  3 | [0m
+ [2m[34m[1m  4 | [0mlet xs: List! = [1]
+[2m               [31m^^^^[0m
+ [2m  5 | let m: Map = null[0m
+ [2m  6 | let nested: [Map!]! = [][0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m type Map takes type arguments: write Map[a]
+  [2m[34m--> errors/collection_name_bare.dang:6:14[0m
+ [2m    |[0m
+ [2m  4 | let xs: List! = [1][0m
+ [2m  5 | let m: Map = null[0m
+ [2m[34m[1m  6 | [0mlet nested: [Map!]! = []
+[2m                    [31m^^^[0m
+ [2m  7 | [0m
+ [2m  8 | count(l: List!): Int! { l.length }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m type List takes type arguments: write List[a]
+  [2m[34m--> errors/collection_name_bare.dang:8:10[0m
+ [2m    |[0m
+ [2m  6 | let nested: [Map!]! = [][0m
+ [2m  7 | [0m
+ [2m[34m[1m  8 | [0mcount(l: List!): Int! { l.length }
+[2m                [31m^^^^[0m
+ [2m  9 | [0m
+ [2m 10 | type Holder {[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m type Map takes type arguments: write Map[a]
+  [2m[34m--> errors/collection_name_bare.dang:11:9[0m
+ [2m    |[0m
+ [2m  9 | [0m
+ [2m 10 | type Holder {[0m
+ [2m[34m[1m 11 | [0m  held: Map!
+[2m               [31m^^^[0m
+ [2m 12 | }[0m
+ [2m 13 | [0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m type List takes type arguments: write List[a]
+  [2m[34m--> errors/collection_name_bare.dang:14:19[0m
+ [2m    |[0m
+ [2m 12 | }[0m
+ [2m 13 | [0m
+ [2m[34m[1m 14 | [0mlet cast = [1] :: List!
+[2m                         [31m^^^^[0m
+ [2m 15 | [0m
+ [2m    |[0m
+

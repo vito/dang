@@ -1,0 +1,78 @@
+6 inference errors:
+
+Error 1:
+[1m[31mError:[0m return type mismatch: declared a, inferred a?: cannot use a possibly-null value as a: callers may pick a non-null type for a; pass a value of type a instead
+  [2m[34m--> errors/collection_var_nullability.dang:7:32[0m
+ [2m    |[0m
+ [2m  5 | }[0m
+ [2m  6 | [0m
+ [2m[34m[1m  7 | [0mofBox[a](b: Box[a]!, x: a!): a { null }
+[2m                                      [31m^^^^^^^^[0m
+ [2m  8 | [0m
+ [2m  9 | ofList[a](xs: [a]!, x: a!): a { xs[0] }[0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m return type mismatch: declared a, inferred a?: cannot use a possibly-null value as a: callers may pick a non-null type for a; assert it with `xs[0]!`, fall back with `xs[0] ?? other` where `other` is itself an a, or bind it with `let` and check it for null first
+  [2m[34m--> errors/collection_var_nullability.dang:9:31[0m
+ [2m    |[0m
+ [2m  7 | ofBox[a](b: Box[a]!, x: a!): a { null }[0m
+ [2m  8 | [0m
+ [2m[34m[1m  9 | [0mofList[a](xs: [a]!, x: a!): a { xs[0] }
+[2m                                     [31m^^^^^^^^^[0m
+ [2m 10 | [0m
+ [2m 11 | ofMap[a](m: Map[a]!, x: a!): a { m["k"] }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m return type mismatch: declared a, inferred a?: cannot use a possibly-null value as a: callers may pick a non-null type for a; assert it with `m["k"]!`, fall back with `m["k"] ?? other` where `other` is itself an a, or bind it with `let` and check it for null first
+  [2m[34m--> errors/collection_var_nullability.dang:11:32[0m
+ [2m    |[0m
+ [2m  9 | ofList[a](xs: [a]!, x: a!): a { xs[0] }[0m
+ [2m 10 | [0m
+ [2m[34m[1m 11 | [0mofMap[a](m: Map[a]!, x: a!): a { m["k"] }
+[2m                                      [31m^^^^^^^^^^[0m
+ [2m 12 | [0m
+ [2m 13 | ofElements[a](xs: [a!]!): a { xs[0] }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m return type mismatch: declared a, inferred a?: cannot use a possibly-null value as a: callers may pick a non-null type for a; assert it with `xs[0]!`, fall back with `xs[0] ?? other` where `other` is itself an a, or bind it with `let` and check it for null first
+  [2m[34m--> errors/collection_var_nullability.dang:13:29[0m
+ [2m    |[0m
+ [2m 11 | ofMap[a](m: Map[a]!, x: a!): a { m["k"] }[0m
+ [2m 12 | [0m
+ [2m[34m[1m 13 | [0mofElements[a](xs: [a!]!): a { xs[0] }
+[2m                                   [31m^^^^^^^^^[0m
+ [2m 14 | [0m
+ [2m 15 | toList[a](x: a!): [a]! { [x, null] }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m return type mismatch: declared [a]!, inferred [a?]!
+  [2m[34m--> errors/collection_var_nullability.dang:15:24[0m
+ [2m    |[0m
+ [2m 13 | ofElements[a](xs: [a!]!): a { xs[0] }[0m
+ [2m 14 | [0m
+ [2m[34m[1m 15 | [0mtoList[a](x: a!): [a]! { [x, null] }
+[2m                              [31m^^^^^^^^^^^^^[0m
+ [2m 16 | [0m
+ [2m 17 | add[a](xs: [a]!, x: a!): [a]! { xs + [x] }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m cannot use [d?]! as [Int!]!
+  [2m[34m--> errors/collection_var_nullability.dang:20:1[0m
+ [2m    |[0m
+ [2m 18 | [0m
+ [2m 19 | let ns = add([1], 2)[0m
+ [2m[34m[1m 20 | [0mns += [null]
+[2m       [31m^^^^^^^^^^^^[0m
+ [2m 21 | [0m
+ [2m    |[0m
+

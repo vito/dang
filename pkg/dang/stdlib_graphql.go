@@ -51,6 +51,7 @@ func newGraphQLOperationType(name string, param hm.TypeVariable, doc, apiDoc, do
 	q.Qualifier = "GraphQL"
 	q.typeParams = []hm.TypeVariable{param}
 	q.variances = []hm.Variance{hm.Covariant}
+	q.processWide = true
 	q.SetTypeDocString(doc)
 	str := NonNull(StringType)
 	member := func(name string, t hm.Type, doc string) {

@@ -91,7 +91,7 @@ sortedTwice[a: Ordered](xs: [a!]!): [a!]! {
   mergeSort(insertionSort(xs))
 }
 
-largest[a: Ordered](xs: [a!]!): a {
+largest[a: Ordered](xs: [a!]!): a? {
   xs.sort(descending: true)[0]
 }
 

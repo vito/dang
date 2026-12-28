@@ -88,6 +88,10 @@ func (h *langHandler) handleTextDocumentHover(ctx context.Context, req *jrpc2.Re
 				if scheme, found := env.LocalSchemeOf(selectNode.Field.Name); found {
 					fieldType, _ := scheme.Type()
 					codeBlock := fmt.Sprintf("%s: %s", symbolName, dang.FormatType(fieldType))
+					// A list's or map's method shows its own signature too.
+					if sig := boundedBuiltinSignature(f, params.Position, symbolName); sig != "" {
+						codeBlock += "\n\n// " + sig
+					}
 					if extra := typeDetailSuffix(fieldType); extra != "" {
 						codeBlock += extra
 					}

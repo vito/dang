@@ -53,7 +53,7 @@ func TestMembersOfBuiltinTypes(t *testing.T) {
 	})
 
 	t.Run("list methods non-null", func(t *testing.T) {
-		listType := hm.NonNullType{Type: ListType{Type: hm.NonNullType{Type: IntType}}}
+		listType := hm.NonNullType{Type: ListOf(hm.NonNullType{Type: IntType})}
 		completions := MembersOf(listType, "")
 		if len(completions) == 0 {
 			t.Fatal("expected completions for list type")
@@ -70,7 +70,7 @@ func TestMembersOfBuiltinTypes(t *testing.T) {
 	})
 
 	t.Run("list methods nullable", func(t *testing.T) {
-		listType := ListType{Type: hm.NonNullType{Type: IntType}}
+		listType := ListOf(hm.NonNullType{Type: IntType})
 		completions := MembersOf(listType, "red")
 		if len(completions) != 1 || completions[0].Label != "reduce" {
 			t.Errorf("got %v, want [reduce]", completions)

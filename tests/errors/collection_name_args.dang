@@ -1,0 +1,4 @@
+# A Map's keys are always Strings, so it takes one argument, as a List does.
+
+let pairs: Map[String!, Int!]! = [:]
+let two: List[Int!, Int!]! = []

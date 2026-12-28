@@ -313,11 +313,10 @@ func spelledIn(env hm.Env, t hm.Type) hm.Type {
 	switch tt := t.(type) {
 	case hm.NonNullType:
 		return hm.NonNullType{Type: spelledIn(env, tt.Type)}
-	case ListType:
-		return ListType{spelledIn(env, tt.Type)}
-	case MapType:
-		return MapType{spelledIn(env, tt.Type)}
 	case *Type:
+		if elem, ok := collectionElem(tt); ok {
+			return tt.Reapply([]hm.Type{spelledIn(env, elem)})
+		}
 		if tt.Named == "" || tt.metaOf != nil {
 			return t
 		}
@@ -417,16 +416,8 @@ func findTwins(have, want hm.Type, depth int) (*Type, *Type) {
 		return findTwins(have, nn.Type, depth+1)
 	}
 	switch h := have.(type) {
-	case ListType:
-		if w, ok := want.(ListType); ok {
-			return findTwins(h.Type, w.Type, depth+1)
-		}
 	case GraphQLListType:
 		if w, ok := want.(GraphQLListType); ok {
-			return findTwins(h.Type, w.Type, depth+1)
-		}
-	case MapType:
-		if w, ok := want.(MapType); ok {
 			return findTwins(h.Type, w.Type, depth+1)
 		}
 	case *hm.FunctionType:
@@ -487,10 +478,19 @@ func findTwins(have, want hm.Type, depth int) (*Type, *Type) {
 }
 
 // isTwin reports whether a and b are distinct types, declared in different
-// modules, that print alike.
+// modules or one of them a builtin, that print alike.
 func isTwin(a, b *Type) bool {
+	if a == b || a.Named == "" || a.String() != b.String() {
+		return false
+	}
 	ah, bh := a.HomeModule(), b.HomeModule()
-	return a != b && a.Named != "" && a.String() == b.String() && ah != nil && bh != nil && ah != bh
+	return (ah != nil || isPreludeType(a)) && (bh != nil || isPreludeType(b)) && ah != bh
+}
+
+// isPreludeType reports whether t is the type its name means in the Prelude.
+func isPreludeType(t *Type) bool {
+	builtin, _ := Prelude.LocalNamedType(t.Named)
+	return builtin == TypeScope(t)
 }
 
 // twinOrigin says where a type that prints like another comes from: the

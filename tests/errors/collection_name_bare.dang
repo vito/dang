@@ -1,0 +1,14 @@
+# List and Map are generic types, so like any other need their arguments where a
+# type is wanted.
+
+let xs: List! = [1]
+let m: Map = null
+let nested: [Map!]! = []
+
+count(l: List!): Int! { l.length }
+
+type Holder {
+  held: Map!
+}
+
+let cast = [1] :: List!

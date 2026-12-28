@@ -1,0 +1,20 @@
+# What a list or a map holds is exactly what a type variable is, null or not, as a
+# Box's value is, even beside an `a!`. So nothing that may be null is an `a`.
+type Box[a] {
+  value: a
+}
+
+ofBox[a](b: Box[a]!, x: a!): a { null }
+
+ofList[a](xs: [a]!, x: a!): a { xs[0] }
+
+ofMap[a](m: Map[a]!, x: a!): a { m["k"] }
+
+ofElements[a](xs: [a!]!): a { xs[0] }
+
+toList[a](x: a!): [a]! { [x, null] }
+
+add[a](xs: [a]!, x: a!): [a]! { xs + [x] }
+
+let ns = add([1], 2)
+ns += [null]

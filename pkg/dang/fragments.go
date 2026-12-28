@@ -679,20 +679,17 @@ func FragmentAppliesTo(f *FragmentDecl, t hm.Type) bool {
 // from: t without non-null and list wrappers.
 func selectionElemType(t hm.Type) hm.Type {
 	for {
-		switch inner := t.(type) {
-		case hm.NonNullType:
-			t = inner.Type
-		case ListType:
-			t = inner.Type
-		case GraphQLListType:
-			t = inner.Type
-		default:
-			if mod, ok := t.(*Type); ok && mod.IsMeta() {
-				return mod.InstanceType()
-			}
-			return t
+		elem, ok := listElementTarget(t)
+		if !ok {
+			break
 		}
+		t = elem
 	}
+	t = unwrapNonNull(t)
+	if mod, ok := t.(*Type); ok && mod.IsMeta() {
+		return mod.InstanceType()
+	}
+	return t
 }
 
 // sameProjection reports whether a and b, one of them named, are the same

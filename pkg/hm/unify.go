@@ -213,7 +213,7 @@ func assignableAssuming(have, want Type, allowCoercion bool, assumed *assumption
 	if haveCtor != nil && haveCtor == wantCtor {
 		// Nothing else relates two instances of one type: not a
 		// supertype, nor a shape, which would ignore the arguments.
-		subs, err := assignableArgs(haveArgs, wantArgs, variancesOf(have), assumed)
+		subs, err := assignableArgs(haveArgs, wantArgs, variancesOf(have), allowCoercion && coercesArgs(want), assumed)
 		if err != nil {
 			if _, ok := err.(ConstraintError); ok {
 				return nil, err
@@ -230,7 +230,7 @@ func assignableAssuming(have, want Type, allowCoercion bool, assumed *assumption
 	if haveTypes != nil && wantTypes != nil && haveCtor == nil && wantCtor == nil {
 		// Both have component types - but we must ensure they're the same
 		// type constructor before unifying components.
-		// For example, NonNullType{Int} and ListType{Int} both have component
+		// For example, NonNullType{Int} and NullableFunctionType both have component
 		// types, but they're different constructors and should not unify.
 		//
 		// TODO: cleaner way to do this
@@ -321,7 +321,7 @@ type Applied interface {
 
 // Composite is implemented by applied types (see Applied) that are made of
 // their arguments, the way an anonymous record is of its fields' types,
-// rather than a declared generic type applied to them. They unify as any
+// rather than a generic type applied to them. They unify as any
 // applied type does, but a variable among their arguments is read where it
 // occurs in them (see NonNullVars): `a!` there is a's non-null form, and a
 // bare `a` an invariant use of a, as a generic type's argument is.
@@ -411,6 +411,20 @@ func variancesOf(t Type) []Variance {
 	return nil
 }
 
+// ArgCoercible is implemented by applied types (see Applied) whose values the
+// host language converts part by part at a Coerce boundary: a list, whose
+// elements it can reach, unlike whatever a declared generic type's value did
+// with its argument. Where coercion is allowed for such a type, it is for its
+// covariant arguments too.
+type ArgCoercible interface {
+	CoercesArgs() bool
+}
+
+func coercesArgs(t Type) bool {
+	c, ok := t.(ArgCoercible)
+	return ok && c.CoercesArgs()
+}
+
 // VarianceAt is the variance of an argument of an applied type t.
 func VarianceAt(vs []Variance, i int) Variance {
 	if i < len(vs) {
@@ -422,27 +436,35 @@ func VarianceAt(vs []Variance, i int) Variance {
 // assignableArgs relates two argument lists of one type constructor, each
 // pair as the constructor's variance says, under what the pairs before them
 // said. A variable is still bound to exactly the type it meets, as anywhere
-// else: variance only widens what two known types may be.
-func assignableArgs(have, want []Type, variances []Variance, assumed *assumptions) (Subs, error) {
+// else: variance only widens what two known types may be. allowCoercion lets
+// a covariant pair relate by coercion (see ArgCoercible).
+func assignableArgs(have, want []Type, variances []Variance, allowCoercion bool, assumed *assumptions) (Subs, error) {
 	if len(have) != len(want) {
 		return nil, fmt.Errorf("type argument count mismatch")
 	}
 	subs := NewSubs()
 	for _, i := range argOrder(have, want) {
-		var directions [][2]int
+		directions := [2][2]int{{0, 1}, {1, 0}}
+		related := directions[:]
+		coerce := false
 		switch VarianceAt(variances, i) {
 		case Covariant:
-			directions = [][2]int{{0, 1}}
+			related = directions[:1]
+			coerce = allowCoercion
 		case Contravariant:
-			directions = [][2]int{{1, 0}}
-		default:
-			directions = [][2]int{{0, 1}, {1, 0}}
+			related = directions[1:]
 		}
-		for _, d := range directions {
-			pair := [2]Type{have[i].Apply(subs).(Type), want[i].Apply(subs).(Type)}
-			s, err := assignableAssuming(pair[d[0]], pair[d[1]], false, assumed)
+		for _, d := range related {
+			pair := [2]Type{have[i], want[i]}
+			if len(subs) > 0 {
+				pair = [2]Type{have[i].Apply(subs).(Type), want[i].Apply(subs).(Type)}
+			}
+			s, err := assignableAssuming(pair[d[0]], pair[d[1]], coerce, assumed)
 			if err != nil {
 				return nil, err
+			}
+			if len(s) == 0 {
+				continue
 			}
 			subs, err = subs.Compose(s)
 			if err != nil {
@@ -590,7 +612,7 @@ func eachVar(t Type, visit func(tv TypeVariable, nullable bool)) {
 // assignableInvariant unifies two argument lists invariantly: each pair
 // must be assignable both ways, under what the pairs before them said.
 func assignableInvariant(have, want []Type, assumed *assumptions) (Subs, error) {
-	return assignableArgs(have, want, nil, assumed)
+	return assignableArgs(have, want, nil, false, assumed)
 }
 
 // Labelled is implemented by composite types whose components are labelled,

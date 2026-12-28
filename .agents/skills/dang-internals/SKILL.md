@@ -574,6 +574,31 @@ parameter (`Type.declaresVariance`), which is inferred and may be invariant too.
   `=a` on it, only relates its own instances. What a call's argument says of a
   variable goes by the member too (`asMembers`).
 
+## List and Map
+
+`List` and `Map` are generic origins like a declared one, and `[Int!]` is an
+instance (`collections.go`). Resolution, substitution, member schemes, variance,
+settling, selection and tooling treat them as any instance; add behavior there,
+not a switch on lists.
+
+- Their kind is `CollectionKind`, so code asking for an object, interface, union
+  or scalar isn't handed one. Code matching any `*Type` is: test `ListElem` /
+  `MapElem` (or `isCollection`) first where a list isn't meant.
+- What is intrinsic: values (`ListValue`, `MapValue`, which record the type they
+  hold, also when empty), Go methods, literals, indexing, operators and codecs,
+  and the bounds a method puts on its receiver (`boundedElems`).
+- They belong to no program, so they are `processWide`: their instances aren't
+  interned on the origin, which would keep every checked program's types alive.
+  `TestProcessWideGenericsRetainNoArguments` fails if they are. Compare instances with `Eq`,
+  never by pointer. Mark any other process-wide generic origin the same way.
+- `GraphQLListType` is another type, a list of objects not selected from yet.
+- Their names resolve as any builtin type's: a declaration shadows them, an
+  unqualified import never does. `bareGenericTypeError` says how to write an
+  import's own `Map`.
+- What a list holds says what a type variable is as a `Box`'s argument does
+  (`hm.NonNullVars`), even beside an `a!`. A list result isn't pinned by the type
+  expected of a call, though (`typeArgVars`): `[a]!` fits a wider list as it is.
+
 ## Runtime type arguments (generic bodies)
 
 A generic body is checked once, with rigid variables; each call runs it with

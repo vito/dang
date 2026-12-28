@@ -1787,7 +1787,7 @@ type ListValue struct {
 }
 
 func (l ListValue) Type() hm.Type {
-	return hm.NonNullType{Type: ListType{l.ElemType}}
+	return hm.NonNullType{Type: ListOf(l.ElemType)}
 }
 
 func (l ListValue) String() string {
@@ -1818,7 +1818,7 @@ type MapValue struct {
 }
 
 func (m MapValue) Type() hm.Type {
-	return hm.NonNullType{Type: MapType{m.ValType}}
+	return hm.NonNullType{Type: MapOf(m.ValType)}
 }
 
 // Get returns the value for a key, and whether it was present.

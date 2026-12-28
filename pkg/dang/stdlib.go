@@ -580,8 +580,8 @@ func registerStdlib() {
 				return nil, fmt.Errorf("flatMap expects a function type, got %T", fn.Type())
 			}
 			var resultElemType hm.Type = TypeVar('b')
-			if lt, ok := unwrapNonNull(fn.resultType()).(ListType); ok {
-				resultElemType = lt.Type
+			if elem, ok := ListElem(fn.resultType()); ok {
+				resultElemType = elem
 			}
 
 			result := []Value{}

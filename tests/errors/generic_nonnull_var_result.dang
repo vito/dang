@@ -1,5 +1,5 @@
 # `a!` is a's non-null form, so `a` itself may be null: a caller can't take
-# `firstOfNonNull([])` for an Int!.
-firstOfNonNull(xs: [a!]!): a { xs[0] }
+# `keepIf(1, false)` for an Int!.
+keepIf(x: a!, keep: Boolean!): a { if (keep) { x } }
 
-let n: Int! = firstOfNonNull([])
+let n: Int! = keepIf(1, false)

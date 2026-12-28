@@ -196,6 +196,9 @@ func typeVarsOf(t hm.Type, visit func(hm.TypeVariable)) {
 				walk(o)
 			}
 		case *Type:
+			for _, a := range v.typeArgs {
+				walk(a)
+			}
 			// A named type's members aren't part of how it reads.
 			if v.metaOf == nil && v.Named == "" && v.importedAs == "" && !seen[v] {
 				seen[v] = true

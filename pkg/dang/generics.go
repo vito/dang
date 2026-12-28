@@ -3,6 +3,7 @@ package dang
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -107,9 +108,13 @@ func (t *Type) TypeParams() []hm.TypeVariable { return t.Origin().typeParams }
 
 // Instantiate returns the instance of the generic type t with the given
 // arguments, one per parameter, interned: equal arguments give the same
-// *Type.
+// *Type. A process-wide type's are not (see Type.processWide): those are equal
+// (Type.Eq), not identical.
 func (t *Type) Instantiate(args []hm.Type) *Type {
 	origin := t.Origin()
+	if origin.processWide {
+		return origin.newInstance(args)
+	}
 	key := typeArgsKey(args)
 	origin.ensureInstances()
 	origin.instances.mu.Lock()
@@ -126,10 +131,15 @@ func (t *Type) Instantiate(args []hm.Type) *Type {
 
 // newInstance makes an instance of the origin t without interning it: for
 // one whose arguments hold variables made for a single use, which no other
-// use could share.
+// use could share, or of a type whose instances aren't interned.
 func (t *Type) newInstance(args []hm.Type) *Type {
 	origin := t
-	return &Type{
+	// The one argument most have is allocated with the instance.
+	inst := &struct {
+		Type
+		arg [1]hm.Type
+	}{}
+	inst.Type = Type{
 		Named:            origin.Named,
 		Kind:             origin.Kind,
 		Qualifier:        origin.Qualifier,
@@ -138,8 +148,9 @@ func (t *Type) newInstance(args []hm.Type) *Type {
 		localFrame:       origin.localFrame,
 		declaredInSource: origin.declaredInSource,
 		origin:           origin,
-		typeArgs:         append([]hm.Type(nil), args...),
+		typeArgs:         append(inst.arg[:0], args...),
 	}
+	return &inst.Type
 }
 
 var instancesInit sync.Mutex
@@ -287,15 +298,11 @@ func (plan receiverPlan) project(t hm.Type, read func(hm.Type) hm.Type) {
 		// `implements Source[a?]`: a nullable argument is as much as it
 		// says of a, as it is of an `a!` above.
 		plan.project(x.TypeVariable, read)
-	case ListType:
-		plan.project(x.Type, func(v hm.Type) hm.Type { elem, _ := listElem(read(v)); return elem })
-	case MapType:
-		plan.project(x.Type, func(v hm.Type) hm.Type { elem, _ := mapValue(read(v)); return elem })
 	case *Type:
 		ctor, args := x.TypeConstructor()
 		for i, arg := range args {
 			plan.project(arg, func(v hm.Type) hm.Type {
-				if actual, ok := read(v).(*Type); ok {
+				if actual, ok := unwrapNonNull(read(v)).(*Type); ok {
 					if c, values := actual.TypeConstructor(); c == ctor && i < len(values) {
 						return values[i]
 					}
@@ -319,20 +326,26 @@ func (t *Type) instScheme(s *hm.Scheme) *hm.Scheme {
 	if foreign, ok := t.foreignMember(s); ok {
 		return hm.NewScheme(nil, foreign)
 	}
+	if t.isCollection() {
+		return t.nativeScheme(s, subs)
+	}
 	return s.Apply(subs).(*hm.Scheme)
 }
 
 // instanceApply substitutes into an instance's arguments.
 func (t *Type) instanceApply(subs hm.Subs) *Type {
-	changed := false
-	args := make([]hm.Type, len(t.typeArgs))
+	var args []hm.Type
 	for i, a := range t.typeArgs {
-		args[i] = a.Apply(subs).(hm.Type)
-		if !changed && !(args[i].Eq(a) && a.Eq(args[i])) {
-			changed = true
+		applied := a.Apply(subs).(hm.Type)
+		if args == nil {
+			if identical(applied, a) || !t.origin.processWide && applied.Eq(a) && a.Eq(applied) {
+				continue
+			}
+			args = slices.Clone(t.typeArgs)
 		}
+		args[i] = applied
 	}
-	if !changed {
+	if args == nil {
 		return t
 	}
 	return t.origin.Instantiate(args)
@@ -416,14 +429,6 @@ func asMembers(have, want hm.Type) hm.Type {
 	}
 	have = unwrapNonNull(have)
 	switch w := want.(type) {
-	case ListType:
-		if h, ok := have.(ListType); ok {
-			return ListType{asMembers(h.Type, w.Type)}
-		}
-	case MapType:
-		if h, ok := have.(MapType); ok {
-			return MapType{asMembers(h.Type, w.Type)}
-		}
 	case *Type:
 		h, ok := have.(*Type)
 		if !ok || w.origin == nil || h.origin == nil {
@@ -1027,8 +1032,8 @@ func checkPatternArgsDetermined(pattern hm.Type, operands []hm.Type, nested bool
 	if elem, ok := listElementTarget(pattern); ok {
 		return checkElementPatternArgs(elem, operands, listElementTarget)
 	}
-	if val, ok := mapValueTarget(pattern); ok {
-		return checkElementPatternArgs(val, operands, mapValueTarget)
+	if val, ok := MapElem(pattern); ok {
+		return checkElementPatternArgs(val, operands, MapElem)
 	}
 	pmod, ok := unwrapNonNull(pattern).(*Type)
 	if !ok {
@@ -1327,7 +1332,7 @@ func patternOperandLeavesPast(operand hm.Type, prior []*CaseClause) []hm.Type {
 func optionsPast(options []hm.Type, prior []*CaseClause) []hm.Type {
 	return slices.DeleteFunc(slices.Clone(options), func(o hm.Type) bool {
 		om, ok := unwrapNonNull(o).(*Type)
-		if !ok || isRecordModule(om) {
+		if !ok || isRecordModule(om) || om.isCollection() {
 			return false
 		}
 		o = hm.NonNullType{Type: om}
@@ -1419,4 +1424,55 @@ func (t *Type) typeParamNames() string {
 // where a type is expected.
 func genericTypeNeedsArgsError(t *Type) error {
 	return fmt.Errorf("type %s takes type arguments: write %s[%s]", t, t, t.typeParamNames())
+}
+
+// bareGenericTypeError is genericTypeNeedsArgsError for t named without a
+// qualifier in env. An unqualified import never shadows a builtin type, so where
+// t is one, a type of its name that an import declares, such as a schema's
+// `scalar Map`, may be what was meant: say how to reach it.
+func bareGenericTypeError(env hm.Env, t *Type) error {
+	err := genericTypeNeedsArgsError(t)
+	if !isPreludeType(t) {
+		return err
+	}
+	imported := importedTypes(env, t.Named)
+	if len(imported) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w, or %s for the imported one", err, strings.Join(imported, " or "))
+}
+
+// importedTypes lists the types called name that the imports in env declare, as
+// they are written: `Atlas.Map`, `Charts.List[a]`.
+func importedTypes(env hm.Env, name string) []string {
+	found := map[string]bool{}
+	var walk func(env hm.Env)
+	walk = func(env hm.Env) {
+		switch e := env.(type) {
+		case *OverlayTypeScope:
+			walk(e.primary)
+			walk(e.lexical)
+		case *Type:
+			for importName, scope := range e.NamedTypes() {
+				origin, _ := e.LocalTypeOrigin(importName)
+				if origin.Kind != BindingOriginImport || !origin.Qualified {
+					continue
+				}
+				local, ok := scope.LocalNamedType(name)
+				if !ok {
+					continue
+				}
+				spelled := importName + "." + name
+				if mod, ok := local.(*Type); ok && mod.IsGeneric() {
+					spelled += "[" + mod.typeParamNames() + "]"
+				}
+				found[spelled] = true
+			}
+			if e.Parent != nil {
+				walk(e.Parent)
+			}
+		}
+	}
+	walk(env)
+	return slices.Sorted(maps.Keys(found))
 }

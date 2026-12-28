@@ -26,7 +26,7 @@ A list is comma-separated values in square brackets:
 
 Its type is `[String!]!` — a non-null list of non-null strings. `[a]` is
 shorthand for `List[a]`, and the two spellings are interchangeable in
-annotations. We'll reuse a couple of lists below, so bind them now (a block
+annotations (see [#collection-types]). We'll reuse a couple of lists below, so bind them now (a block
 ending in a declaration prints nothing — it's just setup):
 
 ```dang
@@ -447,5 +447,45 @@ type at all are rejected:
 ```dang-failure
 [1, "two"]
 ```
+
+## List and Map as types {#collection-types}
+
+`List` and `Map` are generic types like the ones you declare (see
+[#generic-types]), except that a literal makes their values, not a
+constructor. Written as a type, each takes its one argument:
+
+```dang-failure
+size(xs: List!): Int! { xs.length }
+```
+
+Both are covariant (see [#declared-variance]): a collection never changes, so
+a list of `Cat!`s is a list of `Animal!`s. Adding a `Dog` through the wider type
+makes a new map, and leaves the one of cats as it was:
+
+```dang
+let cats: Map[Cat!]! = ["whiskers": Cat(name: "Whiskers")]
+let animals: Map[Animal!]! = cats
+
+[animals.with("rex", Dog(name: "Rex")).keys, cats.keys]
+```
+
+A pattern may leave the argument out where the operand's type says what it is,
+as for any generic type (see [#generic-patterns]). `l` is a `[Int!]!` here:
+
+```dang
+total(xs: [Int!]): Int! {
+  case (xs) {
+    l: List! => l.sum
+    null => 0
+  }
+}
+
+[total([1, 2]), total(null)]
+```
+
+A type of your own named `List` or `Map` takes the name over, as it would any
+other. An import's doesn't: beside a schema with a `scalar Map`, `Map[a]` is
+still the built-in map, and the schema's is written with the import's name,
+`Api.Map`. `[a]` is the built-in list either way.
 
 > Meta: many list operations are mirrored on strings (`split`, `contains`, etc.) and readers will look both places — see [#strings]. Block-taking list methods relate to [#blocks]; full signatures live in [#stdlib]; element/list nullability follows [#nullability].

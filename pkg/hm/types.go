@@ -304,10 +304,10 @@ func Nullable(t Type) Type { return makeNullable(t) }
 
 // NonNullVars returns the variables t writes non-null, as `a!`. Such a
 // variable stands only for nullable types: `a!` is its non-null form, and
-// `a` itself may be null (a list of `a!` indexed out of bounds, say).
+// `a` itself may be null.
 //
 // A variable that is also a generic type's argument somewhere in t (the a of
-// `Box[a]`) is left out: an argument is invariant, so taking it as nullable
+// `Box[a]`, or of a list `[a]`) is left out: an argument is invariant, so taking it as nullable
 // would make `Stack[a]`'s constructor build a Stack[Int] where a Stack[Int!]
 // is wanted. Such a variable stands for whatever type it is.
 //

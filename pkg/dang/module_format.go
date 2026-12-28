@@ -175,10 +175,6 @@ func formatPublicShapeType(t hm.Type) string {
 			return fmt.Sprintf("(%s)!", inner)
 		}
 		return inner + "!"
-	case ListType:
-		return fmt.Sprintf("[%s]", formatPublicShapeType(typ.Type))
-	case MapType:
-		return fmt.Sprintf("Map[%s]", formatPublicShapeType(typ.Type))
 	case GraphQLListType:
 		return fmt.Sprintf("[%s]", formatPublicShapeType(typ.Type))
 	case *hm.UnionType:
@@ -190,6 +186,12 @@ func formatPublicShapeType(t hm.Type) string {
 	case *hm.FunctionType:
 		return formatPublicShapeFunctionType(typ)
 	case *Type:
+		if elem, ok := elemOf(ListTypeModule, typ); ok {
+			return fmt.Sprintf("[%s]", formatPublicShapeType(elem))
+		}
+		if value, ok := elemOf(MapTypeModule, typ); ok {
+			return fmt.Sprintf("Map[%s]", formatPublicShapeType(value))
+		}
 		if typ.Name() != "" {
 			return typ.Name()
 		}

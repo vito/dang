@@ -254,6 +254,11 @@ func prune(t Type) Type {
 	}
 }
 
+// Prune returns what t is bound to when it is a bound weak variable, nullable
+// or not, and t itself otherwise. Unlike ResolveWeak it doesn't look at what t
+// is made of.
+func Prune(t Type) Type { return prune(t) }
+
 // ResolveWeak returns t with its bound weak variables replaced by what they
 // are bound to, or t itself when it has none.
 func ResolveWeak(t Type) Type {

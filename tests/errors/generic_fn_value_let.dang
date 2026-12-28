@@ -1,6 +1,6 @@
 # A function taken as a value keeps what its `a!` means: `a` is nullable,
-# so `f([])` through `let f = &first` is no Int!, as `first([])` isn't.
-first(xs: [a!]!): a { xs[0] }
+# so `f(1)` through `let f = &forget` is no Int!, as `forget(1)` isn't.
+forget(x: a!): a { null }
 
-let f = &first
-let n: Int! = f([])
+let f = &forget
+let n: Int! = f(1)

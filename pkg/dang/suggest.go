@@ -314,6 +314,9 @@ func fieldNotFoundError(ctx context.Context, name string, rec TypeScope, more ..
 	if mod, ok := rec.(*Type); ok && mod.awaitsFields() {
 		return newUnreadyFragmentError(fmt.Sprintf("cannot read field %q of %s", name, mod), mod.fragment)
 	}
+	if mod, ok := rec.(*Type); ok && mod.isCollection() {
+		return withSuggestions(fmt.Sprintf("%s does not have method %q", strings.ToLower(mod.Named), name), name, builtinMethodNames(mod))
+	}
 	members := memberNames(ctx, rec)
 	// A native module's namespace prints as the import names it (see
 	// dangModule.namespace).
@@ -522,7 +525,7 @@ func calleeDisplayName(fun Node) string {
 		}
 		if x.Receiver != nil {
 			recv, _ := stripNonNull(x.Receiver.GetInferredType())
-			if mod, ok := recv.(*Type); ok && mod.String() != "" && !strings.ContainsAny(mod.String(), "{}") {
+			if mod, ok := recv.(*Type); ok && !mod.isCollection() && mod.String() != "" && !strings.ContainsAny(mod.String(), "{}") {
 				return mod.String() + "." + x.Field.Name + "()"
 			}
 			if src := strings.TrimSpace(Format(x)); src != "" && !strings.Contains(src, "\n") && len(src) <= 40 {

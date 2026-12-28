@@ -167,7 +167,7 @@ func TestImportedTypeDisplayNamesAreQualified(t *testing.T) {
 	require.Equal(t, "Dagger.Container!", nonNullContainer.String())
 	require.Equal(t, "Dagger.Container!", nonNullContainer.Name())
 
-	containerList := ListType{nonNullContainer}
+	containerList := ListOf(nonNullContainer)
 	require.Equal(t, "[Dagger.Container!]", containerList.String())
 	require.Equal(t, "[Dagger.Container!]", containerList.Name())
 

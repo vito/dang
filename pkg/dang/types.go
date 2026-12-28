@@ -68,6 +68,9 @@ func (t *NamedTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher)
 		return nil, err
 	}
 	if mod, ok := typ.(*Type); ok && mod.IsGeneric() {
+		if t.Base == nil {
+			return nil, NewInferError(bareGenericTypeError(env, mod), t)
+		}
 		return nil, NewInferError(genericTypeNeedsArgsError(mod), t)
 	}
 	if mod, ok := typ.(*Type); ok && mod.fragment != nil {
@@ -179,6 +182,13 @@ func typeConflicts(env hm.Env, name string) []string {
 	return nil
 }
 
+// preludeGeneric returns the Prelude's generic type of that name, such as Map.
+func preludeGeneric(name string) (*Type, bool) {
+	t, _ := Prelude.LocalNamedType(name)
+	mod, ok := t.(*Type)
+	return mod, ok && mod.IsGeneric()
+}
+
 // selectedValueConflicts returns the imports providing the member name a
 // selection from rec reads, when more than one does: the receiver's own
 // binding decides, as typeConflicts does for a qualified type name.
@@ -193,6 +203,11 @@ func selectedValueConflicts(rec TypeScope, name string) []string {
 				env = e.lexical
 			}
 		case *Type:
+			if e.origin != nil {
+				// An instance binds nothing of its own, let alone an
+				// import's.
+				return nil
+			}
 			if _, found := e.LocalSchemeOf(name); found {
 				origin, _ := e.LocalValueOrigin(name)
 				return origin.ConflictingImports()
@@ -286,8 +301,8 @@ func ambiguousTypeError(qualifier, name string, imports []string, canQualify boo
 	return fmt.Errorf("%w; qualify it: %s", err, alternatives)
 }
 
-// AppliedTypeNode resolves a generic type application like List[a] or Map[a]
-// written in source. Only the built-in generic types are supported for now.
+// AppliedTypeNode is a generic type applied to arguments, `Box[Int!]` or
+// `Map[Int!]`.
 type AppliedTypeNode struct {
 	Base *NamedTypeNode
 	Args []TypeNode
@@ -308,29 +323,17 @@ func (t *AppliedTypeNode) GetSourceLocation() *SourceLocation { return t.Loc }
 
 func (t *AppliedTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (hm.Type, error) {
 	return WithInferErrorHandling(t, func() (hm.Type, error) {
-		if t.Base.Base == nil {
-			switch t.Base.Name {
-			case "List":
-				elem, err := t.singleArg(ctx, env, fresh, "List")
-				if err != nil {
-					return nil, err
-				}
-				return ListType{elem}, nil
-			case "Map":
-				val, err := t.singleArg(ctx, env, fresh, "Map")
-				if err != nil {
-					return nil, err
-				}
-				return MapType{val}, nil
-			}
-		}
 		base, err := t.Base.resolve(ctx, env, fresh)
 		if err != nil {
 			return nil, err
 		}
 		mod, ok := base.(*Type)
 		if !ok || !mod.IsGeneric() {
-			return nil, fmt.Errorf("type %s does not take type arguments", t.Base.Name)
+			err := fmt.Errorf("type %s does not take type arguments", t.Base.Name)
+			if _, shadows := preludeGeneric(t.Base.Name); shadows && t.Base.Base == nil {
+				err = fmt.Errorf("%w: this is the %s declared here, not the builtin one", err, t.Base.Name)
+			}
+			return nil, err
 		}
 		args := make([]hm.Type, len(t.Args))
 		for i, a := range t.Args {
@@ -344,13 +347,8 @@ func (t *AppliedTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Freshe
 	})
 }
 
-func (t *AppliedTypeNode) singleArg(ctx context.Context, env hm.Env, fresh hm.Fresher, name string) (hm.Type, error) {
-	if len(t.Args) != 1 {
-		return nil, fmt.Errorf("%s[...] expects 1 type argument, got %d", name, len(t.Args))
-	}
-	return t.Args[0].Infer(ctx, env, fresh)
-}
-
+// ListTypeNode is `[a]`, a list: List[a] of the builtin List, whatever the name
+// List means where it is written.
 type ListTypeNode struct {
 	Elem TypeNode
 }
@@ -366,135 +364,7 @@ func (t ListTypeNode) Infer(ctx context.Context, env hm.Env, fresh hm.Fresher) (
 	if err != nil {
 		return nil, fmt.Errorf("ListType.Infer: %w", err)
 	}
-	return ListType{e}, nil
-}
-
-type ListType struct {
-	hm.Type
-}
-
-var _ hm.Type = ListType{}
-
-func (t ListType) Name() string {
-	return fmt.Sprintf("[%s]", t.Type)
-}
-
-func (t ListType) Apply(subs hm.Subs) hm.Substitutable {
-	return ListType{t.Type.Apply(subs).(hm.Type)}
-}
-
-func (t ListType) Normalize(k, v hm.TypeVarSet) (hm.Type, error) {
-	normalized, err := t.Type.Normalize(k, v)
-	if err != nil {
-		return nil, err
-	}
-	return ListType{normalized}, nil
-}
-
-func (t ListType) Types() hm.Types {
-	ts := hm.BorrowTypes(1)
-	ts[0] = t.Type
-	return ts
-}
-
-func (t ListType) String() string {
-	return fmt.Sprintf("[%s]", t.Type)
-}
-
-func (t ListType) Format(s fmt.State, c rune) {
-	_, _ = fmt.Fprintf(s, "[%"+string(c)+"]", t.Type)
-}
-
-func (t ListType) Eq(other hm.Type) bool {
-	if ot, ok := other.(ListType); ok {
-		return t.Type.Eq(ot.Type)
-	}
-	return false
-}
-
-var _ hm.CallRuled = ListType{}
-
-func (t ListType) JoinCallRules(other hm.Type, join func(t, other hm.Type) (hm.Type, bool)) (hm.Type, bool) {
-	ot, ok := other.(ListType)
-	if !ok {
-		return t, false
-	}
-	elem, changed := join(t.Type, ot.Type)
-	return ListType{elem}, changed
-}
-
-func (t ListType) Supertypes() []hm.Type {
-	innerSupers := t.Type.Supertypes()
-	for i, t := range innerSupers {
-		// Generalize into list type for each supertype
-		innerSupers[i] = ListType{t}
-	}
-	return innerSupers
-}
-
-// MapType is a string-keyed map whose values all have the wrapped type. Keys
-// are always String!, so only the value type is parameterized.
-type MapType struct {
-	hm.Type
-}
-
-var _ hm.Type = MapType{}
-
-func (t MapType) Name() string {
-	return fmt.Sprintf("Map[%s]", t.Type)
-}
-
-func (t MapType) Apply(subs hm.Subs) hm.Substitutable {
-	return MapType{t.Type.Apply(subs).(hm.Type)}
-}
-
-func (t MapType) Normalize(k, v hm.TypeVarSet) (hm.Type, error) {
-	normalized, err := t.Type.Normalize(k, v)
-	if err != nil {
-		return nil, err
-	}
-	return MapType{normalized}, nil
-}
-
-func (t MapType) Types() hm.Types {
-	ts := hm.BorrowTypes(1)
-	ts[0] = t.Type
-	return ts
-}
-
-func (t MapType) String() string {
-	return fmt.Sprintf("Map[%s]", t.Type)
-}
-
-func (t MapType) Format(s fmt.State, c rune) {
-	_, _ = fmt.Fprintf(s, "Map[%"+string(c)+"]", t.Type)
-}
-
-func (t MapType) Eq(other hm.Type) bool {
-	if ot, ok := other.(MapType); ok {
-		return t.Type.Eq(ot.Type)
-	}
-	return false
-}
-
-var _ hm.CallRuled = MapType{}
-
-func (t MapType) JoinCallRules(other hm.Type, join func(t, other hm.Type) (hm.Type, bool)) (hm.Type, bool) {
-	ot, ok := other.(MapType)
-	if !ok {
-		return t, false
-	}
-	val, changed := join(t.Type, ot.Type)
-	return MapType{val}, changed
-}
-
-func (t MapType) Supertypes() []hm.Type {
-	innerSupers := t.Type.Supertypes()
-	for i, t := range innerSupers {
-		// Generalize into map type for each supertype
-		innerSupers[i] = MapType{t}
-	}
-	return innerSupers
+	return ListOf(e), nil
 }
 
 // preludeTypes are the Prelude's builtin types that are not modules, so
@@ -579,8 +449,8 @@ func (t DecodedType) Eq(other hm.Type) bool {
 
 // GraphQLListType represents a list returned from GraphQL that contains objects,
 // of an object, interface or union type.
-// Unlike ListType, it cannot be directly iterated - it must first be converted
-// to a ListType via object selection (.{{fields}}) to avoid N+1 query problems.
+// Unlike a list, `[T]`, it cannot be directly iterated - it must first be converted
+// to one via object selection (.{{fields}}) to avoid N+1 query problems.
 type GraphQLListType struct {
 	hm.Type
 }

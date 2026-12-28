@@ -93,12 +93,6 @@ func Search(scope dang.TypeScope, query string, limit int) []Member {
 		}
 		queue = next
 	}
-	if !visited[dang.MapTypeModule] {
-		for _, m := range scopeMembers(dang.MapTypeModule, dang.PublicVisibility, true) {
-			m.Receiver = "Map"
-			consider(m)
-		}
-	}
 
 	sort.SliceStable(results, func(i, j int) bool {
 		a, b := results[i], results[j]

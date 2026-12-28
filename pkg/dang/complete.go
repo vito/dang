@@ -293,15 +293,9 @@ func MembersOf(t hm.Type, partial string) []Completion {
 		t = nn.Type
 	}
 
-	// Map built-in scalar and list types to their method module so that
-	// completions show e.g. split for strings and reduce for lists.
 	module, ok := t.(TypeScope)
 	if !ok {
-		if mod := builtinModuleFor(t); mod != nil {
-			module = mod
-		} else {
-			return nil
-		}
+		return nil
 	}
 	// An enum value has no members; its enum's values belong to the enum's
 	// name (its meta-type).
@@ -318,6 +312,14 @@ func MembersOf(t hm.Type, partial string) []Completion {
 		}
 
 		memberType, _ := scheme.Type()
+		if mod, ok := module.(*Type); ok && mod.isCollection() {
+			// What the list holds may not do for the method (a [String!]
+			// has no sum), so say what it needs: `[a: Numeric]`.
+			if def, found := LookupMethod(mod, name); found && def.boundsReceiver() {
+				declared, _ := mod.origin.LocalSchemeOf(name)
+				memberType, _ = declared.Type()
+			}
+		}
 		_, isFn := memberType.(*hm.FunctionType)
 
 		var doc string
@@ -334,24 +336,6 @@ func MembersOf(t hm.Type, partial string) []Completion {
 	}
 
 	return completions
-}
-
-// builtinModuleFor returns the builtin method module for a primitive or list
-// type, or nil if the type has no builtin methods.
-func builtinModuleFor(t hm.Type) *Type {
-	switch t.(type) {
-	case ListType:
-		return ListTypeModule
-	case MapType:
-		return MapTypeModule
-	}
-	if mod, ok := t.(*Type); ok {
-		switch mod {
-		case StringType, IntType, FloatType, BooleanType:
-			return mod
-		}
-	}
-	return nil
 }
 
 // completeLexical returns completions from the type environment matching a prefix.

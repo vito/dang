@@ -136,6 +136,29 @@ assert { Lib.toString(1) == 7 }
 		require.ErrorContains(t, dang.RunFile(ctx, filepath.Join(root, "main.dang"), false), "String!")
 	})
 
+	t.Run("a builtin generic type's name is never an import's", func(ctx context.Context, t *testctx.T) {
+		root := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(root, ".git"), 0755))
+		writeFiles(root, map[string]string{
+			"dang.toml":        "[imports.Lib]\npath = \"./lib\"\n\n[imports.Other]\npath = \"./other\"\n",
+			"lib/lib.dang":     "type Map { n: Int! }\n",
+			"other/other.dang": "type Map { s: String! }\ntype List[a] { first: a }\n",
+		})
+		// The error says how to write the imports' types.
+		for src, want := range map[string]string{
+			"import Lib\nlet m: Map = null\n":                                "type Map takes type arguments: write Map[a], or Lib.Map for the imported one",
+			"import Lib\nimport Other\nlet m: Map = null\n":                  "write Map[a], or Lib.Map or Other.Map for the imported one",
+			"import Other\nlet m: List = null\n":                             "write List[a], or Other.List[a] for the imported one",
+			"f: Int! {\n  import Lib\n  let m: Map = null\n  1\n}\n":         "or Lib.Map for the imported one",
+			"import Lib\nlet s = case (Lib.Map(1)) {\n  m: Map! => m.n\n}\n": "Lib.Map",
+		} {
+			writeFiles(root, map[string]string{"main.dang": src})
+			_, err := dang.RunDir(ctx, root, false)
+			require.ErrorContains(t, err, want, src)
+			require.ErrorContains(t, dang.RunFile(ctx, filepath.Join(root, "main.dang"), false), want, src)
+		}
+	})
+
 	t.Run("declarations shadow the builtin imports", func(ctx context.Context, t *testctx.T) {
 		root := t.TempDir()
 		writeFiles(root, map[string]string{
