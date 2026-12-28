@@ -2,6 +2,8 @@ package dang
 
 import (
 	"context"
+	"regexp"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -98,34 +100,27 @@ func TestBuiltinRegistryClassifiesDefinitions(t *testing.T) {
 }
 
 // A List or Map method's receiver decides the variable the signature takes for
-// it, and nothing about how a signature is written decides which that is. A
-// native signature can't be written in Dang, so this renames them in Go.
+// it, and nothing about how a signature is written decides which that is: the
+// declarations mean the same with the receiver's variable written `b` and the
+// methods' own ones `a`.
 func TestCollectionMethodReceiverVariable(t *testing.T) {
-	receiver := hm.Rigid(hm.Freshen('b'))
-	// The receiver's variable becomes a `b`, and the method's own ones `a`s.
-	renamed := func(def BuiltinDef) BuiltinDef {
-		subs := hm.NewSubs()
-		for tv := range createFunctionTypeFromDef(def).FreeTypeVar() {
-			own := hm.TypeVariable('a')
-			for _, c := range tv.Bounds() {
-				own = hm.Bound(own, c)
+	letters := regexp.MustCompile(`\b[a-z]\b`)
+	rename := func(src string) string {
+		lines := strings.Split(src, "\n")
+		for i, line := range lines {
+			if !strings.HasSuffix(line, "{ native }") && !strings.HasPrefix(line, "type ") && !strings.HasPrefix(line, "extend ") {
+				continue
 			}
-			subs.Add(tv, own)
+			lines[i] = letters.ReplaceAllStringFunc(line, func(letter string) string {
+				if letter == "a" {
+					return "b"
+				}
+				return "a"
+			})
 		}
-		subs.Add(def.ReceiverType.typeParams[0], receiver)
-
-		params := make([]ParamDef, len(def.ParamTypes))
-		for i, p := range def.ParamTypes {
-			p.Type = p.Type.Apply(subs).(hm.Type)
-			params[i] = p
-		}
-		def.ParamTypes = params
-		if def.BlockType != nil {
-			def.BlockType = def.BlockType.Apply(subs).(*hm.FunctionType)
-		}
-		def.ReturnType = def.ReturnType.Apply(subs).(hm.Type)
-		return def
+		return strings.Join(lines, "\n")
 	}
+	decls := collectionDecls(t)
 
 	// instantiate reads the signature for a receiver of elem, as selecting it
 	// from the collection does.
@@ -140,6 +135,20 @@ func TestCollectionMethodReceiverVariable(t *testing.T) {
 
 	for _, collection := range []*Type{ListTypeModule, MapTypeModule} {
 		param := collection.typeParams[0]
+
+		renamed := newCollectionType(collection.Named)
+		receiver := hm.Freshen('b')
+		renamed.typeParams = []hm.TypeVariable{receiver}
+		bodies := map[*Type]natives{ListTypeModule: listNatives(), MapTypeModule: mapNatives()}[collection]
+		declared, err := bindNatives(renamed, "renamed.dang", []byte(rename(decls[collection])), bodies)
+		if err != nil {
+			t.Fatal(err)
+		}
+		renamedDefs := map[string]BuiltinDef{}
+		for _, def := range declared.methods {
+			renamedDefs[def.Name] = def
+		}
+
 		ForEachMethod(collection, func(def BuiltinDef) {
 			t.Run(collection.Named+"."+def.Name, func(t *testing.T) {
 				for tv := range createFunctionTypeFromDef(def).FreeTypeVar() {
@@ -156,7 +165,7 @@ func TestCollectionMethodReceiverVariable(t *testing.T) {
 					NonNull(ListOf(TypeVar('b'))),
 				} {
 					got := instantiate(def, param, elem)
-					if want := instantiate(renamed(def), receiver, elem); !hm.EqIgnoringIDs(got, want) {
+					if want := instantiate(renamedDefs[def.Name], receiver, elem); !hm.EqIgnoringIDs(got, want) {
 						t.Errorf("for %s: %s, but %s with its variables renamed", elem, got, want)
 					}
 					for tv := range got.FreeTypeVar() {

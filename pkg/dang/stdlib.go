@@ -475,14 +475,13 @@ func registerStdlib() {
 			str := self.(StringValue).Val
 			return BoolValue{Val: str == ""}, nil
 		})
+}
 
-	// List.contains method: contains(element: a) -> Boolean!
-	Method(ListTypeModule, "contains").
-		Doc("checks if the list contains the specified element").
-		Example(`[1, 2, 3].contains(2)`).
-		Params("element", listVar).
-		Returns(NonNull(BooleanType)).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+// listNatives are the bodies of List's methods, which
+// prelude/collections/list.dang declares.
+func listNatives() natives {
+	return natives{
+		"contains": {params: []string{"element"}, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			element, _ := args.Get("element")
 
@@ -492,15 +491,9 @@ func registerStdlib() {
 				}
 			}
 			return BoolValue{Val: false}, nil
-		})
+		}},
 
-	// List.indexOf method: indexOf(element: a) -> Int
-	Method(ListTypeModule, "indexOf").
-		Doc("returns the index of the first element equal to the given one, or null if the list doesn't contain it").
-		Example(`["a", "b", "c"].indexOf("b")`).
-		Params("element", listVar).
-		Returns(IntType).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"indexOf": {params: []string{"element"}, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			element, _ := args.Get("element")
 
@@ -510,21 +503,9 @@ func registerStdlib() {
 				}
 			}
 			return NullValue{}, nil
-		})
+		}},
 
-	// List.findIndex method: findIndex(fn: \(a) -> Boolean!) -> Int
-	Method(ListTypeModule, "findIndex").
-		Doc("returns the index of the first element for which the predicate returns true, or null if none match; with an indexed write it updates the element found, as in `xs[i].done = true`").
-		Example(`[3, 8, 5].findIndex { x => x > 4 }`).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "item",
-				Value: hm.NewScheme(nil, listVar),
-			}),
-			NonNull(BooleanType),
-		)).
-		Returns(IntType).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"findIndex": {block: 1, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 
 			if args.Block == nil {
@@ -549,24 +530,9 @@ func registerStdlib() {
 			}
 
 			return NullValue{}, nil
-		})
+		}},
 
-	// List.flatMap method: flatMap(fn: \(a, Int!) -> [b]!) -> [b]!
-	Method(ListTypeModule, "flatMap").
-		Doc("returns a new list concatenating the lists the block returns for each element").
-		Example(`[1, 2, 3].flatMap { x => [x, x * 10] }`).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "item",
-				Value: hm.NewScheme(nil, listVar),
-			}, Keyed[*hm.Scheme]{
-				Key:   "index",
-				Value: hm.NewScheme(nil, NonNull(IntType)),
-			}),
-			NonNull(ListOf(TypeVar('b'))),
-		)).
-		Returns(NonNull(ListOf(TypeVar('b')))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"flatMap": {block: 2, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 
 			if args.Block == nil {
@@ -601,23 +567,9 @@ func registerStdlib() {
 				Elements: result,
 				ElemType: resultElemType,
 			}, nil
-		})
+		}},
 
-	Method(ListTypeModule, "groupBy").
-		Doc("groups original elements by the string key returned by the block; preserves first-seen key order and input order within each group, returning an empty map for an empty list").
-		Example(`["apple", "pear", "apricot"].groupBy { item => item.truncate(1) }`).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "item",
-				Value: hm.NewScheme(nil, listVar),
-			}, Keyed[*hm.Scheme]{
-				Key:   "index",
-				Value: hm.NewScheme(nil, NonNull(IntType)),
-			}),
-			NonNull(StringType),
-		)).
-		Returns(NonNull(MapOf(NonNull(ListOf(listVar))))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"groupBy": {block: 2, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			if args.Block == nil {
 				return nil, fmt.Errorf("groupBy requires a block argument")
@@ -647,14 +599,9 @@ func registerStdlib() {
 				entries[key] = ListValue{Elements: groups[key], ElemType: list.ElemType}
 			}
 			return MapValue{Keys: keys, Entries: entries, ValType: NonNull(ListOf(list.ElemType))}, nil
-		})
+		}},
 
-	// List.uniq method: uniq -> [a]!
-	Method(ListTypeModule, "uniq").
-		Doc("returns a new list with duplicate elements removed, preserving first occurrence order").
-		Example(`[1, 1, 2, 3, 3].uniq`).
-		Returns(NonNull(ListOf(listVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"uniq": {impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			result := make([]Value, 0, len(list.Elements))
 
@@ -675,18 +622,10 @@ func registerStdlib() {
 				Elements: result,
 				ElemType: list.ElemType,
 			}, nil
-		})
+		}},
 
-	// List[a: Ordered!].sort method: sort(descending: Boolean = false) -> [a]!
-	//
-	// Stable, like sortBy: elements that compare equal keep their order.
-	Method(ListTypeModule, "sort").
-		requires(orderedConstraint).
-		Doc("returns a new list in ascending order (descending: true reverses it), keeping equal elements in their original order. Numbers sort numerically, strings and scalars by their bytes (numeric scalars numerically), false before true, enum values in declaration order, and lists and records element by element").
-		Example(`["b", "c", "a"].sort`).
-		Params("descending", BooleanType, BoolValue{Val: false}).
-		Returns(NonNull(ListOf(listVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		// Stable, like sortBy: elements that compare equal keep their order.
+		"sort": {params: []string{"descending"}, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			sorted, err := sortStable(list.Elements, list.Elements, args.GetBool("descending"))
 			if err != nil {
@@ -696,27 +635,13 @@ func registerStdlib() {
 				Elements: sorted,
 				ElemType: list.ElemType,
 			}, nil
-		})
+		}},
 
-	// List.sortBy method: sortBy[k: Ordered](descending: Boolean = false, fn: \(a) -> k!) -> [a]!
-	//
-	// The key block runs once per element, in order. Sorting is stable, so a
-	// compound key can be a list (`[x.major, x.minor]`) or, mixing types, a
-	// record (`{{role: x.role, name: x.name}}`). The key's bound checks it
-	// at type-check time, where the block or the call learns its type.
-	Method(ListTypeModule, "sortBy").
-		Doc("returns a new list ordered by the key the block computes for each element, ascending (descending: true reverses it), keeping elements with equal keys in their original order. Keys order like sort's elements; use a list or record for a compound key").
-		Example(`["ccc", "a", "bb"].sortBy { s => s.length }`).
-		Params("descending", BooleanType, BoolValue{Val: false}).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "item",
-				Value: hm.NewScheme(nil, listVar),
-			}),
-			NonNull(OrderedVar('k')),
-		)).
-		Returns(NonNull(ListOf(listVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		// The key block runs once per element, in order. Sorting is stable, so a
+		// compound key can be a list (`[x.major, x.minor]`) or, mixing types, a
+		// record (`{{role: x.role, name: x.name}}`). The key's bound checks it
+		// at type-check time, where the block or the call learns its type.
+		"sortBy": {params: []string{"descending"}, block: 1, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 
 			if args.Block == nil {
@@ -741,82 +666,15 @@ func registerStdlib() {
 				Elements: sorted,
 				ElemType: list.ElemType,
 			}, nil
-		})
+		}},
 
-	// List[a: Ordered!].max / min: max -> a?
-	//
-	// An empty list has none, so the result is nullable, as find's is.
-	for _, m := range []struct {
-		name, doc, example string
-		greatest           bool
-	}{
-		{"max", "returns the greatest element, ordered as sort orders them (the first of equal ones), or null for an empty list", `[3, 1, 2].max`, true},
-		{"min", "returns the least element, ordered as sort orders them (the first of equal ones), or null for an empty list", `["b", "a", "c"].min`, false},
-	} {
-		Method(ListTypeModule, m.name).
-			requires(orderedConstraint).
-			Doc(m.doc).
-			Example(m.example).
-			Returns(Nullable(listVar)).
-			Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
-				list := self.(ListValue)
-				v, err := extreme(list.Elements, list.Elements, m.greatest)
-				if err != nil {
-					return nil, fmt.Errorf("%s: %w", m.name, err)
-				}
-				return v, nil
-			})
-	}
+		"max": {impl: listExtreme("max", true)},
+		"min": {impl: listExtreme("min", false)},
 
-	// List.maxBy / List.minBy: maxBy[k: Ordered](fn: \(a) -> k!) -> a?
-	//
-	// Keyed like sortBy: the block runs once per element, in order.
-	for _, m := range []struct {
-		name, doc, example string
-		greatest           bool
-	}{
-		{"maxBy", "returns the element whose key, computed by the block, is greatest (the first of equal ones), or null for an empty list; keys order like sortBy's", `["ccc", "a", "bb"].maxBy { s => s.length }`, true},
-		{"minBy", "returns the element whose key, computed by the block, is least (the first of equal ones), or null for an empty list; keys order like sortBy's", `["ccc", "a", "bb"].minBy { s => s.length }`, false},
-	} {
-		Method(ListTypeModule, m.name).
-			Doc(m.doc).
-			Example(m.example).
-			Block(hm.NewFnType(
-				NewRecordType("", Keyed[*hm.Scheme]{
-					Key:   "item",
-					Value: hm.NewScheme(nil, listVar),
-				}),
-				NonNull(OrderedVar('k')),
-			)).
-			Returns(Nullable(listVar)).
-			Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
-				list := self.(ListValue)
-				if args.Block == nil {
-					return nil, fmt.Errorf("%s requires a block argument", m.name)
-				}
-				fn := *args.Block
-				keys := make([]Value, len(list.Elements))
-				for i, item := range list.Elements {
-					key, err := callFunc(ctx, fn, item)
-					if err != nil {
-						return nil, fmt.Errorf("%s key: %w", m.name, err)
-					}
-					keys[i] = key
-				}
-				v, err := extreme(list.Elements, keys, m.greatest)
-				if err != nil {
-					return nil, fmt.Errorf("%s: %w", m.name, err)
-				}
-				return v, nil
-			})
-	}
+		"maxBy": {block: 1, impl: listExtremeBy("maxBy", true)},
+		"minBy": {block: 1, impl: listExtremeBy("minBy", false)},
 
-	// List.compact method: compact -> [a!]!
-	Method(ListTypeModule, "compact").
-		Doc("returns a new list without the null elements, whose elements are therefore non-null").
-		Example(`[1, null, 2].compact`).
-		Returns(NonNull(ListOf(NonNull(listVar)))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"compact": {impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			result := make([]Value, 0, len(list.Elements))
 			for _, item := range list.Elements {
@@ -832,18 +690,11 @@ func registerStdlib() {
 				Elements: result,
 				ElemType: elemType,
 			}, nil
-		})
+		}},
 
-	// List[a: Numeric!].sum method: sum -> a
-	//
-	// An empty list's sum is the zero of its element type, as the call has it,
-	// or, for a call that doesn't say, as the list does.
-	Method(ListTypeModule, "sum").
-		requires(numericConstraint).
-		Doc("adds up a list of numbers (Int! or Float!); an empty list sums to the zero of its element type, 0 or 0.0").
-		Example(`[1, 2, 3, 4].sum`).
-		Returns(listVar).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		// An empty list's sum is the zero of its element type, as the call has it,
+		// or, for a call that doesn't say, as the list does.
+		"sum": {impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			var total Value = IntValue{Val: 0}
 			number := unwrapNonNull(args.result)
@@ -861,14 +712,9 @@ func registerStdlib() {
 				}
 			}
 			return total, nil
-		})
+		}},
 
-	// List.reverse method: reverse -> [a]!
-	Method(ListTypeModule, "reverse").
-		Doc("returns a new list with the elements in reverse order").
-		Example(`[1, 2, 3].reverse`).
-		Returns(NonNull(ListOf(listVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"reverse": {impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			reversed := slices.Clone(list.Elements)
 			slices.Reverse(reversed)
@@ -876,21 +722,9 @@ func registerStdlib() {
 				Elements: reversed,
 				ElemType: list.ElemType,
 			}, nil
-		})
+		}},
 
-	// List.reject method: reject(fn: \(a) -> Boolean!) -> [a]!
-	Method(ListTypeModule, "reject").
-		Doc("returns a new list excluding elements for which the predicate returns true").
-		Example(`[1, 2, 3, 4].reject { x => x > 2 }`).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "item",
-				Value: hm.NewScheme(nil, listVar),
-			}),
-			NonNull(BooleanType),
-		)).
-		Returns(NonNull(ListOf(listVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"reject": {block: 1, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 
 			if args.Block == nil {
@@ -919,25 +753,9 @@ func registerStdlib() {
 				Elements: result,
 				ElemType: list.ElemType,
 			}, nil
-		})
+		}},
 
-	// List.each method: each(fn: \(a, Int!) -> b) -> [a]!
-	Method(ListTypeModule, "each").
-		Doc("iterates over each element in the list, calling the block for each element").
-		Example(`[1, 2, 3].each { x => print(x) }`).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "item",
-				Value: hm.NewScheme(nil, listVar),
-			}, Keyed[*hm.Scheme]{
-				Key:   "index",
-				Value: hm.NewScheme(nil, NonNull(IntType)),
-			}),
-			TypeVar('b'),
-		)).
-		DiscardsBlock().
-		Returns(NonNull(ListOf(listVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"each": {block: 2, discardsBlock: true, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 
 			if args.Block == nil {
@@ -953,21 +771,9 @@ func registerStdlib() {
 			}
 
 			return list, nil
-		})
+		}},
 
-	// List.any method: any(fn: \(a) -> Boolean!) -> Boolean!
-	Method(ListTypeModule, "any").
-		Doc("returns true if at least one element satisfies the predicate").
-		Example(`[1, 2, 3].any { x => x > 2 }`).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "item",
-				Value: hm.NewScheme(nil, listVar),
-			}),
-			NonNull(BooleanType),
-		)).
-		Returns(NonNull(BooleanType)).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"any": {block: 1, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 
 			if args.Block == nil {
@@ -992,21 +798,9 @@ func registerStdlib() {
 			}
 
 			return BoolValue{Val: false}, nil
-		})
+		}},
 
-	// List.all method: all(fn: \(a) -> Boolean!) -> Boolean!
-	Method(ListTypeModule, "all").
-		Doc("returns true if all elements satisfy the predicate").
-		Example(`[1, 2, 3].all { x => x > 0 }`).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "item",
-				Value: hm.NewScheme(nil, listVar),
-			}),
-			NonNull(BooleanType),
-		)).
-		Returns(NonNull(BooleanType)).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"all": {block: 1, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 
 			if args.Block == nil {
@@ -1031,24 +825,9 @@ func registerStdlib() {
 			}
 
 			return BoolValue{Val: true}, nil
-		})
+		}},
 
-	// List.map method: map(fn: \(a) -> b) -> [b]!
-	Method(ListTypeModule, "map").
-		Doc("returns a new list with each element transformed by the given function").
-		Example(`[1, 2, 3].map { x => x * 2 }`).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "item",
-				Value: hm.NewScheme(nil, listVar),
-			}, Keyed[*hm.Scheme]{
-				Key:   "index",
-				Value: hm.NewScheme(nil, NonNull(IntType)),
-			}),
-			TypeVar('b'),
-		)).
-		Returns(NonNull(ListOf(TypeVar('b')))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"map": {block: 2, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 
 			if args.Block == nil {
@@ -1076,21 +855,9 @@ func registerStdlib() {
 				Elements: result,
 				ElemType: resultElemType,
 			}, nil
-		})
+		}},
 
-	// List.filter method: filter(fn: \(a) -> Boolean!) -> [a]!
-	Method(ListTypeModule, "filter").
-		Doc("returns a new list containing only elements for which the predicate returns true").
-		Example(`[1, 2, 3, 4].filter { x => x > 2 }`).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "item",
-				Value: hm.NewScheme(nil, listVar),
-			}),
-			NonNull(BooleanType),
-		)).
-		Returns(NonNull(ListOf(listVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"filter": {block: 1, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 
 			if args.Block == nil {
@@ -1119,21 +886,9 @@ func registerStdlib() {
 				Elements: result,
 				ElemType: list.ElemType,
 			}, nil
-		})
+		}},
 
-	// List.find method: find(fn: \(a) -> Boolean!) -> a?
-	Method(ListTypeModule, "find").
-		Doc("returns the first element for which the predicate returns true, or null if none match").
-		Example(`[1, 2, 3].find { x => x > 1 }`).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "item",
-				Value: hm.NewScheme(nil, listVar),
-			}),
-			NonNull(BooleanType),
-		)).
-		Returns(Nullable(listVar)).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"find": {block: 1, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 
 			if args.Block == nil {
@@ -1158,45 +913,19 @@ func registerStdlib() {
 			}
 
 			return NullValue{}, nil
-		})
+		}},
 
-	// List.length method: length -> Int!
-	Method(ListTypeModule, "length").
-		Doc("returns the number of elements in the list").
-		Example(`[1, 2, 3].length`).
-		Returns(NonNull(IntType)).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"length": {impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			return IntValue{Val: len(list.Elements)}, nil
-		})
+		}},
 
-	// List.isEmpty method: isEmpty -> Boolean!
-	Method(ListTypeModule, "isEmpty").
-		Doc("returns true if the list contains no elements").
-		Example(`[1, 2, 3].isEmpty`).
-		Returns(NonNull(BooleanType)).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"isEmpty": {impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			return BoolValue{Val: len(list.Elements) == 0}, nil
-		})
+		}},
 
-	// List.reduce method: reduce(fn: \(acc: b, item: a) -> b, initial: b) -> b
-	Method(ListTypeModule, "reduce").
-		Doc("reduces the list to a single value using an accumulator function").
-		Example(`[1, 2, 3, 4].reduce(0) { acc, x => acc + x }`).
-		Params("initial", TypeVar('b')).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "acc",
-				Value: hm.NewScheme(nil, TypeVar('b')),
-			}, Keyed[*hm.Scheme]{
-				Key:   "item",
-				Value: hm.NewScheme(nil, listVar),
-			}),
-			TypeVar('b'),
-		)).
-		Returns(TypeVar('b')).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"reduce": {params: []string{"initial"}, block: 2, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 
 			if args.Block == nil {
@@ -1214,15 +943,9 @@ func registerStdlib() {
 			}
 
 			return accumulator, nil
-		})
+		}},
 
-	// List.dropLast method: dropLast(count: Int = 1) -> [a]!
-	Method(ListTypeModule, "dropLast").
-		Doc("returns a new list with the last count elements removed (default 1)").
-		Example(`[1, 2, 3, 4].dropLast(2)`).
-		Params("count", IntType, IntValue{Val: 1}).
-		Returns(NonNull(ListOf(listVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"dropLast": {params: []string{"count"}, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			count := max(args.GetInt("count"), 0)
 			end := max(len(list.Elements)-count, 0)
@@ -1230,15 +953,9 @@ func registerStdlib() {
 				Elements: list.Elements[:end],
 				ElemType: list.ElemType,
 			}, nil
-		})
+		}},
 
-	// List.dropFirst method: dropFirst(count: Int = 1) -> [a]!
-	Method(ListTypeModule, "dropFirst").
-		Doc("returns a new list with the first count elements removed (default 1)").
-		Example(`[1, 2, 3, 4].dropFirst(2)`).
-		Params("count", IntType, IntValue{Val: 1}).
-		Returns(NonNull(ListOf(listVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"dropFirst": {params: []string{"count"}, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			count := max(args.GetInt("count"), 0)
 			start := min(count, len(list.Elements))
@@ -1246,15 +963,9 @@ func registerStdlib() {
 				Elements: list.Elements[start:],
 				ElemType: list.ElemType,
 			}, nil
-		})
+		}},
 
-	// List.takeFirst method: takeFirst(count: Int = 1) -> [a]!
-	Method(ListTypeModule, "takeFirst").
-		Doc("returns a new list containing only the first count elements (default 1)").
-		Example(`[1, 2, 3, 4].takeFirst(2)`).
-		Params("count", IntType, IntValue{Val: 1}).
-		Returns(NonNull(ListOf(listVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"takeFirst": {params: []string{"count"}, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			count := max(args.GetInt("count"), 0)
 			end := min(count, len(list.Elements))
@@ -1262,15 +973,9 @@ func registerStdlib() {
 				Elements: list.Elements[:end],
 				ElemType: list.ElemType,
 			}, nil
-		})
+		}},
 
-	// List.takeLast method: takeLast(count: Int = 1) -> [a]!
-	Method(ListTypeModule, "takeLast").
-		Doc("returns a new list containing only the last count elements (default 1)").
-		Example(`[1, 2, 3, 4].takeLast(2)`).
-		Params("count", IntType, IntValue{Val: 1}).
-		Returns(NonNull(ListOf(listVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"takeLast": {params: []string{"count"}, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			count := max(args.GetInt("count"), 0)
 			start := max(len(list.Elements)-count, 0)
@@ -1278,21 +983,9 @@ func registerStdlib() {
 				Elements: list.Elements[start:],
 				ElemType: list.ElemType,
 			}, nil
-		})
+		}},
 
-	// List.takeWhile method: takeWhile(fn: \(a) -> Boolean!) -> [a]!
-	Method(ListTypeModule, "takeWhile").
-		Doc("returns a new list containing leading elements for which the predicate returns true, stopping at the first false").
-		Example(`[1, 2, 3, 1].takeWhile { x => x < 3 }`).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "item",
-				Value: hm.NewScheme(nil, listVar),
-			}),
-			NonNull(BooleanType),
-		)).
-		Returns(NonNull(ListOf(listVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"takeWhile": {block: 1, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 
 			if args.Block == nil {
@@ -1322,21 +1015,9 @@ func registerStdlib() {
 				Elements: result,
 				ElemType: list.ElemType,
 			}, nil
-		})
+		}},
 
-	// List.dropWhile method: dropWhile(fn: \(a) -> Boolean!) -> [a]!
-	Method(ListTypeModule, "dropWhile").
-		Doc("returns a new list with leading elements removed for which the predicate returns true, stopping at the first false").
-		Example(`[1, 2, 3, 1].dropWhile { x => x < 3 }`).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "item",
-				Value: hm.NewScheme(nil, listVar),
-			}),
-			NonNull(BooleanType),
-		)).
-		Returns(NonNull(ListOf(listVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"dropWhile": {block: 1, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 
 			if args.Block == nil {
@@ -1370,15 +1051,9 @@ func registerStdlib() {
 				Elements: result,
 				ElemType: list.ElemType,
 			}, nil
-		})
+		}},
 
-	// List.join method: join(separator: String!) -> String!
-	Method(ListTypeModule, "join").
-		Doc("joins the list elements into a string, converting each element as toString does and separating them with the given delimiter").
-		Example(`["a", "b", "c"].join("-")`).
-		Params("separator", NonNull(StringType)).
-		Returns(NonNull(StringType)).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"join": {params: []string{"separator"}, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			list := self.(ListValue)
 			separator := args.GetString("separator")
 
@@ -1388,42 +1063,67 @@ func registerStdlib() {
 			}
 
 			return ToValue(strings.Join(parts, separator))
-		})
+		}},
+	}
+}
 
-	// Map.get method: get(key: String!) -> a (nullable: the key may be absent)
-	Method(MapTypeModule, "get").
-		Doc("returns the value for the given key, or null if the key is absent").
-		Example(`["a": 1, "b": 2].get("a")`).
-		Params("key", NonNull(StringType)).
-		Returns(Nullable(mapVar)).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+// listExtreme is the body of max, if greatest, or min.
+func listExtreme(name string, greatest bool) func(context.Context, Value, Args) (Value, error) {
+	return func(ctx context.Context, self Value, args Args) (Value, error) {
+		list := self.(ListValue)
+		v, err := extreme(list.Elements, list.Elements, greatest)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		return v, nil
+	}
+}
+
+// listExtremeBy is the body of maxBy, if greatest, or minBy. As in sortBy, the
+// key block runs once per element, in order.
+func listExtremeBy(name string, greatest bool) func(context.Context, Value, Args) (Value, error) {
+	return func(ctx context.Context, self Value, args Args) (Value, error) {
+		list := self.(ListValue)
+		if args.Block == nil {
+			return nil, fmt.Errorf("%s requires a block argument", name)
+		}
+		fn := *args.Block
+		keys := make([]Value, len(list.Elements))
+		for i, item := range list.Elements {
+			key, err := callFunc(ctx, fn, item)
+			if err != nil {
+				return nil, fmt.Errorf("%s key: %w", name, err)
+			}
+			keys[i] = key
+		}
+		v, err := extreme(list.Elements, keys, greatest)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		return v, nil
+	}
+}
+
+// mapNatives are the bodies of Map's methods, which
+// prelude/collections/map.dang declares.
+func mapNatives() natives {
+	return natives{
+		"get": {params: []string{"key"}, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			m := self.(MapValue)
 			key := args.GetString("key")
 			if val, ok := m.Get(key); ok {
 				return val, nil
 			}
 			return NullValue{}, nil
-		})
+		}},
 
-	// Map.has method: has(key: String!) -> Boolean!
-	Method(MapTypeModule, "has").
-		Doc("returns true if the map contains the given key").
-		Example(`["a": 1, "b": 2].has("a")`).
-		Params("key", NonNull(StringType)).
-		Returns(NonNull(BooleanType)).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"has": {params: []string{"key"}, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			m := self.(MapValue)
 			_, ok := m.Get(args.GetString("key"))
 			return BoolValue{Val: ok}, nil
-		})
+		}},
 
-	// Map.with method: with(key: String!, value: a) -> Map[a]!
-	Method(MapTypeModule, "with").
-		Doc("returns a new map with the given key set to the given value").
-		Example(`["a": 1].with("b", 2)`).
-		Params("key", NonNull(StringType), "value", mapVar).
-		Returns(NonNull(MapOf(mapVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"with": {params: []string{"key", "value"}, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			m := self.(MapValue)
 			value, _ := args.Get("value")
 			result := m.With(args.GetString("key"), value)
@@ -1431,26 +1131,14 @@ func registerStdlib() {
 			// recorded, so record what both fit (see joinRecordedTypes).
 			result.ValType = joinRecordedTypes(m.ValType, len(m.Keys) == 0, recordedValueType(value), false)
 			return result, nil
-		})
+		}},
 
-	// Map.without method: without(key: String!) -> Map[a]!
-	Method(MapTypeModule, "without").
-		Doc("returns a new map with the given key removed").
-		Example(`["a": 1, "b": 2].without("a")`).
-		Params("key", NonNull(StringType)).
-		Returns(NonNull(MapOf(mapVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"without": {params: []string{"key"}, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			m := self.(MapValue)
 			return m.Without(args.GetString("key")), nil
-		})
+		}},
 
-	// Map.merge method: merge(other: Map[a]!) -> Map[a]!
-	Method(MapTypeModule, "merge").
-		Doc("returns a new map combining this map with another; values from the other map win on key conflicts").
-		Example(`["a": 1, "b": 2].merge(["b": 20, "c": 3])`).
-		Params("other", NonNull(MapOf(mapVar))).
-		Returns(NonNull(MapOf(mapVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"merge": {params: []string{"other"}, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			m := self.(MapValue)
 			otherVal, _ := args.Get("other")
 			other, ok := otherVal.(MapValue)
@@ -1463,73 +1151,37 @@ func registerStdlib() {
 			}
 			result.ValType = joinRecordedTypes(m.ValType, len(m.Keys) == 0, other.ValType, len(other.Keys) == 0)
 			return result, nil
-		})
+		}},
 
-	// Map.keys method: keys -> [String!]!
-	Method(MapTypeModule, "keys").
-		Doc("returns the map's keys in insertion order").
-		Example(`["a": 1, "b": 2].keys`).
-		Returns(NonNull(ListOf(NonNull(StringType)))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"keys": {impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			m := self.(MapValue)
 			elems := make([]Value, len(m.Keys))
 			for i, k := range m.Keys {
 				elems[i] = StringValue{Val: k}
 			}
 			return ListValue{Elements: elems, ElemType: NonNull(StringType)}, nil
-		})
+		}},
 
-	// Map.values method: values -> [a]!
-	Method(MapTypeModule, "values").
-		Doc("returns the map's values in insertion order").
-		Example(`["a": 1, "b": 2].values`).
-		Returns(NonNull(ListOf(mapVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"values": {impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			m := self.(MapValue)
 			elems := make([]Value, len(m.Keys))
 			for i, k := range m.Keys {
 				elems[i] = m.Entries[k]
 			}
 			return ListValue{Elements: elems, ElemType: m.ValType}, nil
-		})
+		}},
 
-	// Map.length method: length -> Int!
-	Method(MapTypeModule, "length").
-		Doc("returns the number of entries in the map").
-		Example(`["a": 1, "b": 2].length`).
-		Returns(NonNull(IntType)).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"length": {impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			m := self.(MapValue)
 			return IntValue{Val: len(m.Keys)}, nil
-		})
+		}},
 
-	// Map.isEmpty method: isEmpty -> Boolean!
-	Method(MapTypeModule, "isEmpty").
-		Doc("returns true if the map contains no entries").
-		Example(`[:].isEmpty`).
-		Returns(NonNull(BooleanType)).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"isEmpty": {impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			m := self.(MapValue)
 			return BoolValue{Val: len(m.Keys) == 0}, nil
-		})
+		}},
 
-	// Map.each method: each(fn: \(String!, a) -> b) -> Map[a]!
-	Method(MapTypeModule, "each").
-		Doc("iterates over each entry in insertion order, calling the block with the key and value").
-		Example(`["a": 1, "b": 2].each { key, value => print(` + "`${key}=${value}`" + `) }`).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "key",
-				Value: hm.NewScheme(nil, NonNull(StringType)),
-			}, Keyed[*hm.Scheme]{
-				Key:   "value",
-				Value: hm.NewScheme(nil, mapVar),
-			}),
-			TypeVar('b'),
-		)).
-		DiscardsBlock().
-		Returns(NonNull(MapOf(mapVar))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"each": {block: 2, discardsBlock: true, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			m := self.(MapValue)
 			if args.Block == nil {
 				return nil, fmt.Errorf("each requires a block argument")
@@ -1542,28 +1194,9 @@ func registerStdlib() {
 				}
 			}
 			return m, nil
-		})
+		}},
 
-	// Map.reduce method: reduce(fn: \(acc: b, key: String!, value: a) -> b, initial: b) -> b
-	Method(MapTypeModule, "reduce").
-		Doc("reduces the map to a single value using an accumulator function, iterating in insertion order").
-		Example(`["a": 1, "b": 2].reduce(0) { sum, key, value => sum + value }`).
-		Params("initial", TypeVar('b')).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "acc",
-				Value: hm.NewScheme(nil, TypeVar('b')),
-			}, Keyed[*hm.Scheme]{
-				Key:   "key",
-				Value: hm.NewScheme(nil, NonNull(StringType)),
-			}, Keyed[*hm.Scheme]{
-				Key:   "value",
-				Value: hm.NewScheme(nil, mapVar),
-			}),
-			TypeVar('b'),
-		)).
-		Returns(TypeVar('b')).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"reduce": {params: []string{"initial"}, block: 3, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			m := self.(MapValue)
 
 			if args.Block == nil {
@@ -1581,24 +1214,9 @@ func registerStdlib() {
 			}
 
 			return accumulator, nil
-		})
+		}},
 
-	// Map.map method: map(fn: \(String!, a) -> b) -> Map[b]!
-	Method(MapTypeModule, "map").
-		Doc("returns a new map with each value transformed by the block; keys are preserved").
-		Example(`["a": 1, "b": 2].map { key, value => value * 2 }`).
-		Block(hm.NewFnType(
-			NewRecordType("", Keyed[*hm.Scheme]{
-				Key:   "key",
-				Value: hm.NewScheme(nil, NonNull(StringType)),
-			}, Keyed[*hm.Scheme]{
-				Key:   "value",
-				Value: hm.NewScheme(nil, mapVar),
-			}),
-			TypeVar('b'),
-		)).
-		Returns(NonNull(MapOf(TypeVar('b')))).
-		Impl(func(ctx context.Context, self Value, args Args) (Value, error) {
+		"map": {block: 2, impl: func(ctx context.Context, self Value, args Args) (Value, error) {
 			m := self.(MapValue)
 			if args.Block == nil {
 				return nil, fmt.Errorf("map requires a block argument")
@@ -1618,7 +1236,8 @@ func registerStdlib() {
 				entries[k] = res
 			}
 			return MapValue{Keys: append([]string{}, m.Keys...), Entries: entries, ValType: resultValType}, nil
-		})
+		}},
+	}
 }
 
 // callFunc calls a function with the given values as arguments.

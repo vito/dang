@@ -13,39 +13,33 @@ import (
 // shown as instances are. `[a]` is List[a] of the builtin List, whatever a
 // program declares under that name.
 //
-// What they are not is declared in Dang. Their values are ListValue and
-// MapValue, which record what they hold (see valueInhabits), rather than
-// objects of the type, and their methods are Go functions. No constructor
-// makes one, so their Kind, CollectionKind, is one of its own: code that asks
-// for an object, an interface, a scalar or a union isn't handed a list.
+// Their methods are declared in Dang too, in prelude/collections, with bodies in
+// Go (see loadCollections). What isn't is what they hold. Their values are
+// ListValue and MapValue, which record it (see valueInhabits), rather than
+// objects of the type with fields. No constructor makes one, so their Kind,
+// CollectionKind, is one of its own: code that asks for an object, an interface,
+// a scalar or a union isn't handed a list.
 var (
-	ListTypeModule = newCollectionType("List",
-		"a list of values of one type, in order, written `[a]`")
-	MapTypeModule = newCollectionType("Map",
-		"a map from String! keys to values of one type, in the order the keys were added")
-
-	// listVar and mapVar are the type parameters of List and Map: what a
-	// method's signature writes for what its receiver holds. Any other variable
-	// it writes, whatever its letter, is the method's own, picked by each call
-	// (see Type.nativeScheme).
-	listVar = ListTypeModule.typeParams[0]
-	mapVar  = MapTypeModule.typeParams[0]
+	ListTypeModule = newCollectionType("List")
+	MapTypeModule  = newCollectionType("Map")
 )
 
-// newCollectionType makes the origin of List or Map. It is covariant in its
-// parameter: a collection never changes, so a [Cat!] is an [Animal!], and
-// `with` or `+=` through the wider type makes a new one. That is declared here
-// because what a collection holds is Go's to know, not a field inference could
-// read it from.
+// newCollectionType makes the origin of List or Map, without its methods and
+// docs. It is covariant in its parameter: a collection never changes, so a
+// [Cat!] is an [Animal!], and `with` or `+=` through the wider type makes a new
+// one. The declaration says so too, and is checked to; it is said here because
+// the types of builtins are made of lists before any Dang is read.
 //
 // A type declared in Dang has rigid parameters, which its body is checked with.
-// No Dang code is checked with these, which are flexible.
-func newCollectionType(name, doc string) *Type {
+// No Dang code is checked with these, which are flexible. A method's signature
+// has its receiver's parameter for what the receiver holds; any other variable
+// it writes, whatever its letter, is the method's own, picked by each call (see
+// Type.nativeScheme).
+func newCollectionType(name string) *Type {
 	t := NewType(name, CollectionKind)
 	t.typeParams = []hm.TypeVariable{hm.Freshen('a')}
 	t.variances = []hm.Variance{hm.Covariant}
 	t.processWide = true
-	t.SetTypeDocString(doc)
 	return t
 }
 

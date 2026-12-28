@@ -1,0 +1,11 @@
+[1m[31mError:[0m "native" not found
+  [2m[34m--> errors/native_body.dang:6:18[0m
+ [2m    |[0m
+ [2m  4 |   items: [a]![0m
+ [2m  5 | [0m
+ [2m[34m[1m  6 | [0m  length: Int! { native }
+[2m                        [31m^^^^^^[0m
+ [2m  7 | }[0m
+ [2m  8 | [0m
+ [2m    |[0m
+

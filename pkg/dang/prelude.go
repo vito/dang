@@ -4,7 +4,9 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"io/fs"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -12,9 +14,10 @@ import (
 // The Dang-source prelude: stdlib pieces written in Dang itself, including
 // the Path and URL scalars. The files are parsed, inferred, and evaluated exactly
 // once per process, and the resulting declarations are layered between the
-// Go-built Prelude and every program's own scope.
+// Go-built Prelude and every program's own scope. Those in collections declare
+// List's and Map's methods, and are read on their own (see loadCollections).
 //
-//go:embed prelude/*.dang
+//go:embed prelude/*.dang prelude/collections/*.dang
 var preludeFS embed.FS
 
 var (
@@ -107,6 +110,7 @@ func loadPrelude() {
 		if err != nil {
 			panic(fmt.Errorf("prelude: %w", err))
 		}
+		entries = slices.DeleteFunc(entries, fs.DirEntry.IsDir)
 
 		// Parsing is nearly all of the load's time, and the files parse
 		// independently, so parse them at once: the load then takes about as
@@ -115,6 +119,8 @@ func loadPrelude() {
 		parsed := make([]*FileBlock, len(entries))
 		errs := make([]error, len(entries))
 		var wg sync.WaitGroup
+		// The prelude's own code uses List's and Map's methods.
+		wg.Go(loadCollections)
 		for i, entry := range entries {
 			wg.Go(func() {
 				name := "prelude/" + entry.Name()

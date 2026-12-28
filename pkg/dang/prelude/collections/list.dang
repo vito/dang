@@ -1,0 +1,292 @@
+# What List's methods are: their signatures, docs and examples, for the checker,
+# the reference, completion and hover alike. `{ native }` is a body written in
+# Go, bound to its declaration by name (listNatives in pkg/dang/stdlib.go).
+# Everything else is what any generic type declares, and is read the same way.
+
+"""
+a list of values of one type, in order, written `[a]`
+"""
+type List[+a] {
+  """
+  checks if the list contains the specified element
+  """
+  @example(```dang
+  [1, 2, 3].contains(2)
+  ```)
+  contains(element: a): Boolean! { native }
+
+  """
+  returns the index of the first element equal to the given one, or null if the
+  list doesn't contain it
+  """
+  @example(```dang
+  ["a", "b", "c"].indexOf("b")
+  ```)
+  indexOf(element: a): Int { native }
+
+  """
+  returns the index of the first element for which the predicate returns true,
+  or null if none match; with an indexed write it updates the element found, as
+  in `xs[i].done = true`
+  """
+  @example(```dang
+  [3, 8, 5].findIndex { x => x > 4 }
+  ```)
+  findIndex(&block(item: a): Boolean!): Int { native }
+
+  """
+  returns a new list concatenating the lists the block returns for each element
+  """
+  @example(```dang
+  [1, 2, 3].flatMap { x => [x, x * 10] }
+  ```)
+  flatMap[b](&block(item: a, index: Int!): [b]!): [b]! { native }
+
+  """
+  groups original elements by the string key returned by the block; preserves
+  first-seen key order and input order within each group, returning an empty map
+  for an empty list
+  """
+  @example(```dang
+  ["apple", "pear", "apricot"].groupBy { item => item.truncate(1) }
+  ```)
+  groupBy(&block(item: a, index: Int!): String!): Map[[a]!]! { native }
+
+  """
+  returns a new list with duplicate elements removed, preserving first
+  occurrence order
+  """
+  @example(```dang
+  [1, 1, 2, 3, 3].uniq
+  ```)
+  uniq: [a]! { native }
+
+  """
+  returns a new list ordered by the key the block computes for each element,
+  ascending (descending: true reverses it), keeping elements with equal keys in
+  their original order. Keys order like sort's elements; use a list or record
+  for a compound key
+  """
+  @example(```dang
+  ["ccc", "a", "bb"].sortBy { s => s.length }
+  ```)
+  sortBy[k: Ordered](descending: Boolean = false, &block(item: a): k!): [a]! { native }
+
+  """
+  returns the element whose key, computed by the block, is greatest (the first
+  of equal ones), or null for an empty list; keys order like sortBy's
+  """
+  @example(```dang
+  ["ccc", "a", "bb"].maxBy { s => s.length }
+  ```)
+  maxBy[k: Ordered](&block(item: a): k!): a? { native }
+
+  """
+  returns the element whose key, computed by the block, is least (the first of
+  equal ones), or null for an empty list; keys order like sortBy's
+  """
+  @example(```dang
+  ["ccc", "a", "bb"].minBy { s => s.length }
+  ```)
+  minBy[k: Ordered](&block(item: a): k!): a? { native }
+
+  """
+  returns a new list without the null elements, whose elements are therefore
+  non-null
+  """
+  @example(```dang
+  [1, null, 2].compact
+  ```)
+  compact: [a!]! { native }
+
+  """
+  returns a new list with the elements in reverse order
+  """
+  @example(```dang
+  [1, 2, 3].reverse
+  ```)
+  reverse: [a]! { native }
+
+  """
+  returns a new list excluding elements for which the predicate returns true
+  """
+  @example(```dang
+  [1, 2, 3, 4].reject { x => x > 2 }
+  ```)
+  reject(&block(item: a): Boolean!): [a]! { native }
+
+  """
+  iterates over each element in the list, calling the block for each element
+  """
+  @example(```dang
+  [1, 2, 3].each { x => print(x) }
+  ```)
+  each[b](&block(item: a, index: Int!): b): [a]! { native }
+
+  """
+  returns true if at least one element satisfies the predicate
+  """
+  @example(```dang
+  [1, 2, 3].any { x => x > 2 }
+  ```)
+  any(&block(item: a): Boolean!): Boolean! { native }
+
+  """
+  returns true if all elements satisfy the predicate
+  """
+  @example(```dang
+  [1, 2, 3].all { x => x > 0 }
+  ```)
+  all(&block(item: a): Boolean!): Boolean! { native }
+
+  """
+  returns a new list with each element transformed by the given function
+  """
+  @example(```dang
+  [1, 2, 3].map { x => x * 2 }
+  ```)
+  map[b](&block(item: a, index: Int!): b): [b]! { native }
+
+  """
+  returns a new list containing only elements for which the predicate returns
+  true
+  """
+  @example(```dang
+  [1, 2, 3, 4].filter { x => x > 2 }
+  ```)
+  filter(&block(item: a): Boolean!): [a]! { native }
+
+  """
+  returns the first element for which the predicate returns true, or null if
+  none match
+  """
+  @example(```dang
+  [1, 2, 3].find { x => x > 1 }
+  ```)
+  find(&block(item: a): Boolean!): a? { native }
+
+  """
+  returns the number of elements in the list
+  """
+  @example(```dang
+  [1, 2, 3].length
+  ```)
+  length: Int! { native }
+
+  """
+  returns true if the list contains no elements
+  """
+  @example(```dang
+  [1, 2, 3].isEmpty
+  ```)
+  isEmpty: Boolean! { native }
+
+  """
+  reduces the list to a single value using an accumulator function
+  """
+  @example(```dang
+  [1, 2, 3, 4].reduce(0) { acc, x => acc + x }
+  ```)
+  reduce[b](initial: b, &block(acc: b, item: a): b): b { native }
+
+  """
+  returns a new list with the last count elements removed (default 1)
+  """
+  @example(```dang
+  [1, 2, 3, 4].dropLast(2)
+  ```)
+  dropLast(count: Int = 1): [a]! { native }
+
+  """
+  returns a new list with the first count elements removed (default 1)
+  """
+  @example(```dang
+  [1, 2, 3, 4].dropFirst(2)
+  ```)
+  dropFirst(count: Int = 1): [a]! { native }
+
+  """
+  returns a new list containing only the first count elements (default 1)
+  """
+  @example(```dang
+  [1, 2, 3, 4].takeFirst(2)
+  ```)
+  takeFirst(count: Int = 1): [a]! { native }
+
+  """
+  returns a new list containing only the last count elements (default 1)
+  """
+  @example(```dang
+  [1, 2, 3, 4].takeLast(2)
+  ```)
+  takeLast(count: Int = 1): [a]! { native }
+
+  """
+  returns a new list containing leading elements for which the predicate returns
+  true, stopping at the first false
+  """
+  @example(```dang
+  [1, 2, 3, 1].takeWhile { x => x < 3 }
+  ```)
+  takeWhile(&block(item: a): Boolean!): [a]! { native }
+
+  """
+  returns a new list with leading elements removed for which the predicate
+  returns true, stopping at the first false
+  """
+  @example(```dang
+  [1, 2, 3, 1].dropWhile { x => x < 3 }
+  ```)
+  dropWhile(&block(item: a): Boolean!): [a]! { native }
+
+  """
+  joins the list elements into a string, converting each element as toString
+  does and separating them with the given delimiter
+  """
+  @example(```dang
+  ["a", "b", "c"].join("-")
+  ```)
+  join(separator: String!): String! { native }
+}
+
+extend type List[a: Ordered!] {
+  """
+  returns a new list in ascending order (descending: true reverses it), keeping
+  equal elements in their original order. Numbers sort numerically, strings and
+  scalars by their bytes (numeric scalars numerically), false before true, enum
+  values in declaration order, and lists and records element by element
+  """
+  @example(```dang
+  ["b", "c", "a"].sort
+  ```)
+  sort(descending: Boolean = false): [a]! { native }
+
+  """
+  returns the greatest element, ordered as sort orders them (the first of equal
+  ones), or null for an empty list
+  """
+  @example(```dang
+  [3, 1, 2].max
+  ```)
+  max: a? { native }
+
+  """
+  returns the least element, ordered as sort orders them (the first of equal
+  ones), or null for an empty list
+  """
+  @example(```dang
+  ["b", "a", "c"].min
+  ```)
+  min: a? { native }
+}
+
+extend type List[a: Numeric!] {
+  """
+  adds up a list of numbers (Int! or Float!); an empty list sums to the zero of
+  its element type, 0 or 0.0
+  """
+  @example(```dang
+  [1, 2, 3, 4].sum
+  ```)
+  sum: a { native }
+}

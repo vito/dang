@@ -15,7 +15,9 @@ import (
 // assert.go) and from the Dang-source prelude (pkg/dang/prelude/*.dang).
 // Each registry entry's signature comes from the registered parameter,
 // block, and return types; its description comes from the builtin's .Doc(...),
-// and its pre-seeded REPL from the builtin's .Example(...). Prelude members
+// and its pre-seeded REPL from the builtin's .Example(...). List's and Map's
+// entries come from their declarations in Dang (pkg/dang/prelude/collections),
+// which the registry is filled from. Prelude members
 // render the same cards from their schemes, docstrings, and @example
 // directives (the directive's code is the runnable example). Editing a
 // builtin or a prelude member updates this page — there is nothing to

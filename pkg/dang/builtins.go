@@ -374,9 +374,8 @@ type MethodBuilder struct {
 	def BuiltinDef
 }
 
-// Method creates a new method builder. A List or Map method's signature writes
-// what its receiver holds as listVar or mapVar, which only this package can
-// name: TypeVar('a') is a variable of the method's own.
+// Method creates a new method builder. List's and Map's methods aren't made with
+// it: they are declared in Dang (see collection_methods.go).
 func Method(receiverType *Type, name string) *MethodBuilder {
 	b := &MethodBuilder{
 		def: BuiltinDef{
@@ -386,14 +385,6 @@ func Method(receiverType *Type, name string) *MethodBuilder {
 			ParamTypes:   []ParamDef{},
 		},
 	}
-	return b
-}
-
-// requires says that only some lists or maps have the method, those holding
-// non-null values that satisfy c, as if it were declared in an extension:
-// `extend type List[a: Ordered!] { sort: [a]! }`.
-func (b *MethodBuilder) requires(c *BuiltinConstraint) *MethodBuilder {
-	b.def.requires = paramRequirement{bounds: []hm.Constraint{c.Constraint}, nonNull: true}
 	return b
 }
 
@@ -554,7 +545,8 @@ type BuiltinDef struct {
 	// tools can rewrite a call mechanically — the LSP offers it as a quick fix.
 	Replacement string
 	// requires is what a List or Map method asks of what its receiver holds,
-	// for one that only some lists or maps have.
+	// for one that only some lists or maps have: one declared in an extension,
+	// `extend type List[a: Ordered!] { sort: [a]! }`.
 	requires paramRequirement
 }
 
@@ -666,6 +658,7 @@ func (r *builtinRegistry) register(def BuiltinDef) {
 // LookupMethod finds a method for a given receiver type. An instance of a
 // generic type ([Int!]) has its origin's (List's).
 func LookupMethod(receiverType *Type, methodName string) (BuiltinDef, bool) {
+	loadCollections()
 	methods, ok := builtins.methodByName[receiverType.Origin()]
 	if !ok {
 		return BuiltinDef{}, false
@@ -743,6 +736,7 @@ func IsInternalName(name string) bool {
 // ForEachMethod iterates over methods for a specific receiver type, or for the
 // generic type it is an instance of.
 func ForEachMethod(receiverType *Type, fn func(BuiltinDef)) {
+	loadCollections()
 	for _, def := range builtins.methods[receiverType.Origin()] {
 		fn(def)
 	}
@@ -750,6 +744,7 @@ func ForEachMethod(receiverType *Type, fn func(BuiltinDef)) {
 
 // MethodReceivers returns all modules that have builtin methods registered.
 func MethodReceivers() []*Type {
+	loadCollections()
 	return append([]*Type(nil), builtins.methodReceivers...)
 }
 
