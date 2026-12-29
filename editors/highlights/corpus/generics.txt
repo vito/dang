@@ -33,6 +33,96 @@ type Box[+a, =b] {
 )
 
 ===
+every variance mark, with non-null and nullable variables in a block field
+===
+
+type Step[+a, -b, =c] {
+  &run(input: b, last: a?): [a!]!
+  pinned: c
+}
+
+---
+
+(highlights
+  (@keyword "type")
+  " "
+  (@variable @type "Step")
+  (@punctuation.bracket "[")
+  (@operator "+")
+  (@type "a")
+  (@punctuation.delimiter ",")
+  " "
+  (@operator "-")
+  (@type "b")
+  (@punctuation.delimiter ",")
+  " "
+  (@operator "=")
+  (@type "c")
+  (@punctuation.bracket "]")
+  " "
+  (@punctuation.bracket "{")
+  "\n  "
+  (@operator "&")
+  (@variable @function.method "run")
+  (@punctuation.bracket "(")
+  (@variable @variable.parameter "input")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "b")
+  (@punctuation.delimiter ",")
+  " "
+  (@variable @variable.parameter "last")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "a?")
+  (@punctuation.bracket ")")
+  (@punctuation.delimiter ":")
+  " "
+  (@punctuation.bracket "[")
+  (@type "a")
+  (@operator "!")
+  (@punctuation.bracket "]")
+  (@operator "!")
+  "\n  "
+  (@variable @function.method "pinned")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "c")
+  "\n"
+  (@punctuation.bracket "}")
+)
+
+===
+non-null type parameters
+===
+
+identity[a!](x: a): a { x }
+
+---
+
+(highlights
+  (@variable @function.method "identity")
+  (@punctuation.bracket "[")
+  (@type "a")
+  (@operator "!")
+  (@punctuation.bracket "](")
+  (@variable @variable.parameter "x")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "a")
+  (@punctuation.bracket ")")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "a")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@variable "x")
+  " "
+  (@punctuation.bracket "}")
+)
+
+===
 nullable type variables
 ===
 

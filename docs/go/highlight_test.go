@@ -211,6 +211,27 @@ func TestProgramSnippet(t *testing.T) {
 	assertClass(t, runs, "String", "tok-type")
 }
 
+// `extend` is a keyword only in `extend type`, whose type highlights as one.
+func TestExtendTypeHighlighting(t *testing.T) {
+	runs := classify(t, "dang", "extend type Lib.Bag[a: Numeric!] {\n  sum: a { items.sum }\n}")
+	assertClass(t, runs, "extend", "tok-keyword")
+	assertClass(t, runs, "type", "tok-keyword")
+	assertClass(t, runs, "Lib", "tok-type")
+	assertClass(t, runs, "Bag", "tok-type")
+	assertClass(t, runs, "a", "tok-type")
+	assertClass(t, runs, "Numeric", "tok-type")
+
+	runs = classify(t, "dang", "extend type Bag[String!] {\n  size: Int! { 1 }\n}")
+	assertClass(t, runs, "extend", "tok-keyword")
+	assertClass(t, runs, "Bag", "tok-type")
+	assertClass(t, runs, "String", "tok-type")
+
+	assertClass(t, classify(t, "dang", "let extend = 1"), "extend", "tok-function")
+	assertClass(t, classify(t, "dang", "extend + 1"), "extend", "tok-variable")
+	assertClass(t, classify(t, "dang", "extend(1)"), "extend", "tok-function")
+	assertClass(t, classify(t, "dang", "plan.extend"), "extend", "tok-function")
+}
+
 // ```sh fences highlight as shell (under any of its aliases), colored the way
 // the tree-sitter bash query colored them: commands as functions, flags in
 // the number color, variable names as properties.
