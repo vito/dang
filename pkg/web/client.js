@@ -65,7 +65,7 @@
   //
   // Each command is performed once: a runtime hands over the commands of
   // its last step only (an event or an answer that changes nothing hands
-  // over none), perform is called once with them, and nothing here sends a
+  // over none), perform is called once with them, and no import is sent a
   // request again, whatever becomes of it: a mutation is not to be
   // repeated, and whether one whose response was lost ran is not known.
   //
@@ -203,43 +203,69 @@
     };
     send = (ev) => push("/event", ev);
     const answer = (id, result) => push("/answer", { id, result });
-    // post sends the server body, once: its response, or null if it failed.
-    const post = async (route, body) => {
-      try {
-        const res = await fetch(route + "?visitor=" + visitor, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        if (res.ok) return res.status === 204 ? {} : await res.json();
-        console.error(await res.text());
-        // The server forgot this page's runtime (it was idle too long, or
-        // the server restarted): nothing more will reach it.
-        if (res.status === 410) {
-          gone = true;
-          queue.length = queries.length = 0;
-          expired();
+    // post posts body, returning the server's reply, or null if it is an
+    // error. Where no reply comes, the connection cut, it posts the same
+    // again until one does: the server does what it asks once, knowing a
+    // queued post by its key and a query's by its command's id, so what was
+    // handled already is only answered again.
+    const post = async (route, body, key) => {
+      const url = route + "?visitor=" + visitor + (key ? "&post=" + key : "");
+      for (let wait = 100; !gone; wait = Math.min(2 * wait, 5000)) {
+        try {
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          if (res.ok) return res.status === 204 ? {} : await res.json();
+          const why = await res.text();
+          // A proxy in between saying the server didn't reply isn't one.
+          if (res.status >= 502 && res.status <= 504) throw new Error(res.status + " " + why);
+          console.error(why);
+          // The server forgot this page's runtime (it was idle too long, or
+          // the server restarted): nothing more will reach it.
+          if (res.status === 410) {
+            gone = true;
+            queue.length = queries.length = 0;
+            expired();
+          }
+          return null;
+        } catch (err) {
+          console.warn(route + ": no reply, trying again:", err);
         }
-      } catch (err) {
-        console.error(err);
+        await new Promise((resolve) => setTimeout(resolve, wait));
       }
       return null;
     };
+    // The keys of this page's posts: a page opened again from the browser's
+    // cache is another, of the same visitor.
+    const page = Math.random().toString(36).slice(2);
+    let posts = 0;
     const pump = async () => {
       busy = true;
       // The last view, until it is rendered: also where the event it waited
-      // for fails, and brings none.
+      // for fails, and brings none. The commands on the page's elements
+      // (focus) that came meanwhile wait for it too.
       let html = null;
+      let held = [];
       while (queue.length) {
         const [route, body] = queue.shift();
-        const res = await post(route, body);
+        const res = await post(route, body, page + "." + ++posts);
+        let cmds = res ? res.commands : [];
         if (res) html = res.html;
         try {
           if (html !== null && !queue.some(([route]) => route === "/event")) {
             render(html);
             html = null;
           }
-          if (res) perform(res.commands, answer, query);
+          if (html === null) {
+            cmds = held.concat(cmds);
+            held = [];
+          } else {
+            held.push(...cmds.filter((cmd) => cmd.module === "dom"));
+            cmds = cmds.filter((cmd) => cmd.module !== "dom");
+          }
+          perform(cmds, answer, query);
         } catch (err) {
           console.error(err);
         }
@@ -251,8 +277,8 @@
     // so the server handles later events while it waits. The reply says only
     // that the server is done with it. What its answer made, a view and
     // commands, comes with the queue's next response, so everything reaches
-    // the page in the order the runtime made it: a sync asks for it, when
-    // the reply comes, and when it is lost (the id isn't posted again).
+    // the page in the order the runtime made it: a sync asks for it when the
+    // reply comes.
     //
     // A browser opens a few connections to one server (six, over HTTP/1.1):
     // some are left for the queue.

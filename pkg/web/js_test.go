@@ -338,7 +338,7 @@ func startServer(t testing.TB, script jsScript) *serverRun {
 	r.requests = countRequests(clients)
 	r.host.answer = func(id int, result string) response {
 		t.Helper()
-		res, err := r.v.answer(r.ctx, r.mod, wireAnswer{ID: id, Result: result})
+		res, err := r.v.answer(r.ctx, r.mod, "", wireAnswer{ID: id, Result: result})
 		if err != nil {
 			t.Fatalf("answer %d: %v", id, err)
 		}
@@ -359,7 +359,7 @@ func startServer(t testing.TB, script jsScript) *serverRun {
 
 func (r *serverRun) handle(t testing.TB, src string) response {
 	t.Helper()
-	res, err := r.v.handle(r.ctx, r.mod, src)
+	res, err := r.v.handle(r.ctx, r.mod, "", src)
 	if err != nil {
 		t.Fatalf("%s: %v", src, err)
 	}

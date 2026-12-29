@@ -85,6 +85,11 @@ type visitor struct {
 	// performs are the query commands whose request was sent, until the
 	// runtime takes their answer (see perform).
 	performs map[int]*performing
+	// posted is the key of the client's last post handled, and reply and
+	// failed what it was answered with (see once).
+	posted string
+	reply  *response
+	failed error
 	// seen is when the visitor last sent anything, guarded by the
 	// server's mu.
 	seen time.Time
@@ -243,8 +248,8 @@ func answerSrc(a wireAnswer) string {
 // event fires a DOM event on the visitor's runtime.
 func (srv *server) event(w http.ResponseWriter, r *http.Request) {
 	var ev wireEvent
-	srv.serve(w, r, &ev, func(ctx context.Context, v *visitor) (string, *response, error) {
-		res, err := v.handle(ctx, srv.mod, fireSrc(ev))
+	srv.serve(w, r, &ev, func(ctx context.Context, v *visitor, key string) (string, *response, error) {
+		res, err := v.handle(ctx, srv.mod, key, fireSrc(ev))
 		return ev.Type + " " + ev.Path, res, err
 	})
 }
@@ -252,8 +257,8 @@ func (srv *server) event(w http.ResponseWriter, r *http.Request) {
 // answer dispatches the answer to a command the client performed.
 func (srv *server) answer(w http.ResponseWriter, r *http.Request) {
 	var a wireAnswer
-	srv.serve(w, r, &a, func(ctx context.Context, v *visitor) (string, *response, error) {
-		res, err := v.answer(ctx, srv.mod, a)
+	srv.serve(w, r, &a, func(ctx context.Context, v *visitor, key string) (string, *response, error) {
+		res, err := v.answer(ctx, srv.mod, key, a)
 		return fmt.Sprintf("answer %d", a.ID), res, err
 	})
 }
@@ -262,9 +267,9 @@ func (srv *server) answer(w http.ResponseWriter, r *http.Request) {
 // nothing: it asks after a query command it had performed settles, for what
 // its answer made.
 func (srv *server) sync(w http.ResponseWriter, r *http.Request) {
-	srv.serve(w, r, &struct{}{}, func(_ context.Context, v *visitor) (string, *response, error) {
-		res := v.take()
-		return "sync", &res, nil
+	srv.serve(w, r, &struct{}{}, func(ctx context.Context, v *visitor, key string) (string, *response, error) {
+		res, err := v.once(ctx, key, func() error { return nil })
+		return "sync", res, err
 	})
 }
 
@@ -273,21 +278,45 @@ func (srv *server) sync(w http.ResponseWriter, r *http.Request) {
 // command: the client answering one could forge its data, which a chained
 // query's arguments may be made of, sent with the app's credentials. An
 // answer refused sends nothing, and leaves the command to be performed.
-func (v *visitor) answer(ctx context.Context, mod *dang.Module, a wireAnswer) (*response, error) {
+func (v *visitor) answer(ctx context.Context, mod *dang.Module, key string, a wireAnswer) (*response, error) {
+	return v.once(ctx, key, func() error {
+		_, isQuery, err := v.requestLocked(ctx, mod, a.ID)
+		if err != nil {
+			return err
+		}
+		if isQuery {
+			return fmt.Errorf("command %d is a query or a mutation, which the server answers: post its id to /perform", a.ID)
+		}
+		return v.handleLocked(ctx, mod, answerSrc(a))
+	})
+}
+
+// once does step, what the client's post named key asks, and hands over the
+// view and the commands then. The client makes one such post at a time, and
+// makes it again, by the same key, when its connection was cut before the
+// reply: that is answered as the first was, doing nothing, so that no event is
+// handled twice, and no command is lost with the reply it was in. A post with
+// no key is a new one.
+func (v *visitor) once(ctx context.Context, key string, step func() error) (*response, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	_, isQuery, err := v.requestLocked(ctx, mod, a.ID)
-	if err != nil {
+	if key != "" && key == v.posted {
+		return v.reply, v.failed
+	}
+	err := ctx.Err()
+	if err == nil {
+		err = step()
+	}
+	if err != nil && ctx.Err() != nil {
+		// Cut short by the client's going away: not handled, as yet.
 		return nil, err
 	}
-	if isQuery {
-		return nil, fmt.Errorf("command %d is a query or a mutation, which the server answers: post its id to /perform", a.ID)
+	v.posted, v.reply, v.failed = key, nil, err
+	if err == nil {
+		res := v.takeLocked()
+		v.reply = &res
 	}
-	if err := v.handleLocked(ctx, mod, answerSrc(a)); err != nil {
-		return nil, err
-	}
-	res := v.takeLocked()
-	return &res, nil
+	return v.reply, v.failed
 }
 
 // requestLocked is the request of the query command sent with id, if it is
@@ -322,7 +351,7 @@ type wirePerform struct {
 // reaches the page out of order.
 func (srv *server) perform(w http.ResponseWriter, r *http.Request) {
 	var p wirePerform
-	srv.serve(w, r, &p, func(ctx context.Context, v *visitor) (string, *response, error) {
+	srv.serve(w, r, &p, func(ctx context.Context, v *visitor, _ string) (string, *response, error) {
 		return fmt.Sprintf("perform %d", p.ID), nil, v.perform(ctx, srv.mod, srv.clients, srv.timeout, p.ID)
 	})
 }
@@ -345,9 +374,9 @@ var errPerformed = errors.New("its request was sent already, and is not sent aga
 // other answers, are handled meanwhile, and the answer is dispatched on
 // whatever the runtime is when it comes.
 //
-// A command's request is sent once, whatever is asked again (a page
-// restored from the browser's cache performs the commands it came with
-// again, and anything may post an id twice): the first perform of an id marks
+// A command's request is sent once, whatever is asked again (a page posts an
+// id again when its connection was cut before the reply, and one restored from
+// the browser's cache performs the commands it came with again): the first perform of an id marks
 // it (v.performs) before it lets go of the visitor to send, and any other
 // waits for that one. Once the answer is dispatched, the runtime no longer
 // holds the command, and says so. Where the answer couldn't be dispatched
@@ -434,8 +463,8 @@ type response struct {
 
 // serve decodes the request's JSON into req and responds with what run, doing
 // what it asks of the visitor, returns: what it did, for the log, and the
-// response, nil for none.
-func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, run func(context.Context, *visitor) (string, *response, error)) {
+// response, nil for none. run is given the post's key (see once).
+func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, run func(ctx context.Context, v *visitor, key string) (string, *response, error)) {
 	if !sameOrigin(r) {
 		http.Error(w, "cross-origin events are refused", http.StatusForbidden)
 		return
@@ -450,7 +479,7 @@ func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, run fu
 		return
 	}
 	start := time.Now()
-	what, res, err := run(r.Context(), v)
+	what, res, err := run(r.Context(), v, r.URL.Query().Get("post"))
 	if err != nil {
 		srv.logf("%s: %v", what, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -474,14 +503,8 @@ func (srv *server) serve(w http.ResponseWriter, r *http.Request, req any, run fu
 // handle evaluates src, a snippet returning the visitor's runtime after an
 // event or an answer, and takes the new runtime's view and commands. If src
 // fails, the visitor keeps the runtime it had.
-func (v *visitor) handle(ctx context.Context, mod *dang.Module, src string) (*response, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if err := v.handleLocked(ctx, mod, src); err != nil {
-		return nil, err
-	}
-	res := v.takeLocked()
-	return &res, nil
+func (v *visitor) handle(ctx context.Context, mod *dang.Module, key, src string) (*response, error) {
+	return v.once(ctx, key, func() error { return v.handleLocked(ctx, mod, src) })
 }
 
 // handleLocked is handle, with v.mu held, leaving what it made to be taken.

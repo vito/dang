@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -248,39 +249,122 @@ func TestRequestTimeout(t *testing.T) {
 	}
 }
 
-// A page whose /perform reply is lost asks for what came of it, and never
-// posts the id again: the request was sent, and its answer handled.
-func TestClientLostReply(t *testing.T) {
+// cuts serves host, cutting the connection of the first post to each of routes:
+// before the host gets it, or once it has replied, where after is set.
+func cuts(host http.Handler, after bool, routes ...string) http.Handler {
+	var mu sync.Mutex
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		i := slices.Index(routes, r.URL.Path)
+		if i >= 0 {
+			routes = slices.Delete(slices.Clone(routes), i, i+1)
+		}
+		mu.Unlock()
+		if i < 0 {
+			host.ServeHTTP(w, r)
+			return
+		}
+		if after {
+			host.ServeHTTP(httptest.NewRecorder(), r)
+		}
+		panic(http.ErrAbortHandler)
+	})
+}
+
+// A page whose connection is cut posts again until it hears: what the server
+// did is done once, and its view and commands come, with no other event.
+func TestClientCut(t *testing.T) {
 	up := newUpstream(t)
 	up.release("ann")
+	routes := []string{"/event", "/perform", "/sync"}
 	onHosts(t, flightApp(t, up), func(t *testing.T, name string, host http.Handler) {
 		if name != "server" {
-			t.Skip("a query's one reply is its response, in the page")
+			t.Skip("in the page, a cut connection fails the query: see TestClientLostResponse")
+		}
+		for when, after := range map[string]bool{"before the server hears": false, "before the reply": true} {
+			for _, cut := range append([][]string{routes}, []string{"/event"}, []string{"/perform"}, []string{"/sync"}) {
+				t.Run(when+" "+strings.Join(cut, " "), func(t *testing.T) {
+					before := len(up.requests())
+					page := open(t, cuts(host, after, cut...))
+					page.run(`fire("2", "click"); fire("1", "click")`)
+					page.until("count 1, draft ann", "remove hello ann")
+					page.run(`for (const end = Date.now() + 10000; !storage.greeted && Date.now() < end; ) await new Promise((r) => setTimeout(r, 5))`)
+					if got := page.strings("return effects"); !slices.Equal(got, []string{"save greeted=hello ann at 1"}) {
+						t.Errorf("performed %q, want the answer's save, once", got)
+					}
+					if got := len(up.requests()) - before; got != 1 {
+						t.Errorf("the upstream got %d requests, want one", got)
+					}
+					if got := page.strings("return warnings"); len(got) != len(cut) {
+						t.Errorf("warned %q, want %d", got, len(cut))
+					}
+					page.noErrors()
+				})
+			}
+		}
+	})
+}
+
+// Cut while the import has yet to answer, the page still shows the answer when
+// it comes, and handles events meanwhile.
+func TestClientCutInFlight(t *testing.T) {
+	up := newUpstream(t)
+	onHosts(t, flightApp(t, up), func(t *testing.T, name string, host http.Handler) {
+		if name != "server" {
+			t.Skip("in the page, a cut connection fails the query: see TestClientLostResponse")
 		}
 		var performs atomic.Int64
 		page := open(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/perform" {
-				host.ServeHTTP(w, r)
+			if r.URL.Path == "/perform" && performs.Add(1) == 1 {
+				ctx, cut := context.WithCancel(r.Context())
+				go host.ServeHTTP(httptest.NewRecorder(), r.WithContext(ctx))
+				up.await(t, 1)
+				cut()
+				// As a proxy that gave up waiting says it.
+				http.Error(w, "gateway timeout", http.StatusGatewayTimeout)
 				return
 			}
-			performs.Add(1)
-			host.ServeHTTP(httptest.NewRecorder(), r)
-			panic(http.ErrAbortHandler)
+			host.ServeHTTP(w, r)
 		}))
 		page.run(`fire("1", "click")`)
-		page.until("remove hello ann")
+		eventually(t, func() bool { return performs.Load() == 2 }, func() string { return "the page never posted the command again" })
 		page.run(`fire("2", "click")`)
 		page.until("count 1")
-		if got := page.run("return storage.greeted"); got != "hello ann at 0" {
-			t.Errorf("the answer saved %v", got)
-		}
-		if n := performs.Load(); n != 1 {
-			t.Errorf("the page posted the command %d times, want once", n)
-		}
+		up.release("ann")
+		page.until("remove hello ann")
 		if got := up.requests(); len(got) != 1 {
 			t.Errorf("the upstream got %q, want one request", got)
 		}
+		page.noErrors()
 	})
+}
+
+// A post made again by its key is answered as it was, having done nothing, its
+// error too; one cut short before it was handled is handled then.
+func TestPostOnce(t *testing.T) {
+	f := newFlight(t, requestTimeout)
+	count := wireEvent{Path: "2", Type: "click"}
+	f.id += "&post=a.1"
+	view, _ := f.send("/event", count)
+	contains(t, view, "count 1")
+	if again, _ := f.send("/event", count); again != view {
+		t.Errorf("posted again:\n%s", again)
+	}
+	gone, leave := context.WithCancel(context.Background())
+	leave()
+	f.id = strings.Replace(f.id, "a.1", "a.2", 1)
+	if rec := f.post(gone, "/event", count); rec.Code == http.StatusOK {
+		t.Errorf("a client gone was answered %s", rec.Body)
+	}
+	view, _ = f.send("/event", count)
+	contains(t, view, "count 2")
+	f.id = strings.Replace(f.id, "a.2", "a.3", 1)
+	for range 2 {
+		rec := f.post(context.Background(), "/event", wireEvent{Version: 2, Path: "nope", Type: "click"})
+		if rec.Code != http.StatusInternalServerError {
+			t.Errorf("a bad path: %d %s, want its error", rec.Code, rec.Body)
+		}
+	}
 }
 
 // In the page, a query whose response is lost is a failure, not tried again.

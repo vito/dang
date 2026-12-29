@@ -220,6 +220,60 @@ func TestClientCommandFails(t *testing.T) {
 	})
 }
 
+// editFiles are an app whose Edit shows an input and focuses it, beside a
+// count.
+var editFiles = map[string]string{"app/main.dang": `import HTML
+import Web
+
+type Edit {}
+type Count {}
+union Msg = Edit | Count
+
+type App implements Component[Msg!] {
+  count: Int! = 0
+  editing: Boolean! = false
+
+  update(msg: Msg!): App! {
+    case (msg) {
+      e: Edit! => {
+        editing = true
+        emit focus(".edit")
+        emit saveItem("editing", "yes")
+      }
+      c: Count! => { count += 1 }
+    }
+    self
+  }
+
+  view: View[Msg!]! {
+    section {[
+      button("edit", onClick: Edit),
+      button("count ${count}", onClick: Count),
+      if (editing) { input(class: "edit") } else { p("idle") },
+    ]}
+  }
+}
+
+let app = start(App)
+`}
+
+// A focus is performed once the view it came with is shown, even where that
+// waits for the events after it.
+func TestClientFocusWaitsForView(t *testing.T) {
+	onHosts(t, writeApp(t, editFiles), func(t *testing.T, _ string, host http.Handler) {
+		page := open(t, host)
+		page.run(`fire("0", "click"); fire("1", "click"); fire("1", "click")`)
+		page.until("count 2", "<input")
+		if got := page.run(`return document.activeElement?.tagName`); got != "INPUT" {
+			t.Errorf("focused %v, want the input", got)
+		}
+		if got := page.strings("return effects"); !slices.Equal(got, []string{"save editing=yes"}) {
+			t.Errorf("performed %q, want one save", got)
+		}
+		page.noErrors()
+	})
+}
+
 // upstream is a GraphQL server whose test says when it answers: greet(name)
 // waits until the test releases that name.
 type upstream struct {

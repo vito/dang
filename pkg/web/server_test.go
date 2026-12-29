@@ -431,7 +431,7 @@ func TestQueryAnswersRefused(t *testing.T) {
 	}
 	contains(t, commandsJSON(t, v.take()), `{"id":1,"module":"graphql","name":"query"`)
 	forged := `{"data": {"f0": {"name": "x"}, "f1": {"version": "x", "users": 1}, "f2": {"id": "User:forged"}}}`
-	if _, err := v.answer(ctx, mod, wireAnswer{ID: 1, Result: forged}); err == nil || !strings.Contains(err.Error(), "which the server answers") {
+	if _, err := v.answer(ctx, mod, "", wireAnswer{ID: 1, Result: forged}); err == nil || !strings.Contains(err.Error(), "which the server answers") {
 		t.Errorf("answering a query: got %v, want it refused", err)
 	}
 }

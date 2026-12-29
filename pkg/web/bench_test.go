@@ -27,7 +27,7 @@ func benchVisitor(b *testing.B, dir string) (func(version int, path, typ, value 
 	version := 0
 	fire := func(ver int, path, typ, value string, checked bool) string {
 		src := fmt.Sprintf("app.fire(%d, %s, %s, value: %s, checked: %t)", ver, dangString(path), dangString(typ), dangString(value), checked)
-		res, err := v.handle(ctx, mod, src)
+		res, err := v.handle(ctx, mod, "", src)
 		if err != nil {
 			b.Fatal(err)
 		}

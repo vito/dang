@@ -12,7 +12,7 @@
 //     element with that data-path, as if from the view of the given version;
 //   html(): the view; until(text): waits for the view to contain it;
 //   effects: the storage commands performed, in order; errors: what was
-//   reported; storage: what is stored.
+//   reported; warnings: what was warned of; storage: what is stored.
 const vm = require("vm");
 
 const VOID = new Set("area base br col embed hr img input link meta source track wbr".split(" "));
@@ -200,6 +200,7 @@ const document = {
 
 const errors = [];
 const report = (...what) => errors.push(what.map((e) => (e && e.stack) || (typeof e === "object" ? JSON.stringify(e) : String(e))).join(" "));
+const warnings = [];
 const effects = [];
 const storage = {};
 
@@ -217,8 +218,9 @@ const storage = {};
     Node,
     effects,
     errors,
+    warnings,
     storage,
-    console: { log() {}, error: report },
+    console: { log() {}, warn: (...what) => warnings.push(what.map(String).join(" ")), error: report },
     reportError: report,
     performance,
     setTimeout,
