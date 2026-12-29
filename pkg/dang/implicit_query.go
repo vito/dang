@@ -240,7 +240,8 @@ func interpolatedQuery(ctx context.Context, n Node, t hm.Type) error {
 
 // queryNullTest refuses a query compared with null on the web target: the
 // test of the data it would fetch (`user(name: n).{{name}} != null`), which
-// as written is of the query, and so always the same. A mutation likewise.
+// as written is of the query, and so always the same. A mutation likewise. One
+// that may be null, of a nullable type, is tested as any other value is.
 func queryNullTest(ctx context.Context, left Node, lt hm.Type, right Node, rt hm.Type) error {
 	if !isWebTarget(ctx) {
 		return nil
@@ -249,7 +250,8 @@ func queryNullTest(ctx context.Context, left Node, lt hm.Type, right Node, rt hm
 		t     hm.Type
 		other Node
 	}{{lt, right}, {rt, left}} {
-		if _, null := unwrapGrouped(side.other).(*Null); null && isGraphQLOperation(side.t) {
+		_, null := unwrapGrouped(side.other).(*Null)
+		if _, nonNull := hm.ResolveWeak(side.t).(hm.NonNullType); null && nonNull && isGraphQLOperation(side.t) {
 			if isGraphQLMutation(side.t) {
 				return &queryAsDataError{error: fmt.Errorf("cannot compare %s with null: it is a mutation, which never is, not the data it would answer with", side.t), mutation: true, build: buildTargetOf(ctx)}
 			}
