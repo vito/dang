@@ -253,17 +253,23 @@ function $meta(C, name, fields, pub, floats) {
 
 // $inst records on an instance of a generic type the types its type parameters
 // stand for, and the display shapes of its fields where those decide them, over
-// its class's; $copyInst copies them to a copy of it.
+// its class's: a function of the types ($shapes) where a write may change those
+// (see $set). $copyInst copies them to a copy of it.
 function $hide(o, k, v) {
   Object.defineProperty(o, k, { value: v, enumerable: false, writable: true, configurable: true });
   return o;
 }
 function $inst(o, types, floats) {
   $hide(o, "$targs", types);
+  if (typeof floats === "function") {
+    $hide(o, "$shapes", floats);
+    floats = floats(...types);
+  }
   return floats === undefined ? o : $hide(o, "$floats", floats);
 }
 function $copyInst(o, from) {
   if (from.$targs) $hide(o, "$targs", from.$targs);
+  if (from.$shapes) $hide(o, "$shapes", from.$shapes);
   if ($has(from, "$floats")) $hide(o, "$floats", from.$floats);
 }
 
@@ -575,7 +581,11 @@ function $set(o, k, v, types) {
     if (o.$ty) $hide(c, "$ty", o.$ty);
   }
   c[k] = v;
-  if (types) $hide(c, "$targs", types.map((t, i) => (t === undefined ? $targ(o, i) : t)));
+  if (types) {
+    types = types.map((t, i) => (t === undefined ? $targ(o, i) : t));
+    $hide(c, "$targs", types);
+    if (c.$shapes) $hide(c, "$floats", c.$shapes(...types));
+  }
   return c;
 }
 

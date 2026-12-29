@@ -774,9 +774,9 @@ func (c *jsClass) widens() bool {
 
 // writtenAs is the last argument of a write of a field of a value of type tt at
 // n: the arguments of the instance the copy is, which is the one the writer has
-// for it (see instances.go).
+// for it (see instances.go). What it holds shows by them.
 func (g *jsGen) writtenAs(sc *jsScope, n SourceLocatable, tt *Type) string {
-	if !g.recordTypes || tt == nil || tt.Canonical != nil || len(tt.TypeArgs()) == 0 {
+	if tt == nil || tt.Canonical != nil || len(tt.TypeArgs()) == 0 {
 		return ""
 	}
 	c := g.classOfType(tt)

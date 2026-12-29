@@ -92,4 +92,128 @@ let mixed = [1, 2, 3].map { n =>
 
 assert { mixed.join(" ") == "[1.0] 2.0 [\"s\"]" }
 
+# A type variable's value beside another type's shows as the type the variable
+# stands for.
+type Item {
+  count: Int!
+}
+
+interface Shows {
+  shows: [String!]!
+}
+
+type Cell[a] implements Shows {
+  v: a
+
+  shows: [String!]! {
+    [
+      toString(if (v == null) { 0 } else { v }),
+      toString(if (v == null) { [0] } else { v }),
+      toString(if (v == null) { ["k": 0] } else { v }),
+      toString(if (v == null) { {{n: 0}} } else { v }),
+      toString(if (v == null) { Item(count: 0) } else { v }),
+    ]
+  }
+}
+
+same(shown: String!): [String!]! { [shown, shown, shown, shown, shown] }
+
+let none: Cell[Int]! = Cell(null)
+
+assert { Cell(3).shows == same("3") }
+assert { Cell("s").shows == same("s") }
+assert { Cell(["s"]).shows == same("[\"s\"]") }
+assert { Cell({{n: 3.0}}).shows == same("{{n: 3.0}}") }
+assert { Cell(Item(count: 3)).shows == same("Item(count: 3)") }
+assert { none.shows == ["0", "[0]", "[\"k\": 0]", "{{n: 0}}", "Item(count: 0)"] }
+
+either[a](x: a, i: Int!): String! {
+  toString(
+    if (i == 0) { x } else if (i == 1) {
+      [Box(x!)]
+    } else if (i == 2) {
+      Tree(x!, [Tree(x!)])
+    } else if (i == 3) { {{b: Box(x!)}} } else { ["k": [0]] },
+  )
+}
+
+eithers[a](x: a): [String!]! { [0, 1, 2, 3, 4].map { i => either(x, i) } }
+
+assert {
+  eithers(3.0) == [
+    "3.0",
+    "[Box(v: 3.0)]",
+    "Tree(v: 3.0, kids: [Tree(v: 3.0, kids: [])])",
+    "{{b: Box(v: 3.0)}}",
+    "[\"k\": [0]]",
+  ]
+}
+assert {
+  eithers([3.0]) == [
+    "[3.0]",
+    "[Box(v: [3.0])]",
+    "Tree(v: [3.0], kids: [Tree(v: [3.0], kids: [])])",
+    "{{b: Box(v: [3.0])}}",
+    "[\"k\": [0]]",
+  ]
+}
+assert {
+  eithers(3) == [
+    "3",
+    "[Box(v: 3)]",
+    "Tree(v: 3, kids: [Tree(v: 3, kids: [])])",
+    "{{b: Box(v: 3)}}",
+    "[\"k\": [0]]",
+  ]
+}
+
+two[a, b](x: a, y: b, first: Boolean!): String! {
+  toString(if (first) { x } else { y })
+}
+
+assert { two(1.0, [1], true) == "1.0" }
+assert { two(1.0, [1], false) == "[1]" }
+assert { two([1.0], ["k": 1], true) == "[1.0]" }
+assert { two([1.0], ["k": 1], false) == "[\"k\": 1]" }
+
+# Through a function value, an interface and a union the variable stands for.
+let saved = &two
+
+assert { saved(1.0, [1], true) == "1.0" }
+
+let cells: [Shows!]! = [Cell(3), Cell("s")]
+
+assert { cells.map { c => c.shows[0]! } == ["3", "s"] }
+assert { two(if (yes(true)) { 1.0 } else { "s" }, [1], true) == "1.0" }
+
+# A value written through a wider view of the object holding it shows as what it
+# is, not as what the object held.
+type Held[+a] implements Shows {
+  v: a
+
+  shows: [String!]! {
+    [toString(v), toString(if (v == null) { [0] } else { v })]
+  }
+}
+
+written: [String!]! {
+  let floats = Held(Cell(3.0))
+  let held: Held[Shows!]! = floats
+  held.v = Cell(3)
+  let shown: Shows! = held
+  held.shows + floats.shows + [toString(shown), toString(held), toString(floats)]
+}
+
+assert {
+  written == [
+    "Cell(v: 3)",
+    "Cell(v: 3)",
+    "Cell(v: 3.0)",
+    "Cell(v: 3.0)",
+    "Held(v: Cell(v: 3))",
+    "Held(v: Cell(v: 3))",
+    "Held(v: Cell(v: 3.0))",
+  ]
+}
+
 print("Union display tests passed!")

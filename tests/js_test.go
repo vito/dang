@@ -189,6 +189,14 @@ print(walk(9000))
 
 print({ two(false) } rescue { e: Error! => "rescued" })
 `,
+		"a type variable's Float beside an Int": `orZero[a](x: a): String! { toString(if (x == null) { 0 } else { x }) }
+
+print({ orZero(3.0) } rescue { e: Error! => "rescued" })
+`,
+		"a type variable's list of Floats beside one of Ints": `orZero[a](x: a): String! { toString(if (x == null) { [0] } else { x }) }
+
+print({ orZero([3.0]) } rescue { e: Error! => "rescued" })
+`,
 		"a regexp's negated class in brackets, case-insensitively": `print({ toString("a".containsMatch(Regexp("(?i)[\\P{Lu}]"))) } rescue { e: Error! => "rescued" })
 `,
 	} {

@@ -101,7 +101,9 @@ func (g *jsGen) shapeOf(sc *jsScope, t hm.Type, ctx *shapeCtx) string {
 
 // unionShape is the shape of values each of one of the types options: a number,
 // a list, a map and an object can be told apart, so each shows as its own kind's
-// options say. A number that may be an Int or a Float shows as neither.
+// options say. A number that may be an Int or a Float shows as neither. What a
+// type variable stands for may be any of these, which only the runtime sorts
+// ($unionShape), where sc sees what that is.
 func (g *jsGen) unionShape(sc *jsScope, options []hm.Type, ctx *shapeCtx) string {
 	var u unionKinds
 	u.add(options)
@@ -109,8 +111,16 @@ func (g *jsGen) unionShape(sc *jsScope, options []hm.Type, ctx *shapeCtx) string
 		if len(u.vars) == 1 && !u.ints && !u.floats && len(u.lists)+len(u.maps)+len(u.objects) == 0 {
 			return g.varShape(sc, u.vars[0])
 		}
-		// What it stands for may look like another option's values.
-		return `"?"`
+		for _, v := range u.vars {
+			if g.varShape(sc, v) == `"?"` {
+				return `"?"`
+			}
+		}
+		types := make([]string, len(options))
+		for i, o := range options {
+			types[i] = g.shownType(sc, o, ctx)
+		}
+		return "$unionShape([" + strings.Join(types, ", ") + "])"
 	}
 	num, list, m, object := "0", "0", "0", "0"
 	switch {
@@ -175,6 +185,35 @@ func (u *unionKinds) add(options []hm.Type) {
 			}
 		}
 	}
+}
+
+// shownType is the type t at runtime (see typeOf) as far as how its values show
+// goes: null or not is the same, and an instance of a generic type is one of the
+// shape its type arguments make it, which typeOf leaves out.
+func (g *jsGen) shownType(sc *jsScope, t hm.Type, ctx *shapeCtx) string {
+	t = baseType(t)
+	if !recordHoldsVars(t) {
+		return g.typeOf(sc, t).js
+	}
+	switch v := t.(type) {
+	case GraphQLListType:
+		return "$tlist(" + g.shownType(sc, v.Type, ctx) + ")"
+	case *hm.UnionType:
+		types := make([]string, len(v.Options))
+		for i, o := range v.Options {
+			types[i] = g.shownType(sc, o, ctx)
+		}
+		return "$tunion(" + strings.Join(types, ", ") + ")"
+	case *Type:
+		if elem, ok := ListElem(v); ok {
+			return "$tlist(" + g.shownType(sc, elem, ctx) + ")"
+		}
+		if val, ok := MapElem(v); ok {
+			return "$tmap(" + g.shownType(sc, val, ctx) + ")"
+		}
+		return "$tname(" + g.namedShape(sc, v, ctx) + ")"
+	}
+	return g.typeOf(sc, t).js
 }
 
 // inputShapes are the shapes a GraphQL input object of type in carries, for
@@ -288,6 +327,16 @@ func (g *jsGen) instance(sc *jsScope, c *jsClass, made string) string {
 	shapes := g.fieldShapes(sc, names, typeOf)
 	if shapes == g.fieldShapes(nil, names, typeOf) {
 		shapes = "void 0"
+	} else if c.widens() {
+		// Of its types, which a write may change (see writtenAs).
+		params := make([]string, len(types))
+		for i, t := range types {
+			params[i] = t
+			if t == "void 0" {
+				params[i] = fmt.Sprintf("$_%d", i)
+			}
+		}
+		shapes = "(" + strings.Join(params, ", ") + ") => (" + shapes + ")"
 	}
 	return "$inst(" + made + ", [" + strings.Join(types, ", ") + "], " + shapes + ")"
 }
