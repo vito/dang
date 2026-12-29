@@ -109,16 +109,22 @@ answer to a command.
   at most four queries on their way at once, and later ones wait their turn. The
   few connections a browser opens to one server (six, over HTTP/1.1) are shared
   by its tabs, so slow queries in several tabs can hold up their events.
-- **An event goes to the view it was fired from,** as far back as the last 16,
-  even if the page has moved on. One from further back is ignored: with
-  `--server`, that is what happens to the end of a burst of more than 16 events
-  that outruns the connection.
+- **An event goes to the view it was fired from,** even if others have followed,
+  and never to another's handler. With `--server`, the server keeps the view the
+  page shows and the one it last sent, so events that outrun the connection are
+  all handled, however many. Otherwise a runtime remembers the last 16 views, and
+  ignores an event from further back. In the browser that takes more than 16
+  answers handled ahead of an event, as when an update emits 17 `loadItem`s and
+  then a `focus` that takes the visitor out of a field they changed.
 - **An import is sent a request once.** If its response is lost, or takes more
   than two minutes, its command is answered with an error, for `rescuing` to
   handle: whether the import ran it isn't known.
-- **With `--server`, a cut connection loses nothing.** The page posts again what
-  got no reply, until it gets one, and the server handles each event, answer and
-  query once however often it is posted. Events meanwhile wait in the page.
+- **With `--server`, a page outlasts a cut connection.** It posts again what got
+  no reply, until it gets one, and the server handles each event, answer and
+  query once however often it is posted. Events meanwhile wait in the page, in
+  order, and are handled once it is back. They are lost with the page, if it is
+  closed or reloaded first, and with its session, if the server has forgotten it
+  or restarted.
 - **An error handling a message drops that message.** The component stays as it
   was, the error goes to the browser's console, and the next message is
   handled.
