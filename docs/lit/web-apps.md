@@ -268,7 +268,8 @@ checked for the web target too, which is rarely what its author meant, and
 - a `GraphQL.Query` is a value like any other: bind it, return it from a function (`GraphQL.Query[Greeting]!`), keep it in a field, pass it to `fetch`. `==` compares what two request, `print` shows the document without its arguments' values, and `JSON.encode` writes the request with them, as in a script (see [#query-blocks])
 - an expression inside a query block is the block's, not a query of its own
 - named fragments, the types they name and the data itself go anywhere; reuse a query's fields with a fragment on the import's `Query` type, as `Greeting` above, and name its data's type by it (`greet(g: Greeting!)`)
-- interpolating a GraphQL expression (`"${serverInfo.version}"`) is an error too: it would show the query, not the version. (A query held in a name interpolates as its document, as in a script.) So is testing a query for null (`user(id: id).{{ name }} != null`): it is the query, which never is, so test the data where it is fetched
+- interpolating a GraphQL expression (`"${serverInfo.version}"`) is an error too: it would show the query, not the version. (A query held in a name interpolates as its document, as in a script.) So is testing a query for null (`user(id: id).{{ name }} != null`): it is the query, which never is, so test the data where it is fetched. `??` is no different: `user(id: id).name ?? "nobody"` goes in `.map`, on the data
+- `rescue` around a GraphQL expression catches only what its arguments raise: nothing is sent there. The request fails where the host sends it, which the command's `.rescuing` handles. Where the arguments can't fail, a warning says so: `this rescue can never fire: on the web target this only describes a query`
 
 ### What can't be a query {#web-refused}
 
@@ -279,6 +280,7 @@ expression:
 - **list methods on a list of GraphQL objects** (`users.map { … }`, `users.length`): select the elements' fields, and compute with the data where the query is fetched (`.map`)
 - **an argument that queries** (`user(id: viewer.id).{{ name }}`): an argument is evaluated where the query is made, so fetch what it needs first and chain the query on it with `andThen`
 - **`GraphQL.run`** and **`GraphQL.send`**, which send a query or a mutation and wait, however they are reached (`GraphQL.{{run}}` too): `GraphQL.run is unavailable on the web target … Emit it with Web's fetch (a mutation with Web's send)`, `GraphQL.send is unavailable on the web target … Emit it with Web's send`, or in a file that doesn't import Web, `… Return the query, or pass it on, for the host to send (a web app imports Web and emits fetch(...))`
+- **a `!` in a query's expression** (`user(id: id)!.name`, `user(id: id).{{ name }}!`): there is no data yet to assert. Assert it where it is fetched, `fetch(user(id: id).{{ name }}).map { u => Loaded(u!.name) }`. (In a mutation's expression a `!` is part of what is described: see [#web-mutations])
 - an ID that Dang reads as an object (`@expectedType`), and a fragment selecting no fields (`... on User`), which is an object too
 
 ### Mutations {#web-mutations}
@@ -337,7 +339,7 @@ a property of the hosts, which the app can't lose:
 What it does **not** cover:
 
 - **a lost response.** If the import's response never arrives (the connection drops after the request left, or it takes minutes), the host answers the command with an error (`GraphQL request to Test failed: …`), which `.rescuing` sees, and can't know whether the mutation ran. Nothing retries it; an app that must know asks (a query chained after, or on the next load), or the API takes an idempotency key as an argument. With `--server` there is a second hop, from the page to the server: a page whose connection is cut asks again, by the command's id, until it has a reply, and the server answers from what it did
-- **a command emitted twice.** A button clicked twice sends its message twice, and `update` emits two commands: two requests. Guard in `update`, by ignoring the message while one is pending: disabling the button isn't enough, since a second click can arrive from the view before it was disabled. A mutation emitted when the app starts (`start(app, init: …)`) is emitted on every page load
+- **a command emitted twice.** A button clicked twice sends its message twice, and `update` emits two commands: two requests. Guard in `update`, by ignoring the message while one is pending, which only that one's own answer ends, not another request's that was out already ([#web-app-mutation] shows one way): disabling the button isn't enough, since a second click can arrive from the view before it was disabled. A mutation emitted when the app starts (`start(app, init: …)`) is emitted on every page load
 - **`GraphQL.send` in a script**, which sends once per call: call it twice, and it mutates twice
 - **several fields in one mutation**: the server runs them in order, and an error in a later one fails the whole response though the earlier ones ran
 
