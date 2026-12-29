@@ -184,6 +184,7 @@ func (g *jsGen) typeDesc(t hm.Type) int {
 		}
 		id = len(g.descs)
 		g.descIDs[key] = id
+		g.descTypes = append(g.descTypes, hm.ResolveWeak(t))
 		// Reserved before it's built, so a recursive type refers to
 		// itself.
 		g.descs = append(g.descs, "")
@@ -227,6 +228,9 @@ func (g *jsGen) descLocals(id int) map[*jsDecl]bool {
 	return locals
 }
 
+// descKey is the key of t's descriptor. It has the addresses of the types t is
+// made of, so it says nothing once t is gone: whoever keeps one keeps t too
+// (see jsGen.descTypes).
 func descKey(t hm.Type) string {
 	switch tt := hm.ResolveWeak(t).(type) {
 	case nil, hm.TypeVariable, hm.NullableTypeVariable:

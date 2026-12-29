@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"testing"
@@ -147,6 +149,34 @@ func TestStdModulesRetainNoPrograms(t *testing.T) {
 			require.Equal(t, view, val.String())
 		})
 	}
+}
+
+// Data is decoded as the type written for it, whatever is collected while the
+// program is compiled: a type only the compiler makes, as the Reply[R1!] that a
+// Wrap[R1!] holds, must not leave its descriptor to one made in its place.
+func TestJSDecodesUnderGC(t *testing.T) {
+	const n = 150
+	var src, want strings.Builder
+	src.WriteString("type Reply[a] { items: [a]! }\ntype Wrap[a] { reply: Reply[a]! }\n\n")
+	for i := range n {
+		fmt.Fprintf(&src, "type R%d { f%d: Int! }\n", i, i)
+	}
+	for i := range n {
+		// Selecting its reply would have the program hold the Reply too.
+		fmt.Fprintf(&src, "print(JSON.decode(\"{\\\"reply\\\": {\\\"items\\\": [{\\\"f%d\\\": %d}]}}\") :: Wrap[R%d!]!)\n", i, i, i)
+		fmt.Fprintf(&want, "Wrap(reply: Reply(items: [R%d(f%d: %d)]))\n", i, i, i)
+	}
+	path := filepath.Join(writeFiles(t, map[string]string{"main.dang": src.String()}), "main.dang")
+
+	defer debug.SetGCPercent(debug.SetGCPercent(1))
+	first, err := CompileJS(context.Background(), path, JSOptions{})
+	require.NoError(t, err)
+	for range 5 {
+		js, err := CompileJS(context.Background(), path, JSOptions{})
+		require.NoError(t, err)
+		require.True(t, first == js, "a program compiled again differs")
+	}
+	require.Equal(t, want.String(), runJS(t, path))
 }
 
 // An instance is the same type to every use while any holds it, and a table

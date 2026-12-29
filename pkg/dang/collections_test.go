@@ -87,6 +87,9 @@ let made = case (either) {
 				}
 				return true
 			}, 5*time.Second, 10*time.Millisecond, "a type is still held after its program")
+			for _, origin := range []*Type{ListTypeModule, MapTypeModule, GraphQLQueryType, GraphQLMutationType} {
+				require.Nil(t, origin.instances, "%s interns its instances", origin.Named)
+			}
 		})
 	}
 }

@@ -393,8 +393,8 @@ type Type struct {
 	genericSupers []genericSuper
 	memberArgs    map[*Type][]hm.Type
 	// processWide marks a generic type's origin that belongs to no program,
-	// such as List, whose instances are therefore not interned: the table
-	// would keep every program's types that were ever its arguments.
+	// such as List, whose instances are not interned: every program would
+	// share the one table, and its lock, for the types they make most.
 	processWide bool
 	// ctorVars are the flexible variables a generic type's constructor
 	// signature has for its parameters.

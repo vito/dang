@@ -640,9 +640,17 @@ not a switch on lists.
   methods up, so it can't be what declares them. Nothing under that `Once` may
   look a method up or infer a body.
 - They belong to no program, so they are `processWide`: their instances aren't
-  interned on the origin, which would keep every checked program's types alive.
-  `TestProcessWideGenericsRetainNoArguments` fails if they are. Compare instances with `Eq`,
-  never by pointer. Mark any other process-wide generic origin the same way.
+  interned, as every program would share one table, and its lock, for the types
+  they make most. Compare instances with `Eq`, never by pointer. Mark any other
+  process-wide generic origin the same way.
+  `TestProcessWideGenericsRetainNoArguments` checks that none has a table, and
+  that they keep no program's types.
+- Any other origin interns its instances weakly (`instanceTable`): two uses with
+  equal arguments are one `*Type` while anything holds it, and a cached std
+  module doesn't keep the types of the programs built with it. An instance only
+  looked up may be collected at once, and its address used again: a key made of
+  a type's address (`descKey`) is good only while its owner holds the type
+  (`jsGen.descTypes`). A map keyed by the `*Type` itself does hold it.
 - `GraphQLListType` is another type, a list of objects not selected from yet.
 - Their names resolve as any builtin type's: a declaration shadows them, an
   unqualified import never does. `bareGenericTypeError` says how to write an
