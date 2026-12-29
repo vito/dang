@@ -1,6 +1,7 @@
 package dang
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/vito/dang/v2/pkg/ioctx"
 )
 
 const gqlTestSchema = `type Query {
@@ -156,6 +158,67 @@ func TestJSGraphQL(t *testing.T) {
 	} {
 		require.Contains(t, got, want)
 	}
+}
+
+// testdata/response_shape asserts what decoding makes of well and wrongly
+// shaped responses. The interpreter runs the same program, so a response is
+// accepted, or refused in the same words, by both.
+func TestJSResponseShape(t *testing.T) {
+	require.Equal(t, "every response decoded as its shape says\n", runJS(t, filepath.Join("testdata", "response_shape", "main.dang")))
+}
+
+// runJS compiles the program at path to JS and runs it, returning what it
+// prints.
+func runJS(t *testing.T, path string) string {
+	t.Helper()
+	js, err := CompileJS(context.Background(), path, JSOptions{})
+	require.NoError(t, err)
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	bundle := filepath.Join(t.TempDir(), "main.js")
+	require.NoError(t, os.WriteFile(bundle, []byte(js), 0o644))
+	out, err := exec.Command(node, bundle).CombinedOutput()
+	require.NoError(t, err, string(out))
+	return string(out)
+}
+
+// Imports of one name whose schemas are the same share their types, though
+// each file was read by itself: an enum's value is equal to the same one of
+// another module's import. One of a schema that differs isn't.
+func TestJSSchemaIdentity(t *testing.T) {
+	files := map[string]string{
+		"dang.toml":           "[imports.Test]\nschema = \"schema.graphqls\"\n\n[imports.Lib]\npath = \"lib\"\n",
+		"schema.graphqls":     "type Query {\n  color: Color!\n}\n\nenum Color {\n  RED\n  BLUE\n}\n",
+		"lib/dang.toml":       "[imports.Test]\nschema = \"schema.graphqls\"\n",
+		"lib/schema.graphqls": "type Query {\n  color: Color!\n}\n\nenum Color {\n  RED\n  BLUE\n}\n",
+		"lib/lib.dang": `import Test
+
+pub shade: Color! = Color.RED
+pub kind(c: Color!): String! {
+  case (c) {
+    Color.RED => "red"
+    else => "other"
+  }
+}
+`,
+		"main.dang": `import Test
+import Lib
+
+let q = GraphQL.query { color }
+let red = q.decode("""{"data": {"f0": "RED"}}""")
+print([Lib.shade == Color.RED, Lib.shade == Color.BLUE, Lib.shade == red])
+print([Lib.kind(Color.RED), Lib.kind(red), Lib.kind(Color.BLUE)])
+print([Lib.shade, red, Color.BLUE])
+`,
+	}
+	want := "[true, false, true]\n[\"red\", \"red\", \"other\"]\n[Color.RED, Color.RED, Color.BLUE]\n"
+	path := filepath.Join(writeFiles(t, files), "main.dang")
+	var out bytes.Buffer
+	require.NoError(t, RunFile(ioctx.StdoutToContext(context.Background(), &out), path, false))
+	require.Equal(t, want, out.String())
+	require.Equal(t, want, runJS(t, path))
 }
 
 // Named fragments expand at compile time, so a query block's document is

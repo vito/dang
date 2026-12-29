@@ -554,6 +554,7 @@ func (g *jsGen) codecMeta(c *jsClass) string {
 // decoding finds them anywhere.
 func (g *jsGen) blockImport(fn *jsFn, sc *jsScope, n *ImportDecl) {
 	if n.dangMod == nil {
+		g.failAt(n, "a GraphQL import in a block is not supported: import it at the top of the file")
 		return
 	}
 	sub := g.importedModule(n)

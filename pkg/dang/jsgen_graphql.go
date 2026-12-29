@@ -24,6 +24,20 @@ type jsGQL struct {
 	schema *introspection.Schema
 }
 
+// importedSchema is the schema of the GraphQL import n: the one its types are
+// made of, which imports by one name of schemas that are the same share,
+// whichever files each was read from (see schemaModuleKey).
+func importedSchema(n *ImportDecl) *introspection.Schema {
+	if n.schema != nil {
+		if query, ok := n.inferred.NamedType(n.schema.QueryType.Name); ok {
+			if t, ok := query.(*Type); ok && t.SourceSchema != nil {
+				return t.SourceSchema
+			}
+		}
+	}
+	return n.schema
+}
+
 // schemaKey names a type of a schema, which jsgen emits a declaration of
 // on use: an enum's values, or an object type's class, which fragments'
 // results are instances of.
@@ -226,14 +240,15 @@ func (g *jsGen) gqlSelection(fn *jsFn, sc *jsScope, o *ObjectSelection) (string,
 }
 
 // gqlSelectionSet returns the spec of the data a query block's selection
-// of fields and fragments off a value of typeName decodes to.
-func (g *jsGen) gqlSelectionSet(n SourceLocatable, schema *introspection.Schema, typeName string, fields []*FieldSelection, frags []*InlineFragment) string {
-	common, commonFloats := g.gqlFields(schema, typeName, fields)
+// sel off a value of typeName decodes to.
+func (g *jsGen) gqlSelectionSet(n SourceLocatable, schema *introspection.Schema, typeName string, sel *ObjectSelection) string {
+	fields, frags := sel.Fields, sel.InlineFragments
+	common, commonFloats := g.gqlFields(schema, typeName, sel.Inferred, fields)
 	if len(frags) == 0 {
 		if len(fields) == 0 {
 			return g.failAt(n, "an empty selection")
 		}
-		return gqlRecSpec(common, commonFloats)
+		return "[\"r\", [" + strings.Join(common, ", ") + "], " + gqlFloats(commonFloats) + g.gqlRecords(sel.Inferred) + "]"
 	}
 	var cases []string
 	for _, frag := range frags {
@@ -244,7 +259,7 @@ func (g *jsGen) gqlSelectionSet(n SourceLocatable, schema *introspection.Schema,
 		if frag.Inferred != nil {
 			name = canonicalModule(frag.Inferred).Origin().Named
 		}
-		own, floats := g.gqlFields(schema, name, frag.Fields)
+		own, floats := g.gqlFields(schema, name, frag.Inferred, frag.Fields)
 		specs := append(append([]string{}, common...), own...)
 		floats = append(append([]string{}, commonFloats...), floats...)
 		var keys []string
@@ -272,9 +287,9 @@ func (g *jsGen) gqlSelectionSet(n SourceLocatable, schema *introspection.Schema,
 	return "[\"u\", {" + strings.Join(cases, ", ") + "}, [" + strings.Join(common, ", ") + "], " + gqlFloats(commonFloats) + "]"
 }
 
-// gqlFields compiles fields selected off a value of typeName into b,
+// gqlFields compiles fields selected off a value of typeName into rec's,
 // returning each one's [key, spec] and the float markers of their record.
-func (g *jsGen) gqlFields(schema *introspection.Schema, typeName string, fields []*FieldSelection) (specs, floats []string) {
+func (g *jsGen) gqlFields(schema *introspection.Schema, typeName string, rec *Type, fields []*FieldSelection) (specs, floats []string) {
 	for _, fs := range fields {
 		key := fs.OutputKey()
 		f := gqlFieldOf(schema, typeName, fs.Name)
@@ -286,7 +301,7 @@ func (g *jsGen) gqlFields(schema *introspection.Schema, typeName string, fields 
 		var inner string
 		switch {
 		case fs.Selection != nil:
-			inner = g.gqlSelectionSet(fs, schema, named, fs.Selection.Fields, fs.Selection.InlineFragments)
+			inner = g.gqlSelectionSet(fs, schema, named, fs.Selection)
 		case gqlIsLeaf(schema, named) && gqlChainType(fs.GetInferredType()) != nil:
 			inner = g.failAt(fs, "%s is an ID that Dang reads as a %s (@expectedType), which the JS backend can't load yet", key, gqlChainType(fs.GetInferredType()).Named)
 		case gqlIsLeaf(schema, named):
@@ -294,7 +309,7 @@ func (g *jsGen) gqlFields(schema *introspection.Schema, typeName string, fields 
 		default:
 			inner = g.failAt(fs, "%s is a GraphQL object: select its fields, %s.{{ ... }}, as a query's result is data under the JS backend", key, key)
 		}
-		specs = append(specs, "["+jsQuote(key)+", "+g.gqlWrapSpec(f.TypeRef, inner)+"]")
+		specs = append(specs, "["+jsQuote(key)+", "+g.gqlWrapSpec(f.TypeRef, inner, memberType(rec, key))+"]")
 		if named == "Float" {
 			floats = append(floats, jsQuote(key)+": "+gqlFloatShape(f.TypeRef))
 		}
@@ -323,20 +338,27 @@ func gqlFloats(floats []string) string {
 	return "{" + strings.Join(floats, ", ") + "}"
 }
 
-func gqlRecSpec(fields, floats []string) string {
-	return "[\"r\", [" + strings.Join(fields, ", ") + "], " + gqlFloats(floats) + "]"
+// gqlRecords is the last part of the spec of a list or record: the type t it
+// records, in a program whose patterns ask.
+func (g *jsGen) gqlRecords(t hm.Type) string {
+	if t = unwrapNonNull(t); !g.recordTypes || !recordsType(t) {
+		return ""
+	}
+	return ", " + g.typeConst(t)
 }
 
-// gqlWrapSpec wraps a spec in the lists and non-nulls of a field's type.
-func (g *jsGen) gqlWrapSpec(r *introspection.TypeRef, inner string) string {
+// gqlWrapSpec wraps a spec in the lists and non-nulls of a field's type, whose
+// data is of type t.
+func (g *jsGen) gqlWrapSpec(r *introspection.TypeRef, inner string, t hm.Type) string {
 	if r == nil {
 		return inner
 	}
 	switch r.Kind {
 	case introspection.TypeKindNonNull:
-		return "[\"!\", " + g.gqlWrapSpec(r.OfType, inner) + ", " + jsQuote(gqlTypeString(r)) + "]"
+		return "[\"!\", " + g.gqlWrapSpec(r.OfType, inner, t) + ", " + jsQuote(gqlTypeString(r)) + "]"
 	case introspection.TypeKindList:
-		return "[\"l\", " + g.gqlWrapSpec(r.OfType, inner) + "]"
+		elem, _ := ListElem(unwrapNonNull(t))
+		return "[\"l\", " + g.gqlWrapSpec(r.OfType, inner, elem) + g.gqlRecords(t) + "]"
 	}
 	return inner
 }
