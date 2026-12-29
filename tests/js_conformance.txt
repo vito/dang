@@ -1,4 +1,5 @@
 pass test_addition.dang
+pass test_argument_order.dang
 pass test_assignment_simple.dang
 graphql test_auto_calling.dang
 pass test_base64.dang
@@ -8,17 +9,24 @@ pass test_block_arg_advanced.dang
 pass test_block_arg_basic.dang
 pass test_block_arg_nested_simple.dang
 pass test_block_arg_optional_params.dang
+pass test_block_field_generics.dang
+pass test_block_field_scope.dang
+pass test_block_field_values.dang
+pass test_block_fields.dang
 pass test_block_hoisting.dang
 pass test_block_scoping.dang
 pass test_blocks.dang
 pass test_break_continue.dang
 pass test_builtin_null_defaults.dang
+pass test_builtin_omitted_args.dang
+pass test_call_args_nonnull.dang
+pass test_call_args_widening.dang
 pass test_case_complex.dang
 pass test_case_comprehensive.dang
 compile test_case_decoded.dang: test_case_decoded.dang:16:19: YAML encoding and decoding are not supported by the JS backend yet;
 pass test_case_else.dang
 graphql test_case_exhaustive.dang
-raises test_case_id_string.dang: not supported by the JS backend: telling a String from an ID or a custom scalar in a case
+compile test_case_id_string.dang: test_case_id_string.dang:9:5: pattern ID! can't be told from String! when compiled to JS, where a ID and a String are both strings: give the values records or types of their own to match;test_case_id_string.dang:10:5: pattern String! can't be told from ID! when compiled to JS, where a String and a I
 pass test_case_optional_operand.dang
 graphql test_case_scalar_coercion.dang
 pass test_case_simple.dang
@@ -29,8 +37,13 @@ pass test_case_widen_nullable.dang
 pass test_closure_lexical_self.dang
 compile test_codec.dang: test_codec.dang:16:13: YAML encoding and decoding are not supported by the JS backend yet;test_codec.dang:26:11: TOML encoding and decoding are not supported by the JS backend yet;test_codec.dang:48:21: TOML encoding and decoding are not supported by the JS backend yet;
 compile test_codec_field_directives.dang: test_codec_field_directives.dang:26:10: YAML encoding and decoding are not supported by the JS backend yet;test_codec_field_directives.dang:27:10: YAML encoding and decoding are not supported by the JS backend yet;test_codec_field_directives.dang:30:10: TOML encoding and decoding are not supported b
+compile test_codec_functions.dang: test_codec_functions.dang:6:9: YAML encoding and decoding are not supported by the JS backend yet;test_codec_functions.dang:12:9: TOML encoding and decoding are not supported by the JS backend yet;test_codec_functions.dang:34:10: YAML encoding and decoding are not supported by the JS backend yet;
 compile test_codec_scalars.dang: test_codec_scalars.dang:13:6: YAML encoding and decoding are not supported by the JS backend yet;test_codec_scalars.dang:21:11: YAML encoding and decoding are not supported by the JS backend yet;test_codec_scalars.dang:22:11: YAML encoding and decoding are not supported by the JS backend yet;
 compile test_codec_strict.dang: test_codec_strict.dang:25:24: YAML encoding and decoding are not supported by the JS backend yet;test_codec_strict.dang:37:23: YAML encoding and decoding are not supported by the JS backend yet;test_codec_strict.dang:43:23: TOML encoding and decoding are not supported by the JS backend yet;
+pass test_collection_generic_methods.dang
+pass test_collection_names_import.dang
+pass test_collection_names_shadowed.dang
+pass test_collection_types.dang
 graphql test_comments_standalone_stress.dang
 pass test_comments_trailing_stress.dang
 pass test_comparisons.dang
@@ -46,6 +59,7 @@ pass test_constructor_arg_mutation.dang
 pass test_constructor_arg_scope.dang
 pass test_constructor_args.dang
 pass test_constructor_block_arg.dang
+pass test_constructor_defaults.dang
 pass test_constructor_edge_cases.dang
 pass test_constructor_edge_cases_clean.dang
 pass test_constructor_edge_cases_simple.dang
@@ -61,6 +75,7 @@ pass test_constructors.dang
 pass test_constructors_simple.dang
 pass test_control_flow_handoff.dang
 pass test_copy_on_write.dang
+pass test_covariant_call_args.dang
 pass test_cow_bare_field_writes.dang
 pass test_cow_block_receiver.dang
 pass test_cow_constructor.dang
@@ -75,6 +90,7 @@ pass test_cow_recursive.dang
 pass test_cow_recursive_naked.dang
 pass test_cow_value_aliasing.dang
 pass test_declarations.dang
+pass test_declared_invariance.dang
 pass test_decode_across_files
 pass test_decode_block_import.dang
 pass test_decode_constructor_identity.dang
@@ -82,6 +98,7 @@ graphql test_decode_input_object.dang
 compile test_decoded_encode.dang: test_decoded_encode.dang:36:16: TOML encoding and decoding are not supported by the JS backend yet;test_decoded_encode.dang:41:11: TOML encoding and decoding are not supported by the JS backend yet;test_decoded_encode.dang:47:25: TOML encoding and decoding are not supported by the JS backend yet;
 compile test_decoded_equality.dang: test_decoded_equality.dang:30:9: YAML encoding and decoding are not supported by the JS backend yet;test_decoded_equality.dang:4:20: YAML encoding and decoding are not supported by the JS backend yet;test_decoded_equality.dang:5:20: TOML encoding and decoding are not supported by the JS backend yet;
 compile test_decoded_name.dang: test_decoded_name.dang:26:10: YAML encoding and decoding are not supported by the JS backend yet;
+pass test_decoded_null_arguments.dang
 pass test_decoded_shadow.dang
 compile test_decoded_strict.dang: test_decoded_strict.dang:21:16: YAML encoding and decoding are not supported by the JS backend yet;
 pass test_default_arg_forward_ref.dang
@@ -92,6 +109,7 @@ pass test_default_field_ref.dang
 pass test_default_operator.dang
 pass test_default_simple.dang
 pass test_default_working.dang
+pass test_deferred_shadowing
 pass test_dir_module
 pass test_dir_order_independent
 pass test_dir_type_method_variables
@@ -108,7 +126,13 @@ pass test_early_field_signatures.dang
 pass test_early_return.dang
 pass test_else_if.dang
 pass test_emit_basic.dang
+pass test_emit_components.dang
+pass test_emit_forwarding.dang
+pass test_emit_generic_rows.dang
+graphql test_emit_graphql.dang
 pass test_emit_modules.dang
+pass test_emit_narrowing.dang
+pass test_emit_patterns.dang
 pass test_emit_rows.dang
 pass test_emit_validation.dang
 pass test_emit_variance.dang
@@ -128,6 +152,9 @@ graphql test_expected_type.dang
 pass test_expected_type_chains.dang
 pass test_expected_type_generics.dang
 pass test_explicit_constructor.dang
+pass test_extend_type.dang
+pass test_extend_type_import.dang
+pass test_extend_type_instance.dang
 pass test_field_defaults.dang
 pass test_float_display.dang
 pass test_float_literals.dang
@@ -135,20 +162,35 @@ pass test_flow_narrowing.dang
 pass test_flow_sensitive_null.dang
 pass test_for_loops.dang
 graphql test_for_loops_graphql.dang
+pass test_forward_nested
+pass test_forward_nested_block_import.dang
+pass test_forward_nested_import.dang
+pass test_forward_nested_lib
+pass test_forward_nested_static_import.dang
 pass test_from_json.dang
 compile test_from_yaml.dang: test_from_yaml.dang:17:41: YAML encoding and decoding are not supported by the JS backend yet;test_from_yaml.dang:19:15: YAML encoding and decoding are not supported by the JS backend yet;test_from_yaml.dang:22:24: YAML encoding and decoding are not supported by the JS backend yet;
 pass test_function_arg_docstrings.dang
+pass test_function_display.dang
 pass test_function_param_names.dang
 pass test_function_ref.dang
+pass test_function_value_call_args.dang
 pass test_function_value_param_names.dang
+pass test_function_values.dang
 pass test_function_variance.dang
 pass test_functions.dang
 pass test_generic_argument_inference.dang
 pass test_generic_cross_module.dang
 pass test_generic_default_params.dang
+pass test_generic_defaults.dang
+pass test_generic_function_values.dang
+compile test_generic_instance_writes.dang: test_generic_instance_writes.dang:53:5: pattern Box[Cat!]! takes only some of the values of its type that may get here, by their type arguments, which can't be told when compiled to JS: match types of their own, or fields of theirs;test_generic_instance_writes.dang:133:7: pattern Shelf[Cat!]! takes 
+compile test_generic_instances.dang: test_generic_instances.dang:30:5: pattern Box[Cat!]! takes only some of the values of its type that may get here, by their type arguments, which can't be told when compiled to JS: match types of their own, or fields of theirs;test_generic_instances.dang:41:5: pattern Box[Cat!]! takes only some of th
 pass test_generic_interface_impl.dang
+pass test_generic_interface_views.dang
 pass test_generic_interfaces.dang
+pass test_generic_local_types.dang
 pass test_generic_null_args.dang
+pass test_generic_nullable_type_vars.dang
 pass test_generic_nullable_vars.dang
 pass test_generic_scoped_type_vars.dang
 pass test_generic_type_param_bounds.dang
@@ -168,6 +210,7 @@ graphql test_graphql_selection_aliases.dang
 pass test_greater_equal.dang
 pass test_greater_than.dang
 pass test_implicit_underscore.dang
+pass test_import_builtin_names.dang
 pass test_import_dang_enum_names.dang
 pass test_import_dang_enum_order.dang
 pass test_import_dang_enum_shadowed.dang
@@ -179,12 +222,15 @@ graphql test_import_namespace.dang
 pass test_import_per_file
 graphql test_import_schema_diamond.dang
 graphql test_import_shadowing.dang
-compile test_import_shared_state.dang: test_import_shared_state.dang:13:1: cannot assign Util;
+compile test_import_shared_state.dang: test_import_shared_state.dang:13:1: assigning through an import, Util, is not supported;
 pass test_import_transitive
 graphql test_imported_type_shadowing_annotation.dang
 pass test_index_parsing.dang
 pass test_indexed_writes.dang
 pass test_inequality.dang
+pass test_inferred_variance.dang
+pass test_inferred_variance_calls.dang
+pass test_inferred_variance_files
 graphql test_inline_fragment_import_shadowing.dang
 graphql test_inline_fragment_lazy_beside_fields.dang
 graphql test_inline_fragment_nested_selection.dang
@@ -201,8 +247,11 @@ pass test_interface_list_covariance.dang
 pass test_interface_nested_types.dang
 pass test_interface_structural.dang
 pass test_interface_to_interface.dang
+pass test_interface_type_arguments.dang
 pass test_interface_values_in_context.dang
+pass test_interpolate_function.dang
 pass test_invalid_utf8.dang
+pass test_join_call_rules.dang
 pass test_json.dang
 pass test_json_encode_key_order.dang
 pass test_json_encode_options.dang
@@ -254,6 +303,7 @@ pass test_loop.dang
 pass test_loop_guarded.dang
 compile test_maps.dang: test_maps.dang:117:19: YAML encoding and decoding are not supported by the JS backend yet;test_maps.dang:125:35: TOML encoding and decoding are not supported by the JS backend yet;
 pass test_method_loop_mutation.dang
+pass test_method_references.dang
 pass test_minimal.dang
 pass test_modulo.dang
 pass test_multiline_logical.dang
@@ -262,12 +312,15 @@ pass test_multiplication.dang
 graphql test_multiselect_args_graphql.dang
 pass test_multiselect_args_simple.dang
 pass test_multiselect_args_subselect.dang
+graphql test_must_use.dang
+graphql test_must_use_iterators.dang
 graphql test_mutation.dang
 graphql test_mutation_conflict.dang
 pass test_named_block_args.dang
 graphql test_named_fragments.dang
 graphql test_named_fragments_import.dang
 pass test_named_fragments_native.dang
+pass test_named_fragments_order.dang
 pass test_narrow_stored_fields.dang
 pass test_negative_division.dang
 graphql test_nested_field_args_paginate.dang
@@ -277,6 +330,8 @@ pass test_nested_functions.dang
 graphql test_nested_inline_fragment.dang
 graphql test_nested_list_selection.dang
 pass test_nested_simple.dang
+pass test_nested_type_signatures.dang
+pass test_non_null_type_params.dang
 pass test_nonlocal_recursion.dang
 pass test_nonnull_assert.dang
 pass test_null_types.dang
@@ -299,6 +354,7 @@ pass test_object_mutation.dang
 graphql test_object_scoping.dang
 pass test_object_selection.dang
 pass test_object_shadowing.dang
+graphql test_operation_values.dang
 pass test_operator_nonnull_operands.dang
 pass test_operator_precedence.dang
 pass test_optional_pub.dang
@@ -323,6 +379,8 @@ pass test_reassignment.dang
 pass test_record_expected_field_types.dang
 pass test_regexp.dang
 pass test_regexp_semantics.dang
+pass test_replacement_defaults.dang
+pass test_required_type_var_args.dang
 pass test_rescue_arm_writes.dang
 pass test_rescue_basic.dang
 pass test_rescue_computed_message.dang
@@ -334,6 +392,7 @@ pass test_rescue_fallback.dang
 pass test_rescue_raise.dang
 pass test_rescue_union_pattern.dang
 pass test_rescue_widen.dang
+pass test_saved_generic_functions.dang
 graphql test_scalar.dang
 pass test_scalar_body.dang
 graphql test_scalar_coercion.dang
@@ -356,6 +415,7 @@ pass test_simple_blocks.dang
 pass test_simple_literals.dang
 pass test_static_members.dang
 pass test_static_writes.dang
+pass test_stored_functions.dang
 pass test_string_bytes.dang
 pass test_string_checks.dang
 pass test_string_length.dang
@@ -395,13 +455,15 @@ pass test_union_case.dang
 pass test_union_dang.dang
 graphql test_union_graphql.dang
 pass test_union_inline_fragments.dang
+pass test_union_members.dang
 graphql test_union_nested_inline_fragments.dang
+pass test_unpinned_nullable.dang
 graphql test_unqualified_imports.dang
 graphql test_url.dang
 pass test_url_shadowing.dang
 pass test_user_block_args.dang
 pass test_valid_assignment.dang
 pass test_variance.dang
-pass test_variance_sealing.dang
+pass test_variance_methods.dang
 pass test_weak_bindings.dang
 pass test_write_target_after_value.dang
