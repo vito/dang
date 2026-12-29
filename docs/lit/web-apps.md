@@ -44,10 +44,11 @@ let app = start(Counter)
 ```
 
 More complete ones live in the repository: a todo list, counters, a clock, a
-search over GraphQL ([`demos/web`][web-demos]). [#write-a-web-app] builds
-one step by step.
+search over GraphQL ([`demos/web`][web-demos]), and a GitHub dashboard
+([`demos/ghdash`][ghdash]). [#write-a-web-app] builds one step by step.
 
 [web-demos]: https://github.com/vito/dang/tree/main/demos/web
+[ghdash]: https://github.com/vito/dang/tree/main/demos/ghdash
 
 ## Serving: `dang serve`
 
@@ -149,8 +150,8 @@ dang = "2.5"
 target = "web"
 
 [imports.GitHub]
-schema = "github.graphqls"
-endpoint = "https://api.github.com/graphql"
+endpoint = "${GITHUB_GRAPHQL_URL:-https://api.github.com/graphql}"
+authorization = "Bearer ${GITHUB_TOKEN}"
 ```
 
 The target decides what GraphQL means in the module. A script, which
@@ -368,7 +369,8 @@ checked for this build, which isn't for it: … ``).
 A library's author needn't write an app to find out: `dang check --target
 web <dir>` checks the library for the web target, and `dang check --target
 script <dir>` for a script's build, whatever its `dang.toml` declares, which
-stays as it is. `dang check` runs nothing, so no query or mutation is sent.
+stays as it is. `dang check` runs none of the module's queries or mutations,
+though it may query an endpoint for its schema.
 
 ```
 $ dang check --target web users
@@ -424,8 +426,14 @@ server holding credentials, it still runs those queries and mutations, with
 whatever arguments, for anything that reaches its port: mind who can reach it
 before listening beyond `localhost`, the more so for an app that mutates.
 
+The read-only [GitHub dashboard][ghdash] uses the configuration above.
+Checking, building or serving it needs access to GitHub's GraphQL endpoint
+for schema introspection. The token stays on the host. Set
+`GITHUB_GRAPHQL_URL` only for a trusted alternative, since it receives the
+same token. With the GitHub CLI signed in, run from the repository root:
+
 ```sh
-$ dang serve demos/web/search
+$ GITHUB_TOKEN="$(gh auth token)" dang serve demos/ghdash
 ```
 
 On the server (`--server`), queries and mutations are sent from where the
