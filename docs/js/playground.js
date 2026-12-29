@@ -94,7 +94,10 @@
       var s = document.createElement("script");
       s.src = asset("wasm_exec.js");
       s.onload = function () { resolve(); };
-      s.onerror = function () { reject(new Error("failed to load wasm_exec.js")); };
+      s.onerror = function () {
+        execPromise = null; // the next use tries again
+        reject(new Error("failed to load wasm_exec.js"));
+      };
       document.head.appendChild(s);
     });
     return execPromise;
@@ -148,6 +151,7 @@
         .catch(reject);
       });
     });
+    dangPromise.catch(function () { dangPromise = null; }); // the next use tries again
     return dangPromise;
   }
 
@@ -1168,7 +1172,8 @@
   // Editing the source loads it again after a pause: a version that checks
   // replaces the app (a new frame, the app started over, its Demo server's
   // data kept); one that doesn't shows its error, and the last version that
-  // ran keeps running. Reset restores the source and forgets the demo's
+  // ran keeps running. Edits made while Dang is on its way load once, as they
+  // are when it has come. Reset restores the source and forgets the demo's
   // server data and storage.
 
   var nextAppDemo = 0;
@@ -1187,7 +1192,8 @@
 
   // The script a frame runs before client.js: window.dangEmbed posts what
   // client.js would send its server to this page, and answers it with what
-  // comes back, and keeps the demo's storage, seeded from this page's.
+  // comes back, and keeps the demo's storage, seeded from this page's (its
+  // text escaped: a "<!--" or "</script" in it would upset the script's end).
   function frameShim(store) {
     return "(" + function (store) {
       var waiting = new Map();
@@ -1223,11 +1229,13 @@
       var size = function () {
         send({ type: "height", height: Math.ceil(document.body.getBoundingClientRect().height) });
       };
+      // By then client.js has run, and the app is there to use.
       addEventListener("DOMContentLoaded", function () {
         new ResizeObserver(size).observe(document.body);
         size();
+        send({ type: "ready" });
       });
-    }.toString() + ")(" + JSON.stringify(store) + ");";
+    }.toString() + ")(" + JSON.stringify(store).replace(/</g, "\\u003c") + ");";
   }
 
   // Inline scripts end at the first "</script", wherever it is.
@@ -1260,7 +1268,8 @@
     var seedHtml = seedCode ? seedCode.innerHTML : null;
     var demoId = nextAppDemo++;
     var storePrefix = "dang-app:" + location.pathname + ":" + index + ":";
-    var frame = pane.querySelector("iframe");
+    // The frame on view: at first the build's, which runs nothing.
+    var shown = pane.querySelector("iframe");
 
     // Editor: the playground's overlay editor, as tall as the app's code.
     var code = document.createElement("div");
@@ -1385,31 +1394,36 @@
       return { status: 500, body: res.error };
     }
 
-    // mount shows the app res started in a fresh frame, over the old one
-    // until it has loaded, so the swap doesn't flash.
+    // The frame of the version that runs, the last one mounted: the one on
+    // view, or, until it is ready, one starting out of sight under it. Only
+    // this one is heard: what an older one still sends isn't for this app.
+    var live = null;
+
+    // retire has what a frame sends unheard, and removes it unless it is on
+    // view, where it stays until another is.
+    function retire() {
+      if (!live) return;
+      appFrames.delete(live.contentWindow);
+      if (live !== shown) live.remove();
+      live = null;
+    }
+
+    // mount starts the app res started in a fresh frame, which takes the
+    // place of the one on view once it is ready, so the swap doesn't flash.
     function mount(res) {
+      retire();
       var next = document.createElement("iframe");
       next.className = "dang-app-frame is-loading";
       next.title = "The app, running";
       next.setAttribute("sandbox", "allow-scripts allow-forms");
-      next.style.height = frame.getBoundingClientRect().height + "px";
-      var old = frame;
-      frame = next;
-      next.addEventListener("load", function () {
-        next.classList.remove("is-loading");
-        next.classList.add("is-live");
-        if (old.parentNode) {
-          appFrames.delete(old.contentWindow);
-          old.remove();
-        }
-      }, { once: true });
+      next.style.height = shown.getBoundingClientRect().height + "px";
       // The document goes in before the frame does, so that its first load
       // is the app's, not about:blank's.
       next.srcdoc = frameDoc(res, storeSnapshot());
       pane.appendChild(next);
+      live = next;
       var win = next.contentWindow;
       appFrames.set(win, function (m) {
-        if (frame !== next) return; // a frame replaced since
         if (m.type === "post") {
           var reply = post(m);
           win.postMessage({ type: "reply", seq: m.seq, status: reply.status, body: reply.body }, "*");
@@ -1417,13 +1431,23 @@
           try { localStorage.setItem(storePrefix + m.key, m.value); } catch (e) { /* not kept */ }
         } else if (m.type === "height" && m.height > 0) {
           next.style.height = m.height + "px";
+        } else if (m.type === "ready" && shown !== next) {
+          shown.remove();
+          shown = next;
+          next.classList.remove("is-loading");
+          next.classList.add("is-live");
         }
       });
     }
 
     function load() {
-      if (!dang) return;
-      var res = dang.appLoad(demoId, editor.value);
+      clearTimeout(timer);
+      var res;
+      try {
+        res = dang.appLoad(demoId, editor.value);
+      } catch (err) {
+        res = { ok: false, error: String(err && err.message || err) };
+      }
       // What the edit did is the news, not the old app's error.
       appError = null;
       codeError = res.ok ? null : (STAGE_LABEL[res.stage] || "Error") + ": " + res.error;
@@ -1445,15 +1469,23 @@
         }
       }
       running = running || res.ok;
+      if (res.ok && !appWarm) {
+        appWarm = true;
+        appAutostarts.forEach(function (f) { f(); });
+      }
     }
     var running = false;
 
+    // Whether the app has been asked to run: "idle" until it is, "starting"
+    // until Dang is there and loads it, which takes the source as it is then,
+    // and "started".
+    var phase = "idle";
     var timer = null;
     function changed() {
       rehighlight();
       autosize();
       clearTimeout(timer);
-      if (started) timer = setTimeout(load, 300);
+      if (phase === "started") timer = setTimeout(load, 300);
       else start();
     }
     editor.addEventListener("input", changed);
@@ -1467,18 +1499,17 @@
       }
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
-        clearTimeout(timer);
-        if (started) load();
+        if (phase === "started") load();
         else start();
       }
     });
     resetBtn.addEventListener("click", function () {
-      clearTimeout(timer);
       editor.value = source;
       rehighlight();
       autosize();
       forgetStore();
-      if (!dang) return;
+      if (phase !== "started") return;
+      retire();
       dang.appReset(demoId);
       running = false;
       load();
@@ -1488,20 +1519,23 @@
     // holds the page for a few seconds: it waits to be asked (Run, or an
     // edit). Once Dang is warm, an app starts by itself as it nears the
     // viewport.
-    var started = false;
     var runBtn = document.createElement("button");
     runBtn.className = "dang-playground-btn dang-playground-run dang-app-run";
     runBtn.type = "button";
     runBtn.textContent = "Run ▶";
     runBtn.title = "Run the app in this page";
-    pane.appendChild(runBtn);
-    pane.classList.add("is-idle");
     runBtn.addEventListener("click", start);
-    state.textContent = "The app as it starts: Run runs it, or edit its code";
+    function idle(text) {
+      phase = "idle";
+      pane.appendChild(runBtn);
+      pane.classList.add("is-idle");
+      state.textContent = text;
+    }
+    idle("The app as it starts: Run runs it, or edit its code");
 
     function start() {
-      if (started) return;
-      started = true;
+      if (phase !== "idle") return;
+      phase = "starting";
       runBtn.remove();
       pane.classList.remove("is-idle");
       state.textContent = "Loading Dang…";
@@ -1512,15 +1546,12 @@
           state.textContent = appWarm ? "Starting…" : "Starting (the first app takes a few seconds)…";
           // Let the label paint before the load, which holds the page.
           setTimeout(function () {
+            phase = "started";
             load();
-            if (!appWarm) {
-              appWarm = true;
-              appAutostarts.forEach(function (f) { f(); });
-            }
           }, 30);
         })
         .catch(function (err) {
-          state.textContent = "Failed to load: " + (err && err.message ? err.message : err);
+          idle("Failed to load: " + (err && err.message ? err.message : err));
         });
     }
     if ("IntersectionObserver" in window) {
