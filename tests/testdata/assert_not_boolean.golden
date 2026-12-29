@@ -1,0 +1,275 @@
+21 inference errors:
+
+Error 1:
+[1m[31mError:[0m block argument body has type a but expected type Boolean!
+  [2m[34m--> errors/assert_not_boolean.dang:64:36[0m
+ [2m    |[0m
+ [2m 62 | [0m
+ [2m 63 | # A wrapper's type variable may stand for anything.[0m
+ [2m[34m[1m 64 | [0mverify[a](&f: a): Boolean { assert { f } }
+[2m                                          [31m^^^^^[0m
+ [2m 65 | [0m
+ [2m    |[0m
+
+
+Error 2:
+[1m[31mError:[0m block argument body may be null (a?), but must not be: supply a default with ??
+  [2m[34m--> errors/assert_not_boolean.dang:22:8[0m
+ [2m    |[0m
+ [2m 20 | let msg: Msg! = Add("x")[0m
+ [2m 21 | [0m
+ [2m[34m[1m 22 | [0massert { null }
+[2m              [31m^^^^^^^^[0m
+ [2m 23 | assert { maybeEnabled }[0m
+ [2m 24 | assert { count }[0m
+ [2m    |[0m
+
+
+Error 3:
+[1m[31mError:[0m block argument body may be null (Boolean), but must not be: supply a default with ??
+  [2m[34m--> errors/assert_not_boolean.dang:23:8[0m
+ [2m    |[0m
+ [2m 21 | [0m
+ [2m 22 | assert { null }[0m
+ [2m[34m[1m 23 | [0massert { maybeEnabled }
+[2m              [31m^^^^^^^^^^^^^^^^[0m
+ [2m 24 | assert { count }[0m
+ [2m 25 | assert { 1.5 }[0m
+ [2m    |[0m
+
+
+Error 4:
+[1m[31mError:[0m block argument body has type Int! but expected type Boolean!
+  [2m[34m--> errors/assert_not_boolean.dang:24:8[0m
+ [2m    |[0m
+ [2m 22 | assert { null }[0m
+ [2m 23 | assert { maybeEnabled }[0m
+ [2m[34m[1m 24 | [0massert { count }
+[2m              [31m^^^^^^^^^[0m
+ [2m 25 | assert { 1.5 }[0m
+ [2m 26 | assert { "ada" }[0m
+ [2m    |[0m
+
+
+Error 5:
+[1m[31mError:[0m block argument body has type Float! but expected type Boolean!
+  [2m[34m--> errors/assert_not_boolean.dang:25:8[0m
+ [2m    |[0m
+ [2m 23 | assert { maybeEnabled }[0m
+ [2m 24 | assert { count }[0m
+ [2m[34m[1m 25 | [0massert { 1.5 }
+[2m              [31m^^^^^^^[0m
+ [2m 26 | assert { "ada" }[0m
+ [2m 27 | assert { [true] }[0m
+ [2m    |[0m
+
+
+Error 6:
+[1m[31mError:[0m block argument body has type String! but expected type Boolean!
+  [2m[34m--> errors/assert_not_boolean.dang:26:8[0m
+ [2m    |[0m
+ [2m 24 | assert { count }[0m
+ [2m 25 | assert { 1.5 }[0m
+ [2m[34m[1m 26 | [0massert { "ada" }
+[2m              [31m^^^^^^^^^[0m
+ [2m 27 | assert { [true] }[0m
+ [2m 28 | assert { ["a": true] }[0m
+ [2m    |[0m
+
+
+Error 7:
+[1m[31mError:[0m block argument body has type [Boolean!]! but expected type Boolean!
+  [2m[34m--> errors/assert_not_boolean.dang:27:8[0m
+ [2m    |[0m
+ [2m 25 | assert { 1.5 }[0m
+ [2m 26 | assert { "ada" }[0m
+ [2m[34m[1m 27 | [0massert { [true] }
+[2m              [31m^^^^^^^^^^[0m
+ [2m 28 | assert { ["a": true] }[0m
+ [2m 29 | assert { {{ok: true}} }[0m
+ [2m    |[0m
+
+
+Error 8:
+[1m[31mError:[0m block argument body has type Map[Boolean!]! but expected type Boolean!
+  [2m[34m--> errors/assert_not_boolean.dang:28:8[0m
+ [2m    |[0m
+ [2m 26 | assert { "ada" }[0m
+ [2m 27 | assert { [true] }[0m
+ [2m[34m[1m 28 | [0massert { ["a": true] }
+[2m              [31m^^^^^^^^^^^^^^^[0m
+ [2m 29 | assert { {{ok: true}} }[0m
+ [2m 30 | assert { user }[0m
+ [2m    |[0m
+
+
+Error 9:
+[1m[31mError:[0m block argument body has type {ok: Boolean!}! but expected type Boolean!
+  [2m[34m--> errors/assert_not_boolean.dang:29:8[0m
+ [2m    |[0m
+ [2m 27 | assert { [true] }[0m
+ [2m 28 | assert { ["a": true] }[0m
+ [2m[34m[1m 29 | [0massert { {{ok: true}} }
+[2m              [31m^^^^^^^^^^^^^^^^[0m
+ [2m 30 | assert { user }[0m
+ [2m 31 | assert { maybeUser }[0m
+ [2m    |[0m
+
+
+Error 10:
+[1m[31mError:[0m block argument body has type User! but expected type Boolean!
+  [2m[34m--> errors/assert_not_boolean.dang:30:8[0m
+ [2m    |[0m
+ [2m 28 | assert { ["a": true] }[0m
+ [2m 29 | assert { {{ok: true}} }[0m
+ [2m[34m[1m 30 | [0massert { user }
+[2m              [31m^^^^^^^^[0m
+ [2m 31 | assert { maybeUser }[0m
+ [2m 32 | assert { &toString }[0m
+ [2m    |[0m
+
+
+Error 11:
+[1m[31mError:[0m block argument body has type User but expected type Boolean!
+  [2m[34m--> errors/assert_not_boolean.dang:31:8[0m
+ [2m    |[0m
+ [2m 29 | assert { {{ok: true}} }[0m
+ [2m 30 | assert { user }[0m
+ [2m[34m[1m 31 | [0massert { maybeUser }
+[2m              [31m^^^^^^^^^^^^^[0m
+ [2m 32 | assert { &toString }[0m
+ [2m 33 | [0m
+ [2m    |[0m
+
+
+Error 12:
+[1m[31mError:[0m block argument body has type (value: b): String! but expected type Boolean!
+  [2m[34m--> errors/assert_not_boolean.dang:32:8[0m
+ [2m    |[0m
+ [2m 30 | assert { user }[0m
+ [2m 31 | assert { maybeUser }[0m
+ [2m[34m[1m 32 | [0massert { &toString }
+[2m              [31m^^^^^^^^^^^^^[0m
+ [2m 33 | [0m
+ [2m 34 | # A GraphQL operation only describes a request.[0m
+ [2m    |[0m
+
+
+Error 13:
+[1m[31mError:[0m block argument body has type GraphQL.Query[String!]! but expected type Boolean!
+  [2m[34m--> errors/assert_not_boolean.dang:35:8[0m
+ [2m    |[0m
+ [2m 33 | [0m
+ [2m 34 | # A GraphQL operation only describes a request.[0m
+ [2m[34m[1m 35 | [0massert { GraphQL.query { hello(name: "ann") } }
+[2m              [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 36 | assert { GraphQL.mutation { Mutation.deleteUser(id: "User:1") } }[0m
+ [2m 37 | [0m
+ [2m    |[0m
+
+
+Error 14:
+[1m[31mError:[0m block argument body has type GraphQL.Mutation[Boolean!]! but expected type Boolean!
+  [2m[34m--> errors/assert_not_boolean.dang:36:8[0m
+ [2m    |[0m
+ [2m 34 | # A GraphQL operation only describes a request.[0m
+ [2m 35 | assert { GraphQL.query { hello(name: "ann") } }[0m
+ [2m[34m[1m 36 | [0massert { GraphQL.mutation { Mutation.deleteUser(id: "User:1") } }
+[2m              [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 37 | [0m
+ [2m 38 | # Paths that give null[0m
+ [2m    |[0m
+
+
+Error 15:
+[1m[31mError:[0m block argument body may be null (Boolean), but must not be: supply a default with ??
+  [2m[34m--> errors/assert_not_boolean.dang:39:8[0m
+ [2m    |[0m
+ [2m 37 | [0m
+ [2m 38 | # Paths that give null[0m
+ [2m[34m[1m 39 | [0massert { if (count == 1) { true } }
+[2m              [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 40 | assert {[0m
+ [2m 41 |   case (msg) {[0m
+ [2m    |[0m
+
+
+Error 16:
+[1m[31mError:[0m block argument body may be null (Boolean), but must not be: supply a default with ??
+  [2m[34m--> errors/assert_not_boolean.dang:40:8[0m
+ [2m    |[0m
+ [2m 38 | # Paths that give null[0m
+ [2m 39 | assert { if (count == 1) { true } }[0m
+ [2m[34m[1m 40 | [0massert {
+[2m              [31m^[0m
+ [2m 41 |   case (msg) {[0m
+ [2m 42 |     a: Add! => a.text == "x"[0m
+ [2m    |[0m
+
+
+Error 17:
+[1m[31mError:[0m block argument body has type Boolean! | String! but expected type Boolean!
+  - Boolean! from the then branch at errors/assert_not_boolean.dang:45:26
+  - String! from the else branch at errors/assert_not_boolean.dang:45:40
+  [2m[34m--> errors/assert_not_boolean.dang:45:8[0m
+ [2m    |[0m
+ [2m 43 |   }[0m
+ [2m 44 | }[0m
+ [2m[34m[1m 45 | [0massert { if (count == 1) { true } else { "no" } }
+[2m              [31m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+ [2m 46 | [0m
+ [2m 47 | # Only the block's own value counts, wherever it comes from.[0m
+ [2m    |[0m
+
+
+Error 18:
+[1m[31mError:[0m block argument body has type Int! but expected type Boolean!
+  [2m[34m--> errors/assert_not_boolean.dang:48:8[0m
+ [2m    |[0m
+ [2m 46 | [0m
+ [2m 47 | # Only the block's own value counts, wherever it comes from.[0m
+ [2m[34m[1m 48 | [0massert {
+[2m              [31m^[0m
+ [2m 49 |   let ok = true[0m
+ [2m 50 |   count[0m
+ [2m    |[0m
+
+
+Error 19:
+[1m[31mError:[0m continue type mismatch: expected Boolean!, inferred Int!
+  [2m[34m--> errors/assert_not_boolean.dang:53:30[0m
+ [2m    |[0m
+ [2m 51 | }[0m
+ [2m 52 | assert {[0m
+ [2m[34m[1m 53 | [0m  if (count == 1) { continue 1 }
+[2m                                    [31m^[0m
+ [2m 54 |   true[0m
+ [2m 55 | }[0m
+ [2m    |[0m
+
+
+Error 20:
+[1m[31mError:[0m block argument body has type Int! but expected type Boolean!
+  [2m[34m--> errors/assert_not_boolean.dang:58:19[0m
+ [2m    |[0m
+ [2m 56 | [0m
+ [2m 57 | # The message changes nothing, nor does another name.[0m
+ [2m[34m[1m 58 | [0massert("message") { count }
+[2m                         [31m^^^^^^^^^[0m
+ [2m 59 | [0m
+ [2m 60 | let check = &assert[0m
+ [2m    |[0m
+
+
+Error 21:
+[1m[31mError:[0m block argument body has type Int! but expected type Boolean!
+  [2m[34m--> errors/assert_not_boolean.dang:61:7[0m
+ [2m    |[0m
+ [2m 59 | [0m
+ [2m 60 | let check = &assert[0m
+ [2m[34m[1m 61 | [0mcheck { count }
+[2m             [31m^^^^^^^^^[0m
+ [2m 62 | [0m
+ [2m 63 | # A wrapper's type variable may stand for anything.[0m
+ [2m    |[0m
+

@@ -81,7 +81,7 @@ assert {
     ((lines :: [JSON!]!) :: [String!]!) rescue {
       e: Error! => [e.message]
     }
-  )[0].hasPrefix("[1]: invalid JSON: ")
+  )[0].hasPrefix("[1]: invalid JSON: ") == true
 }
 
 # A computed string compared with a value of the scalar converts to it, so it

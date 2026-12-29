@@ -474,24 +474,6 @@ func isMethodType(t hm.Type) bool {
 	return fnTypeOf(t) != nil
 }
 
-// isTruthy determines if a value should be considered true for assertion purposes
-func isTruthy(val Value) bool {
-	switch v := val.(type) {
-	case BoolValue:
-		return v.Val
-	case NullValue:
-		return false
-	case IntValue:
-		return v.Val != 0
-	case StringValue:
-		return v.Val != ""
-	case ListValue:
-		return len(v.Elements) > 0
-	default:
-		return true // Other values are considered truthy
-	}
-}
-
 // OverlayValueScope overlays a primary evaluation scope on a lexical one.
 // Reads check primary first, then fall through to lexical; writes
 // (Bind/BindLazy/Update) and self all go to primary. It backs every situation

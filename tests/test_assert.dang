@@ -1,0 +1,129 @@
+# assert's block returns a Boolean!: true passes, false raises an
+# AssertionError. (See errors/assert_not_boolean.dang for what it refuses, and
+# errors/assert_diagnostics.dang for what a failure says.)
+
+type User {
+  name: String!
+}
+
+let failed(&f: Boolean!): Boolean! {
+  { assert { f }; false } rescue {
+    e: AssertionError! => true
+  }
+}
+
+# The block is a Boolean!; assert itself returns null.
+assert { true }
+assert { toString(assert { true }) == "null" }
+assert { failed { false } }
+assert { !failed { true } }
+
+# The message is optional, by position or by name.
+assert("positional") { true }
+assert(message: "named") { true }
+assert {
+  (
+    { assert("must hold") { false }; "passed" } rescue {
+      e: AssertionError! => e.message
+    }
+  ).contains("must hold")
+}
+
+# What isn't a Boolean! is tested explicitly.
+let maybeEnabled: Boolean = true
+let disabled: Boolean = false
+let unset: Boolean = null
+assert { maybeEnabled == true }
+assert { maybeEnabled ?? false }
+assert { failed { disabled == true } }
+assert { failed { unset == true } }
+
+let count = 3
+assert { count != 0 }
+assert { failed { count - 3 != 0 } }
+
+let name = "ada"
+assert { !name.isEmpty }
+assert { failed { !"".isEmpty } }
+
+let items = [1]
+assert { !items.isEmpty }
+assert { failed { !([] :: [Int!]!).isEmpty } }
+
+let user: User = User("ada")
+let nobody: User = null
+assert { user != null }
+assert { failed { nobody != null } }
+
+# The block's value is its last form's, narrowed as anywhere.
+assert {
+  let held = user
+  held != null and held.name == "ada"
+}
+assert { user != null and user.name == "ada" }
+
+# Branches that are each a Boolean! make one. A case needs an else for that,
+# which says that a value no arm takes fails.
+assert { if (count == 3) { true } else { false } }
+assert {
+  case (count) {
+    3 => true
+    else => false
+  }
+}
+assert {
+  failed {
+    case (count) {
+      1 => true
+      else => false
+    }
+  }
+}
+
+# A block that always raises returns nothing to test: its error is its own.
+assert {
+  (
+    { assert { raise "own error" }; "passed" } rescue {
+      e: AssertionError! => "assertion"
+      e: BasicError! => e.message
+    }
+  ).contains("own error")
+}
+
+# An early value of the block is checked, and tested, as its last is.
+assert {
+  if (count == 3) { continue true }
+  false
+}
+assert {
+  failed {
+    if (count == 3) { continue false }
+    true
+  }
+}
+
+# Under another name, or through a wrapper, it is the same function.
+let check = &assert
+check { count == 3 }
+assert {
+  (
+    { check { count == 4 }; "passed" } rescue {
+      e: AssertionError! => "failed"
+    }
+  ) == "failed"
+}
+
+let holds(&f: Boolean!): Boolean! {
+  assert { f }
+  true
+}
+
+assert { holds { count == 3 } }
+
+# A declaration of the name is not the builtin, and takes what it says.
+let shadowed: String! {
+  let assert(&f: Int): String! { toString(f) }
+  assert { null }
+}
+
+assert { shadowed == "null" }

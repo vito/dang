@@ -124,11 +124,26 @@ When writing non-trivial `.dang` code, the most load-bearing files are
 
 ## Testing your code
 
-`assert { expr }` is built in — no framework needed. It runs the block and
-raises an `AssertionError` (with the source expression and sub-values in the
-message) if the result isn't truthy. Drop assertions straight into a script:
+`assert { expr }` is built in — no framework needed. The block must return a
+`Boolean!`, as an `if` condition must: there is no truthiness. If it returns
+`false`, `assert` raises an `AssertionError` (with the source expression and
+sub-values in the message). Drop assertions straight into a script:
 
 ```dang
 assert { Counter(0).incr.value == 1 }
 assert(message: "must be positive") { x > 0 }
+assert { maybeEnabled == true }   # a nullable Boolean
+assert { count != 0 }             # not `assert { count }`; count: Int!
+assert { !name.isEmpty and !items.isEmpty }   # name: String!, items: [T]!
+assert { user != null }
+```
+
+Those `count`, `name` and `items` tests assume non-null values. For nullable
+ones, make null fail too: `null != 0` is true, and `!(name.isEmpty ?? false)`
+also passes for null.
+
+```dang
+assert { (count ?? 0) != 0 }
+assert { !(name ?? "").isEmpty }
+assert { items != null and !items.isEmpty }
 ```

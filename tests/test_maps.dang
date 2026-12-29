@@ -14,7 +14,7 @@ assert { counts["b"] == 2 }
 
 # Empty map
 let empty: Map[Int!] = [:]
-assert { empty.isEmpty }
+assert { empty.isEmpty == true }
 assert { empty.length == 0 }
 
 # Map equality is order-independent

@@ -1,5 +1,6 @@
-# assert reads its block's result: a case that takes no value is a failed
-# assertion, as null is, and not one that must cover the rest.
+# assert reads its block's result, so a case there isn't one whose value is
+# dropped, which must cover the rest: it is one that may be null, where a
+# Boolean! is due. `else => false` says that a value no arm takes fails.
 let n = 2
 
 assert {
@@ -10,5 +11,6 @@ assert {
 assert {
   case (n) {
     1 => true
+    else => false
   }
 }
