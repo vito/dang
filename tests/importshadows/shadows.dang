@@ -1,0 +1,10 @@
+# A native Dang module declaring values named like builtins and like another
+# import's namespace, for test_import_builtin_names.
+toString(value: Int!): String! { "shadowed" }
+
+max(value: Int!): String! { "shadowed" }
+
+Util: String! = "shadowed"
+
+# In its own module, a declaration shadows a builtin.
+inside: String! { toString(1) }

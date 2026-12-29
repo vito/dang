@@ -1,0 +1,29 @@
+import Shadows
+import Util
+
+# An import's unqualified names never shadow a builtin's or another import's
+# namespace, wherever the import is made: at the top of a file, in a block or
+# in a type's body. They are still reached qualified.
+assert { [toString(1), Shadows.toString(1), inside] == ["1", "shadowed", "shadowed"] }
+assert { [1].map { x => toString(x) } == ["1"] }
+assert { [Util.double(2), double(2)] == [4, 4] }
+assert { Shadows.Util == "shadowed" }
+
+inBlock: [String!]! {
+  import Shadows
+  [toString(1), Shadows.toString(1), inside, toString(Util.double(2)), Shadows.Util]
+}
+
+assert { inBlock == ["1", "shadowed", "shadowed", "4", "shadowed"] }
+
+type InBody {
+  import Shadows
+
+  names: [String!]! {
+    [toString(1), Shadows.toString(1), inside, toString(Util.double(2)), Shadows.Util]
+  }
+}
+
+assert { InBody.names == ["1", "shadowed", "shadowed", "4", "shadowed"] }
+
+print("Import builtin name tests passed!")

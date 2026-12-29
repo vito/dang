@@ -856,8 +856,8 @@ func (g *jsGen) topFunction(d *jsDecl, f *FunDecl) string {
 }
 
 // lookupTop resolves a name at the top level of a file: its module's
-// declarations, then the file's imports, unqualified. ok is false for
-// builtins.
+// declarations, then the file's imports, unqualified, which never shadow a
+// builtin. ok is false for builtins.
 func (g *jsGen) lookupTop(file *jsFile, name string) (*jsDecl, *jsModule, bool) {
 	if d, ok := file.mod.decls[name]; ok {
 		return d, nil, true
@@ -867,7 +867,7 @@ func (g *jsGen) lookupTop(file *jsFile, name string) (*jsDecl, *jsModule, bool) 
 	}
 	for _, imp := range file.impOrder {
 		sub := file.imports[imp]
-		if sub == nil {
+		if sub == nil || isBuiltinValueName(name) {
 			continue
 		}
 		if d, ok := sub.decls[name]; ok && isPublicDecl(d) {

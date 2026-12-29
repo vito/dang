@@ -595,11 +595,11 @@ func (g *jsGen) resolve(fn *jsFn, sc *jsScope, name string) jsRef {
 				return v.target()
 			}
 			if ref, ok := importedName(s.class.imports, name); ok {
-				return ref
+				return g.unlessNamespace(fn, s.parent, name, ref)
 			}
 		}
 		if ref, ok := importedName(s.imports, name); ok {
-			return ref
+			return g.unlessNamespace(fn, s.parent, name, ref)
 		}
 	}
 	if _, ok := fn.mod.decls[name]; !ok {
@@ -642,9 +642,23 @@ func (v *jsVar) target() jsRef {
 	return jsRef{kind: refLocal, v: v}
 }
 
+// unlessNamespace is ref, what an unqualified import gives name, unless name
+// is an import's namespace outside it, which it never shadows (see
+// installUnqualifiedImportValues).
+func (g *jsGen) unlessNamespace(fn *jsFn, outer *jsScope, name string, ref jsRef) jsRef {
+	if out := g.resolve(fn, outer, name); out.kind == refNamespace || out.kind == refGQLNamespace {
+		return out
+	}
+	return ref
+}
+
 // importedName finds name among the public members of modules imported in a
-// block or a type's body, which are visible unqualified there.
+// block or a type's body, which are visible unqualified there. They never
+// shadow a builtin.
 func importedName(imports []*jsModule, name string) (jsRef, bool) {
+	if isBuiltinValueName(name) {
+		return jsRef{}, false
+	}
 	for _, m := range imports {
 		if d, ok := m.decls[name]; ok && isPublicDecl(d) {
 			return jsRef{kind: refTop, decl: d}, true
@@ -2690,6 +2704,8 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 			default:
 				return g.failAt(r, "cannot assign %s", root.Name)
 			}
+		case refNamespace, refGQLNamespace:
+			return g.failAt(r, "assigning through an import, %s, is not supported", root.Name)
 		default:
 			return g.failAt(r, "cannot assign %s", root.Name)
 		}
