@@ -275,6 +275,14 @@ func (g *jsGen) buildDesc(t hm.Type) string {
 			return fmt.Sprintf(`{k: "map", t: %d%s}`, g.typeDesc(val), g.descType(tt))
 		}
 		return g.namedDesc(tt)
+	case *hm.FunctionType:
+		// No data is a function, nor null one that must be there.
+		name := jsQuote(tt.Name())
+		none := len(g.descs)
+		g.descs = append(g.descs, fmt.Sprintf(`{k: "none", nm: %s}`, name))
+		g.descDeps = append(g.descDeps, nil)
+		g.descLocal = append(g.descLocal, nil)
+		return fmt.Sprintf(`{k: "nn", t: %d, nm: %s}`, none, name)
 	default:
 		return fmt.Sprintf(`{k: "none", nm: %s}`, jsQuote(fmt.Sprint(tt)))
 	}

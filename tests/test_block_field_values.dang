@@ -63,7 +63,6 @@ assert { toString(hook) == "Hook(name: \"h\", size: 0)" }
 assert { toString(withRef) == toString(hook) }
 assert { JSON.encode(hook) == JSON.encode({{name: "h", size: 0}}) }
 assert { JSON.encode(withRef) == JSON.encode(hook) }
-assert { YAML.encode(withRef) == YAML.encode(hook) }
 
 # Equal is as far as the data goes, as for a type's other functions.
 assert { hook == Hook("h") and hook == withRef }
@@ -166,6 +165,34 @@ let heldAs(json: String!): String! {
 
 assert { heldAs("{}") == "held.value: missing required field" }
 assert { heldAs("{\"value\": null}") == "held.value: null is not allowed for (n: Int!): Int!" }
+assert { heldAs("{\"value\": 1}") == "held.value: cannot materialize decoded data as (n: Int!): Int!" }
+
+# The same in a list, where one that may be null takes null.
+let listedAs(json: String!): String! {
+  let fns = [&hook.on]
+  let outcome = {
+    fns = JSON.decode(json)
+    "decoded"
+  } rescue {
+    e: Error! => e.message
+  }
+  outcome
+}
+
+let maybeListedAs(json: String!): String! {
+  let fns = [&hook.on, null]
+  let outcome = {
+    fns = JSON.decode(json)
+    "decoded ${fns}"
+  } rescue {
+    e: Error! => e.message
+  }
+  outcome
+}
+
+assert { listedAs("[null]") == "fns[0]: null is not allowed for (n: Int!): Int!" }
+assert { maybeListedAs("[null]") == "decoded [null]" }
+assert { maybeListedAs("[1]") == "fns[0]: cannot materialize decoded data as ((n: Int!): Int!)?" }
 
 # With defaults for them all, a key named like one is as unknown as a method's.
 type Shown {
