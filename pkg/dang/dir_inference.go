@@ -292,7 +292,7 @@ func partitionImports(forms []Node) (imports, rest []Node) {
 // in ctx that aren't already explicitly imported in forms. Used per-file so that
 // each file gets the auto-imports it needs without leaking siblings' imports.
 func prependAutoImports(ctx context.Context, forms []Node) []Node {
-	configs := importConfigsFromContext(ctx)
+	configs := ImportConfigsFromContext(ctx)
 	if len(configs) == 0 {
 		return forms
 	}

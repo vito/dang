@@ -3,7 +3,10 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io/fs"
+	"strings"
 
 	"github.com/Khan/genqlient/graphql"
 	"github.com/vito/dang/v2/pkg/dang"
@@ -30,30 +33,71 @@ type App struct {
 }
 
 // LoadApp loads the app in dir, a directory of fsys, for the web target, as
-// the server does. Its GraphQL imports are imports, by name, which its
-// queries and mutations are sent with: an FS has no paths to resolve a
-// dang.toml's imports from (see dang.LoadOptions.FS).
+// the server does. imports are what its imports name: an FS has no paths to
+// resolve a dang.toml's from (see dang.LoadOptions.FS). Without any, they are
+// ctx's (dang.ContextWithImportConfigs), which imports otherwise replace.
+//
+// The app is checked against the import of a name, and its queries and
+// mutations of that name, and those of the Dang modules it imports, are sent
+// with that import's client. So no two may have one name, and one that
+// anything is sent to needs a client.
 func LoadApp(ctx context.Context, fsys fs.FS, dir string, imports ...dang.ImportConfig) (*App, error) {
 	ctx = dang.ContextRefusingGraphQL(dang.ContextWithTarget(ctx, dang.TargetWeb), errSendsGraphQL)
 	if len(imports) > 0 {
 		ctx = dang.ContextWithImportConfigs(ctx, imports...)
 	}
+	clients, err := importClients(dang.ImportConfigsFromContext(ctx))
+	if err != nil {
+		return nil, err
+	}
 	mod, err := dang.LoadDir(ctx, dir, dang.LoadOptions{FS: fsys, Checked: func(m *dang.CheckedModule) error {
 		if err := checkDefinesApp(dir, m); err != nil {
 			return err
 		}
-		return checkSends(m)
+		if err := checkSends(m); err != nil {
+			return err
+		}
+		return checkImportClients(m.Operations(), clients)
 	}})
 	if err != nil {
 		return nil, err
 	}
+	return &App{mod: mod, clients: clients}, nil
+}
+
+// importClients are the clients of the GraphQL imports among imports, by
+// name, or an error if two have one name: checking uses the first of a name,
+// and which client is meant isn't known.
+func importClients(imports []dang.ImportConfig) (map[string]graphql.Client, error) {
+	named := map[string]int{}
 	clients := map[string]graphql.Client{}
 	for _, imp := range imports {
-		if imp.Client != nil {
+		named[imp.Name]++
+		if imp.DangModuleDir == "" && imp.Client != nil {
 			clients[imp.Name] = imp.Client
 		}
 	}
-	return &App{mod: mod, clients: clients}, nil
+	for _, imp := range imports {
+		if n := named[imp.Name]; n > 1 {
+			return nil, fmt.Errorf("%d imports are named %s: give the app one, with the schema to check it against and the client to send its requests with", n, imp.Name)
+		}
+	}
+	return clients, nil
+}
+
+// checkImportClients checks that clients has one for every import ops use,
+// as the server does of the ones a dang.toml configures (see checkClients).
+func checkImportClients(ops []dang.GraphQLOperation, clients map[string]graphql.Client) error {
+	var missing []string
+	for _, use := range usesOf(ops) {
+		if clients[use.imp] == nil {
+			missing = append(missing, fmt.Sprintf("%s, which has no client: give the app an import named %s with the client to send its requests with", use, use.imp))
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(missing, "\n"))
 }
 
 // Close stops what loading the app started.

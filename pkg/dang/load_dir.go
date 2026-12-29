@@ -262,7 +262,7 @@ func parseFSBlocks(ctx context.Context, fsys fs.FS, dir string) (context.Context
 	if err != nil {
 		return ctx, nil, Version{}, nil, fmt.Errorf("finding dang.toml: %w", err)
 	}
-	if cfg != nil && len(cfg.Imports) > 0 && len(importConfigsFromContext(ctx)) == 0 {
+	if cfg != nil && len(cfg.Imports) > 0 && len(ImportConfigsFromContext(ctx)) == 0 {
 		return ctx, nil, Version{}, nil, fmt.Errorf("%s declares imports, which can't be resolved from an fs.FS; supply them with ContextWithImportConfigs", configPath)
 	}
 	version := VersionForConfig(ctx, cfg)

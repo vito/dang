@@ -4092,7 +4092,7 @@ func ensureProjectImports(ctx context.Context, dir string) (context.Context, err
 	if _, cfg := projectConfigFromContext(ctx); cfg != nil {
 		return ctx, nil
 	}
-	if len(importConfigsFromContext(ctx)) > 0 {
+	if len(ImportConfigsFromContext(ctx)) > 0 {
 		return ctx, nil
 	}
 
@@ -4123,7 +4123,7 @@ func ensureProjectImports(ctx context.Context, dir string) (context.Context, err
 
 	// Merge: project configs go first, then any existing context configs
 	// (existing configs take priority by name in loadImportConfig)
-	existing := importConfigsFromContext(ctx)
+	existing := ImportConfigsFromContext(ctx)
 
 	// Deduplicate: existing configs override project configs
 	existingNames := make(map[string]bool)
@@ -4147,7 +4147,7 @@ func ensureProjectImports(ctx context.Context, dir string) (context.Context, err
 // InjectAutoImports prepends synthetic ImportDecl nodes for any import configs
 // in the context that aren't already explicitly imported by the user's code.
 func InjectAutoImports(ctx context.Context, forms []Node) []Node {
-	configs := importConfigsFromContext(ctx)
+	configs := ImportConfigsFromContext(ctx)
 	if len(configs) == 0 {
 		return forms
 	}

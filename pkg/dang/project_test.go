@@ -353,12 +353,12 @@ service = ["/usr/local/bin/dagger-dev", "session"]
 		ctx := context.Background()
 		before, err := ensureProjectImports(ctx, scripts)
 		require.NoError(t, err)
-		assert.Empty(t, importConfigsFromContext(before))
+		assert.Empty(t, ImportConfigsFromContext(before))
 
 		require.NoError(t, os.WriteFile(filepath.Join(scripts, "dang.toml"), []byte("dang = \"2.1\"\n"), 0644))
 		after, err := ensureProjectImports(ctx, scripts)
 		require.NoError(t, err)
-		assert.Empty(t, importConfigsFromContext(after))
+		assert.Empty(t, ImportConfigsFromContext(after))
 	})
 }
 
