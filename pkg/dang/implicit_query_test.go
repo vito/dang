@@ -472,7 +472,7 @@ func TestStdModulesHaveOneTarget(t *testing.T) {
 
 	endpoint, _ := usersServer(t)
 	script := "import HTML\nimport Web\nimport Test\n\nlet c = fetch(GraphQL.query { users.{{name}} })\nprint(users.{{name}}.length)\n"
-	app := "import HTML\nimport Web\nimport Test\n\npub update(msg: String!): String! emits Cmd[String!] {\n  emit fetch(users.{{name}}).map { us => us[0]!.name }\n  msg\n}\n"
+	app := "import HTML\nimport Web\nimport Test\n\npub update(msg: String!): String! emits Cmd[String!]! {\n  emit fetch(users.{{name}}).map { us => us[0]!.name }\n  msg\n}\n"
 	ctx := WithStdModuleCache(context.Background(), &sync.Map{})
 	for range 2 {
 		var out bytes.Buffer

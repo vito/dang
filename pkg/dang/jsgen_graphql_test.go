@@ -161,10 +161,22 @@ func TestJSGraphQL(t *testing.T) {
 }
 
 // testdata/response_shape asserts what decoding makes of well and wrongly
-// shaped responses. The interpreter runs the same program, so a response is
-// accepted, or refused in the same words, by both.
+// shaped responses. The interpreter runs the same program, as the script it is
+// (TestResponseShape) and here for the web target, so a response is accepted,
+// or refused in the same words, by both.
 func TestJSResponseShape(t *testing.T) {
-	require.Equal(t, "every response decoded as its shape says\n", runJS(t, filepath.Join("testdata", "response_shape", "main.dang")))
+	dir := t.TempDir()
+	require.NoError(t, os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "response_shape"))))
+	config, err := os.ReadFile(filepath.Join(dir, "dang.toml"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "dang.toml"), append([]byte("target = \"web\"\n\n"), config...), 0o644))
+	path := filepath.Join(dir, "main.dang")
+
+	want := "every response decoded as its shape says\n"
+	var out bytes.Buffer
+	require.NoError(t, RunFile(ioctx.StdoutToContext(context.Background(), &out), path, false))
+	require.Equal(t, want, out.String())
+	require.Equal(t, want, runJS(t, path))
 }
 
 // runJS compiles the program at path to JS and runs it, returning what it
@@ -189,7 +201,7 @@ func runJS(t *testing.T, path string) string {
 // another module's import. One of a schema that differs isn't.
 func TestJSSchemaIdentity(t *testing.T) {
 	files := map[string]string{
-		"dang.toml":           "[imports.Test]\nschema = \"schema.graphqls\"\n\n[imports.Lib]\npath = \"lib\"\n",
+		"dang.toml":           "target = \"web\"\n\n[imports.Test]\nschema = \"schema.graphqls\"\n\n[imports.Lib]\npath = \"lib\"\n",
 		"schema.graphqls":     "type Query {\n  color: Color!\n}\n\nenum Color {\n  RED\n  BLUE\n}\n",
 		"lib/dang.toml":       "[imports.Test]\nschema = \"schema.graphqls\"\n",
 		"lib/schema.graphqls": "type Query {\n  color: Color!\n}\n\nenum Color {\n  RED\n  BLUE\n}\n",

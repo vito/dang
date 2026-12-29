@@ -34,6 +34,9 @@ const jsRefusal = "JS backend"
 //   - compile: refused at build time, for the reason it says;
 //   - fail, outdiff: a divergence, which is a bug, so the test fails.
 //
+// Both run a copy of tests/ that declares the web target, which JS is built
+// for: what a script's GraphQL reads is refused there, and no request is sent.
+//
 // A test the file doesn't list fails too: a new test gets a status.
 func TestJSConformance(t *testing.T) {
 	statuses, err := readConformance("js_conformance.txt")
@@ -49,6 +52,7 @@ func TestJSConformance(t *testing.T) {
 			t.Errorf("%s is not in js_conformance.txt: run hack/js-conformance", name)
 		}
 	}
+	web := webTests(t)
 	var run []string
 	for name, line := range statuses {
 		switch line.status {
@@ -56,7 +60,7 @@ func TestJSConformance(t *testing.T) {
 			run = append(run, name)
 		case "compile":
 			t.Run(name, func(t *testing.T) {
-				_, err := dang.CompileJS(context.Background(), name, dang.JSOptions{})
+				_, err := dang.CompileJS(context.Background(), filepath.Join(web, name), dang.JSOptions{})
 				if err == nil || !strings.Contains(err.Error(), line.why) {
 					t.Errorf("want it refused with %q, got %v: run hack/js-conformance", line.why, err)
 				}
@@ -73,31 +77,26 @@ func TestJSConformance(t *testing.T) {
 	if err != nil {
 		t.Skip("node is not installed")
 	}
-	importsCtx, imports, err := fixtureImports(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
 	tmp := t.TempDir()
 	for _, name := range run {
 		status := statuses[name].status
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			ctx, err := isolateImports(importsCtx, imports)
-			if err != nil {
-				t.Fatal(err)
-			}
+			path := filepath.Join(web, name)
 
+			var err error
 			var want bytes.Buffer
+			ctx := ioctx.StdoutToContext(context.Background(), &want)
 			if strings.HasSuffix(name, ".dang") {
-				err = dang.RunFile(ioctx.StdoutToContext(ctx, &want), name, false)
+				err = dang.RunFile(ctx, path, false)
 			} else {
-				_, err = dang.RunDir(ioctx.StdoutToContext(ctx, &want), name, false)
+				_, err = dang.RunDir(ctx, path, false)
 			}
 			if err != nil {
 				t.Fatalf("interpreter: %v", err)
 			}
 
-			js, err := dang.CompileJS(context.Background(), name, dang.JSOptions{})
+			js, err := dang.CompileJS(context.Background(), path, dang.JSOptions{})
 			if err != nil {
 				t.Fatalf("compiling to JS: %v", err)
 			}
@@ -126,6 +125,27 @@ func TestJSConformance(t *testing.T) {
 			}
 		})
 	}
+}
+
+// webTests copies this directory, declaring the web target in its dang.toml, as
+// hack/js-conformance does, and returns the copy.
+func webTests(t *testing.T) string {
+	t.Helper()
+	web := filepath.Join(t.TempDir(), "tests")
+	if err := os.CopyFS(web, os.DirFS(".")); err != nil {
+		t.Fatal(err)
+	}
+	config, err := os.ReadFile("dang.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := slices.DeleteFunc(strings.Split(string(config), "\n"), func(line string) bool {
+		return strings.HasPrefix(line, "service = ")
+	})
+	if err := os.WriteFile(filepath.Join(web, "dang.toml"), []byte("target = \"web\"\n"+strings.Join(lines, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return web
 }
 
 // TestJSRefusalsAreNotRescued: where the JS backend can't give the
@@ -207,7 +227,7 @@ print({ orZero([3.0]) } rescue { e: Error! => "rescued" })
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(dir, "dang.toml"), []byte(fmt.Sprintf("[imports.Test]\nschema = %q\n", schema)), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "dang.toml"), []byte(fmt.Sprintf("target = \"web\"\n\n[imports.Test]\nschema = %q\n", schema)), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			file := filepath.Join(dir, "main.dang")
@@ -382,7 +402,7 @@ func TestJSRefusesNestedGraphQLImports(t *testing.T) {
 				t.Fatal(err)
 			}
 			dir := t.TempDir()
-			config := fmt.Sprintf("[imports.Test]\nschema = %q\n\n[imports.Other]\nschema = %q\n", schema, schema)
+			config := fmt.Sprintf("target = \"web\"\n\n[imports.Test]\nschema = %q\n\n[imports.Other]\nschema = %q\n", schema, schema)
 			if err := os.WriteFile(filepath.Join(dir, "dang.toml"), []byte(config), 0o644); err != nil {
 				t.Fatal(err)
 			}
