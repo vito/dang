@@ -147,7 +147,7 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *TypeHint:
 		return g.exprAuto(fn, sc, n.Expr, auto)
 	case *String:
-		return jsQuote(n.Value)
+		return g.stringLit(n.Value)
 	case *Int:
 		if n.Value > 1<<53-1 || n.Value < -(1<<53-1) {
 			return g.failAt(n, "Int literal %d is outside the JS backend's 53-bit Int range", n.Value)
@@ -530,7 +530,7 @@ func (g *jsGen) template(fn *jsFn, sc *jsScope, t *Template) string {
 	for _, p := range t.Parts {
 		if p.Expr == nil {
 			if p.Lit != "" {
-				parts = append(parts, jsQuote(p.Lit))
+				parts = append(parts, g.stringLit(p.Lit))
 			}
 			continue
 		}
@@ -552,6 +552,14 @@ func (g *jsGen) splitsBytes(def *BuiltinDef) {
 	if def.Name == "fromBytes" || def.Name == "fromBase64" {
 		g.needsFuse = true
 	}
+}
+
+// stringLit is the literal s, whose escapes may write part of a character too.
+func (g *jsGen) stringLit(s string) string {
+	if !utf8.ValidString(s) {
+		g.needsFuse = true
+	}
+	return jsQuote(s)
 }
 
 // fused is js, strings put together.

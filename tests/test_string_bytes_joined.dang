@@ -16,6 +16,10 @@ assert { "a-b".replaceMatches(Regexp("-b"), first) + rest == "a✓" }
 assert { "a-b".rewriteMatches(Regexp("[-b]")) { m => if (m.string == "-") { first } else { rest } } == "a✓" }
 assert { check.bytes.map { b => String.fromBytes([b]) }.reduce("") { acc, b => acc + b } == "✓" }
 
+# A literal's escapes write bytes too.
+let half = "\xe2"
+assert { ["\xe2" + "\x9c\x93", "${half}\x9c\x93", [half, "\x9c\x93"].join("")] == ["✓", "✓", "✓"] }
+
 # Bytes that make no character stay as they are.
 assert { (rest + first).bytes == [156, 147, 226] }
 assert { (rest + first) != "✓" }
