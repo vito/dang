@@ -1,0 +1,382 @@
+===
+extending a type
+===
+
+extend type User {
+  greeting: String! { name }
+}
+
+---
+
+(highlights
+  (@keyword "extend")
+  " "
+  (@keyword "type")
+  " "
+  (@variable @type "User")
+  " "
+  (@punctuation.bracket "{")
+  "\n  "
+  (@variable @function.method "greeting")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "String")
+  (@operator "!")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@variable "name")
+  " "
+  (@punctuation.bracket "}")
+  "\n"
+  (@punctuation.bracket "}")
+)
+
+===
+every part of a nested type's name is a type
+===
+
+extend type Lib.Sub.Bag {
+  count: Int! { items.length }
+}
+
+---
+
+(highlights
+  (@keyword "extend")
+  " "
+  (@keyword "type")
+  " "
+  (@variable @type "Lib")
+  (@punctuation.delimiter ".")
+  (@variable @type "Sub")
+  (@punctuation.delimiter ".")
+  (@variable @type "Bag")
+  " "
+  (@punctuation.bracket "{")
+  "\n  "
+  (@variable @function.method "count")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Int")
+  (@operator "!")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@variable "items")
+  (@punctuation.delimiter ".")
+  (@function.method.call "length")
+  " "
+  (@punctuation.bracket "}")
+  "\n"
+  (@punctuation.bracket "}")
+)
+
+===
+extending the instances that meet a requirement
+===
+
+extend type Bag[a: Numeric!] {
+  sum: a { items.sum }
+}
+
+---
+
+(highlights
+  (@keyword "extend")
+  " "
+  (@keyword "type")
+  " "
+  (@variable @type "Bag")
+  (@punctuation.bracket "[")
+  (@type "a")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Numeric")
+  (@operator "!")
+  (@punctuation.bracket "]")
+  " "
+  (@punctuation.bracket "{")
+  "\n  "
+  (@variable @function.method "sum")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "a")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@variable "items")
+  (@punctuation.delimiter ".")
+  (@function.method.call "sum")
+  " "
+  (@punctuation.bracket "}")
+  "\n"
+  (@punctuation.bracket "}")
+)
+
+===
+extending one instance
+===
+
+extend type Bag[String!] {
+  lengths: [Int!]! { items.map { s => s.length } }
+}
+
+---
+
+(highlights
+  (@keyword "extend")
+  " "
+  (@keyword "type")
+  " "
+  (@variable @type "Bag")
+  (@punctuation.bracket "[")
+  (@type "String")
+  (@operator "!")
+  (@punctuation.bracket "]")
+  " "
+  (@punctuation.bracket "{")
+  "\n  "
+  (@variable @function.method "lengths")
+  (@punctuation.delimiter ":")
+  " "
+  (@punctuation.bracket "[")
+  (@type "Int")
+  (@operator "!")
+  (@punctuation.bracket "]")
+  (@operator "!")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@variable "items")
+  (@punctuation.delimiter ".")
+  (@function.method.call "map")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@variable @variable.parameter "s")
+  " "
+  (@operator "=>")
+  " "
+  (@variable "s")
+  (@punctuation.delimiter ".")
+  (@function.method.call "length")
+  " "
+  (@punctuation.bracket "}")
+  " "
+  (@punctuation.bracket "}")
+  "\n"
+  (@punctuation.bracket "}")
+)
+
+===
+extending with marks, a non-null parameter and an effect
+===
+
+extend type Bag[+a!, -b, =c: Ordered!] {
+  first(&check(item: a): Boolean!): a? emits Log! { emit Log("first"); null }
+}
+
+---
+
+(highlights
+  (@keyword "extend")
+  " "
+  (@keyword "type")
+  " "
+  (@variable @type "Bag")
+  (@punctuation.bracket "[")
+  (@operator "+")
+  (@type "a")
+  (@operator "!")
+  (@punctuation.delimiter ",")
+  " "
+  (@operator "-")
+  (@type "b")
+  (@punctuation.delimiter ",")
+  " "
+  (@operator "=")
+  (@type "c")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Ordered")
+  (@operator "!")
+  (@punctuation.bracket "]")
+  " "
+  (@punctuation.bracket "{")
+  "\n  "
+  (@variable @function.method "first")
+  (@punctuation.bracket "(")
+  (@operator "&")
+  (@variable "check")
+  (@punctuation.bracket "(")
+  (@variable @variable.parameter "item")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "a")
+  (@punctuation.bracket ")")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Boolean")
+  (@operator "!")
+  (@punctuation.bracket ")")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "a?")
+  " "
+  (@keyword "emits")
+  " "
+  (@type "Log")
+  (@operator "!")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@keyword "emit")
+  " "
+  (@variable @function.call "Log")
+  (@punctuation.bracket "(")
+  (@string "\"first\"")
+  (@punctuation.bracket ")")
+  (@punctuation.delimiter ";")
+  " "
+  (@constant.builtin "null")
+  " "
+  (@punctuation.bracket "}")
+  "\n"
+  (@punctuation.bracket "}")
+)
+
+===
+extend stays a variable name
+===
+
+let extend = 1
+extend
+extend + 1
+
+---
+
+(highlights
+  (@keyword "let")
+  " "
+  (@variable @function.method "extend")
+  " "
+  (@operator "=")
+  " "
+  (@number "1")
+  "\n"
+  (@variable "extend")
+  "\n"
+  (@variable "extend")
+  " "
+  (@operator "+")
+  " "
+  (@number "1")
+)
+
+===
+extend stays a function and argument name
+===
+
+extend(extend: 1)
+extend { 1 }
+
+---
+
+(highlights
+  (@variable @function.call "extend")
+  (@punctuation.bracket "(")
+  (@property "extend")
+  (@punctuation.delimiter ":")
+  " "
+  (@number "1")
+  (@punctuation.bracket ")")
+  "\n"
+  (@variable @function.call "extend")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@number "1")
+  " "
+  (@punctuation.bracket "}")
+)
+
+===
+extend stays a member name
+===
+
+type Plan {
+  extend(extend: Int!): Int! { extend }
+}
+plan.extend
+plan.extend(2)
+plan.{{ extend }}
+
+---
+
+(highlights
+  (@keyword "type")
+  " "
+  (@variable @type "Plan")
+  " "
+  (@punctuation.bracket "{")
+  "\n  "
+  (@variable @function.method "extend")
+  (@punctuation.bracket "(")
+  (@variable @variable.parameter "extend")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Int")
+  (@operator "!")
+  (@punctuation.bracket ")")
+  (@punctuation.delimiter ":")
+  " "
+  (@type "Int")
+  (@operator "!")
+  " "
+  (@punctuation.bracket "{")
+  " "
+  (@variable "extend")
+  " "
+  (@punctuation.bracket "}")
+  "\n"
+  (@punctuation.bracket "}")
+  "\n"
+  (@variable "plan")
+  (@punctuation.delimiter ".")
+  (@function.method.call "extend")
+  "\n"
+  (@variable "plan")
+  (@punctuation.delimiter ".")
+  (@function.method.call "extend")
+  (@punctuation.bracket "(")
+  (@number "2")
+  (@punctuation.bracket ")")
+  "\n"
+  (@variable "plan")
+  (@punctuation.delimiter ".")
+  (@punctuation.bracket "{{")
+  " "
+  (@property "extend")
+  " "
+  (@punctuation.bracket "}}")
+)
+
+===
+extend on the line above a type is a name
+===
+
+extend
+type Plan {}
+
+---
+
+(highlights
+  (@variable "extend")
+  "\n"
+  (@keyword "type")
+  " "
+  (@variable @type "Plan")
+  " "
+  (@punctuation.bracket "{}")
+)
