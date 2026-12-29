@@ -543,7 +543,23 @@ func (g *jsGen) template(fn *jsFn, sc *jsScope, t *Template) string {
 	if len(parts) == 1 && !strings.HasPrefix(parts[0], `"`) {
 		parts = append([]string{`""`}, parts...)
 	}
-	return "(" + strings.Join(parts, " + ") + ")"
+	return g.fused("(" + strings.Join(parts, " + ") + ")")
+}
+
+// splitsBytes notes that the program calls def, where that may make a string
+// holding part of a character's bytes.
+func (g *jsGen) splitsBytes(def *BuiltinDef) {
+	if def.Name == "fromBytes" || def.Name == "fromBase64" {
+		g.needsFuse = true
+	}
+}
+
+// fused is js, strings put together.
+func (g *jsGen) fused(js string) string {
+	if !g.fuseBytes {
+		return js
+	}
+	return "$fuse" + js
 }
 
 // --- names ---
@@ -1488,6 +1504,7 @@ func keepsNullData(arg Node, checked *hm.FunctionType, params []string, idx int)
 // the parameters in their declared order, then the block, then extra. c is the
 // call, or nil for an auto-call, checked as site has it.
 func (g *jsGen) builtinCall(fn *jsFn, sc *jsScope, n SourceLocatable, def *BuiltinDef, helper, recv string, c *FunCall, site *callSite, extra []string) string {
+	g.splitsBytes(def)
 	var names []string
 	for _, p := range def.ParamTypes {
 		names = append(names, p.Name)
@@ -1626,6 +1643,7 @@ func leafTypes(g *jsGen, sc *jsScope, types []hm.Type) []string {
 // builtinRef is the builtin method def of recv, not called where it's written:
 // a function of type ft.
 func (g *jsGen) builtinRef(sc *jsScope, n SourceLocatable, def *BuiltinDef, recv string, recvType hm.Type, ft *hm.FunctionType) string {
+	g.splitsBytes(def)
 	helper := builtinHelper(def)
 	args := []string{recv, fmt.Sprint(builtinWidth(def))}
 	var ret hm.Type
@@ -2544,6 +2562,9 @@ func (g *jsGen) arith(fn *jsFn, sc *jsScope, b *BinaryOperator, op string) strin
 		// Floats (`-7 / 2` once did): refuse rather than guess.
 		return g.failAt(b, "internal error: an operand of %s has no inferred type", op)
 	}
+	if isType(t, StringType) {
+		return g.fused("(" + vals[0] + " + " + vals[1] + ")")
+	}
 	if list := isListType(t) || isListType(lt); list {
 		// A concatenation records its static type, as a literal does.
 		return g.built(sc, b, arithJS(op, vals[0], vals[1], true, "false"), t)
@@ -2657,6 +2678,9 @@ func (g *jsGen) assign(fn *jsFn, sc *jsScope, r *Reassignment) string {
 		if isListType(targetType) {
 			// The list grown records the target's type.
 			return g.built(sc, r, arithJS(r.Modifier, cur, val, true, "false"), targetType)
+		}
+		if isType(targetType, StringType) {
+			return g.fused("(" + cur + " + " + val + ")")
 		}
 		valType := r.Value.GetInferredType()
 		if valType == nil {

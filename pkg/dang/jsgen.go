@@ -126,7 +126,7 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 	g := newJSGen(opts)
 	for {
 		out, err := g.program(blocks, !info.IsDir())
-		if g.recordTypes == g.needsTypes && g.passSites == g.needsSites && g.nameFns == g.needsNames {
+		if g.recordTypes == g.needsTypes && g.passSites == g.needsSites && g.nameFns == g.needsNames && g.fuseBytes == g.needsFuse {
 			return out, err
 		}
 		// Something in it needs values to say more than they do: again,
@@ -136,7 +136,8 @@ func CompileJS(ctx context.Context, path string, opts JSOptions) (string, error)
 		g.recordTypes = last.recordTypes || last.needsTypes
 		g.passSites = last.passSites || last.needsSites
 		g.nameFns = last.nameFns || last.needsNames
-		g.needsTypes, g.needsSites, g.needsNames = g.recordTypes, g.passSites, g.nameFns
+		g.fuseBytes = last.fuseBytes || last.needsFuse
+		g.needsTypes, g.needsSites, g.needsNames, g.needsFuse = g.recordTypes, g.passSites, g.nameFns, g.fuseBytes
 	}
 }
 
@@ -317,6 +318,11 @@ type jsGen struct {
 	// one needs (needsNames), as recordTypes.
 	nameFns    bool
 	needsNames bool
+	// fuseBytes has strings that are put together make characters of the
+	// bytes that meet (see $fuse in js/runtime.js), which a program that may
+	// make part of a character needs (needsFuse), as recordTypes.
+	fuseBytes bool
+	needsFuse bool
 	// handles is set in a program with a handle, which what runs once must be
 	// kept out of (see outsideHandlers).
 	handles bool

@@ -969,6 +969,12 @@ function $fromBytes(bytes) {
   return out;
 }
 
+// $fuse is s, strings put together: where the bytes of one character were kept
+// apart in them, it has that character, as Go's strings, which are bytes, do.
+function $fuse(s) {
+  return /[\udc80-\udcff]{2}/.test(s) ? $fromBytes($toBytes(s)) : s;
+}
+
 function $toBytes(s) {
   const out = [];
   for (const ch of s) {
@@ -1029,7 +1035,7 @@ function $padBy(name, s, w, fill, left) {
   const total = w - $cpLen(s);
   if (total <= 0) return s;
   const l = left(total);
-  return fill.repeat(l) + s + fill.repeat(total - l);
+  return $fuse(fill.repeat(l) + s + fill.repeat(total - l));
 }
 
 const $S = {
@@ -1105,9 +1111,9 @@ const $S = {
         if (count < 0 || n < count) { out += nw; n++; }
         if (i < cps.length) out += cps[i];
       }
-      return out;
+      return $fuse(out);
     }
-    if (count < 0) return s.split(old).join(nw);
+    if (count < 0) return $fuse(s.split(old).join(nw));
     let out = "", i = 0;
     for (let n = 0; n < count; n++) {
       const j = s.indexOf(old, i);
@@ -1115,7 +1121,7 @@ const $S = {
       out += s.slice(i, j) + nw;
       i = j + old.length;
     }
-    return out + s.slice(i);
+    return $fuse(out + s.slice(i));
   },
   padRight(s, w, fill) { return $padBy("padRight", s, w, fill, () => 0); },
   padLeft(s, w, fill) { return $padBy("padLeft", s, w, fill, (total) => total); },
@@ -1150,13 +1156,13 @@ const $S = {
   replaceMatches(s, re, tpl, count) {
     if (count == null) count = -1;
     const r = $re(re, "g");
-    if (count < 0) return $reReplaceAll(s, r, (m) => $reExpand(tpl, m, r.$names));
+    if (count < 0) return $fuse($reReplaceAll(s, r, (m) => $reExpand(tpl, m, r.$names)));
     let out = "", last = 0;
     for (const m of $reAll(s, r, count)) {
       out += s.slice(last, m.index) + $reExpand(tpl, m, r.$names);
       last = m.index + m[0].length;
     }
-    return out + s.slice(last);
+    return $fuse(out + s.slice(last));
   },
   rewriteMatches(s, re, count, f) {
     if (count == null) count = -1;
@@ -1170,7 +1176,7 @@ const $S = {
       out += s.slice(last, m.index) + f($match(s, m, r.$names));
       last = m.index + m[0].length;
     }
-    return out + s.slice(last);
+    return $fuse(out + s.slice(last));
   },
   // Go's regexp.Split.
   splitMatches(s, re, limit) {
@@ -2021,9 +2027,9 @@ const $L = {
     while (i < xs.length && f(xs[i])) i++;
     return $keep(xs.slice(i), xs);
   },
-  join(xs, sep) { return xs.map($disp).join(sep); },
+  join(xs, sep) { return $fuse(xs.map($disp).join(sep)); },
   // joinAs joins elements of the display shape s (see $reprAs).
-  joinAs(xs, sep, s) { return xs.map((x) => $dispAs(s, x)).join(sep); },
+  joinAs(xs, sep, s) { return $fuse(xs.map((x) => $dispAs(s, x)).join(sep)); },
 };
 
 // ---- maps ----
