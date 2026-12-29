@@ -323,10 +323,6 @@ type jsGen struct {
 	// make part of a character needs (needsFuse), as recordTypes.
 	fuseBytes bool
 	needsFuse bool
-	// sends is set in a program that may encode a GraphQL scalar (see
-	// sendsScalars), and importsGQL in one that imports a schema.
-	sends      bool
-	importsGQL bool
 	// handles is set in a program with a handle, which what runs once must be
 	// kept out of (see outsideHandlers).
 	handles bool
@@ -436,6 +432,7 @@ func (g *jsGen) addModule(name string, files []*FileBlock, script bool) *jsModul
 			g.addForm(jsFiles[i], form)
 		}
 		f.Walk(func(n Node) bool {
+			g.refuseProto(n)
 			switch n := n.(type) {
 			case *HandleExpr:
 				g.handles = true
@@ -453,6 +450,35 @@ func (g *jsGen) addModule(name string, files []*FileBlock, script bool) *jsModul
 		g.addLocalTypes(jsFiles[i], f)
 	}
 	return m
+}
+
+// protoName is the one name a member can't have in JS, where an object's
+// __proto__ is what it inherits from.
+const protoName = "__proto__"
+
+// refuseProto refuses a declaration or selection of a member by that name.
+func (g *jsGen) refuseProto(n Node) {
+	var names []string
+	switch n := n.(type) {
+	case *FieldDecl:
+		names = append(names, n.Name.Name)
+	case *ObjectSelection:
+		for _, f := range n.Fields {
+			names = append(names, f.OutputKey())
+		}
+		for _, frag := range n.InlineFragments {
+			for _, f := range frag.Fields {
+				names = append(names, f.OutputKey())
+			}
+		}
+	case *EnumDecl:
+		for _, v := range n.Values {
+			names = append(names, v.Name)
+		}
+	}
+	if slices.Contains(names, protoName) {
+		g.failAt(n, "a member named %s is not supported by the JS backend: in JS it is what an object inherits from", protoName)
+	}
 }
 
 // importedModule is the module an import of native Dang brings in, registered
@@ -506,7 +532,6 @@ func (g *jsGen) addForm(file *jsFile, form Node) {
 				file.impOrder = append(file.impOrder, name)
 			}
 			file.gql[name] = &jsGQL{name: name, schema: importedSchema(f)}
-			g.importsGQL = true
 			return
 		}
 		sub := g.importedModule(f)
@@ -565,7 +590,7 @@ func (g *jsGen) addForm(file *jsFile, form Node) {
 		// there, in this file's scope.
 		g.fragFiles[f] = file
 	case *ScalarDecl:
-		// A scalar is a string at runtime. A body's methods are functions
+		// A module's scalar is a string at runtime. A body's methods are functions
 		// of it (see scalarClass), and its new() hook runs where a String
 		// becomes one (see materialize).
 		d := &jsDecl{mod: m, file: file, name: f.Name.Name, node: f, kind: jsDeclNone, js: m.prefix + f.Name.Name}
@@ -630,7 +655,7 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	}
 	// Loading the main module runs the program's top-level code (see
 	// emitLoad).
-	stmts := g.loadOf(main) + "();\n"
+	stmts := "$run(" + g.loadOf(main) + ");\n"
 	var body strings.Builder
 	for len(g.pending) > 0 {
 		d := g.pending[0]
@@ -651,9 +676,6 @@ func (g *jsGen) program(blocks []*FileBlock, script bool) (string, error) {
 	fmt.Fprintf(&out, "var %s = (() => {\n\"use strict\";\n", g.opts.Global)
 	out.WriteString(jsRuntime)
 	out.WriteString("\n// ---- compiled Dang ----\n")
-	if g.sends {
-		out.WriteString("$scalarTexts = new Set();\n")
-	}
 	out.WriteString(g.typeTable())
 	out.WriteString(tables)
 	out.WriteString(strings.Join(g.bases, ""))

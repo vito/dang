@@ -250,7 +250,19 @@ func (g *jsGen) exprAuto(fn *jsFn, sc *jsScope, n Node, auto bool) string {
 	case *UnaryNegation:
 		return "!" + g.paren(g.expr(fn, sc, n.Expr))
 	case *UnaryMinus:
-		return "(-" + g.paren(g.expr(fn, sc, n.Expr)) + ")"
+		neg := "(-" + g.paren(g.expr(fn, sc, n.Expr)) + ")"
+		switch kind := g.arithKind(sc, staticType(n.Expr), staticType(n.Expr)); kind {
+		case "false":
+			return neg
+		case "true":
+			// An Int's -0 is 0.
+			if lit, ok := unwrapGrouped(n.Expr).(*Int); ok && lit.Value != 0 {
+				return neg
+			}
+			return "$int" + neg
+		default:
+			return "$nint(" + kind + ", " + neg + ")"
+		}
 	case *NonNullAssert:
 		// `f!(args)` calls the function: f isn't auto-called first.
 		return "$nn(" + g.exprAuto(fn, sc, n.Expr, auto) + ")"
@@ -469,6 +481,13 @@ func jsFnType(t hm.Type) *hm.FunctionType {
 		return tt
 	}
 	return nil
+}
+
+// holdsScalarData reports whether t is a scalar whose values may be other than
+// strings ($ScalarData in js/runtime.js).
+func holdsScalarData(t hm.Type) bool {
+	tt := namedType(t)
+	return tt != nil && tt.Kind == ScalarKind && holdsAnyData(tt) && !isPrimitiveScalar(tt)
 }
 
 // paramNames are the parameter names of a function type, in order.
@@ -974,7 +993,7 @@ func (g *jsGen) objectMember(sc *jsScope, n SourceLocatable, recv string, recvTy
 	switch {
 	case ft == nil && tt != nil && tt.Kind == InputKind:
 		// An input object's field left out is absent, and reads as null.
-		return "(" + recv + jsMember(name) + " ?? null)"
+		return "$field(" + recv + ", " + jsQuote(name) + ")"
 	case ft == nil:
 		return recv + jsMember(name)
 	case len(paramNames(ft)) == 0 && ft.Block() == nil:
@@ -1527,11 +1546,6 @@ func keepsNullData(arg Node, checked *hm.FunctionType, params []string, idx int)
 // call, or nil for an auto-call, checked as site has it.
 func (g *jsGen) builtinCall(fn *jsFn, sc *jsScope, n SourceLocatable, def *BuiltinDef, helper, recv string, c *FunCall, site *callSite, extra []string) string {
 	g.splitsBytes(def)
-	if (def.Name == "encode" || def.Name == "toJSON") && c != nil && slices.ContainsFunc(c.Args, func(a Keyed[Node]) bool {
-		return g.sendsScalars(staticType(a.Value))
-	}) {
-		helper = "$sending(" + helper + ")"
-	}
 	var names []string
 	for _, p := range def.ParamTypes {
 		names = append(names, p.Name)
@@ -2011,7 +2025,7 @@ func (g *jsGen) caseExpr(fn *jsFn, sc *jsScope, c *Case) string {
 			if c.NoOperand {
 				cond = v
 			} else {
-				cond = g.eqJS(subject, v, c.Expr.GetInferredType(), clause.Value.GetInferredType(), clause.Value)
+				cond = g.eqJS(subject, v, comparedType(c.Expr), comparedType(clause.Value), clause.Value)
 			}
 		}
 		fn.emit("if (" + cond + ") {")
@@ -2100,6 +2114,9 @@ func (g *jsGen) namedTypeTest(n SourceLocatable, subject string, tt *Type) strin
 			return "(" + subject + " instanceof $Enum && " + subject + ".$enum === " + ref + ")"
 		}
 	case ScalarKind:
+		if holdsAnyData(tt) {
+			return "(typeof " + subject + " === \"string\" || " + subject + " instanceof $ScalarData)"
+		}
 		return "(typeof " + subject + " === \"string\")"
 	case UnionKind:
 		var tests []string
@@ -2538,7 +2555,9 @@ func (g *jsGen) record(fn *jsFn, sc *jsScope, o *ObjectLiteral) string {
 		}
 	}
 	rec := "{" + strings.Join(parts, ", ") + "}"
-	if shapes := g.fieldShapes(sc, names, func(name string) hm.Type { return memberType(o.Mod, name) }); shapes != "" {
+	if o.input != nil {
+		rec = "$floatFields(" + rec + ", " + g.inputShapes(o.input, names) + ")"
+	} else if shapes := g.fieldShapes(sc, names, func(name string) hm.Type { return memberType(o.Mod, name) }); shapes != "" {
 		// The record displays its fields by their types' shapes: its
 		// Floats as floats.
 		rec = "$floatFields(" + rec + ", " + shapes + ")"
@@ -2557,14 +2576,23 @@ func (g *jsGen) equality(fn *jsFn, sc *jsScope, left, right Node, negate bool) s
 		}
 	}
 	vals := g.exprs(fn, sc, []Node{left, right})
-	eq := g.eqJS(vals[0], vals[1], left.GetInferredType(), right.GetInferredType(), right)
+	eq := g.eqJS(vals[0], vals[1], comparedType(left), comparedType(right), right)
 	if isNullLiteral(left) {
-		eq = g.eqJS(vals[1], vals[0], right.GetInferredType(), left.GetInferredType(), left)
+		eq = g.eqJS(vals[1], vals[0], comparedType(right), comparedType(left), left)
 	}
 	if negate {
 		return "!" + g.paren(eq)
 	}
 	return eq
+}
+
+// comparedType is the type of an operand of an equality: a literal is coerced
+// to the other's, which the Coerce names without having been inferred.
+func comparedType(n Node) hm.Type {
+	if c, ok := n.(*Coerce); ok && c.GetInferredType() == nil {
+		return c.Target
+	}
+	return n.GetInferredType()
 }
 
 func (g *jsGen) eqJS(l, r string, lt, rt hm.Type, rightNode Node) string {
@@ -2574,6 +2602,9 @@ func (g *jsGen) eqJS(l, r string, lt, rt hm.Type, rightNode Node) string {
 			return "($dn(" + l + ") == null)"
 		}
 		return "(" + l + " == null)"
+	}
+	if holdsScalarData(lt) && holdsScalarData(rt) {
+		return "$scalarEq(" + l + ", " + r + ")"
 	}
 	// === unless both sides may be null: a missing argument is undefined,
 	// which must equal null.
@@ -2669,7 +2700,9 @@ func arithJS(op, l, r string, list bool, kind string) string {
 		if ints {
 			return "$imod(" + l + ", " + r + ")"
 		}
-		// The same remainder either way.
+		if !known {
+			return "$nint(" + kind + ", $fmod(" + l + ", " + r + "))"
+		}
 		return "$fmod(" + l + ", " + r + ")"
 	}
 	return "(" + l + " " + op + " " + r + ")"

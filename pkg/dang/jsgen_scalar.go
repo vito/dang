@@ -9,7 +9,8 @@ import (
 
 // Custom scalars and statics in the JS backend.
 //
-// A custom scalar is a string at runtime. Its new() hook is a function of
+// A custom scalar is a string at runtime, but for a schema's whose value isn't
+// one ($ScalarData in js/runtime.js). Its new() hook is a function of
 // the raw string returning the canonical one, which runs wherever the
 // interpreter materializes a String as the scalar (a Coerce into it) and at
 // explicit construction. Its methods are functions of the receiver and the
@@ -309,7 +310,8 @@ func (g *jsGen) emitStatics(d *jsDecl) string {
 // materializeAt applies what the interpreter's materializeValue does to a
 // value of static type src handed off at target by code at n: a String (or,
 // under an explicit cast, another custom scalar) becoming a custom scalar
-// runs its new() hook, element by element in lists and maps. Everything else
+// runs its new() hook, and a schema's scalar becoming a String gives its text,
+// element by element in lists and maps. Everything else
 // is already what it becomes. A failing hook's error names the Coerce's Path
 // (the field, parameter or variable handed the value), with the element's
 // index or key in a list or map, as materializeError does.
@@ -338,6 +340,9 @@ func (g *jsGen) materializePath(fn *jsFn, n SourceLocatable, v string, src, targ
 			return v
 		}
 		hook := g.scalarHook(n, tt)
+		if holdsScalarData(st) && (hook != "" || tt == StringType || isDegradableScalar(tt) && !holdsAnyData(tt)) {
+			v, nullable = "$text("+v+")", nullable && hook != ""
+		}
 		if hook == "" {
 			return v
 		}

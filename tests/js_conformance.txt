@@ -118,6 +118,7 @@ pass test_directive_imports.dang
 pass test_directive_positional.dang
 pass test_directives.dang
 pass test_directives_simple.dang
+pass test_display_unions.dang
 pass test_division.dang
 pass test_docstrings.dang
 pass test_dot_block.dang
@@ -208,6 +209,7 @@ compile test_graphql_nullable_object.dang: GraphQL the JS backend can't compile:
 compile test_graphql_object_equality.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
 compile test_graphql_object_selection.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
 compile test_graphql_object_tostring.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
+pass test_graphql_scalar_data.dang
 compile test_graphql_selection_aliases.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
 pass test_greater_equal.dang
 pass test_greater_than.dang
@@ -238,6 +240,7 @@ compile test_inline_fragment_lazy_beside_fields.dang: GraphQL the JS backend can
 compile test_inline_fragment_nested_selection.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
 compile test_input_object.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
 pass test_int_range.dang
+pass test_int_zero.dang
 compile test_interface.dang: GraphQL the JS backend can't compile: compiled to JS, GraphQL is only ever a query a host sends (a GraphQL.Query, from a query block), and this would have to run
 pass test_interface_case.dang
 pass test_interface_contravariant_args.dang
@@ -304,6 +307,7 @@ pass test_logical_operators.dang
 pass test_loop.dang
 pass test_loop_guarded.dang
 pass test_maps.dang
+pass test_member_names.dang
 pass test_method_loop_mutation.dang
 pass test_method_references.dang
 pass test_minimal.dang
@@ -426,6 +430,7 @@ pass test_string_bytes_joined.dang
 pass test_string_checks.dang
 pass test_string_length.dang
 pass test_string_padding.dang
+pass test_string_quoting.dang
 pass test_string_replace.dang
 pass test_string_slice.dang
 pass test_string_split.dang

@@ -3,6 +3,7 @@ package dang
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/vito/dang/v2/pkg/hm"
@@ -336,11 +337,7 @@ func (g *jsGen) inputDesc(t *Type) string {
 		fields = append(fields, fmt.Sprintf("[%s, %d]", jsQuote(name), g.typeDesc(memberType(t, name))))
 		names = append(names, name)
 	}
-	fl := ""
-	if shapes := g.fieldShapes(nil, names, func(name string) hm.Type { return memberType(t, name) }); shapes != "" {
-		fl = ", fl: " + shapes
-	}
-	return fmt.Sprintf(`{k: "rec", nm: %s, f: [%s]%s}`, jsQuote(t.Name()), strings.Join(fields, ", "), fl)
+	return fmt.Sprintf(`{k: "rec", nm: %s, f: [%s], fl: %s}`, jsQuote(t.Name()), strings.Join(fields, ", "), g.inputShapes(t, names))
 }
 
 func (g *jsGen) recordDesc(t *Type) string {
@@ -368,6 +365,9 @@ func (g *jsGen) recordDesc(t *Type) string {
 		ft, mono := f.Value.Type()
 		if !mono {
 			continue
+		}
+		if f.Key == protoName {
+			g.failAt(g.descAt, "decoding a field named %s is not supported by the JS backend", protoName)
 		}
 		fields = append(fields, fmt.Sprintf("[%s, %d]", jsQuote(f.Key), g.typeDesc(ft)))
 		names = append(names, f.Key)
@@ -557,7 +557,14 @@ func (g *jsGen) codecMeta(c *jsClass) string {
 				opts = append(opts, "omitNull: true")
 			}
 			if o.OmitEmpty {
-				opts = append(opts, "omitEmpty: true")
+				opt := "omitEmpty: true"
+				if t := namedType(memberType(mod, f.Name.Name)); t != nil && isDegradableScalar(t) {
+					// No custom scalar is empty, "" either.
+					opt = "omitNull: true"
+				}
+				if !slices.Contains(opts, opt) {
+					opts = append(opts, opt)
+				}
 			}
 			if len(opts) > 0 {
 				fields = append(fields, jsPropName(f.Name.Name)+": {"+strings.Join(opts, ", ")+"}")

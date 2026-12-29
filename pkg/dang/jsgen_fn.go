@@ -1244,20 +1244,17 @@ func jsIdent(name string) string {
 	return name
 }
 
-// jsMember is a property access: `.name`, or `["name"]` for names a
-// prototype already uses.
+// jsMember is a property access.
 func jsMember(name string) string {
-	switch name {
-	case "constructor", "__proto__", "prototype":
-		return "." + name + "$"
-	}
 	return "." + name
 }
 
+// jsPropName is the key of a member in a class body or an object literal: a
+// computed one for the names that say something else to JS there.
 func jsPropName(name string) string {
 	switch name {
-	case "constructor", "__proto__", "prototype":
-		return name + "$"
+	case "constructor", "__proto__":
+		return "[" + jsQuote(name) + "]"
 	}
 	return name
 }

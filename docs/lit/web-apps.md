@@ -35,18 +35,23 @@ What it refuses to build, among what it can't compile yet:
   as in the interpreter
 - a GraphQL import in a block or a type's body, and an assignment through an
   import (`Util.count = 5`)
-- YAML's and TOML's encoding and decoding, and an Int literal past 2^53
+- YAML's and TOML's encoding and decoding, an Int literal past 2^53, and a
+  member named `__proto__`
 
 Where it stops as it runs:
 
 - an Int past 2^53, which JS numbers can't hold exactly, whether computed,
   read by `toInt` or decoded from JSON or a GraphQL response
-- encoding or sending a GraphQL scalar whose value came as something other than
-  a string, such as a number: it reads as its JSON text, as in the interpreter,
-  but isn't told from that text when written back
+- recursion deeper than the JS engine's stack, which may hold fewer calls than
+  the 10,000 the interpreter allows: a few thousand, through a block such as
+  `map`'s
+- comparing a GraphQL scalar whose value came as something other than a string,
+  such as the number `42`, with the string `"42"`, inside a list or record or as
+  a value of a union, where nothing says whether that is the scalar's or a
+  String
 - displaying a whole number whose type says it may be an Int or a Float, as in
-  `toString(if (x) { 2 } else { 2.0 })`. Elsewhere a Float shows its `.0`
-  wherever it goes
+  `toString(if (x) { 2 } else { 2.0 })`, or in a list that may be of either.
+  Elsewhere a Float shows its `.0` wherever it goes
 - a regexp JS can't match as RE2 does: case-insensitivity that changes after
   the pattern's start (`a(?i)b`); `\b`, or a negated class of letters inside
   brackets, case-insensitively; a repetition of what can match empty
@@ -82,6 +87,7 @@ JS, and `TestJSConformance` fails on one that gives another answer, on one the
 build no longer refuses, or refuses for another reason, and on one the file
 doesn't list. `hack/js-conformance` regenerates the file.
 
-**One known exception**: a regexp's `\p{…}` classes and case-insensitive
-matching follow the Unicode version of the JS engine, which may be newer than
-Go's: code points and case pairs added since match only in JS.
+**One known exception**: what depends on Unicode's tables follows the version
+the JS engine has, which may be newer than Go's. Code points and case pairs added
+since match a regexp's `\p{…}` classes and case-insensitive letters, change with
+`toUpper` and `toLower`, and show unescaped inside a list or record, only in JS.

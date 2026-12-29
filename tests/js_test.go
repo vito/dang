@@ -165,19 +165,29 @@ print({ two(false) } rescue { e: Error! => "rescued" })
 `,
 		"a regexp's repetition of what can match empty": `print({ toString("aa".match(Regexp("(|a)*"))!.string) } rescue { e: Error! => "rescued" })
 `,
-		"a GraphQL scalar that isn't a string, encoded": `import Test
+		"a GraphQL scalar that isn't a string, and one of its text, in lists": `import Test
 
-let n = JSON.decode("[42]") :: [Opaque!]!
+let ns = JSON.decode("[42, \"42\"]") :: [Opaque!]!
 
-print({ toString(JSON.encode(n)) } rescue { e: Error! => "rescued" })
+print({ toString(ns.uniq) } rescue { e: Error! => "rescued" })
 `,
-		"a GraphQL scalar that isn't a string, sent": `import Test
+		"recursion past the engine's stack": `walk(n: Int!): Int! {
+  if (n == 0) { 0 } else { [n].map { x => 1 + walk(x - 1) }.sum }
+}
 
-let q = GraphQL.query { opaqueNumber }
-let n = q.decode("{\"data\":{\"f0\":42}}")
-let asks(o: Opaque!): GraphQL.Query[String!]! { GraphQL.query { describeOpaque(o) } }
+print({ toString(walk(9000)) } rescue { e: Error! => "rescued" })
+`,
+		"recursion past the engine's stack, unrescued": `walk(n: Int!): Int! {
+  if (n == 0) { 0 } else { [n].map { x => 1 + walk(x - 1) }.sum }
+}
 
-print({ asks(n).variables } rescue { e: Error! => "rescued" })
+print(walk(9000))
+`,
+		"a number in a list of a union that may be an Int or a Float": `two(whole: Boolean!): String! {
+  toString(if (whole) { [2] } else { [2.0] })
+}
+
+print({ two(false) } rescue { e: Error! => "rescued" })
 `,
 		"a regexp's negated class in brackets, case-insensitively": `print({ toString("a".containsMatch(Regexp("(?i)[\\P{Lu}]"))) } rescue { e: Error! => "rescued" })
 `,
@@ -204,7 +214,7 @@ print({ asks(n).variables } rescue { e: Error! => "rescued" })
 				t.Fatal(err)
 			}
 			out, err := exec.Command(node, bundle).CombinedOutput()
-			if err == nil || strings.Contains(string(out), "rescued") || !strings.Contains(string(out), jsRefusal) {
+			if err == nil || strings.Contains(string(out), "rescued\n") || !strings.Contains(string(out), jsRefusal) {
 				t.Fatalf("want it stopped by the JS backend, unrescued; got %v\n%s", err, out)
 			}
 		})
@@ -374,6 +384,28 @@ func TestJSRefusesNestedGraphQLImports(t *testing.T) {
 			_, err = dang.CompileJS(context.Background(), file, dang.JSOptions{})
 			if err == nil || !strings.Contains(err.Error(), tc.refused) {
 				t.Fatalf("want it refused with %q, got %v", tc.refused, err)
+			}
+		})
+	}
+}
+
+// TestJSRefusesProto: a member named __proto__, which in JS is what an object
+// inherits from, doesn't compile, wherever it is named.
+func TestJSRefusesProto(t *testing.T) {
+	for name, src := range map[string]string{
+		"field":     "type T {\n  pub __proto__: Int!\n}\n",
+		"record":    "let r = {{__proto__: 1}}\n",
+		"selection": "type T {\n  pub x: Int!\n}\n\nlet r = T(1).{{__proto__: x}}\n",
+		"decoded":   "let r = JSON.decode(\"{}\") :: {{__proto__: Int}}!\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "main.dang")
+			if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := dang.CompileJS(context.Background(), file, dang.JSOptions{})
+			if err == nil || !strings.Contains(err.Error(), "named __proto__ is not supported by the JS backend") {
+				t.Fatalf("want __proto__ refused, got %v", err)
 			}
 		})
 	}

@@ -1,6 +1,7 @@
 // ---- Dang JS runtime ----
 // The prelude of every program the JS backend compiles (pkg/dang/jsgen.go).
-// Values: numbers (Int and Float), strings (String and every scalar),
+// Values: numbers (Int and Float), strings (String and every scalar, but for
+// the GraphQL ones whose value is something else, a $ScalarData),
 // booleans, null, arrays (lists, never mutated), Maps, plain objects
 // (anonymous records), $Enum singletons, and instances of the classes the
 // compiler emits per Dang type.
@@ -24,6 +25,7 @@ class $AssertionError { constructor(message) { this.message = message; } }
 class $GraphQLError { constructor(message) { this.message = message; this.path = []; this.extensions = "{}"; } }
 for (const [c, n] of [[$BasicError, "BasicError"], [$RuntimeError, "RuntimeError"], [$AssertionError, "AssertionError"], [$GraphQLError, "GraphQLError"]]) {
   c.prototype.$name = n;
+  c.prototype.$class = c;
   c.$fields = ["message"];
   c.$pub = ["message"];
   c.prototype.$clone = function () { return Object.assign(Object.create(Object.getPrototypeOf(this)), this); };
@@ -118,12 +120,32 @@ function $unsupported(msg) {
   throw new $Unsupported("not supported by the JS backend: " + msg);
 }
 
+// $engineLimit reports whether e is the JS engine running out of what the
+// interpreter has more of: call stack (Firefox's own InternalError says
+// recursion), or room in one string or list.
+function $engineLimit(e) {
+  return e instanceof Error && (e instanceof RangeError || e.name === "InternalError") &&
+    /call stack|recursion|invalid (string|array) length|out of memory|allocation size overflow|maximum string size/i.test(e.message);
+}
+
+function $gaveUp(e) { $unsupported("what the JS engine gave up on: " + e.message); }
+
+// $run runs the program.
+function $run(f) {
+  try {
+    return f();
+  } catch (e) {
+    if ($engineLimit(e)) $gaveUp(e);
+    throw e;
+  }
+}
+
 // $rescued turns a caught JS exception into the Dang error value a rescue
 // arm sees. Control flow passes through.
 function $rescued(e) {
   if (e instanceof $Return || e instanceof $Break || e instanceof $Unsupported) throw e;
   if (e instanceof $Raised) return e.value;
-  if (e instanceof RangeError && /call stack/.test(e.message)) return new $RuntimeError("stack overflow");
+  if ($engineLimit(e)) $gaveUp(e);
   return new $RuntimeError(e && e.message !== undefined ? e.message : String(e));
 }
 
@@ -156,11 +178,12 @@ function $truthy(v) {
 // ---- numbers ----
 // Int is a JS number, exact up to 2^53; past that an Int operation stops
 // the program ($Unsupported) rather than silently losing precision (Dang's
-// Int is 64-bit).
+// Int is 64-bit). It has no -0, which JS makes of 0 * -5 or -1 / 2: adding 0
+// to that makes it 0, and leaves every other number alone.
 
 function $int(n) {
   if (!Number.isSafeInteger(n)) throw new $Unsupported("integer overflow: " + n + " is outside the JS backend's 53-bit Int range");
-  return n;
+  return n + 0;
 }
 // $intRange refuses an Int decoded from data that the interpreter holds and
 // JS can't: unrescuable, like an Int operation's overflow.
@@ -171,11 +194,11 @@ const $maxSafe = BigInt(Number.MAX_SAFE_INTEGER);
 function $imul(a, b) { return $int(a * b); }
 function $idiv(a, b) {
   if (b === 0) $runtimeError("division by zero");
-  return Math.trunc(a / b);
+  return Math.trunc(a / b) + 0;
 }
 function $imod(a, b) {
   if (b === 0) $runtimeError("modulo by zero");
-  return a % b;
+  return (a % b) + 0;
 }
 function $fdiv(a, b) {
   if (b === 0) $runtimeError("division by zero");
@@ -190,24 +213,30 @@ function $fmod(a, b) {
 // saying which number it stands for in the call (true for Int, false for
 // Float), undefined where the call couldn't say (through a function value).
 // Where the answer depends on it and it's unknown, they raise: the runtime
-// can't tell 7 from 7.0.
+// can't tell 7 from 7.0, and an Int's 0 is a Float's -0.0.
 function $numUnknown() {
   $unsupported("telling whether a Numeric value is an Int or a Float, where its type isn't known");
 }
 function $nint(isInt, n) {
   if (isInt === false) return n;
   if (isInt === true) return $int(n);
-  if (Number.isInteger(n) && !Number.isSafeInteger(n)) $numUnknown();
+  if (Number.isInteger(n) && !Number.isSafeInteger(n) || Object.is(n, -0)) $numUnknown();
   return n;
 }
 function $ndiv(isInt, a, b) {
   if (isInt === true) return $idiv(a, b);
   // A fraction is a Float's; an exact quotient is the same either way.
   if (isInt === false || b === 0 || !Number.isInteger(a) || !Number.isInteger(b)) return $fdiv(a, b);
-  if (Number.isInteger(a / b)) return a / b;
+  const q = a / b;
+  if (Number.isInteger(q) && !Object.is(q, -0)) return q;
   $numUnknown();
 }
+
 // ---- objects ----
+
+// $has reports whether o has k itself, not from JS's Object.prototype, whose
+// names (constructor, toString) are ones a Dang field may have too.
+function $has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
 // $meta records a class's Dang name, its stored fields (for equality), its
 // public ones (for display), and the display shapes of those whose values
@@ -215,6 +244,8 @@ function $ndiv(isInt, a, b) {
 // tell from Ints, lists or maps of them, and a type parameter's values.
 function $meta(C, name, fields, pub, floats) {
   C.prototype.$name = name;
+  // Not read as .constructor, which may be a field.
+  C.prototype.$class = C;
   C.$fields = fields;
   C.$pub = pub;
   C.prototype.$floats = floats;
@@ -233,7 +264,7 @@ function $inst(o, types, floats) {
 }
 function $copyInst(o, from) {
   if (from.$targs) $hide(o, "$targs", from.$targs);
-  if (Object.prototype.hasOwnProperty.call(from, "$floats")) $hide(o, "$floats", from.$floats);
+  if ($has(from, "$floats")) $hide(o, "$floats", from.$floats);
 }
 
 // $floatFields records the display shapes of a record's fields, like $meta
@@ -245,7 +276,7 @@ function $floatFields(rec, floats) {
 
 // $input is a GraphQL input type's constructor as a function value: a
 // record of the fields it is passed, in the input's order (names), its
-// Float fields marked as $floatFields does. A field not passed is absent,
+// type and Float fields marked as $floatFields does. A field not passed is absent,
 // and one passed null is null.
 function $input(names, floats) {
   return (...a) => {
@@ -285,7 +316,7 @@ function $withLocal(pairs, f) {
 function $fragment(C, keys, floats) {
   const N = function () {};
   N.prototype = Object.create(C.prototype);
-  N.prototype.constructor = N;
+  N.prototype.$class = N;
   N.prototype.$floats = floats;
   N.prototype.$clone = function () { return $own(new N(), this); };
   N.$fields = keys;
@@ -293,6 +324,9 @@ function $fragment(C, keys, floats) {
   N.$fragment = true;
   return N;
 }
+
+// $field reads field k of a GraphQL input object, one left out as null.
+function $field(o, k) { return $has(o, k) ? o[k] ?? null : null; }
 
 // $own copies a record's fields onto o as its own, past any getter its
 // prototype has for them.
@@ -330,7 +364,7 @@ function $isRecord(x) {
 // $hasFields reports whether record x has exactly the fields keys.
 function $hasFields(x, keys) {
   const have = Object.keys(x);
-  return have.length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(x, k));
+  return have.length === keys.length && keys.every((k) => $has(x, k));
 }
 
 // ---- types ----
@@ -379,13 +413,32 @@ function $shapeOf(t) {
       t.n.forEach((k, i) => { s[k] = $shapeOf(t.ts[i]); });
       return s;
     }
-    case "u": {
-      const ss = t.ts.map($shapeOf), first = ss.find((s) => s !== 0);
-      if (first === undefined) return 0;
-      return first === "f" && ss.every((s) => s === 0 || s === "f") && !t.ts.some($isInt) ? "f" : "?";
-    }
+    case "u": return $unionShape(t.ts);
   }
   return t.s;
+}
+// $unionShape is that of values each of one of the types ts, told apart by
+// kind, as the compiler's unionShape.
+function $unionShape(ts) {
+  const lists = [], maps = [], objects = [];
+  let ints = false, floats = false, known = true;
+  const add = (t) => {
+    t = $tnull(t);
+    if (t === undefined || t.free) known = false;
+    else if (t.k === "u") t.ts.forEach(add);
+    else if (t.k === "l") lists.push(t.t);
+    else if (t.k === "m") maps.push(t.t);
+    else if (t.int === undefined) objects.push(t);
+    else if (t.int) ints = true;
+    else floats = true;
+  };
+  ts.forEach(add);
+  if (!known) return "?";
+  const of = (k, ts) => {
+    const s = ts.length ? $unionShape(ts) : 0;
+    return s === 0 ? 0 : [k, s];
+  };
+  return ["u", ints && floats ? "?" : floats ? "f" : 0, of("l", lists), of("m", maps), objects.length === 1 ? $shapeOf(objects[0]) : 0];
 }
 
 // $targ is what the type parameter i of o's type stands for, and $view is o as
@@ -500,7 +553,7 @@ const $elemOf = (xs) => xs.$ty && xs.$ty.t;
 // written into.
 function $wrote(v, t) {
   if (v == null) return $free;
-  if (typeof v === "object" && !(v instanceof $Enum)) return $tnn(v.$ty);
+  if (typeof v === "object" && !(v instanceof $Enum) && !(v instanceof $ScalarData)) return $tnn(v.$ty);
   if ($tnull(t) === undefined || $tnull(t).k !== "u") return $tnn(t);
   const of = $tnull(t).ts.find((o) => {
     if ($tnull(o).test === undefined) $unsupported("telling which type of a union a value is of");
@@ -579,7 +632,7 @@ function $relabel(f, names) {
   const have = $fnNames.get(f);
   if (have === undefined) return f;
   const g = (...a) => f(...a);
-  $fnNames.set(g, have.replace(/\[(.*)\]/, (_, ps) => "[" + ps.split(" ").map((p) => (Object.prototype.hasOwnProperty.call(names, p) ? names[p] : p)).join(" ") + "]"));
+  $fnNames.set(g, have.replace(/\[(.*)\]/, (_, ps) => "[" + ps.split(" ").map((p) => ($has(names, p) ? names[p] : p)).join(" ") + "]"));
   return g;
 }
 function $readFn(f, name, bound) {
@@ -591,7 +644,7 @@ function $readFn(f, name, bound) {
 // $ifaceFn is f, the member k of o, read through an interface: a method of its
 // class ($fns), or the function a block field holds.
 function $ifaceFn(f, o, k) {
-  if (!Object.prototype.hasOwnProperty.call(o, k)) return $named(f, "bound_method(" + o.$fns[k] + ")");
+  if (!$has(o, k)) return $named(f, "bound_method(" + o.$fns[k] + ")");
   const have = $fnNames.get($readFn(o[k], undefined, true));
   return have === undefined ? f : $named(f, have);
 }
@@ -617,12 +670,36 @@ function $enum(name, names) {
 // itself, and orders after the others (see $cmp), as in the interpreter.
 const $enumExtras = new WeakMap();
 function $enumValue(ns, name) {
-  const v = Object.prototype.hasOwnProperty.call(ns, name) ? ns[name] : undefined;
+  const v = $has(ns, name) ? ns[name] : undefined;
   if (v instanceof $Enum) return v;
   let extra = $enumExtras.get(ns);
   if (!extra) $enumExtras.set(ns, (extra = new Map()));
   if (!extra.has(name)) extra.set(name, new $Enum(ns, name, -1));
   return extra.get(name);
+}
+
+// ---- GraphQL scalars ----
+
+// $ScalarData is a value of a schema's scalar that isn't a string, such as a
+// number: raw is the data, and text its JSON, which it reads as where a String
+// is due. It shows, orders and encodes as the data it is, as in the interpreter
+// (ScalarValue.Encoded).
+class $ScalarData {
+  constructor(raw) {
+    this.raw = raw;
+    this.text = $renderJSON(raw, true, true, "", 0);
+  }
+  toString() { return this.text; }
+}
+
+// $text is a scalar's text, where a String or another scalar is due.
+function $text(v) { return v instanceof $ScalarData ? v.text : v; }
+
+// $scalarEq compares two values of a schema's scalar, either of which may be
+// null: one that is a string isn't the data its text spells.
+function $scalarEq(a, b) {
+  if (a instanceof $ScalarData && b instanceof $ScalarData) return a.text === b.text;
+  return a == null ? b == null : a === b;
 }
 
 // ---- equality and ordering ----
@@ -635,6 +712,15 @@ function $eq(a, b) {
   if (a instanceof $Decoded && a.raw === null) a = null;
   if (b instanceof $Decoded && b.raw === null) b = null;
   if (a == null || b == null) return a == b;
+  if (a instanceof $ScalarData || b instanceof $ScalarData) {
+    // The string is a String, which it equals, or a value of the scalar, which
+    // it doesn't: compared here, inside a list or as a type variable's value,
+    // nothing says.
+    if ((typeof a === "string" || typeof b === "string") && $text(a) === $text(b)) {
+      $unsupported("comparing a GraphQL scalar the server sent as a value other than a string, " + $text(a) + ", with the string of its text, where its type doesn't say which kind of string");
+    }
+    return $scalarEq(a, b);
+  }
   if (typeof a !== "object" || typeof b !== "object") return false;
   if (a instanceof $Decoded || b instanceof $Decoded) {
     return a instanceof $Decoded && b instanceof $Decoded && $dataKey(a.raw) === $dataKey(b.raw);
@@ -652,18 +738,18 @@ function $eq(a, b) {
     return true;
   }
   const pa = Object.getPrototypeOf(a), pb = Object.getPrototypeOf(b);
-  if (pa !== pb && !(pa && pb && pa.constructor.$base && pa.constructor.$base === pb.constructor.$base)) return false;
+  if (pa !== pb && !(pa.$class && pb.$class && pa.$class.$base && pa.$class.$base === pb.$class.$base)) return false;
   if (pa === Object.prototype) {
     const ka = Object.keys(a), kb = Object.keys(b);
     if (ka.length !== kb.length) return false;
     for (const k of ka) {
       if (typeof a[k] === "function") continue;
-      if (!(k in b) || !$eq(a[k], b[k])) return false;
+      if (!$has(b, k) || !$eq(a[k], b[k])) return false;
     }
     return true;
   }
   if (a instanceof $Enum) return false;
-  const fields = a.constructor.$fields;
+  const fields = a.$class && a.$class.$fields;
   if (!fields) return a === b;
   for (const f of fields) if (!$eq(a[f], b[f])) return false;
   return true;
@@ -697,6 +783,13 @@ function $cmp(a, b) {
   if (a === b) return 0;
   if (a == null) return -1;
   if (b == null) return 1;
+  if (a instanceof $ScalarData || b instanceof $ScalarData) {
+    // Two that are numbers, a timestamp or a BigInt, order as numbers.
+    const x = a instanceof $ScalarData && $rat(a.text, 1e6), y = b instanceof $ScalarData && $rat(b.text, 1e6);
+    if (!x || !y) return $strcmp($text(a), $text(b));
+    const l = x.n * y.d, r = y.n * x.d;
+    return l < r ? -1 : l > r ? 1 : 0;
+  }
   switch (typeof a) {
     case "number": return a < b ? -1 : a > b ? 1 : 0;
     case "string": return $strcmp(a, b);
@@ -726,7 +819,7 @@ function $cmp(a, b) {
       $runtimeError("cannot order records written with their fields in different orders ({{" + fields.join(", ") + "}} and {{" + other.join(", ") + "}}): write every record key's fields in one order");
     }
   } else {
-    fields = a.constructor.$fields || [];
+    fields = (a.$class && a.$class.$fields) || [];
   }
   for (const f of fields) {
     const c = $cmp(a[f], b[f]);
@@ -759,23 +852,24 @@ function $disp(v) {
 function $dispAs(s, v) {
   if (typeof v === "string") return v;
   if (v instanceof $Enum) return v.name;
+  if (v instanceof $ScalarData) return v.text;
   return $reprAs(s, v);
 }
 
 // $quote quotes a string as Go's strconv.Quote does, with `${` escaped as
-// Dang's Repr does. Go's notion of printable is approximated: controls, DEL,
-// C1 controls and the non-graphic spaces/format characters are escaped.
+// Dang's Repr does: what Go calls printable, letters, marks, numbers,
+// punctuation, symbols and the ASCII space, is written as it is.
 const $goEscapes = { 7: "\\a", 8: "\\b", 9: "\\t", 10: "\\n", 11: "\\v", 12: "\\f", 13: "\\r", 34: '\\"', 92: "\\\\" };
-const $nonPrint = /[\u00a0\u00ad\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff]/;
+const $printable = /[\p{L}\p{M}\p{N}\p{P}\p{S}]/u;
 function $quote(s, plain) {
   let out = '"';
   let prev = "";
   for (const ch of s) {
     const c = ch.codePointAt(0);
     if ($goEscapes[c]) out += $goEscapes[c];
-    else if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) out += "\\x" + c.toString(16).padStart(2, "0");
+    else if (c < 0x20 || c === 0x7f) out += "\\x" + c.toString(16).padStart(2, "0");
     else if (c >= 0xdc80 && c <= 0xdcff) out += "\\x" + (c - 0xdc00).toString(16); // a byte of invalid UTF-8 (see $fromBytes)
-    else if ($nonPrint.test(ch)) out += "\\u" + c.toString(16).padStart(4, "0");
+    else if (c > 0x7f && !$printable.test(ch)) out += c < 0x10000 ? "\\u" + c.toString(16).padStart(4, "0") : "\\U" + c.toString(16).padStart(8, "0");
     else if (ch === "{" && prev === "$" && !plain) out = out.slice(0, -1) + "\\${";
     else out += ch;
     prev = ch;
@@ -799,14 +893,16 @@ function $repr(v) {
 //                 by the shapes it carries ($floatFields, $meta)
 //   "f"           a Float
 //   ["l", s]      a list of values of shape s; ["m", s] a map of them
-//   {k: s, ...}   a record or class instance, its field k shown as s; with
-//                 $n, a GraphQL input object of the type $n names
+//   {k: s, ...}   a record or class instance, its field k shown as s
+//   ["u", n, l, m, o]   a union: a number of shape n, a list of l, a map of m
+//                 or anything else of o
 //   "?" (or undefined) a value of a type not known here, such as a type
 //                 parameter's in a generic function called through a
 //                 function value: a number holding an integer stops the
 //                 program, as either answer may be wrong.
 function $reprAs(s, v) {
   if (v === null || v === undefined) return "null";
+  if (Array.isArray(s) && s[0] === "u") s = typeof v === "number" ? s[1] : Array.isArray(v) ? s[2] : v instanceof Map ? s[3] : s[4];
   switch (typeof v) {
     case "string": return $quote(v);
     case "number":
@@ -824,6 +920,7 @@ function $reprAs(s, v) {
     return "[" + v.map((x) => $reprAs(e, x)).join(", ") + "]";
   }
   if (v instanceof $Decoded) return $dataRepr(v.raw);
+  if (v instanceof $ScalarData) return $dataReprOf(v.raw);
   if (v instanceof Map) {
     if (v.size === 0) return "[:]";
     const e = unknown ? "?" : Array.isArray(s) && s[0] === "m" ? s[1] : 0;
@@ -835,11 +932,11 @@ function $reprAs(s, v) {
   if ($isRecord(v)) {
     const fields = Object.keys(v).filter((k) => typeof v[k] !== "function").map((k) => k + ": " + $reprField(v, k, fs)).join(", ");
     // A GraphQL input object is a record here, but shows as the call to its
-    // type, as the interpreter shows it: its shape names the type.
-    if (fs && typeof fs.$n === "string") return fs.$n + "(" + fields + ")";
+    // type, as the interpreter shows it: the shapes it carries name the type.
+    if (v.$floats && v.$floats.$n) return v.$floats.$n + "(" + fields + ")";
     return "{{" + fields + "}}";
   }
-  const C = v.constructor;
+  const C = v.$class;
   if (C && C.$fields) {
     // An instance is the call to its type that builds it, `Point(x: 1)`, or
     // `Add()` with no fields shown; a fragment's projection holds only the
@@ -855,7 +952,7 @@ function $reprAs(s, v) {
 // its type's says (fs), else as the shape v carries for it.
 function $reprField(v, k, fs) {
   const own = v.$floats;
-  const s = fs && k in fs ? fs[k] : own && k in own ? own[k] : 0;
+  const s = fs && $has(fs, k) ? fs[k] : own && $has(own, k) ? own[k] : 0;
   return $reprAs(s, v[k]);
 }
 
@@ -1028,6 +1125,14 @@ function $mapRunes(s, f) {
   return out;
 }
 
+// $iotaUpper is the capital of c, a small Greek letter with an iota under it.
+function $iotaUpper(c) {
+  const cp = c.codePointAt(0);
+  if (cp < 0x1f80 || cp > 0x1ff3) return "";
+  if (cp < 0x1fb0 && cp % 16 < 8) return String.fromCharCode(cp + 8);
+  return cp === 0x1fb3 || cp === 0x1fc3 || cp === 0x1ff3 ? String.fromCharCode(cp + 9) : "";
+}
+
 // $padBy pads s to w code points with fill, one character, left(total) of
 // the padding on the left.
 function $padBy(name, s, w, fill, left) {
@@ -1037,6 +1142,32 @@ function $padBy(name, s, w, fill, left) {
   if (total <= 0) return s;
   const l = left(total);
   return $fuse(fill.repeat(l) + s + fill.repeat(total - l));
+}
+
+// $base64Bad is the byte of src that Go's base64 decoder reports as the one
+// it stops at, or -1 where it decodes: it takes line breaks anywhere, and no
+// other space, and requires the padding, which atob doesn't.
+function $base64Bad(src) {
+  const n = src.length;
+  let i = 0;
+  const skip = () => { while (i < n && (src[i] === 10 || src[i] === 13)) i++; };
+  for (;;) {
+    for (let j = 0; j < 4; j++) {
+      skip();
+      if (i === n) return j === 0 ? -1 : n - j;
+      const c = src[i++];
+      if (c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57 || c === 43 || c === 47) continue;
+      if (c !== 61 || j < 2) return i - 1;
+      if (j === 2) {
+        skip();
+        if (i === n) return n;
+        if (src[i] !== 61) return i - 1;
+        i++;
+      }
+      skip();
+      return i < n ? i : -1;
+    }
+  }
 }
 
 const $S = {
@@ -1053,9 +1184,11 @@ const $S = {
     return parts;
   },
   // Per code point, as Go maps runes: a character whose JS mapping is
-  // several characters (ß → SS) stays as it is.
-  toUpper(s) { return $mapRunes(s, (c) => c.toUpperCase()); },
-  toLower(s) { return $mapRunes(s, (c) => c.toLowerCase()); },
+  // several characters (ß → SS) stays as it is, but for the few that Unicode
+  // maps to one as well, as Go does: İ → i, and a Greek vowel with an iota
+  // under it (ᾳ → ᾼ).
+  toUpper(s) { return $mapRunes(s, (c) => $iotaUpper(c) || c.toUpperCase()); },
+  toLower(s) { return $mapRunes(s, (c) => (c === "\u0130" ? "i" : c.toLowerCase())); },
   bytes(s) { return $toBytes(s); },
   // String.fromBytes, a static.
   fromBytes(bytes) {
@@ -1071,9 +1204,9 @@ const $S = {
     return btoa(bin);
   },
   fromBase64(s) {
-    let bin;
-    try { bin = atob(s); } catch (e) { $runtimeError("fromBase64: invalid base64"); }
-    return $fromBytes(Array.from(bin, (c) => c.charCodeAt(0)));
+    const src = $toBytes(s), bad = $base64Bad(src);
+    if (bad >= 0) $runtimeError("fromBase64: illegal base64 data at input byte " + bad);
+    return $fromBytes(Array.from(atob(s.replace(/[\r\n]/g, "")), (c) => c.charCodeAt(0)));
   },
   toInt(s, base) {
     if (base == null) base = 10;
@@ -1577,7 +1710,7 @@ function $reTranslate(src) {
         const body = cps.slice(j + 2, k).join("");
         const pneg = body.startsWith("^");
         const name = pneg ? body.slice(1) : body;
-        const cls = Object.prototype.hasOwnProperty.call($rePosix, name) ? $rePosix[name] : undefined;
+        const cls = $has($rePosix, name) ? $rePosix[name] : undefined;
         if (cls === undefined) bad("invalid character class range", cps.slice(j, k + 2).join(""));
         if (pneg && ignoreCase && !["blank", "cntrl", "digit", "punct", "space"].includes(name)) {
           // JS would fold what the class leaves out (ſ is s, K is k).
@@ -2166,13 +2299,13 @@ class $DataError { constructor(message) { this.message = message; } }
 const $jsonNumRe = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 
 // $rat reads a decimal number as a reduced fraction {n, d} of BigInts, as
-// Go's big.Rat.SetString does, or null.
-function $rat(s) {
+// Go's big.Rat.SetString does, or null: for one whose exponent is past max too.
+function $rat(s, max = 10000) {
   const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(s);
   if (!m || (m[2] === "" && (m[3] || "") === "")) return null;
   const frac = m[3] || "";
   const exp = Number(m[4] || 0) - frac.length;
-  if (Math.abs(exp) > 10000) return null;
+  if (Math.abs(exp) > max) return null;
   let n = BigInt((m[1] === "-" ? "-" : "") + ((m[2] + frac).replace(/^0+(?=\d)/, "") || "0"));
   let d = 1n;
   if (exp >= 0) n *= 10n ** BigInt(exp);
@@ -2325,15 +2458,16 @@ function $encodeData(v, naming) {
   if (Array.isArray(v)) return v.map((x) => $encodeData(x, naming));
   if (v instanceof Map) return new $DataObj([...v].map(([k, x]) => [k, $encodeData(x, naming)]));
   if (v instanceof $Enum) return v.name;
+  if (v instanceof $ScalarData) return v.raw;
   if (v instanceof $Operation) return v.$data;
-  const C = v.constructor;
+  const C = v.$class;
   const record = $isRecord(v);
   const codec = !record && C && C.$codec && C.$codec[naming];
   const entries = [];
   for (const k of record || !C || !C.$fields ? Object.keys(v) : C.$fields) {
     const x = v[k];
     if (typeof x === "function") continue;
-    const o = codec && codec[k];
+    const o = codec && $has(codec, k) ? codec[k] : undefined;
     if (o) {
       if (o.ignore) continue;
       if (o.omitNull && (x == null || (x instanceof $Decoded && x.raw === null))) continue;
@@ -2701,13 +2835,14 @@ function $mat(v, t, path) {
   const b = d.k === "nn" ? $dsc(d.t) : d;
   if (typeof v === "string") {
     if (b.k === "enum") {
-      const x = Object.prototype.hasOwnProperty.call(b.e, v) ? b.e[v] : undefined;
+      const x = $has(b.e, v) ? b.e[v] : undefined;
       if (!(x instanceof $Enum)) $runtimeError($matErr(path, "invalid enum value " + $goQuote(v) + " for " + b.nm));
       return x;
     }
     if (b.k === "scalar" && b.h) return $hook(b, v, path);
     return v;
   }
+  if (v instanceof $ScalarData) return b.k === "str" ? v.text : v;
   if (Array.isArray(v)) return b.k === "list" ? $as($keep(v.map((x, i) => $mat(x, b.t, $joinIndex(path, i))), v), b.y) : v;
   if (v instanceof Map) {
     if (b.k !== "map") return v;
@@ -2807,12 +2942,12 @@ function $matRaw(raw, t, path, naming, strict) {
     }
     case "enum": {
       if (typeof raw !== "string") fail("expected string for enum " + d.nm + ", got " + $dataKind(raw));
-      const x = Object.prototype.hasOwnProperty.call(d.e, raw) ? d.e[raw] : undefined;
+      const x = $has(d.e, raw) ? d.e[raw] : undefined;
       if (!(x instanceof $Enum)) fail("invalid enum value " + $goQuote(raw) + " for " + d.nm);
       return x;
     }
     case "scalar":
-      if (typeof raw !== "string" && d.any) return $scalarData(raw);
+      if (typeof raw !== "string" && d.any) return new $ScalarData(raw);
       if (typeof raw !== "string") fail("expected string for scalar " + d.nm + ", got " + $dataKind(raw));
       return d.h ? $hook(d, raw, path) : raw;
     case "rec": {
@@ -2899,7 +3034,7 @@ function $shape(raw, t, naming, strict) {
     case "map":
       return raw instanceof Map && [...raw.values()].every((x) => $shape(x, d.t, naming, strict));
     case "enum":
-      return typeof raw === "string" && Object.prototype.hasOwnProperty.call(d.e, raw) && d.e[raw] instanceof $Enum;
+      return typeof raw === "string" && $has(d.e, raw) && d.e[raw] instanceof $Enum;
     case "scalar":
       return typeof raw === "string" || !!d.any;
     case "rec":
@@ -2960,7 +3095,7 @@ function $prop(o, k) {
 // host sends: a block's decoder materializes the response's data by specs
 // the compiler writes for its types:
 //   "i" Int, "f" Float, "s" String, ID and string scalars, "b" Boolean,
-//   "j" another scalar (JSON text), ["e", ns] an enum, ["l", s, t] a list,
+//   "j" another scalar (a string, or else a $ScalarData), ["e", ns] an enum, ["l", s, t] a list,
 //   ["!", s, type] non-null, of the schema's type,
 //   ["r", [[key, s], ...], floats, t] a record of the selected fields,
 //   ["u", {Type: [class, fields, floats]}, fields, floats] an abstract
@@ -2974,30 +3109,6 @@ function $prop(o, k) {
 // an object where the spec, which alone says where they are, has none; an enum
 // value the schema lacks is a value of the enum all the same, and a union
 // member no fragment is on a record matching no type pattern.
-
-// $scalarData is a GraphQL scalar whose value isn't a string: it is held as
-// its JSON. The interpreter's says it is, and is sent back as the value; JS's
-// is a string like any other, so sending one is refused (see $sent), in a
-// program that sends any, which has $scalarTexts note them.
-let $scalarTexts = null;
-function $scalarData(raw) {
-  const s = $renderJSON(raw, true, true, "", 0);
-  if ($scalarTexts) $scalarTexts.add(s);
-  return s;
-}
-
-// $sent is v, data about to be encoded whose type has a GraphQL scalar in it.
-function $sent(v) {
-  if (typeof v === "string") {
-    if ($scalarTexts.has(v)) $unsupported("encoding a GraphQL scalar, " + v + ", that the server sent as a value other than a string");
-  } else if (v instanceof Map || Array.isArray(v)) {
-    for (const x of v.values()) $sent(x);
-  } else if (v !== null && typeof v === "object" && !(v instanceof $Enum) && !(v instanceof $Decoded)) {
-    for (const k of Object.keys(v)) $sent(v[k]);
-  }
-  return v;
-}
-function $sending(encode) { return (v, ...a) => encode($sent(v), ...a); }
 
 function $gqMat(raw, s, path) {
   if (s[0] === "!") {
@@ -3025,7 +3136,7 @@ function $gqMat(raw, s, path) {
         if (typeof raw !== "boolean") fail("expected boolean, got " + $dataKind(raw));
         return raw;
       case "j":
-        return typeof raw === "string" ? raw : $scalarData(raw);
+        return typeof raw === "string" ? raw : new $ScalarData(raw);
     }
   }
   switch (s[0]) {
@@ -3041,7 +3152,7 @@ function $gqMat(raw, s, path) {
       if (!(raw instanceof Map)) fail("expected object, got " + $dataKind(raw));
       const t = raw.get("__typename");
       if (typeof t !== "string") fail("missing __typename");
-      const frag = Object.prototype.hasOwnProperty.call(s[1], t) ? s[1][t] : null;
+      const frag = $has(s[1], t) ? s[1][t] : null;
       if (!frag) return $gqRec(raw, s[2], s[3], path);
       return $own(new frag[0](), $gqRec(raw, frag[1], null, path));
     }
@@ -3092,6 +3203,7 @@ class $Operation {
     ]));
   }
 }
+$Operation.prototype.$class = $Operation;
 $Operation.$fields = ["api", "document", "variables"];
 class $Query extends $Operation {}
 class $Mutation extends $Operation {}

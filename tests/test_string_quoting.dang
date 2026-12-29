@@ -1,0 +1,24 @@
+# How a string shows inside a value: what isn't printable is escaped.
+let odd = [
+  "\x7f",
+  "\u0085",
+  "\u00a0",
+  "\u00ad",
+  "\u061c",
+  "\u200b",
+  "\u3000",
+  "\ue000",
+  "\U000e0001",
+  "\U000f0000",
+]
+
+assert {
+  toString(odd) == """["\\x7f", "\\u0085", "\\u00a0", "\\u00ad", "\\u061c", "\\u200b", "\\u3000", "\\ue000", "\\U000e0001", "\\U000f0000"]"""
+}
+assert { toString(["é漢😀", "a\tb\r\n"]) == """["é漢😀", "a\\tb\\r\\n"]""" }
+
+# A character maps to one character, where Unicode has one for it.
+assert { "İSTANBUL ẞ ᾼ".toLower == "istanbul ß ᾳ" }
+assert { "straße ᾳ ᾀ".toUpper == "STRAßE ᾼ ᾈ" }
+
+print("String quoting tests passed!")

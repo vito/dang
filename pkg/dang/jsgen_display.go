@@ -18,8 +18,9 @@ import (
 //	             ($floatFields, $meta)
 //	"f"          a Float
 //	["l", s]     a list of values of shape s; ["m", s] a map
-//	{k: s, ...}  a record or class instance, field k shown as s; with "$n",
-//	             a GraphQL input object, shown as a call to the type it names
+//	{k: s, ...}  a record or class instance, field k shown as s
+//	["u", n, l, m, o]  a union: a number shown as n, a list as l, a map as m
+//	             and anything else as o
 //	"?"          a value whose type isn't known here: a number holding an
 //	             integer stops the program rather than guess
 //
@@ -85,7 +86,7 @@ func (g *jsGen) shapeOf(sc *jsScope, t hm.Type, ctx *shapeCtx) string {
 	case GraphQLListType:
 		return wrapShape("l", g.shapeOf(sc, v.Type, ctx))
 	case *hm.UnionType:
-		return g.unionShape(sc, v, ctx)
+		return g.unionShape(sc, v.Options, ctx)
 	case *Type:
 		if elem, ok := ListElem(v); ok {
 			return wrapShape("l", g.shapeOf(sc, elem, ctx))
@@ -98,30 +99,93 @@ func (g *jsGen) shapeOf(sc *jsScope, t hm.Type, ctx *shapeCtx) string {
 	return "0"
 }
 
-// unionShape is the shape of the values of a union's options: that of the one
-// that has any, unless values of another may look like its.
-func (g *jsGen) unionShape(sc *jsScope, u *hm.UnionType, ctx *shapeCtx) string {
-	shape := "0"
-	for _, o := range u.Options {
-		s := g.shapeOf(sc, o, ctx)
-		if s == "0" || s == shape {
-			continue
+// unionShape is the shape of values each of one of the types options: a number,
+// a list, a map and an object can be told apart, so each shows as its own kind's
+// options say. A number that may be an Int or a Float shows as neither.
+func (g *jsGen) unionShape(sc *jsScope, options []hm.Type, ctx *shapeCtx) string {
+	var u unionKinds
+	u.add(options)
+	if len(u.vars) > 0 {
+		if len(u.vars) == 1 && !u.ints && !u.floats && len(u.lists)+len(u.maps)+len(u.objects) == 0 {
+			return g.varShape(sc, u.vars[0])
 		}
-		if shape != "0" {
-			return `"?"`
+		// What it stands for may look like another option's values.
+		return `"?"`
+	}
+	num, list, m, object := "0", "0", "0", "0"
+	switch {
+	case u.ints && u.floats:
+		num = `"?"`
+	case u.floats:
+		num = `"f"`
+	}
+	if len(u.lists) > 0 {
+		list = wrapShape("l", g.unionShape(sc, u.lists, ctx))
+	}
+	if len(u.maps) > 0 {
+		m = wrapShape("m", g.unionShape(sc, u.maps, ctx))
+	}
+	if len(u.objects) == 1 {
+		// Of several, each shows as the shapes it carries say.
+		object = g.namedShape(sc, u.objects[0], ctx)
+	}
+	needed := "0"
+	for _, s := range []string{num, list, m, object} {
+		switch {
+		case s == "0":
+		case needed != "0" || s == `"?"` && len(u.lists)+len(u.maps) > 0:
+			return `["u", ` + strings.Join([]string{num, list, m, object}, ", ") + `]`
+		default:
+			needed = s
 		}
-		shape = s
-		for _, other := range u.Options {
-			ot, tt := namedType(other), namedType(o)
-			if ot == nil || tt == nil || g.shapeOf(sc, other, ctx) != "0" {
-				continue
-			}
-			if ot == IntType && tt == FloatType || ot.Origin() == tt.Origin() || isRecordModule(ot) && isRecordModule(tt) {
-				return `"?"`
+	}
+	return needed
+}
+
+// unionKinds sorts a union's options by what the runtime can tell their values
+// are: numbers, lists (by their elements' types), maps (by their values'), and
+// objects. Anything else shows as it is.
+type unionKinds struct {
+	ints, floats bool
+	lists, maps  []hm.Type
+	objects      []*Type
+	vars         []hm.Type
+}
+
+func (u *unionKinds) add(options []hm.Type) {
+	for _, o := range options {
+		switch v := baseType(o).(type) {
+		case hm.TypeVariable, hm.NullableTypeVariable:
+			u.vars = append(u.vars, o)
+		case GraphQLListType:
+			u.lists = append(u.lists, v.Type)
+		case *hm.UnionType:
+			u.add(v.Options)
+		case *Type:
+			if elem, ok := ListElem(v); ok {
+				u.lists = append(u.lists, elem)
+			} else if val, ok := MapElem(v); ok {
+				u.maps = append(u.maps, val)
+			} else if v == IntType {
+				u.ints = true
+			} else if v == FloatType {
+				u.floats = true
+			} else if v.Kind != ScalarKind && v.Kind != EnumKind {
+				u.objects = append(u.objects, v)
 			}
 		}
 	}
-	return shape
+}
+
+// inputShapes are the shapes a GraphQL input object of type in carries, for
+// its fields names, with the name of its type, "$n": a record here, it shows as
+// the call to it, as the interpreter shows it.
+func (g *jsGen) inputShapes(in *Type, names []string) string {
+	named := `{"$n": ` + jsQuote(in.Named)
+	if shapes := g.fieldShapes(nil, names, func(name string) hm.Type { return memberType(in, name) }); shapes != "" {
+		return named + ", " + shapes[1:]
+	}
+	return named + "}"
 }
 
 func wrapShape(kind, elem string) string {
@@ -137,12 +201,6 @@ func wrapShape(kind, elem string) string {
 func (g *jsGen) namedShape(sc *jsScope, t *Type, ctx *shapeCtx) string {
 	if t == FloatType {
 		return `"f"`
-	}
-	if t.Kind == InputKind && t.Named != "" && !t.IsMeta() {
-		// An input object is a record here (see $input), which shows as
-		// the call to its type, as the interpreter shows it; its fields
-		// show by the shapes it carries.
-		return `{"$n": ` + jsQuote(t.Named) + `}`
 	}
 	if t.Kind != ObjectKind {
 		return "0"

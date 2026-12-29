@@ -1,0 +1,95 @@
+# A value of one of several types shows as the one it is of: its Floats keep
+# their .0, and another type's Ints get none.
+import Test
+
+yes(b: Boolean!): Boolean! { b }
+
+type Point {
+  x: Float!
+}
+
+type Count {
+  x: Int!
+}
+
+type Box[a] {
+  v: a!
+}
+
+type Tree[a] {
+  v: a!
+  kids: [Tree[a]!]! = []
+}
+
+let input = Test.CreateUserInput(name: "Ada", email: "a@b.c")
+
+shown(first: Boolean!): [String!]! {
+  [
+    "${if (yes(first)) { [1.0] } else { ["s"] }}",
+    "${if (yes(first)) { ["k": 1.0] } else { ["k": "s"] }}",
+    "${if (yes(first)) { 1.0 } else { [2.0] }}",
+    "${if (yes(first)) { 1.0 } else { [2] }}",
+    "${if (yes(first)) { 1 } else { [2.0] }}",
+    "${if (yes(first)) { [1.0] } else { ["k": 2] }}",
+    "${if (yes(first)) { {{a: 1.0}} } else { {{b: 2}} }}",
+    "${if (yes(first)) { {{a: 1.0}} } else { {{a: 2}} }}",
+    "${if (yes(first)) { [{{a: 1.0}}] } else { [{{a: 2}}] }}",
+    "${if (yes(first)) { Point(x: 1.0) } else { Count(x: 2) }}",
+    "${if (yes(first)) { Box(v: 1.0) } else { Box(v: 2) }}",
+    "${if (yes(first)) { Tree(v: 1.0, kids: [Tree(v: 2.0)]) } else { [3.0] }}",
+    "${if (yes(first)) { input } else { {{a: 1.0}} }}",
+  ]
+}
+
+assert {
+  shown(true) == [
+    "[1.0]",
+    "[\"k\": 1.0]",
+    "1.0",
+    "1.0",
+    "1",
+    "[1.0]",
+    "{{a: 1.0}}",
+    "{{a: 1.0}}",
+    "[{{a: 1.0}}]",
+    "Point(x: 1.0)",
+    "Box(v: 1.0)",
+    "Tree(v: 1.0, kids: [Tree(v: 2.0, kids: [])])",
+    "CreateUserInput(name: \"Ada\", email: \"a@b.c\")",
+  ]
+}
+assert {
+  shown(false) == [
+    "[\"s\"]",
+    "[\"k\": \"s\"]",
+    "[2.0]",
+    "[2]",
+    "[2.0]",
+    "[\"k\": 2]",
+    "{{b: 2}}",
+    "{{a: 2}}",
+    "[{{a: 2}}]",
+    "Count(x: 2)",
+    "Box(v: 2)",
+    "[3.0]",
+    "{{a: 1.0}}",
+  ]
+}
+
+# As a generic function's argument, and in a list.
+show[a](x: a): String! { toString(x) }
+
+assert { show(if (yes(true)) { [1.0] } else { ["s"] }) == "[1.0]" }
+assert { show(if (yes(false)) { [1.0] } else { ["k": 2] }) == "[\"k\": 2]" }
+assert { show(if (yes(true)) { {{a: 1.0}} } else { {{a: 2}} }) == "{{a: 1.0}}" }
+assert { show([input]) == "[CreateUserInput(name: \"Ada\", email: \"a@b.c\")]" }
+
+let mixed = [1, 2, 3].map { n =>
+  if (n == 1) {
+    [1.0]
+  } else if (n == 2) { 2.0 } else { ["s"] }
+}
+
+assert { mixed.join(" ") == "[1.0] 2.0 [\"s\"]" }
+
+print("Union display tests passed!")

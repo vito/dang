@@ -1,0 +1,88 @@
+# Members may have the names JS gives what every object inherits.
+import Test
+
+type Car {
+  constructor: String!
+  prototype: Boolean!
+  points: Float! = 2.0
+}
+
+let ferrari = Car(constructor: "Ferrari", prototype: true)
+let mclaren = ferrari
+
+mclaren.constructor = "McLaren"
+
+assert { [ferrari.constructor, mclaren.constructor] == ["Ferrari", "McLaren"] }
+assert { ferrari != mclaren }
+assert { ferrari == Car(constructor: "Ferrari", prototype: true) }
+assert { toString(ferrari) == "Car(constructor: \"Ferrari\", prototype: true, points: 2.0)" }
+assert { JSON.encode(mclaren) == "{\"constructor\":\"McLaren\",\"prototype\":true,\"points\":2}" }
+assert { [ferrari, mclaren].{{constructor}} == [{{constructor: "Ferrari"}}, {{constructor: "McLaren"}}] }
+
+# A record's.
+let row = {{constructor: "a", prototype: 2.0, valueOf: 3}}
+let other = row
+
+other.constructor = "b"
+
+assert { [row.constructor, other.constructor] == ["a", "b"] }
+assert { row != other }
+assert { toString(row) == "{{constructor: \"a\", prototype: 2.0, valueOf: 3}}" }
+assert { JSON.encode(other) == "{\"constructor\":\"b\",\"prototype\":2,\"valueOf\":3}" }
+assert { [other, row].sort == [row, other] }
+
+# Decoded, into either, and from a GraphQL response.
+let data = JSON.decode("""{"constructor": "Williams", "prototype": false, "points": 3}""")
+
+assert { (data :: Car!) == Car(constructor: "Williams", prototype: false, points: 3.0) }
+assert { (data :: {{constructor: String!, prototype: Boolean!}}!).constructor == "Williams" }
+
+let names = GraphQL.query { users.{{constructor: name}} }
+
+assert {
+  names.decode("{\"data\":{\"f0\":[{\"constructor\":\"Ada\"}]}}").map { u => u.constructor } == ["Ada"]
+}
+
+type Team {
+  toString: String! = "x"
+  constructor: Int! @JSON.field(name: "team") = 3
+  hasOwnProperty: Float = 1.0
+}
+
+assert { toString(Team) == "Team(toString: \"x\", constructor: 3, hasOwnProperty: 1.0)" }
+assert { JSON.encode(Team) == "{\"toString\":\"x\",\"team\":3,\"hasOwnProperty\":1}" }
+assert { (JSON.decode("{\"team\": 9}") :: Team!).constructor == 9 }
+
+# Methods, and members read through an interface.
+type Adder {
+  n: Int! = 1
+
+  constructor(x: Int!): Int! { x + n }
+
+  prototype: Int! { n * 2 }
+}
+
+let add = &Adder.constructor
+
+assert { [Adder.constructor(4), add(5), Adder.prototype] == [5, 6, 2] }
+
+interface Entrant {
+  constructor: String!
+}
+
+type Entry implements Entrant {
+  constructor: String!
+}
+
+type Computed implements Entrant {
+  n: Int! = 1
+
+  constructor: String! { "team ${n}" }
+}
+
+let entrants: [Entrant!]! = [Entry(constructor: "e"), Computed]
+
+assert { entrants.map { e => e.constructor } == ["e", "team 1"] }
+assert { toString(entrants) == "[Entry(constructor: \"e\"), Computed(n: 1)]" }
+
+print("Member name tests passed!")

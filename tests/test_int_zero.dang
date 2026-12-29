@@ -1,0 +1,46 @@
+# An Int has one zero, however it is computed; a Float has -0.0 too.
+import Test
+
+let zero = 0
+let less = 0
+
+less -= 0
+less *= -1
+
+let zeros = [
+  -1 / 2,
+  0 * -5,
+  -7 % 7,
+  -zero,
+  -0,
+  -(2 - 2),
+  ["a": 0 * -1]["a"]!,
+]
+
+assert { JSON.encode(zeros) == "[0,0,0,0,0,0,0]" }
+assert { JSON.encode(less) == "0" }
+assert { zeros.map { z => toString(z * 1.0) }.uniq == ["0.0"] }
+assert { "${-1 / 2 * 100.0}%" == "0.0%" }
+
+let page(n: Int!): GraphQL.Query[[{{title: String!}}!]!]! {
+  GraphQL.query { posts(limit: n).{{title}} }
+}
+
+assert { page(-30 / 60) == page(0) }
+
+halve[a: Numeric](x: a!, y: a!): a! { x / y }
+
+rem[a: Numeric](x: a!, y: a!): a! { x % y }
+
+neg[a: Numeric](x: a!): a! { -x }
+
+mul[a: Numeric](x: a!, y: a!): a! { x * y }
+
+assert { JSON.encode([halve(-1, 2), rem(-4, 2), neg(0), mul(0, -3)]) == "[0,0,0,0]" }
+assert {
+  toString([halve(-0.0, 2.0), rem(-4.0, 2.0), neg(0.0), mul(0.0, -3.0)]) == "[-0.0, -0.0, -0.0, -0.0]"
+}
+assert { JSON.encode([-0.0, 0.0 * -1.0]) == "[-0,-0]" }
+assert { [-5, -(-5), 3 - -5] == [-5, 5, 8] }
+
+print("Int zero tests passed!")

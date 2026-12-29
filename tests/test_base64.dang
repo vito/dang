@@ -14,4 +14,25 @@ assert { "the quick brown fox".toBase64.fromBase64 == "the quick brown fox" }
 assert { "".toBase64 == "" }
 assert { "".fromBase64 == "" }
 
+# Line breaks may be anywhere; anything else that isn't base64 raises, padding
+# left out included.
+let decode(s: String!): String! {
+  s.fromBase64 rescue {
+    e: Error! => e.message
+  }
+}
+
+assert { decode("aGVs\nbG8=\r\n") == "hello" }
+
+let bad = "fromBase64: illegal base64 data at input byte"
+
+assert { decode("%%%") == "${bad} 0" }
+assert { decode("aGVsbG8") == "${bad} 4" }
+assert { decode("YQ=") == "${bad} 3" }
+assert { decode("YQ= =") == "${bad} 2" }
+assert { decode("YQ==YQ==") == "${bad} 4" }
+assert { decode("a===") == "${bad} 1" }
+assert { decode(" YQ==") == "${bad} 0" }
+assert { decode("éYQ=") == "${bad} 0" }
+
 print("base64 tests passed!")

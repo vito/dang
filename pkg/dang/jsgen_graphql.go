@@ -11,7 +11,6 @@ package dang
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 
@@ -145,11 +144,7 @@ func (g *jsGen) gqlInput(fn *jsFn, sc *jsScope, c *FunCall, in *Type) string {
 		parts = append(parts, jsPropName(name)+": "+slots[i])
 		passed = append(passed, name)
 	}
-	rec := "{" + strings.Join(parts, ", ") + "}"
-	if shapes := g.fieldShapes(nil, passed, func(name string) hm.Type { return memberType(in, name) }); shapes != "" {
-		return "$floatFields(" + rec + ", " + shapes + ")"
-	}
-	return rec
+	return "$floatFields({" + strings.Join(parts, ", ") + "}, " + g.inputShapes(in, passed) + ")"
 }
 
 // inputFieldIndex is the position of field name in input's declaration.
@@ -171,7 +166,7 @@ func inputFieldIndex(input *Type, name string) int {
 func (g *jsGen) gqlInputRef(t hm.Type, name string, called bool) string {
 	if called {
 		if in := namedType(t); in != nil && in.Kind == InputKind && in.SourceSchema != nil && in.Named == name {
-			return "{}"
+			return "$floatFields({}, " + g.inputShapes(in, nil) + ")"
 		}
 		return ""
 	}
@@ -183,11 +178,7 @@ func (g *jsGen) gqlInputRef(t hm.Type, name string, called bool) string {
 	for _, name := range paramNames(jsFnType(t)) {
 		names = append(names, jsQuote(name))
 	}
-	shapes := g.fieldShapes(nil, paramNames(jsFnType(t)), func(name string) hm.Type { return memberType(in, name) })
-	if shapes == "" {
-		shapes = "{}"
-	}
-	return "$input([" + strings.Join(names, ", ") + "], " + shapes + ")"
+	return "$input([" + strings.Join(names, ", ") + "], " + g.inputShapes(in, paramNames(jsFnType(t))) + ")"
 }
 
 // errGraphQLNotCompiled is GraphQL the JS backend was given to run.
@@ -390,53 +381,8 @@ func (g *jsGen) gqlLeafSpec(n SourceLocatable, schema *introspection.Schema, nam
 		g.use(d)
 		return "[\"e\", " + d.js + "]"
 	}
-	// A custom scalar is a string; one whose values aren't keeps their JSON.
+	// A custom scalar is a string; one whose values aren't is a $ScalarData.
 	return `"j"`
-}
-
-// sendsScalars reports whether data of type t, to be encoded, may have a
-// GraphQL scalar in it, whose value may be other than the string it is here
-// (see $sent in js/runtime.js), and notes that the program sends some.
-func (g *jsGen) sendsScalars(t hm.Type) bool {
-	seen := map[*Type]bool{}
-	var holds func(hm.Type) bool
-	holds = func(t hm.Type) bool {
-		if t == nil {
-			return true
-		}
-		switch v := unwrapNonNull(hm.ResolveWeak(t)).(type) {
-		case hm.TypeVariable, hm.NullableTypeVariable:
-			return true
-		case *hm.UnionType:
-			return slices.ContainsFunc(v.Options, holds)
-		case *Type:
-			if seen[v] {
-				return false
-			}
-			seen[v] = true
-			switch v.Kind {
-			case ScalarKind:
-				return holdsAnyData(v)
-			case InterfaceKind, UnionKind:
-				return true
-			}
-			if elem, ok := collectionElem(v); ok {
-				return holds(elem)
-			}
-			for _, scheme := range v.Bindings(PublicVisibility) {
-				if ft, mono := scheme.Type(); mono && fnTypeOf(ft) == nil && holds(ft) {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	// Without a GraphQL import no value is one.
-	if !g.importsGQL || !holds(t) {
-		return false
-	}
-	g.sends = true
-	return true
 }
 
 // gqlConst hoists a spec to a constant, built once.
