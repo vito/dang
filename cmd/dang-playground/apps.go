@@ -87,11 +87,22 @@ func plainError(err error) string {
 	return strings.TrimRight(strings.TrimPrefix(msg, "Error: "), "\n")
 }
 
-// capture returns a context whose stdout and stderr go to the returned
-// buffer.
+// appMaxCallDepth is how deeply an app's calls may nest here, in place of
+// dang.DefaultMaxCallDepth. Go's calls are the browser's in wasm, whose stack
+// is about a megabyte, and overflowing it is no Dang error: it ends the Go
+// program, and with it every demo of the page. In Chromium and Firefox that
+// takes some 350 calls each made within a nested expression, or 1,000 plain
+// ones, and the demos nest fewer than 20. The limit counts calls, not stack: a
+// call buried in some hundred parentheses can still overflow it.
+const appMaxCallDepth = 100
+
+// capture returns the context an app is run in, to load it or to take a step:
+// its calls nest at most appMaxCallDepth deep, and its stdout and stderr go to
+// the returned buffer.
 func capture() (context.Context, *bytes.Buffer) {
 	var out bytes.Buffer
-	ctx := ioctx.StdoutToContext(context.Background(), &out)
+	ctx := dang.ContextWithMaxCallDepth(context.Background(), appMaxCallDepth)
+	ctx = ioctx.StdoutToContext(ctx, &out)
 	return ioctx.StderrToContext(ctx, &out), &out
 }
 

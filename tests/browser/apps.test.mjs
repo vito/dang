@@ -206,6 +206,43 @@ type Adder implements Component[Msg!] {
 let app = start(Adder, init: Add)
 `;
 
+// recursing is an app showing label, whose buttons recurse from their click:
+// 50 calls deep, 1,000, and without end.
+const recursing = (label) => `import HTML
+import Web
+
+type Deep { n: Int! }
+type Forever {}
+union Msg = Deep | Forever
+
+let deep(n: Int!): Int! { if (n == 0) { 0 } else { 1 + deep(n - 1) } }
+let forever(n: Int!): Int! { 1 + forever(n + 1) }
+
+type Recursing implements Component[Msg!] {
+  got: Int! = 0
+
+  update(msg: Msg!): Recursing! {
+    case (msg) {
+      d: Deep! => { got += deep(d.n) }
+      f: Forever! => { got = forever(0) }
+    }
+    self
+  }
+
+  view: View[Msg!]! {
+    div {[
+      p("${label}"),
+      p("got \${got}"),
+      button("50", onClick: Deep(50)),
+      button("1000", onClick: Deep(1000)),
+      button("forever", onClick: Forever),
+    ]}
+  }
+}
+
+let app = start(Recursing)
+`;
+
 const mutations = (text) => (text.match(/→ mutation/g) || []).length;
 
 // ── the apps as the pages have them ─────────────────────────────────────
@@ -359,6 +396,52 @@ test("a step that fails says so until one goes well", async () => {
   assert.match(await a.error.textContent(), /^Runtime error: .*no ones/s);
   assert.equal((await a.loads()).length, 1);
 });
+
+// Overflowing the browser's stack would end the wasm every app runs in.
+for (const button of ["1000", "forever"]) {
+  test(`a click that recurses too deep fails alone: ${button}`, async () => {
+    const page = await open("write-a-web-app.html");
+    await page.evaluate(() => (window.samePage = true));
+    const a = app(page, COMPONENT), other = app(page, MUTATION);
+    const click = (name) => a.frame.getByRole("button", { name, exact: true }).click();
+    const fails = async () => {
+      await click(button);
+      await a.error.waitFor();
+      assert.match(await a.error.textContent(), /^Runtime error: .*exceeded maximum call depth/s);
+    };
+    await other.block.scrollIntoViewIfNeeded();
+    await other.run();
+    await other.says("John Doe");
+    await other.add("Ada");
+
+    await a.block.scrollIntoViewIfNeeded();
+    await a.editor.fill(recursing("first"));
+    await a.says("first");
+    await fails();
+    await click("50");
+    await a.says("got 50");
+    await a.error.waitFor({ state: "detached" });
+
+    await fails();
+    await a.editor.fill(recursing("second"));
+    await a.says("second");
+    await a.error.waitFor({ state: "detached" });
+    await click("50");
+    await a.says("got 50");
+
+    await fails();
+    await a.reset();
+    await a.frame.locator("form").waitFor();
+    await a.add("Grace");
+
+    await other.block.scrollIntoViewIfNeeded();
+    assert.ok((await other.names()).includes("Ada"));
+    await other.add("Edsger");
+    assert.equal((await other.loads()).length, 1);
+    assert.equal(await page.evaluate(() => window.samePage), true, "the page was reloaded");
+    assert.deepEqual(page.errors, []);
+  });
+}
 
 test("what an app prints before it fails to start is shown", async () => {
   const page = await open("web-apps.html");

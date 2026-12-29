@@ -48,10 +48,13 @@ let app = start(Counter)
 The apps in these pages run in the page itself: Dang, compiled to
 WebAssembly, runs each as `dang serve --server` would (see below), and the
 GraphQL server the tutorial's apps query (`Demo`) too, and `client.js`
-renders it in a frame. More complete ones live in the repository: a todo
-list, counters, a clock, a search over GraphQL ([`demos/web`][web-demos]),
-and a GitHub dashboard ([`demos/ghdash`][ghdash]). [#write-a-web-app] builds
-one step by step.
+renders it in a frame. A browser's stack is small, so here an app's calls
+nest at most 100 deep, where `dang serve --server` allows 10,000: recursion
+past that fails with an error, and the app runs on.
+
+More complete apps live in the repository: a todo list, counters, a clock, a
+search over GraphQL ([`demos/web`][web-demos]), and a GitHub dashboard
+([`demos/ghdash`][ghdash]). [#write-a-web-app] builds one step by step.
 
 [web-demos]: https://github.com/vito/dang/tree/main/demos/web
 [ghdash]: https://github.com/vito/dang/tree/main/demos/ghdash
